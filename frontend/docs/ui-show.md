@@ -565,6 +565,19 @@ provider (a test drawing the set alone) the set draws them itself.
   desk reports Blind on, and only then is the cue Included — Blind is a WS gesture and Include a
   REST call, which the desk does not order, so sending both at once could put the cue on stage. No
   confirmation within 3 s loads nothing and says so. Blind holds the Include's FX too (D7).
+- **Both edits stay put when the programmer is open elsewhere** (timeline-rig plan D1–D3). With
+  another window signed in as the same user on this project's programmer (`useProgrammerElsewhere`,
+  `store/windows.ts`: the first such row in the Screens list's order, never this window itself),
+  *Edit in programmer* and *Blind edit* Include and leave this window where it is. The Included
+  fixtures and groups replace the desk selection's targets, its mask kept
+  (`replaceDeskSelectionTargets`, `store/selection.ts`), so a programmer that follows the desk
+  selects them; one that does not keeps its own and still shows the cue's values. A toast names the
+  cue and the window, with *Open here*, which opens the programmer in this window; the face's title
+  names the window, and the press acts on the one the title named. Blind edit still waits for Blind
+  first. The *← Show* link stays this window's. *Open in FX editor* (`useOpenInFxEditor`) keeps the
+  same rule: its heads replace the desk selection's targets in the same way, and that window is
+  turned to its FX table on *Selection* with the FX picked through `windows.viewOptions`
+  (`table`, `fxView`, `fxPicked`, applied by `applyFxEditorViewOptions`, `lib/fxEditorView.ts`).
 - **Load into programmer** Includes and stays; its title says live or blind. **Record…** opens the
   Record sheet on the cue. **Duplicate** is the desk's route, each row in row order, naming the
   row's entry so the copy keeps its follow, the one copy opened by its entry. **Remove from stack** deletes the entry. **Delete…** is `CueDeleteDialog`

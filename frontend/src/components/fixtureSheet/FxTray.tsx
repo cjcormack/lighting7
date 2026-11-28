@@ -20,6 +20,7 @@ import { useProgrammerBlind } from '@/hooks/useProgrammerBlind'
 import { isHeldByBlind } from '@/lib/heldBack'
 import type { Fixture } from '@/store/fixtures'
 import type { GroupSummary } from '@/api/groupsApi'
+import type { CueTarget } from '@/api/cuesApi'
 import { FxEditor } from '../fx/FxEditor'
 import { FxPicker, type AuditionedFx, type FxTarget } from '../fx/FxPicker'
 import { HELD_BLIND_WORDS, HeldBlindMark } from '../fx/HeldBlindMark'
@@ -468,12 +469,12 @@ function OpenInFxEditor({ target, finger }: { target: FxTrayTarget; finger: bool
       data-open-fx-editor
       onClick={() => {
         if (project == null) return
-        selectWindowHeads(
-          [target.type === 'fixture' ? { type: 'fixture', key: target.fixture.key } : { type: 'group', key: target.group.name }],
-          fixtures ?? [],
-        )
+        const heads: CueTarget[] = [
+          target.type === 'fixture' ? { type: 'fixture', key: target.fixture.key } : { type: 'group', key: target.group.name },
+        ]
+        selectWindowHeads(heads, fixtures ?? [])
         close?.()
-        openInFxEditor(project.id)
+        openInFxEditor(project.id, null, heads)
       }}
       className={cn(
         'grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50',

@@ -110,6 +110,25 @@ export function setDeskSelection(
 }
 
 /**
+ * Replace the desk selection's targets and keep its mask. `selection.set` replaces the mask too, so
+ * the mask sent is the desk's last frame's; before the first frame the write waits for it.
+ */
+export function replaceDeskSelectionTargets(targets: readonly CueTarget[]): void {
+  const heard = lightingApi.selection.getState()
+  if (heard != null) {
+    lightingApi.selection.set([...targets], heard.families)
+    return
+  }
+  let sent = false
+  const subscription = lightingApi.selection.subscribe((snapshot) => {
+    if (sent) return
+    sent = true
+    lightingApi.selection.set([...targets], snapshot.families)
+    queueMicrotask(() => subscription.unsubscribe())
+  })
+}
+
+/**
  * Re-mask the desk selection, `null` for every attribute (apply-model plan D3) — the family pill's
  * write, the busk view's and (through the list's bridge, `useDeskSelectionBridge`'s `remask`) the
  * programmer's. `selection.setFamilies` keeps the desk's own heads, so nothing here sends them
