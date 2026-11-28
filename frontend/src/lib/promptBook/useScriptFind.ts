@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import type { AnnotationDto, Region, ScriptTextIndex } from '../../api/promptBooksApi'
+import type { AnnotationDto, BookmarkDto, Region, ScriptTextIndex } from '../../api/promptBooksApi'
+import { bookmarkText, type Place } from './bookmarks'
 import { useProjectScriptTextQuery } from '../../store/promptBooks'
 import type { FlatCue } from './desync'
 import { foldLines, foldText, hitRects, searchFolded } from './textSearch'
@@ -12,16 +13,17 @@ const MAX_OTHER_HITS = 8
 /** The index's state as the view names it: never an empty index or a count of 0 (D1, D8). */
 export type ScriptTextStatus = 'loading' | 'ready' | 'building' | 'missing' | 'unreadable' | 'error'
 
-/** A hit outside the script's text: a cue's name or note, or a script note (D2). */
+/** A hit outside the script's text: a cue's name or note, a script note or a bookmark's title (D2). */
 export interface OtherHit {
   key: string
-  kind: 'Cue' | 'Cue note' | 'Note'
+  kind: 'Bookmark' | 'Cue' | 'Cue note' | 'Note'
   /** The cue's label, for a cue or its note. */
   label: string | null
   text: string
-  /** Where it goes: a cue by its entry, a note by its region. */
+  /** Where it goes: a cue by its entry, a note by its region, a bookmark by its place. */
   entryId?: number
   region?: Region
+  place?: Place
 }
 
 export interface ScriptFind {
@@ -38,6 +40,8 @@ export interface ScriptFind {
   current: number
   setCurrent: (index: number) => void
   otherHits: OtherHit[]
+  /** The PDF's own outline, once the index is read. */
+  outline: NonNullable<ScriptTextIndex['outline']>
 }
 
 /**
@@ -53,6 +57,7 @@ export function useScriptFind({
   cueOrder,
   cueNotesByCue,
   annotations,
+  bookmarks,
 }: {
   projectId: number
   scriptHash: string | null
@@ -60,6 +65,8 @@ export function useScriptFind({
   cueOrder: FlatCue[]
   cueNotesByCue: Map<number, string>
   annotations: AnnotationDto[]
+  /** In script order. */
+  bookmarks: readonly BookmarkDto[]
 }): ScriptFind {
   const [polling, setPolling] = useState(0)
   const { data, isError } = useProjectScriptTextQuery(
@@ -110,6 +117,12 @@ export function useScriptFind({
     const needle = foldText(query)
     if (needle === '') return []
     const out: OtherHit[] = []
+    for (const bookmark of bookmarks) {
+      const text = bookmarkText(bookmark)
+      if (foldText(text).includes(needle)) {
+        out.push({ key: `bookmark-${bookmark.id}`, kind: 'Bookmark', label: null, text, place: { page: bookmark.page, y: bookmark.y } })
+      }
+    }
     const seenCues = new Set<number>()
     for (const cue of cueOrder) {
       if (seenCues.has(cue.cueId)) continue
@@ -128,7 +141,9 @@ export function useScriptFind({
       }
     }
     return out.slice(0, MAX_OTHER_HITS)
-  }, [query, cueOrder, cueNotesByCue, annotations])
+  }, [query, cueOrder, cueNotesByCue, annotations, bookmarks])
 
-  return { status, message, scannedPages, query, setQuery, hits, current, setCurrent, otherHits }
+  const outline = useMemo(() => index?.outline ?? [], [index])
+
+  return { status, message, scannedPages, query, setQuery, hits, current, setCurrent, otherHits, outline }
 }

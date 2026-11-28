@@ -20,6 +20,7 @@ object RecordFolders {
     const val PROMPT_BOOK_ANCHORS = "promptBookAnchors"
     const val PROMPT_BOOKS = "promptBooks"
     const val PROMPT_BOOK_ANNOTATIONS = "promptBookAnnotations"
+    const val PROMPT_BOOK_BOOKMARKS = "promptBookBookmarks"
     const val FIXTURE_PATCHES = "fixturePatches"
     const val FIXTURE_GROUPS = "fixtureGroups"
     const val UNIVERSE_CONFIGS = "universeConfigs"
@@ -43,7 +44,7 @@ object RecordFolders {
     val CUE_CHILDREN: Set<String> = setOf(CUE_ATTRIBUTE_ASSIGNMENTS, CUE_LAYERS, CUE_AD_HOC_FX, CUE_TRIGGERS)
 
     /** The book's children: a project has one book, so neither names it. */
-    val PROMPT_BOOK_CHILDREN: Set<String> = setOf(PROMPT_BOOK_ANCHORS, PROMPT_BOOK_ANNOTATIONS)
+    val PROMPT_BOOK_CHILDREN: Set<String> = setOf(PROMPT_BOOK_ANCHORS, PROMPT_BOOK_ANNOTATIONS, PROMPT_BOOK_BOOKMARKS)
 
     /** The rig as the loader reads it: a change to any reloads the fixtures. */
     val RIG: Set<String> = setOf(

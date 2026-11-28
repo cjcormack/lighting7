@@ -733,6 +733,7 @@ internal val overrideVenueFixturesTool = ToolDef(
 internal val getPromptBookTool = ToolDef(
     name = "get_prompt_book",
     description = "A project's prompt book: the script PDF's page count and cover pages, every entry anchored on it (its entryId, cue, stack and number — an anchor marks one place of a cue, so a cue in two stacks can be anchored twice) and every note. A cue that follows another has no anchor of its own: the book shows it attached to the cue that starts its sequence, so an anchor one holds is inactive until the follow is off and carries `sequenceHeadEntryId`, that cue's entry; `unanchoredCueCount` leaves followers out. " +
+        "Its `bookmarks` are the script's contents — acts, scenes, numbers and other places, each with its id, kind, title, label, place and the cue entries anchored inside it (a section runs to the next bookmark of its kind or an ACT, so a number may cross a scene). " +
         "It also says whether the desk has read the script's text (`textState`: READY, BUILDING while it is being read — ask again shortly — SCRIPT_MISSING when the PDF is not on this desk, UNREADABLE), and once READY `hasText`, the `scannedPages` with little or no text (likely scans, where a quote may not be found), and the PDF's own outline (`pdfOutline`); `pages` answers those pages' lines with their place. " +
         "If there is no prompt book yet, the answer says how the operator imports the PDF — the desk must hold the file itself, and a tool cannot upload it.",
     inputSchema = objectSchema {
@@ -750,7 +751,7 @@ internal const val MAX_PROMPT_BOOK_PAGES = 10
 internal val searchPromptBookTool = ToolDef(
     name = "search_prompt_book",
     description = "Search the text of a project's script PDF as the desk read it. Case, accents, curly or straight quotes and runs of whitespace are ignored, and a phrase may run from one line into the next. " +
-        "Each hit answers its pdfPage, its place (x, y, width, height of its first line), every line box it touches and the line's text. Pages with little or no text — likely scans — are named in `scannedPages`: a quote on one may not be found. " +
+        "Each hit answers its pdfPage, its place (x, y, width, height of its first line), every line box it touches and the line's text, and `under`: the bookmarks whose sections it falls in, the act first. Pages with little or no text — likely scans — are named in `scannedPages`: a quote on one may not be found. " +
         "While the desk is still reading the script (`textState` BUILDING) or does not hold the PDF (SCRIPT_MISSING), the answer says so and gives no result count: ask again shortly.",
     inputSchema = objectSchema(required = listOf("query")) {
         prop("query", "string", "The words to find, as the script has them.")
@@ -827,6 +828,24 @@ private val scriptNoteSchema = objectSchema(required = listOf("at")) {
     })
 }
 
+private val bookmarkSchema = objectSchema {
+    prop("id", "integer", "The bookmark to change (get_prompt_book lists them). Without it the bookmark is the one of this kind and title, compared ignoring case: found, it is moved and relabelled; not found, it is added.")
+    enumProp("kind", BookmarkMarkup.KINDS, "ACT, SCENE, NUMBER (a musical number) or OTHER. A section runs to the next bookmark of its kind or an ACT.")
+    prop("title", "string", "As the script names it: 'Act One', 'The Kitchen', 'Wouldn't It Be Loverly'.")
+    prop("label", "string", "Optional short label: 'I.3', '#7'. Not part of what names the bookmark, so correcting it moves nothing.")
+    put("at", buildJsonObject {
+        put("type", "object")
+        put("description", "Where the section begins — preferably its heading quoted from the script. Needed for a new bookmark; left out, an existing one stays where it is.")
+        put("properties", scriptPlaceSchema["properties"]!!)
+    })
+}
+
+private val bookmarkRefSchema = objectSchema {
+    prop("id", "integer", "The bookmark to remove.")
+    enumProp("kind", BookmarkMarkup.KINDS, "Without id: with title, the bookmark of this kind and title.")
+    prop("title", "string", "Without id: with kind.")
+}
+
 private val anchorSchema = objectSchema(required = listOf("at")) {
     prop("entryId", "integer", "The entry anchored — one place of a cue in a stack (get_prompt_book and get_current_state list them). Give this, or stackId and number.")
     prop("stackId", "integer", "With number: the stack of the entry.")
@@ -842,11 +861,16 @@ internal val markUpPromptBookTool = ToolDef(
     description = "Mark up the current project's prompt book: anchor cues' entries — each place a cue has in a stack, by entryId or by stackId and number — to the line they are called on (moving any existing anchor), add notes for the operator, and set how many cover pages precede the script's page 1. " +
         "Place each by quoting the script (`at.text`): the desk finds the words and anchors on their real place. " +
         "Anchor the cue that starts a follow sequence, not the cues that follow it: the book ignores a follower's anchor. " +
-        "Notes are added, never replaced — check get_prompt_book first so a note is not written twice. Everything is validated before anything is written.",
+        "Notes are added, never replaced — check get_prompt_book first so a note is not written twice. " +
+        "Bookmarks mark the script's acts, scenes and numbers: each is named by its id, else by its kind and title, so a second run moves rather than doubles; two sharing a kind and title (a reprise) must be named by id, and replaceBookmarks rebuilds the whole outline in one call. " +
+        "Everything is validated before anything is written.",
     inputSchema = objectSchema {
         prop("coverPages", "integer", "PDF pages before the script's printed page 1 (title page, cast list…), so page labels match the script.")
         arrayProp("anchors", anchorSchema)
         arrayProp("notes", scriptNoteSchema)
+        arrayProp("bookmarks", bookmarkSchema, "Bookmarks to add, move or relabel.")
+        arrayProp("removeBookmarks", bookmarkRefSchema, "Bookmarks to remove, by id or by kind and title.")
+        prop("replaceBookmarks", "boolean", "The bookmarks list (required with this; [] clears the outline) is the whole outline: every bookmark it does not name is removed. A row without an id keeps the bookmark of its kind and title when exactly one has them. Default false.")
     },
 )
 

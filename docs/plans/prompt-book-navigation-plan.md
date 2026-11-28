@@ -221,8 +221,8 @@ session N — title*. Never merge a later session's PR before an earlier one.
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
 | 1 | The script's text | merged | `claude/friendly-davinci-s636ia` | [#459](https://github.com/cjcormack/lighting7/pull/459) | `552c4a1` |
-| 2 | Find, pages and Back | in review | `claude/inspiring-johnson-6wfji7` | | |
-| 3 | Bookmarks | planned | | | |
+| 2 | Find, pages and Back | in review | `claude/inspiring-johnson-6wfji7` | [#465](https://github.com/cjcormack/lighting7/pull/465) | `eda5292` |
+| 3 | Bookmarks | in review | `claude/prompt-book-navigation-crrqqu` | | |
 | 4 | The rail's headings and the strip | planned | | | |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
@@ -367,6 +367,42 @@ The record across the wire, in one PR.
   the root `CLAUDE.md`'s Database and API sections, `frontend/CLAUDE.md`.
 - **Checks:** the full `./gradlew test` locally (a `formatVersion` bump and a new table);
   `npm run check:quick`.
+
+*As built.* Where the session departed from the text above:
+
+- **`minReader` moved to 58 with the writer**, by v55's reasoning: a v57 importer skips a folder it does
+  not know, and its next wipe-then-export push would drop every bookmark for every peer.
+  `MIN_SUPPORTED_FORMAT_VERSION` stays 5.
+- **The whole-outline write names what it keeps.** `PUT …/bookmarks` takes `{bookmarks: [{id?, …}]}`:
+  a row with an `id` updates that bookmark, the rest are added, and every bookmark not named goes.
+- **The key's edges.** A row found by its kind and title takes the row's title as written, so a case
+  fix renames. Two *new* rows of one key in one call are refused as well as a reprise named without an
+  id, since a later run could not tell them apart; `replaceBookmarks` can write a reprise, and there a
+  row without an id keeps the bookmark of its key only when exactly one row and one bookmark have it.
+  An existing bookmark named in `bookmarks` may leave out `at` (it stays put) and `label` (kept).
+- **The section rule has no shared vector file.** It is a few lines on each side
+  (`promptbook/BookmarkSections.kt`, `lib/promptBook/bookmarks.ts`), each tested on the same cases. At
+  one place an act sorts first.
+- **Labels.** `RecordLabeler` reads a record's `title` after its `name`, so entries read *Bookmark
+  “The Kitchen” added* or *… deleted*; the route names a move *Bookmark “…” moved* and the whole
+  outline *Bookmarks set (n)*.
+- **The Bookmark tool takes a click on any page**, not only a scan, and the click never selects.
+- **The breadcrumb reads 24 px below the viewport's top** and a jump to a bookmark leaves its flag 12 px
+  below it, so the breadcrumb names the bookmark jumped to. The viewer writes the place into a small
+  store only the breadcrumb reads, so the page does not re-render as the book scrolls.
+- **The outline's one offer** is a toolbar chip, remembered per script in `localStorage` once taken or
+  dismissed; Contents' empty state keeps the same import. An item's kind is guessed from its words,
+  else its level.
+- **⌘K's *Go to bookmark…*** is a `prompt-book` command door, the one door group the palette lists off
+  the programmer route. It is listed with no bookmarks, as *Add a Look…* is with no Looks, and its page
+  says so.
+- **`replaceBookmarks` needs its list.** `replaceBookmarks: true` without a `bookmarks` array is a
+  problem; `bookmarks: []` still clears the outline.
+- **The outline import deletes nothing.** It is the whole-outline write with `ifEmpty: true`, which the
+  desk refuses, 409, once the book has any bookmark.
+- **A shorter script moves a bookmark past its end onto its last page**, `y` kept, so the archive stays
+  readable. Anchors and notes past the end are left as they were: that predates bookmarks and is out of
+  this session's scope.
 
 ### Session 4 — The rail's headings and the strip
 

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { runningOrder } from '@/lib/runningOrder'
 import { useStableCallback } from '@/hooks/useStableCallback'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
-import { Loader2, Trash2 } from 'lucide-react'
+import { Loader2, Trash2, X } from 'lucide-react'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import {
@@ -35,7 +35,13 @@ import { usePatchProjectCueMutation } from '../store/cues'
 import { usePatchCueStackEntryMutation } from '../store/cueStacks'
 import { useNarrowContainer } from '../hooks/useContainerBand'
 import { useShowBarProps } from '../hooks/useShowBarProps'
-import { useProjectPromptBookQuery } from '../store/promptBooks'
+import {
+  useCreateBookmarkMutation,
+  useDeleteBookmarkMutation,
+  useProjectPromptBookQuery,
+  useReplaceBookmarksMutation,
+  useUpdateBookmarkMutation,
+} from '../store/promptBooks'
 import { scriptDocUrl, type NoteTone } from '../api/promptBooksApi'
 import { cn } from '@/lib/utils'
 import { computeWarnings, type DesyncWarning, type FlatCue } from '../lib/promptBook/desync'
@@ -48,7 +54,19 @@ import { useBookAnchors } from '../lib/promptBook/useBookAnchors'
 import { useAnnotationEditor } from '../lib/promptBook/useAnnotationEditor'
 import { useScriptDocument } from '../lib/promptBook/useScriptDocument'
 import { useHeldFollow } from '../lib/promptBook/useHeldFollow'
-import { ScriptViewer, type ScriptViewerHandle } from '../components/promptbook/ScriptViewer'
+import { MARK_TOP_PX, ScriptViewer, type BookPlace, type ScriptViewerHandle } from '../components/promptbook/ScriptViewer'
+import { BookmarkContents, cueRange } from '../components/promptbook/BookmarkContents'
+import { BookmarkSheet, type BookmarkFields, type BookmarkSheetTarget } from '../components/promptbook/BookmarkSheet'
+import {
+  bookmarkText,
+  bookmarksInOrder,
+  contentsRows,
+  guessBookmarkKind,
+  outlineBookmarks,
+  titleFromSelection,
+} from '../lib/promptBook/bookmarks'
+import { createPlaceStore } from '../lib/promptBook/placeStore'
+import { useCommandDoor } from '../components/programmer/commandDoors'
 import { CueAnchorPickerSheet } from '../components/promptbook/CueAnchorPickerSheet'
 import { ShowHeader } from '../components/ShowHeader'
 import { ImmersiveEscape } from '@/components/ImmersiveEscape'
@@ -69,11 +87,31 @@ import { useScriptFind, type OtherHit } from '../lib/promptBook/useScriptFind'
 import { useBookJumps, type JumpOptions } from '../lib/promptBook/useBookJumps'
 import { FindField } from '../components/promptbook/FindField'
 import { PageField } from '../components/promptbook/PageField'
-import type { AnnotationDto, Region } from '../api/promptBooksApi'
+import type { AnnotationDto, BookmarkDto, Region } from '../api/promptBooksApi'
 import { CurrentProjectRedirect } from '../components/CurrentProjectRedirect'
 import { useCueNumberPlacement } from '@/components/cues/CueNumberPlacement'
 
 const NO_ANNOTATIONS: AnnotationDto[] = []
+const NO_BOOKMARKS: BookmarkDto[] = []
+
+/** Where a book's one offer of its PDF's outline is remembered as declined or taken, per script. */
+const outlineOfferKey = (scriptHash: string) => `promptBook.outlineOffered.${scriptHash}`
+
+function outlineOffered(scriptHash: string): boolean {
+  try {
+    return window.localStorage.getItem(outlineOfferKey(scriptHash)) != null
+  } catch {
+    return false
+  }
+}
+
+function markOutlineOffered(scriptHash: string) {
+  try {
+    window.localStorage.setItem(outlineOfferKey(scriptHash), '1')
+  } catch {
+    // Storage refused (a private window): the offer comes back next time, which is harmless.
+  }
+}
 
 export function PromptBookRedirect() {
   return <CurrentProjectRedirect to="prompt-book" />
@@ -340,6 +378,17 @@ export function PromptBookViewerPage() {
     (page: number) => jump(page, () => viewerRef.current?.scrollToPage(page)),
     [jump],
   )
+  /** A bookmark's place, left just below the viewport's top where the breadcrumb reads it. */
+  const goToPlace = useCallback(
+    ({ page, y }: BookPlace) => jump(page, () => viewerRef.current?.scrollToPlace({ page, y }, MARK_TOP_PX)),
+    [jump],
+  )
+
+  // ── Bookmarks (D3, D5) ──
+  const bookmarks = useMemo(() => bookmarksInOrder(book?.bookmarks ?? NO_BOOKMARKS), [book?.bookmarks])
+  const contents = useMemo(() => contentsRows(bookmarks, anchors), [bookmarks, anchors])
+  // The breadcrumb's place: written by the viewer as it scrolls, read by the breadcrumb alone.
+  const [places] = useState(createPlaceStore)
 
   // ── Find (D2, D8) ──
   const find = useScriptFind({
@@ -349,6 +398,7 @@ export function PromptBookViewerPage() {
     cueOrder,
     cueNotesByCue,
     annotations: book?.annotations ?? NO_ANNOTATIONS,
+    bookmarks,
   })
   const findInputRef = useRef<HTMLInputElement>(null)
   const pageInputRef = useRef<HTMLInputElement>(null)
@@ -381,10 +431,92 @@ export function PromptBookViewerPage() {
   const pickOtherHit = useCallback(
     (hit: OtherHit) => {
       if (hit.entryId != null) scrollForOperator(hit.entryId)
+      else if (hit.place) goToPlace(hit.place)
       else if (hit.region) jumpToRegion(hit.region)
     },
-    [scrollForOperator, jumpToRegion],
+    [scrollForOperator, jumpToRegion, goToPlace],
   )
+
+  // A bookmark's sheet, and the writes behind it. A new one is asked for by the selection toolbar's
+  // *Bookmark* (titled from the words, its kind guessed from them) or the Bookmark tool's click.
+  const [createBookmark] = useCreateBookmarkMutation()
+  const [updateBookmark] = useUpdateBookmarkMutation()
+  const [deleteBookmark] = useDeleteBookmarkMutation()
+  const [replaceBookmarks] = useReplaceBookmarksMutation()
+  const [bookmarkSheet, setBookmarkSheet] = useState<{ key: number; target: BookmarkSheetTarget } | null>(null)
+  const sheetSeqRef = useRef(0)
+  const openBookmarkSheet = (target: BookmarkSheetTarget) => setBookmarkSheet({ key: ++sheetSeqRef.current, target })
+  const requestBookmark = useStableCallback((place: BookPlace, text: string) => {
+    const title = titleFromSelection(text)
+    openBookmarkSheet({ mode: 'create', page: place.page, y: place.y, title, kind: guessBookmarkKind(title) })
+  })
+  const openBookmark = useStableCallback((bookmark: BookmarkDto) => openBookmarkSheet({ mode: 'edit', bookmark }))
+  const moveBookmark = useStableCallback((bookmark: BookmarkDto, y: number) => {
+    updateBookmark({ projectId: projectIdNum, bookmarkId: bookmark.id, ...bookmark, y })
+  })
+  const saveBookmark = (fields: BookmarkFields) => {
+    const target = bookmarkSheet?.target
+    if (target == null) return
+    if (target.mode === 'create') createBookmark({ projectId: projectIdNum, ...fields, page: target.page, y: target.y })
+    else {
+      const current = bookmarks.find((b) => b.id === target.bookmark.id) ?? target.bookmark
+      updateBookmark({ projectId: projectIdNum, bookmarkId: current.id, ...current, ...fields })
+    }
+    setBookmarkSheet(null)
+  }
+  const removeBookmark = () => {
+    const target = bookmarkSheet?.target
+    if (target?.mode === 'edit') deleteBookmark({ projectId: projectIdNum, bookmarkId: target.bookmark.id })
+    setBookmarkSheet(null)
+  }
+
+  // The PDF's own outline, offered once to a book with no bookmarks (§4).
+  const outlineRows = useMemo(() => outlineBookmarks(find.outline, book?.pageCount ?? 0), [find.outline, book?.pageCount])
+  const [outlineDeclined, setOutlineDeclined] = useState<string | null>(null)
+  const scriptHash = book?.scriptHash ?? null
+  const offerOutline =
+    canEdit &&
+    bookmarks.length === 0 &&
+    outlineRows.length > 0 &&
+    scriptHash != null &&
+    outlineDeclined !== scriptHash &&
+    !outlineOffered(scriptHash)
+  const dismissOutline = () => {
+    if (scriptHash == null) return
+    markOutlineOffered(scriptHash)
+    setOutlineDeclined(scriptHash)
+  }
+  const importOutline = () => {
+    dismissOutline()
+    replaceBookmarks({ projectId: projectIdNum, bookmarks: outlineRows, ifEmpty: true })
+  }
+
+  // ⌘K's *Go to bookmark…* (D5), Contents' list as a sub-page.
+  useCommandDoor('prompt-book', () => [
+    {
+      id: 'promptBook.goToBookmark',
+      group: 'prompt-book',
+      label: 'Go to bookmark…',
+      keywords: ['bookmark', 'contents', 'act', 'scene', 'number', 'prompt book'],
+      canAct: true,
+      page: () => ({
+        title: 'Go to bookmark',
+        footer: '↵ go',
+        empty: 'This prompt book has no bookmarks.',
+        sections: [
+          {
+            heading: 'Bookmarks',
+            items: contents.map(({ bookmark, entryIds }) => ({
+              id: `bookmark-${bookmark.id}`,
+              label: bookmarkText(bookmark),
+              hint: `${printedPageLabel(bookmark.page, book?.coverPages ?? 0)} · ${cueRange(entryIds, labelByEntry)}`,
+              press: () => goToPlace(bookmark),
+            })),
+          },
+        ],
+      }),
+    },
+  ])
 
   /**
    * The view's own keys (§4 "Keys"): `⌘F` or `/` the find field, in place of the browser's find,
@@ -740,6 +872,26 @@ export function PromptBookViewerPage() {
         onOpenCues={isNarrow ? () => setDrawerOpen((o) => !o) : undefined}
         navigation={
           <>
+            <BookmarkContents
+              ordered={bookmarks}
+              rows={contents}
+              labelByEntry={labelByEntry}
+              coverPages={book.coverPages}
+              places={places}
+              onGo={goToPlace}
+              outlineCount={outlineRows.length}
+              onImportOutline={canEdit && !locked ? importOutline : undefined}
+            />
+            {offerOutline && !locked && (
+              <span className="inline-flex h-7 shrink-0 items-center rounded-md border border-violet-500/40 bg-violet-500/10 text-[11.5px]">
+                <button type="button" data-offer-outline onClick={importOutline} className="px-2.5 hover:underline">
+                  Import the PDF&rsquo;s outline
+                </button>
+                <button type="button" aria-label="Don't import the outline" onClick={dismissOutline} className="px-1.5 text-muted-foreground hover:text-foreground">
+                  <X className="size-3" />
+                </button>
+              </span>
+            )}
             <PageField
               inputRef={pageInputRef}
               page={topPage}
@@ -851,6 +1003,11 @@ export function PromptBookViewerPage() {
               findHits={find.hits}
               currentFindHit={find.current}
               onTopPageChange={handleTopPageChange}
+              onPlaceChange={places.set}
+              bookmarks={bookmarks}
+              onMoveBookmark={moveBookmark}
+              onOpenBookmark={openBookmark}
+              onBookmarkRequest={canEdit ? requestBookmark : undefined}
             />
           )}
         </div>
@@ -963,6 +1120,22 @@ export function PromptBookViewerPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <BookmarkSheet
+        key={bookmarkSheet?.key ?? 0}
+        target={bookmarkSheet?.target ?? null}
+        pageLabel={
+          bookmarkSheet == null
+            ? ''
+            : printedPageLabel(
+                bookmarkSheet.target.mode === 'edit' ? bookmarkSheet.target.bookmark.page : bookmarkSheet.target.page,
+                book.coverPages,
+              )
+        }
+        onSave={saveBookmark}
+        onDelete={removeBookmark}
+        onClose={() => setBookmarkSheet(null)}
+      />
 
       <CueAnchorPickerSheet
         open={anchorPicker != null}

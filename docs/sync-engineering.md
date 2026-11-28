@@ -146,6 +146,8 @@ carries the PDF's SHA-256 (`scriptHash`), which is the script's identity (never
 the filename); the blob's filename *is* that hash. Anchor and annotation regions
 are validated on import against the book's `pageCount` (same invariant as the
 REST routes — see `checkPromptBookRegion`); an anchor's may be a line, one rect of `h` 0, from v57.
+From v58 the book's bookmarks travel as `promptBookBookmarks/{uuid}.json`, each checked on import by
+`checkPromptBookBookmark` (`docs/prompt-book-engineering.md` §"Bookmarks").
 
 The bytes live in a per-install content-addressed store
 (`<appDataDir>/prompt-scripts/{projectUuid}/{hash}.pdf`, `State.promptScriptPath`)
@@ -268,7 +270,7 @@ their embedded child arrays by `(sortOrder, uuid)` so the canonical output is de
 ## Format versioning
 
 `formatVersion.json` at repo root carries `{ formatVersion, minReader }`.
-Current writer emits `formatVersion = 57`, `minReader = 57`. Rules for future
+Current writer emits `formatVersion = 58`, `minReader = 58`. Rules for future
 phases:
 
 * New optional field → no version bump (`ignoreUnknownKeys = true`).
@@ -455,6 +457,15 @@ and an explicit list now write distinct orders (one whose orders do not rise is 
 position); a tie survives only in a home written before, and in its copies and imports. A desk plays
 such a tie in id order, but an export lists it by uuid, so a clone or an import of a tied home may
 play it the other way round.
+
+### Version 58 — Bookmarks
+
+Prompt-book navigation plan D3: a new folder, `promptBookBookmarks/`, one record per bookmark
+(`PromptBookBookmarkJson`: `uuid`, `kind`, `title`, `label?`, `page`, `y`), the book's child as anchors
+and notes are, so it names no book. `SUPPORTED_FORMAT_VERSION = 58`; `MIN_SUPPORTED_FORMAT_VERSION`
+**stays 5**, since an older archive holds none and reads as before; **`minReader` moves to 58**, by
+v55's reasoning: a v57 reader skips a folder it does not know and its next wipe-then-export push would
+drop every bookmark for every peer. `RichProjectFixture` carries two, one labelled.
 
 ### Version 57 — A line anchor
 

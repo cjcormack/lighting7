@@ -34,7 +34,7 @@ val ALL_TABLES: List<Table> = listOf(
     // After the groups and patches their tiles reference.
     DaoBuskRigRows, DaoBuskRigTiles,
     DaoParkedChannels, DaoFxDefinitions,
-    DaoPromptBooks, DaoPromptBookAnchors, DaoPromptBookAnnotations,
+    DaoPromptBooks, DaoPromptBookAnchors, DaoPromptBookAnnotations, DaoPromptBookBookmarks,
     DaoControlSurfaceBindings,
     DaoSurfaceJobs,
     DaoProjectScalerStates,

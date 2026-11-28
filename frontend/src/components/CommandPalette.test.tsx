@@ -268,3 +268,30 @@ describe('a door’s sub-page', () => {
     expect(dialog).not.toHaveTextContent('No results found.')
   })
 })
+
+describe('the Prompt Book’s group (prompt-book navigation plan D5)', () => {
+  it('offers Go to bookmark… off the programmer, and a row goes there', () => {
+    const press = vi.fn()
+    door('prompt-book', () => [
+      {
+        id: 'promptBook.goToBookmark',
+        group: 'prompt-book',
+        label: 'Go to bookmark…',
+        canAct: true,
+        page: () => ({
+          title: 'Go to bookmark',
+          footer: '↵ go',
+          empty: 'None',
+          sections: [{ heading: 'Bookmarks', items: [{ id: 'bookmark-7', label: 'I.2 The Kitchen', hint: 'p.4 · Q5–Q9', press }] }],
+        }),
+      },
+    ])
+    programmerDoors()
+    const dialog = openPalette('/projects/3/prompt-book')
+    expect(headings(dialog)).toContain('Prompt Book')
+    expect(headings(dialog)).not.toContain('Programmer')
+    fireEvent.click(item(dialog, 'promptBook.goToBookmark')!)
+    fireEvent.click(dialog.querySelector<HTMLElement>('[data-command-page-item="bookmark-7"]')!)
+    expect(press).toHaveBeenCalledTimes(1)
+  })
+})

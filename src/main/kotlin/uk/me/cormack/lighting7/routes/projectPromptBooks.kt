@@ -19,6 +19,8 @@ import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import uk.me.cormack.lighting7.models.*
+import uk.me.cormack.lighting7.history.historyLabel
+import uk.me.cormack.lighting7.promptbook.BookmarkSections
 import uk.me.cormack.lighting7.promptbook.ScriptTextState
 import uk.me.cormack.lighting7.state.State
 import uk.me.cormack.lighting7.sync.RecordHasher
@@ -132,6 +134,8 @@ internal fun Route.routeApiRestProjectPromptBooks(state: State) {
                     existing.scriptFileName = input.scriptFileName
                     existing.pageCount = input.pageCount
                     existing.coverPages = input.coverPages
+                    // A shorter script keeps each bookmark past its end, on its last page.
+                    existing.bookmarks.filter { it.page >= input.pageCount }.forEach { it.page = input.pageCount - 1 }
                     existing.toDetails(isCurrentProject = true) to false
                 } else {
                     DaoPromptBook.new {
@@ -161,6 +165,7 @@ internal fun Route.routeApiRestProjectPromptBooks(state: State) {
                 val book = project.promptBook ?: return@transaction false
                 DaoPromptBookAnchors.deleteWhere { DaoPromptBookAnchors.promptBook eq book.id }
                 DaoPromptBookAnnotations.deleteWhere { DaoPromptBookAnnotations.promptBook eq book.id }
+                DaoPromptBookBookmarks.deleteWhere { DaoPromptBookBookmarks.promptBook eq book.id }
                 book.delete()
                 true
             }
@@ -338,6 +343,115 @@ internal fun Route.routeApiRestProjectPromptBooks(state: State) {
         }
     }
 
+    // POST /{projectId}/prompt-book/bookmarks - Add a bookmark
+    post<PromptBookBookmarksResource> { resource ->
+        withCurrentProject(
+            state,
+            resource.parent.projectId,
+            "Cannot modify prompt book bookmarks - not current project",
+        ) { project ->
+            val input = call.receive<BookmarkRequest>().tidy()
+            val result: RouteResult<PromptBookBookmarkDto> = transaction(state.database) {
+                val book = project.promptBook
+                    ?: return@transaction RouteResult.Error(HttpStatusCode.NotFound, "Prompt book not found")
+                input.check(book.pageCount)?.let { return@transaction RouteResult.Error(HttpStatusCode.BadRequest, it) }
+                RouteResult.Ok(DaoPromptBookBookmark.new { promptBook = book; write(input) }.toDto())
+            }
+            if (result is RouteResult.Ok) {
+                state.show.fixtures.promptBookChanged()
+                call.respond(HttpStatusCode.Created, result.value)
+            } else {
+                respondRouteResult(result)
+            }
+        }
+    }
+
+    // PUT /{projectId}/prompt-book/bookmarks - The whole outline in one write: a row naming an id
+    // updates that bookmark, any other is added, and every bookmark not named goes.
+    put<PromptBookBookmarksResource> { resource ->
+        withCurrentProject(
+            state,
+            resource.parent.projectId,
+            "Cannot modify prompt book bookmarks - not current project",
+        ) { project ->
+            val request = call.receive<ReplaceBookmarksRequest>()
+            val rows = request.bookmarks.map { it.tidy() }
+            val result: RouteResult<List<PromptBookBookmarkDto>> = transaction(state.database) {
+                val book = project.promptBook
+                    ?: return@transaction RouteResult.Error(HttpStatusCode.NotFound, "Prompt book not found")
+                if (request.ifEmpty && !book.bookmarks.empty()) {
+                    return@transaction RouteResult.Error(HttpStatusCode.Conflict, "The prompt book already has bookmarks")
+                }
+                rows.withIndex().firstNotNullOfOrNull { (i, row) -> row.check(book.pageCount)?.let { "bookmarks[$i]: $it" } }
+                    ?.let { return@transaction RouteResult.Error(HttpStatusCode.BadRequest, it) }
+                val existing = book.bookmarks.associateBy { it.id.value }
+                rows.mapNotNull { it.id }.groupingBy { it }.eachCount().filterValues { it > 1 }.keys.firstOrNull()?.let {
+                    return@transaction RouteResult.Error(HttpStatusCode.BadRequest, "bookmark $it is named twice")
+                }
+                rows.mapNotNull { it.id }.firstOrNull { it !in existing }?.let {
+                    return@transaction RouteResult.Error(HttpStatusCode.NotFound, "Bookmark $it not found")
+                }
+                val kept = rows.mapNotNull { it.id }.toSet()
+                existing.values.filter { it.id.value !in kept }.forEach { it.delete() }
+                rows.forEach { row ->
+                    row.id?.let { existing.getValue(it).write(row) } ?: DaoPromptBookBookmark.new { promptBook = book; write(row) }
+                }
+                historyLabel(if (rows.isEmpty()) "Bookmarks cleared" else "Bookmarks set (${rows.size})")
+                RouteResult.Ok(bookmarksOf(book))
+            }
+            if (result is RouteResult.Ok) state.show.fixtures.promptBookChanged()
+            respondRouteResult(result)
+        }
+    }
+
+    // PUT /{projectId}/prompt-book/bookmarks/{bookmarkId} - Rename, re-kind, relabel or move a bookmark
+    put<PromptBookBookmarkResource> { resource ->
+        withCurrentProject(
+            state,
+            resource.parent.parent.projectId,
+            "Cannot modify prompt book bookmarks - not current project",
+        ) { project ->
+            val input = call.receive<BookmarkRequest>().tidy()
+            val result: RouteResult<PromptBookBookmarkDto> = transaction(state.database) {
+                val book = project.promptBook
+                    ?: return@transaction RouteResult.Error(HttpStatusCode.NotFound, "Prompt book not found")
+                input.check(book.pageCount)?.let { return@transaction RouteResult.Error(HttpStatusCode.BadRequest, it) }
+                val bookmark = DaoPromptBookBookmark.findById(resource.bookmarkId)?.takeIf { it.promptBook.id == book.id }
+                    ?: return@transaction RouteResult.Error(HttpStatusCode.NotFound, "Bookmark not found")
+                val moved = bookmark.page != input.page || bookmark.y != input.y
+                val renamed = bookmark.title != input.title || bookmark.kind != input.kind || bookmark.label != input.label
+                if (moved && !renamed) historyLabel("Bookmark “${bookmark.title}” moved")
+                bookmark.write(input)
+                RouteResult.Ok(bookmark.toDto())
+            }
+            if (result is RouteResult.Ok) state.show.fixtures.promptBookChanged()
+            respondRouteResult(result)
+        }
+    }
+
+    // DELETE /{projectId}/prompt-book/bookmarks/{bookmarkId}
+    delete<PromptBookBookmarkResource> { resource ->
+        withCurrentProject(
+            state,
+            resource.parent.parent.projectId,
+            "Cannot modify prompt book bookmarks - not current project",
+        ) { project ->
+            val found = transaction(state.database) {
+                val book = project.promptBook ?: return@transaction false
+                val bookmark = DaoPromptBookBookmark.findById(resource.bookmarkId)?.takeIf { it.promptBook.id == book.id }
+                    ?: return@transaction false
+                bookmark.delete()
+                true
+            }
+            if (found) {
+                state.show.fixtures.promptBookChanged()
+                call.respond(HttpStatusCode.NoContent)
+            } else {
+                call.respond(HttpStatusCode.NotFound, ErrorResponse("Bookmark not found"))
+            }
+        }
+    }
+
     // GET /{projectId}/prompt-book/text - The book's script as the desk read it (prompt-book
     // navigation plan D1), or why not yet: never waits for extraction, and asking starts it.
     get<PromptBookTextResource> { resource ->
@@ -475,9 +589,43 @@ private fun DaoPromptBook.toDetails(isCurrentProject: Boolean): PromptBookDetail
         // A marker's anchor has no cue to name, so the book lists cue entries' anchors only.
         anchors = anchors.mapNotNull { anchor -> cueByEntry[anchor.entryId]?.let { anchor.toDto(it) } },
         annotations = annotations.map { it.toDto() },
+        bookmarks = bookmarksOf(this),
         canEdit = isCurrentProject,
     )
 }
+
+/** [book]'s bookmarks in script order. Inside a transaction. */
+internal fun bookmarksOf(book: DaoPromptBook): List<PromptBookBookmarkDto> {
+    val all = book.bookmarks.toList()
+    val byId = all.associateBy { it.id.value }
+    return BookmarkSections.ordered(all.map { it.mark() }).map { byId.getValue(it.id).toDto() }
+}
+
+internal fun DaoPromptBookBookmark.mark() =
+    BookmarkSections.Mark(id.value, PromptBookBookmarkKind.valueOf(kind), page, y)
+
+private fun DaoPromptBookBookmark.toDto() = PromptBookBookmarkDto(
+    id = id.value,
+    kind = kind,
+    title = title,
+    label = label,
+    page = page,
+    y = y,
+)
+
+private fun DaoPromptBookBookmark.write(input: BookmarkRequest) {
+    kind = input.kind
+    title = input.title
+    label = input.label
+    page = input.page
+    y = input.y
+}
+
+/** The title and label trimmed, an empty label none, the kind upper-case. */
+private fun BookmarkRequest.tidy() =
+    copy(kind = kind.trim().uppercase(), title = title.trim(), label = label?.trim()?.takeIf { it.isNotEmpty() })
+
+private fun BookmarkRequest.check(pageCount: Int): String? = checkPromptBookBookmark(kind, title, label, page, y, pageCount)
 
 /**
  * Each anchor's entry's cue, keyed by entry id, in one query rather than an entry load per anchor.
@@ -529,6 +677,12 @@ data class PromptBookAnnotationsResource(val parent: ProjectPromptBookResource)
 @Resource("/{annotationId}")
 data class PromptBookAnnotationResource(val parent: PromptBookAnnotationsResource, val annotationId: Int)
 
+@Resource("/bookmarks")
+data class PromptBookBookmarksResource(val parent: ProjectPromptBookResource)
+
+@Resource("/{bookmarkId}")
+data class PromptBookBookmarkResource(val parent: PromptBookBookmarksResource, val bookmarkId: Int)
+
 @Resource("/text")
 data class PromptBookTextResource(val parent: ProjectPromptBookResource)
 
@@ -558,7 +712,38 @@ data class PromptBookDetails(
     val coverPages: Int,
     val anchors: List<PromptBookAnchorDto>,
     val annotations: List<PromptBookAnnotationDto>,
+    /** In script order. */
+    val bookmarks: List<PromptBookBookmarkDto> = emptyList(),
     val canEdit: Boolean,
+)
+
+/** A point on the script naming an act, scene or number. `page` counts from 0, as a rect's. */
+@Serializable
+data class PromptBookBookmarkDto(
+    val id: Int,
+    val kind: String,
+    val title: String,
+    val label: String? = null,
+    val page: Int,
+    val y: Double,
+)
+
+@Serializable
+data class BookmarkRequest(
+    val kind: String,
+    val title: String,
+    val label: String? = null,
+    val page: Int,
+    val y: Double,
+    /** On the whole-outline write only: the bookmark this row updates. */
+    val id: Int? = null,
+)
+
+@Serializable
+data class ReplaceBookmarksRequest(
+    val bookmarks: List<BookmarkRequest>,
+    /** Refuse the write (409) when the book has any bookmark: an import that must delete none. */
+    val ifEmpty: Boolean = false,
 )
 
 @Serializable

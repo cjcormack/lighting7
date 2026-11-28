@@ -11,8 +11,12 @@ import type {
   AnnotationDto,
   ScriptUploadResponse,
   ScriptTextResponse,
+  BookmarkDto,
+  BookmarkRequest,
 } from '../api/promptBooksApi'
 export type {
+  BookmarkDto,
+  BookmarkKind,
   PromptBookDetails,
   CueAnchorDto,
   CueLocationDto,
@@ -186,6 +190,72 @@ export const promptBooksApi = restApi.injectEndpoints({
       },
       invalidatesTags: ['PromptBook'],
     }),
+
+    createBookmark: build.mutation<BookmarkDto, { projectId: number } & BookmarkRequest>({
+      query: ({ projectId, ...body }) => ({
+        url: `projects/${projectId}/prompt-book/bookmarks`,
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['PromptBook'],
+    }),
+
+    /** Optimistic, so a dragged flag does not snap back while the write is in flight. */
+    updateBookmark: build.mutation<BookmarkDto, { projectId: number; bookmarkId: number } & BookmarkRequest>({
+      query: ({ projectId, bookmarkId, ...body }) => ({
+        url: `projects/${projectId}/prompt-book/bookmarks/${bookmarkId}`,
+        method: 'PUT',
+        body,
+      }),
+      async onQueryStarted({ projectId, bookmarkId, kind, title, label, page, y }, { dispatch, queryFulfilled }) {
+        const patchResult = dispatch(
+          promptBooksApi.util.updateQueryData('projectPromptBook', projectId, (draft) => {
+            const bookmark = draft.bookmarks.find((b) => b.id === bookmarkId)
+            if (bookmark) Object.assign(bookmark, { kind, title, label: label ?? null, page, y })
+          }),
+        )
+        try {
+          await queryFulfilled
+        } catch {
+          patchResult.undo()
+        }
+      },
+      invalidatesTags: ['PromptBook'],
+    }),
+
+    deleteBookmark: build.mutation<void, { projectId: number; bookmarkId: number }>({
+      query: ({ projectId, bookmarkId }) => ({
+        url: `projects/${projectId}/prompt-book/bookmarks/${bookmarkId}`,
+        method: 'DELETE',
+      }),
+      async onQueryStarted({ projectId, bookmarkId }, { dispatch, queryFulfilled }) {
+        const patchResult = dispatch(
+          promptBooksApi.util.updateQueryData('projectPromptBook', projectId, (draft) => {
+            draft.bookmarks = draft.bookmarks.filter((b) => b.id !== bookmarkId)
+          }),
+        )
+        try {
+          await queryFulfilled
+        } catch {
+          patchResult.undo()
+        }
+      },
+      invalidatesTags: ['PromptBook'],
+    }),
+
+    /** The whole outline in one write: the PDF outline's import. */
+    /** With `ifEmpty`, refused (409) when the book has any bookmark, so it can delete none. */
+    replaceBookmarks: build.mutation<
+      BookmarkDto[],
+      { projectId: number; bookmarks: BookmarkRequest[]; ifEmpty?: boolean }
+    >({
+      query: ({ projectId, bookmarks, ifEmpty }) => ({
+        url: `projects/${projectId}/prompt-book/bookmarks`,
+        method: 'PUT',
+        body: ifEmpty ? { bookmarks, ifEmpty } : { bookmarks },
+      }),
+      invalidatesTags: ['PromptBook'],
+    }),
   }),
   overrideExisting: false,
 })
@@ -201,4 +271,8 @@ export const {
   useCreateAnnotationMutation,
   useUpdateAnnotationMutation,
   useDeleteAnnotationMutation,
+  useCreateBookmarkMutation,
+  useUpdateBookmarkMutation,
+  useDeleteBookmarkMutation,
+  useReplaceBookmarksMutation,
 } = promptBooksApi

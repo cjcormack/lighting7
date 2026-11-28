@@ -1,14 +1,15 @@
-import { MousePointer2, StickyNote, Strikethrough, Type } from 'lucide-react'
+import { Bookmark, MousePointer2, StickyNote, Strikethrough, Type } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
-export type PromptBookTool = 'move' | 'note' | 'strikethrough' | 'freetext'
+export type PromptBookTool = 'move' | 'note' | 'strikethrough' | 'freetext' | 'bookmark'
 
 const TOOLS: { id: PromptBookTool; label: string; icon: typeof MousePointer2; danger?: boolean }[] = [
   { id: 'move', label: 'Select', icon: MousePointer2 },
   { id: 'note', label: 'Add note', icon: StickyNote },
   { id: 'strikethrough', label: 'Mark cut', icon: Strikethrough, danger: true },
   { id: 'freetext', label: 'Text', icon: Type },
+  { id: 'bookmark', label: 'Bookmark', icon: Bookmark },
 ]
 
 /**
@@ -88,7 +89,7 @@ export function ToolPalette({
         // inside itself rather than claiming a whole second row of chrome.
         <span className="hidden min-w-0 flex-1 text-[11px] text-muted-foreground @3xl/annotate:block">
           Select script text to highlight, cut, or note it — or arm a cue in the list, then select its line.
-          On scanned pages, pick a tool and drag a box.
+          On scanned pages, pick a tool and drag a box, or click a line with Bookmark.
         </span>
       )}
     </div>
