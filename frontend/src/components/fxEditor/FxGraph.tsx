@@ -29,7 +29,7 @@ import {
   tapSpeedMaster,
   useSpeedMasterLiveQuery,
 } from '@/store/speedMasters'
-import { decodePreview, type DecodedAttribute, type DecodedAttributeRow, type DecodedLane, type DecodedPreview } from './fxPreviewDecode'
+import { axisAt, axisSamples, decodePreview, type DecodedAttribute, type DecodedAttributeRow, type DecodedLane, type DecodedPreview } from './fxPreviewDecode'
 import {
   GRAPH_WINDOWS,
   GraphPlayhead,
@@ -476,8 +476,8 @@ export function pathRowsOf(decoded: DecodedPreview, order: readonly number[], op
     if (row == null) continue
     const own = options.view === 'this' ? row.fx.find((o) => o.fx === options.picked)?.output : undefined
     const series = own ?? row.result
-    const pan = series.planes.pan
-    const tilt = series.planes.tilt
+    const pan = axisSamples(series, 'pan')
+    const tilt = axisSamples(series, 'tilt')
     if (pan == null || tilt == null) continue
     out.push({ pan, tilt, colour: `hsl(${(250 + out.length * 47) % 360},70%,58%)` })
   }
@@ -1225,8 +1225,8 @@ function HoverReadout({
         const { r: red, g, b } = colourAt(series, s)
         parts.push(`${name} #${[red, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`)
       } else if (attribute.kind === 'POSITION') {
-        const pan = planeAt(series, 'pan', s)
-        const tilt = planeAt(series, 'tilt', s)
+        const pan = axisAt(series, 'pan', s)
+        const tilt = axisAt(series, 'tilt', s)
         if (pan != null && tilt != null) parts.push(`Pan, tilt ${formatCentre(dmxToCentre(pan))}, ${formatCentre(dmxToCentre(tilt))}`)
       } else {
         const level = planeAt(series, 'level', s)

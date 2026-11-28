@@ -203,8 +203,8 @@ PR before an earlier one.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | The MCP FX fixes | in review | `claude/sharp-turing-53xue6` | | |
-| 2 | Fine position in the FX engine | planned | | | |
+| 1 | The MCP FX fixes | in review | `claude/sharp-turing-53xue6` | [#464](https://github.com/cjcormack/lighting7/pull/464) | `081b2d4` |
+| 2 | Fine position in the FX engine | in review | `claude/sharp-heisenberg-4ykklg` | | |
 | 3 | Fine stored positions and the aim solution | planned | | | |
 | 4 | The head in an FX, aiming, and Stage Path | planned | | | |
 | 5 | Where an FX starts | planned | | | |
@@ -270,6 +270,27 @@ the next; whoever merges the last fills its own.
   described; the script guide (`ai/FxScriptGuide.kt`) on `Position.exact`.
 - **Checks:** the full `./gradlew test` locally, since every position FX's output and the FX readers
   across `fx`, `state` and `plugins` move; `npm run check:quick` in `frontend/`.
+- **What the code said (session 2):** the coarse byte is the exact value *truncated* to the fine step,
+  not `travelToDmx`'s rounding: Path always truncated, so only truncation keeps its coarse bytes (P3), on
+  a coarse-only head too. P3 holds at full weight under OVERRIDE, ADDITIVE, MAX and MIN. On a head with
+  fine channels MULTIPLY (an exact product against the old one of a truncated output) and a partial
+  weight (the old weigh rounded, today's is exact) each floor to within one coarse step of the old byte,
+  and the test holds them to that; an axis with no fine channel blends the coarse byte and rounds a
+  partial weight as before. A Palette Steps crossing between two positions is the third such row: the
+  old crossing rounded the two coarse bytes' lerp (`lerpByte`), today's lands the exact lerp to the
+  fine step on an axis with a fine channel, so its coarse byte moves by at most one step, toward the
+  exact value (pan 10 to 20 at 0.55: coarse 15, fine 128, where it wrote 16), and an axis without one
+  still rounds the coarse lerp. So 8-bit heads, and every coarse-only axis, write the old bytes. A
+  faded publish of a cue's `position` (a row fade, a restage) is a controller ramp per channel, so pan
+  and its fine would ramp apart: a `ChannelChange` carries its fine channel and one ramp splits a
+  16-bit value each step. Path's Random shape stays on whole steps: its offset truncates towards the
+  centre, so below the centre no exact value floors to its old byte. `StepList` itself is unchanged:
+  steps answer coarse positions until session 3; the crossing between two is the target's, above.
+  A `position` write reaches pan and tilt alone, so it is park-masked once they are parked, and
+  provenance's `PARKED` asks the same (`CascadePublisher.writeMaskedByPark`); the FX engine's own
+  skip, and a cascade publish, wait for the fine channels too (D6). Blind holds by effect, so it has no
+  `(head, attribute)` key to widen. A crossfade of positions with no fine rows still moves in coarse
+  steps: no fine key carries the fraction.
 
 ### Session 3 — Fine stored positions and the aim solution
 

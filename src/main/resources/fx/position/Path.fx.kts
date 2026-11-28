@@ -124,20 +124,20 @@ presets:
 
 val shape = params.choice("shape")
 
-fun axis(centre: UByte, size: UByte, wave: Double): UByte =
-    (centre.toInt() + size.toInt() * wave).toInt().coerceIn(0, 255).toUByte()
+fun axis(centre: UByte, size: UByte, wave: Double): Double = centre.toInt() + size.toInt() * wave
 
-fun along(start: UByte, end: UByte, eased: Double): UByte =
-    (start.toInt() + (end.toInt() - start.toInt()) * eased).toInt().coerceIn(0, 255).toUByte()
+fun along(start: UByte, end: UByte, eased: Double): Double = start.toInt() + (end.toInt() - start.toInt()) * eased
 
 when (shape) {
     "LINE" -> {
         val eased = params.easingCurve("curve").apply(phase)
-        FxOutput.Position(
+        FxOutput.Position.exact(
             along(params.ubyte("startPan"), params.ubyte("endPan"), eased),
             along(params.ubyte("startTilt"), params.ubyte("endTilt"), eased),
         )
     }
+    // Whole steps: the offset truncates towards the centre, so an exact value below it would land a
+    // coarse step low.
     "RANDOM" -> {
         val panCentre = params.ubyte("panCentre").toInt()
         val tiltCentre = params.ubyte("tiltCentre").toInt()
@@ -152,9 +152,9 @@ when (shape) {
         val panSize = params.ubyte("panSize")
         val tiltSize = params.ubyte("tiltSize")
         if (shape == "FIGURE_8") {
-            FxOutput.Position(axis(panCentre, panSize, sin(angle)), axis(tiltCentre, tiltSize, sin(2 * angle)))
+            FxOutput.Position.exact(axis(panCentre, panSize, sin(angle)), axis(tiltCentre, tiltSize, sin(2 * angle)))
         } else {
-            FxOutput.Position(axis(panCentre, panSize, cos(angle)), axis(tiltCentre, tiltSize, sin(angle)))
+            FxOutput.Position.exact(axis(panCentre, panSize, cos(angle)), axis(tiltCentre, tiltSize, sin(angle)))
         }
     }
 }

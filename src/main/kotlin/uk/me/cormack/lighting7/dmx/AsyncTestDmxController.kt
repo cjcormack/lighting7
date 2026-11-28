@@ -46,6 +46,7 @@ class AsyncTestDmxController(
                 try {
                     for (payload in ch) {
                         currentValues[channelNo] = payload.change.newValue
+                        payload.change.fine?.let { currentValues[it.channelNo] = it.newValue }
                         payload.settled.complete(Unit)
                     }
                 } finally {

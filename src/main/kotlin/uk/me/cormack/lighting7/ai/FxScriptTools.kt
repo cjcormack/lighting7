@@ -640,9 +640,14 @@ internal class FxScriptTools(private val state: State) {
     private fun describe(output: FxOutput): String = when (output) {
         is FxOutput.Slider -> "${output.value}"
         is FxOutput.Colour -> output.color.toSerializedString()
-        is FxOutput.Position -> "${output.pan},${output.tilt}"
+        is FxOutput.Position -> "${axisText(output.panExact)},${axisText(output.tiltExact)}"
         is FxOutput.Steps -> "steps"
     }
+
+    /** A whole step as before; a fraction to three places, trailing zeros dropped. */
+    private fun axisText(value: Double): String =
+        if (value == kotlin.math.floor(value)) "${value.toInt()}"
+        else "%.3f".format(java.util.Locale.ROOT, value).trimEnd('0').trimEnd('.')
 
     private fun JsonObjectBuilder.putDiagnostics(
         diagnostics: List<Triple<String, String, String?>>,

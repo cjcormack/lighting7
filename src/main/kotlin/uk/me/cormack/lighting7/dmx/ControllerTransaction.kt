@@ -11,7 +11,10 @@ class ControllerTransaction(controllers: List<DmxController>) {
     private class UniverseState(
         val controller: DmxController,
         val valuesToSet: MutableMap<Int, ChannelChange>,
-    )
+    ) {
+        /** A staged 16-bit change's fine channel → its coarse channel. */
+        val fineOwners = HashMap<Int, Int>(0)
+    }
 
     private val universeState = controllers.associate {
         it.universe to UniverseState(it, mutableMapOf())
@@ -23,8 +26,27 @@ class ControllerTransaction(controllers: List<DmxController>) {
         }
     }
 
+    /** Stages [channelChange]; between a 16-bit change and a write to its fine channel, the later one sets the fine. */
     fun setValue(universe: Universe, channelNo: Int, channelChange: ChannelChange) {
-        checkNotNull(universeState[universe]).valuesToSet[channelNo] = channelChange
+        val state = checkNotNull(universeState[universe])
+        if (state.fineOwners.isNotEmpty()) {
+            state.fineOwners.remove(channelNo)?.let { coarse ->
+                state.valuesToSet[coarse]?.let { state.valuesToSet[coarse] = it.copy(fine = null) }
+            }
+            state.valuesToSet[channelNo]?.let { old ->
+                old.fine?.let { oldFine ->
+                    state.fineOwners.remove(oldFine.channelNo)
+                    if (channelChange.fine?.channelNo != oldFine.channelNo) {
+                        state.valuesToSet[oldFine.channelNo] = ChannelChange(oldFine.newValue, old.fadeMs, old.curve)
+                    }
+                }
+            }
+        }
+        channelChange.fine?.let { fine ->
+            state.valuesToSet.remove(fine.channelNo)
+            state.fineOwners[fine.channelNo] = channelNo
+        }
+        state.valuesToSet[channelNo] = channelChange
     }
 
     fun setValue(universe: Universe, channelNo: Int, channelValue: UByte, fadeMs: Long = 0L, curve: EasingCurve = EasingCurve.LINEAR) {
@@ -34,6 +56,7 @@ class ControllerTransaction(controllers: List<DmxController>) {
     fun getValue(universe: Universe, channelNo: Int): UByte {
         val state = checkNotNull(universeState[universe])
         state.valuesToSet[channelNo]?.let { return it.newValue }
+        state.fineOwners[channelNo]?.let { coarse -> state.valuesToSet[coarse]?.fine?.let { return it.newValue } }
         return state.controller.getValue(channelNo)
     }
 
@@ -61,7 +84,16 @@ class ControllerTransaction(controllers: List<DmxController>) {
 
         return universeState.mapValues { entry ->
             val staged = entry.value.valuesToSet
-            if (staged.isEmpty()) emptyMap() else staged.mapValues { it.value.newValue }
+            if (staged.isEmpty()) {
+                emptyMap()
+            } else {
+                buildMap {
+                    for ((channel, change) in staged) {
+                        put(channel, change.newValue)
+                        change.fine?.let { put(it.channelNo, it.newValue) }
+                    }
+                }
+            }
         }
     }
 
