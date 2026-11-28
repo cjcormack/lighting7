@@ -11,11 +11,12 @@ import {
 } from '@/lib/fullscreen'
 import { hasUnsavedSheets } from '@/lib/unsavedSheets'
 import { renameWindow, useWindowName } from '@/lib/windowIdentity'
-import { WINDOW_VIEWS, announcedViewOptions, windowViewLabel, windowViewOf } from '@/lib/windowViews'
+import { WINDOW_VIEWS, announcedViewOptions, projectIdOfPath, windowViewLabel, windowViewOf } from '@/lib/windowViews'
 import { applyBuskViewOptions, getBuskFocus, useBuskViewOptions } from '@/lib/buskWindow'
 import { VIEW_OPTION_IMMERSIVE, applyImmersiveViewOption, useImmersive } from '@/lib/immersive'
 import { applyStageViewOptions, stageViewOptions, useStageViewpoint } from '@/lib/stageViewpoint'
 import { VIEW_OPTION_PROGRAMMER_TABLE, applyProgrammerViewOptions, useProgrammerTable } from '@/lib/programmerTables'
+import { applyFxEditorViewOptions } from '@/lib/fxEditorView'
 import { useWorkLights } from '@/components/stage3d/scene/workLights'
 import { useBodyColours } from '@/components/stage3d/scene/bodyColours'
 import { useMovesInDark } from '@/components/stage3d/scene/movesInDark'
@@ -187,7 +188,10 @@ function applyViewOptionsFor(viewId: string, options: Readonly<Record<string, st
   if (view.options.some((option) => option.key === VIEW_OPTION_IMMERSIVE)) applyImmersiveViewOption(options)
   if (viewId === 'busk') applyBuskViewOptions(options)
   if (viewId === 'stage') applyStageViewOptions(options)
-  if (viewId === 'programmer') applyProgrammerViewOptions(options)
+  if (viewId === 'programmer') {
+    applyProgrammerViewOptions(options)
+    applyFxEditorViewOptions(options)
+  }
   return true
 }
 
@@ -236,6 +240,7 @@ export function handleWindowCommand(
       const named = windowViewOf(command.view)
       const showing = windowViewOf(context.currentView)
       if (named == null || showing == null || named.id !== showing.id) return 'ignored'
+      if (projectIdOfPath(command.view) !== projectIdOfPath(context.currentView)) return 'ignored'
       return (context.applyViewOptions ?? applyViewOptionsFor)(named.id, command.options) ? 'applied' : 'ignored'
     }
     case 'follow': {

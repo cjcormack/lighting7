@@ -56,6 +56,7 @@ vi.mock('@/store/programmer', () => ({
 }))
 vi.mock('@/components/programmer/useInclude', () => ({ useInclude: () => ({ includeCue: vi.fn(), isLoading: false }) }))
 vi.mock('@/components/programmer/RecordSheet', () => ({ RecordSheet: () => null }))
+vi.mock('@/store/windows', () => ({ useProgrammerElsewhere: () => null, programmerElsewhereNow: () => null }))
 vi.mock('@/components/stage/OwnerEditor', () => ({
   CueEditorSheet: ({ cueId, locked }: { cueId: number | null; locked: boolean }) =>
     cueId == null ? null : <div data-testid="cue-sheet" data-locked={locked}>{cueId}</div>,

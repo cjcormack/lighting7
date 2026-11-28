@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router'
 import type { CueUses } from '@/api/cuesApi'
 
@@ -60,7 +60,21 @@ vi.mock('@/components/programmer/RecordSheet', () => ({
 }))
 const toastError = vi.fn()
 const toastSuccess = vi.fn()
-vi.mock('sonner', () => ({ toast: { success: (m: string) => toastSuccess(m), error: (m: string) => toastError(m) } }))
+const toastPlain = vi.fn()
+vi.mock('sonner', () => ({
+  toast: Object.assign((m: string, o?: unknown) => toastPlain(m, o), {
+    success: (m: string) => toastSuccess(m),
+    error: (m: string) => toastError(m),
+  }),
+}))
+/** The other window on this project's programmer, as `store/windows` would answer it; null for none. */
+let elsewhere: { id: string; name: string; view: string } | null = null
+vi.mock('@/store/windows', () => ({
+  programmerElsewhereNow: () => elsewhere,
+  useProgrammerElsewhere: () => elsewhere,
+}))
+const replaceTargets = vi.fn()
+vi.mock('@/store/selection', () => ({ replaceDeskSelectionTargets: (t: unknown) => replaceTargets(t) }))
 
 import { CueActions, ONE_CUE_REASON, type CueActionRow } from './CueActions'
 import { CueActionDialogsProvider } from './cueActionDialogs'
@@ -89,6 +103,7 @@ function openMenu(trigger: HTMLElement) {
 
 beforeEach(() => {
   running = false
+  elsewhere = null
   edited = false
   updateStage.mockReturnValue(landed({ rows: 3, fx: { edited: 1, stopped: 1, started: 0 }, fadeMs: 2000, curve: 'LINEAR' }))
   preview = undefined
@@ -426,3 +441,101 @@ describe('CueActions', () => {
     })
   })
 })
+
+describe('Edit in programmer with the programmer open elsewhere (timeline-rig plan D1–D3)', () => {
+  const Where = () => <span data-testid="where">{useLocation().pathname}</span>
+  const HOSTS = ['strip', 'bar', 'menu', 'table', 'timeline'] as const
+  const SCREEN_2 = { id: 'row-2', name: 'Screen 2', view: '/projects/1/programmer' }
+
+  function drawAt(host: (typeof HOSTS)[number]) {
+    return render(
+      <MemoryRouter initialEntries={['/projects/1/show']}>
+        <CueActions projectId={1} host={host} rows={[ROWS[0]]} locked={false} />
+        <Where />
+      </MemoryRouter>,
+    )
+  }
+
+  async function press(host: (typeof HOSTS)[number], label: string) {
+    if (host === 'menu') {
+      openMenu(screen.getByRole('button', { name: 'Cue actions' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: label }))
+    } else if (label === 'Edit in programmer') {
+      fireEvent.click(screen.getByRole('button', { name: label }))
+    } else {
+      openMenu(screen.getByRole('button', { name: 'More ways to edit' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: label }))
+    }
+  }
+
+  beforeEach(() => {
+    include.mockResolvedValue({ fixtureKeys: ['spot-1', 'spot-2'], groupKeys: ['Wash'], warnings: [] })
+  })
+
+  it.each(HOSTS)('from the %s, navigates with no programmer open elsewhere, and writes no selection', async (host) => {
+    drawAt(host)
+    await press(host, 'Edit in programmer')
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/projects/1/programmer'))
+    expect(replaceTargets).not.toHaveBeenCalled()
+    expect(toastPlain).not.toHaveBeenCalled()
+  })
+
+  it.each(HOSTS)('from the %s, stays with one, selects the Included heads and names the window', async (host) => {
+    elsewhere = SCREEN_2
+    drawAt(host)
+    await press(host, 'Edit in programmer')
+    await waitFor(() => expect(toastPlain).toHaveBeenCalledTimes(1))
+    expect(screen.getByTestId('where').textContent).toBe('/projects/1/show')
+    expect(include).toHaveBeenCalledWith(1, 101)
+    expect(replaceTargets).toHaveBeenCalledWith([
+      { type: 'fixture', key: 'spot-1' },
+      { type: 'fixture', key: 'spot-2' },
+      { type: 'group', key: 'Wash' },
+    ])
+    expect(toastPlain.mock.calls[0][0]).toBe('Q1 Opener loaded into the programmer on Screen 2')
+  })
+
+  it('says in the face’s title where the cue will go', () => {
+    elsewhere = SCREEN_2
+    drawAt('strip')
+    expect(screen.getByRole('button', { name: 'Edit in programmer' }).getAttribute('title')).toBe(
+      'Load this cue into the programmer on Screen 2 and stay here — it goes live on stage',
+    )
+  })
+
+  it('the toast’s Open here navigates this window', async () => {
+    elsewhere = SCREEN_2
+    drawAt('strip')
+    await press('strip', 'Edit in programmer')
+    await waitFor(() => expect(toastPlain).toHaveBeenCalledTimes(1))
+    const options = toastPlain.mock.calls[0][1] as { action: { label: string; onClick: () => void } }
+    expect(options.action.label).toBe('Open here')
+    act(() => options.action.onClick())
+    expect(screen.getByTestId('where').textContent).toBe('/projects/1/programmer')
+  })
+
+  it('Blind edit still waits for Blind, then stays', async () => {
+    elsewhere = SCREEN_2
+    let blindCameOn: (on: boolean) => void = () => {}
+    blindOn.mockReturnValueOnce(new Promise<boolean>((resolve) => (blindCameOn = resolve)))
+    drawAt('strip')
+    await press('strip', 'Blind edit in programmer')
+    await waitFor(() => expect(blindOn).toHaveBeenCalledTimes(1))
+    expect(include).not.toHaveBeenCalled()
+    await act(async () => blindCameOn(true))
+    await waitFor(() => expect(toastPlain).toHaveBeenCalledTimes(1))
+    expect(toastPlain.mock.calls[0][0]).toBe('Q1 Opener loaded blind into the programmer on Screen 2')
+    expect(screen.getByTestId('where').textContent).toBe('/projects/1/show')
+    expect(replaceTargets).toHaveBeenCalledTimes(1)
+  })
+
+  it('Load stays here, and writes no selection or toast', async () => {
+    elsewhere = SCREEN_2
+    drawAt('strip')
+    fireEvent.click(screen.getByRole('button', { name: 'Load into programmer' }))
+    await waitFor(() => expect(include).toHaveBeenCalledTimes(1))
+    expect(replaceTargets).not.toHaveBeenCalled()
+    expect(toastPlain).not.toHaveBeenCalled()
+  })
+})
+

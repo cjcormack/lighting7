@@ -157,7 +157,7 @@ function AddFxPicker({
           ? (fxId) => {
               traceFxPickerClose('picker: open in FX editor', { fxId })
               onClose()
-              openInFxEditor(projectId, fxId)
+              openInFxEditor(projectId, fxId, pair.targets)
             }
           : undefined
       }

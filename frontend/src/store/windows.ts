@@ -3,7 +3,7 @@ import { lightingApi } from '../api/lightingApi'
 import type { DeskWindow, WindowAnnounce } from '../api/windowsApi'
 import { useMemo } from 'react'
 import { windowId } from '../lib/windowIdentity'
-import { windowViewOf } from '../lib/windowViews'
+import { projectIdOfPath, windowViewOf } from '../lib/windowViews'
 import { VIEW_OPTION_PAGE_FOLLOWS } from '../lib/buskWindow'
 
 /**
@@ -106,6 +106,48 @@ export function useCoPagedWindowNames(): string[] {
     selectFromResult: ({ data }) => ({ key: coPagedWindowNames(data ?? NO_WINDOWS).join('\u0000') }),
   })
   return useMemo(() => (key === '' ? [] : key.split('\u0000')), [key])
+}
+
+/**
+ * The first other window, in the Screens list's order, signed in as this window's user and showing
+ * [projectId]'s programmer (timeline-rig plan D1, D2), or null. Null too while this window has no
+ * row, and while this window shows that programmer itself. A duplicated tab's rows share this
+ * window's id (`FU-WINDOWS-OWN-ROW-ID`), so every row with it counts as this window: none is
+ * "elsewhere", and any of them on the programmer means this window may be.
+ */
+export function programmerElsewhere(
+  windows: readonly DeskWindow[],
+  projectId: number,
+  id: string = windowId(),
+): DeskWindow | null {
+  const me = thisWindowRow(windows, id)
+  if (me == null) return null
+  const onProgrammer = (w: DeskWindow) => windowViewOf(w.view)?.id === 'programmer' && projectIdOfPath(w.view) === projectId
+  if (windows.some((w) => w.windowId === id && onProgrammer(w))) return null
+  return windows.find((w) => w.windowId !== id && w.user === me.user && onProgrammer(w)) ?? null
+}
+
+/** [programmerElsewhere], read at call time rather than through a hook. */
+export function programmerElsewhereNow(projectId: number): DeskWindow | null {
+  return programmerElsewhere(lightingApi.windows.getState() ?? NO_WINDOWS, projectId)
+}
+
+/**
+ * [programmerElsewhere], live — narrowed to that row's id, name and view, so a frame about anything
+ * else does not re-render the caller.
+ */
+export function useProgrammerElsewhere(projectId: number): Pick<DeskWindow, 'id' | 'name' | 'view'> | null {
+  const { key } = useDeskWindowsQuery(undefined, {
+    selectFromResult: ({ data }) => {
+      const w = programmerElsewhere(data ?? NO_WINDOWS, projectId)
+      return { key: w == null ? '' : [w.id, w.name, w.view].join('\u0000') }
+    },
+  })
+  return useMemo(() => {
+    if (key === '') return null
+    const [id, name, view] = key.split('\u0000')
+    return { id: id!, name: name!, view: view! }
+  }, [key])
 }
 
 /** Say what this window is. `windowId` is always this tab's; the caller supplies the rest. */

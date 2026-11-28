@@ -142,6 +142,17 @@ segment offers *Cue in edit* only while that window already shows one, so the ro
 A picker over every cue was declined. To put the hall screen on a cue, open the cue's editor there,
 for instance from the Stage view's *Moves with*, or use a copied link.
 
+## Edit in programmer with the programmer on the other screen
+
+With the programmer on one screen and the Show, Timeline, Prompt Book or Cues table on the other,
+*Edit in programmer* and *Blind edit in programmer* load the cue and leave the pressing window
+where it is (timeline-rig plan D1–D3). Only a window signed in as the same user and showing the
+programmer of the same project counts; with none, the press opens the programmer in this window. The cue's
+heads go to the desk selection, so a programmer that follows the selection has them selected. A toast
+names the screen the cue went to, with *Open here* to bring the programmer to this window instead.
+*Open in FX editor* works the same way, turning the other screen's programmer to its FX table on
+*Selection* with the FX picked.
+
 ## Kiosk mode
 
 Not built, and nothing to build. For a screen nobody should be able to leave — a front-of-house

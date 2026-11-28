@@ -18,6 +18,7 @@ import { store } from './index'
 import { restApi } from './restApi'
 import {
   clearDeskSelection,
+  replaceDeskSelectionTargets,
   setDeskSelection,
   setDeskSelectionFamilies,
   subselectDeskSelection,
@@ -213,6 +214,19 @@ describe('the writes', () => {
     setDeskSelectionFamilies(null)
     expect(setFamilies).toHaveBeenLastCalledWith(null)
     expect(set).not.toHaveBeenCalled()
+  })
+
+  it('replaces the heads and keeps the desk’s mask, waiting for the first frame to learn it', async () => {
+    const set = vi.spyOn(lightingApi.selection, 'set')
+    replaceDeskSelectionTargets([{ type: 'fixture', key: 'par-1' }])
+    expect(set).not.toHaveBeenCalled()
+    selectionWs.fire({ targets: [], families: ['COLOUR'], source: null })
+    expect(set).toHaveBeenCalledWith([{ type: 'fixture', key: 'par-1' }], ['COLOUR'])
+    await Promise.resolve()
+    selectionWs.fire({ targets: [], families: ['POSITION'], source: null })
+    expect(set).toHaveBeenCalledTimes(1)
+    replaceDeskSelectionTargets([{ type: 'group', key: 'Wash' }])
+    expect(set).toHaveBeenLastCalledWith([{ type: 'group', key: 'Wash' }], ['POSITION'])
   })
 
   it('sends a bare toggle, and nothing but the clear on a clear', () => {
