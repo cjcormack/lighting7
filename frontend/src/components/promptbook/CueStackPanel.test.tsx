@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ComponentProps } from 'react'
 
 vi.mock('@/components/SpeedMasters', () => ({ SpeedMastersChip: () => null }))
@@ -76,5 +76,28 @@ describe('CueStackPanel · follow sequences', () => {
     const tail = document.querySelector('[data-follow-tail]')!
     expect(tail.querySelector('[data-rail-entry="2"]')).not.toBeNull()
     expect(tail.querySelector('[data-rail-entry="1"]')).toBeNull()
+  })
+})
+
+describe('CueStackPanel · bookmark headings (D4)', () => {
+  it('draws a sticky heading per bookmark row with its cue count, and a click goes to the bookmark', () => {
+    const kitchen = { id: 7, kind: 'SCENE' as const, title: 'The Kitchen', label: 'I.2', page: 3, y: 0.2 }
+    const onBookmarkClick = vi.fn()
+    render(
+      <CueStackPanel
+        {...base}
+        rows={[
+          { type: 'bookmark', bookmark: kitchen, cueCount: 1 },
+          { type: 'bookmark', bookmark: { ...kitchen, id: 8, title: 'Garden', label: null }, cueCount: 0 },
+        ]}
+        onBookmarkClick={onBookmarkClick}
+      />,
+    )
+    const heading = document.querySelector<HTMLElement>('[data-rail-bookmark="7"]')!
+    expect(heading.textContent).toBe('I.2 The Kitchen1 cue')
+    expect(heading.className).toContain('sticky')
+    expect(document.querySelector('[data-rail-bookmark="8"]')!.textContent).toBe('Gardenno cues')
+    fireEvent.click(heading)
+    expect(onBookmarkClick).toHaveBeenCalledWith(kitchen)
   })
 })

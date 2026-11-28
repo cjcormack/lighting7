@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Trash2 } from 'lucide-react'
+import { ListPlus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Sheet, SheetBody, SheetClose, SheetContent, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -21,14 +21,16 @@ export interface BookmarkFields {
 
 /**
  * A bookmark's sheet (prompt-book navigation plan D3): its title, kind and label, and in edit
- * Delete. Its place is the flag's, moved by dragging it. Keyed by the caller per target, so a new
- * target starts from its own fields.
+ * Delete and *Add as stack marker* (D4), which copies the saved title, so waits on a save. Its place
+ * is the flag's, moved by dragging it. Keyed by the caller per target, so a new target starts from
+ * its own fields.
  */
 export function BookmarkSheet({
   target,
   pageLabel,
   onSave,
   onDelete,
+  onAddMarker,
   onClose,
 }: {
   target: BookmarkSheetTarget | null
@@ -36,6 +38,8 @@ export function BookmarkSheet({
   pageLabel: string
   onSave: (fields: BookmarkFields) => void
   onDelete: () => void
+  /** *Add as stack marker* (D4), on a bookmark that exists; absent where the show cannot be edited now. */
+  onAddMarker?: () => void
   onClose: () => void
 }) {
   const initial =
@@ -101,6 +105,19 @@ export function BookmarkSheet({
             <p className="text-xs text-muted-foreground">
               At {pageLabel}. Drag its flag in the margin to move it.
             </p>
+            {target?.mode === 'edit' && onAddMarker && (
+              <div className="space-y-1.5 border-t pt-4">
+                <Button type="button" variant="outline" data-add-stack-marker onClick={onAddMarker} disabled={dirty}>
+                  <ListPlus className="size-3.5" />
+                  Add as stack marker
+                </Button>
+                <p className="text-xs text-muted-foreground">
+                  {dirty
+                    ? 'Save your changes first: the marker copies the saved title.'
+                    : 'Copies the title into the cue stack as a marker, before the first cue anchored after it. Renaming either later leaves the other as it is.'}
+                </p>
+              </div>
+            )}
           </form>
         </SheetBody>
         {target?.mode === 'edit' ? (

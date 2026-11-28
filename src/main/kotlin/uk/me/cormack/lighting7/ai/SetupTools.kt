@@ -55,6 +55,7 @@ import uk.me.cormack.lighting7.routes.SettingAttributeDescriptor
 import uk.me.cormack.lighting7.routes.WhiteMixAttributeDescriptor
 import uk.me.cormack.lighting7.routes.SliderAttributeDescriptor
 import uk.me.cormack.lighting7.models.*
+import uk.me.cormack.lighting7.promptbook.BookmarkMarkers
 import uk.me.cormack.lighting7.promptbook.BookmarkSections
 import uk.me.cormack.lighting7.promptbook.ScriptTextMatcher
 import uk.me.cormack.lighting7.routes.mark
@@ -2181,17 +2182,25 @@ class SetupTools(
             found,
         ) { at, where -> places.parse(at, where, found, allowLine = true)?.first()?.let { it.page to it.y } }
         transaction(state.database) { planBookmarks(problems) }
-        if (coverPages == null && anchors.isEmpty() && notes.isEmpty() && !BookmarkMarkup.asked(input) && problems.isEmpty()) {
-            problems += "nothing to change: send coverPages, anchors, notes, bookmarks or removeBookmarks"
+        val markers = input["markers"]?.takeUnless { it is JsonNull }?.let { element ->
+            (element as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull ?: run {
+                problems += "markers must be true or false"
+                false
+            }
+        } ?: false
+        if (coverPages == null && anchors.isEmpty() && notes.isEmpty() && !BookmarkMarkup.asked(input) && !markers && problems.isEmpty()) {
+            problems += "nothing to change: send coverPages, anchors, notes, bookmarks, removeBookmarks or markers"
         }
         if (problems.isNotEmpty()) return rejected(problems)
 
         val writtenBookmarks = mutableListOf<DaoPromptBookBookmark>()
         val bookmarkProblems = mutableListOf<String>()
         var bookmarkPlan = BookmarkMarkup.Plan(emptyList(), emptyList())
+        var placedMarkers: BookmarkMarkers.Result? = null
         val inactiveAnchors = transaction(state.database) {
             writtenBookmarks.clear()
             bookmarkProblems.clear()
+            placedMarkers = null
             // Planned again against the rows this transaction writes, so a bookmark changed since is never written back.
             bookmarkPlan = planBookmarks(bookmarkProblems)
             if (bookmarkProblems.isNotEmpty()) return@transaction null
@@ -2228,22 +2237,60 @@ class SetupTools(
                 bookmark.y = write.y
                 writtenBookmarks += bookmark
             }
+            if (markers) {
+                val marked = writtenBookmarks.toList().ifEmpty { dao.bookmarks.toList() }
+                placedMarkers = BookmarkMarkers.place(dao, marked, stackId = null)
+            }
             val heads = followHeads(project.cueStacks.map { entriesOf(it) })
             anchors.count { (entryId, _) -> entryId in heads }
         } ?: return rejected(bookmarkProblems)
         state.show.fixtures.promptBookChanged()
+        val markerOutcomes = placedMarkers?.let { placed ->
+            if (placed.positions.isNotEmpty()) {
+                state.show.cueStackManager.holds.restampEntries(placed.positions)
+                state.show.fixtures.cueStackListChanged()
+            }
+            placed.outcomes
+        }
+        val markersPlaced = markerOutcomes.orEmpty().filterIsInstance<BookmarkMarkers.Placed>()
+        val markersMissed = markerOutcomes.orEmpty().filterIsInstance<BookmarkMarkers.NoCueAfter>()
         return success(
             "Prompt book updated: ${anchors.size} entr${if (anchors.size == 1) "y" else "ies"} anchored, ${notes.size} note(s) added" +
                 (if (BookmarkMarkup.asked(input)) {
                     ", ${bookmarkPlan.writes.count { it.id == null }} bookmark(s) added, ${bookmarkPlan.writes.count { it.id != null }} updated, " +
                         "${bookmarkPlan.removals.size} removed"
                 } else "") +
-                (coverPages?.let { ", $it cover page(s)" } ?: "") + inactiveAnchorsNote(inactiveAnchors),
+                (coverPages?.let { ", $it cover page(s)" } ?: "") + inactiveAnchorsNote(inactiveAnchors) +
+                (if (markerOutcomes != null) markersNote(markersPlaced, markersMissed) else ""),
             buildJsonObject {
                 put("anchored", anchors.size)
                 put("inactiveAnchors", inactiveAnchors)
                 put("notesAdded", notes.size)
                 coverPages?.let { put("coverPages", it) }
+                if (markerOutcomes != null) {
+                    putJsonArray("markers") {
+                        markersPlaced.forEach { m ->
+                            addJsonObject {
+                                put("bookmarkId", m.bookmarkId)
+                                put("title", m.title)
+                                put("action", if (m.added) "added" else "already there")
+                                put("stackId", m.stackId)
+                                put("stack", m.stackName)
+                                put("markerEntryId", m.markerEntryId)
+                                put("beforeEntryId", m.beforeEntryId)
+                            }
+                        }
+                    }
+                    putJsonArray("markersSkipped") {
+                        markersMissed.forEach { m ->
+                            addJsonObject {
+                                put("bookmarkId", m.bookmarkId)
+                                put("title", m.title)
+                                put("reason", "no cue is anchored after it")
+                            }
+                        }
+                    }
+                }
                 if (BookmarkMarkup.asked(input)) {
                     put("bookmarksAdded", bookmarkPlan.writes.count { it.id == null })
                     put("bookmarksUpdated", bookmarkPlan.writes.count { it.id != null })
@@ -2274,6 +2321,18 @@ class SetupTools(
      */
     private fun anchorEntry(row: JsonObject, project: DaoProject, where: String, problem: (String) -> Unit): Int? {
         return findProjectEntry(project, row, where, problem)?.id?.value
+    }
+
+    /** The summary's words for a `markers` run: what was added, what was already there by name, and what had no cue. */
+    private fun markersNote(placed: List<BookmarkMarkers.Placed>, missed: List<BookmarkMarkers.NoCueAfter>): String {
+        val added = placed.filter { it.added }
+        val there = placed.filter { !it.added }
+        val parts = buildList {
+            add("${added.size} stack marker(s) added")
+            if (there.isNotEmpty()) add("already there: " + there.joinToString { "“${it.title}” in ${it.stackName}" })
+            if (missed.isNotEmpty()) add("no cue anchored after: " + missed.joinToString { "“${it.title}”" })
+        }
+        return "; " + parts.joinToString("; ")
     }
 
     private fun inactiveAnchorsNote(count: Int): String =

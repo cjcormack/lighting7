@@ -65,6 +65,8 @@ const bookmarkWrites = {
   update: vi.fn(),
   remove: vi.fn(),
   replace: vi.fn(),
+  marker: vi.fn(() => ({ unwrap: () => Promise.resolve({ title: 'x', added: true, stackName: 'Act 1', beforeEntryId: 102 }) })),
+  markers: vi.fn(() => ({ unwrap: () => Promise.resolve({ markers: [], noCueAfter: [] }) })),
 }
 
 vi.mock('../store/promptBooks', () => ({
@@ -76,6 +78,8 @@ vi.mock('../store/promptBooks', () => ({
   useUpdateBookmarkMutation: () => [bookmarkWrites.update],
   useDeleteBookmarkMutation: () => [bookmarkWrites.remove],
   useReplaceBookmarksMutation: () => [bookmarkWrites.replace],
+  useAddBookmarkMarkerMutation: () => [bookmarkWrites.marker],
+  useAddBookmarkMarkersMutation: () => [bookmarkWrites.markers],
 }))
 vi.mock('../store/projects', () => ({
   useCurrentProjectQuery: () => ({ data: { id: 1, inProduction: project.inProduction } }),
@@ -161,6 +165,8 @@ const viewer = {
   /** Where the book is read, as `currentPlace` answers. */
   at: { page: 0, y: 0 } as Place,
   placedTo: [] as Place[],
+  centredOn: [] as { place: Place; instant?: boolean }[],
+  onViewportChange: undefined as ((top: Place, bottom: Place) => void) | undefined,
   onHoldChange: undefined as ((held: boolean, unmounted?: boolean) => void) | undefined,
   onTopPageChange: undefined as ((page: number) => void) | undefined,
   findHits: undefined as Region[] | undefined,
@@ -182,9 +188,11 @@ vi.mock('../components/promptbook/ScriptViewer', () => ({
       onBookmarkRequest?: (place: Place, text: string) => void
       onOpenBookmark?: (bookmark: BookmarkDto) => void
       onMoveBookmark?: (bookmark: BookmarkDto, y: number) => void
+      onViewportChange?: (top: Place, bottom: Place) => void
     },
     ref: React.Ref<unknown>,
   ) {
+    viewer.onViewportChange = props.onViewportChange
     viewer.onHoldChange = props.onHoldChange
     viewer.onTopPageChange = props.onTopPageChange
     viewer.findHits = props.findHits
@@ -200,6 +208,7 @@ vi.mock('../components/promptbook/ScriptViewer', () => ({
         scrollToPage: (page: number) => viewer.scrolledTo.push(page),
         scrollToPlace: (place: Place) => viewer.placedTo.push(place),
         currentPlace: () => viewer.at,
+        centreOnPlace: (place: Place, instant?: boolean) => viewer.centredOn.push({ place, instant }),
       }),
       [],
     )
@@ -228,10 +237,20 @@ vi.mock('../components/promptbook/PromptBookToolbar', () => ({
 }))
 vi.mock('../components/runner/ShowLockControl', () => ({ ShowLockControl: () => null, NotInProductionLabel: () => null }))
 vi.mock('../components/promptbook/ToolPalette', () => ({ ToolPalette: () => null }))
-const rail = { cueClick: undefined as ((cue: { entryId: number }) => void) | undefined }
+const rail = {
+  cueClick: undefined as ((cue: { entryId: number }) => void) | undefined,
+  rows: [] as { type: string; bookmark?: BookmarkDto; cueCount?: number; cue?: { entryId: number }; name?: string }[],
+  bookmarkClick: undefined as ((bookmark: BookmarkDto) => void) | undefined,
+}
 vi.mock('../components/promptbook/CueStackPanel', () => ({
-  CueStackPanel: (props: { onCueClick: (cue: { entryId: number }) => void }) => {
+  CueStackPanel: (props: {
+    onCueClick: (cue: { entryId: number }) => void
+    rows: typeof rail.rows
+    onBookmarkClick?: (bookmark: BookmarkDto) => void
+  }) => {
     rail.cueClick = props.onCueClick
+    rail.rows = props.rows
+    rail.bookmarkClick = props.onBookmarkClick
     return null
   },
 }))
@@ -256,6 +275,7 @@ beforeEach(() => {
   project.inProduction = false
   viewer.scrolledTo = []
   viewer.placedTo = []
+  viewer.centredOn = []
   viewer.at = { page: 0, y: 0 }
   viewer.onHoldChange = undefined
   book.bookmarks = []
@@ -598,5 +618,119 @@ describe('PromptBookPage bookmarks (D3, D5)', () => {
     expect(document.querySelector('[data-offer-outline]')).toBeNull()
     fireEvent.click(crumb())
     expect(document.querySelector('[data-import-outline]')).toBeNull()
+  })
+})
+
+describe('PromptBookPage headings, the strip and the keys (D4, D9)', () => {
+  const act1: BookmarkDto = { id: 6, kind: 'ACT', title: 'Act 1', label: null, page: 0, y: 0 }
+  const kitchen: BookmarkDto = { id: 7, kind: 'SCENE', title: 'The Kitchen', label: 'I.2', page: 2, y: 0.1 }
+  const finale: BookmarkDto = { id: 9, kind: 'NUMBER', title: 'Finale', label: null, page: 6, y: 0.5 }
+  const headings = () =>
+    rail.rows.map((r) => (r.type === 'bookmark' ? `[${r.bookmark!.title} ${r.cueCount}]` : r.type === 'cue' ? `Q${r.cue!.entryId - 100}` : r.type))
+
+  it('groups the rail’s cues under the headings their anchors fall in, and a heading goes to its bookmark', () => {
+    book.bookmarks = [act1, kitchen, finale]
+    render(page())
+    // Q1 is on page 1, Q2 and Q3 on pages 2 and 3, after the kitchen's start.
+    expect(headings()).toEqual(['[Act 1 3]', 'Q1', '[The Kitchen 2]', 'Q2', 'Q3', '[Finale 0]'])
+    act(() => rail.bookmarkClick!(kitchen))
+    expect(viewer.placedTo).toEqual([{ page: 2, y: 0.1 }])
+  })
+
+  it('a click on the strip moves the book there at once, and a drag keeps Back where it began', () => {
+    render(page())
+    const strip = document.querySelector<HTMLElement>('[data-script-strip]')!
+    strip.getBoundingClientRect = () => ({ top: 0, height: 800, left: 0, width: 22, right: 22, bottom: 800, x: 0, y: 0, toJSON: () => ({}) })
+    viewer.at = { page: 1, y: 0.5 }
+    fireEvent.pointerDown(strip, { clientY: 100, button: 0, pointerId: 1 })
+    expect(viewer.centredOn).toEqual([{ place: { page: 1, y: 0 }, instant: true }])
+    expect(screen.getByRole('button', { name: 'Back to p.2' })).toBeTruthy()
+  })
+
+  it('[ and ] step between bookmarks and ⌥↑ ⌥↓ between cues, never from a field', () => {
+    book.bookmarks = [act1, kitchen, finale]
+    render(page())
+    act(() => viewer.onPlaceChange!({ page: 2, y: 0.12 }))
+    viewer.at = { page: 2, y: 0.09 }
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    // The fake viewer never scrolls, so each step waits for the book to sit still before the next.
+    const settle = () => act(() => vi.advanceTimersByTime(1000))
+    try {
+      fireEvent.keyDown(window, { key: ']' })
+      expect(viewer.placedTo.at(-1)).toEqual({ page: 6, y: 0.5 })
+      settle()
+      fireEvent.keyDown(window, { key: '[' })
+      expect(viewer.placedTo.at(-1)).toEqual({ page: 0, y: 0 })
+      settle()
+      fireEvent.keyDown(window, { key: 'ArrowDown', altKey: true })
+      expect(viewer.placedTo.at(-1)).toEqual({ page: 2, y: 0.2 })
+      settle()
+      fireEvent.keyDown(window, { key: 'ArrowUp', altKey: true })
+      expect(viewer.placedTo.at(-1)).toEqual({ page: 1, y: 0.2 })
+      settle()
+    } finally {
+      vi.useRealTimers()
+    }
+
+    const count = viewer.placedTo.length
+    const field = screen.getByRole('textbox', { name: 'Find in script' })
+    fireEvent.keyDown(field, { key: ']' })
+    expect(viewer.placedTo).toHaveLength(count)
+  })
+
+  it('a step pressed while the last one is still scrolling goes on from where that one lands', () => {
+    book.bookmarks = [act1, kitchen, finale]
+    render(page())
+    act(() => viewer.onPlaceChange!({ page: 0, y: 0.05 }))
+    viewer.at = { page: 0, y: 0.02 }
+    fireEvent.keyDown(window, { key: ']' })
+    expect(viewer.placedTo.at(-1)).toEqual({ page: 2, y: 0.1 })
+    // Mid-scroll: the reading place has not reached the kitchen yet.
+    act(() => viewer.onViewportChange!({ page: 1, y: 0.5 }, { page: 1, y: 0.9 }))
+    fireEvent.keyDown(window, { key: ']' })
+    expect(viewer.placedTo.at(-1)).toEqual({ page: 6, y: 0.5 })
+    fireEvent.keyDown(window, { key: '[' })
+    expect(viewer.placedTo.at(-1)).toEqual({ page: 2, y: 0.1 })
+  })
+
+  it('[ and ] typed with Option or AltGr still step, and a ⌘ shortcut is left alone', () => {
+    book.bookmarks = [act1, kitchen, finale]
+    render(page())
+    act(() => viewer.onPlaceChange!({ page: 0, y: 0.05 }))
+    viewer.at = { page: 0, y: 0.02 }
+    fireEvent.keyDown(window, { key: ']', altKey: true })
+    expect(viewer.placedTo.at(-1)).toEqual({ page: 2, y: 0.1 })
+    fireEvent.keyDown(window, { key: ']', altKey: true, ctrlKey: true })
+    expect(viewer.placedTo.at(-1)).toEqual({ page: 6, y: 0.5 })
+    const count = viewer.placedTo.length
+    fireEvent.keyDown(window, { key: ']', metaKey: true })
+    fireEvent.keyDown(window, { key: ']', ctrlKey: true })
+    expect(viewer.placedTo).toHaveLength(count)
+  })
+
+  it('a bookmark’s sheet adds it as a stack marker, unlocked only', () => {
+    book.bookmarks = [kitchen]
+    render(page())
+    act(() => viewer.onOpenBookmark!(kitchen))
+    fireEvent.click(screen.getByRole('button', { name: 'Add as stack marker' }))
+    expect(bookmarkWrites.marker).toHaveBeenCalledWith({ projectId: 1, bookmarkId: 7 })
+  })
+
+  it('Contents adds every bookmark of a kind as stack markers in one write', () => {
+    book.bookmarks = [act1, kitchen, finale]
+    render(page())
+    fireEvent.click(document.querySelector<HTMLElement>('[data-bookmark-crumb]')!)
+    fireEvent.click(screen.getByRole('button', { name: 'Acts & scenes' }))
+    fireEvent.click(document.querySelector<HTMLElement>('[data-add-stack-markers]')!)
+    expect(bookmarkWrites.markers).toHaveBeenCalledWith({ projectId: 1, bookmarkIds: [6, 7] })
+  })
+
+  it('locked, offers no stack marker from Contents', () => {
+    project.inProduction = true
+    book.bookmarks = [act1, kitchen]
+    render(page())
+    fireEvent.click(document.querySelector<HTMLElement>('[data-bookmark-crumb]')!)
+    fireEvent.click(screen.getByRole('button', { name: 'Acts & scenes' }))
+    expect(document.querySelector('[data-add-stack-markers]')).toBeNull()
   })
 })

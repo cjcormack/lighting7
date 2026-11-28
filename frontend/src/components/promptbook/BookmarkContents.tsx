@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
-import { ChevronDown, FileDown } from 'lucide-react'
+import { ChevronDown, FileDown, ListPlus } from 'lucide-react'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
@@ -42,6 +42,7 @@ export function BookmarkContents({
   onGo,
   outlineCount,
   onImportOutline,
+  onAddMarkers,
 }: {
   /** The bookmarks in script order. */
   ordered: readonly BookmarkDto[]
@@ -54,6 +55,8 @@ export function BookmarkContents({
   outlineCount: number
   /** Absent where the book cannot be edited now. */
   onImportOutline?: () => void
+  /** *Add as stack marker* for every bookmark a kind's filter shows (D4); absent where the show cannot be edited now. */
+  onAddMarkers?: (bookmarks: BookmarkDto[]) => void
 }) {
   const sectionKey = useCallback(() => {
     const place = places.get()
@@ -179,6 +182,22 @@ export function BookmarkContents({
                 </button>
               ))}
             </div>
+            {onAddMarkers && filter !== 'all' && shown.length > 0 && (
+              <div className="border-t p-2">
+                <button
+                  type="button"
+                  data-add-stack-markers
+                  onClick={() => {
+                    setOpen(false)
+                    onAddMarkers(shown.map((row) => row.bookmark))
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-semibold hover:bg-muted"
+                >
+                  <ListPlus className="size-3.5" />
+                  Add {shown.length === 1 ? 'this' : `these ${shown.length}`} as stack markers
+                </button>
+              </div>
+            )}
           </>
         )}
       </PopoverContent>

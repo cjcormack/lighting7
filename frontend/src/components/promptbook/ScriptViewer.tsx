@@ -180,6 +180,8 @@ export interface ScriptViewerHandle {
   scrollToPlace(place: BookPlace, offsetPx?: number): void
   /** The place at the top of the viewport, or null before the sheets are laid out. */
   currentPlace(): BookPlace | null
+  /** Scroll so the place sits mid-viewport: smoothly, or at once for a drag on the strip. */
+  centreOnPlace(place: BookPlace, instant?: boolean): void
 }
 
 interface ScriptViewerProps {
@@ -257,6 +259,8 @@ interface ScriptViewerProps {
   onTopPageChange?: (page: number) => void
   /** The place [READ_PLACE_PX] below the viewport's top, reported as the book scrolls, for the breadcrumb. Must be stable. */
   onPlaceChange?: (place: BookPlace) => void
+  /** The places at the viewport's top and foot, reported as the book scrolls and resizes, for the strip. Must be stable. */
+  onViewportChange?: (top: BookPlace, bottom: BookPlace) => void
   /** The book's bookmarks, flagged in the left margin (prompt-book navigation plan D3). */
   bookmarks?: BookmarkDto[]
   /** A flag dragged to a new height on its page (unlocked). */
@@ -313,6 +317,7 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
     currentFindHit = -1,
     onTopPageChange,
     onPlaceChange,
+    onViewportChange,
     bookmarks,
     onMoveBookmark,
     onOpenBookmark,
@@ -568,17 +573,27 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
 
   const currentPlace = useCallback(() => placeAt(0), [placeAt])
 
-  useImperativeHandle(ref, () => ({ scrollToRegion, scrollToPage, scrollToPlace, currentPlace }), [
+  const centreOnPlace = useCallback((place: BookPlace, instant = false) => {
+    const container = containerRef.current
+    const pageEl = pageElsRef.current.get(place.page)
+    if (!container || !pageEl) return
+    const top = pageEl.offsetTop + place.y * pageEl.clientHeight - container.clientHeight / 2
+    container.scrollTo({ top: Math.max(0, top), behavior: instant ? 'instant' : 'smooth' })
+  }, [])
+
+  useImperativeHandle(ref, () => ({ scrollToRegion, scrollToPage, scrollToPlace, currentPlace, centreOnPlace }), [
     scrollToRegion,
     scrollToPage,
     scrollToPlace,
     currentPlace,
+    centreOnPlace,
   ])
 
   // The page the operator is reading, for the toolbar's page field and Back: the sheet a quarter of
   // the way down the viewport, read at most once a frame.
   const reportTopPage = useStableCallback(onTopPageChange ?? (() => {}))
   const reportPlace = useStableCallback(onPlaceChange ?? (() => {}))
+  const reportViewport = useStableCallback(onViewportChange ?? (() => {}))
   const lastTopPageRef = useRef<number | null>(null)
   const topPageFrameRef = useRef<number | null>(null)
   const readTopPage = useCallback(() => {
@@ -588,18 +603,33 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
       const container = containerRef.current
       const read = container ? placeAt(READ_PLACE_PX) : null
       if (read != null) reportPlace(read)
+      const top = container ? placeAt(0) : null
+      const bottom = container ? placeAt(container.clientHeight) : null
+      if (top != null && bottom != null) reportViewport(top, bottom)
       const place = container ? placeAt(container.clientHeight * 0.25) : null
       if (place == null || place.page === lastTopPageRef.current) return
       lastTopPageRef.current = place.page
       reportTopPage(place.page)
     })
-  }, [placeAt, reportTopPage, reportPlace])
+  }, [placeAt, reportTopPage, reportPlace, reportViewport])
   useEffect(
     () => () => {
       if (topPageFrameRef.current != null) cancelAnimationFrame(topPageFrameRef.current)
     },
     [],
   )
+  // A resize or zoom moves the viewport's places without always scrolling: the window's height,
+  // and the sheets resized to a new width.
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return
+    const observer = new ResizeObserver(() => readTopPage())
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [readTopPage])
+  useEffect(() => {
+    if (pageRatios.length > 0) readTopPage()
+  }, [pageWidth, pageRatios.length, readTopPage])
 
   /**
    * Announce that `scrollToRegion` can now be honoured — the sheets exist, so every page has an

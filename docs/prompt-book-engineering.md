@@ -49,6 +49,29 @@ and fire `promptBookChanged` (P3). They sync as `promptBookBookmarks/` from form
 (`docs/sync-engineering.md` §"Version 58 — Bookmarks"); a clone keeps them, and `copy_to_project`
 and `POST /cues/copy-from` do not copy them, as they do not copy anchors.
 
+### Bookmarks and stack markers (D4)
+
+They stay two records: a bookmark divides the script and a marker one stack's list. The book joins
+them in two places.
+
+- **The rail's headings** are derived, never stored (`withBookmarkHeadings` in
+  `frontend/src/lib/promptBook/bookmarks.ts`): the rail keeps the show's order, and each bookmark's
+  heading goes before the first cue placed at or after it, a cue's place being its anchor, else the
+  neighbour's the book borrows for it. A stack marker directly under a heading whose title (or label
+  and title) it repeats, ignoring case and spacing, is left out of the rail; anywhere else it draws as
+  before.
+- ***Add as stack marker*** (`promptbook/BookmarkMarkers.kt`) copies a bookmark's title into a stack
+  as a marker directly before the first cue anchored at or after the bookmark. With no stack named
+  it searches the running order's stacks (`inRunningOrder`), so a busk cue never takes an act's
+  marker; with one named, that stack alone. A follower is never the cue, its anchor being inactive.
+  It is idempotent: a marker of that title among the markers directly before that cue is answered,
+  and nothing is added. No cue after the bookmark is a refusal. Several bookmarks in one write go in
+  script order, so an act's marker sits above its first scene's. The copy is made once: renaming
+  either afterwards leaves the other. The routes are `POST …/bookmarks/{id}/marker` and, for several,
+  `POST …/bookmarks/markers`; each is one show-history entry, *Stack marker “Act 2” added* or *Stack
+  markers added (3)*, and fires `cueStackListChanged`. `mark_up_prompt_book`'s `markers: true` is the
+  same, for the bookmarks the call writes, else every bookmark.
+
 ## The text index
 
 The desk reads each script's text once and keeps it beside the PDF as

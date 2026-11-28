@@ -84,6 +84,24 @@ export interface BookmarkRequest {
   id?: number
 }
 
+/** *Add as stack marker* (D4): a bookmark's marker, added now or found already directly before the cue. */
+export interface BookmarkMarkerDto {
+  bookmarkId: number
+  title: string
+  added: boolean
+  stackId: number
+  stackName: string
+  markerEntryId: number
+  /** The cue entry the marker sits before. */
+  beforeEntryId: number
+}
+
+export interface BookmarkMarkersResponse {
+  markers: BookmarkMarkerDto[]
+  /** Bookmarks with no cue anchored after them, which have no marker. */
+  noCueAfter: { bookmarkId: number; title: string; message: string }[]
+}
+
 export interface PromptBookDetails {
   scriptHash: string
   scriptFileName: string | null

@@ -862,7 +862,7 @@ internal val markUpPromptBookTool = ToolDef(
         "Place each by quoting the script (`at.text`): the desk finds the words and anchors on their real place. " +
         "Anchor the cue that starts a follow sequence, not the cues that follow it: the book ignores a follower's anchor. " +
         "Notes are added, never replaced — check get_prompt_book first so a note is not written twice. " +
-        "Bookmarks mark the script's acts, scenes and numbers: each is named by its id, else by its kind and title, so a second run moves rather than doubles; two sharing a kind and title (a reprise) must be named by id, and replaceBookmarks rebuilds the whole outline in one call. " +
+        "Bookmarks mark the script's acts, scenes and numbers: each is named by its id, else by its kind and title, so a second run moves rather than doubles; two sharing a kind and title (a reprise) must be named by id, and replaceBookmarks rebuilds the whole outline in one call. markers: true copies bookmarks into the cue stacks as markers. " +
         "Everything is validated before anything is written.",
     inputSchema = objectSchema {
         prop("coverPages", "integer", "PDF pages before the script's printed page 1 (title page, cast list…), so page labels match the script.")
@@ -871,6 +871,7 @@ internal val markUpPromptBookTool = ToolDef(
         arrayProp("bookmarks", bookmarkSchema, "Bookmarks to add, move or relabel.")
         arrayProp("removeBookmarks", bookmarkRefSchema, "Bookmarks to remove, by id or by kind and title.")
         prop("replaceBookmarks", "boolean", "The bookmarks list (required with this; [] clears the outline) is the whole outline: every bookmark it does not name is removed. A row without an id keeps the bookmark of its kind and title when exactly one has them. Default false.")
+        prop("markers", "boolean", "Also copy each bookmark's title into a cue stack as a marker, directly before the first cue anchored at or after it, in that cue's stack: the bookmarks this call writes, or every bookmark when it writes none. A copy, never linked afterwards. A marker of that title already there is answered, not added again; a bookmark with no cue anchored after it gets none. Default false.")
     },
 )
 

@@ -27,3 +27,34 @@ export function createPlaceStore(): PlaceStore {
     },
   }
 }
+
+/** The places at the viewport's top and foot. */
+export interface Viewport {
+  top: Place
+  bottom: Place
+}
+
+/** The viewport the book shows, kept outside React state as [PlaceStore] is: only the strip reads it. */
+export interface ViewportStore {
+  get: () => Viewport | null
+  set: (top: Place, bottom: Place) => void
+  subscribe: (listener: () => void) => () => void
+}
+
+export function createViewportStore(): ViewportStore {
+  let current: Viewport | null = null
+  const listeners = new Set<() => void>()
+  const same = (a: Place, b: Place) => a.page === b.page && a.y === b.y
+  return {
+    get: () => current,
+    set: (top, bottom) => {
+      if (current != null && same(current.top, top) && same(current.bottom, bottom)) return
+      current = { top, bottom }
+      listeners.forEach((l) => l())
+    },
+    subscribe: (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+  }
+}

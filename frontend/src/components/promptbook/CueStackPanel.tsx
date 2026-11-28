@@ -10,7 +10,8 @@ import type { CueAnchorDto } from '../../api/promptBooksApi'
 import type { CueStackCueRow } from '../../api/cueStacksApi'
 import type { DesyncWarning, FlatCue } from '../../lib/promptBook/desync'
 import type { FollowLink } from '../../lib/promptBook/followers'
-import type { ShowRailRow } from '../../lib/promptBook/geometry'
+import { bookmarkText, type BookRailRow } from '../../lib/promptBook/bookmarks'
+import type { BookmarkDto, BookmarkKind } from '../../api/promptBooksApi'
 import type { CueRunStatus } from './AnchorOverlay'
 import { DesyncWarningsPanel } from './DesyncWarningsPanel'
 import { PromptBookCueCard } from './PromptBookCueCard'
@@ -20,9 +21,19 @@ import { PromptBookCueCard } from './PromptBookCueCard'
 // every row, almost every time.
 const NO_WARNINGS: DesyncWarning[] = []
 
+/** A heading's indent and edge by kind, as the script's flags colour them. */
+const HEADING_CLASS: Record<BookmarkKind, string> = {
+  ACT: 'border-l-violet-700 pl-2 font-semibold',
+  SCENE: 'border-l-violet-500 pl-4',
+  NUMBER: 'border-l-amber-600 pl-6 font-normal',
+  OTHER: 'border-l-slate-500 pl-4',
+}
+
 interface CueStackPanelProps {
-  /** Rail rows in show order — headers, cue cards, and separators (markers). */
-  rows: ShowRailRow[]
+  /** Rail rows in show order — headers, bookmark headings, cue cards, and separators (markers). */
+  rows: BookRailRow[]
+  /** A bookmark heading clicked: the book goes to the bookmark. */
+  onBookmarkClick?: (bookmark: BookmarkDto) => void
   /** Everything keyed by entry: a shared cue is a card per entry, each with its own anchor. */
   anchorByEntry: Map<number, CueAnchorDto>
   /** Per-unanchored-entry hint naming the neighbour the book borrows, e.g. "after Q12". */
@@ -80,7 +91,8 @@ interface CueStackPanelProps {
 
 /**
  * Right pane: the running order as one list of Run-style cue cards, with no scenery and no busk
- * stack (prompt-book navigation plan D11). The live
+ * stack (prompt-book navigation plan D11), under sticky headings for the book's bookmarks (D4),
+ * each a jump to its bookmark. The live
  * (green) and next (blue) cues expand by default into full cards; every other cue is
  * a compact row that can be expanded on demand, with MARKER separators between them.
  * A follower hangs off the cue before it on a connecting line, indented, in the same order.
@@ -90,6 +102,7 @@ interface CueStackPanelProps {
  */
 export function CueStackPanel({
   rows,
+  onBookmarkClick,
   anchorByEntry,
   anchorHintByEntry,
   followByEntry,
@@ -192,6 +205,26 @@ export function CueStackPanel({
               >
                 {row.stackName}
               </div>
+            )
+          }
+          if (row.type === 'bookmark') {
+            const { bookmark, cueCount } = row
+            return (
+              <button
+                key={`b-${bookmark.id}`}
+                type="button"
+                data-rail-bookmark={bookmark.id}
+                onClick={() => onBookmarkClick?.(bookmark)}
+                className={cn(
+                  'sticky top-0 z-10 -mx-2 flex w-[calc(100%+1rem)] items-center gap-2 border-b border-l-[3px] bg-card py-1.5 pr-3 text-left text-[11.5px] hover:bg-muted',
+                  HEADING_CLASS[bookmark.kind],
+                )}
+              >
+                <span className="min-w-0 flex-1 truncate">{bookmarkText(bookmark)}</span>
+                <small className="shrink-0 font-mono text-[10px] font-normal text-muted-foreground">
+                  {cueCount === 0 ? 'no cues' : cueCount === 1 ? '1 cue' : `${cueCount} cues`}
+                </small>
+              </button>
             )
           }
           if (row.type === 'separator') {

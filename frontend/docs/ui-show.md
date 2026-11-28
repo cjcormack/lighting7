@@ -1169,7 +1169,7 @@ Prompt-book navigation plan session 3 (D3, D5, D7); the record and its section r
   The tool palette's *Bookmark* tool takes a click on any page, scanned or not, and opens the sheet
   with no title there.
 - **The sheet** (`BookmarkSheet`) edits the kind, title and label, and in edit deletes; its place is
-  the flag's. *Add as stack marker* is session 4's.
+  the flag's. Unlocked, in edit it also offers *Add as stack marker* (next section).
 - **The breadcrumb** at the toolbar's left names the sections open 24 px below the viewport's top
   (`READ_PLACE_PX`), act first: *Act 1 › I.2 The Kitchen › #2* (a numbered number by its label alone),
   or *Contents* before the first. The viewer writes that place on every scroll frame into a store only
@@ -1186,6 +1186,37 @@ Prompt-book navigation plan session 3 (D3, D5, D7); the record and its section r
   *Import the PDF's outline*, once per script: taken or dismissed, it is remembered in `localStorage`;
   Contents' empty state keeps the same import. It is one whole-outline write with `ifEmpty`, which the
   desk refuses if the book has gained a bookmark, each item's kind guessed from its words or else its level.
+
+#### The Prompt Book's rail headings, the strip and the keys
+
+Prompt-book navigation plan session 4 (D4, D9, D10); *Add as stack marker*'s rule is
+`../docs/prompt-book-engineering.md` §"Bookmarks and stack markers".
+
+- **Headings.** The rail keeps the show's order and draws each bookmark as a sticky heading before
+  the first cue placed at or after it (`withBookmarkHeadings`), indented and edged by kind like
+  Contents, with a count of the cues inside its section or *no cues*; the headings no cue reaches
+  close the rail. A cue's place is its anchor, else the neighbour's the book borrows (its card's
+  *after Q12*), so a cue whose anchor moves changes heading. A stack marker directly under a heading
+  that says the same is left out; any other marker draws. A heading's click goes to its bookmark
+  through the jump door. With no bookmarks the rail is as before.
+- ***Add as stack marker***, unlocked: the bookmark sheet's button for one, and in Contents, with a
+  kind's filter on, *Add these n as stack markers* for every row shown, one write. A toast names the
+  stack and the cue the marker went before, or that it was there already; no cue after the bookmark
+  is the desk's 409, toasted.
+- **The strip** (`ScriptStrip`), 22 px between the script and the rail, and beside the script on the
+  narrow layout too, where the rail is a drawer: the whole book top to bottom, every page one length
+  of it whatever its height, with ticks for bookmarks (violet, numbers amber), anchored cues (blue),
+  the live cue (green, while the show runs), find hits (yellow) and warn and safety notes (orange and
+  red), and the viewport as a box. Its legend is its tooltip. A press goes there through the jump
+  door, so it records Back and drops a waiting follow; a drag then moves the book once a frame,
+  centring the place at once rather than smoothly (`centreOnPlace(place, true)`), so the pages between
+  are never scrolled past and never mount, and Back stays where the drag began (`dragging`). The
+  viewer writes the viewport into a store only the strip reads (`createViewportStore`), as it does
+  the breadcrumb's place.
+- **Keys**: `[` and `]` the previous and next bookmark, `⌥↑` and `⌥↓` the previous and next anchored
+  cue, landing each 12 px below the top as a bookmark jump does. The next is the first below the
+  reading place and the previous the last above the viewport's top, so the mark just landed on is
+  neither. Not while a field, a sheet or a dialog has the keyboard.
 
 #### Placing an anchor
 

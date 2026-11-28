@@ -9,7 +9,10 @@ import {
   sectionEnds,
   sectionsAt,
   titleFromSelection,
+  withBookmarkHeadings,
+  type Place,
 } from './bookmarks'
+import type { ShowRailRow } from './geometry'
 
 const mark = (id: number, kind: BookmarkDto['kind'], page: number, y: number, label: string | null = null): BookmarkDto => ({
   id,
@@ -106,5 +109,63 @@ describe('a bookmark’s words', () => {
       { kind: 'NUMBER', title: 'Lament', page: 2, y: 0 },
     ])
     expect(outlineBookmarks([{ title: 'Opening', level: 0, page: 0 }], 5)[0].kind).toBe('SCENE')
+  })
+})
+
+describe('withBookmarkHeadings', () => {
+  const cueRow = (entryId: number, stackId = 1): ShowRailRow => ({
+    type: 'cue',
+    cue: { entryId, cueId: entryId, label: `Q${entryId}`, name: '', fadeMs: null, fadeCurve: 'LINEAR', stackId, stackName: 'S' },
+  })
+  const marker = (id: number, name: string): ShowRailRow => ({ type: 'separator', source: 'cue', id, name })
+  const read = (rows: ReturnType<typeof withBookmarkHeadings>) =>
+    rows.map((r) =>
+      r.type === 'bookmark' ? `[${r.bookmark.title}:${r.cueCount}]` : r.type === 'cue' ? `Q${r.cue.entryId}` : r.type === 'separator' ? `|${r.name}|` : `#${r.stackName}`,
+    )
+  const act = { ...mark(1, 'ACT', 0, 0), title: 'Act 1' }
+  const kitchen = { ...mark(2, 'SCENE', 3, 0.5), title: 'The Kitchen', label: 'I.2' }
+
+  it('puts each heading before the first cue placed at or after it, and moves a cue with its anchor', () => {
+    const places = new Map<number, Place>([[1, { page: 1, y: 0.1 }], [2, { page: 2, y: 0.9 }], [3, { page: 4, y: 0 }]])
+    const rows = [cueRow(1), cueRow(2), cueRow(3)]
+    expect(read(withBookmarkHeadings(rows, [act, kitchen], (id) => places.get(id) ?? null))).toEqual([
+      '[Act 1:3]', 'Q1', 'Q2', '[The Kitchen:1]', 'Q3',
+    ])
+    places.set(2, { page: 3, y: 0.5 })
+    expect(read(withBookmarkHeadings(rows, [act, kitchen], (id) => places.get(id) ?? null))).toEqual([
+      '[Act 1:3]', 'Q1', '[The Kitchen:2]', 'Q2', 'Q3',
+    ])
+  })
+
+  it('closes the rail with the headings no cue reaches, and leaves a placeless cue above them', () => {
+    expect(read(withBookmarkHeadings([cueRow(1)], [act, kitchen], () => null))).toEqual(['Q1', '[Act 1:0]', '[The Kitchen:0]'])
+  })
+
+  it('hides a stack marker only directly under a heading that says the same', () => {
+    const places = new Map<number, Place>([[1, { page: 0, y: 0.5 }], [2, { page: 3, y: 0.6 }], [3, { page: 3, y: 0.7 }]])
+    const rows = [marker(10, 'act 1 '), cueRow(1), marker(11, 'I.2 The Kitchen'), cueRow(2), marker(12, 'The Kitchen'), cueRow(3)]
+    expect(read(withBookmarkHeadings(rows, [act, kitchen], (id) => places.get(id) ?? null))).toEqual([
+      '[Act 1:3]', 'Q1', '[The Kitchen:2]', 'Q2', '|The Kitchen|', 'Q3',
+    ])
+    const other = [marker(13, 'Interval'), cueRow(1)]
+    expect(read(withBookmarkHeadings(other, [act], (id) => places.get(id) ?? null))).toEqual(['[Act 1:1]', '|Interval|', 'Q1'])
+  })
+
+  it('hides a marker the desk put before the first anchored cue, below an unanchored one under the heading', () => {
+    const places = new Map<number, Place>([[1, { page: 3, y: 0.6 }], [2, { page: 3, y: 0.6 }], [3, { page: 3, y: 0.7 }]])
+    const rows = [cueRow(1), marker(11, 'The Kitchen'), cueRow(2), marker(12, 'The Kitchen'), cueRow(3)]
+    expect(read(withBookmarkHeadings(rows, [kitchen], (id) => places.get(id) ?? null, (id) => id !== 1))).toEqual([
+      '[The Kitchen:3]', 'Q1', 'Q2', '|The Kitchen|', 'Q3',
+    ])
+  })
+
+  it('keeps a stack header above the headings of its first cue', () => {
+    const rows: ShowRailRow[] = [{ type: 'header', stackId: 2, stackName: 'Two' }, marker(14, 'Act 1'), cueRow(1, 2)]
+    expect(read(withBookmarkHeadings(rows, [act], () => ({ page: 0, y: 0.5 })))).toEqual(['#Two', '[Act 1:1]', 'Q1'])
+  })
+
+  it('with no bookmarks is the rail as it was', () => {
+    const rows = [marker(1, 'Act 1'), cueRow(1)]
+    expect(withBookmarkHeadings(rows, [], () => null)).toEqual(rows)
   })
 })

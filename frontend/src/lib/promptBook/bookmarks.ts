@@ -5,6 +5,7 @@
 
 import type { BookmarkDto, BookmarkKind, BookmarkRequest, CueAnchorDto, ScriptTextIndex } from '../../api/promptBooksApi'
 import { scriptPosition } from './desync'
+import type { ShowRailRow } from './geometry'
 
 export const BOOKMARK_KINDS: readonly BookmarkKind[] = ['ACT', 'SCENE', 'NUMBER', 'OTHER']
 
@@ -131,4 +132,82 @@ export function outlineBookmarks(outline: ScriptTextIndex['outline'], pageCount:
       y: Math.min(1, Math.max(0, item.y ?? 0)),
     }
   })
+}
+
+/** A rail row: the show's own, or a bookmark's heading over the cues placed inside it (D4). */
+export type BookRailRow = ShowRailRow | { type: 'bookmark'; bookmark: BookmarkDto; cueCount: number }
+
+/** Whether a stack marker says what [bookmark]'s heading already says: its title, or its label and title. */
+export function markerMatches(name: string, bookmark: BookmarkDto): boolean {
+  const fold = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase()
+  const n = fold(name)
+  return n === fold(bookmark.title) || n === fold(bookmarkText(bookmark))
+}
+
+/**
+ * The rail's rows with the book's headings (prompt-book navigation plan D4). The rail keeps the show's
+ * order; each bookmark's heading is drawn before the first cue placed at or after it ([placeOf]: a
+ * cue's anchor, else the neighbour's the book borrows; null for a cue with neither), above the stack
+ * markers directly before that cue, and the headings no cue reaches close the rail. A stack marker
+ * is left out where its name matches a heading drawn since the last [anchored] cue, since the desk
+ * puts a bookmark's marker before the first anchored cue after it. Each heading counts the cues
+ * placed inside its section.
+ */
+export function withBookmarkHeadings(
+  rows: readonly ShowRailRow[],
+  ordered: readonly BookmarkDto[],
+  placeOf: (entryId: number) => Place | null,
+  anchored: (entryId: number) => boolean = (entryId) => placeOf(entryId) != null,
+): BookRailRow[] {
+  if (ordered.length === 0) return [...rows]
+  const ends = sectionEnds(ordered)
+  const counts = new Map<number, number>()
+  for (const row of rows) {
+    if (row.type !== 'cue') continue
+    const place = placeOf(row.cue.entryId)
+    if (place == null) continue
+    for (const bookmark of ordered) {
+      if (before(place, bookmark)) break
+      if (insideSection(bookmark, ends.get(bookmark.id) ?? null, place)) counts.set(bookmark.id, (counts.get(bookmark.id) ?? 0) + 1)
+    }
+  }
+
+  const out: BookRailRow[] = []
+  let next = 0
+  let pending: ShowRailRow[] = []
+  // The headings drawn since the last anchored cue or stack header: what a marker below them would repeat.
+  let run: BookmarkDto[] = []
+  const heading = (bookmark: BookmarkDto) => {
+    out.push({ type: 'bookmark', bookmark, cueCount: counts.get(bookmark.id) ?? 0 })
+    run.push(bookmark)
+  }
+  const flushPending = () => {
+    for (const row of pending) {
+      if (row.type === 'separator' && row.source === 'cue' && run.some((b) => markerMatches(row.name, b))) continue
+      out.push(row)
+    }
+    pending = []
+  }
+  for (const row of rows) {
+    if (row.type === 'separator') {
+      pending.push(row)
+      continue
+    }
+    if (row.type === 'header') {
+      flushPending()
+      out.push(row)
+      run = []
+      continue
+    }
+    const place = placeOf(row.cue.entryId)
+    if (place != null) {
+      while (next < ordered.length && !before(place, ordered[next])) heading(ordered[next++])
+    }
+    flushPending()
+    out.push(row)
+    if (anchored(row.cue.entryId)) run = []
+  }
+  flushPending()
+  while (next < ordered.length) heading(ordered[next++])
+  return out
 }
