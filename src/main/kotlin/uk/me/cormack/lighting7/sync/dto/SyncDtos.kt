@@ -34,6 +34,10 @@ import uk.me.cormack.lighting7.scripts.ScriptType
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class FormatVersionJson(
+    // v57: a line anchor (prompt-book navigation plan D12). A prompt-book anchor's region may be one
+    // rect of `h` 0, a line between two lines of the script. No field is new. The writer and
+    // `minReader` move to **57**: a v56 importer refuses the whole archive over such a rect. See
+    // `docs/sync-engineering.md` §"Version 57 — A line anchor".
     // v56: a show's name for a venue fixture (venue-rig-fixes plan D24–D27). `ShowOverrideJson.facet`
     // may be `NAME`, its value `{displayName}`. No field is new. The writer and `minReader` move to
     // **56**: a v55 reader would fail on the enum value in `showOverrides/`. See
@@ -406,9 +410,9 @@ data class FormatVersionJson(
     // the writer's version and never rejects a too-new repo. Forcing the value is what
     // makes a pre-v4 install actually refuse a v4 repo (and stop it wiping the PDFs).
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
-    val formatVersion: Int = 56,
+    val formatVersion: Int = 57,
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
-    val minReader: Int = 56,
+    val minReader: Int = 57,
 )
 
 /**

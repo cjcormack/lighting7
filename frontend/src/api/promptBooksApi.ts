@@ -109,3 +109,39 @@ export interface ScriptUploadResponse {
 export function scriptDocUrl(projectId: number, scriptHash: string): string {
   return `/api/rest/projects/${projectId}/prompt-book/scripts/${scriptHash}`
 }
+
+/** A line of the script as the desk read it, in the book's page fractions (`docs/prompt-book-engineering.md`). */
+export interface ScriptTextLine {
+  text: string
+  x: number
+  y: number
+  w: number
+  h: number
+  /** Each character's left edge, then the last one's right edge: `text.length + 1` values. */
+  cx: number[]
+}
+
+export interface ScriptTextPage {
+  /** Counted from 0, as the book's rects are. */
+  page: number
+  /** Too little text to be a typed page, likely a scan (no OCR). */
+  scanned: boolean
+  lines: ScriptTextLine[]
+}
+
+/** The desk's per-page reading of the script (prompt-book navigation plan D1). */
+export interface ScriptTextIndex {
+  version: number
+  scriptHash: string
+  pageCount: number
+  pages: ScriptTextPage[]
+  outline?: { title: string; level: number; page: number; y?: number }[]
+}
+
+/**
+ * `GET …/prompt-book/text`: the index once read, or why not yet. `BUILDING` is answered with a 202
+ * and asks to be retried; none of the four is ever an empty index.
+ */
+export type ScriptTextResponse =
+  | { state: 'READY'; scriptHash: string; index: ScriptTextIndex }
+  | { state: 'BUILDING' | 'SCRIPT_MISSING' | 'UNREADABLE'; scriptHash: string; message: string }

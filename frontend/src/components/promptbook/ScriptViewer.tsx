@@ -22,7 +22,9 @@ import {
   clientPointToNormalized,
   cornersToRect,
   groupByPage,
+  lineGapNear,
   MARKER_LANE_X,
+  mergeIntoLines,
   moveRegionVertically,
   rangeToRegion,
   rectToStyle,
@@ -50,9 +52,14 @@ pdfjs.GlobalWorkerOptions.workerSrc = new URL(
   import.meta.url,
 ).toString()
 
-/** Default anchor band placed on a click: full text width, ~2.5% page height.
- *  Used only on the scanned-PDF fallback (a page with no selectable text). */
-const PLACED_ANCHOR_RECT = { x: 0.04, w: 0.92, h: 0.025 }
+/** A line anchor's width where the page's text block is not measured (a scan): the text column. */
+const PLACED_LINE = { x: 0.04, w: 0.92 }
+/** Px a press may travel and still be a click: a placing click leaves a line, a drag selects text. */
+const CLICK_SLOP_PX = 4
+/** Ms a placing click waits for a second press, which makes it a double-click on a word, before its line lands. */
+const DOUBLE_CLICK_MS = 300
+/** Px of the grey above a sheet kept in view when the book goes to that page. */
+const PAGE_TOP_MARGIN_PX = 12
 
 /** Below this item count a page is treated as image-only (scanned) — some scans
  *  carry a few junk OCR items, so a bare `> 0` would misfire. */
@@ -153,9 +160,21 @@ const PdfPage = memo(function PdfPage({
  *  `pdfjs-dist` directly — the two can't skew, and this repo has no direct dependency on it. */
 type PdfDocumentProxy = Awaited<ReturnType<typeof pdfjs.getDocument>['promise']>
 
+/** A place in the book: a page counted from 0, and a height down it as a fraction. */
+export interface BookPlace {
+  page: number
+  y: number
+}
+
 export interface ScriptViewerHandle {
   /** Smooth-scroll so the region's reading position sits ~40% down the viewport. */
   scrollToRegion(region: Region): void
+  /** Smooth-scroll so the page's top sits at the top of the viewport. */
+  scrollToPage(page: number): void
+  /** Smooth-scroll so the place sits at the top of the viewport, where [currentPlace] read it. */
+  scrollToPlace(place: BookPlace): void
+  /** The place at the top of the viewport, or null before the sheets are laid out. */
+  currentPlace(): BookPlace | null
 }
 
 interface ScriptViewerProps {
@@ -176,14 +195,17 @@ interface ScriptViewerProps {
   warningEntryIds: Set<number>
   locked: boolean
   tool: PromptBookTool
-  /** Entry armed for click-to-place on a scanned page (no text layer to select). */
+  /**
+   * Entry armed by *Place anchor* (prompt-book navigation plan D12): a selection anchors it to the
+   * text at once, and a click leaves a line between two lines (at the click on a scanned page).
+   */
   placingEntryId: number | null
   /**
    * Commit a completed anchor drag (nudge). `prevRegion` is the region before the
    * drag, for the caller's single-step undo snapshot.
    */
   onMoveAnchor: (entryId: number, region: Region, prevRegion: Region) => void
-  /** Place the armed cue's anchor at a clicked point (scanned-page fallback). */
+  /** Anchor the armed entry: to a selection's region, or a line (one rect of `h` 0). */
   onPlaceAnchor: (region: Region) => void
   /** Open the cue picker to anchor the given selection region to a chosen cue. */
   onAnchorRequest: (region: Region) => void
@@ -217,6 +239,17 @@ interface ScriptViewerProps {
    * `(false, true)`.
    */
   onHoldChange?: (held: boolean, unmounted?: boolean) => void
+  /**
+   * The pages the desk's index names as scans (prompt-book navigation plan D1), once it is read. A
+   * page is text where either this or the viewer's own pdf.js count says so.
+   */
+  scannedPages?: ReadonlySet<number> | null
+  /** Find's hits, each its boxes, washed on their pages (D2). Must be stable: this component is memoized. */
+  findHits?: Region[]
+  /** The hit stepped to, drawn stronger; -1 for none. */
+  currentFindHit?: number
+  /** The page at the top of the viewport, reported as it changes. Must be stable. */
+  onTopPageChange?: (page: number) => void
 }
 
 /**
@@ -257,6 +290,10 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
     sceneryByEntry,
     onOpenCueCard,
     onHoldChange,
+    scannedPages,
+    findHits,
+    currentFindHit = -1,
+    onTopPageChange,
   },
   ref,
 ) {
@@ -274,6 +311,17 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
   // Which pages have a usable text layer (vs scanned image). Drives the
   // selection-vs-box gesture and is reactive so the cursor updates on load.
   const [hasTextByPage, setHasTextByPage] = useState<Map<number, boolean>>(new Map())
+  /**
+   * Whether a page has text: yes where either pdf.js's item count or the desk's index (which counts
+   * lines, so a typed page of a few lines is a scan to it) says so; undefined while neither knows.
+   */
+  const hasTextOn = useCallback(
+    (page: number): boolean | undefined => {
+      const own = hasTextByPage.get(page)
+      return own === true || scannedPages == null ? own : !scannedPages.has(page)
+    },
+    [scannedPages, hasTextByPage],
+  )
   // Normalized left/right edge of each page's text block, measured from the text
   // layer once it renders. Anchors the margin rail tight to the text (not out in
   // the PDF's own margin) and the note tails tight to the text's right edge.
@@ -464,7 +512,68 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
     container.scrollTo({ top: Math.max(0, target), behavior: 'smooth' })
   }, [])
 
-  useImperativeHandle(ref, () => ({ scrollToRegion }), [scrollToRegion])
+  const scrollToPlace = useCallback((place: BookPlace) => {
+    const container = containerRef.current
+    const pageEl = pageElsRef.current.get(place.page)
+    if (!container || !pageEl) return
+    container.scrollTo({ top: Math.max(0, pageEl.offsetTop + place.y * pageEl.clientHeight), behavior: 'smooth' })
+  }, [])
+
+  const scrollToPage = useCallback(
+    (page: number) => {
+      const pageEl = pageElsRef.current.get(page)
+      // A little of the grey above the sheet, so its top edge reads as the page's start.
+      if (pageEl) scrollToPlace({ page, y: -PAGE_TOP_MARGIN_PX / Math.max(1, pageEl.clientHeight) })
+    },
+    [scrollToPlace],
+  )
+
+  /** The place [offset] px below the scroller's top: on a sheet, or the top of the next one after a gap. */
+  const placeAt = useCallback((offset: number): BookPlace | null => {
+    const container = containerRef.current
+    if (!container || pageElsRef.current.size === 0) return null
+    const at = container.scrollTop + offset
+    let best: BookPlace | null = null
+    for (const [page, el] of pageElsRef.current) {
+      const top = el.offsetTop
+      const bottom = top + el.clientHeight
+      if (at >= top && at < bottom) return { page, y: (at - top) / Math.max(1, el.clientHeight) }
+      if (top >= at && (best == null || page < best.page)) best = { page, y: 0 }
+    }
+    return best ?? { page: Math.max(...pageElsRef.current.keys()), y: 1 }
+  }, [])
+
+  const currentPlace = useCallback(() => placeAt(0), [placeAt])
+
+  useImperativeHandle(ref, () => ({ scrollToRegion, scrollToPage, scrollToPlace, currentPlace }), [
+    scrollToRegion,
+    scrollToPage,
+    scrollToPlace,
+    currentPlace,
+  ])
+
+  // The page the operator is reading, for the toolbar's page field and Back: the sheet a quarter of
+  // the way down the viewport, read at most once a frame.
+  const reportTopPage = useStableCallback(onTopPageChange ?? (() => {}))
+  const lastTopPageRef = useRef<number | null>(null)
+  const topPageFrameRef = useRef<number | null>(null)
+  const readTopPage = useCallback(() => {
+    if (topPageFrameRef.current != null) return
+    topPageFrameRef.current = requestAnimationFrame(() => {
+      topPageFrameRef.current = null
+      const container = containerRef.current
+      const place = container ? placeAt(container.clientHeight * 0.25) : null
+      if (place == null || place.page === lastTopPageRef.current) return
+      lastTopPageRef.current = place.page
+      reportTopPage(place.page)
+    })
+  }, [placeAt, reportTopPage])
+  useEffect(
+    () => () => {
+      if (topPageFrameRef.current != null) cancelAnimationFrame(topPageFrameRef.current)
+    },
+    [],
+  )
 
   /**
    * Announce that `scrollToRegion` can now be honoured — the sheets exist, so every page has an
@@ -484,7 +593,8 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
     if (pagesReadyRef.current || pageRatios.length === 0 || containerWidth === 0) return
     pagesReadyRef.current = true
     onPagesReady()
-  }, [pageRatios, containerWidth, onPagesReady])
+    readTopPage()
+  }, [pageRatios, containerWidth, onPagesReady, readTopPage])
 
   // ── Text-selection capture (edit mode, text pages) ──
   // The selection Region is captured into state on gesture end — eagerly, because
@@ -520,9 +630,17 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
       setSelection(null)
       return
     }
+    if (placingEntryId != null) {
+      // *Place anchor* armed: the selection is the place, with no toolbar and no picker between.
+      onPlaceAnchor(region)
+      sel.removeAllRanges()
+      setSelection(null)
+      setSelectionEnds(null)
+      return
+    }
     const b = range.getBoundingClientRect()
     setSelection({ region, anchor: { x: b.left + b.width / 2, y: b.top } })
-  }, [locked])
+  }, [locked, placingEntryId, onPlaceAnchor])
 
   // Hide the toolbar when the selection collapses (click elsewhere / post-commit).
   useEffect(() => {
@@ -590,7 +708,7 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
       const layer = target.classList.contains('endOfContent') ? target.parentElement : target
       if (!layer?.classList.contains('textLayer')) return
       const pageIndex = Number(layer.closest<HTMLElement>('[data-page-index]')?.dataset.pageIndex)
-      if (hasTextByPage.get(pageIndex) === false) return
+      if (hasTextOn(pageIndex) === false) return
       const anchor = textPositionNear(layer, e.clientX, e.clientY)
       if (!anchor) return
       e.preventDefault()
@@ -624,7 +742,7 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
       container?.addEventListener('scroll', onScroll, { passive: true })
       gapDragEndRef.current = end
     },
-    [locked, tool, hasTextByPage],
+    [locked, tool, hasTextOn],
   )
 
   // ── Anchor drag (move) ──
@@ -676,6 +794,16 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
     [locked, tool],
   )
 
+  // Where a placing press on a text page began, until its release says click or drag.
+  const placeClickRef = useRef<{ page: number; y: number; clientX: number; clientY: number } | null>(null)
+  // A click's line, waiting out [DOUBLE_CLICK_MS]; any press in the script cancels it.
+  const pendingLineRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const cancelPendingLine = useCallback(() => {
+    if (pendingLineRef.current != null) clearTimeout(pendingLineRef.current)
+    pendingLineRef.current = null
+  }, [])
+  useEffect(() => cancelPendingLine, [placingEntryId, locked, cancelPendingLine])
+
   // ── Annotation draw (box) — scanned-page fallback + freetext ──
   const drawRef = useRef<{
     page: number
@@ -693,13 +821,18 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
       const pageEl = pageElsRef.current.get(page)
       if (!pageEl) return
       // Unknown (text layer not loaded yet) → assume text, let selection drive.
-      const textPage = hasTextByPage.get(page) !== false
+      const textPage = hasTextOn(page) !== false
 
       if (placingEntryId != null) {
-        if (textPage) return // selecting the line will anchor the cue
-        // Scanned fallback: click a point → full-width band.
         const point = clientPointToNormalized(e.clientX, e.clientY, pageEl)
-        onPlaceAnchor([placedAnchorRect(page, point.y)])
+        if (textPage) {
+          // A drag selects the text to anchor to; a click leaves a line, which the pointer's
+          // release decides (`onPointerUp`).
+          placeClickRef.current = { page, y: point.y, clientX: e.clientX, clientY: e.clientY }
+          return
+        }
+        // A scan has no lines to fall between: the line goes where it was clicked.
+        onPlaceAnchor([lineRect(page, point.y, null)])
         return
       }
 
@@ -714,7 +847,17 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
       drawRef.current = { page, start, lastRect: rect, pageEl, moved: false }
       setDraftRect(rect)
     },
-    [locked, tool, placingEntryId, hasTextByPage, onPlaceAnchor],
+    [locked, tool, placingEntryId, hasTextOn, onPlaceAnchor],
+  )
+
+  /** A line at the gap between the two lines of text nearest [y], across the page's text block. */
+  const placeLine = useCallback(
+    (page: number, y: number) => {
+      const pageEl = pageElsRef.current.get(page)
+      const gap = pageEl ? lineGapNear(textLineBoxes(pageEl), y) : y
+      onPlaceAnchor([lineRect(page, gap, textBoundsByPage.get(page) ?? null)])
+    },
+    [onPlaceAnchor, textBoundsByPage],
   )
 
   const onPointerMove = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
@@ -745,9 +888,11 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
     }
   }, [scheduleOverlayFrame])
 
-  const onPointerUp = useCallback(() => {
+  const onPointerUp = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
     // Here, beside the selection's capture, so the hold never lapses between the two.
     setPointerHeld(false)
+    const click = placeClickRef.current
+    placeClickRef.current = null
     const drag = dragRef.current
     if (drag) {
       dragRef.current = null
@@ -773,9 +918,22 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
       }
       return
     }
+    if (click && placingEntryId != null) {
+      const sel = window.getSelection()
+      const still = Math.hypot(e.clientX - click.clientX, e.clientY - click.clientY) <= CLICK_SLOP_PX
+      if (still && (!sel || sel.isCollapsed)) {
+        sel?.removeAllRanges()
+        cancelPendingLine()
+        pendingLineRef.current = setTimeout(() => {
+          pendingLineRef.current = null
+          placeLine(click.page, click.y)
+        }, DOUBLE_CLICK_MS)
+        return
+      }
+    }
     // No drag/draw in progress → a text selection may have just ended.
     captureSelection()
-  }, [tool, onMoveAnchor, onCreateAnnotation, captureSelection])
+  }, [tool, onMoveAnchor, onCreateAnnotation, captureSelection, placingEntryId, placeLine, cancelPendingLine])
 
   // A cancelled pointer (touch interruption, OS gesture, lost capture) aborts the
   // in-flight gesture — it must NOT commit a nudge or annotation like pointer-up.
@@ -804,6 +962,19 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
 
   const anchorsByPage = useMemo(() => groupByPage(effectiveAnchors, (a) => a.region), [effectiveAnchors])
   const annotationsByPage = useMemo(() => groupByPage(annotations, (n) => n.region), [annotations])
+  // Find's boxes by page, the hit stepped to marked; drawn on the sheet, so a hit's place shows
+  // before its page's canvas is mounted.
+  const findBoxesByPage = useMemo(() => {
+    const out = new Map<number, { rect: Rect; current: boolean; key: string }[]>()
+    findHits?.forEach((region, hit) =>
+      region.forEach((rect, i) => {
+        const boxes = out.get(rect.page) ?? []
+        boxes.push({ rect, current: hit === currentFindHit, key: `${hit}-${i}` })
+        out.set(rect.page, boxes)
+      }),
+    )
+    return out
+  }, [findHits, currentFindHit])
   // Run status keyed by entry. Memoized on `anchors` (not effectiveAnchors) so
   // the per-page render loop doesn't rebuild a status Map on every drag frame.
   const statusByEntry = useMemo(
@@ -815,6 +986,7 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
     <div
       ref={containerRef}
       onPointerDownCapture={(e) => {
+        cancelPendingLine()
         if (containerRef.current?.contains(e.target as Node)) setPointerHeld(true)
       }}
       onMouseDownCapture={onMouseDownCapture}
@@ -827,6 +999,7 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
       onScroll={() => {
         const sel = window.getSelection()
         if (!sel || sel.isCollapsed) setSelection(null)
+        readTopPage()
       }}
       className="relative flex-1 overflow-y-auto min-h-0 bg-muted/30"
     >
@@ -860,7 +1033,7 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
               const notes = anns.filter((a) => a.item.kind === 'NOTE')
               const freetexts = anns.filter((a) => a.item.kind === 'FREETEXT')
               const annLocked = locked || tool !== 'move'
-              const textPage = hasTextByPage.get(i) !== false
+              const textPage = hasTextOn(i) !== false
               // Crosshair only where a box-draw gesture is possible; text pages
               // keep the text layer's I-beam to invite selection.
               const boxCursor =
@@ -874,7 +1047,7 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
               const noteLeftNorm = bounds ? Math.min(bounds.right + NOTE_EDGE_GAP, 0.98) : 1
               // Hold desktop notes until the page is classified (bounds measured, or
               // known scanned) so they don't flash at the far-right edge then jump in.
-              const notesReady = bounds != null || hasTextByPage.get(i) === false
+              const notesReady = bounds != null || hasTextOn(i) === false
               // Fill from the text's right edge to a small margin before the sheet edge.
               const noteWidthPx = clamp(
                 (1 - noteLeftNorm) * pageWidth + rightGutter - NOTE_RIGHT_MARGIN,
@@ -956,6 +1129,19 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
                         click-through, so native text selection still reaches the
                         text layer; only the markers/bubbles capture pointers. */}
                     <div className="pointer-events-none absolute inset-0 z-[3]">
+                      {findBoxesByPage.get(i)?.map(({ rect, current, key }) => (
+                        <div
+                          key={`find-${key}`}
+                          data-find-hit={current ? 'current' : 'hit'}
+                          style={rectToStyle(rect)}
+                          className={cn(
+                            'rounded-[2px]',
+                            current
+                              ? 'bg-orange-400/45 shadow-[0_0_0_2px_rgba(251,146,60,0.85)]'
+                              : 'bg-yellow-300/45',
+                          )}
+                        />
+                      ))}
                       {cuts.map(({ item, rects }) => (
                         <CutOverlay
                           key={item.id}
@@ -1146,8 +1332,23 @@ function selectionEndsOf(
   return first === Infinity ? null : [first, last]
 }
 
-/** Compute the default band rect for a click-placed anchor (scanned fallback). */
-function placedAnchorRect(page: number, y: number): Rect {
-  const h = PLACED_ANCHOR_RECT.h
-  return { page, x: PLACED_ANCHOR_RECT.x, y: clamp(y - h / 2, 0, 1 - h), w: PLACED_ANCHOR_RECT.w, h }
+/** A line anchor at [y] across the text block [bounds], or the text column where none is measured. */
+function lineRect(page: number, y: number, bounds: { left: number; right: number } | null): Rect {
+  const x = bounds ? clamp(bounds.left, 0, 0.99) : PLACED_LINE.x
+  const w = bounds ? clamp(bounds.right - bounds.left, 0.01, 1 - x) : PLACED_LINE.w
+  return { page, x, y: clamp(y, 0, 0.999), w, h: 0 }
+}
+
+/** The page's text-layer lines, each `{top, bottom}` as page fractions. */
+function textLineBoxes(pageEl: HTMLElement): { top: number; bottom: number }[] {
+  const box = pageEl.getBoundingClientRect()
+  if (box.height === 0) return []
+  const boxes: { top: number; bottom: number }[] = []
+  pageEl.querySelectorAll('.textLayer span').forEach((span) => {
+    if (!span.textContent?.trim()) return
+    const r = span.getBoundingClientRect()
+    if (r.height < 1) return
+    boxes.push({ top: (r.top - box.top) / box.height, bottom: (r.bottom - box.top) / box.height })
+  })
+  return mergeIntoLines(boxes)
 }

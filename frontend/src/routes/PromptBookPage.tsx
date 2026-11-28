@@ -60,11 +60,20 @@ import { CueStackPanel } from '../components/promptbook/CueStackPanel'
 import { ScriptUploadCard } from '../components/promptbook/ScriptUploadCard'
 import { useEditLock } from '../hooks/useEditLock'
 import { useTransportKeys } from '../hooks/useTransportKeys'
-import { useOnGoScenery } from '../hooks/useNextGoPreview'
 import { useStageElementListQuery } from '../store/stageElements'
-import { cueSceneryLines, describeOnGo } from '../lib/scenery'
+import { cueSceneryLines } from '../lib/scenery'
+import { isEditableTarget } from '../lib/domUtils'
+import { printedPageLabel } from '../lib/promptBook/geometry'
+import { scriptPosition } from '../lib/promptBook/desync'
+import { useScriptFind, type OtherHit } from '../lib/promptBook/useScriptFind'
+import { useBookJumps, type JumpOptions } from '../lib/promptBook/useBookJumps'
+import { FindField } from '../components/promptbook/FindField'
+import { PageField } from '../components/promptbook/PageField'
+import type { AnnotationDto, Region } from '../api/promptBooksApi'
 import { CurrentProjectRedirect } from '../components/CurrentProjectRedirect'
 import { useCueNumberPlacement } from '@/components/cues/CueNumberPlacement'
+
+const NO_ANNOTATIONS: AnnotationDto[] = []
 
 export function PromptBookRedirect() {
   return <CurrentProjectRedirect to="prompt-book" />
@@ -130,6 +139,7 @@ export function PromptBookViewerPage() {
     anchorByEntry,
     anchorHintByEntry,
     scrollToEntry,
+    resolveScrollRegion,
     placingEntryId,
     clearPlacing,
     togglePlacing,
@@ -228,8 +238,8 @@ export function PromptBookViewerPage() {
   const { modeOf, onCueModeChange } = useCardViewMode()
 
   // ── Scenery on the page (scenery-programmer plan D14) ──
-  // Every cue's own changes off the stack list (`CueStackCueEntry.scenery`), read once into lines:
-  // the rail cards list them, and the script's margin glyph carries them as its hover.
+  // Every cue's own changes off the stack list (`CueStackCueEntry.scenery`), read once into lines
+  // for the script's margin glyph and its hover; the rail draws no scenery (prompt-book navigation D11).
   const { data: elements } = useStageElementListQuery(projectIdNum)
   const sceneryLinesByCue = useMemo(() => {
     const byUuid = elements == null ? null : new Map(elements.map((e) => [e.uuid, e]))
@@ -252,12 +262,6 @@ export function PromptBookViewerPage() {
     }
     return out
   }, [sceneryLinesByCue, entryRowByEntry, followByEntry, followTailByHead, labelByEntry])
-  // **On GO** — what the next GO moves: the Next GO preview's scenery against the live stage.
-  const onGoScenery = useOnGoScenery(projectIdNum, isShowActive)
-  const onGo = useMemo(
-    () => ({ cue: onGoScenery.cueLabel, moves: describeOnGo(onGoScenery.moves) }),
-    [onGoScenery],
-  )
 
   // ── Desync — advisory only; recomputed on every edit and on load. ──
   const warnings: DesyncWarning[] = useMemo(
@@ -309,18 +313,112 @@ export function PromptBookViewerPage() {
   }, [liveSequenceEntryId, linkedCueId, scrollToEntry])
   const { onHoldChange: handleScriptHold, cancel: cancelFollow } = useHeldFollow(jumpToLiveUnlessLinked)
 
-  // Every scroll the operator asks for drops a follow still waiting on a hold, so the book stays
-  // where they took it.
-  const scrollForOperator = useCallback(
-    (entryId: number) => {
-      cancelFollow()
-      scrollToEntry(entryId)
-    },
-    [cancelFollow, scrollToEntry],
+  // ── Jumps (prompt-book navigation plan D9, D10) ──
+  // Every move the operator asks for goes through `jump`: it drops a follow still waiting on a hold,
+  // so the book stays where they took it, and offers Back to where they were.
+  const { back, jump, goBack, endSearch, onTopPageChange } = useBookJumps({ viewerRef, cancelFollow })
+  const [topPage, setTopPage] = useState(0)
+  const handleTopPageChange = useStableCallback((page: number) => {
+    setTopPage(page)
+    onTopPageChange(page)
+  })
+  const jumpToRegion = useCallback(
+    (region: Region, options?: JumpOptions) =>
+      jump(scriptPosition(region).page, () => viewerRef.current?.scrollToRegion(region), options),
+    [jump],
   )
+  // Stable, as `scrollToEntry` is: the `?cue=` effect below must not re-run on a book refetch.
+  // An arrival (`recordBack: false`) is no jump to come back from.
+  const scrollForOperator = useStableCallback((entryId: number, options?: { recordBack?: boolean }) => {
+    const region = resolveScrollRegion(entryId)
+    jump(region ? scriptPosition(region).page : null, () => scrollToEntry(entryId), options)
+  }) as (entryId: number, options?: { recordBack?: boolean }) => void
   const jumpToLive = useCallback(() => {
     if (activeEntryId != null) scrollForOperator(activeEntryId)
   }, [activeEntryId, scrollForOperator])
+  const goToPage = useCallback(
+    (page: number) => jump(page, () => viewerRef.current?.scrollToPage(page)),
+    [jump],
+  )
+
+  // ── Find (D2, D8) ──
+  const find = useScriptFind({
+    projectId: projectIdNum,
+    scriptHash: book?.scriptHash ?? null,
+    pageCount: book?.pageCount ?? 0,
+    cueOrder,
+    cueNotesByCue,
+    annotations: book?.annotations ?? NO_ANNOTATIONS,
+  })
+  const findInputRef = useRef<HTMLInputElement>(null)
+  const pageInputRef = useRef<HTMLInputElement>(null)
+  const { hits: findHits, current: findCurrent, setCurrent: setFindCurrent } = find
+  const stepFind = useCallback(
+    (direction: 1 | -1) => {
+      if (findHits.length === 0) return
+      let next: number
+      if (findCurrent < 0) {
+        // The first step goes to the first hit from the page being read, either way.
+        const ahead = findHits.findIndex((region) => scriptPosition(region).page >= topPage)
+        next = direction > 0 ? (ahead < 0 ? 0 : ahead) : (ahead <= 0 ? findHits.length : ahead) - 1
+      } else {
+        next = (findCurrent + direction + findHits.length) % findHits.length
+      }
+      setFindCurrent(next)
+      jumpToRegion(findHits[next], { search: true })
+    },
+    [findHits, findCurrent, setFindCurrent, jumpToRegion, topPage],
+  )
+  const { setQuery: setFindQuery } = find
+  const changeFindQuery = useCallback(
+    (query: string) => {
+      setFindQuery(query)
+      endSearch()
+    },
+    [setFindQuery, endSearch],
+  )
+  const closeFind = useCallback(() => changeFindQuery(''), [changeFindQuery])
+  const pickOtherHit = useCallback(
+    (hit: OtherHit) => {
+      if (hit.entryId != null) scrollForOperator(hit.entryId)
+      else if (hit.region) jumpToRegion(hit.region)
+    },
+    [scrollForOperator, jumpToRegion],
+  )
+
+  /**
+   * The view's own keys (§4 "Keys"): `⌘F` or `/` the find field, in place of the browser's find,
+   * which cannot see the pages not drawn; `G` the page field. Never while a field or a dialog has the
+   * keyboard, and none is a transport key.
+   */
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return
+      const target = e.target as HTMLElement | null
+      // A sheet or dialog over the book keeps the keyboard, the browser's find included.
+      if (target?.closest?.('[role="dialog"], [role="alertdialog"], [role="menu"]')) return
+      const findKey = (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f'
+      if (findKey) {
+        e.preventDefault()
+        findInputRef.current?.focus()
+        findInputRef.current?.select()
+        return
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+      if (isEditableTarget(target)) return
+      if (target?.closest?.('[contenteditable=""], [contenteditable="true"]')) return
+      if (e.key === '/') {
+        e.preventDefault()
+        findInputRef.current?.focus()
+        findInputRef.current?.select()
+      } else if (e.key === 'g' || e.key === 'G') {
+        e.preventDefault()
+        pageInputRef.current?.focus()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   // The `?cue=` link's own scroll, consumed once per id as above.
   const consumedLinkRef = useRef<number | null>(null)
@@ -332,7 +430,7 @@ export function PromptBookViewerPage() {
     if (consumedLinkRef.current === linkedCueId) return
     if (linkedEntryId == null) return
     consumedLinkRef.current = linkedCueId
-    scrollForOperator(linkedEntryId)
+    scrollForOperator(linkedEntryId, { recordBack: false })
   }, [linkedEntryId, linkedCueId, scrollForOperator])
 
   /**
@@ -349,10 +447,10 @@ export function PromptBookViewerPage() {
   const handlePagesReady = useStableCallback(() => {
     if (linkedCueId != null && linkedEntryId != null) {
       consumedLinkRef.current = linkedCueId
-      scrollForOperator(linkedEntryId)
+      scrollForOperator(linkedEntryId, { recordBack: false })
       return
     }
-    jumpToLive()
+    if (activeEntryId != null) scrollForOperator(activeEntryId, { recordBack: false })
   })
 
   /**
@@ -360,7 +458,13 @@ export function PromptBookViewerPage() {
    * one — and brought into view there. Never collapses one already open; the book stays where it is,
    * since the glyph is already at the cue. Stable for the memoized viewer.
    */
+  const railEntryIds = useMemo(
+    () => new Set(railRows.flatMap((row) => (row.type === 'cue' ? [row.cue.entryId] : []))),
+    [railRows],
+  )
   const openCueCard = useStableCallback((entryId: number) => {
+    // A busk cue has no card in the rail (D11).
+    if (!railEntryIds.has(entryId)) return
     if (!isExpanded(entryId)) toggleExpanded(entryId)
     if (isNarrow) setDrawerOpen(true)
     // After the card has expanded (and the drawer begun to slide), so the box scrolled to is the
@@ -562,8 +666,6 @@ export function PromptBookViewerPage() {
     stackName: railStackName,
     projectId: projectIdNum,
     coverPages: book.coverPages,
-    onGo,
-    sceneryLinesByCue,
   }
 
   const toneBtnActive: Record<NoteTone, string> = {
@@ -636,7 +738,32 @@ export function PromptBookViewerPage() {
         warningCount={warnings.length}
         onToggleWarnings={() => setShowWarnings((s) => !s)}
         onOpenCues={isNarrow ? () => setDrawerOpen((o) => !o) : undefined}
-        onGoMoves={onGo.moves || null}
+        navigation={
+          <>
+            <PageField
+              inputRef={pageInputRef}
+              page={topPage}
+              pageCount={book.pageCount}
+              coverPages={book.coverPages}
+              onGoToPage={goToPage}
+            />
+            <FindField
+              inputRef={findInputRef}
+              query={find.query}
+              onQueryChange={changeFindQuery}
+              status={find.status}
+              hitCount={find.hits.length}
+              current={find.current}
+              scannedCount={find.scannedPages?.size ?? 0}
+              otherHits={find.otherHits}
+              onStep={stepFind}
+              onPickOther={pickOtherHit}
+              onClose={closeFind}
+            />
+          </>
+        }
+        backLabel={back ? printedPageLabel(back.page, book.coverPages) : null}
+        onBack={goBack}
       />
 
       {!locked && (
@@ -720,6 +847,10 @@ export function PromptBookViewerPage() {
               onHoldChange={handleScriptHold}
               sceneryByEntry={sceneryByEntry}
               onOpenCueCard={openCueCard}
+              scannedPages={find.scannedPages}
+              findHits={find.hits}
+              currentFindHit={find.current}
+              onTopPageChange={handleTopPageChange}
             />
           )}
         </div>

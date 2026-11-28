@@ -40,7 +40,7 @@ What the code says, read at `e03b8e9`. `F/` is `frontend/src`, `K/` is
   (`K/models/promptBooks.kt`), all portable, places stored as rects normalised to the page
   (`PromptBookRectDto`, `checkPromptBookRegion`). Every write fires the payload-free
   `promptBookChanged`. `coverPages` is the offset from a PDF page to the script's printed number.
-- **The follow scroll** (`useHeldFollow`, `frontend/CLAUDE.md` §"The Prompt Book's follow scroll")
+- **The follow scroll** (`useHeldFollow`, `frontend/docs/ui-show.md` §"The Prompt Book's follow scroll")
   already treats a rail click, a warning's click, *Jump to live* and `?cue=` as the operator's own:
   they never wait, and each cancels a follow still waiting.
 
@@ -58,6 +58,13 @@ What the code says, read at `e03b8e9`. `F/` is `frontend/src`, `K/` is
 | D8 | **No OCR.** A scanned page is named as unsearchable (*12 pages are scans and cannot be searched*), never answered as *0 results*. Bookmarks, by click, and Go to page still work on one. |
 | D9 | **Three smaller aids.** *The strip*: a thin column between the script and the rail drawing the whole book, with a tick per bookmark, cue, search hit and warn or safety note, the live cue, and the viewport, clicked or dragged to move. *Go to page*: the toolbar's page readout is a field in the script's printed numbering. *Back*: after any jump a chip offers the place jumped from, one step deep. Its label always carries the page (*Back to p.12*), so it does not read as the transport's GO BACK, and it is a pointer target only (§4 "Keys"). |
 | D10 | **Every jump is the operator's own.** A search hit, a bookmark, a page, the strip and Back never wait for the follow scroll and cancel one still waiting, as a rail click does today. The next GO onto a new sequence scrolls the book to the live cue as before. |
+
+Chris's feedback on the book as it stood, the same day, adds two, both session 2's:
+
+| # | Decision |
+|---|---|
+| D11 | **The rail carries the show's cues and nothing else.** No scenery: the *On GO* line, each card's scenery lines and the narrow toolbar's `Blinds` dot on *Cues* go, which reverses the scenery-programmer plan's D14 for the rail only. The margin's `Blinds` glyph and its hover stay on the page, and an open card's *Scenery…* stays, since it is an action and not a reading. No busk stacks: a stack out of the running order (`inRunningOrder === false`) draws no header, marker or card, which reverses the busk-stack plan's D4 for the rail only. A busk cue already anchored keeps its place on the page and its warnings, and the anchor picker still offers busk cues. |
+| D12 | **An anchor is selected text or a line.** A line is a region of one rect whose `h` is 0: a rule across the text column between two lines of the script, with the chip and band in the margin as for any anchor, dragged vertically the same way. *Place anchor* arms one cue, and then a drag over text anchors that cue to the selection at once, with no toolbar and no picker, and a click without a drag places a line at the gap between the two lines nearest the click (the click's own height on a scanned page, which replaces today's 2.5% band). `checkPromptBookRegion` accepts `h == 0` in a one-rect anchor region only, so `height: 0` on an MCP `at` places a line too. No field is new, but the sync format moves to v57 with `minReader` 57: a v56 importer runs the same check and refuses the whole archive over such a rect. |
 
 The plan adds four of its own:
 
@@ -132,7 +139,7 @@ object DaoPromptBookBookmarks : IntIdTable("prompt_book_bookmarks") {
 Additive, so the schema reconciliation creates it and no migration step is needed. It is
 **portable**: `promptBookBookmarks/{uuid}.json` in the archive, wired through `ProjectExporter`,
 `ProjectImporter`, `SyncDispositions` and `RichProjectFixture`, at the next sync `formatVersion`
-(57 at writing). A bookmark joins the show history wherever anchors and annotations are named:
+(58: session 2's line anchor took 57). A bookmark joins the show history wherever anchors and annotations are named:
 `RESTORABLE_FOLDERS`, `history/RecordLabeler.kt`, `history/RecordRestorer.kt` and
 `history/KindEffects.kt`. Session 3 decides `minReader` by whether an older importer
 passes an unknown folder; a clone keeps bookmarks for free. `copy_to_project` and
@@ -213,8 +220,8 @@ session N — title*. Never merge a later session's PR before an earlier one.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | The script's text | in review | `claude/friendly-davinci-s636ia` | | |
-| 2 | Find, pages and Back | planned | | | |
+| 1 | The script's text | merged | `claude/friendly-davinci-s636ia` | [#459](https://github.com/cjcormack/lighting7/pull/459) | `552c4a1` |
+| 2 | Find, pages and Back | in review | `claude/inspiring-johnson-6wfji7` | | |
 | 3 | Bookmarks | planned | | | |
 | 4 | The rail's headings and the strip | planned | | | |
 
@@ -271,12 +278,70 @@ Frontend, over session 1's route.
   `/`. The viewer reads `scanned` from the index in place of its own count.
 - **Go to page and Back (D9, D10):** the page field in printed numbering (`coverPages`), `G`, the
   Back chip and when it clears. Every jump goes through one function that cancels a waiting follow.
+- **The rail (D11):** `CueStackPanel` loses the *On GO* line and the cards' scenery lines, and
+  `PromptBookToolbar` its `Blinds` dot; `useOnGoScenery` goes if nothing else reads it (the Next GO
+  preview's freshness is the Stage view's own). `flattenShowRows` skips a stack with
+  `inRunningOrder === false`, and counts only the stacks it draws when deciding on headers.
+  `flattenCueOrder` keeps every stack. A margin tap on a busk cue's glyph has no card to open, so it
+  does nothing.
+- **Placing an anchor (D12).** The bug as reported: *Place anchor* on a card, then selecting text,
+  and nothing happens. Read, not reproduced: armed on a text page, `onPagePointerDown`
+  (`ScriptViewer.tsx`) leaves the press to the selection, which then opens the ordinary selection
+  toolbar; nothing on a text page reads `placingEntryId` except the picker's preselect, so arming
+  has no effect of its own, and the banner (*Select the script text to anchor Q12…*) promises one.
+  Reproduce it in the browser first: a toolbar that did not appear at all would be a second fault.
+  Then: armed, a selection's end writes the anchor through `placeAnchor` and clears the selection;
+  armed, a click with no drag places a line (D12), snapped from the page's text layer; a scanned
+  page's click places a line. `AnchorOverlay` draws a line as a 2px rule in the cue's status
+  colour; `regionsOverlap`, `scriptPosition` and the drag are checked against `h == 0`.
+  Backend: `checkPromptBookRegion` and its refusal text; `ScriptPlaces`' `height` and the tool
+  descriptions name `height: 0`.
 - **Tests:** the matcher's vector; a hit on an undrawn page scrolls to it and draws once mounted;
   `⌘F` is taken only in this view; a jump while a follow waits cancels it; Back after a search, a
-  page jump and a rail click; nothing here is disabled while locked (D7).
-- **Docs:** `frontend/CLAUDE.md`'s Prompt Book sections and
-  `frontend/docs/show-mode-engineering.md`.
-- **Checks:** `npm run check:quick` in `frontend/`.
+  page jump and a rail click; nothing here is disabled while locked (D7). For D11: no *On GO* line
+  and no scenery line on a card for a cue that moves scenery; a busk stack's cues, markers and
+  header absent from the rail, its anchored cue still on the page. For D12: armed, a selection
+  anchors the armed cue with no picker opened; armed, a click between two lines writes one rect of
+  `h` 0 at the gap; the same click on a scanned page; a line dragged; the checker accepting a
+  one-rect line and refusing `h` 0 in a region of two, and negative `h`; `height: 0` through
+  `mark_up_prompt_book`.
+- **Docs:** `frontend/docs/ui-show.md`'s Prompt Book sections (§"Scenery in the cue table and the
+  Prompt Book" for D11) and `frontend/docs/show-mode-engineering.md`'s same section;
+  `docs/prompt-book-engineering.md` for the line anchor; `docs/api-reference.md` where it states an
+  anchor's region rule; `docs/mcp-engineering.md` for `height: 0`; `docs/sync-engineering.md` for
+  the format version.
+- **Checks:** `npm run check:quick` in `frontend/`; the full `./gradlew test` locally, since D12 moves
+  the sync `formatVersion`.
+
+*As built.* Where the session departed from the text above:
+
+- **D12 is a format change.** D12 as first written said a line needed no `formatVersion`; the importer runs
+  `checkPromptBookRegion` over every anchor, so a v56 desk would refuse the archive. The writer and
+  `minReader` moved to 57, and `RichProjectFixture`'s second anchor is a line. `allowLine` is a
+  parameter of the checker, true on every anchor's path and false on a note's.
+- **The viewer takes a page as text where either count says so.** The index's `scanned` counts lines
+  and the viewer's pdf.js count counts items, so a typed page of one to four lines is a scan to the
+  index alone; the index does not overrule the viewer's *has text*, and answers a page pdf.js has not
+  classified or calls a scan (`scannedPages`).
+- **The find list calls the index's scans pages with little or no text** (*12 pages have little or no
+  text (likely scans)*), not unsearchable: they are searched, as `search_prompt_book` says.
+- **The bug was reproduced in a browser.** On `57f25f0`'s frontend, armed, a drag-selection opened the
+  ordinary selection toolbar (*Anchor cue*, *Mark cut*, *Add note*) and wrote nothing, and a click did
+  nothing; the toolbar did appear, so there was no second fault. On this tree the same toolbar opens
+  for an unarmed selection, armed a drag anchors at once with no toolbar, and armed a click leaves a
+  line at the gap. *Record* was absent both times because the programmer was empty.
+- **A double-click on a word anchors the word** (Chris's choice): armed, a click's line lands only
+  once 300 ms pass with no second press, and a second press drops it, so the double-click's
+  selection anchors the cue as a drag's does.
+- **Typing does not jump.** Find counts and washes as the operator types; `Enter` takes the first
+  step, from the page being read, so a half-typed word never moves the book.
+- **Scenery's other readers went with the line:** `useOnGoScenery`, `onGoMoves` and `describeOnGo`
+  had no other caller and are deleted, and with them the Next GO preview's refetch while the book is
+  mounted (`frontend/docs/stage-vis-engineering.md`).
+- **A line snaps to the text layer's lines** (`mergeIntoLines`, `lineGapNear`), not the index's: the
+  page is mounted under the click, and the layer is what the operator sees.
+- **The design's toolbar is followed** except that the script's file name shows only on a wide screen
+  (`xl`), to leave the page and find fields room.
 
 ### Session 3 — Bookmarks
 
@@ -292,7 +357,7 @@ The record across the wire, in one PR.
 - **The view (D5, D7):** flags, the selection toolbar's *Bookmark* and the palette's tool, the sheet
   (without *Add as stack marker*, which is session 4's), the drag, the outline import, the
   breadcrumb, Contents, `⌘K`'s *Go to bookmark…*, and bookmark titles in find.
-- **Tests:** CRUD and its refusals; the whole-outline write; export, import, clone and a v56 archive
+- **Tests:** CRUD and its refusals; the whole-outline write; export, import, clone and a v57 archive
   read; an undo of a create, a move and a delete; the MCP upsert moving rather than doubling, a
   corrected label doubling nothing, and a reprise named without an `id` refused; placing from a
   selection and from a click; the breadcrumb at section edges; locked, no bookmark affordance
@@ -353,6 +418,8 @@ searching).
   lines, and each lands on its line in the book without a `y` being given.
 - **Session 2:** Chris finds a line he half remembers in an 80-page script from the top of the book
   in under five seconds, with the show running and locked, and Back returns him.
+  Unlocked, *Place anchor* then a drag over a line anchors that cue, and a click between two lines
+  leaves a line there; the rail shows no scenery and no busk stack.
 - **Session 3:** Claude populates acts, scenes and numbers for a whole script in one conversation,
   a second run doubles nothing, and the outline reaches a second desk through sync.
 - **Session 4:** the rail reads as the script's own contents page with cues under each scene, and

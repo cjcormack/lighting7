@@ -10,6 +10,7 @@ import type {
   CueLocationDto,
   AnnotationDto,
   ScriptUploadResponse,
+  ScriptTextResponse,
 } from '../api/promptBooksApi'
 export type {
   PromptBookDetails,
@@ -43,6 +44,15 @@ export const promptBooksApi = restApi.injectEndpoints({
     projectCueLocations: build.query<CueLocationDto[], number>({
       query: (projectId) => `projects/${projectId}/cue-locations`,
       providesTags: (_result, _error, projectId) => ['PromptBook', { type: 'CueStackList', id: projectId }],
+    }),
+
+    /**
+     * The desk's reading of the book's script (prompt-book navigation plan D1), for find. Keyed by
+     * the script's hash, so a new script refetches and an edit to the book does not; a `BUILDING`
+     * answer is polled by the caller. Untagged: the index changes only with the hash.
+     */
+    projectScriptText: build.query<ScriptTextResponse, { projectId: number; scriptHash: string }>({
+      query: ({ projectId }) => `projects/${projectId}/prompt-book/text`,
     }),
 
     // Create or replace the project's prompt book (idempotent PUT — the show has one).
@@ -183,6 +193,7 @@ export const promptBooksApi = restApi.injectEndpoints({
 export const {
   useProjectPromptBookQuery,
   useProjectCueLocationsQuery,
+  useProjectScriptTextQuery,
   useSetPromptBookMutation,
   useUploadScriptDocMutation,
   useUpsertAnchorMutation,

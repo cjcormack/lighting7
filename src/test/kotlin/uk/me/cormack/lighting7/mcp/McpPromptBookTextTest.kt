@@ -151,6 +151,29 @@ class McpPromptBookTextTest : RouteIntegrationTest() {
     }
 
     @Test
+    fun `height 0 anchors a cue as a line, and a note cannot be one`() {
+        book()
+        val built = call("build_cue_stack", """{"stackName":"Show","cues":[{"number":"1","name":"Guards","at":{"pdfPage":1,"y":0.3,"height":0}}]}""")
+        assertTrue(built.success, built.result)
+        transaction(state.database) {
+            val line = DaoPromptBook.find { DaoPromptBooks.project eq projectId }.single().anchors.single().region.single()
+            assertEquals(0.0, line.h)
+            assertEquals(0.3, line.y, 1e-9)
+        }
+        val entryId = built.json()["cues"]!!.jsonArray.single().jsonObject["entryId"]!!.jsonPrimitive.int
+        val moved = call("mark_up_prompt_book", """{"anchors":[{"entryId":$entryId,"at":{"pdfPage":1,"y":0.4,"height":0}}]}""")
+        assertTrue(moved.success, moved.result)
+        transaction(state.database) {
+            val line = DaoPromptBook.find { DaoPromptBooks.project eq projectId }.single().anchors.single().region.single()
+            assertEquals(0.0, line.h)
+            assertEquals(0.4, line.y, 1e-9)
+        }
+        val note = call("mark_up_prompt_book", """{"notes":[{"text":"x","at":{"pdfPage":1,"y":0.3,"height":0}}]}""")
+        assertFalse(note.success, note.result)
+        assertEquals(1 to 0, anchorsAndNotes())
+    }
+
+    @Test
     fun `a quote found nowhere, or in several places, is refused naming where, and nothing is written`() {
         book()
         val missing = call("mark_up_prompt_book", """{"notes":[{"text":"x","at":{"text":"something is rotten"}}]}""")

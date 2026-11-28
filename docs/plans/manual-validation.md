@@ -3255,8 +3255,8 @@ Where something fails, promote it to a `FU-` item in `followups.md`.
 
 **What it proves**: *scenery is reachable and correct on every device the show is run from* — the
 programmer's hands on a piece, Record, Include and Update, the Stage popover, the cue table's
-Scenery column and the Prompt Book's glyph, cards and *On GO* line — with a finger on an iPhone and an
-iPad as well as a pointer on the desk.
+Scenery column and the Prompt Book's margin glyph, its hover and an open card's *Scenery…* — with a
+finger on an iPhone and an iPad as well as a pointer on the desk.
 
 **Why it is here**: the scenery-programmer plan's five sessions were each driven in a browser at desk
 (1440×900), iPad (1024×768) and phone (393×852) sizes (`docs/plans/completed/scenery-programmer-plan.md` §9), but
@@ -3274,22 +3274,25 @@ and an iPhone signed in to it:
 2. **Programmer, iPad and iPhone**: the Scenery table reaches the same list; a row's sliders open as
    a popover on the iPad and a bottom sheet with finger-sized rows on the iPhone; drag the moon's slider by finger — it moves on the stage as it goes and lands on release.
 3. **Record and Update**: fly the moon in, Record into a cue (*Record scenery too* ticked); Include it,
-   move the tabs, Update; the cue card shows both rows.
+   move the tabs, Update; the Show view's cue card shows both rows, and in the Prompt Book the cue's
+   margin glyph's hover lists both.
 4. **Stage popover**: on the iPad, tap the moon in Orbit and Front — the popover opens beside it, and a
    finger pan orbits rather than opening it; on the iPhone it is a bottom sheet.
 5. **Cue table, iPad**: Show → *Act 1* → Table, unlocked: the Scenery column reads each cue's changes
    (*House tabs → closed · 4 s*); tap a cue's cell and change its scenery in the popover, a time typed
    into the time field; the cell reads the change. Lock the show and tap again — it asks to unlock.
    *Stack settings…* opens the stack form with its set.
-6. **Prompt Book, iPad (drawer)**: the glyph sits beside each marker whose cue moves scenery; tap it —
-   the drawer slides in with that cue's card open, its changes listed. Start the show at a cue before
-   one that moves scenery: the drawer's *Cues* toggle carries the scenery dot, and the drawer's *On GO*
-   line names the moves; GO, and they happen as named. Unlocked, a card's *Scenery…* edits in place and
-   *On GO* follows the edit within a second.
-7. **Prompt Book, desk and iPhone**: the desk's docked rail shows *On GO* without a dot; the iPhone's
-   drawer as the iPad's, the glyph tappable by finger.
-8. **Two devices**: edit Q2's scenery on the iPad's cue table while the desk shows the book — the
-   desk's card and *On GO* update without a reload.
+6. **Prompt Book, iPad (drawer)**: the `Blinds` glyph sits beside each marker whose cue moves scenery;
+   tap it — the drawer slides in with that cue's card open. The rail carries no scenery: no line on
+   the card, no *On GO* line, no dot on the *Cues* toggle. Start the show at a cue before one that
+   moves scenery; GO, and the moves happen as step 5's Scenery column names them. Unlocked, the open
+   card's *Scenery…* edits in place, and the glyph follows the edit within a second (it goes when the
+   cue no longer moves anything).
+7. **Prompt Book, desk and iPhone**: at the desk, hovering a glyph lists its cue's changes (*Scenery
+   on GO: …*) and the docked rail shows no scenery; the iPhone's drawer as the iPad's, the glyph
+   tappable by finger.
+8. **Two devices**: edit Q2's scenery on the iPad's cue table while the desk shows the book — Q2's
+   glyph and its hover on the desk update without a reload.
 
 Where something fails, promote it to a `FU-` item in `followups.md`.
 

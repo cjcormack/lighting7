@@ -2,7 +2,7 @@
 
 The Prompt Book binds a show to its script: one PDF per project, cue anchors and notes placed on
 it, and the desk's own reading of its text. This document covers the backend. The view is
-`frontend/CLAUDE.md`'s Prompt Book sections and `frontend/docs/show-mode-engineering.md`; the
+`frontend/docs/ui-show.md`'s Prompt Book sections and `frontend/docs/show-mode-engineering.md`; the
 records and their sync are `docs/sync-engineering.md` §"Prompt books".
 
 ## The store
@@ -18,6 +18,13 @@ cached forever. The view's import uploads the bytes (`POST …/prompt-book/scrip
 The book's rects (anchors and notes) are fractions of the page, `{page, x, y, w, h}`, with `page`
 counted from 0 and `y` from the top. `coverPages` is the offset from a PDF page to the script's
 printed number. The book's `pageCount` is the authority on how many pages there are.
+
+**An anchor is selected text or a line** (prompt-book navigation plan D12). A line is a region of one
+rect whose `h` is 0: a rule across the text block at `y`, between two lines of the script, for a cue
+called on a beat rather than a word. `checkPromptBookRegion(…, allowLine = true)` takes it on every
+anchor's write path, the route, the importer and the MCP places; a note never is one. It joined the
+sync format at v57 (`docs/sync-engineering.md` §"Version 57 — A line anchor"), since an older
+importer refuses the archive over it.
 
 ## The text index
 
@@ -37,8 +44,9 @@ search and quoting all read this one index.
   is boxed on its own characters. A space between two words spans the gap between them. A line's
   top is its glyphs' tallest top, and its bottom reaches a quarter of their height below the baseline.
   Every value is rounded to four places, a tenth of a point on a letter page.
-- **A page is `scanned`** when it has fewer than five lines (`ScriptTextPage.MIN_TEXT_LINES`, the
-  viewer's own `MIN_TEXT_ITEMS` floor). There is no OCR (D8): such a page has little or no
+- **A page is `scanned`** when it has fewer than five lines (`ScriptTextPage.MIN_TEXT_LINES`). The
+  viewer's own floor, `MIN_TEXT_ITEMS`, counts pdf.js's text items rather than lines, so the view's
+  text gestures take a page as text where either finds it. There is no OCR (D8): such a page has little or no
   text, likely a scan, and is still searched, but a search names it beside its results, so a quote it
   may hold unread is never answered as plain no results.
 - **The outline** is the PDF's own bookmarks, flattened depth first, `level` 0 at the top; `y` is
@@ -85,7 +93,7 @@ differently from the book's `pageCount` is logged once and never rewritten.
 ## Matching
 
 `promptbook/ScriptTextMatcher.kt` is the one match rule (P1), used by `search_prompt_book` and a quoted
-`at`; from session 2 the view's find mirrors it in TypeScript, for typing speed:
+`at`; the view's find mirrors it in TypeScript for typing speed (`frontend/src/lib/promptBook/textSearch.ts`):
 
 - each character is decomposed (NFKD, so a ligature reads as its letters), its combining marks
   dropped and the rest lower-cased;
@@ -97,8 +105,7 @@ differently from the book's `pageCount` is logged once and never rewritten.
 Hits are found left to right and never overlap. A hit is a list of spans, one per line it touches,
 each `[start, end)` in that line's own characters, which `rects` turns into one box per line. The
 rule is pinned by `src/test/resources/promptBook/textSearch.fixture.json`, read by
-`ScriptTextMatcherTest` and, once session 2 adds the mirror, by the view's tests: change the rule there
-first.
+`ScriptTextMatcherTest` and by the mirror's `textSearch.test.ts`: change the rule there first.
 
 ## Claude's places
 
@@ -118,3 +125,5 @@ resolved against the book of the project the tool writes to, from one read of th
 - `routes/PromptBookTextRouteTest` and `mcp/McpPromptBookTextTest`, each state from the route and
   the tools, a quote resolved, missing and ambiguous with and without `pdfPage`, and the prune at
   project load; `backup/InstallBackupTest` holds the index out of a backup.
+- A line anchor: `routes/PromptBookRoutesTest`'s checker cases, `mcp/McpPromptBookTextTest`'s
+  `height 0`, and `RichProjectFixture`'s second anchor, which the round-trip and clone tests carry.

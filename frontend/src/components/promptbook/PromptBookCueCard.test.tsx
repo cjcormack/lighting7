@@ -36,18 +36,11 @@ const props = (over: Partial<ComponentProps<typeof PromptBookCueCard>> = {}): Co
   placing: false, expanded: true, mode: null, onModeChange: noop, fadeStackId: null, canSetNext: false, coverPages: 0,
   onCueClick: noop, onToggleExpanded: noop, onSetStandby: noop, onRemoveAnchor: noop, onEditCue: noop,
   onRenameCue: noop, onRenumberCue: noop, onRenoteCue: noop,
-  sceneryLines: ['Moon → in · 4 s'],
   ...over,
 })
 
-/** A rail card's scenery (scenery-programmer plan D14): its lines on both faces, and *Scenery…* unlocked. */
+/** A rail card's scenery: no lines of it (prompt-book navigation plan D11), and *Scenery…* unlocked. */
 describe('PromptBookCueCard · scenery', () => {
-  it('lists the cue\'s changes on the open card and on the collapsed row', () => {
-    const { rerender } = render(<PromptBookCueCard {...props()} />)
-    expect(document.querySelector('[data-card-scenery="2"]')).toHaveTextContent('Moon → in · 4 s')
-    rerender(<PromptBookCueCard {...props({ expanded: false })} />)
-    expect(document.querySelector('[data-card-scenery="2"]')).toHaveTextContent('Moon → in · 4 s')
-  })
 
   it('offers Scenery… only while unlocked', () => {
     const { rerender } = render(<PromptBookCueCard {...props()} />)

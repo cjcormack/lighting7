@@ -425,6 +425,10 @@ import uk.me.cormack.lighting7.fx.PaletteReferenceInvalidException
 // SUPPORTED moved because a v55 reader would fail on the enum value; MIN stays at 5, since an older
 // archive holds no Name override.
 //
+// v57 lets a prompt-book anchor be a line, one rect of h 0 (prompt-book navigation plan D12).
+// SUPPORTED moved because a v56 reader refuses the archive over that rect; MIN stays at 5, since an
+// older archive holds no line.
+//
 // **These two constants are the real gate.** `FormatVersionJson.minReader` is *written* but never
 // read by the importer — `loadAndValidateArchive` compares against these — so bumping the DTO
 // alone leaves the gate wide open.
@@ -432,7 +436,7 @@ import uk.me.cormack.lighting7.fx.PaletteReferenceInvalidException
 // v4 added `promptScripts/{hash}.pdf` binary blobs to the repo; the writer emitting 4 was what
 // made a pre-v4 install refuse a v4 repo (it lacked the wipe-preserve logic and would delete the
 // PDFs, reverting them onto peers).
-internal const val SUPPORTED_FORMAT_VERSION = 56
+internal const val SUPPORTED_FORMAT_VERSION = 57
 internal const val MIN_SUPPORTED_FORMAT_VERSION = 5
 
 /**
@@ -2844,7 +2848,7 @@ class ProjectImporter(private val state: State) {
                 logger.warn("Import: prompt book anchor {} names {}, which has no entry here; left out", a.uuid, ref)
                 return@forEach
             }
-            checkPromptBookRegion(a.region, book.pageCount)?.let {
+            checkPromptBookRegion(a.region, book.pageCount, allowLine = true)?.let {
                 throw ImportError.invalidArchive("Prompt book anchor ${a.uuid} has an invalid region: $it")
             }
             if (!taken.add(entry.id.value)) {

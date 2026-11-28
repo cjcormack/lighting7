@@ -186,7 +186,7 @@ internal fun Route.routeApiRestProjectPromptBooks(state: State) {
             val result: RouteResult<PromptBookAnchorDto> = transaction(state.database) {
                 val book = project.promptBook
                     ?: return@transaction RouteResult.Error(HttpStatusCode.NotFound, "Prompt book not found")
-                checkPromptBookRegion(input.region, book.pageCount)?.let {
+                checkPromptBookRegion(input.region, book.pageCount, allowLine = true)?.let {
                     return@transaction RouteResult.Error(HttpStatusCode.BadRequest, it)
                 }
                 // A shared cue has a place, and an anchor, in each stack that holds it.

@@ -43,8 +43,11 @@ data class PromptBookRectDto(
  * extent that stays on the page. Returns the first error message, or null if valid.
  * Lives next to the DTO so every write path (REST routes, sync import) shares the
  * same invariant.
+ *
+ * With [allowLine], a cue anchor's, a region of one rect may have `h` 0: a line across the page
+ * between two lines of text (prompt-book navigation plan D12).
  */
-fun checkPromptBookRegion(region: List<PromptBookRectDto>, pageCount: Int): String? {
+fun checkPromptBookRegion(region: List<PromptBookRectDto>, pageCount: Int, allowLine: Boolean = false): String? {
     if (region.isEmpty()) return "region must contain at least one rect"
     for (r in region) {
         if (r.page < 0) return "rect page must be >= 0"
@@ -55,7 +58,11 @@ fun checkPromptBookRegion(region: List<PromptBookRectDto>, pageCount: Int): Stri
         }
         if (r.x < 0.0 || r.x > 1.0) return "rect x must be between 0.0 and 1.0"
         if (r.y < 0.0 || r.y > 1.0) return "rect y must be between 0.0 and 1.0"
-        if (r.w <= 0.0 || r.h <= 0.0) return "rect w and h must be positive"
+        if (r.w <= 0.0) return "rect w must be positive"
+        if (r.h < 0.0 || (r.h == 0.0 && !allowLine)) {
+            return if (allowLine) "rect h must be positive, or 0 for a line" else "rect w and h must be positive"
+        }
+        if (r.h == 0.0 && region.size > 1) return "a line (a rect of h 0) must be the region's only rect"
         if (r.x + r.w > 1.0001) return "rect must not extend past the right page edge"
         if (r.y + r.h > 1.0001) return "rect must not extend past the bottom page edge"
     }

@@ -3,7 +3,7 @@ import { Blinds } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { CueAnchorDto, Rect } from '../../api/promptBooksApi'
 import type { FollowTail } from '../../lib/promptBook/followers'
-import { MARKER_LANE_X, marginRailStyle, rectToStyle } from '../../lib/promptBook/geometry'
+import { MARKER_LANE_X, isLineRegion, marginRailStyle, rectToStyle } from '../../lib/promptBook/geometry'
 
 /**
  * A cue's run status, driving the anchor's colour language (mirrors the Run view):
@@ -24,7 +24,9 @@ const followerCount = (count: number) => (count === 1 ? '1 cue follows' : `${cou
 
 /**
  * On-page highlighter wash over the cued line(s). Non-interactive — the drag
- * handle and label live in the margin (see {@link CueMarginMarker}).
+ * handle and label live in the margin (see {@link CueMarginMarker}). A line anchor
+ * (one rect of height 0, prompt-book navigation plan D12) draws as a rule in the
+ * status colour across the text block instead.
  */
 export function CueWash({
   rects,
@@ -36,6 +38,19 @@ export function CueWash({
   isLive: boolean
 }) {
   const s = statusStyles[status]
+  if (isLineRegion(rects)) {
+    return (
+      <div
+        data-anchor-line
+        style={{ ...rectToStyle(rects[0]), height: 2, marginTop: -1 }}
+        className={cn(
+          'rounded-full',
+          s.band,
+          isLive && 'shadow-[0_0_0_1px_rgba(16,185,129,0.5),0_0_10px_rgba(16,185,129,0.45)]',
+        )}
+      />
+    )
+  }
   return (
     <>
       {rects.map((rect, i) => (

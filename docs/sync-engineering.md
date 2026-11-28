@@ -145,7 +145,7 @@ script PDF travels too**, as a binary blob at `promptScripts/{sha256}.pdf`
 carries the PDF's SHA-256 (`scriptHash`), which is the script's identity (never
 the filename); the blob's filename *is* that hash. Anchor and annotation regions
 are validated on import against the book's `pageCount` (same invariant as the
-REST routes — see `checkPromptBookRegion`).
+REST routes — see `checkPromptBookRegion`); an anchor's may be a line, one rect of `h` 0, from v57.
 
 The bytes live in a per-install content-addressed store
 (`<appDataDir>/prompt-scripts/{projectUuid}/{hash}.pdf`, `State.promptScriptPath`)
@@ -268,7 +268,7 @@ their embedded child arrays by `(sortOrder, uuid)` so the canonical output is de
 ## Format versioning
 
 `formatVersion.json` at repo root carries `{ formatVersion, minReader }`.
-Current writer emits `formatVersion = 54`, `minReader = 54`. Rules for future
+Current writer emits `formatVersion = 57`, `minReader = 57`. Rules for future
 phases:
 
 * New optional field → no version bump (`ignoreUnknownKeys = true`).
@@ -455,6 +455,16 @@ and an explicit list now write distinct orders (one whose orders do not rise is 
 position); a tie survives only in a home written before, and in its copies and imports. A desk plays
 such a tie in id order, but an export lists it by uuid, so a clone or an import of a tied home may
 play it the other way round.
+
+### Version 57 — A line anchor
+
+Prompt-book navigation plan D12: a prompt-book anchor's region may be **one rect of `h` 0**, a line
+across the page between two lines of the script (`docs/prompt-book-engineering.md` §"The store"). No
+field and no folder is new: `promptBookAnchors/` carries the rect as it carries any. An older archive
+holds none and reads as before. `SUPPORTED_FORMAT_VERSION = 57`; `MIN_SUPPORTED_FORMAT_VERSION`
+**stays 5**, and **`minReader` moves to 57**: a v56 importer runs `checkPromptBookRegion` over every
+anchor and refuses the whole archive as invalid over such a rect, and a clean refusal is what the gate
+is for. `RichProjectFixture`'s second anchor is a line, so the round-trip and the clone carry one.
 
 ### Version 56 — A show's name for a venue fixture
 

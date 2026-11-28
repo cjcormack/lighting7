@@ -1158,10 +1158,10 @@ fun seedRichProject(state: State): Int = transaction(state.database) {
         region = listOf(PromptBookRectDto(page = 0, x = 0.1, y = 0.2, w = 0.8, h = 0.05))
         label = "LX 1"
     }
-    // The shared cue's second place gets its own anchor (D4).
+    // The shared cue's second place gets its own anchor (D4), a line (prompt-book navigation D12).
     DaoPromptBookAnchor.new {
         this.promptBook = promptBook; entry = cue1Act2Entry
-        region = listOf(PromptBookRectDto(page = 7, x = 0.1, y = 0.4, w = 0.8, h = 0.05))
+        region = listOf(PromptBookRectDto(page = 7, x = 0.1, y = 0.4, w = 0.8, h = 0.0))
         label = "LX 1 (act two)"
     }
     DaoPromptBookAnnotation.new {

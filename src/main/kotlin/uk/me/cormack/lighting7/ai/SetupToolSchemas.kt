@@ -771,7 +771,7 @@ private val scriptPlaceSchema = objectSchema {
     prop("y", "number", "Without text: top of the marked line as a fraction of the page height, 0 = top edge, 1 = bottom edge. Aim at the line the cue is called on.")
     prop("x", "number", "Without text: left edge as a fraction of the page width. Default 0.06.")
     prop("width", "number", "Without text: width as a fraction of the page width. Default 0.88 (the text column).")
-    prop("height", "number", "Without text: height as a fraction of the page height. Default 0.03 (about one line).")
+    prop("height", "number", "Without text: height as a fraction of the page height. Default 0.03 (about one line). On a cue's anchor, 0 marks the cue as a line across the page at y, between two lines of text.")
 }
 
 private val showCueSchema = objectSchema {
