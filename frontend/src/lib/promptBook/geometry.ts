@@ -100,13 +100,58 @@ export const MARKER_LANE_X = 0.035
  */
 export function marginRailStyle(rects: Rect[], laneX: number): CSSProperties {
   const { top, height } = verticalBounds(rects)
+  // A line's marker is centred on it rather than hanging below it.
+  const line = isLineRegion(rects)
   return {
     position: 'absolute',
-    top: `${top * 100}%`,
-    height: `${Math.max(height * 100, 1.6)}%`,
+    top: `${(line ? top - LINE_MARKER_HEIGHT / 2 : top) * 100}%`,
+    height: `${Math.max(height * 100, LINE_MARKER_HEIGHT * 100)}%`,
     right: `${(1 - laneX) * 100}%`,
     marginRight: 2,
   }
+}
+
+/** The margin marker's least height, a fraction of the page: a line's whole marker. */
+const LINE_MARKER_HEIGHT = 0.016
+
+/**
+ * An anchor that is a line across the page rather than selected text (prompt-book navigation plan
+ * D12): one rect whose height is 0.
+ */
+export function isLineRegion(region: Region): boolean {
+  return region.length === 1 && region[0].h === 0
+}
+
+/**
+ * Where a line placed at [y] sits: the nearest gap between two lines of text, the midpoint of the
+ * space between one line's foot and the next one's head, or a text block's top or foot edge. [lines]
+ * are the page's lines in any order, as page fractions; with none, [y] itself.
+ */
+export function lineGapNear(lines: readonly { top: number; bottom: number }[], y: number): number {
+  if (lines.length === 0) return y
+  const sorted = [...lines].sort((a, b) => a.top - b.top)
+  const gaps = [sorted[0].top, sorted[sorted.length - 1].bottom]
+  for (let i = 1; i < sorted.length; i += 1) gaps.push((sorted[i - 1].bottom + sorted[i].top) / 2)
+  return gaps.reduce((best, gap) => (Math.abs(gap - y) < Math.abs(best - y) ? gap : best))
+}
+
+/**
+ * Text-layer boxes merged into lines: boxes that share most of their height are one line. Each box
+ * and each line is `{top, bottom}` in page fractions.
+ */
+export function mergeIntoLines(boxes: readonly { top: number; bottom: number }[]): { top: number; bottom: number }[] {
+  const lines: { top: number; bottom: number }[] = []
+  for (const box of [...boxes].sort((a, b) => a.top - b.top)) {
+    const last = lines[lines.length - 1]
+    const overlap = last ? Math.min(last.bottom, box.bottom) - Math.max(last.top, box.top) : 0
+    if (last && overlap > 0.5 * Math.min(last.bottom - last.top, box.bottom - box.top)) {
+      last.top = Math.min(last.top, box.top)
+      last.bottom = Math.max(last.bottom, box.bottom)
+    } else {
+      lines.push({ ...box })
+    }
+  }
+  return lines
 }
 
 /** Order two rect corners into a normalized rect, with a minimum size floor. */
@@ -404,8 +449,11 @@ export type ShowRailRow =
  */
 export function flattenShowRows(stacks: CueStack[] | undefined): ShowRailRow[] {
   if (!stacks) return []
-  const ordered = [...stacks].sort((a, b) => a.sortOrder - b.sortOrder)
-  // Every stack, busk stacks included (busk-stack plan D4): labels name a stack whenever the book holds more than one.
+  // The running order only: a busk stack is never the playhead, and the rail carries the show's cues
+  // (prompt-book navigation plan D11). `flattenCueOrder` still places its cues in the book.
+  const ordered = [...stacks]
+    .filter((s) => s.inRunningOrder !== false)
+    .sort((a, b) => a.sortOrder - b.sortOrder)
   const distinctStacks = ordered.filter((s) => s.type === 'STACK').length
   const out: ShowRailRow[] = []
   for (const stack of ordered) {
@@ -472,4 +520,13 @@ export function positionLabelFor(page: number, y: number, coverPages = 0): strin
     return coverPages > 1 ? `${band} of cover p. ${page + 1}` : `${band} of the cover`
   }
   return `${band} of p. ${page - coverPages + 1}`
+}
+
+/**
+ * A page as the script numbers it, for the toolbar's Back chip: `p.12` with the front matter counted
+ * off (`coverPages`), or the cover. `page` is 0-based.
+ */
+export function printedPageLabel(page: number, coverPages = 0): string {
+  if (page < coverPages) return coverPages > 1 ? `cover p.${page + 1}` : 'the cover'
+  return `p.${page - coverPages + 1}`
 }

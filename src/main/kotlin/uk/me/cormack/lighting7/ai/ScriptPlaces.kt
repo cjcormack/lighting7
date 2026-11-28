@@ -23,14 +23,17 @@ internal class ScriptPlaces(private val pageCount: Int, text: () -> ScriptTextSt
 
     private val textState by lazy(text)
 
-    /** [element] as the rects it marks, or null after adding its problems under [where]. */
-    fun parse(element: JsonElement?, where: String, problems: MutableList<String>): List<PromptBookRectDto>? {
+    /**
+     * [element] as the rects it marks, or null after adding its problems under [where]. With
+     * [allowLine], a cue anchor's, `height: 0` places a line (prompt-book navigation plan D12).
+     */
+    fun parse(element: JsonElement?, where: String, problems: MutableList<String>, allowLine: Boolean = false): List<PromptBookRectDto>? {
         val at = element as? JsonObject ?: run { problems += "$where: 'at' must be an object"; return null }
         val quote = at["text"]?.takeUnless { it is JsonNull }
-        return if (quote != null) quoted(at, quote, where, problems) else placed(at, where, problems)?.let(::listOf)
+        return if (quote != null) quoted(at, quote, where, problems) else placed(at, where, problems, allowLine)?.let(::listOf)
     }
 
-    private fun placed(at: JsonObject, where: String, problems: MutableList<String>): PromptBookRectDto? {
+    private fun placed(at: JsonObject, where: String, problems: MutableList<String>, allowLine: Boolean): PromptBookRectDto? {
         val page = at.int("pdfPage")
         val y = at.double("y")
         if (page == null || page !in 1..pageCount) {
@@ -49,7 +52,7 @@ internal class ScriptPlaces(private val pageCount: Int, text: () -> ScriptTextSt
         val w = (at.double("width") ?: DEFAULT_WIDTH).coerceAtMost(1.0 - x)
         val h = (at.double("height") ?: DEFAULT_HEIGHT).coerceAtMost(1.0 - y)
         val rect = PromptBookRectDto(page = page - 1, x = x, y = y, w = w, h = h)
-        checkPromptBookRegion(listOf(rect), pageCount)?.let { problems += "$where: $it"; return null }
+        checkPromptBookRegion(listOf(rect), pageCount, allowLine)?.let { problems += "$where: $it"; return null }
         return rect
     }
 

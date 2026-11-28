@@ -269,62 +269,6 @@ export function cueSceneryLines(
   return out
 }
 
-/** One piece the next GO moves, as the Prompt Book's *On GO* line names it (scenery-programmer plan D14). */
-export interface OnGoMove {
-  elementUuid: string
-  name: string
-  /** What it does, in a DSM's words: `close`, `draw`, `to 40%`, `in`, `out`, `to 4.2 m`, `appears`, `hides`. */
-  words: string
-  /** How long the GO takes over it; 0 lands it. */
-  durationMs: number
-}
-
-/**
- * What the next GO moves (D14): the Next GO preview's scenery ([preview] — whole, an element it
- * leaves out shows its base) compared with the live stage ([live] — likewise), key by key over each
- * element's own states with its base filled in, so a piece the preview names but live does not, or
- * live names but the preview does not, is compared against where it really is. A piece whose states
- * all agree is not moving and is left out; one that goes from hidden to shown **appears**, and from
- * shown to hidden **hides**. An element the scene does not have is left out (nothing to fill its base
- * from). Ordered by name. [preview] undefined is no preview: nothing moves.
- */
-export function onGoMoves(
-  preview: readonly PreviewScenery[] | undefined,
-  live: LiveScenery,
-  elements: readonly StageElementDto[],
-): OnGoMove[] {
-  if (preview == null) return []
-  const byUuid = new Map(elements.map((e) => [e.uuid, e]))
-  const next = new Map(preview.map((p) => [p.elementUuid, p]))
-  const uuids = new Set([...next.keys(), ...Object.keys(live.entries)])
-  const out: OnGoMove[] = []
-  for (const uuid of uuids) {
-    const element = byUuid.get(uuid)
-    if (element == null) continue
-    const before = shownSceneryState(element, live.entries[uuid]?.state)
-    const target = next.get(uuid)
-    const after = shownSceneryState(element, target?.state)
-    if (sameState(before, after)) continue
-    const words: string[] = []
-    const close = (a?: number, b?: number) => a != null && b != null && Math.abs(a - b) < 1e-6
-    if (after.open != null && !close(before.open, after.open)) {
-      words.push(after.open <= 0 ? 'close' : after.open >= 1 ? 'draw' : `to ${Math.round(after.open * 100)}%`)
-    }
-    if (after.trimM != null && !close(before.trimM, after.trimM)) {
-      const { inM, outM } = trimsOf(element)
-      words.push(close(after.trimM, inM) ? 'in' : close(after.trimM, outM ?? undefined) ? 'out' : `to ${formatMetres(after.trimM)}`)
-    }
-    if (after.visible !== before.visible) words.push(after.visible ? 'appears' : 'hides')
-    out.push({ elementUuid: uuid, name: element.name, words: words.join(', '), durationMs: target?.durationMs ?? 0 })
-  }
-  return out.sort((a, b) => a.name.localeCompare(b.name))
-}
-
-/** [moves] as the *On GO* line says them: `House tabs close 4 s · Moon in · Sofa appears`; empty when nothing moves. */
-export function describeOnGo(moves: readonly OnGoMove[]): string {
-  return moves.map((m) => `${m.name} ${m.words}${m.durationMs > 0 ? ` ${seconds(m.durationMs)}` : ''}`).join(' · ')
-}
-
 // — the control ————————————————————————————————————————————————————————————————————
 
 /**

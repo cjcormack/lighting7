@@ -1099,12 +1099,10 @@ Scenery-programmer plan session 5 (D13, D14); the mechanism is `docs/show-mode-e
 - **The Show stack detail's header carries *Stack settings…*** unlocked, the stack form (and its set)
   mounted in place through `OwnerEditor`, as the overview row's menu offers it.
 - **Prompt Book: a `Blinds` glyph** beside the margin marker of a cue that moves something — its
-  hover lists the changes, its tap opens the cue's card in the rail (the drawer slid in on narrow) —
-  the cue's lines on its rail card, both faces; **the *On GO* line** at the top of the rail
-  (`useOnGoScenery`: the Next GO preview's scenery against live, piece by piece, *appears* / *hides*
-  for a visibility flip, nothing drawn when nothing moves); and below 1040px a `Blinds` dot on the
-  toolbar's *Cues* toggle while the line is non-empty. The hook keeps the shared preview query fresh
-  while the book is mounted — the Stage view's Next GO source alone does not (stage-vis doc).
+  hover lists the changes, its tap opens the cue's card in the rail (the drawer slid in on narrow),
+  and nothing where the cue has no card (a busk cue). That is all: the rail shows no scenery, neither
+  on its cards nor as an *On GO* line (prompt-book navigation plan D11), and an open card's
+  *Scenery…* is the one edit it offers.
   `FU-SCENERY-FLY-DEPT` is a fly department of its own (FQ markers, its own lane), not built.
 
 #### The Prompt Book's follow scroll
@@ -1122,8 +1120,60 @@ window (where its page unmounted and the DOM selection went with it), or under a
 selection on to whatever came under the pointer. The first and last pages of a selection also stay
 mounted whatever the render window says — the pages between it may unmount, since only a boundary's
 text layer holds the selection. Locked, nothing holds, and the book follows as before. The rail's
-clicks, a desync warning's, *Jump to live* and a `?cue=` link are the operator's own: they never wait,
-and each cancels a follow still waiting, so the book stays where the operator took it.
+clicks, a desync warning's, *Jump to live*, a `?cue=` link, a find hit, *Go to page* and *Back* are
+the operator's own: they never wait, and each cancels a follow still waiting, so the book stays where
+the operator took it. They all go through one door, `useBookJumps`'s `jump` (prompt-book navigation
+plan D10).
+
+#### The Prompt Book's find, pages and Back
+
+Prompt-book navigation plan session 2 (D2, D7–D10); the index and the match rule are
+`../docs/prompt-book-engineering.md`. All three work locked and for both roles: navigation is never an
+edit (D7).
+
+- **Find** is the toolbar's field. `⌘F` (in this view only, in place of the browser's find, which
+  reaches only the five or six pages the render window draws) or `/` focuses it. `useScriptFind`
+  fetches the desk's index once per script hash (`projectScriptText`, untagged, polled every 2 s while
+  `BUILDING`) and searches it as the operator types with `lib/promptBook/textSearch.ts`, the mirror of
+  the desk's rule, held to the shared vector. Every hit is washed on its sheet, the current one
+  orange, from the index's boxes, so a hit on a page not drawn has its place before its canvas exists.
+  `Enter` and `⇧Enter` step, the first step from the page being read; `Esc` ends the search, keeping
+  Back to where it began. Under the field, while it has a query and focus, a list of the hits in cue
+  names, cue notes and script notes, and the scans: *12 pages have little or no text (likely scans)*. The
+  count never says no hits for a text not yet read (*Reading the script…*) or for a book with scans
+  (*None in the text*, the scans named under it).
+- **The viewer takes a page as text where pdf.js's item count or the index says so** (`scannedPages`):
+  the index counts lines, so a typed page of a few lines is a scan to it alone.
+- **Go to page**: the toolbar's *p. 34 / 84* is a field in the printed numbering, the front matter
+  counted off. `G` focuses it, `Enter` goes; on a front-matter page it reads *cover*. The viewer
+  reports the page a quarter of the way down the viewport (`onTopPageChange`), at most once a frame.
+- **Back**: after any jump the toolbar offers *Back to p.12*, the place the viewport's top was at
+  (`currentPlace`), one step deep. The next jump replaces it, except a search's later steps, and it
+  goes once the book is two pages or more from where the jump landed; the pages a smooth scroll
+  passes on its way do not count. A `?cue=` arrival and the first jump to the live cue offer none. The chip
+  always names the page and is a pointer target only (`tabIndex={-1}`): Backspace stays GO BACK.
+
+#### Placing an anchor
+
+*Place anchor* on a rail card, or a click on an unanchored cue's card while unlocked, arms that cue
+(prompt-book navigation plan D12, from Chris's feedback that selecting text afterwards did nothing:
+the selection only opened the ordinary toolbar, and the arming did nothing of its own). Armed, a drag
+over text anchors the cue to the selection at once, with no toolbar and no picker, and so does a
+double-click on a word. A click without a drag (within 4 px) leaves a **line**, a region of one rect
+of `h` 0, at the gap between the two text-layer lines nearest the click (`lineGapNear`), across the
+page's measured text block, once 300 ms pass with no second press (`DOUBLE_CLICK_MS`); any press in
+the script, and disarming, drops the waiting line. On a scan the click is the line at once, where it
+was clicked. `CueWash` draws a line as a 2 px rule in the cue's status
+colour, and its margin marker is centred on it; it drags like any anchor. Unarmed, a selection opens
+the selection toolbar as before.
+
+#### The rail
+
+The running order and nothing else (D11): `flattenShowRows` leaves out a stack with
+`inRunningOrder === false`, its header, markers and cards, and counts only the stacks it draws when
+deciding on headers; `flattenCueOrder` keeps every stack, so a busk cue already anchored stays on the
+page and in the warnings, and the picker still offers it. No scenery reads in the rail (§"Scenery in
+the cue table and the Prompt Book").
 
 **Timed FX**: Layers and ad-hoc FX can have optional timing (delayMs, intervalMs, randomWindowMs) to fire after a delay or on a recurring interval. Immediate (no timing) is the default. A timed layer re-cooks the whole cue when it fires rather than appending its rows, so an in-flight crossfade weight survives.
 

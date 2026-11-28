@@ -8,8 +8,6 @@ import { elementBaseZ } from '../components/stage3d/scene/sceneParts'
 import {
   cueChangeLine,
   cueSceneryLines,
-  describeOnGo,
-  onGoMoves,
   describeCueChange,
   describeSceneryState,
   easeSceneryT,
@@ -243,7 +241,6 @@ describe('the Positions plan draws the scenery that moves the light (D16)', () =
 describe('scenery on the cue table and the Prompt Book (scenery-programmer plan D13, D14)', () => {
   const sofa = element({ uuid: 'sofa', name: 'Sofa', params: { states: { visible: false } } })
   const scene = [tabs, moon, sofa]
-  const preview = (uuid: string, state: object, from: object, durationMs = 0) => ({ elementUuid: uuid, state, from, durationMs })
 
   it('a change line names the piece, its short state and its own clock — the cue fade goes unsaid', () => {
     expect(cueChangeLine(tabs, 'Tabs', { open: 0 }, 4000)).toBe('Tabs → closed · 4 s')
@@ -266,38 +263,4 @@ describe('scenery on the cue table and the Prompt Book (scenery-programmer plan 
     expect(cueSceneryLines(undefined, byUuid)).toEqual([])
   })
 
-  it('On GO: a piece the GO moves is named with where it goes and the time it takes', () => {
-    const moves = onGoMoves([preview('tabs', { open: 0 }, { open: 1 }, 4000)], live({ tabs: { state: { open: 1 } } }), scene)
-    expect(moves).toEqual([{ elementUuid: 'tabs', name: 'House tabs', words: 'close', durationMs: 4000 }])
-    expect(describeOnGo(moves)).toBe('House tabs close 4 s')
-  })
-
-  it('On GO: a piece the GO leaves where it is is not named, and nothing moving says nothing', () => {
-    const moves = onGoMoves([preview('moon', { trimM: 3 }, { trimM: 3 })], live({ moon: { state: { trimM: 3 } } }), scene)
-    expect(moves).toEqual([])
-    expect(describeOnGo(moves)).toBe('')
-    expect(onGoMoves(undefined, live({}), scene)).toEqual([])
-  })
-
-  it('On GO: a piece live leaves at its base is compared with its base — the moon flying in from out', () => {
-    // Not in the live frame: the moon is at its base, its stored trim (7, out).
-    const moves = onGoMoves([preview('moon', { trimM: 3 }, { trimM: 7 }, 6000)], live({}), scene)
-    expect(describeOnGo(moves)).toBe('Moon in 6 s')
-  })
-
-  it('On GO: a hidden piece shown appears, and one going home to hidden hides', () => {
-    // The sofa's base is hidden; the GO shows it.
-    expect(describeOnGo(onGoMoves([preview('sofa', { visible: true }, { visible: false })], live({}), scene))).toBe('Sofa appears')
-    // Live shows it; the preview leaves it out, so the GO lands it on its base — hidden.
-    expect(describeOnGo(onGoMoves([], live({ sofa: { state: { visible: true } } }), scene))).toBe('Sofa hides')
-  })
-
-  it('On GO: several pieces in name order, and an element the scene does not have is left out', () => {
-    const moves = onGoMoves(
-      [preview('tabs', { open: 0.5 }, { open: 1 }, 2000), preview('moon', { trimM: 7 }, { trimM: 3 }), preview('ghost', { visible: true }, {})],
-      live({ moon: { state: { trimM: 3 } } }),
-      scene,
-    )
-    expect(describeOnGo(moves)).toBe('House tabs to 50% 2 s · Moon out')
-  })
 })

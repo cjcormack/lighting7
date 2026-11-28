@@ -553,7 +553,9 @@ is refused saying so and the call writes nothing — a place by page and height 
 index is read once per call, before `mark_up_prompt_book`'s transaction. `pdfPage` counts from 1 at
 the file's first page (converted to the stored 0-based index), `y` is a fraction of the page from the
 top, and the defaults (x 0.06, width 0.88, height 0.03) are the Prompt Book view's text-column
-band. A height that would run off the page is clamped rather than refused. Anchor labels are
+band. A height that would run off the page is clamped rather than refused. On a cue's anchor
+(`build_cue_stack`'s `at`, `mark_up_prompt_book`'s anchors), `height: 0` places a **line** across the
+page at `y`, between two lines of text (prompt-book navigation plan D12); a note's is refused. Anchor labels are
 written `Q<number>` (else the cue name), as the view writes them. Cue times are **seconds** on
 this surface (`fadeSeconds`, `followSeconds`) because lighting notes are written that way;
 `followSeconds` is the cue's auto-advance delay.

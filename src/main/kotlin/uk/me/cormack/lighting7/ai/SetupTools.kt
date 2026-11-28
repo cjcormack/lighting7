@@ -2071,7 +2071,7 @@ class SetupTools(
                 problems += "'at' needs a prompt book, and this project has none — import the PDF first, or leave 'at' out and anchor later with mark_up_prompt_book"
                 null
             }
-            else -> places.parse(at, "at", problems)
+            else -> places.parse(at, "at", problems, allowLine = true)
         }
     }
 
@@ -2100,7 +2100,7 @@ class SetupTools(
                 val where = "anchors[$index]"
                 val row = element as? JsonObject ?: run { found += "$where: not an object"; return@mapIndexedNotNull null }
                 anchorEntry(row, project, where, found::add)?.let { entryId ->
-                    places.parse(row["at"], "$where (entry $entryId)", found)?.let { entryId to it }
+                    places.parse(row["at"], "$where (entry $entryId)", found, allowLine = true)?.let { entryId to it }
                 }
             } to found
         }

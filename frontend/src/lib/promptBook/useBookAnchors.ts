@@ -343,6 +343,7 @@ export function useBookAnchors({
     anchorByEntry,
     anchorHintByEntry,
     scrollToEntry,
+    resolveScrollRegion,
     placingEntryId,
     clearPlacing,
     togglePlacing,

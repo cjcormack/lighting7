@@ -32,6 +32,10 @@ describe('scriptPosition', () => {
   it('returns the earliest page, topmost y across a multi-rect region', () => {
     expect(scriptPosition([rect(2, 0.1), rect(1, 0.9), rect(1, 0.4)])).toEqual({ page: 1, y: 0.4 })
   })
+
+  it('puts a line (h 0) at its own y', () => {
+    expect(scriptPosition([rect(3, 0.62, { h: 0 })])).toEqual({ page: 3, y: 0.62 })
+  })
 })
 
 describe('regionsOverlap', () => {
@@ -47,6 +51,14 @@ describe('regionsOverlap', () => {
     // First rect spans y=[0.25, 0.5]; second starts exactly at 0.5 (binary-exact
     // values so the edge case isn't blurred by float rounding).
     expect(regionsOverlap([rect(0, 0.25, { h: 0.25 })], [rect(0, 0.5, { h: 0.25 })])).toBe(false)
+  })
+
+  it('reads a line (h 0) inside a cut as overlapping it, and one above or below it as not', () => {
+    const cut = [rect(0, 0.25, { h: 0.25 })]
+    expect(regionsOverlap([rect(0, 0.375, { h: 0 })], cut)).toBe(true)
+    expect(regionsOverlap(cut, [rect(0, 0.375, { h: 0 })])).toBe(true)
+    expect(regionsOverlap([rect(0, 0.125, { h: 0 })], cut)).toBe(false)
+    expect(regionsOverlap([rect(0, 0.625, { h: 0 })], cut)).toBe(false)
   })
 })
 

@@ -528,7 +528,7 @@ own dialog (or is disabled with the reason where the lock is not the operator's)
 when a GO re-locks the show closes and stays closed. It is not a `cell`: one cue's list is not a value
 a marquee spreads. The phone never draws the table; its card readout shows scenery as before.
 
-**The Prompt Book** puts the same lines on the page:
+**The Prompt Book** puts the same lines on the page, in the margin only:
 
 - **The margin glyph.** `CueMarginMarker` draws a `Blinds` glyph (`size-3`, in the marker's status
   colour) between the chip and the band of a cue that moves something. Its title lists the changes;
@@ -537,31 +537,11 @@ a marquee spreads. The phone never draws the table; its card readout shows scene
   marker is click-through (locked) or a drag handle (unlocked), and stops the pointerdown so it never
   starts a nudge. `ScriptViewer` is memoized, so the page hands it a memoized `sceneryByCue` and a
   stable callback.
-- **The rail cards** list the cue's changes inline under its identity, one line each, on both faces
-  (`CueCardBody`'s `afterIdentity` slot on an open card, a full-width line under a collapsed row);
-  tracked state stays under Details. Unlocked, an open card's footer adds *Scenery…*, which opens the
-  cue table's `CueSceneryEditor` in place, anchored at the button, rather than deep-linking to Show;
-  *Edit cue* stays for everything else.
-- **The *On GO* line** heads the rail (docked or drawer): *ON GO · Q15* over *House tabs close 4 s ·
-  Moon in*. `useOnGoScenery` (`hooks/useNextGoPreview.ts`) compares the Next GO preview's scenery —
-  the whole stage as the GO would land it, programmer and Looks included — with the live
-  `scenery.state`, piece by piece with each piece's base filled in on both sides (`onGoMoves`): a
-  piece only one side names is compared against where it really is, one whose states all agree is
-  left out, hidden → shown **appears** and shown → hidden **hides**. Nothing moving draws nothing.
-  Only for the current project while its show runs. Not called *Standby*: that is the armed next cue
-  in the cue table and the unfired later cues here.
-- **The drawer dot.** Below 1040px the rail is a drawer and *On GO* is out of sight, so the toolbar's
-  *Cues* toggle carries a `Blinds` dot (and the line as its title) while the line is non-empty.
-
-**`useOnGoScenery` keeps the preview fresh, which the Stage view's Next GO source does not.** That
-source is keyed on *which* cue is on deck (`docs/stage-vis-engineering.md` §"The fourth source: Next
-GO"), so an edit to the cue on deck, or a programmer move, leaves its composed look until the next
-GO. A line that names moves cannot lag an edit made in the book's own *Scenery…*, so while the book is
-mounted the hook refetches the same query — one cache entry, so a Stage canvas on Next GO gets the
-fresh answer too — once the live pieces' **targets** and the cue on deck's own changes have held
-still for 250 ms (a programmer drag asks once, at its end; a move's progress is not a change). It
-reads `currentData`, so across a GO the outgoing cue's preview is never compared with the stage it
-has just landed.
+- **The rail carries none of it** (prompt-book navigation plan D11, Chris's feedback that it was
+  noise): no lines on the cards, no *On GO* line at the top and no
+  `Blinds` dot on the narrow toolbar's *Cues*. The glyph above is the book's one reading of scenery.
+  Unlocked, an open card's footer keeps *Scenery…*, which opens the cue table's `CueSceneryEditor` in
+  place, anchored at the button: an action, not a reading.
 
 
 ## The runner, inside Show
