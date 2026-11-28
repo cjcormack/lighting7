@@ -234,6 +234,7 @@ class FxEngine(
     private class SuppressionSnapshot(
         val byFixture: Map<String, Set<String>>,
         val epoch: Long,
+        val structureVersion: Long = Long.MIN_VALUE,
     )
 
     // Per-tick programmer suppression snapshot, cached on the store's coverage epoch so the
@@ -263,12 +264,29 @@ class FxEngine(
     private fun programmerSuppression(blind: Boolean): Map<String, Set<String>> {
         if (blind) return emptyMap()
         val epoch = programmerStore.coverageEpoch
+        val version = fixtures.structureVersion
         var cached = suppressionCache
-        if (epoch != cached.epoch) {
-            cached = SuppressionSnapshot(programmerStore.activeAttributesByFixture(), epoch)
+        if (epoch != cached.epoch || version != cached.structureVersion) {
+            cached = SuppressionSnapshot(withFineAsPosition(programmerStore.activeAttributesByFixture()), epoch, version)
             suppressionCache = cached
         }
         return cached.byFixture
+    }
+
+    /**
+     * [held] with `position` added for each head whose fine pan or tilt the programmer holds: a
+     * position FX writes the fine channels, so a fine entry holds it back as a `position` entry does.
+     */
+    private fun withFineAsPosition(held: Map<String, Set<String>>): Map<String, Set<String>> {
+        var out: HashMap<String, Set<String>>? = null
+        for ((fixtureKey, attributes) in held) {
+            if ("position" in attributes) continue
+            val head = heads.of(fixtureKey) ?: continue
+            if (attributes.none { PositionFine.isFine(head, it) }) continue
+            if (out == null) out = HashMap(held)
+            out[fixtureKey] = attributes + "position"
+        }
+        return out ?: held
     }
 
     /**
@@ -316,6 +334,9 @@ class FxEngine(
                 if (!effect.isRunning) continue
                 for (fixtureKey in resolveFxFixtureKeys(effect)) {
                     add(fixtureKey to attributeAt(effect, fixtureKey))
+                    if (effect.target is PositionTarget) {
+                        heads.of(fixtureKey)?.let { head -> for (fine in PositionFine.namesOf(head)) add(fixtureKey to fine) }
+                    }
                 }
             }
         }

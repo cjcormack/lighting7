@@ -1,6 +1,7 @@
 package uk.me.cormack.lighting7.fx
 
 import java.awt.Color
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /**
@@ -28,11 +29,22 @@ internal object FxBlend {
     }
 
     /**
-     * One axis of a position. An *Around* FX (ADDITIVE) moves about the centre, 128, so weighed after
-     * its blend it has its offset scaled: a circle at 50 % has half its radius about what is underneath.
+     * One axis of a position, exact in coarse-DMX units ([FxOutput.Position]). An *Around* FX (ADDITIVE)
+     * moves about the centre, 128, so weighed after its blend it has its offset scaled: a circle at 50 %
+     * has half its radius about what is underneath. [output] is taken at the step the head shows it at:
+     * the fine step where the axis has a [fine] channel, else the coarse byte, weighed then rounded to it.
      */
-    fun positionAxis(before: UByte, output: UByte, blend: BlendMode, weight: Double): UByte =
-        weigh(before, blendAxis(before, output, blend), weight)
+    fun positionAxis(before: Double, output: Double, blend: BlendMode, weight: Double, fine: Boolean = true): Double {
+        val effect = if (fine) FxOutput.Position.fineStepOf(output) else floor(FxOutput.Position.clampAxis(output))
+        val exact = FxOutput.Position.clampAxis(blendAxis(before, effect, blend))
+        val blended = if (fine) exact else floor(exact)
+        return when {
+            weight >= 1.0 -> blended
+            weight <= 0.0 -> before
+            fine -> before + (blended - before) * weight
+            else -> (before + (blended - before) * weight).roundToInt().toDouble()
+        }
+    }
 
     /** A setting's slot: no blend and no halfway, so the FX's level from half weight up ([weighDiscrete]). */
     fun setting(before: UByte, output: UByte, weight: Double): UByte = if (weighDiscrete(weight)) output else before
@@ -45,9 +57,13 @@ internal object FxBlend {
         BlendMode.MIN -> minOf(base, effect)
     }
 
-    private fun blendAxis(base: UByte, effect: UByte, mode: BlendMode): UByte = when (mode) {
-        BlendMode.ADDITIVE -> (base.toInt() + effect.toInt() - 128).coerceIn(0, 255).toUByte()
-        else -> blendByte(base, effect, mode)
+    /** [blendByte]'s rules on an exact axis, Around (ADDITIVE) moving about the centre, 128. */
+    private fun blendAxis(base: Double, effect: Double, mode: BlendMode): Double = when (mode) {
+        BlendMode.OVERRIDE -> effect
+        BlendMode.ADDITIVE -> base + effect - 128.0
+        BlendMode.MULTIPLY -> base * effect / 255.0
+        BlendMode.MAX -> maxOf(base, effect)
+        BlendMode.MIN -> minOf(base, effect)
     }
 
     private fun blendRgb(base: Color, effect: Color, mode: BlendMode): Color = when (mode) {

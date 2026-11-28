@@ -228,8 +228,12 @@ class LegacyEquivalenceTest {
     }
 
     /** Colour Cycle's steps as the colour an RGB head lands (wheel-colour-chase plan D2); any other output as it is. */
-    private fun FxOutput.landed(): FxOutput =
-        if (this is FxOutput.Steps && steps is ColourStepList) FxOutput.Colour(landedColour()) else this
+    /** What a head shows of an output: a colour step as its colour, a position to the coarse byte. */
+    private fun FxOutput.landed(): FxOutput = when {
+        this is FxOutput.Steps && steps is ColourStepList -> FxOutput.Colour(landedColour())
+        this is FxOutput.Position -> FxOutput.Position(pan, tilt)
+        else -> this
+    }
 
     private fun outcome(block: () -> FxOutput): String =
         runCatching(block).fold({ it.toString() }, { "throws ${it::class.simpleName}: ${it.message}" })
@@ -276,7 +280,7 @@ class LegacyEquivalenceTest {
             val p = path.presets.single { it.name == preset }
             val oldFx = legacy(old)
             val pathFx = registry.createFx(LegacyNames.PATH, p.parameters)
-            for (phase in PHASES) assertEquals(oldFx.calculate(phase), pathFx.calculate(phase), "$preset at $phase")
+            for (phase in PHASES) assertEquals(oldFx.calculate(phase).landed(), pathFx.calculate(phase).landed(), "$preset at $phase")
             assertEquals(2.0 to FxDirection.BOUNCE.name, p.cycle to p.direction, "$preset bounces at half a bar")
             assertEquals(2.0 to FxDirection.BOUNCE.name, LegacyNames.consolidatedTiming(old))
         }
@@ -284,7 +288,7 @@ class LegacyEquivalenceTest {
         for ((shape, old) in listOf("CIRCLE" to "Circle", "FIGURE_8" to "Figure8", "RANDOM" to "RandomPosition")) {
             val (_, parameters) = absorbed(old, emptyMap())
             assertEquals(shape, parameters["shape"])
-            for (phase in PHASES) assertEquals(legacy(old).calculate(phase), registry.createFx(LegacyNames.PATH, parameters).calculate(phase))
+            for (phase in PHASES) assertEquals(legacy(old).calculate(phase).landed(), registry.createFx(LegacyNames.PATH, parameters).calculate(phase).landed())
         }
         assertEquals(null, LegacyNames.consolidatedTiming("Circle"))
     }

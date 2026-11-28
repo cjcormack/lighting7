@@ -316,6 +316,22 @@ class CascadePublisher internal constructor(
         val pm = parkManager ?: return false
         return target.isAttributeFullyParked(fixture, pm)
     }
+
+    /**
+     * Is a programmer or cue write of [target]'s property on [fixture] masked by park — is every
+     * channel it reaches parked? [allChannelsParked] but for `position`, whose write reaches pan
+     * and tilt ([AttributeChannelWriter.channelsFor]) and not the fine channels a position FX, and
+     * so [allChannelsParked], also counts.
+     */
+    internal fun writeMaskedByPark(
+        target: FxTarget,
+        fixture: GroupableFixture,
+    ): Boolean {
+        if (target !is PositionTarget) return allChannelsParked(target, fixture)
+        if (parkManager == null) return false
+        val channels = AttributeChannelWriter.channelsFor(fixture, target.attribute)
+        return channels.isNotEmpty() && channels.all { parkedValue(it.universe.universe, it.channel) != null }
+    }
 }
 
 /** One transmit-time ramp: how long every key it covers takes to arrive, and its shape. */

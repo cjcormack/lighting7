@@ -64,6 +64,10 @@ class MockDmxController(
     private fun log(channelNo: Int, change: ChannelChange) {
         synchronized(_writeLog) { _writeLog.add(channelNo to change.newValue) }
         synchronized(_changeLog) { _changeLog.add(channelNo to change) }
+        change.fine?.let { fine ->
+            values[fine.channelNo] = fine.newValue
+            log(fine.channelNo, ChannelChange(fine.newValue, change.fadeMs, change.curve))
+        }
     }
 
     override fun setValue(channelNo: Int, channelValue: UByte, fadeMs: Long) {

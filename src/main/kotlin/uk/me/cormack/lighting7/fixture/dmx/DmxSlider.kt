@@ -1,5 +1,6 @@
 package uk.me.cormack.lighting7.fixture.dmx
 
+import uk.me.cormack.lighting7.dmx.ChannelChange
 import uk.me.cormack.lighting7.dmx.ControllerTransaction
 import uk.me.cormack.lighting7.dmx.EasingCurve
 import uk.me.cormack.lighting7.dmx.Universe
@@ -55,5 +56,21 @@ open class DmxSlider(
     override fun fadeToValue(value: UByte, fadeMs: Long, curve: EasingCurve) {
         val clamped = maxOf(min, minOf(value, max))
         nonNullTransaction.setValue(universe, channelNo, clamped, fadeMs, curve)
+    }
+
+    /**
+     * Fade this channel, the coarse byte, and [fine] to [value] and [fineValue] as one 16-bit value,
+     * so the pair never steps back across a coarse step. Two byte fades where they are on different
+     * universes.
+     */
+    fun fadeToValue(value: UByte, fine: DmxSlider, fineValue: UByte, fadeMs: Long, curve: EasingCurve) {
+        if (fine.universe != universe || fine.channelNo == channelNo) {
+            fadeToValue(value, fadeMs, curve)
+            fine.fadeToValue(fineValue, fadeMs, curve)
+            return
+        }
+        val clamped = maxOf(min, minOf(value, max))
+        val fineChange = ChannelChange.Fine(fine.channelNo, maxOf(fine.min, minOf(fineValue, fine.max)))
+        nonNullTransaction.setValue(universe, channelNo, ChannelChange(clamped, fadeMs, curve, fineChange))
     }
 }

@@ -1,7 +1,7 @@
 import type { FxPreviewFx } from '@/store/fxPreview'
 import type { GraphViewChoice } from '@/lib/fxEditorView'
 import type { GraphMark } from '@/components/fx/fxGraphLink'
-import { mixSeries, type DecodedAttributeRow, type DecodedLane, type DecodedSeries, type DecodedWheel, type DecodedWheelState } from './fxPreviewDecode'
+import { axisAt, axisSamples, mixSeries, type DecodedAttributeRow, type DecodedLane, type DecodedSeries, type DecodedWheel, type DecodedWheelState } from './fxPreviewDecode'
 import {
   SAMPLES_PER_CYCLE,
   colourAt,
@@ -251,11 +251,11 @@ function drawRow(
       ['pan', palette.pan],
       ['tilt', palette.tilt],
     ] as const) {
-      const under = planeAt(row.underneath, plane, 0)
+      const under = axisAt(row.underneath, plane, 0)
       if (under != null) dashed(ctx, layout.plotLeft, layout.plotLeft + layout.plotWidth, yOf(under), palette.underneath)
-      const bytes = series.planes[plane]
-      if (bytes == null) continue
-      trace(ctx, bytes, samples, x, yOf, colour, 1.25)
+      const values = axisSamples(series, plane)
+      if (values == null) continue
+      trace(ctx, values, samples, x, yOf, colour, 1.25)
     }
   } else {
     const level = series.planes.level
@@ -368,7 +368,7 @@ function drawHeatRow(
         ['pan', 0, palette.pan],
         ['tilt', 1, palette.tilt],
       ] as const) {
-        const v = planeAt(series, plane, s)
+        const v = axisAt(series, plane, s)
         if (v == null) continue
         ctx.fillStyle = withAlpha(colour, Math.min(1, Math.abs(v - 128) / options.positionScale))
         ctx.fillRect(left, top + i * half, w, half)
@@ -539,7 +539,7 @@ function dashed(ctx: GraphCtx, from: number, to: number, y: number, colour: stri
 /** A plane as a line, a sample a step ([stepped]) or joining the samples' midpoints. */
 function trace(
   ctx: GraphCtx,
-  bytes: Uint8Array,
+  values: ArrayLike<number>,
   samples: number,
   x: (s: number) => number,
   yOf: (v: number) => number,
@@ -549,7 +549,7 @@ function trace(
 ) {
   ctx.beginPath()
   for (let s = 0; s < samples; s++) {
-    const y = yOf(bytes[Math.min(s, bytes.length - 1)])
+    const y = yOf(values[Math.min(s, values.length - 1)])
     if (stepped) {
       if (s === 0) ctx.moveTo(x(s), y)
       else ctx.lineTo(x(s), y)
@@ -584,8 +584,9 @@ function hatch(ctx: GraphCtx, x: number, y: number, w: number, h: number, colour
 }
 
 export interface PathRow {
-  pan: Uint8Array
-  tilt: Uint8Array
+  /** Each sample's pan in coarse DMX, fine folded in ([axisSamples]). */
+  pan: ArrayLike<number>
+  tilt: ArrayLike<number>
   colour: string
 }
 
@@ -622,7 +623,7 @@ export function drawPathDots(ctx: GraphCtx, size: number, rows: readonly PathRow
 
 export function pathPoint(row: Pick<PathRow, 'pan' | 'tilt'>, s: number, size: number, scale: number): [number, number] {
   const half = size / 2 - 6
-  const at = (bytes: Uint8Array) => bytes[Math.max(0, Math.min(s, bytes.length - 1))] ?? 128
+  const at = (values: ArrayLike<number>) => values[Math.max(0, Math.min(s, values.length - 1))] ?? 128
   const clamp = (v: number) => Math.max(-1, Math.min(1, (v - 128) / scale))
   return [size / 2 + clamp(at(row.pan)) * half, size / 2 - clamp(at(row.tilt)) * half]
 }
@@ -633,9 +634,10 @@ export function positionScaleOf(lane: DecodedLane | undefined): number {
   for (const attribute of lane?.attributes ?? []) {
     for (const row of attribute.rows) {
       for (const series of [row.result, ...row.fx.map((o) => o.output)]) {
-        for (const plane of [series.planes.pan, series.planes.tilt]) {
-          if (plane == null) continue
-          for (const v of plane) most = Math.max(most, Math.abs(v - 128))
+        for (const axis of ['pan', 'tilt'] as const) {
+          const values = axisSamples(series, axis)
+          if (values == null) continue
+          for (let i = 0; i < values.length; i++) most = Math.max(most, Math.abs((values[i] ?? 128) - 128))
         }
       }
     }

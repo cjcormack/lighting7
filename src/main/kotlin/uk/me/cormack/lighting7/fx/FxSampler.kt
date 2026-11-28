@@ -319,7 +319,11 @@ internal class FxSampler(
         // through its own, as the compose pass applies it.
         val target = targetOf(painting.first().first)
         val kind = kindOf(target)
-        val planes = if (target is ColourTarget) BUNDLED.filterTo(HashSet()) { target.hasBundled(fixture, it) } else emptySet()
+        val planes = when (target) {
+            is ColourTarget -> BUNDLED.filterTo(HashSet()) { target.hasBundled(fixture, it) }
+            is PositionTarget -> PositionTarget.finePlanes(fixture)
+            else -> emptySet()
+        }
         val underneath = withPlanes(view.underneath(target, fixture, key), planes)
         val n = offsetsMs.size
         // With no running FX on the key the pass neither resets nor paints it, so the stage keeps
@@ -383,7 +387,7 @@ internal class FxSampler(
                 outputs[i].set(s, value ?: before)
                 // A replacing stack's hold-back is a weight, already in [weights]; every other reason is a switch.
                 if (value != null && (reasons[i] == null || reasons[i] == HeldBackReason.REPLACED) && weights[i] > 0.0) {
-                    running = withPlanes(blend(targetOf(effect), before, value, effect.blendMode, weights[i]), planes)
+                    running = withPlanes(blend(targetOf(effect), before, value, effect.blendMode, weights[i], planes), planes)
                 }
             }
             result.set(s, frozen ?: running)
@@ -457,11 +461,18 @@ internal class FxSampler(
                 ?.let { target.outputLevel(fixture, output, it, if (target.colourWheel) view.fittedMedia(fixture) else null) }
                 ?.let { FxOutput.Slider(it) }
             is ColourTarget -> target.outputColour(fixture, output) { colourOf(before) }?.let { FxOutput.Colour(it) }
-            is PositionTarget -> positionOf(before).let { target.outputPosition(fixture, output, it.pan, it.tilt) }
+            is PositionTarget -> positionOf(before).let { target.outputPosition(fixture, output, it.panExact, it.tiltExact) }
         }
 
     /** [value], an FX's output on one head, blended over [before] and weighed ([FxBlend]). */
-    private fun blend(target: FxTarget, before: FxOutput, value: FxOutput, blend: BlendMode, weight: Double): FxOutput =
+    private fun blend(
+        target: FxTarget,
+        before: FxOutput,
+        value: FxOutput,
+        blend: BlendMode,
+        weight: Double,
+        planes: Set<AttributeCategory>,
+    ): FxOutput =
         when (value) {
             is FxOutput.Slider ->
                 if (target is SettingTarget) FxOutput.Slider(FxBlend.setting(sliderOf(before), value.value, weight))
@@ -481,8 +492,8 @@ internal class FxSampler(
             is FxOutput.Position -> {
                 val base = positionOf(before)
                 FxOutput.Position(
-                    FxBlend.positionAxis(base.pan, value.pan, blend, weight),
-                    FxBlend.positionAxis(base.tilt, value.tilt, blend, weight),
+                    FxBlend.positionAxis(base.panExact, value.panExact, blend, weight, AttributeCategory.PAN_FINE in planes),
+                    FxBlend.positionAxis(base.tiltExact, value.tiltExact, blend, weight, AttributeCategory.TILT_FINE in planes),
                 )
             }
             is FxOutput.Steps -> before
@@ -496,9 +507,11 @@ internal class FxSampler(
 
     /**
      * [underneath] with only the bundled emitters [planes] names, the rest at 0: what a head reads
-     * where it has no such emitter, which a step crosses from as the target does.
+     * where it has no such emitter, which a step crosses from as the target does. A position is kept
+     * to the head's own steps, fine where [planes] names its fine channel, as the head holds it.
      */
     private fun withPlanes(underneath: FxOutput, planes: Set<AttributeCategory>): FxOutput {
+        if (underneath is FxOutput.Position) return PositionTarget.held(underneath, planes)
         val colour = (underneath as? FxOutput.Colour)?.color ?: return underneath
         return FxOutput.Colour(
             ExtendedColour(
@@ -585,13 +598,20 @@ internal class FxSampler(
         private val white = if (AttributeCategory.WHITE in planes) ByteArray(n) else null
         private val amber = if (AttributeCategory.AMBER in planes) ByteArray(n) else null
         private val uv = if (AttributeCategory.UV in planes) ByteArray(n) else null
+        private val panFine = if (AttributeCategory.PAN_FINE in planes) ByteArray(n) else null
+        private val tiltFine = if (AttributeCategory.TILT_FINE in planes) ByteArray(n) else null
         private val indices = if (steps) IntArray(n) else null
         private var labels: List<String> = emptyList()
 
         fun set(s: Int, value: FxOutput) {
             when (value) {
                 is FxOutput.Slider -> a[s] = value.value.toByte()
-                is FxOutput.Position -> { a[s] = value.pan.toByte(); b!![s] = value.tilt.toByte() }
+                is FxOutput.Position -> {
+                    a[s] = value.pan.toByte()
+                    b!![s] = value.tilt.toByte()
+                    panFine?.set(s, value.panFine.toByte())
+                    tiltFine?.set(s, value.tiltFine.toByte())
+                }
                 is FxOutput.Colour -> {
                     val colour = value.color
                     a[s] = colour.color.red.toByte()
@@ -618,7 +638,7 @@ internal class FxSampler(
 
         private fun plain(): FxSampleSeries = when (kind) {
             FxSampleKind.SLIDER -> FxSampleSeries.Bytes(a)
-            FxSampleKind.POSITION -> FxSampleSeries.Position(a, b!!)
+            FxSampleKind.POSITION -> FxSampleSeries.Position(a, b!!, panFine, tiltFine)
             FxSampleKind.COLOUR -> FxSampleSeries.Colour(a, b!!, c!!, white, amber, uv)
         }
 
@@ -742,7 +762,13 @@ internal sealed interface FxSampleSeries {
         val uv: ByteArray?,
     ) : FxSampleSeries
 
-    class Position(val pan: ByteArray, val tilt: ByteArray) : FxSampleSeries
+    /** Coarse pan and tilt, and each fine channel the head has. */
+    class Position(
+        val pan: ByteArray,
+        val tilt: ByteArray,
+        val panFine: ByteArray? = null,
+        val tiltFine: ByteArray? = null,
+    ) : FxSampleSeries
 
     /** A Steps FX's own output: the step it shows, beside the steps' labels, and its value on the head. */
     class Steps(val indices: IntArray, val labels: List<String>, val values: FxSampleSeries) : FxSampleSeries
