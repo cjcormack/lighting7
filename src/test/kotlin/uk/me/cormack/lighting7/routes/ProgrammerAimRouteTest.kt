@@ -11,6 +11,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
@@ -24,6 +25,7 @@ import uk.me.cormack.lighting7.ai.AiTools
 import uk.me.cormack.lighting7.ai.ToolExecutionResult
 import uk.me.cormack.lighting7.auth.AuthenticatedUser
 import uk.me.cormack.lighting7.fx.CueAssignmentResolver
+import uk.me.cormack.lighting7.fx.ProgrammerOwner
 import uk.me.cormack.lighting7.mcp.McpProtocol
 import uk.me.cormack.lighting7.models.CueTargetDto
 import uk.me.cormack.lighting7.models.DaoFixturePatch
@@ -292,7 +294,10 @@ class ProgrammerAimRouteTest : RouteIntegrationTest() {
     }
 
     private fun jog(dx: Double, dy: Double, base: List<AimBaseDto>? = null, near: List<AimNearDto>? = null, write: Boolean = true) =
-        AimRequest(targets = jogFrom.keys.map(::fixture), mode = "JOG", dx = dx, dy = dy, base = base, near = near, write = write)
+        AimRequest(
+            targets = jogFrom.keys.map(::fixture), mode = "JOG", dx = dx, dy = dy, base = base,
+            near = near?.let { Json.encodeToJsonElement(ListSerializer(AimNearDto.serializer()), it) }, write = write,
+        )
 
     @Test
     fun `a jog moves every head's landing point the same distance, from where the gesture started`() = testApplication {
@@ -546,10 +551,10 @@ class ProgrammerAimRouteTest : RouteIntegrationTest() {
             DaoPalette.find { DaoPalettes.name eq "Wall focus" }.single().rows
                 .associate { it.targetKey to (it.attribute to it.value) }
         }
-        // One fixture-specific position row per aimed head, centre-relative (venue-visit plan P3):
-        // its own coarse bytes about DMX 128 — spot-fine is at 127/127, a step short of mid-travel.
+        // One fixture-specific position row per aimed head, centre-relative (venue-visit plan P3): its
+        // own bytes about DMX 128 — spot-fine is at 127/127 with fine 128, half a step short of mid-travel.
         assertEquals(setOf("spot-fine", "spot-coarse"), rows.keys)
-        assertEquals("position" to "pos:-1,-1", rows.getValue("spot-fine"))
+        assertEquals("position" to "pos:-0.5,-0.5", rows.getValue("spot-fine"))
         assertTrue(rows.getValue("spot-coarse").second.startsWith("pos:"), rows.toString())
         // And the programmer was written, as without it.
         assertEquals(CueAssignmentResolver.AttributeValue.Position(127u, 127u), entry("spot-fine", "position"))
@@ -575,6 +580,150 @@ class ProgrammerAimRouteTest : RouteIntegrationTest() {
         assertNull(dry.json()["palette"])
         assertNotNull(dry.json()["paletteNote"])
         assertTrue(transaction(state.database) { DaoPalette.find { DaoPalettes.name eq "Dry" }.empty() })
+    }
+
+    /** A point beside spot-fine's drop, which it reaches tilted either way. */
+    private val beside = """"x":2,"y":4.7,"z":0"""
+
+    private fun JsonObject.solutionsOf(key: String): List<JsonObject> {
+        val head = this["solutions"]!!.jsonArray.map { it.jsonObject }.single { it["fixture"]!!.jsonPrimitive.content == key }
+        return head["solutions"]!!.jsonArray.map { it.jsonObject }
+    }
+
+    private fun JsonObject.double(name: String) = this[name]!!.jsonPrimitive.content.toDouble()
+
+    @Test
+    fun `aim_fixtures dryRun lists every solution, and near chooses the nearer`() {
+        seed()
+        val dry = call("""{"targets":[{"type":"fixture","key":"spot-fine"}],$beside,"dryRun":true}""").json()
+        val solutions = dry.solutionsOf("spot-fine")
+        assertTrue(solutions.size >= 2, solutions.toString())
+        assertEquals(listOf(true) + List(solutions.size - 1) { false }, solutions.map { it["chosen"]!!.jsonPrimitive.boolean })
+        // Both families: tilted one way, and the other way with pan half a turn on.
+        assertTrue(solutions.any { it.double("tiltDeg") > 105.0 } && solutions.any { it.double("tiltDeg") < 105.0 }, solutions.toString())
+        assertTrue(solutions.all { it["panFine"] != null && it["tiltFine"] != null }, "a fine head's solutions carry fine bytes")
+        val aimed = dry["aimed"]!!.jsonArray.single().jsonObject
+        assertEquals(solutions.first().double("panDeg"), aimed.double("panDeg"))
+        assertEquals(solutions.first()["panFine"], aimed["panFine"])
+
+        for (other in solutions.drop(1)) {
+            val near = """{"panDeg":${other.double("panDeg")},"tiltDeg":${other.double("tiltDeg")}}"""
+            val steered = call("""{"targets":[{"type":"fixture","key":"spot-fine"}],$beside,"dryRun":true,"near":$near}""").json()
+            val chosen = steered.solutionsOf("spot-fine").first()
+            assertEquals(other.double("panDeg"), chosen.double("panDeg"), near)
+            assertEquals(other.double("tiltDeg"), chosen.double("tiltDeg"), near)
+            assertEquals(other["position"], steered["aimed"]!!.jsonArray.single().jsonObject["position"], near)
+        }
+    }
+
+    @Test
+    fun `aim_fixtures tiltSide puts every head in one family`() {
+        seed()
+        place("spot-unplaced", -3.0, 4.0, 6.0)
+        LocateTestSupport.reloadFixtures(state, projectId)
+        state.show.fixtures.patchListChanged()
+        val heads = """[{"type":"fixture","key":"spot-fine"},{"type":"fixture","key":"spot-coarse"},""" +
+            """{"type":"fixture","key":"spot-truss"},{"type":"fixture","key":"spot-unplaced"}]"""
+        for ((side, below) in listOf("negative" to true, "positive" to false)) {
+            val result = call("""{"targets":$heads,"x":0.5,"y":2,"z":0,"tiltSide":"$side"}""")
+            assertTrue(result.success, result.result)
+            val aimed = result.json()["aimed"]!!.jsonArray.map { it.jsonObject }
+            assertEquals(4, aimed.size, result.result)
+            for (head in aimed) {
+                assertEquals(below, head.double("tiltDeg") < 105.0, "$side: $head")
+            }
+        }
+        assertFalse(call("""{"targets":$heads,"x":0,"y":2,"z":0,"tiltSide":"sideways"}""").success)
+    }
+
+    @Test
+    fun `aim_fixtures near current keeps a head on the side it is on`() {
+        seed()
+        val target = """{"targets":[{"type":"fixture","key":"spot-fine"}]"""
+        val default = call("""$target,$beside,"dryRun":true}""").json().solutionsOf("spot-fine")
+        // Aimed the other way first, then at a point close by: current keeps that family, zero does not.
+        val other = default.first { (it.double("tiltDeg") > 105.0) != (default.first().double("tiltDeg") > 105.0) }
+        val near = """{"panDeg":${other.double("panDeg")},"tiltDeg":${other.double("tiltDeg")}}"""
+        assertTrue(call("""$target,$beside,"near":$near}""").success)
+        val nearby = """"x":2.2,"y":4.8,"z":0"""
+        val current = call("""$target,$nearby,"near":"current"}""").json()["aimed"]!!.jsonArray.single().jsonObject
+        assertEquals(other.double("tiltDeg") > 105.0, current.double("tiltDeg") > 105.0, current.toString())
+        assertTrue(kotlin.math.abs(current.double("panDeg") - other.double("panDeg")) < 20.0, current.toString())
+        val zero = call("""$target,$nearby,"dryRun":true}""").json()["aimed"]!!.jsonArray.single().jsonObject
+        assertEquals(default.first().double("tiltDeg") > 105.0, zero.double("tiltDeg") > 105.0, zero.toString())
+    }
+
+    @Test
+    fun `a saved aim pressed as a palette writes the same 16-bit value the aim did`() {
+        seed()
+        val aimed = call("""{"targets":[{"type":"fixture","key":"spot-fine"}],$beside,"saveAsPalette":"Beside"}""")
+        assertTrue(aimed.success, aimed.result)
+        val keys = listOf("position", "panFine", "tiltFine")
+        val byAim = keys.associateWith { entry("spot-fine", it) }
+        assertTrue(byAim.values.all { it != null }, byAim.toString())
+        assertTrue((byAim.getValue("panFine") as CueAssignmentResolver.AttributeValue.Slider).value.toInt() != 0, "the point needs a fine byte")
+
+        for (asValues in listOf(false, true)) {
+            state.show.programmerStore.clearAll()
+            val press = runBlocking {
+                tools.executeTool(
+                    "apply_palette",
+                    Json.parseToJsonElement("""{"paletteName":"Beside","asValues":$asValues}""").jsonObject,
+                )
+            }
+            assertTrue(press.success, press.result)
+            assertEquals(byAim, keys.associateWith { entry("spot-fine", it) }, "asValues $asValues")
+        }
+
+        // A position written without its fine leaves none of the palette's under it: whole steps.
+        val head = state.show.fixtures.untypedGroupableFixture("spot-fine")
+        val whole = CueAssignmentResolver.AttributeValue.Position(100u, 100u)
+        state.show.fxEngine.programmer.writeAttribute(ProgrammerOwner.WEB, head, "position", whole)
+        val zero = CueAssignmentResolver.AttributeValue.Slider(0u)
+        assertEquals(mapOf("position" to whole, "panFine" to zero, "tiltFine" to zero), keys.associateWith { entry("spot-fine", it) })
+    }
+
+    @Test
+    fun `an aim recorded into a palette keeps its fine bytes`() = testApplication {
+        seed()
+        mountTestApp(state)
+        val client = jsonClient()
+        assertTrue(call("""{"targets":[{"type":"fixture","key":"spot-fine"}],$beside}""").success)
+        val keys = listOf("position", "panFine", "tiltFine")
+        val byAim = keys.associateWith { entry("spot-fine", it) }
+        assertTrue((byAim.getValue("panFine") as CueAssignmentResolver.AttributeValue.Slider).value.toInt() != 0, "the point needs a fine byte")
+
+        val recorded = client.post("/api/rest/projects/$projectId/palettes/from-programmer") {
+            contentType(ContentType.Application.Json)
+            setBody(PaletteFromProgrammerRequest(name = "Recorded", mask = listOf("POSITION"), targets = listOf(fixture("spot-fine"))))
+        }
+        assertEquals(HttpStatusCode.OK, recorded.status, recorded.bodyAsText())
+        assertTrue(recorded.body<PaletteFromProgrammerResponse>().skipped.isEmpty(), "the fine bytes are part of the position")
+
+        state.show.programmerStore.clearAll()
+        val press = runBlocking {
+            tools.executeTool("apply_palette", Json.parseToJsonElement("""{"paletteName":"Recorded","targets":[{"type":"fixture","key":"spot-fine"}]}""").jsonObject)
+        }
+        assertTrue(press.success, press.result)
+        assertEquals(byAim, keys.associateWith { entry("spot-fine", it) })
+    }
+
+    @Test
+    fun `a point aim takes near and tiltSide over REST`() = testApplication {
+        seed()
+        mountTestApp(state)
+        val client = jsonClient()
+        val point = AimRequest(targets = listOf(fixture("spot-fine")), x = 2.0, y = 4.0, z = 0.0, write = false)
+        val default = client.run(point).solutions.single().solutions
+        assertTrue(default.first().chosen && default.drop(1).none { it.chosen }, default.toString())
+        val other = default.last()
+        val steered = client.run(point.copy(near = Json.parseToJsonElement("""{"panDeg":${other.panDeg},"tiltDeg":${other.tiltDeg}}""")))
+        assertEquals(other.position, steered.written.single().value)
+        val negative = client.run(point.copy(tiltSide = "NEGATIVE")).written.single()
+        assertTrue(negative.tiltDeg < 105.0, negative.toString())
+        assertEquals(HttpStatusCode.BadRequest, client.post(point.copy(near = Json.parseToJsonElement("\"sideways\""))).status)
+        assertEquals(HttpStatusCode.BadRequest, client.post(point.copy(tiltSide = "UP")).status)
+        assertTrue(state.show.programmerStore.entries().isEmpty())
     }
 
     @Test

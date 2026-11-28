@@ -57,7 +57,8 @@ internal const val LOOK_VALUE_GRAMMAR =
         "and ';uv0-255' for the head's own white, amber and UV emitters (an emitter the head lacks is left out), " +
         "or by ';policy=extract' (the hex's white moved into the white or amber emitter) or ';policy=additive' (driven " +
         "alongside RGB) — without one, RGB alone; a named emitter level wins over the policy's, " +
-        "'pos:<pan>,<tilt>' for position (centre-relative DMX, -128 to 127 each, 0 the centre of travel; 'deg:' travel " +
+        "'pos:<pan>,<tilt>' for position (centre-relative DMX, -128 to 127 each, 0 the centre of travel, a fraction of a " +
+        "step landing on the nearest whole step here, where only a palette keeps it for the fine channels; 'deg:' travel " +
         "degrees is still read), or pan and tilt each on its own with 'pct:' or 'dmx:', " +
         "'dmx:0-255' for a raw channel level (white, amber and uv, or any single channel), 'on' / 'off' for prism, " +
         "or a setting's option name (a gobo, a colour-wheel slot, a macro) as list_fixture_types' attributes name it, " +

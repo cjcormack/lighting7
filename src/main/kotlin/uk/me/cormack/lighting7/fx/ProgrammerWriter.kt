@@ -88,6 +88,10 @@ class ProgrammerWriter internal constructor(
         absorbSideband: Boolean = true,
         fadeMs: Long = 0,
     ): List<AttributeChannelResolver.ChannelWrite> {
+        val single = AttributeWrite(fixture, attribute, value, sourceGroup)
+        if (strandedFines(owner, listOf(single)).isNotEmpty()) {
+            return writeAttributes(owner, listOf(single), touched, absorbSideband, fadeMs).single()
+        }
         val writes = AttributeChannelWriter.resolve(fixture, attribute, value)
         if (writes.isEmpty()) return writes
         operatorWriting(owner) { setOf(fixture.targetKey) }
@@ -179,15 +183,16 @@ class ProgrammerWriter internal constructor(
         absorbSideband: Boolean = true,
         fadeMs: Long = 0,
     ): List<List<AttributeChannelResolver.ChannelWrite>> {
-        val resolved = writes.map { AttributeChannelWriter.resolve(it.fixture, it.attribute, it.value) }
+        val all = writes + strandedFines(owner, writes)
+        val resolved = all.map { AttributeChannelWriter.resolve(it.fixture, it.attribute, it.value) }
         operatorWriting(owner) {
-            writes.indices.filter { resolved[it].isNotEmpty() }.mapTo(HashSet()) { writes[it].fixture.targetKey }
+            all.indices.filter { resolved[it].isNotEmpty() }.mapTo(HashSet()) { all[it].fixture.targetKey }
         }
         val keys = HashSet<CueAssignmentResolver.Key>()
-        for (index in emittersLast(writes)) {
+        for (index in emittersLast(all)) {
             val channelWrites = resolved[index]
             if (channelWrites.isEmpty()) continue
-            val write = writes[index]
+            val write = all[index]
             programmerStore.putValue(
                 owner,
                 write.fixture.targetKey,
@@ -203,7 +208,24 @@ class ProgrammerWriter internal constructor(
             publisher.publishCascadeForKeys(keys, fadeMs)
             onProgrammerChanged()
         }
-        return resolved
+        return resolved.subList(0, writes.size)
+    }
+
+    /**
+     * A position written without its fine takes none of [owner]'s earlier fine with it (a palette's
+     * fraction of a step, an aim's): each fine pan or tilt [owner] holds on that head is written 0, so
+     * the head stands at the written whole step (D8).
+     */
+    private fun strandedFines(owner: ProgrammerOwner, writes: List<AttributeWrite>): List<AttributeWrite> {
+        val positions = writes.filter { it.attribute == PaletteAttribute.POSITION.attribute }
+        if (positions.isEmpty()) return emptyList()
+        val written = writes.mapTo(HashSet()) { it.fixture.targetKey to it.attribute }
+        return positions.flatMap { write ->
+            val key = write.fixture.targetKey
+            PositionFine.namesOf(write.fixture)
+                .filter { (key to it) !in written && programmerStore.valueFor(owner, key, it) != null }
+                .map { AttributeWrite(write.fixture, it, CueAssignmentResolver.AttributeValue.Slider(0u), write.sourceGroup) }
+        }
     }
 
     /**

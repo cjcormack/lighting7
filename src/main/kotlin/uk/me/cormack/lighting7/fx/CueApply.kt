@@ -410,6 +410,9 @@ internal fun buildCueAssignmentsForCue(
     if (cueData.attributeAssignments.isEmpty()) return emptyList()
     val priority = cueDerivedPriority(cueData, ranks)
     val out = ArrayList<CueAssignmentResolver.Assignment>(cueData.attributeAssignments.size * 2)
+    val referenced = cueData.attributeAssignments.mapNotNull { a ->
+        PaletteReferences.uuidOf(a.value)?.let { (a.target.key to canonicalAttributeName(a.attribute)) to it }
+    }.toMap()
 
     for (assignment in cueData.attributeAssignments) {
         val canonical = canonicalAttributeName(assignment.attribute)
@@ -488,7 +491,7 @@ internal fun buildCueAssignmentsForCue(
             }
             val heads = members.ifEmpty { listOf(referenceFixture) }
             for ((head, resolved) in heads.flatMap { references.resolveFanned(it, canonical, paletteUuid) }) {
-                val value = resolved.value ?: continue
+                val value = resolved.landed(PaletteReferences.fineReferenced(head, paletteUuid) { referenced[target.key to it] }) ?: continue
                 val (headCategory, headOverride) = fixtureCategoryFor(head, resolved.attribute) ?: continue
                 out.add(row(head.targetKey, head, isGroup = members.isNotEmpty(), headCategory, headOverride, value, resolved.attribute).copy(reference = paletteUuid))
             }

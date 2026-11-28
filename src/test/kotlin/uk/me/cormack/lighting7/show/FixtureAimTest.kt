@@ -3,6 +3,7 @@ package uk.me.cormack.lighting7.show
 import org.junit.Test
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
 import kotlin.test.assertEquals
@@ -90,6 +91,7 @@ class FixtureAimTest {
                     assertTrue(cosOffAxis < cos(Math.toRadians(135.0)) + 1e-9, "only the cone behind the base is out of reach: $to from $from")
                 }
                 AimSolution.AtFixture -> fail("random points are not the fixture")
+                is AimSolution.NotOnSide -> fail("either side was asked for")
             }
         }
         assertTrue(aimed > 1500, "most directions are in reach, was $aimed")
@@ -233,6 +235,47 @@ class FixtureAimTest {
             assertTrue(abs(left.panDeg - right.panDeg) < 1.0, "y $y: pan ${left.panDeg} vs ${right.panDeg}")
             assertTrue(abs(left.tiltDeg - right.tiltDeg) < 1.0, "y $y: tilt ${left.tiltDeg} vs ${right.tiltDeg}")
         }
+    }
+
+    @Test
+    fun `aimSolutions lists every reachable candidate, the chosen one first`() {
+        val from = StagePoint(0.0, 4.0, 6.0)
+        val to = StagePoint(2.0, 4.7, 0.0)
+        val solved = aimSolutions(from, 0.0, 180.0, to, pan540, tilt270)
+        assertEquals(aimAt(from, 0.0, 180.0, to, pan540, tilt270), solved.solution)
+        assertEquals(solved.solution, solved.reachable.first())
+        assertTrue(solved.reachable.size >= 2, solved.reachable.toString())
+        val direction = unit(from, to)
+        for (aim in solved.reachable) {
+            assertNear(direction, beamDirection(0.0, 180.0, aim.panDeg - pan540.centreDeg, aim.tiltDeg - tilt270.centreDeg), 1e-9, "$aim:")
+        }
+        assertTrue(solved.reachable.any { it.tiltDeg > tilt270.zeroDeg } && solved.reachable.any { it.tiltDeg < tilt270.zeroDeg })
+    }
+
+    @Test
+    fun `tiltSide keeps one family before near chooses`() {
+        val from = StagePoint(0.0, 4.0, 6.0)
+        val to = StagePoint(2.0, 4.7, 0.0)
+        for (side in listOf(TiltSide.POSITIVE, TiltSide.NEGATIVE)) {
+            val solved = aimSolutions(from, 0.0, 180.0, to, pan540, tilt270, tiltSide = side)
+            assertTrue(solved.reachable.isNotEmpty(), side.name)
+            for (aim in solved.reachable) {
+                val signed = aim.tiltDeg - tilt270.zeroDeg
+                assertTrue(if (side == TiltSide.POSITIVE) signed > 0 else signed < 0, "$side: $aim")
+            }
+            // A near on the other side still chooses from this side.
+            val other = aimSolutions(from, 0.0, 180.0, to, pan540, tilt270, tiltSide = if (side == TiltSide.POSITIVE) TiltSide.NEGATIVE else TiltSide.POSITIVE)
+            val near = signed(other.solution, pan540)
+            assertEquals(solved.reachable.toSet(), aimSolutions(from, 0.0, 180.0, to, pan540, tilt270, near = near, tiltSide = side).reachable.toSet())
+        }
+        // Tilt 0–180° with its front at 30°: 60° off the body axis is reachable at +60 only.
+        val tiltFront30 = AimAxis(0.0, 180.0, forwardDeg = 30.0)
+        val up60 = StagePoint(3 * sin(Math.toRadians(60.0)), 0.0, 3 * cos(Math.toRadians(60.0)))
+        val positive = aimSolutions(StagePoint(0.0, 0.0, 0.0), 0.0, 0.0, up60, pan540, tiltFront30)
+        assertEquals(60.0, signed(positive.solution, pan540, tiltFront30).tiltDeg, 1e-9)
+        val negative = aimSolutions(StagePoint(0.0, 0.0, 0.0), 0.0, 0.0, up60, pan540, tiltFront30, tiltSide = TiltSide.NEGATIVE)
+        assertEquals(AimSolution.NotOnSide(TiltSide.NEGATIVE), negative.solution)
+        assertTrue(negative.reachable.isEmpty())
     }
 
     // ─── jogAim ─────────────────────────────────────────────────────────────

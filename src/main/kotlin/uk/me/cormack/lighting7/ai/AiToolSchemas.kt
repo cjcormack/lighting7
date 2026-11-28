@@ -548,7 +548,12 @@ internal val aimFixturesTool = ToolDef(
             "outside its travel. focus: true also focuses each aimed head on the point, for a type whose focus " +
             "declares a range (the same solve as the Stage view's Focus here); a head it cannot focus, or that " +
             "was not aimed, is listed under focusSkipped with the reason. dryRun reports what would land without " +
-            "writing it.",
+            "writing it, and every solution in reach for each head. " +
+            "A head can usually reach a point two ways — tilted one way, or tilted the other way and panned half a " +
+            "turn further — and pan repeats every 360°; by default each head takes the one nearest the centre of " +
+            "its travel, so neighbouring heads may choose differently. near and tiltSide choose instead. " +
+            "Each aimed head answers its coarse position 'pan,tilt' and, on a head with fine channels, panFine and " +
+            "tiltFine, which the aim writes too.",
     inputSchema = buildJsonObject {
         put("type", "object")
         put("properties", buildJsonObject {
@@ -574,7 +579,45 @@ internal val aimFixturesTool = ToolDef(
             })
             put("dryRun", buildJsonObject {
                 put("type", "boolean")
-                put("description", "Work out and report each head's pan and tilt without writing anything.")
+                put(
+                    "description",
+                    "Work out and report each head's pan and tilt without writing anything. The answer's solutions " +
+                        "lists, per head, every pan and tilt in reach on tiltSide: panDeg and tiltDeg in travel degrees " +
+                        "to a hundredth, position, panFine and tiltFine where the head has them, and chosen.",
+                )
+            })
+            put("near", buildJsonObject {
+                put(
+                    "description",
+                    "Which solution each head takes: \"zero\" (the default) the one nearest the centre of its " +
+                        "travel; \"current\" the one nearest where the head points now, so a head already aimed nearby " +
+                        "does not swing round; or {panDeg, tiltDeg} the one nearest that pan and tilt, in travel degrees " +
+                        "(the scale aimed answers), for every head.",
+                )
+                put("anyOf", buildJsonArray {
+                    add(buildJsonObject {
+                        put("type", "string")
+                        put("enum", buildJsonArray { add("zero"); add("current") })
+                    })
+                    add(buildJsonObject {
+                        put("type", "object")
+                        put("properties", buildJsonObject {
+                            put("panDeg", buildJsonObject { put("type", "number") })
+                            put("tiltDeg", buildJsonObject { put("type", "number") })
+                        })
+                        put("required", buildJsonArray { add("panDeg"); add("tiltDeg") })
+                    })
+                })
+            })
+            put("tiltSide", buildJsonObject {
+                put("type", "string")
+                put("enum", buildJsonArray { add("positive"); add("negative"); add("either") })
+                put(
+                    "description",
+                    "Keep only solutions whose tilt is on this side of the centre of its travel (or a declared " +
+                        "front), before near chooses among them — so four heads can all take the same family. " +
+                        "either (the default) keeps both. A head with no solution on that side is skipped with the reason.",
+                )
             })
             put("focus", buildJsonObject {
                 put("type", "boolean")
@@ -595,8 +638,9 @@ internal val aimFixturesTool = ToolDef(
                         "centre-relative (pos:), so it outlives the programmer. The name must be unused — a taken " +
                         "name refuses the call before any head moves. For heads aimed at different points in " +
                         "one palette, dryRun each aim and pass the positions to create_palette " +
-                        "(value 'pos:<pan>,<tilt>' from each written value 'pan,tilt' as pan − 128, tilt − 128; " +
-                        "targetKey the fixture).",
+                        "(value 'pos:<pan>,<tilt>' from each aimed position 'pan,tilt' as pan − 128 + panFine/256 and " +
+                        "tilt − 128 + tiltFine/256, to three decimal places, a head with no fine just pan − 128 and " +
+                        "tilt − 128; targetKey the fixture).",
                 )
             })
         })
@@ -1225,7 +1269,7 @@ internal val createPaletteTool = ToolDef(
                         })
                         put("value", buildJsonObject {
                             put("type", "string")
-                            put("description", "The value as an intent, not a DMX literal: '#ff8800' for rgbColour, 'pct:75' for dimmer, strobe, zoom, focus, iris or frost, 'pos:<pan>,<tilt>' for position (centre-relative DMX, -128 to 127 on each axis, 0 the centre of travel at DMX 128: the same fraction of travel on every head; 'deg:<pan>,<tilt>', travel degrees, is what older palettes hold and is still read), 'dmx:180' for white, amber or uv, 'on' / 'off' for prism.")
+                            put("description", "The value as an intent, not a DMX literal: '#ff8800' for rgbColour, 'pct:75' for dimmer, strobe, zoom, focus, iris or frost, 'pos:<pan>,<tilt>' for position (centre-relative DMX, -128 to 127 on each axis, 0 the centre of travel at DMX 128: the same fraction of travel on every head; a fraction of a step to three places, 'pos:12.25,-3.5', lands on a head's fine pan and tilt; 'deg:<pan>,<tilt>', travel degrees, is what older palettes hold and is still read), 'dmx:180' for white, amber or uv, 'on' / 'off' for prism.")
                         })
                         put("targetKey", buildJsonObject {
                             put("type", "string")

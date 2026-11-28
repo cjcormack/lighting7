@@ -2121,7 +2121,7 @@ field (`frontend/src/components/stage/elementProblems.ts`).
 
 ### Aiming a head at a point
 
-`POST /api/rest/projects/{projectId}/programmer/aim` `{targets, x, y, z, fadeMs?, write?}` points moving
+`POST /api/rest/projects/{projectId}/programmer/aim` `{targets, x, y, z, fadeMs?, write?, near?, tiltSide?}` points moving
 heads at a stage coordinate (metres, the frame above), and the `aim_fixtures` MCP tool (with
 a `dryRun`) is the same call; `write: false` answers without writing. `show/FixtureAim.kt`'s `aimAt` solves each head's pan and tilt;
 `routes/programmerAim.kt` reads the placements, converts to DMX and writes the programmer as owner
@@ -2157,7 +2157,10 @@ rolled over hangs, and a head on its side is neither and is not flagged. A stati
   declared `forwardDeg`, else the middle of the range — as the view's `axisZeroDeg` reads them. Pan repeats every 360°, and tilting either way off the axis
   reaches the same direction with pan half a turn apart, so every candidate inside the travel is
   tried and the one nearest both zeros wins — never the long way round, the same answer for the same
-  rig each time, and on a declared front never a flip between the two families as a point crosses it. Pan turns about the body axis, so it never changes how far off that
+  rig each time, and on a declared front never a flip between the two families as a point crosses it.
+  A caller may choose otherwise (moving-head-fx D9): `near` scores the candidates against the head's
+  pan and tilt now (`"current"`) or a given pan and tilt, and `tiltSide` keeps one family first
+  (`aimSolutions`, which also answers every candidate in reach). Pan turns about the body axis, so it never changes how far off that
   axis a direction is: a 0–270° tilt misses only the 45° cone behind the base, a 0–180° one the whole
   hemisphere behind it.
 - **Fine channels are written.** A head with `PAN_FINE` / `TILT_FINE` sliders gets 16 bits
@@ -2173,10 +2176,9 @@ rolled over hangs, and a head on its side is neither and is not flagged. A stati
 - **An aim can be kept as a position palette.** The programmer is scratch — Clear releases an aim
   like any other entry — so `aim_fixtures` takes `saveAsPalette`: a new palette with one
   fixture-specific `position` row per aimed head, centre-relative (`pos:pan,tilt`, the palette
-  grammar since venue-visit plan D3: each head's own coarse bytes about DMX 128), which
-  `PaletteResolver` turns back into exactly the aim's coarse channels. The fine channel is not part
-  of the palette scale, so the palette lands the aim to within a coarse step; the programmer write is
-  exact, fine channels included. (It held travel degrees, `deg:`, until D3; those rows still resolve.) It is a focus
+  grammar since venue-visit plan D3: each head's own bytes about DMX 128, its fine as a fraction of a
+  step to three places, moving-head-fx D8), which `PaletteResolver` turns back into exactly the aim's
+  16-bit value, fine channels included. (It held travel degrees, `deg:`, until D3; those rows still resolve.) It is a focus
   palette cues, Looks and busk pads can reference, and it outlives the programmer. The palette is
   created before the programmer is written, so a taken name refuses the call with no head moved;
   `dryRun` creates nothing.

@@ -749,6 +749,32 @@ class ProjectRoundTripTest {
         }
     }
 
+    /** P1 (moving-head-fx D8): a `pos:` with a fraction of a step is a value string, exported and imported as written. */
+    @Test
+    fun `a decimal pos exports and imports verbatim`() {
+        val projectId = seedRichProject(state)
+        transaction(state.database) {
+            val palette = uk.me.cormack.lighting7.models.DaoPalette.find {
+                (uk.me.cormack.lighting7.models.DaoPalettes.project eq projectId) and
+                    (uk.me.cormack.lighting7.models.DaoPalettes.name eq "downstage-centre")
+            }.single()
+            uk.me.cormack.lighting7.models.DaoPaletteRow.new {
+                this.palette = palette; targetType = "fixture"; targetKey = "hex-3"
+                attribute = "position"; value = "pos:12.25,-127.996"; sortOrder = 2
+            }
+        }
+        ProjectExporter(state).export(projectId, exportDirA)
+        wipeDatabase()
+        val imported = ProjectImporter(state).import(exportDirA, nameOverride = null)
+        val values = transaction(state.database) {
+            uk.me.cormack.lighting7.models.DaoPalette.find {
+                (uk.me.cormack.lighting7.models.DaoPalettes.project eq imported.projectId) and
+                    (uk.me.cormack.lighting7.models.DaoPalettes.name eq "downstage-centre")
+            }.single().rows.sortedBy { it.sortOrder }.map { it.value }
+        }
+        assertEquals(listOf("deg:12,-8", "pos:-14,-8", "pos:12.25,-127.996"), values)
+    }
+
     /**
      * A cue row and a Look row holding a palette reference (palette-references plan D7) import back
      * as references, their indexed column filled from the value, and a clone points them at its own

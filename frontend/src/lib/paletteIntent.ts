@@ -1,5 +1,5 @@
 import type { AttributeFamily } from './attributeFamily'
-import { clampCentre, formatCentre, positionOnScale, type PositionAxes } from './positionScale'
+import { centreExact, formatCentre, positionOnScale, type PositionAxes } from './positionScale'
 
 /**
  * The template intent grammar, client side — **serialise and parse only**.
@@ -60,8 +60,9 @@ export type PaletteIntent =
   | { kind: 'percent'; value: number }
   /**
    * Pan and tilt in one of two units (venue-visit plan D3, P3). **`centre`** — `pos:`, what every
-   * write makes — is centre-relative coarse DMX, `-128..127` with 0 at the centre of travel, the
-   * same fraction of travel on every head. **`degrees`** — `deg:` — is the travel degrees palettes
+   * write makes — is centre-relative DMX, `-128..127` with 0 at the centre of travel, the same
+   * fraction of travel on every head; it may carry a fraction of a step to three places, which the
+   * desk lands on a head's fine channels. **`degrees`** — `deg:` — is the travel degrees palettes
    * were stored in before it; the desk keeps resolving it as angles, nothing writes it new, and an
    * editor shows it on the centre scale (`positionOnScale`) and saves it as `centre` only once it
    * is edited.
@@ -141,9 +142,9 @@ export function serializePaletteIntent(intent: PaletteIntent): string {
     case 'percent':
       return `pct:${trimNumber(intent.value)}`
     case 'position':
-      // Whole coarse steps on the scale, clamped on the way out for the `level` arm's reason.
+      // To three places on the scale, clamped on the way out for the `level` arm's reason.
       return intent.unit === 'centre'
-        ? `pos:${clampCentre(intent.pan)},${clampCentre(intent.tilt)}`
+        ? `pos:${centreExact(intent.pan)},${centreExact(intent.tilt)}`
         : `deg:${trimNumber(intent.pan)},${trimNumber(intent.tilt)}`
     case 'switch':
       return intent.on ? 'on' : 'off'
@@ -193,9 +194,9 @@ export function parsePaletteIntent(raw: string): PaletteIntent | null {
     const pan = strictNumber(axes[0])
     const tilt = strictNumber(axes[1])
     if (pan == null || tilt == null) return null
-    // A centre value is whole steps on the scale on the way in too, as Kotlin's `centreStep` does.
+    // A centre value is clamped and kept to three places on the way in too, as Kotlin's `centreExact` does.
     return lower.startsWith('pos:')
-      ? { kind: 'position', pan: clampCentre(pan), tilt: clampCentre(tilt), unit: 'centre' }
+      ? { kind: 'position', pan: centreExact(pan), tilt: centreExact(tilt), unit: 'centre' }
       : { kind: 'position', pan, tilt, unit: 'degrees' }
   }
   return null

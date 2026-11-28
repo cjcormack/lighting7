@@ -1004,6 +1004,15 @@ are no migrations — a stored row becomes `pos:` only when an editor saves a mo
 `RichProjectFixture`'s per-fixture position palette holds one row in each unit, so a round trip that
 rewrote either would show.
 
+**A decimal `pos:` needs no version** (moving-head-fx D8, P1). A `pos:` may carry a fraction of a step
+to three places (`pos:12.25,-3.5`), which this desk lands on a head's fine channels. It is still a value
+string the importer stores verbatim (`ProjectRoundTripTest`'s decimal case), and every reader since
+v28 parses its axes as doubles and rounds them to whole steps, so an older desk runs it at the nearest
+coarse step and pushes it back unchanged; `PaletteIntentTest` holds that older parse against what this
+desk writes. A press of a position palette also writes `panFine` / `tiltFine` references beside
+`position`, which reach a cue as ordinary reference rows when the programmer is recorded; an older
+desk resolves a reference on a fine property to nothing, and leaves the fine as it was.
+
 ### Version 27 — venue parks
 
 A venue's parks are its rig, versioned with it (`docs/fixtures-engineering.md` §"Venue parks"): a
