@@ -13,9 +13,16 @@ import org.junit.Test
 import uk.me.cormack.lighting7.ai.AiTools
 import uk.me.cormack.lighting7.ai.SetupTools
 import uk.me.cormack.lighting7.ai.ToolExecutionResult
+import uk.me.cormack.lighting7.models.CueStackEntryKind
+import uk.me.cormack.lighting7.models.CueStackType
+import uk.me.cormack.lighting7.models.DaoCue
+import uk.me.cormack.lighting7.models.DaoCueStack
+import uk.me.cormack.lighting7.models.DaoCueStackEntry
 import uk.me.cormack.lighting7.models.DaoProject
 import uk.me.cormack.lighting7.models.DaoPromptBook
 import uk.me.cormack.lighting7.models.DaoPromptBookBookmark
+import uk.me.cormack.lighting7.models.entriesOf
+import uk.me.cormack.lighting7.models.writeEntryOrder
 import uk.me.cormack.lighting7.promptbook.ScriptTextStore
 import uk.me.cormack.lighting7.testsupport.HeldExecutor
 import uk.me.cormack.lighting7.testsupport.RouteIntegrationTest
@@ -225,5 +232,64 @@ class McpPromptBookBookmarksTest : RouteIntegrationTest() {
         assertEquals(1, stored().size, "nothing was removed")
         assertTrue(call("mark_up_prompt_book", """{"replaceBookmarks":true,"bookmarks":[]}""").success, "an empty list still clears")
         assertEquals(0, stored().size)
+    }
+
+    @Test
+    fun `markers copies each bookmark into its stack once, and a second run names the markers already there`() {
+        book()
+        val (stackId, q1, q2) = transaction(state.database) {
+            val stack = DaoCueStack.new {
+                project = DaoProject[projectId]; name = "Main"; loop = false
+                type = CueStackType.STACK.name; sortOrder = 0
+            }
+            val entries = listOf("Q1", "Q2").map { name ->
+                val cue = DaoCue.new { project = DaoProject[projectId]; this.name = name }
+                DaoCueStackEntry.new { this.stack = stack; this.cue = cue; kind = CueStackEntryKind.CUE.name; ordinal = 0.0 }
+            }
+            writeEntryOrder(entries, fresh = entries)
+            Triple(stack.id.value, entries[0].id.value, entries[1].id.value)
+        }
+        val request = """{"anchors":[{"entryId":$q1,"at":{"pdfPage":1,"y":0.3}},{"entryId":$q2,"at":{"pdfPage":2,"y":0.4}}],""" +
+            """"bookmarks":[{"kind":"SCENE","title":"Scene 2","at":{"pdfPage":2,"y":0.1}},{"kind":"NUMBER","title":"Coda","at":{"pdfPage":3,"y":0.1}}],"markers":true}"""
+        val first = call("mark_up_prompt_book", request)
+        assertTrue(first.success, first.result)
+        val markers = first.json()["markers"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(listOf("Scene 2" to "added"), markers.map { it["title"]!!.jsonPrimitive.content to it["action"]!!.jsonPrimitive.content })
+        assertEquals(q2, markers.single()["beforeEntryId"]!!.jsonPrimitive.int)
+        assertEquals(listOf("Coda"), first.json()["markersSkipped"]!!.jsonArray.map { it.jsonObject["title"]!!.jsonPrimitive.content })
+
+        val second = call("mark_up_prompt_book", """{"markers":true}""")
+        assertTrue(second.success, second.result)
+        assertEquals("already there", second.json()["markers"]!!.jsonArray.single().jsonObject["action"]!!.jsonPrimitive.content)
+        assertEquals("Main", second.json()["markers"]!!.jsonArray.single().jsonObject["stack"]!!.jsonPrimitive.content)
+        val list = transaction(state.database) { entriesOf(DaoCueStack[stackId]).map { if (it.isMarker) "[${it.label}]" else it.displayName } }
+        assertEquals(listOf("Q1", "[Scene 2]", "Q2"), list)
+    }
+
+    @Test
+    fun `markers with only a removal places every bookmark left`() {
+        book()
+        val (stackId, q1) = transaction(state.database) {
+            val stack = DaoCueStack.new {
+                project = DaoProject[projectId]; name = "Main"; loop = false
+                type = CueStackType.STACK.name; sortOrder = 0
+            }
+            val cue = DaoCue.new { project = DaoProject[projectId]; name = "Q1" }
+            val entry = DaoCueStackEntry.new { this.stack = stack; this.cue = cue; kind = CueStackEntryKind.CUE.name; ordinal = 0.0 }
+            writeEntryOrder(listOf(entry), fresh = listOf(entry))
+            stack.id.value to entry.id.value
+        }
+        assertTrue(
+            call(
+                "mark_up_prompt_book",
+                """{"anchors":[{"entryId":$q1,"at":{"pdfPage":2,"y":0.4}}],""" +
+                    """"bookmarks":[{"kind":"SCENE","title":"Scene 2","at":{"pdfPage":2,"y":0.1}},{"kind":"NUMBER","title":"Coda","at":{"pdfPage":3,"y":0.1}}]}""",
+            ).success,
+        )
+        val removal = call("mark_up_prompt_book", """{"removeBookmarks":[{"kind":"NUMBER","title":"Coda"}],"markers":true}""")
+        assertTrue(removal.success, removal.result)
+        assertEquals(listOf("Scene 2"), removal.json()["markers"]!!.jsonArray.map { it.jsonObject["title"]!!.jsonPrimitive.content })
+        val list = transaction(state.database) { entriesOf(DaoCueStack[stackId]).map { if (it.isMarker) "[${it.label}]" else it.displayName } }
+        assertEquals(listOf("[Scene 2]", "Q1"), list)
     }
 }

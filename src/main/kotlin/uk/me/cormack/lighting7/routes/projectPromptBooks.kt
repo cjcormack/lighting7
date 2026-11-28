@@ -20,6 +20,7 @@ import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import uk.me.cormack.lighting7.models.*
 import uk.me.cormack.lighting7.history.historyLabel
+import uk.me.cormack.lighting7.promptbook.BookmarkMarkers
 import uk.me.cormack.lighting7.promptbook.BookmarkSections
 import uk.me.cormack.lighting7.promptbook.ScriptTextState
 import uk.me.cormack.lighting7.state.State
@@ -452,6 +453,55 @@ internal fun Route.routeApiRestProjectPromptBooks(state: State) {
         }
     }
 
+    // POST /{projectId}/prompt-book/bookmarks/{bookmarkId}/marker - *Add as stack marker* (prompt-book
+    // navigation plan D4): 201 with the marker added, 200 with the one already there, 409 with no cue after.
+    post<PromptBookBookmarkMarkerResource> { resource ->
+        val bookmarkId = resource.parent.bookmarkId
+        withCurrentProject(
+            state,
+            resource.parent.parent.parent.projectId,
+            "Cannot add stack markers - not current project",
+        ) { project ->
+            val request = call.receive<BookmarkMarkerRequest>()
+            val outcomes = when (val result = placeBookmarkMarkers(state, project, listOf(bookmarkId), request.stackId)) {
+                is RouteResult.Error -> return@withCurrentProject call.respond(result.status, ErrorResponse(result.message))
+                is RouteResult.Ok -> result.value
+            }
+            when (val outcome = outcomes.single()) {
+                is BookmarkMarkers.Placed ->
+                    call.respond(if (outcome.added) HttpStatusCode.Created else HttpStatusCode.OK, outcome.toDto())
+                is BookmarkMarkers.NoCueAfter ->
+                    call.respond(HttpStatusCode.Conflict, ErrorResponse(outcome.refusal()))
+            }
+        }
+    }
+
+    // POST /{projectId}/prompt-book/bookmarks/markers - *Add as stack marker* for several bookmarks in one
+    // write, as Contents does for a kind: each placed, found already there, or named as having no cue after.
+    post<PromptBookBookmarkMarkersResource> { resource ->
+        withCurrentProject(
+            state,
+            resource.parent.parent.projectId,
+            "Cannot add stack markers - not current project",
+        ) { project ->
+            val request = call.receive<BookmarkMarkersRequest>()
+            if (request.bookmarkIds.isEmpty()) {
+                return@withCurrentProject call.respond(HttpStatusCode.BadRequest, ErrorResponse("bookmarkIds is empty"))
+            }
+            val outcomes = when (val result = placeBookmarkMarkers(state, project, request.bookmarkIds.distinct(), request.stackId)) {
+                is RouteResult.Error -> return@withCurrentProject call.respond(result.status, ErrorResponse(result.message))
+                is RouteResult.Ok -> result.value
+            }
+            call.respond(
+                BookmarkMarkersResponse(
+                    markers = outcomes.filterIsInstance<BookmarkMarkers.Placed>().map { it.toDto() },
+                    noCueAfter = outcomes.filterIsInstance<BookmarkMarkers.NoCueAfter>()
+                        .map { BookmarkMarkerMissDto(it.bookmarkId, it.title, it.refusal()) },
+                ),
+            )
+        }
+    }
+
     // GET /{projectId}/prompt-book/text - The book's script as the desk read it (prompt-book
     // navigation plan D1), or why not yet: never waits for extraction, and asking starts it.
     get<PromptBookTextResource> { resource ->
@@ -594,6 +644,49 @@ private fun DaoPromptBook.toDetails(isCurrentProject: Boolean): PromptBookDetail
     )
 }
 
+/**
+ * [bookmarkIds]' stack markers in [project], in one transaction and one show-history entry; the stacks
+ * a marker joined are told and their holds restamped. Refused whole when a bookmark or the stack is not
+ * the book's.
+ */
+private fun placeBookmarkMarkers(
+    state: State,
+    project: DaoProject,
+    bookmarkIds: List<Int>,
+    stackId: Int?,
+): RouteResult<List<BookmarkMarkers.Outcome>> {
+    val result = transaction(state.database) {
+        val book = project.promptBook
+            ?: return@transaction RouteResult.Error(HttpStatusCode.NotFound, "Prompt book not found")
+        val byId = book.bookmarks.associateBy { it.id.value }
+        val bookmarks = bookmarkIds.map {
+            byId[it] ?: return@transaction RouteResult.Error(HttpStatusCode.NotFound, "Bookmark $it not found")
+        }
+        val placed = try {
+            BookmarkMarkers.place(book, bookmarks, stackId)
+        } catch (e: BookmarkMarkers.StackRefused) {
+            return@transaction RouteResult.Error(HttpStatusCode.BadRequest, e.message)
+        }
+        BookmarkMarkers.label(placed.outcomes)?.let(::historyLabel)
+        RouteResult.Ok(placed)
+    }
+    val placed = when (result) {
+        is RouteResult.Error -> return result
+        is RouteResult.Ok -> result.value
+    }
+    if (placed.positions.isNotEmpty()) {
+        state.show.cueStackManager.holds.restampEntries(placed.positions)
+        state.show.fixtures.cueStackListChanged()
+    }
+    return RouteResult.Ok(placed.outcomes)
+}
+
+private fun BookmarkMarkers.Placed.toDto() =
+    BookmarkMarkerDto(bookmarkId, title, added, stackId, stackName, markerEntryId, beforeEntryId)
+
+private fun BookmarkMarkers.NoCueAfter.refusal(): String =
+    "No cue is anchored after “$title”" + (stackName?.let { " in $it" } ?: "") + ", so there is nowhere to put its marker"
+
 /** [book]'s bookmarks in script order. Inside a transaction. */
 internal fun bookmarksOf(book: DaoPromptBook): List<PromptBookBookmarkDto> {
     val all = book.bookmarks.toList()
@@ -683,6 +776,12 @@ data class PromptBookBookmarksResource(val parent: ProjectPromptBookResource)
 @Resource("/{bookmarkId}")
 data class PromptBookBookmarkResource(val parent: PromptBookBookmarksResource, val bookmarkId: Int)
 
+@Resource("/marker")
+data class PromptBookBookmarkMarkerResource(val parent: PromptBookBookmarkResource)
+
+@Resource("/markers")
+data class PromptBookBookmarkMarkersResource(val parent: PromptBookBookmarksResource)
+
 @Resource("/text")
 data class PromptBookTextResource(val parent: ProjectPromptBookResource)
 
@@ -744,6 +843,40 @@ data class ReplaceBookmarksRequest(
     val bookmarks: List<BookmarkRequest>,
     /** Refuse the write (409) when the book has any bookmark: an import that must delete none. */
     val ifEmpty: Boolean = false,
+)
+
+@Serializable
+data class BookmarkMarkerRequest(
+    /** The stack to put the marker in; absent, the stack of the first cue anchored after the bookmark. */
+    val stackId: Int? = null,
+)
+
+@Serializable
+data class BookmarkMarkersRequest(
+    val bookmarkIds: List<Int>,
+    val stackId: Int? = null,
+)
+
+/** A bookmark's stack marker: [added] now, or already directly before [beforeEntryId]. */
+@Serializable
+data class BookmarkMarkerDto(
+    val bookmarkId: Int,
+    val title: String,
+    val added: Boolean,
+    val stackId: Int,
+    val stackName: String,
+    val markerEntryId: Int,
+    val beforeEntryId: Int,
+)
+
+@Serializable
+data class BookmarkMarkerMissDto(val bookmarkId: Int, val title: String, val message: String)
+
+@Serializable
+data class BookmarkMarkersResponse(
+    val markers: List<BookmarkMarkerDto>,
+    /** The bookmarks with no cue anchored after them, which have no marker. */
+    val noCueAfter: List<BookmarkMarkerMissDto>,
 )
 
 @Serializable

@@ -262,6 +262,22 @@ describe('ScriptViewer render window', () => {
     expect(mounted().sort((a, b) => a - b)).toEqual([40, 41])
   })
 
+  it('a strip drag lands far down the book at once, mounting none of the pages between', async () => {
+    const { createRef } = await import('react')
+    const ref = createRef<import('./ScriptViewer').ScriptViewerHandle>()
+    const { sheets, mounted } = await renderViewer({ ref } as Partial<ViewerProps>)
+    const scroller = sheets()[0].closest<HTMLElement>('.overflow-y-auto')!
+    const scrollTo = vi.fn()
+    scroller.scrollTo = scrollTo as unknown as typeof scroller.scrollTo
+    Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: 800 })
+    Object.defineProperty(sheets()[70], 'offsetTop', { configurable: true, value: 70_000 })
+    Object.defineProperty(sheets()[70], 'clientHeight', { configurable: true, value: 1000 })
+
+    act(() => ref.current!.centreOnPlace({ page: 70, y: 0.5 }, true))
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 70_000 + 500 - 400, behavior: 'instant' })
+    expect(mounted()).toEqual([])
+  })
+
   it('never hands a page that mounts for the first time to the route\'s Suspense boundary', async () => {
     // The reported bug: scroll well away, click a cue far ahead, and the book is back at page one.
     // react-pdf 11 loads a page through Suspense by default, and the nearest boundary above this

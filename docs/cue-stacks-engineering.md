@@ -100,7 +100,10 @@ the number on the lower uuid and make the other auto, and the sync result names 
 
 - **CUE** — places one cue. Participates in advance, go-to and standby.
 - **MARKER** — an inert, labelled section divider with no cue behind it (cue model plan D12): made,
-  renamed and removed through `/{stackId}/markers`, never through `/cues`. Invisible to `advance`;
+  renamed and removed through `/{stackId}/markers`, never through `/cues`. A Prompt Book bookmark's
+  *Add as stack marker* (`POST …/prompt-book/bookmarks/{id}/marker`, `…/bookmarks/markers`, and
+  `mark_up_prompt_book`'s `markers`) also adds one, before the first cue anchored after the bookmark
+  (`docs/prompt-book-engineering.md` §"Bookmarks and stack markers"). Invisible to `advance`;
   `go-to` and `standby` naming one are HTTP 400. Not moved by `sort-by-cue-number`. A row's kind
   reaches the wire as `cueType` (`STANDARD` | `MARKER`), the REST vocabulary — the v32 archive says
   `kind` on the entry record, and only a pre-v32 archive's cue file says `cueType`.

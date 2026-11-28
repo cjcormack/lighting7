@@ -13,6 +13,8 @@ import type {
   ScriptTextResponse,
   BookmarkDto,
   BookmarkRequest,
+  BookmarkMarkerDto,
+  BookmarkMarkersResponse,
 } from '../api/promptBooksApi'
 export type {
   BookmarkDto,
@@ -256,6 +258,26 @@ export const promptBooksApi = restApi.injectEndpoints({
       }),
       invalidatesTags: ['PromptBook'],
     }),
+
+    /** *Add as stack marker* for one bookmark (D4); 409 when no cue is anchored after it. */
+    addBookmarkMarker: build.mutation<BookmarkMarkerDto, { projectId: number; bookmarkId: number; stackId?: number }>({
+      query: ({ projectId, bookmarkId, stackId }) => ({
+        url: `projects/${projectId}/prompt-book/bookmarks/${bookmarkId}/marker`,
+        method: 'POST',
+        body: stackId == null ? {} : { stackId },
+      }),
+      invalidatesTags: (_result, _error, { projectId }) => [{ type: 'CueStackList', id: projectId }, 'CueStackList'],
+    }),
+
+    /** *Add as stack marker* for several bookmarks in one write, as Contents does for a kind. */
+    addBookmarkMarkers: build.mutation<BookmarkMarkersResponse, { projectId: number; bookmarkIds: number[] }>({
+      query: ({ projectId, bookmarkIds }) => ({
+        url: `projects/${projectId}/prompt-book/bookmarks/markers`,
+        method: 'POST',
+        body: { bookmarkIds },
+      }),
+      invalidatesTags: (_result, _error, { projectId }) => [{ type: 'CueStackList', id: projectId }, 'CueStackList'],
+    }),
   }),
   overrideExisting: false,
 })
@@ -275,4 +297,6 @@ export const {
   useUpdateBookmarkMutation,
   useDeleteBookmarkMutation,
   useReplaceBookmarksMutation,
+  useAddBookmarkMarkerMutation,
+  useAddBookmarkMarkersMutation,
 } = promptBooksApi
