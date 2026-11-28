@@ -449,6 +449,50 @@ class PaletteResolverTest {
     }
 
     @Test
+    fun `a centre value's fraction of a step lands on the fine channels`() {
+        val r = PaletteResolver.resolve(mover(), "position", PaletteIntent.Position(12.25, -3.5), media = null)
+        // The coarse value a writer of coarse alone takes is today's rounding.
+        assertEquals(CueAssignmentResolver.AttributeValue.Position(140u, 125u), r.value)
+        val fine = assertNotNull(r.fine)
+        assertEquals(CueAssignmentResolver.AttributeValue.Position(140u, 124u), fine.position)
+        assertEquals(CueAssignmentResolver.AttributeValue.Slider(64u), fine.fineFor("panFine"))
+        assertEquals(CueAssignmentResolver.AttributeValue.Slider(128u), fine.fineFor("tiltFine"))
+        assertEquals(listOf("position", "panFine", "tiltFine"), r.writes().map { it.first })
+    }
+
+    @Test
+    fun `a whole centre value writes its old coarse bytes and fine 0`() {
+        for (pan in listOf(-128.0, -1.0, 0.0, 64.0, 127.0)) {
+            val r = PaletteResolver.resolve(mover(), "position", PaletteIntent.Position(pan, -pan - 1), media = null)
+            val fine = assertNotNull(r.fine)
+            assertEquals(r.value, fine.position, "pan $pan")
+            assertEquals(listOf(0, 0), fine.fines.map { it.second.value.toInt() }, "pan $pan")
+        }
+    }
+
+    @Test
+    fun `a degree intent writes coarse alone, as it always did`() {
+        val r = PaletteResolver.resolve(mover(), "position", PaletteIntent.Position(100.0, 33.3, PositionUnit.DEGREES), media = null)
+        assertNull(r.fine)
+        assertEquals(listOf("position"), r.writes().map { it.first })
+    }
+
+    @Test
+    fun `centreIntentOf with fine bytes lands back on the same 16-bit value through a stored pos`() {
+        for (coarse in listOf(0, 1, 127, 128, 254, 255)) {
+            for (fine in 0..255) {
+                val bytes = CueAssignmentResolver.AttributeValue.Position(coarse.toUByte(), (255 - coarse).toUByte())
+                val intent = assertNotNull(PaletteResolver.centreIntentOf(mover(), bytes, fine.toUByte(), (255 - fine).toUByte()))
+                val stored = assertIs<PaletteIntent.Position>(parsePaletteIntent(intent.serialize()))
+                val landed = assertNotNull(PaletteResolver.resolve(mover(), "position", stored, media = null).fine, intent.serialize())
+                assertEquals(bytes, landed.position, intent.serialize())
+                assertEquals(fine, landed.fineFor("panFine")?.value?.toInt(), intent.serialize())
+                assertEquals(255 - fine, landed.fineFor("tiltFine")?.value?.toInt(), intent.serialize())
+            }
+        }
+    }
+
+    @Test
     fun `degrees resolve through each head's own annotated range`() {
         // Stored `deg:` rows keep resolving as angles (venue-visit plan P3). The mover's pan is
         // 0–540° and its tilt 0–270°, so the same degrees land on *different* DMX values per axis.

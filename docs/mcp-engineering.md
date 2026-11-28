@@ -399,6 +399,18 @@ the specials on DSC": a model reading a plot knows where a region or a mark is i
 `get_patch`) and has no way to turn that into DMX itself. Heads it cannot aim come back by name
 (`docs/fixtures-engineering.md` §"Aiming a head at a point").
 
+A head usually reaches a point by two tilt families, and pan repeats every 360°, so the solver chooses
+(moving-head-fx D9). By default each head takes the solution nearest each axis's zero, so neighbours
+can choose differently. `near` chooses instead: `"current"`, nearest where the head points now (both
+of the tool's passes read Local first, so the dry pass and the write agree), or `{panDeg, tiltDeg}`
+in travel degrees for every head. `tiltSide` (`positive`, `negative`, `either`) keeps only the
+solutions with tilt on that side of its zero before `near` scores them, which puts a row of heads in
+one family; a head with none on that side is skipped by name. Each aimed head answers its `panFine`
+and `tiltFine` beside the coarse `position`, and `dryRun` adds `solutions`: every pan and tilt in
+reach per head, degrees to a hundredth, with its literal, its fine bytes and `chosen`. `saveAsPalette`
+writes each head's fine as a fraction of a step (`pos:-0.5,12.371`), which a press lands back on the
+same 16-bit value (`docs/lighting-composition-model.md` §"Palettes store intent").
+
 Its `focus: true` (fixture-optics plan session 1) also focuses each aimed head on the aim point — the
 same `focusIntoProgrammer` as `POST …/programmer/focus`, the Stage view's *Focus here*: each head's
 FOCUS channel solved for its distance from its lens through its declared range, written beside the

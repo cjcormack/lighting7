@@ -12,6 +12,7 @@ import uk.me.cormack.lighting7.fixture.Fixture
 import uk.me.cormack.lighting7.fixture.GroupableFixture
 import uk.me.cormack.lighting7.fx.buildCombinedCueLayerRows
 import uk.me.cormack.lighting7.fx.buildCueApplyDataForCues
+import uk.me.cormack.lighting7.fx.PaletteReferences
 import uk.me.cormack.lighting7.fx.canonicalAttributeName
 import uk.me.cormack.lighting7.history.historyLabel
 import uk.me.cormack.lighting7.models.DaoCue
@@ -46,7 +47,8 @@ internal data class HardenCount(val hardened: Int, val kept: Int)
 /**
  * The literal rows [target]'s reference to [paletteUuid] on [attribute] hardens into. [ownKeys] is
  * every `(head key, attribute)` the owner holds a non-group row for, which a group row's split
- * leaves alone.
+ * leaves alone; [referenced] is the palette each of the owner's `(target key, attribute)` rows
+ * references, so a position keeps the coarse bytes its fine rows sit under.
  */
 internal fun hardenedRows(
     state: State,
@@ -55,17 +57,20 @@ internal fun hardenedRows(
     attribute: String,
     paletteUuid: UUID,
     ownKeys: Set<Pair<String, String>>,
+    referenced: Map<Pair<String, String>, UUID> = emptyMap(),
 ): Hardening {
     val fixtures = state.show.fixtures
     val references = state.show.paletteReferences
-    fun on(head: GroupableFixture) = references.resolve(head, attribute, paletteUuid).let { r -> r.value?.let { r.attribute to it.serialize() } }
+    fun PaletteReferences.Resolved.landedOn(head: GroupableFixture) =
+        landed(PaletteReferences.fineReferenced(head, paletteUuid) { referenced[(elementKey ?: target.key) to it] })
+    fun on(head: GroupableFixture) = references.resolve(head, attribute, paletteUuid).let { r -> r.landedOn(head)?.let { r.attribute to it.serialize() } }
     return when (target) {
         is TargetRef.Fixture -> {
             val head = runCatching { fixtures.untypedGroupableFixture(elementKey ?: target.key) }.getOrNull()
                 ?: return Hardening(emptyList(), complete = false)
             // A parent that takes nothing of the palette resolved it on its cells: one row per cell.
             val landed = references.resolveFanned(head, attribute, paletteUuid).mapNotNull { (on, resolved) ->
-                val literal = resolved.value?.serialize() ?: return@mapNotNull null
+                val literal = resolved.landedOn(on)?.serialize() ?: return@mapNotNull null
                 HardenedRow(target, if (on === head) elementKey else on.targetKey, resolved.attribute, literal)
             }
             if (landed.isEmpty()) return Hardening(emptyList(), complete = false)
@@ -102,13 +107,14 @@ internal fun hardenCueRows(
 ): HardenCount {
     val rows = cue.attributeAssignments.toList()
     val ownKeys = rows.filter { it.targetType == TargetRef.Fixture.TYPE }.mapTo(HashSet()) { it.targetKey to canonicalAttributeName(it.attribute) }
+    val referenced = rows.mapNotNull { r -> r.paletteUuid?.let { (r.targetKey to canonicalAttributeName(r.attribute)) to it } }.toMap()
     var hardened = 0
     var kept = 0
     for (row in rows.sortedBy { it.sortOrder }) {
         val paletteUuid = row.paletteUuid ?: continue
         if (onlyPalette != null && paletteUuid != onlyPalette) continue
         if (rowUuids != null && row.uuid !in rowUuids) continue
-        val hardening = hardenedRows(state, row.target, null, row.attribute, paletteUuid, ownKeys)
+        val hardening = hardenedRows(state, row.target, null, row.attribute, paletteUuid, ownKeys, referenced)
         if (!hardening.complete && onlyPalette == null) { kept++; continue }
         val replacements = hardening.rows
         val fade = row.fadeDuration
@@ -143,6 +149,7 @@ internal fun hardenLookRows(state: State, look: DaoLook, rowUuids: Set<UUID>? = 
     val rows = look.rows.toList()
     val ownKeys = rows.filter { it.targetType == TargetRef.Fixture.TYPE }
         .mapTo(HashSet()) { (it.elementKey ?: it.targetKey) to canonicalAttributeName(it.attribute) }
+    val referenced = rows.mapNotNull { r -> r.paletteUuid?.let { ((r.elementKey ?: r.targetKey) to canonicalAttributeName(r.attribute)) to it } }.toMap()
     var hardened = 0
     var kept = 0
     for (row in rows.sortedBy { it.sortOrder }) {
@@ -150,7 +157,7 @@ internal fun hardenLookRows(state: State, look: DaoLook, rowUuids: Set<UUID>? = 
         if (onlyPalette != null && paletteUuid != onlyPalette) continue
         if (rowUuids != null && row.uuid !in rowUuids) continue
         val target = row.target ?: continue
-        val hardening = hardenedRows(state, target, row.elementKey, row.attribute, paletteUuid, ownKeys)
+        val hardening = hardenedRows(state, target, row.elementKey, row.attribute, paletteUuid, ownKeys, referenced)
         if (!hardening.complete && onlyPalette == null) { kept++; continue }
         val replacements = hardening.rows
         val fade = row.fadeDuration

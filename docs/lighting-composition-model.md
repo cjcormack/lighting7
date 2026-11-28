@@ -645,7 +645,29 @@ it still resolves as angles through each head's annotated range — there are no
 resolver takes both units (P3), and only an edit makes an old row `pos:`. Record into a palette and
 `aim_fixtures`' `saveAsPalette` write `pos:` (`PaletteResolver.centreIntentOf`, the exact inverse),
 so recording no longer needs a degree annotation, and heads at the same bytes whose degree ranges
-differ now agree and record one generic row. `fx/PaletteIntent.kt` owns the grammar; `fx/PaletteResolver.kt` is the **single** implementation that turns one into
+differ now agree and record one generic row.
+
+**A `pos:` may carry a fraction of a step** (moving-head-fx D8), to three places (`pos:12.25,-3.5`;
+0.001 is finer than a fine step's 1/256), clamped to `-128..127.996`. On a head with fine pan or tilt
+the resolver lands it to the nearest fine step, the axis's 16-bit value split into coarse and fine
+(`Resolution.fine`); `Resolution.value` keeps the coarse bytes rounded as before, for a writer that
+writes no fine, so a whole `pos:` lands its old coarse bytes and fine 0. Every writer of a palette
+writes the fine: a press writes a reference on each fine property beside `position`
+(`PaletteReferencePress`, which `PaletteReferences.resolveOn` answers from the palette's position
+row), *Apply as values* writes the fine literals, and the cook adds fine contributions beside the
+layer's position. A position reference held beside the same palette's fine references on its head
+(the programmer's, or a cue or Look row recorded from it) lands the split's coarse bytes
+(`Resolved.landed`); one held alone lands the rounded ones. A `deg:` intent writes coarse only, as it
+always did. `aim_fixtures`' `saveAsPalette` and Record into a palette pass each head's fine bytes to
+`centreIntentOf`, so pressing the palette lands the recorded 16-bit value exactly. The client's palette
+editor sets whole steps and keeps the fraction of an axis it did not move.
+
+**A head's position and its fine compose as one value.** A layer's position and fine rows on a head
+are taken together over what is beneath, one 16-bit value per axis (`CueComposer.composeAim`): a
+position is an ordered override under every blend mode, a partial amount crosses coarse and fine as
+one, and a position written without its fine — a coarse Look row, a `deg:` palette, a cue's local row —
+is whole steps, the fine beneath it going to 0. The programmer keeps the same rule: a position written
+without its fine writes the owner's fine beneath to 0 (`ProgrammerWriter`). `fx/PaletteIntent.kt` owns the grammar; `fx/PaletteResolver.kt` is the **single** implementation that turns one into
 channels, and it is asked by all three consumers — `CueComposer.applyLayer` at cook,
 `POST /palettes/{id}/apply` for *Apply as values*, and `POST /palettes/resolve` for the editor's
 resolves-to panel. Two of those exist server-side *because* it must be one implementation: an editor

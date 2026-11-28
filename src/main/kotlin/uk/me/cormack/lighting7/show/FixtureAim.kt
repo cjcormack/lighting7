@@ -37,6 +37,9 @@ sealed interface AimSolution {
 
     /** The point is where the fixture is — there is no direction to aim in. */
     data object AtFixture : AimSolution
+
+    /** The point is in reach, but only with the tilt on the other side of its zero than [side]. */
+    data class NotOnSide(val side: TiltSide) : AimSolution
 }
 
 /**
@@ -65,7 +68,8 @@ sealed interface AimSolution {
  *
  * [near] scores the candidates against a signed pan and tilt instead of the zero, and is where pan
  * is left straight along the axis: [jogAim] passes where the head already is, so a head moved a
- * little at a time never jumps to the other family half a turn away.
+ * little at a time never jumps to the other family half a turn away. [tiltSide] keeps only the
+ * candidates whose tilt is on one side of its zero, before [near] chooses among them.
  *
  * Aimed from the fixture's placement point. The drawn head pivots a few centimetres from it along
  * the body axis, so the drawn beam passes that close to the point rather than exactly through it;
@@ -80,13 +84,40 @@ fun aimAt(
     tilt: AimAxis,
     baseRollDeg: Double? = null,
     near: SignedAim? = null,
-): AimSolution {
+    tiltSide: TiltSide = TiltSide.EITHER,
+): AimSolution = aimSolutions(from, baseYawDeg, basePitchDeg, target, pan, tilt, baseRollDeg, near, tiltSide).solution
+
+/**
+ * [aimAt]'s answer and every candidate it chose from: each pan and tilt inside both axes' travel on
+ * [tiltSide], in travel degrees, nearest [near] (or each axis's zero) first, so the chosen one is
+ * [reachable]'s first.
+ */
+data class AimSolutions(val solution: AimSolution, val reachable: List<AimSolution.Aimed>)
+
+/**
+ * Which side of its zero a head's tilt may take — the two families [aimAt] chooses between, filtered
+ * before `near` scores them. A tilt of exactly 0 is on both sides.
+ */
+enum class TiltSide { POSITIVE, NEGATIVE, EITHER }
+
+/** [aimAt], answering every reachable candidate as well as the chosen one. */
+fun aimSolutions(
+    from: StagePoint,
+    baseYawDeg: Double?,
+    basePitchDeg: Double?,
+    target: StagePoint,
+    pan: AimAxis,
+    tilt: AimAxis,
+    baseRollDeg: Double? = null,
+    near: SignedAim? = null,
+    tiltSide: TiltSide = TiltSide.EITHER,
+): AimSolutions {
     // The direction in three.js space: (x, z, −y).
     var dx = target.x - from.x
     var dy = target.z - from.z
     var dz = -(target.y - from.y)
     val length = sqrt(dx * dx + dy * dy + dz * dz)
-    if (length < MIN_AIM_DISTANCE_M) return AimSolution.AtFixture
+    if (length < MIN_AIM_DISTANCE_M) return AimSolutions(AimSolution.AtFixture, emptyList())
     dx /= length; dy /= length; dz /= length
 
     // Into the body's frame: Rz(−roll) · Rx(−pitch) · Ry(−yaw).
@@ -119,16 +150,32 @@ fun aimAt(
             for (turns in -PAN_TURNS..PAN_TURNS) add(Candidate(p0 + 360.0 * turns, t))
         }
     }
-    val reachable = candidates.filter { it.excess <= RANGE_EPSILON_DEG }
-    val best = reachable.minByOrNull { it.cost }
-        ?: return candidates.minBy { it.excess }.let {
-            AimSolution.OutOfReach(it.panSigned + pan.zeroDeg - pan.centreDeg, it.tiltSigned + tilt.zeroDeg - tilt.centreDeg)
+    val inTravel = candidates.filter { it.excess <= RANGE_EPSILON_DEG }
+    val reachable = inTravel.filter {
+        when (tiltSide) {
+            TiltSide.EITHER -> true
+            TiltSide.POSITIVE -> it.tiltSigned >= -RANGE_EPSILON_DEG
+            TiltSide.NEGATIVE -> it.tiltSigned <= RANGE_EPSILON_DEG
         }
+    }
+    if (reachable.isEmpty()) {
+        if (inTravel.isNotEmpty()) return AimSolutions(AimSolution.NotOnSide(tiltSide), emptyList())
+        val nearest = candidates.minBy { it.excess }
+        return AimSolutions(
+            AimSolution.OutOfReach(nearest.panSigned + pan.zeroDeg - pan.centreDeg, nearest.tiltSigned + tilt.zeroDeg - tilt.centreDeg),
+            emptyList(),
+        )
+    }
 
-    return AimSolution.Aimed(
-        panDeg = (pan.zeroDeg + best.panSigned).coerceIn(minOf(pan.degMin, pan.degMax), maxOf(pan.degMin, pan.degMax)),
-        tiltDeg = (tilt.zeroDeg + best.tiltSigned).coerceIn(minOf(tilt.degMin, tilt.degMax), maxOf(tilt.degMin, tilt.degMax)),
+    fun Candidate.aimed() = AimSolution.Aimed(
+        panDeg = (pan.zeroDeg + panSigned).coerceIn(minOf(pan.degMin, pan.degMax), maxOf(pan.degMin, pan.degMax)),
+        tiltDeg = (tilt.zeroDeg + tiltSigned).coerceIn(minOf(tilt.degMin, tilt.degMax), maxOf(tilt.degMin, tilt.degMax)),
     )
+    // Straight along the body axis both families are the same aim.
+    val ranked = reachable.sortedBy { it.cost }.map { it.aimed() }.distinctBy {
+        Math.round(it.panDeg / RANGE_EPSILON_DEG) to Math.round(it.tiltDeg / RANGE_EPSILON_DEG)
+    }
+    return AimSolutions(ranked.first(), ranked)
 }
 
 /** A pan and tilt as signed degrees about each axis's [AimAxis.zeroDeg]. */

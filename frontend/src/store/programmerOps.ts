@@ -505,8 +505,15 @@ export interface AimRequest {
   planeZ?: number
   /** `JOG`: where each head starts — the desk's own `base` sent back, or the row being edited. */
   base?: AimBase[]
-  /** `JOG`: the previous step's answer, so each head's solve stays on the side it is on. */
-  near?: AimNear[]
+  /**
+   * Which of each head's solutions to take. `JOG`: the previous step's answer, so each head's solve
+   * stays on the side it is on. A point aim also takes `'zero'` (absent: nearest each axis's centre),
+   * `'current'` (nearest where the head points now) or one pan and tilt in travel degrees for every
+   * head. The client sends none of the point forms.
+   */
+  near?: AimNear[] | 'zero' | 'current' | { panDeg: number; tiltDeg: number }
+  /** A point aim: the side of its zero each head's tilt may take; absent is either. Unsent. */
+  tiltSide?: 'POSITIVE' | 'NEGATIVE' | 'EITHER'
   /** `JOG`: the groups the heads were picked from, so each head writes with its group as its source. */
   groups?: string[]
   /**
@@ -539,12 +546,24 @@ export interface AimWrite {
   tiltDeg: number
 }
 
+/** One solution a point aim could have taken for a head: travel degrees to a hundredth. */
+export interface AimCandidate {
+  panDeg: number
+  tiltDeg: number
+  position: string
+  panFine?: number | null
+  tiltFine?: number | null
+  chosen?: boolean
+}
+
 /** What the desk aimed and what it could not, by name. Lists are omitted when empty. */
 export interface AimResponse {
   written?: AimWrite[]
   skipped?: SpreadSkip[]
   /** `JOG`: where each head started — the gesture's anchor, sent back with the next request. */
   base?: AimBase[]
+  /** A point aim: every solution in reach for each aimed head, the chosen one first. */
+  solutions?: { target: CueTarget; solutions: AimCandidate[] }[]
 }
 
 /**

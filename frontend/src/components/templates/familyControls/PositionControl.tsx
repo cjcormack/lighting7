@@ -36,8 +36,11 @@ export function PositionControl({
   // its commit, a typed axis when its field is left, a tap at once.
   const recent = useRecordRecent(RECENT_POSITION, projectId)
   const slideEnd = useSlideEnd(recent.slideEnd)
-  const set = (next: { pan: number; tilt: number }) => {
-    const pair = { pan: clampCentre(next.pan), tilt: clampCentre(next.tilt) }
+  // The controls set whole steps; the axis not moved keeps a stored fraction of one (an aim saved
+  // as a palette). Only a keystroke or a slide commits, so the moved axis is always the step set.
+  const kept = current?.unit === 'centre' ? { pan: current.pan, tilt: current.tilt } : { pan, tilt }
+  const set = (axis: 'pan' | 'tilt', next: number) => {
+    const pair = { ...kept, [axis]: clampCentre(next) }
     onChange({ kind: 'position', ...pair, unit: 'centre' })
     recent.stage(serializeRecentPosition(pair.pan, pair.tilt))
   }
@@ -74,7 +77,7 @@ export function PositionControl({
                   min={CENTRE_MIN}
                   max={CENTRE_MAX}
                   fieldClassName="w-16"
-                  onCommit={(next) => set({ pan, tilt, [axis]: next })}
+                  onCommit={(next) => set(axis, next)}
                   onDraft={(raw) => raw === null && recent.flush()}
                 />
               )}
@@ -85,7 +88,7 @@ export function PositionControl({
               max={CENTRE_MAX}
               step={1}
               value={[shown]}
-              onValueChange={([next]) => next !== undefined && set({ pan, tilt, [axis]: next })}
+              onValueChange={([next]) => next !== undefined && set(axis, next)}
               {...slideEnd}
             />
           </div>

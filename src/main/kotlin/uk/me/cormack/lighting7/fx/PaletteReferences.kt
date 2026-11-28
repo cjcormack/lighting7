@@ -43,7 +43,20 @@ class PaletteReferences(
         val attribute: String,
         /** Why the palette does not resolve here now, or null when it does. */
         val unresolved: String? = null,
-    )
+        /**
+         * A position's 16-bit split, when the head has fine channels; each fine property resolves to
+         * its byte here. [value] keeps the rounded coarse bytes, for a holder that writes no fine.
+         */
+        val fine: PaletteResolver.Fine? = null,
+    ) {
+        /**
+         * [value] as a holder lands it: beside the same palette's reference on the head's fine pan or
+         * tilt ([fineReferenced]), a position takes the split's coarse bytes, which those fine bytes
+         * sit under (D8).
+         */
+        fun landed(fineReferenced: Boolean): CueAssignmentResolver.AttributeValue? =
+            if (fineReferenced) fine?.position ?: value else value
+    }
 
     private data class LastKey(val palette: UUID, val head: String, val attribute: String)
 
@@ -95,6 +108,13 @@ class PaletteReferences(
         /** The uuid [value] references, or null when it is a literal (or a malformed reference). */
         fun uuidOf(value: String): UUID? = parsePaletteColourRefUuid(value)
 
+        /**
+         * Whether [head]'s holder references [paletteUuid] on a fine pan or tilt of the head too, as
+         * [holds] answers the uuid a property's reference names — see [Resolved.landed].
+         */
+        fun fineReferenced(head: GroupableFixture, paletteUuid: UUID, holds: (attribute: String) -> UUID?): Boolean =
+            PositionFine.namesOf(head).any { holds(it) == paletteUuid }
+
         /** Whether [value] is spelled as a reference at all, well formed or not. */
         fun isReference(value: String): Boolean = isPaletteColourRef(value)
 
@@ -112,6 +132,14 @@ class PaletteReferences(
             snapshot: PaletteSnapshot?,
         ): Resolved {
             val canonical = canonicalAttributeName(attribute)
+            // A head's fine pan or tilt takes its byte from the palette's position row (D8).
+            if (PositionFine.isFine(head, canonical)) {
+                val position = resolveOn(fixtures, head, PaletteAttribute.POSITION.attribute, snapshot)
+                if (position.value == null) return Resolved(null, canonical, position.unresolved)
+                val fine = position.fine?.fineFor(canonical)
+                    ?: return Resolved(null, canonical, "'${snapshot?.name}' sets no fine $canonical for ${head.targetKey}")
+                return Resolved(fine, canonical)
+            }
             fun unresolved(reason: String) = Resolved(null, canonical, reason)
             if (snapshot == null) return unresolved("names no palette")
             if (snapshot.effect != null) return unresolved("'${snapshot.name}' is an FX palette")
@@ -150,7 +178,7 @@ class PaletteReferences(
             }
             val value = chosen.resolution.value
                 ?: return unresolved("${head.targetKey} cannot take '${snapshot.name}' (${chosen.resolution.note.reason()})")
-            return Resolved(value, canonicalAttributeName(chosen.resolution.attribute))
+            return Resolved(value, canonicalAttributeName(chosen.resolution.attribute), fine = chosen.resolution.fine)
         }
 
         /** Whether a per-fixture row lands on [head]: its own, its group's, or its parent's fanned onto it. */

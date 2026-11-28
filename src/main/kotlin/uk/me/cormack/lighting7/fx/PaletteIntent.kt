@@ -1,5 +1,7 @@
 package uk.me.cormack.lighting7.fx
 
+import java.math.BigDecimal
+import java.math.RoundingMode
 import kotlin.math.roundToInt
 
 /**
@@ -57,7 +59,7 @@ enum class WhitePolicy {
  * | [Colour] | `#FF9D4A;policy=extract` | colour |
  * | [Level] | `dmx:180` | colour — the bundled white / amber / UV emitters |
  * | [Percent] | `pct:75` | intensity (dimmer *and* strobe), and the continuous beam roles |
- * | [Position] | `pos:-12,30` | position — centre-relative coarse DMX, `-128..127`, 0 at DMX 128 |
+ * | [Position] | `pos:-12,30.25` | position — centre-relative DMX, `-128..127.996`, 0 at DMX 128, to three places |
  * | [Position] (stored only) | `deg:45.0,12.5` | position — travel **degrees**, the unit before `pos:` |
  * | [Switch] | `on` / `off` | prism |
  *
@@ -123,9 +125,10 @@ sealed interface PaletteIntent {
     /**
      * Pan and tilt, in one of two units (venue-visit plan D3, P3).
      *
-     * [PositionUnit.CENTRE] — `pos:` — is what every write makes: centre-relative coarse DMX,
+     * [PositionUnit.CENTRE] — `pos:` — is what every write makes: centre-relative DMX,
      * `-128..127` with 0 at DMX 128, so a generic palette means the same *fraction of travel* on
-     * every head, annotated or not. [PositionUnit.DEGREES] — `deg:` — is the unit palettes were
+     * every head, annotated or not. A value may carry a fraction of a coarse step to three places,
+     * which a head with fine channels lands to the nearest fine step (D8). [PositionUnit.DEGREES] — `deg:` — is the unit palettes were
      * stored in before it: travel degrees through each head's own annotated range. It keeps
      * resolving as angles, because there are no migrations; nothing new writes it.
      */
@@ -135,7 +138,7 @@ sealed interface PaletteIntent {
         val unit: PositionUnit = PositionUnit.CENTRE,
     ) : PaletteIntent {
         override fun serialize(): String = when (unit) {
-            PositionUnit.CENTRE -> "pos:${centreStep(pan)},${centreStep(tilt)}"
+            PositionUnit.CENTRE -> "pos:${centreNumber(pan)},${centreNumber(tilt)}"
             PositionUnit.DEGREES -> "deg:${trimNumber(pan)},${trimNumber(tilt)}"
         }
     }
@@ -161,9 +164,8 @@ sealed interface PaletteIntent {
 /**
  * The unit a [PaletteIntent.Position] is in.
  *
- * [CENTRE] is whole coarse DMX steps about the centre of travel — the fine channel is not part of
- * the scale and is left to its own writes (aim, a raw channel). [DEGREES] is the stored-only legacy
- * unit; see [PaletteIntent.Position].
+ * [CENTRE] is coarse DMX steps about the centre of travel, a fraction of one landing on the fine
+ * channel where the head has one. [DEGREES] is the stored-only legacy unit; see [PaletteIntent.Position].
  */
 enum class PositionUnit { CENTRE, DEGREES }
 
@@ -174,6 +176,22 @@ const val POSITION_CENTRE_MAX = 127
 /** A centre-relative value as the whole coarse step it stands for, clamped to the scale. */
 fun centreStep(value: Double): Int =
     value.roundToInt().coerceIn(POSITION_CENTRE_MIN, POSITION_CENTRE_MAX)
+
+/** The places a stored `pos:` keeps: 0.001 is finer than a fine step's 1/256. */
+const val POSITION_CENTRE_PLACES = 3
+
+/** The scale's top with a fraction: DMX 255 with its fine channel at 255, to [POSITION_CENTRE_PLACES]. */
+const val POSITION_CENTRE_TOP = 127.996
+
+/** A centre-relative value clamped to the scale and rounded to [POSITION_CENTRE_PLACES]. */
+fun centreExact(value: Double): Double =
+    BigDecimal.valueOf(value.coerceIn(POSITION_CENTRE_MIN.toDouble(), POSITION_CENTRE_TOP))
+        .setScale(POSITION_CENTRE_PLACES, RoundingMode.HALF_UP).toDouble()
+
+/** [centreExact] as stored: `12`, `12.25`, `-3.5` — trailing zeros dropped. */
+private fun centreNumber(value: Double): String =
+    BigDecimal.valueOf(centreExact(value)).setScale(POSITION_CENTRE_PLACES, RoundingMode.HALF_UP).stripTrailingZeros()
+        .let { if (it.signum() == 0) "0" else it.toPlainString() }
 
 private const val PERCENT_PREFIX = "pct:"
 private const val CENTRE_PREFIX = "pos:"
@@ -226,11 +244,7 @@ fun parsePaletteIntent(raw: String): PaletteIntent? {
     }
     if (lower.startsWith(CENTRE_PREFIX)) {
         val (pan, tilt) = parseAxes(lower.removePrefix(CENTRE_PREFIX)) ?: return null
-        return PaletteIntent.Position(
-            centreStep(pan).toDouble(),
-            centreStep(tilt).toDouble(),
-            PositionUnit.CENTRE,
-        )
+        return PaletteIntent.Position(centreExact(pan), centreExact(tilt), PositionUnit.CENTRE)
     }
     if (lower.startsWith(DEGREES_PREFIX)) {
         val (pan, tilt) = parseAxes(lower.removePrefix(DEGREES_PREFIX)) ?: return null

@@ -131,6 +131,76 @@ class CueComposerPaletteLayerTest {
     }
 
     @Test
+    fun `a position template's fraction of a step lands on a head's fine channels`() {
+        val focus = template("Focus", genericRow("position", "pos:12.25,-3.5"))
+        val rows = cook(
+            mixedRig(),
+            listOf(focus),
+            listOf(layerFor(focus, targets = listOf(CueTargetDto("fixture", "mac-1")))),
+        ).rows.filter { it.targetKey == "mac-1" }.associate { it.attribute to it.value }
+        assertEquals(CueAssignmentResolver.AttributeValue.Position(140u, 124u), rows["position"])
+        assertEquals(CueAssignmentResolver.AttributeValue.Slider(64u), rows["panFine"])
+        assertEquals(CueAssignmentResolver.AttributeValue.Slider(128u), rows["tiltFine"])
+    }
+
+    private fun macAim(rows: List<CueAssignmentResolver.Assignment>) =
+        rows.filter { it.targetKey == "mac-1" }.associate { it.attribute to it.value }
+
+    @Test
+    fun `a later position layer takes the fine with it, whatever its blend and amount`() {
+        val focus = template("Focus", genericRow("position", "pos:12.25,-3.5"))
+        val over = template("Over", genericRow("position", "pos:13,0"))
+        val mac = listOf(CueTargetDto("fixture", "mac-1"))
+        fun layers(blendMode: String, amount: Double) = listOf(
+            layerFor(focus, sortOrder = 0, targets = mac, layerId = 1),
+            layerFor(over, sortOrder = 1, targets = mac, layerId = 2).copy(blendMode = blendMode, amount = amount),
+        )
+        // MAX of two positions is the later one: 141/128 whole, not the earlier fine kept beside it.
+        assertEquals(
+            mapOf(
+                "position" to CueAssignmentResolver.AttributeValue.Position(141u, 128u),
+                "panFine" to CueAssignmentResolver.AttributeValue.Slider(0u),
+                "tiltFine" to CueAssignmentResolver.AttributeValue.Slider(0u),
+            ),
+            macAim(cook(mixedRig(), listOf(focus, over), layers("MAX", 1.0)).rows),
+        )
+        // Half way is half way in 16 bits: pan 140.25 → 141 is 140.625, tilt 124.5 → 128 is 126.25.
+        assertEquals(
+            mapOf(
+                "position" to CueAssignmentResolver.AttributeValue.Position(140u, 126u),
+                "panFine" to CueAssignmentResolver.AttributeValue.Slider(160u),
+                "tiltFine" to CueAssignmentResolver.AttributeValue.Slider(64u),
+            ),
+            macAim(cook(mixedRig(), listOf(focus, over), layers("OVERRIDE", 0.5)).rows),
+        )
+    }
+
+    @Test
+    fun `a local position row takes no layer's fine with it`() {
+        val focus = template("Focus", genericRow("position", "pos:12.25,-3.5"))
+        val local = CueAssignmentResolver.Assignment(
+            cueId = cueId,
+            priority = priority,
+            fadeWeight = 1.0,
+            targetKey = "mac-1",
+            targetIsGroup = false,
+            attribute = "position",
+            category = uk.me.cormack.lighting7.fixture.AttributeCategory.PAN,
+            compositionOverride = uk.me.cormack.lighting7.fixture.CompositionRule.UNSET,
+            value = CueAssignmentResolver.AttributeValue.Position(140u, 128u),
+        )
+        val rows = cook(mixedRig(), listOf(focus), listOf(layerFor(focus, targets = listOf(CueTargetDto("fixture", "mac-1")))), listOf(local)).rows
+        assertEquals(
+            mapOf(
+                "position" to CueAssignmentResolver.AttributeValue.Position(140u, 128u),
+                "panFine" to CueAssignmentResolver.AttributeValue.Slider(0u),
+                "tiltFine" to CueAssignmentResolver.AttributeValue.Slider(0u),
+            ),
+            macAim(rows),
+        )
+    }
+
+    @Test
     fun `a template layer names its winner like any other layer`() {
         val amber = template("Amber Key", genericRow("rgbColour", "#FF9D4A;policy=extract"))
         val rows = cook(

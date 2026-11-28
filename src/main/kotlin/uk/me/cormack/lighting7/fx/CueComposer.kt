@@ -9,6 +9,7 @@ import uk.me.cormack.lighting7.models.FxTargetsRef
 import uk.me.cormack.lighting7.models.TargetRef
 import uk.me.cormack.lighting7.show.Fixtures
 import java.awt.Color
+import kotlin.math.floor
 import java.util.UUID
 import uk.me.cormack.lighting7.models.LayerSource
 import uk.me.cormack.lighting7.models.LayerSourceKind
@@ -390,6 +391,7 @@ internal object CueComposer {
                 reference = row.reference,
             )
         }
+        clearLayerFineUnder(localRows, acc)
 
         val rows = acc.values.map { c ->
             CueAssignmentResolver.Assignment(
@@ -765,6 +767,31 @@ internal object CueComposer {
             emptyMap()
         }
 
+        fun contribute(p: Pending, attribute: String, category: AttributeCategory, override: CompositionRule, value: CueAssignmentResolver.AttributeValue) {
+            // Recorded here, past every skip above, so an assertion means "this layer really put a
+            // value on that key". The group alias goes in alongside the fixture key rather than
+            // instead of it: within-cue suppression is checked per member (see
+            // `FxEngine.processGroupFx`), the cross-cue overlap on the effect's own target.
+            asserted.getOrPut(p.fixture.targetKey) { HashSet() }.add(attribute)
+            p.groupKey?.let { asserted.getOrPut(it) { HashSet() }.add(attribute) }
+            acc[Key(p.fixture.targetKey, attribute)] = Contribution(
+                targetKey = p.fixture.targetKey,
+                attribute = attribute,
+                targetIsGroup = p.isGroupOrigin,
+                category = category,
+                compositionOverride = override,
+                value = value,
+                // The *last* layer to write a key owns it, blend mode notwithstanding: a MAX layer
+                // that kept the value beneath still decided the outcome, so it is the honest answer
+                // to "why is this fixture like this?".
+                winner = CookWinner(layerIndex, layer.layerId, layer.source),
+                fadeDurationMs = p.fadeDurationMs,
+                bundleRole = bundleRoleOf(p.fixture, attribute),
+                sourceTarget = p.sourceTarget,
+            )
+        }
+        val aims = LinkedHashMap<String, AimStage>()
+
         // Group-origin contributions first, then fixture-origin, so a source holding both a group
         // row and a fixture row for one member resolves fixture-wins — the same rule
         // [LookRegistry.expand] applies. `sortedBy` is stable, so row order survives within each
@@ -833,30 +860,114 @@ internal object CueComposer {
                 continue
             }
 
-            // Recorded here, past every skip above, so an assertion means "this layer really put a
-            // value on that key". The group alias goes in alongside the fixture key rather than
-            // instead of it: within-cue suppression is checked per member (see
-            // `FxEngine.processGroupFx`), the cross-cue overlap on the effect's own target.
-            asserted.getOrPut(p.fixture.targetKey) { HashSet() }.add(canonical)
-            p.groupKey?.let { asserted.getOrPut(it) { HashSet() }.add(canonical) }
+            // A head's position and its fine pan and tilt compose together, after the rows (D8).
+            if (incoming is CueAssignmentResolver.AttributeValue.Position && PositionFine.namesOf(p.fixture).isNotEmpty()) {
+                val stage = aims.getOrPut(p.fixture.targetKey) { AimStage(p.fixture) }
+                stage.position(Staged(p, canonical, category, override, resolved?.fine?.position ?: incoming))
+                for ((fineName, fineValue) in resolved?.fine?.fines.orEmpty()) {
+                    val (fineCategory, fineOverride) = fixtureCategoryFor(p.fixture, fineName) ?: continue
+                    stage.fines[fineName] = Staged(p, fineName, fineCategory, fineOverride, fineValue)
+                }
+                continue
+            }
+            if (incoming is CueAssignmentResolver.AttributeValue.Slider && PositionFine.isFine(p.fixture, canonical)) {
+                aims.getOrPut(p.fixture.targetKey) { AimStage(p.fixture) }.fines[canonical] = Staged(p, canonical, category, override, incoming)
+                continue
+            }
+            contribute(p, canonical, category, override, blend(acc[Key(p.fixture.targetKey, canonical)]?.value, incoming, blendMode, amount))
+        }
+        for (stage in aims.values) composeAim(stage, amount, blendMode, acc, ::contribute)
+    }
 
-            val key = Key(p.fixture.targetKey, canonical)
-            val below = acc[key]?.value
-            acc[key] = Contribution(
-                targetKey = p.fixture.targetKey,
-                attribute = canonical,
-                targetIsGroup = p.isGroupOrigin,
-                category = category,
-                compositionOverride = override,
-                value = blend(below, incoming, blendMode, amount),
-                // The *last* layer to write a key owns it, blend mode notwithstanding: a MAX layer
-                // that kept the value beneath still decided the outcome, so it is the honest answer
-                // to "why is this fixture like this?".
-                winner = CookWinner(layerIndex, layer.layerId, layer.source),
-                fadeDurationMs = p.fadeDurationMs,
-                bundleRole = bundleRoleOf(p.fixture, canonical),
-                sourceTarget = p.sourceTarget,
-            )
+    /**
+     * A local position row written without its fine takes none of a layer's fine with it: the fine
+     * beneath goes to 0, so the head stands at the row's whole step (D8).
+     */
+    private fun clearLayerFineUnder(localRows: List<CueAssignmentResolver.Assignment>, acc: LinkedHashMap<Key, Contribution>) {
+        val positioned = localRows.filter { it.value is CueAssignmentResolver.AttributeValue.Position }
+        if (positioned.isEmpty()) return
+        val local = localRows.mapTo(HashSet()) { Key(it.targetKey, it.attribute) }
+        val byHead = positioned.associateBy { it.targetKey }
+        for ((key, c) in acc) {
+            if (c.winner == null || key in local) continue
+            if (c.category != AttributeCategory.PAN_FINE && c.category != AttributeCategory.TILT_FINE) continue
+            val row = byHead[key.targetKey] ?: continue
+            acc[key] = c.copy(value = CueAssignmentResolver.AttributeValue.Slider(0u), winner = null, fadeDurationMs = row.fadeDurationMs, reference = null)
+        }
+    }
+
+    /** One position or fine row a layer puts on a head, held until the layer's rows are all in. */
+    private class Staged<T : CueAssignmentResolver.AttributeValue>(
+        val pending: Pending,
+        val attribute: String,
+        val category: AttributeCategory,
+        val override: CompositionRule,
+        val value: T,
+    )
+
+    /** What one layer puts on one head's position and its fine pan and tilt. */
+    private class AimStage(val fixture: GroupableFixture) {
+        var position: Staged<CueAssignmentResolver.AttributeValue.Position>? = null
+            private set
+        val fines = LinkedHashMap<String, Staged<CueAssignmentResolver.AttributeValue.Slider>>()
+
+        fun position(staged: Staged<CueAssignmentResolver.AttributeValue.Position>) {
+            // A fixture's own position takes none of its group row's fine with it.
+            if (!staged.pending.isGroupOrigin) fines.values.removeIf { it.pending.isGroupOrigin }
+            position = staged
+        }
+    }
+
+    /**
+     * One layer's [stage] over what [acc] holds beneath it, **as one 16-bit value per axis** where the
+     * head has a fine channel: a position written without its fine is whole steps, and a partial
+     * amount crosses coarse and fine together. A position has no arithmetic, so every blend mode is an
+     * ordered override, as [combine] says.
+     */
+    private fun composeAim(
+        stage: AimStage,
+        amount: Double,
+        blendMode: BlendMode,
+        acc: LinkedHashMap<Key, Contribution>,
+        contribute: (Pending, String, AttributeCategory, CompositionRule, CueAssignmentResolver.AttributeValue) -> Unit,
+    ) {
+        val head = stage.fixture.targetKey
+        val staged = stage.position
+        val below = acc[Key(head, staged?.attribute ?: PaletteAttribute.POSITION.attribute)]?.value as? CueAssignmentResolver.AttributeValue.Position
+        val incoming = staged?.value ?: below
+        if (incoming == null) {
+            // Fine rows with no position beneath them are each a channel of their own.
+            for ((name, f) in stage.fines) {
+                contribute(f.pending, name, f.category, f.override, blend(acc[Key(head, name)]?.value, f.value, blendMode, amount))
+            }
+            return
+        }
+        val sliders = PositionFine.of(stage.fixture)
+        val written = HashMap<String, UByte>(2)
+        fun axis(coarse: (CueAssignmentResolver.AttributeValue.Position) -> UByte, fineName: String?): UByte {
+            val belowFine = fineName?.let { (acc[Key(head, it)]?.value as? CueAssignmentResolver.AttributeValue.Slider)?.value?.toInt() }
+            val incomingFine = fineName?.let { stage.fines[it]?.value?.value?.toInt() }
+            if (fineName == null || (incomingFine == null && (staged == null || belowFine == null))) {
+                val to = coarse(incoming).toInt()
+                val from = below?.let(coarse)?.toInt() ?: return to.toUByte()
+                return (from + (to - from) * amount).toInt().coerceIn(0, 255).toUByte()
+            }
+            val to = coarse(incoming).toInt() * 256 + (incomingFine ?: 0)
+            val from = below?.let { coarse(it).toInt() * 256 + (belowFine ?: 0) }
+            val sixteen = if (from == null || amount >= 1.0) to else floor(from + (to - from) * amount).toInt().coerceIn(0, 0xFFFF)
+            written[fineName] = (sixteen and 0xFF).toUByte()
+            return (sixteen shr 8).toUByte()
+        }
+        val pan = axis({ it.pan }, sliders.panAttribute?.name)
+        val tilt = axis({ it.tilt }, sliders.tiltAttribute?.name)
+        if (staged != null) {
+            contribute(staged.pending, staged.attribute, staged.category, staged.override, CueAssignmentResolver.AttributeValue.Position(pan, tilt))
+        }
+        for ((name, fine) in written) {
+            val own = stage.fines[name]
+            val (category, override) = own?.let { it.category to it.override } ?: fixtureCategoryFor(stage.fixture, name) ?: continue
+            val pending = own?.pending ?: staged?.pending ?: continue
+            contribute(pending, name, category, override, CueAssignmentResolver.AttributeValue.Slider(fine))
         }
     }
 
