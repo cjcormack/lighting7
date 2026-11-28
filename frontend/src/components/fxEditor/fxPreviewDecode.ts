@@ -4,12 +4,12 @@ import type { FxPreviewAnswer, FxPreviewSeries, FxPreviewWheel } from '@/store/f
 /**
  * **The preview's planes, decoded** (FX editor plan §3.2): the desk sends each series as base64, a
  * byte a sample per plane — `level`; `red`, `green`, `blue` and any bundled `white`, `amber`, `uv`;
- * `pan`, `tilt` — and a Steps FX's own output adds the step each sample shows beside the steps'
- * labels. Decoded once per answer into typed arrays, per row, per attribute and per FX, so a redraw
- * reads bytes and never parses. Pure.
+ * `pan`, `tilt` and any `panFine`, `tiltFine` the head has — and a Steps FX's own output adds the
+ * step each sample shows beside the steps' labels. Decoded once per answer into typed arrays, per
+ * row, per attribute and per FX, so a redraw reads bytes and never parses. Pure.
  */
 
-export const PREVIEW_PLANES = ['level', 'red', 'green', 'blue', 'white', 'amber', 'uv', 'pan', 'tilt'] as const
+export const PREVIEW_PLANES = ['level', 'red', 'green', 'blue', 'white', 'amber', 'uv', 'pan', 'tilt', 'panFine', 'tiltFine'] as const
 export type PreviewPlane = (typeof PREVIEW_PLANES)[number]
 
 export interface DecodedSeries {
@@ -99,6 +99,29 @@ export function decodeSeries(series: FxPreviewSeries): DecodedSeries {
 }
 
 const NO_SERIES: DecodedSeries = { planes: {}, steps: null, stepLabels: null }
+
+/**
+ * [series]' pan or tilt per sample in coarse DMX, the fine byte folded in as 1/256 of a step where the
+ * head sends one: the axis as the head moves it. Undefined where the series has no such plane.
+ */
+export function axisSamples(series: DecodedSeries | null | undefined, axis: 'pan' | 'tilt'): ArrayLike<number> | undefined {
+  const coarse = series?.planes[axis]
+  if (coarse == null) return undefined
+  const fine = series?.planes[axis === 'pan' ? 'panFine' : 'tiltFine']
+  if (fine == null) return coarse
+  const out = new Float32Array(coarse.length)
+  for (let s = 0; s < coarse.length; s++) out[s] = coarse[s] + (fine[Math.min(s, fine.length - 1)] ?? 0) / 256
+  return out
+}
+
+/** [axisSamples] at sample [s], the last one past its samples; null where the series has no such plane. */
+export function axisAt(series: DecodedSeries | null | undefined, axis: 'pan' | 'tilt', s: number): number | null {
+  const coarse = series?.planes[axis]
+  if (coarse == null || coarse.length === 0) return null
+  const fine = series?.planes[axis === 'pan' ? 'panFine' : 'tiltFine']
+  const i = Math.min(s, coarse.length - 1)
+  return coarse[i] + (fine == null || fine.length === 0 ? 0 : fine[Math.min(s, fine.length - 1)] / 256)
+}
 
 /**
  * [preview] as [fx] alone paints it — each row's own output as its result, nothing underneath, never

@@ -69,8 +69,10 @@ throwing is paused by the desk.
 - outputType COLOUR → `FxOutput.Colour(java.awt.Color)` for RGB, or `FxOutput.Colour(ExtendedColour(color,
   white = 0u, amber = 0u, uv = 0u))` to drive a head's extra emitters. `Color(r, g, b)` takes Ints 0–255 (or
   Floats 0–1); `Color.getHSBColor(hue, saturation, brightness)` takes Floats 0–1. Drives `rgbColour`.
-- outputType POSITION → `FxOutput.Position(pan: UByte, tilt: UByte)` — 128 is the centre of each axis. Drives
-  `position`. Under the blend ADDITIVE it moves heads about their current position, centred on 128.
+- outputType POSITION → `FxOutput.Position.exact(pan: Double, tilt: Double)` — each axis in coarse DMX, 0.0 to
+  255.996, 128.0 the centre; the fraction reaches a head's fine pan and tilt channels, so a slow move does not
+  step. `FxOutput.Position(pan: UByte, tilt: UByte)` is the same at whole steps. Drives `position`. Under the
+  blend ADDITIVE it moves heads about their current position, centred on 128.
 
 Default imports: `kotlin.math.*` (sin, cos, PI, abs, roundToInt, absoluteValue, pow…), `java.awt.Color`, and the
 desk's FX package: `FxOutput`, `ExtendedColour`, `blendExtendedColours(a, b, ratio)`, `parseExtendedColour("#ff8000;w120")`.

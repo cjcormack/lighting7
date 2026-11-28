@@ -157,7 +157,8 @@ class AiTools(private val state: State) {
             return errorResult("Give 'values', 'fx', 'scenery', or any mix of them")
         }
 
-        val effects = parseLookFxList(fxArray)
+        val fxSkips = ArrayList<FxSkipAt>()
+        val effects = parseLookFxList(fxArray, fxSkips)
 
         val apply = input["apply"]?.jsonPrimitive?.booleanOrNull ?: false
 
@@ -203,6 +204,7 @@ class AiTools(private val state: State) {
                 put("valueCount", values.rows.size)
                 put("fxCount", effects.size)
                 putLookValues(values)
+                putFxSkips(fxSkips)
                 pressed?.let {
                     put("action", it.action)
                     put("appliedFxCount", it.fxCount)
@@ -236,7 +238,13 @@ class AiTools(private val state: State) {
             if (values.problems.isNotEmpty()) return errorResult(values.problems.joinToString("; "))
             validateLookRows(values.rows)?.let { return errorResult(it) }
         }
-        val effects = fxArray?.let { parseLookFxList(it) }
+        val fxSkips = ArrayList<FxSkipAt>()
+        val heldUnnamed = fxArray?.let {
+            transaction(state.database) {
+                DaoLook.findById(lookId)?.effects?.filter { it.attribute == null }?.mapTo(HashSet()) { HeldFx(it.targetType, it.targetKey, it.fxType) }
+            }
+        }.orEmpty()
+        val effects = fxArray?.let { parseLookFxList(it, fxSkips, heldUnnamed) }
         effects?.let { validateLookFx(it, state.show.fxRegistry) }?.let { return errorResult(it) }
 
         val project = state.projectManager.currentProject
@@ -289,7 +297,7 @@ class AiTools(private val state: State) {
                 put("name", lookName)
                 put("changed", buildJsonArray { changed.forEach { add(it) } })
                 values?.let { put("valueCount", it.rows.size); putLookValues(it) }
-                effects?.let { put("fxCount", it.size) }
+                effects?.let { put("fxCount", it.size); putFxSkips(fxSkips) }
                 scenery?.let { put("sceneryCount", it.size) }
                 republished?.let { r -> put("cuesRepublished", buildJsonArray { r.cuesRepublished.forEach { add(it) } }) }
             }.toString(),
@@ -1317,8 +1325,10 @@ class AiTools(private val state: State) {
         val layers = parseCueLayers(input["layers"]?.jsonArray)
         (lookLayerTargetedProblems(layers) + layerSourceProblems(project, layers) + untargetedFxLayerProblems(layers))
             .takeIf { it.isNotEmpty() }?.let { return errorResult(it.joinToString("; ")) }
-        val adHocFx = adHocArray?.mapIndexed { index, effect -> parseAdHocFxFromJson(effect.jsonObject, "adHocFx[$index]") }
+        val fxSkips = ArrayList<FxSkipAt>()
+        val adHocFx = adHocArray?.mapIndexed { index, effect -> landedAdHocFx(parseAdHocFxFromJson(effect.jsonObject, "adHocFx[$index]"), "adHocFx[$index]", fxSkips) }
             ?: emptyList()
+        layerFxProblems(layers, fxSkips).takeIf { it.isNotEmpty() }?.let { return errorResult(it.joinToString("; ")) }
         val values = input.present("values")?.let { raw ->
             val items = raw as? JsonArray ?: return errorResult("'values' must be an array")
             resolveLookValues(state.show.fixtures, items, state.show.paletteRegistry::snapshot).also { resolved ->
@@ -1399,8 +1409,41 @@ class AiTools(private val state: State) {
                     }
                 }
                 values?.let { putValueSkips(it.skipped) }
+                putFxSkips(fxSkips)
             }.toString()
         )
+    }
+
+    /**
+     * [effect] checked to land on its own target ([landedFxAttribute]), with the attribute it runs on.
+     * An FX type the library lacks is left for `writeCueChildren` to refuse by name.
+     */
+    private fun landedAdHocFx(effect: CueAdHocFxDto, at: String, skips: MutableList<FxSkipAt>): CueAdHocFxDto {
+        if (state.show.fxRegistry.getRegistration(effect.fxType) == null) return effect
+        val target = FxTargetsRef.ofOrNull(effect.targetType, effect.targetKey) ?: return effect
+        return effect.copy(attribute = landedFxAttribute(state, at, target, effect.toLookFxSpec(), skips))
+    }
+
+    /**
+     * A palette layer whose palette holds an FX, checked to land on the layer's targets (D3). The
+     * palette keeps its own attribute: a layer stores no FX of its own.
+     */
+    private fun layerFxProblems(layers: List<CueLayerDto>, skips: MutableList<FxSkipAt>): List<String> {
+        val withTargets = layers.withIndex().filter { (_, layer) -> layer.paletteId != null && layer.targets.isNotEmpty() }
+        if (withTargets.isEmpty()) return emptyList()
+        val uuids = transaction(state.database) {
+            DaoPalette.forIds(withTargets.mapNotNull { it.value.paletteId }).associate { it.id.value to it.uuid }
+        }
+        return withTargets.mapNotNull { (index, layer) ->
+            val effect = uuids[layer.paletteId]?.let(state.show.paletteRegistry::snapshot)?.effect ?: return@mapNotNull null
+            val targets = FxTargetsRef.of(layer.targets.map { it.target })
+            try {
+                landedFxAttribute(state, "layers[$index]", targets, effect.toFxSpec(), skips)
+                null
+            } catch (e: IllegalArgumentException) {
+                e.message
+            }
+        }
     }
 
     /**
@@ -2116,7 +2159,7 @@ class AiTools(private val state: State) {
                 success = true,
                 description = (if (result.outcome.created) "Recorded new cue" else "Recorded into cue") +
                     " '${result.details.name}' (id=${result.outcome.cueId}) — " +
-                    "${result.outcome.assignmentsWritten} value(s), ${result.outcome.fxWritten} FX" +
+                    "${result.outcome.assignmentsWritten} value(s), ${result.outcome.layersWritten} layer(s), ${result.outcome.fxWritten} FX" +
                     (if (result.outcome.scenery.written > 0) ", ${result.outcome.scenery.written} scenery change(s)" else "") +
                     (if (result.outcome.tempo.written > 0) ", ${result.outcome.tempo.written} tempo(s)" else ""),
                 result = buildJsonObject {
@@ -2126,6 +2169,7 @@ class AiTools(private val state: State) {
                     result.stackId?.let { put("cueStackId", it) }
                     put("assignmentsWritten", result.outcome.assignmentsWritten)
                     put("assignmentsRemoved", result.outcome.assignmentsRemoved)
+                    put("layersWritten", result.outcome.layersWritten)
                     put("fxWritten", result.outcome.fxWritten)
                     put("sceneryWritten", result.outcome.scenery.written)
                     put("sceneryRemoved", result.outcome.scenery.removed)
@@ -2285,6 +2329,7 @@ class AiTools(private val state: State) {
                                 put("cueName", r.cueName)
                                 put("assignmentsWritten", r.assignmentsWritten)
                                 put("assignmentsRemoved", r.assignmentsRemoved)
+                                put("layersWritten", r.layersWritten)
                                 put("fxWritten", r.fxWritten)
                                 put("sceneryWritten", r.sceneryWritten)
                                 put("republishedLive", r.republishedLive)
@@ -2323,7 +2368,10 @@ class AiTools(private val state: State) {
             PaletteFxDto(
                 fxType = spec.fxType,
                 family = spec.family,
-                attribute = spec.attribute,
+                attribute = when (val landing = fxLandingInPatch(state, spec)) {
+                    is FxLanding.Refused -> return errorResult("fx: ${landing.message}")
+                    is FxLanding.Lands -> landing.attribute
+                },
                 cycle = spec.cycle,
                 blendMode = spec.blendMode,
                 order = spec.order,
@@ -2617,23 +2665,35 @@ class AiTools(private val state: State) {
         )?.toString()
     }
 
+    /** A Look effect's target and type: what pairs a re-sent one with the row it was. */
+    private data class HeldFx(val targetType: String, val targetKey: String, val fxType: String)
+
     /**
      * A Look's `effects` out of a tool call, each on the target it names — as an ad-hoc effect names
-     * one ([parseAdHocFxTarget]). A one-shot trigger or fixture command one would name is refused
+     * one ([parseAdHocFxTarget]), and each checked to land there ([landedFxAttribute]), its heads
+     * skipped added to `skips`. A one-shot trigger or fixture command one would name is refused
      * by `writeLookChildren`, against the project's patch.
      */
-    private fun parseLookFxList(items: JsonArray): List<LookFxDto> =
+    private fun parseLookFxList(
+        items: JsonArray,
+        skips: MutableList<FxSkipAt>,
+        heldUnnamed: Set<HeldFx> = emptySet(),
+    ): List<LookFxDto> =
         items.mapIndexed { index, item ->
             val at = "fx[$index]"
             val obj = item as? JsonObject ?: throw IllegalArgumentException("$at must be an object")
             val spec = parseLookFx(obj, at)
             val target = parseAdHocFxTarget(obj, at)
+            val landed = landedFxAttribute(state, at, target, spec, skips)
+            // A row the Look holds with no attribute keeps none where that runs as checked, so it pairs.
+            val keepsUnnamed = spec.attribute == null && HeldFx(target.discriminator, target.key, spec.fxType) in heldUnnamed &&
+                FxSpawner.resolveTargetForCue(state, target, spec)?.attribute == landed
             LookFxDto(
                 targetType = target.discriminator,
                 targetKey = target.key,
                 fxType = spec.fxType,
                 family = spec.family,
-                attribute = spec.attribute,
+                attribute = landed.takeUnless { keepsUnnamed },
                 cycle = spec.cycle,
                 blendMode = spec.blendMode,
                 order = spec.order,

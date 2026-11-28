@@ -1,6 +1,7 @@
 package uk.me.cormack.lighting7.fx
 
 import java.awt.Color
+import kotlin.math.floor
 import uk.me.cormack.lighting7.models.Timing
 
 /**
@@ -304,9 +305,40 @@ sealed interface FxOutput {
     }
 
     /**
-     * Pan/tilt position values.
+     * Pan and tilt, each exact in coarse-DMX units: 0.0 to [MAX], a fine step being 1/256 of a coarse
+     * one. [pan] and [tilt] are the coarse bytes and [panFine] and [tiltFine] the fine ones, the
+     * 16-bit value truncated to the fine step, so an 8-bit position reads back as it was built.
      */
-    data class Position(val pan: UByte, val tilt: UByte) : FxOutput
+    data class Position(val panExact: Double, val tiltExact: Double) : FxOutput {
+        constructor(pan: UByte, tilt: UByte) : this(pan.toDouble(), tilt.toDouble())
+
+        val pan: UByte get() = coarseOf(panExact)
+        val tilt: UByte get() = coarseOf(tiltExact)
+        val panFine: UByte get() = fineOf(panExact)
+        val tiltFine: UByte get() = fineOf(tiltExact)
+
+        companion object {
+            /** The top of an axis: coarse 255, fine 255. */
+            const val MAX: Double = 255.0 + 255.0 / 256.0
+
+            /** A position from exact axes, each kept inside `0.0..`[MAX]; NaN reads as 0. */
+            fun exact(pan: Double, tilt: Double): Position = Position(clampAxis(pan), clampAxis(tilt))
+
+            /** A coarse byte and its fine byte, or none, as one exact axis. */
+            fun axisOf(coarse: UByte, fine: UByte?): Double = coarse.toDouble() + (fine?.toDouble() ?: 0.0) / 256.0
+
+            internal fun clampAxis(value: Double): Double = if (value.isNaN()) 0.0 else value.coerceIn(0.0, MAX)
+
+            private fun sixteenOf(value: Double): Int = floor(clampAxis(value) * 256.0).toInt()
+
+            /** [value] truncated to the fine step: what a head with fine channels holds of it. */
+            internal fun fineStepOf(value: Double): Double = sixteenOf(value) / 256.0
+
+            internal fun coarseOf(value: Double): UByte = (sixteenOf(value) shr 8).toUByte()
+
+            internal fun fineOf(value: Double): UByte = (sixteenOf(value) and 0xFF).toUByte()
+        }
+    }
 
     /**
      * Two steps of [steps] and how far between them (effects plan §3.6): at [blend] 0 the head

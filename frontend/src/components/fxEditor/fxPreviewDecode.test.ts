@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { attributeRow, colourSeries, levelSeries, plane, positionSeries, previewAnswer, row } from '@/test/fxPreviewAnswers'
-import { decodePlane, decodePreview, decodeSeries, ownOutputOnly } from './fxPreviewDecode'
+import { axisAt, axisSamples, decodePlane, decodePreview, decodeSeries, ownOutputOnly } from './fxPreviewDecode'
 
 /** The preview's planes, decoded once into typed arrays (FX editor plan §3.2's sample format). */
 describe('decoding the preview', () => {
@@ -29,6 +29,21 @@ describe('decoding the preview', () => {
     const series = decodeSeries(positionSeries([128, 160], [96, 128]))
     expect([...series.planes.pan!]).toEqual([128, 160])
     expect([...series.planes.tilt!]).toEqual([96, 128])
+  })
+
+  it('folds a head’s fine pan and tilt into each axis as 1/256 of a step', () => {
+    const series = decodeSeries({ planes: { ...positionSeries([128, 129], [96, 96]).planes, panFine: plane([0, 64]), tiltFine: plane([128, 255]) } })
+    expect(Array.from(axisSamples(series, 'pan')!)).toEqual([128, 129.25])
+    expect(Array.from(axisSamples(series, 'tilt')!)).toEqual([96.5, 96 + 255 / 256])
+    expect(axisAt(series, 'pan', 1)).toBe(129.25)
+    expect(axisAt(series, 'pan', 9)).toBe(129.25)
+  })
+
+  it('reads a position with no fine plane as its coarse bytes', () => {
+    const series = decodeSeries(positionSeries([128, 160], [96, 128]))
+    expect(Array.from(axisSamples(series, 'pan')!)).toEqual([128, 160])
+    expect(axisAt(series, 'tilt', 0)).toBe(96)
+    expect(axisSamples(decodeSeries(levelSeries([1])), 'pan')).toBeUndefined()
   })
 
   it('decodes a Steps output’s step indices beside its labels', () => {

@@ -4,6 +4,7 @@ import uk.me.cormack.lighting7.fixture.CompositionRule
 import uk.me.cormack.lighting7.fixture.AttributeCategory
 import uk.me.cormack.lighting7.models.TargetRef
 import java.awt.Color
+import kotlin.math.floor
 
 /**
  * Cue-layer composition resolver — merges [CueAttributeAssignment] rows from active cues
@@ -300,7 +301,12 @@ class CueAssignmentResolver {
          * pass costs a null check. See [reconcileBundledEmitters].
          */
         val bundle: BundleBuckets? = null,
+        /** This target's position and its fine rows, only when it composes both. See [reconcilePositionFine]. */
+        val positionFine: PositionFineBuckets? = null,
     )
+
+    /** A target's `position` bucket and its fine pan and tilt buckets, each null where the target has none. */
+    internal class PositionFineBuckets(val position: Bucket, val panFine: Bucket?, val tiltFine: Bucket?)
 
     /** The target's [BundleRole.COLOUR] property and its [BundleRole.EMITTER] buckets. */
     internal class BundleBuckets(val colourAttribute: String, val emitters: List<Bucket>)
@@ -371,9 +377,32 @@ class CueAssignmentResolver {
                 }
                 buckets.add(Bucket(attribute, effective, rule))
             }
-            if (buckets.isNotEmpty()) targets.add(CookedTarget(targetKey, buckets, bundleOf(buckets)))
+            if (buckets.isNotEmpty()) targets.add(CookedTarget(targetKey, buckets, bundleOf(buckets), positionFineOf(buckets)))
         }
         return Cook(targets)
+    }
+
+    /**
+     * The position and fine buckets [reconcilePositionFine] reads for one target, or null when there is
+     * nothing to reconcile: no LTP position, or no fine row beside it. A replacing stack's bucket folds
+     * by its own rule and is left as it composes.
+     */
+    private fun positionFineOf(buckets: List<Bucket>): PositionFineBuckets? {
+        var position: Bucket? = null
+        var panFine: Bucket? = null
+        var tiltFine: Bucket? = null
+        for (bucket in buckets) {
+            if (bucket.replacing || bucket.rule == CompositionRule.HTP) continue
+            val first = bucket.contributors.first()
+            when {
+                first.value is AttributeValue.Position -> position = bucket
+                first.value !is AttributeValue.Slider -> {}
+                first.category == AttributeCategory.PAN_FINE -> panFine = bucket
+                first.category == AttributeCategory.TILT_FINE -> tiltFine = bucket
+            }
+        }
+        if (position == null || (panFine == null && tiltFine == null)) return null
+        return PositionFineBuckets(position, panFine, tiltFine)
     }
 
     /**
@@ -432,6 +461,7 @@ class CueAssignmentResolver {
                 }
             }
             target.bundle?.let { reconcileBundledEmitters(composed, it) }
+            target.positionFine?.let { reconcilePositionFine(composed, it, weights) }
             out[target.targetKey] = composed
             targetReplaced?.let { (replaced ?: HashMap<String, Map<String, List<ReplacingGroup>>>().also { m -> replaced = m })[target.targetKey] = it }
         }
@@ -743,12 +773,20 @@ class CueAssignmentResolver {
         contributors: List<Assignment>,
         weights: FadeWeights,
     ): AttributeValue {
-        val firstContributor = contributors.first()
-        // Winner = highest priority; tie-break = highest fade weight (more recent). Hand-rolled
-        // rather than `maxWithOrNull(compareBy(…))`: this runs per composed key per crossfade
-        // frame, and the comparator would be a fresh capture of [weights] each time.
-        var winner = firstContributor
-        var winnerWeight = weights.of(firstContributor)
+        val winner = ltpWinner(contributors, weights)
+        val winnerWeight = weights.of(winner)
+        // No crossfade in flight — winner's value stands.
+        if (winnerWeight >= 1.0) return winner.value
+        val outgoing = ltpOutgoing(contributors, weights, winner) ?: return winner.value
+        return interpolate(outgoing.value, winner.value, winnerWeight.coerceIn(0.0, 1.0))
+    }
+
+    /** [composeLtp]'s winner: the highest priority, ties to the highest fade weight (more recent). */
+    private fun ltpWinner(contributors: List<Assignment>, weights: FadeWeights): Assignment {
+        // Hand-rolled rather than `maxWithOrNull(compareBy(…))`: this runs per composed key per
+        // crossfade frame, and the comparator would be a fresh capture of [weights] each time.
+        var winner = contributors.first()
+        var winnerWeight = weights.of(winner)
         for (i in 1 until contributors.size) {
             val a = contributors[i]
             val w = weights.of(a)
@@ -757,21 +795,76 @@ class CueAssignmentResolver {
                 winnerWeight = w
             }
         }
+        return winner
+    }
 
-        // Any still-contributing contributor (fadeWeight > 0) other than the winner is treated as
-        // an outgoing candidate — including steady-state weight=1.0. Crossfade start has
-        // outgoing at exactly 1.0 and incoming (winner) at 0.0; the earlier `< 1.0` bound
-        // would exclude the outgoing and snap-cut to the incoming value. End-of-fade is
-        // guarded below by `winner.fadeWeight >= 1.0`.
+    /**
+     * The contributor [winner] crosses from: any still-contributing one (fadeWeight > 0) other than the
+     * winner, the highest priority first — including steady-state weight 1.0, since a crossfade starts
+     * with the outgoing at exactly 1.0 and the incoming winner at 0.0.
+     */
+    private fun ltpOutgoing(contributors: List<Assignment>, weights: FadeWeights, winner: Assignment): Assignment? {
         var outgoing: Assignment? = null
         for (a in contributors) {
             if (a === winner || weights.of(a) <= 0.0) continue
             if (outgoing == null || a.priority > outgoing.priority) outgoing = a
         }
+        return outgoing
+    }
 
-        // No crossfade in flight — winner's value stands.
-        if (outgoing == null || winnerWeight >= 1.0) return winner.value
+    /**
+     * **A head's position and its fine rows cross as one 16-bit value per axis.** [interpolate] blends
+     * each key alone, so mid-fade the coarse byte truncates while the fine sweeps its own 0–255, and
+     * the beam steps back once per coarse step. Here each axis blends each side's coarse × 256 plus its
+     * fine, a side with no fine row reading fine 0, split again into the two keys. Ends are unchanged:
+     * at no crossfade both keys keep their own composition.
+     */
+    private fun reconcilePositionFine(composed: HashMap<String, AttributeValue>, buckets: PositionFineBuckets, weights: FadeWeights) {
+        val contributors = buckets.position.contributors
+        val winner = ltpWinner(contributors, weights)
+        val t = weights.of(winner)
+        if (t >= 1.0) return
+        val outgoing = ltpOutgoing(contributors, weights, winner) ?: return
+        val from = outgoing.value as? AttributeValue.Position ?: return
+        val to = winner.value as? AttributeValue.Position ?: return
+        val progress = t.coerceIn(0.0, 1.0)
 
-        return interpolate(outgoing.value, winner.value, winnerWeight.coerceIn(0.0, 1.0))
+        fun fineOf(side: Assignment, fine: Bucket): Double? = fine.contributors
+            .firstOrNull { it.cueId == side.cueId && it.priority == side.priority }
+            ?.let { (it.value as? AttributeValue.Slider)?.value?.toDouble() }
+
+        // The fine bucket's own blend, unrounded: its two rows at its own winner's weight, or its one row.
+        fun fineExact(fine: Bucket): Double? {
+            val fineWinner = ltpWinner(fine.contributors, weights)
+            val w = (fineWinner.value as? AttributeValue.Slider)?.value?.toDouble() ?: return null
+            val fineT = weights.of(fineWinner)
+            val fineOutgoing = if (fineT >= 1.0) null else ltpOutgoing(fine.contributors, weights, fineWinner)
+            fineOutgoing ?: return w
+            val o = (fineOutgoing.value as? AttributeValue.Slider)?.value?.toDouble() ?: 0.0
+            return o + (w - o) * fineT.coerceIn(0.0, 1.0)
+        }
+
+        fun axis(fromCoarse: UByte, toCoarse: UByte, fine: Bucket?): UByte? {
+            fine ?: return null
+            val fromFine = fineOf(outgoing, fine)
+            val toFine = fineOf(winner, fine)
+            val exact = if (fromFine == null && toFine == null) {
+                // Fine rows from neither side's cue: the fine bucket crosses on its own.
+                val fineValue = fineExact(fine) ?: return null
+                (fromCoarse.toDouble() + (toCoarse.toDouble() - fromCoarse.toDouble()) * progress) * 256.0 + fineValue
+            } else {
+                val from16 = fromCoarse.toDouble() * 256.0 + (fromFine ?: 0.0)
+                val to16 = toCoarse.toDouble() * 256.0 + (toFine ?: 0.0)
+                from16 + (to16 - from16) * progress
+            }
+            val sixteen = floor(exact).toInt().coerceIn(0, 0xFFFF)
+            composed[fine.attribute] = AttributeValue.Slider((sixteen and 0xFF).toUByte())
+            return (sixteen shr 8).toUByte()
+        }
+
+        val blended = composed[buckets.position.attribute] as? AttributeValue.Position ?: return
+        val pan = axis(from.pan, to.pan, buckets.panFine) ?: blended.pan
+        val tilt = axis(from.tilt, to.tilt, buckets.tiltFine) ?: blended.tilt
+        composed[buckets.position.attribute] = AttributeValue.Position(pan, tilt)
     }
 }

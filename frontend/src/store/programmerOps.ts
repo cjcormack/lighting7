@@ -105,7 +105,9 @@ export interface RecordResponse {
   assignmentsWritten: number
   assignmentsRemoved: number
   groupRowsEmitted: number
+  /** Ad-hoc FX written; the Look and palette layers are `layersWritten`. */
   fxWritten: number
+  layersWritten?: number
   preserved: ProgrammerPreservedCounts
   republishedLive: boolean
   skipped: ProgrammerSkip[]
@@ -299,7 +301,9 @@ export interface UpdateResult {
   cueStackId?: number
   cueName: string
   assignmentsWritten: number
+  /** Ad-hoc FX written; the Look and palette layers are `layersWritten`. */
   fxWritten: number
+  layersWritten?: number
   republishedLive: boolean
   /** Scenery change rows written back (Mode A only). */
   sceneryWritten?: number

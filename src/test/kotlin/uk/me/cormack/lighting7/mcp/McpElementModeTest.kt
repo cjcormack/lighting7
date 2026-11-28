@@ -9,6 +9,7 @@ import org.junit.Test
 import uk.me.cormack.lighting7.ai.AiTools
 import uk.me.cormack.lighting7.models.DaoLook
 import uk.me.cormack.lighting7.models.DaoLooks
+import uk.me.cormack.lighting7.testsupport.LocateTestSupport
 import uk.me.cormack.lighting7.testsupport.RouteIntegrationTest
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -30,6 +31,7 @@ class McpElementModeTest : RouteIntegrationTest() {
 
     @Test
     fun `an FX naming no element mode is written on Fixtures, and a named one is kept`() {
+        LocateTestSupport.seedHex(state, projectId, "foh-1", 1)
         createLook("Absent", "")
         createLook("Whole", ""","elementMode":"WHOLE"""")
         createLook("Flat", ""","elementMode":"FLAT"""")

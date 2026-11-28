@@ -91,12 +91,21 @@ ArtNet addressing uses subnet + universe to identify up to 256 universes. Each u
 data class ChannelChange(
     val newValue: UByte,          // Target value (0-255)
     val fadeMs: Long,             // Fade duration in milliseconds
-    val curve: EasingCurve        // Interpolation curve (default LINEAR)
+    val curve: EasingCurve,       // Interpolation curve (default LINEAR)
+    val fine: Fine? = null        // A 16-bit value's fine channel and its target
 )
 ```
 
 Represents a channel value change request. If `fadeMs > 0`, the value transitions smoothly
 over time, interpolated by the chosen [easing curve](#easing-curves).
+
+With `fine`, the change is the coarse byte of a 16-bit value (a head's pan and pan fine): one ramp
+on the coarse channel interpolates the 16-bit value and splits it each step, so the pair never steps
+back across a coarse step as two byte ramps would. `DmxSlider.fadeToValue(value, fine, fineValue, …)`
+stages one, and `PositionTarget` uses it for a faded publish. Within a `ControllerTransaction` the later
+of a 16-bit change and a write to its fine channel sets the fine, and a plain write replacing a
+16-bit change on its coarse channel leaves the fine staged on its own. Each channel's count of writes taken
+(`ArtNetController.writeEpochs`) lets a later write to the fine channel stop the ramp writing it.
 
 ### DmxController (Interface)
 
@@ -213,7 +222,9 @@ class TickerState(
     coroutineContext: CoroutineContext,
     channelNo: Int,
     numberOfSteps: Int,
-    channelUpdatePayload: ChannelUpdatePayload
+    channelUpdatePayload: ChannelUpdatePayload,
+    epoch: Long,
+    fineEpoch: Long?
 )
 ```
 

@@ -629,15 +629,15 @@ class ProgrammerWriter internal constructor(
     /**
      * Would a programmer write of [attribute] on [fixture] actually reach the wire?
      *
-     * This is the public, resolved-by-name form of the two guards
-     * [CascadePublisher.publishCascadeForKeys] applies per key —
-     * [CascadePublisher.inferTargetForAttribute] returning null, and
-     * [CascadePublisher.allChannelsParked] — *in that order and via the same helpers*, so a
-     * caller that pre-filters on this can never disagree with what the publish then does.
-     * Resolving park through [FxTarget.isAttributeFullyParked] rather than enumerating channels
-     * directly matters: [ColourTarget] scopes its extended white/amber/UV channels by
-     * `bundleWithColour`, which is not the same set [AttributeChannelWriter.channelsFor]
-     * enumerates by trait.
+     * The two guards [CascadePublisher.publishCascadeForKeys] applies per key —
+     * [CascadePublisher.inferTargetForAttribute] returning null, and park — in that order, with
+     * park asked through [CascadePublisher.writeMaskedByPark], as provenance's `PARKED` asks it,
+     * so the two cannot disagree. That is [FxTarget.isAttributeFullyParked] for every property
+     * but `position`, whose write reaches pan and tilt alone: the publish also skips it only once
+     * the fine channels are parked too, since its fallback writes them, but a position write is
+     * masked as soon as pan and tilt are. Going through the target matters: [ColourTarget] scopes
+     * its extended white/amber/UV channels by `bundleWithColour`, which is not the set
+     * [AttributeChannelWriter.channelsFor] enumerates by trait.
      *
      * Locate is the caller: it must know whether writing a property can achieve anything
      * before recording a toggle write for it — an unpublishable write would strand a
@@ -649,12 +649,13 @@ class ProgrammerWriter internal constructor(
     ): Publishability {
         val key = CueAssignmentResolver.Key.fixture(fixture.targetKey, attribute)
         val target = publisher.inferTargetForAttribute(fixture, key) ?: return Publishability.UNRESOLVED
-        if (AttributeChannelWriter.channelsFor(fixture, attribute).isEmpty()) {
+        val channels = AttributeChannelWriter.channelsFor(fixture, attribute)
+        if (channels.isEmpty()) {
             // A property whose descriptor exists but is not DMX-backed (e.g. `position` on a
             // Hue-backed head): `writeAttributes` resolves zero channels for it.
             return Publishability.UNRESOLVED
         }
-        return if (publisher.allChannelsParked(target, fixture)) {
+        return if (publisher.writeMaskedByPark(target, fixture)) {
             Publishability.PARK_MASKED
         } else {
             Publishability.PUBLISHABLE

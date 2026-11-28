@@ -32,7 +32,9 @@ import uk.me.cormack.lighting7.fx.parseFamilies
 import uk.me.cormack.lighting7.models.CueTargetDto
 import uk.me.cormack.lighting7.models.DaoPalette
 import uk.me.cormack.lighting7.models.DaoPalettes
+import uk.me.cormack.lighting7.models.FxTargetsRef
 import uk.me.cormack.lighting7.models.LayerSource
+import uk.me.cormack.lighting7.models.LookFxSpec
 import uk.me.cormack.lighting7.models.TargetRef
 import uk.me.cormack.lighting7.plugins.ProgrammerClearTargetInMessage
 import uk.me.cormack.lighting7.plugins.ProgrammerHandler
@@ -149,8 +151,20 @@ internal class ProgrammerTools(private val state: State) {
             return errorResult(e.message ?: "Bad arguments")
         }
         parseTargets(input, required = true).getOrElse { return errorResult(it.message ?: "Bad arguments") }
-        if (state.show.fxRegistry.getRegistration(request.fxType) == null) {
-            return errorResult("No FX type '${request.fxType}' in the library; describe_rig lists them")
+        val registration = state.show.fxRegistry.getRegistration(request.fxType)
+            ?: return errorResult("No FX type '${request.fxType}' in the library; describe_rig lists them")
+        val fxSkips = ArrayList<FxSkipAt>()
+        if (request.targets.isNotEmpty()) {
+            val spec = LookFxSpec(
+                fxType = request.fxType,
+                family = registration.family,
+                attribute = request.attribute,
+                cycle = request.cycle ?: 1.0,
+                blendMode = request.blendMode ?: "OVERRIDE",
+                order = request.order ?: "UNIFIED",
+                parameters = request.parameters,
+            )
+            landedFxAttribute(state, "apply_fx", FxTargetsRef.of(request.targets.map { it.target }), spec, fxSkips)
         }
         return when (val outcome = pressBareFx(state, request, families)) {
             is BareFxOutcome.Invalid -> errorResult(outcome.message, outcome.code)
@@ -170,6 +184,7 @@ internal class ProgrammerTools(private val state: State) {
                             }
                         }
                     })
+                    putFxSkips(fxSkips)
                 }.toString(),
             )
         }
