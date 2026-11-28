@@ -7,6 +7,7 @@ import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.Test
 import uk.me.cormack.lighting7.ai.AiTools
+import uk.me.cormack.lighting7.ai.SetupTools
 import uk.me.cormack.lighting7.ai.ToolExecutionResult
 import uk.me.cormack.lighting7.fx.CycleLength
 import uk.me.cormack.lighting7.models.DaoLook
@@ -40,11 +41,25 @@ class McpFxTimingTest : RouteIntegrationTest() {
         StoredFx(effect.cycle, effect.speedMasterUuid?.toString(), effect.ownBpm)
     }
 
+    /** `foh-1` as [typeKey]: an FX is refused where no head of its target can take it. */
+    private fun patchFoh(typeKey: String) {
+        val patched = runBlocking {
+            SetupTools(state, tools).executeTool(
+                "patch_fixtures",
+                Json.parseToJsonElement(
+                    """{"fixtures":[{"key":"foh-1","name":"FOH 1","fixtureTypeKey":"$typeKey","universe":0,"startChannel":1}]}""",
+                ).jsonObject,
+            )
+        }
+        assertTrue(patched.success, patched.result)
+    }
+
     private fun effect(type: String, category: String, extra: String = "") =
         """{"targetType":"fixture","targetKey":"foh-1","fxType":"$type","family":"$category","blendMode":"OVERRIDE","parameters":{}$extra}"""
 
     @Test
     fun `a new effect is one bar on its family's usage master, else master 1`() {
+        patchFoh("hex")
         val colourMaster = assertIs<CreateSpeedMasterOutcome.Created>(
             createSpeedMaster(state, state.projectManager.currentProject, CreateSpeedMasterRequest(name = "Colour", family = "colour")),
         ).dto.uuid
@@ -61,6 +76,7 @@ class McpFxTimingTest : RouteIntegrationTest() {
 
     @Test
     fun `a Beam master takes a new beam effect`() {
+        patchFoh("shehds-led19-rgbw-24ch")
         val beamMaster = assertIs<CreateSpeedMasterOutcome.Created>(
             createSpeedMaster(state, state.projectManager.currentProject, CreateSpeedMasterRequest(name = "Beam", family = "beam")),
         ).dto.uuid
@@ -72,6 +88,7 @@ class McpFxTimingTest : RouteIntegrationTest() {
 
     @Test
     fun `an old level wave from a tool runs as Wave, an old Focus Pull at its half-bar Bounce though cycle and direction are null`() {
+        patchFoh("robe-color-spot-575-mode-2")
         val beamMaster = assertIs<CreateSpeedMasterOutcome.Created>(
             createSpeedMaster(state, state.projectManager.currentProject, CreateSpeedMasterRequest(name = "Beam", family = "beam")),
         ).dto.uuid
@@ -91,6 +108,7 @@ class McpFxTimingTest : RouteIntegrationTest() {
 
     @Test
     fun `an old movement from a tool runs as Path, an old Pan Sweep at its half-bar Bounce`() {
+        patchFoh("robe-color-spot-575-mode-2")
         val sweep = call(
             "create_look",
             """{"name":"Sweep","fx":[{"targetType":"fixture","targetKey":"foh-1","fxType":"PanSweep","family":"position",""" +
@@ -121,6 +139,7 @@ class McpFxTimingTest : RouteIntegrationTest() {
 
     @Test
     fun `an effect on Own tempo follows no master, and asking for both is refused`() {
+        patchFoh("hex")
         createSpeedMaster(state, state.projectManager.currentProject, CreateSpeedMasterRequest(name = "Dim", family = "intensity"))
 
         val breathe = call(
@@ -150,6 +169,7 @@ class McpFxTimingTest : RouteIntegrationTest() {
 
     @Test
     fun `the old seconds is read as Own tempo 120 at twice the cycle`() {
+        patchFoh("hex")
         val breathe = call(
             "create_look",
             """{"name":"Breathe","fx":[${effect("Wave", "intensity", ""","cycle":12,"seconds":true""")}]}""",

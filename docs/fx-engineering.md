@@ -349,6 +349,13 @@ on its mix, a colour preset beside it untouched. A colour FX that does not step 
 Colour Flicker, Colour Strobe, a script FX — leaves a wheel alone. Every member counts toward the
 Order, Spread and *Each head later by*.
 
+**A colour FX with no attribute drives `rgbColour`** (moving-head FX plan D1). Both inferences in
+`FxSpawner` answer it for the colour family; the fixture form always, the group form where the colour
+target lands on a member by the engine's expansion (`landingHeads`), so a group of wheel-only heads runs
+a stepping chase as it does with `rgbColour` named. It used to answer `colour`, gated on the group's
+`detectCapabilities`, which lists a head only if it is `WithColour`: a Colour Cycle Look over MCP with no
+attribute never ran on colour-wheel heads. A stored `colour` still resolves to a `ColourTarget`.
+
 On a wheel head the chase **writes the wheel**, not `rgbColour`: `ColourTarget.on(head)` answers that
 wheel's `SettingTarget` (`colourWheel = true`), and every method of the colour target hands such a head
 to it. Each step is the slot nearest its colour on the unit, against its fitted media

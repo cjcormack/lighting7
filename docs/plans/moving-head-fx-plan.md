@@ -203,7 +203,7 @@ PR before an earlier one.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | The MCP FX fixes | planned | | | |
+| 1 | The MCP FX fixes | in review | `claude/sharp-turing-53xue6` | | |
 | 2 | Fine position in the FX engine | planned | | | |
 | 3 | Fine stored positions and the aim solution | planned | | | |
 | 4 | The head in an FX, aiming, and Stage Path | planned | | | |
@@ -235,6 +235,14 @@ the next; whoever merges the last fills its own.
   Look layer answering `layersWritten: 1, fxWritten: 0`.
 - **Docs:** `docs/mcp-engineering.md` §"Tools" (the check and the counts); `docs/fx-engineering.md`
   §"Colour FX" (the inference).
+- **What the code said (session 1):** a Look holds no layers, so `record_look`'s `fxWritten`, and
+  `update_from_programmer`'s into a Look, were already ad-hoc FX alone; neither gained
+  `layersWritten`. The skipped heads are answered as `fxSkipped`, beside the values' `skipped`.
+  A Look effect's pairing key holds its stored attribute, null kept null, so `update_look`
+  re-sending without an attribute an effect the Look holds with none stores none again where that
+  null resolves to the checked attribute: D3's "store the attribute D2 resolved" would recreate the
+  row under a fresh uuid. A group's colour gate reads `wheels` off the registration's `stepsFrom`
+  rather than building an instance.
 - **Checks:** `./gradlew compileTestKotlin`, then `./gradlew test --tests` for `mcp.*`, `ai.*`,
   `fx.*` and `routes.*`; the full suite is CI's. No frontend change beyond regenerated types if the
   record DTO's TypeScript mirror exists; if it does, `npm run check:quick`.
