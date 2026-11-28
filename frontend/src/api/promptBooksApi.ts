@@ -60,6 +60,30 @@ export interface AnnotationDto {
   tone: NoteTone | null
 }
 
+/** What a bookmark marks (prompt-book navigation plan D3). */
+export type BookmarkKind = 'ACT' | 'SCENE' | 'NUMBER' | 'OTHER'
+
+/** A point on the script naming an act, scene or number: a page counted from 0 and a height down it. */
+export interface BookmarkDto {
+  id: number
+  kind: BookmarkKind
+  title: string
+  /** A short label, *I.3* or *#7*. */
+  label: string | null
+  page: number
+  y: number
+}
+
+export interface BookmarkRequest {
+  kind: BookmarkKind
+  title: string
+  label?: string | null
+  page: number
+  y: number
+  /** On the whole-outline write only: the bookmark this row updates. */
+  id?: number
+}
+
 export interface PromptBookDetails {
   scriptHash: string
   scriptFileName: string | null
@@ -72,6 +96,8 @@ export interface PromptBookDetails {
   coverPages: number
   anchors: CueAnchorDto[]
   annotations: AnnotationDto[]
+  /** In script order. */
+  bookmarks: BookmarkDto[]
   canEdit: boolean
 }
 

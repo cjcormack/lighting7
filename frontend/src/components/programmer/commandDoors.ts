@@ -10,7 +10,8 @@ import { useStableCallback } from '@/hooks/useStableCallback'
  * offers once when it opens, so nothing in `Layout` re-renders at selection rate.
  */
 
-export type CommandGroup = 'programmer' | 'selection'
+/** `prompt-book` is the one group offered off the programmer: the Prompt Book's own (prompt-book navigation plan D5). */
+export type CommandGroup = 'programmer' | 'selection' | 'prompt-book'
 
 /** One row of a sub-page: a Look or a palette, pressed from ⌘K. */
 export interface CommandPageItem {
@@ -81,6 +82,7 @@ export const COMMAND_DOORS = [
   'rig',
   'follow',
   'deselect',
+  'prompt-book',
 ] as const
 
 export type CommandDoor = (typeof COMMAND_DOORS)[number]

@@ -21,6 +21,13 @@ enum class PromptBookAnnotationKind { NOTE, STRIKETHROUGH, FREETEXT }
  */
 enum class PromptBookNoteTone { NOTE, WARN, SAFETY }
 
+/**
+ * What a bookmark marks. Kinds set colour and indent and are not a
+ * strict tree: a section runs to the next bookmark of its kind or an `ACT`, so a number may start in
+ * one scene and end in the next (`promptbook/BookmarkSections.kt`).
+ */
+enum class PromptBookBookmarkKind { ACT, SCENE, NUMBER, OTHER }
+
 // ─── DTOs (used for API serialization and json columns) ─────────────────
 
 /**
@@ -111,6 +118,7 @@ class DaoPromptBook(id: EntityID<Int>) : IntEntity(id) {
     var uuid by DaoPromptBooks.uuid
     val anchors by DaoPromptBookAnchor referrersOn DaoPromptBookAnchors.promptBook
     val annotations by DaoPromptBookAnnotation referrersOn DaoPromptBookAnnotations.promptBook
+    val bookmarks by DaoPromptBookBookmark referrersOn DaoPromptBookBookmarks.promptBook
 }
 
 // ─── Cue Anchors table ──────────────────────────────────────────────────
@@ -186,4 +194,56 @@ class DaoPromptBookAnnotation(id: EntityID<Int>) : IntEntity(id) {
     var color by DaoPromptBookAnnotations.color
     var tone by DaoPromptBookAnnotations.tone
     var uuid by DaoPromptBookAnnotations.uuid
+}
+
+// ─── Bookmarks table ────────────────────────────────────────────────────
+//
+// The script's own contents: acts, scenes and numbers, each a point
+// on the script. Its order is its place; nothing is ordered by hand.
+
+object DaoPromptBookBookmarks : IntIdTable("prompt_book_bookmarks") {
+    val promptBook = reference("prompt_book_id", DaoPromptBooks, onDelete = ReferenceOption.CASCADE)
+    /** A [PromptBookBookmarkKind] name. */
+    val kind = varchar("kind", 16)
+    val title = varchar("title", BOOKMARK_TITLE_MAX)
+    /** A short label, *I.3* or *#7*: data, never part of the bookmark's key. */
+    val label = varchar("label", BOOKMARK_LABEL_MAX).nullable()
+    /** 0-based PDF page, as a rect's. */
+    val page = integer("page")
+    /** Height down the page, a fraction from 0 (top) to 1. */
+    val y = double("y")
+    val uuid = javaUUID("uuid").autoGenerate()
+}
+
+class DaoPromptBookBookmark(id: EntityID<Int>) : IntEntity(id) {
+    companion object : IntEntityClass<DaoPromptBookBookmark>(DaoPromptBookBookmarks)
+
+    var promptBook by DaoPromptBook referencedOn DaoPromptBookBookmarks.promptBook
+    var kind by DaoPromptBookBookmarks.kind
+    var title by DaoPromptBookBookmarks.title
+    var label by DaoPromptBookBookmarks.label
+    var page by DaoPromptBookBookmarks.page
+    var y by DaoPromptBookBookmarks.y
+    var uuid by DaoPromptBookBookmarks.uuid
+}
+
+const val BOOKMARK_TITLE_MAX = 200
+const val BOOKMARK_LABEL_MAX = 32
+
+/**
+ * A bookmark's fields checked against a script of [pageCount] pages: a known kind, a title, a short
+ * label, a page of the script and a height on it. The first problem, or null. Every write path (the
+ * routes, the MCP tool, the import) shares it, as regions share [checkPromptBookRegion].
+ */
+fun checkPromptBookBookmark(kind: String, title: String, label: String?, page: Int, y: Double, pageCount: Int): String? {
+    if (PromptBookBookmarkKind.entries.none { it.name == kind }) {
+        return "kind must be one of ${PromptBookBookmarkKind.entries.joinToString { it.name }}"
+    }
+    if (title.isBlank()) return "title must not be blank"
+    if (title.length > BOOKMARK_TITLE_MAX) return "title must be at most $BOOKMARK_TITLE_MAX characters"
+    if (label != null && label.length > BOOKMARK_LABEL_MAX) return "label must be at most $BOOKMARK_LABEL_MAX characters"
+    if (page < 0) return "page must be >= 0"
+    if (page >= pageCount) return "page $page is beyond the script's last page (${pageCount - 1})"
+    if (!y.isFinite() || y < 0.0 || y > 1.0) return "y must be between 0.0 and 1.0"
+    return null
 }

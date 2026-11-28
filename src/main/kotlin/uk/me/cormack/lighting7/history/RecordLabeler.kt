@@ -50,6 +50,7 @@ object RecordLabeler {
         "promptBooks" to Kind("prompt book"),
         "promptBookAnchors" to Kind("prompt-book anchor"),
         "promptBookAnnotations" to Kind("prompt-book note"),
+        "promptBookBookmarks" to Kind("bookmark"),
         "controlSurfaceBindings" to Kind("binding"),
         "surfaceJobs" to Kind("surface job"),
     )
@@ -167,7 +168,7 @@ object RecordLabeler {
         val obj = image?.parsed()
         val capital = noun.replaceFirstChar { it.uppercase() }
         val name = obj?.let {
-            sequenceOf("name", "label", "key", "cueNumber").mapNotNull { field -> (it[field] as? JsonPrimitive)?.content }
+            sequenceOf("name", "title", "label", "key", "cueNumber").mapNotNull { field -> (it[field] as? JsonPrimitive)?.content }
                 .firstOrNull { text -> text.isNotBlank() }
         }
         if (name != null) return "$capital “$name”"

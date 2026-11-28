@@ -16,7 +16,7 @@ import { Loader2 } from 'lucide-react'
 import { clamp, cn } from '@/lib/utils'
 import { useMountedRef } from '@/hooks/useMountedRef'
 import { useStableCallback } from '@/hooks/useStableCallback'
-import type { AnnotationDto, AnnotationKind, CueAnchorDto, Rect, Region } from '../../api/promptBooksApi'
+import type { AnnotationDto, AnnotationKind, BookmarkDto, CueAnchorDto, Rect, Region } from '../../api/promptBooksApi'
 import type { FollowTail } from '../../lib/promptBook/followers'
 import {
   clientPointToNormalized,
@@ -43,6 +43,7 @@ import {
   NoteInline,
 } from './AnnotationOverlay'
 import { FloatingSelectionToolbar } from './FloatingSelectionToolbar'
+import { BookmarkFlag } from './BookmarkFlag'
 import type { PromptBookTool } from './ToolPalette'
 
 // Vite worker wiring per react-pdf v11 docs — react-pdf pins the matching
@@ -60,6 +61,10 @@ const CLICK_SLOP_PX = 4
 const DOUBLE_CLICK_MS = 300
 /** Px of the grey above a sheet kept in view when the book goes to that page. */
 const PAGE_TOP_MARGIN_PX = 12
+/** Px below the viewport's top that a jump to a bookmark leaves its flag. */
+export const MARK_TOP_PX = 12
+/** Px below the viewport's top the breadcrumb reads its place at: under a flag a jump has just left there. */
+export const READ_PLACE_PX = 24
 
 /** Below this item count a page is treated as image-only (scanned) — some scans
  *  carry a few junk OCR items, so a bare `> 0` would misfire. */
@@ -171,8 +176,8 @@ export interface ScriptViewerHandle {
   scrollToRegion(region: Region): void
   /** Smooth-scroll so the page's top sits at the top of the viewport. */
   scrollToPage(page: number): void
-  /** Smooth-scroll so the place sits at the top of the viewport, where [currentPlace] read it. */
-  scrollToPlace(place: BookPlace): void
+  /** Smooth-scroll so the place sits at the top of the viewport, where [currentPlace] read it, or [offsetPx] below it. */
+  scrollToPlace(place: BookPlace, offsetPx?: number): void
   /** The place at the top of the viewport, or null before the sheets are laid out. */
   currentPlace(): BookPlace | null
 }
@@ -250,6 +255,19 @@ interface ScriptViewerProps {
   currentFindHit?: number
   /** The page at the top of the viewport, reported as it changes. Must be stable. */
   onTopPageChange?: (page: number) => void
+  /** The place [READ_PLACE_PX] below the viewport's top, reported as the book scrolls, for the breadcrumb. Must be stable. */
+  onPlaceChange?: (place: BookPlace) => void
+  /** The book's bookmarks, flagged in the left margin (prompt-book navigation plan D3). */
+  bookmarks?: BookmarkDto[]
+  /** A flag dragged to a new height on its page (unlocked). */
+  onMoveBookmark?: (bookmark: BookmarkDto, y: number) => void
+  /** A flag clicked (unlocked): its sheet. */
+  onOpenBookmark?: (bookmark: BookmarkDto) => void
+  /**
+   * A new bookmark asked for, at a place: from the selection toolbar's *Bookmark* with the selected
+   * words, or by the Bookmark tool's click with none.
+   */
+  onBookmarkRequest?: (place: BookPlace, text: string) => void
 }
 
 /**
@@ -294,6 +312,11 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
     findHits,
     currentFindHit = -1,
     onTopPageChange,
+    onPlaceChange,
+    bookmarks,
+    onMoveBookmark,
+    onOpenBookmark,
+    onBookmarkRequest,
   },
   ref,
 ) {
@@ -512,11 +535,11 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
     container.scrollTo({ top: Math.max(0, target), behavior: 'smooth' })
   }, [])
 
-  const scrollToPlace = useCallback((place: BookPlace) => {
+  const scrollToPlace = useCallback((place: BookPlace, offsetPx = 0) => {
     const container = containerRef.current
     const pageEl = pageElsRef.current.get(place.page)
     if (!container || !pageEl) return
-    container.scrollTo({ top: Math.max(0, pageEl.offsetTop + place.y * pageEl.clientHeight), behavior: 'smooth' })
+    container.scrollTo({ top: Math.max(0, pageEl.offsetTop + place.y * pageEl.clientHeight - offsetPx), behavior: 'smooth' })
   }, [])
 
   const scrollToPage = useCallback(
@@ -555,6 +578,7 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
   // The page the operator is reading, for the toolbar's page field and Back: the sheet a quarter of
   // the way down the viewport, read at most once a frame.
   const reportTopPage = useStableCallback(onTopPageChange ?? (() => {}))
+  const reportPlace = useStableCallback(onPlaceChange ?? (() => {}))
   const lastTopPageRef = useRef<number | null>(null)
   const topPageFrameRef = useRef<number | null>(null)
   const readTopPage = useCallback(() => {
@@ -562,12 +586,14 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
     topPageFrameRef.current = requestAnimationFrame(() => {
       topPageFrameRef.current = null
       const container = containerRef.current
+      const read = container ? placeAt(READ_PLACE_PX) : null
+      if (read != null) reportPlace(read)
       const place = container ? placeAt(container.clientHeight * 0.25) : null
       if (place == null || place.page === lastTopPageRef.current) return
       lastTopPageRef.current = place.page
       reportTopPage(place.page)
     })
-  }, [placeAt, reportTopPage])
+  }, [placeAt, reportTopPage, reportPlace])
   useEffect(
     () => () => {
       if (topPageFrameRef.current != null) cancelAnimationFrame(topPageFrameRef.current)
@@ -599,7 +625,7 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
   // ── Text-selection capture (edit mode, text pages) ──
   // The selection Region is captured into state on gesture end — eagerly, because
   // a book refetch (WS echo) can remount pages and drop the live DOM selection.
-  const [selection, setSelection] = useState<{ region: Region; anchor: { x: number; y: number } } | null>(null)
+  const [selection, setSelection] = useState<{ region: Region; anchor: { x: number; y: number }; text: string } | null>(null)
 
   // The first and last pages of a text selection in the script, kept mounted outside the render
   // window: an unmounted text layer holding a boundary takes the DOM selection with it.
@@ -639,7 +665,7 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
       return
     }
     const b = range.getBoundingClientRect()
-    setSelection({ region, anchor: { x: b.left + b.width / 2, y: b.top } })
+    setSelection({ region, anchor: { x: b.left + b.width / 2, y: b.top }, text: sel.toString() })
   }, [locked, placingEntryId, onPlaceAnchor])
 
   // Hide the toolbar when the selection collapses (click elsewhere / post-commit).
@@ -703,7 +729,7 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
   const onMouseDownCapture = useCallback(
     (e: ReactMouseEvent<HTMLDivElement>) => {
       if (e.button !== 0 || e.detail > 1 || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey) return
-      if (locked || tool === 'freetext') return
+      if (locked || tool === 'freetext' || tool === 'bookmark') return
       const target = e.target as Element
       const layer = target.classList.contains('endOfContent') ? target.parentElement : target
       if (!layer?.classList.contains('textLayer')) return
@@ -794,6 +820,31 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
     [locked, tool],
   )
 
+  // ── Bookmark drag ──
+  // The ref holds the gesture and the state only draws it. A press that does not move is a click,
+  // which opens the flag's sheet.
+  const flagDragRef = useRef<{
+    bookmark: BookmarkDto
+    startY: number
+    lastY: number
+    pageEl: HTMLDivElement
+    moved: boolean
+  } | null>(null)
+  const [flagOverride, setFlagOverride] = useState<{ id: number; y: number } | null>(null)
+
+  const onFlagPointerDown = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>, bookmark: BookmarkDto) => {
+      if (locked) return
+      const pageEl = pageElsRef.current.get(bookmark.page)
+      if (!pageEl) return
+      e.stopPropagation()
+      e.preventDefault()
+      ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+      flagDragRef.current = { bookmark, startY: e.clientY, lastY: bookmark.y, pageEl, moved: false }
+    },
+    [locked],
+  )
+
   // Where a placing press on a text page began, until its release says click or drag.
   const placeClickRef = useRef<{ page: number; y: number; clientX: number; clientY: number } | null>(null)
   // A click's line, waiting out [DOUBLE_CLICK_MS]; any press in the script cancels it.
@@ -836,6 +887,14 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
         return
       }
 
+      // The Bookmark tool's click asks for a bookmark there, on any page; the press never selects.
+      if (tool === 'bookmark') {
+        e.preventDefault()
+        const point = clientPointToNormalized(e.clientX, e.clientY, pageEl)
+        onBookmarkRequest?.({ page, y: clamp(point.y, 0, 1) }, '')
+        return
+      }
+
       // Box-draw: freetext is always placed (works on any page); cut/note fall back
       // to a box only when the page has no selectable text.
       const boxDraw = tool === 'freetext' || (tool !== 'move' && !textPage)
@@ -847,7 +906,7 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
       drawRef.current = { page, start, lastRect: rect, pageEl, moved: false }
       setDraftRect(rect)
     },
-    [locked, tool, placingEntryId, hasTextOn, onPlaceAnchor],
+    [locked, tool, placingEntryId, hasTextOn, onPlaceAnchor, onBookmarkRequest],
   )
 
   /** A line at the gap between the two lines of text nearest [y], across the page's text block. */
@@ -861,6 +920,17 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
   )
 
   const onPointerMove = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
+    const flag = flagDragRef.current
+    if (flag) {
+      if (Math.abs(e.clientY - flag.startY) > CLICK_SLOP_PX) flag.moved = true
+      if (!flag.moved) return
+      flag.lastY = clamp(flag.bookmark.y + (e.clientY - flag.startY) / flag.pageEl.clientHeight, 0, 1)
+      scheduleOverlayFrame(() => {
+        const current = flagDragRef.current
+        if (current) setFlagOverride({ id: current.bookmark.id, y: current.lastY })
+      })
+      return
+    }
     const drag = dragRef.current
     if (drag) {
       if (Math.abs(e.clientY - drag.startY) > 4) drag.moved = true
@@ -893,6 +963,14 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
     setPointerHeld(false)
     const click = placeClickRef.current
     placeClickRef.current = null
+    const flag = flagDragRef.current
+    if (flag) {
+      flagDragRef.current = null
+      setFlagOverride(null)
+      if (!flag.moved) onOpenBookmark?.(flag.bookmark)
+      else if (flag.lastY !== flag.bookmark.y) onMoveBookmark?.(flag.bookmark, flag.lastY)
+      return
+    }
     const drag = dragRef.current
     if (drag) {
       dragRef.current = null
@@ -933,7 +1011,7 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
     }
     // No drag/draw in progress → a text selection may have just ended.
     captureSelection()
-  }, [tool, onMoveAnchor, onCreateAnnotation, captureSelection, placingEntryId, placeLine, cancelPendingLine])
+  }, [tool, onMoveAnchor, onCreateAnnotation, captureSelection, placingEntryId, placeLine, cancelPendingLine, onOpenBookmark, onMoveBookmark])
 
   // A cancelled pointer (touch interruption, OS gesture, lost capture) aborts the
   // in-flight gesture — it must NOT commit a nudge or annotation like pointer-up.
@@ -941,6 +1019,8 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
     setPointerHeld(false)
     dragRef.current = null
     drawRef.current = null
+    flagDragRef.current = null
+    setFlagOverride(null)
     setDragOverride(null)
     setDraftRect(null)
   }, [])
@@ -962,6 +1042,11 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
 
   const anchorsByPage = useMemo(() => groupByPage(effectiveAnchors, (a) => a.region), [effectiveAnchors])
   const annotationsByPage = useMemo(() => groupByPage(annotations, (n) => n.region), [annotations])
+  const bookmarksByPage = useMemo(() => {
+    const out = new Map<number, BookmarkDto[]>()
+    bookmarks?.forEach((b) => out.set(b.page, [...(out.get(b.page) ?? []), b]))
+    return out
+  }, [bookmarks])
   // Find's boxes by page, the hit stepped to marked; drawn on the sheet, so a hit's place shows
   // before its page's canvas is mounted.
   const findBoxesByPage = useMemo(() => {
@@ -1037,7 +1122,8 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
               // Crosshair only where a box-draw gesture is possible; text pages
               // keep the text layer's I-beam to invite selection.
               const boxCursor =
-                !locked && (tool === 'freetext' || (!textPage && (placingEntryId != null || tool !== 'move')))
+                !locked &&
+                (tool === 'freetext' || tool === 'bookmark' || (!textPage && (placingEntryId != null || tool !== 'move')))
               // Anchor the margin rail just left of the text block and the note
               // tails just right of it — measured from the text layer, falling back
               // to a fixed lane / the gutter edge on scanned pages. laneX is clamped
@@ -1247,6 +1333,17 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
                             />
                           ),
                         )}
+                      {bookmarksByPage.get(i)?.map((bookmark) => (
+                        <BookmarkFlag
+                          key={`bookmark-${bookmark.id}`}
+                          bookmark={bookmark}
+                          y={flagOverride?.id === bookmark.id ? flagOverride.y : bookmark.y}
+                          inGutter={leftGutter > 0}
+                          locked={locked || tool !== 'move' || placingEntryId != null}
+                          dragging={flagOverride?.id === bookmark.id}
+                          onPointerDown={(e) => onFlagPointerDown(e, bookmark)}
+                        />
+                      ))}
                       {draftRect && draftRect.page === i && (
                         <div
                           style={rectToStyle(draftRect)}
@@ -1287,6 +1384,15 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
             onCreateAnnotation('NOTE', selection.region)
             clearSelection()
           }}
+          onBookmark={
+            onBookmarkRequest
+              ? () => {
+                  const start = scriptPosition(selection.region)
+                  onBookmarkRequest(start, selection.text)
+                  clearSelection()
+                }
+              : undefined
+          }
         />
       )}
     </div>

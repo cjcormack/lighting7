@@ -92,6 +92,9 @@ import uk.me.cormack.lighting7.models.DaoPromptBookAnchor
 import uk.me.cormack.lighting7.models.DaoPromptBookAnchors
 import uk.me.cormack.lighting7.models.DaoPromptBookAnnotation
 import uk.me.cormack.lighting7.models.DaoPromptBookAnnotations
+import uk.me.cormack.lighting7.models.DaoPromptBookBookmark
+import uk.me.cormack.lighting7.models.DaoPromptBookBookmarks
+import uk.me.cormack.lighting7.models.checkPromptBookBookmark
 import uk.me.cormack.lighting7.models.checkPromptBookRegion
 import uk.me.cormack.lighting7.models.layerSourceShape
 import uk.me.cormack.lighting7.models.DaoRigging
@@ -153,6 +156,7 @@ import uk.me.cormack.lighting7.sync.dto.CueTriggerJson
 import uk.me.cormack.lighting7.sync.dto.SpeedMasterJson
 import uk.me.cormack.lighting7.sync.dto.PromptBookAnchorJson
 import uk.me.cormack.lighting7.sync.dto.PromptBookAnnotationJson
+import uk.me.cormack.lighting7.sync.dto.PromptBookBookmarkJson
 import uk.me.cormack.lighting7.sync.dto.PromptBookJson
 import uk.me.cormack.lighting7.sync.dto.FixtureGroupJson
 import uk.me.cormack.lighting7.sync.dto.FixturePatchJson
@@ -429,6 +433,9 @@ import uk.me.cormack.lighting7.fx.PaletteReferenceInvalidException
 // SUPPORTED moved because a v56 reader refuses the archive over that rect; MIN stays at 5, since an
 // older archive holds no line.
 //
+// v58 adds the `promptBookBookmarks/` folder. SUPPORTED moved because a v57 reader would push its drop;
+// MIN stays at 5, since an older archive holds none.
+//
 // **These two constants are the real gate.** `FormatVersionJson.minReader` is *written* but never
 // read by the importer — `loadAndValidateArchive` compares against these — so bumping the DTO
 // alone leaves the gate wide open.
@@ -436,7 +443,7 @@ import uk.me.cormack.lighting7.fx.PaletteReferenceInvalidException
 // v4 added `promptScripts/{hash}.pdf` binary blobs to the repo; the writer emitting 4 was what
 // made a pre-v4 install refuse a v4 repo (it lacked the wipe-preserve logic and would delete the
 // PDFs, reverting them onto peers).
-internal const val SUPPORTED_FORMAT_VERSION = 57
+internal const val SUPPORTED_FORMAT_VERSION = 58
 internal const val MIN_SUPPORTED_FORMAT_VERSION = 5
 
 /**
@@ -449,7 +456,7 @@ private val RESTORE_ORDER = with(RecordFolders) {
         SCRIPTS, FX_DEFINITIONS, LOOKS, PALETTES, SPEED_MASTERS, UNIVERSE_CONFIGS, RIGGINGS, STAGE_REGIONS,
         STAGE_VIEWPOINTS, FIXTURE_PATCHES, FIXTURE_GROUPS, BUSK_RIG, CUE_STACKS, CUES, CUE_STACK_ENTRIES,
         CUE_ATTRIBUTE_ASSIGNMENTS, CUE_LAYERS, CUE_AD_HOC_FX, CUE_TRIGGERS, PROMPT_BOOKS, PROMPT_BOOK_ANCHORS,
-        PROMPT_BOOK_ANNOTATIONS, CUE_SLOTS, BUSK_PAGES, PARKED_CHANNELS, SHOW_PARK_RELEASES, CONTROL_SURFACE_BINDINGS,
+        PROMPT_BOOK_ANNOTATIONS, PROMPT_BOOK_BOOKMARKS, CUE_SLOTS, BUSK_PAGES, PARKED_CHANNELS, SHOW_PARK_RELEASES, CONTROL_SURFACE_BINDINGS,
         SURFACE_JOBS,
     )
 }
@@ -697,6 +704,7 @@ class ProjectImporter(private val state: State) {
             DaoPromptBook.find { DaoPromptBooks.project eq project.id }.forEach { book ->
                 DaoPromptBookAnchors.deleteWhere { DaoPromptBookAnchors.promptBook eq book.id }
                 DaoPromptBookAnnotations.deleteWhere { DaoPromptBookAnnotations.promptBook eq book.id }
+                DaoPromptBookBookmarks.deleteWhere { DaoPromptBookBookmarks.promptBook eq book.id }
                 book.delete()
             }
             // Busk pages before the records their pads point at — a pad is a plain FK with no
@@ -873,6 +881,7 @@ class ProjectImporter(private val state: State) {
             importPromptBookAnchors(run, promptBook, entryMap)
         }
         if (has(RecordFolders.PROMPT_BOOK_ANNOTATIONS)) importPromptBookAnnotations(run, promptBook)
+        if (has(RecordFolders.PROMPT_BOOK_BOOKMARKS)) importPromptBookBookmarks(run, promptBook)
         if (has(RecordFolders.CUE_SLOTS)) importCueSlots(run, project, cueMap, lookMap)
         if (has(RecordFolders.BUSK_PAGES)) importBuskPages(run, project, paletteMap, lookMap, cueMap, cueStackMap)
         if (has(RecordFolders.PARKED_CHANNELS)) importParkedChannels(run, project)
@@ -1010,6 +1019,8 @@ class ProjectImporter(private val state: State) {
             RecordFolders.PROMPT_BOOKS -> DaoPromptBook.find { (DaoPromptBooks.uuid eq uuid) and (DaoPromptBooks.project eq project.id) }
                 .firstOrNull()?.delete()
             RecordFolders.PROMPT_BOOK_ANNOTATIONS -> DaoPromptBookAnnotation.find { DaoPromptBookAnnotations.uuid eq uuid }
+                .firstOrNull { it.promptBook.project.id == project.id }?.delete()
+            RecordFolders.PROMPT_BOOK_BOOKMARKS -> DaoPromptBookBookmark.find { DaoPromptBookBookmarks.uuid eq uuid }
                 .firstOrNull { it.promptBook.project.id == project.id }?.delete()
             RecordFolders.SHOW_HIDES -> DaoShowHide.find { (DaoShowHides.uuid eq uuid) and (DaoShowHides.project eq project.id) }.firstOrNull()?.delete()
             RecordFolders.SHOW_OVERRIDES -> DaoShowOverride.find { (DaoShowOverrides.uuid eq uuid) and (DaoShowOverrides.project eq project.id) }
@@ -1163,6 +1174,7 @@ class ProjectImporter(private val state: State) {
         val promptBook = importPromptBook(run, project)
         importPromptBookAnchors(run, promptBook, entryMap)
         importPromptBookAnnotations(run, promptBook)
+        importPromptBookBookmarks(run, promptBook)
         importCueSlots(run, project, cueMap, lookMap)
         // Pages after every record a pad can name.
         importBuskPages(run, project, paletteMap, lookMap, cueMap, cueStackMap)
@@ -2887,6 +2899,31 @@ class ProjectImporter(private val state: State) {
                 text = n.text
                 color = n.color
                 tone = n.tone
+                this.uuid = uuid
+            }
+            uuid to dao
+        }
+    }
+
+    private fun importPromptBookBookmarks(run: Run, promptBook: DaoPromptBook?) {
+        run.read("promptBookBookmarks") { json ->
+            val b = canonicalDecode(PromptBookBookmarkJson.serializer(), json)
+            val book = promptBook
+                ?: throw ImportError.invalidArchive("Prompt book bookmark ${b.uuid} has no prompt book to attach to")
+            checkPromptBookBookmark(b.kind, b.title, b.label, b.page, b.y, book.pageCount)?.let {
+                throw ImportError.invalidArchive("Prompt book bookmark ${b.uuid} is invalid: $it")
+            }
+            val uuid = UUID.fromString(b.uuid)
+            val dao = run.row(
+                DaoPromptBookBookmark, "promptBookBookmarks", uuid,
+                find = { DaoPromptBookBookmark.find { DaoPromptBookBookmarks.uuid eq uuid }.firstOrNull { it.promptBook.id == book.id } },
+            ) {
+                this.promptBook = book
+                kind = b.kind
+                title = b.title
+                label = b.label
+                page = b.page
+                y = b.y
                 this.uuid = uuid
             }
             uuid to dao

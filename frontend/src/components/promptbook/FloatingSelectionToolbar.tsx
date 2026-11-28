@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { CircleDot, Highlighter, Scissors, StickyNote } from 'lucide-react'
+import { Bookmark, CircleDot, Highlighter, Scissors, StickyNote } from 'lucide-react'
 import { clamp } from '@/lib/utils'
 
 /** Gap kept between the bar and the viewport edge when the anchor is near it. */
@@ -14,6 +14,8 @@ interface FloatingSelectionToolbarProps {
   onRecord?: () => void
   onCut: () => void
   onNote: () => void
+  /** A bookmark at the selection, titled from its words; absent where bookmarks cannot be placed. */
+  onBookmark?: () => void
 }
 
 /**
@@ -33,7 +35,7 @@ interface FloatingSelectionToolbarProps {
  * The centring is then clamped by the bar's *measured* half-width so it stays fully
  * on screen instead of hanging off the side.
  */
-export function FloatingSelectionToolbar({ anchor, onAnchor, onRecord, onCut, onNote }: FloatingSelectionToolbarProps) {
+export function FloatingSelectionToolbar({ anchor, onAnchor, onRecord, onCut, onNote, onBookmark }: FloatingSelectionToolbarProps) {
   const barRef = useRef<HTMLDivElement>(null)
   const [box, setBox] = useState<{ half: number; viewport: number } | null>(null)
 
@@ -96,6 +98,11 @@ export function FloatingSelectionToolbar({ anchor, onAnchor, onRecord, onCut, on
       <button type="button" onClick={onNote} className={`${btn} text-sky-500`}>
         <StickyNote className="size-3.5" /> Add note
       </button>
+      {onBookmark && (
+        <button type="button" onClick={onBookmark} className={`${btn} text-violet-500`}>
+          <Bookmark className="size-3.5" /> Bookmark
+        </button>
+      )}
     </div>,
     document.body,
   )
