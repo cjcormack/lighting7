@@ -31,6 +31,10 @@ describe('recordNote', () => {
     expect(note.warn).toBe(true)
     expect(recordNote(record({ skipped: [{ reason: 'MASKED_OUT' }] as RecordResponse['skipped'] })).warn).toBe(true)
   })
+
+  it('counts the layers apart from the FX', () => {
+    expect(recordNote(record({ layersWritten: 1, fxWritten: 0 })).description).toBe('1 layer')
+  })
 })
 
 describe('recordLookNote', () => {
@@ -88,6 +92,11 @@ describe('updateNote', () => {
     const several = updateNote({ applied: true, results: [cue(3, 1), cue(4, 2)], warnings: [] } as unknown as UpdateResponse)
     expect(several.title).toBe('Updated 2 cues.')
     expect(several.description).toBe('Updated “Cue 3” — 1 value written. Updated “Cue 4” — 2 values written.')
+  })
+
+  it('counts the layers of a cue apart from its FX', () => {
+    const note = updateNote({ applied: true, results: [{ ...cue(3, 1), layersWritten: 2, fxWritten: 1 }], warnings: [] } as unknown as UpdateResponse)
+    expect(note.title).toBe('Updated “Cue 3” — 1 value written, 2 layers, 1 FX.')
   })
 
   it('turns amber when the desk skipped entries', () => {

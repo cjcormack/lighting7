@@ -43,6 +43,7 @@ export function recordNote(result: RecordResponse): WriteNote {
   const preserved = result.preserved
   const notes: string[] = []
   if (result.groupRowsEmitted > 0) notes.push(plural(result.groupRowsEmitted, 'group row'))
+  if ((result.layersWritten ?? 0) > 0) notes.push(plural(result.layersWritten ?? 0, 'layer'))
   if (result.fxWritten > 0) notes.push(`${result.fxWritten} FX`)
   notes.push(...describeSceneryWrite(result.sceneryWritten, result.sceneryRemoved, result.sceneryAlreadyTracked))
   notes.push(...describeTempoWrite(result.tempoWritten, result.tempoRemoved))
@@ -148,6 +149,8 @@ export function updateNote(result: UpdateResponse): WriteNote {
     (r) =>
       `Updated “${r.cueName}” — ${plural(r.assignmentsWritten, 'value')} written` +
       (r.assignmentsRemoved ? `, ${r.assignmentsRemoved} removed` : '') +
+      (r.layersWritten ? `, ${plural(r.layersWritten, 'layer')}` : '') +
+      (r.fxWritten ? `, ${r.fxWritten} FX` : '') +
       (r.sceneryWritten ? `, ${plural(r.sceneryWritten, 'scenery change')}` : '') +
       (r.tempoWritten ? `, ${plural(r.tempoWritten, 'tempo')}` : '') +
       (r.republishedLive ? ' (live cue republished)' : '') +

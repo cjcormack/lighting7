@@ -202,6 +202,13 @@ private fun kotlinx.serialization.json.JsonObjectBuilder.putFxTarget() {
     })
 }
 
+/** A stored FX's `attribute`, on a look's FX, a cue's ad-hoc FX and an FX palette's. */
+private const val FX_ATTRIBUTE_DESCRIPTION =
+    "Target attribute. Usually inferred from family: intensity→dimmer, colour→rgbColour (a colour FX that steps lands " +
+        "on a colour-wheel head's nearest slot), position→position, beam→the one attribute the beam FX drives. Required " +
+        "for the controls family. Checked against the targets: an FX that lands on no head is refused, the heads it " +
+        "skips are answered as fxSkipped, and the attribute stored is the one it runs on."
+
 private val lookFxSchema = buildJsonObject {
     put("type", "object")
     put("properties", buildJsonObject {
@@ -213,7 +220,7 @@ private val lookFxSchema = buildJsonObject {
         })
         put("attribute", buildJsonObject {
             put("type", "string")
-            put("description", "Target attribute. Usually inferred from family: intensity→dimmer, colour→colour, position→position, beam→the one attribute the beam FX drives. Required for the controls family.")
+            put("description", FX_ATTRIBUTE_DESCRIPTION)
         })
         put("cycle", buildJsonObject {
             put("type", "number")
@@ -639,7 +646,10 @@ private val adHocFxSchema = buildJsonObject {
             put("type", "string")
             put("enum", buildJsonArray { add("intensity"); add("colour"); add("position"); add("beam"); add("controls") })
         })
-        put("attribute", buildJsonObject { put("type", "string") })
+        put("attribute", buildJsonObject {
+            put("type", "string")
+            put("description", FX_ATTRIBUTE_DESCRIPTION)
+        })
         put("cycle", buildJsonObject {
             put("type", "number")
             put("description", CYCLE_DESCRIPTION)
@@ -1059,7 +1069,12 @@ internal val recordCueTool = ToolDef(
             put("mask", maskSchema)
             put("includeFx", buildJsonObject {
                 put("type", "boolean")
-                put("description", "Record the running FX as well as the static values. Default true.")
+                put(
+                    "description",
+                    "Record the programmer's ad-hoc FX as well as the static values. Default true. Its look and palette " +
+                        "layers are recorded either way: a layer is a reference, holding the look's values as well as its FX. " +
+                        "The answer counts them apart, as layersWritten and fxWritten.",
+                )
             })
             put("name", buildJsonObject { put("type", "string"); put("description", "New cue's name (CREATE). Defaults to the next 'Cue N'.") })
             put("cueNumber", buildJsonObject { put("type", "string"); put("description", "New cue's number in cueStackId (CREATE): a number with at most 4 decimal places ('14', '14.5'). Omit to let the stack number it.") })
@@ -1144,7 +1159,11 @@ internal val updateFromProgrammerTool = ToolDef(
             })
             put("includeFx", buildJsonObject {
                 put("type", "boolean")
-                put("description", "Write the running FX as well as the static values. Default true.")
+                put(
+                    "description",
+                    "Write the programmer's ad-hoc FX as well as the static values. Default true. Its look and palette " +
+                        "layers are written into a cue either way; each cue's answer counts them apart, as layersWritten and fxWritten.",
+                )
             })
         })
     }
@@ -1183,7 +1202,8 @@ internal val createPaletteTool = ToolDef(
             "look. Pass 'rows' for a value palette (leave every row deferred, the default, to make a " +
             "generic one that can be aimed at any fixture) or 'fx' for an FX palette, which always " +
             "runs on whatever the applying layer or selection names. An FX palette's family must be " +
-            "intensity, colour, position or beam: 'controls' belongs to no attribute family.",
+            "intensity, colour, position or beam: 'controls' belongs to no attribute family. An FX palette no fixture in " +
+            "the patch can take is refused.",
     inputSchema = buildJsonObject {
         put("type", "object")
         put("properties", buildJsonObject {
@@ -1426,7 +1446,8 @@ internal val applyFxTool = ToolDef(
             "every cue and Look, clear_programmer and set_blind take them, and record_cue and record_look keep them. " +
             "First the targets' heads come off every other Local FX of the same family (a Local FX wholly on them stops, " +
             "one partly on them is narrowed to the heads it keeps), unless stack is true. The answer is the new fxId, and " +
-            "the FX it stopped and narrowed (get_current_state's active_fx lists them); clear_programmer on its targets stops it.",
+            "the FX it stopped and narrowed (get_current_state's active_fx lists them); clear_programmer on its targets stops it. " +
+            "An FX that lands on none of the targets' heads is refused; the heads it skips are answered as fxSkipped.",
     inputSchema = buildJsonObject {
         put("type", "object")
         put("properties", buildJsonObject {
