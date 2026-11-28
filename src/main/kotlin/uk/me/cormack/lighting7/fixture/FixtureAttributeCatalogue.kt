@@ -76,6 +76,10 @@ object FixtureAttributeCatalogue {
         val colourWheels: List<Fixture.Attribute>,
         /** The class's `@FixtureType`. Null for element classes, which carry none. */
         val fixtureType: FixtureType?,
+        /** The class's [AttributeCategory.PAN_FINE] member: what a position FX writes its fine pan to. */
+        val panFine: Fixture.Attribute?,
+        /** The class's [AttributeCategory.TILT_FINE] member. */
+        val tiltFine: Fixture.Attribute?,
     )
 
     private val catalogues = ConcurrentHashMap<KClass<*>, Entry>()
@@ -118,6 +122,8 @@ object FixtureAttributeCatalogue {
             colour = all.firstOrNull { it.category == AttributeCategory.COLOUR && it.isColourValued() },
             colourWheels = all.filter { it.category == AttributeCategory.COLOUR && it.isSettingValued() },
             fixtureType = klass.annotations.filterIsInstance<FixtureType>().firstOrNull(),
+            panFine = all.firstOrNull { it.category == AttributeCategory.PAN_FINE },
+            tiltFine = all.firstOrNull { it.category == AttributeCategory.TILT_FINE },
         )
     }
 }

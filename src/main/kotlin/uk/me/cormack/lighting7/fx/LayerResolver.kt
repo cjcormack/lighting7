@@ -1,6 +1,7 @@
 package uk.me.cormack.lighting7.fx
 
 import uk.me.cormack.lighting7.fixture.AttributeCategory
+import uk.me.cormack.lighting7.fixture.Fixture
 import uk.me.cormack.lighting7.fixture.FixtureAttributeCatalogue
 import uk.me.cormack.lighting7.fixture.GroupableFixture
 
@@ -366,8 +367,32 @@ class LayerResolver(
     /** The cue layer's value for [target] on [fixture], else its baseline. */
     private fun cueLayerFor(target: FxTarget, fixture: GroupableFixture, fixtureKey: String): FxOutput {
         val idx = cueLayer.index
-        val cue = if (idx.isNotEmpty()) idx[fixtureKey]?.get(target.attribute) else null
-        return cue?.asFxOutputFor(target) ?: baselineFor(target, fixture)
+        val rows = if (idx.isNotEmpty()) idx[fixtureKey] else null
+        val value = rows?.get(target.attribute)?.asFxOutputFor(target) ?: baselineFor(target, fixture)
+        return if (target is PositionTarget && rows != null) withCueFine(value, fixture, rows) else value
+    }
+
+    /**
+     * A position with the cue's own fine rows (`panFine`, `tiltFine`, as aim records them) under its
+     * coarse bytes: a position FX writes the fine channels, so what it reads as underneath must carry
+     * them.
+     */
+    private fun withCueFine(
+        value: FxOutput,
+        fixture: GroupableFixture,
+        rows: Map<String, CueAssignmentResolver.AttributeValue>,
+    ): FxOutput {
+        val position = value as? FxOutput.Position ?: return value
+        val entry = FixtureAttributeCatalogue.of(fixture::class)
+        fun fine(attribute: Fixture.Attribute?): UByte? =
+            (attribute?.let { rows[it.name] } as? CueAssignmentResolver.AttributeValue.Slider)?.value
+        val panFine = fine(entry.panFine)
+        val tiltFine = fine(entry.tiltFine)
+        if (panFine == null && tiltFine == null) return value
+        return FxOutput.Position(
+            FxOutput.Position.axisOf(position.pan, panFine ?: position.panFine),
+            FxOutput.Position.axisOf(position.tilt, tiltFine ?: position.tiltFine),
+        )
     }
 
     // The cue layer (or baseline) is [below]: the programmer overlays it, and a partially-covering

@@ -88,6 +88,7 @@ data class CueWriteOutcome(
     val assignmentsWritten: Int,
     val assignmentsRemoved: Int,
     val groupRowsEmitted: Int,
+    /** The recording's ad-hoc FX written; its Look and palette layers are [layersWritten]. */
     val fxWritten: Int,
     val preserved: ProgrammerPreservedCounts,
     val warnings: List<String>,
@@ -100,6 +101,8 @@ data class CueWriteOutcome(
      * one left out. Empty when the write wrote no ad-hoc FX.
      */
     val fxChildren: List<String?> = emptyList(),
+    /** The recording's Look and palette layers written. */
+    val layersWritten: Int = 0,
 )
 
 /** A child with timing belongs to `CueTriggerManager`, not to Record. */
@@ -155,6 +158,7 @@ internal fun createCueFromRecording(
         preserved = ProgrammerPreservedCounts(),
         warnings = emptyList(),
         fxChildren = children.map { it.uuid.toString() },
+        layersWritten = cue.layers.count().toInt(),
     )
 }
 
@@ -191,7 +195,7 @@ internal fun writeRecordingIntoCue(
     var removed = 0
     var outOfMask = 0
     var outOfScope = 0
-    var fxReplaced = FxChildrenWrite(0, emptyList())
+    var fxReplaced = FxChildrenWrite(0, 0, emptyList())
 
     when (mode) {
         RecordMode.CREATE -> error("unreachable")
@@ -303,7 +307,7 @@ internal fun writeRecordingIntoCue(
     val fxWrite = when (mode) {
         RecordMode.MERGE -> appendFxChildren(cue, recording, state.show.fxRegistry)
         RecordMode.UPDATE_EXISTING -> fxReplaced
-        else -> FxChildrenWrite(0, emptyList())
+        else -> FxChildrenWrite(0, 0, emptyList())
     }
 
     return CueWriteOutcome(
@@ -312,7 +316,8 @@ internal fun writeRecordingIntoCue(
         assignmentsWritten = written,
         assignmentsRemoved = removed,
         groupRowsEmitted = recording.rows.count { it.targetType == TargetRef.Group.TYPE },
-        fxWritten = fxWrite.written,
+        fxWritten = fxWrite.fx,
+        layersWritten = fxWrite.layers,
         preserved = ProgrammerPreservedCounts(
             triggers = triggerCount,
             timedLayers = timedLayerCount,
@@ -325,8 +330,8 @@ internal fun writeRecordingIntoCue(
     )
 }
 
-/** How many layers and FX a write wrote, and [CueWriteOutcome.fxChildren]. */
-private data class FxChildrenWrite(val written: Int, val children: List<String?>)
+/** How many layers and how many FX a write wrote, and [CueWriteOutcome.fxChildren]. */
+private data class FxChildrenWrite(val layers: Int, val fx: Int, val children: List<String?>)
 
 /**
  * Append the recording's FX children, skipping ones the cue already asserts identically.
@@ -336,7 +341,7 @@ private data class FxChildrenWrite(val written: Int, val children: List<String?>
  * mode would visibly double it.
  */
 private fun appendFxChildren(cue: DaoCue, recording: ProgrammerRecording, registry: FxRegistry): FxChildrenWrite {
-    var count = 0
+    var layers = 0
 
     // Layers first, upserted on `(source, targets)` — a Look's on its source, since it lands whole
     // (absolute-looks plan P5). Upsert rather than append for the same reason the ad-hoc branch below
@@ -347,7 +352,7 @@ private fun appendFxChildren(cue: DaoCue, recording: ProgrammerRecording, regist
     for (layer in recording.layers) {
         val match = existingLayers.firstOrNull { !it.isTimed && it.isSameLayerAs(layer) }
         if (match != null) {
-            if (match.applyFrom(layer)) count++
+            if (match.applyFrom(layer)) layers++
             continue
         }
         val resolved = resolveCueLayerSource(layer) ?: continue
@@ -365,8 +370,10 @@ private fun appendFxChildren(cue: DaoCue, recording: ProgrammerRecording, regist
             this.speedMasterUuid = speedMasterUuidOrNull(layer.speedMasterUuid)
             this.rateSpeedMasterUuid = speedMasterUuidOrNull(layer.rateSpeedMasterUuid)
         }
-        count++
+        layers++
     }
+
+    var count = 0
 
     // A preset-application merge loop stood here, beside the layer one above. It was already
     // unreachable: `recording.presetApplications` had been `emptyList()` since `captureCurrentState`
@@ -400,7 +407,7 @@ private fun appendFxChildren(cue: DaoCue, recording: ProgrammerRecording, regist
     if (recorded.isNotEmpty()) {
         count += renumberInApplyOrder(existingAdHoc, recorded, DaoCueAdHocFxEntity::sortOrder).count { it in unchanged }
     }
-    return FxChildrenWrite(count, recorded.map { it.uuid.toString() })
+    return FxChildrenWrite(layers, count, recorded.map { it.uuid.toString() })
 }
 
 /**
@@ -522,7 +529,7 @@ private fun removeRecordedFxChildren(cue: DaoCue, recording: ProgrammerRecording
  * Replace the cue's in-mask *immediate* FX children with the recording's. Timed children are
  * left in place regardless of mask — they are not the programmer's to replace.
  *
- * Returns how many layers and effects it wrote, and which child each recorded FX became.
+ * Returns how many layers and how many effects it wrote, and which child each recorded FX became.
  */
 private fun replaceImmediateFxChildren(
     cue: DaoCue,
@@ -532,6 +539,7 @@ private fun replaceImmediateFxChildren(
     scope: Set<String>? = null,
     warnings: MutableList<String> = ArrayList(),
 ): FxChildrenWrite {
+    var layersWritten = 0
     var written = 0
     // What the recording replaces. A replaced child the recording names again is written over,
     // keeping its uuid (show-cue-editing plan P3); the rest are deleted once the recording is in.
@@ -585,7 +593,7 @@ private fun replaceImmediateFxChildren(
                     take(layer)
                 }
             }
-            written++
+            layersWritten++
         }
     }
 
@@ -636,7 +644,7 @@ private fun replaceImmediateFxChildren(
     if (recorded.isNotEmpty()) {
         renumberInApplyOrder(storedFx.filter { it.id.value !in pending }, recorded, DaoCueAdHocFxEntity::sortOrder)
     }
-    return FxChildrenWrite(written, children)
+    return FxChildrenWrite(layersWritten, written, children)
 }
 
 /**

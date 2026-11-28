@@ -349,6 +349,24 @@ the code the desk's own gesture goes through, on the current project:
 
 Every fade on these is `fadeSeconds`, 0–600.
 
+**An FX is checked where it lands** (moving-head FX plan D2, D3). `create_look`, `update_look`,
+`create_cue` (its ad-hoc FX, and a layer whose palette holds an FX, against the layer's targets) and
+`apply_fx` ask `fxLanding` (`fx/FxLanding.kt`) of each FX before writing or running anything. It builds
+the target the spawn would (`FxSpawner.resolveTargetForCue`) and an instance as the spawn builds it, so a
+colour target has its `wheels`, and takes the heads the engine's own expansion paints
+(`FxEngine.paintedHeads`, without the element filter). No head: the call is refused naming the FX, its
+attribute and its targets, with each head's reason. Some: it goes ahead, and the answer lists the heads
+skipped as `fxSkipped: [{fx, fixture, attribute, reason}]`, beside the values' `skipped`. The tools store
+the attribute the check resolved, so a Look stored from MCP runs on what was checked. `create_palette`
+with `fx` has no targets and is checked against the whole patch (`fxLandingInPatch`): refused only where
+no fixture can take it. REST is unchanged; its picker offers only FX a head can take.
+
+**Record counts layers apart from FX** (D4). `record_cue` and each cue of `update_from_programmer`
+answer `layersWritten` (the Look and palette layers written) beside `fxWritten` (ad-hoc FX only), as
+`CueWriteOutcome` and REST's `ProgrammerRecordResponse` / `ProgrammerUpdateResult` carry them.
+`includeFx: false` leaves the layers in: a layer is a reference, holding its Look's values as well as
+its FX. A Look holds no layers, so `record_look`'s `fxWritten` was already FX alone.
+
 **The palette tools were the template tools** until venue-visit plan D2: `create_template` and
 `apply_template`, with `templateId` / `templateName`, a cue layer's `templateId`, `aim_fixtures`'
 `saveAsTemplate`, `get_current_state`'s `templates` section and a programmer layer's `TEMPLATE`

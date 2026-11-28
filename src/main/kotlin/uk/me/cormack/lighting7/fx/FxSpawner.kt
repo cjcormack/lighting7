@@ -2,6 +2,7 @@ package uk.me.cormack.lighting7.fx
 
 import uk.me.cormack.lighting7.fixture.Fixture
 import uk.me.cormack.lighting7.fixture.group.FixtureGroup
+import uk.me.cormack.lighting7.fixture.group.MultiElementFixture
 import uk.me.cormack.lighting7.fixture.group.detectCapabilities
 import uk.me.cormack.lighting7.fixture.group.fixturesSupportAttribute
 import uk.me.cormack.lighting7.models.CueTargetDto
@@ -27,6 +28,9 @@ import uk.me.cormack.lighting7.show.referenceFixtureFor
  */
 internal object FxSpawner {
     private val logger = LoggerFactory.getLogger(FxSpawner::class.java)
+
+    /** What the colour family drives: the mix, or a stepping FX's wheel slot ([ColourTarget]). */
+    const val COLOUR_ATTRIBUTE = "rgbColour"
 
     fun resolveTargetForCue(
         state: State,
@@ -59,7 +63,7 @@ internal object FxSpawner {
             is TargetRef.Group -> {
                 val group = state.show.fixtures.untypedGroup(single.key)
                 val attribute = fxSpec.attribute
-                    ?: resolveFxAttributeForCue(fxSpec, registration, group, drivenAttribute)
+                    ?: resolveFxAttributeForCue(state, fxSpec, registration, single, group, drivenAttribute)
                     ?: return null
                 createGroupTargetForCue(state, single, attribute, outputType)
             }
@@ -102,13 +106,26 @@ internal object FxSpawner {
         }
 
     /**
+     * The attribute a spec stored without one drives, as its fixture form infers it — what [fxLanding]
+     * checks and the MCP tools store. Null where its family implies none.
+     */
+    fun inferredAttribute(state: State, fxSpec: LookFxSpec): String? {
+        val registration = state.show.fxRegistry.getRegistration(fxSpec.fxType)
+        return resolveFxAttributeForFixtureInCue(fxSpec, registration, drivenAttributeOf(state, registration, fxSpec))
+    }
+
+    /**
      * A beam effect (effects plan D6) and Palette Steps (§3.6) drive one property, so a spec stored
      * without an `attribute` — an effect palette's, or any other that names none — lands on
-     * [drivenAttribute], on a group only where every member has it.
+     * [drivenAttribute], on a group only where every member has it. A colour effect drives
+     * `rgbColour`, on a group where its target lands on a member: a colour-wheel head is one for an
+     * effect that steps ([ColourTarget.wheels]).
      */
     private fun resolveFxAttributeForCue(
+        state: State,
         fxSpec: LookFxSpec,
         registration: FxRegistration?,
+        ref: TargetRef.Group,
         group: FixtureGroup<*>,
         drivenAttribute: String?,
     ): String? {
@@ -118,12 +135,29 @@ internal object FxSpawner {
         val capabilities = group.detectCapabilities()
         return when (fxSpec.family) {
             "intensity" -> if ("dimmer" in capabilities) "dimmer" else null
-            "colour" -> if ("colour" in capabilities) "colour" else null
+            "colour" -> COLOUR_ATTRIBUTE.takeIf { colourLandsOnGroup(state, ref, registration) }
             "position" -> if ("position" in capabilities) "position" else null
             "beam" -> drivenAttribute?.takeIf { fixturesSupportAttribute(group.fixtures, it) }
             "controls", "setting" -> fxSpec.attribute
             else -> null
         }
+    }
+
+    /**
+     * Whether a colour FX lands on a head of [ref], by the engine's group expansion: its first member,
+     * else that member's first element ([FxEngine.paintedHeads]). `wheels` is read off the
+     * registration, whose `stepsFrom` is what gives an FX its [Fx.stepCount]. An FX that is not
+     * registered is let through, so the spawn's [createFxInstanceOrNull] warns naming it.
+     */
+    private fun colourLandsOnGroup(state: State, ref: TargetRef.Group, registration: FxRegistration?): Boolean {
+        if (registration == null) return true
+        val target = ColourTarget(FxTargetRef.group(ref.key), wheels = registration.stepsFrom != null)
+        val fixtures = state.show.fixtures
+        val first = runCatching { fixtures.untypedGroup(ref.key).allMembers.firstOrNull()?.let { fixtures.untypedFixture(it.key) } }
+            .getOrNull() ?: return false
+        if (target.fixtureHasAttribute(first)) return true
+        val element = (first as? MultiElementFixture<*>)?.elements?.firstOrNull() ?: return false
+        return target.fixtureHasAttribute(element)
     }
 
     private fun resolveFxAttributeForFixtureInCue(
@@ -134,13 +168,27 @@ internal object FxSpawner {
         if (registration?.id == PALETTE_STEPS_ID) return drivenAttribute
         return when (fxSpec.family) {
             "intensity" -> "dimmer"
-            "colour" -> "colour"
+            "colour" -> COLOUR_ATTRIBUTE
             "position" -> "position"
             "beam" -> drivenAttribute
             "controls", "setting" -> fxSpec.attribute
             else -> null
         }
     }
+
+    /**
+     * The heads [target] paints for [fxSpec], by the engine's own expansion ([FxEngine.paintedHeads])
+     * of an instance built as a spawn builds it, so a colour target reaches wheel heads exactly when
+     * the spawned one would. The element filter is left out: it narrows which heads paint on a tick,
+     * not which the FX can land on.
+     */
+    fun landingHeads(state: State, fxSpec: LookFxSpec, target: FxTarget): LandingHeads {
+        val instance = createFxInstance(fxSpec.copy(elementFilter = null), target, state)
+        return LandingHeads(instance.target, state.show.fxEngine.paintedHeads(instance).map { it.key })
+    }
+
+    /** [landingHeads]' answer: the target as the instance paints it (a colour one with its wheels set), and the heads. */
+    data class LandingHeads(val target: FxTarget, val heads: List<String>)
 
     private fun createGroupTargetForCue(
         state: State,

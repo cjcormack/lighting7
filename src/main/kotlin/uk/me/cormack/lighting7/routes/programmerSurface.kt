@@ -545,6 +545,7 @@ internal fun performProgrammerUpdate(
             cueName = cueName,
             assignmentsWritten = written.assignmentsWritten,
             fxWritten = written.fxWritten,
+            layersWritten = written.layersWritten,
             republishedLive = republishCueIfLive(state, cueId),
             sceneryWritten = written.scenery.written,
             assignmentsRemoved = written.assignmentsRemoved,

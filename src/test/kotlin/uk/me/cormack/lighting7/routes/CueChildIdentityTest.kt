@@ -468,6 +468,7 @@ class CueChildIdentityTest : RouteIntegrationTest() {
     @Test
     fun `create_cue gives its effects no run key, and refuses one a call names`() = testApplication {
         mountTestApp(state)
+        LocateTestSupport.seedHex(state, projectId, "hex-1", 1)
         val effect = """{"targetType":"fixture","targetKey":"hex-1","fxType":"Wave","family":"intensity","attribute":"dimmer",""" +
             """"cycle":0.5,"blendMode":"OVERRIDE"}"""
         val keyed = AiTools(state).executeTool(

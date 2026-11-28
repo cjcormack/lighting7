@@ -349,6 +349,13 @@ on its mix, a colour preset beside it untouched. A colour FX that does not step 
 Colour Flicker, Colour Strobe, a script FX — leaves a wheel alone. Every member counts toward the
 Order, Spread and *Each head later by*.
 
+**A colour FX with no attribute drives `rgbColour`** (moving-head FX plan D1). Both inferences in
+`FxSpawner` answer it for the colour family; the fixture form always, the group form where the colour
+target lands on a member by the engine's expansion (`landingHeads`), so a group of wheel-only heads runs
+a stepping chase as it does with `rgbColour` named. It used to answer `colour`, gated on the group's
+`detectCapabilities`, which lists a head only if it is `WithColour`: a Colour Cycle Look over MCP with no
+attribute never ran on colour-wheel heads. A stored `colour` still resolves to a `ColourTarget`.
+
 On a wheel head the chase **writes the wheel**, not `rgbColour`: `ColourTarget.on(head)` answers that
 wheel's `SettingTarget` (`colourWheel = true`), and every method of the colour target hands such a head
 to it. Each step is the slot nearest its colour on the unit, against its fitted media
@@ -384,6 +391,44 @@ FX that produce pan/tilt values for moving heads.
 | FX | Description | Parameters |
 |----|-------------|------------|
 | `Path` | A movement of one `shape`: Circle, Figure 8, Random about a centre, or a Line between two ends (§"Path, Colour Cycle and the renamed parameters") | `shape`; `panCentre`, `tiltCentre`, `panSize`, `tiltSize` (Circle, Figure 8, Random); `startPan`, `startTilt`, `endPan`, `endTilt`, `curve` (Line) |
+
+**Exact, with fine channels (moving-head-fx plan D5–D7).** `FxOutput.Position` holds each axis as a
+double in coarse-DMX units, 0.0 to 255.996, a fine step being 1/256 of a coarse one. `pan` and `tilt`
+are the coarse bytes and `panFine` and `tiltFine` the fine ones: the value **truncated** to the fine
+step (`floor(exact × 256)`), not rounded, because Path always truncated, so every built-in's coarse
+byte is what it was. `Position(pan: UByte, tilt: UByte)` builds a whole-step position and
+`Position.exact(pan, tilt)`, clamped, is a script's door to a fraction.
+
+- **The blend** (`FxBlend.positionAxis`) runs on doubles: the output is taken at its fine step, blended
+  (*Around* about 128) and weighed with no rounding. A whole-step blend at full weight is therefore exact
+  and floors to the old coarse byte. Under a partial weight the old weigh rounded to the nearest byte,
+  so the coarse byte can now sit one below that, with the fine byte carrying the rest.
+- **`PositionTarget`** reads what is underneath as coarse plus fine, and writes the coarse bytes and,
+  where the head has them, its `PAN_FINE` and `TILT_FINE` sliders (found by category,
+  `FixtureAttributeCatalogue.Entry.panFine` / `tiltFine`, through `fx/PositionFine.kt`). An 8-bit output
+  writes fine 0; *Around* 128 leaves the fine underneath as it was. A coarse-only head takes the same
+  truncated coarse byte.
+- **Every reader keyed by `(head, attribute)` counts the fine channels as `position`.** The fallback lays a
+  cue's own `panFine`/`tiltFine` rows (what aim records) under its position, and the programmer's fine
+  entries or fine sideband slots per channel over it. A programmer fine entry holds a position FX back:
+  the engine's suppression snapshot adds `position` for a head whose fine it holds, so the tick,
+  provenance and the property stack read one answer. A running position FX covers the head's fine keys
+  (`coveredByRunningFx`), so a cue publish never fades a channel the FX is writing, and provenance and
+  the property stack name that FX on a fine key as on `position`. A head is fully
+  parked for a position FX only with its fine channels parked too; a programmer or cue `position` write
+  reaches pan and tilt alone, so publishability and provenance's `PARKED` call it masked once those are
+  (`CascadePublisher.writeMaskedByPark`). Blind holds by effect, not key.
+- **A Palette Steps crossing** between two positions lands the exact lerp to the fine step on an axis
+  with a fine channel, and rounds the coarse lerp, as it always did, on one without.
+- **Path** runs in doubles for Circle, Figure 8 and Line, so a slow move no longer steps. Random stays on
+  whole steps: its offset truncates towards the centre, and below the centre no exact value floors to the
+  byte it had. Its parameters stay `ubyte`. `PositionFineEquivalenceTest` runs the shipped Path
+  (`src/test/resources/fx/legacy/Path.fx.kts`) through a frozen copy of the 8-bit write beside today's,
+  on a fine head and a coarse-only one, and finds the same coarse bytes.
+- **A cue crossfade** moves a head's position and its fine rows as one 16-bit value per axis
+  (`CueAssignmentResolver.reconcilePositionFine`): the exact coarse blend × 256 plus the exact fine blend,
+  split back into the two keys, where an LTP position and a fine row compose on one head. A crossfade of
+  positions with no fine rows still moves in coarse steps.
 
 ### Wave (fx-settings plan session 2)
 
@@ -1687,7 +1732,7 @@ them:
   The instance keeps its writes outside: anchoring `runsStartTick` / `runsStartScaledMs`,
   `lastPhase`, and the Runs tally (`RunsTally`) the compose pass reads to end a spent FX.
 - `fx/FxBlend.kt`: the blend and weight as functions of (before, output, blend, weight) — a byte,
-  RGB, a position axis (*Around* about 128) and a setting's slot (from half weight up) — and the
+  RGB, an exact position axis (*Around* about 128) and a setting's slot (from half weight up) — and the
   weight itself, Amount × envelope × FX amount. Every target's `applyValueToFixture` writes through
   it; `FxBlendTest` pins it to the values the targets wrote before.
 
@@ -1779,7 +1824,9 @@ The project write guard counts it a runtime gesture, so an operator previews on 
   `starts` at, the inclusive `holding` ranges and its `ladder`, null rungs for a split-off copy,
   which carries its offset but not the ranks it came from; its `slots` and `representative`) and
   `truncated`. A series is base64 bytes a plane — `level`; `red`, `green`, `blue` and the head's
-  `white`, `amber`, `uv`; `pan`, `tilt` — and a Steps FX's output adds `steps` beside `stepLabels`.
+  `white`, `amber`, `uv`; `pan`, `tilt` and the head's `panFine`, `tiltFine` — and a Steps FX's output
+  adds `steps` beside `stepLabels`. A position is held at the head's own resolution between FX, as the
+  stage reads back what it wrote, and the graph folds the fine plane into each axis (`axisSamples`).
 - **The offset ladder** is each row's rank and rank count after Order, Segments, Wings and Parts, then
   its offset (Spread): `SpreadShaping.shape` fills it as it shapes (`SpreadShaping.Ladder`), from the
   ranks `DistributionPlan` gives it, so it is the plan's own steps. A row's offset is Spread × its

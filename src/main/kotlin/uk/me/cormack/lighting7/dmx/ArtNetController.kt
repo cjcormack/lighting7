@@ -11,6 +11,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLongArray
 import kotlin.math.max
 import kotlin.time.Duration.Companion.nanoseconds
 
@@ -110,6 +111,12 @@ class ArtNetController(
         }
 
     override val currentValues = ConcurrentHashMap<Int, UByte>(512)
+
+    /**
+     * Per channel, a count of the writes taken for it, its own and a 16-bit fade's on its fine
+     * channel: a ramp writes a channel only while the count is the one it started on.
+     */
+    internal val writeEpochs = AtomicLongArray(513)
 
     override val held: Boolean get() = hold?.isHeld == true
 
@@ -403,6 +410,10 @@ class ArtNetController(
                                 tickerState?.ticker?.cancel()
                                 tickerState = null
 
+                                val epoch = writeEpochs.incrementAndGet(channelNo)
+                                val fine = result.change.fine?.takeIf { f -> f.channelNo in 1..512 && f.channelNo != channelNo }
+                                val fineEpoch = fine?.let { f -> writeEpochs.incrementAndGet(f.channelNo) }
+
                                 val numberOfSteps = if (result.change.fadeMs == 0L) {
                                     1
                                 } else {
@@ -410,12 +421,15 @@ class ArtNetController(
                                 }
 
                                 if (numberOfSteps > 1) {
-                                    tickerState = TickerState(this@ArtNetController, coroutineContext, channelNo, numberOfSteps, result)
+                                    tickerState = TickerState(
+                                        this@ArtNetController, coroutineContext, channelNo, numberOfSteps, result, epoch, fineEpoch,
+                                    )
                                     if (tickerState!!.setValue(0)) {
                                         tickerState = null
                                     }
                                 } else {
                                     currentValues[channelNo] = result.change.newValue
+                                    fine?.let { f -> currentValues[f.channelNo] = f.newValue }
                                 }
                             } finally {
                                 result.settled.complete(Unit)

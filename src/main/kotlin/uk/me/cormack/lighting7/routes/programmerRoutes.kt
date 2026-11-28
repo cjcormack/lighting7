@@ -122,7 +122,9 @@ internal data class ProgrammerRecordResponse(
     val assignmentsWritten: Int,
     val assignmentsRemoved: Int,
     val groupRowsEmitted: Int,
+    /** Ad-hoc FX written; the cue's Look and palette layers are [layersWritten]. */
     val fxWritten: Int,
+    val layersWritten: Int = 0,
     val preserved: ProgrammerPreservedCounts,
     val republishedLive: Boolean,
     val skipped: List<ProgrammerSkipDto> = emptyList(),
@@ -206,6 +208,7 @@ internal suspend fun RoutingContext.handleProgrammerRecord(state: State) {
                     assignmentsRemoved = result.outcome.assignmentsRemoved,
                     groupRowsEmitted = result.outcome.groupRowsEmitted,
                     fxWritten = result.outcome.fxWritten,
+                    layersWritten = result.outcome.layersWritten,
                     preserved = result.outcome.preserved,
                     republishedLive = result.republishedLive,
                     skipped = result.skipped.map { it.toDto() },
@@ -371,7 +374,9 @@ internal data class ProgrammerUpdateResult(
     val cueStackId: Int? = null,
     val cueName: String,
     val assignmentsWritten: Int,
+    /** Ad-hoc FX written; the cue's Look and palette layers are [layersWritten]. */
     val fxWritten: Int,
+    val layersWritten: Int = 0,
     val republishedLive: Boolean,
     /** Scenery change rows written back (Mode A only — scenery says nothing about Mode B's cues). */
     val sceneryWritten: Int = 0,
