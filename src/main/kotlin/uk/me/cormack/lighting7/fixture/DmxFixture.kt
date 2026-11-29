@@ -482,6 +482,8 @@ abstract class DmxFixture(
         timing = prop.timing?.serialized(),
         timingSecondsPerStep = prop.timingSecondsPerStep,
         timingFastFrom = prop.timingFastFrom,
+        speedFastest = prop.speedFastest,
+        speedSlowest = prop.speedSlowest,
     )
 
     private fun String.formatAttributeName(): String {

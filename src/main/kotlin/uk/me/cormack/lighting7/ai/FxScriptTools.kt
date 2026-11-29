@@ -42,6 +42,7 @@ import uk.me.cormack.lighting7.models.DaoFxDefinitions
 import uk.me.cormack.lighting7.models.TargetRef
 import uk.me.cormack.lighting7.models.Timing
 import uk.me.cormack.lighting7.routes.FxPreviewEntry
+import uk.me.cormack.lighting7.routes.FxPreviewNote
 import uk.me.cormack.lighting7.routes.FxPreviewOutcome
 import uk.me.cormack.lighting7.routes.FxPreviewRequest
 import uk.me.cormack.lighting7.routes.FxPreviewSeries
@@ -210,7 +211,11 @@ internal val previewFxTool = ToolDef(
     name = "preview_fx",
     description = "What an FX would output, sampled by the desk without touching the stage: per head, its values " +
         "across the window — levels 0–255, colours as #rrggbb (with ;wN;aN;uvN), positions as pan,tilt with 128 the " +
-        "centre. Draw a draft (fxType, attribute and the apply_fx fields) on notional heads, or on real targets as it " +
+        "centre (a fraction of a step where the head has fine channels: 128.5 is coarse 128, fine 128). A head's " +
+        "`notes` say what the editor would warn of: on a colour wheel SAME_SLOT, NO_SPLIT and TOO_FAST; OUT_OF_REACH " +
+        "where an aim falls outside its travel; and POSITION_TOO_FAST {axis, needMs, stepMs} where a move needs " +
+        "longer at the type's top pan or tilt speed than the FX gives it, so the head arrives late or cuts the " +
+        "path short. Draw a draft (fxType, attribute and the apply_fx fields) on notional heads, or on real targets as it " +
         "would land on them; or a running FX by fxId. Use it to check a custom FX's shape before apply_fx.",
     inputSchema = buildJsonObject {
         put("type", "object")
@@ -547,6 +552,8 @@ internal class FxScriptTools(private val state: State) {
                         put("head", head.key)
                         put("attribute", attribute.attribute)
                         putJsonArray("values") { readable(row.result, picks).forEach { add(it) } }
+                        val notes = row.fx.flatMap { it.notes }.distinct()
+                        if (notes.isNotEmpty()) putJsonArray("notes") { notes.forEach { add(Json.encodeToJsonElement(FxPreviewNote.serializer(), it)) } }
                     }
                 }
             }
@@ -554,14 +561,17 @@ internal class FxScriptTools(private val state: State) {
         })
     }
 
-    /** [series]' values at [picks], as the guide spells them: a level, a colour, or `pan,tilt`. */
+    /** [series]' values at [picks], as the guide spells them: a level, a colour, or `pan,tilt`, fine as a fraction. */
     private fun readable(series: FxPreviewSeries, picks: List<Int>): List<String> {
         val planes = series.planes.mapValues { Base64.getDecoder().decode(it.value) }
         fun at(plane: String, i: Int) = planes[plane]?.getOrNull(i)?.toInt()?.and(0xff)
         return picks.map { i ->
             when {
                 "level" in planes -> "${at("level", i)}"
-                "pan" in planes -> "${at("pan", i)},${at("tilt", i)}"
+                "pan" in planes -> {
+                    fun axis(coarse: String, fine: String) = at(coarse, i)?.let { axisText(it + (at(fine, i) ?: 0) / 256.0) } ?: "null"
+                    "${axis("pan", "panFine")},${axis("tilt", "tiltFine")}"
+                }
                 else -> buildString {
                     append("#%02x%02x%02x".format(at("red", i), at("green", i), at("blue", i)))
                     at("white", i)?.takeIf { it > 0 }?.let { append(";w$it") }

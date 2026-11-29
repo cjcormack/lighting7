@@ -150,7 +150,7 @@ sealed class ImgStageLineWash42LedFixture(
         @FixtureAttribute("Tilt (fine)", category = AttributeCategory.TILT_FINE)
         val tiltFine: Slider = DmxSlider(transaction, universe, firstChannel + 3)
 
-        @FixtureAttribute("Pan/tilt movement speed (fast → slow)", category = AttributeCategory.SPEED)
+        @FixtureAttribute("Pan/tilt movement speed (fast → slow)", category = AttributeCategory.SPEED, speedFastest = 0, speedSlowest = 255)
         val movementSpeed: Slider = DmxSlider(transaction, universe, firstChannel + 4)
 
         /**

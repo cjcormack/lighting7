@@ -752,6 +752,21 @@ reach (a solve in the window found the point outside the head's travel, read fro
 no degree range, a cell) holds with no note. `noteWords` (`landsOn.ts`) has its words; *Lands on* lists
 wheel rows only, so the editor shows it on a wheel head that also aims.
 
+On a position FX's row, an output also carries `POSITION_TOO_FAST {axis, needMs, stepMs}` where the head
+cannot keep up (moving-head FX plan D19, `fx/PositionNotes.kt`): each move the FX gives the head on an
+axis — its output on the head's underneath after Amount and weight, so a Path at 20% is judged at 20% of
+its size, and nothing where it holds, is held back or weighs 0 — in travel degrees (its slider's
+`degMin..degMax` over its DMX range), at the type's `Travel.panDegPerS` / `tiltDegPerS`, against the time
+until that axis next moves — one sample on a continuous path, the whole step on a step chase, so a slow
+chase is not flagged for its jump. A move is measured from where the axis last moved, so creeps smaller
+than a fine step add up. Another FX's motion underneath is not this one's. The window's last move takes
+its time from the FX's cycle once the window covers more than one; in a shorter window it is not judged.
+Only the
+head's worst shortfall is noted, once, with `axis` `PAN` or `TILT`. It reads the type's top speed and
+never a speed channel, so a flagged head is late at best; a head whose type declares no travel, or an
+axis with no degree range, is never flagged. The sampler resolution (48 a cycle) bounds what it sees: a
+path whose fastest stretch falls between samples is read as the chord.
+
 The FX editor's *Lands on*, Split and *Start from the wheel* are in §"Previewing an FX" (§"Lands on
 and the wheel chase").
 
@@ -1932,6 +1947,10 @@ The project write guard counts it a runtime gesture, so an operator previews on 
   `white`, `amber`, `uv`; `pan`, `tilt` and the head's `panFine`, `tiltFine` — and a Steps FX's output
   adds `steps` beside `stepLabels`. A position is held at the head's own resolution between FX, as the
   stage reads back what it wrote, and the graph folds the fine plane into each axis (`axisSamples`).
+  An output's `notes` are §"The preview reads a wheel"'s kinds, `OUT_OF_REACH` and `POSITION_TOO_FAST`.
+- **MCP `preview_fx`** asks the same route and prints each head's `result` at the samples it picks: a
+  position as `pan,tilt` in coarse steps, a fine head's fraction of a step included (`128.5` is coarse 128,
+  fine 128), and every note any FX's output carries on the head, once, as the route's `{kind, …}`.
 - **The offset ladder** is each row's rank and rank count after Order, Segments, Wings and Parts, then
   its offset (Spread): `SpreadShaping.shape` fills it as it shapes (`SpreadShaping.Ladder`), from the
   ranks `DistributionPlan` gives it, so it is the plan's own steps. A row's offset is Spread × its

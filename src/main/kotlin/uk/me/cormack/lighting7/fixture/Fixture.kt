@@ -53,6 +53,10 @@ sealed class Fixture(val key: String, val fixtureName: String) : GroupableFixtur
         val timingSecondsPerStep: Double? = null,
         /** The DMX from which a timing channel means "fastest" ([FixtureAttribute.timingFastFrom]). */
         val timingFastFrom: Int? = null,
+        /** A speed channel's fastest DMX end ([FixtureAttribute.speedFastest]); null when undeclared. */
+        val speedFastest: Int? = null,
+        /** A speed channel's slowest DMX end ([FixtureAttribute.speedSlowest]); null when undeclared. */
+        val speedSlowest: Int? = null,
         /**
          * Backed by a [DmxFixtureSetting] — a slot channel, whatever its category. A COLOUR
          * property that is a colour wheel or a gel scroller is one: its stored and programmer
@@ -69,7 +73,7 @@ sealed class Fixture(val key: String, val fixtureName: String) : GroupableFixtur
              * or element — for annotated members. NaN sentinels for the optional Double-valued
              * annotation fields, the empty-string sentinel for [fineOf], [Blade.NONE] for
              * [blade], [MediaSlot.NONE] for [media], [TimingRole.NONE] for [timing] and `-1` for
-             * [activeMin] / [activeMax] / [timingFastFrom], are
+             * [activeMin] / [activeMax] / [timingFastFrom] / [speedFastest] / [speedSlowest], are
              * converted to null here in one place.
              */
             fun fromAnnotation(
@@ -102,6 +106,8 @@ sealed class Fixture(val key: String, val fixtureName: String) : GroupableFixtur
                 ann.timing.takeUnless { it == TimingRole.NONE },
                 ann.timingSecondsPerStep.takeUnless { it.isNaN() },
                 ann.timingFastFrom.takeUnless { it < 0 },
+                ann.speedFastest.takeUnless { it < 0 },
+                ann.speedSlowest.takeUnless { it < 0 },
                 (classProperty.returnType.classifier as? KClass<*>)?.isSubclassOf(DmxFixtureSetting::class) == true,
             )
         }

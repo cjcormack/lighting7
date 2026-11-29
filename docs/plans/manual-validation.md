@@ -15,6 +15,7 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 
 | Item | What it proves | Origin |
 |---|---|---|
+| [`FU-MANUAL-BEAMRING-SPEED`](#fu-manual-beamring-speed) | which end of the Show-Sound LEDBEAMRING's pan/tilt speed channel (ch 5) is fast, and whether any of its range is something else (tracking, blackout while moving), so the type can declare its speed band | [Moving-head FX](moving-head-fx-plan.md) S8, 2026-11-29 |
 | [`FU-MANUAL-WHEEL-SPLITS`](#fu-manual-wheel-splits) | a MAC 250 and a Robe ColorSpot 575 on a Split Chase in wheel order show each split half and half, and the estimated levels land on the wheels' real splits | Wheel colour chases S2, 2026-11-24 |
 | [`FU-MANUAL-CLOUD-P3`](#fu-manual-cloud-p3) | Lighting7 Cloud's P3 exit: a desk switched off, and a controller unplugged, each mailed to the owner after its threshold; last night's backup restored onto a fresh install that comes back as the old one, its MCP URL and links working; each step's time recorded | Cloud P3 S4, 2026-11-16 |
 | [`FU-MANUAL-CLOUD-P3-S4`](#fu-manual-cloud-p3-s4) | a backup made on demand appears in the portal with its size, and the next night's scheduled one too, waiting for a running stack; the Cloud tab's size beside the plan's measurement | Cloud P3 S4, 2026-11-16 |
@@ -1342,6 +1343,27 @@ Where a value is wrong, change it and its comment and drop the `Estimate:` marke
 colour band holds several colours, split `RingFx.COLOUR` into one option per colour.
 
 30 minutes.
+
+## `FU-MANUAL-BEAMRING-SPEED`
+
+**What it proves**: *which way the LEDBEAMRING's pan/tilt speed channel runs*, so the type can say so
+(moving-head FX plan D18).
+
+**Why it is here**: every other mover with a speed channel declares its band's fastest and slowest DMX
+ends from its manual (`@FixtureAttribute(speedFastest, speedSlowest)`, `docs/fixtures-engineering.md`
+§"Travel and timing channels"). The Beam Ring has no manual, and its head file says only "Pan/tilt
+speed", so `panTiltSpeed` declares none.
+
+**Test**, on one head with the channel at 0, 128 and 255 in turn: Locate it, then move pan from 0 to
+255 in one write and time the move. Then sweep the channel slowly at a fixed pan and tilt, watching for
+a level that stops the head following (tracking off), blacks it out while it moves, or does anything
+but change the speed.
+
+Declare `speedFastest` / `speedSlowest` on `ShowSoundLedBeamRingFixture`'s `panTiltSpeed` as the band's
+ends, drop the Beam Ring case from `TravelVocabularyTest` and `McpSetupToolsTest`'s
+`list_fixture_types` speed test, and record the three move times in `FU-MANUAL-S8-TRAVEL`'s row.
+
+10 minutes.
 
 ---
 

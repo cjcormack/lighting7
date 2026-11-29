@@ -99,5 +99,8 @@ describe('landsOnFrom (wheel-colour-chase plan D8)', () => {
       'Red and Yellow are not neighbours, so the wheel changes at the split’s middle',
     )
     expect(noteWords({ kind: 'OUT_OF_REACH' })).toBe('Some points are out of this head’s reach, so it holds there')
+    expect(noteWords({ kind: 'POSITION_TOO_FAST', axis: 'PAN', needMs: 98, stepMs: 21 })).toBe(
+      'A move needs 98 ms to pan at this head’s top speed but has 21 ms, so it falls behind',
+    )
   })
 })

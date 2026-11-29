@@ -12,8 +12,9 @@ import kotlin.math.abs
 import kotlin.math.roundToLong
 
 /**
- * What the preview says about a chase on one colour-wheel head (wheel-colour-chase plan D8), so the
- * editor can say it before the rig shows it.
+ * What the preview says about an FX on one head, so the editor can say it before the rig shows it: a
+ * chase on a colour wheel (wheel-colour-chase plan D8), an aim out of reach, or a move faster than the
+ * head travels.
  */
 internal sealed interface FxWheelNote {
     /** Two or more of the chase's steps ([colours], their labels) land on one [slot]. */
@@ -29,6 +30,12 @@ internal sealed interface FxWheelNote {
 
     /** The FX aimed this head at a point it cannot reach ([FxHead.aimAt] answered null), so it holds there. */
     data object OutOfReach : FxWheelNote
+
+    /**
+     * A move on [axis] (`PAN` or `TILT`) needs [needMs] at the type's top speed but has [stepMs] before
+     * the FX moves the head on: the worst such move on this head ([PositionNotes]).
+     */
+    data class PositionTooFast(val axis: String, val needMs: Long, val stepMs: Long) : FxWheelNote
 }
 
 internal object WheelNotes {

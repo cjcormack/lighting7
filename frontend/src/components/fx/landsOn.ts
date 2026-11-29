@@ -122,6 +122,8 @@ export function noteWords(note: FxPreviewNote, names: ReadonlyMap<string, string
       return `Each step is ${note.stepMs ?? '?'} ms; the wheel needs ${note.needMs ?? '?'} ms to get there`
     case 'OUT_OF_REACH':
       return 'Some points are out of this head’s reach, so it holds there'
+    case 'POSITION_TOO_FAST':
+      return `A move needs ${note.needMs ?? '?'} ms to ${note.axis === 'TILT' ? 'tilt' : 'pan'} at this head’s top speed but has ${note.stepMs ?? '?'} ms, so it falls behind`
     default:
       return note.kind
   }
