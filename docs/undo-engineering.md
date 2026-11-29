@@ -92,6 +92,9 @@ first write and after its last — the source, the window, the request id and th
 - **D8's merge.** A new commit from the source of the project's newest entry, touching exactly that
   entry's records, within 1.5 s of its last write, folds into it: a dragged pad, a nudged park, the cue
   editor's flushes, a create and the rename that follows it.
+  A request that calls `historyOwnEntry()` (`WriteOrigin.ownEntry`) is never merged: its commit folds
+  into no entry, and its entry (`HistoryEntry.alone`) takes no later request's. `timeline/edit` is the
+  one caller, since each Timeline gesture is one Undo (timeline-rig plan D23).
 - A record that ends as it began drops out of its entry; an entry left with none is removed.
 - **Redo branches (D10).** A new entry from a source drops that source's undone entries.
 - **Caps (D5).** 500 entries or 32 MB of images per project; the oldest go first.

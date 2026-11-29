@@ -21,8 +21,8 @@ export function undoKeyBlocked(target: EventTarget | null, doc: Document = docum
 
 /**
  * ⌘Z and ⇧⌘Z on `window` (undo plan §4.6). A handler that takes the key says so with
- * `preventDefault()` and keeps it — the Timeline's own ⌘Z among them — whatever order the listeners
- * were added in: the key is acted on once the event has finished dispatching.
+ * `preventDefault()` and keeps it, whatever order the listeners were added in: the key is acted on
+ * once the event has finished dispatching.
  */
 export function useUndoKeys(onUndo: () => void, onRedo: () => void) {
   const latest = useRef({ onUndo, onRedo })

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
-import { ChevronDown, ChevronLeft, ChevronRight, Crosshair, Plus, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, Crosshair, MoreHorizontal, Plus, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -52,6 +53,12 @@ import {
   dragOps,
   dragPlan,
   editsColumn,
+  extraIsDerived,
+  pickerCell,
+  placeColumn,
+  placeRigColumn,
+  unchangedCells,
+  type RunEdge,
   fillDownOps,
   filter as filterColumns,
   fxColumnId,
@@ -130,6 +137,10 @@ import { CueEditorPane, cuePaneOpenStore, useCuePaneOpen } from './CueEditorPane
 import { paneContentOf, useHeldPaneContent } from './cuePaneContent'
 import { UnlockShowDialog } from './UnlockShowDialog'
 import { TimelineRigPopover } from './TimelineRigPopover'
+import { TimelineFxPickPopover } from './TimelineFxPickPopover'
+import { useTimelineEditInProgrammer, type TimelineEditCue } from './useTimelineEditInProgrammer'
+import { dispatchSyntheticContextMenu, useLongPress } from '@/hooks/useLongPress'
+import type { TimelineDensity } from '@/lib/stackTimeline/columnOrder'
 import { CueActions, type CueActionRow } from './CueActions'
 import { useSharedCueActionDialogs } from './cueActionDialogsContext'
 import {
@@ -140,6 +151,8 @@ import {
   TimelineSceneryPopover,
   TimelineSettingsPopover,
   TimelineVerbs,
+  timelineVerbItems,
+  type TimelineVerbHandlers,
   useTimelineCheck,
   useTimelineCommandKeys,
   useTimelineEdits,
@@ -174,13 +187,20 @@ const TRACK_LINE_CLASS = 'pointer-events-none absolute inset-y-[-1px] left-1/2 -
 /** The column's tab in the cue editor (C2). */
 const PANE_TAB: Record<TimelineKind, CueEditorTab> = { look: 'looks', palette: 'looks', fx: 'fx', scenery: 'scenery', rig: 'values' }
 
-/** A rig column's width: today's, or a narrow cell per head once opened (D9). */
+/**
+ * A column's width (timeline-rig plan D21): *Compact*'s, today's, or *Wide*'s; a rig column opened to
+ * a narrow cell per head (D9) at least that.
+ */
 const RIG_HEAD_PX = 14
-function columnPx(column: TimelineColumn): number {
-  if (column.kind === 'fx' || column.kind === 'scenery') return 92
-  if (column.kind === 'rig' && column.rig?.showHeads && column.rig.heads.length > 1) return Math.max(84, 16 + column.rig.heads.length * RIG_HEAD_PX)
-  return 84
+const WIDE_PX = 132
+function columnPx(column: TimelineColumn, density: TimelineDensity = 'compact'): number {
+  const base = density === 'wide' ? WIDE_PX : column.kind === 'fx' || column.kind === 'scenery' ? 92 : 84
+  if (column.kind === 'rig' && column.rig?.showHeads && column.rig.heads.length > 1) return Math.max(base, 16 + column.rig.heads.length * RIG_HEAD_PX)
+  return base
 }
+
+/** A cell equal to the cue above's, under *Changes only* (D22). */
+const UNCHANGED_CLASS = 'opacity-30'
 
 const FAMILY_ORDER: readonly AttributeFamily[] = ['INTENSITY', 'COLOUR', 'POSITION', 'BEAM']
 
@@ -224,13 +244,16 @@ export interface StackTimelineProps {
  *
  * **Editing** (§4.4): a click selects a cell and a second click — or ⏎ — toggles it (a scenery
  * cell's second click opens its popover, as a filled FX cell's opens its run's), ⌫ turns the
- * selection off, a run's end drags to fill or empty the cells it crosses — an FX cell filled from a
- * neighbour joins its run — and the bar's *On · Off · Fill ↓ · Replace with… · Settings…* act on a
- * range. A rig cell's state copies (⌘C), pastes (⌘V), drags from either edge and fills down as
- * `stateCopy` ops the desk resolves (timeline-rig plan §3.3).
+ * selection off, a run's top or foot drags to fill or empty the cells it crosses — an FX cell filled
+ * from a neighbour joins its run — and the bar's *On · Off · Fill ↓ · Replace with… · Settings…* act
+ * on a range, as does a cell's context menu (timeline-rig plan D17). A rig cell's state copies (⌘C),
+ * pastes (⌘V), drags from either edge and fills down as `stateCopy` ops the desk resolves (§3.3).
  * **Every gesture is one request** to `timeline/edit` (`useTimelineEdits`), nothing is sent to
- * the stage, and its answer is one Undo (⌘Z, or the toast). Locked, the cells read and every write
- * asks to unlock.
+ * the stage, and the desk makes it a History entry of its own, which the toast's *Undo* and the
+ * desk's ⌘Z take back (D23). Locked, the cells read and every write asks to unlock.
+ *
+ * Headers carry a menu and drag within their kind (D20); Row B has *Changes only* and the density
+ * (D21, D22), per window.
  *
  * While this window's *Editor* toggle is on, `CueEditorPane` is drawn under the grid: one selected
  * cell shows its cue at its column's tab, and a range over several cues a blank state at the same
@@ -249,6 +272,7 @@ export function StackTimeline({
   onReorder,
   placesByCue,
 }: StackTimelineProps) {
+  const navigate = useNavigate()
   const { data: timeline, fulfilledTimeStamp: timelineRead } = useCueStackTimelineQuery({ projectId, stackId: stack.id })
   /** The stack's rig columns (timeline-rig plan §3.1) and each cue's cell in them (§3.2). */
   const { data: rigRead, fulfilledTimeStamp: rigReadAt } = useCueStackTimelineRigQuery({ projectId, stackId: stack.id })
@@ -344,8 +368,7 @@ export function StackTimeline({
   // An added column the stack now fills is derived like any other: the window lets go of it.
   useEffect(() => {
     if (extras.length === 0 || timeline == null || timeline.stackId !== stack.id) return
-    const derived = new Set(derivedColumns.map((c) => c.id))
-    const kept = extras.filter((e) => !derived.has(extraColumnId(e)))
+    const kept = extras.filter((e) => !extraIsDerived(e, derivedColumns))
     if (kept.length !== extras.length) extraStore.set(kept)
   }, [derivedColumns, extraStore, extras, stack.id, timeline])
   const hiddenScenery = useMemo(() => new Set(filters.hiddenScenery), [filters.hiddenScenery])
@@ -355,8 +378,17 @@ export function StackTimeline({
   )
   const sceneryColumns = useMemo(() => allColumns.filter((c) => c.kind === 'scenery'), [allColumns])
   const kinds = useMemo(() => new Set(filters.kinds), [filters.kinds])
-  const shown = useMemo(() => filterColumns(allColumns, { kinds, ...facet }), [allColumns, facet, kinds])
-  const counts = useMemo(() => kindCounts(allColumns, facet), [allColumns, facet])
+  /** The columns a header's *Hide* took away in this window (D20); scenery hides through its chip's pick. */
+  const hiddenHere = useMemo(() => {
+    const hidden = new Set(filters.hiddenColumns[stack.id] ?? [])
+    return allColumns.filter((c) => hidden.has(c.id)).map((c) => c.id)
+  }, [allColumns, filters.hiddenColumns, stack.id])
+  const visibleColumns = useMemo(() => {
+    const hidden = new Set(hiddenHere)
+    return hidden.size === 0 ? allColumns : allColumns.filter((c) => !hidden.has(c.id))
+  }, [allColumns, hiddenHere])
+  const shown = useMemo(() => filterColumns(visibleColumns, { kinds, ...facet }), [visibleColumns, facet, kinds])
+  const counts = useMemo(() => kindCounts(visibleColumns, facet), [visibleColumns, facet])
   const grid = useMemo<TimelineCells>(() => (timeline == null ? new Map() : deriveCells(timeline, shown)), [shown, timeline])
   /** Each cue entry's cue entry above it, markers skipped: what an effect cell's ◆ names the change against. */
   const previousEntry = useMemo(() => {
@@ -394,6 +426,15 @@ export function StackTimeline({
     }
     return { byColumn, through }
   }, [filters.family, rigGrid, shown, stack.cues])
+
+  /** *Changes only* (D22): the cells equal to the cue above's, dimmed. */
+  const unchanged = useMemo(
+    () =>
+      filters.changesOnly
+        ? unchangedCells(stack.cues.filter(isCueRow).map((c) => c.entryId), shown, grid, rigGrid, filters.family)
+        : null,
+    [filters.changesOnly, filters.family, grid, rigGrid, shown, stack.cues],
+  )
 
   const rows = useMemo<TimelineRow[]>(
     () =>
@@ -440,7 +481,7 @@ export function StackTimeline({
   const askToUnlock = useCallback(() => setUnlockAsked(true), [])
   /** Locked, a write asks to unlock — where the lock is the operator's to lift. */
   const refuseVerb = locked && onRequestUnlock ? askToUnlock : undefined
-  const edits = useTimelineEdits(projectId, stack.id, { locked, onLocked: refuseVerb })
+  const edits = useTimelineEdits(projectId, stack.id)
   /** The Timeline's clipboard, shared by the desk's windows on this machine (D16). */
   const clip = useSyncExternalStore(timelineClipboard.subscribe, timelineClipboard.getSnapshot, timelineClipboard.getServerSnapshot)
   /** Each FX row by its uuid, what an FX op names: this stack's, and a copied one from another stack by the clipboard. */
@@ -490,17 +531,19 @@ export function StackTimeline({
   const [sceneryEdit, setSceneryEdit] = useState<{ entryId: number; columnId: string } | null>(null)
   const [fxEdit, setFxEdit] = useState<{ entryId: number; columnId: string } | null>(null)
   const [rigEdit, setRigEdit] = useState<{ entryId: number; columnId: string } | null>(null)
-  const [drag, setDrag] = useState<{ columnId: string; fromEntryId: number; toEntryId: number; x: number; y: number } | null>(null)
+  const [fxPick, setFxPick] = useState<{ entryId: number; columnId: string } | null>(null)
+  const [drag, setDrag] = useState<{ columnId: string; fromEntryId: number; toEntryId: number; edge: RunEdge; x: number; y: number } | null>(null)
   const dragColumn = drag == null ? null : (byId.get(drag.columnId) ?? null)
   // Keyed on the rows the drag spans, not the pointer, so a move within one row rebuilds no cells.
   const dragFrom = drag?.fromEntryId ?? null
   const dragTo = drag?.toEntryId ?? null
+  const dragEdge = drag?.edge ?? 'bottom'
   const dragGhosts = useMemo(
     () =>
       dragFrom == null || dragTo == null || dragColumn == null || dragColumn.kind === 'rig'
         ? null
-        : dragPlan(cueOrder, grid, dragColumn, dragFrom, dragTo),
-    [cueOrder, dragColumn, dragFrom, dragTo, grid],
+        : dragPlan(cueOrder, grid, dragColumn, dragFrom, dragTo, dragEdge),
+    [cueOrder, dragColumn, dragEdge, dragFrom, dragTo, grid],
   )
   /**
    * A rig cell's drag (timeline-rig plan D14): its state pasted into each cue crossed, the ghosts the
@@ -529,7 +572,7 @@ export function StackTimeline({
   const clickCellRef = useRef<
     (row: TimelineRow, column: TimelineColumn, select: (e: React.MouseEvent) => void, e: React.MouseEvent) => void
   >(() => {})
-  const startDragRef = useRef<(column: TimelineColumn, entryId: number, e: React.PointerEvent) => void>(() => {})
+  const startDragRef = useRef<(column: TimelineColumn, entryId: number, e: React.PointerEvent, edge: RunEdge) => void>(() => {})
   /** A tap on the *Dark* column: the cue its move is for, opened at its Cue tab's Move in dark. */
   const openDarkRef = useRef<(entryId: number) => void>(() => {})
 
@@ -573,6 +616,18 @@ export function StackTimeline({
     [shownRigIds],
   )
 
+  /** The header menu's verbs and its drag (D20), set below where the filters and the selection are. */
+  const headerActionsRef = useRef<TimelineHeaderActions>({
+    move: () => {},
+    hide: () => {},
+    selectColumn: () => {},
+    openSource: () => {},
+    remove: () => {},
+    drop: () => {},
+  })
+  /** The header being dragged, so a header of another kind refuses the drop. */
+  const headerDragRef = useRef<TimelineColumn | null>(null)
+
   const columns = useMemo<SheetColumn<TimelineRow, string>[]>(() => {
     const groupCounts = new Map<TimelineKind, number>()
     for (const c of shown) groupCounts.set(c.kind, (groupCounts.get(c.kind) ?? 0) + 1)
@@ -610,7 +665,7 @@ export function StackTimeline({
         return {
         key: column.id,
         label: `${column.name} · ${column.sub}`,
-        width: `${columnPx(column)}px`,
+        width: `${columnPx(column, filters.density)}px`,
         gutter: false,
         group: {
           key: column.kind,
@@ -627,8 +682,10 @@ export function StackTimeline({
             swatch={swatch}
             canLeft={(column.kind !== 'rig' || rigWritable) && index > 0 && shown[index - 1].kind === column.kind}
             canRight={(column.kind !== 'rig' || rigWritable) && index < shown.length - 1 && shown[index + 1].kind === column.kind}
-            onMove={column.kind === 'rig' ? (_id, direction) => rigHeader.move(column, direction) : move}
-            onRemove={column.kind === 'rig' && rigWritable ? () => rigHeader.remove(column) : undefined}
+            canRemove={(column.kind === 'rig' && rigWritable) || column.extra === true}
+            canDrag={column.kind !== 'rig' || rigWritable}
+            actions={headerActionsRef}
+            dragging={headerDragRef}
             onToggleHeads={
               column.kind === 'rig' && rigWritable && (column.rig?.heads.length ?? 0) > 1 ? () => rigHeader.toggleHeads(column) : undefined
             }
@@ -640,17 +697,19 @@ export function StackTimeline({
           column.kind === 'rig' ? (
             <TimelineRigCellView
               onClick={(e) => clickCellRef.current(row, column, props.onBeginEdit, e)}
+              unchanged={unchanged?.has(`${row.entry.entryId}|${column.id}`) ?? false}
               column={column}
               cell={rigGrid.get(row.entry.entryId)?.get(column.id)}
               family={filters.family}
               mark={rigRunMarkAt(rigMarks.byColumn.get(column.id), row.entry.entryId)}
               copied={clipHolds(clip, clipHere, cueOf(row).id, column.id, column.rig?.target)}
               ghost={dragging && (rigDragGhosts?.has(row.entry.entryId) ?? false)}
-              onHandle={!locked && column.rig?.hidden !== true ? (e) => startDragRef.current(column, row.entry.entryId, e) : undefined}
+              onHandle={!locked && column.rig?.hidden !== true ? (e) => startDragRef.current(column, row.entry.entryId, e, 'bottom') : undefined}
             />
           ) : (
           <TimelineCellView
             onClick={(e) => clickCellRef.current(row, column, props.onBeginEdit, e)}
+            unchanged={unchanged?.has(`${row.entry.entryId}|${column.id}`) ?? false}
             swatch={swatch}
             column={column}
             cell={cellAt(grid, row.entry.entryId, column.id)}
@@ -660,7 +719,7 @@ export function StackTimeline({
             copied={clipHolds(clip, clipHere, cueOf(row).id, column.id)}
             onHandle={
               !locked && column.kind !== 'scenery'
-                ? (e) => startDragRef.current(column, row.entry.entryId, e)
+                ? (e, edge) => startDragRef.current(column, row.entry.entryId, e, edge)
                 : undefined
             }
           />
@@ -711,11 +770,11 @@ export function StackTimeline({
     drag?.columnId,
     entryLabel,
     dragGhosts,
+    filters.density,
     filters.family,
     grid,
     locked,
     marks,
-    move,
     previousEntry,
     rigDragGhosts,
     rigGrid,
@@ -725,6 +784,7 @@ export function StackTimeline({
     rigWritable,
     shown,
     swatches,
+    unchanged,
   ])
 
   const permission = useMemo(() => ({ entry: !locked, clear: !locked }), [locked])
@@ -820,6 +880,7 @@ export function StackTimeline({
       fillDown: [...fillDownOps(cueOrder, grid, byId, addresses), ...rigFillDownOps(cueOrder, shown, rigSelected, filters.family)],
       replace,
       layers: selectedLayers(cueOrder, grid, byId, addresses),
+      picker: pickerCell(cueOrder, grid, byId, addresses),
     }
   }, [addresses, byId, clip?.cut, copyable, cueOrder, filters.family, grid, paste.refusal, pasteCheck, pasteOps, rigGrid, rigSelected, shown])
 
@@ -855,9 +916,20 @@ export function StackTimeline({
     return true
   }
 
+  /** *On* with nothing to copy (D19): an FX column's picker, or a scenery element's states. */
+  const openPicker = (address: TimelineCellAddress) => {
+    const column = byId.get(address.columnId)
+    if (column?.kind === 'scenery') setSceneryEdit(address)
+    else if (column?.kind === 'fx') setFxPick(address)
+  }
   activateRef.current = () => {
     if (addresses.length === 0) return
     const allFilled = addresses.every((a) => cellAt(grid, a.entryId, a.columnId).filled != null)
+    if (!allFilled && verbState.on.length === 0 && verbState.picker != null) {
+      if (locked) refuseVerb?.()
+      else openPicker(verbState.picker)
+      return
+    }
     gesture(allFilled ? verbState.off : verbState.on)
   }
   clearRef.current = () => gesture(verbState.off)
@@ -892,13 +964,15 @@ export function StackTimeline({
       setFxEdit({ entryId: row.entry.entryId, columnId: column.id })
       return
     }
-    gesture(toggleOps(cueOrder, grid, column, row.entry.entryId))
+    const toggle = toggleOps(cueOrder, grid, column, row.entry.entryId)
+    if (toggle.length === 0 && column.kind === 'fx') setFxPick({ entryId: row.entry.entryId, columnId: column.id })
+    else gesture(toggle)
   }
 
-  startDragRef.current = (column, entryId, e) => {
+  startDragRef.current = (column, entryId, e, edge) => {
     e.preventDefault()
     e.stopPropagation()
-    setDrag({ columnId: column.id, fromEntryId: entryId, toEntryId: entryId, x: e.clientX, y: e.clientY })
+    setDrag({ columnId: column.id, fromEntryId: entryId, toEntryId: entryId, edge, x: e.clientX, y: e.clientY })
   }
   // The drag follows the pointer over the rows; its release is one request.
   const dragRef = useRef(drag)
@@ -910,7 +984,7 @@ export function StackTimeline({
     if (current == null) return
     const column = byId.get(current.columnId)
     if (column?.kind === 'rig') gesture(rigDragOps(cueOrder, column, current.fromEntryId, current.toEntryId, filters.family))
-    else if (column != null) gesture(dragOps(cueOrder, grid, column, current.fromEntryId, current.toEntryId))
+    else if (column != null) gesture(dragOps(cueOrder, grid, column, current.fromEntryId, current.toEntryId, current.edge))
   }
   const dragging = drag != null
   useEffect(() => {
@@ -943,11 +1017,6 @@ export function StackTimeline({
       if (cellCount === 0) return false
       if (locked) refuseVerb?.()
       else gesture(verbState.fillDown)
-      return true
-    },
-    onUndo: () => {
-      if (!edits.canUndo) return false
-      void edits.undo()
       return true
     },
     onCopy: () => copyCells(),
@@ -1058,6 +1127,77 @@ export function StackTimeline({
   const toggleKind = (kind: TimelineKind) =>
     setFilters({ kinds: filters.kinds.includes(kind) ? filters.kinds.filter((k) => k !== kind) : [...filters.kinds, kind] })
 
+  headerActionsRef.current = {
+    move: (column, direction) => (column.kind === 'rig' ? rigHeader.move(column, direction) : move(column.id, direction)),
+    hide: (column) =>
+      column.kind === 'scenery' && column.elementUuid != null
+        ? setFilters({ hiddenScenery: [...filters.hiddenScenery, column.elementUuid] })
+        : setFilters({ hiddenColumns: { ...filters.hiddenColumns, [stack.id]: [...(filters.hiddenColumns[stack.id] ?? []), column.id] } }),
+    selectColumn: (column) => {
+      const cells = rows.filter((r) => r.divider == null).map((r) => ({ rowId: r.id, col: column.id }))
+      if (cells.length > 0) cellSelection.place(cells, { anchor: cells[0], head: cells[cells.length - 1] })
+    },
+    openSource: (column) => {
+      if (column.sourceId != null) navigate(`/projects/${projectId}/${column.kind === 'look' ? 'looks' : 'palettes'}?edit=${column.sourceId}`)
+    },
+    remove: (column) => {
+      if (column.kind === 'rig') rigHeader.remove(column)
+      else if (column.extra) extraStore.set(extras.filter((e) => extraColumnId(e) !== column.id))
+    },
+    drop: (dragged, over) => {
+      if (dragged.id === over.id || dragged.kind !== over.kind) return
+      if (dragged.kind === 'rig') {
+        const id = dragged.rig?.columnId
+        const overId = over.rig?.columnId
+        if (id != null && overId != null) writeRigRef.current((stored) => placeRigColumn(stored, id, overId))
+      } else {
+        orderStore.set(placeColumn(allColumns, dragged.id, over.id))
+      }
+    },
+  }
+
+  // ── The context menu (D17): a right-click or a long press on a cell, carrying the bar's verbs. ──
+  const [menu, setMenu] = useState<{ x: number; y: number; address: TimelineCellAddress } | null>(null)
+  const [verbPopover, setVerbPopover] = useState<'replace' | 'settings' | null>(null)
+  const verbsShown = selectedRows.length > 0 && (addresses.length > 0 || rigSelected.length > 0)
+  const verbPopoverHasSubject =
+    verbPopover == null ||
+    (verbsShown && (verbPopover === 'replace' ? verbState.replace != null && timeline != null : verbState.layers.length > 0))
+  useEffect(() => {
+    if (!verbPopoverHasSubject) setVerbPopover(null)
+  }, [verbPopoverHasSubject])
+  const onBodyContextMenu = (e: React.MouseEvent) => {
+    const target = e.target instanceof Element ? e.target : null
+    const cellEl = target?.closest('[data-cell]')
+    const rowId = cellEl?.closest('[data-row-id]')?.getAttribute('data-row-id')
+    const col = cellEl?.getAttribute('data-cell')
+    if (cellEl == null || rowId == null || col == null || !rowId.startsWith('entry:') || !byId.has(col)) return
+    const entryId = Number(rowId.slice('entry:'.length))
+    if (!cueOrder.some((c) => c.entryId === entryId)) return
+    e.preventDefault()
+    if (!cellSelection.cells.some((c) => c.rowId === rowId && c.col === col)) {
+      const at = { rowId, col }
+      cellSelection.place([at], { anchor: at, head: at })
+    }
+    setMenu({ x: e.clientX, y: e.clientY, address: { entryId, columnId: col } })
+  }
+  const { handlers: holdHandlers, consumeLongPress } = useLongPress({
+    onLongPress: (origin) => {
+      const at = document.elementFromPoint(origin.x, origin.y)
+      dispatchSyntheticContextMenu(at instanceof HTMLElement ? at : null, origin)
+    },
+  })
+  const bodyPress = {
+    ...holdHandlers,
+    // A mouse has its right button; a touch or a pen holds.
+    onPointerDown: (e: React.PointerEvent) => e.pointerType !== 'mouse' && holdHandlers.onPointerDown(e),
+    onClickCapture: (e: React.MouseEvent) => {
+      if (!consumeLongPress()) return
+      e.preventDefault()
+      e.stopPropagation()
+    },
+  }
+
   /** What *+ Column* offers as rig columns, and the targets already one. */
   const rigTargets = useMemo<CueTarget[]>(
     () => [
@@ -1121,6 +1261,53 @@ export function StackTimeline({
     return `${dragColumn.name} · ${dragColumn.sub} ${verb} in ${cuesWords(cueIds)}`
   })()
 
+  const verbHandlers: TimelineVerbHandlers = {
+    locked,
+    lockedReason: LOCKED_REASON,
+    onRefused: refuseVerb,
+    onSend: gesture,
+    onCopy: () => void copyCells(),
+    onPaste: () => void pasteCells(),
+    onPicker: openPicker,
+  }
+  /** The menu's cell: its column, its cue, and what the cell's own second click and popover offer. */
+  const menuColumn = menu == null ? null : (byId.get(menu.address.columnId) ?? null)
+  const menuCue =
+    menu == null ? null : (stack.cues.find((c): c is CueStackCueRow => isCueRow(c) && c.entryId === menu.address.entryId) ?? null)
+  const menuFilled = menu == null || menuColumn == null ? null : cellAt(grid, menu.address.entryId, menuColumn.id).filled
+  const menuItems = (() => {
+    if (menu == null || menuColumn == null || menuCue == null) return null
+    const { entryId } = menu.address
+    const guarded = (run: () => void) => () => (locked ? refuseVerb?.() : run())
+    const lockedOut = locked && refuseVerb == null
+    const cell: { key: string; label: string; disabled: boolean; title?: string; run: () => void }[] = []
+    if (menuColumn.kind === 'rig') {
+      const open = menuColumn.rig != null && !menuColumn.rig.hidden && rigShown?.rigLoaded !== false
+      cell.push({ key: 'Edit', label: 'Edit…', disabled: !open, run: () => setRigEdit({ entryId, columnId: menuColumn.id }) })
+    } else if (menuColumn.kind === 'scenery') {
+      cell.push({ key: 'Edit', label: 'Edit…', disabled: lockedOut, run: guarded(() => setSceneryEdit({ entryId, columnId: menuColumn.id })) })
+    } else if (menuColumn.kind === 'fx' && menuFilled?.kind === 'fx') {
+      cell.push({ key: 'Edit', label: 'Run…', disabled: lockedOut, run: guarded(() => setFxEdit({ entryId, columnId: menuColumn.id })) })
+      const at = entryLabel(entryId)
+      for (const [key, label, verb] of [
+        ['Break', `Break run at ${at}`, breakRunVerb(cueOrder, grid, marks, menuColumn, entryId)],
+        ['Join', 'Join run above', joinRunVerb(cueOrder, grid, marks, menuColumn, entryId)],
+      ] as const) {
+        const op = verb.op
+        cell.push({ key, label, disabled: lockedOut || op == null, title: verb.reason ?? undefined, run: guarded(() => op != null && gesture([op])) })
+      }
+    }
+    const programmer = {
+      cue: { cueId: menuCue.id, entryId, name: menuCue.name, cueNumber: menuCue.cueNumber ?? null },
+      cueLabel: entryLabel(entryId),
+      target: menuColumn.kind === 'rig' ? (menuColumn.rig?.target ?? null) : null,
+      targetName: menuColumn.name,
+      disabled: lockedOut,
+      locked,
+    }
+    return { verbs: timelineVerbItems(verbState, verbHandlers), cell, programmer }
+  })()
+
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-stack-timeline>
       {/* Row B: the filters (§4.3), per window, and + Column. */}
@@ -1159,6 +1346,20 @@ export function StackTimeline({
             </div>
           )
         })}
+        {hiddenHere.length > 0 && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 shrink-0 px-2 text-xs text-muted-foreground"
+            title={`Show the ${hiddenHere.length} column${hiddenHere.length === 1 ? '' : 's'} hidden from their header`}
+            onClick={() =>
+              setFilters({ hiddenColumns: Object.fromEntries(Object.entries(filters.hiddenColumns).filter(([id]) => id !== String(stack.id))) })
+            }
+            data-timeline-unhide
+          >
+            {hiddenHere.length} hidden · Show
+          </Button>
+        )}
         <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-border" />
         <div role="group" aria-label="Family" className="inline-flex shrink-0 items-center gap-0.5 rounded-md border bg-card p-0.5">
           {[null, ...FAMILY_ORDER].map((family) => (
@@ -1192,6 +1393,34 @@ export function StackTimeline({
         <span className="shrink-0 truncate text-[11px] text-muted-foreground">
           {selectionHeads.size === 0 ? 'no desk selection' : `desk selection: ${selectionHeads.size} head${selectionHeads.size === 1 ? '' : 's'}`}
         </span>
+        <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-border" />
+        <Button
+          variant="outline"
+          size="sm"
+          aria-pressed={filters.changesOnly}
+          className={cn('h-7 shrink-0 px-2 text-xs', filters.changesOnly && 'border-primary text-foreground')}
+          onClick={() => setFilters({ changesOnly: !filters.changesOnly })}
+          title="Dim every cell that is the same as the cue above, so each row reads as what its GO changes"
+          data-timeline-changes-only
+        >
+          Changes only
+        </Button>
+        <div role="group" aria-label="Density" className="inline-flex shrink-0 items-center gap-0.5 rounded-md border bg-card p-0.5">
+          {(['compact', 'wide'] as const).map((density) => (
+            <button
+              key={density}
+              type="button"
+              aria-pressed={filters.density === density}
+              onClick={() => setFilters({ density })}
+              className={cn(
+                'rounded px-2 py-0.5 text-xs',
+                filters.density === density ? 'bg-muted font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {density === 'compact' ? 'Compact' : 'Wide'}
+            </button>
+          ))}
+        </div>
         <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-border" />
         <TimelineAddColumn
           projectId={projectId}
@@ -1230,15 +1459,10 @@ export function StackTimeline({
           verbs={
             selectedRows.length > 0 ? (
               <>
-                {(addresses.length > 0 || rigSelected.length > 0) && (
+                {verbsShown && (
                   <TimelineVerbs
                     state={verbState}
-                    locked={locked}
-                    lockedReason={LOCKED_REASON}
-                    onRefused={refuseVerb}
-                    onSend={gesture}
-                    onCopy={() => copyCells()}
-                    onPaste={pasteCells}
+                    handlers={verbHandlers}
                     replacePopover={(trigger) =>
                       verbState.replace == null || timeline == null ? (
                         trigger
@@ -1253,6 +1477,8 @@ export function StackTimeline({
                           targetName={names.target}
                           cues={cuesWords}
                           onReplace={(op, label) => gesture([op], label)}
+                          open={verbPopover === 'replace'}
+                          onOpenChange={(open) => setVerbPopover(open ? 'replace' : null)}
                         />
                       )
                     }
@@ -1266,6 +1492,8 @@ export function StackTimeline({
                           layers={verbState.layers}
                           cues={cuesWords}
                           onWrite={gesture}
+                          open={verbPopover === 'settings'}
+                          onOpenChange={(open) => setVerbPopover(open ? 'settings' : null)}
                         />
                       )
                     }
@@ -1308,7 +1536,7 @@ export function StackTimeline({
           addLatch={sheet.addLatch}
         />
       </div>
-      <div ref={sheetRef} className="flex min-h-0 flex-1 flex-col" data-timeline-body>
+      <div ref={sheetRef} className="flex min-h-0 flex-1 flex-col" data-timeline-body onContextMenu={onBodyContextMenu} {...bodyPress}>
         <SheetTable<TimelineRow, string>
           {...sheet.tableProps}
           onRowClick={onRowClick}
@@ -1321,7 +1549,7 @@ export function StackTimeline({
                 }
               : undefined
           }
-          minWidth={`${260 + 116 + shown.reduce((n, c) => n + columnPx(c), 0) + (darkShown ? DARK_COLUMN_PX : 0)}px`}
+          minWidth={`${260 + 116 + shown.reduce((n, c) => n + columnPx(c, filters.density), 0) + (darkShown ? DARK_COLUMN_PX : 0)}px`}
           rowClass={(row) =>
             !isCueRow(row.entry)
               ? undefined
@@ -1435,6 +1663,59 @@ export function StackTimeline({
           }}
         />
       )}
+      {fxPick != null && byId.get(fxPick.columnId) != null && (
+        <TimelineFxPickPopover
+          key={`${fxPick.entryId}|${fxPick.columnId}`}
+          anchor={() =>
+            sheetRef.current?.querySelector(`[data-row-id="${entryRowId(fxPick.entryId)}"] [data-cell="${CSS.escape(fxPick.columnId)}"]`) ?? null
+          }
+          column={byId.get(fxPick.columnId)!}
+          cueLabel={entryLabel(fxPick.entryId)}
+          onClose={() => setFxPick(null)}
+          onPick={(effect) => {
+            const cue = cueOrder.find((c) => c.entryId === fxPick.entryId)
+            if (cue == null) return
+            const columnId = fxPick.columnId
+            const added = byId.get(columnId)?.extra === true
+            void sendGesture([{ op: 'fxOn', cueId: cue.cueId, effect }]).then((answer) => {
+              // The FX lands in a column of its own, so the empty added one goes.
+              if (answer != null && added) extraStore.set(extraStore.getSnapshot().filter((e) => extraColumnId(e) !== columnId))
+            })
+          }}
+        />
+      )}
+      <DropdownMenu open={menuItems != null} onOpenChange={(open) => !open && setMenu(null)} modal={false}>
+        <DropdownMenuTrigger asChild>
+          <span aria-hidden className="pointer-events-none fixed size-0" style={{ left: menu?.x ?? 0, top: menu?.y ?? 0 }} />
+        </DropdownMenuTrigger>
+        {menuItems != null && (
+          <DropdownMenuContent align="start" className="min-w-48" onCloseAutoFocus={(e) => e.preventDefault()} data-timeline-menu>
+            {menuItems.verbs.map((item) => (
+              <DropdownMenuItem
+                key={item.key}
+                disabled={item.disabled}
+                title={item.title}
+                data-timeline-menu-verb={item.key}
+                onSelect={() => {
+                  if (item.run) item.run()
+                  else if (locked) refuseVerb?.()
+                  else if (item.popover) setVerbPopover(item.popover)
+                }}
+              >
+                {item.icon}
+                {item.label}
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuSeparator />
+            {menuItems.cell.map((item) => (
+              <DropdownMenuItem key={item.key} disabled={item.disabled} title={item.title} data-timeline-menu-cell={item.key} onSelect={item.run}>
+                {item.label}
+              </DropdownMenuItem>
+            ))}
+            <TimelineMenuProgrammerItem projectId={projectId} {...menuItems.programmer} onRefused={refuseVerb} />
+          </DropdownMenuContent>
+        )}
+      </DropdownMenu>
       {dragScope != null && drag != null && (
         <div
           className="pointer-events-none fixed z-50 rounded-md border bg-popover px-2 py-1 text-xs shadow-md"
@@ -1504,62 +1785,162 @@ function TimelineCueLead({
   )
 }
 
+/**
+ * The context menu's *Edit in programmer* (D17): the cell's cue Included, a rig cell's target
+ * selected, under D1's rule. Mounted with the menu, so the grid needs no programmer state of its own.
+ */
+function TimelineMenuProgrammerItem({
+  projectId,
+  cue,
+  cueLabel,
+  target,
+  targetName,
+  disabled,
+  locked,
+  onRefused,
+}: {
+  projectId: number
+  cue: TimelineEditCue
+  cueLabel: string
+  target: CueTarget | null
+  targetName: string
+  disabled: boolean
+  locked: boolean
+  onRefused?: () => void
+}) {
+  const { edit, elsewhere } = useTimelineEditInProgrammer(projectId)
+  const where = elsewhere ? ` — the programmer on ${elsewhere.name} shows it` : ''
+  return (
+    <DropdownMenuItem
+      disabled={disabled}
+      title={target != null ? `Include ${cueLabel} with ${targetName} selected${where}` : `Include ${cueLabel} in the programmer${where}`}
+      data-timeline-menu-cell="Programmer"
+      onSelect={() => (locked ? onRefused?.() : void edit(cue, target, targetName))}
+    >
+      Edit in programmer
+    </DropdownMenuItem>
+  )
+}
+
+/** What a header's menu and its drag do (D20); the grid sets them, so the header memo need not rebuild. */
+interface TimelineHeaderActions {
+  move: (column: TimelineColumn, direction: -1 | 1) => void
+  hide: (column: TimelineColumn) => void
+  selectColumn: (column: TimelineColumn) => void
+  openSource: (column: TimelineColumn) => void
+  remove: (column: TimelineColumn) => void
+  drop: (dragged: TimelineColumn, over: TimelineColumn) => void
+}
+
+/**
+ * A column's header (D20, D21): its name, wrapping to two lines, and what it is; a menu of *Move left ·
+ * Move right · Hide · Select column · Open its Look or palette · Remove* (a rig column, or an empty
+ * added one); and a drag that reorders it within its kind. A multi-head rig column's ▸ opens its heads.
+ */
 function TimelineHeader({
   column,
   swatch,
   canLeft,
   canRight,
-  onMove,
-  onRemove,
+  canRemove,
+  canDrag,
+  actions,
+  dragging,
   onToggleHeads,
 }: {
   column: TimelineColumn
   swatch: string | null
   canLeft: boolean
   canRight: boolean
-  onMove: (id: string, direction: -1 | 1) => void
-  /** A rig column's: take it off the stack. */
-  onRemove?: () => void
+  canRemove: boolean
+  canDrag: boolean
+  actions: React.RefObject<TimelineHeaderActions>
+  dragging: React.RefObject<TimelineColumn | null>
   /** A multi-head rig column's: open it to a cell per head, or close it. */
   onToggleHeads?: () => void
 }) {
   const open = column.rig?.showHeads === true
+  const [over, setOver] = useState(false)
+  const accepts = () => dragging.current != null && dragging.current.kind === column.kind && dragging.current.id !== column.id
+  const source = (column.kind === 'look' || column.kind === 'palette') && column.sourceId != null ? (column.kind === 'look' ? 'Look' : 'palette') : null
   return (
-    <span className="group/head relative flex min-w-0 flex-col leading-tight" title={`${column.name} · ${column.sub}`}>
-      <b className="flex min-w-0 items-center gap-1 text-[11.5px] font-semibold text-foreground">
+    <span
+      className={cn('group/head relative flex min-w-0 flex-col leading-tight', over && 'rounded outline outline-1 outline-primary')}
+      title={`${column.name} · ${column.sub}`}
+      draggable={canDrag}
+      onDragStart={(e) => {
+        dragging.current = column
+        e.dataTransfer.effectAllowed = 'move'
+        e.dataTransfer.setData('text/plain', column.id)
+      }}
+      onDragEnd={() => {
+        dragging.current = null
+        setOver(false)
+      }}
+      onDragOver={(e) => {
+        if (!accepts()) return
+        e.preventDefault()
+        setOver(true)
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        setOver(false)
+        const dragged = dragging.current
+        if (dragged == null || !accepts()) return
+        e.preventDefault()
+        dragging.current = null
+        actions.current.drop(dragged, column)
+      }}
+      data-timeline-header={column.id}
+    >
+      <b className="flex min-w-0 items-start gap-1 pr-4 text-[11.5px] font-semibold text-foreground">
         {onToggleHeads && (
           <button
             type="button"
             aria-label={`${open ? 'Close' : 'Open'} ${column.name}'s heads`}
             aria-expanded={open}
             onClick={onToggleHeads}
-            className="shrink-0 text-muted-foreground hover:text-foreground"
+            className="mt-px shrink-0 text-muted-foreground hover:text-foreground"
             data-timeline-heads-toggle
           >
             {open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
           </button>
         )}
         {swatch != null && <PaletteSwatch colour={swatch} />}
-        <span className="truncate">{column.name}</span>
+        <span className="line-clamp-2 break-words">{column.name}</span>
       </b>
       <span className={cn('truncate text-[10px] text-muted-foreground', column.rig?.hidden && 'italic')}>{column.sub}</span>
-      <span className="absolute -top-0.5 right-0 hidden gap-0.5 group-hover/head:inline-flex">
-        {canLeft && (
-          <button type="button" aria-label={`Move ${column.name} left`} onClick={() => onMove(column.id, -1)} className="rounded bg-background/80 text-muted-foreground hover:text-foreground">
-            <ChevronLeft className="size-3" />
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            aria-label={`${column.name}'s column`}
+            className="absolute -top-0.5 right-0 rounded bg-background/80 text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover/head:opacity-100 data-[state=open]:opacity-100"
+            data-timeline-header-menu
+          >
+            <MoreHorizontal className="size-3.5" />
           </button>
-        )}
-        {canRight && (
-          <button type="button" aria-label={`Move ${column.name} right`} onClick={() => onMove(column.id, 1)} className="rounded bg-background/80 text-muted-foreground hover:text-foreground">
-            <ChevronRight className="size-3" />
-          </button>
-        )}
-        {onRemove && (
-          <button type="button" aria-label={`Remove ${column.name}'s column`} onClick={onRemove} className="rounded bg-background/80 text-muted-foreground hover:text-foreground">
-            <X className="size-3" />
-          </button>
-        )}
-      </span>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="min-w-40">
+          <DropdownMenuItem disabled={!canLeft} onSelect={() => actions.current.move(column, -1)}>
+            Move left
+          </DropdownMenuItem>
+          <DropdownMenuItem disabled={!canRight} onSelect={() => actions.current.move(column, 1)}>
+            Move right
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => actions.current.hide(column)}>Hide</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => actions.current.selectColumn(column)}>Select column</DropdownMenuItem>
+          {source != null && <DropdownMenuItem onSelect={() => actions.current.openSource(column)}>Open {source}</DropdownMenuItem>}
+          {canRemove && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => actions.current.remove(column)}>
+                Remove
+              </DropdownMenuItem>
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
     </span>
   )
 }
@@ -1577,8 +1958,9 @@ function runSegmentClass(kind: TimelineKind, mark: Pick<TimelineRunMark, 'start'
 
 /**
  * One cell, drawn from its run mark. A click selects it — the kit's cells select through
- * `onBeginEdit` — or, on the one selected cell, toggles it ([onClick] decides). A run's last cell
- * carries the drag handle ([onHandle]), and a cell a drag would change draws its ghost.
+ * `onBeginEdit` — or, on the one selected cell, toggles it ([onClick] decides). A run's first and
+ * last cells carry a drag handle on their outer edge ([onHandle], D18), and a cell a drag would change
+ * draws its ghost; *Changes only* dims a cell equal to the cue above's ([unchanged]).
  */
 function TimelineCellView({
   column,
@@ -1588,6 +1970,7 @@ function TimelineCellView({
   swatch,
   ghost,
   copied,
+  unchanged,
   onClick,
   onHandle,
 }: {
@@ -1599,14 +1982,30 @@ function TimelineCellView({
   ghost: 'fill' | 'empty' | null
   /** On the clipboard: drawn dashed, as a copied rig cell is. */
   copied: boolean
+  unchanged: boolean
   onClick: (e: React.MouseEvent) => void
-  onHandle?: (e: React.PointerEvent) => void
+  onHandle?: (e: React.PointerEvent, edge: RunEdge) => void
 }) {
-  const handle = onHandle != null && mark.end && (cell.filled?.kind === 'layer' || cell.filled?.kind === 'fx')
+  const runCell = onHandle != null && (cell.filled?.kind === 'layer' || cell.filled?.kind === 'fx')
+  const handle = (edge: RunEdge) => (
+    <button
+      type="button"
+      aria-label={`Drag ${column.name}'s run ${edge === 'top' ? 'up' : 'down'}`}
+      data-timeline-handle={edge}
+      className={cn(
+        'absolute left-1/2 z-[4] h-2 w-6 -translate-x-1/2 cursor-ns-resize rounded-full border border-background bg-foreground/60 opacity-0 transition-opacity group-hover/cell:opacity-100 focus-visible:opacity-100',
+        edge === 'top' ? 'top-0' : 'bottom-0',
+      )}
+      onPointerDown={(e) => onHandle?.(e, edge)}
+      onClick={(e) => e.stopPropagation()}
+    />
+  )
   return (
     // The whole cell, over the kit's 2px padding, so a run's segments meet across the row line.
-    <div className="group/cell absolute inset-0" onClick={onClick}>
-      <TimelineCellFace column={column} cell={cell} mark={mark} previous={previous} swatch={swatch} />
+    <div className="group/cell absolute inset-0" onClick={onClick} data-timeline-unchanged={unchanged || undefined}>
+      <span className={cn('absolute inset-0', unchanged && UNCHANGED_CLASS)}>
+        <TimelineCellFace column={column} cell={cell} mark={mark} previous={previous} swatch={swatch} />
+      </span>
       {ghost === 'fill' && (
         <span aria-hidden data-timeline-ghost="fill" className={cn('absolute inset-x-2 inset-y-1 z-[2] rounded-md border border-dashed', RUN_CLASS[column.kind], 'opacity-60')} />
       )}
@@ -1614,16 +2013,8 @@ function TimelineCellView({
         <span aria-hidden data-timeline-ghost="empty" className="absolute inset-x-2 inset-y-1 z-[2] rounded-md border border-dashed border-destructive/70 bg-background/60" />
       )}
       {copied && <span aria-hidden data-timeline-copied className="pointer-events-none absolute inset-x-1 inset-y-0.5 z-[3] rounded-md border border-dashed border-foreground/60" />}
-      {handle && (
-        <button
-          type="button"
-          aria-label={`Drag ${column.name}'s run`}
-          data-timeline-handle
-          className="absolute bottom-0 left-1/2 z-[4] h-2 w-6 -translate-x-1/2 cursor-ns-resize rounded-full border border-background bg-foreground/60 opacity-0 transition-opacity group-hover/cell:opacity-100 focus-visible:opacity-100"
-          onPointerDown={onHandle}
-          onClick={(e) => e.stopPropagation()}
-        />
-      )}
+      {runCell && mark.start && handle('top')}
+      {runCell && mark.end && handle('bottom')}
     </div>
   )
 }
@@ -1702,7 +2093,7 @@ function TimelineCellFace({
  * One rig cell (D7–D9): the colour with the level as its fill, the level, and marks for position, beam
  * and FX — solid where the cue holds rows for exactly this target, outlined where its state arrives
  * from a Look, a palette or its group, a dash where it is dark. Equal neighbours join and ◆ marks a
- * change; an opened column draws a narrow cell per head. A click selects it. A cell on the clipboard
+ * change; an opened column draws a narrow cell per head; *Changes only* dims one equal to the cue above's. A click selects it. A cell on the clipboard
  * is drawn dashed; one a drag would change draws its ghost; a cell with a state carries a handle on
  * its top and bottom edge ([onHandle]), dragging it into the cues above or below (D14).
  */
@@ -1713,6 +2104,7 @@ function TimelineRigCellView({
   mark,
   copied,
   ghost,
+  unchanged,
   onClick,
   onHandle,
 }: {
@@ -1722,6 +2114,7 @@ function TimelineRigCellView({
   mark: RigRunMark
   copied: boolean
   ghost: boolean
+  unchanged: boolean
   onClick: (e: React.MouseEvent) => void
   onHandle?: (e: React.PointerEvent) => void
 }) {
@@ -1762,8 +2155,12 @@ function TimelineRigCellView({
   const heads = family == null && column.rig?.showHeads && cell.heads.length > 1 ? cell.heads : null
   const level = rigLevelWords(intensity)
   return (
-    <div className="group/cell absolute inset-0" onClick={onClick}>
-      <span className="relative block h-full" data-timeline-cell={own ? 'own' : 'arrives'} data-timeline-rig-dark={dark || undefined}>
+    <div className="group/cell absolute inset-0" onClick={onClick} data-timeline-unchanged={unchanged || undefined}>
+      <span
+        className={cn('relative block h-full', unchanged && UNCHANGED_CLASS)}
+        data-timeline-cell={own ? 'own' : 'arrives'}
+        data-timeline-rig-dark={dark || undefined}
+      >
         <span
           className={runSegmentClass('rig', mark, own ? undefined : 'border border-sky-300/60 bg-transparent before:hidden')}
         >

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cueRow, markerRow } from '@/test/cueEntries'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CueStack, StackMoveInDarkPlan } from '@/api/cueStacksApi'
 import type {
@@ -32,6 +32,8 @@ vi.mock('@/store/cueStacks', () => ({
   useCueStackRigColumnsQuery: () => ({ data: RIG_COLUMNS }),
   useSetCueStackRigColumnsMutation: () => [setRig],
 }))
+vi.mock('react-router', async (original) => ({ ...(await original<typeof import('react-router')>()), useNavigate: () => vi.fn() }))
+vi.mock('@/store/fixtureFx', () => ({ useFxLibraryQuery: () => ({ data: [{ name: 'Wave', family: 'intensity' }] }) }))
 vi.mock('@/store/looks', () => ({ useLookListQuery: () => ({ data: [] }) }))
 vi.mock('@/store/speedMasters', () => ({ useSpeedMasterListQuery: () => ({ data: [] }) }))
 vi.mock('@/store/fixtures', () => ({
@@ -191,6 +193,16 @@ function pressCell(target: HTMLElement, x: number, row: number) {
 const PALETTE = 'palette:7:fixture:hex-1'
 const SCENERY = 'scenery:tabs'
 
+/** A header's menu (timeline-rig plan D20), opened as Radix opens a menu: on the trigger's press. */
+function headerMenu(name: string) {
+  fireEvent.pointerDown(screen.getByRole('button', { name: `${name}'s column` }), { button: 0, ctrlKey: false })
+  return within(screen.getByRole('menu'))
+}
+
+function headerVerb(name: string, verb: string) {
+  fireEvent.click(headerMenu(name).getByRole('menuitem', { name: verb }))
+}
+
 describe('StackTimeline', () => {
   it('draws a column per record and target under its kind’s band, with a cell per cue', () => {
     render(<StackTimeline stack={STACK} projectId={1} activeEntryId={null} />)
@@ -347,7 +359,7 @@ describe('StackTimeline', () => {
     // Lavender on Hex 1 reaches no selected head; scenery is no head's and stays.
     expect(cell(101, PALETTE)).toBeNull()
     expect(cell(101, SCENERY)).not.toBeNull()
-    act(() => timelineFiltersStore.set({ version: 2, kinds: ['palette'], family: null, selectionOnly: false, hiddenScenery: [] }))
+    act(() => timelineFiltersStore.set({ ...timelineFiltersStore.getSnapshot(), kinds: ['palette'], selectionOnly: false }))
     expect(cell(101, PALETTE)).not.toBeNull()
     expect(cell(101, SCENERY)).toBeNull()
   })
@@ -664,7 +676,7 @@ describe('StackTimeline rig columns', () => {
 
   it('removes, reorders and opens a column by writing the whole stored list', () => {
     render(<StackTimeline stack={STACK} projectId={1} activeEntryId={null} />)
-    fireEvent.click(screen.getByRole('button', { name: "Remove wash's column" }))
+    headerVerb('wash', 'Remove')
     expect(setRig).toHaveBeenLastCalledWith({
       projectId: 1,
       stackId: 10,
@@ -673,7 +685,7 @@ describe('StackTimeline rig columns', () => {
         { id: 'c3', targetType: 'fixture', targetKey: 'bar', showHeads: true },
       ],
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Move Hex 1 right' }))
+    headerVerb('Hex 1', 'Move right')
     expect(setRig.mock.lastCall?.[0].columns.map((c: { id: string }) => c.id)).toEqual(['c2', 'c1', 'c3'])
     fireEvent.click(screen.getByRole('button', { name: "Close Bar's heads" }))
     expect(setRig.mock.lastCall?.[0].columns[2]).toEqual({ id: 'c3', targetType: 'fixture', targetKey: 'bar', showHeads: false })
@@ -697,12 +709,14 @@ describe('StackTimeline rig columns', () => {
     DESK_SELECTION = [{ type: 'group', key: 'spots' }]
     render(<StackTimeline stack={STACK} projectId={1} activeEntryId={null} />)
     expect(document.querySelector(`[data-column-header="${WASH}"]`)).not.toBeNull()
-    expect(screen.queryByRole('button', { name: "Remove wash's column" })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Move Hex 1 right' })).toBeNull()
+    expect(headerMenu('wash').queryByRole('menuitem', { name: 'Remove' })).toBeNull()
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+    expect(headerMenu('Hex 1').getByRole('menuitem', { name: 'Move right' }).getAttribute('aria-disabled')).toBe('true')
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
     expect(screen.queryByRole('button', { name: "Close Bar's heads" })).toBeNull()
     expect((document.querySelector('[data-timeline-add-selection]') as HTMLButtonElement).disabled).toBe(true)
     fireEvent.click(document.querySelector('[data-timeline-add-column]')!)
-    expect(screen.getByRole('textbox', { name: 'Find a Look or palette' })).toBeTruthy()
+    expect(screen.getByRole('textbox', { name: 'Find a Look, palette or FX' })).toBeTruthy()
     expect(setRig).not.toHaveBeenCalled()
   })
 
@@ -715,7 +729,7 @@ describe('StackTimeline rig columns', () => {
     timelineFiltersStore.set({ ...timelineFiltersStore.getSnapshot(), selectionOnly: true })
     render(<StackTimeline stack={STACK} projectId={1} activeEntryId={null} />)
     expect(document.querySelector(`[data-column-header="${HEX}"]`)).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Move Bar left' }))
+    headerVerb('Bar', 'Move left')
     expect(setRig.mock.lastCall?.[0].columns.map((c: { id: string }) => c.id)).toEqual(['c3', 'c1', 'c2'])
   })
 

@@ -92,6 +92,8 @@ vi.mock('@/store/cues', async (importOriginal) => ({
 const history = vi.hoisted(() => ({
   undo: vi.fn(async (..._args: unknown[]) => true),
   writes: 0,
+  /** The endpoints each save listened on for its requests. */
+  tracked: [] as string[][],
   moved: new Set<(projectId: number) => void>(),
 }))
 vi.mock('@/components/history/historyActions', () => ({
@@ -103,7 +105,8 @@ vi.mock('@/components/history/historyActions', () => ({
 }))
 vi.mock('@/store/restApi', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/store/restApi')>()),
-  trackHistoryWrites: () => {
+  trackHistoryWrites: (endpoints: readonly string[]) => {
+    history.tracked.push([...endpoints])
     const id = `h-${++history.writes}`
     return { stop: () => [id] }
   },
@@ -336,6 +339,7 @@ beforeEach(() => {
   socket.sent.length = 0
   spread.calls.length = 0
   toasts.last = null
+  history.tracked.length = 0
   resetKeyRegion()
 })
 afterEach(() => {
@@ -595,6 +599,29 @@ describe('CueValuesGrid', () => {
     act(() => toasts.last!.undo!())
     await waitFor(() => expect(history.undo).toHaveBeenCalledWith(1, [request], 'Q1 · values put back'))
     expect(data.patches).toHaveLength(1)
+  })
+
+  it("a save's Undo collects Timeline edits only through a host, so a grid edit landing mid-save is never its", async () => {
+    data.cues.set(1, cue(1, []))
+    data.cooked.set(1, [layerRow('orbit-sr', 'dimmer', '255')])
+    render(<Editor cueId={1} />)
+    selectCell(1, 'fixture:orbit-sr', 'dimmer')
+    await typeLevel('80')
+    await saved(1)
+    expect(history.tracked).toHaveLength(1)
+    expect(history.tracked[0]).toContain('patchProjectCue')
+    expect(history.tracked[0]).not.toContain('editCueStackTimeline')
+  })
+
+  it("through a host, a save's Undo collects the Timeline edit it went out as", async () => {
+    data.cues.set(2, cue(2, []))
+    data.cooked.set(2, [layerRow('orbit-sr', 'dimmer', '255')])
+    const { sent, host } = timelineHost()
+    render(<Editor cueId={2} timeline={host} />)
+    selectCell(2, 'fixture:orbit-sr', 'dimmer')
+    await typeLevel('80')
+    await waitFor(() => expect(sent).toHaveLength(1), { timeout: 3000 })
+    expect(history.tracked.at(-1)).toContain('editCueStackTimeline')
   })
 
   it('spends its Undo when an undo elsewhere in the window may have put the cue back', async () => {

@@ -40,6 +40,7 @@ import uk.me.cormack.lighting7.fx.fixtureCategoryFor
 import uk.me.cormack.lighting7.fx.maskAllows
 import uk.me.cormack.lighting7.fx.parseFamilies
 import uk.me.cormack.lighting7.fx.toAttributeMask
+import uk.me.cormack.lighting7.history.historyOwnEntry
 import uk.me.cormack.lighting7.models.*
 import uk.me.cormack.lighting7.show.Fixtures
 import uk.me.cormack.lighting7.state.State
@@ -72,7 +73,7 @@ import java.util.UUID
  *   marks a held cue edited (P4) — but a held cue's running FX take the key they now have, since
  *   that is what its next GO hands a run on by.
  * - `scenerySet` / `sceneryClear` write one element's change, checked as every scenery list is.
- * - `restore` is Undo (P5): a cue's layers, effects, scenery and own rows put back exactly as an answer's
+ * - `restore`: a cue's layers, effects, scenery and own rows put back exactly as an answer's
  *   `before` holds them, uuids and run keys included.
  * - `stateCopy` makes what one cue lands a fixture or group in the state of a target of the same type
  *   in a cue of this stack, with the fewest own rows (timeline-rig plan §3.3,
@@ -82,7 +83,9 @@ import java.util.UUID
  *   cue; `stateClear` takes its own rows away by family (timeline-rig plan §3.4).
  *
  * The answer names the cues that changed, what each press released, each changed cue as the batch
- * found it (`before`, what Undo sends back) and the held cues it marked edited. `dryRun` runs the
+ * found it (`before`, which a `restore` puts back) and the held cues it marked edited. Each request is
+ * a show-history entry of its own, never merged with another (timeline-rig plan D23): the Timeline's
+ * Undo is the History's undo of that entry, found by the answer's `X-History-Entry`. `dryRun` runs the
  * batch and rolls it back. Every problem is named at once: 400 `TIMELINE_EDIT_INVALID`. 409 off the
  * current project.
  */
@@ -100,6 +103,7 @@ internal fun Route.routeApiRestCueStackTimelineEdit(state: State) {
                 call.respond(HttpStatusCode.BadRequest, ErrorResponse(e.message ?: "Bad request"))
                 return@withCurrentProject
             }
+            historyOwnEntry()
             when (val outcome = editTimeline(state, project, stackResource.stackId, request)) {
                 TimelineEditOutcome.NotFound -> call.respond(HttpStatusCode.NotFound, ErrorResponse("Cue stack not found"))
                 is TimelineEditOutcome.Invalid -> call.respond(

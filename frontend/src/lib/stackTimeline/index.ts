@@ -6,7 +6,21 @@
  * stores are `columnOrder.ts`, the desk-wide clipboard `clipboard.ts`.
  */
 export * from './model'
-export { columns, applyColumnOrder, moveColumn, layerColumnId, fxColumnId, sceneryColumnId, recordColumnId, extraColumnId, withExtraColumns, type TimelineNames } from './columns'
+export {
+  columns,
+  applyColumnOrder,
+  moveColumn,
+  placeColumn,
+  layerColumnId,
+  fxColumnId,
+  sceneryColumnId,
+  recordColumnId,
+  extraColumnId,
+  extraIsDerived,
+  withExtraColumns,
+  type TimelineNames,
+} from './columns'
+export { unchangedCells } from './changes'
 export { cells, cellAt, layerGlyphs, type TimelineCells } from './cells'
 export { runs, joins, runMarkAt, markerMarkAt, sameSettings, type TimelineRuns } from './runs'
 export { filter, kindCounts, type TimelineFilter } from './filter'
@@ -24,11 +38,13 @@ export {
   offOps,
   onOp,
   onOps,
+  pickerCell,
   replacePlan,
   selectedLayers,
   sharedValue,
   sourceOf,
   toggleOps,
+  type RunEdge,
   type TimelineCellAddress,
   type TimelineCueRef,
 } from './edits'
@@ -37,6 +53,7 @@ export {
   RIG_FAMILIES,
   addRigColumns,
   moveRigColumn,
+  placeRigColumn,
   removeRigColumn,
   rigCells,
   rigColumnId,

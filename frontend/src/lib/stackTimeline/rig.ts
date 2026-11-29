@@ -1,3 +1,4 @@
+import { placeInList } from './placeInList'
 import type { CueTarget } from '@/api/cuesApi'
 import type {
   TimelineRig,
@@ -207,6 +208,11 @@ export function moveRigColumn(
   if (!visible.includes(id) || at < 0 || to < 0) return rigWrite(list)
   ;[list[at], list[to]] = [list[to], list[at]]
   return rigWrite(list)
+}
+
+/** [columns] with [id] dropped onto [overId]'s place (D20): after it when it was to its left, else before it. */
+export function placeRigColumn(columns: readonly TimelineRigColumnRef[], id: string, overId: string): TimelineRigColumnWrite[] {
+  return rigWrite(placeInList(columns, (c) => c.id, id, overId))
 }
 
 /** [columns] with [id]'s heads opened or closed. */

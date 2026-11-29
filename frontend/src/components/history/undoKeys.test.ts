@@ -72,7 +72,7 @@ describe('the undo keys', () => {
     expect(undo).toHaveBeenCalledTimes(1)
   })
 
-  it('leaves the key to a handler added after it that takes it, as the Timeline’s ⌘Z does', async () => {
+  it('leaves the key to a handler added after it that takes it', async () => {
     const undo = vi.fn()
     renderHook(() => useUndoKeys(undo, vi.fn()))
     const later = (e: KeyboardEvent) => e.preventDefault()

@@ -47,6 +47,8 @@ interface UndoStep {
 
 /** The writes a save or a layer press sends, which its Undo takes back. */
 const CUE_SAVE_ENDPOINTS = ['patchProjectCue', 'pressCueLayer', 'hardenCue']
+/** A Timeline host's saves go out as Timeline edits, so its store also takes those back. */
+const TIMELINE_SAVE_ENDPOINTS = [...CUE_SAVE_ENDPOINTS, 'editCueStackTimeline']
 
 interface HeldUndo {
   step: UndoStep
@@ -313,7 +315,7 @@ export function CueRowStoreProvider({
         }
         if (built.send) setSaveState((state) => (state === 'error' ? state : 'saving'))
         else setSaveState('saving')
-        const writes = trackHistoryWrites(CUE_SAVE_ENDPOINTS)
+        const writes = trackHistoryWrites(timelineRef.current != null ? TIMELINE_SAVE_ENDPOINTS : CUE_SAVE_ENDPOINTS)
         try {
           const answer = built.send
             ? await built.send()

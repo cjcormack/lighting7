@@ -43,6 +43,11 @@ class HistoryEntry internal constructor(
     var lastAt: Long = at
         internal set
 
+    /** Made under [WriteOrigin.ownEntry]: no other request's writes merge into it. */
+    @Volatile
+    var alone: Boolean = false
+        internal set
+
     /** The door's or the route's name for the entry, when either gave one. */
     @Volatile
     var givenLabel: String? = null
@@ -87,6 +92,7 @@ class HistoryEntry internal constructor(
     ).also { copy ->
         copy.requestIds.addAll(requestIds)
         copy.lastAt = lastAt
+        copy.alone = alone
         copy.givenLabel = givenLabel
         copy.label = label
         copy.undone = undone

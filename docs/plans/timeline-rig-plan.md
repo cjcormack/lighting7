@@ -208,8 +208,10 @@ whose `requestIds` holds that id, and the toast's *Undo* sends `POST …/history
 entry's id (`e-…`). History merges one source's writes to the same records within 1.5 s, which
 would put two gestures in one entry, so session 5 makes each `timeline/edit` request its own
 entry on the desk. ⌘Z is no longer claimed by the Timeline and falls to the desk's.
-`restore` stays an op of the route, with no client caller. A held cue's *Edited since GO* after an
-entry undo is checked in session 5 and recorded here.
+`restore` stays an op of the route, with no client caller. **Checked in session 5:** an entry undo
+that moves a held cue's stage content marks it *Edited since GO*, as any cue write does
+(`KindEffects`), and never clears the mark, so an edit made and undone while its cue is held leaves
+the cue edited until *Update stage* or its next GO (`CueStackTimelineHistoryTest`).
 
 ## 4. UX
 
@@ -241,9 +243,9 @@ session N — title*. Never merge a later session's PR before an earlier one.
 |---|---|---|---|---|---|
 | 1 | Edit in programmer stays put | merged | `claude/sharp-mayer-z7ligg` | [#470](https://github.com/cjcormack/lighting7/pull/470) | `8e834e9` |
 | 2 | Rig columns, read-only | merged | `claude/trusting-tesla-c2obg1` | [#472](https://github.com/cjcormack/lighting7/pull/472) | `a45336f` |
-| 3 | Copying a state | in review | `claude/serene-fermi-4ywh3b` | [#474](https://github.com/cjcormack/lighting7/pull/474) | `422a7a8` |
-| 4 | Editing a state, and copy for every cell | in review | `claude/modest-hawking-4m4qvz` | | |
-| 5 | The review items and one Undo | planned | | | |
+| 3 | Copying a state | merged | `claude/serene-fermi-4ywh3b` | [#474](https://github.com/cjcormack/lighting7/pull/474) | `422a7a8` |
+| 4 | Editing a state, and copy for every cell | merged | `claude/modest-hawking-4m4qvz` | [#477](https://github.com/cjcormack/lighting7/pull/477) | `7cb33ea` |
+| 5 | The review items and one Undo | in review | `claude/practical-planck-geu2pj` | | |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
@@ -399,6 +401,28 @@ the next; whoever merges the last fills its own.
 - **Docs:** `frontend/CLAUDE.md` §"The Timeline", `docs/undo-engineering.md`,
   `docs/cue-stacks-engineering.md`. Add §8's follow-ups.
 - **Checks:** `npm run check:quick`; `./gradlew test --tests` for `history` and `routes`.
+- **As built:** the desk's half is `WriteOrigin.ownEntry`, set by the route's `historyOwnEntry()`, and
+  `HistoryEntry.alone`: D8's merge folds such a request into no entry and nothing later into its
+  entry, so a cue PATCH from the same account within 1.5 s makes an entry of its own too. The client
+  reads each answer's `X-History-Entry` in the mutation's `transformResponse` rather than through
+  `trackHistoryWrites`, which collects every answer to an endpoint in a window and would hand two
+  gestures in flight each other's id; the toast's *Undo* is `entryUndoAction` on it, and the rig
+  popover's grid store tracks `editCueStackTimeline` too, so its own toast's Undo names the request.
+  The context menu carries the bar's verbs from one list (`timelineVerbItems`), the cell's own
+  (*Edit…*, *Run…*, *Break run*, *Join run*) and *Edit in programmer* (`useTimelineEditInProgrammer`,
+  shared with the rig popover); the rest of the cue action set stays on the bar, since *Blind edit*
+  waits on the desk in the component that pressed it and a menu closing would unmount it. An FX added
+  by *+ Column* is a per-window column on its type and target, `fx-extra:<type>:<target>`, whose cells
+  open the FX picker; it goes once the stack has that FX on that target on any attribute, since the
+  picker chooses the attribute, and when the picker starts another FX there, which lands in a column
+  of its own. A scenery column with nothing to copy is one the stack only tracks; *On* there opens
+  the scenery popover. *Hide* is per window and per stack (`timeline.filters.hiddenColumns`, keyed by
+  stack id, since a Look's column id is the same in every stack; scenery through `hiddenScenery`),
+  brought back by Row B's *n hidden · Show*. *Wide* is 132 px for every kind.
+  The undo and redo "after a reload, and from another window" are the History's own once each request
+  is an entry; the route test undoes and redoes by entry. `frontend/CLAUDE.md` has no §"The Timeline"
+  (the views' design moved to `frontend/docs/ui-*.md`), so the Timeline's docs went to
+  `frontend/docs/ui-show.md`.
 
 ## 6. Migration
 
