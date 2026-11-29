@@ -8,6 +8,7 @@ import org.jetbrains.exposed.v1.core.dao.id.IntIdTable
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.select
 import uk.me.cormack.lighting7.fixture.FixtureTypeRegistry
+import uk.me.cormack.lighting7.models.DaoCueStackRigColumns
 import uk.me.cormack.lighting7.models.DaoFixtureGroup
 import uk.me.cormack.lighting7.models.DaoFixtureGroupMembers
 import uk.me.cormack.lighting7.models.DaoFixtureGroups
@@ -193,8 +194,10 @@ object ShowHides {
         val target = kind.table()
         // The show's own rows that link to it by id, through the registry every link is in (P3). A
         // show group's membership of a patch is not one: the rig filters it out while it is hidden.
+        // Nor is a Timeline rig column, which stays and draws no cells (timeline-rig plan P7).
         for (link in VenueLinks.ALL) {
-            if (link.target != target || (link.table == DaoFixtureGroupMembers && link.column.name == DaoFixtureGroupMembers.fixturePatch.name)) continue
+            if (link.target != target || link.table == DaoCueStackRigColumns) continue
+            if (link.table == DaoFixtureGroupMembers && link.column.name == DaoFixtureGroupMembers.fixturePatch.name) continue
             val count = link.table.select(link.table.id)
                 .where { link.owner.ownedBy(project.id) and (link.column eq EntityID(row.id, target)) }
                 .count()

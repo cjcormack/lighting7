@@ -37,6 +37,7 @@ import uk.me.cormack.lighting7.state.State
 internal fun Route.routeApiRestProjectCueStacks(state: State) {
     routeApiRestCueStackTimeline(state)
     routeApiRestCueStackTimelineEdit(state)
+    routeApiRestCueStackTimelineRig(state)
     routeApiRestCueStackMoveInDark(state)
 
     // GET /{projectId}/cue-stacks - List stacks + separators in show order, with cues + active cue info
@@ -1292,6 +1293,7 @@ internal fun deleteCueStackRows(
         entry.delete()
     }
     deleteStackScenery(stack.id)
+    deleteStackRigColumns(stack.id)
     val buskPageIds = deleteBuskPadsReferencing(cueStackId = stack.id.value)
     stack.delete()
 

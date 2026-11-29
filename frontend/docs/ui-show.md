@@ -1062,6 +1062,30 @@ Timeline draws as the Table (`effectiveStackView`), the stored choice kept for w
     lock is not the operator's; the selection and filters still work and no handle is drawn.
   `StackTimeline.editing.test.tsx` asserts one request per gesture and the locked refusals,
   `edits.test.ts` the op lists, `useSheet.test.ts` the two kit options.
+- **Rig columns** (lighting7 timeline-rig plan D4–D10, session 2; read-only until session 3) are a
+  fifth kind, after Scenery, under a *Rig* band and chip: a fixture or group each, **stored on the
+  stack** in the operator's order (`useCueStackRigColumnsQuery`, written whole by
+  `useSetCueStackRigColumnsMutation`), not derived and not in the window's column order. Each cell is
+  the state that cue lands the target in, as `GET …/timeline/rig` answers it
+  (`useCueStackTimelineRigQuery`, riding the timeline's tags and the rig's): the browser draws it and
+  works none of it out (P3). `lib/stackTimeline/rig.ts` turns the read into columns (`rigColumns`, each
+  reaching its target and heads for *Selection only*, every family so the family segment keeps it),
+  faces (`rigFace`: every family under *All*, one under a family, the FX marks under *All* only) and
+  joins (`rigRuns`: a cell equal by the desk's signature to the cue above joins its bar, one that
+  differs from a filled cell above carries ◆, markers passed over), and a header change into the whole
+  list a write sends (`addRigColumns`, `removeRigColumn`, `moveRigColumn`, `setRigShowHeads`). A cell
+  draws its colour with the level as its fill, the level as a percentage (a range where heads differ,
+  a striped swatch where their colours do), then **P**, **B** and **∿** for position, beam and FX;
+  **solid** where the cue holds rows for exactly the target, **outlined** where its state arrives
+  from a Look, a palette or its group, **—** where it is dark. Its title names each family's value and
+  source. A multi-head fixture's header carries ▸, which opens it to a narrow cell per head (stored
+  as `showHeads`); the header's ‹ › move and × remove it, each one write, locked asking to unlock.
+  *+ Column* lists the rig's fixtures and groups beside the Looks and palettes, and **+ Selection**
+  adds the desk selection's fixtures and groups (a cell as its fixture), those already columns left
+  out. The list draws first and the read's heads join once it agrees with the list. Off the running
+  show the columns are headers whose second line says *not the running show*, and a column on a venue
+  record the show hides says *hidden in this show*; neither draws cells. A rig cell selects as any
+  does and turns the pane to the cue's Values tab; none of the edit verbs act on it.
 
 #### The Show position
 

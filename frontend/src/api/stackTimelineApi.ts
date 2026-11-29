@@ -146,3 +146,96 @@ export interface TimelineEditResponse {
   /** The live cues marked edited since GO. */
   edited: number[]
 }
+
+/**
+ * A stack's stored Timeline rig column (lighting7 timeline-rig plan §3.1), as
+ * `GET/PUT …/cue-stacks/{sid}/timeline/rig-columns` answers it: a fixture or a group, in the
+ * operator's order.
+ */
+export interface TimelineRigColumnRef {
+  id: string
+  targetType: 'fixture' | 'group'
+  /** A fixture's key or a group's name. */
+  targetKey: string
+  name: string
+  showHeads: boolean
+  /** The show hides the venue record it names: kept, drawing no cells. */
+  hidden: boolean
+}
+
+export interface TimelineRigColumns {
+  stackId: number
+  columns: TimelineRigColumnRef[]
+}
+
+/** One column of a write: `id` for a stored column, none for a new one. */
+export interface TimelineRigColumnWrite {
+  id?: string
+  targetType: 'fixture' | 'group'
+  targetKey: string
+  showHeads: boolean
+}
+
+/**
+ * `GET …/cue-stacks/{sid}/timeline/rig` (§3.2): each stored column's target and heads, and per cue
+ * entry the state each cue lands each target in, cooked by the desk for that cue alone (P3).
+ */
+export interface TimelineRig {
+  stackId: number
+  /** False off the current project: the columns draw as headers, and no cue has a cell. */
+  rigLoaded: boolean
+  columns: TimelineRigColumn[]
+  /** Every cue entry in list order, markers left out. */
+  entries: TimelineRigEntry[]
+}
+
+export interface TimelineRigColumn extends TimelineRigColumnRef {
+  typeKey?: string | null
+  typeName?: string | null
+  /** A multi-head fixture's cells, a single-head fixture itself, a group's members in the show's order. */
+  heads: { key: string; name: string; typeKey?: string | null; typeName?: string | null }[]
+}
+
+export interface TimelineRigEntry {
+  entryId: number
+  cueId: number
+  /** A column the cue lands nothing on and no FX reaches is absent. */
+  cells: TimelineRigCell[]
+}
+
+export type TimelineRigFamilyName = 'INTENSITY' | 'COLOUR' | 'POSITION' | 'BEAM'
+
+export interface TimelineRigCell {
+  columnId: string
+  /** The cue holds a row for exactly this target: a solid cell (D7). */
+  own: boolean
+  uniform: boolean
+  /** A level is set and every head's is 0. */
+  dark: boolean
+  /** Equal to the cell above's exactly when the two land the same state (D8). */
+  signature: string
+  families: TimelineRigFamily[]
+  /** Each FX reaching a head; `settings` as an FX column's, which the signature folds in, so a speed change is a ◆. */
+  fx: { fxType: string; attribute: string | null; exact: boolean; via?: string | null; settings: Record<string, unknown> }[]
+  /** With `showHeads`, one per head, in the column's head order. */
+  heads: { key: string; level: number | null; colour: string | null; dark: boolean; signature: string }[]
+}
+
+export interface TimelineRigFamily {
+  family: TimelineRigFamilyName
+  signature: string
+  uniform: boolean
+  own: boolean
+  /** `OWN`, `GROUP` (another group's row), `MEMBER` (a member's own row), `LOOK` or `PALETTE`, named. */
+  source: { kind: 'OWN' | 'GROUP' | 'MEMBER' | 'LOOK' | 'PALETTE'; name?: string | null }
+  /** The palette every value of it is a `pal:` reference to. */
+  reference?: string | null
+  /** Intensity: the lowest head's level, 0–255, and the highest where they differ. */
+  level?: number | null
+  levelMax?: number | null
+  /** Colour: each distinct head colour, `#rrggbb`. */
+  colours: string[]
+  /** A wheel slot's name, a position's palette name or `set`, the beam attributes set. */
+  label?: string | null
+  attributes: string[]
+}

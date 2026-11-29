@@ -23,6 +23,7 @@ import uk.me.cormack.lighting7.fixture.lantern.focus
 import uk.me.cormack.lighting7.fixture.locate.storedLocate
 import uk.me.cormack.lighting7.fixture.media.fittedMedia
 import uk.me.cormack.lighting7.models.DaoBuskRigTiles
+import uk.me.cormack.lighting7.models.DaoCueStackRigColumns
 import uk.me.cormack.lighting7.models.DaoCueEvents
 import uk.me.cormack.lighting7.models.DaoCueScenery
 import uk.me.cormack.lighting7.models.DaoCueStackScenery
@@ -426,7 +427,7 @@ class VenueDetach(private val state: State) {
                 DaoFixturePatchPlacements.update({ DaoFixturePatchPlacements.id inList ids }) { it[DaoFixturePatchPlacements.rigging] = null }
                 dropped += UpdateItemDto("LINK", "${rowIds.size} placement${if (rowIds.size == 1) "" else "s"}", "hung on a rigging this show hides: off it")
             }
-            DaoFixtureGroupMembers, DaoBuskRigTiles, DaoCueEvents, DaoCueScenery, DaoCueStackScenery, DaoLookScenery -> {
+            DaoFixtureGroupMembers, DaoBuskRigTiles, DaoCueStackRigColumns, DaoCueEvents, DaoCueScenery, DaoCueStackScenery, DaoLookScenery -> {
                 link.table.deleteWhere { link.table.id inList ids }
                 dropped += UpdateItemDto("LINK", link.name, "${rowIds.size} row${if (rowIds.size == 1) "" else "s"} naming a record this show hides")
             }

@@ -270,7 +270,7 @@ their embedded child arrays by `(sortOrder, uuid)` so the canonical output is de
 ## Format versioning
 
 `formatVersion.json` at repo root carries `{ formatVersion, minReader }`.
-Current writer emits `formatVersion = 58`, `minReader = 58`. Rules for future
+Current writer emits `formatVersion = 59`, `minReader = 59`. Rules for future
 phases:
 
 * New optional field → no version bump (`ignoreUnknownKeys = true`).
@@ -457,6 +457,20 @@ and an explicit list now write distinct orders (one whose orders do not rise is 
 position); a tie survives only in a home written before, and in its copies and imports. A desk plays
 such a tie in id order, but an export lists it by uuid, so a clone or an import of a tied home may
 play it the other way round.
+
+### Version 59 — Timeline rig columns
+
+Timeline-rig plan §3.1 (D5, D9, P7): a stack's Timeline may carry **rig columns**, a fixture or group
+each, in the operator's order. They travel embedded in the stack's record as `CueStackJson.rigColumns`,
+an ordered list of `{uuid, patchUuid | groupUuid, showHeads}` (`CueStackRigColumnJson`, `showHeads`
+omitted at false); list order is the column order, so no `sortOrder` is written. The column's own `uuid`
+keeps it the same column through History, an import and a clone, and its target is a uuid like every
+other reference, so a clone re-points it. A column whose patch or group the archive (or, for a show on a
+venue, the pinned version) lacks reads as absent, with a warning: a column is an enrichment, never a
+reason to refuse its stack. `SUPPORTED_FORMAT_VERSION = 59`; `MIN_SUPPORTED_FORMAT_VERSION` **stays 5**,
+since an older archive's stacks have none, and **`minReader` moves to 59**: a v58 desk would drop the
+columns and write its stacks back without them. `RichProjectFixture`'s stack has two columns, one with
+`showHeads`.
 
 ### Version 58 — Bookmarks
 

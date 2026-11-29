@@ -2,18 +2,34 @@ import type { CueTarget } from '@/api/cuesApi'
 import type { SceneryState } from '@/api/sceneryApi'
 import type { TimelineFx, TimelineLayer } from '@/api/stackTimelineApi'
 
-/** The four column groups, in the order the grid draws them (C7). */
-export type TimelineKind = 'look' | 'palette' | 'fx' | 'scenery'
+/** The five column groups, in the order the grid draws them (C7; rig, timeline-rig plan D4). */
+export type TimelineKind = 'look' | 'palette' | 'fx' | 'scenery' | 'rig'
 
-export const TIMELINE_KINDS: readonly TimelineKind[] = ['look', 'palette', 'fx', 'scenery']
+export const TIMELINE_KINDS: readonly TimelineKind[] = ['look', 'palette', 'fx', 'scenery', 'rig']
+
+/**
+ * A rig column's stored target (timeline-rig plan §3.1): a fixture or a group, stored on the stack in
+ * the operator's order rather than derived, with the heads the desk answered for it.
+ */
+export interface TimelineRigTarget {
+  /** The stored column's id, what a write names. */
+  columnId: string
+  target: CueTarget
+  showHeads: boolean
+  /** The show hides the venue record it names: it draws no cells. */
+  hidden: boolean
+  typeName: string | null
+  /** A multi-head fixture's cells, a single-head fixture itself, a group's members. */
+  heads: { key: string; name: string }[]
+}
 
 /**
  * One column (stack-timeline plan §3.2): a Look or a palette on one target — or on none, its own
- * fixtures — an effect by type, property and target, or a scenery element. Nothing stores it; it is
- * derived from the stored rows down the stack.
+ * fixtures — an effect by type, property and target, or a scenery element, each derived from the
+ * stored rows down the stack; or a fixture or group the stack stores as a rig column.
  */
 export interface TimelineColumn {
-  /** `look:12:fixture:hex-1`, `palette:3:*`, `effect:Pulse:dimmer:group:wash`, `scenery:<uuid>`. */
+  /** `look:12:fixture:hex-1`, `palette:3:*`, `effect:Pulse:dimmer:group:wash`, `scenery:<uuid>`, `rig:<uuid>`. */
   id: string
   kind: TimelineKind
   /** The record's name — the Look's, the palette's, the effect's, the element's. */
@@ -30,6 +46,7 @@ export interface TimelineColumn {
   target: CueTarget | null
   effect?: { fxType: string; attribute: string | null; targetType: string; targetKey: string }
   elementUuid?: string
+  rig?: TimelineRigTarget
 }
 
 /** A filled layer cell's marks — each a non-default setting of its layer. */

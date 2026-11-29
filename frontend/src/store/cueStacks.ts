@@ -27,9 +27,14 @@ import type {
   DeleteCueStackResponse,
   StackMoveInDarkPlan,
 } from '../api/cueStacksApi'
-import type { StackTimeline, TimelineEditOp, TimelineEditResponse } from '../api/stackTimelineApi'
+import type { StackTimeline, TimelineEditOp, TimelineEditResponse, TimelineRig, TimelineRigColumns, TimelineRigColumnWrite } from '../api/stackTimelineApi'
+import { PENDING_RIG_COLUMN } from '../lib/stackTimeline/rig'
 export type { CueStack, CueStackCueEntry } from '../api/cueStacksApi'
 export type { CueType, StackType } from '../api/cueStacksApi'
+
+/** Each stack's latest rig column write: only its answer lands in the cache, not an earlier one's. */
+const rigColumnWrites = new Map<number, number>()
+let pendingRigColumns = 0
 
 // Subscribe to WebSocket cue stack list changes - invalidate all cue stack caches
 lightingApi.cueStacks.subscribe(function () {
@@ -67,6 +72,87 @@ export const cueStacksApi = restApi.injectEndpoints({
         { type: 'PaletteList', id: projectId },
         'PaletteList',
         'StageElement',
+        'Fixture',
+        'GroupList',
+        'Patch',
+      ],
+    }),
+
+    /**
+     * A stack's stored Timeline rig columns (lighting7 timeline-rig plan §3.1). A write announces
+     * `cueStackListChanged`; a patch or group delete sweeps a column, so the rig's lists refetch it.
+     */
+    cueStackRigColumns: build.query<TimelineRigColumns, { projectId: number; stackId: number }>({
+      query: ({ projectId, stackId }) => `projects/${projectId}/cue-stacks/${stackId}/timeline/rig-columns`,
+      providesTags: (_result, _error, { projectId }) => [
+        { type: 'CueStackList', id: projectId },
+        'CueStackList',
+        'Fixture',
+        'GroupList',
+        'Patch',
+      ],
+    }),
+
+    /**
+     * The whole list, in order (§3.1): a column without an id is new. The list lands in the cache at
+     * once, a new column under a pending id, so the next gesture builds on it rather than on the list
+     * before this one; the answer replaces it, and a refusal takes it back.
+     */
+    setCueStackRigColumns: build.mutation<TimelineRigColumns, { projectId: number; stackId: number; columns: TimelineRigColumnWrite[] }>({
+      query: ({ projectId, stackId, columns }) => ({
+        url: `projects/${projectId}/cue-stacks/${stackId}/timeline/rig-columns`,
+        method: 'PUT',
+        body: { columns },
+      }),
+      async onQueryStarted({ projectId, stackId, columns }, { dispatch, queryFulfilled }) {
+        const write = (rigColumnWrites.get(stackId) ?? 0) + 1
+        rigColumnWrites.set(stackId, write)
+        const patch = dispatch(
+          cueStacksApi.util.updateQueryData('cueStackRigColumns', { projectId, stackId }, (draft) => {
+            const byId = new Map(draft.columns.map((c) => [c.id, c]))
+            draft.columns = columns.map((c) => {
+              const was = c.id == null ? undefined : byId.get(c.id)
+              return {
+                id: c.id ?? `${PENDING_RIG_COLUMN}${++pendingRigColumns}`,
+                targetType: c.targetType,
+                targetKey: c.targetKey,
+                name: was?.name ?? c.targetKey,
+                showHeads: c.showHeads,
+                hidden: was?.hidden ?? false,
+              }
+            })
+          }),
+        )
+        try {
+          const { data } = await queryFulfilled
+          if (rigColumnWrites.get(stackId) === write) {
+            dispatch(cueStacksApi.util.updateQueryData('cueStackRigColumns', { projectId, stackId }, () => data))
+          }
+        } catch {
+          patch.undo()
+        }
+      },
+      invalidatesTags: (_result, error, { projectId }) => (error ? [] : [{ type: 'CueStackList', id: projectId }]),
+    }),
+
+    /**
+     * Each rig column's cell in each cue, cooked by the desk (§3.2). It rides what the timeline
+     * rides, since a cue's rows, its layers' records and the rig all move a cell.
+     */
+    cueStackTimelineRig: build.query<TimelineRig, { projectId: number; stackId: number }>({
+      query: ({ projectId, stackId }) => `projects/${projectId}/cue-stacks/${stackId}/timeline/rig`,
+      providesTags: (result, _error, { projectId, stackId }) => [
+        { type: 'CueStackTimeline', id: stackId },
+        'CueStackTimeline',
+        { type: 'CueStackList', id: projectId },
+        'CueStackList',
+        { type: 'CueList', id: projectId },
+        'CueList',
+        ...(result?.entries ?? []).map((e) => ({ type: 'Cue' as const, id: e.cueId })),
+        { type: 'LookList', id: projectId },
+        'LookList',
+        { type: 'PaletteList', id: projectId },
+        'PaletteList',
         'Fixture',
         'GroupList',
         'Patch',
@@ -787,6 +873,9 @@ export const {
   useDeleteMarkerEntryMutation,
   usePreviewCueLookQuery,
   useCueStackTimelineQuery,
+  useCueStackRigColumnsQuery,
+  useSetCueStackRigColumnsMutation,
+  useCueStackTimelineRigQuery,
   useCueStackMoveInDarkQuery,
   useEditCueStackTimelineMutation,
   usePreviewLooseCueQuery,

@@ -169,7 +169,6 @@ is nothing to pick up, and the reasoning is there so the idea isn't re-litigated
 | [`FU-UPDATE-STAGE-TIMED`](#fu-update-stage-timed) | Trigger | Cues | an operator edits a live cue's timed FX or timed layer and expects *Update stage* to send it |
 | [`FU-UPDATE-STAGE-EFFECT-RAMP`](#fu-update-stage-effect-ramp) | Trigger | Cues | an operator sees the base under a running FX jump on *Update stage* rather than fade |
 | [`FU-SCALER-FLUSH-ON-STOP`](#fu-scaler-flush-on-stop) | Trigger | State | a grand-master level or blackout moved just before the desk stopped comes back as it was before |
-| [`FU-TIMELINE-VALUES`](#fu-timeline-values) | Trigger | Cues | the Timeline is used to find where a hand-set value changes |
 | [`FU-TIMELINE-MCP`](#fu-timeline-mcp) | Trigger | AI | an operator asks Claude to make an FX continue across cues |
 | [`FU-LICENCE-TEXTS`](#fu-licence-texts) | Ready | Dist | — |
 | [`FU-LICENCE-POM-DRIFT`](#fu-licence-pom-drift) | Ready | Dist | — |
@@ -3322,20 +3321,6 @@ FX's first tick. A row's own fade has the same limit. **Trigger**: an operator s
 a running FX jump on *Update stage* where they expected it to fade. **Then**: a per-cue ramp in
 the resolver — the base value interpolated where the tick reads it — rather than a transmit-time fade.
 
-### `FU-TIMELINE-VALUES`
-
-**The Timeline shows a cue's layers, FX and scenery, not its own values** · Trigger ·
-Stack-timeline plan session 3, 2026-10-21
-
-A stack's Timeline (`components/runner/StackTimeline.tsx`, `lib/stackTimeline/`) draws a column per
-Look, palette, FX and scenery element its cues apply; a cue's own rows — the values Record or the
-Values grid set on a fixture — are not columns (plan D10, §8), so a level set by hand in Q4 and
-changed in Q9 cannot be followed down the stack the way a Look can. **Trigger**: the Timeline is used
-to find where a hand-set value changes. **Then**: a column per family of a cue's own rows (Intensity,
-Colour, Position, Beam), filled where the cue holds a row of that family, each cell naming its
-fixtures; the read gains each cue's own rows' families and heads beside `layers`, and the family and
-*Selection only* filters apply to them as to the rest.
-
 ### `FU-TIMELINE-MCP`
 
 **Claude cannot read a stack's Timeline or write an FX run** · Trigger · Stack-timeline plan
@@ -3401,6 +3386,9 @@ file's git history; durable mechanism notes belong in `docs/*-engineering.md`.
 
 ### 2026-11
 
+- `FU-TIMELINE-VALUES` — rig columns answer it per fixture and group: a column per target, each cue's
+  cell the state it lands there, its source named and equal neighbours joined (timeline-rig plan
+  session 2).
 - `FU-FX-STEPS-COLOUR-WHEEL` — a colour chase that steps (Colour Cycle, Palette Steps) lands each step on a
   colour-wheel head's nearest slot, against its fitted media (wheel-colour-chase plan session 1).
 - `FU-MIDI-SHOW-GUARD` — every surface input runs inside `SurfaceDispatch.guarded`, which turns a throw

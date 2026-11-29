@@ -33,6 +33,8 @@ val ALL_TABLES: List<Table> = listOf(
     DaoCueEvents,
     // After the groups and patches their tiles reference.
     DaoBuskRigRows, DaoBuskRigTiles,
+    // After the stacks, groups and patches a Timeline rig column names.
+    DaoCueStackRigColumns,
     DaoParkedChannels, DaoFxDefinitions,
     DaoPromptBooks, DaoPromptBookAnchors, DaoPromptBookAnnotations, DaoPromptBookBookmarks,
     DaoControlSurfaceBindings,

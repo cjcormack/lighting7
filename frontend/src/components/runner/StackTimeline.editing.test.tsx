@@ -28,6 +28,9 @@ vi.mock('@/store/cueStacks', () => ({
   useCueStackTimelineQuery: () => ({ data: TIMELINE }),
   useCueStackMoveInDarkQuery: () => ({ data: undefined }),
   useEditCueStackTimelineMutation: () => [edit, { isLoading: false }],
+  useCueStackTimelineRigQuery: () => ({ data: undefined }),
+  useCueStackRigColumnsQuery: () => ({ data: undefined }),
+  useSetCueStackRigColumnsMutation: () => [vi.fn()],
 }))
 vi.mock('@/store/fixtures', () => ({ useVisibleFixtureListQuery: () => ({ data: [{ key: 'hex-1', name: 'Hex 1' }] }) }))
 vi.mock('@/store/groups', () => ({ useGroupListQuery: () => ({ data: [] }) }))

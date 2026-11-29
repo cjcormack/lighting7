@@ -34,6 +34,9 @@ import uk.me.cormack.lighting7.scripts.ScriptType
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class FormatVersionJson(
+    // v59: a stack's Timeline rig columns (timeline-rig plan §3.1), `CueStackJson.rigColumns`. The
+    // writer and `minReader` move to **59**: a v58 reader would drop them and write the stacks back
+    // without them. See `docs/sync-engineering.md` §"Version 59 — Timeline rig columns".
     // v58: a new folder, `promptBookBookmarks/`, one `PromptBookBookmarkJson` per bookmark. The writer
     // and `minReader` move to **58**: a v57 reader would drop them on its next push. See
     // `docs/sync-engineering.md` §"Version 58 — Bookmarks".
@@ -413,9 +416,9 @@ data class FormatVersionJson(
     // the writer's version and never rejects a too-new repo. Forcing the value is what
     // makes a pre-v4 install actually refuse a v4 repo (and stop it wiping the PDFs).
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
-    val formatVersion: Int = 58,
+    val formatVersion: Int = 59,
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
-    val minReader: Int = 58,
+    val minReader: Int = 59,
 )
 
 /**
@@ -1058,6 +1061,21 @@ data class CueStackJson(
     val releaseTimeMs: Long = 2000,
     /** v51: *Over the show* (D7), `ADDS | REPLACES`; a stack without it adds. */
     val overShow: String = "ADDS",
+    /** v59: the Timeline's rig columns (timeline-rig plan §3.1), in the operator's order. */
+    val rigColumns: List<CueStackRigColumnJson> = emptyList(),
+)
+
+/**
+ * One Timeline rig column, embedded in its stack's record in order: exactly one of [patchUuid] and
+ * [groupUuid], naming a `fixturePatches/` or `fixtureGroups/` record (the venue's, for a show on one).
+ * Its own [uuid] keeps it the same column through History and an import.
+ */
+@Serializable
+data class CueStackRigColumnJson(
+    val uuid: String,
+    val patchUuid: String? = null,
+    val groupUuid: String? = null,
+    val showHeads: Boolean = false,
 )
 
 /**

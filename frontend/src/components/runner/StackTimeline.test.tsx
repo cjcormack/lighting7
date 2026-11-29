@@ -3,7 +3,14 @@ import { cueRow, markerRow } from '@/test/cueEntries'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CueStack, StackMoveInDarkPlan } from '@/api/cueStacksApi'
-import type { StackTimeline as StackTimelineData, TimelineEntry, TimelineLayer } from '@/api/stackTimelineApi'
+import type {
+  StackTimeline as StackTimelineData,
+  TimelineEntry,
+  TimelineLayer,
+  TimelineRig,
+  TimelineRigCell,
+  TimelineRigColumns,
+} from '@/api/stackTimelineApi'
 
 /**
  * The Timeline's grid (stack-timeline plan §4.2): a column per record and target under its kind's
@@ -13,10 +20,16 @@ import type { StackTimeline as StackTimelineData, TimelineEntry, TimelineLayer }
 let TIMELINE: StackTimelineData | undefined
 const edit = vi.fn()
 let DARK_PLAN: StackMoveInDarkPlan | undefined
+let RIG: TimelineRig | undefined
+let RIG_COLUMNS: TimelineRigColumns | undefined
+const setRig = vi.fn()
 vi.mock('@/store/cueStacks', () => ({
   useCueStackTimelineQuery: () => ({ data: TIMELINE }),
   useCueStackMoveInDarkQuery: () => ({ data: DARK_PLAN }),
   useEditCueStackTimelineMutation: () => [edit, { isLoading: false }],
+  useCueStackTimelineRigQuery: () => ({ data: RIG }),
+  useCueStackRigColumnsQuery: () => ({ data: RIG_COLUMNS }),
+  useSetCueStackRigColumnsMutation: () => [setRig],
 }))
 vi.mock('@/store/looks', () => ({ useLookListQuery: () => ({ data: [] }) }))
 vi.mock('@/store/speedMasters', () => ({ useSpeedMasterListQuery: () => ({ data: [] }) }))
@@ -121,6 +134,10 @@ function entry(entryId: number, over: Partial<TimelineEntry> = {}): TimelineEntr
 
 beforeEach(() => {
   edit.mockReset()
+  setRig.mockReset()
+  setRig.mockReturnValue({ unwrap: () => Promise.resolve() })
+  RIG = undefined
+  RIG_COLUMNS = undefined
   DARK_PLAN = undefined
   cueActions.last = undefined
   timelineFiltersStore.reset()
@@ -329,7 +346,7 @@ describe('StackTimeline', () => {
     // Lavender on Hex 1 reaches no selected head; scenery is no head's and stays.
     expect(cell(101, PALETTE)).toBeNull()
     expect(cell(101, SCENERY)).not.toBeNull()
-    act(() => timelineFiltersStore.set({ kinds: ['palette'], family: null, selectionOnly: false, hiddenScenery: [] }))
+    act(() => timelineFiltersStore.set({ version: 2, kinds: ['palette'], family: null, selectionOnly: false, hiddenScenery: [] }))
     expect(cell(101, PALETTE)).not.toBeNull()
     expect(cell(101, SCENERY)).toBeNull()
   })
@@ -532,5 +549,179 @@ describe('StackTimeline — the editor pane toggle', () => {
     fireEvent.click(document.querySelector('[data-timeline-dark="101"] button')!)
     expect(cuePaneOpenStore.getSnapshot()).toBe(true)
     expect(pane()?.querySelector('[data-cue-editor]')?.getAttribute('data-section')).toBe('moveInDark')
+  })
+})
+
+/** A rig cell: Intensity at [level] and a colour, its own unless [from] names a Look. */
+function rigCell(columnId: string, signature: string, level: number, over: Partial<TimelineRigCell> = {}, from?: string): TimelineRigCell {
+  return {
+    columnId,
+    own: from == null,
+    uniform: true,
+    dark: level === 0,
+    signature,
+    families: [
+      {
+        family: 'INTENSITY',
+        signature: `I${signature}`,
+        uniform: true,
+        own: from == null,
+        source: from == null ? { kind: 'OWN' } : { kind: 'LOOK', name: from },
+        level,
+        colours: [],
+        attributes: ['dimmer'],
+      },
+      {
+        family: 'COLOUR',
+        signature: 'C',
+        uniform: true,
+        own: from == null,
+        source: from == null ? { kind: 'OWN' } : { kind: 'LOOK', name: from },
+        colours: ['#ff0000'],
+        attributes: ['rgbColour'],
+      },
+    ],
+    fx: [],
+    heads: [],
+    ...over,
+  }
+}
+
+const RIG_REFS: TimelineRigColumns = {
+  stackId: 10,
+  columns: [
+    { id: 'c1', targetType: 'fixture', targetKey: 'hex-1', name: 'Hex 1', showHeads: false, hidden: false },
+    { id: 'c2', targetType: 'group', targetKey: 'wash', name: 'wash', showHeads: false, hidden: false },
+    { id: 'c3', targetType: 'fixture', targetKey: 'bar', name: 'Bar', showHeads: true, hidden: false },
+  ],
+}
+
+function rigRead(rigLoaded = true): TimelineRig {
+  return {
+    stackId: 10,
+    rigLoaded,
+    columns: [
+      { ...RIG_REFS.columns[0], typeName: 'Hex', heads: [{ key: 'hex-1', name: 'Hex 1' }] },
+      { ...RIG_REFS.columns[1], heads: [{ key: 'hex-1', name: 'Hex 1' }, { key: 'hex-2', name: 'Hex 2' }] },
+      { ...RIG_REFS.columns[2], typeName: 'Bar', heads: [{ key: 'bar.1', name: 'Bar 1' }, { key: 'bar.2', name: 'Bar 2' }] },
+    ],
+    entries: rigLoaded
+      ? [
+          {
+            entryId: 101,
+            cueId: 1,
+            cells: [
+              rigCell('c1', 'A', 204),
+              rigCell('c2', 'G', 255, {}, 'Warm'),
+              rigCell('c3', 'H', 255, {
+                heads: [
+                  { key: 'bar.1', level: 255, colour: '#ff0000', dark: false, signature: 'h1' },
+                  { key: 'bar.2', level: 0, colour: null, dark: true, signature: 'h2' },
+                ],
+              }),
+            ],
+          },
+          { entryId: 102, cueId: 2, cells: [rigCell('c1', 'A', 204)] },
+          { entryId: 103, cueId: 3, cells: [rigCell('c1', 'B', 0)] },
+        ]
+      : [101, 102, 103].map((entryId) => ({ entryId, cueId: entryId - 100, cells: [] })),
+  }
+}
+
+const HEX = 'rig:c1'
+const WASH = 'rig:c2'
+const BAR = 'rig:c3'
+
+describe('StackTimeline rig columns', () => {
+  beforeEach(() => {
+    RIG_COLUMNS = RIG_REFS
+    RIG = rigRead()
+  })
+
+  it('draws each stored column after Scenery, its cell the state each cue lands, joined to an equal neighbour', () => {
+    render(<StackTimeline stack={STACK} projectId={1} activeEntryId={null} />)
+    expect([...document.querySelectorAll('[data-header-band]')].map((b) => b.textContent)).toEqual(['Palettes · 1', 'Scenery · 1', 'Rig · 3'])
+    // Q1's own: solid, the level as a percentage; the group's from a Look: outlined.
+    expect(cell(101, HEX).querySelector('[data-timeline-cell]')?.getAttribute('data-timeline-cell')).toBe('own')
+    expect(cell(101, HEX).textContent).toContain('80%')
+    expect(cell(101, WASH).querySelector('[data-timeline-cell]')?.getAttribute('data-timeline-cell')).toBe('arrives')
+    // Q2 equals Q1, so it joins without a ◆; Q3 differs across the marker, and is dark.
+    expect(cell(102, HEX).querySelector('[data-changed]')).toBeNull()
+    expect(cell(103, HEX).querySelector('[data-changed]')).not.toBeNull()
+    expect(cell(103, HEX).querySelector('[data-rig-dark]')).not.toBeNull()
+    // An opened multi-head fixture draws a cell per head; a cue that lands nothing is empty.
+    expect(cell(101, BAR).querySelectorAll('[data-rig-heads] [data-rig-swatch]')).toHaveLength(2)
+    expect(cell(102, WASH).querySelector('[data-timeline-cell]')?.getAttribute('data-timeline-cell')).toBe('empty')
+  })
+
+  it('narrows its cells to the family segment', () => {
+    timelineFiltersStore.set({ ...timelineFiltersStore.getSnapshot(), family: 'POSITION' })
+    render(<StackTimeline stack={STACK} projectId={1} activeEntryId={null} />)
+    expect(document.querySelector(`[data-column-header="${HEX}"]`)).not.toBeNull()
+    expect(cell(101, HEX).querySelector('[data-timeline-cell]')?.getAttribute('data-timeline-cell')).toBe('empty')
+  })
+
+  it('removes, reorders and opens a column by writing the whole stored list', () => {
+    render(<StackTimeline stack={STACK} projectId={1} activeEntryId={null} />)
+    fireEvent.click(screen.getByRole('button', { name: "Remove wash's column" }))
+    expect(setRig).toHaveBeenLastCalledWith({
+      projectId: 1,
+      stackId: 10,
+      columns: [
+        { id: 'c1', targetType: 'fixture', targetKey: 'hex-1', showHeads: false },
+        { id: 'c3', targetType: 'fixture', targetKey: 'bar', showHeads: true },
+      ],
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Move Hex 1 right' }))
+    expect(setRig.mock.lastCall?.[0].columns.map((c: { id: string }) => c.id)).toEqual(['c2', 'c1', 'c3'])
+    fireEvent.click(screen.getByRole('button', { name: "Close Bar's heads" }))
+    expect(setRig.mock.lastCall?.[0].columns[2]).toEqual({ id: 'c3', targetType: 'fixture', targetKey: 'bar', showHeads: false })
+  })
+
+  it('adds the desk selection’s fixtures and groups, a cell as its fixture, those already columns left out', () => {
+    DESK_SELECTION = [
+      { type: 'fixture', key: 'bar.2' },
+      { type: 'fixture', key: 'hex-1' },
+      { type: 'group', key: 'spots' },
+    ]
+    render(<StackTimeline stack={STACK} projectId={1} activeEntryId={null} />)
+    const add = document.querySelector('[data-timeline-add-selection]') as HTMLButtonElement
+    expect(add.disabled).toBe(false)
+    fireEvent.click(add)
+    expect(setRig.mock.lastCall?.[0].columns.slice(3)).toEqual([{ targetType: 'group', targetKey: 'spots', showHeads: false }])
+  })
+
+  it('writes nothing while the stored list is loading, though the read draws the headers', () => {
+    RIG_COLUMNS = undefined
+    DESK_SELECTION = [{ type: 'group', key: 'spots' }]
+    render(<StackTimeline stack={STACK} projectId={1} activeEntryId={null} />)
+    expect(document.querySelector(`[data-column-header="${WASH}"]`)).not.toBeNull()
+    expect(screen.queryByRole('button', { name: "Remove wash's column" })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Move Hex 1 right' })).toBeNull()
+    expect(screen.queryByRole('button', { name: "Close Bar's heads" })).toBeNull()
+    expect((document.querySelector('[data-timeline-add-selection]') as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(document.querySelector('[data-timeline-add-column]')!)
+    expect(screen.getByRole('textbox', { name: 'Find a Look or palette' })).toBeTruthy()
+    expect(setRig).not.toHaveBeenCalled()
+  })
+
+  it('moves a column past the next one shown, a filtered one between them staying put', () => {
+    const [hex, wash, bar] = RIG_REFS.columns
+    RIG_COLUMNS = { stackId: 10, columns: [wash, hex, bar] }
+    const read = rigRead()
+    RIG = { ...read, columns: [read.columns[1], read.columns[0], read.columns[2]] }
+    DESK_SELECTION = [{ type: 'fixture', key: 'hex-2' }, { type: 'fixture', key: 'bar' }]
+    timelineFiltersStore.set({ ...timelineFiltersStore.getSnapshot(), selectionOnly: true })
+    render(<StackTimeline stack={STACK} projectId={1} activeEntryId={null} />)
+    expect(document.querySelector(`[data-column-header="${HEX}"]`)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Move Bar left' }))
+    expect(setRig.mock.lastCall?.[0].columns.map((c: { id: string }) => c.id)).toEqual(['c3', 'c1', 'c2'])
+  })
+
+  it('draws the columns as headers, saying why, off the running show', () => {
+    RIG = rigRead(false)
+    render(<StackTimeline stack={STACK} projectId={1} activeEntryId={null} />)
+    expect(document.querySelector(`[data-column-header="${HEX}"]`)?.textContent).toContain('not the running show')
+    expect(cell(101, HEX).querySelector('[data-timeline-cell]')?.getAttribute('data-timeline-cell')).toBe('empty')
   })
 })

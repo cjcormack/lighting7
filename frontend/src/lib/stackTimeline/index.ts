@@ -1,6 +1,7 @@
 /**
  * A stack's Timeline, derived (lighting7 stack-timeline plan §3.7, P6): the read's stored rows in,
- * columns, cells, runs and the filtered list out. Pure; the per-window stores are `columnOrder.ts`.
+ * columns, cells, runs and the filtered list out; the rig read in, its columns, faces and joins out
+ * (`rig.ts`). Pure; the per-window stores are `columnOrder.ts`.
  */
 export * from './model'
 export { columns, applyColumnOrder, moveColumn, layerColumnId, fxColumnId, sceneryColumnId, recordColumnId, extraColumnId, withExtraColumns, type TimelineNames } from './columns'
@@ -30,3 +31,23 @@ export {
   type TimelineCueRef,
 } from './edits'
 export { breakRunVerb, fxCycleWords, fxRunAt, joinRunVerb, settingsChangeLabel, type FxRunCell, type FxRunVerb } from './fxRuns'
+export {
+  RIG_FAMILIES,
+  addRigColumns,
+  moveRigColumn,
+  removeRigColumn,
+  rigCells,
+  rigColumnId,
+  rigColumns,
+  rigFace,
+  rigLevelWords,
+  rigRunMarkAt,
+  rigRuns,
+  rigSourceWords,
+  rigTargetsOf,
+  rigWrite,
+  setRigShowHeads,
+  type RigFace,
+  type RigRunMark,
+  type TimelineRigCells,
+} from './rig'

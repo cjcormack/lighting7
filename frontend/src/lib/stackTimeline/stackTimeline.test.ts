@@ -337,7 +337,7 @@ describe('filter', () => {
   })
 
   it('counts each kind under the other two filters', () => {
-    expect(kindCounts(cols, { family: 'COLOUR', selectionHeads: null })).toEqual({ look: 1, palette: 3, fx: 0, scenery: 1 })
-    expect(kindCounts(cols, { family: null, selectionHeads: null })).toEqual({ look: 1, palette: 3, fx: 2, scenery: 1 })
+    expect(kindCounts(cols, { family: 'COLOUR', selectionHeads: null })).toEqual({ look: 1, palette: 3, fx: 0, scenery: 1, rig: 0 })
+    expect(kindCounts(cols, { family: null, selectionHeads: null })).toEqual({ look: 1, palette: 3, fx: 2, scenery: 1, rig: 0 })
   })
 })

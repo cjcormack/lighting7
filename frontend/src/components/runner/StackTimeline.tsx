@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { ChevronDown, ChevronLeft, ChevronRight, Crosshair, X } from 'lucide-react'
+import { toast } from 'sonner'
+import { ChevronDown, ChevronLeft, ChevronRight, Crosshair, Plus, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -15,12 +16,18 @@ import type { CueStack, CueStackCueEntry, CueStackCueRow } from '@/api/cueStacks
 import { isCueRow } from '@/api/cueStacksApi'
 import type { CueTarget } from '@/api/cuesApi'
 import type { SceneryState } from '@/api/sceneryApi'
-import { useCueStackMoveInDarkQuery, useCueStackTimelineQuery } from '@/store/cueStacks'
+import {
+  useCueStackMoveInDarkQuery,
+  useCueStackRigColumnsQuery,
+  useCueStackTimelineQuery,
+  useCueStackTimelineRigQuery,
+  useSetCueStackRigColumnsMutation,
+} from '@/store/cueStacks'
 import type { MoveInDarkPlanEntry } from '@/api/cueStacksApi'
 import { darkCellOf, darkCellSentence, darkCellShows } from '@/lib/moveInDark'
 import { DarkCellFace } from '@/components/cues/moveInDarkMarks'
 import { useCueEdited } from '@/store/cueHolds'
-import type { TimelineEditOp } from '@/api/stackTimelineApi'
+import type { TimelineEditOp, TimelineRigCell, TimelineRigColumnRef, TimelineRigColumnWrite } from '@/api/stackTimelineApi'
 import { useVisibleFixtureListQuery } from '@/store/fixtures'
 import { useGroupListQuery } from '@/store/groups'
 import { usePaletteListQuery } from '@/store/palettes'
@@ -65,6 +72,20 @@ import {
   TIMELINE_KINDS,
   toggleOps,
   withExtraColumns,
+  addRigColumns,
+  moveRigColumn,
+  removeRigColumn,
+  rigCells as deriveRigCells,
+  rigColumns as deriveRigColumns,
+  rigFace,
+  rigLevelWords,
+  rigRunMarkAt,
+  rigRuns,
+  rigSourceWords,
+  rigTargetsOf,
+  setRigShowHeads,
+  type RigRunMark,
+  type TimelineRigCells,
   type DarkColumn,
   type DarkSpanMark,
   type TimelineCellAddress,
@@ -122,19 +143,29 @@ const RUN_CLASS: Record<TimelineKind, string> = {
   palette: 'bg-zinc-400/20 before:bg-zinc-300',
   fx: 'bg-violet-400/25 before:bg-violet-300',
   scenery: 'bg-amber-300/25',
+  rig: 'bg-sky-400/20 before:bg-sky-300',
 }
 const KIND_SWATCH: Record<TimelineKind, string> = {
   look: 'bg-teal-300',
   palette: 'bg-zinc-300',
   fx: 'bg-violet-300',
   scenery: 'bg-amber-300',
+  rig: 'bg-sky-300',
 }
-const KIND_LABEL: Record<TimelineKind, string> = { look: 'Looks', palette: 'Palettes', fx: 'FX', scenery: 'Scenery' }
+const KIND_LABEL: Record<TimelineKind, string> = { look: 'Looks', palette: 'Palettes', fx: 'FX', scenery: 'Scenery', rig: 'Rig' }
 /** The tracked state's line down a scenery column. */
 const TRACK_LINE_CLASS = 'pointer-events-none absolute inset-y-[-1px] left-1/2 -ml-px w-0.5 bg-amber-300/40'
 
 /** The column's tab in the cue editor (C2). */
-const PANE_TAB: Record<TimelineKind, CueEditorTab> = { look: 'looks', palette: 'looks', fx: 'fx', scenery: 'scenery' }
+const PANE_TAB: Record<TimelineKind, CueEditorTab> = { look: 'looks', palette: 'looks', fx: 'fx', scenery: 'scenery', rig: 'values' }
+
+/** A rig column's width: today's, or a narrow cell per head once opened (D9). */
+const RIG_HEAD_PX = 14
+function columnPx(column: TimelineColumn): number {
+  if (column.kind === 'fx' || column.kind === 'scenery') return 92
+  if (column.kind === 'rig' && column.rig?.showHeads && column.rig.heads.length > 1) return Math.max(84, 16 + column.rig.heads.length * RIG_HEAD_PX)
+  return 84
+}
 
 const FAMILY_ORDER: readonly AttributeFamily[] = ['INTENSITY', 'COLOUR', 'POSITION', 'BEAM']
 
@@ -202,6 +233,10 @@ export function StackTimeline({
   placesByCue,
 }: StackTimelineProps) {
   const { data: timeline } = useCueStackTimelineQuery({ projectId, stackId: stack.id })
+  /** The stack's rig columns (timeline-rig plan §3.1) and each cue's cell in them (§3.2). */
+  const { data: rigRead } = useCueStackTimelineRigQuery({ projectId, stackId: stack.id })
+  const { data: storedRig } = useCueStackRigColumnsQuery({ projectId, stackId: stack.id })
+  const [setRigColumns] = useSetCueStackRigColumnsMutation()
   /** The stack's Move in dark plan — the *Dark* column's spans and each target's read-out. */
   const { data: darkPlan } = useCueStackMoveInDarkQuery({ projectId, stackId: stack.id })
   const { data: fixtures } = useVisibleFixtureListQuery()
@@ -270,7 +305,23 @@ export function StackTimeline({
   const selectionOn = filters.selectionOnly && selectionHeads.size > 0
 
   const derivedColumns = useMemo(() => (timeline == null ? [] : deriveColumns(timeline, names, order)), [names, order, timeline])
-  const allColumns = useMemo(() => withExtraColumns(derivedColumns, extras, names, order), [derivedColumns, extras, names, order])
+  /**
+   * The stored list says which rig columns there are and in what order; the read, when it agrees,
+   * adds each one's heads. A write lands in the list first, so until the read catches up the list
+   * is drawn alone.
+   */
+  const storedRigColumns = useMemo(() => (storedRig?.stackId === stack.id ? storedRig.columns : undefined), [stack.id, storedRig])
+  const rigShown = useMemo(() => {
+    const read = rigRead?.stackId === stack.id ? rigRead : undefined
+    if (storedRigColumns == null || read == null) return read
+    const same = read.columns.length === storedRigColumns.length && read.columns.every((c, i) => c.id === storedRigColumns[i].id)
+    return same ? read : undefined
+  }, [rigRead, stack.id, storedRigColumns])
+  const rigColumnList = useMemo(() => deriveRigColumns(rigShown, storedRigColumns), [rigShown, storedRigColumns])
+  const allColumns = useMemo(
+    () => [...withExtraColumns(derivedColumns, extras, names, order), ...rigColumnList],
+    [derivedColumns, extras, names, order, rigColumnList],
+  )
   // An added column the stack now fills is derived like any other: the window lets go of it.
   useEffect(() => {
     if (extras.length === 0 || timeline == null || timeline.stackId !== stack.id) return
@@ -299,6 +350,31 @@ export function StackTimeline({
     () => (timeline == null ? { cue: new Map(), marker: new Map() } : deriveRuns(timeline, shown, grid)),
     [grid, shown, timeline],
   )
+  const rigGrid = useMemo<TimelineRigCells>(() => deriveRigCells(rigShown), [rigShown])
+  /** Each shown rig column's joins down the cue entries (D8), and the markers a joined bar passes. */
+  const rigMarks = useMemo(() => {
+    const order = stack.cues.filter(isCueRow).map((c) => c.entryId)
+    const byColumn = new Map<string, Map<number, RigRunMark>>()
+    const through = new Map<string, Set<number>>()
+    for (const column of shown) {
+      if (column.kind !== 'rig') continue
+      const runs = rigRuns(order, rigGrid, column.id, filters.family)
+      byColumn.set(column.id, runs)
+      const passed = new Set<number>()
+      let seenCue = false
+      stack.cues.forEach((entry, i) => {
+        if (isCueRow(entry)) {
+          seenCue = true
+          return
+        }
+        const next = stack.cues.slice(i + 1).find(isCueRow)
+        const mark = next == null ? undefined : runs.get(next.entryId)
+        if (seenCue && mark != null && !mark.start) passed.add(entry.entryId)
+      })
+      through.set(column.id, passed)
+    }
+    return { byColumn, through }
+  }, [filters.family, rigGrid, shown, stack.cues])
 
   const rows = useMemo<TimelineRow[]>(
     () =>
@@ -390,6 +466,41 @@ export function StackTimeline({
     (id: string, direction: -1 | 1) => orderStore.set(moveColumn(allColumns, id, direction, shown)),
     [allColumns, orderStore, shown],
   )
+  /**
+   * A write replaces the whole stored list (§3.1), so none is sent until that list is in: the
+   * headers may be drawn from the read alone, and a write built from nothing would clear the rest.
+   */
+  const rigWritable = storedRigColumns != null
+  /** One write of the whole rig column list, built from the stored one; locked, it asks to unlock as every write does. */
+  const writeRigRef = useRef<(build: (stored: readonly TimelineRigColumnRef[]) => TimelineRigColumnWrite[]) => void>(() => {})
+  writeRigRef.current = (build) => {
+    if (locked) {
+      refuseVerb?.()
+      return
+    }
+    if (storedRigColumns == null) return
+    setRigColumns({ projectId, stackId: stack.id, columns: build(storedRigColumns) })
+      .unwrap()
+      .catch((e: { data?: { error?: string } }) => toast.error(e?.data?.error ?? 'The rig columns could not be saved'))
+  }
+  const shownRigIds = useMemo(() => shown.flatMap((c) => (c.rig ? [c.rig.columnId] : [])), [shown])
+  const rigHeader = useMemo(
+    () => ({
+      move: (column: TimelineColumn, direction: -1 | 1) => {
+        const id = column.rig?.columnId
+        if (id != null) writeRigRef.current((stored) => moveRigColumn(stored, id, direction, shownRigIds))
+      },
+      remove: (column: TimelineColumn) => {
+        const id = column.rig?.columnId
+        if (id != null) writeRigRef.current((stored) => removeRigColumn(stored, id))
+      },
+      toggleHeads: (column: TimelineColumn) => {
+        const rig = column.rig
+        if (rig != null) writeRigRef.current((stored) => setRigShowHeads(stored, rig.columnId, !rig.showHeads))
+      },
+    }),
+    [shownRigIds],
+  )
 
   const columns = useMemo<SheetColumn<TimelineRow, string>[]>(() => {
     const groupCounts = new Map<TimelineKind, number>()
@@ -428,7 +539,7 @@ export function StackTimeline({
         return {
         key: column.id,
         label: `${column.name} · ${column.sub}`,
-        width: column.kind === 'fx' || column.kind === 'scenery' ? '92px' : '84px',
+        width: `${columnPx(column)}px`,
         gutter: false,
         group: {
           key: column.kind,
@@ -443,14 +554,27 @@ export function StackTimeline({
           <TimelineHeader
             column={column}
             swatch={swatch}
-            canLeft={index > 0 && shown[index - 1].kind === column.kind}
-            canRight={index < shown.length - 1 && shown[index + 1].kind === column.kind}
-            onMove={move}
+            canLeft={(column.kind !== 'rig' || rigWritable) && index > 0 && shown[index - 1].kind === column.kind}
+            canRight={(column.kind !== 'rig' || rigWritable) && index < shown.length - 1 && shown[index + 1].kind === column.kind}
+            onMove={column.kind === 'rig' ? (_id, direction) => rigHeader.move(column, direction) : move}
+            onRemove={column.kind === 'rig' && rigWritable ? () => rigHeader.remove(column) : undefined}
+            onToggleHeads={
+              column.kind === 'rig' && rigWritable && (column.rig?.heads.length ?? 0) > 1 ? () => rigHeader.toggleHeads(column) : undefined
+            }
           />
         ),
         // Every cue row has the cell, filled or not: an empty one selects too, and opens its cue.
         value: (row) => (isCueRow(row.entry) ? row.entry.entryId : undefined),
-        cell: (row, props) => (
+        cell: (row, props) =>
+          column.kind === 'rig' ? (
+            <TimelineRigCellView
+              onClick={(e) => clickCellRef.current(row, column, props.onBeginEdit, e)}
+              column={column}
+              cell={rigGrid.get(row.entry.entryId)?.get(column.id)}
+              family={filters.family}
+              mark={rigRunMarkAt(rigMarks.byColumn.get(column.id), row.entry.entryId)}
+            />
+          ) : (
           <TimelineCellView
             onClick={(e) => clickCellRef.current(row, column, props.onBeginEdit, e)}
             swatch={swatch}
@@ -465,9 +589,19 @@ export function StackTimeline({
                 : undefined
             }
           />
-        ),
-        dividerCell: (row) => <TimelineMarkerCell column={column} entryId={row.entry.entryId} marks={marks} />,
-        cellTitle: (row) => cellTitle(column, cellAt(grid, row.entry.entryId, column.id), cueOf(row)),
+          ),
+        dividerCell: (row) =>
+          column.kind === 'rig' ? (
+            rigMarks.through.get(column.id)?.has(row.entry.entryId) ? (
+              <span aria-hidden data-timeline-through className={runSegmentClass('rig', { start: false, end: false })} />
+            ) : null
+          ) : (
+            <TimelineMarkerCell column={column} entryId={row.entry.entryId} marks={marks} />
+          ),
+        cellTitle: (row) =>
+          column.kind === 'rig'
+            ? rigCellTitle(column, rigGrid.get(row.entry.entryId)?.get(column.id), cueOf(row), filters.family, rigShown?.rigLoaded !== false)
+            : cellTitle(column, cellAt(grid, row.entry.entryId, column.id), cueOf(row)),
         }
       }),
       ...(darkShown
@@ -493,7 +627,27 @@ export function StackTimeline({
           ]
         : []),
     ]
-  }, [dark, darkByEntry, darkShown, drag?.columnId, entryLabel, dragGhosts, grid, locked, marks, move, previousEntry, shown, swatches])
+  }, [
+    dark,
+    darkByEntry,
+    darkShown,
+    drag?.columnId,
+    entryLabel,
+    dragGhosts,
+    filters.family,
+    grid,
+    locked,
+    marks,
+    move,
+    previousEntry,
+    rigGrid,
+    rigHeader,
+    rigMarks,
+    rigShown?.rigLoaded,
+    rigWritable,
+    shown,
+    swatches,
+  ])
 
   const permission = useMemo(() => ({ entry: !locked, clear: !locked }), [locked])
   const copy = useCallback(
@@ -762,6 +916,27 @@ export function StackTimeline({
   const toggleKind = (kind: TimelineKind) =>
     setFilters({ kinds: filters.kinds.includes(kind) ? filters.kinds.filter((k) => k !== kind) : [...filters.kinds, kind] })
 
+  /** What *+ Column* offers as rig columns, and the targets already one. */
+  const rigTargets = useMemo<CueTarget[]>(
+    () => [
+      ...(fixtures ?? []).map((f): CueTarget => ({ type: 'fixture', key: f.key })),
+      ...(groups ?? []).map((g): CueTarget => ({ type: 'group', key: g.name })),
+    ],
+    [fixtures, groups],
+  )
+  const rigTaken = useMemo(() => new Set((storedRigColumns ?? []).map((c) => `${c.targetType}:${c.targetKey}`)), [storedRigColumns])
+  const selectionTargets = useMemo(
+    () => rigTargetsOf(deskSelection, (key) => rig.parentByCell.get(key)).filter((t) => !rigTaken.has(`${t.type}:${t.key}`)),
+    [deskSelection, rig, rigTaken],
+  )
+
+  /** Adds rig columns, turning the Rig chip on so they show. */
+  const addRig = (targets: CueTarget[]) => {
+    if (!rigWritable) return
+    if (!locked && !filters.kinds.includes('rig')) setFilters({ kinds: [...filters.kinds, 'rig'] })
+    writeRigRef.current((stored) => addRigColumns(stored, targets))
+  }
+
   const standardCount = rows.filter((row) => row.divider == null).length
   const markerCount = rows.length - standardCount
   const rowNoun = selectedRows.length === 1 ? 'cue' : 'cues'
@@ -869,7 +1044,26 @@ export function StackTimeline({
           deskTargets={deskSelection}
           targetName={names.target}
           onAdd={(column) => extraStore.set([...extras.filter((e) => extraColumnId(e) !== extraColumnId(column)), column])}
+          rigTargets={rigTargets}
+          rigTaken={rigTaken}
+          onAddRig={rigWritable ? (target) => addRig([target]) : undefined}
         />
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-7 shrink-0 gap-1.5 px-2 text-xs"
+          disabled={selectionTargets.length === 0 || !rigWritable}
+          title={
+            selectionTargets.length === 0
+              ? 'Every fixture and group on the desk selection is a column already'
+              : `Add ${selectionTargets.map(names.target).join(', ')} as rig columns`
+          }
+          onClick={() => addRig(selectionTargets)}
+          data-timeline-add-selection
+        >
+          <Plus className="size-3.5" />
+          Selection
+        </Button>
       </div>
       <div className="@container">
         <SelectionBar
@@ -971,7 +1165,7 @@ export function StackTimeline({
                 }
               : undefined
           }
-          minWidth={`${260 + 116 + shown.reduce((n, c) => n + (c.kind === 'fx' || c.kind === 'scenery' ? 92 : 84), 0) + (darkShown ? DARK_COLUMN_PX : 0)}px`}
+          minWidth={`${260 + 116 + shown.reduce((n, c) => n + columnPx(c), 0) + (darkShown ? DARK_COLUMN_PX : 0)}px`}
           rowClass={(row) =>
             !isCueRow(row.entry)
               ? undefined
@@ -1134,20 +1328,39 @@ function TimelineHeader({
   canLeft,
   canRight,
   onMove,
+  onRemove,
+  onToggleHeads,
 }: {
   column: TimelineColumn
   swatch: string | null
   canLeft: boolean
   canRight: boolean
   onMove: (id: string, direction: -1 | 1) => void
+  /** A rig column's: take it off the stack. */
+  onRemove?: () => void
+  /** A multi-head rig column's: open it to a cell per head, or close it. */
+  onToggleHeads?: () => void
 }) {
+  const open = column.rig?.showHeads === true
   return (
     <span className="group/head relative flex min-w-0 flex-col leading-tight" title={`${column.name} · ${column.sub}`}>
       <b className="flex min-w-0 items-center gap-1 text-[11.5px] font-semibold text-foreground">
+        {onToggleHeads && (
+          <button
+            type="button"
+            aria-label={`${open ? 'Close' : 'Open'} ${column.name}'s heads`}
+            aria-expanded={open}
+            onClick={onToggleHeads}
+            className="shrink-0 text-muted-foreground hover:text-foreground"
+            data-timeline-heads-toggle
+          >
+            {open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
+          </button>
+        )}
         {swatch != null && <PaletteSwatch colour={swatch} />}
         <span className="truncate">{column.name}</span>
       </b>
-      <span className="truncate text-[10px] text-muted-foreground">{column.sub}</span>
+      <span className={cn('truncate text-[10px] text-muted-foreground', column.rig?.hidden && 'italic')}>{column.sub}</span>
       <span className="absolute -top-0.5 right-0 hidden gap-0.5 group-hover/head:inline-flex">
         {canLeft && (
           <button type="button" aria-label={`Move ${column.name} left`} onClick={() => onMove(column.id, -1)} className="rounded bg-background/80 text-muted-foreground hover:text-foreground">
@@ -1157,6 +1370,11 @@ function TimelineHeader({
         {canRight && (
           <button type="button" aria-label={`Move ${column.name} right`} onClick={() => onMove(column.id, 1)} className="rounded bg-background/80 text-muted-foreground hover:text-foreground">
             <ChevronRight className="size-3" />
+          </button>
+        )}
+        {onRemove && (
+          <button type="button" aria-label={`Remove ${column.name}'s column`} onClick={onRemove} className="rounded bg-background/80 text-muted-foreground hover:text-foreground">
+            <X className="size-3" />
           </button>
         )}
       </span>
@@ -1292,6 +1510,111 @@ function TimelineCellFace({
       )}
     </span>
   )
+}
+
+/**
+ * One rig cell (D7–D9): the colour with the level as its fill, the level, and marks for position, beam
+ * and FX — solid where the cue holds rows for exactly this target, outlined where its state arrives
+ * from a Look, a palette or its group, a dash where it is dark. Equal neighbours join and ◆ marks a
+ * change; an opened column draws a narrow cell per head. Read-only: a click selects it.
+ */
+function TimelineRigCellView({
+  column,
+  cell,
+  family,
+  mark,
+  onClick,
+}: {
+  column: TimelineColumn
+  cell: TimelineRigCell | undefined
+  family: string | null
+  mark: RigRunMark
+  onClick: (e: React.MouseEvent) => void
+}) {
+  const face = rigFace(cell, family)
+  if (face == null || cell == null) {
+    return <div className="absolute inset-0" onClick={onClick} data-timeline-cell="empty" />
+  }
+  const intensity = face.families.find((f) => f.family === 'INTENSITY')
+  const colour = face.families.find((f) => f.family === 'COLOUR')
+  const own = family == null ? cell.own : face.families.every((f) => f.own)
+  const dark = cell.dark && (family == null || family === 'INTENSITY')
+  const heads = family == null && column.rig?.showHeads && cell.heads.length > 1 ? cell.heads : null
+  const level = rigLevelWords(intensity)
+  return (
+    <div className="group/cell absolute inset-0" onClick={onClick}>
+      <span className="relative block h-full" data-timeline-cell={own ? 'own' : 'arrives'} data-timeline-rig-dark={dark || undefined}>
+        <span
+          className={runSegmentClass('rig', mark, own ? undefined : 'border border-sky-300/60 bg-transparent before:hidden')}
+        >
+          {dark ? (
+            <i className="not-italic text-muted-foreground" data-rig-dark>
+              —
+            </i>
+          ) : heads != null ? (
+            <span className="flex min-w-0 flex-1 items-center gap-px" data-rig-heads>
+              {heads.map((head) => (
+                <RigSwatch key={head.key} colours={head.colour ? [head.colour] : []} level={head.level} dark={head.dark} />
+              ))}
+            </span>
+          ) : (
+            <>
+              {(colour != null || intensity != null) && (
+                <RigSwatch colours={colour?.colours ?? []} level={intensity?.levelMax ?? intensity?.level ?? null} dark={false} />
+              )}
+              {level != null && <i className="font-mono text-[10px] not-italic tabular-nums text-foreground/80">{level}</i>}
+              {colour?.label && intensity == null && <i className="truncate text-[9.5px] not-italic text-foreground/80">{colour.label}</i>}
+            </>
+          )}
+          <span className="ml-auto flex shrink-0 items-center gap-0.5 text-[9.5px] text-muted-foreground">
+            {face.families.some((f) => f.family === 'POSITION') && <i className="not-italic" data-rig-mark="position">P</i>}
+            {face.families.some((f) => f.family === 'BEAM') && <i className="not-italic" data-rig-mark="beam">B</i>}
+            {face.fx.length > 0 && <i className="not-italic text-violet-300" data-rig-mark="fx">∿</i>}
+          </span>
+        </span>
+        {mark.changed && (
+          <i aria-hidden data-changed className="absolute left-1/2 -top-[5px] z-[3] -ml-1 size-[9px] rotate-45 border border-background bg-sky-300" />
+        )}
+      </span>
+    </div>
+  )
+}
+
+/** A rig cell's swatch: its colour, striped where heads differ, filled to its level from the foot. */
+function RigSwatch({ colours, level, dark }: { colours: readonly string[]; level: number | null; dark: boolean }) {
+  const background =
+    colours.length === 0
+      ? 'rgb(255 255 255 / 0.55)'
+      : colours.length === 1
+        ? colours[0]
+        : `repeating-linear-gradient(135deg, ${colours.map((c, i) => `${c} ${i * 3}px ${(i + 1) * 3}px`).join(', ')})`
+  const fill = dark ? 0 : level == null ? 100 : Math.max(8, Math.round((level / 255) * 100))
+  return (
+    <i aria-hidden data-rig-swatch className="relative size-[10px] shrink-0 overflow-hidden rounded-[2px] border border-foreground/20 bg-background/40">
+      <i className="absolute inset-x-0 bottom-0" style={{ height: `${fill}%`, background }} />
+    </i>
+  )
+}
+
+const FAMILY_WORD: Record<string, string> = { INTENSITY: 'Intensity', COLOUR: 'Colour', POSITION: 'Position', BEAM: 'Beam' }
+
+function rigCellTitle(column: TimelineColumn, cell: TimelineRigCell | undefined, cue: CueStackCueRow, family: string | null, loaded: boolean): string {
+  const at = cue.cueNumber ? `Q${cue.cueNumber}` : cue.name
+  if (column.rig?.hidden) return `${column.name} is hidden in this show`
+  if (!loaded) return `${column.name} — its states are read off the running show`
+  const face = rigFace(cell, family)
+  if (face == null || cell == null) return `${column.name} — nothing in ${at}`
+  const parts = face.families.map((f) => {
+    const value =
+      f.family === 'INTENSITY'
+        ? (rigLevelWords(f) ?? 'set')
+        : f.family === 'COLOUR'
+          ? (f.label ?? (f.colours.join(' ') || 'set'))
+          : (f.label ?? 'set')
+    return `${FAMILY_WORD[f.family] ?? f.family} ${value}, ${rigSourceWords(f)}`
+  })
+  const fx = face.fx.map((x) => `${x.fxType}${x.attribute ? ` · ${x.attribute}` : ''}${x.exact ? '' : x.via ? ` from ${x.via}` : ' over more than it'}`)
+  return [`${column.name} in ${at}${cell.dark ? ' — dark' : ''}`, ...parts, ...(fx.length > 0 ? [`FX: ${fx.join(', ')}`] : [])].join('\n')
 }
 
 function PaletteSwatch({ colour }: { colour: string }) {
@@ -1487,6 +1810,10 @@ function TimelineLegend({ cues, markers, columns, dark }: { cues: number; marker
       <span className="inline-flex items-center gap-1.5">
         <LegendSwatch className={RUN_CLASS.scenery} />
         Scenery change, <i aria-hidden className="inline-block h-2.5 w-0.5 bg-amber-300/60" /> tracked
+      </span>
+      <span className="inline-flex items-center gap-1.5">
+        <LegendSwatch className={cn('relative overflow-hidden before:absolute before:inset-y-0 before:left-0 before:w-0.5', RUN_CLASS.rig)} />
+        Rig, its own rows · <LegendSwatch className="border border-sky-300/60" /> from a Look, palette or group
       </span>
       <span>
         <span className="font-mono">2</span> rank, 1 at the bottom

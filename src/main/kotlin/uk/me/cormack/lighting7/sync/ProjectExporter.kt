@@ -47,6 +47,7 @@ import uk.me.cormack.lighting7.models.cueEventsOf
 import uk.me.cormack.lighting7.models.DaoCueEvent
 import uk.me.cormack.lighting7.models.lookSceneryOf
 import uk.me.cormack.lighting7.models.stackSceneryOf
+import uk.me.cormack.lighting7.models.rigColumnsOf
 import uk.me.cormack.lighting7.models.extraPlacementsOf
 import uk.me.cormack.lighting7.models.storedParamsObject
 import uk.me.cormack.lighting7.models.warnMalformedBuskPad
@@ -76,6 +77,7 @@ import uk.me.cormack.lighting7.sync.dto.BuskRigRowJson
 import uk.me.cormack.lighting7.sync.dto.BuskRigTileJson
 import uk.me.cormack.lighting7.sync.dto.CueSlotJson
 import uk.me.cormack.lighting7.sync.dto.CueStackJson
+import uk.me.cormack.lighting7.sync.dto.CueStackRigColumnJson
 import uk.me.cormack.lighting7.sync.dto.CueTriggerJson
 import uk.me.cormack.lighting7.sync.dto.FixtureGroupJson
 import uk.me.cormack.lighting7.sync.dto.FixtureGroupMemberJson
@@ -400,6 +402,9 @@ class ProjectExporter(private val state: State) {
                     type = s.type,
                     label = s.label,
                     scenery = stackSceneryOf(s.id).map { it.toJson() },
+                    rigColumns = rigColumnsOf(s.id).map {
+                        CueStackRigColumnJson(it.uuid.toString(), it.patchRow?.uuid?.toString(), it.groupRow?.uuid?.toString(), it.showHeads)
+                    },
                     inRunningOrder = s.inRunningOrder,
                     releaseAtEnd = s.releaseAtEnd,
                     releaseTimeMs = s.releaseTime.toMillis(),
