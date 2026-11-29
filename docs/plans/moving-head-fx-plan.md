@@ -207,9 +207,9 @@ PR before an earlier one.
 | 2 | Fine position in the FX engine | merged | `claude/sharp-heisenberg-4ykklg` | [#466](https://github.com/cjcormack/lighting7/pull/466) | `7c06a2f` |
 | 3 | Fine stored positions and the aim solution | merged | `claude/adoring-albattani-na3wjm` | [#469](https://github.com/cjcormack/lighting7/pull/469) | `bf33e97` |
 | 4 | The head in an FX, aiming, and Stage Path | merged | `claude/cool-cori-az4zdg` | [#471](https://github.com/cjcormack/lighting7/pull/471) | `40af9da` |
-| 5 | Where an FX starts | in review | `claude/lucid-ride-19k7bt` | [#473](https://github.com/cjcormack/lighting7/pull/473) | `32639c9` |
-| 6 | Per-fixture palettes in Palette Steps | in review | `claude/moving-head-fx-mluwt2` | | |
-| 7 | Reading a cue, and busk pads over MCP | planned | | | |
+| 5 | Where an FX starts | merged | `claude/lucid-ride-19k7bt` | [#473](https://github.com/cjcormack/lighting7/pull/473) | `32639c9` |
+| 6 | Per-fixture palettes in Palette Steps | merged | `claude/moving-head-fx-mluwt2` | [#475](https://github.com/cjcormack/lighting7/pull/475) | `b46b345` |
+| 7 | Reading a cue, and busk pads over MCP | in review | `claude/upbeat-shannon-xit68y` | | |
 | 8 | Speed channels, travel in the preview, and render_view | planned | | | |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
@@ -459,6 +459,19 @@ the next; whoever merges the last fills its own.
 - **Docs:** `docs/mcp-engineering.md` §"Tools".
 - **Checks:** `./gradlew compileTestKotlin`, then `./gradlew test --tests` for `mcp.*`, `routes.*`,
   `fx.*`; no frontend change.
+- **Corrections, from the code.** `create_cue` took no timing, so D16's "feeding the answer makes the
+  same cue" needed it: `create_cue` now takes `notes`, `fadeSeconds` and `fadeCurve`, as each
+  `build_cue_stack` cue does. What it still cannot set (script triggers, a stomp, a disabled layer, a
+  layer's or FX's delay, a value's own fade) `get_cue` names in `notCarried` rather than dropping, as it
+  does a fade over `create_cue`'s 3600 s and a speed-master row whose master is gone. A stored FX with no
+  element mode plays per fixture, so `get_cue` always names the mode: `create_cue` fills a missing one
+  with `WHOLE`. A beat FX on master 1 (a null master) is answered with master 1's uuid when a master is
+  tagged for its family, since `create_cue` would stamp that one. `appendBuskPad` now has three callers (the route, the hand and `set_busk_pads`), and
+  `set_busk_pads` fills banks the desk made rather than making them, so `FU-BUSK-AI-LAYOUT` stays open
+  for creating a bank or moving a pad.
+  `AddPadOutcome.Invalid` stays reachable from the hand (a project gone under the press), so the surface
+  keeps that arm. `--tests` on the root `test` also runs `:launcher:test`, which fails on a filter that
+  matches nothing there: the session's checks ran as `./gradlew :test --tests …`.
 
 ### Session 8 — Speed channels, travel in the preview, and render_view
 

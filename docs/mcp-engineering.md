@@ -432,11 +432,34 @@ fixture: a model cannot see the head swing or the stage go dark. Its refusals ca
 (`COMMAND_BUSY`, `COMMAND_BLIND`, `COMMAND_PARKED`, `VENUE_HOLD`, `COMMAND_UNKNOWN`). A row naming a command as an
 attribute is refused by name (`COMMAND_NOT_STORABLE`) by every tool that writes rows.
 
+`get_cue` (moving-head-fx plan D16, `ai/CueReading.kt`) reads one cue of the current project through
+the GET route's reading (`toCueDetails`) and answers it in `create_cue`'s shapes: `cue` is
+`create_cue`'s arguments for the same cue — layers with targets, amount, blend and mask, values,
+ad-hoc FX with every dynamic spelled out, scenery by element uuid, events, speed masters, move in dark,
+notes, `fadeSeconds` and `fadeCurve` (which `create_cue` takes for this) — and `entries` lists where it
+sits, each stack's entry id, number and follow. A stored value is a resolved literal, so it is answered
+as the grammar that lands it again on the same head (`toolValueOf`): a level or slot as `dmx:`, a
+position as `pos:` about DMX 128, a colour as its hex and emitters, a reference as `pal:{uuid}`.
+An FX's element mode is always named, a stored null as `PER_FIXTURE`, since `create_cue` fills a missing
+one with `WHOLE`; a beat FX on master 1 (a null master) is answered with master 1's uuid when a master is
+tagged for its family, which `create_cue` would otherwise stamp. What `create_cue` cannot set (script triggers, a stomp, a disabled layer, a delay, a
+fade over its 3600 s, a speed master since deleted) is left out and named in `notCarried`. Fed back under a new name, the answer makes a cue that exports the same
+(`McpGetCueTest`).
+
+`get_busk_pads` and `set_busk_pads` (D17, `ai/BuskPadTools.kt`) read and fill the busk view. The read
+is the busk view's own (`pageDtos`): pages, rows, columns, banks and pads, each pad with what it
+presses by id and name. The write takes `changes`, each `ADD` (to the end of a bank, through the REST
+route's `appendBuskPad`), `REPLACE` (what a pad presses) or `REMOVE` (the bank closes up). The whole
+batch is checked before a row is written — a record not in the project, a stack in the running order
+(D9, unless the pad already names it), a pad named twice — every problem answered at once, and written in one transaction, so it is one
+History entry, and fires `buskLayoutChanged` for the pages it touched. Pages, columns and banks stay
+the operator's, laid out on the desk.
+
 Tools act on the desk's **current** project, except where they take a `projectId` (§"Another
 project than the live one" below). Before the show is warm a call
 answers `isError` with "still starting". `describe_rig`, `get_current_state` and the seven setup
 readers below (`list_projects`, `list_venues`, `list_fixture_types`, `get_patch`, `get_prompt_book`,
-`search_prompt_book`, `get_scene`) and `render_view` carry `readOnlyHint`.
+`search_prompt_book`, `get_scene`), `get_cue`, `get_busk_pads` and `render_view` carry `readOnlyHint`.
 
 ### Show-setup tools
 
@@ -733,7 +756,7 @@ project-scoped tool names (`McpProtocol.PROJECT_SCOPED_TOOLS`: its `projectId`, 
 no route in between. `extract_venue` and `publish_venue` are an admin's wherever they point. On a
 venue, `record_cue`, `record_look` and `update_from_programmer` are refused for everyone — Record and Update are off in a
 venue (D11) — and an **operator's** stored write is refused, as `VENUE_ADMIN_ONLY` refuses it over
-REST (D3): the tools in `VENUE_STORED_WRITE_TOOLS` (patching, the scene, the stage, Looks, cues,
+REST (D3): the tools in `VENUE_STORED_WRITE_TOOLS` (patching, the scene, the stage, Looks, cues, busk pads,
 palettes, park) and `aim_fixtures` when it is told to `saveAsPalette`. Tools that act on the rig as
 it stands — apply, GO, aim, tempo, and the programmer's set, clear, Blind and palette apply — and the
 reads pass. A venue version needs no rule: it is never

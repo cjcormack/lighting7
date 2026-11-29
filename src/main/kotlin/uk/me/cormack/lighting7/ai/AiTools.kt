@@ -5,6 +5,7 @@ import uk.me.cormack.lighting7.fx.StackEntryPositions
 import uk.me.cormack.lighting7.routes.runFixtureCommand
 import uk.me.cormack.lighting7.routes.FixtureCommandResult
 import uk.me.cormack.lighting7.dmx.UnparkOutcome
+import uk.me.cormack.lighting7.dmx.EasingCurve
 import uk.me.cormack.lighting7.models.CueTargetDto
 
 import kotlinx.serialization.json.*
@@ -40,6 +41,8 @@ import org.jetbrains.exposed.v1.core.isNotNull
 class AiTools(private val state: State) {
 
     private val programmer = ProgrammerTools(state)
+    private val cueReading = CueReading(state)
+    private val buskPads = BuskPadTools(state)
 
     val toolDefs: List<ToolDef> = listOf(
         createLookTool,
@@ -55,6 +58,7 @@ class AiTools(private val state: State) {
         aimFixturesTool,
         getCurrentStateTool,
         createCueTool,
+        getCueTool,
         applyCueTool,
         stopCueTool,
         createCueStackTool,
@@ -80,6 +84,8 @@ class AiTools(private val state: State) {
         moveSceneryTool,
         setCueEventsTool,
         runFixtureCommandTool,
+        getBuskPadsTool,
+        setBuskPadsTool,
     )
 
     /**
@@ -102,6 +108,7 @@ class AiTools(private val state: State) {
                 "aim_fixtures" -> executeAimFixtures(input)
                 "get_current_state" -> executeGetCurrentState(input)
                 "create_cue" -> executeCreateCue(input)
+                "get_cue" -> cueReading.getCue(input)
                 "apply_cue" -> executeApplyCue(input)
                 "stop_cue" -> executeStopCue(input)
                 "create_cue_stack" -> executeCreateCueStack(input)
@@ -127,6 +134,8 @@ class AiTools(private val state: State) {
                 "move_scenery" -> executeMoveScenery(input)
                 "set_cue_events" -> executeSetCueEvents(input)
                 RUN_FIXTURE_COMMAND -> executeRunFixtureCommand(input)
+                "get_busk_pads" -> buskPads.getBuskPads()
+                "set_busk_pads" -> buskPads.setBuskPads(input)
                 else -> ToolExecutionResult(
                     success = false,
                     description = "Unknown tool: $name",
@@ -1357,6 +1366,17 @@ class AiTools(private val state: State) {
 
     private fun executeCreateCue(input: JsonObject): ToolExecutionResult {
         val name = input["name"]?.jsonPrimitive?.content ?: return errorResult("Missing 'name'")
+        val notes = input.present("notes")?.let { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: return errorResult("notes must be a string") }
+        val fade = input.present("fadeSeconds")?.let { raw ->
+            val seconds = (raw as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull?.takeIf { it.isFinite() && it >= 0.0 && it <= MAX_CUE_SECONDS }
+                ?: return errorResult("fadeSeconds must be a number of seconds, 0–${MAX_CUE_SECONDS.toInt()}")
+            java.time.Duration.ofMillis(Math.round(seconds * 1000))
+        }
+        val fadeCurve = input.present("fadeCurve")?.let { raw ->
+            val curve = (raw as? JsonPrimitive)?.contentOrNull?.trim()?.uppercase()
+            curve?.takeIf { c -> EasingCurve.entries.any { it.name == c } }
+                ?: return errorResult("fadeCurve must be one of ${EasingCurve.entries.joinToString { it.name }}")
+        } ?: EasingCurve.LINEAR.name
         val adHocArray = input["adHocFx"]?.jsonArray
         val stackId = input.present("stackId")?.let { it.jsonPrimitive.intOrNull ?: return errorResult("stackId must be an integer") }
         if (stackId == null && (input.present("number") != null || input.present("after") != null)) {
@@ -1414,6 +1434,9 @@ class AiTools(private val state: State) {
             val newCue = DaoCue.new {
                 this.name = name
                 this.project = project
+                this.notes = notes
+                fadeDuration = fade
+                this.fadeCurve = fadeCurve
                 this.speedMasters = speedMasters
                 moveInDarkSettings = moveInDark
             }

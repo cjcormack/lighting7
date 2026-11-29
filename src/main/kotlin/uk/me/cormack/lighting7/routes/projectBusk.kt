@@ -240,7 +240,16 @@ internal fun Route.routeApiRestProjectBusk(state: State) {
             val request = call.receive<AddBuskPadRequest>()
             val outcome = transaction(state.database) {
                 val bank = bankIn(project, resource.bankId) ?: return@transaction AddPadOutcome.NotFound
-                appendBuskPad(state, project, bank, request.paletteId, request.lookId, request.cueId, request.cueStackId)
+                // After the bank, so a missing bank is a 404 before a malformed body is a 400.
+                val kind = buskPadKind(request.paletteId, request.lookId, request.cueId, request.cueStackId)
+                    ?: return@transaction AddPadOutcome.Invalid(PAD_NAMES_ONE)
+                val recordId = when (kind) {
+                    BuskPadKind.PALETTE -> request.paletteId
+                    BuskPadKind.LOOK -> request.lookId
+                    BuskPadKind.CUE -> request.cueId
+                    BuskPadKind.CUE_STACK -> request.cueStackId
+                }!!
+                appendBuskPad(state, project, bank, kind, recordId)
             }
             when (outcome) {
                 AddPadOutcome.NotFound -> call.respond(HttpStatusCode.NotFound, ErrorResponse(BANK_NOT_FOUND))
@@ -444,9 +453,9 @@ private sealed interface PageWriteOutcome {
 }
 
 /**
- * What an append did, or why it did nothing. Shared with the hand's `HandPlaceInBank`, which is
- * the same append made from a button and has the same four answers — it simply logs them instead
- * of responding, having nowhere to put a 400 (`HandService.placeInBank`).
+ * What an append did, or why it did nothing. The hand's `HandPlaceInBank` and MCP's `set_busk_pads`
+ * make the same append; the hand logs a refusal, having nowhere to put a 400
+ * (`HandService.placeInBank`).
  */
 internal sealed interface AddPadOutcome {
     data object NotFound : AddPadOutcome
@@ -468,55 +477,30 @@ internal sealed interface AddPadOutcome {
 }
 
 /**
- * Append one pad naming exactly one of [paletteId] / [lookId] / [cueId] / [cueStackId] to [bank]. **Must be
- * called inside a transaction**, and the caller owns the `buskLayoutChanged` broadcast for the
- * returned page.
+ * Append one pad pressing the [kind] record [recordId] to [bank]. **Must be called inside a
+ * transaction**, and the caller owns the `buskLayoutChanged` broadcast for the returned page.
  *
- * Extracted from the route body so the hand's surface-side place runs this append rather than a
- * second copy of it (multi-screen plan D12: a place is an *existing* mutation, and a button's place
- * has to be the same one a window's is).
+ * One append for every door that places a pad: the REST route, the hand's surface-side place
+ * (multi-screen plan D12: a place is an *existing* mutation, and a button's place has to be the same
+ * one a window's is) and MCP's `set_busk_pads`.
  */
 internal fun appendBuskPad(
     state: State,
     project: DaoProject,
     bank: DaoBuskBank,
-    paletteId: Int?,
-    lookId: Int?,
-    cueId: Int?,
-    cueStackId: Int?,
+    kind: BuskPadKind,
+    recordId: Int,
     buildPage: Boolean = true,
+    records: BuskRecordCache = BuskRecordCache(state),
 ): AddPadOutcome {
-    val kind = buskPadKind(paletteId, lookId, cueId, cueStackId)
-        ?: return AddPadOutcome.Invalid("A pad must name exactly one of paletteId, lookId, cueId or cueStackId")
-    val records = BuskRecordCache(state)
     // Resolve the record **before** minting the pad, and set its arm inside the constructor. This
     // is the layout write's "returns before touching a row" rule, and here the database enforces
     // it: a pad row with no arm violates the `busk_pad_exactly_one_ref` check as soon as the
     // transaction flushes, so a refusal that had already created one would commit a 500 in place
     // of a 400.
-    var newPalette: DaoPalette? = null
-    var newLook: DaoLook? = null
-    var newCue: DaoCue? = null
-    var newStack: DaoCueStack? = null
-    when (kind) {
-        BuskPadKind.PALETTE -> {
-            val id = paletteId!!
-            newPalette = records.palette(project, id) ?: return AddPadOutcome.Ref("palette", id)
-        }
-        BuskPadKind.LOOK -> {
-            val id = lookId!!
-            newLook = records.look(project, id) ?: return AddPadOutcome.Ref("look", id)
-        }
-        BuskPadKind.CUE -> {
-            val id = cueId!!
-            newCue = records.cue(project, id) ?: return AddPadOutcome.Ref("cue", id)
-        }
-        BuskPadKind.CUE_STACK -> {
-            val id = cueStackId!!
-            val stack = records.cueStack(project, id) ?: return AddPadOutcome.Ref("cue stack", id)
-            if (stack.inRunningOrder) return AddPadOutcome.InRunningOrder(stack.name)
-            newStack = stack
-        }
+    val arm = when (val resolved = resolvePadRecord(project, kind, recordId, records)) {
+        is PadRecord.Refused -> return resolved.outcome
+        is PadRecord.Found -> resolved
     }
     // Dense from zero like every other position here, but read as max + 1 rather than as a count,
     // so a bank that somehow holds a gap still appends *after* everything.
@@ -524,14 +508,47 @@ internal fun appendBuskPad(
     DaoBuskPad.new {
         this.bank = bank
         sortOrder = next
-        palette = newPalette
-        look = newLook
-        cue = newCue
-        cueStack = newStack
+        palette = arm.palette
+        look = arm.look
+        cue = arm.cue
+        cueStack = arm.cueStack
     }
     val page = bank.column.page
     return AddPadOutcome.Added(page.id.value, if (buildPage) records.pageDto(page) else null)
 }
+
+/** What a pad would press, found in [project], or the refusal a door answers. */
+internal sealed interface PadRecord {
+    data class Found(
+        val palette: DaoPalette? = null,
+        val look: DaoLook? = null,
+        val cue: DaoCue? = null,
+        val cueStack: DaoCueStack? = null,
+    ) : PadRecord
+
+    data class Refused(val outcome: AddPadOutcome) : PadRecord
+}
+
+/**
+ * The [kind] record [recordId] of [project] for a pad to press: absent is a [AddPadOutcome.Ref], and
+ * a stack in the running order an [AddPadOutcome.InRunningOrder] (busk-stack plan D9).
+ */
+internal fun resolvePadRecord(project: DaoProject, kind: BuskPadKind, recordId: Int, records: BuskRecordCache): PadRecord =
+    when (kind) {
+        BuskPadKind.PALETTE -> records.palette(project, recordId)?.let { PadRecord.Found(palette = it) }
+            ?: PadRecord.Refused(AddPadOutcome.Ref("palette", recordId))
+        BuskPadKind.LOOK -> records.look(project, recordId)?.let { PadRecord.Found(look = it) }
+            ?: PadRecord.Refused(AddPadOutcome.Ref("look", recordId))
+        BuskPadKind.CUE -> records.cue(project, recordId)?.let { PadRecord.Found(cue = it) }
+            ?: PadRecord.Refused(AddPadOutcome.Ref("cue", recordId))
+        BuskPadKind.CUE_STACK -> when (val stack = records.cueStack(project, recordId)) {
+            null -> PadRecord.Refused(AddPadOutcome.Ref("cue stack", recordId))
+            else -> if (stack.inRunningOrder) PadRecord.Refused(AddPadOutcome.InRunningOrder(stack.name)) else PadRecord.Found(cueStack = stack)
+        }
+    }
+
+/** The append's exactly-one refusal, which MCP's `set_busk_pads` answers too. */
+internal const val PAD_NAMES_ONE = "A pad must name exactly one of paletteId, lookId, cueId or cueStackId"
 
 internal sealed interface BuskLayoutOutcome {
     data object NotFound : BuskLayoutOutcome
@@ -694,7 +711,7 @@ internal fun pagesOf(project: DaoProject): List<DaoBuskPage> =
 private fun pageIn(project: DaoProject, pageId: Int): DaoBuskPage? =
     DaoBuskPage.findById(pageId)?.takeIf { it.project.id == project.id }
 
-private fun bankIn(project: DaoProject, bankId: Int): DaoBuskBank? =
+internal fun bankIn(project: DaoProject, bankId: Int): DaoBuskBank? =
     DaoBuskBank.findById(bankId)?.takeIf { it.column.page.project.id == project.id }
 
 private fun nameTaken(project: DaoProject, name: String, excluding: Int?): Boolean =
