@@ -78,6 +78,7 @@ class FxFadeTest : RouteIntegrationTest() {
         heads: List<String>,
         rowOn: String? = null,
         runs: Int? = null,
+        start: String? = null,
     ): LookDetails =
         post("/api/rest/projects/$projectId/looks") {
             contentType(ContentType.Application.Json)
@@ -90,7 +91,7 @@ class FxFadeTest : RouteIntegrationTest() {
                             targetType = "fixture", targetKey = head,
                             fxType = "Wave", family = "intensity", attribute = "dimmer",
                             cycle = 1.0, blendMode = "OVERRIDE", order = "NORMAL",
-                            parameters = parameters, runs = runs, sortOrder = i,
+                            parameters = parameters, runs = runs, start = start, sortOrder = i,
                         )
                     },
                 ),
@@ -492,6 +493,7 @@ class FxFadeTest : RouteIntegrationTest() {
         sort: Int = 0,
         order: String = "NORMAL",
         wings: Int = 1,
+        start: String? = null,
     ): UUID = transaction(state.database) {
         DaoCueAdHocFxEntity.new {
             cue = DaoCue[cueId]
@@ -502,6 +504,7 @@ class FxFadeTest : RouteIntegrationTest() {
             this.wings = wings
             this.ownBpm = ownBpm
             this.runs = runs
+            this.start = start
             sortOrder = sort
             runUuid = run
         }.uuid
@@ -841,7 +844,69 @@ class FxFadeTest : RouteIntegrationTest() {
         assertNotNull(adHoc.layerFxUuid, "matched by its own row when Q1 is taken back")
     }
 
+    @Test
+    fun `a Look FX's start reaches the stage, and an FX carried across a GO keeps its anchor`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+        client.seedLooks()
+        val restart = client.look("Restart pulse", PULSE_WAVE, listOf("hex-1"), start = "restart")
+        val q1 = cue("Q1", null, restart)
+        val q2 = cue("Q2", 3000, restart)
+        val (s, entries) = stack("S", 0, q1, q2)
+
+        manager.activateEntry(state, s, entries[0])
+        val pulse = one(q1)
+        assertEquals(FxStart.RESTART, pulse.dynamics.start, "stored canonically and spawned with it")
+        val anchor = engine.speedMasters.clockFor(pulse.speedMasterSlot).currentTick.tickNumber
+        pulse.anchorTick = anchor
+
+        manager.advanceStack(state, s, CueStackManager.AdvanceDirection.FORWARD)
+        val continuing = one(q2)
+        assertSame(pulse, continuing, "the same instance runs on")
+        assertEquals(anchor, continuing.anchorTick, "a GO is not a spawn: it keeps its place")
+    }
+
+    @Test
+    fun `a run carried across a GO onto another start keeps its place`() = testApplication {
+        mountTestApp(state)
+        jsonClient().seedLooks()
+        val run = UUID.randomUUID()
+        val q1 = cue("Q1", null).also { adHoc(it, "hex-1", run, start = "RESTART") }
+        val q2 = cue("Q2", 3000).also { adHoc(it, "hex-1", run, start = "NEXT_BAR") }
+        val q3 = cue("Q3", 3000).also { adHoc(it, "hex-1", run) }
+        val (s, _) = runStack(q1, q2, q3)
+        val pulse = one(q1)
+        val tick = engine.speedMasters.clockFor(pulse.speedMasterSlot).currentTick.tickNumber
+        pulse.anchorTick = tick - 30
+
+        manager.advanceStack(state, s, CueStackManager.AdvanceDirection.FORWARD)
+        val onBar = one(q2)
+        assertEquals(pulse.id, onBar.id, "the same effect runs on")
+        assertEquals(FxStart.NEXT_BAR, onBar.dynamics.start, "at Q2's start")
+        assertEquals(tick - 30, onBar.anchorTick, "a GO is not a spawn: the anchor holds")
+
+        manager.advanceStack(state, s, CueStackManager.AdvanceDirection.FORWARD)
+        val free = one(q3)
+        assertEquals(FxStart.FREE, free.dynamics.start)
+        val shift = assertNotNull(free.cycleShift, "onto FREE the anchor becomes a shift")
+        assertEquals(-(tick - 30).toDouble(), shift.ticks, "counting from the master's zero, as many ticks run")
+    }
+
     // ─── The programmer ──────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `a pad press spawns a Look FX with its stored start`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+        client.seedLooks()
+        val nextBar = client.look("Bar pulse", PULSE_WAVE, listOf("hex-1"), start = "NEXT_BAR")
+        val pressed = client.post("/api/rest/projects/$projectId/looks/${nextBar.id}/toggle") {
+            contentType(ContentType.Application.Json)
+            setBody(ToggleLookRequest(targets = listOf(CueTargetDto("fixture", "hex-1"))))
+        }
+        assertEquals(HttpStatusCode.OK, pressed.status)
+        assertEquals(FxStart.NEXT_BAR, bandFx().single().dynamics.start)
+    }
 
     @Test
     fun `a pad press at a 2 s programmer fade grows the effect, and a release shrinks it`() = testApplication {

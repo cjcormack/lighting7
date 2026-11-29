@@ -260,7 +260,7 @@ class FxComposePassTest {
         rig.withCompanionOn(TimingSource.WALL_CLOCK)
 
         rig.engine.processBeatTick(tick(100), T0 + 5)
-        assertEquals(100L, pulse.runsStartTick, "its count starts on its master's tick")
+        assertEquals(100L, pulse.anchorTick, "its count starts on its master's tick")
         for (n in 101L until 124L) {
             rig.engine.processBeatTick(tick(n), T0 + 5 + (n - 100) * 21)
             rig.engine.processWallClockTick(T0 + 15 + (n - 100) * 21)
@@ -282,7 +282,7 @@ class FxComposePassTest {
         rig.engine.updateFx(pulse.id, newRuns = 2)
         rig.engine.processWallClockTick(T0 + 10)
         assertEquals(200, rig.dimmer, "the ticker-woken pass starts its count and paints it")
-        assertEquals(10L, rig.engine.getFx(pulse.id)!!.runsStartTick, "from the tick the master is on")
+        assertEquals(10L, rig.engine.getFx(pulse.id)!!.anchorTick, "from the tick the master is on")
     }
 
     @Test

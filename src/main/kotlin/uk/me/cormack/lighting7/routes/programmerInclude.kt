@@ -383,6 +383,7 @@ internal fun CueAdHocFxDto.toFxSpec() = LookFxSpec(
     segments = segments,
     parts = parts,
     spreadUnit = spreadUnit,
+    start = start,
 )
 
 /** The include target for [cueData], included from [entryId], for [uk.me.cormack.lighting7.fx.ProgrammerStore]. */

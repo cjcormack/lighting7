@@ -244,7 +244,7 @@ export function PaletteEditor({
    * re-stamped, because it is the family's default (D8) and the family has not moved.
    */
   const chooseFx = useCallback(
-    (entry: FxLibraryEntry, extra?: FxStart) => {
+    (entry: FxLibraryEntry, extra?: StepFxSeed) => {
       setFxDraft((prev) => {
         // The timing fields carry over only **within one timing source**: `cycle` is beats
         // on the grid and seconds on the clock, so a 10-second cycle carried into a beat effect
@@ -262,7 +262,7 @@ export function PaletteEditor({
         const spec = startingSpec(entry, { attribute: extra?.attribute })
         // An Own tempo carries within one timing source like the division it qualifies.
         const ownBpm = sameTiming ? (prev?.ownBpm ?? null) : null
-        // A step effect's start is the controls' (`FxStart`): Palette Steps is filed under this
+        // A step effect's start is the controls' (`StepFxSeed`): Palette Steps is filed under this
         // family with its palettes, Slot Steps names a setting and its first slots.
         const category = extra?.family ?? drivenCategoryOf(entry)
         return {
@@ -303,6 +303,8 @@ export function PaletteEditor({
                 ? { spreadUnit: 'STEP' as const }
                 : { spreadUnit: 'CYCLE' as const, spread: 1 }
               : {}),
+          // Where it starts (moving-head-fx plan D13) means the same whichever effect runs.
+          ...(prev?.start != null && prev.start !== 'FREE' ? { start: prev.start } : {}),
           // The draft's own reading of its kind, until the desk answers with the registry's: what
           // tells a wall-clock effect's Natural (no rate master) from a beat effect on a master.
           timingSource: entry.timingSource ?? 'BEAT',
@@ -589,7 +591,7 @@ function FxControls({
   library: FxLibraryEntry[] | undefined
   draft: PaletteFx | null
   entry: FxLibraryEntry | undefined
-  onChoose: (entry: FxLibraryEntry, extra?: FxStart) => void
+  onChoose: (entry: FxLibraryEntry, extra?: StepFxSeed) => void
   onPatch: (patch: Partial<FxDraft>) => void
   onAttribute: (attribute: string, parameters?: Record<string, string>) => void
 }) {
@@ -628,7 +630,7 @@ function FxControls({
   const slotSplits = useMemo(() => anySplittingWheel(fixtures ?? [], draft?.attribute), [fixtures, draft?.attribute])
 
   /** What a step effect starts on here: Palette Steps its family's palettes, Slot Steps a gobo wheel. */
-  const startOf = (chosen: FxLibraryEntry): FxStart | undefined => {
+  const startOf = (chosen: FxLibraryEntry): StepFxSeed | undefined => {
     if (isPaletteSteps(chosen.name) && stepOffer != null) {
       return {
         family: categoryForFamily(family),
@@ -777,7 +779,7 @@ const PALETTE_SCOPE: FxScope = { heads: true, elementMode: true, elementFilter: 
  * Where a step effect starts on an effect palette (effects plan §3.6): Palette Steps under this
  * family's category, Slot Steps on a named setting, each with its list filled.
  */
-interface FxStart {
+interface StepFxSeed {
   family?: string
   attribute?: string
   parameters?: Record<string, string>
@@ -851,6 +853,7 @@ function fxKey(effect: PaletteFx | null): string {
     effect.segments ?? 1,
     effect.parts ?? 0,
     effect.spreadUnit ?? 'CYCLE',
+    effect.start ?? 'FREE',
     Object.entries(effect.parameters).sort(([a], [b]) => a.localeCompare(b)),
   ])
 }

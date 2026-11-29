@@ -207,6 +207,8 @@ data class CueAdHocFxDto(
     val parts: Int = 0,
     /** What [spread] counts (fx-settings plan D6): `STEP`, the FX's own steps; null is `CYCLE`. */
     val spreadUnit: String? = null,
+    /** Where the FX starts on a press (moving-head-fx plan D13): `RESTART`, `NEXT_BEAT`, `NEXT_BAR`; null is `FREE`. */
+    val start: String? = null,
     /**
      * The stored effect's uuid, on read only, so a client can name one effect across writes
      * (show-cue-editing plan §3.4): a write keeps the uuid of every effect it keeps. Ignored by a
@@ -349,6 +351,8 @@ object DaoCueAdHocFx : IntIdTable("cue_ad_hoc_fx") {
     val parts = integer("spread_parts").default(0)
     /** [LookFxSpec.spreadUnit]: `STEP`, or null for `CYCLE` — every row written before it existed. */
     val spreadUnit = varchar("spread_unit", 8).nullable()
+    /** [LookFxSpec.start]: `RESTART`, `NEXT_BEAT` or `NEXT_BAR`, or null for `FREE` — every row written before it existed. */
+    val start = varchar("start_mode", 12).nullable()
     val uuid = javaUUID("uuid").autoGenerate()
 
     /** The run key (stack-timeline plan D7), null for an effect in no run; see [CueAdHocFxDto.runUuid]. */
@@ -396,6 +400,7 @@ class DaoCueAdHocFxEntity(id: EntityID<Int>) : IntEntity(id) {
     var segments by DaoCueAdHocFx.segments
     var parts by DaoCueAdHocFx.parts
     var spreadUnit by DaoCueAdHocFx.spreadUnit
+    var start by DaoCueAdHocFx.start
     var uuid by DaoCueAdHocFx.uuid
     var runUuid by DaoCueAdHocFx.runUuid
 }
@@ -707,6 +712,7 @@ internal fun DaoCueAdHocFxEntity.toDto() = CueAdHocFxDto(
     segments = segments,
     parts = parts,
     spreadUnit = spreadUnit,
+    start = start,
     uuid = uuid.toString(),
     runUuid = runUuid?.toString(),
 )

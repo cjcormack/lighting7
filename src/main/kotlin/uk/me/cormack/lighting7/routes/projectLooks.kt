@@ -329,6 +329,7 @@ internal fun Route.routeApiRestProjectLooks(state: State) {
                         this.segments = effect.segments
                         this.parts = effect.parts
                         this.spreadUnit = uk.me.cormack.lighting7.fx.SpreadUnit.canonical(effect.spreadUnit)
+                        this.start = uk.me.cormack.lighting7.fx.FxStart.canonical(effect.start)
                         sortOrder = effect.sortOrder
                     }
                 }
@@ -915,6 +916,7 @@ internal fun validateLookFx(effects: List<LookFxDto>, registry: FxRegistry): Str
                 segments = effect.segments,
                 parts = effect.parts,
                 spreadUnit = effect.spreadUnit,
+                start = effect.start,
                 fxType = effect.fxType,
                 fxSteps = registry.steps(effect.fxType),
             ),
@@ -1070,6 +1072,7 @@ private fun DaoLookFxEntity.take(effect: LookFxDto) {
     this.segments = effect.segments
     this.parts = effect.parts
     this.spreadUnit = uk.me.cormack.lighting7.fx.SpreadUnit.canonical(effect.spreadUnit)
+    this.start = uk.me.cormack.lighting7.fx.FxStart.canonical(effect.start)
     sortOrder = effect.sortOrder
 }
 
@@ -1232,6 +1235,7 @@ internal fun DaoLook.toDetailsDto(state: State): LookDetails {
                     segments = it.segments,
                     parts = it.parts,
                     spreadUnit = it.spreadUnit,
+                    start = it.start,
                     sortOrder = it.sortOrder,
                 )
             },

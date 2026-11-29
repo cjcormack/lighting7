@@ -1,3 +1,4 @@
+import type { FxStart } from '@/lib/fxStart'
 import type { SpreadUnit } from '@/lib/spreadShape'
 import type { CueTarget } from '@/api/cuesApi'
 import type { FxDirection, Timing } from '@/api/fxApi'
@@ -33,6 +34,7 @@ export interface StoredFxFields {
   parts?: number
   /** What `spread` counts (fx-settings plan D6): `STEP`, the FX's own steps; absent is `CYCLE`. */
   spreadUnit?: SpreadUnit
+  start?: FxStart
 }
 
 /**
@@ -96,5 +98,6 @@ export function previewDraftOf(
     // Said even when the FX says none, as Over is: the add starts a step FX naming no spread one step
     // behind, and a stored FX naming none counts the cycle.
     spreadUnit: effect.spreadUnit ?? 'CYCLE',
+    ...(effect.start != null ? { start: effect.start } : {}),
   }
 }

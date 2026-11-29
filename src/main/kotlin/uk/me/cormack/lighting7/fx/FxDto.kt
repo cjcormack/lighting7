@@ -95,6 +95,8 @@ data class FxDto(
     val parts: Int = 0,
     /** What [spread] counts (fx-settings plan D6): `CYCLE`, or `STEP` — the FX's own steps. */
     val spreadUnit: String = SpreadUnit.CYCLE.name,
+    /** Where the FX started (moving-head-fx plan D13): `FREE`, `RESTART`, `NEXT_BEAT` or `NEXT_BAR`. */
+    val start: String = FxStart.FREE.name,
     /**
      * An N-shot that has run its count and is kept, painting nothing, until its programmer layer
      * goes ([FxInstance.spent]). Any other spent N-shot has already left the list.
@@ -197,6 +199,7 @@ internal fun FxInstance.toFxDto(
         segments = dyn.segments,
         parts = dyn.parts,
         spreadUnit = dyn.spreadUnit.name,
+        start = dyn.start.name,
         spent = spent,
         leaving = leaving,
         speedMasterUuid = reportedSpeedMasterUuid,

@@ -8,13 +8,13 @@ import uk.me.cormack.lighting7.models.Timing
 /**
  * An FX member's phase as a pure function of one reading of its clock, its dynamics and its N-shot
  * anchor: what [FxInstance]'s phase functions answer on every pass, and what [FxSampler] answers for
- * a moment the stage has not reached. The instance keeps its own writes — anchoring an N-shot,
+ * a moment the stage has not reached. The instance keeps its own writes — its anchor,
  * [FxInstance.lastPhase] — outside these, and hears an N-shot member's runs through [RunsTally].
  */
 internal object FxPhase {
     /**
      * A beat FX's member phase at master tick [ticks], or NaN while the member holds ([FxInstance.isHolding]).
-     * [anchorTick] is where an N-shot's count began, read only when [FxDynamics.runs] is set. Integer
+     * [anchorTick] is where the FX's count began, read only when [countsFromAnchor]. Integer
      * arithmetic, as [MasterClock.phaseForDivision] always was, so a forever effect's phase is unchanged.
      */
     fun beatPhaseAt(
@@ -129,12 +129,18 @@ internal object FxPhase {
         return own(floor(elapsed / cycleDurationMs).toLong(), basePhase, distributionOffset) + dynamics.phaseOffset
     }
 
-    /** An N-shot counts from its anchor; a forever FX from the clock's zero. */
+    /**
+     * Whether [dynamics] counts from the instance's anchor (an N-shot, or a start other than
+     * [FxStart.FREE]) rather than its clock's zero.
+     */
+    fun countsFromAnchor(dynamics: FxDynamics): Boolean = dynamics.runs != null || dynamics.start.anchored
+
+    /** Ticks since the anchor, held at 0 before a `NEXT_` start's boundary; a free forever FX's clock as it is. */
     private fun elapsed(ticks: Long, anchorTick: Long, dynamics: FxDynamics): Long =
-        if (dynamics.runs == null) ticks else ticks - anchorTick
+        if (countsFromAnchor(dynamics)) (ticks - anchorTick).coerceAtLeast(0L) else ticks
 
     private fun elapsed(scaledMs: Double, anchorMs: Double, dynamics: FxDynamics): Double =
-        if (dynamics.runs == null) scaledMs else scaledMs - anchorMs
+        if (countsFromAnchor(dynamics)) (scaledMs - anchorMs).coerceAtLeast(0.0) else scaledMs
 
     /** The member's own clock, in cycles: the FX's, less this member's offset. */
     private fun own(cycles: Long, basePhase: Double, distributionOffset: Double): Double = cycles + basePhase - distributionOffset

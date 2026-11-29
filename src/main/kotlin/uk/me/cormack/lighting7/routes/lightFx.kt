@@ -210,6 +210,8 @@ data class AddFxRequest(
      * (`STEP`, 1: D7); anything else is `CYCLE`.
      */
     val spreadUnit: String? = null,
+    /** Where the FX starts (moving-head-fx plan D13): `FREE` (absent), `RESTART`, `NEXT_BEAT` or `NEXT_BAR`. */
+    val start: String? = null,
     /**
      * Create this effect in the programmer's reserved priority band
      * ([FxEngine.PROGRAMMER_FX_PRIORITY_BASE]) rather than as a plain manual effect. Band
@@ -269,6 +271,8 @@ data class IndirectFxDto(
     val parts: Int = 0,
     /** See [FxDto.spreadUnit]. */
     val spreadUnit: String = SpreadUnit.CYCLE.name,
+    /** See [FxDto.start]. */
+    val start: String = FxStart.FREE.name,
 )
 
 @Serializable
@@ -338,6 +342,8 @@ data class UpdateFxRequest(
      * heads' offsets. `STEP` on an FX with no steps is refused.
      */
     val spreadUnit: String? = null,
+    /** Where the FX starts (moving-head-fx plan D13); null = no change. A new start counts again from the next pass. */
+    val start: String? = null,
     /**
      * The heads this edit is for (apply-model plan §3.4, D5): fixtures, cells and groups, as a press
      * names them. Absent, or naming every head the effect paints, is the in-place edit. Naming some
@@ -403,7 +409,12 @@ internal sealed interface FxUpdateOutcome {
  *
  * Every refusal is decided before anything moves, so a refused update changes nothing.
  */
-internal fun applyFxUpdate(state: State, fxId: Long, request: UpdateFxRequest): FxUpdateOutcome {
+internal fun applyFxUpdate(
+    state: State,
+    fxId: Long,
+    request: UpdateFxRequest,
+    startKeepsPlace: Boolean = false,
+): FxUpdateOutcome {
     val engine = state.show.fxEngine
     val existing = engine.getFx(fxId) ?: return FxUpdateOutcome.NotFound
     val (edit, splitHeads) = when (val parsed = parseFxUpdate(state, existing, request)) {
@@ -412,7 +423,7 @@ internal fun applyFxUpdate(state: State, fxId: Long, request: UpdateFxRequest): 
     }
     return try {
         if (splitHeads == null) {
-            engine.updateFx(fxId, edit)?.let { FxUpdateOutcome.Updated(it) } ?: FxUpdateOutcome.NotFound
+            engine.updateFx(fxId, edit.copy(startKeepsPlace = startKeepsPlace))?.let { FxUpdateOutcome.Updated(it) } ?: FxUpdateOutcome.NotFound
         } else {
             // Every head becomes its own copy, still running exactly as it was, and then the named
             // heads' copies take the edit, each through the same in-place edit a whole effect gets.
@@ -487,6 +498,7 @@ internal fun parseFxUpdate(state: State, existing: FxInstance, request: UpdateFx
         val newAmount = request.amount?.let { FxSpecCoercion.Strict.amount(it) }
         val newDirection = request.direction?.let { FxSpecCoercion.Strict.direction(it) }
         val newRuns = FxSpecCoercion.Strict.runs(request.runs)
+        val newStart = request.start?.let { FxSpecCoercion.Strict.start(it) }
         if (request.runForever && newRuns != null) {
             return refused("runs and runForever are two answers to one question — send one")
         }
@@ -592,6 +604,7 @@ internal fun parseFxUpdate(state: State, existing: FxInstance, request: UpdateFx
                 newSegments = request.segments,
                 newParts = request.parts,
                 newSpreadUnit = newSpreadUnit,
+                newStart = newStart,
             ),
             splitHeads,
         )
@@ -601,13 +614,21 @@ internal fun parseFxUpdate(state: State, existing: FxInstance, request: UpdateFx
 }
 
 /**
- * A new effect's Size, Direction, Runs and spread shape (effects plan D2, D5, D9, D4) from a request,
- * the FX's own direction where it names none, strictly: a size outside 0–1, an unknown direction, a count below one or a shape out of range (or
- * wings under a mirrored order — read from the instance, so its Order is set first) throws for the
- * add route's 400. Shared by the fixture and group add routes, as [markProgrammerOwned] is.
+ * A new effect's Size, Direction, Runs, spread shape and start (effects plan D2, D5, D9, D4;
+ * moving-head-fx plan D13) from a request, the FX's own direction where it names none, strictly: a
+ * size outside 0–1, an unknown direction or start, a count below one or a shape out of range (or wings
+ * under a mirrored order — read from the instance, so its Order is set first) throws for the add
+ * route's 400. Shared by the fixture and group add routes, as [markProgrammerOwned] is.
  */
-internal fun FxInstance.applyRequestedDynamics(size: Double, direction: String?, runs: Int?, shape: SpreadShape) {
+internal fun FxInstance.applyRequestedDynamics(
+    size: Double,
+    direction: String?,
+    runs: Int?,
+    shape: SpreadShape,
+    start: String? = null,
+) {
     val checkedSize = FxSpecCoercion.Strict.amount(size)
+    val checkedStart = start?.let { FxSpecCoercion.Strict.start(it) } ?: FxStart.FREE
     val checkedDirection = direction?.let { FxSpecCoercion.Strict.direction(it) } ?: effect.defaultDirection
     val checkedRuns = FxSpecCoercion.Strict.runs(runs)
     val checkedShape = FxSpecCoercion.Strict.spreadShape(shape, order, fxTypeId, effect.stepCount != null)
@@ -616,6 +637,7 @@ internal fun FxInstance.applyRequestedDynamics(size: Double, direction: String?,
             amount = checkedSize, direction = checkedDirection, runs = checkedRuns,
             spread = checkedShape.spread, wings = checkedShape.wings,
             segments = checkedShape.segments, parts = checkedShape.parts, spreadUnit = checkedShape.unit,
+            start = checkedStart,
         )
     }
 }
@@ -711,6 +733,7 @@ private fun FxInstance.toIndirectDto() = IndirectFxDto(
     segments = dynamics.segments,
     parts = dynamics.parts,
     spreadUnit = dynamics.spreadUnit.name,
+    start = dynamics.start.name,
     spent = spent,
 )
 
@@ -762,6 +785,7 @@ internal fun buildFxInstance(
         requestedSpreadShape(
             request.spread, request.wings, request.segments, request.parts, request.spreadUnit, effect.stepCount != null,
         ),
+        request.start,
     )
 
     // Propagate timing source and identity from the effect's registration

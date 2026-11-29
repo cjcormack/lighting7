@@ -1,3 +1,4 @@
+import type { FxStart } from '@/lib/fxStart'
 import type { SpreadUnit } from '@/lib/spreadShape'
 import type { AttributeFamily } from '@/lib/attributeFamily'
 import type { FxDirection, Timing } from './fxApi'
@@ -101,6 +102,7 @@ export interface PaletteFx {
   parts?: number
   /** What `spread` counts (fx-settings plan D6): `STEP`, the FX's own steps; absent is `CYCLE`. */
   spreadUnit?: SpreadUnit
+  start?: FxStart
   /**
    * `BEAT` or `WALL_CLOCK` — **resolved server-side on read and ignored on write**, the same
    * contract `PaletteRow.health` has.

@@ -129,6 +129,7 @@ internal fun Route.routeApiRestGroups(state: State) {
                         segments = instance.dynamics.segments,
                         parts = instance.dynamics.parts,
                         spreadUnit = instance.dynamics.spreadUnit.name,
+                        start = instance.dynamics.start.name,
                         spent = instance.spent,
                     )
                 }
@@ -246,6 +247,8 @@ data class AddGroupFxRequest(
     val segments: Int = 1,
     val parts: Int = 0,
     val spreadUnit: String? = null,
+    /** Where the FX starts (moving-head-fx plan D13) — see [AddFxRequest.start]. */
+    val start: String? = null,
     /**
      * Create this effect in the programmer's reserved priority band
      * ([FxEngine.PROGRAMMER_FX_PRIORITY_BASE]). See [AddFxRequest.programmerOwned].
@@ -297,6 +300,8 @@ data class GroupFxDto(
     val parts: Int = 0,
     /** See [uk.me.cormack.lighting7.fx.FxDto.spreadUnit]. */
     val spreadUnit: String = uk.me.cormack.lighting7.fx.SpreadUnit.CYCLE.name,
+    /** See [uk.me.cormack.lighting7.fx.FxDto.start]. */
+    val start: String = uk.me.cormack.lighting7.fx.FxStart.FREE.name,
 )
 
 @Serializable
@@ -425,6 +430,7 @@ private fun applyGroupFx(
             requestedSpreadShape(
                 request.spread, request.wings, request.segments, request.parts, request.spreadUnit, effect.stepCount != null,
             ),
+            request.start,
         )
         request.timing?.let { t -> updateDynamics { it.copy(timing = t) } }
         speedMasterUuid = requireSpeedMasterUuid(request.speedMasterUuid)

@@ -1236,9 +1236,10 @@ effects plan's P2); the editor only writes the three fields.
   stored one rewritten at half the cycle with its phase offset, spread and runs doubled, which plays
   the same (`LegacyFxOutputTest`).
 - **Runs** (D9): `runs`, at least 1, null for forever. The count runs on the FX's clock from
-  its first pass with a count — a master's tick (`FxInstance.runsStartTick`) for a beat FX, the
-  scaled accumulator (`runsStartScaledMs`) for a wall-clock one — so a count given to a running
-  FX runs from then, and its first cycle starts at the top whatever the master's bar. A member
+  its anchor — a master's tick (`FxInstance.anchorTick`) for a beat FX, the scaled accumulator
+  (`anchorScaledMs`) for a wall-clock one — which is its first pass with a count, or the beat or bar
+  its start waits for (§"Where an FX starts"), so a count given to a running FX runs from then, and
+  its first cycle starts at the top whatever the master's bar. A member
   runs while its own clock, the FX's less its distribution offset, is in `[0, N)`: it holds what
   is underneath before its offset comes round and after its own N, so a one-shot chase ripples in
   and out rather than showing a tail at the start. The phase functions answer `NaN` for a holding
@@ -1249,11 +1250,16 @@ effects plan's P2); the editor only writes the three fields.
   covered, **unless a programmer layer spawned it**, which is kept `spent`, painting nothing, because
   the layer's recook would otherwise spawn it afresh and fire it again on the next unrelated
   programmer write; the layer's release removes it. A new count (`updateFx`'s `newRuns`, or
-  `clearRuns` for forever) re-anchors from the next pass and wakes a spent instance. An FX that
+  `clearRuns` for forever) re-anchors from the next pass and wakes a spent instance, as a new start does. An FX that
   is **held** — Blind, a stomp, the programmer's value — still computes its phases, so its count runs
   on while it is held, as its clock does; a **paused** one is not processed and does not finish. An
   expansion with no members evaluates nothing, so a group emptied by a reload does not end an
   FX.
+- **Where an FX starts** (moving-head-fx plan D13): `start`, stored on the same three FX homes
+  (`start_mode`, null for `FREE`; sync v60, `docs/sync-engineering.md` §"Version 60"). §"Phase
+  Calculation" says what each does to the clock. The editor's *Starts* chip sits beside Runs; MCP's
+  FX schemas take `start`, and `describe_rig` and `get_current_state` say it where it is not `FREE`.
+  REST and `updateFx` take it as they take `runs`, a new one re-anchoring from the next pass.
 - **On the wire**: `POST /fx/add` and `POST /groups/{name}/fx` take `amount`, `direction` and `runs`;
   `PUT /fx/{id}` and `updateFx` take all three with null meaning keep, plus `runForever: true` to
   clear a count (beside a `runs`, refused). `FxDto` (and the group and indirect DTOs) reports
@@ -1630,11 +1636,35 @@ nothing, and an FX that names no shape bounces bit for bit as before (P6;
 
 Then, on that phase, the FX's **direction** and **runs** (§"Amount, direction and runs"): a
 member outside its runs answers `NaN` and paints nothing, and Backward and Bounce read the phase
-backward on the member's own cycles. For an FX with a run count the clock is counted from the FX's start
-rather than the master's tick 0. A forever FX's phase is exactly what it was — the clock is
+backward on the member's own cycles. For an FX with a run count, or a start other than `FREE`, the
+clock is counted from the FX's anchor rather than the master's tick 0 (below). A forever `FREE` FX's phase is exactly what it was — the clock is
 still split into whole cycles and a fraction in integer arithmetic — and the whole-target form
 (`calculatePhase`) is the same function at offset 0 — except for a copy split off a spread
 (`FxInstance.splitMember`), which makes its member's call: that member's offset and group size.
+
+**Where an FX starts** (moving-head-fx plan D13). A beat FX's clock is its master's tick count, so a
+`FREE` FX — the default, and every FX stored before the field — pressed mid-bar comes in mid-cycle.
+`FxStart` (`fx/FxStart.kt`) is the stored choice, an `FxDynamics` field: `RESTART` anchors the clock at
+the FX's first pass, `NEXT_BEAT` and `NEXT_BAR` at the master's next multiple of 24 or 96 ticks at or
+after it (`FxStart.anchorAt`), the grid a `FREE` FX's phase 0 falls on. The anchor is
+`FxInstance.anchorTick`, the one a run count reads, so runs count from the start; it is set on the first
+pass that counts from it (`FxPhase.countsFromAnchor`: runs, or an anchored start), and a master whose
+count goes back before it re-anchors: at once by more than the start's grid (`FxStart.gridTicks`), and
+within it only once the FX has run, so one still waiting for its boundary keeps waiting. Before a `NEXT_`
+anchor the elapsed ticks hold at 0 (`FxPhase.elapsed`), so the FX paints its first step until the
+boundary — a spread member of an N-shot holds what is underneath until its own offset comes round, as at
+the anchor. A wall-clock FX, Own tempo included, has no beat: every anchored start anchors on its first
+pass, so `NEXT_BEAT` and `NEXT_BAR` run as `RESTART`. **Only a spawn anchors**: `carryRunState` carries
+the anchor to a swap, a split's copies and a restore, and a GO's continuing FX is the same instance, so
+an FX carried across a GO, re-prioritised on a press or swapped for a speed change keeps its place. A GO
+handing a run on to another start, or *Update stage* aligning one, edits it with `FxEdit.startKeepsPlace`:
+the count is re-expressed rather than restarted (onto an anchored start from `FREE` the anchor is tick 0;
+back onto `FREE` the anchor becomes a `CycleShift`, gliding onto the grid as `keepCycles`' does). A move
+to another speed master shifts the anchor onto the new master's ticks, so as many have run; one still
+waiting waits for the new master's boundary. Any other new count or new start (`updateFx`'s `newRuns`,
+`clearRuns`, `newStart`) re-anchors from the next pass. The
+sampler takes an FX not yet counting as anchored where its first pass would anchor it, and a `NEXT_`
+anchor ahead of now as it is, so the preview draws the hold.
 
 **A speed change keeps the FX's place** (fx-speed plan D6). `FxEngine.updateFx` swaps the instance
 for a new cycle, and the swap keeps its **elapsed cycles**, whole and fraction, so its phase, its run
@@ -1646,7 +1676,8 @@ shift, linearly over one new cycle from the tick of the change, to the nearest m
 — one cycle, two under Bounce (`glideGridCycles`), so its forward cycles start where an unmoved
 one's would — after which its phase is an unmoved FX's: at a snap each cycle starts on a bar or a
 beat again. It moves at most half a grid, at most a cycle, in a cycle, so it never runs backwards. An
-FX with runs keeps its count and does not glide; nor does a wall-clock FX, Own tempo included, which
+FX with runs keeps its count and does not glide, nor does a `RESTART` FX, which counts from the press and
+so has no grid to glide to (a `NEXT_` FX glides onto whole cycles from its anchor, a beat or a bar); nor does a wall-clock FX, Own tempo included, which
 has no master grid: `keepCycles` rescales its accumulator (and its runs anchor) by the ratio of the
 cycles. Every instance that stands in for another — a swap, a split's head copies, a programmer
 undo's restore — takes it with the rest of the run's place (`FxEngine.carryRunState`), and then
@@ -1783,8 +1814,8 @@ the rule the attribute-stack read asks, against one snapshot of the programmer a
 them:
 
 - `fx/FxPhase.kt`: a member's phase from one reading of its clock — a master tick (`beatPhaseAt`) or
-  scaled milliseconds (`wallClockPhaseAt`) — its dynamics and its Runs anchor, or NaN while it holds.
-  The instance keeps its writes outside: anchoring `runsStartTick` / `runsStartScaledMs`,
+  scaled milliseconds (`wallClockPhaseAt`) — its dynamics and its anchor, or NaN while it holds.
+  The instance keeps its writes outside: anchoring `anchorTick` / `anchorScaledMs`,
   `lastPhase`, and the Runs tally (`RunsTally`) the compose pass reads to end a spent FX.
 - `fx/FxBlend.kt`: the blend and weight as functions of (before, output, blend, weight) — a byte,
   RGB, an exact position axis (*Around* about 128) and a setting's slot (from half weight up) — and the
@@ -3033,7 +3064,7 @@ and:
 - the tick-failure count (§"Tick-path failures") counts only passes its own clock woke;
 - an FX's runs end (`finishRuns`) only on a pass its own clock woke — on any other pass a member
   outside its runs simply holds what is underneath, as it does anyway. Its count starts on the
-  first pass that paints it, whichever clock woke it: a beat FX's `runsStartTick` is the
+  first pass that paints it, whichever clock woke it: a beat FX's `anchorTick` is the
   master tick it was painted at, so a count given to a running beat FX starts from the tick the
   master is on rather than leaving the FX unpainted until the next one;
 - the leaving sweep (`retireFinishedLeaving`) runs on ticker-woken passes, at 50 Hz whether or not

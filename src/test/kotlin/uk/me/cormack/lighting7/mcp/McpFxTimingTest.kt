@@ -75,6 +75,24 @@ class McpFxTimingTest : RouteIntegrationTest() {
     }
 
     @Test
+    fun `an effect's start is stored canonically, omitted for FREE, and an unknown one refused by name`() {
+        patchFoh("hex")
+        val bar = call("create_look", """{"name":"Bar","fx":[${effect("Wave", "intensity", ""","start":"next_bar"""")}]}""")
+        assertTrue(bar.success, bar.result)
+        val free = call("create_look", """{"name":"Free","fx":[${effect("Wave", "intensity")}]}""")
+        assertTrue(free.success, free.result)
+        val starts = transaction(state.database) {
+            listOf("Bar", "Free").map { name -> DaoLook.find { DaoLooks.name eq name }.single().effects.single().start }
+        }
+        assertEquals(listOf("NEXT_BAR", null), starts)
+
+        val wrong = call("create_look", """{"name":"Wrong","fx":[${effect("Wave", "intensity", ""","start":"SOON"""")}]}""")
+        assertFalse(wrong.success)
+        val said = "${wrong.description} ${wrong.result}"
+        assertTrue("start" in said && "SOON" in said, said)
+    }
+
+    @Test
     fun `a Beam master takes a new beam effect`() {
         patchFoh("shehds-led19-rgbw-24ch")
         val beamMaster = assertIs<CreateSpeedMasterOutcome.Created>(

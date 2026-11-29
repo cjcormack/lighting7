@@ -8,6 +8,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import uk.me.cormack.lighting7.fx.ElementMode
+import uk.me.cormack.lighting7.fx.FxStart
 import uk.me.cormack.lighting7.fx.SpreadShape
 import uk.me.cormack.lighting7.fx.SpreadUnit
 
@@ -104,8 +105,8 @@ private const val OWN_BPM_DESCRIPTION =
         "not with speedMasterUuid or rateSpeedMasterUuid."
 
 /**
- * Amount, Direction, Runs (effects plan D2, D5, D9) and the spread's shape (D4), the same on every
- * effect schema — added where each schema lists its timing.
+ * Amount, Direction, Runs (effects plan D2, D5, D9), the spread's shape (D4) and the start
+ * (moving-head-fx plan D13), the same on every effect schema — added where each schema lists its timing.
  */
 private fun kotlinx.serialization.json.JsonObjectBuilder.putFxDynamics() {
     put("amount", buildJsonObject {
@@ -129,6 +130,18 @@ private fun kotlinx.serialization.json.JsonObjectBuilder.putFxDynamics() {
             "description",
             "Run this many cycles and stop, each head handing back to what is underneath after its own — a flash on cue " +
                 "is 1. Omit to run forever.",
+        )
+    })
+    put("start", buildJsonObject {
+        put("type", "string")
+        put("enum", buildJsonArray { FxStart.entries.forEach { add(it.name) } })
+        put(
+            "description",
+            "Where the FX is in its cycle when it is pressed. FREE runs on its speed master's beat grid, so a Look " +
+                "pressed mid-bar comes in mid-cycle. RESTART starts on its first step at the press. NEXT_BEAT and " +
+                "NEXT_BAR hold the first step until the master's next beat or bar (four beats), then run; a wall-clock FX " +
+                "runs both as RESTART. Runs count from the start. An FX already running when its cue or Look is pressed " +
+                "again keeps its place. Set it on each FX of a Look that should start together. Omit for FREE.",
         )
     })
     put("spread", buildJsonObject {

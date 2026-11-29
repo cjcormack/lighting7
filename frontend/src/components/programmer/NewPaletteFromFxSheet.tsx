@@ -149,6 +149,7 @@ export function NewPaletteFromFxSheet({
       ...(effect.segments != null && effect.segments !== 1 ? { segments: effect.segments } : {}),
       ...(effect.parts != null && effect.parts !== 0 ? { parts: effect.parts } : {}),
       ...(effect.spreadUnit === 'STEP' ? { spreadUnit: effect.spreadUnit } : {}),
+      ...(effect.start != null && effect.start !== 'FREE' ? { start: effect.start } : {}),
     }
     try {
       const created = await create({ projectId: projectIdNum, name: name.trim(), fx: body }).unwrap()

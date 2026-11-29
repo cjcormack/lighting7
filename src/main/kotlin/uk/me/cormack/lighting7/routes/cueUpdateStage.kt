@@ -1,5 +1,6 @@
 package uk.me.cormack.lighting7.routes
 
+import uk.me.cormack.lighting7.fx.FxStart
 import uk.me.cormack.lighting7.fx.SpreadUnit
 import kotlinx.serialization.Serializable
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
@@ -201,12 +202,13 @@ private fun reconcile(
 /**
  * Edit running effect [fxId] in place from [from]'s settings to [to]'s, through
  * [applyFxUpdate] on [alignmentRequest] — a GO handing an effect run on with new settings, and
- * undoing that when the GO gives it back ([uk.me.cormack.lighting7.fx.CueHolds]). Answers the
+ * undoing that when the GO gives it back ([uk.me.cormack.lighting7.fx.CueHolds]). A new start keeps
+ * the run's place, since only a spawn anchors (moving-head-fx plan D13). Answers the
  * instance running now, which a swapping edit replaces, or null when the edit was refused or the
  * effect is gone.
  */
 internal fun alignFx(state: State, fxId: Long, from: FxSettingsSnapshot, to: FxSettingsSnapshot): FxInstance? =
-    when (val outcome = applyFxUpdate(state, fxId, alignmentRequest(from, to))) {
+    when (val outcome = applyFxUpdate(state, fxId, alignmentRequest(from, to), startKeepsPlace = true)) {
         is FxUpdateOutcome.Updated -> outcome.instance
         else -> {
             logger.info("effect {} not edited in place ({})", fxId, outcome)
@@ -267,6 +269,7 @@ internal fun alignmentRequest(live: FxSettingsSnapshot, fresh: FxSettingsSnapsho
         segments = now.segments.takeIf { it != was.segments },
         parts = now.parts.takeIf { it != was.parts },
         spreadUnit = SpreadUnit.stored(now.spreadUnit).name.takeIf { now.spreadUnit != was.spreadUnit },
+        start = FxStart.stored(now.start).name.takeIf { now.start != was.start },
     )
 }
 

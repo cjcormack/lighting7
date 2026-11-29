@@ -42,6 +42,8 @@ object FxSpecCoercion {
 
         fun spreadUnit(raw: String): SpreadUnit? = SpreadUnit.byName(raw)
 
+        fun start(raw: String): FxStart? = FxStart.byName(raw)
+
         /**
          * [raw] as the name a row stores — `"backward"` as `BACKWARD` — for a value a write boundary
          * has already checked with [Strict.problem]; an unknown one is passed through unchanged.
@@ -84,6 +86,9 @@ object FxSpecCoercion {
         fun spreadUnit(raw: String): SpreadUnit =
             Names.spreadUnit(raw) ?: fail("spreadUnit", raw, SpreadUnit.entries.map { it.name })
 
+        fun start(raw: String): FxStart =
+            Names.start(raw) ?: fail("start", raw, FxStart.entries.map { it.name })
+
         /**
          * The message the four functions above would throw for the first unrecognised value, or
          * null when every value supplied parses. **A null argument is "absent"** and takes no
@@ -109,6 +114,7 @@ object FxSpecCoercion {
             spreadUnit: String? = null,
             fxType: String? = null,
             fxSteps: Boolean? = null,
+            start: String? = null,
         ): String? {
             blendMode?.let { raw ->
                 Names.blendMode(raw) ?: return message("blendMode", raw, BlendMode.entries.map { it.name })
@@ -126,6 +132,9 @@ object FxSpecCoercion {
             }
             direction?.let { raw ->
                 Names.direction(raw) ?: return message("direction", raw, FxDirection.entries.map { it.name })
+            }
+            start?.let { raw ->
+                Names.start(raw) ?: return message("start", raw, FxStart.entries.map { it.name })
             }
             amount?.let { amountProblem(it)?.let { problem -> return problem } }
             runs?.let { runsProblem(it)?.let { problem -> return problem } }
@@ -243,6 +252,9 @@ object FxSpecCoercion {
 
         fun direction(raw: String?, context: () -> String): FxDirection =
             resolve(raw, context, "direction", FxDirection.FORWARD, Names::direction)
+
+        fun start(raw: String?, context: () -> String): FxStart =
+            resolve(raw, context, "start", FxStart.STORED_DEFAULT, Names::start)
 
         /** A stored Amount outside 0–1 (hand-edited, or a newer desk's oversize) clamps, with a warn. */
         fun amount(raw: Double, context: () -> String): Double {

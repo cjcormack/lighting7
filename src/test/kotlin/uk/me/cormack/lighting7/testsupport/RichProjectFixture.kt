@@ -722,6 +722,8 @@ fun seedRichProject(state: State): Int = transaction(state.database) {
         cycle = 4.0; blendMode = "OVERRIDE"; order = "NORMAL"
         spread = 2.0
         spreadUnit = "STEP"
+        // Where it starts (moving-head-fx plan D13, formatVersion 60), non-default in each FX home.
+        start = "NEXT_BAR"
         sortOrder = 0
     }
     // A position FX's centre, spelled the UK way since v39 (terminology plan D20).
@@ -819,6 +821,7 @@ fun seedRichProject(state: State): Int = transaction(state.database) {
         parameters = mapOf("colours" to "#ff0000,#00ff00,#0000ff")
         spread = 1.5
         spreadUnit = "STEP"
+        start = "RESTART"
     }
 
     // A **per-fixture** template — a focus position, where each head holds its own value. Seeded
@@ -988,6 +991,7 @@ fun seedRichProject(state: State): Int = transaction(state.database) {
         attribute = "rgbColour"
         spread = 3.0
         spreadUnit = "STEP"
+        start = "NEXT_BEAT"
         sortOrder = 5
     }
     // A timed layer over the effects-only look — the shape a timed preset application migrated into,

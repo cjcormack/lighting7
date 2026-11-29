@@ -1,3 +1,4 @@
+import type { FxStart } from '@/lib/fxStart'
 import type { FxDirection, Timing, UpdateFxRequest } from '@/api/fxApi'
 import type { ActiveFx, FxLibraryEntry, FxParamUnit, FxParameterDef, FxPreset } from '@/store/fixtureFx'
 import { OWN_BPM_DEFAULT, clampOwnBpm, isOnNatural, swappedTiming } from '@/lib/fxTiming'
@@ -467,6 +468,8 @@ export interface FxDraft {
   parts: number
   /** What [spread] counts (fx-settings plan D6): the cycle, or the FX's own steps. */
   spreadUnit: SpreadUnit
+  /** Where it is in its cycle when pressed (moving-head-fx plan D13). */
+  start: FxStart
 }
 
 /**
@@ -499,6 +502,7 @@ export function draftOf(effect: ActiveFx): FxDraft {
     segments: effect.segments ?? 1,
     parts: effect.parts ?? 0,
     spreadUnit: effect.spreadUnit ?? 'CYCLE',
+    start: effect.start ?? 'FREE',
   }
 }
 
@@ -541,6 +545,7 @@ export type OptionalField =
   | 'segments'
   | 'parts'
   | 'spreadUnit'
+  | 'start'
 
 export const OPTIONAL_FIELDS: readonly OptionalField[] = [
   'timing',
@@ -559,6 +564,7 @@ export const OPTIONAL_FIELDS: readonly OptionalField[] = [
   'segments',
   'parts',
   'spreadUnit',
+  'start',
 ]
 
 /**
@@ -614,6 +620,7 @@ export function updateRequestOf(
     ...(touched.has('segments') ? { segments: draft.segments } : {}),
     ...(touched.has('parts') ? { parts: draft.parts } : {}),
     ...(touched.has('spreadUnit') ? { spreadUnit: draft.spreadUnit } : {}),
+    ...(touched.has('start') ? { start: draft.start } : {}),
     ...(!onOwn && touched.has('speedMasterUuid') && speedMasterUuid != null ? { speedMasterUuid } : {}),
     ...(touched.has('ownBpm') && draft.ownBpm == null && speedMasterUuid == null ? { seconds: false as const } : {}),
     ...(!onNatural && touched.has('rateSpeedMasterUuid') && draft.rateSpeedMasterUuid != null
@@ -871,6 +878,7 @@ export interface PaletteFxFields {
   parts?: number
   /** What the spread counts as stored (fx-settings plan D6); absent is `CYCLE`. */
   spreadUnit?: SpreadUnit
+  start?: FxStart
   /** The palette's resolved timing source, where the desk has said it. */
   timingSource?: string | null
   /** *Over* as stored; absent is Each fixture. */
@@ -905,6 +913,7 @@ export function paletteDraftOf(effect: PaletteFxFields, timingSource?: string | 
     segments: effect.segments ?? 1,
     parts: effect.parts ?? 0,
     spreadUnit: effect.spreadUnit ?? 'CYCLE',
+    start: effect.start ?? 'FREE',
   }
 }
 
@@ -946,6 +955,7 @@ export function withPaletteDraft<E extends PaletteFxFields>(
     ...(draft.segments !== 1 || effect.segments != null ? { segments: draft.segments } : {}),
     ...(draft.parts !== 0 || effect.parts != null ? { parts: draft.parts } : {}),
     ...(draft.spreadUnit !== 'CYCLE' || effect.spreadUnit != null ? { spreadUnit: draft.spreadUnit } : {}),
+    ...(draft.start !== 'FREE' || effect.start != null ? { start: draft.start } : {}),
   }
 }
 
@@ -1054,6 +1064,7 @@ export function differsFromPalette(
   if (draft.segments !== (effect.segments ?? 1)) return true
   if (draft.parts !== (effect.parts ?? 0)) return true
   if (draft.spreadUnit !== (effect.spreadUnit ?? 'CYCLE')) return true
+  if (draft.start !== (effect.start ?? 'FREE')) return true
   const names = new Set([...Object.keys(draft.parameters), ...Object.keys(effect.parameters)])
   for (const name of names) {
     if (!sameParam(draft.parameters[name] ?? defaults[name], effect.parameters[name] ?? defaults[name])) return true

@@ -81,7 +81,7 @@ class FxLiveEditRoutesTest : RouteIntegrationTest() {
         engine.getActiveFx().single { it.target.targetKey == key && it.programmerLayerFxKey != null }
 
     /** What phase is derived from: an edit that kept these kept the phase. */
-    private fun FxInstance.clock() = Triple(startedAtMs, startedAtBeat, accumulatedScaledMs)
+    private fun FxInstance.clock() = startedAtMs to accumulatedScaledMs
 
     // ── W3: updateFx ──────────────────────────────────────────────────────────
 

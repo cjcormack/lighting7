@@ -1225,7 +1225,6 @@ class FxEngine(
                 priority = effect.priority
                 programmerOrigin = effect.programmerOrigin
                 startedAtMs = effect.startedAtMs
-                startedAtBeat = effect.startedAtBeat
                 timingSource = effect.timingSource
                 ownBpm = effect.ownBpm
                 speedMasterUuid = effect.speedMasterUuid
@@ -1245,16 +1244,17 @@ class FxEngine(
     }
 
     /**
-     * [running]'s place in its run, which every instance standing in for another takes: its phase
-     * for reporting, the wall-clock accumulator, an N-shot's anchors and spent mark, and a beat
-     * effect's [FxInstance.cycleShift] (fx-speed plan D6). One list, so a field added here reaches a
-     * swap, a restore and a split alike.
+     * [running]'s place in its run, which every instance standing in for another takes: its phase for
+     * reporting, the wall-clock accumulator, its anchors (an N-shot's and a start's, D13), its spent
+     * mark, and a beat effect's [FxInstance.cycleShift] (fx-speed plan D6). One list, so a field added
+     * here reaches a swap, a restore and a split alike.
      */
     private fun FxInstance.carryRunState(running: FxInstance) {
         lastPhase = running.lastPhase
         accumulatedScaledMs = running.accumulatedScaledMs
-        runsStartTick = running.runsStartTick
-        runsStartScaledMs = running.runsStartScaledMs
+        anchorTick = running.anchorTick
+        anchorSeenTick = running.anchorSeenTick
+        anchorScaledMs = running.anchorScaledMs
         cycleShift = running.cycleShift
         spent = running.spent
     }
@@ -1525,6 +1525,8 @@ class FxEngine(
         newParts: Int? = null,
         /** What [newSpread] counts (fx-settings plan D6); null = keep. A dynamics field. */
         newSpreadUnit: SpreadUnit? = null,
+        /** Where the FX starts (moving-head-fx plan D13); null = keep. A change counts again from the next pass. */
+        newStart: FxStart? = null,
     ): FxInstance? = updateFx(
         fxId,
         FxEdit(
@@ -1535,7 +1537,7 @@ class FxEngine(
             newTimingSource = newTimingSource, replaceMasters = replaceMasters, newClock = newClock,
             newAmount = newAmount, newDirection = newDirection, newRuns = newRuns, clearRuns = clearRuns,
             newSpread = newSpread, newWings = newWings, newSegments = newSegments, newParts = newParts,
-            newSpreadUnit = newSpreadUnit,
+            newSpreadUnit = newSpreadUnit, newStart = newStart,
         ),
     )
 
@@ -1565,11 +1567,18 @@ class FxEngine(
         val newSegments: Int? = null,
         val newParts: Int? = null,
         val newSpreadUnit: SpreadUnit? = null,
+        val newStart: FxStart? = null,
+        /**
+         * Whether [newStart] leaves the running count where it is rather than counting again: a GO
+         * handing a run on (D13), which only a spawn anchors.
+         */
+        val startKeepsPlace: Boolean = false,
     ) {
         val touchesDynamics: Boolean
             get() = newPhaseOffset != null || newOrder != null || newElementMode != null || newElementFilter != null ||
                 newTimingMode != null || newAmount != null || newDirection != null || newRuns != null || clearRuns ||
-                newSpread != null || newWings != null || newSegments != null || newParts != null || newSpreadUnit != null
+                newSpread != null || newWings != null || newSegments != null || newParts != null || newSpreadUnit != null ||
+                newStart != null
 
         /** [dyn] with this edit's dynamics fields. */
         fun applyTo(dyn: FxDynamics): FxDynamics = dyn.copy(
@@ -1586,11 +1595,16 @@ class FxEngine(
             segments = newSegments ?: dyn.segments,
             parts = newParts ?: dyn.parts,
             spreadUnit = newSpreadUnit ?: dyn.spreadUnit,
+            start = newStart ?: dyn.start,
         )
 
-        /** Whether this edit moves [existing]'s Runs, which then count again from the next pass. */
+        /**
+         * Whether this edit moves [existing]'s Runs or its start, either of which then counts again
+         * from the next pass, re-anchoring as the new start says.
+         */
         fun movesRuns(existing: FxInstance): Boolean =
-            (clearRuns && existing.dynamics.runs != null) || (newRuns != null && newRuns != existing.dynamics.runs)
+            (clearRuns && existing.dynamics.runs != null) || (newRuns != null && newRuns != existing.dynamics.runs) ||
+                (!startKeepsPlace && newStart != null && newStart != existing.dynamics.start)
 
         /**
          * The clock [existing] runs on after this edit, when that is a move — a type swap, or onto or
@@ -1640,7 +1654,10 @@ class FxEngine(
             // One atomic dynamics update covering both branches: the cell is shared across the
             // swap below, so applying it up front reaches whichever instance survives — and a
             // tick pass sees either none of this update or all of it, never half.
+            val placeBefore = if (edit.startKeepsPlace && !runsChanged) existing.placeInRun() else null
             if (edit.touchesDynamics) existing.updateDynamics(edit::applyTo)
+            // Before a swap, so the instance it builds keeps its cycles from this count.
+            placeBefore?.let { existing.keepPlaceAcrossStart(it) }
             val needsSwap = edit.swaps(existing)
             // A new count runs from now: the anchors re-take on the next pass. Written from this request
             // thread into tick-owned fields, which at worst re-anchors one pass late. A swap restarts
@@ -1662,7 +1679,10 @@ class FxEngine(
                 }
                 edit.replaceMasters?.let { assignMasters(existing, it) }
                 // A shift counts the old master's ticks: on another master the effect starts on its grid.
-                if (existing.speedMasterSlot != slotBefore) existing.cycleShift = null
+                if (existing.speedMasterSlot != slotBefore) {
+                    existing.moveAnchorFrom(slotBefore)
+                    existing.cycleShift = null
+                }
                 existing
             }
 
@@ -1701,9 +1721,61 @@ class FxEngine(
             restartRuns = edit.movesRuns(existing),
         )
 
+    /** What [keepPlaceAcrossStart] needs of an instance's count, read before its dynamics move. */
+    private class PlaceInRun(
+        val countedFromAnchor: Boolean,
+        val anchorTick: Long,
+        val anchorScaledMs: Double,
+        val cycleShift: CycleShift?,
+    )
+
+    private fun FxInstance.placeInRun() =
+        PlaceInRun(FxPhase.countsFromAnchor(dynamics), anchorTick, anchorScaledMs, cycleShift)
+
+    /**
+     * The count [before] had, re-expressed under this instance's new start so its phase does not move:
+     * onto an anchored start from a free one, the anchor is its clock's zero; back onto a free one, the
+     * anchor becomes a shift, which a forever beat effect on a power of two of a beat glides onto its
+     * master's grid, as [keepCycles] does. Written unconditionally, since a pass between the reading
+     * and the new dynamics may have re-anchored.
+     */
+    private fun FxInstance.keepPlaceAcrossStart(before: PlaceInRun) {
+        val counts = FxPhase.countsFromAnchor(dynamics)
+        when {
+            counts == before.countedFromAnchor -> {
+                anchorTick = before.anchorTick
+                anchorScaledMs = before.anchorScaledMs
+            }
+            counts -> {
+                anchorTick = 0L
+                anchorScaledMs = 0.0
+            }
+            timingSource == TimingSource.BEAT -> {
+                anchorTick = FxInstance.UNANCHORED
+                if (before.anchorTick == FxInstance.UNANCHORED) return
+                val tick = speedMasters.clockFor(speedMasterSlot).currentTick.tickNumber
+                val elapsed = (tick - before.anchorTick).coerceAtLeast(0L)
+                val shift = elapsed + (before.cycleShift?.at(tick) ?: 0.0) - tick
+                val cycleTicks = FxPhase.beatCycleTicks(timing.cycle)
+                cycleShift = if (cycleTicks > 0 && FxPhase.isSnappedCycle(timing.cycle)) {
+                    val grid = FxPhase.glideGridCycles(dynamics.direction) * cycleTicks
+                    CycleShift(shift, glideFromTick = tick, glideTicks = cycleTicks, gridTicks = grid)
+                } else {
+                    CycleShift(shift).takeUnless { shift == 0.0 }
+                }
+            }
+            else -> {
+                if (!before.anchorScaledMs.isNaN()) {
+                    accumulatedScaledMs = (accumulatedScaledMs - before.anchorScaledMs).coerceAtLeast(0.0)
+                }
+                anchorScaledMs = Double.NaN
+            }
+        }
+    }
+
     private fun FxInstance.restartRuns() {
-        runsStartTick = FxInstance.UNANCHORED
-        runsStartScaledMs = Double.NaN
+        anchorTick = FxInstance.UNANCHORED
+        anchorScaledMs = Double.NaN
         cycleShift = null
         spent = false
     }
@@ -1717,7 +1789,27 @@ class FxEngine(
     private fun FxInstance.followClock(running: FxInstance) {
         val sameClock = timingSource == running.timingSource &&
             (timingSource != TimingSource.BEAT || speedMasterSlot == running.speedMasterSlot)
-        if (sameClock) keepCycles(running) else cycleShift = null
+        if (sameClock) {
+            keepCycles(running)
+        } else {
+            cycleShift = null
+            if (timingSource == TimingSource.BEAT && running.timingSource == TimingSource.BEAT) {
+                moveAnchorFrom(running.speedMasterSlot)
+            }
+        }
+    }
+
+    /**
+     * Keep an anchored beat effect's count as it moves from master [fromSlot] to its own (D13): the
+     * anchor moves onto the new master's ticks, so as many have elapsed. One still waiting for its
+     * beat or bar waits for the new master's instead.
+     */
+    private fun FxInstance.moveAnchorFrom(fromSlot: Int) {
+        if (anchorTick == FxInstance.UNANCHORED || timingSource != TimingSource.BEAT) return
+        val from = speedMasters.clockFor(fromSlot).currentTick.tickNumber
+        val to = speedMasters.clockFor(speedMasterSlot).currentTick.tickNumber
+        anchorTick = if (from < anchorTick) FxInstance.UNANCHORED else to - (from - anchorTick)
+        anchorSeenTick = Long.MIN_VALUE
     }
 
     /**
@@ -1735,11 +1827,13 @@ class FxEngine(
         if (timingSource == TimingSource.BEAT) {
             val tick = speedMasters.clockFor(speedMasterSlot).currentTick.tickNumber
             val elapsed = when {
-                dyn.runs == null -> tick
-                runsStartTick == FxInstance.UNANCHORED || tick < runsStartTick -> return
-                else -> tick - runsStartTick
+                !FxPhase.countsFromAnchor(dyn) -> tick
+                anchorTick == FxInstance.UNANCHORED || tick < anchorTick -> return
+                else -> tick - anchorTick
             }
-            val glide = FxPhase.glideGridCycles(dyn.direction).takeIf { dyn.runs == null && FxPhase.isSnappedCycle(to) }
+            // A RESTART counts from the press, off any grid, so it keeps its place with no glide.
+            val glide = FxPhase.glideGridCycles(dyn.direction)
+                .takeIf { dyn.runs == null && dyn.start != FxStart.RESTART && FxPhase.isSnappedCycle(to) }
             // The shift this instance carried, which a restart of its runs has already let go.
             cycleShift = CycleShift.across(
                 tick, elapsed, cycleShift,
@@ -1748,7 +1842,7 @@ class FxEngine(
         } else {
             val ratio = to / from
             accumulatedScaledMs = running.accumulatedScaledMs * ratio
-            if (!runsStartScaledMs.isNaN()) runsStartScaledMs *= ratio
+            if (!anchorScaledMs.isNaN()) anchorScaledMs *= ratio
         }
     }
 
@@ -1855,7 +1949,6 @@ class FxEngine(
         speedMasterSlot = config.speedMasterSlot
         rateMasterSlot = config.rateMasterSlot
         startedAtMs = running.startedAtMs
-        startedAtBeat = running.startedAtBeat
         carryRunState(running)
     }
 

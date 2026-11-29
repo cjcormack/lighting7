@@ -445,14 +445,16 @@ internal class FxSampler(
             val slot = reads.speedSlotOf(effect)
             val start = clock.tickAt(slot)
             val ticks = start + floor(offsetMs / clock.msPerTick(slot) + TICK_EPSILON).toLong()
-            val anchor = effect.runsStartTick.takeUnless { it == FxInstance.UNANCHORED || it > start } ?: start
+            // An FX not yet counting anchors as its first pass would; a `NEXT_` start's may lie ahead.
+            val anchor = effect.anchorTick.takeUnless { it == FxInstance.UNANCHORED || it - dyn.start.gridTicks > start }
+                ?: dyn.start.anchorAt(start)
             val shift = effect.cycleShift
             own[s] = FxPhase.beatOwnCyclesAt(ticks, anchor, division, dyn, member.offset, shift)
             FxPhase.beatPhaseAt(ticks, anchor, division, member.groupSize, dyn, member.offset, shift = shift)
         } else {
             val start = effect.accumulatedScaledMs
             val scaledMs = start + offsetMs * wallClockRate(effect, clock, reads)
-            val anchor = effect.runsStartScaledMs.takeUnless { it.isNaN() || it > start } ?: start
+            val anchor = effect.anchorScaledMs.takeUnless { it.isNaN() || it > start } ?: start
             own[s] = FxPhase.wallClockOwnCyclesAt(scaledMs, anchor, division, dyn, member.offset)
             FxPhase.wallClockPhaseAt(scaledMs, anchor, division, member.groupSize, dyn, member.offset)
         }

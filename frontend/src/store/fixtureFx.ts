@@ -1,3 +1,4 @@
+import type { FxStart } from '@/lib/fxStart'
 import type { SpreadUnit } from '@/lib/spreadShape'
 import { useCallback } from 'react'
 import { useDispatch } from 'react-redux'
@@ -259,6 +260,7 @@ export interface AddFixtureFxRequest {
   parts?: number
   /** What `spread` counts (fx-settings plan D6): `STEP`, the FX's own steps; absent is `CYCLE`. */
   spreadUnit?: SpreadUnit
+  start?: FxStart
   /**
    * Create the effect in the programmer's reserved priority band, so it composes *on top of*
    * programmer values instead of being suppressed by them, and Clear sweeps it with them.
@@ -417,6 +419,7 @@ export interface ActiveFx {
   parts?: number
   /** What `spread` counts (fx-settings plan D6): `STEP`, the FX's own steps; absent is `CYCLE`. */
   spreadUnit?: SpreadUnit
+  start?: FxStart
   /**
    * An N-shot that has run its count and is kept, painting nothing, until its programmer layer goes
    * (the desk's `FxInstance.spent`). Any other spent N-shot has already left the list.

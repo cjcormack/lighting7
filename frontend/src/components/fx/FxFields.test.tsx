@@ -114,6 +114,7 @@ const draft = (over: Partial<FxDraft> = {}): FxDraft => ({
   segments: 1,
   parts: 0,
   spreadUnit: 'CYCLE',
+  start: 'FREE',
   ...over,
 })
 
@@ -413,6 +414,19 @@ describe('FxFields', () => {
     expect(second.set).toHaveBeenLastCalledWith({ runs: 9 })
     fireEvent.click(screen.getByRole('radio', { name: 'Forever' }))
     expect(second.set).toHaveBeenLastCalledWith({ runs: null })
+  })
+
+  it('chips Starts beside Runs: in step, from the top, next beat or next bar', () => {
+    const { set } = fields(PULSE, draft())
+    fireEvent.click(screen.getByRole('button', { name: 'Starts: In step' }))
+    expect(screen.getByRole('radio', { name: 'In step' }).getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByText('Where the FX is in its cycle when it is pressed.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('radio', { name: 'Next bar' }))
+    expect(set).toHaveBeenLastCalledWith({ start: 'NEXT_BAR' })
+    cleanup()
+    fields(FLICKER, draft({ start: 'NEXT_BEAT' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Starts: Next beat' }))
+    expect(screen.getByText(/no beat to wait for/)).toBeTruthy()
   })
 
   it("draws a parameter's own sentence under its control", () => {

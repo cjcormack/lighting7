@@ -219,6 +219,15 @@ class FxSamplerParityTest {
     }
 
     @Test
+    fun `NEXT_BAR holds its first step to the bar, and RESTART starts at once, as the stage does`() {
+        for (start in listOf(FxStart.NEXT_BAR, FxStart.RESTART)) {
+            val sine = fx("Wave", SliderTarget.forGroup("hexes", "dimmer"))
+                .dynamics { it.copy(start = start) }
+            assertParity(rig(), listOf(sine))
+        }
+    }
+
+    @Test
     fun `Timing Per head`() {
         val chase = pulse(SliderTarget.forGroup("hexes", "dimmer"), division = CycleLength.ONE_BEAT) {
             updateDynamics { it.copy(timing = Timing.HEAD) }
@@ -408,12 +417,12 @@ class FxSamplerParityTest {
         fx.first().updateEnvelope { FxEnvelope.constant(0.8) }
 
         data class Fields(
-            val runsStartTick: Long, val runsStartScaledMs: Double, val runsPending: Boolean, val runsEvaluated: Boolean,
+            val anchorTick: Long, val anchorScaledMs: Double, val runsPending: Boolean, val runsEvaluated: Boolean,
             val lastPhase: Double, val accumulated: Double, val envelope: FxEnvelope, val stateful: Map<String, FxOutput>?,
             val dynamics: FxDynamics, val expansion: Any?, val plans: Any?,
         )
         fun FxInstance.fields() = Fields(
-            runsStartTick, runsStartScaledMs, runsPending, runsEvaluated, lastPhase, accumulatedScaledMs, envelope,
+            anchorTick, anchorScaledMs, runsPending, runsEvaluated, lastPhase, accumulatedScaledMs, envelope,
             statefulOutputs?.toMap(), dynamics, expansion, distributionPlans,
         )
         val before = fx.map { it.fields() }
