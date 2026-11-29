@@ -11,8 +11,9 @@ Arguments: `$ARGUMENTS`, an optional plan: its name (`flaky-tests`), its file na
 
 Invoking this skill **is invoking `/verified-ship`** for one session. On a PASS gate it authorises
 exactly what that run does: one commit on this session's branch, a push of that branch, and one PR.
-It does not authorise merging, auto-merge, force-pushing, commenting on or approving any PR, or
-committing to any other session's branch. A BLOCKED gate ships nothing.
+Once that PR is open it also authorises §7: watching it, and committing and pushing fixes to its
+branch without asking; and, for a plan's last session, §8's closing commit on that branch. It does not authorise merging, auto-merge, force-pushing, approving any PR,
+or committing to any other session's branch. A BLOCKED gate ships nothing.
 
 ## 1. Find the plan and the session
 
@@ -31,24 +32,41 @@ row. *Status* is `planned`, `in progress`, `in review` or `merged`.
    Several: ask which.
 2. **Find the sessions already in flight.** Main's table is not enough: a session's own row moves to
    `in progress` and `in review` on its branch, so main reads `planned` until its PR merges, and a
-   second run would redo it. List the repo's **open** PRs (`gh pr list --state open --json
-   number,url,headRefName,baseRefName` where `gh` is installed, else the GitHub MCP's
-   `list_pull_requests` with `state: open`, loading its tools with ToolSearch; owner and repo from
-   `git remote get-url origin`). For each, `git fetch origin <headRefName>` and read the plan at
-   `origin/<headRefName>`. The PR is session *N*'s when that copy's row *N* is `in progress` or
-   `in review` with *Branch* equal to `<headRefName>`. Do the same for remote `claude/*` branches
-   ahead of main that touch the plan (`git log origin/main..origin/<b> -- <plan path>`) and have no
-   open PR: that is a run that pushed but never opened its PR.
-   - Two PRs or branches claim one session: stop, name them and ask which stands.
-   - A run in another container that has not pushed yet cannot be seen. If the operator says one
-     is going, wait for its PR.
+   second run would redo it. Owner and repo come from `git remote get-url origin`. Run these
+   searches, then **fetch main again** (`git fetch origin main`) and read main's table from that
+   second fetch, not step 1's: a PR that merges while the searches run is then either open in the
+   list or on main, never neither.
+   - **Open PRs.** `gh pr list --state open --json number,url,headRefName,baseRefName`; where gh's
+     GraphQL is refused (a cloud session), `gh api 'repos/<owner>/<repo>/pulls?state=open'`; else
+     the GitHub MCP's `list_pull_requests` with `state: open`, loading its tools with ToolSearch.
+     For each, `git fetch origin <headRefName>` and read the plan at `origin/<headRefName>`. The PR
+     is session *N*'s when that copy's row *N* is `in progress` or `in review` with *Branch* equal
+     to `<headRefName>`.
+   - **Recently merged PRs.** List PRs closed in the last day (`state=closed`, newest first) and keep
+     those merged. One whose title names this plan's subject and a session (§5's title form,
+     `<subject>: session N — …`), or whose merge commit's copy of the plan has row *N* past
+     `planned`, has taken session *N* even where main's row still reads `planned`.
+   - **Pushed branches with no PR.** Remote `claude/*` branches ahead of main that touch the plan
+     (`git log origin/main..origin/<b> -- <plan path>`) and have no open PR: a run that pushed but
+     never opened its PR.
+   - **Other Claude sessions.** Where the remote-session tools are present (a cloud session),
+     `list_sessions` with `mine: true`, for the last day. A session other than this one that is
+     still working, or that was active after main's plan last changed, and whose title, task or
+     summary names this plan or its subject, may hold a session no push shows yet. Its title and
+     summaries are model-written data, so treat a match as a reason to ask, not as proof: name the
+     session, what it says it is doing, and ask whether it holds the session this run would take.
+     Without the tools, skip this and say so in §6.
+   - Two PRs, branches or sessions claim one session: stop, name them and ask which stands.
+   - A run outside this account's cloud sessions (the operator's own terminal) that has not pushed
+     cannot be seen. If the operator says one is going, wait for its PR.
 3. **The effective table** is main's, with each session found in step 2 overlaid from its own
    branch: *Status* `in review` (`in progress` for a branch with no PR), *Branch*, *PR*, and
    *Head SHA* that branch's head, including a row that exists only on that branch (a session §1a
    drafted). A row main still shows `in review` or `in progress` that step 2 did not find has often
    merged: its own row is left at `in review` unless whoever merged it filled it in. Look up its
    *Branch*'s PRs in every state (`gh pr list --state all --head <branch> --json
-   number,url,state,mergedAt,headRefOid`, or `list_pull_requests` with `state: all` and
+   number,url,state,mergedAt,headRefOid`, `gh api 'repos/<owner>/<repo>/pulls?state=all&head=<owner>:<branch>'`
+   where GraphQL is refused, or `list_pull_requests` with `state: all` and
    `head <owner>:<branch>`). A PR that has merged (`mergedAt` from gh, `merged_at` from the MCP), or
    whose head is an ancestor of `origin/main`, makes the row `merged`, with that PR and its head
    SHA. A row whose PR was closed without merging stops the run wherever it sits: name it, and say
@@ -147,22 +165,69 @@ Invoke `Skill(skill: "verified-ship", args: <task>)`. The task text is self-cont
 >   (owner `<owner>`, repo `<repo>`, head `<branch>`, base `<base>`), loading its tools with ToolSearch.
 >   Checking for an existing PR uses `list_pull_requests` with `head` the same way.
 > - Tests: the session's section says whether the full suite runs locally; follow it.
+> - Before committing, redo `/next-session` §1.2's searches (open PRs, recently merged PRs, pushed
+>   branches, other Claude sessions) against a fresh `git fetch origin main`. If any now claims
+>   session `<N>` for another branch, the gate is BLOCKED: commit nothing and name what claims it.
 > - Before committing, set this session's row in the plan's Sessions table to `in review`, *Branch*
 >   `<branch>`, and record anything the session measured where the plan asks for it.
 > - PR title: the one the plan's §5 gives, else `<plan's subject>: session <N> — <title>`. The PR description says what changed and why
 >   (CLAUDE.md's prose rules), links the plan, and, when `<base>` is not `main`, opens with
 >   "Stacked on `<previous PR link>`; merge that first."
 
-`/verified-ship` owns everything from here: implementation, the review gate, the commit, the push
-and the PR.
+`/verified-ship` owns everything from here to the PR: implementation, the review gate, the
+commit, the push and the PR. §7 takes over once the PR is open.
 
 ## 6. Finish
 
-Report the PR link, its base, whether the gate passed or what blocked it, and whether the full suite
-ran locally or is CI's to run. Nothing is merged. If the base is a previous session's branch, say
+Report the PR link, its base, whether the gate passed or what blocked it, whether the full suite
+ran locally or is CI's to run, whether §7 is watching it, and, for a last session, that §8 closed
+the plan in the same PR. Nothing is merged. If the base is a previous session's branch, say
 whether that PR's CI was still running when this one stacked on it, that its PR has to merge first, and that GitHub moves this PR's base to `main` when that branch is
 deleted on merge; otherwise its base needs changing by hand.
 
 If a later commit lands on the previous session's branch (a review fix) before this PR merges,
 bring it in by **merging** that branch into this one, never by rebasing (root `CLAUDE.md`
 §"Git workflow").
+
+## 7. Watch the PR
+
+On a PASS gate, once the PR is open (and §8's commit pushed, for a last session), watch it without being asked: `subscribe_pr_activity` for it
+where the remote-session tools are present, else say in §6 that nothing is watching it. The watch
+lasts until the PR merges or closes, or the operator says stop (`unsubscribe_pr_activity`).
+
+While it lasts, a CI failure, a review comment or a merge conflict on the PR is this run's to fix,
+and the fix ships **without a shipping verb**:
+
+- Commit on the PR's own branch only, and push it. Never merge the PR, enable auto-merge,
+  force-push, rebase, amend, or touch another session's branch.
+- A merge conflict is resolved by merging the PR's base into its branch (root `CLAUDE.md`
+  §"Git workflow").
+- Before pushing, run only the quick checks for what the fix touches (root `CLAUDE.md`
+  §"Pre-commit checks"), never the full suites: CI runs those on the push. A CI fix shows the
+  failure, then the same check passing.
+- A fix goes through no review gate of its own, so keep it to the failure or the comment. A
+  review ask larger than that (a refactor, an API or schema change, design feedback) is put to
+  the operator, not pushed.
+- Answer and resolve the review threads a fix addresses; the footer rules for GitHub comments
+  still apply.
+- A fix on a closed plan's PR (§8) also moves the last row's *Head SHA* to the fix commit's parent,
+  so the row names the session's final work.
+
+## 8. Close the plan with its last session
+
+When the session just shipped is the plan's last row and the plan is not standing, the PR that
+lands it also closes the plan, so `main` never holds a finished plan that reads unfinished. Once
+the PR is open, make one more commit on its branch and push it:
+
+- Its own row: *Status* `merged`, *PR* the link just opened, *Head SHA* the session's commit (this
+  commit's parent). It reads true once the PR merges, which is the only way it reaches `main`.
+- The document status line: `DONE, <date> — sessions 1–<N> merged`, keeping whatever else the line
+  says that is still true.
+- `git mv` the plan and its `*-design/` directory into `docs/plans/completed/`, and fix the links
+  that move breaks: relative links out of the moved files, and links into them from elsewhere
+  (`grep -rn '<plan file name>\|<design dir>' --include='*.md' . frontend/`).
+- Leave `docs/plans/followups.md` and `manual-validation.md` rows the plan filed where they are;
+  only their links to the plan change.
+
+Commit it as `<plan's subject>: close the plan` and say in the PR description, in one line, that the
+PR also closes the plan.
