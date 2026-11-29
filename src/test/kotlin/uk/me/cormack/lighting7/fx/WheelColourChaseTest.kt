@@ -213,7 +213,7 @@ class WheelColourChaseTest : RouteIntegrationTest() {
         }
         val palettes = PaletteRegistry { snapshots[it] }
         val refs = snapshots.keys.joinToString(",") { serializePaletteColourRef(it) }
-        val steps = registry.createFxWithPalettes(palettes, PALETTE_STEPS_ID, mapOf("palettes" to refs, "fadeRatio" to "0"))
+        val steps = registry.createFxWithPalettes(palettes, PALETTE_STEPS_ID, mapOf("palettes" to refs, "fadeRatio" to "0"), fixtures = rig.fixtures)
 
         // The red frame holds a blue gel, so red lands on another slot on this unit.
         val media = FittedMedia(mapOf("colourWheel" to mapOf("RED" to FittedSlot(gel = "R80"))))
@@ -225,6 +225,27 @@ class WheelColourChaseTest : RouteIntegrationTest() {
         rig.engine.processBeatTick(tick(12))
         assertEquals((pressed as CueAssignmentResolver.AttributeValue.Setting).channelValue.toInt(), rig.at(203), "where a press of the palette lands")
         assertNotEquals(MartinMac250Fixture.Colour.RED.level.toInt(), rig.at(203), "not the stock red frame")
+    }
+
+    @Test
+    fun `Palette Steps holds a Beam Ring under a palette that names white, and snaps one that is only a hex`() {
+        val rig = rig()
+        val warm = PaletteStep(UUID.randomUUID(), "Warm", listOf("rgbColour" to parsePaletteIntent("#FF0000")!!, "white" to parsePaletteIntent("dmx:100")!!))
+        val blue = PaletteStep(UUID.randomUUID(), "Blue", listOf("rgbColour" to parsePaletteIntent("#0000FF")!!))
+        val snapshots = listOf(warm, blue).associate { s ->
+            s.paletteUuid to PaletteSnapshot(
+                paletteId = 1, paletteUuid = s.paletteUuid, name = s.name, fadeDurationMs = null,
+                rows = s.rows.map { (p, i) -> PaletteRowEntry(null, p, i.serialize()) },
+            )
+        }
+        val refs = snapshots.keys.joinToString(",") { serializePaletteColourRef(it) }
+        val steps = registry.createFxWithPalettes(PaletteRegistry { snapshots[it] }, PALETTE_STEPS_ID, mapOf("palettes" to refs, "fadeRatio" to "0"), fixtures = rig.fixtures)
+        rig.engine.addFx(FxInstance(steps, ColourTarget(FxTargetRef.fixture("ring")), FxTiming(cycle = 2.0)))
+
+        rig.engine.processBeatTick(tick(12))
+        assertEquals(0, rig.at(108), "the Beam Ring has no white emitter, so it holds what is underneath, as a press does")
+        rig.engine.processBeatTick(tick(36))
+        assertEquals(ringBlue, rig.at(108), "a hex-only palette still snaps to its slot")
     }
 
     @Test

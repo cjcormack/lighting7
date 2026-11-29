@@ -29,7 +29,7 @@ object FxTestSupport {
         parameters: Map<String, String> = emptyMap(),
     ): FxInstance {
         val effect = state.show.fxRegistry.createFxWithPalettes(
-            state.show.paletteRegistry, fxType, parameters,
+            state.show.paletteRegistry, fxType, parameters, fixtures = state.show.fixtures,
         )
         val target = if (group) {
             val first = state.show.fixtures.untypedGroup(targetKey).fixtures.firstOrNull() as? Fixture

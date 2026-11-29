@@ -1352,9 +1352,9 @@ private fun validatePaletteFx(
 }
 
 /**
- * A Palette Steps `palettes` parameter as the write boundary sees it (effects plan §3.6): two
- * generic value palettes or more, every one this desk can read, all of one family — the shape the
- * effect is stored and offered under.
+ * A Palette Steps `palettes` parameter as the write boundary sees it (effects plan §3.6): two value
+ * palettes or more, generic or bound to fixtures, every one this desk can
+ * read, all of one family — the shape the effect is stored and offered under.
  */
 private fun validatePaletteSteps(parameter: String?, templates: PaletteRegistry?): Result<PaletteStepsShape> {
     val source = templates?.let(::PaletteSource)
@@ -1363,7 +1363,7 @@ private fun validatePaletteSteps(parameter: String?, templates: PaletteRegistry?
     if (named.size < 2) return Result.failure(IllegalArgumentException("Palette Steps steps between two palettes or more"))
     val steps = named.map { raw ->
         source.paletteStep(raw) ?: return Result.failure(
-            IllegalArgumentException("Palette Steps names '$raw', which is not a generic value palette"),
+            IllegalArgumentException("Palette Steps names '$raw', which is not a value palette with rows"),
         )
     }
     return paletteStepsShape(steps)
