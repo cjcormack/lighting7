@@ -25,8 +25,9 @@ import kotlin.test.assertTrue
  * `rich` is [seedRichProject], the "old version"; `next` is a copy of it with every record uuid
  * kept and a fresh project uuid, the "new version"; `show` is a third project whose rows link
  * into `rich` through every link a show can own — a patch on its universe and rigging, a
- * placement on its rigging, a group holding its patch, rig tiles on its group and patch, a cue
- * event firing its cannon, and scenery on its elements in a cue, a stack and a Look.
+ * placement on its rigging, a group holding its patch, rig tiles and Timeline rig columns on its
+ * group and patch, a cue event firing its cannon, and scenery on its elements in a cue, a stack and a
+ * Look.
  */
 class VenueLinksRepointTest {
 
@@ -84,6 +85,8 @@ class VenueLinksRepointTest {
         DaoCueEvent.new { this.cue = cue; this.patch = cannon; trigger = "output1"; offset = Duration.ZERO }
         DaoCueSceneryRow.new { this.cue = cue; element = elements[0]; stateJson = "{}" }
         DaoCueStackSceneryRow.new { this.stack = stack; element = elements[1]; stateJson = "{}" }
+        DaoCueStackRigColumn.new { this.stack = stack; this.patch = venuePatch; sortOrder = 0 }
+        DaoCueStackRigColumn.new { this.stack = stack; this.group = venueGroup; sortOrder = 1 }
         val look = DaoLook.new { this.project = project; name = "Show look" }
         DaoLookSceneryRow.new { this.look = look; element = elements[2]; stateJson = "{}" }
         return project

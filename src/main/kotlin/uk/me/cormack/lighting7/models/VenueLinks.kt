@@ -155,9 +155,10 @@ object VenueLinks {
     private val viaGroup = Owner(DaoFixtureGroupMembers.group, DaoFixtureGroups.project)
     private val viaRigRow = Owner(DaoBuskRigTiles.row, DaoBuskRigRows.project)
     private val viaCue = Owner(DaoCueEvents.cue, DaoCues.project)
+    private val viaStack = Owner(DaoCueStackRigColumns.stack, DaoCueStacks.project)
 
     /**
-     * The twelve links, in eight tables.
+     * The fourteen links, in nine tables.
      *
      * A placement belongs to its patch and a member to its group, so for
      * `fixture_patch_placements.fixture_patch_id` and `fixture_group_members.group_id` the owner
@@ -174,6 +175,8 @@ object VenueLinks {
         link(DaoBuskRigTiles.group, DaoFixtureGroups, viaRigRow),
         link(DaoBuskRigTiles.patch, DaoFixturePatches, viaRigRow),
         link(nullable(DaoCueEvents.patch), DaoFixturePatches, viaCue),
+        link(DaoCueStackRigColumns.patch, DaoFixturePatches, viaStack),
+        link(DaoCueStackRigColumns.group, DaoFixtureGroups, viaStack),
         link(nullable(DaoCueScenery.element), DaoStageElements, Owner(DaoCueScenery.cue, DaoCues.project)),
         link(nullable(DaoCueStackScenery.element), DaoStageElements, Owner(DaoCueStackScenery.stack, DaoCueStacks.project)),
         link(nullable(DaoLookScenery.element), DaoStageElements, Owner(DaoLookScenery.look, DaoLooks.project)),

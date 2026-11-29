@@ -607,6 +607,17 @@ internal class VenueSetupTools(private val state: State) {
                     sortOrder = row.sortOrder
                 }
             }
+            var columnOrder = 0
+            for (column in rigColumnsOf(s.id)) {
+                val (patch, group) = copier.rigColumnTarget(column.patchRow, column.groupRow, "stack '${s.name}'") ?: continue
+                DaoCueStackRigColumn.new {
+                    stack = copy
+                    this.patch = patch
+                    this.group = group
+                    showHeads = column.showHeads
+                    sortOrder = columnOrder++
+                }
+            }
             // Each stack's list is its entries, markers included (cue model plan §3.2).
             val stackEntries = entriesOf(s)
             val placedEntries = ArrayList<DaoCueStackEntry>(stackEntries.size)

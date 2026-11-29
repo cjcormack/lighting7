@@ -19,6 +19,7 @@ import org.slf4j.LoggerFactory
 import uk.me.cormack.lighting7.telemetry.Tracing
 import uk.me.cormack.lighting7.models.AddressFacet
 import uk.me.cormack.lighting7.models.DaoBuskRigTiles
+import uk.me.cormack.lighting7.models.DaoCueStackRigColumns
 import uk.me.cormack.lighting7.models.DaoCue
 import uk.me.cormack.lighting7.models.DaoCueEvents
 import uk.me.cormack.lighting7.models.DaoCueScenery
@@ -452,6 +453,11 @@ class VenueUpdate(private val state: State) {
             DaoBuskRigTiles -> {
                 deleteRow(link.table, rowId)
                 dropped += UpdateItemDto("LINK", what, "The busk rig's tile for $what goes: $v removes it")
+            }
+            DaoCueStackRigColumns -> {
+                val stackId = DaoCueStackRigColumns.select(DaoCueStackRigColumns.stack).where { DaoCueStackRigColumns.id eq rowId }.single()[DaoCueStackRigColumns.stack]
+                deleteRow(link.table, rowId)
+                dropped += UpdateItemDto("LINK", what, "Stack ${DaoCueStack[stackId].name}'s Timeline column for $what goes: $v removes it")
             }
             DaoCueEvents -> {
                 val cueId = DaoCueEvents.select(DaoCueEvents.cue).where { DaoCueEvents.id eq rowId }.single()[DaoCueEvents.cue]

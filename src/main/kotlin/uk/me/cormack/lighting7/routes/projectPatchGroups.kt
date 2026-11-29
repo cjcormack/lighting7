@@ -164,13 +164,14 @@ internal fun Route.routeApiRestProjectPatchGroups(state: State) {
 
 /**
  * Delete [group] and the rows that hang off it, inside the caller's transaction: its busk rig tiles
- * — a tile is an enrichment, never a guard, and the FK has no cascade (`DaoBuskRigTiles`) — and its
+ * and Timeline rig columns — each an enrichment, never a guard, with no FK cascade — and its
  * memberships, so the fixtures stay patched, just unlinked from the group. Answers how many rig
  * tiles went, so the caller knows whether to fire `buskRigChanged`. Shared by the REST delete and
  * the `delete_groups` MCP tool, which must leave the same rows behind.
  */
 internal fun deleteFixtureGroupRows(group: DaoFixtureGroup): Int {
     val sweptTiles = deleteBuskRigTilesReferencing(groupId = group.id.value)
+    deleteRigColumnsReferencing(groupId = group.id.value)
     group.members.forEach { it.delete() }
     group.delete()
     return sweptTiles

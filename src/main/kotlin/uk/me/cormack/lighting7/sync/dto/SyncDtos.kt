@@ -34,10 +34,13 @@ import uk.me.cormack.lighting7.scripts.ScriptType
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class FormatVersionJson(
-    // v59: where an FX starts (moving-head-fx plan D13). A stored FX — a Look's, a palette's or a cue's
+    // v60: where an FX starts (moving-head-fx plan D13). A stored FX — a Look's, a palette's or a cue's
     // own — gains `start`, `RESTART`, `NEXT_BEAT` or `NEXT_BAR`; absent is `FREE`. The writer and
-    // `minReader` move to **59**: a v58 reader would run each such FX on its master's grid and push the
-    // start away. See `docs/sync-engineering.md` §"Version 59 — Where an FX starts".
+    // `minReader` move to **60**: a v59 reader would run each such FX on its master's grid and push the
+    // start away. See `docs/sync-engineering.md` §"Version 60 — Where an FX starts".
+    // v59: a stack's Timeline rig columns (timeline-rig plan §3.1), `CueStackJson.rigColumns`. The
+    // writer and `minReader` move to **59**: a v58 reader would drop them and write the stacks back
+    // without them. See `docs/sync-engineering.md` §"Version 59 — Timeline rig columns".
     // v58: a new folder, `promptBookBookmarks/`, one `PromptBookBookmarkJson` per bookmark. The writer
     // and `minReader` move to **58**: a v57 reader would drop them on its next push. See
     // `docs/sync-engineering.md` §"Version 58 — Bookmarks".
@@ -417,9 +420,9 @@ data class FormatVersionJson(
     // the writer's version and never rejects a too-new repo. Forcing the value is what
     // makes a pre-v4 install actually refuse a v4 repo (and stop it wiping the PDFs).
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
-    val formatVersion: Int = 59,
+    val formatVersion: Int = 60,
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
-    val minReader: Int = 59,
+    val minReader: Int = 60,
 )
 
 /**
@@ -659,7 +662,7 @@ data class LookFxJson(
     val parts: Int = 0,
     /** v43: `STEP` when [spread] counts the FX's own steps; absent is `CYCLE`. */
     val spreadUnit: String? = null,
-    /** v59: where the FX starts on a press (`RESTART`, `NEXT_BEAT`, `NEXT_BAR`); absent is `FREE`. */
+    /** v60: where the FX starts on a press (`RESTART`, `NEXT_BEAT`, `NEXT_BAR`); absent is `FREE`. */
     override val start: String? = null,
     val sortOrder: Int = 0,
 ) : StoredFxFields
@@ -759,7 +762,7 @@ data class PaletteFxJson(
     val parts: Int = 0,
     /** v43: `STEP` when [spread] counts the FX's own steps; absent is `CYCLE`. */
     val spreadUnit: String? = null,
-    /** v59: where the FX starts on a press (`RESTART`, `NEXT_BEAT`, `NEXT_BAR`); absent is `FREE`. */
+    /** v60: where the FX starts on a press (`RESTART`, `NEXT_BEAT`, `NEXT_BAR`); absent is `FREE`. */
     override val start: String? = null,
 ) : StoredFxFields
 
@@ -1067,6 +1070,21 @@ data class CueStackJson(
     val releaseTimeMs: Long = 2000,
     /** v51: *Over the show* (D7), `ADDS | REPLACES`; a stack without it adds. */
     val overShow: String = "ADDS",
+    /** v59: the Timeline's rig columns (timeline-rig plan §3.1), in the operator's order. */
+    val rigColumns: List<CueStackRigColumnJson> = emptyList(),
+)
+
+/**
+ * One Timeline rig column, embedded in its stack's record in order: exactly one of [patchUuid] and
+ * [groupUuid], naming a `fixturePatches/` or `fixtureGroups/` record (the venue's, for a show on one).
+ * Its own [uuid] keeps it the same column through History and an import.
+ */
+@Serializable
+data class CueStackRigColumnJson(
+    val uuid: String,
+    val patchUuid: String? = null,
+    val groupUuid: String? = null,
+    val showHeads: Boolean = false,
 )
 
 /**
@@ -1184,7 +1202,7 @@ data class CueAdHocFxJson(
     val parts: Int = 0,
     /** v43: `STEP` when [spread] counts the FX's own steps; absent is `CYCLE`. */
     val spreadUnit: String? = null,
-    /** v59: where the FX starts on a press (`RESTART`, `NEXT_BEAT`, `NEXT_BAR`); absent is `FREE`. */
+    /** v60: where the FX starts on a press (`RESTART`, `NEXT_BEAT`, `NEXT_BAR`); absent is `FREE`. */
     override val start: String? = null,
     /**
      * The run key (stack-timeline plan D7, formatVersion 37): rows of neighbouring cues sharing one

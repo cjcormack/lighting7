@@ -13,6 +13,7 @@ import { store } from './index'
 import { restApi } from './restApi'
 import { cueStacksApi } from './cueStacks'
 import { selectStackRunner } from './runnerSlice'
+import { addRigColumns } from '@/lib/stackTimeline'
 
 /**
  * Wiring tests for the program-transport endpoints that replaced the old show API. They prove the
@@ -370,5 +371,42 @@ describe('stack entries', () => {
     expect(lastRequest().url).toMatch(/\/projects\/1\/cue-stacks\/7\?deleteLooseCues=true$/)
     expect(lastRequest().method).toBe('DELETE')
     expect('data' in result ? result.data : null).toEqual({ looseCueIds: [], deletedCueIds: [10] })
+  })
+})
+
+describe('cueStacks Timeline rig columns', () => {
+  const HEX = { id: 'a', targetType: 'fixture' as const, targetKey: 'hex-1', name: 'Hex 1', showHeads: false, hidden: false }
+  let fetchMock: ReturnType<typeof installRecordingFetch>
+
+  beforeEach(() => {
+    installRelativeUrlRequest()
+    fetchMock = installRecordingFetch({ 'cue-stacks/5/timeline/rig-columns': { stackId: 5, columns: [HEX] } })
+  })
+
+  afterEach(() => {
+    store.dispatch(restApi.util.resetApiState())
+    vi.unstubAllGlobals()
+  })
+
+  const stored = () => cueStacksApi.endpoints.cueStackRigColumns.select({ projectId: 1, stackId: 5 })(store.getState()).data!.columns
+
+  it('builds a second quick add on the first, so the second write keeps both', async () => {
+    await store.dispatch(cueStacksApi.endpoints.cueStackRigColumns.initiate({ projectId: 1, stackId: 5 }))
+    const first = store.dispatch(
+      cueStacksApi.endpoints.setCueStackRigColumns.initiate({ projectId: 1, stackId: 5, columns: addRigColumns(stored(), [{ type: 'group', key: 'wash' }]) }),
+    )
+    expect(stored().map((c) => c.targetKey)).toEqual(['hex-1', 'wash'])
+    const second = store.dispatch(
+      cueStacksApi.endpoints.setCueStackRigColumns.initiate({ projectId: 1, stackId: 5, columns: addRigColumns(stored(), [{ type: 'fixture', key: 'bar' }]) }),
+    )
+    await Promise.all([first, second])
+    const puts = fetchMock.mock.calls.map((call) => call[0] as Request).filter((r) => r.method === 'PUT')
+    expect(JSON.parse(await puts[1].clone().text())).toEqual({
+      columns: [
+        { id: 'a', targetType: 'fixture', targetKey: 'hex-1', showHeads: false },
+        { targetType: 'group', targetKey: 'wash', showHeads: false },
+        { targetType: 'fixture', targetKey: 'bar', showHeads: false },
+      ],
+    })
   })
 })

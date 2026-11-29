@@ -172,7 +172,7 @@ class ProjectRoundTripTest {
             if (!path.endsWith(".json")) continue
             for (name in old) assertTrue(name !in text, "$path says $name")
         }
-        assertEquals(FormatVersionJson(formatVersion = 59, minReader = 59), canonicalDecode(FormatVersionJson.serializer(), files.getValue("formatVersion.json")))
+        assertEquals(FormatVersionJson(formatVersion = 60, minReader = 60), canonicalDecode(FormatVersionJson.serializer(), files.getValue("formatVersion.json")))
     }
 
     /**
@@ -547,7 +547,7 @@ class ProjectRoundTripTest {
             FormatVersionJson.serializer(),
             Files.readString(exportDirA.resolve("formatVersion.json")),
         )
-        assertTrue(format.minReader >= 59, "a v58 reader would run a RESTART FX on its master's grid")
+        assertTrue(format.minReader >= 60, "a v59 reader would run a RESTART FX on its master's grid")
 
         wipeDatabase()
         val imported = ProjectImporter(state).import(exportDirA, nameOverride = null)
@@ -1403,6 +1403,33 @@ class ProjectRoundTripTest {
             stream.toList().map { canonicalDecode(CueJson.serializer(), Files.readString(it)) }
         }.single { it.name == "open" }
         assertEquals(written.scenery.map { it.elementUuid to it.transitionMs }, cue.scenery.map { it.elementUuid to it.transitionMs })
+    }
+
+    /** An archive naming one rig column's target or uuid twice keeps the first, as the write boundary would. */
+    @Test
+    fun `a rig column repeating another's target or uuid is dropped and the first kept`() {
+        val projectId = seedRichProject(state)
+        ProjectExporter(state).export(projectId, exportDirA)
+        wipeDatabase()
+
+        val stackFile = Files.list(exportDirA.resolve("cueStacks")).use { stream ->
+            stream.toList().first { canonicalDecode(CueStackJson.serializer(), Files.readString(it)).rigColumns.size == 2 }
+        }
+        val written = canonicalDecode(CueStackJson.serializer(), Files.readString(stackFile))
+        val (first, second) = written.rigColumns
+        val sameTarget = first.copy(uuid = java.util.UUID.randomUUID().toString(), showHeads = true)
+        val sameUuid = second.copy(uuid = first.uuid)
+        Files.writeString(
+            stackFile,
+            canonicalEncode(CueStackJson.serializer(), written.copy(rigColumns = listOf(first, sameTarget, sameUuid, second))),
+        )
+
+        val imported = ProjectImporter(state).import(exportDirA, nameOverride = null)
+        ProjectExporter(state).export(imported.projectId, exportDirB)
+        val stack = Files.list(exportDirB.resolve("cueStacks")).use { stream ->
+            stream.toList().map { canonicalDecode(CueStackJson.serializer(), Files.readString(it)) }
+        }.single { it.uuid == written.uuid }
+        assertEquals(written.rigColumns, stack.rigColumns)
     }
 
     /**

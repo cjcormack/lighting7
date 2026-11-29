@@ -22,6 +22,7 @@ import uk.me.cormack.lighting7.fx.fxAttributeFamily
 import uk.me.cormack.lighting7.fx.perFixtureRowTargetsOf
 import uk.me.cormack.lighting7.fx.familyForAttribute
 import uk.me.cormack.lighting7.fx.speedMasterUuidOrNull
+import uk.me.cormack.lighting7.fx.toLookFxSpec
 import uk.me.cormack.lighting7.fx.toMaskNames
 import uk.me.cormack.lighting7.models.*
 import uk.me.cormack.lighting7.show.Fixtures
@@ -218,7 +219,7 @@ private class TimelineReads(
             targetKey = dto.targetKey,
             family = fxFamilyOf(dto, heads)?.name,
             heads = heads,
-            settings = comparableSettingsOf(dto, target, registration),
+            settings = comparableFxSettingsOf(dto.toLookFxSpec(), target, registration, master1Uuid),
         )
     }
 
@@ -263,49 +264,50 @@ private class TimelineReads(
             ?: return byCategory
         return familyForAttribute(fixture, attribute) ?: byCategory
     }
+}
 
-    /**
-     * What [uk.me.cormack.lighting7.fx.comparableFxSettings] compares, read off the stored row
-     * rather than a running instance: the canonical effect type, the parameters over the library's
-     * defaults, an element mode as [ElementMode.stored] keeps it, the filter and step timing only where they differ
-     * from the default, and only the master the effect's timing reads, master 1 spelled by its uuid.
-     */
-    private fun comparableSettingsOf(
-        effect: CueAdHocFxDto,
-        target: FxTargetsRef?,
-        registration: uk.me.cormack.lighting7.fx.FxRegistration?,
-    ): TimelineFxSettingsDto {
-        val beat = (registration?.timingSource ?: TimingSource.BEAT) == TimingSource.BEAT
-        val overMembers = target is FxTargetsRef.Selection ||
-            (target is FxTargetsRef.Single && target.target is TargetRef.Group)
-        val defaults = registration?.parameters.orEmpty().associate { it.name to it.defaultValue }
-        return TimelineFxSettingsDto(
-            fxType = registration?.id ?: effect.fxType,
-            cycle = effect.cycle,
-            blendMode = effect.blendMode.uppercase(),
-            order = effect.order.uppercase(),
-            phaseOffset = effect.phaseOffset,
-            elementMode = effect.elementMode?.let { raw ->
-                FxSpecCoercion.Names.elementMode(raw)?.let { ElementMode.stored(overMembers, it) }
-                    ?: raw.uppercase().takeIf { overMembers }
-            },
-            elementFilter = effect.elementFilter?.takeUnless { it.equals("ALL", ignoreCase = true) },
-            timing = effect.timing?.takeUnless { it == (registration?.defaultTiming ?: Timing.CYCLE) },
-            parameters = (defaults + effect.parameters).toSortedMap(),
-            speedMasterUuid = if (beat) (speedMasterUuidOrNull(effect.speedMasterUuid) ?: master1Uuid)?.toString() else null,
-            rateSpeedMasterUuid = if (beat) null else speedMasterUuidOrNull(effect.rateSpeedMasterUuid)?.toString(),
-            ownBpm = effect.ownBpm,
-            amount = effect.amount,
-            direction = effect.direction.uppercase(),
-            runs = effect.runs,
-            spread = effect.spread,
-            wings = effect.wings,
-            segments = effect.segments,
-            parts = effect.parts,
-            spreadUnit = effect.spreadUnit,
-            start = effect.start,
-        )
-    }
+/**
+ * What [uk.me.cormack.lighting7.fx.comparableFxSettings] compares, read off the stored row
+ * rather than a running instance: the canonical effect type, the parameters over the library's
+ * defaults, an element mode as [ElementMode.stored] keeps it, the filter and step timing only where they differ
+ * from the default, and only the master the effect's timing reads, master 1 spelled by its uuid.
+ */
+internal fun comparableFxSettingsOf(
+    effect: LookFxSpec,
+    target: FxTargetsRef?,
+    registration: uk.me.cormack.lighting7.fx.FxRegistration?,
+    master1Uuid: java.util.UUID?,
+): TimelineFxSettingsDto {
+    val beat = (registration?.timingSource ?: TimingSource.BEAT) == TimingSource.BEAT
+    val overMembers = target is FxTargetsRef.Selection ||
+        (target is FxTargetsRef.Single && target.target is TargetRef.Group)
+    val defaults = registration?.parameters.orEmpty().associate { it.name to it.defaultValue }
+    return TimelineFxSettingsDto(
+        fxType = registration?.id ?: effect.fxType,
+        cycle = effect.cycle,
+        blendMode = effect.blendMode.uppercase(),
+        order = effect.order.uppercase(),
+        phaseOffset = effect.phaseOffset,
+        elementMode = effect.elementMode?.let { raw ->
+            FxSpecCoercion.Names.elementMode(raw)?.let { ElementMode.stored(overMembers, it) }
+                ?: raw.uppercase().takeIf { overMembers }
+        },
+        elementFilter = effect.elementFilter?.takeUnless { it.equals("ALL", ignoreCase = true) },
+        timing = effect.timing?.takeUnless { it == (registration?.defaultTiming ?: Timing.CYCLE) },
+        parameters = (defaults + effect.parameters).toSortedMap(),
+        speedMasterUuid = if (beat) (speedMasterUuidOrNull(effect.speedMasterUuid) ?: master1Uuid)?.toString() else null,
+        rateSpeedMasterUuid = if (beat) null else speedMasterUuidOrNull(effect.rateSpeedMasterUuid)?.toString(),
+        ownBpm = effect.ownBpm,
+        amount = effect.amount,
+        direction = effect.direction.uppercase(),
+        runs = effect.runs,
+        spread = effect.spread,
+        wings = effect.wings,
+        segments = effect.segments,
+        parts = effect.parts,
+        spreadUnit = effect.spreadUnit,
+        start = effect.start,
+    )
 }
 
 private const val KIND_CUE = "CUE"

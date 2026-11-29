@@ -270,7 +270,7 @@ their embedded child arrays by `(sortOrder, uuid)` so the canonical output is de
 ## Format versioning
 
 `formatVersion.json` at repo root carries `{ formatVersion, minReader }`.
-Current writer emits `formatVersion = 58`, `minReader = 58`. Rules for future
+Current writer emits `formatVersion = 59`, `minReader = 59`. Rules for future
 phases:
 
 * New optional field → no version bump (`ignoreUnknownKeys = true`).
@@ -458,16 +458,30 @@ position); a tie survives only in a home written before, and in its copies and i
 such a tie in id order, but an export lists it by uuid, so a clone or an import of a tied home may
 play it the other way round.
 
-### Version 59 — Where an FX starts
+### Version 60 — Where an FX starts
 
 Moving-head-fx plan D13: a stored FX — `LookFxJson`, `PaletteFxJson` and `CueAdHocFxJson`, through
 `StoredFxFields.start` — gains `start`, `RESTART`, `NEXT_BEAT` or `NEXT_BAR`, where the FX is in its
 cycle when it is pressed (`docs/fx-engineering.md` §"Phase Calculation"). It is omitted for `FREE`, the
-default, so an FX that keeps it exports byte for byte as at v58, and an older archive's FX all read as
+default, so an FX that keeps it exports byte for byte as at v59, and an older archive's FX all read as
 `FREE`. The importer stores it canonically (`FxStart.canonical`: `restart` as `RESTART`, `FREE` as null),
-and a clone keeps it. `SUPPORTED_FORMAT_VERSION = 59`; `MIN_SUPPORTED_FORMAT_VERSION` **stays 5**, and
-**`minReader` moves to 59**: a v58 desk would run each such FX on its master's grid and push the start
+and a clone keeps it. `SUPPORTED_FORMAT_VERSION = 60`; `MIN_SUPPORTED_FORMAT_VERSION` **stays 5**, and
+**`minReader` moves to 60**: a v59 desk would run each such FX on its master's grid and push the start
 away on its next export.
+
+### Version 59 — Timeline rig columns
+
+Timeline-rig plan §3.1 (D5, D9, P7): a stack's Timeline may carry **rig columns**, a fixture or group
+each, in the operator's order. They travel embedded in the stack's record as `CueStackJson.rigColumns`,
+an ordered list of `{uuid, patchUuid | groupUuid, showHeads}` (`CueStackRigColumnJson`, `showHeads`
+omitted at false); list order is the column order, so no `sortOrder` is written. The column's own `uuid`
+keeps it the same column through History, an import and a clone, and its target is a uuid like every
+other reference, so a clone re-points it. A column whose patch or group the archive (or, for a show on a
+venue, the pinned version) lacks reads as absent, with a warning: a column is an enrichment, never a
+reason to refuse its stack. `SUPPORTED_FORMAT_VERSION = 59`; `MIN_SUPPORTED_FORMAT_VERSION` **stays 5**,
+since an older archive's stacks have none, and **`minReader` moves to 59**: a v58 desk would drop the
+columns and write its stacks back without them. `RichProjectFixture`'s stack has two columns, one with
+`showHeads`.
 
 ### Version 58 — Bookmarks
 

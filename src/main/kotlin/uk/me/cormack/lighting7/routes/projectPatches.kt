@@ -965,7 +965,8 @@ internal fun Route.routeApiRestProjectPatches(state: State) {
 
 /**
  * Delete a show's own [patch] and what hangs off it, inside the caller's transaction: its busk rig
- * tiles, its group memberships, its extra placements and its cue events — each swept, never a guard.
+ * tiles and Timeline rig columns, its group memberships, its extra placements and its cue events —
+ * each swept, never a guard.
  * Answers how many tiles and cue events went, for the caller's `buskRigChanged` / `cueListChanged`.
  * The patch route's delete, and an Update's *Remove mine* (`venue/VenueUpdate.kt`).
  */
@@ -973,6 +974,7 @@ internal fun deleteOwnPatch(patch: DaoFixturePatch): Pair<Int, Int> {
     // Its busk rig tiles go with it — a tile is an enrichment, never a guard, and the
     // FK has no cascade (`DaoBuskRigTiles`).
     val sweptTiles = deleteBuskRigTilesReferencing(patchId = patch.id.value)
+    deleteRigColumnsReferencing(patchId = patch.id.value)
 
     // Remove from any groups first
     DaoFixtureGroupMember.find { DaoFixtureGroupMembers.fixturePatch eq patch.id }
