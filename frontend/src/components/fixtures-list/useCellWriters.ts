@@ -13,6 +13,8 @@ import { useCueRowStore, type CueRowStoreValue } from '../cues/editor/CueRowStor
 import type { CueRowTargetType } from '../cues/editor/cueRowDraft'
 import { getProgrammerFadeMs } from '../../lib/programmerFade'
 import type { PlannedWrite } from './rowModel'
+import { resolutionAttributeNames, type CellResolution } from './columns'
+import { historyStepKey, inHistoryStep, type HistoryStep } from '../../lib/historyStep'
 import type { ChannelRef, ColourAttributeDescriptor, WhiteMixAttributeDescriptor } from '../../store/fixtures'
 
 export interface CellWriters {
@@ -124,6 +126,47 @@ export function applyPlannedWrite(writers: CellWriters, planned: PlannedWrite): 
       }
       break
   }
+}
+
+/**
+ * A cell as the sheet shows it, `fixtureKey name`, for a step's label: a position paired from pan and
+ * tilt sliders is one cell, though it writes two attributes.
+ */
+export function sheetCellName(targetKey: string, resolution: NonNullable<CellResolution>): string {
+  const name = resolution.kind === 'position' ? (resolution.attribute?.name ?? 'position') : resolution.attribute.name
+  return `${targetKey} ${name}`
+}
+
+function cellsLabel(verb: string, cells: ReadonlySet<string>): string {
+  return cells.size === 1 ? `${verb} ${[...cells][0]}` : `${verb} ${cells.size} cells`
+}
+
+/**
+ * Apply [planned] as one programmer step: a commit to many cells, or to a paired position's two
+ * attributes, is undone as the batch. The step is keyed by its (fixture, attribute) pairs, so every
+ * commit to the same cells within a second of the last joins one step, as one cell's do: a drag over
+ * a marquee is one undo, two typed commits a few seconds apart are two.
+ */
+export function applyInOneStep(writers: CellWriters, planned: readonly PlannedWrite[]): void {
+  const apply = () => planned.forEach((write) => applyPlannedWrite(writers, write))
+  const attributes = [
+    ...new Set(
+      planned.flatMap(({ target, resolution }) =>
+        resolutionAttributeNames(resolution).map((attribute) => `${target.key}|${attribute}`),
+      ),
+    ),
+  ]
+  if (attributes.length < 2) return apply()
+  const cells = new Set(planned.map(({ target, resolution }) => sheetCellName(target.key, resolution)))
+  inHistoryStep({ key: historyStepKey('set', attributes), label: cellsLabel('Set', cells) }, apply)
+}
+
+/**
+ * The one step a clear takes, their local FX with it: keyed by the [cleared] `fixtureKey|attribute`
+ * pairs, named by the sheet's [cells] ([sheetCellName]).
+ */
+export function clearCellsStep(cleared: ReadonlySet<string>, cells: ReadonlySet<string>): HistoryStep {
+  return { key: historyStepKey('clear', [...cleared]), label: cellsLabel('Release', cells) }
 }
 
 export function useCellWriters(): CellWriters {

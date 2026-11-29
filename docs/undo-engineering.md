@@ -18,7 +18,7 @@ Five doors set one, and nothing between a door and the transaction changes:
 
 | Door | Where | Source | Window |
 |---|---|---|---|
-| REST | `installHistoryOrigin` (`plugins/HistoryOrigin.kt`), every non-read call under `/api/rest` | the session's account; `desk` with no accounts | the `X-Desk-Window` header: the `windows.state` row id, which `restApi`'s base query sends |
+| REST | `installHistoryOrigin` (`plugins/HistoryOrigin.kt`), every non-read call under `/api/rest` | the session's account; `desk` with no accounts | the `X-Desk-Window` header: the `windows.state` row id, which `restApi`'s base query sends. An `X-History-Step` header (`key;label`, the label URI-encoded) puts the write in a many-cell gesture's programmer step: [lighting-composition-model.md](lighting-composition-model.md) §"Programmer history" |
 | WS | the dispatch loop in `Sockets.kt`, per inbound frame (`SocketScope.writeOrigin`) | `SocketScope.user` | `SocketScope.window` |
 | MCP | `McpProtocol.callTool`, per tool call | `mcp:{grantId}`, named *Claude · {clientName}* from the grant, or plain *Claude* for a client called Claude or unnamed | none |
 | Surface | `SurfaceInputRouter.route`, per input | `surface:{deviceKey}` | none |

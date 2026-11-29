@@ -4,6 +4,7 @@ import type { CueTarget, LayerSource } from './cuesApi'
 import type { InternalApiConnection } from './internalApi'
 import type { Subscription } from './subscription'
 import { sendGesture } from './wsGesture'
+import { currentHistoryStep } from '../lib/historyStep'
 import {
   NO_PROGRAMMER_SCENERY,
   parseProgrammerSceneryFrame,
@@ -379,6 +380,12 @@ export interface TargetCleared {
  */
 export const PROGRAMMER_REQUEST_TIMEOUT_MS = 5_000
 
+/** The running gesture's programmer step, for a write frame to carry (`lib/historyStep.ts`). */
+function historyStepFields(): { stepKey?: string; stepLabel?: string } {
+  const step = currentHistoryStep()
+  return step ? { stepKey: step.key, stepLabel: step.label } : {}
+}
+
 // ── Outgoing ────────────────────────────────────────────────────────────────
 
 interface ProgrammerSetOutgoing {
@@ -389,6 +396,8 @@ interface ProgrammerSetOutgoing {
   value: string
   fadeMs?: number
   sourceGroup?: string
+  stepKey?: string
+  stepLabel?: string
 }
 
 interface ProgrammerSetColourOutgoing {
@@ -404,6 +413,8 @@ interface ProgrammerSetColourOutgoing {
   uv?: number
   fadeMs?: number
   sourceGroup?: string
+  stepKey?: string
+  stepLabel?: string
 }
 
 interface ProgrammerSetPositionOutgoing {
@@ -414,6 +425,8 @@ interface ProgrammerSetPositionOutgoing {
   tilt: number
   fadeMs?: number
   sourceGroup?: string
+  stepKey?: string
+  stepLabel?: string
 }
 
 interface ProgrammerClearEntryOutgoing {
@@ -422,6 +435,8 @@ interface ProgrammerClearEntryOutgoing {
   targetKey: string
   attribute: string
   fadeMs?: number
+  stepKey?: string
+  stepLabel?: string
 }
 
 interface ProgrammerClearAllOutgoing {
@@ -1351,6 +1366,7 @@ export function createProgrammerApi(conn: InternalApiConnection): ProgrammerApi 
         value,
         fadeMs,
         sourceGroup,
+        ...historyStepFields(),
       })
     },
     setColour(targetType, targetKey, attribute, rgb, fadeMs, sourceGroup) {
@@ -1362,13 +1378,14 @@ export function createProgrammerApi(conn: InternalApiConnection): ProgrammerApi 
         ...rgb,
         fadeMs,
         sourceGroup,
+        ...historyStepFields(),
       })
     },
     setPosition(targetType, targetKey, pan, tilt, fadeMs, sourceGroup) {
-      send({ type: 'programmer.setPosition', targetType, targetKey, pan, tilt, fadeMs, sourceGroup })
+      send({ type: 'programmer.setPosition', targetType, targetKey, pan, tilt, fadeMs, sourceGroup, ...historyStepFields() })
     },
     clearEntry(targetType, targetKey, attribute, fadeMs) {
-      send({ type: 'programmer.clearEntry', targetType, targetKey, attribute, fadeMs })
+      send({ type: 'programmer.clearEntry', targetType, targetKey, attribute, fadeMs, ...historyStepFields() })
     },
     clearAll(fadeMs) {
       send({ type: 'programmer.clearAll', fadeMs })

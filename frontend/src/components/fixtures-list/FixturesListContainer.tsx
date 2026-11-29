@@ -93,7 +93,8 @@ import { cellClickIntent, latchedIntent } from '../sheet/listSelectionModel'
 import type { CellClickEvent } from '../sheet/cellSelectionModel'
 import { blankClickKeepsSelection, useAddLatch, type AddLatchControl } from '../sheet/useAddLatch'
 import type { SelectionScope } from '../../store/selectionSlice'
-import { applyPlannedWrite, useCellWriters, type CellWriters } from './useCellWriters'
+import { applyInOneStep, clearCellsStep, sheetCellName, useCellWriters } from './useCellWriters'
+import { inHistoryStep } from '../../lib/historyStep'
 import { useLitFixtureKeys } from './useLitFixtureKeys'
 import { useLitHold } from '../../lib/litHold'
 import { FixturesTable } from './FixturesTable'
@@ -796,8 +797,9 @@ export function FixturesListContainer({
    */
   const commitToCells = useCallback(
     (commit: CellCommit): number => {
-      let written = 0
-      for (const { col: c, targets } of columnTargets) written += writeBatch(writers, targets, c, commit)
+      const planned = columnTargets.flatMap(({ col: c, targets }) => planBatchWrites(targets, c, commit))
+      applyInOneStep(writers, planned)
+      const written = planned.length
       // How many writes were planned. A popover's caller has no use for it; the typed field does,
       // because a value that fitted no selected column looks exactly like one that landed.
       return written
@@ -818,7 +820,7 @@ export function FixturesListContainer({
           ? selectedTargets
           : rowWriteTargets(row)
       // planBatchWrites clamps the commit to each target's own ranges.
-      writeBatch(writers, targets, col, commit)
+      applyInOneStep(writers, planBatchWrites(targets, col, commit))
     },
     [cellSelection, commitToCells, selectedTargets, selection, writers],
   )
@@ -976,18 +978,24 @@ export function FixturesListContainer({
   const clearCellFx = useClearCellFx(canClearCells)
   const clearSelectedCells = useCallback(() => {
     if (!canClearCells) return
-    const cleared = new Set<string>()
+    const cells: { key: string; attribute: string }[] = []
+    const sheetCells = new Set<string>()
     for (const { col, targets } of columnTargets) {
       for (const outer of targets) {
         for (const { target, resolution } of resolveTargetCells(outer, col)) {
-          for (const attribute of resolutionAttributeNames(resolution)) {
-            writers.clearValue(target.key, attribute)
-            cleared.add(cellFxKey(target.key, attribute))
-          }
+          for (const attribute of resolutionAttributeNames(resolution)) cells.push({ key: target.key, attribute })
+          sheetCells.add(sheetCellName(target.key, resolution))
         }
       }
     }
-    clearCellFx(cleared)
+    const cleared = new Set(cells.map(({ key, attribute }) => cellFxKey(key, attribute)))
+    const step = cells.length > 0 ? clearCellsStep(cleared, sheetCells) : undefined
+    const clear = () => {
+      for (const { key, attribute } of cells) writers.clearValue(key, attribute)
+      clearCellFx(cleared, step)
+    }
+    if (step) inHistoryStep(step, clear)
+    else clear()
   }, [canClearCells, clearCellFx, columnTargets, writers])
 
   // Continuous drag commits (slider/colour/position editors fire per pointer
@@ -1922,20 +1930,6 @@ export function FixturesListContainer({
       <GroupDetailModal groupName={infoGroupName} onClose={() => setInfoGroupName(null)} />
     </div>
   )
-}
-
-/**
- * One column's commit over some targets: planned (`planBatchWrites` — per-target clamping and the
- * commit's shape filter) and applied through the writers. Answers how many writes it planned. Both
- * commits here — a marquee's and a row selection's — land through it.
- */
-function writeBatch(writers: CellWriters, targets: readonly WriteTarget[], col: ColumnKey, commit: CellCommit): number {
-  let written = 0
-  for (const planned of planBatchWrites(targets, col, commit)) {
-    applyPlannedWrite(writers, planned)
-    written += 1
-  }
-  return written
 }
 
 /**

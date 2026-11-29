@@ -11,6 +11,7 @@ import { lightingApi } from '../api/lightingApi'
 import { store } from './index'
 import type { BlendMode } from '../api/groupsApi'
 import type { FxError, Timing } from '../api/fxApi'
+import { historyStepHeaders, type HistoryStep } from '../lib/historyStep'
 
 // WebSocket subscription: invalidate fixture effects when any FX changes
 lightingApi.fx.subscribe(() => {
@@ -491,10 +492,11 @@ export const fixtureFxApi = restApi.injectEndpoints({
       invalidatesTags: ['FixtureFx'],
     }),
 
-    removeFx: build.mutation<void, { id: number; fixtureKey: string }>({
-      query: ({ id }) => ({
+    removeFx: build.mutation<void, { id: number; fixtureKey: string; historyStep?: HistoryStep }>({
+      query: ({ id, historyStep }) => ({
         url: `fx/${id}`,
         method: 'DELETE',
+        ...historyStepHeaders(historyStep),
       }),
       invalidatesTags: (_result, _error, { fixtureKey }) => [
         { type: 'FixtureFx', id: fixtureKey },

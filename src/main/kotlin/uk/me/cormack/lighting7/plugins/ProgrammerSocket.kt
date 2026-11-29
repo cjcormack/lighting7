@@ -62,6 +62,12 @@ import uk.me.cormack.lighting7.models.DaoCueStackEntry
 @Serializable
 sealed class ProgrammerInMessage : InMessage()
 
+/** A programmer write that can join a many-cell gesture's one step. */
+interface SteppedProgrammerWrite {
+    val stepKey: String?
+    val stepLabel: String?
+}
+
 /**
  * Set a programmer value on a fixture or group property. [value] uses the same canonical
  * string form as cue assignments ([CueAssignmentResolver.parseAssignmentValue] /
@@ -85,7 +91,13 @@ data class ProgrammerSetInMessage(
     val value: String,
     val fadeMs: Long? = null,
     val sourceGroup: String? = null,
-) : ProgrammerInMessage()
+    /**
+     * A gesture that writes many cells names one programmer step for all its frames: frames sharing
+     * [stepKey] fold into one step, called [stepLabel] ([historyStepOf]).
+     */
+    override val stepKey: String? = null,
+    override val stepLabel: String? = null,
+) : ProgrammerInMessage(), SteppedProgrammerWrite
 
 /** Typed colour write — avoids string round-trips for colour pickers. */
 @Serializable
@@ -103,7 +115,11 @@ data class ProgrammerSetColourInMessage(
     val fadeMs: Long? = null,
     /** See [ProgrammerSetInMessage.sourceGroup]. */
     val sourceGroup: String? = null,
-) : ProgrammerInMessage()
+    /** See [ProgrammerSetInMessage.stepKey]. */
+    override val stepKey: String? = null,
+    /** See [ProgrammerSetInMessage.stepKey]. */
+    override val stepLabel: String? = null,
+) : ProgrammerInMessage(), SteppedProgrammerWrite
 
 /** Typed position write. */
 @Serializable
@@ -116,7 +132,11 @@ data class ProgrammerSetPositionInMessage(
     val fadeMs: Long? = null,
     /** See [ProgrammerSetInMessage.sourceGroup]. */
     val sourceGroup: String? = null,
-) : ProgrammerInMessage()
+    /** See [ProgrammerSetInMessage.stepKey]. */
+    override val stepKey: String? = null,
+    /** See [ProgrammerSetInMessage.stepKey]. */
+    override val stepLabel: String? = null,
+) : ProgrammerInMessage(), SteppedProgrammerWrite
 
 /** Clear one programmer entry (all owners) on a fixture or group property. */
 @Serializable
@@ -126,7 +146,11 @@ data class ProgrammerClearEntryInMessage(
     val targetKey: String,
     val attribute: String,
     val fadeMs: Long? = null,
-) : ProgrammerInMessage()
+    /** See [ProgrammerSetInMessage.stepKey]. */
+    override val stepKey: String? = null,
+    /** See [ProgrammerSetInMessage.stepKey]. */
+    override val stepLabel: String? = null,
+) : ProgrammerInMessage(), SteppedProgrammerWrite
 
 /** Release the entire programmer — every owner, property entries and channel sideband. */
 @Serializable
