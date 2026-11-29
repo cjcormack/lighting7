@@ -891,11 +891,19 @@ export function TimelineAddColumn({
   deskTargets,
   targetName,
   onAdd,
+  rigTargets = [],
+  rigTaken,
+  onAddRig,
 }: {
   projectId: number
   deskTargets: readonly CueTarget[]
   targetName: (target: CueTarget) => string
   onAdd: (column: StoredExtraColumn) => void
+  /** The rig's fixtures and groups, each a rig column it can add (timeline-rig plan D5). */
+  rigTargets?: readonly CueTarget[]
+  /** `type:key` of the targets that are rig columns already. */
+  rigTaken?: ReadonlySet<string>
+  onAddRig?: (target: CueTarget) => void
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -912,6 +920,27 @@ export function TimelineAddColumn({
     setOpen(false)
     setQuery('')
   }
+  const addRig = (target: CueTarget) => {
+    onAddRig?.(target)
+    setOpen(false)
+    setQuery('')
+  }
+  const rigGroup = (type: CueTarget['type']) =>
+    rigTargets
+      .filter((t) => t.type === type && (matches(targetName(t)) || matches(t.key)))
+      .map((t) => {
+        const taken = rigTaken?.has(`${t.type}:${t.key}`) ?? false
+        return (
+          <ListItem
+            key={`${t.type}-${t.key}`}
+            label={targetName(t)}
+            sub={taken ? 'a column already' : type === 'group' ? 'Group' : 'Fixture'}
+            disabled={taken}
+            disabledTitle={`${targetName(t)} is a column already`}
+            onPick={() => addRig(t)}
+          />
+        )
+      })
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -921,7 +950,14 @@ export function TimelineAddColumn({
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-72 space-y-2 p-2">
-        <Input aria-label="Find a Look or palette" placeholder="Find a Look or palette" className="h-8 text-sm" value={query} onChange={(e) => setQuery(e.target.value)} autoFocus />
+        <Input
+          aria-label={onAddRig ? 'Find a Look, palette, fixture or group' : 'Find a Look or palette'}
+          placeholder={onAddRig ? 'Find a Look, palette, fixture or group' : 'Find a Look or palette'}
+          className="h-8 text-sm"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          autoFocus
+        />
         <select
           aria-label="On"
           className="h-7 w-full rounded-md border bg-background px-2 text-xs"
@@ -955,6 +991,12 @@ export function TimelineAddColumn({
               />
             ))}
           </ListGroup>
+          {onAddRig && (
+            <>
+              <ListGroup label="Fixtures">{rigGroup('fixture')}</ListGroup>
+              <ListGroup label="Groups">{rigGroup('group')}</ListGroup>
+            </>
+          )}
         </div>
       </PopoverContent>
     </Popover>
@@ -970,12 +1012,24 @@ function ListGroup({ label, children }: { label: string; children: ReactNode }) 
   )
 }
 
-function ListItem({ label, sub, disabled, onPick }: { label: string; sub: string; disabled?: boolean; onPick: () => void }) {
+function ListItem({
+  label,
+  sub,
+  disabled,
+  disabledTitle,
+  onPick,
+}: {
+  label: string
+  sub: string
+  disabled?: boolean
+  disabledTitle?: string
+  onPick: () => void
+}) {
   return (
     <button
       type="button"
       disabled={disabled}
-      title={disabled ? `${label} has no heads of its own — select a target on the desk` : undefined}
+      title={disabled ? (disabledTitle ?? `${label} has no heads of its own — select a target on the desk`) : undefined}
       className="flex items-baseline justify-between gap-2 rounded px-1.5 py-1 text-left text-sm hover:bg-muted disabled:opacity-50 disabled:hover:bg-transparent"
       onClick={onPick}
     >

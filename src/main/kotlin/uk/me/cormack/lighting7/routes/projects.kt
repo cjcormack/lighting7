@@ -748,7 +748,7 @@ internal fun deleteProjectRows(state: State, project: DaoProject) {
         deleteCueChildren(cue)
         cue.delete()
     }
-    project.cueStacks.forEach { deleteStackScenery(it.id); it.delete() }
+    project.cueStacks.forEach { deleteStackScenery(it.id); deleteStackRigColumns(it.id); it.delete() }
     project.cueSlots.forEach { it.delete() }
     // Preset property assignments before their presets: the FK has no ON DELETE
     // cascade, so PostgreSQL rejects the preset delete while assignments remain.

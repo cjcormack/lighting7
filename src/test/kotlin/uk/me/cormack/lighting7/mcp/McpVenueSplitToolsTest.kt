@@ -119,6 +119,14 @@ class McpVenueSplitToolsTest : RouteIntegrationTest() {
             val sbProject = DaoProject[sb]
             val copiedStack = DaoCueStack.find { DaoCueStacks.project eq sb }.single()
             assertEquals("show-1", copiedStack.name)
+            // Its Timeline rig columns, on the venue's group and bar, in order.
+            val sourceColumns = rigColumnsOf(DaoCueStack[stack].id)
+            val columns = rigColumnsOf(copiedStack.id)
+            assertEquals(
+                sourceColumns.map { (it.patchRow?.uuid ?: it.groupRow?.uuid) to it.showHeads },
+                columns.map { (it.patchRow?.uuid ?: it.groupRow?.uuid) to it.showHeads },
+            )
+            assertEquals(2, columns.size)
             val entries = entriesOf(copiedStack).filter { !it.isMarker }
             val cues = entries.map { it.cue!! }
             // In the source's order — two entries sharing an ordinal (the fixture's "left" and
@@ -187,7 +195,9 @@ class McpVenueSplitToolsTest : RouteIntegrationTest() {
         }
         val target = ok("create_project", """{"name":"Copy target"}""")["projectId"]!!.jsonPrimitive.content.toInt()
 
-        ok("copy_to_project", """{"fromProjectId":$showId,"toProjectId":$target,"cueStacks":[$showOne,$showTwo]}""")
+        val copied = ok("copy_to_project", """{"fromProjectId":$showId,"toProjectId":$target,"cueStacks":[$showOne,$showTwo]}""")
+        val unresolved = copied["unresolved"]!!.jsonArray.map { it.jsonObject["problem"]!!.jsonPrimitive.content }
+        assertTrue(unresolved.any { "group 'front-wash'; its Timeline rig column is left out" in it }, "$unresolved")
 
         transaction(state.database) {
             val opens = DaoCue.find { (DaoCues.project eq target) and (DaoCues.name eq "open") }.toList()

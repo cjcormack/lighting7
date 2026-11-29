@@ -28,6 +28,8 @@ export function timelineColumnOrderStore(stackId: number): SyncStore<string[] | 
 }
 
 export interface StoredTimelineFilters {
+  /** The shape's version; see [TIMELINE_FILTERS_VERSION]. */
+  version: number
   kinds: TimelineKind[]
   family: string | null
   selectionOnly: boolean
@@ -35,23 +37,36 @@ export interface StoredTimelineFilters {
   hiddenScenery: string[]
 }
 
-const ALL_KINDS: StoredTimelineFilters = { kinds: [...TIMELINE_KINDS], family: null, selectionOnly: false, hiddenScenery: [] }
+/** 2 from when the Rig kind joined: a window's kinds stored before then gain it, as it would have been on. */
+export const TIMELINE_FILTERS_VERSION = 2
+
+const ALL_KINDS: StoredTimelineFilters = {
+  version: TIMELINE_FILTERS_VERSION,
+  kinds: [...TIMELINE_KINDS],
+  family: null,
+  selectionOnly: false,
+  hiddenScenery: [],
+}
+
+export function parseTimelineFilters(parsed: unknown): StoredTimelineFilters {
+  if (typeof parsed !== 'object' || parsed == null) return ALL_KINDS
+  const p = parsed as Partial<StoredTimelineFilters>
+  const kinds = Array.isArray(p.kinds) ? p.kinds.filter((k): k is TimelineKind => TIMELINE_KINDS.includes(k as TimelineKind)) : ALL_KINDS.kinds
+  const beforeRig = typeof p.version !== 'number' || p.version < 2
+  return {
+    version: TIMELINE_FILTERS_VERSION,
+    kinds: beforeRig && !kinds.includes('rig') ? [...kinds, 'rig'] : kinds,
+    family: typeof p.family === 'string' ? p.family : null,
+    selectionOnly: p.selectionOnly === true,
+    hiddenScenery: parseIds(p.hiddenScenery) ?? [],
+  }
+}
 
 /** Row B's filters, per window (§4.3): `sessionStorage timeline.filters`. */
 export const timelineFiltersStore = createSyncStore<StoredTimelineFilters>({
   key: 'timeline.filters',
   fallback: ALL_KINDS,
-  parse: (parsed) => {
-    if (typeof parsed !== 'object' || parsed == null) return ALL_KINDS
-    const p = parsed as Partial<StoredTimelineFilters>
-    const kinds = Array.isArray(p.kinds) ? p.kinds.filter((k): k is TimelineKind => TIMELINE_KINDS.includes(k as TimelineKind)) : ALL_KINDS.kinds
-    return {
-      kinds,
-      family: typeof p.family === 'string' ? p.family : null,
-      selectionOnly: p.selectionOnly === true,
-      hiddenScenery: parseIds(p.hiddenScenery) ?? [],
-    }
-  },
+  parse: parseTimelineFilters,
   storage: sessionStorageArea,
 })
 

@@ -45,12 +45,13 @@ class VenueLinksCoverageTest {
     }
 
     @Test
-    fun `the registry is the twelve links the venue plan found, once each`() {
+    fun `the registry is the venue plan's twelve links and the two Timeline rig columns, once each`() {
         assertEquals(
             listOf(
                 "busk_rig_tiles.group_id", "busk_rig_tiles.patch_id",
                 "cue_events.patch_id",
-                "cue_scenery.element_id", "cue_stack_scenery.element_id",
+                "cue_scenery.element_id", "cue_stack_rig_columns.group_id", "cue_stack_rig_columns.patch_id",
+                "cue_stack_scenery.element_id",
                 "fixture_group_members.fixture_patch_id", "fixture_group_members.group_id",
                 "fixture_patch_placements.fixture_patch_id", "fixture_patch_placements.rigging_id",
                 "fixture_patches.rigging_id", "fixture_patches.universe_config_id",

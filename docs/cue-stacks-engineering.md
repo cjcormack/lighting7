@@ -1026,6 +1026,59 @@ The layer and FX ops name a cue, not an entry. `breakRun` and `joinRun` take an 
 since a cue placed twice has a cell at each place and the cells above and below them differ; the
 Timeline always sends it. An entry that is not a place of the cue is a problem.
 
+### Rig columns
+
+A stack's Timeline may carry **rig columns** (timeline-rig plan §3.1, §3.2, D4–D10;
+`routes/cueStackTimelineRig.kt`): a fixture or group each, stored on the stack in the operator's order,
+one cell per cue showing the state that cue lands the target in.
+
+**The stored list** is `cue_stack_rig_columns` (`models/cueStackRigColumns.kt`): `uuid`, the stack,
+exactly one of a patch or a group, `show_heads`, `sort_order`. It is portable, embedded in the stack's
+record as `rigColumns` (`docs/sync-engineering.md` §"Version 58"), so History and an import keep each
+column's uuid. `GET/PUT …/timeline/rig-columns` read and write the whole list, in order, on any project,
+either role: a column the request names by an `id` it holds is kept, one with none is new and its id
+minted and answered, one left out goes. Targets are a fixture's key or a group's name, resolved through
+the project's `RigScope`. A target twice, an unknown kind, an id named twice or a target the rig lacks
+refuses the write as a whole, 400 `TIMELINE_RIG_INVALID` `{error, code, problems}`, every problem at
+once; nothing is written. A write that changed the list fires `cueStackListChanged`.
+
+**A column is an enrichment, never a guard** (P7). A patch, group or stack delete sweeps its columns in
+the same transaction (`deleteOwnPatch`, `deleteFixtureGroupRows`, `deleteCueStackRows`, the project delete
+and the importer's two delete paths), as a busk rig tile is swept. A column naming a venue's patch or
+group in a show is one of `VenueLinks`, so Update, Detach, Attach and Extract carry it: Update drops a
+column whose target the new version removes, and Detach one on a record the show hides. `ShowHides`
+skips these links, so a column never stops a hide: a column on a record the show has since hidden is
+kept, answered `hidden: true`, draws no cells, and is kept by a write that names it by id, while a new
+column on it is refused as a target the rig lacks.
+
+**The read**, `GET …/timeline/rig`, answers each stored column's target, name, fixture type and heads —
+a multi-head fixture's cells, a single-head fixture itself, a group's members in the show's order
+(`RigScope.members`) — and per cue entry a cell per column the cue lands something on or an FX
+reaches. Each cue is cooked alone (D6) by the GO's cook, `buildCombinedCueLayerCook` with no live
+priority and no timed layers (`rigCueCook`), so no other cue, no programmer and no park enter it:
+`CueStackTimelineRigRouteTest` holds its values, written to channels, to `previewLooseCue`'s for a cue
+with nothing else on stage (P3). A cell carries, per family it sets (Intensity, Colour, Position, Beam),
+a signature, whether every head lands the same, whether every value is the target's own, the source
+most of it comes from (`OWN`; `GROUP`, another group's row; `MEMBER`, a member's own row on a group's
+column; `LOOK` or `PALETTE`, a layer, named), the palette every value is a `pal:` reference to, the level
+`0..255` (the lowest head's, and the highest where they differ: a head's own dimmer, else its parent's
+or cells' highest, and on a dimmerless head its colour mix's highest emitter), each head's colour (a
+mixed colour, or a wheel slot's preview and name) and a label (the slot, a position's palette or `set`,
+the beam attributes). The cell adds `own` (the cue holds a row for exactly this target, a fixture's
+cells counted as the fixture), `dark` (a level is set and every head's is 0), every FX reaching a head,
+marked exact-target or not with its settings as the FX column compares them (`comparableFxSettingsOf`),
+a `signature` over all of it, and with `show_heads` a cell per head. Two cells are equal exactly when
+their signatures are (D8), so one FX at two speeds, sizes or steps is a change; the browser compares
+them and works out no state. Off the current project the read answers `rigLoaded: false`, each column
+with its stored target alone, and no cells. The project is checked against the show the read cooks on,
+taken once.
+
+The MCP `copy_to_project` copies a stack's rig columns with it, a patch by uuid on one venue else by
+key, a group by uuid else by name, and reports a column whose target the other rig lacks. An import keeps
+the first column on a target or with a uuid and drops a repeat with a warning, since a write refuses
+both. The browser sends no rig write until the stored list is in, and lands each write in its cache at
+once, so a second gesture builds on the first.
+
 ## Preview compose
 
 `GET /{stackId}/preview?entryId=` answers "what would this cue look like?" — the channel values a cue

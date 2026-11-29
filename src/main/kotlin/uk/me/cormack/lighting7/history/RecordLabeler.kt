@@ -77,6 +77,7 @@ object RecordLabeler {
         "banks" to Kind("bank"),
         "pads" to Kind("pad"),
         "tiles" to Kind("tile"),
+        "rigColumns" to Kind("rig column"),
     )
 
     /** [changes]' name; [recordOf] reads a record they do not hold — a child's owner — as it stands. */

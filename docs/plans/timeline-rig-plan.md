@@ -66,7 +66,7 @@ What the code says, read at `e03b8e9`. `F/` is `frontend/src`, `K/` is
 | D5 | **Rig columns are stored on the stack and synced**, in the operator's order. *+ Column* adds one by search; *+ Selection* adds the desk selection's targets. The other kinds stay derived, their order per window. |
 | D6 | **The desk resolves every cell** with the cook a GO runs, per cue alone: no other cue, no programmer, no park, timed layers left out, as the cue preview does. The browser draws it. |
 | D7 | **A cell is a summary**: the colour with the level as its fill, the level, and marks for position, beam and FX. Solid where the cue holds rows for exactly this target (its **own**), outlined where the state arrives from a Look, a palette layer or its group. Dark is a dash. |
-| D8 | **Equal neighbours join and changes are marked.** Cells equal to the cue above draw as one bar and ◆ marks a change. Equality is the desk's, per family. Nothing starts tracking. |
+| D8 | **Equal neighbours join and changes are marked.** Cells equal to the cue above draw as one bar and ◆ marks a change. Equality is the desk's, per family, and an FX reaching the target counts with its settings. Nothing starts tracking. |
 | D9 | **A group is one column and a multi-head fixture opens.** Uniform members read as one fixture; mixed members draw a striped swatch and a level range. A multi-head fixture's column opens into a cell per head; whether it is open is stored with the column. |
 | D10 | **The family segment narrows rig cells** to one family, and is the mask a copy carries. |
 | D11 | **A paste lands the same state with the fewest own rows** (§3.3). Palette references stay references; a value from a Look or a group travels as the literal each head resolves to; dark is written per head where the destination would light it: dimmer 0 where the head or its parent has a dimmer, else its colour mix at black. |
@@ -141,7 +141,8 @@ name, fixture type (key and name), heads, and for a group its members in the sho
   slot's name and preview; a position's palette name where it is a reference, else that it is set;
   the beam attributes set), its **source** (`OWN`, the group's row, a Look or palette layer by name,
   a `pal:` reference by name) and a signature the client compares for D8;
-- the FX reaching the target, each marked exact-target or not;
+- the FX reaching the target, each marked exact-target or not, with its settings as the FX column
+  compares them: a cell's signature folds them in, so one FX at another speed, size or step is a change;
 - for a group, uniform or the members' spread; with `show_heads`, a cell per head.
 
 Cooked by `CueComposer` and `buildCueAssignmentsForCue` for that cue alone, batched over the stack
@@ -238,8 +239,8 @@ session N — title*. Never merge a later session's PR before an earlier one.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | Edit in programmer stays put | in review | `claude/sharp-mayer-z7ligg` | | |
-| 2 | Rig columns, read-only | planned | | | |
+| 1 | Edit in programmer stays put | in review | `claude/sharp-mayer-z7ligg` | [#470](https://github.com/cjcormack/lighting7/pull/470) | `8e834e9` |
+| 2 | Rig columns, read-only | in review | `claude/trusting-tesla-c2obg1` | | |
 | 3 | Copying a state | planned | | | |
 | 4 | Editing a state, and copy for every cell | planned | | | |
 | 5 | The review items and one Undo | planned | | | |
@@ -286,6 +287,21 @@ the next; whoever merges the last fills its own.
   its index row and section go, for a one-line row in Completed (CLAUDE.md §"Follow-ups").
 - **Checks:** the full suites locally: a table and a `formatVersion` bump. Read `followups.md`'s
   index first for the gate on a new consumer of fixture and group attribute lookup.
+- **As built:** `main` was at v57 when the session ran, so the bump is **58**, and `minReader` moves
+  with it, as v55–v57's did: a v57 desk would drop the columns and write the stacks back without
+  them. The columns travel as `CueStackJson.rigColumns`, an ordered list with no `sortOrder`.
+  CLAUDE.md's Cue Stack Run Endpoints now live in `docs/api-reference.md`, which carries the two
+  routes. The read's cell is `routes/cueStackTimelineRig.kt`'s `TimelineRigCellDto`: per family a
+  signature, `uniform`, `own`, a source (`OWN`, `GROUP`, `MEMBER` for a member's own row on a group's
+  column, `LOOK`, `PALETTE`), a `pal:` reference by name, `level`/`levelMax` in `0..255`, the head
+  colours and a label; per cell `own`, `dark`, the FX marked exact-target or not, a whole-cell
+  signature and, with `showHeads`, a cell per head. `showHeads` is accepted on a group too, a cell
+  per member. A selected rig cell turns the pane to the Values tab unfiltered; the filter to the
+  target is session 4's. `followups.md` has no row for the attribute-lookup gate any more, and the
+  read adds no lookup: it is the GO's cook.
+  An FX in a cell carries its comparable settings (`comparableFxSettingsOf`, the FX column's), which the
+  cell's signature folds in: the operator's call, since §3.2 first gave an FX its type and exactness
+  alone and two runs at different speeds then joined with no ◆.
 
 ### Session 3 — Copying a state
 

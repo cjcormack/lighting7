@@ -7,6 +7,7 @@ import uk.me.cormack.lighting7.models.DaoBuskPads
 import uk.me.cormack.lighting7.models.DaoBuskPages
 import uk.me.cormack.lighting7.models.DaoBuskRigRows
 import uk.me.cormack.lighting7.models.DaoBuskRigTiles
+import uk.me.cormack.lighting7.models.DaoCueStackRigColumns
 import uk.me.cormack.lighting7.models.DaoBackupSettingsTable
 import uk.me.cormack.lighting7.models.DaoCloudConnections
 import uk.me.cormack.lighting7.models.DaoCloudIdentityLinks
@@ -130,6 +131,8 @@ object SyncDispositions {
         // as a Look's rows are — an owner says one thing about each element.
         DaoCueScenery to SyncDisposition.Portable("cues", "scenery"),
         DaoCueStackScenery to SyncDisposition.Portable("cueStacks", "scenery"),
+        // v58: a stack's Timeline rig columns, embedded in order (timeline-rig plan §3.1).
+        DaoCueStackRigColumns to SyncDisposition.Portable("cueStacks", "rigColumns"),
         DaoLookScenery to SyncDisposition.Portable("looks", "scenery"),
         // v21: a cue's events (stage-view plan session 9), embedded in the cue as its scenery is.
         DaoCueEvents to SyncDisposition.Portable("cues", "events"),

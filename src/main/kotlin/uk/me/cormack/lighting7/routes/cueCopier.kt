@@ -56,6 +56,8 @@ internal class CueCopier(val source: DaoProject, val target: DaoProject) {
     private val groupNames by lazy { rig.groups().map { it.name }.toSet() }
     private val patchesByUuid by lazy { rig.patches().associateBy { it.uuid } }
     private val patchesByKey by lazy { rig.patches().associateBy { it.key } }
+    private val groupsByUuid by lazy { rig.groups().associateBy { it.uuid } }
+    private val groupsByName by lazy { rig.groups().associateBy { it.name } }
     private val elementsByUuid by lazy { rig.stageElements().associateBy { it.uuid } }
     private val elementsByName by lazy { rig.stageElements().associateBy { it.name } }
     private val scriptsByName by lazy { DaoScript.find { DaoScripts.project eq target.id }.associateBy { it.name } }
@@ -412,6 +414,24 @@ internal class CueCopier(val source: DaoProject, val target: DaoProject) {
                 report.unresolved("element '${element.name}' is not in the scene of $targetName; its scenery change is left out", by)
                 null
             }
+    }
+
+    /**
+     * The target's record for a Timeline rig column on [patch] or [group] (exactly one): by uuid on
+     * one venue, else a patch by key and a group by name. Null, and reported, where the rig has none.
+     */
+    fun rigColumnTarget(patch: DaoFixturePatch?, group: DaoFixtureGroup?, by: String): Pair<DaoFixturePatch?, DaoFixtureGroup?>? {
+        if (!crossProject) return patch to group
+        val mapped = if (patch != null) {
+            ((if (sameVenue) patchesByUuid[patch.uuid] else null) ?: patchesByKey[patch.key])?.let { it to null }
+        } else {
+            ((if (sameVenue) groupsByUuid[group!!.uuid] else null) ?: groupsByName[group!!.name])?.let { null to it }
+        }
+        if (mapped == null) {
+            val what = if (patch != null) "fixture '${patch.key}'" else "group '${group!!.name}'"
+            report.unresolved("$targetName has no $what; its Timeline rig column is left out", by)
+        }
+        return mapped
     }
 
     private fun patch(patch: DaoFixturePatch, trigger: String, by: String): DaoFixturePatch? {

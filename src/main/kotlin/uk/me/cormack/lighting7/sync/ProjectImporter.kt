@@ -105,6 +105,8 @@ import uk.me.cormack.lighting7.models.deleteCueEventsForPatches
 import uk.me.cormack.lighting7.models.deleteCueEvents
 import uk.me.cormack.lighting7.models.deleteCueScenery
 import uk.me.cormack.lighting7.models.deleteStackScenery
+import uk.me.cormack.lighting7.models.deleteStackRigColumns
+import uk.me.cormack.lighting7.models.DaoCueStackRigColumn
 import uk.me.cormack.lighting7.models.deleteLookScenery
 import uk.me.cormack.lighting7.models.DaoCueEvent
 import uk.me.cormack.lighting7.models.stripTriggerRows
@@ -429,6 +431,10 @@ import uk.me.cormack.lighting7.fx.PaletteReferenceInvalidException
 // SUPPORTED moved because a v56 reader refuses the archive over that rect; MIN stays at 5, since an
 // older archive holds no line.
 //
+// v58 gives a stack its Timeline rig columns — `CueStackJson.rigColumns` (timeline-rig plan §3.1).
+// SUPPORTED moved because a v57 reader would drop them on its next write; MIN stays at 5, since an
+// older archive's stacks have none.
+//
 // **These two constants are the real gate.** `FormatVersionJson.minReader` is *written* but never
 // read by the importer — `loadAndValidateArchive` compares against these — so bumping the DTO
 // alone leaves the gate wide open.
@@ -436,7 +442,7 @@ import uk.me.cormack.lighting7.fx.PaletteReferenceInvalidException
 // v4 added `promptScripts/{hash}.pdf` binary blobs to the repo; the writer emitting 4 was what
 // made a pre-v4 install refuse a v4 repo (it lacked the wipe-preserve logic and would delete the
 // PDFs, reverting them onto peers).
-internal const val SUPPORTED_FORMAT_VERSION = 57
+internal const val SUPPORTED_FORMAT_VERSION = 58
 internal const val MIN_SUPPORTED_FORMAT_VERSION = 5
 
 /**
@@ -719,7 +725,7 @@ class ProjectImporter(private val state: State) {
                 deleteCueChildren(cue)
                 cue.delete()
             }
-            project.cueStacks.forEach { deleteStackScenery(it.id); it.delete() }
+            project.cueStacks.forEach { deleteStackScenery(it.id); deleteStackRigColumns(it.id); it.delete() }
             project.cueSlots.forEach { it.delete() }
             // Layers before cues would be redundant — deleteCueChildren already drops them — but
             // looks must go after every layer that points at one.
@@ -851,7 +857,7 @@ class ProjectImporter(private val state: State) {
         val groups = if (has(RecordFolders.FIXTURE_GROUPS)) importFixtureGroups(run, project, patchMap) else emptyMap()
         val groupMap by lazy { venue.groups + project.fixtureGroups.associateBy { it.uuid } + groups }
         if (has(RecordFolders.BUSK_RIG)) importBuskRig(run, project, groupMap, patchMap)
-        val stacks = if (has(RecordFolders.CUE_STACKS)) importCueStacks(run, project, elementMap) else emptyMap()
+        val stacks = if (has(RecordFolders.CUE_STACKS)) importCueStacks(run, project, elementMap, patchMap, groupMap) else emptyMap()
         val lookMap by lazy { project.looks.associateBy { it.uuid } + looks }
         val paletteMap by lazy { project.palettes.associateBy { it.uuid } + palettes }
         val cueStackMap by lazy { project.cueStacks.associateBy { it.uuid } + stacks }
@@ -961,7 +967,7 @@ class ProjectImporter(private val state: State) {
             RecordFolders.PALETTES -> DaoPalette.find { (DaoPalettes.uuid eq uuid) and (DaoPalettes.project eq project.id) }.firstOrNull()
                 ?.let { deletePaletteChildren(it); it.delete() }
             RecordFolders.CUE_STACKS -> DaoCueStack.find { (DaoCueStacks.uuid eq uuid) and (DaoCueStacks.project eq project.id) }.firstOrNull()
-                ?.let { deleteStackScenery(it.id); it.delete() }
+                ?.let { deleteStackScenery(it.id); deleteStackRigColumns(it.id); it.delete() }
             RecordFolders.CUES -> DaoCue.find { (DaoCues.uuid eq uuid) and (DaoCues.project eq project.id) }.firstOrNull()
                 ?.let { deleteCueScenery(it.id); deleteCueEvents(it.id); it.delete() }
             CUE_STACK_ENTRIES -> findEntry(project, uuid)?.delete()
@@ -1151,7 +1157,8 @@ class ProjectImporter(private val state: State) {
         val groupMap = venue.groups + importFixtureGroups(run, project, patchMap)
         // The rig after the groups and patches its tiles name (v12).
         importBuskRig(run, project, groupMap, patchMap)
-        val cueStackMap = importCueStacks(run, project, elementMap)
+        // After the patches and groups a stack's rig columns name.
+        val cueStackMap = importCueStacks(run, project, elementMap, patchMap, groupMap)
         val legacyPlaces = ArrayList<PendingEntry>()
         val cueMap = importCues(run, project, cueStackMap, elementMap, patchMap, formatVersion, legacyPlaces)
         val (entryMap, numberClashes) = importCueStackEntries(run, cueStackMap, cueMap, legacyPlaces)
@@ -1909,6 +1916,8 @@ class ProjectImporter(private val state: State) {
         run: Run,
         project: DaoProject,
         elementMap: Map<UUID, DaoStageElement>,
+        patchMap: Map<UUID, DaoFixturePatch>,
+        groupMap: Map<UUID, DaoFixtureGroup>,
     ): Map<UUID, DaoCueStack> =
         run.read("cueStacks") { json ->
             val s = canonicalDecode(CueStackJson.serializer(), json)
@@ -1916,7 +1925,7 @@ class ProjectImporter(private val state: State) {
             val dao = run.row(
                 DaoCueStack, "cueStacks", uuid,
                 find = { DaoCueStack.find { (DaoCueStacks.uuid eq uuid) and (DaoCueStacks.project eq project.id) }.firstOrNull() },
-                clear = { deleteStackScenery(it.id) },
+                clear = { deleteStackScenery(it.id); deleteStackRigColumns(it.id) },
             ) {
                 name = s.name
                 this.project = project
@@ -1942,8 +1951,49 @@ class ProjectImporter(private val state: State) {
                     this.uuid = UUID.fromString(change.uuid)
                 }
             }
+            importRigColumns(s, dao, patchMap, groupMap)
             uuid to dao
         }
+
+    /**
+     * A stack's Timeline rig columns, in the archive's order. A column naming a patch or group the
+     * archive lacks, or naming both or neither, is read as absent with a warning: a column is an
+     * enrichment, never a reason to refuse the stack. So is a second column on one target or with one
+     * uuid, which the write boundary refuses: the first is kept.
+     */
+    private fun importRigColumns(
+        s: CueStackJson,
+        stack: DaoCueStack,
+        patchMap: Map<UUID, DaoFixturePatch>,
+        groupMap: Map<UUID, DaoFixtureGroup>,
+    ) {
+        var order = 0
+        val targets = HashSet<Pair<Boolean, Int>>()
+        val uuids = HashSet<String>()
+        for (c in s.rigColumns) {
+            val patch = c.patchUuid?.let { runCatching { UUID.fromString(it) }.getOrNull() }?.let(patchMap::get)
+            val group = c.groupUuid?.let { runCatching { UUID.fromString(it) }.getOrNull() }?.let(groupMap::get)
+            if (buskRigTileKind(c.groupUuid, c.patchUuid) == null || (patch == null && group == null)) {
+                logger.warn("Import: cue stack {}'s rig column {} names no record this archive holds — dropping it", s.uuid, c.uuid)
+                continue
+            }
+            val target = (patch != null) to (patch?.id ?: group!!.id).value
+            if (target in targets || c.uuid in uuids) {
+                logger.warn("Import: cue stack {}'s rig column {} repeats another's target or uuid — dropping it", s.uuid, c.uuid)
+                continue
+            }
+            targets += target
+            uuids += c.uuid
+            DaoCueStackRigColumn.new {
+                this.stack = stack
+                this.patch = patch
+                this.group = group
+                showHeads = c.showHeads
+                sortOrder = order++
+                this.uuid = UUID.fromString(c.uuid)
+            }
+        }
+    }
 
     /**
      * Cues: what each one is (cue model plan D2). From v32 a cue file says nothing about where the cue

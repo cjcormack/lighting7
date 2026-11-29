@@ -34,6 +34,9 @@ import uk.me.cormack.lighting7.scripts.ScriptType
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class FormatVersionJson(
+    // v58: a stack's Timeline rig columns (timeline-rig plan §3.1), `CueStackJson.rigColumns`. The
+    // writer and `minReader` move to **58**: a v57 reader would drop them and write the stacks back
+    // without them. See `docs/sync-engineering.md` §"Version 58 — Timeline rig columns".
     // v57: a line anchor (prompt-book navigation plan D12). A prompt-book anchor's region may be one
     // rect of `h` 0, a line between two lines of the script. No field is new. The writer and
     // `minReader` move to **57**: a v56 importer refuses the whole archive over such a rect. See
@@ -410,9 +413,9 @@ data class FormatVersionJson(
     // the writer's version and never rejects a too-new repo. Forcing the value is what
     // makes a pre-v4 install actually refuse a v4 repo (and stop it wiping the PDFs).
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
-    val formatVersion: Int = 57,
+    val formatVersion: Int = 58,
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
-    val minReader: Int = 57,
+    val minReader: Int = 58,
 )
 
 /**
@@ -1055,6 +1058,21 @@ data class CueStackJson(
     val releaseTimeMs: Long = 2000,
     /** v51: *Over the show* (D7), `ADDS | REPLACES`; a stack without it adds. */
     val overShow: String = "ADDS",
+    /** v58: the Timeline's rig columns (timeline-rig plan §3.1), in the operator's order. */
+    val rigColumns: List<CueStackRigColumnJson> = emptyList(),
+)
+
+/**
+ * One Timeline rig column, embedded in its stack's record in order: exactly one of [patchUuid] and
+ * [groupUuid], naming a `fixturePatches/` or `fixtureGroups/` record (the venue's, for a show on one).
+ * Its own [uuid] keeps it the same column through History and an import.
+ */
+@Serializable
+data class CueStackRigColumnJson(
+    val uuid: String,
+    val patchUuid: String? = null,
+    val groupUuid: String? = null,
+    val showHeads: Boolean = false,
 )
 
 /**

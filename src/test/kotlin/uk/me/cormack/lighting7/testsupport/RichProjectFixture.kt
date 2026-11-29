@@ -20,6 +20,7 @@ import uk.me.cormack.lighting7.fx.TimingSource
 import uk.me.cormack.lighting7.models.DaoCueSceneryRow
 import uk.me.cormack.lighting7.models.DaoCueEvent
 import uk.me.cormack.lighting7.models.DaoCueStackSceneryRow
+import uk.me.cormack.lighting7.models.DaoCueStackRigColumn
 import uk.me.cormack.lighting7.models.DaoLookSceneryRow
 import uk.me.cormack.lighting7.models.DaoStageElement
 import uk.me.cormack.lighting7.models.encodeSceneryState
@@ -897,6 +898,9 @@ fun seedRichProject(state: State): Int = transaction(state.database) {
         stack = stack1; element = houseTabs; stateJson = encodeSceneryState(ElementStates(open = 0.25, visible = true))
         sortOrder = 1
     }
+    // A group then the bar, opened to its heads, so the round-trip sees the order and `showHeads`.
+    DaoCueStackRigColumn.new { stack = stack1; group = groupA; sortOrder = 0 }
+    DaoCueStackRigColumn.new { stack = stack1; patch = bar; showHeads = true; sortOrder = 1 }
     DaoLookSceneryRow.new {
         look = boundLook; element = thrustDeck; stateJson = encodeSceneryState(ElementStates(visible = true))
     }
