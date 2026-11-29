@@ -52,9 +52,9 @@ export function categoryForFamily(family: AttributeFamily): string {
   }
 }
 
-/** A palette a step list may name: generic, holding a value, in a family. */
+/** A palette a step list may name: holding a value, in a family, generic or per-fixture. */
 export function isSteppablePalette(template: PaletteSummary): boolean {
-  return template.isGeneric && template.kind === 'value' && template.family != null
+  return template.kind === 'value' && template.family != null
 }
 
 /** Whether [template]'s rows name [attribute] — for colour, any colour palette does. */
@@ -134,7 +134,8 @@ export function paletteStepsAttribute(parameter: string | undefined, templates: 
 /**
  * A family Palette Steps can be offered in on a target (§4.4): two generic value palettes or more
  * naming a property the target has. [preferred] wins where it qualifies — the row the sheet came
- * from — else the family's vocabulary order decides.
+ * from — else the family's vocabulary order decides. Generic only, since a per-fixture palette may
+ * move none of the target's heads.
  */
 export interface PaletteStepsOffer {
   family: AttributeFamily
@@ -156,7 +157,7 @@ export function paletteStepsOffers(
         : candidates
     for (const attribute of ordered) {
       if (!targetHas(attribute)) continue
-      const palettes = stepPalettesFor(templates, family, attribute)
+      const palettes = stepPalettesFor(templates, family, attribute).filter((t) => t.isGeneric)
       if (palettes.length >= 2) {
         offers.push({ family, attribute, palettes })
         break

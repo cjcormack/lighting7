@@ -618,7 +618,7 @@ declare `outputType: STEPS`, which every target accepts (`FxTarget.accepts`; the
 
 | FX | Family | Steps through | Parameters |
 |----|--------|---------------|------------|
-| `PaletteSteps` | its palettes' family | generic value palettes, `pal:{uuid}` each (a `paletteList`) | `palettes`, `fadeRatio` |
+| `PaletteSteps` | its palettes' family | value palettes, generic or per-fixture, `pal:{uuid}` each (a `paletteList`) | `palettes`, `fadeRatio` |
 | `SlotSteps` | `beam` | one setting's option names (a `slotList`) | `slots`, `between` (Cut or Split), `fade` |
 
 The two are one family in the library, *Steps* (terminology plan D23): both register under `steps`
@@ -668,8 +668,20 @@ after, as to any output.
   (`wheelSlotFor`, cached per head with the media it read). The palettes are read through the FX's colour source, which is a
   `PaletteSource` — the one `createFxWithPalettes` passes — so `TypedParams.paletteSteps` needs
   no new factory argument, the references are pre-warmed by the same `paletteColourRefsIn` scan, and
-  a palette's edit moves the running steps through the colour caches' version. An entry that is not a
-  generic value palette is dropped, as a colour list drops one.
+  a palette's edit moves the running steps through the colour caches' version. An entry that is an FX
+  palette, holds no rows or has a row that does not parse is dropped, as a colour list drops one.
+- **A per-fixture palette is a step** (moving-head FX plan D15): its fixture- and group-bound rows
+  ride on the `PaletteStep` with their targets (`bound`), and each head takes its own row where one
+  reaches it, else the palette's deferred row, else holds what is underneath for that step and stays
+  a member for Order and Spread. Which bound row reaches a head is `PaletteReferences.reaches`, the
+  rule a press of the palette uses (its own, its group's, or a cell its fixture's or a group member's
+  row fans onto), and which row a head takes is `PaletteReferences.firstFor`, the press's choice: the
+  head's own rows where one names the property, the first that resolves on the head before the first
+  by name. A colour family is one set, the head's own where they hold the hex, for the mix and the
+  wheel alike. The rig comes from the `PaletteRegistry`'s `fixtures`, which `Show` sets, and a list
+  holding bound rows re-resolves a head when `Fixtures.structureVersion` or the head's fitted media
+  moves, since a group edit or a media edit changes which rows reach it. An FX palette and an empty one are still refused at the write boundary
+  (`validatePaletteSteps`). An older desk drops a bound palette from the steps, as it did before.
 - **Slot Steps** (`SlotStepList`): each name looked up in the head's own options of the setting the
   FX drives, ignoring case, spaces, underscores and dashes (`normaliseSlotName`), so *Gobo 3* is
   `GOBO_3` on every head, at each head's own level. A head without the slot holds what is underneath on
@@ -686,8 +698,9 @@ and the attribute it drives, the colour for colour, else the first in the palett
 palette names (zoom, where every Beam palette names zoom and only some frost). A stored Palette Steps
 that names no attribute (an FX palette's, or any other stored without one) lands on that attribute
 (`FxSpawner.drivenAttributeOf`); Slot Steps names its setting as the row's `attribute`. An FX
-palette's write boundary (`validatePaletteFx`) holds both: Palette Steps needs two generic value
-palettes or more, all readable, and its `family` must be theirs; Slot Steps needs a
+palette's write boundary (`validatePaletteFx`) holds both: Palette Steps needs two value palettes
+or more, generic or per-fixture, all readable (an FX palette or an empty one is refused, the refusal
+naming which), and its `family` must be theirs; Slot Steps needs a
 `attribute` and two slots or more. Its master is stamped by that family (the picker, the
 palette editor and the MCP tools' `familyMasterFor`), so `steps` is no master's family
 (`GlossaryVocabularyTest`). Record files a running step FX by `recordedFxFamily`:

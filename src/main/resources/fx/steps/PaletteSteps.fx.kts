@@ -10,7 +10,7 @@ parameters:
   - name: palettes
     type: paletteList
     default: ""
-    description: Comma-separated generic value palettes of one family, pal:{uuid} each — the steps, each resolved on every head for itself
+    description: Comma-separated value palettes of one family, pal:{uuid} each — the steps, each resolved on every head for itself, a per-fixture palette's head on its own row
     label: Palettes
   - name: fadeRatio
     type: double

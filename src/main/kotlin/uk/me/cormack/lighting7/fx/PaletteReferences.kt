@@ -152,9 +152,11 @@ class PaletteReferences(
                 Candidate(row, intent, PaletteResolver.resolve(head, row.attribute, intent, media))
             }
 
-            fun matching(found: List<Candidate>): Candidate? =
-                found.firstOrNull { it.resolution.isSupported && canonicalAttributeName(it.resolution.attribute) == canonical }
-                    ?: found.firstOrNull { canonicalAttributeName(it.row.attribute) == canonical }
+            fun matching(found: List<Candidate>): Candidate? = firstFor(
+                found,
+                lands = { it.resolution.isSupported && canonicalAttributeName(it.resolution.attribute) == canonical },
+                named = { canonicalAttributeName(it.row.attribute) == canonical },
+            )
 
             val bound = snapshot.rows.filter { it.target != null && rowReaches(fixtures, it, head) }
             val generic = snapshot.rows.filter { it.target == null }
@@ -181,18 +183,36 @@ class PaletteReferences(
             return Resolved(value, canonicalAttributeName(chosen.resolution.attribute), fine = chosen.resolution.fine)
         }
 
+        /**
+         * Which of [rows] a head takes for a property: the first that [lands] there, resolved to the
+         * property, else the first [named] for it. A press asks it of the bound rows reaching the
+         * head, then of the generic rows; Palette Steps asks it the same way.
+         */
+        internal fun <R> firstFor(rows: List<R>, lands: (R) -> Boolean, named: (R) -> Boolean): R? =
+            rows.firstOrNull(lands) ?: rows.firstOrNull(named)
+
         /** Whether a per-fixture row lands on [head]: its own, its group's, or its parent's fanned onto it. */
         private fun rowReaches(fixtures: Fixtures, row: PaletteRowEntry, head: GroupableFixture): Boolean =
-            when (val target = row.target) {
-                null -> false
-                is TargetRef.Fixture -> target.key == head.targetKey || run {
-                    val parent = (head as? FixtureElement<*>)?.parentFixture ?: return@run false
-                    parent.key == target.key &&
-                        PaletteFanOut.headsFor(parent, row.attribute, fixtures::fittedMediaFor).any { it.targetKey == head.targetKey }
-                }
+            row.target?.let { reaches(fixtures, it, row.attribute, head) } ?: false
+
+        /**
+         * Whether a row bound to [target] for [attribute] lands on [head]: [head] is the fixture or a
+         * member of the group, or a cell [PaletteFanOut] lands the row on from one, as the cook does.
+         */
+        internal fun reaches(fixtures: Fixtures, target: TargetRef, attribute: String, head: GroupableFixture): Boolean =
+            when (target) {
+                is TargetRef.Fixture -> fansOnto(fixtures, target.key, attribute, head)
                 is TargetRef.Group -> runCatching { fixtures.untypedGroup(target.key).fixtures }.getOrNull()
-                    .orEmpty().any { it.targetKey == head.targetKey }
+                    .orEmpty().any { fansOnto(fixtures, it.targetKey, attribute, head) }
             }
+
+        /** Whether a row on the unit [key] lands on [head]: it is [head], or [head]'s parent fanning onto it. */
+        private fun fansOnto(fixtures: Fixtures, key: String, attribute: String, head: GroupableFixture): Boolean {
+            if (key == head.targetKey) return true
+            val parent = (head as? FixtureElement<*>)?.parentFixture ?: return false
+            return parent.key == key &&
+                PaletteFanOut.headsFor(parent, attribute, fixtures::fittedMediaFor).any { it.targetKey == head.targetKey }
+        }
 
         private fun PaletteResolver.Note.reason(): String = when (this) {
             is PaletteResolver.Note.Unsupported -> reason

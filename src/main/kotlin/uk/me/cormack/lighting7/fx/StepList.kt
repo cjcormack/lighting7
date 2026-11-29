@@ -4,6 +4,8 @@ import uk.me.cormack.lighting7.fixture.GroupableFixture
 import uk.me.cormack.lighting7.fixture.dmx.DmxFixtureSetting
 import uk.me.cormack.lighting7.fixture.dmx.optionsKey
 import uk.me.cormack.lighting7.fixture.media.FittedMedia
+import uk.me.cormack.lighting7.models.TargetRef
+import uk.me.cormack.lighting7.show.Fixtures
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
 import kotlin.math.cos
@@ -223,17 +225,24 @@ internal fun normaliseSlotName(name: String): String =
     name.lowercase().filterNot { it == ' ' || it == '_' || it == '-' }
 
 /**
- * One step of Palette Steps: a generic value palette's rows, as intents, read once off the palette
- * when the effect resolved its parameters (`TypedParams.paletteSteps`).
+ * One step of Palette Steps: a value palette's rows, as intents, read once off the palette when the
+ * effect resolved its parameters (`TypedParams.paletteSteps`). [rows] are its deferred rows, which
+ * land on any head; [bound] its fixture- and group-bound rows, each for the heads it reaches.
  */
 data class PaletteStep(
     val paletteUuid: java.util.UUID,
     val name: String,
     val rows: List<Pair<String, PaletteIntent>>,
-)
+    val bound: List<BoundRow> = emptyList(),
+) {
+    data class BoundRow(val target: TargetRef, val attribute: String, val intent: PaletteIntent)
+
+    /** Every row's property, deferred and bound: what [paletteStepsShape] reads. */
+    internal val attributes: List<String> get() = rows.map { it.first } + bound.map { it.attribute }
+}
 
 /**
- * Palette Steps' list: generic value palettes, each resolved **for the head in hand** through
+ * Palette Steps' list: value palettes, each resolved **for the head in hand** through
  * [PaletteResolver] — the one answer to what a palette does on a head, which the cook, *Apply as
  * values* and the editor's panel also ask. A position palette lands on each head's own pan and tilt
  * whether it is centre-relative (`pos:`) or in degrees (`deg:`); a beam role on its own range; a
@@ -241,41 +250,72 @@ data class PaletteStep(
  *
  * The target's property picks the row: the colour target reads the palette's colour family (the hex
  * and any explicit emitter), the position target its position row, any other target the row naming
- * its property. A palette with no such row holds what is underneath for that step.
+ * its property. A head takes its own bound row where one reaches it, else the palette's deferred row,
+ * chosen as a press of the palette chooses ([HeadRows]); a head with neither holds what is underneath
+ * for that step, and stays a member for Order and Spread.
  *
  * Resolved per head once and kept: a resolution walks the head's properties by reflection, and the
  * tick asks every head every frame. The tick builds fresh fixture objects each frame, so a head is
  * kept by its key and property and re-resolved only when the class under that key changes (a
  * repatch to another model); what a palette resolves to on a head is its model's, not its object's.
- * The list is rebuilt whenever a palette it names is edited (the parameters' version moves).
+ * Which bound rows reach a head is the patch's and its parent's fitted media's, so a list with bound
+ * rows also re-resolves when [fixtures]' structure version or that media moves. The list is rebuilt
+ * whenever a palette it names is edited (the parameters' version moves).
+ *
+ * [fixtures] answers which heads a bound row reaches; without it no bound row reaches any head.
  */
-class PaletteStepList(val steps: List<PaletteStep>) : StepList {
+class PaletteStepList(
+    val steps: List<PaletteStep>,
+    private val fixtures: (() -> Fixtures)? = null,
+) : StepList {
     override val size: Int get() = steps.size
 
-    private class Cached(val model: Class<*>, val values: Array<Any?>)
+    private val anyBound = steps.any { it.bound.isNotEmpty() }
+
+    private data class Reach(val structure: Long, val media: FittedMedia?)
+
+    private class Cached(val model: Class<*>, val reach: Reach?, val values: Array<Any?>)
 
     private val cache = ConcurrentHashMap<String, Cached>()
+
+    /** What a bound row's reach onto [fixture] was read against; null where no step has one. */
+    private fun reach(fixture: GroupableFixture): Reach? {
+        if (!anyBound) return null
+        val rig = fixtures?.invoke() ?: return null
+        return Reach(rig.structureVersion, PaletteFanOut.mediaOf(fixture, rig::fittedMediaFor))
+    }
+
+    /** [step]'s rows on [fixture]: the bound rows that reach it, and the deferred rows. */
+    private fun rowsOn(step: PaletteStep, fixture: GroupableFixture): HeadRows {
+        if (step.bound.isEmpty()) return HeadRows(emptyList(), step.rows)
+        val rig = fixtures?.invoke() ?: return HeadRows(emptyList(), step.rows)
+        val own = step.bound
+            .filter { PaletteReferences.reaches(rig, it.target, it.attribute, fixture) }
+            .map { it.attribute to it.intent }
+        return HeadRows(own, step.rows)
+    }
 
     override fun valueFor(index: Int, fixture: GroupableFixture, attribute: String): CueAssignmentResolver.AttributeValue? {
         if (index !in steps.indices) return null
         if (isColourAttribute(attribute)) {
             return colourFor(index, fixture)?.let { CueAssignmentResolver.AttributeValue.Colour(it.over { ExtendedColour.BLACK }) }
         }
-        return resolved(fixture, attribute) { resolveStep(it, fixture, attribute) }[index]
+        return resolved(fixture, attribute) { resolveStep(rowsOn(it, fixture), fixture, attribute) }[index]
             as CueAssignmentResolver.AttributeValue?
     }
 
     override fun colourFor(index: Int, fixture: GroupableFixture): StepColour? {
         if (index !in steps.indices) return null
-        return resolved(fixture, COLOUR_KEY) { resolveColour(it, fixture) }[index] as StepColour?
+        return resolved(fixture, COLOUR_KEY) { resolveColour(rowsOn(it, fixture), fixture) }[index] as StepColour?
     }
 
     private inline fun resolved(fixture: GroupableFixture, attribute: String, resolve: (PaletteStep) -> Any?): Array<Any?> {
         val key = "${fixture.targetKey}|$attribute"
         val model = fixture.javaClass
-        cache[key]?.takeIf { it.model == model }?.let { return it.values }
+        val reach = reach(fixture)
+        cache[key]?.takeIf { it.model == model && it.reach == reach }?.let { return it.values }
         val values = Array(steps.size) { resolve(steps[it]) }
-        cache[key] = Cached(model, values)
+        cache[key] = Cached(model, reach, values)
         return values
     }
 
@@ -293,13 +333,14 @@ class PaletteStepList(val steps: List<PaletteStep>) : StepList {
         if (index !in steps.indices) return null
         val key = "${fixture.targetKey}|$attribute"
         val model = fixture.javaClass
-        val slots = wheelCache[key]?.takeIf { it.model == model && it.media == media }?.slots
-            ?: Array(steps.size) { resolveWheelSlot(steps[it], fixture, setting, attribute, media) }
-                .also { wheelCache[key] = CachedWheel(model, media, it) }
+        val reach = reach(fixture)
+        val slots = wheelCache[key]?.takeIf { it.model == model && it.media == media && it.reach == reach }?.slots
+            ?: Array(steps.size) { resolveWheelSlot(rowsOn(steps[it], fixture), fixture, setting, attribute, media) }
+                .also { wheelCache[key] = CachedWheel(model, media, reach, it) }
         return slots[index]
     }
 
-    private class CachedWheel(val model: Class<*>, val media: FittedMedia?, val slots: Array<WheelSlot?>)
+    private class CachedWheel(val model: Class<*>, val media: FittedMedia?, val reach: Reach?, val slots: Array<WheelSlot?>)
 
     private val wheelCache = ConcurrentHashMap<String, CachedWheel>()
 
@@ -309,6 +350,42 @@ class PaletteStepList(val steps: List<PaletteStep>) : StepList {
     override fun equals(other: Any?): Boolean = other is PaletteStepList && other.steps == steps
     override fun hashCode(): Int = steps.hashCode()
     override fun toString(): String = "PaletteStepList(${steps.map { it.name }})"
+
+    /**
+     * One step's rows on one head: [own], the bound rows reaching it, and [deferred], chosen between
+     * as a press chooses ([PaletteReferences.firstFor]). A property comes from [own] where a row
+     * there names it, else from [deferred]; within either, the first that resolves on the head wins
+     * over the first by name.
+     *
+     * The colour family is one set, picked as a press of the colour picks: [own]'s colour rows where
+     * they hold the hex (or [deferred] holds none), else [deferred]'s. The mix and the wheel both
+     * read [colourRows], so a head's own white never joins the palette's deferred hex.
+     */
+    internal class HeadRows(
+        val own: List<Pair<String, PaletteIntent>>,
+        val deferred: List<Pair<String, PaletteIntent>>,
+    ) {
+        fun choose(
+            named: (Pair<String, PaletteIntent>) -> Boolean,
+            lands: (Pair<String, PaletteIntent>) -> Boolean,
+        ): Pair<String, PaletteIntent>? {
+            fun from(rows: List<Pair<String, PaletteIntent>>) =
+                PaletteReferences.firstFor(rows, lands = { named(it) && lands(it) }, named = named)
+            return from(own) ?: from(deferred)
+        }
+
+        fun colourRows(): List<Pair<String, PaletteIntent>> {
+            val own = own.filter(::isColourRow)
+            val deferred = deferred.filter(::isColourRow)
+            return if (own.any(::isHexRow) || deferred.none(::isHexRow)) own.ifEmpty { deferred } else deferred
+        }
+
+        private fun isColourRow(row: Pair<String, PaletteIntent>): Boolean =
+            PaletteAttribute.ofOrNull(row.first)?.family == AttributeFamily.COLOUR
+
+        private fun isHexRow(row: Pair<String, PaletteIntent>): Boolean =
+            PaletteAttribute.ofOrNull(row.first) == PaletteAttribute.COLOUR
+    }
 
     companion object {
         private const val COLOUR_KEY = "#colour"
@@ -323,7 +400,7 @@ class PaletteStepList(val steps: List<PaletteStep>) : StepList {
          * it decides only which **wheel** slot a colour snaps to, which [wheelSlotFor] answers.
          */
         internal fun resolveStep(
-            step: PaletteStep,
+            step: HeadRows,
             fixture: GroupableFixture,
             attribute: String,
         ): CueAssignmentResolver.AttributeValue? {
@@ -335,24 +412,33 @@ class PaletteStepList(val steps: List<PaletteStep>) : StepList {
             } else {
                 PaletteAttribute.ofOrNull(attribute)
             }
-            val row = step.rows.firstOrNull { (name, _) ->
-                if (known != null) PaletteAttribute.ofOrNull(name) == known else name.equals(attribute, ignoreCase = true)
-            } ?: return null
+            val row = step.choose(
+                named = { (name, _) ->
+                    if (known != null) PaletteAttribute.ofOrNull(name) == known else name.equals(attribute, ignoreCase = true)
+                },
+                lands = { (_, intent) -> PaletteResolver.resolve(fixture, attribute, intent, null).isSupported },
+            ) ?: return null
             return PaletteResolver.resolve(fixture, attribute, row.second, null).value
         }
 
-        /** The palette's colour row on a wheel head, snapped as a press of it is; null where it has none. */
+        /**
+         * The palette's hex row on a wheel head, from the colour set [HeadRows.colourRows] picks,
+         * snapped as a press of it is; null where it has none.
+         */
         internal fun resolveWheelSlot(
-            step: PaletteStep,
+            step: HeadRows,
             fixture: GroupableFixture,
             setting: DmxFixtureSetting<*>,
             attribute: String,
             media: FittedMedia?,
         ): WheelSlot? {
-            val intent = step.rows.firstOrNull { PaletteAttribute.ofOrNull(it.first) == PaletteAttribute.COLOUR }?.second
+            fun snapped(intent: PaletteIntent): UByte? =
+                (PaletteResolver.resolve(fixture, attribute, intent, media).value as? CueAssignmentResolver.AttributeValue.Setting)
+                    ?.channelValue
+            val hexRows = step.colourRows().filter { PaletteAttribute.ofOrNull(it.first) == PaletteAttribute.COLOUR }
+            val intent = PaletteReferences.firstFor(hexRows, lands = { snapped(it.second) != null }, named = { true })?.second
                 ?: return null
-            val level = (PaletteResolver.resolve(fixture, attribute, intent, media).value as? CueAssignmentResolver.AttributeValue.Setting)
-                ?.channelValue ?: return null
+            val level = snapped(intent) ?: return null
             val option = setting.sortedValues.firstOrNull { it.level == level } ?: return null
             return WheelSlot(option.name, option.level)
         }
@@ -364,8 +450,8 @@ class PaletteStepList(val steps: List<PaletteStep>) : StepList {
          * emitters and each explicit emitter row over the emitter it names. What the palette does
          * not name is left to the head underneath ([StepColour.over]).
          */
-        internal fun resolveColour(step: PaletteStep, fixture: GroupableFixture): StepColour? {
-            val colourRows = step.rows.filter { PaletteAttribute.ofOrNull(it.first)?.family == AttributeFamily.COLOUR }
+        internal fun resolveColour(step: HeadRows, fixture: GroupableFixture): StepColour? {
+            val colourRows = step.colourRows()
             if (colourRows.isEmpty()) return null
             if (PaletteResolver.unmetColourRequirement(fixture, colourRows, null) != PaletteResolver.ColourRequirement.Met) {
                 return null
@@ -493,7 +579,7 @@ fun fxFamilyForAttributeFamily(family: AttributeFamily): String = when (family) 
 fun paletteStepsShape(steps: List<PaletteStep>): Result<PaletteStepsShape> {
     if (steps.isEmpty()) return Result.failure(IllegalArgumentException("Palette Steps needs at least one palette"))
     val families = steps.map { step ->
-        step.rows.mapNotNull { PaletteAttribute.ofOrNull(it.first)?.family }.distinct().singleOrNull()
+        step.attributes.mapNotNull { PaletteAttribute.ofOrNull(it)?.family }.distinct().singleOrNull()
             ?: return Result.failure(IllegalArgumentException("Palette '${step.name}' is in no one family"))
     }
     val family = families.distinct().singleOrNull()
@@ -507,7 +593,7 @@ fun paletteStepsShape(steps: List<PaletteStep>): Result<PaletteStepsShape> {
         return Result.success(PaletteStepsShape(family, fxFamilyForAttributeFamily(family), "colour"))
     }
     val attribute = PaletteAttribute.forFamily(family).firstOrNull { attribute ->
-        steps.all { step -> step.rows.any { PaletteAttribute.ofOrNull(it.first) == attribute } }
+        steps.all { step -> step.attributes.any { PaletteAttribute.ofOrNull(it) == attribute } }
     } ?: return Result.failure(
         IllegalArgumentException("These palettes name no ${family.name.lowercase()} attribute in common, so the steps have nothing to step"),
     )

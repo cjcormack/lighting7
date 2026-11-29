@@ -24,6 +24,7 @@ import uk.me.cormack.lighting7.testsupport.RouteIntegrationTest
 import uk.me.cormack.lighting7.testsupport.jsonClient
 import uk.me.cormack.lighting7.testsupport.mountTestApp
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -1711,6 +1712,41 @@ class PaletteRoutesTest : RouteIntegrationTest() {
             state.show.fxEngine.getActiveFx().map { it.target.attribute }.toSet(),
             "the steps drive the property the palettes name",
         )
+    }
+
+    /** A per-fixture palette is a step; an FX palette is not, and the refusal says so. */
+    @Test
+    fun `a Palette Steps palette takes per-fixture palettes and refuses an FX palette`() = testApplication {
+        mountTestApp(state)
+        LocateTestSupport.seedFixture(state, projectId, "fusion-100-spot-mkii-8ch", "spot-1", 1)
+        val client = jsonClient()
+        val aimed = client.post(base()) {
+            contentType(ContentType.Application.Json)
+            setBody(
+                PaletteInput(
+                    name = "Aimed",
+                    rows = listOf(PaletteRowDto(targetType = "fixture", targetKey = "spot-1", attribute = "position", value = "pos:-64,32")),
+                )
+            )
+        }.body<PaletteDto>()
+        assertFalse(aimed.isGeneric)
+        val home = client.positionPalette("Home", "pos:0,0")
+        fun steps(palettes: String) =
+            colourEffect(fxType = "PaletteSteps", category = "position", parameters = mapOf("palettes" to palettes))
+                .copy(attribute = null)
+
+        val created = client.post(base()) {
+            contentType(ContentType.Application.Json)
+            setBody(PaletteInput(name = "letters", fx = steps("pal:${aimed.uuid},pal:${home.uuid}")))
+        }
+        assertEquals(HttpStatusCode.Created, created.status, created.bodyAsText())
+
+        val refused = client.post(base()) {
+            contentType(ContentType.Application.Json)
+            setBody(PaletteInput(name = "nested", fx = steps("pal:${created.body<PaletteDto>().uuid},pal:${home.uuid}")))
+        }
+        assertEquals(HttpStatusCode.BadRequest, refused.status)
+        assertTrue(refused.bodyAsText().contains("is an FX palette"), refused.bodyAsText())
     }
 
     /** Slot Steps names a setting's options, so a palette holding it names the setting it steps. */

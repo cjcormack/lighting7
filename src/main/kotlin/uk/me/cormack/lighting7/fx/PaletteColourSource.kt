@@ -1,6 +1,7 @@
 package uk.me.cormack.lighting7.fx
 
 import org.slf4j.LoggerFactory
+import uk.me.cormack.lighting7.show.Fixtures
 import java.util.UUID
 
 /**
@@ -121,6 +122,9 @@ fun paletteColourSource(registry: PaletteRegistry): (String) -> ExtendedColour? 
  * reaches by asking whether its colour source is one of these.
  */
 class PaletteSource(private val registry: PaletteRegistry) : (String) -> ExtendedColour? {
+    /** The rig a step's bound rows reach heads in ([PaletteStepList]); the registry's. */
+    val fixtures: (() -> Fixtures)? get() = registry.fixtures
+
     override fun invoke(raw: String): ExtendedColour? {
         val uuid = parsePaletteColourRefUuid(raw)
         return when {
@@ -132,35 +136,32 @@ class PaletteSource(private val registry: PaletteRegistry) : (String) -> Extende
         }
     }
 
+    /** [paletteStepOf] as a step, or null with a warn saying why it cannot be one. */
+    fun paletteStep(raw: String): PaletteStep? =
+        paletteStepOf(raw).onFailure { logger.warn("Palette Steps: {}", it.message) }.getOrNull()
+
     /**
-     * The palette a `pal:` step names, as the intents of its rows, or null — with a warn saying
-     * which way — when it cannot be a step: no such palette, an effect palette, a per-fixture one
-     * (it holds a value per head, not one for every head), or a row whose intent does not parse.
+     * The palette a `pal:` step names, as the intents of its rows, or a failure naming why it cannot
+     * be a step: not a reference, no such palette, an FX palette, one with no rows, or a row whose
+     * intent does not parse. A per-fixture row is kept with its target, for the heads it reaches.
      */
-    fun paletteStep(raw: String): PaletteStep? {
-        val uuid = parsePaletteColourRefUuid(raw) ?: run {
-            logger.warn("Palette Steps entry '{}' is not a palette reference", raw.trim())
-            return null
-        }
-        val snapshot = registry.snapshot(uuid) ?: run {
-            logger.warn("Palette Steps names no palette: {}", uuid)
-            return null
-        }
-        if (snapshot.effect != null || snapshot.rows.isEmpty() || snapshot.rows.any { !it.isDeferred }) {
-            logger.warn(
-                "Palette '{}' ({}) is not a generic value palette — Palette Steps steps through those only",
-                snapshot.name, uuid,
-            )
-            return null
-        }
-        val rows = snapshot.rows.map { row ->
-            val intent = parsePaletteIntent(row.value) ?: run {
-                logger.warn("Palette '{}' ({}) has an unreadable intent '{}'", snapshot.name, uuid, row.value)
-                return null
+    fun paletteStepOf(raw: String): Result<PaletteStep> {
+        fun refused(reason: String) = Result.failure<PaletteStep>(IllegalArgumentException(reason))
+        val uuid = parsePaletteColourRefUuid(raw) ?: return refused("'${raw.trim()}' is not a palette reference")
+        val snapshot = registry.snapshot(uuid) ?: return refused("'$uuid' names no palette")
+        if (snapshot.effect != null) return refused("'${snapshot.name}' is an FX palette")
+        if (snapshot.rows.isEmpty()) return refused("'${snapshot.name}' has no rows")
+        val rows = ArrayList<Pair<String, PaletteIntent>>()
+        val bound = ArrayList<PaletteStep.BoundRow>()
+        for (row in snapshot.rows) {
+            val intent = parsePaletteIntent(row.value)
+                ?: return refused("'${snapshot.name}' has an unreadable ${row.attribute} row '${row.value}'")
+            when (val target = row.target) {
+                null -> rows += row.attribute to intent
+                else -> bound += PaletteStep.BoundRow(target, row.attribute, intent)
             }
-            row.attribute to intent
         }
-        return PaletteStep(uuid, snapshot.name, rows)
+        return Result.success(PaletteStep(uuid, snapshot.name, rows, bound))
     }
 }
 

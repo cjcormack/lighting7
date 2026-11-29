@@ -206,9 +206,9 @@ PR before an earlier one.
 | 1 | The MCP FX fixes | merged | `claude/sharp-turing-53xue6` | [#464](https://github.com/cjcormack/lighting7/pull/464) | `081b2d4` |
 | 2 | Fine position in the FX engine | merged | `claude/sharp-heisenberg-4ykklg` | [#466](https://github.com/cjcormack/lighting7/pull/466) | `7c06a2f` |
 | 3 | Fine stored positions and the aim solution | merged | `claude/adoring-albattani-na3wjm` | [#469](https://github.com/cjcormack/lighting7/pull/469) | `bf33e97` |
-| 4 | The head in an FX, aiming, and Stage Path | in review | `claude/cool-cori-az4zdg` | [#471](https://github.com/cjcormack/lighting7/pull/471) | `40af9da` |
-| 5 | Where an FX starts | in review | `claude/lucid-ride-19k7bt` | | |
-| 6 | Per-fixture palettes in Palette Steps | planned | | | |
+| 4 | The head in an FX, aiming, and Stage Path | merged | `claude/cool-cori-az4zdg` | [#471](https://github.com/cjcormack/lighting7/pull/471) | `40af9da` |
+| 5 | Where an FX starts | merged | `claude/lucid-ride-19k7bt` | [#473](https://github.com/cjcormack/lighting7/pull/473) | `32639c9` |
+| 6 | Per-fixture palettes in Palette Steps | in review | `claude/loving-allen-mo6hcz` | | |
 | 7 | Reading a cue, and busk pads over MCP | planned | | | |
 | 8 | Speed channels, travel in the preview, and render_view | planned | | | |
 
@@ -427,6 +427,23 @@ the next; whoever merges the last fills its own.
 - **Docs:** `docs/fx-engineering.md` §"Step FX".
 - **Checks:** `./gradlew compileTestKotlin`, then `./gradlew test --tests` for `fx.*`, `routes.*`,
   `mcp.*`; `npm run check:quick`.
+- **What the code said (session 6):** `resolveOn` answers one property's single value, and the steps
+  also need a colour family folded into a `StepColour` and a wheel slot snapped against fitted media,
+  so they share its row choice, extracted as `PaletteReferences.firstFor` (a head's own bound rows
+  where one names the property, else the deferred rows; within either, the first that resolves on the
+  head before the first by name), and its reach rule, extracted as `PaletteReferences.reaches`, and
+  keep resolving through `PaletteResolver` themselves. A press picks the colour family per property;
+  the steps fold it into one `StepColour`, so they take the set the hex comes from, as a press of the
+  colour does, for the mix and the wheel alike. `reaches`' group arm compared member keys with the head
+  and never fanned onto a cell, where the cook does (`CueComposer.headsForRow`); it fans now, for the
+  press too. `PaletteStep.rows` stays the deferred rows, with `bound` beside them. The rig reaches the
+  list through `PaletteRegistry.fixtures`, which `Show` sets, so no spawn site can leave it out; a list
+  with bound rows re-resolves a head when `Fixtures.structureVersion` or the head's fitted media moves
+  (a media edit, `Fixtures.setPatchMetadata`, moves no structure version but can move a fan-out). The
+  FX picker's one-tap Palette Steps (`paletteStepsOffers`) keeps generic palettes only, since it steps
+  every palette of the family on the selection. `LegacyNames`' Colour Cycle → Palette Steps rewrite
+  still refuses a per-fixture palette, which Colour Cycle took no colour from. A position step still
+  lands coarse bytes only: a decimal `pos:` steps at coarse resolution.
 
 ### Session 7 — Reading a cue, and busk pads over MCP
 

@@ -12,6 +12,7 @@ import uk.me.cormack.lighting7.models.DaoPaletteRow
 import uk.me.cormack.lighting7.models.DaoPaletteRows
 import uk.me.cormack.lighting7.models.DaoPalettes
 import uk.me.cormack.lighting7.models.TargetRef
+import uk.me.cormack.lighting7.show.Fixtures
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -85,6 +86,8 @@ internal fun paletteFamily(attributesInOrder: List<String>, fxCategory: String?,
  * — a save that reported success while the rig kept showing the old value.
  */
 class PaletteRegistry(
+    /** The show's rig, for a Palette Steps list's bound rows; the cache holds nothing read from it. */
+    val fixtures: (() -> Fixtures)? = null,
     private val loader: (UUID) -> PaletteSnapshot?,
 ) {
     private val logger = LoggerFactory.getLogger(PaletteRegistry::class.java)

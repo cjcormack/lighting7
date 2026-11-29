@@ -70,7 +70,7 @@ describe('step effects (effects plan §3.6, §4.4)', () => {
     ])
   })
 
-  it('offers palettes a step list may name: generic, a value, of the family and naming the property', () => {
+  it('offers palettes a step list may name: a value, of the family and naming the property, per-fixture too', () => {
     const templates = [
       palette('Wide', 'BEAM', [['zoom', 'pct:90'], ['frost', 'pct:20']]),
       palette('Tight', 'BEAM', [['zoom', 'pct:10']]),
@@ -78,7 +78,7 @@ describe('step effects (effects plan §3.6, §4.4)', () => {
       palette('Aimed', 'BEAM', [['zoom', 'pct:50']], { isGeneric: false }),
       palette('Breathe', 'BEAM', [], { kind: 'fx' }),
     ]
-    expect(stepPalettesFor(templates, 'BEAM', 'zoom').map((t) => t.name)).toEqual(['Wide', 'Tight'])
+    expect(stepPalettesFor(templates, 'BEAM', 'zoom').map((t) => t.name)).toEqual(['Wide', 'Tight', 'Aimed'])
     expect(stepPalettesFor(templates, 'BEAM', 'frost').map((t) => t.name)).toEqual(['Wide', 'Soft'])
   })
 
@@ -124,6 +124,8 @@ describe('step effects (effects plan §3.6, §4.4)', () => {
       palette('Half', 'INTENSITY', [['dimmer', 'pct:50']]),
       palette('Red', 'COLOUR', [['rgbColour', '#FF0000']]),
       palette('Blue', 'COLOUR', [['rgbColour', '#0000FF']]),
+      // Not in an offer: the offer steps every palette on the target, and this one is for other heads.
+      palette('Aimed', 'BEAM', [['zoom', 'pct:50'], ['iris', 'pct:50']], { isGeneric: false }),
     ]
     const has = (name: string) => ['zoom', 'iris', 'dimmer', 'rgbColour'].includes(name)
     const offers = paletteStepsOffers(templates, has)
