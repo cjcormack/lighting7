@@ -107,7 +107,11 @@ class McpFxScriptToolsTest : RouteIntegrationTest() {
     @Test
     fun `the guide's examples compile`() = withScripts {
         val protocol = McpProtocol(state)
-        for ((script, mode) in listOf(FxScriptGuide.STANDARD_EXAMPLE to "STANDARD", FxScriptGuide.STATEFUL_EXAMPLE to "STATEFUL")) {
+        for ((script, mode) in listOf(
+                FxScriptGuide.STANDARD_EXAMPLE to "STANDARD",
+                FxScriptGuide.STATEFUL_EXAMPLE to "STATEFUL",
+                FxScriptGuide.AIM_EXAMPLE to "STATEFUL",
+            )) {
             val checked = call(protocol, "check_fx_script", buildJsonObject { put("script", script); put("fxMode", mode) })
             assertFalse(checked.isError(), checked.text())
         }

@@ -217,8 +217,12 @@ class RigBriefing(private val state: State) {
                 "starts at its attribute's own (zoom and focus 64–192, iris and frost 0–160).",
         )
         sb.appendLine(
-            "Path is every movement (Circle, Figure 8, Random, and a Line for Sweep, Pan Sweep and Tilt " +
-                "Sweep), its `shape` saying which; a Line has two ends and no centre. Colour Cycle's " +
+            "Path is every movement in pan and tilt (Circle, Figure 8, Random, and a Line for Sweep, Pan " +
+                "Sweep and Tilt Sweep), its `shape` saying which; a Line has two ends and no centre. Stage Path " +
+                "moves every head's beam through the same stage points instead (`points` in metres, " +
+                "\"x y z; x y z; …\", straight between them or a `SPLINE` through them, `closed` to loop), each " +
+                "head aiming from where it hangs as aim_fixtures does; a head that cannot reach a point holds " +
+                "what is underneath there. Colour Cycle's " +
                 "`between` is Cut, Fade (over `fade` of each step), Smooth or Split (a colour-wheel head holds " +
                 "the split of two neighbouring slots for `fade` of each step); its presets Colour Fade and " +
                 "Colour Wave start one that looks like the old FX of those names, which stay on the desk only " +

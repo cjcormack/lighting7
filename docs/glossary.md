@@ -155,6 +155,7 @@ keyed by its old id, `fx:<old id>`, whose `name:` is the new word.
 | Path's shape | Random | `RANDOM` | Random Position; `RandomPosition` | | FX editor | done | `doc:src/main/resources/fx/position/Path.fx.kts` |
 | How far a Path reaches either side of its centre in pan | Pan size | `panSize` | Pan radius, Pan range; `panRadius`, `panRange` | | FX editor, FX parameters | done | `doc:src/main/resources/fx/position/Path.fx.kts` |
 | How far a Path reaches either side of its centre in tilt | Tilt size | `tiltSize` | Tilt radius, Tilt range; `tiltRadius`, `tiltRange` | | FX editor, FX parameters | done | `doc:src/main/resources/fx/position/Path.fx.kts` |
+| Every head's beam through the same stage points, each head aiming from where it hangs (moving-head FX plan D12) | Stage Path | `StagePath`, family `position`, on `position` | | | FX library | done | `fx:StagePath` |
 | Steps, each palette on each head for itself (D23) | Palette Steps | `PaletteSteps` | | 2col, 3col, 4col | FX library | done | `fx:PaletteSteps` |
 | Steps, a setting's named slots (D23) | Slot Steps | `SlotSteps` | | | FX library | done | `fx:SlotSteps` |
 

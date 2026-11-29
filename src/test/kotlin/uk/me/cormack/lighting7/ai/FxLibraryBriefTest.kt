@@ -24,4 +24,12 @@ class FxLibraryBriefTest : RouteIntegrationTest() {
         assertTrue("Path is every movement" in brief, brief)
         assertTrue("**ColourWave**" !in brief && "**ColourFade**" !in brief, "a legacy FX is never offered: $brief")
     }
+
+    @Test
+    fun `the FX library names Stage Path and says how it aims`() {
+        val brief = RigBriefing(state).describeRig()
+        assertTrue("**StagePath** (family=position, output=POSITION, on=position)" in brief, brief)
+        assertTrue("Stage S = on position" in brief, brief)
+        assertTrue("Stage Path moves every head's beam through the same stage points" in brief, brief)
+    }
 }

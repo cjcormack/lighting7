@@ -141,7 +141,7 @@ class FxRegistrationTargetCompatibilityTest {
             mapOf(
                 "intensity" to setOf("Wave", "Flicker", "CandleFlicker", "FluorescentFlicker", "LightningStrike"),
                 "colour" to setOf("ColourCycle", "RainbowCycle", "ColourStrobe", "ColourWave", "ColourFade", "ColourFlicker"),
-                "position" to setOf("Path"),
+                "position" to setOf("Path", "StagePath"),
                 STEPS_CATEGORY to setOf(PALETTE_STEPS_ID, SLOT_STEPS_ID),
             ),
             byFamily,

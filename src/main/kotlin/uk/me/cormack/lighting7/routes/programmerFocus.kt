@@ -21,6 +21,7 @@ import uk.me.cormack.lighting7.fx.AttributeChannelWriter
 import uk.me.cormack.lighting7.models.CueTargetDto
 import uk.me.cormack.lighting7.models.DaoProject
 import uk.me.cormack.lighting7.models.TargetRef
+import uk.me.cormack.lighting7.show.AimPlacement
 import uk.me.cormack.lighting7.show.StagePoint
 import uk.me.cormack.lighting7.show.MoverLens
 import uk.me.cormack.lighting7.show.focusRange

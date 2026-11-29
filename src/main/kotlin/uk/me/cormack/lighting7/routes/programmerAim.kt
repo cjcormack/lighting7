@@ -16,26 +16,25 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
+import org.jetbrains.exposed.v1.core.Op
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.inList
+import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import uk.me.cormack.lighting7.fixture.dmx.DmxSlider
-import uk.me.cormack.lighting7.fixture.Fixture
 import uk.me.cormack.lighting7.fixture.GroupableFixture
 import uk.me.cormack.lighting7.fixture.AttributeCategory
-import uk.me.cormack.lighting7.fixture.group.FixtureElement
-import uk.me.cormack.lighting7.fixture.trait.WithPosition
 import uk.me.cormack.lighting7.fx.CueAssignmentResolver
 import uk.me.cormack.lighting7.fx.PaletteResolver
 import uk.me.cormack.lighting7.fx.ProgrammerOwner
 import uk.me.cormack.lighting7.fx.ProgrammerWriter
-import uk.me.cormack.lighting7.fx.AttributeChannelWriter
+import uk.me.cormack.lighting7.fx.AimRig
 import uk.me.cormack.lighting7.models.CueTargetDto
 import uk.me.cormack.lighting7.models.DaoFixturePatches
 import uk.me.cormack.lighting7.models.DaoProject
 import uk.me.cormack.lighting7.models.RigScope
 import uk.me.cormack.lighting7.models.TargetRef
-import uk.me.cormack.lighting7.show.AimAxis
+import uk.me.cormack.lighting7.show.AimPlacement
 import uk.me.cormack.lighting7.show.AimSolution
 import uk.me.cormack.lighting7.show.JOG_DEFAULT_PLANE_Z
 import uk.me.cormack.lighting7.show.SignedAim
@@ -521,24 +520,21 @@ internal fun headsOf(state: State, targets: List<CueTargetDto>, skipped: Mutable
     return heads
 }
 
-/** Where a patched fixture is and how its body is turned. [world] is null when it is unplaced. */
-internal data class AimPlacement(
-    val world: StagePoint?,
-    val baseYawDeg: Double?,
-    val basePitchDeg: Double?,
-    val baseRollDeg: Double?,
-)
-
 /** The placements of the patches keyed [keys] in [project], composed through their riggings. */
 internal fun aimPlacements(state: State, project: DaoProject, keys: Collection<String>): Map<String, AimPlacement> {
     if (keys.isEmpty()) return emptyMap()
-    return transaction(state.database) {
+    return readAimPlacements(state.database, project, DaoFixturePatches.key inList keys)
+}
+
+/** The placements of [project]'s patches [where] selects, every patch when it is null. */
+internal fun readAimPlacements(database: Database, project: DaoProject, where: Op<Boolean>? = null): Map<String, AimPlacement> =
+    transaction(database) {
         val rig = RigScope.of(project)
         val poses = rig.riggings().associate { r ->
             r.id.value to RiggingPose(r.positionX, r.positionY, r.positionZ, r.yawDeg, r.pitchDeg, r.rollDeg)
         }
         // Where each head is as the rig sees it: a venue patch's Position override is where it hangs.
-        rig.effective(rig.patches(DaoFixturePatches.key inList keys))
+        rig.effective(rig.patches(where))
             .associate { p ->
                 val riggingId = p.rigging?.id?.value
                 p.key to AimPlacement(
@@ -549,7 +545,6 @@ internal fun aimPlacements(state: State, project: DaoProject, keys: Collection<S
                 )
             }
     }
-}
 
 private sealed interface HeadAim {
     data class Skip(val reason: String) : HeadAim, Aimability
@@ -570,19 +565,16 @@ private sealed interface HeadAim {
 private sealed interface Aimability
 
 /** A head [aimAt] can solve for: its axes, their DMX, and where it hangs. */
-private class AimableHead(
-    val head: Fixture,
-    val pan: Fixture.Attribute,
-    val tilt: Fixture.Attribute,
-    val panSlider: DmxSlider,
-    val tiltSlider: DmxSlider,
-    val panAxis: AimAxis,
-    val tiltAxis: AimAxis,
-    val from: StagePoint,
-    val placement: AimPlacement,
-) : Aimability {
-    val panFine = fineSlider(head, AttributeCategory.PAN_FINE)
-    val tiltFine = fineSlider(head, AttributeCategory.TILT_FINE)
+private class AimableHead(rig: AimRig, val from: StagePoint, val placement: AimPlacement) : Aimability {
+    val head = rig.head
+    val pan = rig.pan
+    val tilt = rig.tilt
+    val panSlider = rig.panSlider
+    val tiltSlider = rig.tiltSlider
+    val panAxis = rig.panAxis
+    val tiltAxis = rig.tiltAxis
+    val panFine = rig.panFine
+    val tiltFine = rig.tiltFine
 }
 
 /** Why [head] can never be aimed from [placement] — a cell, a fixed head, no degrees, unplaced — or null. */
@@ -590,20 +582,12 @@ internal fun aimSkipReason(head: GroupableFixture, placement: AimPlacement?): St
     (aimableHead(head, placement) as? HeadAim.Skip)?.reason
 
 private fun aimableHead(head: GroupableFixture, placement: AimPlacement?): Aimability {
-    if (head is FixtureElement<*>) return HeadAim.Skip("an element has no placement of its own — aim its fixture")
-    if (head !is Fixture || head !is WithPosition) return HeadAim.Skip("fixed head — no pan or tilt")
-    val catalogue = head.fixtureAttributes
-    val pan = catalogue.firstOrNull { it.category == AttributeCategory.PAN }
-    val tilt = catalogue.firstOrNull { it.category == AttributeCategory.TILT }
-    val panSlider = head.pan as? DmxSlider
-    val tiltSlider = head.tilt as? DmxSlider
-    if (pan == null || tilt == null || panSlider == null || tiltSlider == null) {
-        return HeadAim.Skip("position is not DMX-backed")
+    val rig = when (val of = AimRig.of(head)) {
+        is AimRig.Unaimable -> return HeadAim.Skip(of.reason)
+        is AimRig -> of
     }
-    val panAxis = aimAxis(pan) ?: return HeadAim.Skip("pan has no degree range annotated")
-    val tiltAxis = aimAxis(tilt) ?: return HeadAim.Skip("tilt has no degree range annotated")
     val from = placement?.world ?: return HeadAim.Skip("not placed on the stage")
-    return AimableHead(head, pan, tilt, panSlider, tiltSlider, panAxis, tiltAxis, from, placement)
+    return AimableHead(rig, from, placement)
 }
 
 private fun aimHead(
@@ -677,19 +661,6 @@ private fun AimableHead.aimed(solution: AimSolution): HeadAim = when (solution) 
             tiltDmx.fine.takeIf { tiltFine != null },
         )
     }
-}
-
-private fun aimAxis(attribute: Fixture.Attribute): AimAxis? {
-    val min = attribute.degMin ?: return null
-    val max = attribute.degMax ?: return null
-    return if (min == max) null else AimAxis(min, max, attribute.forwardDeg)
-}
-
-/** The head's fine channel for [category], by property name, when it has a DMX-backed one. */
-private fun fineSlider(head: Fixture, category: AttributeCategory): Pair<String, DmxSlider>? {
-    val attribute = head.fixtureAttributes.firstOrNull { it.category == category } ?: return null
-    val slider = AttributeChannelWriter.resolveAttribute(head, attribute.name)?.value as? DmxSlider ?: return null
-    return attribute.name to slider
 }
 
 private fun roundTenth(value: Double): Double = (value * 10).roundToInt() / 10.0

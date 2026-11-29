@@ -31,12 +31,15 @@ internal fun travelToDmx(degrees: Double, attribute: Fixture.Attribute, coarse: 
  * to its travel degrees. With no fine, the coarse byte is taken as exact, which is what
  * [travelToDmx] rounds a coarse-only head to.
  */
-internal fun dmxToTravel(coarse: UByte, fine: UByte?, attribute: Fixture.Attribute, coarseSlider: DmxSlider): Double {
+internal fun dmxToTravel(coarse: UByte, fine: UByte?, attribute: Fixture.Attribute, coarseSlider: DmxSlider): Double =
+    exactToTravel(coarse.toInt() + (fine?.toInt() ?: 0) / 256.0, attribute, coarseSlider)
+
+/** [dmxToTravel] from one exact coarse-DMX value, a fine step being 1/256 of a coarse one. */
+internal fun exactToTravel(exact: Double, attribute: Fixture.Attribute, coarseSlider: DmxSlider): Double {
     val degMin = attribute.degMin!!
     val degMax = attribute.degMax!!
     val min = coarseSlider.min.toInt()
     val max = coarseSlider.max.toInt()
-    val exact = coarse.toInt() + (fine?.toInt() ?: 0) / 256.0
     val effective = ((exact - min) / (max - min).coerceAtLeast(1)).coerceIn(0.0, 1.0)
     val fraction = if (attribute.inverted) 1.0 - effective else effective
     return degMin + fraction * (degMax - degMin)
