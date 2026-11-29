@@ -191,19 +191,24 @@ class PaletteReferences(
         }
 
         /**
-         * Whether a per-fixture row on [target] for [attribute] lands on [head]: its own, its group's, or
-         * its parent's fanned onto it. Palette Steps asks it too, so a step lands where a press would.
+         * Whether a per-fixture row on [target] for [attribute] lands on [head]: [head] is the fixture
+         * or a member of the group, or a cell [PaletteFanOut] lands the row on from one, as the cook
+         * does. Palette Steps asks it too, so a step lands where a press would.
          */
         internal fun reaches(fixtures: Fixtures, target: TargetRef, attribute: String, head: GroupableFixture): Boolean =
             when (target) {
-                is TargetRef.Fixture -> target.key == head.targetKey || run {
-                    val parent = (head as? FixtureElement<*>)?.parentFixture ?: return@run false
-                    parent.key == target.key &&
-                        PaletteFanOut.headsFor(parent, attribute, fixtures::fittedMediaFor).any { it.targetKey == head.targetKey }
-                }
+                is TargetRef.Fixture -> fansOnto(fixtures, target.key, attribute, head)
                 is TargetRef.Group -> runCatching { fixtures.untypedGroup(target.key).fixtures }.getOrNull()
-                    .orEmpty().any { it.targetKey == head.targetKey }
+                    .orEmpty().any { fansOnto(fixtures, it.targetKey, attribute, head) }
             }
+
+        /** Whether a row on the unit [key] lands on [head]: it is [head], or [head]'s parent fanning onto it. */
+        private fun fansOnto(fixtures: Fixtures, key: String, attribute: String, head: GroupableFixture): Boolean {
+            if (key == head.targetKey) return true
+            val parent = (head as? FixtureElement<*>)?.parentFixture ?: return false
+            return parent.key == key &&
+                PaletteFanOut.headsFor(parent, attribute, fixtures::fittedMediaFor).any { it.targetKey == head.targetKey }
+        }
 
         private fun PaletteResolver.Note.reason(): String = when (this) {
             is PaletteResolver.Note.Unsupported -> reason

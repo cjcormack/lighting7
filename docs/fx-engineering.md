@@ -669,7 +669,9 @@ after, as to any output.
   `PaletteSource` — the one `createFxWithPalettes` passes — so `TypedParams.paletteSteps` needs
   no new factory argument, the references are pre-warmed by the same `paletteColourRefsIn` scan, and
   a palette's edit moves the running steps through the colour caches' version. An entry that is an FX
-  palette, or holds no rows, is dropped, as a colour list drops one.
+  palette, or holds no rows, is dropped, as a colour list drops one. `PaletteSource.paletteStepOf`
+  says why an entry is no step (not a reference, no such palette, an FX palette, no rows, a row that
+  does not parse), and a palette write refuses the Palette Steps holding one as `Palette Steps: <reason>`.
 - **A per-fixture palette steps too** (moving-head FX plan D15): a step palette may bind rows to
   fixtures and groups, as a focus palette does. Each head takes, per property, the row a press of the
   palette lands (`PaletteReferences.choose`, which the press asks too): a bound row that reaches it
@@ -677,10 +679,13 @@ after, as to any output.
   with neither it holds what is underneath on that step and stays a member for Order and Spread. A
   colour emitter's row is refused where the head lacks an emitter of the set it came from, so a bound
   amber over a generic hex lands both, as two presses would. Which rows reach a head is a press's answer,
-  `PaletteReferences.reaches` (a fixture's row, its group's, or its parent's fanned onto a cell),
-  through the `Fixtures` that `createFxWithPalettes` is handed and `PaletteSource` carries; a list with
-  bound rows re-resolves a head when the rig's `structureVersion` moves, so a group edit reaches a
-  running FX. An older desk drops a bound palette from the steps, as it did. The editor's list offers
+  `PaletteReferences.reaches`: a row on a fixture reaches it, and its cells where `PaletteFanOut` fans
+  the row onto them; a row on a group reaches each member the same way, as the cook expands a group
+  row to its members and fans each. It asks through the `Fixtures` that `createFxWithPalettes` is
+  handed and `PaletteSource` carries. A list with bound rows re-resolves a head when the rig's
+  `structureVersion` moves (a group edit) or the head's fitted media does (`PaletteFanOut.mediaOf`, a
+  cell's being its parent's): a media edit (`setPatchMetadata`) moves whether a row fans onto cells
+  without moving the structure version. Both caches, the values and the wheel slots, are keyed so. An older desk drops a bound palette from the steps, as it did. The editor's list offers
   bound palettes marked *Per fixture*; Palette Steps is still offered, and started, on two generic
   palettes, since a target the bound rows miss would hold on every step.
 - **Slot Steps** (`SlotStepList`): each name looked up in the head's own options of the setting the

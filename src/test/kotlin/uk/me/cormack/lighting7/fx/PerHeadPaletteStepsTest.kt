@@ -3,16 +3,28 @@ package uk.me.cormack.lighting7.fx
 import uk.me.cormack.lighting7.dmx.ControllerTransaction
 import uk.me.cormack.lighting7.dmx.MockDmxController
 import uk.me.cormack.lighting7.dmx.Universe
+import uk.me.cormack.lighting7.fixture.AttributeCategory
+import uk.me.cormack.lighting7.fixture.DmxFixture
+import uk.me.cormack.lighting7.fixture.FixtureAttribute
+import uk.me.cormack.lighting7.fixture.FixtureType
 import uk.me.cormack.lighting7.fixture.GroupableFixture
+import uk.me.cormack.lighting7.fixture.dmx.DmxColour
+import uk.me.cormack.lighting7.fixture.dmx.DmxFixtureColourSettingValue
+import uk.me.cormack.lighting7.fixture.dmx.DmxFixtureSetting
 import uk.me.cormack.lighting7.fixture.dmx.HexFixture
 import uk.me.cormack.lighting7.fixture.dmx.SlenderBeamBarQuadFixture
 import uk.me.cormack.lighting7.fixture.dmx.VarytecEasymoveXl60SpotFixture
+import uk.me.cormack.lighting7.fixture.group.FixtureElement
 import uk.me.cormack.lighting7.fixture.group.MultiElementFixture
+import uk.me.cormack.lighting7.fixture.media.FittedMedia
+import uk.me.cormack.lighting7.fixture.media.FittedSlot
+import uk.me.cormack.lighting7.fixture.trait.WithColour
 import uk.me.cormack.lighting7.models.TargetRef
 import uk.me.cormack.lighting7.show.Fixtures
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
@@ -185,6 +197,51 @@ class PerHeadPaletteStepsTest {
     }
 
     @Test
+    fun `a group's row reaches the cells of a member it fans onto, as it does a press`() {
+        val rig = mixedRig()
+        rig.fixtures.register(removeUnused = false) {
+            createGroup<GroupableFixture>("bars") { add(rig.fixtures.untypedGroupableFixture("bar")) }
+        }
+        val cell = rig.head((rig.fixtures.untypedFixture("bar") as MultiElementFixture<*>).elements[0].targetKey)
+        val aim = palette("Aim", PaletteRowEntry(TargetRef.Group("bars"), "position", "pos:-40,20"))
+        val steps = stepsOf(rig, aim, palette("Centre", PaletteRowEntry(null, "position", "pos:0,0")))
+
+        val pressed = assertNotNull(PaletteReferences.resolveOn(rig.fixtures, cell, "position", aim).value, "the bar has no pan")
+        assertEquals(pressed, steps.valueFor(0, cell, "position"))
+    }
+
+    @Test
+    fun `a media edit moves which heads a bound row reaches`() {
+        val fixtures = Fixtures()
+        fixtures.register {
+            addController(MockDmxController(universe))
+            addFixture(ScrollBar(universe, "scroll", 1))
+        }
+        val rig = Rig(fixtures)
+        val blue = palette(
+            "Blue",
+            PaletteRowEntry(TargetRef.Fixture("scroll"), "rgbColour", "#0000FF;policy=rgbonly"),
+            PaletteRowEntry(null, "rgbColour", "#00FF00;policy=rgbonly"),
+        )
+        val steps = stepsOf(rig, blue, palette("Red", PaletteRowEntry(null, "rgbColour", "#FF0000;policy=rgbonly")))
+        val cellKey = (fixtures.untypedFixture("scroll") as MultiElementFixture<*>).elements[0].targetKey
+        fun stepped() = steps.colourFor(0, rig.head(cellKey))?.rgb?.let(CueAssignmentResolver.AttributeValue::Colour)
+        fun pressed() = PaletteReferences.resolveOn(fixtures, rig.head(cellKey), "rgbColour", blue).value
+
+        val before = assertNotNull(stepped(), "the scroller has colour, so the cell takes the deferred row")
+        assertEquals(pressed(), before)
+
+        val gobos = FittedSlot(gobo = "dots")
+        fixtures.setPatchMetadata(
+            "scroll",
+            Fixtures.FixturePatchMetadata(gelCode = null, media = FittedMedia(mapOf("scroller" to mapOf("OPEN" to gobos, "RED" to gobos)))),
+        )
+        val after = assertNotNull(stepped(), "with no colour left in the scroller the row fans to its cells")
+        assertEquals(pressed(), after)
+        assertNotEquals(before, after)
+    }
+
+    @Test
     fun `an FX palette or an empty one is still no step`() {
         val rig = rig()
         val empty = palette("Emptied")
@@ -213,5 +270,39 @@ class PerHeadPaletteStepsTest {
         val centre = palette("Centre", PaletteRowEntry(null, "position", "pos:0,0"))
         assertNull(olderDeskStep(aimed))
         assertEquals(PaletteStep(centre.paletteUuid, "Centre", listOf("position" to intent("pos:0,0"))), olderDeskStep(centre))
+    }
+
+    /** A scroller on the parent and two RGB cells after it. Test-only, so no patch names it. */
+    @FixtureType("test-scroll-bar")
+    class ScrollBar(
+        universe: Universe,
+        key: String,
+        firstChannel: Int,
+        private val transaction: ControllerTransaction? = null,
+    ) : DmxFixture(universe, firstChannel, 7, key, key), MultiElementFixture<ScrollBar.Cell> {
+        enum class Frame(override val level: UByte, override val colourPreview: String?) : DmxFixtureColourSettingValue {
+            OPEN(0u, "#FFFFFF"),
+            RED(128u, "#FF0000"),
+        }
+
+        @FixtureAttribute("Scroller", category = AttributeCategory.COLOUR)
+        val scroller = DmxFixtureSetting(transaction, universe, firstChannel, Frame.entries.toTypedArray())
+
+        override fun withTransaction(transaction: ControllerTransaction): ScrollBar = ScrollBar(universe, key, firstChannel, transaction)
+
+        override val elements: List<Cell> = (0 until 2).map { Cell(it, transaction, firstChannel + 1 + it * 3) }
+
+        inner class Cell(
+            override val elementIndex: Int,
+            private val cellTransaction: ControllerTransaction?,
+            private val cellFirstChannel: Int,
+        ) : FixtureElement<ScrollBar>, WithColour {
+            override val parentFixture: ScrollBar get() = this@ScrollBar
+
+            @FixtureAttribute("RGB colour", category = AttributeCategory.COLOUR)
+            override val rgbColour = DmxColour(cellTransaction, universe, cellFirstChannel, cellFirstChannel + 1, cellFirstChannel + 2)
+
+            override fun withTransaction(transaction: ControllerTransaction): Cell = Cell(elementIndex, transaction, cellFirstChannel)
+        }
     }
 }
