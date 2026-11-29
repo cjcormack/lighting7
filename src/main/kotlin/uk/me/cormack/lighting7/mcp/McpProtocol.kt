@@ -298,7 +298,7 @@ class McpProtocol(private val state: State) {
         val SUPPORTED_VERSIONS = listOf("2025-06-18", "2025-03-26", "2024-11-05")
 
         private val READ_ONLY_TOOLS = setOf(
-            DESCRIBE_RIG, "get_current_state", "get_fx_script_guide", "get_fx_script", "preview_fx", "get_script_guide", "get_script",
+            DESCRIBE_RIG, "get_current_state", "get_cue", "get_busk_pads", "get_fx_script_guide", "get_fx_script", "preview_fx", "get_script_guide", "get_script",
         ) + readOnlySetupToolNames
 
         /** Making and publishing a venue (venue plan D3): an admin's, as their REST routes are. */
@@ -323,7 +323,7 @@ class McpProtocol(private val state: State) {
          */
         private val VENUE_STORED_WRITE_TOOLS = setOf(
             "create_look", "update_look", "delete_look", "harden_values", "create_speed_master", "park_channel", "unpark_channel", "create_cue",
-            "create_cue_stack", "add_cue_to_stack", "remove_cue_from_stack", "move_cue_to_stack", "create_palette", "set_cue_events", "set_scenery",
+            "create_cue_stack", "add_cue_to_stack", "remove_cue_from_stack", "move_cue_to_stack", "create_palette", "set_cue_events", "set_scenery", "set_busk_pads",
             "patch_fixtures", "delete_groups", "unpatch_fixtures", "rename_fixtures", "edit_groups", "set_stage", "set_scene",
             "upload_scene_image",
             "place_fixtures", "override_venue_fixtures", "build_cue_stack", "mark_up_prompt_book", "copy_to_project",

@@ -55,10 +55,9 @@ is nothing to pick up, and the reasoning is there so the idea isn't re-litigated
 | [`FU-FX-RAINBOW-WHEEL-SCROLL`](#fu-fx-rainbow-wheel-scroll) | Trigger | FX | an operator wants Rainbow Cycle, or another colour FX that does not step, on a colour-wheel head |
 | [`FU-STAGE-SPLIT-POOL`](#fu-stage-split-pool) | Trigger | Stage | an operator finds a split wheel's pool, drawn as the two slots' mix, misreads the beam |
 | [`FU-BUSK-MOMENTARY`](#fu-busk-momentary) | Trigger | Busk | an operator asks to flash a pad rather than latch it |
-| [`FU-BUSK-AI-LAYOUT`](#fu-busk-ai-layout) | Trigger | AI | a prompt asks the AI to put something on a busk page |
+| [`FU-BUSK-AI-LAYOUT`](#fu-busk-ai-layout) | Trigger | AI | a prompt asks the AI to make a busk bank or move a pad (pads themselves landed in moving-head-fx S7) |
 | [`FU-BUSK-PAD-SIZE`](#fu-busk-pad-size) | Trigger | Busk | a page needs more density than width and flow give |
 | [`FU-BUSK-EDIT-CONCURRENCY`](#fu-busk-edit-concurrency) | Trigger | Busk | two desks edit one busk page at once |
-| [`FU-HAND-PLACE-SHAPE`](#fu-hand-place-shape) | Trigger | Busk | a third caller of `appendBuskPad`, or `AddPadOutcome.Invalid` needs to mean something at a non-REST door |
 | [`FU-STATE-PROJECT-SCOPED`](#fu-state-project-scoped) | Ready | State | fired 2026-10-01: the desk's arm is a fourth (stage-view session 9); rig safety a fifth (venue-visit S6) |
 | [`FU-DTO-RECORD-SUMMARY`](#fu-dto-record-summary) | Trigger | State | a second `state/` class needs a record summary, or a library-only field reaches a frame that should not carry it |
 | [`FU-SLOT-DROP-OVERLAY-HIDDEN`](#fu-slot-drop-overlay-hidden) | Trigger | Busk | a palette row dropped at a collapsed cue-slot overlay lands on nothing |
@@ -826,6 +825,11 @@ route keeps its one renumbering.
 
 **Trigger**: a prompt asks the AI to put something on a busk page.
 
+**Partly landed** (moving-head-fx plan session 7): `get_busk_pads` reads the pages and
+`set_busk_pads` adds, repoints and removes pads in banks the desk already has. What remains is the
+layout itself: creating a page, column or bank, and moving a pad between banks or within one. Its
+trigger is now a prompt that asks the AI to lay a page out.
+
 ---
 
 ### `FU-BUSK-PAD-SIZE`
@@ -845,32 +849,6 @@ the bank's grid) rather than a per-pad size, because a bank is already the unit 
 **Trigger**: a page needs more density than width and flow give.
 
 ---
-
-### `FU-HAND-PLACE-SHAPE`
-
-**`appendBuskPad` takes the REST request's three nullable ids, not the `(kind, id)` both callers
-hold** · Trigger · Multi-screen S3 (2026-09-16), review finding 17
-
-The hand's surface place runs the same append the REST route runs, which is the point — a place is
-an *existing* mutation whichever door makes it (D12). But `appendBuskPad(state, project, bank,
-paletteId, lookId, cueId)` kept the route's shape, so `HandService.placeInBank` un-flattens a
-`Held` that already has a definite `kind` and `id` into three nullables (`held.id.takeIf { held.kind
-== ... }` ×3) purely so `buskPadKind(...)` can re-derive what it was just given. The visible
-consequence is at the other end: `AddPadOutcome.Invalid` is structurally unreachable from the
-surface door, yet `SurfaceActions.handPlaceInBank` must still carry an arm for it.
-
-`appendBuskPad(state, project, bank, kind: BuskPadKind, recordId: Int)` would fix it, with the route
-calling `buskPadKind` itself and answering its own 400 — **keeping that call after `bankIn`**, or the
-404-before-400 ordering flips.
-
-**Not done when the hand landed**, deliberately. That function is the route's own body, extracted
-verbatim; four independent reviewers checked it statement by statement and confirmed the extraction
-faithful, including that resolve-before-mint still makes the `busk_pad_exactly_one_ref` CHECK
-unviolatable by a refusal. Changing its signature to tidy one caller's argument list trades a
-verified-correct shared path for a small gain in shape.
-
-**Trigger**: a third caller of `appendBuskPad`, or a door where `AddPadOutcome.Invalid` needs to mean
-something other than "unreachable".
 
 ### `FU-STATE-PROJECT-SCOPED`
 
@@ -3396,6 +3374,8 @@ the image, uuids kept and ids new. The busk view reads a pad's id from the page 
 `busk.layoutChanged`, and every binding names a pad or bank by uuid. If a client or a binding ever
 holds one across an undo, match that kind by uuid as the Look's rows are (`Run.children`), or export the
 child ids into the image (outside the canonical JSON, as the record's own `rowId` is).
+MCP's `set_busk_pads` names a pad by the id `get_busk_pads` answered, and its description says to read
+the pads again after an undo; a model that holds one across an undo is the trigger.
 
 ### `FU-HISTORY-MACHINE-LOCAL`
 
@@ -3431,6 +3411,8 @@ file's git history; durable mechanism notes belong in `docs/*-engineering.md`.
 
 ### 2026-11
 
+- `FU-HAND-PLACE-SHAPE` — `appendBuskPad` takes `(kind, recordId)`; the route derives the kind after `bankIn`,
+  and MCP's `set_busk_pads` is its third caller (moving-head-fx plan session 7).
 - `FU-TIMELINE-VALUES` — rig columns answer it per fixture and group: a column per target, each cue's
   cell the state it lands there, its source named and equal neighbours joined (timeline-rig plan
   session 2).

@@ -2458,7 +2458,6 @@ class SetupTools(
         val STAGE_NUMBERS = listOf("widthM", "depthM", "heightM")
         val REGION_NUMBERS = listOf("centerX", "centerY", "centerZ", "widthM", "depthM", "heightM", "yawDeg")
         val RIGGING_NUMBERS = listOf("x", "y", "z", "yawDeg", "pitchDeg", "rollDeg", "lengthM")
-        const val MAX_CUE_SECONDS = 3600.0
 
         fun JsonObject.string(name: String): String? = (this[name] as? JsonPrimitive)?.contentOrNull
         fun JsonObject.boolean(name: String): Boolean? = (this[name] as? JsonPrimitive)?.booleanOrNull
@@ -2473,3 +2472,6 @@ internal fun JsonObject.double(name: String): Double? = (this[name] as? JsonPrim
 internal fun JsonObject.int(name: String): Int? = (this[name] as? JsonPrimitive)?.let { p ->
     p.intOrNull ?: p.doubleOrNull?.takeIf { it == Math.floor(it) && it in Int.MIN_VALUE.toDouble()..Int.MAX_VALUE.toDouble() }?.toInt()
 }
+
+/** The longest fade or follow a tool writes on a cue, in seconds. */
+internal const val MAX_CUE_SECONDS = 3600.0
