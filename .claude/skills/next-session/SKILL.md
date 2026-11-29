@@ -12,7 +12,7 @@ Arguments: `$ARGUMENTS`, an optional plan: its name (`flaky-tests`), its file na
 Invoking this skill **is invoking `/verified-ship`** for one session. On a PASS gate it authorises
 exactly what that run does: one commit on this session's branch, a push of that branch, and one PR.
 Once that PR is open it also authorises §7: watching it, and committing and pushing fixes to its
-branch without asking. It does not authorise merging, auto-merge, force-pushing, approving any PR,
+branch without asking; and, for a plan's last session, §8's closing commit on that branch. It does not authorise merging, auto-merge, force-pushing, approving any PR,
 or committing to any other session's branch. A BLOCKED gate ships nothing.
 
 ## 1. Find the plan and the session
@@ -180,7 +180,8 @@ commit, the push and the PR. §7 takes over once the PR is open.
 ## 6. Finish
 
 Report the PR link, its base, whether the gate passed or what blocked it, whether the full suite
-ran locally or is CI's to run, and whether §7 is watching it. Nothing is merged. If the base is a previous session's branch, say
+ran locally or is CI's to run, whether §7 is watching it, and, for a last session, that §8 closed
+the plan in the same PR. Nothing is merged. If the base is a previous session's branch, say
 whether that PR's CI was still running when this one stacked on it, that its PR has to merge first, and that GitHub moves this PR's base to `main` when that branch is
 deleted on merge; otherwise its base needs changing by hand.
 
@@ -190,7 +191,7 @@ bring it in by **merging** that branch into this one, never by rebasing (root `C
 
 ## 7. Watch the PR
 
-On a PASS gate, once the PR is open, watch it without being asked: `subscribe_pr_activity` for it
+On a PASS gate, once the PR is open (and §8's commit pushed, for a last session), watch it without being asked: `subscribe_pr_activity` for it
 where the remote-session tools are present, else say in §6 that nothing is watching it. The watch
 lasts until the PR merges or closes, or the operator says stop (`unsubscribe_pr_activity`).
 
@@ -209,3 +210,24 @@ and the fix ships **without a shipping verb**:
   the operator, not pushed.
 - Answer and resolve the review threads a fix addresses; the footer rules for GitHub comments
   still apply.
+- A fix on a closed plan's PR (§8) also moves the last row's *Head SHA* to the fix commit's parent,
+  so the row names the session's final work.
+
+## 8. Close the plan with its last session
+
+When the session just shipped is the plan's last row and the plan is not standing, the PR that
+lands it also closes the plan, so `main` never holds a finished plan that reads unfinished. Once
+the PR is open, make one more commit on its branch and push it:
+
+- Its own row: *Status* `merged`, *PR* the link just opened, *Head SHA* the session's commit (this
+  commit's parent). It reads true once the PR merges, which is the only way it reaches `main`.
+- The document status line: `DONE, <date> — sessions 1–<N> merged`, keeping whatever else the line
+  says that is still true.
+- `git mv` the plan and its `*-design/` directory into `docs/plans/completed/`, and fix the links
+  that move breaks: relative links out of the moved files, and links into them from elsewhere
+  (`grep -rn '<plan file name>\|<design dir>' --include='*.md' . frontend/`).
+- Leave `docs/plans/followups.md` and `manual-validation.md` rows the plan filed where they are;
+  only their links to the plan change.
+
+Commit it as `<plan's subject>: close the plan` and say in the PR description, in one line, that the
+PR also closes the plan.
