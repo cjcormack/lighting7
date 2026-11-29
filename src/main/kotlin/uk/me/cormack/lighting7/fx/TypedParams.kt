@@ -193,8 +193,8 @@ class TypedParams(
     /**
      * Palette Steps' list (effects plan §3.6): a comma-separated list of `pal:{uuid}` references to
      * value palettes, each read off the palette as its rows' intents and resolved per head by the
-     * target. Cached against the colour source's version, as a colour list is, so retuning a palette
-     * moves the running steps without rebuilding the effect.
+     * target. Cached against the colour source's version, as a colour list is, so retuning a
+     * palette moves the running steps without rebuilding the effect.
      *
      * The palettes are read through the colour source when it is a [PaletteSource] — the one every
      * spawn site passes (`createFxWithPalettes`). Without one (a bare `createFx`, a test)

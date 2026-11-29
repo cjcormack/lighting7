@@ -71,7 +71,7 @@ class FxPreviewRouteTest : RouteIntegrationTest() {
     private fun fixture(key: String) = listOf(CueTargetDto(TargetRef.Fixture.TYPE, key))
 
     private fun fresh(instance: FxInstance): Fx =
-        state.show.fxRegistry.createFxWithPalettes(state.show.paletteRegistry, instance.fxTypeId, instance.effect.parameters)
+        state.show.fxRegistry.createFxWithPalettes(state.show.paletteRegistry, instance.fxTypeId, instance.effect.parameters, fixtures = state.show.fixtures)
 
     private fun running(request: AddFxRequest): FxInstance = buildFxInstance(state, request).also { engine.addFx(it) }
 

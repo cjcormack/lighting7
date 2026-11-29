@@ -113,18 +113,20 @@ private val logger = LoggerFactory.getLogger("uk.me.cormack.lighting7.fx.Palette
  * ([PaletteSource.paletteStep]) — so the one argument every spawn site already threads through the
  * [FxFactory] reaches both, and the factory's shape, which scripts write against, is unchanged.
  */
-fun paletteColourSource(registry: PaletteRegistry): (String) -> ExtendedColour? = PaletteSource(registry)
+fun paletteColourSource(registry: PaletteRegistry, fixtures: Fixtures? = null): (String) -> ExtendedColour? =
+    PaletteSource(registry, fixtures)
 
 /**
  * What an effect's `pal:` parameters resolve through: one [PaletteRegistry], read from its cache.
  * Invoked as a function it is the colour source ([paletteColourSource]); [paletteStep] is the same
  * registry read for a step of Palette Steps (effects plan §3.6), which `TypedParams.paletteSteps`
- * reaches by asking whether its colour source is one of these.
+ * reaches by asking whether its colour source is one of these. [fixtures] is the rig a step's bound
+ * rows reach heads in ([PaletteStepList]).
  */
-class PaletteSource(private val registry: PaletteRegistry) : (String) -> ExtendedColour? {
-    /** The rig a step's bound rows reach heads in ([PaletteStepList]); the registry's. */
-    val fixtures: (() -> Fixtures)? get() = registry.fixtures
-
+class PaletteSource(
+    private val registry: PaletteRegistry,
+    val fixtures: Fixtures? = null,
+) : (String) -> ExtendedColour? {
     override fun invoke(raw: String): ExtendedColour? {
         val uuid = parsePaletteColourRefUuid(raw)
         return when {
@@ -136,32 +138,38 @@ class PaletteSource(private val registry: PaletteRegistry) : (String) -> Extende
         }
     }
 
-    /** [paletteStepOf] as a step, or null with a warn saying why it cannot be one. */
-    fun paletteStep(raw: String): PaletteStep? =
-        paletteStepOf(raw).onFailure { logger.warn("Palette Steps: {}", it.message) }.getOrNull()
-
     /**
-     * The palette a `pal:` step names, as the intents of its rows, or a failure naming why it cannot
-     * be a step: not a reference, no such palette, an FX palette, one with no rows, or a row whose
-     * intent does not parse. A per-fixture row is kept with its target, for the heads it reaches.
+     * The palette a `pal:` step names, as the intents of its rows, deferred and bound, or
+     * null — with a warn saying which way — when it cannot be a step: no such palette,
+     * an effect palette, one with no rows, or a row whose intent does not parse.
      */
-    fun paletteStepOf(raw: String): Result<PaletteStep> {
-        fun refused(reason: String) = Result.failure<PaletteStep>(IllegalArgumentException(reason))
-        val uuid = parsePaletteColourRefUuid(raw) ?: return refused("'${raw.trim()}' is not a palette reference")
-        val snapshot = registry.snapshot(uuid) ?: return refused("'$uuid' names no palette")
-        if (snapshot.effect != null) return refused("'${snapshot.name}' is an FX palette")
-        if (snapshot.rows.isEmpty()) return refused("'${snapshot.name}' has no rows")
-        val rows = ArrayList<Pair<String, PaletteIntent>>()
-        val bound = ArrayList<PaletteStep.BoundRow>()
-        for (row in snapshot.rows) {
-            val intent = parsePaletteIntent(row.value)
-                ?: return refused("'${snapshot.name}' has an unreadable ${row.attribute} row '${row.value}'")
-            when (val target = row.target) {
-                null -> rows += row.attribute to intent
-                else -> bound += PaletteStep.BoundRow(target, row.attribute, intent)
-            }
+    fun paletteStep(raw: String): PaletteStep? {
+        val uuid = parsePaletteColourRefUuid(raw) ?: run {
+            logger.warn("Palette Steps entry '{}' is not a palette reference", raw.trim())
+            return null
         }
-        return Result.success(PaletteStep(uuid, snapshot.name, rows, bound))
+        val snapshot = registry.snapshot(uuid) ?: run {
+            logger.warn("Palette Steps names no palette: {}", uuid)
+            return null
+        }
+        if (snapshot.effect != null || snapshot.rows.isEmpty()) {
+            logger.warn(
+                "Palette '{}' ({}) holds no values — Palette Steps steps through value palettes only",
+                snapshot.name, uuid,
+            )
+            return null
+        }
+        val rows = ArrayList<Pair<String, PaletteIntent>>()
+        val bound = ArrayList<BoundPaletteRow>()
+        for (row in snapshot.rows) {
+            val intent = parsePaletteIntent(row.value) ?: run {
+                logger.warn("Palette '{}' ({}) has an unreadable intent '{}'", snapshot.name, uuid, row.value)
+                return null
+            }
+            val target = row.target
+            if (target == null) rows += row.attribute to intent else bound += BoundPaletteRow(target, row.attribute, intent)
+        }
+        return PaletteStep(uuid, snapshot.name, rows, bound)
     }
 }
 
@@ -262,6 +270,8 @@ fun FxRegistry.createFxWithPalettes(
     parameters: Map<String, String> = emptyMap(),
     /** The attribute the FX drives, whose `attributeDefaults` fill what [parameters] leave out. */
     attribute: String? = null,
+    /** The rig a Palette Steps palette's bound rows reach heads in; null where there is none. */
+    fixtures: Fixtures?,
 ): Fx {
     val parameters = withAttributeDefaults(fxType, parameters, attribute)
     // The values `TypedParams` will actually read, resolved by its own rule: a supplied value
@@ -280,7 +290,7 @@ fun FxRegistry.createFxWithPalettes(
     return createFx(
         fxType,
         parameters,
-        resolveColourSource = paletteColourSource(templates),
+        resolveColourSource = paletteColourSource(templates, fixtures),
         // Scoped to this effect's own references, not the registry's global counter: an effect
         // naming no template never re-resolves, and one naming template A is not dropped by an
         // edit to B. See [PaletteRegistry.versionFor].

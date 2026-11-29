@@ -24,7 +24,6 @@ import uk.me.cormack.lighting7.testsupport.RouteIntegrationTest
 import uk.me.cormack.lighting7.testsupport.jsonClient
 import uk.me.cormack.lighting7.testsupport.mountTestApp
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -1714,39 +1713,48 @@ class PaletteRoutesTest : RouteIntegrationTest() {
         )
     }
 
-    /** A per-fixture palette is a step; an FX palette is not, and the refusal says so. */
+    /**
+     * A palette bound to fixtures may be a step: each head takes its own
+     * row. An FX palette is still no step.
+     */
     @Test
-    fun `a Palette Steps palette takes per-fixture palettes and refuses an FX palette`() = testApplication {
+    fun `a Palette Steps palette steps through per-head palettes and refuses an FX palette`() = testApplication {
         mountTestApp(state)
-        LocateTestSupport.seedFixture(state, projectId, "fusion-100-spot-mkii-8ch", "spot-1", 1)
+        LocateTestSupport.seedFixture(state, projectId, "varytec-easymove-xl-60-spot-11ch", "spot-1", 1)
+        LocateTestSupport.seedFixture(state, projectId, "varytec-easymove-xl-60-spot-11ch", "spot-2", 21)
         val client = jsonClient()
-        val aimed = client.post(base()) {
-            contentType(ContentType.Application.Json)
-            setBody(
-                PaletteInput(
-                    name = "Aimed",
-                    rows = listOf(PaletteRowDto(targetType = "fixture", targetKey = "spot-1", attribute = "position", value = "pos:-64,32")),
+        suspend fun aimed(name: String, first: String, second: String): PaletteDto =
+            client.post(base()) {
+                contentType(ContentType.Application.Json)
+                setBody(
+                    PaletteInput(
+                        name = name,
+                        rows = listOf(
+                            PaletteRowDto(targetType = "fixture", targetKey = "spot-1", attribute = "position", value = first),
+                            PaletteRowDto(targetType = "fixture", targetKey = "spot-2", attribute = "position", value = second),
+                        ),
+                    )
                 )
-            )
-        }.body<PaletteDto>()
-        assertFalse(aimed.isGeneric)
-        val home = client.positionPalette("Home", "pos:0,0")
+            }.body<PaletteDto>()
+        val x = aimed("X", "pos:-40,20", "pos:40,20")
+        val m = aimed("M", "pos:-20,10", "pos:20,10")
         fun steps(palettes: String) =
             colourEffect(fxType = "PaletteSteps", category = "position", parameters = mapOf("palettes" to palettes))
                 .copy(attribute = null)
 
         val created = client.post(base()) {
             contentType(ContentType.Application.Json)
-            setBody(PaletteInput(name = "letters", fx = steps("pal:${aimed.uuid},pal:${home.uuid}")))
+            setBody(PaletteInput(name = "letters", fx = steps("pal:${x.uuid},pal:${m.uuid}")))
         }
         assertEquals(HttpStatusCode.Created, created.status, created.bodyAsText())
+        assertEquals("POSITION", created.body<PaletteDto>().family)
 
         val refused = client.post(base()) {
             contentType(ContentType.Application.Json)
-            setBody(PaletteInput(name = "nested", fx = steps("pal:${created.body<PaletteDto>().uuid},pal:${home.uuid}")))
+            setBody(PaletteInput(name = "of-fx", fx = steps("pal:${x.uuid},pal:${created.body<PaletteDto>().uuid}")))
         }
         assertEquals(HttpStatusCode.BadRequest, refused.status)
-        assertTrue(refused.bodyAsText().contains("is an FX palette"), refused.bodyAsText())
+        assertTrue(refused.bodyAsText().contains("not a value palette with rows"), refused.bodyAsText())
     }
 
     /** Slot Steps names a setting's options, so a palette holding it names the setting it steps. */

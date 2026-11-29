@@ -118,7 +118,6 @@ class Show(
      */
     val paletteRegistry = PaletteRegistry(
         loader = { uuid -> loadPaletteSnapshot(state.database, uuid) },
-        fixtures = { fixtures },
     ).also { registry ->
         fixtures.registerListener(object : FixturesChangeListener {
             override fun paletteListChanged() = registry.invalidateAll()

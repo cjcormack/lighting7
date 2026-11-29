@@ -41,7 +41,7 @@ class OwnTempoEquivalenceTest {
     private data class Case(val seconds: Double, val phaseOffset: Double, val direction: FxDirection, val runs: Int?)
 
     private fun wave(cycle: Double, case: Case, configure: FxInstance.() -> Unit): FxInstance {
-        val effect = registry.createFxWithPalettes(PaletteRegistry { null }, "Wave", mapOf("shape" to "SINE"))
+        val effect = registry.createFxWithPalettes(PaletteRegistry { null }, "Wave", mapOf("shape" to "SINE"), fixtures = null)
         return FxInstance(effect, SliderTarget.forGroup("hexes", "dimmer"), FxTiming(cycle = cycle), BlendMode.OVERRIDE).apply {
             timingSource = TimingSource.BEAT
             order = SpreadOrder.NORMAL

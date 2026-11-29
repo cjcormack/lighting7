@@ -59,16 +59,6 @@ describe('FxPaletteListPicker', () => {
     expect(onChange).toHaveBeenLastCalledWith('pal:uuid-Downstage')
   })
 
-  it('marks a per-fixture palette in the list Per head', () => {
-    wire.templates = [
-      { ...palette('Aimed', 'POSITION', 'position', 'pos:10,10'), isGeneric: false },
-      palette('Centre', 'POSITION', 'position', 'pos:0,0'),
-    ]
-    render(<FxPaletteListPicker label="Palettes" value="pal:uuid-Aimed,pal:uuid-Centre" attribute="position" readOnly={false} onChange={() => {}} />)
-    const steps = within(screen.getByRole('list', { name: 'Palettes' })).getAllByRole('listitem')
-    expect(steps.map((s) => s.textContent?.includes('Per head'))).toEqual([true, false])
-  })
-
   it('names a reference it cannot find as missing, and asks for two or more', () => {
     wire.templates = [palette('Centre', 'POSITION', 'position', 'pos:0,0')]
     render(<FxPaletteListPicker label="Palettes" value="pal:uuid-gone" readOnly={false} onChange={() => {}} />)

@@ -30,7 +30,7 @@ function StepChip({
   index,
   label,
   swatch,
-  perHead,
+  perFixture,
   missing,
   readOnly,
   onEarlier,
@@ -39,7 +39,8 @@ function StepChip({
   index: number
   label: string
   swatch?: string | null
-  perHead?: boolean
+  /** The palette binds rows to fixtures, so each head takes its own. */
+  perFixture?: boolean
   missing?: boolean
   readOnly: boolean
   onEarlier: (() => void) | null
@@ -56,7 +57,7 @@ function StepChip({
       <span className="w-3 shrink-0 text-right text-[10px] tabular-nums text-muted-foreground">{index + 1}</span>
       {swatch && <span className="size-3 shrink-0 rounded-sm border" style={{ backgroundColor: swatch }} />}
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      {perHead && <span className="shrink-0 text-[10px] text-muted-foreground">{PER_HEAD}</span>}
+      {perFixture && <PerFixtureMark />}
       {onEarlier != null && (
         <button
           type="button"
@@ -83,8 +84,11 @@ function StepChip({
   )
 }
 
-/** The mark on a per-fixture palette in the list: each head steps to its own row. */
-const PER_HEAD = 'Per head'
+const PER_FIXTURE = 'Per fixture'
+
+function PerFixtureMark() {
+  return <span className="shrink-0 text-[10px] text-muted-foreground">{PER_FIXTURE}</span>
+}
 
 function moveEarlier<T>(list: readonly T[], index: number): T[] {
   const next = [...list]
@@ -93,11 +97,11 @@ function moveEarlier<T>(list: readonly T[], index: number): T[] {
 }
 
 /**
- * Palette Steps' `palettes`: value palettes, in step order, by reference (`pal:{uuid}`), so retuning
- * a palette moves the running steps. A per-fixture palette is marked *Per head*. The colour list's
- * picker for any family: on an effect palette only that palette's [family] is offered, once a
- * palette is in the list only its family, and on a running effect only the palettes naming the
- * property it drives. A palette may appear more than once — *A, B, A, C* is a list.
+ * Palette Steps' `palettes`: value palettes, in step order, by reference (`pal:{uuid}`), so
+ * retuning a palette moves the running steps. The colour list's picker for any family: on an effect
+ * palette only that palette's [family] is offered, once a palette is in the list only its family, and
+ * on a running effect only the palettes naming the property it drives. A palette may appear more
+ * than once — *A, B, A, C* is a list.
  *
  * `projectId` comes from the route, as the colour pickers' does; outside a project nothing is
  * offered and the list still reads.
@@ -157,7 +161,7 @@ export function FxPaletteListPicker({
                 index={i}
                 label={name}
                 swatch={palette?.family === 'COLOUR' ? paletteRowsSwatch(palette.rows) : null}
-                perHead={palette != null && !palette.isGeneric}
+                perFixture={palette != null && !palette.isGeneric}
                 missing={palette == null && !isLoading}
                 readOnly={readOnly}
                 onEarlier={i > 0 ? () => write(moveEarlier(entries, i)) : null}
@@ -179,7 +183,7 @@ export function FxPaletteListPicker({
           {offered.map((t) => (
             <SelectItem key={t.uuid} value={t.uuid} className="text-xs">
               {t.name}
-              {!t.isGeneric && <span className="ml-2 text-muted-foreground">{PER_HEAD}</span>}
+              {!t.isGeneric && <span className="ml-2 text-muted-foreground">{PER_FIXTURE}</span>}
               {family == null && t.family != null && (
                 <span className="ml-2 text-muted-foreground">{FAMILY_LABELS[t.family].singular}</span>
               )}

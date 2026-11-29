@@ -468,7 +468,7 @@ internal fun parseFxUpdate(state: State, existing: FxInstance, request: UpdateFx
             state.show.fxRegistry.fxWriteProblem(fxType, params)
                 ?.let { throw IllegalArgumentException(it) }
             state.show.fxRegistry.createFxWithPalettes(
-                state.show.paletteRegistry, fxType, params, existing.target.attribute,
+                state.show.paletteRegistry, fxType, params, existing.target.attribute, fixtures = state.show.fixtures,
             )
         } else null
 
@@ -873,6 +873,7 @@ private fun createFxFromRequest(request: AddFxRequest, state: State): Fx {
         request.fxType,
         request.parameters,
         request.attribute,
+        fixtures = state.show.fixtures,
     )
 }
 

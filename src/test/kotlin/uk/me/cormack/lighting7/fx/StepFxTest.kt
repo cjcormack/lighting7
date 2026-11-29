@@ -261,7 +261,7 @@ class StepFxTest {
         }
         val templates = PaletteRegistry { snapshots[it] }
         val refs = snapshots.keys.joinToString(",") { serializePaletteColourRef(it) }
-        val effect = registry.createFxWithPalettes(templates, PALETTE_STEPS_ID, mapOf("palettes" to refs, "fadeRatio" to "0"))
+        val effect = registry.createFxWithPalettes(templates, PALETTE_STEPS_ID, mapOf("palettes" to refs, "fadeRatio" to "0"), fixtures = null)
         assertEquals(FxOutputType.STEPS, effect.outputType)
 
         val rig = rig()

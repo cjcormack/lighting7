@@ -78,7 +78,7 @@ abstract class LightingScript(
      */
     fun effect(id: String, params: Map<String, String>): Fx {
         val (type, parameters) = LegacyNames.runnableFx(id, params)
-        return show.fxRegistry.createFxWithPalettes(show.paletteRegistry, type, parameters)
+        return show.fxRegistry.createFxWithPalettes(show.paletteRegistry, type, parameters, fixtures = show.fixtures)
     }
 
     /**

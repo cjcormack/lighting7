@@ -239,11 +239,10 @@ class RigBriefing(private val state: State) {
         )
         sb.appendLine(
             "PaletteSteps steps through value palettes of one family (`palettes`: two or more " +
-                "`pal:{uuid}`, comma-separated) — store it with that family (intensity, colour, " +
-                "position or beam). A per-fixture palette is a step too: each head takes its own row, " +
-                "else the palette's generic row, else holds what is underneath for that step. " +
-                "SlotSteps steps one setting's options by name (`slots`, e.g. `Gobo 3,Gobo 5`) — name " +
-                "the setting as its attribute, and store it as beam. Where an " +
+                "`pal:{uuid}`, comma-separated); a per-fixture palette lands each head on its own row, " +
+                "else the palette's generic one, else that head holds — store it with that family (intensity, colour, " +
+                "position or beam). SlotSteps steps one setting's options by name (`slots`, e.g. " +
+                "`Gobo 3,Gobo 5`) — name the setting as its attribute, and store it as beam. Where an " +
                 "FX's line names a cycle or direction, that is what a new one runs at unless asked " +
                 "otherwise.",
         )

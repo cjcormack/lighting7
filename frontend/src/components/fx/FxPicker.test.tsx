@@ -611,7 +611,7 @@ describe('the step effects (effects plan session 7, §4.4)', () => {
       palette('Centre', 'POSITION', 'position', 'pos:0,0'),
       palette('Downstage', 'POSITION', 'position', 'pos:-64,32'),
       palette('Half', 'INTENSITY', 'dimmer', 'pct:50'),
-      // Neither offered: the offer takes generic palettes only, and an effect palette is no step.
+      // Neither offered: a per-fixture position and an effect palette are no steps.
       palette('Aimed', 'POSITION', 'position', 'pos:10,10', { isGeneric: false }),
       palette('Orbit', 'POSITION', 'position', 'pos:0,0', { kind: 'fx' }),
     ]

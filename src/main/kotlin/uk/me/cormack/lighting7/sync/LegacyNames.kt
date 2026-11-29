@@ -927,7 +927,7 @@ object LegacyNames {
 
     private fun entriesOf(raw: String?): List<String> = raw.orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
 
-    /** A Colour Cycle's palette as one Palette Steps step, or null for an FX, empty or per-fixture one. */
+    /** A palette as one Palette Steps step, or null where Palette Steps would drop it (`TemplateSource.paletteStep`). */
     private fun step(uuid: UUID, palette: Palette): PaletteStep? {
         if (palette.holdsFx || palette.rows.isEmpty() || palette.rows.any { !it.deferred }) return null
         val rows = palette.rows.map { row -> row.attribute to (parsePaletteIntent(row.value) ?: return null) }
