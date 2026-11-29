@@ -439,10 +439,12 @@ class ProvenanceService internal constructor(
             }
             val target = publisher.inferTargetForAttribute(fixture, key)
 
-            val parked = target != null && publisher.allChannelsParked(target, fixture)
-            // The effect painting this key: its own, or one painting all of it under a sibling key.
+            val parked = target != null && publisher.writeMaskedByPark(target, fixture)
+            // The effect painting this key: its own, the head's position FX for a fine axis, or one
+            // painting all of it under a sibling key.
             val painting: Painting? = fxByKey[key.targetKey to key.attribute]
                 ?.let { Painting(key.targetKey, key.attribute, it) }
+                ?: positionPaintingOfFine(fixture, key.targetKey, key.attribute, fxByKey)
                 ?: siblings[key]
             val effect = painting?.effect
             val programmerWins = key in programmerKeys && (
@@ -492,6 +494,18 @@ class ProvenanceService internal constructor(
 
     /** An effect and the key it paints, which need not be the key being asked about — see [compute]. */
     private data class Painting(val fixtureKey: String, val attribute: String, val effect: FxInstance)
+
+    /** For a head's fine pan or tilt, the position FX painting its `position`, which writes the fine too. */
+    private fun positionPaintingOfFine(
+        fixture: GroupableFixture,
+        fixtureKey: String,
+        attribute: String,
+        fxByKey: Map<Pair<String, String>, FxInstance>,
+    ): Painting? {
+        if (!PositionFine.isFine(fixture, attribute)) return null
+        val effect = fxByKey[fixtureKey to "position"]?.takeIf { it.target is PositionTarget } ?: return null
+        return Painting(fixtureKey, "position", effect)
+    }
 
     /**
      * For each programmer-held key with no running effect of its own, the top effect that paints
@@ -658,7 +672,11 @@ class ProvenanceService internal constructor(
             if (cueId != null) {
                 UnderlyingSource(key, CueAssignmentLayer.cueIdOf(cueId), cueStackIdFor(cueId), viaFxId = null)
             } else {
-                val effect = fxByKey[key.targetKey to key.attribute]
+                val effect = (
+                    fxByKey[key.targetKey to key.attribute]
+                        ?: runCatching { fixtures.untypedGroupableFixture(key.targetKey) }.getOrNull()
+                            ?.let { positionPaintingOfFine(it, key.targetKey, key.attribute, fxByKey)?.effect }
+                    )
                     ?.takeIf { it.cueId != null }
                 UnderlyingSource(key, effect?.cueId, effect?.cueStackId, effect?.id)
             }
@@ -763,16 +781,21 @@ class ProvenanceService internal constructor(
             publisher.parkedValue(write.universe.universe, write.channel)
                 ?.let { ParkedChannelValue(write.universe.universe, write.channel, it) }
         }
-        val fullyParked = target != null && publisher.allChannelsParked(target, fixture)
+        val fullyParked = target != null && publisher.writeMaskedByPark(target, fixture)
 
         // ── Effects on the key, top first: its own, and any painting all of its channels under a
         // sibling key ([siblingPaintings]' rule) — a Circle on `position` is on a `pan` row's stack.
         // Held back is asked of the key each one paints, the tick's own question. ──
         val channelSet = channels.mapTo(HashSet()) { it.universe.universe to it.channel }
         val paintings = ArrayList<Painting>()
+        val fine = PositionFine.isFine(fixture, attribute)
         for ((effect, covered) in read.effects) {
             if (fixtureKey in covered && paintedAttribute(effect, fixtureKey) == attribute) {
                 paintings += Painting(fixtureKey, attribute, effect)
+                continue
+            }
+            if (fine && fixtureKey in covered && effect.target is PositionTarget && paintedAttribute(effect, fixtureKey) == "position") {
+                paintings += Painting(fixtureKey, "position", effect)
                 continue
             }
             if (channelSet.isEmpty()) continue

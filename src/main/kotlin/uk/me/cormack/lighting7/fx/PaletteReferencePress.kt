@@ -95,7 +95,7 @@ internal class PaletteReferencePress(
             var landedHere = false
             for (attribute in attributes) {
                 val own = landingOn(head, attribute, uuid, sourceGroup)
-                val found = if (own != null) listOf(own) else cellLandings(head, attribute, uuid)
+                val found = (if (own != null) listOf(own) else cellLandings(head, attribute, uuid)).flatMap { withFine(it, uuid) }
                 for (landing in found) {
                     pressed += landing.head.targetKey
                     if (seen.add(landing.head.targetKey to landing.attribute)) landings += landing
@@ -113,6 +113,18 @@ internal class PaletteReferencePress(
         val resolved = references().resolve(head, attribute, uuid)
         val value = resolved.value?.takeIf { resolved.unresolved == null } ?: return null
         return Landing(head, resolved.attribute, value, sourceGroup)
+    }
+
+    /**
+     * [landing], and where it is a position on a head with fine pan or tilt, a reference on each fine
+     * property too, so the press lands the palette's fraction of a step (D8).
+     */
+    private fun withFine(landing: Landing, uuid: UUID): List<Landing> {
+        if (landing.attribute != PaletteAttribute.POSITION.attribute) return listOf(landing)
+        val fines = PositionFine.namesOf(landing.head).mapNotNull { landingOn(landing.head, it, uuid, landing.sourceGroup) }
+        if (fines.isEmpty()) return listOf(landing)
+        val coarse = references().resolve(landing.head, landing.attribute, uuid).landed(fineReferenced = true) ?: landing.value
+        return listOf(landing.copy(value = coarse)) + fines
     }
 
     /** [head]'s cells' landings for [attribute], as [PaletteReferences.resolveFanned] fans a parent. */

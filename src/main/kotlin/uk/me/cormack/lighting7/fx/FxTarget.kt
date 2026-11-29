@@ -767,12 +767,21 @@ data class PositionTarget(
         weight: Double,
     ) {
         val positionFixture = fixture as? WithPosition ?: return
-
-        val basePan = positionFixture.pan.value ?: 128u
-        val baseTilt = positionFixture.tilt.value ?: 128u
+        val fine = PositionFine.of(fixture)
+        val basePan = FxOutput.Position.axisOf(positionFixture.pan.value ?: 128u, fine.pan?.value)
+        val baseTilt = FxOutput.Position.axisOf(positionFixture.tilt.value ?: 128u, fine.tilt?.value)
         val fxPosition = outputPosition(fixture, output, basePan, baseTilt) ?: return
-        positionFixture.pan.value = FxBlend.positionAxis(basePan, fxPosition.pan, blendMode, weight)
-        positionFixture.tilt.value = FxBlend.positionAxis(baseTilt, fxPosition.tilt, blendMode, weight)
+        val pan = FxBlend.positionAxis(basePan, fxPosition.panExact, blendMode, weight, fine.pan != null)
+        val tilt = FxBlend.positionAxis(baseTilt, fxPosition.tiltExact, blendMode, weight, fine.tilt != null)
+        write(positionFixture, fine, FxOutput.Position(pan, tilt))
+    }
+
+    /** [position] on the head: coarse pan and tilt, and the fine bytes where it has fine channels. */
+    private fun write(head: WithPosition, fine: PositionFine.Sliders, position: FxOutput.Position) {
+        head.pan.value = position.pan
+        head.tilt.value = position.tilt
+        fine.pan?.value = position.panFine
+        fine.tilt?.value = position.tiltFine
     }
 
     /**
@@ -780,7 +789,7 @@ data class PositionTarget(
      * plan §3.6) — or null where the head shows only a step it cannot take, so what is underneath,
      * [basePan] and [baseTilt], stands.
      */
-    internal fun outputPosition(fixture: GroupableFixture, output: FxOutput, basePan: UByte, baseTilt: UByte): FxOutput.Position? =
+    internal fun outputPosition(fixture: GroupableFixture, output: FxOutput, basePan: Double, baseTilt: Double): FxOutput.Position? =
         when (output) {
             is FxOutput.Position -> output
             is FxOutput.Steps -> output.blendOn(
@@ -789,20 +798,41 @@ data class PositionTarget(
                     (output.steps.valueFor(it, fixture, attribute) as? CueAssignmentResolver.AttributeValue.Position)
                         ?.let { p -> FxOutput.Position(p.pan, p.tilt) }
                 },
-                { a, b, t -> FxOutput.Position(lerpByte(a.pan, b.pan, t), lerpByte(a.tilt, b.tilt, t)) },
+                { a, b, t ->
+                    val fine = finePlanes(fixture)
+                    FxOutput.Position(
+                        crossAxis(a.panExact, b.panExact, t, AttributeCategory.PAN_FINE in fine),
+                        crossAxis(a.tiltExact, b.tiltExact, t, AttributeCategory.TILT_FINE in fine),
+                    )
+                },
             )
             else -> null
         }
 
+    /** One axis crossing between two steps: exact where the axis has a [fine] channel, else the coarse byte rounded. */
+    private fun crossAxis(a: Double, b: Double, t: Double, fine: Boolean): Double =
+        if (fine) a + (b - a) * t
+        else lerpByte(FxOutput.Position.coarseOf(a), FxOutput.Position.coarseOf(b), t).toDouble()
+
+    /** One axis faded as one 16-bit value where its coarse and fine channels are both DMX. */
+    private fun fadeAxis(coarse: Slider, value: UByte, fine: Slider?, fineValue: UByte, fadeMs: Long, curve: EasingCurve) {
+        if (coarse is DmxSlider && fine is DmxSlider) {
+            coarse.fadeToValue(value, fine, fineValue, fadeMs, curve)
+        } else {
+            coarse.fadeToValue(value, fadeMs, curve)
+            fine?.fadeToValue(fineValue, fadeMs, curve)
+        }
+    }
+
     override fun resetToFallback(fixture: GroupableFixture, fallback: FxOutput, fadeMs: Long, curve: EasingCurve) {
         if (fallback !is FxOutput.Position) return
         val positionFixture = fixture as? WithPosition ?: return
+        val fine = PositionFine.of(fixture)
         if (fadeMs > 0) {
-            positionFixture.pan.fadeToValue(fallback.pan, fadeMs, curve)
-            positionFixture.tilt.fadeToValue(fallback.tilt, fadeMs, curve)
+            fadeAxis(positionFixture.pan, fallback.pan, fine.pan, fallback.panFine, fadeMs, curve)
+            fadeAxis(positionFixture.tilt, fallback.tilt, fine.tilt, fallback.tiltFine, fadeMs, curve)
         } else {
-            positionFixture.pan.value = fallback.pan
-            positionFixture.tilt.value = fallback.tilt
+            write(positionFixture, fine, fallback)
         }
     }
 
@@ -820,25 +850,35 @@ data class PositionTarget(
         val positionFixture = fixture as? WithPosition
         if (posValue == null && positionFixture == null) return below
 
-        fun axis(entryValue: UByte?, slider: Slider?): UByte? {
+        fun axis(entryValue: UByte?, entrySeq: Long, slider: Slider?): UByte? {
             val dmx = slider as? DmxSlider
             val side = dmx?.let { store.getChannelSlot(it.universe.universe, it.channelNo) }
             val sideValue = (side?.value?.resolved as? CueAssignmentResolver.AttributeValue.Slider)?.value
             return when {
-                sideValue != null && side.seq > posSeq -> sideValue
+                sideValue != null && side.seq > entrySeq -> sideValue
                 entryValue != null -> entryValue
                 else -> sideValue
             }
         }
 
-        val pan = axis(posValue?.pan, positionFixture?.pan)
-        val tilt = axis(posValue?.tilt, positionFixture?.tilt)
-        if (pan == null && tilt == null) return below
-        // Components the programmer does not cover come from the layer below.
+        // A fine channel is its own property entry (`panFine`, as aim records it) or sideband slot.
+        fun fineAxis(fineAttribute: Fixture.Attribute?, slider: Slider?): UByte? {
+            val slot = fineAttribute?.let { store.get(fixture.targetKey, it.name) }
+            val value = (slot?.value?.resolved as? CueAssignmentResolver.AttributeValue.Slider)?.value
+            return axis(value, if (value != null) slot.seq else Long.MIN_VALUE, slider)
+        }
+
+        val pan = axis(posValue?.pan, posSeq, positionFixture?.pan)
+        val tilt = axis(posValue?.tilt, posSeq, positionFixture?.tilt)
+        val fine = PositionFine.of(fixture)
+        val panFine = fineAxis(fine.panAttribute, fine.pan)
+        val tiltFine = fineAxis(fine.tiltAttribute, fine.tilt)
+        if (pan == null && tilt == null && panFine == null && tiltFine == null) return below
+        // Channels the programmer does not cover come from the layer below.
         val belowPos = below as? FxOutput.Position
         return FxOutput.Position(
-            pan ?: belowPos?.pan ?: 128u,
-            tilt ?: belowPos?.tilt ?: 128u,
+            FxOutput.Position.axisOf(pan ?: belowPos?.pan ?: 128u, panFine ?: belowPos?.panFine),
+            FxOutput.Position.axisOf(tilt ?: belowPos?.tilt ?: 128u, tiltFine ?: belowPos?.tiltFine),
         )
     }
 
@@ -846,7 +886,11 @@ data class PositionTarget(
 
     override fun currentValue(fixture: GroupableFixture): FxOutput? {
         val positionFixture = fixture as? WithPosition ?: return null
-        return FxOutput.Position(positionFixture.pan.value ?: 128u, positionFixture.tilt.value ?: 128u)
+        val fine = PositionFine.of(fixture)
+        return FxOutput.Position(
+            FxOutput.Position.axisOf(positionFixture.pan.value ?: 128u, fine.pan?.value),
+            FxOutput.Position.axisOf(positionFixture.tilt.value ?: 128u, fine.tilt?.value),
+        )
     }
 
     override fun fixtureHasAttribute(fixture: GroupableFixture): Boolean {
@@ -857,13 +901,32 @@ data class PositionTarget(
         val positionFixture = fixture as? WithPosition ?: return false
         val pan = positionFixture.pan as? DmxSlider ?: return false
         val tilt = positionFixture.tilt as? DmxSlider ?: return false
-        return parkManager.isParked(pan.universe.universe, pan.channelNo) &&
-            parkManager.isParked(tilt.universe.universe, tilt.channelNo)
+        fun parked(slider: Slider?) = (slider as? DmxSlider)?.let { parkManager.isParked(it.universe.universe, it.channelNo) } ?: true
+        val fine = PositionFine.of(fixture)
+        return parked(pan) && parked(tilt) && parked(fine.pan) && parked(fine.tilt)
     }
 
     companion object {
         /** Create a position target for a group */
         fun forGroup(groupName: String) = PositionTarget(FxTargetRef.group(groupName))
+
+        /** [AttributeCategory.PAN_FINE] and [AttributeCategory.TILT_FINE], each where [fixture] has that channel. */
+        internal fun finePlanes(fixture: GroupableFixture): Set<AttributeCategory> {
+            val entry = FixtureAttributeCatalogue.of(fixture::class)
+            return buildSet {
+                if (entry.panFine != null) add(AttributeCategory.PAN_FINE)
+                if (entry.tiltFine != null) add(AttributeCategory.TILT_FINE)
+            }
+        }
+
+        /**
+         * [position] as a head holds it once written: each axis to the fine step where [fine] names
+         * its fine channel ([finePlanes]), else to the coarse byte.
+         */
+        internal fun held(position: FxOutput.Position, fine: Set<AttributeCategory>): FxOutput.Position = FxOutput.Position(
+            FxOutput.Position.axisOf(position.pan, if (AttributeCategory.PAN_FINE in fine) position.panFine else null),
+            FxOutput.Position.axisOf(position.tilt, if (AttributeCategory.TILT_FINE in fine) position.tiltFine else null),
+        )
     }
 }
 

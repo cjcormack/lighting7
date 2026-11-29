@@ -120,6 +120,7 @@ private fun applyValuePaletteToProgrammer(
     val groupHints = groupHintsForTargets(state.show.fixtures, targets.map { it.target })
 
     val writes = ArrayList<ProgrammerWriter.AttributeWrite>()
+    var applied = 0
     val skips = ArrayList<PaletteSkipDto>()
     val fittedMediaFor: (String) -> uk.me.cormack.lighting7.fixture.media.FittedMedia? = state.show.fixtures::fittedMediaFor
 
@@ -215,16 +216,19 @@ private fun applyValuePaletteToProgrammer(
             )
             continue
         }
-        writes += ProgrammerWriter.AttributeWrite(
-            landing.head,
-            // The resolved name, not the row's: on a colour wheel the value lands on
-            // `colourWheel` rather than `rgbColour`, and writing the row's name would address
-            // nothing.
-            resolution.attribute,
-            value,
-            // A fanned cell takes the group its parent arrived through, as a spread's cell does.
-            sourceGroup = groupHints[headKey] ?: groupHints[landing.selectedKey],
-        )
+        // The resolved name, not the row's: on a colour wheel the value lands on `colourWheel`
+        // rather than `rgbColour`, and writing the row's name would address nothing. A position on a
+        // head with fine channels lands them too, and counts once.
+        applied++
+        for ((attribute, written) in resolution.writes()) {
+            writes += ProgrammerWriter.AttributeWrite(
+                landing.head,
+                attribute,
+                written,
+                // A fanned cell takes the group its parent arrived through, as a spread's cell does.
+                sourceGroup = groupHints[headKey] ?: groupHints[landing.selectedKey],
+            )
+        }
     }
 
     if (write && writes.isNotEmpty()) {
@@ -235,7 +239,7 @@ private fun applyValuePaletteToProgrammer(
     val values = writes.map {
         FanWriteDto(CueTargetDto(TargetRef.Fixture.TYPE, it.fixture.targetKey), it.attribute, it.value.serialize())
     }
-    return ApplyPaletteResponse(writes.size, skips, values = values)
+    return ApplyPaletteResponse(applied, skips, values = values)
 }
 
 /**

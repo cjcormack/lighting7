@@ -90,7 +90,7 @@ class RecordRestoreTest : RouteIntegrationTest() {
     private fun edited(folder: String, image: RecordImage): RecordImage {
         val obj = canonicalJson.parseToJsonElement(image.json).jsonObject
         val next = LinkedHashMap<String, JsonElement>(obj)
-        val text = listOf("name", "displayName", "label", "notes", "description", "scriptFileName", "text")
+        val text = listOf("name", "displayName", "title", "label", "notes", "description", "scriptFileName", "text")
             .firstOrNull { obj[it] is JsonPrimitive && (obj[it] as JsonPrimitive).isString }
         fun number(field: String) = (obj[field] as? JsonPrimitive)?.longOrNull ?: 0
         when {

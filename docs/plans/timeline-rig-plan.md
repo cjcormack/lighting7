@@ -287,8 +287,9 @@ the next; whoever merges the last fills its own.
   its index row and section go, for a one-line row in Completed (CLAUDE.md §"Follow-ups").
 - **Checks:** the full suites locally: a table and a `formatVersion` bump. Read `followups.md`'s
   index first for the gate on a new consumer of fixture and group attribute lookup.
-- **As built:** `main` was at v57 when the session ran, so the bump is **58**, and `minReader` moves
-  with it, as v55–v57's did: a v57 desk would drop the columns and write the stacks back without
+- **As built:** `main` was at v57 when the session ran and took v58 for prompt-book bookmarks while it
+  was in review, so the bump is **59**, and `minReader` moves with it, as v55–v58's did: a v58 desk
+  would drop the columns and write the stacks back without
   them. The columns travel as `CueStackJson.rigColumns`, an ordered list with no `sortOrder`.
   CLAUDE.md's Cue Stack Run Endpoints now live in `docs/api-reference.md`, which carries the two
   routes. The read's cell is `routes/cueStackTimelineRig.kt`'s `TimelineRigCellDto`: per family a

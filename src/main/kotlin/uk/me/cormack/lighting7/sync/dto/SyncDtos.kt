@@ -34,9 +34,12 @@ import uk.me.cormack.lighting7.scripts.ScriptType
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class FormatVersionJson(
-    // v58: a stack's Timeline rig columns (timeline-rig plan §3.1), `CueStackJson.rigColumns`. The
-    // writer and `minReader` move to **58**: a v57 reader would drop them and write the stacks back
-    // without them. See `docs/sync-engineering.md` §"Version 58 — Timeline rig columns".
+    // v59: a stack's Timeline rig columns (timeline-rig plan §3.1), `CueStackJson.rigColumns`. The
+    // writer and `minReader` move to **59**: a v58 reader would drop them and write the stacks back
+    // without them. See `docs/sync-engineering.md` §"Version 59 — Timeline rig columns".
+    // v58: a new folder, `promptBookBookmarks/`, one `PromptBookBookmarkJson` per bookmark. The writer
+    // and `minReader` move to **58**: a v57 reader would drop them on its next push. See
+    // `docs/sync-engineering.md` §"Version 58 — Bookmarks".
     // v57: a line anchor (prompt-book navigation plan D12). A prompt-book anchor's region may be one
     // rect of `h` 0, a line between two lines of the script. No field is new. The writer and
     // `minReader` move to **57**: a v56 importer refuses the whole archive over such a rect. See
@@ -413,9 +416,9 @@ data class FormatVersionJson(
     // the writer's version and never rejects a too-new repo. Forcing the value is what
     // makes a pre-v4 install actually refuse a v4 repo (and stop it wiping the PDFs).
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
-    val formatVersion: Int = 58,
+    val formatVersion: Int = 59,
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
-    val minReader: Int = 58,
+    val minReader: Int = 59,
 )
 
 /**
@@ -1058,7 +1061,7 @@ data class CueStackJson(
     val releaseTimeMs: Long = 2000,
     /** v51: *Over the show* (D7), `ADDS | REPLACES`; a stack without it adds. */
     val overShow: String = "ADDS",
-    /** v58: the Timeline's rig columns (timeline-rig plan §3.1), in the operator's order. */
+    /** v59: the Timeline's rig columns (timeline-rig plan §3.1), in the operator's order. */
     val rigColumns: List<CueStackRigColumnJson> = emptyList(),
 )
 
@@ -1513,6 +1516,17 @@ data class PromptBookAnchorJson(
     val cueUuid: String? = null,
     val region: List<PromptBookRectDto>,
     val label: String? = null,
+)
+
+/** A point on the script naming an act, scene or number (v58). `page` counts from 0, as a rect's. */
+@Serializable
+data class PromptBookBookmarkJson(
+    val uuid: String,
+    val kind: String,
+    val title: String,
+    val label: String? = null,
+    val page: Int,
+    val y: Double,
 )
 
 @Serializable

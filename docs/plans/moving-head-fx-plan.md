@@ -203,9 +203,9 @@ PR before an earlier one.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | The MCP FX fixes | in review | `claude/sharp-turing-53xue6` | | |
-| 2 | Fine position in the FX engine | planned | | | |
-| 3 | Fine stored positions and the aim solution | planned | | | |
+| 1 | The MCP FX fixes | in review | `claude/sharp-turing-53xue6` | [#464](https://github.com/cjcormack/lighting7/pull/464) | `081b2d4` |
+| 2 | Fine position in the FX engine | in review | `claude/sharp-heisenberg-4ykklg` | [#466](https://github.com/cjcormack/lighting7/pull/466) | `bc27013` |
+| 3 | Fine stored positions and the aim solution | in review | `claude/adoring-albattani-na3wjm` | | |
 | 4 | The head in an FX, aiming, and Stage Path | planned | | | |
 | 5 | Where an FX starts | planned | | | |
 | 6 | Per-fixture palettes in Palette Steps | planned | | | |
@@ -270,6 +270,27 @@ the next; whoever merges the last fills its own.
   described; the script guide (`ai/FxScriptGuide.kt`) on `Position.exact`.
 - **Checks:** the full `./gradlew test` locally, since every position FX's output and the FX readers
   across `fx`, `state` and `plugins` move; `npm run check:quick` in `frontend/`.
+- **What the code said (session 2):** the coarse byte is the exact value *truncated* to the fine step,
+  not `travelToDmx`'s rounding: Path always truncated, so only truncation keeps its coarse bytes (P3), on
+  a coarse-only head too. P3 holds at full weight under OVERRIDE, ADDITIVE, MAX and MIN. On a head with
+  fine channels MULTIPLY (an exact product against the old one of a truncated output) and a partial
+  weight (the old weigh rounded, today's is exact) each floor to within one coarse step of the old byte,
+  and the test holds them to that; an axis with no fine channel blends the coarse byte and rounds a
+  partial weight as before. A Palette Steps crossing between two positions is the third such row: the
+  old crossing rounded the two coarse bytes' lerp (`lerpByte`), today's lands the exact lerp to the
+  fine step on an axis with a fine channel, so its coarse byte moves by at most one step, toward the
+  exact value (pan 10 to 20 at 0.55: coarse 15, fine 128, where it wrote 16), and an axis without one
+  still rounds the coarse lerp. So 8-bit heads, and every coarse-only axis, write the old bytes. A
+  faded publish of a cue's `position` (a row fade, a restage) is a controller ramp per channel, so pan
+  and its fine would ramp apart: a `ChannelChange` carries its fine channel and one ramp splits a
+  16-bit value each step. Path's Random shape stays on whole steps: its offset truncates towards the
+  centre, so below the centre no exact value floors to its old byte. `StepList` itself is unchanged:
+  steps answer coarse positions until session 3; the crossing between two is the target's, above.
+  A `position` write reaches pan and tilt alone, so it is park-masked once they are parked, and
+  provenance's `PARKED` asks the same (`CascadePublisher.writeMaskedByPark`); the FX engine's own
+  skip, and a cascade publish, wait for the fine channels too (D6). Blind holds by effect, so it has no
+  `(head, attribute)` key to widen. A crossfade of positions with no fine rows still moves in coarse
+  steps: no fine key carries the fraction.
 
 ### Session 3 — Fine stored positions and the aim solution
 
@@ -289,6 +310,35 @@ the next; whoever merges the last fills its own.
   section of `docs/lighting-composition-model.md`; `docs/sync-engineering.md` on a decimal `pos:`.
 - **Checks:** `./gradlew compileTestKotlin`, then `./gradlew test --tests` for `fx.*`, `routes.*`,
   `show.*`, `mcp.*`, `sync.*`; `npm run check:quick`.
+- **What the code said (session 3):** `trimNumber` formats `pct:` and `deg:`, not `pos:` (which went
+  through `centreStep`), so `pos:` has its own three-place formatter and `pct:`/`deg:` keep one place.
+  A resolved centre position keeps today's rounded coarse bytes in `Resolution.value`, because the fan
+  and `set_programmer` resolve fractional intents and write coarse alone; the 16-bit split is
+  `Resolution.fine`, taken by every writer that also writes fine. Those are three, not one: a value
+  palette's press writes *references* (`PaletteReferencePress`), so it writes a `panFine`/`tiltFine`
+  reference beside `position` and `PaletteReferences.resolveOn` answers a fine property from the
+  palette's position row; *Apply as values* and the cook's palette layer write the fine as literals
+  and contributions. A position reference resolves both ways, so a holder of `position` alone keeps
+  the rounded coarse and one with the same palette's fine references beside it (the programmer, a cue
+  or Look recorded from it) takes the split's (`PaletteReferences.Resolved.landed`). A `deg:` intent
+  writes no fine, since its rounding to the 16-bit split would move coarse bytes (P3). A head's
+  position and fine rows had blended apart, each fine byte as a slider, and a later coarse-only
+  position left an earlier fine under it; the cook now takes a layer's position and fine on a head as
+  one 16-bit value per axis, a coarse-only position (a local row too) taking the fine to 0, and the
+  programmer zeroes an owner's fine under a coarse-only position write. Record into a palette had
+  skipped `panFine`/`tiltFine` as properties no palette holds; it folds them into the position row.
+  REST's `near` was already a jog's per-head list, so it is one field taking either: a point aim reads
+  `"zero"`, `"current"`, `{panDeg, tiltDeg}` or the list. A `tiltSide` with no solution on its side is
+  its own skip (`AimSolution.NotOnSide`). `near: "current"` reads the head as a jog does, Local first;
+  `aim_fixtures` reads Local on both its passes so its dry pass and its write choose alike. A point
+  aim answers its written degrees to a hundredth (a jog keeps a tenth) and `solutions` on every call;
+  the tool prints `solutions` on dryRun only. A whole `pos:` lands its old rounded coarse byte with
+  fine 0 on every head, a restricted-range one included, clamped at 127 as before; only a fraction
+  takes the 16-bit split and the scale's fractional top, 127.996. In the cook P3 holds wherever
+  neither layer has a fine row on the axis, and at amount 1.0 under every blend mode; a partial amount
+  with a fine row below or incoming lerps the 16-bit value and floors where the old cook truncated
+  each byte's lerp, so its coarse byte moves by at most one step (10/0 below, 11/255 incoming at 0.9:
+  coarse 11, where it wrote 10), and the test holds it to that (`StoredPositionEquivalenceTest`).
 
 ### Session 4 — The head in an FX, aiming, and Stage Path
 

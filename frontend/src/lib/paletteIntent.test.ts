@@ -38,9 +38,16 @@ describe('paletteIntent', () => {
     [{ kind: 'switch', on: false }, 'off'],
   ]
 
-  it('takes a centre position as whole steps on the scale, both ways, as Kotlin does', () => {
-    expect(parsePaletteIntent(' POS: 12.6 , -400 ')).toEqual({ kind: 'position', pan: 13, tilt: -128, unit: 'centre' })
-    expect(serializePaletteIntent({ kind: 'position', pan: 300, tilt: -2.4, unit: 'centre' })).toBe('pos:127,-2')
+  it('keeps a centre position to three places on the scale, both ways, as Kotlin does', () => {
+    expect(parsePaletteIntent(' POS: 12.6 , -400 ')).toEqual({ kind: 'position', pan: 12.6, tilt: -128, unit: 'centre' })
+    expect(parsePaletteIntent('pos:12.2500,-3.0039')).toEqual({ kind: 'position', pan: 12.25, tilt: -3.004, unit: 'centre' })
+    expect(serializePaletteIntent({ kind: 'position', pan: 300, tilt: -2.4, unit: 'centre' })).toBe('pos:127.996,-2.4')
+    expect(serializePaletteIntent({ kind: 'position', pan: 1 / 256, tilt: -0.0001, unit: 'centre' })).toBe('pos:0.004,0')
+    expect(serializePaletteIntent({ kind: 'position', pan: -2.9375, tilt: 1.0005, unit: 'centre' })).toBe('pos:-2.938,1.001')
+  })
+
+  it('shows a decimal centre position as the whole step it rounds to', () => {
+    expect(describePaletteIntent('pos:12.25,-3.6')).toBe('+12 / -4')
   })
 
   it('reads a per-fixture degree row through its own head where the axes are given', () => {

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { runningOrder } from '@/lib/runningOrder'
 import { useStableCallback } from '@/hooks/useStableCallback'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
-import { Loader2, Trash2 } from 'lucide-react'
+import { Loader2, Trash2, X } from 'lucide-react'
+import { toast } from 'sonner'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import {
@@ -35,7 +36,15 @@ import { usePatchProjectCueMutation } from '../store/cues'
 import { usePatchCueStackEntryMutation } from '../store/cueStacks'
 import { useNarrowContainer } from '../hooks/useContainerBand'
 import { useShowBarProps } from '../hooks/useShowBarProps'
-import { useProjectPromptBookQuery } from '../store/promptBooks'
+import {
+  useAddBookmarkMarkerMutation,
+  useAddBookmarkMarkersMutation,
+  useCreateBookmarkMutation,
+  useDeleteBookmarkMutation,
+  useProjectPromptBookQuery,
+  useReplaceBookmarksMutation,
+  useUpdateBookmarkMutation,
+} from '../store/promptBooks'
 import { scriptDocUrl, type NoteTone } from '../api/promptBooksApi'
 import { cn } from '@/lib/utils'
 import { computeWarnings, type DesyncWarning, type FlatCue } from '../lib/promptBook/desync'
@@ -48,7 +57,22 @@ import { useBookAnchors } from '../lib/promptBook/useBookAnchors'
 import { useAnnotationEditor } from '../lib/promptBook/useAnnotationEditor'
 import { useScriptDocument } from '../lib/promptBook/useScriptDocument'
 import { useHeldFollow } from '../lib/promptBook/useHeldFollow'
-import { ScriptViewer, type ScriptViewerHandle } from '../components/promptbook/ScriptViewer'
+import { MARK_TOP_PX, ScriptViewer, type BookPlace, type ScriptViewerHandle } from '../components/promptbook/ScriptViewer'
+import { BookmarkContents, cueRange } from '../components/promptbook/BookmarkContents'
+import { BookmarkSheet, type BookmarkFields, type BookmarkSheetTarget } from '../components/promptbook/BookmarkSheet'
+import {
+  bookmarkText,
+  bookmarksInOrder,
+  contentsRows,
+  guessBookmarkKind,
+  outlineBookmarks,
+  titleFromSelection,
+  withBookmarkHeadings,
+  type Place,
+} from '../lib/promptBook/bookmarks'
+import { createPlaceStore, createViewportStore } from '../lib/promptBook/placeStore'
+import { ScriptStrip, type StripCue } from '../components/promptbook/ScriptStrip'
+import { useCommandDoor } from '../components/programmer/commandDoors'
 import { CueAnchorPickerSheet } from '../components/promptbook/CueAnchorPickerSheet'
 import { ShowHeader } from '../components/ShowHeader'
 import { ImmersiveEscape } from '@/components/ImmersiveEscape'
@@ -69,11 +93,33 @@ import { useScriptFind, type OtherHit } from '../lib/promptBook/useScriptFind'
 import { useBookJumps, type JumpOptions } from '../lib/promptBook/useBookJumps'
 import { FindField } from '../components/promptbook/FindField'
 import { PageField } from '../components/promptbook/PageField'
-import type { AnnotationDto, Region } from '../api/promptBooksApi'
+import type { AnnotationDto, BookmarkDto, Region } from '../api/promptBooksApi'
 import { CurrentProjectRedirect } from '../components/CurrentProjectRedirect'
 import { useCueNumberPlacement } from '@/components/cues/CueNumberPlacement'
 
 const NO_ANNOTATIONS: AnnotationDto[] = []
+const NO_BOOKMARKS: BookmarkDto[] = []
+/** How long the book must sit still after a step's scroll before the next step measures the viewport again. */
+const STEP_SETTLE_MS = 200
+
+/** Where a book's one offer of its PDF's outline is remembered as declined or taken, per script. */
+const outlineOfferKey = (scriptHash: string) => `promptBook.outlineOffered.${scriptHash}`
+
+function outlineOffered(scriptHash: string): boolean {
+  try {
+    return window.localStorage.getItem(outlineOfferKey(scriptHash)) != null
+  } catch {
+    return false
+  }
+}
+
+function markOutlineOffered(scriptHash: string) {
+  try {
+    window.localStorage.setItem(outlineOfferKey(scriptHash), '1')
+  } catch {
+    // Storage refused (a private window): the offer comes back next time, which is harmless.
+  }
+}
 
 export function PromptBookRedirect() {
   return <CurrentProjectRedirect to="prompt-book" />
@@ -340,6 +386,68 @@ export function PromptBookViewerPage() {
     (page: number) => jump(page, () => viewerRef.current?.scrollToPage(page)),
     [jump],
   )
+  /** A bookmark's place, left just below the viewport's top where the breadcrumb reads it. */
+  const goToPlace = useCallback(
+    ({ page, y }: BookPlace) => jump(page, () => viewerRef.current?.scrollToPlace({ page, y }, MARK_TOP_PX)),
+    [jump],
+  )
+
+  // ── Bookmarks (D3, D5) ──
+  const bookmarks = useMemo(() => bookmarksInOrder(book?.bookmarks ?? NO_BOOKMARKS), [book?.bookmarks])
+  const contents = useMemo(() => contentsRows(bookmarks, anchors), [bookmarks, anchors])
+  // The breadcrumb's place: written by the viewer as it scrolls, read by the breadcrumb alone.
+  const [places] = useState(createPlaceStore)
+  // The viewport, for the strip alone, the same way.
+  const [viewport] = useState(createViewportStore)
+  // The mark a key last stepped to, while the scroll to it is still moving: the next step goes on from there.
+  const stepTargetRef = useRef<Place | null>(null)
+  const stepSettleRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const settleStepSoon = useCallback(() => {
+    if (stepTargetRef.current == null) return
+    if (stepSettleRef.current != null) clearTimeout(stepSettleRef.current)
+    stepSettleRef.current = setTimeout(() => {
+      stepSettleRef.current = null
+      stepTargetRef.current = null
+    }, STEP_SETTLE_MS)
+  }, [])
+  useEffect(
+    () => () => {
+      if (stepSettleRef.current != null) clearTimeout(stepSettleRef.current)
+    },
+    [],
+  )
+  const reportViewport = useCallback(
+    (top: BookPlace, bottom: BookPlace) => {
+      viewport.set(top, bottom)
+      settleStepSoon()
+    },
+    [viewport, settleStepSoon],
+  )
+
+  // ── The rail's headings and the strip (D4, D9) ──
+  // A cue sits under the heading its anchor falls in; an unanchored one where the book places it by its neighbour.
+  const bookRailRows = useMemo(
+    () =>
+      withBookmarkHeadings(
+        railRows,
+        bookmarks,
+        (entryId) => {
+          const region = resolveScrollRegion(entryId)
+          return region ? scriptPosition(region) : null
+        },
+        (entryId) => anchorByEntry.has(entryId),
+      ),
+    [railRows, bookmarks, resolveScrollRegion, anchorByEntry],
+  )
+  const stripCues: StripCue[] = useMemo(
+    () => anchors.map((a) => ({ entryId: a.entryId, place: scriptPosition(a.region) })),
+    [anchors],
+  )
+  const seekStrip = useCallback(
+    (place: Place, phase: 'start' | 'move') =>
+      jump(place.page, () => viewerRef.current?.centreOnPlace(place, true), { dragging: phase === 'move' }),
+    [jump],
+  )
 
   // ── Find (D2, D8) ──
   const find = useScriptFind({
@@ -349,6 +457,7 @@ export function PromptBookViewerPage() {
     cueOrder,
     cueNotesByCue,
     annotations: book?.annotations ?? NO_ANNOTATIONS,
+    bookmarks,
   })
   const findInputRef = useRef<HTMLInputElement>(null)
   const pageInputRef = useRef<HTMLInputElement>(null)
@@ -381,15 +490,151 @@ export function PromptBookViewerPage() {
   const pickOtherHit = useCallback(
     (hit: OtherHit) => {
       if (hit.entryId != null) scrollForOperator(hit.entryId)
+      else if (hit.place) goToPlace(hit.place)
       else if (hit.region) jumpToRegion(hit.region)
     },
-    [scrollForOperator, jumpToRegion],
+    [scrollForOperator, jumpToRegion, goToPlace],
   )
+
+  // A bookmark's sheet, and the writes behind it. A new one is asked for by the selection toolbar's
+  // *Bookmark* (titled from the words, its kind guessed from them) or the Bookmark tool's click.
+  const [createBookmark] = useCreateBookmarkMutation()
+  const [updateBookmark] = useUpdateBookmarkMutation()
+  const [deleteBookmark] = useDeleteBookmarkMutation()
+  const [replaceBookmarks] = useReplaceBookmarksMutation()
+  const [bookmarkSheet, setBookmarkSheet] = useState<{ key: number; target: BookmarkSheetTarget } | null>(null)
+  const sheetSeqRef = useRef(0)
+  const openBookmarkSheet = (target: BookmarkSheetTarget) => setBookmarkSheet({ key: ++sheetSeqRef.current, target })
+  const requestBookmark = useStableCallback((place: BookPlace, text: string) => {
+    const title = titleFromSelection(text)
+    openBookmarkSheet({ mode: 'create', page: place.page, y: place.y, title, kind: guessBookmarkKind(title) })
+  })
+  const openBookmark = useStableCallback((bookmark: BookmarkDto) => openBookmarkSheet({ mode: 'edit', bookmark }))
+  const moveBookmark = useStableCallback((bookmark: BookmarkDto, y: number) => {
+    updateBookmark({ projectId: projectIdNum, bookmarkId: bookmark.id, ...bookmark, y })
+  })
+  const saveBookmark = (fields: BookmarkFields) => {
+    const target = bookmarkSheet?.target
+    if (target == null) return
+    if (target.mode === 'create') createBookmark({ projectId: projectIdNum, ...fields, page: target.page, y: target.y })
+    else {
+      const current = bookmarks.find((b) => b.id === target.bookmark.id) ?? target.bookmark
+      updateBookmark({ projectId: projectIdNum, bookmarkId: current.id, ...current, ...fields })
+    }
+    setBookmarkSheet(null)
+  }
+  const removeBookmark = () => {
+    const target = bookmarkSheet?.target
+    if (target?.mode === 'edit') deleteBookmark({ projectId: projectIdNum, bookmarkId: target.bookmark.id })
+    setBookmarkSheet(null)
+  }
+
+  // *Add as stack marker* (D4): a copy of the title in a stack, once; the desk says where.
+  const [addBookmarkMarker] = useAddBookmarkMarkerMutation()
+  const [addBookmarkMarkers] = useAddBookmarkMarkersMutation()
+  const addMarker = () => {
+    const target = bookmarkSheet?.target
+    if (target?.mode !== 'edit') return
+    addBookmarkMarker({ projectId: projectIdNum, bookmarkId: target.bookmark.id })
+      .unwrap()
+      .then((marker) => {
+        const cue = labelByEntry.get(marker.beforeEntryId) ?? 'its first cue'
+        if (marker.added) toast.success(`Marker “${marker.title}” added to ${marker.stackName}, before ${cue}`)
+        else toast.info(`“${marker.title}” is already a marker before ${cue} in ${marker.stackName}`)
+      })
+      .catch(() => {
+        // Reported by errorToastMiddleware: 409 when no cue is anchored after the bookmark.
+      })
+  }
+  const addMarkers = (chosen: BookmarkDto[]) => {
+    addBookmarkMarkers({ projectId: projectIdNum, bookmarkIds: chosen.map((b) => b.id) })
+      .unwrap()
+      .then(({ markers, noCueAfter }) => {
+        const added = markers.filter((m) => m.added).length
+        const parts = [`${added} stack marker${added === 1 ? '' : 's'} added`]
+        if (markers.length > added) parts.push(`${markers.length - added} already there`)
+        if (noCueAfter.length > 0) parts.push(`${noCueAfter.length} with no cue after`)
+        if (added > 0) toast.success(parts.join(', '))
+        else toast.info(['No stack markers added', ...parts.slice(1)].join(', '))
+      })
+      .catch(() => {
+        // Reported by errorToastMiddleware.
+      })
+  }
+
+  // The PDF's own outline, offered once to a book with no bookmarks (§4).
+  const outlineRows = useMemo(() => outlineBookmarks(find.outline, book?.pageCount ?? 0), [find.outline, book?.pageCount])
+  const [outlineDeclined, setOutlineDeclined] = useState<string | null>(null)
+  const scriptHash = book?.scriptHash ?? null
+  const offerOutline =
+    canEdit &&
+    bookmarks.length === 0 &&
+    outlineRows.length > 0 &&
+    scriptHash != null &&
+    outlineDeclined !== scriptHash &&
+    !outlineOffered(scriptHash)
+  const dismissOutline = () => {
+    if (scriptHash == null) return
+    markOutlineOffered(scriptHash)
+    setOutlineDeclined(scriptHash)
+  }
+  const importOutline = () => {
+    dismissOutline()
+    replaceBookmarks({ projectId: projectIdNum, bookmarks: outlineRows, ifEmpty: true })
+  }
+
+  // ⌘K's *Go to bookmark…* (D5), Contents' list as a sub-page.
+  useCommandDoor('prompt-book', () => [
+    {
+      id: 'promptBook.goToBookmark',
+      group: 'prompt-book',
+      label: 'Go to bookmark…',
+      keywords: ['bookmark', 'contents', 'act', 'scene', 'number', 'prompt book'],
+      canAct: true,
+      page: () => ({
+        title: 'Go to bookmark',
+        footer: '↵ go',
+        empty: 'This prompt book has no bookmarks.',
+        sections: [
+          {
+            heading: 'Bookmarks',
+            items: contents.map(({ bookmark, entryIds }) => ({
+              id: `bookmark-${bookmark.id}`,
+              label: bookmarkText(bookmark),
+              hint: `${printedPageLabel(bookmark.page, book?.coverPages ?? 0)} · ${cueRange(entryIds, labelByEntry)}`,
+              press: () => goToPlace(bookmark),
+            })),
+          },
+        ],
+      }),
+    },
+  ])
+
+  /**
+   * `[` and `]`, `⌥↑` and `⌥↓` (§4 "Keys"): the previous or next bookmark or anchored cue. The next is
+   * the first below the reading place, and the previous the last above the viewport's top, so the
+   * mark just landed on, which sits between the two, is neither.
+   */
+  const stepMark = useStableCallback((marks: 'bookmark' | 'cue', direction: 1 | -1) => {
+    const candidates: Place[] =
+      marks === 'bookmark'
+        ? bookmarks.map((b) => ({ page: b.page, y: b.y }))
+        : stripCues.map((c) => c.place).sort((a, b) => a.page - b.page || a.y - b.y)
+    const after = (a: Place, b: Place) => a.page > b.page || (a.page === b.page && a.y > b.y)
+    const from = stepTargetRef.current ?? (direction > 0 ? places.get() : viewerRef.current?.currentPlace())
+    if (from == null) return
+    const target =
+      direction > 0 ? candidates.find((p) => after(p, from)) : [...candidates].reverse().find((p) => after(from, p))
+    if (target == null) return
+    goToPlace(target)
+    stepTargetRef.current = target
+    settleStepSoon()
+  }) as (marks: 'bookmark' | 'cue', direction: 1 | -1) => void
 
   /**
    * The view's own keys (§4 "Keys"): `⌘F` or `/` the find field, in place of the browser's find,
-   * which cannot see the pages not drawn; `G` the page field. Never while a field or a dialog has the
-   * keyboard, and none is a transport key.
+   * which cannot see the pages not drawn; `G` the page field; `[`, `]`, `⌥↑` and `⌥↓` through
+   * [stepMark]. Never while a field or a dialog has the keyboard, and none is a transport key.
    */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -404,9 +649,22 @@ export function PromptBookViewerPage() {
         findInputRef.current?.select()
         return
       }
-      if (e.metaKey || e.ctrlKey || e.altKey) return
+      // Ctrl with Alt is Windows' AltGr, which types `[` and `]` on many layouts, as Option does on a Mac's.
+      if (e.metaKey || (e.ctrlKey && !e.altKey)) return
       if (isEditableTarget(target)) return
       if (target?.closest?.('[contenteditable=""], [contenteditable="true"]')) return
+      if (e.key === '[' || e.key === ']') {
+        e.preventDefault()
+        stepMark('bookmark', e.key === ']' ? 1 : -1)
+        return
+      }
+      if (e.altKey) {
+        if (!e.ctrlKey && !e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+          e.preventDefault()
+          stepMark('cue', e.key === 'ArrowDown' ? 1 : -1)
+        }
+        return
+      }
       if (e.key === '/') {
         e.preventDefault()
         findInputRef.current?.focus()
@@ -418,7 +676,7 @@ export function PromptBookViewerPage() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [stepMark])
 
   // The `?cue=` link's own scroll, consumed once per id as above.
   const consumedLinkRef = useRef<number | null>(null)
@@ -636,7 +894,8 @@ export function PromptBookViewerPage() {
   const railStackName = activeStack?.name ?? cueOrder[0]?.stackName ?? null
   // Shared rail props — the same panel serves the desktop side rail and the drawer.
   const railProps = {
-    rows: railRows,
+    rows: bookRailRows,
+    onBookmarkClick: goToPlace,
     anchorByEntry,
     anchorHintByEntry,
     followByEntry,
@@ -740,6 +999,27 @@ export function PromptBookViewerPage() {
         onOpenCues={isNarrow ? () => setDrawerOpen((o) => !o) : undefined}
         navigation={
           <>
+            <BookmarkContents
+              ordered={bookmarks}
+              rows={contents}
+              labelByEntry={labelByEntry}
+              coverPages={book.coverPages}
+              places={places}
+              onGo={goToPlace}
+              outlineCount={outlineRows.length}
+              onImportOutline={canEdit && !locked ? importOutline : undefined}
+              onAddMarkers={canEdit && !locked ? addMarkers : undefined}
+            />
+            {offerOutline && !locked && (
+              <span className="inline-flex h-7 shrink-0 items-center rounded-md border border-violet-500/40 bg-violet-500/10 text-[11.5px]">
+                <button type="button" data-offer-outline onClick={importOutline} className="px-2.5 hover:underline">
+                  Import the PDF&rsquo;s outline
+                </button>
+                <button type="button" aria-label="Don't import the outline" onClick={dismissOutline} className="px-1.5 text-muted-foreground hover:text-foreground">
+                  <X className="size-3" />
+                </button>
+              </span>
+            )}
             <PageField
               inputRef={pageInputRef}
               page={topPage}
@@ -851,9 +1131,29 @@ export function PromptBookViewerPage() {
               findHits={find.hits}
               currentFindHit={find.current}
               onTopPageChange={handleTopPageChange}
+              onPlaceChange={places.set}
+              onViewportChange={reportViewport}
+              bookmarks={bookmarks}
+              onMoveBookmark={moveBookmark}
+              onOpenBookmark={openBookmark}
+              onBookmarkRequest={canEdit ? requestBookmark : undefined}
             />
           )}
         </div>
+
+        {/* Beside the script on every layout, the narrow one included, where the rail is a drawer. */}
+        {doc.loadState !== 'missing' && doc.loadState !== 'error' && book.pageCount > 0 && (
+          <ScriptStrip
+            pageCount={book.pageCount}
+            bookmarks={bookmarks}
+            cues={stripCues}
+            liveEntryId={isShowActive ? liveSequenceEntryId : null}
+            hits={find.hits}
+            annotations={book.annotations}
+            viewport={viewport}
+            onSeek={seekStrip}
+          />
+        )}
 
         {!isNarrow && <CueStackPanel {...railProps} />}
 
@@ -963,6 +1263,23 @@ export function PromptBookViewerPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <BookmarkSheet
+        key={bookmarkSheet?.key ?? 0}
+        target={bookmarkSheet?.target ?? null}
+        pageLabel={
+          bookmarkSheet == null
+            ? ''
+            : printedPageLabel(
+                bookmarkSheet.target.mode === 'edit' ? bookmarkSheet.target.bookmark.page : bookmarkSheet.target.page,
+                book.coverPages,
+              )
+        }
+        onSave={saveBookmark}
+        onDelete={removeBookmark}
+        onAddMarker={canEdit && !locked ? addMarker : undefined}
+        onClose={() => setBookmarkSheet(null)}
+      />
 
       <CueAnchorPickerSheet
         open={anchorPicker != null}

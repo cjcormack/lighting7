@@ -525,7 +525,10 @@ class Show(
                         val head = runCatching { fixtures.untypedGroupableFixture(fixtureKey) }.getOrNull()
                             ?: return@reresolveReferences current
                         val resolved = paletteReferences.resolve(head, attribute, paletteUuid)
-                        current.copy(resolved = resolved.value ?: current.resolved, unresolved = resolved.unresolved)
+                        val fineReferenced = PaletteReferences.fineReferenced(head, paletteUuid) {
+                            (programmerStore.get(fixtureKey, it)?.value as? ProgrammerValue.Reference)?.paletteUuid
+                        }
+                        current.copy(resolved = resolved.landed(fineReferenced) ?: current.resolved, unresolved = resolved.unresolved)
                     }
                 }
             }

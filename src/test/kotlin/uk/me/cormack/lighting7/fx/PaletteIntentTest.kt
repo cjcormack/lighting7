@@ -1,5 +1,6 @@
 package uk.me.cormack.lighting7.fx
 
+import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -89,14 +90,36 @@ class PaletteIntentTest {
     }
 
     @Test
-    fun `a position's two units parse apart, and a centre value is whole steps on the scale`() {
-        // Venue-visit plan P3: `deg:` is still read as degrees; `pos:` is centre-relative coarse DMX,
-        // rounded to a whole step and clamped to -128..127 on the way in, as `pct:` is to 0..100.
+    fun `a position's two units parse apart, and a centre value keeps three places on the scale`() {
+        // Venue-visit plan P3: `deg:` is still read as degrees; `pos:` is centre-relative DMX, clamped
+        // to -128..127.996 and kept to three places on the way in (moving-head-fx D8).
         assertEquals(PaletteIntent.Position(45.0, 12.5, PositionUnit.DEGREES), parsePaletteIntent("deg:45,12.5"))
         assertEquals(PaletteIntent.Position(-12.0, 30.0, PositionUnit.CENTRE), parsePaletteIntent("pos:-12,30"))
-        assertEquals(PaletteIntent.Position(13.0, -128.0), parsePaletteIntent(" POS: 12.6 , -400 "))
-        assertEquals("pos:127,-128", PaletteIntent.Position(300.0, -300.0).serialize())
-        assertEquals("pos:3,-2", PaletteIntent.Position(2.6, -2.4).serialize())
+        assertEquals(PaletteIntent.Position(12.6, -128.0), parsePaletteIntent(" POS: 12.6 , -400 "))
+        assertEquals(PaletteIntent.Position(12.25, -3.004), parsePaletteIntent("pos:12.2500,-3.0039"))
+        assertEquals("pos:127.996,-128", PaletteIntent.Position(300.0, -300.0).serialize())
+        assertEquals("pos:2.6,-2.4", PaletteIntent.Position(2.6, -2.4).serialize())
+        assertEquals("pos:12,0", PaletteIntent.Position(12.0, -0.0001).serialize())
+        assertEquals("pos:0.004,-127.5", PaletteIntent.Position(1 / 256.0, -127.5).serialize())
+    }
+
+    /** The `pos:` arm of [parsePaletteIntent] before decimals, frozen: what an older desk reads. */
+    private fun olderDeskPos(raw: String): Pair<Int, Int>? {
+        val axes = raw.trim().lowercase().removePrefix("pos:").split(",")
+        if (axes.size != 2) return null
+        val pan = axes[0].trim().toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
+        val tilt = axes[1].trim().toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
+        return pan.roundToInt().coerceIn(-128, 127) to tilt.roundToInt().coerceIn(-128, 127)
+    }
+
+    @Test
+    fun `a decimal pos is read by an older desk's parse to its rounded step`() {
+        // P1: what this desk writes, an older one parses and rounds to the coarse step nearest it.
+        for ((pan, tilt) in listOf(12.25 to -3.5, 1 / 256.0 to 127.996, -0.6 to 0.5, -127.5 to 300.0)) {
+            val written = PaletteIntent.Position(pan, tilt).serialize()
+            val exact = assertIs<PaletteIntent.Position>(parsePaletteIntent(written))
+            assertEquals(centreStep(exact.pan) to centreStep(exact.tilt), olderDeskPos(written), written)
+        }
     }
 
     @Test

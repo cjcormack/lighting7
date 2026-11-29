@@ -18,6 +18,7 @@ import uk.me.cormack.lighting7.fx.AttributeFamily
 import uk.me.cormack.lighting7.fx.PaletteIntent
 import uk.me.cormack.lighting7.fx.PaletteAttribute
 import uk.me.cormack.lighting7.fx.PaletteResolver
+import uk.me.cormack.lighting7.fx.PositionFine
 import uk.me.cormack.lighting7.fx.WhitePolicy
 import uk.me.cormack.lighting7.fx.parseFamilies
 import uk.me.cormack.lighting7.models.CueTargetDto
@@ -186,8 +187,14 @@ private suspend fun RoutingContext.handlePaletteFromProgrammer(state: State, pro
         // The programmer keys a row came from, which `asReference` points at the palette.
         val recordedKeys = LinkedHashSet<Pair<String, String>>()
 
+        val fines = positionFineEntries(entries) { fixtureKey, attribute ->
+            val head = runCatching { state.show.fixtures.untypedGroupableFixture(fixtureKey) }.getOrNull()
+            head != null && PositionFine.isFine(head, attribute)
+        }
+
         for (entry in entries) {
             val vocabulary = PaletteAttribute.ofOrNull(entry.attribute)
+            if (vocabulary == null && (entry.fixtureKey to entry.attribute) in fines) continue
             if (vocabulary == null) {
                 // A slotted role, or a property no template can hold. Reported rather than dropped:
                 // an operator who selected a gobo cell and pressed this needs to know why it is not
@@ -202,12 +209,15 @@ private suspend fun RoutingContext.handlePaletteFromProgrammer(state: State, pro
                 state.show.fixtures.untypedGroupableFixture(entry.fixtureKey)
             }.getOrNull()
             val recordedSeparately = emittersRecordedSeparately[entry.fixtureKey].orEmpty()
+            val sliders = fixture?.let { PositionFine.of(it) }
             val intent = intentFor(
                 vocabulary,
                 entry.value,
                 fixture,
                 whiteRecordedSeparately = PaletteAttribute.WHITE in recordedSeparately,
                 amberRecordedSeparately = PaletteAttribute.AMBER in recordedSeparately,
+                panFine = sliders?.panAttribute?.let { fines[entry.fixtureKey to it.name] },
+                tiltFine = sliders?.tiltAttribute?.let { fines[entry.fixtureKey to it.name] },
             )
             if (intent == null) {
                 skipped += PaletteSkipDto(
@@ -218,6 +228,7 @@ private suspend fun RoutingContext.handlePaletteFromProgrammer(state: State, pro
             }
             byAttribute.getOrPut(vocabulary.attribute) { LinkedHashMap() }[entry.fixtureKey] = intent
             recordedKeys += entry.fixtureKey to entry.attribute
+            if (vocabulary == PaletteAttribute.POSITION) recordedKeys += fines.keys.filter { it.first == entry.fixtureKey }
 
             // The colour inverse folds white and amber back into the hex, but **no policy has ever
             // driven UV** — so a UV busked through the colour picker had nowhere to go and was
@@ -313,6 +324,24 @@ private suspend fun RoutingContext.handlePaletteFromProgrammer(state: State, pro
 }
 
 /**
+ * A head's fine pan and tilt bytes, which its position row keeps as a fraction of a step (D8): each
+ * fine slider entry on a head that also records a position, keyed by (fixture, property). Collected
+ * before the position is read, since the entries come in no particular order.
+ */
+internal fun positionFineEntries(
+    entries: List<RecordEntry>,
+    isFine: (fixtureKey: String, attribute: String) -> Boolean,
+): Map<Pair<String, String>, UByte> {
+    val headsWithPosition = entries.filter { it.attribute == PaletteAttribute.POSITION.attribute }.mapTo(HashSet()) { it.fixtureKey }
+    return entries.mapNotNull { entry ->
+        val fine = (entry.value as? CueAssignmentResolver.AttributeValue.Slider)?.value
+        if (fine == null || entry.fixtureKey !in headsWithPosition || PaletteAttribute.ofOrNull(entry.attribute) != null) return@mapNotNull null
+        if (!isFine(entry.fixtureKey, entry.attribute)) return@mapNotNull null
+        (entry.fixtureKey to entry.attribute) to fine
+    }.toMap()
+}
+
+/**
  * Each programmer key in [recorded] (fixture, canonical attribute) made a reference to the palette
  * just recorded from it (D15): the store's own key, which a colour may hold under another spelling.
  */
@@ -342,6 +371,10 @@ private fun intentFor(
     whiteRecordedSeparately: Boolean = false,
     /** As [whiteRecordedSeparately], for amber. Tracked apart because `extra` folds only one byte. */
     amberRecordedSeparately: Boolean = false,
+    /** The head's fine pan byte in the same record, which a position keeps as a fraction of a step. */
+    panFine: UByte? = null,
+    /** As [panFine], for tilt. */
+    tiltFine: UByte? = null,
 ): PaletteIntent? = when (attribute) {
     PaletteAttribute.COLOUR -> {
         val colour = (value as? CueAssignmentResolver.AttributeValue.Colour)?.value ?: return null
@@ -390,7 +423,7 @@ private fun intentFor(
     // and, unlike the degrees it replaced, on a head whose travel carries no degree annotation.
     PaletteAttribute.POSITION -> {
         val position = (value as? CueAssignmentResolver.AttributeValue.Position) ?: return null
-        PaletteResolver.centreIntentOf(fixture ?: return null, position) ?: return null
+        PaletteResolver.centreIntentOf(fixture ?: return null, position, panFine, tiltFine) ?: return null
     }
 
     PaletteAttribute.PRISM -> {

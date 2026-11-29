@@ -55,7 +55,10 @@ import uk.me.cormack.lighting7.routes.SettingAttributeDescriptor
 import uk.me.cormack.lighting7.routes.WhiteMixAttributeDescriptor
 import uk.me.cormack.lighting7.routes.SliderAttributeDescriptor
 import uk.me.cormack.lighting7.models.*
+import uk.me.cormack.lighting7.promptbook.BookmarkMarkers
+import uk.me.cormack.lighting7.promptbook.BookmarkSections
 import uk.me.cormack.lighting7.promptbook.ScriptTextMatcher
+import uk.me.cormack.lighting7.routes.mark
 import uk.me.cormack.lighting7.promptbook.ScriptTextState
 import uk.me.cormack.lighting7.routes.CUE_NUMBER_RULE
 import uk.me.cormack.lighting7.routes.canonicalCueNumber
@@ -1579,6 +1582,39 @@ class SetupTools(
                         }
                     }
                 }
+                putJsonArray("bookmarks") {
+                    val bookmarks = book.bookmarks.toList()
+                    val marks = bookmarks.map { it.mark() }
+                    val ends = BookmarkSections.ends(marks)
+                    val byId = bookmarks.associateBy { it.id.value }
+                    // A cue entry's place is its anchor's earliest rect, as the book orders them; a follower's anchor is inactive.
+                    val placed = anchors.mapNotNull { a ->
+                        if (a.entryId in heads) return@mapNotNull null
+                        val entry = entries[a.entryId]?.takeIf { it.cueId != null } ?: return@mapNotNull null
+                        a.region.minWithOrNull(compareBy({ it.page }, { it.y }))?.let { entry to it }
+                    }.sortedWith(compareBy({ it.second.page }, { it.second.y }))
+                    BookmarkSections.ordered(marks).forEach { mark ->
+                        val b = byId.getValue(mark.id)
+                        addJsonObject {
+                            put("id", mark.id)
+                            put("kind", b.kind)
+                            put("title", b.title)
+                            b.label?.let { put("label", it) }
+                            put("pdfPage", b.page + 1)
+                            put("y", b.y)
+                            putJsonArray("entries") {
+                                placed.filter { (_, r) -> BookmarkSections.inside(mark, ends[mark.id], r.page, r.y) }.forEach { (entry, _) ->
+                                    addJsonObject {
+                                        put("entryId", entry.id.value)
+                                        entry.cueNumber?.let { put("cueNumber", it) }
+                                        put("cueName", entry.displayName)
+                                        stackNames[entry.stackId]?.let { put("stack", it) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 val anchored = anchors.map { it.entryId }.toSet()
                 put("unanchoredCueCount", entries.values.count { !it.isMarker && it.id.value !in anchored && it.id.value !in heads })
             }
@@ -1650,8 +1686,10 @@ class SetupTools(
     private fun searchPromptBook(input: JsonObject, target: ToolProject): ToolExecutionResult {
         val query = input.string("query")?.trim().orEmpty()
         if (ScriptTextMatcher.fold(query).isEmpty()) return failure("query must be words to find")
-        val book = transaction(state.database) {
-            DaoPromptBook.find { DaoPromptBooks.project eq target.project.id }.firstOrNull()?.ref()
+        val (book, bookmarks) = transaction(state.database) {
+            DaoPromptBook.find { DaoPromptBooks.project eq target.project.id }.firstOrNull()?.let { b ->
+                b.ref() to b.bookmarks.map { it.mark() to it }.associate { (mark, dao) -> mark to Triple(dao.kind, dao.title, dao.label) }
+            }
         } ?: return failure(noPromptBookMessage())
         val pdfPage = input.int("pdfPage")
         if (input["pdfPage"] != null && input["pdfPage"] !is JsonNull && (pdfPage == null || pdfPage !in 1..book.pageCount)) {
@@ -1689,6 +1727,17 @@ class SetupTools(
                                 put("y", r.y)
                                 put("width", r.w)
                                 put("height", r.h)
+                            }
+                            putJsonArray("under") {
+                                BookmarkSections.under(bookmarks.keys, hit.page, rects.first().y).forEach { mark ->
+                                    val (kind, title, label) = bookmarks.getValue(mark)
+                                    addJsonObject {
+                                        put("bookmarkId", mark.id)
+                                        put("kind", kind)
+                                        put("title", title)
+                                        label?.let { put("label", it) }
+                                    }
+                                }
                             }
                             putJsonArray("lines") {
                                 hit.spans.zip(rects).forEach { (span, r) ->
@@ -2081,7 +2130,8 @@ class SetupTools(
             DaoPromptBook.find { DaoPromptBooks.project eq project.id }.firstOrNull()?.ref()
         } ?: return failure(noPromptBookMessage())
         // The anchors are read inside a transaction: a quote's text is read before it.
-        val scriptText = if (ScriptPlaces.anyQuoted(input["anchors"]) || ScriptPlaces.anyQuoted(input["notes"])) {
+        val quoted = listOf("anchors", "notes", "bookmarks").any { ScriptPlaces.anyQuoted(input[it]) }
+        val scriptText = if (quoted) {
             state.scriptText.state(book.projectUuid, book.scriptHash, book.pageCount)
         } else null
         val places = if (scriptText != null) ScriptPlaces(book.pageCount) { scriptText } else placesOf(book)
@@ -2123,12 +2173,37 @@ class SetupTools(
             if (problems.size > before || place == null) null
             else Triple(kind, tone, text.takeIf { kind != PromptBookAnnotationKind.STRIKETHROUGH.name }) to place
         }
-        if (coverPages == null && anchors.isEmpty() && notes.isEmpty() && problems.isEmpty()) {
-            problems += "nothing to change: send coverPages, anchors or notes"
+        fun planBookmarks(found: MutableList<String>) = BookmarkMarkup.plan(
+            input,
+            DaoPromptBookBookmark.find { DaoPromptBookBookmarks.promptBook eq book.id }.map {
+                BookmarkMarkup.Existing(it.id.value, it.kind, it.title, it.label, it.page, it.y)
+            },
+            book.pageCount,
+            found,
+        ) { at, where -> places.parse(at, where, found, allowLine = true)?.first()?.let { it.page to it.y } }
+        transaction(state.database) { planBookmarks(problems) }
+        val markers = input["markers"]?.takeUnless { it is JsonNull }?.let { element ->
+            (element as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull ?: run {
+                problems += "markers must be true or false"
+                false
+            }
+        } ?: false
+        if (coverPages == null && anchors.isEmpty() && notes.isEmpty() && !BookmarkMarkup.asked(input) && !markers && problems.isEmpty()) {
+            problems += "nothing to change: send coverPages, anchors, notes, bookmarks, removeBookmarks or markers"
         }
         if (problems.isNotEmpty()) return rejected(problems)
 
+        val writtenBookmarks = mutableListOf<DaoPromptBookBookmark>()
+        val bookmarkProblems = mutableListOf<String>()
+        var bookmarkPlan = BookmarkMarkup.Plan(emptyList(), emptyList())
+        var placedMarkers: BookmarkMarkers.Result? = null
         val inactiveAnchors = transaction(state.database) {
+            writtenBookmarks.clear()
+            bookmarkProblems.clear()
+            placedMarkers = null
+            // Planned again against the rows this transaction writes, so a bookmark changed since is never written back.
+            bookmarkPlan = planBookmarks(bookmarkProblems)
+            if (bookmarkProblems.isNotEmpty()) return@transaction null
             val dao = DaoPromptBook.findById(book.id)!!
             coverPages?.let { dao.coverPages = it }
             for ((entryId, place) in anchors) {
@@ -2152,18 +2227,90 @@ class SetupTools(
                     region = place
                 }
             }
+            for (gone in bookmarkPlan.removals) DaoPromptBookBookmark.findById(gone.id)?.delete()
+            for (write in bookmarkPlan.writes) {
+                val bookmark = write.id?.let { DaoPromptBookBookmark[it] } ?: DaoPromptBookBookmark.new { promptBook = dao }
+                bookmark.kind = write.kind
+                bookmark.title = write.title
+                bookmark.label = write.label
+                bookmark.page = write.page
+                bookmark.y = write.y
+                writtenBookmarks += bookmark
+            }
+            if (markers) {
+                val marked = writtenBookmarks.toList().ifEmpty { dao.bookmarks.toList() }
+                placedMarkers = BookmarkMarkers.place(dao, marked, stackId = null)
+            }
             val heads = followHeads(project.cueStacks.map { entriesOf(it) })
             anchors.count { (entryId, _) -> entryId in heads }
-        }
+        } ?: return rejected(bookmarkProblems)
         state.show.fixtures.promptBookChanged()
+        val markerOutcomes = placedMarkers?.let { placed ->
+            if (placed.positions.isNotEmpty()) {
+                state.show.cueStackManager.holds.restampEntries(placed.positions)
+                state.show.fixtures.cueStackListChanged()
+            }
+            placed.outcomes
+        }
+        val markersPlaced = markerOutcomes.orEmpty().filterIsInstance<BookmarkMarkers.Placed>()
+        val markersMissed = markerOutcomes.orEmpty().filterIsInstance<BookmarkMarkers.NoCueAfter>()
         return success(
             "Prompt book updated: ${anchors.size} entr${if (anchors.size == 1) "y" else "ies"} anchored, ${notes.size} note(s) added" +
-                (coverPages?.let { ", $it cover page(s)" } ?: "") + inactiveAnchorsNote(inactiveAnchors),
+                (if (BookmarkMarkup.asked(input)) {
+                    ", ${bookmarkPlan.writes.count { it.id == null }} bookmark(s) added, ${bookmarkPlan.writes.count { it.id != null }} updated, " +
+                        "${bookmarkPlan.removals.size} removed"
+                } else "") +
+                (coverPages?.let { ", $it cover page(s)" } ?: "") + inactiveAnchorsNote(inactiveAnchors) +
+                (if (markerOutcomes != null) markersNote(markersPlaced, markersMissed) else ""),
             buildJsonObject {
                 put("anchored", anchors.size)
                 put("inactiveAnchors", inactiveAnchors)
                 put("notesAdded", notes.size)
                 coverPages?.let { put("coverPages", it) }
+                if (markerOutcomes != null) {
+                    putJsonArray("markers") {
+                        markersPlaced.forEach { m ->
+                            addJsonObject {
+                                put("bookmarkId", m.bookmarkId)
+                                put("title", m.title)
+                                put("action", if (m.added) "added" else "already there")
+                                put("stackId", m.stackId)
+                                put("stack", m.stackName)
+                                put("markerEntryId", m.markerEntryId)
+                                put("beforeEntryId", m.beforeEntryId)
+                            }
+                        }
+                    }
+                    putJsonArray("markersSkipped") {
+                        markersMissed.forEach { m ->
+                            addJsonObject {
+                                put("bookmarkId", m.bookmarkId)
+                                put("title", m.title)
+                                put("reason", "no cue is anchored after it")
+                            }
+                        }
+                    }
+                }
+                if (BookmarkMarkup.asked(input)) {
+                    put("bookmarksAdded", bookmarkPlan.writes.count { it.id == null })
+                    put("bookmarksUpdated", bookmarkPlan.writes.count { it.id != null })
+                    putJsonArray("bookmarksRemoved") {
+                        bookmarkPlan.removals.forEach { addJsonObject { put("id", it.id); put("kind", it.kind); put("title", it.title) } }
+                    }
+                    putJsonArray("bookmarks") {
+                        writtenBookmarks.zip(bookmarkPlan.writes).forEach { (b, w) ->
+                            addJsonObject {
+                                put("id", b.id.value)
+                                put("kind", w.kind)
+                                put("title", w.title)
+                                w.label?.let { put("label", it) }
+                                put("pdfPage", w.page + 1)
+                                put("y", w.y)
+                                put("action", if (w.id == null) "added" else "updated")
+                            }
+                        }
+                    }
+                }
             },
         )
     }
@@ -2174,6 +2321,18 @@ class SetupTools(
      */
     private fun anchorEntry(row: JsonObject, project: DaoProject, where: String, problem: (String) -> Unit): Int? {
         return findProjectEntry(project, row, where, problem)?.id?.value
+    }
+
+    /** The summary's words for a `markers` run: what was added, what was already there by name, and what had no cue. */
+    private fun markersNote(placed: List<BookmarkMarkers.Placed>, missed: List<BookmarkMarkers.NoCueAfter>): String {
+        val added = placed.filter { it.added }
+        val there = placed.filter { !it.added }
+        val parts = buildList {
+            add("${added.size} stack marker(s) added")
+            if (there.isNotEmpty()) add("already there: " + there.joinToString { "“${it.title}” in ${it.stackName}" })
+            if (missed.isNotEmpty()) add("no cue anchored after: " + missed.joinToString { "“${it.title}”" })
+        }
+        return "; " + parts.joinToString("; ")
     }
 
     private fun inactiveAnchorsNote(count: Int): String =

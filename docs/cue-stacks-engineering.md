@@ -100,7 +100,10 @@ the number on the lower uuid and make the other auto, and the sync result names 
 
 - **CUE** — places one cue. Participates in advance, go-to and standby.
 - **MARKER** — an inert, labelled section divider with no cue behind it (cue model plan D12): made,
-  renamed and removed through `/{stackId}/markers`, never through `/cues`. Invisible to `advance`;
+  renamed and removed through `/{stackId}/markers`, never through `/cues`. A Prompt Book bookmark's
+  *Add as stack marker* (`POST …/prompt-book/bookmarks/{id}/marker`, `…/bookmarks/markers`, and
+  `mark_up_prompt_book`'s `markers`) also adds one, before the first cue anchored after the bookmark
+  (`docs/prompt-book-engineering.md` §"Bookmarks and stack markers"). Invisible to `advance`;
   `go-to` and `standby` naming one are HTTP 400. Not moved by `sort-by-cue-number`. A row's kind
   reaches the wire as `cueType` (`STANDARD` | `MARKER`), the REST vocabulary — the v32 archive says
   `kind` on the entry record, and only a pre-v32 archive's cue file says `cueType`.
@@ -1034,7 +1037,7 @@ one cell per cue showing the state that cue lands the target in.
 
 **The stored list** is `cue_stack_rig_columns` (`models/cueStackRigColumns.kt`): `uuid`, the stack,
 exactly one of a patch or a group, `show_heads`, `sort_order`. It is portable, embedded in the stack's
-record as `rigColumns` (`docs/sync-engineering.md` §"Version 58"), so History and an import keep each
+record as `rigColumns` (`docs/sync-engineering.md` §"Version 59"), so History and an import keep each
 column's uuid. `GET/PUT …/timeline/rig-columns` read and write the whole list, in order, on any project,
 either role: a column the request names by an `id` it holds is kept, one with none is new and its id
 minted and answered, one left out goes. Targets are a fixture's key or a group's name, resolved through

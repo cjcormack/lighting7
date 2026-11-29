@@ -15,9 +15,11 @@ import uk.me.cormack.lighting7.fixture.media.colourOf
 import uk.me.cormack.lighting7.fixture.trait.WithAmber
 import uk.me.cormack.lighting7.fixture.trait.WithPosition
 import uk.me.cormack.lighting7.fixture.trait.WithWhite
+import uk.me.cormack.lighting7.fixture.attribute.Slider
 import java.awt.Color
 import kotlin.math.abs
 import kotlin.math.cbrt
+import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -86,8 +88,34 @@ object PaletteResolver {
         val value: CueAssignmentResolver.AttributeValue?,
         val attribute: String,
         val note: Note,
+        /**
+         * A centre-relative position on a head with fine pan or tilt: the position to the nearest fine
+         * step (D8). [value] keeps the coarse bytes rounded, for a writer that writes no fine; a writer
+         * that writes [Fine.fines] writes [Fine.position] with them.
+         */
+        val fine: Fine? = null,
     ) {
         val isSupported: Boolean get() = value != null
+
+        /** [value], with [fine]'s writes where there are any: the `(property, value)` pairs to land. */
+        fun writes(): List<Pair<String, CueAssignmentResolver.AttributeValue>> {
+            val landed = value ?: return emptyList()
+            val f = fine ?: return listOf(attribute to landed)
+            return listOf(attribute to f.position) + f.fines
+        }
+    }
+
+    /**
+     * A position as a head with fine channels takes it: [position]'s coarse bytes split from the 16-bit
+     * value on each axis that has a fine channel, and that axis's fine byte by property name in [fines].
+     */
+    data class Fine(
+        val position: CueAssignmentResolver.AttributeValue.Position,
+        val fines: List<Pair<String, CueAssignmentResolver.AttributeValue.Slider>>,
+    ) {
+        /** The fine byte for [attribute], or null when it is neither fine property. */
+        fun fineFor(attribute: String): CueAssignmentResolver.AttributeValue.Slider? =
+            fines.firstOrNull { it.first == attribute }?.second
     }
 
     /**
@@ -465,8 +493,9 @@ object PaletteResolver {
      * mover. **Degrees** (`deg:`, stored before D3): through this head's own annotated range, as it
      * always resolved. A head with no `degMin`/`degMax` on its pan or tilt reports
      * [Note.Unsupported] for a degree intent rather than guessing a range — a silent mid-range
-     * default would aim a light somewhere nobody asked for. Only the coarse channels are written:
-     * the fine channel is not part of either scale.
+     * default would aim a light somewhere nobody asked for. A centre-relative value's fraction of a
+     * step lands on the head's fine channels where it has them ([Resolution.fine]); a degree intent
+     * writes coarse only, as it always did.
      */
     private fun resolvePosition(
         fixture: GroupableFixture,
@@ -506,59 +535,99 @@ object PaletteResolver {
             panDmx.clampedTo?.let { add("pan ${formatAxis(it, intent.unit)}") }
             tiltDmx.clampedTo?.let { add("tilt ${formatAxis(it, intent.unit)}") }
         }
+        val fine = if (intent.unit == PositionUnit.CENTRE) centreFine(fixture, panDmx, tiltDmx) else null
         return Resolution(
             CueAssignmentResolver.AttributeValue.Position(panDmx.value, tiltDmx.value),
             // "position" is the synthetic pan/tilt pair every other path already special-cases;
             // resolving it to one of the two axis names would break that.
             "position",
             if (clamps.isEmpty()) Note.Exact else Note.Clamped(clamps.joinToString(" · ")),
+            fine,
         )
     }
 
-    private data class AxisValue(val value: UByte, val clampedTo: Double?)
+    /** [exact] is the DMX value before rounding, in coarse steps, for [centreFine]. */
+    private data class AxisValue(val value: UByte, val clampedTo: Double?, val exact: Double = value.toDouble())
 
     /**
-     * The inverse of a centre-relative resolution: a head's coarse pan/tilt as the `pos:` intent
-     * that lands back on exactly those bytes — what Record into a palette and aim's
-     * `saveAsPalette` store (every new position write is centre-relative, P3). Null on a head
-     * whose pan or tilt is not a DMX slider, where a centre has nothing to be relative to.
+     * The 16-bit split of a centre-relative position on [fixture]'s fine channels, or null on a head
+     * with none. An axis with no fine channel keeps its rounded coarse byte.
+     */
+    private fun centreFine(fixture: GroupableFixture, pan: AxisValue, tilt: AxisValue): Fine? {
+        val sliders = PositionFine.of(fixture)
+        if (sliders.pan == null && sliders.tilt == null) return null
+        val fines = ArrayList<Pair<String, CueAssignmentResolver.AttributeValue.Slider>>(2)
+        fun axis(value: AxisValue, coarse: Slider?, attribute: Fixture.Attribute?, fine: Slider?): UByte {
+            if (fine == null || attribute == null) return value.value
+            val coarseSlider = coarse as? DmxSlider
+            val min = coarseSlider?.min?.toInt() ?: 0
+            val max = coarseSlider?.max?.toInt() ?: 255
+            val sixteen = (value.exact * 256).roundToInt().coerceIn(min * 256, max * 256 + 255)
+            val fineSlider = fine as? DmxSlider
+            val fineByte = (sixteen % 256).coerceIn(fineSlider?.min?.toInt() ?: 0, fineSlider?.max?.toInt() ?: 255)
+            fines += attribute.name to CueAssignmentResolver.AttributeValue.Slider(fineByte.toUByte())
+            return (sixteen / 256).toUByte()
+        }
+        val positioned = fixture as WithPosition
+        val panByte = axis(pan, positioned.pan, sliders.panAttribute, sliders.pan)
+        val tiltByte = axis(tilt, positioned.tilt, sliders.tiltAttribute, sliders.tilt)
+        return Fine(CueAssignmentResolver.AttributeValue.Position(panByte, tiltByte), fines)
+    }
+
+    /**
+     * The inverse of a centre-relative resolution: a head's pan/tilt as the `pos:` intent that lands
+     * back on exactly those bytes — what Record into a palette and aim's `saveAsPalette` store (every
+     * new position write is centre-relative, P3). An axis given its fine byte ([panFine], [tiltFine])
+     * keeps it as a fraction of a step, to three places (D8); one without is whole steps. Null on a
+     * head whose pan or tilt is not a DMX slider, where a centre has nothing to be relative to.
      */
     fun centreIntentOf(
         fixture: GroupableFixture,
         value: CueAssignmentResolver.AttributeValue.Position,
+        panFine: UByte? = null,
+        tiltFine: UByte? = null,
     ): PaletteIntent.Position? {
         if (fixture !is WithPosition) return null
         val panSlider = fixture.pan as? DmxSlider ?: return null
         val tiltSlider = fixture.tilt as? DmxSlider ?: return null
         return PaletteIntent.Position(
-            dmxToCentre(value.pan.toInt(), panSlider).toDouble(),
-            dmxToCentre(value.tilt.toInt(), tiltSlider).toDouble(),
+            dmxToCentre(value.pan.toInt(), panFine, panSlider),
+            dmxToCentre(value.tilt.toInt(), tiltFine, tiltSlider),
             PositionUnit.CENTRE,
         )
     }
 
-    /** [centreToDmx]'s inverse on one axis: exactly `dmx - 128` on a 0–255 slider. */
-    private fun dmxToCentre(dmx: Int, slider: DmxSlider): Int {
+    /** [centreToDmx]'s inverse on one axis: exactly `dmx - 128` (plus `fine / 256`) on a 0–255 slider. */
+    private fun dmxToCentre(dmx: Int, fine: UByte?, slider: DmxSlider): Double {
         val min = slider.min.toInt()
         val max = slider.max.toInt()
-        if (max <= min) return 0
-        val fraction = ((dmx - min).toDouble() / (max - min)).coerceIn(0.0, 1.0)
-        return centreStep(POSITION_CENTRE_MIN + fraction * (POSITION_CENTRE_MAX - POSITION_CENTRE_MIN))
+        if (max <= min) return 0.0
+        val span = (POSITION_CENTRE_MAX - POSITION_CENTRE_MIN).toDouble()
+        if (fine == null) {
+            val fraction = ((dmx - min).toDouble() / (max - min)).coerceIn(0.0, 1.0)
+            return centreStep(POSITION_CENTRE_MIN + fraction * span).toDouble()
+        }
+        val exact = dmx + fine.toInt() / 256.0
+        val fraction = ((exact - min) / (max - min)).coerceAtLeast(0.0)
+        return centreExact(POSITION_CENTRE_MIN + fraction * span)
     }
 
     /**
      * A centre-relative value to this axis's coarse byte: `-128` is the slider's min, `127` its
      * max, and 0 its centre — on a 0–255 slider exactly `128 + value`, one unit a DMX step. Every
      * pan and tilt in this rig is 0–255; a narrower slider takes the same fraction of its own range,
-     * which is what makes a generic palette the same fraction of travel on every head (D3).
+     * which is what makes a generic palette the same fraction of travel on every head (D3). A whole
+     * step lands on its rounded byte with fine 0 on every head, as before fine existed (P3).
      */
     private fun centreToDmx(value: Double, slider: DmxSlider): AxisValue {
-        val clamped = value.coerceIn(POSITION_CENTRE_MIN.toDouble(), POSITION_CENTRE_MAX.toDouble())
+        val whole = value == floor(value)
+        val clamped = value.coerceIn(POSITION_CENTRE_MIN.toDouble(), if (whole) POSITION_CENTRE_MAX.toDouble() else POSITION_CENTRE_TOP)
         val min = slider.min.toInt()
         val max = slider.max.toInt()
         val fraction = (clamped - POSITION_CENTRE_MIN) / (POSITION_CENTRE_MAX - POSITION_CENTRE_MIN)
-        val dmx = (min + fraction * (max - min)).roundToInt().coerceIn(min, max)
-        return AxisValue(dmx.toUByte(), clamped.takeIf { abs(it - value) > 0.05 })
+        val exact = min + fraction * (max - min)
+        val dmx = exact.roundToInt().coerceIn(min, max)
+        return AxisValue(dmx.toUByte(), clamped.takeIf { abs(it - value) > 0.05 }, if (whole) dmx.toDouble() else exact)
     }
 
     private fun degreesToDmx(

@@ -36,7 +36,7 @@ val ALL_TABLES: List<Table> = listOf(
     // After the stacks, groups and patches a Timeline rig column names.
     DaoCueStackRigColumns,
     DaoParkedChannels, DaoFxDefinitions,
-    DaoPromptBooks, DaoPromptBookAnchors, DaoPromptBookAnnotations,
+    DaoPromptBooks, DaoPromptBookAnchors, DaoPromptBookAnnotations, DaoPromptBookBookmarks,
     DaoControlSurfaceBindings,
     DaoSurfaceJobs,
     DaoProjectScalerStates,

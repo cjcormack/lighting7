@@ -2,10 +2,10 @@
  * Pan and tilt as the operator types and reads them: **centre-relative DMX** (venue-visit plan D3).
  *
  * `-128..127` on each axis, 0 at the centre of travel (DMX 128), one unit a coarse DMX step — so
- * DMX 1 reads -127, 255 reads +127 and 0 reads -128. The fine channel is not part of the scale: it
- * stays underneath, written by aim and raw channels, as it always was. Every surface that shows or
- * takes a position goes through here — the programmer's cells, the fixture sheet, cue values,
- * Spread, the FX editor and palettes — so one value reads one way everywhere.
+ * DMX 1 reads -127, 255 reads +127 and 0 reads -128; a palette's stored `pos:` may keep a fraction
+ * of a step (`centreExact`). Every surface that shows or takes a position goes through here — the
+ * programmer's cells, the fixture sheet, cue values, Spread, the FX editor and palettes — so one
+ * value reads one way everywhere.
  *
  * The literal on the wire is unchanged: a programmer entry, a cue row and a Look row still hold
  * `"pan,tilt"` bytes, and only the display moves. A palette's position intent is `pos:pan,tilt` in
@@ -31,6 +31,26 @@ export interface AxisRange {
 }
 
 const FULL: AxisRange = { min: 0, max: 255 }
+
+/** The scale's top with a fraction of a step: DMX 255 with its fine channel at 255, to three places. */
+export const CENTRE_TOP = 127.996
+
+/** The places a stored `pos:` keeps: 0.001 is finer than a fine step's 1/256. */
+export const CENTRE_PLACES = 3
+
+/**
+ * A stored centre value: clamped to the scale and rounded to [CENTRE_PLACES], a fraction of a step
+ * kept — what the desk lands on a head's fine channels (moving-head-fx D8). `fx/PaletteIntent.kt`'s
+ * `centreExact`.
+ */
+export function centreExact(value: number): number {
+  const clamped = Math.min(CENTRE_TOP, Math.max(CENTRE_MIN, value))
+  const scale = 10 ** CENTRE_PLACES
+  // Halves away from zero, as Kotlin's HALF_UP; `toPrecision` drops the binary error of `x * scale`.
+  const steps = Math.round(Number((Math.abs(clamped) * scale).toPrecision(12)))
+  // `|| 0` folds a rounded -0 into 0, as `clampCentre` does.
+  return (Math.sign(clamped) * steps) / scale || 0
+}
 
 /** A value clamped to the scale and rounded to a whole coarse step. */
 export function clampCentre(value: number): number {

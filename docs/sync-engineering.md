@@ -146,6 +146,8 @@ carries the PDF's SHA-256 (`scriptHash`), which is the script's identity (never
 the filename); the blob's filename *is* that hash. Anchor and annotation regions
 are validated on import against the book's `pageCount` (same invariant as the
 REST routes — see `checkPromptBookRegion`); an anchor's may be a line, one rect of `h` 0, from v57.
+From v58 the book's bookmarks travel as `promptBookBookmarks/{uuid}.json`, each checked on import by
+`checkPromptBookBookmark` (`docs/prompt-book-engineering.md` §"Bookmarks").
 
 The bytes live in a per-install content-addressed store
 (`<appDataDir>/prompt-scripts/{projectUuid}/{hash}.pdf`, `State.promptScriptPath`)
@@ -268,7 +270,7 @@ their embedded child arrays by `(sortOrder, uuid)` so the canonical output is de
 ## Format versioning
 
 `formatVersion.json` at repo root carries `{ formatVersion, minReader }`.
-Current writer emits `formatVersion = 58`, `minReader = 58`. Rules for future
+Current writer emits `formatVersion = 59`, `minReader = 59`. Rules for future
 phases:
 
 * New optional field → no version bump (`ignoreUnknownKeys = true`).
@@ -456,7 +458,7 @@ position); a tie survives only in a home written before, and in its copies and i
 such a tie in id order, but an export lists it by uuid, so a clone or an import of a tied home may
 play it the other way round.
 
-### Version 58 — Timeline rig columns
+### Version 59 — Timeline rig columns
 
 Timeline-rig plan §3.1 (D5, D9, P7): a stack's Timeline may carry **rig columns**, a fixture or group
 each, in the operator's order. They travel embedded in the stack's record as `CueStackJson.rigColumns`,
@@ -465,10 +467,19 @@ omitted at false); list order is the column order, so no `sortOrder` is written.
 keeps it the same column through History, an import and a clone, and its target is a uuid like every
 other reference, so a clone re-points it. A column whose patch or group the archive (or, for a show on a
 venue, the pinned version) lacks reads as absent, with a warning: a column is an enrichment, never a
-reason to refuse its stack. `SUPPORTED_FORMAT_VERSION = 58`; `MIN_SUPPORTED_FORMAT_VERSION` **stays 5**,
-since an older archive's stacks have none, and **`minReader` moves to 58**: a v57 desk would drop the
+reason to refuse its stack. `SUPPORTED_FORMAT_VERSION = 59`; `MIN_SUPPORTED_FORMAT_VERSION` **stays 5**,
+since an older archive's stacks have none, and **`minReader` moves to 59**: a v58 desk would drop the
 columns and write its stacks back without them. `RichProjectFixture`'s stack has two columns, one with
 `showHeads`.
+
+### Version 58 — Bookmarks
+
+Prompt-book navigation plan D3: a new folder, `promptBookBookmarks/`, one record per bookmark
+(`PromptBookBookmarkJson`: `uuid`, `kind`, `title`, `label?`, `page`, `y`), the book's child as anchors
+and notes are, so it names no book. `SUPPORTED_FORMAT_VERSION = 58`; `MIN_SUPPORTED_FORMAT_VERSION`
+**stays 5**, since an older archive holds none and reads as before; **`minReader` moves to 58**, by
+v55's reasoning: a v57 reader skips a folder it does not know and its next wipe-then-export push would
+drop every bookmark for every peer. `RichProjectFixture` carries two, one labelled.
 
 ### Version 57 — A line anchor
 
@@ -1017,6 +1028,15 @@ a `deg:` row still resolves as angles (`PaletteResolver.resolvePosition` takes b
 are no migrations — a stored row becomes `pos:` only when an editor saves a moved position.
 `RichProjectFixture`'s per-fixture position palette holds one row in each unit, so a round trip that
 rewrote either would show.
+
+**A decimal `pos:` needs no version** (moving-head-fx D8, P1). A `pos:` may carry a fraction of a step
+to three places (`pos:12.25,-3.5`), which this desk lands on a head's fine channels. It is still a value
+string the importer stores verbatim (`ProjectRoundTripTest`'s decimal case), and every reader since
+v28 parses its axes as doubles and rounds them to whole steps, so an older desk runs it at the nearest
+coarse step and pushes it back unchanged; `PaletteIntentTest` holds that older parse against what this
+desk writes. A press of a position palette also writes `panFine` / `tiltFine` references beside
+`position`, which reach a cue as ordinary reference rows when the programmer is recorded; an older
+desk resolves a reference on a fine property to nothing, and leaves the fine as it was.
 
 ### Version 27 — venue parks
 

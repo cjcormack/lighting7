@@ -7,6 +7,8 @@ export interface JumpOptions {
   search?: boolean
   /** False for an arrival, which is no jump to come back from. */
   recordBack?: boolean
+  /** A drag's later step, as on the strip: Back stays where the drag began. */
+  dragging?: boolean
 }
 
 /**
@@ -15,9 +17,9 @@ export interface JumpOptions {
  * `jump` is the one door: it cancels a follow scroll still waiting on a hold, so the book stays where
  * the operator took it, and remembers the place jumped from as Back. Back is one step deep: the next
  * jump replaces it, unless it is a search stepping on from its first hit (until `endSearch`, Back, or
- * any other jump), and it goes once the book is scrolled more than a page from where the jump landed.
- * A jump with nowhere to land moves nothing and offers no Back. Each function keeps one identity for
- * the life of the page.
+ * any other jump) or a drag moving on from its press, and it goes once the book is scrolled more than
+ * a page from where the jump landed. A jump with nowhere to land moves nothing and offers no Back.
+ * Each function keeps one identity for the life of the page.
  */
 export function useBookJumps({
   viewerRef,
@@ -35,7 +37,7 @@ export function useBookJumps({
 
   const jump = useStableCallback((landingPage: number | null, scroll: () => void, options?: JumpOptions) => {
     cancelFollow()
-    const keepBack = options?.search === true && searchJumpedRef.current && back != null
+    const keepBack = ((options?.search === true && searchJumpedRef.current) || options?.dragging === true) && back != null
     searchJumpedRef.current = options?.search === true
     if (landingPage == null) {
       scroll()

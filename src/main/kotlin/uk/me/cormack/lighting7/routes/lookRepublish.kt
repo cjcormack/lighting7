@@ -8,6 +8,8 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.slf4j.LoggerFactory
 import uk.me.cormack.lighting7.fx.CueAssignmentResolver
 import uk.me.cormack.lighting7.fx.LayerStompSuppression
+import uk.me.cormack.lighting7.fx.PaletteReferences
+import uk.me.cormack.lighting7.fx.ProgrammerValue
 import uk.me.cormack.lighting7.fx.buildCueApplyDataForCues
 import uk.me.cormack.lighting7.fx.buildCombinedCueLayerCook
 import uk.me.cormack.lighting7.models.DaoCueLayer
@@ -146,7 +148,10 @@ internal fun reresolveProgrammerReferences(state: State, paletteUuid: UUID): Set
         val head = runCatching { fixtures.untypedGroupableFixture(fixtureKey) }.getOrNull()
             ?: return@reresolveReferences current
         val resolved = references.resolve(head, attribute, paletteUuid)
-        current.copy(resolved = resolved.value ?: current.resolved, unresolved = resolved.unresolved)
+        val fineReferenced = PaletteReferences.fineReferenced(head, paletteUuid) {
+            (state.show.programmerStore.get(fixtureKey, it)?.value as? ProgrammerValue.Reference)?.paletteUuid
+        }
+        current.copy(resolved = resolved.landed(fineReferenced) ?: current.resolved, unresolved = resolved.unresolved)
     }
 }
 

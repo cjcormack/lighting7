@@ -244,9 +244,10 @@ internal data class FxPreviewNote(
 )
 
 /**
- * Samples as §3.2 sends them: each plane base64, a byte a sample (`level`; `red`, `green`, `blue` and
- * each bundled `white`, `amber`, `uv` the head has; `pan`, `tilt`). A Steps FX's own output carries
- * the step each sample shows ([steps], indices into [stepLabels]) beside its value on the head.
+ * Samples as §3.2 sends them: each plane base64, a byte a sample (`level`; `red`, `green`, `blue`;
+ * `pan`, `tilt`; and each bundled `white`, `amber`, `uv` and fine `panFine`, `tiltFine` the head has).
+ * A Steps FX's own output carries the step each sample shows ([steps], indices into [stepLabels])
+ * beside its value on the head.
  */
 @Serializable
 internal data class FxPreviewSeries(
@@ -776,7 +777,12 @@ private fun constant(value: FxOutput, like: FxSampleSeries, n: Int): FxSampleSer
         }
         is FxSampleSeries.Position -> {
             val position = value as? FxOutput.Position
-            FxSampleSeries.Position(plane(position?.pan ?: 128u), plane(position?.tilt ?: 128u))
+            FxSampleSeries.Position(
+                plane(position?.pan ?: 128u),
+                plane(position?.tilt ?: 128u),
+                like.panFine?.let { plane(position?.panFine ?: 0u) },
+                like.tiltFine?.let { plane(position?.tiltFine ?: 0u) },
+            )
         }
         else -> FxSampleSeries.Bytes(plane((value as? FxOutput.Slider)?.value ?: 0u))
     }
@@ -801,6 +807,8 @@ private fun encode(series: FxSampleSeries): FxPreviewSeries {
             is FxSampleSeries.Position -> {
                 put("pan", of.pan)
                 put("tilt", of.tilt)
+                put("panFine", of.panFine)
+                put("tiltFine", of.tiltFine)
             }
             is FxSampleSeries.Steps -> putAll(planes(of.values))
         }

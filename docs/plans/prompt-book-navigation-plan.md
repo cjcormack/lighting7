@@ -221,9 +221,9 @@ session N — title*. Never merge a later session's PR before an earlier one.
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
 | 1 | The script's text | merged | `claude/friendly-davinci-s636ia` | [#459](https://github.com/cjcormack/lighting7/pull/459) | `552c4a1` |
-| 2 | Find, pages and Back | in review | `claude/inspiring-johnson-6wfji7` | | |
-| 3 | Bookmarks | planned | | | |
-| 4 | The rail's headings and the strip | planned | | | |
+| 2 | Find, pages and Back | in review | `claude/inspiring-johnson-6wfji7` | [#465](https://github.com/cjcormack/lighting7/pull/465) | `eda5292` |
+| 3 | Bookmarks | in review | `claude/prompt-book-navigation-crrqqu` | [#467](https://github.com/cjcormack/lighting7/pull/467) | `72ab43d` |
+| 4 | The rail's headings and the strip | in review | `claude/relaxed-wright-u7oe64` | | |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
@@ -368,6 +368,42 @@ The record across the wire, in one PR.
 - **Checks:** the full `./gradlew test` locally (a `formatVersion` bump and a new table);
   `npm run check:quick`.
 
+*As built.* Where the session departed from the text above:
+
+- **`minReader` moved to 58 with the writer**, by v55's reasoning: a v57 importer skips a folder it does
+  not know, and its next wipe-then-export push would drop every bookmark for every peer.
+  `MIN_SUPPORTED_FORMAT_VERSION` stays 5.
+- **The whole-outline write names what it keeps.** `PUT …/bookmarks` takes `{bookmarks: [{id?, …}]}`:
+  a row with an `id` updates that bookmark, the rest are added, and every bookmark not named goes.
+- **The key's edges.** A row found by its kind and title takes the row's title as written, so a case
+  fix renames. Two *new* rows of one key in one call are refused as well as a reprise named without an
+  id, since a later run could not tell them apart; `replaceBookmarks` can write a reprise, and there a
+  row without an id keeps the bookmark of its key only when exactly one row and one bookmark have it.
+  An existing bookmark named in `bookmarks` may leave out `at` (it stays put) and `label` (kept).
+- **The section rule has no shared vector file.** It is a few lines on each side
+  (`promptbook/BookmarkSections.kt`, `lib/promptBook/bookmarks.ts`), each tested on the same cases. At
+  one place an act sorts first.
+- **Labels.** `RecordLabeler` reads a record's `title` after its `name`, so entries read *Bookmark
+  “The Kitchen” added* or *… deleted*; the route names a move *Bookmark “…” moved* and the whole
+  outline *Bookmarks set (n)*.
+- **The Bookmark tool takes a click on any page**, not only a scan, and the click never selects.
+- **The breadcrumb reads 24 px below the viewport's top** and a jump to a bookmark leaves its flag 12 px
+  below it, so the breadcrumb names the bookmark jumped to. The viewer writes the place into a small
+  store only the breadcrumb reads, so the page does not re-render as the book scrolls.
+- **The outline's one offer** is a toolbar chip, remembered per script in `localStorage` once taken or
+  dismissed; Contents' empty state keeps the same import. An item's kind is guessed from its words,
+  else its level.
+- **⌘K's *Go to bookmark…*** is a `prompt-book` command door, the one door group the palette lists off
+  the programmer route. It is listed with no bookmarks, as *Add a Look…* is with no Looks, and its page
+  says so.
+- **`replaceBookmarks` needs its list.** `replaceBookmarks: true` without a `bookmarks` array is a
+  problem; `bookmarks: []` still clears the outline.
+- **The outline import deletes nothing.** It is the whole-outline write with `ifEmpty: true`, which the
+  desk refuses, 409, once the book has any bookmark.
+- **A shorter script moves a bookmark past its end onto its last page**, `y` kept, so the archive stays
+  readable. Anchors and notes past the end are left as they were: that predates bookmarks and is out of
+  this session's scope.
+
 ### Session 4 — The rail's headings and the strip
 
 - **The rail (D4):** headings derived from bookmarks and anchors, the matching-marker rule,
@@ -385,6 +421,40 @@ The record across the wire, in one PR.
 - **Docs:** as session 3's, and `docs/cue-stacks-engineering.md` where it lists what writes a
   marker.
 - **Checks:** `./gradlew test --tests` for the routes and `ai` packages; `npm run check:quick`.
+
+*As built.* Where the session departed from the text above:
+
+- **A heading goes before the first cue placed at or after it.** The rail keeps the show's order, so
+  "grouped by where each cue is anchored" is read as: walking the rail, each bookmark's heading is
+  drawn before the first cue whose place has reached it, above the stack markers directly before that
+  cue and below a stack's header. A cue's place is its anchor, else the neighbour's the book borrows
+  (an unanchored cue's *after Q12*); a cue with neither sits above every heading. Headings no cue
+  reaches close the rail, each saying *no cues*, so an empty scene is visible in the rail as well as
+  on the strip. Each heading counts the cues placed inside its section.
+- **"The heading directly above"** is the run of headings drawn since the last anchored cue, since an
+  act and its first scene arrive together and the desk puts a bookmark's marker before the first
+  anchored cue after it, which an unanchored cue placed by its neighbour may follow; a marker matches
+  by title, or label and title, ignoring case and spacing. Only in-stack markers are hidden: a separator stack is drawn before its stack's header, so
+  never under a heading.
+- **Several markers in one write.** Contents' per-kind action is `POST …/bookmarks/markers`
+  `{bookmarkIds, stackId?}`, one write and one history entry, beside the plan's one-bookmark route.
+  Bookmarks go in script order, so an act's marker sits above its first scene's, and idempotence reads
+  the whole run of markers directly before the cue, not only the nearest, or a second run would double
+  the act's.
+- **The stack searched.** Without `stackId` the first cue is looked for in the running order's stacks
+  only, so a busk cue never takes an act's marker; a follower is never the cue, its anchor being
+  inactive. `markers: true` applies to the bookmarks the call writes, else to every bookmark.
+- **The strip counts every page as one length**, whatever its height, and maps places both ways by that
+  rule, so a tick and a seek agree; its legend is its tooltip. A drag centres the place at once
+  (`centreOnPlace(place, true)`) once a frame, and Back stays where the press began.
+- **The keys step from the reading place.** `]` and `⌥↓` take the first mark below the place the
+  breadcrumb reads, `[` and `⌥↑` the last above the viewport's top, so the mark just landed on (12 px
+  below the top) is neither. While a step's scroll is still moving (until the viewport has been still
+  200 ms), the next step goes on from the mark it is scrolling to. `[` and `]` step whatever modifier
+  typed them, Option or AltGr included, short of ⌘ or Ctrl alone. A cue's step lands it 12 px below
+  the top, as a bookmark's does, not 40% down as a rail click does.
+- **The sheet's *Add as stack marker* copies the saved title,** so it is disabled while the sheet has
+  unsaved changes, and says so.
 
 ## 6. Migration
 

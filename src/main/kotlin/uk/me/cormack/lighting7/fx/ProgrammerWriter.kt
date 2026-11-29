@@ -88,6 +88,10 @@ class ProgrammerWriter internal constructor(
         absorbSideband: Boolean = true,
         fadeMs: Long = 0,
     ): List<AttributeChannelResolver.ChannelWrite> {
+        val single = AttributeWrite(fixture, attribute, value, sourceGroup)
+        if (strandedFines(owner, listOf(single)).isNotEmpty()) {
+            return writeAttributes(owner, listOf(single), touched, absorbSideband, fadeMs).single()
+        }
         val writes = AttributeChannelWriter.resolve(fixture, attribute, value)
         if (writes.isEmpty()) return writes
         operatorWriting(owner) { setOf(fixture.targetKey) }
@@ -179,15 +183,16 @@ class ProgrammerWriter internal constructor(
         absorbSideband: Boolean = true,
         fadeMs: Long = 0,
     ): List<List<AttributeChannelResolver.ChannelWrite>> {
-        val resolved = writes.map { AttributeChannelWriter.resolve(it.fixture, it.attribute, it.value) }
+        val all = writes + strandedFines(owner, writes)
+        val resolved = all.map { AttributeChannelWriter.resolve(it.fixture, it.attribute, it.value) }
         operatorWriting(owner) {
-            writes.indices.filter { resolved[it].isNotEmpty() }.mapTo(HashSet()) { writes[it].fixture.targetKey }
+            all.indices.filter { resolved[it].isNotEmpty() }.mapTo(HashSet()) { all[it].fixture.targetKey }
         }
         val keys = HashSet<CueAssignmentResolver.Key>()
-        for (index in emittersLast(writes)) {
+        for (index in emittersLast(all)) {
             val channelWrites = resolved[index]
             if (channelWrites.isEmpty()) continue
-            val write = writes[index]
+            val write = all[index]
             programmerStore.putValue(
                 owner,
                 write.fixture.targetKey,
@@ -203,7 +208,24 @@ class ProgrammerWriter internal constructor(
             publisher.publishCascadeForKeys(keys, fadeMs)
             onProgrammerChanged()
         }
-        return resolved
+        return resolved.subList(0, writes.size)
+    }
+
+    /**
+     * A position written without its fine takes none of [owner]'s earlier fine with it (a palette's
+     * fraction of a step, an aim's): each fine pan or tilt [owner] holds on that head is written 0, so
+     * the head stands at the written whole step (D8).
+     */
+    private fun strandedFines(owner: ProgrammerOwner, writes: List<AttributeWrite>): List<AttributeWrite> {
+        val positions = writes.filter { it.attribute == PaletteAttribute.POSITION.attribute }
+        if (positions.isEmpty()) return emptyList()
+        val written = writes.mapTo(HashSet()) { it.fixture.targetKey to it.attribute }
+        return positions.flatMap { write ->
+            val key = write.fixture.targetKey
+            PositionFine.namesOf(write.fixture)
+                .filter { (key to it) !in written && programmerStore.valueFor(owner, key, it) != null }
+                .map { AttributeWrite(write.fixture, it, CueAssignmentResolver.AttributeValue.Slider(0u), write.sourceGroup) }
+        }
     }
 
     /**
@@ -629,15 +651,15 @@ class ProgrammerWriter internal constructor(
     /**
      * Would a programmer write of [attribute] on [fixture] actually reach the wire?
      *
-     * This is the public, resolved-by-name form of the two guards
-     * [CascadePublisher.publishCascadeForKeys] applies per key —
-     * [CascadePublisher.inferTargetForAttribute] returning null, and
-     * [CascadePublisher.allChannelsParked] — *in that order and via the same helpers*, so a
-     * caller that pre-filters on this can never disagree with what the publish then does.
-     * Resolving park through [FxTarget.isAttributeFullyParked] rather than enumerating channels
-     * directly matters: [ColourTarget] scopes its extended white/amber/UV channels by
-     * `bundleWithColour`, which is not the same set [AttributeChannelWriter.channelsFor]
-     * enumerates by trait.
+     * The two guards [CascadePublisher.publishCascadeForKeys] applies per key —
+     * [CascadePublisher.inferTargetForAttribute] returning null, and park — in that order, with
+     * park asked through [CascadePublisher.writeMaskedByPark], as provenance's `PARKED` asks it,
+     * so the two cannot disagree. That is [FxTarget.isAttributeFullyParked] for every property
+     * but `position`, whose write reaches pan and tilt alone: the publish also skips it only once
+     * the fine channels are parked too, since its fallback writes them, but a position write is
+     * masked as soon as pan and tilt are. Going through the target matters: [ColourTarget] scopes
+     * its extended white/amber/UV channels by `bundleWithColour`, which is not the set
+     * [AttributeChannelWriter.channelsFor] enumerates by trait.
      *
      * Locate is the caller: it must know whether writing a property can achieve anything
      * before recording a toggle write for it — an unpublishable write would strand a
@@ -649,12 +671,13 @@ class ProgrammerWriter internal constructor(
     ): Publishability {
         val key = CueAssignmentResolver.Key.fixture(fixture.targetKey, attribute)
         val target = publisher.inferTargetForAttribute(fixture, key) ?: return Publishability.UNRESOLVED
-        if (AttributeChannelWriter.channelsFor(fixture, attribute).isEmpty()) {
+        val channels = AttributeChannelWriter.channelsFor(fixture, attribute)
+        if (channels.isEmpty()) {
             // A property whose descriptor exists but is not DMX-backed (e.g. `position` on a
             // Hue-backed head): `writeAttributes` resolves zero channels for it.
             return Publishability.UNRESOLVED
         }
-        return if (publisher.allChannelsParked(target, fixture)) {
+        return if (publisher.writeMaskedByPark(target, fixture)) {
             Publishability.PARK_MASKED
         } else {
             Publishability.PUBLISHABLE

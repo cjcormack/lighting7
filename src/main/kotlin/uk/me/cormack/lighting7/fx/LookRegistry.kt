@@ -320,6 +320,9 @@ class LookRegistry(
         private fun resolveReferenceRows(snapshot: LookSnapshot, fixtures: Fixtures, references: PaletteReferences?): LookSnapshot {
             if (snapshot.rows.none { PaletteReferences.isReference(it.value) }) return snapshot
             val out = ArrayList<LookRowEntry>(snapshot.rows.size)
+            val referenced = snapshot.rows.mapNotNull { r ->
+                PaletteReferences.uuidOf(r.value)?.let { ((r.elementKey ?: r.target.key) to canonicalAttributeName(r.attribute)) to it }
+            }.toMap()
             for (row in snapshot.rows) {
                 val paletteUuid = PaletteReferences.uuidOf(row.value)
                 if (paletteUuid == null) {
@@ -327,14 +330,16 @@ class LookRegistry(
                     continue
                 }
                 if (references == null) continue
+                fun PaletteReferences.Resolved.landedOn(head: GroupableFixture) =
+                    landed(PaletteReferences.fineReferenced(head, paletteUuid) { referenced[(row.elementKey ?: row.target.key) to it] })
                 fun resolvedOn(head: GroupableFixture): Pair<String, String>? =
-                    references.resolve(head, row.attribute, paletteUuid).let { r -> r.value?.let { r.attribute to it.serialize() } }
+                    references.resolve(head, row.attribute, paletteUuid).let { r -> r.landedOn(head)?.let { r.attribute to it.serialize() } }
                 when (val target = row.target) {
                     is TargetRef.Fixture -> {
                         val head = runCatching { fixtures.untypedGroupableFixture(row.elementKey ?: target.key) }.getOrNull() ?: continue
                         // A parent that takes nothing of the palette lands it on its cells, each an element row.
                         for ((landed, resolved) in references.resolveFanned(head, row.attribute, paletteUuid)) {
-                            val literal = resolved.value?.serialize() ?: continue
+                            val literal = resolved.landedOn(landed)?.serialize() ?: continue
                             val elementKey = if (landed === head) row.elementKey else landed.targetKey
                             out += row.copy(attribute = resolved.attribute, value = literal, elementKey = elementKey, reference = paletteUuid)
                         }

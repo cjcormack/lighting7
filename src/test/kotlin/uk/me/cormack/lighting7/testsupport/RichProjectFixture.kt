@@ -101,6 +101,7 @@ import uk.me.cormack.lighting7.models.DaoProject
 import uk.me.cormack.lighting7.models.DaoPromptBook
 import uk.me.cormack.lighting7.models.DaoPromptBookAnchor
 import uk.me.cormack.lighting7.models.DaoPromptBookAnnotation
+import uk.me.cormack.lighting7.models.DaoPromptBookBookmark
 import uk.me.cormack.lighting7.models.DaoRigging
 import uk.me.cormack.lighting7.models.DaoScript
 import uk.me.cormack.lighting7.models.CueSpeedMasterDto
@@ -1176,6 +1177,13 @@ fun seedRichProject(state: State): Int = transaction(state.database) {
         this.promptBook = promptBook; kind = "NOTE"
         region = listOf(PromptBookRectDto(page = 2, x = 0.05, y = 0.9, w = 0.4, h = 0.03))
         text = "slow build, watch conductor"; color = "#ffb000"; tone = "warn"
+    }
+    // Bookmarks: one with a label, one without.
+    DaoPromptBookBookmark.new {
+        this.promptBook = promptBook; kind = "ACT"; title = "Act One"; label = "I"; page = 3; y = 0.05
+    }
+    DaoPromptBookBookmark.new {
+        this.promptBook = promptBook; kind = "NUMBER"; title = "Opening"; page = 4; y = 0.35
     }
 
     // parked channels — two on universe 0, one on universe 1, exercises sort + UUID round-trip

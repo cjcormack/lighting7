@@ -50,6 +50,8 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import uk.me.cormack.lighting7.models.DaoProject
+import uk.me.cormack.lighting7.models.DaoPromptBook
+import uk.me.cormack.lighting7.models.DaoPromptBookBookmark
 import uk.me.cormack.lighting7.testsupport.RICH_PROJECT_PULSE_RUN
 import uk.me.cormack.lighting7.models.DaoCues
 import uk.me.cormack.lighting7.models.DaoCue
@@ -166,7 +168,7 @@ class ProjectRoundTripTest {
             if (!path.endsWith(".json")) continue
             for (name in old) assertTrue(name !in text, "$path says $name")
         }
-        assertEquals(FormatVersionJson(formatVersion = 58, minReader = 58), canonicalDecode(FormatVersionJson.serializer(), files.getValue("formatVersion.json")))
+        assertEquals(FormatVersionJson(formatVersion = 59, minReader = 59), canonicalDecode(FormatVersionJson.serializer(), files.getValue("formatVersion.json")))
     }
 
     /**
@@ -749,6 +751,32 @@ class ProjectRoundTripTest {
         }
     }
 
+    /** P1 (moving-head-fx D8): a `pos:` with a fraction of a step is a value string, exported and imported as written. */
+    @Test
+    fun `a decimal pos exports and imports verbatim`() {
+        val projectId = seedRichProject(state)
+        transaction(state.database) {
+            val palette = uk.me.cormack.lighting7.models.DaoPalette.find {
+                (uk.me.cormack.lighting7.models.DaoPalettes.project eq projectId) and
+                    (uk.me.cormack.lighting7.models.DaoPalettes.name eq "downstage-centre")
+            }.single()
+            uk.me.cormack.lighting7.models.DaoPaletteRow.new {
+                this.palette = palette; targetType = "fixture"; targetKey = "hex-3"
+                attribute = "position"; value = "pos:12.25,-127.996"; sortOrder = 2
+            }
+        }
+        ProjectExporter(state).export(projectId, exportDirA)
+        wipeDatabase()
+        val imported = ProjectImporter(state).import(exportDirA, nameOverride = null)
+        val values = transaction(state.database) {
+            uk.me.cormack.lighting7.models.DaoPalette.find {
+                (uk.me.cormack.lighting7.models.DaoPalettes.project eq imported.projectId) and
+                    (uk.me.cormack.lighting7.models.DaoPalettes.name eq "downstage-centre")
+            }.single().rows.sortedBy { it.sortOrder }.map { it.value }
+        }
+        assertEquals(listOf("deg:12,-8", "pos:-14,-8", "pos:12.25,-127.996"), values)
+    }
+
     /**
      * A cue row and a Look row holding a palette reference (palette-references plan D7) import back
      * as references, their indexed column filled from the value, and a clone points them at its own
@@ -799,6 +827,39 @@ class ProjectRoundTripTest {
         assertTrue(error is ImportError, "refused, not imported: $error")
         assertEquals(uk.me.cormack.lighting7.fx.PaletteReferenceInvalidException.CODE, error.code)
         assertTrue(stranger.toString() in error.message.orEmpty())
+    }
+
+    /** Bookmarks (v58) export one file each and come back; a v57 archive has none. */
+    @Test
+    fun `bookmarks export and import, and a v57 archive reads with none`() {
+        val projectId = seedRichProject(state)
+        ProjectExporter(state).export(projectId, exportDirA)
+        val files = Files.list(exportDirA.resolve("promptBookBookmarks")).use { it.toList() }
+        assertEquals(2, files.size)
+        val titles = files.map { Json.parseToJsonElement(Files.readString(it)).jsonObject["title"]!!.jsonPrimitive.content }.toSet()
+        assertEquals(setOf("Act One", "Opening"), titles)
+
+        exportDirA.resolve("promptBookBookmarks").toFile().deleteRecursively()
+        Files.writeString(exportDirA.resolve("formatVersion.json"), """{"formatVersion":57,"minReader":57}""")
+        wipeDatabase()
+        ProjectImporter(state).import(exportDirA, nameOverride = null)
+        transaction(state.database) {
+            assertTrue(DaoPromptBookBookmark.all().empty(), "an older archive holds no bookmarks")
+            assertEquals(1, DaoPromptBook.all().count(), "and its book reads as before")
+        }
+    }
+
+    @Test
+    fun `a bookmark beyond the book's last page is refused`() {
+        val projectId = seedRichProject(state)
+        ProjectExporter(state).export(projectId, exportDirA)
+        Files.list(exportDirA.resolve("promptBookBookmarks")).use { stream ->
+            stream.toList().first().let { file -> Files.writeString(file, Files.readString(file).replace(Regex("\"page\"\\s*:\\s*\\d+"), "\"page\": 40")) }
+        }
+        wipeDatabase()
+        val error = kotlin.runCatching { ProjectImporter(state).import(exportDirA, nameOverride = null) }.exceptionOrNull()
+        assertTrue(error is ImportError, "refused, not imported: $error")
+        assertTrue("beyond the script's last page" in error.message.orEmpty(), error.message)
     }
 
     /** An archive written before v46 flags rows, not cues: a cue with a flagged row imports Early (D13). */

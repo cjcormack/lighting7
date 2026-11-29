@@ -72,6 +72,32 @@ class PaletteReferencesTest {
     }
 
     @Test
+    fun `a position reference lands its rounded step alone, and the split beside its fine references`() {
+        val fixtures = rig()
+        val focus = palette("Focus", generic("position", "pos:12.6,0"))
+        val references = PaletteReferences({ fixtures }, { focus.takeIf { s -> s.paletteUuid == it } })
+        val ref = PaletteReferences.valueOf(focus.paletteUuid)
+        fun cue(vararg attributes: String) = buildCueAssignmentsForCue(
+            fixtures,
+            CueApplyData(
+                cueId = 7, cueName = "test", adHocFx = emptyList(), cueStackId = 3, sortOrder = 2,
+                attributeAssignments = attributes.map { CueAttributeAssignmentDto("fixture", "mac-1", it, ref) },
+            ),
+            references,
+        ).associate { it.attribute to it.value }
+        // 140.6 steps: a holder of coarse alone rounds to 141, as it did before fine.
+        assertEquals(mapOf("position" to CueAssignmentResolver.AttributeValue.Position(141u, 128u)), cue("position"))
+        assertEquals(
+            mapOf(
+                "position" to CueAssignmentResolver.AttributeValue.Position(140u, 128u),
+                "panFine" to CueAssignmentResolver.AttributeValue.Slider(154u),
+                "tiltFine" to CueAssignmentResolver.AttributeValue.Slider(0u),
+            ),
+            cue("position", "panFine", "tiltFine"),
+        )
+    }
+
+    @Test
     fun `a head's own row beats the palette's generic row`() {
         val fixtures = rig()
         val mixed = palette("Mixed", generic("dimmer", "pct:10"), on("hex-1", "dimmer", "pct:90"))

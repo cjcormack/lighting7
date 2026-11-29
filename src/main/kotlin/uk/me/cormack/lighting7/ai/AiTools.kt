@@ -1090,19 +1090,32 @@ class AiTools(private val state: State) {
             else -> (raw as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() }
                 ?: return errorResult("saveAsPalette must be a palette name")
         }
+        val near = when (val raw = input["near"]) {
+            is JsonArray -> return errorResult("near is \"zero\", \"current\" or {panDeg, tiltDeg}")
+            else -> parseAimNear(raw).getOrElse { return errorResult(it.message ?: "Bad near") }
+        }
+        val tiltSide = when (val raw = input["tiltSide"]) {
+            null, JsonNull -> parseTiltSide(null)
+            is JsonPrimitive -> parseTiltSide(raw.contentOrNull)
+            else -> return errorResult("tiltSide is \"positive\", \"negative\" or \"either\"")
+        }.getOrElse { return errorResult(it.message ?: "Bad tiltSide") }
 
         val project = state.projectManager.currentProject
         // Resolved without writing first, so a template that cannot be made (a name already taken)
         // refuses the whole call before any head moves — the template is the reason it was made.
-        val aimed = when (val outcome = aimIntoProgrammer(state, project, targets, x, y, z, fadeMs, write = false)) {
+        // Both passes read a head's current position Local first, so `near: current` chooses alike.
+        fun aim(write: Boolean) = aimIntoProgrammer(
+            state, project, targets, x, y, z, fadeMs, write = write, near = near, tiltSide = tiltSide, readLocal = true,
+        )
+        val aimed = when (val outcome = aim(write = false)) {
             is AimOutcome.Invalid -> return errorResult(outcome.message)
             is AimOutcome.Done -> outcome
         }
         val resolved = aimed.response
         // Aims into a position template: one fixture-specific row per aimed head, centre-relative
-        // (`pos:`, the unit every new position write takes) — each head's own coarse bytes, so it
-        // resolves back to the aim's coarse channels exactly and outlives the programmer. The fine
-        // channel is not part of the scale; a palette never wrote it.
+        // (`pos:`, the unit every new position write takes) — each head's coarse and fine bytes, the
+        // fine as a fraction of a step, so it resolves back to the aim's 16-bit value and outlives the
+        // programmer.
         val paletteRows = resolved.written.mapNotNull { w ->
             val value = aimed.paletteValues[w.target.key] ?: return@mapNotNull null
             PaletteRowDto(
@@ -1123,7 +1136,7 @@ class AiTools(private val state: State) {
                 is PaletteCreateResult.Ok -> savedPalette = created.palette
             }
         }
-        val response = if (dryRun) resolved else when (val outcome = aimIntoProgrammer(state, project, targets, x, y, z, fadeMs)) {
+        val response = if (dryRun) resolved else when (val outcome = aim(write = true)) {
             is AimOutcome.Invalid -> return errorResult(outcome.message)
             is AimOutcome.Done -> outcome.response
         }
@@ -1185,6 +1198,9 @@ class AiTools(private val state: State) {
                         else "no head could be aimed, so palette '$saveAs' was not created",
                     )
                 }
+                val fines = response.solutions.associate { solved ->
+                    solved.target.key to solved.solutions.firstOrNull { it.chosen }
+                }
                 put("aimed", buildJsonArray {
                     response.written.forEach { w ->
                         addJsonObject {
@@ -1192,9 +1208,34 @@ class AiTools(private val state: State) {
                             put("panDeg", w.panDeg)
                             put("tiltDeg", w.tiltDeg)
                             put("position", w.value)
+                            fines[w.target.key]?.let { chosen ->
+                                chosen.panFine?.let { put("panFine", it) }
+                                chosen.tiltFine?.let { put("tiltFine", it) }
+                            }
                         }
                     }
                 })
+                if (dryRun) {
+                    put("solutions", buildJsonArray {
+                        response.solutions.forEach { solved ->
+                            addJsonObject {
+                                put("fixture", solved.target.key)
+                                put("solutions", buildJsonArray {
+                                    solved.solutions.forEach { c ->
+                                        addJsonObject {
+                                            put("panDeg", c.panDeg)
+                                            put("tiltDeg", c.tiltDeg)
+                                            put("position", c.position)
+                                            c.panFine?.let { put("panFine", it) }
+                                            c.tiltFine?.let { put("tiltFine", it) }
+                                            put("chosen", c.chosen)
+                                        }
+                                    }
+                                })
+                            }
+                        }
+                    })
+                }
                 put("skipped", buildJsonArray {
                     response.skipped.forEach { s ->
                         addJsonObject {

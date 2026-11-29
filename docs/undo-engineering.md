@@ -103,6 +103,7 @@ garden” deleted*, *Park 0/5 added* — or several, counted by kind: *3 cues, 1
 values, layers, FX and triggers are their cue's (*Cue “Rose garden”: 4 values*), and so is the stack
 entry of a cue added or deleted with it; other stack entries are their stack's. A record whose own
 fields are unchanged but whose embedded rows moved counts those (*Look “Warm wash”: 4 values*).
+A record's own name is its `name`, else its `title` (a bookmark's), `label`, `key` or cue number.
 `RecordLabelerTest` holds every record folder to a name.
 
 ### Untracked writes (D14)
@@ -167,7 +168,8 @@ will write, after a first statement has taken the pool's one connection, so no c
   undo takes away, or when it took away a record one the undo puts back carries the uuid of — and so does
   any later entry that collides with a collider, until none does. Every restorable folder's records
   count as links but a binding's, whose payload tolerates a record gone (sync v11); a prompt book's
-  anchors and notes name no book, since a project has one, so each links to it. With collisions the answer is
+  anchors, notes and bookmarks name no book, since a project has one, so each links to it
+  (`RecordFolders.PROMPT_BOOK_CHILDREN`). With collisions the answer is
   409 `HISTORY_CONFLICT` naming them newest first (`later`); `backToHere` takes them too, and on the
   caller's own entry also every later entry of its source. Each record goes back to the oldest taken
   entry's `before`, and must stand as the newest left it, checked by hash; a record moved by something
@@ -271,7 +273,7 @@ each channel moved straight to its new park, one left with none handed down firs
 down, the venue parks refused at load kept out, and a park made while it read kept; then
 `Show.dropRefusedParks`); a speed master reloads the bank, keeping the live tempo (D4); an FX definition
 is unregistered under the id it had and compiled and registered again (`registerUserFx`), and one that no
-longer compiles is left unregistered; a script, a prompt book or a note sends its frame; and a binding
+longer compiles is left unregistered; a script, a prompt book, a note or a bookmark sends its frame; and a binding
 drops the binding cache. `RecordRestoreTest` holds the table, `ProjectExporter.FOLDERS`
 and the labeler to `RESTORABLE_FOLDERS`, and that to every portable folder.
 

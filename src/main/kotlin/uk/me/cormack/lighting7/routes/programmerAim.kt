@@ -8,6 +8,14 @@ import io.ktor.server.resources.post
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
@@ -31,12 +39,13 @@ import uk.me.cormack.lighting7.show.AimAxis
 import uk.me.cormack.lighting7.show.AimSolution
 import uk.me.cormack.lighting7.show.JOG_DEFAULT_PLANE_Z
 import uk.me.cormack.lighting7.show.SignedAim
+import uk.me.cormack.lighting7.show.TiltSide
+import uk.me.cormack.lighting7.show.aimSolutions
 import uk.me.cormack.lighting7.show.dmxToTravel
 import uk.me.cormack.lighting7.show.jogAim
 import uk.me.cormack.lighting7.show.RiggingPose
 import uk.me.cormack.lighting7.show.StagePoint
 import uk.me.cormack.lighting7.show.travelToDmx
-import uk.me.cormack.lighting7.show.aimAt
 import uk.me.cormack.lighting7.show.worldPosition
 import uk.me.cormack.lighting7.state.State
 import kotlin.math.roundToInt
@@ -74,10 +83,17 @@ internal fun Route.routeApiRestProgrammerAim(state: State) {
             val outcome = when (request.mode?.trim()?.uppercase() ?: AIM_MODE_POINT) {
                 AIM_MODE_POINT -> {
                     val (x, y, z) = Triple(request.x, request.y, request.z)
+                    val near = parseAimNear(request.near)
+                    val tiltSide = parseTiltSide(request.tiltSide)
                     when {
                         request.targets.isEmpty() -> AimOutcome.Invalid("An aim needs fixtures to point", CODE_AIM_NEEDS_SELECTION)
                         x == null || y == null || z == null -> AimOutcome.Invalid("An aim at a point needs x, y and z")
-                        else -> aimIntoProgrammer(state, project, request.targets, x, y, z, request.fadeMs, request.write)
+                        near.isFailure -> AimOutcome.Invalid(near.exceptionOrNull()?.message ?: "Bad near")
+                        tiltSide.isFailure -> AimOutcome.Invalid(tiltSide.exceptionOrNull()?.message ?: "Bad tiltSide")
+                        else -> aimIntoProgrammer(
+                            state, project, request.targets, x, y, z, request.fadeMs, request.write,
+                            near = near.getOrThrow(), tiltSide = tiltSide.getOrThrow(),
+                        )
                     }
                 }
                 AIM_MODE_JOG -> {
@@ -123,8 +139,15 @@ internal data class AimRequest(
      * of a gesture, or the row being edited. A head absent here is read by the desk.
      */
     val base: List<AimBaseDto>? = null,
-    /** `JOG`: the previous step's answer, so each head's solve stays on the same side. */
-    val near: List<AimNearDto>? = null,
+    /**
+     * Which of a head's solutions to take. `JOG`: the previous step's answer, a list of [AimNearDto],
+     * so each head's solve stays on the same side. `POINT`: `"zero"` (absent: nearest each axis's
+     * zero), `"current"` (nearest the head's pan and tilt now), `{panDeg, tiltDeg}` in travel degrees
+     * for every head, or the list form, by head. See [parseAimNear].
+     */
+    val near: JsonElement? = null,
+    /** `POINT`: `POSITIVE`, `NEGATIVE` or `EITHER` (absent) — the side of its zero a head's tilt may take. */
+    val tiltSide: String? = null,
     /**
      * `JOG`: the groups the heads were picked from — a fixture sheet's or a busk tab's — so a head in
      * one writes with it as its source group, as that pick's own writes do. Names no head of its own.
@@ -138,7 +161,72 @@ internal data class AimResponse(
     val skipped: List<FanSkipDto> = emptyList(),
     /** `JOG`: where each head started — the gesture's anchor a later request sends back. */
     val base: List<AimBaseDto> = emptyList(),
+    /** `POINT`: every solution in reach for each aimed head, the chosen one first. */
+    val solutions: List<AimSolutionsDto> = emptyList(),
 )
+
+/** One aimed head's reachable solutions. */
+@Serializable
+internal data class AimSolutionsDto(val target: CueTargetDto, val solutions: List<AimCandidateDto>)
+
+/**
+ * One solution: travel degrees to a hundredth, the coarse `"pan,tilt"` literal, the fine bytes where
+ * the head has them, and whether it is the one aimed.
+ */
+@Serializable
+internal data class AimCandidateDto(
+    val panDeg: Double,
+    val tiltDeg: Double,
+    val position: String,
+    val panFine: Int? = null,
+    val tiltFine: Int? = null,
+    val chosen: Boolean = false,
+)
+
+/** How a point aim chooses between a head's solutions (D9); a jog's per-head `near` is [PerHead]. */
+internal sealed interface AimNear {
+    /** Nearest each axis's zero, the default. */
+    data object Zero : AimNear
+
+    /** Nearest the head's pan and tilt now. */
+    data object Current : AimNear
+
+    /** Nearest this pan and tilt, travel degrees, for every head. */
+    data class Degrees(val panDeg: Double, val tiltDeg: Double) : AimNear
+
+    /** Nearest each head's own pan and tilt, by head key; a head absent is [Zero]. */
+    data class PerHead(val byKey: Map<String, AimNearDto>) : AimNear
+}
+
+private val AIM_NEAR_JSON = Json { ignoreUnknownKeys = true }
+
+/** A request's `near`: absent is [AimNear.Zero]; a string, an object or a list, else the reason it is none. */
+internal fun parseAimNear(element: JsonElement?): Result<AimNear> = runCatching {
+    when (element) {
+        null, JsonNull -> AimNear.Zero
+        is JsonPrimitive -> when (element.content.trim().lowercase()) {
+            "zero" -> AimNear.Zero
+            "current" -> AimNear.Current
+            else -> throw IllegalArgumentException("near '${element.content}' is not one of zero, current, {panDeg, tiltDeg}")
+        }
+        is JsonObject -> {
+            val pan = (element["panDeg"] as? JsonPrimitive)?.doubleOrNull
+            val tilt = (element["tiltDeg"] as? JsonPrimitive)?.doubleOrNull
+            require(pan != null && tilt != null && pan.isFinite() && tilt.isFinite()) { "near needs panDeg and tiltDeg as finite degrees" }
+            AimNear.Degrees(pan, tilt)
+        }
+        is JsonArray -> AimNear.PerHead(
+            jogNear(AIM_NEAR_JSON.decodeFromJsonElement(ListSerializer(AimNearDto.serializer()), element)).getOrThrow(),
+        )
+    }
+}
+
+/** A request's `tiltSide`, absent is [TiltSide.EITHER]. */
+internal fun parseTiltSide(raw: String?): Result<TiltSide> = runCatching {
+    val name = raw?.trim()?.uppercase() ?: return@runCatching TiltSide.EITHER
+    TiltSide.entries.firstOrNull { it.name == name }
+        ?: throw IllegalArgumentException("tiltSide '$raw' is not one of ${TiltSide.entries.joinToString { it.name.lowercase() }}")
+}
 
 /** A head's position as a jog reads it: its `"pan,tilt"` literal and, where it has them, its fine bytes. */
 @Serializable
@@ -155,7 +243,8 @@ internal data class AimNearDto(val target: CueTargetDto, val panDeg: Double, val
 
 /**
  * One head's aim: its `position` literal (`"pan,tilt"`, coarse DMX — what a Look row or a
- * programmer entry holds) and the travel degrees it came from, rounded to a tenth.
+ * programmer entry holds) and the travel degrees it came from, rounded to a hundredth for a point
+ * aim and a tenth for a jog.
  */
 @Serializable
 internal data class AimWriteDto(
@@ -169,7 +258,7 @@ internal sealed interface AimOutcome {
     data class Invalid(val message: String, val code: String = CODE_AIM_INVALID) : AimOutcome
     /**
      * [paletteValues] is each aimed head's position as the `pos:` intent that lands back on its
-     * coarse bytes, by target key — what `aim_fixtures`' `saveAsPalette` stores. Never on the wire.
+     * coarse and fine bytes, by target key — what `aim_fixtures`' `saveAsPalette` stores. Never on the wire.
      */
     data class Done(val response: AimResponse, val paletteValues: Map<String, String> = emptyMap()) : AimOutcome
 }
@@ -177,7 +266,8 @@ internal sealed interface AimOutcome {
 /**
  * The body of the route, shared with the `aim_fixtures` tool and separable so a test can drive it
  * without HTTP. [write] false resolves and answers everything and writes nothing — the tool's
- * `dryRun`.
+ * `dryRun`. [near] and [tiltSide] choose among each head's solutions (D9); [AimNear.Current] reads
+ * the head as a jog does, Local first where [readLocal].
  */
 internal fun aimIntoProgrammer(
     state: State,
@@ -188,6 +278,9 @@ internal fun aimIntoProgrammer(
     z: Double,
     fadeMs: Long?,
     write: Boolean = true,
+    near: AimNear = AimNear.Zero,
+    tiltSide: TiltSide = TiltSide.EITHER,
+    readLocal: Boolean = write,
 ): AimOutcome {
     // No selection first: it is the more fundamental refusal, whatever else is wrong.
     if (targets.isEmpty()) return AimOutcome.Invalid("An aim needs fixtures to point", CODE_AIM_NEEDS_SELECTION)
@@ -206,24 +299,26 @@ internal fun aimIntoProgrammer(
 
     val writes = ArrayList<ProgrammerWriter.AttributeWrite>()
     val written = ArrayList<AimWriteDto>()
+    val solutions = ArrayList<AimSolutionsDto>()
     val paletteValues = LinkedHashMap<String, String>()
     for ((key, head) in heads) {
         val target = CueTargetDto(TargetRef.Fixture.TYPE, key)
-        when (val aim = aimHead(head, placements[key], point)) {
+        when (val aim = aimHead(state, head, placements[key], point, near, tiltSide, readLocal)) {
             is HeadAim.Skip -> skipped += FanSkipDto(target, aim.reason)
             is HeadAim.Aimed -> {
                 val sourceGroup = hints[key]
                 writes += ProgrammerWriter.AttributeWrite(head, "position", aim.position, sourceGroup)
                 aim.fines.forEach { (name, value) -> writes += ProgrammerWriter.AttributeWrite(head, name, value, sourceGroup) }
-                written += AimWriteDto(target, aim.position.serialize(), roundTenth(aim.panDeg), roundTenth(aim.tiltDeg))
-                PaletteResolver.centreIntentOf(head, aim.position)?.let { paletteValues[key] = it.serialize() }
+                written += AimWriteDto(target, aim.position.serialize(), roundHundredth(aim.panDeg), roundHundredth(aim.tiltDeg))
+                solutions += AimSolutionsDto(target, aim.solutions)
+                PaletteResolver.centreIntentOf(head, aim.position, aim.panFine, aim.tiltFine)?.let { paletteValues[key] = it.serialize() }
             }
         }
     }
     if (write && writes.isNotEmpty()) {
         state.show.fxEngine.programmer.writeAttributes(ProgrammerOwner.WEB, writes, fadeMs = fadeMs ?: 0)
     }
-    return AimOutcome.Done(AimResponse(written, skipped), paletteValues)
+    return AimOutcome.Done(AimResponse(written, skipped, solutions = solutions), paletteValues)
 }
 
 /**
@@ -249,7 +344,11 @@ internal fun jogIntoProgrammer(state: State, project: DaoProject, request: AimRe
     if (request.fadeMs != null && request.fadeMs < 0) return AimOutcome.Invalid("fadeMs must not be negative")
     val given = jogStarts(request.base.orEmpty())
         .getOrElse { return AimOutcome.Invalid(it.message ?: "Bad base") }
-    val near = jogNear(request.near.orEmpty()).getOrElse { return AimOutcome.Invalid(it.message ?: "Bad near") }
+    val near = when (val parsed = parseAimNear(request.near).getOrElse { return AimOutcome.Invalid(it.message ?: "Bad near") }) {
+        AimNear.Zero -> emptyMap()
+        is AimNear.PerHead -> parsed.byKey
+        else -> return AimOutcome.Invalid("A jog's near is the previous step's answer, a list by head")
+    }
     val planeZ = request.planeZ ?: JOG_DEFAULT_PLANE_Z
 
     val fixtures = state.show.fixtures
@@ -323,10 +422,7 @@ internal fun jogHead(
         is AimableHead -> a
     }
     val start = given ?: readJogStart(state, aimable, readLocal) ?: return HeadJog.Skip("no position to jog from")
-    val base = SignedAim(
-        dmxToTravel(start.position.pan, start.panFine, aimable.pan, aimable.panSlider) - aimable.panAxis.zeroDeg,
-        dmxToTravel(start.position.tilt, start.tiltFine, aimable.tilt, aimable.tiltSlider) - aimable.tiltAxis.zeroDeg,
-    )
+    val base = aimable.signed(start)
     val previous = near?.let { SignedAim(it.panDeg - aimable.panAxis.zeroDeg, it.tiltDeg - aimable.tiltAxis.zeroDeg) }
     val p = aimable.placement
     val jog = jogAim(
@@ -463,6 +559,10 @@ private sealed interface HeadAim {
         val fines: List<Pair<String, CueAssignmentResolver.AttributeValue.Slider>>,
         val panDeg: Double,
         val tiltDeg: Double,
+        val panFine: UByte? = null,
+        val tiltFine: UByte? = null,
+        /** Every solution in reach, this one first; empty for a jog. */
+        val solutions: List<AimCandidateDto> = emptyList(),
     ) : HeadAim
 }
 
@@ -506,17 +606,58 @@ private fun aimableHead(head: GroupableFixture, placement: AimPlacement?): Aimab
     return AimableHead(head, pan, tilt, panSlider, tiltSlider, panAxis, tiltAxis, from, placement)
 }
 
-private fun aimHead(head: GroupableFixture, placement: AimPlacement?, point: StagePoint): HeadAim =
-    when (val aimable = aimableHead(head, placement)) {
-        is HeadAim.Skip -> aimable
-        is AimableHead -> with(aimable.placement) {
-            aimable.aimed(aimAt(aimable.from, baseYawDeg, basePitchDeg, point, aimable.panAxis, aimable.tiltAxis, baseRollDeg))
+private fun aimHead(
+    state: State,
+    head: GroupableFixture,
+    placement: AimPlacement?,
+    point: StagePoint,
+    near: AimNear,
+    tiltSide: TiltSide,
+    readLocal: Boolean,
+): HeadAim {
+    val aimable = when (val a = aimableHead(head, placement)) {
+        is HeadAim.Skip -> return a
+        is AimableHead -> a
+    }
+    val signedNear = when (near) {
+        AimNear.Zero -> null
+        AimNear.Current -> readJogStart(state, aimable, readLocal)?.let { aimable.signed(it) }
+        is AimNear.Degrees -> SignedAim(near.panDeg - aimable.panAxis.zeroDeg, near.tiltDeg - aimable.tiltAxis.zeroDeg)
+        is AimNear.PerHead -> near.byKey[head.targetKey]?.let {
+            SignedAim(it.panDeg - aimable.panAxis.zeroDeg, it.tiltDeg - aimable.tiltAxis.zeroDeg)
         }
     }
+    val solved = with(aimable.placement) {
+        aimSolutions(aimable.from, baseYawDeg, basePitchDeg, point, aimable.panAxis, aimable.tiltAxis, baseRollDeg, signedNear, tiltSide)
+    }
+    val aim = aimable.aimed(solved.solution) as? HeadAim.Aimed ?: return aimable.aimed(solved.solution)
+    val candidates = solved.reachable.mapIndexedNotNull { index, candidate ->
+        (aimable.aimed(candidate) as? HeadAim.Aimed)?.let {
+            AimCandidateDto(
+                roundHundredth(it.panDeg),
+                roundHundredth(it.tiltDeg),
+                it.position.serialize(),
+                it.panFine?.toInt(),
+                it.tiltFine?.toInt(),
+                chosen = index == 0,
+            )
+        }
+    }
+    return aim.copy(solutions = candidates)
+}
+
+/** [start] as signed degrees about each axis's zero. */
+private fun AimableHead.signed(start: JogStart) = SignedAim(
+    dmxToTravel(start.position.pan, start.panFine, pan, panSlider) - panAxis.zeroDeg,
+    dmxToTravel(start.position.tilt, start.tiltFine, tilt, tiltSlider) - tiltAxis.zeroDeg,
+)
 
 /** A solution as the writes and the answer for it, or the skip that says why there is none. */
 private fun AimableHead.aimed(solution: AimSolution): HeadAim = when (solution) {
     AimSolution.AtFixture -> HeadAim.Skip("the point is where the fixture is")
+    is AimSolution.NotOnSide -> HeadAim.Skip(
+        "no solution with tilt on the ${solution.side.name.lowercase()} side within travel; tiltSide either reaches it",
+    )
     is AimSolution.OutOfReach -> HeadAim.Skip(
         "out of reach — needs pan ${formatSigned(solution.panSignedDeg)}° and tilt ${formatSigned(solution.tiltSignedDeg)}° " +
             "from centre; travel is ±${formatTenth(panAxis.halfSpanDeg)}° pan and ±${formatTenth(tiltAxis.halfSpanDeg)}° tilt",
@@ -532,6 +673,8 @@ private fun AimableHead.aimed(solution: AimSolution): HeadAim = when (solution) 
             },
             solution.panDeg,
             solution.tiltDeg,
+            panDmx.fine.takeIf { panFine != null },
+            tiltDmx.fine.takeIf { tiltFine != null },
         )
     }
 }
@@ -550,6 +693,8 @@ private fun fineSlider(head: Fixture, category: AttributeCategory): Pair<String,
 }
 
 private fun roundTenth(value: Double): Double = (value * 10).roundToInt() / 10.0
+
+private fun roundHundredth(value: Double): Double = (value * 100).roundToInt() / 100.0
 
 private fun formatTenth(value: Double): String {
     val rounded = roundTenth(value)

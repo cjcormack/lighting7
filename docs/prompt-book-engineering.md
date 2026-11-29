@@ -26,6 +26,52 @@ anchor's write path, the route, the importer and the MCP places; a note never is
 sync format at v57 (`docs/sync-engineering.md` §"Version 57 — A line anchor"), since an older
 importer refuses the archive over it.
 
+## Bookmarks
+
+A bookmark (prompt-book navigation plan D3) is the book's own record of where an act, scene or
+number begins: `prompt_book_bookmarks`, a kind (`ACT`, `SCENE`, `NUMBER`, `OTHER`), a title, an
+optional short label (*I.3*, *#7*) and a point on the script, `page` from 0 and `y` from the top. Its
+order is its place; nothing orders them by hand. `checkPromptBookBookmark` is every write path's
+check, the routes', the MCP tool's and the importer's.
+
+**A section runs to the next bookmark of its kind or an `ACT`.** `ACT` is above `SCENE` and `NUMBER`
+and `OTHER` beside them, so a number may start in one scene and end in the next. At one place an act
+sorts first. `promptbook/BookmarkSections.kt` is the rule (`under`, the sections open at a place, act
+first; `ends`, each run's end) and `frontend/src/lib/promptBook/bookmarks.ts` the view's copy, each
+held to the same cases by `BookmarkSectionsTest` and `bookmarks.test.ts`. "The cues inside" a
+bookmark are the cue entries whose anchor's earliest rect falls in its run; a follower has no anchor,
+so none is inside anything.
+
+The routes are `POST`, `PUT`/`DELETE …/bookmarks/{id}` and the whole outline, `PUT …/bookmarks`
+(`docs/api-reference.md` §"Prompt Book Endpoints"), each a show-history entry: *Bookmark “The
+Kitchen” added*, *… moved*, *… deleted*, *Bookmarks set (12)*. Bookmarks ride `PromptBookDetails`
+and fire `promptBookChanged` (P3). They sync as `promptBookBookmarks/` from format v58
+(`docs/sync-engineering.md` §"Version 58 — Bookmarks"); a clone keeps them, and `copy_to_project`
+and `POST /cues/copy-from` do not copy them, as they do not copy anchors.
+
+### Bookmarks and stack markers (D4)
+
+They stay two records: a bookmark divides the script and a marker one stack's list. The book joins
+them in two places.
+
+- **The rail's headings** are derived, never stored (`withBookmarkHeadings` in
+  `frontend/src/lib/promptBook/bookmarks.ts`): the rail keeps the show's order, and each bookmark's
+  heading goes before the first cue placed at or after it, a cue's place being its anchor, else the
+  neighbour's the book borrows for it. A stack marker directly under a heading whose title (or label
+  and title) it repeats, ignoring case and spacing, is left out of the rail; anywhere else it draws as
+  before.
+- ***Add as stack marker*** (`promptbook/BookmarkMarkers.kt`) copies a bookmark's title into a stack
+  as a marker directly before the first cue anchored at or after the bookmark. With no stack named
+  it searches the running order's stacks (`inRunningOrder`), so a busk cue never takes an act's
+  marker; with one named, that stack alone. A follower is never the cue, its anchor being inactive.
+  It is idempotent: a marker of that title among the markers directly before that cue is answered,
+  and nothing is added. No cue after the bookmark is a refusal. Several bookmarks in one write go in
+  script order, so an act's marker sits above its first scene's. The copy is made once: renaming
+  either afterwards leaves the other. The routes are `POST …/bookmarks/{id}/marker` and, for several,
+  `POST …/bookmarks/markers`; each is one show-history entry, *Stack marker “Act 2” added* or *Stack
+  markers added (3)*, and fires `cueStackListChanged`. `mark_up_prompt_book`'s `markers: true` is the
+  same, for the bookmarks the call writes, else every bookmark.
+
 ## The text index
 
 The desk reads each script's text once and keeps it beside the PDF as
@@ -113,6 +159,15 @@ The MCP side is `docs/mcp-engineering.md` §"Show-setup tools": `search_prompt_b
 `get_prompt_book`'s `textState`, `hasText`, `scannedPages`, `pdfOutline` and `pages`, and the `at`
 every prompt-book writer takes, a quote or a page and height (`ai/ScriptPlaces.kt`). A quote is
 resolved against the book of the project the tool writes to, from one read of the index per call.
+A bookmark's `at` is read the same way and keeps the first rect's page and `y`.
+
+`mark_up_prompt_book` names a bookmark by its `id`, else by its kind and title compared ignoring case
+and the whitespace around the title (`ai/BookmarkMarkup.kt`), so a second run moves rather than
+doubles; the label is never part of the key. Two bookmarks sharing a kind and title (a reprise) are
+named by id, and a row naming one without is refused naming both; two new rows of one key in one call
+are refused too, since a later run could not tell them apart. `replaceBookmarks` takes the rows as the
+whole outline: a row without an id keeps the bookmark of its key when exactly one row and one bookmark
+have it, and every bookmark no row keeps goes.
 
 ## Tests
 
@@ -125,5 +180,10 @@ resolved against the book of the project the tool writes to, from one read of th
 - `routes/PromptBookTextRouteTest` and `mcp/McpPromptBookTextTest`, each state from the route and
   the tools, a quote resolved, missing and ambiguous with and without `pdfPage`, and the prune at
   project load; `backup/InstallBackupTest` holds the index out of a backup.
+- Bookmarks: `promptbook/BookmarkSectionsTest`; `routes/PromptBookBookmarkRoutesTest`, the CRUD,
+  its refusals, the whole outline and an undo of a create, a move and a delete with their labels;
+  `mcp/McpPromptBookBookmarksTest`, the key, a reprise, `replaceBookmarks`, the cues inside and a
+  search hit's sections; `sync/ProjectRoundTripTest`'s folder and a v57 archive; and the rich
+  fixture's two bookmarks, which the round-trip, clone and golden tests carry.
 - A line anchor: `routes/PromptBookRoutesTest`'s checker cases, `mcp/McpPromptBookTextTest`'s
   `height 0`, and `RichProjectFixture`'s second anchor, which the round-trip and clone tests carry.

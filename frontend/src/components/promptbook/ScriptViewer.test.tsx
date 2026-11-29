@@ -2,7 +2,7 @@
 import { StrictMode, Suspense, type ComponentProps } from 'react'
 import { act, fireEvent, render, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { CueAnchorDto, Region } from '../../api/promptBooksApi'
+import type { BookmarkDto, CueAnchorDto, Region } from '../../api/promptBooksApi'
 
 /**
  * The render window, which is most of what this file is about.
@@ -260,6 +260,22 @@ describe('ScriptViewer render window', () => {
 
     await act(async () => observer.report([40, 41]))
     expect(mounted().sort((a, b) => a - b)).toEqual([40, 41])
+  })
+
+  it('a strip drag lands far down the book at once, mounting none of the pages between', async () => {
+    const { createRef } = await import('react')
+    const ref = createRef<import('./ScriptViewer').ScriptViewerHandle>()
+    const { sheets, mounted } = await renderViewer({ ref } as Partial<ViewerProps>)
+    const scroller = sheets()[0].closest<HTMLElement>('.overflow-y-auto')!
+    const scrollTo = vi.fn()
+    scroller.scrollTo = scrollTo as unknown as typeof scroller.scrollTo
+    Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: 800 })
+    Object.defineProperty(sheets()[70], 'offsetTop', { configurable: true, value: 70_000 })
+    Object.defineProperty(sheets()[70], 'clientHeight', { configurable: true, value: 1000 })
+
+    act(() => ref.current!.centreOnPlace({ page: 70, y: 0.5 }, true))
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 70_000 + 500 - 400, behavior: 'instant' })
+    expect(mounted()).toEqual([])
   })
 
   it('never hands a page that mounts for the first time to the route\'s Suspense boundary', async () => {
@@ -634,6 +650,107 @@ describe('ScriptViewer while the operator selects', () => {
 
     expect(onHoldChange).not.toHaveBeenCalled()
     expect(view.queryByRole('toolbar')).toBeNull()
+  })
+
+  it('unlocked, the selection toolbar bookmarks the words selected, at where they start (D3)', async () => {
+    const onBookmarkRequest = vi.fn()
+    const { view, observer, sheets } = await renderViewer({ locked: false, onBookmarkRequest })
+    await act(async () => observer.report([0, 1, 2]))
+
+    fireEvent.pointerDown(sheets()[1])
+    await selectOnPage(view, 1)
+    fireEvent.pointerUp(sheets()[1])
+    fireEvent.click(view.getByRole('button', { name: /Bookmark/ }))
+
+    expect(onBookmarkRequest).toHaveBeenCalledWith({ page: 1, y: 0.2 }, 'Text on page 1')
+    expect(view.queryByRole('toolbar')).toBeNull()
+  })
+
+  it('offers no Bookmark where bookmarks cannot be placed', async () => {
+    const { view, observer, sheets } = await renderViewer({ locked: false })
+    await act(async () => observer.report([0, 1, 2]))
+    fireEvent.pointerDown(sheets()[1])
+    await selectOnPage(view, 1)
+    fireEvent.pointerUp(sheets()[1])
+    expect(view.getByRole('toolbar')).toBeTruthy()
+    expect(view.queryByRole('button', { name: /Bookmark/ })).toBeNull()
+  })
+})
+
+describe('ScriptViewer · bookmarks (D3)', () => {
+  const bookmarks: BookmarkDto[] = [
+    { id: 7, kind: 'SCENE', title: 'The Kitchen', label: 'I.2', page: 3, y: 0.25 },
+    { id: 8, kind: 'NUMBER', title: 'Salt and Tallow', label: null, page: 3, y: 0.6 },
+  ]
+  function sized(sheet: HTMLElement) {
+    Object.defineProperty(sheet, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({ left: 0, top: 0, width: 800, height: 1000, right: 800, bottom: 1000, x: 0, y: 0 }),
+    })
+    Object.defineProperty(sheet, 'clientHeight', { configurable: true, value: 1000 })
+    return sheet
+  }
+  beforeEach(() => {
+    Object.defineProperty(HTMLElement.prototype, 'setPointerCapture', { configurable: true, value: vi.fn() })
+  })
+
+  it('flags each bookmark on its sheet, label first, whether or not its page is drawn', async () => {
+    const { view, sheets } = await renderViewer({ bookmarks })
+    const flags = sheets()[3].querySelectorAll<HTMLElement>('[data-bookmark-flag]')
+    expect([...flags].map((f) => f.textContent)).toEqual(['I.2', 'Salt and Tallow'])
+    expect(flags[0].style.top).toBe('25%')
+    expect(view.container.querySelectorAll('[data-bookmark-flag]')).toHaveLength(2)
+  })
+
+  it('locked, a flag is neither opened nor dragged', async () => {
+    const onOpenBookmark = vi.fn()
+    const onMoveBookmark = vi.fn()
+    const { view, sheets } = await renderViewer({ bookmarks, locked: true, onOpenBookmark, onMoveBookmark })
+    sized(sheets()[3])
+    const flag = view.container.querySelector<HTMLElement>('[data-bookmark-flag="7"]')!
+    fireEvent.pointerDown(flag, { pointerId: 1, clientY: 250 })
+    fireEvent.pointerMove(flag, { pointerId: 1, clientY: 400 })
+    fireEvent.pointerUp(flag, { pointerId: 1, clientY: 400 })
+    expect(onOpenBookmark).not.toHaveBeenCalled()
+    expect(onMoveBookmark).not.toHaveBeenCalled()
+  })
+
+  it('unlocked, a click opens the flag and a drag moves it down its page', async () => {
+    const onOpenBookmark = vi.fn()
+    const onMoveBookmark = vi.fn()
+    const { view, sheets } = await renderViewer({ bookmarks, locked: false, onOpenBookmark, onMoveBookmark })
+    sized(sheets()[3])
+    const flag = () => view.container.querySelector<HTMLElement>('[data-bookmark-flag="7"]')!
+
+    fireEvent.pointerDown(flag(), { pointerId: 1, clientY: 250 })
+    fireEvent.pointerUp(flag(), { pointerId: 1, clientY: 251 })
+    expect(onOpenBookmark).toHaveBeenCalledWith(bookmarks[0])
+    expect(onMoveBookmark).not.toHaveBeenCalled()
+
+    fireEvent.pointerDown(flag(), { pointerId: 1, clientY: 250 })
+    fireEvent.pointerMove(flag(), { pointerId: 1, clientY: 400 })
+    fireEvent.pointerUp(flag(), { pointerId: 1, clientY: 400 })
+    expect(onMoveBookmark).toHaveBeenCalledWith(bookmarks[0], expect.closeTo(0.4, 9))
+    expect(onOpenBookmark).toHaveBeenCalledTimes(1)
+  })
+
+  it('the Bookmark tool asks for a bookmark where a page is clicked, scanned or not', async () => {
+    const onBookmarkRequest = vi.fn()
+    scannedPages = new Set([4])
+    const { sheets } = await renderViewer({ locked: false, tool: 'bookmark', onBookmarkRequest })
+    fireEvent.pointerDown(sized(sheets()[4]), { clientX: 100, clientY: 300 })
+    fireEvent.pointerDown(sized(sheets()[2]), { clientX: 100, clientY: 700 })
+    expect(onBookmarkRequest.mock.calls).toEqual([
+      [{ page: 4, y: 0.3 }, ''],
+      [{ page: 2, y: 0.7 }, ''],
+    ])
+  })
+
+  it('locked, the Bookmark tool asks for nothing', async () => {
+    const onBookmarkRequest = vi.fn()
+    const { sheets } = await renderViewer({ locked: true, tool: 'bookmark', onBookmarkRequest })
+    fireEvent.pointerDown(sized(sheets()[2]), { clientX: 100, clientY: 700 })
+    expect(onBookmarkRequest).not.toHaveBeenCalled()
   })
 })
 

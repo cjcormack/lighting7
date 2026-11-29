@@ -724,6 +724,7 @@ internal fun deleteProjectRows(state: State, project: DaoProject) {
     DaoPromptBook.find { DaoPromptBooks.project eq project.id }.forEach { book ->
         DaoPromptBookAnchors.deleteWhere { DaoPromptBookAnchors.promptBook eq book.id }
         DaoPromptBookAnnotations.deleteWhere { DaoPromptBookAnnotations.promptBook eq book.id }
+        DaoPromptBookBookmarks.deleteWhere { DaoPromptBookBookmarks.promptBook eq book.id }
         book.delete()
     }
 
