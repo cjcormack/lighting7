@@ -76,12 +76,57 @@ vi.mock('@/store/stageElements', () => ({
     data: [{ uuid: 'tabs', name: 'House tabs', kind: 'DRAPE', positionZ: 0, params: { operation: 'DRAW', states: { open: 1 } } }],
   }),
 }))
-vi.mock('@/store/selection', () => ({ useDeskSelection: () => [] }))
+const replaceDeskSelectionTargets = vi.fn()
+vi.mock('@/store/selection', () => ({ useDeskSelection: () => [], replaceDeskSelectionTargets: (...a: unknown[]) => replaceDeskSelectionTargets(...a) }))
+let ELSEWHERE: { id: string; name: string; view: string } | null = null
+vi.mock('@/store/windows', async (original) => ({ ...(await original<typeof import('@/store/windows')>()), useProgrammerElsewhere: () => ELSEWHERE }))
+const publishIncludeSelection = vi.fn()
+vi.mock('@/store/includeSelection', async (original) => ({
+  ...(await original<typeof import('@/store/includeSelection')>()),
+  publishIncludeSelection: (...a: unknown[]) => publishIncludeSelection(...a),
+}))
+const includeCue = vi.fn(() => Promise.resolve({ fixtureKeys: ['hex-1', 'hex-2'], groupKeys: [], warnings: [] }))
+vi.mock('@/components/programmer/useInclude', () => ({ useInclude: () => ({ includeCue }) }))
+/** The rig popover's rows are the cue editor's Values grid, stood in for by the three writes its store sends its host. */
+const HOST_WRITES: Record<'values' | 'press' | 'fx', TimelineEditOp[]> = {
+  values: [
+    { op: 'stateSet', cueId: 1, target: { type: 'fixture', key: 'hex-1' }, attribute: 'dimmer', value: '128' },
+    { op: 'stateSet', cueId: 1, target: { type: 'fixture', key: 'hex-1' }, attribute: 'rgbColour', value: null },
+  ],
+  press: [{ op: 'layerPress', cueId: 1, source: { kind: 'PALETTE', id: 1 }, targets: [{ type: 'fixture', key: 'hex-1' }], families: ['COLOUR'] }],
+  fx: [{ op: 'fxOn', cueId: 1, effect: { targetType: 'fixture', targetKey: 'hex-1', fxType: 'Wave', family: 'intensity', attribute: 'dimmer', cycle: 1, blendMode: 'OVERRIDE', order: 'NORMAL' } as never }],
+}
+vi.mock('@/components/cues/editor/CueRowStore', async (original) => ({
+  ...(await original<typeof import('@/components/cues/editor/CueRowStore')>()),
+  CueRowStoreProvider: (props: {
+    timeline?: (ops: TimelineEditOp[], gesture: 'values' | 'press' | 'fx') => Promise<TimelineEditResponse | null>
+    readOnly: boolean
+    children: React.ReactNode
+  }) => (
+    <div data-row-store data-read-only={props.readOnly ? '' : undefined}>
+      {(['values', 'press', 'fx'] as const).map((gesture) => (
+        <button key={gesture} type="button" onClick={() => void props.timeline?.(HOST_WRITES[gesture], gesture)}>
+          Send {gesture}
+        </button>
+      ))}
+      {props.children}
+    </div>
+  ),
+}))
+vi.mock('@/components/cues/editor/CueValuesView', async (original) => ({
+  ...(await original<typeof import('@/components/cues/editor/CueValuesView')>()),
+  CueValuesViewProvider: (props: { focus?: { key: string } | null; children: React.ReactNode }) => <div data-values-focus={props.focus?.key}>{props.children}</div>,
+}))
+vi.mock('@/components/cues/editor/CueValuesGrid', () => ({ CueValuesGrid: () => <div data-values-grid /> }))
 let EDITED = false
 vi.mock('@/store/cueHolds', () => ({ useCueEdited: () => EDITED }))
 vi.mock('@/hooks/useCueFade', () => ({ useCueFade: () => ({ fadeProgress: null, fadeRemainMs: null }) }))
 vi.mock('@/hooks/useMediaQuery', () => ({ useMediaQuery: () => false }))
-vi.mock('@/components/cues/editor/CueEditor', () => ({ CueEditor: () => <div data-cue-editor /> }))
+vi.mock('@/components/cues/editor/CueEditor', () => ({
+  CueEditor: (props: { valuesFocus?: { key: string } | null; tabRequest?: { tab: string } | null }) => (
+    <div data-cue-editor data-focus={props.valuesFocus?.key ?? ''} data-tab={props.tabRequest?.tab ?? ''} />
+  ),
+}))
 vi.mock('@/components/scenery/SceneryControl', () => ({
   SceneryControl: (props: { onWrite: (patch: Record<string, unknown>) => void }) => (
     <button type="button" onClick={() => props.onWrite({ open: 0.5 })}>
@@ -95,7 +140,7 @@ const navigate = vi.fn()
 vi.mock('react-router', async (original) => ({ ...(await original<typeof import('react-router')>()), useNavigate: () => navigate }))
 const openUpdateStage = vi.fn()
 vi.mock('./cueActionDialogsContext', () => ({ useSharedCueActionDialogs: () => ({ openUpdateStage }) }))
-vi.mock('./CueActions', () => ({ CueActions: () => <div data-testid="cue-actions" /> }))
+vi.mock('./CueActions', () => ({ CueActions: () => <div data-testid="cue-actions" />, PROGRAMMER_ELSEWHERE_TOAST_ID: 'programmer-elsewhere' }))
 vi.mock('@tanstack/react-virtual', () => ({
   useVirtualizer: ({ count, estimateSize }: { count: number; estimateSize: () => number }) => ({
     getTotalSize: () => count * estimateSize(),
@@ -107,6 +152,7 @@ vi.mock('@tanstack/react-virtual', () => ({
 import { StackTimeline } from './StackTimeline'
 import { resetTimelineUndo } from './TimelineEditing'
 import { timelineFiltersStore } from '@/lib/stackTimeline/columnOrder'
+import { cuePaneOpenStore } from './CueEditorPane'
 
 const STACK: CueStack = {
   id: 10,
@@ -180,6 +226,12 @@ beforeEach(() => {
   timelineFiltersStore.reset()
   sessionStorage.clear()
   EDITED = false
+  ELSEWHERE = null
+  replaceDeskSelectionTargets.mockClear()
+  publishIncludeSelection.mockClear()
+  includeCue.mockClear()
+  navigate.mockClear()
+  cuePaneOpenStore.reset()
   ANSWER = { changed: [2], released: [], before: [{ cueId: 2, layers: [], adHocFx: [], scenery: [] }], edited: [] }
   TIMELINE = {
     stackId: 10,
@@ -799,5 +851,187 @@ describe('rig cells', () => {
     expect(cell(101, HEX_1).querySelector('[data-timeline-handle]')).toBeNull()
     expect(edit).not.toHaveBeenCalled()
     expect(check).not.toHaveBeenCalled()
+  })
+})
+
+// ── Editing a state, and copy for every cell (lighting7 timeline-rig plan §3.4, §3.5, D15, D16) ─────
+
+describe('a rig cell’s popover', () => {
+  beforeEach(() => {
+    RIG = rigRead()
+    RIG.entries[0].cells[0].families.push({
+      family: 'COLOUR', signature: 'W', uniform: true, own: false, source: { kind: 'LOOK', name: 'Warm' }, colours: ['#ff8800'], label: null, attributes: ['rgbColour'],
+    })
+    RIG_COLUMNS = RIG_REFS
+  })
+
+  const popover = () => document.querySelector<HTMLElement>('[data-timeline-rig-popover]')
+
+  it('opens on a second click, naming where each family comes from, its rows the cue’s narrowed to the target', () => {
+    mount()
+    fireEvent.click(cell(101, HEX_1))
+    expect(popover()).toBeNull()
+    fireEvent.click(cell(101, HEX_1))
+    expect(popover()).toBeTruthy()
+    const sources = [...popover()!.querySelectorAll('[data-timeline-rig-source]')].map((row) => row.textContent)
+    expect(sources).toEqual(['Intensity80%own', 'Colour#ff8800from Look Warm'])
+    expect(popover()!.querySelector('[data-values-focus]')?.getAttribute('data-values-focus')).toBe('hex-1')
+  })
+
+  it('its values, a band’s press and an FX pick are each one timeline/edit request, named in the Timeline’s toast', async () => {
+    mount()
+    fireEvent.click(cell(101, HEX_1))
+    fireEvent.click(cell(101, HEX_1))
+    for (const [n, gesture] of (['values', 'press', 'fx'] as const).entries()) {
+      fireEvent.click(screen.getByRole('button', { name: `Send ${gesture}` }))
+      await waitFor(() => expect(edit).toHaveBeenCalledTimes(n + 1))
+      expect(requests[n].ops).toEqual(HOST_WRITES[gesture])
+    }
+    expect(toast).toHaveBeenCalledWith(expect.stringContaining('Hex 1 pressed'), expect.objectContaining({ action: expect.objectContaining({ label: 'Undo' }) }))
+    expect(toast).toHaveBeenCalledWith(expect.stringContaining('Wave on'), expect.objectContaining({ action: expect.objectContaining({ label: 'Undo' }) }))
+  })
+
+  it('Clear own rows hands the target back, one stateClear', async () => {
+    mount()
+    fireEvent.click(cell(101, HEX_1))
+    fireEvent.click(cell(101, HEX_1))
+    fireEvent.click(popover()!.querySelector('[data-timeline-rig-clear]')!)
+    await waitFor(() => expect(edit).toHaveBeenCalledTimes(1))
+    expect(requests[0].ops).toEqual([{ op: 'stateClear', cueId: 1, target: { type: 'fixture', key: 'hex-1' } }])
+    expect(popover()).toBeNull()
+  })
+
+  it('Edit in programmer stays put where another window shows the programmer, selecting the target there', async () => {
+    ELSEWHERE = { id: 'w2', name: 'Left screen', view: '/projects/1/programmer' }
+    mount()
+    fireEvent.click(cell(101, HEX_1))
+    fireEvent.click(cell(101, HEX_1))
+    fireEvent.click(popover()!.querySelector('[data-timeline-rig-programmer]')!)
+    await waitFor(() => expect(replaceDeskSelectionTargets).toHaveBeenCalledWith([{ type: 'fixture', key: 'hex-1' }]))
+    expect(includeCue).toHaveBeenCalledWith(1, 101)
+    expect(navigate).not.toHaveBeenCalled()
+    expect(toast).toHaveBeenCalledWith('Q1 One loaded into the programmer on Left screen, Hex 1 selected', expect.objectContaining({ id: 'programmer-elsewhere' }))
+  })
+
+  it('Edit in programmer navigates where no other window shows it, with the target the heads it selects', async () => {
+    mount()
+    fireEvent.click(cell(101, HEX_1))
+    fireEvent.click(cell(101, HEX_1))
+    fireEvent.click(popover()!.querySelector('[data-timeline-rig-programmer]')!)
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/projects/1/programmer'))
+    expect(publishIncludeSelection).toHaveBeenCalledWith(['hex-1'], [])
+    expect(replaceDeskSelectionTargets).not.toHaveBeenCalled()
+  })
+
+  it('locked, it opens read-only and Clear own rows asks to unlock', () => {
+    mount({ locked: true, onRequestUnlock: vi.fn() })
+    fireEvent.click(cell(101, HEX_1))
+    fireEvent.click(cell(101, HEX_1))
+    expect(popover()!.querySelector('[data-row-store]')?.hasAttribute('data-read-only')).toBe(true)
+    fireEvent.click(popover()!.querySelector('[data-timeline-rig-clear]')!)
+    expect(screen.getByRole('alertdialog')).toBeTruthy()
+    expect(edit).not.toHaveBeenCalled()
+  })
+
+  it('one selected rig cell turns the pane to its cue’s Values, narrowed to the target', () => {
+    mount()
+    fireEvent.click(cell(102, HEX_1))
+    const editor = document.querySelector('[data-cue-editor]')
+    expect(editor?.getAttribute('data-tab')).toBe('values')
+    expect(editor?.getAttribute('data-focus')).toBe('hex-1')
+  })
+
+  it('the bar’s Clear own rows clears each selected cell holding own rows, with the family segment', async () => {
+    timelineFiltersStore.set({ ...timelineFiltersStore.getSnapshot(), family: 'INTENSITY' })
+    mount()
+    fireEvent.click(cell(101, HEX_1))
+    fireEvent.click(cell(103, HEX_1), { shiftKey: true, detail: 1 })
+    fireEvent.click(document.querySelector('[data-timeline-verb="Clear own rows"]')!)
+    await waitFor(() => expect(edit).toHaveBeenCalledTimes(1))
+    expect(requests[0].ops).toEqual([
+      { op: 'stateClear', cueId: 1, target: { type: 'fixture', key: 'hex-1' }, families: ['INTENSITY'] },
+      { op: 'stateClear', cueId: 2, target: { type: 'fixture', key: 'hex-1' }, families: ['INTENSITY'] },
+    ])
+  })
+})
+
+describe('copy and paste for every cell', () => {
+  const clipboard = () => JSON.parse(localStorage.getItem('timeline.clipboard') ?? 'null')
+
+  it('a palette cell copies by reference and pastes into another cue with its layer’s settings', async () => {
+    mount()
+    fireEvent.click(cell(101, PALETTE))
+    fireEvent.keyDown(window, { key: 'c', metaKey: true })
+    expect(clipboard().cells).toEqual([
+      { cueId: 1, row: 0, col: 0, columnId: PALETTE, column: { kind: 'palette', sourceId: 7, target: { type: 'fixture', key: 'hex-1' }, layerId: 11 } },
+    ])
+    expect(cell(101, PALETTE).querySelector('[data-timeline-copied]')).toBeTruthy()
+    fireEvent.click(cell(104, PALETTE))
+    fireEvent.keyDown(window, { key: 'v', metaKey: true })
+    await waitFor(() => expect(edit).toHaveBeenCalledTimes(1))
+    expect(requests[0].ops).toEqual([
+      { op: 'layerOn', cueId: 4, source: { kind: 'PALETTE', id: 7 }, target: { type: 'fixture', key: 'hex-1' }, settingsFrom: 11 },
+    ])
+  })
+
+  it('⌘X then ⌘V is a move: one request that pastes and then turns the source off, and the clipboard empties', async () => {
+    mount()
+    fireEvent.click(cell(101, SCENERY))
+    fireEvent.keyDown(window, { key: 'x', metaKey: true })
+    expect(clipboard().cut).toBe(true)
+    expect(edit).not.toHaveBeenCalled()
+    fireEvent.click(cell(104, SCENERY))
+    fireEvent.keyDown(window, { key: 'v', metaKey: true })
+    await waitFor(() => expect(edit).toHaveBeenCalledTimes(1))
+    expect(requests[0].ops).toEqual([
+      { op: 'scenerySet', cueId: 4, elementUuid: 'tabs', from: { cueId: 1, elementUuid: 'tabs' } },
+      { op: 'sceneryClear', cueId: 1, elementUuid: 'tabs' },
+    ])
+    await waitFor(() => expect(localStorage.getItem('timeline.clipboard')).toBeNull())
+  })
+
+  it('Esc cancels a cut, and so does a new copy', () => {
+    mount()
+    fireEvent.click(cell(101, PALETTE))
+    fireEvent.keyDown(window, { key: 'x', metaKey: true })
+    expect(clipboard().cut).toBe(true)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(clipboard()).toBeNull()
+
+    fireEvent.click(cell(101, PALETTE))
+    fireEvent.keyDown(window, { key: 'x', metaKey: true })
+    fireEvent.keyDown(window, { key: 'c', metaKey: true })
+    expect(clipboard().cut).toBeUndefined()
+  })
+
+  it('a block pastes each column the same number of cue rows down, past the marker', async () => {
+    mount()
+    fireEvent.click(cell(101, PALETTE))
+    fireEvent.click(cell(101, SCENERY), { metaKey: true, detail: 1 })
+    fireEvent.click(cell(103, PALETTE), { metaKey: true, detail: 1 })
+    fireEvent.keyDown(window, { key: 'c', metaKey: true })
+    fireEvent.click(cell(102, PALETTE))
+    fireEvent.keyDown(window, { key: 'v', metaKey: true })
+    await waitFor(() => expect(edit).toHaveBeenCalledTimes(1))
+    // Q1's row lands on Q2, Q3's — two cue rows down, the marker no row — on Q4.
+    expect(requests[0].ops).toEqual([
+      { op: 'layerOn', cueId: 2, source: { kind: 'PALETTE', id: 7 }, target: { type: 'fixture', key: 'hex-1' }, settingsFrom: 11 },
+      { op: 'scenerySet', cueId: 2, elementUuid: 'tabs', from: { cueId: 1, elementUuid: 'tabs' } },
+      { op: 'layerOn', cueId: 4, source: { kind: 'PALETTE', id: 7 }, target: { type: 'fixture', key: 'hex-1' }, settingsFrom: 13 },
+    ])
+  })
+
+  it('a refused paste names every cell the desk refused', async () => {
+    mount()
+    localStorage.setItem('timeline.clipboard', JSON.stringify({
+      projectId: 1, stackId: 10, family: null,
+      cells: [{ cueId: 1, row: 0, col: 0, columnId: SCENERY, column: { kind: 'scenery', elementUuid: 'tabs' } }],
+    }))
+    CHECK = { refused: ['Q2: House tabs has no change to copy', 'Q4: House tabs has no change to copy'] }
+    fireEvent.click(cell(102, SCENERY))
+    fireEvent.click(cell(104, SCENERY), { metaKey: true, detail: 1 })
+    const paste = () => document.querySelector<HTMLButtonElement>('[data-timeline-verb="Paste"]')!
+    await waitFor(() => expect(paste().title).toBe('Q2: House tabs has no change to copy\nQ4: House tabs has no change to copy'))
+    expect(paste().disabled).toBe(true)
   })
 })

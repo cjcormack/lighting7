@@ -1,13 +1,13 @@
 import type { CueTarget } from '@/api/cuesApi'
 import type { TimelineEditOp, TimelineEditResponse } from '@/api/stackTimelineApi'
-import type { TimelineClip, TimelineClipCell } from './clipboard'
 import type { TimelineCellAddress, TimelineCueRef } from './edits'
 import type { TimelineColumn } from './model'
+import type { TimelineRigCells } from './rig'
 
 /**
- * Copying a rig cell's state (lighting7 timeline-rig plan §3.3, D11–D16) as op lists: pure, one list
- * per gesture, every op a `stateCopy` the desk resolves when it lands (P3, P4). The family segment is
- * the mask a copy carries (D10).
+ * A rig cell's state dragged and filled (lighting7 timeline-rig plan §3.3, D11–D16) as op lists: pure,
+ * one list per gesture, every op a `stateCopy` the desk resolves when it lands (P3, P4); copy and paste
+ * are every cell's (`paste.ts`). The family segment is the mask a copy carries (D10).
  */
 
 /** A stateCopy's `families`: the one family the segment picks, or every family. */
@@ -35,83 +35,6 @@ export function rigAddresses(
   return selected
     .filter((a) => row.has(a.entryId) && shown[col.get(a.columnId) ?? -1]?.kind === 'rig')
     .sort((a, b) => row.get(a.entryId)! - row.get(b.entryId)! || col.get(a.columnId)! - col.get(b.columnId)!)
-}
-
-/**
- * ⌘C over rig cells (D16): which cells, each by its cue and target with its offset in cue rows and
- * rig columns from the block's corner, and the family segment as the mask. Null where no rig cell
- * has a target.
- */
-export function rigCopy(
-  projectId: number,
-  stackId: number,
-  order: readonly TimelineCueRef[],
-  shown: readonly TimelineColumn[],
-  selected: readonly TimelineCellAddress[],
-  family: string | null,
-): TimelineClip | null {
-  const rigShown = shown.filter((c) => c.kind === 'rig')
-  const cells: TimelineClipCell[] = rigAddresses(order, shown, selected).flatMap((a) => {
-    const target = targetOf(shown.find((c) => c.id === a.columnId))
-    if (target == null) return []
-    return [{
-      cueId: order.find((c) => c.entryId === a.entryId)!.cueId,
-      row: order.findIndex((c) => c.entryId === a.entryId),
-      col: rigShown.findIndex((c) => c.id === a.columnId),
-      column: { kind: 'rig' as const, target },
-    }]
-  })
-  if (cells.length === 0) return null
-  const row0 = Math.min(...cells.map((c) => c.row))
-  const col0 = Math.min(...cells.map((c) => c.col))
-  for (const cell of cells) {
-    cell.row -= row0
-    cell.col -= col0
-  }
-  return { projectId, stackId, family, cells }
-}
-
-/**
- * ⌘V into [selected]'s rig cells (D13, D16). One copied cell pastes into every selected rig cell. A
- * block pastes once, from the first selected rig cell down and right, each cell the same number of
- * cue rows and rig columns from it as it was from the block's corner; one that falls off the grid is
- * left. Another project's clipboard pastes nothing.
- */
-export function rigPasteOps(
-  clip: TimelineClip | null,
-  projectId: number,
-  order: readonly TimelineCueRef[],
-  shown: readonly TimelineColumn[],
-  selected: readonly TimelineCellAddress[],
-): TimelineEditOp[] {
-  if (clip == null || clip.projectId !== projectId || clip.cells.length === 0) return []
-  const into = rigAddresses(order, shown, selected)
-  if (into.length === 0) return []
-  const seen = new Set<string>()
-  const ops: TimelineEditOp[] = []
-  const push = (cell: TimelineClipCell, cueId: number, to: CueTarget) => {
-    const key = `${cueId}|${to.type}:${to.key}`
-    if (seen.has(key)) return
-    seen.add(key)
-    ops.push(stateCopy(cell.cueId, cell.column.target, cueId, to, clip.family))
-  }
-  if (clip.cells.length === 1) {
-    for (const address of into) {
-      const cue = order.find((c) => c.entryId === address.entryId)
-      const to = targetOf(shown.find((c) => c.id === address.columnId))
-      if (cue && to) push(clip.cells[0], cue.cueId, to)
-    }
-    return ops
-  }
-  const rigShown = shown.filter((c) => c.kind === 'rig')
-  const row0 = order.findIndex((c) => c.entryId === into[0].entryId)
-  const col0 = rigShown.findIndex((c) => c.id === into[0].columnId)
-  for (const cell of clip.cells) {
-    const cue = order[row0 + cell.row]
-    const to = targetOf(rigShown[col0 + cell.col])
-    if (cue && to) push(cell, cue.cueId, to)
-  }
-  return ops
 }
 
 /**
@@ -169,6 +92,36 @@ export function rigFillDownOps(
       seen.add(cue.cueId)
       ops.push(stateCopy(top.cueId, target, cue.cueId, target, family))
     }
+  }
+  return ops
+}
+
+/**
+ * *Clear own rows* over rig cells (D15): each selected cell whose cue holds rows of its target's own
+ * handed back to its group and the cue's Looks, for the family segment's family or every one. A cue
+ * placed twice is cleared once.
+ */
+export function rigClearOps(
+  order: readonly TimelineCueRef[],
+  shown: readonly TimelineColumn[],
+  cells: TimelineRigCells,
+  selected: readonly TimelineCellAddress[],
+  family: string | null,
+): TimelineEditOp[] {
+  const seen = new Set<string>()
+  const ops: TimelineEditOp[] = []
+  for (const address of rigAddresses(order, shown, selected)) {
+    const column = shown.find((c) => c.id === address.columnId)
+    const target = targetOf(column)
+    const cue = order.find((c) => c.entryId === address.entryId)
+    const cell = cells.get(address.entryId)?.get(address.columnId)
+    if (target == null || cue == null || cell == null) continue
+    const own = family == null ? cell.own : cell.families.some((f) => f.family === family && f.own)
+    const key = `${cue.cueId}|${target.type}:${target.key}`
+    if (!own || seen.has(key)) continue
+    seen.add(key)
+    const families = familiesOf(family)
+    ops.push({ op: 'stateClear', cueId: cue.cueId, target, ...(families ? { families } : {}) })
   }
   return ops
 }

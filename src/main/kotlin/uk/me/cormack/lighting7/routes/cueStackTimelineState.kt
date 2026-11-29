@@ -273,7 +273,7 @@ internal class StateCopyPlanner(
     }
 
     /** A stored row's family, read off its target's first head; null where the rig cannot say. */
-    private fun rowFamily(row: CueAttributeAssignmentDto): AttributeFamily? {
+    fun rowFamily(row: CueAttributeAssignmentDto): AttributeFamily? {
         if (canonicalAttributeName(row.attribute).equals("position", ignoreCase = true)) return AttributeFamily.POSITION
         val head = when (row.targetType) {
             TargetRef.Group.TYPE -> runCatching { fixtures.untypedGroup(row.targetKey).fixtures.firstOrNull() }.getOrNull()
@@ -397,3 +397,11 @@ internal data class TimelineStateKeptDto(val family: String, val source: Timelin
 
 @Serializable
 internal data class TimelineStateFxDto(val fxType: String, val attribute: String? = null, val over: String, val via: String? = null)
+
+/** §3.4: one own row of [target] in a cue; a null [value] takes it away. */
+@Serializable
+internal data class StateSetOp(val cueId: Int, val target: CueTargetDto, val attribute: String, val value: String?)
+
+/** §3.4's *Clear own rows*: [target]'s own rows for [families] (`AttributeFamily` names), all when absent. */
+@Serializable
+internal data class StateClearOp(val cueId: Int, val target: CueTargetDto, val families: List<String>? = null)
