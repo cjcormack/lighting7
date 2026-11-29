@@ -28,6 +28,7 @@ import uk.me.cormack.lighting7.models.CueTargetDto
 import uk.me.cormack.lighting7.models.DaoFixturePatch
 import uk.me.cormack.lighting7.models.DaoFixturePatches
 import uk.me.cormack.lighting7.fixture.MoverHead
+import uk.me.cormack.lighting7.show.AimPlacement
 import uk.me.cormack.lighting7.show.FocusRange
 import uk.me.cormack.lighting7.show.MoverLens
 import uk.me.cormack.lighting7.show.lensDistance

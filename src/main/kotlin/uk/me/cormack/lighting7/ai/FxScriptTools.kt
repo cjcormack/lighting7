@@ -20,12 +20,17 @@ import kotlinx.serialization.json.putJsonObject
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import uk.me.cormack.lighting7.fixture.Fixture
+import uk.me.cormack.lighting7.fx.AimMemory
+import uk.me.cormack.lighting7.fx.AimRigs
 import uk.me.cormack.lighting7.fx.CompiledFxScript
 import uk.me.cormack.lighting7.fx.FxContext
+import uk.me.cormack.lighting7.fx.FxHead
 import uk.me.cormack.lighting7.fx.FxMode
 import uk.me.cormack.lighting7.fx.FxOutput
 import uk.me.cormack.lighting7.fx.FxOutputType
 import uk.me.cormack.lighting7.fx.FxSource
+import uk.me.cormack.lighting7.fx.HeadAimer
 import uk.me.cormack.lighting7.fx.MasterClock
 import uk.me.cormack.lighting7.fx.ParameterInfo
 import uk.me.cormack.lighting7.fx.ScriptFxAdapter
@@ -41,6 +46,7 @@ import uk.me.cormack.lighting7.routes.FxPreviewOutcome
 import uk.me.cormack.lighting7.routes.FxPreviewRequest
 import uk.me.cormack.lighting7.routes.FxPreviewSeries
 import uk.me.cormack.lighting7.routes.FxPreviewWindow
+import uk.me.cormack.lighting7.routes.headsOf
 import uk.me.cormack.lighting7.routes.normaliseCompatibleAttributes
 import uk.me.cormack.lighting7.routes.parametersProblem
 import uk.me.cormack.lighting7.routes.previewFx
@@ -575,7 +581,9 @@ internal class FxScriptTools(private val state: State) {
      * Run [compiled] as the engine would on four heads, with its default parameters, off the calling
      * thread and against a deadline: a script that throws, loops or answers the wrong output is refused
      * before the output loop ever runs it. A STANDARD FX is asked at eight phases of head 1 and once on
-     * each head; a STATEFUL one steps sixteen 20 ms ticks over the four heads.
+     * each head; a STATEFUL one steps sixteen 20 ms ticks over the four heads. The heads are the desk
+     * selection's, repeated to make four, so an aim reaches the rig; with nothing selected they are
+     * four heads with no placement, whose [FxHead.aimAt] answers null.
      */
     private fun trialRun(
         compiled: CompiledFxScript,
@@ -585,7 +593,11 @@ internal class FxScriptTools(private val state: State) {
         defaultTiming: Timing,
     ): Trial {
         val factory = ScriptFxAdapter.createFactory(compiled, parameters, name, outputType, defaultTiming)
-        fun context(member: Int) = FxContext(groupSize = 4, memberIndex = member, distributionOffset = member / 4.0, hasDistributionSpread = true)
+        val heads = trialHeads()
+        fun context(member: Int) = FxContext(
+            groupSize = 4, memberIndex = member, distributionOffset = member / 4.0, hasDistributionSpread = true,
+            head = heads[member % heads.size],
+        )
         val task = FutureTask {
             val fx = factory(parameters.associate { it.name to it.defaultValue }, null, null)
             val samples = mutableListOf<Pair<String, FxOutput>>()
@@ -629,7 +641,7 @@ internal class FxScriptTools(private val state: State) {
             FxOutputType.POSITION -> FxOutput.Position::class
             FxOutputType.STEPS -> FxOutput.Steps::class
         }
-        samples.firstOrNull { !expected.isInstance(it.second) }?.let { (at, output) ->
+        samples.firstOrNull { it.second !== FxOutput.Hold && !expected.isInstance(it.second) }?.let { (at, output) ->
             return Trial.Refused(
                 "At $at the script answered ${output::class.simpleName}, but its outputType $outputType needs FxOutput.${expected.simpleName}",
             )
@@ -637,11 +649,22 @@ internal class FxScriptTools(private val state: State) {
         return Trial.Ran(samples.map { (at, output) -> at to describe(output) })
     }
 
+    private fun trialHeads(): List<FxHead> {
+        val memory = AimMemory()
+        val fixtures = state.show.fixtures
+        val selected = headsOf(state, state.deskSelection.state.value.targets, mutableListOf()).values
+            .filterIsInstance<Fixture>().take(4)
+        if (selected.isEmpty()) return List(4) { FxHead("trial-head-${it + 1}", null, null, memory) }
+        val rigs = AimRigs(fixtures)
+        return selected.map { FxHead(it.key, null, HeadAimer(it.key, fixtures, state.show.rigPlacements, rigs), memory) }
+    }
+
     private fun describe(output: FxOutput): String = when (output) {
         is FxOutput.Slider -> "${output.value}"
         is FxOutput.Colour -> output.color.toSerializedString()
         is FxOutput.Position -> "${axisText(output.panExact)},${axisText(output.tiltExact)}"
         is FxOutput.Steps -> "steps"
+        FxOutput.Hold -> "hold"
     }
 
     /** A whole step as before; a fraction to three places, trailing zeros dropped. */

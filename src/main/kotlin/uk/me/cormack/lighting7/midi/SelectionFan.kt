@@ -12,7 +12,7 @@ import uk.me.cormack.lighting7.fx.POSITION_CENTRE_MIN
 import uk.me.cormack.lighting7.fx.ProgrammerOwner
 import uk.me.cormack.lighting7.models.CueTargetDto
 import uk.me.cormack.lighting7.routes.AimNearDto
-import uk.me.cormack.lighting7.routes.AimPlacement
+import uk.me.cormack.lighting7.show.AimPlacement
 import uk.me.cormack.lighting7.routes.aimPlacements
 import uk.me.cormack.lighting7.routes.LocalPosition
 import uk.me.cormack.lighting7.routes.FanBaseDto

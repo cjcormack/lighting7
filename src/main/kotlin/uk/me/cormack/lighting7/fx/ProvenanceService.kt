@@ -977,7 +977,7 @@ class ProvenanceService internal constructor(
         is FxOutput.Colour -> CueAssignmentResolver.AttributeValue.Colour(color)
         is FxOutput.Position -> CueAssignmentResolver.AttributeValue.Position(pan, tilt)
         // Read for a target's baseline alone, which is always a value of its own type.
-        is FxOutput.Steps -> error("A baseline is a value, never steps")
+        is FxOutput.Steps, FxOutput.Hold -> error("A baseline is a value, never steps or a hold")
     }
 
     companion object {

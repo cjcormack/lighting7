@@ -228,8 +228,9 @@ internal data class FxPreviewOutput(
 /**
  * One thing a chase does on a wheel head that the operator would not guess: `SAME_SLOT` (the step
  * labels [colours] all land on [slot]), `NO_SPLIT` (a split of [from] into [to] the wheel cannot
- * hold, [reason] `WHEEL` or `NOT_NEIGHBOURS`, so it changes at the split's middle) or `TOO_FAST`
- * (each step is [stepMs], the wheel's longest move [needMs]).
+ * hold, [reason] `WHEEL` or `NOT_NEIGHBOURS`, so it changes at the split's middle), `TOO_FAST`
+ * (each step is [stepMs], the wheel's longest move [needMs]) or, on any head, `OUT_OF_REACH` (the FX
+ * aimed it at a point it cannot reach, so it holds there).
  */
 @Serializable
 internal data class FxPreviewNote(
@@ -692,6 +693,7 @@ private fun noteOf(note: FxWheelNote): FxPreviewNote = when (note) {
     is FxWheelNote.SameSlot -> FxPreviewNote("SAME_SLOT", colours = note.colours, slot = note.slot)
     is FxWheelNote.NoSplit -> FxPreviewNote("NO_SPLIT", from = note.from, to = note.to, reason = note.reason.name)
     is FxWheelNote.TooFast -> FxPreviewNote("TOO_FAST", needMs = note.needMs, stepMs = note.stepMs)
+    FxWheelNote.OutOfReach -> FxPreviewNote("OUT_OF_REACH")
 }
 
 /** [series] on [head]'s [attribute] read as slots, where that is a colour wheel; else null. */

@@ -43,6 +43,7 @@ import uk.me.cormack.lighting7.fx.parsePaletteColourRefUuid
 import uk.me.cormack.lighting7.fx.parsePaletteIntent
 import uk.me.cormack.lighting7.models.CueTargetDto
 import uk.me.cormack.lighting7.models.TargetRef
+import uk.me.cormack.lighting7.show.AimPlacement
 import uk.me.cormack.lighting7.show.JOG_DEFAULT_PLANE_Z
 import uk.me.cormack.lighting7.state.State
 import kotlin.math.roundToInt

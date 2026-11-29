@@ -120,6 +120,8 @@ export function noteWords(note: FxPreviewNote, names: ReadonlyMap<string, string
         : `This wheel does not split: ${name(note.from)} changes to ${name(note.to)} at the split’s middle`
     case 'TOO_FAST':
       return `Each step is ${note.stepMs ?? '?'} ms; the wheel needs ${note.needMs ?? '?'} ms to get there`
+    case 'OUT_OF_REACH':
+      return 'Some points are out of this head’s reach, so it holds there'
     default:
       return note.kind
   }

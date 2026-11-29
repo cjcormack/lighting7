@@ -98,5 +98,6 @@ describe('landsOnFrom (wheel-colour-chase plan D8)', () => {
     expect(noteWords({ kind: 'NO_SPLIT', from: 'RED', to: 'YELLOW', reason: 'NOT_NEIGHBOURS' }, names)).toBe(
       'Red and Yellow are not neighbours, so the wheel changes at the split’s middle',
     )
+    expect(noteWords({ kind: 'OUT_OF_REACH' })).toBe('Some points are out of this head’s reach, so it holds there')
   })
 })

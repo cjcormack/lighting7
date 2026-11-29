@@ -272,7 +272,7 @@ internal class FxSampler(
             FxTargetExpansion.Kind.DIRECT_FIXTURE -> {
                 val carry = effect.splitMember
                 out[effect.target.targetKey] =
-                    if (carry == null) Member(1, 0.0, FxContext.SINGLE, FxLadderRung.SINGLE)
+                    if (carry == null) Member(1, 0.0, view.plans(effect, expansion, dyn).single, FxLadderRung.SINGLE)
                     else Member(carry.groupSize, carry.offset, carry.context, rung = null)
             }
             FxTargetExpansion.Kind.FIXTURE_ELEMENTS -> {
@@ -338,6 +338,9 @@ internal class FxSampler(
         val own = painting.map { DoubleArray(n) }
         val reasons = painting.map { (effect, _) -> heldBack(effect, key, attribute) }
         val dynamics = painting.map { (effect, _) -> reads.dynamicsOf(effect) }
+        // Each FX aims from its own memory here, so a preview never moves the stage's.
+        val aims = painting.map { AimMemory() }
+        val contexts = painting.mapIndexed { i, (_, member) -> member.context.aimingFrom(aims[i]) }
         val weights = painting.mapIndexed { i, (effect, _) ->
             FxBlend.weight(dynamics[i].amount, ENVELOPE, view.stackAmount(effect)) * view.replaced(effect, key, attribute)
         }
@@ -373,11 +376,16 @@ internal class FxSampler(
                     stateful[i]?.calculateStateful(
                         MasterClock.ClockTick(s.toLong(), 0, 0, 0.0, (s * sampleMs).roundToLong()),
                         if (s == 0) 0L else sampleMs.roundToLong(),
-                        member.context,
-                    ) ?: checkNotNull(standard[i]).calculate(phase, member.context)
+                        contexts[i],
+                    ) ?: checkNotNull(standard[i]).calculate(phase, contexts[i])
                 } catch (_: Throwable) {
                     // Throwable for the compose pass's reason (a script's StackOverflowError, a class
                     // that fails to link); an FX that throws paints nothing there, so it holds here.
+                    holding[i][s] = true
+                    outputs[i].set(s, before)
+                    continue
+                }
+                if (output === FxOutput.Hold) {
                     holding[i][s] = true
                     outputs[i].set(s, before)
                     continue
@@ -405,14 +413,14 @@ internal class FxSampler(
                     slots = member.context.numDistinctSlots,
                     starts = starts(own[i], holding[i]),
                     rung = member.rung,
-                    notes = stepShape(standard[i], member.context)?.let { (steps, split) ->
+                    notes = stepShape(standard[i], member.context.aimingFrom(AimMemory()))?.let { (steps, split) ->
                         val landed = targetOf(effect) as? SettingTarget ?: return@let null
                         WheelNotes.of(
                             landed, fixture, steps, labelsOf(steps), split,
                             if (landed.colourWheel) view.fittedMedia(fixture) else null,
                             stepMs = memberCycleMs(effect, member.groupSize, dynamics[i], clock, reads) / steps.size,
                         )
-                    }.orEmpty(),
+                    }.orEmpty() + listOfNotNull(FxWheelNote.OutOfReach.takeIf { aims[i].outOfReach }),
                 )
             },
         )
@@ -496,7 +504,7 @@ internal class FxSampler(
                     FxBlend.positionAxis(base.tiltExact, value.tiltExact, blend, weight, AttributeCategory.TILT_FINE in planes),
                 )
             }
-            is FxOutput.Steps -> before
+            is FxOutput.Steps, FxOutput.Hold -> before
         }
 
     private fun sliderOf(value: FxOutput): UByte = (value as? FxOutput.Slider)?.value ?: 0u
@@ -621,7 +629,7 @@ internal class FxSampler(
                     amber?.set(s, colour.amber.toByte())
                     uv?.set(s, colour.uv.toByte())
                 }
-                is FxOutput.Steps -> {}
+                is FxOutput.Steps, FxOutput.Hold -> {}
             }
         }
 
