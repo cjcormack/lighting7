@@ -238,7 +238,7 @@ session N — title*. Never merge a later session's PR before an earlier one.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | Edit in programmer stays put | planned | | | |
+| 1 | Edit in programmer stays put | in review | `claude/sharp-mayer-z7ligg` | | |
 | 2 | Rig columns, read-only | planned | | | |
 | 3 | Copying a state | planned | | | |
 | 4 | Editing a state, and copy for every cell | planned | | | |
@@ -257,7 +257,14 @@ the next; whoever merges the last fills its own.
 - **Tests:** per host kind that the press navigates with no such window and stays with one; a
   window of another user, or on another project, does not count; Blind edit still waits for Blind;
   the toast's *Open here* navigates; the desk selection is written only when staying.
-- **Docs:** `frontend/CLAUDE.md` §"The cue action set", `docs/desk-screens.md`.
+- **Docs:** `frontend/CLAUDE.md` §"The cue action set" (which is in `frontend/docs/ui-show.md`),
+  `docs/desk-screens.md`.
+- **As built:** *Open in FX editor* staying put writes its heads with a desk-selection replace
+  (`replaceDeskSelectionTargets`), whether or not the pressing window follows the desk, and turns
+  the other window to its FX table on *Selection* with the FX picked through `windows.viewOptions`
+  (`table`, `fxView`, `fxPicked`): the FX tab's view and picked FX are per tab
+  (`lib/fxEditorView.ts`), so they travel as view options the receiver applies. A `viewOptions`
+  frame naming another project's view is ignored.
 - **Checks:** `npm run check:quick`.
 
 ### Session 2 — Rig columns, read-only

@@ -100,6 +100,7 @@ import uk.me.cormack.lighting7.models.DaoProject
 import uk.me.cormack.lighting7.models.DaoPromptBook
 import uk.me.cormack.lighting7.models.DaoPromptBookAnchor
 import uk.me.cormack.lighting7.models.DaoPromptBookAnnotation
+import uk.me.cormack.lighting7.models.DaoPromptBookBookmark
 import uk.me.cormack.lighting7.models.DaoRigging
 import uk.me.cormack.lighting7.models.DaoScript
 import uk.me.cormack.lighting7.models.CueSpeedMasterDto
@@ -720,7 +721,7 @@ fun seedRichProject(state: State): Int = transaction(state.database) {
         cycle = 4.0; blendMode = "OVERRIDE"; order = "NORMAL"
         spread = 2.0
         spreadUnit = "STEP"
-        // Where it starts (moving-head-fx plan D13, formatVersion 57), non-default in each FX home.
+        // Where it starts (moving-head-fx plan D13, formatVersion 59), non-default in each FX home.
         start = "NEXT_BAR"
         sortOrder = 0
     }
@@ -1162,10 +1163,10 @@ fun seedRichProject(state: State): Int = transaction(state.database) {
         region = listOf(PromptBookRectDto(page = 0, x = 0.1, y = 0.2, w = 0.8, h = 0.05))
         label = "LX 1"
     }
-    // The shared cue's second place gets its own anchor (D4).
+    // The shared cue's second place gets its own anchor (D4), a line (prompt-book navigation D12).
     DaoPromptBookAnchor.new {
         this.promptBook = promptBook; entry = cue1Act2Entry
-        region = listOf(PromptBookRectDto(page = 7, x = 0.1, y = 0.4, w = 0.8, h = 0.05))
+        region = listOf(PromptBookRectDto(page = 7, x = 0.1, y = 0.4, w = 0.8, h = 0.0))
         label = "LX 1 (act two)"
     }
     DaoPromptBookAnnotation.new {
@@ -1176,6 +1177,13 @@ fun seedRichProject(state: State): Int = transaction(state.database) {
         this.promptBook = promptBook; kind = "NOTE"
         region = listOf(PromptBookRectDto(page = 2, x = 0.05, y = 0.9, w = 0.4, h = 0.03))
         text = "slow build, watch conductor"; color = "#ffb000"; tone = "warn"
+    }
+    // Bookmarks: one with a label, one without.
+    DaoPromptBookBookmark.new {
+        this.promptBook = promptBook; kind = "ACT"; title = "Act One"; label = "I"; page = 3; y = 0.05
+    }
+    DaoPromptBookBookmark.new {
+        this.promptBook = promptBook; kind = "NUMBER"; title = "Opening"; page = 4; y = 0.35
     }
 
     // parked channels — two on universe 0, one on universe 1, exercises sort + UUID round-trip

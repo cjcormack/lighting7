@@ -56,9 +56,18 @@ import { resetWorkLightsStore, setWorkLights } from '@/components/stage3d/scene/
 import { resetBodyColoursStore, setBodyColours } from '@/components/stage3d/scene/bodyColours'
 import { resetMovesInDarkStore, setMovesInDark } from '@/components/stage3d/scene/movesInDark'
 import { getProgrammerTable, resetProgrammerTableStore, setProgrammerTable } from '@/lib/programmerTables'
+import { getFxTabView, getPickedFx, setFxTabView, setPickedFx } from '@/lib/fxEditorView'
 import { store } from './index'
 import { restApi } from './restApi'
-import { coPagedWindowNames, thisWindowRow, useCoPagedWindowNames, useDeskWindows, useThisWindow } from './windows'
+import {
+  coPagedWindowNames,
+  programmerElsewhere,
+  thisWindowRow,
+  useCoPagedWindowNames,
+  useDeskWindows,
+  useProgrammerElsewhere,
+  useThisWindow,
+} from './windows'
 import { handleWindowCommand, useWindowsBridge } from '@/components/screens/useWindowsBridge'
 import { ShowOnStageButton } from '@/components/cues/editor/ShowOnStageButton'
 import type { DeskWindow } from '@/api/windowsApi'
@@ -167,6 +176,59 @@ describe('the co-paged windows (desk-follow plan D7)', () => {
       windowsWs.fire([busk('s-1', 'w-1', 'Screen 1', 'true'), busk('s-2', 'w-2', 'Screen 2', 'false')])
     })
     await waitFor(() => expect(result.current).not.toContain('Screen 2'))
+  })
+})
+
+describe('programmerElsewhere (timeline-rig plan D1, D2)', () => {
+  const as = (user: string | null, w: DeskWindow): DeskWindow => ({ ...w, user })
+  const me = as('chris', row('s-1', 'w-1', 'Screen 1', '/projects/1/show'))
+
+  it('names the first other window of this user on this project’s programmer, in the Screens order', () => {
+    const windows = [
+      me,
+      as('chris', row('s-2', 'w-2', 'Screen 2', '/projects/1/busk')),
+      as('chris', row('s-3', 'w-3', 'Screen 3')),
+      as('chris', row('s-4', 'w-4', 'Screen 4')),
+    ]
+    expect(programmerElsewhere(windows, 1, 'w-1')?.name).toBe('Screen 3')
+  })
+
+  it('does not count another user’s window, nor one on another project’s programmer', () => {
+    const windows = [me, as('alex', row('s-2', 'w-2', 'Screen 2')), as('chris', row('s-3', 'w-3', 'Screen 3', '/projects/2/programmer'))]
+    expect(programmerElsewhere(windows, 1, 'w-1')).toBeNull()
+  })
+
+  it('is nobody while this window has no row, or shows that programmer itself', () => {
+    const other = as('chris', row('s-2', 'w-2', 'Screen 2'))
+    expect(programmerElsewhere([other], 1, 'w-1')).toBeNull()
+    expect(programmerElsewhere([as('chris', row('s-1', 'w-1', 'Screen 1')), other], 1, 'w-1')).toBeNull()
+  })
+
+  it('counts no row of a duplicated tab, which shares this window’s id', () => {
+    const twin = as('chris', row('s-2', 'w-1', 'Screen 1'))
+    expect(programmerElsewhere([me, twin], 1, 'w-1')).toBeNull()
+    expect(programmerElsewhere([me, twin, as('chris', row('s-3', 'w-3', 'Screen 3'))], 1, 'w-1')).toBeNull()
+    const twinOnShow = as('chris', row('s-2', 'w-1', 'Screen 1', '/projects/1/show'))
+    expect(programmerElsewhere([me, twinOnShow, as('chris', row('s-3', 'w-3', 'Screen 3'))], 1, 'w-1')?.id).toBe('s-3')
+  })
+
+  it('counts a window on a bootstrap-open desk, where no window has a user', () => {
+    expect(programmerElsewhere([row('s-1', 'w-1', 'Screen 1', '/projects/1/show'), row('s-2', 'w-2', 'Screen 2')], 1, 'w-1')?.id).toBe('s-2')
+  })
+
+  it('answers live, and keeps its identity across a frame that changes nothing it names', async () => {
+    windowsWs.last = [row('s-1', 'w-1', 'Screen 1', '/projects/1/show'), row('s-2', 'w-2', 'Screen 2')]
+    const { result } = renderHook(() => useProgrammerElsewhere(1), { wrapper })
+    await waitFor(() => expect(result.current).toEqual({ id: 's-2', name: 'Screen 2', view: '/projects/1/programmer' }))
+    const before = result.current
+    act(() => {
+      windowsWs.fire([row('s-1', 'w-1', 'Screen 1', '/projects/1/show'), { ...row('s-2', 'w-2', 'Screen 2'), fullscreen: true }])
+    })
+    expect(result.current).toBe(before)
+    act(() => {
+      windowsWs.fire([row('s-1', 'w-1', 'Screen 1', '/projects/1/show'), row('s-2', 'w-2', 'Screen 2', '/projects/1/show')])
+    })
+    await waitFor(() => expect(result.current).toBeNull())
   })
 })
 
@@ -477,6 +539,24 @@ describe('handleWindowCommand — the Programmer’s table (tables-colours plan 
     expect(getProgrammerTable()).toBe('stack')
     expect(handleWindowCommand(frame('/projects/1/programmer', { table: 'looks' }), ctx('/projects/1/programmer'))).toBe('applied')
     expect(getProgrammerTable()).toBe('stack')
+  })
+
+  it('ignores a frame naming another project’s programmer (timeline-rig plan D2)', () => {
+    expect(handleWindowCommand(frame('/projects/2/programmer', { table: 'fx' }), ctx('/projects/1/programmer'))).toBe('ignored')
+    expect(getProgrammerTable()).toBe('values')
+  })
+
+  it('turns the FX tab to Selection with the FX picked, Open in FX editor’s frame (timeline-rig plan D1)', () => {
+    setFxTabView('all')
+    setPickedFx(null)
+    const options = { table: 'fx', fxView: 'selection', fxPicked: '42' }
+    expect(handleWindowCommand(frame('/projects/1/programmer', options), ctx('/projects/1/programmer'))).toBe('applied')
+    expect(getProgrammerTable()).toBe('fx')
+    expect(getPickedFx()).toBe(42)
+    expect(getFxTabView()).toBe('selection')
+    expect(handleWindowCommand(frame('/projects/1/programmer', { fxView: 'grid', fxPicked: 'x' }), ctx('/projects/1/programmer'))).toBe('applied')
+    expect(getPickedFx()).toBe(42)
+    expect(getFxTabView()).toBe('selection')
   })
 })
 

@@ -2,7 +2,7 @@
 import { StrictMode, Suspense, type ComponentProps } from 'react'
 import { act, fireEvent, render, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { CueAnchorDto, Region } from '../../api/promptBooksApi'
+import type { BookmarkDto, CueAnchorDto, Region } from '../../api/promptBooksApi'
 
 /**
  * The render window, which is most of what this file is about.
@@ -55,7 +55,18 @@ vi.mock('react-pdf', async () => {
     // the setting from, says `suspense={false}`.
     Page: ({ pageIndex, suspense }: { pageIndex: number; suspense?: boolean }) => {
       if ((suspense ?? documentSuspense) !== false) use(pageLoad)
-      return <div data-testid={`pdf-page-${pageIndex}`}>Text on page {pageIndex}</div>
+      return (
+        <div data-testid={`pdf-page-${pageIndex}`}>
+          Text on page {pageIndex}
+          {textLayerLines && (
+            <div className="textLayer">
+              {textLayerLines.map((line) => (
+                <span key={line}>{line}</span>
+              ))}
+            </div>
+          )}
+        </div>
+      )
     },
   }
 })
@@ -77,6 +88,8 @@ let loadDocument: (() => void) | null = null
 let documentSuspense: boolean | undefined
 /** Page *indices* the fake document has no selectable text on — i.e. scans. */
 let scannedPages = new Set<number>()
+/** The spans each mounted page's text layer holds; null draws no text layer. */
+let textLayerLines: string[] | null = null
 
 type FakePage = {
   getViewport: () => { width: number; height: number }
@@ -143,6 +156,7 @@ beforeEach(() => {
   windows.length = 0
   loadDocument = null
   scannedPages = new Set()
+  textLayerLines = null
   getPage = wholeBook
   vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver)
   // jsdom lays nothing out, so the width the sheets are sized from has to be supplied.
@@ -248,6 +262,22 @@ describe('ScriptViewer render window', () => {
     expect(mounted().sort((a, b) => a - b)).toEqual([40, 41])
   })
 
+  it('a strip drag lands far down the book at once, mounting none of the pages between', async () => {
+    const { createRef } = await import('react')
+    const ref = createRef<import('./ScriptViewer').ScriptViewerHandle>()
+    const { sheets, mounted } = await renderViewer({ ref } as Partial<ViewerProps>)
+    const scroller = sheets()[0].closest<HTMLElement>('.overflow-y-auto')!
+    const scrollTo = vi.fn()
+    scroller.scrollTo = scrollTo as unknown as typeof scroller.scrollTo
+    Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: 800 })
+    Object.defineProperty(sheets()[70], 'offsetTop', { configurable: true, value: 70_000 })
+    Object.defineProperty(sheets()[70], 'clientHeight', { configurable: true, value: 1000 })
+
+    act(() => ref.current!.centreOnPlace({ page: 70, y: 0.5 }, true))
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 70_000 + 500 - 400, behavior: 'instant' })
+    expect(mounted()).toEqual([])
+  })
+
   it('never hands a page that mounts for the first time to the route\'s Suspense boundary', async () => {
     // The reported bug: scroll well away, click a cue far ahead, and the book is back at page one.
     // react-pdf 11 loads a page through Suspense by default, and the nearest boundary above this
@@ -346,8 +376,8 @@ describe('ScriptViewer render window', () => {
     fireEvent.pointerDown(sheets()[3], { clientX: 100, clientY: 200 })
     expect(onPlaceAnchor).toHaveBeenCalledTimes(1)
 
-    // …and a text page still routes the same gesture to a text selection rather than dropping a
-    // band on it, which is the failure that flipping the default would have bought instead.
+    // …and a text page still waits for the press's release (a selection, or a line between two
+    // lines) rather than dropping a line on it at once, which flipping the default would have bought.
     expect(sheets()[4].className).not.toContain('cursor-crosshair')
     fireEvent.pointerDown(sheets()[4], { clientX: 100, clientY: 200 })
     expect(onPlaceAnchor).toHaveBeenCalledTimes(1)
@@ -571,6 +601,44 @@ describe('ScriptViewer while the operator selects', () => {
     expect(onHoldChange.mock.calls).toEqual([[true], [false, true]])
   })
 
+  it('with a cue armed, a selection anchors it at once: no toolbar, no picker (D12)', async () => {
+    const onPlaceAnchor = vi.fn()
+    const onAnchorRequest = vi.fn()
+    const { view, observer, sheets } = await renderViewer({ locked: false, placingEntryId: 101, onPlaceAnchor, onAnchorRequest })
+    await act(async () => observer.report([0, 1, 2]))
+
+    fireEvent.pointerDown(sheets()[1], { clientX: 100, clientY: 200 })
+    await selectOnPage(view, 1)
+    fireEvent.pointerUp(sheets()[1], { clientX: 400, clientY: 260 })
+
+    expect(onPlaceAnchor).toHaveBeenCalledWith(selectionRegion.current)
+    expect(onAnchorRequest).not.toHaveBeenCalled()
+    expect(view.queryByRole('toolbar')).toBeNull()
+    expect(window.getSelection()!.isCollapsed).toBe(true)
+  })
+
+  it('with a cue armed, a double-click anchors it to the word and leaves no line', async () => {
+    const onPlaceAnchor = vi.fn()
+    const { view, observer, sheets } = await renderViewer({ locked: false, placingEntryId: 101, onPlaceAnchor })
+    await act(async () => observer.report([0, 1, 2]))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      fireEvent.pointerDown(sheets()[1], { clientX: 100, clientY: 200, detail: 1 })
+      fireEvent.pointerUp(sheets()[1], { clientX: 100, clientY: 200, detail: 1 })
+      // The second press selects the word under it, as the browser's double-click does.
+      fireEvent.pointerDown(sheets()[1], { clientX: 100, clientY: 200, detail: 2 })
+      await selectOnPage(view, 1)
+      fireEvent.pointerUp(sheets()[1], { clientX: 100, clientY: 200, detail: 2 })
+      fireEvent.dblClick(sheets()[1])
+      act(() => vi.advanceTimersByTime(1000))
+    } finally {
+      vi.useRealTimers()
+    }
+
+    expect(onPlaceAnchor).toHaveBeenCalledTimes(1)
+    expect(onPlaceAnchor).toHaveBeenCalledWith(selectionRegion.current)
+  })
+
   it('locked, holds nothing and opens no toolbar', async () => {
     const onHoldChange = vi.fn()
     const { view, observer, sheets } = await renderViewer({ locked: true, onHoldChange })
@@ -582,5 +650,255 @@ describe('ScriptViewer while the operator selects', () => {
 
     expect(onHoldChange).not.toHaveBeenCalled()
     expect(view.queryByRole('toolbar')).toBeNull()
+  })
+
+  it('unlocked, the selection toolbar bookmarks the words selected, at where they start (D3)', async () => {
+    const onBookmarkRequest = vi.fn()
+    const { view, observer, sheets } = await renderViewer({ locked: false, onBookmarkRequest })
+    await act(async () => observer.report([0, 1, 2]))
+
+    fireEvent.pointerDown(sheets()[1])
+    await selectOnPage(view, 1)
+    fireEvent.pointerUp(sheets()[1])
+    fireEvent.click(view.getByRole('button', { name: /Bookmark/ }))
+
+    expect(onBookmarkRequest).toHaveBeenCalledWith({ page: 1, y: 0.2 }, 'Text on page 1')
+    expect(view.queryByRole('toolbar')).toBeNull()
+  })
+
+  it('offers no Bookmark where bookmarks cannot be placed', async () => {
+    const { view, observer, sheets } = await renderViewer({ locked: false })
+    await act(async () => observer.report([0, 1, 2]))
+    fireEvent.pointerDown(sheets()[1])
+    await selectOnPage(view, 1)
+    fireEvent.pointerUp(sheets()[1])
+    expect(view.getByRole('toolbar')).toBeTruthy()
+    expect(view.queryByRole('button', { name: /Bookmark/ })).toBeNull()
+  })
+})
+
+describe('ScriptViewer · bookmarks (D3)', () => {
+  const bookmarks: BookmarkDto[] = [
+    { id: 7, kind: 'SCENE', title: 'The Kitchen', label: 'I.2', page: 3, y: 0.25 },
+    { id: 8, kind: 'NUMBER', title: 'Salt and Tallow', label: null, page: 3, y: 0.6 },
+  ]
+  function sized(sheet: HTMLElement) {
+    Object.defineProperty(sheet, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({ left: 0, top: 0, width: 800, height: 1000, right: 800, bottom: 1000, x: 0, y: 0 }),
+    })
+    Object.defineProperty(sheet, 'clientHeight', { configurable: true, value: 1000 })
+    return sheet
+  }
+  beforeEach(() => {
+    Object.defineProperty(HTMLElement.prototype, 'setPointerCapture', { configurable: true, value: vi.fn() })
+  })
+
+  it('flags each bookmark on its sheet, label first, whether or not its page is drawn', async () => {
+    const { view, sheets } = await renderViewer({ bookmarks })
+    const flags = sheets()[3].querySelectorAll<HTMLElement>('[data-bookmark-flag]')
+    expect([...flags].map((f) => f.textContent)).toEqual(['I.2', 'Salt and Tallow'])
+    expect(flags[0].style.top).toBe('25%')
+    expect(view.container.querySelectorAll('[data-bookmark-flag]')).toHaveLength(2)
+  })
+
+  it('locked, a flag is neither opened nor dragged', async () => {
+    const onOpenBookmark = vi.fn()
+    const onMoveBookmark = vi.fn()
+    const { view, sheets } = await renderViewer({ bookmarks, locked: true, onOpenBookmark, onMoveBookmark })
+    sized(sheets()[3])
+    const flag = view.container.querySelector<HTMLElement>('[data-bookmark-flag="7"]')!
+    fireEvent.pointerDown(flag, { pointerId: 1, clientY: 250 })
+    fireEvent.pointerMove(flag, { pointerId: 1, clientY: 400 })
+    fireEvent.pointerUp(flag, { pointerId: 1, clientY: 400 })
+    expect(onOpenBookmark).not.toHaveBeenCalled()
+    expect(onMoveBookmark).not.toHaveBeenCalled()
+  })
+
+  it('unlocked, a click opens the flag and a drag moves it down its page', async () => {
+    const onOpenBookmark = vi.fn()
+    const onMoveBookmark = vi.fn()
+    const { view, sheets } = await renderViewer({ bookmarks, locked: false, onOpenBookmark, onMoveBookmark })
+    sized(sheets()[3])
+    const flag = () => view.container.querySelector<HTMLElement>('[data-bookmark-flag="7"]')!
+
+    fireEvent.pointerDown(flag(), { pointerId: 1, clientY: 250 })
+    fireEvent.pointerUp(flag(), { pointerId: 1, clientY: 251 })
+    expect(onOpenBookmark).toHaveBeenCalledWith(bookmarks[0])
+    expect(onMoveBookmark).not.toHaveBeenCalled()
+
+    fireEvent.pointerDown(flag(), { pointerId: 1, clientY: 250 })
+    fireEvent.pointerMove(flag(), { pointerId: 1, clientY: 400 })
+    fireEvent.pointerUp(flag(), { pointerId: 1, clientY: 400 })
+    expect(onMoveBookmark).toHaveBeenCalledWith(bookmarks[0], expect.closeTo(0.4, 9))
+    expect(onOpenBookmark).toHaveBeenCalledTimes(1)
+  })
+
+  it('the Bookmark tool asks for a bookmark where a page is clicked, scanned or not', async () => {
+    const onBookmarkRequest = vi.fn()
+    scannedPages = new Set([4])
+    const { sheets } = await renderViewer({ locked: false, tool: 'bookmark', onBookmarkRequest })
+    fireEvent.pointerDown(sized(sheets()[4]), { clientX: 100, clientY: 300 })
+    fireEvent.pointerDown(sized(sheets()[2]), { clientX: 100, clientY: 700 })
+    expect(onBookmarkRequest.mock.calls).toEqual([
+      [{ page: 4, y: 0.3 }, ''],
+      [{ page: 2, y: 0.7 }, ''],
+    ])
+  })
+
+  it('locked, the Bookmark tool asks for nothing', async () => {
+    const onBookmarkRequest = vi.fn()
+    const { sheets } = await renderViewer({ locked: true, tool: 'bookmark', onBookmarkRequest })
+    fireEvent.pointerDown(sized(sheets()[2]), { clientX: 100, clientY: 700 })
+    expect(onBookmarkRequest).not.toHaveBeenCalled()
+  })
+})
+
+describe('ScriptViewer · a line anchor (D12)', () => {
+  /** jsdom lays nothing out: give a sheet a box, so a click has a height on it. */
+  function sized(sheet: HTMLElement) {
+    Object.defineProperty(sheet, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({ left: 0, top: 0, width: 800, height: 1000, right: 800, bottom: 1000, x: 0, y: 0 }),
+    })
+    return sheet
+  }
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('with a cue armed, a click without a drag leaves a line where it was clicked, across the text column, once no second press follows', async () => {
+    const onPlaceAnchor = vi.fn()
+    const { observer, sheets } = await renderViewer({ locked: false, placingEntryId: 101, onPlaceAnchor })
+    await act(async () => observer.report([0, 1, 2]))
+    const sheet = sized(sheets()[1])
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+    fireEvent.pointerDown(sheet, { clientX: 100, clientY: 300 })
+    fireEvent.pointerUp(sheet, { clientX: 101, clientY: 301 })
+    act(() => vi.advanceTimersByTime(250))
+    expect(onPlaceAnchor).not.toHaveBeenCalled()
+    act(() => vi.advanceTimersByTime(100))
+
+    // The fake page draws no text layer, so there is no gap to snap to: the line is the click's.
+    expect(onPlaceAnchor).toHaveBeenCalledWith([{ page: 1, x: 0.04, y: 0.3, w: 0.92, h: 0 }])
+  })
+
+  it('snaps the line to the gap between the two text-layer lines nearest the click', async () => {
+    textLayerLines = ['BERNARDO: Who’s there?', 'FRANCISCO: Nay, answer me.']
+    const onPlaceAnchor = vi.fn()
+    const { observer, sheets } = await renderViewer({ locked: false, placingEntryId: 101, onPlaceAnchor })
+    await act(async () => observer.report([0, 1, 2]))
+    const sheet = sized(sheets()[1])
+    // On a sheet 1000px tall: one line at 280–300px, the next at 340–360px.
+    sheet.querySelectorAll('.textLayer span').forEach((span, i) => {
+      const top = 280 + i * 60
+      Object.defineProperty(span, 'getBoundingClientRect', {
+        configurable: true,
+        value: () => ({ left: 40, right: 700, width: 660, top, bottom: top + 20, height: 20, x: 40, y: top }),
+      })
+    })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+    fireEvent.pointerDown(sheet, { clientX: 100, clientY: 305 })
+    fireEvent.pointerUp(sheet, { clientX: 100, clientY: 305 })
+    act(() => vi.advanceTimersByTime(300))
+
+    expect(onPlaceAnchor).toHaveBeenCalledWith([{ page: 1, x: 0.04, y: expect.closeTo(0.32, 9), w: 0.92, h: 0 }])
+  })
+
+  it('moves a line by its margin marker, keeping it a line', async () => {
+    const line: CueAnchorDto = { cueId: 1, entryId: 101, label: 'Q1', region: [{ page: 2, x: 0.1, y: 0.4, w: 0.8, h: 0 }] }
+    Object.defineProperty(HTMLElement.prototype, 'setPointerCapture', { configurable: true, value: vi.fn() })
+    const onMoveAnchor = vi.fn()
+    const { view, sheets } = await renderViewer({ anchors: [line], locked: false, tool: 'move', onMoveAnchor })
+    Object.defineProperty(sheets()[2], 'clientHeight', { configurable: true, value: 1000 })
+    const marker = view.container.querySelector<HTMLElement>('[data-anchor-entry="101"]')!
+
+    fireEvent.pointerDown(marker, { pointerId: 1, clientX: 20, clientY: 400 })
+    fireEvent.pointerMove(marker, { pointerId: 1, clientX: 20, clientY: 500 })
+    fireEvent.pointerUp(marker, { pointerId: 1, clientX: 20, clientY: 500 })
+
+    expect(onMoveAnchor).toHaveBeenCalledTimes(1)
+    const [entryId, region, original] = onMoveAnchor.mock.calls[0]
+    expect(entryId).toBe(101)
+    expect(region).toEqual([{ page: 2, x: 0.1, y: expect.closeTo(0.5, 9), w: 0.8, h: 0 }])
+    expect(original).toEqual(line.region)
+  })
+
+  it('drops a waiting line when placing is disarmed', async () => {
+    const onPlaceAnchor = vi.fn()
+    const { view, observer, sheets } = await renderViewer({ locked: false, placingEntryId: 101, onPlaceAnchor })
+    await act(async () => observer.report([0, 1, 2]))
+    const sheet = sized(sheets()[1])
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+    fireEvent.pointerDown(sheet, { clientX: 100, clientY: 300 })
+    fireEvent.pointerUp(sheet, { clientX: 100, clientY: 300 })
+    const { ScriptViewer } = await import('./ScriptViewer')
+    view.rerender(<ScriptViewer {...baseProps} locked={false} placingEntryId={null} onPlaceAnchor={onPlaceAnchor} />)
+    act(() => vi.advanceTimersByTime(1000))
+    expect(onPlaceAnchor).not.toHaveBeenCalled()
+  })
+
+  it('a press that travels is no click, and leaves no line', async () => {
+    const onPlaceAnchor = vi.fn()
+    const { observer, sheets } = await renderViewer({ locked: false, placingEntryId: 101, onPlaceAnchor })
+    await act(async () => observer.report([0, 1, 2]))
+    const sheet = sized(sheets()[1])
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    fireEvent.pointerDown(sheet, { clientX: 100, clientY: 300 })
+    fireEvent.pointerUp(sheet, { clientX: 100, clientY: 340 })
+    act(() => vi.advanceTimersByTime(1000))
+    expect(onPlaceAnchor).not.toHaveBeenCalled()
+  })
+
+  it('on a scanned page the click is the line, at once', async () => {
+    scannedPages = new Set([3])
+    const onPlaceAnchor = vi.fn()
+    const { sheets } = await renderViewer({ locked: false, placingEntryId: 101, onPlaceAnchor })
+    await waitFor(() => expect(sheets()[3].className).toContain('cursor-crosshair'))
+
+    fireEvent.pointerDown(sized(sheets()[3]), { clientX: 100, clientY: 450 })
+    expect(onPlaceAnchor).toHaveBeenCalledWith([{ page: 3, x: 0.04, y: 0.45, w: 0.92, h: 0 }])
+  })
+
+  it('draws a line anchor as a rule, not a wash', async () => {
+    const line: CueAnchorDto = { cueId: 1, entryId: 101, label: 'Q1', region: [{ page: 2, x: 0.1, y: 0.4, w: 0.8, h: 0 }] }
+    const { sheets } = await renderViewer({ anchors: [line] })
+    expect(sheets()[2].querySelector('[data-anchor-line]')).not.toBeNull()
+  })
+})
+
+describe('ScriptViewer · find and the desk’s index (D1, D2)', () => {
+  it('washes every hit on its sheet, the current one stronger, whether or not its page is drawn', async () => {
+    const findHits: Region[] = [
+      [{ page: 40, x: 0.1, y: 0.2, w: 0.3, h: 0.02 }],
+      [
+        { page: 41, x: 0.6, y: 0.9, w: 0.3, h: 0.02 },
+        { page: 41, x: 0.1, y: 0.93, w: 0.2, h: 0.02 },
+      ],
+    ]
+    const { view, sheets } = await renderViewer({ findHits, currentFindHit: 1 })
+    expect(view.queryByTestId('pdf-page-40')).toBeNull()
+    expect(sheets()[40].querySelectorAll('[data-find-hit="hit"]')).toHaveLength(1)
+    expect(sheets()[41].querySelectorAll('[data-find-hit="current"]')).toHaveLength(2)
+  })
+
+  it('takes a page as text where either its own count or the index says so', async () => {
+    // The index counts lines, so a typed page of a few lines (5) is a scan to it; pdf.js counts items.
+    scannedPages = new Set([3, 7])
+    const { sheets } = await renderViewer({ locked: false, placingEntryId: 101, scannedPages: new Set([5, 7]) })
+    await waitFor(() => expect(sheets()[5].className).not.toContain('cursor-crosshair'))
+    expect(sheets()[3].className).not.toContain('cursor-crosshair')
+    expect(sheets()[7].className).toContain('cursor-crosshair')
+  })
+
+  it('reports the page being read once its sheets are laid out', async () => {
+    const onTopPageChange = vi.fn()
+    await renderViewer({ onTopPageChange })
+    await waitFor(() => expect(onTopPageChange).toHaveBeenCalledWith(0))
   })
 })

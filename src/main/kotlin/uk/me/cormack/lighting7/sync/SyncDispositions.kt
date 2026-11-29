@@ -47,6 +47,7 @@ import uk.me.cormack.lighting7.models.DaoProjectScalerStates
 import uk.me.cormack.lighting7.models.DaoProjects
 import uk.me.cormack.lighting7.models.DaoPromptBookAnchors
 import uk.me.cormack.lighting7.models.DaoPromptBookAnnotations
+import uk.me.cormack.lighting7.models.DaoPromptBookBookmarks
 import uk.me.cormack.lighting7.models.DaoPromptBooks
 import uk.me.cormack.lighting7.models.DaoRemoteAccessSettingsTable
 import uk.me.cormack.lighting7.models.DaoOscSettingsTable
@@ -162,6 +163,7 @@ object SyncDispositions {
         DaoPromptBooks to SyncDisposition.Portable("promptBooks"),
         DaoPromptBookAnchors to SyncDisposition.Portable("promptBookAnchors"),
         DaoPromptBookAnnotations to SyncDisposition.Portable("promptBookAnnotations"),
+        DaoPromptBookBookmarks to SyncDisposition.Portable("promptBookBookmarks"),
         DaoControlSurfaceBindings to SyncDisposition.Portable("controlSurfaceBindings"),
         DaoSurfaceJobs to SyncDisposition.Portable("surfaceJobs"),
 

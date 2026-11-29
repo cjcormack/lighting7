@@ -565,6 +565,19 @@ provider (a test drawing the set alone) the set draws them itself.
   desk reports Blind on, and only then is the cue Included — Blind is a WS gesture and Include a
   REST call, which the desk does not order, so sending both at once could put the cue on stage. No
   confirmation within 3 s loads nothing and says so. Blind holds the Include's FX too (D7).
+- **Both edits stay put when the programmer is open elsewhere** (timeline-rig plan D1–D3). With
+  another window signed in as the same user on this project's programmer (`useProgrammerElsewhere`,
+  `store/windows.ts`: the first such row in the Screens list's order, never this window itself),
+  *Edit in programmer* and *Blind edit* Include and leave this window where it is. The Included
+  fixtures and groups replace the desk selection's targets, its mask kept
+  (`replaceDeskSelectionTargets`, `store/selection.ts`), so a programmer that follows the desk
+  selects them; one that does not keeps its own and still shows the cue's values. A toast names the
+  cue and the window, with *Open here*, which opens the programmer in this window; the face's title
+  names the window, and the press acts on the one the title named. Blind edit still waits for Blind
+  first. The *← Show* link stays this window's. *Open in FX editor* (`useOpenInFxEditor`) keeps the
+  same rule: its heads replace the desk selection's targets in the same way, and that window is
+  turned to its FX table on *Selection* with the FX picked through `windows.viewOptions`
+  (`table`, `fxView`, `fxPicked`, applied by `applyFxEditorViewOptions`, `lib/fxEditorView.ts`).
 - **Load into programmer** Includes and stays; its title says live or blind. **Record…** opens the
   Record sheet on the cue. **Duplicate** is the desk's route, each row in row order, naming the
   row's entry so the copy keeps its follow, the one copy opened by its entry. **Remove from stack** deletes the entry. **Delete…** is `CueDeleteDialog`
@@ -1099,12 +1112,10 @@ Scenery-programmer plan session 5 (D13, D14); the mechanism is `docs/show-mode-e
 - **The Show stack detail's header carries *Stack settings…*** unlocked, the stack form (and its set)
   mounted in place through `OwnerEditor`, as the overview row's menu offers it.
 - **Prompt Book: a `Blinds` glyph** beside the margin marker of a cue that moves something — its
-  hover lists the changes, its tap opens the cue's card in the rail (the drawer slid in on narrow) —
-  the cue's lines on its rail card, both faces; **the *On GO* line** at the top of the rail
-  (`useOnGoScenery`: the Next GO preview's scenery against live, piece by piece, *appears* / *hides*
-  for a visibility flip, nothing drawn when nothing moves); and below 1040px a `Blinds` dot on the
-  toolbar's *Cues* toggle while the line is non-empty. The hook keeps the shared preview query fresh
-  while the book is mounted — the Stage view's Next GO source alone does not (stage-vis doc).
+  hover lists the changes, its tap opens the cue's card in the rail (the drawer slid in on narrow),
+  and nothing where the cue has no card (a busk cue). That is all: the rail shows no scenery, neither
+  on its cards nor as an *On GO* line (prompt-book navigation plan D11), and an open card's
+  *Scenery…* is the one edit it offers.
   `FU-SCENERY-FLY-DEPT` is a fly department of its own (FQ markers, its own lane), not built.
 
 #### The Prompt Book's follow scroll
@@ -1122,8 +1133,125 @@ window (where its page unmounted and the DOM selection went with it), or under a
 selection on to whatever came under the pointer. The first and last pages of a selection also stay
 mounted whatever the render window says — the pages between it may unmount, since only a boundary's
 text layer holds the selection. Locked, nothing holds, and the book follows as before. The rail's
-clicks, a desync warning's, *Jump to live* and a `?cue=` link are the operator's own: they never wait,
-and each cancels a follow still waiting, so the book stays where the operator took it.
+clicks, a desync warning's, *Jump to live*, a `?cue=` link, a find hit, *Go to page* and *Back* are
+the operator's own: they never wait, and each cancels a follow still waiting, so the book stays where
+the operator took it. They all go through one door, `useBookJumps`'s `jump` (prompt-book navigation
+plan D10).
+
+#### The Prompt Book's find, pages and Back
+
+Prompt-book navigation plan session 2 (D2, D7–D10); the index and the match rule are
+`../docs/prompt-book-engineering.md`. All three work locked and for both roles: navigation is never an
+edit (D7).
+
+- **Find** is the toolbar's field. `⌘F` (in this view only, in place of the browser's find, which
+  reaches only the five or six pages the render window draws) or `/` focuses it. `useScriptFind`
+  fetches the desk's index once per script hash (`projectScriptText`, untagged, polled every 2 s while
+  `BUILDING`) and searches it as the operator types with `lib/promptBook/textSearch.ts`, the mirror of
+  the desk's rule, held to the shared vector. Every hit is washed on its sheet, the current one
+  orange, from the index's boxes, so a hit on a page not drawn has its place before its canvas exists.
+  `Enter` and `⇧Enter` step, the first step from the page being read; `Esc` ends the search, keeping
+  Back to where it began. Under the field, while it has a query and focus, a list of the hits in cue
+  names, cue notes, script notes and bookmark titles, and the scans: *12 pages have little or no text (likely scans)*. The
+  count never says no hits for a text not yet read (*Reading the script…*) or for a book with scans
+  (*None in the text*, the scans named under it).
+- **The viewer takes a page as text where pdf.js's item count or the index says so** (`scannedPages`):
+  the index counts lines, so a typed page of a few lines is a scan to it alone.
+- **Go to page**: the toolbar's *p. 34 / 84* is a field in the printed numbering, the front matter
+  counted off. `G` focuses it, `Enter` goes; on a front-matter page it reads *cover*. The viewer
+  reports the page a quarter of the way down the viewport (`onTopPageChange`), at most once a frame.
+- **Back**: after any jump the toolbar offers *Back to p.12*, the place the viewport's top was at
+  (`currentPlace`), one step deep. The next jump replaces it, except a search's later steps, and it
+  goes once the book is two pages or more from where the jump landed; the pages a smooth scroll
+  passes on its way do not count. A `?cue=` arrival and the first jump to the live cue offer none. The chip
+  always names the page and is a pointer target only (`tabIndex={-1}`): Backspace stays GO BACK.
+
+#### The Prompt Book's bookmarks and Contents
+
+Prompt-book navigation plan session 3 (D3, D5, D7); the record and its section rule are
+`../docs/prompt-book-engineering.md` §"Bookmarks", whose rule `lib/promptBook/bookmarks.ts` copies.
+
+- **A flag** in the left paper gutter (over the page's edge on a narrow pane) marks each bookmark, its
+  top at the line the section begins on, coloured by kind: acts and scenes violet, numbers amber,
+  others slate. It shows the label, else the title. Unlocked, with the Select tool and no cue armed, a
+  flag drags up and down its page (one optimistic `PUT`) and a click opens its sheet; locked it only
+  names itself.
+- **Placing one**, unlocked: the selection toolbar's *Bookmark* opens the sheet titled from the
+  selected words (one line, runs of space collapsed) and its kind guessed from them
+  (`guessBookmarkKind`: *Act*, *Scene*, *No. 7* or *#7*, *Song*, *Finale*…), at the selection's start.
+  The tool palette's *Bookmark* tool takes a click on any page, scanned or not, and opens the sheet
+  with no title there.
+- **The sheet** (`BookmarkSheet`) edits the kind, title and label, and in edit deletes; its place is
+  the flag's. Unlocked, in edit it also offers *Add as stack marker* (next section).
+- **The breadcrumb** at the toolbar's left names the sections open 24 px below the viewport's top
+  (`READ_PLACE_PX`), act first: *Act 1 › I.2 The Kitchen › #2* (a numbered number by its label alone),
+  or *Contents* before the first. The viewer writes that place on every scroll frame into a store only
+  the breadcrumb reads (`lib/promptBook/placeStore.ts`), so the page does not re-render as it scrolls.
+  A jump to a bookmark leaves its flag 12 px below the top (`MARK_TOP_PX`), so the breadcrumb then
+  names it.
+- **Contents**, the breadcrumb's popover: a filter field (type to narrow, `Enter` goes to the first
+  row), *All*, *Acts & scenes*, *Numbers* (and *Other* where there are any), and each bookmark indented
+  by kind with its printed page and its cues, *Q5–Q9* or *no cues*. A row goes there through the jump
+  door, so Back and the follow scroll behave as for any jump. `⌘K` offers *Go to bookmark…* with the
+  same rows, through a `prompt-book` command door, the one door group the palette offers off the
+  programmer.
+- **The PDF's outline** is offered to a book with no bookmarks, unlocked, as a toolbar chip
+  *Import the PDF's outline*, once per script: taken or dismissed, it is remembered in `localStorage`;
+  Contents' empty state keeps the same import. It is one whole-outline write with `ifEmpty`, which the
+  desk refuses if the book has gained a bookmark, each item's kind guessed from its words or else its level.
+
+#### The Prompt Book's rail headings, the strip and the keys
+
+Prompt-book navigation plan session 4 (D4, D9, D10); *Add as stack marker*'s rule is
+`../docs/prompt-book-engineering.md` §"Bookmarks and stack markers".
+
+- **Headings.** The rail keeps the show's order and draws each bookmark as a sticky heading before
+  the first cue placed at or after it (`withBookmarkHeadings`), indented and edged by kind like
+  Contents, with a count of the cues inside its section or *no cues*; the headings no cue reaches
+  close the rail. A cue's place is its anchor, else the neighbour's the book borrows (its card's
+  *after Q12*), so a cue whose anchor moves changes heading. A stack marker directly under a heading
+  that says the same is left out; any other marker draws. A heading's click goes to its bookmark
+  through the jump door. With no bookmarks the rail is as before.
+- ***Add as stack marker***, unlocked: the bookmark sheet's button for one, and in Contents, with a
+  kind's filter on, *Add these n as stack markers* for every row shown, one write. A toast names the
+  stack and the cue the marker went before, or that it was there already; no cue after the bookmark
+  is the desk's 409, toasted.
+- **The strip** (`ScriptStrip`), 22 px between the script and the rail, and beside the script on the
+  narrow layout too, where the rail is a drawer: the whole book top to bottom, every page one length
+  of it whatever its height, with ticks for bookmarks (violet, numbers amber), anchored cues (blue),
+  the live cue (green, while the show runs), find hits (yellow) and warn and safety notes (orange and
+  red), and the viewport as a box. Its legend is its tooltip. A press goes there through the jump
+  door, so it records Back and drops a waiting follow; a drag then moves the book once a frame,
+  centring the place at once rather than smoothly (`centreOnPlace(place, true)`), so the pages between
+  are never scrolled past and never mount, and Back stays where the drag began (`dragging`). The
+  viewer writes the viewport into a store only the strip reads (`createViewportStore`), as it does
+  the breadcrumb's place.
+- **Keys**: `[` and `]` the previous and next bookmark, `⌥↑` and `⌥↓` the previous and next anchored
+  cue, landing each 12 px below the top as a bookmark jump does. The next is the first below the
+  reading place and the previous the last above the viewport's top, so the mark just landed on is
+  neither. Not while a field, a sheet or a dialog has the keyboard.
+
+#### Placing an anchor
+
+*Place anchor* on a rail card, or a click on an unanchored cue's card while unlocked, arms that cue
+(prompt-book navigation plan D12, from Chris's feedback that selecting text afterwards did nothing:
+the selection only opened the ordinary toolbar, and the arming did nothing of its own). Armed, a drag
+over text anchors the cue to the selection at once, with no toolbar and no picker, and so does a
+double-click on a word. A click without a drag (within 4 px) leaves a **line**, a region of one rect
+of `h` 0, at the gap between the two text-layer lines nearest the click (`lineGapNear`), across the
+page's measured text block, once 300 ms pass with no second press (`DOUBLE_CLICK_MS`); any press in
+the script, and disarming, drops the waiting line. On a scan the click is the line at once, where it
+was clicked. `CueWash` draws a line as a 2 px rule in the cue's status
+colour, and its margin marker is centred on it; it drags like any anchor. Unarmed, a selection opens
+the selection toolbar as before.
+
+#### The rail
+
+The running order and nothing else (D11): `flattenShowRows` leaves out a stack with
+`inRunningOrder === false`, its header, markers and cards, and counts only the stacks it draws when
+deciding on headers; `flattenCueOrder` keeps every stack, so a busk cue already anchored stays on the
+page and in the warnings, and the picker still offers it. No scenery reads in the rail (§"Scenery in
+the cue table and the Prompt Book").
 
 **Timed FX**: Layers and ad-hoc FX can have optional timing (delayMs, intervalMs, randomWindowMs) to fire after a delay or on a recurring interval. Immediate (no timing) is the default. A timed layer re-cooks the whole cue when it fires rather than appending its rows, so an in-flight crossfade weight survives.
 

@@ -1,4 +1,5 @@
-import { Blinds, ListChecks, Minus, Play, Plus, TriangleAlert, Undo2 } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { CornerUpLeft, ListChecks, Minus, Play, Plus, TriangleAlert, Undo2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { UNLOCKED_WARNING_CLASS } from '@/lib/lockChrome'
@@ -21,15 +22,16 @@ interface PromptBookToolbarProps {
   onJumpToLive: () => void
   warningCount: number
   onToggleWarnings: () => void
-  /** Idle re-lock countdown (seconds); null unless the countdown is running. */
   /** Opens the cue-list drawer. Passed only on narrow, where the side rail is a drawer. */
   onOpenCues?: () => void
+  /** The page field and the find field (prompt-book navigation plan D2, D9), locked or not (D7). */
+  navigation?: ReactNode
   /**
-   * The next GO moves scenery: the drawer's toggle carries a `Blinds` dot, since the rail's *On GO*
-   * line is out of sight while the drawer is shut (scenery-programmer plan D14). [onGoMoves] is the
-   * line, for the toggle's title.
+   * Back after a jump (D9): where it returns to as the script numbers it (`p.12`), or null for no
+   * chip. Its label always names the page, so it never reads as the transport's GO BACK.
    */
-  onGoMoves?: string | null
+  backLabel?: string | null
+  onBack?: () => void
 }
 
 /**
@@ -57,7 +59,9 @@ export function PromptBookToolbar({
   warningCount,
   onToggleWarnings,
   onOpenCues,
-  onGoMoves,
+  navigation,
+  backLabel,
+  onBack,
 }: PromptBookToolbarProps) {
   // Unlocked mid-show is the only state worth shouting about.
   return (
@@ -70,7 +74,8 @@ export function PromptBookToolbar({
       <span className="hidden shrink-0 text-[11px] tracking-widest text-muted-foreground uppercase sm:inline">
         Prompt book
       </span>
-      {scriptFileName && <span className="truncate text-sm font-medium">{scriptFileName}</span>}
+      {/* Gives way to the page and find fields below a wide screen. */}
+      {scriptFileName && <span className="hidden min-w-0 truncate text-sm font-medium xl:inline">{scriptFileName}</span>}
 
       {activeLabel && (
         <button
@@ -88,27 +93,28 @@ export function PromptBookToolbar({
         </button>
       )}
 
+      {navigation}
+
+      {backLabel && onBack && (
+        <button
+          type="button"
+          data-back-chip
+          onClick={onBack}
+          // A pointer target only: Backspace stays the transport's GO BACK (§4 "Keys").
+          tabIndex={-1}
+          className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border bg-muted/40 px-2.5 text-[11.5px] text-muted-foreground hover:bg-muted hover:text-foreground"
+        >
+          <CornerUpLeft className="size-3" />
+          Back to {backLabel}
+        </button>
+      )}
+
       <span className="flex-1" />
 
       {onOpenCues && (
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={onOpenCues}
-          className="relative shrink-0"
-          title={onGoMoves ? `On GO: ${onGoMoves}` : undefined}
-        >
+        <Button variant="outline" size="sm" onClick={onOpenCues} className="shrink-0">
           <ListChecks className="size-3.5" />
           Cues
-          {onGoMoves ? (
-            <span
-              data-on-go-dot
-              aria-label="The next GO moves scenery"
-              className="absolute -top-1.5 -right-1.5 inline-flex size-4 items-center justify-center rounded-full bg-sky-500 text-white shadow"
-            >
-              <Blinds className="size-2.5" />
-            </span>
-          ) : null}
         </Button>
       )}
 

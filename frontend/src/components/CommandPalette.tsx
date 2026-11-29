@@ -245,7 +245,7 @@ export default function CommandPalette({ onApplyFx, onParkChannelAtValue, onSetC
   const [programmerCommands, setProgrammerCommands] = useState<readonly ProgrammerCommand[]>([])
   const [programmerPage, setProgrammerPage] = useState<CommandPage | null>(null)
   useLayoutEffect(() => {
-    if (open) setProgrammerCommands(onProgrammer ? readProgrammerCommands().filter((c) => c.canAct) : [])
+    if (open) setProgrammerCommands(readProgrammerCommands().filter((c) => c.canAct && (onProgrammer || c.group === "prompt-book")))
   }, [open, onProgrammer])
   // ⌥⏎ or an ⌥-click on a sub-page's row is *Apply as values*; cmdk's `onSelect` carries no event.
   const altPressRef = useRef(false)
@@ -372,6 +372,7 @@ export default function CommandPalette({ onApplyFx, onParkChannelAtValue, onSetC
             {/* The programmer's own two groups, first on its route (programmer-toolbar plan D13). */}
             <ProgrammerCommandGroup heading="Programmer" icon={SlidersHorizontal} commands={programmerCommands.filter((c) => c.group === "programmer")} onRun={runProgrammer} />
             <ProgrammerCommandGroup heading="Selection" icon={ListOrdered} commands={programmerCommands.filter((c) => c.group === "selection")} onRun={runProgrammer} />
+            <ProgrammerCommandGroup heading="Prompt Book" icon={Bookmark} commands={programmerCommands.filter((c) => c.group === "prompt-book")} onRun={runProgrammer} />
 
             {/* Navigation */}
             {viewedProject && (

@@ -88,6 +88,7 @@ import uk.me.cormack.lighting7.sync.dto.ParkedChannelJson
 import uk.me.cormack.lighting7.sync.dto.ProjectJson
 import uk.me.cormack.lighting7.sync.dto.PromptBookAnchorJson
 import uk.me.cormack.lighting7.sync.dto.PromptBookAnnotationJson
+import uk.me.cormack.lighting7.sync.dto.PromptBookBookmarkJson
 import uk.me.cormack.lighting7.sync.dto.PromptBookJson
 import uk.me.cormack.lighting7.sync.dto.SpeedMasterJson
 import uk.me.cormack.lighting7.sync.dto.RiggingJson
@@ -562,6 +563,19 @@ class ProjectExporter(private val state: State) {
                     text = n.text,
                     color = n.color,
                     tone = n.tone,
+                )
+            },
+            kind(
+                "promptBookBookmarks", PromptBookBookmarkJson.serializer(),
+                { project -> project.promptBook?.bookmarks?.toList().orEmpty() }, { it.uuid },
+            ) { b ->
+                PromptBookBookmarkJson(
+                    uuid = b.uuid.toString(),
+                    kind = b.kind,
+                    title = b.title,
+                    label = b.label,
+                    page = b.page,
+                    y = b.y,
                 )
             },
 

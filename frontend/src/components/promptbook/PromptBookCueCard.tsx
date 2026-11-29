@@ -64,12 +64,6 @@ interface PromptBookCueCardProps {
   onRenumberCue: (entryId: number, cueNumber: string | null) => void
   /** Set (or clear, with null) the cue's note. Only wired up while unlocked. */
   onRenoteCue: (cueId: number, notes: string | null) => void
-  /**
-   * The scenery the cue moves on GO, one line per change (`Moon → in · 8 s`), listed inline under
-   * its name on both faces (scenery-programmer plan D14); what it only tracks stays under Details.
-   * Must keep its identity while the cue's changes do — this component is memoized.
-   */
-  sceneryLines?: readonly string[]
 }
 
 const STATUS_KIND: Record<CueRunStatus, CueCardKind> = {
@@ -125,7 +119,6 @@ export const PromptBookCueCard = memo(function PromptBookCueCard({
   onRenameCue,
   onRenumberCue,
   onRenoteCue,
-  sceneryLines,
 }: PromptBookCueCardProps) {
   const anchored = anchor != null
   const showSetNext = canSetNext && status !== 'live' && status !== 'next'
@@ -146,7 +139,6 @@ export const PromptBookCueCard = memo(function PromptBookCueCard({
   useEffect(() => {
     if (locked || !expanded) setSceneryOpen(false)
   }, [locked, expanded])
-  const lines = sceneryLines ?? []
 
   const warningTriangle =
     warnings.length > 0 ? (
@@ -295,18 +287,6 @@ export const PromptBookCueCard = memo(function PromptBookCueCard({
               locked={locked}
               onRequestUnlock={onRequestUnlock}
             />
-          }
-          afterIdentity={
-            lines.length > 0 ? (
-              <div className="mx-3 mt-1.5 space-y-0.5" data-card-scenery={cue.cueId}>
-                {lines.map((line, i) => (
-                  <div key={`${i}:${line}`} className="flex min-w-0 items-center gap-1.5 text-xs text-foreground">
-                    <Blinds className="size-3 shrink-0 text-muted-foreground" />
-                    <span className="truncate">{line}</span>
-                  </div>
-                ))}
-              </div>
-            ) : null
           }
           footer={
             <div className="flex items-center gap-2 px-3 pt-0.5 pb-3 text-xs">
@@ -494,17 +474,6 @@ export const PromptBookCueCard = memo(function PromptBookCueCard({
         </span>
       )}
       {chevron}
-      {lines.length > 0 && (
-        // A line of its own under the row, indented past the status slot so it reads under the cue.
-        <div className="basis-full space-y-0.5 pl-[1.125rem]" data-card-scenery={cue.cueId}>
-          {lines.map((line, i) => (
-            <div key={`${i}:${line}`} className={cn('flex min-w-0 items-center gap-1.5 text-[11px]', isDone ? 'text-muted-foreground/60' : 'text-muted-foreground')}>
-              <Blinds className="size-3 shrink-0" />
-              <span className="truncate">{line}</span>
-            </div>
-          ))}
-        </div>
-      )}
     </div>
   )
 })

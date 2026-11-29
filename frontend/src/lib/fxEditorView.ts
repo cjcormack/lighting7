@@ -103,11 +103,27 @@ function useStore<T>(store: SyncStore<T>): T {
 }
 
 export const useFxTabView = (): FxTabView => useStore(viewStore)
+export const getFxTabView = (): FxTabView => viewStore.getSnapshot()
 export const setFxTabView = (view: FxTabView): void => viewStore.set(view)
 
 export const usePickedFx = (): number | null => useStore(pickedStore)
 export const getPickedFx = (): number | null => pickedStore.getSnapshot()
 export const setPickedFx = (fxId: number | null): void => pickedStore.set(fxId)
+
+/**
+ * The `windows.viewOptions` keys *Open in FX editor* sends a programmer on another screen
+ * (timeline-rig plan D1): its FX tab's view, and the FX to pick. Neither is announced back.
+ */
+export const VIEW_OPTION_FX_VIEW = 'fxView'
+export const VIEW_OPTION_FX_PICKED = 'fxPicked'
+
+/** A `windows.viewOptions` frame aimed at this window's programmer: `{fxView, fxPicked}`, each ignored when unknown. */
+export function applyFxEditorViewOptions(options: Readonly<Record<string, string>>): void {
+  const view = options[VIEW_OPTION_FX_VIEW]
+  if (view === 'selection' || view === 'all') setFxTabView(view)
+  const picked = options[VIEW_OPTION_FX_PICKED]
+  if (picked != null && /^\d+$/.test(picked)) setPickedFx(Number(picked))
+}
 
 export const useSoloFx = (): number | null => useStore(soloStore)
 export const setSoloFx = (fxId: number | null): void => soloStore.set(fxId)

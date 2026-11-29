@@ -109,6 +109,16 @@ class PromptBookRoutesTest {
     }
 
     @Test
+    fun `checkRegion takes a line, one rect of h 0, only where a line is allowed`() {
+        val line = rect.copy(h = 0.0)
+        assertNull(checkPromptBookRegion(listOf(line), pageCount, allowLine = true))
+        assertNotNull(checkPromptBookRegion(listOf(line), pageCount), "a note is never a line")
+        assertNotNull(checkPromptBookRegion(listOf(line, rect.copy(page = 1)), pageCount, allowLine = true), "a line is the region's only rect")
+        assertNotNull(checkPromptBookRegion(listOf(rect.copy(h = -0.1)), pageCount, allowLine = true))
+        assertNotNull(checkPromptBookRegion(listOf(line.copy(w = 0.0)), pageCount, allowLine = true))
+    }
+
+    @Test
     fun `checkRegion rejects rects extending past the page`() {
         assertNotNull(checkPromptBookRegion(listOf(rect.copy(x = 0.8, w = 0.3)), pageCount))
         assertNotNull(checkPromptBookRegion(listOf(rect.copy(y = 0.99, h = 0.05)), pageCount))

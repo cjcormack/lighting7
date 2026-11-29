@@ -10,8 +10,15 @@ import type {
   CueLocationDto,
   AnnotationDto,
   ScriptUploadResponse,
+  ScriptTextResponse,
+  BookmarkDto,
+  BookmarkRequest,
+  BookmarkMarkerDto,
+  BookmarkMarkersResponse,
 } from '../api/promptBooksApi'
 export type {
+  BookmarkDto,
+  BookmarkKind,
   PromptBookDetails,
   CueAnchorDto,
   CueLocationDto,
@@ -43,6 +50,15 @@ export const promptBooksApi = restApi.injectEndpoints({
     projectCueLocations: build.query<CueLocationDto[], number>({
       query: (projectId) => `projects/${projectId}/cue-locations`,
       providesTags: (_result, _error, projectId) => ['PromptBook', { type: 'CueStackList', id: projectId }],
+    }),
+
+    /**
+     * The desk's reading of the book's script (prompt-book navigation plan D1), for find. Keyed by
+     * the script's hash, so a new script refetches and an edit to the book does not; a `BUILDING`
+     * answer is polled by the caller. Untagged: the index changes only with the hash.
+     */
+    projectScriptText: build.query<ScriptTextResponse, { projectId: number; scriptHash: string }>({
+      query: ({ projectId }) => `projects/${projectId}/prompt-book/text`,
     }),
 
     // Create or replace the project's prompt book (idempotent PUT — the show has one).
@@ -176,6 +192,92 @@ export const promptBooksApi = restApi.injectEndpoints({
       },
       invalidatesTags: ['PromptBook'],
     }),
+
+    createBookmark: build.mutation<BookmarkDto, { projectId: number } & BookmarkRequest>({
+      query: ({ projectId, ...body }) => ({
+        url: `projects/${projectId}/prompt-book/bookmarks`,
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['PromptBook'],
+    }),
+
+    /** Optimistic, so a dragged flag does not snap back while the write is in flight. */
+    updateBookmark: build.mutation<BookmarkDto, { projectId: number; bookmarkId: number } & BookmarkRequest>({
+      query: ({ projectId, bookmarkId, ...body }) => ({
+        url: `projects/${projectId}/prompt-book/bookmarks/${bookmarkId}`,
+        method: 'PUT',
+        body,
+      }),
+      async onQueryStarted({ projectId, bookmarkId, kind, title, label, page, y }, { dispatch, queryFulfilled }) {
+        const patchResult = dispatch(
+          promptBooksApi.util.updateQueryData('projectPromptBook', projectId, (draft) => {
+            const bookmark = draft.bookmarks.find((b) => b.id === bookmarkId)
+            if (bookmark) Object.assign(bookmark, { kind, title, label: label ?? null, page, y })
+          }),
+        )
+        try {
+          await queryFulfilled
+        } catch {
+          patchResult.undo()
+        }
+      },
+      invalidatesTags: ['PromptBook'],
+    }),
+
+    deleteBookmark: build.mutation<void, { projectId: number; bookmarkId: number }>({
+      query: ({ projectId, bookmarkId }) => ({
+        url: `projects/${projectId}/prompt-book/bookmarks/${bookmarkId}`,
+        method: 'DELETE',
+      }),
+      async onQueryStarted({ projectId, bookmarkId }, { dispatch, queryFulfilled }) {
+        const patchResult = dispatch(
+          promptBooksApi.util.updateQueryData('projectPromptBook', projectId, (draft) => {
+            draft.bookmarks = draft.bookmarks.filter((b) => b.id !== bookmarkId)
+          }),
+        )
+        try {
+          await queryFulfilled
+        } catch {
+          patchResult.undo()
+        }
+      },
+      invalidatesTags: ['PromptBook'],
+    }),
+
+    /** The whole outline in one write: the PDF outline's import. */
+    /** With `ifEmpty`, refused (409) when the book has any bookmark, so it can delete none. */
+    replaceBookmarks: build.mutation<
+      BookmarkDto[],
+      { projectId: number; bookmarks: BookmarkRequest[]; ifEmpty?: boolean }
+    >({
+      query: ({ projectId, bookmarks, ifEmpty }) => ({
+        url: `projects/${projectId}/prompt-book/bookmarks`,
+        method: 'PUT',
+        body: ifEmpty ? { bookmarks, ifEmpty } : { bookmarks },
+      }),
+      invalidatesTags: ['PromptBook'],
+    }),
+
+    /** *Add as stack marker* for one bookmark (D4); 409 when no cue is anchored after it. */
+    addBookmarkMarker: build.mutation<BookmarkMarkerDto, { projectId: number; bookmarkId: number; stackId?: number }>({
+      query: ({ projectId, bookmarkId, stackId }) => ({
+        url: `projects/${projectId}/prompt-book/bookmarks/${bookmarkId}/marker`,
+        method: 'POST',
+        body: stackId == null ? {} : { stackId },
+      }),
+      invalidatesTags: (_result, _error, { projectId }) => [{ type: 'CueStackList', id: projectId }, 'CueStackList'],
+    }),
+
+    /** *Add as stack marker* for several bookmarks in one write, as Contents does for a kind. */
+    addBookmarkMarkers: build.mutation<BookmarkMarkersResponse, { projectId: number; bookmarkIds: number[] }>({
+      query: ({ projectId, bookmarkIds }) => ({
+        url: `projects/${projectId}/prompt-book/bookmarks/markers`,
+        method: 'POST',
+        body: { bookmarkIds },
+      }),
+      invalidatesTags: (_result, _error, { projectId }) => [{ type: 'CueStackList', id: projectId }, 'CueStackList'],
+    }),
   }),
   overrideExisting: false,
 })
@@ -183,6 +285,7 @@ export const promptBooksApi = restApi.injectEndpoints({
 export const {
   useProjectPromptBookQuery,
   useProjectCueLocationsQuery,
+  useProjectScriptTextQuery,
   useSetPromptBookMutation,
   useUploadScriptDocMutation,
   useUpsertAnchorMutation,
@@ -190,4 +293,10 @@ export const {
   useCreateAnnotationMutation,
   useUpdateAnnotationMutation,
   useDeleteAnnotationMutation,
+  useCreateBookmarkMutation,
+  useUpdateBookmarkMutation,
+  useDeleteBookmarkMutation,
+  useReplaceBookmarksMutation,
+  useAddBookmarkMarkerMutation,
+  useAddBookmarkMarkersMutation,
 } = promptBooksApi

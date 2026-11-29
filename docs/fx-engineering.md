@@ -1256,7 +1256,7 @@ effects plan's P2); the editor only writes the three fields.
   expansion with no members evaluates nothing, so a group emptied by a reload does not end an
   FX.
 - **Where an FX starts** (moving-head-fx plan D13): `start`, stored on the same three FX homes
-  (`start_mode`, null for `FREE`; sync v57, `docs/sync-engineering.md` §"Version 57"). §"Phase
+  (`start_mode`, null for `FREE`; sync v59, `docs/sync-engineering.md` §"Version 59"). §"Phase
   Calculation" says what each does to the clock. The editor's *Starts* chip sits beside Runs; MCP's
   FX schemas take `start`, and `describe_rig` and `get_current_state` say it where it is not `FREE`.
   REST and `updateFx` take it as they take `runs`, a new one re-anchoring from the next pass.

@@ -60,6 +60,48 @@ export interface AnnotationDto {
   tone: NoteTone | null
 }
 
+/** What a bookmark marks (prompt-book navigation plan D3). */
+export type BookmarkKind = 'ACT' | 'SCENE' | 'NUMBER' | 'OTHER'
+
+/** A point on the script naming an act, scene or number: a page counted from 0 and a height down it. */
+export interface BookmarkDto {
+  id: number
+  kind: BookmarkKind
+  title: string
+  /** A short label, *I.3* or *#7*. */
+  label: string | null
+  page: number
+  y: number
+}
+
+export interface BookmarkRequest {
+  kind: BookmarkKind
+  title: string
+  label?: string | null
+  page: number
+  y: number
+  /** On the whole-outline write only: the bookmark this row updates. */
+  id?: number
+}
+
+/** *Add as stack marker* (D4): a bookmark's marker, added now or found already directly before the cue. */
+export interface BookmarkMarkerDto {
+  bookmarkId: number
+  title: string
+  added: boolean
+  stackId: number
+  stackName: string
+  markerEntryId: number
+  /** The cue entry the marker sits before. */
+  beforeEntryId: number
+}
+
+export interface BookmarkMarkersResponse {
+  markers: BookmarkMarkerDto[]
+  /** Bookmarks with no cue anchored after them, which have no marker. */
+  noCueAfter: { bookmarkId: number; title: string; message: string }[]
+}
+
 export interface PromptBookDetails {
   scriptHash: string
   scriptFileName: string | null
@@ -72,6 +114,8 @@ export interface PromptBookDetails {
   coverPages: number
   anchors: CueAnchorDto[]
   annotations: AnnotationDto[]
+  /** In script order. */
+  bookmarks: BookmarkDto[]
   canEdit: boolean
 }
 
@@ -109,3 +153,39 @@ export interface ScriptUploadResponse {
 export function scriptDocUrl(projectId: number, scriptHash: string): string {
   return `/api/rest/projects/${projectId}/prompt-book/scripts/${scriptHash}`
 }
+
+/** A line of the script as the desk read it, in the book's page fractions (`docs/prompt-book-engineering.md`). */
+export interface ScriptTextLine {
+  text: string
+  x: number
+  y: number
+  w: number
+  h: number
+  /** Each character's left edge, then the last one's right edge: `text.length + 1` values. */
+  cx: number[]
+}
+
+export interface ScriptTextPage {
+  /** Counted from 0, as the book's rects are. */
+  page: number
+  /** Too little text to be a typed page, likely a scan (no OCR). */
+  scanned: boolean
+  lines: ScriptTextLine[]
+}
+
+/** The desk's per-page reading of the script (prompt-book navigation plan D1). */
+export interface ScriptTextIndex {
+  version: number
+  scriptHash: string
+  pageCount: number
+  pages: ScriptTextPage[]
+  outline?: { title: string; level: number; page: number; y?: number }[]
+}
+
+/**
+ * `GET …/prompt-book/text`: the index once read, or why not yet. `BUILDING` is answered with a 202
+ * and asks to be retried; none of the four is ever an empty index.
+ */
+export type ScriptTextResponse =
+  | { state: 'READY'; scriptHash: string; index: ScriptTextIndex }
+  | { state: 'BUILDING' | 'SCRIPT_MISSING' | 'UNREADABLE'; scriptHash: string; message: string }

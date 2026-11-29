@@ -35,8 +35,9 @@ vi.mock('../stage/OwnerEditor', () => ({ OwnerEditor: () => null }))
 vi.mock('@/lib/deskFollow', () => ({ isFollowingDesk: () => wire.following }))
 vi.mock('@/store/selection', () => ({
   setDeskSelection: (targets: CueTarget[], families: unknown) => wire.desk.push({ targets, families }),
+  replaceDeskSelectionTargets: () => {},
 }))
-vi.mock('@/api/lightingApi', () => ({ lightingApi: { selection: { getState: () => ({ families: ['COLOUR'] }) } } }))
+vi.mock('@/api/lightingApi', () => ({ lightingApi: { selection: { getState: () => ({ families: ['COLOUR'] }) }, windows: { getState: () => null } } }))
 
 const HEX_1 = makeFixture('hex-1', [sliderProp('dimmer', 'dimmer', chan(1))], { name: 'Hex 1', groups: ['front'] })
 const HEX_2 = makeFixture('hex-2', [sliderProp('dimmer', 'dimmer', chan(1))], { name: 'Hex 2', groups: ['front'] })

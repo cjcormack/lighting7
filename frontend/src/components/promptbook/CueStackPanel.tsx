@@ -1,5 +1,5 @@
 import { useMemo, type CSSProperties } from 'react'
-import { Blinds, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { SpeedMastersChip } from '@/components/SpeedMasters'
 import { cn } from '@/lib/utils'
@@ -10,7 +10,8 @@ import type { CueAnchorDto } from '../../api/promptBooksApi'
 import type { CueStackCueRow } from '../../api/cueStacksApi'
 import type { DesyncWarning, FlatCue } from '../../lib/promptBook/desync'
 import type { FollowLink } from '../../lib/promptBook/followers'
-import type { ShowRailRow } from '../../lib/promptBook/geometry'
+import { bookmarkText, type BookRailRow } from '../../lib/promptBook/bookmarks'
+import type { BookmarkDto, BookmarkKind } from '../../api/promptBooksApi'
 import type { CueRunStatus } from './AnchorOverlay'
 import { DesyncWarningsPanel } from './DesyncWarningsPanel'
 import { PromptBookCueCard } from './PromptBookCueCard'
@@ -20,9 +21,19 @@ import { PromptBookCueCard } from './PromptBookCueCard'
 // every row, almost every time.
 const NO_WARNINGS: DesyncWarning[] = []
 
+/** A heading's indent and edge by kind, as the script's flags colour them. */
+const HEADING_CLASS: Record<BookmarkKind, string> = {
+  ACT: 'border-l-violet-700 pl-2 font-semibold',
+  SCENE: 'border-l-violet-500 pl-4',
+  NUMBER: 'border-l-amber-600 pl-6 font-normal',
+  OTHER: 'border-l-slate-500 pl-4',
+}
+
 interface CueStackPanelProps {
-  /** Rail rows in show order — headers, cue cards, and separators (markers). */
-  rows: ShowRailRow[]
+  /** Rail rows in show order — headers, bookmark headings, cue cards, and separators (markers). */
+  rows: BookRailRow[]
+  /** A bookmark heading clicked: the book goes to the bookmark. */
+  onBookmarkClick?: (bookmark: BookmarkDto) => void
   /** Everything keyed by entry: a shared cue is a card per entry, each with its own anchor. */
   anchorByEntry: Map<number, CueAnchorDto>
   /** Per-unanchored-entry hint naming the neighbour the book borrows, e.g. "after Q12". */
@@ -76,17 +87,12 @@ interface CueStackPanelProps {
    *  border and the transport (the narrow layout carries its own bottom transport). */
   inDrawer?: boolean
   onClose?: () => void
-  /**
-   * What the next GO moves (scenery-programmer plan D14): the cue on deck and the line itself, e.g.
-   * `{cue: 'Q15', moves: 'House tabs close 2 s · Border 2 in'}`. Null, or an empty line, draws nothing.
-   */
-  onGo?: { cue: string | null; moves: string } | null
-  /** Each cue's scenery lines for its card; a cue absent moves nothing. Stable per cue — the cards are memoized. */
-  sceneryLinesByCue?: Map<number, readonly string[]>
 }
 
 /**
- * Right pane: the flattened show order as one list of Run-style cue cards. The live
+ * Right pane: the running order as one list of Run-style cue cards, with no scenery and no busk
+ * stack (prompt-book navigation plan D11), under sticky headings for the book's bookmarks (D4),
+ * each a jump to its bookmark. The live
  * (green) and next (blue) cues expand by default into full cards; every other cue is
  * a compact row that can be expanded on demand, with MARKER separators between them.
  * A follower hangs off the cue before it on a connecting line, indented, in the same order.
@@ -96,6 +102,7 @@ interface CueStackPanelProps {
  */
 export function CueStackPanel({
   rows,
+  onBookmarkClick,
   anchorByEntry,
   anchorHintByEntry,
   followByEntry,
@@ -127,8 +134,6 @@ export function CueStackPanel({
   coverPages,
   inDrawer,
   onClose,
-  onGo,
-  sceneryLinesByCue,
 }: CueStackPanelProps) {
   const hasCues = rows.some((r) => r.type === 'cue')
 
@@ -180,22 +185,6 @@ export function CueStackPanel({
         </div>
       )}
 
-      {/* **On GO** — what the next GO moves, at the top of the rail where the next cue is read
-          (D14). Not "Standby": that word is the armed next cue in the cue table and the unfired
-          later cues here. Absent when nothing moves, so a rig with no scenery keeps its rail. */}
-      {onGo != null && onGo.moves !== '' && (
-        <div
-          data-on-go
-          className="mx-2 mt-2 shrink-0 rounded-md border border-sky-500/60 bg-sky-500/10 px-2.5 py-1.5"
-        >
-          <div className="flex items-center gap-1.5 font-mono text-[10px] font-bold tracking-[0.12em] text-sky-700 uppercase dark:text-sky-300">
-            <Blinds className="size-3" />
-            On GO{onGo.cue ? ` · ${onGo.cue}` : ''}
-          </div>
-          <div className="mt-0.5 text-xs font-semibold text-foreground">{onGo.moves}</div>
-        </div>
-      )}
-
       {showWarnings && <DesyncWarningsPanel warnings={warnings} onWarningClick={onWarningClick} />}
 
       <div
@@ -216,6 +205,26 @@ export function CueStackPanel({
               >
                 {row.stackName}
               </div>
+            )
+          }
+          if (row.type === 'bookmark') {
+            const { bookmark, cueCount } = row
+            return (
+              <button
+                key={`b-${bookmark.id}`}
+                type="button"
+                data-rail-bookmark={bookmark.id}
+                onClick={() => onBookmarkClick?.(bookmark)}
+                className={cn(
+                  'sticky top-0 z-10 -mx-2 flex w-[calc(100%+1rem)] items-center gap-2 border-b border-l-[3px] bg-card py-1.5 pr-3 text-left text-[11.5px] hover:bg-muted',
+                  HEADING_CLASS[bookmark.kind],
+                )}
+              >
+                <span className="min-w-0 flex-1 truncate">{bookmarkText(bookmark)}</span>
+                <small className="shrink-0 font-mono text-[10px] font-normal text-muted-foreground">
+                  {cueCount === 0 ? 'no cues' : cueCount === 1 ? '1 cue' : `${cueCount} cues`}
+                </small>
+              </button>
             )
           }
           if (row.type === 'separator') {
@@ -256,7 +265,6 @@ export function CueStackPanel({
               onRenameCue={onRenameCue}
               onRenumberCue={onRenumberCue}
               onRenoteCue={onRenoteCue}
-              sceneryLines={sceneryLinesByCue?.get(row.cue.cueId)}
             />
           )
           // flow-root keeps each card's margins inside, so the line runs unbroken down the tail.

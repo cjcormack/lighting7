@@ -956,7 +956,9 @@ programmer's list (`selectionCommandDoors.ts`, from `FixturesListContainer`'s pr
 renderless doors the tables mount: `ProgrammerAddFxDoor`, and `ProgrammerLookDoor` and
 `ProgrammerPaletteDoor` (`ProgrammerPressDoors.tsx`), which press through `usePress` exactly as + Look
 and the picker do — *Apply a palette…* offering the picker's set through the same `paletteFits` and
-`splitByMask`. A new command goes on the door of whatever owns its control, in
+`splitByMask`. One door is not the programmer's: the Prompt Book's `prompt-book` door (*Go to
+bookmark…*), whose group is the only one ⌘K lists off the programmer route (`docs/ui-show.md`
+§"The Prompt Book's bookmarks and Contents"). A new command goes on the door of whatever owns its control, in
 `COMMAND_DOORS`' order; Set and Fan bring the Values table back first, since the grid is hidden under
 the others, and Fan opens through an `{open: true}` seed (`SpreadSeed`) so its refusal is the trigger's.
 

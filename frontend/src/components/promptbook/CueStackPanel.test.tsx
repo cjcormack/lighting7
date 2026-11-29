@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ComponentProps } from 'react'
 
 vi.mock('@/components/SpeedMasters', () => ({ SpeedMastersChip: () => null }))
@@ -43,26 +43,17 @@ const base: ComponentProps<typeof CueStackPanel> = {
   coverPages: 0,
 }
 
-/** The rail's *On GO* line (scenery-programmer plan D14): what the next GO moves, at the top. */
-describe('CueStackPanel · On GO', () => {
-  it('names the next GO and its moves at the top of the rail', () => {
-    render(<CueStackPanel {...base} onGo={{ cue: 'Q2', moves: 'Moon in 4 s · House tabs close' }} />)
-    const line = document.querySelector('[data-on-go]')!
-    expect(line).toHaveTextContent('On GO · Q2')
-    expect(line).toHaveTextContent('Moon in 4 s · House tabs close')
-  })
-
-  it('is not drawn when nothing moves', () => {
-    render(<CueStackPanel {...base} onGo={{ cue: 'Q2', moves: '' }} />)
+/** The rail carries the show's cues and nothing else (prompt-book navigation plan D11). */
+describe('CueStackPanel · no scenery', () => {
+  it('draws no On GO line and no scenery on a card, even for a cue that moves scenery', () => {
+    const row = {
+      type: 'cue' as const,
+      cue: { entryId: 1, cueId: 1, label: 'Q1', name: 'Moon rise', fadeMs: null, fadeCurve: 'LINEAR', stackId: 1, stackName: 'Act 1' },
+    }
+    render(<CueStackPanel {...base} rows={[row]} />)
     expect(document.querySelector('[data-on-go]')).toBeNull()
-    cleanup()
-    render(<CueStackPanel {...base} onGo={null} />)
-    expect(document.querySelector('[data-on-go]')).toBeNull()
-  })
-
-  it('heads the drawer too, under its own header', () => {
-    render(<CueStackPanel {...base} inDrawer onClose={noop} onGo={{ cue: 'Q2', moves: 'Moon in' }} />)
-    expect(screen.getByText('Moon in')).toBeInTheDocument()
+    expect(document.querySelector('[data-card-scenery]')).toBeNull()
+    expect(screen.queryByText(/On GO/)).toBeNull()
   })
 })
 
@@ -85,5 +76,28 @@ describe('CueStackPanel · follow sequences', () => {
     const tail = document.querySelector('[data-follow-tail]')!
     expect(tail.querySelector('[data-rail-entry="2"]')).not.toBeNull()
     expect(tail.querySelector('[data-rail-entry="1"]')).toBeNull()
+  })
+})
+
+describe('CueStackPanel · bookmark headings (D4)', () => {
+  it('draws a sticky heading per bookmark row with its cue count, and a click goes to the bookmark', () => {
+    const kitchen = { id: 7, kind: 'SCENE' as const, title: 'The Kitchen', label: 'I.2', page: 3, y: 0.2 }
+    const onBookmarkClick = vi.fn()
+    render(
+      <CueStackPanel
+        {...base}
+        rows={[
+          { type: 'bookmark', bookmark: kitchen, cueCount: 1 },
+          { type: 'bookmark', bookmark: { ...kitchen, id: 8, title: 'Garden', label: null }, cueCount: 0 },
+        ]}
+        onBookmarkClick={onBookmarkClick}
+      />,
+    )
+    const heading = document.querySelector<HTMLElement>('[data-rail-bookmark="7"]')!
+    expect(heading.textContent).toBe('I.2 The Kitchen1 cue')
+    expect(heading.className).toContain('sticky')
+    expect(document.querySelector('[data-rail-bookmark="8"]')!.textContent).toBe('Gardenno cues')
+    fireEvent.click(heading)
+    expect(onBookmarkClick).toHaveBeenCalledWith(kitchen)
   })
 })

@@ -45,6 +45,8 @@ import { ignoreReportedError } from '@/store/errorToastMiddleware'
 import { getProgrammerFadeMs } from '@/lib/programmerFade'
 import { setShowInclude } from '@/lib/showInclude'
 import { useInclude } from '@/components/programmer/useInclude'
+import { useProgrammerElsewhere } from '@/store/windows'
+import { replaceDeskSelectionTargets } from '@/store/selection'
 import type { CueToDelete } from '@/components/cues/CueDeleteDialog'
 import { useCueActionDialogs } from './cueActionDialogs'
 import { TIMELINE_LAST_FOLD_CLASS } from './timelineFolds'
@@ -74,6 +76,9 @@ export type CueActionsHost = 'strip' | 'bar' | 'menu' | 'table' | 'timeline'
 
 /** A one-record action over several rows says why it is off. */
 export const ONE_CUE_REASON = 'One cue at a time — select a single cue'
+
+/** Sonner id for the stay-put toast, so a second press replaces it rather than stacking one. */
+export const PROGRAMMER_ELSEWHERE_TOAST_ID = 'programmer-elsewhere'
 
 const DEFAULT_LOCKED_REASON = 'Locked — this project cannot be edited from here'
 
@@ -153,6 +158,9 @@ interface CueActionsProps {
  *   for the desk to say it is on (Blind is a WS gesture and Include a REST call, which the desk does
  *   not order), then Includes and opens the programmer; nothing reaches the stage until Blind goes
  *   off, effects included (D7).
+ * - **Both stay put when the programmer is open elsewhere** (timeline-rig plan D1–D3): with another
+ *   window of this user on this project's programmer, they Include, write the Included heads to the
+ *   desk selection (keeping its mask), and toast that window's name with *Open here*.
  * - **Load** Includes and stays; its title says whether that is live or blind. **Record…** opens the
  *   Record sheet on the cue. In the ⋯ menu, **Update stage…** follows it while the one cue is edited
  *   since GO (§4.4), opening its confirm. **Duplicate** is `POST /cues/{id}/duplicate`, the copy appended to the
@@ -188,6 +196,7 @@ export function CueActions({
   // Every stack, busk stacks included (busk-stack plan D4): a cue may be moved or shared into any stack.
   const runnable = (stacks ?? []).filter((s) => s.type === 'STACK')
   const { includeCue, isLoading: including } = useInclude(projectId)
+  const elsewhere = useProgrammerElsewhere(projectId)
   const [duplicateCue] = useDuplicateCueMutation()
   const [removeEntry] = useRemoveCueStackEntryMutation()
   const [addToStack] = useAddCueToStackMutation()
@@ -214,20 +223,36 @@ export function CueActions({
     action()
   }
 
-  const include = async (row: CueActionRow, then: 'programmer' | 'stay') => {
+  /** [there] is the window the faces' titles named at the press, so the action does what they said. */
+  const include = async (row: CueActionRow, then: 'programmer' | 'stay', there: typeof elsewhere = null, blindly = false) => {
     const response = await includeCue(row.cueId, row.entryId)
     if (response == null) return
     if (fromShowView && row.entryId != null) setShowInclude({ projectId, cueId: row.cueId, entryId: row.entryId })
-    if (then === 'programmer') navigate(`/projects/${projectId}/programmer`)
+    if (then === 'stay') return
+    const programmer = `/projects/${projectId}/programmer`
+    if (there == null) {
+      navigate(programmer)
+      return
+    }
+    replaceDeskSelectionTargets([
+      ...response.fixtureKeys.map((key) => ({ type: 'fixture' as const, key })),
+      ...response.groupKeys.map((key) => ({ type: 'group' as const, key })),
+    ])
+    const cue = row.cueNumber ? `Q${row.cueNumber} ${row.name}` : row.name
+    toast(`${cue} loaded${blindly ? ' blind' : ''} into the programmer on ${there.name}`, {
+      id: PROGRAMMER_ELSEWHERE_TOAST_ID,
+      action: { label: 'Open here', onClick: () => navigate(programmer) },
+    })
   }
 
   const editInProgrammer = () => {
-    if (one != null) void include(one, 'programmer')
+    if (one != null) void include(one, 'programmer', elsewhere)
   }
 
   // Not guarded: Blind edit is the one action that works locked.
   const blindEdit = async () => {
     if (one == null) return
+    const there = elsewhere
     setBlindPending(true)
     try {
       const on = await programmerBlindOn(getProgrammerFadeMs())
@@ -235,7 +260,7 @@ export function CueActions({
         toast.error('Blind did not come on, so nothing was loaded into the programmer')
         return
       }
-      await include(one, 'programmer')
+      await include(one, 'programmer', there, true)
     } finally {
       setBlindPending(false)
     }
@@ -361,7 +386,10 @@ export function CueActions({
     key: 'edit',
     label: 'Edit in programmer',
     icon: <SquarePen className="size-3.5" />,
-    title: 'Load this cue into the programmer and open it — it goes live on stage',
+    title:
+      elsewhere == null
+        ? 'Load this cue into the programmer and open it — it goes live on stage'
+        : `Load this cue into the programmer on ${elsewhere.name} and stay here — it goes live on stage`,
     onSelect: guarded(editInProgrammer),
     reason: reasons.edit,
   }
@@ -369,7 +397,10 @@ export function CueActions({
     key: 'blind',
     label: 'Blind edit in programmer',
     icon: <EyeOff className="size-3.5" />,
-    title: 'Blind on, then load this cue into the programmer and open it — nothing reaches the stage',
+    title:
+      elsewhere == null
+        ? 'Blind on, then load this cue into the programmer and open it — nothing reaches the stage'
+        : `Blind on, then load this cue into the programmer on ${elsewhere.name} and stay here — nothing reaches the stage`,
     onSelect: () => void blindEdit(),
     reason: reasons.blind,
   }

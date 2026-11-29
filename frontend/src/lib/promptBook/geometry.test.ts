@@ -4,12 +4,17 @@ import {
   cornersToRect,
   flattenCueOrder,
   flattenShowRows,
+  isLineRegion,
+  lineGapNear,
+  marginRailStyle,
+  mergeIntoLines,
   mergeRectsByLine,
   moveRegionVertically,
   nearestAnchoredCue,
   orderedEntryIdsForInsert,
   positionLabel,
   positionLabelFor,
+  printedPageLabel,
   rectToStyle,
 } from './geometry'
 import type { CueStack, CueStackCueEntry, CueStackCueRow, CueStackMarkerRow } from '../../api/cueStacksApi'
@@ -51,6 +56,13 @@ describe('moveRegionVertically', () => {
     const moved = moveRegionVertically(region, -0.9)
     expect(moved[0].y).toBeCloseTo(0)
     expect(moved[1].y).toBeCloseTo(0.6)
+  })
+
+  it('moves a line (h 0) and keeps it on the page, at the top edge and the bottom', () => {
+    const line = [{ page: 0, x: 0.1, y: 0.4, w: 0.8, h: 0 }]
+    expect(moveRegionVertically(line, 0.1)).toEqual([{ page: 0, x: 0.1, y: 0.5, w: 0.8, h: 0 }])
+    expect(moveRegionVertically(line, -0.9)[0].y).toBe(0)
+    expect(moveRegionVertically(line, 0.9)[0]).toEqual({ page: 0, x: 0.1, y: 1, w: 0.8, h: 0 })
   })
 })
 
@@ -291,6 +303,70 @@ describe('flattenShowRows', () => {
   it('returns empty for missing inputs', () => {
     expect(flattenShowRows(undefined)).toEqual([])
     expect(flattenShowRows([])).toEqual([])
+  })
+
+  it('leaves a busk stack out — its cues, its markers and its header — and counts only what it draws (D11)', () => {
+    const busk = { ...stack(12, 'Busk', [cue(3), cue(4, { cueType: 'MARKER', name: 'Busk marker' })], 2), inRunningOrder: false }
+    const rows = flattenShowRows([stack(10, 'Act One', [cue(1)], 0), busk])
+    expect(rows.map((r) => r.type)).toEqual(['cue'])
+    expect(rows.flatMap((r) => (r.type === 'cue' ? [r.cue.cueId] : []))).toEqual([1])
+    // …while the book still places the busk stack's cues.
+    expect(flattenCueOrder([stack(10, 'Act One', [cue(1)], 0), busk]).map((c) => c.cueId)).toEqual([1, 3])
+  })
+})
+
+describe('a line anchor (D12)', () => {
+  it('is one rect of height 0', () => {
+    expect(isLineRegion([{ page: 0, x: 0.1, y: 0.3, w: 0.8, h: 0 }])).toBe(true)
+    expect(isLineRegion([{ page: 0, x: 0.1, y: 0.3, w: 0.8, h: 0.02 }])).toBe(false)
+  })
+
+  it('draws its margin marker centred on the line', () => {
+    const style = marginRailStyle([{ page: 0, x: 0.1, y: 0.3, w: 0.8, h: 0 }], 0.05)
+    expect(parseFloat(String(style.top))).toBeCloseTo(29.2, 5)
+    expect(style.height).toBe('1.6%')
+  })
+
+  it('falls in the gap between the two lines nearest the click', () => {
+    const lines = [
+      { top: 0.1, bottom: 0.12 },
+      { top: 0.14, bottom: 0.16 },
+      { top: 0.2, bottom: 0.22 },
+    ]
+    // Between the second and third lines, from the space between them or the top of the third…
+    expect(lineGapNear(lines, 0.17)).toBeCloseTo(0.18, 9)
+    expect(lineGapNear(lines, 0.195)).toBeCloseTo(0.18, 9)
+    // …and below the third from its foot.
+    expect(lineGapNear(lines, 0.125)).toBeCloseTo(0.13, 9)
+    expect(lineGapNear(lines, 0.215)).toBe(0.22)
+    // Above the text and below it, the block's own edges.
+    expect(lineGapNear(lines, 0.02)).toBe(0.1)
+    expect(lineGapNear(lines, 0.9)).toBe(0.22)
+    expect(lineGapNear([], 0.42)).toBe(0.42)
+  })
+
+  it('reads text-layer boxes sharing most of their height as one line', () => {
+    expect(
+      mergeIntoLines([
+        { top: 0.2, bottom: 0.22 },
+        { top: 0.1, bottom: 0.12 },
+        { top: 0.101, bottom: 0.121 },
+        { top: 0.115, bottom: 0.135 },
+      ]),
+    ).toEqual([
+      { top: 0.1, bottom: 0.121 },
+      { top: 0.115, bottom: 0.135 },
+      { top: 0.2, bottom: 0.22 },
+    ])
+  })
+})
+
+describe('printedPageLabel', () => {
+  it('numbers a page as the script does, front matter counted off', () => {
+    expect(printedPageLabel(13, 2)).toBe('p.12')
+    expect(printedPageLabel(0, 0)).toBe('p.1')
+    expect(printedPageLabel(0, 1)).toBe('the cover')
+    expect(printedPageLabel(1, 3)).toBe('cover p.2')
   })
 })
 
