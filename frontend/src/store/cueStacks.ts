@@ -203,6 +203,19 @@ export const cueStacksApi = restApi.injectEndpoints({
             ],
     }),
 
+    /**
+     * The same batch as a dry run, for a gesture's check before it is made — a paste's and a drag's
+     * ghosts (lighting7 timeline-rig plan §3.3). It writes nothing, so it invalidates nothing, and its
+     * refusal is drawn where it was asked rather than toasted.
+     */
+    checkCueStackTimelineEdit: build.mutation<TimelineEditResponse, { projectId: number; stackId: number; ops: TimelineEditOp[] }>({
+      query: ({ projectId, stackId, ops }) => ({
+        url: `projects/${projectId}/cue-stacks/${stackId}/timeline/edit`,
+        method: 'POST',
+        body: { ops, dryRun: true },
+      }),
+    }),
+
     // A single-stack read stood here. Every surface drills into `projectCueStackList` instead
     // — the list carries each stack's cues in full, so a second cache entry for one of them was
     // only ever a way for the two to disagree.
@@ -878,6 +891,7 @@ export const {
   useCueStackTimelineRigQuery,
   useCueStackMoveInDarkQuery,
   useEditCueStackTimelineMutation,
+  useCheckCueStackTimelineEditMutation,
   usePreviewLooseCueQuery,
   useSortCueStackByCueNumberMutation,
   useRenumberCueStackEntriesMutation,

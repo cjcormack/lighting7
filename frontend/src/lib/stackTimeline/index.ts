@@ -1,7 +1,8 @@
 /**
  * A stack's Timeline, derived (lighting7 stack-timeline plan §3.7, P6): the read's stored rows in,
  * columns, cells, runs and the filtered list out; the rig read in, its columns, faces and joins out
- * (`rig.ts`). Pure; the per-window stores are `columnOrder.ts`.
+ * (`rig.ts`), and a rig cell's copy, paste, drag and fill as ops (`rigEdits.ts`). Pure; the per-window
+ * stores are `columnOrder.ts`, the desk-wide clipboard `clipboard.ts`.
  */
 export * from './model'
 export { columns, applyColumnOrder, moveColumn, layerColumnId, fxColumnId, sceneryColumnId, recordColumnId, extraColumnId, withExtraColumns, type TimelineNames } from './columns'
@@ -51,3 +52,14 @@ export {
   type RigRunMark,
   type TimelineRigCells,
 } from './rig'
+export {
+  describeStateCopies,
+  rigAddresses,
+  rigCopy,
+  rigDragCrossed,
+  rigDragOps,
+  rigFillDownOps,
+  rigGhosts,
+  rigPasteOps,
+} from './rigEdits'
+export { parseTimelineClip, timelineClipboard, type TimelineClip, type TimelineClipCell } from './clipboard'

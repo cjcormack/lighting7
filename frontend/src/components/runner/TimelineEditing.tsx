@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
-import { ArrowDownToLine, CircleOff, Plus, Replace, Settings2, Sparkles, Trash2 } from 'lucide-react'
+import { ArrowDownToLine, CircleOff, ClipboardPaste, Copy, Plus, Replace, Settings2, Sparkles, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -15,11 +15,12 @@ import type {
   TimelineCellRef,
   TimelineCueSnapshot,
   TimelineEditOp,
+  TimelineEditRefusal,
   TimelineEditResponse,
   TimelineLayer,
   TimelineLayerFields,
 } from '@/api/stackTimelineApi'
-import { useEditCueStackTimelineMutation } from '@/store/cueStacks'
+import { useCheckCueStackTimelineEditMutation, useEditCueStackTimelineMutation } from '@/store/cueStacks'
 import { useLookListQuery } from '@/store/looks'
 import { usePaletteListQuery } from '@/store/palettes'
 import { useSpeedMasterListQuery } from '@/store/speedMasters'
@@ -108,6 +109,45 @@ export function useTimelineEdits(projectId: number, stackId: number, lock: { loc
   return { send, undo, canUndo: depth > 0, busy: isLoading }
 }
 
+/** A gesture's dry run (timeline-rig plan §3.3): what the desk would do, or why it would refuse. */
+export interface TimelineCheck {
+  /** The ops it ran and the version it ran over, so a stale answer is never read for newer ones. */
+  key: string
+  answer: TimelineEditResponse | null
+  /** Each problem the desk named; empty when it would take the batch. */
+  problems: string[]
+}
+
+/**
+ * [ops] run as a dry run whenever they change, and its answer — none while it is on its way, or
+ * while [ops] is empty. Nothing is written and nothing is toasted: the caller draws the answer.
+ * [version] stands for the stack's cues as last read: a check is a mutation, which no cue edit
+ * invalidates, so a new version asks again.
+ */
+export function useTimelineCheck(projectId: number, stackId: number, ops: readonly TimelineEditOp[], version?: number): TimelineCheck | null {
+  const [check] = useCheckCueStackTimelineEditMutation()
+  const key = useMemo(() => JSON.stringify([ops, version ?? null]), [ops, version])
+  const [result, setResult] = useState<TimelineCheck | null>(null)
+  useEffect(() => {
+    if (ops.length === 0) return
+    let live = true
+    check({ projectId, stackId, ops: [...ops] })
+      .unwrap()
+      .then((answer) => live && setResult({ key, answer, problems: [] }))
+      .catch((error: { data?: Partial<TimelineEditRefusal> } | null) => {
+        if (!live) return
+        const problems = error?.data?.problems?.map((p) => p.message) ?? [error?.data?.error ?? 'The desk could not check this']
+        setResult({ key, answer: null, problems })
+      })
+    return () => {
+      live = false
+    }
+    // `key` stands for `ops` and `version`: a new list with the same ops is the same check.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [check, key, projectId, stackId])
+  return result?.key === key && ops.length > 0 ? result : null
+}
+
 /** What a gesture did, as its toast says it: *Amber on LX1 Orbits in Q5. Lavender released there.* */
 export function describeEdit(
   ops: readonly TimelineEditOp[],
@@ -118,7 +158,7 @@ export function describeEdit(
 ): string {
   const groups = new Map<string, { column: TimelineColumn | undefined; verb: string; cueIds: number[] }>()
   for (const op of ops) {
-    if (op.op === 'restore' || op.op === 'replace' || op.op === 'layerSettings') continue
+    if (op.op === 'restore' || op.op === 'replace' || op.op === 'layerSettings' || op.op === 'stateCopy') continue
     const column = columnOf(op)
     const verb = VERB[op.op]
     const key = `${column?.id ?? '?'}|${verb}`
@@ -146,7 +186,7 @@ export function describeEdit(
 }
 
 /** Each op's verb as the toast groups it. */
-const VERB: Record<Exclude<TimelineEditOp['op'], 'restore' | 'replace' | 'layerSettings'>, string> = {
+const VERB: Record<Exclude<TimelineEditOp['op'], 'restore' | 'replace' | 'layerSettings' | 'stateCopy'>, string> = {
   layerOn: 'on',
   layerOff: 'off',
   fxOn: 'on',
@@ -160,6 +200,11 @@ const VERB: Record<Exclude<TimelineEditOp['op'], 'restore' | 'replace' | 'layerS
 // ── The selection bar's verbs ─────────────────────────────────────────────────────────────────────
 
 export interface TimelineVerbState {
+  /** Whether ⌘C has rig cells to copy. */
+  copy: boolean
+  /** The paste of the clipboard into the selected rig cells, and its dry run. */
+  paste: TimelineEditOp[]
+  pasteCheck: TimelineCheck | null
   on: TimelineEditOp[]
   off: TimelineEditOp[]
   fillDown: TimelineEditOp[]
@@ -179,6 +224,8 @@ export function TimelineVerbs({
   lockedReason,
   onRefused,
   onSend,
+  onCopy,
+  onPaste,
   replacePopover,
   settingsPopover,
 }: {
@@ -187,6 +234,8 @@ export function TimelineVerbs({
   lockedReason: string
   onRefused?: () => void
   onSend: (ops: TimelineEditOp[], label: string) => void
+  onCopy: () => void
+  onPaste: () => void
   replacePopover: (trigger: ReactNode) => ReactNode
   settingsPopover: (trigger: ReactNode) => ReactNode
 }) {
@@ -234,8 +283,44 @@ export function TimelineVerbs({
       <span className={TIMELINE_LAST_FOLD_CLASS}>Settings…</span>
     </Button>
   )
+  const check = state.pasteCheck
+  const pasteRefused = check != null && check.problems.length > 0
+  const pasteIdle = check?.answer != null && check.answer.changed.length === 0
+  const pasteTitle = refused
+    ? lockedReason
+    : state.paste.length === 0
+      ? 'Copy a rig cell, then select rig cells to paste it into'
+      : pasteRefused
+        ? check.problems.join('\n')
+        : pasteIdle
+          ? 'Paste would change nothing'
+          : 'Paste the copied state into the selected cells (⌘V)'
   return (
     <>
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={!state.copy}
+        title={state.copy ? 'Copy the selected rig cells (⌘C)' : 'Select rig cells to copy'}
+        onClick={onCopy}
+        aria-label="Copy"
+        data-timeline-verb="Copy"
+      >
+        <Copy className="size-3.5" />
+        <span className={TIMELINE_LAST_FOLD_CLASS}>Copy</span>
+      </Button>
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={refused || state.paste.length === 0 || pasteRefused || pasteIdle}
+        title={pasteTitle}
+        onClick={() => (locked ? onRefused?.() : onPaste())}
+        aria-label="Paste"
+        data-timeline-verb="Paste"
+      >
+        <ClipboardPaste className="size-3.5" />
+        <span className={TIMELINE_LAST_FOLD_CLASS}>Paste</span>
+      </Button>
       {verb('On', <Sparkles className="size-3.5" />, state.on, 'Fill each empty cell from its nearest filled cell', '⏎')}
       {verb('Off', <CircleOff className="size-3.5" />, state.off, 'Take the selected cells off', '⌫')}
       {verb('Fill ↓', <ArrowDownToLine className="size-3.5" />, state.fillDown, "Copy each column's top row down", '⌘D')}
@@ -1039,25 +1124,31 @@ function ListItem({
   )
 }
 
-/** The ⌘D and ⌘Z keys over the Timeline, standing aside for a field, a dialog or a key region. */
+/** The ⌘D, ⌘Z, ⌘C and ⌘V keys over the Timeline, standing aside for a field, a dialog or a key region. */
 export function useTimelineCommandKeys({
   onFillDown,
   onUndo,
+  onCopy,
+  onPaste,
   guarded,
 }: {
   onFillDown: () => boolean
   onUndo: () => boolean
+  onCopy: () => boolean
+  onPaste: () => boolean
   guarded: (e: KeyboardEvent) => boolean
 }) {
-  const ref = useRef({ onFillDown, onUndo, guarded })
-  ref.current = { onFillDown, onUndo, guarded }
+  const ref = useRef({ onFillDown, onUndo, onCopy, onPaste, guarded })
+  ref.current = { onFillDown, onUndo, onCopy, onPaste, guarded }
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return
       const key = e.key.toLowerCase()
-      if (key !== 'd' && key !== 'z') return
+      const handler = { d: ref.current.onFillDown, z: ref.current.onUndo, c: ref.current.onCopy, v: ref.current.onPaste }[key]
+      if (handler == null) return
       if (e.defaultPrevented || ref.current.guarded(e)) return
-      const claimed = key === 'd' ? ref.current.onFillDown() : ref.current.onUndo()
+      if (key === 'c' && window.getSelection()?.isCollapsed === false) return
+      const claimed = handler()
       if (claimed) e.preventDefault()
     }
     window.addEventListener('keydown', onKeyDown)

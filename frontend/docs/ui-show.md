@@ -1014,7 +1014,7 @@ Timeline draws as the Table (`effectiveStackView`), the stored choice kept for w
     the transition, and *Clear change*. ⏎ toggles the selection (all filled → off, else the empty ones
     on) and ⌫ turns it off, through the kit's new `useSheet` options `onActivate` and `onClearCells`
     (a surface-owned ⏎ and ⌫ — one request over every column rather than each column's `clear`; a
-    typed character is then left unclaimed, so the transport's `L` still works). ⌘D and ⌘Z are
+    typed character is then left unclaimed, so the transport's `L` still works). ⌘D, ⌘Z, ⌘C and ⌘V are
     `useTimelineCommandKeys`, standing aside for a key region (the pane), a guarded target or an open
     editor.
   - **An FX cell** (session 5, D7, D8). On is `fxOn`, a copy of the nearest filled cell's row (above,
@@ -1062,7 +1062,7 @@ Timeline draws as the Table (`effectiveStackView`), the stored choice kept for w
     lock is not the operator's; the selection and filters still work and no handle is drawn.
   `StackTimeline.editing.test.tsx` asserts one request per gesture and the locked refusals,
   `edits.test.ts` the op lists, `useSheet.test.ts` the two kit options.
-- **Rig columns** (lighting7 timeline-rig plan D4–D10, session 2; read-only until session 3) are a
+- **Rig columns** (lighting7 timeline-rig plan D4–D10, session 2) are a
   fifth kind, after Scenery, under a *Rig* band and chip: a fixture or group each, **stored on the
   stack** in the operator's order (`useCueStackRigColumnsQuery`, written whole by
   `useSetCueStackRigColumnsMutation`), not derived and not in the window's column order. Each cell is
@@ -1085,7 +1085,26 @@ Timeline draws as the Table (`effectiveStackView`), the stored choice kept for w
   out. The list draws first and the read's heads join once it agrees with the list. Off the running
   show the columns are headers whose second line says *not the running show*, and a column on a venue
   record the show hides says *hidden in this show*; neither draws cells. A rig cell selects as any
-  does and turns the pane to the cue's Values tab; none of the edit verbs act on it.
+  does and turns the pane to the cue's Values tab.
+- **Copying a rig cell's state** (timeline-rig plan D11–D16, session 3; `lib/stackTimeline/rigEdits.ts`,
+  `clipboard.ts`). Every gesture is `stateCopy` ops, one request, which the desk resolves when it lands
+  (P3, P4): the browser never says what a paste writes. **The clipboard** names cells, never values —
+  `{projectId, stackId, family, cells: [{cueId, row, col, column: {kind: 'rig', target}}]}` in
+  `localStorage timeline.clipboard`, read defensively, shared by the desk's windows on this machine (the
+  `storage` event) and across stacks; another project's pastes nothing. **⌘C** or the bar's *Copy*
+  puts the selected rig cells on it with the family segment as its mask (D10), locked too; a copied
+  cell of this stack draws dashed. **⌘V** or *Paste* pastes one copied cell into every selected rig
+  cell, and a block from the first selected cell down and right, by cue rows and rig columns, what
+  falls off left. *Paste* runs the batch as a dry run whenever it changes
+  (`useTimelineCheck`, the silent `checkCueStackTimelineEdit`), and is disabled where the desk says it
+  would change nothing, or would refuse it, its title naming the desk's problems. **A cell's top and
+  bottom edges** carry handles (on hover, never while locked): dragging down pastes its state into each
+  cue crossed, up into each earlier cue (`rigDragOps`), the ghosts being the cells the dry run says
+  would change (`rigGhosts`) and the scope chip *Spot 2 pasted into Q6 to Q8*. **Fill ↓** and ⌘D paste
+  each rig column's top selected cell into the rest of its selection. A drag and a fill carry the
+  family segment as their mask. The toast is the answer's `states` (`describeStateCopies`): *Spot 2 in
+  Q5: 3 rows written. Still arriving: Colour from Warm. Not copied: Wave over Spots.* *On*, *Off* and
+  *Replace with…* have no rig cells to act on. Locked, a paste, a drag and a fill ask to unlock.
 
 #### The Show position
 

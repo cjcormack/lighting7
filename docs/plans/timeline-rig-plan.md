@@ -240,8 +240,8 @@ session N — title*. Never merge a later session's PR before an earlier one.
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
 | 1 | Edit in programmer stays put | in review | `claude/sharp-mayer-z7ligg` | [#470](https://github.com/cjcormack/lighting7/pull/470) | `8e834e9` |
-| 2 | Rig columns, read-only | in review | `claude/trusting-tesla-c2obg1` | | |
-| 3 | Copying a state | planned | | | |
+| 2 | Rig columns, read-only | in review | `claude/trusting-tesla-c2obg1` | [#472](https://github.com/cjcormack/lighting7/pull/472) | `a45336f` |
+| 3 | Copying a state | in review | `claude/serene-fermi-4ywh3b` | | |
 | 4 | Editing a state, and copy for every cell | planned | | | |
 | 5 | The review items and one Undo | planned | | | |
 
@@ -318,6 +318,22 @@ the next; whoever merges the last fills its own.
 - **Docs:** `docs/cue-stacks-engineering.md` §"Timeline", CLAUDE.md's `timeline/edit` entry,
   `frontend/CLAUDE.md`.
 - **Checks:** `./gradlew test --tests` for `routes` and `fx`; `npm run check:quick`.
+- **As built:** the planning is `routes/cueStackTimelineState.kt` (`copyMapOf`, `StateCopyPlanner`),
+  cooking both cues with `rigCueCook` in memory, the destination's dropped rows taken out of its
+  `CueApplyData` rather than written and rolled back; a plan is cooked again and any head it does not
+  land is given a row of its own. A `pal:` row on a group stays a reference when it is copied: D11's
+  "a value from a group travels as the literal" is read as a group's literal, since a frozen reference
+  would stop following its palette. A head is dark when its level as `HeadIntensity` reads it is 0, a
+  level nothing sets counting as 0, so pasting an empty cell onto a lit one darkens it; a head-only
+  copy cannot darken a cell lit only by its parent's dimmer. A keyless FX copied onto its own target
+  from a cue outside the stack takes a fresh key and leaves its source unwritten, since a `restore` of
+  a cue outside the stack would be refused. Onto another target, an FX already there with the same
+  settings keeps its run key, so an identical paste changes nothing. `states` counts rows and FX together. The clipboard is
+  `localStorage timeline.clipboard` with each cell's offset in cue rows and rig columns from its
+  block's corner, so a block pastes down and right of the first selected cell, gaps kept; *Paste* and a drag's ghosts are a dry run through a second,
+  silent mutation (`checkCueStackTimelineEdit`), so a refused check is drawn, not toasted. A head
+  column's per-head cells are not selectable, so the client sends no head target yet; the desk takes
+  one. The `timeline/edit` entry is `docs/api-reference.md`'s.
 
 ### Session 4 — Editing a state, and copy for every cell
 

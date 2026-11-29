@@ -993,13 +993,15 @@ and every cue an op names must have an entry in this stack. **Nothing is sent to
 | `breakRun {cueId, fxUuid, entryId?}` | A fresh run key for the cell and the cells of its run below it: down the stack's cue entries from the place `entryId` names (else the cue's first), markers passed over, while the column's cell (the cue's first FX of that `CueFxKey`) still carries the old key. A cell in no run has nothing to break |
 | `joinRun {cueId, fxUuid, entryId?}` | The key of the cell directly above in the column — the cue entry above that place, markers passed over — for the cell and the rest of its run below; where that cell has no key it is given a fresh one, which is how an FX stored before run keys joins (C5). Refused when that cell is empty: a run joins neighbours only, so a key taken across a gap would join nothing |
 | `scenerySet {cueId, elementUuid, state, transitionMs?}` / `sceneryClear {cueId, elementUuid}` | One element's change, checked by `parseSceneryList` with the rest of the cue's list and written by `replaceCueScenery`; a clear hands the cue back to tracking |
+| `stateCopy {from: {cueId, target}, to: {cueId, target}, families?}` | A rig cell's state pasted (timeline-rig plan §3.3, D11–D13): what `from` lands its fixture, head or group in made what `to` lands its target in, onto the same fixture type, with the fewest own rows. `from`'s cue may be any cue of the project (P5). See §"Copying a state" |
 | `restore {cueId, layers, adHocFx, scenery, attributeAssignments?}` | Undo (P5): the cue put back exactly as an answer's `before` holds it — `writeCueChildren(restore = true)` pairs layers and FX by uuid rather than key, so a row an edit deleted comes back with its uuid, and an FX with its run key, as does one of the cue's own rows; scenery by `replaceCueScenery`'s uuids; absent rows are left as they are. Stored orders are kept where they order the rows on their own, else renumbered by place |
 
 The answer is `{changed, released: [{cueId, source, targets}], before: [{cueId, layers, adHocFx,
-scenery, attributeAssignments}], edited}`: the cues whose layers, FX, scenery or own rows changed (compared whole, uuids
+scenery, attributeAssignments}], edited, states}`: the cues whose layers, FX, scenery or own rows changed (compared whole, uuids
 included), each press's knock-on — another record's layers it narrowed or dropped, named on the
 pressed targets — each changed cue as the batch found it (what Undo sends back as `restore` ops), and
-the held cues whose `stageContent` changed, which are marked edited since GO (`CueHolds.markEdited`).
+the held cues whose `stageContent` changed, which are marked edited since GO (`CueHolds.markEdited`),
+and each `stateCopy`'s outcome in op order.
 `cueListChanged` and `cueStackListChanged` fire once per batch. `dryRun` runs the batch and rolls it
 back, marking and announcing nothing. Every problem is named at once: 400 `TIMELINE_EDIT_INVALID`
 `{error, code, problems: [{op, message}]}`, `op` the op's index — an unknown record or op, a cue
@@ -1075,6 +1077,50 @@ their signatures are (D8), so one FX at two speeds, sizes or steps is a change; 
 them and works out no state. Off the current project the read answers `rigLoaded: false`, each column
 with its stored target alone, and no cells. The project is checked against the show the read cooks on,
 taken once.
+
+### Copying a state
+
+`stateCopy` (timeline-rig plan §3.3, D11–D13; `routes/cueStackTimelineState.kt`, written by the batch)
+makes the state one cue lands a target in another's. **The two must be the same fixture type**
+(`copyMapOf`): a fixture onto a fixture of its type key, a head onto a head of its class, a group onto a
+group whose members are the same types in the same order; anything else, a target the running rig
+lacks, a source cue that has gone or is another project's, and a destination cue outside the stack are
+`TIMELINE_EDIT_INVALID` problems naming both targets. The copy maps heads pairwise: the fixture and each
+of its cells, or each member and its cells.
+
+Both cues are cooked as the rig read cooks them (`rigCueCook`, a cue alone), in memory, so a paste
+lands exactly what the cell drew. For the families named (all by default):
+
+1. The destination's own rows for those families on the target and what it contains — a group's row,
+   its members' and their cells' rows, or a fixture's and its cells' — are dropped, and the destination
+   cooked without them.
+2. Each head and attribute where that differs from the source gets an own row: the source's `pal:`
+   reference where its value is one (on a group's row too), else the literal. A literal the
+   destination already lands writes nothing, so two cues layering one Look paste to no rows. A group
+   destination whose members all want one value gets one row on the group; cells always get a row
+   each. The result is cooked again, and any head it does not land gets a row of its own, a literal on
+   the second pass (a reference resolving to another property per head, a group row another group's
+   beats).
+3. A head **dark** in the source — a level of 0 as `HeadIntensity` reads a head (its dimmers, else its
+   parent's, else a dimmerless head's colour mix), a level nothing sets counting as 0 in a cue composed
+   alone — and lit in the destination is written dark: its dimmers at 0, else each lit emitter at
+   black. Only under an Intensity mask or none. A cell lit only by its parent's dimmer is darkened by
+   the parent's own pair, where the copy carries the parent; a head-only copy leaves it, since its
+   parent's dimmer would darken its siblings.
+4. The ad-hoc FX on **exactly** the target, in the mask, are made the source's: paired by `CueFxKey`
+   after retargeting, one already equal with the same run key left, the rest updated in place, created
+   or deleted. Onto the same target a copy takes the source's run key, a keyless source in this stack
+   being keyed as `fxOn` keys it; a keyless source outside the stack gives a fresh key and is not
+   written. Onto another target it takes a fresh key, since two FX of one cue may not share one,
+   unless the destination already has it with the same settings, which keeps its own key.
+
+A family the source sets nothing for that still lands from a Look, a palette layer or another group is
+left and answered in `kept`; an FX reaching the source any other way (a group, a selection, a Look) and
+not the destination is answered in `notCopied` (D12). A copy onto itself, same cue and target, writes
+nothing. Each op answers `states: [{op, written, removed, kept, notCopied}]`, counting rows and FX.
+`dryRun` is the drag's ghosts and the paste's check. `CueStackTimelineStateCopyTest` holds each row of
+the design page's paste table; it also chains two copies in one batch, the second reading the first's
+rows through `buildCueApplyData`.
 
 The MCP `copy_to_project` copies a stack's rig columns with it, a patch by uuid on one venue else by
 key, a group by uuid else by name, and reports a column whose target the other rig lacks. An import keeps
