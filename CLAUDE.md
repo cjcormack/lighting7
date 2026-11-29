@@ -195,7 +195,8 @@ hand-off to anyone.
 - **The shipping-verb rule in [docs/claude/working-rules.md](docs/claude/working-rules.md)
   applies unchanged**, one step at a time: "commit" commits on the branch, "push" pushes the
   branch, "open a PR" opens it (`gh pr create --base main`), and only "merge" or "land" merges
-  it. `/verified-ship` does commit, push and open a PR on a passing gate, never merges. Never
+  it. `/verified-ship` does commit, push and open a PR on a passing gate, never merges;
+  `/next-session` then watches its PR and pushes fixes to it without asking (its §7). Never
   enable auto-merge unless asked. PRs have no reviewers: it is a solo repo.
 
 ## Project Structure

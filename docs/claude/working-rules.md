@@ -16,7 +16,7 @@ When I do give a shipping verb, the authorization covers only the changes in sco
 
 **`/verified-ship` is a shipping verb for its own run.** Invoking it authorizes, on a PASS gate only, the commit, pushing its branch, and opening one PR. It never authorizes merging or auto-merge, and a BLOCKED gate ships nothing.
 
-**`/next-session` is `/verified-ship` for one plan session**, and authorizes exactly the same: on a PASS gate, one commit on that session's branch, its push, and one PR stacked on the previous session's. Nothing else.
+**`/next-session` is `/verified-ship` for one plan session**, and authorizes the same: on a PASS gate, one commit on that session's branch, its push, and one PR stacked on the previous session's. Once that PR is open it also authorizes watching it, and committing and pushing fixes for its CI failures, review comments and merge conflicts to that PR's own branch without a shipping verb, running only the quick checks for what each fix touches (its §7). That lasts until the PR merges or closes, or I say stop. It never authorizes merging, auto-merge, force-pushing, approving, or any other branch.
 
 **Auto mode does not relax this.** Auto mode authorizes you to *execute work* without asking; it does not authorize you to *publish work*.
 
