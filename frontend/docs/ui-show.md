@@ -1014,9 +1014,9 @@ Timeline draws as the Table (`effectiveStackView`), the stored choice kept for w
     the transition, and *Clear change*. ⏎ toggles the selection (all filled → off, else the empty ones
     on) and ⌫ turns it off, through the kit's new `useSheet` options `onActivate` and `onClearCells`
     (a surface-owned ⏎ and ⌫ — one request over every column rather than each column's `clear`; a
-    typed character is then left unclaimed, so the transport's `L` still works). ⌘D, ⌘Z, ⌘C and ⌘V are
-    `useTimelineCommandKeys`, standing aside for a key region (the pane), a guarded target or an open
-    editor.
+    typed character is then left unclaimed, so the transport's `L` still works). ⌘D, ⌘Z, ⌘C, ⌘X and
+    ⌘V (and Esc over this stack's cut) are `useTimelineCommandKeys`, standing aside for a key region
+    (the pane), a guarded target, an open editor or a key already handled.
   - **An FX cell** (session 5, D7, D8). On is `fxOn`, a copy of the nearest filled cell's row (above,
     else below) that takes its run key, so a cell filled from a neighbour — a second click, *On*,
     *Fill ↓*, a drag of the run's end — **joins its run**; off is `fxOff`, naming the row by uuid
@@ -1085,17 +1085,18 @@ Timeline draws as the Table (`effectiveStackView`), the stored choice kept for w
   out. The list draws first and the read's heads join once it agrees with the list. Off the running
   show the columns are headers whose second line says *not the running show*, and a column on a venue
   record the show hides says *hidden in this show*; neither draws cells. A rig cell selects as any
-  does and turns the pane to the cue's Values tab.
+  does and turns the pane to the cue's Values tab, narrowed to its fixture or group (`valuesFocus`,
+  `CueValuesViewProvider`'s `focus`) until the grid's *Only …* chip lifts it.
 - **Copying a rig cell's state** (timeline-rig plan D11–D16, session 3; `lib/stackTimeline/rigEdits.ts`,
-  `clipboard.ts`). Every gesture is `stateCopy` ops, one request, which the desk resolves when it lands
-  (P3, P4): the browser never says what a paste writes. **The clipboard** names cells, never values —
-  `{projectId, stackId, family, cells: [{cueId, row, col, column: {kind: 'rig', target}}]}` in
+  `paste.ts`, `clipboard.ts`). Every gesture is `stateCopy` ops, one request, which the desk resolves
+  when it lands (P3, P4): the browser never says what a paste writes. **The clipboard** names cells, never values —
+  `{projectId, stackId, family, cut?, cells: [{cueId, row, col, columnId, column}]}` in
   `localStorage timeline.clipboard`, read defensively, shared by the desk's windows on this machine (the
   `storage` event) and across stacks; another project's pastes nothing. **⌘C** or the bar's *Copy*
-  puts the selected rig cells on it with the family segment as its mask (D10), locked too; a copied
-  cell of this stack draws dashed. **⌘V** or *Paste* pastes one copied cell into every selected rig
-  cell, and a block from the first selected cell down and right, by cue rows and rig columns, what
-  falls off left. *Paste* runs the batch as a dry run whenever it changes
+  puts the selected cells on it with the family segment as its mask (D10), locked too; a copied
+  cell of this stack draws dashed. **⌘V** or *Paste* pastes one copied cell into every selected
+  cell it meets, and a block from the first selected cell down, by cue rows (and, for rig cells, rig
+  columns right), what falls off left. *Paste* runs the batch as a dry run whenever it changes
   (`useTimelineCheck`, the silent `checkCueStackTimelineEdit`), and is disabled where the desk says it
   would change nothing, or would refuse it, its title naming the desk's problems. **A cell's top and
   bottom edges** carry handles (on hover, never while locked): dragging down pastes its state into each
@@ -1105,6 +1106,31 @@ Timeline draws as the Table (`effectiveStackView`), the stored choice kept for w
   family segment as their mask. The toast is the answer's `states` (`describeStateCopies`): *Spot 2 in
   Q5: 3 rows written. Still arriving: Colour from Warm. Not copied: Wave over Spots.* *On*, *Off* and
   *Replace with…* have no rig cells to act on. Locked, a paste, a drag and a fill ask to unlock.
+- **Editing a rig cell** (timeline-rig plan D15, §3.4, session 4; `TimelineRigPopover.tsx`). A second
+  click on the one selected rig cell opens its popover, read-only while locked: each family's value
+  and where it comes from (*own*, *from Look Warm*, *from group Spots*), the FX reaching it, and the
+  cue editor's Values grid narrowed to the target (`CueValuesGrid compact` under a `CueRowStoreProvider`
+  whose `timeline` host takes every write it makes through the Timeline's write door: each flush as
+  `stateSet` ops, a palette band's press as `layerPress`, an FX pick as `fxOn` with the effect, so
+  each is one request, its toast and Undo the Timeline's, and nothing goes through the cue's PATCH or
+  press). A value still pending when a band is pressed or an FX picked lands first, as its own
+  request. *Clear own rows* is `stateClear`, and the
+  bar carries it too over the selected rig cells, for the family segment's family. *Edit in programmer*
+  includes the cue and selects the target — written to the desk selection where another window shows
+  the programmer (D1, with the *Open here* toast), else as the Include's head selection before it
+  navigates. *Open in pane* opens the pane on the Values tab.
+- **Copy and paste for every cell** (D16, §3.5, session 4; `lib/stackTimeline/paste.ts`). A filled Look,
+  palette, FX or scenery cell copies by reference too: into its own column it is `layerOn` with
+  `settingsFrom` its layer, or `layerSettings` by `cell` where the cue already has it; into another column of its kind a palette or Look pastes its settings
+  (`layerSettings` by `cell`, after a `layerOn` where the cell is empty; a value palette's rows lend
+  and take none, so an empty one is only turned on); an FX cell is `fxOn`, joining its run only in the next or previous cue of its own stack (onto a
+  cue that already has it, the row takes the copied settings in place), and
+  onto the same FX and attribute on another target with `target`; a scenery cell is `scenerySet` with
+  `from`, the desk refusing another kind of element. **⌘X** cuts: the cells stay, drawn dashed, and the
+  paste adds each source's off (`layerOff`, `fxOff`, `sceneryClear`, `stateClear`) to its batch — one
+  request, one Undo — for each cell it pasted somewhere, then empties the clipboard. Esc, or a new copy, cancels a cut; a cut pastes only
+  in its own stack. `paste.test.ts` holds the paste table's ops, `StackTimeline.editing.test.tsx` one
+  request per gesture.
 
 #### The Show position
 

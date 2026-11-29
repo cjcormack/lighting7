@@ -5,13 +5,13 @@ import {
   describeStateCopies,
   parseTimelineClip,
   rigColumns,
-  rigCopy,
   rigDragCrossed,
   rigDragOps,
   rigFillDownOps,
   rigGhosts,
-  rigPasteOps,
   timelineClipboard,
+  timelineCopy,
+  timelinePasteOps,
   type TimelineClip,
   type TimelineColumn,
 } from '.'
@@ -44,11 +44,15 @@ function copy(fromCue: number, from: string, toCue: number, to: string, type: 'f
   }
 }
 
+const at = (order: typeof ORDER, projectId = 1) => ({ projectId, stackId: 10, order, shown: SHOWN, cells: new Map() })
+const pasted = (clip: TimelineClip | null, grid: ReturnType<typeof at>, selected: { entryId: number; columnId: string }[]) =>
+  timelinePasteOps(clip, grid, selected).ops
+
 afterEach(() => localStorage.clear())
 
 describe('copy and paste', () => {
-  it('copies rig cells only, each with its place in the block and the family segment as the mask', () => {
-    const clip = rigCopy(1, 10, ORDER, SHOWN, [
+  it('copies rig cells, and no empty cell of another kind, each with its place in the block and the family segment as the mask', () => {
+    const clip = timelineCopy(at(ORDER), [
       { entryId: 103, columnId: 'rig:b' },
       { entryId: 102, columnId: 'rig:a' },
       { entryId: 102, columnId: 'look:1' },
@@ -58,16 +62,16 @@ describe('copy and paste', () => {
       stackId: 10,
       family: 'COLOUR',
       cells: [
-        { cueId: 2, row: 0, col: 0, column: { kind: 'rig', target: { type: 'fixture', key: 'spot-1' } } },
-        { cueId: 3, row: 1, col: 1, column: { kind: 'rig', target: { type: 'fixture', key: 'spot-2' } } },
+        { cueId: 2, row: 0, col: 0, columnId: 'rig:a', column: { kind: 'rig', target: { type: 'fixture', key: 'spot-1' } } },
+        { cueId: 3, row: 1, col: 1, columnId: 'rig:b', column: { kind: 'rig', target: { type: 'fixture', key: 'spot-2' } } },
       ],
     })
-    expect(rigCopy(1, 10, ORDER, SHOWN, [{ entryId: 102, columnId: 'look:1' }], null)).toBeNull()
+    expect(timelineCopy(at(ORDER), [{ entryId: 102, columnId: 'look:1' }], null)).toBeNull()
   })
 
   it('one copied cell pastes into every selected rig cell, carrying its mask', () => {
-    const clip = rigCopy(1, 10, ORDER, SHOWN, [{ entryId: 101, columnId: 'rig:a' }], 'INTENSITY')
-    const ops = rigPasteOps(clip, 1, ORDER, SHOWN, [
+    const clip = timelineCopy(at(ORDER), [{ entryId: 101, columnId: 'rig:a' }], 'INTENSITY')
+    const ops = pasted(clip, at(ORDER), [
       { entryId: 102, columnId: 'rig:a' },
       { entryId: 104, columnId: 'rig:b' },
       { entryId: 104, columnId: 'look:1' },
@@ -76,38 +80,38 @@ describe('copy and paste', () => {
   })
 
   it('a block pastes from the first selected cell down and right, leaving what falls off the grid', () => {
-    const clip = rigCopy(1, 10, ORDER, SHOWN, [
+    const clip = timelineCopy(at(ORDER), [
       { entryId: 101, columnId: 'rig:a' },
       { entryId: 102, columnId: 'rig:b' },
     ], null)
-    expect(rigPasteOps(clip, 1, ORDER, SHOWN, [{ entryId: 103, columnId: 'rig:b' }])).toEqual([
+    expect(pasted(clip, at(ORDER), [{ entryId: 103, columnId: 'rig:b' }])).toEqual([
       copy(1, 'spot-1', 3, 'spot-2'),
       { op: 'stateCopy', from: { cueId: 2, target: { type: 'fixture', key: 'spot-2' } }, to: { cueId: 4, target: { type: 'group', key: 'wash' } } },
     ])
     // Its corner lands on Q4's Wash, which the desk will refuse for a fixture's state; the rest falls off.
-    expect(rigPasteOps(clip, 1, ORDER, SHOWN, [{ entryId: 104, columnId: 'rig:c' }])).toEqual([
+    expect(pasted(clip, at(ORDER), [{ entryId: 104, columnId: 'rig:c' }])).toEqual([
       { op: 'stateCopy', from: { cueId: 1, target: { type: 'fixture', key: 'spot-1' } }, to: { cueId: 4, target: { type: 'group', key: 'wash' } } },
     ])
   })
 
   it('a block keeps its gaps: Q1 and Q4 pasted at Q10 land on Q10 and Q13', () => {
     const order = Array.from({ length: 13 }, (_, i) => ({ entryId: 201 + i, cueId: i + 1 }))
-    const clip = rigCopy(1, 10, order, SHOWN, [
+    const clip = timelineCopy(at(order), [
       { entryId: 201, columnId: 'rig:a' },
       { entryId: 204, columnId: 'rig:c' },
     ], null)
     expect(clip?.cells.map(({ row, col }) => ({ row, col }))).toEqual([{ row: 0, col: 0 }, { row: 3, col: 2 }])
-    expect(rigPasteOps(clip, 1, order, SHOWN, [{ entryId: 210, columnId: 'rig:a' }])).toEqual([
+    expect(pasted(clip, at(order), [{ entryId: 210, columnId: 'rig:a' }])).toEqual([
       copy(1, 'spot-1', 10, 'spot-1'),
       copy(4, 'wash', 13, 'wash', 'group'),
     ])
   })
 
   it('pastes nothing from another project, or into no rig cell', () => {
-    const clip = rigCopy(1, 10, ORDER, SHOWN, [{ entryId: 101, columnId: 'rig:a' }], null)
-    expect(rigPasteOps(clip, 2, ORDER, SHOWN, [{ entryId: 102, columnId: 'rig:a' }])).toEqual([])
-    expect(rigPasteOps(clip, 1, ORDER, SHOWN, [{ entryId: 102, columnId: 'look:1' }])).toEqual([])
-    expect(rigPasteOps(null, 1, ORDER, SHOWN, [{ entryId: 102, columnId: 'rig:a' }])).toEqual([])
+    const clip = timelineCopy(at(ORDER), [{ entryId: 101, columnId: 'rig:a' }], null)
+    expect(pasted(clip, at(ORDER, 2), [{ entryId: 102, columnId: 'rig:a' }])).toEqual([])
+    expect(pasted(clip, at(ORDER), [{ entryId: 102, columnId: 'look:1' }])).toEqual([])
+    expect(pasted(null, at(ORDER), [{ entryId: 102, columnId: 'rig:a' }])).toEqual([])
   })
 })
 

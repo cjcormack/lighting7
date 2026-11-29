@@ -3,7 +3,8 @@ import { act, fireEvent, render as rtlRender, screen, waitFor, within } from '@t
 import { Provider } from 'react-redux'
 import { useRef, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Cue, CookedRow, CueAttributeAssignment } from '@/api/cuesApi'
+import type { Cue, CookedRow, CueAdHocFx, CueAttributeAssignment } from '@/api/cuesApi'
+import type { TimelineEditOp, TimelineEditResponse } from '@/api/stackTimelineApi'
 import type { ColourAttributeDescriptor, Fixture } from '@/store/fixtures'
 
 /**
@@ -176,7 +177,8 @@ vi.mock('@tanstack/react-virtual', () => ({
 import { chan, colourProp, makeFixture, makePixelBar, positionProp, sliderProp } from '@/test/fixtureFactories'
 import { store } from '@/store'
 import { lightingApi } from '@/api/lightingApi'
-import { CueRowStoreProvider } from './CueRowStore'
+import { CueRowStoreProvider, type CueTimelineSender } from './CueRowStore'
+import { usePressCue, type PressCue } from '@/components/press/pressCue'
 import { CueValuesGrid } from './CueValuesGrid'
 import { CueValuesViewProvider } from './CueValuesView'
 import { useCellWriters } from '@/components/fixtures-list/useCellWriters'
@@ -240,16 +242,20 @@ function Editor({
   children,
   readOnly = false,
   onRequestUnlock,
+  focus,
+  timeline,
 }: {
   cueId: number
   children?: ReactNode
   readOnly?: boolean
   onRequestUnlock?: () => void
+  focus?: { type: 'fixture' | 'group'; key: string }
+  timeline?: CueTimelineSender
 }) {
   const ref = useRef<HTMLDivElement | null>(null)
   return (
-    <CueRowStoreProvider projectId={1} cueId={cueId} readOnly={readOnly}>
-      <CueValuesViewProvider>
+    <CueRowStoreProvider projectId={1} cueId={cueId} readOnly={readOnly} timeline={timeline}>
+      <CueValuesViewProvider focus={focus}>
         <div ref={ref} data-key-region data-testid={`editor-${cueId}`} style={{ height: 600 }}>
           <CueValuesGrid region={ref} readOnlyReason={readOnly ? 'Locked' : null} onRequestUnlock={onRequestUnlock} />
           {children}
@@ -258,6 +264,25 @@ function Editor({
     </CueRowStoreProvider>
   )
 }
+
+/** A host's door, as the rig popover's: every gesture's ops recorded, each answered as landed. */
+function timelineHost(presses: TimelineEditResponse['presses'] = []) {
+  const sent: { ops: TimelineEditOp[]; gesture: string }[] = []
+  const host: CueTimelineSender = (ops, gesture) => {
+    sent.push({ ops, gesture })
+    return Promise.resolve({ changed: [1], released: [], before: [], edited: [], presses })
+  }
+  return { sent, host }
+}
+
+/** The cue arm of the press, as the FX picker reads it. */
+function PressProbe({ into }: { into: { cue: PressCue | null } }) {
+  into.cue = usePressCue()
+  return null
+}
+
+const wave = (key: string, fxType = 'Wave', attribute = 'dimmer'): CueAdHocFx =>
+  ({ targetType: 'fixture', targetKey: key, fxType, family: 'intensity', attribute, cycle: 1, blendMode: 'OVERRIDE', order: 'NORMAL' }) as CueAdHocFx
 
 function render(ui: ReactNode) {
   return rtlRender(<Provider store={store}>{ui}</Provider>)
@@ -375,6 +400,95 @@ describe('CueValuesGrid', () => {
     expect(cell(1, 'fixture:orbit-sr', 'dimmer')).toHaveAttribute('title', 'From Scrim · opaque')
     // … and the save takes the row away.
     expect(await saved(2)).toEqual([])
+  })
+
+  it('a focus lists its one target until the Only chip lifts it (lighting7 timeline-rig plan D15)', () => {
+    data.cues.set(1, cue(1, []))
+    data.cooked.set(1, [layerRow('orbit-sr', 'dimmer', '255'), layerRow('orbit-sl', 'dimmer', '255')])
+    render(<Editor cueId={1} focus={{ type: 'fixture', key: 'orbit-sl' }} />)
+    expect(editor(1).querySelector('[data-row-id="fixture:orbit-sr"]')).toBeNull()
+    expect(editor(1).querySelector('[data-row-id="fixture:orbit-sl"]')).toBeTruthy()
+    fireEvent.click(within(editor(1)).getByRole('button', { name: /Only Orbit SL/ }))
+    expect(editor(1).querySelector('[data-row-id="fixture:orbit-sr"]')).toBeTruthy()
+  })
+
+  it('a host carries a save as stateSet in place of the PATCH, with no toast of the store’s own', async () => {
+    data.cues.set(1, cue(1, []))
+    data.cooked.set(1, [layerRow('orbit-sr', 'dimmer', '255')])
+    const { sent, host } = timelineHost()
+    render(<Editor cueId={1} timeline={host} />)
+    selectCell(1, 'fixture:orbit-sr', 'dimmer')
+    await typeLevel('80')
+    await waitFor(() => expect(sent).toHaveLength(1), { timeout: 3000 })
+    expect(sent[0]).toEqual({
+      gesture: 'values',
+      ops: [{ op: 'stateSet', cueId: 1, target: { type: 'fixture', key: 'orbit-sr' }, attribute: 'dimmer', value: '204' }],
+    })
+    expect(data.patches).toHaveLength(0)
+    expect(toasts.last).toBeNull()
+  })
+
+  it('through a host, a band’s palette press is a layerPress op — no press request, no PATCH', async () => {
+    palettes.list = [
+      { id: 1, uuid: 't1', name: 'Red', kind: 'value', family: 'COLOUR', isGeneric: true, rows: [{ targetType: 'deferred', targetKey: '', attribute: 'rgbColour', value: '#ff0000' }], requiredEmitters: [], fx: null },
+    ]
+    data.cues.set(1, cue(1, [{ targetType: 'fixture', targetKey: 'orbit-sr', attribute: 'dimmer', value: '10', sortOrder: 0 }]))
+    const { sent, host } = timelineHost([{ op: 0, action: 'applied' }])
+    render(<Editor cueId={1} timeline={host} />)
+    selectCell(1, 'fixture:orbit-sr', 'colour')
+    fireEvent.keyDown(window, { key: 'Enter' })
+    fireEvent.click((await waitFor(() => document.querySelector('[data-band-palette="1"]')!)) as HTMLElement)
+
+    await waitFor(() => expect(sent).toHaveLength(1))
+    expect(sent[0]).toEqual({
+      gesture: 'press',
+      ops: [{ op: 'layerPress', cueId: 1, source: { kind: 'PALETTE', id: 1 }, targets: [{ type: 'fixture', key: 'orbit-sr' }], families: ['COLOUR'] }],
+    })
+    expect(data.presses).toHaveLength(0)
+    expect(data.patches).toHaveLength(0)
+  })
+
+  it('through a host, an FX pick is fxOn, taking the auditioned effect off where it sits in another column', async () => {
+    const stored = { ...wave('orbit-sr'), uuid: 'fx-1' }
+    data.cues.set(1, { ...cue(1, []), adHocFx: [stored] })
+    const { sent, host } = timelineHost()
+    const probe: { cue: PressCue | null } = { cue: null }
+    render(
+      <Editor cueId={1} timeline={host}>
+        <PressProbe into={probe} />
+      </Editor>,
+    )
+
+    await act(async () => void (await probe.cue!.pickFx(wave('orbit-sr', 'Pulse'), wave('orbit-sr'))))
+    await act(async () => void (await probe.cue!.pickFx(wave('orbit-sl'), null)))
+
+    expect(sent).toEqual([
+      { gesture: 'fx', ops: [{ op: 'fxOff', cueId: 1, fxUuid: 'fx-1' }, { op: 'fxOn', cueId: 1, effect: wave('orbit-sr', 'Pulse') }] },
+      { gesture: 'fx', ops: [{ op: 'fxOn', cueId: 1, effect: wave('orbit-sl') }] },
+    ])
+    expect(data.patches).toHaveLength(0)
+  })
+
+  it('through a host, a value still pending when an FX is picked lands first as stateSet, never in a PATCH', async () => {
+    data.cues.set(1, cue(1, []))
+    data.cooked.set(1, [layerRow('orbit-sr', 'dimmer', '255')])
+    const { sent, host } = timelineHost()
+    const probe: { cue: PressCue | null } = { cue: null }
+    render(
+      <Editor cueId={1} timeline={host}>
+        <PressProbe into={probe} />
+      </Editor>,
+    )
+    selectCell(1, 'fixture:orbit-sr', 'dimmer')
+    await typeLevel('80')
+    expect(sent).toHaveLength(0)
+
+    await act(async () => void (await probe.cue!.pickFx(wave('orbit-sr'), null)))
+
+    expect(sent.map((s) => s.ops.map((op) => op.op))).toEqual([['stateSet'], ['fxOn']])
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    expect(sent).toHaveLength(2)
+    expect(data.patches).toHaveLength(0)
   })
 
   it('⌘-click adds a cell in another column, and a typed level reaches only the cells selected (programmer-fixes plan D1)', async () => {

@@ -49,6 +49,10 @@ export interface CueValuesView {
   selectionTargets: readonly CueTarget[]
   /** The heads the selection stands for: a group row's shown members, a fixture and its cells, a cell. */
   selectionHeads: readonly string[]
+  /** The one fixture or group the rows are narrowed to, or null. */
+  focus: CueTarget | null
+  /** Lift the narrowing until the host asks for another target. */
+  dropFocus: () => void
 }
 
 const CueValuesViewContext = createContext<CueValuesView | null>(null)
@@ -60,13 +64,25 @@ export function useCueValuesView(): CueValuesView | null {
 const NO_TARGETS: readonly CueTarget[] = []
 const NO_HEADS: readonly string[] = []
 
-export function CueValuesViewProvider({ children }: { children: ReactNode }) {
+/**
+ * [focus] narrows the rows to one fixture or group, whatever the cue holds elsewhere: a fixture's
+ * row, its cells open; a group's row, its members open (lighting7 timeline-rig plan D15).
+ */
+export function CueValuesViewProvider({ focus, children }: { focus?: CueTarget | null; children: ReactNode }) {
   const store = useCueRowStore()
   if (store == null) return <>{children}</>
-  return <ViewProvider store={store}>{children}</ViewProvider>
+  return <ViewProvider store={store} focus={focus ?? null}>{children}</ViewProvider>
 }
 
-function ViewProvider({ store, children }: { store: CueRowStoreValue; children: ReactNode }) {
+function ViewProvider({ store, focus: asked, children }: { store: CueRowStoreValue; focus: CueTarget | null; children: ReactNode }) {
+  const askedKey = asked == null ? null : `${asked.type}\u0000${asked.key}`
+  const [dropped, setDropped] = useState<string | null>(null)
+  const focus = useMemo<CueTarget | null>(() => {
+    if (askedKey == null || askedKey === dropped) return null
+    const [type, key] = askedKey.split('\u0000')
+    return { type: type as CueTarget['type'], key: key! }
+  }, [askedKey, dropped])
+  const dropFocus = useCallback(() => setDropped(askedKey), [askedKey])
   const { fixtures: allFixtures } = useFixtureLookup()
   const { data: visibleFixtures } = useVisibleFixtureListQuery()
   const { data: groups } = useGroupListQuery()
@@ -74,7 +90,14 @@ function ViewProvider({ store, children }: { store: CueRowStoreValue; children: 
   const [ownOnly, setOwnOnly] = useState(false)
   const [added, setAdded] = useState<ReadonlySet<string>>(new Set())
   const [addedGroups, setAddedGroups] = useState<ReadonlySet<string>>(new Set())
-  const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(new Set())
+  const focusGroup = focus?.type === 'group' ? focus.key : null
+  const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(() => new Set(focusGroup == null ? [] : [focusGroup]))
+  // A focused group opens once, when the focus arrives, so the operator can still fold it.
+  const [openedFor, setOpenedFor] = useState(focusGroup)
+  if (openedFor !== focusGroup) {
+    setOpenedFor(focusGroup)
+    if (focusGroup != null) setExpandedGroups((open) => new Set([...open, focusGroup]))
+  }
   // The operator's word on a fixture, open or shut, over the cue's own rule (it opens where the cue
   // holds one of its elements). Explicit rather than a toggle, so a value written into a cell — the
   // cue now holding it — never folds the fixture under the operator.
@@ -96,15 +119,20 @@ function ViewProvider({ store, children }: { store: CueRowStoreValue; children: 
     const elementKeysOf = (f: (typeof fixtures)[number]) => (f.elements ?? []).map((e) => e.key)
     const held = (f: (typeof fixtures)[number]) => holds(f.key) || elementKeysOf(f).some(holds)
     const ownHeld = (f: (typeof fixtures)[number]) => ownHolds(f.key) || elementKeysOf(f).some(ownHolds)
-    const shown = fixtures.filter((f) =>
-      ownOnly ? ownHeld(f) : held(f) || added.has(f.key) || (wholeRig && visible.has(f.key)),
-    )
+    const focusOn = (f: (typeof fixtures)[number]) => f.key === focus?.key || elementKeysOf(f).includes(focus?.key ?? '')
+    const shown =
+      focus != null
+        ? focus.type === 'fixture'
+          ? fixtures.filter(focusOn)
+          : []
+        : fixtures.filter((f) => (ownOnly ? ownHeld(f) : held(f) || added.has(f.key) || (wholeRig && visible.has(f.key))))
     // Cells under a multi-head fixture where the cue holds them, unless the operator chose otherwise.
     const expandedFixtures = new Set<string>()
     for (const f of [...shown, ...(visibleFixtures ?? [])]) {
-      if (expandChosen.get(f.key) ?? autoOpen.has(f.key)) expandedFixtures.add(f.key)
+      if (expandChosen.get(f.key) ?? (autoOpen.has(f.key) || (focus?.type === 'fixture' && focusOn(f)))) expandedFixtures.add(f.key)
     }
-    const groupNames = new Set([...store.ownGroups, ...(ownOnly ? [] : addedGroups)])
+    const groupNames =
+      focus != null ? new Set(focus.type === 'group' ? [focus.key] : []) : new Set([...store.ownGroups, ...(ownOnly ? [] : addedGroups)])
     const groupSummaries = (groups ?? []).filter((g) => groupNames.has(g.name))
     // A group row's members are the ones the rig shows — never an infrastructure fixture.
     const groupRows = buildRows({
@@ -126,7 +154,7 @@ function ViewProvider({ store, children }: { store: CueRowStoreValue; children: 
       return [...groupRows, { kind: 'divider', id: 'divider:cue-fixtures', label: 'Fixtures' }, ...fixtureRows]
     }
     return [...groupRows, ...fixtureRows]
-  }, [allFixtures, visibleFixtures, groups, store.heads, store.ownTargets, store.ownGroups, ownOnly, wholeRig, added, addedGroups, expandedGroups, expandChosen, autoOpen])
+  }, [allFixtures, visibleFixtures, groups, store.heads, store.ownTargets, store.ownGroups, ownOnly, wholeRig, added, addedGroups, expandedGroups, expandChosen, autoOpen, focus])
 
   // ── One selection, two shapes ──────────────────────────────────────────────────────────────────
   const selectableOrder = useMemo(() => rows.filter((row) => row.kind !== 'divider').map((row) => row.id), [rows])
@@ -243,8 +271,10 @@ function ViewProvider({ store, children }: { store: CueRowStoreValue; children: 
       rowById,
       selectionTargets,
       selectionHeads,
+      focus,
+      dropFocus,
     }),
-    [rows, wholeRig, ownOnly, addTarget, toggleGroupExpanded, toggleFixtureExpanded, expandAll, expandClosed, expandDisabled, rowSelection, cellSelection, selectCells, selectRow, setRows, clearByLadder, rowById, selectionTargets, selectionHeads],
+    [focus, dropFocus, rows, wholeRig, ownOnly, addTarget, toggleGroupExpanded, toggleFixtureExpanded, expandAll, expandClosed, expandDisabled, rowSelection, cellSelection, selectCells, selectRow, setRows, clearByLadder, rowById, selectionTargets, selectionHeads],
   )
   return <CueValuesViewContext.Provider value={value}>{children}</CueValuesViewContext.Provider>
 }

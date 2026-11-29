@@ -376,7 +376,7 @@ class CueStackTimelineStateCopyTest : RouteIntegrationTest() {
     }
 
     @Test
-    fun `each op of a batch copies the state the op before it left`() = testApplication {
+    fun `each op of a batch copies its source as the batch found it`() = testApplication {
         mountTestApp(state)
         seedRig()
         val client = jsonClient()
@@ -385,9 +385,12 @@ class CueStackTimelineStateCopyTest : RouteIntegrationTest() {
         val q2 = client.cue(act, "Q2", rows = listOf(fixture("hex-1", "dimmer", "10")))
         val q3 = client.cue(act, "Q3")
 
+        val q2Before = client.rows(q2)
+
         client.edit(act, copy(q1, "hex-1", q2, "hex-1"), copy(q2, "hex-1", q3, "hex-1"))
 
-        assertEquals(client.rows(q1), client.rows(q3))
+        assertEquals(client.rows(q1), client.rows(q2))
+        assertEquals(q2Before, client.rows(q3))
     }
 
     @Test

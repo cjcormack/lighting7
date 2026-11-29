@@ -32,7 +32,7 @@ export function layerTargets(layer: TimelineLayer): (CueTarget | null)[] {
   return layer.source.kind === 'LOOK' || layer.targets.length === 0 ? [null] : layer.targets
 }
 
-export function fxColumnId(effect: TimelineFx): string {
+export function fxColumnId(effect: Pick<TimelineFx, 'fxType' | 'attribute' | 'targetType' | 'targetKey'>): string {
   return `fx:${effect.fxType}:${effect.attribute ?? ''}:${effect.targetType}:${effect.targetKey}`
 }
 

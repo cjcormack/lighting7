@@ -1,4 +1,4 @@
-import type { CueTarget } from './cuesApi'
+import type { CueAdHocFx, CueTarget } from './cuesApi'
 import type { SceneryState } from './sceneryApi'
 
 /**
@@ -132,13 +132,44 @@ export interface TimelineStateRef {
 export type TimelineEditOp =
   | { op: 'layerOn'; cueId: number; source: TimelineSourceRef; target?: CueTarget | null; settingsFrom?: number | null }
   | { op: 'layerOff'; cueId: number; source: TimelineSourceRef; target?: CueTarget | null }
-  | { op: 'layerSettings'; cueId: number; layerId: number; fields: TimelineLayerFields }
+  /**
+   * The cue editor's press (`POST …/cues/{id}/layers/press`) as an op: a toggle onto [targets], its
+   * mask judged against [families]; a Look's are not read. Its arm comes back in `presses`.
+   */
+  | { op: 'layerPress'; cueId: number; source: TimelineSourceRef; targets?: CueTarget[]; families?: string[] }
+  /**
+   * One layer's fields: by [layerId], or the top layer filling [cell] as the batch has the cue then.
+   * [settingsFrom] — a layer of any cue of the project — lends its amount, blend, mask, stomp and
+   * timing (*Paste settings*, timeline-rig plan §3.5); [fields] go over them.
+   */
+  | { op: 'layerSettings'; cueId: number; layerId?: number; cell?: TimelineCellRef; fields?: TimelineLayerFields; settingsFrom?: number }
   | { op: 'replace'; cueIds: number[]; from: TimelineCellRef; to: TimelineCellRef; keepSettings: boolean }
-  | { op: 'fxOn'; cueId: number; fromFxUuid: string }
+  /**
+   * An effect row of any cue of the project copied into a cue, joining its run; [target] puts it on
+   * another fixture, group or selection, and [newRun] keeps it on its own, each with a fresh run key.
+   * [effect] in place of [fromFxUuid] is a fresh effect, as the FX picker stores one: on top in no
+   * run, or over the one already in its column.
+   */
+  | {
+      op: 'fxOn'
+      cueId: number
+      fromFxUuid?: string
+      effect?: CueAdHocFx
+      target?: { type: string; key: string } | null
+      newRun?: boolean
+    }
   | { op: 'fxOff'; cueId: number; fxUuid: string }
   | { op: 'breakRun'; cueId: number; fxUuid: string; entryId?: number | null }
   | { op: 'joinRun'; cueId: number; fxUuid: string; entryId?: number | null }
-  | { op: 'scenerySet'; cueId: number; elementUuid: string; state: SceneryState; transitionMs?: number | null }
+  /** A scenery change: [state], or the stored change [from] names in any cue of the project, onto an element of its kind. */
+  | {
+      op: 'scenerySet'
+      cueId: number
+      elementUuid: string
+      state?: SceneryState
+      transitionMs?: number | null
+      from?: { cueId: number; elementUuid: string }
+    }
   | { op: 'sceneryClear'; cueId: number; elementUuid: string }
   | ({ op: 'restore' } & TimelineCueSnapshot)
   /**
@@ -147,6 +178,10 @@ export type TimelineEditOp =
    * project; [families] narrows it, all by default.
    */
   | { op: 'stateCopy'; from: TimelineStateRef; to: TimelineStateRef; families?: string[] | null }
+  /** A fixture's or group's own row in a cue written, replaced, or — `value: null` — taken away (§3.4). */
+  | { op: 'stateSet'; cueId: number; target: CueTarget; attribute: string; value: string | null }
+  /** The target's own rows in a cue taken away for [families], all by default (*Clear own rows*). */
+  | { op: 'stateClear'; cueId: number; target: CueTarget; families?: string[] | null }
 
 /** What one `stateCopy` did, for its toast. */
 export interface TimelineStateOutcome {
@@ -179,6 +214,8 @@ export interface TimelineEditResponse {
   edited: number[]
   /** Each `stateCopy`'s outcome, by its op's index. */
   states?: TimelineStateOutcome[]
+  /** Each `layerPress`'s arm, and a value palette's heads left out (palette-references plan D14). */
+  presses?: { op: number; action: 'applied' | 'removed'; omitted?: string[]; notCovered?: string[] }[]
 }
 
 /**

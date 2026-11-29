@@ -3,6 +3,9 @@ import type { CueAdHocFx, CueLayerPressResponse, CueTarget } from '@/api/cuesApi
 import type { FxPresence } from '@/components/busking/buskingTypes'
 import type { AttributeFamily } from '@/lib/attributeFamily'
 
+/** What a press into the cue did: its arm, and what a value palette left out (palette-references plan D14). */
+export type CuePressAnswer = Pick<CueLayerPressResponse, 'action' | 'omitted' | 'notCovered'>
+
 /**
  * The cue editor's arm of the press (apply-model plan §3.6, session 8): a press from a door inside
  * the editor — a value cell's bands, the Looks tab's picker — writes the **stored** cue and sends
@@ -32,7 +35,7 @@ export interface PressCue {
     source:
       | { paletteId: number; targets: readonly CueTarget[]; families: readonly AttributeFamily[] | null }
       | { lookId: number },
-  ) => Promise<CueLayerPressResponse | null>
+  ) => Promise<CuePressAnswer | null>
   /** *Apply as values*: the desk's literals as the cue's own rows. Answers how many landed. */
   landValues: (values: readonly { target: CueTarget; attribute: string; value: string }[]) => number
   /**
