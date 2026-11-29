@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
-import { ArrowDownToLine, CircleOff, ClipboardPaste, Copy, Plus, Replace, Settings2, Sparkles, Trash2 } from 'lucide-react'
+import { ArrowDownToLine, CircleOff, ClipboardPaste, Copy, Eraser, Plus, Replace, Settings2, Sparkles, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -158,7 +158,7 @@ export function describeEdit(
 ): string {
   const groups = new Map<string, { column: TimelineColumn | undefined; verb: string; cueIds: number[] }>()
   for (const op of ops) {
-    if (op.op === 'restore' || op.op === 'replace' || op.op === 'layerSettings' || op.op === 'stateCopy') continue
+    if (op.op === 'restore' || op.op === 'replace' || op.op === 'layerSettings' || op.op === 'layerPress' || op.op === 'stateCopy' || op.op === 'stateSet' || op.op === 'stateClear') continue
     const column = columnOf(op)
     const verb = VERB[op.op]
     const key = `${column?.id ?? '?'}|${verb}`
@@ -186,7 +186,7 @@ export function describeEdit(
 }
 
 /** Each op's verb as the toast groups it. */
-const VERB: Record<Exclude<TimelineEditOp['op'], 'restore' | 'replace' | 'layerSettings' | 'stateCopy'>, string> = {
+const VERB: Record<Exclude<TimelineEditOp['op'], 'restore' | 'replace' | 'layerSettings' | 'layerPress' | 'stateCopy' | 'stateSet' | 'stateClear'>, string> = {
   layerOn: 'on',
   layerOff: 'off',
   fxOn: 'on',
@@ -200,11 +200,17 @@ const VERB: Record<Exclude<TimelineEditOp['op'], 'restore' | 'replace' | 'layerS
 // ── The selection bar's verbs ─────────────────────────────────────────────────────────────────────
 
 export interface TimelineVerbState {
-  /** Whether ⌘C has rig cells to copy. */
+  /** Whether ⌘C has cells to copy. */
   copy: boolean
-  /** The paste of the clipboard into the selected rig cells, and its dry run. */
+  /** The paste of the clipboard into the selected cells, and its dry run. */
   paste: TimelineEditOp[]
+  /** Why the clipboard cannot be pasted here at all, or null. */
+  pasteRefusal: string | null
+  /** The clipboard is a cut: its paste moves the cells. */
+  pasteCut: boolean
   pasteCheck: TimelineCheck | null
+  /** *Clear own rows* over the selected rig cells. */
+  clearOwn: TimelineEditOp[]
   on: TimelineEditOp[]
   off: TimelineEditOp[]
   fillDown: TimelineEditOp[]
@@ -214,8 +220,8 @@ export interface TimelineVerbState {
 }
 
 /**
- * *On · Off · Fill ↓ · Replace with… · Settings…* (§4.4), each **disabled when it would change
- * nothing**. Locked, a press asks to unlock ([onRefused]), or the verbs are disabled with the
+ * *Copy · Paste · On · Off · Fill ↓ · Replace with… · Settings…* (§4.4) and, over rig cells, *Clear own
+ * rows* (timeline-rig plan §4), each **disabled when it would change nothing**. Locked, a press asks to unlock ([onRefused]), or the verbs are disabled with the
  * reason where the lock is not the operator's to lift.
  */
 export function TimelineVerbs({
@@ -288,20 +294,24 @@ export function TimelineVerbs({
   const pasteIdle = check?.answer != null && check.answer.changed.length === 0
   const pasteTitle = refused
     ? lockedReason
-    : state.paste.length === 0
-      ? 'Copy a rig cell, then select rig cells to paste it into'
-      : pasteRefused
-        ? check.problems.join('\n')
-        : pasteIdle
-          ? 'Paste would change nothing'
-          : 'Paste the copied state into the selected cells (⌘V)'
+    : state.pasteRefusal != null
+      ? state.pasteRefusal
+      : state.paste.length === 0
+        ? 'Copy cells, then select cells to paste them into'
+        : pasteRefused
+          ? check.problems.join('\n')
+          : pasteIdle
+            ? 'Paste would change nothing'
+            : state.pasteCut
+              ? 'Move the cut cells here (⌘V)'
+              : 'Paste the copied cells into the selected cells (⌘V)'
   return (
     <>
       <Button
         variant="outline"
         size="sm"
         disabled={!state.copy}
-        title={state.copy ? 'Copy the selected rig cells (⌘C)' : 'Select rig cells to copy'}
+        title={state.copy ? 'Copy the selected cells (⌘C) — ⌘X cuts them' : 'Select filled cells, or rig cells, to copy'}
         onClick={onCopy}
         aria-label="Copy"
         data-timeline-verb="Copy"
@@ -324,6 +334,7 @@ export function TimelineVerbs({
       {verb('On', <Sparkles className="size-3.5" />, state.on, 'Fill each empty cell from its nearest filled cell', '⏎')}
       {verb('Off', <CircleOff className="size-3.5" />, state.off, 'Take the selected cells off', '⌫')}
       {verb('Fill ↓', <ArrowDownToLine className="size-3.5" />, state.fillDown, "Copy each column's top row down", '⌘D')}
+      {verb('Clear own rows', <Eraser className="size-3.5" />, state.clearOwn, "Hand each rig cell back to its group and the cue's Looks")}
       {locked ? replaceTrigger : replacePopover(replaceTrigger)}
       {locked ? settingsTrigger : settingsPopover(settingsTrigger)}
     </>
@@ -1124,30 +1135,42 @@ function ListItem({
   )
 }
 
-/** The ⌘D, ⌘Z, ⌘C and ⌘V keys over the Timeline, standing aside for a field, a dialog or a key region. */
+/**
+ * The ⌘D, ⌘Z, ⌘C, ⌘X and ⌘V keys over the Timeline, and Esc while a cut is waiting ([onEscape]),
+ * standing aside for a field, a dialog or a key region.
+ */
 export function useTimelineCommandKeys({
   onFillDown,
   onUndo,
   onCopy,
+  onCut,
   onPaste,
+  onEscape,
   guarded,
 }: {
   onFillDown: () => boolean
   onUndo: () => boolean
   onCopy: () => boolean
+  onCut: () => boolean
   onPaste: () => boolean
+  /** Esc: answers whether it did anything. It never claims the key, so the selection clears as well. */
+  onEscape: () => boolean
   guarded: (e: KeyboardEvent) => boolean
 }) {
-  const ref = useRef({ onFillDown, onUndo, onCopy, onPaste, guarded })
-  ref.current = { onFillDown, onUndo, onCopy, onPaste, guarded }
+  const ref = useRef({ onFillDown, onUndo, onCopy, onCut, onPaste, onEscape, guarded })
+  ref.current = { onFillDown, onUndo, onCopy, onCut, onPaste, onEscape, guarded }
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (!e.defaultPrevented && !ref.current.guarded(e)) ref.current.onEscape()
+        return
+      }
       if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return
       const key = e.key.toLowerCase()
-      const handler = { d: ref.current.onFillDown, z: ref.current.onUndo, c: ref.current.onCopy, v: ref.current.onPaste }[key]
+      const handler = { d: ref.current.onFillDown, z: ref.current.onUndo, c: ref.current.onCopy, x: ref.current.onCut, v: ref.current.onPaste }[key]
       if (handler == null) return
       if (e.defaultPrevented || ref.current.guarded(e)) return
-      if (key === 'c' && window.getSelection()?.isCollapsed === false) return
+      if ((key === 'c' || key === 'x') && window.getSelection()?.isCollapsed === false) return
       const claimed = handler()
       if (claimed) e.preventDefault()
     }

@@ -1362,9 +1362,9 @@ private fun validatePaletteSteps(parameter: String?, templates: PaletteRegistry?
     val named = parameter.orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
     if (named.size < 2) return Result.failure(IllegalArgumentException("Palette Steps steps between two palettes or more"))
     val steps = named.map { raw ->
-        source.paletteStep(raw) ?: return Result.failure(
-            IllegalArgumentException("Palette Steps names '$raw', which is not a value palette with rows"),
-        )
+        source.paletteStepOf(raw).getOrElse {
+            return Result.failure(IllegalArgumentException("Palette Steps: ${it.message}"))
+        }
     }
     return paletteStepsShape(steps)
 }

@@ -239,10 +239,10 @@ session N — title*. Never merge a later session's PR before an earlier one.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | Edit in programmer stays put | in review | `claude/sharp-mayer-z7ligg` | [#470](https://github.com/cjcormack/lighting7/pull/470) | `8e834e9` |
-| 2 | Rig columns, read-only | in review | `claude/trusting-tesla-c2obg1` | [#472](https://github.com/cjcormack/lighting7/pull/472) | `a45336f` |
-| 3 | Copying a state | in review | `claude/serene-fermi-4ywh3b` | | |
-| 4 | Editing a state, and copy for every cell | planned | | | |
+| 1 | Edit in programmer stays put | merged | `claude/sharp-mayer-z7ligg` | [#470](https://github.com/cjcormack/lighting7/pull/470) | `8e834e9` |
+| 2 | Rig columns, read-only | merged | `claude/trusting-tesla-c2obg1` | [#472](https://github.com/cjcormack/lighting7/pull/472) | `a45336f` |
+| 3 | Copying a state | in review | `claude/serene-fermi-4ywh3b` | [#474](https://github.com/cjcormack/lighting7/pull/474) | `422a7a8` |
+| 4 | Editing a state, and copy for every cell | in review | `claude/modest-hawking-4m4qvz` | | |
 | 5 | The review items and one Undo | planned | | | |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
@@ -347,6 +347,43 @@ the next; whoever merges the last fills its own.
   every cell; *Edit in programmer* from the popover selecting the target, staying put under D1.
 - **Docs:** as session 3.
 - **Checks:** as session 3.
+- **As built:** the popover's controls are the cue editor's Values grid itself (`CueValuesGrid compact`,
+  narrowed by `CueValuesViewProvider`'s `focus`), under a `CueRowStoreProvider` whose `timeline` host
+  takes every write the grid makes through the Timeline's write door: the programmer's cells, the grid's
+  own/Look edges and one request per gesture (its 400 ms coalescing), with the Timeline's toast and
+  Undo. The grid's cells carry the palette bands and the FX picker too, whose writes in the cue editor
+  are the press endpoint and an `adHocFx` PATCH; through the host they are two ops this session added,
+  `layerPress` (the press endpoint's toggle onto its targets with its `families` mask, answering its arm
+  in `presses`, since `layerOn` neither toggles nor takes a mask) and `fxOn` with a fresh `effect` in
+  place of `fromFxUuid` (`fxOff` first for the auditioned effect where it sits in another column). A
+  host takes no whole-list edit, so a pending row never rides a cue PATCH from the popover. `stateSet`'s `value: null` takes one row away, the grid's ⌫, since `stateClear` is by family. A
+  row is refused where no head of its target has the attribute, and `position` where none has a pan or
+  a tilt (`fixtureCategoryFor` answers for it on any head); `fxOn` onto another target refuses the same
+  way. *Paste settings* needs the copied
+  layer's fields on the desk, not in the clipboard (P4), so `layerSettings` takes `settingsFrom` (amount,
+  blend, mask, stomp and timing; masters and *enabled* are not settings on the page) and addresses its
+  layer by `cell` as well as `layerId`, so an empty cell is turned on and set in one batch; an empty
+  value palette's cell is only turned on, since its rows take no settings. A `stateCopy` and a
+  `scenerySet`'s `from` read their source as the batch found it, as `settingsFrom` and `fromFxUuid` do,
+  so a block pasted over its own sources copies what was copied. A scenery
+  cell pastes by reference too: `scenerySet` takes `from`, refused onto an element of another kind. A
+  pasted FX takes `newRun` unless the destination is the source's neighbour in its own stack (the page's
+  "joins the run where the cues are neighbours, else it takes a fresh key"); `fxOn` from a cue outside
+  the stack joins the source's key where it has one, else takes a fresh one and leaves the source
+  unwritten. A cut pastes only within its own stack, since turning its source off writes a cue there; a
+  cut from another stack disables *Paste* and says so; a cut cell pasted onto itself, an FX's included,
+  stays on. Esc in this stack's Timeline and a new copy cancel a cut by emptying the clipboard, and a
+  cut's paste empties it once it lands. *Open in pane* opens the pane on the Values tab;
+  the filter there is the pane's for one selected rig cell, which its *Only …* chip lifts. A row in the
+  popover names its source by name only: a Look or palette is not opened from it, since the rig read
+  carries no id.
+- **As built:** §3.5's "the same column, another cue" row assumed the cell there is empty: `layerOn`
+  over a cell already on, and `fxOn` over a filled column, wrote nothing, so Warm at 50% pasted onto
+  Warm at 100% stayed at 100%. A Look or palette cell onto a cue that already has it sends
+  `layerSettings` by `cell` with `settingsFrom` (nothing for a value palette, whose rows take no
+  settings), and `fxOn` onto a filled column writes the source's settings over that row in place,
+  keeping its place, uuid and run key. A cut turns off only the source cells its paste wrote somewhere:
+  a cell that falls off the grid, below the last cue or right of the last rig column, stays on.
 
 ### Session 5 — The review items and one Undo
 

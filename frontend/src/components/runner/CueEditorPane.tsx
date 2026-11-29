@@ -4,6 +4,7 @@ import { createSyncStore, sessionStorageArea } from '@/lib/syncStore'
 import { useHeightGrip } from '@/hooks/useHeightGrip'
 import { GRIP_CLASS, clampRigHeight, snapRigHeight, stepRigHeight } from '@/components/busking/RigHandle'
 import { CueEditor, type CueEditorTabRequest } from '@/components/cues/editor/CueEditor'
+import type { CueTarget } from '@/api/cuesApi'
 import { paneBlankText, type CuePaneContent } from './cuePaneContent'
 
 /**
@@ -70,6 +71,7 @@ export function CueEditorPane({
   locked,
   onRequestUnlock,
   tabRequest,
+  valuesFocus,
   sheetRef,
   onResized,
 }: {
@@ -79,6 +81,8 @@ export function CueEditorPane({
   /** Lift the lock, where it is the operator's — the editor's refused edits ask to. */
   onRequestUnlock?: () => void
   tabRequest?: CueEditorTabRequest | null
+  /** The one fixture or group the Values tab lists — a selected Timeline rig cell's. */
+  valuesFocus?: CueTarget | null
   /** The sheet's own box above the grip — the one other child that gives way to the pane. */
   sheetRef: RefObject<HTMLElement | null>
   /** The pane took a new height, or opened: the host keeps the edited row in view. */
@@ -185,6 +189,7 @@ export function CueEditorPane({
             onRequestUnlock={onRequestUnlock}
             host="pane"
             tabRequest={tabRequest}
+            valuesFocus={valuesFocus}
             className="min-h-0 flex-1"
           />
         ) : (

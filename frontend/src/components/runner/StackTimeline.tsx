@@ -82,17 +82,21 @@ import {
   rigRunMarkAt,
   rigRuns,
   rigSourceWords,
+  rigValueWords,
   rigTargetsOf,
   setRigShowHeads,
   describeStateCopies,
+  clipHolds,
   rigAddresses,
-  rigCopy,
+  rigClearOps,
   rigDragCrossed,
   rigDragOps,
   rigFillDownOps,
   rigGhosts,
-  rigPasteOps,
   timelineClipboard,
+  timelineCopy,
+  timelinePasteOps,
+  type TimelinePasteGrid,
   type RigRunMark,
   type TimelineRigCells,
   type DarkColumn,
@@ -125,6 +129,7 @@ import type { SheetKeyRefusal } from '@/components/sheet/useSheetKeyboard'
 import { CueEditorPane, cuePaneOpenStore, useCuePaneOpen } from './CueEditorPane'
 import { paneContentOf, useHeldPaneContent } from './cuePaneContent'
 import { UnlockShowDialog } from './UnlockShowDialog'
+import { TimelineRigPopover } from './TimelineRigPopover'
 import { CueActions, type CueActionRow } from './CueActions'
 import { useSharedCueActionDialogs } from './cueActionDialogsContext'
 import {
@@ -436,27 +441,43 @@ export function StackTimeline({
   /** Locked, a write asks to unlock — where the lock is the operator's to lift. */
   const refuseVerb = locked && onRequestUnlock ? askToUnlock : undefined
   const edits = useTimelineEdits(projectId, stack.id, { locked, onLocked: refuseVerb })
-  /** Each FX row's column, by its uuid: what an FX op names. */
-  const fxColumnByUuid = useMemo(
-    () => new Map((timeline?.entries ?? []).flatMap((e) => e.fx.map((fx) => [fx.uuid, fxColumnId(fx)] as const))),
-    [timeline],
-  )
+  /** The Timeline's clipboard, shared by the desk's windows on this machine (D16). */
+  const clip = useSyncExternalStore(timelineClipboard.subscribe, timelineClipboard.getSnapshot, timelineClipboard.getServerSnapshot)
+  /** Each FX row by its uuid, what an FX op names: this stack's, and a copied one from another stack by the clipboard. */
+  const fxByUuid = useMemo(() => {
+    const byUuid = new Map<string, Parameters<typeof fxColumnId>[0]>((timeline?.entries ?? []).flatMap((e) => e.fx.map((fx) => [fx.uuid, fx] as const)))
+    for (const cell of clip?.cells ?? []) if (cell.column.kind === 'fx' && !byUuid.has(cell.column.fxUuid)) byUuid.set(cell.column.fxUuid, cell.column)
+    return byUuid
+  }, [clip, timeline])
   const columnOfOp = useCallback(
     (op: TimelineEditOp) => {
       if (op.op === 'layerOn' || op.op === 'layerOff') {
         return byId.get(recordColumnId(op.source.kind === 'LOOK' ? 'look' : 'palette', op.source.id, op.target ?? null))
       }
       if (op.op === 'scenerySet' || op.op === 'sceneryClear') return byId.get(sceneryColumnId(op.elementUuid))
-      if (op.op === 'fxOn') return byId.get(fxColumnByUuid.get(op.fromFxUuid) ?? '')
-      if (op.op === 'fxOff' || op.op === 'breakRun' || op.op === 'joinRun') return byId.get(fxColumnByUuid.get(op.fxUuid) ?? '')
+      if (op.op === 'fxOn') {
+        const fx = op.effect ?? (op.fromFxUuid == null ? undefined : fxByUuid.get(op.fromFxUuid))
+        if (fx == null) return undefined
+        const to = op.target == null ? fx : { ...fx, targetType: op.target.type, targetKey: op.target.key }
+        const id = fxColumnId(to)
+        // A copy onto a target with no such column yet names the column it makes.
+        const sub = names.target({ type: to.targetType, key: to.targetKey } as CueTarget)
+        const made: TimelineColumn = { id, kind: 'fx', name: fx.fxType, sub, families: [], heads: [], sourceId: null, target: null }
+        return byId.get(id) ?? made
+      }
+      if (op.op === 'fxOff' || op.op === 'breakRun' || op.op === 'joinRun') {
+        const fx = fxByUuid.get(op.fxUuid)
+        return fx == null ? undefined : byId.get(fxColumnId(fx))
+      }
       return undefined
     },
-    [byId, fxColumnByUuid],
+    [byId, fxByUuid, names],
   )
   const { send } = edits
-  const gesture = useCallback(
+  /** One gesture as one request, its toast naming what it did; answers the desk's reply, or null when it refused. */
+  const sendGesture = useCallback(
     (ops: TimelineEditOp[], label?: string) =>
-      void send(ops, (answer) => {
+      send(ops, (answer) => {
         const copies = describeStateCopies(ops, answer, rigTargetName, cuesWords)
         const rest = ops.filter((op) => op.op !== 'stateCopy')
         if (copies == null) return describeEdit(ops, answer, columnOfOp, cuesWords, label)
@@ -464,9 +485,11 @@ export function StackTimeline({
       }),
     [columnOfOp, cuesWords, rigTargetName, send],
   )
+  const gesture = useCallback((ops: TimelineEditOp[], label?: string) => void sendGesture(ops, label), [sendGesture])
 
   const [sceneryEdit, setSceneryEdit] = useState<{ entryId: number; columnId: string } | null>(null)
   const [fxEdit, setFxEdit] = useState<{ entryId: number; columnId: string } | null>(null)
+  const [rigEdit, setRigEdit] = useState<{ entryId: number; columnId: string } | null>(null)
   const [drag, setDrag] = useState<{ columnId: string; fromEntryId: number; toEntryId: number; x: number; y: number } | null>(null)
   const dragColumn = drag == null ? null : (byId.get(drag.columnId) ?? null)
   // Keyed on the rows the drag spans, not the pointer, so a move within one row rebuilds no cells.
@@ -497,18 +520,7 @@ export function StackTimeline({
     return new Set(rigDragCrossed(cueOrder, dragFrom, dragTo).filter((c) => changed.has(c.cueId)).map((c) => c.entryId))
   }, [cueOrder, dragFrom, dragTo, rigDrag, rigDragCheck])
 
-  /** The Timeline's clipboard, shared by the desk's windows on this machine (D16). */
-  const clip = useSyncExternalStore(timelineClipboard.subscribe, timelineClipboard.getSnapshot, timelineClipboard.getServerSnapshot)
-  /** The cells copied from this stack, drawn dashed: `cueId|type:key`. */
-  const copiedCells = useMemo(
-    () =>
-      new Set(
-        clip?.projectId === projectId && clip.stackId === stack.id
-          ? clip.cells.map((c) => `${c.cueId}|${c.column.target.type}:${c.column.target.key}`)
-          : [],
-      ),
-    [clip, projectId, stack.id],
-  )
+  const clipHere = useMemo(() => ({ projectId, stackId: stack.id }), [projectId, stack.id])
 
   /**
    * A cell's click. ⌘, ⇧ and ⌘⇧ (or a tap under the Add latch) select by `CellSelection.click`; a
@@ -632,7 +644,7 @@ export function StackTimeline({
               cell={rigGrid.get(row.entry.entryId)?.get(column.id)}
               family={filters.family}
               mark={rigRunMarkAt(rigMarks.byColumn.get(column.id), row.entry.entryId)}
-              copied={column.rig != null && copiedCells.has(`${cueOf(row).id}|${column.rig.target.type}:${column.rig.target.key}`)}
+              copied={clipHolds(clip, clipHere, cueOf(row).id, column.id, column.rig?.target)}
               ghost={dragging && (rigDragGhosts?.has(row.entry.entryId) ?? false)}
               onHandle={!locked && column.rig?.hidden !== true ? (e) => startDragRef.current(column, row.entry.entryId, e) : undefined}
             />
@@ -645,6 +657,7 @@ export function StackTimeline({
             mark={runMarkAt(marks, row.entry.entryId, column.id)}
             previous={previousEntry.has(row.entry.entryId) ? cellAt(grid, previousEntry.get(row.entry.entryId)!, column.id) : null}
             ghost={dragging ? (dragGhosts?.get(row.entry.entryId) ?? null) : null}
+            copied={clipHolds(clip, clipHere, cueOf(row).id, column.id)}
             onHandle={
               !locked && column.kind !== 'scenery'
                 ? (e) => startDragRef.current(column, row.entry.entryId, e)
@@ -690,7 +703,8 @@ export function StackTimeline({
         : []),
     ]
   }, [
-    copiedCells,
+    clip,
+    clipHere,
     dark,
     darkByEntry,
     darkShown,
@@ -773,8 +787,14 @@ export function StackTimeline({
   const addresses = useMemo(() => selectedCells.filter((a) => editsColumn(byId.get(a.columnId)!)), [byId, selectedCells])
   /** The selected rig cells: what Copy, Paste and a rig Fill ↓ act on. */
   const rigSelected = useMemo(() => rigAddresses(cueOrder, shown, selectedCells), [cueOrder, selectedCells, shown])
-  const pasteOps = useMemo(() => rigPasteOps(clip, projectId, cueOrder, shown, rigSelected), [clip, cueOrder, projectId, rigSelected, shown])
+  const pasteGrid = useMemo<TimelinePasteGrid>(
+    () => ({ projectId, stackId: stack.id, order: cueOrder, shown, cells: grid }),
+    [cueOrder, grid, projectId, shown, stack.id],
+  )
+  const paste = useMemo(() => timelinePasteOps(clip, pasteGrid, selectedCells), [clip, pasteGrid, selectedCells])
+  const pasteOps = paste.ops
   const pasteCheck = useTimelineCheck(projectId, stack.id, locked ? [] : pasteOps, readVersion)
+  const copyable = useMemo(() => timelineCopy(pasteGrid, selectedCells, filters.family) != null, [filters.family, pasteGrid, selectedCells])
   const verbState = useMemo<TimelineVerbState>(() => {
     const layerColumns = new Set(addresses.map((a) => a.columnId).filter((id) => {
       const kind = byId.get(id)?.kind
@@ -789,30 +809,49 @@ export function StackTimeline({
       if (cueIds.length > 0 && column.sourceId != null) replace = { column, cueIds }
     }
     return {
-      copy: rigSelected.length > 0,
+      copy: copyable,
       paste: pasteOps,
+      pasteRefusal: paste.refusal,
+      pasteCut: clip?.cut === true,
       pasteCheck,
+      clearOwn: rigClearOps(cueOrder, shown, rigGrid, rigSelected, filters.family),
       on: onOps(cueOrder, grid, byId, addresses),
       off: offOps(cueOrder, grid, byId, addresses),
       fillDown: [...fillDownOps(cueOrder, grid, byId, addresses), ...rigFillDownOps(cueOrder, shown, rigSelected, filters.family)],
       replace,
       layers: selectedLayers(cueOrder, grid, byId, addresses),
     }
-  }, [addresses, byId, cueOrder, filters.family, grid, pasteCheck, pasteOps, rigSelected, shown])
+  }, [addresses, byId, clip?.cut, copyable, cueOrder, filters.family, grid, paste.refusal, pasteCheck, pasteOps, rigGrid, rigSelected, shown])
 
-  /** ⌘C: the selected rig cells onto the clipboard, the family segment as its mask. Locked too. */
-  const copyCells = () => {
-    const copied = rigCopy(projectId, stack.id, cueOrder, shown, selectedCells, filters.family)
+  /**
+   * ⌘C and ⌘X: the selected cells onto the clipboard, the family segment as its mask. A copy works
+   * locked; a cut, a move, asks to unlock. Either replaces the clipboard, and so ends a cut waiting.
+   */
+  const copyCells = (cut = false) => {
+    const copied = timelineCopy(pasteGrid, selectedCells, filters.family, cut)
     if (copied == null) return false
+    if (cut && locked) {
+      refuseVerb?.()
+      return true
+    }
     timelineClipboard.set(copied)
-    toast(`Copied ${copied.cells.length} cell${copied.cells.length === 1 ? '' : 's'}`, { id: `timeline-copy-${stack.id}` })
+    const count = `${copied.cells.length} cell${copied.cells.length === 1 ? '' : 's'}`
+    toast(cut ? `Cut ${count}: paste to move ${copied.cells.length === 1 ? 'it' : 'them'}, Esc to cancel` : `Copied ${count}`, {
+      id: `timeline-copy-${stack.id}`,
+    })
     return true
   }
-  /** ⌘V: the clipboard into the selected rig cells, one request. */
+  /** ⌘V: the clipboard into the selected cells, one request; a cut's paste turns its sources off in it too. */
   const pasteCells = () => {
     if (pasteOps.length === 0) return false
-    if (locked) refuseVerb?.()
-    else gesture(pasteOps, 'Pasted')
+    if (locked) {
+      refuseVerb?.()
+      return true
+    }
+    const cut = clip?.cut === true ? clip : null
+    void sendGesture(pasteOps, cut ? 'Moved' : 'Pasted').then((answer) => {
+      if (answer != null && cut != null && timelineClipboard.getSnapshot() === cut) timelineClipboard.set(null)
+    })
     return true
   }
 
@@ -834,6 +873,10 @@ export function StackTimeline({
     }
     if (soleCell !== `${row.id}|${column.id}`) {
       select(e)
+      return
+    }
+    if (column.kind === 'rig') {
+      if (column.rig != null && !column.rig.hidden && rigShown?.rigLoaded !== false) setRigEdit({ entryId: row.entry.entryId, columnId: column.id })
       return
     }
     if (!editsColumn(column)) return
@@ -907,8 +950,14 @@ export function StackTimeline({
       void edits.undo()
       return true
     },
-    onCopy: copyCells,
+    onCopy: () => copyCells(),
+    onCut: () => copyCells(true),
     onPaste: pasteCells,
+    onEscape: () => {
+      if (clip?.cut !== true || clip.projectId !== projectId || clip.stackId !== stack.id) return false
+      timelineClipboard.set(null)
+      return true
+    },
   })
 
   // ── The pane (C2): one selected cue shows in it, at the selected cell's column's tab. ──
@@ -919,6 +968,8 @@ export function StackTimeline({
   const cellKind = singleCell == null ? null : (shown.find((c) => c.id === singleCell.col)?.kind ?? null)
   const [tabRequest, setTabRequest] = useState<{ key: string; tab: CueEditorTab; section?: 'moveInDark'; seq: number } | null>(null)
   const cellKey = singleCell == null || cellKind == null ? null : `${singleCell.rowId}|${singleCell.col}`
+  /** One selected rig cell narrows the pane's Values tab to its fixture or group (D15). */
+  const valuesFocus = singleCell == null || cellKind !== 'rig' ? null : (byId.get(singleCell.col)?.rig?.target ?? null)
   useEffect(() => {
     if (cellKey == null || cellKind == null) return
     setTabRequest((prev) => (prev?.key === cellKey ? prev : { key: cellKey, tab: PANE_TAB[cellKind], seq: (prev?.seq ?? 0) + 1 }))
@@ -1051,6 +1102,13 @@ export function StackTimeline({
     if (fxRunGone) setFxEdit(null)
   }, [fxRunGone])
 
+  const rigEditColumn = rigEdit == null ? null : (byId.get(rigEdit.columnId) ?? null)
+  const rigEditCue = rigEdit == null ? null : (stack.cues.find((c): c is CueStackCueRow => isCueRow(c) && c.entryId === rigEdit.entryId) ?? null)
+  const rigEditGone = rigEdit != null && (rigEditCue == null || rigEditColumn?.rig == null || !shown.some((c) => c.id === rigEdit.columnId))
+  useEffect(() => {
+    if (rigEditGone) setRigEdit(null)
+  }, [rigEditGone])
+
   const dragScope = (() => {
     if (drag == null || dragColumn == null) return null
     if (dragColumn.kind === 'rig') {
@@ -1179,7 +1237,7 @@ export function StackTimeline({
                     lockedReason={LOCKED_REASON}
                     onRefused={refuseVerb}
                     onSend={gesture}
-                    onCopy={copyCells}
+                    onCopy={() => copyCells()}
                     onPaste={pasteCells}
                     replacePopover={(trigger) =>
                       verbState.replace == null || timeline == null ? (
@@ -1303,6 +1361,7 @@ export function StackTimeline({
               ? tabRequest
               : null
           }
+          valuesFocus={valuesFocus}
           sheetRef={sheetRef}
           onResized={keepPaneRowInView}
         />
@@ -1349,6 +1408,31 @@ export function StackTimeline({
           onEdit={() =>
             setTabRequest((prev) => ({ key: `${entryRowId(fxEdit.entryId)}|${fxEdit.columnId}`, tab: 'fx', seq: (prev?.seq ?? 0) + 1 }))
           }
+        />
+      )}
+      {rigEdit != null && rigEditCue != null && rigEditColumn?.rig != null && (
+        <TimelineRigPopover
+          key={`${rigEdit.entryId}|${rigEdit.columnId}`}
+          anchor={() =>
+            sheetRef.current?.querySelector(`[data-row-id="${entryRowId(rigEdit.entryId)}"] [data-cell="${CSS.escape(rigEdit.columnId)}"]`) ?? null
+          }
+          projectId={projectId}
+          cueId={rigEditCue.id}
+          entryId={rigEdit.entryId}
+          cueName={rigEditCue.name}
+          cueNumber={rigEditCue.cueNumber ?? null}
+          cueLabel={entryLabel(rigEdit.entryId)}
+          column={rigEditColumn}
+          target={rigEditColumn.rig.target}
+          cell={rigGrid.get(rigEdit.entryId)?.get(rigEdit.columnId)}
+          locked={locked}
+          onRefused={refuseVerb}
+          onClose={() => setRigEdit(null)}
+          onSend={sendGesture}
+          onOpenPane={() => {
+            cuePaneOpenStore.set(true)
+            setTabRequest((prev) => ({ key: `${entryRowId(rigEdit.entryId)}|${rigEdit.columnId}`, tab: 'values', seq: (prev?.seq ?? 0) + 1 }))
+          }}
         />
       )}
       {dragScope != null && drag != null && (
@@ -1503,6 +1587,7 @@ function TimelineCellView({
   previous,
   swatch,
   ghost,
+  copied,
   onClick,
   onHandle,
 }: {
@@ -1512,6 +1597,8 @@ function TimelineCellView({
   previous: TimelineCell | null
   swatch: string | null
   ghost: 'fill' | 'empty' | null
+  /** On the clipboard: drawn dashed, as a copied rig cell is. */
+  copied: boolean
   onClick: (e: React.MouseEvent) => void
   onHandle?: (e: React.PointerEvent) => void
 }) {
@@ -1526,6 +1613,7 @@ function TimelineCellView({
       {ghost === 'empty' && (
         <span aria-hidden data-timeline-ghost="empty" className="absolute inset-x-2 inset-y-1 z-[2] rounded-md border border-dashed border-destructive/70 bg-background/60" />
       )}
+      {copied && <span aria-hidden data-timeline-copied className="pointer-events-none absolute inset-x-1 inset-y-0.5 z-[3] rounded-md border border-dashed border-foreground/60" />}
       {handle && (
         <button
           type="button"
@@ -1739,15 +1827,7 @@ function rigCellTitle(column: TimelineColumn, cell: TimelineRigCell | undefined,
   if (!loaded) return `${column.name} — its states are read off the running show`
   const face = rigFace(cell, family)
   if (face == null || cell == null) return `${column.name} — nothing in ${at}`
-  const parts = face.families.map((f) => {
-    const value =
-      f.family === 'INTENSITY'
-        ? (rigLevelWords(f) ?? 'set')
-        : f.family === 'COLOUR'
-          ? (f.label ?? (f.colours.join(' ') || 'set'))
-          : (f.label ?? 'set')
-    return `${FAMILY_WORD[f.family] ?? f.family} ${value}, ${rigSourceWords(f)}`
-  })
+  const parts = face.families.map((f) => `${FAMILY_WORD[f.family] ?? f.family} ${rigValueWords(f)}, ${rigSourceWords(f)}`)
   const fx = face.fx.map((x) => `${x.fxType}${x.attribute ? ` · ${x.attribute}` : ''}${x.exact ? '' : x.via ? ` from ${x.via}` : ' over more than it'}`)
   return [`${column.name} in ${at}${cell.dark ? ' — dark' : ''}`, ...parts, ...(fx.length > 0 ? [`FX: ${fx.join(', ')}`] : [])].join('\n')
 }

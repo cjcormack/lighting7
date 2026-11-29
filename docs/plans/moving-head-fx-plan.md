@@ -444,7 +444,11 @@ the next; whoever merges the last fills its own.
   palettes only (`paletteStepsOffers`): started on a target, a bound palette would hold every head it
   names no row for; the list's own picker offers both. A step's position is still coarse: it takes no
   fine from a fractional `pos:`, as before this plan. §4's marker *Per head* is *Per fixture*, the
-  glossary's word and the one *Apply* already shows for the same palettes.
+  glossary's word and the one *Apply* already shows for the same palettes. Follow-up (session 6, PR
+  #476): the step list's caches are keyed on the head's fitted media too, since a media edit moves
+  which cells a bound row fans onto without moving `structureVersion`; a group-bound row fans onto
+  its members' cells as a fixture row does, in a press as in a step; and a refused Palette Steps
+  entry names its reason (`PaletteSource.paletteStepOf`).
 
 ### Session 7 — Reading a cue, and busk pads over MCP
 

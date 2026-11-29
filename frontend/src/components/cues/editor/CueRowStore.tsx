@@ -6,6 +6,7 @@ import type { store } from '@/store'
 import { cuesApi, fetchLatestCue, useHardenCueMutation, usePatchProjectCueMutation, usePressCueLayerMutation, useProjectCueCookedQuery, useProjectCueQuery } from '@/store/cues'
 import type { HardenResponse } from '@/api/looksApi'
 import { PressCueContext, type PressCue } from '@/components/press/pressCue'
+import type { TimelineEditOp, TimelineEditResponse } from '@/api/stackTimelineApi'
 import { useFixtureLookup } from '@/hooks/useFixtureLookup'
 import { withoutInfrastructure } from '@/lib/infrastructure'
 import { ignoreReportedError } from '@/store/errorToastMiddleware'
@@ -21,9 +22,11 @@ import type {
 } from '@/api/cuesApi'
 import {
   CueRowDraft,
+  type CueRowDraftEntry,
   applyCueRowEntries,
   canonicalCueAttribute,
   cueRowKey,
+  splitCueRowKey,
   type CueRowTargetType,
 } from './cueRowDraft'
 import { appendItem, replaceAt } from './cueListEdits'
@@ -190,17 +193,27 @@ const EMPTY_ROWS: readonly CookedRow[] = []
 const EMPTY_ASSIGNMENTS: readonly CueAttributeAssignment[] = []
 const EMPTY_FX: readonly CueAdHocFx[] = []
 
+/**
+ * A host with its own write door: the Timeline's rig popover (lighting7 timeline-rig plan §3.4). Every
+ * write goes to it as `timeline/edit` ops — the rows as `stateSet`, a band's press as `layerPress`, an
+ * FX pick as `fxOn` — one request per gesture, answered by the desk's reply or null. Its toast and Undo
+ * are the host's, so none is raised here, and nothing is PATCHed or pressed through the cue.
+ */
+export type CueTimelineSender = (ops: TimelineEditOp[], gesture: 'values' | 'press' | 'fx') => Promise<TimelineEditResponse | null>
+
 export function CueRowStoreProvider({
   projectId,
   cueId,
   entryId,
   readOnly,
+  timeline,
   children,
 }: {
   projectId: number
   cueId: number
   entryId?: number | null
   readOnly: boolean
+  timeline?: CueTimelineSender
   children: ReactNode
 }) {
   const { data: cue } = useProjectCueQuery({ projectId, cueId, entryId })
@@ -254,6 +267,8 @@ export function CueRowStoreProvider({
   readOnlyRef.current = readOnly
   const argsRef = useRef({ projectId, cueId, entryId })
   argsRef.current = { projectId, cueId, entryId }
+  const timelineRef = useRef(timeline)
+  timelineRef.current = timeline
 
   const clearTimers = () => {
     if (timerRef.current != null) window.clearTimeout(timerRef.current)
@@ -365,6 +380,17 @@ export function CueRowStoreProvider({
     carriedRef.current = []
     if (sent.size === 0 && layerEdit == null && fxEdit == null) return
     if (sent.size > 0) draft.markSending(sent)
+    const host = timelineRef.current
+    if (host != null) {
+      const ops = stateSetOps(entry.cueId, sent)
+      void enqueue<UndoStep, TimelineEditResponse>(() =>
+        ops.length === 0 ? null : { send: () => landedOn(host(ops, 'values')), undo: { rows: { keys: [...sent.keys()] } } },
+      ).then((result) => {
+        if (result?.ok) draft.markSaved(sent, Date.now())
+        else if (result != null) draft.markFailed(sent)
+      })
+      return
+    }
     const keys = [...sent.keys()]
     // One PATCH for everything pending, so one Undo puts back everything it changed.
     void enqueue<UndoStep>((latest) => {
@@ -403,7 +429,7 @@ export function CueRowStoreProvider({
         action: { label: 'Undo', onClick: () => undo() },
       })
     })
-  }, [draft, enqueue, toastId, undo])
+  }, [draft, enqueue, entry, toastId, undo])
 
   // Read through a ref by the timers and the teardown, so neither holds a stale `flush` — and, for
   // the teardown, so a new `flush` identity is not an unmount: an effect keyed on it would run its
@@ -447,7 +473,8 @@ export function CueRowStoreProvider({
 
   const editList = useCallback(
     <T,>(kind: CueChildList, edit: CueListEdit<T>, now: boolean) => {
-      if (readOnlyRef.current) return Promise.resolve(false)
+      // A host's door takes no whole list: its FX pick is an op of its own.
+      if (readOnlyRef.current || timelineRef.current != null) return Promise.resolve(false)
       const pending = listEditsRef.current[kind] as CueListEdit<T> | null
       // Composed rather than replaced: two gestures inside one flush window both land, the second
       // applied to the first's answer.
@@ -477,13 +504,31 @@ export function CueRowStoreProvider({
   /**
    * A palette or a Look pressed into the cue's layers (apply-model plan §3.6): whatever is pending
    * lands first, then the press goes in the same chain and is one Undo — the layers as they stood.
-   * The desk's answer is the cue as stored, and its layers land in the cache at once.
+   * The desk's answer is the cue as stored, and its layers land in the cache at once. Through a host
+   * the press is `layerPress`, and its Undo is the host's.
    */
   const pressLayer = useCallback<PressCue['pressLayer']>(
     async (source) => {
       if (readOnlyRef.current) return null
       flushRef.current()
       const args = { ...argsRef.current, cueId: entry.cueId }
+      const host = timelineRef.current
+      if (host != null) {
+        const op: TimelineEditOp =
+          'lookId' in source
+            ? { op: 'layerPress', cueId: args.cueId, source: { kind: 'LOOK', id: source.lookId } }
+            : {
+                op: 'layerPress',
+                cueId: args.cueId,
+                source: { kind: 'PALETTE', id: source.paletteId },
+                targets: source.targets.map((t) => ({ type: t.type, key: t.key })),
+                ...(source.families != null && source.families.length > 0 ? { families: [...source.families] } : {}),
+              }
+        const result = await enqueue<UndoStep, TimelineEditResponse>(() => ({ send: () => landedOn(host([op], 'press')), undo: { layers: true } }))
+        if (result == null || !result.ok || result.answer == null) return null
+        const arm = result.answer.presses?.[0]
+        return { action: arm?.action ?? 'applied', omitted: arm?.omitted, notCovered: arm?.notCovered }
+      }
       const pressed =
         'lookId' in source
           ? { lookId: source.lookId }
@@ -540,18 +585,37 @@ export function CueRowStoreProvider({
     [setValue],
   )
 
-  /** A bare effect stored in draft — appended, or in place of the one the picker is auditioning. */
+  /**
+   * A bare effect stored in draft — appended, or in place of the one the picker is auditioning. Through
+   * a host, what is pending lands first and the pick is `fxOn`, the auditioned effect taken off by
+   * `fxOff` where it sits in another column.
+   */
   const pickFx = useCallback<PressCue['pickFx']>(
-    (effect, replacing) =>
-      editList<CueAdHocFx>(
-        'adHocFx',
-        (stored) => {
-          const at = replacing == null ? -1 : lastIndexOfDraft(stored, replacing)
-          return at < 0 ? appendItem(stored, effect) : replaceAt(stored, at, effect)
-        },
-        true,
-      ),
-    [editList],
+    (effect, replacing) => {
+      const host = timelineRef.current
+      if (host == null) {
+        return editList<CueAdHocFx>(
+          'adHocFx',
+          (stored) => {
+            const at = replacing == null ? -1 : lastIndexOfDraft(stored, replacing)
+            return at < 0 ? appendItem(stored, effect) : replaceAt(stored, at, effect)
+          },
+          true,
+        )
+      }
+      if (readOnlyRef.current) return Promise.resolve(false)
+      flushRef.current()
+      const cueId = entry.cueId
+      return enqueue<UndoStep, TimelineEditResponse>((latest) => {
+        const at = replacing == null ? -1 : lastIndexOfDraft(latest.adHocFx, replacing)
+        const swapped = at < 0 ? null : latest.adHocFx[at]
+        const ops: TimelineEditOp[] = []
+        if (swapped?.uuid != null && lastIndexOfDraft([swapped], effect) < 0) ops.push({ op: 'fxOff', cueId, fxUuid: swapped.uuid })
+        ops.push({ op: 'fxOn', cueId, effect: cueFxInput(effect) })
+        return { send: () => landedOn(host(ops, 'fx')), undo: { adHocFx: true } }
+      }).then((result) => result?.ok === true)
+    },
+    [editList, enqueue, entry],
   )
 
   // Retire what the server now states, once a cook read after the save has landed.
@@ -850,6 +914,28 @@ export function CueRowStoreProvider({
 function wordsFor(step: UndoStep): string {
   const words = [step.rows && 'values', step.layers && 'looks', step.adHocFx && 'FX'].filter((w): w is string => !!w)
   return words.length <= 1 ? (words[0] ?? 'values') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`
+}
+
+/** The pending rows as `stateSet` ops: a set writes its value, a removal takes the row away. */
+function stateSetOps(cueId: number, entries: ReadonlyMap<string, CueRowDraftEntry>): TimelineEditOp[] {
+  const ops: TimelineEditOp[] = []
+  for (const [key, entry] of entries) {
+    const parts = splitCueRowKey(key)
+    if (parts == null) continue
+    ops.push({
+      op: 'stateSet',
+      cueId,
+      target: { type: parts.targetType, key: parts.targetKey },
+      attribute: parts.attribute,
+      value: entry.kind === 'set' ? entry.value : null,
+    })
+  }
+  return ops
+}
+
+/** A host's answer as the save chain reads one: a refusal or a failure is a write that did not land. */
+function landedOn(sent: Promise<TimelineEditResponse | null>): Promise<TimelineEditResponse> {
+  return sent.then((answer) => answer ?? Promise.reject(new Error('not sent')))
 }
 
 function cueLabelOf(cue: Cue): string {

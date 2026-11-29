@@ -18,7 +18,8 @@ export function cueRowKey(targetType: CueRowTargetType, targetKey: string, attri
   return `${targetType}${SEP}${targetKey}${SEP}${canonicalCueAttribute(attribute)}`
 }
 
-function splitCueRowKey(key: string): { targetType: CueRowTargetType; targetKey: string; attribute: string } | null {
+/** A [cueRowKey] back in its parts, or null for one that is not. */
+export function splitCueRowKey(key: string): { targetType: CueRowTargetType; targetKey: string; attribute: string } | null {
   const parts = key.split(SEP)
   if (parts.length !== 3) return null
   const [targetType, targetKey, attribute] = parts

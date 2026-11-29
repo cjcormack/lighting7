@@ -132,6 +132,13 @@ export function rigLevelWords(family: TimelineRigFamily | undefined): string | n
   return family.levelMax == null ? `${pct(family.level)}%` : `${pct(family.level)}–${pct(family.levelMax)}%`
 }
 
+/** What a family lands, in a word: a level, a slot's name or the colours, a position's palette or *set*. */
+export function rigValueWords(family: TimelineRigFamily): string {
+  if (family.family === 'INTENSITY') return rigLevelWords(family) ?? 'set'
+  if (family.family === 'COLOUR') return family.label ?? (family.colours.join(' ') || 'set')
+  return family.label ?? 'set'
+}
+
 /** Where a family's value comes from, as a cell's title says it. */
 export function rigSourceWords(family: TimelineRigFamily): string {
   const name = family.source.name ?? ''

@@ -21,7 +21,7 @@ import { usePatchProjectCueMutation, useProjectCueCookedQuery } from '@/store/cu
 import { usePatchCueStackEntryMutation } from '@/store/cueStacks'
 import { useSetCueEventsMutation } from '@/store/effects'
 import { ignoreReportedError } from '@/store/errorToastMiddleware'
-import type { Cue, CuePatchInput } from '@/api/cuesApi'
+import type { Cue, CuePatchInput, CueTarget } from '@/api/cuesApi'
 import { cueEditorTabStore, type CueEditorTab } from './cueEditorTab'
 import { CueTab } from './CueTab'
 import { CueRowStoreProvider, useCueRowSaveState } from './CueRowStore'
@@ -90,6 +90,7 @@ export function CueEditor({
   locked,
   host,
   tabRequest,
+  valuesFocus,
   onRequestUnlock,
   className,
 }: {
@@ -100,6 +101,8 @@ export function CueEditor({
   locked: boolean
   host: CueEditorHost
   tabRequest?: CueEditorTabRequest | null
+  /** The one fixture or group the Values tab lists, until the operator lifts it. */
+  valuesFocus?: CueTarget | null
   /**
    * Lift the show's lock — offered where the lock is the operator's. A Values edit refused by the
    * lock then asks to unlock, as the cue action set's refused actions do.
@@ -131,7 +134,7 @@ export function CueEditor({
   // mints a fresh store, so neither a pending edit nor Undo can reach the next cue.
   return (
     <CueRowStoreProvider key={cueId} projectId={projectId} cueId={cueId} entryId={entryId} readOnly={readOnly}>
-    <CueValuesViewProvider>
+    <CueValuesViewProvider focus={valuesFocus}>
     <div
       ref={regionRef}
       className={cn('flex min-h-0 flex-col', className)}

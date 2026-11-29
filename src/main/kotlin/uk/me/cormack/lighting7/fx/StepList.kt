@@ -266,8 +266,10 @@ data class BoundPaletteRow(val target: TargetRef, val attribute: String, val int
  * Resolved per head once and kept: a resolution walks the head's properties by reflection, and the
  * tick asks every head every frame. The tick builds fresh fixture objects each frame, so a head is
  * kept by its key and property and re-resolved only when the class under that key changes (a
- * repatch to another model), or, for a list with bound rows, when the rig's structure version moves
- * (a group's members changed); what a palette resolves to on a head is its model's, not its object's.
+ * repatch to another model), or, for a list with bound rows, when what decides their reach moves:
+ * the rig's structure version (a group's members) or the head's fitted media, which decides whether
+ * a row fans onto a parent's cells and changes without the structure version. What a palette
+ * resolves to on a head is its model's, not its object's.
  * The list is rebuilt whenever a palette it names is edited (the parameters' version moves).
  */
 class PaletteStepList(
@@ -278,11 +280,17 @@ class PaletteStepList(
 
     private val hasBound = steps.any { it.bound.isNotEmpty() }
 
-    private class Cached(val model: Class<*>, val structure: Long, val values: Array<Any?>)
+    /** What decides which bound rows reach a head; null for a list with none. */
+    private data class Reach(val structure: Long, val media: FittedMedia?)
+
+    private class Cached(val model: Class<*>, val reach: Reach?, val values: Array<Any?>)
 
     private val cache = ConcurrentHashMap<String, Cached>()
 
-    private fun structure(): Long = if (hasBound) fixtures?.structureVersion ?: 0L else 0L
+    private fun reach(head: GroupableFixture): Reach? {
+        val rig = fixtures?.takeIf { hasBound } ?: return null
+        return Reach(rig.structureVersion, PaletteFanOut.mediaOf(head, rig::fittedMediaFor))
+    }
 
     private fun PaletteStep.boundOn(head: GroupableFixture): List<Pair<String, PaletteIntent>> = boundOn { row ->
         val rig = fixtures
@@ -310,10 +318,10 @@ class PaletteStepList(
     private inline fun resolved(fixture: GroupableFixture, attribute: String, resolve: (PaletteStep) -> Any?): Array<Any?> {
         val key = "${fixture.targetKey}|$attribute"
         val model = fixture.javaClass
-        val structure = structure()
-        cache[key]?.takeIf { it.model == model && it.structure == structure }?.let { return it.values }
+        val reach = reach(fixture)
+        cache[key]?.takeIf { it.model == model && it.reach == reach }?.let { return it.values }
         val values = Array(steps.size) { resolve(steps[it]) }
-        cache[key] = Cached(model, structure, values)
+        cache[key] = Cached(model, reach, values)
         return values
     }
 
@@ -331,14 +339,14 @@ class PaletteStepList(
         if (index !in steps.indices) return null
         val key = "${fixture.targetKey}|$attribute"
         val model = fixture.javaClass
-        val structure = structure()
-        val slots = wheelCache[key]?.takeIf { it.model == model && it.structure == structure && it.media == media }?.slots
+        val reach = reach(fixture)
+        val slots = wheelCache[key]?.takeIf { it.model == model && it.reach == reach && it.media == media }?.slots
             ?: Array(steps.size) { resolveWheelSlot(steps[it], fixture, setting, attribute, media, steps[it].boundOn(fixture)) }
-                .also { wheelCache[key] = CachedWheel(model, structure, media, it) }
+                .also { wheelCache[key] = CachedWheel(model, reach, media, it) }
         return slots[index]
     }
 
-    private class CachedWheel(val model: Class<*>, val structure: Long, val media: FittedMedia?, val slots: Array<WheelSlot?>)
+    private class CachedWheel(val model: Class<*>, val reach: Reach?, val media: FittedMedia?, val slots: Array<WheelSlot?>)
 
     private val wheelCache = ConcurrentHashMap<String, CachedWheel>()
 

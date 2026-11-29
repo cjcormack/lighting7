@@ -79,6 +79,7 @@ export function CueValuesGrid({
   region,
   readOnlyReason,
   onRequestUnlock,
+  compact = false,
 }: {
   /** The editor root, the key region this grid's keys belong to. */
   region: RefObject<HTMLElement | null>
@@ -86,6 +87,8 @@ export function CueValuesGrid({
   readOnlyReason: string | null
   /** Lift the show's lock, where it is the operator's: a refused ⌫ or Enter asks to. */
   onRequestUnlock?: () => void
+  /** Drawn inside another surface (the Timeline's rig popover): no view verbs and no *Copy the values*. */
+  compact?: boolean
 }) {
   const store = useCueRowStore()
   const view = useCueValuesView()
@@ -95,7 +98,14 @@ export function CueValuesGrid({
   return (
     <CueEditorIsolation>
       <EditorContextProvider value={{ kind: 'cue', cueId: store.cueId }}>
-        <CueValuesGridBody store={store} view={view} region={region} readOnlyReason={readOnlyReason} onRequestUnlock={onRequestUnlock} />
+        <CueValuesGridBody
+          store={store}
+          view={view}
+          region={region}
+          readOnlyReason={readOnlyReason}
+          onRequestUnlock={onRequestUnlock}
+          compact={compact}
+        />
       </EditorContextProvider>
     </CueEditorIsolation>
   )
@@ -107,12 +117,14 @@ function CueValuesGridBody({
   region,
   readOnlyReason,
   onRequestUnlock,
+  compact,
 }: {
   store: CueRowStoreValue
   view: CueValuesView
   region: RefObject<HTMLElement | null>
   readOnlyReason: string | null
   onRequestUnlock?: () => void
+  compact: boolean
 }) {
   const {
     rows,
@@ -380,7 +392,20 @@ function CueValuesGridBody({
   const hasSelection = cellCount > 0 || rowSelection.count > 0
   const scopeLabel = `${store.cueLabel} own`
 
-  const viewVerbs = (
+  const focus = view.focus
+  const focusName =
+    focus == null
+      ? null
+      : focus.type === 'group'
+        ? focus.key
+        : (rows.find((row): row is FixtureRow => row.kind === 'fixture' && row.fixture.key === focus.key)?.fixture.name ?? focus.key)
+  const viewVerbs = compact ? null : focus != null ? (
+    <Button variant="secondary" size="sm" onClick={view.dropFocus} title="List the cue's other rows too" data-cue-values-focus>
+      <Filter className="size-3.5" />
+      Only {focusName}
+      <X className="size-3.5" />
+    </Button>
+  ) : (
     <>
       <Button
         variant={ownOnly ? 'secondary' : 'outline'}
@@ -464,7 +489,7 @@ function CueValuesGridBody({
           }
         />
       </div>
-      <CueCopyTheValues store={store} selection={view.selectionTargets} heads={view.selectionHeads} readOnlyReason={readOnlyReason} />
+      {!compact && <CueCopyTheValues store={store} selection={view.selectionTargets} heads={view.selectionHeads} readOnlyReason={readOnlyReason} />}
       {store.cookFailed ? (
         <p className="px-3 py-4 text-xs text-muted-foreground">
           The cue’s composed values could not be read. The desk composes the current project’s cues
