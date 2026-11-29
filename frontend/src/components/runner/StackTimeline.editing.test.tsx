@@ -10,6 +10,9 @@ import type {
   TimelineEntry,
   TimelineFx,
   TimelineLayer,
+  TimelineRig,
+  TimelineRigCell,
+  TimelineRigColumns,
 } from '@/api/stackTimelineApi'
 
 /**
@@ -24,12 +27,32 @@ const edit = vi.fn((arg: { ops: TimelineEditOp[] }) => {
   requests.push(arg)
   return { unwrap: () => Promise.resolve(ANSWER) }
 })
+/** What a dry run answers: [CHECK], unless a test sets it to a refusal. */
+let CHECK: TimelineEditResponse | { refused: string[] } | undefined
+const checks: { ops: TimelineEditOp[] }[] = []
+const check = vi.fn((arg: { ops: TimelineEditOp[] }) => {
+  checks.push(arg)
+  const answer = CHECK
+  return {
+    unwrap: () =>
+      answer == null
+        ? new Promise<never>(() => {})
+        : 'refused' in answer
+          ? Promise.reject({ data: { problems: answer.refused.map((message, op) => ({ op, message })) } })
+          : Promise.resolve(answer),
+  }
+})
+let RIG: TimelineRig | undefined
+/** When the rig read was last fetched, as RTK Query stamps it. */
+let RIG_READ_AT = 1
+let RIG_COLUMNS: TimelineRigColumns | undefined
 vi.mock('@/store/cueStacks', () => ({
   useCueStackTimelineQuery: () => ({ data: TIMELINE }),
   useCueStackMoveInDarkQuery: () => ({ data: undefined }),
   useEditCueStackTimelineMutation: () => [edit, { isLoading: false }],
-  useCueStackTimelineRigQuery: () => ({ data: undefined }),
-  useCueStackRigColumnsQuery: () => ({ data: undefined }),
+  useCheckCueStackTimelineEditMutation: () => [check],
+  useCueStackTimelineRigQuery: () => ({ data: RIG, fulfilledTimeStamp: RIG_READ_AT }),
+  useCueStackRigColumnsQuery: () => ({ data: RIG_COLUMNS }),
   useSetCueStackRigColumnsMutation: () => [vi.fn()],
 }))
 vi.mock('@/store/fixtures', () => ({ useVisibleFixtureListQuery: () => ({ data: [{ key: 'hex-1', name: 'Hex 1' }] }) }))
@@ -143,6 +166,13 @@ async function pressAnswered() {
 
 beforeEach(() => {
   requests.length = 0
+  checks.length = 0
+  CHECK = undefined
+  RIG = undefined
+  RIG_READ_AT = 1
+  RIG_COLUMNS = undefined
+  localStorage.clear()
+  check.mockClear()
   edit.mockClear()
   toast.mockClear()
   openUpdateStage.mockClear()
@@ -559,4 +589,215 @@ it('offers Update stage… with the live row selected while it is edited since G
   fireEvent.click(cell(101, PALETTE))
   fireEvent.click(screen.getByRole('button', { name: 'Update stage…' }))
   expect(openUpdateStage).toHaveBeenCalledWith({ projectId: 1, cueId: 1, name: 'One' })
+})
+
+// ── Rig cells: copying a state (lighting7 timeline-rig plan §3.3, D13–D16) ──────────────────────────
+
+function rigCell(columnId: string, signature: string, level: number): TimelineRigCell {
+  return {
+    columnId,
+    own: true,
+    uniform: true,
+    dark: level === 0,
+    signature,
+    families: [
+      { family: 'INTENSITY', signature, uniform: true, own: true, source: { kind: 'OWN' }, level, colours: [], attributes: ['dimmer'] },
+    ],
+    fx: [],
+    heads: [],
+  }
+}
+
+const RIG_REFS: TimelineRigColumns = {
+  stackId: 10,
+  columns: [
+    { id: 'c1', targetType: 'fixture', targetKey: 'hex-1', name: 'Hex 1', showHeads: false, hidden: false },
+    { id: 'c2', targetType: 'fixture', targetKey: 'hex-2', name: 'Hex 2', showHeads: false, hidden: false },
+  ],
+}
+
+function rigRead(): TimelineRig {
+  return {
+    stackId: 10,
+    rigLoaded: true,
+    columns: RIG_REFS.columns.map((c) => ({ ...c, typeName: 'Hex', heads: [{ key: c.targetKey, name: c.name }] })),
+    entries: [
+      { entryId: 101, cueId: 1, cells: [rigCell('c1', 'A', 204)] },
+      { entryId: 102, cueId: 2, cells: [rigCell('c1', 'B', 0)] },
+      { entryId: 103, cueId: 3, cells: [] },
+      { entryId: 104, cueId: 4, cells: [rigCell('c2', 'C', 10)] },
+    ],
+  }
+}
+
+const HEX_1 = 'rig:c1'
+const HEX_2 = 'rig:c2'
+
+function copyOp(fromCue: number, from: string, toCue: number, to: string, families?: string[]): TimelineEditOp {
+  return {
+    op: 'stateCopy',
+    from: { cueId: fromCue, target: { type: 'fixture', key: from } },
+    to: { cueId: toCue, target: { type: 'fixture', key: to } },
+    ...(families ? { families } : {}),
+  }
+}
+
+describe('rig cells', () => {
+  beforeEach(() => {
+    RIG = rigRead()
+    RIG_COLUMNS = RIG_REFS
+    ANSWER = {
+      changed: [4],
+      released: [],
+      before: [{ cueId: 4, layers: [], adHocFx: [], scenery: [] }],
+      edited: [],
+      states: [{ op: 0, written: 2, removed: 1, kept: [], notCopied: [{ fxType: 'Wave', attribute: 'dimmer', over: 'wash' }] }],
+    }
+  })
+
+  it('⌘C copies the selected cell, and ⌘V pastes it into another: one request, named in the toast', async () => {
+    mount()
+    fireEvent.click(cell(101, HEX_1))
+    fireEvent.keyDown(window, { key: 'c', metaKey: true })
+    expect(JSON.parse(localStorage.getItem('timeline.clipboard')!)).toMatchObject({
+      projectId: 1,
+      stackId: 10,
+      cells: [{ cueId: 1, column: { kind: 'rig', target: { type: 'fixture', key: 'hex-1' } } }],
+    })
+    expect(cell(101, HEX_1).querySelector('[data-timeline-copied]')).toBeTruthy()
+    expect(edit).not.toHaveBeenCalled()
+
+    fireEvent.click(cell(104, HEX_2))
+    fireEvent.keyDown(window, { key: 'v', metaKey: true })
+    await waitFor(() => expect(edit).toHaveBeenCalledTimes(1))
+    expect(requests[0].ops).toEqual([copyOp(1, 'hex-1', 4, 'hex-2')])
+    await waitFor(() => expect(toast).toHaveBeenCalledWith('Hex 2 in Q4: 2 rows written, 1 removed. Not copied: Wave over wash.', expect.anything()))
+  })
+
+  it('a copy made in another window pastes here, and Paste waits on the desk’s dry run', async () => {
+    mount()
+    const clip = { projectId: 1, stackId: 99, family: 'COLOUR', cells: [{ cueId: 42, row: 0, col: 0, column: { kind: 'rig', target: { type: 'fixture', key: 'hex-1' } } }] }
+    act(() => {
+      localStorage.setItem('timeline.clipboard', JSON.stringify(clip))
+      window.dispatchEvent(new StorageEvent('storage', { key: 'timeline.clipboard' }))
+    })
+    CHECK = { changed: [], released: [], before: [], edited: [], states: [{ op: 0, written: 0, removed: 0, kept: [], notCopied: [] }] }
+    fireEvent.click(cell(103, HEX_1))
+    await waitFor(() => expect(checks).toHaveLength(1))
+    expect(checks[0].ops).toEqual([copyOp(42, 'hex-1', 3, 'hex-1', ['COLOUR'])])
+    const paste = () => document.querySelector<HTMLButtonElement>('[data-timeline-verb="Paste"]')!
+    await waitFor(() => expect(paste().title).toBe('Paste would change nothing'))
+    expect(paste().disabled).toBe(true)
+  })
+
+  it('Paste asks the desk again when the stack is read again, though its ops are the same', async () => {
+    const view = mount()
+    localStorage.setItem('timeline.clipboard', JSON.stringify({ projectId: 1, stackId: 10, family: null, cells: [{ cueId: 1, row: 0, col: 0, column: { kind: 'rig', target: { type: 'fixture', key: 'hex-1' } } }] }))
+    CHECK = { changed: [], released: [], before: [], edited: [], states: [{ op: 0, written: 0, removed: 0, kept: [], notCopied: [] }] }
+    fireEvent.click(cell(103, HEX_1))
+    const paste = () => document.querySelector<HTMLButtonElement>('[data-timeline-verb="Paste"]')!
+    await waitFor(() => expect(paste().title).toBe('Paste would change nothing'))
+
+    CHECK = { ...ANSWER, changed: [3] }
+    RIG_READ_AT = 2
+    view.rerender(<StackTimeline stack={STACK} projectId={1} activeEntryId={null} />)
+    await waitFor(() => expect(checks).toHaveLength(2))
+    expect(checks[1].ops).toEqual(checks[0].ops)
+    await waitFor(() => expect(paste().disabled).toBe(false))
+  })
+
+  it('⌘C over selected text copies the text, not the cells', () => {
+    mount()
+    fireEvent.click(cell(101, HEX_1))
+    const text = document.createElement('p')
+    text.textContent = 'Some words'
+    document.body.appendChild(text)
+    window.getSelection()!.selectAllChildren(text)
+    fireEvent.keyDown(window, { key: 'c', metaKey: true })
+    expect(localStorage.getItem('timeline.clipboard')).toBeNull()
+    window.getSelection()!.removeAllRanges()
+    text.remove()
+  })
+
+  it('a paste the desk would refuse names why and is disabled', async () => {
+    mount()
+    localStorage.setItem('timeline.clipboard', JSON.stringify({ projectId: 1, stackId: 10, family: null, cells: [{ cueId: 1, row: 0, col: 0, column: { kind: 'rig', target: { type: 'group', key: 'wash' } } }] }))
+    CHECK = { refused: ['wash and Hex 1: a fixture’s state pastes onto a fixture, a group’s onto a group'] }
+    fireEvent.click(cell(103, HEX_1))
+    const paste = () => document.querySelector<HTMLButtonElement>('[data-timeline-verb="Paste"]')!
+    await waitFor(() => expect(paste().title).toContain('a group’s onto a group'))
+    expect(paste().disabled).toBe(true)
+  })
+
+  it('dragging a cell’s bottom edge down pastes into each cue crossed, the dry run’s ghosts first: one request', async () => {
+    CHECK = {
+      changed: [2],
+      released: [],
+      before: [],
+      edited: [],
+      states: [
+        { op: 0, written: 1, removed: 0, kept: [], notCopied: [] },
+        { op: 1, written: 0, removed: 0, kept: [], notCopied: [] },
+      ],
+    }
+    mount()
+    const handle = cell(101, HEX_1).querySelector('[data-timeline-handle="bottom"]')!
+    document.elementFromPoint = vi.fn(() => document.querySelector('[data-row-id="entry:103"]')!)
+    fireEvent.pointerDown(handle, { clientX: 400, clientY: 120 })
+    act(() => {
+      window.dispatchEvent(new MouseEvent('pointermove', { clientX: 400, clientY: 170 }))
+    })
+    await waitFor(() => expect(document.querySelector('[data-row-id="entry:102"] [data-timeline-ghost="fill"]')).toBeTruthy())
+    expect(document.querySelector('[data-row-id="entry:103"] [data-timeline-ghost="fill"]')).toBeNull()
+    expect(cell(102, HEX_2).querySelector('[data-timeline-ghost]')).toBeNull()
+    expect(document.querySelector('[data-timeline-drag-scope]')?.textContent).toBe('Hex 1 pasted into Q2 to Q3')
+    act(() => {
+      window.dispatchEvent(new MouseEvent('pointerup', { clientX: 400, clientY: 170 }))
+    })
+    await waitFor(() => expect(edit).toHaveBeenCalledTimes(1))
+    expect(requests[0].ops).toEqual([copyOp(1, 'hex-1', 2, 'hex-1'), copyOp(1, 'hex-1', 3, 'hex-1')])
+  })
+
+  it('dragging a cell’s top edge up pastes into the cues above it', async () => {
+    mount()
+    const handle = cell(102, HEX_1).querySelector('[data-timeline-handle="top"]')!
+    document.elementFromPoint = vi.fn(() => document.querySelector('[data-row-id="entry:101"]')!)
+    fireEvent.pointerDown(handle, { clientX: 400, clientY: 120 })
+    act(() => {
+      window.dispatchEvent(new MouseEvent('pointermove', { clientX: 400, clientY: 90 }))
+    })
+    act(() => {
+      window.dispatchEvent(new MouseEvent('pointerup', { clientX: 400, clientY: 90 }))
+    })
+    await waitFor(() => expect(edit).toHaveBeenCalledTimes(1))
+    expect(requests[0].ops).toEqual([copyOp(2, 'hex-1', 1, 'hex-1')])
+  })
+
+  it('Fill ↓ over rig cells pastes the top one down, with the family segment as its mask: one request', async () => {
+    timelineFiltersStore.set({ ...timelineFiltersStore.getSnapshot(), family: 'INTENSITY' })
+    mount()
+    fireEvent.click(cell(101, HEX_1))
+    fireEvent.click(cell(104, HEX_1), { shiftKey: true, detail: 1 })
+    fireEvent.keyDown(window, { key: 'd', metaKey: true })
+    await waitFor(() => expect(edit).toHaveBeenCalledTimes(1))
+    expect(requests[0].ops).toEqual([
+      copyOp(1, 'hex-1', 2, 'hex-1', ['INTENSITY']),
+      copyOp(1, 'hex-1', 3, 'hex-1', ['INTENSITY']),
+      copyOp(1, 'hex-1', 4, 'hex-1', ['INTENSITY']),
+    ])
+  })
+
+  it('locked, a copy still copies, a paste asks to unlock, and no cell has a handle', () => {
+    const onRequestUnlock = vi.fn()
+    mount({ locked: true, onRequestUnlock })
+    fireEvent.click(cell(101, HEX_1))
+    fireEvent.keyDown(window, { key: 'c', metaKey: true })
+    expect(localStorage.getItem('timeline.clipboard')).not.toBeNull()
+    fireEvent.click(cell(104, HEX_2))
+    fireEvent.keyDown(window, { key: 'v', metaKey: true })
+    expect(screen.getByRole('alertdialog')).toBeTruthy()
+    expect(cell(101, HEX_1).querySelector('[data-timeline-handle]')).toBeNull()
+    expect(edit).not.toHaveBeenCalled()
+    expect(check).not.toHaveBeenCalled()
+  })
 })

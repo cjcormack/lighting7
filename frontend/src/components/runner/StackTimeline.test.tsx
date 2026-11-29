@@ -27,6 +27,7 @@ vi.mock('@/store/cueStacks', () => ({
   useCueStackTimelineQuery: () => ({ data: TIMELINE }),
   useCueStackMoveInDarkQuery: () => ({ data: DARK_PLAN }),
   useEditCueStackTimelineMutation: () => [edit, { isLoading: false }],
+  useCheckCueStackTimelineEditMutation: () => [() => ({ unwrap: () => new Promise(() => {}) })],
   useCueStackTimelineRigQuery: () => ({ data: RIG }),
   useCueStackRigColumnsQuery: () => ({ data: RIG_COLUMNS }),
   useSetCueStackRigColumnsMutation: () => [setRig],

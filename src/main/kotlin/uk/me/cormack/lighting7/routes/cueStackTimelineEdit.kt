@@ -22,16 +22,20 @@ import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import uk.me.cormack.lighting7.fixture.CommandIndex
 import uk.me.cormack.lighting7.fixture.TriggerIndex
+import uk.me.cormack.lighting7.fx.AttributeFamily
 import uk.me.cormack.lighting7.fx.FxRegistry
 import uk.me.cormack.lighting7.fx.FxSpecCoercion
+import uk.me.cormack.lighting7.fx.HeadIntensity
 import uk.me.cormack.lighting7.fx.LayerPress
 import uk.me.cormack.lighting7.fx.LayerPressRules
 import uk.me.cormack.lighting7.fx.PaletteReferences
 import uk.me.cormack.lighting7.fx.PaletteSnapshot
 import uk.me.cormack.lighting7.fx.TargetCoverage
+import uk.me.cormack.lighting7.fx.buildCueApplyData
 import uk.me.cormack.lighting7.fx.parseFamilies
 import uk.me.cormack.lighting7.fx.toAttributeMask
 import uk.me.cormack.lighting7.models.*
+import uk.me.cormack.lighting7.show.Fixtures
 import uk.me.cormack.lighting7.state.State
 import java.util.UUID
 
@@ -63,6 +67,10 @@ import java.util.UUID
  * - `scenerySet` / `sceneryClear` write one element's change, checked as every scenery list is.
  * - `restore` is Undo (P5): a cue's layers, effects, scenery and own rows put back exactly as an answer's
  *   `before` holds them, uuids and run keys included.
+ * - `stateCopy` makes what one cue lands a fixture or group in the state of a target of the same type
+ *   in a cue of this stack, with the fewest own rows (timeline-rig plan §3.3,
+ *   [StateCopyPlanner]), and copies the FX on exactly that target. Its source cue may be any cue of
+ *   the project (P5); each answers a `states` entry for its toast.
  *
  * The answer names the cues that changed, what each press released, each changed cue as the batch
  * found it (`before`, what Undo sends back) and the held cues it marked edited. `dryRun` runs the
@@ -154,6 +162,8 @@ internal fun editTimeline(state: State, project: DaoProject, stackId: Int, reque
             project, stack, rules, coverage, isHeld = holds::isHeld, registry = state.show.fxRegistry,
             references = CueReferencePress.of(state, rules, coverage),
             valuePalette = { uuid -> state.show.paletteRegistry.snapshot(uuid)?.takeIf { it.effect == null } },
+            planner = StateCopyPlanner(fixtures, intensity = { HeadIntensity.classify(fixtures) }) { data -> rigCueCook(state, data.cueId, data) },
+            fixtures = fixtures,
         )
         request.ops.forEachIndexed { index, raw -> batch.run(index, raw) }
         val outcome = if (batch.problems.isNotEmpty()) TimelineEditOutcome.Invalid(batch.problems) else TimelineEditOutcome.Edited(batch.answer())
@@ -172,8 +182,11 @@ private class TimelineBatch(
     private val registry: FxRegistry,
     private val references: CueReferencePress,
     private val valuePalette: (UUID) -> PaletteSnapshot?,
+    private val planner: StateCopyPlanner,
+    private val fixtures: Fixtures,
 ) {
     val problems = mutableListOf<TimelineEditProblem>()
+    private val copied = mutableListOf<TimelineStateDto>()
 
     /** The stack's cue entries in list order, markers left out, as entry id and cue id: the rows a column runs down. */
     private val places: List<Pair<Int, Int>> = entriesOf(stack).mapNotNull { entry -> entry.cueId?.let { entry.id.value to it } }
@@ -225,6 +238,7 @@ private class TimelineBatch(
                 "scenerySet" -> scenerySet(index, OP_JSON.decodeFromJsonElement(ScenerySetOp.serializer(), body), problem)
                 "sceneryClear" -> sceneryClear(index, OP_JSON.decodeFromJsonElement(SceneryClearOp.serializer(), body), problem)
                 "restore" -> restore(index, OP_JSON.decodeFromJsonElement(RestoreOp.serializer(), body), problem)
+                "stateCopy" -> stateCopy(index, OP_JSON.decodeFromJsonElement(StateCopyOp.serializer(), body), problem)
                 null -> problem("op is required")
                 else -> problem("unknown op '$kind' — expected one of ${OP_KINDS.joinToString()}")
             }
@@ -244,6 +258,7 @@ private class TimelineBatch(
             released = released.filter { it.cueId in changed },
             before = changed.values.toList(),
             edited = edited.keys.toList(),
+            states = copied.toList(),
         )
     }
 
@@ -504,6 +519,119 @@ private class TimelineBatch(
         writeScenery(cue, index, items, uuids, problem)
     }
 
+    // ── A state copy ──────────────────────────────────────────────────────────────────────────────
+
+    /**
+     * §3.3: the destination's own rows for the families named replaced by [StateCopyPlanner]'s, then
+     * its FX on exactly the target replaced by the source's. Copying a cell onto itself writes nothing.
+     */
+    private fun stateCopy(index: Int, op: StateCopyOp, problem: (String) -> Unit) {
+        val families = try {
+            parseFamilies(op.families)
+        } catch (e: IllegalArgumentException) {
+            return problem("families: ${e.message}")
+        }
+        val fromTarget = TargetRef.ofOrNull(op.from.target.type, op.from.target.key)
+        val toTarget = TargetRef.ofOrNull(op.to.target.type, op.to.target.key)
+        if (fromTarget == null) problem("from.target must be a fixture or a group, not '${op.from.target.type}'")
+        if (toTarget == null) problem("to.target must be a fixture or a group, not '${op.to.target.type}'")
+        val dest = cueOf(op.to.cueId, problem)
+        val source = projectCueOf(op.from.cueId, problem)
+        if (fromTarget == null || toTarget == null || dest == null || source == null) return
+        val map = when (val mapping = copyMapOf(fixtures, fromTarget, toTarget)) {
+            is CopyMapping.Refused -> return problem(mapping.message)
+            is CopyMapping.Mapped -> mapping.map
+        }
+        if (source.id == dest.id && fromTarget == toTarget) {
+            copied += TimelineStateDto(index, written = 0, removed = 0)
+            return
+        }
+        val plan = planner.plan(map, families, buildCueApplyData(source, null), buildCueApplyData(dest, null))
+        if (plan.rows != rowsOf(dest)) {
+            touch(dest)
+            writeCueChildren(dest, attributeAssignments = plan.rows, registry = registry)
+        }
+        val fx = copyFx(source, dest, map, families, problem) ?: return
+        copied += TimelineStateDto(
+            op = index,
+            written = plan.written + fx.first,
+            removed = plan.removed + fx.second,
+            kept = plan.kept,
+            notCopied = plan.notCopied,
+        )
+    }
+
+    /**
+     * D12: [dest]'s FX on exactly [map]'s target made [source]'s on exactly its. A copy onto the same
+     * target joins the source's run, as `fxOn` does; onto another it takes a fresh key, since two FX of
+     * one cue may not share one, unless an effect with the same settings is already there, whose key it keeps.
+     * An effect already there with the same settings and key is left.
+     * Answers the effects written and removed, or null after naming a problem.
+     */
+    private fun copyFx(source: DaoCue, dest: DaoCue, map: CopyMap, families: Set<AttributeFamily>?, problem: (String) -> Unit): Pair<Int, Int>? {
+        fun exactOn(cue: DaoCue, target: TargetRef) = cue.adHocFxInOrder().filter { row ->
+            FxTargetsRef.ofOrNull(row.targetType, row.targetKey) == FxTargetsRef.Single(target) &&
+                (families == null || planner.fxFamilyOf(row.toDto()) in families)
+        }
+        val from = exactOn(source, map.from)
+        val stale = exactOn(dest, map.to).toMutableList()
+        val sameTarget = map.from == map.to
+        var written = 0
+        var removed = 0
+        var top = (dest.adHocFxInOrder().maxOfOrNull { it.sortOrder } ?: -1) + 1
+        for (row in from) {
+            val copy = row.toDto().copy(uuid = null, runUuid = null, targetType = map.to.discriminator, targetKey = map.to.key).canonicalTarget()
+            validateCueChildren(listOf(copy), emptyList(), emptyList(), registry)?.let { message ->
+                problem(message)
+                return null
+            }
+            val ref = listOf(TriggerIndex.RowRef(copy.targetType, copy.targetKey, copy.attribute, "from"))
+            if (TriggerIndex.mayRefuse(copy.attribute)) TriggerIndex.of(project).check(ref)
+            if (CommandIndex.mayRefuse(copy.attribute)) CommandIndex.of(project).check(ref)
+            val match = stale.firstOrNull { it.fxKey == copy.fxKey }
+            val sameSettings = match != null && match.toDto().copy(uuid = null, runUuid = null, sortOrder = 0) == copy.copy(sortOrder = 0)
+            val key = when {
+                !sameTarget && sameSettings && match.runUuid != null -> match.runUuid!!
+                !sameTarget -> UUID.randomUUID()
+                row.runUuid != null -> row.runUuid!!
+                source.id.value !in cueIds -> UUID.randomUUID()
+                else -> UUID.randomUUID().also { key ->
+                    touch(source)
+                    row.runUuid = key
+                }
+            }
+            if (match != null) {
+                stale.remove(match)
+                if (sameSettings && match.runUuid == key) continue
+                touch(dest)
+                match.take(copy.copy(sortOrder = match.sortOrder))
+                match.runUuid = key
+            } else {
+                touch(dest)
+                DaoCueAdHocFxEntity.new {
+                    this.cue = dest
+                    targetType = copy.targetType
+                    targetKey = copy.targetKey
+                    take(copy.copy(sortOrder = top++))
+                    runUuid = key
+                }
+            }
+            written++
+        }
+        for (row in stale) {
+            touch(dest)
+            row.delete()
+            removed++
+        }
+        return written to removed
+    }
+
+    /** A cue of this project, in this stack or not: what a copy's source may be (P5). */
+    private fun projectCueOf(cueId: Int, problem: (String) -> Unit): DaoCue? {
+        val cue = DaoCue.findById(cueId) ?: return null.also { problem("source cue $cueId has gone") }
+        return cue.takeIf { it.project.id == project.id } ?: null.also { problem("source cue $cueId is not a cue of this project") }
+    }
+
     // ── The press ─────────────────────────────────────────────────────────────────────────────────
 
     /**
@@ -738,7 +866,7 @@ private class TimelineBatch(
         val RESTORED_SCENERY_KEYS = setOf("elementUuid", "state", "transitionMs")
         val OP_KINDS = listOf(
             "layerOn", "layerOff", "layerSettings", "replace", "fxOn", "fxOff", "breakRun", "joinRun",
-            "scenerySet", "sceneryClear", "restore",
+            "scenerySet", "sceneryClear", "restore", "stateCopy",
         )
         val LAYER_FIELDS = listOf(
             "enabled", "amount", "blendMode", "attributeMask", "stomp",
@@ -852,6 +980,8 @@ internal data class TimelineEditResponse(
     val before: List<TimelineCueSnapshotDto>,
     /** The held cues whose stage content changed: marked edited since GO. */
     val edited: List<Int>,
+    /** Each `stateCopy`'s outcome, in op order. */
+    val states: List<TimelineStateDto> = emptyList(),
 )
 
 @Serializable

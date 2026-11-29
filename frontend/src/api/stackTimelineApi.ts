@@ -119,6 +119,12 @@ export interface TimelineCueSnapshot {
   attributeAssignments?: Record<string, unknown>[]
 }
 
+/** A rig cell as a state copy names it: a cue, and the fixture, head or group (lighting7 timeline-rig plan §3.3). */
+export interface TimelineStateRef {
+  cueId: number
+  target: CueTarget
+}
+
 /**
  * One op of `POST …/cue-stacks/{sid}/timeline/edit` (lighting7 stack-timeline plan §3.6). A batch
  * runs in one transaction, each op over the state the one before left; nothing reaches the stage.
@@ -135,6 +141,32 @@ export type TimelineEditOp =
   | { op: 'scenerySet'; cueId: number; elementUuid: string; state: SceneryState; transitionMs?: number | null }
   | { op: 'sceneryClear'; cueId: number; elementUuid: string }
   | ({ op: 'restore' } & TimelineCueSnapshot)
+  /**
+   * The state [from] lands made [to]'s with the fewest own rows, onto the same fixture type, and the
+   * FX on exactly the target with it (timeline-rig plan §3.3). [from]'s cue may be any cue of the
+   * project; [families] narrows it, all by default.
+   */
+  | { op: 'stateCopy'; from: TimelineStateRef; to: TimelineStateRef; families?: string[] | null }
+
+/** What one `stateCopy` did, for its toast. */
+export interface TimelineStateOutcome {
+  /** The op's index in the batch. */
+  op: number
+  /** Own rows and FX written, and removed. */
+  written: number
+  removed: number
+  /** A family the source sets nothing for that still arrives here, and from where. */
+  kept: { family: TimelineRigFamilyName; source: { kind: string; name?: string | null } }[]
+  /** An FX reaching the source through a group, a selection or a Look: not copied (D12). */
+  notCopied: { fxType: string; attribute?: string | null; over: string; via?: string | null }[]
+}
+
+/** A refused batch: every problem, by its op's index. */
+export interface TimelineEditRefusal {
+  error: string
+  code: string
+  problems: { op: number; message: string }[]
+}
 
 export interface TimelineEditResponse {
   /** The cues the batch changed. */
@@ -145,6 +177,8 @@ export interface TimelineEditResponse {
   before: TimelineCueSnapshot[]
   /** The live cues marked edited since GO. */
   edited: number[]
+  /** Each `stateCopy`'s outcome, by its op's index. */
+  states?: TimelineStateOutcome[]
 }
 
 /**
