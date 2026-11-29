@@ -236,6 +236,7 @@ internal object FxSpawner {
             fxSpec.fxType,
             fxSpec.parameters,
             fxTarget.attribute,
+            fixtures = state.show.fixtures,
         )
         val timing = FxTiming(fxSpec.cycle)
 

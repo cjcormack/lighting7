@@ -73,7 +73,7 @@ class FxSamplerParityTest {
     private var palettes = PaletteRegistry { null }
 
     private fun fresh(instance: FxInstance): Fx =
-        registry.createFxWithPalettes(palettes, instance.fxTypeId, instance.effect.parameters)
+        registry.createFxWithPalettes(palettes, instance.fxTypeId, instance.effect.parameters, fixtures = null)
 
     private fun fx(
         id: String,
@@ -83,7 +83,7 @@ class FxSamplerParityTest {
         params: Map<String, String> = emptyMap(),
         configure: FxInstance.() -> Unit = {},
     ): FxInstance {
-        val effect = registry.createFxWithPalettes(palettes, id, params)
+        val effect = registry.createFxWithPalettes(palettes, id, params, fixtures = null)
         return FxInstance(effect, target, FxTiming(cycle = division), blend).apply {
             timingSource = registry.getRegistration(id)!!.timingSource
             configure()

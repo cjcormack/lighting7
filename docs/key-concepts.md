@@ -239,7 +239,7 @@ once it had drifted a file behind the resources and nothing but tests constructe
   two ends; its presets *Sweep*, *Pan Sweep*, *Tilt Sweep*)
 - **Beam**: Wave on `zoom`, `iris`, `frost` or `focus`, which the picker offers as its presets *Zoom
   Wave*, *Iris Pulse*, *Frost Pulse* and *Focus Pull* (D4), only on a head that has the attribute
-- **Steps**: PaletteSteps (through generic value palettes of one family, filed under that family)
+- **Steps**: PaletteSteps (through value palettes of one family, generic or per fixture, filed under that family)
   and SlotSteps (a setting's option names, `beam`; `between` Cut or Split, a colour wheel holding the split of two neighbouring slots), one family in the library (`family: steps`) — `FxOutput.Steps`, which the **target**
   resolves per head, so each head lands on its own value for each step (effects plan D8;
   `docs/fx-engineering.md` §"Step FX")

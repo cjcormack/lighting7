@@ -192,8 +192,8 @@ class TypedParams(
 
     /**
      * Palette Steps' list (effects plan §3.6): a comma-separated list of `pal:{uuid}` references to
-     * generic value palettes, each read off the palette as its rows' intents and resolved per head by
-     * the target. Cached against the colour source's version, as a colour list is, so retuning a
+     * value palettes, each read off the palette as its rows' intents and resolved per head by the
+     * target. Cached against the colour source's version, as a colour list is, so retuning a
      * palette moves the running steps without rebuilding the effect.
      *
      * The palettes are read through the colour source when it is a [PaletteSource] — the one every
@@ -208,7 +208,7 @@ class TypedParams(
             if (source == null || value.isBlank()) {
                 StepList.EMPTY
             } else {
-                PaletteStepList(source.paletteStepsOf(value))
+                PaletteStepList(source.paletteStepsOf(value), source.fixtures)
             }
         }
     }

@@ -70,15 +70,16 @@ describe('step effects (effects plan §3.6, §4.4)', () => {
     ])
   })
 
-  it('offers palettes a step list may name: generic, a value, of the family and naming the property', () => {
+  it('offers palettes a step list may name: a value, per head or generic, of the family and naming the property', () => {
     const templates = [
       palette('Wide', 'BEAM', [['zoom', 'pct:90'], ['frost', 'pct:20']]),
       palette('Tight', 'BEAM', [['zoom', 'pct:10']]),
       palette('Soft', 'BEAM', [['frost', 'pct:80']]),
       palette('Aimed', 'BEAM', [['zoom', 'pct:50']], { isGeneric: false }),
       palette('Breathe', 'BEAM', [], { kind: 'fx' }),
+      palette('Emptied', 'BEAM', []),
     ]
-    expect(stepPalettesFor(templates, 'BEAM', 'zoom').map((t) => t.name)).toEqual(['Wide', 'Tight'])
+    expect(stepPalettesFor(templates, 'BEAM', 'zoom').map((t) => t.name)).toEqual(['Wide', 'Tight', 'Aimed'])
     expect(stepPalettesFor(templates, 'BEAM', 'frost').map((t) => t.name)).toEqual(['Wide', 'Soft'])
   })
 
@@ -133,6 +134,15 @@ describe('step effects (effects plan §3.6, §4.4)', () => {
     ])
     expect(paletteStepsOffers(templates, has, 'iris').find((o) => o.family === 'BEAM')?.attribute).toBe('iris')
     expect(paletteStepsOffers(templates, (n) => n === 'dimmer')).toEqual([])
+  })
+
+  it('starts an offer on generic palettes only, though the list may step a per-head one', () => {
+    const templates = [
+      palette('Half', 'INTENSITY', [['dimmer', 'pct:50']]),
+      palette('Lit', 'INTENSITY', [['dimmer', 'pct:80']], { isGeneric: false }),
+    ]
+    expect(paletteStepsOffers(templates, () => true)).toEqual([])
+    expect(stepPalettesFor(templates, 'INTENSITY', 'dimmer').map((t) => t.name)).toEqual(['Half', 'Lit'])
   })
 
   it('spells a step list as its entries, comma-separated, empty entries dropped', () => {

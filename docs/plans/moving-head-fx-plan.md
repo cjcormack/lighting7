@@ -206,9 +206,9 @@ PR before an earlier one.
 | 1 | The MCP FX fixes | merged | `claude/sharp-turing-53xue6` | [#464](https://github.com/cjcormack/lighting7/pull/464) | `081b2d4` |
 | 2 | Fine position in the FX engine | merged | `claude/sharp-heisenberg-4ykklg` | [#466](https://github.com/cjcormack/lighting7/pull/466) | `7c06a2f` |
 | 3 | Fine stored positions and the aim solution | merged | `claude/adoring-albattani-na3wjm` | [#469](https://github.com/cjcormack/lighting7/pull/469) | `bf33e97` |
-| 4 | The head in an FX, aiming, and Stage Path | in review | `claude/cool-cori-az4zdg` | [#471](https://github.com/cjcormack/lighting7/pull/471) | `40af9da` |
-| 5 | Where an FX starts | in review | `claude/lucid-ride-19k7bt` | | |
-| 6 | Per-fixture palettes in Palette Steps | planned | | | |
+| 4 | The head in an FX, aiming, and Stage Path | merged | `claude/cool-cori-az4zdg` | [#471](https://github.com/cjcormack/lighting7/pull/471) | `40af9da` |
+| 5 | Where an FX starts | in review | `claude/lucid-ride-19k7bt` | [#473](https://github.com/cjcormack/lighting7/pull/473) | `32639c9` |
+| 6 | Per-fixture palettes in Palette Steps | in review | `claude/moving-head-fx-mluwt2` | | |
 | 7 | Reading a cue, and busk pads over MCP | planned | | | |
 | 8 | Speed channels, travel in the preview, and render_view | planned | | | |
 
@@ -427,6 +427,24 @@ the next; whoever merges the last fills its own.
 - **Docs:** `docs/fx-engineering.md` §"Step FX".
 - **Checks:** `./gradlew compileTestKotlin`, then `./gradlew test --tests` for `fx.*`, `routes.*`,
   `mcp.*`; `npm run check:quick`.
+- **What the code said (session 6):** `PaletteReferences.resolveOn` answers one property at a time and
+  matches a row by where it resolves on the head, with the head's fitted media, so routing the steps
+  through it would have moved what every generic palette steps to today. The steps keep their own
+  resolution (`resolveStep`, `resolveColour`, `resolveWheelSlot`), with one change to what a generic
+  palette steps to: one whose colour set names an emitter a wheel head lacks now holds on that head
+  rather than snapping its hex, as a press of it does. They share the press's choice of rows
+  instead, through `PaletteReferences.choose`, which the press asks too: per property, a bound row that
+  reaches the head when one is for that property, else the deferred one, within either the first the
+  head supports, and a colour emitter refused where the head lacks one its set names (per property, not
+  the colour family as one set: a bound amber over a generic hex lands both, as two presses do).
+  `PaletteReferences.reaches` (`rowReaches` before) says which
+  bound rows reach it. That needs the rig, which the tick had no way to: `createFxWithPalettes` takes
+  `fixtures` at every call site, `PaletteSource` carries it, and a list with bound rows re-resolves when
+  the rig's `structureVersion` moves. Palette Steps is still offered and started on two generic
+  palettes only (`paletteStepsOffers`): started on a target, a bound palette would hold every head it
+  names no row for; the list's own picker offers both. A step's position is still coarse: it takes no
+  fine from a fractional `pos:`, as before this plan. §4's marker *Per head* is *Per fixture*, the
+  glossary's word and the one *Apply* already shows for the same palettes.
 
 ### Session 7 — Reading a cue, and busk pads over MCP
 

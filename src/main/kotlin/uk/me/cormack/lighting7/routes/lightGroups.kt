@@ -381,6 +381,7 @@ private fun applyGroupFx(
         request.fxType,
         request.parameters,
         request.attribute,
+        fixtures = state.show.fixtures,
     )
     val registration = state.show.fxRegistry.getRegistration(request.fxType)
     val kind = registration?.timingSource ?: TimingSource.BEAT

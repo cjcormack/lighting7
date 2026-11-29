@@ -1,6 +1,7 @@
 package uk.me.cormack.lighting7.fx
 
 import org.slf4j.LoggerFactory
+import uk.me.cormack.lighting7.show.Fixtures
 import java.util.UUID
 
 /**
@@ -112,15 +113,20 @@ private val logger = LoggerFactory.getLogger("uk.me.cormack.lighting7.fx.Palette
  * ([PaletteSource.paletteStep]) — so the one argument every spawn site already threads through the
  * [FxFactory] reaches both, and the factory's shape, which scripts write against, is unchanged.
  */
-fun paletteColourSource(registry: PaletteRegistry): (String) -> ExtendedColour? = PaletteSource(registry)
+fun paletteColourSource(registry: PaletteRegistry, fixtures: Fixtures? = null): (String) -> ExtendedColour? =
+    PaletteSource(registry, fixtures)
 
 /**
  * What an effect's `pal:` parameters resolve through: one [PaletteRegistry], read from its cache.
  * Invoked as a function it is the colour source ([paletteColourSource]); [paletteStep] is the same
  * registry read for a step of Palette Steps (effects plan §3.6), which `TypedParams.paletteSteps`
- * reaches by asking whether its colour source is one of these.
+ * reaches by asking whether its colour source is one of these. [fixtures] is the rig a step's bound
+ * rows reach heads in ([PaletteStepList]).
  */
-class PaletteSource(private val registry: PaletteRegistry) : (String) -> ExtendedColour? {
+class PaletteSource(
+    private val registry: PaletteRegistry,
+    val fixtures: Fixtures? = null,
+) : (String) -> ExtendedColour? {
     override fun invoke(raw: String): ExtendedColour? {
         val uuid = parsePaletteColourRefUuid(raw)
         return when {
@@ -133,9 +139,9 @@ class PaletteSource(private val registry: PaletteRegistry) : (String) -> Extende
     }
 
     /**
-     * The palette a `pal:` step names, as the intents of its rows, or null — with a warn saying
-     * which way — when it cannot be a step: no such palette, an effect palette, a per-fixture one
-     * (it holds a value per head, not one for every head), or a row whose intent does not parse.
+     * The palette a `pal:` step names, as the intents of its rows, deferred and bound, or
+     * null — with a warn saying which way — when it cannot be a step: no such palette,
+     * an effect palette, one with no rows, or a row whose intent does not parse.
      */
     fun paletteStep(raw: String): PaletteStep? {
         val uuid = parsePaletteColourRefUuid(raw) ?: run {
@@ -146,21 +152,24 @@ class PaletteSource(private val registry: PaletteRegistry) : (String) -> Extende
             logger.warn("Palette Steps names no palette: {}", uuid)
             return null
         }
-        if (snapshot.effect != null || snapshot.rows.isEmpty() || snapshot.rows.any { !it.isDeferred }) {
+        if (snapshot.effect != null || snapshot.rows.isEmpty()) {
             logger.warn(
-                "Palette '{}' ({}) is not a generic value palette — Palette Steps steps through those only",
+                "Palette '{}' ({}) holds no values — Palette Steps steps through value palettes only",
                 snapshot.name, uuid,
             )
             return null
         }
-        val rows = snapshot.rows.map { row ->
+        val rows = ArrayList<Pair<String, PaletteIntent>>()
+        val bound = ArrayList<BoundPaletteRow>()
+        for (row in snapshot.rows) {
             val intent = parsePaletteIntent(row.value) ?: run {
                 logger.warn("Palette '{}' ({}) has an unreadable intent '{}'", snapshot.name, uuid, row.value)
                 return null
             }
-            row.attribute to intent
+            val target = row.target
+            if (target == null) rows += row.attribute to intent else bound += BoundPaletteRow(target, row.attribute, intent)
         }
-        return PaletteStep(uuid, snapshot.name, rows)
+        return PaletteStep(uuid, snapshot.name, rows, bound)
     }
 }
 
@@ -261,6 +270,8 @@ fun FxRegistry.createFxWithPalettes(
     parameters: Map<String, String> = emptyMap(),
     /** The attribute the FX drives, whose `attributeDefaults` fill what [parameters] leave out. */
     attribute: String? = null,
+    /** The rig a Palette Steps palette's bound rows reach heads in; null where there is none. */
+    fixtures: Fixtures?,
 ): Fx {
     val parameters = withAttributeDefaults(fxType, parameters, attribute)
     // The values `TypedParams` will actually read, resolved by its own rule: a supplied value
@@ -279,7 +290,7 @@ fun FxRegistry.createFxWithPalettes(
     return createFx(
         fxType,
         parameters,
-        resolveColourSource = paletteColourSource(templates),
+        resolveColourSource = paletteColourSource(templates, fixtures),
         // Scoped to this effect's own references, not the registry's global counter: an effect
         // naming no template never re-resolves, and one naming template A is not dropped by an
         // edit to B. See [PaletteRegistry.versionFor].

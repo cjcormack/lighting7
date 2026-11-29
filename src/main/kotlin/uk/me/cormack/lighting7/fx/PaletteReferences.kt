@@ -1,6 +1,7 @@
 package uk.me.cormack.lighting7.fx
 
 import uk.me.cormack.lighting7.fixture.GroupableFixture
+import uk.me.cormack.lighting7.fixture.media.FittedMedia
 import uk.me.cormack.lighting7.fixture.group.FixtureElement
 import uk.me.cormack.lighting7.fixture.group.MultiElementFixture
 import uk.me.cormack.lighting7.models.TargetRef
@@ -145,30 +146,15 @@ class PaletteReferences(
             if (snapshot.effect != null) return unresolved("'${snapshot.name}' is an FX palette")
             val media = PaletteFanOut.mediaOf(head, fixtures::fittedMediaFor)
 
-            data class Candidate(val row: PaletteRowEntry, val intent: PaletteIntent, val resolution: PaletteResolver.Resolution)
+            fun parsed(rows: List<PaletteRowEntry>) = rows.mapNotNull { row -> parsePaletteIntent(row.value)?.let { row.attribute to it } }
 
-            fun candidates(rows: List<PaletteRowEntry>): List<Candidate> = rows.mapNotNull { row ->
-                val intent = parsePaletteIntent(row.value) ?: return@mapNotNull null
-                Candidate(row, intent, PaletteResolver.resolve(head, row.attribute, intent, media))
-            }
-
-            fun matching(found: List<Candidate>): Candidate? =
-                found.firstOrNull { it.resolution.isSupported && canonicalAttributeName(it.resolution.attribute) == canonical }
-                    ?: found.firstOrNull { canonicalAttributeName(it.row.attribute) == canonical }
-
-            val bound = snapshot.rows.filter { it.target != null && rowReaches(fixtures, it, head) }
-            val generic = snapshot.rows.filter { it.target == null }
-            val boundMatch = matching(candidates(bound))
-            val chosen = boundMatch ?: matching(candidates(generic))
+            val bound = parsed(snapshot.rows.filter { row -> row.target?.let { reaches(fixtures, it, row.attribute, head) } == true })
+            val generic = parsed(snapshot.rows.filter { it.target == null })
+            val chosen = choose(head, canonical, bound, generic, media)
                 ?: return unresolved("'${snapshot.name}' has no row for ${head.targetKey}")
 
-            if (PaletteAttribute.ofOrNull(chosen.row.attribute)?.family == AttributeFamily.COLOUR) {
-                val set = if (boundMatch != null) bound else generic
-                val colourRows = set.mapNotNull { row ->
-                    if (PaletteAttribute.ofOrNull(row.attribute)?.family != AttributeFamily.COLOUR) return@mapNotNull null
-                    parsePaletteIntent(row.value)?.let { row.attribute to it }
-                }
-                when (val requirement = PaletteResolver.unmetColourRequirement(head, colourRows, media)) {
+            if (PaletteAttribute.ofOrNull(chosen.attribute)?.family == AttributeFamily.COLOUR) {
+                when (val requirement = PaletteResolver.unmetColourRequirement(head, chosen.set, media)) {
                     is PaletteResolver.ColourRequirement.NotACandidate ->
                         return unresolved("${head.targetKey} cannot take '${snapshot.name}' (${requirement.reason})")
                     is PaletteResolver.ColourRequirement.Unmet ->
@@ -181,14 +167,39 @@ class PaletteReferences(
             return Resolved(value, canonicalAttributeName(chosen.resolution.attribute), fine = chosen.resolution.fine)
         }
 
-        /** Whether a per-fixture row lands on [head]: its own, its group's, or its parent's fanned onto it. */
-        private fun rowReaches(fixtures: Fixtures, row: PaletteRowEntry, head: GroupableFixture): Boolean =
-            when (val target = row.target) {
-                null -> false
+        /**
+         * The row a press of a palette lands on [head] for [canonical], and the set it was chosen from:
+         * the [bound] rows that reach the head when one of them is for that property, else the
+         * [generic] ones; within the set, the first row whose resolution the head supports, else the
+         * first for the property. Palette Steps chooses its rows through it, so a step and a press agree.
+         */
+        internal fun choose(
+            head: GroupableFixture,
+            canonical: String,
+            bound: List<Pair<String, PaletteIntent>>,
+            generic: List<Pair<String, PaletteIntent>>,
+            media: FittedMedia?,
+        ): PressChoice? {
+            fun matching(set: List<Pair<String, PaletteIntent>>): PressChoice? {
+                val found = set.map { (attribute, intent) ->
+                    PressChoice(attribute, intent, PaletteResolver.resolve(head, attribute, intent, media), set)
+                }
+                return found.firstOrNull { it.resolution.isSupported && canonicalAttributeName(it.resolution.attribute) == canonical }
+                    ?: found.firstOrNull { canonicalAttributeName(it.attribute) == canonical }
+            }
+            return matching(bound) ?: matching(generic)
+        }
+
+        /**
+         * Whether a per-fixture row on [target] for [attribute] lands on [head]: its own, its group's, or
+         * its parent's fanned onto it. Palette Steps asks it too, so a step lands where a press would.
+         */
+        internal fun reaches(fixtures: Fixtures, target: TargetRef, attribute: String, head: GroupableFixture): Boolean =
+            when (target) {
                 is TargetRef.Fixture -> target.key == head.targetKey || run {
                     val parent = (head as? FixtureElement<*>)?.parentFixture ?: return@run false
                     parent.key == target.key &&
-                        PaletteFanOut.headsFor(parent, row.attribute, fixtures::fittedMediaFor).any { it.targetKey == head.targetKey }
+                        PaletteFanOut.headsFor(parent, attribute, fixtures::fittedMediaFor).any { it.targetKey == head.targetKey }
                 }
                 is TargetRef.Group -> runCatching { fixtures.untypedGroup(target.key).fixtures }.getOrNull()
                     .orEmpty().any { it.targetKey == head.targetKey }
@@ -200,6 +211,14 @@ class PaletteReferences(
         }
     }
 }
+
+/** A row [PaletteReferences.choose] chose, its resolution on the head, and the [set] it came from. */
+internal class PressChoice(
+    val attribute: String,
+    val intent: PaletteIntent,
+    val resolution: PaletteResolver.Resolution,
+    val set: List<Pair<String, PaletteIntent>>,
+)
 
 /**
  * A stored or programmer value naming something a reference cannot (palette-references plan D1): an
