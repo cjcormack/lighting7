@@ -309,6 +309,9 @@ class Fixtures(val mockOutput: Boolean = false) {
         checkNotNull(fixtureRegister[key]) { "Fixture '$key' not found" }
     }
 
+    /** The fixture keyed [key], or null where none is patched. */
+    fun fixtureOrNull(key: String): Fixture? = registerLock.read { fixtureRegister[key] }
+
     /**
      * Look up a fixture or fixture element by key.
      *

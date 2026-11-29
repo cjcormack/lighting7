@@ -20,6 +20,8 @@ colour/ColourFade.fx.kts
 
 # Position effects — Path draws every movement (fx-settings plan D2)
 position/Path.fx.kts
+# Stage Path aims every head at points on the stage (moving-head FX plan D12)
+position/StagePath.fx.kts
 
 # Step effects (effects plan §3.6)
 steps/PaletteSteps.fx.kts

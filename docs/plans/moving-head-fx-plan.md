@@ -110,7 +110,7 @@ What the code says, read at `57f25f0`. `F/` is `frontend/src`, `K/` is
 | D7 | **Path moves in exact steps.** Its parameters stay `ubyte` (stored shows unchanged) and its maths runs in doubles to `Position.exact`, so a slow Path no longer steps. |
 | D8 | **Stored positions carry fine their existing ways.** A Look's and a cue's fine is the `panFine`/`tiltFine` rows aim already records; a crossfade lerps a head's `position` and its fine rows as one 16-bit value per axis. A palette's `pos:` takes a fraction of a step to three decimal places (`pos:12.25,-3.5`; 0.001 is finer than a fine step's 1/256), rounded to the nearest fine step on resolve; `PaletteResolver` writes the fraction to fine where the head has it. An older desk parses a decimal `pos:` and rounds it (P1). The client's palette editor keeps the fraction it did not change. |
 | D9 | **`aim_fixtures` chooses a solution on request.** It takes `near`: `"zero"` (today's, the default), `"current"` (the head's pan/tilt now), or `{panDeg, tiltDeg}`; and `tiltSide`: `positive`, `negative` or `either` (default), filtering before `near`. dryRun lists every reachable solution per head, `{panDeg, tiltDeg, position, panFine, tiltFine, chosen}`, degrees to 0.01. An aim writes exact fine, and `saveAsPalette` saves decimal `pos:`. `POST /programmer/aim` takes the same two fields; the client sends neither. |
-| D10 | **An FX knows its head.** `FxContext` gains `head: FxHead?`: `fixtureKey`, `elementKey` (null for a whole unit), and `aimAt`. Null only in the compile-time dummy. Under `processWholeUnits` it is the unit's. The guide says to key per-head tables by `fixtureKey`, not `memberIndex`. |
+| D10 | **An FX knows its head.** `FxContext` gains `head: FxHead?`: `fixtureKey`, `elementKey` (null for a whole unit), and `aimAt`. Null only in the compile-time dummy. Under `processWholeUnits` it is the unit's. The guide says to key per-head tables by `FxHead.key` (`elementKey ?: fixtureKey`), not `memberIndex`. |
 | D11 | **An FX can aim.** `context.head?.aimAt(x, y, z, near = null)` answers `FxAim(pan, tilt)` in D5's exact units, or null where the point is out of reach, from the head's rigging, mounting and travel through `aimAt`. With no `near` it takes the solution nearest this head's previous answer in this FX run, else the head's pan/tilt now, so a path never flips mid-way. The head's placement is captured when the target expands, in memory, and refreshed when the rig changes; the tick reads no database. |
 | D12 | **A built-in Stage Path.** `R/fx/position/StagePath.fx.kts`, family position: `points` (stage metres, `"x y z; x y z; …"`), `shape` `LINE` or `SPLINE` (Catmull-Rom through the points), `closed`, and Path's `curve` as the ease along the arc length. Each head aims at the same point through D11. A Stage Path whose points no head reaches paints nothing on that head and the preview says so. Its points are typed; drawing them on the stage is a follow-up (§8). |
 | D13 | **An FX has a start.** A stored FX gains `start`: `FREE` (today's, the default), `RESTART` (phase 0 at the press), `NEXT_BEAT` or `NEXT_BAR` (four beats). `RESTART` anchors the FX's clock at its spawn tick; the next-beat forms anchor at that master's next boundary and hold phase 0 until it. Runs count from the anchor. A wall-clock FX, which has no beat, runs `NEXT_BEAT` and `NEXT_BAR` as `RESTART`. Only a spawn anchors: an FX carried across a GO, re-prioritised on a press or swapped for a speed change keeps its place. `RESTART` does not glide to the grid. |
@@ -203,10 +203,10 @@ PR before an earlier one.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | The MCP FX fixes | in review | `claude/sharp-turing-53xue6` | [#464](https://github.com/cjcormack/lighting7/pull/464) | `081b2d4` |
-| 2 | Fine position in the FX engine | in review | `claude/sharp-heisenberg-4ykklg` | [#466](https://github.com/cjcormack/lighting7/pull/466) | `bc27013` |
-| 3 | Fine stored positions and the aim solution | in review | `claude/adoring-albattani-na3wjm` | | |
-| 4 | The head in an FX, aiming, and Stage Path | planned | | | |
+| 1 | The MCP FX fixes | merged | `claude/sharp-turing-53xue6` | [#464](https://github.com/cjcormack/lighting7/pull/464) | `081b2d4` |
+| 2 | Fine position in the FX engine | merged | `claude/sharp-heisenberg-4ykklg` | [#466](https://github.com/cjcormack/lighting7/pull/466) | `7c06a2f` |
+| 3 | Fine stored positions and the aim solution | merged | `claude/adoring-albattani-na3wjm` | [#469](https://github.com/cjcormack/lighting7/pull/469) | `bf33e97` |
+| 4 | The head in an FX, aiming, and Stage Path | in review | `claude/cool-cori-az4zdg` | | |
 | 5 | Where an FX starts | planned | | | |
 | 6 | Per-fixture palettes in Palette Steps | planned | | | |
 | 7 | Reading a cue, and busk pads over MCP | planned | | | |
@@ -350,15 +350,36 @@ the next; whoever merges the last fills its own.
   heads aiming against one without, and record it here.
 - **Stage Path (D12):** the script, its frontmatter and presets, the preview's note for a head that
   cannot reach a point.
-- **The guide:** `ai/FxScriptGuide.kt` on `head`, `aimAt` and keying by `fixtureKey`, with a stateful
+- **The guide:** `ai/FxScriptGuide.kt` on `head`, `aimAt` and keying by `FxHead.key`, with a stateful
   example that aims; the rig briefing names Stage Path.
 - **Tests:** an FX's per-head table surviving a group reorder; `aimAt` matching `aim_fixtures` to the
   fine step; a 2 m S on a cloth 3 m away traced with no pan flip and no step over one fine unit per
   frame; a head re-hung mid-run aiming from its new place; Stage Path's preview.
 - **Docs:** `docs/fx-engineering.md` §"FxContext" and §"Position FX".
 - **Checks:** `./gradlew compileTestKotlin`, then `./gradlew test --tests` for `fx.*`, `show.*`,
-  `mcp.*`, `ai.*`; the full suite if the context change reaches `state` or `plugins`. No frontend
-  change.
+  `mcp.*`, `ai.*`; the full suite if the context change reaches `state` or `plugins`. One frontend
+  change: `OUT_OF_REACH` joins `FxPreviewNote`'s kinds and has words in `landsOn.ts`'s `noteWords`.
+- **Measured (session 4):** four Beam Rings on one `processBeatTick`, after 20,000 warm-up ticks: Path
+  16–22 µs a tick, Stage Path 27–30 µs on a two-point `LINE` and 42–44 µs on a four-point `SPLINE`.
+  Again once each head's `AimRig` was cached per structure version, timed over 20,000 ticks in a
+  shared cloud container: Path 19–21 µs, Stage Path 29–35 µs on the `LINE` and 40–47 µs on the
+  `SPLINE`, within that container's noise of the first measure.
+- **What the code said (session 4):** a placement is not held by the expansion, which holds keys only so a
+  paused FX pins no rig (`MemberSlot`): `show/RigPlacements.kt` holds every patch's in memory, read at
+  `Show.start` and on a worker on `fixturesChanged`, `patchListChanged` and `riggingListChanged` (a
+  rigging move bumps no structure version), and each aim looks its head's up there and its fixture up in
+  the register. A direct fixture FX took `FxContext.SINGLE`; it takes the plan's `single`, `SINGLE` with
+  the head. An element's head has no aim, as `aim_fixtures` refuses an element; a whole unit's is its
+  fixture's. "Paints nothing on that head" needed an output: `FxOutput.Hold`, which the engine skips and
+  the sampler draws as holding. The preview's note is `OUT_OF_REACH` among the wheel notes, on
+  `POST /fx/preview` only, since MCP `preview_fx` passes no notes until session 8 (D19); `noteWords`
+  words it. It marks a solve outside the travel only: a head that cannot be aimed at all holds with no
+  note. A stateful FX keys per head by `FxHead.key` (`elementKey ?: fixtureKey`), since one state map
+  serves every cell. A whole unit aims as its fixture, so one whose pan and tilt are on its elements
+  holds. A split-off copy's head is rebound to the engine it lands in, so a copy restored after a reload
+  aims through the new rig. `save_fx_script` names no targets, so the trial run's heads are the desk
+  selection's, repeated to four, else four with no placement. The axes `aim_fixtures` reads moved to
+  `fx/FxHead.kt`'s `AimRig`, which both use, and `AimPlacement` to `show/`.
 
 ### Session 5 — Where an FX starts
 

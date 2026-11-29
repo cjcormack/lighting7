@@ -391,6 +391,18 @@ FX that produce pan/tilt values for moving heads.
 | FX | Description | Parameters |
 |----|-------------|------------|
 | `Path` | A movement of one `shape`: Circle, Figure 8, Random about a centre, or a Line between two ends (§"Path, Colour Cycle and the renamed parameters") | `shape`; `panCentre`, `tiltCentre`, `panSize`, `tiltSize` (Circle, Figure 8, Random); `startPan`, `startTilt`, `endPan`, `endTilt`, `curve` (Line) |
+| `StagePath` | Every head's beam through the same stage points, each head aiming from where it hangs (moving-head FX plan D12) | `points`, `shape`, `closed`, `curve` |
+
+**Stage Path.** `points` is `"x y z; x y z; …"` in stage metres; `shape` is `LINE`, straight between
+them, or `SPLINE`, Catmull-Rom through them; `closed` joins the last back to the first; `curve` eases the
+phase along the path's length. `R/fx/position/StagePath.fx.kts` walks the points as a polyline, a `SPLINE`
+sampled sixteen times a span, and aims each head at the point the eased phase reaches through
+`context.head.aimAt` (§"FxContext"). A head that cannot reach it answers `FxOutput.Hold` there, so it
+holds what is underneath, and the preview notes `OUT_OF_REACH` on its row (§"The preview reads a
+wheel"); with no point parsed every head holds throughout. Presets *Stage Line*, *Stage S* and *Stage
+Circle*. A slow path on fine heads moves a fine step at a time and stays on one aim solution
+(`FxHeadAimTest` traces a 2 m S on a cloth 3 m off). Its points are typed; drawing them on the stage is
+`FU-FX-STAGE-PATH-EDITOR`.
 
 **Exact, with fine channels (moving-head-fx plan D5–D7).** `FxOutput.Position` holds each axis as a
 double in coarse-DMX units, 0.0 to 255.996, a fine step being 1/256 of a coarse one. `pan` and `tilt`
@@ -714,6 +726,12 @@ that wheel. The need is the type's `Travel.colourMs` times the share of the whee
 its continuous band for a move made through a split (a chase on Split, between two slots that split),
 else the indexed levels' distance of the channel's 255 steps, as the Stage view's travel reads it
 (`frontend/src/lib/travel.ts`).
+
+On any head, an FX output also carries `OUT_OF_REACH` where the FX aimed the head at a point it cannot
+reach (a solve in the window found the point outside the head's travel, read from the row's own
+`AimMemory`), and the samples there are holding. A head that cannot be aimed at all (unplaced, a fixed head,
+no degree range, a cell) holds with no note. `noteWords` (`landsOn.ts`) has its words; *Lands on* lists
+wheel rows only, so the editor shows it on a wheel head that also aims.
 
 The FX editor's *Lands on*, Split and *Start from the wheel* are in §"Previewing an FX" (§"Lands on
 and the wheel chase").
@@ -1654,8 +1672,45 @@ FX receive an `FxContext` alongside the phase, providing distribution metadata:
 | `hasDistributionSpread` | `Boolean` | Whether distribution produces different offsets (false for UNIFIED) |
 | `numDistinctSlots` | `Int` | Unique offset positions — equals `groupSize` for asymmetric, fewer for symmetric |
 | `trianglePhase` | `Boolean` | Whether the phase was triangle-remapped (PING_PONG) |
+| `head` | `FxHead?` | The head itself: `fixtureKey`, `elementKey` (null for a whole fixture), `key` (`elementKey ?: fixtureKey`) and `aimAt` |
 
 `basePhase(shiftedPhase)` recovers the un-shifted clock phase: `(phase + distributionOffset) % 1.0`.
+`FxContextSurfaceTest` pins the fields, so a change to them is a change to the FX API made on purpose.
+
+**The head (moving-head FX plan D10).** `head` is null only in the compile-time dummy
+(`FxContext.SINGLE`, which the compiler evaluates a script against). The engine builds it into each
+member's context when it builds the member's plan (`FxDistributionPlans.build`, through
+`FxEngine.headsFor`): a group member's or a fixture's is that fixture's; an element's, under per-fixture
+or flat, carries the element's key beside its fixture's; under `processWholeUnits` a fixture's elements
+share the fixture's head, as they share its output. A direct fixture FX, which used to take `SINGLE`,
+takes `FxDistributionPlans.single`, `SINGLE` with the head. `memberIndex` moves when a group is reordered
+and `key` does not, so a stateful FX keys its per-head table by `key`, the element's where there is one
+(`FxHeadAimTest`'s reorder case); one map serves every cell, so keying by `fixtureKey` would merge them. The sampler and `save_fx_script`'s trial run build heads too: the
+sampler's are the engine's; the trial run's are the desk selection's (repeated to four) or, with nothing
+selected, four heads with no placement.
+
+**Aiming from an FX (D11).** `head.aimAt(x, y, z, near = null)` answers `FxAim(pan, tilt)` in
+`FxOutput.Position.exact`'s units, or null where the point is out of reach or the head cannot be aimed
+(unplaced, a fixed head, no degree range, an element). A whole unit aims as its fixture, so a fixture
+whose pan and tilt are on its elements, not itself, does not aim under `WHOLE` and holds. It is `show/FixtureAim.kt`'s `aimAt` over the
+fixture's axes (`AimRig`, which `aim_fixtures` reads too) and its placement, split by `travelToDmx` with
+the head's fine sliders, so it lands the bytes `aim_fixtures` writes for the same point
+(`McpFxHeadAimTest`). With no `near` it takes the solution nearest this head's previous answer in this
+FX's run (`FxInstance.aimMemory`, keyed by the painted key), else nearest what the head's channels hold
+now, so a path never flips half a turn part way. Each head's `AimRig` is read through the engine's
+`AimRigs`, kept until `Fixtures.structureVersion` moves, as the engine's head cache is; an aimer holds no
+fixture, so a paused FX does not pin a replaced rig. A split-off copy's head is rebound to the engine and
+the instance it lands in (`SplitMember.boundTo`), so a copy restored after a reload aims through the new
+rig; heads compare by key, so `sameRun` does not see the rebinding. Placements come from `show/RigPlacements.kt`: every patch's,
+composed through its rigging, read once at `Show.start` and again on a worker whenever the register, the
+patch list or the riggings change (`fixturesChanged`, `patchListChanged`, `riggingListChanged`), so the
+tick reads memory and a re-hang reaches a running FX within the read. The sampler gives each row its own
+`AimMemory` (`FxContext.aimingFrom`), so a preview never moves the stage's. Four Beam Rings running Stage
+Path cost 27–47 µs a tick against 16–22 µs for Path (measured 2026-11-28 and again 2026-11-29,
+`processBeatTick`, a SPLINE of four points the top of that range).
+
+**`FxOutput.Hold`.** An FX answers it to paint nothing on a head at that moment: what is underneath shows,
+as for a step a head cannot take. `FxEngine.paint` skips it; the sampler draws it as holding.
 
 ### Step-Chase Windowing
 

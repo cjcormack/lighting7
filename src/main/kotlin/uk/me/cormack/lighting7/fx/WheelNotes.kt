@@ -26,6 +26,9 @@ internal sealed interface FxWheelNote {
 
     /** A step lasts [stepMs], shorter than the [needMs] the wheel takes for the chase's longest move. */
     data class TooFast(val needMs: Long, val stepMs: Long) : FxWheelNote
+
+    /** The FX aimed this head at a point it cannot reach ([FxHead.aimAt] answered null), so it holds there. */
+    data object OutOfReach : FxWheelNote
 }
 
 internal object WheelNotes {

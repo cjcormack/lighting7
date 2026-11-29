@@ -972,6 +972,9 @@ class FxInstance internal constructor(
     @Volatile
     internal var distributionPlans: FxDistributionPlans? = null
 
+    /** Each head's last [FxHead.aimAt] answer in this run, which the next aim stays nearest. */
+    internal val aimMemory = AimMemory()
+
     /**
      * The step count [dyn]'s spread counts in: the FX's own ([Fx.stepCount]) under
      * [SpreadUnit.STEP], else null, so a `CYCLE` FX never reads its parameters for it.

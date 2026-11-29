@@ -8,15 +8,16 @@ import uk.me.cormack.lighting7.fx.group.SpreadOrder
  * offset, and the [FxContext] handed to the effect for it.
  *
  * Every field of an [FxContext] on a member pass — `groupSize`, `memberIndex`,
- * `distributionOffset`, `hasDistributionSpread`, `numDistinctSlots`, `trianglePhase` — is a pure
- * function of the order and the member list, so the whole array can be built once and reused
+ * `distributionOffset`, `hasDistributionSpread`, `numDistinctSlots`, `trianglePhase`, `head` — is a
+ * pure function of the order and the member list, so the whole array can be built once and reused
  * for every tick that pass covers. Before this the tick loops built one synthetic
  * [DistributionMemberInfo] *and* one [FxContext] per member per tick, and asked
  * [SpreadOrder.calculateOffset] for an offset each time — which for
  * `SpreadOrder.RANDOM` shuffled a fresh permutation per member, making one tick O(N²).
  *
  * Immutable once built, and [FxContext] is a data class nothing mutates, so sharing one
- * instance across ticks and across the effects that resolve to the same plan is safe.
+ * instance across ticks is safe. A head answers [FxHead.aimAt] from its FX's [FxInstance.aimMemory],
+ * so a plan belongs to the instance it was built for.
  */
 internal class DistributionPlan private constructor(
     /** Phase offset per member, in the member list's own order. */
@@ -43,13 +44,15 @@ internal class DistributionPlan private constructor(
          * Plan for a real member list ([FxTargetExpansion.members]): the Order's offsets (§3.3 step
          * 1), shaped by [shape] (steps 2–5, [SpreadShaping]). At [SpreadShape.DEFAULT] the shaping is
          * not run at all, so an effect that names no shape keeps its offsets bit for bit (P6).
-         * [steps] is the FX's step count, which a [SpreadUnit.STEP] spread counts in.
+         * [steps] is the FX's step count, which a [SpreadUnit.STEP] spread counts in. [heads] is each
+         * member's [FxContext.head], in [members]' order.
          */
         fun of(
             order: SpreadOrder,
             members: List<DistributionMemberInfo>,
             shape: SpreadShape = SpreadShape.DEFAULT,
             steps: Int? = null,
+            heads: List<FxHead?>? = null,
         ): DistributionPlan {
             val size = members.size
             if (size == 0) return EMPTY
@@ -75,6 +78,7 @@ internal class DistributionPlan private constructor(
                         hasDistributionSpread = hasSpread,
                         numDistinctSlots = distinctSlots,
                         trianglePhase = trianglePhase,
+                        head = heads?.get(i),
                     )
                 },
                 distinctSlots,
@@ -130,9 +134,10 @@ internal class DistributionPlan private constructor(
             count: Int,
             shape: SpreadShape = SpreadShape.DEFAULT,
             steps: Int? = null,
+            heads: List<FxHead?>? = null,
         ): DistributionPlan {
             if (count == 0) return EMPTY
-            return of(order, elementSlots(count), shape, steps)
+            return of(order, elementSlots(count), shape, steps, heads)
         }
     }
 }
@@ -163,6 +168,8 @@ internal class FxDistributionPlans private constructor(
     val perFixture: List<DistributionPlan>,
     /** Over [FxTargetExpansion.whole]'s units, one offset per fixture. */
     val whole: DistributionPlan,
+    /** [FxTargetExpansion.Kind.DIRECT_FIXTURE]'s context: [FxContext.SINGLE] with the fixture's head. */
+    val single: FxContext = FxContext.SINGLE,
 ) {
     companion object {
         fun build(
@@ -170,11 +177,14 @@ internal class FxDistributionPlans private constructor(
             order: SpreadOrder,
             shape: SpreadShape = SpreadShape.DEFAULT,
             steps: Int? = null,
-        ): FxDistributionPlans =
-            when (expansion.kind) {
+            heads: FxHeadSource = FxHeadSource.NONE,
+        ): FxDistributionPlans {
+            fun headsOf(keys: List<String>) = keys.map { heads.headOf(it, whole = false) }
+            val wholeHeads = expansion.whole.map { unit -> unit.firstOrNull()?.let { heads.headOf(it, whole = true) } }
+            return when (expansion.kind) {
                 FxTargetExpansion.Kind.GROUP_MEMBERS -> FxDistributionPlans(
                     expansion, order, shape, steps,
-                    members = DistributionPlan.of(order, expansion.members, shape, steps),
+                    members = DistributionPlan.of(order, expansion.members, shape, steps, headsOf(expansion.members.map { it.key })),
                     flat = DistributionPlan.EMPTY,
                     perFixture = emptyList(),
                     whole = DistributionPlan.EMPTY,
@@ -183,25 +193,32 @@ internal class FxDistributionPlans private constructor(
                 FxTargetExpansion.Kind.FIXTURE_ELEMENTS -> FxDistributionPlans(
                     expansion, order, shape, steps,
                     members = DistributionPlan.EMPTY,
-                    flat = DistributionPlan.forElements(order, expansion.flat.size, shape, steps),
+                    flat = DistributionPlan.forElements(order, expansion.flat.size, shape, steps, headsOf(expansion.flat)),
                     perFixture = emptyList(),
-                    whole = DistributionPlan.forElements(order, expansion.whole.size, shape, steps),
+                    whole = DistributionPlan.forElements(order, expansion.whole.size, shape, steps, wholeHeads),
                 )
 
                 FxTargetExpansion.Kind.GROUP_ELEMENTS -> FxDistributionPlans(
                     expansion, order, shape, steps,
                     members = DistributionPlan.EMPTY,
-                    flat = DistributionPlan.forElements(order, expansion.flat.size, shape, steps),
+                    flat = DistributionPlan.forElements(order, expansion.flat.size, shape, steps, headsOf(expansion.flat)),
                     perFixture = expansion.perFixture.map {
-                        DistributionPlan.forElements(order, it.size, shape, steps)
+                        DistributionPlan.forElements(order, it.size, shape, steps, headsOf(it))
                     },
-                    whole = DistributionPlan.forElements(order, expansion.whole.size, shape, steps),
+                    whole = DistributionPlan.forElements(order, expansion.whole.size, shape, steps, wholeHeads),
                 )
 
-                // DIRECT_FIXTURE uses FxContext.SINGLE; NONE applies nothing.
-                FxTargetExpansion.Kind.DIRECT_FIXTURE,
-                FxTargetExpansion.Kind.NONE,
-                -> FxDistributionPlans(
+                FxTargetExpansion.Kind.DIRECT_FIXTURE -> FxDistributionPlans(
+                    expansion, order, shape, steps,
+                    members = DistributionPlan.EMPTY,
+                    flat = DistributionPlan.EMPTY,
+                    perFixture = emptyList(),
+                    whole = DistributionPlan.EMPTY,
+                    single = expansion.flat.firstOrNull()?.let { heads.headOf(it, whole = false) }
+                        ?.let { FxContext.SINGLE.copy(head = it) } ?: FxContext.SINGLE,
+                )
+
+                FxTargetExpansion.Kind.NONE -> FxDistributionPlans(
                     expansion, order, shape, steps,
                     members = DistributionPlan.EMPTY,
                     flat = DistributionPlan.EMPTY,
@@ -209,5 +226,18 @@ internal class FxDistributionPlans private constructor(
                     whole = DistributionPlan.EMPTY,
                 )
             }
+        }
+    }
+}
+
+/**
+ * The [FxHead] for a painted key: an element's when [whole] is false, else its fixture's, which an
+ * FX under [ElementMode.WHOLE] calculates once for every element.
+ */
+internal fun interface FxHeadSource {
+    fun headOf(key: String, whole: Boolean): FxHead?
+
+    companion object {
+        val NONE = FxHeadSource { _, _ -> null }
     }
 }

@@ -13,6 +13,7 @@ import uk.me.cormack.lighting7.fixture.Fixture
 import uk.me.cormack.lighting7.fixture.GroupableFixture
 import uk.me.cormack.lighting7.fixture.media.FittedMedia
 import uk.me.cormack.lighting7.fixture.group.MultiElementFixture
+import uk.me.cormack.lighting7.fixture.group.FixtureElement
 import uk.me.cormack.lighting7.fx.group.SpreadOrder
 import uk.me.cormack.lighting7.models.LayerSource
 import uk.me.cormack.lighting7.models.TargetRef
@@ -79,6 +80,8 @@ class FxEngine(
      * [uk.me.cormack.lighting7.dmx.ArtNetController] as defence-in-depth.
      */
     private val parkManager: ParkManager? = null,
+    /** Where each fixture hangs, for [FxHead.aimAt]; the show's [uk.me.cormack.lighting7.show.RigPlacements]. */
+    private val headPlacements: HeadPlacements = HeadPlacements.NONE,
 ) {
     /**
      * Master 1's clock — the global tempo. Scripts (`setBpm`/`tapTempo`/`masterClock`), the
@@ -398,6 +401,8 @@ class FxEngine(
 
     private val heads = HeadCache(fixtures)
 
+    private val aimRigs = AimRigs(fixtures)
+
     /** Paint [output] on [fixtureKey] at [weight], unless held back there: the tick's write for a head. */
     private fun paint(
         effect: FxInstance,
@@ -408,6 +413,7 @@ class FxEngine(
         suppression: Map<String, Set<String>>,
         blind: Boolean,
     ) {
+        if (output === FxOutput.Hold) return
         val attribute = attributeAt(effect, fixtureKey)
         if (isSuppressed(suppression, blind, fixtureKey, attribute, effect)) return
         val painted = underReplacing(weight, effect, fixtureKey, attribute)
@@ -1158,7 +1164,7 @@ class FxEngine(
             FxTargetExpansion.Kind.DIRECT_FIXTURE -> {
                 val carry = effect.splitMember
                 listOf(
-                    if (carry == null) PaintedHead(effect.target.targetKey, 0.0, 1, FxContext.SINGLE)
+                    if (carry == null) PaintedHead(effect.target.targetKey, 0.0, 1, plansFor(effect, expansion, dyn).single)
                     else PaintedHead(effect.target.targetKey, carry.offset, carry.groupSize, carry.context),
                 )
             }
@@ -1224,7 +1230,7 @@ class FxEngine(
                 ownBpm = effect.ownBpm
                 speedMasterUuid = effect.speedMasterUuid
                 rateSpeedMasterUuid = effect.rateSpeedMasterUuid
-                splitMember = SplitMember(head.groupSize, head.offset, head.context, stepFor(head))
+                splitMember = SplitMember(head.groupSize, head.offset, head.context, stepFor(head)).boundTo(this)
                 takeRunningStateFrom(effect)
             }
         }
@@ -1843,7 +1849,7 @@ class FxEngine(
         ownBpm = config.ownBpm
         // A split-off copy's member: without it an edited copy loses its set's step cycle, sweep
         // and N-shot lag.
-        splitMember = config.splitMember
+        splitMember = config.splitMember?.boundTo(this)
         speedMasterUuid = config.speedMasterUuid
         rateSpeedMasterUuid = config.rateSpeedMasterUuid
         speedMasterSlot = config.speedMasterSlot
@@ -2819,7 +2825,7 @@ class FxEngine(
                 if (FxInstance.isHolding(fxPhase)) return
                 // A copy split off a spread effect is the member it was (apply-model plan §3.4).
                 val carry = effect.splitMember
-                val context = carry?.context ?: FxContext.SINGLE
+                val context = carry?.context ?: plansFor(effect, expansion, dyn).single
                 val calculate = { calculateFxOutput(effect, fixtureKey, tick, deltaMs, step, fxPhase, context) }
                 val output = carry?.step?.outputFor(effect.effect, tick, calculate) ?: calculate()
                 paint(effect, fixturesWithTx, fixtureKey, output, weightOf(effect, dyn), suppression, blind)
@@ -3110,7 +3116,7 @@ class FxEngine(
         // Clearing the plans here is not needed for correctness — [plansFor] compares the
         // expansion by identity, so a rebuild invalidates them anyway. It is needed so a stale
         // plan (and, through it, the whole superseded expansion's key lists) isn't pinned on an
-        // effect whose new expansion is DIRECT_FIXTURE or NONE, which never reach [plansFor].
+        // effect whose new expansion is NONE, which never reaches [plansFor].
         effect.distributionPlans = null
         return buildExpansion(effect, version, filter).also { effect.expansion = it }
     }
@@ -3153,8 +3159,31 @@ class FxEngine(
         dyn: FxDynamics,
     ): FxDistributionPlans {
         validPlans(effect, expansion, dyn)?.let { return it }
-        return FxDistributionPlans.build(expansion, dyn.order, dyn.spreadShape, effect.planSteps(dyn))
+        return FxDistributionPlans.build(expansion, dyn.order, dyn.spreadShape, effect.planSteps(dyn), headsFor(effect))
             .also { effect.distributionPlans = it }
+    }
+
+    /**
+     * Each painted key's [FxHead] for [effect], answering from its [FxInstance.aimMemory]. An
+     * element's head has no aim: it has no placement of its own, as `aim_fixtures` says.
+     */
+    private fun headsFor(effect: FxInstance) = FxHeadSource { key, whole ->
+        val head = runCatching { fixtures.untypedGroupableFixture(key) }.getOrNull()
+        if (head is FixtureElement<*>) {
+            val fixtureKey = head.parentFixture.key
+            if (whole) FxHead(fixtureKey, null, aimerFor(fixtureKey), effect.aimMemory)
+            else FxHead(fixtureKey, head.elementKey, null, effect.aimMemory)
+        } else {
+            FxHead(key, null, aimerFor(key), effect.aimMemory)
+        }
+    }
+
+    private fun aimerFor(fixtureKey: String) = HeadAimer(fixtureKey, fixtures, headPlacements, aimRigs)
+
+    /** [member] with its head aiming through this engine's rig and answering from [effect]'s memory. */
+    private fun SplitMember.boundTo(effect: FxInstance): SplitMember {
+        val head = context.head ?: return this
+        return copy(context = context.copy(head = head.rebound(::aimerFor, effect.aimMemory)))
     }
 
     /**
@@ -3204,7 +3233,7 @@ class FxEngine(
 
         override fun plans(effect: FxInstance, expansion: FxTargetExpansion, dynamics: FxDynamics): FxDistributionPlans =
             validPlans(effect, expansion, dynamics)
-                ?: FxDistributionPlans.build(expansion, dynamics.order, dynamics.spreadShape, effect.planSteps(dynamics))
+                ?: FxDistributionPlans.build(expansion, dynamics.order, dynamics.spreadShape, effect.planSteps(dynamics), headsFor(effect))
 
         // A staging transaction that is never applied: the only way to read a head's values.
         override fun current(target: FxTarget, key: String): FxOutput? = try {

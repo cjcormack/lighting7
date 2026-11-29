@@ -19,6 +19,7 @@ import uk.me.cormack.lighting7.fx.*
 import uk.me.cormack.lighting7.midi.GlobalScalerState
 import uk.me.cormack.lighting7.models.*
 import uk.me.cormack.lighting7.routes.alignFx
+import uk.me.cormack.lighting7.routes.readAimPlacements
 import uk.me.cormack.lighting7.routes.registerUserFx
 import uk.me.cormack.lighting7.scripts.*
 import uk.me.cormack.lighting7.state.State
@@ -206,12 +207,17 @@ class Show(
      */
     val rigHold = RigHold(OutputHold()) { projectId -> state.venueHold.judge(projectId, this) }
 
+    /** Where every patch hangs, held in memory for an FX that aims ([FxHead.aimAt]). */
+    val rigPlacements = RigPlacements { readAimPlacements(state.database, project) }
+        .also { fixtures.registerListener(it.listener) }
+
     val fxEngine = FxEngine(
         fixtures = fixtures,
         speedMasters = SpeedMasterBank(),
         programmerStore = programmerStore,
         layerResolver = layerResolver,
         parkManager = parkManager,
+        headPlacements = rigPlacements,
     )
 
     /**
@@ -371,6 +377,7 @@ class Show(
                     seedValues[controller.universe]?.let { controller.freeze(it) }
                 }
                 dropRefusedParks()
+                rigPlacements.load()
             } catch (e: Exception) {
                 e.printStackTrace()
             }
@@ -625,6 +632,7 @@ class Show(
         cueStackManager.holds.close()
         moveInDark.stop()
         fxEngine.stop()
+        rigPlacements.close()
         // Stop transmitting last, after the FX engine has stopped writing. `State.shutdown()`
         // calls this directly rather than going through `Fixtures.register(removeUnused)`,
         // so without this the transmit threads and their sockets outlive the show.

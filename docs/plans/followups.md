@@ -154,6 +154,7 @@ is nothing to pick up, and the reasoning is there so the idea isn't re-litigated
 | [`FU-STAGE-PROGRAM-MACROS`](#fu-stage-program-macros) | Trigger | Stage | an operator needs to see a head's built-in LED or movement program in the Stage view |
 | [`FU-STAGE-SETTING-SHUTTER`](#fu-stage-setting-shutter) | Trigger | Stage | a Scantastic blacked out on its shutter draws lit at a desk check |
 | [`FU-STAGE-VECTOR-SPEED`](#fu-stage-vector-speed) | Trigger | Stage | `FU-MANUAL-S8-TRAVEL` times a mover's speed channel, or a slowed head drawn arriving early misleads at a desk check |
+| [`FU-FX-STAGE-PATH-EDITOR`](#fu-fx-stage-path-editor) | Trigger | Stage | an operator wants to draw a Stage Path's points on the stage rather than type them |
 | [`FU-SCENERY-MIDI-TARGET`](#fu-scenery-midi-target) | Trigger | Stage | an operator wants a fader or encoder to ride a tab or a flown piece |
 | [`FU-SCENERY-DRIVEN-BY`](#fu-scenery-driven-by) | Trigger | Stage | a venue's tabs or flys run on a DMX-controlled track the desk patches |
 | [`FU-SCENERY-STAGE-HANDLES`](#fu-scenery-stage-handles) | Trigger | Stage | the Stage popover feels indirect on the rig |
@@ -3090,6 +3091,18 @@ rate factor (or a duration) per DMX value, piecewise from the measured points, w
 blackout bands as "the type's speed" — and annotate the measured channels with it; a Robe's Time mode
 needs its menu mode declared per patch first (machine-local, like an address), since the desk cannot
 read it.
+
+### `FU-FX-STAGE-PATH-EDITOR`
+
+**A Stage Path's points are typed** · Trigger · moving-head FX plan session 4, 2026-11-28
+
+Stage Path (`R/fx/position/StagePath.fx.kts`, `docs/fx-engineering.md` §"Position FX") takes its points as
+a `string` parameter, `"x y z; x y z; …"` in stage metres, edited as text in the FX editor and written by
+Claude over MCP. Nothing draws them on the Stage view or lets an operator place them there.
+**Trigger**: an operator wants to draw or drag a Stage Path's points on the stage rather than type them.
+**Then**: a points editor over the Stage view's working plane for a `string` parameter the FX marks as
+stage points (a parameter `unit`, say `stagePoints`), writing the same text, so a stored path and an older
+desk are unchanged.
 
 ### `FU-SCENERY-MIDI-TARGET`
 

@@ -22,6 +22,9 @@ import uk.me.cormack.lighting7.models.Timing
  *        A step chase uses this for window width: `1/numDistinctSlots`.
  * @param trianglePhase When true, the base phase should be remapped through a triangle wave
  *        before windowing, so the chase sweeps forward then backward (PING_PONG).
+ * @param head The head this member is, and its aim ([FxHead]). Null only in the compile-time dummy
+ *        ([SINGLE]); [memberIndex] moves when a group is reordered, so a per-head table is keyed by
+ *        [FxHead.key].
  */
 data class FxContext(
     val groupSize: Int,
@@ -29,7 +32,8 @@ data class FxContext(
     val distributionOffset: Double = 0.0,
     val hasDistributionSpread: Boolean = false,
     val numDistinctSlots: Int = groupSize,
-    val trianglePhase: Boolean = false
+    val trianglePhase: Boolean = false,
+    val head: FxHead? = null,
 ) {
     /**
      * Recover the base (un-shifted) phase from a distribution-shifted phase.
@@ -339,6 +343,12 @@ sealed interface FxOutput {
             internal fun fineOf(value: Double): UByte = (sixteenOf(value) and 0xFF).toUByte()
         }
     }
+
+    /**
+     * Paints nothing on this head at this moment, so what is underneath shows, as a step the head
+     * cannot take does. What a position FX answers where [FxHead.aimAt] cannot reach its point.
+     */
+    data object Hold : FxOutput
 
     /**
      * Two steps of [steps] and how far between them (effects plan §3.6): at [blend] 0 the head

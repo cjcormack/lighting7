@@ -95,9 +95,10 @@ export interface FxPreviewOutput {
  * One thing a chase does on a wheel head the operator would not guess: `SAME_SLOT` (the step labels
  * [colours] all land on [slot]), `NO_SPLIT` (a split of [from] into [to] the wheel cannot hold, so it
  * changes at the split's middle) or `TOO_FAST` (each step is [stepMs], the wheel's longest move [needMs]).
+ * On any head, `OUT_OF_REACH`: the FX aimed it at a point outside its travel, and it holds there.
  */
 export interface FxPreviewNote {
-  kind: 'SAME_SLOT' | 'NO_SPLIT' | 'TOO_FAST' | string
+  kind: 'SAME_SLOT' | 'NO_SPLIT' | 'TOO_FAST' | 'OUT_OF_REACH' | string
   colours?: string[] | null
   slot?: string | null
   from?: string | null

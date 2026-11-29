@@ -3,8 +3,8 @@ package uk.me.cormack.lighting7.ai
 /**
  * What `get_fx_script_guide` answers: everything a model needs to write a custom FX with no access to
  * the desk's source — the script's scope, its outputs, the parameter schema and an example of each mode.
- * Kept beside [FxScriptTools] and held to the compiler by `McpFxScriptToolsTest`, which compiles both
- * examples.
+ * Kept beside [FxScriptTools] and held to the compiler by `McpFxScriptToolsTest`, which compiles every
+ * example.
  */
 internal object FxScriptGuide {
 
@@ -17,15 +17,35 @@ val level = if (phase < width) (cos(phase / width * PI) + 1.0) / 2.0 else 0.0
 FxOutput.Slider((low + (high - low) * level).roundToInt().coerceIn(0, 255).toUByte())"""
 
     /** The STATEFUL example, compiled by the test that guards this guide. */
-    const val STATEFUL_EXAMPLE = """val key = "level-" + context.memberIndex
+    const val STATEFUL_EXAMPLE = """val head = context.head?.key ?: "head-" + context.memberIndex
+val key = "level-" + head
 val rate = params.double("rate")
 var level = state.getOrPut(key) { 0.0 } as Double
 // Drift towards a target that moves every half second, a different one per head.
-val step = tick.timestampMs / 500 + context.memberIndex * 7919
+val step = tick.timestampMs / 500 + head.hashCode() % 7919
 val target = ((sin(step * 12.9898) * 43758.5453) % 1.0).absoluteValue * 255.0
 level += (target - level) * (rate * deltaMs / 1000.0).coerceIn(0.0, 1.0)
 state[key] = level
 FxOutput.Slider(level.roundToInt().coerceIn(0, 255).toUByte())"""
+
+    /** The aiming example, compiled by the test that guards this guide. */
+    const val AIM_EXAMPLE = """val head = context.head?.key ?: "head-" + context.memberIndex
+val radius = params.double("radius")
+val seconds = params.double("seconds").coerceAtLeast(0.5)
+// Every head chases one point round a circle on the floor, 2 m upstage of centre.
+val angle = tick.timestampMs / 1000.0 / seconds * 2 * PI
+val aim = context.head?.aimAt(radius * cos(angle), 2.0 + radius * sin(angle), 0.0)
+if (aim == null) {
+    FxOutput.Hold
+} else {
+    // Ease towards the aim, so a head that has to cross far catches up rather than jumps.
+    val pan = state.getOrPut("pan-" + head) { aim.pan } as Double
+    val tilt = state.getOrPut("tilt-" + head) { aim.tilt } as Double
+    val k = (deltaMs / 200.0).coerceIn(0.0, 1.0)
+    state["pan-" + head] = pan + (aim.pan - pan) * k
+    state["tilt-" + head] = tilt + (aim.tilt - tilt) * k
+    FxOutput.Position.exact(state["pan-" + head] as Double, state["tilt-" + head] as Double)
+}"""
 
     val text: String = """
 # Writing a custom FX for this desk
@@ -43,8 +63,12 @@ name it by its fxId. get_fx_script with an fxType shows any FX's script — the 
   direction. Don't add your own per-head offset: the spread does that, and the operator controls it.
 - `context: FxContext` — `groupSize` (heads the FX is spread over), `memberIndex` (0-based, this head),
   `distributionOffset` (this head's phase offset, 0–1), `hasDistributionSpread` (false when every head is in
-  step), `numDistinctSlots` (distinct offsets: fewer than groupSize under a centre-out order).
-  `context.basePhase(phase)` undoes the head's offset, giving the cycle's own position.
+  step), `numDistinctSlots` (distinct offsets: fewer than groupSize under a centre-out order), and `head`
+  (below). `context.basePhase(phase)` undoes the head's offset, giving the cycle's own position.
+- `context.head: FxHead?` — the head itself: `fixtureKey` (its patch key), `elementKey` (the cell's key when the
+  FX paints a fixture's cells one by one, else null), `key` (the cell's key, else the fixture's), and
+  `aimAt(x, y, z)`. memberIndex moves when the operator reorders a group, key does not, so anything kept per head
+  is keyed by `key`.
 - `params: TypedParams` — the FX's parameters, read by type (below).
 
 **STATEFUL**: for things that evolve and are not a function of phase — flicker, random drift, decay. In scope:
@@ -53,7 +77,7 @@ name it by its fxId. get_fx_script with an fxType shows any FX's script — the 
 - `deltaMs: Long` — milliseconds since the last call (0 on the first).
 - `context`, `params` — as above.
 - `state: MutableMap<String, Any>` — kept between calls. **One map is shared by every head of the FX**, so key
-  each head's values by `context.memberIndex`, and cast on the way out (`state.getOrPut(key) { 0.0 } as Double`).
+  each head's values by `context.head?.key`, and cast on the way out (`state.getOrPut(key) { 0.0 } as Double`).
 A stateful FX usually runs on timingSource WALL_CLOCK (every 20 ms, whatever the tempo); on BEAT it is called on
 the master's ticks.
 
@@ -73,6 +97,19 @@ throwing is paused by the desk.
   255.996, 128.0 the centre; the fraction reaches a head's fine pan and tilt channels, so a slow move does not
   step. `FxOutput.Position(pan: UByte, tilt: UByte)` is the same at whole steps. Drives `position`. Under the
   blend ADDITIVE it moves heads about their current position, centred on 128.
+- `FxOutput.Hold`, under any outputType, paints nothing on this head at this moment: what is underneath shows.
+
+## Aiming at the stage
+
+`context.head?.aimAt(x, y, z)` answers the pan and tilt that point this head at a stage point, as aim_fixtures
+would land it: an `FxAim(pan, tilt)` in Position.exact's units, so `aim.toPosition()` is the output. Stage
+metres: +x audience right, +y upstage, +z up, 0 at the stage's centre on the deck. It reads the head's rigging,
+mount and travel, so every head reaches the same point from where it hangs. It answers null where the point is
+out of the head's reach, or the head is unplaced, a fixed head or a cell: answer `FxOutput.Hold` then. A head has
+two solutions for most points (tilt one way, or the other with pan half a turn on); aimAt keeps to the one
+nearest its previous answer in this run, else nearest where the head is now, so a path never flips half way.
+`aimAt(x, y, z, near = FxAim(pan, tilt))` chooses nearest a pan and tilt of your own. The built-in Stage Path
+traces a list of points this way; read it with get_fx_script.
 
 Default imports: `kotlin.math.*` (sin, cos, PI, abs, roundToInt, absoluteValue, pow…), `java.awt.Color`, and the
 desk's FX package: `FxOutput`, `ExtendedColour`, `blendExtendedColours(a, b, ratio)`, `parseExtendedColour("#ff8000;w120")`.
@@ -138,6 +175,14 @@ $STANDARD_EXAMPLE
 parameters: rate (double, "2.0", min 0.1, max 20) — how quickly each head chases its target.
 ```kotlin
 $STATEFUL_EXAMPLE
+```
+
+## Example — STATEFUL, POSITION, WALL_CLOCK: every head chasing one point on the floor
+
+parameters: radius (double, "1.5", min 0, max 6) — the circle's radius in metres; seconds (double, "8", min 0.5)
+— one lap.
+```kotlin
+$AIM_EXAMPLE
 ```
 """.trimIndent()
 }
