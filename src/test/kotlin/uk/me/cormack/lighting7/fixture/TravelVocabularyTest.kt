@@ -96,6 +96,45 @@ class TravelVocabularyTest {
     }
 
     @Test
+    fun `a speed band is declared whole on a SPEED slider that is no timing channel, inside its range`() {
+        val declared = mutableSetOf<String>()
+        for (type in FixtureTypeRegistry.allTypes) {
+            for (slider in type.attributes.filterIsInstance<SliderAttributeDescriptor>()) {
+                val fastest = slider.speedFastest
+                val slowest = slider.speedSlowest
+                if (fastest == null && slowest == null) continue
+                val name = "${type.typeKey}'s ${slider.name}"
+                assertNotNull(fastest, "$name declares its slowest end without its fastest")
+                assertNotNull(slowest, "$name declares its fastest end without its slowest")
+                assertEquals("speed", slider.category, name)
+                assertNull(slider.timing, "$name is a timing channel, which times a move rather than setting a speed")
+                assertTrue(fastest != slowest, "$name: a band runs between two ends")
+                assertTrue(fastest in slider.min..slider.max && slowest in slider.min..slider.max, "$name: $fastest..$slowest")
+                declared += type.typeKey.substringBefore('-')
+            }
+        }
+        assertTrue(declared.size >= 6, "found $declared")
+        val beamRing = FixtureTypeRegistry.allTypes.filter { it.manufacturer == "Show-Sound" }
+        assertTrue(beamRing.isNotEmpty())
+        for (type in beamRing) {
+            assertTrue(
+                type.attributes.filterIsInstance<SliderAttributeDescriptor>().none { it.speedFastest != null },
+                "${type.typeKey}: its manual is not in hand, so its band waits for the rig (manual-validation)",
+            )
+        }
+    }
+
+    @Test
+    fun `the MAC 250's vector band and the Robe's speed band leave tracking out`() {
+        val mac = assertNotNull(FixtureTypeRegistry.typeInfoForKey("martin-mac-250-mode-4"))
+        val macSpeed = mac.attributes.filterIsInstance<SliderAttributeDescriptor>().first { it.name == "panTiltSpeed" }
+        assertEquals(3 to 245, macSpeed.speedFastest to macSpeed.speedSlowest)
+        val robe = FixtureTypeRegistry.allTypes.first { it.manufacturer.contains("Robe") }
+        val robeSpeed = robe.attributes.filterIsInstance<SliderAttributeDescriptor>().first { it.name == "panTiltSpeed" }
+        assertEquals(1 to 255, robeSpeed.speedFastest to robeSpeed.speedSlowest, "0 is tracking")
+    }
+
+    @Test
     fun `drawn, never output — a timing channel and the move it times go out exactly as written`() {
         val (controller, transaction) = createTestTransaction(universe)
         val rev = revolution().withTransaction(transaction)

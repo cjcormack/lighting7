@@ -141,6 +141,17 @@ class McpSetupToolsTest : RouteIntegrationTest() {
     }
 
     @Test
+    fun `list_fixture_types names a speed channel's fast and slow ends where the manual gives them`() {
+        fun speeds(query: String) = call("list_fixture_types", """{"query":"$query"}""").json()["fixtureTypes"]!!.jsonArray
+            .single().jsonObject["speedChannels"]?.jsonArray?.map { it.jsonObject }
+        val mac = assertNotNull(speeds("martin-mac-250")).associateBy { it["attribute"]!!.jsonPrimitive.content }
+        assertEquals(setOf("panTiltSpeed", "effectSpeed"), mac.keys)
+        val panTilt = mac.getValue("panTiltSpeed")
+        assertEquals(3 to 245, panTilt["fastest"]!!.jsonPrimitive.int to panTilt["slowest"]!!.jsonPrimitive.int, "the vector band, not tracking")
+        assertEquals(null, speeds("ledbeamring"), "its manual is not in hand: read off the unit (manual-validation)")
+    }
+
+    @Test
     fun `patch_fixtures patches a list, groups it and loads the rig`() {
         val result = patchTwoDimmers()
         assertTrue(result.success, result.result)

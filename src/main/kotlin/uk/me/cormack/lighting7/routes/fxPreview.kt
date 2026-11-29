@@ -221,7 +221,7 @@ internal data class FxPreviewOutput(
     val fx: Int,
     val output: FxPreviewSeries,
     val heldBackReason: String? = null,
-    /** On a colour-wheel head, what the editor should say of this FX there (wheel-colour-chase plan D8). */
+    /** What the editor should say of this FX on this head ([FxPreviewNote]). */
     val notes: List<FxPreviewNote> = emptyList(),
 )
 
@@ -230,7 +230,8 @@ internal data class FxPreviewOutput(
  * labels [colours] all land on [slot]), `NO_SPLIT` (a split of [from] into [to] the wheel cannot
  * hold, [reason] `WHEEL` or `NOT_NEIGHBOURS`, so it changes at the split's middle), `TOO_FAST`
  * (each step is [stepMs], the wheel's longest move [needMs]) or, on any head, `OUT_OF_REACH` (the FX
- * aimed it at a point it cannot reach, so it holds there).
+ * aimed it at a point it cannot reach, so it holds there). On a position FX, `POSITION_TOO_FAST`: the
+ * head's worst move on [axis] (`PAN` or `TILT`) needs [needMs] at its type's top speed and has [stepMs].
  */
 @Serializable
 internal data class FxPreviewNote(
@@ -242,6 +243,7 @@ internal data class FxPreviewNote(
     val reason: String? = null,
     val needMs: Long? = null,
     val stepMs: Long? = null,
+    val axis: String? = null,
 )
 
 /**
@@ -694,6 +696,7 @@ private fun noteOf(note: FxWheelNote): FxPreviewNote = when (note) {
     is FxWheelNote.NoSplit -> FxPreviewNote("NO_SPLIT", from = note.from, to = note.to, reason = note.reason.name)
     is FxWheelNote.TooFast -> FxPreviewNote("TOO_FAST", needMs = note.needMs, stepMs = note.stepMs)
     FxWheelNote.OutOfReach -> FxPreviewNote("OUT_OF_REACH")
+    is FxWheelNote.PositionTooFast -> FxPreviewNote("POSITION_TOO_FAST", needMs = note.needMs, stepMs = note.stepMs, axis = note.axis)
 }
 
 /** [series] on [head]'s [attribute] read as slots, where that is a colour wheel; else null. */

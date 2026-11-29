@@ -245,6 +245,13 @@ data class SliderAttributeDescriptor(
     val timingSecondsPerStep: Double? = null,
     /** The DMX from which a timing channel means "as fast as the fixture can", as 0 does; null for none. */
     val timingFastFrom: Int? = null,
+    /**
+     * A speed channel's DMX ends (`@FixtureAttribute.speedFastest` / `speedSlowest`, moving-head FX
+     * plan D18): the end that moves fastest and the end that moves slowest. Null where the manual
+     * gives no direction. Nothing is drawn from them.
+     */
+    val speedFastest: Int? = null,
+    val speedSlowest: Int? = null,
 ) : AttributeDescriptor
 
 /**

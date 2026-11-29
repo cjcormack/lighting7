@@ -1,6 +1,6 @@
 # Moving-head FX: the MCP FX fixes, fine position, aiming from an FX, and where an FX starts
 
-> **Document status: PLANNED, 2026-11-28.** Written from Claude's report after building an XMAS
+> **Document status: DONE, 2026-11-29 — sessions 1–8 merged.** Planned 2026-11-28. Written from Claude's report after building an XMAS
 > letters effect for the Sleeping Beauty show (four Show-Sound LEDBEAMRINGs on LX3, colour-wheel
 > heads, an 8-bit Path), which Chris asked to be planned. There was no design page; the brief and the
 > choices this plan made without asking him are in
@@ -209,8 +209,8 @@ PR before an earlier one.
 | 4 | The head in an FX, aiming, and Stage Path | merged | `claude/cool-cori-az4zdg` | [#471](https://github.com/cjcormack/lighting7/pull/471) | `40af9da` |
 | 5 | Where an FX starts | merged | `claude/lucid-ride-19k7bt` | [#473](https://github.com/cjcormack/lighting7/pull/473) | `32639c9` |
 | 6 | Per-fixture palettes in Palette Steps | merged | `claude/moving-head-fx-mluwt2` | [#475](https://github.com/cjcormack/lighting7/pull/475) | `b46b345` |
-| 7 | Reading a cue, and busk pads over MCP | in review | `claude/upbeat-shannon-xit68y` | | |
-| 8 | Speed channels, travel in the preview, and render_view | planned | | | |
+| 7 | Reading a cue, and busk pads over MCP | merged | `claude/upbeat-shannon-xit68y` | [#479](https://github.com/cjcormack/lighting7/pull/479) | `3201b9f` |
+| 8 | Speed channels, travel in the preview, and render_view | merged | `claude/gifted-brown-1smsf5` | [#481](https://github.com/cjcormack/lighting7/pull/481) | `2b0acf0` |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
@@ -494,6 +494,22 @@ the next; whoever merges the last fills its own.
   §"Previewing an FX"; `docs/mcp-engineering.md` §"`render_view`: Claude seeing the model".
 - **Checks:** `./gradlew compileTestKotlin`, then `./gradlew test --tests` for `fixture.*`, `fx.*`,
   `mcp.*`, `ai.*`; `npm run check:quick` if D20 touches the client.
+- **Corrections, from the code.** No manual is in the repo, so D18's bands come from the channel tables
+  as `docs/fixtures-engineering.md` §"Travel and timing channels" transcribed them: the MAC 250's two
+  speed channels 3 → 245, the Robe's 1 → 255 (0 is tracking), and the Varytec, Fusion, Orbit, Shehds and
+  IMG pan/tilt channels 0 → 255 for their bare "fast → slow". The Slender's per-head speed is on its
+  cells, which a type's descriptors do not list, so it stays undeclared with its travel. The manual
+  row is `FU-MANUAL-BEAMRING-SPEED`. D19 measures a move against the time until that axis moves again,
+  not one sample, so a step chase's jump has its whole step, and the window's last move takes its time
+  from the FX's cycle. "Reads each head's pan and tilt" is the motion the head takes from the FX: its
+  output on the head's underneath after Amount and weight, nothing where it holds, is held back or
+  weighs 0; judging the raw output put a Path at 20% at full size. The note rides `FxWheelNote` beside
+  the others, and the client words it in `noteWords` though *Lands on* lists wheel rows only. D20 was
+  not rendered: the container drew no frame of the operator's scene. The channel source shows §1's
+  first cause, so `render_view` lists `drawnAtDmxZero` under `programmer`, counting a parent's dimmer
+  toward its cells (the Slender) and lighting a dimmerless head (the Scantastic's scanners) by its
+  colour or anything held. The cause was found by reading the channel source; haze and Blind's scenery
+  were not rendered either, and a head `outputProgrammer` still draws with no beam points at them next.
 
 ## 6. Migration
 

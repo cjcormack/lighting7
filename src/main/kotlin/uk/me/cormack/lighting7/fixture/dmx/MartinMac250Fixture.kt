@@ -307,10 +307,10 @@ sealed class MartinMac250Fixture(
         // bands. Drawing the vector band would be a guessed curve, so the view moves the head and the
         // effects at the type's travel (its fastest) whatever these hold: early, never late.
         // FU-MANUAL-S8-TRAVEL measures them.
-        @FixtureAttribute("Pan/tilt speed", category = AttributeCategory.SPEED)
+        @FixtureAttribute("Pan/tilt speed", category = AttributeCategory.SPEED, speedFastest = 3, speedSlowest = 245)
         val panTiltSpeed: Slider = DmxSlider(transaction, universe, firstChannel + 11)
 
-        @FixtureAttribute("Effect speed", category = AttributeCategory.SPEED)
+        @FixtureAttribute("Effect speed", category = AttributeCategory.SPEED, speedFastest = 3, speedSlowest = 245)
         val effectSpeed: Slider = DmxSlider(transaction, universe, firstChannel + 12)
 
         /**

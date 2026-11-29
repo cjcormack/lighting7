@@ -335,6 +335,9 @@ internal class FxSampler(
         val result = Series.of(kind, n, planes)
         val outputs = painting.map { (effect, _) -> Series.of(kind, n, planes, steps = effect.effect.outputType == FxOutputType.STEPS || effect.effect.stepCount != null) }
         val holding = painting.map { BooleanArray(n) }
+        // Where each position FX alone puts the head, NaN where it paints nothing, for the travel check.
+        val pans = painting.map { if (target is PositionTarget) DoubleArray(n) { Double.NaN } else null }
+        val tilts = painting.map { if (target is PositionTarget) DoubleArray(n) { Double.NaN } else null }
         val own = painting.map { DoubleArray(n) }
         val reasons = painting.map { (effect, _) -> heldBack(effect, key, attribute) }
         val dynamics = painting.map { (effect, _) -> reads.dynamicsOf(effect) }
@@ -396,6 +399,16 @@ internal class FxSampler(
                 // A replacing stack's hold-back is a weight, already in [weights]; every other reason is a switch.
                 if (value != null && (reasons[i] == null || reasons[i] == HeldBackReason.REPLACED) && weights[i] > 0.0) {
                     running = withPlanes(blend(targetOf(effect), before, value, effect.blendMode, weights[i], planes), planes)
+                    val pan = pans[i]
+                    val tilt = tilts[i]
+                    if (pan != null && tilt != null) {
+                        val alone = onHead(targetOf(effect), fixture, underneath, output)
+                            ?.let { blend(targetOf(effect), underneath, it, effect.blendMode, weights[i], planes) } as? FxOutput.Position
+                        if (alone != null) {
+                            pan[s] = alone.panExact
+                            tilt[s] = alone.tiltExact
+                        }
+                    }
                 }
             }
             result.set(s, frozen ?: running)
@@ -420,7 +433,10 @@ internal class FxSampler(
                             if (landed.colourWheel) view.fittedMedia(fixture) else null,
                             stepMs = memberCycleMs(effect, member.groupSize, dynamics[i], clock, reads) / steps.size,
                         )
-                    }.orEmpty() + listOfNotNull(FxWheelNote.OutOfReach.takeIf { aims[i].outOfReach }),
+                    }.orEmpty() + listOfNotNull(
+                        FxWheelNote.OutOfReach.takeIf { aims[i].outOfReach },
+                        pans[i]?.let { PositionNotes.of(fixture, it, tilts[i]!!, offsetsMs, sampleMs, memberCycleMs(effect, member.groupSize, dynamics[i], clock, reads)) },
+                    ),
                 )
             },
         )

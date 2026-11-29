@@ -164,7 +164,7 @@ sealed class ShehdsLed19RgbwFixture(
         @FixtureAttribute("Tilt (fine)", category = AttributeCategory.TILT_FINE)
         val tiltFine: Slider = DmxSlider(transaction, universe, firstChannel + 3)
 
-        @FixtureAttribute("Pan/tilt speed", category = AttributeCategory.SPEED)
+        @FixtureAttribute("Pan/tilt speed", category = AttributeCategory.SPEED, speedFastest = 0, speedSlowest = 255)
         val panTiltSpeed: Slider = DmxSlider(transaction, universe, firstChannel + 4)
 
         @FixtureAttribute(
@@ -292,7 +292,7 @@ sealed class ShehdsLed19RgbwFixture(
         @FixtureAttribute("Tilt (fine)", category = AttributeCategory.TILT_FINE)
         val tiltFine: Slider = DmxSlider(transaction, universe, firstChannel + 3)
 
-        @FixtureAttribute("Pan/tilt speed", category = AttributeCategory.SPEED)
+        @FixtureAttribute("Pan/tilt speed", category = AttributeCategory.SPEED, speedFastest = 0, speedSlowest = 255)
         val panTiltSpeed: Slider = DmxSlider(transaction, universe, firstChannel + 4)
 
         @FixtureAttribute(category = AttributeCategory.DIMMER)

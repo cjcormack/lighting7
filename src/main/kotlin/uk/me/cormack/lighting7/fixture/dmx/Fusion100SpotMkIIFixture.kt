@@ -356,7 +356,7 @@ sealed class Fusion100SpotMkIIFixture(
         @FixtureAttribute("Tilt fine adjustment", category = AttributeCategory.TILT_FINE)
         val tiltFine = DmxSlider(transaction, universe, firstChannel + 3)
 
-        @FixtureAttribute("Pan/tilt speed", category = AttributeCategory.SPEED)
+        @FixtureAttribute("Pan/tilt speed", category = AttributeCategory.SPEED, speedFastest = 0, speedSlowest = 255)
         val panTiltSpeed = DmxSlider(transaction, universe, firstChannel + 4)
 
         @FixtureAttribute("Dimmer", category = AttributeCategory.DIMMER)

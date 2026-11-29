@@ -346,7 +346,7 @@ sealed class RobeColorSpot575Fixture(
         // 25.5 s" in its Time mode, a menu setting the desk cannot see. Neither can be drawn without a
         // guess, so the view moves the head at the type's travel (its fastest) whatever this holds:
         // early, never late. FU-MANUAL-S8-TRAVEL measures it.
-        @FixtureAttribute("Pan/tilt speed", category = AttributeCategory.SPEED)
+        @FixtureAttribute("Pan/tilt speed", category = AttributeCategory.SPEED, speedFastest = 1, speedSlowest = 255)
         val panTiltSpeed: Slider = DmxSlider(transaction, universe, firstChannel + 4)
 
         // Ch 6 (Control) intentionally not exposed — see class doc.

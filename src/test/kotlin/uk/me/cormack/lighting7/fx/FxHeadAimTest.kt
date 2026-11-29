@@ -223,7 +223,8 @@ class FxHeadAimTest {
         }
         val reached = row("-1 3 1; 1 3 1")
         assertTrue(reached.holding.isEmpty(), "a reachable path paints: ${reached.holding}")
-        assertTrue(reached.notes.isEmpty())
+        // Its one sample-long swing from the path's end back to its start is beyond any pan.
+        assertEquals(listOf(FxWheelNote.PositionTooFast("PAN", 807, 20)), reached.notes)
         assertEquals(listOf(FxWheelNote.OutOfReach), row("0 0 8; 0 1 8").notes)
     }
 

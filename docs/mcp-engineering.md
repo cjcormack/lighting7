@@ -696,7 +696,7 @@ their examples are compiled and run by `McpFxScriptToolsTest` and `McpProjectScr
 | `check_fx_script` | `compileCheck`: errors at the script's own `line:column` (gated) |
 | `save_fx_script` | Create, or replace by `fxId`, the whole definition, checked by the REST routes' rules (`retiredIdProblem`, `parametersProblem`, `validateCompatibleAttributes`) plus a built-in's id, a parameter type a custom FX cannot read, and no compatible attribute. Compiled **before** anything is written, then a trial run on its own daemon thread under a 2 s deadline — eight phases and four heads, or sixteen stateful ticks — refusing a script that throws, runs on or answers the wrong output for its `outputType`; one trial at a time, and while a timed-out trial's thread ignores its interrupt every save is refused until a restart; then the row and `registerUserFx`, the row put back if that fails, answering the trial's outputs (gated) |
 | `delete_fx_script` | The row and its registration |
-| `preview_fx` | `previewFx` (`include: ONLY`) on a draft over notional heads or targets, or a running FX, its result planes read back as levels, `#rrggbb` and `pan,tilt` at evenly spaced samples |
+| `preview_fx` | `previewFx` (`include: ONLY`) on a draft over notional heads or targets, or a running FX, its result planes read back as levels, `#rrggbb` and `pan,tilt` at evenly spaced samples (a head with fine channels in fractional steps, `128.5`), each head carrying its `notes` |
 
 **Project scripts** (`ai/ProjectScriptTools.kt`, the guide `ai/ProjectScriptGuide.kt`): a `scripts` row
 of type GENERAL, FX_APPLICATION or FX_DEFINITION, as the Scripts view keeps, compiled and run by
@@ -873,6 +873,19 @@ lands through one surface shader"): the dark lifted, every pool at its own expos
 `true`, `false` or absent is a named problem (`workLights must be true or false`). It rides
 `stageRender.request` beside `source`, is echoed in the result's text beside `source`, and is the
 **request's alone** — the drawing window's own work lights are never read and never written.
+
+**A head the source does not aim** (moving-head FX plan D20). Each source is a channel source in the
+window (`frontend/src/api/channelSource.ts`), and under `programmer` a channel the programmer does not
+hold reads 0, pan and tilt included. So a programmer that lights and colours a mover without a position
+draws its beam wherever pan and tilt 0 point — on the Beam Ring, about half a turn from its front (pan
+86) and at one end of its tilt — while `outputProgrammer` lays the same values over the rig's aim.
+The `programmer` source keeps reading 0; instead its answer lists those heads in `drawnAtDmxZero`,
+with a `note` saying to use `outputProgrammer` (`unaimedInProgrammer` in `ai/RenderViewTool.kt`):
+each head the programmer lights with no pan, tilt, fine or `position` held there, as a property or a
+raw channel. A dimmer above 0, as a property or a raw channel, lights a head whether it is on the head,
+its parent (the Slender Beam Bar's cells) or its cells; a head with no dimmer there is lit by a colour
+above black, and one with neither (the Scantastic's scanners) by anything held on it or its parent,
+since the Stage view draws it at full. The source's description says the same.
 
 **The request path** (`state/StageRenderService.kt`) is a **job, not a command**. The five
 `windows.*` commands are rebroadcast to every socket and acted on by the one they name; a render is

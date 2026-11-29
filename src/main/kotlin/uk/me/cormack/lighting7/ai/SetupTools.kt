@@ -386,6 +386,18 @@ class SetupTools(
                         val splitWheels = wheels.filter { (_, options) -> ColourSplits.splits(options.map { it.continuousLevel?.toUByte() }) }
                             .map { it.first }.distinct()
                         if (splitWheels.isNotEmpty()) putJsonArray("splitWheels") { splitWheels.forEach { add(it) } }
+                        val speeds = t.attributes.filterIsInstance<SliderAttributeDescriptor>().filter { it.speedFastest != null && it.speedSlowest != null }
+                        if (speeds.isNotEmpty()) {
+                            putJsonArray("speedChannels") {
+                                speeds.forEach { slider ->
+                                    addJsonObject {
+                                        put("attribute", slider.name)
+                                        put("fastest", slider.speedFastest)
+                                        put("slowest", slider.speedSlowest)
+                                    }
+                                }
+                            }
+                        }
                         if (withAttributes) {
                             putJsonArray("attributes") { t.attributes.forEach { addTypeAttribute(it) } }
                             t.elementGroupAttributes?.takeIf { it.isNotEmpty() }?.let { cells ->

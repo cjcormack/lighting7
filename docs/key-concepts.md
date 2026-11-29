@@ -57,10 +57,12 @@ project while the desk runs. *Quit desk* is separate, admin-only and never remot
 Travel(panDegPerS, tiltDegPerS, beamMs, colourMs))` is how fast a type's mechanics move, and a SPEED
 slider declared `@FixtureAttribute(timing = TimingRole.POSITION | BEAM | COLOUR | ALL,
 timingSecondsPerStep, timingFastFrom)` is one of the fixture's own timing channels — the Revolution's
-Focus (pan/tilt), Colour and Beam Timing, a move's **duration** at 1 s a step, 0 its own speed. Only the
-Stage view reads them (`frontend/src/lib/travel.ts`); the desk sends every value as composed. Most
-speeds are estimates (`FU-MANUAL-S8-TRAVEL`); movers' vector speed channels are deliberately not
-modelled. See `docs/fixtures-engineering.md` §"Travel and timing channels".
+Focus (pan/tilt), Colour and Beam Timing, a move's **duration** at 1 s a step, 0 its own speed. The
+Stage view draws them (`frontend/src/lib/travel.ts`) and the FX preview checks a position FX against the
+type's pan and tilt speeds (`POSITION_TOO_FAST`); the desk sends every value as composed. Most speeds
+are estimates (`FU-MANUAL-S8-TRAVEL`). A mover's speed channel declares which DMX end is fastest
+(`speedFastest` / `speedSlowest`), but nothing is drawn from it. See `docs/fixtures-engineering.md`
+§"Travel and timing channels".
 
 ### Venues
 A **venue** is a project of kind `VENUE` (`projects.kind`: `SHOW | VENUE | VENUE_VERSION`, default

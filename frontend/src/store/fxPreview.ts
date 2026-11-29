@@ -95,10 +95,12 @@ export interface FxPreviewOutput {
  * One thing a chase does on a wheel head the operator would not guess: `SAME_SLOT` (the step labels
  * [colours] all land on [slot]), `NO_SPLIT` (a split of [from] into [to] the wheel cannot hold, so it
  * changes at the split's middle) or `TOO_FAST` (each step is [stepMs], the wheel's longest move [needMs]).
- * On any head, `OUT_OF_REACH`: the FX aimed it at a point outside its travel, and it holds there.
+ * On any head, `OUT_OF_REACH`: the FX aimed it at a point outside its travel, and it holds there. On a
+ * position FX, `POSITION_TOO_FAST`: the head's worst move on [axis] needs [needMs] at its type's top
+ * speed and has [stepMs].
  */
 export interface FxPreviewNote {
-  kind: 'SAME_SLOT' | 'NO_SPLIT' | 'TOO_FAST' | 'OUT_OF_REACH' | string
+  kind: 'SAME_SLOT' | 'NO_SPLIT' | 'TOO_FAST' | 'OUT_OF_REACH' | 'POSITION_TOO_FAST' | string
   colours?: string[] | null
   slot?: string | null
   from?: string | null
@@ -106,6 +108,7 @@ export interface FxPreviewNote {
   reason?: 'WHEEL' | 'NOT_NEIGHBOURS' | string | null
   needMs?: number | null
   stepMs?: number | null
+  axis?: 'PAN' | 'TILT' | string | null
 }
 
 /** A wheel at one level: the slot in the beam, in a split the slot it shares it with, and the beam's colour. */
