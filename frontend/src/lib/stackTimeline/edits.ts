@@ -197,10 +197,14 @@ export function fillDownOps(
   return list.ops
 }
 
+/** Which edge of a run a drag holds: its foot, filling later cues, or its top, filling earlier ones (D18). */
+export type RunEdge = 'top' | 'bottom'
+
 /**
- * A run's end dragged from [fromEntryId] to [toEntryId]: down, each empty cell crossed is filled with
- * the dragged cell's settings; up, the cells crossed are emptied, the one under the pointer left as
- * the run's new end. Each crossed cell's fate, for the ghosts drawn before release.
+ * A run's [edge] dragged from [fromEntryId] to [toEntryId]. Outward — down from its foot, up from
+ * its top — each empty cell crossed is filled with the dragged cell's settings; inward the cells
+ * crossed are emptied, the one under the pointer left as the run's new end. Each crossed cell's fate,
+ * for the ghosts drawn before release.
  */
 export function dragPlan(
   order: readonly TimelineCueRef[],
@@ -208,15 +212,23 @@ export function dragPlan(
   column: TimelineColumn,
   fromEntryId: number,
   toEntryId: number,
+  edge: RunEdge = 'bottom',
 ): Map<number, 'fill' | 'empty'> {
   const plan = new Map<number, 'fill' | 'empty'>()
   const from = order.findIndex((c) => c.entryId === fromEntryId)
   const to = order.findIndex((c) => c.entryId === toEntryId)
   if (from < 0 || to < 0 || from === to) return plan
-  if (to > from) {
-    for (let i = from + 1; i <= to; i++) if (!filledOf(cells, order[i].entryId, column)) plan.set(order[i].entryId, 'fill')
-  } else {
-    for (let i = to + 1; i <= from; i++) if (filledOf(cells, order[i].entryId, column)) plan.set(order[i].entryId, 'empty')
+  const outward = edge === 'bottom' ? to > from : to < from
+  const [lo, hi] = to > from ? [from + 1, to] : [to, from - 1]
+  for (let i = lo; i <= hi; i++) {
+    const filled = filledOf(cells, order[i].entryId, column) != null
+    if (outward && !filled) plan.set(order[i].entryId, 'fill')
+    if (!outward && filled) plan.set(order[i].entryId, 'empty')
+  }
+  if (!outward) {
+    // Inward, the cell under the pointer stays as the run's new end and the dragged one goes.
+    plan.delete(order[to].entryId)
+    if (filledOf(cells, order[from].entryId, column) != null) plan.set(order[from].entryId, 'empty')
   }
   return plan
 }
@@ -227,10 +239,11 @@ export function dragOps(
   column: TimelineColumn,
   fromEntryId: number,
   toEntryId: number,
+  edge: RunEdge = 'bottom',
 ): TimelineEditOp[] {
   const dragged = filledOf(cells, fromEntryId, column)
   const list = new OpList()
-  for (const [entryId, fate] of dragPlan(order, cells, column, fromEntryId, toEntryId)) {
+  for (const [entryId, fate] of dragPlan(order, cells, column, fromEntryId, toEntryId, edge)) {
     const cue = cueOf(order, entryId)
     if (cue == null) continue
     list.add(
@@ -240,6 +253,26 @@ export function dragOps(
     )
   }
   return list.ops
+}
+
+/**
+ * The first selected cell *On* cannot fill from a neighbour (D19): an empty cell of an FX or scenery
+ * column with nothing filled in it to copy, which opens a picker instead — the FX to start from, or
+ * the element's states.
+ */
+export function pickerCell(
+  order: readonly TimelineCueRef[],
+  cells: TimelineCells,
+  columns: ReadonlyMap<string, TimelineColumn>,
+  selected: readonly TimelineCellAddress[],
+): TimelineCellAddress | null {
+  for (const address of inOrder(order, selected)) {
+    const column = columns.get(address.columnId)
+    if (column == null || (column.kind !== 'fx' && column.kind !== 'scenery')) continue
+    if (filledOf(cells, address.entryId, column) != null) continue
+    if (nearestFilled(order, cells, column, address.entryId) == null) return address
+  }
+  return null
 }
 
 /**

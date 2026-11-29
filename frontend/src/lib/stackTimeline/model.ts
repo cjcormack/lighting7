@@ -47,6 +47,8 @@ export interface TimelineColumn {
   effect?: { fxType: string; attribute: string | null; targetType: string; targetKey: string }
   elementUuid?: string
   rig?: TimelineRigTarget
+  /** Added by this window with *+ Column* and not yet filled: its header offers *Remove*. */
+  extra?: boolean
 }
 
 /** A filled layer cell's marks — each a non-default setting of its layer. */

@@ -170,6 +170,9 @@ is nothing to pick up, and the reasoning is there so the idea isn't re-litigated
 | [`FU-UPDATE-STAGE-EFFECT-RAMP`](#fu-update-stage-effect-ramp) | Trigger | Cues | an operator sees the base under a running FX jump on *Update stage* rather than fade |
 | [`FU-SCALER-FLUSH-ON-STOP`](#fu-scaler-flush-on-stop) | Trigger | State | a grand-master level or blackout moved just before the desk stopped comes back as it was before |
 | [`FU-TIMELINE-MCP`](#fu-timeline-mcp) | Trigger | AI | an operator asks Claude to make an FX continue across cues |
+| [`FU-TIMELINE-BAND-COLLAPSE`](#fu-timeline-band-collapse) | Trigger | FE | a stack whose Timeline is wider than two screens |
+| [`FU-TIMELINE-INLINE-TIMING`](#fu-timeline-inline-timing) | Trigger | FE | an operator leaves the Timeline for the Table to change a fade |
+| [`FU-TIMELINE-STATE-CROSS-TYPE`](#fu-timeline-state-cross-type) | Trigger | FE | an operator asks to copy a colour from a par to a spot in the Timeline |
 | [`FU-LICENCE-TEXTS`](#fu-licence-texts) | Ready | Dist | — |
 | [`FU-LICENCE-POM-DRIFT`](#fu-licence-pom-drift) | Ready | Dist | — |
 | [`FU-CLOUD-PROTOCOL-PUBLISH`](#fu-cloud-protocol-publish) | Trigger | Dist | a third party builds against the cloud protocol |
@@ -3335,6 +3338,35 @@ a `get_timeline` tool answering `GET …/cue-stacks/{sid}/timeline` (entries by 
 with its `runUuid`), and an `edit_timeline` tool taking the same op batch as `timeline/edit` with
 cues named by stack number (`ai/CueEntryRefs.kt`), a `dryRun` first, through `editTimeline` — not a
 second writer of run keys.
+
+### `FU-TIMELINE-BAND-COLLAPSE`
+
+**Collapse a kind's band to one count column** · Trigger · Timeline-rig plan session 5, 2026-11-29
+
+Each kind's band on the Timeline (`StackTimeline`'s `SheetColumn.group`) always draws every column of
+its kind; the header menu hides one column at a time (`hiddenColumns`). **Trigger**: a stack whose
+Timeline is wider than two screens. **Then**: a band header that folds its kind to one narrow column
+counting what each cue holds of it, per window in `timeline.filters` beside `hiddenColumns`.
+
+### `FU-TIMELINE-INLINE-TIMING`
+
+**Edit Fade and Follow in place on the Timeline** · Trigger · Timeline-rig plan session 5, 2026-11-29
+
+The Timeline's Fade and Follow columns are read-outs; the Table edits them in place. **Trigger**: an
+operator leaves the Timeline for the Table to change a fade. **Then**: the Table's fade and follow
+cells (`CueSheet`'s editors) on the Timeline's two fixed columns, through the cue PATCH they use there,
+not `timeline/edit`.
+
+### `FU-TIMELINE-STATE-CROSS-TYPE`
+
+**Paste a rig cell's state between fixture types, by family** · Trigger · Timeline-rig plan session 5,
+2026-11-29
+
+`stateCopy` refuses another fixture type by name (plan D13, §7): a state carries attributes and
+channels one type's heads have. **Trigger**: an operator asks to copy a colour from a par to a spot in
+the Timeline. **Then**: a family-masked copy between types that writes each family's value as the
+destination type takes it — a colour as the destination's mix or nearest wheel slot, a level as a level
+— refusing a family the destination lacks, in `StateCopyPlanner` (`routes/cueStackTimelineState.kt`).
 
 ## History
 

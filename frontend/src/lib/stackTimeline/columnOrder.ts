@@ -35,7 +35,15 @@ export interface StoredTimelineFilters {
   selectionOnly: boolean
   /** The scenery elements' uuids hidden, so an element the stack starts to move shows. */
   hiddenScenery: string[]
+  /** The other columns a header's *Hide* took away, by stack id then column id (timeline-rig plan D20). */
+  hiddenColumns: Record<string, string[]>
+  /** *Compact*, today's widths, or *Wide* (D21). */
+  density: TimelineDensity
+  /** *Changes only*: every cell equal to the cue above's dimmed (D22). */
+  changesOnly: boolean
 }
+
+export type TimelineDensity = 'compact' | 'wide'
 
 /** 2 from when the Rig kind joined: a window's kinds stored before then gain it, as it would have been on. */
 export const TIMELINE_FILTERS_VERSION = 2
@@ -46,6 +54,19 @@ const ALL_KINDS: StoredTimelineFilters = {
   family: null,
   selectionOnly: false,
   hiddenScenery: [],
+  hiddenColumns: {},
+  density: 'compact',
+  changesOnly: false,
+}
+
+function parseHiddenColumns(parsed: unknown): Record<string, string[]> {
+  if (typeof parsed !== 'object' || parsed == null || Array.isArray(parsed)) return {}
+  const byStack: Record<string, string[]> = {}
+  for (const [stackId, ids] of Object.entries(parsed)) {
+    const parsedIds = parseIds(ids)
+    if (parsedIds != null && parsedIds.length > 0) byStack[stackId] = parsedIds
+  }
+  return byStack
 }
 
 export function parseTimelineFilters(parsed: unknown): StoredTimelineFilters {
@@ -59,6 +80,9 @@ export function parseTimelineFilters(parsed: unknown): StoredTimelineFilters {
     family: typeof p.family === 'string' ? p.family : null,
     selectionOnly: p.selectionOnly === true,
     hiddenScenery: parseIds(p.hiddenScenery) ?? [],
+    hiddenColumns: parseHiddenColumns(p.hiddenColumns),
+    density: p.density === 'wide' ? 'wide' : 'compact',
+    changesOnly: p.changesOnly === true,
   }
 }
 
@@ -70,13 +94,17 @@ export const timelineFiltersStore = createSyncStore<StoredTimelineFilters>({
   storage: sessionStorageArea,
 })
 
-/** A Look or palette column a window added with *+ Column*: empty until a cell is filled (§4.4). */
+/**
+ * A Look, palette or FX column a window added with *+ Column*: empty until a cell is filled (§4.4).
+ * An FX's [sourceId] is unused and its [fxType] names it (timeline-rig plan D19).
+ */
 export interface StoredExtraColumn {
-  kind: 'look' | 'palette'
+  kind: 'look' | 'palette' | 'fx'
   sourceId: number
   name: string
   target: CueTarget | null
   families: string[]
+  fxType?: string
 }
 
 function parseExtras(parsed: unknown): StoredExtraColumn[] {
@@ -85,7 +113,7 @@ function parseExtras(parsed: unknown): StoredExtraColumn[] {
     (c): c is StoredExtraColumn =>
       typeof c === 'object' &&
       c != null &&
-      (c.kind === 'look' || c.kind === 'palette') &&
+      (c.kind === 'look' || c.kind === 'palette' || (c.kind === 'fx' && typeof c.fxType === 'string')) &&
       typeof c.sourceId === 'number' &&
       typeof c.name === 'string' &&
       Array.isArray(c.families) &&

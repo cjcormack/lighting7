@@ -1,6 +1,4 @@
 import { useCallback, useMemo, useRef } from 'react'
-import { useNavigate } from 'react-router'
-import { toast } from 'sonner'
 import { Eraser, PanelBottom, SlidersHorizontal } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { EditorSurface } from '@/components/editor/EditorSurface'
@@ -9,13 +7,8 @@ import type { TimelineEditOp, TimelineEditResponse, TimelineRigCell } from '@/ap
 import { CueRowStoreProvider, type CueTimelineSender } from '@/components/cues/editor/CueRowStore'
 import { CueValuesViewProvider } from '@/components/cues/editor/CueValuesView'
 import { CueValuesGrid } from '@/components/cues/editor/CueValuesGrid'
-import { useInclude } from '@/components/programmer/useInclude'
-import { publishIncludeSelection } from '@/store/includeSelection'
-import { replaceDeskSelectionTargets } from '@/store/selection'
-import { useProgrammerElsewhere } from '@/store/windows'
-import { setShowInclude } from '@/lib/showInclude'
+import { useTimelineEditInProgrammer } from './useTimelineEditInProgrammer'
 import { RIG_FAMILIES, rigSourceWords, rigValueWords, type TimelineColumn } from '@/lib/stackTimeline'
-import { PROGRAMMER_ELSEWHERE_TOAST_ID } from './CueActions'
 
 const FAMILY_WORD: Record<string, string> = { INTENSITY: 'Intensity', COLOUR: 'Colour', POSITION: 'Position', BEAM: 'Beam' }
 const GESTURE_WORD = { values: 'set', press: 'pressed', fx: 'FX picked' } as const
@@ -67,9 +60,7 @@ export function TimelineRigPopover({
   const anchorRef = useRef<{ getBoundingClientRect(): DOMRect } | null>(null)
   anchorRef.current = { getBoundingClientRect: () => anchor()?.getBoundingClientRect() ?? new DOMRect() }
   const regionRef = useRef<HTMLDivElement | null>(null)
-  const navigate = useNavigate()
-  const { includeCue } = useInclude(projectId)
-  const elsewhere = useProgrammerElsewhere(projectId)
+  const { edit: editCue, elsewhere } = useTimelineEditInProgrammer(projectId)
   const focus = useMemo<CueTarget>(() => ({ type: target.type, key: target.key }), [target.type, target.key])
   const title = `${column.name} in ${cueLabel}`
 
@@ -86,24 +77,8 @@ export function TimelineRigPopover({
     onClose()
   })
 
-  const editInProgrammer = guarded(async () => {
-    const there = elsewhere
-    const response = await includeCue(cueId, entryId)
-    if (response == null) return
-    setShowInclude({ projectId, cueId, entryId })
-    const programmer = `/projects/${projectId}/programmer`
-    onClose()
-    if (there == null) {
-      publishIncludeSelection(target.type === 'fixture' ? [target.key] : [], target.type === 'group' ? [target.key] : [])
-      navigate(programmer)
-      return
-    }
-    replaceDeskSelectionTargets([target])
-    const cue = cueNumber ? `Q${cueNumber} ${cueName}` : cueName
-    toast(`${cue} loaded into the programmer on ${there.name}, ${column.name} selected`, {
-      id: PROGRAMMER_ELSEWHERE_TOAST_ID,
-      action: { label: 'Open here', onClick: () => navigate(programmer) },
-    })
+  const editInProgrammer = guarded(() => {
+    void editCue({ cueId, entryId, name: cueName, cueNumber }, target, column.name).then((done) => done && onClose())
   })
 
   const families = RIG_FAMILIES.flatMap((name) => cell?.families.filter((f) => f.family === name) ?? [])

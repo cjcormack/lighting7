@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cueRow, markerRow } from '@/test/cueEntries'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CueStack } from '@/api/cueStacksApi'
 import type {
@@ -17,11 +17,11 @@ import type {
 
 /**
  * Editing the Timeline (stack-timeline plan §4.4): every gesture — a second click, ⏎, ⌫, a drag of
- * a run's end, the bar's On · Off · Fill ↓, Replace and Settings, a scenery cell's popover, Undo —
+ * a run's end, the bar's On · Off · Fill ↓, Replace and Settings, a scenery cell's popover —
  * is **exactly one** request to `timeline/edit`; locked, each asks to unlock and sends nothing.
  */
 let TIMELINE: StackTimelineData | undefined
-let ANSWER: TimelineEditResponse
+let ANSWER: TimelineEditResponse & { requestId?: string | null }
 const requests: { ops: TimelineEditOp[] }[] = []
 const edit = vi.fn((arg: { ops: TimelineEditOp[] }) => {
   requests.push(arg)
@@ -65,6 +65,7 @@ vi.mock('@/store/palettes', () => ({
     ],
   }),
 }))
+vi.mock('@/store/fixtureFx', () => ({ useFxLibraryQuery: () => ({ data: [{ name: 'Wave', family: 'intensity' }] }) }))
 vi.mock('@/store/looks', () => ({ useLookListQuery: () => ({ data: [{ id: 4, name: 'Warm', families: ['INTENSITY'] }] }) }))
 vi.mock('@/store/speedMasters', () => ({
   useSpeedMasterListQuery: () => ({ data: [] }),
@@ -134,6 +135,20 @@ vi.mock('@/components/scenery/SceneryControl', () => ({
     </button>
   ),
 }))
+/** The History's undo by request (timeline-rig plan D23), which the toast's Undo goes through. */
+const undoRequests = vi.fn()
+vi.mock('@/components/history/historyActions', () => ({
+  entryUndoAction: (projectId: number, requestIds: readonly string[]) => ({ label: 'Undo', onClick: () => undoRequests(projectId, requestIds) }),
+}))
+vi.mock('./TimelineFxPickPopover', () => ({
+  TimelineFxPickPopover: (props: { onPick: (effect: unknown) => void; onClose: () => void }) => (
+    <div data-timeline-fx-pick>
+      <button type="button" onClick={() => (props.onPick({ fxType: 'Wave', targetType: 'fixture', targetKey: 'hex-1' }), props.onClose())}>
+        Pick Wave
+      </button>
+    </div>
+  ),
+}))
 const toast = vi.fn()
 vi.mock('sonner', () => ({ toast: (...args: unknown[]) => toast(...args) }))
 const navigate = vi.fn()
@@ -150,8 +165,7 @@ vi.mock('@tanstack/react-virtual', () => ({
 }))
 
 import { StackTimeline } from './StackTimeline'
-import { resetTimelineUndo } from './TimelineEditing'
-import { timelineFiltersStore } from '@/lib/stackTimeline/columnOrder'
+import { timelineColumnOrderStore, timelineExtraColumnsStore, timelineFiltersStore } from '@/lib/stackTimeline/columnOrder'
 import { cuePaneOpenStore } from './CueEditorPane'
 
 const STACK: CueStack = {
@@ -202,8 +216,7 @@ function cell(entryId: number, col: string): HTMLElement {
 }
 
 /**
- * One press sent and its answer settled. ⌘Z reaches only an Undo step the answer has recorded, and
- * the press's toast is called once it has, so waiting on `edit` alone lets ⌘Z land too early.
+ * One press sent and its answer settled: the press's toast is called once it has.
  */
 async function pressAnswered() {
   await waitFor(() => expect(edit).toHaveBeenCalledTimes(1))
@@ -222,8 +235,9 @@ beforeEach(() => {
   edit.mockClear()
   toast.mockClear()
   openUpdateStage.mockClear()
-  resetTimelineUndo()
+  undoRequests.mockClear()
   timelineFiltersStore.reset()
+  timelineColumnOrderStore(10).reset()
   sessionStorage.clear()
   EDITED = false
   ELSEWHERE = null
@@ -232,7 +246,7 @@ beforeEach(() => {
   includeCue.mockClear()
   navigate.mockClear()
   cuePaneOpenStore.reset()
-  ANSWER = { changed: [2], released: [], before: [{ cueId: 2, layers: [], adHocFx: [], scenery: [] }], edited: [] }
+  ANSWER = { changed: [2], released: [], before: [{ cueId: 2, layers: [], adHocFx: [], scenery: [] }], edited: [], requestId: 'h-1' }
   TIMELINE = {
     stackId: 10,
     entries: [
@@ -300,12 +314,13 @@ describe('one cell', () => {
     expect(requests[1].ops.map((op) => op.op)).toEqual(['layerOff'])
   })
 
-  it('names what a press released, and its toast’s Undo sends the before back as one restore', async () => {
+  it('names what a press released, and its toast’s Undo is the History’s undo of that request', async () => {
     ANSWER = {
       changed: [3],
       released: [{ cueId: 3, source: { kind: 'PALETTE', id: 7, uuid: 'p7', name: 'Lavender' }, targets: [{ type: 'fixture', key: 'hex-1' }] }],
       before: [{ cueId: 3, layers: [{ paletteId: 7 }], adHocFx: [], scenery: [] }],
       edited: [],
+      requestId: 'h-7',
     }
     TIMELINE!.entries.push(entry(105, { layers: [lavender(15, { source: { kind: 'PALETTE', id: 8, uuid: 'p8', name: 'Amber', families: ['COLOUR'] } })] }))
     mount({ stack: { ...STACK, cues: [...STACK.cues, cueRow(5, { name: 'Five' })] } })
@@ -316,58 +331,34 @@ describe('one cell', () => {
     const [message, options] = toast.mock.calls[0] as [string, { action: { onClick: () => void } }]
     expect(message).toBe('Amber on Hex 1 in Q3. Lavender released there.')
     act(() => options.action.onClick())
-    await waitFor(() => expect(edit).toHaveBeenCalledTimes(2))
-    expect(requests[1].ops).toEqual([{ op: 'restore', cueId: 3, layers: [{ paletteId: 7 }], adHocFx: [], scenery: [] }])
-  })
-
-  it('⌘Z undoes the last gesture as one request', async () => {
-    mount()
-    fireEvent.click(cell(102, PALETTE))
-    fireEvent.click(cell(102, PALETTE))
-    await pressAnswered()
-    fireEvent.keyDown(window, { key: 'z', metaKey: true })
-    await waitFor(() => expect(edit).toHaveBeenCalledTimes(2))
-    expect(requests[1].ops.map((op) => op.op)).toEqual(['restore'])
-  })
-
-  it('⌘Z’s toast drops the Undo it replaced, and an Undo the desk refuses is dropped', async () => {
-    mount()
-    fireEvent.click(cell(102, PALETTE))
-    fireEvent.click(cell(102, PALETTE))
-    await pressAnswered()
-    edit.mockImplementationOnce((arg: { ops: TimelineEditOp[] }) => {
-      requests.push(arg)
-      return { unwrap: () => Promise.reject({ status: 400 }) }
-    })
-    fireEvent.keyDown(window, { key: 'z', metaKey: true })
-    await waitFor(() => expect(edit).toHaveBeenCalledTimes(2))
-    fireEvent.keyDown(window, { key: 'z', metaKey: true })
-    await act(async () => {})
-    expect(edit).toHaveBeenCalledTimes(2)
-  })
-
-  it('a put-back toast carries no Undo', async () => {
-    mount()
-    fireEvent.click(cell(102, PALETTE))
-    fireEvent.click(cell(102, PALETTE))
-    await pressAnswered()
-    fireEvent.keyDown(window, { key: 'z', metaKey: true })
-    await waitFor(() => expect(toast).toHaveBeenCalledWith('Put back', expect.objectContaining({ action: undefined })))
-    const [, options] = toast.mock.calls.at(-1) as [string, object]
-    expect('action' in options).toBe(true)
-  })
-
-  it('locked, the toast’s Undo asks to unlock and sends nothing', async () => {
-    const onRequestUnlock = vi.fn()
-    const { rerender } = mount({ onRequestUnlock })
-    fireEvent.click(cell(102, PALETTE))
-    fireEvent.click(cell(102, PALETTE))
-    await waitFor(() => expect(toast).toHaveBeenCalled())
-    const [, options] = toast.mock.calls[0] as [string, { action: { onClick: () => void } }]
-    rerender(<StackTimeline stack={STACK} projectId={1} activeEntryId={null} locked onRequestUnlock={onRequestUnlock} />)
-    act(() => options.action.onClick())
-    expect(screen.getByRole('alertdialog')).toBeTruthy()
+    expect(undoRequests).toHaveBeenCalledWith(1, ['h-7'])
     expect(edit).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves ⌘Z to the desk’s History: no request, the key unclaimed', async () => {
+    mount()
+    fireEvent.click(cell(102, PALETTE))
+    fireEvent.click(cell(102, PALETTE))
+    await pressAnswered()
+    const event = new KeyboardEvent('keydown', { key: 'z', metaKey: true, bubbles: true, cancelable: true })
+    window.dispatchEvent(event)
+    await act(async () => {})
+    expect(event.defaultPrevented).toBe(false)
+    expect(edit).toHaveBeenCalledTimes(1)
+  })
+
+  it('a gesture that changed nothing, or answered no request id, carries no Undo', async () => {
+    ANSWER = { changed: [], released: [], before: [], edited: [], requestId: 'h-2' }
+    mount()
+    fireEvent.click(cell(102, PALETTE))
+    fireEvent.click(cell(102, PALETTE))
+    await pressAnswered()
+    expect((toast.mock.calls[0] as [string, { action?: unknown }])[1].action).toBeUndefined()
+    ANSWER = { changed: [2], released: [], before: [], edited: [], requestId: null }
+    fireEvent.click(cell(104, PALETTE))
+    fireEvent.click(cell(104, PALETTE))
+    await waitFor(() => expect(toast).toHaveBeenCalledTimes(2))
+    expect((toast.mock.calls[1] as [string, { action?: unknown }])[1].action).toBeUndefined()
   })
 })
 
@@ -470,7 +461,7 @@ describe('a range', () => {
 
 it('dragging a run’s end down fills the cells it crosses in one request', async () => {
   mount()
-  const handle = cell(103, PALETTE).querySelector('[data-timeline-handle]')!
+  const handle = cell(103, PALETTE).querySelector('[data-timeline-handle="bottom"]')!
   const target = document.querySelector('[data-row-id="entry:104"]')!
   document.elementFromPoint = vi.fn(() => target)
   fireEvent.pointerDown(handle, { clientX: 400, clientY: 120 })
@@ -553,7 +544,7 @@ describe('FX cells', () => {
 
   it('dragging a run’s end down copies its row into the cells it crosses: one request', async () => {
     mount()
-    const handle = cell(103, FX).querySelector('[data-timeline-handle]')!
+    const handle = cell(103, FX).querySelector('[data-timeline-handle="bottom"]')!
     document.elementFromPoint = vi.fn(() => document.querySelector('[data-row-id="entry:104"]')!)
     fireEvent.pointerDown(handle, { clientX: 400, clientY: 120 })
     act(() => {
@@ -1033,5 +1024,298 @@ describe('copy and paste for every cell', () => {
     const paste = () => document.querySelector<HTMLButtonElement>('[data-timeline-verb="Paste"]')!
     await waitFor(() => expect(paste().title).toBe('Q2: House tabs has no change to copy\nQ4: House tabs has no change to copy'))
     expect(paste().disabled).toBe(true)
+  })
+})
+
+// ── The review items (lighting7 timeline-rig plan D17–D22) ───────────────────────────────────────────
+
+/** The bar's verbs and the context menu's, by key, in order. */
+function barVerbs(): string[] {
+  return [...document.querySelectorAll('[data-timeline-verb]')].map((b) => b.getAttribute('data-timeline-verb')!)
+}
+function menuVerbs(): string[] {
+  return [...document.querySelectorAll('[data-timeline-menu-verb]')].map((b) => b.getAttribute('data-timeline-menu-verb')!)
+}
+function barEnabled(): boolean[] {
+  return [...document.querySelectorAll<HTMLButtonElement>('[data-timeline-verb]')].map((b) => !b.disabled)
+}
+function menuEnabled(): boolean[] {
+  return [...document.querySelectorAll('[data-timeline-menu-verb]')].map((b) => b.getAttribute('data-disabled') == null)
+}
+
+describe('the context menu', () => {
+  const FX = 'fx:Pulse:dimmer:fixture:hex-1'
+  beforeEach(() => {
+    TIMELINE!.entries[3].fx = [
+      { id: 3, uuid: 'u3', runUuid: null, fxType: 'Pulse', attribute: 'dimmer', targetType: 'fixture', targetKey: 'hex-1', family: 'INTENSITY', heads: ['hex-1'], settings: {} },
+    ]
+    RIG = rigRead()
+    RIG_COLUMNS = RIG_REFS
+  })
+
+  it.each([
+    ['a palette cell', 103, PALETTE],
+    ['an empty palette cell', 102, PALETTE],
+    ['a scenery cell', 101, SCENERY],
+    ['an FX cell', 103, FX],
+    ['a rig cell', 101, HEX_1],
+  ])('on %s carries the bar’s verbs, each on or off as the bar has it', (_name, entryId, col) => {
+    mount()
+    fireEvent.contextMenu(cell(entryId, col))
+    expect(screen.getByRole('menu')).toBeTruthy()
+    expect(menuVerbs()).toEqual(barVerbs())
+    expect(menuEnabled()).toEqual(barEnabled())
+  })
+
+  it('selects the cell it opens on, and a verb from it is the bar’s one request', async () => {
+    mount()
+    fireEvent.click(cell(101, PALETTE))
+    fireEvent.contextMenu(cell(102, PALETTE))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'On' }))
+    await waitFor(() => expect(edit).toHaveBeenCalledTimes(1))
+    expect(requests[0].ops).toEqual([
+      { op: 'layerOn', cueId: 2, source: { kind: 'PALETTE', id: 7 }, target: { type: 'fixture', key: 'hex-1' }, settingsFrom: 11 },
+    ])
+  })
+
+  it('carries an FX cell’s Break and Join, and Edit in programmer for the cell’s cue', async () => {
+    TIMELINE!.entries[1].fx = [{ ...TIMELINE!.entries[3].fx[0], id: 2, uuid: 'u2', runUuid: 'run-a' }]
+    mount()
+    fireEvent.contextMenu(cell(103, FX))
+    expect(screen.getByRole('menuitem', { name: 'Break run at Q3' }).getAttribute('data-disabled')).not.toBeNull()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Join run above' }))
+    await waitFor(() => expect(edit).toHaveBeenCalledTimes(1))
+    expect(requests[0].ops).toEqual([{ op: 'joinRun', cueId: 3, fxUuid: 'u3', entryId: 103 }])
+    fireEvent.contextMenu(cell(101, HEX_1))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit in programmer' }))
+    await waitFor(() => expect(includeCue).toHaveBeenCalledWith(1, 101))
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/projects/1/programmer'))
+    expect(publishIncludeSelection).toHaveBeenCalledWith(['hex-1'], [])
+  })
+
+  it('locked, a verb from it asks to unlock and sends nothing', () => {
+    mount({ locked: true, onRequestUnlock: vi.fn() })
+    fireEvent.contextMenu(cell(102, PALETTE))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'On' }))
+    expect(screen.getByRole('alertdialog')).toBeTruthy()
+    expect(edit).not.toHaveBeenCalled()
+  })
+
+  it('opens on a touch’s long press at the finger, and the release toggles nothing', () => {
+    vi.useFakeTimers()
+    try {
+      mount()
+      const target = cell(102, PALETTE)
+      // Selected first, so a click the hold did not swallow would toggle it.
+      fireEvent.click(target)
+      document.elementFromPoint = vi.fn(() => target)
+      fireEvent.pointerDown(target, { pointerType: 'touch', button: 0, clientX: 300, clientY: 80 })
+      act(() => vi.advanceTimersByTime(600))
+      fireEvent.pointerUp(target, { pointerType: 'touch' })
+      fireEvent.click(target)
+      expect(screen.getByRole('menu')).toBeTruthy()
+      expect(edit).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('leaves a right-click off the cells to the browser', () => {
+    mount()
+    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+    document.querySelector('[data-timeline-filters]')!.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(false)
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+})
+
+it('dragging a run’s top up fills the earlier cues it crosses: one request', async () => {
+  mount()
+  const handle = cell(103, PALETTE).querySelector('[data-timeline-handle="top"]')!
+  document.elementFromPoint = vi.fn(() => document.querySelector('[data-row-id="entry:102"]')!)
+  fireEvent.pointerDown(handle, { clientX: 400, clientY: 120 })
+  act(() => {
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 400, clientY: 90 }))
+  })
+  expect(document.querySelector('[data-row-id="entry:102"] [data-timeline-ghost="fill"]')).toBeTruthy()
+  act(() => {
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 400, clientY: 90 }))
+  })
+  await waitFor(() => expect(edit).toHaveBeenCalledTimes(1))
+  expect(requests[0].ops).toEqual([
+    { op: 'layerOn', cueId: 2, source: { kind: 'PALETTE', id: 7 }, target: { type: 'fixture', key: 'hex-1' }, settingsFrom: 13 },
+  ])
+})
+
+describe('the pickers', () => {
+  const WAVE = 'fx-extra:Wave:fixture:hex-1'
+  beforeEach(() => {
+    timelineExtraColumnsStore(10).set([{ kind: 'fx', sourceId: 0, name: 'Wave', fxType: 'Wave', target: { type: 'fixture', key: 'hex-1' }, families: ['INTENSITY'] }])
+  })
+
+  it('On in an empty FX column opens the FX picker, whose pick is one fxOn with the effect', async () => {
+    mount()
+    fireEvent.click(cell(102, WAVE))
+    fireEvent.click(document.querySelector('[data-timeline-verb="On"]')!)
+    expect(edit).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Pick Wave' }))
+    await waitFor(() => expect(edit).toHaveBeenCalledTimes(1))
+    expect(requests[0].ops).toEqual([{ op: 'fxOn', cueId: 2, effect: { fxType: 'Wave', targetType: 'fixture', targetKey: 'hex-1' } }])
+    expect(document.querySelector('[data-timeline-fx-pick]')).toBeNull()
+  })
+
+  it('another FX picked in an added column lands in its own column, and the added one goes', async () => {
+    timelineExtraColumnsStore(10).set([{ kind: 'fx', sourceId: 0, name: 'Chase', fxType: 'Chase', target: { type: 'fixture', key: 'hex-1' }, families: ['INTENSITY'] }])
+    mount()
+    fireEvent.click(cell(102, 'fx-extra:Chase:fixture:hex-1'))
+    fireEvent.click(document.querySelector('[data-timeline-verb="On"]')!)
+    fireEvent.click(screen.getByRole('button', { name: 'Pick Wave' }))
+    await waitFor(() => expect(timelineExtraColumnsStore(10).getSnapshot()).toEqual([]))
+    expect(requests[0].ops).toEqual([{ op: 'fxOn', cueId: 2, effect: { fxType: 'Wave', targetType: 'fixture', targetKey: 'hex-1' } }])
+  })
+
+  it('a second click on an empty FX column’s cell opens it too', () => {
+    mount()
+    fireEvent.click(cell(103, WAVE))
+    fireEvent.click(cell(103, WAVE))
+    expect(document.querySelector('[data-timeline-fx-pick]')).toBeTruthy()
+    expect(edit).not.toHaveBeenCalled()
+  })
+
+  it('On in a scenery column with no change to copy opens the element’s states', () => {
+    TIMELINE = {
+      ...TIMELINE!,
+      entries: TIMELINE!.entries.map((e) =>
+        e.kind === 'CUE' ? { ...e, scenery: [], trackedScenery: [{ elementUuid: 'tabs', state: { open: 1 }, fromCueId: null }] } : e,
+      ),
+    }
+    mount()
+    fireEvent.click(cell(102, SCENERY))
+    fireEvent.click(document.querySelector('[data-timeline-verb="On"]')!)
+    expect(document.querySelector('[data-timeline-scenery]')).toBeTruthy()
+    expect(edit).not.toHaveBeenCalled()
+  })
+
+  it('+ Column lists the FX on the desk selection’s target', () => {
+    timelineExtraColumnsStore(10).set([])
+    mount()
+    fireEvent.click(document.querySelector('[data-timeline-add-column]')!)
+    expect(screen.getByRole('button', { name: /Wave/ }).hasAttribute('disabled')).toBe(true)
+  })
+})
+
+describe('the header', () => {
+  function headerMenu(name: string) {
+    fireEvent.pointerDown(screen.getByRole('button', { name: `${name}'s column` }), { button: 0, ctrlKey: false })
+    return screen.getByRole('menu')
+  }
+
+  it('hides a column for this window and stack, and the hidden count shows it again', () => {
+    mount()
+    fireEvent.click(within(headerMenu('Lavender')).getByRole('menuitem', { name: 'Hide' }))
+    expect(document.querySelector(`[data-column-header="${PALETTE}"]`)).toBeNull()
+    expect(timelineFiltersStore.getSnapshot().hiddenColumns).toEqual({ 10: [PALETTE] })
+    fireEvent.click(document.querySelector('[data-timeline-unhide]')!)
+    expect(document.querySelector(`[data-column-header="${PALETTE}"]`)).not.toBeNull()
+  })
+
+  it('selects every cue cell of its column', () => {
+    mount()
+    fireEvent.click(within(headerMenu('Lavender')).getByRole('menuitem', { name: 'Select column' }))
+    expect(screen.getByText('4 cells')).toBeTruthy()
+  })
+
+  it('opens its palette', () => {
+    mount()
+    fireEvent.click(within(headerMenu('Lavender')).getByRole('menuitem', { name: 'Open palette' }))
+    expect(navigate).toHaveBeenCalledWith('/projects/1/palettes?edit=7')
+  })
+
+  it('drags onto another header of its kind to reorder this window’s columns, never across kinds', () => {
+    TIMELINE!.entries[3].layers.push(lavender(16, { source: { kind: 'PALETTE', id: 8, uuid: 'p8', name: 'Amber', families: ['COLOUR'] } }))
+    mount()
+    const amber = 'palette:8:fixture:hex-1'
+    const header = (id: string) => document.querySelector(`[data-timeline-header="${CSS.escape(id)}"]`)!
+    const data = { setData: () => {}, effectAllowed: '' }
+    fireEvent.dragStart(header(amber), { dataTransfer: data })
+    fireEvent.dragOver(header(SCENERY), { dataTransfer: data })
+    fireEvent.drop(header(SCENERY), { dataTransfer: data })
+    expect(timelineColumnOrderStore(10).getSnapshot()).toBeNull()
+    fireEvent.dragStart(header(amber), { dataTransfer: data })
+    fireEvent.dragOver(header(PALETTE), { dataTransfer: data })
+    fireEvent.drop(header(PALETTE), { dataTransfer: data })
+    const order = timelineColumnOrderStore(10).getSnapshot()!
+    expect(order.indexOf(amber)).toBeLessThan(order.indexOf(PALETTE))
+  })
+
+  it('moves a Look or palette column within its kind from its menu, in this window’s order', () => {
+    TIMELINE!.entries[3].layers.push(lavender(16, { source: { kind: 'PALETTE', id: 8, uuid: 'p8', name: 'Amber', families: ['COLOUR'] } }))
+    mount()
+    const amber = 'palette:8:fixture:hex-1'
+    fireEvent.click(within(headerMenu('Amber')).getByRole('menuitem', { name: 'Move left' }))
+    const order = timelineColumnOrderStore(10).getSnapshot()!
+    expect(order.indexOf(amber)).toBeLessThan(order.indexOf(PALETTE))
+  })
+})
+
+describe('Changes only and the densities', () => {
+  it('dims every cell equal to the cue above’s, in every kind', () => {
+    TIMELINE!.entries[1].layers = [lavender(12, { amount: 0.6 })]
+    RIG = rigRead()
+    RIG_COLUMNS = RIG_REFS
+    mount()
+    const dim = (entryId: number, col: string) => cell(entryId, col).hasAttribute('data-timeline-unchanged')
+    expect(dim(102, PALETTE)).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Changes only' }))
+    expect(dim(101, PALETTE)).toBe(false)
+    expect(dim(102, PALETTE)).toBe(true)
+    expect(dim(103, PALETTE)).toBe(false)
+    expect(dim(101, SCENERY)).toBe(false)
+    expect(dim(102, SCENERY)).toBe(true)
+    expect(dim(102, HEX_1)).toBe(false)
+  })
+
+  it('dims a Look cell holding the same Look with the same settings as the cue above’s', () => {
+    const warm = (id: number, over: Partial<TimelineLayer> = {}) =>
+      lavender(id, { source: { kind: 'LOOK', id: 4, uuid: 'l4', name: 'Warm', families: ['COLOUR'] }, targets: [], ...over })
+    TIMELINE!.entries[0].layers = [warm(21)]
+    TIMELINE!.entries[1].layers = [warm(22)]
+    TIMELINE!.entries[3].layers = [warm(23, { amount: 0.5 })]
+    mount()
+    const LOOK = 'look:4:*'
+    fireEvent.click(screen.getByRole('button', { name: 'Changes only' }))
+    const dim = (entryId: number) => cell(entryId, LOOK).hasAttribute('data-timeline-unchanged')
+    expect([101, 102, 103, 104].map(dim)).toEqual([false, true, false, false])
+  })
+
+  it('dims an FX cell in the same run with the same settings as the cue above’s', () => {
+    const pulse = (uuid: string, runUuid: string | null, settings: Record<string, unknown> = { cycle: 1 }): TimelineFx => ({
+      id: Number(uuid.slice(1)),
+      uuid,
+      runUuid,
+      fxType: 'Pulse',
+      attribute: 'dimmer',
+      targetType: 'fixture',
+      targetKey: 'hex-1',
+      family: 'INTENSITY',
+      heads: ['hex-1'],
+      settings,
+    })
+    TIMELINE!.entries[0].fx = [pulse('u1', 'run-a')]
+    TIMELINE!.entries[1].fx = [pulse('u2', 'run-a')]
+    TIMELINE!.entries[3].fx = [pulse('u3', 'run-a', { cycle: 2 })]
+    TIMELINE!.entries[4].fx = [pulse('u4', null)]
+    mount()
+    const FX = 'fx:Pulse:dimmer:fixture:hex-1'
+    fireEvent.click(screen.getByRole('button', { name: 'Changes only' }))
+    const dim = (entryId: number) => cell(entryId, FX).hasAttribute('data-timeline-unchanged')
+    expect([101, 102, 103, 104].map(dim)).toEqual([false, true, false, false])
+  })
+
+  it('Wide widens every column, per window', () => {
+    mount()
+    fireEvent.click(screen.getByRole('button', { name: 'Wide' }))
+    expect(timelineFiltersStore.getSnapshot().density).toBe('wide')
+    expect(document.querySelector('[style*="min-width"]')?.getAttribute('style')).toContain(`${260 + 116 + 132 * 2}px`)
   })
 })

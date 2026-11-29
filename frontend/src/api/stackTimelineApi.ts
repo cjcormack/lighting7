@@ -208,7 +208,7 @@ export interface TimelineEditResponse {
   changed: number[]
   /** Each press's knock-on: another record taken off the pressed targets in that cue (D5). */
   released: { cueId: number; source: { kind: string; id: number; uuid: string; name: string }; targets: CueTarget[] }[]
-  /** Each changed cue as the batch found it — what Undo sends back as `restore` ops. */
+  /** Each changed cue as the batch found it, which a `restore` op puts back. */
   before: TimelineCueSnapshot[]
   /** The live cues marked edited since GO. */
   edited: number[]

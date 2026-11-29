@@ -13,22 +13,24 @@ import type { StageElementDto } from '@/api/stageElementApi'
 import type {
   StackTimeline as StackTimelineData,
   TimelineCellRef,
-  TimelineCueSnapshot,
   TimelineEditOp,
   TimelineEditRefusal,
   TimelineEditResponse,
   TimelineLayer,
   TimelineLayerFields,
 } from '@/api/stackTimelineApi'
+import type { TimelineEditAnswer } from '@/store/cueStacks'
 import { useCheckCueStackTimelineEditMutation, useEditCueStackTimelineMutation } from '@/store/cueStacks'
+import { entryUndoAction } from '@/components/history/historyActions'
 import { useLookListQuery } from '@/store/looks'
 import { usePaletteListQuery } from '@/store/palettes'
 import { useSpeedMasterListQuery } from '@/store/speedMasters'
-import { parseAttributeMask, serializeAttributeMask } from '@/lib/attributeFamily'
+import { useFxLibraryQuery } from '@/store/fixtureFx'
+import { attributeFamilyForFxFamily, parseAttributeMask, serializeAttributeMask } from '@/lib/attributeFamily'
 import { MaskToggles, maskIsEmpty, maskToWire, useMaskDraft, type MaskValue } from '@/components/programmer/maskPicker'
 import { shownSceneryState } from '@/lib/scenery'
 import { useCycleSeconds } from '@/components/fx/useCycleSeconds'
-import { cellTargetOf, fxCycleWords, replacePlan, settingsChangeLabel, sharedValue, type FxRunCell, type FxRunVerb, type TimelineColumn } from '@/lib/stackTimeline'
+import { cellTargetOf, fxCycleWords, type TimelineCellAddress, replacePlan, settingsChangeLabel, sharedValue, type FxRunCell, type FxRunVerb, type TimelineColumn } from '@/lib/stackTimeline'
 import { fxDynamicsParts } from '@/lib/fxDynamics'
 import { runsWord } from '@/components/fx/fxEditorModel'
 import type { FxDirection } from '@/api/fxApi'
@@ -38,75 +40,33 @@ import { SceneryControl } from '@/components/scenery/SceneryControl'
 import { TIMELINE_LAST_FOLD_CLASS } from './timelineFolds'
 
 /**
- * Each stack's Undo steps, last first, kept while the window lives (§4.4): one step per gesture,
- * the answer's `before`, which Undo sends back as `restore` ops (P5). Module-level, so switching
- * the stack's view and back keeps them.
+ * The Timeline's one write door: each gesture as **one** request to `timeline/edit`, and a toast
+ * naming what it did with *Undo* on it. The desk makes every request a History entry of its own
+ * (timeline-rig plan D23), so the toast's *Undo* is the History's undo of that entry, found by the
+ * request's id, through the History's own lock question and conflicts. A refusal is the desk's,
+ * toasted by the error middleware.
  */
-const undoSteps = new Map<number, TimelineCueSnapshot[][]>()
-
-/** Forget every stack's Undo — for tests. */
-export function resetTimelineUndo(): void {
-  undoSteps.clear()
-}
-
-/**
- * The Timeline's one write door: each gesture as **one** request to `timeline/edit`, its answer's
- * `before` pushed as one Undo step, and a toast naming what it did with *Undo* on it. ⌘Z and the
- * toast's *Undo* send the last step back as `restore` ops; while [lock] says locked, both ask to
- * unlock instead. A refusal is the desk's, toasted by the error middleware, and changes nothing here
- * — but an Undo the desk refuses as invalid is dropped, since it would be refused every time.
- */
-export function useTimelineEdits(projectId: number, stackId: number, lock: { locked: boolean; onLocked?: () => void }) {
+export function useTimelineEdits(projectId: number, stackId: number) {
   const [edit, { isLoading }] = useEditCueStackTimelineMutation()
   const toastId = `timeline-edit-${stackId}`
-  const [depth, setDepth] = useState(() => undoSteps.get(stackId)?.length ?? 0)
-  const lockRef = useRef(lock)
-  lockRef.current = lock
-
-  const undo = useCallback(async () => {
-    if (lockRef.current.locked) {
-      lockRef.current.onLocked?.()
-      return
-    }
-    const steps = undoSteps.get(stackId)
-    const step = steps?.pop()
-    if (steps == null || step == null) return
-    setDepth(steps.length)
-    try {
-      await edit({ projectId, stackId, ops: step.map((cue) => ({ op: 'restore' as const, ...cue })) }).unwrap()
-      toast('Put back', { id: toastId, action: undefined })
-    } catch (error) {
-      if ((error as { status?: unknown } | null)?.status === 400) return
-      steps.push(step)
-      setDepth(steps.length)
-    }
-  }, [edit, projectId, stackId, toastId])
 
   const send = useCallback(
-    async (ops: TimelineEditOp[], words: (answer: TimelineEditResponse) => string): Promise<TimelineEditResponse | null> => {
+    async (ops: TimelineEditOp[], words: (answer: TimelineEditResponse) => string): Promise<TimelineEditAnswer | null> => {
       if (ops.length === 0) return null
-      let answer: TimelineEditResponse
+      let answer: TimelineEditAnswer
       try {
         answer = await edit({ projectId, stackId, ops }).unwrap()
       } catch {
         return null
       }
-      if (answer.before.length > 0) {
-        const steps = undoSteps.get(stackId) ?? []
-        steps.push(answer.before)
-        undoSteps.set(stackId, steps)
-        setDepth(steps.length)
-      }
-      toast(words(answer), {
-        id: toastId,
-        action: answer.before.length > 0 ? { label: 'Undo', onClick: () => void undo() } : undefined,
-      })
+      const undo = answer.changed.length > 0 && answer.requestId != null ? entryUndoAction(projectId, [answer.requestId]) : undefined
+      toast(words(answer), { id: toastId, action: undo })
       return answer
     },
-    [edit, projectId, stackId, toastId, undo],
+    [edit, projectId, stackId, toastId],
   )
 
-  return { send, undo, canUndo: depth > 0, busy: isLoading }
+  return { send, busy: isLoading }
 }
 
 /** A gesture's dry run (timeline-rig plan §3.3): what the desk would do, or why it would refuse. */
@@ -217,83 +177,56 @@ export interface TimelineVerbState {
   /** The one Look or palette column the selection is in, with the cues whose cell is filled. */
   replace: { column: TimelineColumn; cueIds: number[] } | null
   layers: { cueId: number; layer: TimelineLayer }[]
+  /** A selected cell *On* has nothing to fill from, which opens its picker instead (D19). */
+  picker: TimelineCellAddress | null
 }
 
-/**
- * *Copy · Paste · On · Off · Fill ↓ · Replace with… · Settings…* (§4.4) and, over rig cells, *Clear own
- * rows* (timeline-rig plan §4), each **disabled when it would change nothing**. Locked, a press asks to unlock ([onRefused]), or the verbs are disabled with the
- * reason where the lock is not the operator's to lift.
- */
-export function TimelineVerbs({
-  state,
-  locked,
-  lockedReason,
-  onRefused,
-  onSend,
-  onCopy,
-  onPaste,
-  replacePopover,
-  settingsPopover,
-}: {
-  state: TimelineVerbState
+/** One verb of the bar, as the bar's button and the context menu's item both draw it (timeline-rig plan D17). */
+export interface TimelineVerbItem {
+  /** `data-timeline-verb` on the bar, `data-timeline-menu-verb` in the menu. */
+  key: string
+  label: string
+  icon: ReactNode
+  disabled: boolean
+  title: string
+  /** The press — locked, it asks to unlock. Absent for *Replace with…* and *Settings…*, which open their popover. */
+  run?: () => void
+  popover?: 'replace' | 'settings'
+}
+
+export interface TimelineVerbHandlers {
   locked: boolean
   lockedReason: string
   onRefused?: () => void
   onSend: (ops: TimelineEditOp[], label: string) => void
   onCopy: () => void
   onPaste: () => void
-  replacePopover: (trigger: ReactNode) => ReactNode
-  settingsPopover: (trigger: ReactNode) => ReactNode
-}) {
-  const refused = locked && onRefused == null
-  const press = (ops: TimelineEditOp[], label: string) => () => (locked ? onRefused?.() : onSend(ops, label))
-  const verb = (label: string, icon: ReactNode, ops: TimelineEditOp[], hint: string, shortcut?: string) => (
-    <Button
-      variant="outline"
-      size="sm"
-      disabled={refused || ops.length === 0}
-      title={refused ? lockedReason : ops.length === 0 ? `${label} would change nothing` : `${hint}${shortcut ? ` (${shortcut})` : ''}`}
-      onClick={press(ops, label)}
-      aria-label={label}
-      data-timeline-verb={label}
-    >
-      {icon}
-      <span className={TIMELINE_LAST_FOLD_CLASS}>{label}</span>
-    </Button>
-  )
-  const replaceTrigger = (
-    <Button
-      variant="outline"
-      size="sm"
-      disabled={refused || state.replace == null}
-      title={refused ? lockedReason : state.replace == null ? 'Select filled cells in one Look or palette column' : 'Replace this record over the selected cues'}
-      aria-label="Replace with…"
-      data-timeline-verb="Replace"
-      onClick={locked ? (e) => (e.preventDefault(), onRefused?.()) : undefined}
-    >
-      <Replace className="size-3.5" />
-      <span className={TIMELINE_LAST_FOLD_CLASS}>Replace with…</span>
-    </Button>
-  )
-  const settingsTrigger = (
-    <Button
-      variant="outline"
-      size="sm"
-      disabled={refused || state.layers.length === 0}
-      title={refused ? lockedReason : state.layers.length === 0 ? 'Select a filled Look or palette cell' : "The selected layers' settings"}
-      aria-label="Settings…"
-      data-timeline-verb="Settings"
-      onClick={locked ? (e) => (e.preventDefault(), onRefused?.()) : undefined}
-    >
-      <Settings2 className="size-3.5" />
-      <span className={TIMELINE_LAST_FOLD_CLASS}>Settings…</span>
-    </Button>
-  )
+  /** *On* where no neighbour lends a cell its effect or state: the picker for that cell (D19). */
+  onPicker: (address: TimelineCellAddress) => void
+}
+
+/**
+ * *Copy · Paste · On · Off · Fill ↓ · Clear own rows · Replace with… · Settings…* (§4.4, timeline-rig
+ * plan §4), each **disabled when it would change nothing**. Locked, a press asks to unlock
+ * ([TimelineVerbHandlers.onRefused]), or the verbs are disabled with the reason where the lock is not
+ * the operator's to lift. One list, so the bar and the context menu cannot drift (D17).
+ */
+export function timelineVerbItems(state: TimelineVerbState, h: TimelineVerbHandlers): TimelineVerbItem[] {
+  const refused = h.locked && h.onRefused == null
+  const guard = (run: () => void) => () => (h.locked ? h.onRefused?.() : run())
+  const ops = (key: string, label: string, icon: ReactNode, list: TimelineEditOp[], hint: string, shortcut?: string): TimelineVerbItem => ({
+    key,
+    label,
+    icon,
+    disabled: refused || list.length === 0,
+    title: refused ? h.lockedReason : list.length === 0 ? `${label} would change nothing` : `${hint}${shortcut ? ` (${shortcut})` : ''}`,
+    run: guard(() => h.onSend(list, label)),
+  })
   const check = state.pasteCheck
   const pasteRefused = check != null && check.problems.length > 0
   const pasteIdle = check?.answer != null && check.answer.changed.length === 0
   const pasteTitle = refused
-    ? lockedReason
+    ? h.lockedReason
     : state.pasteRefusal != null
       ? state.pasteRefusal
       : state.paste.length === 0
@@ -305,38 +238,93 @@ export function TimelineVerbs({
             : state.pasteCut
               ? 'Move the cut cells here (⌘V)'
               : 'Paste the copied cells into the selected cells (⌘V)'
+  const picker = state.on.length === 0 ? state.picker : null
+  const on: TimelineVerbItem =
+    picker != null
+      ? {
+          key: 'On',
+          label: 'On',
+          icon: <Sparkles className="size-3.5" />,
+          disabled: refused,
+          title: refused ? h.lockedReason : 'Nothing above or below to copy: pick what this cell starts with',
+          run: guard(() => h.onPicker(picker)),
+        }
+      : ops('On', 'On', <Sparkles className="size-3.5" />, state.on, 'Fill each empty cell from its nearest filled cell', '⏎')
+  return [
+    {
+      key: 'Copy',
+      label: 'Copy',
+      icon: <Copy className="size-3.5" />,
+      disabled: !state.copy,
+      title: state.copy ? 'Copy the selected cells (⌘C) — ⌘X cuts them' : 'Select filled cells, or rig cells, to copy',
+      run: h.onCopy,
+    },
+    {
+      key: 'Paste',
+      label: 'Paste',
+      icon: <ClipboardPaste className="size-3.5" />,
+      disabled: refused || state.paste.length === 0 || pasteRefused || pasteIdle,
+      title: pasteTitle,
+      run: guard(h.onPaste),
+    },
+    on,
+    ops('Off', 'Off', <CircleOff className="size-3.5" />, state.off, 'Take the selected cells off', '⌫'),
+    ops('Fill ↓', 'Fill ↓', <ArrowDownToLine className="size-3.5" />, state.fillDown, "Copy each column's top row down", '⌘D'),
+    ops('Clear own rows', 'Clear own rows', <Eraser className="size-3.5" />, state.clearOwn, "Hand each rig cell back to its group and the cue's Looks"),
+    {
+      key: 'Replace',
+      label: 'Replace with…',
+      icon: <Replace className="size-3.5" />,
+      disabled: refused || state.replace == null,
+      title: refused ? h.lockedReason : state.replace == null ? 'Select filled cells in one Look or palette column' : 'Replace this record over the selected cues',
+      popover: 'replace',
+    },
+    {
+      key: 'Settings',
+      label: 'Settings…',
+      icon: <Settings2 className="size-3.5" />,
+      disabled: refused || state.layers.length === 0,
+      title: refused ? h.lockedReason : state.layers.length === 0 ? 'Select a filled Look or palette cell' : "The selected layers' settings",
+      popover: 'settings',
+    },
+  ]
+}
+
+/** The bar's verbs ([timelineVerbItems]); *Replace with…* and *Settings…* are triggers of their popovers. */
+export function TimelineVerbs({
+  state,
+  handlers,
+  replacePopover,
+  settingsPopover,
+}: {
+  state: TimelineVerbState
+  handlers: TimelineVerbHandlers
+  replacePopover: (trigger: ReactNode) => ReactNode
+  settingsPopover: (trigger: ReactNode) => ReactNode
+}) {
   return (
     <>
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={!state.copy}
-        title={state.copy ? 'Copy the selected cells (⌘C) — ⌘X cuts them' : 'Select filled cells, or rig cells, to copy'}
-        onClick={onCopy}
-        aria-label="Copy"
-        data-timeline-verb="Copy"
-      >
-        <Copy className="size-3.5" />
-        <span className={TIMELINE_LAST_FOLD_CLASS}>Copy</span>
-      </Button>
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={refused || state.paste.length === 0 || pasteRefused || pasteIdle}
-        title={pasteTitle}
-        onClick={() => (locked ? onRefused?.() : onPaste())}
-        aria-label="Paste"
-        data-timeline-verb="Paste"
-      >
-        <ClipboardPaste className="size-3.5" />
-        <span className={TIMELINE_LAST_FOLD_CLASS}>Paste</span>
-      </Button>
-      {verb('On', <Sparkles className="size-3.5" />, state.on, 'Fill each empty cell from its nearest filled cell', '⏎')}
-      {verb('Off', <CircleOff className="size-3.5" />, state.off, 'Take the selected cells off', '⌫')}
-      {verb('Fill ↓', <ArrowDownToLine className="size-3.5" />, state.fillDown, "Copy each column's top row down", '⌘D')}
-      {verb('Clear own rows', <Eraser className="size-3.5" />, state.clearOwn, "Hand each rig cell back to its group and the cue's Looks")}
-      {locked ? replaceTrigger : replacePopover(replaceTrigger)}
-      {locked ? settingsTrigger : settingsPopover(settingsTrigger)}
+      {timelineVerbItems(state, handlers).map((item) => {
+        const button = (
+          <Button
+            key={item.key}
+            variant="outline"
+            size="sm"
+            disabled={item.disabled}
+            title={item.title}
+            onClick={
+              item.run ?? (handlers.locked ? (e: React.MouseEvent) => (e.preventDefault(), handlers.onRefused?.()) : undefined)
+            }
+            aria-label={item.label}
+            data-timeline-verb={item.key}
+          >
+            {item.icon}
+            <span className={TIMELINE_LAST_FOLD_CLASS}>{item.label}</span>
+          </Button>
+        )
+        if (item.popover == null || handlers.locked) return button
+        return <span key={item.key} className="contents">{item.popover === 'replace' ? replacePopover(button) : settingsPopover(button)}</span>
+      })}
     </>
   )
 }
@@ -356,6 +344,8 @@ export function TimelineReplacePopover({
   targetName,
   cues,
   onReplace,
+  open: openProp,
+  onOpenChange,
 }: {
   trigger: ReactNode
   projectId: number
@@ -366,8 +356,13 @@ export function TimelineReplacePopover({
   targetName: (target: CueTarget) => string
   cues: (cueIds: readonly number[]) => string
   onReplace: (op: TimelineEditOp, label: string) => void
+  /** Given, the popover is the host's to open — the context menu opens it too (D17). */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
 }) {
-  const [open, setOpen] = useState(false)
+  const [ownOpen, setOwnOpen] = useState(false)
+  const open = openProp ?? ownOpen
+  const setOpen = onOpenChange ?? setOwnOpen
   const { data: looks } = useLookListQuery({ projectId }, { skip: !open })
   const { data: palettes } = usePaletteListQuery({ projectId }, { skip: !open })
   const records = useMemo<RecordChoice[]>(
@@ -496,14 +491,21 @@ export function TimelineSettingsPopover({
   layers,
   cues,
   onWrite,
+  open: openProp,
+  onOpenChange,
 }: {
   trigger: ReactNode
   projectId: number
   layers: { cueId: number; layer: TimelineLayer }[]
   cues: (cueIds: readonly number[]) => string
   onWrite: (ops: TimelineEditOp[], label: string) => void
+  /** Given, the popover is the host's to open — the context menu opens it too (D17). */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
 }) {
-  const [open, setOpen] = useState(false)
+  const [ownOpen, setOwnOpen] = useState(false)
+  const open = openProp ?? ownOpen
+  const setOpen = onOpenChange ?? setOwnOpen
   const { data: masters } = useSpeedMasterListQuery({ projectId }, { skip: !open })
   const write = (fields: TimelineLayerFields, label: string) =>
     onWrite(layers.map(({ cueId, layer }) => ({ op: 'layerSettings' as const, cueId, layerId: layer.id, fields })), label)
@@ -1006,6 +1008,7 @@ export function TimelineAddColumn({
   const [targetKey, setTargetKey] = useState<string | null>(null)
   const { data: looks } = useLookListQuery({ projectId }, { skip: !open })
   const { data: palettes } = usePaletteListQuery({ projectId }, { skip: !open })
+  const { data: library } = useFxLibraryQuery(undefined, { skip: !open })
   const targets = useMemo(() => new Map<string, CueTarget>(deskTargets.map((t) => [`${t.type}:${t.key}`, t])), [deskTargets])
   const q = query.trim().toLowerCase()
   const matches = (name: string) => q === '' || name.toLowerCase().includes(q)
@@ -1047,8 +1050,8 @@ export function TimelineAddColumn({
       </PopoverTrigger>
       <PopoverContent className="w-72 space-y-2 p-2">
         <Input
-          aria-label={onAddRig ? 'Find a Look, palette, fixture or group' : 'Find a Look or palette'}
-          placeholder={onAddRig ? 'Find a Look, palette, fixture or group' : 'Find a Look or palette'}
+          aria-label={onAddRig ? 'Find a Look, palette, FX, fixture or group' : 'Find a Look, palette or FX'}
+          placeholder={onAddRig ? 'Find a Look, palette, FX, fixture or group' : 'Find a Look, palette or FX'}
           className="h-8 text-sm"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -1086,6 +1089,24 @@ export function TimelineAddColumn({
                 onPick={() => add({ kind: 'palette', sourceId: p.id, name: p.name, target: paletteTarget, families: p.family ? [p.family] : [] })}
               />
             ))}
+          </ListGroup>
+          <ListGroup label="FX">
+            {(library ?? []).filter((fx) => matches(fx.name)).map((fx) => {
+              const family = attributeFamilyForFxFamily(fx.family)
+              return (
+                <ListItem
+                  key={`fx-${fx.name}`}
+                  label={fx.name}
+                  sub={paletteTarget == null ? 'needs a selection' : targetName(paletteTarget)}
+                  disabled={paletteTarget == null}
+                  disabledTitle={`${fx.name} needs a fixture or group — select one on the desk`}
+                  onPick={() =>
+                    paletteTarget != null &&
+                    add({ kind: 'fx', sourceId: 0, fxType: fx.name, name: fx.name, target: paletteTarget, families: family ? [family] : [] })
+                  }
+                />
+              )
+            })}
           </ListGroup>
           {onAddRig && (
             <>
@@ -1136,12 +1157,11 @@ function ListItem({
 }
 
 /**
- * The ⌘D, ⌘Z, ⌘C, ⌘X and ⌘V keys over the Timeline, and Esc while a cut is waiting ([onEscape]),
+ * The ⌘D, ⌘C, ⌘X and ⌘V keys over the Timeline, and Esc while a cut is waiting ([onEscape]),
  * standing aside for a field, a dialog or a key region.
  */
 export function useTimelineCommandKeys({
   onFillDown,
-  onUndo,
   onCopy,
   onCut,
   onPaste,
@@ -1149,7 +1169,6 @@ export function useTimelineCommandKeys({
   guarded,
 }: {
   onFillDown: () => boolean
-  onUndo: () => boolean
   onCopy: () => boolean
   onCut: () => boolean
   onPaste: () => boolean
@@ -1157,8 +1176,8 @@ export function useTimelineCommandKeys({
   onEscape: () => boolean
   guarded: (e: KeyboardEvent) => boolean
 }) {
-  const ref = useRef({ onFillDown, onUndo, onCopy, onCut, onPaste, onEscape, guarded })
-  ref.current = { onFillDown, onUndo, onCopy, onCut, onPaste, onEscape, guarded }
+  const ref = useRef({ onFillDown, onCopy, onCut, onPaste, onEscape, guarded })
+  ref.current = { onFillDown, onCopy, onCut, onPaste, onEscape, guarded }
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -1167,7 +1186,7 @@ export function useTimelineCommandKeys({
       }
       if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return
       const key = e.key.toLowerCase()
-      const handler = { d: ref.current.onFillDown, z: ref.current.onUndo, c: ref.current.onCopy, x: ref.current.onCut, v: ref.current.onPaste }[key]
+      const handler = { d: ref.current.onFillDown, c: ref.current.onCopy, x: ref.current.onCut, v: ref.current.onPaste }[key]
       if (handler == null) return
       if (e.defaultPrevented || ref.current.guarded(e)) return
       if ((key === 'c' || key === 'x') && window.getSelection()?.isCollapsed === false) return

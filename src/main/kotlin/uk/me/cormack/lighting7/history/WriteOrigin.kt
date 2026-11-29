@@ -84,6 +84,13 @@ class WriteOrigin(
     var entryLabel: String? = null
 
     /**
+     * The entry this origin makes stands alone ([historyOwnEntry]): D8's merge folds it into no other
+     * entry, and no later write into it.
+     */
+    @Volatile
+    var ownEntry: Boolean = false
+
+    /**
      * A continuous gesture's identity — the frame type, its targets and its attribute — so a fader
      * drag folds into one step while it repeats within a second ([ProgrammerHistory]).
      */
@@ -140,4 +147,9 @@ fun historyGesture(key: String) {
 /** Name the show-history entry the running request, frame or tool call makes (undo plan §3.2). */
 fun historyLabel(label: String) {
     WriteOrigin.current()?.entryLabel = label
+}
+
+/** Make the running request's writes an entry of their own, never merged with another's ([WriteOrigin.ownEntry]). */
+fun historyOwnEntry() {
+    WriteOrigin.current()?.ownEntry = true
 }

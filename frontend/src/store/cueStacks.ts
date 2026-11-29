@@ -1,4 +1,5 @@
-import { restApi } from './restApi'
+import type { FetchBaseQueryMeta } from '@reduxjs/toolkit/query'
+import { HISTORY_ENTRY_HEADER, restApi } from './restApi'
 import { lightingApi } from '../api/lightingApi'
 import { store } from './index'
 import { applyServerRunState } from './runnerSlice'
@@ -31,6 +32,9 @@ import type { StackTimeline, TimelineEditOp, TimelineEditResponse, TimelineRig, 
 import { PENDING_RIG_COLUMN } from '../lib/stackTimeline/rig'
 export type { CueStack, CueStackCueEntry } from '../api/cueStacksApi'
 export type { CueType, StackType } from '../api/cueStacksApi'
+
+/** A `timeline/edit` answer with the request's id, which names the History entry its writes made; null where none came back. */
+export type TimelineEditAnswer = TimelineEditResponse & { requestId: string | null }
 
 /** Each stack's latest rig column write: only its answer lands in the cache, not an earlier one's. */
 const rigColumnWrites = new Map<number, number>()
@@ -185,13 +189,18 @@ export const cueStacksApi = restApi.injectEndpoints({
 
     /**
      * One Timeline gesture (stack-timeline plan §3.6, C3): a batch of ops, one transaction, nothing
-     * sent to the stage. Its answer's `before` is the gesture's Undo.
+     * sent to the stage. The desk makes it a History entry of its own, and its answer carries the
+     * request's `X-History-Entry`, which the gesture's Undo names it by (timeline-rig plan D23).
      */
-    editCueStackTimeline: build.mutation<TimelineEditResponse, { projectId: number; stackId: number; ops: TimelineEditOp[]; dryRun?: boolean }>({
+    editCueStackTimeline: build.mutation<TimelineEditAnswer, { projectId: number; stackId: number; ops: TimelineEditOp[]; dryRun?: boolean }>({
       query: ({ projectId, stackId, ops, dryRun }) => ({
         url: `projects/${projectId}/cue-stacks/${stackId}/timeline/edit`,
         method: 'POST',
         body: dryRun ? { ops, dryRun } : { ops },
+      }),
+      transformResponse: (response: TimelineEditResponse, meta) => ({
+        ...response,
+        requestId: (meta as FetchBaseQueryMeta | undefined)?.response?.headers.get(HISTORY_ENTRY_HEADER) ?? null,
       }),
       invalidatesTags: (result, _error, { projectId, stackId, dryRun }) =>
         dryRun || result == null || result.changed.length === 0

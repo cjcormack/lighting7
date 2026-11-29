@@ -983,9 +983,16 @@ Timeline draws as the Table (`effectiveStackView`), the stored choice kept for w
   or out — stored as the hidden uuids (`hiddenScenery`), so an element the stack starts to move
   shows, and *Show all* here keeps another stack's — the chip then counting *2/3*, and *Selection only*, the columns whose `heads` meet the desk selection expanded through the
   cached group list and met by the desk's parent↔element rule both ways, a selected fixture reaching its
-  elements and a selected element a layer on its parent (scenery kept too). **Column order** is per window and never stored on the desk
-  (C7): `sessionStorage timeline.columns.<stackId>`, moved within its kind by the header's ‹ ›,
-  which trades places with the neighbour on screen, so a column the filters hide stays put.
+  elements and a selected element a layer on its parent (scenery kept too); then *Changes only* and
+  *Compact · Wide* (timeline-rig plan D21, D22, below). **Column order** is per window and never stored on the desk
+  (C7): `sessionStorage timeline.columns.<stackId>`. **A header's ⋯ menu** (D20) moves its column
+  left or right within its kind, trading places with the neighbour on screen so a column the filters
+  hide stays put; *Hide* takes it away in this window (`hiddenColumns` in `timeline.filters`, by stack, a
+  scenery element's through `hiddenScenery`, so its chip's ▾ brings it back), and Row B's *n hidden ·
+  Show* brings back this stack's; *Select column* selects every cue cell of it; *Open Look* or *Open
+  palette*; and *Remove* on a rig column or an empty added one. A header drags onto another of its
+  kind (HTML5 drag, `placeColumn`; a rig column's `placeRigColumn` writes the stored list), and its
+  name wraps to two lines.
   A Timeline is drawn only once the stack is measured, so a narrow desk never mounts it.
 - **The kit's three changes**, generic: `SheetColumn.dividerCell` draws a divider as a row of cells
   where any column gives one (other sheets keep the full-width rule); a selected cell whose
@@ -998,10 +1005,12 @@ Timeline draws as the Table (`effectiveStackView`), the stored choice kept for w
 - **Editing** (§4.4, sessions 4 and 5; `TimelineEditing.tsx`, the pure op builders in
   `lib/stackTimeline/edits.ts` and `fxRuns.ts`). **Every gesture is one request** to `POST
   …/timeline/edit` (`useEditCueStackTimelineMutation`), sent through `useTimelineEdits`: nothing
-  reaches the stage, and the answer's `before` is pushed as one Undo step — per stack, kept while the
-  window lives (module-level, so a view switch keeps it), last first — which ⌘Z and the toast's
-  *Undo* send back as `restore` ops (P5) — an Undo the desk refuses as invalid is dropped rather than
-  left on top, and `StackDetail` keys the Timeline by stack, so one stack's toast cannot undo another's. Every gesture toasts what it did, in one id per stack, the
+  reaches the stage, and **the desk makes each request a History entry of its own** (timeline-rig plan
+  D23), never merged with another. The mutation reads the answer's `X-History-Entry` into `requestId`
+  (per response, so two gestures in flight cannot take each other's), and the toast's *Undo* is
+  `entryUndoAction` on it: the History's undo of that entry, with its lock question, conflicts and
+  redo. ⌘Z is the desk's (`HistoryHost`); the Timeline claims it no more and keeps no Undo of its
+  own. Every gesture toasts what it did, in one id per stack, the
   press's knock-on named from the answer's `released` (*Amber on LX1 Orbits in Q5. Lavender released
   there.*). The gestures:
   - **One cell.** A click selects; ⌘, ⇧ and ⌘⇧ (or a tap under *Add*) select as on every sheet
@@ -1012,9 +1021,9 @@ Timeline draws as the Table (`effectiveStackView`), the stored choice kept for w
     below (D6, `nearestFilled`), off is `layerOff` — and a scenery cell's second click opens
     `TimelineSceneryPopover` instead, through `EditorSurface`: `SceneryControl` (`commit="release"`, so one write per gesture),
     the transition, and *Clear change*. ⏎ toggles the selection (all filled → off, else the empty ones
-    on) and ⌫ turns it off, through the kit's new `useSheet` options `onActivate` and `onClearCells`
+    on, or the picker below where none can be filled from a neighbour) and ⌫ turns it off, through the kit's new `useSheet` options `onActivate` and `onClearCells`
     (a surface-owned ⏎ and ⌫ — one request over every column rather than each column's `clear`; a
-    typed character is then left unclaimed, so the transport's `L` still works). ⌘D, ⌘Z, ⌘C, ⌘X and
+    typed character is then left unclaimed, so the transport's `L` still works). ⌘D, ⌘C, ⌘X and
     ⌘V (and Esc over this stack's cut) are `useTimelineCommandKeys`, standing aside for a key region
     (the pane), a guarded target, an open editor or a key already handled.
   - **An FX cell** (session 5, D7, D8). On is `fxOn`, a copy of the nearest filled cell's row (above,
@@ -1029,12 +1038,15 @@ Timeline draws as the Table (`effectiveStackView`), the stored choice kept for w
     afresh) — each disabled with its reason otherwise, both sending the cell's `entryId` — and *Edit
     Qn's FX…*, which turns the pane to its FX tab. The popover closes when its cell empties or its
     column is filtered away. The ↺ and ◆ are `runs()`'s, so they move with the refetch an edit brings.
-  - **A run's end** carries a handle (on hover, never while locked). Dragging it down fills the cells
-    it crosses with the dragged cell's settings, up empties them, the one under the pointer kept
-    (`dragPlan`); ghost cells and a scope chip by the pointer show the result before the release,
+  - **A run's top and foot** carry a handle (on hover, never while locked; the top from timeline-rig
+    plan D18). Dragging outward — the foot down, the top up — fills the cells it crosses with the
+    dragged cell's settings, inward empties them, the one under the pointer kept (`dragPlan`'s `edge`); ghost cells and a scope chip by the pointer show the result before the release,
     which is one request. The pointer's row is read with `elementFromPoint`, markers skipped.
-  - **The bar's verbs** (`TimelineVerbs`): *On* (empty cells filled, each from its nearest filled
-    cell), *Off*, *Fill ↓* (each column's top row copied down, ⌘D), *Replace with…* and *Settings…*,
+  - **The bar's verbs** (`TimelineVerbs`, drawn from `timelineVerbItems`, the one list the context
+    menu draws too): *On* (empty cells filled, each from its nearest filled cell; where an FX or
+    scenery cell has none to copy, `pickerCell`, it opens that cell's picker — `TimelineFxPickPopover`,
+    the FX picker in draft on the column's target whose pick is `fxOn` with the effect, or the scenery
+    popover's states — D19, as a second click on such an FX cell does), *Off*, *Fill ↓* (each column's top row copied down, ⌘D), *Replace with…* and *Settings…*,
     then *Update stage…* when the live row is selected and edited since GO, then the **cue action
     set** over the selected cues (§"The cue action set": *Edit in programmer*, *Load into
     programmer*, *Record…*, *Duplicate*, … — a copy reopens on the Timeline), then *Deselect*. Its
@@ -1050,17 +1062,35 @@ Timeline draws as the Table (`effectiveStackView`), the stored choice kept for w
     `MaskToggles` and `useMaskDraft`, and over differing masks the first mask chosen written to every
     layer; a number commits on Enter or blur, never
     per keystroke; it names a layer covering several targets and offers *Open Look* / *Open palette*.
-  - **+ Column** (`TimelineAddColumn`) searches the Looks and palettes; a palette takes the desk
-    selection's first target unless another is picked, and a Look none (`edits.ts`' `cellTargetOf`
+  - **The context menu** (D17): a right-click on a cue row's cell, or a touch or pen's long press
+    (`useLongPress`, `dispatchSyntheticContextMenu`), selects the cell where it is not already
+    selected and opens a menu at the pointer: every verb of the bar, as the bar has it, then the cell's
+    own — *Edit…* (a rig or scenery cell's popover), *Run…*, *Break run* and *Join run* on a filled FX
+    cell — and *Edit in programmer* (`useTimelineEditInProgrammer`, shared with the rig popover:
+    Included, a rig cell's target selected, staying put under D1). *Replace with…* and *Settings…* open
+    the bar's popovers. Off the cells the browser keeps its menu. The rest of the cue action set stays
+    on the bar: *Blind edit* waits on the desk in the component that pressed it, which a menu closing
+    would take away.
+  - **Changes only and the densities** (D21, D22, per window in `timeline.filters`). *Changes only*
+    dims every cell `unchangedCells` says equals the cue above's: a Look or palette cell of the same
+    rank and settings, an FX cell in the run above with its settings, a scenery cell with no change
+    of its own, a rig cell of the same signature under the family segment, two empty cells. *Wide*
+    draws every column at 132 px, *Compact* at today's 84 and 92.
+  - **+ Column** (`TimelineAddColumn`) searches the Looks, palettes and FX (D19); a palette or an FX takes the desk
+    selection's first target unless another is picked (an FX needs one), and a Look none (`edits.ts`' `cellTargetOf`
     sends none for a Look's cell whatever a stored column names) — a generic palette is
     offered no *own heads*, here or in *Replace with…*, since the desk refuses it on none. The column
     lives in this window (`sessionStorage timeline.extra.<stackId>`, `withExtraColumns`, which gives it
     its target's heads and the window's column order) until a cell is filled, when the derived one
-    replaces it and the window lets go.
+    replaces it and the window lets go — an FX's (`fx-extra:<type>:<target>`) once the stack has that
+    FX on that target on any attribute (`extraIsDerived`), since its picker chooses the attribute, and
+    when its picker starts another FX, which lands in a column of its own.
   - **Locked**, every write asks to unlock (`UnlockShowDialog`, the cue sheet's `refuseVerb` /
-    `onRefused` pattern, ⏎ alone claimed from the keyboard; ⌘Z and the toast's *Undo* too) or is disabled with the reason where the
-    lock is not the operator's; the selection and filters still work and no handle is drawn.
-  `StackTimeline.editing.test.tsx` asserts one request per gesture and the locked refusals,
+    `onRefused` pattern, ⏎ alone claimed from the keyboard) or is disabled with the reason where the
+    lock is not the operator's; ⌘Z and the toast's *Undo* are the History's, which asks its own lock
+    question; the selection and filters still work and no handle is drawn.
+  `StackTimeline.editing.test.tsx` asserts one request per gesture, the locked refusals and that the
+  menu's verbs are the bar's for each kind,
   `edits.test.ts` the op lists, `useSheet.test.ts` the two kit options.
 - **Rig columns** (lighting7 timeline-rig plan D4–D10, session 2) are a
   fifth kind, after Scenery, under a *Rig* band and chip: a fixture or group each, **stored on the
@@ -1079,7 +1109,7 @@ Timeline draws as the Table (`effectiveStackView`), the stored choice kept for w
   **solid** where the cue holds rows for exactly the target, **outlined** where its state arrives
   from a Look, a palette or its group, **—** where it is dark. Its title names each family's value and
   source. A multi-head fixture's header carries ▸, which opens it to a narrow cell per head (stored
-  as `showHeads`); the header's ‹ › move and × remove it, each one write, locked asking to unlock.
+  as `showHeads`); its header menu's moves, its drag and *Remove* are each one write, locked asking to unlock.
   *+ Column* lists the rig's fixtures and groups beside the Looks and palettes, and **+ Selection**
   adds the desk selection's fixtures and groups (a cell as its fixture), those already columns left
   out. The list draws first and the read's heads join once it agrees with the list. Off the running

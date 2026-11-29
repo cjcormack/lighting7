@@ -997,14 +997,22 @@ in this stack. **Nothing is sent to the stage.**
 | `scenerySet {cueId, elementUuid, state \| from, transitionMs?}` / `sceneryClear {cueId, elementUuid}` | One element's change, checked by `parseSceneryList` with the rest of the cue's list and written by `replaceCueScenery`; a clear hands the cue back to tracking. `from: {cueId, elementUuid}` copies a stored change of any cue of the project, its state and (unless the op gives one) its transition, refused onto an element of another kind |
 | `stateCopy {from: {cueId, target}, to: {cueId, target}, families?}` | A rig cell's state pasted (timeline-rig plan §3.3, D11–D13): what `from` lands its fixture, head or group in made what `to` lands its target in, onto the same fixture type, with the fewest own rows. `from`'s cue may be any cue of the project (P5). See §"Copying a state" |
 | `stateSet {cueId, target, attribute, value}` / `stateClear {cueId, target, families?}` | A rig cell edited (timeline-rig plan §3.4): one own row of a fixture or group written or replaced in place, a null `value` taking it away; refused where no head of the target has the attribute (`position` where none has a pan or a tilt), and checked as any cue row is by `writeCueChildren` (a `pal:` reference it cannot name is `PALETTE_REFERENCE_INVALID`'s message). The clear takes the target's own rows away for the families named (all by default), handing it back to its group and the cue's Looks: a fixture's are its own and its cells', a group's its own alone |
-| `restore {cueId, layers, adHocFx, scenery, attributeAssignments?}` | Undo (P5): the cue put back exactly as an answer's `before` holds it — `writeCueChildren(restore = true)` pairs layers and FX by uuid rather than key, so a row an edit deleted comes back with its uuid, and an FX with its run key, as does one of the cue's own rows; scenery by `replaceCueScenery`'s uuids; absent rows are left as they are. Stored orders are kept where they order the rows on their own, else renumbered by place |
+| `restore {cueId, layers, adHocFx, scenery, attributeAssignments?}` | The cue put back exactly as an answer's `before` holds it — `writeCueChildren(restore = true)` pairs layers and FX by uuid rather than key, so a row an edit deleted comes back with its uuid, and an FX with its run key, as does one of the cue's own rows; scenery by `replaceCueScenery`'s uuids; absent rows are left as they are. Stored orders are kept where they order the rows on their own, else renumbered by place |
 
 The answer is `{changed, released: [{cueId, source, targets}], before: [{cueId, layers, adHocFx,
 scenery, attributeAssignments}], edited, states}`: the cues whose layers, FX, scenery or own rows changed (compared whole, uuids
 included), each press's knock-on — another record's layers it narrowed or dropped, named on the
-pressed targets — each changed cue as the batch found it (what Undo sends back as `restore` ops), and
+pressed targets — each changed cue as the batch found it (what a `restore` puts back), and
 the held cues whose `stageContent` changed, which are marked edited since GO (`CueHolds.markEdited`),
 and each `stateCopy`'s outcome in op order.
+
+**Each request is a show-history entry of its own** (timeline-rig plan D23): the route calls
+`historyOwnEntry()`, so D8's 1.5 s merge folds it into no other entry and nothing later into it
+(`HistoryEntry.alone`). The Timeline's *Undo* is the History's undo of that entry, which the client
+finds by the answer's `X-History-Entry`, and ⌘Z is the History's; the client sends no `restore`. An
+entry undo that moves a held cue's stage content marks it edited since GO, as any cue write does, and
+never clears the mark: an edit made and undone while its cue is held leaves the cue edited until *Update
+stage* or its next GO. `CueStackTimelineHistoryTest` holds both.
 `cueListChanged` and `cueStackListChanged` fire once per batch. `dryRun` runs the batch and rolls it
 back, marking and announcing nothing. Every problem is named at once: 400 `TIMELINE_EDIT_INVALID`
 `{error, code, problems: [{op, message}]}`, `op` the op's index — an unknown record or op, a cue

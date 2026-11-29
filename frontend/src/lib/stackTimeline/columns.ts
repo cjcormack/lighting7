@@ -2,6 +2,7 @@ import type { CueTarget } from '@/api/cuesApi'
 import type { StackTimeline, TimelineFx, TimelineLayer } from '@/api/stackTimelineApi'
 import { TIMELINE_KINDS, type TimelineColumn, type TimelineKind } from './model'
 import type { StoredExtraColumn } from './columnOrder'
+import { placeInList } from './placeInList'
 
 /** What the columns are called — the rig's and the scene's names, which the timeline does not carry. */
 export interface TimelineNames {
@@ -180,14 +181,45 @@ export function moveColumn(
   return ids
 }
 
+/**
+ * The order after dropping column [id] onto [overId] (D20), within its kind, as the ids of every
+ * column: what a window stores. Unchanged across kinds.
+ */
+export function placeColumn(all: readonly TimelineColumn[], id: string, overId: string): string[] {
+  const kindOf = new Map(all.map((c) => [c.id, c.kind]))
+  if (kindOf.get(id) == null || kindOf.get(id) !== kindOf.get(overId)) return all.map((c) => c.id)
+  return placeInList(all, (c) => c.id, id, overId).map((c) => c.id)
+}
+
 /** The id a Look or palette column on [target] has — what a derived column of the same cell gets. */
 export function recordColumnId(kind: 'look' | 'palette', sourceId: number, target: CueTarget | null): string {
   return `${kind}:${sourceId}:${targetId(target)}`
 }
 
-/** A stored extra's column id: a Look's names no target, whatever an older window stored with it. */
-export function extraColumnId(extra: Pick<StoredExtraColumn, 'kind' | 'sourceId' | 'target'>): string {
+/**
+ * A stored extra's column id: a Look's names no target, whatever an older window stored with it. An
+ * FX's names its type and target and no attribute, which the effect it starts picks.
+ */
+export function extraColumnId(extra: Pick<StoredExtraColumn, 'kind' | 'sourceId' | 'target'> & { fxType?: string }): string {
+  if (extra.kind === 'fx') return `fx-extra:${extra.fxType ?? ''}:${targetId(extra.target)}`
   return recordColumnId(extra.kind, extra.sourceId, extra.kind === 'look' ? null : extra.target)
+}
+
+/**
+ * Whether [columns] — the derived ones — fill [extra]'s column already: a Look or palette's by id, an
+ * FX's by its type on its target, on any attribute.
+ */
+export function extraIsDerived(extra: StoredExtraColumn, columns: readonly TimelineColumn[]): boolean {
+  if (extra.kind !== 'fx') return columns.some((c) => c.id === extraColumnId(extra))
+  return columns.some(
+    (c) =>
+      c.kind === 'fx' &&
+      c.effect != null &&
+      c.effect.fxType === extra.fxType &&
+      extra.target != null &&
+      c.effect.targetType === extra.target.type &&
+      c.effect.targetKey === extra.target.key,
+  )
 }
 
 /**
@@ -206,10 +238,27 @@ export function withExtraColumns(
   const added: TimelineColumn[] = []
   for (const extra of extras) {
     const id = extraColumnId(extra)
-    if (ids.has(id)) continue
+    if (ids.has(id) || extraIsDerived(extra, columns)) continue
     ids.add(id)
     const target = extra.kind === 'look' ? null : extra.target
+    if (extra.kind === 'fx') {
+      if (target == null) continue
+      added.push({
+        id,
+        kind: 'fx',
+        name: extra.name,
+        sub: names.target(target),
+        families: extra.families,
+        heads: target.type === 'group' ? [...(names.members?.(target.key) ?? [])] : [target.key],
+        sourceId: null,
+        target: null,
+        effect: { fxType: extra.fxType ?? extra.name, attribute: null, targetType: target.type, targetKey: target.key },
+        extra: true,
+      })
+      continue
+    }
     added.push({
+      extra: true,
       id,
       kind: extra.kind,
       name: extra.name,

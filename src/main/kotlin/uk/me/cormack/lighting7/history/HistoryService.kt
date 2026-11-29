@@ -180,7 +180,8 @@ class HistoryService(
         val top = history.entries.lastOrNull()
         val entry = history.entries.lastOrNull { origin.requestId in it.requestIds }
             ?: top?.takeIf {
-                !it.undone && it.source.key == origin.source.key && it.changes.keys == keys && now - it.lastAt < MERGE_MS
+                !origin.ownEntry && !it.alone && !it.undone && it.source.key == origin.source.key && it.changes.keys == keys &&
+                    now - it.lastAt < MERGE_MS
             }
         val target = entry ?: run {
             // A new entry from a source drops that source's undone entries (D10).
@@ -193,7 +194,10 @@ class HistoryService(
                 requestId = origin.requestId,
                 at = now,
                 changes = LinkedHashMap(),
-            ).also { history.entries.addLast(it) }
+            ).also {
+                it.alone = origin.ownEntry
+                history.entries.addLast(it)
+            }
         }
         target.requestIds.add(origin.requestId)
         for (change in changes) {
