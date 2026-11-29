@@ -15,7 +15,7 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 
 | Item | What it proves | Origin |
 |---|---|---|
-| [`FU-MANUAL-BEAMRING-SPEED`](#fu-manual-beamring-speed) | which end of the Show-Sound LEDBEAMRING's pan/tilt speed channel (ch 5) is fast, and whether any of its range is something else (tracking, blackout while moving), so the type can declare its speed band | [Moving-head FX](moving-head-fx-plan.md) S8, 2026-11-29 |
+| [`FU-MANUAL-BEAMRING-SPEED`](#fu-manual-beamring-speed) | which end of the Show-Sound LEDBEAMRING's pan/tilt speed channel (ch 5) is fast, and whether any of its range is something else (tracking, blackout while moving), so the type can declare its speed band | [Moving-head FX](completed/moving-head-fx-plan.md) S8, 2026-11-29 |
 | [`FU-MANUAL-WHEEL-SPLITS`](#fu-manual-wheel-splits) | a MAC 250 and a Robe ColorSpot 575 on a Split Chase in wheel order show each split half and half, and the estimated levels land on the wheels' real splits | Wheel colour chases S2, 2026-11-24 |
 | [`FU-MANUAL-CLOUD-P3`](#fu-manual-cloud-p3) | Lighting7 Cloud's P3 exit: a desk switched off, and a controller unplugged, each mailed to the owner after its threshold; last night's backup restored onto a fresh install that comes back as the old one, its MCP URL and links working; each step's time recorded | Cloud P3 S4, 2026-11-16 |
 | [`FU-MANUAL-CLOUD-P3-S4`](#fu-manual-cloud-p3-s4) | a backup made on demand appears in the portal with its size, and the next night's scheduled one too, waiting for a running stack; the Cloud tab's size beside the plan's measurement | Cloud P3 S4, 2026-11-16 |
