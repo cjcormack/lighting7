@@ -858,6 +858,9 @@ internal val createCueTool = ToolDef(
         put("type", "object")
         put("properties", buildJsonObject {
             put("name", buildJsonObject { put("type", "string"); put("description", "Unique cue name") })
+            put("notes", buildJsonObject { put("type", "string"); put("description", "The designer's note for the cue.") })
+            put("fadeSeconds", buildJsonObject { put("type", "number"); put("description", "Crossfade time in seconds, 0–3600. Omit for a snap.") })
+            put("fadeCurve", buildJsonObject { put("type", "string"); put("description", "LINEAR (default), SINE_IN_OUT, CUBIC_IN_OUT, … — an EasingCurve name.") })
             put("layers", buildJsonObject {
                 put("type", "array")
                 put("items", cueLayerSchema)

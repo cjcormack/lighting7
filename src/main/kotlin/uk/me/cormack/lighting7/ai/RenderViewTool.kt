@@ -9,7 +9,20 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.add
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import uk.me.cormack.lighting7.fixture.AttributeCategory
+import uk.me.cormack.lighting7.fixture.Fixture
+import uk.me.cormack.lighting7.fixture.FixtureAttributeCatalogue
+import uk.me.cormack.lighting7.fixture.GroupableFixture
+import uk.me.cormack.lighting7.fixture.group.FixtureElement
+import uk.me.cormack.lighting7.fixture.group.MultiElementFixture
+import uk.me.cormack.lighting7.fixture.dmx.DmxSlider
+import uk.me.cormack.lighting7.fixture.trait.WithDimmer
+import uk.me.cormack.lighting7.fixture.trait.WithPosition
+import uk.me.cormack.lighting7.fx.CueAssignmentResolver
+import uk.me.cormack.lighting7.fx.ProgrammerStore
 import uk.me.cormack.lighting7.models.SeatingElement
 import uk.me.cormack.lighting7.models.StageViewpointKind
 import uk.me.cormack.lighting7.models.seat
@@ -37,6 +50,10 @@ import kotlin.math.roundToInt
  *
  * `workLights` (stage-view menu plan D9) lifts the dark for this capture alone: off by default, so
  * a capture means the room as lit, and never read from or written to the drawing window's own.
+ *
+ * Under the `programmer` source a channel the programmer does not hold draws at 0, pan and tilt
+ * included, so a head it lights without aiming points wherever DMX 0 does. The answer names those
+ * heads ([unaimedInProgrammer], moving-head FX plan D20) rather than letting the picture say nothing.
  */
 internal class RenderViewTool(private val state: State) {
 
@@ -95,6 +112,13 @@ internal class RenderViewTool(private val state: State) {
                     put("source", source)
                     put("workLights", workLights)
                     put("renderedBy", outcome.window.name)
+                    if (source == "programmer") {
+                        val unaimed = unaimedInProgrammer(state.show.programmerStore, state.show.fixtures.fixtures)
+                        if (unaimed.isNotEmpty()) {
+                            putJsonArray("drawnAtDmxZero") { unaimed.forEach { add(it) } }
+                            put("note", UNAIMED_NOTE)
+                        }
+                    }
                 }.toString(),
                 images = listOf(ToolImage("image/png", Base64.getEncoder().encodeToString(outcome.png))),
             )
@@ -155,7 +179,56 @@ internal class RenderViewTool(private val state: State) {
         const val CODE_WINDOW_CLOSED = "RENDER_WINDOW_CLOSED"
         const val CODE_BUSY = "RENDER_BUSY"
         const val CODE_FAILED = "RENDER_FAILED"
+        const val UNAIMED_NOTE =
+            "These heads are lit in the programmer, which holds no pan or tilt for them, so they are drawn at DMX 0; " +
+                "source outputProgrammer keeps the rig's aim under the programmer's values."
     }
+}
+
+/**
+ * The heads of [fixtures] that [store] lights without aiming: what the `programmer` source draws at
+ * DMX 0. Pan, tilt or `position` held, as a property or a raw channel, aims a head. A dimmer above 0
+ * on the head, its parent or its cells lights it; with no dimmer there, a colour above black; with
+ * neither, anything held on it or its parent, as the Stage view draws such a head at full.
+ */
+internal fun unaimedInProgrammer(store: ProgrammerStore, fixtures: List<Fixture>): List<String> {
+    val held = store.activeAttributesByFixture()
+    fun names(of: GroupableFixture, vararg categories: AttributeCategory) =
+        FixtureAttributeCatalogue.of(of::class).all.filter { it.category in categories }.map { it.name }
+    fun rawHeld(slider: DmxSlider) = store.getChannelSlot(slider.universe.universe, slider.channelNo) != null
+    fun dimmerOf(of: GroupableFixture) = (of as? WithDimmer)?.dimmer as? DmxSlider
+    fun dimmerLit(of: GroupableFixture) =
+        names(of, AttributeCategory.DIMMER).any { name ->
+            ((store.get(of.targetKey, name)?.value?.resolved as? CueAssignmentResolver.AttributeValue.Slider)?.value?.toInt() ?: 0) > 0
+        } || (dimmerOf(of)?.let { store.getChannel(it.universe.universe, it.channelNo) }?.toInt() ?: 0) > 0
+    fun colourLit(of: GroupableFixture) = names(of, AttributeCategory.COLOUR).any { name ->
+        val colour = (store.get(of.targetKey, name)?.value?.resolved as? CueAssignmentResolver.AttributeValue.Colour)?.value
+        colour != null && (colour.color.rgb and 0xFFFFFF != 0 || colour.white > 0u || colour.amber > 0u || colour.uv > 0u)
+    }
+    fun lit(head: GroupableFixture): Boolean {
+        val own = listOfNotNull(head, (head as? FixtureElement<*>)?.parentFixture)
+        val related = own + (head as? MultiElementFixture<*>)?.elements.orEmpty()
+        val dimmed = related.filter { dimmerOf(it) != null || names(it, AttributeCategory.DIMMER).isNotEmpty() }
+        if (dimmed.isNotEmpty()) return dimmed.any(::dimmerLit)
+        val coloured = related.filter { names(it, AttributeCategory.COLOUR).isNotEmpty() }
+        if (coloured.isNotEmpty()) return coloured.any(::colourLit)
+        return own.any { !held[it.targetKey].isNullOrEmpty() }
+    }
+    fun aimed(head: WithPosition, pan: DmxSlider, tilt: DmxSlider): Boolean {
+        val keys = held[(head as GroupableFixture).targetKey].orEmpty()
+        return "position" in keys ||
+            names(head, AttributeCategory.PAN, AttributeCategory.TILT, AttributeCategory.PAN_FINE, AttributeCategory.TILT_FINE).any { it in keys } ||
+            rawHeld(pan) || rawHeld(tilt)
+    }
+    return fixtures.flatMap { listOf<GroupableFixture>(it) + (it as? MultiElementFixture<*>)?.elements.orEmpty() }
+        .filter { head ->
+            val position = head as? WithPosition ?: return@filter false
+            val pan = position.pan as? DmxSlider ?: return@filter false
+            val tilt = position.tilt as? DmxSlider ?: return@filter false
+            lit(head) && !aimed(position, pan, tilt)
+        }
+        .map { it.targetKey }
+        .sorted()
 }
 
 /** A saved viewpoint as `render_view` needs it: enough to name it and, for a seat, to land it. */

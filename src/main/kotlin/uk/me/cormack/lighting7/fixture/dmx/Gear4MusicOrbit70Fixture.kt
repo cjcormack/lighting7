@@ -109,7 +109,7 @@ sealed class Gear4MusicOrbit70Fixture(
         @FixtureAttribute("Tilt (fine)", category = AttributeCategory.TILT_FINE)
         val tiltFine: Slider = DmxSlider(transaction, universe, firstChannel + 3)
 
-        @FixtureAttribute("Pan/tilt rotation speed (fast → slow)", category = AttributeCategory.SPEED)
+        @FixtureAttribute("Pan/tilt rotation speed (fast → slow)", category = AttributeCategory.SPEED, speedFastest = 0, speedSlowest = 255)
         val rotationSpeed: Slider = DmxSlider(transaction, universe, firstChannel + 4)
 
         @FixtureAttribute(category = AttributeCategory.DIMMER)

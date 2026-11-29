@@ -225,4 +225,27 @@ class McpFxScriptToolsTest : RouteIntegrationTest() {
         val withHeads = call(protocol, "preview_fx", """{"fxId":1,"heads":4}""")
         assertTrue(withHeads.isError() && "heads" in withHeads.text(), withHeads.text())
     }
+
+    @Test
+    fun `preview_fx carries the travel note and a fine head's fraction of a step`() {
+        val protocol = McpProtocol(state)
+        val patched = call(
+            protocol, "patch_fixtures",
+            """{"fixtures":[{"key":"ring","name":"Ring","fixtureTypeKey":"show-sound-ledbeamring-14ch","universe":0,"startChannel":1}]}""",
+        )
+        assertFalse(patched.isError(), patched.text())
+        fun preview(cycle: Double) = call(
+            protocol, "preview_fx",
+            """{"fxType":"Path","attribute":"position","parameters":{"shape":"CIRCLE","panSize":"64","tiltSize":"64"},"cycle":$cycle,"targets":[{"type":"fixture","key":"ring"}],"samples":12}""",
+        ).also { assertFalse(it.isError(), it.text()) }.json()["heads"]!!.jsonArray.single().jsonObject
+
+        val fast = preview(1.0)
+        val note = fast["notes"]!!.jsonArray.single().jsonObject
+        assertEquals("POSITION_TOO_FAST", note["kind"]!!.jsonPrimitive.content)
+        assertEquals("PAN", note["axis"]!!.jsonPrimitive.content)
+        assertTrue(note["needMs"]!!.jsonPrimitive.long > note["stepMs"]!!.jsonPrimitive.long, note.toString())
+        assertTrue(fast["values"]!!.jsonArray.any { '.' in it.jsonPrimitive.content }, "Path is exact, and the ring has fine: $fast")
+
+        assertNull(preview(16.0)["notes"], "a slow circle keeps up")
+    }
 }

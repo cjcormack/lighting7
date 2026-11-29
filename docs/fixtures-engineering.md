@@ -609,6 +609,7 @@ and `src/test/resources/fixture/colourSplit.fixture.json` pins a level's reading
 | `fineOf` | a low byte | The coarse attribute it refines, read as one 16-bit value. |
 | `strobeBands` | STROBE | What each band of the channel does to the light (below). |
 | `timing` / `timingSecondsPerStep` / `timingFastFrom` | SPEED | One of the fixture's own timing channels: which families it stretches, its seconds per DMX step, and the DMX from which it means "fastest" (§"Travel and timing channels"). |
+| `speedFastest` / `speedSlowest` | SPEED | A speed channel's band, its fastest and slowest DMX ends, where the manual says which way it runs; nothing is drawn from it (§"Travel and timing channels"). |
 
 **A strobe channel's bands** (fixture-optics plan D12). A STROBE channel mixes bands that do
 different things to the light — the MAC 250's runs closed, open, strobe, pulses, random strobes, a
@@ -673,8 +674,10 @@ fixture-optics plan's session 8 the Stage view snapped to every value, so a cue 
 across the stage drew the head already there, and a scroller drew no frame between two gels. **Travel
 is drawn, never output** (D14): the view eases what it draws toward the DMX value, and the desk sends
 every value exactly as composed — the desk must never second-guess what the fixture does with its own
-timing. Nothing on the backend reads either annotation below; `TravelVocabularyTest`'s last case holds
-a timing channel and the move it times to one unramped write each.
+timing. Nothing the desk sends reads either annotation below; `TravelVocabularyTest`'s last case holds
+a timing channel and the move it times to one unramped write each. The one backend reader is the FX
+preview's travel check, which compares a position FX's moves with `panDegPerS` / `tiltDegPerS` and
+says so (`docs/fx-engineering.md` §"The preview reads a wheel", `POSITION_TOO_FAST`).
 
 **The base speeds** are the type's, `@FixtureType(travel = Travel(…))` (`fixture/FixtureTravel.kt`):
 
@@ -741,7 +744,7 @@ colour speed but no timing channel stretches it, which the view honours by stret
 COLOUR-category channels with a colour timing channel (`colourTimed` in `frontend/src/lib/travel.ts`).
 
 **Speed channels that are not timing channels.** Most movers carry a pan/tilt *speed* channel, and
-none of them is modelled. The MAC 250's two run tracking, a vector band "fast → slow" (3–245) and
+none of them is drawn. The MAC 250's two run tracking, a vector band "fast → slow" (3–245) and
 blackout-while-moving, with no time or rate for the vector band; the Robe's is tracking at 0 and, in
 the menu's Speed mode, a speed "from max. to min." with no number — or, in its Time mode, a time "from
 0.1 s to 25.5 s", but the mode is a menu setting the desk cannot see. The Varytec, Fusion, Orbit,
@@ -749,6 +752,20 @@ Shehds, IMG and Slender channels say only "fast → slow". Drawing any of them w
 so they stay plain SPEED sliders and the view moves those heads at the type's travel — its fastest —
 whatever the channel holds: early, never late. `FU-MANUAL-S8-TRAVEL` times them on the rig, which is
 what a curve would be built from.
+
+**A speed channel's direction** is declared all the same (moving-head FX plan D18):
+`@FixtureAttribute(speedFastest = …, speedSlowest = …)`, the DMX ends of the channel's speed band, so
+which end is fast is in the model and the levels outside the band (tracking, blackout while moving) are
+not part of it. Each comes from the manual's channel table as transcribed above: the MAC 250's two
+(`panTiltSpeed`, `effectSpeed`) declare 3 → 245, the Robe's 1 → 255 (0 is tracking), and the Varytec,
+Fusion, Orbit, Shehds and IMG pan/tilt channels 0 → 255, their manuals' bare "fast → slow". A type whose
+manual is not in hand or gives no direction declares none: the Beam Ring's head file says only
+"Pan/tilt speed", so it waits for `manual-validation.md`'s row. The Slender's per-head speed is on its
+cells, which the type's descriptors do not list, so it is undeclared with them. `TravelVocabularyTest`
+holds a band to both ends or neither, on a SPEED slider that is no timing channel, inside its range. On
+the wire they are `SliderAttributeDescriptor.speedFastest` / `speedSlowest`, and `list_fixture_types`
+lists them per type as `speedChannels`. Nothing is drawn from them (`FU-STAGE-VECTOR-SPEED` holds the
+curve).
 
 The client half — the displayed value per channel, what eases from what, and when the view lands
 instead — is `frontend/docs/stage-vis-engineering.md` §"Travel time".

@@ -386,6 +386,18 @@ class SetupTools(
                         val splitWheels = wheels.filter { (_, options) -> ColourSplits.splits(options.map { it.continuousLevel?.toUByte() }) }
                             .map { it.first }.distinct()
                         if (splitWheels.isNotEmpty()) putJsonArray("splitWheels") { splitWheels.forEach { add(it) } }
+                        val speeds = t.attributes.filterIsInstance<SliderAttributeDescriptor>().filter { it.speedFastest != null && it.speedSlowest != null }
+                        if (speeds.isNotEmpty()) {
+                            putJsonArray("speedChannels") {
+                                speeds.forEach { slider ->
+                                    addJsonObject {
+                                        put("attribute", slider.name)
+                                        put("fastest", slider.speedFastest)
+                                        put("slowest", slider.speedSlowest)
+                                    }
+                                }
+                            }
+                        }
                         if (withAttributes) {
                             putJsonArray("attributes") { t.attributes.forEach { addTypeAttribute(it) } }
                             t.elementGroupAttributes?.takeIf { it.isNotEmpty() }?.let { cells ->
@@ -2458,7 +2470,6 @@ class SetupTools(
         val STAGE_NUMBERS = listOf("widthM", "depthM", "heightM")
         val REGION_NUMBERS = listOf("centerX", "centerY", "centerZ", "widthM", "depthM", "heightM", "yawDeg")
         val RIGGING_NUMBERS = listOf("x", "y", "z", "yawDeg", "pitchDeg", "rollDeg", "lengthM")
-        const val MAX_CUE_SECONDS = 3600.0
 
         fun JsonObject.string(name: String): String? = (this[name] as? JsonPrimitive)?.contentOrNull
         fun JsonObject.boolean(name: String): Boolean? = (this[name] as? JsonPrimitive)?.booleanOrNull
@@ -2473,3 +2484,6 @@ internal fun JsonObject.double(name: String): Double? = (this[name] as? JsonPrim
 internal fun JsonObject.int(name: String): Int? = (this[name] as? JsonPrimitive)?.let { p ->
     p.intOrNull ?: p.doubleOrNull?.takeIf { it == Math.floor(it) && it in Int.MIN_VALUE.toDouble()..Int.MAX_VALUE.toDouble() }?.toInt()
 }
+
+/** The longest fade or follow a tool writes on a cue, in seconds. */
+internal const val MAX_CUE_SECONDS = 3600.0

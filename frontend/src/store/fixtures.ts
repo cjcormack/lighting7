@@ -297,6 +297,9 @@ export type SliderAttributeDescriptor = {
   /** The DMX from which a timing channel means "as fast as the fixture can", as 0 does — the
    *  Revolution's Focus Timing at 255. Null or absent for none. */
   timingFastFrom?: number | null
+  /** A speed channel's fastest and slowest DMX ends, where its manual says; nothing is drawn from them. */
+  speedFastest?: number | null
+  speedSlowest?: number | null
 }
 
 /** What a band of a strobe channel does to the light (backend `StrobeKind`). */

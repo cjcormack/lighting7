@@ -177,7 +177,7 @@ sealed class VarytecEasymoveXl60SpotFixture(
         @FixtureAttribute(category = AttributeCategory.DIMMER)
         override val dimmer: Slider = DmxSlider(transaction, universe, firstChannel + 6)
 
-        @FixtureAttribute("Pan/tilt speed (fast → slow)", category = AttributeCategory.SPEED)
+        @FixtureAttribute("Pan/tilt speed (fast → slow)", category = AttributeCategory.SPEED, speedFastest = 0, speedSlowest = 255)
         val panTiltSpeed: Slider = DmxSlider(transaction, universe, firstChannel + 7)
 
         @FixtureAttribute("Pan (fine)", category = AttributeCategory.PAN_FINE)

@@ -35,7 +35,16 @@ import uk.me.cormack.lighting7.ai.SetupTools
 import uk.me.cormack.lighting7.ai.ToolExecutionResult
 import uk.me.cormack.lighting7.ai.ViewpointResolution
 import uk.me.cormack.lighting7.ai.resolveRenderViewpoint
+import uk.me.cormack.lighting7.ai.unaimedInProgrammer
 import uk.me.cormack.lighting7.auth.AuthenticatedUser
+import uk.me.cormack.lighting7.dmx.Universe
+import uk.me.cormack.lighting7.fixture.dmx.DmxSlider
+import uk.me.cormack.lighting7.fixture.dmx.Scantastic4Fixture
+import uk.me.cormack.lighting7.fixture.dmx.ShowSoundLedBeamRingFixture
+import uk.me.cormack.lighting7.fixture.dmx.SlenderBeamBarQuadFixture
+import uk.me.cormack.lighting7.fx.CueAssignmentResolver
+import uk.me.cormack.lighting7.fx.ProgrammerOwner
+import uk.me.cormack.lighting7.fx.ProgrammerStore
 import uk.me.cormack.lighting7.models.ElementPose
 import uk.me.cormack.lighting7.models.SeatingElement
 import uk.me.cormack.lighting7.models.SeatingParams
@@ -279,6 +288,65 @@ class McpRenderViewTest : RouteIntegrationTest() {
             assertEquals(HttpStatusCode.NotFound, again.status)
             assertEquals("RENDER_REQUEST_UNKNOWN", again.errorCode())
         }
+    }
+
+    @Test
+    fun `under the programmer source the answer names each head it lights without aiming`() = testApplication {
+        val patched = tools.executeTool(
+            "patch_fixtures",
+            Json.parseToJsonElement(
+                """{"fixtures":[
+                    {"key":"ring-1","name":"Ring 1","fixtureTypeKey":"show-sound-ledbeamring-14ch","universe":0,"startChannel":1},
+                    {"key":"ring-2","name":"Ring 2","fixtureTypeKey":"show-sound-ledbeamring-14ch","universe":0,"startChannel":21},
+                    {"key":"ring-3","name":"Ring 3","fixtureTypeKey":"show-sound-ledbeamring-14ch","universe":0,"startChannel":41}
+                ]}""",
+            ).jsonObject,
+        )
+        assertTrue(patched.success, patched.result)
+        val store = state.show.programmerStore
+        // Ring 1 lit and coloured, never aimed; ring 2 lit and aimed; ring 3 aimed but dark.
+        store.put(ProgrammerOwner.WEB, "ring-1", "dimmer", CueAssignmentResolver.AttributeValue.Slider(255u))
+        store.put(ProgrammerOwner.WEB, "ring-2", "dimmer", CueAssignmentResolver.AttributeValue.Slider(255u))
+        store.put(ProgrammerOwner.WEB, "ring-2", "position", CueAssignmentResolver.AttributeValue.Position(86u, 128u))
+        store.put(ProgrammerOwner.WEB, "ring-3", "position", CueAssignmentResolver.AttributeValue.Position(86u, 128u))
+
+        withOneWindow { client, cookie ->
+            suspend fun render(source: String): JsonObject {
+                val answer = async { tools.executeTool("render_view", Json.parseToJsonElement("""{"viewpoint":"plan","source":"$source"}""").jsonObject) }
+                val request = awaitOfType<StageRenderRequestOutMessage>()
+                assertEquals(HttpStatusCode.NoContent, client.upload(request.requestId, request.token, cookie, png()).status)
+                val result = answer.await()
+                assertTrue(result.success, result.description)
+                return Json.parseToJsonElement(result.result).jsonObject
+            }
+            val programmer = render("programmer")
+            assertEquals(listOf("ring-1"), programmer["drawnAtDmxZero"]!!.jsonArray.map { it.jsonPrimitive.content })
+            assertTrue("outputProgrammer" in programmer["note"]!!.jsonPrimitive.content)
+            assertFalse("drawnAtDmxZero" in render("outputProgrammer"), "the rig's aim is under the programmer there")
+        }
+    }
+
+    @Test
+    fun `a head is lit by a raw dimmer, its parent's dimmer, or for a dimmerless head anything held`() {
+        val universe = Universe(0, 0)
+        val ring = ShowSoundLedBeamRingFixture.Mode14Ch(universe, "ring", "Ring", 1)
+        val bar = SlenderBeamBarQuadFixture.Mode14Ch(universe, "bar", "Bar", 21)
+        val darkBar = SlenderBeamBarQuadFixture.Mode14Ch(universe, "dark-bar", "Dark bar", 41)
+        val scan = Scantastic4Fixture.Mode17Ch(universe, "scan", "Scan", 61)
+        val idle = Scantastic4Fixture.Mode17Ch(universe, "idle", "Idle", 81)
+        val store = ProgrammerStore()
+        val dimmer = ring.dimmer as DmxSlider
+        store.putChannel(ProgrammerOwner.WEB, dimmer.universe.universe, dimmer.channelNo, 255u)
+        // The bar's dimmer is on the bar and its pan and tilt on each head; head 2 is aimed.
+        store.put(ProgrammerOwner.WEB, "bar", "dimmer", CueAssignmentResolver.AttributeValue.Slider(255u))
+        store.put(ProgrammerOwner.WEB, "bar.head-2", "position", CueAssignmentResolver.AttributeValue.Position(128u, 128u))
+        store.put(ProgrammerOwner.WEB, "dark-bar", "dimmer", CueAssignmentResolver.AttributeValue.Slider(0u))
+        // The scanners have no dimmer or colour: the shutter on the fixture is what the programmer holds.
+        store.put(ProgrammerOwner.WEB, "scan", "shutter", CueAssignmentResolver.AttributeValue.Setting(200u))
+        assertEquals(
+            listOf("bar.head-0", "bar.head-1", "bar.head-3", "ring", "scan.scanner-0", "scan.scanner-1", "scan.scanner-2", "scan.scanner-3"),
+            unaimedInProgrammer(store, listOf(ring, bar, darkBar, scan, idle)),
+        )
     }
 
     @Test

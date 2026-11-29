@@ -135,10 +135,8 @@ internal object HandService {
                 state = state,
                 project = project,
                 bank = bank,
-                paletteId = held.id.takeIf { held.kind == BuskPadKind.PALETTE },
-                lookId = held.id.takeIf { held.kind == BuskPadKind.LOOK },
-                cueId = held.id.takeIf { held.kind == BuskPadKind.CUE },
-                cueStackId = null,
+                kind = held.kind,
+                recordId = held.id,
                 // A button has nowhere to put a page document; it needs the id to broadcast and
                 // nothing else, and building the rest would be several queries per press.
                 buildPage = false,

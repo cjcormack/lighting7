@@ -6,7 +6,8 @@ import kotlinx.serialization.Serializable
  * How fast a type's mechanics move when nothing slows them — `@FixtureType(travel = Travel(…))`,
  * fixture optics plan D14. **Drawn, never output**: the Stage view eases what it draws toward the
  * DMX value at these rates, so a head swings and a scroller winds rather than snapping; the desk
- * sends every value exactly as composed, and nothing on the backend reads this.
+ * sends every value exactly as composed. The FX preview reads it too, to say where a chase outruns
+ * a wheel (`WheelNotes`) or a position FX a head (`PositionNotes`).
  *
  * Each family is optional, and one left unset (`-1`, the sentinel, as on [FixtureType.fieldDeg])
  * snaps in the view as it always did — an LED head's colour, say, which is electronic.

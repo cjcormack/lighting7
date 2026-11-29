@@ -294,6 +294,12 @@ enum class CompactDisplayRole {
  * @param timingFastFrom On a timing channel, the DMX from which the channel means "as fast as the
  *               fixture can" rather than a duration, as 0 does — the Revolution's Focus Timing at
  *               100 % ("more responsive manual control", p16 [12]). `-1` — the default — means none.
+ * @param speedFastest On a SPEED slider that is no timing channel, the DMX end of its speed band that
+ *               moves fastest, from the manual's channel table (moving-head FX plan D18). With
+ *               [speedSlowest] it says which way the band runs, and the levels outside it — tracking,
+ *               blackout while moving — are not the band. `-1` — the default — means undeclared, as on
+ *               a type whose manual gives no direction. Declared with [speedSlowest] or not at all.
+ * @param speedSlowest The DMX end of the same band that moves slowest. `-1` — the default — means undeclared.
  */
 @Target(AnnotationTarget.PROPERTY)
 @Retention(AnnotationRetention.RUNTIME)
@@ -322,6 +328,8 @@ annotation class FixtureAttribute(
     val timing: TimingRole = TimingRole.NONE,
     val timingSecondsPerStep: Double = Double.NaN,
     val timingFastFrom: Int = -1,
+    val speedFastest: Int = -1,
+    val speedSlowest: Int = -1,
 )
 
 /** Resolved composition rule: annotation override takes precedence, else the category default. */
