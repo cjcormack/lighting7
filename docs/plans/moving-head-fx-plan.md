@@ -207,8 +207,8 @@ PR before an earlier one.
 | 2 | Fine position in the FX engine | merged | `claude/sharp-heisenberg-4ykklg` | [#466](https://github.com/cjcormack/lighting7/pull/466) | `7c06a2f` |
 | 3 | Fine stored positions and the aim solution | merged | `claude/adoring-albattani-na3wjm` | [#469](https://github.com/cjcormack/lighting7/pull/469) | `bf33e97` |
 | 4 | The head in an FX, aiming, and Stage Path | merged | `claude/cool-cori-az4zdg` | [#471](https://github.com/cjcormack/lighting7/pull/471) | `40af9da` |
-| 5 | Where an FX starts | in review | `claude/lucid-ride-19k7bt` | [#473](https://github.com/cjcormack/lighting7/pull/473) | `32639c9` |
-| 6 | Per-fixture palettes in Palette Steps | in review | `claude/moving-head-fx-mluwt2` | | |
+| 5 | Where an FX starts | merged | `claude/lucid-ride-19k7bt` | [#473](https://github.com/cjcormack/lighting7/pull/473) | `32639c9` |
+| 6 | Per-fixture palettes in Palette Steps | merged | `claude/moving-head-fx-mluwt2` | [#475](https://github.com/cjcormack/lighting7/pull/475) | `b46b345` |
 | 7 | Reading a cue, and busk pads over MCP | planned | | | |
 | 8 | Speed channels, travel in the preview, and render_view | planned | | | |
 
@@ -444,7 +444,11 @@ the next; whoever merges the last fills its own.
   palettes only (`paletteStepsOffers`): started on a target, a bound palette would hold every head it
   names no row for; the list's own picker offers both. A step's position is still coarse: it takes no
   fine from a fractional `pos:`, as before this plan. §4's marker *Per head* is *Per fixture*, the
-  glossary's word and the one *Apply* already shows for the same palettes.
+  glossary's word and the one *Apply* already shows for the same palettes. Follow-up (session 6, PR
+  #476): the step list's caches are keyed on the head's fitted media too, since a media edit moves
+  which cells a bound row fans onto without moving `structureVersion`; a group-bound row fans onto
+  its members' cells as a fixture row does, in a press as in a step; and a refused Palette Steps
+  entry names its reason (`PaletteSource.paletteStepOf`).
 
 ### Session 7 — Reading a cue, and busk pads over MCP
 

@@ -1754,7 +1754,34 @@ class PaletteRoutesTest : RouteIntegrationTest() {
             setBody(PaletteInput(name = "of-fx", fx = steps("pal:${x.uuid},pal:${created.body<PaletteDto>().uuid}")))
         }
         assertEquals(HttpStatusCode.BadRequest, refused.status)
-        assertTrue(refused.bodyAsText().contains("not a value palette with rows"), refused.bodyAsText())
+        assertTrue(refused.bodyAsText().contains("Palette Steps: 'letters' is an FX palette"), refused.bodyAsText())
+    }
+
+    /** A Palette Steps entry that cannot be a step is refused with the reason it cannot. */
+    @Test
+    fun `a refused Palette Steps entry says why it cannot be a step`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+        val home = client.positionPalette("Home", "pos:0,0")
+        val missing = java.util.UUID.randomUUID()
+
+        for ((entry, reason) in listOf(
+            "pal:$missing" to "Palette Steps: '$missing' names no palette",
+            "home" to "Palette Steps: 'home' is not a palette reference",
+        )) {
+            val refused = client.post(base()) {
+                contentType(ContentType.Application.Json)
+                setBody(
+                    PaletteInput(
+                        name = "steps-$entry",
+                        fx = colourEffect(fxType = "PaletteSteps", category = "position", parameters = mapOf("palettes" to "pal:${home.uuid},$entry"))
+                            .copy(attribute = null),
+                    )
+                )
+            }
+            assertEquals(HttpStatusCode.BadRequest, refused.status, entry)
+            assertTrue(refused.bodyAsText().contains(reason), refused.bodyAsText())
+        }
     }
 
     /** Slot Steps names a setting's options, so a palette holding it names the setting it steps. */

@@ -138,38 +138,30 @@ class PaletteSource(
         }
     }
 
+    /** [paletteStepOf] as a step, or null with a warn saying why it cannot be one. */
+    fun paletteStep(raw: String): PaletteStep? =
+        paletteStepOf(raw).onFailure { logger.warn("Palette Steps: {}", it.message) }.getOrNull()
+
     /**
-     * The palette a `pal:` step names, as the intents of its rows, deferred and bound, or
-     * null — with a warn saying which way — when it cannot be a step: no such palette,
-     * an effect palette, one with no rows, or a row whose intent does not parse.
+     * The palette a `pal:` step names, as the intents of its rows, deferred and bound, or a failure
+     * naming why it cannot be a step: not a reference, no such palette, an FX palette, one with no
+     * rows, or a row whose intent does not parse.
      */
-    fun paletteStep(raw: String): PaletteStep? {
-        val uuid = parsePaletteColourRefUuid(raw) ?: run {
-            logger.warn("Palette Steps entry '{}' is not a palette reference", raw.trim())
-            return null
-        }
-        val snapshot = registry.snapshot(uuid) ?: run {
-            logger.warn("Palette Steps names no palette: {}", uuid)
-            return null
-        }
-        if (snapshot.effect != null || snapshot.rows.isEmpty()) {
-            logger.warn(
-                "Palette '{}' ({}) holds no values — Palette Steps steps through value palettes only",
-                snapshot.name, uuid,
-            )
-            return null
-        }
+    fun paletteStepOf(raw: String): Result<PaletteStep> {
+        fun refused(reason: String) = Result.failure<PaletteStep>(IllegalArgumentException(reason))
+        val uuid = parsePaletteColourRefUuid(raw) ?: return refused("'${raw.trim()}' is not a palette reference")
+        val snapshot = registry.snapshot(uuid) ?: return refused("'$uuid' names no palette")
+        if (snapshot.effect != null) return refused("'${snapshot.name}' is an FX palette")
+        if (snapshot.rows.isEmpty()) return refused("'${snapshot.name}' has no rows")
         val rows = ArrayList<Pair<String, PaletteIntent>>()
         val bound = ArrayList<BoundPaletteRow>()
         for (row in snapshot.rows) {
-            val intent = parsePaletteIntent(row.value) ?: run {
-                logger.warn("Palette '{}' ({}) has an unreadable intent '{}'", snapshot.name, uuid, row.value)
-                return null
-            }
+            val intent = parsePaletteIntent(row.value)
+                ?: return refused("'${snapshot.name}' has an unreadable ${row.attribute} row '${row.value}'")
             val target = row.target
             if (target == null) rows += row.attribute to intent else bound += BoundPaletteRow(target, row.attribute, intent)
         }
-        return PaletteStep(uuid, snapshot.name, rows, bound)
+        return Result.success(PaletteStep(uuid, snapshot.name, rows, bound))
     }
 }
 
