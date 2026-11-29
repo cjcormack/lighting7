@@ -159,6 +159,7 @@ internal class CueCopier(val source: DaoProject, val target: DaoProject) {
                 segments = effect.segments
                 parts = effect.parts
                 spreadUnit = effect.spreadUnit
+                start = effect.start
                 runUuid = effect.runUuid?.let { runKeys.getOrPut(it) { UUID.randomUUID() } }
             }
         }
@@ -261,6 +262,7 @@ internal class CueCopier(val source: DaoProject, val target: DaoProject) {
                 segments = effect.segments
                 parts = effect.parts
                 spreadUnit = effect.spreadUnit
+                start = effect.start
                 sortOrder = effect.sortOrder
             }
         }
@@ -331,6 +333,7 @@ internal class CueCopier(val source: DaoProject, val target: DaoProject) {
                 segments = effect.segments
                 parts = effect.parts
                 spreadUnit = effect.spreadUnit
+                start = effect.start
             }
         }
         return copy

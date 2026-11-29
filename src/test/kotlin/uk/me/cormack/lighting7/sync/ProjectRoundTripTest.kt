@@ -64,6 +64,10 @@ import uk.me.cormack.lighting7.models.moveInDarkSettings
 import uk.me.cormack.lighting7.sync.dto.LookJson
 import uk.me.cormack.lighting7.models.DaoLook
 import uk.me.cormack.lighting7.models.DaoLooks
+import uk.me.cormack.lighting7.models.DaoPalette
+import uk.me.cormack.lighting7.models.DaoPalettes
+import uk.me.cormack.lighting7.models.DaoPaletteFx
+import uk.me.cormack.lighting7.models.DaoPaletteFxEntity
 import uk.me.cormack.lighting7.models.DEFERRED_TARGET_TYPE
 import uk.me.cormack.lighting7.testsupport.captureLogs
 import uk.me.cormack.lighting7.sync.dto.FixturePatchJson
@@ -166,7 +170,7 @@ class ProjectRoundTripTest {
             if (!path.endsWith(".json")) continue
             for (name in old) assertTrue(name !in text, "$path says $name")
         }
-        assertEquals(FormatVersionJson(formatVersion = 56, minReader = 56), canonicalDecode(FormatVersionJson.serializer(), files.getValue("formatVersion.json")))
+        assertEquals(FormatVersionJson(formatVersion = 57, minReader = 57), canonicalDecode(FormatVersionJson.serializer(), files.getValue("formatVersion.json")))
     }
 
     /**
@@ -523,6 +527,43 @@ class ProjectRoundTripTest {
             paletteUnit to cueUnits
         }
         assertEquals("STEP" to listOf("STEP"), importedUnits)
+    }
+
+    /** A stored FX's start (moving-head-fx plan D13) exports in each of its three homes, and only where set. */
+    @Test
+    fun `an FX start exports where set and round-trips`() {
+        val projectId = seedRichProject(state)
+        ProjectExporter(state).export(projectId, exportDirA)
+        val looks = exportDocs(exportDirA, "looks", LookJson.serializer())
+        assertEquals("NEXT_BAR", looks.single { it.name == "Steps chase" }.fx.single().start)
+        assertTrue(looks.filter { it.name != "Steps chase" }.flatMap { it.fx }.all { it.start == null }, "a FREE start writes no key")
+        val paletteFx = exportDocs(exportDirA, "palettes", PaletteJson.serializer()).single { it.name == "steps-chase" }.fx!!
+        assertEquals("RESTART", paletteFx.start)
+        val cueStarts = exportDocs(exportDirA, "cueAdHocFx", CueAdHocFxJson.serializer()).mapNotNull { it.start }
+        assertEquals(listOf("NEXT_BEAT"), cueStarts)
+        val format = canonicalDecode(
+            FormatVersionJson.serializer(),
+            Files.readString(exportDirA.resolve("formatVersion.json")),
+        )
+        assertTrue(format.minReader >= 57, "a v56 reader would run a RESTART FX on its master's grid")
+
+        wipeDatabase()
+        val imported = ProjectImporter(state).import(exportDirA, nameOverride = null)
+        val stored = transaction(state.database) {
+            val look = DaoLook.find {
+                (DaoLooks.project eq imported.projectId) and
+                    (DaoLooks.name eq "Steps chase")
+            }.single().effects.single().start
+            val palette = DaoPalette.find {
+                (DaoPalettes.project eq imported.projectId) and
+                    (DaoPalettes.name eq "steps-chase")
+            }.single()
+            val paletteStart = DaoPaletteFxEntity.find {
+                DaoPaletteFx.palette eq palette.id
+            }.single().start
+            Triple(look, paletteStart, DaoCueAdHocFxEntity.all().mapNotNull { it.start })
+        }
+        assertEquals(Triple("NEXT_BAR", "RESTART", listOf("NEXT_BEAT")), stored)
     }
 
     /**

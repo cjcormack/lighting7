@@ -748,6 +748,7 @@ private fun DaoLookFxEntity.takeSettings(settings: LookFxSettings) {
     this.segments = settings.segments
     this.parts = settings.parts
     this.spreadUnit = settings.spreadUnit
+    this.start = settings.start
 }
 
 /**
@@ -781,6 +782,7 @@ private fun DaoLookFxEntity.takeChanges(baseline: LookFxSettings, edited: LookFx
     if (edited.segments != baseline.segments) segments = edited.segments
     if (edited.parts != baseline.parts) parts = edited.parts
     if (edited.spreadUnit != baseline.spreadUnit) spreadUnit = edited.spreadUnit
+    if (edited.start != baseline.start) start = edited.start
     // The clock is one choice (fx-speed plan D3) — Own tempo or a master — so it is written whole when
     // any part of it moved: an edit onto Own tempo nulls the masters beside it, and one onto a master
     // clears the Own tempo. A cycle is read on its clock, so a new one writes the running clock with it:

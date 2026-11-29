@@ -1057,6 +1057,7 @@ class ProgrammerLayerStack(
             newSegments = fresh.dynamics.segments,
             newParts = fresh.dynamics.parts,
             newSpreadUnit = fresh.dynamics.spreadUnit,
+            newStart = fresh.dynamics.start,
         ) ?: return ResetToPaletteOutcome.NotFound
         updated.programmerLayerFxKey = ProgrammerLayerFxKey.of(key.layerId, entry, key.target)
         ResetToPaletteOutcome.Reset(updated)

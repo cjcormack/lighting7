@@ -1,3 +1,4 @@
+import type { FxStart } from '@/lib/fxStart'
 import type { PaletteReference } from './paletteReference'
 import type { SpreadUnit } from '@/lib/spreadShape'
 import type { SceneryChange, TrackedScenery } from './sceneryApi'
@@ -146,6 +147,7 @@ export interface CueAdHocFx {
   parts?: number
   /** What `spread` counts (fx-settings plan D6): `STEP`, the FX's own steps; absent is `CYCLE`. */
   spreadUnit?: SpreadUnit
+  start?: FxStart
   /**
    * The stored effect's uuid, on read only: a cue write keeps the uuid of every effect it keeps, so
    * this names one effect across writes. The desk ignores it on write and `buildCueInput` strips it.

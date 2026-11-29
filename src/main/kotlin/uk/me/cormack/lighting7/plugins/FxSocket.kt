@@ -81,6 +81,7 @@ data class UpdateFxInMessage(
     val segments: Int? = null,
     val parts: Int? = null,
     val spreadUnit: String? = null,
+    val start: String? = null,
     val targets: List<CueTargetDto>? = null,
 ) : FxInMessage() {
     fun toRequest() = UpdateFxRequest(
@@ -106,6 +107,7 @@ data class UpdateFxInMessage(
         segments = segments,
         parts = parts,
         spreadUnit = spreadUnit,
+        start = start,
         runForever = runForever,
         targets = targets,
     )

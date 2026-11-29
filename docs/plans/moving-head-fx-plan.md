@@ -206,8 +206,8 @@ PR before an earlier one.
 | 1 | The MCP FX fixes | merged | `claude/sharp-turing-53xue6` | [#464](https://github.com/cjcormack/lighting7/pull/464) | `081b2d4` |
 | 2 | Fine position in the FX engine | merged | `claude/sharp-heisenberg-4ykklg` | [#466](https://github.com/cjcormack/lighting7/pull/466) | `7c06a2f` |
 | 3 | Fine stored positions and the aim solution | merged | `claude/adoring-albattani-na3wjm` | [#469](https://github.com/cjcormack/lighting7/pull/469) | `bf33e97` |
-| 4 | The head in an FX, aiming, and Stage Path | in review | `claude/cool-cori-az4zdg` | | |
-| 5 | Where an FX starts | planned | | | |
+| 4 | The head in an FX, aiming, and Stage Path | in review | `claude/cool-cori-az4zdg` | [#471](https://github.com/cjcormack/lighting7/pull/471) | `40af9da` |
+| 5 | Where an FX starts | in review | `claude/lucid-ride-19k7bt` | | |
 | 6 | Per-fixture palettes in Palette Steps | planned | | | |
 | 7 | Reading a cue, and busk pads over MCP | planned | | | |
 | 8 | Speed channels, travel in the preview, and render_view | planned | | | |
@@ -397,6 +397,23 @@ the next; whoever merges the last fills its own.
   change keeping a RESTART FX's place; a carried FX across a GO not restarting.
 - **Docs:** `docs/fx-engineering.md` §"Phase Calculation" and §"Amount, direction and runs".
 - **Checks:** the full `./gradlew test` and `npm run check` locally: a `formatVersion` bump.
+- **What the code said (session 5):** the column is `start_mode`, nullable, null for `FREE`, as
+  `spread_unit` is null for `CYCLE`, so an FX left `FREE` exports byte for byte as at v56; the field is
+  `start` everywhere else. The one anchor is the runs anchor renamed, `FxInstance.anchorTick` /
+  `anchorScaledMs` (`runsStartTick` before): `FxPhase.countsFromAnchor` is runs or an anchored start,
+  and elapsed ticks are held at 0 before a `NEXT_` anchor, so the FX paints its first step until then.
+  The old re-anchor guard (a master counting back past the anchor) would have re-anchored a `NEXT_` FX
+  on every pass while it waited; it now allows the start's grid. A `NEXT_` FX keeps `keepCycles`' glide,
+  which then lands on whole cycles from its anchor, a beat or a bar; only `RESTART` has none. A live edit
+  of `start` (`PUT /fx/{id}`, `fx.update`, `FxEdit.newStart`) counts again from the next pass, as a runs
+  edit does. `startedAtBeat` was never set and is gone. `FxTiming.startOnBeat`, sent by the client and
+  REST, is never read; it is left alone. `FU-FX-START-PER-PAD` is filed. A GO's alignment
+  (`alignFx`, also *Update stage*'s) is an `updateFx` that sends `start` when the cues differ, which
+  would have re-anchored a carried FX: it passes `FxEdit.startKeepsPlace`, which re-expresses the count
+  under the new start instead (tick 0 onto an anchored start from `FREE`, a gliding `CycleShift` back
+  onto `FREE`). A move to another speed master, which only cleared the shift, now shifts the anchor onto
+  the new master's ticks; a `NEXT_` FX still waiting waits for the new master's boundary. A backward
+  jump within the start's grid re-anchors an FX that has run (`FxInstance.anchorSeenTick`).
 
 ### Session 6 — Per-fixture palettes in Palette Steps
 

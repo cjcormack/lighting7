@@ -265,6 +265,8 @@ data class LookFxSettings(
     val segments: Int = 1,
     val parts: Int = 0,
     val spreadUnit: String? = null,
+    /** [FxDynamics.start] as stored (D13); null is `FREE`. */
+    val start: String? = null,
 )
 
 /**
@@ -304,6 +306,7 @@ fun FxInstance.lookFxSettings(): LookFxSettings {
         segments = dyn.segments,
         parts = dyn.parts,
         spreadUnit = SpreadUnit.toStored(dyn.spreadUnit),
+        start = FxStart.toStored(dyn.start),
     )
 }
 
@@ -522,6 +525,9 @@ data class FxDynamics(
      * ([Fx.stepCount]), resolved at expansion so a head joining keeps a chase on its boundaries.
      */
     val spreadUnit: SpreadUnit = SpreadUnit.CYCLE,
+
+    /** Where the FX is in its cycle when it is spawned (D13); see [FxStart] and [FxInstance.anchorTick]. */
+    val start: FxStart = FxStart.FREE,
 ) {
     /** The shape fields as one value, for the plan cache and [DistributionPlan.of]. Cold path. */
     val spreadShape: SpreadShape get() = SpreadShape(spread, wings, segments, parts, spreadUnit)
@@ -874,20 +880,25 @@ class FxInstance internal constructor(
         FxBlend.weight(dynamics.amount, intensityMultiplier, stackAmount)
 
     /**
-     * Where an N-shot's count began ([FxDynamics.runs], D9): the master tick of a beat effect's first
-     * pass with a count, or [UNANCHORED]. Owned by the engine's compose pass, so plain fields; set
-     * again from the next pass whenever the count is cleared, so a count given to a running effect
-     * runs from then. Carried across `FxEngine.updateFx`'s swap.
+     * Where the effect's count began, when it counts from its own start ([FxPhase.countsFromAnchor]):
+     * an N-shot's ([FxDynamics.runs], D9) and an anchored [FxDynamics.start]'s (D13). A beat effect's
+     * is the master tick of its first pass, or the beat or bar boundary after it that its start waits
+     * for; [UNANCHORED] before then. Owned by the engine's compose pass, so plain fields; set again
+     * from the next pass whenever the count is cleared, so a count given to a running effect runs from
+     * then. Carried across `FxEngine.updateFx`'s swap, a restore and a split, so only a spawn anchors.
      */
-    var runsStartTick: Long = UNANCHORED
+    var anchorTick: Long = UNANCHORED
 
-    /** [runsStartTick]'s wall-clock twin: [accumulatedScaledMs] at the first pass with a count, or NaN. */
-    var runsStartScaledMs: Double = Double.NaN
+    /** The master tick of the last beat pass that read [anchorTick], so a backward jump shows. */
+    var anchorSeenTick: Long = Long.MIN_VALUE
+
+    /** [anchorTick]'s wall-clock twin: [accumulatedScaledMs] at the first pass that counts, or NaN. */
+    var anchorScaledMs: Double = Double.NaN
 
     /**
      * A beat effect's offset onto its master's ticks after a change of cycle (fx-speed plan D6), or
      * null. Set by `FxEngine.updateFx` before the swap instance is published, and cleared with the
-     * N-shot anchors, since a new count runs from now.
+     * anchors, since a new count runs from now.
      */
     @Volatile
     internal var cycleShift: CycleShift? = null
@@ -938,9 +949,6 @@ class FxInstance internal constructor(
 
     /** Timestamp when the effect started (for timing calculations) */
     var startedAtMs: Long = System.currentTimeMillis()
-
-    /** Beat number when the effect started (for beat-quantized start) */
-    var startedAtBeat: Long = 0
 
     /**
      * What this effect resolves to against the fixture register — the group/element expansion
@@ -1145,8 +1153,8 @@ class FxInstance internal constructor(
     ): Double = beatPhase(tick, memberCycleDivision(dynamics, groupSize), groupSize, dynamics, distributionOffset)
 
     /**
-     * A beat effect's phase at [tick] ([FxPhase.beatPhaseAt]) — from the effect's own start for an
-     * N-shot, anchoring [runsStartTick] on its first pass, from the master's tick 0 otherwise.
+     * A beat effect's phase at [tick] ([FxPhase.beatPhaseAt]) — from the effect's own start where it
+     * counts from one, anchoring [anchorTick] on its first pass, from the master's tick 0 otherwise.
      */
     private fun beatPhase(
         tick: MasterClock.ClockTick,
@@ -1158,13 +1166,18 @@ class FxInstance internal constructor(
         // A cycle too short to count leaves the anchor alone.
         if (FxPhase.beatCycleTicks(division) <= 0) return 0.0
         val ticks = tick.tickNumber
-        if (dynamics.runs == null) {
-            runsStartTick = UNANCHORED
-        } else if (runsStartTick == UNANCHORED || ticks < runsStartTick) {
-            // A master whose count went backwards (a reload) re-anchors rather than counting negative.
-            runsStartTick = ticks
+        if (!FxPhase.countsFromAnchor(dynamics)) {
+            anchorTick = UNANCHORED
+        } else if (
+            anchorTick == UNANCHORED || ticks < anchorTick - dynamics.start.gridTicks ||
+            (ticks < anchorTick && ticks < anchorSeenTick)
+        ) {
+            // A master whose count went backwards (a reload) re-anchors rather than counting negative;
+            // one still short of the beat or bar it waits for keeps waiting.
+            anchorTick = dynamics.start.anchorAt(ticks)
         }
-        return FxPhase.beatPhaseAt(ticks, runsStartTick, division, groupSize, dynamics, distributionOffset, runsTally, cycleShift)
+        anchorSeenTick = ticks
+        return FxPhase.beatPhaseAt(ticks, anchorTick, division, groupSize, dynamics, distributionOffset, runsTally, cycleShift)
     }
 
     /** The effective cycle length for a member pass; see [FxPhase.memberDivision]. */
@@ -1238,7 +1251,10 @@ class FxInstance internal constructor(
         distributionOffset: Double,
     ): Double = wallClockPhase(memberCycleDivision(dynamics, groupSize), groupSize, dynamics, distributionOffset)
 
-    /** [beatPhase]'s wall-clock twin, over [accumulatedScaledMs] and [runsStartScaledMs]. */
+    /**
+     * [beatPhase]'s wall-clock twin, over [accumulatedScaledMs] and [anchorScaledMs]. A wall-clock
+     * effect has no beat, so every anchored start anchors on its first pass.
+     */
     private fun wallClockPhase(
         division: Double,
         groupSize: Int,
@@ -1247,13 +1263,13 @@ class FxInstance internal constructor(
     ): Double {
         if (FxPhase.wallClockCycleMs(division) <= 0.0) return 0.0
         val elapsed = accumulatedScaledMs
-        if (dynamics.runs == null) {
-            runsStartScaledMs = Double.NaN
-        } else if (runsStartScaledMs.isNaN() || elapsed < runsStartScaledMs) {
-            runsStartScaledMs = elapsed
+        if (!FxPhase.countsFromAnchor(dynamics)) {
+            anchorScaledMs = Double.NaN
+        } else if (anchorScaledMs.isNaN() || elapsed < anchorScaledMs) {
+            anchorScaledMs = elapsed
         }
         return FxPhase.wallClockPhaseAt(
-            elapsed, runsStartScaledMs, division, groupSize, dynamics, distributionOffset, runsTally,
+            elapsed, anchorScaledMs, division, groupSize, dynamics, distributionOffset, runsTally,
         )
     }
 
@@ -1276,7 +1292,7 @@ class FxInstance internal constructor(
         /** [rateMasterSlot] when no rate master is assigned: the effect runs unscaled. */
         const val NO_RATE_MASTER: Int = -1
 
-        /** [runsStartTick] before an N-shot's first pass. */
+        /** [anchorTick] before the first pass that counts from it. */
         const val UNANCHORED: Long = -1
 
         /**

@@ -51,8 +51,9 @@ keyed by its old id, `fx:<old id>`, whose `name:` is the new word.
 | Direction: backwards | Backward | `BACKWARD` | | | screen, wire | done | `src:components/fx/FxFields.tsx` |
 | Direction: there and back | Bounce | `BOUNCE` | | | screen, wire | done | `src:components/fx/FxFields.tsx` |
 | The bounce of Colour Fade, Wave's *Focus Pull* and Path's sweeps, by Direction rather than a parameter (D24) | Bounce | Direction `BOUNCE`; frontmatter and library `defaultDirection` | `pingPong` | | FX parameters, FX frontmatter | done | `src:components/fx/FxFields.tsx` |
-| Cycles to run before handing back (D28) | Runs | `runs`, `runsStartTick`…; column `runs` | `nShot`, `nShotStartTick`, `n_shot` | One Shot | screen, wire, code, storage | done | `src:components/fx/FxFields.tsx` |
+| Cycles to run before handing back (D28) | Runs | `runs`, `anchorTick`…; column `runs` | `nShot`, `nShotStartTick`, `n_shot` | One Shot | screen, wire, code, storage | done | `src:components/fx/FxFields.tsx` |
 | Runs with no count | Forever | `runForever` | | | screen | done | `src:components/fx/FxFields.tsx` |
+| Where an FX is in its cycle when it is pressed (moving-head-fx plan D13) | Starts: In step \| From the top \| Next beat \| Next bar | `start`, `FxStart` `FREE` / `RESTART` / `NEXT_BEAT` / `NEXT_BAR`; column `start_mode`; archive `start` | | | screen, wire, code, storage, archive | done | `src:lib/fxStart.ts` |
 | Cycle per head or for the whole FX (D22) | One cycle for: All heads \| Each head | `timing` `CYCLE` / `HEAD`, `defaultTiming`; columns `timing`, `default_timing` (the wire's values unchanged, fx-settings plan D9) | Timing: Per cycle \| Per head; Step timing; `stepTiming`, `defaultStepTiming`, `step_timing`, `default_step_timing` | Per Step \| Per Head | screen, wire, code, storage, FX frontmatter | done | `src:components/fx/FxFields.tsx` |
 | Blend: take the FX's value | Override | `OVERRIDE` | | | screen, wire | done | `BLEND_MODE_OPTIONS.OVERRIDE` |
 | Blend: add to what is underneath | Add | `ADDITIVE` | | | screen | done | `BLEND_MODE_OPTIONS.ADDITIVE` |

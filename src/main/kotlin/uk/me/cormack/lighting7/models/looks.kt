@@ -146,6 +146,8 @@ data class LookFxDto(
     val parts: Int = 0,
     /** What [spread] counts (fx-settings plan D6): `STEP`, the FX's own steps; null is `CYCLE`. */
     val spreadUnit: String? = null,
+    /** Where the FX starts on a press (moving-head-fx plan D13): `RESTART`, `NEXT_BEAT`, `NEXT_BAR`; null is `FREE`. */
+    val start: String? = null,
     val sortOrder: Int = 0,
 ) {
     /** This effect with its target spelled as the desk stores it ([FxTargetsRef.canonical]). */
@@ -318,6 +320,8 @@ object DaoLookFx : IntIdTable("look_fx") {
     val parts = integer("spread_parts").default(0)
     /** [LookFxSpec.spreadUnit]: `STEP`, or null for `CYCLE` — every row written before it existed. */
     val spreadUnit = varchar("spread_unit", 8).nullable()
+    /** [LookFxSpec.start]: `RESTART`, `NEXT_BEAT` or `NEXT_BAR`, or null for `FREE` — every row written before it existed. */
+    val start = varchar("start_mode", 12).nullable()
     val sortOrder = integer("sort_order").default(0)
     val uuid = javaUUID("uuid").autoGenerate()
 }
@@ -394,6 +398,8 @@ data class LookFxSpec(
     val parts: Int = 0,
     /** What [spread] counts (fx-settings plan D6): `STEP`, the FX's own steps; null is `CYCLE`. */
     val spreadUnit: String? = null,
+    /** Where the FX starts on a press (moving-head-fx plan D13): `RESTART`, `NEXT_BEAT`, `NEXT_BAR`; null is `FREE`. */
+    val start: String? = null,
 )
 
 /**
@@ -432,6 +438,7 @@ class DaoLookFxEntity(id: EntityID<Int>) : IntEntity(id) {
     var segments by DaoLookFx.segments
     var parts by DaoLookFx.parts
     var spreadUnit by DaoLookFx.spreadUnit
+    var start by DaoLookFx.start
     var sortOrder by DaoLookFx.sortOrder
     var uuid by DaoLookFx.uuid
 

@@ -643,6 +643,7 @@ class AiTools(private val state: State) {
                             if (dyn.segments != 1) put("segments", dyn.segments)
                             if (dyn.parts != 0) put("parts", dyn.parts)
                             if (steps || dyn.spreadUnit != SpreadUnit.CYCLE) put("spreadUnit", dyn.spreadUnit.name)
+                            if (dyn.start != FxStart.FREE) put("start", dyn.start.name)
                             put("blendMode", effect.blendMode.name)
                             put("isRunning", effect.isRunning)
                             if (effect.leaving) put("leaving", true)
@@ -2432,6 +2433,7 @@ class AiTools(private val state: State) {
                 segments = spec.segments,
                 parts = spec.parts,
                 spreadUnit = spec.spreadUnit,
+                start = spec.start,
             )
         }
         // Said here rather than left to the write boundary only because the model reads this
@@ -2509,6 +2511,7 @@ class AiTools(private val state: State) {
             segments = dynamics.segments,
             parts = dynamics.parts,
             spreadUnit = SpreadUnit.toStored(dynamics.spreadUnit),
+            start = FxStart.toStored(dynamics.start),
         )
         FxSpecCoercion.Strict.problem(
             blendMode = spec.blendMode,
@@ -2523,6 +2526,7 @@ class AiTools(private val state: State) {
             segments = spec.segments,
             parts = spec.parts,
             spreadUnit = spec.spreadUnit,
+            start = spec.start,
         )?.let { throw IllegalArgumentException(it) }
         state.show.fxRegistry.fxWriteProblem(spec.fxType, spec.parameters, spec.family)
             ?.let { throw IllegalArgumentException("$at: $it") }
@@ -2566,6 +2570,7 @@ class AiTools(private val state: State) {
             segments = dynamics.segments,
             parts = dynamics.parts,
             spreadUnit = SpreadUnit.toStored(dynamics.spreadUnit),
+            start = FxStart.toStored(dynamics.start),
         )
     }
 
@@ -2583,11 +2588,12 @@ class AiTools(private val state: State) {
         val segments: Int = 1,
         val parts: Int = 0,
         val spreadUnit: SpreadUnit = SpreadUnit.CYCLE,
+        val start: FxStart = FxStart.FREE,
     )
 
     /**
      * Those out of one effect in a tool call, each refused by name when malformed — an amount outside
-     * 0–1, an unknown direction, a count below one, a spread outside 0–2 (0–16 steps under `STEP`), a
+     * 0–1, an unknown direction or start, a count below one, a spread outside 0–2 (0–16 steps under `STEP`), a
      * count of wings, segments or parts out of range, or `STEP` on an FX with no steps — so the model is
      * told which and can retry. Wings under a mirrored order are refused by the spec's own check
      * ([FxSpecCoercion.Strict.problem]), which has the order. An FX that steps and names neither a
@@ -2610,6 +2616,12 @@ class AiTools(private val state: State) {
                 ?: throw IllegalArgumentException("$at: 'runs' must be a whole number of cycles")
         }
         runs?.let { n -> FxSpecCoercion.Strict.runsProblem(n)?.let { throw IllegalArgumentException("$at: $it") } }
+        val start = obj.present("start")?.let {
+            val names = FxStart.entries.joinToString { s -> s.name }
+            val raw = (it as? JsonPrimitive)?.contentOrNull
+                ?: throw IllegalArgumentException("$at: 'start' must be one of $names")
+            FxSpecCoercion.Names.start(raw) ?: throw IllegalArgumentException("$at: 'start' must be one of $names, got '$raw'")
+        } ?: FxStart.FREE
         val spreadUnit = obj.present("spreadUnit")?.let {
             val raw = (it as? JsonPrimitive)?.contentOrNull
                 ?: throw IllegalArgumentException("$at: 'spreadUnit' must be CYCLE or STEP")
@@ -2633,7 +2645,7 @@ class AiTools(private val state: State) {
         val parts = count("parts", 0)
         FxSpecCoercion.Strict.spreadProblem(spread, wings, segments, parts, SpreadOrder.NORMAL, unit, fxType, fxSteps)
             ?.let { throw IllegalArgumentException("$at: $it") }
-        return ParsedFxDynamics(amount, direction, runs, spread, wings, segments, parts, unit)
+        return ParsedFxDynamics(amount, direction, runs, spread, wings, segments, parts, unit, start)
     }
 
     /** An FX's `timing`, `CYCLE` or `HEAD`, as a tool call gives it; absent is the FX type's own. */
@@ -2754,6 +2766,7 @@ class AiTools(private val state: State) {
                 segments = spec.segments,
                 parts = spec.parts,
                 spreadUnit = spec.spreadUnit,
+                start = spec.start,
                 sortOrder = index,
             )
         }

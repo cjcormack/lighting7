@@ -1,3 +1,4 @@
+import type { FxStart } from '@/lib/fxStart'
 import type { PaletteReference } from './paletteReference'
 import type { SpreadUnit } from '@/lib/spreadShape'
 import type { SceneryChange, SceneryState } from './sceneryApi'
@@ -96,6 +97,7 @@ export interface LookFx {
   parts?: number
   /** What `spread` counts (fx-settings plan D6): `STEP`, the FX's own steps; absent is `CYCLE`. */
   spreadUnit?: SpreadUnit
+  start?: FxStart
   sortOrder?: number
 }
 

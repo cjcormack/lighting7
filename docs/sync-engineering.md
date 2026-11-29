@@ -456,6 +456,17 @@ position); a tie survives only in a home written before, and in its copies and i
 such a tie in id order, but an export lists it by uuid, so a clone or an import of a tied home may
 play it the other way round.
 
+### Version 57 — Where an FX starts
+
+Moving-head-fx plan D13: a stored FX — `LookFxJson`, `PaletteFxJson` and `CueAdHocFxJson`, through
+`StoredFxFields.start` — gains `start`, `RESTART`, `NEXT_BEAT` or `NEXT_BAR`, where the FX is in its
+cycle when it is pressed (`docs/fx-engineering.md` §"Phase Calculation"). It is omitted for `FREE`, the
+default, so an FX that keeps it exports byte for byte as at v56, and an older archive's FX all read as
+`FREE`. The importer stores it canonically (`FxStart.canonical`: `restart` as `RESTART`, `FREE` as null),
+and a clone keeps it. `SUPPORTED_FORMAT_VERSION = 57`; `MIN_SUPPORTED_FORMAT_VERSION` **stays 5**, and
+**`minReader` moves to 57**: a v56 desk would run each such FX on its master's grid and push the start
+away on its next export.
+
 ### Version 56 — A show's name for a venue fixture
 
 Venue-rig-fixes plan D24–D27: a show's facet override may be `NAME`, the show's name for a venue fixture,

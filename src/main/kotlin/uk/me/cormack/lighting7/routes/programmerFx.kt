@@ -122,6 +122,8 @@ internal data class ProgrammerFxRequest(
     val segments: Int = 1,
     val parts: Int = 0,
     val spreadUnit: String? = null,
+    /** See [AddFxRequest.start]. */
+    val start: String? = null,
     /** Add the FX on top of the Local FX on the selection, replacing none (FX editor plan D6). */
     val stack: Boolean = false,
 )
@@ -187,6 +189,7 @@ internal fun pressBareFx(
             segments = request.segments,
             parts = request.parts,
             spreadUnit = request.spreadUnit,
+            start = request.start,
             programmerOwned = true,
         ),
         followed = familyMaster,

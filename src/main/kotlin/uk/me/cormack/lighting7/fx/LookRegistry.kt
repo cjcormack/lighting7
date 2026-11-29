@@ -88,6 +88,8 @@ data class StoredFx(
     val segments: Int = 1,
     val parts: Int = 0,
     val spreadUnit: String? = null,
+    /** Where it starts (moving-head-fx plan D13); see [uk.me.cormack.lighting7.models.LookFxSpec.start]. */
+    val start: String? = null,
     /**
      * The stored row's uuid — a Look effect's or a palette effect's — or null for one built from no
      * row: what a GO matches a continuing effect on (effects plan P4, [FxInstance.layerFxUuid]).
@@ -438,6 +440,7 @@ private fun DaoLookFxEntity.toStoredFx(): StoredFx =
         segments = segments,
         parts = parts,
         spreadUnit = spreadUnit,
+        start = start,
         uuid = uuid,
     )
 
@@ -474,4 +477,5 @@ internal fun StoredFx.toFxSpec() = uk.me.cormack.lighting7.models.LookFxSpec(
     segments = segments,
     parts = parts,
     spreadUnit = spreadUnit,
+    start = start,
 )

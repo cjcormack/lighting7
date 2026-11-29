@@ -226,7 +226,7 @@ class FxSplitTest {
         val parent = dimmerOver(eight) {
             priority = FxEngine.PROGRAMMER_FX_PRIORITY_BASE
             accumulatedScaledMs = 1234.5
-            runsStartTick = 48
+            anchorTick = 48
             speedMasterUuid = master
             intensityMultiplier = 0.25
             registrationId = "PhaseSlider"
@@ -234,7 +234,7 @@ class FxSplitTest {
         rig.engine.addFx(parent)
         for (copy in rig.engine.headCopies(parent)) {
             assertEquals(1234.5, copy.accumulatedScaledMs)
-            assertEquals(48, copy.runsStartTick)
+            assertEquals(48, copy.anchorTick)
             assertEquals(master, copy.speedMasterUuid)
             assertEquals(0.25, copy.intensityMultiplier)
             assertEquals(parent.startedAtMs, copy.startedAtMs)

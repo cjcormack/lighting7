@@ -222,7 +222,7 @@ internal val previewFxTool = ToolDef(
                 put("additionalProperties", buildJsonObject { put("type", "string") })
             }
             for (key in listOf("cycle", "spread", "amount", "phaseOffset")) putJsonObject(key) { put("type", "number") }
-            for (key in listOf("order", "direction", "blendMode", "elementMode", "timing", "spreadUnit", "speedMasterUuid")) {
+            for (key in listOf("order", "direction", "blendMode", "elementMode", "timing", "spreadUnit", "start", "speedMasterUuid")) {
                 putJsonObject(key) { put("type", "string") }
             }
             for (key in listOf("wings", "segments", "parts", "runs")) putJsonObject(key) { put("type", "integer") }

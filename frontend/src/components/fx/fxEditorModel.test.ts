@@ -113,6 +113,21 @@ describe('fxEditorModel', () => {
     expect(updateRequestOf(draft, touched)).not.toHaveProperty('speedMasterUuid')
   })
 
+  it('reads a start, sends it once touched, and writes it to a palette where it is not FREE (moving-head-fx D13)', () => {
+    const live = draftOf(makeActiveFx({ start: 'RESTART' }))
+    expect(live.start).toBe('RESTART')
+    expect(draftOf(makeActiveFx()).start).toBe('FREE')
+    expect(updateRequestOf(live)).not.toHaveProperty('start')
+    expect(updateRequestOf({ ...live, start: 'NEXT_BAR' }, new Set(['start'] as const))).toMatchObject({ start: 'NEXT_BAR' })
+
+    const stored = { fxType: 'Pulse', parameters: {}, cycle: 1, blendMode: 'OVERRIDE', order: 'NORMAL' }
+    const asStored = paletteDraftOf(stored)
+    expect(asStored.start).toBe('FREE')
+    expect(withPaletteDraft(stored, asStored)).not.toHaveProperty('start')
+    expect(withPaletteDraft(stored, { ...asStored, start: 'NEXT_BEAT' })).toMatchObject({ start: 'NEXT_BEAT' })
+    expect(differsFromPalette({ ...asStored, start: 'NEXT_BEAT' }, stored, null)).toBe(true)
+  })
+
   it('sends an Own tempo with no master beside it, and a master with no tempo (fx-speed plan D3)', () => {
     const onMaster = draftOf(makeActiveFx({ speedMasterUuid: 'm2' }))
     expect(onMaster.ownBpm).toBeNull()

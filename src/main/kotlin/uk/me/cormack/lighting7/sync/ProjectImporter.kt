@@ -425,6 +425,10 @@ import uk.me.cormack.lighting7.fx.PaletteReferenceInvalidException
 // SUPPORTED moved because a v55 reader would fail on the enum value; MIN stays at 5, since an older
 // archive holds no Name override.
 //
+// v57 gives a stored FX a start (moving-head-fx plan D13). SUPPORTED moved because a v56 reader would run
+// a `RESTART` FX on its master's grid and push the start away; MIN stays at 5, since an older archive's FX
+// all start `FREE`.
+//
 // **These two constants are the real gate.** `FormatVersionJson.minReader` is *written* but never
 // read by the importer — `loadAndValidateArchive` compares against these — so bumping the DTO
 // alone leaves the gate wide open.
@@ -432,7 +436,7 @@ import uk.me.cormack.lighting7.fx.PaletteReferenceInvalidException
 // v4 added `promptScripts/{hash}.pdf` binary blobs to the repo; the writer emitting 4 was what
 // made a pre-v4 install refuse a v4 repo (it lacked the wipe-preserve logic and would delete the
 // PDFs, reverting them onto peers).
-internal const val SUPPORTED_FORMAT_VERSION = 56
+internal const val SUPPORTED_FORMAT_VERSION = 57
 internal const val MIN_SUPPORTED_FORMAT_VERSION = 5
 
 /**
@@ -1534,6 +1538,7 @@ class ProjectImporter(private val state: State) {
                     this.segments = e.segments
                     this.parts = e.parts
                     this.spreadUnit = uk.me.cormack.lighting7.fx.SpreadUnit.canonical(e.spreadUnit)
+                    this.start = uk.me.cormack.lighting7.fx.FxStart.canonical(e.start)
                     sortOrder = e.sortOrder
                     this.uuid = UUID.fromString(e.uuid)
                 }
@@ -2268,6 +2273,7 @@ class ProjectImporter(private val state: State) {
                     this.segments = e.segments
                     this.parts = e.parts
                     this.spreadUnit = uk.me.cormack.lighting7.fx.SpreadUnit.canonical(e.spreadUnit)
+                    this.start = uk.me.cormack.lighting7.fx.FxStart.canonical(e.start)
                     this.uuid = UUID.fromString(e.uuid)
                 }
             }
@@ -2392,6 +2398,7 @@ class ProjectImporter(private val state: State) {
                 this.segments = e.segments
                 this.parts = e.parts
                 this.spreadUnit = uk.me.cormack.lighting7.fx.SpreadUnit.canonical(e.spreadUnit)
+                this.start = uk.me.cormack.lighting7.fx.FxStart.canonical(e.start)
                 this.uuid = uuid
                 runUuid = e.runUuid?.let { UUID.fromString(it) }
             }

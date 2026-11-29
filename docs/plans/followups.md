@@ -155,6 +155,7 @@ is nothing to pick up, and the reasoning is there so the idea isn't re-litigated
 | [`FU-STAGE-SETTING-SHUTTER`](#fu-stage-setting-shutter) | Trigger | Stage | a Scantastic blacked out on its shutter draws lit at a desk check |
 | [`FU-STAGE-VECTOR-SPEED`](#fu-stage-vector-speed) | Trigger | Stage | `FU-MANUAL-S8-TRAVEL` times a mover's speed channel, or a slowed head drawn arriving early misleads at a desk check |
 | [`FU-FX-STAGE-PATH-EDITOR`](#fu-fx-stage-path-editor) | Trigger | Stage | an operator wants to draw a Stage Path's points on the stage rather than type them |
+| [`FU-FX-START-PER-PAD`](#fu-fx-start-per-pad) | Trigger | FX | an operator wants one pad or Look to start its FX differently from how they are stored |
 | [`FU-SCENERY-MIDI-TARGET`](#fu-scenery-midi-target) | Trigger | Stage | an operator wants a fader or encoder to ride a tab or a flown piece |
 | [`FU-SCENERY-DRIVEN-BY`](#fu-scenery-driven-by) | Trigger | Stage | a venue's tabs or flys run on a DMX-controlled track the desk patches |
 | [`FU-SCENERY-STAGE-HANDLES`](#fu-scenery-stage-handles) | Trigger | Stage | the Stage popover feels indirect on the rig |
@@ -3104,6 +3105,18 @@ Claude over MCP. Nothing draws them on the Stage view or lets an operator place 
 **Then**: a points editor over the Stage view's working plane for a `string` parameter the FX marks as
 stage points (a parameter `unit`, say `stagePoints`), writing the same text, so a stored path and an older
 desk are unchanged.
+
+### `FU-FX-START-PER-PAD`
+
+**A start is per FX, not per pad or Look** · Trigger · moving-head FX plan session 5, 2026-11-29
+
+Where an FX starts on a press (`start`, `fx/FxStart.kt`, `docs/fx-engineering.md` §"Phase Calculation")
+is a field of each stored FX (the plan's D14): a Look whose FX should start together sets it on each, and
+a busk pad presses whatever its Look or palette stores. **Trigger**: an operator wants one pad, or one
+cue's layer of a Look, to start its FX from the top while another press of the same Look runs free.
+**Then**: an optional `start` on the pad (`busk_pads`) or the layer (`cue_layers`), passed into the
+spawn as the layer's speed override is (`FxSpawner.createFxInstance`'s overrides), winning over each
+FX's own; synced on its table, so a `formatVersion` bump.
 
 ### `FU-SCENERY-MIDI-TARGET`
 

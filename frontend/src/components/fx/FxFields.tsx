@@ -78,6 +78,7 @@ import {
   ELEMENT_MODE_OPTIONS,
   NOTIONAL_HEADS,
 } from './fxConstants'
+import { FX_START_LABEL, FX_START_OPTIONS, type FxStart } from '@/lib/fxStart'
 import { OWN_BPM_MAX, OWN_BPM_MIN, bpmLabel, clampOwnBpm, isWallClock } from '@/lib/fxTiming'
 import {
   blendForLevelMode,
@@ -781,6 +782,7 @@ function SpeedSection({
       <Lights mark="holding" className="flex">
         <RunsChip draft={draft} readOnly={readOnly} set={set} />
       </Lights>
+      <StartsChip draft={draft} wallClock={wallClock} readOnly={readOnly} set={set} />
     </div>
   )
 
@@ -1156,6 +1158,58 @@ function RunsChip({
       </div>
       <EditorReadout>
         {runs == null ? 'runs until it is stopped' : 'cycles, then each head hands back to what is underneath'}
+      </EditorReadout>
+    </ChipMenu>
+  )
+}
+
+/**
+ * *Starts* as a chip (moving-head-fx plan D13): where the FX is in its cycle when it is pressed — in
+ * step with its master, from the top, or from the top on the master's next beat or bar. A wall-clock
+ * FX has no beat, so the desk starts the last two at once.
+ */
+function StartsChip({
+  draft,
+  wallClock,
+  readOnly,
+  set,
+}: {
+  draft: FxDraft
+  wallClock: boolean
+  readOnly: boolean
+  set: (patch: Partial<FxDraft>, release?: boolean) => void
+}) {
+  const label = FX_START_OPTIONS.find((o) => o.value === draft.start)?.label ?? 'In step'
+  const waits = draft.start === 'NEXT_BEAT' || draft.start === 'NEXT_BAR'
+  return (
+    <ChipMenu
+      title={FX_START_LABEL}
+      trigger={
+        <button type="button" disabled={readOnly} aria-label={`${FX_START_LABEL}: ${label}`} className={CHIP_CLASS}>
+          {label}
+          <ChevronDown className="size-3 text-muted-foreground" />
+        </button>
+      }
+    >
+      <EditorLabel>{FX_START_LABEL}</EditorLabel>
+      <ToggleGroup
+        type="single"
+        size="sm"
+        value={draft.start}
+        disabled={readOnly}
+        onValueChange={(v) => v && set({ start: v as FxStart })}
+        aria-label={FX_START_LABEL}
+      >
+        {FX_START_OPTIONS.map(({ value, label: word }) => (
+          <ToggleGroupItem key={value} value={value} className="px-2 text-xs">
+            {word}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+      <EditorReadout>
+        {wallClock && waits
+          ? 'On the wall clock there is no beat to wait for: it starts from the top when pressed.'
+          : 'Where the FX is in its cycle when it is pressed.'}
       </EditorReadout>
     </ChipMenu>
   )

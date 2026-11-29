@@ -303,6 +303,7 @@ private class TimelineReads(
             segments = effect.segments,
             parts = effect.parts,
             spreadUnit = effect.spreadUnit,
+            start = effect.start,
         )
     }
 }
@@ -408,6 +409,7 @@ internal data class TimelineFxSettingsDto(
     val segments: Int,
     val parts: Int,
     val spreadUnit: String?,
+    val start: String? = null,
 )
 
 @Serializable

@@ -604,6 +604,7 @@ internal fun Route.routeApiRestProjectPalettes(state: State) {
                         this.segments = effect.segments
                         this.parts = effect.parts
                         this.spreadUnit = uk.me.cormack.lighting7.fx.SpreadUnit.canonical(effect.spreadUnit)
+                        this.start = uk.me.cormack.lighting7.fx.FxStart.canonical(effect.start)
                     }
                 }
                 CopyPaletteOutcome.Copied(
@@ -1330,6 +1331,7 @@ private fun validatePaletteFx(
         segments = effect.segments,
         parts = effect.parts,
         spreadUnit = effect.spreadUnit,
+        start = effect.start,
         fxType = effect.fxType,
         fxSteps = registry.steps(effect.fxType),
     )?.let { return it }
@@ -1448,6 +1450,7 @@ private fun createPaletteFx(template: DaoPalette, written: PaletteFxDto, registr
         this.segments = effect.segments
         this.parts = effect.parts
         this.spreadUnit = uk.me.cormack.lighting7.fx.SpreadUnit.canonical(effect.spreadUnit)
+        this.start = uk.me.cormack.lighting7.fx.FxStart.canonical(effect.start)
     }
 }
 
@@ -1608,6 +1611,7 @@ internal fun DaoPaletteFxEntity.toDto(registry: FxRegistry) = PaletteFxDto(
     segments = segments,
     parts = parts,
     spreadUnit = spreadUnit,
+    start = start,
     // The registry is the authority, exactly as it is for `category` — which the write boundary
     // checks rather than trusts. Unlike `category` this one is not stored at all: an effect's
     // timing source is a property of the *effect type*, so a column would be a second copy that a

@@ -5,6 +5,7 @@ import uk.me.cormack.lighting7.fx.CycleLength
 import uk.me.cormack.lighting7.fx.FxDirection
 import uk.me.cormack.lighting7.fx.TimingSource
 import uk.me.cormack.lighting7.fx.FxInstance
+import uk.me.cormack.lighting7.fx.FxStart
 import uk.me.cormack.lighting7.fx.FxTargetRef
 import uk.me.cormack.lighting7.fx.ParameterInfo
 import uk.me.cormack.lighting7.fx.SpreadUnit
@@ -263,6 +264,7 @@ class RigBriefing(private val state: State) {
                             (if (dyn.amount != 1.0) ", amount=${dyn.amount}" else "") +
                                 (if (dyn.direction != FxDirection.FORWARD) ", direction=${dyn.direction}" else "") +
                                 (dyn.runs?.let { ", runs=$it" } ?: "") +
+                                (if (dyn.start != FxStart.FREE) ", start=${dyn.start}" else "") +
                                 // D4's shape, likewise — but an FX that steps always says its spread
                                 // and unit, since one naming neither is written back one step behind (D7).
                                 (if (stepping(effect) || dyn.spread != 1.0) ", spread=${dyn.spread}" else "") +
@@ -442,6 +444,7 @@ class RigBriefing(private val state: State) {
         sb.appendLine("- A cycle is a length in beats: 0.125, 0.25, 0.5, 1.0 (one beat), 2.0, 4.0 (one bar), 8.0 (two bars). A new FX is one bar unless asked otherwise, or unless the library names its own default.")
         sb.appendLine("- **Amount, direction and runs**: every FX takes `amount` (0–1, how much of it reaches the stage over what is underneath — 0.5 sits halfway; a movement FX's radius halves about the position underneath), `direction` (`FORWARD`, `BACKWARD` or `BOUNCE`) and `runs` (stop after that many cycles — a flash on cue is 1; omit for forever).")
         sb.appendLine("- **The spread's shape**: an FX over several heads also takes `spread` (0–2, how much of the cycle the heads cover over the order; 0.5 is a tighter ripple), `wings` (mirrored wings, not with CENTRE_OUT or CENTRE_IN, which are two wings already), `segments` (neighbouring heads moving as one) and `parts` (the spread repeating every N heads; 0 is off). These shape a spreading `order` only — send one, since an omitted order is UNIFIED and every head runs in step. An FX that steps (Colour Cycle, Palette Steps, Slot Steps) also takes `spreadUnit: STEP`, which makes `spread` the number of its own steps each head starts after the one before, so a chase stays on its steps whatever the head count; one that names neither spread nor unit starts one step behind.")
+        sb.appendLine("- **Where an FX starts**: a beat FX runs on its master's grid (`start: FREE`, the default), so a Look or pad pressed mid-bar comes in mid-cycle. `RESTART` starts it on its first step at the press; `NEXT_BEAT` and `NEXT_BAR` hold the first step until the master's next beat or bar, then run. Set it on each FX of a Look that should start together. Runs count from the start, and an FX already running keeps its place when pressed again.")
         sb.appendLine("- **Own tempo**: a beat FX may run on a tempo of its own instead of following a master — `ownBpm` (20–300), with `cycle` still in beats of that tempo and no `speedMasterUuid`. Use it for a slow breathe or drift that must not change speed when the masters do: one bar at `ownBpm: 60` is a four-second cycle. A wall-clock FX (Candle Flicker, Fluorescent Flicker) takes no Own tempo; its `cycle` is seconds, on Natural unless it names a `rateSpeedMasterUuid`. The old `seconds: true` still reads, as `ownBpm: 120` at twice the cycle.")
         sb.appendLine("- Blend modes: OVERRIDE (replace), ADDITIVE (add), MULTIPLY, MAX, MIN")
         sb.appendLine("- Orders: NORMAL (sequential chase), UNIFIED (all same), CENTRE_OUT, CENTRE_IN (from both ends to the centre), PING_PONG, REVERSE, RANDOM, POSITIONAL")

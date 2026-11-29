@@ -54,9 +54,9 @@ class ExportGoldenTest {
     }
 
     private companion object {
-        const val RICH_PROJECT_HASH = "e4550cfdf69074b38a388b2382f79e82a5ea35d54c4a76fc1ae7ac1cd43c6f3b"
+        const val RICH_PROJECT_HASH = "05e1d47b61ca9577ef42da4b228e8acdab75e82363255476e22b8b2dbe0e9bc0"
         const val RICH_PROJECT_FILES = 110
-        const val SHOW_ON_VENUE_HASH = "dc61f048b2870172db0a18fd5857b5ff45074ef63ea5dcf1771b4043b446ebbf"
+        const val SHOW_ON_VENUE_HASH = "5a04e89503ef65e16f9e51d9616745af2b5ac4ab704d7030abcbaaedad5e4264"
         const val SHOW_ON_VENUE_FILES = 100
 
         const val REFINEMENT_ROUNDS = 4

@@ -250,6 +250,7 @@ internal object FxSpawner {
         val direction = FxSpecCoercion.Lenient.direction(fxSpec.direction, context)
         val amount = FxSpecCoercion.Lenient.amount(fxSpec.amount, context)
         val runs = FxSpecCoercion.Lenient.runs(fxSpec.runs, context)
+        val start = FxSpecCoercion.Lenient.start(fxSpec.start, context)
         // Propagate timing source from the effect's registration
         val registration = state.show.fxRegistry.getRegistration(fxSpec.fxType)
         val shape = FxSpecCoercion.Lenient.spreadShape(
@@ -274,12 +275,12 @@ internal object FxSpawner {
             fxSpec.timing?.let { t -> updateDynamics { it.copy(timing = t) } }
             // Size, direction and runs (effects plan D2, D5, D9) — the row's own; a fade's envelope
             // is runtime and starts at 1.
-            // The spread's shape (D4) is the row's too.
+            // The spread's shape (D4) and where it starts (D13) are the row's too.
             updateDynamics {
                 it.copy(
                     amount = amount, direction = direction, runs = runs,
                     spread = shape.spread, wings = shape.wings, segments = shape.segments, parts = shape.parts,
-                    spreadUnit = shape.unit,
+                    spreadUnit = shape.unit, start = start,
                 )
             }
             speedMasterUuid = overrideSpeedMasterUuid

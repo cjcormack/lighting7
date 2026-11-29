@@ -622,6 +622,7 @@ internal fun fxInstancesToCueChildren(
                     segments = dyn.segments,
                     parts = dyn.parts,
                     spreadUnit = uk.me.cormack.lighting7.fx.SpreadUnit.toStored(dyn.spreadUnit),
+                    start = uk.me.cormack.lighting7.fx.FxStart.toStored(dyn.start),
                 )
         )
     }
