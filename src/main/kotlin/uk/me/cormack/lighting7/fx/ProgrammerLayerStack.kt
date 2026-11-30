@@ -302,6 +302,7 @@ class ProgrammerLayerStack(
             cycleOverride = cycleOverride,
         )
         val (next, _) = store.mutateLayers { current -> renumber(current + layer) to Unit }
+        store.pressLayer(layer.layerId)
         return layer to recook(
             next,
             fadeMs,
@@ -409,7 +410,8 @@ class ProgrammerLayerStack(
         val replaces = pressRules.familyReplacements(source.isPalette, source.uuid, paletteUuids(store.layers))
         val replacesOn = if (replaces.isEmpty()) null else pressRules.paletteHeads(source.uuid, pressTargets)
         val ops = layerOps(store.layers)
-        val heldBefore = store.layers.mapTo(HashSet()) { it.layerId }
+        val layersBefore = store.layers
+        val heldBefore = layersBefore.mapTo(HashSet()) { it.layerId }
         val before = layerValues()
         val (next, result) = store.mutateLayers { current ->
             val result = LayerPress.press(current, arriving, ops, targetCoverage, releaseSiblings, replaces, replacesOn)
@@ -427,6 +429,12 @@ class ProgrammerLayerStack(
                 // The press's layer is this record's top one: the arrival, or the layer it widened —
                 // which lands only where its value moved, not on the heads it already held.
                 val pressed = next.lastOrNull { it.source.uuid == source.uuid }
+                val widened = pressed?.let { p -> layersBefore.firstOrNull { it.layerId == p.layerId } }
+                when {
+                    pressed == null -> Unit
+                    widened == null -> store.pressLayer(pressed.layerId)
+                    else -> store.widenLayer(pressed.layerId, dateKeys(pressed.targets) - dateKeys(widened.targets))
+                }
                 val landing = pressed?.let { Landing(it.layerId, before.takeIf { _ -> it.layerId in heldBefore }) }
                 val outcome = recook(next, fade, arrival = true, landing = landing)
                 ToggleOutcome("applied", outcome.fxSpawned, result.released + referencesReleased)
@@ -537,6 +545,15 @@ class ProgrammerLayerStack(
      * coverage question [appliedState] asks is asked of the expansion rather than of the written target.
      */
     private fun coverage(targets: List<CueTargetDto>): List<CueTargetDto> = targetCoverage.expand(targets)
+
+    /** The keys a layer on [targets] is dated by ([ProgrammerStore.LayerDates.at]): each target, head and cell. */
+    private fun dateKeys(targets: List<CueTargetDto>): Set<String> = buildSet {
+        for (target in targets) add(target.key)
+        for (head in coverage(targets)) {
+            add(head.key)
+            for (cell in targetCoverage.cells(head)) add(cell.key)
+        }
+    }
 
     /**
      * Which library records are applied where — the answer a busk pad's ring is asking for,
@@ -715,6 +732,8 @@ class ProgrammerLayerStack(
             val parentKey = targetCoverage.parentOf(CueTargetDto(TargetRef.Fixture.TYPE, row.targetKey))?.key
             val write = ProgrammerWriter.AttributeWrite(
                 head, row.attribute, row.value, sourceGroup = row.sourceGroup() ?: hints[row.targetKey] ?: parentKey?.let { hints[it] },
+                // The layer's date, not the write's, so its effects stay over the values it had.
+                dateSeq = row.layerWinner?.let { store.layerDates(it.layerId).at(row.targetKey).press },
             )
             if (slots.firstOrNull()?.owner == ProgrammerOwner.LAYERS) onTop += write else beneath += write
         }
@@ -1080,6 +1099,8 @@ class ProgrammerLayerStack(
         adopt: Adopt? = null,
         landing: Landing? = null,
     ): ProgrammerLayerOutcome {
+        // A layer no press dated (Include's, an undo's) is dated now, bottom first, so a higher one is later.
+        for (layer in layers) store.layerDates(layer.layerId)
         // One cook for the whole recook (sweep item C8): the rows and the effect triples come out
         // of a single pass over the stack, so the layers resolve once and both halves see the same
         // Look snapshots.
@@ -1193,6 +1214,7 @@ class ProgrammerLayerStack(
                     // Absent only when a local row won, which cannot happen here — nothing is
                     // passed as a local row. Index 0 is a safe floor either way.
                     layerIndex = row.layerWinner?.index ?: 0,
+                    pressSeq = row.layerWinner?.let { store.layerDates(it.layerId).at(row.targetKey).press } ?: 0L,
                 )
             }
         )
@@ -1252,19 +1274,23 @@ class ProgrammerLayerStack(
             // pass matches on the key, so only one of the twins could ever be seen.
             if (!wanted.add(key)) continue
             val priority = priorityFor(rankOf[layer.layerId] ?: 0)
+            // A layer's FX are dated one after its press (D4); one brought to front since keeps its later date.
+            val dated = store.layerDates(layer.layerId).at(target.key).fx
             val existing = live[key]
             if (existing != null) {
                 repriorities[existing.id] = priority
+                if (existing.latestSeq < dated) existing.latestSeq = dated
                 continue
             }
             val adoptee = adopt?.takeIf { it.layerId == layer.layerId }?.let { a -> effect.uuid?.let { a.byRowUuid[it] } }
                 ?.takeIf { eng.getFx(it.id) === it && !it.leaving }
             if (adoptee != null && adopting.none { it.instance === adoptee }) {
+                if (adoptee.latestSeq < dated) adoptee.latestSeq = dated
                 adopting += FxEngine.LayerFxAdoption(adoptee, key, priority)
                 continue
             }
             val override = byLayerId[layer.layerId]?.cycleOverride
-            spawning += build(layer, effect, target, key, priority, override) ?: continue
+            spawning += build(layer, effect, target, key, priority, override)?.also { it.latestSeq = dated } ?: continue
         }
 
         val valueMoves = { key: String, attribute: String -> CueAssignmentResolver.Key.fixture(key, attribute) in moved }

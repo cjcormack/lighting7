@@ -177,8 +177,8 @@ title*. Never merge a later session's PR before an earlier one.
 | 1 | Equinox UV Power Flood | merged | `claude/quirky-mccarthy-k37xhq` | [#487](https://github.com/cjcormack/lighting7/pull/487) | `505da24` |
 | 2 | Remembered per window | merged | `claude/exciting-volta-cdczzg` | [#488](https://github.com/cjcormack/lighting7/pull/488) | `f9160d4` |
 | 3 | A cue in another stack | merged | `claude/vibrant-galileo-uo1gci` | [#489](https://github.com/cjcormack/lighting7/pull/489) | `d94dd74` |
-| 4 | The FX view on a phone | in review | `claude/exciting-franklin-v5qppa` | | |
-| 5 | Values and FX by latest | planned | | | |
+| 4 | The FX view on a phone | merged | `claude/exciting-franklin-v5qppa` | [#490](https://github.com/cjcormack/lighting7/pull/490) | `0f4b64b` |
+| 5 | Values and FX by latest | in review | `claude/epic-keller-ch6t6k` | | |
 | 6 | Pads as playback | planned | | | |
 | 7 | Include from a pad | planned | | | |
 | 8 | Loading a cue gives one shape | planned | | | |
@@ -308,6 +308,23 @@ Sessions 1 to 4 are independent of each other and of the rest. Session 6 needs 5
   `FU-PROG-FX-HELDBACK-COUNT`; a manual-validation row for the four presses on the rig.
 - **Checks:** the full `./gradlew test`, since suppression's readers span `fx`, `state` and
   `plugins`; `npm run check:quick`. Read `followups.md`'s index for the FX tick-loop gate first.
+- **Corrections (session 5).** The date is a `ProgrammerStore` seq (`nextSeq()`), and
+  `FxEngine.insert` stamps every programmer-band FX that arrives undated, so one place covers every
+  spawn path; a copy standing in for another (a split, an edit's swap, an undo) keeps its date. A
+  layer's press seq is not stored by `ProgrammerLayerStack` but by the store (`LayerDates`, keyed by
+  layer id), which a same-project reload hands on, and a slot carries its date as `Slot.dateSeq`
+  beside its rank-band `seq`. "Press seq plus one" is a second `nextSeq()` minted with the press, so
+  it collides with no other write. Detach, which the plan does not name, writes the layer's values at
+  the layer's press date, else they would be later than the layer's own FX and the stage would move.
+  `composeProgrammerOver` arbitrates a value against a value only (a property entry against the
+  sideband), so it reads no FX date and is unchanged; the key stack and provenance read the rule
+  through `FxSuppression`. Dates are read live rather than in the suppression snapshot, which stays
+  cached on `coverageEpoch`. `heldBackHeads` is a list of heads, each with the attribute the FX landed on there, not a count, so the client's
+  per-cell marks (`lib/heldBack.ts`) read it too rather than work out D2; it is what the compose pass
+  did, and a pass where it moved re-emits the FX list. No followups gate fired: the index has no FX
+  tick-loop item, and `programmer.fxToFront` is an operator gesture. A layer's dates are by key
+  (`LayerDates.widened`): a widening press dates only the heads it added, and `StoreSnapshot` carries
+  the dates so an undo restores a layer as late as it was.
 
 ### Session 6 — Pads as playback
 

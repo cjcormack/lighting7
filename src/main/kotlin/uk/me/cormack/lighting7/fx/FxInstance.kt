@@ -775,6 +775,23 @@ class FxInstance internal constructor(
     var priority: Int = 0
 
     /**
+     * When a programmer-band effect was last started, pressed again or brought to front: a
+     * [ProgrammerStore] seq, so it orders against the programmer's values (hall-notes D1). An
+     * `OVERRIDE` one is held back on a key whose top value is later ([FxSuppression]). A parameter
+     * edit does not move it. 0 until the engine stamps it; unused outside the band.
+     */
+    @Volatile
+    var latestSeq: Long = 0L
+
+    /**
+     * The heads the programmer held this programmer-band effect back on in the last pass (D5),
+     * empty while the pass skips it: what the FX list reports as `heldBackHeads`. Written by the
+     * compose pass, and carried to an instance standing in for this one.
+     */
+    @Volatile
+    var heldBackHeads: List<HeldBackHead> = emptyList()
+
+    /**
      * The mutable-under-the-tick parameters as one immutable snapshot.
      *
      * Tick-path readers must take this **once per pass** and read only the snapshot; any

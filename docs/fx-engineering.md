@@ -1377,9 +1377,35 @@ attribute) — cue-owned and manual alike: the reset pass paints the programmer 
 apply loop skips that pair (per fixture, so a group FX keeps painting other members, and
 per attribute, so an FX on another attribute of the same fixture keeps running). FX in the reserved
 **programmer priority band** (`FxEngine.PROGRAMMER_FX_PRIORITY_BASE`, strictly above every
-cue-derived priority) are exempt — they are programmer-owned FX and modulate on top of
-programmer values. The suppression snapshot is rebuilt only when `ProgrammerStore.epoch`
-changes, keeping the 50 Hz path allocation-flat.
+cue-derived priority) are programmer-owned and meet its values **by date** (hall-notes D1–D5):
+
+- `FxInstance.latestSeq` is a `ProgrammerStore.nextSeq()`, the counter every programmer slot's `seq`
+  comes from. `FxEngine.insert` stamps a band FX that arrives undated (every spawn path: a busk, the
+  bare press, Include, *Apply as values*, a Local replacement's new FX); a copy standing in for
+  another (`headCopies`, an edit's swap through `carryFrom`, an undo's restore) keeps its parent's,
+  so a parameter edit never re-dates it. A programmer layer's FX take its `LayerDates.fx`, one after
+  its press, raised on a press again (`ProgrammerLayerStack.syncFx`, `max` so a *Bring to front*
+  since is kept). `programmer.fxToFront` (`FxEngine.bringFxToFront`) dates one now.
+- `FxSuppression.heldBackByProgrammer` holds an `OVERRIDE` band FX back on a held key whose top
+  slot's date (`ProgrammerStore.topSeq`, the slot's `dateSeq`) is later than its `latestSeq`; any
+  other blend is never held back. A layer slot's `dateSeq` is its layer's press, not its rank-band
+  `seq`. `FxEngine.programmerTopSeq` reads `position` with no entry of its own at the head's latest
+  fine pan or tilt entry, as `withFineAsPosition` reads coverage.
+- Dates are read live, one O(1) lookup reached only for an `OVERRIDE` band FX on a held key: the
+  coverage snapshot below stays cached on `coverageEpoch`, which a busk write does not move.
+- `paint` records each head a programmer value held a band FX back on, with the attribute it landed
+  on there (`attributeAt`: a wheel head's own for a colour chase), and not a head a stomp held back
+  first; when an effect's processing ends the list is compared with `FxInstance.heldBackHeads`, and
+  a pass where any moved calls `emitStateUpdate` once. That is how the FX list's `heldBackHeads`
+  learns of a value write, which is no FX mutation. An effect the pass skips (paused, no beat frame,
+  threw) reports none, and the DTO reports none for a paused FX, since a pass may not run to say so.
+  An instance standing in for another carries the list and the date.
+- A layer's dates are by key: a press that widens a layer dates only the heads and targets it added
+  (`ProgrammerStore.widenLayer`), so a value or FX set on the heads it held is not overtaken. The
+  dates ride in `StoreSnapshot`, so an undo brings a layer back as late as it was.
+
+The suppression snapshot (which keys the programmer holds) is rebuilt only when
+`ProgrammerStore.coverageEpoch` changes, keeping the 50 Hz path allocation-flat.
 
 Consequences:
 

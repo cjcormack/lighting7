@@ -92,6 +92,7 @@ object TraceSampling {
             "programmer.clearTempo",
             "programmer.clearTarget",
             "programmer.detachLayer",
+            "programmer.fxToFront",
             "programmer.holdTempo",
             "programmer.moveFx",
             "programmer.moveLayer",

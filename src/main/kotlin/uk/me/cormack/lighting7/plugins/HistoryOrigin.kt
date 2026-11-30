@@ -187,6 +187,7 @@ internal fun socketHistoryLabel(message: InMessage): String = when (message) {
     is PauseFxInMessage -> "Pause FX"
     is ResumeFxInMessage -> "Resume FX"
     is ClearFxInMessage -> "Stop all FX"
+    is ProgrammerFxToFrontInMessage -> "Bring FX to front"
     else -> message::class.java.getAnnotation(kotlinx.serialization.SerialName::class.java)?.value
         ?: message::class.java.simpleName
 }

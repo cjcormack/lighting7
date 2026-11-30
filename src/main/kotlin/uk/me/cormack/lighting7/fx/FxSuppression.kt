@@ -11,9 +11,11 @@ package uk.me.cormack.lighting7.fx
  * effect back (fixture-fx-sheets plan W1, W4).
  *
  * Every input is passed in, so the answer depends on nothing but its arguments: [held] is one
- * programmer-suppression snapshot ([FxEngine.programmerSuppression] — empty while blind), and
+ * programmer-suppression snapshot ([FxEngine.programmerSuppression] — empty while blind),
+ * [topSeq] the date of the programmer's top value on a key ([FxEngine.programmerTopSeq]) and
  * [isLayerStomped] is [CueAssignmentLayer.isLayerStomped]. A caller wanting several answers to agree
- * takes the snapshot **once** and asks every question against it.
+ * takes the snapshot **once** and asks every question against it. [topSeq] is read live, since a
+ * busk rewrites it on every write; a pass that straddles a write sees the new date one pass late.
  */
 object FxSuppression {
     /**
@@ -36,9 +38,10 @@ object FxSuppression {
         attribute: String,
         effect: FxInstance,
         isLayerStomped: (FxInstance, String, String) -> Boolean,
+        topSeq: ProgrammerTopSeq,
     ): Boolean {
         if (isLayerStomped(effect, fixtureKey, attribute)) return true
-        return heldBackByProgrammer(held, fixtureKey, attribute, effect.priority)
+        return heldBackByProgrammer(held, topSeq, fixtureKey, attribute, effect)
     }
 
     /**
@@ -57,19 +60,25 @@ object FxSuppression {
         attribute: String,
         effect: FxInstance,
         isLayerStomped: (FxInstance, String, String) -> Boolean,
+        topSeq: ProgrammerTopSeq,
         replacedWeight: Double = 1.0,
     ): KeyStackLayer.HeldBackReason? = when {
         isLayerStomped(effect, fixtureKey, attribute) -> KeyStackLayer.HeldBackReason.STOMP
-        heldBackByProgrammer(held, fixtureKey, attribute, effect.priority) -> KeyStackLayer.HeldBackReason.PROGRAMMER
+        heldBackByProgrammer(held, topSeq, fixtureKey, attribute, effect) -> KeyStackLayer.HeldBackReason.PROGRAMMER
         BlindHold.holds(blind, effect) -> KeyStackLayer.HeldBackReason.BLIND
         replacedWeight < 1.0 -> KeyStackLayer.HeldBackReason.REPLACED
         else -> null
     }
 
     /**
-     * The programmer half alone: the programmer holds `(fixtureKey, attribute)` in [held], so an
-     * effect at [priority] must not paint over it — unless it sits in the programmer priority band,
-     * whose effects modulate *on top of* programmer values rather than fighting them.
+     * The programmer half alone: does the programmer's value on `(fixtureKey, attribute)` keep
+     * [effect] from painting it? Values and FX are latest-takes-it (hall-notes D1–D4):
+     *
+     * - An effect below the programmer band is held back by any programmer entry on the key.
+     * - A programmer-band effect blending `OVERRIDE` is held back where the top value's date
+     *   ([ProgrammerStore.topSeq]) is later than its own [FxInstance.latestSeq]. Held back, not
+     *   stopped: clearing the value, or *Bring to front*, lets it through with its phase.
+     * - A programmer-band effect under any other blend rides on the value and is never held back.
      *
      * [held] is [ProgrammerStore.activeAttributesByFixture]'s answer, which names **property**
      * entries only, each holding back effects on its own key alone: a raw-channel sideband slot
@@ -79,12 +88,26 @@ object FxSuppression {
      */
     fun heldBackByProgrammer(
         held: Map<String, Set<String>>,
+        topSeq: ProgrammerTopSeq,
         fixtureKey: String,
         attribute: String,
-        priority: Int,
+        effect: FxInstance,
     ): Boolean {
         if (held.isEmpty()) return false
-        if (FxEngine.isProgrammerFxPriority(priority)) return false
-        return held[fixtureKey]?.contains(attribute) == true
+        if (held[fixtureKey]?.contains(attribute) != true) return false
+        if (!FxEngine.isProgrammerFxPriority(effect.priority)) return true
+        if (effect.blendMode != BlendMode.OVERRIDE) return false
+        val top = topSeq.of(fixtureKey, attribute) ?: return false
+        return top > effect.latestSeq
+    }
+}
+
+/** The date of the programmer's top value on a key, or null: [ProgrammerStore.topSeq] as the engine reads it. */
+fun interface ProgrammerTopSeq {
+    fun of(fixtureKey: String, attribute: String): Long?
+
+    companion object {
+        /** No dates: no programmer-band effect is held back. For readers with no programmer. */
+        val NONE = ProgrammerTopSeq { _, _ -> null }
     }
 }

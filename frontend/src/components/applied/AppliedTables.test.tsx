@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   looks: [] as LookSummary[],
   templates: [] as PaletteSummary[],
   blind: false,
+  toFront: vi.fn(),
   removeLayer: vi.fn(),
   moveLayer: vi.fn(),
   patchLayer: vi.fn(),
@@ -116,6 +117,7 @@ vi.mock('@/store/fixtureFx', () => ({
   usePauseFxMutation: mutation(mocks.pauseFx),
   useResumeFxMutation: mutation(mocks.resumeFx),
   useRemoveFxMutation: mutation(mocks.removeFx),
+  bringFxToFront: (...a: unknown[]) => mocks.toFront(...a),
 }))
 vi.mock('@/store/groups', () => ({
   usePauseGroupFxMutation: mutation(mocks.pauseGroupFx),
@@ -369,6 +371,18 @@ describe('the FX table', () => {
     expect(rowOf('fx:4')).toHaveTextContent('Paused')
   })
 
+  it('marks an FX a later value holds back, counts it, and brings it to front from its menu (hall-notes D5)', () => {
+    mocks.toFront.mockClear()
+    mocks.effects[1] = { ...mocks.effects[1], heldBackHeads: [{ head: 'par-2', attribute: 'dimmer' }] }
+    drawRoute('?table=fx')
+    expect(rowOf('fx:2').querySelector('[data-later-value]')).toHaveTextContent('held back · 1')
+    expect(rowOf('fx:1').querySelector('[data-later-value]')).toBeNull()
+    expect(screen.getByText(/1 held back by a later value/)).toBeTruthy()
+    openMenu(within(rowOf('fx:2')).getByRole('button', { name: 'Actions for Circle' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Bring to front' }))
+    expect(mocks.toFront.mock.calls).toEqual([[2]])
+  })
+
   it('stops a group’s effect by its group, and a head’s by its head', () => {
     drawRoute('?table=fx')
     openMenu(within(rowOf('fx:1')).getByRole('button', { name: 'Actions for Pulse' }))
@@ -499,7 +513,7 @@ describe('the Stack table', () => {
   it('draws the values-beat-effects rule with the effects under the stack, a press from the FX tab', () => {
     drawRoute('?table=stack')
     const rule = document.querySelector('[data-effects-rule]')!
-    expect(rule).toHaveTextContent('Values above beat FX below')
+    expect(rule).toHaveTextContent('Later of value and FX wins')
     expect(rule).toHaveTextContent('4 FX run under this stack')
     fireEvent.click(within(rule as HTMLElement).getByRole('button', { name: 'on the FX tab' }))
     expect(where()).toBe('/projects/1/programmer?table=fx')
@@ -735,7 +749,7 @@ describe('the FX table’s create verb and rule', () => {
     drawRoute('?table=fx')
     fireEvent.click(screen.getByRole('button', { name: 'Add an FX' }))
     expect(screen.getByTestId('add-effect')).toBeInTheDocument()
-    expect(document.querySelector('[data-effects-rule]')).toHaveTextContent('Values above beat FX below')
+    expect(document.querySelector('[data-effects-rule]')).toHaveTextContent('Later of value and FX wins')
   })
 })
 

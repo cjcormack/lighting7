@@ -9,7 +9,10 @@
  * - **Blind holds nothing back.** The desk's suppression snapshot is empty while blind — the
  *   programmer is off stage, so everything under it plays. (What Blind holds instead is the
  *   programmer's own effects — [isHeldByBlind], a different mark.)
- * - **A programmer-band effect is never held back.** Those modulate *on top of* programmer values
+ * - **A programmer-band effect is held back where the desk says so** (hall-notes D2–D5): on each
+ *   `(head, attribute)` in its `heldBackHeads`, where a value was written after it — the attribute it
+ *   lands on there, a wheel head's own for a colour chase. The client never works that out — it
+ *   needs the dates the desk keeps — so for the band this reads the desk's answer from its last pass
  *   (`programmerOwned` on the wire is the band).
  * - **Otherwise the programmer holding an *entry* on the effect's own key holds it back** — the key
  *   the effect paints, `(head, effect.attribute)`. A `pan` entry does not hold back a Circle
@@ -22,25 +25,32 @@
  * The FX lens's struck-through chips and the fixture sheet's amber dot both read this; the grid's
  * corner dot (session 5) does, through [heldBackReach].
  */
+import type { HeldBackHead } from '@/api/fxApi'
 import { fxAimKeys, type FxTargetFields } from './fxTargets'
 
 export interface HeldBackFx {
   programmerOwned: boolean
   attribute: string
+  /** Where the desk says a later programmer value holds a programmer FX back. */
+  heldBackHeads?: readonly HeldBackHead[]
 }
 
 /** Whether the programmer holds an entry on `(headKey, attribute)` — `getKeyState(…).entry`. */
 export type ProgrammerHolds = (headKey: string, attribute: string) => boolean
 
+/** Whether [effect] is held back on [headKey], on any attribute when [attributes] is absent, else on one of them. */
 export function isHeldBack(
   effect: HeldBackFx,
   headKey: string,
   holds: ProgrammerHolds,
   blind: boolean,
+  attributes?: ReadonlySet<string>,
 ): boolean {
   if (blind) return false
-  if (effect.programmerOwned) return false
-  return holds(headKey, effect.attribute)
+  if (effect.programmerOwned) {
+    return effect.heldBackHeads?.some((h) => h.head === headKey && (attributes == null || attributes.has(h.attribute))) ?? false
+  }
+  return (attributes == null || attributes.has(effect.attribute)) && holds(headKey, effect.attribute)
 }
 
 /**
@@ -75,7 +85,8 @@ export function heldBackKey(headKey: string, attribute: string): string {
 
 /**
  * Every `(head, property)` an effect that **can** be held back paints (the programmer grid's corner
- * dot, D19): a non-band effect's own property on each head it reaches — its fixture and that
+ * dot, D19): a non-band effect's own property on each head it reaches, and a band effect's on each
+ * head the desk reports it held back on (`heldBackHeads`) — its fixture and that
  * fixture's heads (the desk paints a fixture's effect onto them), a group's members and theirs, a
  * head alone. Whether one *is* held back is then [isHeldBack]'s other clause — the programmer holds
  * an entry on that key, and the programmer is not blind — which the cell asks of its own keys, so
@@ -87,7 +98,11 @@ export function heldBackReach(effects: readonly ReachingFx[] | undefined, fixtur
   const byKey = new Map(fixtures.map((f) => [f.key, f]))
   const heads = (fixture: ReachFixture) => [fixture.key, ...(fixture.elements ?? []).map((e) => e.key)]
   for (const effect of effects) {
-    if (effect.programmerOwned) continue
+    if (effect.programmerOwned) {
+      // The desk's own heads; the programmer holds an entry on each, so the cell's other clause agrees.
+      for (const held of effect.heldBackHeads ?? []) out.add(heldBackKey(held.head, held.attribute))
+      continue
+    }
     const aimed = fxAimKeys(effect, (group) => fixtures.filter((f) => f.groups.includes(group)).map((f) => f.key))
     for (const key of aimed) {
       const fixture = byKey.get(key)

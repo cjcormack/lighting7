@@ -63,7 +63,7 @@ class ProgrammerLayerSlotCompositionTest {
         value: CueAssignmentResolver.AttributeValue,
         layerIndex: Int = 0,
     ) = putLayerSlots(
-        listOf(ProgrammerStore.LayerSlotWrite("hex-a", attribute, value, layerIndex))
+        listOf(ProgrammerStore.LayerSlotWrite("hex-a", attribute, value, layerIndex, pressSeq = 0L))
     )
 
     private fun ProgrammerStore.local(
@@ -161,8 +161,8 @@ class ProgrammerLayerSlotCompositionTest {
         val (fixtures, store) = rig()
         store.putLayerSlots(
             listOf(
-                ProgrammerStore.LayerSlotWrite("hex-a", "white", slider(10), layerIndex = 0),
-                ProgrammerStore.LayerSlotWrite("hex-a", "rgbColour", colour(Color.RED, white = 250), layerIndex = 1),
+                ProgrammerStore.LayerSlotWrite("hex-a", "white", slider(10), layerIndex = 0, pressSeq = 0L),
+                ProgrammerStore.LayerSlotWrite("hex-a", "rgbColour", colour(Color.RED, white = 250), layerIndex = 1, pressSeq = 0L),
             )
         )
 
@@ -182,8 +182,8 @@ class ProgrammerLayerSlotCompositionTest {
         val (fixtures, store) = rig()
         store.putLayerSlots(
             listOf(
-                ProgrammerStore.LayerSlotWrite("hex-a", "white", slider(10), layerIndex = 0),
-                ProgrammerStore.LayerSlotWrite("hex-a", "rgbColour", colour(Color.RED, white = 250), layerIndex = 1),
+                ProgrammerStore.LayerSlotWrite("hex-a", "white", slider(10), layerIndex = 0, pressSeq = 0L),
+                ProgrammerStore.LayerSlotWrite("hex-a", "rgbColour", colour(Color.RED, white = 250), layerIndex = 1, pressSeq = 0L),
             )
         )
 
@@ -261,15 +261,15 @@ class ProgrammerLayerSlotCompositionTest {
         val (fixtures, store) = rig()
         store.putLayerSlots(
             listOf(
-                ProgrammerStore.LayerSlotWrite("hex-a", "dimmer", slider(200), 0),
-                ProgrammerStore.LayerSlotWrite("hex-a", "white", slider(10), 0),
+                ProgrammerStore.LayerSlotWrite("hex-a", "dimmer", slider(200), 0, pressSeq = 0L),
+                ProgrammerStore.LayerSlotWrite("hex-a", "white", slider(10), 0, pressSeq = 0L),
             )
         )
 
         val moved = store.putLayerSlots(
             listOf(
-                ProgrammerStore.LayerSlotWrite("hex-a", "dimmer", slider(200), 0),
-                ProgrammerStore.LayerSlotWrite("hex-a", "white", slider(80), 0),
+                ProgrammerStore.LayerSlotWrite("hex-a", "dimmer", slider(200), 0, pressSeq = 0L),
+                ProgrammerStore.LayerSlotWrite("hex-a", "white", slider(80), 0, pressSeq = 0L),
             )
         )
 
@@ -298,9 +298,9 @@ class ProgrammerLayerSlotCompositionTest {
         val before = store.epoch
         store.putLayerSlots(
             listOf(
-                ProgrammerStore.LayerSlotWrite("hex-a", "dimmer", slider(200), 0),
-                ProgrammerStore.LayerSlotWrite("hex-a", "white", slider(10), 0),
-                ProgrammerStore.LayerSlotWrite("hex-a", "amber", slider(20), 0),
+                ProgrammerStore.LayerSlotWrite("hex-a", "dimmer", slider(200), 0, pressSeq = 0L),
+                ProgrammerStore.LayerSlotWrite("hex-a", "white", slider(10), 0, pressSeq = 0L),
+                ProgrammerStore.LayerSlotWrite("hex-a", "amber", slider(20), 0, pressSeq = 0L),
             )
         )
 
