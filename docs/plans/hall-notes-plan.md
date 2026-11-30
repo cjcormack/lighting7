@@ -174,8 +174,8 @@ title*. Never merge a later session's PR before an earlier one.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | Equinox UV Power Flood | in review | `claude/quirky-mccarthy-k37xhq` | | |
-| 2 | Remembered per window | planned | | | |
+| 1 | Equinox UV Power Flood | merged | `claude/quirky-mccarthy-k37xhq` | [#487](https://github.com/cjcormack/lighting7/pull/487) | `505da24` |
+| 2 | Remembered per window | in review | `claude/exciting-volta-cdczzg` | | |
 | 3 | A cue in another stack | planned | | | |
 | 4 | The FX view on a phone | planned | | | |
 | 5 | Values and FX by latest | planned | | | |
@@ -230,6 +230,16 @@ Sessions 1 to 4 are independent of each other and of the rest. Session 6 needs 5
 - **Docs:** `docs/desk-screens.md` §"What names a window" (what a name now keeps);
   `docs/prompt-book-engineering.md`.
 - **Checks:** `npm run check:quick` in `frontend/`. No backend change.
+- **Corrections (session 2).** `windowName()` always answers: a tab opened by hand mints *Window
+  3f9a*. So D13's "when `windowName()` is set" is read as "when the name was given", by `?window=` or
+  a rename: `givenWindowName()` in `F/lib/windowIdentity.ts`, which marks a minted name in
+  `sessionStorage` (`desk.windowNameMinted`). The zoom's percentages are of the fit width, as
+  "scales `pageWidth`" has it, so 100% is Fit and not a step: the steps are 50, 67, 80, 90, 110, 125,
+  150, 175, 200, 250 and 300. The page's Screens-sheet zoom is a `picker` option
+  (`PromptBookZoomRowPicker`): twelve values do not fit a row as a segmented control. The reading
+  place is kept from the place `readTopPage` last read, put back in a layout effect on the zoom.
+  D13 says nothing of a rename: a rename copies the window's settings under the new name, replacing
+  what that name held, so the window looks the same after it and after a reload.
 
 ### Session 3 — A cue in another stack
 

@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { UNLOCKED_WARNING_CLASS } from '@/lib/lockChrome'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { ZoomControl } from './ZoomControl'
 
 interface PromptBookToolbarProps {
   scriptFileName: string | null
@@ -110,6 +111,8 @@ export function PromptBookToolbar({
       )}
 
       <span className="flex-1" />
+
+      {scriptFileName && <ZoomControl />}
 
       {onOpenCues && (
         <Button variant="outline" size="sm" onClick={onOpenCues} className="shrink-0">

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { cn } from '@/lib/utils'
-import { createSyncStore, sessionStorageArea } from '@/lib/syncStore'
+import { createSyncStore, windowStorageArea } from '@/lib/syncStore'
 import { useHeightGrip } from '@/hooks/useHeightGrip'
 import { GRIP_CLASS, clampRigHeight, snapRigHeight, stepRigHeight } from '@/components/busking/RigHandle'
 import { CueEditor, type CueEditorTabRequest } from '@/components/cues/editor/CueEditor'
@@ -14,9 +14,11 @@ import { paneBlankText, type CuePaneContent } from './cuePaneContent'
  * **It is this window's toggle, not the selection's** (show-view-fixes plan D3–D5): while
  * [cuePaneOpenStore] is on the host always draws it at its height, so selecting never moves the
  * rows; off, never. The selection only chooses what it shows (`paneContentOf`) — the cue, or a
- * blank state for nothing, several cues or only markers, drawn in the same sized box.
+ * blank state for nothing, several cues or only markers, drawn in the same sized box. Both the
+ * toggle and the height are kept in `windowStorageArea`, so a named window keeps them across a
+ * relaunch (hall-notes plan D13).
  *
- * **The height is this window's** (`sessionStorage cueSheet.paneHeight`), null until the window
+ * **The height is this window's** (`cueSheet.paneHeight`), null until the window
  * drags it, drawn then at half the column. The grip is the busk `RigHandle`'s, its drag the same
  * `useHeightGrip` and its snap the same `snapRigHeight`, with the pane's own snap points: its 160px
  * floor and half the column, nothing else. The ceiling leaves the sheet its header and three rows
@@ -41,7 +43,7 @@ export const cuePaneOpenStore = createSyncStore<boolean>({
   key: 'cueSheet.paneOpen',
   fallback: true,
   parse: (parsed) => (typeof parsed === 'boolean' ? parsed : true),
-  storage: sessionStorageArea,
+  storage: windowStorageArea,
 })
 
 export function useCuePaneOpen(): boolean {
@@ -52,7 +54,7 @@ export const cuePaneHeightStore = createSyncStore<number | null>({
   key: 'cueSheet.paneHeight',
   fallback: null,
   parse: (parsed) => (typeof parsed === 'number' && Number.isFinite(parsed) && parsed > 0 ? parsed : null),
-  storage: sessionStorageArea,
+  storage: windowStorageArea,
 })
 
 /** A dragged height, snapped to the floor or to half the column, clamped. */

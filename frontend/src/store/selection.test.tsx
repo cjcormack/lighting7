@@ -10,7 +10,12 @@ import { parseFamilies } from '@/lib/selectionMask'
 // lightingApi opens a real WebSocket at import time (jsdom has none). The mock's `selection`
 // namespace remembers the subscriber, so `selectionWs.fire` is a `selection.state` frame.
 vi.mock('@/api/lightingApi', async () => (await import('@/test/backendMock')).lightingApiMock())
-vi.mock('@/lib/windowIdentity', () => ({ windowName: () => 'Screen 1', useWindowName: () => 'Screen 1' }))
+vi.mock('@/lib/windowIdentity', () => ({
+  givenWindowName: () => null,
+  onWindowRename: () => () => {},
+  windowName: () => 'Screen 1',
+  useWindowName: () => 'Screen 1',
+}))
 
 import { lightingApi } from '@/api/lightingApi'
 import { decodeSelectionState, sameSelectionSnapshot } from '@/api/selectionApi'

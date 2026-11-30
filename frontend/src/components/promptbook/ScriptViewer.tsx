@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -32,6 +33,16 @@ import {
 } from '../../lib/promptBook/geometry'
 import { scriptPosition } from '../../lib/promptBook/desync'
 import { textPositionNear } from '../../lib/promptBook/textCaret'
+import {
+  getPromptBookZoom,
+  pageDevicePixelRatio,
+  setPromptBookZoom,
+  usePromptBookZoom,
+  zoomFactor,
+  zoomIn,
+  zoomNearest,
+  zoomOut,
+} from '../../lib/promptBook/zoom'
 import { CueWash, CueMarginMarker, type CueRunStatus } from './AnchorOverlay'
 import {
   CueNoteCallout,
@@ -135,11 +146,14 @@ function measureTextBounds(pageEl: HTMLElement): { left: number; right: number }
 const PdfPage = memo(function PdfPage({
   index,
   width,
+  devicePixelRatio,
   onHasText,
   onTextLayerRendered,
 }: {
   index: number
   width: number
+  /** The canvas's density: the screen's, lowered for a page too large to draw at it. */
+  devicePixelRatio: number
   onHasText: (index: number, hasText: boolean) => void
   onTextLayerRendered: (index: number) => void
 }) {
@@ -149,6 +163,7 @@ const PdfPage = memo(function PdfPage({
       <Page
         pageIndex={index}
         width={width}
+        devicePixelRatio={devicePixelRatio}
         renderTextLayer
         renderAnnotationLayer={false}
         // The sheet behind it is the placeholder; react-pdf's "Loading page…" text would flash on
@@ -275,10 +290,10 @@ interface ScriptViewerProps {
 }
 
 /**
- * The script pane: PDF pages rendered fit-width with a selectable text layer and
- * an absolutely-positioned overlay layer per page. All overlay geometry is
- * normalized [0..1] and rendered as CSS percentages, so zoom/resize is free; only
- * pointer/selection interactions convert through the page element's current box.
+ * The script pane: PDF pages rendered at this window's zoom (`lib/promptBook/zoom.ts`, fit-width
+ * unless zoomed) with a selectable text layer and an absolutely-positioned overlay layer per page.
+ * All overlay geometry is normalized [0..1] and rendered as CSS percentages, so zoom/resize is
+ * free; only pointer/selection interactions convert through the page element's current box.
  *
  * Annotation creation is selection-driven on text pages (select script text → a
  * floating toolbar), falling back to drag-a-box / click-a-band on scanned pages
@@ -528,7 +543,11 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
   const narrow = containerWidth > 0 && containerWidth < 720
   const leftGutter = narrow ? 0 : 56
   const rightGutter = narrow ? 0 : 200
-  const pageWidth = clamp(containerWidth - leftGutter - rightGutter - 48, 280, 1000)
+  const fitWidth = clamp(containerWidth - leftGutter - rightGutter - 48, 280, 1000)
+  // A zoom scales the fit width, lifting its cap; the sheets then scroll sideways in the pane.
+  const zoom = usePromptBookZoom()
+  const pageWidth = Math.round(fitWidth * zoomFactor(zoom))
+  const screenDpr = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1
 
   const scrollToRegion = useCallback((region: Region) => {
     const container = containerRef.current
@@ -595,6 +614,9 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
   const reportPlace = useStableCallback(onPlaceChange ?? (() => {}))
   const reportViewport = useStableCallback(onViewportChange ?? (() => {}))
   const lastTopPageRef = useRef<number | null>(null)
+  // The place at the viewport's top and the horizontal centre as a fraction of the book's width, as
+  // last read: what a zoom puts back once the sheets have their new size.
+  const heldPlaceRef = useRef<{ place: BookPlace; x: number } | null>(null)
   const topPageFrameRef = useRef<number | null>(null)
   const readTopPage = useCallback(() => {
     if (topPageFrameRef.current != null) return
@@ -604,6 +626,12 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
       const read = container ? placeAt(READ_PLACE_PX) : null
       if (read != null) reportPlace(read)
       const top = container ? placeAt(0) : null
+      if (container != null && top != null) {
+        heldPlaceRef.current = {
+          place: top,
+          x: (container.scrollLeft + container.clientWidth / 2) / Math.max(1, container.scrollWidth),
+        }
+      }
       const bottom = container ? placeAt(container.clientHeight) : null
       if (top != null && bottom != null) reportViewport(top, bottom)
       const place = container ? placeAt(container.clientHeight * 0.25) : null
@@ -630,6 +658,99 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
   useEffect(() => {
     if (pageRatios.length > 0) readTopPage()
   }, [pageWidth, pageRatios.length, readTopPage])
+
+  // A zoom keeps the reading place: the sheets have their new size by now, before paint.
+  const zoomRef = useRef(zoom)
+  useLayoutEffect(() => {
+    if (zoomRef.current === zoom) return
+    zoomRef.current = zoom
+    const container = containerRef.current
+    const held = heldPlaceRef.current
+    const pageEl = held && pageElsRef.current.get(held.place.page)
+    if (!container || !held || !pageEl) return
+    container.scrollTop = pageEl.offsetTop + held.place.y * pageEl.clientHeight
+    container.scrollLeft = held.x * container.scrollWidth - container.clientWidth / 2
+  }, [zoom])
+
+  // Ctrl-wheel and a trackpad's pinch (which browsers send as one) zoom the book, not the page: a
+  // mouse's notch is one step; a pinch's small deltas run a continuous zoom snapped to the steps.
+  // A two-finger pinch on a touch screen does the same; the pane's `touch-action` keeps the
+  // browser's own pinch-zoom out of it.
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return
+    let percent: number | null = null
+    let idle: ReturnType<typeof setTimeout> | undefined
+    const percentOf = () => {
+      const zoomNow = getPromptBookZoom()
+      return zoomNow === 'fit' ? 100 : zoomNow
+    }
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey) return
+      e.preventDefault()
+      const delta = e.deltaMode === 0 ? e.deltaY : e.deltaY * 40
+      if (Math.abs(delta) >= 50) {
+        percent = null
+        setPromptBookZoom(delta < 0 ? zoomIn(getPromptBookZoom()) : zoomOut(getPromptBookZoom()))
+        return
+      }
+      percent = clamp((percent ?? percentOf()) * Math.exp(-delta / 100), 50, 300)
+      setPromptBookZoom(zoomNearest(percent))
+      clearTimeout(idle)
+      idle = setTimeout(() => {
+        percent = null
+      }, 300)
+    }
+    let pinch: { distance: number; percent: number } | null = null
+    const distanceOf = (touches: TouchList) =>
+      Math.hypot(touches[0]!.clientX - touches[1]!.clientX, touches[0]!.clientY - touches[1]!.clientY)
+    // A touch's events go to the element it started on, and the first step of a pinch redraws the
+    // page under it: once that element is detached nothing bubbles to the pane, so the pinch also
+    // listens on the touches' own targets.
+    const touchTargets = new Set<EventTarget>()
+    const releaseTargets = () => {
+      for (const target of touchTargets) {
+        target.removeEventListener('touchmove', onTouchMove as EventListener)
+        target.removeEventListener('touchend', onTouchEnd as EventListener)
+        target.removeEventListener('touchcancel', onTouchEnd as EventListener)
+      }
+      touchTargets.clear()
+    }
+    const onTouchStart = (e: TouchEvent) => {
+      pinch = e.touches.length === 2 ? { distance: Math.max(1, distanceOf(e.touches)), percent: percentOf() } : null
+      if (pinch == null) return
+      for (const { target } of Array.from(e.touches)) {
+        if (target === el || touchTargets.has(target)) continue
+        touchTargets.add(target)
+        target.addEventListener('touchmove', onTouchMove as EventListener, { passive: true })
+        target.addEventListener('touchend', onTouchEnd as EventListener, { passive: true })
+        target.addEventListener('touchcancel', onTouchEnd as EventListener, { passive: true })
+      }
+    }
+    function onTouchMove(e: TouchEvent) {
+      if (pinch == null || e.touches.length !== 2) return
+      setPromptBookZoom(zoomNearest(clamp((pinch.percent * distanceOf(e.touches)) / pinch.distance, 50, 300)))
+    }
+    function onTouchEnd(e: TouchEvent) {
+      if (e.touches.length >= 2) return
+      pinch = null
+      releaseTargets()
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    el.addEventListener('touchstart', onTouchStart, { passive: true })
+    el.addEventListener('touchmove', onTouchMove, { passive: true })
+    el.addEventListener('touchend', onTouchEnd, { passive: true })
+    el.addEventListener('touchcancel', onTouchEnd, { passive: true })
+    return () => {
+      clearTimeout(idle)
+      releaseTargets()
+      el.removeEventListener('wheel', onWheel)
+      el.removeEventListener('touchstart', onTouchStart)
+      el.removeEventListener('touchmove', onTouchMove)
+      el.removeEventListener('touchend', onTouchEnd)
+      el.removeEventListener('touchcancel', onTouchEnd)
+    }
+  }, [])
 
   /**
    * Announce that `scrollToRegion` can now be honoured — the sheets exist, so every page has an
@@ -1116,7 +1237,8 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
         if (!sel || sel.isCollapsed) setSelection(null)
         readTopPage()
       }}
-      className="relative flex-1 overflow-y-auto min-h-0 bg-muted/30"
+      className="relative flex-1 overflow-auto min-h-0 bg-muted/30"
+      style={{ touchAction: 'pan-x pan-y' }}
     >
       {/* `suspense={false}`, inherited by every `<Page>`: react-pdf 11 loads through Suspense by
           default, and the nearest boundary above this pane is `Layout`'s, around the whole route.
@@ -1134,7 +1256,9 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
         loading={spinner}
         suspense={false}
       >
-        <div className="flex flex-col items-center gap-4 px-6 py-6">
+        {/* `w-max min-w-full`: centred while the sheets fit, and wide enough to scroll to both edges
+            once a zoom makes them wider than the pane. */}
+        <div className="flex w-max min-w-full flex-col items-center gap-4 px-6 py-6">
           {/* `Document` treats `onLoadSuccess` as fire-and-forget: it swaps this spinner in for
               its own the instant the callback is invoked, without awaiting the promise
               `onDocumentLoad` returns. Without this the measuring pass — however short — is a
@@ -1237,6 +1361,7 @@ export const ScriptViewer = memo(forwardRef<ScriptViewerHandle, ScriptViewerProp
                       <PdfPage
                         index={i}
                         width={pageWidth}
+                        devicePixelRatio={pageDevicePixelRatio(pageWidth, pageWidth * ratio, screenDpr)}
                         onHasText={handleHasText}
                         onTextLayerRendered={handleTextLayerRendered}
                       />

@@ -5,6 +5,7 @@ import { VIEW_OPTION_SOURCE, VIEW_OPTION_VIEWPOINT } from './stageViewpoint'
 import { VIEW_OPTION_WORK_LIGHTS, WORK_LIGHTS } from '../components/stage3d/scene/workLights'
 import { BODY_COLOURS, BODY_COLOURS_LABELS, VIEW_OPTION_BODIES } from '../components/stage3d/scene/bodyColours'
 import { PROGRAMMER_TABLES, PROGRAMMER_TABLE_LABELS, VIEW_OPTION_PROGRAMMER_TABLE } from './programmerTables'
+import { VIEW_OPTION_PROMPT_BOOK_ZOOM } from './promptBook/zoom'
 
 /**
  * The views one window can put on another (multi-screen plan §4, `Screens.dc.html` §2): the four
@@ -201,6 +202,17 @@ export const PROGRAMMER_TABLE_OPTION: WindowViewOption = {
   valueLabels: PROGRAMMER_TABLE_LABELS,
 }
 
+/**
+ * The Prompt Book's *Zoom · Fit ▾* (hall-notes plan D14): a picker over Fit and the steps, so the
+ * other screen can set it. The control is `PromptBookZoomRowPicker`; the target applies it through
+ * `lib/promptBook/zoom.ts`'s `applyPromptBookViewOptions`.
+ */
+export const PROMPT_BOOK_ZOOM_OPTION: WindowViewOption = {
+  key: VIEW_OPTION_PROMPT_BOOK_ZOOM,
+  label: 'Zoom',
+  kind: 'picker',
+}
+
 export const WINDOW_VIEWS: readonly WindowView[] = [
   {
     id: 'programmer',
@@ -210,7 +222,13 @@ export const WINDOW_VIEWS: readonly WindowView[] = [
     needsRig: true,
   },
   { id: 'show', label: 'Show', segment: '/show', options: [IMMERSIVE_OPTION], needsRig: true },
-  { id: 'prompt-book', label: 'Prompt Book', segment: '/prompt-book', options: [IMMERSIVE_OPTION], needsRig: true },
+  {
+    id: 'prompt-book',
+    label: 'Prompt Book',
+    segment: '/prompt-book',
+    options: [PROMPT_BOOK_ZOOM_OPTION, IMMERSIVE_OPTION],
+    needsRig: true,
+  },
   {
     id: 'busk',
     label: 'Busk',
@@ -239,7 +257,7 @@ export const WINDOW_VIEWS: readonly WindowView[] = [
 /**
  * What this window announces as `viewOptions` for [view] (busk-chrome plan §3.2): the busk facts
  * on the busk view, the viewpoint, the source, the work lights and the bodies on the Stage view, the table on
- * the Programmer, and
+ * the Programmer, the zoom on the Prompt Book, and
  * `immersive` under every live view; nothing at all — the key absent, not an empty map — for a view
  * that contributes none, so a window on a library still sends the five-key frame it always did. Pure, so `windowsApi.test.ts` can pin which
  * views carry the key without a router.
@@ -250,6 +268,7 @@ export function announcedViewOptions(
   immersive: Immersive,
   stageOptions: Readonly<Record<string, string>> = {},
   programmerOptions: Readonly<Record<string, string>> = {},
+  promptBookOptions: Readonly<Record<string, string>> = {},
 ): Record<string, string> | undefined {
   if (view?.options == null) return undefined
   const options: Record<string, string> =
@@ -259,7 +278,9 @@ export function announcedViewOptions(
         ? { ...stageOptions }
         : view.id === 'programmer'
           ? { ...programmerOptions }
-          : {}
+          : view.id === 'prompt-book'
+            ? { ...promptBookOptions }
+            : {}
   if (view.options.some((option) => option.key === VIEW_OPTION_IMMERSIVE)) options[VIEW_OPTION_IMMERSIVE] = immersive
   return options
 }

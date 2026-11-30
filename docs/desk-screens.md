@@ -114,6 +114,24 @@ and what a `selection.state` `source` carries.
   same client-minted `windowId`. They are still two rows and still separately addressable: the id
   the desk uses is minted per socket, not by the client.
 
+### What a name keeps
+
+A **given** name — from `?window=` or a rename — also keeps that window's settings, so *Screen 2*
+closed and reopened from the tray comes back as it was (hall-notes plan D13). They live in
+`localStorage` under `desk.window.{name}.{key}` (`windowStorageArea` in
+`frontend/src/lib/syncStore.ts`): one profile's two screens have two names, so two sets. A minted
+*Window 3f9a* is never opened again, so its tab keeps `sessionStorage` as before; `windowIdentity`
+marks a minted name (`desk.windowNameMinted`, `1` or `0`) to tell the two apart, and reads a tab
+from before the flag as minted when its name has the minted shape. Three settings use it: the cue
+sheet's **Editor** toggle, the editor pane's **height**, and the Prompt Book's **zoom**. The rest of
+a window's facts (follow, the busk focus, the Programmer's table) are still the tab's.
+
+The settings are the **name's**, not the tab's: two windows open at once under the same given name
+share one set, and each sees the other's writes the next time it loads.
+
+A **rename** copies this window's settings under the new name, replacing whatever that name already
+held, so the window looks the same after the rename and after a reload.
+
 ## A window can be asked to render
 
 Claude's `render_view` tool (stage-view plan session 4, `mcp-engineering.md` §"`render_view`")

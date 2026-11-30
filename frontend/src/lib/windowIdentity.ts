@@ -41,6 +41,8 @@ import { useSyncExternalStore } from 'react'
  *   shortcut, a Dock app, a home-screen icon or a copied link name its window durably without a
  *   per-browser store; else *Window* plus a short suffix for a tab opened by hand. It can be renamed
  *   for the life of the tab — from this window or, through `windows.rename`, from any other.
+ *   A minted name is marked as minted: only a given one keeps the window's settings past the tab
+ *   ([givenWindowName], hall-notes plan D13).
  *
  * The name is a subscribable, so the desk chip, the user menu and the announce all move on a
  * rename; the id is static for the tab, so it is a plain read.
@@ -63,6 +65,13 @@ import { useSyncExternalStore } from 'react'
 
 export const WINDOW_ID_KEY = 'desk.windowId'
 export const WINDOW_NAME_KEY = 'desk.windowName'
+/** `1` while the stored name is one this tab minted, `0` once it is given. */
+export const WINDOW_NAME_MINTED_KEY = 'desk.windowNameMinted'
+/**
+ * A minted name's shape. A tab from before the minted flag existed has a name and no flag, and is
+ * read as minted when its name looks like this, so its settings do not leak into `localStorage`.
+ */
+const MINTED_NAME = /^Window [0-9a-z]{4}$/
 export const WINDOW_NAME_PARAM = 'window'
 /** `?immersive=on` — consumed here beside `?window=`, applied by `lib/immersive.ts`. */
 export const IMMERSIVE_PARAM = 'immersive'
@@ -77,14 +86,17 @@ interface IdentityCache {
   id: string | null
   /** The stored, launched or minted name. */
   name: string | null
+  /** Whether [name] was minted here rather than given by `?window=` or a rename. */
+  nameMinted: boolean
   /** `?window=` as this boot found it, consumed once — see [consumeLaunchParam]. */
   launch: LaunchParam | null
 }
 
-const EMPTY_CACHE: IdentityCache = { id: null, name: null, launch: null }
+const EMPTY_CACHE: IdentityCache = { id: null, name: null, nameMinted: false, launch: null }
 
 let cache: IdentityCache = { ...EMPTY_CACHE }
 const nameListeners = new Set<() => void>()
+const renameHooks = new Set<() => () => void>()
 
 /** What `?window=` said at boot, and — separately — whether it was there at all. */
 interface LaunchParam {
@@ -118,9 +130,29 @@ export function windowName(): string {
   // and still loses the parameter, or the URL would carry it for the life of the tab. That tab
   // does take a fresh `windowId` — see the module comment for why the two answer differently.
   const launch = consumeLaunchParam()
-  cache.name = readStored(WINDOW_NAME_KEY) ?? launch.name ?? `Window ${shortSuffix()}`
-  writeStored(WINDOW_NAME_KEY, cache.name)
+  const stored = readStored(WINDOW_NAME_KEY)
+  if (stored != null) {
+    const flag = readStored(WINDOW_NAME_MINTED_KEY)
+    cache.name = stored
+    cache.nameMinted = flag != null ? flag === '1' : MINTED_NAME.test(stored)
+    if (flag == null) writeStored(WINDOW_NAME_MINTED_KEY, cache.nameMinted ? '1' : '0')
+  } else {
+    cache.name = launch.name ?? `Window ${shortSuffix()}`
+    cache.nameMinted = launch.name == null
+    writeStored(WINDOW_NAME_KEY, cache.name)
+    writeStored(WINDOW_NAME_MINTED_KEY, cache.nameMinted ? '1' : '0')
+  }
   return cache.name
+}
+
+/**
+ * The tab's name where it was **given** — by `?window=` or a rename — or null where this tab minted
+ * it. What a named window's settings are kept under (`lib/syncStore.ts`'s `windowStorageArea`): a
+ * minted *Window 3f9a* is never opened again, so keeping its settings past the tab would only leak.
+ */
+export function givenWindowName(): string | null {
+  const name = windowName()
+  return cache.nameMinted ? null : name
 }
 
 /**
@@ -131,10 +163,26 @@ export function windowName(): string {
 export function renameWindow(next: string): boolean {
   const name = next.trim()
   if (name === '' || name === windowName()) return false
+  const finish = [...renameHooks].map((prepare) => prepare())
   cache.name = name
+  cache.nameMinted = false
   writeStored(WINDOW_NAME_KEY, name)
+  writeStored(WINDOW_NAME_MINTED_KEY, '0')
+  for (const fn of finish) fn()
   for (const fn of [...nameListeners]) fn()
   return true
+}
+
+/**
+ * Run [prepare] before each rename, under the old name, and the function it returns after, under
+ * the new one: how `lib/syncStore.ts` carries the window's settings across. Not cleared by
+ * [resetWindowIdentity], since a module registers it once at load.
+ */
+export function onWindowRename(prepare: () => () => void): () => void {
+  renameHooks.add(prepare)
+  return () => {
+    renameHooks.delete(prepare)
+  }
 }
 
 /** `useSyncExternalStore`'s subscribe for the name. */

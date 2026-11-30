@@ -47,6 +47,7 @@ import { HistoryButton, HistorySheet } from "./components/history/HistorySheet"
 import { HeaderUndoRedo } from "./components/history/HeaderUndoRedo"
 import { HistoryDialogs, HistoryHost } from "./components/history/HistoryMove"
 import { VIEW_OPTION_VIEWPOINT } from "./lib/stageViewpoint"
+import { VIEW_OPTION_PROMPT_BOOK_ZOOM } from "./lib/promptBook/zoom"
 import { useWindowsBridge } from "./components/screens/useWindowsBridge"
 import { StageRenderHost } from "./components/stageRender/StageRenderHost"
 import { AssignToSurfaceHost } from "./components/surfaces/AssignToSurface"
@@ -64,6 +65,7 @@ const DRAWER_COLLAPSED_WIDTH = 64
  */
 const SCREENS_CONTROLS: WindowViewControls = {
   [VIEW_OPTION_VIEWPOINT]: lazy(() => import("./components/stage3d/StageViewpointRowPicker")),
+  [VIEW_OPTION_PROMPT_BOOK_ZOOM]: lazy(() => import("./components/promptbook/PromptBookZoomRowPicker")),
 }
 
 /**

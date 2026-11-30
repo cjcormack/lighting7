@@ -68,6 +68,12 @@ describe('the announce', () => {
     expect(Object.keys(frame)).toEqual(['type', 'windowId', 'name', 'view', 'fullscreen', 'follows', 'viewOptions'])
   })
 
+  it('carries the Prompt Book’s zoom inside viewOptions beside immersive (hall-notes plan D14)', () => {
+    const zoom = { zoom: '150' }
+    expect(announcedViewOptions(windowViewOf('/projects/1/prompt-book'), {}, 'off', {}, {}, zoom)).toEqual({ zoom: '150', immersive: 'off' })
+    expect(announcedViewOptions(windowViewOf('/projects/1/show'), {}, 'off', {}, {}, zoom)).toEqual({ immersive: 'off' })
+  })
+
   it('carries the Stage view’s viewpoint inside viewOptions and nothing else — no seventh key, no immersive (stage-view plan session 1)', () => {
     const busk = { focus: 'pads', sheet: 'none', pageFollows: 'true' }
     const options = announcedViewOptions(windowViewOf('/projects/1/stage'), busk, 'on', { viewpoint: 'front' })

@@ -31,7 +31,11 @@ vi.mock('@/components/history/HistoryMove', () => ({
   useHistoryMove: () => ({ move: vi.fn(), undo: vi.fn(), redo: vi.fn(), undoRequests: vi.fn() }),
 }))
 vi.mock('@/store/windows', () => ({ useDeskWindows: () => registry.windows }))
-vi.mock('@/lib/windowIdentity', () => ({ useWindowName: () => 'Screen 1' }))
+vi.mock('@/lib/windowIdentity', () => ({
+  givenWindowName: () => null,
+  onWindowRename: () => () => {},
+  useWindowName: () => 'Screen 1',
+}))
 
 const fullscreen = { active: false, can: true, enter: vi.fn(), exit: vi.fn() }
 vi.mock('@/lib/fullscreen', () => ({

@@ -58,6 +58,7 @@ import { useAnnotationEditor } from '../lib/promptBook/useAnnotationEditor'
 import { useScriptDocument } from '../lib/promptBook/useScriptDocument'
 import { useHeldFollow } from '../lib/promptBook/useHeldFollow'
 import { MARK_TOP_PX, ScriptViewer, type BookPlace, type ScriptViewerHandle } from '../components/promptbook/ScriptViewer'
+import { getPromptBookZoom, setPromptBookZoom, zoomForKey } from '../lib/promptBook/zoom'
 import { BookmarkContents, cueRange } from '../components/promptbook/BookmarkContents'
 import { BookmarkSheet, type BookmarkFields, type BookmarkSheetTarget } from '../components/promptbook/BookmarkSheet'
 import {
@@ -633,9 +634,11 @@ export function PromptBookViewerPage() {
 
   /**
    * The view's own keys (§4 "Keys"): `⌘F` or `/` the find field, in place of the browser's find,
-   * which cannot see the pages not drawn; `G` the page field; `[`, `]`, `⌥↑` and `⌥↓` through
-   * [stepMark]. Never while a field or a dialog has the keyboard, and none is a transport key.
+   * which cannot see the pages not drawn; `⌘+`, `⌘−` and `⌘0` the book's zoom while there is a
+   * script to zoom; `G` the page field; `[`, `]`, `⌥↑` and `⌥↓` through [stepMark]. Never while a
+   * field or a dialog has the keyboard, and none is a transport key.
    */
+  const zoomable = Boolean(book?.scriptFileName)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return
@@ -648,6 +651,15 @@ export function PromptBookViewerPage() {
         findInputRef.current?.focus()
         findInputRef.current?.select()
         return
+      }
+      // The book's zoom in place of the browser's, which would scale the whole desk (hall-notes D14).
+      if (zoomable && (e.metaKey || e.ctrlKey) && !e.altKey) {
+        const next = zoomForKey(e.key, getPromptBookZoom())
+        if (next != null) {
+          e.preventDefault()
+          setPromptBookZoom(next)
+          return
+        }
       }
       // Ctrl with Alt is Windows' AltGr, which types `[` and `]` on many layouts, as Option does on a Mac's.
       if (e.metaKey || (e.ctrlKey && !e.altKey)) return
@@ -676,7 +688,7 @@ export function PromptBookViewerPage() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [stepMark])
+  }, [stepMark, zoomable])
 
   // The `?cue=` link's own scroll, consumed once per id as above.
   const consumedLinkRef = useRef<number | null>(null)

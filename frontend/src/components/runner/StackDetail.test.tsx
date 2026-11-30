@@ -62,6 +62,7 @@ vi.mock('./CueSheet', () => ({ CueSheet: () => <div data-testid="table" /> }))
 
 import { StackDetail } from './StackDetail'
 import { cuePaneOpenStore } from './CueEditorPane'
+import { resetWindowIdentity } from '@/lib/windowIdentity'
 
 /** A cue row of the stack, or — with `cueType: 'MARKER'` — a marker entry, its entry id `id + 100`. */
 function cue(id: number, over?: Partial<CueStackCueRow>): CueStackCueRow
@@ -360,5 +361,34 @@ describe('the Editor toggle (show-view-fixes plan D3)', () => {
     expect(sessionStorage.getItem('cueSheet.paneOpen')).toBe('false')
     fireEvent.click(toggle)
     expect(cuePaneOpenStore.getSnapshot()).toBe(true)
+  })
+
+  it('keeps a named window’s choice across a relaunch under that name (hall-notes D13)', () => {
+    /** A fresh tab launched from the tray: no session storage, no cached identity or store. */
+    const launch = (url: string) => {
+      sessionStorage.clear()
+      resetWindowIdentity()
+      cuePaneOpenStore.reset()
+      window.history.replaceState(null, '', url)
+    }
+    try {
+      launch('/?window=Screen%202')
+      const first = render(view({ view: 'list' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Editor' }))
+      first.unmount()
+
+      launch('/?window=Screen%202')
+      const again = render(view({ view: 'list' }))
+      expect(screen.getByRole('button', { name: 'Editor' }).getAttribute('aria-pressed')).toBe('false')
+      again.unmount()
+
+      // Another screen has its own.
+      launch('/?window=Screen%201')
+      render(view({ view: 'list' }))
+      expect(screen.getByRole('button', { name: 'Editor' }).getAttribute('aria-pressed')).toBe('true')
+    } finally {
+      localStorage.clear()
+      launch('/')
+    }
   })
 })
