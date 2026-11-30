@@ -218,7 +218,12 @@ class Show(
         layerResolver = layerResolver,
         parkManager = parkManager,
         headPlacements = rigPlacements,
-    )
+    ).also { engine ->
+        fixtures.registerListener(object : FixturesChangeListener {
+            override fun restingChannelsSeeded(keys: Set<CueAssignmentResolver.Key>) =
+                engine.cascade.publishCascadeForKeys(keys)
+        })
+    }
 
     /**
      * The programmer's ordered Look layers.

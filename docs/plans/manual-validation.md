@@ -15,6 +15,8 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 
 | Item | What it proves | Origin |
 |---|---|---|
+| [`FU-MANUAL-UVFLOOD-PROGRAM`](#fu-manual-uvflood-program) | an Equinox UV Power Flood with channel 3 at 0 stays under DMX (its master and rows answer) rather than running its auto program | [Hall notes](hall-notes-plan.md) S1, 2026-11-30 |
+| [`FU-MANUAL-UVFLOOD-ROWS`](#fu-manual-uvflood-rows) | each of the UV Power Flood's four rows dims smoothly over the whole of 0–255, rows 2–4 included, and the master alone lights the unit with the rows untouched | [Hall notes](hall-notes-plan.md) S1, 2026-11-30 |
 | [`FU-MANUAL-BEAMRING-SPEED`](#fu-manual-beamring-speed) | which end of the Show-Sound LEDBEAMRING's pan/tilt speed channel (ch 5) is fast, and whether any of its range is something else (tracking, blackout while moving), so the type can declare its speed band | [Moving-head FX](completed/moving-head-fx-plan.md) S8, 2026-11-29 |
 | [`FU-MANUAL-WHEEL-SPLITS`](#fu-manual-wheel-splits) | a MAC 250 and a Robe ColorSpot 575 on a Split Chase in wheel order show each split half and half, and the estimated levels land on the wheels' real splits | Wheel colour chases S2, 2026-11-24 |
 | [`FU-MANUAL-CLOUD-P3`](#fu-manual-cloud-p3) | Lighting7 Cloud's P3 exit: a desk switched off, and a controller unplugged, each mailed to the owner after its threshold; last night's backup restored onto a fresh install that comes back as the old one, its MCP URL and links working; each step's time recorded | Cloud P3 S4, 2026-11-16 |
@@ -1343,6 +1345,41 @@ Where a value is wrong, change it and its comment and drop the `Estimate:` marke
 colour band holds several colours, split `RingFx.COLOUR` into one option per colour.
 
 30 minutes.
+
+## `FU-MANUAL-UVFLOOD-PROGRAM`
+
+**What it proves**: *what the UV Power Flood does with channel 3 at 0*, the value it sits at whenever
+nothing holds its program.
+
+**Why it is here**: the manual (EQLED029) gives channel 3 as 0–125 Auto and 126–255 Sound active,
+with no band that leaves the unit under DMX, so `EquinoxUvPowerFloodFixture.Program` follows it
+(`AUTO(0)`). The Hall did not test it (hall-notes plan, design record).
+
+**Test**, on one unit patched as `equinox-uv-power-flood-8ch`, channel 3 at 0 and nothing else
+running: raise the master; then drive one row down to 0 and back. If the unit answers the master and
+the row, channel 3 at 0 is DMX control: rename `AUTO` to say so. If it runs a program of its own,
+find the level (if any) that stops it, add it as an option, and say where the program rests in the
+fixture's KDoc.
+
+10 minutes.
+
+---
+
+## `FU-MANUAL-UVFLOOD-ROWS`
+
+**What it proves**: *each row is a dimmer over 0–255*, and *the rows' rest at full is right*.
+
+**Why it is here**: the manual's value column for channels 6–8 reads 000–009, 010–099, 100–129, which
+belongs to another table; the type declares all four rows 0–255 (hall-notes plan §3). The rows rest
+at full (`DmxSlider.rest`), so the master alone lights the unit.
+
+**Test**, on one unit just patched, with nothing recorded on it: raise the master alone; all four rows
+light at full. Then take each row in turn from 255 to 0 slowly and watch for steps, dead bands or a
+level where it does anything but dim. Release a row from the programmer: it goes back to full.
+
+10 minutes.
+
+---
 
 ## `FU-MANUAL-BEAMRING-SPEED`
 
@@ -3624,7 +3661,8 @@ flashes, in project 15 — is steps 1 and 6.
    (every one drawn at 1–20 Hz on estimate): the Fusion 100 (10, 245 — and 0–9 dark), the Orbit-70
    (16, 131 — and 0–7 dark, 140–231 pulses, 240–247 random), the Wash-42 (135, 239), the Varytec
    (1, 255), the Kam Liteobar (1, 255), the China blinder (11, 255), the Shehds LED19 (1, 255), the
-   Fog Fury Jett (32, 95; its pulse at 96–159 and random at 160–255).
+   Fog Fury Jett (32, 95; its pulse at 96–159 and random at 160–255), the Equinox UV Power Flood (10,
+   255 — and 0–9 steady).
 4. **The heads with no manual to hand** — the Hex and the Whex (open below 10), the Scantastic (open at
    0 only), the Slender bar (open 0–7) and the LED Lightbar (open 0–1, its own random-strobe channel):
    check the bottom of each strobe band is where the view says it starts, and that the open band

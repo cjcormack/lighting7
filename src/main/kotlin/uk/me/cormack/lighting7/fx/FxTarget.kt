@@ -361,7 +361,8 @@ data class SliderTarget(
         return best?.let { FxOutput.Slider(it) } ?: below
     }
 
-    override fun baselineFallback(fixture: GroupableFixture): FxOutput = FxOutput.Slider(0u)
+    override fun baselineFallback(fixture: GroupableFixture): FxOutput =
+        FxOutput.Slider((getSlider(fixture) as? DmxSlider)?.rest ?: 0u)
 
     override fun currentValue(fixture: GroupableFixture): FxOutput? = getSlider(fixture)?.value?.let { FxOutput.Slider(it) }
 

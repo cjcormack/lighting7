@@ -14,14 +14,21 @@ import uk.me.cormack.lighting7.dmx.ParkSource
 import uk.me.cormack.lighting7.dmx.SilentArtNetTransport
 import uk.me.cormack.lighting7.dmx.Universe
 import uk.me.cormack.lighting7.fixture.DmxFixture
+import uk.me.cormack.lighting7.fixture.FixtureAttributeCatalogue
 import uk.me.cormack.lighting7.fixture.FixtureCommands
+import uk.me.cormack.lighting7.fixture.FixtureTarget
 import uk.me.cormack.lighting7.fixture.FixtureTriggers
 import uk.me.cormack.lighting7.fixture.FixtureTypeRegistry
 import uk.me.cormack.lighting7.fixture.GroupableFixture
+import uk.me.cormack.lighting7.fixture.dmx.DmxSlider
+import uk.me.cormack.lighting7.fixture.group.MultiElementFixture
+import uk.me.cormack.lighting7.fx.CueAssignmentResolver
 import uk.me.cormack.lighting7.models.*
 import uk.me.cormack.lighting7.sync.Overrides
 import uk.me.cormack.lighting7.venue.VenuePins
 import org.slf4j.LoggerFactory
+import kotlin.reflect.KClass
+import kotlin.reflect.KProperty1
 
 /**
  * Loads fixtures, controllers, and groups from DB records into the runtime Fixtures registry.
@@ -142,6 +149,7 @@ object DbFixtureLoader {
         // overwrite them.
         val priorValuesByUniverse: Map<Universe, Map<Int, UByte>> =
             seedValues + fixtures.controllers.associate { it.universe to it.currentValues.toMap() }
+        val priorRests = fixtures.fixtures.filterIsInstance<DmxFixture>().associate { it.key to (placementOf(it) to restLevelsOf(it)) }
 
         fixtures.register(removeUnused = true) {
             // 1. Create controllers
@@ -228,6 +236,68 @@ object DbFixtureLoader {
             if (dedicated.isEmpty()) continue
             fixtures.controllerOrNull(dmx.universe)?.restoreState(dedicated.associate { it.channelNo to it.idleLevel })
         }
+
+        seedRests(fixtures, priorRests)
+    }
+
+    /**
+     * Resting channels ([DmxSlider.rest]) are seeded into the buffer for a fixture new to the
+     * register, moved or retyped, then republished through the cascade by the show
+     * ([Fixtures.restingChannelsSeeded]) so anything composed over them wins. A fixture that left a
+     * place has its resting channels there put back to 0, unless a current fixture rests on them.
+     */
+    private fun seedRests(fixtures: Fixtures, priorRests: Map<String, Pair<Placement, Map<Int, UByte>>>) {
+        val current = fixtures.fixtures.filterIsInstance<DmxFixture>()
+        val currentRests = current.associate { it.key to restLevelsOf(it) }
+        val restingByUniverse = current.groupBy { it.universe }
+            .mapValues { (_, inUniverse) -> inUniverse.flatMapTo(HashSet()) { currentRests.getValue(it.key).keys } }
+        val placements = current.associate { it.key to placementOf(it) }
+
+        for ((key, prior) in priorRests) {
+            val (placement, rests) = prior
+            if (rests.isEmpty() || placements[key] == placement) continue
+            val resting = restingByUniverse[placement.universe].orEmpty()
+            val zeroed = rests.keys.filterNot { it in resting }.associateWith { 0u.toUByte() }
+            if (zeroed.isNotEmpty()) fixtures.controllerOrNull(placement.universe)?.restoreState(zeroed)
+        }
+
+        val seeded = HashSet<CueAssignmentResolver.Key>()
+        for (dmx in current) {
+            val rest = currentRests.getValue(dmx.key)
+            if (rest.isEmpty() || priorRests[dmx.key]?.first == placements[dmx.key]) continue
+            fixtures.controllerOrNull(dmx.universe)?.restoreState(rest)
+            restSliders(dmx).mapTo(seeded) { (owner, attribute, _) -> CueAssignmentResolver.Key.fixture(owner, attribute) }
+        }
+        fixtures.restingChannelsSeeded(seeded)
+    }
+
+    private data class Placement(val type: KClass<*>, val universe: Universe, val firstChannel: Int)
+
+    private fun placementOf(fixture: DmxFixture) = Placement(fixture::class, fixture.universe, fixture.firstChannel)
+
+    /** Every channel of [fixture] — or of one of its heads — whose [DmxSlider.rest] is not 0, at its rest. */
+    internal fun restLevelsOf(fixture: DmxFixture): Map<Int, UByte> =
+        restSliders(fixture).associate { (_, _, slider) -> slider.channelNo to slider.rest.coerceIn(slider.min, slider.max) }
+
+    /** [fixture]'s and its heads' resting sliders, each with its owner's target key and attribute name. */
+    private fun restSliders(fixture: DmxFixture): List<Triple<String, String, DmxSlider>> {
+        val out = ArrayList<Triple<String, String, DmxSlider>>()
+        fun add(owner: FixtureTarget) {
+            for (prop in FixtureAttributeCatalogue.of(owner::class).all) {
+                val value = try {
+                    @Suppress("UNCHECKED_CAST")
+                    (prop.classProperty as KProperty1<Any, *>).get(owner)
+                } catch (e: Exception) {
+                    logger.warn("Could not read {}.{} for its rest", owner.targetKey, prop.name, e)
+                    continue
+                }
+                val slider = value as? DmxSlider ?: continue
+                if (slider.rest != 0u.toUByte()) out += Triple(owner.targetKey, prop.name, slider)
+            }
+        }
+        add(fixture)
+        if (fixture is MultiElementFixture<*>) fixture.elements.forEach { add(it) }
+        return out
     }
 
     // Data classes for transporting DB data outside the transaction

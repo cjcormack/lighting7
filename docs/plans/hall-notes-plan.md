@@ -174,7 +174,7 @@ title*. Never merge a later session's PR before an earlier one.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | Equinox UV Power Flood | planned | | | |
+| 1 | Equinox UV Power Flood | in review | `claude/quirky-mccarthy-k37xhq` | | |
 | 2 | Remembered per window | planned | | | |
 | 3 | A cue in another stack | planned | | | |
 | 4 | The FX view on a phone | planned | | | |
@@ -206,6 +206,15 @@ Sessions 1 to 4 are independent of each other and of the rest. Session 6 needs 5
   `FU-MANUAL-S6-STROBE`.
 - **Checks:** `./gradlew compileTestKotlin`, then `./gradlew test --tests` for `fixture.*`,
   `routes.*` and `mcp.*`. No frontend change.
+- **Corrections (session 1).** No multi-element fixture had a resting mechanism (the China blinder's
+  cells are whites, the Slender bar's heads have no dimmer), so the session added the smallest one:
+  `DmxSlider.rest`, read by `SliderTarget.baselineFallback` (the Tier 5 baseline a release, a Clear or
+  an FX reset falls to). `DbFixtureLoader` seeds it into the buffer for a fixture new to the
+  register, moved or retyped, and the show then republishes those keys through the cascade
+  (`FixturesChangeListener.restingChannelsSeeded`), since no in-place reload's caller republishes; a
+  fixture that left a place has its resting channels there put back to 0. The 60° field is the manual's, not an estimate; the strobe bands are.
+  `--tests` filters need `./gradlew :test`: the root `test` also runs `:launcher:test`, which fails
+  on a filter that matches none of its tests.
 
 ### Session 2 — Remembered per window
 

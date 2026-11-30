@@ -17,6 +17,9 @@ import uk.me.cormack.lighting7.fixture.attribute.Slider
  * @param channelNo The channel number within the universe
  * @param min Minimum allowed value (clamped on set)
  * @param max Maximum allowed value (clamped on set)
+ * @param rest What the channel sits at when nothing holds it: its Tier 5 baseline, and what a newly
+ *             patched fixture's buffer starts at. 0 on almost every channel; a UV Power Flood's rows
+ *             rest at full so its master alone lights it.
  */
 open class DmxSlider(
     val transaction: ControllerTransaction?,
@@ -24,6 +27,7 @@ open class DmxSlider(
     val channelNo: Int,
     val min: UByte = 0u,
     val max: UByte = 255u,
+    val rest: UByte = 0u,
 ) : Slider {
 
     private val nonNullTransaction: ControllerTransaction
