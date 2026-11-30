@@ -526,9 +526,15 @@ internal fun aimPlacements(state: State, project: DaoProject, keys: Collection<S
     return readAimPlacements(state.database, project, DaoFixturePatches.key inList keys)
 }
 
-/** The placements of [project]'s patches [where] selects, every patch when it is null. */
-internal fun readAimPlacements(database: Database, project: DaoProject, where: Op<Boolean>? = null): Map<String, AimPlacement> =
+/**
+ * The placements of [project]'s patches [where] selects, every patch when it is null. [observed]
+ * runs once the transaction holds its connection.
+ */
+internal fun readAimPlacements(database: Database, project: DaoProject, where: Op<Boolean>? = null, observed: () -> Unit = {}): Map<String, AimPlacement> =
     transaction(database) {
+        // Exposed takes the pooled connection at the first statement; hold it before [observed].
+        check(!connection.isClosed)
+        observed()
         val rig = RigScope.of(project)
         val poses = rig.riggings().associate { r ->
             r.id.value to RiggingPose(r.positionX, r.positionY, r.positionZ, r.yawDeg, r.pitchDeg, r.rollDeg)
