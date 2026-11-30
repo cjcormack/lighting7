@@ -65,14 +65,18 @@ class McpFxHeadAimTest : RouteIntegrationTest() {
         place("spot-truss", 1.5, 0.0, -0.2, riggingName = "LX1")
         LocateTestSupport.reloadFixtures(state, projectId)
         state.show.fixtures.patchListChanged()
-        awaitPlaced("spot-fine") { it != null }
+        awaitPlaced("spot-fine") { it?.world != null }
+        awaitPlaced("spot-truss") { it?.world != null }
     }
 
-    /** Waits for the show's placements to be read again: the refresh runs on its own worker. */
+    /**
+     * Waits until the show's placement for [key] meets [done]. Placements are read on their own worker,
+     * and a read queued by an earlier reload can land after a later change.
+     */
     private fun awaitPlaced(key: String, done: (uk.me.cormack.lighting7.show.AimPlacement?) -> Boolean) {
         val deadline = System.currentTimeMillis() + 10_000
         while (!done(state.show.rigPlacements.placementOf(key))) {
-            check(System.currentTimeMillis() < deadline) { "placements never read for $key" }
+            check(System.currentTimeMillis() < deadline) { "placement for $key never met the condition" }
             Thread.sleep(10)
         }
     }

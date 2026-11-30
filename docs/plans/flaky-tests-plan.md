@@ -55,7 +55,6 @@ The plan's own rules:
 | `TelemetryTest` "GET answers a signed-out caller on the public listener too", `kotlinx.coroutines.test.UncaughtExceptionsBeforeTest` at `TelemetryTest.kt:186` | CI run 46269417081 on #482 (c54970e, 2026-11-29), 1 of 5451 tests; the whole `:test` passed 5425 of 5425 locally on the same commit. | Not traced. As `BrowserTunnelTest`'s row: an exception an earlier test in the same fork leaked into `runTest`'s handler, so the culprit is that earlier test. #482 changes programmer undo steps and the ⌘Z handler, nothing in telemetry or the public listener. Seen again in CI run 46505713531 on #490 (93e5e93, 2026-11-30), attempt 2, 1 of 5478 tests; it passed in attempt 1 on the same commit. #490 changes only frontend files and docs. | |
 | `McpRenderViewTest` "an oversize or non-PNG upload is refused, and ends the render with the reason", `kotlinx.coroutines.test.UncaughtExceptionsBeforeTest` at `McpRenderViewTest.kt:396` | CI run 46510442285 on main (9e5c636, 2026-11-30, the merge of #490), 1 of 5478 tests; the whole `:test` passed locally on the same commit. | Not traced. As `BrowserTunnelTest`'s row: an exception an earlier test in the same fork leaked into `runTest`'s handler. The five rows of this kind name four different victims, so they are most likely one culprit. `tasks.test` now prints each leaked exception's stack trace into the log above the failure (`Leaked into …`), so the next CI occurrence names it without the report artifact. | |
 | `RemoteSessionsTest` "a revoke naming the account closes its socket", `AssertionError` at `Assert.java:89` (the failing assertion's line was not reported) | CI run 46505713531 on #490 (93e5e93, 2026-11-30), attempt 1, 1 of 5478 tests; it passed in attempt 2 on the same commit. | Not traced. Read rather than reproduced: `closedOn` asserts the 4401 close, the session gone, and the pre-revoke token refused with `TOKEN_REVOKED`; the comment on `stillInDate` says a revoke is stamped to the second, so a token minted in the revoke's own second is a candidate. #490 changes only frontend files and docs. | |
-| `McpFxHeadAimTest` "a re-hang reaches a running FX's aim", `AssertionError` at `McpFxHeadAimTest.kt:127` | CI run 46505713531 on #490 (93e5e93, 2026-11-30), attempt 1, 1 of 5478 tests; it passed in attempt 2 on the same commit. | Not traced. Read rather than reproduced: line 127 is the first `assertNotNull(head.aimAt(…))`, before the re-hang, so `aimAt` answered null: the head's placement had not been read yet. The test awaits placements (`awaitPlaced`) only after the re-hang, not after `seed()`. #490 changes only frontend files and docs. | |
 | `CueStackManagerTest` "a stop 40 percent into a fade-in falls from where it stood, never from full" (the failing assertion was not recorded) | Seen locally on `claude/upbeat-shannon-xit68y` (moving-head FX session 7, uncommitted on 5449f94, 2026-11-29, Linux cloud container), 1 of 1 runs of the `mcp`, `routes`, `fx` and `ai` packages together; passed alone, and in a forced re-run of the four packages on the same tree. | Not traced. Read rather than reproduced: the case times a 1 s fade-in with real `pause(400)`/`pause(200)` waits and asserts the incoming weight inside 0.2..0.7 and then falling, so a scheduler stall under load can put the weight outside the band or leave the release unstarted at the next read. Nothing in that session touched cue stacks. | |
 
 ## 4. Fixed
@@ -64,6 +63,7 @@ The plan's own rules:
 
 | Test | Fixed in | What it was |
 |---|---|---|
+| `McpFxHeadAimTest` "a re-hang reaches a running FX's aim", `AssertionError` at `McpFxHeadAimTest.kt:127` | session 7 | Seen on #490's CI run 46505713531 (93e5e93, 2026-11-30), attempt 1, 1 of 5478 tests; it passed in attempt 2 on the same commit. Traced, a test timing fault (D3): every reload in `seed()` queues a read of the show's placements on the `rig-placements` worker, and one can run before either head is hung, storing a placement for `spot-fine` with no `world`. `seed()` waited only for a placement to exist, so it took that one and the case aimed before the read after the hang had landed, and `aimAt` answered null. On the rig an FX aims from the new placements a read later, which is what the worker is for. With a 300 ms sleep injected between the worker's read and its store, the class's other case failed 3 of 3 runs at the same assertion. `seed()` now waits until both heads' placements have a `world` |
 | `WindowsSocketTest` "viewOptions is rebroadcast as-is and an announced options map comes back on state", `TestTimedOutException` at `RouteIntegrationTest`'s 60 s rule | session 6 | Seen on #347's CI run 41968017539 (fbff1a4, 2026-11-05), 1 of 4408 tests; 3 of 3 runs of the class alone passed. Traced, a code race (D3): `SocketScope.subscribe` only scheduled its collector, so screen 2 could send `windows.viewOptions` straight after its snapshot, before its collector of the replay-0 command broadcast had subscribed, and wait for its own echo until the 60 s rule. A 500 ms delay on that collector's start timed the case out at the rule, with two other command cases in the class. `subscribe` now starts its collector undispatched, so it has subscribed before it returns. `SocketScopeSubscribeTest` holds the scope's dispatcher, so only an undispatched start can subscribe before `subscribe` returns, and failed 5 of 5 runs on main |
 | `useEditCuePreview.test.tsx` (frontend) "asks again once a slow preview settles, when an edit lands while it is in flight" | 77097f0 | Seen locally in `npm run check:quick` beside a Gradle test run (2026-10-31, on or near main's ade1846; the commit was not recorded), 1 of 1; 8 of 8 alone on the same tree. Traced, a test timing fault (D3): the preview answered on a 400 ms real timer, and the second edit's 300 ms debounce had to fire inside it, so the case held only while the gap between the second request going out and the test's next `listChanged` stayed under about 100 ms. Under load the edit landed late, its timer fired after the request had settled, and the third request went out before the case's "still 2" assertion. Pinned to one core beside six busy loops, the old case failed 1 of 10 runs with `expected [ …(3) ] to have a length of 2 but got 3`. The case now runs `setTimeout` on the fake clock and holds each preview answer until it releases it, so the timer always fires while the request is pending; with the hook's wait-for-the-request path removed it fails every run. Under the same load the file passed 20 of 20 runs |
 | `RigSafetyRoutesTest` "output during the cool-down drops it, and making safe again keeps each lamp's cool time", at its assertion "each lamp still says when its mains can be cut" | session 5 | Seen locally running the `routes` package with six others on `claude/fx-settings-s2` before its first commit (2026-10-26, Linux cloud container), 1 of 1 package runs; 14 of 14 alone. Traced, a code race (D3): `CommandOutput` completed a hold's `done` before its end hook told the restrike ledger, so a *Make rig safe* run could finish, and the test move its clock 240 s on, before the ledger stamped a lamp's off time from that clock. The hook now runs first. "a run is not finished until the restrike ledger holds its lamps" forces the gap: it failed 5 of 5 runs on main |
@@ -101,6 +101,7 @@ A session's PR is titled *Flaky tests: session N — title*.
 | 4 | Timeouts under load | merged | `claude/flaky-tests-s4` | [#303](https://github.com/cjcormack/lighting7/pull/303) | f932c5d |
 | 5 | The ledger after the clock moves | merged | `claude/flaky-tests-s5` | [#308](https://github.com/cjcormack/lighting7/pull/308) | 5ff756b |
 | 6 | A socket's own broadcast | merged | `claude/elegant-bell-n17686` | [#378](https://github.com/cjcormack/lighting7/pull/378) | 17255d0 |
+| 7 | A placement read before the hang | in review | `claude/ecstatic-johnson-ddpl90` | | |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
@@ -348,6 +349,37 @@ Rows: the `WindowsSocketTest` viewOptions row.
   (4626 tests).
 - **D5.** The class and the forcing test, 20 times under an 8-process CPU soak (load 6 to 14):
   20 of 20 passed. The old code was not run under the soak; the forcing test stands in for it.
+
+### Session 7 — A placement read before the hang
+
+Rows: the `McpFxHeadAimTest` re-hang row.
+
+- **What is there (read, not reproduced).** Line 127 is the first `assertNotNull(head.aimAt(…))`,
+  before the re-hang. `FxHead.aimAt` answers null when `HeadAimer` finds no rig, no placement, or a
+  placement with no `world`. `RigPlacements` reads every placement again on its `rig-placements`
+  worker whenever the register changes, and `seed()` reloads the register four times:
+  after each `seedFixture`, after `seedGroup` and after the hang. A read queued by an early reload
+  can run before `place()` commits and store a placement for `spot-fine` with `world = null`.
+  `seed()`'s `awaitPlaced("spot-fine") { it != null }` accepts that placement, so it hardly waits,
+  and the case aims before the read after the hang has landed. The same holds for the other case;
+  which of the two loses depends on when the early read runs.
+- **Reproduce (D2).** Inject a sleep between the worker's read and its store, so that a read taken
+  before the hang is stored late. If the trace is right, a case fails at `aimAt`.
+- **Code or test (D3).** On the rig the worker lags a patch change by one read, and an FX tick a
+  moment later aims from the new placements, so the code does what it says. The test is wrong to
+  accept a placement read before the hang: fix `seed()`'s wait.
+- **Tests.** The class and the `mcp` package locally; the full suite is CI's.
+- **Recipe for D5.** The class 20 times under an 8-process CPU soak.
+- **Result (2026-11-30, Linux cloud container, 4 cores).** The trace held, and the fault is the
+  test's. With a 300 ms sleep injected between the worker's read and its store, "aimAt lands the
+  bytes aim_fixtures writes" failed 3 of 3 runs at `assertNotNull(…, "spot-fine")`; the re-hang
+  case passed under that delay, so which case loses depends on when the early read runs. `seed()`
+  now waits until both heads' placements have a `world`. One run straight after the edit, with the
+  sleep still in, failed the same way; it was not explained, and no second race was found (a stale
+  build is the likeliest reading).
+- **D5.** With the sleep in, the class 20 consecutive times under an 8-process CPU soak (load 4.6
+  to 10.5): 20 of 20 passed. With the sleep removed, the class 20 times under the same soak (load 9
+  to 11.5): 20 of 20 passed.
 
 ## 6. Adding a session
 
