@@ -422,6 +422,7 @@ The frontend's production dependencies and everything they pull in, from
 | `meshline` | MIT |
 | `meshoptimizer` | MIT |
 | `nanoid` | MIT |
+| `napi-windows-process-start-time` | MIT |
 | `object-assign` | MIT |
 | `path-key` | MIT |
 | `pdfjs-dist` | Apache-2.0 |
