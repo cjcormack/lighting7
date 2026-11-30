@@ -208,7 +208,7 @@ class Show(
     val rigHold = RigHold(OutputHold()) { projectId -> state.venueHold.judge(projectId, this) }
 
     /** Where every patch hangs, held in memory for an FX that aims ([FxHead.aimAt]). */
-    val rigPlacements = RigPlacements { readAimPlacements(state.database, project) }
+    val rigPlacements = RigPlacements { observed -> readAimPlacements(state.database, project, observed = observed) }
         .also { fixtures.registerListener(it.listener) }
 
     val fxEngine = FxEngine(
