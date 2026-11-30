@@ -4,7 +4,7 @@ import { useCallback } from 'react'
 import { useDispatch } from 'react-redux'
 import { toast } from 'sonner'
 import type { CueTarget } from '@/api/cuesApi'
-import type { FxDirection, UpdateFxRequest } from '@/api/fxApi'
+import type { FxDirection, HeldBackHead, UpdateFxRequest } from '@/api/fxApi'
 import type { AttributeFamily } from '@/lib/attributeFamily'
 import { restApi } from './restApi'
 import { lightingApi } from '../api/lightingApi'
@@ -44,6 +44,14 @@ lightingApi.fx.subscribeToErrors(toastFxError)
  */
 export function moveLocalFx(fxId: number, above: number | null): boolean {
   return lightingApi.fx.moveFx(fxId, above)
+}
+
+/**
+ * *Bring to front* (`programmer.fxToFront`, hall-notes D5): the programmer FX takes back the heads a
+ * value written before now held it back on. Answered like [moveLocalFx].
+ */
+export function bringFxToFront(fxId: number): boolean {
+  return lightingApi.fx.fxToFront(fxId)
 }
 
 // …and `fxDefinitionListChanged` for the effect *library* — the vocabulary an effect is chosen
@@ -433,6 +441,13 @@ export interface ActiveFx {
   includedLookId?: number | null
   /** An included Look effect changed since Include: what Update would write back. */
   editedSinceInclude?: boolean
+  /**
+   * Where a programmer value written after this programmer FX holds it back (hall-notes D5): each
+   * head with the attribute the FX lands on there (a wheel head's may differ from `attribute`), the
+   * desk's own answer from its last pass, drawn and never worked out here. Absent or empty when it
+   * paints everywhere, while paused, and always below the programmer band.
+   */
+  heldBackHeads?: HeldBackHead[]
 }
 
 // === RTK Query Endpoints ===

@@ -386,6 +386,9 @@ internal const val CODE_FX_SPLIT_NOT_LOCAL = "FX_SPLIT_NOT_LOCAL"
 /** `programmer.moveFx` named an FX that is not Local, as the moved FX or as `above` (FX editor plan §3.5). */
 internal const val CODE_FX_MOVE_NOT_LOCAL = "FX_MOVE_NOT_LOCAL"
 
+/** `programmer.fxToFront` named an FX below the programmer band, which no programmer value dates against (hall-notes D5). */
+internal const val CODE_FX_NOT_PROGRAMMER = "FX_NOT_PROGRAMMER"
+
 /** What [applyFxUpdate] did. */
 internal sealed interface FxUpdateOutcome {
     data class Updated(val instance: FxInstance) : FxUpdateOutcome

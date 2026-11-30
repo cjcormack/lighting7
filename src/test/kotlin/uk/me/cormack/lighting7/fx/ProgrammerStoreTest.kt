@@ -383,8 +383,8 @@ class ProgrammerStoreTest {
         val store = ProgrammerStore()
         store.putLayerSlots(
             listOf(
-                ProgrammerStore.LayerSlotWrite("hex-1", "dimmer", slider(200), layerIndex = 0),
-                ProgrammerStore.LayerSlotWrite("hex-1", "white", slider(50), layerIndex = 3),
+                ProgrammerStore.LayerSlotWrite("hex-1", "dimmer", slider(200), layerIndex = 0, pressSeq = 0L),
+                ProgrammerStore.LayerSlotWrite("hex-1", "white", slider(50), layerIndex = 3, pressSeq = 0L),
             ),
         )
 
@@ -399,7 +399,7 @@ class ProgrammerStoreTest {
         // tail, so an operator's own write outranks it and the layer must stop claiming the key.
         val store = ProgrammerStore()
         store.putLayerSlots(
-            listOf(ProgrammerStore.LayerSlotWrite("hex-1", "dimmer", slider(200), layerIndex = 0)),
+            listOf(ProgrammerStore.LayerSlotWrite("hex-1", "dimmer", slider(200), layerIndex = 0, pressSeq = 0L)),
         )
         assertTrue(CueAssignmentResolver.Key.fixture("hex-1", "dimmer") in store.layerWinnerRankByKey())
 

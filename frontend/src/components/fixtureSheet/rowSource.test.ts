@@ -112,6 +112,23 @@ describe('rowSourceOf — the held-back dot', () => {
     expect(source({ provenance: prov({ source: 'FX', fxId: 9 }) }, { effects: [cuePulse] }).heldBack).toBe(false)
   })
 
+  it('marks a programmer effect where the desk held it back, on the attribute it landed on there', () => {
+    const chase = makeActiveFx({
+      id: 11, targetKey: 'spot-3', attribute: 'rgbColour', programmerOwned: true,
+      heldBackHeads: [{ head: 'spot-3', attribute: 'colourWheel' }],
+    })
+    const wheel = (effects: typeof chase[]) => rowSourceOf({
+      headKey: 'spot-3',
+      states: [{ key: 'colourWheel', state: { entry: entry({ attribute: 'colourWheel' }), provenance: prov({ attribute: 'colourWheel' }) } }],
+      effects,
+      blind: false,
+      cueLabel: () => undefined,
+      fxDetail: () => '',
+    })
+    expect(wheel([chase]).heldBack).toBe(true)
+    expect(source({ entry: entry(), provenance: prov({}) }, { effects: [chase] }).heldBack, 'not on the dimmer row').toBe(false)
+  })
+
   it('says the value is staged while blind', () => {
     expect(source({ entry: entry() }, { blind: true }).staged).toBe(true)
   })

@@ -264,7 +264,7 @@ class BuskStackOverShowTest : RouteIntegrationTest() {
         assertEquals(1.0, engine.underReplacing(1.0, programmer, "hex-1"), "the programmer's is not")
         assertEquals(
             KeyStackLayer.HeldBackReason.REPLACED,
-            FxSuppression.heldBackReason(emptyMap(), false, "hex-1", "dimmer", manual, { _, _, _ -> false },
+            FxSuppression.heldBackReason(emptyMap(), false, "hex-1", "dimmer", manual, { _, _, _ -> false }, ProgrammerTopSeq.NONE,
                 engine.layerResolver.replacedWeight(engine.layerResolver.current, "hex-1", "dimmer", manual.priority, manual.cueId)),
         )
 

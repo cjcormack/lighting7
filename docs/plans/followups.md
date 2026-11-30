@@ -65,7 +65,6 @@ is nothing to pick up, and the reasoning is there so the idea isn't re-litigated
 | [`FU-PROG-STALE-SOURCE-NAME`](#fu-prog-stale-source-name) | Trigger | Prog | a renamed Look or palette shows its old name on a live programmer layer |
 | [`FU-PROG-STAGED-CLEAR`](#fu-prog-staged-clear) | Trigger | Prog | the simple Clear bites |
 | [`FU-PROG-HIGHLIGHT-PERSONALITY`](#fu-prog-highlight-personality) | Trigger | Prog | a rig big enough to lose a head in |
-| [`FU-PROG-FX-HELDBACK-COUNT`](#fu-prog-fx-heldback-count) | Trigger | Prog | an operator misses a held-back FX the grid's dot and the strike-through both show |
 | [`FU-BLIND-FX-DRAWN`](#fu-blind-fx-drawn) | Trigger | Stage | an operator previews a Blind busk or Blind edit with an FX on the Stage view and expects to see it move |
 | [`FU-PROG-LAYER-ROW-STACK`](#fu-prog-layer-row-stack) | Trigger | Prog | an operator asks what sits under a focused Look layer's own row |
 | [`FU-API-FORCE-FIELDS`](#fu-api-force-fields) | Ready | Prog | — |
@@ -1283,27 +1282,6 @@ already per-attribute and per-target, so it widens rather than changes shape. Lo
 cheaper half and needs no personality data — invert the target set and scale.
 
 **Trigger**: an operator can't pick their highlighted head out of a wash, or asks for lowlight.
-
----
-
-### `FU-PROG-FX-HELDBACK-COUNT`
-
-**No held-back *count* on the programmer's FX tab** · Trigger · fixture-fx-sheets plan §8,
-recorded at session 6, 2026-10-08
-
-A held-back FX is marked per FX or per cell: the fixture sheet's amber dot on a row, and the
-Values grid's FX lens chip struck through with the reason (`lib/heldBack.ts` — the desk's
-`FxSuppression` rule copied clause for clause). Row B's FX tab counts running FX and draws
-no **count** of held-back ones — "2 FX held back" — so a held-back FX is only seen once the
-operator is looking at the row or the cell that carries it. The plan judged the marks enough and
-left the count out.
-
-If it fires, the count is a sum the client can already make: `isHeldBack` over the active-FX
-list against `programmerHolds`, which the tab's count already subscribes to, no new frame. Keep it a read-out —
-a tap on it should open the stack (`LayerStack`) for one of the keys, never clear anything.
-
-**Trigger**: an operator, on the rig, misses that an FX is held back while the dot and the
-strike-through are both on screen.
 
 ---
 
@@ -3411,6 +3389,9 @@ file's git history; durable mechanism notes belong in `docs/*-engineering.md`.
 
 ### 2026-11
 
+- `FU-PROG-FX-HELDBACK-COUNT` — a programmer FX carries `heldBackHeads`, the heads a later value held it
+  back on in the engine's last pass; the FX card reads *held back on N heads by a later value* and the FX
+  table *held back · N* with a count in its footer, each with *Bring to front* (hall-notes plan session 5).
 - `FU-HAND-PLACE-SHAPE` — `appendBuskPad` takes `(kind, recordId)`; the route derives the kind after `bankIn`,
   and MCP's `set_busk_pads` is its third caller (moving-head-fx plan session 7).
 - `FU-TIMELINE-VALUES` — rig columns answer it per fixture and group: a column per target, each cue's

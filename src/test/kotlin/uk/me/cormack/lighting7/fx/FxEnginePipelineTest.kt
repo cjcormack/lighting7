@@ -196,23 +196,30 @@ class FxEnginePipelineTest {
     }
 
     @Test
-    fun `a programmer-band effect is exempt from suppression and composes over the value`() {
+    fun `a programmer-band effect started after the value composes over it, and an Override one gives way to a later value`() {
         val rig = newRig(firstChannel = 1)
         rig.programmerStore.put(ProgrammerOwner.WEB, "hex-a", "dimmer", CueAssignmentResolver.AttributeValue.Slider(180u))
 
-        // Same effect, but in the reserved programmer priority band — Session 2's
-        // programmer-owned busking FX. It modulates on top of the programmer value.
-        val effect = makeStaticDimmer(
+        // The value first, then the same effect in the programmer band: an Add one rides on the value.
+        val additive = makeStaticDimmer(
             value = 30u, blendMode = BlendMode.ADDITIVE, priority = FxEngine.PROGRAMMER_FX_PRIORITY_BASE,
         )
-        rig.engine.addFx(effect)
-
+        val additiveId = rig.engine.addFx(additive)
         rig.engine.processBeatTick(tick(0))
+        assertEquals(210u.toUByte(), rig.controller.currentValues[1], "180 + 30 = 210")
+        rig.engine.removeFx(additiveId)
 
-        assertEquals(
-            210u.toUByte(), rig.controller.currentValues[1],
-            "band effects compose over the programmer value: 180 + 30 = 210",
+        // An Override one started after the value takes it, until a value is written after it.
+        rig.engine.addFx(makeStaticDimmer(value = 30u, blendMode = BlendMode.OVERRIDE, priority = FxEngine.PROGRAMMER_FX_PRIORITY_BASE))
+        rig.engine.processBeatTick(tick(1))
+        assertEquals(30u.toUByte(), rig.controller.currentValues[1], "the FX is the later of the two")
+
+        rig.engine.programmer.writeAttribute(
+            ProgrammerOwner.WEB, rig.fixtures.fixture<HexFixture>("hex-a"), "dimmer",
+            CueAssignmentResolver.AttributeValue.Slider(120u),
         )
+        rig.engine.processBeatTick(tick(2))
+        assertEquals(120u.toUByte(), rig.controller.currentValues[1], "the value written after it holds it back")
     }
 
     @Test

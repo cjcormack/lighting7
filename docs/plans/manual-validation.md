@@ -15,6 +15,7 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 
 | Item | What it proves | Origin |
 |---|---|---|
+| [`FU-MANUAL-FX-LATEST`](#fu-manual-fx-latest) | on the rig, one head through the page's four presses — Blue, Rainbow, Red, Rainbow brought to front — shows Blue, Rainbow, Red, Rainbow, the card saying *held back* in between | [Hall notes](hall-notes-plan.md) S5, 2026-11-30 |
 | [`FU-MANUAL-UVFLOOD-PROGRAM`](#fu-manual-uvflood-program) | an Equinox UV Power Flood with channel 3 at 0 stays under DMX (its master and rows answer) rather than running its auto program | [Hall notes](hall-notes-plan.md) S1, 2026-11-30 |
 | [`FU-MANUAL-UVFLOOD-ROWS`](#fu-manual-uvflood-rows) | each of the UV Power Flood's four rows dims smoothly over the whole of 0–255, rows 2–4 included, and the master alone lights the unit with the rows untouched | [Hall notes](hall-notes-plan.md) S1, 2026-11-30 |
 | [`FU-MANUAL-BEAMRING-SPEED`](#fu-manual-beamring-speed) | which end of the Show-Sound LEDBEAMRING's pan/tilt speed channel (ch 5) is fast, and whether any of its range is something else (tracking, blackout while moving), so the type can declare its speed band | [Moving-head FX](completed/moving-head-fx-plan.md) S8, 2026-11-29 |
@@ -1345,6 +1346,27 @@ Where a value is wrong, change it and its comment and drop the `Estimate:` marke
 colour band holds several colours, split `RingFx.COLOUR` into one option per colour.
 
 30 minutes.
+
+## `FU-MANUAL-FX-LATEST`
+
+**What it proves**: *a programmer value and a programmer Replace FX on one head go by whichever was set
+later*, and the FX says where it is held back (hall-notes D1–D5).
+
+**Why it is here**: `ProgrammerFxLatestTest` drives the four presses to the DMX value on synthetic ticks;
+this is the same on a real head, through the programmer's own doors, with the FX view watched.
+
+**Test**, on one colour head with nothing recorded on it:
+
+1. Set Blue on it in the programmer. It is blue.
+2. Start a Rainbow (Colour Cycle, Replace) on it. It runs the rainbow.
+3. Set Red on it. It is red; the Rainbow's card reads *held back on 1 head by a later value*, and the FX
+   table marks it *held back · 1*.
+4. *Bring to front* on the card. The rainbow runs again and the mark goes.
+5. Start a Pulse (Within) on its dimmer, then set its dimmer: the Pulse goes on riding on the new level.
+
+10 minutes.
+
+---
 
 ## `FU-MANUAL-UVFLOOD-PROGRAM`
 

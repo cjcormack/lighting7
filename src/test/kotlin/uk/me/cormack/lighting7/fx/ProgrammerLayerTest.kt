@@ -362,7 +362,7 @@ class ProgrammerLayerTest {
         val rig = newRig()
         rig.programmerStore.mutateLayers { listOf(warmLayer(layerId = 9, sortOrder = 0)) to Unit }
         rig.programmerStore.putLayerSlots(
-            listOf(ProgrammerStore.LayerSlotWrite("hex-a", "dimmer", CueAssignmentResolver.AttributeValue.Slider(200u), layerIndex = 0)),
+            listOf(ProgrammerStore.LayerSlotWrite("hex-a", "dimmer", CueAssignmentResolver.AttributeValue.Slider(200u), layerIndex = 0, pressSeq = 0L)),
         )
 
         val entry = rig.engine.provenance.compute().first { it.attribute == "dimmer" }
@@ -380,7 +380,7 @@ class ProgrammerLayerTest {
         val rig = newRig()
         rig.programmerStore.mutateLayers { listOf(warmLayer(layerId = 9, sortOrder = 0)) to Unit }
         rig.programmerStore.putLayerSlots(
-            listOf(ProgrammerStore.LayerSlotWrite("hex-a", "dimmer", CueAssignmentResolver.AttributeValue.Slider(200u), layerIndex = 0)),
+            listOf(ProgrammerStore.LayerSlotWrite("hex-a", "dimmer", CueAssignmentResolver.AttributeValue.Slider(200u), layerIndex = 0, pressSeq = 0L)),
         )
         rig.engine.programmer.writeAttribute(
             ProgrammerOwner.WEB, rig.hex(), "dimmer", CueAssignmentResolver.AttributeValue.Slider(10u),

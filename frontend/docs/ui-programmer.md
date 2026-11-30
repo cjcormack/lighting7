@@ -1521,7 +1521,13 @@ popover and row C's Fan — and `AppliedTables.test.tsx` pins what the tables ca
   and over a palette; asking *Replace · Stack* as row C's **FX** does, which is the same gesture
   from the Values tab — §"Applying to a selection"), in its own component so only the button hears
   the selection; under the
-  selection bar the rule row ***Values above beat FX below*** (`applied/FxBelowRule.tsx`).
+  selection bar the rule row ***Later of value and FX wins*** (`applied/FxBelowRule.tsx`, hall-notes
+  D2–D4: a programmer value and a programmer Replace FX on one attribute, whichever was set later; Add,
+  Within, Max and Min ride on the value). A programmer FX a later value holds back is marked
+  ***held back · N*** in its name cell from the desk's `heldBackHeads` (`fx/LaterValueMark.tsx`),
+  never worked out here, with ***Bring to front*** (`programmer.fxToFront`) in the row menu and on
+  the bar, and the footer counts them. The FX editor's card says the same as a line,
+  *held back on 3 heads by a later value*, with the verb beside it.
   **Its selection is published** for the Values grid's rings (below).
 - **Stack** (`applied/StackTable.tsx`, D5): *Your values* pinned on top — its value count, its Local
   FX, *Make layer* in its Note — then every layer top first (`stackLayers`), Looks and palettes

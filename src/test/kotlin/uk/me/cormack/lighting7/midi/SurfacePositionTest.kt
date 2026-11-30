@@ -3,6 +3,7 @@ package uk.me.cormack.lighting7.midi
 import org.junit.Test
 import uk.me.cormack.lighting7.fx.CueAssignmentResolver
 import uk.me.cormack.lighting7.fx.FxSuppression
+import uk.me.cormack.lighting7.fx.ProgrammerTopSeq
 import uk.me.cormack.lighting7.fx.KeyStackLayer
 import uk.me.cormack.lighting7.testsupport.FxTestSupport
 import uk.me.cormack.lighting7.testsupport.LocateTestSupport
@@ -38,7 +39,7 @@ class SurfacePositionTest : RouteIntegrationTest() {
         assertEquals(circle.id, effect.effect?.id)
         assertTrue(effect.heldBack, "the Circle is running and held back")
         assertEquals(KeyStackLayer.HeldBackReason.PROGRAMMER, effect.heldBackReason)
-        assertTrue(FxSuppression.isSuppressed(engine.programmerSuppression(), "mac-1", "position", circle, engine.cueLayer::isLayerStomped))
+        assertTrue(FxSuppression.isSuppressed(engine.programmerSuppression(), "mac-1", "position", circle, engine.cueLayer::isLayerStomped, ProgrammerTopSeq(engine::programmerTopSeq)))
     }
 
     @Test

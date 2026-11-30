@@ -21,7 +21,7 @@ Tier 4  Cue attribute assignments      deterministic per-cue state, per-category
 Tier 5  Baseline / defaults            usually 0
 ```
 
-Intuition: parking (Tier 1) sits on top for safety. The programmer (Tier 2) is the operator's hands — whatever was touched manually wins, console-style. FX (Tier 3) modulate over the playback state, except where the programmer holds an attribute. Playbacks (Tier 4) assert state. Defaults (Tier 5) fall through.
+Intuition: parking (Tier 1) sits on top for safety. The programmer (Tier 2) is the operator's hands — whatever was touched manually wins, console-style. FX (Tier 3) modulate over the playback state, except where the programmer holds an attribute. The programmer's own FX meet its values by date: on a key, the later of the top value and a Replace FX takes it, and an Add, Within, Max or Min FX rides on the value (§"FX suppression"). Playbacks (Tier 4) assert state. Defaults (Tier 5) fall through.
 
 **Scenery sits beside the tiers, not in them** (stage-view plan session 8): a tab drawn, a
 flown piece trimmed or a piece shown is resolved separately, never as a channel — see §"Scenery" below.
@@ -104,7 +104,14 @@ Across granularities, **recency arbitrates**: an attribute entry and a sideband 
 
 An attribute with an active programmer entry (blind off) suppresses **every** FX on it — cue-owned and manual alike. The tick's reset pass paints the programmer value; the FX's apply is skipped for that (fixture, attribute) only, so a group FX keeps painting its other members. Clearing the entry lets the FX resume on the next tick — this is what makes Locate non-destructive (it used to remove covering FX; now they freeze under the locate and resume on release).
 
-Exempt: FX in the reserved **programmer priority band** (`FxEngine.PROGRAMMER_FX_PRIORITY_BASE`, strictly above every cue-derived priority). These are programmer-owned FX — the busking pad creates them by passing `programmerOwned: true` on the FX add routes — and they modulate *on top of* programmer values rather than being suppressed by them. They are also exempt from the cue auto-tag in `addFx`, so a busk started while an FX_APPLICATION script runs isn't swept by that cue's teardown. Sideband channel slots do not suppress FX — only attribute entries do. And an entry suppresses FX on **its own key** alone: a `pan` entry does not hold back a Circle keyed `position`, though both paint the pan channel. The rule is one pure function, `fx/FxSuppression.kt`, which the tick, provenance and the attribute-stack read all ask (fx-engineering §"Programmer suppression and the priority band").
+FX in the reserved **programmer priority band** (`FxEngine.PROGRAMMER_FX_PRIORITY_BASE`, strictly above every cue-derived priority) are the programmer's own — a busk (`programmerOwned: true` on the FX add routes, or the bare FX press), a pressed palette's or Look's, an included cue's — and meet its values **by date** (hall-notes D1–D4):
+
+- **A programmer FX has a date** (`FxInstance.latestSeq`), from the counter that stamps every programmer write (`ProgrammerStore.nextSeq`): set when it starts, when its layer is pressed again, and on *Bring to front* (`programmer.fxToFront`). A parameter edit does not move it, so trimming a chase never takes back heads the operator has just set.
+- **On a key, the later of the top value and an Override FX takes it.** The FX is held back on `(fixtureKey, attribute)` where the top slot's date (`ProgrammerStore.topSeq`) is later than its own; held back, not stopped, so clearing the value lets it through with its phase. A group FX is held back on that member only.
+- **Add, Multiply, Max and Min FX are never held back** by a programmer value: they ride on it.
+- **A layer's values are dated by its press.** For value against value a layer slot still sits under every local slot (`LAYER_SEQ_BASE`); against an FX it is read at its press (`Slot.dateSeq`, `ProgrammerStore.LayerDates`), so a Look pressed after an Override FX takes its attributes, and a layer's own FX, dated one after its press, stay over its own values. Detach writes the layer's values at that date, so the stage does not move. Inside a recorded cue or Look the cook's order stands: the FX is over the value, and `stomp` is the way round it.
+
+The engine reports what it did: each programmer FX's `heldBackHeads` on the FX list, the heads its last pass held it back on and the attribute it landed on at each, which the card and the FX table draw as *held back on N heads by a later value* with *Bring to front*. Programmer FX are also exempt from the cue auto-tag in `addFx`, so a busk started while an FX_APPLICATION script runs isn't swept by that cue's teardown. Sideband channel slots do not suppress FX — only attribute entries do. And an entry suppresses FX on **its own key** alone: a `pan` entry does not hold back a Circle keyed `position`, though both paint the pan channel. The rule is one pure function, `fx/FxSuppression.kt`, which the tick, provenance and the attribute-stack read all ask (fx-engineering §"Programmer suppression and the priority band").
 
 ### Blind
 
@@ -1850,7 +1857,9 @@ Per frame:
 - Tier 1: not parked.
 - Output: 180.
 
-The operator's value wins outright — no wiggle on top. Clearing the entry (`programmer.clearEntry`, optionally with a fade) releases the attribute and the FX resumes painting on the next tick. Had the FX been in the programmer priority band (a busking-pad FX), it would have composed `180 + 30 = 210` on top instead.
+The operator's value wins outright — no wiggle on top. Clearing the entry (`programmer.clearEntry`, optionally with a fade) releases the attribute and the FX resumes painting on the next tick.
+
+Had the FX been in the programmer priority band (a busked FX), the date decides. An Add FX rides on the value whenever it started: `180 + 30 = 210`. An Override FX started before the drag is held back — the drag is the later — and the output is 180; one started after it, or brought to front, paints over it. `ProgrammerFxLatestTest` drives the four presses (value, FX, later value, FX to front) to the DMX value.
 
 ### Example 3 — two cues contributing HTP dimmer
 

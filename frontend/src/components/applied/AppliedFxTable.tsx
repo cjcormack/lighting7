@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
-import { Layers, LayoutGrid, ListOrdered, MoreHorizontal, Pause, Pencil, Play, Plus, Square } from 'lucide-react'
+import { ArrowUpToLine, Layers, LayoutGrid, ListOrdered, MoreHorizontal, Pause, Pencil, Play, Plus, Square } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils'
 import { LibraryVerb, oneRecordReason } from '@/components/sheet/LibraryVerb'
 import { PartitionChips } from '@/components/sheet/LibraryRow'
 import type { SheetColumn, SheetRow } from '@/components/sheet/sheetModel'
-import { useActiveFxQuery, useFxLibraryQuery, type ActiveFx } from '@/store/fixtureFx'
+import { bringFxToFront, useActiveFxQuery, useFxLibraryQuery, type ActiveFx } from '@/store/fixtureFx'
 import { useProgrammerLayersQuery } from '@/store/programmer'
 import { usePaletteListQuery } from '@/store/palettes'
 import { useSpeedMasterLiveQuery } from '@/store/speedMasters'
@@ -27,6 +27,7 @@ import { ownTempoLabel, runningSpeed, speedLabel as speedWords } from '@/lib/fxS
 import { useCycleSeconds } from '@/components/fx/useCycleSeconds'
 import { parsePaletteRefUuid } from '@/components/fx/colourUtils'
 import { HeldBlindMark } from '@/components/fx/HeldBlindMark'
+import { BRING_TO_FRONT_TITLE, LaterValueMark, laterValueHeads, laterValueWords } from '@/components/fx/LaterValueMark'
 import { useStopFx, useToggleFxPause } from '@/components/fx/useFxControls'
 import { NewPaletteFromFxSheet } from '@/components/programmer/NewPaletteFromFxSheet'
 import { homeOf, layerHomesOf, saveAsPaletteOffer } from './fxRows'
@@ -57,6 +58,8 @@ interface FxSheetRow extends SheetRow {
   homeKind: FxHome
   state: FxState
   heldByBlind: boolean
+  /** How many heads a later programmer value holds it back on (hall-notes D5): the desk's `heldBackHeads`. */
+  laterValue: number
   target: string
   /** A step effect's palettes or slots, in order (effects plan §3.6), or null. */
   steps: string | null
@@ -72,8 +75,9 @@ const SORT_KEYS: ReadonlySet<string> = new Set(['name', 'attribute', 'target', '
  *
  * **It reads what the desk reports and computes nothing**: timing is its Own tempo, Natural or the
  * master the instance names (`ownBpm`, `natural`, `speedMasterUuid`, `rateSpeedMasterUuid`, read against the live bank),
- * amount, direction and runs are the instance's fields, *spent* is its `spent`, and *held · Blind* is
- * `isHeldByBlind`.
+ * amount, direction and runs are the instance's fields, *spent* is its `spent`, *held · Blind* is
+ * `isHeldByBlind`, and *held back · N* is the desk's `heldBackHeads` (hall-notes D5), with *Bring to
+ * front* in the row's menu and on the bar.
  *
  * **A row's actions** — *Edit…*, *Save as palette…* behind `saveAsPaletteOffer`'s gate, *Stop* —
  * plus *Pause* / *Resume* (`useToggleFxPause`). *Edit…*, ⏎ and the name's double click are the
@@ -134,6 +138,7 @@ export function AppliedFxTable({
         homeKind: fxHomeOf(effect),
         state: fxStateOf(effect, heldByBlind),
         heldByBlind,
+        laterValue: laterValueHeads(effect, blind).length,
         target: fxTargetLabel(effect),
         steps: stepNames(effect, palettesByUuid),
       }
@@ -181,6 +186,7 @@ export function AppliedFxTable({
     return byHome
   }, [all])
   const held = all.filter((row) => row.heldByBlind).length
+  const heldBack = all.filter((row) => row.laterValue > 0).length
   const spent = all.filter((row) => row.state === 'spent').length
 
   return (
@@ -230,6 +236,7 @@ export function AppliedFxTable({
           <span className="tabular-nums">
             {all.length} FX running
             {held > 0 ? ` · ${held} held by Blind` : ''}
+            {heldBack > 0 ? ` · ${heldBack} held back by a later value` : ''}
             {spent > 0 ? ` · ${spent} spent` : ''}
           </span>
         }
@@ -546,6 +553,7 @@ function FxNameCell({
       {showAttribute && (
         <span className="shrink-0 font-mono text-[10px] text-muted-foreground">{effect.attribute}</span>
       )}
+      {row.laterValue > 0 && <LaterValueMark count={row.laterValue} />}
       {row.state === 'spent' && (
         <Badge variant="outline" className="shrink-0 border-dashed px-1 py-0 text-[10px] text-muted-foreground" title="Its runs are done">
           spent
@@ -568,6 +576,12 @@ function FxNameCell({
               {effect.isRunning ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
               {effect.isRunning ? 'Pause' : 'Resume'}
             </DropdownMenuItem>
+            {row.laterValue > 0 && (
+              <DropdownMenuItem onClick={() => bringFxToFront(effect.id)} title={`${laterValueWords(row.laterValue)}. ${BRING_TO_FRONT_TITLE}`}>
+                <ArrowUpToLine className="size-3.5" />
+                Bring to front
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem disabled={!offer.enabled} onClick={onSave} title={offer.reason}>
               <Plus className="size-3.5" />
               Save as palette…
@@ -604,6 +618,7 @@ function FxVerbs({
   const offer = first != null ? saveAsPaletteOffer(first.effect, library, templates) : null
   const running = selected.filter((row) => row.effect.isRunning)
   const paused = selected.filter((row) => !row.effect.isRunning)
+  const behind = selected.filter((row) => row.laterValue > 0)
   return (
     <>
       <LibraryVerb
@@ -633,6 +648,14 @@ function FxVerbs({
           label="Pause"
           title={`Pause ${running.length} running FX`}
           onClick={() => running.forEach((row) => controls.togglePause(row.effect))}
+        />
+      )}
+      {behind.length > 0 && (
+        <LibraryVerb
+          icon={ArrowUpToLine}
+          label="Bring to front"
+          title={`${BRING_TO_FRONT_TITLE} — ${behind.length} FX held back by a later value`}
+          onClick={() => behind.forEach((row) => bringFxToFront(row.effect.id))}
         />
       )}
       <LibraryVerb

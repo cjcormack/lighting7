@@ -125,7 +125,21 @@ data class FxDto(
     val includedLookId: Int? = null,
     /** Whether an included Look effect has been changed since Include — what Update would write. */
     val editedSinceInclude: Boolean = false,
+    /**
+     * Where a later programmer value holds this programmer FX back (hall-notes D5): each head with
+     * the attribute the FX lands on there, the engine's own answer from its last pass
+     * ([FxInstance.heldBackHeads]), so a client draws it and never works it out. Empty below the
+     * programmer band.
+     */
+    val heldBackHeads: List<HeldBackHead> = emptyList(),
 )
+
+/**
+ * One head a programmer FX is held back on, and the [attribute] it lands on there: the target's, or
+ * a colour-wheel head's wheel attribute ([FxEngine.attributeAt]).
+ */
+@Serializable
+data class HeldBackHead(val head: String, val attribute: String)
 
 /**
  * The speed master to *report* for this effect, as opposed to the one it stores.
@@ -210,5 +224,7 @@ internal fun FxInstance.toFxDto(
         natural = onNatural,
         includedLookId = includedLookFx?.lookId,
         editedSinceInclude = includedLookFx?.let { lookFxSettings() != it.baseline } ?: false,
+        // A paused FX paints nothing, so nothing holds it back; the pass may not run to say so.
+        heldBackHeads = if (FxEngine.isProgrammerFxPriority(priority) && isRunning) heldBackHeads else emptyList(),
     )
 }

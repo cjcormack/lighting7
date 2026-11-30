@@ -235,6 +235,8 @@ class ProvenanceService internal constructor(
      * programmer holds this effect back" has one answer on the rig and on the wire (W1, W4).
      */
     private val programmerSuppression: () -> Map<String, Set<String>>,
+    /** The date of the programmer's top value on a key ([FxEngine.programmerTopSeq]), read by the same rule. */
+    private val programmerTopSeq: ProgrammerTopSeq,
     /** An effect's weight now, its stack's size included — [FxEngine.weightOf]. */
     private val fxWeight: (FxInstance) -> Double = { it.weight(it.dynamics) },
     /** Layer 4 as the cues alone compose it — [CueAssignmentLayer.cuesOnly]. */
@@ -449,7 +451,7 @@ class ProvenanceService internal constructor(
             val effect = painting?.effect
             val programmerWins = key in programmerKeys && (
                 painting == null || FxSuppression.heldBackByProgrammer(
-                    suppressing, painting.fixtureKey, painting.attribute, painting.effect.priority,
+                    suppressing, programmerTopSeq, painting.fixtureKey, painting.attribute, painting.effect,
                 )
             )
 
@@ -960,6 +962,7 @@ class ProvenanceService internal constructor(
     private fun heldBackReason(read: KeyStackRead, painting: Painting): KeyStackLayer.HeldBackReason? =
         FxSuppression.heldBackReason(
             read.held, read.blind, painting.fixtureKey, painting.attribute, painting.effect, isLayerStomped,
+            programmerTopSeq,
             layerResolver.replacedWeight(read.cueLayer, painting.fixtureKey, painting.attribute, painting.effect.priority, painting.effect.cueId),
         )
 
