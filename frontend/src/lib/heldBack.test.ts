@@ -12,8 +12,18 @@ describe('isHeldBack', () => {
     expect(isHeldBack({ programmerOwned: false, attribute: 'dimmer' }, 'hex-1', holdsDimmerOnHex1, false)).toBe(true)
   })
 
-  it('never holds back a programmer-band effect', () => {
+  it('holds back a programmer-band effect on the heads the desk says, and nowhere else (hall-notes D5)', () => {
     expect(isHeldBack({ programmerOwned: true, attribute: 'dimmer' }, 'hex-1', holdsDimmerOnHex1, false)).toBe(false)
+    const later = { programmerOwned: true, attribute: 'dimmer', heldBackHeads: [{ head: 'hex-1', attribute: 'dimmer' }] }
+    expect(isHeldBack(later, 'hex-1', holdsDimmerOnHex1, false)).toBe(true)
+    expect(isHeldBack(later, 'hex-2', holdsDimmerOnHex1, false)).toBe(false)
+    expect(isHeldBack(later, 'hex-1', holdsDimmerOnHex1, true), 'Blind holds nothing back').toBe(false)
+  })
+
+  it('reads a band effect on the attribute the desk says it landed on, not its own', () => {
+    const chase = { programmerOwned: true, attribute: 'rgbColour', heldBackHeads: [{ head: 'spot-1', attribute: 'colourWheel' }] }
+    expect(isHeldBack(chase, 'spot-1', holdsDimmerOnHex1, false, new Set(['colourWheel']))).toBe(true)
+    expect(isHeldBack(chase, 'spot-1', holdsDimmerOnHex1, false, new Set(['rgbColour']))).toBe(false)
   })
 
   it('holds nothing back while blind', () => {
@@ -62,13 +72,14 @@ describe('the grid’s reach and its cell rule (D19)', () => {
     ...over,
   })
 
-  it('reaches a fixture’s heads, a group’s members and theirs, a head alone — and never a band effect', () => {
+  it('reaches a fixture’s heads, a group’s members and theirs, a head alone — and a band effect only where the desk held it back', () => {
     const reach = heldBackReach(
       [
         effect({}),
         effect({ targetKey: 'Bars', isGroupTarget: true, attribute: 'rgbColour' }),
         effect({ targetKey: 'bar.2', attribute: 'uv' }),
         effect({ targetKey: 'spot', programmerOwned: true }),
+        effect({ targetKey: 'Bars', isGroupTarget: true, attribute: 'rgbColour', programmerOwned: true, heldBackHeads: [{ head: 'bar.1', attribute: 'zoom' }] }),
       ],
       [bar, spot],
     )
@@ -81,6 +92,7 @@ describe('the grid’s reach and its cell rule (D19)', () => {
         heldBackKey('bar.1', 'rgbColour'),
         heldBackKey('bar.2', 'rgbColour'),
         heldBackKey('bar.2', 'uv'),
+        heldBackKey('bar.1', 'zoom'),
       ].sort(),
     )
   })

@@ -335,6 +335,7 @@ See `docs/fixtures-engineering.md` §"Venue parks".
 | `resumeFx` | `fxId: Long` | Replies `fxChanged(UPDATED, id)` |
 | `clearFx` | — | Replies `fxChanged(CLEARED)` |
 | `programmer.moveFx` | `fxId: Long`, `above: Long?` | Replies `fxChanged(UPDATED, id)` per FX whose priority moved \| `fxError` |
+| `programmer.fxToFront` | `fxId: Long` | Replies `fxChanged(UPDATED, id)` \| `fxError` |
 | `updateFx` | `fxId: Long` plus every `PUT /fx/{id}` field (`fxType?`, `parameters?`, `cycle?`, `blendMode?`, `phaseOffset?`, `order?`, `elementMode?`, `elementFilter?`, `timing?`, `speedMasterUuid?`, `rateSpeedMasterUuid?`, `ownBpm?` and `natural?` — fx-speed plan D3, D4, a beat FX's Own tempo (a new tempo keeps the phase) and a wall-clock FX's Natural, each refused beside a master, the old `seconds?` still read by D5; `amount?`, `direction?`, `runs?` and `runForever` — effects plan session 1, edited with the phase kept; `spread?`, `wings?`, `segments?`, `parts?` — session 2, the spread's shape, `parts: 0` off, wings refused under a mirrored order; `spreadUnit?` — fx-settings plan session 4, `CYCLE` or `STEP` (the spread in the FX's own steps), refused on an FX with no steps; `start?` — moving-head-fx plan session 5, `FREE`, `RESTART`, `NEXT_BEAT` or `NEXT_BAR`, counting again from the next pass; `targets?` — apply-model plan session 2, the heads the edit is for, naming some of them splits them off) | Replies `fxChanged(UPDATED, id)` \| on a split `fxChanged(REMOVED, id)` then `fxChanged(ADDED, copy)` per copy, the edited first \| `fxError` |
 
 Adding FX is REST (`POST /api/rest/fx/add`), not WS. **Updating one is both**: `updateFx` is
@@ -363,6 +364,14 @@ each FX whose priority moved (none when nothing moved) or `fxError` keyed by the
 changes priorities only; nothing restarts and nothing is stored. An operator gesture, gated as
 `updateFx` is, so `FU-AUTH-WS-PER-MESSAGE` does not fire either; `GESTURE` in
 `TraceSampling.WS_MESSAGES`. See `fx-engineering.md` §"Programmer suppression and the priority band".
+
+`programmer.fxToFront` (hall-notes D5) is *Bring to front*: it dates a programmer-band FX now
+(`FxEngine.bringFxToFront`), so an Override FX a later value held back takes those heads back until
+a value is written after it. Its priority, phase and settings are untouched. It answers
+`fxChanged(UPDATED)`, or `fxError` keyed by the FX: `FX_NOT_FOUND`, or `FX_NOT_PROGRAMMER` for an FX
+below the programmer band. It takes a programmer history step for a Local FX, so ⌘Z puts the old date
+back. An operator gesture, `GESTURE` in `TraceSampling.WS_MESSAGES`; `FU-AUTH-WS-PER-MESSAGE` does not
+fire. Where it is held back after that is the next `fxState`'s `heldBackHeads`.
 
 ### Project — `ProjectSocket.kt`
 
@@ -834,9 +843,9 @@ read it (`useCueEdited`). Its first hold and *Update stage* clear it; a Record o
 
 | Message | Payload | When |
 |---|---|---|
-| `fxState` | `activeFx: [FxDto]` | Every emission of `FxEngine.fxStateFlow` (a `StateFlow`), and as the reply to a `fxState` request |
+| `fxState` | `activeFx: [FxDto]` | Every emission of `FxEngine.fxStateFlow` (a `StateFlow`), and as the reply to a `fxState` request. Also emitted after a compose pass in which a programmer FX's `heldBackHeads` — `{head, attribute}` for each head a later programmer value held it back on that pass, with the attribute it landed on there (hall-notes D5) — moved, since a value write is no FX mutation |
 | `fxChanged` | `changeType: added\|removed\|updated\|cleared`, `fxId?` | Unicast ack for the six FX writes |
-| `fxError` | `fxId: Long`, `code: FX_NOT_FOUND\|FX_UPDATE_REFUSED\|FX_SPLIT_LAYER_FX\|FX_SPLIT_NOT_LOCAL\|FX_MOVE_NOT_LOCAL`, `message` | Unicast refusal of an `updateFx` — `PUT /fx/{id}`'s 404, 400 and 409, keyed by the FX so a refused live drag replaces one toast rather than stacking one per frame — or of a `programmer.moveFx`, keyed by the FX it moved |
+| `fxError` | `fxId: Long`, `code: FX_NOT_FOUND\|FX_UPDATE_REFUSED\|FX_SPLIT_LAYER_FX\|FX_SPLIT_NOT_LOCAL\|FX_MOVE_NOT_LOCAL\|FX_NOT_PROGRAMMER`, `message` | Unicast refusal of an `updateFx` — `PUT /fx/{id}`'s 404, 400 and 409, keyed by the FX so a refused live drag replaces one toast rather than stacking one per frame — or of a `programmer.moveFx`, keyed by the FX it moved, or of a `programmer.fxToFront` |
 
 `fxState` is purely an FX frame. It carried `bpm` / `isClockRunning` before the speed-master
 bank existed; tempo now lives on `speedMasters.*`, per-master and keyed. `FxDto` is defined in

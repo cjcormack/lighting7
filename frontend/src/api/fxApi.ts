@@ -15,6 +15,12 @@ export type FxDirection = 'FORWARD' | 'BACKWARD' | 'BOUNCE'
 /** An FX's Timing (terminology plan D22): one cycle for the whole FX, or one per head. */
 export type Timing = 'CYCLE' | 'HEAD'
 
+/** One head a programmer FX is held back on, with the attribute it lands on there — the desk's `HeldBackHead`. */
+export interface HeldBackHead {
+  head: string
+  attribute: string
+}
+
 /**
  * One running effect, exactly as the backend's single `FxDto` (`fx/FxDto.kt`) reports
  * it — the `fxState` frame and `GET /api/rest/fx/active` now return the same shape, so this and
@@ -76,6 +82,8 @@ export interface ActiveFxState {
   /** What `spread` counts (fx-settings plan D6): `STEP`, the FX's own steps; absent is `CYCLE`. */
   spreadUnit?: SpreadUnit
   start?: FxStart
+  /** Where a later programmer value holds this programmer FX back. See `ActiveFx.heldBackHeads`. */
+  heldBackHeads?: HeldBackHead[]
   // `speedMasterIndex` and `rateSpeedMasterIndex` — the 1-based display positions the server
   // numbered the bank at — were declared beside the two uuids and never read. The FX-sheet chip
   // resolves both indices from the live master list, which is the only way they can't drift from a
@@ -163,11 +171,12 @@ export interface UpdateFxRequest {
  * `FX_NOT_FOUND` for an effect that is not running, `FX_UPDATE_REFUSED` for a field the desk's
  * strict policy refuses — `PUT /fx/{id}`'s 404 and 400. Keyed by the effect, so a live drag that
  * keeps being refused can replace one toast rather than stack one per frame. A refused
- * `programmer.moveFx` is `FX_NOT_FOUND` or `FX_MOVE_NOT_LOCAL`, keyed by the FX it moved.
+ * `programmer.moveFx` is `FX_NOT_FOUND` or `FX_MOVE_NOT_LOCAL`, keyed by the FX it moved; a refused
+ * `programmer.fxToFront` is `FX_NOT_FOUND` or `FX_NOT_PROGRAMMER`.
  */
 export interface FxError {
   fxId: number
-  code: 'FX_NOT_FOUND' | 'FX_UPDATE_REFUSED' | 'FX_MOVE_NOT_LOCAL' | string
+  code: 'FX_NOT_FOUND' | 'FX_UPDATE_REFUSED' | 'FX_MOVE_NOT_LOCAL' | 'FX_NOT_PROGRAMMER' | string
   message: string
 }
 
@@ -203,6 +212,11 @@ export interface FxApi {
    * gesture, as [updateFx] is.
    */
   moveFx(fxId: number, above: number | null): boolean
+  /**
+   * `programmer.fxToFront` (hall-notes D5): date programmer FX [fxId] now, so a value written before
+   * this no longer holds it back. Answered `fxChanged` UPDATED, or an `fxError`. An operator gesture.
+   */
+  fxToFront(fxId: number): boolean
   /** Every `fxError` this socket is sent — `store/fixtureFx.ts` toasts each, keyed per effect. */
   subscribeToErrors(fn: (error: FxError) => void): Subscription
   /** Every `fxChanged`, naming the FX it is about — the FX editor's preview re-asks on one in its list. */
@@ -263,6 +277,10 @@ export function createFxApi(conn: InternalApiConnection): FxApi {
 
     moveFx(fxId: number, above: number | null): boolean {
       return sendGesture(conn, { type: 'programmer.moveFx', fxId, above })
+    },
+
+    fxToFront(fxId: number): boolean {
+      return sendGesture(conn, { type: 'programmer.fxToFront', fxId })
     },
 
     subscribeToErrors(fn: (error: FxError) => void): Subscription {

@@ -6,6 +6,7 @@ import { moveLocalFx } from '@/store/fixtureFx'
 import { FAMILY_LABELS, type AttributeFamily } from '@/lib/attributeFamily'
 import { findFxEntry } from '@/components/busking/buskingTypes'
 import { HeldBlindMark } from '@/components/fx/HeldBlindMark'
+import { LaterValueLine, laterValueHeads } from '@/components/fx/LaterValueMark'
 import { isHeldByBlind } from '@/lib/heldBack'
 import { newFxDirection } from '@/lib/fxTiming'
 import { paletteAttributeFor } from '@/lib/paletteIntent'
@@ -207,7 +208,9 @@ function CardView({
   const direction = ownDirection !== newFxDirection(entry) ? ownDirection : null
   const coverage = coverageLabel(card)
   const heldByBlind = isHeldByBlind(effect, blind)
-  const reasons = [...heldBack(effect.id)].filter((r) => r !== 'BLIND' || !heldByBlind)
+  const laterValue = laterValueHeads(effect, blind).length
+  // The line below says the programmer's reason, with its count and its verb.
+  const reasons = [...heldBack(effect.id)].filter((r) => (r !== 'BLIND' || !heldByBlind) && (r !== 'PROGRAMMER' || laterValue === 0))
   const picked = pickedId === effect.id
   const solo = soloId === effect.id
   // A Local card is a drop target for the lane's other Local cards: the dragged one takes its place.
@@ -266,7 +269,8 @@ function CardView({
       ) : (
         <span className="w-3.5 shrink-0" />
       )}
-      <button type="button" onClick={press} className="flex min-w-0 flex-1 flex-col items-start text-left" aria-label={kind === 'cue' ? `${name} on ${cueName} — open the cue` : `Edit ${name}`}>
+      <span className="flex min-w-0 flex-1 flex-col">
+      <button type="button" onClick={press} className="flex min-w-0 flex-col items-start text-left" aria-label={kind === 'cue' ? `${name} on ${cueName} — open the cue` : `Edit ${name}`}>
         <span className="flex w-full min-w-0 items-center gap-1">
           <span className="truncate font-medium">{name}</span>
           {attribute != null && <span className="shrink-0 text-[10px] text-muted-foreground">{attribute}</span>}
@@ -307,6 +311,8 @@ function CardView({
           </span>
         )}
       </button>
+      {laterValue > 0 && <LaterValueLine effect={effect} count={laterValue} connected={connected} />}
+      </span>
       <span className="flex shrink-0 items-center">
         <button
           type="button"

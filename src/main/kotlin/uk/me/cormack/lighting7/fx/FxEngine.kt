@@ -293,6 +293,25 @@ class FxEngine(
     }
 
     /**
+     * The date of the programmer's top value on `(fixtureKey, attribute)` ([ProgrammerStore.topSeq]),
+     * with [withFineAsPosition]'s reading: a head's `position` with no entry of its own is dated by
+     * its latest fine pan or tilt entry. What [FxSuppression] compares a programmer FX's date against.
+     */
+    internal fun programmerTopSeq(fixtureKey: String, attribute: String): Long? {
+        val own = programmerStore.topSeq(fixtureKey, attribute)
+        if (own != null || attribute != "position") return own
+        val head = heads.of(fixtureKey) ?: return null
+        var latest: Long? = null
+        for (fine in PositionFine.namesOf(head)) {
+            val seq = programmerStore.topSeq(fixtureKey, fine) ?: continue
+            if (latest == null || seq > latest) latest = seq
+        }
+        return latest
+    }
+
+    private val topSeq = ProgrammerTopSeq(::programmerTopSeq)
+
+    /**
      * The (fixtureKey, attribute) set running effects cover, and the stamps it was built
      * from, published as ONE reference — the same single-snapshot reasoning as
      * [SuppressionSnapshot].
@@ -359,7 +378,7 @@ class FxEngine(
         attribute: String,
         effect: FxInstance,
     ): Boolean = BlindHold.holds(blind, effect) || FxSuppression.isSuppressed(
-        suppression, fixtureKey, attribute, effect, isLayerStomped,
+        suppression, fixtureKey, attribute, effect, isLayerStomped, topSeq,
     )
 
     /**
@@ -415,7 +434,14 @@ class FxEngine(
     ) {
         if (output === FxOutput.Hold) return
         val attribute = attributeAt(effect, fixtureKey)
-        if (isSuppressed(suppression, blind, fixtureKey, attribute, effect)) return
+        if (isSuppressed(suppression, blind, fixtureKey, attribute, effect)) {
+            if (isProgrammerFxPriority(effect.priority) && !blind && !isLayerStomped(effect, fixtureKey, attribute) &&
+                FxSuppression.heldBackByProgrammer(suppression, topSeq, fixtureKey, attribute, effect)
+            ) {
+                heldThisPass.getOrPut(effect) { ArrayList(1) } += HeldBackHead(fixtureKey, attribute)
+            }
+            return
+        }
         val painted = underReplacing(weight, effect, fixtureKey, attribute)
         if (painted > 0.0) effect.target.applyValue(fixturesWithTx, fixtureKey, output, effect.blendMode, painted)
     }
@@ -435,6 +461,13 @@ class FxEngine(
             sortedFx = all
         }
     }
+
+    /**
+     * The heads each programmer-band effect was held back on by a programmer value in the pass
+     * running now ([paint]), compared with [FxInstance.heldBackHeads] when the pass ends. Read and
+     * written under [passLock] only.
+     */
+    private val heldThisPass = HashMap<FxInstance, MutableList<HeldBackHead>>()
 
     private var beatWakeJob: Job? = null
     private var tickerJob: Job? = null
@@ -582,6 +615,7 @@ class FxEngine(
         cueStackIdFor = cueLayer::cueStackIdFor,
         fxOrder = sortedFxComparator,
         programmerSuppression = ::programmerSuppression,
+        programmerTopSeq = ProgrammerTopSeq(::programmerTopSeq),
         fxWeight = { weightOf(it, it.dynamics) },
         cuesOnly = cueLayer::cuesOnly,
         paintedAttribute = ::attributeAt,
@@ -1022,6 +1056,11 @@ class FxEngine(
             effect.startedAtMs = System.currentTimeMillis()
             effect.composeOrder = id
         }
+        // A programmer FX is dated when it starts (hall-notes D1). One that arrives dated keeps it: a
+        // programmer layer's ([ProgrammerLayerStack]) and one standing in for another.
+        if (isProgrammerFxPriority(effect.priority) && effect.latestSeq == 0L) {
+            effect.latestSeq = programmerStore.nextSeq()
+        }
 
         // Auto-tag with CueContext if set and effect doesn't already have a cueId.
         // Programmer-band effects are exempt: they belong to the operator's programmer, not
@@ -1223,6 +1262,7 @@ class FxEngine(
                 composeOrder = effect.composeOrder
                 registrationId = effect.registrationId
                 priority = effect.priority
+                latestSeq = effect.latestSeq
                 programmerOrigin = effect.programmerOrigin
                 startedAtMs = effect.startedAtMs
                 timingSource = effect.timingSource
@@ -1238,6 +1278,7 @@ class FxEngine(
     /** What a copy takes from its parent each time it is built or swapped in ([headCopies]). */
     private fun FxInstance.takeRunningStateFrom(parent: FxInstance) {
         priority = parent.priority
+        latestSeq = parent.latestSeq
         dynamicsRef.set(parent.dynamics.copy(elementFilter = ElementFilter.ALL))
         carryEnvelope(parent.envelope)
         carryRunState(parent)
@@ -1688,9 +1729,11 @@ class FxEngine(
 
             if (needsSwap) {
                 // By identity: a plain put would bring back an instance a split has just replaced. The
-                // priority is taken again under the rank lock, so a move made since the copy holds.
+                // priority and date are taken again under the rank lock, so a move or a Bring to front
+                // made since the copy holds.
                 val swapped = synchronized(localRankLock) {
                     updated.priority = existing.priority
+                    updated.latestSeq = existing.latestSeq
                     activeFx.replace(fxId, existing, updated)
                 }
                 if (!swapped) continue
@@ -1937,6 +1980,8 @@ class FxEngine(
         cueId = config.cueId
         cueStackId = config.cueStackId
         priority = config.priority
+        latestSeq = config.latestSeq
+        heldBackHeads = running.heldBackHeads
         layerFxUuid = config.layerFxUuid
         runUuid = config.runUuid
         timingSource = config.timingSource
@@ -2147,6 +2192,35 @@ class FxEngine(
             emitStateUpdate()
         }
         return LocalMoveOutcome.Moved(changed)
+    }
+
+    /** What [bringFxToFront] did. */
+    sealed interface ToFrontOutcome {
+        /** [fxId] is now the latest programmer gesture on its keys. */
+        data class Brought(val fxId: Long) : ToFrontOutcome
+
+        /** [fxId] is not running. */
+        data class NotFound(val fxId: Long) : ToFrontOutcome
+
+        /** [fxId] is running below the programmer band, where no programmer date applies. */
+        data class NotProgrammer(val fxId: Long) : ToFrontOutcome
+    }
+
+    /**
+     * *Bring to front* (`programmer.fxToFront`, hall-notes D5): date programmer FX [fxId] now, so
+     * an `OVERRIDE` one takes back the keys a later value held it back on, until a value is written
+     * after it. Its priority, phase and settings are untouched. The next pass reports what it is
+     * still held back on.
+     */
+    fun bringFxToFront(fxId: Long): ToFrontOutcome {
+        val effect = activeFx[fxId] ?: return ToFrontOutcome.NotFound(fxId)
+        if (!isProgrammerFxPriority(effect.priority)) return ToFrontOutcome.NotProgrammer(fxId)
+        touchLocal(listOf(effect))
+        synchronized(localRankLock) {
+            // The instance running now: a swap since the read above stands another in for it.
+            (activeFx[fxId] ?: effect).latestSeq = programmerStore.nextSeq()
+        }
+        return ToFrontOutcome.Brought(fxId)
     }
 
     /**
@@ -2399,12 +2473,13 @@ class FxEngine(
         return LocalFxRestore(fresh.size, edited, released)
     }
 
-    /** Whether [a] runs with exactly [b]'s settings, whatever its phase. */
+    /** Whether [a] runs with exactly [b]'s settings and date, whatever its phase. */
     private fun sameRun(a: FxInstance, b: FxInstance): Boolean =
         a.effect === b.effect && a.timing == b.timing && a.blendMode == b.blendMode &&
             a.dynamics == b.dynamics && a.priority == b.priority && a.registrationId == b.registrationId &&
             a.speedMasterUuid == b.speedMasterUuid && a.rateSpeedMasterUuid == b.rateSpeedMasterUuid &&
-            a.ownBpm == b.ownBpm && a.timingSource == b.timingSource && a.splitMember == b.splitMember
+            a.ownBpm == b.ownBpm && a.timingSource == b.timingSource && a.splitMember == b.splitMember &&
+            a.latestSeq == b.latestSeq
 
     /**
      * An instance with [config]'s settings and ownership and [running]'s place in its run, in the cells
@@ -2610,6 +2685,13 @@ class FxEngine(
 
         // N-shots that run out on this pass, ended after the pass's frame is out ([finishRuns]).
         val spentThisPass = ArrayList<FxInstance>(0)
+        heldThisPass.clear()
+        var heldMoved = false
+        fun reportHeld(effect: FxInstance, held: List<HeldBackHead>) {
+            if (!isProgrammerFxPriority(effect.priority) || held == effect.heldBackHeads) return
+            effect.heldBackHeads = held
+            heldMoved = true
+        }
 
         // Apply order: under non-OVERRIDE blend modes, later effects compose on top of earlier
         // ones. Each beat effect computes phase from *its own* master's tick; effects on the same
@@ -2618,7 +2700,11 @@ class FxEngine(
             // This effect's one dynamics read for the pass — everything below works from
             // this snapshot, so a concurrent edit lands wholly on this pass or the next.
             val dyn = effect.dynamics
-            if (!dyn.isRunning) continue
+            if (!dyn.isRunning) {
+                // A paused FX paints nothing, so nothing holds it back.
+                reportHeld(effect, emptyList())
+                continue
+            }
 
             val onBeat = effect.timingSource == TimingSource.BEAT
             val ownClock = if (onBeat) beat else ticker
@@ -2626,7 +2712,12 @@ class FxEngine(
             val deltaMs: Long
             val phases: PhaseSource
             if (onBeat) {
-                tick = (beatFrame ?: continue).tick(effect.speedMasterSlot)
+                val frame = beatFrame
+                if (frame == null) {
+                    reportHeld(effect, emptyList())
+                    continue
+                }
+                tick = frame.tick(effect.speedMasterSlot)
                 deltaMs = beatDeltaMs
                 phases = PhaseSource.Beat
             } else {
@@ -2649,7 +2740,9 @@ class FxEngine(
                     if (runsRanOut(effect, dyn)) spentThisPass += effect
                     noteTickSuccess(effect)
                 }
+                reportHeld(effect, heldThisPass[effect] ?: emptyList())
             } catch (t: Throwable) {
+                reportHeld(effect, emptyList())
                 // Throwable, not Exception: every built-in effect is a compiled script, so a
                 // recursive helper in one (StackOverflowError) or a script class that fails to
                 // link (NoClassDefFoundError) is an Error, and letting one past here would kill
@@ -2661,6 +2754,8 @@ class FxEngine(
         transaction.applySuspend()
         resetRemovedSince(effects)
         finishRuns(spentThisPass)
+        // What the FX list reports as held back moved with a programmer value, not an FX mutation.
+        if (heldMoved) emitStateUpdate()
         true
     }
 
@@ -3349,7 +3444,7 @@ class FxEngine(
             val layer = layerResolver.current
             return { effect, key, attribute ->
                 FxSuppression.heldBackReason(
-                    held, blind, key, attribute, effect, isLayerStomped,
+                    held, blind, key, attribute, effect, isLayerStomped, topSeq,
                     layerResolver.replacedWeight(layer, key, attribute, effect.priority, effect.cueId),
                 )
             }

@@ -235,6 +235,12 @@ class ProgrammerStore : ProgrammerReads {
          * it", not since the layer arrived.
          */
         val writtenAtMs: Long = System.currentTimeMillis(),
+        /**
+         * The seq this slot is read at against a programmer FX ([topSeq], hall-notes D2): [seq] for
+         * every slot but a layer's, whose [seq] is its rank band and whose date is the press that made
+         * the layer winning this key (D4).
+         */
+        val dateSeq: Long = seq,
     )
 
     /** Two or more owners on one key, most recent write first. Always size >= 2. */
@@ -520,6 +526,7 @@ class ProgrammerStore : ProgrammerReads {
             if (next !== previous) mutating()
             layers = next
             changed = next !== previous
+            if (changed && layerDates.isNotEmpty()) layerDates.keys.retainAll(next.mapTo(HashSet()) { it.layerId })
             next to extra
         }
         // Emitted outside the lock: a subscriber must never run while `layersLock` is held, or the
@@ -568,6 +575,50 @@ class ProgrammerStore : ProgrammerReads {
     /** One [layersFlow] emission: [seq] is one more than the previous, so a subscriber can see what DROP_OLDEST skipped. */
     data class LayersChange(val layers: List<ProgrammerLayer>, val seq: Long)
 
+    /**
+     * A programmer layer's dates (hall-notes D4): [press], the press that made it, which its values
+     * are read at against an FX ([Slot.dateSeq]), and [fx], one later, its own FX's
+     * [FxInstance.latestSeq], so within a layer the FX is over the value. [widened] dates the heads
+     * and targets a widening press added, by key; every other key keeps the layer's own dates.
+     */
+    data class LayerDates(val press: Long, val fx: Long, val widened: Map<String, LayerDates> = emptyMap()) {
+        /** The dates on [key]: a head's for a value, a target's for an FX. */
+        fun at(key: String): LayerDates = widened[key] ?: this
+    }
+
+    /**
+     * Each layer's [LayerDates], by layer id. Kept here rather than on [ProgrammerLayer], whose
+     * equality Update and the layer frame read, and kept by the store so a same-project reload, which
+     * hands the store on, keeps them. Pruned to the layers on the stack by [mutateLayers].
+     */
+    private val layerDates = ConcurrentHashMap<Int, LayerDates>()
+
+    /** Date layer [layerId] now — a press, or a press again that widened it. */
+    fun pressLayer(layerId: Int): LayerDates {
+        val press = nextSeq()
+        return LayerDates(press, nextSeq()).also { layerDates[layerId] = it }
+    }
+
+    /**
+     * Date only [keys] of layer [layerId] now: a press that widened the layer onto them. The keys it
+     * already held keep their dates, so a value or FX set on them since is not overtaken.
+     */
+    fun widenLayer(layerId: Int, keys: Set<String>) {
+        if (keys.isEmpty()) return
+        val press = nextSeq()
+        val dates = LayerDates(press, nextSeq())
+        layerDates.compute(layerId) { _, current ->
+            current?.copy(widened = current.widened + keys.associateWith { dates }) ?: dates
+        }
+    }
+
+    /** Layer [layerId]'s dates, dated now when it has none yet: one Include or an undo installed. */
+    fun layerDates(layerId: Int): LayerDates =
+        layerDates[layerId] ?: layerDates.computeIfAbsent(layerId) {
+            val press = nextSeq()
+            LayerDates(press, nextSeq())
+        }
+
     private val epochCounter = AtomicLong(0)
 
     private val _referencesRevision = MutableStateFlow(0L)
@@ -594,6 +645,20 @@ class ProgrammerStore : ProgrammerReads {
     val epoch: Long get() = epochCounter.get()
 
     private fun bumpEpoch(): Long = epochCounter.incrementAndGet()
+
+    /**
+     * A seq for a date kept outside the store — a programmer FX's [FxInstance.latestSeq], a layer's
+     * press — so it orders against every slot's [Slot.seq] (hall-notes D1, D4).
+     */
+    fun nextSeq(): Long = bumpEpoch()
+
+    /**
+     * The date of the top value on (fixtureKey, attribute) — its [Slot.dateSeq] — or null when the
+     * programmer holds nothing there. What [FxSuppression.heldBackByProgrammer] compares an `OVERRIDE`
+     * programmer FX's [FxInstance.latestSeq] against. O(1), allocation-free: read on the tick.
+     */
+    fun topSeq(fixtureKey: String, attribute: String): Long? =
+        attributes[fixtureKey]?.get(attribute)?.top?.dateSeq
 
     private val installCounter = AtomicLong(0)
 
@@ -643,7 +708,8 @@ class ProgrammerStore : ProgrammerReads {
     /**
      * As [put], but for a caller that already has a [ProgrammerValue] — i.e. one writing a
      * a non-default [ProgrammerValue] arm. [put] stays the common door so the many literal call sites don't
-     * have to name the wrapper.
+     * have to name the wrapper. [dateSeq], when given, is the slot's date against an FX
+     * ([Slot.dateSeq]) in place of its own seq: a Detach keeps its layer's press date.
      */
     fun putValue(
         owner: ProgrammerOwner,
@@ -652,9 +718,11 @@ class ProgrammerStore : ProgrammerReads {
         value: ProgrammerValue,
         touched: Boolean = true,
         sourceGroup: String? = null,
+        dateSeq: Long? = null,
     ) {
         mutating(owner)
-        val slot = Slot(owner, value, touched, sourceGroup, seq = bumpEpoch())
+        val seq = bumpEpoch()
+        val slot = Slot(owner, value, touched, sourceGroup, seq = seq, dateSeq = dateSeq ?: seq)
         val byAttribute = attributes.computeIfAbsent(fixtureKey) { ConcurrentHashMap() }
         var covered = false
         var reference = value is ProgrammerValue.Reference
@@ -672,7 +740,7 @@ class ProgrammerStore : ProgrammerReads {
      * As [put], but the slot goes **under** whatever owner holds the key now rather than on top, so
      * the value on stage does not change; with no owner there, or [owner] the only one, it is the
      * top. A layer's Detach under a Locate or a flash, which must keep the layer's value for when
-     * that owner lets go.
+     * that owner lets go. [dateSeq] as [putValue] takes it.
      */
     fun putBeneathTop(
         owner: ProgrammerOwner,
@@ -681,9 +749,11 @@ class ProgrammerStore : ProgrammerReads {
         value: CueAssignmentResolver.AttributeValue,
         touched: Boolean = true,
         sourceGroup: String? = null,
+        dateSeq: Long? = null,
     ) {
         mutating(owner)
-        val slot = Slot(owner, ProgrammerValue.Hard(value), touched, sourceGroup, seq = bumpEpoch())
+        val seq = bumpEpoch()
+        val slot = Slot(owner, ProgrammerValue.Hard(value), touched, sourceGroup, seq = seq, dateSeq = dateSeq ?: seq)
         val byAttribute = attributes.computeIfAbsent(fixtureKey) { ConcurrentHashMap() }
         var covered = false
         byAttribute.compute(attribute) { _, holder ->
@@ -706,6 +776,8 @@ class ProgrammerStore : ProgrammerReads {
          * [LAYER_SEQ_BASE] band, never used as a raw `seq`.
          */
         val layerIndex: Int,
+        /** The seq of the press that made that layer: the slot's [Slot.dateSeq] (hall-notes D4). */
+        val pressSeq: Long,
         val sourceGroup: String? = null,
     )
 
@@ -750,6 +822,7 @@ class ProgrammerStore : ProgrammerReads {
                 touched = false,
                 sourceGroup = write.sourceGroup,
                 seq = LAYER_SEQ_BASE + write.layerIndex,
+                dateSeq = write.pressSeq,
             )
             val byAttribute = attributes.computeIfAbsent(write.fixtureKey) { ConcurrentHashMap() }
             var before: ProgrammerValue? = null
@@ -863,7 +936,7 @@ class ProgrammerStore : ProgrammerReads {
             } else {
                 slots.mapIndexedNotNull { i, s ->
                     when (i) {
-                        fromIndex -> Slot(to, s.value, touched = true, s.sourceGroup, s.seq, s.writtenAtMs)
+                        fromIndex -> Slot(to, s.value, touched = true, s.sourceGroup, s.seq, s.writtenAtMs, s.dateSeq)
                         toIndex -> null
                         else -> s
                     }
@@ -1009,7 +1082,10 @@ class ProgrammerStore : ProgrammerReads {
         _lastIncludedTarget.value = null
         // The stack goes with the slots it produced. Leaving it would let the next recook — any
         // Look edit, anywhere — put the whole look back on stage after the operator cleared it.
-        synchronized(layersLock) { layers = emptyList() }
+        synchronized(layersLock) {
+            layers = emptyList()
+            layerDates.clear()
+        }
         includedLayerSnapshot = emptyList()
         includedKeys = null
         sourceKeys = null
@@ -1058,6 +1134,8 @@ class ProgrammerStore : ProgrammerReads {
         val includedLayerSnapshot: List<ProgrammerLayer>,
         val lastIncludedTarget: IncludedTarget?,
         val includedKeys: IncludedKeys?,
+        /** Each of [layers]' [LayerDates], so a restored layer is as late as it was. */
+        val layerDates: Map<Int, LayerDates> = emptyMap(),
     ) {
         /** The (fixture, property) keys this snapshot holds a slot on. */
         fun activeKeys(): Set<CueAssignmentResolver.Key> = buildSet {
@@ -1085,6 +1163,7 @@ class ProgrammerStore : ProgrammerReads {
         includedLayerSnapshot = includedLayerSnapshot,
         lastIncludedTarget = _lastIncludedTarget.value,
         includedKeys = includedKeys,
+        layerDates = HashMap(layerDates),
     )
 
     private fun tracked(slots: List<Slot>): List<Slot>? =
@@ -1127,6 +1206,8 @@ class ProgrammerStore : ProgrammerReads {
                 val row = now[layer.layerId]?.sourceCueLayerId ?: return@map layer
                 if (row == layer.sourceCueLayerId) layer else layer.copy(sourceCueLayerId = row)
             }
+            layerDates.keys.retainAll(layers.mapTo(HashSet()) { it.layerId })
+            for (layer in layers) snapshot.layerDates[layer.layerId]?.let { layerDates[layer.layerId] = it }
         }
         _lastIncludedTarget.value = snapshot.lastIncludedTarget
         includedKeys = snapshot.includedKeys
@@ -1305,7 +1386,7 @@ class ProgrammerStore : ProgrammerReads {
                     val next = resolve(key.targetKey, key.attribute, reference)
                     if (next == reference) return@map slot
                     moved = true
-                    Slot(slot.owner, next, slot.touched, slot.sourceGroup, slot.seq, slot.writtenAtMs)
+                    Slot(slot.owner, next, slot.touched, slot.sourceGroup, slot.seq, slot.writtenAtMs, slot.dateSeq)
                 }
                 if (!moved) holder else if (slots.size == 1) Single(slots[0]) else Stack(slots)
             }
@@ -1338,7 +1419,7 @@ class ProgrammerStore : ProgrammerReads {
             if (holder.top !== top) return@computeIfPresent holder
             moved = true
             val slots = holder.all()
-            val next = listOf(Slot(top.owner, ProgrammerValue.Reference(paletteUuid, top.value.resolved), top.touched, top.sourceGroup, top.seq, top.writtenAtMs)) + slots.drop(1)
+            val next = listOf(Slot(top.owner, ProgrammerValue.Reference(paletteUuid, top.value.resolved), top.touched, top.sourceGroup, top.seq, top.writtenAtMs, top.dateSeq)) + slots.drop(1)
             if (next.size == 1) Single(next[0]) else Stack(next)
         }
         if (moved) {
@@ -1359,7 +1440,7 @@ class ProgrammerStore : ProgrammerReads {
                 val slots = holder.all().map { slot ->
                     val reference = slot.value as? ProgrammerValue.Reference
                     if (reference?.paletteUuid != paletteUuid) slot
-                    else Slot(slot.owner, ProgrammerValue.Hard(reference.resolved), slot.touched, slot.sourceGroup, slot.seq, slot.writtenAtMs)
+                    else Slot(slot.owner, ProgrammerValue.Hard(reference.resolved), slot.touched, slot.sourceGroup, slot.seq, slot.writtenAtMs, slot.dateSeq)
                 }
                 if (slots.size == 1) Single(slots[0]) else Stack(slots)
             }

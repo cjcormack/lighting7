@@ -7,6 +7,7 @@ import org.junit.Test
 import uk.me.cormack.lighting7.fx.BlendMode
 import uk.me.cormack.lighting7.fx.CueAssignmentResolver
 import uk.me.cormack.lighting7.fx.FxSuppression
+import uk.me.cormack.lighting7.fx.ProgrammerTopSeq
 import uk.me.cormack.lighting7.models.TargetRef
 import uk.me.cormack.lighting7.testsupport.FxTestSupport
 import uk.me.cormack.lighting7.testsupport.LocateTestSupport
@@ -137,6 +138,7 @@ class ProgrammerKeyStackTest : RouteIntegrationTest() {
         assertTrue(
             FxSuppression.isSuppressed(
                 engine.programmerSuppression(), "hex-1", "dimmer", pulse, engine.cueLayer::isLayerStomped,
+                ProgrammerTopSeq(engine::programmerTopSeq),
             ),
         )
     }

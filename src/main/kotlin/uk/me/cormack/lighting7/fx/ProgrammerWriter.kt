@@ -59,6 +59,8 @@ class ProgrammerWriter internal constructor(
         val sourceGroup: String? = null,
         /** The palette [value] is a reference to, held as one (palette-references plan D1), else null. */
         val reference: java.util.UUID? = null,
+        /** The slot's date against an FX when it is not the write's own ([ProgrammerStore.Slot.dateSeq]). Read by [storeUnpublished]. */
+        val dateSeq: Long? = null,
     ) {
         /** What the store holds for this write. */
         val programmerValue: ProgrammerValue
@@ -241,11 +243,11 @@ class ProgrammerWriter internal constructor(
             val write = writes[index]
             if (beneathTop) {
                 programmerStore.putBeneathTop(
-                    owner, write.fixture.targetKey, write.attribute, write.value, touched, write.sourceGroup,
+                    owner, write.fixture.targetKey, write.attribute, write.value, touched, write.sourceGroup, write.dateSeq,
                 )
             } else {
                 programmerStore.putValue(
-                    owner, write.fixture.targetKey, write.attribute, write.programmerValue, touched, write.sourceGroup,
+                    owner, write.fixture.targetKey, write.attribute, write.programmerValue, touched, write.sourceGroup, write.dateSeq,
                 )
             }
         }

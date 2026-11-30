@@ -139,9 +139,9 @@ class BundledEmitterHeadAmberUvTest {
         val store = ProgrammerStore()
         store.putLayerSlots(
             listOf(
-                ProgrammerStore.LayerSlotWrite(headKey, "rgbColour", colour("#ff0000;a10;uv20"), layerIndex = 0),
-                ProgrammerStore.LayerSlotWrite(headKey, "amber", slider(200), layerIndex = 0),
-                ProgrammerStore.LayerSlotWrite(headKey, "uv", slider(150), layerIndex = 0),
+                ProgrammerStore.LayerSlotWrite(headKey, "rgbColour", colour("#ff0000;a10;uv20"), layerIndex = 0, pressSeq = 0L),
+                ProgrammerStore.LayerSlotWrite(headKey, "amber", slider(200), layerIndex = 0, pressSeq = 0L),
+                ProgrammerStore.LayerSlotWrite(headKey, "uv", slider(150), layerIndex = 0, pressSeq = 0L),
             ),
         )
         val sliderAmber = SliderTarget(headKey, "amber").composeProgrammerOver(head, store, FxOutput.Slider(0u))

@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   effects: [] as ActiveFx[],
   width: 1200,
   moveFx: vi.fn(),
+  toFront: vi.fn(),
   selectHeads: vi.fn(),
   stop: vi.fn(),
   pause: vi.fn(),
@@ -57,6 +58,7 @@ vi.mock('@/store/fixtureFx', () => ({
   useActiveFxQuery: () => ({ data: mocks.effects }),
   useFxLibraryQuery: () => ({ data: mocks.library }),
   moveLocalFx: (...a: unknown[]) => mocks.moveFx(...a),
+  bringFxToFront: (...a: unknown[]) => mocks.toFront(...a),
   useAddFixtureFxMutation: () => [vi.fn()],
   usePressProgrammerFxMutation: () => [mocks.pressFx],
   useRemoveFxMutation: () => [vi.fn()],
@@ -190,7 +192,7 @@ beforeEach(() => {
     fx(4),
     fx(5, { attribute: 'rgbColour', programmerOwned: false, cueId: 12 }),
   ]
-  for (const spy of [mocks.moveFx, mocks.selectHeads, mocks.stop, mocks.pause, mocks.selectTable]) spy.mockClear()
+  for (const spy of [mocks.moveFx, mocks.toFront, mocks.selectHeads, mocks.stop, mocks.pause, mocks.selectTable]) spy.mockClear()
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({ width: mocks.width, height: 600 }) as DOMRect)
 })
 afterEach(() => {
@@ -284,6 +286,15 @@ describe('the list', () => {
       </RemaskStoreContext.Provider>,
     )
     expect(within(document.querySelector<HTMLElement>('[data-fx-subject]')!).getByRole('button', { name: /All/ })).toBeTruthy()
+  })
+
+  it('says where a later value holds a card’s FX back, and brings it to front (hall-notes D5)', () => {
+    mocks.effects = [fx(3, { heldBackHeads: ['hex-1', 'hex-2', 'hex-3'].map((head) => ({ head, attribute: 'dimmer' })) }), fx(4)]
+    draw()
+    expect(card(3)).toHaveTextContent('held back on 3 heads by a later value')
+    expect(card(4).querySelector('[data-later-value]')).toBeNull()
+    fireEvent.click(within(card(3)).getByRole('button', { name: /Bring to front/ }))
+    expect(mocks.toFront.mock.calls).toEqual([[3]])
   })
 
   it('marks a solo’d card and changes nothing else', () => {
