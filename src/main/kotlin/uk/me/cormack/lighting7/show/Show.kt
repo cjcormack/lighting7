@@ -502,6 +502,10 @@ class Show(
                 runCatching { cueStackManager.activateEntry(state, stackId, entryId, fireEvents = false, setTempo = false, operator = false) }
                     .onFailure { logger.warn("Reload could not bring back entry {} on stack {}: {}", entryId, stackId, it.message) }
             }
+            step("hold what the playhead left") {
+                val playhead = transaction(state.database) { DaoProject.findById(project.id)?.activeStackId }
+                cueStackManager.restoreHeldUntilPlayheadGo(carry.heldForPlayheadGo, playhead)
+            }
             // A stack that could not come back keeps no rank.
             for (stackId in carry.stackRanks.keys) {
                 if (!cueStackManager.isStackActive(stackId)) cueStackManager.applyRankChanges(cueStackManager.holds.ranks.remove(stackId))

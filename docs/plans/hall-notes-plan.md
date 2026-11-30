@@ -175,8 +175,8 @@ title*. Never merge a later session's PR before an earlier one.
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
 | 1 | Equinox UV Power Flood | merged | `claude/quirky-mccarthy-k37xhq` | [#487](https://github.com/cjcormack/lighting7/pull/487) | `505da24` |
-| 2 | Remembered per window | in review | `claude/exciting-volta-cdczzg` | | |
-| 3 | A cue in another stack | planned | | | |
+| 2 | Remembered per window | merged | `claude/exciting-volta-cdczzg` | [#488](https://github.com/cjcormack/lighting7/pull/488) | `f9160d4` |
+| 3 | A cue in another stack | in review | `claude/vibrant-galileo-uo1gci` | | |
 | 4 | The FX view on a phone | planned | | | |
 | 5 | Values and FX by latest | planned | | | |
 | 6 | Pads as playback | planned | | | |
@@ -256,6 +256,23 @@ Sessions 1 to 4 are independent of each other and of the rest. Session 6 needs 5
   `docs/show-engineering.md`, whose `show_entries` and `active_entry_id` are stale, corrected to
   `activeStackId` where this session touches it.
 - **Checks:** `./gradlew test --tests` for `show.*`, `routes.*` and `mcp.*`; `npm run check:quick`.
+- **Corrections (session 3).** The show's GO on a stopped playhead stack is the client's
+  `/cue-stacks/{id}/activate`, and a surface's or MCP's GO is `CueStackManager.go`, so "hold the
+  previous stack's output until the GO" is not one call in the go-to: the go-to records the stack
+  it left (`holdUntilPlayheadGo`), and `CueStackManager.activate` lets the held stacks go after an
+  operator's GO on the playhead's stack, once the incoming cue is on; `advanceStack` does the same
+  for a GO that stays on the last cue and for a Release at the end. "The GO" is the operator's: a
+  follow on either stack and a reload's re-GO release nothing, and an operator's GO on the held
+  stack itself takes it out of the hold. `FIRE` goes through the same hold, so it no longer
+  darkens the old stack before the new cue fires. The release is `deactivateStack`'s snap, as the
+  old go-to's was, not a fade. `/show/deactivate` stops the held stacks with the playhead's, and
+  alone once there is no playhead; a stack delete or an undo that clears the playhead stops them
+  too, and a same-project reload carries the hold (`ShowCarry`). MCP's `go_cue_stack` moves the
+  playhead on a show stack that is neither live nor the playhead's only while the show runs, or
+  under `STANDBY`; with no show running it starts the stack as before. The row actions are offered
+  only while the show runs, as the Prompt Book rail's were. The busk view's Show tab keeps its
+  requeue inert off the playhead: D12 does not name it. `docs/show-engineering.md` is corrected in
+  its navigation sections; its data model still describes `show_entries`.
 
 ### Session 4 — The FX view on a phone
 

@@ -120,7 +120,8 @@ import {
 } from '@/lib/stackTimeline'
 import { timelineColumnOrderStore, timelineExtraColumnsStore, timelineFiltersStore } from '@/lib/stackTimeline/columnOrder'
 import type { CueEditorTab } from '@/components/cues/editor/cueEditorTab'
-import { CueStatePip, cueArmLabel } from '@/components/cues/CueRowParts'
+import { CueStatePip } from '@/components/cues/CueRowParts'
+import { useCueArmLabel } from './cueGoTo'
 import { EditedSinceGoChip } from '@/components/cues/EditedSinceGo'
 import { SheetTable } from '@/components/sheet/SheetTable'
 import { useSheet } from '@/components/sheet/useSheet'
@@ -1565,6 +1566,7 @@ export function StackTimeline({
             render: (row) => (
               <TimelineCueLead
                 cue={cueOf(row)}
+                stackId={stack.id}
                 projectId={projectId}
                 active={row.entry.entryId === activeEntryId}
                 standby={row.entry.entryId === standbyEntryId && row.entry.entryId !== activeEntryId}
@@ -1735,6 +1737,7 @@ const LOCKED_REASON = 'The show is locked — unlock to edit'
 
 function TimelineCueLead({
   cue,
+  stackId,
   projectId,
   active,
   standby,
@@ -1743,6 +1746,7 @@ function TimelineCueLead({
   onArm,
 }: {
   cue: CueStackCueRow
+  stackId: number
   projectId: number
   active: boolean
   standby: boolean
@@ -1752,13 +1756,14 @@ function TimelineCueLead({
   onArm?: () => void
 }) {
   const { fadeProgress } = useCueFade(fadeStackId, cue.id, cue.fadeDurationMs, cue.entryId)
+  const armLabel = useCueArmLabel(stackId)
   return (
     <span className="flex min-w-0 flex-1 items-center gap-2" data-cue-row={cue.id} data-entry-row={cue.entryId}>
       <CueStatePip
         isActive={active}
         isStandby={standby}
         onArm={onArm}
-        label={cueArmLabel(cue)}
+        label={armLabel(cue)}
       />
       <span className={cn('w-11 shrink-0 truncate font-mono text-sm', cue.cueNumberAuto ? AUTO_CUE_NUMBER_CLASS : 'font-semibold')}>
         {cue.cueNumber ? `Q${cue.cueNumber}` : '—'}

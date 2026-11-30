@@ -26,7 +26,8 @@ import { useCueNumberPlacement } from '@/components/cues/CueNumberPlacement'
 import { RenumberCuesButton, renumberStartOf, useRenumberCues } from './RenumberCuesButton'
 import { CueNumberCell, isRenumberCommit } from './CueNumberCell'
 import { TruncateStart } from '@/components/TruncateStart'
-import { CueStatePip, cueArmLabel } from '@/components/cues/CueRowParts'
+import { CueStatePip } from '@/components/cues/CueRowParts'
+import { useCueArmLabel } from './cueGoTo'
 import { CellSelectionActions } from '@/components/sheet/CellSelectionActions'
 import { SpreadPanel, type SpreadPlan } from '@/components/editor/SpreadPanel'
 import { SelectionBar } from '@/components/sheet/SelectionBar'
@@ -191,6 +192,7 @@ export function CueSheet({
   darkOnly = false,
   onShowAll,
 }: CueSheetProps) {
+  const armLabel = useCueArmLabel(stack.id)
   const [patchCue] = usePatchProjectCueMutation()
   const [patchEntryMutation] = usePatchCueStackEntryMutation()
   const { data: elements } = useStageElementListQuery(projectId)
@@ -969,7 +971,7 @@ export function CueSheet({
                   isActive={active}
                   isStandby={standby}
                   onArm={onSetStandby ? () => onSetStandby(cueOf(row).id, row.entry.entryId) : undefined}
-                  label={cueArmLabel(cueOf(row))}
+                  label={armLabel(cueOf(row))}
                 />
                 {completedSet.has(cueOf(row).id) && !active && (
                   <span className="sr-only">Played</span>

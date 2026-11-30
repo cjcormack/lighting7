@@ -77,6 +77,7 @@ const replaceTargets = vi.fn()
 vi.mock('@/store/selection', () => ({ replaceDeskSelectionTargets: (t: unknown) => replaceTargets(t) }))
 
 import { CueActions, ONE_CUE_REASON, type CueActionRow } from './CueActions'
+import { CueGoToContext, type CueGoTo } from './cueGoTo'
 import { CueActionDialogsProvider } from './cueActionDialogs'
 import { cuePaneOpenStore } from './CueEditorPane'
 import { resetShowIncludeForTests } from '@/lib/showInclude'
@@ -260,6 +261,27 @@ describe('CueActions', () => {
     )
     expect(addToStack).not.toHaveBeenCalled()
     expect(removeEntry).not.toHaveBeenCalled()
+  })
+
+  it('offers Go to this cue now for a cue off the playhead, locked or not', async () => {
+    const goTo: CueGoTo = { reaches: (id) => id === 7, nextLabel: () => '', next: vi.fn(), goNow: vi.fn() }
+    render(
+      <MemoryRouter>
+        <CueGoToContext.Provider value={goTo}>
+          <CueActions projectId={1} host="strip" rows={[ROWS[0]]} locked />
+        </CueGoToContext.Provider>
+      </MemoryRouter>,
+    )
+    openMenu(screen.getByRole('button', { name: 'More cue actions' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Go to this cue now/ }))
+    expect(goTo.goNow).toHaveBeenCalledWith(7, 101)
+  })
+
+  it('offers no Go to this cue now on the playhead’s stack', async () => {
+    draw()
+    openMenu(screen.getByRole('button', { name: 'More cue actions' }))
+    await screen.findByRole('menuitem', { name: /Move to stack/ })
+    expect(screen.queryByRole('menuitem', { name: /Go to this cue now/ })).toBeNull()
   })
 
   it('locked with no way to unlock here: every action but Blind edit is disabled with the reason', () => {

@@ -44,6 +44,8 @@ interface PromptBookCueCardProps {
   fadeStackId: number | null
   /** Show active + editable — enables the "Set next" affordance. */
   canSetNext: boolean
+  /** The affordance's words where it is not plain *Set next* — *Next: Act 2 Q8* in another stack. */
+  setNextLabel?: string
   /** Front-matter page count, offsets the cue's page label to the script's numbering. */
   coverPages: number
   /**
@@ -109,6 +111,7 @@ export const PromptBookCueCard = memo(function PromptBookCueCard({
   onModeChange,
   fadeStackId,
   canSetNext,
+  setNextLabel,
   coverPages,
   onCueClick,
   onToggleExpanded,
@@ -233,10 +236,10 @@ export const PromptBookCueCard = memo(function PromptBookCueCard({
           onSetStandby(cue.entryId)
         }
       }}
-      aria-label={`Set ${cue.label} as the next cue`}
+      aria-label={setNextLabel ?? `Set ${cue.label} as the next cue`}
       className="shrink-0 rounded border border-sky-600/50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-400 hover:bg-sky-500/15"
     >
-      Set next
+      {setNextLabel ?? 'Set next'}
     </span>
   ) : null
 

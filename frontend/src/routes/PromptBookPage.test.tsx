@@ -98,6 +98,7 @@ vi.mock('../store/cueStacks', () => ({
   usePatchCueStackEntryMutation: () => mutation(),
   useCreateProjectCueStackMutation: () => mutation(),
   useReorderCueStackCuesMutation: () => mutation(),
+  useGoToStackMutation: () => mutation(),
 }))
 vi.mock('../store/cues', () => ({
   usePatchProjectCueMutation: () => mutation(),

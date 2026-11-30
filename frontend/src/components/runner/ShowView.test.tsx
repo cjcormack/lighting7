@@ -31,6 +31,7 @@ vi.mock('./ShowOverview', () => ({
 }))
 
 import { ShowView } from './ShowView'
+import { CueGoToContext, type CueGoTo } from './cueGoTo'
 
 const mkStack = (over: Partial<CueStack> = {}): CueStack => ({
   id: 10,
@@ -132,5 +133,52 @@ describe('ShowView', () => {
     // it on a stack being read would claim a cue was queued when it was not.
     draw({ drillStackId: 11, activeStackId: 10, activeEntryId: 5, standbyEntryId: 6 })
     expect(detail.props!.standbyEntryId).toBeNull()
+  })
+
+  describe('off the playhead, with the page offering Next', () => {
+    const goTo = (reached: number[]): CueGoTo => ({
+      reaches: (id) => id != null && reached.includes(id),
+      nextLabel: (_id, cue) => `Next: Act 2 ${cue.name}`,
+      next: vi.fn(),
+      goNow: vi.fn(),
+    })
+    const drawWith = (value: CueGoTo, over: Partial<React.ComponentProps<typeof ShowView>> = {}) =>
+      render(
+        <CueGoToContext.Provider value={value}>
+          <ShowView
+            projectId={1}
+            stacks={STACKS}
+            drillStackId={11}
+            onDrillStack={vi.fn()}
+            activeStackId={10}
+            activeEntryId={null}
+            isExpanded={() => false}
+            onToggleExpanded={vi.fn()}
+            {...over}
+          />
+        </CueGoToContext.Provider>,
+      )
+
+    it('a row of a running-order stack makes its cue next there, never through the live transport', () => {
+      const value = goTo([11])
+      const onSetStandby = vi.fn()
+      drawWith(value, { onSetStandby })
+      const arm = detail.props!.onSetStandby as (cueId: number, entryId: number) => void
+      expect(arm).toBeDefined()
+      arm(7, 70)
+      expect(value.next).toHaveBeenCalledWith(11, 70)
+      expect(onSetStandby).not.toHaveBeenCalled()
+    })
+
+    it('a stack the page does not reach (a busk stack) still gets no arming callback', () => {
+      drawWith(goTo([]), { onSetStandby: vi.fn() })
+      expect(detail.props!.onSetStandby).toBeUndefined()
+    })
+
+    it('the live stack keeps the transport’s own arming', () => {
+      const onSetStandby = vi.fn()
+      drawWith(goTo([11]), { drillStackId: 10, onSetStandby })
+      expect(detail.props!.onSetStandby).toBe(onSetStandby)
+    })
   })
 })

@@ -29,6 +29,8 @@ class ShowCarry internal constructor(
     val liveEntries: List<Pair<Int, Int>>,
     /** Each armed standby, stack → entry, to arm again after the GOs (which consume it). */
     val standbys: Map<Int, Int>,
+    /** The live stacks the playhead left, kept on stage until its next GO (`CueStackManager.holdUntilPlayheadGo`). */
+    val heldForPlayheadGo: Set<Int>,
     /** The stacks a Release at the end stopped, which have nothing on deck until their next start (busk-stack plan D3). */
     val releasedAtEnd: Set<Int>,
     /** Each stack's FX amount below full (effects plan D10), set before the GOs so their effects arrive weighed. */
@@ -68,6 +70,7 @@ class ShowCarry internal constructor(
                 show.cueStackManager.getActiveEntryId(stackId)?.let { stackId to it }
             },
             standbys = show.cueStackManager.runState.armedStandbys(),
+            heldForPlayheadGo = show.cueStackManager.heldUntilPlayheadGo(),
             releasedAtEnd = show.cueStackManager.runState.releasedAtEndStacks(),
             stackFxAmounts = show.cueStackManager.fxAmounts.snapshot(),
             stackRanks = show.cueStackManager.holds.ranks.snapshot()

@@ -2017,11 +2017,33 @@ class AiTools(private val state: State) {
      */
     private fun executeGoCueStack(input: JsonObject): ToolExecutionResult {
         val stackId = input["stackId"]?.jsonPrimitive?.int ?: return errorResult("Missing 'stackId'")
+        val entryId = namedEntryId(input, stackId).getOrElse { return errorResult(it.message!!) }
+        val mode = input["mode"]?.jsonPrimitive?.contentOrNull?.let {
+            parseEnumOrNull<GoToMode>(it) ?: return errorResult("Unknown mode '$it' (FIRE or STANDBY)")
+        }
+
+        // A show stack that is not live and not the playhead's, while the show runs, or a stand-by on
+        // any show stack, moves the playhead as the Show view does.
+        val project = state.projectManager.currentProject
+        val (showStack, playhead) = transaction(state.database) {
+            val stack = DaoCueStack.findById(stackId)?.takeIf { it.project.id == project.id }
+            (stack != null && stack.type == CueStackType.STACK.name && stack.inRunningOrder) to
+                DaoProject.findById(project.id)?.activeStackId
+        }
+        val offPlayhead = playhead != null && playhead != stackId && !state.show.cueStackManager.isStackActive(stackId)
+        if (showStack && (mode == GoToMode.STANDBY || offPlayhead)) {
+            return goToInShow(project, stackId, entryId, mode ?: GoToMode.FIRE)
+        }
+        if (mode == GoToMode.STANDBY) {
+            return errorResult("Stack $stackId is not in the running order, so it has no playhead to stand by on: arm its cue with set_standby")
+        }
 
         val manager = state.show.cueStackManager
         val wasActive = manager.isStackActive(stackId)
         val result = try {
-            manager.go(state, stackId)
+            if (entryId != null) manager.activateEntry(state, stackId, entryId) else manager.go(state, stackId)
+        } catch (e: CueStackLimitException) {
+            return errorResult(e.message ?: "GO failed on stack $stackId")
         } catch (e: IllegalArgumentException) {
             return errorResult(e.message ?: "GO failed on stack $stackId")
         }
@@ -2049,6 +2071,42 @@ class AiTools(private val state: State) {
                 put("started", !wasActive)
                 put("released", result.released)
             }.toString()
+        )
+    }
+
+    /** `go_cue_stack` onto a show stack the playhead is not on: the show's go-to (`performShowGoTo`). */
+    private fun goToInShow(project: DaoProject, stackId: Int, entryId: Int?, mode: GoToMode): ToolExecutionResult {
+        val outcome = performShowGoTo(state, project, stackId, entryId, mode)
+        if (outcome is ShowGoToOutcome.Refused) return errorResult(outcome.message)
+        val moved = outcome as ShowGoToOutcome.Moved
+        val fired = moved.fired
+        val leftName = moved.held?.let { id -> transaction(state.database) { DaoCueStack.findById(id)?.name } }
+        val armedName = if (fired == null && entryId != null) {
+            transaction(state.database) { DaoCueStackEntry.findById(entryId)?.cue?.name }
+        } else {
+            null
+        }
+        return ToolExecutionResult(
+            success = true,
+            description = when {
+                fired != null -> "Moved the playhead to '${moved.stackName}' and fired cue '${fired.cueName}' (${fired.fxCount} FX)" +
+                    (leftName?.let { ", letting '$it' go as it landed" } ?: "")
+                armedName != null -> "Moved the playhead to '${moved.stackName}' with cue '$armedName' next: nothing on stage changes until GO" +
+                    (leftName?.let { ", which lets '$it' go as the cue lands" } ?: "")
+                else -> "Moved the playhead to '${moved.stackName}': nothing on stage changes until GO" +
+                    (leftName?.let { ", which lets '$it' go as its cue lands" } ?: "")
+            },
+            result = buildJsonObject {
+                put("stackId", stackId)
+                put("playheadMoved", true)
+                fired?.let {
+                    put("cueId", it.cueId)
+                    put("cueName", it.cueName)
+                    put("fxCount", it.fxCount)
+                }
+                if (fired == null) entryId?.let { put("standbyEntryId", it) }
+                moved.held?.let { put("leftStackId", it) }
+            }.toString(),
         )
     }
 

@@ -1074,12 +1074,23 @@ internal val goCueStackTool = ToolDef(
     description = "Press GO on a cue stack — fire whatever is on deck. On a stopped stack that starts it, at the " +
             "armed standby if one is set and at its first cue otherwise; on a running stack it fires the armed " +
             "standby, else the next cue in order; past the last cue of a stack with releaseAtEnd it releases " +
-            "the stack. This is the tool to use for running a show; advance_cue_stack " +
-            "is for stepping BACKWARD, and activate_cue_stack for jumping to a named cue.",
+            "the stack. Naming a cue (entryId or number) fires that cue instead. On a stack in the running order " +
+            "that is not live and not the show's playhead, while the show runs, the GO moves the playhead there, as " +
+            "the Show view does: mode FIRE (the default) fires at once, and mode STANDBY moves the playhead and arms the named cue " +
+            "without firing — the stack that was live keeps the stage until the next GO, which lets it go as the new " +
+            "cue lands. STANDBY on a show stack always moves the playhead; a busk stack has no playhead, so arm its " +
+            "cue with set_standby. This is the tool to use for running a show; advance_cue_stack " +
+            "is for stepping BACKWARD.",
     inputSchema = buildJsonObject {
         put("type", "object")
         put("properties", buildJsonObject {
             put("stackId", buildJsonObject { put("type", "integer"); put("description", "The cue stack ID") })
+            putEntryRefProps("The cue to fire, or with STANDBY to arm; name none for whatever is on deck")
+            put("mode", buildJsonObject {
+                put("type", "string")
+                put("enum", buildJsonArray { add("FIRE"); add("STANDBY") })
+                put("description", "FIRE (default) fires; STANDBY moves the show's playhead to this stack and arms the cue without firing")
+            })
         })
         put("required", buildJsonArray { add("stackId") })
     }

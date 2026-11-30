@@ -10,6 +10,7 @@ import { StackDetail } from './StackDetail'
 import { ShowOverview } from './ShowOverview'
 import type { CardsListView } from '@/components/ViewSwitcher'
 import { nextAvailableName } from '@/lib/cueUtils'
+import { useCueGoToContext } from './cueGoTo'
 
 interface ShowViewProps {
   projectId: number
@@ -97,6 +98,16 @@ export const ShowView = memo(function ShowView({
 
   const drillStack = drillStackId != null ? stacks.find((s) => s.id === drillStackId) : null
 
+  // Off the playhead a row's standby action is *Next: Act 2 Q8*, where the page offers it.
+  const goTo = useCueGoToContext()
+  const offPlayheadNext = drillStackId != null && drillStackId !== activeStackId && goTo?.reaches(drillStackId) === true
+  const makeNext = useCallback(
+    (_cueId: number, entryId: number) => {
+      if (drillStackId != null) goTo?.next(drillStackId, entryId)
+    },
+    [goTo, drillStackId],
+  )
+
   // A new separator's name is fresh against the project's cues and the rows of the stack it joins
   // — a marker is a row of one stack's list, not a cue, so the cue list alone no longer has them.
   const existingCueNames = useMemo(
@@ -148,11 +159,9 @@ export const ShowView = memo(function ShowView({
         fadeStackId={drillStackId === activeStackId ? fadeStackId : null}
         completedCueIds={drillStackId === activeStackId ? completedCueIds : undefined}
         locationByCue={locationByCue}
-        // Gated for the same reason as the three above, and it is the one that bites: `setStandby`
-        // arms against the *playhead's* stack, so offering it on a stack that is merely being read
-        // would let one click replace the live stack's armed cue with a cue that is not in it — the
-        // exact "a stray click changes the show" the browse/arm split exists to prevent.
-        onSetStandby={drillStackId === activeStackId ? onSetStandby : undefined}
+        // `setStandby` arms against the *playhead's* stack, so a stack that is merely being read
+        // never gets it: one click would replace the live stack's armed cue with a cue not in it.
+        onSetStandby={drillStackId === activeStackId ? onSetStandby : offPlayheadNext ? makeNext : undefined}
         locked={locked}
         unlockedWarning={unlockedWarning}
         isExpanded={isExpanded}

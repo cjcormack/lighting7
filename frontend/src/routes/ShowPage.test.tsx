@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { Provider } from 'react-redux'
 import type { CueStack } from '@/api/cueStacksApi'
@@ -75,13 +75,15 @@ vi.mock('../components/runner/StackTabStrip', () => ({
     )
   },
 }))
-const bannerProbe: { onMakeLive?: () => void; onJumpToLive?: () => void } = {}
+const bannerProbe: { onMakeLive?: () => void; onJumpToLive?: () => void; onStageName?: string | null } = {}
 vi.mock('../components/runner/OffPlayheadBanner', () => ({
   OffPlayheadBanner: (p: {
     liveStackName: string | null
+    onStageName: string | null
     onMakeLive: () => void
     onJumpToLive: () => void
   }) => {
+    bannerProbe.onStageName = p.onStageName
     bannerProbe.onMakeLive = p.onMakeLive
     bannerProbe.onJumpToLive = p.onJumpToLive
     return <div data-testid="off-playhead">{p.liveStackName}</div>
@@ -557,6 +559,17 @@ describe('ShowPage as the merged run/edit surface', () => {
     expect(screen.getByTestId('off-playhead').textContent).toBe('Act 1')
   })
 
+  it('names the stack truly on stage for the Make live confirm, not the dark playhead', () => {
+    stacksState.data = [
+      mkStack({ activeCueId: 1 }),
+      mkStack({ id: 11, name: 'Act 2', sortOrder: 1 }),
+      mkStack({ id: 12, name: 'Act 3', sortOrder: 2 }),
+    ]
+    programState.data = { activeStackId: 12, canEdit: true }
+    draw(['/projects/1/show/stacks/11'])
+    expect(bannerProbe.onStageName).toBe('Act 1')
+  })
+
   it('says nothing when reading the stack that is playing', () => {
     programState.data = { activeStackId: 10, canEdit: true }
     draw(['/projects/1/show/stacks/10'])
@@ -634,21 +647,14 @@ describe('ShowPage browsing versus arming', () => {
   })
 
   it('moving the playhead is an explicit act, and only that', () => {
-    // The one path that still calls `go-to`. No client-side deactivate of the stack being left —
-    // `POST /show/go-to` already does that server-side.
+    // `go-to` under STANDBY: the server keeps the stack being left on stage until the next GO, so
+    // the client deactivates nothing, either side.
     programState.data = { activeStackId: 10, canEdit: true }
     draw(['/projects/1/show/stacks/11'])
     act(() => bannerProbe.onMakeLive!())
 
-    expect(goToStack).toHaveBeenCalledWith({ projectId: 1, stackId: 11 })
-    expect(deactivateCueStack).not.toHaveBeenCalledWith(expect.objectContaining({ stackId: 10 }))
-  })
-
-  it('arrives armed at once: the stack it lands on is let go with snap, not over its release time', async () => {
-    programState.data = { activeStackId: 10, canEdit: true }
-    draw(['/projects/1/show/stacks/11'])
-    act(() => bannerProbe.onMakeLive!())
-    await waitFor(() => expect(deactivateCueStack).toHaveBeenCalledWith({ projectId: 1, stackId: 11, snap: true }))
+    expect(goToStack).toHaveBeenCalledWith({ projectId: 1, stackId: 11, mode: 'STANDBY' })
+    expect(deactivateCueStack).not.toHaveBeenCalled()
   })
 
   it('offers no Make this stack live on a busk stack, which is never the playhead', () => {

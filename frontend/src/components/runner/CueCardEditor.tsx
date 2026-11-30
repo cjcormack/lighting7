@@ -10,6 +10,7 @@ import type { CuePlace } from '@/lib/cuePlaces'
 import { SharedCueChip } from './SharedCueChip'
 import { CueDarkGlyph } from '@/components/cues/CueDarkGlyph'
 import { CueActions } from './CueActions'
+import { useCueArmLabel } from './cueGoTo'
 import { InlineEditField } from '@/components/InlineEditField'
 import type { CueStackCueRow } from '@/api/cueStacksApi'
 import {
@@ -19,7 +20,6 @@ import {
 } from '@/lib/cueUtils'
 import {
   CueStatePip,
-  cueArmLabel,
   CueTargetChip,
   useExpandedCue,
 } from '@/components/cues/CueRowParts'
@@ -107,6 +107,7 @@ export function CueCardEditor({
   }
 
   const { cueData, targets } = useExpandedCue(projectId, cue.id, expanded, cue.entryId)
+  const armLabel = useCueArmLabel(stackId)
   const [patchCue] = usePatchProjectCueMutation()
   const [patchEntry] = usePatchCueStackEntryMutation()
 
@@ -220,7 +221,7 @@ export function CueCardEditor({
             isActive={isActive}
             isStandby={isStandby}
             onArm={onSetStandby}
-            label={cueArmLabel(cue)}
+            label={armLabel(cue)}
           />
 
           <div

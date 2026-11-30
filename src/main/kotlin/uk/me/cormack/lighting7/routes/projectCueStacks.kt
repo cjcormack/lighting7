@@ -1277,12 +1277,14 @@ internal fun deleteCueStackRows(
     stack: DaoCueStack,
     deleteLooseCues: Boolean = false,
 ): DeletedCueStackRows {
-    if (project.id == state.projectManager.currentProject.id) {
+    val current = project.id == state.projectManager.currentProject.id
+    if (current) {
         state.show.cueStackManager.deactivateStack(stack.id.value, state)
         state.show.cueStackManager.forgetStack(stack.id.value)
     }
     if (project.activeStackId == stack.id.value) {
         project.activeStackId = null
+        if (current) state.show.cueStackManager.stopHeldUntilPlayheadGo(state)
     }
 
     val entries = entriesOf(stack)

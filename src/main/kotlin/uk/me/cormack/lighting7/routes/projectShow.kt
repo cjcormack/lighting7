@@ -10,6 +10,9 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kotlinx.serialization.Serializable
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import uk.me.cormack.lighting7.fx.CODE_CUE_STACK_LIMIT
+import uk.me.cormack.lighting7.fx.CueStackLimitException
+import uk.me.cormack.lighting7.fx.CueStackManager
 import uk.me.cormack.lighting7.models.*
 import uk.me.cormack.lighting7.state.State
 
@@ -88,15 +91,16 @@ internal fun Route.routeApiRestProjectShow(state: State) {
     // POST /{projectId}/show/deactivate - Deactivate the running stack.
     post<ShowDeactivateResource> { resource ->
         withCurrentProject(state, resource.parent.projectId, "Cannot deactivate - not current project") { project ->
-            val result = transaction(state.database) {
-                val stackId = project.activeStackId ?: return@transaction null
-                project.activeStackId = null
-                project.id.value to stackId
+            val playhead = transaction(state.database) {
+                project.activeStackId.also { project.activeStackId = null }
             }
 
-            if (result != null) {
-                val (projectId, cueStackId) = result
-                state.show.cueStackManager.stopStack(state, cueStackId)
+            // The stacks the playhead left stop with it, and with no playhead still answer to Stop.
+            val manager = state.show.cueStackManager
+            if (playhead != null || manager.heldUntilPlayheadGo().isNotEmpty()) {
+                val projectId = project.id.value
+                playhead?.let { manager.stopStack(state, it) }
+                manager.stopHeldUntilPlayheadGo(state)
                 state.show.fixtures.showChanged(projectId, null, null)
                 // Same shape as /activate, /advance and /go-to: a null `activeStackId` reports
                 // the deactivated state instead of leaving the caller to infer it from a bare 200.
@@ -170,54 +174,114 @@ internal fun Route.routeApiRestProjectShow(state: State) {
         }
     }
 
-    // POST /{projectId}/show/go-to - Jump the playhead to a specific stack.
+    // POST /{projectId}/show/go-to - Move the playhead to a stack, firing or standing by on a cue.
     post<ShowGoToResource> { resource ->
         withCurrentProject(state, resource.parent.projectId, "Cannot go-to - not current project") { project ->
             val request = call.receive<GoToStackRequest>()
-
-            try {
-                val result = transaction(state.database) {
-                    val stack = DaoCueStack.findById(request.stackId)
-                        ?: throw IllegalArgumentException("Stack not found")
-                    if (stack.project.id != project.id) throw IllegalArgumentException("Stack not in this project")
-                    if (stack.type == CueStackType.SEPARATOR.name) {
-                        throw IllegalArgumentException("Cannot go-to a separator")
-                    }
-                    if (!stack.inRunningOrder) return@transaction null
-
-                    val previousCueStackId = project.activeStackId
-                    project.activeStackId = stack.id.value
-
-                    ShowAdvanceData(
-                        projectId = project.id.value,
-                        cueStackId = stack.id.value,
-                        cueStackName = stack.name,
-                        previousCueStackId = previousCueStackId,
-                    )
-                } ?: return@withCurrentProject call.respond(
-                    HttpStatusCode.Conflict,
-                    ErrorResponse("A busk stack is not in the running order: start it from its own GO", CODE_CUE_STACK_NOT_IN_SHOW),
-                )
-
-                val manager = state.show.cueStackManager
-                if (result.previousCueStackId != null && result.previousCueStackId != result.cueStackId &&
-                    !manager.isReleasing(result.previousCueStackId)
-                ) {
-                    manager.deactivateStack(result.previousCueStackId, state)
-                }
-
-                state.show.cueStackManager.activateAtFirstCue(state, result.cueStackId)
-                state.show.fixtures.showChanged(result.projectId, result.cueStackId, result.cueStackName)
-                call.respond(ShowActivateResponse(
-                    projectId = result.projectId,
-                    activeStackId = result.cueStackId,
-                    activatedStackName = result.cueStackName,
+            when (val outcome = performShowGoTo(state, project, request.stackId, request.entryId, request.mode)) {
+                is ShowGoToOutcome.Moved -> call.respond(ShowActivateResponse(
+                    projectId = outcome.projectId,
+                    activeStackId = outcome.stackId,
+                    activatedStackName = outcome.stackName,
                 ))
-            } catch (e: Exception) {
-                call.respond(HttpStatusCode.BadRequest, ErrorResponse(e.message ?: "Failed to go to stack"))
+                is ShowGoToOutcome.Refused -> call.respond(outcome.status, ErrorResponse(outcome.message, outcome.code))
             }
         }
     }
+}
+
+/** What `POST /show/go-to` does, the route's and MCP's `go_cue_stack` alike. */
+internal sealed interface ShowGoToOutcome {
+    /**
+     * The playhead is on [stackId]; under `FIRE` [fired] is the GO it took. [held] is the live stack
+     * it left, kept on stage until the playhead's GO (under `FIRE`, already let go).
+     */
+    data class Moved(
+        val projectId: Int,
+        val stackId: Int,
+        val stackName: String,
+        val fired: CueStackManager.ActivateResult? = null,
+        val held: Int? = null,
+    ) : ShowGoToOutcome
+
+    data class Refused(val status: HttpStatusCode, val message: String, val code: String? = null) : ShowGoToOutcome
+}
+
+/**
+ * Move the playhead to [stackId]. `FIRE` GOes there at once, on [entryId] when named,
+ * else at the armed standby or the first cue. `STANDBY` fires nothing: [entryId], when named, is armed
+ * for the next GO. Either way the stack the playhead left keeps its output until an operator's GO
+ * on the playhead's stack, which lets it go as the new cue comes in
+ * ([CueStackManager.holdUntilPlayheadGo]) — so a `FIRE` never darkens the stage between the two.
+ */
+internal fun performShowGoTo(
+    state: State,
+    project: DaoProject,
+    stackId: Int,
+    entryId: Int?,
+    mode: GoToMode,
+): ShowGoToOutcome {
+    var refusal: ShowGoToOutcome.Refused? = null
+    fun refuse(status: HttpStatusCode, message: String, code: String? = null): Nothing? {
+        refusal = ShowGoToOutcome.Refused(status, message, code)
+        return null
+    }
+    val (previous, moved) = transaction(state.database) {
+        val stack = DaoCueStack.findById(stackId)
+            ?: return@transaction refuse(HttpStatusCode.BadRequest, "Stack not found")
+        if (stack.project.id != project.id) return@transaction refuse(HttpStatusCode.BadRequest, "Stack not in this project")
+        if (stack.type == CueStackType.SEPARATOR.name) return@transaction refuse(HttpStatusCode.BadRequest, "Cannot go-to a separator")
+        if (!stack.inRunningOrder) {
+            return@transaction refuse(
+                HttpStatusCode.Conflict,
+                "A busk stack is not in the running order: start it from its own GO",
+                CODE_CUE_STACK_NOT_IN_SHOW,
+            )
+        }
+        if (entryId != null) {
+            val entry = DaoCueStackEntry.findById(entryId)?.takeIf { it.stackId == stackId }
+                ?: return@transaction refuse(HttpStatusCode.NotFound, "Entry $entryId is not in stack $stackId", CODE_CUE_NOT_IN_STACK)
+            if (entry.cueId == null) {
+                return@transaction refuse(HttpStatusCode.BadRequest, "Entry $entryId is a marker, which cannot be gone to")
+            }
+        }
+        // Read afresh: MCP's project is the project manager's, loaded in an earlier transaction.
+        val current = DaoProject.findById(project.id) ?: return@transaction refuse(HttpStatusCode.NotFound, "Project not found")
+        val previous = current.activeStackId
+        current.activeStackId = stackId
+        previous to ShowGoToOutcome.Moved(current.id.value, stackId, stack.name)
+    } ?: return refusal!!
+
+    val manager = state.show.cueStackManager
+    val landed = moved.copy(held = manager.holdUntilPlayheadGo(previous, stackId))
+    val outcome = try {
+        when (mode) {
+            GoToMode.STANDBY -> {
+                if (entryId != null) {
+                    manager.runState.setStandby(state, stackId, entryId)
+                } else if (!manager.isStackActive(stackId) && manager.runState.isReleasedAtEnd(stackId)) {
+                    // A stack that released at its end has nothing on deck; made live, its GO starts it.
+                    manager.runState.clearReleasedAtEnd(stackId)
+                    manager.runState.publishRunState(state, stackId)
+                }
+                landed
+            }
+            GoToMode.FIRE -> landed.copy(
+                fired = if (entryId != null) {
+                    manager.activateEntry(state, stackId, entryId)
+                } else {
+                    manager.activateAtFirstCue(state, stackId)
+                },
+            )
+        }
+    } catch (e: CueStackLimitException) {
+        ShowGoToOutcome.Refused(HttpStatusCode.Conflict, e.message!!, CODE_CUE_STACK_LIMIT)
+    } catch (e: Exception) {
+        ShowGoToOutcome.Refused(HttpStatusCode.BadRequest, e.message ?: "Failed to go to stack")
+    }
+    // The playhead moved whatever the GO did: every session reads it.
+    state.show.fixtures.showChanged(landed.projectId, stackId, landed.stackName)
+    return outcome
 }
 
 // ─── Resource classes ──────────────────────────────────────────────────
@@ -253,17 +317,19 @@ data class AdvanceShowRequest(
 )
 
 /**
- * Make a stack live, landing on its first cue.
- *
- * There is deliberately no `cueId`: it existed only for the busk view's pinned-cue pads, and a busk
- * pad now applies a cue through `CueStackManager` without moving the playhead at all
- * (`docs/plans/completed/busk-layout-plan.md` D5). Jumping within a stack is
- * `POST /cue-stacks/{id}/go-to-cue`'s job, and it stays the authority.
+ * Move the playhead to [stackId]: `FIRE` GOes there, on [entryId] when named and
+ * otherwise at the armed standby or the first cue; `STANDBY` arms [entryId], when named, and fires
+ * nothing. See [performShowGoTo].
  */
 @Serializable
 data class GoToStackRequest(
     val stackId: Int,
+    val entryId: Int? = null,
+    val mode: GoToMode = GoToMode.FIRE,
 )
+
+@Serializable
+enum class GoToMode { FIRE, STANDBY }
 
 @Serializable
 data class ShowActivateResponse(

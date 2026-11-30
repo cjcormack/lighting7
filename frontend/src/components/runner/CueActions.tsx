@@ -12,6 +12,7 @@ import {
   ListX,
   Loader2,
   MoreHorizontal,
+  Play,
   RefreshCw,
   SquarePen,
   Trash2,
@@ -53,6 +54,7 @@ import { TIMELINE_LAST_FOLD_CLASS } from './timelineFolds'
 import { isRemoteMode } from '@/lib/remoteMode'
 import { CopyOscAddressMenu } from '@/components/osc/CopyOscAddressMenu'
 import { AssignCueToSurfaceItem } from '@/components/surfaces/AssignCueToSurface'
+import { useCueGoToContext } from './cueGoTo'
 
 /** One row the actions act on: a cue, and the entry it was opened from (null for a loose cue). */
 export interface CueActionRow {
@@ -169,7 +171,8 @@ interface CueActionsProps {
  *   `onDuplicated`; over several rows, each in row order. **Remove from stack**
  *   deletes the entry and keeps the cue. **Delete…** is the D8 confirm, one for all the rows.
  *   **⋯** holds *Add to stack…*, *Move to stack…* — the entry whole, number, follow and anchor with
- *   it — and *Copy link*.
+ *   it — and *Copy link*, and for a cue in a running-order stack off the playhead *Go to this cue
+ *   now*, from the page's `CueGoTo`.
  * - **Locked, only Blind edit works** (D8, §4.6): every other action asks to unlock, or is disabled
  *   with the reason where the lock is not the operator's to lift. Over several rows the one-cue
  *   actions are disabled with [ONE_CUE_REASON].
@@ -210,6 +213,9 @@ export function CueActions({
 
   const one = rows.length === 1 ? rows[0] : null
   const edited = useCueEdited(projectId, one?.cueId ?? -1)
+  // *Go to this cue now* is transport, not editing, so the lock leaves it alone.
+  const goTo = useCueGoToContext()
+  const goNow = one?.entryId != null && one.stackId != null && goTo?.reaches(one.stackId) ? { ...one, entryId: one.entryId, stackId: one.stackId } : null
   const placed = rows.filter((r) => r.entryId != null && r.stackId != null)
   /** Locked with no way to unlock here: everything but Blind edit is off. */
   const lockedOut = locked && onRequestUnlock == null
@@ -477,6 +483,18 @@ export function CueActions({
 
   const stackMenus = (
     <>
+      {goNow != null && (
+        <>
+          <DropdownMenuItem
+            title="Move the playhead here and fire this cue now"
+            onSelect={() => goTo?.goNow(goNow.stackId, goNow.entryId)}
+          >
+            <Play className="size-3.5" />
+            Go to this cue now
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+        </>
+      )}
       <DropdownMenuSub>
         <DropdownMenuSubTrigger disabled={reasons.add != null} title={reasons.add ?? undefined}>
           <ListPlus className="size-3.5" />
