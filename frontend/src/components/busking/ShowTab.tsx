@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react'
 import { isInRunningOrder } from '@/lib/runningOrder'
 import { ProgrammerIndicator } from '@/components/ProgrammerIndicator'
 import { OffPlayheadBanner } from '@/components/runner/OffPlayheadBanner'
+import { stackOnStage } from '@/components/runner/cueGoTo'
 import { RunMobile } from '@/components/runner/mobile/RunMobile'
 import { useCueLocationLabels, useRunnerDisplay } from '@/hooks/useRunnerDisplay'
 import { useMakeStackLive } from '@/hooks/useMakeStackLive'
@@ -49,10 +50,9 @@ const NO_REQUEUE = () => {}
  *
  * **The picker browses, and the banner is what makes browsing honest.** The tab follows the live
  * stack until the picker names another; then it reads that stack, `OffPlayheadBanner` says so,
- * and requeue is inert — exactly the phone branch of `ShowPage`, whose reasoning this borrows: the
- * picker could otherwise leave the operator reading a stack GO does not act on with nothing
- * whatsoever saying so. *Make live* is `useMakeStackLive`, the same sequence Show runs. A browsed
- * stack that becomes live is simply followed again.
+ * and requeue is inert: the picker could otherwise leave the operator reading a stack GO does not
+ * act on with nothing whatsoever saying so. *Make live* is `useMakeStackLive`, the same sequence
+ * Show runs. A browsed stack that becomes live is simply followed again.
  */
 export function ShowTab({ projectId, show }: { projectId: number; show: ShowTabSource }) {
   const { transport } = show
@@ -93,7 +93,7 @@ export function ShowTab({ projectId, show }: { projectId: number; show: ShowTabS
         <OffPlayheadBanner
           liveStackName={transport.activeStack?.name ?? null}
           selectedStackName={stack.name}
-          liveCueIsOnStage={transport.serverActiveCueId != null}
+          onStageName={stackOnStage(stacks, activeStackId, stack.id)?.name ?? null}
           onJumpToLive={() => setBrowsedStackId(null)}
           onMakeLive={isInRunningOrder(stack) ? () => makeLive(stack) : undefined}
         />
@@ -107,8 +107,8 @@ export function ShowTab({ projectId, show }: { projectId: number; show: ShowTabS
         onGo={transport.go}
         onBack={transport.back}
         onSelectStack={selectStack}
-        // Inert off the playhead, for the reason the phone's is: `setStandby` arms the *playhead's*
-        // stack, so a tap here would arm a cue that is not in it.
+        // Inert off the playhead: `setStandby` arms the *playhead's* stack, so a tap here would arm
+        // a cue that is not in it.
         onRequeueCue={offPlayhead ? NO_REQUEUE : requeue}
         projectId={projectId}
         fadeStackId={activeStackId}

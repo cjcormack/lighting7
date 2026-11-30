@@ -36,6 +36,8 @@ import { usePatchProjectCueMutation } from '../store/cues'
 import { usePatchCueStackEntryMutation } from '../store/cueStacks'
 import { useNarrowContainer } from '../hooks/useContainerBand'
 import { useShowBarProps } from '../hooks/useShowBarProps'
+import { useCueGoTo } from '../hooks/useCueGoTo'
+import { CueGoToContext } from '../components/runner/cueGoTo'
 import {
   useAddBookmarkMarkerMutation,
   useAddBookmarkMarkersMutation,
@@ -745,15 +747,20 @@ export function PromptBookViewerPage() {
     })
   })
 
+  const { goTo, dialog: goToDialog } = useCueGoTo({ projectId: projectIdNum, stacks, activeStackId, transport })
+
   // Arm a cue as the next GO (mirrors the Run page's standby). Does NOT fire it. The
-  // transport ignores the live cue; we just also close the narrow drawer here.
+  // transport ignores the live cue; we just also close the narrow drawer here. A cue in another
+  // stack is made next there, which moves the playhead.
   const handleSetStandby = useCallback(
     (entryId: number) => {
       const flat = cueOrder[cueOrderIndex.get(entryId) ?? -1]
-      if (flat) transport.setStandby(flat.cueId, entryId)
+      if (flat == null) return
+      if (flat.stackId !== activeStackId) goTo.next(flat.stackId, entryId)
+      else transport.setStandby(flat.cueId, entryId)
       setDrawerOpen(false)
     },
-    [transport, cueOrder, cueOrderIndex],
+    [transport, cueOrder, cueOrderIndex, activeStackId, goTo],
   )
 
   // Jump to the cue's editor in Program, deep-linking to the exact cue (mirrors Run's
@@ -966,6 +973,7 @@ export function PromptBookViewerPage() {
       onInputCapture={noteEdit}
     >
       {numberDialog}
+      {goToDialog}
       <ShowHeader
         view="prompt-book"
         projectId={projectIdNum}
@@ -1167,7 +1175,11 @@ export function PromptBookViewerPage() {
           />
         )}
 
-        {!isNarrow && <CueStackPanel {...railProps} />}
+        {!isNarrow && (
+          <CueGoToContext.Provider value={goTo}>
+            <CueStackPanel {...railProps} />
+          </CueGoToContext.Provider>
+        )}
 
         {/* Tablet / phone: rail slides in from the right over a scrim. */}
         {isNarrow && (
@@ -1185,7 +1197,9 @@ export function PromptBookViewerPage() {
                 drawerOpen ? 'translate-x-0' : 'translate-x-full',
               )}
             >
-              <CueStackPanel {...railProps} inDrawer onClose={() => setDrawerOpen(false)} />
+              <CueGoToContext.Provider value={goTo}>
+                <CueStackPanel {...railProps} inDrawer onClose={() => setDrawerOpen(false)} />
+              </CueGoToContext.Provider>
             </div>
           </>
         )}

@@ -82,13 +82,7 @@ class ProgramTransportTest : RouteIntegrationTest() {
         assertEquals(HttpStatusCode.BadRequest, goToSeparator.status, "go-to a separator must be rejected")
     }
 
-    /**
-     * `/show/go-to` names a stack and lands on its first cue — there is no `cueId` any more.
-     *
-     * It existed for the busk view's pinned-cue pads; a busk pad now applies a cue through
-     * `CueStackManager` without moving the playhead at all (busk-layout plan D5), so the parameter
-     * lost its only caller and went. Jumping within a stack is `/cue-stacks/{id}/go-to-cue`'s job.
-     */
+    /** `/show/go-to` naming only a stack fires it at its first cue; `ShowGoToRouteTest` has the cue and the mode. */
     @Test
     fun `go-to activates a stack at its first cue`() = testApplication {
         mountTestApp(state)

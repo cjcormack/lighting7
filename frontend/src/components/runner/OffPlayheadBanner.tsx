@@ -26,26 +26,27 @@ import {
  *    still available while the show is locked, because moving the playhead is *transport*, not
  *    editing; the lock guards the show's contents, not where it is playing from.
  *
- * The confirmation is not ceremony. `POST /show/go-to` deactivates the stack being left, then calls
- * `activateAtFirstCue` on the target — so the target's first cue genuinely fires, and the desk
- * darkens it again immediately afterwards to arrive armed rather than playing. Mid-show that is a
- * visible blip on stage on top of losing the current cue, which is worth one press to acknowledge.
- * Asked only when there is something to lose: with the show stopped, or the current stack already
- * dark, it goes straight through. A busk stack is never the playhead (lighting7 busk-stack plan D4),
- * so its host passes no [onMakeLive] and only *Jump to live* is offered.
+ * *Make this stack live* is `POST /show/go-to` under `STANDBY` with no cue: nothing on stage
+ * moves, the stack on stage keeps it, and the next GO starts the target and takes that stack down as
+ * it lands. It still asks first while another stack has a cue on stage, because it changes what GO
+ * fires; with nothing on stage it goes straight through. A busk stack is never the playhead (lighting7 busk-stack plan D4), so its host passes no
+ * [onMakeLive] and only *Jump to live* is offered.
  */
 export function OffPlayheadBanner({
   liveStackName,
   selectedStackName,
-  liveCueIsOnStage,
+  onStageName,
   onJumpToLive,
   onMakeLive,
 }: {
   /** The playhead stack's name, or null when the show is not running. */
   liveStackName: string | null
   selectedStackName: string
-  /** Whether the stack being left currently has a cue on stage — the thing a jump costs. */
-  liveCueIsOnStage: boolean
+  /**
+   * The running-order stack with a cue on stage other than the one being read (`stackOnStage`), or
+   * null when there is none: the playhead's, or one it left on stage until its next GO.
+   */
+  onStageName: string | null
   onJumpToLive: () => void
   /** Absent for a stack that cannot be the playhead. */
   onMakeLive?: () => void
@@ -71,7 +72,7 @@ export function OffPlayheadBanner({
             size="sm"
             variant="outline"
             className="h-6 px-2 text-xs"
-            onClick={() => (liveCueIsOnStage ? setConfirming(true) : onMakeLive())}
+            onClick={() => (onStageName != null ? setConfirming(true) : onMakeLive())}
           >
             Make this stack live
           </Button>
@@ -83,9 +84,8 @@ export function OffPlayheadBanner({
           <DialogHeader>
             <DialogTitle>Move the playhead to {selectedStackName}?</DialogTitle>
             <DialogDescription>
-              {liveStackName} is on stage. Moving the playhead takes its current cue down, briefly
-              outputs the first cue of {selectedStackName}, then leaves it armed and dark ready for
-              GO.
+              {onStageName} stays on stage. The next GO starts {selectedStackName}{' '}
+              and takes it down as {selectedStackName} comes in.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="flex-row justify-end gap-2">

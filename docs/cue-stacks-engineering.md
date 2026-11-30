@@ -307,12 +307,18 @@ GO fade off the stack without moving its weights (`detach`), and lets its hold g
 - A stop on a stack already stopped and still releasing changes nothing: the release runs on.
 - A GO or restart mid-release snaps its new cue on, as every start does, and cancels the release; the
   releasing rows snap off unless another hold keeps them.
-- A stack delete, a project switch, the undo restorer and the show's advance and go-to from an active
-  stack let go at once (`deactivateStack`), cutting a release short. The advance and go-to leave a
+- A stack delete, a project switch, the undo restorer and the show's advance from an active stack let
+  go at once (`deactivateStack`), cutting a release short. A go-to lets the stack it left go the same
+  way, but only at the next operator GO on the playhead's stack (`holdUntilPlayheadGo`), the
+  "already on this entry" GO and a Release at the end included. A follow on either stack does not
+  release it; an operator's GO on the held stack itself takes it out of the hold. The hold is carried
+  across a same-project reload (`ShowCarry.heldForPlayheadGo`), and the show's Stop, or anything that
+  clears the playhead (a stack delete, an undo), stops the held stacks over their release times,
+  since no playhead GO will come. The advance and go-to leave a
   stack that is stopped and still releasing alone (`isReleasing`), so a GO into Act 2 during Act 1's
-  release lets it finish; a stack stopped with no release running is torn down as before, its standby
-  with it.
-- *Make this stack live* keeps today's snap: the REST deactivate takes `snap: true`.
+  release lets it finish; a stack stopped with no release running is torn down by the advance as
+  before, its standby with it.
+- *Make this stack live* fires nothing: it is the go-to's `STANDBY`.
 
 ## Runtime: CueStackManager and the hold registry
 
@@ -1491,7 +1497,12 @@ by name.
 - `go_cue_stack` — GO: fire whatever is on deck, starting the stack if it is stopped. It calls
   `CueStackManager.go`, which is also what `SurfaceActions.cueStackGo` calls — the active-or-not
   branch is GO's whole meaning, so the model, the tablet and the physical GO button press one
-  button rather than three implementations of it
+  button rather than three implementations of it. A named entry (`entryId` or `number`) fires that
+  entry instead. On a running-order stack that is neither live nor the playhead's, while the show
+  runs, or with `mode: STANDBY` on any running-order stack, it is the show's go-to
+  (`performShowGoTo`): the playhead moves there, `FIRE` (the default) fires and `STANDBY` arms the
+  named entry, and the stack the playhead left stays on stage until the next GO. `STANDBY` on a busk
+  stack is refused, pointing at `set_standby`
 - `advance_cue_stack` — Advance forward/backward; the model is pointed at `go_cue_stack` for FORWARD
   and this for BACKWARD
 - `set_standby` — Arm an entry (or, naming none, disarm) as what the next GO fires, without moving a

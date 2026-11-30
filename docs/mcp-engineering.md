@@ -212,7 +212,10 @@ until the model can see what is loaded there.
 **A cue's places** (cue model plan §3.10). A cue may sit in several stacks, twice in one, or in none,
 so every tool names a cue by id and a place by **entry** — `entryId`, or the stack's `number`, the
 one the Show view shows and unique in its stack (`ai/CueEntryRefs.kt`'s `EntryRef` and
-`findStackEntry`). `activate_cue_stack` and `set_standby` take one and refuse a `cueId` by name;
+`findStackEntry`). `activate_cue_stack`, `go_cue_stack` and `set_standby` take one and refuse a
+`cueId` by name; `go_cue_stack` onto a running-order stack that is neither live nor the playhead's,
+while the show runs, or with `mode: STANDBY`, moves the show's playhead there as `POST /show/go-to`
+does (`performShowGoTo`, `docs/cue-stacks-engineering.md` §"MCP tools");
 `add_cue_to_stack` and `create_cue` (with `stackId`) take a new entry's `number` and `after`;
 `remove_cue_from_stack` and `move_cue_to_stack` are the REST entry delete and move
 (`announceEntriesRemoved`, `moveEntryChecked`); `include_into_programmer` names the entry a cue is

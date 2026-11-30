@@ -83,10 +83,21 @@ surface whose whole point is now that a stray click cannot change the show.
 - The browse cursor is the **URL** (`/show/stacks/:stackId`), which is deep-linkable and needs no
   reconciliation. Run's local cursor and its `manualSwitchRef` are both gone; the ref existed only to
   suppress one `resetStack` in the stale-cache window the destructive click opened.
-- Arming is `OffPlayheadBanner`'s **Make this stack live**, confirm-gated while a cue is on stage.
-  The confirmation is not ceremony: `POST /show/go-to` deactivates the stack being left and then
-  calls `activateAtFirstCue` on the target, so the target's first cue genuinely fires and the desk
-  darkens it again to arrive armed. Mid-show that is a visible blip on top of losing the current cue.
+- Arming another stack is explicit (lighting7 hall notes D12), and every way of doing it is
+  `POST /show/go-to` through `useMakeStackLive`:
+  - `OffPlayheadBanner`'s **Make this stack live** is `STANDBY` with no cue.
+  - A row of a running-order stack off the playhead keeps its standby action, now **Next: Act 2 Q8**
+    (`STANDBY` with the row's entry): the pip, a locked row's body, the phone's tap and the Prompt
+    Book rail's button. The row's ⋯ menu adds **Go to this cue now** (`FIRE`).
+  - Under `STANDBY` nothing on stage moves: the stack the playhead left keeps the stage until the
+    next GO, which lets it go as the new cue lands. The client deactivates nothing.
+  - The row actions and the banner confirm while another running-order stack has a cue on stage
+    (`stackOnStage`: the playhead's, or one it left on stage), and name that stack. A busk stack is
+    never reached this way, and with the show stopped no row is.
+  - The page that owns the transport provides a `CueGoTo` (`components/runner/cueGoTo.ts`) through
+    context, which `ShowView`, the arm labels (`useCueArmLabel`), `CueActions` and the rail read, so
+    no row is handed the two actions by prop. The live stack's own rows still arm through
+    `transport.setStandby`.
 - The **playhead is followed only while standing on it**: a boundary GO brings the view along for an
   operator who was watching the show, and leaves an operator reading elsewhere where they were.
 
@@ -214,7 +225,7 @@ API Layer          Type definitions + WebSocket subscription factories
 | `src/components/ShowBar.tsx` | Row 3, **identical on the two live views that have one** — Show and the Prompt Book (Busk had one until the busk-chrome plan's session A moved its transport into the side sheet's Show tab): speed masters, programmer chip, active→next, BACK/GO. Every host spreads `showBarProps`; only `showShortcuts` is overridden. **No Blind tile, for any host** — Blind is the programmer's action bar's since `PD-BLIND-ON-PROGRAMMER`, and the programmer chip is how a bar reports it. The **programmer draws no bar at all** since the space plan's session 5; see this repo's `CLAUDE.md` §Cues, Stacks & Triggers for what that deliberately costs. |
 | `src/lib/programmerFade.ts` | The programmer's fade time, as a `lib/syncStore.ts` singleton: the action bar's picker writes it, Clear and Blind beside it subscribe, and the marquee's Backspace reads it at press time. A store, not a `usePersistentState` per reader, so a value the picker writes reaches every reader. |
 | `src/components/runner/StackTabStrip.tsx` | Sibling-stack switcher. `selectedStackId` owns the underline, `liveStackId` the green pip — **selecting never moves the playhead**. |
-| `src/components/runner/OffPlayheadBanner.tsx` | Shown while reading a stack that is not the playhead: *Jump to live* (navigation) and *Make this stack live* (confirm-gated `go-to`). |
+| `src/components/runner/OffPlayheadBanner.tsx` | Shown while reading a stack that is not the playhead: *Jump to live* (navigation) and *Make this stack live* (confirm-gated `go-to`, `STANDBY`). |
 | `src/components/runner/ShowLockControl.tsx` | The lock toggle and its re-lock countdown, for `ShowHeader`'s `actions` slot. |
 | `src/components/runner/MarkerRow.tsx` | Separator row (shared desktop + mobile) |
 | `src/components/runner/OutOfOrderBanner.tsx` | Warning when cue numbers are not ascending. Withheld while locked — "Fix Order" re-sorts a whole stack in one press. |
@@ -642,10 +653,9 @@ When a cue has `autoAdvance: true`:
 2. Blue progress bar shows countdown
 3. On expiry, auto-fires GO
 
-### Stack Switching (entry strip click)
-1. Deactivates current stack on backend if active
-2. Calls `POST /project/{id}/show/go-to` with target entry ID
-3. Runner state resets: standby = first cue, completed = empty
+### Stack Switching
+A tab click only navigates (§"Browsing versus arming"). Moving the playhead is
+`POST /project/{id}/show/go-to` with the target stack, and a cue and a mode where a row asked.
 
 ## Show Activation
 
@@ -677,7 +687,7 @@ GET    /project/{id}/show                       Get playhead state { projectId, 
 POST   /project/{id}/show/activate              Start playback (first runnable stack)
 POST   /project/{id}/show/deactivate            Stop playback
 POST   /project/{id}/show/advance               GO to next/prev runnable stack (skips separators)
-POST   /project/{id}/show/go-to                 Jump to a specific stack { stackId } (rejects separators)
+POST   /project/{id}/show/go-to                 Move the playhead { stackId, entryId?, mode?: FIRE | STANDBY } (rejects separators and busk stacks)
 ```
 Stack *content and order* (including separators) live under `/cue-stacks` below — there is no
 separate show-entries collection.

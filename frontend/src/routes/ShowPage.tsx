@@ -16,6 +16,8 @@ import { OffPlayheadBanner } from '../components/runner/OffPlayheadBanner'
 import { RunMobile } from '../components/runner/mobile/RunMobile'
 import { useCueLocationLabels, useRunnerDisplay } from '../hooks/useRunnerDisplay'
 import { useMakeStackLive } from '../hooks/useMakeStackLive'
+import { useCueGoTo } from '../hooks/useCueGoTo'
+import { CueGoToContext, stackOnStage } from '../components/runner/cueGoTo'
 import { NotInProductionLabel, ShowLockControl } from '../components/runner/ShowLockControl'
 import { ShowHeader } from '../components/ShowHeader'
 import { ImmersiveEscape } from '@/components/ImmersiveEscape'
@@ -34,7 +36,7 @@ import {
 /** Below this container width the view becomes the phone runner, which is always locked. */
 const MOBILE_RUNNER_THRESHOLD = 600
 
-/** Stable no-op for the phone runner's requeue while it is reading a stack off the playhead. */
+/** Stable no-op for the phone runner's requeue on a stack off the playhead that cannot be made next. */
 const NO_REQUEUE = () => {}
 
 /**
@@ -220,8 +222,17 @@ export function ShowPage({ stackView = 'cards' }: { stackView?: CardsListView } 
   )
 
   // Move the playhead to the stack being read — `OffPlayheadBanner`'s *Make live*, shared with the
-  // busk view's Show tab; the hook's docblock has the three things to know about the sequence.
+  // busk view's Show tab.
   const handleMakeLive = useMakeStackLive(projectIdNum, activeStackId, transport)
+
+  const { goTo, dialog: goToDialog } = useCueGoTo({ projectId: projectIdNum, stacks, activeStackId, transport })
+  const phoneStackId = phoneStack?.id ?? null
+  const handlePhoneNext = useCallback(
+    (_cueId: number, entryId?: number) => {
+      if (phoneStackId != null && entryId != null) goTo.next(phoneStackId, entryId)
+    },
+    [goTo, phoneStackId],
+  )
 
   /**
    * Record into a *new* cue in this stack — what replaced "Add Cue". Recording into an existing cue
@@ -450,7 +461,7 @@ export function ShowPage({ stackView = 'cards' }: { stackView?: CardsListView } 
     )
   }
 
-  return (
+  const page = (
     <div className="flex flex-col h-full">
       <ShowHeader
         view="show"
@@ -508,7 +519,7 @@ export function ShowPage({ stackView = 'cards' }: { stackView?: CardsListView } 
             <OffPlayheadBanner
               liveStackName={activeStack?.name ?? null}
               selectedStackName={phoneStack.name}
-              liveCueIsOnStage={transport.serverActiveCueId != null}
+              onStageName={stackOnStage(stacks, activeStackId, phoneStack.id)?.name ?? null}
               onJumpToLive={() =>
                 activeStackId != null &&
                 navigate(`/projects/${projectIdNum}/show/stacks/${activeStackId}`)
@@ -525,9 +536,8 @@ export function ShowPage({ stackView = 'cards' }: { stackView?: CardsListView } 
             onGo={transport.go}
             onBack={transport.back}
             onSelectStack={handleSelectStack}
-            // Inert off the playhead, for the reason the desktop rows are: `setStandby` arms the
-            // *playhead's* stack, so a tap here would arm a cue that is not in it.
-            onRequeueCue={phoneOffPlayhead ? NO_REQUEUE : handleSetStandby}
+            // `setStandby` arms the *playhead's* stack, so off it a tap makes the cue next there.
+            onRequeueCue={!phoneOffPlayhead ? handleSetStandby : goTo.reaches(phoneStackId) ? handlePhoneNext : NO_REQUEUE}
             projectId={projectIdNum}
             fadeStackId={activeStackId}
             activeLocation={activeCue ? locationByCue.get(activeCue.id) ?? null : null}
@@ -571,7 +581,7 @@ export function ShowPage({ stackView = 'cards' }: { stackView?: CardsListView } 
               <OffPlayheadBanner
                 liveStackName={activeStack?.name ?? null}
                 selectedStackName={drillStack.name}
-                liveCueIsOnStage={transport.serverActiveCueId != null}
+                onStageName={stackOnStage(stacks, activeStackId, drillStack.id)?.name ?? null}
                 onJumpToLive={() =>
                   activeStackId != null &&
                   navigate(`/projects/${projectIdNum}/show/stacks/${activeStackId}`)
@@ -621,6 +631,9 @@ export function ShowPage({ stackView = 'cards' }: { stackView?: CardsListView } 
           defaultCueStackId={recordStackId}
         />
       )}
+      {goToDialog}
     </div>
   )
+
+  return <CueGoToContext.Provider value={goTo}>{page}</CueGoToContext.Provider>
 }

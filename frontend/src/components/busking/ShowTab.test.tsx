@@ -141,7 +141,7 @@ describe('ShowTab', () => {
     // Make live is the same go-to sequence Show runs.
     fireEvent.click(screen.getByRole('button', { name: 'Make live' }))
     expect(show.transport.cancelAnimations).toHaveBeenCalledTimes(1)
-    expect(goToStack).toHaveBeenCalledWith({ projectId: 1, stackId: 2 })
+    expect(goToStack).toHaveBeenCalledWith({ projectId: 1, stackId: 2, mode: 'STANDBY' })
     fireEvent.click(screen.getByRole('button', { name: 'Jump to live' }))
     expect(screen.queryByTestId('off-playhead')).toBeNull()
     expect(runnerProps.mock.calls.at(-1)![0].stack).toBe(stacks[0])

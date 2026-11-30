@@ -176,8 +176,57 @@ class CueStackManager(
         return id.takeIf { it != NO_STACK }
     }
 
+    /**
+     * Stacks the playhead left without firing where it went: each keeps its output until an
+     * operator's GO on the playhead's stack, which lets them go as its cue comes in. A held stack's
+     * own follow keeps it held; an operator's GO on the held stack itself takes it out of the hold.
+     */
+    private val heldForPlayheadGo: MutableSet<Int> = ConcurrentHashMap.newKeySet()
+
+    /**
+     * The playhead has moved from [left] to [playhead] without a GO: [left], while it is live, stays
+     * on stage until the playhead's next GO. A stack already held stays held; [playhead] is not.
+     *
+     * @return [left] when this put it in the hold.
+     */
+    fun holdUntilPlayheadGo(left: Int?, playhead: Int): Int? {
+        val held = left?.takeIf { it != playhead && isStackActive(it) }
+        if (held != null) heldForPlayheadGo += held
+        heldForPlayheadGo -= playhead
+        heldForPlayheadGo.retainAll { isStackActive(it) }
+        return held
+    }
+
+    /** A reload brings back what the outgoing show held, the playhead's own stack excepted. */
+    fun restoreHeldUntilPlayheadGo(held: Set<Int>, playhead: Int?) {
+        if (playhead == null) return
+        heldForPlayheadGo += held.filter { it != playhead && isStackActive(it) }
+    }
+
+    /** The stacks [holdUntilPlayheadGo] is keeping on stage. */
+    fun heldUntilPlayheadGo(): Set<Int> = heldForPlayheadGo.filter(::isStackActive).toSet()
+
+    /**
+     * The show stops, or loses its playhead: the held stacks stop over their release times, since no
+     * playhead GO will come to let them go.
+     */
+    fun stopHeldUntilPlayheadGo(state: State) {
+        val held = heldForPlayheadGo.toList()
+        heldForPlayheadGo.clear()
+        held.filter(::isStackActive).forEach { stopStack(state, it) }
+    }
+
+    /** A GO has landed on the playhead's stack [playhead]: what the playhead left goes now. */
+    private fun releaseHeldForPlayheadGo(state: State, playhead: Int) {
+        heldForPlayheadGo -= playhead
+        val held = heldForPlayheadGo.toList()
+        heldForPlayheadGo.removeAll(held.toSet())
+        held.filter(::isStackActive).forEach { deactivateStack(it, state) }
+    }
+
     /** [stackId] is deleted: its FX amount and its uuid's resolution go with it. */
     fun forgetStack(stackId: Int) {
+        heldForPlayheadGo -= stackId
         fxAmounts.forget(stackId)
         runState.clearReleasedAtEnd(stackId)
         stackIdsByUuid.values.removeIf { it == stackId }
@@ -236,8 +285,11 @@ class CueStackManager(
         }.also { DeskMetrics.global.cueGo.record((System.nanoTime() - started) / 1_000_000.0) }
     }
 
-    /** What a GO reads of its stack beside the cue: its band, and whether it replaces the show. */
-    private data class StackGo(val band: StackRanks.Band, val replaces: Boolean)
+    /**
+     * What a GO reads of its stack beside the cue: its band, whether it replaces the show, and
+     * whether it is the playhead's stack.
+     */
+    private data class StackGo(val band: StackRanks.Band, val replaces: Boolean, val isPlayhead: Boolean)
 
     private fun activate(
         state: State,
@@ -266,7 +318,7 @@ class CueStackManager(
             Triple(
                 buildCueGoData(cue, entry),
                 MoveInDarkService.Go(settings, cue.moveInDarkSettings, active),
-                StackGo(StackRanks.bandOf(stack.inRunningOrder), stack.replacesShow),
+                StackGo(StackRanks.bandOf(stack.inRunningOrder), stack.replacesShow, stack.project.activeStackId == stackId),
             )
         }
 
@@ -275,8 +327,8 @@ class CueStackManager(
             (if (operator) holds.ranks.takeTop(stackId, stackGo.band) else holds.ranks.keep(stackId, stackGo.band))
                 .also { starting += stackId }
         }
-        try {
-            return activatePlaced(state, stackId, entryId, scope, fireEvents, setTempo, cueData, moveInDarkGo, stackGo, moved)
+        val result = try {
+            activatePlaced(state, stackId, entryId, scope, fireEvents, setTempo, cueData, moveInDarkGo, stackGo, moved)
         } catch (e: Exception) {
             // A GO that failed before the stack was live leaves it nowhere.
             if (!activeStacks.containsKey(stackId) && !crossfades.isReleasing(stackId)) applyRankChanges(holds.ranks.remove(stackId))
@@ -284,6 +336,11 @@ class CueStackManager(
         } finally {
             synchronized(rankLock) { starting -= stackId }
         }
+        // After the incoming cue is on, so a stack the playhead left never goes before it.
+        if (operator) {
+            if (stackGo.isPlayhead) releaseHeldForPlayheadGo(state, stackId) else heldForPlayheadGo -= stackId
+        }
+        return result
     }
 
     private fun activatePlaced(
@@ -437,7 +494,7 @@ class CueStackManager(
         val currentState = activeStacks[stackId]
             ?: throw IllegalStateException("Stack $stackId is not active")
 
-        val (target, release) = transaction(state.database) {
+        val (target, release, isPlayhead) = transaction(state.database) {
             val stack = DaoCueStack.findById(stackId)
                 ?: throw IllegalArgumentException("Cue stack not found: $stackId")
 
@@ -460,12 +517,16 @@ class CueStackManager(
                     runState.detachedIndex(stackId, currentState.detachedAt),
                 )
             }
-            found to (found == null && direction == AdvanceDirection.FORWARD && stack.releaseAtEnd)
+            val releases = found == null && direction == AdvanceDirection.FORWARD && stack.releaseAtEnd
+            Triple(found, releases, stack.project.activeStackId == stackId)
         } ?: return null
+        // A GO that lands no new cue on the playhead's stack is still the playhead's GO.
+        val playheadGo = operator && direction == AdvanceDirection.FORWARD && isPlayhead
 
         if (release) {
             val cueName = transaction(state.database) { DaoCue.findById(currentState.activeCueId)?.name ?: "Unknown" }
             stop(state, stackId, scope, atEnd = true)
+            if (playheadGo) releaseHeldForPlayheadGo(state, stackId)
             return ActivateResult(
                 stackId = stackId,
                 entryId = currentState.activeEntryId,
@@ -479,6 +540,7 @@ class CueStackManager(
 
         // Already on this entry — no-op
         if (next.entryId == currentState.activeEntryId) {
+            if (playheadGo) releaseHeldForPlayheadGo(state, stackId)
             return ActivateResult(
                 stackId = stackId,
                 entryId = next.entryId,

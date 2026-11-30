@@ -752,10 +752,11 @@ long form of all three.
 **Browsing a stack never moves the playhead.** A tab click used to run
 `deactivate(old) → goToStack → deactivate(target)`, so one unconfirmed press took the live cue off
 stage and repositioned every other client. `StackTabStrip` now takes `selectedStackId` (the underline)
-and `liveStackId` (the green pip) as separate props, and arming is an explicit, confirm-gated control
-in `OffPlayheadBanner`. The confirmation is not ceremony: `POST /show/go-to` deactivates the stack
-being left and then calls `activateAtFirstCue` on the target, so the target's first cue genuinely
-fires and the desk darkens it again — a visible blip on top of losing the current cue.
+and `liveStackId` (the green pip) as separate props, and arming another stack is explicit: the
+banner's *Make this stack live*, and on a row of a running-order stack off the playhead *Next: Act 2
+Q8* and the ⋯ menu's *Go to this cue now* (lighting7 hall notes D12). Each is `POST /show/go-to`;
+under `STANDBY` the stack being left keeps the stage until the next GO. See
+`docs/show-mode-engineering.md` §"Browsing versus arming".
 
 **Busk stacks come after the show's own** (lighting7 busk-stack plan D1–D4). A stack with
 `inRunningOrder` false is a busk stack, run from its own GO or a pad, never the playhead's. The tab
@@ -770,8 +771,7 @@ picker draw keep every stack, busk stacks included. Two predicates answer the GO
 (`isGoReleases`: the playhead stack is set to Release, live, nothing armed) sends GO to the stack's own
 advance, which releases it, and **nothing on deck** (`isNothingOnDeck`: no next cue, or the run
 state's `releasedAtEnd`) makes it the boundary GO; `useShowTransport` exposes both, and the phone's
-GO/END reads them through `RunnerDisplayState`. *Make this stack live* deactivates with `snap: true`,
-since a stop otherwise fades over the stack's release time. `CueStackForm` carries *In the running
+GO/END reads them through `RunnerDisplayState`. `CueStackForm` carries *In the running
 order*, *After the last cue* (Stay · Loop · Release, one choice) and *Release time*; turning the
 switch off sets Release unless the stack loops.
 

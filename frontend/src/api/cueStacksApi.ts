@@ -311,15 +311,17 @@ export interface AdvanceProgramRequest {
   deactivatePrevious?: boolean
 }
 
+/** `FIRE` GOes at once; `STANDBY` moves the playhead and arms, firing nothing. */
+export type GoToMode = 'FIRE' | 'STANDBY'
+
 /**
- * Make a stack live, landing on its first cue.
- *
- * There is deliberately no `cueId`: it existed for the busk view's pinned-cue pads, and a busk pad
- * now applies a cue through the cue-stack manager without moving the playhead at all. Jumping
- * within a stack is `goToCueInStack`'s job — see the note where that endpoint was removed.
+ * Move the playhead to a stack (`POST /show/go-to`). [entryId] names the cue to fire or arm; absent,
+ * the stack's armed standby or first cue. The server's default [mode] is `FIRE`.
  */
 export interface GoToStackRequest {
   stackId: number
+  entryId?: number
+  mode?: GoToMode
 }
 
 export interface ProgramActivateResponse {

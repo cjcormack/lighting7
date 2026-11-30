@@ -15,6 +15,7 @@ import type { BookmarkDto, BookmarkKind } from '../../api/promptBooksApi'
 import type { CueRunStatus } from './AnchorOverlay'
 import { DesyncWarningsPanel } from './DesyncWarningsPanel'
 import { PromptBookCueCard } from './PromptBookCueCard'
+import { useCueGoToContext } from '@/components/runner/cueGoTo'
 
 // Stable identity for the common case (a cue with no warnings) — a fresh `[]` literal here
 // would be a new prop value every render and defeat `PromptBookCueCard`'s memo for almost
@@ -56,9 +57,9 @@ interface CueStackPanelProps {
   modeOf: (entryId: number, status: CueRunStatus) => ExpansionMode | null
   onCueModeChange: (entryId: number, status: CueRunStatus, mode: ExpansionMode | null) => void
   /**
-   * The stack the transport acts on — only its cues can be armed as the next GO, and it is
-   * also the id each card gates its own `useCueFade` subscription on (only a live-stack cue
-   * can be the one fading in).
+   * The stack the transport acts on — its cues are armed as the next GO, another stack's are made
+   * next there (`CueGoTo`), and it is also the id each card gates its own `useCueFade`
+   * subscription on (only a live-stack cue can be the one fading in).
    */
   activeStackId: number | null
   onCueClick: (cue: FlatCue) => void
@@ -136,6 +137,7 @@ export function CueStackPanel({
   onClose,
 }: CueStackPanelProps) {
   const hasCues = rows.some((r) => r.type === 'cue')
+  const goTo = useCueGoToContext()
 
   // One number-column width for the whole rail — it spans every stack in the show, so the
   // widest number anywhere sets it and each row's name still starts at the same x.
@@ -236,6 +238,7 @@ export function CueStackPanel({
           // Both facts below are the same underlying question — "is this row on the live
           // stack?" — computed once so they can't drift apart under a future edit.
           const isLiveStack = row.cue.stackId === activeStackId
+          const reached = !isLiveStack && goTo?.reaches(row.cue.stackId) === true
           const follow = followByEntry.get(entryId) ?? null
           const card = (
             <PromptBookCueCard
@@ -254,7 +257,8 @@ export function CueStackPanel({
               mode={modeOf(entryId, status)}
               onModeChange={onCueModeChange}
               fadeStackId={isLiveStack ? activeStackId : null}
-              canSetNext={!goDisabled && isLiveStack}
+              canSetNext={!goDisabled && (isLiveStack || reached)}
+              setNextLabel={reached ? `Next: ${row.cue.stackName} ${row.cue.label}` : undefined}
               coverPages={coverPages}
               onCueClick={onCueClick}
               onToggleExpanded={onToggleExpanded}

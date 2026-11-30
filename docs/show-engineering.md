@@ -6,14 +6,15 @@ This document describes the Show system — how a project organises its performa
 
 A **project** owns the show — an ordered list of cue stacks and section markers in performance order. It provides:
 - **Ordered entries** — cue stacks and section markers in performance order
-- **Active entry tracking** — which entry (and therefore which stack) is currently active (`active_entry_id`)
+- **The playhead** — which stack of the running order the show's GO acts on (`DaoProject.activeStackId`)
 - **Navigation** — activate, advance (FORWARD/BACKWARD), go-to, deactivate
 
 Key behaviours:
-- The show is **active** when `projects.active_entry_id` is non-null. Activating sets it; deactivating clears it.
-- `/activate` picks the first STACK entry, sets `active_entry_id`, and starts the cue stack.
-- `/deactivate` clears `active_entry_id` and stops the running cue stack.
-- `advance` and `go-to` only target STACK entries (MARKERs are skipped).
+- The show is **active** when `activeStackId` is non-null. Activating sets it; deactivating clears it.
+- `/activate` picks the first stack of the running order, sets `activeStackId`, and starts it.
+- `/deactivate` clears `activeStackId` and stops the playhead's stack, and any stack a go-to left on stage.
+- `advance` and `go-to` only target stacks in the running order (separators and busk stacks are skipped or refused).
+- `go-to` takes a cue and a mode (hall notes D11): `STANDBY` moves the playhead without firing, the stack it left keeping the stage until the next GO.
 - `deactivatePrevious` defaults to `true` on advance (deactivates the previous stack).
 - Activation delegates to `CueStackManager` for the actual cue stack lifecycle.
 - Repeat `/activate` on an already-active show is a no-op (no cue stack reset) — the running show is not disrupted.
@@ -63,10 +64,10 @@ All endpoints under `/api/rest/projects/{projectId}/show`.
 | PUT    | `/entries/{entryId}` | Update label/sortOrder |
 | DELETE | `/entries/{entryId}` | Remove entry |
 | POST   | `/reorder`           | `{ entryIds: [3, 1, 5] }` |
-| POST   | `/activate`          | Activate first STACK entry's cue stack |
-| POST   | `/deactivate`        | Deactivate active entry's cue stack |
-| POST   | `/advance`           | `{ direction, deactivatePrevious? }` — skip MARKERs |
-| POST   | `/go-to`             | `{ entryId }` — HTTP 400 if MARKER |
+| POST   | `/activate`          | Start the first stack of the running order |
+| POST   | `/deactivate`        | Stop the playhead's stack, and any stack a go-to left on stage |
+| POST   | `/advance`           | `{ direction, deactivatePrevious? }` — skips separators and busk stacks |
+| POST   | `/go-to`             | `{ stackId, entryId?, mode? }` — `FIRE` (default) or `STANDBY`; 400 for a separator or a marker entry, 404 `CUE_NOT_IN_STACK`, 409 `CUE_STACK_NOT_IN_SHOW` for a busk stack |
 
 ### DTOs
 
@@ -78,7 +79,7 @@ All endpoints under `/api/rest/projects/{projectId}/show`.
 - `UpdateShowEntryRequest` — label?, sortOrder?
 - `ReorderEntriesRequest` — entryIds: List<Int>
 - `AdvanceShowRequest` — direction ("FORWARD"|"BACKWARD"), deactivatePrevious? (default true)
-- `GoToShowEntryRequest` — entryId
+- `GoToStackRequest` — stackId, entryId?, mode (`FIRE` | `STANDBY`, default `FIRE`)
 
 ### Activate Flow
 
@@ -90,19 +91,27 @@ All endpoints under `/api/rest/projects/{projectId}/show`.
 
 If the show is empty (no STACK entries), activation completes without starting a cue stack — `activeEntryId` stays null and the broadcast carries null fields.
 
-### Advance / Go-To Flow
+### Advance Flow
 
-1. Read project and resolve the target entry (next STACK for advance, the requested entry for go-to).
-2. If `deactivatePrevious` (default true), deactivate the previous entry's cue stack via `CueStackManager`.
-3. Activate the new entry's cue stack — delegates to `CueStackManager.activateAtFirstCue`, its armed standby else its first cue entry.
-4. Update `project.activeEntryId`.
-5. Broadcast `showChanged(projectId, activeEntryId, activatedStackId, activatedStackName)`.
+1. Resolve the next or previous stack of the running order.
+2. If `deactivatePrevious` (default true), let the previous stack go via `CueStackManager` (unless it is stopped and still releasing).
+3. Set `project.activeStackId`, then start the new stack — `CueStackManager.activateAtFirstCue`, its armed standby else its first cue entry.
+4. Broadcast `showChanged(projectId, activeStackId, activeStackName)`.
+
+### Go-To Flow (`performShowGoTo`)
+
+1. Check the stack (in the running order, not a separator) and the entry (in the stack, not a marker); nothing moves on a refusal.
+2. Set `project.activeStackId`. The stack it left, while live, is held (`CueStackManager.holdUntilPlayheadGo`): it keeps the stage until an operator's GO on the playhead's stack, which lets it go (`deactivateStack`) after the incoming cue is on.
+3. `STANDBY` arms the entry, when named, and fires nothing. `FIRE` GOes on the entry, else at the armed standby or the first cue — the GO that lets the held stack go.
+4. Broadcast `showChanged(projectId, activeStackId, activeStackName)`.
+
+Every operator GO on the playhead's stack releases what is held — the client's `/cue-stacks/{id}/activate`, a surface GO, MCP's `go_cue_stack`, `/show/advance` — because `CueStackManager.activate` checks whether the stack it fires is the playhead's; so do a GO that stays on the last cue and a Release at the end (`advanceStack`). A follow, on either stack, and a reload's re-GO release nothing, and an operator's GO on the held stack itself takes it out of the hold. A same-project reload carries the hold (`ShowCarry.heldForPlayheadGo`). Clearing the playhead — the show's Stop, deleting its stack, an undo — stops the held stacks over their release times, and `/show/deactivate` still stops them when there is no playhead.
 
 ### Deactivate Flow
 
-1. Clear `project.activeEntryId = null`.
-2. Deactivate the previously-running cue stack via `CueStackManager`.
-3. Broadcast `showChanged(projectId, null, null, null)`.
+1. Clear `project.activeStackId = null`.
+2. Stop the playhead's stack, and any stack held by a go-to, via `CueStackManager.stopStack`.
+3. Broadcast `showChanged(projectId, null, null)`.
 
 ## WebSocket
 
@@ -118,13 +127,12 @@ Broadcast on entry CRUD operations (add, remove, reorder, update entry).
 {
   "type": "showChanged",
   "projectId": 42,
-  "activeEntryId": 2,
-  "activatedStackId": 10,
-  "activatedStackName": "Act 1 Cues"
+  "activeStackId": 10,
+  "activeStackName": "Act 1 Cues"
 }
 ```
 
-Broadcast on any change to `active_entry_id` — activate, deactivate, advance, go-to. Carries `projectId` rather than a session id since the show is the project. When deactivating, the entry/stack fields are all `null`.
+Broadcast on any change to `activeStackId` — activate, deactivate, advance, go-to. Carries `projectId` rather than a session id since the show is the project. When deactivating, the stack fields are `null`.
 
 ## Implementation Files
 
