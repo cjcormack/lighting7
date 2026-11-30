@@ -17,6 +17,7 @@ import { VIEW_OPTION_IMMERSIVE, applyImmersiveViewOption, useImmersive } from '@
 import { applyStageViewOptions, stageViewOptions, useStageViewpoint } from '@/lib/stageViewpoint'
 import { VIEW_OPTION_PROGRAMMER_TABLE, applyProgrammerViewOptions, useProgrammerTable } from '@/lib/programmerTables'
 import { applyFxEditorViewOptions } from '@/lib/fxEditorView'
+import { applyPromptBookViewOptions, promptBookViewOptions, usePromptBookZoom } from '@/lib/promptBook/zoom'
 import { useWorkLights } from '@/components/stage3d/scene/workLights'
 import { useBodyColours } from '@/components/stage3d/scene/bodyColours'
 import { useMovesInDark } from '@/components/stage3d/scene/movesInDark'
@@ -105,12 +106,14 @@ export function useWindowsBridge(): void {
   const stageBodies = useBodyColours()
   const stageMovesInDark = useMovesInDark()
   const programmerTable = useProgrammerTable()
+  const promptBookZoom = usePromptBookZoom()
   const announced = announcedViewOptions(
     windowViewOf(view),
     buskOptions,
     immersive ? 'on' : 'off',
     stageViewOptions(stageViewpoint, stageSource, stageWorkLights, stageEditTarget, stageBodies, stageMovesInDark),
     { [VIEW_OPTION_PROGRAMMER_TABLE]: programmerTable },
+    promptBookViewOptions(promptBookZoom),
   )
   // A string key rather than the object: the hook mints a fresh map per render, and the effect
   // must re-run only when a value moves.
@@ -192,6 +195,7 @@ function applyViewOptionsFor(viewId: string, options: Readonly<Record<string, st
     applyProgrammerViewOptions(options)
     applyFxEditorViewOptions(options)
   }
+  if (viewId === 'prompt-book') applyPromptBookViewOptions(options)
   return true
 }
 

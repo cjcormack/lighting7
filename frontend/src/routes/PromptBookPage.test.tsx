@@ -7,6 +7,7 @@ import { Provider } from 'react-redux'
 import type { CueStack } from '@/api/cueStacksApi'
 import type { BookmarkDto, PromptBookDetails, Region, ScriptTextResponse } from '@/api/promptBooksApi'
 import { cueRow } from '@/test/cueEntries'
+import { getPromptBookZoom, resetPromptBookZoomStore } from '@/lib/promptBook/zoom'
 
 vi.mock('@/api/lightingApi', async () => (await import('@/test/backendMock')).lightingApiMock())
 
@@ -279,6 +280,9 @@ beforeEach(() => {
   viewer.at = { page: 0, y: 0 }
   viewer.onHoldChange = undefined
   book.bookmarks = []
+  book.scriptFileName = 'script.pdf'
+  resetPromptBookZoomStore()
+  window.sessionStorage.clear()
   if (scriptText.state === 'READY') scriptText.index.outline = undefined
   Object.values(bookmarkWrites).forEach((fn) => fn.mockClear())
   try {
@@ -365,6 +369,22 @@ describe('PromptBookPage navigation', () => {
     expect(document.activeElement).toBe(findField())
     view.unmount()
     expect(key({ key: 'f', metaKey: true }).defaultPrevented).toBe(false)
+  })
+
+  it('takes ⌘+, ⌘− and ⌘0 for the book’s zoom, and only while there is a script to zoom (D14)', () => {
+    const view = render(page())
+    expect(key({ key: '=', metaKey: true }).defaultPrevented).toBe(true)
+    expect(getPromptBookZoom()).toBe(110)
+    expect(key({ key: '-', ctrlKey: true }).defaultPrevented).toBe(true)
+    expect(getPromptBookZoom()).toBe(90)
+    expect(key({ key: '0', metaKey: true }).defaultPrevented).toBe(true)
+    expect(getPromptBookZoom()).toBe('fit')
+
+    book.scriptFileName = null
+    view.rerender(page())
+    expect(key({ key: '=', metaKey: true }).defaultPrevented).toBe(false)
+    expect(key({ key: '0', metaKey: true }).defaultPrevented).toBe(false)
+    expect(getPromptBookZoom()).toBe('fit')
   })
 
   it('/ opens find and G the page field, but not while a field has the keyboard', () => {

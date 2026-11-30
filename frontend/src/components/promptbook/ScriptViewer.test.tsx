@@ -3,6 +3,12 @@ import { StrictMode, Suspense, type ComponentProps } from 'react'
 import { act, fireEvent, render, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BookmarkDto, CueAnchorDto, Region } from '../../api/promptBooksApi'
+import {
+  MAX_PAGE_CANVAS_PIXELS,
+  getPromptBookZoom,
+  resetPromptBookZoomStore,
+  setPromptBookZoom,
+} from '../../lib/promptBook/zoom'
 
 /**
  * The render window, which is most of what this file is about.
@@ -53,10 +59,20 @@ vi.mock('react-pdf', async () => {
     },
     // react-pdf 11's default: a page loads through Suspense unless it, or the document it inherits
     // the setting from, says `suspense={false}`.
-    Page: ({ pageIndex, suspense }: { pageIndex: number; suspense?: boolean }) => {
+    Page: ({
+      pageIndex,
+      suspense,
+      width,
+      devicePixelRatio,
+    }: {
+      pageIndex: number
+      suspense?: boolean
+      width?: number
+      devicePixelRatio?: number
+    }) => {
       if ((suspense ?? documentSuspense) !== false) use(pageLoad)
       return (
-        <div data-testid={`pdf-page-${pageIndex}`}>
+        <div data-testid={`pdf-page-${pageIndex}`} data-width={width} data-dpr={devicePixelRatio}>
           Text on page {pageIndex}
           {textLayerLines && (
             <div className="textLayer">
@@ -153,6 +169,8 @@ const wholeBook = async (n: number): Promise<FakePage> => ({
 })
 
 beforeEach(() => {
+  window.sessionStorage.clear()
+  resetPromptBookZoomStore()
   windows.length = 0
   loadDocument = null
   scannedPages = new Set()
@@ -245,7 +263,7 @@ describe('ScriptViewer render window', () => {
     const { observer, sheets } = await renderViewer()
 
     expect(observer.targets.size).toBe(PAGE_COUNT)
-    expect(observer.root).toBe(sheets()[0].closest('.overflow-y-auto'))
+    expect(observer.root).toBe(sheets()[0].closest('.overflow-auto'))
     // A page is drawn before it is scrolled to, or a flick lands on a blank sheet.
     expect(observer.rootMargin).toBe('100% 0px')
   })
@@ -266,7 +284,7 @@ describe('ScriptViewer render window', () => {
     const { createRef } = await import('react')
     const ref = createRef<import('./ScriptViewer').ScriptViewerHandle>()
     const { sheets, mounted } = await renderViewer({ ref } as Partial<ViewerProps>)
-    const scroller = sheets()[0].closest<HTMLElement>('.overflow-y-auto')!
+    const scroller = sheets()[0].closest<HTMLElement>('.overflow-auto')!
     const scrollTo = vi.fn()
     scroller.scrollTo = scrollTo as unknown as typeof scroller.scrollTo
     Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: 800 })
@@ -900,5 +918,109 @@ describe('ScriptViewer · find and the desk’s index (D1, D2)', () => {
     const onTopPageChange = vi.fn()
     await renderViewer({ onTopPageChange })
     await waitFor(() => expect(onTopPageChange).toHaveBeenCalledWith(0))
+  })
+})
+
+describe('ScriptViewer · zoom (hall-notes D14)', () => {
+  const heightAt = (width: number) => Math.floor(width * (PDF_H / PDF_W))
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('draws every sheet at the fit width until zoomed', async () => {
+    const { sheets } = await renderViewer()
+    expect(sheets()[0].style.width).toBe(`${PAGE_WIDTH}px`)
+  })
+
+  it('scales the fit width by the zoom, below it at 50% and past the 1000 px cap at 300%', async () => {
+    setPromptBookZoom(50)
+    const { sheets } = await renderViewer()
+    expect(sheets()[0].style.width).toBe(`${Math.round(PAGE_WIDTH * 0.5)}px`)
+    expect(sheets()[0].style.height).toBe(`${heightAt(Math.round(PAGE_WIDTH * 0.5))}px`)
+
+    await act(async () => setPromptBookZoom(300))
+    expect(sheets()[0].style.width).toBe(`${PAGE_WIDTH * 3}px`)
+    expect(sheets()[0].style.height).toBe(`${heightAt(PAGE_WIDTH * 3)}px`)
+  })
+
+  it('scrolls sideways: the pane scrolls both ways, and the column grows with the sheets', async () => {
+    const { sheets } = await renderViewer()
+    const scroller = sheets()[0].closest<HTMLElement>('.overflow-auto')!
+    expect(scroller.style.touchAction).toBe('pan-x pan-y')
+    expect(sheets()[0].parentElement!.parentElement!.className).toContain('w-max min-w-full')
+  })
+
+  it('draws at the screen’s density until a page would pass the canvas cap, then lower', async () => {
+    vi.stubGlobal('devicePixelRatio', 2)
+    const { observer, view } = await renderViewer()
+    await act(async () => observer.report([0]))
+    const page = () => view.container.querySelector<HTMLElement>('[data-testid="pdf-page-0"]')!
+    expect(Number(page().dataset.dpr)).toBe(2)
+
+    await act(async () => setPromptBookZoom(300))
+    const width = PAGE_WIDTH * 3
+    const dpr = Number(page().dataset.dpr)
+    expect(dpr).toBeLessThan(2)
+    expect(width * dpr * (width * (PDF_H / PDF_W)) * dpr).toBeCloseTo(MAX_PAGE_CANVAS_PIXELS, -3)
+  })
+
+  it('follows a pinch whose touches started on an element its first step redraws away', async () => {
+    const { sheets } = await renderViewer()
+    const drawn = document.createElement('span')
+    sheets()[0].appendChild(drawn)
+    const touches = (apart: number) => [
+      { target: drawn, clientX: 400 - apart / 2, clientY: 300 },
+      { target: drawn, clientX: 400 + apart / 2, clientY: 300 },
+    ]
+    fireEvent.touchStart(drawn, { touches: touches(100) })
+    await act(async () => {
+      fireEvent.touchMove(drawn, { touches: touches(150) })
+    })
+    expect(getPromptBookZoom()).toBe(150)
+
+    drawn.remove()
+    await act(async () => {
+      fireEvent.touchMove(drawn, { touches: touches(200) })
+    })
+    expect(getPromptBookZoom()).toBe(200)
+
+    fireEvent.touchEnd(drawn, { touches: [] })
+    await act(async () => {
+      fireEvent.touchMove(drawn, { touches: touches(300) })
+    })
+    expect(getPromptBookZoom()).toBe(200)
+  })
+
+  it('keeps the reading place through a zoom', async () => {
+    const onViewportChange = vi.fn()
+    const { sheets } = await renderViewer({ onViewportChange })
+    const scroller = sheets()[0].closest<HTMLElement>('.overflow-auto')!
+    // jsdom lays nothing out: each sheet sits below the last with the column's 16 px gap.
+    for (const sheet of sheets()) {
+      const index = Number(sheet.dataset.pageIndex)
+      Object.defineProperty(sheet, 'clientHeight', { configurable: true, get: () => parseFloat(sheet.style.height) })
+      Object.defineProperty(sheet, 'offsetTop', {
+        configurable: true,
+        get: () => index * (parseFloat(sheet.style.height) + 16),
+      })
+    }
+    let top = 0
+    let left = 0
+    Object.defineProperty(scroller, 'scrollTop', { configurable: true, get: () => top, set: (v: number) => (top = v) })
+    Object.defineProperty(scroller, 'scrollLeft', { configurable: true, get: () => left, set: (v: number) => (left = v) })
+    Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: 800 })
+    Object.defineProperty(scroller, 'scrollWidth', {
+      configurable: true,
+      get: () => Math.max(CONTAINER_WIDTH, parseFloat(sheets()[0].style.width) + 56 + 200 + 48),
+    })
+
+    const h = SHEET_HEIGHT
+    top = 10 * (h + 16) + 0.25 * h
+    fireEvent.scroll(scroller)
+    await waitFor(() => expect(onViewportChange.mock.lastCall?.[0]).toEqual({ page: 10, y: 0.25 }))
+
+    await act(async () => setPromptBookZoom(200))
+    const h2 = heightAt(PAGE_WIDTH * 2)
+    expect(top).toBeCloseTo(10 * (h2 + 16) + 0.25 * h2, 0)
   })
 })

@@ -110,7 +110,11 @@ vi.mock('@/store/selection', async () => {
     unlinkFromDeskNow: () => unlinkFromDesk({ targets: snapshot.targets, families: snapshot.families ?? null }),
   }
 })
-vi.mock('@/lib/windowIdentity', () => ({ useWindowName: () => 'Screen 2' }))
+vi.mock('@/lib/windowIdentity', () => ({
+  givenWindowName: () => null,
+  onWindowRename: () => () => {},
+  useWindowName: () => 'Screen 2',
+}))
 // The programmer's blind flag, behind the one seam the band's marks read it through: the band's
 // tests render with no store, and the pill must be flippable per test.
 const programmer = { blind: false }

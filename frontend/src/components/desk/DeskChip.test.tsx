@@ -5,6 +5,8 @@ import { getLocalSelection, resetDeskFollowStores, unlinkFromDesk, isFollowingDe
 
 vi.mock('@/lib/windowIdentity', () => ({
   useWindowName: () => 'Screen 1',
+  givenWindowName: () => null,
+  onWindowRename: () => () => {},
   windowId: () => 'w-1',
 }))
 // The badge's press takes the desk's selection as this window's own; the desk's fact is a fixture.

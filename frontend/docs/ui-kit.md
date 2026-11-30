@@ -462,9 +462,10 @@ Three surface rules, each pinned by its test:
   **The bottom pane is a per-window toggle, and the selection only chooses what it shows**
   (show-cue-editing plan D5; show-view-fixes plan D3–D6; `runner/CueEditorPane.tsx`): the
   *Editor* button in `StackDetail`'s header (`aria-pressed`, drawn on the Table and the Timeline,
-  not on Cards, locked or not) keeps `sessionStorage cueSheet.paneOpen`, `cuePaneOpenStore`, on in a
-  window that never chose. On, the pane is always drawn at its height, so a selection never moves
-  the rows under a marquee. It shows `CueEditor` for the one selected cue row
+  not on Cards, locked or not) keeps `cueSheet.paneOpen`, `cuePaneOpenStore`, on in a window that
+  never chose. It and the height are in `windowStorageArea`, so a named window keeps them across a
+  relaunch (`../docs/desk-screens.md` §"What a name keeps"). On, the pane is always drawn at its
+  height, so a selection never moves the rows under a marquee. It shows `CueEditor` for the one selected cue row
   (markers beside it aside), else a blank state in the same box — *No cue selected*, *3 cues
   selected · … The bar above acts on all three*, or a separator's (unreachable while the kit never
   selects a divider) — chosen by `runner/cuePaneContent.ts`'s `paneContentOf`. **During a marquee
@@ -477,7 +478,7 @@ Three surface rules, each pinned by its test:
   sheet with the busk `RigHandle`'s grip — one drag, `hooks/useHeightGrip.ts`, and one snap,
   `snapRigHeight` — but its snap points are its own: its **160px floor and half the column**,
   nothing else. The height
-  is this window's, `sessionStorage cueSheet.paneHeight`, null until dragged and drawn then at half
+  is this window's, `cueSheet.paneHeight`, null until dragged and drawn then at half
   the column; the ceiling leaves the sheet its header and three rows (`SHEET_KEEP_PX`), clamped on
   read. ↑ / ↓ on the grip step between the floor, half and the ceiling, and a double press restores
   the default. The ceiling is measured from the column (less its other children), never from the

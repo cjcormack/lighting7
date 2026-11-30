@@ -1330,6 +1330,31 @@ Prompt-book navigation plan session 4 (D4, D9, D10); *Add as stack marker*'s rul
   reading place and the previous the last above the viewport's top, so the mark just landed on is
   neither. Not while a field, a sheet or a dialog has the keyboard.
 
+#### The Prompt Book's zoom
+
+Hall-notes plan D14 (`lib/promptBook/zoom.ts`). *Fit* and the steps 50% to 300%, all of the **fit
+width**: the width the pane draws a page at unzoomed, its gutters off and capped at 1000 px. So 100%
+is Fit and not a step; ⌘− from Fit is 90%, ⌘+ 110%. A step scales the fit width with the cap lifted,
+and above the pane's width the book scrolls sideways (the scroller is `overflow-auto` and the column
+`w-max min-w-full`, so it stays centred while it fits). The overlays are fractions of the page and
+scale with it.
+
+- **The control** is the toolbar's minus, percentage, plus (`ZoomControl`), once a script is there;
+  a press on the percentage goes back to Fit. ⌘+ / ⌘− / ⌘0 take the browser's page zoom over on this
+  view, from a field too. Ctrl-wheel, and a trackpad pinch, which browsers send as one, zoom the book:
+  a mouse notch is one step, a pinch's small deltas a continuous zoom snapped to the steps. A
+  two-finger pinch on a touch screen does the same; the scroller's `touch-action: pan-x pan-y` keeps
+  the browser's own pinch out.
+- **The reading place is kept**: the viewer holds the place at the viewport's top and the horizontal
+  centre as last read, and puts both back in a layout effect once the sheets have their new size.
+- **Canvas pixels are capped** at 16 M per page (`MAX_PAGE_CANVAS_PIXELS`): past it the page is drawn
+  at a lower `devicePixelRatio` and scaled (`pageDevicePixelRatio`), so a 300% page on a dense screen
+  holds 64 MB of canvas, not hundreds.
+- **It is the window's**, in `windowStorageArea` (`../docs/desk-screens.md` §"What a name keeps"):
+  *Screen 2* reopened from the tray keeps its zoom. The announce carries it as `viewOptions.zoom`
+  (`'fit'` or the step) and the Screens sheet's Prompt Book row sets it with a *Zoom* picker
+  (`PromptBookZoomRowPicker`).
+
 #### Placing an anchor
 
 *Place anchor* on a rail card, or a click on an unanchored cue's card while unlocked, arms that cue

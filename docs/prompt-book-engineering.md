@@ -169,6 +169,12 @@ are refused too, since a later run could not tell them apart. `replaceBookmarks`
 whole outline: a row without an id keeps the bookmark of its key when exactly one row and one bookmark
 have it, and every bookmark no row keeps goes.
 
+## The view's zoom
+
+The desk serves the PDF at one size; zoom is the view's alone and never reaches the backend. The
+view draws a page at the window's zoom, *Fit* or 50% to 300% of the fit width, kept per named window
+(hall-notes plan D14). `frontend/docs/ui-show.md` §"The Prompt Book's zoom" has the rules.
+
 ## Tests
 
 - `promptbook/ScriptTextExtractorTest` over `typed-script.pdf` and `scanned-script.pdf` under

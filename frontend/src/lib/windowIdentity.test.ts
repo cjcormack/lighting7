@@ -4,6 +4,8 @@ import { act, renderHook } from '@testing-library/react'
 import {
   WINDOW_ID_KEY,
   WINDOW_NAME_KEY,
+  WINDOW_NAME_MINTED_KEY,
+  givenWindowName,
   renameWindow,
   resetWindowIdentity,
   subscribeWindowName,
@@ -176,5 +178,44 @@ describe('renameWindow', () => {
     })
     expect(before).not.toBe('Screen 3')
     expect(result.current).toBe('Screen 3')
+  })
+})
+
+describe('givenWindowName (hall-notes D13)', () => {
+  it('is the name a `?window=` boot gave, and stays so across a reload', () => {
+    window.history.replaceState(null, '', '/?window=Screen%202')
+    expect(givenWindowName()).toBe('Screen 2')
+    resetWindowIdentity()
+    expect(givenWindowName()).toBe('Screen 2')
+  })
+
+  it('is null for a minted name, across a reload, until a rename gives one', () => {
+    expect(windowName()).toMatch(/^Window /)
+    expect(givenWindowName()).toBeNull()
+    resetWindowIdentity()
+    expect(givenWindowName()).toBeNull()
+    renameWindow('Booth')
+    expect(givenWindowName()).toBe('Booth')
+    resetWindowIdentity()
+    expect(givenWindowName()).toBe('Booth')
+  })
+
+  it('reads a tab from before the minted flag as minted when its name has the minted shape', () => {
+    window.sessionStorage.setItem(WINDOW_NAME_KEY, 'Window 3f9a')
+    expect(givenWindowName()).toBeNull()
+    expect(window.sessionStorage.getItem(WINDOW_NAME_MINTED_KEY)).toBe('1')
+    resetWindowIdentity()
+    expect(givenWindowName()).toBeNull()
+  })
+
+  it('reads a tab from before the minted flag as given when its name is anything else', () => {
+    window.sessionStorage.setItem(WINDOW_NAME_KEY, 'Screen 2')
+    expect(givenWindowName()).toBe('Screen 2')
+  })
+
+  it('keeps a given name that happens to look minted given across a reload', () => {
+    renameWindow('Window abcd')
+    resetWindowIdentity()
+    expect(givenWindowName()).toBe('Window abcd')
   })
 })

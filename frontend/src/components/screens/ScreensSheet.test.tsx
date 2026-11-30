@@ -30,7 +30,12 @@ vi.mock('@/store/busk', () => ({
     return true
   },
 }))
-vi.mock('@/lib/windowIdentity', () => ({ windowId: () => 'w-1', launchImmersive: () => null }))
+vi.mock('@/lib/windowIdentity', () => ({
+  givenWindowName: () => null,
+  onWindowRename: () => () => {},
+  windowId: () => 'w-1',
+  launchImmersive: () => null,
+}))
 vi.mock('@/ProjectSwitcher', () => ({ useViewedProject: () => ({ id: 1, name: 'Show', isCurrent: true }) }))
 vi.mock('@/store/projects', () => ({ useProjectListQuery: () => ({ data: [{ id: 1, name: 'Show', isCurrent: true }] }) }))
 

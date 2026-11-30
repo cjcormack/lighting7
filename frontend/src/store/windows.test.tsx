@@ -18,6 +18,8 @@ vi.mock('@/lib/windowIdentity', async () => {
     windowId: () => 'w-1',
     launchImmersive: () => null,
     windowName: () => identity.name,
+    givenWindowName: () => null,
+    onWindowRename: () => () => {},
     useWindowName: () => useSyncExternalStore(identity.subscribe, () => identity.name),
     renameWindow: (next: string) => {
       identity.renamed.push(next)
@@ -56,6 +58,7 @@ import { resetWorkLightsStore, setWorkLights } from '@/components/stage3d/scene/
 import { resetBodyColoursStore, setBodyColours } from '@/components/stage3d/scene/bodyColours'
 import { resetMovesInDarkStore, setMovesInDark } from '@/components/stage3d/scene/movesInDark'
 import { getProgrammerTable, resetProgrammerTableStore, setProgrammerTable } from '@/lib/programmerTables'
+import { getPromptBookZoom, resetPromptBookZoomStore, setPromptBookZoom } from '@/lib/promptBook/zoom'
 import { getFxTabView, getPickedFx, setFxTabView, setPickedFx } from '@/lib/fxEditorView'
 import { store } from './index'
 import { restApi } from './restApi'
@@ -117,6 +120,7 @@ afterEach(() => {
   resetBuskPageFollowStores()
   resetImmersiveStore()
   resetProgrammerTableStore()
+  resetPromptBookZoomStore()
 })
 
 describe('the cache entry', () => {
@@ -290,10 +294,18 @@ describe('the announce', () => {
   it('re-announces when immersive flips, under whichever live view the window is on', async () => {
     mountBridge('/projects/1/prompt-book')
     await waitFor(() => expect(windowsWs.announced).toHaveLength(1))
-    expect((windowsWs.announced[0] as { viewOptions: Record<string, string> }).viewOptions).toEqual({ immersive: 'off' })
+    expect((windowsWs.announced[0] as { viewOptions: Record<string, string> }).viewOptions).toEqual({ zoom: 'fit', immersive: 'off' })
     act(() => setImmersive(true))
     await waitFor(() => expect(windowsWs.announced).toHaveLength(2))
-    expect((windowsWs.announced[1] as { viewOptions: Record<string, string> }).viewOptions).toEqual({ immersive: 'on' })
+    expect((windowsWs.announced[1] as { viewOptions: Record<string, string> }).viewOptions).toEqual({ zoom: 'fit', immersive: 'on' })
+  })
+
+  it('re-announces the Prompt Book’s zoom when it moves (hall-notes D14)', async () => {
+    mountBridge('/projects/1/prompt-book')
+    await waitFor(() => expect(windowsWs.announced).toHaveLength(1))
+    act(() => setPromptBookZoom(150))
+    await waitFor(() => expect(windowsWs.announced).toHaveLength(2))
+    expect((windowsWs.announced[1] as { viewOptions: Record<string, string> }).viewOptions).toEqual({ zoom: '150', immersive: 'off' })
   })
 
   it('re-announces when a busk fact moves, and not when one moves on another view', async () => {
@@ -492,6 +504,11 @@ describe('handleWindowCommand', () => {
     // A busk key on the Prompt Book: the frame is taken (the view contributes) but the key is not.
     expect(handleWindowCommand(frame('/projects/1/prompt-book', { focus: 'rig' }), ctx('/projects/1/prompt-book'))).toBe('applied')
     expect(getBuskFocus()).toBe('split')
+    // The zoom on the Prompt Book, and only there (hall-notes D14).
+    expect(handleWindowCommand(frame('/projects/1/prompt-book', { zoom: '200' }), ctx('/projects/1/prompt-book'))).toBe('applied')
+    expect(getPromptBookZoom()).toBe(200)
+    expect(handleWindowCommand(frame('/projects/1/show', { zoom: '50' }), ctx('/projects/1/show'))).toBe('applied')
+    expect(getPromptBookZoom()).toBe(200)
     // Both at once on busk.
     expect(handleWindowCommand(frame('/projects/1/busk', { focus: 'rig', immersive: 'on' }), ctx('/projects/1/busk'))).toBe('applied')
     expect(getBuskFocus()).toBe('rig')

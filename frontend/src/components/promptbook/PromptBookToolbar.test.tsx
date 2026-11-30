@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { PromptBookToolbar } from './PromptBookToolbar'
+import { getPromptBookZoom, resetPromptBookZoomStore, setPromptBookZoom } from '@/lib/promptBook/zoom'
 
 const base = {
   scriptFileName: 'script.pdf',
@@ -76,5 +77,42 @@ describe('PromptBookToolbar', () => {
     unmount()
     render(<PromptBookToolbar {...base} locked backLabel={null} onBack={onBack} />)
     expect(document.querySelector('[data-back-chip]')).toBeNull()
+  })
+})
+
+describe('PromptBookToolbar · zoom (hall-notes D14)', () => {
+  beforeEach(() => {
+    window.sessionStorage.clear()
+    resetPromptBookZoomStore()
+  })
+
+  it('reads Fit, steps out and in, and goes back to Fit from the percentage', () => {
+    render(<PromptBookToolbar {...base} locked />)
+    const level = () => screen.getByRole('button', { name: /^Zoom:/ })
+    expect(level()).toHaveTextContent('Fit')
+    expect(level()).toBeDisabled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
+    expect(getPromptBookZoom()).toBe(110)
+    expect(level()).toHaveTextContent('110%')
+    // Fit sits between 90% and 110%, so one step out from 110% passes it.
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }))
+    expect(level()).toHaveTextContent('90%')
+
+    fireEvent.click(level())
+    expect(getPromptBookZoom()).toBe('fit')
+  })
+
+  it('disables the step past either end', () => {
+    render(<PromptBookToolbar {...base} locked />)
+    act(() => setPromptBookZoom(300))
+    expect(screen.getByRole('button', { name: 'Zoom in' })).toBeDisabled()
+    act(() => setPromptBookZoom(50))
+    expect(screen.getByRole('button', { name: 'Zoom out' })).toBeDisabled()
+  })
+
+  it('draws no zoom without a script', () => {
+    render(<PromptBookToolbar {...base} scriptFileName={null} locked />)
+    expect(screen.queryByRole('group', { name: 'Zoom' })).toBeNull()
   })
 })
