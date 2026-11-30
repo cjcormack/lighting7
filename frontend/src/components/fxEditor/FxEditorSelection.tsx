@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ChevronDown, X } from 'lucide-react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { ChevronDown, ChevronRight, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { isWallClock } from '@/lib/fxTiming'
 import { SheetPage } from '@/components/sheet/SheetPage'
+import { Sheet, SheetBody, SheetClose, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { ProgrammerTableTabs, useProgrammerTables } from '@/components/programmer/ProgrammerTableTabs'
 import { DeskChip } from '@/components/desk/DeskChip'
 import { SelectionMaskPill } from '@/components/programmer/SelectionMaskPill'
@@ -48,12 +49,14 @@ import { FAMILY_LABELS, familyForCategory, formatFamilyList, type AttributeFamil
 import { selectionUnits } from '@/lib/fxTargets'
 import { carriesFxAttribute } from '@/components/fx/fxEditorModel'
 import {
+  setPhoneGraph,
   setPhoneLane,
   setPickedFx,
   setSoloFx,
   toggleLaneFold,
   useFoldedLanes,
   useFxGraphOptions,
+  usePhoneGraph,
   usePhoneLane,
   usePickedFx,
   useSoloFx,
@@ -69,7 +72,8 @@ import { useFxPreview } from './useFxPreview'
 /**
  * The widths the editor folds at, widest first, by its own width (FX editor plan §4.2): three
  * columns — list 248 · graph · inspector 340 — from 1100; list · graph from 760, the inspector
- * over the graph's right half while something is open in it; one column below.
+ * over the graph's right half while something is open in it; below, the phone arm:
+ * the list, the graph behind a chip and the inspector in a bottom sheet.
  */
 export const FX_EDITOR_BAND_FLOORS: readonly number[] = [1100, 760, 0]
 
@@ -96,6 +100,7 @@ export function FxEditorSelection({ projectId, viewSwitch }: { projectId: number
   const soloId = useSoloFx()
   const folded = useFoldedLanes()
   const phoneLane = usePhoneLane()
+  const phoneGraph = usePhoneGraph()
   const scope = useProgrammerScope()
   const offer = useProgrammerAddFx()
   const togglePause = useToggleFxPause()
@@ -169,38 +174,43 @@ export function FxEditorSelection({ projectId, viewSwitch }: { projectId: number
   const layerName = (layerId: number) => layers?.find((l) => l.layerId === layerId)?.source.name
 
   const form = band === 0 ? 'column' : band === 1 ? 'side' : 'stacked'
-  // Below 760 the list folds to a row of lane chips, one lane opened under them (§4.2).
-  const listedLanes = form === 'stacked' ? lanes.filter((l) => l.family === phoneLane) : lanes
+  // Below 760 the chips filter the list; *All*, or a lane no longer listed, shows every lane.
+  const filterLane = form === 'stacked' && lanes.some((l) => l.family === phoneLane) ? phoneLane : null
+  const listedLanes = filterLane == null ? lanes : lanes.filter((l) => l.family === filterLane)
+  const elsewhere = useMemo(() => running.filter((e) => !listed.includes(e.id)), [listed, running])
   const list =
     targets.length === 0 ? (
       <NothingSelected effects={running} library={library} fixtures={rig} detail={detail} onPick={pick} />
     ) : (
-      <FxLaneList
-        lanes={listedLanes}
-        library={library}
-        pickedId={pickedId}
-        soloId={soloId}
-        folded={folded}
-        blind={blind}
-        connected={connected}
-        detail={detail}
-        cueLabel={cueLabel}
-        layerName={layerName}
-        heldBack={(fxId) => heldBackReasons(preview.answer, fxId)}
-        underneathOf={underneathOf}
-        adding={adding}
-        addDisabled={offer.disabled ? offer.reason : null}
-        onPick={pick}
-        onOpenCue={setOpenCueId}
-        onSolo={setSoloFx}
-        onTogglePause={togglePause}
-        onStop={(effect) => {
-          if (effect.id === pickedId) setPickedFx(null)
-          stopFx(effect)
-        }}
-        onToggleFold={toggleLaneFold}
-        onAdd={add}
-      />
+      <>
+        <FxLaneList
+          lanes={listedLanes}
+          library={library}
+          pickedId={pickedId}
+          soloId={soloId}
+          folded={folded}
+          blind={blind}
+          connected={connected}
+          detail={detail}
+          cueLabel={cueLabel}
+          layerName={layerName}
+          heldBack={(fxId) => heldBackReasons(preview.answer, fxId)}
+          underneathOf={underneathOf}
+          adding={adding}
+          addDisabled={offer.disabled ? offer.reason : null}
+          onPick={pick}
+          onOpenCue={setOpenCueId}
+          onSolo={setSoloFx}
+          onTogglePause={togglePause}
+          onStop={(effect) => {
+            if (effect.id === pickedId) setPickedFx(null)
+            stopFx(effect)
+          }}
+          onToggleFold={toggleLaneFold}
+          onAdd={add}
+        />
+        {form === 'stacked' && <AlsoRunning effects={elsewhere} library={library} fixtures={rig} detail={detail} onPick={pick} />}
+      </>
     )
 
   // *Lands on* (wheel-colour-chase plan D8): the picked FX's wheel lanes and notes, by model.
@@ -324,7 +334,9 @@ export function FxEditorSelection({ projectId, viewSwitch }: { projectId: number
           >
             <div data-fx-list className={cn('flex min-h-0 flex-col gap-2 p-2', form !== 'stacked' && 'overflow-y-auto border-r')}>
               <Subject projectId={projectId} target={fxTarget} targets={targets} fixtures={rig} families={pair.families} asSheet={form === 'stacked'} />
-              {form === 'stacked' && targets.length > 0 && <LaneChips lanes={lanes} open={phoneLane} pickedId={picked?.id ?? null} />}
+              {form === 'stacked' && targets.length > 0 && (
+                <PhoneChips lanes={lanes} filter={filterLane} count={cards.length} pickedId={picked?.id ?? null} graphOpen={phoneGraph} />
+              )}
               {list}
             </div>
             {form === 'side' ? (
@@ -336,21 +348,41 @@ export function FxEditorSelection({ projectId, viewSwitch }: { projectId: number
                   </aside>
                 )}
               </div>
-            ) : (
+            ) : form === 'column' || (phoneGraph && targets.length > 0) ? (
               graph
-            )}
+            ) : null}
             {form === 'column' && (
               <aside data-fx-inspector="column" aria-label="Inspector" className="overflow-y-auto border-l p-3">
                 {inspector}
               </aside>
             )}
-            {form === 'stacked' && (
-              <aside data-fx-inspector="stacked" aria-label="Inspector" className="border-t p-3">
-                <FxChipSheetContext.Provider value={true}>{inspector}</FxChipSheetContext.Provider>
-              </aside>
-            )}
           </div>
         </div>
+        {form === 'stacked' && (
+          <Sheet
+            open={inspectorOpen}
+            onOpenChange={(open) => {
+              if (open) return
+              setAdding(null)
+              setPickedFx(null)
+            }}
+          >
+            {/* The editor's own first row is the sheet's header: the name, pause and stop, then *Done*.
+                The kit's × would sit beside stop's own ×, so a missed close would stop the FX. */}
+            <SheetContent
+              side="bottom"
+              data-fx-inspector="stacked"
+              aria-describedby={undefined}
+              className="max-h-[85dvh] gap-0 rounded-t-xl p-0 [&>[data-slot=sheet-close-x]]:hidden"
+            >
+              <SheetTitle className="sr-only">Inspector</SheetTitle>
+              <SheetClose className="absolute right-2 top-3 h-7 rounded-md px-2 text-xs font-medium hover:bg-accent">Done</SheetClose>
+              <SheetBody className="space-y-0 pr-16 pt-4">
+                <FxChipSheetContext.Provider value={true}>{inspector}</FxChipSheetContext.Provider>
+              </SheetBody>
+            </SheetContent>
+          </Sheet>
+        )}
       </FxGraphLinkContext.Provider>
       <SheetPage.Footer>
         <span className="flex items-center gap-3">
@@ -379,33 +411,64 @@ export function FxEditorSelection({ projectId, viewSwitch }: { projectId: number
   )
 }
 
+const CHIP_CLASS = 'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs'
+
 /**
- * The phone arm's list (§4.2): a chip per lane — its family, its FX count, lit while it holds the
- * picked FX — that opens that lane alone under the row, or folds it again.
+ * The phone arm's chips: *All* first, then a chip per lane holding an FX (or filtered to) — its family,
+ * its FX count, lit while it holds the picked FX — each filtering the list to itself, and *Graph*, which
+ * opens the graph under the list.
  */
-function LaneChips({ lanes, open, pickedId }: { lanes: readonly FxLane[]; open: AttributeFamily | null; pickedId: number | null }) {
+function PhoneChips({
+  lanes,
+  filter,
+  count,
+  pickedId,
+  graphOpen,
+}: {
+  lanes: readonly FxLane[]
+  filter: AttributeFamily | null
+  count: number
+  pickedId: number | null
+  graphOpen: boolean
+}) {
   return (
     <div role="group" aria-label="Lanes" data-fx-lane-chips className="flex flex-wrap gap-1">
+      <button
+        type="button"
+        data-fx-lane-chip="ALL"
+        aria-pressed={filter == null}
+        onClick={() => setPhoneLane(null)}
+        className={cn(CHIP_CLASS, filter == null && 'bg-accent font-medium')}
+      >
+        All
+        <span className="text-muted-foreground tabular-nums">{count}</span>
+      </button>
       {lanes.map((lane) => {
+        if (lane.cards.length === 0 && filter !== lane.family) return null
         const picked = pickedId != null && lane.cards.some((c) => c.effect.id === pickedId)
         return (
           <button
             key={lane.family}
             type="button"
             data-fx-lane-chip={lane.family}
-            aria-expanded={open === lane.family}
-            onClick={() => setPhoneLane(open === lane.family ? null : lane.family)}
-            className={cn(
-              'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs',
-              open === lane.family && 'bg-accent font-medium',
-              picked && 'border-violet-500/60',
-            )}
+            aria-pressed={filter === lane.family}
+            onClick={() => setPhoneLane(filter === lane.family ? null : lane.family)}
+            className={cn(CHIP_CLASS, filter === lane.family && 'bg-accent font-medium', picked && 'border-violet-500/60')}
           >
             {FAMILY_LABELS[lane.family].singular}
             <span className="text-muted-foreground tabular-nums">{lane.cards.length}</span>
           </button>
         )
       })}
+      <button
+        type="button"
+        data-fx-graph-chip
+        aria-pressed={graphOpen}
+        onClick={() => setPhoneGraph(!graphOpen)}
+        className={cn(CHIP_CLASS, 'ml-auto', graphOpen && 'bg-accent font-medium')}
+      >
+        Graph
+      </button>
     </div>
   )
 }
@@ -597,25 +660,7 @@ function NothingSelected({
         <span className="font-semibold">No heads selected.</span>
         {cards.length > 0 && <span className="text-muted-foreground"> Pick a running FX to edit it on its heads.</span>}
       </p>
-      {cards.map(({ effect, drives, on }) => (
-        <button
-          key={effect.id}
-          type="button"
-          data-fx-running-card={effect.id}
-          onClick={() => {
-            selectWindowHeads(fxTargetsOf(effect), fixtures)
-            onPick(effect)
-          }}
-          className="grid w-full grid-cols-[8px_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 rounded-md border bg-card/40 px-2 py-1.5 text-left hover:border-violet-500/60"
-        >
-          <span aria-hidden className="row-span-2 size-2 rounded-full bg-violet-500" />
-          <span className="truncate text-[12.5px] font-semibold">{name(effect)}</span>
-          <span className="font-mono text-[10.5px] text-muted-foreground">{drives}</span>
-          <span className="col-span-2 truncate text-[11px] text-muted-foreground">
-            {on} · {detail(effect)}
-          </span>
-        </button>
-      ))}
+      <RunningCards cards={cards} name={name} fixtures={fixtures} detail={detail} onPick={onPick} />
       {cards.length > 0 ? (
         <button type="button" onClick={showValues} className="self-start text-[11.5px] text-muted-foreground underline underline-offset-2 hover:text-foreground">
           or select heads in Values
@@ -625,6 +670,79 @@ function NothingSelected({
           Select heads in Values
         </Button>
       )}
+    </div>
+  )
+}
+
+/** Running FX as cards, a press selecting the FX's heads and picking it — *All*'s row press. */
+function RunningCards({
+  cards,
+  name,
+  fixtures,
+  detail,
+  onPick,
+}: {
+  cards: ReturnType<typeof runningCards>
+  name: (effect: ActiveFx) => string
+  fixtures: readonly Fixture[]
+  detail: (effect: ActiveFx) => string
+  onPick: (effect: ActiveFx) => void
+}) {
+  return cards.map(({ effect, drives, on }) => (
+    <button
+      key={effect.id}
+      type="button"
+      data-fx-running-card={effect.id}
+      onClick={() => {
+        selectWindowHeads(fxTargetsOf(effect), fixtures)
+        onPick(effect)
+      }}
+      className="grid w-full grid-cols-[8px_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 rounded-md border bg-card/40 px-2 py-1.5 text-left hover:border-violet-500/60"
+    >
+      <span aria-hidden className="row-span-2 size-2 rounded-full bg-violet-500" />
+      <span className="truncate text-[12.5px] font-semibold">{name(effect)}</span>
+      <span className="font-mono text-[10.5px] text-muted-foreground">{drives}</span>
+      <span className="col-span-2 truncate text-[11px] text-muted-foreground">
+        {on} · {detail(effect)}
+      </span>
+    </button>
+  ))
+}
+
+/**
+ * *Also running* under the phone arm's list: the FX on heads outside the selection,
+ * folded to a count until opened.
+ */
+function AlsoRunning({
+  effects,
+  library,
+  fixtures,
+  detail,
+  onPick,
+}: {
+  effects: readonly ActiveFx[]
+  library: ReturnType<typeof useFxLibraryQuery>['data']
+  fixtures: readonly Fixture[]
+  detail: (effect: ActiveFx) => string
+  onPick: (effect: ActiveFx) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const name = useCallback((effect: ActiveFx) => findFxEntry(library, effect.fxType)?.name ?? effect.fxType, [library])
+  const cards = useMemo(() => runningCards(effects, fixtures, name), [effects, fixtures, name])
+  if (cards.length === 0) return null
+  return (
+    <div data-fx-also-running className="flex flex-col gap-2 border-t pt-2">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className="flex min-h-8 items-center gap-1.5 text-left text-[12px]"
+      >
+        {open ? <ChevronDown className="size-3.5 text-muted-foreground" /> : <ChevronRight className="size-3.5 text-muted-foreground" />}
+        <span className="font-medium">Also running</span>
+        <span className="text-muted-foreground">{cards.length} on other heads</span>
+      </button>
+      {open && <RunningCards cards={cards} name={name} fixtures={fixtures} detail={detail} onPick={onPick} />}
     </div>
   )
 }
@@ -725,19 +843,23 @@ function AddFx({
   onClose: () => void
 }) {
   const { current, onCurrent } = useAuditionedFx(pair.targets)
+  // In the phone arm's sheet, whose *Done* closes it.
+  const inSheet = useContext(FxChipSheetContext)
   const { segment, onLanding, stackOn } = useReplaceStack(pair.targets, true, current)
   return (
     <div data-fx-add={family} className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
         <span className="min-w-0 flex-1 truncate text-[13px] font-medium">+ {FAMILY_LABELS[family].singular} FX</span>
-        <button
-          type="button"
-          aria-label="Close the picker"
-          onClick={onClose}
-          className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-accent"
-        >
-          <X className="size-3.5" />
-        </button>
+        {!inSheet && (
+          <button
+            type="button"
+            aria-label="Close the picker"
+            onClick={onClose}
+            className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-accent"
+          >
+            <X className="size-3.5" />
+          </button>
+        )}
       </div>
       {segment}
       {target == null ? (

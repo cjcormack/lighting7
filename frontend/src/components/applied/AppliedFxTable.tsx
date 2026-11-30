@@ -18,6 +18,7 @@ import { usePaletteListQuery } from '@/store/palettes'
 import { useSpeedMasterLiveQuery } from '@/store/speedMasters'
 import type { PaletteSummary } from '@/api/palettesApi'
 import { useProgrammerBlind } from '@/hooks/useProgrammerBlind'
+import { useCoarsePointer } from '@/hooks/useCoarsePointer'
 import { isHeldByBlind } from '@/lib/heldBack'
 import { fxTargetLabel, selectionItems } from '@/lib/fxTargets'
 import { bpmLabel, isOnNatural, isWallClock } from '@/lib/fxTiming'
@@ -96,7 +97,7 @@ export function AppliedFxTable({
   onViewChange: (next: TableView) => void
   /** After the table tabs on row B — the FX tab's *Selection · All*. */
   viewSwitch?: ReactNode
-  /** A row's press: *Edit…*, ⏎, the name's double click. */
+  /** A row's press: *Edit…*, ⏎, the name's double click, or its tap under a finger. */
   onOpenFx: (effect: ActiveFx) => void
 }) {
   const { data: effects } = useActiveFxQuery()
@@ -107,6 +108,7 @@ export function AppliedFxTable({
   const togglePause = useToggleFxPause()
   const stop = useStopFx()
   const controls = useMemo(() => ({ togglePause, stop }), [stop, togglePause])
+  const coarse = useCoarsePointer()
 
   const [saving, setSaving] = useState<ActiveFx | null>(null)
   // The selection, published for the Values grid's rings (tables-colours plan D3) and taken back
@@ -160,6 +162,7 @@ export function AppliedFxTable({
         <FxNameCell
           row={row}
           showAttribute={band >= 2}
+          openOnTap={coarse}
           library={library}
           palettes={templates}
           onOpen={() => openEditor(row)}
@@ -169,7 +172,7 @@ export function AppliedFxTable({
         />
       ),
     }),
-    [controls, library, openEditor, templates],
+    [coarse, controls, library, openEditor, templates],
   )
 
   const counts = useMemo(() => {
@@ -495,6 +498,7 @@ function HomeCell({ row }: { row: FxSheetRow }) {
 function FxNameCell({
   row,
   showAttribute,
+  openOnTap,
   library,
   palettes: templates,
   onOpen,
@@ -505,6 +509,8 @@ function FxNameCell({
   row: FxSheetRow
   /** The narrow bands' fold: the property beside the name, its column gone. */
   showAttribute: boolean
+  /** A finger has no double tap: the name opens on one. */
+  openOnTap: boolean
   library: Parameters<typeof saveAsPaletteOffer>[1]
   palettes: Parameters<typeof saveAsPaletteOffer>[2]
   onOpen: () => void
@@ -526,6 +532,14 @@ function FxNameCell({
         className={cn('min-w-0 flex-1 truncate text-sm font-medium', !effect.isRunning && 'opacity-60')}
         title={!effect.isRunning ? `${effect.fxType} — paused` : effect.fxType}
         onDoubleClick={onOpen}
+        onClick={
+          openOnTap
+            ? (e) => {
+                e.stopPropagation()
+                onOpen()
+              }
+            : undefined
+        }
       >
         {effect.fxType}
       </span>

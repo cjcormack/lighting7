@@ -425,6 +425,29 @@ describe('the FX table', () => {
     expect(screen.getByTestId('fx-editor-selection')).toBeTruthy()
   })
 
+  it('opens an FX on one tap on its name under a finger, where a mouse needs two', () => {
+    const name = () => within(rowOf('fx:2')).getByTitle('Circle')
+    const first = drawRoute('?table=fx')
+    fireEvent.click(name())
+    expect(getPickedFx()).toBeNull()
+    first.unmount()
+    const priorMatchMedia = Object.getOwnPropertyDescriptor(window, 'matchMedia')
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: (query: string) => ({ matches: query === '(pointer: coarse)', addEventListener: () => {}, removeEventListener: () => {} }),
+    })
+    try {
+      drawRoute('?table=fx')
+      fireEvent.click(name())
+      expect(mocks.selectHeads.mock.calls).toEqual([[[{ type: 'fixture', key: 'par-2' }], []]])
+      expect(getPickedFx()).toBe(2)
+      expect(screen.getByTestId('fx-editor-selection')).toBeTruthy()
+    } finally {
+      if (priorMatchMedia) Object.defineProperty(window, 'matchMedia', priorMatchMedia)
+      else delete (window as { matchMedia?: unknown }).matchMedia
+    }
+  })
+
   it('switches between Selection and All, the window keeping the choice', () => {
     function View() {
       return <span data-testid="fx-view">{useFxTabView()}</span>

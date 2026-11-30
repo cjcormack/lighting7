@@ -156,7 +156,7 @@ vi.mock('@/components/fixtures-list/programmerSelectRequest', () => ({
 }))
 
 const { FxEditorSelection } = await import('./FxEditorSelection')
-const { getPickedFx, resetFxEditorViewStores, setFxGraphOption, setPickedFx } = await import('@/lib/fxEditorView')
+const { getPickedFx, resetFxEditorViewStores, setFxGraphOption, setPhoneLane, setPickedFx } = await import('@/lib/fxEditorView')
 const { RemaskStoreContext, createRemaskStore } = await import('@/components/fixtures-list/remaskStore')
 
 const FRONT = [{ type: 'group' as const, key: 'front' }]
@@ -578,49 +578,136 @@ describe('the widths', () => {
     expect(document.querySelector('[data-fx-inspector]')).toBeNull()
   })
 
-  it('draws one column below 760px, the inspector under the list', () => {
+  it('draws one column below 760px, the inspector in a sheet only while something is open', () => {
     mocks.width = 759
     draw()
     expect(arm()).toBe('2')
-    expect(document.querySelector('[data-fx-inspector="stacked"]')).not.toBeNull()
+    expect(document.querySelector('[data-fx-inspector]')).toBeNull()
     // Each row sizes to its content there, so the graph under the list never draws over it.
     expect(document.querySelector('[data-fx-list]')!.parentElement!.className).toContain('auto-rows-max')
+    act(() => setPickedFx(3))
+    expect(screen.getByRole('dialog')).toHaveAttribute('data-fx-inspector', 'stacked')
   })
 })
 
-describe('the phone arm (§4.2)', () => {
-  it('folds the list to a row of lane chips, one lane opened under them, the graph then the inspector below', () => {
-    mocks.width = 390
+describe('the phone arm', () => {
+  const chip = (name: string) => document.querySelector<HTMLElement>(`[data-fx-lane-chip="${name}"]`)!
+  const lanesShown = () => [...document.querySelectorAll<HTMLElement>('[data-fx-lane]')].map((l) => l.dataset.fxLane)
+
+  beforeEach(() => {
+    mocks.width = 400
+  })
+
+  it('lists every FX on the selection by lane with no lane picked, All first in the chips', () => {
     draw()
     const chips = [...document.querySelectorAll<HTMLElement>('[data-fx-lane-chip]')]
     expect(chips.map((c) => [c.dataset.fxLaneChip, c.textContent])).toEqual([
+      ['ALL', 'All5'],
       ['INTENSITY', 'Intensity4'],
       ['COLOUR', 'Colour1'],
     ])
-    expect(document.querySelector('[data-fx-lane]')).toBeNull()
-    fireEvent.click(chips[1])
-    expect([...document.querySelectorAll<HTMLElement>('[data-fx-lane]')].map((l) => l.dataset.fxLane)).toEqual(['COLOUR'])
-    expect(laneIds('COLOUR')).toEqual([5])
-    expect(chips[1]).toHaveAttribute('aria-expanded', 'true')
-    fireEvent.click(chips[1])
-    expect(document.querySelector('[data-fx-lane]')).toBeNull()
-    // List, graph, inspector: one column, in that order.
+    expect(chip('ALL')).toHaveAttribute('aria-pressed', 'true')
+    expect(lanesShown()).toEqual(['INTENSITY', 'COLOUR'])
+    expect(laneIds('INTENSITY')).toEqual([4, 3, 2, 1])
+  })
+
+  it('filters to a lane with its chip, and back to All with it or with All', () => {
+    draw()
+    fireEvent.click(chip('COLOUR'))
+    expect(lanesShown()).toEqual(['COLOUR'])
+    expect(chip('COLOUR')).toHaveAttribute('aria-pressed', 'true')
+    expect(chip('ALL')).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(chip('COLOUR'))
+    expect(lanesShown()).toEqual(['INTENSITY', 'COLOUR'])
+    fireEvent.click(chip('INTENSITY'))
+    fireEvent.click(chip('ALL'))
+    expect(lanesShown()).toEqual(['INTENSITY', 'COLOUR'])
+  })
+
+  it('chips no lane without an FX, which the list still shows for its + FX', () => {
+    mocks.effects = [fx(3)]
+    draw()
+    expect([...document.querySelectorAll<HTMLElement>('[data-fx-lane-chip]')].map((c) => c.dataset.fxLaneChip)).toEqual(['ALL', 'INTENSITY'])
+    expect(lanesShown()).toEqual(['INTENSITY', 'COLOUR'])
+  })
+
+  it('keeps the chip of a filtered lane whose FX have all stopped', () => {
+    act(() => setPhoneLane('COLOUR'))
+    mocks.effects = [fx(3)]
+    draw()
+    expect(chip('COLOUR')).toHaveAttribute('aria-pressed', 'true')
+    expect(lanesShown()).toEqual(['COLOUR'])
+  })
+
+  it('lists every lane when the filtered one has no FX left', () => {
+    act(() => setPhoneLane('POSITION'))
+    draw()
+    expect(lanesShown()).toEqual(['INTENSITY', 'COLOUR'])
+    expect(chip('ALL')).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('opens a card’s inspector as a bottom sheet on a tap, and closing it unpicks the FX', () => {
+    draw()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    fireEvent.click(within(card(3)).getByRole('button', { name: 'Edit FX 3' }))
+    const sheet = screen.getByRole('dialog')
+    expect(sheet).toHaveAttribute('data-fx-inspector', 'stacked')
+    expect(within(sheet).getByTestId('inspector-editor')).toHaveTextContent('3')
+    // The kit's × is hidden there: it would sit beside the editor's stop ×.
+    expect(sheet.className).toContain('[&>[data-slot=sheet-close-x]]:hidden')
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Done' }))
+    expect(getPickedFx()).toBeNull()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('opens + FX’s picker in the sheet, closed by the sheet’s Done with no × of its own', () => {
+    draw()
+    fireEvent.click(within(lane('INTENSITY')).getByRole('button', { name: 'FX' }))
+    const sheet = screen.getByRole('dialog')
+    expect(within(sheet).getByTestId('picker')).toHaveAttribute('data-family', 'INTENSITY')
+    expect(within(sheet).queryByRole('button', { name: 'Close the picker' })).toBeNull()
+  })
+
+  it('keeps the graph behind its chip, closed until opened, the window remembering', () => {
+    draw()
+    expect(document.querySelector('[data-fx-graph]')).toBeNull()
+    expect(document.querySelector('[data-fx-graph-chip]')).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(document.querySelector<HTMLElement>('[data-fx-graph-chip]')!)
+    expect(document.querySelector('[data-fx-graph]')).not.toBeNull()
+    expect(sessionStorage.getItem('programmer.fx.phoneGraph')).toBe('true')
+    // Under the list, in the one column.
     const list = document.querySelector('[data-fx-list]')!
-    const graph = document.querySelector('[data-fx-graph]')!
-    const inspector = document.querySelector('[data-fx-inspector="stacked"]')!
-    expect(list.compareDocumentPosition(graph) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(graph.compareDocumentPosition(inspector) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(list.compareDocumentPosition(document.querySelector('[data-fx-graph]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('folds FX on other heads under Also running, a tap selecting its heads and opening it', () => {
+    mocks.targets = [{ type: 'fixture', key: 'hex-1' }]
+    mocks.effects = [fx(3), fx(6, { fxType: 'Sparkle', targetKey: 'hex-2', isGroupTarget: false })]
+    draw()
+    expect(card(3)).toBeTruthy()
+    const also = document.querySelector<HTMLElement>('[data-fx-also-running]')!
+    const toggle = within(also).getByRole('button', { name: /Also running/ })
+    expect(toggle).toHaveTextContent('Also running1 on other heads')
+    expect(also.querySelector('[data-fx-running-card]')).toBeNull()
+    fireEvent.click(toggle)
+    fireEvent.click(also.querySelector<HTMLElement>('[data-fx-running-card="6"]')!)
+    expect(mocks.selectHeads.mock.calls).toEqual([[[{ type: 'fixture', key: 'hex-2' }], HEX]])
+    expect(getPickedFx()).toBe(6)
+  })
+
+  it('says nothing of Also running when every FX is on the selection', () => {
+    draw()
+    expect(document.querySelector('[data-fx-also-running]')).toBeNull()
   })
 
   it('lights the chip of the lane holding the picked FX', () => {
-    mocks.width = 390
     act(() => setPickedFx(5))
     draw()
-    expect(document.querySelector('[data-fx-lane-chip="COLOUR"]')!.className).toContain('border-violet')
-    expect(document.querySelector('[data-fx-lane-chip="INTENSITY"]')!.className).not.toContain('border-violet')
+    expect(chip('COLOUR').className).toContain('border-violet')
+    expect(chip('INTENSITY').className).not.toContain('border-violet')
   })
 
-  it('draws no lane chips from 760px', () => {
+  it('draws no chips from 760px', () => {
     mocks.width = 760
     draw()
     expect(document.querySelector('[data-fx-lane-chips]')).toBeNull()
