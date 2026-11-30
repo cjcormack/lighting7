@@ -34,6 +34,7 @@ class LibraryOpticsTest {
         for (mode in listOf("5ch", "8ch", "15ch")) assertEquals(10.0, fields["fusion-100-spot-mkii-$mode"], mode)
         assertEquals(10.0, fields["imgstageline-wash-42led-13ch"])
         for (mode in listOf("8ch", "12ch", "17ch")) assertEquals(11.0, fields["scantastic-4-$mode"], mode)
+        assertEquals(60.0, fields["equinox-uv-power-flood-8ch"])
         assertNull(fields["robe-color-spot-575-mode-2"], "a zoom channel's head declares no fixed field")
         assertTrue(fields.values.all { it == null || (it > 0.0 && it < 180.0) })
     }

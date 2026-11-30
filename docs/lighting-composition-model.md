@@ -1610,7 +1610,7 @@ layer rules of §"A press is per target"; nothing makes a new one.
 
 ## Tier 5 — Baseline / defaults
 
-Per-fixture baseline values: typically 0 (blackout) for intensity-like channels, 127 (centred) for pan/tilt where the fixture profile specifies. The "rest state" seen when no other tier contributes.
+Per-fixture baseline values: typically 0 (blackout) for intensity-like channels, 127 (centred) for pan/tilt where the fixture profile specifies. The "rest state" seen when no other tier contributes. A slider's baseline is its `DmxSlider.rest`, 0 except where a type says otherwise: the Equinox UV Power Flood's rows rest at 255, so its master alone lights it (`docs/fixtures-engineering.md` §"DmxSlider").
 
 ## Scenery — beside the tiers
 

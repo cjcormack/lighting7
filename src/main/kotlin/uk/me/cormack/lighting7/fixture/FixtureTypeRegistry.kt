@@ -30,6 +30,7 @@ object FixtureTypeRegistry {
         AdjFogFuryJettFixture::class,
         China2CellLedBlinderFixture::class,
         EquinoxTwinShotMkIIFixture::class,
+        EquinoxUvPowerFloodFixture::class,
         Fusion100SpotMkIIFixture::class,
         Gear4MusicOrbit70Fixture::class,
         Gear4MusicSolParty12BFixture::class,

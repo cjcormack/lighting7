@@ -180,7 +180,8 @@ class DmxSlider(
     val universe: Universe,
     val channelNo: Int,
     val min: UByte = 0u,      // Clamp minimum
-    val max: UByte = 255u     // Clamp maximum
+    val max: UByte = 255u,    // Clamp maximum
+    val rest: UByte = 0u,     // What the channel sits at when nothing holds it
 ) : Slider
 ```
 
@@ -188,6 +189,12 @@ class DmxSlider(
 - Automatically clamps values to min/max range
 - `value` always returns non-null for single fixtures
 - Throws if used without a transaction
+- **`rest`** is the channel's Tier 5 baseline (`SliderTarget.baselineFallback`): what a release, a
+  Clear or an FX reset falls through to when no cue or programmer holds the key. `DbFixtureLoader`
+  also seeds it into the buffer of a fixture new to the register (or moved or retyped), so a newly
+  patched unit starts there; a fixture already registered at the same place keeps its buffer. 0 on
+  every channel but the Equinox UV Power Flood's four rows, which rest at 255 so its master alone
+  lights it.
 
 ### DmxColour
 
@@ -1352,6 +1359,7 @@ or an FX can find on it — and a type's full beam vocabulary is in its descript
 | `AdjFogFuryJettFixture.Mode7Ch` | `adj-fog-fury-jett-7ch` | ADJ Fog Fury Jett — 7-Channel (Fog + RGBA + Strobe + Dimmer) | 7 | dimmer, colour, amber, strobe |
 | `China2CellLedBlinderFixture` | `china-2-cell-led-blinder-8ch` | China 2-Cell LED Blinder | 8 | dimmer, strobe, multi-element, colour |
 | `EquinoxTwinShotMkIIFixture` | `equinox-twin-shot-mkii` | Equinox Twin Shot MKII | 3 | — |
+| `EquinoxUvPowerFloodFixture` | `equinox-uv-power-flood-8ch` | Equinox UV Power Flood | 8 | dimmer, uv, strobe, multi-element · fixed 60° lens · rows rest at full |
 | `Fusion100SpotMkIIFixture.Mode15Ch` | `fusion-100-spot-mkii-15ch` | Equinox Fusion 100 Spot MKII — 15-Channel (Full Control) | 15 | dimmer, position, strobe · fixed 10° lens |
 | `Fusion100SpotMkIIFixture.Mode5Ch` | `fusion-100-spot-mkii-5ch` | Equinox Fusion 100 Spot MKII — 5-Channel (Basic) | 5 | position · fixed 10° lens |
 | `Fusion100SpotMkIIFixture.Mode8Ch` | `fusion-100-spot-mkii-8ch` | Equinox Fusion 100 Spot MKII — 8-Channel (Standard) | 8 | dimmer, position · fixed 10° lens |

@@ -9,6 +9,7 @@ import uk.me.cormack.lighting7.fixture.GroupableFixture
 import uk.me.cormack.lighting7.fixture.group.FixtureGroup
 import uk.me.cormack.lighting7.fixture.group.GroupBuilder
 import uk.me.cormack.lighting7.fixture.group.MultiElementFixture
+import uk.me.cormack.lighting7.fx.CueAssignmentResolver
 import uk.me.cormack.lighting7.fx.CueRunState
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.read
@@ -24,6 +25,11 @@ interface FixturesChangeListener {
     fun channelsChanged(universe: Universe, changes: Map<Int, UByte>) {}
     fun controllersChanged() {}
     fun fixturesChanged() {}
+    /**
+     * A load seeded [keys]' channels at their rest (`DbFixtureLoader`), with nothing composed over
+     * them: the show republishes them through the cascade so a cue or the programmer holding one wins.
+     */
+    fun restingChannelsSeeded(keys: Set<CueAssignmentResolver.Key>) {}
     /**
      * A Look was created, renamed or deleted. Collapses what used to be two separate signals
      * (`presetListChanged` and the named palette banks' list frame) now that FX presets and those
@@ -481,6 +487,10 @@ class Fixtures(val mockOutput: Boolean = false) {
      */
     fun announceFixturesChanged() {
         changeListeners.forEach { it.fixturesChanged() }
+    }
+
+    fun restingChannelsSeeded(keys: Set<CueAssignmentResolver.Key>) {
+        if (keys.isNotEmpty()) changeListeners.forEach { it.restingChannelsSeeded(keys) }
     }
 
     /** Used by the metadata-only PUT fast path to refresh the cache without a fixtures rebuild. */
