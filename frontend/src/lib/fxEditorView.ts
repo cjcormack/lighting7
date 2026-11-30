@@ -5,9 +5,9 @@ import { createSyncStore, sessionStorageArea, type SyncStore } from './syncStore
 /**
  * **The FX editor's view state** (FX editor plan P6): which view the programmer's FX tab shows —
  * *Selection*, the FX editor, or *All*, the table of every running FX — the FX picked in the list,
- * the one Solo marks, the lanes folded to their headers, the lane the phone arm opens, and the
+ * the one Solo marks, the lanes folded to their headers, the lane the phone arm filters to, and the
  * graph's toolbar: its window, *Result · This FX*, *Rig order*, *Colour as seen* and the playhead's
- * pause. Per window
+ * pause, and whether the phone arm's graph is open. Per window
  * (`sessionStorage`), as the busk view's focus is; nothing here reaches the desk.
  */
 
@@ -43,11 +43,19 @@ const foldedStore = createSyncStore<readonly AttributeFamily[]>({
   storage: sessionStorageArea,
 })
 
-/** The one lane the phone arm opens under its lane chips; null folds them all (§4.2). */
+/** The lane the phone arm's chips filter its list to; null is *All*. */
 const phoneLaneStore = createSyncStore<AttributeFamily | null>({
   key: 'programmer.fx.phoneLane',
   fallback: null,
   parse: (parsed) => ATTRIBUTE_FAMILIES.find((f) => f === parsed) ?? null,
+  storage: sessionStorageArea,
+})
+
+/** Whether the phone arm's graph is open behind its chip; closed by default. */
+const phoneGraphStore = createSyncStore<boolean>({
+  key: 'programmer.fx.phoneGraph',
+  fallback: false,
+  parse: (parsed) => parsed === true,
   storage: sessionStorageArea,
 })
 
@@ -137,6 +145,9 @@ export function toggleLaneFold(family: AttributeFamily): void {
 export const usePhoneLane = (): AttributeFamily | null => useStore(phoneLaneStore)
 export const setPhoneLane = (family: AttributeFamily | null): void => phoneLaneStore.set(family)
 
+export const usePhoneGraph = (): boolean => useStore(phoneGraphStore)
+export const setPhoneGraph = (open: boolean): void => phoneGraphStore.set(open)
+
 export const useFoldedFixtures = (): readonly string[] => useStore(foldedFixturesStore)
 export function toggleFixtureFold(fixtureKey: string): void {
   const folded = foldedFixturesStore.getSnapshot()
@@ -160,6 +171,7 @@ export function resetFxEditorViewStores(): void {
   soloStore.reset()
   foldedStore.reset()
   phoneLaneStore.reset()
+  phoneGraphStore.reset()
   graphStore.reset()
   foldedFixturesStore.reset()
 }

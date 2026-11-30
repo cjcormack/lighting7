@@ -176,8 +176,8 @@ title*. Never merge a later session's PR before an earlier one.
 |---|---|---|---|---|---|
 | 1 | Equinox UV Power Flood | merged | `claude/quirky-mccarthy-k37xhq` | [#487](https://github.com/cjcormack/lighting7/pull/487) | `505da24` |
 | 2 | Remembered per window | merged | `claude/exciting-volta-cdczzg` | [#488](https://github.com/cjcormack/lighting7/pull/488) | `f9160d4` |
-| 3 | A cue in another stack | in review | `claude/vibrant-galileo-uo1gci` | | |
-| 4 | The FX view on a phone | planned | | | |
+| 3 | A cue in another stack | merged | `claude/vibrant-galileo-uo1gci` | [#489](https://github.com/cjcormack/lighting7/pull/489) | `d94dd74` |
+| 4 | The FX view on a phone | in review | `claude/exciting-franklin-v5qppa` | | |
 | 5 | Values and FX by latest | planned | | | |
 | 6 | Pads as playback | planned | | | |
 | 7 | Include from a pad | planned | | | |
@@ -284,6 +284,13 @@ Sessions 1 to 4 are independent of each other and of the rest. Session 6 needs 5
   the sheet on a tap, the graph closed, *Also running* selecting its heads.
 - **Docs:** `frontend/docs/ui-programmer.md`'s phone arm and its graph-below-760 paragraph.
 - **Checks:** `npm run check:quick`. No backend change.
+- **Corrections (session 4).** `FxChipSheetContext` holds no sheet: it only tells the inspector's
+  chips to open bottom sheets. The inspector's sheet is the kit's `Sheet` (`side="bottom"`), with the
+  context set inside it. Pause and stop were already in the editor's own first row (`FxEditor`), so
+  that row is the sheet's header and the sheet adds only a *Done* (its own × is hidden, as it would sit beside stop's ×); *+ FX*'s picker drops its own × there.
+  The graph chip's state is a window store beside `phoneLane` (`programmer.fx.phoneGraph`). *Also
+  running* is `runningCards` over the FX that reach no selected head, folded to its count, and
+  shares *Nothing selected*'s card.
 
 ### Session 5 — Values and FX by latest
 

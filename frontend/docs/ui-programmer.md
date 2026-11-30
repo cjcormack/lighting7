@@ -1513,7 +1513,8 @@ popover and row C's Fan — and `AppliedTables.test.tsx` pins what the tables ca
   desk's order; timing `Own 96`, *Natural* or the instance's master off the live bank, size, direction, runs
   and *spent* the instance's fields, *held · Blind* `isHeldByBlind`; *Edit…*, *Pause* / *Resume*,
   *Save as palette…* (`applied/fxRows.ts`' `saveAsPaletteOffer`), *Stop*. *Edit…*, ⏎ and the
-  name's double click are the row's press: it selects that FX's heads and opens it in *Selection*,
+  name's double click are the row's press, and under a finger (`useCoarsePointer`) a single tap on the
+  name, since touch has no double click (hall-notes D17): it selects that FX's heads and opens it in *Selection*,
   picked (the host's `onOpenFx`). Its library
   row's create verb is **+ FX** (`useProgrammerAddFx`: the bare FX press over the
   selection in Local, into the Look a focused Look layer applies, refused with the reason in Output
@@ -1652,10 +1653,19 @@ tab draw its graph strip, and the fixture sheet's tray opens it (session 7). Thi
   section's two rows (the tempo chip, Tap and the tempo; the slider) are what let the inspector fit the editor's three bands.
 - **Widths are the editor's own** (`useContainerBand`, `FX_EDITOR_BAND_FLOORS`): from 1100 three
   columns, list 248 · graph · inspector 340; from 760 list · graph, the inspector over the graph's
-  right half while something is picked or the picker is open; below 760 one column (§4.2's phone
-  arm): the list folds to a row of lane chips (`LaneChips` — each family's word and FX count, lit
-  while it holds the picked FX), one lane opened under them (`programmer.fx.phoneLane`, per window),
-  then the graph, then the inspector.
+  right half while something is picked or the picker is open; below 760 the phone arm (hall-notes
+  D17), where the list comes first. A row of chips (`PhoneChips`) heads it: *All* and the FX count,
+  then each lane holding an FX by family and count (lit while it holds the picked FX), then *Graph*.
+  The list shows every lane under *All*, the default; a lane's chip filters it to that lane
+  (`programmer.fx.phoneLane`, per window, `null` being *All*). A lane the selection's heads carry
+  stays listed with no FX, for its *+ FX*, so a filter on it stays, its chip with it; a filter reads
+  as *All* only once its lane leaves the list. A card's tap opens the inspector as a bottom sheet (`Sheet`, `side="bottom"`,
+  `FxChipSheetContext` set, so its chips open sheets of their own), whose first row is the editor's
+  name, pause and stop beside the sheet's *Done* (the kit's × is hidden there, as it would sit beside
+  stop's ×); closing the sheet unpicks the FX, and *+ FX*'s picker drops its own × there. The graph sits under the list only while *Graph* is pressed
+  (`programmer.fx.phoneGraph`, per window, closed by default). Under the list, *Also running · N on
+  other heads* folds the FX that reach no selected head, as *Nothing selected* lists them, a press
+  selecting the FX's heads and picking it.
 - **The preview** (`useFxPreview`, `store/fxPreview.ts`, whose types mirror `routes/fxPreview.kt`)
   asks `POST /fx/preview` over the selection with the picked FX (else the list's top card), `include:
   STACK` — the desk folds every FX reaching the selection beside it, and naming more would cut those
@@ -1694,7 +1704,7 @@ tab draw its graph strip, and the fixture sheet's tray opens it (session 7). Thi
   swing, and a path panel beside the lanes; a Steps FX's blocks labelled in a band over its rows; a
   held-back FX hatched under *This FX*; *representative* and `truncated` in words. *As seen* takes an
   element's Intensity from its fixture's row where the element has none. The path panel sits beside the
-  lanes while that leaves them a plot, else under them. Below the 760 arm it draws the picked FX's
+  lanes while that leaves them a plot, else under them. Below the 760 arm, once *Graph* opens it, it draws the picked FX's
   lane alone and says so: every row laid out, six of them shown and the rest a scroll away
   (`scrollRows`, the editor's; `narrow` without it cuts at six). The playhead sits inside the
   scroller (`RowScroll`), so it spans every row. The column's rows size to their content there
