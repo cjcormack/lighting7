@@ -1,0 +1,362 @@
+<title>Hall notes</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one reading column in the family of the other design pages; desk drawings are dark in both themes, as the desk is. */
+:root {
+  --bg: #f5f4f7; --card: #ffffff; --fg: #1b1a20; --muted: #5e5b68; --line: #dddae3;
+  --accent: #6a3dcb; --accent-soft: #efe8fd; --amber: #8f5500; --amber-soft: #fbefd9;
+  --go: #1f7a45; --go-soft: #dcf2e4; --bad: #b42318; --bad-soft: #fde7e5;
+  --desk-bg: #0c0b10; --desk-panel: #15141b; --desk-raise: #1f1d27; --desk-line: #2c2a35;
+  --desk-fg: #ecebf1; --desk-muted: #a3a0ae; --desk-faint: #6d6a78;
+  --desk-violet: #a78bfa; --desk-amber: #f5b14a; --desk-blue: #2f7cf6; --desk-red: #ef4444;
+  --display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --body: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #111015; --card: #1a1920; --fg: #f2f1f5; --muted: #a6a3b0; --line: #2c2a33;
+  --accent: #b597ff; --accent-soft: #2b2140; --amber: #f5c56b; --amber-soft: #3a2c10;
+  --go: #86efac; --go-soft: #173825; --bad: #fca5a5; --bad-soft: #3b1414; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #111015; --card: #1a1920; --fg: #f2f1f5; --muted: #a6a3b0; --line: #2c2a33;
+  --accent: #b597ff; --accent-soft: #2b2140; --amber: #f5c56b; --amber-soft: #3a2c10;
+  --go: #86efac; --go-soft: #173825; --bad: #fca5a5; --bad-soft: #3b1414; color-scheme: dark; }
+body { background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15px; line-height: 1.6; }
+.wrap { max-width: 1080px; margin: 0 auto; padding-block: 40px 72px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 60px; }
+.read { max-width: 760px; display: flex; flex-direction: column; gap: 14px; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; letter-spacing: -0.01em; }
+h1 { font-size: clamp(32px, 5vw, 48px); font-weight: 800; line-height: 1.04; }
+h2 { font-size: 25px; font-weight: 700; }
+h3 { font-size: 16px; font-weight: 700; }
+p { margin: 0; }
+a { color: var(--accent); }
+.eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.lede { font-size: 18px; color: var(--muted); max-width: 66ch; }
+.read p, .read li { color: var(--muted); }
+.read b, td b, .lede b, .callout b { color: var(--fg); font-weight: 600; }
+code { font-family: var(--mono); font-size: 0.86em; background: color-mix(in srgb, var(--line) 60%, transparent); padding: 1px 5px; border-radius: 4px; }
+section { display: flex; flex-direction: column; gap: 20px; scroll-margin-top: 16px; }
+.head { display: flex; flex-direction: column; gap: 8px; }
+.tag { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px; font-size: 12px; font-weight: 600; font-family: var(--mono); background: var(--accent-soft); color: var(--accent); white-space: nowrap; }
+.tag.back { background: var(--amber-soft); color: var(--amber); }
+.tag.both { background: var(--go-soft); color: var(--go); }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; min-width: 640px; }
+th { text-align: left; font-family: var(--mono); font-size: 11.5px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); padding: 8px 12px 8px 0; border-bottom: 1px solid var(--fg); }
+td { padding: 10px 12px 10px 0; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--muted); }
+td:first-child { color: var(--fg); font-weight: 600; }
+td.num, th.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.callout { border-left: 3px solid var(--accent); background: var(--card); padding: 12px 16px; border-radius: 0 8px 8px 0; color: var(--muted); font-size: 14.5px; max-width: 760px; }
+.callout.q { border-left-color: var(--amber); }
+.callout .k { font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--amber); display: block; margin-bottom: 4px; }
+.callout.a .k { color: var(--go); }
+.callout.a { border-left-color: var(--go); }
+nav.toc { display: flex; flex-wrap: wrap; gap: 6px 8px; }
+nav.toc a { text-decoration: none; font-size: 13px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--fg); background: var(--card); }
+nav.toc a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Desk drawings */
+.board { border: 1px solid var(--line); border-radius: 12px; background: var(--desk-bg); color: var(--desk-fg); overflow: hidden; font-size: 13px; line-height: 1.4; }
+.board-cap { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; padding: 9px 14px; background: var(--card); color: var(--fg); border-bottom: 1px solid var(--line); }
+.board-cap h3 { font-size: 14px; margin-right: auto; }
+.board-cap span { font-size: 12.5px; color: var(--muted); }
+.board-body { padding: 14px; overflow-x: auto; }
+.tl { display: grid; grid-template-columns: 96px repeat(4, minmax(120px, 1fr)); gap: 6px; min-width: 620px; align-items: stretch; }
+.tl .lab { font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--desk-faint); display: flex; align-items: center; }
+.tl .ev { color: var(--desk-muted); font-size: 12px; padding: 4px 0; }
+.tl .ev b { color: var(--desk-fg); font-weight: 600; display: block; }
+.cell { border-radius: 6px; padding: 8px 10px; font-weight: 600; font-size: 12.5px; border: 1px solid var(--desk-line); background: var(--desk-raise); }
+.cell.blue { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
+.cell.red { background: #b91c1c; border-color: #b91c1c; color: #fff; }
+.cell.rain { background: linear-gradient(90deg, #ef4444, #f5b14a, #22c55e, #2f7cf6, #a78bfa); border-color: transparent; color: #0c0b10; }
+.cell small { display: block; font-weight: 400; opacity: 0.85; }
+.tiers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 14px; }
+.tiers > div { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.tier { border: 1px solid var(--desk-line); background: var(--desk-panel); border-radius: 6px; padding: 7px 10px; }
+.tier small { display: block; color: var(--desk-muted); }
+.tier.hot { border-color: var(--desk-violet); }
+.tier.new { border-color: var(--desk-amber); }
+.pane-label { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--desk-faint); margin-bottom: 2px; }
+.phones { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 16px; }
+.phone { border: 1px solid var(--desk-line); border-radius: 14px; background: var(--desk-panel); padding: 10px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.row { border: 1px solid var(--desk-line); border-radius: 6px; padding: 6px 9px; background: var(--desk-raise); display: flex; justify-content: space-between; gap: 8px; }
+.row span { color: var(--desk-muted); }
+.row.ghost { border-style: dashed; background: transparent; color: var(--desk-faint); justify-content: center; }
+.row.pick { border-color: var(--desk-violet); }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.chip { border: 1px solid var(--desk-line); border-radius: 999px; padding: 2px 9px; color: var(--desk-muted); font-size: 12px; }
+.chip.on { border-color: var(--desk-violet); color: var(--desk-fg); }
+.chip.inc { border-color: var(--desk-amber); color: var(--desk-amber); }
+</style>
+
+<div class="wrap">
+
+<header class="read">
+  <span class="eyebrow">Design discussion · 30 November 2026</span>
+  <h1>Hall notes</h1>
+  <p class="lede">Eight things Chris found while testing the rig and programming the pantomime at The Commemoration Hall, what the code does about each today, and what to change. Seven questions were put to Chris; each is marked <b>Answered</b> with what he chose.</p>
+  <nav class="toc" aria-label="Sections">
+    <a href="#ltp">1 Values and FX</a><a href="#busk">2 Busking</a><a href="#stack">3 Another stack's cue</a><a href="#window">4 · 7 Remembered per window</a><a href="#include">5 Loading a cue</a><a href="#phone">6 FX on a phone</a><a href="#flood">8 UV Power Flood</a><a href="#sessions">Sessions</a>
+  </nav>
+</header>
+
+<section>
+  <div class="head"><h2>At a glance</h2></div>
+  <div class="scroll"><table>
+    <thead><tr><th>Note</th><th>What the code does today</th><th>Proposed</th><th>Size</th></tr></thead>
+    <tbody>
+      <tr><td>1 Colour is not LTP against an FX</td><td>An FX in the programmer always paints over a programmer value. Order is not consulted.</td><td>The later of the two takes the attribute. An FX is dated when it starts or is pressed again.</td><td><span class="tag back">backend</span></td></tr>
+      <tr><td>2 Busking lands in the programmer</td><td>Palette and Look pads write programmer values and layers. Cue and stack pads are already playback.</td><td>Every pad is playback. <i>Include</i>, then a pad, loads it into the programmer.</td><td><span class="tag both">both</span></td></tr>
+      <tr><td>3 A cue in another stack</td><td>Off the playhead, rows cannot be armed. The only way across is <i>Make this stack live</i>, which lands on cue 1.</td><td>Any row in any running-order stack can be made next, or gone to.</td><td><span class="tag both">both</span></td></tr>
+      <tr><td>4 Editor button</td><td>Remembered for the life of the tab only; a relaunched window opens it again.</td><td>Remembered by the window's name.</td><td><span class="tag">frontend</span></td></tr>
+      <tr><td>5 Loading the current cue</td><td>A live cue's FX are left behind as read-only cue cards; a cue that is not live arrives as editable FX.</td><td>Loading gives one shape, live or not.</td><td><span class="tag both">both</span></td></tr>
+      <tr><td>6 FX on a phone</td><td>With heads selected the list is filtered to a lane nobody has picked, so it is empty.</td><td>The list first, the editor as a sheet, the graph on request.</td><td><span class="tag">frontend</span></td></tr>
+      <tr><td>7 Prompt book zoom</td><td>Fit to width, capped at 1000 px. No control.</td><td>Zoom control, remembered by the window's name.</td><td><span class="tag">frontend</span></td></tr>
+      <tr><td>8 Equinox UV Power Flood</td><td>No type. The generic <code>uv</code> type is one channel.</td><td>An 8-channel type with its four rows as elements.</td><td><span class="tag back">backend</span></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="ltp">
+  <div class="head"><span class="eyebrow">Note 1</span><h2>A value and an FX on the same attribute</h2></div>
+  <div class="read">
+    <p><b>What happens today.</b> Between two values the programmer is already latest-takes-precedence: every write is stamped and the newest sits on top (<code>ProgrammerStore</code>). Between a value and an FX there is no date at all. An FX that belongs to the programmer (one you started, one a pressed palette or Look brought, one a loaded cue brought) is never held back by a programmer value. It blends over it. With the usual Override blend at full amount, a colour you set afterwards is invisible: it has become what the FX rides on.</p>
+    <p>That is a stated rule (<code>lighting-composition-model.md</code>: such FX "modulate on top of programmer values rather than being suppressed by them"), and there is no test of "value written after FX" because order is irrelevant by design. The FX table's own caption, <i>Values above beat FX below</i>, says the opposite of what the desk does for these FX.</p>
+  </div>
+
+  <div class="board">
+    <div class="board-cap"><h3>One head's colour over four presses</h3><span>today against proposed</span></div>
+    <div class="board-body">
+      <div class="tl">
+        <div class="lab">You</div>
+        <div class="ev"><b>Set Blue</b>a value</div>
+        <div class="ev"><b>Start Rainbow</b>an Override FX</div>
+        <div class="ev"><b>Press Red</b>a value</div>
+        <div class="ev"><b>Press Rainbow again</b></div>
+        <div class="lab">Today</div>
+        <div class="cell blue">Blue</div><div class="cell rain">Rainbow</div><div class="cell rain">Rainbow<small>Red is underneath</small></div><div class="cell rain">Rainbow</div>
+        <div class="lab">Proposed</div>
+        <div class="cell blue">Blue</div><div class="cell rain">Rainbow</div><div class="cell red">Red<small>Rainbow held back here</small></div><div class="cell rain">Rainbow<small>the later press</small></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="read">
+    <h3>What other desks do</h3>
+    <ul>
+      <li><b>ChamSys MagicQ</b> keeps an FX as a layer added to the base level. Its setting <i>Programmer overrides FX</i> (off except in Hog II Warp mode) gives any channel with a base level in the programmer "an implicit zero FX", so FX from playbacks are ignored on it; FX you add to the programmer still run. Recorded cues can carry <i>Block FX</i>.</li>
+      <li><b>Avolites Titan</b> has the choice per playback: a shape is <i>Overlay</i> (the default, always over programmed values) or <i>LTP</i>, where a more recent playback of equal or higher priority takes the attribute and killing it brings the shape back. The programmer sits at High priority. A <i>Block shape</i> (now <i>Mask FX</i>) stops a shape outright.</li>
+      <li><b>grandMA3</b> splits absolute from relative. An absolute phaser is ordinary absolute data, so a later absolute value replaces it by plain LTP; a relative phaser keeps riding on whatever the absolute value becomes. <i>Stomp</i> exists to stop one deliberately.</li>
+    </ul>
+    <p>All three date an FX by the moment it was started or stored, never by each change it makes to the output. A running FX does not keep renewing its claim. And all three let a later plain value beat an absolute FX in at least one mode, while relative FX carry on riding. (These come from search excerpts of the manuals; this session's network policy would not open the manual sites themselves.)</p>
+
+    <h3>Proposed rule</h3>
+    <ul>
+      <li><b>An FX gets a date</b> from the same counter values use, when it starts and when it is pressed or applied again.</li>
+      <li><b>On each head and attribute, the later of the top value and an Override FX takes it.</b> A value written after the FX holds that FX back on that head and attribute only. A group FX carries on across the other members.</li>
+      <li><b>Held back, not stopped.</b> Clearing the value lets the FX through again, as a cue's FX already comes back when a programmer value is cleared.</li>
+      <li><b>Add, Multiply, Max and Min FX are never held back.</b> They are relative: a later value is what they ride on, which is MA's relative layer and MagicQ's add modes.</li>
+      <li><b>The FX card says so:</b> <i>held back on 3 heads by a later value</i>, with <i>Bring to front</i>, which re-dates the FX.</li>
+      <li>The caption on the FX table is rewritten to the new rule. Inside a recorded cue or Look nothing changes: there an FX still sits above a value whatever the layer order, with <i>stomp</i> as the way out.</li>
+    </ul>
+  </div>
+  <div class="callout a"><span class="k">Answered · Q1</span><b>What makes an FX the latest?</b> Chosen: starting it, pressing it again, or <i>Bring to front</i>. Changing its speed, size or colours does not, so trimming a chase never steals back heads you have just overridden. Alternatives: any edit re-dates it; or a later value stops the FX on those heads for good, MA-style.</div>
+</section>
+
+<section id="busk">
+  <div class="head"><span class="eyebrow">Note 2</span><h2>Busking outside the programmer</h2></div>
+  <div class="read">
+    <p><b>What happens today.</b> A pad press goes through <code>BuskPressService</code>. A cue pad takes a loose hold and a stack pad presses that stack's GO: both are playback. A <b>palette or Look pad goes into the programmer</b>: a value palette writes palette references as your own values on the selected heads, and an FX palette or a Look becomes a programmer layer. So Clear wipes what you busked, Record picks it up, and the programmer fills with things you did not mean to be editing.</p>
+    <p><b>Proposed.</b> Every pad is playback. A palette or Look pad takes a <b>pad hold</b>, a held layer in the tier where cue pads' loose holds already live, above the cue stacks and below the programmer. Pads are latest-takes-precedence among themselves by press order, with note 1's rule between a pad's values and a pad's FX. A second press releases, as now.</p>
+  </div>
+  <div class="board">
+    <div class="board-cap"><h3>Where a pressed palette lives</h3><span>highest wins</span></div>
+    <div class="board-body"><div class="tiers">
+      <div><div class="pane-label">Today</div>
+        <div class="tier">Park</div>
+        <div class="tier hot">Programmer<small>your values, pressed palettes and Looks, their FX</small></div>
+        <div class="tier">Loose holds<small>cue pads</small></div>
+        <div class="tier">Cue stacks</div>
+      </div>
+      <div><div class="pane-label">Proposed</div>
+        <div class="tier">Park</div>
+        <div class="tier hot">Programmer<small>only what you set, or included</small></div>
+        <div class="tier new">Pad holds<small>cue, palette and Look pads, latest press on top</small></div>
+        <div class="tier">Cue stacks</div>
+      </div>
+    </div></div>
+  </div>
+  <div class="read">
+    <h3>Include</h3>
+    <p>MagicQ's INC followed by an Execute button loads that item into the programmer. Here an <b>Include</b> key sits in the busk chrome. Armed, the next palette or Look pad does what a press does today (into the programmer, on the selection), and a cue pad runs the existing Include of that cue. A bound controller gets the same key.</p>
+    <h3>What follows from it</h3>
+    <ul>
+      <li><b>Clear</b> clears the programmer and leaves pads running. The busk view gains <i>Release all pads</i>.</li>
+      <li><b>Record</b> records the programmer. To record what you busked, Include the pads first, or use <i>Include all pads</i>, which loads every held pad and releases the holds.</li>
+      <li>A palette pad still needs a selection (or its own recorded heads) to know where to land.</li>
+      <li>Palette and Look tiles pressed <b>in the Programmer view</b> keep going into the programmer. Only busk pads change.</li>
+      <li>A programmer value beats a pad on the same attribute, as it beats a cue.</li>
+    </ul>
+  </div>
+  <div class="callout a"><span class="k">Answered · Q2</span><b>How does Include arm?</b> Chosen: one press arms it for the next pad and it disarms itself, as INC does; a double press latches it until pressed again, for programming a run of pads into a cue. Alternatives: one-shot only; latch only.</div>
+</section>
+
+<section id="stack">
+  <div class="head"><span class="eyebrow">Note 3</span><h2>Going to a cue in another stack</h2></div>
+  <div class="read">
+    <p><b>What happens today.</b> The Show view has two cursors: the <b>playhead</b> (the stack GO acts on) and the stack you are looking at. Looking never arms, deliberately. But off the playhead the rows are inert: the standby action is withheld (<code>ShowView.tsx</code>), and the only way across is the banner's <i>Make this stack live</i>, which moves the playhead and lands armed on cue 1, having briefly fired it. Underneath, <code>POST /show/go-to</code> takes a stack and no cue. The per-stack <code>activate</code> can fire Act 2 Q8, but leaves the playhead on Act 1, so GO and Back still act on the old stack.</p>
+    <p><b>Proposed.</b></p>
+    <ul>
+      <li><code>POST /show/go-to</code> takes an optional cue and a mode: <b>fire</b> it, or <b>stand by</b> on it without firing.</li>
+      <li>In a running-order stack that is not live, a row's standby action becomes <b>Next: Act 2 Q8</b>. It moves the playhead and arms that cue. The stage does not change until GO, which fades the old stack out as Q8 comes in.</li>
+      <li>The row's menu also has <b>Go to this cue now</b>, which fires it. Both ask first when a cue is live, as <i>Make this stack live</i> does.</li>
+      <li><i>Make this stack live</i> becomes the same call with no cue, and loses its blip.</li>
+      <li>The phone layout, the Prompt Book's cue rail and MCP's <code>go_cue_stack</code> get the same reach.</li>
+    </ul>
+  </div>
+  <div class="callout a"><span class="k">Answered · Q3</span><b>What does picking a cue in another stack do?</b> Chosen: it becomes next, and GO fires it, so a mis-tap in a show costs nothing; firing at once is in the row's menu. Alternative: the pick fires at once.</div>
+</section>
+
+<section id="window">
+  <div class="head"><span class="eyebrow">Notes 4 and 7</span><h2>Remembered per window</h2></div>
+  <div class="read">
+    <p><b>The Editor button</b> is remembered, but in <code>sessionStorage</code>, which lasts as long as the tab. Closing a desk screen and reopening it from the tray starts a new tab, so the pane is open again. Every per-window setting on the desk works this way; nothing is kept under a window's name.</p>
+    <p><b>The prompt book</b> draws each page fit to the width of the pane, capped at 1000 px. There is no zoom state, prop or control. Markers and notes are positioned as fractions of the page, so they scale for free.</p>
+    <p><b>Proposed: one new storage area, used by both.</b> A named window (<i>Screen 1</i>, <i>Screen 2</i>, from <code>?window=</code>) keeps its settings in <code>localStorage</code> under its name, so they survive a relaunch. A tab with no name keeps today's behaviour. The Editor button, the editor pane's height and the prompt book zoom move onto it.</p>
+    <ul>
+      <li><b>Zoom:</b> <i>Fit</i> and 50% to 300% in the toolbar (minus, the percentage, plus), <kbd>⌘</kbd> <kbd>+</kbd> / <kbd>−</kbd> / <kbd>0</kbd>, pinch and <kbd>Ctrl</kbd>-wheel. Above fit, the page scrolls sideways. The reading place is kept through a change.</li>
+      <li>Canvas pixels are capped so a 300% page on a 4K screen does not exhaust memory; past the cap the page is drawn at a lower density and scaled.</li>
+      <li>Zoom is offered in the Screens sheet too, so it can be set from the other screen.</li>
+    </ul>
+  </div>
+  <div class="callout a"><span class="k">Answered · Q4</span><b>Where is a window's setting kept?</b> Chosen: under the window's name on this machine, so <i>Screen 2</i> reopens as it was. Alternatives: one value for the whole desk; or leave it per tab and only change the Editor's default to closed.</div>
+</section>
+
+<section id="include">
+  <div class="head"><span class="eyebrow">Note 5</span><h2>Loading the current cue</h2></div>
+  <div class="read">
+    <p><b>What happens today.</b> Loading a cue (<code>includeCueIntoProgrammer</code>) writes its rows as included values, replaces the programmer's layers with the cue's, and starts the cue's own FX as programmer FX. Except that an FX the live cue is already running is <b>skipped as a duplicate</b>. So the same cue arrives in two shapes:</p>
+  </div>
+  <div class="scroll"><table>
+    <thead><tr><th>The cue is</th><th>Its own FX in the FX view</th><th>Its values</th></tr></thead>
+    <tbody>
+      <tr><td>Not live</td><td>Editable cards, filed under <i>Yours</i></td><td>Included values</td></tr>
+      <tr><td>Live (the current cue)</td><td>Read-only <i>on Q12</i> cards with no pause or stop; editing opens the cue editor</td><td>Included values, which now <b>hold back</b> those cue FX on any attribute the cue also has a row for</td></tr>
+    </tbody>
+  </table></div>
+  <div class="read">
+    <p>The second row is the one Chris met, and it has a worse edge than the confusing view: loading the current cue can change the stage, because the new programmer values outrank the cue's still-running FX. Two smaller things ride along. Loading silently drops any pressed pad layers, since the layer stack is replaced. And the source strip counts FX edits as changes for a loaded Look but not for a loaded cue.</p>
+    <p><b>Proposed: loading gives one shape.</b></p>
+    <ul>
+      <li><b>The programmer adopts a live cue's FX</b> instead of skipping them: the running instance becomes the programmer's, keeping its phase, so the stage does not move and the card is editable. The cue's own copy stays quiet while the programmer holds it and returns on Clear.</li>
+      <li><b>Included FX are dated after included values</b> (note 1), so the cue looks in the programmer as it looked on stage.</li>
+      <li><b>Cards say where they came from:</b> <i>from Q12</i> on an included FX, the same chip in both cases.</li>
+      <li>FX edits count as changes on the source strip for a cue, as for a Look.</li>
+      <li>The dropped-pad problem goes away with note 2: pads are no longer programmer layers.</li>
+    </ul>
+    <p>A guard test loads a live cue and asserts the DMX frame before and after are the same, including a cue whose layers carry FX, where doubling under Add needs ruling out.</p>
+  </div>
+</section>
+
+<section id="phone">
+  <div class="head"><span class="eyebrow">Note 6</span><h2>The FX view on a phone</h2></div>
+  <div class="read">
+    <p><b>What happens today.</b> Nothing is hidden by a breakpoint; the list is there but hard to reach. Below 760 px the editor stacks into one column: the subject, a row of lane chips, <b>one lane's</b> cards, a tall graph, then the inspector. The open lane defaults to none, so with heads selected no card shows until a chip is tapped, and nothing says so. Pick a card and its controls are below the graph. The other route, <i>All</i>, opens an FX by double-click, which touch does not have (its ⋯ menu does work).</p>
+  </div>
+  <div class="board">
+    <div class="board-cap"><h3>Selection view under 760 px</h3><span>heads selected, three FX running on them</span></div>
+    <div class="board-body"><div class="phones">
+      <div class="phone"><div class="pane-label">Today</div>
+        <div class="row"><b>Front wash</b><span>6 heads</span></div>
+        <div class="chips"><span class="chip">Dimmer 1</span><span class="chip">Colour 1</span><span class="chip">Position 1</span></div>
+        <div class="row ghost">no cards until a chip is tapped</div>
+        <div class="row ghost" style="min-height:120px;align-items:center">graph</div>
+        <div class="row ghost">inspector, below the graph</div>
+      </div>
+      <div class="phone"><div class="pane-label">Proposed</div>
+        <div class="row"><b>Front wash</b><span>6 heads</span></div>
+        <div class="chips"><span class="chip on">All 3</span><span class="chip">Dimmer 1</span><span class="chip">Colour 1</span><span class="chip">Position 1</span><span class="chip">Graph</span></div>
+        <div class="row"><b>Sine</b><span>Dimmer · 1 beat</span></div>
+        <div class="row pick"><b>Rainbow Cycle</b><span>Colour · 4 beats</span></div>
+        <div class="row"><b>Circle</b><span>Position · 8 beats</span></div>
+        <div class="row ghost">tap a card: its controls open as a sheet</div>
+        <div class="row"><b>Also running</b><span>2 on other heads</span></div>
+      </div>
+    </div></div>
+  </div>
+  <div class="read">
+    <ul>
+      <li>The list opens on <b>All</b>: every FX on the selection, grouped by lane. The chips filter.</li>
+      <li>Tapping a card opens its inspector as a <b>bottom sheet</b>, with pause and stop in its header.</li>
+      <li>The <b>graph</b> is behind its own chip, closed by default.</li>
+      <li><b>Also running</b> lists FX on heads outside the selection; tapping one selects its heads and opens it. This is the list that today shows only when nothing is selected.</li>
+      <li>In <i>All</i>, a single tap on an FX's name opens it on touch.</li>
+    </ul>
+  </div>
+  <div class="callout a"><span class="k">Answered · Q5</span><b>Which phone layout?</b> Chosen: the list first with the inspector as a sheet, above. Alternative, much smaller: keep today's layout, open the first lane that has an FX, and move the inspector above the graph.</div>
+</section>
+
+<section id="flood">
+  <div class="head"><span class="eyebrow">Note 8</span><h2>Equinox UV Power Flood</h2></div>
+  <div class="read">
+    <p>From the manual (EQLED029): 24 × 3 W UV LEDs at 395 nm in four rows of six, 60° beam, 80 W, 230 × 353 × 122 mm, 2.3 kg. One DMX mode, eight channels.</p>
+  </div>
+  <div class="scroll"><table>
+    <thead><tr><th class="num">Ch</th><th>Manual</th><th>On the desk</th></tr></thead>
+    <tbody>
+      <tr><td class="num">1</td><td>Master dimmer 0–100%</td><td>The fixture's <b>dimmer</b>, and its <code>uv</code>, as the generic UV type does it</td></tr>
+      <tr><td class="num">2</td><td>Strobe, slow to fast</td><td><b>Strobe</b>. Open at 0; the rest flashing, rate estimated at 1–20 Hz</td></tr>
+      <tr><td class="num">3</td><td>0–125 Auto · 126–255 Sound active</td><td>A <b>setting</b>: Auto, Sound active</td></tr>
+      <tr><td class="num">4</td><td>Speed, slow to fast</td><td><b>Speed</b> for channel 3's program</td></tr>
+      <tr><td class="num">5–8</td><td>UV dimmer, rows 1–4</td><td>Four <b>elements</b>, a dimmer each, so a chase can run down the rows</td></tr>
+    </tbody>
+  </table></div>
+  <div class="read">
+    <p><b>Three things the manual does not settle</b>, each to be checked on the unit and filed in <code>manual-validation.md</code>:</p>
+    <ul>
+      <li>The value column for channels 6 to 8 reads 000–009, 010–099 and 100–129, pasted from another table. The type treats all four rows as 0–255.</li>
+      <li>Channel 3 has no "off" band: 0 is inside <i>Auto</i>. If the unit really runs its auto program at 0 the rows are not controllable at all, which is unlikely. The type rests the channel at 0 and names that value <i>Auto</i> until the rig says otherwise.</li>
+      <li>Whether strobe is open at 0, and its real rates.</li>
+    </ul>
+    <p>Type key <code>equinox-uv-power-flood-8ch</code>, kind Wash, flood body, field 60°, real dimensions. The rows rest at full, so the master alone lights the unit when nobody has touched a row.</p>
+  </div>
+  <div class="callout a"><span class="k">Answered · Q6</span><b>How are the four rows modelled?</b> Chosen: as four elements, like a batten's cells, resting at full. Alternatives: four plain sliders with no element behaviour; or master only, with the rows fixed at full.</div>
+  <div class="callout a"><span class="k">Answered · Q7</span><b>What did channel 3 do at the Hall?</b> Not tested. The type rests channel 3 at 0, names it as the manual does, and a manual-validation row asks for the check on the unit.</div>
+</section>
+
+<section id="sessions">
+  <div class="head"><h2>Sessions</h2></div>
+  <div class="read"><p>Eight sessions, one pull request each, in this order: the small independent ones first so they are on the desk for the next rehearsal, then the three that change what the programmer is, in the order they depend on each other.</p></div>
+  <div class="scroll"><table>
+    <thead><tr><th class="num">#</th><th>Session</th><th>Notes</th><th>What it changes</th><th>Needs</th></tr></thead>
+    <tbody>
+      <tr><td class="num">1</td><td>Equinox UV Power Flood</td><td>8</td><td>The type, its test, the fixtures doc, three manual-validation rows</td><td></td></tr>
+      <tr><td class="num">2</td><td>Remembered per window</td><td>4, 7</td><td>The named-window storage area; the Editor button and pane height on it; prompt book zoom</td><td></td></tr>
+      <tr><td class="num">3</td><td>A cue in another stack</td><td>3</td><td><code>/show/go-to</code> with a cue and a mode; the Show view's rows, phone layout, Prompt Book rail, MCP</td><td></td></tr>
+      <tr><td class="num">4</td><td>The FX view on a phone</td><td>6</td><td>The stacked form of the FX editor; tap-to-open in <i>All</i></td><td></td></tr>
+      <tr><td class="num">5</td><td>Values and FX by latest</td><td>1</td><td>A date on programmer FX, the suppression rule, the held-back line and <i>Bring to front</i>, the caption, the composition doc</td><td></td></tr>
+      <tr><td class="num">6</td><td>Pads as playback</td><td>2</td><td>Pad holds for palette and Look pads; Clear and Record leave them; <i>Release all pads</i></td><td>5</td></tr>
+      <tr><td class="num">7</td><td>Include from a pad</td><td>2</td><td>The Include key and its arming, <i>Include all pads</i>, the controller binding, MCP</td><td>6</td></tr>
+      <tr><td class="num">8</td><td>Loading a cue gives one shape</td><td>5</td><td>Adopting a live cue's FX, the <i>from Q12</i> chip, the source strip, the same-frame guard test</td><td>5, 6</td></tr>
+    </tbody>
+  </table></div>
+  <div class="read">
+    <p><b>Stored data.</b> None of the eight adds a table or changes a synced record. A pad hold and an FX's date are runtime state; a window's settings are in the browser. Session 3 adds two optional fields to one request body.</p>
+    <p><b>Risk.</b> Sessions 5, 6 and 8 change what reaches the rig for the same presses, so each runs the full backend suite and adds a row to the on-the-rig checks. Session 6 is the largest and is the one to split if it grows.</p>
+  </div>
+</section>
+
+<section>
+  <div class="head"><h2>Sources for the other desks</h2></div>
+  <div class="read"><ul>
+    <li><a href="https://docs.chamsys.co.uk/magicq/settings/settings.html">ChamSys MagicQ: Settings</a> (<i>Programmer overrides FX</i>, <i>Block FX</i>) and <a href="https://secure.chamsys.co.uk/help/documentation/magicq/execute.html">Execute window</a></li>
+    <li><a href="https://docs.chamsys.co.uk/magicq/manual/shortcuts.html">ChamSys MagicQ: Shortcuts</a> (INC)</li>
+    <li><a href="https://manual.avolites.com/docs/effects/shape-generator/">Avolites Titan: Shape Generator</a> and <a href="https://manual.avolites.de/docs/en/next/effects/key-frame-shapes/">Key Frame Shapes</a> (Overlay and LTP, priorities, Mask FX)</li>
+    <li><a href="https://help.malighting.com/grandMA3/2.0/HTML/keyword_stomp.html">grandMA3: Stomp keyword</a>, <a href="https://help.malighting.com/grandMA3/2.2/HTML/cue_sequence_settings.html">Sequence Settings</a> (Auto Stomp) and <a href="https://forum.malighting.com/forum/thread/68476-correct-way-to-stomp-absolute-dimmer-phasers/">forum: stomping absolute phasers</a></li>
+  </ul></div>
+</section>
+
+</div>
