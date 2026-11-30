@@ -1275,6 +1275,27 @@ tasks.test {
         .withPropertyName("glossaryDocs")
         .withPathSensitivity(PathSensitivity.RELATIVE)
 
+    // `UncaughtExceptionsBeforeTest` fails the next `runTest` (every `testApplication`) with the
+    // exceptions an earlier test leaked as suppressed, and the console's exception formats drop
+    // suppressed. Printing them names the leaking code in CI's log, not only in the report artifact.
+    val leakLog = logger
+    addTestListener(object : TestListener {
+        override fun beforeSuite(suite: TestDescriptor) {}
+        override fun afterSuite(suite: TestDescriptor, result: TestResult) {}
+        override fun beforeTest(testDescriptor: TestDescriptor) {}
+        override fun afterTest(testDescriptor: TestDescriptor, result: TestResult) {
+            result.failures.mapNotNull { it.rawFailure }
+                .filter { "UncaughtExceptionsBeforeTest" in it.toString() }
+                .flatMap { it.suppressed.asList() }
+                .forEach { leaked ->
+                    leakLog.lifecycle(
+                        "Leaked into ${testDescriptor.className} > ${testDescriptor.name} by an earlier test:\n" +
+                            leaked.stackTraceToString().prependIndent("    "),
+                    )
+                }
+        }
+    })
+
     // Forward opt-in test flags to the forked test JVM. `fx.benchmark` gates the
     // FxEngineBenchmark harness; `dmx.benchmark` gates the DMX setValues benchmark. Both are
     // skipped by default and run for ~10 s when enabled. (`cueedit.profile` used to be a third
