@@ -10,6 +10,7 @@ import uk.me.cormack.lighting7.auth.AuthenticatedUser
 import uk.me.cormack.lighting7.auth.authenticatedUserOrNull
 import uk.me.cormack.lighting7.cloud.McpRelay
 import uk.me.cormack.lighting7.history.HistorySource
+import uk.me.cormack.lighting7.history.ProgrammerHistory
 import uk.me.cormack.lighting7.history.WriteOrigin
 import uk.me.cormack.lighting7.state.State
 
@@ -38,6 +39,12 @@ const val DESK_WINDOW_HEADER = "X-Desk-Window"
  */
 const val HISTORY_ENTRY_HEADER = "X-History-Entry"
 
+/**
+ * The request header that puts a REST write in a many-cell gesture's programmer step, `key;label` with
+ * the label URI-encoded: the same step its WS frames' `stepKey` and `stepLabel` name.
+ */
+const val HISTORY_STEP_HEADER = "X-History-Step"
+
 private val PROJECT_PATH = Regex("^/api/rest/projects/(\\d+)(/|$)")
 
 /** The project a REST path names, if it is under `/projects/{id}`. */
@@ -61,6 +68,10 @@ internal fun Route.installHistoryOrigin(state: State) {
         val window = call.request.headers[DESK_WINDOW_HEADER]?.takeIf { it.isNotBlank() && it.length <= MAX_WINDOW_ID }
         val origin = WriteOrigin(historySourceOf(call.authenticatedUserOrNull), window = window)
         origin.label = restHistoryLabel(path, method)
+        historyStepOfHeader(call.request.headers[HISTORY_STEP_HEADER])?.let { (key, label) ->
+            origin.coalesceKey = key
+            origin.label = label
+        }
         call.response.header(HISTORY_ENTRY_HEADER, origin.requestId)
         state.ensureHistory()
         projectIdOfPath(path)?.let { state.ensureHistory(it) }
@@ -120,7 +131,34 @@ internal fun SocketScope.writeOrigin(message: InMessage): WriteOrigin {
     return WriteOrigin(historySourceOf(user), window = window?.id).apply {
         label = socketHistoryLabel(message)
         coalesceKey = socketCoalesceKey(message)
+        if (message is SteppedProgrammerWrite) historyStepOf(message.stepKey, message.stepLabel)?.let { (key, stepLabel) ->
+            coalesceKey = key
+            label = stepLabel
+        }
     }
+}
+
+private const val MAX_STEP_KEY = 64
+private const val MAX_STEP_LABEL = 80
+
+/** A many-cell gesture's step as a client names it: its coalesce key and its label, bounded. */
+internal fun historyStepOf(key: String?, label: String?): Pair<String, String>? {
+    val k = key?.trim()?.takeIf { it.isNotEmpty() && it.length <= MAX_STEP_KEY } ?: return null
+    val l = label?.trim()?.takeIf { it.isNotEmpty() }?.let(::boundLabel) ?: return null
+    return "${ProgrammerHistory.CLIENT_STEP_PREFIX}$k" to l
+}
+
+private fun boundLabel(label: String): String {
+    if (label.length <= MAX_STEP_LABEL) return label
+    val cut = label.take(MAX_STEP_LABEL)
+    return if (cut.last().isHighSurrogate()) cut.dropLast(1) else cut
+}
+
+/** [HISTORY_STEP_HEADER]'s `key;label`, the label URI-encoded (`encodeURIComponent`, so a `+` is a `+`). */
+internal fun historyStepOfHeader(header: String?): Pair<String, String>? {
+    val (key, label) = header?.split(';', limit = 2)?.takeIf { it.size == 2 } ?: return null
+    val decoded = runCatching { java.net.URLDecoder.decode(label.replace("+", "%2B"), Charsets.UTF_8) }.getOrNull()
+    return historyStepOf(key, decoded)
 }
 
 private fun target(type: String, key: String) = if (type == "group") "group $key" else key

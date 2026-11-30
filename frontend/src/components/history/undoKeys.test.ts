@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { undoKeyBlocked, undoKeyOf, undoShortcutLabel, useUndoKeys } from './undoKeys'
+import { undoKeyBlocked, undoKeyOf, undoKeyTaken, undoShortcutLabel, useUndoKeys } from './undoKeys'
 
 afterEach(() => {
   document.body.innerHTML = ''
@@ -81,6 +81,56 @@ describe('the undo keys', () => {
     await new Promise<void>((resolve) => setTimeout(resolve))
     window.removeEventListener('keydown', later)
     expect(undo).not.toHaveBeenCalled()
+  })
+
+  it("prevents the browser's own ⌘Z, which in Safari reopens a closed tab", () => {
+    renderHook(() => useUndoKeys(vi.fn(), vi.fn()))
+    const event = new KeyboardEvent('keydown', { key: 'z', metaKey: true, cancelable: true })
+    window.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+    const input = document.body.appendChild(document.createElement('input'))
+    const inField = new KeyboardEvent('keydown', { key: 'z', metaKey: true, cancelable: true, bubbles: true })
+    input.dispatchEvent(inField)
+    expect(inField.defaultPrevented).toBe(false)
+  })
+
+  it("prevents a held key's repeats and a key with a dialog open, but moves no history on them", async () => {
+    const undo = vi.fn()
+    renderHook(() => useUndoKeys(undo, vi.fn()))
+    const settled = () => new Promise<void>((resolve) => setTimeout(resolve))
+    const repeat = new KeyboardEvent('keydown', { key: 'z', metaKey: true, cancelable: true, repeat: true })
+    window.dispatchEvent(repeat)
+    expect(repeat.defaultPrevented).toBe(true)
+    document.body.appendChild(document.createElement('div')).setAttribute('role', 'alertdialog')
+    const inDialog = new KeyboardEvent('keydown', { key: 'z', metaKey: true, cancelable: true })
+    window.dispatchEvent(inDialog)
+    expect(inDialog.defaultPrevented).toBe(true)
+    await settled()
+    expect(undo).not.toHaveBeenCalled()
+  })
+
+  it('lets a later handler that tests undoKeyTaken, not defaultPrevented, take the key', async () => {
+    const undo = vi.fn()
+    const mine = vi.fn()
+    renderHook(() => useUndoKeys(undo, vi.fn()))
+    const later = (e: KeyboardEvent) => {
+      if (undoKeyTaken(e)) return
+      e.preventDefault()
+      mine()
+    }
+    window.addEventListener('keydown', later)
+    fireEvent.keyDown(window, { key: 'z', metaKey: true })
+    await new Promise<void>((resolve) => setTimeout(resolve))
+    window.removeEventListener('keydown', later)
+    expect(mine).toHaveBeenCalledTimes(1)
+    expect(undo).not.toHaveBeenCalled()
+  })
+
+  it('reads a key prevented before the desk saw it as taken', () => {
+    const event = new KeyboardEvent('keydown', { key: 'z', metaKey: true, cancelable: true })
+    expect(undoKeyTaken(event)).toBe(false)
+    event.preventDefault()
+    expect(undoKeyTaken(event)).toBe(true)
   })
 
   it('names the key for the platform', () => {

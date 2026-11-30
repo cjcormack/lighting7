@@ -170,9 +170,11 @@ vi.mock('../../hooks/useMediaQuery', () => ({ useMediaQuery: () => false }))
 const writes = vi.hoisted(() => ({ list: [] as string[] }))
 vi.mock('./useCellWriters', () => ({
   useCellWriters: () => ({}),
-  applyPlannedWrite: (_writers: unknown, planned: { target: { key: string }; commit: { kind: string } }) => {
-    writes.list.push(`${planned.target.key}·${planned.commit.kind}`)
+  applyInOneStep: (_writers: unknown, planned: { target: { key: string }; commit: { kind: string } }[]) => {
+    for (const write of planned) writes.list.push(`${write.target.key}·${write.commit.kind}`)
   },
+  clearCellsStep: () => ({ key: 'clear', label: 'Release' }),
+  sheetCellName: (key: string) => key,
 }))
 /** Whether the primary pointer is a finger, which is where the *Add* latch is drawn. */
 const pointer = vi.hoisted(() => ({ coarse: false }))

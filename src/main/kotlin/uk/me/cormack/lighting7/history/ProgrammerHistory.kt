@@ -39,7 +39,10 @@ interface ProgrammerHolders {
  * writes it makes, whatever writes between them — and none with no origin, so the clock, a reload's
  * recook and a Look edit's never do. A continuous gesture (a fader, a colour drag) folds into the last
  * step while its source and [WriteOrigin.coalesceKey] match and less than [COALESCE_MS] has passed
- * since its last frame. An undo or redo restores under an origin of its own kind, which takes no step.
+ * since its last frame, a step a client names ([CLIENT_STEP_PREFIX], a gesture over many cells) among
+ * them; a clear's step ([CLEAR_STEP_PREFIX]) folds within [STEP_FOLD_MS], since the FX stops it sends
+ * by REST land late. Only the top step folds, and none straight after an undo or redo.
+ * An undo or redo restores under an origin of its own kind, which takes no step.
  *
  * One programmer, so one history whoever writes: a step is anyone's to undo (D1). Owned by the [Show]
  * and handed to its successor on a same-project reload with the store; a project switch builds a new
@@ -137,7 +140,8 @@ class ProgrammerHistory(
                 return
             }
             origin.stepped = true
-            if (ofTop && now - lastAt < COALESCE_MS) {
+            val window = if (key?.startsWith(CLEAR_STEP_PREFIX) == true) STEP_FOLD_MS else COALESCE_MS
+            if (ofTop && now - lastAt < window) {
                 lastAt = now
                 return
             }
@@ -267,6 +271,15 @@ class ProgrammerHistory(
     companion object {
         const val DEFAULT_CAPACITY = 50
         const val COALESCE_MS = 1000L
+
+        /** [COALESCE_MS] for a clear's step, long enough for the FX stops it sends by REST. */
+        const val STEP_FOLD_MS = 5000L
+
+        /** The [WriteOrigin.coalesceKey] prefix of a step a client names for a gesture over many cells. */
+        const val CLIENT_STEP_PREFIX = "step|"
+
+        /** A clear's client-named step: `historyStepKey('clear', …)` in `frontend/src/lib/historyStep.ts`. */
+        const val CLEAR_STEP_PREFIX = CLIENT_STEP_PREFIX + "clear|"
         const val DEFAULT_LABEL = "Programmer change"
         private const val NEVER = Long.MIN_VALUE / 2
         private val log = LoggerFactory.getLogger(ProgrammerHistory::class.java)

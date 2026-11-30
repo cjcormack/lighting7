@@ -10,6 +10,7 @@ import {
   type ProgrammerLayer,
   type ProvenanceEntry,
 } from './programmerWsApi'
+import { inHistoryStep } from '../lib/historyStep'
 
 const ENTRY: ProgrammerEntry = {
   targetKey: 'hex-1',
@@ -549,6 +550,25 @@ describe('createProgrammerApi', () => {
 
     expect(sent[0]).toMatchObject({ type: 'programmer.set', sourceGroup: 'front-wash' })
     expect(sent[1]).toMatchObject({ type: 'programmer.setPosition', sourceGroup: 'movers' })
+  })
+
+  it("puts a many-cell gesture's writes in its one history step, and nothing else", () => {
+    const { conn, sent } = fakeWsConnection()
+    const api = createProgrammerApi(conn)
+    const step = { key: 'clear|2|q', label: 'Release 2 cells' }
+
+    inHistoryStep(step, () => {
+      api.clearEntry('fixture', 'hex-1', 'dimmer')
+      api.set('fixture', 'hex-2', 'dimmer', '0')
+      api.clearAll()
+    })
+    api.clearEntry('fixture', 'hex-3', 'dimmer')
+
+    const fields = { stepKey: 'clear|2|q', stepLabel: 'Release 2 cells' }
+    expect(sent[0]).toMatchObject(fields)
+    expect(sent[1]).toMatchObject(fields)
+    expect(sent[2]).toEqual({ type: 'programmer.clearAll' })
+    expect(sent[3]).not.toHaveProperty('stepKey')
   })
 
   it('tracks the include target from the state snapshot and the broadcast', () => {

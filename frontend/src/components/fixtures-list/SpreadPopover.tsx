@@ -26,9 +26,10 @@ import {
   spreadAttributeForColumn,
   spreadTargetsOf,
   targetFamilies,
+  type PlannedWrite,
   type WriteTarget,
 } from './rowModel'
-import { applyPlannedWrite, lookPositionOf, useCellWriters } from './useCellWriters'
+import { applyInOneStep, lookPositionOf, useCellWriters } from './useCellWriters'
 import type { ColumnKey } from './columns'
 import type { AttributeFamily } from '../../lib/attributeFamily'
 import type { LocateTarget } from '../../store/locate'
@@ -278,13 +279,15 @@ export function useMarqueeSpreadPlans({ columns, projectId, desk = false, scopeL
           count: headsOfWrites.length,
           cellCount,
           apply: (values, over) => {
+            const planned: PlannedWrite[] = []
             const write = (cell: { target: WriteTarget; resolution: NonNullable<ReturnType<typeof resolveCell>> }, value: number) =>
-              applyPlannedWrite(writers, { ...cell, commit: clampCommitToResolution({ kind: 'slider', value }, cell.resolution) })
+              planned.push({ ...cell, commit: clampCommitToResolution({ kind: 'slider', value }, cell.resolution) })
             if (over === 'CELLS' && cellCount > 0) {
               headsOfWrites.flat().forEach((cell, i) => write(cell, values[i] ?? values[values.length - 1]))
             } else {
               headsOfWrites.forEach((cells, i) => cells.forEach((cell) => write(cell, values[i] ?? values[values.length - 1])))
             }
+            applyInOneStep(writers, planned)
           },
         }
         out.push(plan)

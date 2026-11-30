@@ -139,6 +139,95 @@ class ProgrammerHistoryTest {
     }
 
     @Test
+    fun `a many-cell gesture's frames are one step, whatever cells they write`() {
+        val h = history()
+        for (to in 1..6) h.gesture(WriteOrigin(chris).apply { coalesceKey = "step|clear|6|q"; label = "Release 6 cells" }, to)
+        assertEquals(listOf("Release 6 cells"), h.frame().undo.map { it.label })
+        h.undo()
+        assertEquals(0, value)
+    }
+
+    @Test
+    fun `a many-cell gesture's late write under another source's step takes its own, and undo restores each`() {
+        val h = history()
+        val surface = HistorySource.surface("apc-1")
+        fun release(to: Int) =
+            h.gesture(WriteOrigin(chris).apply { coalesceKey = "step|clear|6|q"; label = "Release 6 cells" }, to)
+        release(1)
+        now += 1_500
+        release(2)
+        assertEquals(1, h.frame().undo.size, "within the window it folds into the top step")
+        h.gesture(WriteOrigin(surface).apply { coalesceKey = "set|hex-1|dimmer" }, 3)
+        now += 100
+        release(4)
+        assertEquals(listOf("Release 6 cells", "Programmer change", "Release 6 cells"), h.frame().undo.map { it.label })
+        h.undo()
+        assertEquals(3, value, "the late write's step puts back the surface's value")
+        h.undo()
+        assertEquals(2, value, "the surface's step puts back the gesture's")
+        h.undo()
+        assertEquals(0, value)
+        h.redo()
+        h.redo()
+        h.redo()
+        release(5)
+        assertEquals(4, h.frame().undo.size, "nor does it fold straight after a redo")
+        now += 4_000
+        release(6)
+        assertEquals(4, h.frame().undo.size)
+        now += ProgrammerHistory.STEP_FOLD_MS
+        release(7)
+        assertEquals(5, h.frame().undo.size, "past the window it takes a step of its own")
+    }
+
+    @Test
+    fun `a set over many cells folds within a second, a clear's late write within the clear's window`() {
+        val h = history()
+        fun set(to: Int) = h.gesture(WriteOrigin(chris).apply { coalesceKey = "step|set|6|q"; label = "Set 6 cells" }, to)
+        fun clear(to: Int) =
+            h.gesture(WriteOrigin(chris).apply { coalesceKey = "step|clear|6|q"; label = "Release 6 cells" }, to)
+        set(1)
+        now += 3_000
+        set(2)
+        assertEquals(2, h.frame().undo.size, "a second typed commit is a step of its own")
+        clear(3)
+        now += 3_000
+        clear(4)
+        assertEquals(3, h.frame().undo.size, "the clear's late FX stop is still the clear's")
+        h.undo()
+        assertEquals(2, value)
+    }
+
+    @Test
+    fun `a many-cell gesture's write after an undo takes a new step and drops redo`() {
+        val h = history()
+        fun cells(to: Int) =
+            h.gesture(WriteOrigin(chris).apply { coalesceKey = "step|set|6|q"; label = "Set 6 cells" }, to)
+        cells(1)
+        now += 100
+        h.gesture(WriteOrigin(chris), 2)
+        h.undo()
+        now += 100
+        cells(3)
+        assertEquals(2, h.frame().undo.size, "it does not fold into the step under the undone one")
+        assertTrue(h.frame().redo.isEmpty())
+        h.undo()
+        assertEquals(1, value)
+    }
+
+    @Test
+    fun `a drag's key still needs the top step`() {
+        val h = history()
+        val surface = HistorySource.surface("apc-1")
+        h.gesture(WriteOrigin(chris).apply { coalesceKey = "set|hex-1|dimmer" }, 1)
+        now += 100
+        h.gesture(WriteOrigin(surface).apply { coalesceKey = "set|hex-2|dimmer" }, 2)
+        now += 100
+        h.gesture(WriteOrigin(chris).apply { coalesceKey = "set|hex-1|dimmer" }, 3)
+        assertEquals(3, h.frame().undo.size)
+    }
+
+    @Test
     fun `a request that writes again after another request's write is still one step`() {
         val h = history()
         val claude = WriteOrigin(HistorySource.mcp("cloud-grant:7"))

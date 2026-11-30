@@ -4,6 +4,7 @@ import { useActiveFxQuery, useRemoveFxMutation } from '../../store/fixtureFx'
 import { useFixtureListQuery } from '../../store/fixtures'
 import { useRemoveGroupFxMutation } from '../../store/groups'
 import { fxToStop, membersByGroupOf, partialSweepMessage } from './cellFx'
+import type { HistoryStep } from '../../lib/historyStep'
 
 /**
  * Stop the **local** effects a cell clear covers — the other half of the marquee's Backspace.
@@ -35,7 +36,7 @@ import { fxToStop, membersByGroupOf, partialSweepMessage } from './cellFx'
  *  - **Group membership comes from the fixture list**, the entry the grid is built from, through
  *    the same helper the FX lens expands a group-targeted effect with.
  */
-export function useClearCellFx(enabled: boolean): (cleared: ReadonlySet<string>) => void {
+export function useClearCellFx(enabled: boolean): (cleared: ReadonlySet<string>, historyStep?: HistoryStep) => void {
   const { data: effects } = useActiveFxQuery(undefined, { skip: !enabled })
   const { data: fixtures } = useFixtureListQuery()
   const [removeFx] = useRemoveFxMutation()
@@ -49,14 +50,14 @@ export function useClearCellFx(enabled: boolean): (cleared: ReadonlySet<string>)
   const latest = useRef({ enabled, effects, membersByGroup })
   latest.current = { enabled, effects, membersByGroup }
 
-  return useCallback((cleared) => {
+  return useCallback((cleared, historyStep) => {
     const { enabled: on, effects: running, membersByGroup: members } = latest.current
     if (!on || running == null || running.length === 0) return
     const { stop, partial } = fxToStop(running, (name) => members.get(name) ?? [], cleared)
     for (const effect of stop) {
       const request = effect.isGroupTarget
-        ? removeGroupFx({ id: effect.id, groupName: effect.targetKey })
-        : removeFx({ id: effect.id, fixtureKey: effect.targetKey })
+        ? removeGroupFx({ id: effect.id, groupName: effect.targetKey, historyStep })
+        : removeFx({ id: effect.id, fixtureKey: effect.targetKey, historyStep })
       request.unwrap().catch(() => {})
     }
     // Nothing is said about the ones that went — the rig and the FX table both show it. The ones

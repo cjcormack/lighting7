@@ -11,6 +11,7 @@ import {
   GroupActiveFx,
   GroupAttributeDescriptor,
 } from "../api/groupsApi"
+import { historyStepHeaders, type HistoryStep } from '../lib/historyStep'
 
 // `GroupList` freshness is not wired here: the group register only changes inside
 // `Fixtures.register {}`, whose tail fires `fixturesChanged`, so `store/fixtures.ts` carries the
@@ -150,10 +151,11 @@ export const groupsApi = restApi.injectEndpoints({
     }),
 
     // Remove a single group effect
-    removeGroupFx: build.mutation<void, { id: number; groupName: string }>({
-      query: ({ id }) => ({
+    removeGroupFx: build.mutation<void, { id: number; groupName: string; historyStep?: HistoryStep }>({
+      query: ({ id, historyStep }) => ({
         url: `fx/${id}`,
         method: 'DELETE',
+        ...historyStepHeaders(historyStep),
       }),
       invalidatesTags: (_result, _error, { groupName }) => [
         { type: 'GroupActiveFxList', id: groupName },

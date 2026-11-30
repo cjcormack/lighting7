@@ -673,6 +673,25 @@ class SocketMessageWireFormatTest {
     }
 
     @Test
+    fun `programmer domain — the four cell writes decode an optional stepKey and stepLabel`() {
+        val step = ""","stepKey":"set|2|abc","stepLabel":"Set 2 cells""""
+        val bodies = listOf(
+            """{"type":"programmer.set","targetType":"fixture","targetKey":"hex-1","attribute":"dimmer","value":"200"""",
+            """{"type":"programmer.setColour","targetType":"fixture","targetKey":"hex-1","r":1,"g":2,"b":3""",
+            """{"type":"programmer.setPosition","targetType":"fixture","targetKey":"spot-1","pan":1,"tilt":2""",
+            """{"type":"programmer.clearEntry","targetType":"fixture","targetKey":"hex-1","attribute":"dimmer"""",
+        )
+        for (body in bodies) {
+            val stepped = assertIs<SteppedProgrammerWrite>(json.decodeFromString<InMessage>("$body$step}"))
+            assertEquals("set|2|abc", stepped.stepKey, body)
+            assertEquals("Set 2 cells", stepped.stepLabel, body)
+            val bare = assertIs<SteppedProgrammerWrite>(json.decodeFromString<InMessage>("$body}"))
+            assertEquals(null, bare.stepKey, body)
+            assertEquals(null, bare.stepLabel, body)
+        }
+    }
+
+    @Test
     fun `programmer domain — includeTarget round-trips, including the cleared form`() {
         val set = ProgrammerIncludeTargetOutMessage(
             IncludedTargetDto(kind = "CUE", cueId = 42, cueStackId = 7, cueName = "Look 1", cueNumber = "1"),

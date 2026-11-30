@@ -625,10 +625,10 @@ resolved `value`.
 
 | Message | Fields | Reply |
 |---|---|---|
-| `programmer.set` | `targetType`, `targetKey`, `attribute`, `value`, `fadeMs?`, `sourceGroup?` | `programmer.entryChanged` (a `pal:` value: `programmer.state`, since it may land on other keys) \| `programmer.error` |
-| `programmer.setColour` | `targetType`, `targetKey`, `attribute = "rgbColour"`, `r`,`g`,`b`, `w?`,`a?`,`uv?`, `fadeMs?`, `sourceGroup?` | `programmer.entryChanged` \| `programmer.error` |
-| `programmer.setPosition` | `targetType`, `targetKey`, `pan`, `tilt`, `fadeMs?`, `sourceGroup?` | `programmer.entryChanged` \| `programmer.error` |
-| `programmer.clearEntry` | `targetType`, `targetKey`, `attribute`, `fadeMs?` | `programmer.entryCleared` \| `programmer.error` |
+| `programmer.set` | `targetType`, `targetKey`, `attribute`, `value`, `fadeMs?`, `sourceGroup?`, `stepKey?`, `stepLabel?` | `programmer.entryChanged` (a `pal:` value: `programmer.state`, since it may land on other keys) \| `programmer.error` |
+| `programmer.setColour` | `targetType`, `targetKey`, `attribute = "rgbColour"`, `r`,`g`,`b`, `w?`,`a?`,`uv?`, `fadeMs?`, `sourceGroup?`, `stepKey?`, `stepLabel?` | `programmer.entryChanged` \| `programmer.error` |
+| `programmer.setPosition` | `targetType`, `targetKey`, `pan`, `tilt`, `fadeMs?`, `sourceGroup?`, `stepKey?`, `stepLabel?` | `programmer.entryChanged` \| `programmer.error` |
+| `programmer.clearEntry` | `targetType`, `targetKey`, `attribute`, `fadeMs?`, `stepKey?`, `stepLabel?` | `programmer.entryCleared` \| `programmer.error` |
 | `programmer.clearAll` | `fadeMs?` | `programmer.cleared` |
 | `programmer.setBlind` | `blind: Boolean`, `fadeMs?` | `programmer.blindState` |
 | `programmer.state` | — | `programmer.state` |
@@ -645,6 +645,8 @@ resolved `value`.
 | `programmer.clearTempo` | `speedMasterUuid?` (absent: every hold) | `programmer.tempoState` \| `programmer.error` |
 | `programmer.keyStack` | `targetType`, `targetKey`, `attribute`, `requestId?` | `programmer.keyStack` (to this socket only) |
 | `programmer.clearTarget` | `targetType`, `targetKey`, `fadeMs?`, `requestId?` | `programmer.targetCleared` (to this socket only) |
+
+`stepKey` and `stepLabel` put a many-cell gesture's frames in one programmer step (`lighting-composition-model.md` §"Programmer history"); a REST write joins it with `X-History-Step`.
 
 **The programmer's scenery** (scenery-programmer plan D1): `setScenery` holds states on one scene
 element, merged over what it already holds, and `clearScenery` lets one go or all of them. A write is

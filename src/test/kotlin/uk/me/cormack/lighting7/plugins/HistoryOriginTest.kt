@@ -20,6 +20,19 @@ class HistoryOriginTest {
     }
 
     @Test
+    fun `a many-cell gesture's step is bounded, and its header carries an encoded label`() {
+        assertEquals("step|set|6|abc" to "Set 6 cells", historyStepOf("set|6|abc", "Set 6 cells"))
+        assertNull(historyStepOf("set|6|abc", null), "a key with no label names no step")
+        assertNull(historyStepOf("x".repeat(65), "Set"), "an unbounded key is refused")
+        assertEquals(80, historyStepOf("k", "y".repeat(200))!!.second.length)
+        assertEquals("step|clear|2|q" to "Release 2 cells; all", historyStepOfHeader("clear|2|q;Release%202%20cells%3B%20all"))
+        assertNull(historyStepOfHeader("clear|2|q"))
+        assertEquals("Set R+G", historyStepOfHeader("k;Set%20R+G")!!.second, "a + is not a space")
+        val pair = "\uD83D\uDCA1"
+        assertEquals("y".repeat(79), historyStepOf("k", "y".repeat(79) + pair + "z")!!.second, "a surrogate pair is not split")
+    }
+
+    @Test
     fun `a REST step is named by its method and path`() {
         assertEquals("Fan", restHistoryLabel("/api/rest/projects/1/programmer/fan"))
         assertEquals("Press Look", restHistoryLabel("/api/rest/projects/1/looks/5/toggle"))

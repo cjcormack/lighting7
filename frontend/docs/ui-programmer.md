@@ -987,7 +987,7 @@ change (§Undo); the programmer view has no keys of its own.
 `components/history/`). ⌘Z and ⇧⌘Z (Ctrl on Windows and Linux; `undoKeys.ts`) are on `window`,
 registered once by `HistoryHost` in `Layout`, and stand aside in a text field, a contenteditable, an
 open dialog or alert dialog — **but not a sheet** (`[data-slot="sheet-content"]`), so the History sheet
-and an editor in a sheet take the key — and for a key another handler has `preventDefault()`ed. They
+and an editor in a sheet take the key — and for a key another handler has `preventDefault()`ed. Outside a text field the key is `preventDefault()`ed at once, a held key's repeats and a key with a dialog open included, or Safari also runs its own ⌘Z and reopens the last closed tab; so a handler that wants ⌘Z tests `undoKeyTaken(event)`, not `defaultPrevented`, and takes it with `preventDefault()`. They
 take what `history.state`'s `undo` / `redo` name: the newer of the live programmer's top step and this
 window's source's newest show entry. The cue editor's own ⌘Z is gone.
 
