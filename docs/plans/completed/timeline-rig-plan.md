@@ -1,6 +1,6 @@
 # Timeline rig columns: fixtures and groups in the Timeline, copy and paste, and staying put
 
-> **Document status: PLANNED, 2026-11-28.** Written from the design page Chris and Claude went
+> **Document status: DONE, 2026-11-29 — sessions 1–5 merged.** Planned 2026-11-28. Written from the design page Chris and Claude went
 > through that day, with his answers to its questions.
 > Five sessions, each one PR, each stacked on the one before while that one is unmerged, each run by
 > `/next-session` (§5). The page and the record are in
@@ -245,7 +245,7 @@ session N — title*. Never merge a later session's PR before an earlier one.
 | 2 | Rig columns, read-only | merged | `claude/trusting-tesla-c2obg1` | [#472](https://github.com/cjcormack/lighting7/pull/472) | `a45336f` |
 | 3 | Copying a state | merged | `claude/serene-fermi-4ywh3b` | [#474](https://github.com/cjcormack/lighting7/pull/474) | `422a7a8` |
 | 4 | Editing a state, and copy for every cell | merged | `claude/modest-hawking-4m4qvz` | [#477](https://github.com/cjcormack/lighting7/pull/477) | `7cb33ea` |
-| 5 | The review items and one Undo | in review | `claude/practical-planck-geu2pj` | | |
+| 5 | The review items and one Undo | merged | `claude/practical-planck-geu2pj` | [#480](https://github.com/cjcormack/lighting7/pull/480) | `c1c79ac` |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
@@ -443,7 +443,7 @@ does.
 ## 8. Follow-ups
 
 Session 2 closes `FU-TIMELINE-VALUES`. Session 5 adds, in
-[`followups.md`](followups.md):
+[`followups.md`](../followups.md):
 
 - `FU-TIMELINE-BAND-COLLAPSE`: collapse a kind's band to one count column. Trigger: a stack whose
   Timeline is wider than two screens.

@@ -103,6 +103,7 @@ is nothing to pick up, and the reasoning is there so the idea isn't re-litigated
 | [`FU-SYNC-MANUAL-MULTIFILE`](#fu-sync-manual-multifile) | Trigger | Sync | an operator wants to hand-merge a script conflict |
 | [`FU-SYNC-PUSHRETRY-TEST-SEAM`](#fu-sync-pushretry-test-seam) | Trigger | Sync | `FU-SYNC-MERGE-ATOMICITY` is picked up |
 | [`FU-SYNC-CHILD-UUID-CHURN`](#fu-sync-child-uuid-churn) | Ready | Sync | — |
+| [`FU-SYNC-AUTOSYNC-RUN-FAILED-ROWS`](#fu-sync-autosync-run-failed-rows) | Ready | Sync | — |
 | [`FU-SYNC-BINDING-PAYLOAD-UUIDS`](#fu-sync-binding-payload-uuids) | Trigger | Sync | second half only — `CueStackManager` lookups are still project-blind |
 | [`FU-TEST-FX-BENCH-CI-GATE`](#fu-test-fx-bench-ci-gate) | Trigger | Test | a week of baseline numbers to judge variance |
 | [`FU-WINDOWS-SHOW-OFFLINE`](#fu-windows-show-offline) | Trigger | Screens | a `windows.show` lost to a disconnected target matters |
@@ -2264,6 +2265,25 @@ palette `PUT` in `routes/projectPalettes.kt`, `createPaletteRows`).
 Not a conflict source — the three-way diff hashes whole records — but the git diff, the conflict
 view and the history read every such edit as "all rows replaced". Give it the Look's treatment
 with its own natural key (`docs/cues-engineering.md` §"Key Design Decisions" has the cue's).
+
+### `FU-SYNC-AUTOSYNC-RUN-FAILED-ROWS`
+
+**An auto-sync tick writes a false or doubled `RUN_FAILED` row** · Ready · Found by flaky-tests
+session 8, 2026-11-30
+
+Two ways the catch-all in `AutoSyncScheduler.classifyTick` puts a wrong row in the activity feed:
+
+- **Doubled.** A failure that is not a `SyncException` writes `RUN_FAILED` twice: once in
+  `RemoteSyncEngine.runSync`'s own catch (`UNKNOWN_CODE: …`) and again in the catch-all
+  (`Unexpected error: …`). The catch-all's comment, that nothing else writes a row for this path,
+  is stale.
+- **False.** A tick whose blocking call (JDBC, JGit on `Dispatchers.IO`) fails after its loop was
+  cancelled by `reschedule` or `stop` reaches the catch-all with an ordinary exception rather than
+  a `CancellationException`, so it writes `RUN_FAILED` for a run nobody wanted to finish.
+
+Fix: drop the catch-all's row where the engine already wrote one, and write none once the loop's
+job is cancelled. `AutoSyncSchedulerShutdownTest` has the seams (an injected `scope` and `runSync`)
+for both cases.
 
 ### `FU-SYNC-TOMBSTONE-GC`
 

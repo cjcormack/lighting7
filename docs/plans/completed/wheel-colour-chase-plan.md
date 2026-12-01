@@ -1,6 +1,6 @@
 # Wheel colour chases: colour FX on colour-wheel heads, and split colours
 
-> **Document status: PLANNED, 2026-11-23.** Written from the design page Chris and Claude went
+> **Document status: DONE, 2026-11-26 — sessions 1–3 merged.** Planned 2026-11-23. Written from the design page Chris and Claude went
 > through that day, with his answers to its questions.
 > Three sessions, each one PR, each stacked on the one before while that one is unmerged, each run by
 > `/next-session` (§5). The page and the record are in
@@ -162,7 +162,7 @@ session N — title*. Never merge a later session's PR before an earlier one.
 |---|---|---|---|---|---|
 | 1 | Wheel heads in colour chases | merged | `claude/fervent-cannon-jfon7w` | [#453](https://github.com/cjcormack/lighting7/pull/453) | 6139efe |
 | 2 | Split colours | merged | `claude/friendly-ramanujan-04vy7d` | [#454](https://github.com/cjcormack/lighting7/pull/454) | 571c1bb |
-| 3 | The editor and the Stage view | in review | `claude/festive-franklin-mymdg8` | | |
+| 3 | The editor and the Stage view | merged | `claude/festive-franklin-mymdg8` | [#455](https://github.com/cjcormack/lighting7/pull/455) | 143e5ae |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts

@@ -1,6 +1,6 @@
 # Prompt Book navigation: search, bookmarks and finding a place in a long script
 
-> **Document status: PLANNED, 2026-11-28.** Written from the design page Chris and Claude went
+> **Document status: DONE, 2026-11-28 — sessions 1–4 merged.** Planned 2026-11-28. Written from the design page Chris and Claude went
 > through that day, with his answers to its questions.
 > Four sessions, each one PR, each stacked on the one before while that one is unmerged, each run by
 > `/next-session` (§5). The page and the record are in
@@ -221,9 +221,9 @@ session N — title*. Never merge a later session's PR before an earlier one.
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
 | 1 | The script's text | merged | `claude/friendly-davinci-s636ia` | [#459](https://github.com/cjcormack/lighting7/pull/459) | `552c4a1` |
-| 2 | Find, pages and Back | in review | `claude/inspiring-johnson-6wfji7` | [#465](https://github.com/cjcormack/lighting7/pull/465) | `eda5292` |
-| 3 | Bookmarks | in review | `claude/prompt-book-navigation-crrqqu` | [#467](https://github.com/cjcormack/lighting7/pull/467) | `72ab43d` |
-| 4 | The rail's headings and the strip | in review | `claude/relaxed-wright-u7oe64` | | |
+| 2 | Find, pages and Back | merged | `claude/inspiring-johnson-6wfji7` | [#465](https://github.com/cjcormack/lighting7/pull/465) | `eda5292` |
+| 3 | Bookmarks | merged | `claude/prompt-book-navigation-crrqqu` | [#467](https://github.com/cjcormack/lighting7/pull/467) | `72ab43d` |
+| 4 | The rail's headings and the strip | merged | `claude/relaxed-wright-u7oe64` | [#468](https://github.com/cjcormack/lighting7/pull/468) | `c3a7161` |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
