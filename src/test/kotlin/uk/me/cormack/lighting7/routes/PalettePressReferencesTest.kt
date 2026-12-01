@@ -85,6 +85,11 @@ class PalettePressReferencesTest : RouteIntegrationTest() {
 
     private fun paletteLayers() = state.show.programmerStore.layers.filter { it.source.isPalette }
 
+    /** `name@key+key` per layer a busk pad holds (hall-notes D6), sorted. */
+    private fun padHeld(): List<String> = state.show.padHolds.layers()
+        .map { layer -> "${layer.source.name}@${layer.targets.map { it.key }.sorted().joinToString("+")}" }
+        .sorted()
+
     private fun dimmer(key: String) =
         (state.show.programmerStore.get(key, "dimmer")?.value?.resolved as? CueAssignmentResolver.AttributeValue.Slider)?.value?.toInt()
 
@@ -186,7 +191,7 @@ class PalettePressReferencesTest : RouteIntegrationTest() {
     }
 
     @Test
-    fun `every door that presses a value palette writes references and puts no palette layer on`() = testApplication {
+    fun `every programmer door that presses a value palette writes references and puts no palette layer on`() = testApplication {
         mountTestApp(state)
         val client = jsonClient()
         seedRig()
@@ -212,10 +217,11 @@ class PalettePressReferencesTest : RouteIntegrationTest() {
         assertEquals(listOf("hex-1.dimmer=Half"), refs())
         state.show.fxEngine.programmer.clearAll()
 
-        // A busk pad.
+        // A busk pad is playback (hall-notes D6): a pad hold, and nothing in the programmer.
         val padId = client.bank("Levels", solo = false, BuskLayoutPad(paletteId = half.id)).single()
         client.pressPad(padId, "hex-2")
-        assertEquals(listOf("hex-2.dimmer=Half"), refs())
+        assertTrue(refs().isEmpty(), "a pad writes no reference")
+        assertEquals(listOf("Half@hex-2"), padHeld())
 
         assertTrue(paletteLayers().isEmpty(), "no door put a value palette layer on")
     }
@@ -232,7 +238,7 @@ class PalettePressReferencesTest : RouteIntegrationTest() {
         client.pressPad(halfPad, "hex-1", "hex-2")
         val answer = client.pressPad(redPad, "hex-1")
         assertEquals(1, answer.released)
-        assertEquals(listOf("hex-1.rgbColour=Red", "hex-2.dimmer=Half"), refs())
+        assertEquals(listOf("Half@hex-2", "Red@hex-1"), padHeld())
     }
 
     // ─── A stored cue ───────────────────────────────────────────────────
@@ -395,7 +401,7 @@ class PalettePressReferencesTest : RouteIntegrationTest() {
     }
 
     @Test
-    fun `an FX palette's press in a solo bank takes a value sibling's references off its heads`() = testApplication {
+    fun `an FX palette's press in a solo bank takes a value sibling off its heads`() = testApplication {
         mountTestApp(state)
         val client = jsonClient()
         seedRig()
@@ -412,7 +418,7 @@ class PalettePressReferencesTest : RouteIntegrationTest() {
 
         client.pressPad(halfPad, "hex-1", "hex-2")
         client.pressPad(pulsePad, "hex-1")
-        assertEquals(listOf("hex-2.dimmer=Half"), refs())
+        assertEquals(listOf("Half@hex-2", "Pulse@hex-1"), padHeld())
     }
 
     // ─── Use it on these heads, Record, Include and Update ──────────────

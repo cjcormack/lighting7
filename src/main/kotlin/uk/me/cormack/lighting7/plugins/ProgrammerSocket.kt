@@ -1035,7 +1035,7 @@ private fun ProgrammerLayer.toDto() = ProgrammerLayerDto(
     sourceCueLayerId = sourceCueLayerId,
 )
 
-private fun AppliedSource.toDto() = ProgrammerAppliedSourceDto(
+internal fun AppliedSource.toDto() = ProgrammerAppliedSourceDto(
     source = source.toDto(),
     // Lower-cased: `all`/`some` is the vocabulary the pads already speak, and it matches the
     // `fixture`/`group` discriminators sitting beside it in the same object.

@@ -171,7 +171,7 @@ data class KeyStackLayer(
      * [REPLACED] is a replacing stack above it on the key (busk-stack plan D8), holding it back by
      * that stack's fade weight: it paints at what is left, and resumes in phase as the stack fades.
      */
-    enum class HeldBackReason { STOMP, PROGRAMMER, BLIND, REPLACED }
+    enum class HeldBackReason { STOMP, PROGRAMMER, LATER_PAD, BLIND, REPLACED }
 
     enum class Kind {
         PARK,
@@ -466,9 +466,12 @@ class ProvenanceService internal constructor(
                         reference = (programmerStore.get(key.targetKey, key.attribute)?.value as? ProgrammerValue.Reference)?.paletteUuid,
                     )
                 }
-                effect != null -> ProvenanceEntry(
+                painting != null && !FxSuppression.heldBackByLaterPad(
+                    LooseTopPriority(cueLayer::looseTopPriority), painting.fixtureKey, painting.attribute, painting.effect,
+                ) -> ProvenanceEntry(
                     key.targetKey, key.attribute, ProvenanceSource.FX,
-                    cueId = effect.cueId, cueStackId = effect.cueStackId, fxId = effect.id,
+                    cueId = CueAssignmentLayer.cueIdOf(painting.effect.cueId), cueStackId = painting.effect.cueStackId,
+                    fxId = painting.effect.id,
                 )
                 cueLayerIndex[key.targetKey]?.containsKey(key.attribute) == true -> {
                     val winningCueId = cueLayerWinners[key]
@@ -679,7 +682,7 @@ class ProvenanceService internal constructor(
                         ?: runCatching { fixtures.untypedGroupableFixture(key.targetKey) }.getOrNull()
                             ?.let { positionPaintingOfFine(it, key.targetKey, key.attribute, fxByKey)?.effect }
                     )
-                    ?.takeIf { it.cueId != null }
+                    ?.takeIf { CueAssignmentLayer.cueIdOf(it.cueId) != null }
                 UnderlyingSource(key, effect?.cueId, effect?.cueStackId, effect?.id)
             }
         }
@@ -881,7 +884,7 @@ class ProvenanceService internal constructor(
             effect = effect,
             heldBack = heldBack[effect] != null,
             heldBackReason = heldBack[effect],
-            cueId = effect.cueId,
+            cueId = CueAssignmentLayer.cueIdOf(effect.cueId),
             cueStackId = effect.cueStackId,
             layerId = effect.programmerLayerId ?: effect.cueLayerId,
             layerSource = effect.source,
@@ -964,6 +967,7 @@ class ProvenanceService internal constructor(
             read.held, read.blind, painting.fixtureKey, painting.attribute, painting.effect, isLayerStomped,
             programmerTopSeq,
             layerResolver.replacedWeight(read.cueLayer, painting.fixtureKey, painting.attribute, painting.effect.priority, painting.effect.cueId),
+            LooseTopPriority(read.cueLayer::looseTopPriority),
         )
 
     /** What the replacing stacks leave [effect] on the key it paints for this read ([paintings]' own). */

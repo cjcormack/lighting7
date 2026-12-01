@@ -9,12 +9,14 @@ import { formatError } from '@/lib/formatError'
 import { recordsOnPage, toLayoutRequest } from '@/lib/buskLayout'
 import { rigRows, toRigRequest, type RigIds } from '@/lib/buskRig'
 import type { BuskRig, BuskRigErrorCode, BuskRigRequest } from '@/api/buskRigApi'
+import type { ProgrammerAppliedSource } from '@/api/programmerWsApi'
 import type {
   AddBuskPadRequest,
   BuskLayoutRequest,
   BuskPage,
   BuskPressRequest,
   BuskPressResponse,
+  BuskReleaseAllResponse,
   CreateBuskPageRequest,
   RenameBuskPageRequest,
   ReorderBuskPagesRequest,
@@ -200,8 +202,8 @@ export const buskApi = restApi.injectEndpoints({
     }),
 
     /**
-     * A press, whatever the pad holds. No invalidation: what the rig did comes back over the
-     * programmer's applied state and the cue stack list, which the pad rings already read.
+     * A press, whatever the pad holds. No invalidation: what the rig did comes back over the pad
+     * holds' frame, the cue holds and the cue stack list, which the pad rings already read.
      */
     pressBuskPad: build.mutation<
       BuskPressResponse,
@@ -212,6 +214,34 @@ export const buskApi = restApi.injectEndpoints({
         method: 'POST',
         body,
       }),
+    }),
+
+    /**
+     * *Release all pads* (lighting7 hall-notes D7): every palette and Look pad hold and every cue
+     * pad's loose hold let go. The rings follow from their frames.
+     */
+    releaseAllBuskPads: build.mutation<BuskReleaseAllResponse, { projectId: number }>({
+      query: ({ projectId }) => ({
+        url: `projects/${projectId}/busk/pads/release-all`,
+        method: 'POST',
+      }),
+    }),
+
+    /**
+     * What the palette and Look pads hold (lighting7 hall-notes D6), streamed: `busk.padHolds`, in the
+     * programmer's `applied` shape. A stream with nothing to refetch, seeded from the WS layer's last
+     * frame, as {@link buskShowingPage} is.
+     */
+    buskPadHolds: build.query<ProgrammerAppliedSource[], void>({
+      queryFn: () => ({ data: [...lightingApi.busk.padHolds()] }),
+      async onCacheEntryAdded(_, { cacheDataLoaded, updateCachedData, cacheEntryRemoved }) {
+        await cacheDataLoaded
+        const subscription = lightingApi.busk.subscribePadHolds((applied) => {
+          updateCachedData(() => [...applied])
+        })
+        await cacheEntryRemoved
+        subscription.unsubscribe()
+      },
     }),
 
     /**
@@ -264,6 +294,8 @@ export const {
   useSaveBuskLayoutMutation,
   useAddBuskPadMutation,
   usePressBuskPadMutation,
+  useReleaseAllBuskPadsMutation,
+  useBuskPadHoldsQuery,
   useBuskRigQuery,
   useSaveBuskRigMutation,
 } = buskApi

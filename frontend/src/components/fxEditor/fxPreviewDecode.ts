@@ -23,7 +23,7 @@ export interface DecodedFxOutput {
   /** An index into the answer's `fx`. */
   fx: number
   output: DecodedSeries
-  heldBackReason: 'STOMP' | 'PROGRAMMER' | 'BLIND' | 'REPLACED' | null
+  heldBackReason: 'STOMP' | 'PROGRAMMER' | 'LATER_PAD' | 'BLIND' | 'REPLACED' | null
 }
 
 /** A wheel at one level: the slot in the beam, the slot a split shares it with, and the beam's colour. */

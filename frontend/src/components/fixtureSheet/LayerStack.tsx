@@ -36,6 +36,8 @@ function heldBackDetail(layer: KeyStackLayer): string | null {
       return 'a layer above stomps it; it is still running and resumes in phase when the stomp goes'
     case 'REPLACED':
       return 'a replacing stack holds it; it resumes in phase as that stack fades'
+    case 'LATER_PAD':
+      return 'a later pad’s value holds it back; it is still running and resumes in phase when that pad is released'
     default:
       return 'your value holds it back; it is still running and resumes in phase when you clear'
   }

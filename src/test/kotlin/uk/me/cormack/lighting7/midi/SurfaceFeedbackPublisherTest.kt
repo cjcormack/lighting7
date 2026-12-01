@@ -1,5 +1,7 @@
 package uk.me.cormack.lighting7.midi
 
+import uk.me.cormack.lighting7.fx.PadHoldsView
+import uk.me.cormack.lighting7.fx.AppliedSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.GlobalScope
@@ -157,6 +159,8 @@ class SurfaceFeedbackPublisherTest {
         val looks = HashMap<UUID, LookSnapshot>()
         val palettes = HashMap<UUID, PaletteSnapshot>()
         val layers: ProgrammerLayerStack
+        /** What the busk pads hold, for a pad's LED. */
+        val padHolds = FakePadHolds()
         /** The stacks a stack pad's LED reads as running. */
         val runningStacks: MutableSet<Int> = java.util.concurrent.ConcurrentHashMap.newKeySet()
         /** The cues held loose, and each cue uuid's id. */
@@ -221,6 +225,7 @@ class SurfaceFeedbackPublisherTest {
                 fxSpeed = fxSpeed,
                 fxStateProvider = { fxStates },
                 programmerLayerStackProvider = { layers },
+                padHoldsProvider = { padHolds },
                 buskRefsProvider = { buskRefs },
                 stackRunningProvider = { it in runningStacks },
                 cueLooseHeldProvider = { it in looseCues },
@@ -1281,7 +1286,7 @@ class SurfaceFeedbackPublisherTest {
             h.attachXTouch()
             yield()
             fun led(control: String) = h.publisher.controlStates.snapshot("x-touch-compact")!!.controls.getValue(control).led
-            h.layers.add(source = LayerSource.look(1, lookUuid, "Warm"), targets = emptyList())
+            h.padHolds.hold(AppliedSource(LayerSource.look(1, lookUuid, "Warm"), emptyList()))
             yield()
             assertEquals(LedState.ON, led("btn-9"), "the page's first pad is the Look's, which is on")
             val rearms = h.recordingController.allInvalidations.get()
@@ -1474,7 +1479,10 @@ class SurfaceFeedbackPublisherTest {
             h.layers.add(source = LayerSource.palette(2, paletteUuid, "Red"), targets = listOf(hex1))
             yield()
             assertEquals(LedState.ON, led("btn-1"), "a Look's button: lit with nothing selected")
-            assertEquals(LedState.ON, led("btn-2"), "and a Look pad's")
+            assertEquals(LedState.OFF, led("btn-2"), "a Look pad reads the pad holds, not the programmer (hall-notes D6)")
+            h.padHolds.hold(AppliedSource(LayerSource.look(1, lookUuid, "Warm"), emptyList()))
+            yield()
+            assertEquals(LedState.ON, led("btn-2"), "and is lit by its pad hold")
             assertEquals(LedState.OFF, led("btn-3"), "a palette's is dark with nothing selected")
 
             h.selection.set(listOf(hex2))
@@ -2271,5 +2279,18 @@ class SurfaceFeedbackPublisherTest {
             h.publisher.stop()
             scope.cancel()
         }
+    }
+}
+
+/** A [PadHoldsView] a test sets: [hold] adds a record to what the pads hold and moves [changes]. */
+class FakePadHolds : PadHoldsView {
+    private val applied = java.util.concurrent.CopyOnWriteArrayList<AppliedSource>()
+    private val revision = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    override val changes: kotlinx.coroutines.flow.StateFlow<Long> get() = revision
+    override fun appliedState(): List<AppliedSource> = applied.toList()
+
+    fun hold(source: AppliedSource) {
+        applied += source
+        revision.value++
     }
 }

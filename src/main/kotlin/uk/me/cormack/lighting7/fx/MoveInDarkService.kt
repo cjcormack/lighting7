@@ -716,8 +716,8 @@ class MoveInDarkService internal constructor(
         /** [stackId]'s contributor in [CueAssignmentLayer]: negative, so never a cue's id. */
         fun contributorId(stackId: Int): Int = -stackId
 
-        /** The stack whose contributor [cueId] is, or null for a cue. */
-        fun stackOfContributor(cueId: Int): Int? = if (cueId < 0) -cueId else null
+        /** The stack whose contributor [cueId] is, or null for a cue or a pad hold's cue ([PadHolds.isPadCueId]). */
+        fun stackOfContributor(cueId: Int): Int? = if (cueId < 0 && !PadHolds.isPadCueId(cueId)) -cueId else null
 
         /** Whether [a] and [b] set the same values on the same keys, whoever's rows they are. */
         private fun sameValues(a: List<CueAssignmentResolver.Assignment>, b: List<CueAssignmentResolver.Assignment>): Boolean =

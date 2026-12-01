@@ -700,13 +700,14 @@ live, and is misled by it.
 **The press doors' programmer fade, from the client** · Ready · effects plan session 4 (D13), 2026-10-16
 
 Session 4 taught the desk to grow a press's FX from nothing and shrink a release's over the
-programmer fade: `POST /busk/pads/{id}/press`, `/palettes/{id}/toggle` and `/looks/{id}/toggle` take an
-optional `fadeMs`, which `ProgrammerLayerStack.toggle` hands its recook (values and FX alike). The
-client does not send it yet — `pressBuskPad`, `togglePalette` and `toggleLook` in `frontend/src/store/`
-send no fade, so a press still lands as it always has: each row's own fade on, a snap off, FX at
-once. Release, Clear and Blind already fade FX, since the client sends their fade.
+programmer fade: `/palettes/{id}/toggle` and `/looks/{id}/toggle` take an optional `fadeMs`, which
+`ProgrammerLayerStack.toggle` hands its recook (values and FX alike). The client does not send it yet —
+`togglePalette` and `toggleLook` in `frontend/src/store/` send no fade, so a press still lands as it
+always has: each row's own fade on, a snap off, FX at once. Release, Clear and Blind already fade FX,
+since the client sends their fade. A busk pad's press took `fadeMs` too until hall-notes session 6 made
+it a pad hold, which snaps as a cue pad's loose hold does.
 
-To pick up: send `getProgrammerFadeMs()` (`lib/programmerFade.ts`) on the three mutations, as
+To pick up: send `getProgrammerFadeMs()` (`lib/programmerFade.ts`) on the two mutations, as
 `useRelease` does. Decide first whether a non-zero programmer fade should also override a Look row's
 own fade on the way on — the desk's rule today when `fadeMs > 0` (`recook`'s "a caller-supplied fade
 covers every key") — or whether the client should send it only for FX records.

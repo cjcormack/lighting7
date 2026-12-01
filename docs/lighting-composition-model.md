@@ -21,7 +21,7 @@ Tier 4  Cue attribute assignments      deterministic per-cue state, per-category
 Tier 5  Baseline / defaults            usually 0
 ```
 
-Intuition: parking (Tier 1) sits on top for safety. The programmer (Tier 2) is the operator's hands — whatever was touched manually wins, console-style. FX (Tier 3) modulate over the playback state, except where the programmer holds an attribute. The programmer's own FX meet its values by date: on a key, the later of the top value and a Replace FX takes it, and an Add, Within, Max or Min FX rides on the value (§"FX suppression"). Playbacks (Tier 4) assert state. Defaults (Tier 5) fall through.
+Intuition: parking (Tier 1) sits on top for safety. The programmer (Tier 2) is the operator's hands — whatever was touched manually wins, console-style. FX (Tier 3) modulate over the playback state, except where the programmer holds an attribute. The programmer's own FX meet its values by date: on a key, the later of the top value and a Replace FX takes it, and an Add, Within, Max or Min FX rides on the value (§"FX suppression"). Playbacks (Tier 4) assert state: the cue stacks, and above them the busk pads' holds, latest press on top (§"Holds and the loose band", §"The busk layout"). Defaults (Tier 5) fall through.
 
 **Scenery sits beside the tiers, not in them** (stage-view plan session 8): a tab drawn, a
 flown piece trimmed or a piece shown is resolved separately, never as a channel — see §"Scenery" below.
@@ -123,7 +123,7 @@ The engine reports what it did: each programmer FX's `heldBackHeads` on the FX l
 
 Clears, blind transitions, and sets accept an optional `fadeMs`, driving the per-channel `DmxController` ramp (`TickerState`). **Fades apply only to attributes no running FX covers; FX-covered attributes settle on the next tick and snap** — the 50 Hz tick writes covered channels every frame with fade 0 through the conflated channel changer, which would kill any ramp mid-flight. Settings (discrete wheels) always snap regardless of `fadeMs`.
 
-The programmer's **FX** take the same `fadeMs` (effects plan D13): a layer added or taken off — a press (`/busk/pads/{id}/press`, `/palettes/{id}/toggle` and `/looks/{id}/toggle` take an optional `fadeMs`), `programmer.removeLayer`, a cue Include's layers — grows its FX from nothing or shrinks them to nothing over it, and so do `programmer.clearTarget`'s local FX, Clear's band and leaving Blind. One rule splits them: an FX over a programmer value the same gesture moves is stopped (or lands) at once so that value ramps — a key an FX covers never fades, and the value under a shrinking FX would snap — and only the rest grow or shrink over the fade (`FxEngine.releaseFx`, Chris's call; a value fading under a fading FX is `FU-FX-VALUE-FADE-UNDER-EFFECT`). A shrinking FX is `leaving` — nobody's, removed at 0. A press with no `fadeMs` is the press as before: each row's own fade on, a snap off, FX at once. Include's own FX — a Look's, a cue's ad-hoc children — land at full, as before.
+The programmer's **FX** take the same `fadeMs` (effects plan D13): a layer added or taken off — a press (`/palettes/{id}/toggle` and `/looks/{id}/toggle` take an optional `fadeMs`), `programmer.removeLayer`, a cue Include's layers — grows its FX from nothing or shrinks them to nothing over it, and so do `programmer.clearTarget`'s local FX, Clear's band and leaving Blind. One rule splits them: an FX over a programmer value the same gesture moves is stopped (or lands) at once so that value ramps — a key an FX covers never fades, and the value under a shrinking FX would snap — and only the rest grow or shrink over the fade (`FxEngine.releaseFx`, Chris's call; a value fading under a fading FX is `FU-FX-VALUE-FADE-UNDER-EFFECT`). A shrinking FX is `leaving` — nobody's, removed at 0. A press with no `fadeMs` is the press as before: each row's own fade on, a snap off, FX at once. Include's own FX — a Look's, a cue's ad-hoc children — land at full, as before.
 
 ### Clearing
 
@@ -467,7 +467,8 @@ cue a press still holds does not fade it out.
 What makes a cue a Tier 4 contributor is a **hold** (cue model plan P3, `fx/CueHolds.kt`;
 `cue-stacks-engineering.md` §"Holds"): a running stack whose live entry names it
 (`Stack(stackId, entryId)`), or a press with no stack behind it (`Loose(seq)`) — `/cues/{id}/apply`,
-`apply_cue`, a busk cue pad, a cue slot, MIDI `FireCue` and the hand. A cue comes on with its first
+`apply_cue`, a busk cue pad, a cue slot, MIDI `FireCue` and the hand — and a busk palette or Look pad's
+**pad hold**, a loose hold on a one-layer cue no table stores (§"The busk layout"). A cue comes on with its first
 hold and off with its last, and every hold in between only moves its **priority**, which is its
 highest hold's:
 
@@ -475,7 +476,7 @@ highest hold's:
 | --- | --- | --- |
 | a show stack's entry (in the running order) | `rank × 1 000 000 + position × 1 000 + 1` | the stack GO'd last above the rest, later entries above earlier |
 | a busk stack's entry | `1 000 000 000 + rank × 1 000 000 + position × 1 000 + 1` | above every show stack; again the latest GO on top |
-| a loose press | `LOOSE_BAND + seq` (`2 000 000 000 +`) | above every stack; the newest press on top (D10) |
+| a loose press, a pad hold | `LOOSE_BAND + seq` (`2 000 000 000 +`) | above every stack; the newest press on top (D10), cue pads and palette or Look pads in one order |
 | the programmer's own FX | `PROGRAMMER_FX_PRIORITY_BASE` and up | above every cue, loose or not |
 
 **Latest GO wins, in two bands** (busk-stack plan D5, P3; `fx/StackRanks.kt`). A stack's `rank` is its
@@ -498,7 +499,17 @@ So a busk cue pad pressed over a running stack wins every LTP attribute its cue 
 intensity still takes the highest level), the stack composes underneath it unchanged, and letting the
 press go hands the attribute back with nothing re-fired. Two presses rank newest first; pressing an
 older one again makes it the newest. Priority decides only LTP: for a dimmer, both cues' levels fold
-by `max` whatever their bands.
+by `max` whatever their bands. **A pad hold's rows are LTP whatever their property's rule**
+(hall-notes D6; `CueAssignmentLayer.grouped` stamps them, and a bucket any of whose rows is LTP
+composes LTP): a palette or Look pad is latest-press-on-top over the pads below it and over the stacks,
+intensity included, as it was when pads went into the programmer.
+
+**An earlier pad's Replace FX gives way to a later pad's value** (hall-notes D2 inside the tier,
+`FxSuppression.heldBackByLaterPad`): an `OVERRIDE` effect in the loose band is held back on a key where
+a loose row at a higher priority wins it (`CueLayerSnapshot.looseTop`), and comes back, phase kept,
+when that pad lets go. A hold's own rows sit under its own effects; an Add, Within, Max or Min effect
+rides; a stack's row holds no pad effect back. The key stack and the FX graph name the reason
+`LATER_PAD`.
 
 ### Replacing stacks
 
@@ -1030,15 +1041,34 @@ sheets — hold no page document to splice and re-`PUT`, and re-`PUT`ing a stale
 concurrent edit. The bank is addressed by **id** rather than by a position, so the address survives
 any reshuffle of the page that keeps the bank alive.
 
+**Every pad is playback** (hall-notes D6, D7). A palette or Look pad never touches the programmer:
+it takes a **pad hold** (`fx/PadHolds.kt`), so Clear leaves it, Record and Update never read it, and
+*Release all pads* (`POST /busk/pads/release-all`) lets every pad hold and every cue pad's loose hold
+go. A programmer value beats a pad on the same attribute, as it beats a cue. Palette and Look tiles in
+the Programmer view, `/palettes/{id}/toggle`, `/looks/{id}/toggle`, the AI and a surface's own palette
+and Look bindings still press into the programmer (D10); only busk pads changed.
+
+A pad hold is a loose hold (§"Holds and the loose band") on a cue no table stores: one layer, cooked by
+`CueComposer` like any cue's, held under an id in its own band (`PadHolds.PAD_CUE_BASE` and down, below
+every Move in dark contributor), which the `cueHolds.state` frame leaves out and provenance and Update
+read as no stored cue. Its rows are Layer 4 at its loose priority and its effects run there, below the
+programmer band. The tier keeps its own layer list and presses it with `LayerPress`, the rule the
+programmer's stack and a stored cue's layers press with: the same arms, widening, solo siblings, family
+replacement and per-fixture palettes. A value palette is a layer here, not references. A layer a press
+narrows or widens is taken again **at its own seq**, taking over what it still runs, so a pad below a
+family replacement keeps its place and its effects' phase. A Look or palette edit takes every pad
+holding it again the same way, and its delete lets them go. A same-project reload takes them again in
+their place among the loose holds (`ShowCarry.padLayers`). A pad hold has no fade, as a cue pad's
+loose hold has none.
+
 **A press goes through the pad, and the bank decides the siblings** (D4,
 `routes/BuskPressService.kt`). `POST /busk/pads/{id}/press` reads the pad, its record and — when the
-bank is **solo** — the records on its sibling pads in one transaction, then calls the same
-`ProgrammerLayerStack.toggle`
-the `/palettes/{id}/toggle` and `/looks/{id}/toggle` routes call, handing it the siblings as
-`releaseSiblings`. Those two routes stay for the programmer's palette doors and the AI, with no
-solo siblings — a palette's family replacement is `toggle`'s own, so it runs on them too. A **cue** pad takes or lets go of a **loose hold** (§"Holds and the loose band"),
+bank is **solo** — the records on its sibling pads in one transaction, then calls `PadHolds.toggle`,
+handing it the siblings as `releaseSiblings`. A **cue** pad takes or lets go of a **loose hold**,
 exactly as a cue slot presses: a toggle, live above every stack without being any stack's playhead,
-drawn solid while the press holds it and as an outline while only a stack does.
+drawn solid while the press holds it and as an outline while only a stack does. What the pads hold
+reaches the rings as `busk.padHolds` (the programmer's `applied` shape), and `get_busk_pads` says
+whether each pad is held.
 
 **A stack pad is a busk stack's GO** (busk-stack plan D9). It names a stack out of the running order,
 never one in it — both writes refuse that with `BUSK_LAYOUT_REF`, naming the stack — and its press is
@@ -1059,8 +1089,7 @@ per-target reading the ring uses, so a sibling holding exactly the pressed heads
 overlaps is narrowed, a disjoint one is untouched. A **Look** comes and goes whole, as a cue does
 (absolute-looks plan P3): a Look sibling, which cannot be narrowed, comes off whole under any press,
 and a Look press takes every layer sibling off whole. A cue sibling that is live is stopped. A **cue
-press** takes its layer siblings off *wholesale* through `ProgrammerLayerStack.release` — the one
-additive method the layout gave the engine, one mutation and one recook — because a cue has no
+press** takes its layer siblings off *wholesale* through `PadHolds.release`, because a cue has no
 targets to narrow by. A **stack pad's** press is *on* only when it starts its stack: it takes its
 siblings off as a cue press does and stops every running sibling stack over its release time, and one
 that advances takes nothing off (busk-stack plan D10). A palette, Look or cue pad's on press also stops

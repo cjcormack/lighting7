@@ -312,11 +312,7 @@ class StackPadRoutesTest : RouteIntegrationTest() {
     }
 
     /** What the programmer holds from the palettes: its layers and the palettes its values reference. */
-    private fun paletteHeld(): Boolean =
-        state.show.programmerStore.layers.isNotEmpty() ||
-            state.show.programmerStore.entries().any { entry ->
-                entry.slots.firstOrNull()?.value is uk.me.cormack.lighting7.fx.ProgrammerValue.Reference
-            }
+    private fun paletteHeld(): Boolean = state.show.padHolds.layers().isNotEmpty()
 
     @Test
     fun `a start in a solo bank takes palette siblings off whole and lets a cue sibling's loose hold go`() = testApplication {

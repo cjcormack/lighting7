@@ -1108,6 +1108,7 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
             deskSelection = deskSelection,
             locateManagerProvider = { show.locateManager },
             programmerLayerStackProvider = { show.programmerLayerStack },
+            padHoldsProvider = { show.padHolds },
             buskPageState = buskPageState,
             jobLive = surfaceJobLive,
             windowRegistry = windowRegistry,

@@ -115,6 +115,9 @@ interface FeedbackPass {
     fun covers(target: CueTargetDto): Boolean
     fun located(): Set<TargetRef>
     fun applied(): List<AppliedSource>
+
+    /** What the busk pads hold (hall-notes D6): a pad's LED reads this, not the programmer's [applied]. */
+    fun padApplied(): List<AppliedSource> = emptyList()
     fun blackout(): Boolean
     fun grandMasterEnabled(): Boolean
     fun grandMasterLevel(): Double?

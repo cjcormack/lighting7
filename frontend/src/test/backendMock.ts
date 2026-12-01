@@ -396,6 +396,23 @@ export const buskWs: { callback: null | ((pageIds: number[]) => void) } = { call
 export const buskRigWs: { callback: null | (() => void) } = { callback: null }
 
 /**
+ * `busk.padHolds` frames, so a test can say what the palette and Look pads hold: `fire` delivers a
+ * list and remembers it as the snapshot `padHolds()` seeds an entry from.
+ */
+export const buskPadHoldsWs: {
+  callback: null | ((applied: readonly unknown[]) => void)
+  last: readonly unknown[]
+  fire: (applied: readonly unknown[]) => void
+} = {
+  callback: null,
+  last: [],
+  fire: (applied) => {
+    buskPadHoldsWs.last = applied
+    buskPadHoldsWs.callback?.(applied)
+  },
+}
+
+/**
  * The palette library's two frames: `paletteListChanged` (payload-free, invalidates) and
  * `palettePressed` (keyed, patched in place). Spelled out rather than left to the fallback Proxy
  * because a test has to *fire* the pressed one — the Proxy can only make subscribing safe.
@@ -469,6 +486,15 @@ export function lightingApiMock() {
           return {
             unsubscribe: () => {
               buskWs.callback = null
+            },
+          }
+        },
+        padHolds: () => buskPadHoldsWs.last,
+        subscribePadHolds: (fn: (applied: readonly unknown[]) => void) => {
+          buskPadHoldsWs.callback = fn
+          return {
+            unsubscribe: () => {
+              buskPadHoldsWs.callback = null
             },
           }
         },

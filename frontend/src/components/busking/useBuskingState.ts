@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import type { CueTarget } from '@/api/cuesApi'
-import { useProgrammerAppliedQuery } from '@/store/programmer'
+import { useBuskPadHoldsQuery } from '@/store/busk'
 import { lookLayerTarget } from './buskingTypes'
 import { useBuskingSelection } from './useBuskingSelection'
 
@@ -21,9 +21,9 @@ import { useBuskingSelection } from './useBuskingSelection'
 export function useBuskingState(projectId: number) {
   const { selectedTargets, families, toggleTarget, clearSelection, subselect, setFamilies } =
     useBuskingSelection(projectId)
-  // The **resolved** stack, not the layer list: the pads ask about coverage and the desk has
-  // already answered, so this view never subscribes to the layers themselves.
-  const { data: programmerApplied } = useProgrammerAppliedQuery()
+  // What the pads hold, resolved: the pads ask about coverage and the desk has already answered.
+  // A pad is playback (lighting7 hall-notes D6), so this is the pad holds' answer, not the programmer's.
+  const { data: padHolds } = useBuskPadHoldsQuery()
 
   const selectedArray = useMemo(() => [...selectedTargets.values()], [selectedTargets])
 
@@ -45,6 +45,6 @@ export function useBuskingState(projectId: number) {
     subselect,
     /** The family pill's write: the mask, the targets kept (apply-model plan D3). */
     setFamilies,
-    programmerApplied,
+    padHolds,
   }
 }

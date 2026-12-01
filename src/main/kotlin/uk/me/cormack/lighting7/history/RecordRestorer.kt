@@ -329,7 +329,7 @@ internal class RecordRestorer(private val state: State) {
     /**
      * What putting [targets] back would move on stage while the show runs (D6): a change to the rig,
      * which reloads the fixtures, or to the parks, which moves output; a Look or palette that a held
-     * cue's stored layer or a programmer layer uses, which republishes. A layer the undo itself puts back
+     * cue's stored layer, a programmer layer or a busk pad uses, which republishes. A layer the undo itself puts back
      * is not on stage: its cue is marked edited since GO instead. Nothing while no cue is held.
      */
     private fun movesOf(projectId: Int, targets: Map<RecordKey, RecordImage?>): List<String> {
@@ -356,6 +356,7 @@ internal class RecordRestorer(private val state: State) {
                 moves += "Live ${if (names.size == 1) "cue" else "cues"} ${names.joinToString(", ") { "“$it”" }} ${if (names.size == 1) "uses" else "use"} $name"
             }
             if (state.show.programmerStore.layers.any { it.source.uuid == key.uuid }) moves += "The programmer uses $name"
+            if (state.show.padHolds.isHeld(key.uuid)) moves += "A busk pad holds $name"
         }
         return moves
     }

@@ -191,13 +191,40 @@ class BuskPressRouteTest : RouteIntegrationTest() {
         .map { (uuid, keys) -> "${state.show.paletteRegistry.snapshot(uuid)?.name}@${keys.distinct().sorted().joinToString("+")}" }
         .toSet()
 
-    /** What the pads read as lit: the layers' records and the referenced palettes, in one set. */
-    private fun lit(): Set<String> = live() + referenced()
+    /**
+     * `name@head+head` per record a pad holds (hall-notes D6), from the pad holds' applied state: the
+     * heads it covers whole, a parent with cells read as its cells, as a reference press landed them. A
+     * Look reads `name@`.
+     */
+    private fun held(): Set<String> {
+        val coverage = uk.me.cormack.lighting7.fx.TargetCoverage { state.show.fixtures }
+        return state.show.padHolds.appliedState().map { applied ->
+            val heads = applied.targets
+                .filter { it.extent == uk.me.cormack.lighting7.fx.AppliedExtent.ALL && it.target.type == "fixture" }
+                .map { it.target }
+                .filter { coverage.cells(it).isEmpty() }
+                .map { it.key }
+                .sorted()
+            "${applied.source.name}@${heads.joinToString("+")}"
+        }.toSet()
+    }
+
+    /** What the pads read as lit: the programmer's layers and referenced palettes, and the pad holds, in one set. */
+    private fun lit(): Set<String> = live() + referenced() + held()
 
     /** The heads whose dimmer the programmer's layers hold. */
     private fun dimmedByLayers(): Set<String> = listOf("hex-1", "hex-2").filter { key ->
         state.show.programmerStore.get(key, "dimmer")?.owner == uk.me.cormack.lighting7.fx.ProgrammerOwner.LAYERS
     }.toSet()
+
+    /** The heads whose dimmer a pad hold puts on Layer 4. */
+    private fun dimmedByPads(): Set<String> = listOf("hex-1", "hex-2").filter { key ->
+        state.show.layerResolver.current.looseTopPriority(key, "dimmer") != null
+    }.toSet()
+
+    /** The programmer holds nothing: a pad press is playback. */
+    private fun programmerUntouched(): Boolean =
+        state.show.programmerStore.layers.isEmpty() && state.show.programmerStore.entries().isEmpty()
 
     private fun seedRig() {
         LocateTestSupport.seedHex(state, projectId, "hex-1", 1)
@@ -223,9 +250,9 @@ class BuskPressRouteTest : RouteIntegrationTest() {
         return resp.body()
     }
 
-    /** The cells of [keys] whose colour is a palette reference. */
-    private fun referencedColour(vararg keys: String): Set<String> = keys.filter { key ->
-        state.show.programmerStore.get(key, "rgbColour")?.value is uk.me.cormack.lighting7.fx.ProgrammerValue.Reference
+    /** The cells of [keys] whose colour a pad hold puts on Layer 4. */
+    private fun padColour(vararg keys: String): Set<String> = keys.filter { key ->
+        state.show.layerResolver.current.looseTopPriority(key, "rgbColour") != null
     }.toSet()
 
     private val shehdsZones = listOf("shehds-1", "shehds-2").flatMap { k -> (1..3).map { "$k.zone-$it" } }
@@ -239,8 +266,8 @@ class BuskPressRouteTest : RouteIntegrationTest() {
 
         assertEquals("applied", client.pressTargets(pad, CueTargetDto("fixture", "shehds-1")).action)
 
-        assertEquals(setOf("shehds-1.zone-1", "shehds-1.zone-2", "shehds-1.zone-3"), referencedColour(*shehdsZones.toTypedArray()))
-        assertNull(state.show.programmerStore.get("shehds-1", "rgbColour"), "the parent has no colour to hold")
+        assertEquals(setOf("shehds-1.zone-1", "shehds-1.zone-2", "shehds-1.zone-3"), padColour(*shehdsZones.toTypedArray()))
+        assertNull(state.show.layerResolver.current.looseTopPriority("shehds-1", "rgbColour"), "the parent has no colour to hold")
     }
 
     @Test
@@ -252,7 +279,7 @@ class BuskPressRouteTest : RouteIntegrationTest() {
 
         client.pressTargets(pad, CueTargetDto("fixture", "shehds-2.zone-2"))
 
-        assertEquals(setOf("shehds-2.zone-2"), referencedColour(*shehdsZones.toTypedArray()))
+        assertEquals(setOf("shehds-2.zone-2"), padColour(*shehdsZones.toTypedArray()))
     }
 
     @Test
@@ -264,10 +291,10 @@ class BuskPressRouteTest : RouteIntegrationTest() {
             val (pad) = client.bank("keys", solo = false, tpl(client.createPalette("amber")))
 
             client.pressTargets(pad, CueTargetDto("group", "washes"))
-            assertEquals(shehdsZones.toSet(), referencedColour(*shehdsZones.toTypedArray()))
+            assertEquals(shehdsZones.toSet(), padColour(*shehdsZones.toTypedArray()))
 
             assertEquals("removed", client.pressTargets(pad, CueTargetDto("group", "washes")).action)
-            assertTrue(referencedColour(*shehdsZones.toTypedArray()).isEmpty())
+            assertTrue(padColour(*shehdsZones.toTypedArray()).isEmpty())
         }
 
     // ─── Each kind ──────────────────────────────────────────────────────
@@ -285,7 +312,7 @@ class BuskPressRouteTest : RouteIntegrationTest() {
         assertEquals("applied", on.action)
         assertEquals(0, on.released)
         assertEquals(setOf("amber@hex-1"), lit())
-        assertTrue(state.show.programmerStore.layers.isEmpty(), "a value palette's press adds no layer")
+        assertTrue(programmerUntouched(), "a pad press is playback, not the programmer's")
 
         val off = client.press(pad, "hex-1")
         assertEquals("removed", off.action)
@@ -304,7 +331,7 @@ class BuskPressRouteTest : RouteIntegrationTest() {
         val refused = client.pressRaw(amberPad)
         assertEquals(HttpStatusCode.BadRequest, refused.status)
         assertEquals(CODE_PALETTE_NEEDS_SELECTION, refused.body<ErrorResponse>().code)
-        assertTrue(state.show.programmerStore.entries().isEmpty(), "nothing written to light the pad")
+        assertTrue(state.show.padHolds.layers().isEmpty(), "nothing held to light the pad")
 
         assertEquals("applied", client.press(spotPad).action)
         assertEquals(setOf("spot@hex-1"), lit(), "a per-fixture template pressed with none names its own rows' heads")
@@ -318,11 +345,11 @@ class BuskPressRouteTest : RouteIntegrationTest() {
         val warm = client.createLook("warm", "hex-1")
         val (pad) = client.bank("looks", solo = false, look(warm))
         client.press(pad, "hex-1")
-        assertEquals(setOf("warm@"), live())
+        assertEquals(setOf("warm@"), lit())
 
         // No cue layer names it, so the delete needs no `force` — and must not leave the layer.
         assertEquals(HttpStatusCode.NoContent, client.delete("/api/rest/projects/$projectId/looks/$warm").status)
-        assertTrue(state.show.programmerStore.layers.isEmpty(), "the layer went with its record")
+        assertTrue(state.show.padHolds.layers().isEmpty(), "the hold went with its record")
     }
 
     @Test
@@ -336,17 +363,17 @@ class BuskPressRouteTest : RouteIntegrationTest() {
         val on = client.press(pad, "hex-2")
         assertEquals("LOOK", on.kind)
         assertEquals("applied", on.action)
-        assertEquals(setOf("warm@"), live(), "one layer, naming no targets")
-        assertNull(state.show.programmerStore.layers.single().attributeMask, "a Look layer is unmasked")
-        assertEquals(setOf("hex-1", "hex-2"), dimmedByLayers(), "both its rows land, not only the selected head")
+        assertEquals(setOf("warm@"), lit(), "one layer, naming no targets")
+        assertNull(state.show.padHolds.layers().single().attributeMask, "a Look layer is unmasked")
+        assertEquals(setOf("hex-1", "hex-2"), dimmedByPads(), "both its rows land, not only the selected head")
 
         val off = client.press(pad)
         assertEquals("removed", off.action, "nothing selected still takes it off")
-        assertTrue(state.show.programmerStore.layers.isEmpty())
+        assertTrue(state.show.padHolds.layers().isEmpty())
 
         assertEquals("applied", client.press(pad).action, "and nothing selected puts it on")
         assertEquals("removed", client.press(pad, "hex-1").action, "a selection that is part of it takes it off")
-        assertTrue(state.show.programmerStore.layers.isEmpty())
+        assertTrue(state.show.padHolds.layers().isEmpty())
     }
 
     @Test
@@ -358,8 +385,8 @@ class BuskPressRouteTest : RouteIntegrationTest() {
         val (pad) = client.bank("looks", solo = false, look(pulse))
 
         assertEquals("applied", client.press(pad, "hex-2").action)
-        assertEquals(setOf("pulse@"), live())
-        assertEquals(listOf("hex-1"), state.show.fxEngine.programmerLayerFx().values.map { it.target.targetKey })
+        assertEquals(setOf("pulse@"), lit())
+        assertEquals(listOf("hex-1"), state.show.fxEngine.getActiveFx().filter { uk.me.cormack.lighting7.fx.PadHolds.isPadCueId(it.cueId) }.map { it.target.targetKey })
     }
 
     @Test
@@ -461,7 +488,7 @@ class BuskPressRouteTest : RouteIntegrationTest() {
 
         client.press(cuePad)
         // Both on at once, as a door with no siblings leaves them: amber's own pad would stop the cue.
-        state.show.programmerLayerStack.toggle(
+        state.show.padHolds.toggle(
             uk.me.cormack.lighting7.models.LayerSource.palette(amber, client.paletteUuid(amber), "amber"),
             listOf(CueTargetDto("fixture", "hex-1"), CueTargetDto("fixture", "hex-2")),
         )
@@ -493,7 +520,7 @@ class BuskPressRouteTest : RouteIntegrationTest() {
         assertEquals(setOf("warm@"), lit(), "and the Look took amber off whole")
 
         // Both on at once, as a door with no siblings leaves them, for the per-head half.
-        state.show.programmerLayerStack.toggle(
+        state.show.padHolds.toggle(
             uk.me.cormack.lighting7.models.LayerSource.palette(amber, client.paletteUuid(amber), "amber"),
             listOf(CueTargetDto("fixture", "hex-1"), CueTargetDto("fixture", "hex-2")),
             attributeMask = "COLOUR",
@@ -554,7 +581,7 @@ class BuskPressRouteTest : RouteIntegrationTest() {
         val (two) = client.bank("page two", solo = false, tpl(amber))
 
         assertEquals("applied", client.press(one, "hex-1").action)
-        val applied = state.show.programmerLayerStack.appliedState()
+        val applied = state.show.padHolds.appliedState()
         assertEquals(1, applied.size, "one record applied, however many pads show it")
 
         assertEquals("removed", client.press(two, "hex-1").action, "the other pad reads the same record as on")
@@ -591,7 +618,7 @@ class BuskPressRouteTest : RouteIntegrationTest() {
         val error = refused.body<ErrorResponse>()
         assertEquals(CODE_PALETTE_OUTSIDE_MASK, error.code)
         assertTrue("Colour" in error.error && "Intensity" in error.error, "names both families: ${error.error}")
-        assertTrue(state.show.programmerStore.entries().isEmpty(), "nothing lands, so nothing lights the pad")
+        assertTrue(state.show.padHolds.layers().isEmpty(), "nothing lands, so nothing lights the pad")
 
         // Inside the mask the template's own family is the mask: the intersection is itself.
         val on = client.press(pad, "hex-1", families = listOf("COLOUR", "INTENSITY"))
@@ -600,7 +627,7 @@ class BuskPressRouteTest : RouteIntegrationTest() {
     }
 
     @Test
-    fun `a Look pad ignores the selection's mask, and a mask set on its layer afterwards is kept`() = testApplication {
+    fun `a Look pad ignores the selection's mask`() = testApplication {
         mountTestApp(state)
         seedRig()
         val client = jsonClient()
@@ -610,15 +637,10 @@ class BuskPressRouteTest : RouteIntegrationTest() {
 
         val on = client.press(pad, "hex-1", families = listOf("COLOUR", "POSITION"))
         assertEquals("applied", on.action)
-        assertNull(state.show.programmerStore.layers.single().attributeMask)
-        assertEquals(setOf("hex-1"), dimmedByLayers(), "its Intensity row lands under a Colour mask")
+        assertNull(state.show.padHolds.layers().single().attributeMask)
+        assertEquals(setOf("hex-1"), dimmedByPads(), "its Intensity row lands under a Colour mask")
 
-        // The mask is the layer's own setting (D3), set after the press and kept by the next one.
-        val layer = state.show.programmerStore.layers.single()
-        state.show.programmerLayerStack.patch(layer.layerId, attributeMask = "COLOUR")
         assertEquals("applied", client.press(halfPad, "hex-2").action)
-        assertEquals("COLOUR", state.show.programmerStore.layers.single { it.source.name == "warm" }.attributeMask)
-        assertTrue(dimmedByLayers().isEmpty(), "the cook masks the Look's rows")
         assertEquals(setOf("warm@", "half@hex-2"), lit())
     }
 
@@ -634,7 +656,7 @@ class BuskPressRouteTest : RouteIntegrationTest() {
 
         val look = client.press(lookPad, "hex-1", families = listOf("COLOUR"))
         assertEquals("applied", look.action, "a Look press takes no mask")
-        assertEquals(setOf("warm@"), live())
+        assertEquals(setOf("warm@"), lit())
 
         val cue = client.press(cuePad, "hex-1", families = listOf("COLOUR"))
         assertEquals("CUE", cue.kind)
@@ -727,7 +749,7 @@ class BuskPressRouteTest : RouteIntegrationTest() {
 
         val resp = client.pressRaw(pad, "hex-1", families = listOf("GOBO"))
         assertEquals(HttpStatusCode.BadRequest, resp.status, resp.bodyAsText())
-        assertTrue(state.show.programmerStore.entries().isEmpty())
+        assertTrue(state.show.padHolds.layers().isEmpty())
     }
 
     @Test
@@ -862,7 +884,7 @@ class BuskPressRouteTest : RouteIntegrationTest() {
 
         actions().pressPad(client.padUuid(lookPad))
         assertEquals(setOf("warm@"), lit())
-        assertNull(state.show.programmerStore.layers.single().attributeMask, "a Look lands whole, under no mask")
+        assertNull(state.show.padHolds.layers().single().attributeMask, "a Look lands whole, under no mask")
     }
 
     @Test
@@ -977,7 +999,7 @@ class BuskPressRouteTest : RouteIntegrationTest() {
         assertEquals("applied", on.action, "four cells do not cover the whole bar")
         assertEquals(0, on.released)
         assertEquals(setOf("red@" + cells(0 until 12)), lit())
-        val bar = state.show.programmerLayerStack.appliedState().single().targets.single { it.target.key == "bar-1" }
+        val bar = state.show.padHolds.appliedState().single().targets.single { it.target.key == "bar-1" }
         assertEquals(uk.me.cormack.lighting7.fx.AppliedExtent.ALL, bar.extent, "the bar reads covered")
     }
 }

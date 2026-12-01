@@ -256,7 +256,10 @@ class CueHolds internal constructor(
         .filter { cue -> cue.holds.all { it is CueHold.Stack && it.stackId == stackId } }
         .mapTo(HashSet()) { it.cueId }
 
-    /** The loosely held cues, oldest press first: what a reload takes again, in the order it was pressed. */
+    /**
+     * The loosely held cues, oldest press first: what a reload takes again, in the order it was
+     * pressed. Pad holds' cues ([PadHolds.isPadCueId]) are among them, in their place.
+     */
     fun looseCueIdsInPressOrder(): List<Int> = view.values
         .mapNotNull { cue -> cue.holds.filterIsInstance<CueHold.Loose>().maxOfOrNull { it.seq }?.let { cue.cueId to it } }
         .sortedBy { it.second }
@@ -477,6 +480,9 @@ class CueHolds internal constructor(
         return acquired
     }
 
+    /** A fresh loose seq, above every press so far: where a pad hold ([PadHolds]) composes. */
+    internal fun mintLooseSeq(): Long = synchronized(lock) { ++looseSeq }
+
     /** Let [cueId]'s loose hold go, if it has one — `/stop`, `stop_cue`, a second press, a solo sibling. */
     internal fun dropLoose(state: State, cueId: Int): Released {
         val hold = view[cueId]?.holds?.filterIsInstance<CueHold.Loose>()?.firstOrNull() ?: return Released.NOT_HELD
@@ -485,9 +491,13 @@ class CueHolds internal constructor(
         return released
     }
 
-    /** Every loose hold but [exceptCueId]'s — `replaceAll`. A stack's holds are never touched (§3.4). */
+    /**
+     * Every loose hold but [exceptCueId]'s — `replaceAll`. A stack's holds are never touched (§3.4), nor
+     * are pad holds, which their pads own ([PadHolds]).
+     */
     internal fun dropAllLoose(state: State, exceptCueId: Int? = null): Int =
-        view.values.filter { it.looseHeld && it.cueId != exceptCueId }.sumOf { dropLoose(state, it.cueId).fxRemoved }
+        view.values.filter { it.looseHeld && it.cueId != exceptCueId && !PadHolds.isPadCueId(it.cueId) }
+            .sumOf { dropLoose(state, it.cueId).fxRemoved }
 
     /**
      * Let every hold on [cueId] go, at once — a deleted cue (a forced delete releases every hold
@@ -996,7 +1006,8 @@ class CueHolds internal constructor(
             )
         }
         if (closed) return
-        val frame = Frame(projectId, view.values.sortedBy { it.cueId })
+        // A pad hold's cue is no stored cue: the wire's frame names stored cues only.
+        val frame = Frame(projectId, view.values.filterNot { PadHolds.isPadCueId(it.cueId) }.sortedBy { it.cueId })
         lastFrame = frame
         sink.value = frame
     }
@@ -1013,6 +1024,9 @@ class CueHolds internal constructor(
         const val LOOSE_SPAN = 100_000_000
 
         fun loosePriority(seq: Long): Int = LOOSE_BAND + seq.coerceIn(0, LOOSE_SPAN.toLong()).toInt()
+
+        /** Whether [priority] is in the loose band: a loose hold's, a cue pad's or a pad hold's. */
+        fun isLoosePriority(priority: Int): Boolean = priority in LOOSE_BAND..LOOSE_BAND + LOOSE_SPAN
 
         /**
          * The dead-assignment warn's throttle: a log-rate gate, not a cache of correctness, capped at

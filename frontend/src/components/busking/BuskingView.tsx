@@ -15,6 +15,7 @@ import {
   useReorderBuskPagesMutation,
   useSaveBuskLayoutMutation,
   usePressBuskPadMutation,
+  useReleaseAllBuskPadsMutation,
   useCacheBuskPage,
   useBuskShowingPageQuery,
   setShowingBuskPage,
@@ -44,7 +45,7 @@ import {
 } from '@/lib/buskWindow'
 import { useEditorForm } from '@/components/editor/EditorSurface'
 import { Button } from '@/components/ui/button'
-import { PanelBottomOpen } from 'lucide-react'
+import { CircleOff, PanelBottomOpen } from 'lucide-react'
 import { toast } from 'sonner'
 import { libraryStarterLayout, recordsOnPage } from '@/lib/buskLayout'
 import { recordsOnRig } from '@/lib/buskRig'
@@ -179,7 +180,7 @@ export function BuskingView({ projectId, show }: { projectId: number; show: Show
     clearSelection,
     subselect,
     setFamilies,
-    programmerApplied,
+    padHolds,
   } = useBuskingState(projectId)
 
   const verbs = useSelectionVerbs(selectedTargets)
@@ -201,6 +202,7 @@ export function BuskingView({ projectId, show }: { projectId: number; show: Show
   const [reorderPages] = useReorderBuskPagesMutation()
   const [saveLayout, { isLoading: generating }] = useSaveBuskLayoutMutation()
   const [pressPad] = usePressBuskPadMutation()
+  const [releaseAllPads] = useReleaseAllBuskPadsMutation()
   const [addPad] = useAddBuskPadMutation()
   const placeFromHand = useHandPlace()
   // *Apply as values* from a pad (apply-model plan D8) is the one press, over the busk pair.
@@ -383,7 +385,7 @@ export function BuskingView({ projectId, show }: { projectId: number; show: Show
 
   const presenceOf = useCallback(
     (pad: BuskPad): FxPresence => {
-      const applied = programmerApplied ?? []
+      const applied = padHolds ?? []
       if (pad.kind === 'PALETTE' && pad.palette != null) {
         return paletteLayerPresence(applied, selectedLayerTargets, pad.palette.id)
       }
@@ -392,7 +394,7 @@ export function BuskingView({ projectId, show }: { projectId: number; show: Show
       }
       return 'none'
     },
-    [programmerApplied, selectedLayerTargets],
+    [padHolds, selectedLayerTargets],
   )
 
   const behaviour = useMemo<PadBehaviour>(
@@ -565,6 +567,33 @@ export function BuskingView({ projectId, show }: { projectId: number; show: Show
     </>
   )
 
+  // *Release all pads* (lighting7 hall-notes D7) has something to let go while a palette or Look pad
+  // holds, or a cue some pad presses is held loose. The programmer's Clear never touches either.
+  const padCueIds = useMemo(() => {
+    const ids = new Set<number>()
+    for (const page of pages ?? [])
+      for (const row of page.rows)
+        for (const column of row.columns)
+          for (const bank of column.banks) for (const pad of bank.pads) if (pad.cue != null) ids.add(pad.cue.id)
+    return ids
+  }, [pages])
+  const anyPadHeld =
+    (padHolds?.length ?? 0) > 0 || [...padCueIds].some((cueId) => cueRings.get(cueId) === 'loose')
+  const releaseAll = (
+    <Button
+      size="sm"
+      variant="outline"
+      className="h-7 gap-1.5 px-2 text-xs"
+      disabled={!anyPadHeld}
+      aria-label="Release all pads"
+      title="Release all pads: every held palette, Look and cue pad. The programmer is untouched."
+      onClick={() => void releaseAllPads({ projectId }).unwrap().catch(ignoreReportedError)}
+    >
+      <CircleOff className="size-3.5" />
+      <span className={COMPACT_FOCUS_WORD_CLASS}>Release all</span>
+    </Button>
+  )
+
   const pageStrip = (folded: boolean) => (
     <BuskPageStrip
       pages={pages ?? []}
@@ -617,6 +646,7 @@ export function BuskingView({ projectId, show }: { projectId: number; show: Show
           {/* Where this *is* the body's top row — the merged row, and the desk board's pad row in
               Pads — the Focus control and the edit toggle are here; Split and Rig put them on
               the band. */}
+          {!editing && releaseAll}
           {(merged || (padRow && !folded)) && bandControls}
         </>
       }

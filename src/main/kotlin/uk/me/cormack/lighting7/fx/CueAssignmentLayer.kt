@@ -1,5 +1,7 @@
 package uk.me.cormack.lighting7.fx
 
+import uk.me.cormack.lighting7.fixture.CompositionRule
+
 /**
  * Per-cue Layer 4 assignment bookkeeping, extracted from [FxEngine] (sweep item E1).
  *
@@ -247,10 +249,19 @@ class CueAssignmentLayer internal constructor(
         if (group == null) cueReplaceGroups.remove(cueId) else cueReplaceGroups[cueId] = group
     }
 
-    /** [rows] carrying [cueId]'s replace group. Under the publish lock. */
+    /**
+     * [rows] in [cueId]'s replace group, and for a pad hold ([PadHolds.isPadCueId]) composing LTP
+     * whatever their property's rule: a pad is latest-press-on-top over the pads below it and the
+     * stacks (hall-notes D6), intensity included. Under the publish lock.
+     */
     private fun grouped(cueId: Int, rows: List<CueAssignmentResolver.Assignment>): List<CueAssignmentResolver.Assignment> {
         val group = cueReplaceGroups[cueId]
-        return if (rows.all { it.replaceGroup == group }) rows else rows.map { it.copy(replaceGroup = group) }
+        val rule = if (PadHolds.isPadCueId(cueId)) CompositionRule.LTP else null
+        return if (rows.all { it.replaceGroup == group && (rule == null || it.compositionOverride == rule) }) {
+            rows
+        } else {
+            rows.map { it.copy(replaceGroup = group, compositionOverride = rule ?: it.compositionOverride) }
+        }
     }
 
     /** [cueId]'s crossfade weight, 1.0 once its fade is over (or it has none). */
@@ -426,8 +437,9 @@ class CueAssignmentLayer internal constructor(
     fun cueStackIdFor(cueId: Int): Int? = MoveInDarkService.stackOfContributor(cueId) ?: holdStackOf(cueId)
 
     companion object {
-        /** A Layer 4 contributor's id as a cue's, or null when it is no cue (a Move in dark contributor). */
-        fun cueIdOf(contributorId: Int?): Int? = contributorId?.takeIf { MoveInDarkService.stackOfContributor(it) == null }
+        /** A Layer 4 contributor's id as a cue's, or null when it is no stored cue (a Move in dark contributor, a pad hold). */
+        fun cueIdOf(contributorId: Int?): Int? =
+            contributorId?.takeIf { MoveInDarkService.stackOfContributor(it) == null && !PadHolds.isPadCueId(it) }
     }
 
     /**

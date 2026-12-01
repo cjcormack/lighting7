@@ -1,5 +1,6 @@
 package uk.me.cormack.lighting7.plugins
 
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -43,6 +44,15 @@ sealed class BuskOutMessage : OutMessage()
 @SerialName("busk.pageState")
 data class BuskPageStateOutMessage(val pageId: Int? = null) : BuskOutMessage()
 
+/**
+ * What the busk pads hold (hall-notes D6): each palette and Look with a pad hold and every target it
+ * is held on, in `programmer.layerState`'s `applied` shape, which a pad's ring reads. The connect
+ * snapshot and the broadcast on every change. A cue pad's ring is `cueHolds.state`'s.
+ */
+@Serializable
+@SerialName("busk.padHolds")
+data class BuskPadHoldsOutMessage(val applied: List<ProgrammerAppliedSourceDto>) : BuskOutMessage()
+
 // ─── Handler ────────────────────────────────────────────────────────────
 
 suspend fun handleBusk(scope: SocketScope, message: BuskInMessage) {
@@ -56,4 +66,7 @@ suspend fun handleBusk(scope: SocketScope, message: BuskInMessage) {
 /** A `StateFlow` subscription is the snapshot, exactly as `selection.state` is. */
 fun setupBuskSubscriptions(scope: SocketScope) {
     scope.subscribe(scope.state.buskPageState.pageId) { scope.send(BuskPageStateOutMessage(it)) }
+    scope.subscribeShow({ show -> show.padHolds.changes.map { show.padHolds.appliedState() } }) { applied ->
+        scope.send(BuskPadHoldsOutMessage(applied.map { it.toDto() }))
+    }
 }

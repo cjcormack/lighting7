@@ -74,7 +74,7 @@ import { enterBuskEdit } from '@/store/buskEditSlice'
 import { restApi } from '@/store/restApi'
 import { BuskingView, RELINK_TOAST_ID } from './BuskingView'
 import type { BuskPage, BuskPressResponse } from '@/api/buskApi'
-import { buskPageWs, selectionWs } from '@/test/backendMock'
+import { buskPadHoldsWs, buskPageWs, selectionWs } from '@/test/backendMock'
 import { getLocalSelection, isFollowingDesk, resetDeskFollowStores, unlinkFromDesk } from '@/lib/deskFollow'
 import {
   BUSK_PAGE_FOLLOW_KEY,
@@ -269,6 +269,8 @@ describe('the busk view', () => {
     shapeSeen.length = 0
     pressAnswer = { kind: 'PALETTE', action: 'applied', fxCount: 0, released: 0 }
     buskPageWs.reset()
+    buskPadHoldsWs.last = []
+    buskPadHoldsWs.callback = null
     urlSeen.length = 0
   })
 
@@ -779,6 +781,36 @@ describe('the busk view', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete page' }))
     await waitFor(() => expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(1))
+  })
+
+  describe('pads are playback (lighting7 hall-notes D6, D7)', () => {
+    const heldOnPar = [
+      {
+        source: { kind: 'PALETTE' as const, id: 7, uuid: 't7', name: 'Warm Amber' },
+        targets: [{ type: 'fixture' as const, key: 'par-1', state: 'all' as const }],
+      },
+    ]
+
+    it('lights a palette pad from the pad holds’ frame', async () => {
+      selectionWs.last = { targets: [{ type: 'fixture', key: 'par-1' }], families: null, source: null }
+      draw([padPage])
+      const pad = await screen.findByTitle('Warm Amber')
+      expect(pad.getAttribute('aria-pressed')).toBe('false')
+      act(() => buskPadHoldsWs.fire(heldOnPar))
+      await waitFor(() => expect(screen.getByTitle('Warm Amber').getAttribute('aria-pressed')).toBe('true'))
+    })
+
+    it('offers Release all while a pad holds, and posts it', async () => {
+      const { calls } = draw([padPage])
+      const button = await screen.findByRole('button', { name: 'Release all pads' })
+      expect(button).toBeDisabled()
+      act(() => buskPadHoldsWs.fire(heldOnPar))
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Release all pads' })).toBeEnabled())
+      fireEvent.click(screen.getByRole('button', { name: 'Release all pads' }))
+      await waitFor(() =>
+        expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/busk/pads/release-all'))).toBe(true),
+      )
+    })
   })
 
   /**

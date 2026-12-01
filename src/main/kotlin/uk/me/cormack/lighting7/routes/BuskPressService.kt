@@ -2,6 +2,7 @@ package uk.me.cormack.lighting7.routes
 
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.isNotNull
 import org.jetbrains.exposed.v1.core.neq
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import uk.me.cormack.lighting7.fx.AttributeFamily
@@ -28,7 +29,8 @@ import uk.me.cormack.lighting7.fx.CueStackLimitException
  * error here. That is also why the refusals carry their codes as data — the route maps them back to
  * the strings the client already branches on.
  *
- * The press itself is unchanged from the route it came out of, and its rules are documented at
+ * Every pad is playback (hall-notes D6): a palette or Look pad takes a pad hold
+ * ([uk.me.cormack.lighting7.fx.PadHolds]), never a programmer layer. Its rules are documented at
  * [routeApiRestBuskPress].
  */
 internal object BuskPressService {
@@ -144,10 +146,8 @@ internal object BuskPressService {
     /**
      * Apply [plan] with [targets] as the press's selection and [families] as its attribute mask.
      *
-     * Runs outside any transaction: it touches the engine, not the database. [cycle] is the
-     * screen's only extra — hardware has no way to send one — and is null for a surface press.
-     * [fadeMs] is the screen's programmer fade (effects plan D13), 0 for a surface press; a cue pad's
-     * loose hold ignores it, as a loose hold has no fade.
+     * Runs outside any transaction: it touches the engine, not the database. Every pad's hold snaps,
+     * with no fade and no beat-division override.
      *
      * [families] null is every attribute. Under a mask (multi-screen plan D5, table in §3.3): a
      * **template** whose family is outside it is refused by name — a template's layer is already
@@ -162,12 +162,10 @@ internal object BuskPressService {
         plan: PressPlan,
         targets: List<CueTargetDto>,
         families: Set<AttributeFamily>? = null,
-        cycle: Double? = null,
-        fadeMs: Long = 0,
     ): Outcome {
         val manager = state.show.cueStackManager
         val holds = manager.holds
-        val stack = state.show.programmerLayerStack
+        val pads = state.show.padHolds
 
         /**
          * Let go of every cue sibling's loose hold; returns how many. Only an *on* press calls this.
@@ -207,7 +205,7 @@ internal object BuskPressService {
                 // The same dead-pad reading under a mask: a layer the cook would skip whole is
                 // refused rather than lit — on the *on* arm only (`pressWouldRelease`).
                 if (record is PressRecord.Palette && families != null && !maskAllows(families, record.family) &&
-                    !pressWouldRelease(state, record.source.uuid, pressTargets)
+                    !pads.wouldRelease(record.source.uuid, pressTargets)
                 ) {
                     return Outcome.Refused(
                         paletteOutsideMaskMessage(record.source.name, record.family, families),
@@ -215,13 +213,11 @@ internal object BuskPressService {
                     )
                 }
                 try {
-                    val outcome = stack.toggle(
+                    val outcome = pads.toggle(
                         source = record.source,
                         targets = pressTargets,
                         attributeMask = (record as? PressRecord.Palette)?.family?.name,
-                        cycleOverride = cycle,
                         releaseSiblings = plan.layerSiblings,
-                        fadeMs = fadeMs,
                     )
                     val stopped = if (outcome.action == "applied") stopCueSiblings() + stopStackSiblings() else 0
                     // The busk-pad door of the press log. Templates only — a Look has no recents
@@ -240,7 +236,7 @@ internal object BuskPressService {
                 // takes one, which puts it on top of every stack (D10); a second press lets it go,
                 // leaving whatever stack also holds it on stage.
                 if (!holds.looseHeld(record.cueId)) {
-                    val released = stack.release(plan.layerSiblings)
+                    val released = pads.release(plan.layerSiblings)
                     val stopped = stopCueSiblings() + stopStackSiblings()
                     val press = holds.takeLooseCue(state, record.cueId)
                         ?: return Outcome.NotFound
@@ -252,7 +248,7 @@ internal object BuskPressService {
             }
             // The stack's own GO announces the list once, sibling stops included.
             is PressRecord.Stack -> pressStack(state, record) {
-                stack.release(plan.layerSiblings) + stopCueSiblings() + stopStackSiblings(announce = false)
+                pads.release(plan.layerSiblings) + stopCueSiblings() + stopStackSiblings(announce = false)
             }
         }
     }
@@ -288,6 +284,28 @@ internal object BuskPressService {
         }
         state.show.fixtures.cueStackListChanged()
         return outcome
+    }
+
+    /** What *Release all pads* let go: palette and Look pad holds, and cue pads' loose holds. */
+    data class ReleasedAll(val padHolds: Int, val cues: Int)
+
+    /**
+     * *Release all pads* (hall-notes D7): every pad hold, and the loose hold of every cue a pad of
+     * [projectId] presses. A stack pad's stack keeps running, as a stack is released by its own GO.
+     * The programmer is untouched.
+     */
+    fun releaseAll(state: State, projectId: Int): ReleasedAll {
+        val holds = state.show.cueStackManager.holds
+        val padCues = transaction(state.database) {
+            DaoBuskPad.find { DaoBuskPads.cue.isNotNull() }
+                .filter { it.bank.column.page.project.id.value == projectId }
+                .mapNotNullTo(LinkedHashSet()) { it.cue?.id?.value }
+        }
+        val padHolds = state.show.padHolds.releaseAll()
+        val cues = padCues.count { cueId ->
+            holds.looseHeld(cueId).also { held -> if (held) holds.dropLoose(state, cueId) }
+        }
+        return ReleasedAll(padHolds, cues)
     }
 
     /** [plan] then [apply], for a caller with nothing to say between the two. */

@@ -133,6 +133,7 @@ internal object KindEffects {
                     }
                     // As a Look delete: its programmer layers released first, then the cues that layered it.
                     state.show.programmerLayerStack.release(setOf(key.uuid))
+                    state.show.padHolds.release(setOf(key.uuid))
                     before[key]?.rowId?.let { state.show.programmerStore.clearIncludeTargetForLook(it) }
                     val layering = touched(RecordFolders.CUE_LAYERS)
                         .filter { after[it] == null && before[it]?.uuidField("lookUuid") == key.uuid }
@@ -149,6 +150,7 @@ internal object KindEffects {
                         state.show.programmerStore.layers
                             .filter { it.source.isPalette && it.source.uuid == key.uuid }
                             .forEach { state.show.programmerLayerStack.remove(it.layerId) }
+                        state.show.padHolds.release(setOf(key.uuid))
                     }
                     republishForPaletteEdit(state, key.uuid)
                 }

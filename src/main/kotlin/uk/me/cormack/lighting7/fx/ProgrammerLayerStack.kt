@@ -506,6 +506,14 @@ class ProgrammerLayerStack(
         return LayerPress.wouldRelease(layers, sourceUuid, pressRules.pressTargets(sourceUuid, targets), layerOps(layers), targetCoverage)
     }
 
+    /**
+     * What a press of value palette [uuid] on [targets] under [attributeMask] lands on, as a reference
+     * press plans it (palette-references plan D14), or null for any other record: the omitted and
+     * uncovered heads a pad hold's press reports.
+     */
+    internal fun valuePalettePlan(uuid: UUID, targets: List<CueTargetDto>, attributeMask: String?): PaletteReferencePress.Plan? =
+        referencePress.valuePalette(uuid)?.let { referencePress.plan(it, targets, parseFamiliesLenient(attributeMask?.split(","))) }
+
     private fun paletteUuids(layers: List<ProgrammerLayer>): Set<UUID> =
         layers.filter { it.source.isPalette }.mapTo(HashSet()) { it.source.uuid }
 
@@ -583,9 +591,10 @@ class ProgrammerLayerStack(
      * a layer on the stack answers an entry naming no targets — its presence is the whole answer.
      *
      * Takes the layer list so the `layerState` broadcast can describe the frame it is sending
-     * rather than whatever the store holds by the time it renders.
+     * rather than whatever the store holds by the time it renders. [withReferences] false leaves the
+     * programmer's value palette references out: how a pad hold's layers ([PadHolds]) are read.
      */
-    fun appliedState(layers: List<ProgrammerLayer> = store.layers): List<AppliedSource> {
+    fun appliedState(layers: List<ProgrammerLayer> = store.layers, withReferences: Boolean = true): List<AppliedSource> {
         // Each source once, in the order its first layer stands; only a palette's heads are folded.
         val sources = LinkedHashMap<UUID, LayerSource>()
         val heads = HashMap<UUID, MutableSet<CueTargetDto>>()
@@ -599,7 +608,7 @@ class ProgrammerLayerStack(
             sources.putIfAbsent(layer.source.uuid, layer.source)
             heads.getOrPut(layer.source.uuid) { LinkedHashSet() } += coverage(named)
         }
-        for ((palette, covered) in referencePress.coveredHeads()) {
+        if (withReferences) for ((palette, covered) in referencePress.coveredHeads()) {
             sources.putIfAbsent(palette.paletteUuid, LayerSource.palette(palette.paletteId, palette.paletteUuid, palette.name))
             heads.getOrPut(palette.paletteUuid) { LinkedHashSet() } += covered
         }

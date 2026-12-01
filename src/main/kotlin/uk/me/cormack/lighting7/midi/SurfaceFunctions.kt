@@ -4,6 +4,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import org.slf4j.LoggerFactory
 import uk.me.cormack.lighting7.fx.AppliedExtent
+import uk.me.cormack.lighting7.fx.AppliedSource
 import uk.me.cormack.lighting7.fx.MasterClock
 import uk.me.cormack.lighting7.models.TargetRef
 import uk.me.cormack.lighting7.fx.SpeedMasterBank
@@ -383,9 +384,9 @@ sealed interface Does {
                 // A Look pad is on or off whatever is selected (absolute-looks plan P4); a palette pad is
                 // the busk view's selection-scoped fold.
                 is PadRef.Layer -> if (ref.isLook) {
-                    Led.Light(setOf(Signal.LAYERS)) { applied().any { it.source.uuid == ref.sourceUuid } }
+                    Led.Light(setOf(Signal.LAYERS)) { padApplied().any { it.source.uuid == ref.sourceUuid } }
                 } else {
-                    Led.Light(setOf(Signal.LAYERS, Signal.SELECTION)) { coversSelection(ref.sourceUuid) }
+                    Led.Light(setOf(Signal.LAYERS, Signal.SELECTION)) { coversSelection(ref.sourceUuid, padApplied()) }
                 }
                 is PadRef.Cue -> Led.Light(setOf(Signal.CUE_HOLDS)) { cueLooseHeld(ref.cueId) }
                 is PadRef.Stack -> Led.Light(setOf(Signal.STACK_RUN)) { stackRunning(ref.stackId) }
@@ -851,9 +852,9 @@ enum class SelectionMove(val subselect: SubselectMode?) {
 }
 
 /** A record LED's palette fold: lit while [palette]'s layer covers every selected target whole — the busk pad's ring. */
-private fun FeedbackPass.coversSelection(palette: UUID): Boolean {
+private fun FeedbackPass.coversSelection(palette: UUID, applied: List<AppliedSource> = applied()): Boolean {
     if (selection.isEmpty()) return false
-    val entry = applied().firstOrNull { it.source.uuid == palette } ?: return false
+    val entry = applied.firstOrNull { it.source.uuid == palette } ?: return false
     return selection.all { target ->
         entry.targets.any { it.target.type == target.type && it.target.key == target.key && it.extent == AppliedExtent.ALL }
     }

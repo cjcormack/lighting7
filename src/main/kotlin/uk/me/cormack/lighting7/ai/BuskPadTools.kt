@@ -20,6 +20,7 @@ import uk.me.cormack.lighting7.models.DaoBuskBank
 import uk.me.cormack.lighting7.models.DaoBuskPad
 import uk.me.cormack.lighting7.models.DaoBuskPads
 import uk.me.cormack.lighting7.models.DaoProject
+import uk.me.cormack.lighting7.models.LayerSourceKind
 import uk.me.cormack.lighting7.models.buskPadKind
 import uk.me.cormack.lighting7.routes.AddPadOutcome
 import uk.me.cormack.lighting7.routes.BuskPageDto
@@ -54,8 +55,24 @@ internal class BuskPadTools(private val state: State) {
         return ToolExecutionResult(
             success = true,
             description = "${pages.size} busk pages, $padCount pads",
-            result = buildJsonObject { put("pages", pagesJson(pages)) }.toString(),
+            result = buildJsonObject { put("pages", pagesJson(pages, heldNow())) }.toString(),
         )
+    }
+
+    /** What each pad holds now (hall-notes D6): its pad hold, its cue's loose hold or its stack running. */
+    private fun heldNow(): (BuskPadDto) -> Boolean {
+        val show = state.show
+        val held = show.padHolds.layers().mapTo(HashSet()) { it.source.kind to it.source.id }
+        val manager = show.cueStackManager
+        return { pad ->
+            when {
+                pad.palette != null -> (LayerSourceKind.PALETTE to pad.palette.id) in held
+                pad.look != null -> (LayerSourceKind.LOOK to pad.look.id) in held
+                pad.cue != null -> manager.holds.looseHeld(pad.cue.id)
+                pad.cueStack != null -> manager.isStackActive(pad.cueStack.id)
+                else -> false
+            }
+        }
     }
 
     fun setBuskPads(input: JsonObject): ToolExecutionResult {
@@ -112,7 +129,7 @@ internal class BuskPadTools(private val state: State) {
                 ToolExecutionResult(
                     success = true,
                     description = "${changes.size} busk pad change(s) on ${outcome.pages.size} page(s)",
-                    result = buildJsonObject { put("pages", pagesJson(outcome.pages)) }.toString(),
+                    result = buildJsonObject { put("pages", pagesJson(outcome.pages, heldNow())) }.toString(),
                 )
             }
         }
@@ -201,7 +218,7 @@ internal class BuskPadTools(private val state: State) {
         }
     }
 
-    private fun pagesJson(pages: List<BuskPageDto>): JsonArray = buildJsonArray {
+    private fun pagesJson(pages: List<BuskPageDto>, held: (BuskPadDto) -> Boolean): JsonArray = buildJsonArray {
         pages.forEach { page ->
             addJsonObject {
                 put("pageId", page.id)
@@ -221,7 +238,7 @@ internal class BuskPadTools(private val state: State) {
                                                     put("name", bank.name)
                                                     put("solo", bank.solo)
                                                     put("flow", bank.flow)
-                                                    putJsonArray("pads") { bank.pads.forEach { add(padJson(it)) } }
+                                                    putJsonArray("pads") { bank.pads.forEach { add(padJson(it, held(it))) } }
                                                 }
                                             }
                                         }
@@ -235,9 +252,10 @@ internal class BuskPadTools(private val state: State) {
         }
     }
 
-    private fun padJson(pad: BuskPadDto): JsonObject = buildJsonObject {
+    private fun padJson(pad: BuskPadDto, held: Boolean): JsonObject = buildJsonObject {
         put("padId", pad.id)
         put("kind", pad.kind)
+        put("held", held)
         pad.palette?.let { put("paletteId", it.id); put("name", it.name) }
         pad.look?.let { put("lookId", it.id); put("name", it.name) }
         pad.cue?.let { cue ->
@@ -268,7 +286,9 @@ internal val getBuskPadsTool = ToolDef(
     name = "get_busk_pads",
     description = "List the current project's busk pages as the busk view lays them out: rows of columns of banks of pads, " +
         "each pad with what it presses — a palette, a Look, a cue (with the stacks and numbers it sits at) or a busk stack — " +
-        "by id and name. The bank and pad ids are what set_busk_pads names.",
+        "by id and name, and whether it is held now: a palette or Look pad's hold, a cue pad's cue, a stack pad's stack running. " +
+        "A held palette or Look pad is playback above the cue stacks and below the programmer, so clear_programmer leaves it " +
+        "and record_cue does not read it. The bank and pad ids are what set_busk_pads names.",
     inputSchema = buildJsonObject {
         put("type", "object")
         put("properties", buildJsonObject {})

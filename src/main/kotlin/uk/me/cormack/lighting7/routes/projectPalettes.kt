@@ -389,6 +389,7 @@ internal fun Route.routeApiRestProjectPalettes(state: State) {
                     state.show.programmerStore.layers
                         .filter { it.source.isPalette && it.source.uuid == outcome.uuid }
                         .forEach { state.show.programmerLayerStack.remove(it.layerId) }
+                    state.show.padHolds.release(setOf(outcome.uuid))
                     hardenProgrammerReferences(state, outcome.uuid)
                     state.show.fixtures.paletteListChanged()
                     outcome.hardenedLooks.forEach { republishForLookEdit(state, it) }

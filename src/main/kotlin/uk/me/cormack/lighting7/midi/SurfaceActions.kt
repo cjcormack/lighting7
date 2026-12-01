@@ -649,7 +649,7 @@ class DefaultSurfaceActions(
             is BuskPressService.Outcome.Pressed if outcome.action == "empty" ->
                 ActionOutcome.Refused(ActionOutcome.STACK_EMPTY, "That stack pad's stack has no cue to GO to")
             is BuskPressService.Outcome.Pressed ->
-                ActionOutcome.Done(if (outcome.action == "applied") withBlind(outcome.action) else outcome.action)
+                ActionOutcome.Done(outcome.action)
             is BuskPressService.Outcome.Conflict -> {
                 logger.warn("Surface pressPad dropped: {}", outcome.message)
                 ActionOutcome.Refused(outcome.code ?: ActionOutcome.GO_REFUSED, outcome.message)

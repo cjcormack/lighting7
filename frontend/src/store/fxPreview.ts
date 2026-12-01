@@ -86,7 +86,7 @@ export interface FxPreviewOutput {
   /** An index into the answer's `fx`. */
   fx: number
   output: FxPreviewSeries
-  heldBackReason?: 'STOMP' | 'PROGRAMMER' | 'BLIND' | 'REPLACED' | null
+  heldBackReason?: 'STOMP' | 'PROGRAMMER' | 'LATER_PAD' | 'BLIND' | 'REPLACED' | null
   /** On a colour-wheel head, what the editor should say of this FX there (wheel-colour-chase plan D8). */
   notes?: FxPreviewNote[]
 }

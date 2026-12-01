@@ -273,6 +273,15 @@ class Show(
         fxAligner = FxAligner(::alignFx),
     )
 
+    /** The busk pads' palette and Look holds (hall-notes D6): playback above the stacks, below the programmer. */
+    val padHolds = PadHolds(
+        holds = cueStackManager.holds,
+        fixtures = { fixtures },
+        paletteRegistry = { paletteRegistry },
+        layerStack = { programmerLayerStack },
+        state = { state },
+    )
+
     /**
      * Move in dark (move-in-dark plan D1, D6): dark heads moved ahead of the cue that lights them, as
      * one contributor per live stack in the cue tier. Watched from [start] to [close]; the stack
@@ -525,6 +534,12 @@ class Show(
             }
             // The loose holds, after the stacks and in press order, so the newest is on top again.
             for (cueId in carry.looseCues) {
+                val padLayer = carry.padLayers[cueId]
+                if (padLayer != null) {
+                    runCatching { padHolds.restore(listOf(padLayer)) }
+                        .onFailure { logger.warn("Reload could not bring back the pad hold of '{}': {}", padLayer.source.name, it.message) }
+                    continue
+                }
                 runCatching { cueStackManager.holds.takeLooseCue(state, cueId, fireEvents = false, setTempo = false) }
                     .onFailure { logger.warn("Reload could not bring back loose cue {}: {}", cueId, it.message) }
             }

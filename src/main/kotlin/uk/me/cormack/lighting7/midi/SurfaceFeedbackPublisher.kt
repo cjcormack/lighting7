@@ -20,6 +20,7 @@ import uk.me.cormack.lighting7.fx.AppliedSource
 import uk.me.cormack.lighting7.fx.CueRunState
 import uk.me.cormack.lighting7.fx.FxTarget
 import uk.me.cormack.lighting7.fx.LayerResolver
+import uk.me.cormack.lighting7.fx.PadHoldsView
 import uk.me.cormack.lighting7.fx.ProgrammerLayerStack
 import uk.me.cormack.lighting7.fx.ProgrammerStore
 import uk.me.cormack.lighting7.fx.SpeedMasterBank
@@ -121,6 +122,8 @@ class SurfaceFeedbackPublisher(
     private val locateManagerProvider: (() -> LocateManager)? = null,
     /** The programmer's layer stack, whose applied state the record LEDs read, as a busk pad's ring does. */
     private val programmerLayerStackProvider: (() -> ProgrammerLayerStack)? = null,
+    /** The busk pads' holds (hall-notes D6), whose applied state a palette or Look pad's LED reads. */
+    private val padHoldsProvider: (() -> PadHoldsView)? = null,
     private val buskPageState: BuskPageState? = null,
     /** The desk's windows, for the window-addressed bindings' health. Null disables it. */
     private val windowRegistry: WindowRegistry? = null,
@@ -327,6 +330,7 @@ class SurfaceFeedbackPublisher(
                 .onEach { refresh(Signal.LAYERS) }
                 .launchIn(scope)
         }
+        provided(padHoldsProvider)?.let { pads -> showJobs += pads.changes.onEach { refresh(Signal.LAYERS) }.launchIn(scope) }
     }
 
     fun stop(): Unit = synchronized(lifecycle) {
@@ -693,12 +697,14 @@ class SurfaceFeedbackPublisher(
     private inner class Pass : FeedbackPass {
         override val selection: List<CueTargetDto> by lazy { deskSelection?.state?.value?.targets.orEmpty() }
         private val appliedState by lazy { runCatching { programmerLayerStackProvider?.invoke()?.appliedState() }.getOrNull().orEmpty() }
+        private val padAppliedState by lazy { runCatching { padHoldsProvider?.invoke()?.appliedState() }.getOrNull().orEmpty() }
         private val locatedState by lazy { runCatching { locateManagerProvider?.invoke()?.activeTargets?.value }.getOrNull().orEmpty() }
         private val scaler by lazy { runCatching { globalScalerStateProvider() }.getOrNull() }
 
         override fun covers(target: CueTargetDto): Boolean = deskSelection?.covers(target) ?: false
         override fun located(): Set<TargetRef> = locatedState
         override fun applied(): List<AppliedSource> = appliedState
+        override fun padApplied(): List<AppliedSource> = padAppliedState
         override fun blackout(): Boolean = scaler?.blackoutEnabled?.value ?: false
         override fun grandMasterEnabled(): Boolean = scaler?.grandMasterEnabled?.value ?: false
         override fun grandMasterLevel(): Double? = scaler?.grandMasterLevel?.value
