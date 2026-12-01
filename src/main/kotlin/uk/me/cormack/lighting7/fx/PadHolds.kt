@@ -150,6 +150,21 @@ class PadHolds internal constructor(
         return before.size - after.size
     }
 
+    /** Let exactly [layers] go, by identity, leaving any other layer of the same record held. Answers how many. */
+    fun releaseLayers(layers: Collection<ProgrammerLayer>): Int {
+        val ids = layers.mapTo(HashSet()) { it.layerId }
+        if (ids.isEmpty()) return 0
+        val (before, after) = synchronized(lock) {
+            val current = pads
+            val kept = current.filterNot { it.layer.layerId in ids }
+            if (kept.size == current.size) return 0
+            pads = kept
+            current to kept
+        }
+        reconcile(before, after)
+        return before.size - after.size
+    }
+
     /** *Release all pads* (hall-notes D7): every pad hold let go. Answers how many layers. */
     fun releaseAll(): Int {
         val before = synchronized(lock) { pads.also { pads = emptyList() } }

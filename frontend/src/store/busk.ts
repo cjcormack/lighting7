@@ -17,6 +17,7 @@ import type {
   BuskPressRequest,
   BuskPressResponse,
   BuskReleaseAllResponse,
+  BuskIncludeAllResponse,
   CreateBuskPageRequest,
   RenameBuskPageRequest,
   ReorderBuskPagesRequest,
@@ -214,6 +215,8 @@ export const buskApi = restApi.injectEndpoints({
         method: 'POST',
         body,
       }),
+      // An Include spawns programmer-band FX, which the FX sheet and the Clear button count.
+      invalidatesTags: (result) => (result?.include ? ['FixtureFx'] : []),
     }),
 
     /**
@@ -223,6 +226,17 @@ export const buskApi = restApi.injectEndpoints({
     releaseAllBuskPads: build.mutation<BuskReleaseAllResponse, { projectId: number }>({
       query: ({ projectId }) => ({
         url: `projects/${projectId}/busk/pads/release-all`,
+        method: 'POST',
+      }),
+    }),
+
+    /**
+     * *Include all pads* (lighting7 hall-notes D8): every held palette and Look pad loaded into the
+     * programmer in press order, and its hold let go. The rings and the programmer follow from their frames.
+     */
+    includeAllBuskPads: build.mutation<BuskIncludeAllResponse, { projectId: number }>({
+      query: ({ projectId }) => ({
+        url: `projects/${projectId}/busk/pads/include-all`,
         method: 'POST',
       }),
     }),
@@ -295,6 +309,7 @@ export const {
   useAddBuskPadMutation,
   usePressBuskPadMutation,
   useReleaseAllBuskPadsMutation,
+  useIncludeAllBuskPadsMutation,
   useBuskPadHoldsQuery,
   useBuskRigQuery,
   useSaveBuskRigMutation,

@@ -181,7 +181,7 @@ keyed by its old id, `fx:<old id>`, whose `name:` is the new word.
 | Heads to their known point | Locate | | | Locate | screen, wire | done | `src:components/patches/LocateBox.tsx` |
 | Programming without sending | Blind | | | Blind | screen, wire | done | `src:components/programmer/ProgrammerActionBar.tsx` |
 | The programmer into a cue or a Look | Record | | | Record | screen, wire | done | `src:components/programmer/ProgrammerActionBar.tsx` |
-| A cue or a Look into the programmer | Include | | | Include | screen, wire | done | `src:components/looks/LookSheet.tsx` |
+| A cue, a Look or a busk pad into the programmer | Include | | | Include | screen, wire | done | `src:components/looks/LookSheet.tsx` |
 | The programmer back into what it included | Update | | | Update | screen, wire | done | `src:components/programmer/ProgrammerSourceStrip.tsx` |
 | A tempo bus that FX follow | Speed master | | | | screen, wire | done | `src:components/SpeedMasters.tsx` |
 | The masters a cue sets as it comes on (fx-speed plan D7) | Tempo on GO | `speedMasters`, `CueApplyData.goSpeedMasters`; column `cues.speed_masters`; archive `speedMasters` | Speed masters | | screen | done | `src:components/cues/editor/CueSpeedMasters.tsx` |

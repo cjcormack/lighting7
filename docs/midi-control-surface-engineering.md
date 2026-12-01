@@ -454,7 +454,8 @@ The `ControlSurfaceBindingService` maintains an in-memory resolver cache rebuilt
 | `palette(palette)` | selection | Button | `ProgrammerLayerStack.toggle` on the **desk selection**, masked to the palette's own derived family, no solo siblings. A *generic* palette with an empty selection is dropped; a per-fixture one names its own heads. LED lit while it covers every selected target. Health `missingPalette` |
 | `look` | record (Look) | Button: Toggle · On · Off | The Look **whole**, never onto the selection (absolute-looks plan P1): Toggle puts one layer of it on or takes every layer off; On and Off land that state and do nothing when it already holds (OSC plan D4). LED lit while any layer of it is on. Health `missingLook` |
 | `cue` | record (cue) | Button: Toggle · On · Off | A cue's **loose hold** (`CueHolds`, cue model plan D6): toggled, or taken (`takeLooseCue`) or let go (`dropLoose`), On and Off doing nothing when it already is so. Health `missingCue` |
-| `pad` | record (pad) | Button | The pad's own press through `BuskPressService`, solo siblings included, with the desk selection as the targets. LED is the pad's ring (a palette pad's covers the selection; a Look pad's is on or off; a cue pad's lit while held loose; a stack pad's while its stack runs). Health `missingPad` |
+| `pad` | record (pad) | Button | The pad's own press through `BuskPressService`, solo siblings included, with the desk selection as the targets; an **Include** press (hall-notes D8) while this device's `armInclude` is armed or latched. LED is the pad's ring (a palette pad's covers the selection; a Look pad's is on or off; a cue pad's lit while held loose; a stack pad's while its stack runs). Health `missingPad` |
+| `armInclude` | — | Button | The **Include key** (hall-notes D9), the device's own (`SurfaceIncludeArm`, by `displayKey`, never stored): one press arms it for the next `pad` pressed on that device that the desk accepts, which spends it; a second press within 400 ms latches it; a press while armed or latched disarms. A pad pressed under it loads into the programmer rather than holding (a stack pad is refused, `INCLUDE_NEEDS_CUE`). The busk view's own key is the window's and never reads this. LED lit while armed or latched (`Signal.INCLUDE_ARM`) |
 | `pickUp` | record (pad) | Button | The record on that pad into the desk's **hand**, stamped `SelectionSource.SURFACE`, replacing what was held. Health `missingPad`. No LED |
 | `place` | record (bank) | Button | Place what the hand holds as a pad on that bank through the **same append** `POST /busk/banks/{bankId}/pads` makes, then let go; an empty hand is a dropped press, a refused place leaves the item in the hand. Health `missingBank`. No LED |
 | `drop` | — | Button | `HandState.drop()`; a no-op on an empty hand. No LED |
@@ -870,6 +871,11 @@ its HTTP door while `PressPad` is its MIDI one. It answers an `Outcome` rather t
 because only one of the two callers has a reply channel: a MIDI press has nowhere to put a 400, so
 a refusal is a log line there and a coded error in the route. The route's body carries only the
 selection and its mask, which a surface press takes from the desk selection.
+
+An Include press (`include`, hall-notes D8) takes the same plan: the route's body carries it, and a
+surface press is one when its device's `armInclude` is armed (`SurfaceActions.pressPad(pad,
+displayKey)` spends a one-shot arm once the press is accepted; a refused press leaves it armed).
+The arm is cleared on a project switch and dropped when its device detaches.
 
 The point of the extraction is that the two doors cannot diverge: the solo rules, the
 empty-selection refusals and the cue toggle are the *pad's* behaviour, not the endpoint's.

@@ -225,6 +225,15 @@ interface SurfaceActions {
     fun pressPad(pad: UUID): ActionOutcome
 
     /**
+     * Press a busk pad from the device [displayKey]: an Include press (hall-notes D8) when that
+     * device's Include key is armed, which a one-shot arm spends.
+     */
+    fun pressPad(pad: UUID, displayKey: String): ActionOutcome = pressPad(pad)
+
+    /** The Include key on the device [displayKey] (hall-notes D9): arm, latch on a double press, or disarm. */
+    fun armInclude(displayKey: String): ActionOutcome = ActionOutcome.DONE
+
+    /**
      * Put the record on a busk pad into the desk's hand, replacing whatever it held
      * (multi-screen plan §3.5).
      */
@@ -641,10 +650,21 @@ class DefaultSurfaceActions(
      * the two. The desk selection's targets *and* mask go in together: the button acts on the desk
      * fact, which is the pair a following window sends (multi-screen plan D4).
      */
-    override fun pressPad(pad: UUID): ActionOutcome {
+    override fun pressPad(pad: UUID): ActionOutcome = pressPad(pad, include = false)
+
+    override fun pressPad(pad: UUID, displayKey: String): ActionOutcome {
+        val arm = state.surfaceIncludeArm
+        val include = arm.isArmed(displayKey)
+        return pressPad(pad, include).also { if (include && it is ActionOutcome.Done) arm.spend(displayKey) }
+    }
+
+    override fun armInclude(displayKey: String): ActionOutcome =
+        ActionOutcome.Done(state.surfaceIncludeArm.press(displayKey).name.lowercase())
+
+    private fun pressPad(pad: UUID, include: Boolean): ActionOutcome {
         val projectId = currentProjectId() ?: return ActionOutcome.NotFound("No current project")
         val selection = state.deskSelection.state.value
-        return when (val outcome = BuskPressService.pressByUuid(state, projectId, pad, selection.targets, selection.families)) {
+        return when (val outcome = BuskPressService.pressByUuid(state, projectId, pad, selection.targets, selection.families, include)) {
             // A stack pad on a stack with no cues started nothing, as the stack's own GO refuses it.
             is BuskPressService.Outcome.Pressed if outcome.action == "empty" ->
                 ActionOutcome.Refused(ActionOutcome.STACK_EMPTY, "That stack pad's stack has no cue to GO to")

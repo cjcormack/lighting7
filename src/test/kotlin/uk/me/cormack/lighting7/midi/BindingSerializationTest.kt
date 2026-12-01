@@ -49,6 +49,7 @@ class BindingSerializationTest {
         Binding(Does.Look, Subject.Record(RecordKind.LOOK, look), How.ON),
         Binding(Does.Cue, Subject.Record(RecordKind.CUE, cue), How.OFF),
         Binding(Does.Pad, Subject.Record(RecordKind.PAD, pad)),
+        Binding(Does.ArmInclude),
         Binding(Does.PickUp, Subject.Record(RecordKind.PAD, pad)),
         Binding(Does.Place, Subject.Record(RecordKind.BANK, bank)),
         Binding(Does.Drop),
@@ -133,7 +134,7 @@ class BindingSerializationTest {
     private val lit = setOf(
         Does.Flash::class, Does.Select::class, Does.Locate::class, Does.Palette::class, Does.Look::class,
         Does.Cue::class, Does.Pad::class, Does.Go::class, Does.Blackout::class, Does.GrandMaster::class,
-        Does.EncoderPage::class, Does.BuskPage::class, Does.Blind::class,
+        Does.EncoderPage::class, Does.BuskPage::class, Does.Blind::class, Does.ArmInclude::class,
     )
 
     @Test

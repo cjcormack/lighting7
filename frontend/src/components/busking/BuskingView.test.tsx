@@ -87,6 +87,7 @@ import {
 } from '@/lib/buskPageFollow'
 import { toast } from 'sonner'
 import { getBuskFocus, getBuskSheet, resetBuskWindowStores, setBuskFocus, setBuskSheet } from '@/lib/buskWindow'
+import { DOUBLE_PRESS_MS, resetBuskInclude } from '@/lib/buskInclude'
 
 const emptyPage: BuskPage = { id: 4, uuid: 'p4', name: 'Ballads', sortOrder: 0, rows: [] }
 const second: BuskPage = { id: 5, uuid: 'p5', name: 'Dance', sortOrder: 1, rows: [] }
@@ -164,6 +165,9 @@ let pressAnswer: BuskPressResponse = {
   released: 0,
 }
 
+/** The press route's status; a 400 answers a refusal. */
+let pressStatus = 200
+
 /**
  * Every value the router's `?page=` takes, in order — not just the settled one. The mirror effect's
  * bug was a *transient* wrong write that corrects itself on the next tick, which a `waitFor` can
@@ -202,6 +206,12 @@ function draw(pages: BuskPage[], path = '/projects/1/busk') {
     const written = request.method === 'PUT' && request.url.includes('/layout')
     const pressed = request.method === 'POST' && request.url.includes('/busk/pads/')
     const applied = request.method === 'POST' && request.url.endsWith('/apply')
+    if (pressed && pressStatus !== 200) {
+      return new Response(JSON.stringify({ error: 'Refused', code: 'INCLUDE_NEEDS_CUE' }), {
+        status: pressStatus,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
     return new Response(
       JSON.stringify(
         created ? emptyPage : written ? generated : pressed ? pressAnswer : applied ? { written: 1, skipped: [] } : body,
@@ -266,8 +276,10 @@ describe('the busk view', () => {
     resetDeskFollowStores()
     resetBuskPageFollowStores()
     resetBuskWindowStores()
+    resetBuskInclude()
     shapeSeen.length = 0
     pressAnswer = { kind: 'PALETTE', action: 'applied', fxCount: 0, released: 0 }
+    pressStatus = 200
     buskPageWs.reset()
     buskPadHoldsWs.last = []
     buskPadHoldsWs.callback = null
@@ -800,6 +812,17 @@ describe('the busk view', () => {
       await waitFor(() => expect(screen.getByTitle('Warm Amber').getAttribute('aria-pressed')).toBe('true'))
     })
 
+    it('offers Include all while a pad holds, and posts it', async () => {
+      const { calls } = draw([padPage])
+      expect(await screen.findByRole('button', { name: 'Include all pads' })).toBeDisabled()
+      act(() => buskPadHoldsWs.fire(heldOnPar))
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Include all pads' })).toBeEnabled())
+      fireEvent.click(screen.getByRole('button', { name: 'Include all pads' }))
+      await waitFor(() =>
+        expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/busk/pads/include-all'))).toBe(true),
+      )
+    })
+
     it('offers Release all while a pad holds, and posts it', async () => {
       const { calls } = draw([padPage])
       const button = await screen.findByRole('button', { name: 'Release all pads' })
@@ -839,6 +862,54 @@ describe('the busk view', () => {
         targets: [{ type: 'fixture', key: 'par-1' }],
         families: ['COLOUR'],
       })
+    })
+
+    it('sends include once after one press of the Include key, then disarms', async () => {
+      selectionWs.last = { targets: [{ type: 'fixture', key: 'par-1' }], families: null, source: null }
+      const { calls } = draw([padPage])
+      const key = await screen.findByRole('button', { name: 'Include' })
+      fireEvent.click(key)
+      expect(key.getAttribute('aria-pressed')).toBe('true')
+      expect(await press(calls)).toEqual({ targets: [{ type: 'fixture', key: 'par-1' }], include: true })
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Include' }).getAttribute('aria-pressed')).toBe('false'))
+    })
+
+    it('keeps a one-shot Include armed when the desk refuses the press', async () => {
+      pressStatus = 400
+      selectionWs.last = { targets: [{ type: 'fixture', key: 'par-1' }], families: null, source: null }
+      const { calls } = draw([padPage])
+      const key = await screen.findByRole('button', { name: 'Include' })
+      fireEvent.click(key)
+      expect(await press(calls)).toEqual({ targets: [{ type: 'fixture', key: 'par-1' }], include: true })
+      // Let the refusal settle before reading the key.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+      expect(screen.getByRole('button', { name: 'Include' }).getAttribute('aria-pressed')).toBe('true')
+    })
+
+    it('toasts an Include press’s warnings', async () => {
+      const warn = vi.spyOn(toast, 'warning').mockImplementation(() => '' as never)
+      pressAnswer = { kind: 'CUE', action: 'included', fxCount: 0, released: 0, include: true, warnings: ['Timed FX skipped'] }
+      selectionWs.last = { targets: [{ type: 'fixture', key: 'par-1' }], families: null, source: null }
+      const { calls } = draw([padPage])
+      fireEvent.click(await screen.findByRole('button', { name: 'Include' }))
+      await press(calls)
+      await waitFor(() => expect(warn).toHaveBeenCalledWith('Timed FX skipped'))
+    })
+
+    it('stays latched after a double press of the Include key', async () => {
+      const now = vi.spyOn(Date, 'now').mockReturnValue(10_000)
+      selectionWs.last = { targets: [{ type: 'fixture', key: 'par-1' }], families: null, source: null }
+      const { calls } = draw([padPage])
+      const key = await screen.findByRole('button', { name: 'Include' })
+      fireEvent.click(key)
+      now.mockReturnValue(10_000 + DOUBLE_PRESS_MS)
+      fireEvent.click(key)
+      expect(await press(calls)).toEqual({ targets: [{ type: 'fixture', key: 'par-1' }], include: true })
+      expect(screen.getByRole('button', { name: 'Include' }).getAttribute('aria-pressed')).toBe('true')
+      fireEvent.click(screen.getByRole('button', { name: 'Include' }))
+      expect(screen.getByRole('button', { name: 'Include' }).getAttribute('aria-pressed')).toBe('false')
     })
 
     it('sends no families for an unmasked selection', async () => {

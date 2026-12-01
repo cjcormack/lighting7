@@ -396,8 +396,23 @@ sealed interface Does {
 
         override fun act(on: Subject, op: Op, ctx: SurfaceContext): Acted {
             val pad = on.recordUuid(RecordKind.PAD) ?: return wrongSubject(on)
-            return if (op == Op.On || op == Op.Toggle) answered(ctx.actions.pressPad(pad)) else wrongKind(op)
+            return if (op == Op.On || op == Op.Toggle) answered(ctx.actions.pressPad(pad, ctx.origin.displayKey)) else wrongKind(op)
         }
+    }
+
+    /**
+     * The Include key (hall-notes D9), the device's own: one press arms it for the next pad pressed on
+     * this device, a double press latches it, and a press while armed or latched disarms. Lit while armed.
+     */
+    @Serializable
+    @SerialName("armInclude")
+    data object ArmInclude : Does {
+        override val spec get() = Spec(WritesTo.DESK, NONE, BUTTON, defaultHow = How.ON)
+        override fun led(binding: Binding, site: FeedbackSite): Led =
+            Led.Light(setOf(Signal.INCLUDE_ARM)) { includeArmed(site.displayKey) }
+
+        override fun act(on: Subject, op: Op, ctx: SurfaceContext): Acted =
+            if (op == Op.On || op == Op.Toggle) answered(ctx.actions.armInclude(ctx.origin.displayKey)) else wrongKind(op)
     }
 
     /** Put a busk pad's record into the desk's hand. */
@@ -818,7 +833,7 @@ val Does.named: Named?
         is Does.Flash -> Named.Attribute(attribute)
         is Does.EncoderPage -> Named.Attribute(attribute, axis)
         is Does.Fire -> Named.Trigger(trigger)
-        Does.Select, Does.Locate, is Does.Fan, Does.FxSpeed, is Does.Palette, Does.Look, Does.Cue, Does.Pad,
+        Does.Select, Does.Locate, is Does.Fan, Does.FxSpeed, is Does.Palette, Does.Look, Does.Cue, Does.Pad, Does.ArmInclude,
         Does.PickUp, Does.Place, Does.Drop, Does.Go, Does.Back, Does.Pause, Does.Stop, Does.GoTo,
         Does.Standby, Does.FxAmount, Does.Blackout, is Does.GrandMaster, is Does.Tempo, Does.Tap,
         is Does.TempoScale, is Does.Layer, is Does.Undo, is Does.BuskPage, is Does.WindowFocus,

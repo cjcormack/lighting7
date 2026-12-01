@@ -16,6 +16,7 @@ import {
   useSaveBuskLayoutMutation,
   usePressBuskPadMutation,
   useReleaseAllBuskPadsMutation,
+  useIncludeAllBuskPadsMutation,
   useCacheBuskPage,
   useBuskShowingPageQuery,
   setShowingBuskPage,
@@ -45,13 +46,14 @@ import {
 } from '@/lib/buskWindow'
 import { useEditorForm } from '@/components/editor/EditorSurface'
 import { Button } from '@/components/ui/button'
-import { CircleOff, PanelBottomOpen } from 'lucide-react'
+import { CircleOff, ListPlus, PanelBottomOpen, SquarePlus } from 'lucide-react'
 import { toast } from 'sonner'
 import { libraryStarterLayout, recordsOnPage } from '@/lib/buskLayout'
 import { recordsOnRig } from '@/lib/buskRig'
 import { buskAddBody } from '@/lib/buskAdd'
 import { followIsForced, relinkToDesk, useDeskFollow } from '@/lib/deskFollow'
 import { windowName } from '@/lib/windowIdentity'
+import { includeArmed, pressIncludeKey, spendIncludeArm, useBuskInclude } from '@/lib/buskInclude'
 import type { BuskPad } from '@/api/buskApi'
 import { lookPresence, paletteLayerPresence } from './lookPresence'
 import { COMPACT_FOCUS_WORD_CLASS, EDIT_WORD_CLASS, FOCUS_WORD_CLASS, RigBand, VERB_WORD_CLASS } from './RigBand'
@@ -203,6 +205,8 @@ export function BuskingView({ projectId, show }: { projectId: number; show: Show
   const [saveLayout, { isLoading: generating }] = useSaveBuskLayoutMutation()
   const [pressPad] = usePressBuskPadMutation()
   const [releaseAllPads] = useReleaseAllBuskPadsMutation()
+  const [includeAllPads] = useIncludeAllBuskPadsMutation()
+  const includeMode = useBuskInclude()
   const [addPad] = useAddBuskPadMutation()
   const placeFromHand = useHandPlace()
   // *Apply as values* from a pad (apply-model plan D8) is the one press, over the busk pair.
@@ -412,15 +416,19 @@ export function BuskingView({ projectId, show }: { projectId: number; show: Show
         // and only the desk knows which arm this is. A refusal (`PALETTE_OUTSIDE_MASK`) arrives as
         // a 400 whose message names both families, and `errorToastMiddleware` toasts it as it
         // toasts every rejected mutation. A Look pad's press ignores the pair: a Look lands whole.
+        const include = includeArmed()
         void pressPad({
           projectId,
           padId: pad.id,
           targets: selectedLayerTargets,
           families: families ?? undefined,
+          ...(include ? { include } : {}),
         })
           .unwrap()
           .then((answer) => {
+            if (include) spendIncludeArm()
             if (answer.action === 'applied' && pad.palette != null) reportLeftOut(pad.palette.name, answer)
+            for (const warning of answer.warnings ?? []) toast.warning(warning)
           })
           .catch(ignoreReportedError)
       },
@@ -594,6 +602,43 @@ export function BuskingView({ projectId, show }: { projectId: number; show: Show
     </Button>
   )
 
+  // The Include key (lighting7 hall-notes D9): one press arms it for the next pad, a double press
+  // latches it. *Include all pads* loads every held palette and Look pad and lets the holds go.
+  const includeKey = (
+    <Button
+      size="sm"
+      variant={includeMode === 'off' ? 'outline' : 'default'}
+      className="h-7 gap-1.5 px-2 text-xs"
+      aria-label="Include"
+      aria-pressed={includeMode !== 'off'}
+      title={
+        includeMode === 'latched'
+          ? 'Include is latched: every pad goes into the programmer. Press to let go.'
+          : includeMode === 'armed'
+            ? 'Include is armed: the next pad goes into the programmer. Press again quickly to latch.'
+            : 'Include: the next pad goes into the programmer rather than being held. Double press to latch.'
+      }
+      onClick={() => void pressIncludeKey()}
+    >
+      <SquarePlus className="size-3.5" />
+      <span className={COMPACT_FOCUS_WORD_CLASS}>{includeMode === 'latched' ? 'Include ⋯' : 'Include'}</span>
+    </Button>
+  )
+  const includeAll = (
+    <Button
+      size="sm"
+      variant="outline"
+      className="h-7 gap-1.5 px-2 text-xs"
+      disabled={(padHolds?.length ?? 0) === 0}
+      aria-label="Include all pads"
+      title="Include all pads: every held palette and Look pad into the programmer, and the holds let go."
+      onClick={() => void includeAllPads({ projectId }).unwrap().catch(ignoreReportedError)}
+    >
+      <ListPlus className="size-3.5" />
+      <span className={COMPACT_FOCUS_WORD_CLASS}>Include all</span>
+    </Button>
+  )
+
   const pageStrip = (folded: boolean) => (
     <BuskPageStrip
       pages={pages ?? []}
@@ -646,6 +691,8 @@ export function BuskingView({ projectId, show }: { projectId: number; show: Show
           {/* Where this *is* the body's top row — the merged row, and the desk board's pad row in
               Pads — the Focus control and the edit toggle are here; Split and Rig put them on
               the band. */}
+          {!editing && includeKey}
+          {!editing && includeAll}
           {!editing && releaseAll}
           {(merged || (padRow && !folded)) && bandControls}
         </>
