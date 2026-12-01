@@ -1442,6 +1442,13 @@ unwind instead of pumping frames into a dead socket. Anything else — a seriali
 `OutMessage` — stays loud and fails the session scope, so a broken message type can't silently
 stale the UI.
 
+The handler itself never ends by throwing that cancellation. A 4401 sent by a subscriber makes Ktor
+cancel the outgoing channel, so a send the handler is making at that moment (a warm-up frame, a
+reply) fails. A handler that throws has Ktor drop the connection, sometimes before the close frame
+is written, and the client then reads 1006 rather than 4401. So `webSocket("/api")` returns instead
+while its own coroutine is still active and `closeReason` is complete (Ktor completes it before it
+cancels the channel), and Ktor finishes the close.
+
 ## Real-time channel updates
 
 When DMX values change anywhere in the system:
