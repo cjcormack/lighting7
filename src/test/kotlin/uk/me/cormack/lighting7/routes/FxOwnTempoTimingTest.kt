@@ -181,12 +181,19 @@ class FxOwnTempoTimingTest : RouteIntegrationTest() {
         val id = client.add(AddFxRequest(fxType = "Wave", fixtureKey = "hex-1", attribute = "dimmer", ownBpm = 100.0))
             .body<AddFxResponse>().fxId
         val instance = effect(id)
-        instance.accumulatedScaledMs = 1234.5
+        val written = 1_000_000.0
+        instance.accumulatedScaledMs = written
+        // Until a pass has advanced it, a pass that read the old value can still store over it.
+        while (instance.accumulatedScaledMs <= written) {
+            if (instance.accumulatedScaledMs < written) instance.accumulatedScaledMs = written
+            Thread.sleep(1)
+        }
 
         val moved = client.update(id, UpdateFxRequest(ownBpm = 132.0)).body<FxDto>()
         assertEquals(132.0, moved.ownBpm)
         assertSame(instance, effect(id), "a new tempo is written in place, not a swap")
-        assertEquals(1234.5, effect(id).accumulatedScaledMs, "the accumulator, and so the phase, is kept")
+        val kept = effect(id).accumulatedScaledMs
+        assertTrue(kept >= written && kept < written * 1.1, "the accumulator, and so the phase, is kept: $kept")
         assertEquals(132.0 / 60.0, effect(id).ownTempoScale)
     }
 
