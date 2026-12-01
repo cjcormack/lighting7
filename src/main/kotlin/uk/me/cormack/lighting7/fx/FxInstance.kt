@@ -217,6 +217,23 @@ data class ProgrammerFxOrigin(
 }
 
 /**
+ * A live cue's instance as Include found it before adopting it (hall-notes D15): which cue, under
+ * which hold's stack and priority, as which of its effects ([key]), and with what settings — what
+ * [CueHolds.handBackAdopted] puts back. [key] is also what the cue's next arrival skips while the
+ * programmer holds it. [priority] follows the cue's hold while adopted, so the instance is weighed
+ * as its cue would weigh it (`weighingStackOf`, `FxEngine.underReplacing`); [settings] and [key]
+ * follow a Record or Update that writes the child.
+ */
+internal data class AdoptedCueFx(
+    val cueId: Int,
+    val cueStackId: Int?,
+    val priority: Int,
+    val source: LayerSource?,
+    val key: CueFxKey,
+    val settings: FxSettingsSnapshot,
+)
+
+/**
  * Which of a Look's stored effects an Include-spawned programmer-band instance realises, so Update
  * can write the operator's edits back onto that effect (`updateIncludedLook`) rather than beside it.
  * [lookFxId] is the `DaoLookFxEntity` row.
@@ -733,6 +750,20 @@ class FxInstance internal constructor(
      * from stops. Cleared for free by `removeProgrammerBandFx()`.
      */
     var programmerOrigin: ProgrammerFxOrigin? = null
+
+    /**
+     * [programmerOrigin]'s settings as Include or the write that stamped it left them: what the FX
+     * list's `editedSinceInclude` compares against for a cue's effect, as [IncludedLookFx.baseline]
+     * is for a Look's.
+     */
+    var originBaseline: LookFxSettings? = null
+
+    /**
+     * Set while the programmer holds a live cue's own instance that Include adopted (hall-notes D15):
+     * the cue it was taken from, as it was, so Clear can hand it back in phase and the cue does not
+     * start a second copy meanwhile.
+     */
+    @Volatile internal var adoptedFrom: AdoptedCueFx? = null
 
     /**
      * [programmerOrigin]'s counterpart for a Look: set when Include spawned this instance into the

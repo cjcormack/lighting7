@@ -439,7 +439,12 @@ export interface ActiveFx {
    * from a desk before Include ran a Look's effects, and on every other effect.
    */
   includedLookId?: number | null
-  /** An included Look effect changed since Include: what Update would write back. */
+  /**
+   * The cue child this programmer FX is — the one Include ran or took it over from, or a Record or
+   * Update wrote it as (hall-notes D16): the card's *from Q12*. Absent otherwise.
+   */
+  programmerOrigin?: { cueId: number; childUuid?: string | null } | null
+  /** An included Look effect, or one standing for a cue child, changed since: what Update would write back. */
   editedSinceInclude?: boolean
   /**
    * Where a programmer value written after this programmer FX holds it back (hall-notes D5): each

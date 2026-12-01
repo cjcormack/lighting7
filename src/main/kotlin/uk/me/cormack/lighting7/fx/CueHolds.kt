@@ -668,8 +668,11 @@ class CueHolds internal constructor(
         // Every instance the cue runs, in cook order — layer order, then the ad-hoc ones — which is
         // its composition order for same-priority effects (sweep item C7).
         val ordered = mutableListOf<FxInstance>()
+        // Its effects the programmer adopted on Include (hall-notes D15): the programmer's until it lets them go.
+        val adoptedByProgrammer = fxEngine.adoptedKeysOf(cueId)
         Tracing.span("cue.spawn") { span ->
             fun arrive(fresh: FxInstance, layer: CookLayer?) {
+                if (fresh.cueFxKey() in adoptedByProgrammer) return
                 val own = keptPool.firstOrNull { it.continues(fresh) }
                 if (own != null) {
                     keptPool.remove(own)
@@ -912,6 +915,42 @@ class CueHolds internal constructor(
             fxEngine.addFxBatch(adoptions.map { a -> a.fresh.also { it.priority = priority } })
         }
     }
+
+    /**
+     * Give each of [instances] the programmer adopted from a cue (hall-notes D15) back to that cue
+     * where something still holds it, phase kept: its settings edited back to the cue's, then its
+     * cue's tags at the cue's hold now. One whose cue nothing holds, or whose cue already runs that
+     * effect again, is left to the caller, which stops it. Answers the instances handed back.
+     */
+    internal fun handBackAdopted(state: State, instances: Collection<FxInstance>): List<FxInstance> {
+        val master1 = fxEngine.speedMasters.master1Uuid()
+        val taken = HashSet<Pair<Int, CueFxKey>>()
+        val returning = instances.mapNotNull { instance ->
+            val from = instance.adoptedFrom ?: return@mapNotNull null
+            if (instance.leaving || !isHeld(from.cueId)) return@mapNotNull null
+            val runsIt = fxEngine.cueFx(from.cueId).any { it !== instance && it.cueFxKey() == from.key }
+            if (runsIt || !taken.add(from.cueId to from.key)) return@mapNotNull null
+            val current = fxEngine.getFx(instance.id) ?: return@mapNotNull null
+            val now = current.settingsSnapshot(master1)
+            val restored = if (now.settings == from.settings.settings) current else aligner.align(state, current.id, now, from.settings)
+            if (restored == null) {
+                logger.warn("effect {} went back to cue {} with the programmer's settings: the edit back was refused", current.id, from.cueId)
+                markEdited(from.cueId)
+            }
+            (restored ?: current) to from.copy(
+                cueStackId = from.cueStackId?.takeIf { stackId -> holdsOf(from.cueId).any { it is CueHold.Stack && it.stackId == stackId } }
+                    ?: stackOf(from.cueId)
+                    ?: holdsOf(from.cueId).firstNotNullOfOrNull { (it as? CueHold.Stack)?.stackId },
+                priority = priorityOf(from.cueId) ?: from.priority,
+            )
+        }
+        fxEngine.returnAdoptedToCue(returning)
+        return returning.map { it.first }
+    }
+
+    /** [handBackAdopted] for every instance the programmer holds by adoption — the programmer's Clear. */
+    internal fun handBackAllAdopted(state: State): List<FxInstance> =
+        handBackAdopted(state, fxEngine.getActiveFx().filter { it.adoptedFrom != null })
 
     /**
      * The cue's contribution, down: its triggers and timed effects stopped, its effects removed — by

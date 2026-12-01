@@ -10,11 +10,12 @@ let stacks: unknown[] = []
 let looks: unknown[] = []
 /** The project's cue list, loose cues included — what tells a loose cue from a deleted one. */
 let projectCues: { id: number }[] | undefined = []
+let activeFx: unknown[] = []
 
 vi.mock('@/store/programmer', () => ({
   useProgrammerSummaryQuery: () => ({ data: summary }),
 }))
-vi.mock('@/store/fixtureFx', () => ({ useActiveFxQuery: () => ({ data: [] }) }))
+vi.mock('@/store/fixtureFx', () => ({ useActiveFxQuery: () => ({ data: activeFx }) }))
 vi.mock('@/store/cueStacks', () => ({ useProjectCueStackListQuery: () => ({ data: stacks }) }))
 vi.mock('@/store/cues', () => ({
   useProjectCueListQuery: (_projectId: number, options?: { skip?: boolean }) => ({
@@ -67,6 +68,7 @@ afterEach(() => {
   stacks = []
   looks = []
   projectCues = []
+  activeFx = []
 })
 
 describe('ProgrammerSourceStrip', () => {
@@ -223,6 +225,19 @@ describe('ProgrammerSourceStrip', () => {
     expect(screen.getByText('Warm Wash')).toBeTruthy()
     expect(screen.getByText('Act 1 · cue 1 of 2')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Update Q4' })).not.toBeDisabled()
+  })
+
+  it('counts an edited FX the cue was included with as a change (hall-notes D16)', () => {
+    summary = { ...summary, entryCount: 9, lastIncluded: CUE }
+    dirty = 1
+    stacks = [STACK]
+    activeFx = [
+      { id: 1, programmerOwned: true, programmerOrigin: { cueId: 5 }, editedSinceInclude: true },
+      { id: 2, programmerOwned: true, programmerOrigin: { cueId: 5 }, editedSinceInclude: false },
+      { id: 3, programmerOwned: true, programmerOrigin: { cueId: 6 }, editedSinceInclude: true },
+    ]
+    draw()
+    expect(screen.getByTitle('2 changes not written back')).toBeTruthy()
   })
 
   it('carries every sentence a narrow width hides on a title or an aria-label', () => {

@@ -180,8 +180,8 @@ title*. Never merge a later session's PR before an earlier one.
 | 4 | The FX view on a phone | merged | `claude/exciting-franklin-v5qppa` | [#490](https://github.com/cjcormack/lighting7/pull/490) | `0f4b64b` |
 | 5 | Values and FX by latest | merged | `claude/epic-keller-ch6t6k` | [#492](https://github.com/cjcormack/lighting7/pull/492) | `d99badf` |
 | 6 | Pads as playback | merged | `claude/ecstatic-keller-gp7qym` | [#496](https://github.com/cjcormack/lighting7/pull/496) | `f5c4359` |
-| 7 | Include from a pad | in review | `claude/bold-davinci-ok4pz1` | | |
-| 8 | Loading a cue gives one shape | planned | | | |
+| 7 | Include from a pad | merged | `claude/bold-davinci-ok4pz1` | [#498](https://github.com/cjcormack/lighting7/pull/498) | `3b03bf0` |
+| 8 | Loading a cue gives one shape | in review | `claude/wonderful-einstein-nbqjkj` | | |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
@@ -402,6 +402,34 @@ Sessions 1 to 4 are independent of each other and of the rest. Session 6 needs 5
 - **Docs:** `docs/lighting-composition-model.md` on Include; `docs/fx-engineering.md`;
   `frontend/docs/ui-programmer.md`; a manual-validation row.
 - **Checks:** the full `./gradlew test`; `npm run check:quick`.
+- **Corrections (session 8).** A live cue's layer FX are adopted in `ProgrammerLayerStack.syncFx`, not
+  in `installFromCue`: a layer standing for a cue layer (`sourceCueLayerId`) takes the live instance
+  with that `cueLayerId`, stored effect uuid and target through the existing
+  `adoptIntoProgrammerLayer`, so a same-project reload's reinstate takes over the instance the cue's
+  re-GO started rather than doubling it. What an adoption keeps for the hand-back is
+  `FxInstance.adoptedFrom` (the cue, its stack, priority, source, the child's `CueFxKey` and its
+  settings); `cueId` and `cueStackId` go null and the cue's `bringOn` skips that key while the
+  programmer holds it. For P2 an adopted instance is weighed as under its cue: `adoptedFrom.priority`
+  follows the cue's restamps, and the stack FX amount and a replacing stack read it. Include pairs a
+  live ad-hoc instance with its child by the row's uuid first (`spawnIncludedFx` is now
+  `planIncludedFx`, which only decides), and adopts it before writing the cue's values, over every
+  programmer value until `FxEngine.dateAdopted` dates it after them, so no pass in between paints a
+  value over its own effect. Clear hands back as §3 says, with the
+  operator's edits aligned back to the cue's settings as last written (a Record or Update into the
+  cue moves `adoptedFrom`'s settings), tagged with the stack and priority of the cue's hold now, as
+  `CueHolds.giveBack` does a GO's; a programmer layer that drops an adopted FX (the layer removed or
+  disabled) and a Release of its heads hand it back too, which the plan did not name. One whose cue
+  already runs that key again (an undo of the Clear restores a programmer copy beside the
+  handed-back one) is stopped instead. An adopted FX the operator stops from its card or splits per
+  head, or one an undo of the Include takes away, is gone until the cue's next GO. The FX DTO's
+  `programmerOrigin` is
+  `{cueId, childUuid}`, the client naming the cue from its stack list (`useCueLabel`), and
+  `editedSinceInclude` covers a cue child against `FxInstance.originBaseline`: the stored child's
+  settings at Include, moved by a Record or Update that writes it. An adopted ad-hoc instance whose
+  child was edited since the GO keeps running as it was (the stage does not move) and its card reads
+  as edited, so an Update then writes what it runs over the child. Adopted FX count in the Include
+  answer's `fxSpawned`; `fxAlreadyRunning` now counts only a child the programmer already runs by
+  its origin.
 
 ## 6. Migration
 

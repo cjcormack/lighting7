@@ -200,6 +200,8 @@ function CardView({
   const name = entry?.name ?? effect.fxType
   const local = kind === 'local'
   const cueName = effect.cueId != null ? (cueLabel(effect.cueId) ?? 'its cue') : null
+  // An FX Include brought from a cue, or Record or Update wrote as one (hall-notes D16).
+  const originName = effect.programmerOrigin != null ? (cueLabel(effect.programmerOrigin.cueId) ?? 'its cue') : null
   // Named where the lane's family has several, in words — *UV*, *Zoom*.
   const attribute =
     LANE_ATTRIBUTE[family] !== effect.attribute ? (paletteAttributeFor(effect.attribute)?.label ?? effect.attribute) : null
@@ -301,6 +303,11 @@ function CardView({
           <span className="text-[10.5px] text-muted-foreground">{layerName(effect.programmerLayerId) ?? effect.sourceName ?? 'A layer'} · pressed</span>
         )}
         {kind === 'cue' && <span className="text-[10.5px] text-muted-foreground underline decoration-dotted">on {cueName}</span>}
+        {local && originName != null && (
+          <span data-fx-origin className="text-[10.5px] text-muted-foreground">
+            from {originName}
+          </span>
+        )}
         {(heldByBlind || reasons.length > 0) && (
           <span className="flex flex-wrap items-center gap-1">
             {heldByBlind && <HeldBlindMark />}

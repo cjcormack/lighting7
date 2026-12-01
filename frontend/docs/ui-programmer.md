@@ -1527,7 +1527,12 @@ popover and row C's Fan — and `AppliedTables.test.tsx` pins what the tables ca
   ***held back · N*** in its name cell from the desk's `heldBackHeads` (`fx/LaterValueMark.tsx`),
   never worked out here, with ***Bring to front*** (`programmer.fxToFront`) in the row menu and on
   the bar, and the footer counts them. The FX editor's card says the same as a line,
-  *held back on 3 heads by a later value*, with the verb beside it.
+  *held back on 3 heads by a later value*, with the verb beside it. An FX that stands for a cue
+  child (`programmerOrigin`: Include brought it in, or took the live cue's running one over, or a
+  Record or Update wrote it as one; hall-notes D16) reads ***from Q12*** in the *Home* column, and
+  ***from Q12*** under its name on its Local card; a live cue and one not live load as the same
+  cards. The source strip counts such an FX changed since (`editedSinceInclude`) as a change to write
+  back to the included cue, as it does a Look's.
   **Its selection is published** for the Values grid's rings (below).
 - **Stack** (`applied/StackTable.tsx`, D5): *Your values* pinned on top — its value count, its Local
   FX, *Make layer* in its Note — then every layer top first (`stackLayers`), Looks and palettes

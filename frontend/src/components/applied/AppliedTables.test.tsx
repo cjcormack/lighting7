@@ -136,6 +136,10 @@ vi.mock('@/store/speedMasters', () => ({
     }),
 }))
 vi.mock('@/store/projects', () => ({ useProjectQuery: () => ({ data: { id: 1, name: 'Sleeping Beauty' } }) }))
+vi.mock('@/components/fixtureSheet/fxLabels', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/fixtureSheet/fxLabels')>()),
+  useCueLabel: () => (id: number) => (id === 12 ? 'Q12' : undefined),
+}))
 vi.mock('@/store/hand', () => ({ handPickUp: (...a: unknown[]) => mocks.pickUp(...a) }))
 vi.mock('@/hooks/useProgrammerBlind', () => ({ useProgrammerBlind: () => mocks.blind }))
 vi.mock('@/hooks/useFixtureLookup', () => ({ useFixtureLookup: () => ({ fixtures: [] }) }))
@@ -381,6 +385,12 @@ describe('the FX table', () => {
     openMenu(within(rowOf('fx:2')).getByRole('button', { name: 'Actions for Circle' }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Bring to front' }))
     expect(mocks.toFront.mock.calls).toEqual([[2]])
+  })
+
+  it('names the cue an included FX came from as its home (hall-notes D16)', () => {
+    mocks.effects[1] = { ...mocks.effects[1], programmerOwned: true, programmerLayerId: null, cueId: null, programmerOrigin: { cueId: 12 } }
+    drawRoute('?table=fx')
+    expect(rowOf('fx:2')).toHaveTextContent('from Q12')
   })
 
   it('stops a group’s effect by its group, and a head’s by its head', () => {

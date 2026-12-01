@@ -165,7 +165,7 @@ class ProgrammerIncludeRouteTest : RouteIntegrationTest() {
     }
 
     @Test
-    fun `including a live cue reports its running FX rather than duplicating them`() = testApplication {
+    fun `including a live cue takes its running FX over rather than duplicating them`() = testApplication {
         mountTestApp(state)
         val client = jsonClient()
         seedHex("hex-1", 1)
@@ -179,15 +179,18 @@ class ProgrammerIncludeRouteTest : RouteIntegrationTest() {
             ),
         )
         client.post("/api/rest/projects/$projectId/cues/$cueId/apply")
-        assertEquals(1, state.show.fxEngine.getActiveFx().size)
+        val running = state.show.fxEngine.getActiveFx().single()
 
         val response: ProgrammerIncludeResponse = client.include(cueId).body()
 
         // There is no FX-vs-FX suppression, so a band duplicate would compose on top and
-        // visibly double the effect under any non-OVERRIDE blend.
-        assertEquals(0, response.fxSpawned)
-        assertEquals(1, response.fxAlreadyRunning)
-        assertEquals(1, state.show.fxEngine.getActiveFx().size)
+        // visibly double the effect under any non-OVERRIDE blend (hall-notes D15).
+        assertEquals(1, response.fxSpawned)
+        assertEquals(0, response.fxAlreadyRunning)
+        val adopted = state.show.fxEngine.getActiveFx().single()
+        assertTrue(adopted === running)
+        assertTrue(FxEngine.isProgrammerFxPriority(adopted.priority))
+        assertNull(adopted.cueId)
     }
 
     @Test

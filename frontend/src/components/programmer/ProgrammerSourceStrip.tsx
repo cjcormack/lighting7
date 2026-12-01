@@ -173,13 +173,16 @@ export function ProgrammerSourceStrip({
   // stays enabled for them while *in sync*.
   const lacking = summary?.heldOutsideSource ?? 0
   const lookId = target?.kind === 'LOOK' ? target.lookId : null
-  // An included Look's effects that have been changed since Include — Update writes those back too,
-  // so an effect edit alone must un-grey it. The desk says which (`editedSinceInclude`) against the
-  // settings it spawned each with; `null` stays `null`, as `withSceneryChanges` keeps it.
+  const cueId = target?.kind === 'CUE' ? target.cueId : null
+  // An included Look's or cue's effects that have been changed since Include — Update writes those
+  // back too, so an effect edit alone must un-grey it. The desk says which (`editedSinceInclude`)
+  // against the settings each came in with; `null` stays `null`, as `withSceneryChanges` keeps it.
   const fxDirty =
-    lookId == null
-      ? 0
-      : (activeFx?.filter((e) => e.includedLookId === lookId && e.editedSinceInclude).length ?? 0)
+    activeFx?.filter(
+      (e) =>
+        e.editedSinceInclude &&
+        ((lookId != null && e.includedLookId === lookId) || (cueId != null && e.programmerOrigin?.cueId === cueId)),
+    ).length ?? 0
   const dirty = valuesDirty == null ? null : valuesDirty + fxDirty
   // Only to label the Look's families; skipped entirely when a cue (or nothing) is included.
   const { data: looks } = useLookListQuery({ projectId }, { skip: lookId == null })
@@ -197,7 +200,6 @@ export function ProgrammerSourceStrip({
       : null
   // A cue in no stack the list holds is loose or deleted; only the project's cue list, which holds
   // loose cues too, can say which. Read only for that case.
-  const includedId = target?.kind === 'CUE' ? target.cueId : null
   const { data: projectCues } = useProjectCueListQuery(projectId, { skip: placed !== null })
   const cueLocation = useMemo(() => {
     // `undefined` while a list is still in flight: an absent list is not evidence the cue was
@@ -210,8 +212,8 @@ export function ProgrammerSourceStrip({
       }
     }
     if (placed === undefined || projectCues == null) return undefined
-    return projectCues.some((c) => c.id === includedId) ? {} : null
-  }, [placed, projectCues, includedId])
+    return projectCues.some((c) => c.id === cueId) ? {} : null
+  }, [placed, projectCues, cueId])
 
   const lookFamilies = useMemo(() => {
     if (lookId == null) return undefined

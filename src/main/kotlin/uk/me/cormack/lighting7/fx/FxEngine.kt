@@ -593,7 +593,8 @@ class FxEngine(
     /**
      * [weight] on [fixtureKey] once a replacing stack has had its say (busk-stack plan D8): times the
      * share the replacing stacks above [effect] on that key leave it, 0 under one fully in. One volatile
-     * read and an empty check while no stack replaces.
+     * read and an empty check while no stack replaces. An effect the programmer adopted from a live
+     * cue is held back as its cue would be ([AdoptedCueFx.priority]).
      */
     internal fun underReplacing(
         weight: Double,
@@ -603,7 +604,8 @@ class FxEngine(
     ): Double {
         val layer = layerResolver.current
         if (layer.replaced.isEmpty()) return weight
-        return weight * layerResolver.replacedWeight(layer, fixtureKey, attribute, effect.priority, effect.cueId)
+        val from = if (effect.cueId == null) effect.adoptedFrom else null
+        return weight * layerResolver.replacedWeight(layer, fixtureKey, attribute, from?.priority ?: effect.priority, from?.cueId ?: effect.cueId)
     }
 
     /**
@@ -670,6 +672,11 @@ class FxEngine(
             changed += staleFx.size
             rebuildSortedSnapshots()
             emitStateUpdate()
+        }
+        for (effect in activeFx.values) {
+            val from = effect.adoptedFrom ?: continue
+            val target = priorities[from.cueId] ?: continue
+            if (effect.cueId == null && from.priority != target) effect.adoptedFrom = from.copy(priority = target)
         }
 
         // Layer 4 — the assignment rows live in [cueLayer]; it rebuilds them by copy.
@@ -1267,6 +1274,7 @@ class FxEngine(
                 priority = effect.priority
                 latestSeq = effect.latestSeq
                 programmerOrigin = effect.programmerOrigin
+                originBaseline = effect.originBaseline
                 startedAtMs = effect.startedAtMs
                 timingSource = effect.timingSource
                 ownBpm = effect.ownBpm
@@ -1979,6 +1987,8 @@ class FxEngine(
         cueLayerId = config.cueLayerId
         programmerLayerFxKey = config.programmerLayerFxKey
         programmerOrigin = config.programmerOrigin
+        originBaseline = config.originBaseline
+        adoptedFrom = config.adoptedFrom
         includedLookFx = config.includedLookFx
         cueId = config.cueId
         cueStackId = config.cueStackId
@@ -2135,6 +2145,7 @@ class FxEngine(
         synchronized(localRankLock) {
             for ((effect, key, priority) in adoptions) {
                 if (activeFx[effect.id] !== effect || effect.leaving) continue
+                effect.takeFromCue()
                 effect.programmerLayerFxKey = key
                 effect.source = source
                 effect.includedLookFx = null
@@ -2151,6 +2162,88 @@ class FxEngine(
 
     /** One instance [adoptIntoProgrammerLayer] hands to a layer: the key it takes and its priority. */
     data class LayerFxAdoption(val instance: FxInstance, val key: ProgrammerLayerFxKey, val priority: Int)
+
+    /**
+     * Include's adoption of a live cue's ad-hoc effects (hall-notes D15): each running instance
+     * becomes a Local FX in place, keeping its id, phase and settings, with [ProgrammerFxOrigin]
+     * naming the child it is and the stored child's settings as its baseline. It is over every
+     * programmer value until [dateAdopted] dates it after the values Include writes next (D1), so
+     * no pass between the two holds it back. Taken in the cue's compose order, each to the top of
+     * its lanes. Answers those adopted; one that has stopped, is leaving or no longer belongs to a
+     * cue is not.
+     */
+    fun adoptCueFxAsLocal(adoptions: List<CueFxAdoption>): List<FxInstance> {
+        if (adoptions.isEmpty()) return emptyList()
+        beforeLocalFxMutation()
+        val adopted = ArrayList<FxInstance>()
+        synchronized(localRankLock) {
+            for ((effect, origin, baseline) in adoptions.sortedWith(compareBy({ it.instance.composeOrder }, { it.instance.id }))) {
+                if (activeFx[effect.id] !== effect || effect.leaving || effect.cueId == null) continue
+                effect.takeFromCue()
+                effect.programmerOrigin = origin
+                effect.originBaseline = baseline
+                effect.latestSeq = Long.MAX_VALUE
+                effect.priority = PROGRAMMER_FX_PRIORITY_BASE
+                effect.priority = localFxPriority(topLocalRankFor(effect))
+                adopted += effect
+            }
+        }
+        if (adopted.isNotEmpty()) {
+            rebuildSortedSnapshots()
+            emitStateUpdate()
+        }
+        return adopted
+    }
+
+    /** Date each of [adopted] now, in order: after the values Include wrote since [adoptCueFxAsLocal]. */
+    fun dateAdopted(adopted: List<FxInstance>) {
+        if (adopted.isEmpty()) return
+        for (effect in adopted) (activeFx[effect.id] ?: effect).latestSeq = programmerStore.nextSeq()
+        emitStateUpdate()
+    }
+
+    /** One live cue instance [adoptCueFxAsLocal] takes: the child it is, and that child's stored settings. */
+    data class CueFxAdoption(val instance: FxInstance, val origin: ProgrammerFxOrigin, val baseline: LookFxSettings)
+
+    /** Record where this cue instance came from and let go of the cue's tags, for an adoption. */
+    private fun FxInstance.takeFromCue() {
+        val cue = cueId ?: return
+        adoptedFrom = AdoptedCueFx(cue, cueStackId, priority, source, cueFxKey(), settingsSnapshot(speedMasters.master1Uuid()))
+        cueId = null
+        cueStackId = null
+        cueLayerId = null
+    }
+
+    /**
+     * Give adopted instances back to the cues they came from (`CueHolds.handBackAdopted`): each takes
+     * the tags and priority its [AdoptedCueFx] names, and sheds everything the programmer gave it.
+     */
+    internal fun returnAdoptedToCue(returning: List<Pair<FxInstance, AdoptedCueFx>>) {
+        if (returning.isEmpty()) return
+        touchLocal(returning.map { it.first })
+        synchronized(localRankLock) {
+            for ((effect, from) in returning) {
+                effect.cueId = from.cueId
+                effect.cueStackId = from.cueStackId
+                effect.priority = from.priority
+                effect.source = from.source
+                effect.cueLayerId = from.key.layerId
+                effect.programmerLayerFxKey = null
+                effect.programmerOrigin = null
+                effect.originBaseline = null
+                effect.includedLookFx = null
+                effect.adoptedFrom = null
+                effect.latestSeq = 0L
+                effect.heldBackHeads = emptyList()
+            }
+        }
+        rebuildSortedSnapshots()
+        emitStateUpdate()
+    }
+
+    /** The [CueFxKey]s of [cueId]'s instances the programmer holds by adoption: what its arrival leaves alone. */
+    internal fun adoptedKeysOf(cueId: Int): Set<CueFxKey> =
+        activeFx.values.mapNotNullTo(HashSet()) { effect -> effect.adoptedFrom?.takeIf { it.cueId == cueId && !effect.leaving }?.key }
 
     /** What [moveLocalFx] did. */
     sealed interface LocalMoveOutcome {

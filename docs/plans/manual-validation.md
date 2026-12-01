@@ -16,6 +16,7 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 | Item | What it proves | Origin |
 |---|---|---|
 | [`FU-MANUAL-FX-LATEST`](#fu-manual-fx-latest) | on the rig, one head through the page's four presses — Blue, Rainbow, Red, Rainbow brought to front — shows Blue, Rainbow, Red, Rainbow, the card saying *held back* in between | [Hall notes](hall-notes-plan.md) S5, 2026-11-30 |
+| [`FU-MANUAL-INCLUDE-LIVE`](#fu-manual-include-live) | including the live cue moves nothing on stage, its FX arrive as editable cards marked *from Q…*, and Clear gives them back to the cue without a restart | [Hall notes](hall-notes-plan.md) S8, 2026-12-01 |
 | [`FU-MANUAL-UVFLOOD-PROGRAM`](#fu-manual-uvflood-program) | an Equinox UV Power Flood with channel 3 at 0 stays under DMX (its master and rows answer) rather than running its auto program | [Hall notes](hall-notes-plan.md) S1, 2026-11-30 |
 | [`FU-MANUAL-UVFLOOD-ROWS`](#fu-manual-uvflood-rows) | each of the UV Power Flood's four rows dims smoothly over the whole of 0–255, rows 2–4 included, and the master alone lights the unit with the rows untouched | [Hall notes](hall-notes-plan.md) S1, 2026-11-30 |
 | [`FU-MANUAL-BEAMRING-SPEED`](#fu-manual-beamring-speed) | which end of the Show-Sound LEDBEAMRING's pan/tilt speed channel (ch 5) is fast, and whether any of its range is something else (tracking, blackout while moving), so the type can declare its speed band | [Moving-head FX](completed/moving-head-fx-plan.md) S8, 2026-11-29 |
@@ -1363,6 +1364,26 @@ this is the same on a real head, through the programmer's own doors, with the FX
    table marks it *held back · 1*.
 4. *Bring to front* on the card. The rainbow runs again and the mark goes.
 5. Start a Pulse (Within) on its dimmer, then set its dimmer: the Pulse goes on riding on the new level.
+
+10 minutes.
+
+---
+
+## `FU-MANUAL-INCLUDE-LIVE`
+
+**What it proves**: *loading the current cue into the programmer does not move the stage*, and its FX
+are the programmer's to edit (hall-notes D15, D16).
+
+**Why it is here**: `IncludeAdoptionRouteTest` compares frames with flat FX, whose output is the same at
+every phase; this is the same with FX that move, watched for a hitch.
+
+**Test**, with a cue live that holds a dimmer row and a moving FX (a Wave under Add, and a Rainbow
+under Replace on the same heads' colour):
+
+1. Include it. Nothing on stage jumps or restarts; the FX view shows the FX as Local cards reading
+   *from Q…*, not as read-only cue cards.
+2. Change one FX's speed. The stage follows, and the source strip counts a change.
+3. Clear. The FX go back to what the cue stores, without restarting, and the stage is the cue again.
 
 10 minutes.
 

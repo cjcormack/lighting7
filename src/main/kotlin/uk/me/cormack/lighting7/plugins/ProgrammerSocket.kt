@@ -1487,7 +1487,8 @@ object ProgrammerHandler {
         // first and that value ramps; the rest shrink over the fade (effects plan D13).
         val fadeMs = message.fadeMs ?: 0
         val store = state.show.programmerStore
-        val stopped = engine.releaseFx(stop, fadeMs) { key, attribute ->
+        val handedBack = handBackAdopted(state, stop)
+        val stopped = handedBack.size + engine.releaseFx(stop.filter { it.id !in handedBack }, fadeMs) { key, attribute ->
             store.slotsFor(key, attribute).any { it.owner != ProgrammerOwner.LAYERS }
         }
         val release = engine.programmer.releaseFixtures(heads, footprint, fadeMs)
@@ -1527,10 +1528,22 @@ object ProgrammerHandler {
             effect.isLocalFx && engine.fixtureKeysCoveredBy(effect).let { painted -> painted.isNotEmpty() && painted.all { it in headKeys } }
         }
         val store = state.show.programmerStore
-        return engine.releaseFx(stop, fadeMs) { key, attribute ->
+        val handedBack = handBackAdopted(state, stop)
+        return handedBack.size + engine.releaseFx(stop.filter { it.id !in handedBack }, fadeMs) { key, attribute ->
             store.slotsFor(key, attribute).any { it.owner != ProgrammerOwner.LAYERS }
         }
     }
+
+    /**
+     * Hand each of [effects] a still-held cue lent the programmer back to it, as Clear does
+     * (`CueHolds.handBackAdopted`), rather than stopping it. Answers the ids handed back.
+     */
+    private fun handBackAdopted(state: State, effects: List<FxInstance>): Set<Long> =
+        if (effects.none { it.adoptedFrom != null }) {
+            emptySet()
+        } else {
+            state.show.cueStackManager.holds.handBackAdopted(state, effects).mapTo(HashSet()) { it.id }
+        }
 
     /** The layer stack as the desk sees it, with the resolved applied state beside it. */
     fun layerState(state: State): ProgrammerLayerStateOutMessage {
