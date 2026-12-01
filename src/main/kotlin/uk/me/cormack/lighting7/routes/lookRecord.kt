@@ -485,7 +485,9 @@ internal fun performProgrammerRecordLook(
         return RecordLookCoreResult.Failure("None of the requested targets resolve to a fixture")
     }
 
-    val (entries, skips) = collectProgrammerEntries(state, source, mask, targets = scope)
+    val snapshot = ProgrammerSnapshot.of(state)
+    val baseline = if (retarget && !asLayer) recordedBaseline(state, snapshot) else null
+    val (entries, skips) = collectProgrammerEntries(state, source, mask, targets = scope, snapshot = snapshot)
     val collapsed = collapseRecordingToAssignments(entries, state.show.fixtures)
     val inRemit = lookRowInRemit(state.show.fixtures, mask, scope)
     val elementParents = elementParentsOf(state.show.fixtures, collapsed)
@@ -523,11 +525,11 @@ internal fun performProgrammerRecordLook(
     state.show.fixtures.lookListChanged()
 
     // As a Record into a cue does: what was just written is what Update writes back to.
-    if (retarget && !asLayer) {
+    if (baseline != null) {
         val recordedInto = IncludedTarget.look(outcome.lookId, outcome.lookUuid)
         refreshSourceKeys(state, recordedInto)
+        state.show.programmerStore.recordedValues = baseline
         state.show.programmerStore.lastIncludedTarget = recordedInto
-        stampRecordedValues(state)
         state.programmerScenery.rebaseline(
             project.id.value,
             written = scenery && mode != RecordMode.REMOVE && sceneryOutcome.warnings.isEmpty(),

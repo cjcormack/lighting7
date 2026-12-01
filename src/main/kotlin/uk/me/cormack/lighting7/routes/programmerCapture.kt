@@ -17,6 +17,7 @@ import uk.me.cormack.lighting7.fx.FxInstance
 import uk.me.cormack.lighting7.fx.CueAssignmentResolver
 import uk.me.cormack.lighting7.fx.PaletteReferences
 import uk.me.cormack.lighting7.fx.ProgrammerLayer
+import uk.me.cormack.lighting7.fx.ProgrammerStore
 import uk.me.cormack.lighting7.fx.ProgrammerValue
 import uk.me.cormack.lighting7.fx.AttributeFamily
 import uk.me.cormack.lighting7.fx.TargetCoverage
@@ -173,6 +174,44 @@ data class ProgrammerRecording(
 )
 
 /**
+ * The programmer as one read: its property entries, its sideband entries, and for each sideband
+ * entry the property covering it with that property's value on the wire. Two collections from one
+ * snapshot agree on every value, which is what lets a Record's recording and Update's baseline
+ * come from one moment.
+ */
+internal class ProgrammerSnapshot private constructor(
+    val entries: List<ProgrammerStore.EntryView>,
+    val channels: List<Channel>,
+) {
+    class Channel(
+        val entry: ProgrammerStore.ChannelEntryView,
+        val coveringKey: CueAssignmentResolver.Key?,
+        /**
+         * The sideband holds one channel; the property it backs may span several (a colour
+         * bundle, both position axes), so the value is read from the output rather than from
+         * the slot — the other channels' current values have to come from somewhere.
+         */
+        val outputValue: CueAssignmentResolver.AttributeValue?,
+    )
+
+    companion object {
+        fun of(state: State): ProgrammerSnapshot {
+            val store = state.show.programmerStore
+            val fixtures = state.show.fixtures
+            val channels = store.channelEntries().map { entry ->
+                val key = state.show.fxEngine.cascade.resolveChannelCoveringKey(entry.universe, entry.channel)
+                val fixture = key?.let { runCatching { fixtures.untypedGroupableFixture(it.targetKey) }.getOrNull() }
+                val value = fixture?.let {
+                    readOutputAttributeValue(state, it, canonicalAttributeName(key.attribute), entry.universe)
+                }
+                Channel(entry, key, value)
+            }
+            return ProgrammerSnapshot(store.entries(), channels)
+        }
+    }
+}
+
+/**
  * Read the programmer's property entries (and the sideband slots that lift to properties) as
  * fixture-level [RecordEntry] rows.
  *
@@ -195,8 +234,8 @@ internal fun collectProgrammerEntries(
      * [uk.me.cormack.lighting7.fx.TargetCoverage.covers] — so a cell is in scope under its parent.
      */
     targets: Set<String>? = null,
+    snapshot: ProgrammerSnapshot = ProgrammerSnapshot.of(state),
 ): Pair<List<RecordEntry>, List<RecordSkip>> {
-    val store = state.show.programmerStore
     val fixtures = state.show.fixtures
     val entries = LinkedHashMap<Pair<String, String>, RecordEntry>()
     val seqs = HashMap<Pair<String, String>, Long>()
@@ -241,7 +280,7 @@ internal fun collectProgrammerEntries(
         seqs[mapKey] = seq
     }
 
-    for (entry in store.entries()) {
+    for (entry in snapshot.entries) {
         val top = entry.slots.firstOrNull() ?: continue
         if (source == RecordSource.TOUCHED && !top.touched) continue
         accept(entry.fixtureKey, entry.attribute, top.value.resolved, top.sourceGroup, top.seq, (top.value as? ProgrammerValue.Reference)?.paletteUuid)
@@ -252,10 +291,11 @@ internal fun collectProgrammerEntries(
     // today's snapshot doesn't have. Slots with no covering property genuinely cannot: there
     // is no (target, property) to name them by, and inventing a channel-shaped cue child would
     // resurrect the channel/property split this redesign removed.
-    for (channelEntry in store.channelEntries()) {
+    for (channel in snapshot.channels) {
+        val channelEntry = channel.entry
         val top = channelEntry.slots.firstOrNull() ?: continue
         if (source == RecordSource.TOUCHED && !top.touched) continue
-        val key = state.show.fxEngine.cascade.resolveChannelCoveringKey(channelEntry.universe, channelEntry.channel)
+        val key = channel.coveringKey
         if (key == null) {
             skips += RecordSkip(
                 universe = channelEntry.universe,
@@ -267,16 +307,13 @@ internal fun collectProgrammerEntries(
         val canonical = canonicalAttributeName(key.attribute)
         // Cheap pre-check before the fixture/output reads below, which aren't free.
         if (seqs[key.targetKey to canonical]?.let { it >= top.seq } == true) continue
-        val fixture = try {
+        try {
             fixtures.untypedGroupableFixture(key.targetKey)
         } catch (_: Exception) {
             skips += RecordSkip(key.targetKey, canonical, reason = RecordSkipReason.MISSING_FIXTURE)
             continue
         }
-        // The sideband holds one channel; the property it backs may span several (a colour
-        // bundle, both position axes), so the value is read from the output rather than from
-        // the slot — the other channels' current values have to come from somewhere.
-        val value = readOutputAttributeValue(state, fixture, canonical, channelEntry.universe)
+        val value = channel.outputValue
         if (value == null) {
             skips += RecordSkip(key.targetKey, canonical, reason = RecordSkipReason.MISSING_ATTRIBUTE)
             continue
@@ -427,6 +464,8 @@ internal fun fxTargetInScope(fixtures: Fixtures, target: FxTargetsRef, scope: Se
  * [targets] restricts the capture to a set of fixture keys (groups already expanded by
  * [expandTargetsToFixtureKeys]); null means the whole programmer, which is the historical
  * behaviour and still the default.
+ *
+ * [snapshot] is the programmer the values are read from; a stage snapshot reads the stage instead.
  */
 internal fun collectProgrammerRecording(
     state: State,
@@ -434,6 +473,7 @@ internal fun collectProgrammerRecording(
     mask: Set<AttributeFamily>?,
     includeFx: Boolean,
     targets: Set<String>? = null,
+    snapshot: ProgrammerSnapshot = ProgrammerSnapshot.of(state),
 ): ProgrammerRecording {
     val fixtures = state.show.fixtures
     val scope = targets?.takeIf { it.isNotEmpty() }
@@ -481,7 +521,7 @@ internal fun collectProgrammerRecording(
         )
     }
 
-    val (entries, entrySkips) = collectProgrammerEntries(state, source, mask, scope)
+    val (entries, entrySkips) = collectProgrammerEntries(state, source, mask, scope, snapshot)
     val collapsed = collapseRecordingToAssignments(entries, fixtures)
 
     val bandFx = if (includeFx) {

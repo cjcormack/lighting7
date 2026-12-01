@@ -11,6 +11,7 @@ import uk.me.cormack.lighting7.fx.IncludedTarget
 import uk.me.cormack.lighting7.fx.CueLayerFields
 import uk.me.cormack.lighting7.fx.ProgrammerOwner
 import uk.me.cormack.lighting7.fx.ProgrammerStore
+import uk.me.cormack.lighting7.fx.ProgrammerValue
 import uk.me.cormack.lighting7.fx.canonicalAttributeName
 import uk.me.cormack.lighting7.fx.maskAllows
 import uk.me.cormack.lighting7.fx.familyForAttribute
@@ -201,12 +202,18 @@ internal fun heldOutsideSource(state: State): Int {
     return entries.count { !store.sourceHolds(it.key()) }
 }
 
-/** A Record made the include target agree with the programmer: its touched values become Update's baseline. */
-internal fun stampRecordedValues(state: State) {
-    val (entries, _) = collectProgrammerEntries(state, RecordSource.TOUCHED, mask = null)
-    state.show.programmerStore.recordedValues = entries.associate {
-        ProgrammerStore.IncludedKey(it.fixtureKey, it.attribute) to it.baseline()
-    }
+/**
+ * The programmer's touched values in [snapshot], which become Update's baseline once a Record has
+ * made the include target agree with them. A Record collects what it writes from the same
+ * [snapshot], so a value moved while it runs is written by the next Update rather than taken as
+ * recorded.
+ */
+internal fun recordedBaseline(
+    state: State,
+    snapshot: ProgrammerSnapshot,
+): Map<ProgrammerStore.IncludedKey, ProgrammerValue> {
+    val (entries, _) = collectProgrammerEntries(state, RecordSource.TOUCHED, mask = null, snapshot = snapshot)
+    return entries.associate { it.key() to it.baseline() }
 }
 
 /**
