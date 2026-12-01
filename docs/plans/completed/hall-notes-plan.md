@@ -1,6 +1,6 @@
 # Hall notes: eight changes from The Commemoration Hall
 
-> **Document status: PLANNED, 2026-11-30.** Written from the design page Chris and Claude went
+> **Document status: DONE, 2026-12-01 — sessions 1–8 merged.** Planned 2026-11-30. Written from the design page Chris and Claude went
 > through that day, with his answers to its questions.
 > Eight sessions, each one PR, each stacked on the one before while that one is unmerged, each run by
 > `/next-session` (§5). The page and the record are in
@@ -181,7 +181,7 @@ title*. Never merge a later session's PR before an earlier one.
 | 5 | Values and FX by latest | merged | `claude/epic-keller-ch6t6k` | [#492](https://github.com/cjcormack/lighting7/pull/492) | `d99badf` |
 | 6 | Pads as playback | merged | `claude/ecstatic-keller-gp7qym` | [#496](https://github.com/cjcormack/lighting7/pull/496) | `f5c4359` |
 | 7 | Include from a pad | merged | `claude/bold-davinci-ok4pz1` | [#498](https://github.com/cjcormack/lighting7/pull/498) | `3b03bf0` |
-| 8 | Loading a cue gives one shape | in review | `claude/wonderful-einstein-nbqjkj` | | |
+| 8 | Loading a cue gives one shape | merged | `claude/wonderful-einstein-nbqjkj` | [#500](https://github.com/cjcormack/lighting7/pull/500) | `ea788ef` |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
