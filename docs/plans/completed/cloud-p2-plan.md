@@ -1,10 +1,10 @@
 # Lighting7 Cloud P2: cloud sync v1, the desk's side
 
-> **Document status: PLANNED — written 2026-11-11, no session started.** The desk half of the PRD's
+> **Document status: DONE — written 2026-11-11; sessions 1–6 merged (2026-11-13).** The desk half of the PRD's
 > phase P2; its exit, `FU-MANUAL-CLOUD-P2`, is an operator check in
-> [`manual-validation.md`](manual-validation.md), added by session 4. The cloud half is
+> [`manual-validation.md`](../manual-validation.md), added by session 4. The cloud half is
 > `docs/plans/p2-plan.md` in `cjcormack/lighting7-cloud`. Design record:
-> [`cloud-design/INDEX.md`](cloud-design/INDEX.md), whose rules R1–R7 apply to every session here.
+> [`cloud-design/INDEX.md`](../cloud-design/INDEX.md), whose rules R1–R7 apply to every session here.
 
 ## 1. Context
 
@@ -205,8 +205,8 @@ runs the checks §"Pre-commit checks" names for what it touches; a session with 
 | 2 | Syncing with a cloud repo | merged | `claude/bold-johnson-02cpix` | [#428](https://github.com/cjcormack/lighting7/pull/428) | d672020 |
 | 3 | Sync to the cloud, import from the cloud | merged | `claude/cloud-p2-6vf8vk` | [#429](https://github.com/cjcormack/lighting7/pull/429) | 9e4f1f0 |
 | 4 | Move GitHub-synced projects to the cloud | merged | `claude/fervent-dijkstra-2yhatj` | [#430](https://github.com/cjcormack/lighting7/pull/430) | 64a16d0 |
-| 5 | Claude Code sessions from the cloud | in review | `claude/cloud-p2-aqq3oc` | [#431](https://github.com/cjcormack/lighting7/pull/431) | 79c1e2f |
-| 6 | Delete GitHub sync | in review | `claude/cloud-p2-pjlf5a` | | |
+| 5 | Claude Code sessions from the cloud | merged | `claude/cloud-p2-aqq3oc` | [#431](https://github.com/cjcormack/lighting7/pull/431) | 79c1e2f |
+| 6 | Delete GitHub sync | merged | `claude/cloud-p2-pjlf5a` | [#433](https://github.com/cjcormack/lighting7/pull/433) | 8cecb27 |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session` fills
 *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts the
@@ -435,4 +435,4 @@ update check's GitHub Releases client (P4).
 
 ## 8. Follow-ups
 
-Recorded in [`followups.md`](followups.md) by the session that finds them.
+Recorded in [`followups.md`](../followups.md) by the session that finds them.

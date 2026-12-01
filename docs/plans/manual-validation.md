@@ -1005,7 +1005,7 @@ Record the date and anything that read differently here.
 ## `FU-MANUAL-CLOUD-P2`
 
 **What it proves**: Lighting7 Cloud's phase P2 is done (cloud-p2 plan §6). **Needs** every session of
-`docs/plans/cloud-p2-plan.md` here and of `docs/plans/p2-plan.md` in `lighting7-cloud` merged and
+`docs/plans/completed/cloud-p2-plan.md` here and of `docs/plans/p2-plan.md` in `lighting7-cloud` merged and
 deployed, and `FU-MANUAL-CLOUD-P2-MIGRATE` passed (2026-11-13).
 
 **Test**:

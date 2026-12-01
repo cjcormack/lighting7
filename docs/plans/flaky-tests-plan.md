@@ -106,7 +106,7 @@ A session's PR is titled *Flaky tests: session N — title*.
 | 6 | A socket's own broadcast | merged | `claude/elegant-bell-n17686` | [#378](https://github.com/cjcormack/lighting7/pull/378) | 17255d0 |
 | 7 | A placement read before the hang | merged | `claude/ecstatic-johnson-ddpl90` | [#494](https://github.com/cjcormack/lighting7/pull/494) | e8aaecb |
 | 8 | A sync tick after its desk has gone | merged | `claude/amazing-cray-qjq75j` | [#497](https://github.com/cjcormack/lighting7/pull/497) | 42f4b39 |
-| 9 | An Own tempo read while it runs | in review | `claude/sleepy-goldberg-gxtt4d` | | |
+| 9 | An Own tempo read while it runs | merged | `claude/sleepy-goldberg-gxtt4d` | [#499](https://github.com/cjcormack/lighting7/pull/499) | 3141826 |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
