@@ -40,8 +40,13 @@ class ShowCarry internal constructor(
      * compose in the order the operator last GO'd them, whatever order the GOs run in.
      */
     val stackRanks: Map<Int, uk.me.cormack.lighting7.fx.StackRanks.Place>,
-    /** The loosely held cues, oldest press first, to take again in that order (cue model plan §3.4). */
+    /**
+     * The loosely held cues, oldest press first, to take again in that order (cue model plan §3.4). A
+     * pad hold's cue among them names its layer in [padLayers].
+     */
     val looseCues: List<Int>,
+    /** Each pad hold's layer by the cue it was held under (hall-notes D6), taken again in its place among [looseCues]. */
+    val padLayers: Map<Int, uk.me.cormack.lighting7.fx.ProgrammerLayer> = emptyMap(),
     /** The programmer itself — values, layers, sideband, Blind — handed over whole. */
     val programmerStore: ProgrammerStore,
     /**
@@ -76,6 +81,7 @@ class ShowCarry internal constructor(
             stackRanks = show.cueStackManager.holds.ranks.snapshot()
                 .filterKeys { show.cueStackManager.isStackActive(it) },
             looseCues = show.cueStackManager.holds.looseCueIdsInPressOrder(),
+            padLayers = show.padHolds.heldByCue(),
             programmerStore = show.programmerStore,
             locateManager = show.locateManager,
             programmerHistory = show.programmerHistory,

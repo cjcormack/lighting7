@@ -155,6 +155,7 @@ class SceneryService(private val state: State) {
     private var listenedFixtures: uk.me.cormack.lighting7.show.Fixtures? = null
     private var layersJob: Job? = null
     private var overlayJob: Job? = null
+    private var padJob: Job? = null
 
     private val listener = object : FixturesChangeListener {
         override fun cueListChanged() = recompute()
@@ -198,6 +199,8 @@ class SceneryService(private val state: State) {
         // renewed with the layers' to keep the two following the same scope.
         overlayJob?.cancel()
         overlayJob = state.programmerScenery.flow.onEach { recompute() }.launchIn(scope)
+        padJob?.cancel()
+        padJob = show.padHolds.changes.onEach { recompute() }.launchIn(scope)
         recompute()
     }
 
@@ -206,6 +209,8 @@ class SceneryService(private val state: State) {
         layersJob = null
         overlayJob?.cancel()
         overlayJob = null
+        padJob?.cancel()
+        padJob = null
         synchronized(lock) {
             listenedFixtures?.unregisterListener(listener)
             listenedFixtures = null
@@ -334,8 +339,7 @@ class SceneryService(private val state: State) {
                 val now = System.currentTimeMillis()
                 val released = releases.mapNotNull { (uuid, fade) -> input.idByUuid[uuid]?.let { it to fade } }.toMap()
                 val liveResolved = SceneryResolver.resolve(
-                    input.elements, input.stacks, input.lookScenery,
-                    if (input.blind) emptyList() else input.programmerLookIds,
+                    input.elements, input.stacks, input.lookScenery, input.liveLookIds(),
                     if (input.blind) emptyList() else input.held,
                 )
                 val sameProject = projectId == input.projectId
@@ -351,7 +355,7 @@ class SceneryService(private val state: State) {
                 val nextStaged = LinkedHashMap<UUID, Entry>()
                 if (input.blind && (input.programmerLookIds.isNotEmpty() || input.held.isNotEmpty())) {
                     val carriedStaged = if (sameProject) staged else emptyMap()
-                    val full = SceneryResolver.resolve(input.elements, input.stacks, input.lookScenery, input.programmerLookIds, input.held)
+                    val full = SceneryResolver.resolve(input.elements, input.stacks, input.lookScenery, input.padLookIds + input.programmerLookIds, input.held)
                     for (r in full.values.sortedBy { it.element.name.lowercase() }) {
                         if (r.state == liveResolved[r.element.id]?.state) continue
                         nextStaged[r.element.uuid] =
@@ -417,10 +421,9 @@ class SceneryService(private val state: State) {
         }
         val input = load(live, state.programmerScenery.readForResolve(takeReleases = false).first, current.keys) ?: return emptyList()
         val now = System.currentTimeMillis()
-        // The GO lands under whatever the programmer holds live; blind holds nothing live.
+        // The GO lands under the pads and whatever the programmer holds live; blind holds nothing live.
         val resolved = SceneryResolver.resolve(
-            input.elements, input.stacks, input.lookScenery,
-            if (input.blind) emptyList() else input.programmerLookIds,
+            input.elements, input.stacks, input.lookScenery, input.liveLookIds(),
             if (input.blind) emptyList() else input.held,
         )
         return resolved.values.sortedBy { it.element.name.lowercase() }.map { r ->
@@ -456,6 +459,8 @@ class SceneryService(private val state: State) {
         val elements: List<SceneryResolver.Element>,
         val stacks: List<SceneryResolver.LiveStack>,
         val lookScenery: Map<Int, List<SceneryResolver.Change>>,
+        /** The busk pads' held Looks, oldest press first: live under Blind too. */
+        val padLookIds: List<Int>,
         /** The programmer's live Look layers — blind or not; a caller leaves them out for a live resolve under Blind. */
         val programmerLookIds: List<Int>,
         /** The programmer's own scenery, in the order first held — likewise blind or not. */
@@ -469,6 +474,9 @@ class SceneryService(private val state: State) {
         val lookNames: Map<Int, String>,
         val stackNames: Map<Int, String>,
     ) {
+        /** The Looks on stage, bottom first: the pads' under the programmer's, which Blind holds back. */
+        fun liveLookIds(): List<Int> = if (blind) padLookIds else padLookIds + programmerLookIds
+
         fun holder(source: SceneryResolver.Source): Holder = when (source) {
             SceneryResolver.Source.Base -> Holder.BASE
             is SceneryResolver.Source.StackSet -> Holder("set", stackId = source.stackId, name = stackNames[source.stackId])
@@ -492,6 +500,7 @@ class SceneryService(private val state: State) {
         val store = show.programmerStore
         val blind = store.blind
         val programmerLooks = programmerLookIds(store.layers)
+        val padLooks = show.padHolds.layers().filter { it.source.kind == LayerSourceKind.LOOK }.map { it.source.id }
         val detached = show.cueStackManager.detachedPlaces()
         return transaction(state.database) {
             val dao = DaoProject.findById(project.id) ?: return@transaction null
@@ -501,7 +510,7 @@ class SceneryService(private val state: State) {
             val missingHeld = heldByUuid.keys.filter { it !in idByUuid }
             if (all.isEmpty()) {
                 return@transaction Input(
-                    dao.id.value, emptyList(), emptyList(), emptyMap(), emptyList(), emptyList(), blind,
+                    dao.id.value, emptyList(), emptyList(), emptyMap(), emptyList(), emptyList(), emptyList(), blind,
                     emptySet(), emptyMap(), missingHeld, emptyMap(), emptyMap(),
                 )
             }
@@ -527,7 +536,7 @@ class SceneryService(private val state: State) {
             }
             val stackNames = stacks.filter { it.stackId > 0 }
                 .mapNotNull { s -> DaoCueStack.findById(s.stackId)?.let { s.stackId to it.name } }.toMap()
-            val lookIds = (stacks.flatMap { it.layeredLookIds } + programmerLooks).toSet()
+            val lookIds = (stacks.flatMap { it.layeredLookIds } + padLooks + programmerLooks).toSet()
             val lookScenery = if (lookIds.isEmpty()) emptyMap() else
                 DaoLookSceneryRow.find { DaoLookScenery.look inList lookIds }
                     .sortedWith(compareBy({ it.sortOrder }, { it.id.value }))
@@ -535,7 +544,7 @@ class SceneryService(private val state: State) {
             val lookNames = if (lookScenery.isEmpty()) emptyMap() else
                 DaoLook.find { DaoLooks.id inList lookScenery.keys }.associate { it.id.value to it.name }
             Input(
-                dao.id.value, elements, stacks, lookScenery, programmerLooks, held, blind,
+                dao.id.value, elements, stacks, lookScenery, padLooks, programmerLooks, held, blind,
                 controlled, idByUuid, missingHeld, lookNames, stackNames,
             )
         }

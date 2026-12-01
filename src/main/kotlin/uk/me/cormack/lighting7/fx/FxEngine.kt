@@ -311,6 +311,9 @@ class FxEngine(
 
     private val topSeq = ProgrammerTopSeq(::programmerTopSeq)
 
+    /** The loose rows' winning priorities, read off the live cue layer: D2 inside the pad tier. */
+    private val looseTop = LooseTopPriority { fixtureKey, attribute -> layerResolver.current.looseTopPriority(fixtureKey, attribute) }
+
     /**
      * The (fixtureKey, attribute) set running effects cover, and the stamps it was built
      * from, published as ONE reference — the same single-snapshot reasoning as
@@ -378,7 +381,7 @@ class FxEngine(
         attribute: String,
         effect: FxInstance,
     ): Boolean = BlindHold.holds(blind, effect) || FxSuppression.isSuppressed(
-        suppression, fixtureKey, attribute, effect, isLayerStomped, topSeq,
+        suppression, fixtureKey, attribute, effect, isLayerStomped, topSeq, looseTop,
     )
 
     /**
@@ -3446,6 +3449,7 @@ class FxEngine(
                 FxSuppression.heldBackReason(
                     held, blind, key, attribute, effect, isLayerStomped, topSeq,
                     layerResolver.replacedWeight(layer, key, attribute, effect.priority, effect.cueId),
+                    LooseTopPriority(layer::looseTopPriority),
                 )
             }
         }

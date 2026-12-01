@@ -1,4 +1,5 @@
 import { InternalApiConnection } from './internalApi'
+import type { ProgrammerAppliedSource } from './programmerWsApi'
 import { Subscription } from './subscription'
 import { createWsSubscribable } from './wsSubscriptionFactory'
 
@@ -26,6 +27,14 @@ export interface BuskWsApi {
    * `createChangeSignalApi`, so the two frames of one family share one connection subscription.
    */
   subscribeRigChanged(fn: () => void): Subscription
+  /**
+   * `busk.padHolds` — what the palette and Look pads hold (lighting7 hall-notes D6), in the
+   * programmer's `applied` shape, which a pad's ring folds. The connect snapshot and the broadcast
+   * on every change.
+   */
+  subscribePadHolds(fn: (applied: readonly ProgrammerAppliedSource[]) => void): Subscription
+  /** The last `busk.padHolds` frame's list, empty before the first — for a `queryFn` seeding its entry. */
+  padHolds(): readonly ProgrammerAppliedSource[]
 }
 
 interface BuskLayoutChangedMessage {
@@ -37,16 +46,32 @@ interface BuskRigChangedMessage {
   type: 'busk.rigChanged'
 }
 
+interface BuskPadHoldsMessage {
+  type: 'busk.padHolds'
+  applied: ProgrammerAppliedSource[]
+}
+
 export function createBuskWsApi(conn: InternalApiConnection): BuskWsApi {
   const layoutChanged = createWsSubscribable<number[]>()
   const rigChanged = createWsSubscribable<void>()
+  const padHolds = createWsSubscribable<readonly ProgrammerAppliedSource[]>()
+  let lastPadHolds: readonly ProgrammerAppliedSource[] = []
 
   conn.subscribe((evType, _ev, frame) => {
     if (evType !== 'message') return
-    const message = frame as BuskLayoutChangedMessage | BuskRigChangedMessage | null
+    const message = frame as BuskLayoutChangedMessage | BuskRigChangedMessage | BuskPadHoldsMessage | null
     if (message?.type === 'busk.layoutChanged') layoutChanged.notify(message.pageIds ?? [])
     else if (message?.type === 'busk.rigChanged') rigChanged.notify(undefined)
+    else if (message?.type === 'busk.padHolds') {
+      lastPadHolds = message.applied ?? []
+      padHolds.notify(lastPadHolds)
+    }
   })
 
-  return { subscribe: layoutChanged.api.subscribe, subscribeRigChanged: rigChanged.api.subscribe }
+  return {
+    subscribe: layoutChanged.api.subscribe,
+    subscribeRigChanged: rigChanged.api.subscribe,
+    subscribePadHolds: padHolds.api.subscribe,
+    padHolds: () => lastPadHolds,
+  }
 }

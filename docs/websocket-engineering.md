@@ -1032,10 +1032,16 @@ band: the run and the ready state are the live show's.
 | Message | Payload | Cast |
 |---|---|---|
 | `busk.pageState` | `pageId: Int?` | Connect snapshot + broadcast |
+| `busk.padHolds` | `applied: ProgrammerAppliedSourceDto[]` | Connect snapshot + broadcast |
 
 `null` is *the desk has not been pointed at a page*, deliberately not *the first page*: the busk
 view already resolves a `?page=` it cannot find against the list it fetched, so saying nothing
 leaves each client on its own fallback.
+
+`busk.padHolds` is what the palette and Look pads hold (hall-notes D6, `fx/PadHolds.kt`), in the shape
+`programmer.layerState`'s `applied` carries, so a pad ring folds it as it folded the programmer's. It is
+a `StateFlow` per show (`PadHolds.changes`), so the subscription is the snapshot; a cue pad's ring
+stays `cueHolds.state`'s, which leaves a pad hold's cue out.
 
 ### Grand master — `GrandMasterSocket.kt`
 
@@ -1293,7 +1299,8 @@ cue value or a full park covering what is below. The FX kinds carry `fxId`, `fxT
 `BlindHold`'s over one read of blind, the tick's questions asked of the same code, so the sheet's
 *held back* mark cannot disagree with the rig — with **`heldBackReason`** beside it whenever it is
 true: `STOMP` (a layer above stomps it), `PROGRAMMER` (the programmer's value on the key, never a
-band FX), `BLIND` (Blind holds the programmer band, show-cue-editing plan D7) or `REPLACED` (a
+band FX), `LATER_PAD` (a later pad's value holds a pad's Replace FX back, hall-notes D6), `BLIND`
+(Blind holds the programmer band, show-cue-editing plan D7) or `REPLACED` (a
 replacing busk stack above it on the key, busk-stack plan D8 — a weight rather than a switch, so the
 FX still paints at what that stack leaves it), asked in that order, so a stomped band FX still reads
 `STOMP` under Blind. A desk that predates the field sends

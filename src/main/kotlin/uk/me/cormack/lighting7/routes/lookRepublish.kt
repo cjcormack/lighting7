@@ -181,6 +181,8 @@ private fun republishForSourceEdit(
     val layerKeys = (listOf(sourceUuid) + alsoRecook).flatMapTo(HashSet()) {
         state.show.programmerLayerStack.recookIfReferences(it)
     } + programmerReferences()
+    // The pads holding it come on again from the record as it now stands, each in its place.
+    state.show.padHolds.recookIfReferences(setOf(sourceUuid) + alsoRecook)
 
     // 3. Rebuild the live cues that depend on this record, then one republish per scan pass.
     //    The scan loops until the active set is stable: a cue fired concurrently with this edit

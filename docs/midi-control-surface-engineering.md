@@ -805,8 +805,8 @@ surfaces that turn it off locally.
 | Locate button | `LocateManager.toggle` (owner `locate`) | **Tier 2 (programmer)** | Per target of the subject, the `POST /locate/toggle` path |
 | Clear · Release · Blind | `clearProgrammerCompletely` · `clearTarget` · `setProgrammerBlind` | **Tier 2 (programmer)** | The programmer's own gestures, at the binding's fade |
 | Record · Update | `performProgrammerRecord` · `performProgrammerUpdate` | *(writes the show)* | The REST routes' cores; a recorded or updated live cue republishes as it would from the sheet |
-| Apply Look / Press palette | `ProgrammerLayerStack.toggle` | **Tier 2 (a programmer layer)** | The Look whole, the palette onto the selection; the same `toggle` a busk pad makes |
-| Press pad | `BuskPressService` | **Tier 2, or Tier 4 for a cue pad** | The pad's whole plan — solo siblings included — through the one implementation `POST /busk/pads/{id}/press` also uses |
+| Apply Look / Press palette | `ProgrammerLayerStack.toggle` | **Tier 2 (a programmer layer)** | The Look whole, the palette onto the selection; a busk pad's press is a pad hold instead |
+| Press pad | `BuskPressService` | **Tier 4 (a loose hold)**: a palette or Look pad's a pad hold (`PadHolds`, hall-notes D6), a cue pad's its cue's | Never staged by Blind, which holds back only the programmer. The pad's whole plan — solo siblings included — through the one implementation `POST /busk/pads/{id}/press` also uses |
 | Busk page buttons | `State.buskPageState` | *(no tier — a screen position)* | Moves the desk's page; every window *following* it moves too (a window may hold its own — `lib/buskPageFollow.ts`) |
 
 **A fader always writes the programmer, and reads back from it** (§"The readback"). Phase 6 added a second destination — when a cue-edit session was open for the project, `DefaultSurfaceActions.writeFixtureAttribute` / `writeGroupAttribute` routed to `cueEdit.setProperty` (the cue layer) instead, and `SurfaceFeedbackPublisher` drove the motor from the cue's Tier 4 value rather than the stage. Backend sweep item D1 retired the `cueEdit.*` family, so both halves are gone: one write destination. See [control-surface-plan.md](plans/completed/control-surface-plan.md) §Phase 6 for what the session-routing design was.
@@ -868,8 +868,8 @@ is what the client's echo suppression is written against. A page-state frame car
 solo bank) its siblings in one transaction, then applying — and `POST /busk/pads/{padId}/press` is
 its HTTP door while `PressPad` is its MIDI one. It answers an `Outcome` rather than responding,
 because only one of the two callers has a reply channel: a MIDI press has nowhere to put a 400, so
-a refusal is a log line there and a coded error in the route. The route's request body carries one
-thing hardware cannot — `cycle` — and a surface press passes null.
+a refusal is a log line there and a coded error in the route. The route's body carries only the
+selection and its mask, which a surface press takes from the desk selection.
 
 The point of the extraction is that the two doors cannot diverge: the solo rules, the
 empty-selection refusals and the cue toggle are the *pad's* behaviour, not the endpoint's.

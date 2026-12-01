@@ -30,9 +30,9 @@ internal const val CODE_PALETTE_NEEDS_SELECTION = "PALETTE_NEEDS_SELECTION"
  * transaction, exactly as the template toggle reads its group, so a page rewritten by another
  * client mid-press cannot release the wrong set. Then, by kind:
  *
- * - a **template** → `ProgrammerLayerStack.toggle` with its derived family mask and the siblings,
- *   refused by name when the selection's mask leaves that family out (`PALETTE_OUTSIDE_MASK`) —
- *   on the on arm only, an off press coming off under any mask (`pressWouldRelease`);
+ * - a **template** → a pad hold (`PadHolds.toggle`, hall-notes D6) with its derived family mask and
+ *   the siblings, refused by name when the selection's mask leaves that family out
+ *   (`PALETTE_OUTSIDE_MASK`) — on the on arm only, an off press coming off under any mask;
  * - a **Look** → the same `toggle`, whole (absolute-looks plan P1): no targets and no mask, whatever
  *   the press carries, on taking every sibling off whole and off taking every layer of it off;
  * - a **cue** → apply / stop through `CueStackManager`, exactly as a cue slot presses: a toggle,
@@ -44,15 +44,15 @@ internal const val CODE_PALETTE_NEEDS_SELECTION = "PALETTE_NEEDS_SELECTION"
  * `releaseSiblings` rule; a Look sibling, which cannot be narrowed, comes off whole, and a Look
  * press takes every layer sibling off whole (absolute-looks plan P3); a cue sibling that is live is
  * stopped; and a cue press takes its layer siblings off *wholesale* through
- * [uk.me.cormack.lighting7.fx.ProgrammerLayerStack.release], because a cue has no targets to narrow
- * by. A running sibling stack is stopped over its release time by every kind's on press, and a stack
- * pad's press is *on* only when it starts its stack (busk-stack plan D10); an advance takes nothing
- * off. An **off** press releases nothing, whatever the kind. A stacking bank (solo off) has no
- * siblings at all.
+ * [uk.me.cormack.lighting7.fx.PadHolds.release], because a cue has no targets to narrow by. A
+ * running sibling stack is stopped over its release time by every kind's on press, and a stack pad's
+ * press is *on* only when it starts its stack (busk-stack plan D10); an advance takes nothing off. An
+ * **off** press releases nothing, whatever the kind. A stacking bank (solo off) has no siblings at
+ * all.
  *
- * The engine's rules do not move here: `/palettes/{id}/toggle` and `/looks/{id}/toggle` remain
- * for the programmer's palette strip and the AI, with no solo siblings. A palette's family
- * replacement (apply-model D2) is `toggle`'s own, so it runs through every door alike.
+ * `/palettes/{id}/toggle` and `/looks/{id}/toggle` remain the programmer's, for its palette strip
+ * and the AI, with no solo siblings (hall-notes D10). A palette's family replacement (apply-model D2)
+ * is the press's own in both tiers.
  */
 internal fun Route.routeApiRestBuskPress(state: State) {
     post<BuskPadPressResource> { resource ->
@@ -73,10 +73,7 @@ internal fun Route.routeApiRestBuskPress(state: State) {
                 call.respond(HttpStatusCode.BadRequest, ErrorResponse(e.message ?: "Bad mask"))
                 return@withCurrentProject
             }
-            val outcome = BuskPressService.apply(
-                state, plan, request.targets, families = families, cycle = request.cycle,
-                fadeMs = request.fadeMs ?: 0,
-            )
+            val outcome = BuskPressService.apply(state, plan, request.targets, families = families)
             when (outcome) {
                 is BuskPressService.Outcome.Pressed -> call.respond(
                     BuskPressResponse(outcome.kind, outcome.action, outcome.fxCount, outcome.released, outcome.omitted, outcome.notCovered),
@@ -96,6 +93,30 @@ internal fun Route.routeApiRestBuskPress(state: State) {
     }
 }
 
+/**
+ * `POST /projects/{id}/busk/pads/release-all` — *Release all pads* (hall-notes D7): every palette and
+ * Look pad hold and every cue pad's loose hold let go. The programmer and the stacks are untouched.
+ */
+internal fun Route.routeApiRestBuskReleaseAll(state: State) {
+    post<BuskPadsReleaseAllResource> { resource ->
+        withCurrentProject(
+            state,
+            resource.projectId,
+            { p -> "Cannot release busk pads in project '${p.name}' - only the current project is live" },
+        ) { project ->
+            val released = BuskPressService.releaseAll(state, project.id.value)
+            call.respond(BuskReleaseAllResponse(released.padHolds, released.cues))
+        }
+    }
+}
+
+@Resource("/{projectId}/busk/pads/release-all")
+internal data class BuskPadsReleaseAllResource(val projectId: String)
+
+/** [padHolds] palette and Look layers let go, and [cues] cue pads' loose holds. */
+@Serializable
+internal data class BuskReleaseAllResponse(val padHolds: Int, val cues: Int)
+
 @Resource("/{projectId}/busk/pads/{padId}/press")
 internal data class BuskPadPressResource(val projectId: String, val padId: Int)
 
@@ -107,14 +128,7 @@ internal data class BuskPadPressResource(val projectId: String, val padId: Int)
 @Serializable
 internal data class BuskPressRequest(
     val targets: List<CueTargetDto> = emptyList(),
-    val cycle: Double? = null,
     val families: List<String>? = null,
-    /**
-     * The programmer fade, over which a press grows its effects and a release shrinks them (effects
-     * plan D13), and which then covers every value too. Absent or 0: values at each row's own fade
-     * on the way on and a snap on the way off, effects at once — the press as it was.
-     */
-    val fadeMs: Long? = null,
 )
 
 @Serializable

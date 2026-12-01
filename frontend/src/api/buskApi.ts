@@ -248,7 +248,14 @@ export interface AddBuskPadRequest {
 export interface BuskPressRequest {
   targets: { type: 'group' | 'fixture'; key: string }[]
   families?: AttributeFamily[]
-  cycle?: number
+}
+
+/** What *Release all pads* let go (lighting7 hall-notes D7). */
+export interface BuskReleaseAllResponse {
+  /** Palette and Look pad holds. */
+  padHolds: number
+  /** Cue pads' loose holds. */
+  cues: number
 }
 
 export interface BuskPressResponse {

@@ -429,13 +429,14 @@ from the reserved `seq` band that `putLayerSlots` stamps
 layer's — a local busk sits above the layer slot, and naming the Look there would credit a Look
 for the operator's own hand.
 
-**The pads still go through `POST /looks/{id}/toggle`**, which is `programmerLayerStack.toggle`
-server-side — it adds or removes a layer, matching a Look on its source alone, since it lands
-whole, and a palette per head by coverage — the source by uuid and kind, never an id alone, which
-would let a Look and a palette that share an int PK cancel each other.
-Keeping one owner for that match rule is why they weren't moved to the explicit ops. The rings read
-the desk's **resolved applied state** (`programmer.applied`, from `useProgrammerAppliedQuery`),
-never the FX list: `ProgrammerLayerStack.appliedState` sends one entry per record on the stack. **A
+**The programmer's palette and Look tiles still go through `POST /looks/{id}/toggle`**, which is
+`programmerLayerStack.toggle` server-side — it adds or removes a layer, matching a Look on its source
+alone, since it lands whole, and a palette per head by coverage — the source by uuid and kind, never
+an id alone, which would let a Look and a palette that share an int PK cancel each other. A **busk
+pad** is playback and presses a pad hold by the same rule (§The busk layout). The rings read the
+desk's **resolved applied state**, never the FX list: a tile's `programmer.applied`
+(`useProgrammerAppliedQuery`), a busk pad's `busk.padHolds` (`useBuskPadHoldsQuery`), each one
+entry per record held, in one shape. **A
 Look's ring is on or off** (absolute-looks plan P4): `lookPresence` / `lookIsApplied`
 (`busking/lookPresence.ts`) light it while a layer of it is on, whatever is selected, and its entry
 names no targets. A palette's names every target it covers, each group marked `all` or `some`, and
@@ -519,6 +520,16 @@ stack cards and pinned-cue pads. The reason is the one a palette group could not
 holds **one family**, and the operator's actual ask (a position palette and a movement pattern that
 must not run together) needs a cluster holding both, plus cues. So order and exclusivity moved to
 the page, and the library went back to being a flat list.
+
+**Every pad is playback** (lighting7 hall-notes D6, D7). A palette or Look pad takes a **pad hold**
+on the desk — above the cue stacks, below the programmer, latest press on top among the pads, cue
+pads included — and never writes the programmer: Clear leaves it, Record and Update never read it,
+and a programmer value on the same attribute beats it. The rings read `busk.padHolds`
+(`store/busk.ts`'s `buskPadHolds`, the programmer's `applied` shape, so `paletteLayerPresence` and
+`lookPresence` fold it unchanged). **Release all** in the page strip (not while editing) is
+`POST /busk/pads/release-all`: every pad hold and every cue pad's loose hold go, and the programmer
+and the stacks stay. It is enabled while a palette or Look pad holds, or a cue some pad presses is
+held loose. A press carries no fade: a pad hold snaps, as a cue pad's loose hold always has.
 
 **A press goes through the pad, and the bank decides the siblings.**
 `POST /busk/pads/{padId}/press` is the *only* press on this surface — the three kind-specific

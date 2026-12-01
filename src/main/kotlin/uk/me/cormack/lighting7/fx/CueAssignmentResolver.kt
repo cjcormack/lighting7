@@ -371,9 +371,14 @@ class CueAssignmentResolver {
             for ((attribute, contributors) in attributes) {
                 val effective = specificWithinGroups(contributors)
                 if (effective.isEmpty()) continue
-                val rule = effective.first().let {
-                    it.compositionOverride.takeUnless { r -> r == CompositionRule.UNSET }
-                        ?: it.category.defaultComposition
+                // One property shares one override, so the first contributor's is every one's — but a
+                // pad hold's rows are LTP whatever the property's rule, and any of them makes it LTP.
+                val rule = if (effective.any { it.compositionOverride == CompositionRule.LTP }) {
+                    CompositionRule.LTP
+                } else {
+                    effective.first().let {
+                        it.compositionOverride.takeUnless { r -> r == CompositionRule.UNSET } ?: it.category.defaultComposition
+                    }
                 }
                 buckets.add(Bucket(attribute, effective, rule))
             }

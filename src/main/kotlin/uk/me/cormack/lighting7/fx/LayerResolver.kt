@@ -1,5 +1,6 @@
 package uk.me.cormack.lighting7.fx
 
+import uk.me.cormack.lighting7.fixture.CompositionRule
 import uk.me.cormack.lighting7.fixture.AttributeCategory
 import uk.me.cormack.lighting7.fixture.Fixture
 import uk.me.cormack.lighting7.fixture.FixtureAttributeCatalogue
@@ -91,7 +92,18 @@ class LayerResolver(
          * ([replacedWeight]). Empty while no stack replaces, which the hot path reads first.
          */
         val replaced: Map<String, Map<String, List<CueAssignmentResolver.ReplacingGroup>>> = emptyMap(),
+        /**
+         * The winning row's priority per key, fixtureKey → attribute, for the keys a loose-band row wins
+         * ([CueHolds.isLoosePriority]): what holds back an earlier pad's Override effect
+         * ([FxSuppression.heldBackByLaterPad]). Empty while no loose row wins a key, which the hot path
+         * reads first.
+         */
+        val looseTop: Map<String, Map<String, Int>> = emptyMap(),
     ) {
+        /** The priority of the loose-band row winning (`fixtureKey`, `attribute`), or null. */
+        fun looseTopPriority(fixtureKey: String, attribute: String): Int? =
+            if (looseTop.isEmpty()) null else looseTop[fixtureKey]?.get(attribute)
+
         /**
          * What the replacing stacks on (`fixtureKey`, `attribute`) leave an effect at [priority] of
          * [cueId]: 1 under none. [stackOf] is [LayerResolver.stackAt]; [LayerResolver.replacedWeight]
@@ -165,6 +177,7 @@ class LayerResolver(
             layerWinners = winners.mapNotNull { (key, a) -> a.layerWinner?.let { key to it } }.toMap(),
             fadeDurations = cueAssignmentResolver.fadeDurationsFor(cooked, winners),
             referenceWinners = referenceWinnersOf(winners),
+            looseTop = looseTopOf(cooked, winners),
         )
     }
 
@@ -192,7 +205,7 @@ class LayerResolver(
             return
         }
         val previous = cueLayer
-        publish(cooked, weights, previous.winners, previous.layerWinners, previous.fadeDurations, previous.referenceWinners)
+        publish(cooked, weights, previous.winners, previous.layerWinners, previous.fadeDurations, previous.referenceWinners, previous.looseTop)
     }
 
     /**
@@ -207,6 +220,7 @@ class LayerResolver(
         layerWinners: Map<CueAssignmentResolver.Key, CookWinner>,
         fadeDurations: Map<CueAssignmentResolver.Key, Long>,
         referenceWinners: Map<CueAssignmentResolver.Key, java.util.UUID>,
+        looseTop: Map<String, Map<String, Int>>,
     ) {
         val composed = cueAssignmentResolver.composeFull(cooked, weights)
         cueLayer = CueLayerSnapshot(
@@ -216,7 +230,28 @@ class LayerResolver(
             fadeDurations = fadeDurations,
             referenceWinners = referenceWinners,
             replaced = composed.replaced,
+            looseTop = looseTop,
         )
+    }
+
+    /**
+     * [winners]' loose-band priorities, by key. A blended HTP bucket is left out: its winner is only an
+     * attribution, and the value shown is every contributor's, so no one of them holds an effect back.
+     */
+    private fun looseTopOf(
+        cook: CueAssignmentResolver.Cook,
+        winners: Map<CueAssignmentResolver.Key, CueAssignmentResolver.Assignment>,
+    ): Map<String, Map<String, Int>> {
+        if (winners.values.none { CueHolds.isLoosePriority(it.priority) }) return emptyMap()
+        val top = HashMap<String, HashMap<String, Int>>()
+        for (target in cook.targets) {
+            for (bucket in target.attributes) {
+                if (bucket.rule == CompositionRule.HTP && bucket.contributors.size > 1) continue
+                val a = winners[CueAssignmentResolver.Key.fixture(target.targetKey, bucket.attribute)] ?: continue
+                if (CueHolds.isLoosePriority(a.priority)) top.getOrPut(target.targetKey) { HashMap() }[bucket.attribute] = a.priority
+            }
+        }
+        return top
     }
 
     private fun referenceWinnersOf(
@@ -245,6 +280,7 @@ class LayerResolver(
             fadeDurations = cueAssignmentResolver.fadeDurationsFor(cooked, winners),
             referenceWinners = referenceWinnersOf(winners),
             replaced = composed.replaced,
+            looseTop = looseTopOf(cooked, winners),
         )
     }
 

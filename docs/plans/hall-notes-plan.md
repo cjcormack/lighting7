@@ -178,8 +178,8 @@ title*. Never merge a later session's PR before an earlier one.
 | 2 | Remembered per window | merged | `claude/exciting-volta-cdczzg` | [#488](https://github.com/cjcormack/lighting7/pull/488) | `f9160d4` |
 | 3 | A cue in another stack | merged | `claude/vibrant-galileo-uo1gci` | [#489](https://github.com/cjcormack/lighting7/pull/489) | `d94dd74` |
 | 4 | The FX view on a phone | merged | `claude/exciting-franklin-v5qppa` | [#490](https://github.com/cjcormack/lighting7/pull/490) | `0f4b64b` |
-| 5 | Values and FX by latest | in review | `claude/epic-keller-ch6t6k` | | |
-| 6 | Pads as playback | planned | | | |
+| 5 | Values and FX by latest | merged | `claude/epic-keller-ch6t6k` | [#492](https://github.com/cjcormack/lighting7/pull/492) | `d99badf` |
+| 6 | Pads as playback | in review | `claude/ecstatic-keller-gp7qym` | | |
 | 7 | Include from a pad | planned | | | |
 | 8 | Loading a cue gives one shape | planned | | | |
 
@@ -340,6 +340,27 @@ Sessions 1 to 4 are independent of each other and of the rest. Session 6 needs 5
   `frontend/docs/ui-busk.md`; `docs/api-reference.md`; `docs/mcp-engineering.md`.
 - **Checks:** the full `./gradlew test`; `npm run check:quick`. If the tier needs more than this
   session holds, split the Look arm into a session 6b and add its row.
+- **Corrections (session 6).** §3's first route: a pad hold is a loose hold (`CueHolds.acquire` at a
+  loose seq) of a one-layer cue no table stores, cooked by `CueComposer` (`fx/PadHolds.kt`). A second
+  `ProgrammerLayerStack` would have needed a new composition tier through every reader of
+  `ProgrammerStore`'s slots; a loose hold already sits above the stacks and below the programmer, orders
+  by press with the cue pads, and is outside Clear, Record and Update. Its cue ids are a band of their
+  own (`PadHolds.PAD_CUE_BASE` and down): Move in dark had every negative id as a contributor, the
+  `cueHolds.state` frame, provenance and the Update checklist read a pad's as no stored cue, and a reload
+  takes pads again in their place (`ShowCarry.padLayers`). The press is `LayerPress` over the tier's own
+  layers, so solo, family replacement and per-fixture palettes keep their rules, and a value palette is
+  a layer there rather than references; a layer a press narrows keeps its seq and takes its own effects
+  over, and one it widens takes a new seq, whole, since one pad is one hold (the programmer dates only
+  the widened keys). Layer 4 composes intensity HTP, which would have made pads HTP among themselves and over the
+  stacks: a pad's rows are LTP whatever the property (`CueAssignmentLayer.grouped`, and a bucket any of
+  whose rows is LTP composes LTP), as pads were from the programmer. Cue pads keep HTP intensity. D2 in
+  the tier is `FxSuppression.heldBackByLaterPad` over the cue layer's loose winners
+  (`CueLayerSnapshot.looseTop`), for every loose hold's Replace FX, with a `LATER_PAD` reason; a blended
+  HTP bucket names no winner there, as it times no fade. A pad hold
+  has no fade, as a cue pad's loose hold has none, so the press drops `fadeMs` and the unused `cycle`.
+  *Release all pads* lets the cue pads' loose holds go too, a stack pad's stack running on. A Look pad's
+  scenery joins the programmer's Looks in `SceneryService`, under them and live under Blind, rather than
+  among the loose cues by press, which the service reads only for stored cues.
 
 ### Session 7 — Include from a pad
 

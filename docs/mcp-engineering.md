@@ -451,7 +451,9 @@ fade over its 3600 s, a speed master since deleted) is left out and named in `no
 
 `get_busk_pads` and `set_busk_pads` (D17, `ai/BuskPadTools.kt`) read and fill the busk view. The read
 is the busk view's own (`pageDtos`): pages, rows, columns, banks and pads, each pad with what it
-presses by id and name. The write takes `changes`, each `ADD` (to the end of a bank, through the REST
+presses by id and name, and `held` — a palette or Look pad's pad hold, a cue pad's cue held loose, a
+stack pad's stack running (hall-notes D6). A held palette or Look pad is playback, so
+`clear_programmer` leaves it and `record_cue` does not read it, which the tool's description says. The write takes `changes`, each `ADD` (to the end of a bank, through the REST
 route's `appendBuskPad`), `REPLACE` (what a pad presses) or `REMOVE` (the bank closes up). The whole
 batch is checked before a row is written — a record not in the project, a stack in the running order
 (D9, unless the pad already names it), a pad named twice — every problem answered at once, and written in one transaction, so it is one

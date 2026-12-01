@@ -746,6 +746,7 @@ internal fun performLookDelete(state: State, project: DaoProject, lookId: Int, f
         // deletes without `force` — and its layer would otherwise sit on the stack under
         // a record that no longer exists, asserting nothing, with no pad left to press.
         state.show.programmerLayerStack.release(setOf(outcome.uuid))
+        state.show.padHolds.release(setOf(outcome.uuid))
         // Keep the operator's include indicator honest — the same reason
         // `clearIncludeTargetForCue` is called on a cue delete.
         state.show.programmerStore.clearIncludeTargetForLook(lookId)

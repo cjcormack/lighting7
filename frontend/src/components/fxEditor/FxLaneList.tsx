@@ -39,6 +39,7 @@ const HELD_BACK_WORDS: Readonly<Record<string, string>> = {
   PROGRAMMER: 'your value holds it back',
   BLIND: 'held · Blind',
   REPLACED: 'a replacing stack holds it; it resumes in phase as that stack fades',
+  LATER_PAD: 'a later pad’s value holds it back',
 }
 
 export interface LaneListProps {

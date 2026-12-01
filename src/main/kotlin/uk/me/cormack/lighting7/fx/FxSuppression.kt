@@ -26,6 +26,7 @@ object FxSuppression {
      *    outside the programmer-band exemption below: a programmer layer's effects live in that band
      *    by construction, so exempting the band would make programmer stomp a no-op.
      * 2. **Programmer suppression** — [heldBackByProgrammer].
+     * 3. **A later pad's value** — [heldBackByLaterPad].
      *
      * The reset pass has already put the layer below on the property, so a skipped apply *shows the
      * cooked value* rather than freezing the effect's last frame. That is what makes suppression
@@ -39,9 +40,11 @@ object FxSuppression {
         effect: FxInstance,
         isLayerStomped: (FxInstance, String, String) -> Boolean,
         topSeq: ProgrammerTopSeq,
+        looseTop: LooseTopPriority = LooseTopPriority.NONE,
     ): Boolean {
         if (isLayerStomped(effect, fixtureKey, attribute)) return true
-        return heldBackByProgrammer(held, topSeq, fixtureKey, attribute, effect)
+        return heldBackByProgrammer(held, topSeq, fixtureKey, attribute, effect) ||
+            heldBackByLaterPad(looseTop, fixtureKey, attribute, effect)
     }
 
     /**
@@ -62,9 +65,11 @@ object FxSuppression {
         isLayerStomped: (FxInstance, String, String) -> Boolean,
         topSeq: ProgrammerTopSeq,
         replacedWeight: Double = 1.0,
+        looseTop: LooseTopPriority = LooseTopPriority.NONE,
     ): KeyStackLayer.HeldBackReason? = when {
         isLayerStomped(effect, fixtureKey, attribute) -> KeyStackLayer.HeldBackReason.STOMP
         heldBackByProgrammer(held, topSeq, fixtureKey, attribute, effect) -> KeyStackLayer.HeldBackReason.PROGRAMMER
+        heldBackByLaterPad(looseTop, fixtureKey, attribute, effect) -> KeyStackLayer.HeldBackReason.LATER_PAD
         BlindHold.holds(blind, effect) -> KeyStackLayer.HeldBackReason.BLIND
         replacedWeight < 1.0 -> KeyStackLayer.HeldBackReason.REPLACED
         else -> null
@@ -99,6 +104,30 @@ object FxSuppression {
         if (effect.blendMode != BlendMode.OVERRIDE) return false
         val top = topSeq.of(fixtureKey, attribute) ?: return false
         return top > effect.latestSeq
+    }
+
+    /**
+     * D2 inside the pad tier (hall-notes D6): an effect of a loose hold — a pad hold's or a cue pad's —
+     * blending `OVERRIDE` is held back on `(fixtureKey, attribute)` while a later loose press's row wins
+     * it, the press order being the loose priority ([CueHolds.loosePriority]). A loose row at the
+     * effect's own priority is its own hold's, under it as a layer's value is under its effect; an
+     * Add, Multiply, Max or Min effect rides on a later value, as in the programmer. Held back, not
+     * stopped: letting the later pad go lets it through.
+     */
+    fun heldBackByLaterPad(looseTop: LooseTopPriority, fixtureKey: String, attribute: String, effect: FxInstance): Boolean {
+        if (effect.blendMode != BlendMode.OVERRIDE || !CueHolds.isLoosePriority(effect.priority)) return false
+        val top = looseTop.of(fixtureKey, attribute) ?: return false
+        return top > effect.priority
+    }
+}
+
+/** The priority of the loose-band row winning a key, or null: [LayerResolver.CueLayerSnapshot.looseTopPriority]. */
+fun interface LooseTopPriority {
+    fun of(fixtureKey: String, attribute: String): Int?
+
+    companion object {
+        /** No loose rows: no pad effect is held back. */
+        val NONE = LooseTopPriority { _, _ -> null }
     }
 }
 

@@ -38,6 +38,7 @@ import uk.me.cormack.lighting7.models.DaoCueStack
 import uk.me.cormack.lighting7.models.DaoCueStackEntry
 import uk.me.cormack.lighting7.models.DaoLook
 import uk.me.cormack.lighting7.models.DaoProject
+import uk.me.cormack.lighting7.models.LayerSource
 import uk.me.cormack.lighting7.models.DaoPromptBook
 import uk.me.cormack.lighting7.models.DaoPromptBookAnchor
 import uk.me.cormack.lighting7.models.ProjectKind
@@ -234,6 +235,27 @@ class ShowUndoTest : RouteIntegrationTest() {
 
         assertEquals(HttpStatusCode.OK, client.undo("""{"confirm":true}""").status)
         assertEquals("#ff8800", cueColour(), "the live cue follows the Look back")
+    }
+
+    @Test
+    fun `undoing a Look edit a busk pad holds asks first`() = testApplication {
+        mountTestApp(state)
+        LocateTestSupport.seedHex(state, projectId, "hex-1", 1)
+        val client = jsonClient()
+        val look = client.ok(
+            "POST", "/looks",
+            """{"name":"Warm wash","rows":[{"targetType":"fixture","targetKey":"hex-1","attribute":"colour","value":"#ff8800"}]}""",
+        ).json()["id"]!!.jsonPrimitive.int
+        val source = transaction(state.database) { DaoLook[look].let { LayerSource.look(it.id.value, it.uuid, it.name) } }
+        state.show.padHolds.toggle(source, emptyList())
+        client.ok(
+            "PUT", "/looks/$look",
+            """{"rows":[{"targetType":"fixture","targetKey":"hex-1","attribute":"colour","value":"#0000ff"}]}""",
+        )
+
+        val asked = client.undo()
+        assertEquals(HttpStatusCode.Conflict, asked.status, asked.bodyAsText())
+        assertEquals("A busk pad holds Look “Warm wash”", asked.json()["moves"]!!.jsonArray.single().jsonPrimitive.content)
     }
 
     private fun cueColour(): String {
