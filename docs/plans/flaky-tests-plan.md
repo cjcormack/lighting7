@@ -54,7 +54,6 @@ The plan's own rules:
 | `FixtureColoursTest` "the bulk path colours a marquee of patches in one request and names every bad colour at once", `kotlinx.coroutines.test.UncaughtExceptionsBeforeTest` | Seen locally on `claude/trusting-tesla-c2obg1` (timeline-rig session 2, uncommitted on 8e834e9, 2026-11-29, Linux cloud container), 1 of 1 runs of the `sync`, `venue`, `history`, `models`, `routes` and `fx` packages together; passed in a narrowed re-run on the same tree. | Not traced. As `BrowserTunnelTest`'s row: an exception an earlier test in the same fork leaked into `runTest`'s handler, so the culprit is that earlier test. Session 8 fixed the one leak that has been named (`TelemetryTest`'s row in §4): an auto-sync tick that outlived its desk's pool. This row printed no leak, so whether it was the same culprit is unknown; if it fails again, `tasks.test`'s print names the leaker. | 8 |
 | `McpRenderViewTest` "an oversize or non-PNG upload is refused, and ends the render with the reason", `kotlinx.coroutines.test.UncaughtExceptionsBeforeTest` at `McpRenderViewTest.kt:396` | CI run 46510442285 on main (9e5c636, 2026-11-30, the merge of #490), 1 of 5478 tests; the whole `:test` passed locally on the same commit. | Not traced. As `BrowserTunnelTest`'s row: an exception an earlier test in the same fork leaked into `runTest`'s handler. The five rows of this kind name four different victims, so they are most likely one culprit. `tasks.test` now prints each leaked exception's stack trace into the log above the failure (`Leaked into …`), so the next CI occurrence names it without the report artifact. Session 8 fixed the one leak that has been named (`TelemetryTest`'s row in §4): an auto-sync tick that outlived its desk's pool. This row printed no leak, so whether it was the same culprit is unknown; if it fails again, `tasks.test`'s print names the leaker. | 8 |
 | `RemoteSessionsTest` "a revoke naming the account closes its socket", `AssertionError` at `Assert.java:89` (the failing assertion's line was not reported) | CI run 46505713531 on #490 (93e5e93, 2026-11-30), attempt 1, 1 of 5478 tests; it passed in attempt 2 on the same commit. | Not traced. Read rather than reproduced: `closedOn` asserts the 4401 close, the session gone, and the pre-revoke token refused with `TOKEN_REVOKED`; the comment on `stillInDate` says a revoke is stamped to the second, so a token minted in the revoke's own second is a candidate. #490 changes only frontend files and docs. | |
-| `SurfaceProgrammerFunctionsTest` "Update writes the programmer back into the cue a Record left included", `TimeoutCancellationException` from `awaitLane`'s 5 s `withTimeout` (which of its two waits was not reported) | CI run 46517720725 on main (ab40b8d, 2026-11-30, the merge of #491), 1 of 5478 tests; the same tree passed CI on #491's branch (run 46515961391, 20289c0). | Not traced. Read rather than reproduced: Record and Update run on `DefaultSurfaceActions`' serial lane, whose dispatcher and mutex are on the companion object, so they are one lane for the whole test JVM. Lane work an earlier test in the same fork queued and left running holds up this test's Record or Update, as can load alone, and the test waits 5 s. #491 changes only the build's test logging and a doc. | |
 | `CueStackManagerTest` "a stop 40 percent into a fade-in falls from where it stood, never from full" (the failing assertion was not recorded) | Seen locally on `claude/upbeat-shannon-xit68y` (moving-head FX session 7, uncommitted on 5449f94, 2026-11-29, Linux cloud container), 1 of 1 runs of the `mcp`, `routes`, `fx` and `ai` packages together; passed alone, and in a forced re-run of the four packages on the same tree. | Not traced. Read rather than reproduced: the case times a 1 s fade-in with real `pause(400)`/`pause(200)` waits and asserts the incoming weight inside 0.2..0.7 and then falling, so a scheduler stall under load can put the weight outside the band or leave the release unstarted at the next read. Nothing in that session touched cue stacks. | |
 | `LinkSidecarSafetyTest` "a fade runs as it does with no sidecar while the sidecar is killed, hangs and floods", 112 frames against a baseline of 121 at `LinkSidecarSafetyTest.kt:125` | Seen locally on `claude/epic-keller-ch6t6k` (hall-notes session 5, uncommitted on 93e5e93, 2026-11-30, Linux cloud container), 1 of 1 full `:test`; passed alone on the same tree. | Not traced. Read rather than reproduced: as the `OscFloodOutputTimingTest` rows, a fade's frame count against a baseline under a loaded container. Line 125 is the *sidecar running* case, which floods nothing, so here the subject added no load of its own: the baseline is taken before adoption, the `CloudService` and the sidecar start, with `FakeCloud` already running idle, and the full suite's other fork can load the machine between the baseline and this run. | |
 
@@ -64,6 +63,7 @@ The plan's own rules:
 
 | Test | Fixed in | What it was |
 |---|---|---|
+| `SurfaceProgrammerFunctionsTest` "Update writes the programmer back into the cue a Record left included", `TimeoutCancellationException` from `awaitLane`'s 5 s `withTimeout` | session 10 | Seen on main's CI run 46517720725 (ab40b8d, 2026-11-30, the merge of #491), attempt 2, 1 of 5478 tests; attempt 4 passed. Traced, a code race (D3), not the shared lane the row suspected: Record set `lastIncludedTarget` and then read the programmer again for Update's baseline, so the case's move to 30 straight after the target could be stamped as recorded, and Update wrote nothing. A 200 ms sleep injected between the two failed it 3 of 3 runs. Record, into a cue or a Look, now takes its baseline and what it writes from one programmer snapshot; `RecordBaselineRaceTest` moves the fader while each Record waits at its write and asserts Update writes it |
 | `FxOwnTempoTimingTest` "a new Own tempo moves only the rate, so the phase is kept", `AssertionError` at `Assert.java:89` | session 9 | Seen on main's CI run 46532122790 (d83bdda, 2026-11-30, the merge of #495), 1 of 5497 tests; #495's branch passed CI on 916ee14. Traced, a test timing fault (D3): the case set a running Own-tempo Wave's `accumulatedScaledMs` to 1234.5 and asserted it exactly after a REST update, while the engine's 50 Hz wall-clock pass advanced it whenever the round trip spanned a pass. With a 200 ms sleep injected after the write it failed every run (`expected:<1234.5> but was:<1574.4999999999995>`). The case now writes 1 000 000, rewrites it until a pass has advanced past it (so no pass that read the old value can still store over it), and asserts the accumulator at or above it and below 1 100 000, which a reset or a rescale by 132/100 or 100/132 falls outside |
 | `TelemetryTest` "GET answers a signed-out caller on the public listener too", `kotlinx.coroutines.test.UncaughtExceptionsBeforeTest` at `TelemetryTest.kt:186` | session 8 | Seen on #482's CI run 46269417081 (c54970e, 2026-11-29), on #490's run 46505713531 (93e5e93, 2026-11-30, attempt 2) and on main's run 46529933939 (552f027, 2026-11-30, attempt 2), each 1 of about 5,500 tests and passing on the same commit otherwise. Traced from the third, whose `Leaked into` print named it; the first two printed nothing, so they are attributed by signature only. A code race (D3): `AutoSyncScheduler.stop()` only cancels its scope, and a tick blocked in JDBC or JGit does not see the cancel, so it ran on after `State.shutdown` closed the pool. Its failure reached `classifyTick`'s catch-all, whose `syncLogger.error` threw out of the loop into the global coroutine handler, which keeps it for the next `runTest` in the fork. With a tick held on a latch across `stop()` and `State.shutdown()`, `AutoSyncSchedulerShutdownTest` failed 5 of 5 runs with the same closed-pool `ExposedSQLException`. A loop that has been stopped now ends quietly on whatever its last tick throws |
 | `McpFxHeadAimTest` "a re-hang reaches a running FX's aim", `AssertionError` at `McpFxHeadAimTest.kt:127` | session 7 | Seen on #490's CI run 46505713531 (93e5e93, 2026-11-30), attempt 1, 1 of 5478 tests; it passed in attempt 2 on the same commit. Traced, a test timing fault (D3): every reload in `seed()` queues a read of the show's placements on the `rig-placements` worker, and one can run before either head is hung, storing a placement for `spot-fine` with no `world`. `seed()` waited only for a placement to exist, so it took that one and the case aimed before the read after the hang had landed, and `aimAt` answered null. On the rig an FX aims from the new placements a read later, which is what the worker is for. With a 300 ms sleep injected between the worker's read and its store, the class's other case failed 3 of 3 runs at the same assertion. `seed()` now waits until both heads' placements have a `world` |
@@ -107,6 +107,7 @@ A session's PR is titled *Flaky tests: session N — title*.
 | 7 | A placement read before the hang | merged | `claude/ecstatic-johnson-ddpl90` | [#494](https://github.com/cjcormack/lighting7/pull/494) | e8aaecb |
 | 8 | A sync tick after its desk has gone | merged | `claude/amazing-cray-qjq75j` | [#497](https://github.com/cjcormack/lighting7/pull/497) | 42f4b39 |
 | 9 | An Own tempo read while it runs | merged | `claude/sleepy-goldberg-gxtt4d` | [#499](https://github.com/cjcormack/lighting7/pull/499) | 3141826 |
+| 10 | A serial lane the whole JVM shares | in review | `claude/loving-sagan-ni8yh2` | | |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
@@ -492,6 +493,66 @@ Rows: the `FxOwnTempoTimingTest` row.
   the case beside `ProgrammerDetachTest`.
 - **D5.** With the 200 ms sleep injected after the rewrite loop, the case 20 times: 20 of 20 passed.
   The class 20 times under an 8-process CPU soak (load 6.6 to 10.8): 20 of 20 passed.
+
+### Session 10 — A serial lane the whole JVM shares
+
+Rows: the `SurfaceProgrammerFunctionsTest` row.
+
+- **What is there (read while drafting, not reproduced).** `DefaultSurfaceActions.record` and
+  `update` (`midi/SurfaceActions.kt`) each launch their work on `GlobalScope` through
+  `onSerialLane`, on `historyDispatcher` (`Dispatchers.IO.limitedParallelism(1)`) under
+  `historyMutex`. Both are on the companion object, so every `DefaultSurfaceActions` in the test JVM
+  shares one lane: the surface's undo and redo (`launchHistoryMove`), Record and Update, from every
+  test class that builds one (`HistoryControlsTest`, the `Surface*Test`s in `midi`, `OscActionsTest`,
+  `OscMastersTest`, `OscAddressWarningTest`, `PalettePressLogTest`, `IncludeFromPadRouteTest` among
+  them). Nothing joins or cancels a lane job when its test ends, so a job an earlier test queued can
+  still be running, or blocked, when this case presses. The case waits for each press with
+  `awaitLane`, a 5 s `withTimeout` polling every 10 ms: first for `lastIncludedTarget` to name a cue
+  after Record, then for the recorded hex-1 value to change after Update. The report did not say
+  which wait timed out. A second way to time out was also read: `onSerialLane` catches and logs
+  (`Surface record failed`, `Surface update failed`) any exception the block throws, and a
+  `RecordCoreResult` or `UpdateCoreResult` refusal is only logged too, so a press that fails under
+  load never reaches either wait's condition and the case reports a timeout rather than the reason.
+  Which of the two it was is unknown; CI's log of that run (46517720725), if it still holds the
+  test's stdout, would show a `Surface …` warning for the second.
+- **Reproduce (D2).** Hold the lane before the case presses: queue a lane job (an undo, or a job
+  through an `internal` seam if one is cheap) that blocks longer than 5 s, and the case should time
+  out at the first or second `awaitLane`. Separately, a delay or an injected throw inside
+  `performProgrammerRecord`/`performProgrammerUpdate` while diagnosing shows how the second way
+  reports. Then measure the class beside a package that leaves lane work behind (`history` or `osc`)
+  under the CPU soak the earlier sessions used.
+- **Code or test (D3).** Decide from what reproduces. If another test's leftover lane work is the
+  cause, the fault is the tests' sharing a JVM-wide lane, and the fix is that a test's lane work is
+  finished before the next test starts (join the jobs `onSerialLane` and `launchHistoryMove` return,
+  or wait for the lane to drain in teardown), not a longer timeout. If the lane being JVM-wide is
+  itself wrong for a desk (one `State` per process on the rig, so probably not), say so. If a press
+  failed, make the test fail with the press's reason rather than a timeout. A wall-clock wait is not
+  the fix (D3).
+- **Siblings.** The other classes above that wait on lane work with a fixed timeout may share the
+  gap; read them and fix any that do in the same way.
+- **Tests.** The class, and the `midi`, `osc` and `history` packages locally; the full suite is
+  CI's.
+- **Recipe for D5.** The class 20 times under an 8-process CPU soak, and the reproduction 20 times
+  with the fix.
+- **Docs.** `testing-engineering.md`, if a rule about lane work outliving its test belongs there.
+- **Result (2026-12-01, Linux cloud container, 4 cores).** The lane was not the cause; a race in
+  `performProgrammerRecord` (`routes/programmerSurface.kt`) was (D3). It set `lastIncludedTarget` and
+  then stamped Update's baseline (`recordedValues`) by reading the programmer again. The case's first
+  wait ends on the target and moves hex-1 to 30 straight after, so a lane thread descheduled between
+  the two lines stamped 30 as recorded; Mode A Update found nothing changed and the second wait
+  timed out. With a 200 ms sleep injected between the two lines the case failed 3 of 3 runs with the
+  CI signature. On the rig, a fader moved while a Record ran was taken as recorded and the next
+  Update skipped it. Now Record, and Record into a Look (`performProgrammerRecordLook`, which stamped
+  the same way), read one `ProgrammerSnapshot` (`routes/programmerCapture.kt`) and derive both the
+  baseline and what they write from it, so the two always agree; a stage-snapshot Record writes from
+  the stage, as before. `RecordBaselineRaceTest` holds the pool's one connection to stop each Record
+  at its write after collecting (the Look one is first held in its collection by the patch's lock,
+  since it reads the database before collecting), moves the fader, and asserts Update writes the
+  moved value; with the baseline stamped late again, both cases fail. Nothing reproduced showed the
+  JVM-wide lane holding this case up, so it is unchanged, and no other test waits on
+  `lastIncludedTarget` before writing. No doc changed: the lesson is the code's.
+- **D5.** With the fix and the 200 ms sleep injected after the target is set, the class and
+  `RecordBaselineRaceTest` 20 times under an 8-process CPU soak (load 9.9 to 13.6): 20 of 20 passed.
 
 ## 6. Adding a session
 

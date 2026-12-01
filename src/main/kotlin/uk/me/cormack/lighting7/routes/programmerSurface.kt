@@ -124,7 +124,9 @@ internal fun performProgrammerRecord(
 
     // The stack as the recording reads it, just after: a layer pressed later is not in this Record.
     val recordedLayerIds = state.show.programmerStore.layers.mapTo(HashSet()) { it.layerId }
-    val recording = collectProgrammerRecording(state, source, mask, includeFx, scope)
+    val snapshot = ProgrammerSnapshot.of(state)
+    val baseline = recordedBaseline(state, snapshot)
+    val recording = collectProgrammerRecording(state, source, mask, includeFx, scope, snapshot)
     val held = if (scenery) heldSceneryOf(state, project.id.value) else emptyMap()
     val heldTempos = if (tempo) heldTemposOf(state, project.id.value) else emptyMap()
 
@@ -218,8 +220,8 @@ internal fun performProgrammerRecord(
     stampWrittenFxOrigins(state, written.outcome, recording)
     val recordedInto = IncludedTarget.cue(written.outcome.cueId, written.entry?.id?.value)
     refreshSourceKeys(state, recordedInto)
+    state.show.programmerStore.recordedValues = baseline
     state.show.programmerStore.lastIncludedTarget = recordedInto
-    stampRecordedValues(state)
     // And the scenery half of that pointer: what the cue now says is the baseline Update's dirty
     // count reads — all of the held scenery, unless this Record left it out or took it away.
     state.programmerScenery.rebaseline(
