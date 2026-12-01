@@ -4,6 +4,13 @@ import kotlinx.serialization.Serializable
 import uk.me.cormack.lighting7.models.Timing
 import uk.me.cormack.lighting7.models.CueTargetDto
 
+/** A programmer effect's cue child ([ProgrammerFxOrigin]): the cue, and the child's uuid. */
+@Serializable
+data class FxOriginDto(
+    val cueId: Int,
+    val childUuid: String? = null,
+)
+
 /**
  * One running effect, as every transport reports it.
  *
@@ -123,7 +130,15 @@ data class FxDto(
      * a busk pad lights from, and an included effect is the programmer's to edit, not the Look's.
      */
     val includedLookId: Int? = null,
-    /** Whether an included Look effect has been changed since Include — what Update would write. */
+    /**
+     * The cue child this programmer-band effect is — the one Include ran or adopted it from, or a
+     * Record or Update wrote it as (hall-notes D16): the card's *from Q12*. Null otherwise.
+     */
+    val programmerOrigin: FxOriginDto? = null,
+    /**
+     * Whether an included Look effect, or a programmer effect standing for a cue child, has been
+     * changed since Include or the write that stamped it — what Update would write.
+     */
     val editedSinceInclude: Boolean = false,
     /**
      * Where a later programmer value holds this programmer FX back (hall-notes D5): each head with
@@ -223,7 +238,10 @@ internal fun FxInstance.toFxDto(
         ownBpm = ownBpm,
         natural = onNatural,
         includedLookId = includedLookFx?.lookId,
-        editedSinceInclude = includedLookFx?.let { lookFxSettings() != it.baseline } ?: false,
+        programmerOrigin = programmerOrigin?.let { FxOriginDto(it.cueId, it.childUuid) },
+        editedSinceInclude = includedLookFx?.let { lookFxSettings() != it.baseline }
+            ?: originBaseline?.takeIf { programmerOrigin != null }?.let { lookFxSettings() != it }
+            ?: false,
         // A paused FX paints nothing, so nothing holds it back; the pass may not run to say so.
         heldBackHeads = if (FxEngine.isProgrammerFxPriority(priority) && isRunning) heldBackHeads else emptyList(),
     )

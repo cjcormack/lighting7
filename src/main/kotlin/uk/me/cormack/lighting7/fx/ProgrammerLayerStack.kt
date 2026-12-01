@@ -1275,6 +1275,14 @@ class ProgrammerLayerStack(
         // layer-rank priorities still decide composition exactly as before.
         val spawning = mutableListOf<FxInstance>()
         val adopting = mutableListOf<FxEngine.LayerFxAdoption>()
+        // A layer standing for a cue layer that is live takes that cue's instance over rather than
+        // running a twin over it (hall-notes D15): Include of a live cue, and a reload's reinstate.
+        val cueLayerFx = if (layers.any { it.sourceCueLayerId != null }) {
+            eng.getActiveFx().filter { it.cueId != null && it.cueLayerId != null && !it.leaving }
+        } else {
+            emptyList()
+        }
+        val fromCues = LinkedHashMap<Int, MutableList<FxEngine.LayerFxAdoption>>()
 
         for ((layer, effect, target) in desired) {
             val key = ProgrammerLayerFxKey.of(layer.layerId, effect, target)
@@ -1298,6 +1306,17 @@ class ProgrammerLayerStack(
                 adopting += FxEngine.LayerFxAdoption(adoptee, key, priority)
                 continue
             }
+            val fromCue = byLayerId[layer.layerId]?.sourceCueLayerId?.let { cueLayerId ->
+                cueLayerFx.firstOrNull { running ->
+                    running.cueLayerId == cueLayerId && running.layerFxUuid != null && running.layerFxUuid == effect.uuid &&
+                        running.target.targetKey == target.key && fromCues.values.none { taken -> taken.any { it.instance === running } }
+                }
+            }
+            if (fromCue != null) {
+                fromCue.latestSeq = dated
+                fromCues.getOrPut(layer.layerId) { mutableListOf() } += FxEngine.LayerFxAdoption(fromCue, key, priority)
+                continue
+            }
             val override = byLayerId[layer.layerId]?.cycleOverride
             spawning += build(layer, effect, target, key, priority, override)?.also { it.latestSeq = dated } ?: continue
         }
@@ -1311,10 +1330,20 @@ class ProgrammerLayerStack(
                 instance.carryEnvelope(FxEnvelope.ramp(0.0, 1.0, fadeMs, EasingCurve.LINEAR, nowMs))
             }
         }
-        val spawned = eng.addFxBatch(spawning).size
+        val adoptedFromCues = fromCues.entries.sumOf { (layerId, list) ->
+            byLayerId[layerId]?.let { eng.adoptIntoProgrammerLayer(list, it.source).size } ?: 0
+        }
+        val spawned = eng.addFxBatch(spawning).size + adoptedFromCues
         adopt?.let { byLayerId[it.layerId] }?.let { eng.adoptIntoProgrammerLayer(adopting, it.source) }
 
-        val retracted = eng.releaseFx(live.filterKeys { it !in wanted }.values, fadeMs, valueMoves)
+        // One a cue lent the layer goes back to it while the cue is held, rather than stopping.
+        val leaving = live.filterKeys { it !in wanted }.values
+        val handedBack = if (leaving.any { it.adoptedFrom != null }) {
+            state()?.let { st -> st.show.cueStackManager.holds.handBackAdopted(st, leaving).mapTo(HashSet()) { it.id } }.orEmpty()
+        } else {
+            emptySet()
+        }
+        val retracted = eng.releaseFx(leaving.filter { it.id !in handedBack }, fadeMs, valueMoves)
 
         val repriorised = eng.repriorityProgrammerLayerFx(repriorities)
         FxSync(spawned, retracted, repriorised)

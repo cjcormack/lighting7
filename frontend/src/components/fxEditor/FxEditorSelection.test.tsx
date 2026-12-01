@@ -210,6 +210,14 @@ describe('the list', () => {
     expect(card(1)).toHaveTextContent('on Q12')
   })
 
+  it('names the cue an included FX came from on its Local card', () => {
+    mocks.effects = [fx(10, { programmerOrigin: { cueId: 12, childUuid: 'c-1' } }), fx(20)]
+    draw()
+    expect(card(10).dataset.cardKind).toBe('local')
+    expect(within(card(10)).getByText('from Q12')).toBeInTheDocument()
+    expect(card(20).querySelector('[data-fx-origin]')).toBeNull()
+  })
+
   it('says what each lane sits on', () => {
     draw()
     expect(within(lane('INTENSITY')).getByText(/^Underneath/)).toHaveTextContent('Underneath · Q12 60 %')

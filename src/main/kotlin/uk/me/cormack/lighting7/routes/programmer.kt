@@ -64,6 +64,8 @@ internal data class ProgrammerClearOutcome(val entryCount: Int, val fxCleared: I
  */
 internal fun clearProgrammerCompletely(state: State, fadeMs: Long = 0): ProgrammerClearOutcome {
     state.show.locateManager.reset()
+    // A live cue's effects Include adopted go back to it running, before the sweep would stop them.
+    state.show.cueStackManager.holds.handBackAllAdopted(state)
     state.show.programmerLayerStack.reset()
     val fxCleared = state.show.fxEngine.fadeOutProgrammerBandFx(fadeMs)
     val entryCount = state.show.fxEngine.programmer.clearAll(fadeMs)

@@ -254,9 +254,29 @@ the Look is next pressed or GO'd.
 **`include { cueId, mask? }`** loads a cue's assignments and immediate FX into the programmer as
 `INCLUDE`-owned slots and programmer-band FX, and returns the fixture keys for the sheet to
 select (MagicQ's "Select Heads on Include"). Two details earn their keep: an FX child the cue is
-already running is *not* re-spawned (there is no FX-vs-FX suppression, so a band duplicate would
-double-apply), and spawned instances leave `cueId` null so `removeCueFx` can't sweep the
-operator's programmer out from under them when the cue stops. A cue's or Look's **own scenery
+already running is never run twice (there is no FX-vs-FX suppression, so a band duplicate would
+double-apply) — it is adopted, as the next paragraph says — and spawned and adopted instances leave
+`cueId` null so `removeCueFx` can't sweep the operator's programmer out from under them when the cue
+stops.
+
+**Loading a cue gives one shape, live or not** (hall-notes D15, D16). A live cue's running FX are
+**adopted**: Include takes the instance itself into the programmer, keeping its id and phase — an
+ad-hoc child as a Local FX with `programmerOrigin` naming it, a layer's FX by the programmer layer
+that stands for that cue layer (`sourceCueLayerId`) — so loading the cue on stage moves nothing on
+the wire. An adopted FX is dated after the values Include wrote (D1), so a cue's Override FX stays
+over its own rows rather than being held back by them. The instance remembers where it came from
+(`FxInstance.adoptedFrom`): while the programmer holds it, the cue does not start a second copy on a
+re-fire (`CueHolds.bringOn` skips its key), it is weighed as its cue would weigh it — its stack's FX
+amount and any replacing stack above the cue — and **Clear hands it back** in phase, its settings
+edited back to the cue's as last written, at the cue's hold now — or stops it, when nothing holds the
+cue any more or the cue already runs that effect again. A layer taken off the programmer, and a
+Release of the heads it covers, hand an adopted FX back the same way. An adopted FX the operator
+stops from its card or splits per head, or an undo of the Include takes away, is gone until the cue's next GO. A cue that is
+not live arrives as the same cards, its FX spawned. Each FX standing for a cue child carries
+`programmerOrigin` on the FX list, which the card and the *All* table draw as *from Q12*, and
+`editedSinceInclude` against the cue child as stored (`originBaseline`), which the source strip counts
+as a change to write back: an adopted instance whose child was edited since the GO keeps running as
+it was and reads as edited, so the next Update writes what it runs. A cue's or Look's **own scenery
 rows** go into the programmer's scenery overlay with them (D8), each replacing what the overlay held
 on that element, a cue row's `transitionMs` kept beside the held state so Update writes it back on
 the clock it had — never the scenery the cue only tracks, and never masked. A cue that only moves
@@ -327,7 +347,8 @@ seen nor changed.
   where. An FX the operator stopped stays in the
   Look (Update deletes no FX), and what was written becomes the new baseline. The active-FX DTO
   carries `includedLookId` and `editedSinceInclude`, so the source strip's Update is enabled by an
-  FX edit too.
+  FX edit too. A cue's included FX carry `programmerOrigin` and the same `editedSinceInclude`, whose
+  baseline a Record or Update into the cue moves to what it wrote.
 
 There used to be a **cueEdit guard** here — an asymmetric one, because the risks were: Record and
 Update targeting a cue with an open cue-edit session answered **409 unless forced** (`beginEdit`

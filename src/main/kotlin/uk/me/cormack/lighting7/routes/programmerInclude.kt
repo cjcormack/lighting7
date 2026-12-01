@@ -15,6 +15,7 @@ import uk.me.cormack.lighting7.fx.ProgrammerOwner
 import uk.me.cormack.lighting7.fx.ProgrammerStore
 import uk.me.cormack.lighting7.fx.AttributeFamily
 import uk.me.cormack.lighting7.fx.canonicalAttributeName
+import uk.me.cormack.lighting7.fx.lookFxSettings
 import uk.me.cormack.lighting7.fx.maskAllows
 import uk.me.cormack.lighting7.fx.familyForAttribute
 import uk.me.cormack.lighting7.fx.familyForFxAttribute
@@ -125,38 +126,49 @@ internal fun includeCueIntoProgrammer(
         fixtureKeys += row.targetKey
     }
 
-    // One batched write: one lock acquisition, one controller transaction, one provenance
-    // emit. A large cue is hundreds of properties, and per-property publishing would make
-    // Include visibly stutter the rig.
-    if (writes.isNotEmpty()) {
-        engine.programmer.writeAttributes(
-            ProgrammerOwner.INCLUDE,
-            writes,
-            // Included content is recordable: Record TOUCHED and the Update checklist must
-            // both see it. Whether the operator subsequently *changed* it is a separate
-            // question, answered by the surviving INCLUDE slot rather than by this flag.
-            touched = true,
-            // A sticky editing owner, like WEB — absorb the sideband so a stale raw channel
-            // value can't resurface when the include is later released.
-            absorbSideband = true,
-            fadeMs = fadeMs,
-        )
-    }
+    // The live cue's effects are adopted before its values are written and stay on top of them
+    // until dated after them below (D1), so no pass in between paints a value over its own effect.
+    val fx = planIncludedFx(state, cueData, mask)
+    val adopted = engine.adoptCueFxAsLocal(fx.adopting)
 
-    // The cue's layers, as programmer layers. This spawns their effects too — the stack owns that
-    // — so `spawnIncludedFx` below is left with only the cue's *ad-hoc* children.
-    val (timedLayersSkipped, layerOutcome) = state.show.programmerLayerStack
-        .installFromCue(cueData.layers, fadeMs)
+    val (timedLayersSkipped, layerOutcome) = try {
+        // One batched write: one lock acquisition, one controller transaction, one provenance
+        // emit. A large cue is hundreds of properties, and per-property publishing would make
+        // Include visibly stutter the rig.
+        if (writes.isNotEmpty()) {
+            engine.programmer.writeAttributes(
+                ProgrammerOwner.INCLUDE,
+                writes,
+                // Included content is recordable: Record TOUCHED and the Update checklist must
+                // both see it. Whether the operator subsequently *changed* it is a separate
+                // question, answered by the surviving INCLUDE slot rather than by this flag.
+                touched = true,
+                // A sticky editing owner, like WEB — absorb the sideband so a stale raw channel
+                // value can't resurface when the include is later released.
+                absorbSideband = true,
+                fadeMs = fadeMs,
+            )
+        }
+
+        // The cue's layers, as programmer layers. This spawns their effects too — the stack owns that
+        // — so `planIncludedFx` above was left with only the cue's *ad-hoc* children.
+        state.show.programmerLayerStack.installFromCue(cueData.layers, fadeMs)
+            .also { engine.addFxBatch(fx.spawning) }
+    } finally {
+        engine.dateAdopted(adopted)
+    }
     val layerGroupKeys = cueData.layers
         .flatMap { layerTargets(it.source, it.targets) }
         .mapNotNull { (it.target as? TargetRef.Group)?.key }
         .toSet()
-
-    val fx = spawnIncludedFx(state, cueData, mask)
+    val fxSpawned = fx.spawning.size + adopted.size
+    if (fxSpawned > 0) {
+        logger.debug("include: brought {} programmer-band effect(s) in from cue {}", fxSpawned, cueData.cueId)
+    }
     fixtureKeys += fx.coveredFixtureKeys
 
     val nothingIncluded = writes.isEmpty() &&
-        fx.spawned == 0 && fx.alreadyRunning == 0 &&
+        fxSpawned == 0 && fx.alreadyRunning == 0 &&
         state.show.programmerStore.layers.isEmpty() && sceneryIncluded == 0
     if (nothingIncluded) {
         warnings += "Cue '${cueData.cueName}' has nothing to include" +
@@ -169,7 +181,7 @@ internal fun includeCueIntoProgrammer(
         // A palette layer's group targets are *real* information rather than inferred, unlike the
         // member rows' recovered hints — the layer names the group directly.
         groupKeys = (groupHints.values.toSet() + fx.groupKeys + layerGroupKeys).toList().sorted(),
-        fxSpawned = fx.spawned + layerOutcome.fxSpawned,
+        fxSpawned = fxSpawned + layerOutcome.fxSpawned,
         fxAlreadyRunning = fx.alreadyRunning,
         fxTimedSkipped = fx.timedSkipped + timedLayersSkipped,
         layersInstalled = state.show.programmerStore.layers.size,
@@ -230,8 +242,9 @@ private fun includeGroupHints(
     return out
 }
 
-private data class IncludedFxOutcome(
-    val spawned: Int,
+private data class IncludedFxPlan(
+    val spawning: List<FxInstance>,
+    val adopting: List<FxEngine.CueFxAdoption>,
     val alreadyRunning: Int,
     val timedSkipped: Int,
     val coveredFixtureKeys: Set<String>,
@@ -239,31 +252,35 @@ private data class IncludedFxOutcome(
 )
 
 /**
- * Re-spawn the cue's immediate FX children as programmer-band instances.
+ * Which of the cue's immediate FX children come into the programmer band, and how: spawned, or
+ * adopted from the live cue. The caller adds and adopts them, around its write of the cue's values.
  *
  * Two rules earn their keep here:
  *
- * 1. **Already-running children are skipped.** If the cue is live, its own instance is already
- *    producing exactly that output. There is no FX-vs-FX suppression in the engine
- *    (suppression keys off programmer *values*), so a band duplicate would compose on top and
- *    visibly double the effect under any non-`OVERRIDE` blend mode. So is a child the programmer
- *    already runs by its origin — an earlier Include's, or the Record or Update that wrote it.
- * 2. **`cueId`/`cueStackId` stay null** on spawned instances. Tagging them would let
+ * 1. **A live cue's own instances are adopted, not doubled** (hall-notes D15). Its instance is
+ *    already producing exactly that output, so it becomes a Local FX in place, phase kept, and the
+ *    cue gets it back on Clear ([uk.me.cormack.lighting7.fx.CueHolds.handBackAdopted]). A twin
+ *    spawned beside it would compose on top and double the effect under any non-`OVERRIDE` blend.
+ *    A child the programmer already runs by its origin — an earlier Include's, or the Record or
+ *    Update that wrote it — is skipped.
+ * 2. **`cueId`/`cueStackId` stay null** on spawned and adopted instances. Tagging them would let
  *    `removeCueFx` sweep the operator's programmer contents out from under them when
  *    the cue stops. `programmerOrigin` carries the provenance Update needs instead, and it is
  *    not something any cue-teardown path looks at.
  */
-private fun spawnIncludedFx(
+private fun planIncludedFx(
     state: State,
     cueData: CueApplyData,
     mask: Set<AttributeFamily>?,
-): IncludedFxOutcome {
+): IncludedFxPlan {
     val engine = state.show.fxEngine
-    // Instances are collected here and added in one `addFxBatch` below: adding them one at a
-    // time rebuilt the engine's sorted snapshots and re-broadcast the whole active-effect list
-    // per effect (sweep item C7). The duplicate guard reads the pre-loop `running` snapshot and
+    // Instances are collected here and added in one `addFxBatch` by the caller: adding them one at
+    // a time rebuilt the engine's sorted snapshots and re-broadcast the whole active-effect list
+    // per effect (sweep item C7). The live-instance match reads the pre-loop `running` snapshot and
     // never the instances this loop makes, so deferring the adds changes nothing it decides.
     val spawning = mutableListOf<FxInstance>()
+    // The live cue's own instances, which the programmer takes over in place (hall-notes D15).
+    val adopting = mutableListOf<FxEngine.CueFxAdoption>()
     var alreadyRunning = 0
     val covered = LinkedHashSet<String>()
     val groupKeys = LinkedHashSet<String>()
@@ -298,25 +315,26 @@ private fun spawnIncludedFx(
         // Include spawns a second copy on top of the live one. [FxInstance.registrationId] is the
         // id itself, so the test holds for both.
         //
-        // The two null clauses are what stop a *layer's* effect from masking a child it merely
-        // resembles. The child's own live instance still matches it exactly — same target,
-        // property and registration, and no layer provenance either — so a live cue's children
-        // are still skipped rather than doubled, which is the rule this guard exists for.
+        // The two null clauses are what stop a *layer's* effect from standing in for a child it
+        // merely resembles. The child's own live instance still matches it exactly — same target,
+        // property and registration, and no layer provenance either — so it is the one adopted.
         //
         // `source == null` rather than `lookId == null`: a **template** layer owns effects since
         // fx-templates D5, and `lookId` is null for those, so the old test read a template layer's
         // effect as a loose child and let Include mask a genuine one behind it.
         val registrationId = state.show.fxRegistry.getRegistration(fxSpec.fxType)?.id
-        val duplicate = (origin.childUuid != null && origin in included) || running.any {
-            it.target.targetKey == target.key &&
-                it.target.attribute == fxSpec.attribute &&
-                it.registrationId == registrationId &&
-                it.source == null && it.cueLayerId == null
-        }
-        if (duplicate) {
+        if (origin.childUuid != null && origin in included) {
             alreadyRunning++
             return
         }
+        val free = running.filter { it.source == null && it.cueLayerId == null && adopting.none { a -> a.instance === it } }
+        // The child's own instance by its row's uuid first, so two children on one key each find theirs.
+        val live = origin.childUuid?.let { uuid -> free.firstOrNull { it.layerFxUuid?.toString() == uuid } }
+            ?: free.firstOrNull {
+                it.target.targetKey == target.key &&
+                    it.target.attribute == fxSpec.attribute &&
+                    it.registrationId == registrationId
+            }
 
         val fxTarget = try {
             FxSpawner.resolveTargetForCue(state, target, fxSpec)
@@ -326,13 +344,23 @@ private fun spawnIncludedFx(
                 cueData.cueId, target.key, e.message,
             )
             null
-        } ?: return
+        }
+        // Built from the stored child either way: a live one is read for its settings only, so a
+        // child edited since the GO shows as an edit on the adopted card rather than moving the stage.
+        val instance = fxTarget?.let {
+            FxSpawner.createFxInstanceOrNull(fxSpec, it, state, "cue ${cueData.cueId}: included fx on '${target.key}'")
+        }
 
-        val instance = FxSpawner.createFxInstanceOrNull(
-            fxSpec, fxTarget, state, "cue ${cueData.cueId}: included fx on '${target.key}'",
-        ) ?: return
+        if (live != null) {
+            adopting += FxEngine.CueFxAdoption(live, origin, instance?.lookFxSettings() ?: live.lookFxSettings())
+            target.items.filterIsInstance<TargetRef.Group>().mapTo(groupKeys) { it.key }
+            covered += engine.fixtureKeysCoveredBy(live)
+            return
+        }
+        instance ?: return
         uk.me.cormack.lighting7.routes.markProgrammerOwned(instance, true)
         instance.programmerOrigin = origin
+        instance.originBaseline = instance.lookFxSettings()
         spawning += instance
 
         target.items.filterIsInstance<TargetRef.Group>().mapTo(groupKeys) { it.key }
@@ -348,13 +376,7 @@ private fun spawnIncludedFx(
         )
     }
 
-    engine.addFxBatch(spawning)
-    val spawned = spawning.size
-
-    if (spawned > 0) {
-        logger.debug("include: spawned {} programmer-band effect(s) from cue {}", spawned, cueData.cueId)
-    }
-    return IncludedFxOutcome(spawned, alreadyRunning, timedSkipped, covered, groupKeys)
+    return IncludedFxPlan(spawning, adopting, alreadyRunning, timedSkipped, covered, groupKeys)
 }
 
 /** Ad-hoc children and look effects share a shape; this is the adapter the hold registry's bring-on also uses. */

@@ -105,7 +105,7 @@ private data class IncludedLookFxResult(
 
 /**
  * Run a Look's effects in the programmer band, each stamped with the stored effect it realises
- * ([uk.me.cormack.lighting7.fx.IncludedLookFx]) — `spawnIncludedFx`'s rules for a cue's
+ * ([uk.me.cormack.lighting7.fx.IncludedLookFx]) — `planIncludedFx`'s rules for a cue's
  * children, applied to a Look's:
  *
  * - **Already running is skipped.** Where the Look is live — a programmer layer, a cue's layer —

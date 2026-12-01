@@ -1483,7 +1483,18 @@ over a Local FX on the same key (any layer above the bottom one did) now applies
   uuid, whatever its type is now), and any other FX onto the first child of its target, type and
   attribute that no other FX took, and Remove deletes the child that same pairing names; Replace
   pairs by that key alone, in order. Either way two stacked
-  FX of one type on one head stay two children, and a second Include does not run a child twice. A writer that takes an explicit list — the
+  FX of one type on one head stay two children, and a second Include does not run a child twice.
+  Include of a live cue does not spawn its children at all but adopts the running instances
+  (hall-notes D15): `FxEngine.adoptCueFxAsLocal` for an ad-hoc child, `adoptIntoProgrammerLayer`
+  for a layer's FX, each recording `FxInstance.adoptedFrom` (the cue, its stack, priority and source,
+  the child's `CueFxKey` and its settings) before letting go of the cue's tags; `carryFrom` carries it
+  through an edit or a programmer restore, a split's head copies do not. A cue's restamp moves
+  `adoptedFrom.priority` with its hold, and `weighingStackOf` and `underReplacing` weigh an adopted
+  instance by it, so its stack's FX amount and a replacing stack above the cue reach it as before
+  Include. A Record or Update that writes the child moves `adoptedFrom`'s settings and key to what it
+  wrote. `CueHolds.handBackAdopted` is the way back, on Clear, a Release of its heads and when a
+  programmer layer drops one: tagged with the stack and priority of the cue's hold now, or stopped
+  when nothing holds the cue or the cue already runs that key. A writer that takes an explicit list — the
   cue and Look bodies, MCP's `create_look` and `create_cue` — stores it in the list's order
   (`inListOrder`). The spawners give the order back: a cue's GO and loose holds, a Look press,
   Include, copy and duplicate all read a home's FX by `sortOrder`, then id, and add them in that

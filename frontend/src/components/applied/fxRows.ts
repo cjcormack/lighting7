@@ -81,6 +81,7 @@ export function saveAsPaletteOffer(
 export function homeOf(
   effect: ActiveFx,
   layerHomes: ReadonlyMap<number, { name: string; position: number }>,
+  cueLabel?: (cueId: number) => string | undefined,
 ): { label: string; detail?: string } {
   if (effect.programmerLayerId != null) {
     const home = layerHomes.get(effect.programmerLayerId)
@@ -95,6 +96,10 @@ export function homeOf(
     }
   }
   if (effect.cueId != null) return { label: 'on this cue', detail: 'ad-hoc' }
+  // Where Include brought it from (hall-notes D16), or the cue a Record or Update wrote it into.
+  if (effect.programmerOwned && effect.programmerOrigin != null) {
+    return { label: `from ${cueLabel?.(effect.programmerOrigin.cueId) ?? 'its cue'}`, detail: 'yours until recorded' }
+  }
   if (effect.programmerOwned) return { label: 'programmer band', detail: 'yours until recorded' }
   return { label: 'base' }
 }

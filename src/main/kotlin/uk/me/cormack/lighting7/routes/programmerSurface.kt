@@ -1,6 +1,8 @@
 package uk.me.cormack.lighting7.routes
 
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import uk.me.cormack.lighting7.fx.lookFxSettings
+import uk.me.cormack.lighting7.fx.settingsSnapshot
 import uk.me.cormack.lighting7.fx.FxInstance
 import uk.me.cormack.lighting7.fx.IncludedTarget
 import uk.me.cormack.lighting7.fx.ProgrammerFxOrigin
@@ -255,11 +257,26 @@ private fun stampWrittenFxOrigins(
     recording: ProgrammerRecording,
     stamps: (FxInstance) -> Boolean = { true },
 ) {
+    var stamped = false
     for ((effectId, childUuid) in recording.adHocSourceIds.zip(outcome.fxChildren)) {
         if (effectId == null || childUuid == null) continue
         val effect = state.show.fxEngine.getFx(effectId)?.takeIf(stamps) ?: continue
         effect.programmerOrigin = ProgrammerFxOrigin(outcome.cueId, ProgrammerFxOrigin.Kind.AD_HOC, childUuid)
+        // What was written is what a later edit is measured from, so the FX list's
+        // `editedSinceInclude` moves and the source strip stops offering an Update for it.
+        effect.originBaseline = effect.lookFxSettings()
+        // And what Clear hands back to a cue that lent it: the child as now written.
+        effect.adoptedFrom?.takeIf { it.cueId == outcome.cueId }?.let { from ->
+            val uuid = runCatching { java.util.UUID.fromString(childUuid) }.getOrNull() ?: from.key.uuid
+            effect.layerFxUuid = uuid
+            effect.adoptedFrom = from.copy(
+                key = from.key.copy(uuid = uuid),
+                settings = effect.settingsSnapshot(state.show.fxEngine.speedMasters.master1Uuid()),
+            )
+        }
+        stamped = true
     }
+    if (stamped) state.show.fxEngine.republishFxStates()
 }
 
 /** [this] with [scenery]'s write folded in, its warnings beside the lighting ones. */

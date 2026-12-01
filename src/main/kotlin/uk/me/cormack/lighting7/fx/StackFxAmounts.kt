@@ -78,9 +78,10 @@ class StackFxAmounts(
  * A **leaving** instance keeps its cue and its priority, so it shrinks from the FX amount of the stack
  * that let it go rather than jumping to full as its fade starts: a releasing stack keeps its rank
  * until its release ends, and a rank change restamps a fading instance with its stack's
- * (busk-stack plan §3 "Priority").
+ * (busk-stack plan §3 "Priority"). One the programmer adopted from a live cue (hall-notes D15) is
+ * weighed as its cue would weigh it, by [AdoptedCueFx.priority], so Include does not move it.
  */
 internal fun weighingStackOf(effect: FxInstance, ranks: StackRanks?): Int? {
-    if (effect.cueId == null) return null
-    return ranks?.stackAt(effect.priority)
+    val priority = if (effect.cueId != null) effect.priority else effect.adoptedFrom?.priority ?: return null
+    return ranks?.stackAt(priority)
 }

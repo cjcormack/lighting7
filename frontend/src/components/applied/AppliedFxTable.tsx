@@ -30,6 +30,7 @@ import { HeldBlindMark } from '@/components/fx/HeldBlindMark'
 import { BRING_TO_FRONT_TITLE, LaterValueMark, laterValueHeads, laterValueWords } from '@/components/fx/LaterValueMark'
 import { useStopFx, useToggleFxPause } from '@/components/fx/useFxControls'
 import { NewPaletteFromFxSheet } from '@/components/programmer/NewPaletteFromFxSheet'
+import { useCueLabel } from '@/components/fixtureSheet/fxLabels'
 import { homeOf, layerHomesOf, saveAsPaletteOffer } from './fxRows'
 import { ProgrammerAddFxSheet, useProgrammerAddFx } from '@/components/programmer/ProgrammerAddFx'
 import {
@@ -113,6 +114,7 @@ export function AppliedFxTable({
   const stop = useStopFx()
   const controls = useMemo(() => ({ togglePause, stop }), [stop, togglePause])
   const coarse = useCoarsePointer()
+  const cueLabel = useCueLabel()
 
   const [saving, setSaving] = useState<ActiveFx | null>(null)
   // The selection, published for the Values grid's rings (tables-colours plan D3) and taken back
@@ -134,7 +136,7 @@ export function AppliedFxTable({
       return {
         id: fxRowId(effect.id),
         effect,
-        home: homeOf(effect, layerHomes),
+        home: homeOf(effect, layerHomes, cueLabel),
         homeKind: fxHomeOf(effect),
         state: fxStateOf(effect, heldByBlind),
         heldByBlind,
@@ -143,7 +145,7 @@ export function AppliedFxTable({
         steps: stepNames(effect, palettesByUuid),
       }
     })
-  }, [blind, effects, layers, palettesByUuid])
+  }, [blind, cueLabel, effects, layers, palettesByUuid])
 
   const chip = parseFxHome(view.chip)
   const rows = useMemo(() => {
