@@ -7,6 +7,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -21,6 +22,7 @@ import uk.me.cormack.lighting7.models.ProjectKind
 import uk.me.cormack.lighting7.models.DaoSyncConfig
 import uk.me.cormack.lighting7.models.DaoSyncConfigs
 import uk.me.cormack.lighting7.state.State
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -65,9 +67,15 @@ class AutoSyncScheduler(
     private val cloudBaseUrl: String? = null,
     /** A monotonic clock in nanoseconds, which spaces nudges. */
     private val nanoClock: () -> Long = System::nanoTime,
+    /** Where the loops run; [stop] cancels it. */
+    private val scope: CoroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
+    /** One tick's sync run: the engine's, unless a test holds a tick inside it. */
+    private val runSync: suspend (projectId: Int, projectUuid: UUID, installUuid: UUID, installFriendlyName: String) -> Unit =
+        { projectId, projectUuid, installUuid, installFriendlyName ->
+            engine.runSync(projectId, projectUuid, installUuid, installFriendlyName, SyncTrigger.AUTO)
+        },
 ) {
 
-    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val perProjectJobs = ConcurrentHashMap<Int, Job>()
 
     /** Each running loop's wake-up, which a nudge sends to. */
@@ -170,46 +178,53 @@ class AutoSyncScheduler(
             withTimeoutOrNull(ms) { wake.receive() }
         }
         val job = scope.launch {
-            // Wait one full interval before the first tick so a freshly-enabled auto-sync
-            // doesn't fire mid-form-submission. A cloud's nudge is no form, so it may end the wait.
-            pause(effective)
-            // Consecutive blocked ticks, kept in loop-local scope on purpose: `reschedule`
-            // cancels and relaunches this coroutine, so a config change resets the backoff for free.
-            var consecutiveBlocked = 0
-            while (isActive) {
-                wake.tryReceive()
-                when (val result = runOneTick(projectId)) {
-                    is TickResult.Blocked -> {
-                        consecutiveBlocked += 1
-                        val nextMs = nextDelayMs(effective, consecutiveBlocked)
-                        if (consecutiveBlocked == 1) {
-                            // Transition only. Repeating this every tick is how a single
-                            // dead credential produced ~1,400 log lines a day.
-                            logger.warn(
-                                "Auto-sync for project {} is not getting through ({}); backing off, " +
-                                    "next attempt in {}s.",
-                                projectId, result.reason, nextMs / 1_000,
-                            )
-                            result.logEvent?.let { syncLogger.warn(projectId, it, result.logMessage) }
-                        } else {
-                            logger.debug(
-                                "Auto-sync for project {} still blocked after {} attempts ({}); " +
-                                    "next attempt in {}s",
-                                projectId, consecutiveBlocked, result.reason, nextMs / 1_000,
-                            )
+            try {
+                // Wait one full interval before the first tick so a freshly-enabled auto-sync
+                // doesn't fire mid-form-submission. A cloud's nudge is no form, so it may end the wait.
+                pause(effective)
+                // Consecutive blocked ticks, kept in loop-local scope on purpose: `reschedule`
+                // cancels and relaunches this coroutine, so a config change resets the backoff for free.
+                var consecutiveBlocked = 0
+                while (isActive) {
+                    wake.tryReceive()
+                    when (val result = runOneTick(projectId)) {
+                        is TickResult.Blocked -> {
+                            consecutiveBlocked += 1
+                            val nextMs = nextDelayMs(effective, consecutiveBlocked)
+                            if (consecutiveBlocked == 1) {
+                                // Transition only. Repeating this every tick is how a single
+                                // dead credential produced ~1,400 log lines a day.
+                                logger.warn(
+                                    "Auto-sync for project {} is not getting through ({}); backing off, " +
+                                        "next attempt in {}s.",
+                                    projectId, result.reason, nextMs / 1_000,
+                                )
+                                result.logEvent?.let { event -> logActivity(projectId) { warn(projectId, event, result.logMessage) } }
+                            } else {
+                                logger.debug(
+                                    "Auto-sync for project {} still blocked after {} attempts ({}); " +
+                                        "next attempt in {}s",
+                                    projectId, consecutiveBlocked, result.reason, nextMs / 1_000,
+                                )
+                            }
+                            delay(nextMs)
                         }
-                        delay(nextMs)
-                    }
-                    // No run happened, so there is nothing to call recovered and nothing to
-                    // back off from — the loop is about to exit anyway in both cases.
-                    TickResult.Idle -> pause(effective)
-                    // The recovery row is written by runOneTick, which owns the cross-loop
-                    // failure memory; this branch only decides when to tick next.
-                    TickResult.Ran -> {
-                        consecutiveBlocked = 0
-                        pause(effective)
+                        // No run happened, so there is nothing to call recovered and nothing to
+                        // back off from — the loop is about to exit anyway in both cases.
+                        TickResult.Idle -> pause(effective)
+                        // The recovery row is written by runOneTick, which owns the cross-loop
+                        // failure memory; this branch only decides when to tick next.
+                        TickResult.Ran -> {
+                            consecutiveBlocked = 0
+                            pause(effective)
+                        }
                     }
                 }
+            } catch (t: Throwable) {
+                // A tick blocked in JDBC or JGit doesn't see stop()'s cancel, so it runs on into the pool
+                // State.shutdown has closed. Once stopped, what it throws is the teardown's, not a failure.
+                if (isActive) throw t
+                if (t !is CancellationException) logger.debug("Auto-sync loop for project {} ended after stop", projectId, t)
             }
         }
         perProjectJobs[projectId] = job
@@ -242,16 +257,31 @@ class AutoSyncScheduler(
      * broken" — and that is the state someone lands in immediately after doing what the UI asked
      * of them.
      */
-    private fun announceRecovery(projectId: Int) {
+    private suspend fun announceRecovery(projectId: Int) {
         val failures = blockedSince.remove(projectId) ?: return
         logger.info(
             "Auto-sync for project {} recovered after {} blocked attempt(s).",
             projectId, failures,
         )
-        syncLogger.info(
-            projectId, SyncLogEvent.AUTO_SYNC_RECOVERED,
-            "Auto-sync recovered after $failures blocked attempt(s).",
-        )
+        logActivity(projectId) {
+            info(projectId, SyncLogEvent.AUTO_SYNC_RECOVERED, "Auto-sync recovered after $failures blocked attempt(s).")
+        }
+    }
+
+    /** Write an activity row, whose failure must not end the loop that wrote it. */
+    private suspend inline fun logActivity(projectId: Int, row: SyncLogger.() -> Unit) {
+        try {
+            syncLogger.row()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            // Once stopped, the pool has most likely closed under the tick: teardown, not a failure.
+            if (currentCoroutineContext().isActive) {
+                logger.warn("Couldn't write auto-sync's activity row for project {}", projectId, t)
+            } else {
+                logger.debug("Couldn't write auto-sync's activity row for project {} after stop", projectId, t)
+            }
+        }
     }
 
     private suspend fun classifyTick(projectId: Int): TickResult {
@@ -293,13 +323,7 @@ class AutoSyncScheduler(
         }
 
         return try {
-            engine.runSync(
-                projectId = projectId,
-                projectUuid = decision.projectUuid,
-                installUuid = decision.installUuid,
-                installFriendlyName = decision.installFriendly,
-                trigger = SyncTrigger.AUTO,
-            )
+            runSync(projectId, decision.projectUuid, decision.installUuid, decision.installFriendly)
             TickResult.Ran
         } catch (e: SyncException) {
             // The engine already wrote the RUN_FAILED row via withProjectLock, and the
@@ -320,10 +344,9 @@ class AutoSyncScheduler(
             // path: a network failure reaches us as a GitTransportException from
             // JGitClient (only 401/403 become GitAuthException), so it never passes
             // through the engine's SyncException handler.
-            syncLogger.error(
-                projectId, SyncLogEvent.RUN_FAILED,
-                "Unexpected error: ${t.message ?: t.javaClass.simpleName}",
-            )
+            logActivity(projectId) {
+                error(projectId, SyncLogEvent.RUN_FAILED, "Unexpected error: ${t.message ?: t.javaClass.simpleName}")
+            }
             TickResult.Blocked(t.toString())
         }
     }
@@ -363,8 +386,8 @@ class AutoSyncScheduler(
         data object SessionPending : TickDecision()
         data object ProjectGone : TickDecision()
         data class Run(
-            val projectUuid: java.util.UUID,
-            val installUuid: java.util.UUID,
+            val projectUuid: UUID,
+            val installUuid: UUID,
             val installFriendly: String,
         ) : TickDecision()
     }
