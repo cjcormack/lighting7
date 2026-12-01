@@ -1,5 +1,8 @@
 package uk.me.cormack.lighting7.plugins
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import io.ktor.serialization.*
 import io.ktor.serialization.kotlinx.*
@@ -72,154 +75,169 @@ fun Application.configureSockets(state: State) {
         val connections = Collections.synchronizedSet<SocketConnection?>(LinkedHashSet())
 
         webSocket("/api") {
-            // Auth check first: a browser cannot read a 401 on the upgrade response, but it
-            // can read a close code — so accept the upgrade, then close 4401 immediately.
-            // Bootstrap-open (zero users) admits everyone, mirroring the REST gate.
-            val caller = call.resolveCaller(state)
-            val wsUser = (caller as? Caller.SignedIn)?.user
-            if (state.authService.hasAnyUser && wsUser == null) {
-                val reason = when (caller) {
-                    is Caller.Unlinked -> ErrorCode.CLOUD_ACCOUNT_NOT_LINKED
-                    is Caller.Refused -> caller.code
-                    else -> "unauthenticated"
-                }
-                close(CloseReason(4401, reason))
-                return@webSocket
-            }
-
-            // Where the socket came from, for `render_view`: a render is only ever asked of a socket
-            // on this listener (never the public one — decided by port, `isRemote`), and a window on
-            // the desk machine itself is asked first.
-            val peer = runCatching { java.net.InetAddress.getByName(call.request.origin.remoteAddress) }.getOrNull()
-            val scope = SocketScope(
-                this,
-                state,
-                wsUser,
-                remote = call.isRemote,
-                loopbackPeer = peer?.isLoopbackAddress == true,
-                remoteChannelStateHz = state.cloud.config.remoteChannelStateHz,
-            )
-
-            // Live revocation (plan 3.5): the check above only runs at upgrade time, so
-            // without this, "disable that operator" or a QR password reset would leave
-            // their already-open socket streaming until they happened to make a REST
-            // call. Registered before the warm-up wait so a session revoked mid-boot
-            // closes too.
-            wsUser?.let { identity ->
-                scope.subscribe(state.authService.revocations) { revokedTokenHash ->
-                    if (revokedTokenHash == identity.sessionTokenHash) {
-                        close(CloseReason(4401, "session revoked"))
-                    }
-                }
-            }
-            // A remote session through the cloud ends on its own terms (revoked, lapsed, switched off,
-            // its user's credentials moved): its socket closes the moment it does.
-            (caller as? Caller.SignedIn)?.bearer?.session?.let { remote ->
-                scope.subscribe(flow { emit(remote.ended.await()) }) { close(CloseReason(4401, "session ended")) }
-            }
-
-            // Machine-scoped change broadcasts (accounts, install row). Registered here, in the
-            // same pre-warm-up band as the revocation stream above and for the same reason: none
-            // of it touches `state.show` — `state.authService` is constructed before any show
-            // exists and is never replaced on project switch. Registering it with the
-            // show-dependent subscriptions below would lose events instead of delaying them,
-            // because the client's `open` catch-up has already fired by the time this handler
-            // parks in the boot-progress collect, and a FAILED boot returns before that cluster
-            // is ever reached — leaving a desk whose show didn't start with no live account
-            // administration, which is when you want it most.
-            //
-            // A client can therefore receive these frames while it is still showing the boot
-            // overlay. Harmless: the invalidations are idempotent and the tags have no
-            // subscribers yet.
-            setupMachineSubscriptions(scope)
-
-            // The windows registry, in the same pre-warm-up band and for the same reason: it
-            // reads nothing off `state.show`, and a window is a fact about the machine — it
-            // outlives a project switch, so it is not cleared in State's project collector
-            // either (multi-screen plan §3.4). A client therefore has `windows.state` while it
-            // is still showing the boot overlay, and the Screens sheet can list a window whose
-            // desk is mid-warm-up rather than an empty registry that fills in later.
-            //
-            // Note what this does *not* buy: inbound frames are only read in the message loop
-            // below, which is behind the warm-up gate, so a client's own `windows.announce` is
-            // still handled only once the show is ready. The registration's job is the snapshot
-            // and the broadcast, not the announce.
-            setupWindowsSubscriptions(scope)
-
-            // Server-first warm-up: the subscription setup below touches `state.show` and its
-            // fixtures/FX engine, which aren't usable until `show.start()` completes. Stream boot
-            // progress and hold setup until the show is ready (gating on `isShowReady`, mirroring
-            // the REST gate — so we wait for start(), not just the Show constructor). Done *before*
-            // registering into `connections` so a client that disconnects mid-warm-up leaves
-            // nothing to clean up. Terminate on FAILED too, so a boot failure doesn't hang the
-            // socket; if boot failed we send the terminal frame and close without wiring show
-            // subscriptions (they would throw / serve an unusable show).
-            scope.send(BootProgressStateOutMessage(state.bootProgress.current))
-            if (!state.isShowReady) {
-                state.bootProgress.flow
-                    .takeWhile { !state.isShowReady && it.phase != BootPhase.FAILED }
-                    .collect { scope.send(BootProgressStateOutMessage(it)) }
-                scope.send(BootProgressStateOutMessage(state.bootProgress.current))
-                if (!state.isShowReady) return@webSocket
-            }
-
-            val thisConnection = SocketConnection(this)
-            connections += thisConnection
-
-            val unregisterBroadcastListener = setupBroadcastSubscriptions(scope)
-            setupParkSubscriptions(scope)
-            setupFxSubscriptions(scope)
-            setupProjectSubscriptions(scope)
-            setupSurfaceSubscriptions(scope)
-            setupGrandMasterSubscriptions(scope)
-            setupRecentValuesSubscriptions(scope)
-            setupLocateSubscriptions(scope)
-            setupStackFxAmountSubscriptions(scope)
-            setupMoveInDarkSubscriptions(scope)
-            setupSelectionSubscriptions(scope)
-            setupBuskSubscriptions(scope)
-            setupCloudSyncSubscriptions(scope)
-            setupProgrammerSubscriptions(scope)
-            setupHistorySubscriptions(scope)
-            setupSpeedMasterSubscriptions(scope)
-            setupHandSubscriptions(scope)
-            setupScenerySubscriptions(scope)
-            setupEffectsSubscriptions(scope)
-            setupRigSafetySubscriptions(scope)
-            setupVenueSubscriptions(scope)
-            setupStageRenderSubscriptions(scope)
-
-            DeskMetrics.global.wsClients.incrementAndGet()
             try {
-                for (frame in incoming) {
-                    // Per-message guard: one bad frame (unknown universe, stale fixture key,
-                    // malformed payload) must not tear down the operator's whole socket.
-                    try {
-                        when (val message = converter?.deserialize<InMessage>(frame)) {
-                            null -> System.err.println("WS /api: undeserializable frame ignored")
-                            else -> scope.traceMessage(message) { withContext(scope.writeOrigin(message)) { dispatch(scope, message) } }
-                        }
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        System.err.println("WS /api: error handling frame: ${e.message}")
-                    }
-                }
-            } finally {
-                connections -= thisConnection
-                DeskMetrics.global.wsClients.decrementAndGet()
-                scope.cancelAll()
-                scope.ownedIdentifySessions.toList().forEach { state.surfaceIdentify.cancel(it) }
-                scope.ownedIdentifySessions.clear()
-                // A window's registry row lives exactly as long as its socket — that is what
-                // makes a closed window disappear from the Screens sheet without a heartbeat.
-                // A no-op for a connection that never announced.
-                state.windowRegistry.remove(scope.id)
-                // And a render it was asked for ends now rather than at its timeout.
-                state.stageRender.detach(scope.id)
-                unregisterBroadcastListener()
+                serveApi(state, connections)
+            } catch (e: CancellationException) {
+                // A send cut short by this socket's own close (a 4401 while it warms up, say): Ktor completes
+                // closeReason before it cancels the outgoing channel. Returning lets Ktor finish writing the close
+                // frame; throwing drops the connection first, and the client reads 1006.
+                if (currentCoroutineContext().isActive && closeReason.isCompleted) return@webSocket
+                throw e
             }
         }
+    }
+}
+
+/** One `/api` connection, from its auth check to its teardown. */
+private suspend fun DefaultWebSocketServerSession.serveApi(state: State, connections: MutableSet<SocketConnection?>) {
+    // Auth check first: a browser cannot read a 401 on the upgrade response, but it
+    // can read a close code — so accept the upgrade, then close 4401 immediately.
+    // Bootstrap-open (zero users) admits everyone, mirroring the REST gate.
+    val caller = call.resolveCaller(state)
+    val wsUser = (caller as? Caller.SignedIn)?.user
+    if (state.authService.hasAnyUser && wsUser == null) {
+        val reason = when (caller) {
+            is Caller.Unlinked -> ErrorCode.CLOUD_ACCOUNT_NOT_LINKED
+            is Caller.Refused -> caller.code
+            else -> "unauthenticated"
+        }
+        close(CloseReason(4401, reason))
+        return
+    }
+
+    // Where the socket came from, for `render_view`: a render is only ever asked of a socket
+    // on this listener (never the public one — decided by port, `isRemote`), and a window on
+    // the desk machine itself is asked first.
+    val peer = runCatching { java.net.InetAddress.getByName(call.request.origin.remoteAddress) }.getOrNull()
+    val scope = SocketScope(
+        this,
+        state,
+        wsUser,
+        remote = call.isRemote,
+        loopbackPeer = peer?.isLoopbackAddress == true,
+        remoteChannelStateHz = state.cloud.config.remoteChannelStateHz,
+    )
+
+    var thisConnection: SocketConnection? = null
+    var unregisterBroadcastListener: (() -> Unit)? = null
+    var counted = false
+    try {
+        // Live revocation (plan 3.5): the check above only runs at upgrade time, so
+        // without this, "disable that operator" or a QR password reset would leave
+        // their already-open socket streaming until they happened to make a REST
+        // call. Registered before the warm-up wait so a session revoked mid-boot
+        // closes too.
+        wsUser?.let { identity ->
+            scope.subscribe(state.authService.revocations) { revokedTokenHash ->
+                if (revokedTokenHash == identity.sessionTokenHash) {
+                    close(CloseReason(4401, "session revoked"))
+                }
+            }
+        }
+        // A remote session through the cloud ends on its own terms (revoked, lapsed, switched off,
+        // its user's credentials moved): its socket closes the moment it does.
+        (caller as? Caller.SignedIn)?.bearer?.session?.let { remote ->
+            scope.subscribe(flow { emit(remote.ended.await()) }) { close(CloseReason(4401, "session ended")) }
+        }
+
+        // Machine-scoped change broadcasts (accounts, install row). Registered here, in the
+        // same pre-warm-up band as the revocation stream above and for the same reason: none
+        // of it touches `state.show` — `state.authService` is constructed before any show
+        // exists and is never replaced on project switch. Registering it with the
+        // show-dependent subscriptions below would lose events instead of delaying them,
+        // because the client's `open` catch-up has already fired by the time this handler
+        // parks in the boot-progress collect, and a FAILED boot returns before that cluster
+        // is ever reached — leaving a desk whose show didn't start with no live account
+        // administration, which is when you want it most.
+        //
+        // A client can therefore receive these frames while it is still showing the boot
+        // overlay. Harmless: the invalidations are idempotent and the tags have no
+        // subscribers yet.
+        setupMachineSubscriptions(scope)
+
+        // The windows registry, in the same pre-warm-up band and for the same reason: it
+        // reads nothing off `state.show`, and a window is a fact about the machine — it
+        // outlives a project switch, so it is not cleared in State's project collector
+        // either (multi-screen plan §3.4). A client therefore has `windows.state` while it
+        // is still showing the boot overlay, and the Screens sheet can list a window whose
+        // desk is mid-warm-up rather than an empty registry that fills in later.
+        //
+        // Note what this does *not* buy: inbound frames are only read in the message loop
+        // below, which is behind the warm-up gate, so a client's own `windows.announce` is
+        // still handled only once the show is ready. The registration's job is the snapshot
+        // and the broadcast, not the announce.
+        setupWindowsSubscriptions(scope)
+
+        // Server-first warm-up: the subscription setup below touches `state.show` and its
+        // fixtures/FX engine, which aren't usable until `show.start()` completes. Stream boot
+        // progress and hold setup until the show is ready (gating on `isShowReady`, mirroring
+        // the REST gate — so we wait for start(), not just the Show constructor). Done *before*
+        // registering into `connections`. Terminate on FAILED too, so a boot failure doesn't hang the
+        // socket; if boot failed we send the terminal frame and close without wiring show
+        // subscriptions (they would throw / serve an unusable show).
+        scope.send(BootProgressStateOutMessage(state.bootProgress.current))
+        if (!state.isShowReady) {
+            state.bootProgress.flow
+                .takeWhile { !state.isShowReady && it.phase != BootPhase.FAILED }
+                .collect { scope.send(BootProgressStateOutMessage(it)) }
+            scope.send(BootProgressStateOutMessage(state.bootProgress.current))
+            if (!state.isShowReady) return
+        }
+
+        thisConnection = SocketConnection(this).also { connections += it }
+
+        unregisterBroadcastListener = setupBroadcastSubscriptions(scope)
+        setupParkSubscriptions(scope)
+        setupFxSubscriptions(scope)
+        setupProjectSubscriptions(scope)
+        setupSurfaceSubscriptions(scope)
+        setupGrandMasterSubscriptions(scope)
+        setupRecentValuesSubscriptions(scope)
+        setupLocateSubscriptions(scope)
+        setupStackFxAmountSubscriptions(scope)
+        setupMoveInDarkSubscriptions(scope)
+        setupSelectionSubscriptions(scope)
+        setupBuskSubscriptions(scope)
+        setupCloudSyncSubscriptions(scope)
+        setupProgrammerSubscriptions(scope)
+        setupHistorySubscriptions(scope)
+        setupSpeedMasterSubscriptions(scope)
+        setupHandSubscriptions(scope)
+        setupScenerySubscriptions(scope)
+        setupEffectsSubscriptions(scope)
+        setupRigSafetySubscriptions(scope)
+        setupVenueSubscriptions(scope)
+        setupStageRenderSubscriptions(scope)
+
+        DeskMetrics.global.wsClients.incrementAndGet()
+        counted = true
+        for (frame in incoming) {
+            // Per-message guard: one bad frame (unknown universe, stale fixture key,
+            // malformed payload) must not tear down the operator's whole socket.
+            try {
+                when (val message = converter?.deserialize<InMessage>(frame)) {
+                    null -> System.err.println("WS /api: undeserializable frame ignored")
+                    else -> scope.traceMessage(message) { withContext(scope.writeOrigin(message)) { dispatch(scope, message) } }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                System.err.println("WS /api: error handling frame: ${e.message}")
+            }
+        }
+    } finally {
+        thisConnection?.let { connections -= it }
+        if (counted) DeskMetrics.global.wsClients.decrementAndGet()
+        scope.cancelAll()
+        scope.ownedIdentifySessions.toList().forEach { state.surfaceIdentify.cancel(it) }
+        scope.ownedIdentifySessions.clear()
+        // A window's registry row lives exactly as long as its socket — that is what
+        // makes a closed window disappear from the Screens sheet without a heartbeat.
+        // A no-op for a connection that never announced.
+        state.windowRegistry.remove(scope.id)
+        // And a render it was asked for ends now rather than at its timeout.
+        state.stageRender.detach(scope.id)
+        unregisterBroadcastListener?.invoke()
     }
 }
 

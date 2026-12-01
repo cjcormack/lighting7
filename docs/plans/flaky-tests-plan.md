@@ -53,7 +53,6 @@ The plan's own rules:
 | `InstallCloudRoutesTest` "the backup settings change only on the desk's own listener, and Back up now needs an adopted desk", `kotlinx.coroutines.test.UncaughtExceptionsBeforeTest` | Seen locally on `claude/sharp-turing-53xue6` (moving-head FX session 1, uncommitted on 2cf43a9, 2026-11-28, Linux cloud container), 1 of 1 runs of the `mcp`, `ai`, `fx` and `routes` packages together; passed in a narrowed re-run on the same tree. | Not traced. As `BrowserTunnelTest`'s row: an exception an earlier test in the same fork leaked into `runTest`'s handler, so the culprit is that earlier test; nothing in that session touched cloud routes or backups. Session 8 fixed the one leak that has been named (`TelemetryTest`'s row in §4): an auto-sync tick that outlived its desk's pool. This row printed no leak, so whether it was the same culprit is unknown; if it fails again, `tasks.test`'s print names the leaker. | 8 |
 | `FixtureColoursTest` "the bulk path colours a marquee of patches in one request and names every bad colour at once", `kotlinx.coroutines.test.UncaughtExceptionsBeforeTest` | Seen locally on `claude/trusting-tesla-c2obg1` (timeline-rig session 2, uncommitted on 8e834e9, 2026-11-29, Linux cloud container), 1 of 1 runs of the `sync`, `venue`, `history`, `models`, `routes` and `fx` packages together; passed in a narrowed re-run on the same tree. | Not traced. As `BrowserTunnelTest`'s row: an exception an earlier test in the same fork leaked into `runTest`'s handler, so the culprit is that earlier test. Session 8 fixed the one leak that has been named (`TelemetryTest`'s row in §4): an auto-sync tick that outlived its desk's pool. This row printed no leak, so whether it was the same culprit is unknown; if it fails again, `tasks.test`'s print names the leaker. | 8 |
 | `McpRenderViewTest` "an oversize or non-PNG upload is refused, and ends the render with the reason", `kotlinx.coroutines.test.UncaughtExceptionsBeforeTest` at `McpRenderViewTest.kt:396` | CI run 46510442285 on main (9e5c636, 2026-11-30, the merge of #490), 1 of 5478 tests; the whole `:test` passed locally on the same commit. | Not traced. As `BrowserTunnelTest`'s row: an exception an earlier test in the same fork leaked into `runTest`'s handler. The five rows of this kind name four different victims, so they are most likely one culprit. `tasks.test` now prints each leaked exception's stack trace into the log above the failure (`Leaked into …`), so the next CI occurrence names it without the report artifact. Session 8 fixed the one leak that has been named (`TelemetryTest`'s row in §4): an auto-sync tick that outlived its desk's pool. This row printed no leak, so whether it was the same culprit is unknown; if it fails again, `tasks.test`'s print names the leaker. | 8 |
-| `RemoteSessionsTest` "a revoke naming the account closes its socket", `AssertionError` at `Assert.java:89` (the failing assertion's line was not reported) | CI run 46505713531 on #490 (93e5e93, 2026-11-30), attempt 1, 1 of 5478 tests; it passed in attempt 2 on the same commit. | Not traced. Read rather than reproduced: `closedOn` asserts the 4401 close, the session gone, and the pre-revoke token refused with `TOKEN_REVOKED`; the comment on `stillInDate` says a revoke is stamped to the second, so a token minted in the revoke's own second is a candidate. #490 changes only frontend files and docs. | |
 | `CueStackManagerTest` "a stop 40 percent into a fade-in falls from where it stood, never from full" (the failing assertion was not recorded) | Seen locally on `claude/upbeat-shannon-xit68y` (moving-head FX session 7, uncommitted on 5449f94, 2026-11-29, Linux cloud container), 1 of 1 runs of the `mcp`, `routes`, `fx` and `ai` packages together; passed alone, and in a forced re-run of the four packages on the same tree. | Not traced. Read rather than reproduced: the case times a 1 s fade-in with real `pause(400)`/`pause(200)` waits and asserts the incoming weight inside 0.2..0.7 and then falling, so a scheduler stall under load can put the weight outside the band or leave the release unstarted at the next read. Nothing in that session touched cue stacks. | |
 | `LinkSidecarSafetyTest` "a fade runs as it does with no sidecar while the sidecar is killed, hangs and floods", 112 frames against a baseline of 121 at `LinkSidecarSafetyTest.kt:125` | Seen locally on `claude/epic-keller-ch6t6k` (hall-notes session 5, uncommitted on 93e5e93, 2026-11-30, Linux cloud container), 1 of 1 full `:test`; passed alone on the same tree. | Not traced. Read rather than reproduced: as the `OscFloodOutputTimingTest` rows, a fade's frame count against a baseline under a loaded container. Line 125 is the *sidecar running* case, which floods nothing, so here the subject added no load of its own: the baseline is taken before adoption, the `CloudService` and the sidecar start, with `FakeCloud` already running idle, and the full suite's other fork can load the machine between the baseline and this run. | |
 
@@ -63,6 +62,7 @@ The plan's own rules:
 
 | Test | Fixed in | What it was |
 |---|---|---|
+| `RemoteSessionsTest` "a revoke naming the account closes its socket", `AssertionError` at `Assert.java:89` | session 11 | Seen on #490's CI run 46505713531 (93e5e93, 2026-11-30), attempt 1, 1 of 5478 tests; it passed in attempt 2 on the same commit. Traced, a code race (D3), not the token's second or the control channel the row and the draft suspected: the socket closed 1006, not 4401. The remote-session subscriber's `close(4401)` makes Ktor cancel the session's outgoing channel, so a send the `/api` handler itself was making (its first warm-up `bootProgressState` frame) threw `CancellationException`, and a handler that throws has Ktor drop the connection, sometimes before the close frame is written. In four runs of a loop of account revokes under an 8-process CPU soak (one of 150 revokes, three of 300), 5 of 1,050 revokes on main closed 1006, and in the two instrumented runs each 1006 had the handler throw from that send. On the rig a remote client would read an abnormal close rather than *session ended*. `webSocket("/api")` now returns instead of throwing when such a send fails while its own coroutine is still active and the close has begun, so Ktor finishes the close |
 | `SurfaceProgrammerFunctionsTest` "Update writes the programmer back into the cue a Record left included", `TimeoutCancellationException` from `awaitLane`'s 5 s `withTimeout` | session 10 | Seen on main's CI run 46517720725 (ab40b8d, 2026-11-30, the merge of #491), attempt 2, 1 of 5478 tests; attempt 4 passed. Traced, a code race (D3), not the shared lane the row suspected: Record set `lastIncludedTarget` and then read the programmer again for Update's baseline, so the case's move to 30 straight after the target could be stamped as recorded, and Update wrote nothing. A 200 ms sleep injected between the two failed it 3 of 3 runs. Record, into a cue or a Look, now takes its baseline and what it writes from one programmer snapshot; `RecordBaselineRaceTest` moves the fader while each Record waits at its write and asserts Update writes it |
 | `FxOwnTempoTimingTest` "a new Own tempo moves only the rate, so the phase is kept", `AssertionError` at `Assert.java:89` | session 9 | Seen on main's CI run 46532122790 (d83bdda, 2026-11-30, the merge of #495), 1 of 5497 tests; #495's branch passed CI on 916ee14. Traced, a test timing fault (D3): the case set a running Own-tempo Wave's `accumulatedScaledMs` to 1234.5 and asserted it exactly after a REST update, while the engine's 50 Hz wall-clock pass advanced it whenever the round trip spanned a pass. With a 200 ms sleep injected after the write it failed every run (`expected:<1234.5> but was:<1574.4999999999995>`). The case now writes 1 000 000, rewrites it until a pass has advanced past it (so no pass that read the old value can still store over it), and asserts the accumulator at or above it and below 1 100 000, which a reset or a rescale by 132/100 or 100/132 falls outside |
 | `TelemetryTest` "GET answers a signed-out caller on the public listener too", `kotlinx.coroutines.test.UncaughtExceptionsBeforeTest` at `TelemetryTest.kt:186` | session 8 | Seen on #482's CI run 46269417081 (c54970e, 2026-11-29), on #490's run 46505713531 (93e5e93, 2026-11-30, attempt 2) and on main's run 46529933939 (552f027, 2026-11-30, attempt 2), each 1 of about 5,500 tests and passing on the same commit otherwise. Traced from the third, whose `Leaked into` print named it; the first two printed nothing, so they are attributed by signature only. A code race (D3): `AutoSyncScheduler.stop()` only cancels its scope, and a tick blocked in JDBC or JGit does not see the cancel, so it ran on after `State.shutdown` closed the pool. Its failure reached `classifyTick`'s catch-all, whose `syncLogger.error` threw out of the loop into the global coroutine handler, which keeps it for the next `runTest` in the fork. With a tick held on a latch across `stop()` and `State.shutdown()`, `AutoSyncSchedulerShutdownTest` failed 5 of 5 runs with the same closed-pool `ExposedSQLException`. A loop that has been stopped now ends quietly on whatever its last tick throws |
@@ -107,7 +107,8 @@ A session's PR is titled *Flaky tests: session N — title*.
 | 7 | A placement read before the hang | merged | `claude/ecstatic-johnson-ddpl90` | [#494](https://github.com/cjcormack/lighting7/pull/494) | e8aaecb |
 | 8 | A sync tick after its desk has gone | merged | `claude/amazing-cray-qjq75j` | [#497](https://github.com/cjcormack/lighting7/pull/497) | 42f4b39 |
 | 9 | An Own tempo read while it runs | merged | `claude/sleepy-goldberg-gxtt4d` | [#499](https://github.com/cjcormack/lighting7/pull/499) | 3141826 |
-| 10 | A serial lane the whole JVM shares | in review | `claude/loving-sagan-ni8yh2` | | |
+| 10 | A serial lane the whole JVM shares | merged | `claude/loving-sagan-ni8yh2` | [#502](https://github.com/cjcormack/lighting7/pull/502) | 44972e0 |
+| 11 | A close the handler cut short | in review | `claude/keen-lamport-2iwh0v` | | |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
@@ -553,6 +554,76 @@ Rows: the `SurfaceProgrammerFunctionsTest` row.
   `lastIncludedTarget` before writing. No doc changed: the lesson is the code's.
 - **D5.** With the fix and the 200 ms sleep injected after the target is set, the class and
   `RecordBaselineRaceTest` 20 times under an 8-process CPU soak (load 9.9 to 13.6): 20 of 20 passed.
+
+### Session 11 — A close the handler cut short
+
+Rows: the `RemoteSessionsTest` row.
+
+- **What is there (read while drafting, not reproduced).** `closedOn` (`cloud/RemoteSessionsTest.kt`)
+  opens session `SID`, mints `stillInDate`, opens a socket on the public listener, calls
+  `fake.revoke(installId, accountId = …)`, and waits 5 s for the socket's close. Then it asserts the
+  close was 4401, the session is gone, `stillInDate` is refused `401 TOKEN_REVOKED`, and `SID` cannot
+  open again. The row's candidate is already handled: `stillInDate` is minted before the revoke, and
+  `Denial.covers` (`cloud/RemoteSessions.kt`) takes `iat <= atSecond`, so a revoke stamped by the
+  cloud's clock after it covers it in any second. That guard came with fbcc3a0, before the failing
+  commit. What is left is narrower than the row says. JUnit 4's `assertEquals` on two strings
+  throws `ComparisonFailure`, not a bare `AssertionError`, so a wrong error *code* is ruled out.
+  The bare `AssertionError` at `Assert.java:89` is `fail()`, reached from one of four places: the
+  close not 4401 (or null), the session still found, the status not 401, or `SID` opening again.
+  The revoke reaches the desk only over the control channel: `FakeCloud.send` writes to whatever
+  `sessions[installId]` holds, and this class runs the channel with a 1 s heartbeat and a 2 s
+  handshake timeout. A channel that drops and reconnects under load could take the frame on the old
+  connection and lose it, so the desk never hears the revoke. Whether a lost revoke surfaces as this
+  `AssertionError` or as `withTimeout`'s `TimeoutCancellationException` out of `webSocket { }` is
+  unknown; settle it first. The siblings `a revoke naming the session` and `a revoke of everything`
+  go through the same channel, and have not been seen failing.
+- **Reproduce (D2).** Two candidates, cheapest first. (a) Lose the revoke: drop the channel
+  (`fake.dropChannel()`) just before `end()` in a copy of the case, and see which assertion fails and
+  with what; if it is not a bare `AssertionError`, this is not the row. (b) Delay the desk's handling
+  of the `revoke` (a sleep injected in `RemoteSessions.revoke` while diagnosing) past the 5 s wait,
+  and see the same. If neither gives the CI signature, measure the class 20 times under the 8-process
+  CPU soak the earlier sessions used, and record what each assertion saw.
+- **Code or test (D3).** If the cloud's `revoke` can be lost on a reconnect, decide from the
+  protocol whether that is the desk's bug (the cloud re-sends revokes it has not seen acknowledged,
+  or the desk asks for them at `hello`; `docs/cloud-protocol.md` says which) or only `FakeCloud`'s
+  (it writes to a connection it knows is closing). Fix the side that is wrong, and if it is the
+  test's, have `closedOn` send the revoke only on a connection that is online. A longer wait is not
+  the fix.
+- **Tests.** The class, and the `cloud` package locally; the full suite is CI's.
+- **Recipe for D5.** The reproduction 20 times with the fix, and the class 20 times under an
+  8-process CPU soak.
+- **Docs.** `docs/cloud-engineering.md` or `docs/cloud-protocol.md` if a revoke's delivery changes;
+  `testing-engineering.md` only if a rule about `FakeCloud`'s channel belongs there.
+- **Result (2026-12-01, Linux cloud container, 4 cores).** Neither candidate was it. A revoke lost to a
+  dropped channel, and one sent after 6 s, each fail with `TimeoutCancellationException` from the 5 s
+  wait, not an `AssertionError`. The draft was also wrong that a bad code was ruled out: a null
+  `code()` against a string is a bare `AssertionError` too. CI's log (the reports could not be fetched)
+  shows the error wrapped in another, coroutine stack recovery's copy, so it came from inside
+  `testApplication`. A loop of revokes on fresh linked accounts, each socket revoked straight after
+  its first frame, under an 8-process CPU soak, found it. Four runs on main (one of 150 revokes, then
+  three of 300, the last two with the handler instrumented) closed **1006** in 5 of 1,050 revokes,
+  and `assertEquals(4401, 1006)` is the CI signature. The cause is a race in `plugins/Sockets.kt` (D3).
+  The remote-session subscriber's `close(4401)` makes Ktor's outgoing processor write the close and
+  then cancel the session's outgoing channel. A send the `/api` handler itself is making at that moment
+  then throws `CancellationException: Channel was cancelled`. In the trace it was the first warm-up
+  `bootProgressState` frame, and a reply to an inbound frame would do the same. Ktor treats a handler
+  that throws as failed and drops the raw connection, sometimes before the close frame is written.
+  Instrumented, about 1 revoke in 9 had the handler throw, and both 1006s in those runs were among them. On the rig a
+  remote client would read an abnormal close, not *session ended*; so would a desk socket closed 4401
+  by a revocation. The route body is now `serveApi`, and `webSocket("/api")` returns instead of
+  rethrowing a `CancellationException` while its own coroutine is still active and the session's
+  `closeReason` is complete, so Ktor's `joinSession` waits for the close to be written. Ktor 3.6.2
+  completes `closeReason` in `sendCloseSequence` before its outgoing processor cancels the channel,
+  so the check holds in this race. A cancellation of the handler itself (the server stopping), or one
+  with no close begun, still propagates. In passing, `serveApi` now runs everything after its
+  `SocketScope` exists inside one `try`/`finally`: before, a setup call that threw leaked the
+  connection and its broadcast listener, and the FAILED-boot return left the pre-warm-up
+  subscriptions running. No forcing test: nothing holds Ktor's raw writer between the close being
+  queued and written without a hook in production code, and a loop that loses about 1 close in 200 is a
+  weak guard, so the loop stays out of the suite. `websocket-engineering.md` says why the handler never
+  ends by throwing; the channel and `FakeCloud` are unchanged.
+- **D5.** With the fix, 20 runs under an 8-process CPU soak (load 7.8 to 14.9), each the class's 31 cases
+  and the 300-revoke loop: 20 of 20 passed, and all 6,000 revokes closed 4401.
 
 ## 6. Adding a session
 
