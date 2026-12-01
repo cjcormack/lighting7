@@ -1046,7 +1046,11 @@ it takes a **pad hold** (`fx/PadHolds.kt`), so Clear leaves it, Record and Updat
 *Release all pads* (`POST /busk/pads/release-all`) lets every pad hold and every cue pad's loose hold
 go. A programmer value beats a pad on the same attribute, as it beats a cue. Palette and Look tiles in
 the Programmer view, `/palettes/{id}/toggle`, `/looks/{id}/toggle`, the AI and a surface's own palette
-and Look bindings still press into the programmer (D10); only busk pads changed.
+and Look bindings still press into the programmer (D10); only busk pads changed. An **Include** press of a pad
+(hall-notes D8, the busk view's Include key or a surface's `armInclude`) is the way back in: a palette
+or Look pad presses into the programmer as its tile does, and a cue pad is the programmer's Include of
+its cue. *Include all pads* (`POST /busk/pads/include-all`) loads every held palette and Look pad in
+press order and lets the holds go, so Record reads what was busked.
 
 A pad hold is a loose hold (§"Holds and the loose band") on a cue no table stores: one layer, cooked by
 `CueComposer` like any cue's, held under an id in its own band (`PadHolds.PAD_CUE_BASE` and down, below

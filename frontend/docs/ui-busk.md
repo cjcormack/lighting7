@@ -531,6 +531,18 @@ and a programmer value on the same attribute beats it. The rings read `busk.padH
 and the stacks stay. It is enabled while a palette or Look pad holds, or a cue some pad presses is
 held loose. A press carries no fade: a pad hold snaps, as a cue pad's loose hold always has.
 
+**Include** (lighting7 hall-notes D8, D9) loads a pad into the programmer instead. The **Include**
+key in the page strip is this window's (`lib/buskInclude.ts`, a `sessionStorage` store that keeps
+only a latch across a reload): one press arms it for the next pad the desk accepts, which spends it
+(a refused press leaves it armed); a second press within 400 ms (`DOUBLE_PRESS_MS`, the desk's
+`SurfaceIncludeArm` window too) latches it until pressed again. Armed, a press sends
+`include: true`: a palette or Look pad goes into the programmer as its tile there does, a cue pad
+runs the programmer's Include of its cue under the press's mask (its warnings toasted, as the
+Include sheet toasts them), and a stack pad is refused (`INCLUDE_NEEDS_CUE`, toasted).
+**Include all** (`POST /busk/pads/include-all`, enabled while a palette or Look pad holds) loads every
+held palette and Look pad in press order and lets the holds go, so Record then picks up what was
+busked. A surface's `armInclude` key is the device's own, and never arms this window.
+
 **A press goes through the pad, and the bank decides the siblings.**
 `POST /busk/pads/{padId}/press` is the *only* press on this surface — the three kind-specific
 mutations (`togglePalette`, `toggleLook`, `goToStack`) are the programmer's doors' (through

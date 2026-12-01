@@ -71,6 +71,7 @@ export type SurfaceDoes =
   | { type: "look" }
   | { type: "cue" }
   | { type: "pad" }
+  | { type: "armInclude" }
   | { type: "pickUp" }
   | { type: "place" }
   | { type: "drop" }

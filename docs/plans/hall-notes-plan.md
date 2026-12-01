@@ -179,8 +179,8 @@ title*. Never merge a later session's PR before an earlier one.
 | 3 | A cue in another stack | merged | `claude/vibrant-galileo-uo1gci` | [#489](https://github.com/cjcormack/lighting7/pull/489) | `d94dd74` |
 | 4 | The FX view on a phone | merged | `claude/exciting-franklin-v5qppa` | [#490](https://github.com/cjcormack/lighting7/pull/490) | `0f4b64b` |
 | 5 | Values and FX by latest | merged | `claude/epic-keller-ch6t6k` | [#492](https://github.com/cjcormack/lighting7/pull/492) | `d99badf` |
-| 6 | Pads as playback | in review | `claude/ecstatic-keller-gp7qym` | | |
-| 7 | Include from a pad | planned | | | |
+| 6 | Pads as playback | merged | `claude/ecstatic-keller-gp7qym` | [#496](https://github.com/cjcormack/lighting7/pull/496) | `f5c4359` |
+| 7 | Include from a pad | in review | `claude/bold-davinci-ok4pz1` | | |
 | 8 | Loading a cue gives one shape | planned | | | |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
@@ -373,6 +373,22 @@ Sessions 1 to 4 are independent of each other and of the rest. Session 6 needs 5
 - **Docs:** `frontend/docs/ui-busk.md`; `docs/midi-control-surface-engineering.md` for the binding;
   `docs/api-reference.md`; the glossary row for *Include* if its meaning widens.
 - **Checks:** `./gradlew test --tests` for `routes.*`, `midi.*` and `mcp.*`; `npm run check:quick`.
+- **Corrections (session 7).** There is no MCP pad press: `BuskPadTools` has `get_busk_pads` and
+  `set_busk_pads` only, so nothing over MCP takes `include`; MCP's way into the programmer stays
+  `include_into_programmer`. An Include press moves nothing playback: a palette or Look pad's solo
+  siblings are taken off the programmer's layers (`toggle`'s `releaseSiblings`, as the press did before
+  session 6), and no pad hold, cue pad's loose hold or stack is stopped. Including a pad that is held
+  leaves its hold, as MagicQ's INC leaves a playback; only *Include all pads* lets holds go. The press
+  carries no fade or beat division, as the busk view never sent one. *Include all pads* is the
+  programmer's press of each held layer on its own targets and mask, but leaves on a record the
+  programmer already holds there (`wouldRelease`) rather than toggling it off; it works layer by layer,
+  since one record can be held as several pad layers, and a layer whose press fails keeps its hold. A
+  cue pad's Include takes the press's `families` as its mask, the mask the Include sheet starts from.
+  "The surface's own state" is per attached device (`SurfaceIncludeArm`, keyed by `displayKey` like the
+  encoder page), cleared on a project switch and dropped when the device detaches, with a 400 ms
+  double-press window the busk view's key shares. A one-shot arm, on either side, is spent only by a
+  press the desk accepts, and only the busk view's latch survives a reload. The binding's id is
+  `armInclude`, the catalogue's convention, and its LED is `Signal.INCLUDE_ARM`.
 
 ### Session 8 — Loading a cue gives one shape
 

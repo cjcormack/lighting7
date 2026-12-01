@@ -582,6 +582,25 @@
         "params": []
     },
     {
+        "id": "armInclude",
+        "does": "armInclude",
+        "label": "Include",
+        "group": "Busk",
+        "help": "Arm Include for the next pad pressed on this device, which loads it into the programmer; a double press latches it.",
+        "inputs": [
+            "BUTTON"
+        ],
+        "subjects": [
+            "NONE"
+        ],
+        "hows": [
+            "ON"
+        ],
+        "defaultHow": "ON",
+        "writesTo": "DESK",
+        "params": []
+    },
+    {
         "id": "pickUp",
         "does": "pickUp",
         "label": "Pick up",

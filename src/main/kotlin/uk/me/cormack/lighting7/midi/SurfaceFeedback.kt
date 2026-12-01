@@ -65,6 +65,8 @@ enum class Signal {
     FAN,
     /** An FX speed control to be shown again though no FX moved. */
     FX_SPEED_SHOWN,
+    /** A device's Include key armed, latched or disarmed. */
+    INCLUDE_ARM,
 }
 
 /** What a button function's LED says (P3): a light, or explicitly none. */
@@ -133,4 +135,7 @@ interface FeedbackPass {
 
     /** Whether the programmer is Blind. */
     fun blind(): Boolean
+
+    /** Whether the Include key of the device [displayKey] is armed or latched (hall-notes D9). */
+    fun includeArmed(displayKey: String): Boolean = false
 }

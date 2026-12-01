@@ -248,6 +248,20 @@ export interface AddBuskPadRequest {
 export interface BuskPressRequest {
   targets: { type: 'group' | 'fixture'; key: string }[]
   families?: AttributeFamily[]
+  /**
+   * An Include press (lighting7 hall-notes D8): a palette or Look pad goes into the programmer as its
+   * tile does, a cue pad runs the programmer's Include of its cue, and a stack pad is refused
+   * (`INCLUDE_NEEDS_CUE`). Nothing playback moves.
+   */
+  include?: boolean
+}
+
+/** What *Include all pads* did (lighting7 hall-notes D8). */
+export interface BuskIncludeAllResponse {
+  /** Palette and Look pads loaded into the programmer. */
+  included: number
+  /** Pad holds let go. */
+  released: number
 }
 
 /** What *Release all pads* let go (lighting7 hall-notes D7). */
@@ -261,7 +275,11 @@ export interface BuskReleaseAllResponse {
 export interface BuskPressResponse {
   kind: BuskPadKind
   /** A stack pad's tap is its stack's GO, and answers what that did (lighting7 busk-stack plan D9). */
-  action: 'applied' | 'removed' | 'started' | 'advanced' | 'released' | 'stayed' | 'empty'
+  action: 'applied' | 'removed' | 'started' | 'advanced' | 'released' | 'stayed' | 'empty' | 'included'
+  /** Whether the press was an Include: what it did is in the programmer. Optional: an older desk omits it. */
+  include?: boolean
+  /** A cue pad Include's warnings, as the Include sheet's answer carries them. Optional: an older desk omits it. */
+  warnings?: string[]
   fxCount: number
   /**
    * What an *on* press turned off: the palettes of the pressed palette's family and kind it

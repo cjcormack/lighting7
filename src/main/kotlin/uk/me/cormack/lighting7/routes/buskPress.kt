@@ -16,6 +16,9 @@ private const val PAD_NOT_FOUND = "Busk pad not found"
 /** 400 code: a generic template's rows take their targets from the press, so with none it asserts nothing. */
 internal const val CODE_PALETTE_NEEDS_SELECTION = "PALETTE_NEEDS_SELECTION"
 
+/** 400 code: an Include press on a stack pad, which has no one cue to load (hall-notes D8). */
+internal const val CODE_INCLUDE_NEEDS_CUE = "INCLUDE_NEEDS_CUE"
+
 /**
  * `POST /projects/{id}/busk/pads/{padId}/press` — the busk view's one gesture.
  *
@@ -50,6 +53,11 @@ internal const val CODE_PALETTE_NEEDS_SELECTION = "PALETTE_NEEDS_SELECTION"
  * **off** press releases nothing, whatever the kind. A stacking bank (solo off) has no siblings at
  * all.
  *
+ * An **Include** press (`include: true`, hall-notes D8) loads the pad into the programmer instead
+ * and moves nothing playback: a template or Look pad is `ProgrammerLayerStack.toggle`, as the
+ * programmer's palette strip presses it, its solo siblings taken off the programmer's layers; a cue
+ * pad is the programmer's Include of the cue; a stack pad is refused (`INCLUDE_NEEDS_CUE`).
+ *
  * `/palettes/{id}/toggle` and `/looks/{id}/toggle` remain the programmer's, for its palette strip
  * and the AI, with no solo siblings (hall-notes D10). A palette's family replacement (apply-model D2)
  * is the press's own in both tiers.
@@ -68,15 +76,19 @@ internal fun Route.routeApiRestBuskPress(state: State) {
                 return@withCurrentProject
             }
             val families = try {
-                if (plan.record is PressRecord.Palette) parseFamilies(request.families) else null
+                val masked = plan.record is PressRecord.Palette || (request.include && plan.record is PressRecord.Cue)
+                if (masked) parseFamilies(request.families) else null
             } catch (e: IllegalArgumentException) {
                 call.respond(HttpStatusCode.BadRequest, ErrorResponse(e.message ?: "Bad mask"))
                 return@withCurrentProject
             }
-            val outcome = BuskPressService.apply(state, plan, request.targets, families = families)
+            val outcome = BuskPressService.apply(state, plan, request.targets, families = families, include = request.include)
             when (outcome) {
                 is BuskPressService.Outcome.Pressed -> call.respond(
-                    BuskPressResponse(outcome.kind, outcome.action, outcome.fxCount, outcome.released, outcome.omitted, outcome.notCovered),
+                    BuskPressResponse(
+                        outcome.kind, outcome.action, outcome.fxCount, outcome.released, outcome.omitted, outcome.notCovered,
+                        include = outcome.include, warnings = outcome.warnings,
+                    ),
                 )
                 is BuskPressService.Outcome.Refused ->
                     call.respond(HttpStatusCode.BadRequest, ErrorResponse(outcome.message, code = outcome.code))
@@ -110,6 +122,31 @@ internal fun Route.routeApiRestBuskReleaseAll(state: State) {
     }
 }
 
+/**
+ * `POST /projects/{id}/busk/pads/include-all` — *Include all pads* (hall-notes D8): every held palette
+ * and Look pad loaded into the programmer in press order, then its hold let go. Cue pads' loose holds
+ * and the stacks are untouched.
+ */
+internal fun Route.routeApiRestBuskIncludeAll(state: State) {
+    post<BuskPadsIncludeAllResource> { resource ->
+        withCurrentProject(
+            state,
+            resource.projectId,
+            { p -> "Cannot include busk pads in project '${p.name}' - only the current project is live" },
+        ) {
+            val result = BuskPressService.includeAll(state)
+            call.respond(BuskIncludeAllResponse(result.included, result.released))
+        }
+    }
+}
+
+@Resource("/{projectId}/busk/pads/include-all")
+internal data class BuskPadsIncludeAllResource(val projectId: String)
+
+/** [included] palette and Look pads loaded into the programmer, and [released] pad holds let go. */
+@Serializable
+internal data class BuskIncludeAllResponse(val included: Int, val released: Int)
+
 @Resource("/{projectId}/busk/pads/release-all")
 internal data class BuskPadsReleaseAllResource(val projectId: String)
 
@@ -129,13 +166,18 @@ internal data class BuskPadPressResource(val projectId: String, val padId: Int)
 internal data class BuskPressRequest(
     val targets: List<CueTargetDto> = emptyList(),
     val families: List<String>? = null,
+    /** An Include press (hall-notes D8): the pad into the programmer rather than a hold. */
+    val include: Boolean = false,
 )
 
 @Serializable
 internal data class BuskPressResponse(
     /** `PALETTE`, `LOOK`, `CUE` or `CUE_STACK`. */
     val kind: String,
-    /** `"applied"` or `"removed"`; a stack pad's `started`, `advanced`, `released`, `stayed` or `empty`. */
+    /**
+     * `"applied"` or `"removed"`; a stack pad's `started`, `advanced`, `released`, `stayed` or `empty`;
+     * a cue pad's Include `included`.
+     */
     val action: String,
     val fxCount: Int,
     /**
@@ -148,4 +190,8 @@ internal data class BuskPressResponse(
     val omitted: List<String> = emptyList(),
     /** Pressed heads the palette lands nothing on (D14). */
     val notCovered: List<String> = emptyList(),
+    /** Whether the press was an Include: what it did is in the programmer. */
+    val include: Boolean = false,
+    /** A cue pad Include's warnings (`IncludeOutcome.warnings`). */
+    val warnings: List<String> = emptyList(),
 )

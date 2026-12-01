@@ -6,6 +6,7 @@ import org.jetbrains.exposed.v1.core.isNotNull
 import org.jetbrains.exposed.v1.core.neq
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import uk.me.cormack.lighting7.fx.AttributeFamily
+import uk.me.cormack.lighting7.fx.ProgrammerLayer
 import uk.me.cormack.lighting7.fx.maskAllows
 import uk.me.cormack.lighting7.models.BuskPadKind
 import uk.me.cormack.lighting7.models.CueTargetDto
@@ -13,6 +14,7 @@ import uk.me.cormack.lighting7.models.DaoBuskPad
 import uk.me.cormack.lighting7.models.DaoBuskPads
 import uk.me.cormack.lighting7.models.LayerSource
 import uk.me.cormack.lighting7.state.State
+import org.slf4j.LoggerFactory
 import java.util.UUID
 import uk.me.cormack.lighting7.fx.takeLooseCue
 import uk.me.cormack.lighting7.fx.CODE_CUE_STACK_LIMIT
@@ -30,10 +32,12 @@ import uk.me.cormack.lighting7.fx.CueStackLimitException
  * the strings the client already branches on.
  *
  * Every pad is playback (hall-notes D6): a palette or Look pad takes a pad hold
- * ([uk.me.cormack.lighting7.fx.PadHolds]), never a programmer layer. Its rules are documented at
+ * ([uk.me.cormack.lighting7.fx.PadHolds]), never a programmer layer — unless the press is an
+ * **Include** (D8), which loads the pad into the programmer instead. Its rules are documented at
  * [routeApiRestBuskPress].
  */
 internal object BuskPressService {
+    private val logger = LoggerFactory.getLogger(BuskPressService::class.java)
 
     /** What a press did, or why it did nothing. */
     sealed interface Outcome {
@@ -48,6 +52,10 @@ internal object BuskPressService {
             val released: Int,
             val omitted: List<String> = emptyList(),
             val notCovered: List<String> = emptyList(),
+            /** Whether the press was an Include (hall-notes D8): into the programmer, not a hold. */
+            val include: Boolean = false,
+            /** A cue Include's warnings, as the Include sheet's answer carries them. */
+            val warnings: List<String> = emptyList(),
         ) : Outcome
 
         /** The pad, its record or its page is gone — or the pad is malformed, which reads the same. */
@@ -162,7 +170,9 @@ internal object BuskPressService {
         plan: PressPlan,
         targets: List<CueTargetDto>,
         families: Set<AttributeFamily>? = null,
+        include: Boolean = false,
     ): Outcome {
+        if (include) return pressIntoProgrammer(state, plan, targets, families)
         val manager = state.show.cueStackManager
         val holds = manager.holds
         val pads = state.show.padHolds
@@ -254,6 +264,103 @@ internal object BuskPressService {
     }
 
     /**
+     * An **Include** press (hall-notes D8): the pad into the programmer rather than a hold. A palette
+     * or Look pad is the programmer's own press ([ProgrammerLayerStack.toggle]), solo siblings taken
+     * off the programmer's layers by the same rule; a cue pad is the programmer's Include of that cue under the press's mask.
+     * Nothing playback moves: no pad hold, loose hold or stack is taken or let go. A stack pad has no
+     * one cue to load and is refused (`INCLUDE_NEEDS_CUE`).
+     */
+    private fun pressIntoProgrammer(
+        state: State,
+        plan: PressPlan,
+        targets: List<CueTargetDto>,
+        families: Set<AttributeFamily>?,
+    ): Outcome = when (val record = plan.record) {
+        is PressRecord.Layer -> {
+            val pressTargets = when (record) {
+                is PressRecord.Palette -> {
+                    if (record.isGeneric && targets.isEmpty()) {
+                        return Outcome.Refused("This palette needs a selection to press onto", CODE_PALETTE_NEEDS_SELECTION)
+                    }
+                    targets.map { CueTargetDto(it.type, it.key) }
+                }
+                is PressRecord.Look -> emptyList()
+            }
+            if (record is PressRecord.Palette && families != null && !maskAllows(families, record.family) &&
+                !pressWouldRelease(state, record.source.uuid, pressTargets)
+            ) {
+                return Outcome.Refused(
+                    paletteOutsideMaskMessage(record.source.name, record.family, families),
+                    CODE_PALETTE_OUTSIDE_MASK,
+                )
+            }
+            try {
+                val outcome = state.show.programmerLayerStack.toggle(
+                    source = record.source,
+                    targets = pressTargets,
+                    attributeMask = (record as? PressRecord.Palette)?.family?.name,
+                    releaseSiblings = plan.layerSiblings,
+                )
+                if (record is PressRecord.Palette && outcome.action == "applied") {
+                    PalettePressLog.record(state, plan.projectId, record.source.id)
+                }
+                Outcome.Pressed(
+                    record.kind.name, outcome.action, outcome.fxCount, outcome.released, outcome.omitted, outcome.notCovered,
+                    include = true,
+                )
+            } catch (e: IllegalStateException) {
+                Outcome.TargetMissing(e.message ?: "Target not found")
+            }
+        }
+        is PressRecord.Cue -> {
+            val project = state.projectManager.currentProject
+            when (val result = performProgrammerInclude(state, project, record.cueId, null, mask = families, fadeMs = 0)) {
+                is IncludeCoreResult.Cue -> Outcome.Pressed(
+                    BuskPadKind.CUE.name, "included", result.outcome.fxSpawned, 0,
+                    include = true, warnings = result.outcome.warnings,
+                )
+                is IncludeCoreResult.Failure ->
+                    if (result.notFound) Outcome.TargetMissing(result.message) else Outcome.Refused(result.message, null)
+                is IncludeCoreResult.Look -> error("a cue Include answered a Look")
+            }
+        }
+        is PressRecord.Stack -> Outcome.Refused(
+            "A stack pad has no one cue to include: include a cue pad, or the cue from its stack",
+            CODE_INCLUDE_NEEDS_CUE,
+        )
+    }
+
+    /** What *Include all pads* did: pad layers loaded into the programmer, and the holds of those layers let go. */
+    data class IncludedAll(val included: Int, val released: Int)
+
+    /**
+     * *Include all pads* (hall-notes D8): every held palette and Look pad loaded into the programmer in
+     * press order, each as its Include press would, then its hold let go. A pad the programmer already
+     * holds on those heads is left on rather than toggled off, and still counts as loaded. A pad whose
+     * press fails (a target gone) keeps its hold. Cue pads' loose holds are not pad holds and stay.
+     */
+    fun includeAll(state: State): IncludedAll {
+        val stack = state.show.programmerLayerStack
+        val pads = state.show.padHolds
+        val loaded = ArrayList<ProgrammerLayer>()
+        for (layer in pads.layers()) {
+            val source = layer.source
+            try {
+                if (!stack.wouldRelease(source.uuid, layer.targets)) {
+                    val outcome = stack.toggle(source = source, targets = layer.targets, attributeMask = layer.attributeMask)
+                    if (source.isPalette && outcome.action == "applied") {
+                        PalettePressLog.record(state, state.projectManager.currentProject.id.value, source.id)
+                    }
+                }
+                loaded += layer
+            } catch (e: IllegalStateException) {
+                logger.warn("Include all pads skipped '{}': {}", source.name, e.message)
+            }
+        }
+        return IncludedAll(loaded.size, pads.releaseLayers(loaded))
+    }
+
+    /**
      * A stack pad's tap is the stack's GO (busk-stack plan D9). Stopped, it starts the stack on its
      * armed or first cue and, in a solo bank, takes [releaseSiblings] off (D10); running, it advances
      * one cue and takes nothing off — at the end of the stack that releases it, loops or stays, as the
@@ -315,7 +422,8 @@ internal object BuskPressService {
         padUuid: UUID,
         targets: List<CueTargetDto>,
         families: Set<AttributeFamily>? = null,
-    ): Outcome = planByUuid(state, projectId, padUuid)?.let { apply(state, it, targets, families) } ?: Outcome.NotFound
+        include: Boolean = false,
+    ): Outcome = planByUuid(state, projectId, padUuid)?.let { apply(state, it, targets, families, include) } ?: Outcome.NotFound
 }
 
 /** What the one transaction read about the pressed pad. */

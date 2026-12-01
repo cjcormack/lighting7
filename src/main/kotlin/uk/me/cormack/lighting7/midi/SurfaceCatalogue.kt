@@ -35,7 +35,7 @@ object SurfaceCatalogue {
         is Does.Unknown -> null
         is Does.Level, Does.PageLevel, is Does.Flash, Does.Select, Does.Locate, is Does.Fan, Does.FxSpeed,
         is Does.Clear, is Does.Blind, is Does.Release, Does.Record, Does.Update, is Does.Palette,
-        Does.Look, Does.Cue, Does.Pad, Does.PickUp, Does.Place, Does.Drop, Does.Go, Does.Back, Does.Pause,
+        Does.Look, Does.Cue, Does.Pad, Does.ArmInclude, Does.PickUp, Does.Place, Does.Drop, Does.Go, Does.Back, Does.Pause,
         Does.Stop, Does.GoTo, Does.Standby, Does.FxAmount, is Does.Fire, Does.Blackout, Does.Tap,
         is Does.TempoScale, is Does.Layer, is Does.EncoderPage, is Does.Undo, is Does.BuskPage,
         is Does.WindowFocus, is Does.WindowSheet, is Does.SelectionStep,
@@ -217,6 +217,11 @@ private val ENTRIES = listOf(
     EntrySpec("cue", "Cue", PLAYBACK, "Hold a cue loose, above every stack, or let it go.", Does.Cue),
     EntrySpec("look", "Look", PLAYBACK, "Put a Look on whole, or take it off.", Does.Look),
     EntrySpec("pad", "Pad", BUSK, "Press a busk pad, through its bank.", Does.Pad),
+    EntrySpec(
+        "armInclude", "Include", BUSK,
+        "Arm Include for the next pad pressed on this device, which loads it into the programmer; a double press latches it.",
+        Does.ArmInclude,
+    ),
     EntrySpec("pickUp", "Pick up", BUSK, "Put a pad's record into the desk's hand.", Does.PickUp),
     EntrySpec("place", "Place", BUSK, "Place what the hand holds on a busk bank.", Does.Place),
     EntrySpec("drop", "Let go", BUSK, "Let go of what the hand holds.", Does.Drop),

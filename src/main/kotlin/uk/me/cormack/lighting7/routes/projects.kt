@@ -374,6 +374,7 @@ internal fun Route.routeApiRestProjects(state: State) {
         routeApiRestProgrammerFocus(state)
         routeApiRestBuskPress(state)
         routeApiRestBuskReleaseAll(state)
+        routeApiRestBuskIncludeAll(state)
         routeApiRestVenueExtract(state)
         routeApiRestVenueUpdate(state)
         routeApiRestVenueDetach(state)

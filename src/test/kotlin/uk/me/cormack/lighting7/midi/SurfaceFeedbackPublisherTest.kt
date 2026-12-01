@@ -161,6 +161,8 @@ class SurfaceFeedbackPublisherTest {
         val layers: ProgrammerLayerStack
         /** What the busk pads hold, for a pad's LED. */
         val padHolds = FakePadHolds()
+        /** Each device's Include key, for its LED. */
+        val includeArm = SurfaceIncludeArm()
         /** The stacks a stack pad's LED reads as running. */
         val runningStacks: MutableSet<Int> = java.util.concurrent.ConcurrentHashMap.newKeySet()
         /** The cues held loose, and each cue uuid's id. */
@@ -226,6 +228,7 @@ class SurfaceFeedbackPublisherTest {
                 fxStateProvider = { fxStates },
                 programmerLayerStackProvider = { layers },
                 padHoldsProvider = { padHolds },
+                includeArm = includeArm,
                 buskRefsProvider = { buskRefs },
                 stackRunningProvider = { it in runningStacks },
                 cueLooseHeldProvider = { it in looseCues },
@@ -713,6 +716,37 @@ class SurfaceFeedbackPublisherTest {
             yield()
             val off = h.recordingController.feedback.filterIsInstance<MidiFeedbackMessage.NoteOffFeedback>()
             assertTrue(off.isNotEmpty())
+        } finally {
+            h.publisher.stop()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `an Include key's LED is lit while its own device is armed or latched`() = runBlocking {
+        val h = Harness(listOf(
+            binding(10, "btn-1", Binding(Does.ArmInclude)),
+        ))
+        val scope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob())
+        try {
+            h.publisher.start(scope)
+            h.attachXTouch()
+            yield()
+            h.recordingController.feedback.clear()
+
+            h.includeArm.press("another-device")
+            yield()
+            assertTrue(h.recordingController.feedback.none { it is MidiFeedbackMessage.NoteOnFeedback }, "another device's key")
+
+            h.includeArm.press("x-touch-compact")
+            yield()
+            val on = h.recordingController.feedback.filterIsInstance<MidiFeedbackMessage.NoteOnFeedback>()
+            assertEquals(16, on.single().note)
+
+            h.recordingController.feedback.clear()
+            h.includeArm.spend("x-touch-compact")
+            yield()
+            assertTrue(h.recordingController.feedback.any { it is MidiFeedbackMessage.NoteOffFeedback }, "a spent arm goes dark")
         } finally {
             h.publisher.stop()
             scope.cancel()

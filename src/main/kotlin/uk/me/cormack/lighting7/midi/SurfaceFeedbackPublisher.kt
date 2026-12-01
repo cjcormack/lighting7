@@ -125,6 +125,8 @@ class SurfaceFeedbackPublisher(
     /** The busk pads' holds (hall-notes D6), whose applied state a palette or Look pad's LED reads. */
     private val padHoldsProvider: (() -> PadHoldsView)? = null,
     private val buskPageState: BuskPageState? = null,
+    /** Each device's Include key (hall-notes D9), whose LED reads it. Null leaves the key dark. */
+    private val includeArm: SurfaceIncludeArm? = null,
     /** The desk's windows, for the window-addressed bindings' health. Null disables it. */
     private val windowRegistry: WindowRegistry? = null,
     /** Whether a cue is held loose, for a cue's and a cue pad's LED (cue model plan D11). */
@@ -274,6 +276,7 @@ class SurfaceFeedbackPublisher(
         buskPageState?.let { pages ->
             jobs += pages.pageId.onEach { refresh(Signal.BUSK_PAGE) }.launchIn(scope)
         }
+        includeArm?.let { arm -> jobs += arm.changes.onEach { refresh(Signal.INCLUDE_ARM) }.launchIn(scope) }
         jobLive?.let { live -> jobs += live.changes.onEach { rederiveJobs() }.launchIn(scope) }
         // Machine-scoped like the selection they read, so subscribed once rather than per show.
         selectionFan?.let { fan -> jobs += fan.shown.onEach { refresh(Signal.FAN) }.launchIn(scope) }
@@ -425,6 +428,7 @@ class SurfaceFeedbackPublisher(
                 sendFullResync(event.handle.displayKey, rearmPickup = true)
             }
             is DeviceMatcher.SurfaceEvent.DeviceDetached -> {
+                includeArm?.clear(event.handle.displayKey)
                 touchState.clearDevice(event.handle.displayKey)
                 takeover.clearDevice(event.handle.displayKey)
                 controlStates.remove(event.handle.displayKey)
@@ -724,6 +728,7 @@ class SurfaceFeedbackPublisher(
         override fun fanAmount(on: Subject, axis: FanAxis): Int? = selectionFan?.amountFor(axis, on)
         override fun fxLeadSpeed(on: Subject): Double? = runCatching { fxSpeed?.leadSpeed(on) }.getOrNull()
         override fun blind(): Boolean = runCatching { programmerStoreProvider?.invoke()?.blind }.getOrNull() == true
+        override fun includeArmed(displayKey: String): Boolean = includeArm?.mode(displayKey)?.let { it != SurfaceIncludeArm.Mode.OFF } ?: false
     }
 
     /**

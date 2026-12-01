@@ -155,6 +155,7 @@ object SurfaceLabels {
             Does.Look -> with(onOff("Look", how))
             Does.Cue -> with(onOff("Cue", how))
             Does.Pad -> with("Pad")
+            Does.ArmInclude -> "Include"
             Does.PickUp -> with("Pick up")
             Does.Place -> with("Place in")
             Does.Drop -> "Let go"
@@ -234,6 +235,7 @@ object SurfaceLabels {
             Does.Look -> "Lit while $s is on."
             Does.Cue -> "Lit while a press holds $s."
             Does.Pad -> "Lit while $s is on."
+            Does.ArmInclude -> "Lit while Include is armed or latched on this device."
             Does.Go -> "Lit while $s is running."
             Does.Blackout -> if (binding.how == How.OFF) "Lit while blackout is off." else "Lit while blackout is on."
             is Does.EncoderPage -> "Lit while ${attributeWord(does.attribute).lowercase()} is the encoder page."

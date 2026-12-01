@@ -28,6 +28,7 @@ import uk.me.cormack.lighting7.auth.DEFAULT_BCRYPT_COST
 import uk.me.cormack.lighting7.fx.CueTriggerManager
 import uk.me.cormack.lighting7.midi.ActiveBankState
 import uk.me.cormack.lighting7.midi.EncoderBankState
+import uk.me.cormack.lighting7.midi.SurfaceIncludeArm
 import uk.me.cormack.lighting7.midi.SelectionFan
 import uk.me.cormack.lighting7.midi.SelectionFxSpeed
 import uk.me.cormack.lighting7.midi.BindingHealthEvaluator
@@ -820,6 +821,9 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
      */
     val encoderBankState: EncoderBankState by lazy { EncoderBankState() }
 
+    /** Each device's Include key (hall-notes D9): session state, never stored, cleared on project switch. */
+    val surfaceIncludeArm: SurfaceIncludeArm by lazy { SurfaceIncludeArm() }
+
     /**
      * The desk's one shared selection — what a selection-relative surface control and a busk
      * press act on. State-scoped like [activeBankState] so it outlives a `Show`, cleared on
@@ -1110,6 +1114,7 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
             programmerLayerStackProvider = { show.programmerLayerStack },
             padHoldsProvider = { show.padHolds },
             buskPageState = buskPageState,
+            includeArm = surfaceIncludeArm,
             jobLive = surfaceJobLive,
             windowRegistry = windowRegistry,
             cueLooseHeldProvider = { cueId ->
@@ -1267,6 +1272,7 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
                     deskSelection.clear()
                     encoderBankState.clearAll()
                     surfaceHolds.clearAll()
+                    surfaceIncludeArm.clearAll()
                     // A page id belongs to one project's page list, so carrying one across would show
                     // a page that is not there — or, worse, another project's page by id collision.
                     buskPageState.clear()
