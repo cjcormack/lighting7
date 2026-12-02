@@ -1,0 +1,373 @@
+<title>Show Run Fixes</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one reading column in the family of the other design pages; desk drawings are dark in both themes, as the desk is. */
+:root {
+  --bg: #f5f4f7; --card: #ffffff; --fg: #1b1a20; --muted: #5e5b68; --line: #dddae3;
+  --accent: #6a3dcb; --accent-soft: #efe8fd; --amber: #8f5500; --amber-soft: #fbefd9;
+  --go: #1f7a45; --go-soft: #dcf2e4; --bad: #b42318; --bad-soft: #fde7e5;
+  --desk-bg: #0c0b10; --desk-panel: #15141b; --desk-raise: #1f1d27; --desk-line: #2c2a35;
+  --desk-fg: #ecebf1; --desk-muted: #a3a0ae; --desk-faint: #6d6a78;
+  --desk-violet: #a78bfa; --desk-amber: #f5b14a; --desk-green: #22c55e; --desk-green-soft: #12301f; --desk-red: #ef4444;
+  --display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --body: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #111015; --card: #1a1920; --fg: #f2f1f5; --muted: #a6a3b0; --line: #2c2a33;
+  --accent: #b597ff; --accent-soft: #2b2140; --amber: #f5c56b; --amber-soft: #3a2c10;
+  --go: #86efac; --go-soft: #173825; --bad: #fca5a5; --bad-soft: #3b1414; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #111015; --card: #1a1920; --fg: #f2f1f5; --muted: #a6a3b0; --line: #2c2a33;
+  --accent: #b597ff; --accent-soft: #2b2140; --amber: #f5c56b; --amber-soft: #3a2c10;
+  --go: #86efac; --go-soft: #173825; --bad: #fca5a5; --bad-soft: #3b1414; color-scheme: dark; }
+body { background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15px; line-height: 1.6; margin: 0; }
+.wrap { max-width: 1080px; margin: 0 auto; padding-block: 40px 72px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 60px; }
+.read { max-width: 760px; display: flex; flex-direction: column; gap: 14px; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; letter-spacing: -0.01em; }
+h1 { font-size: clamp(32px, 5vw, 48px); font-weight: 800; line-height: 1.04; }
+h2 { font-size: 25px; font-weight: 700; }
+h3 { font-size: 16px; font-weight: 700; }
+p { margin: 0; }
+a { color: var(--accent); }
+.eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.lede { font-size: 18px; color: var(--muted); max-width: 66ch; }
+.read p, .read li { color: var(--muted); }
+.read b, td b, .lede b, .callout b { color: var(--fg); font-weight: 600; }
+code { font-family: var(--mono); font-size: 0.86em; background: color-mix(in srgb, var(--line) 60%, transparent); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+section { display: flex; flex-direction: column; gap: 20px; scroll-margin-top: 16px; }
+.head { display: flex; flex-direction: column; gap: 8px; }
+.tag { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px; font-size: 12px; font-weight: 600; font-family: var(--mono); background: var(--accent-soft); color: var(--accent); white-space: nowrap; }
+.tag.back { background: var(--amber-soft); color: var(--amber); }
+.tag.both { background: var(--go-soft); color: var(--go); }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; min-width: 640px; }
+th { text-align: left; font-family: var(--mono); font-size: 11.5px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); padding: 8px 12px 8px 0; border-bottom: 1px solid var(--fg); }
+td { padding: 10px 12px 10px 0; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--muted); }
+td:first-child { color: var(--fg); font-weight: 600; }
+ul, ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.callout { border-left: 3px solid var(--accent); background: var(--card); padding: 12px 16px; border-radius: 0 8px 8px 0; color: var(--muted); font-size: 14.5px; max-width: 760px; }
+.callout.q { border-left-color: var(--amber); }
+.callout .k { font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--amber); display: block; margin-bottom: 4px; }
+.callout.a .k { color: var(--go); }
+.callout.a { border-left-color: var(--go); }
+nav.toc { display: flex; flex-wrap: wrap; gap: 6px 8px; }
+nav.toc a { text-decoration: none; font-size: 13px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--fg); background: var(--card); }
+nav.toc a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Desk drawings */
+.board { border: 1px solid var(--line); border-radius: 12px; background: var(--desk-bg); color: var(--desk-fg); overflow: hidden; font-size: 13px; line-height: 1.4; }
+.board-cap { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; padding: 9px 14px; background: var(--card); color: var(--fg); border-bottom: 1px solid var(--line); }
+.board-cap h3 { font-size: 14px; margin-right: auto; }
+.board-cap span { font-size: 12.5px; color: var(--muted); }
+.board-body { padding: 14px; overflow-x: auto; }
+.pane-label { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--desk-faint); margin-bottom: 6px; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px; }
+.pair figure { margin: 0; min-width: 0; }
+.pair svg { display: block; width: 100%; height: auto; }
+.pair figcaption { color: var(--desk-muted); font-size: 12.5px; margin-top: 8px; }
+.pair figcaption b { color: var(--desk-fg); font-weight: 600; }
+svg text { font-family: var(--mono); }
+
+/* Mock desk rows */
+.rows { display: flex; flex-direction: column; gap: 4px; min-width: 300px; }
+.row { display: grid; grid-template-columns: 44px 1fr auto; gap: 10px; align-items: center; padding: 7px 10px; border-radius: 6px; background: var(--desk-panel); border: 1px solid var(--desk-line); position: relative; overflow: hidden; }
+.row .n { font-family: var(--mono); color: var(--desk-muted); font-size: 12px; }
+.row .t { color: var(--desk-muted); font-family: var(--mono); font-size: 11.5px; }
+.row.live { border-color: var(--desk-green); background: var(--desk-green-soft); }
+.row.live .n { color: var(--desk-green); }
+.row.next { border-color: var(--desk-amber); }
+.row.dim { opacity: 0.55; }
+.row .fill { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--desk-green); }
+.hdr { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--desk-faint); padding: 8px 2px 2px; }
+.sticky { font-size: 11.5px; color: var(--desk-violet); padding: 4px 10px; border-bottom: 1px dashed var(--desk-line); }
+.rail { position: relative; height: 300px; overflow: hidden; border: 1px solid var(--desk-line); border-radius: 8px; padding: 6px; background: var(--desk-bg); }
+.rail .band { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--desk-faint); border-bottom: 1px dashed var(--desk-faint); pointer-events: none; }
+.rail .bandlab { position: absolute; right: 8px; font-family: var(--mono); font-size: 10px; color: var(--desk-faint); }
+
+.strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 10px; }
+.card { border: 1px solid var(--desk-line); background: var(--desk-panel); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; position: relative; overflow: hidden; }
+.card.on { border-color: var(--desk-green); }
+.card .nm { font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--desk-green); flex: none; }
+.card .cue { font-family: var(--mono); font-size: 12px; color: var(--desk-fg); }
+.card .nx { font-family: var(--mono); font-size: 11.5px; color: var(--desk-muted); }
+.card .glyphs { display: flex; gap: 6px; flex-wrap: wrap; }
+.g { font-family: var(--mono); font-size: 10.5px; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--desk-line); color: var(--desk-muted); }
+.g.hot { border-color: var(--desk-amber); color: var(--desk-amber); }
+.bar { height: 3px; border-radius: 2px; background: var(--desk-raise); overflow: hidden; }
+.bar > span { display: block; height: 100%; background: var(--desk-green); }
+.bar.count > span { background: var(--desk-amber); }
+.btns { display: flex; gap: 6px; }
+.btn { font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 5px; background: var(--desk-raise); border: 1px solid var(--desk-line); color: var(--desk-fg); }
+.btn.go { background: var(--desk-green); border-color: var(--desk-green); color: #08130c; }
+.sessions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; }
+.sess { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.sess .num { font-family: var(--mono); font-size: 11.5px; color: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; }
+.sess p, .sess li { color: var(--muted); font-size: 14px; }
+.qa { display: flex; flex-direction: column; gap: 12px; max-width: 760px; }
+</style>
+
+<div class="wrap">
+
+<header class="read">
+  <span class="eyebrow">Design discussion · 2 December 2026</span>
+  <h1>Running the show: four fixes</h1>
+  <p class="lede">Four notes from running a show on the desk. Two are the same fault in the GO path: a stack's first cue always snaps, and moving from Act 1 into Act 2 lets the old stack go before the new one arrives. The other two are views: the Prompt Book's cue rail doesn't follow the show, and a running busk stack can't be watched anywhere except on its own pad. This page gives the cause of each, what changes, and five sessions. Chris answered its four questions on 2 December, each as recommended; the plan is <code>docs/plans/show-run-fixes-plan.md</code>.</p>
+  <nav class="toc" aria-label="Sections">
+    <a href="#glance">At a glance</a><a href="#snap">First cue snaps</a><a href="#flicker">Act 1 → Act 2</a><a href="#rail">Prompt Book rail</a><a href="#busk">Busk stacks</a><a href="#sessions">Sessions</a><a href="#questions">Questions</a>
+  </nav>
+</header>
+
+<section id="glance">
+  <div class="head"><h2>At a glance</h2></div>
+  <div class="scroll"><table>
+    <thead><tr><th>Note</th><th>Cause</th><th>Change</th><th>Where</th></tr></thead>
+    <tbody>
+      <tr><td>First cue snaps on</td><td><code>CueStackManager.kt:377</code> only fades when the stack already has a live cue. A stopped stack's GO, Start, MIDI, MCP and busk pads all go through it.</td><td>A first GO fades in over the cue's fade time from whatever is on stage. A 0 s or empty fade still snaps.</td><td><span class="tag back">backend</span></td></tr>
+      <tr><td>House lights flicker at the act break</td><td><code>/show/advance</code> snaps Act 1 off (one DMX commit, house lights to 0), does some database work, then snaps Act 2 on (a second commit). Frames go out in between.</td><td>Act 2's first cue arrives first; Act 1 goes in the same GO, crossfading out over Act 2 Q1's fade time. Equal levels stay put.</td><td><span class="tag back">backend</span></td></tr>
+      <tr><td>Prompt Book rail doesn't follow</td><td>The rail (<code>CueStackPanel</code>) has no follow at all. The Show views share <code>useFollowShow</code>.</td><td>The rail uses the same hook: it centres the live cue when it leaves view, and a hand scroll pauses it for 10 s.</td><td><span class="tag">frontend</span></td></tr>
+      <tr><td>Can't see a busk stack run</td><td>The backend broadcasts every stack's run state, but the Show view, its overview and the fade hooks only light rows for the playhead.</td><td>A drilled-in busk stack lights its live and next rows with a fade; the overview marks running stacks; a <b>Running</b> strip in the busk view lists every live stack.</td><td><span class="tag">frontend</span></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="snap">
+  <div class="head"><span class="eyebrow">Note 1 · backend</span><h2>The first cue snaps on</h2></div>
+  <div class="read">
+    <p>Every way of starting a stack ends at <code>activatePlaced</code>, which decides whether this GO fades:</p>
+  </div>
+  <div class="scroll"><pre class="callout" style="margin:0;white-space:pre;font-family:var(--mono);font-size:13px">// fx/CueStackManager.kt:377
+val useCrossfade = fadeDurationMs > 0 &amp;&amp; existingState != null &amp;&amp; !refire</pre></div>
+  <div class="read">
+    <p><code>existingState</code> is the stack's live state, null for a stopped stack. So a first GO acquires its cue with <code>Arrival.SNAP</code>: rows at weight 1, FX with no envelope, no crossfade started and <code>fadeStartedAtMs</code> null. It doesn't look at whether the stage is empty; a stopped stack's first cue snaps even over another stack.</p>
+    <p>The docs record it (<code>cue-stacks-engineering.md</code> §"Activate Flow": "a first GO from a stopped stack … snap[s]") but give no reason. Stops were later made to fade over the stack's release time; starts never got the matching change. MagicQ and Eos fade a playback's first GO in over the cue's own time, and the desk's frontend already animates a fade bar on a first GO, so today it draws a fade the rig never does.</p>
+    <p><b>The change.</b> Drop <code>existingState != null</code>. The incoming cue arrives <code>FADE_IN</code> (rows at weight 0, FX ramping), and the crossfade driver runs with no outgoing cue, which it already supports. Intensity fades up from what is underneath, since an HTP key in a crossfade is a weighted sum. Colour and position on a dark unit still land at once, as on a console; Move in dark is there for pre-setting. A null or 0 s fade still snaps, and so does a re-fire of the live entry.</p>
+  </div>
+  <div class="scroll"><table>
+    <thead><tr><th>Start</th><th>Today</th><th>Proposed</th></tr></thead>
+    <tbody>
+      <tr><td>Show bar <i>Start</i>, Prompt Book <i>Start</i></td><td>Snap</td><td>Q1's fade</td></tr>
+      <tr><td>GO on a stopped stack (Show view, MIDI, OSC, MCP)</td><td>Snap</td><td>The cue's fade</td></tr>
+      <tr><td>Busk stack pad, first press</td><td>Snap</td><td>The cue's fade</td></tr>
+      <tr><td>Go-to with <i>Fire</i></td><td>Snap</td><td>The cue's fade</td></tr>
+      <tr><td>GO while the stack is releasing</td><td>Snap, release cut</td><td>The cue's fade; the releasing cue goes on fading out from where it stands</td></tr>
+      <tr><td>Cue with no fade, or 0 s</td><td>Snap</td><td>Snap</td></tr>
+      <tr><td>Re-fire of the live entry</td><td>Snap</td><td>Snap</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="flicker">
+  <div class="head"><span class="eyebrow">Note 2 · backend</span><h2>Act 1's last cue to Act 2's first</h2></div>
+  <div class="read">
+    <p>At the last cue of a stack, GO calls <code>POST /show/advance</code> (<code>useShowTransport.ts:325</code>). The route does this, in order (<code>routes/projectShow.kt:124-164</code>):</p>
+    <ol>
+      <li>moves the playhead in a database transaction;</li>
+      <li><code>deactivateStack(Act 1)</code>: releases its cue with <code>Departure.SNAP</code>, and <code>CascadePublisher</code> commits a <code>ControllerTransaction</code>. Every key Act 1 held drops to what's underneath, for house lights usually 0;</li>
+      <li><code>afterStop</code>: FX removal, run-state publish, scenery's <code>onStackStopped</code> (database work);</li>
+      <li><code>activateAtFirstCue(Act 2)</code>: another query and transaction, then the snap from note 1, and a second commit.</li>
+    </ol>
+    <p>Art-Net sends the buffer every refresh, so the frames between steps 2 and 4 carry the house lights at 0. The go-to route already does this the right way round: <code>holdUntilPlayheadGo</code> keeps the stack it left until the incoming cue is on, "so a <code>FIRE</code> never darkens the stage between the two". Advance never used it.</p>
+  </div>
+  <div class="board">
+    <div class="board-cap"><h3>House lights at 40 % in both Act 1 Q-last and Act 2 Q1 (3 s fade)</h3><span>drawn, not measured</span></div>
+    <div class="board-body"><div class="pair">
+      <figure>
+        <div class="pane-label">Today</div>
+        <svg viewBox="0 0 340 170" role="img" aria-label="Today: the level drops to zero for a few frames at the GO, then snaps back to 40 percent">
+          <rect x="0" y="0" width="340" height="170" fill="var(--desk-bg)"/>
+          <line x1="40" y1="20" x2="40" y2="140" stroke="var(--desk-line)"/>
+          <line x1="40" y1="140" x2="330" y2="140" stroke="var(--desk-line)"/>
+          <text x="34" y="24" fill="var(--desk-faint)" font-size="10" text-anchor="end">100</text>
+          <text x="34" y="92" fill="var(--desk-faint)" font-size="10" text-anchor="end">40</text>
+          <text x="34" y="144" fill="var(--desk-faint)" font-size="10" text-anchor="end">0</text>
+          <line x1="40" y1="92" x2="330" y2="92" stroke="var(--desk-line)" stroke-dasharray="3 4"/>
+          <polyline points="40,92 150,92 150,140 166,140 166,92 330,92" fill="none" stroke="var(--desk-red)" stroke-width="2.5"/>
+          <line x1="150" y1="20" x2="150" y2="150" stroke="var(--desk-amber)" stroke-dasharray="2 3"/>
+          <text x="150" y="162" fill="var(--desk-amber)" font-size="10" text-anchor="middle">GO</text>
+          <text x="172" y="128" fill="var(--desk-muted)" font-size="10">two commits apart</text>
+          <text x="330" y="84" fill="var(--desk-muted)" font-size="10" text-anchor="end">Act 2 Q1 snaps</text>
+        </svg>
+        <figcaption><b>A dip to 0 for the frames between the two commits</b>, then a snap back. Act 2 Q1's 3 s fade is ignored.</figcaption>
+      </figure>
+      <figure>
+        <div class="pane-label">Proposed</div>
+        <svg viewBox="0 0 340 170" role="img" aria-label="Proposed: the house lights stay level at 40 percent while a stage wash crossfades over three seconds">
+          <rect x="0" y="0" width="340" height="170" fill="var(--desk-bg)"/>
+          <line x1="40" y1="20" x2="40" y2="140" stroke="var(--desk-line)"/>
+          <line x1="40" y1="140" x2="330" y2="140" stroke="var(--desk-line)"/>
+          <text x="34" y="24" fill="var(--desk-faint)" font-size="10" text-anchor="end">100</text>
+          <text x="34" y="92" fill="var(--desk-faint)" font-size="10" text-anchor="end">40</text>
+          <text x="34" y="144" fill="var(--desk-faint)" font-size="10" text-anchor="end">0</text>
+          <polyline points="40,36 150,36 260,140 330,140" fill="none" stroke="var(--desk-violet)" stroke-width="1.5" stroke-dasharray="5 3"/>
+          <polyline points="40,140 150,140 260,60 330,60" fill="none" stroke="var(--desk-amber)" stroke-width="1.5" stroke-dasharray="5 3"/>
+          <polyline points="40,92 330,92" fill="none" stroke="var(--desk-green)" stroke-width="2.5"/>
+          <line x1="150" y1="20" x2="150" y2="150" stroke="var(--desk-amber)" stroke-dasharray="2 3"/>
+          <line x1="260" y1="20" x2="260" y2="150" stroke="var(--desk-line)" stroke-dasharray="2 3"/>
+          <text x="150" y="162" fill="var(--desk-amber)" font-size="10" text-anchor="middle">GO</text>
+          <text x="260" y="162" fill="var(--desk-faint)" font-size="10" text-anchor="middle">+3 s</text>
+          <text x="330" y="86" fill="var(--desk-green)" font-size="10" text-anchor="end">house 40 %</text>
+          <text x="44" y="30" fill="var(--desk-violet)" font-size="10">Act 1 wash</text>
+          <text x="326" y="54" fill="var(--desk-amber)" font-size="10" text-anchor="end">Act 2 wash</text>
+        </svg>
+        <figcaption><b>The house lights don't move.</b> What differs between the two cues crossfades over Act 2 Q1's fade time, as a GO inside one stack does.</figcaption>
+      </figure>
+    </div></div>
+  </div>
+  <div class="read">
+    <p><b>The change.</b> Advance takes go-to's order: <code>holdUntilPlayheadGo(Act 1, Act 2)</code>, then the first GO on Act 2, then Act 1 let go. Act 1's live cue leaves as a release (<code>Departure.RELEASE</code>), timed and curved by Act 2 Q1's fade, starting on the same tick as Act 2's fade in. The resolver blends a crossfade by weight (an HTP key whose weights sum to 1 is a weighted sum, <code>CueAssignmentResolver.kt:748</code>), so 40 % going out and 40 % coming in stays 40 % throughout. Act 2 Q1 with no fade swaps in one GO: the incoming cue is on before Act 1's keys are released, so a released key resolves to Act 2's value, not to 0.</p>
+    <p>Act 1's own release time is for a stop, and isn't used here: the boundary is a GO, and a GO's time is the incoming cue's. <code>deactivatePrevious = false</code> and a stack already releasing behave as today.</p>
+    <p>A regression test records every controller write across <code>POST /show/advance</code> with equal house levels either side and asserts the channel never leaves that level, with Act 2 Q1 at 0 s and at 3 s.</p>
+  </div>
+</section>
+
+<section id="rail">
+  <div class="head"><span class="eyebrow">Note 3 · frontend</span><h2>The Prompt Book's cue rail follows the show</h2></div>
+  <div class="read">
+    <p>The Table, Timeline and Cards views share <code>useFollowShow</code> (<code>runner/useFollowShow.ts</code>): entering a stack centres the live cue; a later GO centres the live (or standby) cue only if its row isn't fully in view; a wheel, touch drag, scrollbar grab or scroll key in the list pauses following for 10 s; the view's own scrolls never pause it. The Prompt Book rail (<code>promptbook/CueStackPanel.tsx</code>) has none of it. Its only programmatic scroll is the margin glyph opening a card (<code>scrollIntoView({block:'nearest'})</code>), and on a GO the live and next cards expand while the rail stays put.</p>
+    <p><b>The change.</b> The rail calls the same hook with a ref on its scroller and <code>[data-rail-entry]</code> rows. What differs from the Table:</p>
+    <ul>
+      <li><b>All stacks in one list.</b> The rail's <code>stackId</code> is constant, so moving into Act 2 is a GO, not "entering a stack"; it centres only if Act 2 Q1 is out of view.</li>
+      <li><b>Cards grow on GO.</b> The centre runs after layout (a <code>requestAnimationFrame</code>), so it measures the expanded card. A card taller than the rail aligns to the top instead.</li>
+      <li><b>Sticky bookmark headings.</b> <code>rowInView</code> learns to subtract a sticky heading, so a card hidden under one counts as out of view.</li>
+      <li><b>Side rail and drawer.</b> The hook lives in <code>CueStackPanel</code>, so whichever is mounted follows; the closed drawer doesn't.</li>
+      <li><b>The margin glyph</b> passes its card as the linked entry, so opening a card from the script still wins.</li>
+    </ul>
+    <p>The centring maths is the Cards view's (<code>StackDetail.tsx:172</code>), pulled out as one <code>centreInScroller(list, el)</code> both use.</p>
+  </div>
+  <div class="board">
+    <div class="board-cap"><h3>The rail after GO on Q14</h3><span>a mock</span></div>
+    <div class="board-body"><div class="pair">
+      <figure>
+        <div class="pane-label">Today · Q14 is below the fold</div>
+        <div class="rail">
+          <div class="rows">
+            <div class="hdr">Act 1</div>
+            <div class="row dim"><span class="n">Q8</span><span>Kitchen, morning</span><span class="t">3 s</span></div>
+            <div class="row dim"><span class="n">Q9</span><span>Window light</span><span class="t">5 s</span></div>
+            <div class="sticky">§ Scene 3 — The garden</div>
+            <div class="row dim"><span class="n">Q10</span><span>Garden wash</span><span class="t">8 s</span></div>
+            <div class="row dim"><span class="n">Q11</span><span>Cloud passes</span><span class="t">12 s</span></div>
+            <div class="row dim"><span class="n">Q12</span><span>Dusk</span><span class="t">20 s</span></div>
+            <div class="row dim"><span class="n">Q13</span><span>Lamps on</span><span class="t">2 s</span></div>
+          </div>
+        </div>
+        <figcaption><b>The operator scrolls to find the live cue.</b> It expanded somewhere below.</figcaption>
+      </figure>
+      <figure>
+        <div class="pane-label">Proposed · Q14 centred</div>
+        <div class="rail">
+          <div class="band" style="top:96px;height:110px"></div><span class="bandlab" style="top:80px">centre</span>
+          <div class="rows">
+            <div class="row dim"><span class="n">Q12</span><span>Dusk</span><span class="t">20 s</span></div>
+            <div class="row dim"><span class="n">Q13</span><span>Lamps on</span><span class="t">2 s</span></div>
+            <div class="row live" style="padding-block:14px"><span class="n">Q14</span><span>Night, moon through window<br><span class="t">“…and that’s when I knew.”</span></span><span class="t">6 s</span><span class="fill" style="width:58%"></span></div>
+            <div class="row next" style="padding-block:10px"><span class="n">Q15</span><span>Door opens</span><span class="t">1 s</span></div>
+            <div class="row dim"><span class="n">Q16</span><span>Blackout</span><span class="t">0 s</span></div>
+          </div>
+        </div>
+        <figcaption><b>The live card sits in the middle, its next cue below.</b> Scroll by hand and it stays where you put it for 10 s.</figcaption>
+      </figure>
+    </div></div>
+  </div>
+</section>
+
+<section id="busk">
+  <div class="head"><span class="eyebrow">Note 4 · frontend</span><h2>Seeing what a busk stack is doing</h2></div>
+  <div class="read">
+    <p>The data is all there. Every live stack, busk or not, broadcasts <code>cueRunStateChanged</code> on each transition: live and next cue and entry, fade length and elapsed, auto-advance and its delay, released-at-end. The frontend stores it per stack in the runner slice. What's missing is anywhere that shows it outside the stack pad:</p>
+    <ul>
+      <li><b>Drilling into a busk stack in the Show view</b> (<code>ShowView.tsx:155-160</code>) passes the live entry, standby, fade and completed cues only when the drilled stack is the playhead. A busk stack never is, so its rows are a dead list.</li>
+      <li><b>The fade hooks</b> are playhead-only: <code>useCueFade</code> says so, and the fade descriptor is written by <code>useRunnerAnimation</code>, which only the transport mounts.</li>
+      <li><b>The Show overview</b> lights the Live badge for the playhead only; a running busk stack under the Busk divider looks idle.</li>
+      <li><b>The busk view</b> shows a stack only through its stack pad. A stack started from a cue pad, a cue slot, MIDI, OSC or MCP, or whose pad is on another page, can't be seen.</li>
+      <li><b>The pad's fade bar</b> draws only a GO heard since it mounted, so it is blank after a page turn or a reconnect mid-fade, though the snapshot carries <code>fadeElapsedMs</code>.</li>
+    </ul>
+    <p><b>The change, in two steps.</b> First a per-stack source: <code>useStackRun(stackId)</code> answering live and next (through the existing <code>stackPadView</code>), fade progress from the server's elapsed time, the auto-advance countdown, position (3 / 8) and the stack's loop and release settings. The Show view's drill, the overview and the pad then read it for any stack. Second, a <b>Running</b> strip: one card per live stack, busk first, with GO, Back and Release.</p>
+  </div>
+  <div class="board">
+    <div class="board-cap"><h3>Drilled into a running busk stack</h3><span>a mock of the Show view's Table</span></div>
+    <div class="board-body"><div class="pair">
+      <figure>
+        <div class="pane-label">Today · Chase A, running</div>
+        <div class="rows">
+          <div class="row"><span class="n">Q1</span><span>Red sweep</span><span class="t">0.5 s</span></div>
+          <div class="row"><span class="n">Q2</span><span>Blue sweep</span><span class="t">0.5 s</span></div>
+          <div class="row"><span class="n">Q3</span><span>Amber sweep</span><span class="t">0.5 s</span></div>
+          <div class="row"><span class="n">Q4</span><span>White hit</span><span class="t">0 s</span></div>
+        </div>
+        <figcaption><b>Nothing says Q2 is live.</b> The list reads exactly as a stopped stack does.</figcaption>
+      </figure>
+      <figure>
+        <div class="pane-label">Proposed</div>
+        <div class="rows">
+          <div class="row dim"><span class="n">Q1</span><span>Red sweep</span><span class="t">0.5 s</span></div>
+          <div class="row live"><span class="n">Q2</span><span>Blue sweep</span><span class="t">0.5 s · next in 1.2 s</span><span class="fill" style="width:70%"></span></div>
+          <div class="row next"><span class="n">Q3</span><span>Amber sweep</span><span class="t">0.5 s</span></div>
+          <div class="row"><span class="n">Q4</span><span>White hit</span><span class="t">0 s</span></div>
+        </div>
+        <figcaption><b>Live and next light as they do for the playhead</b>, with the fade and the auto-advance countdown. Standby stays the playhead's: arming a cue here is still the stack's own <i>Make next</i>.</figcaption>
+      </figure>
+    </div></div>
+  </div>
+  <div class="board">
+    <div class="board-cap"><h3>The Running strip</h3><span>a mock, at the top of the busk view and as an overview panel</span></div>
+    <div class="board-body">
+      <div class="strip">
+        <div class="card on">
+          <div class="nm"><span class="dot"></span>Chase A</div>
+          <div class="cue">Q2 Blue sweep <span class="nx">· 2 / 4</span></div>
+          <div class="nx">→ Q3 Amber sweep</div>
+          <div class="bar count"><span style="width:62%"></span></div>
+          <div class="glyphs"><span class="g hot">loop</span><span class="g">adds</span><span class="g">next in 1.2 s</span></div>
+          <div class="btns"><span class="btn">Back</span><span class="btn go">GO</span><span class="btn">Release</span></div>
+        </div>
+        <div class="card on">
+          <div class="nm"><span class="dot"></span>Storm</div>
+          <div class="cue">Q5 Lightning 3 <span class="nx">· 5 / 6</span></div>
+          <div class="nx">→ Q6 Settle</div>
+          <div class="bar"><span style="width:35%"></span></div>
+          <div class="glyphs"><span class="g">release at end</span><span class="g hot">replaces</span><span class="g">fading 2.1 s</span></div>
+          <div class="btns"><span class="btn">Back</span><span class="btn go">GO</span><span class="btn">Release</span></div>
+        </div>
+        <div class="card">
+          <div class="nm"><span class="dot" style="background:var(--desk-faint)"></span>Act 2 <span class="g">playhead</span></div>
+          <div class="cue">Q14 Night</div>
+          <div class="nx">→ Q15 Door opens</div>
+          <div class="bar"><span style="width:100%"></span></div>
+          <div class="glyphs"><span class="g">stay at end</span></div>
+          <div class="btns"><span class="btn">Show view</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="read">
+    <p>The playhead's card is there so the strip answers "what is running?" in full, but its transport stays on the Show bar; the card only links to the Show view. A cue pad held by a stack gains a line, <i>in Chase A · Q2 / 4</i>, and a tap on that line scrolls the strip to its card.</p>
+  </div>
+</section>
+
+<section id="sessions">
+  <div class="head"><span class="eyebrow">Implementation</span><h2>Five sessions</h2></div>
+  <div class="read"><p>Each is one PR, run by <code>/next-session</code> and stacked on the one before while it's open. The two backend sessions go first because session 2 builds on session 1's fade-in; the three frontend sessions are independent of them and of each other, but run in order.</p></div>
+  <div class="sessions">
+    <div class="sess"><span class="num">Session 1 · backend</span><h3>A first GO fades</h3><p>The condition at <code>:377</code>; the null-safe outgoing id; a GO mid-release fades and leaves the release running. <code>FxFadeTest</code> rows and FX ramp on a first GO; <code>fadeStartedAtMs</code> set. Docs: the KDoc and <code>cue-stacks-engineering.md</code>.</p></div>
+    <div class="sess"><span class="num">Session 2 · backend</span><h3>The act break hands over</h3><p>Advance takes go-to's hold; Act 1 releases over Act 2 Q1's fade on the same tick. A recording-transport test asserts house lights never dip at 0 s and 3 s. Docs: <code>show-engineering.md</code>, <code>cue-stacks-engineering.md</code>.</p></div>
+    <div class="sess"><span class="num">Session 3 · frontend</span><h3>The rail follows</h3><p><code>useFollowShow</code> in <code>CueStackPanel</code>, <code>centreInScroller</code> shared with Cards, the sticky-heading offset, top-align for a tall card. Tests in <code>CueStackPanel.test.tsx</code>. Docs: <code>ui-show.md</code>, <code>show-mode-engineering.md</code>.</p></div>
+    <div class="sess"><span class="num">Session 4 · frontend</span><h3>Any stack's run, anywhere</h3><p><code>useStackRun</code>; per-stack fade from <code>fadeElapsedMs</code>; the Show drill and overview for busk stacks; the pad's fade bar from the snapshot, and its position and countdown.</p></div>
+    <div class="sess"><span class="num">Session 5 · frontend</span><h3>The Running strip</h3><p>The strip in the busk view and as an overview panel, its GO / Back / Release, the stack-held cue pad's line. Docs: <code>ui-busk.md</code>.</p></div>
+  </div>
+</section>
+
+<section id="questions">
+  <div class="head"><span class="eyebrow">Answered 2 December</span><h2>Questions</h2></div>
+  <div class="qa">
+    <div class="callout a"><span class="k">Q1 · First GO</span>Should every first GO fade over the cue's time, busk stack pads included? <b>Yes, everywhere.</b> Fading show stacks only, with busk pads still snapping, was declined.</div>
+    <div class="callout a"><span class="k">Q2 · The act break's time</span>What does Act 1 go out over? <b>Act 2 Q1's fade time</b>, as a GO within a stack does. Act 1's release time was declined.</div>
+    <div class="callout a"><span class="k">Q3 · The rail</span><b>Follow as the Table does:</b> centre when the live cue leaves view, and pause 10 s after a hand scroll. Always centring was declined.</div>
+    <div class="callout a"><span class="k">Q4 · Busk visibility</span><b>All three:</b> the Show view's drill and overview, the Running strip in the busk view, and the same strip as an overview panel.</div>
+  </div>
+</section>
+
+</div>
