@@ -98,6 +98,7 @@ import {
 } from './beamTravel'
 import {
   DEFAULT_FIXTURE_COLOUR,
+  fixedFixtureColour,
   PLACEHOLDER_FIXTURE_COLOUR,
   PLACEHOLDER_FIXTURE_INTENSITY,
 } from '../fixtures/fixtureAppearance'
@@ -1064,7 +1065,7 @@ export function FixtureModel({
           cells={spec.cells}
           dimmerProp={dimmerProp}
           strobes={strobeProps}
-          fallbackHex={gel?.color ?? DEFAULT_FIXTURE_COLOUR}
+          fallbackHex={gel?.color ?? fixedFixtureColour(fixture)}
           lensRef={lensRef}
           cellStateRef={cellStateRef}
           ticker={colourTicker}
@@ -1076,6 +1077,7 @@ export function FixtureModel({
           colourSource={colourSource}
           gel={gel}
           lamp={lamp}
+          fixedHex={fixedFixtureColour(fixture)}
           filters={filterProps}
           dimmerProp={dimmerProp}
           strobes={strobeProps}
@@ -2299,6 +2301,7 @@ export function ColourSync({
   colourSource,
   gel,
   lamp = null,
+  fixedHex = DEFAULT_FIXTURE_COLOUR,
   ...refs
 }: ColourSyncBaseProps & {
   /** False for a patch whose fixture record hasn't resolved (or never will). */
@@ -2312,6 +2315,8 @@ export function ColourSync({
   gel: { color: string } | null
   /** A lantern's lamp — drawn in place of the gel's colour, the gel filtering it. */
   lamp?: Lamp | null
+  /** What a unit with no colour channel, lamp or gel draws (`fixedFixtureColour`). */
+  fixedHex?: string
 }) {
   // First, and above the gel arm, exactly as FixtureAppearanceSource orders it: a patch with no
   // fixture record has no channels to read, and falling through to the warm-white default painted
@@ -2336,7 +2341,7 @@ export function ColourSync({
   if (lamp) {
     return <LampBeamSync lamp={lamp} gelHex={gel?.color ?? null} {...refs} />
   }
-  return <FixedColourBeamSync hex={gel?.color ?? DEFAULT_FIXTURE_COLOUR} {...refs} />
+  return <FixedColourBeamSync hex={gel?.color ?? fixedHex} {...refs} />
 }
 
 interface ColourApplyRefs {

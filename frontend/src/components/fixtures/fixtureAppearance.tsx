@@ -72,6 +72,18 @@ export interface PixelSegment {
 /** The white every surface falls back to for a colourless fixture not hung with a lantern (a lantern draws its lamp, `lib/lamp.ts`). */
 export const DEFAULT_FIXTURE_COLOUR = '#fff8d5'
 
+/** The violet a UV-only unit draws: UV alone through `foldChannels`, the tint UV gives an RGB head. */
+export const UV_FIXTURE_COLOUR = '#8b00ff'
+
+/**
+ * What a unit with no colour channel, lamp or gel draws: violet for a UV-only unit (a UV cannon,
+ * whose UV channel is its dimmer), else [DEFAULT_FIXTURE_COLOUR]. Shared with the 3D scene.
+ */
+export function fixedFixtureColour(fixture: Fixture | undefined): string {
+  const caps = fixture?.capabilities
+  return caps?.includes('uv') && !caps.includes('colour') ? UV_FIXTURE_COLOUR : DEFAULT_FIXTURE_COLOUR
+}
+
 /** Grey and barely lit — how every surface draws a patch with no matching fixture, so it reads
  *  as visibly *not* a live light rather than as a lamp at full. Shared with the 3D scene, which
  *  has its own dispatch over the same colour sources and must agree with the plot and markers. */
@@ -195,7 +207,7 @@ export function FixtureAppearanceSource({
   }
 
   return (
-    <FixedColourAppearance hex={DEFAULT_FIXTURE_COLOUR} dimmerProp={dimmerProp} filters={filters}>
+    <FixedColourAppearance hex={fixedFixtureColour(fixture)} dimmerProp={dimmerProp} filters={filters}>
       {emit}
     </FixedColourAppearance>
   )

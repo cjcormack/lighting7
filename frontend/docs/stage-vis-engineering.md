@@ -306,7 +306,9 @@ them (lighting7 `docs/fixtures-engineering.md` §"Lamps"). `unitLamp` picks the 
 own lantern. Both colour dispatches take it as an arm after the setting arm and before the gel arm —
 `LampAppearance` in `fixtureAppearance.tsx`, `LampBeamSync` in `FixtureModel` — and
 `colourDispatchParity.test.tsx` holds the two equal. A fixture that is not hung with a lantern is
-untouched: its gel or `DEFAULT_FIXTURE_COLOUR`.
+untouched: its gel or `fixedFixtureColour` — `UV_FIXTURE_COLOUR` (`#8b00ff`, UV alone through
+`foldChannels`) for a UV-only unit, whose capabilities hold `uv` and not `colour`, else
+`DEFAULT_FIXTURE_COLOUR`. A UV-only unit's dimmer-only cells take the same fallback.
 
 - **Colour.** The black body at the colour temperature (`kelvinToLinearRgb`, a cubic fit to the
   Planckian locus), divided by the view's adapted white, `ADAPTED_WHITE_K` = 5000 K (an estimate:
