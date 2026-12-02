@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FLAKES_PER_TUBE, FLUTTER_TERMINAL, MAX_FLAKES, createConfettiPool, muzzleDirection, stepConfetti, throwTube } from './confetti'
+import { FLAKES_PER_TUBE, FLUTTER_TERMINAL, MAX_FLAKES, createConfettiPool, stepConfetti, throwTube } from './confetti'
 
 /** A deterministic random: the same sequence every run. */
 function seeded(seed = 1): () => number {
@@ -42,14 +42,5 @@ describe('confetti', () => {
     const before = Array.from(pool.pos)
     expect(stepConfetti(pool, 0.016, t + 16)).toBe(0)
     expect(Array.from(pool.pos)).toEqual(before)
-  })
-
-  it('points a standing cannon up and a hung one down, its two tubes splayed apart', () => {
-    const [ax, ay] = muzzleDirection(0, 0, 0, 2)
-    const [bx, by] = muzzleDirection(0, 0, 1, 2)
-    expect(ay).toBeGreaterThan(0.9)
-    expect(by).toBeGreaterThan(0.9)
-    expect(Math.sign(ax)).toBe(-Math.sign(bx))
-    expect(muzzleDirection(0, 180, 0, 2)[1]).toBeLessThan(-0.9)
   })
 })

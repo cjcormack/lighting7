@@ -170,13 +170,13 @@ describe('the View tab', () => {
     expect(props.setBodies).toHaveBeenCalledWith('colour')
   })
 
-  it('shows Moves in dark after Bodies, on by default, and switches it; no Screens row sets it (move-in-dark plan D11)', () => {
+  it('shows Moves in dark after Bodies, off by default, and switches it; no Screens row sets it (move-in-dark plan D11)', () => {
     const props = setup({
       workLights: 'off',
       setWorkLights: vi.fn(),
       bodies: 'plain',
       setBodies: vi.fn(),
-      movesInDark: 'on',
+      movesInDark: 'off',
       setMovesInDark: vi.fn(),
     })
     open()
@@ -185,9 +185,9 @@ describe('the View tab', () => {
     const moves = group('Moves in dark')
     expect(within(moves).getByText('this window')).toBeInTheDocument()
     expect(within(moves).queryByText('Screens')).toBeNull()
-    expect(within(moves).getAllByRole('radio').filter(isOn).map((i) => i.textContent)).toEqual(['On'])
-    fireEvent.click(within(moves).getByRole('radio', { name: 'Off' }))
-    expect(props.setMovesInDark).toHaveBeenCalledWith('off')
+    expect(within(moves).getAllByRole('radio').filter(isOn).map((i) => i.textContent)).toEqual(['Off'])
+    fireEvent.click(within(moves).getByRole('radio', { name: 'On' }))
+    expect(props.setMovesInDark).toHaveBeenCalledWith('on')
   })
 
   it('draws no Work lights group where the host has none to set', () => {

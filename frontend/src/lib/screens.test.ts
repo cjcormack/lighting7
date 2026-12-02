@@ -60,11 +60,11 @@ describe('windowSetupUrl', () => {
     )
   })
 
-  it('carries a Stage row’s moves in dark only while off, on being a fresh tab’s (move-in-dark plan D11)', () => {
-    expect(windowSetupUrl('Hall', '/projects/1/stage', { viewpoint: 'plan', bodies: 'plain', movesInDark: 'off' }, 'http://desk')).toBe(
-      'http://desk/projects/1/stage?window=Hall&viewpoint=plan&bodies=plain&movesInDark=off',
+  it('carries a Stage row’s moves in dark only while on, off being a fresh tab’s (move-in-dark plan D11)', () => {
+    expect(windowSetupUrl('Hall', '/projects/1/stage', { viewpoint: 'plan', bodies: 'plain', movesInDark: 'on' }, 'http://desk')).toBe(
+      'http://desk/projects/1/stage?window=Hall&viewpoint=plan&bodies=plain&movesInDark=on',
     )
-    expect(windowSetupUrl('Hall', '/projects/1/stage', { viewpoint: 'plan', movesInDark: 'on' }, 'http://desk')).toBe(
+    expect(windowSetupUrl('Hall', '/projects/1/stage', { viewpoint: 'plan', movesInDark: 'off' }, 'http://desk')).toBe(
       'http://desk/projects/1/stage?window=Hall&viewpoint=plan',
     )
   })

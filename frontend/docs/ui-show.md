@@ -289,7 +289,7 @@ block's draft — and `cues/moveInDarkMarks.tsx` its one look: indigo, a dashed 
 - **The Stage view** (`stage3d/MoveInDarkMarker.tsx` over the pure `moveInDarkOverlay.ts`): for each
   head `moveInDark.state` moves with a position, a dashed aim line along where the head points now, a
   ring where the move lands — the beam's own landing, cast at the target's pan and tilt — and a badge,
-  `☾ Q12 · 1.4s`. Behind the View menu's per-window *Moves in dark* (`scene/movesInDark.ts`, on by
+  `☾ Q12 · 1.4s`. Behind the View menu's per-window *Moves in dark* (`scene/movesInDark.ts`, off by
   default, announced as `movesInDark`), in the two Output sources only, never in a `render_view`
   capture. See `docs/stage-vis-engineering.md` §"Moves in dark".
 - **The Timeline's *Dark* column** (`StackTimeline`, after the kinds, drawn while the plan has

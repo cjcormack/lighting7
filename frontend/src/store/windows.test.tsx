@@ -319,24 +319,24 @@ describe('the announce', () => {
   it('carries the Stage view’s viewpoint, source, work lights and bodies and re-announces when any moves; none rides another view (stage-view plan sessions 1 and 3, menu plan D8)', async () => {
     mountBridge('/projects/1/stage')
     await waitFor(() => expect(windowsWs.announced).toHaveLength(1))
-    expect((windowsWs.announced[0] as { viewOptions: Record<string, string> }).viewOptions).toEqual({ viewpoint: 'orbit', source: 'output', workLights: 'off', bodies: 'plain', movesInDark: 'on' })
+    expect((windowsWs.announced[0] as { viewOptions: Record<string, string> }).viewOptions).toEqual({ viewpoint: 'orbit', source: 'output', workLights: 'off', bodies: 'plain', movesInDark: 'off' })
     act(() => setStageViewpoint('side'))
     await waitFor(() => expect(windowsWs.announced).toHaveLength(2))
-    expect((windowsWs.announced[1] as { viewOptions: Record<string, string> }).viewOptions).toEqual({ viewpoint: 'side', source: 'output', workLights: 'off', bodies: 'plain', movesInDark: 'on' })
+    expect((windowsWs.announced[1] as { viewOptions: Record<string, string> }).viewOptions).toEqual({ viewpoint: 'side', source: 'output', workLights: 'off', bodies: 'plain', movesInDark: 'off' })
     act(() => setVisSource('nextGo'))
     await waitFor(() => expect(windowsWs.announced).toHaveLength(3))
-    expect((windowsWs.announced[2] as { viewOptions: Record<string, string> }).viewOptions).toEqual({ viewpoint: 'side', source: 'nextGo', workLights: 'off', bodies: 'plain', movesInDark: 'on' })
+    expect((windowsWs.announced[2] as { viewOptions: Record<string, string> }).viewOptions).toEqual({ viewpoint: 'side', source: 'nextGo', workLights: 'off', bodies: 'plain', movesInDark: 'off' })
     act(() => setWorkLights('on'))
     await waitFor(() => expect(windowsWs.announced).toHaveLength(4))
-    expect((windowsWs.announced[3] as { viewOptions: Record<string, string> }).viewOptions).toEqual({ viewpoint: 'side', source: 'nextGo', workLights: 'on', bodies: 'plain', movesInDark: 'on' })
+    expect((windowsWs.announced[3] as { viewOptions: Record<string, string> }).viewOptions).toEqual({ viewpoint: 'side', source: 'nextGo', workLights: 'on', bodies: 'plain', movesInDark: 'off' })
     // Bodies (tables-colours plan D12): plain until set, then announced like the work lights.
     act(() => setBodyColours('colour'))
     await waitFor(() => expect(windowsWs.announced).toHaveLength(5))
-    expect((windowsWs.announced[4] as { viewOptions: Record<string, string> }).viewOptions).toEqual({ viewpoint: 'side', source: 'nextGo', workLights: 'on', bodies: 'colour', movesInDark: 'on' })
-    // Moves in dark (move-in-dark plan D11): on until switched, announced the same way.
-    act(() => setMovesInDark('off'))
+    expect((windowsWs.announced[4] as { viewOptions: Record<string, string> }).viewOptions).toEqual({ viewpoint: 'side', source: 'nextGo', workLights: 'on', bodies: 'colour', movesInDark: 'off' })
+    // Moves in dark (move-in-dark plan D11): off until switched, announced the same way.
+    act(() => setMovesInDark('on'))
     await waitFor(() => expect(windowsWs.announced).toHaveLength(6))
-    expect((windowsWs.announced[5] as { viewOptions: Record<string, string> }).viewOptions).toMatchObject({ movesInDark: 'off' })
+    expect((windowsWs.announced[5] as { viewOptions: Record<string, string> }).viewOptions).toMatchObject({ movesInDark: 'on' })
     // Six keys, never a seventh: the source, the work lights and the bodies ride inside `viewOptions`.
     expect(Object.keys(windowsWs.announced[5] as object).sort()).toEqual(['follows', 'fullscreen', 'name', 'view', 'viewOptions', 'windowId'])
   })
@@ -361,7 +361,7 @@ describe('the announce', () => {
       editEntry: '170',
       workLights: 'off',
       bodies: 'plain',
-      movesInDark: 'on',
+      movesInDark: 'off',
     })
     // Inside `viewOptions`, never beside it: the announce's six keys hold.
     expect(Object.keys(windowsWs.announced[1] as object).sort()).toEqual(['follows', 'fullscreen', 'name', 'view', 'viewOptions', 'windowId'])

@@ -671,6 +671,10 @@ export function Stage3D({
       }),
     [visiblePatches, lanterns, fixtureByKey, typeByKey, safeRiggings, lanternLibrary],
   )
+  const bodyByKey = useMemo(
+    () => new Map(visiblePatches.map((patch, i) => [patch.key, bodySlots[i]] as const)),
+    [visiblePatches, bodySlots],
+  )
   const bodyLayout = useMemo(() => buildBodyLayout(bodySlots), [bodySlots])
   const emitterLayout = useMemo(() => buildEmitterLayout(bodySlots.map((b) => b.needs)), [bodySlots])
 
@@ -895,6 +899,7 @@ export function Stage3D({
         <StageConfetti
           patches={visiblePatches}
           fixtureByKey={fixtureByKey}
+          bodyByKey={bodyByKey}
           riggings={safeRiggings}
           stageWidth={stageW}
           stageDepth={stageD}

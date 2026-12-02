@@ -278,7 +278,7 @@ vis source is the programmer (`rehearse: true`: drawn on every window, nothing s
 **`CueEventsEditor`** in the cue editor's Events tab (with `CueEventsReadout` on the phone and Prompt
 Book cards), the session-8
 scenery editor's shape — a whole-list save per gesture, its draft held over a refetch. The Stage view
-throws **confetti** on every fire (`stage3d/StageConfetti.tsx` over the pure `confetti.ts`): one
+throws **confetti** on every fire (`stage3d/StageConfetti.tsx` over the pure `confetti.ts`, the burst starting at `cannonMuzzle.ts`): one
 instanced mesh pooled per canvas, unlit, invalidating each frame only while a flake flies — see
 `docs/stage-vis-engineering.md` §"Confetti". A surface binds it as the catalogue's *Fire*
 function, on a fixture; the Cloud tab's Remote access section carries *Allow arming and firing*.

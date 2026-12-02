@@ -2732,9 +2732,11 @@ subset) and `EditSceneElementForm.test.tsx` (the list, its editors, and `travelS
 
 **Every fire throws confetti, real or rehearsed.** `stage3d/StageConfetti.tsx` subscribes to
 `effects.fired` (`api/effectsApi.ts`) and throws `FLAKES_PER_TUBE` (380) flakes from the fired tube's
-muzzle: the patch's world position through `worldPositionLighting`, the tube's axis from its base
-yaw and pitch (`muzzleDirection` — up for a standing cannon, down for a hung one, the Twin Shot's two
-tubes splayed ±12°, A left and B right). The frame is broadcast, so every window throws the same
+muzzle: `cannonMuzzle.ts` takes the end of the drawn tube (`cannonTube` in `bodies/bodyGeometry.ts`, the one
+statement of a cannon tube that the body geometry and the confetti both read) and poses it as `FixtureModel`
+poses the body (placement, mount lift, yaw, `staticHeadQuaternion`), so a cannon at base pitch 0 fires level
+downstage like its drawn tubes and −90 fires straight up. Trigger i of n takes side (i/(n−1))·2−1: Tube A is
+the body's −X tube, B its +X. `Stage3D` passes each visible fixture's drawn `{spec, mount}` as `bodyByKey`. The frame is broadcast, so every window throws the same
 burst; a rehearsed fire (Blind, or a window whose vis source is the programmer — lighting7
 `docs/fixtures-engineering.md` §"@FixtureTrigger") sends nothing to the wire and is drawn exactly the
 same way. A fire for a fixture this canvas has not placed draws nothing.
@@ -2802,8 +2804,8 @@ shown whatever the Labels mode, placed after a hovered or selected label and bef
 re-renders it every 100 ms while a time is left, and nothing else asks for a frame.
 
 **Where it is drawn.** Per window, behind the View menu's *Moves in dark · On | Off*
-(`scene/movesInDark.ts`, `sessionStorage stage.movesInDark`, on by default), announced as `movesInDark`
-in `viewOptions` and carried by a Screens row's *Copy link* only while off. Only in the two Output
+(`scene/movesInDark.ts`, `sessionStorage stage.movesInDark`, off by default), announced as `movesInDark`
+in `viewOptions` and carried by a Screens row's *Copy link* only while on. Only in the two Output
 sources (`drawsMovesInDark`): Next GO, the programmer and a cue in edit draw other pictures. Never in a
 `render_view` capture (`markFor`), which draws the room as lit, and not on the Positions plan. A
 mover's only: a static lantern has no pan and tilt to move.

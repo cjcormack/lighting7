@@ -196,18 +196,37 @@ function headParts(spec: BodySpec, lod: BodyLod): Part[] {
       break
     case 'cannon': {
       // A low base with two tubes splayed either side of the head's axis.
-      const tubeL = L * 0.8
       const r = Math.min(W, L) * 0.1
       parts.push([box(W, H * 0.5, W * 0.72), at(0, 0)])
-      for (const sgn of [-1, 1]) {
-        const th = sgn * 0.21
-        const rootX = sgn * W * 0.25
-        parts.push([cyl(r, r * 1.08, tubeL, full ? 14 : 6), at(rootX - (Math.sin(th) * tubeL) / 2, -(Math.cos(th) * tubeL) / 2 - H * 0.25, 0, 0, 0, th)])
+      for (const side of [-1, 1] as const) {
+        const t = cannonTube(spec, side)
+        const mid = [t.root[0] + (t.dir[0] * t.length) / 2, t.root[1] + (t.dir[1] * t.length) / 2] as const
+        parts.push([cyl(r, r * 1.08, t.length, full ? 14 : 6), at(mid[0], mid[1], 0, 0, 0, side * CANNON_SPLAY)])
       }
       break
     }
   }
   return parts
+}
+
+/** How far a cannon's tubes splay either side of its head's axis, radians. */
+const CANNON_SPLAY = 0.21
+
+/**
+ * One of a cannon's tubes in its head frame: where it is rooted in the base, its unit axis out to
+ * the muzzle (the beam side, −Y, splayed about Z) and its length. [side] is −1 or 1 for the two
+ * tubes the body draws, 0 for a tube on the head's axis.
+ */
+export function cannonTube(
+  spec: Pick<BodySpec, 'lengthM' | 'widthM' | 'heightM'>,
+  side: number,
+): { root: [number, number, number]; dir: [number, number, number]; length: number } {
+  const th = side * CANNON_SPLAY
+  return {
+    root: [side * spec.widthM * 0.25, -spec.heightM * 0.25, 0],
+    dir: [Math.sin(th), -Math.cos(th), 0],
+    length: spec.lengthM * 0.8,
+  }
 }
 
 /** How wide a static lantern's yoke is across its trunnions, and how tall its arms. */
