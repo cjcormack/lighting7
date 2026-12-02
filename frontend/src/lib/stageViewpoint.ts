@@ -25,6 +25,7 @@ import {
   type BodyColours,
 } from '../components/stage3d/scene/bodyColours'
 import {
+  DEFAULT_MOVES_IN_DARK,
   isMovesInDark,
   setMovesInDark,
   VIEW_OPTION_MOVES_IN_DARK,
@@ -344,7 +345,7 @@ export function stageViewOptions(
   workLights: WorkLights,
   editTarget: EditTarget | null = null,
   bodies: BodyColours = 'plain',
-  moves: MovesInDark = 'on',
+  moves: MovesInDark = DEFAULT_MOVES_IN_DARK,
 ): Record<string, string> {
   const shown = source === 'edit' && editTarget == null ? 'output' : source
   return {

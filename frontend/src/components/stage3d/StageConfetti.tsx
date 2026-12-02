@@ -2,15 +2,16 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { lightingApi } from '@/api/lightingApi'
-import { worldPositionLighting } from '@/lib/stageCoords'
 import type { FixturePatch } from '@/api/patchApi'
 import type { RiggingDto } from '@/api/riggingApi'
 import { triggersOf, type Fixture } from '@/store/fixtures'
+import type { BodySpec } from './bodies/archetype'
+import type { Mount } from './bodies/mount'
+import { cannonMuzzle } from './cannonMuzzle'
 import {
   CONFETTI_COLOURS,
   MAX_FLAKES,
   createConfettiPool,
-  muzzleDirection,
   stepConfetti,
   throwTube,
 } from './confetti'
@@ -37,6 +38,7 @@ const FLAKE_H = 0.02
 export function StageConfetti({
   patches,
   fixtureByKey,
+  bodyByKey,
   riggings,
   stageWidth,
   stageDepth,
@@ -45,6 +47,8 @@ export function StageConfetti({
   patches: readonly FixturePatch[]
   /** The fixtures by key: a tube's index and count come from its triggers, in the desk's order. */
   fixtureByKey: ReadonlyMap<string, Fixture>
+  /** Each fixture's body as drawn, so a tube fires from the muzzle on screen. */
+  bodyByKey: ReadonlyMap<string, { spec: BodySpec; mount: Mount }>
   riggings: RiggingDto[]
   stageWidth: number
   stageDepth: number
@@ -78,24 +82,23 @@ export function StageConfetti({
   }, [])
 
   // The latest props, read by the fire handler without resubscribing on every render.
-  const sceneRef = useRef({ patches, fixtureByKey, riggings, stageWidth, stageDepth, houseFloorZ })
-  sceneRef.current = { patches, fixtureByKey, riggings, stageWidth, stageDepth, houseFloorZ }
+  const sceneRef = useRef({ patches, fixtureByKey, bodyByKey, riggings, stageWidth, stageDepth, houseFloorZ })
+  sceneRef.current = { patches, fixtureByKey, bodyByKey, riggings, stageWidth, stageDepth, houseFloorZ }
   const lastStep = useRef(0)
 
   useEffect(() => {
     const sub = lightingApi.effects.subscribeFired((fired) => {
-      const { patches: ps, fixtureByKey: fx, riggings: rs, stageWidth: w, stageDepth: d, houseFloorZ: house } = sceneRef.current
+      const { patches: ps, fixtureByKey: fx, bodyByKey: bs, riggings: rs, stageWidth: w, stageDepth: d, houseFloorZ: house } =
+        sceneRef.current
       const patch = ps.find((p) => p.key === fired.fixture)
-      if (patch == null) return
-      const at = worldPositionLighting(patch, rs)
-      if (at == null) return
-      // A cannon's tubes are its triggers, in the order the desk lists them — the Twin Shot's A
-      // left, B right. A fixture this window has not loaded yet throws from the head's axis.
+      const body = bs.get(fired.fixture)
+      if (patch == null || body == null) return
+      // A cannon's tubes are its triggers in desk order: the Twin Shot's A is the −X tube.
       const triggers = triggersOf(fx.get(fired.fixture)?.attributes)
       const tube = Math.max(0, triggers.findIndex((t) => t.name === fired.trigger))
-      const dir = muzzleDirection(patch.baseYawDeg ?? 0, patch.basePitchDeg ?? 0, tube, Math.max(1, triggers.length))
-      // A little out from the body along the tube, so the flakes leave the muzzle, not the base.
-      const origin: [number, number, number] = [at.x + dir[0] * 0.2, at.z + dir[1] * 0.2, -at.y + dir[2] * 0.2]
+      const muzzle = cannonMuzzle(patch, rs, body.spec, body.mount, tube, Math.max(1, triggers.length))
+      if (muzzle == null) return
+      const { at: origin, dir } = muzzle
       // The deck inside the stage's footprint, the house floor outside it (lighting Y is −Z here).
       const floorAt = (x: number, z: number) => (Math.abs(x) <= w / 2 && -z >= 0 && -z <= d ? 0.002 : house + 0.002)
       throwTube(pool, origin, dir, floorAt)

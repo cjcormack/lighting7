@@ -330,7 +330,7 @@ which ignores a value outside each vocabulary — a camera, a saved view's uuid 
 unsaved seat since session 3; one of the five vis sources, `edit` only beside a positive `editEntry`
 or `editCue`; `off | on`; `plain | colour`; `on | off` for `movesInDark`, which has no Screens segment). ⌘K gains *Show Stage on <window>* and *Open Stage on another display* from
 the same list, and `windowSetupUrl` carries `viewpoint=`, `source=` (with `editEntry=` or `editCue=`
-under `edit`), `workLights=`, `bodies=` and `movesInDark=off`, which the Stage route applies on arrival and strips
+under `edit`), `workLights=`, `bodies=` and `movesInDark=on`, which the Stage route applies on arrival and strips
 (`consumeLaunchStageOptions`). **Since
 session 2 the option is a `picker`**, a third `WindowViewOption` kind whose control the *view*
 supplies: `Layout` hands `ScreensSheet` a lazily-loaded control per option key (`controls`, today

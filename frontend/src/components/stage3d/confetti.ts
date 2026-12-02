@@ -145,28 +145,3 @@ export function stepConfetti(pool: ConfettiPool, dt: number, nowMs: number): num
   pool.flying = flying
   return flying
 }
-
-/**
- * A tube's muzzle axis in R3F space for a fixture posed by [yawDeg] / [pitchDeg] (the patch's base
- * orientation): straight up for a standing cannon, down for a hung one (pitch 180), the two tubes
- * splayed ±12° either side of the head's axis, as the Twin Shot's are.
- */
-export function muzzleDirection(yawDeg: number, pitchDeg: number, tubeIndex: number, tubes: number): [number, number, number] {
-  const splay = tubes > 1 ? ((tubeIndex / (tubes - 1)) * 2 - 1) * 0.21 : 0
-  // Local: the head's axis is +Y (up); a splay tilts it about the local Z.
-  let x = -Math.sin(splay)
-  let y = Math.cos(splay)
-  let z = 0
-  // Pitch about X, then yaw about Y (R3F's up).
-  const p = (pitchDeg * Math.PI) / 180
-  const y1 = y * Math.cos(p) - z * Math.sin(p)
-  const z1 = y * Math.sin(p) + z * Math.cos(p)
-  y = y1
-  z = z1
-  const w = (-yawDeg * Math.PI) / 180
-  const x2 = x * Math.cos(w) + z * Math.sin(w)
-  const z2 = -x * Math.sin(w) + z * Math.cos(w)
-  x = x2
-  z = z2
-  return [x, y, z]
-}
