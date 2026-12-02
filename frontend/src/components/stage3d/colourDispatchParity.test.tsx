@@ -5,6 +5,8 @@ import { Color } from 'three'
 import { ColourSync } from './FixtureModel'
 import {
   FixtureAppearanceSource,
+  fixedFixtureColour,
+  UV_FIXTURE_COLOUR,
   type FixtureAppearance,
 } from '../fixtures/fixtureAppearance'
 import { ChannelSourceProvider } from '../../hooks/useChannelSource'
@@ -140,6 +142,7 @@ function resolve3D(scenario: Scenario, timeS = 0): Resolved {
         colourSource={colourSource}
         gel={gel}
         lamp={lamp}
+        fixedHex={fixedFixtureColour(fixture)}
         filters={colourFilters(attributes, colourSource)}
         dimmerProp={findDimmerAttribute(attributes)}
         strobes={findStrobeAttributes(attributes)}
@@ -194,6 +197,8 @@ const MODULE_WHEEL = {
   ]),
   media: 'GOBO_OR_GEL' as const,
 }
+// The `uv` type: one channel, its dimmer, which is also its `uv`.
+const UV_CANNON = makeFixture('uv-1', [DIMMER], { capabilities: ['dimmer', 'uv'] })
 const REVOLUTION = makeFixture('rev-1', [DIMMER, MEDIA_FRAME, SCROLLER, MODULE_WHEEL])
 const R26: FittedMedia = { slots: { gelScroller: { L201_FULL_CT_BLUE: { gel: 'R26' } } } }
 
@@ -295,6 +300,13 @@ const SCENARIOS: Array<{ name: string; scenario: Scenario }> = [
       fixture: makeFixture('fx-1', [DIMMER]),
       fixtureType: { typeKey: 't', acceptsGel: false } as FixtureTypeInfo,
       values: { '0:1': 255 },
+    }),
+  },
+  {
+    name: 'a UV cannon, its UV channel its dimmer',
+    scenario: scenario({
+      fixture: UV_CANNON,
+      values: { '0:1': 120 },
     }),
   },
   {
@@ -400,6 +412,12 @@ describe('2D and 3D colour dispatch parity', () => {
     const red = resolve3D(scenario({ fixture: ZONED_WASH, values: { '0:1': 255, '0:11': 255, '0:15': 255, '0:19': 255 } }))
     expect(red.colour).toBe('#ff0000')
     expect(red.intensity).toBeGreaterThan(0)
+  })
+
+  it('draws a UV-only unit violet, not the default white, and an RGB+UV head by its RGB', () => {
+    expect(resolve3D(scenario({ fixture: UV_CANNON, values: { '0:1': 255 } })).colour).toBe(UV_FIXTURE_COLOUR)
+    const hex = makeFixture('hex-1', [DIMMER, RGB], { capabilities: ['dimmer', 'colour', 'uv'] })
+    expect(resolve3D(scenario({ fixture: hex, values: { '0:1': 255, '0:2': 255 } })).colour).toBe('#ff0000')
   })
 
   it.each(SCENARIOS)('resolves $name identically on both surfaces', ({ scenario: s }) => {
