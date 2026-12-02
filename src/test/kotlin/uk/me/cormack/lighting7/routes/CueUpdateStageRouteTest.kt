@@ -63,7 +63,7 @@ class CueUpdateStageRouteTest : RouteIntegrationTest() {
 
     private data class Rig(val a: Int, val b: Int, val q: Int, val other: Int, val aQ: Int, val aOther: Int, val bQ: Int)
 
-    private fun seed(fadeMs: Long? = null, curve: EasingCurve = EasingCurve.LINEAR): Rig {
+    private fun seed(): Rig {
         LocateTestSupport.seedHex(state, projectId, "hex-1", hex1Dimmer)
         LocateTestSupport.seedHex(state, projectId, "hex-2", 21)
         return transaction(state.database) {
@@ -76,8 +76,6 @@ class CueUpdateStageRouteTest : RouteIntegrationTest() {
             fun cue(name: String, level: Int) = DaoCue.new {
                 this.project = project
                 this.name = name
-                fadeDuration = fadeMs?.let { Duration.ofMillis(it) }
-                fadeCurve = curve.name
             }.also { cue ->
                 DaoCueAttributeAssignment.new {
                     this.cue = cue
@@ -167,8 +165,13 @@ class CueUpdateStageRouteTest : RouteIntegrationTest() {
     fun `update stage fades the rows over the cue's own fade and curve, and clears the mark`() = testApplication {
         mountTestApp(state)
         val client = jsonClient()
-        val rig = seed(fadeMs = 2_000, curve = EasingCurve.SINE_IN)
+        val rig = seed()
         manager.activateEntry(state, rig.a, rig.aQ)
+        // Set once the cue is on, so its rows stand at full when Update stage fades them.
+        transaction(state.database) {
+            DaoCue[rig.q].fadeDuration = Duration.ofMillis(2_000)
+            DaoCue[rig.q].fadeCurve = EasingCurve.SINE_IN.name
+        }
         client.setDimmer(rig.q, 200)
 
         val dry = client.updateStage(rig.q, dryRun = true)

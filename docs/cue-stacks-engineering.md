@@ -305,8 +305,14 @@ GO fade off the stack without moving its weights (`detach`), and lets its hold g
 `Departure.RELEASE`, which skips `takeOff`'s pin to full that a GO's `FADE_OUT` keeps.
 
 - A stop on a stack already stopped and still releasing changes nothing: the release runs on.
-- A GO or restart mid-release snaps its new cue on, as every start does, and cancels the release; the
-  releasing rows snap off unless another hold keeps them.
+- A GO or restart mid-release fades its new cue in over that cue's fade, as every start does, and leaves
+  the release running: the driver takes it out of the stack's slot (`detachRelease`), and its cues go on
+  down from where they stand on its own clock, dropped at its end. A cue the GO brings back on leaves the
+  release (`forgetOutgoing`) and fades up from the weight it stood at to full over its fade and curve,
+  never dipping (`CueCrossfadeDriver.start`'s `incomingFrom`; a 0 s fade snaps it to full), and an effect it shares with a released cue is taken back from where it
+  stands rather than started again beside it (`CueHolds.acquire`'s `adoptLeavingFrom`). The stack
+  keeps its rank until every release of its has ended, through a later stop too; a `deactivateStack`
+  cuts the detached releases short.
 - A stack delete, a project switch, the undo restorer and the show's advance from an active stack let
   go at once (`deactivateStack`), cutting a release short. A go-to lets the stack it left go the same
   way, but only at the next operator GO on the playhead's stack (`holdUntilPlayheadGo`), the
@@ -600,11 +606,12 @@ On `cueStackManager.runState` (`CueRunStateTracker`):
 ### Activate Flow
 
 1. Cancel any in-progress crossfade and auto-advance for this stack. The driver drops the abandoned
-   fade's outgoing cue's rows unless a hold has that cue again.
+   fade's outgoing cue's rows unless a hold has that cue again. A stopped stack's running release is
+   not cancelled but detached (§"Release").
 2. **Acquire the incoming entry's hold, then release the outgoing's** — in that order, so a GO
-   between two entries naming one cue (D7) never lets it go. With a fade and an outgoing stack, the
-   incoming cue arrives at weight 0 if this is its first hold, and the outgoing cue's rows are left
-   at full weight if this was its last.
+   between two entries naming one cue (D7) never lets it go. With a fade, the incoming cue arrives at
+   weight 0 if this is its first hold — a stopped stack's first GO included — and the outgoing cue's
+   rows are left at full weight if this was its last.
 3. Fade only what moved: the incoming cue if its hold was the first, the outgoing cue if its release
    was the last. A cue already held elsewhere stays at full on both sides, so a GO from A1 to A2 of
    the same cue — or onto a cue another stack already holds — moves nothing, and the run state
@@ -613,8 +620,11 @@ On `cueStackManager.runState` (`CueRunStateTracker`):
    new FX grow from nothing and the outgoing cue's shrink to nothing, each instance's envelope
    ramping on the clock over the cue's fade and curve; the FX the two cues share run on
    (§"Holds", P4). A side with FX and no rows fades all the same — the gate is rows *or*
-   FX, so an FX-only cue fades. A 0 s fade, a first GO from a stopped stack and a re-fire
-   snap, values and FX alike.
+   FX, so an FX-only cue fades. A first GO from a stopped stack fades the same way with nothing
+   going out: an HTP key's one contributor reads value × weight, so it fades up from 0 (or from a
+   lower stack's level), and an LTP key with one contributor lands at once, as on a console. A 0 s
+   (or null) fade, a re-fire and a reload's re-GO (`operator = false` on a stopped stack) snap, values
+   and FX alike, so a reload never moves the rig.
 5. The **incoming** entry's follow schedules the auto-advance, even when it names the cue that was
    already live (D7).
 6. Publish the run state, then the scenery (`SceneryService.onEntryLive`) — §"Scenery" below.

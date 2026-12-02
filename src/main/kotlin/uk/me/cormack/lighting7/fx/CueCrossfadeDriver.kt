@@ -34,6 +34,10 @@ import java.util.concurrent.ConcurrentHashMap
  * The driver keeps its own per-stack table rather than living in the manager's active-stack
  * entry, because that entry is *replaced wholesale* on every activation while a fade cancelled
  * by that same activation still has assignments to drop — see [cancel].
+ *
+ * A GO on a stack whose release is running takes the release out of that table ([detachRelease]):
+ * it runs on to its end beside the GO's fade, still the stack's for [fadingCuesOf], [isReleasing],
+ * [forgetOutgoing] and a [cancel] that does not keep releases.
  */
 internal class CueCrossfadeDriver(
     private val fxEngine: FxEngine,
@@ -47,7 +51,7 @@ internal class CueCrossfadeDriver(
      *   [forgetOutgoing] when the cue comes back on.
      * @property incomingCueId the cue being faded in, read each tick for the same reason.
      */
-    private class Fade {
+    private class Fade(val stackId: Int) {
         @Volatile var job: Job? = null
 
         @Volatile var outgoingCueId: Int? = null
@@ -56,6 +60,9 @@ internal class CueCrossfadeDriver(
 
         /** The weight this fade last gave [incomingCueId]. */
         @Volatile var incomingWeight: Double = 0.0
+
+        /** The weight [incomingCueId] rises from: 0, or where a release had taken it to. */
+        @Volatile var incomingFrom: Double = 0.0
 
         /**
          * A stop's release ([startRelease]): each cue it takes out, with the weight it fades from. Every
@@ -66,6 +73,9 @@ internal class CueCrossfadeDriver(
 
     private val fades = ConcurrentHashMap<Int, Fade>()
 
+    /** Releases a GO took out of [fades] ([detachRelease]), each running on to its end. */
+    private val detached: MutableSet<Fade> = ConcurrentHashMap.newKeySet()
+
     /** Told when a release runs to its end — not when one is cancelled — so its stack gives up its rank. */
     @Volatile var onReleaseEnded: (stackId: Int) -> Unit = {}
 
@@ -73,7 +83,8 @@ internal class CueCrossfadeDriver(
      * Start a fade on [stackId], replacing any in-flight one.
      *
      * The caller is expected to have called [cancel] already — activation has other teardown
-     * to interleave — so this only installs the new fade.
+     * to interleave — so this only installs the new fade. [incomingFrom] is the weight the incoming
+     * cue's rows stand at, which it rises from.
      */
     fun start(
         stackId: Int,
@@ -82,12 +93,15 @@ internal class CueCrossfadeDriver(
         durationMs: Long,
         easingCurve: EasingCurve,
         scope: CoroutineScope,
+        incomingFrom: Double = 0.0,
     ) {
-        val fade = Fade()
+        val fade = Fade(stackId)
         // Recorded before the launch: the coroutine clears it on completion, and a fade short
         // enough to finish on another thread first must not have its clear overwritten.
         fade.outgoingCueId = outgoingCueId
         fade.incomingCueId = incomingCueId
+        fade.incomingFrom = incomingFrom
+        fade.incomingWeight = incomingFrom
         // LAZY so the fade is fully published — entry *and* job — before a tick of it can run.
         // Started eagerly, a concurrent [cancel] could read `job == null`, cancel nothing, and
         // leave an orphaned fade to run to completion and pin a cue the newer transition has
@@ -109,28 +123,50 @@ internal class CueCrossfadeDriver(
      * which the caller has already [detach]ed.
      */
     fun startRelease(stackId: Int, fromWeights: Map<Int, Double>, durationMs: Long, easingCurve: EasingCurve, scope: CoroutineScope) {
-        val fade = Fade()
+        val fade = Fade(stackId)
         fade.releasing.putAll(fromWeights)
         val job = scope.launch(start = CoroutineStart.LAZY) {
             runRelease(fade, durationMs, easingCurve)
-            if (fades.remove(stackId, fade)) onReleaseEnded(stackId)
+            val ended = synchronized(detached) { fades.remove(stackId, fade) || detached.remove(fade) }
+            if (ended) releaseEnded(stackId)
         }
         fade.job = job
         fades[stackId] = fade
         job.start()
     }
 
-    /** The cues [stackId]'s fade is taking out: a GO fade's outgoing cue, or every cue of a release. */
-    fun fadingCuesOf(stackId: Int): Set<Int> {
-        val fade = fades[stackId] ?: return emptySet()
-        return buildSet {
+    /** A release of [stackId]'s has ended: tell [onReleaseEnded] once none is left running. */
+    private fun releaseEnded(stackId: Int) {
+        if (!isReleasing(stackId)) onReleaseEnded(stackId)
+    }
+
+    private fun detachedOf(stackId: Int): List<Fade> = detached.filter { it.stackId == stackId }
+
+    /** The cues [stackId]'s fades are taking out: a GO fade's outgoing cue, and every cue of its releases. */
+    fun fadingCuesOf(stackId: Int): Set<Int> = buildSet {
+        fades[stackId]?.let { fade ->
             fade.outgoingCueId?.let(::add)
             addAll(fade.releasing.keys)
         }
+        for (fade in detachedOf(stackId)) addAll(fade.releasing.keys)
     }
 
-    /** Whether [stackId] has a release running. */
-    fun isReleasing(stackId: Int): Boolean = fades[stackId]?.releasing?.isNotEmpty() == true
+    /** Whether [stackId] has a release running, detached or not. */
+    fun isReleasing(stackId: Int): Boolean =
+        fades[stackId]?.releasing?.isNotEmpty() == true || detachedOf(stackId).any { it.releasing.isNotEmpty() }
+
+    /**
+     * Take [stackId]'s running release out of the stack's slot, for a GO to start its own fade beside
+     * it: its cues ramp on to 0 on their own clock and are dropped at its end. A cue the GO brings
+     * back on leaves the release through [forgetOutgoing]. Does nothing when the stack has no release
+     * in its slot.
+     */
+    fun detachRelease(stackId: Int) {
+        synchronized(detached) {
+            val fade = fades[stackId]?.takeIf { it.releasing.isNotEmpty() } ?: return
+            if (fades.remove(stackId, fade)) detached += fade
+        }
+    }
 
     /**
      * What [stackId]'s in-flight GO fade is moving, taken off the stack with its job stopped and its
@@ -156,9 +192,18 @@ internal class CueCrossfadeDriver(
      * [returning] is the cue the cancelling GO is about to bring on: if that is the outgoing cue — a
      * GO BACK or GO TO mid-fade — its rows go as before but its effects are left for the acquire to
      * take back, phase intact.
+     *
+     * Releases a GO detached ([detachRelease]) are cut short too, unless [keepReleases].
      */
-    fun cancel(stackId: Int, isHeld: (Int) -> Boolean, returning: Int? = null) {
-        val fade = fades.remove(stackId) ?: return
+    fun cancel(stackId: Int, isHeld: (Int) -> Boolean, returning: Int? = null, keepReleases: Boolean = false) {
+        val cut = synchronized(detached) {
+            val releases = if (keepReleases) emptyList() else detachedOf(stackId).filter { detached.remove(it) }
+            releases + listOfNotNull(fades.remove(stackId))
+        }
+        for (fade in cut) cancelFade(fade, isHeld, returning)
+    }
+
+    private fun cancelFade(fade: Fade, isHeld: (Int) -> Boolean, returning: Int?) {
         fade.job?.cancel()
         // Mutating the removed entry is harmless: the coroutine's own clear writes to the same
         // orphaned object, and nothing reads it again.
@@ -193,7 +238,7 @@ internal class CueCrossfadeDriver(
      * fade was shrinking.
      */
     fun forgetOutgoing(cueId: Int) {
-        for (fade in fades.values) {
+        for (fade in fades.values + detached) {
             if (fade.outgoingCueId == cueId) fade.outgoingCueId = null
             fade.releasing.remove(cueId)
         }
@@ -215,11 +260,12 @@ internal class CueCrossfadeDriver(
             val outgoingCueId = fade.outgoingCueId
             val incomingCueId = fade.incomingCueId
             if (outgoingCueId != null || incomingCueId != null) {
+                val incomingWeight = fade.incomingFrom + (1.0 - fade.incomingFrom) * easedProgress
                 val updates = buildMap {
                     if (outgoingCueId != null) put(outgoingCueId, 1.0 - easedProgress)
-                    if (incomingCueId != null) put(incomingCueId, easedProgress)
+                    if (incomingCueId != null) put(incomingCueId, incomingWeight)
                 }
-                fade.incomingWeight = easedProgress
+                fade.incomingWeight = incomingWeight
                 fxEngine.cueLayer.updateFadeWeights(updates)
             }
 

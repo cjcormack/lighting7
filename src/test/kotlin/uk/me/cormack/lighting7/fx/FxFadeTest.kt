@@ -8,6 +8,8 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.Test
 import uk.me.cormack.lighting7.fx.group.SpreadOrder
@@ -198,6 +200,72 @@ class FxFadeTest : RouteIntegrationTest() {
     }
 
     @Test
+    fun `a first GO over 3 s fades its rows and effects in from nothing`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+        client.seedLooks()
+        val look = client.look("Pulse and row", PULSE_WAVE, listOf("hex-1"), rowOn = "hex-2")
+        val q1 = cue("Q1", 3000, look)
+        val (s, entries) = stack("S", 0, q1)
+
+        manager.activateEntry(state, s, entries[0])
+
+        val arriving = one(q1)
+        assertEquals(3000, arriving.envelope.durationMs)
+        assertNear(0.0, levelAfter(arriving, 0), "the effect starts at nothing")
+        assertNear(0.5, levelAfter(arriving, 1500), "halfway")
+        assertNear(1.0, levelAfter(arriving, 3000), "and ends at full")
+        assertTrue(engine.cueLayer.hasAssignments(q1))
+        val early = engine.cueLayer.fadeWeightOf(q1)
+        assertTrue(early < 0.2, "the rows start near 0, at $early")
+        runBlocking { delay(300) }
+        val later = engine.cueLayer.fadeWeightOf(q1)
+        assertTrue(later > early && later < 0.5, "and rise with the fade, at $later")
+        assertNotNull(manager.runState.runStateFor(state, s).fadeElapsedMs, "a fade is running")
+    }
+
+    @Test
+    fun `a first GO with no fade or a 0 s fade snaps`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+        client.seedLooks()
+        val look = client.look("Pulse and row", PULSE_WAVE, listOf("hex-1"), rowOn = "hex-2")
+        for ((i, fadeMs) in listOf(null, 0L).withIndex()) {
+            val q = cue("Q$i", fadeMs, look)
+            val (s, entries) = stack("S$i", i, q)
+
+            manager.activateEntry(state, s, entries[0])
+
+            assertFull(one(q), "fade $fadeMs: the effect is at full")
+            assertEquals(1.0, engine.cueLayer.fadeWeightOf(q), "fade $fadeMs: the rows are at full")
+            assertEquals(null, manager.runState.runStateFor(state, s).fadeElapsedMs, "fade $fadeMs: no fade to report")
+            manager.deactivateStack(s, state)
+        }
+    }
+
+    @Test
+    fun `a GO mid-release takes back an effect the released cue shares, growing it from where it stands`() = testApplication {
+        mountTestApp(state)
+        val looks = jsonClient().seedLooks()
+        val q1 = cue("Q1", null, looks.pulse["hex-1"])
+        val q2 = cue("Q2", 1000, looks.pulse["hex-1"])
+        val (s, entries) = stack("S", 0, q1, q2)
+        transaction(state.database) { DaoCueStack[s].releaseTime = Duration.ofMillis(2000) }
+        manager.activateEntry(state, s, entries[0])
+        val shared = one(q1)
+        manager.stopStack(state, s)
+        assertTrue(shared.leaving)
+
+        manager.activateEntry(state, s, entries[1])
+
+        assertTrue(fxOf(q1).isEmpty(), "no second instance")
+        assertSame(shared, one(q2))
+        assertFalse(shared.leaving)
+        assertEquals(1000, shared.envelope.durationMs)
+        assertNear(1.0, levelAfter(shared, 1000), "back to full over Q2's fade")
+    }
+
+    @Test
     fun `a continuing Look effect keeps its instance, id and phase`() = testApplication {
         mountTestApp(state)
         val looks = jsonClient().seedLooks()
@@ -326,12 +394,14 @@ class FxFadeTest : RouteIntegrationTest() {
         val (t, tEntries) = stack("T", 1, q2)
         manager.activateEntry(state, t, tEntries[0])
         val held = one(q2)
+        // T's own first GO is fading it in; S's GO leaves that ramp where it is.
+        val envelope = held.envelope
         manager.activateEntry(state, s, sEntries[0])
 
         manager.advanceStack(state, s, CueStackManager.AdvanceDirection.FORWARD)
 
         assertSame(held, one(q2))
-        assertFull(held, "already on stage: nothing moves")
+        assertEquals(envelope, held.envelope, "already on stage: nothing moves")
         assertTrue(one(q1).leaving, "the outgoing side still fades")
     }
 
