@@ -1,0 +1,406 @@
+<title>UV Light</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one reading column in the family of the other design pages; desk drawings are dark in both themes, as the desk is. */
+:root {
+  --bg: #f5f4f7; --card: #ffffff; --fg: #1b1a20; --muted: #5e5b68; --line: #dddae3;
+  --accent: #6a3dcb; --accent-soft: #efe8fd; --amber: #8f5500; --amber-soft: #fbefd9;
+  --go: #1f7a45; --go-soft: #dcf2e4; --bad: #b42318; --bad-soft: #fde7e5;
+  --desk-bg: #0c0b10; --desk-panel: #15141b; --desk-raise: #1f1d27; --desk-line: #2c2a35;
+  --desk-fg: #ecebf1; --desk-muted: #a3a0ae; --desk-faint: #6d6a78;
+  --desk-violet: #a78bfa; --desk-amber: #f5b14a; --desk-blue: #2f7cf6; --desk-red: #ef4444;
+  /* The stage drawings: the room, the rig, UV light and what glows under it. */
+  --sv-house: #050408; --sv-floor: #17151c; --sv-tab: #0b0a0e; --sv-tab-fold: #141219;
+  --sv-cloth: #4a4256; --sv-cloth-lit: #3a2a5c; --sv-body: #3a3842; --sv-lens: #8b00ff;
+  --uv-violet: #8b00ff; --uv-beam: #9b4dff; --uv-pool: #6a2bd1; --uv-faint: #2a0e4a;
+  --paint-moon: #8e8a7a; --paint-fish: #7a5a50; --paint-weed: #4f6650; --paint-star: #8a8670;
+  --tint-moon: #4b3a78; --tint-fish: #4a2f6a; --tint-weed: #2f2a55; --tint-star: #4d3c7e;
+  --glow-yellow: #e4ff3a; --glow-pink: #ff4fb8; --glow-green: #4dff7a; --glow-blue: #8ea0ff;
+  --hx-violet: #8b00ff; --hx-violet-dim: #2b0a4f; --hx-blue: #0800ff; --hx-magenta: #ff00ff; --hx-red: #ff000f;
+  --display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --body: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #111015; --card: #1a1920; --fg: #f2f1f5; --muted: #a6a3b0; --line: #2c2a33;
+  --accent: #b597ff; --accent-soft: #2b2140; --amber: #f5c56b; --amber-soft: #3a2c10;
+  --go: #86efac; --go-soft: #173825; --bad: #fca5a5; --bad-soft: #3b1414; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #111015; --card: #1a1920; --fg: #f2f1f5; --muted: #a6a3b0; --line: #2c2a33;
+  --accent: #b597ff; --accent-soft: #2b2140; --amber: #f5c56b; --amber-soft: #3a2c10;
+  --go: #86efac; --go-soft: #173825; --bad: #fca5a5; --bad-soft: #3b1414; color-scheme: dark; }
+body { background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15px; line-height: 1.6; margin: 0; }
+.wrap { max-width: 1080px; margin: 0 auto; padding-block: 40px 72px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 60px; }
+.read { max-width: 760px; display: flex; flex-direction: column; gap: 14px; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; letter-spacing: -0.01em; }
+h1 { font-size: clamp(32px, 5vw, 48px); font-weight: 800; line-height: 1.04; }
+h2 { font-size: 25px; font-weight: 700; }
+h3 { font-size: 16px; font-weight: 700; }
+p { margin: 0; }
+a { color: var(--accent); }
+.eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.lede { font-size: 18px; color: var(--muted); max-width: 66ch; }
+.read p, .read li { color: var(--muted); }
+.read b, td b, .lede b, .callout b { color: var(--fg); font-weight: 600; }
+code { font-family: var(--mono); font-size: 0.86em; background: color-mix(in srgb, var(--line) 60%, transparent); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+section { display: flex; flex-direction: column; gap: 20px; scroll-margin-top: 16px; }
+.head { display: flex; flex-direction: column; gap: 8px; }
+.tag { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px; font-size: 12px; font-weight: 600; font-family: var(--mono); background: var(--accent-soft); color: var(--accent); white-space: nowrap; }
+.tag.back { background: var(--amber-soft); color: var(--amber); }
+.tag.both { background: var(--go-soft); color: var(--go); }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; min-width: 640px; }
+th { text-align: left; font-family: var(--mono); font-size: 11.5px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); padding: 8px 12px 8px 0; border-bottom: 1px solid var(--fg); }
+td { padding: 10px 12px 10px 0; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--muted); }
+td:first-child { color: var(--fg); font-weight: 600; }
+td.num, th.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+ul, ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.callout { border-left: 3px solid var(--accent); background: var(--card); padding: 12px 16px; border-radius: 0 8px 8px 0; color: var(--muted); font-size: 14.5px; max-width: 760px; }
+.callout.q { border-left-color: var(--amber); }
+.callout .k { font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--amber); display: block; margin-bottom: 4px; }
+.callout.a .k { color: var(--go); }
+.callout.a { border-left-color: var(--go); }
+nav.toc { display: flex; flex-wrap: wrap; gap: 6px 8px; }
+nav.toc a { text-decoration: none; font-size: 13px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--fg); background: var(--card); }
+nav.toc a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Desk drawings */
+.board { border: 1px solid var(--line); border-radius: 12px; background: var(--desk-bg); color: var(--desk-fg); overflow: hidden; font-size: 13px; line-height: 1.4; }
+.board-cap { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; padding: 9px 14px; background: var(--card); color: var(--fg); border-bottom: 1px solid var(--line); }
+.board-cap h3 { font-size: 14px; margin-right: auto; }
+.board-cap span { font-size: 12.5px; color: var(--muted); }
+.board-body { padding: 14px; overflow-x: auto; }
+.pane-label { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--desk-faint); margin-bottom: 6px; }
+.stages { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px; }
+.stages figure { margin: 0; min-width: 0; }
+.stages svg { display: block; width: 100%; height: auto; border-radius: 6px; }
+.stages figcaption { color: var(--desk-muted); font-size: 12.5px; margin-top: 8px; }
+.stages figcaption b { color: var(--desk-fg); font-weight: 600; }
+.flow { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px; }
+.flow > div { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.tier { border: 1px solid var(--desk-line); background: var(--desk-panel); border-radius: 6px; padding: 7px 10px; }
+.tier small { display: block; color: var(--desk-muted); }
+.tier code { background: var(--desk-raise); color: var(--desk-fg); }
+.tier.hot { border-color: var(--desk-violet); }
+.tier.new { border-color: var(--desk-amber); }
+.hx { display: grid; grid-template-columns: 120px repeat(4, minmax(110px, 1fr)); gap: 6px; min-width: 600px; align-items: stretch; }
+.hx .lab { font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--desk-faint); display: flex; align-items: center; }
+.hx .colh { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--desk-faint); padding-bottom: 2px; }
+.sw { border-radius: 6px; padding: 8px 10px; font-size: 12px; font-weight: 600; color: var(--desk-fg); border: 1px solid var(--desk-line); min-height: 38px; }
+.sw small { display: block; font-weight: 400; font-family: var(--mono); font-size: 11px; opacity: 0.9; }
+.sw.v { background: var(--hx-violet); border-color: var(--hx-violet); }
+.sw.vd { background: var(--hx-violet-dim); border-color: var(--hx-violet-dim); }
+.sw.b { background: var(--hx-blue); border-color: var(--hx-blue); }
+.sw.m { background: var(--hx-magenta); border-color: var(--hx-magenta); }
+.sw.r { background: var(--hx-red); border-color: var(--hx-red); }
+.sw.uv { background: var(--desk-raise); border-color: var(--desk-violet); color: var(--desk-violet); }
+.sw.none { background: transparent; border-style: dashed; color: var(--desk-faint); }
+</style>
+
+<div class="wrap">
+
+<header class="read">
+  <span class="eyebrow">Design discussion · 2 December 2026</span>
+  <h1>UV light in the Stage view</h1>
+  <p class="lede">Tier 1 draws a UV unit violet instead of warm white. Tier 2 draws it as UV looks in a theatre: a beam you can barely see in the haze, a dim violet pool on ordinary surfaces, and a strong glow from anything painted or dyed to fluoresce. This page says how colour reaches the beam, the haze and the surfaces today, then what changes. Chris answered its eight questions on 2 December, each as recommended; the plan is <code>docs/plans/uv-light-plan.md</code>.</p>
+  <nav class="toc" aria-label="Sections">
+    <a href="#look">The look</a><a href="#today">How light travels today</a><a href="#split">Splitting UV from the light</a><a href="#hex">The Hex's UV tint</a><a href="#table">The light table</a><a href="#glow">Glow in the surface shader</a><a href="#data">Stored glow</a><a href="#mcp">MCP</a><a href="#twod">2D surfaces</a><a href="#tests">Tests</a><a href="#sessions">Sessions</a><a href="#questions">Questions</a>
+  </nav>
+</header>
+
+<section>
+  <div class="head"><h2>At a glance</h2></div>
+  <div class="scroll"><table>
+    <thead><tr><th>Area</th><th>Today (with tier 1)</th><th>Proposed</th><th>Size</th></tr></thead>
+    <tbody>
+      <tr><td>A light's UV</td><td>Folded into its one RGB colour by <code>foldChannels</code>. A UV-only unit draws a fixed violet at its dimmer's level.</td><td>Split: a dim visible violet share joins the colour, and the rest is a separate UV level the director carries beside it.</td><td><span class="tag">frontend</span></td></tr>
+      <tr><td>Beam in haze</td><td>A full-strength violet cone.</td><td>The visible share only: faint.</td><td><span class="tag">frontend</span></td></tr>
+      <tr><td>Pool on a surface</td><td>A bright violet pool.</td><td>A dim violet pool from the visible share.</td><td><span class="tag">frontend</span></td></tr>
+      <tr><td>Fluorescent surfaces</td><td>None. A finish has a colour, a pattern, emissive, and derived lobes.</td><td>A finish may carry a <b>UV glow</b> colour. The surface shader adds UV irradiance times that colour.</td><td><span class="tag both">both</span></td></tr>
+      <tr><td>The light table</td><td>Six texels a light, all full.</td><td>Unchanged, plus one side texel a light that only glowing surfaces read.</td><td><span class="tag">frontend</span></td></tr>
+      <tr><td>Sync</td><td>Finish is three columns on <code>stage_elements</code> plus params.</td><td>A fourth column, <code>finish_uv_glow</code>, and <code>uvGlow</code> on model parts and room surfaces. <code>formatVersion</code> 61.</td><td><span class="tag back">backend</span></td></tr>
+      <tr><td>MCP</td><td><code>set_scene</code>'s <code>finish</code> is colour, pattern, emissive.</td><td>Adds <code>uvGlow</code>; <code>render_view</code> needs no change.</td><td><span class="tag back">backend</span></td></tr>
+      <tr><td>2D surfaces</td><td>Swatches show UV as a violet tint.</td><td>Unchanged. They show what is set, not what lands.</td><td></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="look">
+  <div class="head"><span class="eyebrow">The look</span><h2>One stage, tier 1 and tier 2</h2></div>
+  <div class="read">
+    <p>A pantomime underwater scene: black tabs, a painted backcloth whose moon, fish and weed are in UV paint, one UV flood overhead stage left, haze in the air, no other light.</p>
+  </div>
+  <div class="board">
+    <div class="board-cap"><h3>A UV flood at full, nothing else up</h3><span>drawn, not rendered</span></div>
+    <div class="board-body"><div class="stages">
+      <figure>
+        <div class="pane-label">Tier 1 · a violet light</div>
+        <svg viewBox="0 0 320 200" role="img" aria-label="Tier 1: a bright violet beam and pool, the cloth tinted violet">
+          <defs>
+            <linearGradient id="b1" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="var(--uv-beam)" stop-opacity="0.75"/>
+              <stop offset="1" stop-color="var(--uv-beam)" stop-opacity="0.35"/>
+            </linearGradient>
+          </defs>
+          <rect x="0" y="0" width="320" height="200" fill="var(--sv-house)"/>
+          <polygon points="20,150 300,150 320,200 0,200" fill="var(--sv-floor)"/>
+          <rect x="40" y="18" width="240" height="132" fill="var(--sv-cloth)"/>
+          <circle cx="226" cy="52" r="16" fill="var(--paint-moon)"/>
+          <path d="M120 96 q24 -18 48 0 q-24 18 -48 0 z M168 96 l14 -10 l0 20 z" fill="var(--paint-fish)"/>
+          <path d="M62 150 q-6 -30 8 -56 q4 28 -2 56 z M84 150 q8 -26 -2 -48 q14 20 10 48 z" fill="var(--paint-weed)"/>
+          <circle cx="180" cy="40" r="2.5" fill="var(--paint-star)"/><circle cx="104" cy="46" r="2.5" fill="var(--paint-star)"/><circle cx="262" cy="96" r="2.5" fill="var(--paint-star)"/>
+          <ellipse cx="128" cy="98" rx="96" ry="60" fill="var(--sv-cloth-lit)" opacity="0.55"/>
+          <circle cx="226" cy="52" r="16" fill="var(--tint-moon)" opacity="0.5"/>
+          <path d="M120 96 q24 -18 48 0 q-24 18 -48 0 z M168 96 l14 -10 l0 20 z" fill="var(--tint-fish)" opacity="0.8"/>
+          <path d="M62 150 q-6 -30 8 -56 q4 28 -2 56 z M84 150 q8 -26 -2 -48 q14 20 10 48 z" fill="var(--tint-weed)" opacity="0.8"/>
+          <rect x="0" y="0" width="40" height="200" fill="var(--sv-tab)"/><rect x="280" y="0" width="40" height="200" fill="var(--sv-tab)"/>
+          <rect x="14" y="0" width="4" height="200" fill="var(--sv-tab-fold)"/><rect x="302" y="0" width="4" height="200" fill="var(--sv-tab-fold)"/>
+          <polygon points="52,10 64,10 170,166 30,166" fill="url(#b1)"/>
+          <ellipse cx="100" cy="166" rx="72" ry="13" fill="var(--uv-pool)" opacity="0.95"/>
+          <rect x="50" y="4" width="16" height="9" rx="2" fill="var(--sv-body)"/><rect x="52" y="11" width="12" height="2" fill="var(--sv-lens)"/>
+        </svg>
+        <figcaption><b>The cone and the pool are the brightest things on stage.</b> The cloth's paint reads as violet-tinted shapes, darker than the cloth round them.</figcaption>
+      </figure>
+      <figure>
+        <div class="pane-label">Tier 2 · UV</div>
+        <svg viewBox="0 0 320 200" role="img" aria-label="Tier 2: a faint beam, a dim pool, the cloth's UV paint glowing">
+          <defs>
+            <linearGradient id="b2" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="var(--uv-beam)" stop-opacity="0.16"/>
+              <stop offset="1" stop-color="var(--uv-beam)" stop-opacity="0.04"/>
+            </linearGradient>
+          </defs>
+          <rect x="0" y="0" width="320" height="200" fill="var(--sv-house)"/>
+          <polygon points="20,150 300,150 320,200 0,200" fill="var(--sv-floor)"/>
+          <rect x="40" y="18" width="240" height="132" fill="var(--sv-tab-fold)"/>
+          <ellipse cx="128" cy="98" rx="96" ry="60" fill="var(--uv-faint)" opacity="0.7"/>
+          <circle cx="226" cy="52" r="16" fill="var(--glow-blue)"/>
+          <path d="M120 96 q24 -18 48 0 q-24 18 -48 0 z M168 96 l14 -10 l0 20 z" fill="var(--glow-pink)"/>
+          <path d="M62 150 q-6 -30 8 -56 q4 28 -2 56 z M84 150 q8 -26 -2 -48 q14 20 10 48 z" fill="var(--glow-green)"/>
+          <circle cx="180" cy="40" r="2.5" fill="var(--glow-yellow)"/><circle cx="104" cy="46" r="2.5" fill="var(--glow-yellow)"/><circle cx="262" cy="96" r="2.5" fill="var(--glow-yellow)"/>
+          <rect x="0" y="0" width="40" height="200" fill="var(--sv-tab)"/><rect x="280" y="0" width="40" height="200" fill="var(--sv-tab)"/>
+          <rect x="14" y="0" width="4" height="200" fill="var(--sv-tab-fold)"/><rect x="302" y="0" width="4" height="200" fill="var(--sv-tab-fold)"/>
+          <polygon points="52,10 64,10 170,166 30,166" fill="url(#b2)"/>
+          <ellipse cx="100" cy="166" rx="72" ry="13" fill="var(--uv-faint)" opacity="0.95"/>
+          <rect x="50" y="4" width="16" height="9" rx="2" fill="var(--sv-body)"/><rect x="52" y="11" width="12" height="2" fill="var(--sv-lens)"/>
+        </svg>
+        <figcaption><b>The paint is the brightest thing on stage</b>, each shape in its own glow colour, and lit evenly wherever the flood reaches. The beam is a hint of violet; the floor a dark violet patch; the black tabs stay black.</figcaption>
+      </figure>
+    </div></div>
+  </div>
+  <div class="read">
+    <p>The lens stays a vivid violet in both. Looking straight into a UV LED face, the eye does see that violet, and the lens is the desk's indicator of what the unit is doing.</p>
+  </div>
+</section>
+
+<section id="today">
+  <div class="head"><span class="eyebrow">Research</span><h2>How a light's colour travels today</h2></div>
+  <div class="read">
+    <p><b>One colour, two strengths.</b> Each arm of <code>ColourSync</code> (<code>FixtureModel.tsx</code>) reads its channels and calls <code>applyColour(hex, intensity, refs)</code>. That paints the lens through <code>lensRef</code> and writes <code>ColorState</code>: <code>color</code> (the hue at full brightness), <code>coneOpacity = CONE_SCALE × intensity</code> and <code>poolOpacity = POOL_SCALE × intensity</code> (1 and 40). For an RGB head the hue is <code>computeNormalizedHueCss(r, g, b, w, a, uv)</code> and the level is <code>colourFactor</code>, the brightest emitter, UV counted as one. Both go through <code>foldChannels</code> in <code>lib/colourMath.ts</code>, which adds UV as a strong violet.</p>
+    <p><b>The cull reads the pool, not the cone.</b> The frame loop treats a fixture as dark when <code>colorState.poolOpacity &lt; LIGHT_OFF_OPACITY</code> (0.009 × <code>POOL_SCALE</code>), or, for a body of cells, when every <code>cells.pool[c]</code> is. <code>applyColour</code>'s comment says the cone and pool strengths both stay linear for this reason; the test itself is on the pool.</p>
+    <p><b>The beam in the air</b> is a raymarched volume per lobe. The director copies <code>colorState.color</code> and the cone opacity into <code>BeamWrite</code>, and <code>emitters.writeBeam</code> puts them in the instance attribute <code>volumeColor</code> (r, g, b, opacity). The haze shader in <code>beamShaders.ts</code> reads it as <code>aColor</code> and sums <code>1 − exp(−vColor × vOpacity × uHaze × uVolGain × chord)</code>. The haze never reads the light table.</p>
+    <p><b>Surfaces are lit by one shader</b>, not three.js lights and not projected cookies. <code>scene/surfaceShader.ts</code> is the light-array receiver every venue element, set piece, region, floor and housing uses. It loops over the rows of a float data texture, <code>scene/lightTable.ts</code>, that every lobe (and every run of cells) writes with <code>writeLightRow</code>: colour already times the level (<code>row.r = color.r × level</code>, with level the pool opacity). Per light and fragment it tests the cone, applies <code>beamMask</code>, the gobos, the occlusion lists and the falloff, then sums <code>irradiance</code> into <code>acc</code> through the finish's lobes. At the end, <code>albedo × (ambient + fill + acc) + lift + gloss</code> goes through <code>rollOff</code>. A light the budget drops (<code>LightTable.pack</code> keeps the brightest by <code>max(r, g, b)</code>) still draws its beam.</p>
+    <p><b>Cells.</b> <code>CellColourSync</code> writes each cell's colour and level into <code>CellState</code> (<code>colors</code>, <code>cone</code>, <code>pool</code>) through <code>resolveCellColour</code>, which folds an element's RGB(W/A/UV) the same way. A cell whose element has only a dimmer (the UV Power Flood's four rows) takes the fixture's <code>fallbackHex</code>. The director lands at most four lights per multi-cell fixture, each a run of cells averaged. <code>GroupColourBeamSync</code> (several heads behind one lens) takes <code>computeGroupColourValues</code>' beam mix, which folds each member with <code>foldChannels</code>.</p>
+    <p><b>What a finish is.</b> Stored, it is three columns on <code>stage_elements</code> (<code>finish_colour</code>, <code>finish_pattern</code>, <code>emissive</code>; <code>models/stageElements.kt</code>) carried by <code>StageElementJson</code> in <code>sync/dto/SyncDtos.kt</code>, plus keys in the kind's params: a drape's <code>fabric</code> and <code>paint</code>, a room's <code>floor</code> and <code>ceiling</code> (<code>SurfaceFinish(colour, pattern)</code>), a model part's <code>colour</code>, <code>pattern</code>, <code>emissive</code>, <code>texture</code> (<code>ModelPart</code> in <code>models/sceneModel.kt</code>). Drawn, it is the frontend's <code>PartFinish</code> (<code>scene/sceneParts.ts</code>), built by <code>elementFinish</code> and <code>paramsFinish</code>; its <code>lobes</code> are derived by <code>finishLobes</code> from kind, role, part and fabric, never stored. <code>useSurfaceMaterial</code> builds one <code>ShaderMaterial</code> per finish, with a define for each feature it uses (<code>EMISSIVE</code>, <code>PAINT</code>, <code>PLEAT</code>, <code>SCRIM</code>, <code>TRANSLUCENT</code>, the lobes).</p>
+    <p><b><code>render_view</code></b> (<code>ai/RenderViewTool.kt</code>, <code>state/StageRenderService.kt</code>) asks an open desk window to draw. <code>StageRenderJob.tsx</code> mounts the Stage view's own <code>Stage3D</code> in an offscreen <code>CaptureCanvas</code>, settles four frames and reads the PNG. Whatever the Stage view draws, <code>render_view</code> draws.</p>
+  </div>
+  <div class="callout"><b>Tier 1, the baseline.</b> A unit whose capabilities include <code>uv</code> but not <code>colour</code> draws <code>UV_FIXTURE_COLOUR</code> (<code>#8b00ff</code>, UV alone through <code>foldChannels</code>) in place of <code>DEFAULT_FIXTURE_COLOUR</code>, on both surfaces and for the cells' fallback. Tier 2 uses the same test to know a fixed colour is UV, and does not depend on how tier 1 spells it.</div>
+</section>
+
+<section id="split">
+  <div class="head"><span class="eyebrow">The pipeline</span><h2>Splitting UV from the light</h2></div>
+  <div class="read">
+    <p>A UV source puts out two things the view must treat differently: a little visible violet (a 395 nm LED's tail), which lands, reflects and scatters in haze like any light, and invisible UV, which only fluorescent surfaces turn into light. So <b>a light carries a separate UV level</b> beside its colour, rather than folding UV in at a lower strength. Folding cannot work: a surface can only tell UV from violet if they arrive apart.</p>
+  </div>
+  <div class="board">
+    <div class="board-cap"><h3>Where the UV level goes</h3><span>amber is new</span></div>
+    <div class="board-body"><div class="flow">
+      <div><div class="pane-label">Channels</div>
+        <div class="tier">RGB(W)(A) + <code>uv</code><small>an RGB head's colour arm</small></div>
+        <div class="tier">dimmer of a UV-only unit<small>fixed arm, or a cell's fallback</small></div>
+      </div>
+      <div><div class="pane-label">ColourSync</div>
+        <div class="tier new"><code>splitUv</code><small>visible hue and level, UV level</small></div>
+        <div class="tier hot">lens<small>today's folded colour, unchanged</small></div>
+      </div>
+      <div><div class="pane-label">ColorState</div>
+        <div class="tier"><code>color</code>, <code>coneOpacity</code>, <code>poolOpacity</code><small>now the visible light only</small></div>
+        <div class="tier new"><code>uv</code><small>UV × dimmer × strobe, linear</small></div>
+      </div>
+      <div><div class="pane-label">Director</div>
+        <div class="tier">haze: <code>volumeColor</code><small>visible only, so faint</small></div>
+        <div class="tier">light row texels 0–5<small>visible only, so a dim pool</small></div>
+        <div class="tier new">side texel<small>UV, read by glowing surfaces</small></div>
+      </div>
+    </div></div>
+  </div>
+  <div class="read">
+    <h3>The split</h3>
+    <ul>
+      <li><b><code>splitUv(r, g, b, w, a, uv)</code></b> joins <code>foldChannels</code> in <code>lib/colourMath.ts</code>, where the emitter maths already lives. Visible hue: <code>computeNormalizedHue(r, g, b, w, a, uv × UV_VISIBLE_SHARE)</code>. Visible level: <code>colourMagnitude</code> of the same. UV level: <code>uv / 255</code>. With <code>uv</code> absent or 0 it returns exactly today's hue and level.</li>
+      <li><b><code>UV_VISIBLE_SHARE</code></b>, about 0.06 to start, is the one tuning number for how much of a UV source you can see, tuned in a profile-harness scene. A UV-only unit's visible light is <code>UV_FIXTURE_COLOUR</code> at <code>level × UV_VISIBLE_SHARE</code>.</li>
+      <li><b><code>applyColour(lensHex, lensLevel, refs, beam?)</code></b>: the lens keeps today's colour and level, and <code>ColorState</code> takes the beam's visible hue, its visible strengths and <code>uv</code>. An arm with no UV passes no <code>beam</code> and nothing changes.</li>
+      <li><b>The arms.</b> <code>ColourBeamSync</code> splits its RGB+UV. The fixed arm splits when the unit is UV-only. <code>GroupColourBeamSync</code> takes a new <code>beamUv</code> from <code>computeGroupColourValues</code>, a 3D-only field that leaves the 2D numbers alone. Lamp, gel, wheel and placeholder arms carry <code>uv = 0</code>.</li>
+      <li><b>Cells.</b> <code>CellState</code> gains a <code>uv</code> array; <code>resolveCellColour</code> answers a cell's UV beside its level; a fallback cell of a UV-only unit is UV. A run's light sums its cells' UV as it sums their colour.</li>
+    </ul>
+    <h3>The director</h3>
+    <ul>
+      <li><b>The cull</b> becomes <code>max(poolOpacity, POOL_SCALE × uv) ≥ LIGHT_OFF_OPACITY</code>, per cell likewise. Since UV counted in the level before, a fixture lit today is lit after, and one dark today is dark after.</li>
+      <li>A prism divides <code>uv</code> across its lobes as it divides the pool. An LED macro's <code>intensityScale</code> scales it; its hue shift does not touch it.</li>
+      <li><code>writeLightRow</code> takes the UV level, scaled by <code>POOL_SCALE</code> as the colour is, into a new <code>LightRow.uv</code>.</li>
+      <li>The haze needs nothing: it already draws what <code>volumeColor</code> holds, which is now the visible share.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="hex">
+  <div class="head"><span class="eyebrow">RGB + UV heads</span><h2>What happens to the Hex's folded UV tint</h2></div>
+  <div class="read">
+    <p><code>foldChannels</code> lets UV swallow an RGB colour. At full UV, blue + UV folds to the same <code>#8b00ff</code> as UV alone, and red + UV to magenta. In the beam that is wrong: a Hex at blue with its UV up throws a blue beam, and the UV only shows on what fluoresces. In tier 2 the beam folds UV at its visible share only; the lens and the 2D swatches keep today's fold, so the operator still sees UV is up.</p>
+  </div>
+  <div class="board">
+    <div class="board-cap"><h3>A Hex at three settings</h3><span>colours from <code>foldChannels</code>, visible share 0.06</span></div>
+    <div class="board-body"><div class="hx">
+      <div></div><div class="colh">Swatch and lens</div><div class="colh">Beam today</div><div class="colh">Beam, tier 2</div><div class="colh">UV level, tier 2</div>
+      <div class="lab">UV 255</div>
+      <div class="sw v">Violet<small>#8b00ff · 1.0</small></div><div class="sw v">Violet<small>#8b00ff · 1.0</small></div><div class="sw vd">Violet, faint<small>#8b00ff · 0.06</small></div><div class="sw uv">1.0</div>
+      <div class="lab">B 255 + UV 255</div>
+      <div class="sw v">Violet<small>#8b00ff · 1.0</small></div><div class="sw v">Violet<small>#8b00ff · 1.0</small></div><div class="sw b">Blue<small>rgb(8, 0, 255) · 1.0</small></div><div class="sw uv">1.0</div>
+      <div class="lab">R 255 + UV 255</div>
+      <div class="sw m">Magenta<small>#ff00ff · 1.0</small></div><div class="sw m">Magenta<small>#ff00ff · 1.0</small></div><div class="sw r">Red<small>rgb(255, 0, 15) · 1.0</small></div><div class="sw uv">1.0</div>
+      <div class="lab">B 255</div>
+      <div class="sw b">Blue<small>#0000ff · 1.0</small></div><div class="sw b">Blue<small>#0000ff · 1.0</small></div><div class="sw b">Blue<small>#0000ff · 1.0</small></div><div class="sw none">0</div>
+    </div></div>
+  </div>
+</section>
+
+<section id="table">
+  <div class="head"><span class="eyebrow">The light table</span><h2>One side texel, read only where something glows</h2></div>
+  <div class="read">
+    <p>The six texels are full. Session 7, fixture-optics sessions 1 and 4 each packed rather than add a seventh, because a seventh is one more fetch per light for every surface fragment; <code>FU-STAGE-SPLIT-POOL</code> stopped at the same wall. Texel 2's alpha has four bits spare, too few for a level, and squeezing edge and iris to 8 bits each would coarsen an iris chase.</p>
+    <p><b>Proposed: a second, parallel texture</b>, <code>uLightExtra</code>: one RGBA float texel per row, packed by <code>LightTable.pack</code> in the same pass and order as the main rows. <code>.x</code> is the light's UV; <code>.yzw</code> are left free, and are where <code>FU-STAGE-SPLIT-POOL</code>'s second colour would go if it ever fires. Only a material compiled with <code>GLOW</code> fetches it, so the cost lands on glowing fragments alone.</p>
+  </div>
+  <div class="scroll"><table>
+    <thead><tr><th>Change</th><th>Where</th><th>Why</th></tr></thead>
+    <tbody>
+      <tr><td><code>LightRow.uv</code></td><td><code>scene/lightTable.ts</code></td><td>The director's UV level, in the colour's scale.</td></tr>
+      <tr><td><code>stagedExtra</code>, packed with the rows</td><td><code>LightTable.set</code>, <code>pack</code></td><td>Same row order, so row <code>i</code> of each texture is one light.</td></tr>
+      <tr><td>Weight <code>max(r, g, b, uv)</code></td><td><code>LightTable.set</code></td><td>A UV flood's visible colour is dim. Ranked by it alone, the budget would drop the flood first and nothing would glow.</td></tr>
+      <tr><td><code>uLightExtra</code> uniform</td><td><code>makeSurfaceUniforms</code>, <code>SurfaceLighting.tsx</code></td><td>Shared by every receiver on the canvas, as <code>uLights</code> is; disposed with it.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="glow">
+  <div class="head"><span class="eyebrow">Fluorescence</span><h2>Glow in the surface shader</h2></div>
+  <div class="read">
+    <p>A finish with a UV glow compiles with <code>GLOW</code> and a linear <code>uUvGlow</code> colour. In the light loop, after the mask, gobos, occlusion and falloff have made their factor, it adds the light's UV times that same factor to a second sum. The glow is diffuse and isotropic, so it takes no lobes, no sheen and no specular. After the loop:</p>
+    <p><code>light = albedo × (ambient + fill + acc) + lift + gloss + uUvGlow × glowBase × accUv × UV_GLOW_GAIN</code>, then <code>rollOff</code> as before.</p>
+    <ul>
+      <li><b>Where it falls.</b> The mask, iris, shutters, gobos and shadows shape the glow exactly as they shape the pool, because they share one factor. A gobo'd UV head breaks up on a glowing cloth.</li>
+      <li><b><code>glowBase</code></b> is 1, or on a painted face the paint's colour at that pixel (Q3). A white glow on a painted cloth makes the picture glow in its own colours.</li>
+      <li><b>A pleat</b> shades the glow with its folds, as it shades the light. <b>A scrim</b>'s threads glow from either side through <code>scrimThreadLight</code>, and the glow is covered by the same <code>cover</code> as the rest of the net. <b>A muslin</b> glows from front light only: UV through the weave is left out.</li>
+      <li><b>Emissive</b> finishes ignore the glow, as they ignore every light. <b>Work lights</b> carry no UV.</li>
+      <li><b><code>UV_GLOW_GAIN</code></b> is tuned in the harness so a full UV flood on a <code>#ffffff</code> glow reads about as bright as an open white wash on white, and day-glo paint reads brighter than anything else in the scene.</li>
+      <li><b>JS twin.</b> <code>litByGlow</code> beside <code>litByFill</code> in <code>surfaceShader.ts</code>, so a node test pins the sum and the roll-off.</li>
+    </ul>
+    <p>New constants go in <code>stage3d/washConfig.ts</code> with the other atmosphere knobs. A new <code>?profileHarness=uv</code> scene holds the tuning set: black velour tabs, a white cyc, a cloth painted with the three UV shapes, a model part with a glow, a UV flood, a Hex at blue + UV, light haze. The frame cost is measured there and added to <code>FU-STAGE-SURFACE-LOOP-COST</code>.</p>
+  </div>
+</section>
+
+<section id="data">
+  <div class="head"><span class="eyebrow">Data model</span><h2>Stored glow</h2></div>
+  <div class="read">
+    <p><b>The field.</b> A finish's <b>UV glow</b> is a <code>#rrggbb</code>: the colour the surface gives off under UV, its brightness the strength (Q2). Absent or <code>#000000</code> is no glow. The name is <code>uvGlow</code> because the element form already labels <code>emissive</code> <i>Glows</i>, and <i>Fluorescent</i> is the Fluorescent Flicker FX's word in the glossary.</p>
+  </div>
+  <div class="scroll"><table>
+    <thead><tr><th>Where</th><th>Field</th><th>Absent means</th></tr></thead>
+    <tbody>
+      <tr><td>An element's finish</td><td>column <code>stage_elements.finish_uv_glow</code> varchar(7) nullable; <code>DaoStageElements.finishUvGlow</code>; <code>StageElementJson.finishUvGlow</code></td><td>No glow</td></tr>
+      <tr><td>A model part</td><td>params key <code>ModelPart.uvGlow</code></td><td>The element's, as <code>colour</code> is</td></tr>
+      <tr><td>A room's floor and ceiling</td><td>params key <code>SurfaceFinish.uvGlow</code></td><td>The element's, as <code>colour</code> is</td></tr>
+    </tbody>
+  </table></div>
+  <div class="read">
+    <h3>Sync</h3>
+    <ul>
+      <li><b>Portable.</b> It is the show's or the venue's set, so it travels: <code>ProjectExporter</code> and <code>ProjectImporter</code> map the column, <code>stage_elements</code> keeps its <code>Portable</code> disposition in <code>sync/SyncDispositions.kt</code>, and clone, undo's journal and a snapshot restore follow from the exporter. The column is additive, so <code>createMissingTablesAndColumns</code> adds it and no migration is needed.</li>
+      <li><b><code>formatVersion</code> 60 → 61</b>, by the sharp-edge rule: a v60 reader would import each element without its glow and its next push would write the glow away for every peer. <code>minReader</code> moves to 61 too, as §"Version 60" moved it for the same reason.</li>
+      <li>The params keys alone would need no bump (<code>docs/sync-engineering.md</code> §"A params key added later needs no bump"); they ride the same version.</li>
+      <li><code>testsupport/RichProjectFixture.kt</code> sets a non-default glow on a drape, on one model part and on a room's floor; <code>ProjectRoundTripTest</code> covers them.</li>
+      <li>A venue element's glow belongs to the venue version. A show cannot change it, as it cannot change the colour; it can hide the element.</li>
+    </ul>
+    <h3>Everywhere a finish colour is carried today</h3>
+    <p>Each gains the glow beside <code>finishColour</code>: the fields class in <code>models/stageScene.kt</code>, the REST body and its <code>normaliseFinishColour</code> check in <code>routes/projectStageScene.kt</code>, <code>venue/VenueExtract.kt</code>, <code>venue/SeatingPresets.kt</code>, <code>ai/VenueSetupTools.kt</code> and <code>ai/SceneSetupTools.kt</code> (get, set, <code>modelFrom</code>). On the frontend: <code>StageElementDto</code>, <code>elementFinish</code>, <code>paramsFinish</code>, the model builder's parts, <code>PartFinish.uvGlow</code>, and <code>useSurfaceMaterial</code>'s memo keys.</p>
+    <h3>The element form</h3>
+    <p><code>EditSceneElementForm.tsx</code> gets a <b>UV glow</b> field beside Colour and Pattern: <i>None</i> and six swatches (optical white, UV yellow, green, pink, orange, blue), with a strength slider that darkens the stored colour. A room's floor and ceiling rows get the same; a model part's glow is a key in its parts box, as its colour is. <code>elementProblems.ts</code> mirrors the check.</p>
+  </div>
+</section>
+
+<section id="mcp">
+  <div class="head"><span class="eyebrow">MCP</span><h2>set_scene, get_scene and render_view</h2></div>
+  <div class="read">
+    <ul>
+      <li><b><code>set_scene</code></b>: <code>finish</code> takes <code>uvGlow</code> beside <code>colour</code>, <code>pattern</code> and <code>emissive</code> (<code>SceneSetupTools.kt</code>'s <code>unknownFields</code> list, the <code>finish</code> object schema in <code>SetupToolSchemas.kt</code>). A part and a room's <code>floor</code> and <code>ceiling</code> take <code>uvGlow</code>; their schema strings say so. <code>"finish": null</code> clears it with the rest.</li>
+      <li><b><code>get_scene</code></b> reports it in the element's <code>finish</code>; <code>modelFrom</code> copies it with the rest of the finish.</li>
+      <li><b>The instructions</b> in <code>McpProtocol.kt</code> gain one sentence: a UV-painted cloth, prop or costume trim is a finish with <code>uvGlow</code>, its colour the colour it glows.</li>
+      <li><b><code>render_view</code></b> needs no change; it draws what the Stage view draws. Its description can say UV glow shows best with the work lights off.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="twod">
+  <div class="head"><span class="eyebrow">2D surfaces</span><h2>The swatches stay as they are</h2></div>
+  <div class="read">
+    <p>The 2D dispatch (<code>FixtureAppearanceSource</code> in <code>components/fixtures/fixtureAppearance.tsx</code>) feeds indicators: rig tiles, the head strip, the positions panel, the colour editor. None draws a pool. An indicator answers "what is this unit doing", and a Hex at blue with UV up is doing two things the violet tint shows. So 2D keeps today's fold and tier 1's UV colour (Q4).</p>
+    <p>The 3D lens is the 3D indicator and keeps the same colour. That moves what <code>colourDispatchParity.test.tsx</code> compares: the 3D side reads the colour and level handed to the lens painter, which equal 2D for every arm. A second assertion pins that with no UV up, <code>ColorState</code> equals the lens, so the beam of every non-UV scenario is unchanged.</p>
+  </div>
+</section>
+
+<section id="tests">
+  <div class="head"><span class="eyebrow">Tests</span><h2>What pins it</h2></div>
+  <div class="read">
+    <ul>
+      <li><b><code>colourMath.test.ts</code></b>: <code>splitUv</code> with no UV equals today's hue and level for every emitter mix; the four Hex rows above; a UV-only unit.</li>
+      <li><b><code>colourDispatchParity.test.tsx</code></b>: the lens against 2D, every arm; <code>ColorState</code> equals the lens when no UV is up.</li>
+      <li><b><code>FixtureModel.test.tsx</code></b>: a UV unit at a low level is not culled; a run of UV cells lands a light whose UV is the cells' share.</li>
+      <li><b>The light table</b> (<code>scene/scene.test.ts</code>, where <code>LightTable</code> is pinned today): the side texel packs in row order under a budget; a UV light ranks by its UV.</li>
+      <li><b>Surface twin</b> (<code>stageLook.test.ts</code>, beside <code>litByFill</code>'s): <code>litByGlow</code> sums and rolls off; no glow is an exact 0, so a scene with none draws what it drew.</li>
+      <li><b>Backend</b>: round trip and clone carry the glow; <code>formatVersion</code> guard; the REST and <code>set_scene</code> checks refuse a malformed colour and accept <code>uvGlow</code> on parts and room surfaces; <code>get_scene</code> reports it.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="sessions">
+  <div class="head"><h2>Sessions</h2></div>
+  <div class="read"><p>Four sessions, one pull request each, stacked. The first two are frontend only and change the picture with no stored data; the third stores the glow; the fourth gives it to MCP. All four need tier 1 merged.</p></div>
+  <div class="scroll"><table>
+    <thead><tr><th class="num">#</th><th>Session</th><th>What it changes</th><th>Size</th><th>Needs</th></tr></thead>
+    <tbody>
+      <tr><td class="num">1</td><td>UV in the light</td><td><code>splitUv</code> and <code>UV_VISIBLE_SHARE</code>; <code>ColorState.uv</code> and <code>applyColour</code>'s beam; the four arms and the cells; the cull; <code>LightRow.uv</code>, the side texture and the weight; the director's prisms, macros and runs; the parity test on the lens; <code>?profileHarness=uv</code> with fixtures only; <code>frontend/docs/stage-vis-engineering.md</code> §"UV light"</td><td><span class="tag">frontend</span></td><td>tier 1</td></tr>
+      <tr><td class="num">2</td><td>Glow in the surface shader</td><td><code>PartFinish.uvGlow</code>, the <code>GLOW</code> define and its fetch, painted faces, pleats and nets, <code>litByGlow</code> and its test, the harness's glowing cloth and prop, <code>UV_GLOW_GAIN</code> tuned with the visible share, the cost measured into <code>FU-STAGE-SURFACE-LOOP-COST</code></td><td><span class="tag">frontend</span></td><td>1</td></tr>
+      <tr><td class="num">3</td><td>Stored glow</td><td>The column, the DTO field, v61, exporter and importer, <code>RichProjectFixture</code>, the params keys, every copy of a finish, REST and its check, the frontend readers, the form and its presets, <code>elementProblems.ts</code>, the sync doc's §"Version 61", <code>docs/api-reference.md</code>, a glossary row for <i>UV glow</i></td><td><span class="tag both">both</span></td><td>2</td></tr>
+      <tr><td class="num">4</td><td>Glow over MCP</td><td><code>set_scene</code> and <code>get_scene</code>, <code>modelFrom</code>, the schema strings and the instructions sentence, the <code>ai</code> tests; a manual-validation row comparing <code>render_view</code> with a photo of the Hall's UV scene from the same seat</td><td><span class="tag back">backend</span></td><td>3</td></tr>
+    </tbody>
+  </table></div>
+  <div class="read">
+    <p><b>Checks.</b> Session 3 bumps <code>formatVersion</code>, so it runs the full backend suite locally. Sessions 1 and 2 run <code>npm run check:quick</code> plus the stage3d Vitest files.</p>
+    <p><b>Left out of tier 2.</b> A glow image per side of a painted cloth, for paint that glows in some places and not others (Q3's alternative, a follow-up if the multiply reads wrong). A colour wheel's UV filter slot, which stays its preview colour. Wavelength per fixture type (Q7). Haze that fluoresces, and glow from visible blue light.</p>
+  </div>
+</section>
+
+<section id="questions">
+  <div class="head"><h2>Questions, answered 2 December</h2></div>
+  <div class="callout a"><span class="k">Answered · Q1</span><b>Where is the glow stored?</b> Chosen: a fourth finish column, <code>finish_uv_glow</code>, with <code>formatVersion</code> 61 (and <code>minReader</code> 61, as v60 did). It sits with the colour it belongs beside, in the form and in <code>set_scene</code>'s <code>finish</code>. Alternative: a params key on every kind, which needs no bump but splits the finish between columns and params and adds the key to seven params classes.</div>
+  <div class="callout a"><span class="k">Answered · Q2</span><b>One colour, or a colour and a strength?</b> Chosen: one <code>#rrggbb</code>, darker for a weaker glow, so it validates and stores like <code>finishColour</code> and the form's slider is only a way of picking it. Alternative: <code>{colour, strength}</code>, clearer to read in JSON, two fields to carry everywhere.</div>
+  <div class="callout a"><span class="k">Answered · Q3</span><b>How does a painted cloth glow?</b> Chosen: the glow times the paint at each pixel, so a white glow makes the whole picture glow in its own colours. Alternatives: the glow colour flat over the cloth, ignoring the picture; or a glow image per side now, painted where the UV paint is.</div>
+  <div class="callout a"><span class="k">Answered · Q4</span><b>Do 2D surfaces change?</b> Chosen: no. They keep the violet tint so an operator can see UV is up on a Hex. Alternative: show the beam's visible colour, which hides the UV on an RGB+UV head.</div>
+  <div class="callout a"><span class="k">Answered · Q5</span><b>Does the Hex's lens keep the folded tint?</b> Chosen: yes, the lens matches the 2D swatch and the beam shows blue. Alternative: the lens shows the beam's visible colour.</div>
+  <div class="callout a"><span class="k">Answered · Q6</span><b>Do white finishes glow by default?</b> Optical brighteners make white cotton and paint glow bluish. Chosen: no default; a finish glows only when set, so no existing scene changes. Alternative: a faint blue glow on white-ish cloths.</div>
+  <div class="callout a"><span class="k">Answered · Q7</span><b>One visible share for every UV source?</b> Chosen: one constant, tuned to the 395 nm units the rig has (the UV Power Flood, the Hex). Alternative: a per-type wavelength, so a 365 nm unit is darker still.</div>
+  <div class="callout a"><span class="k">Answered · Q8</span><b>What is it called?</b> Chosen: <i>UV glow</i> (<code>uvGlow</code>), with the emissive check relabelled <i>Lit from within</i> so the two are not both "glows". Alternative: keep <i>Glows (emissive)</i> as it is.</div>
+</section>
+
+</div>
