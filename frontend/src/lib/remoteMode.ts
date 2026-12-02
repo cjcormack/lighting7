@@ -1,4 +1,11 @@
-import { asRemoteFrameMessage, REMOTE_FRAME_PROTOCOL, type RemoteFrameMessage } from './remoteFrame'
+import {
+  asRemoteFrameMessage,
+  REMOTE_FRAME_CAPABILITIES,
+  REMOTE_FRAME_PROTOCOL,
+  REMOTE_SESSION_PATHS,
+  type RemoteFrameMessage,
+  type RemoteSessionPath,
+} from './remoteFrame'
 
 /**
  * Remote mode (cloud-p1 plan D8, D9): this SPA framed by Lighting7 Cloud's shell, its socket riding
@@ -45,7 +52,10 @@ export function awaitShellPort(win: Window, parentOrigin: string, timeoutMs = SH
       resolve(port)
     }
     win.addEventListener('message', onMessage)
-    win.parent.postMessage({ type: 'hello', protocol: REMOTE_FRAME_PROTOCOL } satisfies RemoteFrameMessage, parentOrigin)
+    win.parent.postMessage(
+      { type: 'hello', protocol: REMOTE_FRAME_PROTOCOL, capabilities: REMOTE_FRAME_CAPABILITIES } satisfies RemoteFrameMessage,
+      parentOrigin,
+    )
   })
 }
 
@@ -148,11 +158,38 @@ export function createRemoteLink(
   }
 }
 
+/** The session's path and round-trip time, as the shell last posted them. */
+export interface RemoteSessionStatus {
+  path: RemoteSessionPath
+  rttMs?: number
+}
+
 let current: RemoteLink | null = null
+let unsubscribeStatus: (() => void) | null = null
+let status: RemoteSessionStatus | null = null
+const statusListeners = new Set<() => void>()
+
+function setStatus(next: RemoteSessionStatus | null) {
+  status = next
+  statusListeners.forEach((fn) => fn())
+}
 
 /** Called once, by the boot entry, before `./main` loads. */
 export function enterRemoteMode(link: RemoteLink): void {
+  unsubscribeStatus?.()
   current = link
+  setStatus(null)
+  const unsubscribe = link.subscribe((message) => {
+    if (message.type !== 'session.status' || !REMOTE_SESSION_PATHS.includes(message.path)) return
+    const { rttMs } = message
+    setStatus({ path: message.path, rttMs: typeof rttMs === 'number' && Number.isFinite(rttMs) && rttMs >= 0 ? Math.round(rttMs) : undefined })
+  })
+  // The shell posts a fresh status on each new port.
+  const unsubscribeLost = link.onLost(() => setStatus(null))
+  unsubscribeStatus = () => {
+    unsubscribe()
+    unsubscribeLost()
+  }
 }
 
 export function isRemoteMode(): boolean {
@@ -163,7 +200,17 @@ export function remoteLink(): RemoteLink | null {
   return current
 }
 
-/** *Sign out* in remote mode: the shell ends the session. */
+/** The session's status, null outside remote mode or before the shell posts one. */
+export function remoteSessionStatus(): RemoteSessionStatus | null {
+  return status
+}
+
+export function subscribeRemoteSessionStatus(fn: () => void): () => void {
+  statusListeners.add(fn)
+  return () => statusListeners.delete(fn)
+}
+
+/** *End remote session*: the shell ends the session. */
 export function endRemoteSession(): void {
   current?.post({ type: 'session.end' })
 }
@@ -174,6 +221,9 @@ export function reportUnlinked(): void {
 }
 
 /** Tests only. */
-export function setRemoteLinkForTests(link: RemoteLink | null): void {
+export function setRemoteLinkForTests(link: RemoteLink | null, sessionStatus: RemoteSessionStatus | null = null): void {
+  unsubscribeStatus?.()
+  unsubscribeStatus = null
   current = link
+  setStatus(sessionStatus)
 }

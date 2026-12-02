@@ -545,11 +545,12 @@ meta below, loads exactly as before and never waits.
   `Content-Security-Policy: frame-ancestors 'self'`, so no other page can frame the LAN desk; the
   public listener sends none, since the shell's service worker serves its pages.
 - **The decision.** `frontend/src/boot.ts` is the page's only script. `remoteBoot.ts` enters remote mode
-  only when the page is framed *and* carries the meta: it posts `hello {protocol: 1}` to that origin and
-  waits up to 10 s for the shell's `port` (from that origin and the parent only), then imports `./main`.
-  `lightingApi` builds its connection as its module is evaluated, so the mode is fixed before anything
-  reads it (`lib/remoteMode.ts`). A shell that never answers leaves the page saying so, with the app
-  unloaded.
+  only when the page is framed *and* carries the meta: it posts `hello {protocol: 1, capabilities:
+  ["session.status"]}` to that origin and waits up to 10 s for the shell's `port` (from that origin and
+  the parent only), then imports `./main`. `lightingApi` builds its connection as its module is
+  evaluated, so the mode is fixed before anything reads it (`lib/remoteMode.ts`). A shell that never
+  answers leaves the page saying so, with the app unloaded; an app that fails to load leaves it saying
+  that, with *End remote session*.
 - **The socket.** `api/remoteSocket.ts` is an `InternalApiConnection` over the port, emitting real
   `Event`s, `MessageEvent`s and `CloseEvent`s through the same subscriber hub as the WebSocket
   (`createConnectionEvents`), so every bridge, `statusApi`, `wsGesture` and the 4401 path are unchanged.
@@ -564,10 +565,15 @@ meta below, loads exactly as before and never waits.
   asked for.
 - **What changes in remote mode.** No sign-in or setup screen: an unlinked session shows *Not linked to
   this desk*, posts `auth.unlinked` and offers the prove-once form (§"Links"), and a signed-out one
-  *Remote session ended*. *Log out* posts `session.end` and the shell ends the session. What names this
-  origin or opens a window outside the shell is the LAN's and is not drawn: the Screens sheet's
-  new-window section, its per-row *Copy link* and its localhost note, ⌘K's *Open … on another display*
-  (`canChooseDisplay` is false) and a cue's *Copy link*.
+  *Remote session ended*, each with *End remote session*. *Log out* is *End remote session*, which
+  posts `session.end`, and the shell ends the session. The shell draws no bar over the frame
+  (`session.status`, `docs/cloud-protocol.md` §"The remote frame"): it posts the session's path and
+  round-trip time on each port, which `lib/remoteMode.ts` keeps until that port goes, and the desk
+  shows them in the user menu's label and in the connection chip's tooltip (*Remote · Relayed ·
+  42 ms*), the chip itself reading *Remote*. What names this origin or opens a window outside the
+  shell is the LAN's and is not drawn: the Screens sheet's new-window section, its per-row *Copy link*
+  and its localhost note, ⌘K's *Open … on another display* (`canChooseDisplay` is false) and a cue's
+  *Copy link*.
 
 ## The state
 

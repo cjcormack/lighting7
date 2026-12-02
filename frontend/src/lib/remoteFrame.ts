@@ -7,17 +7,25 @@
 
 export const REMOTE_FRAME_PROTOCOL = 1
 
+/** What this SPA's `hello` lists: it shows the session's status and ends it itself, so the shell draws no bar. */
+export const REMOTE_FRAME_CAPABILITIES = ['session.status']
+
 /** The meta the desk adds to `index.html` on its public listener, naming the shell's origin. */
 export const REMOTE_PARENT_META = 'lighting7-remote-parent'
 
+export const REMOTE_SESSION_PATHS = ['DIRECT', 'RELAYED'] as const
+
+export type RemoteSessionPath = (typeof REMOTE_SESSION_PATHS)[number]
+
 export type RemoteFrameMessage =
-  | { type: 'hello'; protocol: number }
+  | { type: 'hello'; protocol: number; capabilities?: string[] }
   | { type: 'port' }
   | { type: 'open'; path?: string }
   | { type: 'send'; data: string }
   | { type: 'message'; data: string }
   | { type: 'close'; code: number; reason: string }
   | { type: 'session.end' }
+  | { type: 'session.status'; path: RemoteSessionPath; rttMs?: number }
   | { type: 'auth.unlinked' }
   | { type: 'port.request' }
 
@@ -29,6 +37,7 @@ const TYPES = new Set<string>([
   'message',
   'close',
   'session.end',
+  'session.status',
   'auth.unlinked',
   'port.request',
 ])

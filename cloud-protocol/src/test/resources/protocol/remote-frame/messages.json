@@ -7,9 +7,12 @@
       "over": "window",
       "message": {
         "type": "hello",
-        "protocol": 1
+        "protocol": 1,
+        "capabilities": [
+          "session.status"
+        ]
       },
-      "why": "The SPA speaks first, to the remote parent's origin."
+      "why": "The SPA speaks first, to the remote parent's origin, listing the capabilities it has."
     },
     {
       "from": "shell",
@@ -90,6 +93,17 @@
         "type": "session.end"
       },
       "why": "Sign out ends the session."
+    },
+    {
+      "from": "shell",
+      "to": "spa",
+      "over": "port",
+      "message": {
+        "type": "session.status",
+        "path": "RELAYED",
+        "rttMs": 42
+      },
+      "why": "The session's path and round-trip time, to an SPA whose hello listed session.status: on a new port and whenever either changes."
     },
     {
       "from": "spa",

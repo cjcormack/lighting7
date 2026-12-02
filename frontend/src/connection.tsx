@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { CheckCircle, AlertTriangle, XCircle, Loader2 } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { remoteSessionLabel, useRemoteSessionStatus } from "@/lib/remoteSession"
 import { Status } from "./api/statusApi"
 import { useReconnectMutation, useStatusQuery } from "./store/status"
 
@@ -37,11 +38,15 @@ function getStatusConfig(status: Status): StatusConfig | null {
 export const ConnectionStatus = () => {
   const { data: readyState } = useStatusQuery()
   const [runReconnectMutation] = useReconnectMutation()
+  const remoteStatus = useRemoteSessionStatus()
 
   if (readyState === undefined) return null
 
-  const config = getStatusConfig(readyState)
-  if (!config) throw new Error("Unknown ReadyState")
+  const found = getStatusConfig(readyState)
+  if (!found) throw new Error("Unknown ReadyState")
+  const remote = readyState === Status.OPEN && remoteStatus != null
+  const config = remote ? { ...found, label: "Remote" } : found
+  const tooltip = remote ? `Remote · ${remoteSessionLabel(remoteStatus)}` : config.label
 
   return (
     // Connected says nothing on a phone's header, which has no room for it beside the grand master's
@@ -69,7 +74,7 @@ export const ConnectionStatus = () => {
             </Alert>
           </div>
         </TooltipTrigger>
-        <TooltipContent className="@[760px]:hidden">{config.label}</TooltipContent>
+        <TooltipContent className={cn(!remote && "@[760px]:hidden")}>{tooltip}</TooltipContent>
       </Tooltip>
       {readyState === Status.CLOSED && (
         <Button
