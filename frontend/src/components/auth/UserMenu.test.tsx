@@ -142,7 +142,7 @@ describe('UserMenu', () => {
     expect(screen.getByTestId('quit-dialog')).toBeTruthy()
   })
 
-  it('logs out on the desk, and in remote mode ends the session through the shell instead', () => {
+  it('logs out on the desk, and in remote mode shows the session’s path and ends it through the shell instead', () => {
     signedInAs('Chris Cormack')
     render(<UserMenu />)
     openMenu()
@@ -152,11 +152,13 @@ describe('UserMenu', () => {
     logout.mockClear()
 
     const posted: unknown[] = []
-    setRemoteLinkForTests({ post: (m: unknown) => posted.push(m) > 0 } as unknown as RemoteLink)
+    setRemoteLinkForTests({ post: (m: unknown) => posted.push(m) > 0 } as unknown as RemoteLink, { path: 'RELAYED', rttMs: 42 })
     try {
       render(<UserMenu />)
       openMenu()
-      fireEvent.click(screen.getByRole('menuitem', { name: 'Log out' }))
+      expect(screen.getByText(/^remote session/).textContent).toBe('remote session · Relayed · 42 ms')
+      expect(screen.queryByRole('menuitem', { name: 'Log out' })).toBeNull()
+      fireEvent.click(screen.getByRole('menuitem', { name: 'End remote session' }))
       expect(posted).toEqual([{ type: 'session.end' }])
       expect(logout).not.toHaveBeenCalled()
     } finally {

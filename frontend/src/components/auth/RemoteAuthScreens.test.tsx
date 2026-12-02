@@ -2,14 +2,14 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-const mocks = vi.hoisted(() => ({ prove: vi.fn(), reportUnlinked: vi.fn() }))
+const mocks = vi.hoisted(() => ({ prove: vi.fn(), reportUnlinked: vi.fn(), endRemoteSession: vi.fn() }))
 
-vi.mock('@/lib/remoteMode', () => ({ reportUnlinked: mocks.reportUnlinked }))
+vi.mock('@/lib/remoteMode', () => ({ reportUnlinked: mocks.reportUnlinked, endRemoteSession: mocks.endRemoteSession }))
 vi.mock('@/store/cloudLinks', () => ({
   useProveCloudLinkMutation: () => [(args: unknown) => ({ unwrap: () => mocks.prove(args) }), { isLoading: false }],
 }))
 
-import { RemoteUnlinkedScreen } from './RemoteAuthScreens'
+import { RemoteSessionEndedScreen, RemoteUnlinkedScreen } from './RemoteAuthScreens'
 
 afterEach(() => {
   cleanup()
@@ -40,5 +40,20 @@ describe('RemoteUnlinkedScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Link and sign in' }))
     expect(await screen.findByText('Incorrect username or password')).toBeInTheDocument()
     expect(screen.getByLabelText('Password')).toHaveValue('')
+  })
+
+  it('ends the remote session', () => {
+    render(<RemoteUnlinkedScreen email={null} />)
+    fireEvent.click(screen.getByRole('button', { name: 'End remote session' }))
+    expect(mocks.endRemoteSession).toHaveBeenCalledTimes(1)
+    expect(mocks.prove).not.toHaveBeenCalled()
+  })
+})
+
+describe('RemoteSessionEndedScreen', () => {
+  it('ends the remote session', () => {
+    render(<RemoteSessionEndedScreen />)
+    fireEvent.click(screen.getByRole('button', { name: 'End remote session' }))
+    expect(mocks.endRemoteSession).toHaveBeenCalledTimes(1)
   })
 })

@@ -115,7 +115,7 @@ describe('RemoteSocket', () => {
 
     vi.advanceTimersByTime(1_000)
     expect(port.messages).toEqual([{ type: 'open', path: '/api' }])
-    expect(parent.posted.map((p) => p.message)).toEqual([{ type: 'hello', protocol: 1 }])
+    expect(parent.posted.map((p) => p.message)).toEqual([fixtureMessage((e) => e.message.type === 'hello')])
     const next = new FakePort()
     deliver({ type: 'port' }, { origin: SHELL, ports: [next] })
     await vi.waitFor(() => expect(next.messages).toEqual([{ type: 'open', path: '/api' }]))
@@ -165,7 +165,7 @@ describe('RemoteSocket', () => {
     expect(connection.readyState()).toBe(WebSocket.CLOSED)
 
     vi.advanceTimersByTime(1_000)
-    expect(parent.posted.map((p) => p.message)).toEqual([{ type: 'hello', protocol: 1 }])
+    expect(parent.posted.map((p) => p.message)).toEqual([fixtureMessage((e) => e.message.type === 'hello')])
     const next = new FakePort()
     deliver({ type: 'port' }, { origin: SHELL, ports: [next] })
     await vi.waitFor(() => expect(next.messages).toEqual([{ type: 'open', path: '/api' }]))

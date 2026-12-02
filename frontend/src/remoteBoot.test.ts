@@ -59,6 +59,24 @@ describe('runBoot', () => {
     expect(loadMain).toHaveBeenCalledTimes(1)
   })
 
+  it('offers to end the session when the app fails to load in remote mode', async () => {
+    addMeta(SHELL)
+    const { win, deliver } = framedWindow()
+    const port = new FakePort()
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const booting = runBoot(win, async () => {
+      throw new Error('chunk failed')
+    }, 1_000)
+    deliver({ type: 'port' }, { origin: SHELL, ports: [port.asPort()] })
+    expect((await booting).kind).toBe('remote')
+
+    const root = document.getElementById('root')!
+    expect(root).toHaveTextContent('The desk page did not load')
+    root.querySelector('button')!.click()
+    expect(port.messages).toEqual([{ type: 'session.end' }])
+    consoleError.mockRestore()
+  })
+
   it('never loads the app when the shell does not answer, and says so', async () => {
     vi.useFakeTimers()
     addMeta(SHELL)

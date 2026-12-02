@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { formatError } from "@/lib/formatError"
-import { reportUnlinked } from "@/lib/remoteMode"
+import { endRemoteSession, reportUnlinked } from "@/lib/remoteMode"
 import { useProveCloudLinkMutation } from "@/store/cloudLinks"
 import { AuthScreenLayout } from "./AuthScreenLayout"
 
@@ -79,6 +79,7 @@ export function RemoteUnlinkedScreen({ email }: { email?: string | null }) {
           Link and sign in
         </Button>
       </form>
+      <EndRemoteSessionButton />
     </AuthScreenLayout>
   )
 }
@@ -90,6 +91,16 @@ export function RemoteSessionEndedScreen() {
       <p className="text-sm text-muted-foreground">
         This remote session has ended. Open the desk again from Lighting7 Cloud.
       </p>
+      <EndRemoteSessionButton />
     </AuthScreenLayout>
+  )
+}
+
+/** The shell draws no bar of its own, so each remote screen offers the way out. */
+function EndRemoteSessionButton() {
+  return (
+    <Button type="button" variant="outline" className="mt-4 w-full" onClick={endRemoteSession}>
+      End remote session
+    </Button>
   )
 }

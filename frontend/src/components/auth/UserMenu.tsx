@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { CircleUser, History, LogOut, Maximize2, MessageSquareWarning, Minimize2, MonitorSmartphone, Power, Redo2, Undo2 } from "lucide-react"
+import { CircleUser, Globe, History, LogOut, Maximize2, MessageSquareWarning, Minimize2, MonitorSmartphone, Power, Redo2, Undo2 } from "lucide-react"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import {
@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { useAuthStatusQuery, useLogoutMutation } from "@/store/auth"
 import { endRemoteSession, isRemoteMode } from "@/lib/remoteMode"
+import { remoteSessionLabel, useRemoteSessionStatus } from "@/lib/remoteSession"
 import { RoleBadge } from "@/components/users/RoleBadge"
 import { ProfileSheet } from "./ProfileSheet"
 import { ThemeMenuItem } from "@/ThemeToggle"
@@ -56,6 +57,8 @@ export function UserMenu() {
   const move = useHistoryMove()
   const { active: fullscreen } = useFullscreenState()
   const reportProblem = useReportProblem()
+  const remote = isRemoteMode()
+  const remoteStatus = useRemoteSessionStatus()
 
   // Bootstrap-open: no users exist yet, so there is no identity to show — the setup screen is what
   // prompts for one — but the menu still opens, because three of its items are per-*viewer* and
@@ -119,6 +122,14 @@ export function UserMenu() {
                 </button>
               )}
             </div>
+            {remote && (
+              <div className="flex items-center gap-2 text-xs font-normal text-muted-foreground">
+                <Globe className="size-3.5 shrink-0" />
+                <span className="min-w-0 truncate">
+                  remote session{remoteStatus && <span className="text-foreground"> · {remoteSessionLabel(remoteStatus)}</span>}
+                </span>
+              </div>
+            )}
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
           {/* Three account items, deliberately. Everything self-service — name, password, devices, the
@@ -176,9 +187,9 @@ export function UserMenu() {
             </DropdownMenuItem>
           )}
           {user && (
-            <DropdownMenuItem onSelect={() => (isRemoteMode() ? endRemoteSession() : void logout())}>
+            <DropdownMenuItem onSelect={() => (remote ? endRemoteSession() : void logout())}>
               <LogOut className="size-4" />
-              Log out
+              {remote ? "End remote session" : "Log out"}
             </DropdownMenuItem>
           )}
           {/* Quit desk (venue-visit plan S6, D13): last, an admin's, on the desk itself only. */}

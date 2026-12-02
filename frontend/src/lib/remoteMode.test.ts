@@ -1,13 +1,16 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { FakePort, fixtureMessage, framedWindow, messageEvent, remoteFrameFixture } from '@/test/remoteFrameFakes'
+import { FakePort, fixtureMessage, framedWindow, messageEvent } from '@/test/remoteFrameFakes'
 import {
   awaitShellPort,
   createRemoteLink,
   endRemoteSession,
+  enterRemoteMode,
   isRemoteMode,
+  remoteSessionStatus,
   reportUnlinked,
   setRemoteLinkForTests,
+  subscribeRemoteSessionStatus,
 } from './remoteMode'
 
 const SHELL = 'https://lighting7.net'
@@ -77,7 +80,7 @@ describe('createRemoteLink', () => {
     expect(link.post({ type: 'session.end' })).toBe(false)
 
     const renewed = link.renew()
-    expect(parent.posted.map((p) => p.message)).toEqual([{ type: 'hello', protocol: remoteFrameFixture.protocol }])
+    expect(parent.posted.map((p) => p.message)).toEqual([fixtureMessage((e) => e.message.type === 'hello')])
     const next = new FakePort()
     deliver({ type: 'port' }, { origin: SHELL, ports: [next] })
     expect(await renewed).toBe(true)
@@ -155,5 +158,51 @@ describe('the session messages', () => {
       fixtureMessage((e) => e.message.type === 'session.end'),
       fixtureMessage((e) => e.message.type === 'auth.unlinked'),
     ])
+  })
+})
+
+describe('the session status', () => {
+  it('keeps the shell’s latest session.status, forgetting it when the port goes', async () => {
+    const { win, deliver } = framedWindow()
+    const port = new FakePort()
+    const link = createRemoteLink(win, SHELL, port.asPort())
+    enterRemoteMode(link)
+    const changed = vi.fn()
+    subscribeRemoteSessionStatus(changed)
+    expect(remoteSessionStatus()).toBeNull()
+
+    const status = fixtureMessage((e) => e.message.type === 'session.status')
+    port.deliver(status)
+    expect(remoteSessionStatus()).toEqual({ path: status.path, rttMs: status.rttMs })
+    expect(changed).toHaveBeenCalledTimes(1)
+
+    port.closeFromShell()
+    expect(remoteSessionStatus()).toBeNull()
+    const renewed = link.renew()
+    const next = new FakePort()
+    deliver({ type: 'port' }, { origin: SHELL, ports: [next] })
+    await renewed
+    next.deliver({ type: 'session.status', path: 'DIRECT' })
+    expect(remoteSessionStatus()).toEqual({ path: 'DIRECT', rttMs: undefined })
+  })
+
+  it('rounds the round-trip time, and drops one that is not a finite duration', () => {
+    const { win } = framedWindow()
+    const port = new FakePort()
+    enterRemoteMode(createRemoteLink(win, SHELL, port.asPort()))
+    port.deliver({ type: 'session.status', path: 'RELAYED', rttMs: 41.6 })
+    expect(remoteSessionStatus()).toEqual({ path: 'RELAYED', rttMs: 42 })
+    for (const rttMs of [Infinity, Number.NaN, -1, '42']) {
+      port.deliver({ type: 'session.status', path: 'RELAYED', rttMs })
+      expect(remoteSessionStatus()).toEqual({ path: 'RELAYED', rttMs: undefined })
+    }
+  })
+
+  it('ignores a status naming a path it does not know', () => {
+    const { win } = framedWindow()
+    const port = new FakePort()
+    enterRemoteMode(createRemoteLink(win, SHELL, port.asPort()))
+    port.deliver({ type: 'session.status', path: 'CARRIER_PIGEON', rttMs: 9 })
+    expect(remoteSessionStatus()).toBeNull()
   })
 })

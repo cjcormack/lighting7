@@ -162,5 +162,11 @@ class LinkContractsTest {
         val hello = messages.first().getValue("message").jsonObject
         assertEquals("hello", hello.text("type"), "the SPA speaks first")
         assertEquals(RemoteFrame.PROTOCOL, hello.getValue("protocol").jsonPrimitive.int)
+        val capabilities = hello["capabilities"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty()
+        assertEquals(RemoteFrame.CAPABILITIES, capabilities.toSet(), "the fixture's hello lists every capability")
+        for (status in messages.map { it.getValue("message").jsonObject }.filter { it.text("type") == "session.status" }) {
+            assertTrue(status.text("path") in RemoteFrame.PATHS, "session.status names a path")
+            status["rttMs"]?.let { assertTrue(it.jsonPrimitive.int >= 0, "rttMs is a duration") }
+        }
     }
 }

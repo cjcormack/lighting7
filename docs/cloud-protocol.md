@@ -402,7 +402,7 @@ service worker (cloud-p1 D8, D9), each a JSON object whose `type` is one of `Rem
 `protocol/remote-frame/messages.json` lists each with its sender, receiver and channel (`over`: the
 window, the SPA's `MessagePort`, or the worker), and the ports it transfers.
 
-- **The SPA speaks first**, so nothing is posted before it listens: `hello {protocol: 1}` to the
+- **The SPA speaks first**, so nothing is posted before it listens: `hello {protocol: 1, capabilities?}` to the
   parent, at the origin the page's `lighting7-remote-parent` meta names, answered by `port`,
   transferring the `MessagePort` its socket rides. A message from any other origin is ignored.
 - **The socket**, on that port, one at a time: the SPA sends `open {path}` and the shell answers `open`
@@ -413,8 +413,14 @@ window, the SPA's `MessagePort`, or the worker), and the ports it transfers.
   sockets: the shell keeps it while the frame lives. A port the SPA takes as gone — its `close` event,
   which only some browsers fire, or an `open` unanswered for 15 s — it replaces with another `hello`,
   whose `port` supersedes the old one: the shell drops whatever it held on that.
-- **The session**, on the same port: `session.end` (*Sign out*) and `auth.unlinked` (the account is not
-  linked here), SPA → shell.
+- **The session**, on the same port: `session.end` (*End remote session*) and `auth.unlinked` (the
+  account is not linked here), SPA → shell.
+- **Capabilities** are optional within protocol 1 (`RemoteFrame.CAPABILITIES`): `hello`'s
+  `capabilities` lists the ones the SPA has, a shell ignores one it does not know, and a `hello` without
+  the field is an SPA that has none. `session.status` says the SPA draws the session's chrome: the
+  shell posts it `session.status {path, rttMs?}` (`path` `DIRECT` or `RELAYED`, `rttMs` absent until
+  measured) on each new port and whenever either changes, and draws no bar over the frame, since the
+  SPA's own menu shows the status and ends the session. An SPA without it gets the shell's bar.
 - **A restarted service worker** has lost its port: it posts `port.request` to the SPA, which posts
   `port.request` on its own port; the shell answers `port` with a fresh one, which the SPA hands to the
   worker as `port`.

@@ -1,5 +1,5 @@
 import { REMOTE_PARENT_META } from './lib/remoteFrame'
-import { awaitShellPort, createRemoteLink, enterRemoteMode, SHELL_PORT_TIMEOUT_MS } from './lib/remoteMode'
+import { awaitShellPort, createRemoteLink, endRemoteSession, enterRemoteMode, SHELL_PORT_TIMEOUT_MS } from './lib/remoteMode'
 
 /**
  * Whether this page runs in remote mode, decided before `./main` loads (cloud-p1 plan D9):
@@ -40,9 +40,34 @@ export async function runBoot(win: Window, loadMain: () => Promise<unknown>, tim
     showNoShell(win.document)
     return mode
   }
-  if (mode.kind === 'remote') enterRemoteMode(createRemoteLink(win, mode.parentOrigin, mode.port))
-  await loadMain()
+  if (mode.kind === 'local') {
+    await loadMain()
+    return mode
+  }
+  enterRemoteMode(createRemoteLink(win, mode.parentOrigin, mode.port))
+  try {
+    await loadMain()
+  } catch (err) {
+    console.error('Remote boot: the app did not load', err)
+    showLoadFailed(win.document)
+  }
   return mode
+}
+
+/** The shell draws no bar, so a remote page whose app failed to load still offers the way out. */
+function showLoadFailed(doc: Document) {
+  const root = doc.getElementById('root') ?? doc.body
+  const box = doc.createElement('div')
+  box.setAttribute('role', 'alert')
+  box.style.cssText = 'font: 14px system-ui, sans-serif; padding: 24px; color: #a1a1aa;'
+  const message = doc.createElement('p')
+  message.textContent = 'The desk page did not load. Reload it, or end the remote session.'
+  const end = doc.createElement('button')
+  end.type = 'button'
+  end.textContent = 'End remote session'
+  end.addEventListener('click', endRemoteSession)
+  box.append(message, end)
+  root.replaceChildren(box)
 }
 
 function showNoShell(doc: Document) {

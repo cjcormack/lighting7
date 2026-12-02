@@ -172,6 +172,14 @@ object RemoteFrame {
     /** The version an SPA's `hello` names. */
     const val PROTOCOL: Int = 1
 
+    /**
+     * What an SPA's `hello` may list in `capabilities`, each optional within [PROTOCOL]. A shell
+     * ignores one it does not know, and an SPA that lists none is drawn as one that predates them.
+     * `session.status`: the SPA shows the session's status and ends it itself, so the shell draws no
+     * bar over it.
+     */
+    val CAPABILITIES: Set<String> = setOf("session.status")
+
     val MESSAGE_TYPES: Set<String> = setOf(
         "hello",
         "port",
@@ -180,7 +188,11 @@ object RemoteFrame {
         "message",
         "close",
         "session.end",
+        "session.status",
         "auth.unlinked",
         "port.request",
     )
+
+    /** The session's paths a `session.status` names. */
+    val PATHS: Set<String> = setOf("DIRECT", "RELAYED")
 }
