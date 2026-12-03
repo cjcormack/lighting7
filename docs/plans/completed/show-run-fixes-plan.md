@@ -1,6 +1,6 @@
 # Show run fixes: first GOs fade, the act break hands over, the rail follows, busk stacks show
 
-> **Document status: PLANNED, 2026-12-02.** Written from the design page Chris and Claude went
+> **Document status: DONE, 2026-12-03 — sessions 1–5 merged.** Planned 2026-12-02, written from the design page Chris and Claude went
 > through that day, with his answers to its four questions (all as recommended).
 > Five sessions, each one PR, each stacked on the one before while that one is unmerged, each run by
 > `/next-session` (§5). The page and the record are in
@@ -194,7 +194,7 @@ and its row marked *in review* with its branch. A session's PR is titled *Show r
 | 2 | The act break hands over | merged | `claude/hopeful-planck-q2eevu` | [#509](https://github.com/cjcormack/lighting7/pull/509) | `e1cdc0d` |
 | 3 | The Prompt Book rail follows | merged | `claude/fervent-keller-i9t74j` | [#510](https://github.com/cjcormack/lighting7/pull/510) | `38235bc` |
 | 4 | Any stack's run, anywhere | merged | `claude/sleepy-johnson-229lit` | [#511](https://github.com/cjcormack/lighting7/pull/511) | `cb2ecbc` |
-| 5 | The Running strip | in review | `claude/determined-wright-rqbcrx` | | |
+| 5 | The Running strip | merged | `claude/determined-wright-rqbcrx` | [#512](https://github.com/cjcormack/lighting7/pull/512) | `a74e31a` |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
