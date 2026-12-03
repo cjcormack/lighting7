@@ -1377,6 +1377,15 @@ deciding on headers; `flattenCueOrder` keeps every stack, so a busk cue already 
 page and in the warnings, and the picker still offers it. No scenery reads in the rail (§"Scenery in
 the cue table and the Prompt Book").
 
+**The rail follows the show** as the Show view's Table does (show-run-fixes plan D5), through the
+same `useFollowShow`: on mounting it centres the live card, and each later change of the live or
+next cue centres that card only when it is out of view, a card under the stuck bookmark heading
+counting as out. A card taller than the rail lands at its top instead (`centreInScroller`). The
+scroll waits a frame, so a card that opens as it goes live is measured open. A hand scroll holds it
+off for 10 s. The rail is every stack at once, so a GO into the next stack is a GO like any other,
+not a new view. The script's margin glyph opens its cue's card and brings it into view (smoothly, the
+least move), as a `?cue=` link does in the Show view.
+
 **Timed FX**: Layers and ad-hoc FX can have optional timing (delayMs, intervalMs, randomWindowMs) to fire after a delay or on a recurring interval. Immediate (no timing) is the default. A timed layer re-cooks the whole cue when it fires rather than appending its rows, so an in-flight crossfade weight survives.
 
 **Script hooks** (triggers) automate FX_APPLICATION script execution on cue lifecycle events:

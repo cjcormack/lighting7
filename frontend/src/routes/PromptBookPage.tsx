@@ -734,17 +734,13 @@ export function PromptBookViewerPage() {
     () => new Set(railRows.flatMap((row) => (row.type === 'cue' ? [row.cue.entryId] : []))),
     [railRows],
   )
+  const [openedCard, setOpenedCard] = useState<{ entryId: number } | null>(null)
   const openCueCard = useStableCallback((entryId: number) => {
     // A busk cue has no card in the rail (D11).
     if (!railEntryIds.has(entryId)) return
     if (!isExpanded(entryId)) toggleExpanded(entryId)
     if (isNarrow) setDrawerOpen(true)
-    // After the card has expanded (and the drawer begun to slide), so the box scrolled to is the
-    // card's. One rail is mounted at a time (the side rail or the drawer), so the id is unique.
-    requestAnimationFrame(() => {
-      const card = document.querySelector(`[data-rail-entry="${entryId}"]`)
-      if (card instanceof HTMLElement) card.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-    })
+    setOpenedCard({ entryId })
   })
 
   const { goTo, dialog: goToDialog } = useCueGoTo({ projectId: projectIdNum, stacks, activeStackId, transport })
@@ -930,6 +926,9 @@ export function PromptBookViewerPage() {
     modeOf,
     onCueModeChange,
     activeStackId,
+    liveEntryId: activeEntryId,
+    nextEntryId,
+    openedCard,
     onCueClick: handleCueClick,
     onRemoveAnchor: removeAnchor,
     onWarningClick: handleWarningClick,

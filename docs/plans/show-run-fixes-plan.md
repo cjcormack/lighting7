@@ -191,8 +191,8 @@ and its row marked *in review* with its branch. A session's PR is titled *Show r
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
 | 1 | A first GO fades | merged | `claude/youthful-shannon-5ra1h3` | [#508](https://github.com/cjcormack/lighting7/pull/508) | `3ee4ea7` |
-| 2 | The act break hands over | in review | `claude/hopeful-planck-q2eevu` | | |
-| 3 | The Prompt Book rail follows | planned | | | |
+| 2 | The act break hands over | merged | `claude/hopeful-planck-q2eevu` | [#509](https://github.com/cjcormack/lighting7/pull/509) | `e1cdc0d` |
+| 3 | The Prompt Book rail follows | in review | `claude/fervent-keller-i9t74j` | | |
 | 4 | Any stack's run, anywhere | planned | | | |
 | 5 | The Running strip | planned | | | |
 
@@ -302,6 +302,16 @@ the next; whoever merges the last fills its own.
 - **Docs:** `frontend/docs/ui-show.md`'s rail section; `frontend/docs/show-mode-engineering.md`'s
   follow section names the rail as a fourth user.
 - **Checks:** `npm run check:quick` in `frontend/`. No backend change.
+- **As built:** `useFollowShow`'s linked entry only stops a centre in the render the link arrives;
+  the scroll to it is the host's own, as `StackDetail`'s `?cue=` effect is. So `openCueCard` hands
+  the rail an `openedCard` object, new on each tap so a second tap on the same glyph scrolls again,
+  and the rail scrolls it into view as `openCueCard` did (`nearest`, smooth). A rail mounted
+  across the narrow breakpoint ignores the object it mounted with, so it centres the live card
+  rather than replaying the last tap. The sticky offset is a
+  `stickySelector` option on `rowBand`, `rowInView`, `centreInScroller` and `useFollowShow`: a
+  heading whose top is at the band's top covers it to its bottom. The rail's next entry is
+  `useCueRunStatus`'s `nextEntryId`, which reaches into the next stack at a stack's end. Cards now
+  top-align a card taller than the list too, since they share `centreInScroller`.
 
 ### Session 4 — Any stack's run, anywhere
 
