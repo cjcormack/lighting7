@@ -154,20 +154,33 @@ internal fun Route.routeApiRestProjectShow(state: State) {
                     )
                 }
 
-                // A stack the playhead leaves is let go at once, unless it is already stopped and still
-                // releasing, which is left to finish (D6).
+                // A live stack the playhead leaves is held until the GO below; a stopped one still releasing
+                // finishes, and a stopped, settled one goes now.
                 val manager = state.show.cueStackManager
-                if (result.previousCueStackId != null && !manager.isReleasing(result.previousCueStackId)) {
-                    manager.deactivateStack(result.previousCueStackId, state)
+                val previous = result.previousCueStackId
+                if (previous != null && !manager.isStackActive(previous) && !manager.isReleasing(previous)) {
+                    manager.deactivateStack(previous, state)
                 }
-
-                state.show.cueStackManager.activateAtFirstCue(state, result.cueStackId)
+                val held = manager.holdUntilPlayheadGo(previous, result.cueStackId)
+                val failure = try {
+                    manager.activateAtFirstCue(state, result.cueStackId)
+                    null
+                } catch (e: Exception) {
+                    held?.let { manager.deactivateHeld(it, state) }
+                    e
+                }
+                // The playhead moved whatever the GO did: every session reads it.
                 state.show.fixtures.showChanged(result.projectId, result.cueStackId, result.cueStackName)
-                call.respond(ShowActivateResponse(
-                    projectId = result.projectId,
-                    activeStackId = result.cueStackId,
-                    activatedStackName = result.cueStackName,
-                ))
+                when (failure) {
+                    null -> call.respond(ShowActivateResponse(
+                        projectId = result.projectId,
+                        activeStackId = result.cueStackId,
+                        activatedStackName = result.cueStackName,
+                    ))
+                    is CueStackLimitException ->
+                        call.respond(HttpStatusCode.Conflict, ErrorResponse(failure.message!!, CODE_CUE_STACK_LIMIT))
+                    else -> call.respond(HttpStatusCode.BadRequest, ErrorResponse(failure.message ?: "Failed to advance"))
+                }
             } catch (e: Exception) {
                 call.respond(HttpStatusCode.BadRequest, ErrorResponse(e.message ?: "Failed to advance"))
             }

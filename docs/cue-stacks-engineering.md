@@ -309,18 +309,25 @@ GO fade off the stack without moving its weights (`detach`), and lets its hold g
   the release running: the driver takes it out of the stack's slot (`detachRelease`), and its cues go on
   down from where they stand on its own clock, dropped at its end. A cue the GO brings back on leaves the
   release (`forgetOutgoing`) and fades up from the weight it stood at to full over its fade and curve,
-  never dipping (`CueCrossfadeDriver.start`'s `incomingFrom`; a 0 s fade snaps it to full), and an effect it shares with a released cue is taken back from where it
-  stands rather than started again beside it (`CueHolds.acquire`'s `adoptLeavingFrom`). The stack
-  keeps its rank until every release of its has ended, through a later stop too; a `deactivateStack`
-  cuts the detached releases short.
-- A stack delete, a project switch, the undo restorer and the show's advance from an active stack let
-  go at once (`deactivateStack`), cutting a release short. A go-to lets the stack it left go the same
-  way, but only at the next operator GO on the playhead's stack (`holdUntilPlayheadGo`), the
-  "already on this entry" GO and a Release at the end included. A follow on either stack does not
-  release it; an operator's GO on the held stack itself takes it out of the hold. The hold is carried
-  across a same-project reload (`ShowCarry.heldForPlayheadGo`), and the show's Stop, or anything that
-  clears the playhead (a stack delete, an undo), stops the held stacks over their release times,
-  since no playhead GO will come. The advance and go-to leave a
+  never dipping (`CueCrossfadeDriver.start`'s `incomingFrom`; a 0 s fade snaps it to full), and an
+  effect it shares with a released cue is taken back from where it stands rather than started again
+  beside it (`CueHolds.acquire`'s `adoptLeavingFrom`). Both hold for a later GO while the detached
+  release still runs, the stack live again by then. The stack keeps its rank until every release of
+  its has ended, through a later stop too; a `deactivateStack` cuts the detached releases short.
+- A stack delete, a project switch and the undo restorer let go at once (`deactivateStack`), cutting a
+  release short. The show's advance and go-to hold the live stack they left until the next operator GO
+  on the playhead's stack (`holdUntilPlayheadGo`), the "already on this entry" GO and a Release at the
+  end included. That GO lets it go after its own cue is on, over its own fade time and curve rather
+  than the held stack's release time, the release paced by the GO's fade (`startRelease`'s `pacedBy`)
+  so both ramps land in one weight update a tick. The held stack's cues go out as one side with the
+  GO's outgoing cue and whatever of the incoming cue was already up (`CueAssignmentResolver.Handover`):
+  their HTP levels compose as they stood, then crossfade as one, so a level held on both sides stays
+  steady however many cues go out; once a cut or a GO takes the last of them out, the fade composes
+  by its weights alone. A GO that snaps, or lands nothing new, lets it go at once. A
+  follow on either stack does not release it; an operator's GO on the held stack itself takes it out
+  of the hold. The hold is carried across a same-project reload (`ShowCarry.heldForPlayheadGo`), and
+  the show's Stop, or anything that clears the playhead (a stack delete, an undo), stops the held
+  stacks over their release times, since no playhead GO will come. The advance and go-to leave a
   stack that is stopped and still releasing alone (`isReleasing`), so a GO into Act 2 during Act 1's
   release lets it finish; a stack stopped with no release running is torn down by the advance as
   before, its standby with it.

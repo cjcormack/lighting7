@@ -190,8 +190,8 @@ and its row marked *in review* with its branch. A session's PR is titled *Show r
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | A first GO fades | in review | `claude/youthful-shannon-5ra1h3` | | |
-| 2 | The act break hands over | planned | | | |
+| 1 | A first GO fades | merged | `claude/youthful-shannon-5ra1h3` | [#508](https://github.com/cjcormack/lighting7/pull/508) | `3ee4ea7` |
+| 2 | The act break hands over | in review | `claude/hopeful-planck-q2eevu` | | |
 | 3 | The Prompt Book rail follows | planned | | | |
 | 4 | Any stack's run, anywhere | planned | | | |
 | 5 | The Running strip | planned | | | |
@@ -254,6 +254,38 @@ the next; whoever merges the last fills its own.
   `docs/cue-stacks-engineering.md`'s "the show's advance from an active stack let[s] go at once".
 - **Checks:** `./gradlew compileTestKotlin`, then `./gradlew test --tests` for `fx.*` and
   `routes.*`.
+- **As built:** a shared start time was not enough for P1. The GO fade and a release each tick on
+  their own coroutine, and every `updateFadeWeights` publishes at once, so between the two updates the
+  cues' weights came from different instants; when they summed past 1 the HTP compose switched to its
+  weight-scaled max and a shared 40 % dipped (measured unpaced: 102 written as 79 and still falling
+  across Q1's 3 s). So the held stack's release is paced by the GO's fade
+  (`CueCrossfadeDriver.startRelease`'s `pacedBy`): that fade's loop writes the release's weights in the
+  same update as its own, and ends it on its own last tick. If the GO fade is cancelled or detached
+  first, the release goes on alone from the clock they shared. The release otherwise stays the held
+  stack's, so its rank, `isReleasing` and a GO on it mid-release behave as a stop's. With pacing, the
+  HTP weighted sum still wrote 101 for 102 on alternate ticks: 102 × (1 − e) + 102 × e lands a hair
+  under 102 and was truncated, so `composeHtp`'s sum now tolerates 1e-6 before truncating, which also
+  steadies a level held across a GO within one stack. Pacing alone still dipped a shared level in
+  two cases, because per-cue weights cannot keep every bucket's sum at 1 when more than one cue goes
+  out: a GO on a playhead stack already live (its own outgoing cue and the held stack's both at
+  1 − e beside the incoming e) and a GO bringing back a cue its stack was releasing (the incoming cue
+  rising from where it stood, beside the held stack's 1 − e). So a paced GO fade publishes a
+  `CueAssignmentResolver.Handover` with its weights: its outgoing cue, the held stacks' cues and the
+  part of the incoming cue already up go out as one side, their HTP levels composed as they stood,
+  and that side crossfades with the incoming cue, so the sum is 1 again whichever of them a key has.
+  If a cut (the held stack deleted or undone) or a GO bringing a cue back takes the last of those
+  cues out first, the fade's next tick withdraws the Handover in the same publish as its weights, so
+  the incoming cue rises at its own weight rather than holding at the Handover's last progress.
+  Colour and the busk *Replaces* blend still compose by weights alone. A live stack's GO onto a cue
+  its detached release is taking down now fades it up from where it stands, as a stopped stack's
+  does (session 1 read the release only on a stopped stack). An advance whose GO fails still
+  broadcasts `showChanged`, and maps `CueStackLimitException` to 409 `CUE_STACK_LIMIT` as go-to
+  does. `stopStack`'s release is now
+  `CueStackManager.release`, with the time and curve as parameters. The advance still tears down a
+  stopped, settled stack it leaves (its standby with it), as the engineering doc says; and when the new
+  stack has no cue to start at, the held stack goes at once (`deactivateHeld`). The test uses
+  `MockDmxController.writesTo`, since route tests run on the mock controller rather than Art-Net.
+  The Activate Flow named for `docs/show-engineering.md` is the Advance Flow there.
 
 ### Session 3 — The Prompt Book rail follows
 
