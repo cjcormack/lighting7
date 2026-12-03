@@ -761,8 +761,8 @@ under `STANDBY` the stack being left keeps the stage until the next GO. See
 **Busk stacks come after the show's own** (lighting7 busk-stack plan D1–D4). A stack with
 `inRunningOrder` false is a busk stack, run from its own GO or a pad, never the playhead's. The tab
 strip and the stack list (`ShowOverview`) draw the running order's stacks and separators, then a
-*Busk* divider and the busk stacks, each running one with a live dot and its live entry's number,
-and the list numbers only the running order's rows, a busk stack being no step of the show
+*Busk* divider and the busk stacks, each running one with a live dot and its live entry's number
+(the list's Live badge and `Q{n}`), and the list numbers only the running order's rows, a busk stack being no step of the show
 (`lib/runningOrder.ts`'s `splitBuskStacks`); a drag in the list reorders within its side of the
 divider (`reorderWithinGroup`). The off-playhead banner offers no *Make this stack live* for one. The
 transport's boundary GO, the next-stack label and `canStart` read the **running order**
@@ -774,6 +774,14 @@ state's `releasedAtEnd`) makes it the boundary GO; `useShowTransport` exposes bo
 GO/END reads them through `RunnerDisplayState`. `CueStackForm` carries *In the running
 order*, *After the last cue* (Stay · Loop · Release, one choice) and *Release time*; turning the
 switch off sets Release unless the stack loops.
+
+**A running stack off the playhead shows its own run when drilled into** (show-run-fixes plan D7): a
+busk stack, or a show stack held live, lights its live entry, its next, the cues before the live one
+and the live row's fade, as the playhead's do, read from `useStackRun` and timed by the server's
+frames (`useCueFade`'s `'server'` source). Its next is drawn as the standby accent, but arming stays
+the playhead's: the rows get no `onSetStandby` but the page's *Next* where it reaches the stack. The
+Cards' live row says *next in 1.2 s* while an auto-advance counts, for any stack, and the Timeline's
+draws the countdown as a blue bar.
 
 **And the Stacks button has to be able to leave one.** `/show`, `/show/stacks/:id`,
 `/show/stacks/:id/table` and `/show/stacks/:id/timeline` are four sibling routes with an `element` each, so going back from a stack

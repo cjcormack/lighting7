@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render as rtlRender, screen } from '@testing-library/react'
+import { Provider } from 'react-redux'
+import { configureStore } from '@reduxjs/toolkit'
 import type { CueStack } from '@/api/cueStacksApi'
+import { runnerSlice } from '@/store/runnerSlice'
 
 /**
  * Characterisation suite written before session 2b (`desk-simplification-plan.md` §Session 2b,
@@ -32,6 +35,10 @@ vi.mock('./ShowOverview', () => ({
 
 import { ShowView } from './ShowView'
 import { CueGoToContext, type CueGoTo } from './cueGoTo'
+
+// `useStackRun` reads the runner slice for a stack off the playhead.
+const render = (ui: React.ReactElement) =>
+  rtlRender(<Provider store={configureStore({ reducer: { runner: runnerSlice.reducer } })}>{ui}</Provider>)
 
 const mkStack = (over: Partial<CueStack> = {}): CueStack => ({
   id: 10,
@@ -133,6 +140,39 @@ describe('ShowView', () => {
     // it on a stack being read would claim a cue was queued when it was not.
     draw({ drillStackId: 11, activeStackId: 10, activeEntryId: 5, standbyEntryId: 6 })
     expect(detail.props!.standbyEntryId).toBeNull()
+  })
+
+  describe('drilled into a running stack off the playhead (a busk stack)', () => {
+    const row = (entryId: number, id: number) => ({
+      entryId, id, cueType: 'STANDARD', name: `Q${id}`, cueNumber: String(id), fadeDurationMs: 500,
+    }) as unknown as CueStack['cues'][number]
+    const chase = mkStack({
+      id: 12, name: 'Chase A', inRunningOrder: false, loop: true,
+      cues: [row(1, 21), row(2, 22), row(3, 23)],
+      activeCueId: 22, activeEntryId: 2, nextCueId: 23, nextEntryId: 3,
+    })
+
+    it('lights its live and next rows, the played cues before them, and reads its fade from the server', () => {
+      draw({ stacks: [...STACKS, chase], drillStackId: 12, activeStackId: 10, activeEntryId: 5, standbyEntryId: 6 })
+      expect(detail.props!.activeEntryId).toBe(2)
+      expect(detail.props!.standbyEntryId).toBe(3)
+      expect(detail.props!.completedCueIds).toEqual([21])
+      expect(detail.props!.fadeStackId).toBe(12)
+      expect(detail.props!.fadeSource).toBe('server')
+    })
+
+    it('keeps standby the playhead’s: no arming callback', () => {
+      draw({ stacks: [...STACKS, chase], drillStackId: 12, activeStackId: 10, onSetStandby: vi.fn() })
+      expect(detail.props!.onSetStandby).toBeUndefined()
+    })
+
+    it('lights nothing once it stops', () => {
+      const stopped = { ...chase, activeCueId: null, activeEntryId: null, nextCueId: 21, nextEntryId: 1 }
+      draw({ stacks: [...STACKS, stopped], drillStackId: 12, activeStackId: 10 })
+      expect(detail.props!.activeEntryId).toBeNull()
+      expect(detail.props!.standbyEntryId).toBeNull()
+      expect(detail.props!.fadeStackId).toBeNull()
+    })
   })
 
   describe('off the playhead, with the page offering Next', () => {

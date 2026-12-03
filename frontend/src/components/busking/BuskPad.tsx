@@ -1,7 +1,6 @@
-import { useMemo, useRef, useState } from 'react'
-import { useSelector } from 'react-redux'
+import { useRef } from 'react'
 import { useDraggable, useDroppable } from '@dnd-kit/core'
-import { AudioWaveform, Eye, Hand, Layers, ListChecks, Play, Square, StepBack, Undo2, X } from 'lucide-react'
+import { AudioWaveform, Eye, Hand, Layers, ListChecks, Play, RotateCcw, Square, StepBack, Undo2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
   ContextMenu,
@@ -15,9 +14,9 @@ import { registerDragOverlay } from '@/components/dnd/dragOverlayRegistry'
 import type { BuskPad } from '@/api/buskApi'
 import type { CueRing } from '@/api/cueHoldsApi'
 import type { CueStack } from '@/api/cueStacksApi'
-import { useAnimatedProgress } from '@/hooks/useAnimatedProgress'
-import { runnerSlice, selectStackRunner } from '@/store/runnerSlice'
-import { stackPadCueLabel, stackPadView, type StackPadView } from './stackPad'
+import { useAnimatedProgress, useFadeRemainMs } from '@/hooks/useAnimatedProgress'
+import { nextInLabel, stackRunPositionLabel, useStackRun, type StackRun } from '@/hooks/useStackRun'
+import { stackPadCueLabel } from './stackPad'
 import { buskPadId, type PadAddress } from '@/lib/buskLayout'
 import { useBuskEdit } from './BuskEditProvider'
 import type { FxPresence } from './buskingTypes'
@@ -114,77 +113,72 @@ const STACK_SHELL = 'min-h-[84px] flex-col items-start gap-0.5 px-2.5 py-2 text-
 
 /**
  * A stack pad's face: its name, then the live cue and the next while it runs, *stopped* and the cue a
- * tap starts on while it is not, *no cues* for an empty one. [view] is null in the drag ghost, which
- * is hookless and draws the frozen face.
+ * tap starts on while it is not, *no cues* for an empty one. A running stack adds its position
+ * (*2 / 4*), a loop glyph, and the auto-advance countdown. [run] is null in the drag ghost, which is
+ * hookless and draws the frozen face.
  */
 function StackFace({
   face,
   name,
-  view,
-  stackId,
+  run,
 }: {
   face: PadFace
   /** The stack's live name (the list's), so a rename by any door shows; the frozen face's in the ghost. */
   name: string
-  view: StackPadView | null
-  stackId: number | null
+  run: StackRun | null
 }) {
+  const position = run != null ? stackRunPositionLabel(run.position) : null
   return (
     <>
       <span className="line-clamp-1 text-[13px] font-semibold leading-tight">{name}</span>
-      {view == null ? (
+      {run == null ? (
         <span className="text-[10px] text-muted-foreground">{face.detail}</span>
-      ) : view.empty ? (
+      ) : run.empty ? (
         <span className="text-[11px] text-muted-foreground">no cues</span>
-      ) : view.running ? (
+      ) : run.running ? (
         <>
           <span className="line-clamp-1 text-[11px]">
-            {view.live != null ? stackPadCueLabel(view.live) : '—'}
+            {run.live != null ? stackPadCueLabel(run.live) : '—'}
+            {position != null && <span className="text-muted-foreground"> · {position}</span>}
           </span>
           <span className="line-clamp-1 text-[10px] text-muted-foreground">
-            {view.next != null
-              ? `→ ${stackPadCueLabel(view.next)}`
-              : view.atEnd === 'RELEASE'
+            {run.loop && <RotateCcw aria-label="loops" className="mr-0.5 inline size-2.5 align-[-1px]" />}
+            {run.next != null
+              ? `→ ${stackPadCueLabel(run.next)}`
+              : run.atEnd === 'RELEASE'
                 ? '→ release'
                 : 'last cue'}
           </span>
+          <StackCountdown auto={run.auto} />
         </>
       ) : (
         <>
           <span className="text-[11px] text-muted-foreground">— stopped</span>
           <span className="line-clamp-1 text-[10px] text-muted-foreground">
-            {view.next != null ? `GO starts ${stackPadCueLabel(view.next)}` : ''}
+            {run.next != null ? `GO starts ${stackPadCueLabel(run.next)}` : ''}
           </span>
         </>
       )}
-      {view != null && stackId != null && (
-        <StackFadeBar stackId={stackId} running={view.running} fadeMs={view.liveFadeMs} />
-      )}
+      {run != null && run.running && <StackFadeBar fade={run.fade} />}
     </>
   )
 }
 
-type RunnerRoot = { runner: ReturnType<typeof runnerSlice.getInitialState> }
+/** *next in 1.2 s* while the server will roll the stack on; nothing otherwise. */
+function StackCountdown({ auto }: { auto: StackRun['auto'] }) {
+  const remainMs = useFadeRemainMs(auto)
+  if (remainMs == null) return null
+  return <span className="text-[10px] text-blue-400 tabular-nums">{nextInLabel(remainMs)}</span>
+}
 
 /**
- * The live cue's fade, drawn under the face, timed from the runner slice's GOs for the stack:
- * `serverTransition` moves on each, with how far into the fade the desk was. Mounted with the pad
- * and drawing only a GO heard **since** it mounted, so turning a page or leaving edit mode never
- * replays a fade that finished long ago.
+ * The live cue's fade, drawn under the face from the server's anchor (`useStackRun`): a pad mounted
+ * mid-fade, after a page turn or a reconnect, draws it from where it stands, and one mounted after it
+ * finished draws nothing.
  */
-function StackFadeBar({ stackId, running, fadeMs }: { stackId: number; running: boolean; fadeMs: number | null }) {
-  const runner = useSelector((state: RunnerRoot) => selectStackRunner(state, stackId))
-  const { serverTransition, fadeStartElapsedMs } = runner
-  const [mountedAt] = useState(serverTransition)
-  const span = useMemo(
-    () =>
-      serverTransition !== mountedAt && fadeMs != null && fadeMs > 0
-        ? { startMs: performance.now() - fadeStartElapsedMs, durationMs: fadeMs }
-        : null,
-    [serverTransition, mountedAt, fadeStartElapsedMs, fadeMs],
-  )
-  const progress = useAnimatedProgress(span)
-  if (!running || progress == null || progress >= 1) return null
+function StackFadeBar({ fade }: { fade: StackRun['fade'] }) {
+  const progress = useAnimatedProgress(fade)
+  if (progress == null || progress >= 1) return null
   return (
     <span aria-hidden className="absolute inset-x-2 bottom-1 h-0.5 overflow-hidden rounded-full bg-green-500/20">
       <span className="block h-full bg-green-500" style={{ width: `${progress * 100}%` }} />
@@ -241,7 +235,7 @@ export function BuskPadButton({
   const face = padFaceOf(pad)
   const isCue = face.kind === 'CUE'
   const isStack = face.kind === 'CUE_STACK'
-  const stackView = isStack ? stackPadView(stack) : null
+  const stackView = useStackRun(isStack ? stack : null)
   const name = isStack ? (stack?.name ?? face.name) : face.name
   const id = buskPadId(at)
   const { source, foreign } = useBuskEdit()
@@ -332,7 +326,7 @@ export function BuskPadButton({
         )}
       >
         {isStack ? (
-          <StackFace face={face} name={name} view={stackView} stackId={pad.cueStack?.id ?? null} />
+          <StackFace face={face} name={name} run={stackView} />
         ) : isCue ? (
           <CueFace face={face} />
         ) : (
@@ -488,7 +482,7 @@ function PadGhost({ face }: { face: PadFace }) {
       style={{ transform: 'rotate(-2deg)' }}
     >
       {isStack ? (
-        <StackFace face={face} name={face.name} view={null} stackId={null} />
+        <StackFace face={face} name={face.name} run={null} />
       ) : isCue ? (
         <CueFace face={face} />
       ) : (

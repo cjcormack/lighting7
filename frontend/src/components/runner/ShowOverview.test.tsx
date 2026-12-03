@@ -90,6 +90,22 @@ describe('ShowOverview', () => {
     expect(numbers).toEqual(['1', ''])
   })
 
+  it('marks a running busk stack Live with its cue, and only the playhead among the show stacks (D7)', () => {
+    const cue = { entryId: 4, id: 40, cueType: 'STANDARD', name: 'Blue sweep', cueNumber: '2' } as unknown as CueStack['cues'][number]
+    const stacks = [
+      mkStack({ id: 1, name: 'Act 1', sortOrder: 0, activeCueId: 9, activeEntryId: 9 }),
+      mkStack({ id: 2, name: 'Act 2', sortOrder: 1 }),
+      mkStack({ id: 3, name: 'Chase A', sortOrder: 2, inRunningOrder: false, cues: [cue], activeCueId: 40, activeEntryId: 4 }),
+      mkStack({ id: 4, name: 'Storm', sortOrder: 3, inRunningOrder: false, cues: [cue] }),
+    ]
+    render(<ShowOverview projectId={1} stacks={stacks} activeStackId={2} onDrillStack={vi.fn()} />)
+    const live = screen.getAllByText('Live').map((b) => b.closest('[role="button"], div.flex')?.textContent ?? '')
+    expect(live).toHaveLength(2)
+    expect(live[0]).toContain('Act 2')
+    expect(live[1]).toContain('Chase A')
+    expect(live[1]).toContain('Q2')
+  })
+
   it('draws no divider when every stack is in the running order', () => {
     render(<ShowOverview projectId={1} stacks={[mkStack({ id: 1 })]} activeStackId={null} onDrillStack={vi.fn()} />)
     expect(screen.queryByLabelText('Busk stacks')).toBeNull()

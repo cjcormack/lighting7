@@ -11,6 +11,7 @@ import { ShowOverview } from './ShowOverview'
 import type { CardsListView } from '@/components/ViewSwitcher'
 import { nextAvailableName } from '@/lib/cueUtils'
 import { useCueGoToContext } from './cueGoTo'
+import { useStackRun } from '@/hooks/useStackRun'
 
 interface ShowViewProps {
   projectId: number
@@ -27,7 +28,7 @@ interface ShowViewProps {
    * was unreachable in Show while Run had it.
    */
   standbyEntryId?: number | null
-  /** The playhead's stack id — rows read their own fade from it. See `useCueFade`. */
+  /** The playhead's stack id — its rows read their own fade from it. See `useCueFade`. */
   fadeStackId?: number | null
   /** Cues this session has already run, for the "played" tick. */
   completedCueIds?: number[]
@@ -97,6 +98,12 @@ export const ShowView = memo(function ShowView({
   const { data: allCues } = useProjectCueListQuery(projectId)
 
   const drillStack = drillStackId != null ? stacks.find((s) => s.id === drillStackId) : null
+  const onPlayhead = drillStackId != null && drillStackId === activeStackId
+  // Any other stack that is running — a busk stack, or a show stack held live — draws its own run
+  // from the server's frames (D6). Its next lights as the playhead's standby does; arming stays the
+  // playhead's, below.
+  const run = useStackRun(onPlayhead ? null : drillStack)
+  const offRun = run != null && run.running ? run : null
 
   // Off the playhead a row's standby action is *Next: Act 2 Q8*, where the page offers it.
   const goTo = useCueGoToContext()
@@ -152,16 +159,17 @@ export const ShowView = memo(function ShowView({
         stack={drillStack}
         stacks={stacks}
         projectId={projectId}
-        activeEntryId={drillStackId === activeStackId ? activeEntryId : null}
-        standbyEntryId={drillStackId === activeStackId ? standbyEntryId : null}
-        // Null unless this *is* the live stack: a stack being read has no fade of its own, and the
-        // running stack's runner says nothing about these rows.
-        fadeStackId={drillStackId === activeStackId ? fadeStackId : null}
-        completedCueIds={drillStackId === activeStackId ? completedCueIds : undefined}
+        activeEntryId={onPlayhead ? activeEntryId : offRun != null ? drillStack.activeEntryId : null}
+        standbyEntryId={onPlayhead ? standbyEntryId : offRun != null ? drillStack.nextEntryId : null}
+        // A stack being read has no fade of its own, and the playhead's runner says nothing about
+        // these rows; a running stack off the playhead is timed by the server's frames.
+        fadeStackId={onPlayhead ? fadeStackId : offRun != null ? drillStack.id : null}
+        fadeSource={onPlayhead ? 'playhead' : 'server'}
+        completedCueIds={onPlayhead ? completedCueIds : offRun?.completedCueIds}
         locationByCue={locationByCue}
         // `setStandby` arms against the *playhead's* stack, so a stack that is merely being read
         // never gets it: one click would replace the live stack's armed cue with a cue not in it.
-        onSetStandby={drillStackId === activeStackId ? onSetStandby : offPlayheadNext ? makeNext : undefined}
+        onSetStandby={onPlayhead ? onSetStandby : offPlayheadNext ? makeNext : undefined}
         locked={locked}
         unlockedWarning={unlockedWarning}
         isExpanded={isExpanded}

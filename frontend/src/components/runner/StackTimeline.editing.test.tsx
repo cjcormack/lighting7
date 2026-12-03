@@ -121,7 +121,11 @@ vi.mock('@/components/cues/editor/CueValuesView', async (original) => ({
 vi.mock('@/components/cues/editor/CueValuesGrid', () => ({ CueValuesGrid: () => <div data-values-grid /> }))
 let EDITED = false
 vi.mock('@/store/cueHolds', () => ({ useCueEdited: () => EDITED }))
-vi.mock('@/hooks/useCueFade', () => ({ useCueFade: () => ({ fadeProgress: null, fadeRemainMs: null }) }))
+vi.mock('@/hooks/useCueFade', () => ({
+  useCueFade: () => ({ fadeProgress: null, fadeRemainMs: null }),
+  useCueAutoProgress: () => null,
+  useCueAutoSpan: () => null,
+}))
 vi.mock('@/hooks/useMediaQuery', () => ({ useMediaQuery: () => false }))
 vi.mock('@/components/cues/editor/CueEditor', () => ({
   CueEditor: (props: { valuesFocus?: { key: string } | null; tabRequest?: { tab: string } | null }) => (

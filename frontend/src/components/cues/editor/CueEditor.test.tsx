@@ -67,7 +67,11 @@ vi.mock('@dnd-kit/sortable', () => ({
 }))
 vi.mock('@dnd-kit/utilities', () => ({ CSS: { Transform: { toString: () => undefined } } }))
 vi.mock('@/components/runner/CueActions', () => ({ CueActions: () => <div data-testid="cue-actions" /> }))
-vi.mock('@/hooks/useCueFade', () => ({ useCueFade: () => ({ fadeProgress: null, fadeRemainMs: null }) }))
+vi.mock('@/hooks/useCueFade', () => ({
+  useCueFade: () => ({ fadeProgress: null, fadeRemainMs: null }),
+  useCueAutoProgress: () => null,
+  useCueAutoSpan: () => null,
+}))
 
 import { CueEditor } from './CueEditor'
 import { cueEditorTabStore } from './cueEditorTab'

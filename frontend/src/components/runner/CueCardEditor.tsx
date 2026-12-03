@@ -26,7 +26,9 @@ import {
 import { AUTO_CUE_NUMBER_CLASS, cueNumberCellWidth } from '@/lib/cueNumber'
 import { TruncateStart } from '@/components/TruncateStart'
 import { CueEditor } from '@/components/cues/editor/CueEditor'
-import { useCueFade } from '@/hooks/useCueFade'
+import { useCueAutoSpan, useCueFade, type FadeSource } from '@/hooks/useCueFade'
+import { useFadeRemainMs } from '@/hooks/useAnimatedProgress'
+import { nextInLabel } from '@/hooks/useStackRun'
 import { readTypedCueNumber, useCueNumberPlacement } from '@/components/cues/CueNumberPlacement'
 
 interface CueCardEditorProps {
@@ -44,14 +46,16 @@ interface CueCardEditorProps {
   /** This session has already run the cue — the "done" tick. */
   isDone?: boolean
   /**
-   * The stack whose runner owns this row's fade — the project playhead, or null when this stack is
-   * not the one running.
+   * The stack whose runner owns this row's fade — the project playhead or another running stack, or
+   * null when this stack is not running.
    *
    * The row reads its own fade from that rather than being handed one: the fade is the only
    * frame-rate value on a cue row, and passing it down would re-render every row in the stack to
    * animate one. See `useCueFade`.
    */
   fadeStackId?: number | null
+  /** Who times that fade: the playhead's animator, or the server for any other running stack. */
+  fadeSource?: FadeSource
   /** Prompt-book reading position, e.g. "top of p. 9". */
   location?: string | null
   /** Arm this cue as the next GO. Absent where there is no transport to arm against. */
@@ -87,6 +91,7 @@ export function CueCardEditor({
   isStandby = false,
   isDone = false,
   fadeStackId = null,
+  fadeSource = 'playhead',
   location = null,
   onSetStandby,
   locked = false,
@@ -143,8 +148,9 @@ export function CueCardEditor({
   const fadeCurveLabel =
     cue.fadeDurationMs != null && cue.fadeDurationMs > 0 ? formatFadeCurve(cue.fadeCurve) : ''
 
-  const { fadeProgress, fadeRemainMs } = useCueFade(fadeStackId, cue.id, cue.fadeDurationMs, cue.entryId)
+  const { fadeProgress, fadeRemainMs } = useCueFade(fadeStackId, cue.id, cue.fadeDurationMs, cue.entryId, fadeSource)
   const isFading = fadeProgress != null
+  const autoRemainMs = useFadeRemainMs(useCueAutoSpan(fadeStackId, cue.id, fadeSource, cue.entryId))
 
   /**
    * The row body and the chevron do different things, which is what lets one row serve a show being
@@ -325,10 +331,14 @@ export function CueCardEditor({
               )}
             </span>
             )}
-            {cue.autoAdvance && (
-              <span className="text-[9px] text-blue-500 uppercase tracking-wide">
-                auto
-              </span>
+            {autoRemainMs != null && !isFading ? (
+              <span className="text-[9px] text-blue-500 tracking-wide tabular-nums">{nextInLabel(autoRemainMs)}</span>
+            ) : (
+              cue.autoAdvance && (
+                <span className="text-[9px] text-blue-500 uppercase tracking-wide">
+                  auto
+                </span>
+              )
             )}
           </div>
 
