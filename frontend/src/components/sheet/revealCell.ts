@@ -36,18 +36,44 @@ export function revealCellInScroller(scroller: HTMLElement, cell: CellRef<string
   return true
 }
 
-/** Where a row shows whole in [scroller]: below its sticky header, above a horizontal scrollbar. */
-export function rowBand(scroller: HTMLElement): { top: number; bottom: number } {
+export interface BandOptions {
+  /** Sticky headings inside the scroller; one stuck at the top covers the band beneath it. */
+  stickySelector?: string
+}
+
+/**
+ * Where a row shows whole in [scroller]: below its sticky header, and below any [stickySelector]
+ * heading stuck over its top, above a horizontal scrollbar.
+ */
+export function rowBand(scroller: HTMLElement, { stickySelector }: BandOptions = {}): { top: number; bottom: number } {
   const box = scroller.getBoundingClientRect()
   const header = scroller.querySelector('[data-grid-header]')
-  return { top: box.top + (header?.getBoundingClientRect().height ?? 0), bottom: box.top + scroller.clientHeight }
+  let top = box.top + (header?.getBoundingClientRect().height ?? 0)
+  if (stickySelector != null) {
+    for (const heading of scroller.querySelectorAll(stickySelector)) {
+      const rect = heading.getBoundingClientRect()
+      if (rect.top <= top + 1 && rect.bottom > top) top = rect.bottom
+    }
+  }
+  return { top, bottom: box.top + scroller.clientHeight }
 }
 
 /** Whether [row] shows whole in [scroller]. */
-export function rowInView(row: Element, scroller: HTMLElement): boolean {
-  const { top, bottom } = rowBand(scroller)
+export function rowInView(row: Element, scroller: HTMLElement, options?: BandOptions): boolean {
+  const { top, bottom } = rowBand(scroller, options)
   const rect = row.getBoundingClientRect()
   return rect.top >= top && rect.bottom <= bottom
+}
+
+/**
+ * Scroll [scroller] so [el] sits in the middle of its band, or at the band's top when [el] is taller
+ * than the band, so a tall card is read from its start.
+ */
+export function centreInScroller(scroller: HTMLElement, el: Element, options?: BandOptions): void {
+  const { top, bottom } = rowBand(scroller, options)
+  const rect = el.getBoundingClientRect()
+  const room = bottom - top
+  scroller.scrollTop += rect.top - top - (rect.height > room ? 0 : (room - rect.height) / 2)
 }
 
 /**

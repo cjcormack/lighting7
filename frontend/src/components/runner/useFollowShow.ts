@@ -24,6 +24,8 @@ export interface FollowShowOptions {
   getRow: (entryId: number) => Element | null
   /** Centre an entry in the scroller. */
   scrollTo: (entryId: number) => void
+  /** Sticky headings inside the scroller that hide a row passing under them. */
+  stickySelector?: string
   /** Off, the hook does nothing, and turning it on is entering the view. */
   enabled?: boolean
 }
@@ -41,6 +43,7 @@ export function useFollowShow({
   getScroller,
   getRow,
   scrollTo,
+  stickySelector,
   enabled = true,
 }: FollowShowOptions): void {
   const scroller = useStableCallback(getScroller)
@@ -115,8 +118,8 @@ export function useFollowShow({
     if (target == null) return
     const el = scroller()
     const rowEl = row(target)
-    if (el == null || rowEl == null || !rowInView(rowEl, el)) centre(target)
-  }, [enabled, stackId, activeEntryId, standbyEntryId, linkedEntryId, centre, row, scroller])
+    if (el == null || rowEl == null || !rowInView(rowEl, el, { stickySelector })) centre(target)
+  }, [enabled, stackId, activeEntryId, standbyEntryId, linkedEntryId, stickySelector, centre, row, scroller])
 }
 
 function isEditable(target: EventTarget | null): boolean {

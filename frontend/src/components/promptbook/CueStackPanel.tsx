@@ -1,4 +1,4 @@
-import { useMemo, type CSSProperties } from 'react'
+import { useCallback, useEffect, useMemo, useRef, type CSSProperties } from 'react'
 import { X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { SpeedMastersChip } from '@/components/SpeedMasters'
@@ -16,11 +16,17 @@ import type { CueRunStatus } from './AnchorOverlay'
 import { DesyncWarningsPanel } from './DesyncWarningsPanel'
 import { PromptBookCueCard } from './PromptBookCueCard'
 import { useCueGoToContext } from '@/components/runner/cueGoTo'
+import { useFollowShow } from '@/components/runner/useFollowShow'
+import { centreInScroller } from '@/components/sheet/revealCell'
 
 // Stable identity for the common case (a cue with no warnings) — a fresh `[]` literal here
 // would be a new prop value every render and defeat `PromptBookCueCard`'s memo for almost
 // every row, almost every time.
 const NO_WARNINGS: DesyncWarning[] = []
+
+/** The rail is every stack at once, so following never sees a stack change as entering a view. */
+const RAIL_STACK = 0
+const STICKY_HEADING = '[data-rail-bookmark]'
 
 /** A heading's indent and edge by kind, as the script's flags colour them. */
 const HEADING_CLASS: Record<BookmarkKind, string> = {
@@ -62,6 +68,11 @@ interface CueStackPanelProps {
    * subscription on (only a live-stack cue can be the one fading in).
    */
   activeStackId: number | null
+  /** The live and next entries, which the rail keeps in view as the Show view's Table does (D5). */
+  liveEntryId: number | null
+  nextEntryId: number | null
+  /** The card the script's margin glyph last opened, brought into view; a new object each tap. */
+  openedCard?: { entryId: number } | null
   onCueClick: (cue: FlatCue) => void
   onRemoveAnchor: (entryId: number) => void
   onWarningClick: (warning: DesyncWarning) => void
@@ -119,6 +130,9 @@ export function CueStackPanel({
   modeOf,
   onCueModeChange,
   activeStackId,
+  liveEntryId,
+  nextEntryId,
+  openedCard = null,
   onCueClick,
   onRemoveAnchor,
   onWarningClick,
@@ -138,6 +152,47 @@ export function CueStackPanel({
 }: CueStackPanelProps) {
   const hasCues = rows.some((r) => r.type === 'cue')
   const goTo = useCueGoToContext()
+
+  const listRef = useRef<HTMLDivElement>(null)
+  const cardOf = useCallback(
+    (entryId: number) => listRef.current?.querySelector(`[data-rail-entry="${entryId}"]`) ?? null,
+    [],
+  )
+  // A frame later, so a card that opens as it goes live is measured open.
+  const frame = useRef(0)
+  useEffect(() => () => cancelAnimationFrame(frame.current), [])
+  const centreCard = useCallback(
+    (entryId: number) => {
+      cancelAnimationFrame(frame.current)
+      frame.current = requestAnimationFrame(() => {
+        const list = listRef.current
+        const card = cardOf(entryId)
+        if (list != null && card != null) centreInScroller(list, card, { stickySelector: STICKY_HEADING })
+      })
+    },
+    [cardOf],
+  )
+  // A rail mounted across the narrow breakpoint gets the page's last tap; only a tap since it mounted counts.
+  const openedAtMount = useRef(openedCard)
+  const tappedCard = openedCard === openedAtMount.current ? null : openedCard
+  useFollowShow({
+    stackId: RAIL_STACK,
+    activeEntryId: liveEntryId,
+    standbyEntryId: nextEntryId,
+    linkedEntryId: tappedCard?.entryId ?? null,
+    getScroller: () => listRef.current,
+    getRow: cardOf,
+    scrollTo: centreCard,
+    stickySelector: STICKY_HEADING,
+  })
+  useEffect(() => {
+    if (tappedCard == null) return
+    const id = requestAnimationFrame(() => {
+      const card = cardOf(tappedCard.entryId)
+      if (card instanceof HTMLElement) card.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    })
+    return () => cancelAnimationFrame(id)
+  }, [tappedCard, cardOf])
 
   // One number-column width for the whole rail — it spans every stack in the show, so the
   // widest number anywhere sets it and each row's name still starts at the same x.
@@ -190,6 +245,7 @@ export function CueStackPanel({
       {showWarnings && <DesyncWarningsPanel warnings={warnings} onWarningClick={onWarningClick} />}
 
       <div
+        ref={listRef}
         className="min-h-0 flex-1 overflow-y-auto px-2 py-2"
         style={{ '--cue-num-chars': cueNumChars } as CSSProperties}
       >

@@ -32,6 +32,7 @@ import { ShowStackViewSwitcher, TIMELINE_MIN_WIDTH, effectiveStackView, type Car
 import { useContainerBand } from '@/hooks/useContainerBand'
 import { CueSheet } from './CueSheet'
 import { useFollowShow } from './useFollowShow'
+import { centreInScroller } from '@/components/sheet/revealCell'
 import { useLandCopies } from './useLandCopies'
 import { StackTimeline } from './StackTimeline'
 import { cuePaneOpenStore, useCuePaneOpen } from './CueEditorPane'
@@ -167,9 +168,7 @@ export function StackDetail({
     (entryId: number) => {
       const list = listRef.current
       const card = cardOf(entryId)
-      if (list == null || card == null) return
-      const box = card.getBoundingClientRect()
-      list.scrollTop += box.top - list.getBoundingClientRect().top - (list.clientHeight - box.height) / 2
+      if (list != null && card != null) centreInScroller(list, card)
     },
     [cardOf],
   )

@@ -483,7 +483,11 @@ refetch that follows creating a stack would bounce the operator straight back ou
 centres its live entry; each later change of the live or armed entry centres that entry only when it
 is outside the scroller. A hand scroll — a wheel, a touch move, a press on the scrollbar, a scrolling
 key in the list — holds following off for 10 s; the view's own scrolls never do. A GO during the
-pause is not caught up when it ends: the next GO or arm is followed.
+pause is not caught up when it ends: the next GO or arm is followed. The Prompt Book's rail is its
+fourth user (`promptbook/CueStackPanel.tsx`, show-run-fixes plan D5), with one constant stack id,
+since the rail lists every stack, and its bookmark headings as `stickySelector`: a row under a stuck
+heading is out of view (`rowBand`). Cards and the rail centre through `centreInScroller`
+(`sheet/revealCell.ts`), which brings a row taller than the scroller to its top.
 
 **A `?cue=` link wins over following.** On arrival the link's row is scrolled to (smoothly, on
 Cards) and selected or opened, the entry centring does nothing, and following starts from there: the
