@@ -15,7 +15,7 @@ Key behaviours:
 - `/deactivate` clears `activeStackId` and stops the playhead's stack, and any stack a go-to left on stage.
 - `advance` and `go-to` only target stacks in the running order (separators and busk stacks are skipped or refused).
 - `go-to` takes a cue and a mode (hall notes D11): `STANDBY` moves the playhead without firing, the stack it left keeping the stage until the next GO.
-- `deactivatePrevious` defaults to `true` on advance (deactivates the previous stack).
+- `deactivatePrevious` defaults to `true` on advance: the previous stack is held, then let go by the new stack's first GO (§"Advance Flow"); `false` leaves it running.
 - Activation delegates to `CueStackManager` for the actual cue stack lifecycle.
 - Repeat `/activate` on an already-active show is a no-op (no cue stack reset) — the running show is not disrupted.
 
@@ -93,17 +93,19 @@ If the show is empty (no STACK entries), activation completes without starting a
 
 ### Advance Flow
 
-1. Resolve the next or previous stack of the running order.
-2. If `deactivatePrevious` (default true), let the previous stack go via `CueStackManager` (unless it is stopped and still releasing).
-3. Set `project.activeStackId`, then start the new stack — `CueStackManager.activateAtFirstCue`, its armed standby else its first cue entry.
+1. Resolve the next or previous stack of the running order, and set `project.activeStackId`.
+2. If `deactivatePrevious` (default true), hold the previous stack while it is live (`CueStackManager.holdUntilPlayheadGo`), as a go-to does. One stopped and still releasing is left to finish; one stopped and settled is torn down (`deactivateStack`).
+3. Start the new stack — `CueStackManager.activateAtFirstCue`, its armed standby else its first cue entry. That is an operator GO on the playhead's stack, so it lets the held stack go once its cue is on: the act break is one GO, and a level both stacks hold stays where it is. If the new stack has no cue to start at, the held stack is let go at once (`deactivateHeld`) and the advance is refused.
 4. Broadcast `showChanged(projectId, activeStackId, activeStackName)`.
 
 ### Go-To Flow (`performShowGoTo`)
 
 1. Check the stack (in the running order, not a separator) and the entry (in the stack, not a marker); nothing moves on a refusal.
-2. Set `project.activeStackId`. The stack it left, while live, is held (`CueStackManager.holdUntilPlayheadGo`): it keeps the stage until an operator's GO on the playhead's stack, which lets it go (`deactivateStack`) after the incoming cue is on.
+2. Set `project.activeStackId`. The stack it left, while live, is held (`CueStackManager.holdUntilPlayheadGo`): it keeps the stage until an operator's GO on the playhead's stack, which lets it go after the incoming cue is on.
 3. `STANDBY` arms the entry, when named, and fires nothing. `FIRE` GOes on the entry, else at the armed standby or the first cue — the GO that lets the held stack go.
 4. Broadcast `showChanged(projectId, activeStackId, activeStackName)`.
+
+A held stack goes out over the GO's fade time and curve, as a cue a GO takes off within a stack does, not over its own release time: the GO hands its fade (`GoFade`) to `releaseHeldForPlayheadGo`, which releases each held stack through `CueStackManager.release` with `Departure.RELEASE`, its ramp paced by the GO's own fade so the two are written in one weight update a tick (`CueCrossfadeDriver.startRelease`'s `pacedBy`), the held stack's cues going out as one side with the GO's outgoing cue (`CueAssignmentResolver.Handover`). A GO that snaps (a 0 s or null fade, a re-fire) lets the held stacks go at once (`deactivateStack`), after its cue is on, as do the GOs below that land nothing new.
 
 Every operator GO on the playhead's stack releases what is held — the client's `/cue-stacks/{id}/activate`, a surface GO, MCP's `go_cue_stack`, `/show/advance` — because `CueStackManager.activate` checks whether the stack it fires is the playhead's; so do a GO that stays on the last cue and a Release at the end (`advanceStack`). A follow, on either stack, and a reload's re-GO release nothing, and an operator's GO on the held stack itself takes it out of the hold. A same-project reload carries the hold (`ShowCarry.heldForPlayheadGo`). Clearing the playhead — the show's Stop, deleting its stack, an undo — stops the held stacks over their release times, and `/show/deactivate` still stops them when there is no playhead.
 

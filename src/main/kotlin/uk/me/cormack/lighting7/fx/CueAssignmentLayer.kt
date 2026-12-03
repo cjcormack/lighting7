@@ -42,6 +42,11 @@ class CueAssignmentLayer internal constructor(
     // `docs/plans/completed/cue-authoring-unification-plan.md`.
     private val cueFadeWeights = HashMap<Int, Double>()
 
+    // The [CueAssignmentResolver.Handover] in flight for each pacing stack ([updateHandover]), and the
+    // same by each cue it composes, which is what the resolver reads.
+    private val handovers = HashMap<Int, CueAssignmentResolver.Handover>()
+    private val handoverByCue = HashMap<Int, CueAssignmentResolver.Handover>()
+
     // cueId → the replace group its rows fold in (busk-stack plan D7), set by [CueHolds] through
     // [setReplaceGroup] and [repriorityAssignments] and stamped onto every row the cue publishes. Kept
     // after its rows go: a cue's rows fade out still replacing, and its next hold sets it afresh.
@@ -312,6 +317,39 @@ class CueAssignmentLayer internal constructor(
         }
     }
 
+    /**
+     * [updateFadeWeights] for a GO fade on stack [key] that takes other cues out with it: [handover]
+     * says how its cues compose, in the same publish as their [updates]. Null ends stack [key]'s
+     * handover in that publish, for a fade whose other cues have all left it.
+     */
+    fun updateHandover(key: Int, updates: Map<Int, Double>, handover: CueAssignmentResolver.Handover?) {
+        publisher.locked {
+            val old = if (handover != null) handovers.put(key, handover) else handovers.remove(key)
+            if (old != null) for (cueId in old.cueIds) handoverByCue.remove(cueId, old)
+            if (handover != null) for (cueId in handover.cueIds) handoverByCue[cueId] = handover
+            var anyCompleted = false
+            for ((cueId, rawWeight) in updates) {
+                if (cueId !in cueAssignments) continue
+                val weight = rawWeight.coerceIn(0.0, 1.0)
+                if (weight >= 1.0) {
+                    if (cueFadeWeights.remove(cueId) != null) anyCompleted = true
+                } else {
+                    cueFadeWeights[cueId] = weight
+                }
+            }
+            republishAssignments(weightsOnly = !anyCompleted)
+        }
+    }
+
+    /** Stack [key]'s handover is over: its cues compose by their weights alone. */
+    fun endHandover(key: Int) {
+        publisher.locked {
+            val old = handovers.remove(key) ?: return@locked
+            for (cueId in old.cueIds) handoverByCue.remove(cueId, old)
+            republishAssignments(weightsOnly = true)
+        }
+    }
+
     /** Drop all Layer 4 contributions from [cueId]. */
     fun removeAssignments(cueId: Int) {
         publisher.locked {
@@ -352,6 +390,8 @@ class CueAssignmentLayer internal constructor(
                 rebuildStompFlatLocked()
             }
             cueReplaceGroups.clear()
+            handovers.clear()
+            handoverByCue.clear()
             if (cueAssignments.isEmpty() && cueFadeWeights.isEmpty()) return@locked
             cueAssignments.clear()
             cueFadeWeights.clear()
@@ -451,7 +491,7 @@ class CueAssignmentLayer internal constructor(
         if (cueAssignments.keys.none { MoveInDarkService.stackOfContributor(it) != null }) return@locked layerResolver.current
         val rows = ArrayList<CueAssignmentResolver.Assignment>()
         for ((cueId, list) in cueAssignments) if (MoveInDarkService.stackOfContributor(cueId) == null) rows.addAll(list)
-        layerResolver.snapshotOf(rows, CueAssignmentResolver.FadeWeights(HashMap(cueFadeWeights)))
+        layerResolver.snapshotOf(rows, CueAssignmentResolver.FadeWeights(HashMap(cueFadeWeights), HashMap(handoverByCue)))
     }
 
     /** Whether [cueId] has Layer 4 rows published. */
@@ -551,7 +591,7 @@ class CueAssignmentLayer internal constructor(
      */
     private fun republishAssignments(weightsOnly: Boolean = false, honourRowFades: Boolean = false, restage: TransmitFade? = null) {
         val before = layerResolver.current
-        val weights = CueAssignmentResolver.FadeWeights(cueFadeWeights)
+        val weights = CueAssignmentResolver.FadeWeights(cueFadeWeights, handoverByCue)
         if (cueAssignments.isEmpty()) {
             layerResolver.applyAssignments(emptyList())
         } else if (weightsOnly) {

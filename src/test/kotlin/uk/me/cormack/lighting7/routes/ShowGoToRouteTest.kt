@@ -13,6 +13,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.server.testing.testApplication
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -32,6 +33,7 @@ import uk.me.cormack.lighting7.testsupport.RouteIntegrationTest
 import uk.me.cormack.lighting7.testsupport.entryIdOf
 import uk.me.cormack.lighting7.testsupport.jsonClient
 import uk.me.cormack.lighting7.testsupport.mountTestApp
+import java.time.Duration
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -129,6 +131,27 @@ class ShowGoToRouteTest : RouteIntegrationTest() {
         assertFalse(state.show.fxEngine.cueLayer.hasAssignments(acts.a1))
         assertEquals(120, dimmer())
         assertTrue(manager.heldUntilPlayheadGo().isEmpty())
+    }
+
+    @Test
+    fun `the GO after a STANDBY takes the held stack out over the incoming cue's fade`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+        val acts = client.twoActs()
+        transaction(state.database) { DaoCue[acts.b8].fadeDuration = Duration.ofMillis(1_000) }
+        client.send("/show/go-to", """{"stackId":${acts.act2},"entryId":${state.entryIdOf(acts.b8)},"mode":"STANDBY"}""")
+
+        assertEquals(HttpStatusCode.OK, client.send("/cue-stacks/${acts.act2}/activate").status)
+        assertNull(client.activeCueOf(acts.act1), "Act 1 reads stopped at once")
+        assertTrue(manager.isReleasing(acts.act1), "and goes out over Q8's 1 s, not at once")
+        assertTrue(state.show.fxEngine.cueLayer.hasAssignments(acts.a1))
+        runBlocking {
+            val deadline = System.currentTimeMillis() + 5_000
+            while (manager.isReleasing(acts.act1) && System.currentTimeMillis() < deadline) delay(10)
+        }
+        assertFalse(manager.isReleasing(acts.act1))
+        assertFalse(state.show.fxEngine.cueLayer.hasAssignments(acts.a1))
+        assertEquals(120, dimmer())
     }
 
     @Test

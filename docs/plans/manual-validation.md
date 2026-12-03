@@ -15,6 +15,7 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 
 | Item | What it proves | Origin |
 |---|---|---|
+| [`FU-MANUAL-ACT-BREAK`](#fu-manual-act-break) | on the rig, the GO from Act 1's last cue into Act 2 leaves the house lights still, and a channel the two acts set differently crossfades over Act 2 Q1's fade | [Show run fixes](show-run-fixes-plan.md) S2, 2026-12-03 |
 | [`FU-MANUAL-FX-LATEST`](#fu-manual-fx-latest) | on the rig, one head through the page's four presses — Blue, Rainbow, Red, Rainbow brought to front — shows Blue, Rainbow, Red, Rainbow, the card saying *held back* in between | [Hall notes](completed/hall-notes-plan.md) S5, 2026-11-30 |
 | [`FU-MANUAL-INCLUDE-LIVE`](#fu-manual-include-live) | including the live cue moves nothing on stage, its FX arrive as editable cards marked *from Q…*, and Clear gives them back to the cue without a restart | [Hall notes](completed/hall-notes-plan.md) S8, 2026-12-01 |
 | [`FU-MANUAL-UVFLOOD-PROGRAM`](#fu-manual-uvflood-program) | an Equinox UV Power Flood with channel 3 at 0 stays under DMX (its master and rows answer) rather than running its auto program | [Hall notes](completed/hall-notes-plan.md) S1, 2026-11-30 |
@@ -184,6 +185,26 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 | [`FU-MANUAL-FX-TEMPLATE-PADS`](#fu-manual-fx-template-pads) | a palette that holds an FX is authored, busked and tracked exactly as a value palette is | FX templates, 2026-09-02 |
 | [`FU-MANUAL-BUSK-LAYOUT`](#fu-manual-busk-layout) | the page the operator built runs a show: banks, solo across all three kinds, and pads placed from elsewhere | Busk layout, 2026-09-05 |
 | [`FU-MANUAL-TEMPLATE-EMITTERS`](#fu-manual-template-emitters) | an explicitly-set white / amber / UV reaches the light, and a colour palette that names one refuses as a whole | Template emitters, 2026-09-09 |
+
+---
+
+## `FU-MANUAL-ACT-BREAK`
+
+**What it proves**: *the act break is one GO*: Act 1 stays on until Act 2's first cue is, then goes out
+over that cue's fade, so a level both acts hold never moves (show-run-fixes D3, D4, P1).
+
+**Why it is here**: `ShowAdvanceHandoverTest` records every controller write across `/show/advance` on
+a mock controller; this is the same on real dimmers and real house lights, watched from the house.
+
+**Test**, with a show whose Act 1 last cue and Act 2 Q1 both hold the house lights at the same level
+(40 %, say), and set some other unit to different levels:
+
+1. Run Act 1 to its last cue. Give Act 2 Q1 a 3 s fade.
+2. GO into Act 2. The house lights do not flicker or dip; the other unit crossfades over 3 s.
+3. Repeat with Act 2 Q1 at 0 s: the house lights still do not move, and the other unit snaps.
+4. Repeat from the Show view's *go-to* with *Stand by* on Act 2, then GO: the same.
+
+10 minutes.
 
 ---
 

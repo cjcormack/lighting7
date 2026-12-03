@@ -42,6 +42,7 @@ class CueStackManagerTest : RouteIntegrationTest() {
     private fun seed(
         releaseMs: Long = 600,
         c2FadeMs: Long? = null,
+        c1FadeMs: Long? = null,
         releaseAtEnd: Boolean = false,
         followMs: Long? = null,
     ): Rig {
@@ -73,7 +74,7 @@ class CueStackManagerTest : RouteIntegrationTest() {
                     autoAdvanceDelay = Duration.ofMillis(followMs)
                 }
             }.id.value
-            val c1 = cue("C1", "hex-1", null)
+            val c1 = cue("C1", "hex-1", c1FadeMs)
             val c2 = cue("C2", "hex-2", c2FadeMs)
             Rig(stack.id.value, c1.id.value, c2.id.value, entry(c1, 1.0), entry(c2, 2.0))
         }
@@ -358,6 +359,35 @@ class CueStackManagerTest : RouteIntegrationTest() {
         pause(500)
         assertTrue(onStage(rig.c2), "the release's end does not drop it")
         assertEquals(1.0, weight(rig.c2))
+    }
+
+    @Test
+    fun `a GO on a live stack onto the cue its detached release is taking down fades it up from where it stands`() = testApplication {
+        mountTestApp(state)
+        val rig = seed(releaseMs = 2_000, c1FadeMs = 400, c2FadeMs = 100)
+        manager.activateEntry(state, rig.stack, rig.s1)
+        pause(500)
+        manager.stopStack(state, rig.stack)
+        pause(200)
+        manager.activateEntry(state, rig.stack, rig.s2)
+        pause(300)
+        assertTrue(manager.isStackActive(rig.stack), "live on C2, C1's release detached")
+        val stood = weight(rig.c1)
+        assertTrue(stood in 0.3..0.95, "C1 part way down, at $stood")
+
+        manager.activateEntry(state, rig.stack, rig.s1)
+
+        var last = weight(rig.c1)
+        val started = System.currentTimeMillis()
+        while (System.currentTimeMillis() - started < 350) {
+            val now = weight(rig.c1)
+            assertTrue(now >= stood - 0.05, "never below where it stood ($stood): $now")
+            last = now
+            pause(20)
+        }
+        assertTrue(last > stood, "and rising, at $last")
+        pause(200)
+        assertEquals(1.0, weight(rig.c1), "full at the fade's end")
     }
 
     @Test
