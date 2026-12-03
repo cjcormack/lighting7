@@ -55,7 +55,11 @@ let DESK_SELECTION: { type: 'fixture' | 'group'; key: string }[] = []
 vi.mock('@/store/selection', () => ({ useDeskSelection: () => DESK_SELECTION }))
 vi.mock('@/store/cueHolds', () => ({ useCueEdited: () => false }))
 let FADE: number | null = null
-vi.mock('@/hooks/useCueFade', () => ({ useCueFade: () => ({ fadeProgress: FADE, fadeRemainMs: null }) }))
+vi.mock('@/hooks/useCueFade', () => ({
+  useCueFade: () => ({ fadeProgress: FADE, fadeRemainMs: null }),
+  useCueAutoProgress: () => null,
+  useCueAutoSpan: () => null,
+}))
 vi.mock('@/hooks/useMediaQuery', () => ({ useMediaQuery: () => false }))
 vi.mock('@/components/cues/editor/CueEditor', () => ({
   CueEditor: (props: { cueId: number; tabRequest?: { tab: string; section?: string } | null }) => (

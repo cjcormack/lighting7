@@ -826,7 +826,11 @@ browser".
     the stack as the stack list holds it (the list `cueRunStateChanged` patches, read once by the view
     and handed down as `PadBehaviour.stackOf`), so it needs no subscription of its own: the stack's
     name, the live cue and the next, solid green while running, *GO starts Q1 …* while stopped,
-    *no cues* when empty, and a fade bar timed from the runner slice's last GO for the stack. Its menu
+    *no cues* when empty. Running, it adds the live cue's position (*Q2 Chorus · 2 / 4*), a loop glyph
+    on a looping stack, *next in 1.2 s* while the server's auto-advance counts, and a fade bar; all
+    four come from `hooks/useStackRun.ts` (show-run-fixes plan D6), which anchors the fade on the
+    frame's `fadeElapsedMs`, so a pad mounted mid-fade (a page turn, a reconnect) draws it from where
+    it stands and one mounted after it ended draws none. Its menu
     is GO, Back (the stack's advance BACKWARD), Release (its stop, over its release time) and View;
     no *Pick up*, because the hand never carries a stack — `HeldKind` is every pad kind but
     `CUE_STACK`, and `canHandLand` takes one nowhere. The library's *Stacks* filter lists busk stacks

@@ -20,7 +20,11 @@ vi.mock('@/components/cues/CueDetailContent', () => ({
 vi.mock('@/components/cues/StackMovingChip', () => ({
   StackMovingChip: ({ stackId }: { stackId: number }) => <span data-testid="moving-chip" data-stack={stackId} />,
 }))
-vi.mock('@/hooks/useCueFade', () => ({ useCueFade: () => ({ fadeProgress: null, fadeRemainMs: null }) }))
+vi.mock('@/hooks/useCueFade', () => ({
+  useCueFade: () => ({ fadeProgress: null, fadeRemainMs: null }),
+  useCueAutoProgress: () => null,
+  useCueAutoSpan: () => null,
+}))
 vi.mock('../../SpeedMasters', () => ({ SpeedMastersChip: () => null }))
 vi.mock('../StackPickerSheet', () => ({ StackPickerSheet: () => null }))
 vi.mock('../MobileCueListSheet', () => ({ MobileCueListSheet: () => null }))

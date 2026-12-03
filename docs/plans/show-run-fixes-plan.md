@@ -192,8 +192,8 @@ and its row marked *in review* with its branch. A session's PR is titled *Show r
 |---|---|---|---|---|---|
 | 1 | A first GO fades | merged | `claude/youthful-shannon-5ra1h3` | [#508](https://github.com/cjcormack/lighting7/pull/508) | `3ee4ea7` |
 | 2 | The act break hands over | merged | `claude/hopeful-planck-q2eevu` | [#509](https://github.com/cjcormack/lighting7/pull/509) | `e1cdc0d` |
-| 3 | The Prompt Book rail follows | in review | `claude/fervent-keller-i9t74j` | | |
-| 4 | Any stack's run, anywhere | planned | | | |
+| 3 | The Prompt Book rail follows | merged | `claude/fervent-keller-i9t74j` | [#510](https://github.com/cjcormack/lighting7/pull/510) | `38235bc` |
+| 4 | Any stack's run, anywhere | in review | `claude/sleepy-johnson-229lit` | | |
 | 5 | The Running strip | planned | | | |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
@@ -330,6 +330,31 @@ the next; whoever merges the last fills its own.
 - **Docs:** `frontend/docs/show-mode-engineering.md` (the per-stack run source, and that the fade
   hooks are no longer playhead-only); `frontend/docs/ui-busk.md`'s stack pad.
 - **Checks:** `npm run check:quick` in `frontend/`. No backend change (P3).
+- **As built:** no new wire. The fade descriptor lives in the runner slice beside the playhead's:
+  `applyServerRunState` writes `serverFade` and `serverAuto` once per frame that is a GO or carries
+  `fadeElapsedMs`, anchored on the frame's arrival (stamped in the action's `prepare`) less its
+  elapsed time; a settled frame keeps them while the live place
+  holds, and drops the countdown when the server cancels it. So a remount after the fade ended, mid
+  auto-advance, draws no countdown: the frames carry no time for it. `useStackRun` takes the stack
+  object rather than its id, since every host holds it and the list query wants a project. Rows tell
+  the two timings apart by a `source` on `useCueFade`/`useCueAutoProgress` (`'playhead' | 'server'`),
+  threaded as `fadeSource` through `StackDetail` to the Cards and the Timeline: the slice cannot tell
+  a busk stack's stale `activeCueId` (no animator ever clears it) from the playhead's mid-GO cursor.
+  The drill applies to any running stack off the playhead, a held show stack too, and its next is
+  passed as `standbyEntryId`, which draws the accent; *standby stays the playhead's* holds for arming
+  (no `onSetStandby`). The Table draws no fade or countdown for the playhead either, so it gets the
+  live, next and played rows only; the Cards' live row says *next in 1.2 s* and the Timeline's draws a
+  blue countdown bar, for the playhead as well. `ShowOverview` reads `stackPadView` directly for the
+  busk row's `Q{n}`; it needs no timing. The stack pad's doc is `ui-shell.md`'s, not `ui-busk.md`'s.
+  The countdown runs from the GO, not the fade's end as §3's table says: the backend schedules the
+  follow when it starts the crossfade (`CueStackManager.go`'s `scheduleAutoAdvance`), so a follow
+  shorter than its fade fires mid-fade. A snapped GO still carries the cue's `fadeDurationMs`, so the
+  fade is drawn only when `fadeElapsedMs` is non-null; the countdown then anchors on the frame's
+  arrival. `serverAuto` names its cue and entry, so a row of a cue twice in a stack counts down only
+  on its own place, and a frame moving the live entry drops it after a snap too. A drilled stack's
+  played ticks leave out a cue that is also live or still to come, since rows tick by cue id. The
+  playhead's `useRunnerAnimation` still starts its countdown at the fade's end; moving it means
+  reworking when its cursor is marked done, so it stays as it was.
 
 ### Session 5 — The Running strip
 

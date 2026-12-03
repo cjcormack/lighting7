@@ -424,22 +424,52 @@ describe('a stack pad', () => {
     expect(screen.queryByText('Song 3')).toBeNull()
   })
 
-  it('draws a fade only for a GO heard since it mounted, never replaying an old one', () => {
-    const frame = (transition: boolean, activeCueId: number, activeEntryId: number) =>
+  describe('its run, from the server’s frames', () => {
+    let now = 100_000
+    afterEach(() => vi.restoreAllMocks())
+    const frame = (o: { transition: boolean; activeCueId: number; activeEntryId: number; fadeElapsedMs: number | null; autoAdvance?: boolean }) =>
       applyServerRunState({
-        projectId: 1, stackId: 9, activeCueId, activeEntryId, nextCueId: null, nextEntryId: null,
-        standbyEntryId: null, nextIsArmed: false, transition, fadeDurationMs: 4000, fadeElapsedMs: 0,
-        autoAdvance: false, autoAdvanceDelayMs: null,
+        projectId: 1, stackId: 9, activeCueId: o.activeCueId, activeEntryId: o.activeEntryId, nextCueId: null, nextEntryId: null,
+        standbyEntryId: null, nextIsArmed: false, transition: o.transition, fadeDurationMs: 4000, fadeElapsedMs: o.fadeElapsedMs,
+        autoAdvance: o.autoAdvance ?? false, autoAdvanceDelayMs: o.autoAdvance ? 2000 : null,
       })
-    // A GO long before the pad mounted: the slice has moved on from it.
-    act(() => void store.dispatch(frame(true, 12, 2)))
     const slow = (overrides: Partial<CueStack>) =>
       stack({ ...overrides, cues: [row(1, 11, '1', 'Bow'), { ...row(2, 12, '2', 'Chorus'), fadeDurationMs: 4000 } as CueStack['cues'][number]] })
-    const { container } = draw(stackPad, { stack: slow({ activeCueId: 12, activeEntryId: 2 }) })
-    expect(container.querySelector('.bg-green-500\\/20')).toBeNull()
+    const bar = (container: HTMLElement) => container.querySelector<HTMLElement>('.bg-green-500\\/20 > span')
 
-    act(() => void store.dispatch(frame(true, 11, 1)))
-    expect(container.querySelector('.bg-green-500\\/20')).toBeTruthy()
+    it('draws a fade it did not hear start, from where it stands, after a remount mid-fade', () => {
+      vi.spyOn(performance, 'now').mockImplementation(() => now)
+      // A frame heard 1 s into a 4 s fade, before the pad mounted.
+      act(() => void store.dispatch(frame({ transition: false, activeCueId: 12, activeEntryId: 2, fadeElapsedMs: 1000 })))
+      now += 1000
+      const { container } = draw(stackPad, { stack: slow({ activeCueId: 12, activeEntryId: 2 }) })
+      expect(bar(container)?.style.width).toBe('50%')
+      cleanup()
+
+      // A page turn and back: the remount draws the same fade on.
+      now += 1000
+      const again = draw(stackPad, { stack: slow({ activeCueId: 12, activeEntryId: 2 }) })
+      expect(bar(again.container)?.style.width).toBe('75%')
+    })
+
+    it('draws nothing for a fade that finished before it mounted', () => {
+      vi.spyOn(performance, 'now').mockImplementation(() => now)
+      act(() => void store.dispatch(frame({ transition: true, activeCueId: 11, activeEntryId: 1, fadeElapsedMs: 0 })))
+      now += 5000
+      const { container } = draw(stackPad, { stack: slow({ activeCueId: 11, activeEntryId: 1 }) })
+      expect(bar(container)).toBeNull()
+    })
+
+    it('shows its position, a loop glyph and the auto-advance countdown', () => {
+      vi.spyOn(performance, 'now').mockImplementation(() => now)
+      act(() => void store.dispatch(frame({ transition: true, activeCueId: 12, activeEntryId: 2, fadeElapsedMs: 0, autoAdvance: true })))
+      // 0.8 s into the 2 s countdown, which runs from the GO.
+      now += 800
+      draw(stackPad, { stack: slow({ loop: true, activeCueId: 12, activeEntryId: 2, nextCueId: 11, nextEntryId: 1 }) })
+      expect(screen.getByText('· 2 / 2')).toBeTruthy()
+      expect(screen.getByLabelText('loops')).toBeTruthy()
+      expect(screen.getByText('next in 1.2 s')).toBeTruthy()
+    })
   })
 
   it('is GO on a tap, and ⌥ changes nothing', () => {

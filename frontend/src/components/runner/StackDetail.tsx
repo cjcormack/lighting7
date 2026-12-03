@@ -38,6 +38,7 @@ import { StackTimeline } from './StackTimeline'
 import { cuePaneOpenStore, useCuePaneOpen } from './CueEditorPane'
 import { OwnerEditor } from '@/components/stage/OwnerEditor'
 import { StackMovingChip } from '@/components/cues/StackMovingChip'
+import type { FadeSource } from '@/hooks/useCueFade'
 
 const TIMELINE_WIDTH_FLOORS = [TIMELINE_MIN_WIDTH, 0] as const
 /** `useContainerBand`'s band before the first measurement: no band of the floors. */
@@ -58,6 +59,8 @@ interface StackDetailProps {
    * must not travel down through a memoized subtree.
    */
   fadeStackId?: number | null
+  /** Who times the rows' fade: the playhead's animator, or the server for any other running stack. */
+  fadeSource?: FadeSource
   /** Cues this session has already run, for the "played" tick. */
   completedCueIds?: number[]
   /** Prompt-book reading position per cue, e.g. "top of p. 9". */
@@ -117,6 +120,7 @@ export function StackDetail({
   activeEntryId,
   standbyEntryId,
   fadeStackId,
+  fadeSource,
   completedCueIds,
   locationByCue,
   onSetStandby,
@@ -358,6 +362,7 @@ export function StackDetail({
           activeEntryId={activeEntryId}
           standbyEntryId={standbyEntryId}
           fadeStackId={fadeStackId}
+          fadeSource={fadeSource}
           onSetStandby={onSetStandby}
           locked={locked}
           openedEntryId={openedEntryId}
@@ -425,6 +430,7 @@ export function StackDetail({
                   isStandby={cue.entryId === standbyEntryId}
                   isDone={completedSet.has(cue.id)}
                   fadeStackId={fadeStackId}
+                  fadeSource={fadeSource}
                   location={locationByCue?.get(cue.id) ?? null}
                   onSetStandby={onSetStandby ? () => onSetStandby(cue.id, cue.entryId) : undefined}
                   locked={locked}

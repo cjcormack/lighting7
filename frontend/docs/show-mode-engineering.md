@@ -118,6 +118,20 @@ in place, looking effective. Each row reads its own via `useCueFade`, whose sele
 for every row that is not fading — and a `null` that stays `null` is reference-equal, so those rows
 never re-render.
 
+**The fade hooks are not playhead-only.** `useCueFade` and `useCueAutoProgress` take a `source`:
+`'playhead'` reads the descriptors `useRunnerAnimation` writes (its optimistic GO is drawn before
+the server answers); `'server'` is for any other running stack, which no local animator drives, and
+reads the runner slice's `serverFade` and `serverAuto`. `applyServerRunState` writes those once per
+anchored frame — a GO, or one carrying `fadeElapsedMs` — at the frame's arrival less its elapsed
+time (the arrival is stamped in the action's `prepare`, so the reducer stays pure), with the
+countdown starting at the GO, as the backend's follow timer does (a snapped GO draws no fade: only
+`fadeElapsedMs` says one runs). A settled frame keeps the anchor while the live place is
+unchanged and drops it when the place moved, since a snapshot of a cue that went before we connected
+has no time to draw from. **`useStackRun(stack)`** is the per-stack source on top (show-run-fixes
+plan D6): the stack pad's `stackPadView`, the two spans, the live entry's position, the cues before
+it, and the stack's loop, release-at-end and *Over the show*. The stack pad and `ShowView`'s drill
+into a stack off the playhead read it; the playhead keeps `useRunnerAnimation`.
+
 ### Expansion
 
 At most two cards are open: the one the operator addressed via `?cue=`, and the one on stage, which
@@ -253,7 +267,8 @@ API Layer          Type definitions + WebSocket subscription factories
 | `src/hooks/useAutoRelock.ts` | The idle re-lock: 2-minute fallback, 10-second visible countdown, "stay unlocked", and GO re-locks at once. |
 | `src/hooks/useTransportKeys.ts` | Space/Backspace/L, with the union of the guards the two hand-rolled handlers used to have between them. |
 | `src/hooks/useCueExpansion.ts` | One addressed card (`?cue=`) plus the live one, derived. |
-| `src/hooks/useCueFade.ts` | A single row's fade, read from the runner so animating one row does not re-render the stack. |
+| `src/hooks/useCueFade.ts` | A single row's fade, read from the runner so animating one row does not re-render the stack — the playhead's animator or, for any other stack, the server's anchor. |
+| `src/hooks/useStackRun.ts` | One stack's run for any stack: live, next, position, the server-anchored fade and auto-advance spans, loop and release settings. |
 | `src/components/cues/CueRowParts.tsx` | The collapsed row's shared pieces — target chip, state pip — and `useExpandedCue`, the skip-while-collapsed cue fetch. Show and Run each had their own copies and they had drifted. |
 | `src/lib/cueUtils.ts` | `buildCueInput()` -- converts a Cue to CueInput for mutations |
 

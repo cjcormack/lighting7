@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { reorderWithinGroup, splitBuskStacks } from '@/lib/runningOrder'
+import { stackPadView } from '@/components/busking/stackPad'
 import { MarkerRow } from '@/components/runner/MarkerRow'
 import {
   DropdownMenu,
@@ -68,6 +69,8 @@ interface SortableStackEntryProps {
   /** The row's number in the show's list; null for a busk stack, which is no step of the show. */
   index: number | null
   isActive: boolean
+  /** A running busk stack's live cue number, drawn `Q{n}` beside its Live badge. */
+  liveCueNumber?: string | null
   onDrill: (stackId: number) => void
   onEdit: (stack: CueStack) => void
   onRename: (stack: CueStack, name: string) => void
@@ -81,6 +84,7 @@ function SortableStackEntry({
   projectId,
   index,
   isActive,
+  liveCueNumber = null,
   onDrill,
   onEdit,
   onRename,
@@ -157,6 +161,9 @@ function SortableStackEntry({
           <span className="size-1.5 rounded-full bg-green-400 animate-pulse" />
           Live
         </Badge>
+      )}
+      {isActive && liveCueNumber != null && liveCueNumber !== '' && (
+        <span className="font-mono text-xs text-green-400 shrink-0">Q{liveCueNumber}</span>
       )}
       <span className="hidden @[560px]:block text-xs text-muted-foreground shrink-0">
         {cueCount} cues &middot; {stack.loop ? 'Loop' : 'Sequential'}
@@ -515,7 +522,9 @@ export function ShowOverview({
                     stack={stack}
                     projectId={projectId}
                     index={idx < show.length ? idx : null}
-                    isActive={activeStackId !== null && stack.id === activeStackId}
+                    // A busk stack is never the playhead: it is Live while it runs (D7).
+                    isActive={idx < show.length ? activeStackId !== null && stack.id === activeStackId : stack.activeCueId != null}
+                    liveCueNumber={idx < show.length ? null : stackPadView(stack)?.live?.number}
                     onDrill={onDrillStack}
                     onEdit={handleEditStack}
                     onRename={handleRenameStack}

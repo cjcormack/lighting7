@@ -65,6 +65,8 @@ vi.mock('@/components/cues/CueRowParts', async (importOriginal) => {
 })
 vi.mock('@/hooks/useCueFade', () => ({
   useCueFade: () => ({ fadeProgress: null, fadeRemainMs: null }),
+  useCueAutoProgress: () => null,
+  useCueAutoSpan: () => null,
 }))
 /** What the card hands its editor — the editor itself is `CueEditor.test.tsx`'s. */
 const editorProps: { last?: Record<string, unknown> } = {}

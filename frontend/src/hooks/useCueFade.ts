@@ -1,8 +1,9 @@
 import { useSelector } from 'react-redux'
-import { runnerSlice, selectStackRunner } from '../store/runnerSlice'
+import { runnerSlice, selectStackRunner, type ServerAutoAnim, type ServerFadeAnim } from '../store/runnerSlice'
 import { useAnimatedProgress } from './useAnimatedProgress'
 
 type RunnerRoot = { runner: ReturnType<typeof runnerSlice.getInitialState> }
+type StackRunnerState = ReturnType<typeof selectStackRunner>
 
 /**
  * A single cue row's fade state, read straight from the runner rather than passed down.
@@ -18,8 +19,12 @@ type RunnerRoot = { runner: ReturnType<typeof runnerSlice.getInitialState> }
  * that is not fading and those rows never re-render. The row that is fading animates itself from
  * the descriptor via `useAnimatedProgress` — the frame-rate work stays inside this one component.
  *
- * `stackId` is null for a stack that is not the playhead: a stack being merely read has no fade,
- * and the runner state of the stack that *is* running says nothing about its rows.
+ * `stackId` is null for a stack whose rows draw no fade (one stopped, or merely being read).
+ *
+ * `source` says who times the fade. `'playhead'` reads the descriptor `useRunnerAnimation` writes,
+ * whose optimistic GO is drawn before the server answers. `'server'` is for any other running stack,
+ * which no local animator drives: it reads the slice's `serverFade`, anchored on the frame's
+ * `fadeElapsedMs` (see `useStackRun`).
  */
 export function useCueFade(
   stackId: number | null | undefined,
@@ -27,16 +32,20 @@ export function useCueFade(
   fadeDurationMs: number | null,
   /** The row's entry: of a cue twice in one stack, only the place being faded into draws it. */
   entryId?: number,
+  source: FadeSource = 'playhead',
 ) {
   // `activeCueId` is the optimistic cursor: set the instant GO is pressed, cleared when the fade
-  // completes. That is exactly the window a fade should be drawn in.
+  // completes. That is exactly the window a fade should be drawn in. A server-timed fade is live
+  // for as long as its descriptor matches the row.
   const isLive = useSelector((state: RunnerRoot) => {
     if (stackId == null) return false
-    return isFadingRow(selectStackRunner(state, stackId), cueId, entryId)
+    const runner = selectStackRunner(state, stackId)
+    return source === 'server' ? serverFadeOf(runner, cueId, entryId) != null : isFadingRow(runner, cueId, entryId)
   })
   const fade = useSelector((state: RunnerRoot) => {
     if (stackId == null) return null
     const runner = selectStackRunner(state, stackId)
+    if (source === 'server') return serverFadeOf(runner, cueId, entryId)
     if (!isFadingRow(runner, cueId, entryId)) return null
     return runner.fade?.cueId === cueId ? runner.fade : null
   })
@@ -54,6 +63,21 @@ export function useCueFade(
   return { fadeProgress, fadeRemainMs }
 }
 
+/** Who times a row's fade: this session's animator (the playhead) or the server's frames (any other stack). */
+export type FadeSource = 'playhead' | 'server'
+
+function serverFadeOf(runner: StackRunnerState, cueId: number, entryId: number | undefined): ServerFadeAnim | null {
+  const f = runner.serverFade
+  if (f == null || f.cueId !== cueId || runner.serverActiveCueId !== cueId) return null
+  return entryId == null || f.entryId == null || f.entryId === entryId ? f : null
+}
+
+function serverAutoOf(runner: StackRunnerState, cueId: number, entryId: number | undefined): ServerAutoAnim | null {
+  const a = runner.serverAuto
+  if (a == null || a.cueId !== cueId || runner.serverActiveCueId !== cueId) return null
+  return entryId == null || a.entryId == null || a.entryId === entryId ? a : null
+}
+
 function isFadingRow(
   runner: { activeCueId: number | null; activeEntryId: number | null },
   cueId: number,
@@ -68,15 +92,30 @@ function isFadingRow(
  * sibling of `useCueFade` above, for the same reason: a row that reads its own descriptor doesn't
  * force whatever memo sits above it to reconcile at frame rate for a countdown only one row draws.
  *
- * `auto` carries no `cueId` of its own (only one cue per stack can be counting down), so the
- * gate is `runner.activeCueId === cueId` rather than a per-descriptor id check.
+ * The playhead's `auto` carries no `cueId` of its own (only one cue per stack can be counting down),
+ * so its gate is `runner.activeCueId === cueId`; a server-timed countdown names its place, and only
+ * that row (of a cue twice in one stack, that entry) draws it.
  */
-export function useCueAutoProgress(stackId: number | null | undefined, cueId: number) {
-  const auto = useSelector((state: RunnerRoot) => {
+export function useCueAutoProgress(
+  stackId: number | null | undefined,
+  cueId: number,
+  source: FadeSource = 'playhead',
+  entryId?: number,
+) {
+  return useAnimatedProgress(useCueAutoSpan(stackId, cueId, source, entryId))
+}
+
+/** The row's auto-advance span itself, for a host that draws its time left (`useFadeRemainMs`). */
+export function useCueAutoSpan(
+  stackId: number | null | undefined,
+  cueId: number,
+  source: FadeSource = 'playhead',
+  entryId?: number,
+) {
+  return useSelector((state: RunnerRoot) => {
     if (stackId == null) return null
     const runner = selectStackRunner(state, stackId)
+    if (source === 'server') return serverAutoOf(runner, cueId, entryId)
     return runner.activeCueId === cueId ? runner.auto : null
   })
-
-  return useAnimatedProgress(auto)
 }

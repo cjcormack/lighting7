@@ -120,7 +120,11 @@ vi.mock('../components/runner/ShowLockControl', () => ({ ShowLockControl: () => 
 // The card's read surface, the hand's strip and the fade — store-touching, and not what is pressed.
 vi.mock('@/components/cues/editor/CueEditor', () => ({ CueEditor: () => <div data-testid="detail" /> }))
 vi.mock('@/components/stage/OwnerEditor', () => ({ OwnerEditor: () => null }))
-vi.mock('@/hooks/useCueFade', () => ({ useCueFade: () => ({ fadeProgress: null, fadeRemainMs: null }) }))
+vi.mock('@/hooks/useCueFade', () => ({
+  useCueFade: () => ({ fadeProgress: null, fadeRemainMs: null }),
+  useCueAutoProgress: () => null,
+  useCueAutoSpan: () => null,
+}))
 
 import { store } from '../store'
 import { lockRequested, unlockRequested } from '../store/editLockSlice'

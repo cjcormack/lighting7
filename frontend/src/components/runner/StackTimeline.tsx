@@ -35,7 +35,7 @@ import { usePaletteListQuery } from '@/store/palettes'
 import { paletteRowsSwatch } from '@/lib/paletteIntent'
 import { useStageElementListQuery } from '@/store/stageElements'
 import { useDeskSelection } from '@/store/selection'
-import { useCueFade } from '@/hooks/useCueFade'
+import { useCueAutoProgress, useCueFade, type FadeSource } from '@/hooks/useCueFade'
 import { formatFadeDuration } from '@/lib/cueUtils'
 import { formatMs } from '@/lib/formatMs'
 import { clockWords, shortSceneryWords } from '@/lib/scenery'
@@ -226,8 +226,10 @@ export interface StackTimelineProps {
   projectId: number
   activeEntryId: number | null
   standbyEntryId?: number | null
-  /** The playhead's stack, or null when this one is not running: the live row reads its fade from it. */
+  /** The running stack, or null when this one is not running: the live row reads its fade from it. */
   fadeStackId?: number | null
+  /** Who times that fade: the playhead's animator, or the server for any other stack. */
+  fadeSource?: FadeSource
   onSetStandby?: (cueId: number, entryId: number) => void
   locked?: boolean
   openedEntryId?: number | null
@@ -266,6 +268,7 @@ export function StackTimeline({
   activeEntryId,
   standbyEntryId,
   fadeStackId,
+  fadeSource,
   onSetStandby,
   locked = false,
   openedEntryId,
@@ -1571,6 +1574,7 @@ export function StackTimeline({
                 active={row.entry.entryId === activeEntryId}
                 standby={row.entry.entryId === standbyEntryId && row.entry.entryId !== activeEntryId}
                 fadeStackId={fadeStackId}
+                fadeSource={fadeSource}
                 places={placesByCue?.get(cueOf(row).id)}
                 onArm={onSetStandby ? () => onSetStandby(cueOf(row).id, row.entry.entryId) : undefined}
               />
@@ -1742,6 +1746,7 @@ function TimelineCueLead({
   active,
   standby,
   fadeStackId,
+  fadeSource,
   places,
   onArm,
 }: {
@@ -1751,11 +1756,14 @@ function TimelineCueLead({
   active: boolean
   standby: boolean
   fadeStackId?: number | null
+  fadeSource?: FadeSource
   places?: readonly CuePlace[]
   /** Arm this cue as the next GO — the pip's press. */
   onArm?: () => void
 }) {
-  const { fadeProgress } = useCueFade(fadeStackId, cue.id, cue.fadeDurationMs, cue.entryId)
+  const { fadeProgress } = useCueFade(fadeStackId, cue.id, cue.fadeDurationMs, cue.entryId, fadeSource)
+  const autoProgress = useCueAutoProgress(fadeStackId, cue.id, fadeSource, cue.entryId)
+  const counting = autoProgress != null && autoProgress < 1
   const armLabel = useCueArmLabel(stackId)
   return (
     <span className="flex min-w-0 flex-1 items-center gap-2" data-cue-row={cue.id} data-entry-row={cue.entryId}>
@@ -1784,6 +1792,14 @@ function TimelineCueLead({
           data-testid="timeline-fade"
           className="pointer-events-none absolute bottom-0 left-0 h-0.5 bg-green-500"
           style={{ width: `${Math.round(fadeProgress * 100)}%` }}
+        />
+      )}
+      {fadeProgress == null && counting && (
+        <i
+          aria-hidden
+          data-testid="timeline-auto"
+          className="pointer-events-none absolute bottom-0 left-0 h-0.5 bg-blue-500"
+          style={{ width: `${Math.round(autoProgress * 100)}%` }}
         />
       )}
     </span>

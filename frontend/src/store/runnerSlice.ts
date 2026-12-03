@@ -18,6 +18,19 @@ interface FadeAnim extends RunnerAnimSpan {
   cueId: number
 }
 
+/** A fade as the server timed it: anchored on the frame's arrival less its `fadeElapsedMs`. */
+export interface ServerFadeAnim extends FadeAnim {
+  /** Of a cue twice in one stack, the place being faded into. */
+  entryId: number | null
+}
+
+/** The auto-advance countdown as the server timed it, from the GO that started it. */
+export interface ServerAutoAnim extends RunnerAnimSpan {
+  /** The live place the countdown belongs to. */
+  cueId: number
+  entryId: number | null
+}
+
 interface StackRunnerState {
   activeCueId: number | null
   /**
@@ -73,6 +86,15 @@ interface StackRunnerState {
    */
   serverAutoAdvance: boolean | null
   serverAutoAdvanceDelayMs: number | null
+  /**
+   * The live cue's fade from the server's frames alone, for a stack no local animator drives (any
+   * stack but the playhead). Written once per anchored frame, so a pad or row mounted mid-fade, or a
+   * client that reconnects mid-fade, draws it from where it stands. Null when the cue snaps, the
+   * stack is stopped, or the frames never said when the cue went.
+   */
+  serverFade: ServerFadeAnim | null
+  /** The auto-advance countdown on the same anchor, starting at the GO: the follow runs alongside the fade. */
+  serverAuto: ServerAutoAnim | null
 }
 
 export interface RunnerState {
@@ -99,6 +121,8 @@ function getOrCreate(state: RunnerState, stackId: number): StackRunnerState {
       serverAutoAdvance: null,
       serverAutoAdvanceDelayMs: null,
       releasedAtEnd: false,
+      serverFade: null,
+      serverAuto: null,
     }
   }
   return state.stacks[stackId]
@@ -289,8 +313,10 @@ export const runnerSlice = createSlice({
         serverTransition: 0,
         serverAutoAdvance: null,
         serverAutoAdvanceDelayMs: null,
-        // The server's fact, which a local reset knows nothing to change.
+        // The server's facts, which a local reset knows nothing to change.
         releasedAtEnd: state.stacks[stackId]?.releasedAtEnd ?? false,
+        serverFade: state.stacks[stackId]?.serverFade ?? null,
+        serverAuto: state.stacks[stackId]?.serverAuto ?? null,
       }
       // `serverNextCueId` when the caller has it (the backend owns "next"); the local walk is the
       // fallback for a caller that doesn't, e.g. a stack loaded without run state.
@@ -346,57 +372,100 @@ export const runnerSlice = createSlice({
      * happened) or a non-null `fadeElapsedMs` (we joined mid-fade). A settled snapshot moves the
      * state without replaying a fade that finished long ago.
      */
-    applyServerRunState(state, action: PayloadAction<CueRunStateEvent>) {
-      const { stackId, activeCueId, nextCueId, transition, fadeElapsedMs } = action.payload
-      const s = getOrCreate(state, stackId)
+    applyServerRunState: {
+      reducer(state, action: PayloadAction<CueRunStateEvent, string, { receivedAtMs: number }>) {
+        const { stackId, activeCueId, nextCueId, transition, fadeElapsedMs } = action.payload
+        const s = getOrCreate(state, stackId)
+        applyServerAnchor(s, action.payload, action.meta.receivedAtMs)
 
-      const previous = s.serverActiveCueId
-      s.serverActiveCueId = activeCueId
-      s.serverAutoAdvance = action.payload.autoAdvance
-      s.serverAutoAdvanceDelayMs = action.payload.autoAdvanceDelayMs
-      s.releasedAtEnd = action.payload.releasedAtEnd ?? false
-      s.standbyCueId = nextCueId
-      s.standbyEntryId = action.payload.nextEntryId ?? null
-      if (nextCueId != null) {
-        s.completedCueIds = s.completedCueIds.filter((id) => id !== nextCueId)
-      }
-      // Independent of the local animation: a following session never had `activeCueId` set,
-      // so without this the outgoing cue would never get its "done" tick.
-      if (previous != null && previous !== activeCueId && !s.completedCueIds.includes(previous)) {
-        s.completedCueIds.push(previous)
-      }
+        const previous = s.serverActiveCueId
+        s.serverActiveCueId = activeCueId
+        s.serverAutoAdvance = action.payload.autoAdvance
+        s.serverAutoAdvanceDelayMs = action.payload.autoAdvanceDelayMs
+        s.releasedAtEnd = action.payload.releasedAtEnd ?? false
+        s.standbyCueId = nextCueId
+        s.standbyEntryId = action.payload.nextEntryId ?? null
+        if (nextCueId != null) {
+          s.completedCueIds = s.completedCueIds.filter((id) => id !== nextCueId)
+        }
+        // Independent of the local animation: a following session never had `activeCueId` set,
+        // so without this the outgoing cue would never get its "done" tick.
+        if (previous != null && previous !== activeCueId && !s.completedCueIds.includes(previous)) {
+          s.completedCueIds.push(previous)
+        }
 
-      if (activeCueId == null) {
-        // Stack stopped.
-        s.activeCueId = null
-        s.activeEntryId = null
-        s.fade = null
-        s.auto = null
-        return
-      }
-
-      if (!transition && fadeElapsedMs == null) {
-        // Nothing to animate — a settled snapshot (the cue fired before we connected) or a
-        // standby-only change. Stand the animation down only if the live cue actually moved,
-        // or an arming frame would kill a fade this session is legitimately drawing.
-        if (previous !== activeCueId) {
+        if (activeCueId == null) {
+          // Stack stopped.
           s.activeCueId = null
           s.activeEntryId = null
           s.fade = null
           s.auto = null
+          return
         }
-        return
-      }
 
-      s.activeCueId = activeCueId
-      s.activeEntryId = action.payload.activeEntryId ?? null
-      s.fadeStartElapsedMs = fadeElapsedMs ?? 0
-      s.fade = null
-      s.auto = null
-      s.serverTransition += 1
+        if (!transition && fadeElapsedMs == null) {
+          // Nothing to animate — a settled snapshot (the cue fired before we connected) or a
+          // standby-only change. Stand the animation down only if the live cue actually moved,
+          // or an arming frame would kill a fade this session is legitimately drawing.
+          if (previous !== activeCueId) {
+            s.activeCueId = null
+            s.activeEntryId = null
+            s.fade = null
+            s.auto = null
+          }
+          return
+        }
+
+        s.activeCueId = activeCueId
+        s.activeEntryId = action.payload.activeEntryId ?? null
+        s.fadeStartElapsedMs = fadeElapsedMs ?? 0
+        s.fade = null
+        s.auto = null
+        s.serverTransition += 1
+      },
+      // The arrival time is taken here, outside the reducer, so the reducer stays pure.
+      prepare(event: CueRunStateEvent) {
+        return { payload: event, meta: { receivedAtMs: performance.now() } }
+      },
     },
   },
 })
+
+/**
+ * Re-anchor `serverFade` and `serverAuto` from a frame. A frame that is a GO, or carries how far into
+ * the fade the desk was, says when the live cue went; any other frame keeps the anchor while the
+ * live place is unchanged, and drops it when the place moved (a snapshot of a cue that went before we
+ * connected has no time to draw from).
+ */
+function applyServerAnchor(s: StackRunnerState, e: CueRunStateEvent, receivedAtMs: number) {
+  const entryId = e.activeEntryId ?? null
+  if (e.activeCueId == null) {
+    s.serverFade = null
+    s.serverAuto = null
+    return
+  }
+  const delay = e.autoAdvance && e.autoAdvanceDelayMs != null && e.autoAdvanceDelayMs > 0 ? e.autoAdvanceDelayMs : null
+  if (e.transition || e.fadeElapsedMs != null) {
+    // A snapped GO still carries the cue's configured fade time; only `fadeElapsedMs` says a fade runs.
+    const dur = e.fadeDurationMs != null && e.fadeDurationMs > 0 ? e.fadeDurationMs : 0
+    const fading = e.fadeElapsedMs != null && dur > 0
+    const goAtMs = fading ? receivedAtMs - Math.min(e.fadeElapsedMs ?? 0, dur) : receivedAtMs
+    s.serverFade = fading ? { cueId: e.activeCueId, entryId, startMs: goAtMs, durationMs: dur } : null
+    s.serverAuto = delay != null ? { cueId: e.activeCueId, entryId, startMs: goAtMs, durationMs: delay } : null
+    return
+  }
+  const movedFrom = (anchorEntryId: number | null | undefined) =>
+    anchorEntryId != null && entryId != null && anchorEntryId !== entryId
+  const placeMoved =
+    s.serverActiveCueId !== e.activeCueId || movedFrom(s.serverFade?.entryId) || movedFrom(s.serverAuto?.entryId)
+  if (placeMoved) {
+    s.serverFade = null
+    s.serverAuto = null
+  } else if (delay == null) {
+    // The timer was cancelled on a cue still live (a Live session, the surface's Pause).
+    s.serverAuto = null
+  }
+}
 
 export const {
   go,
@@ -429,6 +498,8 @@ const EMPTY_STACK_RUNNER: StackRunnerState = {
   serverAutoAdvance: null,
   serverAutoAdvanceDelayMs: null,
   releasedAtEnd: false,
+  serverFade: null,
+  serverAuto: null,
 }
 
 export function selectStackRunner(state: { runner: RunnerState }, stackId: number): StackRunnerState {
