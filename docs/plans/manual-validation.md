@@ -15,7 +15,7 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 
 | Item | What it proves | Origin |
 |---|---|---|
-| [`FU-MANUAL-ACT-BREAK`](#fu-manual-act-break) | on the rig, the GO from Act 1's last cue into Act 2 leaves the house lights still, and a channel the two acts set differently crossfades over Act 2 Q1's fade | [Show run fixes](show-run-fixes-plan.md) S2, 2026-12-03 |
+| [`FU-MANUAL-ACT-BREAK`](#fu-manual-act-break) | on the rig, the GO from Act 1's last cue into Act 2 leaves the house lights still, and a channel the two acts set differently crossfades over Act 2 Q1's fade | [Show run fixes](completed/show-run-fixes-plan.md) S2, 2026-12-03 |
 | [`FU-MANUAL-FX-LATEST`](#fu-manual-fx-latest) | on the rig, one head through the page's four presses — Blue, Rainbow, Red, Rainbow brought to front — shows Blue, Rainbow, Red, Rainbow, the card saying *held back* in between | [Hall notes](completed/hall-notes-plan.md) S5, 2026-11-30 |
 | [`FU-MANUAL-INCLUDE-LIVE`](#fu-manual-include-live) | including the live cue moves nothing on stage, its FX arrive as editable cards marked *from Q…*, and Clear gives them back to the cue without a restart | [Hall notes](completed/hall-notes-plan.md) S8, 2026-12-01 |
 | [`FU-MANUAL-UVFLOOD-PROGRAM`](#fu-manual-uvflood-program) | an Equinox UV Power Flood with channel 3 at 0 stays under DMX (its master and rows answer) rather than running its auto program | [Hall notes](completed/hall-notes-plan.md) S1, 2026-11-30 |

@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { useSelector } from 'react-redux'
 import { isCueRow, type CueStack, type StackOverShow } from '@/api/cueStacksApi'
-import { stackPadView, type StackPadView } from '@/components/busking/stackPad'
+import { liveCueIndex, stackPadView, type StackPadView } from '@/components/busking/stackPad'
 import { selectStackRunner, type RunnerState, type ServerAutoAnim, type ServerFadeAnim } from '@/store/runnerSlice'
 
 /**
@@ -44,8 +44,7 @@ export function useStackRun(stack: CueStack | null | undefined): StackRun | null
     const view = stackPadView(stack ?? undefined)
     if (stack == null || view == null) return null
     const rows = stack.cues.filter(isCueRow)
-    const byEntry = stack.activeEntryId != null ? rows.findIndex((r) => r.entryId === stack.activeEntryId) : -1
-    const liveIdx = !view.running ? -1 : byEntry >= 0 ? byEntry : rows.findIndex((r) => r.id === stack.activeCueId)
+    const liveIdx = liveCueIndex(stack)
     const live = liveIdx >= 0 ? rows[liveIdx] : null
     const matchesLive = (f: { cueId: number; entryId: number | null }) =>
       live != null && f.cueId === live.id && (f.entryId == null || f.entryId === live.entryId)

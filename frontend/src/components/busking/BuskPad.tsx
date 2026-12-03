@@ -16,7 +16,7 @@ import type { CueRing } from '@/api/cueHoldsApi'
 import type { CueStack } from '@/api/cueStacksApi'
 import { useAnimatedProgress, useFadeRemainMs } from '@/hooks/useAnimatedProgress'
 import { nextInLabel, stackRunPositionLabel, useStackRun, type StackRun } from '@/hooks/useStackRun'
-import { stackPadCueLabel } from './stackPad'
+import { heldByLabel, stackPadCueLabel, type StackHolding } from './stackPad'
 import { buskPadId, type PadAddress } from '@/lib/buskLayout'
 import { useBuskEdit } from './BuskEditProvider'
 import type { FxPresence } from './buskingTypes'
@@ -214,6 +214,9 @@ export interface BuskPadButtonProps {
   onStackBack?: () => void
   /** A stack pad's menu: stop the stack over its release time (busk-stack plan D6). */
   onStackRelease?: () => void
+  /** The stack holding a cue pad's cue, named under it while only a stack holds it. */
+  heldBy?: StackHolding | null
+  onRevealStack?: (stackId: number) => void
 }
 
 export function BuskPadButton({
@@ -231,6 +234,8 @@ export function BuskPadButton({
   stack,
   onStackBack,
   onStackRelease,
+  heldBy = null,
+  onRevealStack,
 }: BuskPadButtonProps) {
   const face = padFaceOf(pad)
   const isCue = face.kind === 'CUE'
@@ -238,6 +243,7 @@ export function BuskPadButton({
   const stackView = useStackRun(isStack ? stack : null)
   const name = isStack ? (stack?.name ?? face.name) : face.name
   const id = buskPadId(at)
+  const heldLine = isCue && cueRing === 'stack' && !editing && heldBy != null ? heldBy : null
   const { source, foreign } = useBuskEdit()
   const draggingBank = source?.type === 'busk-bank'
 
@@ -320,6 +326,8 @@ export function BuskPadButton({
           editing
             ? 'cursor-grab'
             : cn('active:scale-95', isCue || isStack ? 'hover:bg-accent' : 'hover:brightness-110'),
+          // Room for the held-by line on every cue pad, so a chase moving on reflows no row.
+          isCue && 'pb-6',
           // The source stays in place and ghosted while it is lifted; the dashed slot elsewhere in
           // the bank is where it would land.
           isDragging && 'opacity-40',
@@ -341,6 +349,17 @@ export function BuskPadButton({
           />
         )}
       </button>
+      {heldLine != null && (
+        // A sibling of the pad, not inside it: a tap here reads the stack, where the pad's takes the
+        // cue loose.
+        <button
+          type="button"
+          onClick={() => onRevealStack?.(heldLine.stack.id)}
+          className="absolute inset-x-1 bottom-1 line-clamp-1 rounded px-1.5 text-left text-[9px] text-green-500 hover:bg-accent"
+        >
+          {heldByLabel(heldLine)}
+        </button>
+      )}
       {editing && (
         <button
           type="button"

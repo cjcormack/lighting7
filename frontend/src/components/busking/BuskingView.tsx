@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { useDispatch, useSelector } from 'react-redux'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
@@ -63,6 +63,8 @@ import type { ShowTabSource } from './ShowTab'
 import { BuskFocusControl } from './BuskFocusControl'
 import { BuskEditProvider } from './BuskEditProvider'
 import { BuskPageBody } from './BuskPage'
+import { RunningStrip, revealRunningCard } from './RunningStrip'
+import { stackHoldingCue } from './stackPad'
 import { BuskPageStrip, EditLayoutToggle, PAD_EDIT_WORD_CLASS, PAD_FOCUS_WORD_CLASS } from './BuskPageStrip'
 import { BuskFirstOpen } from './BuskFirstOpen'
 import { LibraryPalette } from './LibraryPalette'
@@ -196,6 +198,7 @@ export function BuskingView({ projectId, show }: { projectId: number; show: Show
   const stacksById = useMemo(() => new Map((cueStacks ?? []).map((s) => [s.id, s])), [cueStacks])
   const [advanceStack] = useAdvanceCueStackMutation()
   const [deactivateStack] = useDeactivateCueStackMutation()
+  const runningRef = useRef<HTMLDivElement>(null)
   const { editing } = useSelector(selectBuskEdit)
 
   const [createPage, { isLoading: creating }] = useCreateBuskPageMutation()
@@ -443,6 +446,9 @@ export function BuskingView({ projectId, show }: { projectId: number; show: Show
         if (pad.cueStack == null) return
         void deactivateStack({ projectId, stackId: pad.cueStack.id }).unwrap().catch(ignoreReportedError)
       },
+      stackHolding: (pad) =>
+        pad.kind === 'CUE' && pad.cue != null && cueStacks != null ? stackHoldingCue(cueStacks, pad.cue.id) : null,
+      onRevealStack: (stackId) => void revealRunningCard(runningRef.current, stackId),
       onApplyValues: (pad) => {
         if (pad.kind === 'PALETTE' && pad.palette != null) {
           void pressValues({ kind: 'palette', palette: pad.palette }, 'asValues')
@@ -490,6 +496,7 @@ export function BuskingView({ projectId, show }: { projectId: number; show: Show
       presenceOf,
       cueRings,
       stacksById,
+      cueStacks,
       advanceStack,
       deactivateStack,
       pressPad,
@@ -747,6 +754,12 @@ export function BuskingView({ projectId, show }: { projectId: number; show: Show
           )}
 
           {shape !== 'rig' && pageStrip(false)}
+
+          {shape !== 'rig' && !editing && (
+            <div ref={runningRef}>
+              <RunningStrip projectId={projectId} className="border-b px-3 py-2" />
+            </div>
+          )}
 
           {shape !== 'rig' && (
             <BuskEditProvider editing={editing} projectId={projectId} page={activePage}>

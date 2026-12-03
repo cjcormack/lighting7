@@ -238,6 +238,8 @@ export function BuskBankCluster({
         stack={behaviour.stackOf?.(pad)}
         onStackBack={behaviour.onStackBack && (() => behaviour.onStackBack?.(pad))}
         onStackRelease={behaviour.onStackRelease && (() => behaviour.onStackRelease?.(pad))}
+        heldBy={behaviour.stackHolding?.(pad) ?? null}
+        onRevealStack={behaviour.onRevealStack}
         onRemove={() => commit((page) => removePad(page, { ...at, pad: index }))}
       />,
     )

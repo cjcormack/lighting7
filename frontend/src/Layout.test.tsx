@@ -36,10 +36,22 @@ vi.mock('./components/SpeedMasterOverviewPanel', () => ({ SpeedMasterOverviewPan
 vi.mock('./components/CueSlotOverviewPanel', () => ({ CueSlotOverviewPanel: () => <div data-testid="panel-slots" /> }))
 vi.mock('./components/groups/FixtureDetailModal', () => ({ FixtureDetailModal: () => null }))
 vi.mock('./components/overviewPanels', () => {
-  const panel = (id: string) => ({ id, label: id, noun: id, icon: () => null, storageKey: id, isVisible: false, toggle: () => {} })
-  const panels = ['stage', 'fixtures', 'speedMasters', 'grandMaster', 'cueSlots'].map(panel)
+  // Open where the test stored `true` under the panel's id.
+  const panel = (id: string) => ({
+    id,
+    label: id,
+    noun: id,
+    icon: () => null,
+    storageKey: id,
+    isVisible: window.localStorage.getItem(id) === 'true',
+    toggle: () => {},
+  })
+  const ids = ['stage', 'fixtures', 'speedMasters', 'grandMaster', 'running', 'cueSlots']
   return {
-    useOverviewPanels: () => ({ panels, byId: Object.fromEntries(panels.map((p) => [p.id, p])) }),
+    useOverviewPanels: () => {
+      const panels = ids.map(panel)
+      return { panels, byId: Object.fromEntries(panels.map((p) => [p.id, p])) }
+    },
     OverviewToggle: () => null,
   }
 })
@@ -58,6 +70,9 @@ vi.mock('./components/screens/ReturnToFullscreenBanner', () => ({ ReturnToFullsc
 vi.mock('./components/hand/HandChip', () => ({ HandChip: () => <div data-testid="hand-chip" /> }))
 vi.mock('./components/effects/ArmedChip', () => ({ ArmedChip: () => null }))
 vi.mock('./components/GrandMasterOverviewPanel', () => ({ GrandMasterOverviewPanel: () => <div data-testid="panel-grand-master" /> }))
+vi.mock('./components/RunningOverviewPanel', () => ({
+  RunningOverviewPanel: (p: { isVisible: boolean }) => <div data-testid="panel-running" data-visible={String(p.isVisible)} />,
+}))
 vi.mock('./components/effects/EffectsAnnouncer', () => ({ EffectsAnnouncer: () => null }))
 vi.mock('./components/screens/ScreensSheet', () => ({ ScreensSheet: () => null }))
 vi.mock('./components/stageRender/StageRenderHost', () => ({ StageRenderHost: () => null }))
@@ -125,6 +140,7 @@ describe('the app around a live view', () => {
       expect(screen.getByTestId('panel-grand-master')).toBeInTheDocument()
       expect(screen.getByTestId('panel-stage')).toBeInTheDocument()
       expect(screen.getByTestId('panel-slots')).toBeInTheDocument()
+      expect(screen.getByTestId('panel-running')).toBeInTheDocument()
       // Open, as everywhere else: there is one sidebar state, not a live-view rail (D4).
       expect(content(container).style.marginLeft).toBe('240px')
       unmount()
@@ -138,7 +154,7 @@ describe('the app around a live view', () => {
       expect(await screen.findByTestId('page')).toBeInTheDocument()
       expect(sidebar(container)).toBeNull()
       expect(appHeader(container)).toBeNull()
-      for (const id of ['panel-stage', 'panel-fixtures', 'panel-speed', 'panel-slots']) {
+      for (const id of ['panel-stage', 'panel-fixtures', 'panel-speed', 'panel-running', 'panel-slots']) {
         expect(screen.queryByTestId(id)).toBeNull()
       }
       expect(content(container).style.marginLeft).toBe('0px')
@@ -149,10 +165,21 @@ describe('the app around a live view', () => {
     }
   })
 
-  it('withholds the five panel toggles from the palette while immersive', async () => {
+  it('keeps the Running panel shut on the busk view, which draws the strip itself', async () => {
+    window.localStorage.setItem('running', 'true')
+    const busk = draw('/projects/1/busk')
+    await screen.findByTestId('page')
+    expect(screen.getByTestId('panel-running')).toHaveAttribute('data-visible', 'false')
+    busk.unmount()
+    draw('/projects/1/show')
+    await screen.findByTestId('page')
+    expect(screen.getByTestId('panel-running')).toHaveAttribute('data-visible', 'true')
+  })
+
+  it('withholds the six panel toggles from the palette while immersive', async () => {
     const { unmount } = draw('/projects/1/busk')
     await screen.findByTestId('page')
-    expect(screen.getByTestId('palette-toggles')).toHaveTextContent(/^stage\|fixtures\|speedMasters\|grandMaster\|cueSlots$/)
+    expect(screen.getByTestId('palette-toggles')).toHaveTextContent(/^stage\|fixtures\|speedMasters\|grandMaster\|running\|cueSlots$/)
     act(() => setImmersive(true))
     // A row reading "On" for a panel that is not mounted would be a control reporting a state
     // it is not in.

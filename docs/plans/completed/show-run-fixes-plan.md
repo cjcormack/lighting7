@@ -1,6 +1,6 @@
 # Show run fixes: first GOs fade, the act break hands over, the rail follows, busk stacks show
 
-> **Document status: PLANNED, 2026-12-02.** Written from the design page Chris and Claude went
+> **Document status: DONE, 2026-12-03 — sessions 1–5 merged.** Planned 2026-12-02, written from the design page Chris and Claude went
 > through that day, with his answers to its four questions (all as recommended).
 > Five sessions, each one PR, each stacked on the one before while that one is unmerged, each run by
 > `/next-session` (§5). The page and the record are in
@@ -193,8 +193,8 @@ and its row marked *in review* with its branch. A session's PR is titled *Show r
 | 1 | A first GO fades | merged | `claude/youthful-shannon-5ra1h3` | [#508](https://github.com/cjcormack/lighting7/pull/508) | `3ee4ea7` |
 | 2 | The act break hands over | merged | `claude/hopeful-planck-q2eevu` | [#509](https://github.com/cjcormack/lighting7/pull/509) | `e1cdc0d` |
 | 3 | The Prompt Book rail follows | merged | `claude/fervent-keller-i9t74j` | [#510](https://github.com/cjcormack/lighting7/pull/510) | `38235bc` |
-| 4 | Any stack's run, anywhere | in review | `claude/sleepy-johnson-229lit` | | |
-| 5 | The Running strip | planned | | | |
+| 4 | Any stack's run, anywhere | merged | `claude/sleepy-johnson-229lit` | [#511](https://github.com/cjcormack/lighting7/pull/511) | `cb2ecbc` |
+| 5 | The Running strip | merged | `claude/determined-wright-rqbcrx` | [#512](https://github.com/cjcormack/lighting7/pull/512) | `a74e31a` |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
@@ -370,6 +370,25 @@ the next; whoever merges the last fills its own.
 - **Docs:** `frontend/docs/ui-busk.md` (the strip and the cue pad's line); the overview panel list
   where `frontend/docs/ui-shell.md` keeps it.
 - **Checks:** `npm run check:quick` in `frontend/`. No backend change (P3).
+- **As built:** no new wire. A stack pad's GO is a pad press, which needs a pad, and a stack on the
+  strip may have none (one started from a MIDI cue slot), so a card's GO makes
+  `CueStackManager.go`'s branch client-side, as `useShowTransport`'s does: `activate` if the list has
+  the stack stopped, else advance forward. With no stack-GO route, a GO sent in the moment between
+  the backend releasing a stack and its frame arriving is still refused. Back and Release are the pad
+  menu's requests; the playhead card's *Show view* goes to `useShowViewPath`, the stack and cue the
+  Show view last had, as the view switcher's Show pill does. A show stack still on off the
+  playhead (an advance with `deactivatePrevious = false`) gets a card with transport, between the busk
+  stacks and the playhead; adds / replaces shows on busk stacks only, being their setting. The strip
+  is one horizontally scrolling row of 230 px cards rather than the page's wrapping grid, so it costs
+  the pads one card's height whatever runs. The overview panel says *Nothing running* when opened
+  empty, is kept shut on the busk route (which draws the strip itself, so it is drawn once), and the
+  busk strip is not drawn in Rig focus or while editing. The cue pad's line reads
+  *in Chase A · 2 / 4*, the stack's place, not the page's *Q2 / 4*: the pad already shows its cue
+  number, and a cue number need not match its place; the holder is the running stack whose live cue
+  it is, a busk stack before a show stack as the strip ranks them (`stackHoldingCue`), and the place
+  by the same `liveCueIndex` `useStackRun` now uses. Every cue pad reserves the line's room, so a
+  chase moving on changes no pad's height and reflows no bank row. Its doc is `ui-busk.md` §The busk layout; the overview panels are listed in
+  `ui-shell.md`, which named five, as did `lib/immersive.ts`.
 
 ## 6. Migration
 

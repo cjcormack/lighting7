@@ -11,6 +11,7 @@ import { MD_BREAKPOINT, useMediaQuery } from "@/hooks/useMediaQuery"
 import { useSidebarOpen } from "@/hooks/useSidebarOpen"
 import { useImmersive } from "@/lib/immersive"
 import { isLiveViewPath } from "@/lib/liveViews"
+import { pathHasSegment } from "@/lib/navMatch"
 import { MobileDrawerContext } from "./components/mobileDrawerContext"
 
 import { ConnectionStatus } from "./connection"
@@ -39,6 +40,7 @@ import { ReturnToFullscreenBanner } from "./components/screens/ReturnToFullscree
 import { HandChip } from "./components/hand/HandChip"
 import { ArmedChip } from "./components/effects/ArmedChip"
 import { GrandMasterOverviewPanel } from "./components/GrandMasterOverviewPanel"
+import { RunningOverviewPanel } from "./components/RunningOverviewPanel"
 import { EffectsAnnouncer } from "./components/effects/EffectsAnnouncer"
 import { OscAddressAnnouncer } from "./components/osc/OscAddressAnnouncer"
 import { RemoteSessionApprovals } from "./components/cloud/RemoteSessionApprovals"
@@ -94,7 +96,7 @@ export default function Layout() {
   const isDesktop = useMediaQuery(MD_BREAKPOINT)
 
   // **Immersive** (busk-chrome plan D7; `Immersive.dc.html`): one boolean, the window's fact
-  // *and* a live view. While it holds, the desktop sidebar, the app header, the five overview
+  // *and* a live view. While it holds, the desktop sidebar, the app header, the six overview
   // panels and the sidebar's margin are not drawn — hidden, not collapsed, and the panels'
   // visibility is untouched so they come back on exit. On every other route the app is drawn
   // whatever the fact says: the fixtures list is navigated *from* the sidebar, and a window that
@@ -277,11 +279,11 @@ export default function Layout() {
           </header>
           )}
 
-          {/* The five overview panels, stacked in `DESCRIPTORS`' order so the toolbar reads left
+          {/* The six overview panels, stacked in `DESCRIPTORS`' order so the toolbar reads left
               to right as these read top to bottom. Each is always rendered — but only its animated
               wrapper is: every one of them puts its live body behind `CollapsiblePanel`, which
               unmounts it once the collapse has finished. Adding a panel here means doing the same,
-              or the rig pays for it on every route the operator is on. None of the five is drawn
+              or the rig pays for it on every route the operator is on. None of the six is drawn
               while immersive (D7): their toggles — on the header above and in the palette's View
               group — are withheld with them, and their stored visibility is left alone so they
               return on exit. */}
@@ -302,6 +304,11 @@ export default function Layout() {
 
               {/* The grand master, summoned rather than resident (venue-visit plan S5). */}
               <GrandMasterOverviewPanel isVisible={byId.grandMaster.isVisible} />
+
+              {/* Not on the busk view, which draws the same strip above its pads. */}
+              <RunningOverviewPanel
+                isVisible={byId.running.isVisible && !pathHasSegment(location.pathname, '/busk')}
+              />
             </>
           )}
 
@@ -379,7 +386,7 @@ export default function Layout() {
           onParkChannelAtValue={() => setChannelDialogMode("park")}
           onSetChannelValue={() => setChannelDialogMode("set")}
           toggles={[
-            // The same five panels the toolbar renders, from the same array — the palette used to
+            // The same six panels the toolbar renders, from the same array — the palette used to
             // declare its own copy, which is how the Stage entry drifted onto a second icon. None
             // of them while immersive: the panels are not mounted then, and a row reading "On"
             // for a panel that is not on screen, whose press draws nothing, is a control

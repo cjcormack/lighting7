@@ -61,10 +61,10 @@ describe('overview panel registry', () => {
 
     // The toolbar's tooltips are the trigger's accessible description rather than its name, so the
     // toggle is identified the way the palette row is not: by count and by the palette agreeing.
-    expect(screen.getByTestId('toolbar').children).toHaveLength(5)
+    expect(screen.getByTestId('toolbar').children).toHaveLength(6)
     expect(
       screen.getAllByRole('listitem').map((li) => li.textContent),
-    ).toEqual(['Positions', 'Fixture Overview', 'Speed Master Overview', 'Grand Master', 'Cue Slots'])
+    ).toEqual(['Positions', 'Fixture Overview', 'Speed Master Overview', 'Grand Master', 'Running', 'Cue Slots'])
   })
 
   it('pairs each panel with its own visibility, never by array position', () => {
@@ -81,6 +81,7 @@ describe('overview panel registry', () => {
     expect(paletteRow('Fixture Overview').dataset.visible).toBe('false')
     expect(paletteRow('Cue Slots').dataset.visible).toBe('false')
     expect(paletteRow('Grand Master').dataset.visible).toBe('false')
+    expect(paletteRow('Running').dataset.visible).toBe('false')
   })
 
   it('gives Speed Masters a storage key of its own, so it persists separately', () => {
@@ -88,12 +89,13 @@ describe('overview panel registry', () => {
     fireEvent.click(paletteRow('Speed Master Overview'))
 
     // `usePersistentState` writes its fallback on mount, so the others are present and `false`
-    // rather than absent — which is the stronger assertion anyway: five live keys, one moved.
+    // rather than absent — which is the stronger assertion anyway: six live keys, one moved.
     expect(localStorage.getItem('speed-master-overview-visible')).toBe('true')
     expect(localStorage.getItem('cue-slot-overview-visible')).toBe('false')
     expect(localStorage.getItem('stage-overview-visible')).toBe('false')
     expect(localStorage.getItem('fixture-overview-visible')).toBe('false')
     expect(localStorage.getItem('grand-master-overview-visible')).toBe('false')
+    expect(localStorage.getItem('running-overview-visible')).toBe('false')
   })
 
   it('draws the Grand Master toggle as its level chip, which toggles the panel', () => {
@@ -103,5 +105,13 @@ describe('overview panel registry', () => {
     fireEvent.click(chip)
     expect(paletteRow('Grand Master').dataset.visible).toBe('true')
     expect(paletteRow('Speed Master Overview').dataset.visible).toBe('false')
+  })
+
+  it('registers the Running strip as a panel with a storage key of its own', () => {
+    render(<Harness />)
+    fireEvent.click(paletteRow('Running'))
+    expect(paletteRow('Running').dataset.visible).toBe('true')
+    expect(localStorage.getItem('running-overview-visible')).toBe('true')
+    expect(paletteRow('Cue Slots').dataset.visible).toBe('false')
   })
 })

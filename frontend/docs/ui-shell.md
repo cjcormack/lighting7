@@ -257,7 +257,7 @@ per tab, beside the follow flag and the full-screen flag, **never `localStorage`
 desk's**, because the flow it exists for is a busk window with no app around it beside a programmer
 window with the app drawn. `Layout` reads one boolean, `useImmersive() && isLiveViewPath(pathname)`,
 and while it holds skips the `<aside>` sidebar (**hidden, not collapsed**), the app `<header>`, the
-five overview panels and the sidebar's `marginLeft`; the panels' stored visibility is untouched, so
+six overview panels and the sidebar's `marginLeft`; the panels' stored visibility is untouched, so
 they return on exit. On every other route the app is drawn whatever the fact says — the fixtures
 list is navigated *from* the sidebar — and a window that leaves a live view for it gets the app back
 and finds immersive waiting when it returns. Banners, `HandChip` and `DeskDndProvider`
@@ -302,7 +302,7 @@ another tab open, the band's amber `BLIND` pill and the Show glyph's dot (§The 
 side sheet); theme, full screen and Screens… through ⌘K — the theme had no
 command until this, so `lib/theme.ts` became a module-level store (bare string, not `syncStore`'s
 JSON — `getInitialTheme` reads it before React exists) that the user menu's row and the new
-*Switch to dark mode* / *Switch to light mode* command both read. The five overview panels' ⌘K
+*Switch to dark mode* / *Switch to light mode* command both read. The six overview panels' ⌘K
 toggles are withheld with the panels, since a row reading *On* for a panel that is not on screen
 is a control reporting a state it is not in. **Every live route's loading and not-found arms
 draw `ImmersiveEscape`** — the header's own glyph on a chrome row, or bare inside
@@ -848,8 +848,8 @@ browser".
     `useShowTransport` through `useShowBarProps` — a second instance would mean a second rAF loop
     and a second reconcile effect on one runner slice — but nothing below it needs one.
 
-  **The Effects Overview panel is gone, and there are five overview panels now** — Stage,
-  Fixture, Speed Masters, Cue Slots. Effects Overview held a beat dot, master 1's bpm, a TAP, a
+  **The Effects Overview panel is gone, and there are six overview panels now** — Positions,
+  Fixture, Speed Masters, Grand Master, Running, Cue Slots. Effects Overview held a beat dot, master 1's bpm, a TAP, a
   running-FX count and a
   Kill All, and `/fx` used to force it open and its toggle inert for as long as that route was
   mounted, because the busk view had no tempo readout and no view of what was running. Both
@@ -863,12 +863,18 @@ browser".
   first. `store/fx.ts` (the `fxState` RTK Query wrapper) went with it — `api/fxApi` stays, since
   `store/groups.ts` still subscribes to the frame.
 
-  **Speed Masters is the fourth, and it is not that panel returning** (`PD-SPEED-OVERLAY`). The
+  **Running is the busk view's Running strip as a panel** (show-run-fixes plan D7,
+  `RunningOverviewPanel`): `components/busking/RunningStrip.tsx` mounted whole, so a stack started
+  from a MIDI cue slot or another screen can be watched and released from any view. Opened with
+  nothing live it says *Nothing running* rather than drawing an empty band. §The busk layout in
+  `ui-busk.md` has the strip.
+
+  **Speed Masters is the third, and it is not that panel returning** (`PD-SPEED-OVERLAY`). The
   difference is the whole of why it is allowed: Effects Overview drew a tempo readout *of its own*,
   narrower than the bar's; `SpeedMasterOverviewPanel` mounts `components/SpeedMasters.tsx` — the
   bar's own component, every master, unchanged — in a wider box, so it is the same answer reached
   from a view that has no bar rather than a second one. It hangs under the app header beside the
-  other three, which is what makes it *every* view's and no view's: the programmer gains no chrome.
+  others, which is what makes it *every* view's and no view's: the programmer gains no chrome.
   Nothing came back with it — no count, no Kill All, no readout of its own — and no tempo is
   computed client-side; the live frame is still the readout, and master 1 and the follower rules
   are `SpeedMasters`' unchanged.
