@@ -190,7 +190,7 @@ and its row marked *in review* with its branch. A session's PR is titled *Show r
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | A first GO fades | planned | | | |
+| 1 | A first GO fades | in review | `claude/youthful-shannon-5ra1h3` | | |
 | 2 | The act break hands over | planned | | | |
 | 3 | The Prompt Book rail follows | planned | | | |
 | 4 | Any stack's run, anywhere | planned | | | |
@@ -205,8 +205,9 @@ the next; whoever merges the last fills its own.
 - **The decision (D1):** `useCrossfade` without `existingState != null`; the null-safe outgoing id
   in `crossfades.start`. Check every other `existingState` use below it for a first GO.
 - **Releasing (D2):** a GO on a releasing stack detaches the release instead of cancelling it; the
-  releasing cues ramp on and drop at their end, unless the new cue is one of them (then it is held
-  again, as `cancel`'s `returning` does today).
+  releasing cues ramp on and drop at their end, unless the new cue is one of them: then it leaves the
+  release and fades up from where it stands, rows and FX, to full over its own fade and curve, with
+  no dip (a null or 0 s fade snaps it to full). Operator's decision, made in review.
 - **Tests:** `fx/FxFadeTest.kt`: a first GO on a cue with a 3 s fade ramps its rows and FX from 0
   to 1 (its existing "a first GO snaps" uses a null fade and stays); a null and a 0 s first GO
   snap; `fadeStartedAtMs` is set on a fading first GO. A GO mid-release fades in while the released
@@ -219,6 +220,20 @@ the next; whoever merges the last fills its own.
   "A GO or restart mid-release snaps"; `docs/show-engineering.md` if it says a start snaps.
 - **Checks:** `./gradlew compileTestKotlin`, then `./gradlew test --tests` for `fx.*`, `routes.*`,
   `midi.*` and `ai.*`.
+- **As built:** the driver keeps one fade per stack, so a detached release moves to a set of its own
+  (`CueCrossfadeDriver.detachRelease`) that `fadingCuesOf`, `isReleasing` and `forgetOutgoing` still
+  read, and `deactivateStack` still cuts short. The mid-release tests are in `CueStackManagerTest`,
+  which seeds a release time. No test asserted `fadeStartedAtMs == null` on a first GO, and
+  `MoveInDarkServiceTest` passed unchanged; the two that moved were `FxFadeTest`'s "a GO onto a cue
+  another stack holds" and `CueUpdateStageRouteTest`'s fade case, both of which started a stack on a
+  fading cue. The frontend needed no change. A reload's re-GO, the one first GO that is not an
+  operator's, still snaps, so a reload does not move the rig. A GO mid-release takes back the
+  effects it shares with the released cues (`CueHolds.acquire`'s `adoptLeavingFrom`), so they run on
+  as one instance, and a stop whose release a GO detached keeps the rank until that release ends.
+  A GO onto a cue the release is taking out reads its weight once the release lets it go and the
+  driver raises it from there (`CueCrossfadeDriver.start`'s `incomingFrom`).
+  Until Session 2 lands, an act break (advance or go-to) dips a level the two stacks share over Act 2
+  Q1's fade, because the old stack still snaps off: Session 1 should not be released without Session 2.
 
 ### Session 2 — The act break hands over
 

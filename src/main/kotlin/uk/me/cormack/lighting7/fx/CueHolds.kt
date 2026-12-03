@@ -112,6 +112,8 @@ class CueHolds internal constructor(
         val fadingFx: Int = 0,
         /** What this hold took over from the acquire's `adoptFrom` (P4), for [giveBack]. */
         val adopted: List<Adoption> = emptyList(),
+        /** The weight a crossfade's arrival put the rows in at, for the crossfade to raise from. */
+        val incomingFrom: Double = 0.0,
     )
 
     /**
@@ -279,7 +281,10 @@ class CueHolds internal constructor(
      * releases next): an effect of this cue that matches one of that cue's live instances — the same
      * stored Look or palette effect, on the same target, with the same settings; or an ad-hoc effect
      * with the same run key on the same target — takes that instance over rather than spawning, so it
-     * runs on with its phase (effects plan P4, stack-timeline plan D7).
+     * runs on with its phase (effects plan P4, stack-timeline plan D7). [adoptLeavingFrom] are cues a
+     * stopped stack's release is still taking down: an effect matching one of their leaving instances
+     * on the same terms takes it back from where it stands, as the cue's own would be. When the cue
+     * itself is one of them, an [Arrival.FADE_IN] fades its rows up from the weight they stand at.
      */
     internal fun acquire(
         state: State,
@@ -295,10 +300,11 @@ class CueHolds internal constructor(
         adoptFrom: Int? = null,
         /** Whether [hold]'s stack is a busk stack on *Replaces* (busk-stack plan D7). */
         replaces: Boolean = false,
+        adoptLeavingFrom: Set<Int> = emptySet(),
     ): Acquired {
         val (first, stamp) = synchronized(lock) { registerLocked(data.cueId, hold, Stamp(holdPriority, replaces)) }
-        val fade = if (arrival == Arrival.FADE_IN) Fade(fadeMs, curve, crossfade = true) else Fade.SNAP
-        return afterRegister(state, data, hold, first, stamp, fade, scope, fireEvents, stackTag, adoptFrom)
+        val fade = if (arrival == Arrival.FADE_IN) Fade(fadeMs, curve, crossfade = true, fromWhereItStands = data.cueId in adoptLeavingFrom) else Fade.SNAP
+        return afterRegister(state, data, hold, first, stamp, fade, scope, fireEvents, stackTag, adoptFrom, adoptLeavingFrom)
     }
 
     /**
@@ -310,8 +316,13 @@ class CueHolds internal constructor(
         val durationMs: Long,
         val curve: EasingCurve,
         val crossfade: Boolean,
-        /** A release's: the rows keep the weight they stand at rather than fading out from full. */
+        /**
+         * A release's: the rows keep the weight they stand at rather than fading out from full. A
+         * crossfade's arrival: a cue still releasing fades up from the weight it stands at, not from 0.
+         */
         val fromWhereItStands: Boolean = false,
+        /** The weight a crossfade's arrival puts the rows in at, read once the release lets the cue go. */
+        val fromWeight: Double = 0.0,
     ) {
         /** Whether the effects ramp; a crossfade of 0 ms moves them as a snap does. */
         val fades: Boolean get() = crossfade && durationMs > 0
@@ -361,6 +372,7 @@ class CueHolds internal constructor(
         fireEvents: Boolean,
         stackTag: Int?,
         adoptFrom: Int?,
+        adoptLeavingFrom: Set<Int> = emptySet(),
     ): Acquired {
         val cueId = data.cueId
         val priority = stamp.priority
@@ -375,9 +387,14 @@ class CueHolds internal constructor(
             // touching it, or it would pin it back to 0 and drop its rows at its end, and cut its
             // effects off if it were cancelled. [bringOn] takes those effects back.
             crossfades.forgetOutgoing(cueId)
+            val arrival = if (fade.crossfade && fade.fromWhereItStands && fxEngine.cueLayer.hasAssignments(cueId)) {
+                fade.copy(fromWeight = fxEngine.cueLayer.fadeWeightOf(cueId))
+            } else {
+                fade
+            }
             val adopted = mutableListOf<Adoption>()
             val brought = try {
-                bringOn(state, data.copy(livePriority = priority), fade, scope, stackTag, adoptFrom, adopted)
+                bringOn(state, data.copy(livePriority = priority), arrival, scope, stackTag, adoptFrom, adopted, adoptLeavingFrom)
             } catch (e: Exception) {
                 // Take down whatever part of it came on, and let the hold go: a hold left behind
                 // would make the next acquire a restamp of a cue that is not on stage. What it took
@@ -616,7 +633,8 @@ class CueHolds internal constructor(
      * - **taken back** — the cue was still fading out (its last hold went on a GO with a fade, and
      *   the fade has not ended): an instance of its own that is the same effect is kept, phase intact,
      *   and grows back from where it stands over [fade] (at once on a snap). One the cue no longer
-     *   cooks to — it was edited meanwhile — finishes going.
+     *   cooks to — it was edited meanwhile — finishes going. So is a leaving instance of one of
+     *   [adoptLeavingFrom] that is the same effect, or runs the same ad-hoc run with the same settings.
      * - **adopted** — an effect matching one of [adoptFrom]'s live instances (the same stored effect,
      *   target and settings, effects plan P4) takes that instance over and runs on untouched, unless
      *   that instance is paused or an N-shot: those arrive afresh, as the cue would start them.
@@ -637,6 +655,7 @@ class CueHolds internal constructor(
         stackTag: Int?,
         adoptFrom: Int?,
         adopted: MutableList<Adoption>,
+        adoptLeavingFrom: Set<Int>,
     ): Acquired {
         val cueId = data.cueId
         val priority = cueDerivedPriority(data, ranks)
@@ -662,6 +681,10 @@ class CueHolds internal constructor(
             fxEngine.cueFx(from).filter { it.layerFxUuid != null && it.mayContinue() }
                 .sortedWith(compareBy({ it.composeOrder }, { it.id })).toMutableList()
         } ?: mutableListOf()
+        val releasing = adoptLeavingFrom.flatMapTo(mutableListOf()) { from ->
+            fxEngine.leavingCueFx(from).filter { it.mayContinue() }
+                .sortedWith(compareBy({ it.composeOrder }, { it.id }))
+        }
         val master1 = fxEngine.speedMasters.master1Uuid()
         val kept = mutableListOf<FxInstance>()
         val spawning = mutableListOf<FxInstance>()
@@ -679,6 +702,26 @@ class CueHolds internal constructor(
                     kept += own.also { it.tagged(cueId, stackTag, priority) }
                     ordered += own
                     return
+                }
+                val released = releasing.firstOrNull {
+                    if (layer != null) {
+                        it.continues(fresh)
+                    } else {
+                        it.handsRunTo(fresh) && it.comparableFxSettings(master1) == fresh.comparableFxSettings(master1)
+                    }
+                }
+                if (released != null) {
+                    releasing.remove(released)
+                    val reclaimed = fxEngine.reclaimFx(listOf(released)).singleOrNull()
+                    if (reclaimed != null) {
+                        kept += reclaimed.also {
+                            it.source = layer?.source
+                            it.cueLayerId = layer?.layerId
+                            it.tagged(cueId, stackTag, priority)
+                        }
+                        ordered += reclaimed
+                        return
+                    }
                 }
                 val continuing = if (layer != null) {
                     adoptable.firstOrNull { it.continues(fresh) }
@@ -745,7 +788,7 @@ class CueHolds internal constructor(
         if (hasRows) {
             fxEngine.cueLayer.setAssignments(
                 cueId, cooked.values.rows,
-                weight = if (fade.crossfade) 0.0 else 1.0,
+                weight = if (fade.crossfade) fade.fromWeight else 1.0,
                 stompSuppression = cooked.values.stompSuppression,
                 honourRowFades = !fade.crossfade,
             )
@@ -768,7 +811,10 @@ class CueHolds internal constructor(
         if (data.triggers.isNotEmpty()) {
             state.cueTriggerManager.activateTriggersForCue(cueId = cueId, cueStackId = stackTag, triggers = data.triggers, scope = scope)
         }
-        return Acquired(first = true, fxCount = fxCount, hasRows = hasRows, fadingFx = fadingFx, adopted = adopted.toList())
+        return Acquired(
+            first = true, fxCount = fxCount, hasRows = hasRows, fadingFx = fadingFx, adopted = adopted.toList(),
+            incomingFrom = if (hasRows && fade.crossfade) fade.fromWeight else 0.0,
+        )
     }
 
     /**

@@ -19,13 +19,15 @@ import java.time.Duration
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
  * A stack's deliberate stop and its Release at the end (busk-stack plan §3 "Release", D3, D6): it
  * reads stopped at once, and each cue it had on stage fades from where it stood to 0 over the release
- * time, or stays at full where another hold keeps it — never at part weight.
+ * time, or stays at full where another hold keeps it — never at part weight. A GO mid-release leaves
+ * the release running beside its own fade.
  *
  * One stack, `S`: s1 → C1 (hex-1's dimmer, no fade), s2 → C2 (hex-2's dimmer, its own fade). Weights are
  * read off the cue layer directly, so a timing assertion is about the fade and not about the rig.
@@ -303,6 +305,92 @@ class CueStackManagerTest : RouteIntegrationTest() {
         pause(600)
         assertEquals(1.0, weight(rig.c1), "and the cancelled release does not take it down")
         assertTrue(onStage(rig.c1))
+    }
+
+    @Test
+    fun `a GO mid-release fades its cue in while the released cue goes on down`() = testApplication {
+        mountTestApp(state)
+        val rig = seed(releaseMs = 800, c2FadeMs = 800)
+        manager.activateEntry(state, rig.stack, rig.s1)
+        manager.stopStack(state, rig.stack)
+        pause(300)
+        val released = weight(rig.c1)
+
+        manager.activateEntry(state, rig.stack, rig.s2)
+
+        assertTrue(onStage(rig.c1), "C1 is not snapped off")
+        assertTrue(weight(rig.c1) <= released + 0.05, "and goes on from where it stood (${weight(rig.c1)})")
+        val arriving = weight(rig.c2)
+        assertTrue(arriving < 0.3, "C2 fades in from nothing, at $arriving")
+        pause(250)
+        assertTrue(weight(rig.c1) < released, "C1 still falling")
+        assertTrue(weight(rig.c2) > arriving, "C2 rising")
+        pause(800)
+        assertFalse(onStage(rig.c1), "C1 gone at its release's end")
+        assertEquals(1.0, weight(rig.c2))
+        assertTrue(manager.isStackActive(rig.stack))
+    }
+
+    @Test
+    fun `a GO mid-release onto the released cue fades it up from where it stands`() = testApplication {
+        mountTestApp(state)
+        val rig = seed(releaseMs = 800, c2FadeMs = 400)
+        manager.activateEntry(state, rig.stack, rig.s2)
+        pause(500)
+        manager.stopStack(state, rig.stack)
+        pause(300)
+        val stood = weight(rig.c2)
+        assertTrue(stood in 0.2..0.9, "part way down, at $stood")
+
+        manager.activateEntry(state, rig.stack, rig.s2)
+
+        var last = weight(rig.c2)
+        val started = System.currentTimeMillis()
+        while (System.currentTimeMillis() - started < 380) {
+            val now = weight(rig.c2)
+            assertTrue(now >= stood - 0.02, "never below where it stood ($stood): $now")
+            last = now
+            pause(20)
+        }
+        assertTrue(last > stood, "and rising, at $last")
+        pause(100)
+        assertEquals(1.0, weight(rig.c2), "full at the fade's end")
+        pause(500)
+        assertTrue(onStage(rig.c2), "the release's end does not drop it")
+        assertEquals(1.0, weight(rig.c2))
+    }
+
+    @Test
+    fun `a stop after a GO mid-release onto a pressed cue keeps the rank until the release ends`() = testApplication {
+        mountTestApp(state)
+        val rig = seed(releaseMs = 800)
+        manager.activateEntry(state, rig.stack, rig.s1)
+        manager.stopStack(state, rig.stack)
+        manager.holds.takeLooseCue(state, rig.c2)
+        manager.activateEntry(state, rig.stack, rig.s2)
+
+        manager.stopStack(state, rig.stack)
+
+        assertTrue(onStage(rig.c1), "C1's release runs on")
+        assertNotNull(manager.holds.ranks.placeOf(rig.stack), "so the stack keeps its rank")
+        pause(1_000)
+        assertFalse(onStage(rig.c1))
+        assertNull(manager.holds.ranks.placeOf(rig.stack), "and gives it up at the release's end")
+    }
+
+    @Test
+    fun `a reload brings a fading cue's stack back at full, not fading it in again`() = testApplication {
+        mountTestApp(state)
+        val rig = seed(c2FadeMs = 300)
+        manager.activateEntry(state, rig.stack, rig.s2)
+        pause(400)
+        assertEquals(1.0, weight(rig.c2))
+
+        runBlocking { state.projectManager.switchProject(projectId, reload = true) }
+
+        assertEquals(rig.c2, manager.getActiveCueId(rig.stack))
+        assertEquals(1.0, weight(rig.c2), "the re-GO snaps")
+        assertNull(manager.runState.runStateFor(state, rig.stack).fadeElapsedMs, "no fade to report")
     }
 
     @Test
