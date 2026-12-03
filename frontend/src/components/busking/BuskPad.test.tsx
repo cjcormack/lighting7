@@ -164,6 +164,35 @@ describe('a cue pad', () => {
     expect(button.className).not.toContain('border-green-500')
     expect(button.getAttribute('aria-pressed')).toBe('false')
   })
+
+  const heldBy = { stack: { id: 9, name: 'Chase A' } as CueStack, index: 1, count: 4 }
+
+  it('names the stack holding it, and a tap on that line reveals the stack rather than pressing', () => {
+    const onPress = vi.fn()
+    const onRevealStack = vi.fn()
+    draw(cuePad, { cueRing: 'stack', heldBy, onPress, onRevealStack })
+    fireEvent.click(screen.getByText('in Chase A · 2 / 4'))
+    expect(onRevealStack).toHaveBeenCalledWith(9)
+    expect(onPress).not.toHaveBeenCalled()
+  })
+
+  it('keeps the same layout whether a stack holds the cue or not', () => {
+    const { container } = draw(cuePad)
+    const free = container.querySelector('button')!.className
+    cleanup()
+    const held = draw(cuePad, { cueRing: 'stack', heldBy }).container.querySelector('button')!.className
+    const layout = (className: string) => className.split(' ').filter((c) => /^(p[xytblr]?|min-h|h)-/.test(c))
+    expect(layout(held)).toEqual(layout(free))
+    expect(layout(held)).toContain('pb-6')
+  })
+
+  it('draws no held-by line while a press holds the cue loose, or while editing', () => {
+    draw(cuePad, { cueRing: 'loose', heldBy })
+    expect(screen.queryByText(/in Chase A/)).toBeNull()
+    cleanup()
+    draw(cuePad, { cueRing: 'stack', heldBy, editing: true })
+    expect(screen.queryByText(/in Chase A/)).toBeNull()
+  })
 })
 
 describe('pressing', () => {

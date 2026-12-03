@@ -1,4 +1,5 @@
 import { isCueRow, type CueStack, type CueStackCueRow } from '@/api/cueStacksApi'
+import { isBuskStack } from '@/lib/runningOrder'
 
 /**
  * What a **stack pad** draws (lighting7 busk-stack plan D9, §4 "Stack pad"), read from the stack as
@@ -61,6 +62,42 @@ export function stackPadView(stack: CueStack | undefined): StackPadView | null {
     canGo: rows.length > 0 && atEnd !== 'STAY',
     canBack: liveRow != null && (stack.loop || rows.indexOf(liveRow) > 0),
   }
+}
+
+/**
+ * The index of [stack]'s live entry among its cue entries, or -1 while it is stopped. By entry, since a
+ * stack may name one cue twice; by cue where the list has no entry for it.
+ */
+export function liveCueIndex(stack: CueStack): number {
+  if (stack.activeCueId == null) return -1
+  const rows = stack.cues.filter(isCueRow)
+  const byEntry = stack.activeEntryId != null ? rows.findIndex((r) => r.entryId === stack.activeEntryId) : -1
+  return byEntry >= 0 ? byEntry : rows.findIndex((r) => r.id === stack.activeCueId)
+}
+
+/** Where a stack holds a cue: the stack, and the live entry's place (`index` 1 of `count` 4 reads *2 / 4*). */
+export interface StackHolding {
+  stack: CueStack
+  index: number
+  count: number
+}
+
+/**
+ * A running stack whose live cue is [cueId], busk stacks before show stacks as the Running strip
+ * ranks them; null when none holds it.
+ */
+export function stackHoldingCue(stacks: readonly CueStack[], cueId: number): StackHolding | null {
+  const holders = stacks.filter((s) => s.type === 'STACK' && s.activeCueId === cueId)
+  for (const stack of [...holders.filter(isBuskStack), ...holders.filter((s) => !isBuskStack(s))]) {
+    const index = liveCueIndex(stack)
+    if (index >= 0) return { stack, index, count: stack.cues.filter(isCueRow).length }
+  }
+  return null
+}
+
+/** *in Chase A · 2 / 4*: the stack holding a cue pad's cue, and its live place. */
+export function heldByLabel(held: StackHolding): string {
+  return `in ${held.stack.name} · ${held.index + 1} / ${held.count}`
 }
 
 /** The library row's detail: `4 cues · release`, its count and what it does after the last cue. */

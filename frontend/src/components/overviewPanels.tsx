@@ -1,12 +1,12 @@
 import type { ComponentType } from 'react'
-import { Gauge, Grid3x3, LayoutGrid, SunDim, Theater, type LucideIcon } from 'lucide-react'
+import { Activity, Gauge, Grid3x3, LayoutGrid, SunDim, Theater, type LucideIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { usePersistentToggle } from '@/hooks/usePersistentState'
 import { GrandMasterChip } from './GrandMasterOverviewPanel'
 
 /**
- * The five collapsible panels Layout hangs under the header, as data.
+ * The six collapsible panels Layout hangs under the header, as data.
  *
  * They were four all-but-identical toggle components and three one-line hooks wrapping
  * `usePersistentToggle`, plus a fifth hand-written copy of the same list inside the command
@@ -16,7 +16,7 @@ import { GrandMasterChip } from './GrandMasterOverviewPanel'
  * `label` is the palette's noun (title case, it heads a list); `noun` is the toolbar tooltip's,
  * which reads "Show …" / "Hide …". They differ per panel and always have.
  */
-type OverviewPanelId = 'stage' | 'fixtures' | 'speedMasters' | 'cueSlots' | 'grandMaster'
+type OverviewPanelId = 'stage' | 'fixtures' | 'speedMasters' | 'cueSlots' | 'grandMaster' | 'running'
 
 interface OverviewPanelDescriptor {
   id: OverviewPanelId
@@ -77,6 +77,13 @@ const DESCRIPTORS: readonly OverviewPanelDescriptor[] = [
     toggleChip: GrandMasterChip,
   },
   {
+    id: 'running',
+    label: 'Running',
+    noun: 'running stacks',
+    icon: Activity,
+    storageKey: 'running-overview-visible',
+  },
+  {
     id: 'cueSlots',
     label: 'Cue Slots',
     noun: 'FX cue slots',
@@ -103,7 +110,7 @@ export interface OverviewPanel extends OverviewPanelDescriptor {
 }
 
 /**
- * Visibility for all five panels.
+ * Visibility for all six panels.
  *
  * There was a different fourth once, Effects Overview: a beat dot, master 1's bpm, a TAP, a
  * running-effect count and a Kill All. The ShowBar carries the tempo half on the live views that
@@ -138,6 +145,7 @@ export function useOverviewPanels(): {
   const speedMasters = usePersistentToggle(BY_ID.speedMasters.storageKey)
   const cueSlots = usePersistentToggle(BY_ID.cueSlots.storageKey)
   const grandMaster = usePersistentToggle(BY_ID.grandMaster.storageKey)
+  const running = usePersistentToggle(BY_ID.running.storageKey)
 
   const visibility: Record<OverviewPanelId, PanelVisibility> = {
     stage: { isVisible: stage.isVisible, toggle: stage.toggle },
@@ -145,6 +153,7 @@ export function useOverviewPanels(): {
     speedMasters: { isVisible: speedMasters.isVisible, toggle: speedMasters.toggle },
     cueSlots: { isVisible: cueSlots.isVisible, toggle: cueSlots.toggle },
     grandMaster: { isVisible: grandMaster.isVisible, toggle: grandMaster.toggle },
+    running: { isVisible: running.isVisible, toggle: running.toggle },
   }
 
   const panels = DESCRIPTORS.map((d) => ({ ...d, ...visibility[d.id] }))
@@ -160,7 +169,7 @@ export function useOverviewPanels(): {
 
 /** The header button for one overview panel. */
 export function OverviewToggle({ panel }: { panel: OverviewPanel }) {
-  const { icon: Icon, noun, isVisible, toggle, toggleChip: Chip } = panel
+  const { icon: Icon, label, noun, isVisible, toggle, toggleChip: Chip } = panel
   if (Chip) return <Chip isVisible={isVisible} onToggle={toggle} />
   return (
     <Tooltip>
@@ -169,6 +178,7 @@ export function OverviewToggle({ panel }: { panel: OverviewPanel }) {
           variant="ghost"
           size="icon"
           onClick={toggle}
+          aria-label={label}
           className={
             isVisible
               ? 'text-primary-foreground bg-primary-foreground/20 hover:bg-primary-foreground/30'

@@ -3,6 +3,7 @@ import type { HeldRecord } from '@/api/handApi'
 import type { CueRing } from '@/api/cueHoldsApi'
 import type { CueStack } from '@/api/cueStacksApi'
 import type { FxPresence } from './buskingTypes'
+import type { StackHolding } from './stackPad'
 
 /**
  * What a pad does and how it lights, handed down from the view that owns the selection and the
@@ -48,4 +49,8 @@ export interface PadBehaviour {
   onStackBack?: (pad: BuskPad) => void
   /** A stack pad's menu *Release*: the stack stopped over its release time. */
   onStackRelease?: (pad: BuskPad) => void
+  /** The stack holding a cue pad's cue, named under it while only a stack holds it. */
+  stackHolding?: (pad: BuskPad) => StackHolding | null
+  /** The held-by line's tap: the Running strip scrolled to that stack's card. */
+  onRevealStack?: (stackId: number) => void
 }
