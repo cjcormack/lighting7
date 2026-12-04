@@ -30,7 +30,8 @@ import {
 import { inputOf, partKey, partsOf } from "@/api/surfacesApi"
 import { DESK_OFFLINE_LABEL } from "@/api/wsGesture"
 import { colourVar, type FixtureColour } from "@/lib/fixtureColours"
-import { CLEAR_FAILED } from "./SurfaceInspector"
+import { BINDING_REFUSED, CLEAR_FAILED } from "./SurfaceInspector"
+import { toastRefusal } from "./refusalToast"
 import { BindingForm, WRITES_TO_WORDS, subjectKindOf, subjectOf, subjectOptions, subjectValue, type SubjectChoices } from "./BindingForm"
 import { useBindingChoices } from "./useBindingChoices"
 
@@ -211,9 +212,7 @@ export function SurfaceSheet({ projectId, profile, frame, catalogue, viewedLayer
   const write = useCallback(
     (row: PartRow, binding: SurfaceBinding | null, takeoverPolicy?: TakeoverPolicy | null) => {
       const request = binding == null ? clearSlot({ projectId, slot: slotOf(row) }) : writeSlot({ projectId, slot: slotOf(row), binding, takeoverPolicy })
-      request.unwrap().catch((e: { data?: { message?: string } }) => {
-        toast.error(e?.data?.message ?? (binding == null ? CLEAR_FAILED : "The desk refused the binding"))
-      })
+      request.unwrap().catch((e: unknown) => toastRefusal(e, binding == null ? CLEAR_FAILED : BINDING_REFUSED))
     },
     [projectId, slotOf, writeSlot, clearSlot],
   )

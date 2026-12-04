@@ -39,7 +39,8 @@ import {
   type TakeoverPolicy,
 } from '@/store/surfaces'
 import { BindingForm, isWhole, type SubjectChoices } from './BindingForm'
-import { IdentifyButton } from './SurfaceInspector'
+import { BINDING_REFUSED, IdentifyButton } from './SurfaceInspector'
+import { toastRefusal } from './refusalToast'
 import { SurfacePanel } from './SurfacePanel'
 import { boundOnText, useBoundOn } from './BoundOnChip'
 import { EMPTY_RECORD_OPTIONS } from './recordOptions'
@@ -249,7 +250,7 @@ export function AssignToSurfaceSheet({ projectId, target, onClose }: { projectId
           toast.success(`Assigned ${target.name} to ${where}`)
           onClose()
         },
-        (e: { data?: { message?: string } }) => toast.error(e?.data?.message ?? 'The desk refused the binding'),
+        (e: unknown) => toastRefusal(e, BINDING_REFUSED),
       )
   }
 

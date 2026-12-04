@@ -11,12 +11,16 @@ import { CATALOGUE, FIXTURE_PROFILE, JOB_KINDS, MAP_FRAME } from './surfaceFixtu
 
 const puts = vi.hoisted(() => [] as unknown[])
 const deletes = vi.hoisted(() => [] as unknown[])
+const toasts = vi.hoisted(() => ({ error: vi.fn(), warning: vi.fn(), message: vi.fn(), success: vi.fn() }))
+const refusal = vi.hoisted(() => ({ current: null as unknown }))
+
+vi.mock('sonner', () => ({ toast: toasts }))
 
 vi.mock('@/store/surfaces', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/store/surfaces')>()
   return {
     ...actual,
-    usePutSurfaceJobMutation: () => [(arg: unknown) => (puts.push(arg), { unwrap: () => Promise.resolve({}) }), {}],
+    usePutSurfaceJobMutation: () => [(arg: unknown) => (puts.push(arg), { unwrap: () => (refusal.current == null ? Promise.resolve({}) : Promise.reject(refusal.current)) }), {}],
     useDeleteSurfaceJobMutation: () => [(arg: unknown) => (deletes.push(arg), { unwrap: () => Promise.resolve() }), {}],
   }
 })
@@ -59,10 +63,22 @@ function region(id: string): HTMLElement {
 beforeEach(() => {
   puts.length = 0
   deletes.length = 0
+  refusal.current = null
+  toasts.error.mockClear()
 })
 afterEach(cleanup)
 
 describe('SurfaceJobsPanel', () => {
+  it('toasts the desk\'s own reason for refusing a job write, and the generic text for a 500', async () => {
+    refusal.current = { status: 400, data: { error: 'A colour axis needs a colour attribute', code: 'BINDING_AXIS_NEEDS_COLOUR' } }
+    renderPanel()
+    fireEvent.click(within(region('encoders')).getByRole('button', { name: 'Move Tempo · M2 · Chase up' }))
+    await vi.waitFor(() => expect(toasts.error).toHaveBeenCalledWith('A colour axis needs a colour attribute'))
+    refusal.current = { status: 500, data: { error: 'Database error: [SQLITE_BUSY]' } }
+    fireEvent.click(within(region('encoders')).getByRole('button', { name: 'Move Tempo · M2 · Chase up' }))
+    await vi.waitFor(() => expect(toasts.error).toHaveBeenCalledWith('The desk refused the job'))
+  })
+
   it('offers each region the kinds that fit it, and shows the job it holds', () => {
     renderPanel()
     const strips = within(region('strips')).getByRole('combobox', { name: 'Strips 1–8 job' }) as HTMLSelectElement

@@ -1,6 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const toasts = vi.hoisted(() => ({ error: vi.fn(), warning: vi.fn(), message: vi.fn(), success: vi.fn() }))
+let refusal: unknown = null
+
+vi.mock('sonner', () => ({ toast: toasts }))
 
 vi.mock('@/hooks/useMediaQuery', () => ({ useMediaQuery: () => false }))
 vi.mock('@tanstack/react-virtual', () => ({
@@ -15,8 +20,11 @@ vi.mock('@/store/surfaces', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/store/surfaces')>()
   return {
     ...actual,
-    useWriteSurfaceSlotMutation: () => [vi.fn(() => ({ unwrap: () => Promise.resolve({}) })), {}],
-    useClearSurfaceSlotMutation: () => [vi.fn(() => ({ unwrap: () => Promise.resolve() })), {}],
+    useWriteSurfaceSlotMutation: () => [
+      vi.fn(() => ({ unwrap: () => (refusal == null ? Promise.resolve({}) : Promise.reject(refusal)) })),
+      {},
+    ],
+    useClearSurfaceSlotMutation: () => [vi.fn(() => ({ unwrap: () => (refusal == null ? Promise.resolve() : Promise.reject(refusal)) })), {}],
   }
 })
 vi.mock('./useBindingChoices', async () => {
@@ -34,6 +42,10 @@ import { CATALOGUE, FIXTURE_PROFILE, MAP_FRAME } from './surfaceFixtures'
 
 /** Editor C: the mapping sheet over the map (surface-setup plan D12, §4). */
 
+beforeEach(() => {
+  refusal = null
+  toasts.error.mockClear()
+})
 afterEach(cleanup)
 
 const parts = MAP_FRAME.layers['layer-a']
@@ -104,5 +116,37 @@ describe('SurfaceSheet', () => {
     render(<SurfaceSheet projectId={1} profile={FIXTURE_PROFILE} frame={MAP_FRAME} catalogue={CATALOGUE} viewedLayer="layer-a" connected />)
     fireEvent.click(screen.getByRole('button', { name: 'Dead first' }))
     expect(screen.getByText('Dead')).toBeInTheDocument()
+  })
+})
+
+describe('refusals', () => {
+  const reason = { status: 400, data: { error: 'A colour axis needs a colour attribute', code: 'BINDING_AXIS_NEEDS_COLOUR' } }
+
+  function pickDoes(name: string) {
+    render(<SurfaceSheet projectId={1} profile={FIXTURE_PROFILE} frame={MAP_FRAME} catalogue={CATALOGUE} viewedLayer="layer-a" connected />)
+    const row = document.querySelector('[data-row-id="btn-3:MAIN"]') as HTMLElement
+    const cell = within(row).getByRole('button', { name: 'GO' })
+    fireEvent.click(cell)
+    fireEvent.click(cell)
+    fireEvent.doubleClick(cell)
+    fireEvent.keyDown(cell, { key: 'Enter' })
+    fireEvent.click(document.querySelector('[role=dialog] [aria-label=Does]') as HTMLElement)
+    const options = [...document.querySelectorAll('[role=listbox] button')] as HTMLElement[]
+    fireEvent.click(options.find((b) => b.textContent === name)!)
+  }
+
+  it('toasts the desk\'s own reason for refusing a write', async () => {
+    refusal = reason
+    pickDoes('Back')
+    await vi.waitFor(() => expect(toasts.error).toHaveBeenCalledWith('A colour axis needs a colour attribute'))
+  })
+
+  it('falls back to the generic text for a 500, on a write and on a clear', async () => {
+    refusal = { status: 500, data: { error: 'Database error: [SQLITE_BUSY]' } }
+    pickDoes('Back')
+    await vi.waitFor(() => expect(toasts.error).toHaveBeenCalledWith('The desk refused the binding'))
+    cleanup()
+    pickDoes('Nothing')
+    await vi.waitFor(() => expect(toasts.error).toHaveBeenCalledWith('The desk could not take the binding off'))
   })
 })

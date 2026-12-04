@@ -1,6 +1,5 @@
 import { useCallback } from "react"
 import { AlertTriangle, Hand, Trash2, X } from "lucide-react"
-import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
 import { cn } from "@/lib/utils"
@@ -24,6 +23,7 @@ import {
 import { inputOf, partKey, partsOf } from "@/api/surfacesApi"
 import { DESK_OFFLINE_LABEL } from "@/api/wsGesture"
 import { BindingForm, WritesToPill } from "./BindingForm"
+import { toastRefusal } from "./refusalToast"
 import { useBindingChoices } from "./useBindingChoices"
 import { midiPercent } from "./surfacePanelGeometry"
 
@@ -68,6 +68,7 @@ const KIND_WORDS: Record<ControlDescriptor["type"], (control: ControlDescriptor)
 const NO_PART: ResolvedPart = { from: "NONE" }
 
 export const CLEAR_FAILED = "The desk could not take the binding off"
+export const BINDING_REFUSED = "The desk refused the binding"
 
 /**
  * What *Remove* takes off, from the banks of the rows it clears: `both layers`, `Layer A`, or both
@@ -105,8 +106,8 @@ export function SurfaceInspector({
         .unwrap()
         .then(
           () => true,
-          (e: { data?: { message?: string } }) => {
-            toast.error(e?.data?.message ?? "The desk refused the binding")
+          (e: unknown) => {
+            toastRefusal(e, BINDING_REFUSED)
             return false
           },
         ),
@@ -116,9 +117,7 @@ export function SurfaceInspector({
     (slot: SurfaceSlot) =>
       clearSlot({ projectId, slot })
         .unwrap()
-        .catch((e: { data?: { message?: string } }) => {
-          toast.error(e?.data?.message ?? CLEAR_FAILED)
-        }),
+        .catch((e: unknown) => toastRefusal(e, CLEAR_FAILED)),
     [projectId, clearSlot],
   )
 

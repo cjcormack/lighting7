@@ -5,6 +5,7 @@ import type { ControlSurfaceType, IdentifyCapture, IdentifyWait, SurfaceSlot } f
 import { CATALOGUE, FIXTURE_PROFILE, MAP_FRAME } from './surfaceFixtures'
 
 const writes: unknown[] = []
+let refuseWrite: unknown = null
 const toasts = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), message: vi.fn(), warning: vi.fn() }))
 const identify = vi.hoisted(() => ({
   wait: { waiting: false, endsAt: null, ended: null } as IdentifyWait,
@@ -54,7 +55,7 @@ vi.mock('@/store/surfaces', async (importOriginal) => {
     useWriteSurfaceSlotMutation: () => [
       (args: unknown) => {
         writes.push(args)
-        return { unwrap: () => Promise.resolve({}) }
+        return { unwrap: () => (refuseWrite == null ? Promise.resolve({}) : Promise.reject(refuseWrite)) }
       },
       { isLoading: false },
     ],
@@ -97,6 +98,8 @@ function sheet(target: AssignTarget = STACK, onClose = vi.fn()) {
 
 beforeEach(() => {
   writes.length = 0
+  refuseWrite = null
+  toasts.error.mockClear()
   identify.wait = { waiting: false, endsAt: null, ended: null }
   identify.begin.mockClear()
   identify.cancel.mockClear()
@@ -133,6 +136,17 @@ describe('Assign to surface…', () => {
     ])
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(toasts.success).toHaveBeenCalledWith('Assigned Act 1 to Button 5')
+  })
+
+  it('toasts the desk\'s own reason for refusing the assign, and the generic text for a 500', async () => {
+    refuseWrite = { status: 400, data: { error: 'A colour axis needs a colour attribute', code: 'BINDING_AXIS_NEEDS_COLOUR' } }
+    sheet()
+    touch('btn-5')
+    fireEvent.click(screen.getByRole('button', { name: 'Assign' }))
+    await waitFor(() => expect(toasts.error).toHaveBeenCalledWith('A colour axis needs a colour attribute'))
+    refuseWrite = { status: 500, data: { error: 'Database error: [SQLITE_BUSY]' } }
+    fireEvent.click(screen.getByRole('button', { name: 'Assign' }))
+    await waitFor(() => expect(toasts.error).toHaveBeenCalledWith('The desk refused the binding'))
   })
 
   it('names what it replaces, and assigns on the layer chosen', () => {
