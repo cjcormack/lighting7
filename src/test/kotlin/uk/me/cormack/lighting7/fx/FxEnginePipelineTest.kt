@@ -788,7 +788,7 @@ class FxEnginePipelineTest {
         assertEquals(0, onMaster1.speedMasterSlot)
         assertEquals(1, onMaster2.speedMasterSlot, "addFx binds the uuid to its runtime slot")
 
-        runBlocking { rig.engine.processBeatTickSuspend(frameOf(tick(0), tick(12))) }
+        runBlocking { rig.engine.processBeatTickSuspend(frameOf(tick(1), tick(13))) }
 
         assertEquals(0.0, onMaster1.lastPhase, 0.001, "master 1's effect sees master 1's tick")
         assertEquals(0.5, onMaster2.lastPhase, 0.001, "master 2's effect sees master 2's tick — half a beat on")
@@ -819,7 +819,7 @@ class FxEnginePipelineTest {
 
         // The next pass re-binds before processing: the effect degrades to master 1's
         // timebase rather than freezing or crashing.
-        rig.engine.processBeatTick(tick(12))
+        rig.engine.processBeatTick(tick(13))
         assertEquals(0, effect.speedMasterSlot, "a deleted master's effects rebind to master 1")
         assertEquals(0.5, effect.lastPhase, 0.001, "and take master 1's tick from the uniform frame")
     }

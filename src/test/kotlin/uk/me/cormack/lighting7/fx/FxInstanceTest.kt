@@ -55,11 +55,11 @@ class FxInstanceTest {
         instance.order = SpreadOrder.NORMAL
 
         val groupSize = 4
-        // One beat = 24 ticks. With timing=false, one full cycle = 24 ticks.
-        val phaseAt0 = instance.phaseForMember(tick(0), memberInfo(0, groupSize), groupSize)
-        val phaseAt12 = instance.phaseForMember(tick(12), memberInfo(0, groupSize), groupSize)
+        // One beat = 24 ticks. With timing=false, one full cycle = 24 ticks, from tick 1.
+        val phaseAt0 = instance.phaseForMember(tick(1), memberInfo(0, groupSize), groupSize)
+        val phaseAt12 = instance.phaseForMember(tick(13), memberInfo(0, groupSize), groupSize)
 
-        // At tick 12 of 24-tick cycle, base phase should be 0.5
+        // 12 ticks into a 24-tick cycle, base phase should be 0.5
         // Member 0 with NORMAL has offset 0, so phase ≈ 0.5
         assertEquals(0.5, phaseAt12, 0.01)
         assertEquals(0.0, phaseAt0, 0.01)
@@ -78,13 +78,13 @@ class FxInstanceTest {
         val groupSize = 4
         // With timing=true and NORMAL (4 distinct slots):
         // effectiveDivision = 1.0 * 4 = 4.0 beats = 96 ticks per cycle
-        // At tick 24 (1 beat into 4-beat cycle), base phase = 24/96 = 0.25
-        val phaseAt24 = instance.phaseForMember(tick(24), memberInfo(0, groupSize), groupSize)
+        // At tick 25 (1 beat into 4-beat cycle), base phase = 24/96 = 0.25
+        val phaseAt24 = instance.phaseForMember(tick(25), memberInfo(0, groupSize), groupSize)
         assertEquals(0.25, phaseAt24, 0.01)
 
         // Compare with timing=false: same tick should give phase 0.0 (24 % 24 = 0)
         instance.updateDynamics { it.copy(timing = Timing.CYCLE) }
-        val phaseAt24NoStep = instance.phaseForMember(tick(24), memberInfo(0, groupSize), groupSize)
+        val phaseAt24NoStep = instance.phaseForMember(tick(25), memberInfo(0, groupSize), groupSize)
         assertEquals(0.0, phaseAt24NoStep, 0.01)
     }
 
@@ -105,15 +105,15 @@ class FxInstanceTest {
 
         // effectiveDivision = 1.0 * 2 = 2.0 beats = 48 ticks per cycle
         // Use member 1 (center member, offset=0) for clean assertion
-        // At tick 24 (1 beat into 2-beat cycle), base phase = 24/48 = 0.5
+        // At tick 25 (1 beat into 2-beat cycle), base phase = 24/48 = 0.5
         // phase = (0.5 + 0.0 - 0.0 + 1.0) % 1.0 = 0.5
-        val phaseAt24 = instance.phaseForMember(tick(24), memberInfo(1, groupSize), groupSize)
+        val phaseAt24 = instance.phaseForMember(tick(25), memberInfo(1, groupSize), groupSize)
         assertEquals(0.5, phaseAt24, 0.01)
 
         // Compare: with NORMAL (4 slots), effectiveDivision = 4.0 beats = 96 ticks
-        // At tick 24, base phase = 24/96 = 0.25
+        // At tick 25, base phase = 24/96 = 0.25
         instance.order = SpreadOrder.NORMAL
-        val phaseLinear = instance.phaseForMember(tick(24), memberInfo(0, groupSize), groupSize)
+        val phaseLinear = instance.phaseForMember(tick(25), memberInfo(0, groupSize), groupSize)
         assertEquals(0.25, phaseLinear, 0.01)
     }
 

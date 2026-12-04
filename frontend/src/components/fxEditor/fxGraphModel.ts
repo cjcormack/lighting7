@@ -457,12 +457,12 @@ export type PlayheadClock =
 export const TICKS_PER_BEAT = 24
 
 /**
- * The master's beat at sample 0, counted from its tick 0 — a cycle's phase is 0 where the tick is a
- * multiple of 24 (`MasterClock.phaseForDivision`), and the desk starts the window at whatever tick
+ * The master's beat at sample 0, counted from its tick 1 — a cycle's phase is 0 on a beat event's
+ * tick, `24n + 1` (`MasterClock.phaseForDivision`), and the desk starts the window at whatever tick
  * the master is on. Null for a `seconds` clock, whose beats have no place in the window.
  */
 export function startBeatOf(clock: PlayheadClock): number | null {
-  return clock.kind === 'master' ? clock.tickAtStart / TICKS_PER_BEAT : null
+  return clock.kind === 'master' ? (clock.tickAtStart - 1) / TICKS_PER_BEAT : null
 }
 
 export interface RulerTick {

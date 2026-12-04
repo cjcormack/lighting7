@@ -1487,15 +1487,16 @@ over a Local FX on the same key (any layer above the bottom one did) now applies
   Include of a live cue does not spawn its children at all but adopts the running instances
   (hall-notes D15): `FxEngine.adoptCueFxAsLocal` for an ad-hoc child, `adoptIntoProgrammerLayer`
   for a layer's FX, each recording `FxInstance.adoptedFrom` (the cue, its stack, priority and source,
-  the child's `CueFxKey` and its settings) before letting go of the cue's tags; `carryFrom` carries it
-  through an edit or a programmer restore, a split's head copies do not. A cue's restamp moves
+  the child's `CueFxKey`, its settings and whether it was running) before letting go of the cue's
+  tags; `carryFrom` carries it through an edit or a programmer restore, a split's head copies do not. A cue's restamp moves
   `adoptedFrom.priority` with its hold, and `weighingStackOf` and `underReplacing` weigh an adopted
   instance by it, so its stack's FX amount and a replacing stack above the cue reach it as before
   Include. A Record or Update that writes the child moves `adoptedFrom`'s settings and key to what it
   wrote. `CueHolds.handBackAdopted` is the way back, on Clear, a Release of its heads and when a
-  programmer layer drops one: tagged with the stack and priority of the cue's hold now, or stopped
-  when nothing holds the cue or the cue already runs that key. A writer that takes an explicit list — the
-  cue and Look bodies, MCP's `create_look` and `create_cue` — stores it in the list's order
+  programmer layer drops one: tagged with the stack and priority of the cue's hold now, and running or
+  paused as Include found it, so a pause is the programmer's only while it holds the FX (beat-timing
+  D15), or stopped when nothing holds the cue or the cue already runs that key. A writer that takes
+  an explicit list — the cue and Look bodies, MCP's `create_look` and `create_cue` — stores it in the list's order
   (`inListOrder`). The spawners give the order back: a cue's GO and loose holds, a Look press,
   Include, copy and duplicate all read a home's FX by `sortOrder`, then id, and add them in that
   order, so their compose orders follow it, and FX that Include brings into the programmer take their
@@ -1708,16 +1709,25 @@ nothing, and an FX that names no shape bounces bit for bit as before (P6;
 Then, on that phase, the FX's **direction** and **runs** (§"Amount, direction and runs"): a
 member outside its runs answers `NaN` and paints nothing, and Backward and Bounce read the phase
 backward on the member's own cycles. For an FX with a run count, or a start other than `FREE`, the
-clock is counted from the FX's anchor rather than the master's tick 0 (below). A forever `FREE` FX's phase is exactly what it was — the clock is
-still split into whole cycles and a fraction in integer arithmetic — and the whole-target form
+clock is counted from the FX's anchor rather than the master's origin (below). A forever `FREE` FX's
+clock is split into whole cycles and a fraction in integer arithmetic — and the whole-target form
 (`calculatePhase`) is the same function at offset 0 — except for a copy split off a spread
 (`FxInstance.splitMember`), which makes its member's call: that member's offset and group size.
+
+**A beat event and a phase 0 are one tick** (beat-timing plan D7). `MasterClock` numbers its ticks
+from 1 and fires a beat on the first tick of each beat, 1, 25, 49, and `SpeedMasterBank`'s follower
+mapping, `1 + floor((leaderTick − 1) × num / den)`, keeps that numbering on every follower. A `FREE`
+FX counts from the same tick, `FxPhase.ORIGIN_TICK` (`FxPhase.freeElapsed` is `tick − 1`, 0 before
+it), and every `NEXT_` grid starts there too, so a Cut chase steps on the tick the beat lamp lights,
+on a leader and on a follower; `BeatStepTickTest` holds the two together.
+`MasterClock.phaseForDivision` and the editor's ruler (`startBeatOf`, `(tickAtStart − 1) / 24`) count from the same tick.
 
 **Where an FX starts** (moving-head-fx plan D13). A beat FX's clock is its master's tick count, so a
 `FREE` FX — the default, and every FX stored before the field — pressed mid-bar comes in mid-cycle.
 `FxStart` (`fx/FxStart.kt`) is the stored choice, an `FxDynamics` field: `RESTART` anchors the clock at
-the FX's first pass, `NEXT_BEAT` and `NEXT_BAR` at the master's next multiple of 24 or 96 ticks at or
-after it (`FxStart.anchorAt`), the grid a `FREE` FX's phase 0 falls on. The anchor is
+the FX's first pass, `NEXT_BEAT` and `NEXT_BAR` at the master's next beat or fourth beat at or after it,
+a tick `1 + 24n` or `1 + 96n` (`FxStart.anchorAt`), the grid a `FREE` FX's phase 0 falls on. The
+anchor is
 `FxInstance.anchorTick`, the one a run count reads, so runs count from the start; it is set on the first
 pass that counts from it (`FxPhase.countsFromAnchor`: runs, or an anchored start), and a master whose
 count goes back before it re-anchors: at once by more than the start's grid (`FxStart.gridTicks`), and
@@ -1729,7 +1739,8 @@ pass, so `NEXT_BEAT` and `NEXT_BAR` run as `RESTART`. **Only a spawn anchors**: 
 the anchor to a swap, a split's copies and a restore, and a GO's continuing FX is the same instance, so
 an FX carried across a GO, re-prioritised on a press or swapped for a speed change keeps its place. A GO
 handing a run on to another start, or *Update stage* aligning one, edits it with `FxEdit.startKeepsPlace`:
-the count is re-expressed rather than restarted (onto an anchored start from `FREE` the anchor is tick 0;
+the count is re-expressed rather than restarted (onto an anchored start from `FREE` the anchor is
+the origin tick;
 back onto `FREE` the anchor becomes a `CycleShift`, gliding onto the grid as `keepCycles`' does). A move
 to another speed master shifts the anchor onto the new master's ticks, so as many have run; one still
 waiting waits for the new master's boundary. Any other new count or new start (`updateFx`'s `newRuns`,

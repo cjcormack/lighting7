@@ -217,7 +217,7 @@ class ElementModeWholeTest {
                 elementMode = ElementMode.WHOLE
             }
             val ticksPerCycle = (MasterClock.TICKS_PER_BEAT * 4.0).toLong()
-            val clock = FxSampleClock(ticks = { 10 * ticksPerCycle }, msPerTicks = { 20.0 }, rateScales = { 1.0 })
+            val clock = FxSampleClock(ticks = { 10 * ticksPerCycle + FxPhase.ORIGIN_TICK }, msPerTicks = { 20.0 }, rateScales = { 1.0 })
             val rows = rig.engine.sampler { registry.createFx(it.fxTypeId, it.effect.parameters) }
                 .sample(FxSampleRequest(listOf(cycle), FxSampleRequest.Include.ONLY, window = FxSampleWindow.Cycles(2.0)), clock)
                 .attribute("rgbColour")!!.rows

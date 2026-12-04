@@ -147,7 +147,7 @@ class FxSpeedPhaseTest {
 
     private fun change(tick: Long, from: Double, to: Double, shift: CycleShift? = null, dyn: FxDynamics = forever, anchor: Long = 0): CycleShift? {
         val grid = FxPhase.glideGridCycles(dyn.direction).takeIf { dyn.runs == null && FxPhase.isSnappedCycle(to) }
-        val elapsed = if (dyn.runs == null) tick else tick - anchor
+        val elapsed = if (dyn.runs == null) FxPhase.freeElapsed(tick) else tick - anchor
         return CycleShift.across(tick, elapsed, shift, FxPhase.beatCycleTicks(from), FxPhase.beatCycleTicks(to), grid)
     }
 

@@ -199,6 +199,7 @@ class FxEngine(
             val failures = effect.consecutiveTickFailures
             effect.consecutiveTickFailures = 0
             effect.pause()
+            effect.pausedByFailure = true
             // isRunning is part of effect coverage; see [rebuildSortedSnapshots].
             fxListEpoch.incrementAndGet()
 
@@ -1788,10 +1789,10 @@ class FxEngine(
 
     /**
      * The count [before] had, re-expressed under this instance's new start so its phase does not move:
-     * onto an anchored start from a free one, the anchor is its clock's zero; back onto a free one, the
-     * anchor becomes a shift, which a forever beat effect on a power of two of a beat glides onto its
-     * master's grid, as [keepCycles] does. Written unconditionally, since a pass between the reading
-     * and the new dynamics may have re-anchored.
+     * onto an anchored start from a free one, the anchor is its clock's origin ([FxPhase.ORIGIN_TICK]);
+     * back onto a free one, the anchor becomes a shift, which a forever beat effect on a power of two of
+     * a beat glides onto its master's grid, as [keepCycles] does. Written unconditionally, since a
+     * pass between the reading and the new dynamics may have re-anchored.
      */
     private fun FxInstance.keepPlaceAcrossStart(before: PlaceInRun) {
         val counts = FxPhase.countsFromAnchor(dynamics)
@@ -1801,7 +1802,7 @@ class FxEngine(
                 anchorScaledMs = before.anchorScaledMs
             }
             counts -> {
-                anchorTick = 0L
+                anchorTick = FxPhase.ORIGIN_TICK
                 anchorScaledMs = 0.0
             }
             timingSource == TimingSource.BEAT -> {
@@ -1809,7 +1810,7 @@ class FxEngine(
                 if (before.anchorTick == FxInstance.UNANCHORED) return
                 val tick = speedMasters.clockFor(speedMasterSlot).currentTick.tickNumber
                 val elapsed = (tick - before.anchorTick).coerceAtLeast(0L)
-                val shift = elapsed + (before.cycleShift?.at(tick) ?: 0.0) - tick
+                val shift = elapsed + (before.cycleShift?.at(tick) ?: 0.0) - FxPhase.freeElapsed(tick)
                 val cycleTicks = FxPhase.beatCycleTicks(timing.cycle)
                 cycleShift = if (cycleTicks > 0 && FxPhase.isSnappedCycle(timing.cycle)) {
                     val grid = FxPhase.glideGridCycles(dynamics.direction) * cycleTicks
@@ -1881,7 +1882,7 @@ class FxEngine(
         if (timingSource == TimingSource.BEAT) {
             val tick = speedMasters.clockFor(speedMasterSlot).currentTick.tickNumber
             val elapsed = when {
-                !FxPhase.countsFromAnchor(dyn) -> tick
+                !FxPhase.countsFromAnchor(dyn) -> FxPhase.freeElapsed(tick)
                 anchorTick == FxInstance.UNANCHORED || tick < anchorTick -> return
                 else -> tick - anchorTick
             }
@@ -2208,7 +2209,7 @@ class FxEngine(
     /** Record where this cue instance came from and let go of the cue's tags, for an adoption. */
     private fun FxInstance.takeFromCue() {
         val cue = cueId ?: return
-        adoptedFrom = AdoptedCueFx(cue, cueStackId, priority, source, cueFxKey(), settingsSnapshot(speedMasters.master1Uuid()))
+        adoptedFrom = AdoptedCueFx(cue, cueStackId, priority, source, cueFxKey(), settingsSnapshot(speedMasters.master1Uuid()), isRunning)
         cueId = null
         cueStackId = null
         cueLayerId = null
@@ -2216,13 +2217,15 @@ class FxEngine(
 
     /**
      * Give adopted instances back to the cues they came from (`CueHolds.handBackAdopted`): each takes
-     * the tags and priority its [AdoptedCueFx] names, and sheds everything the programmer gave it.
+     * the tags, priority and running state its [AdoptedCueFx] names, and sheds everything the
+     * programmer gave it, its pause or resume included.
      */
     internal fun returnAdoptedToCue(returning: List<Pair<FxInstance, AdoptedCueFx>>) {
         if (returning.isEmpty()) return
         touchLocal(returning.map { it.first })
         synchronized(localRankLock) {
             for ((effect, from) in returning) {
+                if (!from.running) effect.pause() else if (!effect.pausedByFailure) effect.resume()
                 effect.cueId = from.cueId
                 effect.cueStackId = from.cueStackId
                 effect.priority = from.priority

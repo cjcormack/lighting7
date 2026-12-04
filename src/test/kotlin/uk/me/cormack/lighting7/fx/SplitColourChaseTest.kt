@@ -170,9 +170,9 @@ class SplitColourChaseTest {
                 FxTiming(cycle = 2.0),
             ),
         )
-        rig.engine.processBeatTick(tick(22))
+        rig.engine.processBeatTick(tick(23))
         assertEquals(MartinMac250Fixture.Colour.RED.level.toInt(), rig.at(203), "red to the step's edge")
-        rig.engine.processBeatTick(tick(24))
+        rig.engine.processBeatTick(tick(25))
         assertEquals(MartinMac250Fixture.Colour.BLUE_108.level.toInt(), rig.at(203))
     }
 

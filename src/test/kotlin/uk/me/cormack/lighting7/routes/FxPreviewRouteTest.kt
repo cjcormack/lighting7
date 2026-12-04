@@ -50,14 +50,14 @@ import kotlin.test.assertTrue
  * samples for the same FX, window and clock — the route adds no maths — and asking writes nothing.
  * The sampler's agreement with the stage is `FxSamplerParityTest`'s.
  *
- * The parity cases drive [previewFx] on a clock held still at tick 0, 20 ms a tick (125 BPM), so the
- * sampler can be asked the same question; the wire's cases go through HTTP.
+ * The parity cases drive [previewFx] on a clock held still at tick 1, its first beat's, 20 ms a tick
+ * (125 BPM), so the sampler can be asked the same question; the wire's cases go through HTTP.
  */
 class FxPreviewRouteTest : RouteIntegrationTest() {
 
     private val engine get() = state.show.fxEngine
 
-    private val clock = FxSampleClock(ticks = { 0L }, msPerTicks = { 20.0 }, rateScales = { 1.0 })
+    private val clock = FxSampleClock(ticks = { 1L }, msPerTicks = { 20.0 }, rateScales = { 1.0 })
 
     private fun seedHexes(count: Int, group: String = "quad"): List<String> {
         val keys = (0 until count).map { "hex-$it" }
@@ -169,7 +169,7 @@ class FxPreviewRouteTest : RouteIntegrationTest() {
         assertEquals("INTENSITY", answer.lanes.single().family)
         assertEquals(96, answer.window.samples, "two cycles, 48 to a cycle")
         assertEquals(8.0, answer.window.beats, "two cycles of one bar")
-        assertEquals(0L, answer.clock.single().tickAtStart)
+        assertEquals(1L, answer.clock.single().tickAtStart)
         assertEquals(480.0, answer.clock.single().msPerBeat)
     }
 

@@ -207,10 +207,11 @@ describe('the graph', () => {
     draw()
     const canvas = screen.getByLabelText('Intensity graph')
     // Sample 1 of Hex 2, a quarter of the way through the cycle starting at sample 0. The window
-    // starts at tick 1000, beat 41⅔, so sample 1 is beat 42⅙: the 3rd of its bar.
+    // starts at tick 1000, 999 ticks after beat 0's tick 1: beat 41⅝, so sample 1 is beat 42⅛, the
+    // 3rd of its bar.
     fireEvent.pointerMove(canvas, { clientX: 102, clientY: 40 })
     const readout = document.querySelector('[data-fx-graph-readout]')!
-    expect(readout).toHaveTextContent('Beat 3.17')
+    expect(readout).toHaveTextContent('Beat 3.13')
     expect(readout).toHaveTextContent('Hex 2')
     expect(readout).toHaveTextContent('Level 50 %')
     expect(readout).toHaveTextContent('Phase 90°')

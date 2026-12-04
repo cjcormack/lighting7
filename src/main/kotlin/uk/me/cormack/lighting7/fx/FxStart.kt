@@ -14,7 +14,7 @@ enum class FxStart {
     NEXT_BAR,
     ;
 
-    /** Whether the FX counts from its own anchor rather than its master's tick 0. */
+    /** Whether the FX counts from its own anchor rather than its master's origin ([FxPhase.ORIGIN_TICK]). */
     val anchored: Boolean get() = this != FREE
 
     /** The beat grid a `NEXT_` form waits for, in master ticks; 0 for one that starts at once. */
@@ -25,11 +25,14 @@ enum class FxStart {
             NEXT_BAR -> (MasterClock.TICKS_PER_BEAT * CycleLength.ONE_BAR).toLong()
         }
 
-    /** The master tick a beat FX first passed at [tick] counts from: [tick], or the next boundary at or after it. */
+    /**
+     * The master tick a beat FX first passed at [tick] counts from: [tick], or the next boundary at or
+     * after it, counted from [FxPhase.ORIGIN_TICK] so it is a tick its master's beat event fires on.
+     */
     fun anchorAt(tick: Long): Long {
         val grid = gridTicks
         if (grid <= 0L) return tick
-        return Math.floorDiv(tick + grid - 1, grid) * grid
+        return FxPhase.ORIGIN_TICK + Math.floorDiv(tick - FxPhase.ORIGIN_TICK + grid - 1, grid) * grid
     }
 
     companion object {
