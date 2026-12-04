@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Beat-true FX timing plan</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout: one reading column (max 46rem) with full-width figures and tables inside it.
+   Amber is the beat lamp and marks "today"; teal marks "proposed". */
+:root {
+  --paper: #f3f4f6;
+  --panel: #ffffff;
+  --ink: #1b2130;
+  --muted: #5d6677;
+  --line: #d5d9e0;
+  --beat: #b86a00;      /* today / beat lamp */
+  --next: #0b7a75;      /* proposed */
+  --bad: #b3261e;
+  --c1: #d6336c; --c2: #2f9e44; --c3: #1c7ed6; --c4: #e8a400;
+  --display: "IBM Plex Sans Condensed", "Arial Narrow", sans-serif;
+  --body: "IBM Plex Sans", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --paper: #14171d; --panel: #1c2029; --ink: #e6e8ee; --muted: #9aa3b4; --line: #333a48;
+    --beat: #f0a63a; --next: #4fc4bd; --bad: #f2867f;
+    --c1: #f06595; --c2: #51cf66; --c3: #4dabf7; --c4: #ffd43b;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #14171d; --panel: #1c2029; --ink: #e6e8ee; --muted: #9aa3b4; --line: #333a48;
+  --beat: #f0a63a; --next: #4fc4bd; --bad: #f2867f;
+  --c1: #f06595; --c2: #51cf66; --c3: #4dabf7; --c4: #ffd43b;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.55 var(--body); }
+main { max-width: 46rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; display: flex; flex-direction: column; gap: 1.1rem; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; line-height: 1.15; }
+h1 { font-size: 2.3rem; }
+h2 { font-size: 1.55rem; margin-top: 1.8rem; padding-top: 1.2rem; border-top: 2px solid var(--ink); }
+h3 { font-size: 1.15rem; margin-top: .8rem; }
+p, ul, ol { margin: 0; }
+ul, ol { padding-left: 1.25rem; display: flex; flex-direction: column; gap: .35rem; }
+.lede { font-size: 1.1rem; color: var(--muted); }
+.meta { font: 500 .8rem var(--mono); color: var(--muted); }
+code { font: .86em var(--mono); background: color-mix(in srgb, var(--line) 45%, transparent); padding: .05em .3em; border-radius: 3px; overflow-wrap: anywhere; }
+a { color: var(--next); }
+.tw { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: .9rem; background: var(--panel); }
+th, td { text-align: left; vertical-align: top; padding: .5rem .65rem; border: 1px solid var(--line); }
+th { font-weight: 600; background: color-mix(in srgb, var(--line) 35%, var(--panel)); }
+td.n { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pill { display: inline-block; font: 500 .72rem var(--mono); padding: .1rem .45rem; border-radius: 99px; border: 1px solid currentColor; white-space: nowrap; }
+.pill.today { color: var(--beat); } .pill.next { color: var(--next); } .pill.bug { color: var(--bad); }
+figure { margin: .4rem 0; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 1rem; }
+figure svg { display: block; width: 100%; height: auto; }
+figcaption { font-size: .85rem; color: var(--muted); margin-top: .6rem; }
+svg text { font: 11px var(--mono); fill: var(--muted); }
+svg .lab { fill: var(--ink); font-weight: 500; }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; }
+.mock { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: .9rem; display: flex; flex-direction: column; gap: .6rem; font-size: .88rem; }
+.mock h4 { margin: 0; font: 600 .75rem var(--mono); letter-spacing: .04em; text-transform: uppercase; }
+.mock h4.today { color: var(--beat); } .mock h4.next { color: var(--next); }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.lbl { color: var(--muted); min-width: 5.5rem; }
+.chip { font: 500 .8rem var(--mono); border: 1px solid var(--line); border-radius: 4px; padding: .2rem .5rem; }
+.chip.on { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+.btn { font: 600 .8rem var(--body); border: 1px solid var(--ink); border-radius: 4px; padding: .3rem .7rem; }
+.lamp { width: .8rem; height: .8rem; border-radius: 50%; background: var(--beat); box-shadow: 0 0 0 3px color-mix(in srgb, var(--beat) 30%, transparent); }
+.note { color: var(--muted); font-size: .82rem; }
+.sw { display: inline-block; width: 1.1rem; height: 1.1rem; border-radius: 3px; }
+.q { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--next); border-radius: 4px; padding: .7rem .9rem; display: flex; flex-direction: column; gap: .3rem; }
+.q b { font-weight: 600; }
+.rec { font-size: .88rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+<p class="meta">lighting7 · design record · 4 December 2026 · the plan is docs/plans/beat-timing-plan.md</p>
+<h1>Beat-true FX timing</h1>
+<p class="lede">Make a tap land the beat where the operator tapped, let a chase's speed be set per step in beats, and fix a paused FX that stays paused after Clear. Six sessions.</p>
+
+<h2>What is wrong today</h2>
+<div class="tw"><table>
+<tr><th>#</th><th>What the operator sees</th><th>Why</th></tr>
+<tr><td class="n">1</td><td>Tapping SM1 in time with a song gets the tempo right, but chases still change off the beat.</td><td>A tap only sets BPM (<code>MasterClock.tap</code> → <code>setBpm</code>). FX phase is the tick counter, which a tap never moves.</td></tr>
+<tr><td class="n">2</td><td>Speed is "×1 = one cycle a bar". A 3-colour chase at one colour a beat needs Speed <code>4/3</code>, and adding a colour means retyping it as ×1.</td><td>The stored <code>cycle</code> is the whole cycle in beats, and a bar is fixed at 4 beats (<code>ONE_BAR = 4.0</code>, <i>Next bar</i> = 96 ticks).</td></tr>
+<tr><td class="n">3</td><td>Include the live cue, pause one of its FX, Clear: the FX goes back to the cue still paused. <span class="pill bug">bug</span></td><td>Pause is a runtime flag (<code>isRunning</code>), not a stored setting. <code>CueHolds.handBackAdopted</code> only undoes settings, and <code>FxEngine.returnAdoptedToCue</code> never resumes.</td></tr>
+<tr><td class="n">4</td><td>FX change one tick (1/24 beat, about 21 ms at 120 BPM) before the beat lamp. <span class="pill bug">bug, to confirm</span></td><td>The beat fires on ticks 1, 25, 49…; a Free FX's phase 0 falls on ticks 0, 96…, and <code>FxStart.anchorAt</code> on multiples of 24. Found by reading the code, not yet reproduced.</td></tr>
+</table></div>
+
+<h2>How other desks do it</h2>
+<p>From manufacturers' manuals, read through search excerpts because the manual sites could not be fetched directly from this session. Items marked * are from memory or inferred, not quoted.</p>
+<div class="tw"><table>
+<tr><th>Desk</th><th>Does a tap move the beat?</th><th>Separate controls</th><th>Speed of a chase</th></tr>
+<tr><td>ChamSys MagicQ</td><td><b>Yes, by default.</b> "All controlled chases and FX will be phase synced to the Taps as well as setting the speed."</td><td>Per-master <i>No Tap Sync</i> (tempo only). Ctrl+Flash "resyncs all the FX controlled by the Speed Master".</td><td>Speed master has a speed and a divisor; double and halve keys. Per head or per step timing.</td></tr>
+<tr><td>MA grandMA3</td><td><b>Yes.</b> <i>Learn</i> "is a combination of LearnSpeed and ReSync" and sets "both the starting point and speed".</td><td><i>LearnSpeed</i> is rate only, <i>ReSync</i> is phase only.</td><td>BPM with a SpeedScale multiplier. One beat per sequence cue*.</td></tr>
+<tr><td>Avolites Titan</td><td><b>Yes.</b> BPM masters hold "both a BPM speed and a synchronisation time"; shapes and effects are "synchronised to the tap time".</td><td><i>Edge Sync</i> nudges the sync forwards or backwards.</td><td>Per step: "60 BPM is equivalent to one step per second". Multipliers ×2 to ×32, kept or reset on tap.</td></tr>
+<tr><td>High End Hog 4</td><td>Yes*: Tap Sync taps the Go key, so each tap steps the chase.</td><td>None found.</td><td>Per step: "each cue step is the equivalent to a beat" (weakly sourced). Effects are per cycle.</td></tr>
+<tr><td>ETC Eos</td><td>No. Learn Time samples a rate in the effect editor.</td><td>None found.</td><td>BPM derived from cycle or step time.</td></tr>
+<tr><td>Resolume (VJ)</td><td>No. Tap sets rate.</td><td><i>Resync</i>, pressed "on the first beat of the new phrase", jumps everything to bar 1 beat 1.</td><td>Bars and phrases.</td></tr>
+</table></div>
+<p><b>The pattern.</b> On the three busking desks a tap sets tempo and phase together, with a tempo-only option and a separate resync beside it. Chases are counted per step, one step a beat, so adding a step keeps the step rate. No lighting desk in the research has bars or a time signature; those belong to DJ and VJ tools (Resolume, Ableton Link's "quantum", SoundSwitch).</p>
+<p class="note">Sources: docs.chamsys.co.uk/magicq/manual/busking.html · help.malighting.com/grandMA3/2.5/HTML/keyword_learn.html and masters_speed.html · manual.avolites.com/docs/running-the-show/playback-controls and /docs/chases/chase-timing · etcconnect.com/webdocs/Controls/HOG/HTML/en/sect-advanced_playback.htm · resolume.com/article/38 · ableton.github.io/link</p>
+
+<h2>Proposed approach</h2>
+
+<h3>A. A tap lands the beat</h3>
+<p>Every tap that reaches a running master moves its nearest beat boundary onto the tap, as well as setting the tempo once there are two taps. A single tap with the tempo already right is a re-sync on its own.</p>
+<figure>
+<svg viewBox="0 0 680 190" role="img" aria-label="Taps against the beat grid, today and proposed">
+  <text x="0" y="14" class="lab">Your taps</text>
+  <g stroke="var(--ink)" stroke-width="2"><path d="M150 22v16M270 22v16M390 22v16M510 22v16"/></g>
+  <g fill="var(--ink)"><circle cx="150" cy="20" r="4"/><circle cx="270" cy="20" r="4"/><circle cx="390" cy="20" r="4"/><circle cx="510" cy="20" r="4"/></g>
+  <text x="0" y="74" class="lab">Today</text>
+  <path d="M90 82H670" stroke="var(--line)" stroke-width="2"/>
+  <g stroke="var(--beat)" stroke-width="3"><path d="M100 70v24M205 70v24M320 70v24M440 70v24M560 70v24"/></g>
+  <text x="100" y="110">beat stays where it was; only the spacing follows the taps</text>
+  <g stroke="var(--line)" stroke-dasharray="3 3"><path d="M150 38v130M270 38v130M390 38v130M510 38v130"/></g>
+  <text x="0" y="148" class="lab">Proposed</text>
+  <path d="M90 156H670" stroke="var(--line)" stroke-width="2"/>
+  <g stroke="var(--next)" stroke-width="3"><path d="M100 144v24M150 144v24M270 144v24M390 144v24M510 144v24M630 144v24"/></g>
+  <text x="100" y="184">first tap pulls the beat onto it; later taps keep it there</text>
+</svg>
+<figcaption>Vertical bars are SM1's beats. Today the grid keeps its old position; proposed, it sits on the taps.</figcaption>
+</figure>
+<ul>
+<li><b>The counter never goes backwards.</b> If the clock is behind the tap (its beat was about to come), it catches up at once, at most 12 ticks, which is the burst the stall catch-up already allows. If it is ahead (its beat just went), it waits: the remaining ticks of the beat are spread over the tapped interval. A Cut chase therefore steps on the tap or holds a moment, and never repeats a step.</li>
+<li><b>One door.</b> Rail tap, MIDI tap, MCP and a script's <code>tap</code> all go through <code>SpeedMasterBank.tap</code>, so all of them align. Followers have no timer and take the leader's alignment through the existing tick mapping. A wall-clock FX has no beat and is untouched.</li>
+<li><b>Held and Blind taps</b> (<code>programmer.tapTempo</code>, a tap in Blind) align only when the tempo they set lands on the running clock, as the tempo itself does today.</li>
+<li><b>Tempo-only option per master</b>, as MagicQ's <i>No Tap Sync</i>: a master whose FX should keep their place when the tempo is nudged.</li>
+<li><b>Resync</b>, a button beside Tap (and a bindable surface control): every FX on the master starts its cycle from the top on the press. This is the answer to "which beat is beat 1", and is how MagicQ, grandMA3 and Resolume answer it. Taps align beats; Resync aligns cycles.</li>
+<li><b>The one-tick lead is fixed first</b> (problem 4), so the beat a tap places is the tick FX step on.</li>
+</ul>
+
+<h3>B. Speed in beats, and per step for a chase</h3>
+<p>The editor stops talking in bars. A step FX (Colour Cycle, Palette Steps, Slot Steps: anything with <code>stepsFrom</code>) stores its speed as <b>beats per step</b>, and the desk works out the cycle from the step count when the FX runs. This is the rule the spread already uses for "each head later by 1 step" (<code>spreadUnit: STEP</code>), applied to speed.</p>
+<figure>
+<svg viewBox="0 0 680 230" role="img" aria-label="Adding a fourth colour, today and proposed">
+  <g>
+    <text x="0" y="12" class="lab">Beats</text>
+    <g stroke="var(--line)"><path d="M100 4v220M240 4v220M380 4v220M520 4v220M660 4v220"/></g>
+    <text x="104" y="12">1</text><text x="244" y="12">2</text><text x="384" y="12">3</text><text x="524" y="12">4</text>
+  </g>
+  <text x="0" y="40" class="lab">Today, 4/3</text>
+  <rect x="100" y="26" width="140" height="20" fill="var(--c1)"/><rect x="240" y="26" width="140" height="20" fill="var(--c2)"/><rect x="380" y="26" width="140" height="20" fill="var(--c3)"/><rect x="520" y="26" width="140" height="20" fill="var(--c1)"/>
+  <text x="0" y="72" class="lab">+ a colour</text>
+  <rect x="100" y="58" width="105" height="20" fill="var(--c1)"/><rect x="205" y="58" width="105" height="20" fill="var(--c2)"/><rect x="310" y="58" width="105" height="20" fill="var(--c3)"/><rect x="415" y="58" width="105" height="20" fill="var(--c4)"/><rect x="520" y="58" width="105" height="20" fill="var(--c1)"/><rect x="625" y="58" width="35" height="20" fill="var(--c2)"/>
+  <text x="100" y="96" fill="var(--beat)">steps stretch to ¾ beat and drift off the beat until Speed is retyped as ×1</text>
+  <text x="0" y="146" class="lab">Proposed</text>
+  <rect x="100" y="132" width="140" height="20" fill="var(--c1)"/><rect x="240" y="132" width="140" height="20" fill="var(--c2)"/><rect x="380" y="132" width="140" height="20" fill="var(--c3)"/><rect x="520" y="132" width="140" height="20" fill="var(--c1)"/>
+  <text x="0" y="178" class="lab">+ a colour</text>
+  <rect x="100" y="164" width="140" height="20" fill="var(--c1)"/><rect x="240" y="164" width="140" height="20" fill="var(--c2)"/><rect x="380" y="164" width="140" height="20" fill="var(--c3)"/><rect x="520" y="164" width="140" height="20" fill="var(--c4)"/>
+  <text x="100" y="204" fill="var(--next)">"1 beat a step" is what is stored, so every colour still changes on the beat</text>
+</svg>
+<figcaption>A three-colour Cut chase at one colour a beat, then with a fourth colour added.</figcaption>
+</figure>
+<ul>
+<li><b>Stored</b> as a nullable <code>cycle_unit</code> beside <code>cycle</code> on the three stored FX homes (<code>look_fx</code>, <code>cue_ad_hoc_fx</code>, <code>palette_fx</code>) and the live instance: <code>STEP</code>, or null for today's whole cycle. No existing row changes meaning. It is portable show content, so it goes through the exporter, importer and sync DTOs with a <code>formatVersion</code> bump to the next free number.</li>
+<li><b>A new step FX starts at 1 beat a step</b>, as a new step FX already starts one step behind per head. <b>Every existing chase moves too</b>: a one-time step rewrites each stored step FX as beats per step, and each plays exactly as it did, because its cycle is still step × count.</li>
+<li><b>Adding or removing a step keeps the place.</b> The cycle length changes, so the swap keeps the step boundary on the beat rather than the elapsed fraction of the old cycle.</li>
+<li><b>Other FX</b> (Wave, Rainbow, the flickers) keep a whole-cycle speed, read as "a cycle every 4 beats" instead of "×1". The slider, its power-of-two snaps and the stored value are unchanged; only the words move.</li>
+<li><b>No time signature.</b> No lighting desk in the research has one, and once nothing reads in bars there is little left for it to do. <i>Next bar</i> remains "the next 4th beat" and is renamed to say so; Resync covers the downbeat.</li>
+<li><b>Whole ticks get easier.</b> A step of whole ticks times any step count is a whole-tick cycle, so the truncation the editor now rounds around (×5 is 19 ticks) cannot arise for a chase.</li>
+</ul>
+
+<h3>C. A paused FX is resumed when the programmer lets it go</h3>
+<p>While the programmer holds an adopted cue FX, a pause is the programmer's. Every way back to the cue goes through <code>CueHolds.handBackAdopted</code> (Clear, a Release of its heads, a programmer layer dropping it), so that is where the FX returns to the running state it had when Include took it. The adoption record (<code>AdoptedCueFx</code>) gains that one flag; an FX the operator had paused on the cue before Include stays paused.</p>
+
+<h2>Designs</h2>
+<h3>FX editor, Speed section, on a step FX</h3>
+<div class="cols">
+  <div class="mock">
+    <h4 class="today">Today</h4>
+    <div class="row"><span class="lbl">Speed</span><span class="chip">×¼</span><span class="chip">×½</span><span class="chip">×1</span><span class="chip">×2</span><span class="chip">×4</span><span class="chip on">4/3</span></div>
+    <div class="note">×1.33 · M1 · 1.5 s a cycle at 120 BPM</div>
+    <div class="row"><span class="lbl">Colours</span><span class="sw" style="background:var(--c1)"></span><span class="sw" style="background:var(--c2)"></span><span class="sw" style="background:var(--c3)"></span></div>
+    <div class="note">Nothing says how long a colour lasts. The operator divides 4 by the colour count.</div>
+  </div>
+  <div class="mock">
+    <h4 class="next">Proposed</h4>
+    <div class="row"><span class="lbl">Each colour</span><span class="chip">¼</span><span class="chip">½</span><span class="chip on">1 beat</span><span class="chip">2</span><span class="chip">4</span><span class="chip">…</span></div>
+    <div class="note">1 beat a colour · M1 · 3 colours, 3 beats a cycle · 0.5 s a colour at 120 BPM</div>
+    <div class="row"><span class="lbl">Colours</span><span class="sw" style="background:var(--c1)"></span><span class="sw" style="background:var(--c2)"></span><span class="sw" style="background:var(--c3)"></span><span class="chip">+</span></div>
+    <div class="row"><span class="lbl">Count by</span><span class="chip on">Step</span><span class="chip">Whole cycle</span></div>
+    <div class="note">"Whole cycle" is today's behaviour, for a chase that must fill a fixed number of beats however many colours it has.</div>
+  </div>
+</div>
+<p class="note">The label takes the FX's own word for a step: "Each colour", "Each palette", "Each slot". Chips on the cue and in the programmer read <code>1 beat/step · M1</code> in place of <code>×1.33 · M1</code>.</p>
+
+<h3>FX editor, Speed section, on any other FX</h3>
+<div class="cols">
+  <div class="mock"><h4 class="today">Today</h4><div class="row"><span class="lbl">Speed</span><span class="chip">×½</span><span class="chip on">×1</span><span class="chip">×2</span></div><div class="note">1 bar · 2.0 s a cycle at 120 BPM</div></div>
+  <div class="mock"><h4 class="next">Proposed</h4><div class="row"><span class="lbl">One cycle</span><span class="chip">2</span><span class="chip on">4 beats</span><span class="chip">8</span></div><div class="note">4 beats a cycle · M1 · 2.0 s at 120 BPM</div></div>
+</div>
+
+<h3>Speed master card</h3>
+<div class="cols">
+  <div class="mock">
+    <h4 class="today">Today</h4>
+    <div class="row"><span class="lamp"></span><b>SM1</b><span class="chip">120.0 BPM</span></div>
+    <div class="row"><span class="btn">Tap</span><span class="chip">×½</span><span class="chip">×2</span></div>
+    <div class="note">Tap sets the tempo. The lamp keeps its own beat.</div>
+  </div>
+  <div class="mock">
+    <h4 class="next">Proposed</h4>
+    <div class="row"><span class="lamp"></span><b>SM1</b><span class="chip">120.0 BPM</span></div>
+    <div class="row"><span class="btn">Tap</span><span class="btn">Resync</span><span class="chip">×½</span><span class="chip">×2</span></div>
+    <div class="note">The lamp flashes on each tap, because the tap is the beat. Resync restarts every FX on SM1 from its first step.</div>
+    <div class="row"><span class="lbl">On tap</span><span class="chip on">Tempo and beat</span><span class="chip">Tempo only</span></div>
+    <div class="note">In the master's detail sheet, not on the card.</div>
+  </div>
+</div>
+
+<h2>Sessions</h2>
+<p>Each is one pull request, stacked on the one before, with the backend and its frontend together.</p>
+<div class="tw"><table>
+<tr><th>#</th><th>Session</th><th>What it changes</th><th>Size</th></tr>
+<tr><td class="n">1</td><td><b>Two fixes</b></td><td>Paused FX resumed on hand-back (<code>AdoptedCueFx</code>, <code>handBackAdopted</code>), with a test for Clear, Release and a layer drop. Reproduce the one-tick lead with a test that puts a beat event and a Cut step on one tick, then fix it in <code>FxPhase</code> and <code>FxStart.anchorAt</code>. Backend only; no stored data changes.</td><td>Small</td></tr>
+<tr><td class="n">2</td><td><b>A tap lands the beat</b></td><td><code>MasterClock</code> gains the alignment (catch up or wait, never backwards) and <code>SpeedMasterBank.tap</code> calls it; followers, held and Blind taps as above. Lamp flashes on a tap. Tests on virtual time. No schema change.</td><td>Medium</td></tr>
+<tr><td class="n">3</td><td><b>Resync and tempo-only</b></td><td>Resync through the bank, a WebSocket frame, the rail button, a surface binding and MCP. <code>speed_masters.tap_sync</code> (portable, a sync format bump, exporter, importer, <code>RichProjectFixture</code>) and its switch on the master sheet.</td><td>Medium</td></tr>
+<tr><td class="n">4</td><td><b>Speed per step</b></td><td><code>cycle_unit</code> on the three FX homes and the instance (a sync format bump); the engine resolves the cycle from the step count; write-boundary refusals; every FX DTO, <code>updateFx</code>, MCP's FX schemas; a new step FX defaults to 1 beat a step. Editor Speed section for step FX, chips, <code>fxSpeed.ts</code> and its shared fixture.</td><td>Large</td></tr>
+<tr><td class="n">5</td><td><b>Existing chases move</b></td><td>A one-shot data step rewrites every stored step FX to beats per step; the importer does the same for an older archive; the built-in presets follow. Playback is unchanged, which a test holds for every stored row shape.</td><td>Medium</td></tr>
+<tr><td class="n">6</td><td><b>Beats, not bars</b></td><td>Words only: every other FX's speed reads in beats a cycle, <i>Next bar</i> is renamed, the glossary and <code>docs/fx-engineering.md</code> follow. No stored or wire change.</td><td>Small</td></tr>
+</table></div>
+<p>Sessions 1 and 2 fix what you hit without touching stored data. Sessions 4 and 5 change what a show file holds for FX: 4 adds the field, 5 rewrites existing chases onto it without changing how any of them plays.</p>
+
+<h2>Asked and answered</h2>
+<p>Chris, 4 December 2026: the recommendation on every question but 4, where existing chases do move.</p>
+<div class="q"><b>1. Should a single tap move the beat?</b><span>A lone tap carries no tempo, but it does say "the beat is here".</span><span class="rec">Answered, as recommended: yes. It makes one tap a quick re-sync, as on MagicQ and Titan. The risk is a stray tap shifting the beat by up to half a beat.</span></div>
+<div class="q"><b>2. Resync as a separate button, or the first tap of a run?</b><span>Making the first tap also restart every cycle saves a button, but then every re-tap of the tempo restarts the chases.</span><span class="rec">Answered, as recommended: a separate Resync. Taps then never restart anything.</span></div>
+<div class="q"><b>3. Drop bars entirely, or add beats-per-bar to a master?</b><span>A time signature would let "×1" and "Next bar" follow 3/4 or 6/8.</span><span class="rec">Answered, as recommended: drop bars. No lighting desk researched has them, and per-step speed removes the need. It can be added later without undoing anything here.</span></div>
+<div class="q"><b>4. Should existing chases move to per-step speed?</b><span>A stored Colour Cycle at ×1 with four colours is already one beat a colour and could be rewritten as such.</span><span class="rec">Answered: <b>yes, every existing chase moves</b> (the recommendation was no migration). Session 5.</span></div>
+<div class="q"><b>5. What does "One cycle for: Each head" mean on a per-step chase?</b><span>It scales the cycle by the number of head slots, which is a second answer to "how long is a step".</span><span class="rec">Answered, as recommended: hide it while the speed counts by step, and refuse the pair at the write boundary.</span></div>
+<div class="q"><b>6. Should a tap arriving through a held master in Blind align the live beat?</b><span class="rec">Answered, as recommended: no. Nothing a Blind tap does reaches the stage until Blind is left.</span></div>
+</main>
+</body>
+</html>
