@@ -262,6 +262,34 @@ class SpeedMasterRoutesTest : RouteIntegrationTest() {
     }
 
     @Test
+    fun `tempo only round-trips through POST PUT GET and reaches the live bank`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+
+        val created = client.post("/api/rest/projects/$projectId/speed-masters") {
+            contentType(ContentType.Application.Json)
+            setBody(CreateSpeedMasterRequest(name = "Verse", tapSync = false))
+        }.body<SpeedMasterDto>()
+        assertEquals(false, created.tapSync)
+        val uuid = java.util.UUID.fromString(created.uuid)
+        assertEquals(false, state.show.speedMasterBank.masterStates().single { it.uuid == uuid }.tapSync)
+
+        val put = client.put("/api/rest/projects/$projectId/speed-masters/${created.id}") {
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject { put("tapSync", JsonPrimitive(true)) })
+        }
+        assertEquals(HttpStatusCode.OK, put.status, put.bodyAsText())
+        assertEquals(true, client.get("/api/rest/projects/$projectId/speed-masters/${created.id}").body<SpeedMasterDto>().tapSync)
+        assertEquals(true, state.show.speedMasterBank.masterStates().single { it.uuid == uuid }.tapSync)
+
+        val bad = client.put("/api/rest/projects/$projectId/speed-masters/${created.id}") {
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject { put("tapSync", JsonPrimitive("yes")) })
+        }
+        assertEquals(HttpStatusCode.BadRequest, bad.status)
+    }
+
+    @Test
     fun `duplicate names are refused per project`() = testApplication {
         mountTestApp(state)
         val client = jsonClient()

@@ -973,6 +973,12 @@ class FxInstance internal constructor(
     var spent: Boolean = false
 
     /**
+     * The master origin ([MasterClock.ClockTick.originTick]) a beat effect's last pass counted from,
+     * kept once it is [spent] so a later Resync does not fire it again. Owned by the compose pass.
+     */
+    var runOriginTick: Long = FxPhase.ORIGIN_TICK
+
+    /**
      * Most recently calculated phase, for state reporting — the reverse direction from
      * [dynamics]: the compose pass writes it, request threads read it. Written once per effect
      * per pass — the single-target calculators store it themselves, and for member
@@ -1209,7 +1215,9 @@ class FxInstance internal constructor(
     /**
      * A beat effect's phase at [tick] ([FxPhase.beatPhaseAt]) — from the effect's own start where it
      * counts from one, anchoring [anchorTick] on its first pass, from the master's origin
-     * ([FxPhase.ORIGIN_TICK]) otherwise.
+     * ([MasterClock.ClockTick.originTick]) otherwise, and never from before that origin: a Resync
+     * restarts its count, and moves a `NEXT_` start still waiting onto its new grid. A [spent] N-shot
+     * keeps the origin it ran out under ([runOriginTick]).
      */
     private fun beatPhase(
         tick: MasterClock.ClockTick,
@@ -1221,18 +1229,20 @@ class FxInstance internal constructor(
         // A cycle too short to count leaves the anchor alone.
         if (FxPhase.beatCycleTicks(division) <= 0) return 0.0
         val ticks = tick.tickNumber
+        if (!spent) runOriginTick = tick.originTick
+        val origin = runOriginTick
         if (!FxPhase.countsFromAnchor(dynamics)) {
             anchorTick = UNANCHORED
         } else if (
             anchorTick == UNANCHORED || ticks < anchorTick - dynamics.start.gridTicks ||
-            (ticks < anchorTick && ticks < anchorSeenTick)
+            (ticks < anchorTick && (ticks < anchorSeenTick || dynamics.start.offGrid(anchorTick, origin)))
         ) {
             // A master whose count went backwards (a reload) re-anchors rather than counting negative;
-            // one still short of the beat or bar it waits for keeps waiting.
-            anchorTick = dynamics.start.anchorAt(ticks)
+            // one still short of the beat or bar it waits for keeps waiting, on the grid it now has.
+            anchorTick = dynamics.start.anchorAt(ticks, origin)
         }
         anchorSeenTick = ticks
-        return FxPhase.beatPhaseAt(ticks, anchorTick, division, groupSize, dynamics, distributionOffset, runsTally, cycleShift)
+        return FxPhase.beatPhaseAt(ticks, anchorTick, division, groupSize, dynamics, distributionOffset, runsTally, cycleShift, origin)
     }
 
     /** The effective cycle length for a member pass; see [FxPhase.memberDivision]. */

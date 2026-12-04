@@ -664,6 +664,19 @@ sealed interface Does {
         }
     }
 
+    /** Restart every beat FX on a speed master from the top of its cycle (master 1 with no subject). */
+    @Serializable
+    @SerialName("resync")
+    data object Resync : Does {
+        override val spec get() = Spec(WritesTo.TEMPO, MASTER_OR_FIRST, BUTTON, defaultHow = How.ON)
+        override fun led(binding: Binding, site: FeedbackSite): Led = Led.None
+
+        override fun act(on: Subject, op: Op, ctx: SurfaceContext): Acted {
+            val master = master(on) ?: return wrongSubject(on)
+            return if (op == Op.On || op == Op.Toggle) answered(ctx.actions.resyncSpeedMaster(master.value)) else wrongKind(op)
+        }
+    }
+
     /** Halve or double a speed master's tempo (master 1 with no subject). */
     @Serializable
     @SerialName("tempoScale")
@@ -835,7 +848,7 @@ val Does.named: Named?
         is Does.Fire -> Named.Trigger(trigger)
         Does.Select, Does.Locate, is Does.Fan, Does.FxSpeed, is Does.Palette, Does.Look, Does.Cue, Does.Pad, Does.ArmInclude,
         Does.PickUp, Does.Place, Does.Drop, Does.Go, Does.Back, Does.Pause, Does.Stop, Does.GoTo,
-        Does.Standby, Does.FxAmount, Does.Blackout, is Does.GrandMaster, is Does.Tempo, Does.Tap,
+        Does.Standby, Does.FxAmount, Does.Blackout, is Does.GrandMaster, is Does.Tempo, Does.Tap, Does.Resync,
         is Does.TempoScale, is Does.Layer, is Does.Undo, is Does.BuskPage, is Does.WindowFocus,
         is Does.WindowSheet, is Does.SelectionStep, is Does.Clear, is Does.Blind, is Does.Release, Does.Record,
         Does.Update, is Does.Unknown,

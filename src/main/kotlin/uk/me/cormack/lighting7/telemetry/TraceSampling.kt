@@ -108,6 +108,7 @@ object TraceSampling {
             "selection.setFamilies",
             "selection.subselect",
             "selection.toggle",
+            "speedMasters.resync",
             "speedMasters.scale",
             "surfaceEncoderBank.set",
             "surfaceIdentify.begin",

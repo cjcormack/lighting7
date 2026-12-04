@@ -65,6 +65,9 @@ import uk.me.cormack.lighting7.sync.dto.CueStackJson
 import uk.me.cormack.lighting7.models.moveInDarkSettings
 import uk.me.cormack.lighting7.sync.dto.LookJson
 import uk.me.cormack.lighting7.models.DaoLook
+import uk.me.cormack.lighting7.models.DaoSpeedMaster
+import uk.me.cormack.lighting7.models.DaoSpeedMasters
+import uk.me.cormack.lighting7.sync.dto.SpeedMasterJson
 import uk.me.cormack.lighting7.models.DaoLooks
 import uk.me.cormack.lighting7.models.DaoPalette
 import uk.me.cormack.lighting7.models.DaoPalettes
@@ -172,7 +175,7 @@ class ProjectRoundTripTest {
             if (!path.endsWith(".json")) continue
             for (name in old) assertTrue(name !in text, "$path says $name")
         }
-        assertEquals(FormatVersionJson(formatVersion = 60, minReader = 60), canonicalDecode(FormatVersionJson.serializer(), files.getValue("formatVersion.json")))
+        assertEquals(FormatVersionJson(formatVersion = 61, minReader = 61), canonicalDecode(FormatVersionJson.serializer(), files.getValue("formatVersion.json")))
     }
 
     /**
@@ -529,6 +532,28 @@ class ProjectRoundTripTest {
             paletteUnit to cueUnits
         }
         assertEquals("STEP" to listOf("STEP"), importedUnits)
+    }
+
+    /** A master's *Tempo only* (beat-timing D5) exports where set, and only there, and round-trips. */
+    @Test
+    fun `a master's tempo-only setting exports where set and round-trips`() {
+        val projectId = seedRichProject(state)
+        ProjectExporter(state).export(projectId, exportDirA)
+        val masters = exportDocs(exportDirA, "speedMasters", SpeedMasterJson.serializer())
+        assertEquals(listOf("House Tempo"), masters.filter { !it.tapSync }.map { it.name })
+        val format = canonicalDecode(
+            FormatVersionJson.serializer(),
+            Files.readString(exportDirA.resolve("formatVersion.json")),
+        )
+        assertTrue(format.minReader >= 61, "a v60 reader would land the beat on a Tempo-only master's taps")
+
+        wipeDatabase()
+        val imported = ProjectImporter(state).import(exportDirA, nameOverride = null)
+        val stored = transaction(state.database) {
+            DaoSpeedMaster.find { DaoSpeedMasters.project eq imported.projectId }
+                .associate { it.name to it.tapSync }
+        }
+        assertEquals(mapOf("House Tempo" to false, "Slow Wash" to true, "Crawl" to true), stored)
     }
 
     /** A stored FX's start (moving-head-fx plan D13) exports in each of its three homes, and only where set. */

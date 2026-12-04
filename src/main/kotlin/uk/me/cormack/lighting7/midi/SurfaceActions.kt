@@ -157,6 +157,9 @@ interface SurfaceActions {
     /** Tap a speed master's tempo ([master] null → master 1). */
     fun tapSpeedMaster(master: UUID?): ActionOutcome
 
+    /** Resync a speed master's FX ([master] null → master 1), beat-timing D6; a follower refuses it. */
+    fun resyncSpeedMaster(master: UUID?): ActionOutcome
+
     /**
      * Set a speed master's tempo taken whole ([master] null → master 1), 20–300 BPM: a typed
      * tempo's write, so on a held master it moves the hold, and a follower refuses it.
@@ -961,6 +964,9 @@ class DefaultSurfaceActions(
     override fun tapSpeedMaster(master: UUID?): ActionOutcome =
         withSpeedMasterTarget(master) { speedMasters.tap(it) }
 
+    override fun resyncSpeedMaster(master: UUID?): ActionOutcome =
+        withSpeedMasterTarget(master, resync = true) { speedMasters.resync(it) }
+
     override fun setSpeedMasterBpm(master: UUID?, bpm: Double): ActionOutcome =
         withSpeedMasterTarget(master) { speedMasters.setBpm(it, bpm, SpeedMasterSource.MANUAL) }
             .let { if (it is ActionOutcome.Done) ActionOutcome.Done("${"%.1f".format(java.util.Locale.ROOT, bpm)} BPM") else it }
@@ -981,6 +987,7 @@ class DefaultSurfaceActions(
      */
     private inline fun withSpeedMasterTarget(
         raw: UUID?,
+        resync: Boolean = false,
         write: (UUID?) -> SpeedMasterBank.TempoWriteOutcome,
     ): ActionOutcome {
         return when (val outcome = write(raw)) {
@@ -995,8 +1002,9 @@ class DefaultSurfaceActions(
             }
 
             is SpeedMasterBank.TempoWriteOutcome.RefusedFollower -> {
-                warnTempoWriteDropped("Surface tempo write refused: ${outcome.describe}")
-                ActionOutcome.Refused(ActionOutcome.SPEED_MASTER_FOLLOWER, outcome.describe)
+                val reason = if (resync) outcome.describeResync else outcome.describe
+                warnTempoWriteDropped(if (resync) "Surface Resync refused: $reason" else "Surface tempo write refused: $reason")
+                ActionOutcome.Refused(ActionOutcome.SPEED_MASTER_FOLLOWER, reason)
             }
 
             is SpeedMasterBank.TempoWriteOutcome.OutOfRange -> {

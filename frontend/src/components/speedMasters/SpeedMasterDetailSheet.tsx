@@ -102,6 +102,7 @@ export function SpeedMasterDetailSheet({
   // follow targets existed carries. Kept beside the ratio rather than inside it because the two
   // are edited by different controls and only the pair together is a link.
   const [followTarget, setFollowTarget] = useState<string | null>(null)
+  const [tapSync, setTapSync] = useState(true)
 
   // The bank, for the leader picker: which masters this one may point at, and what they are
   // called. Already fetched by every surface that opens this sheet, so this is a cache read —
@@ -153,6 +154,7 @@ export function SpeedMasterDetailSheet({
     setFamily(master.family ?? FAMILY_NONE)
     setFollow(followRatioOf(master))
     setFollowTarget(followTargetOf(master))
+    setTapSync(master.tapSync ?? true)
   }, [master])
 
   if (!master) return null
@@ -196,12 +198,14 @@ export function SpeedMasterDetailSheet({
   // A follower's tempo is derived, so its stored default is meaningless while linked and the
   // BPM field is not rendered at all — which also means it can never be dirty.
   const bpmChanged = follow == null && bpmValid && parsedBpm !== master.bpm
+  const tapSyncChanged = tapSync !== (master.tapSync ?? true)
   const dirty =
     name.trim() !== master.name ||
     (notes.trim() || null) !== (master.notes ?? null) ||
     familyChanged ||
     followChanged ||
-    bpmChanged
+    bpmChanged ||
+    tapSyncChanged
   // Only the manual arm can be invalid: the BPM field is the only one with a range.
   const canSave = name.trim() !== '' && (follow != null || bpmValid)
 
@@ -220,6 +224,7 @@ export function SpeedMasterDetailSheet({
       ...(bpmChanged ? { bpm: parsedBpm } : {}),
       // The PUT is a patch, so an untouched key is left alone; family present-with-null clears.
       ...(familyChanged ? { family: familyToSend } : {}),
+      ...(tapSyncChanged ? { tapSync } : {}),
       // Both halves or neither — a half-patch is a 400. Unlinking is both explicitly null, and
       // the target rides with the pair (the server carries the stored leader forward when a
       // ratio-only patch omits it, but this sheet always knows which master it means).
@@ -445,6 +450,32 @@ export function SpeedMasterDetailSheet({
               {startingBpm !== '' && !bpmValid && (
                 <p className="text-xs text-destructive">Must be between 20 and 300.</p>
               )}
+            </div>
+          )}
+
+          {follow == null && (
+            <div className="space-y-1.5">
+              <Label>On tap</Label>
+              <ToggleGroup
+                type="single"
+                value={tapSync ? 'beat' : 'tempo'}
+                onValueChange={(v) => {
+                  if (v) setTapSync(v === 'beat')
+                }}
+                className="w-full gap-1"
+              >
+                <ToggleGroupItem value="beat" className="flex-1">
+                  Tempo and beat
+                </ToggleGroupItem>
+                <ToggleGroupItem value="tempo" className="flex-1">
+                  Tempo only
+                </ToggleGroupItem>
+              </ToggleGroup>
+              <p className="text-xs text-muted-foreground">
+                {tapSync
+                  ? 'Each tap lands the beat on the tap, as well as setting the tempo.'
+                  : 'Taps set the tempo and leave the beat where it was. Resync restarts the FX.'}
+              </p>
             </div>
           )}
 

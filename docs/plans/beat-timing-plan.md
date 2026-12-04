@@ -175,8 +175,8 @@ title*. Never merge a later session's PR before an earlier one.
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
 | 1 | Two fixes | merged | `claude/sharp-einstein-g3eg0r` | [#516](https://github.com/cjcormack/lighting7/pull/516) | `e9e7162` |
-| 2 | A tap lands the beat | in review | `claude/intelligent-davinci-9q9n23` | | |
-| 3 | Resync and tempo only | planned | | | |
+| 2 | A tap lands the beat | merged | `claude/intelligent-davinci-9q9n23` | [#517](https://github.com/cjcormack/lighting7/pull/517) | `a633e65` |
+| 3 | Resync and tempo only | in review | `claude/great-carson-1hq769` | | |
 | 4 | Speed per step | planned | | | |
 | 5 | Existing chases move | planned | | | |
 | 6 | Beats, not bars | planned | | | |
@@ -246,10 +246,24 @@ the next; whoever merges the last fills its own.
 - **Doors:** the WS frame `speedMasters.resync { masterUuid? }`, both roles (a runtime gesture, as a
   tap is), with its row in `TraceSampling.WS_MESSAGES`; a surface binding beside
   `BindingTarget.SpeedMasterTap`; MCP on `set_bpm`; a script call beside `tap`.
+- *As run:* the origin lives on the clock (`MasterClock.originTick`), not the bank's entry, and each
+  `ClockTick` carries the origin it counts from, so a pass reads the two together. §3's "the master's
+  count" became its beat event nearest the press: the count would put a phase 0 between beat lamps
+  (D7), and the nearest beat takes a press just ahead of the downbeat as meant for it (the old origin
+  runs until the count reaches the new). A follower's origin is its own beat nearest the tick its
+  leader's maps onto, for the same reason, and a follower's own Resync is refused naming its leader.
+  An unmoved origin never clamps an anchor, so an FX anchored before the clock's first tick counts as
+  it did. §3's "re-anchors there" holds for an FX already counting; a `NEXT_` start still waiting
+  takes the new grid's next boundary, and an FX moved onto a master resynced since keeps its count. A
+  spent run keeps the origin it ran out under. The surface binding is the function `Does.Resync`: bindings are `Does` now, not
+  `BindingTarget`.
 - **Tempo only (D5):** `speed_masters.tap_sync`, the DTO and `validateSpeedMasterSettings`, the
   exporter and importer, `RichProjectFixture` with it off on one master. Sync takes the next free
   `formatVersion`, with `minReader` beside it as §"Version 60" moved it: an older desk would import
   the master without the field and push it away.
+- *As run:* `validateSpeedMasterSettings` has no part in it (it checks family and follow, and any
+  boolean is a valid `tapSync`); the PUT refuses a non-boolean `SPEED_MASTER_INVALID` where it parses
+  the body. The next free number was 61.
 - **Frontend:** *Resync* on the rail card, the master's sheet and the phone runner where *Tap* is;
   *On tap* in the sheet.
 - **Tests:** `fx.*` (every beat FX on the master at phase 0 on the press, a spent run not woken, a

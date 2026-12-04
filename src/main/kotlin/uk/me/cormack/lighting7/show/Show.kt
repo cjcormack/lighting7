@@ -708,6 +708,7 @@ class Show(
                     followNum = it.followRatio?.first,
                     followDen = it.followRatio?.second,
                     followTargetUuid = it.followTarget,
+                    tapSync = it.tapSync,
                 )
             }
         }

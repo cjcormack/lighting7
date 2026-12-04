@@ -548,6 +548,11 @@ them into the cue's *Tempo on GO* (`tempoWritten`, `tempoRemoved`), unnarrowed b
 `include_into_programmer` holds a cue's list and `update_from_programmer` with no targets writes it back.
 A tempo moves FX, a channel's output, as `set_bpm` always has; it takes no gate `set_bpm` did not.
 
+**Resync** (beat-timing plan D6). `set_bpm` takes `resync: true`, with or without a `bpm`: after any
+tempo it restarts every beat FX on the master from the top of its cycle (`SpeedMasterBank.resync`,
+`docs/fx-engineering.md` §"Speed Masters"). `hold` without a `bpm` is refused, as is a `bpm` that is
+not a number, and a follower's resync is refused naming its leader. Like a tempo it moves FX and takes no gate.
+
 **Events** (stage-view plan session 9). `create_cue` and `build_cue_stack` (per cue) carry an
 `events` list, and `set_cue_events` replaces one cue's whole list (`cueId`, `events`; `[]` clears),
 so "both cannons at the curtain call, 0.6 and 0.9 s after GO" is one call. One item is `{fixture,

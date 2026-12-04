@@ -458,6 +458,15 @@ position); a tie survives only in a home written before, and in its copies and i
 such a tie in id order, but an export lists it by uuid, so a clone or an import of a tied home may
 play it the other way round.
 
+### Version 61 — Tempo only
+
+Beat-timing plan D5: `SpeedMasterJson` gains `tapSync`, whether a tap lands the master's beat as well as
+its tempo (`docs/fx-engineering.md` §"Speed Masters"). It is omitted at true, the default, so a master
+that keeps it exports byte for byte as at v60, and an older archive's masters all read as true. A clone
+keeps it. `SUPPORTED_FORMAT_VERSION = 61`; `MIN_SUPPORTED_FORMAT_VERSION` **stays 5**, and **`minReader`
+moves to 61**: a v60 desk would import a *Tempo only* master as tapping the beat and push the setting
+away on its next export. `RichProjectFixture`'s *House Tempo* is *Tempo only*.
+
 ### Version 60 — Where an FX starts
 
 Moving-head-fx plan D13: a stored FX — `LookFxJson`, `PaletteFxJson` and `CueAdHocFxJson`, through

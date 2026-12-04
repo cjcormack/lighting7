@@ -27,12 +27,22 @@ enum class FxStart {
 
     /**
      * The master tick a beat FX first passed at [tick] counts from: [tick], or the next boundary at or
-     * after it, counted from [FxPhase.ORIGIN_TICK] so it is a tick its master's beat event fires on.
+     * after it, counted from its master's [originTick] so it is a tick its master's beat event fires on
+     * and a bar is four beats from the last Resync.
      */
-    fun anchorAt(tick: Long): Long {
+    fun anchorAt(tick: Long, originTick: Long = FxPhase.ORIGIN_TICK): Long {
         val grid = gridTicks
         if (grid <= 0L) return tick
-        return FxPhase.ORIGIN_TICK + Math.floorDiv(tick - FxPhase.ORIGIN_TICK + grid - 1, grid) * grid
+        return originTick + Math.floorDiv(tick - originTick + grid - 1, grid) * grid
+    }
+
+    /**
+     * Whether [anchorTick] is off the grid counted from [originTick]: an anchor taken before a Resync
+     * moved the origin, which a start still waiting for it takes again on the new grid.
+     */
+    fun offGrid(anchorTick: Long, originTick: Long): Boolean {
+        val grid = gridTicks
+        return grid > 0L && Math.floorMod(anchorTick - originTick, grid) != 0L
     }
 
     companion object {

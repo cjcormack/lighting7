@@ -92,6 +92,8 @@ export interface SpeedMastersWsApi {
   setBpm(masterUuid: string | null, bpm: number): void
   /** Tap one master's tempo (null uuid → master 1). */
   tap(masterUuid: string | null): void
+  /** Restart every FX on one master from the top of its cycle (null uuid → master 1). Refused on a follower. */
+  resync(masterUuid: string | null): void
   /** Halve or double one master's tempo (null uuid → master 1), lighting7 fx-speed plan D12. */
   scale(masterUuid: string | null, factor: 0.5 | 2): void
 }
@@ -203,6 +205,9 @@ export function createSpeedMastersWsApi(conn: InternalApiConnection): SpeedMaste
     },
     tap(masterUuid) {
       sendGesture(conn, { type: 'speedMasters.tap', masterUuid: masterUuid ?? undefined })
+    },
+    resync(masterUuid) {
+      sendGesture(conn, { type: 'speedMasters.resync', masterUuid: masterUuid ?? undefined })
     },
     scale(masterUuid, factor) {
       sendGesture(conn, { type: 'speedMasters.scale', masterUuid: masterUuid ?? undefined, factor })

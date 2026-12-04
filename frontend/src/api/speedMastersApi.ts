@@ -45,6 +45,8 @@ export interface SpeedMaster {
    * the question is what the bank is doing; read this when it is what the row says.
    */
   followTargetUuid?: string | null
+  /** Whether a tap lands the beat as well as setting the tempo; false is *Tempo only*. The server always sends it. */
+  tapSync?: boolean
   /** Persisted rows referencing this master. Gates delete. */
   referenceCount: number
 }
@@ -61,6 +63,8 @@ export interface CreateSpeedMasterRequest {
   followDen?: number | null
   /** See {@link SpeedMaster.followTargetUuid}; omitted with a ratio means master 1. */
   followTargetUuid?: string | null
+  /** See {@link SpeedMaster.tapSync}; omitted is on. */
+  tapSync?: boolean
 }
 
 /**
@@ -85,6 +89,7 @@ export interface UpdateSpeedMasterRequest {
   followNum?: number | null
   followDen?: number | null
   followTargetUuid?: string | null
+  tapSync?: boolean
 }
 
 /** 409 body when deleting a referenced master without `force`. */

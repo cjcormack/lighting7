@@ -115,6 +115,19 @@ describe('createSpeedMastersWsApi', () => {
     ])
   })
 
+  it('sends a Resync, keyed and unkeyed', () => {
+    const { conn, sent } = fakeWsConnection()
+    const api = createSpeedMastersWsApi(conn)
+
+    api.resync(MASTER_2.uuid)
+    api.resync(null)
+
+    expect(sent).toEqual([
+      { type: 'speedMasters.resync', masterUuid: MASTER_2.uuid },
+      { type: 'speedMasters.resync' },
+    ])
+  })
+
   it('sends ×½ and ×2 as speedMasters.scale, keyed and unkeyed', () => {
     const { conn, sent } = fakeWsConnection()
     const api = createSpeedMastersWsApi(conn)

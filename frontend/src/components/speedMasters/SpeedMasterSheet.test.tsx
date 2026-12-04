@@ -7,6 +7,7 @@ const saveMaster = vi.fn((_args: unknown) => Promise.resolve({}))
 const deleteMaster = vi.fn((_args: unknown) => Promise.resolve(undefined))
 const setBpm = vi.fn()
 const tap = vi.fn()
+const resync = vi.fn()
 const toastError = vi.fn()
 const toastInfo = vi.fn()
 
@@ -47,6 +48,7 @@ vi.mock('../../store/speedMasters', () => ({
   useSpeedMasterLiveQuery: (_arg: unknown, opts?: { skip?: boolean }) => (opts?.skip ? { data: undefined } : LIVE),
   setSpeedMasterBpm: (uuid: string | null, bpm: number) => setBpm(uuid, bpm),
   tapSpeedMaster: (uuid: string | null) => tap(uuid),
+  resyncSpeedMaster: (uuid: string | null) => resync(uuid),
 }))
 
 import { SpeedMasterSheet } from './SpeedMasterSheet'
@@ -169,15 +171,26 @@ describe('SpeedMasterSheet', () => {
     expect(tap).toHaveBeenLastCalledWith(null)
   })
 
+  it('resyncs a master from its row, and a follower with its leader', () => {
+    draw()
+    const follower = within(row(2)).getByRole('button', { name: 'Resync master 2' })
+    expect(follower).toBeDisabled()
+    expect(follower).toHaveAttribute('title', 'Colour chase resyncs with Global')
+    fireEvent.click(within(row(3)).getByRole('button', { name: 'Resync master 3' }))
+    expect(resync).toHaveBeenCalledWith(U(3))
+    fireEvent.click(within(row(1)).getByRole('button', { name: 'Resync master 1' }))
+    expect(resync).toHaveBeenLastCalledWith(null)
+  })
+
   it('draws a cell with nothing to set blank, as the programmer does — no dot, no dash', () => {
     draw()
     const cells = (n: number) => [...row(n).children].slice(1) as HTMLElement[]
-    // M1: Follows and Ratio (columns 5 and 6 after the beat · BPM · Tap · Start tracks).
+    // M1: Follows and Ratio (columns 6 and 7 after the beat · BPM · Tap · Resync · Start tracks).
     const m1 = cells(1)
-    expect(m1[4].textContent).toBe('')
     expect(m1[5].textContent).toBe('')
+    expect(m1[6].textContent).toBe('')
     // M2 follows: its Start is blank.
-    expect(cells(2)[3].textContent).toBe('')
+    expect(cells(2)[4].textContent).toBe('')
     expect(row(1)).not.toHaveTextContent('·')
   })
 
@@ -186,6 +199,7 @@ describe('SpeedMasterSheet', () => {
     for (const n of [1, 3, 5]) {
       expect(row(n).querySelector('[data-cell="bpm"]')).toBeNull()
       expect(within(row(n)).getByRole('button', { name: `Tap tempo for master ${n}` })).toBeDisabled()
+      expect(within(row(n)).getByRole('button', { name: `Resync master ${n}` })).toBeDisabled()
     }
     // The stored tempo, not the running show's 128.
     expect(row(1)).toHaveTextContent('120.0')

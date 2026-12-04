@@ -212,6 +212,36 @@ describe('SpeedMasterDetailSheet', () => {
     })
   })
 
+  it('sets a master to Tempo only, sending nothing else it did not touch', async () => {
+    saveMaster.mockResolvedValueOnce(undefined)
+    renderSheet(master())
+
+    expect(screen.getByRole('radio', { name: 'Tempo and beat' })).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(screen.getByRole('radio', { name: 'Tempo only' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(saveMaster).toHaveBeenCalledTimes(1))
+    expect(saveMaster.mock.calls[0][0]).toMatchObject({ tapSync: false })
+    expect(saveMaster.mock.calls[0][0]).not.toHaveProperty('bpm')
+  })
+
+  it('seeds Tempo only and leaves it out of a save that did not touch it', async () => {
+    saveMaster.mockResolvedValueOnce(undefined)
+    renderSheet(master({ tapSync: false }))
+
+    expect(screen.getByRole('radio', { name: 'Tempo only' })).toHaveAttribute('aria-checked', 'true')
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Chorus' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(saveMaster).toHaveBeenCalledTimes(1))
+    expect(saveMaster.mock.calls[0][0]).not.toHaveProperty('tapSync')
+  })
+
+  it('offers a follower no On tap, since it has no TAP', () => {
+    renderSheet(master({ followNum: 1, followDen: 2 }))
+    expect(screen.queryByRole('radio', { name: 'Tempo only' })).not.toBeInTheDocument()
+  })
+
   it('offers master 1 no tempo mode at all', () => {
     // Master 1 is what followers derive from — the server 400s a ratio on it
     // (SPEED_MASTER_CANNOT_FOLLOW). The control is hidden rather than disabled: a segmented

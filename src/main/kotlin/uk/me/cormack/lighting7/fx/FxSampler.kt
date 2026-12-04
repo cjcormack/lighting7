@@ -461,12 +461,19 @@ internal class FxSampler(
             val slot = reads.speedSlotOf(effect)
             val start = clock.tickAt(slot)
             val ticks = start + floor(offsetMs / clock.msPerTick(slot) + TICK_EPSILON).toLong()
-            // An FX not yet counting anchors as its first pass would; a `NEXT_` start's may lie ahead.
-            val anchor = effect.anchorTick.takeUnless { it == FxInstance.UNANCHORED || it - dyn.start.gridTicks > start }
-                ?: dyn.start.anchorAt(start)
+            // As the stage's pass reads them ([FxInstance.beatPhase]): each tick's own origin, which a
+            // pending Resync moves within the window, and a spent N-shot the one it ran out under.
+            val origin = if (effect.spent) effect.runOriginTick else clock.originAt(slot, ticks)
+            // An FX not yet counting anchors as its first pass would; a `NEXT_` start's may lie ahead,
+            // and is taken again on the grid of an origin moved before it is reached.
+            val firstOrigin = if (effect.spent) origin else clock.originAt(slot, start)
+            val taken = effect.anchorTick.takeUnless { it == FxInstance.UNANCHORED || it - dyn.start.gridTicks > start }
+                ?: dyn.start.anchorAt(start, firstOrigin)
+            val movedAt = maxOf(start + 1, origin)
+            val anchor = if (taken > movedAt && dyn.start.offGrid(taken, origin)) dyn.start.anchorAt(movedAt, origin) else taken
             val shift = effect.cycleShift
-            own[s] = FxPhase.beatOwnCyclesAt(ticks, anchor, division, dyn, member.offset, shift)
-            FxPhase.beatPhaseAt(ticks, anchor, division, member.groupSize, dyn, member.offset, shift = shift)
+            own[s] = FxPhase.beatOwnCyclesAt(ticks, anchor, division, dyn, member.offset, shift, origin)
+            FxPhase.beatPhaseAt(ticks, anchor, division, member.groupSize, dyn, member.offset, shift = shift, originTick = origin)
         } else {
             val start = effect.accumulatedScaledMs
             val scaledMs = start + offsetMs * wallClockRate(effect, clock, reads)
@@ -751,15 +758,20 @@ internal sealed interface FxSampleWindow {
 }
 
 /**
- * Every clock at the moment sampling starts: each master's tick and its length, and each rate
- * master's scale on a wall-clock FX ([FxInstance.NO_RATE_MASTER] is unscaled).
+ * Every clock at the moment sampling starts: each master's tick and its length, the origin each of
+ * its ticks counts from ([MasterClock.originAt]), and each rate master's scale on a wall-clock FX
+ * ([FxInstance.NO_RATE_MASTER] is unscaled).
  */
 internal class FxSampleClock(
     private val ticks: (slot: Int) -> Long,
     private val msPerTicks: (slot: Int) -> Double,
     private val rateScales: (slot: Int) -> Double,
+    private val origins: (slot: Int, tick: Long) -> Long = { _, _ -> FxPhase.ORIGIN_TICK },
 ) {
     fun tickAt(slot: Int): Long = ticks(slot)
+
+    /** The origin master [slot]'s [tick] counts from ([MasterClock.originAt]). */
+    fun originAt(slot: Int, tick: Long): Long = origins(slot, tick)
 
     fun msPerTick(slot: Int): Double = msPerTicks(slot)
 

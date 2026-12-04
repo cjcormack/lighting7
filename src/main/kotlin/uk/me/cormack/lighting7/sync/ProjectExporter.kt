@@ -891,6 +891,7 @@ class ProjectExporter(private val state: State) {
                     followNum = m.followRatio?.first,
                     followDen = m.followRatio?.second,
                     followTargetUuid = m.followTarget?.toString(),
+                    tapSync = m.tapSync,
                 )
             },
 

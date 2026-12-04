@@ -346,6 +346,46 @@ class FxAmountDirectionRunsTest {
     }
 
     @Test
+    fun `a Resync restarts a running N-shot's count`() {
+        val rig = newRig()
+        rig.programmerDimmer("hex-a", 40u)
+        val effect = bandEffect(Level(200u), SliderTarget("hex-a", "dimmer")) { it.copy(runs = 1) }
+        rig.engine.addFx(effect)
+
+        rig.engine.processBeatTick(tick(0))
+        rig.engine.processBeatTick(tick(12).copy(originTick = 13))
+        rig.engine.processBeatTick(tick(30).copy(originTick = 13))
+        assertEquals(200, rig.controller.currentValues.getValue(1).toInt(), "its one run counts from the press")
+        rig.engine.processBeatTick(tick(37).copy(originTick = 13))
+        assertNull(rig.engine.getFx(effect.id), "and ends a cycle after it")
+    }
+
+    @Test
+    fun `a Resync leaves a spent N-shot spent`() {
+        val rig = newRig()
+        rig.programmerDimmer("hex-a", 40u)
+        val effect = bandEffect(Level(200u), SliderTarget("hex-a", "dimmer")) { it.copy(runs = 1) }
+        effect.programmerLayerFxKey = ProgrammerLayerFxKey(
+            layerId = 7,
+            effect = StoredFx(
+                fxType = "Level", family = "intensity", attribute = "dimmer",
+                cycle = CycleLength.ONE_BEAT, blendMode = "OVERRIDE", order = "NORMAL",
+                phaseOffset = 0.0, elementMode = null, elementFilter = null, timing = null,
+                parameters = emptyMap(), speedMasterUuid = null, rateSpeedMasterUuid = null, runs = 1,
+            ),
+            target = uk.me.cormack.lighting7.models.FxTargetsRef.Single(uk.me.cormack.lighting7.models.TargetRef.Fixture("hex-a")),
+        )
+        rig.engine.addFx(effect)
+        rig.engine.processBeatTick(tick(0))
+        rig.engine.processBeatTick(tick(24))
+        assertTrue(effect.spent)
+
+        rig.engine.processBeatTick(tick(30).copy(originTick = 25))
+        assertTrue(effect.spent, "not woken")
+        assertEquals(40, rig.controller.currentValues.getValue(1).toInt(), "painting nothing")
+    }
+
+    @Test
     fun `a wall-clock N-shot counts its own seconds from its first pass`() {
         val rig = newRig()
         rig.programmerDimmer("hex-a", 40u)

@@ -87,6 +87,7 @@ export type SurfaceDoes =
   | { type: "grandMaster"; level?: number | null }
   | { type: "tempo"; minBpm?: number; maxBpm?: number; bpm?: number | null }
   | { type: "tap" }
+  | { type: "resync" }
   | { type: "tempoScale"; factor: number }
   | { type: "layer"; layer: string }
   | { type: "encoderPage"; attribute: string; axis?: ColourAxis | null }

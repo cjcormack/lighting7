@@ -611,7 +611,8 @@ client can ask about master 1 with a null uuid but must not expect to recognise 
 |---|---|---|
 | `speedMasters.state` | — | Resync: replies `speedMasters.state` |
 | `speedMasters.setBpm` | `bpm: Double`, `masterUuid: String?` | Retunes; replies with the full bank state (a `speedMasters.error` first if refused) |
-| `speedMasters.tap` | `masterUuid: String?` | Tap tempo, and land the master's beat on the tap; replies with the full bank state (a `speedMasters.error` first if refused) |
+| `speedMasters.tap` | `masterUuid: String?` | Tap tempo, and land the master's beat on the tap (the tempo alone on a *Tempo only* master); replies with the full bank state (a `speedMasters.error` first if refused) |
+| `speedMasters.resync` | `masterUuid: String?` | Restart every beat FX on the master from the top of its cycle, on its beat nearest the press (beat-timing D6); both roles, as a tap. Replies with the full bank state, a `speedMasters.error` first on a follower (`SPEED_MASTER_FOLLOWER`, naming its leader) or an unknown master |
 | `speedMasters.scale` | `factor: Double`, `masterUuid: String?` | ×½ or ×2 (fx-speed plan D12): the running tempo times `factor`, moving the hold on a held master; replies with the full bank state (a `speedMasters.error` first if refused: `SPEED_MASTER_RANGE` where it would leave 20–300, `SPEED_MASTER_INVALID` for any other factor, which is dropped) |
 | `speedMasters.requestBeat` | `masterUuid: String?` | One-shot: releases the next `speedMasters.beat` frame past the throttle. No reply |
 

@@ -12,6 +12,8 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.Route
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
@@ -99,7 +101,7 @@ internal fun Route.routeApiRestProjectSpeedMasters(state: State) {
     }
 
     /**
-     * Rename / notes / bpm / family / follow ratio. The stored bpm is the master's starting
+     * Rename / notes / bpm / family / follow ratio / *On tap*. The stored bpm is the master's starting
      * default; when the project is live, the write also retunes the running clock so a typed
      * tempo takes effect immediately. (Knob-drag / tap tempo goes over the `speedMasters.*` WS
      * family instead — this route is the "typed a number into a form" path.)
@@ -125,6 +127,17 @@ internal fun Route.routeApiRestProjectSpeedMasters(state: State) {
             validateBpm(requestedBpm)?.let { error ->
                 call.respond(HttpStatusCode.BadRequest, ErrorResponse(error))
                 return@withProject
+            }
+            val requestedTapSync = if ("tapSync" in body) {
+                (body["tapSync"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull ?: run {
+                    call.respond(
+                        HttpStatusCode.BadRequest,
+                        ErrorResponse("tapSync must be true or false", code = CODE_SPEED_MASTER_INVALID),
+                    )
+                    return@withProject
+                }
+            } else {
+                null
             }
             if (("followNum" in body) != ("followDen" in body)) {
                 call.respond(
@@ -236,6 +249,7 @@ internal fun Route.routeApiRestProjectSpeedMasters(state: State) {
                 master.followNum = effectiveNum
                 master.followDen = effectiveDen
                 master.followTargetUuid = effectiveTarget
+                requestedTapSync?.let { master.tapSync = it }
                 requestedBpm?.let {
                     master.bpm = it
                     master.source = SpeedMasterSource.MANUAL.name
@@ -436,6 +450,7 @@ internal fun createSpeedMaster(
             request.bpm?.let { bpm = it }
             this.notes = request.notes?.trim()?.takeIf { it.isNotEmpty() }
             this.family = family
+            request.tapSync?.let { tapSync = it }
             followNum = request.followNum
             followDen = request.followDen
             followTargetUuid = followTarget
@@ -493,6 +508,8 @@ data class SpeedMasterDto(
     val followTargetUuid: String? = null,
     /** Persisted rows referencing this master, plus the masters following it. Gates delete. */
     val referenceCount: Int,
+    /** *On tap*: true lands the beat with the tempo, false is *Tempo only* (beat-timing D5). */
+    val tapSync: Boolean = true,
 )
 
 @Serializable
@@ -508,6 +525,8 @@ data class CreateSpeedMasterRequest(
     val followDen: Int? = null,
     /** See [SpeedMasterDto.followTargetUuid]; omitted (or null) with a ratio means master 1. */
     val followTargetUuid: String? = null,
+    /** See [SpeedMasterDto.tapSync]; omitted is on. */
+    val tapSync: Boolean? = null,
 )
 
 @Serializable
@@ -757,9 +776,10 @@ private fun DaoSpeedMaster.toDto(references: SpeedMasterUsage): SpeedMasterDto =
     followDen = followRatio?.second,
     followTargetUuid = followTarget?.toString(),
     referenceCount = references.total,
+    tapSync = tapSync,
 )
 
 /** Every field the speed-master PUT reads; anything else is refused by name. */
 private val SPEED_MASTER_PUT_FIELDS = setOf(
-    "name", "bpm", "notes", "family", "followNum", "followDen", "followTargetUuid",
+    "name", "bpm", "notes", "family", "followNum", "followDen", "followTargetUuid", "tapSync",
 )

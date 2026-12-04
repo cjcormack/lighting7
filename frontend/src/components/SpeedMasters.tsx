@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 import { BeatIndicator } from './BeatIndicator'
 import { formatBpm, useBpmDraft } from '../hooks/useBpmDraft'
 import { createSyncStore } from '../lib/syncStore'
-import { setSpeedMasterBpm, tapSpeedMaster, useSpeedMasterLiveQuery } from '../store/speedMasters'
+import { resyncSpeedMaster, setSpeedMasterBpm, tapSpeedMaster, useSpeedMasterLiveQuery } from '../store/speedMasters'
 import {
   followRatioOf,
   followerTempoLockedReason,
@@ -600,16 +600,28 @@ function MasterRow({ master, bank }: { master: TileMaster; bank: readonly TileMa
           {formatFollowRatio(follow.num, follow.den)}
         </span>
       ) : (
-        <button
-          type="button"
-          onClick={() => tapSpeedMaster(master.uuid)}
-          disabled={!connected}
-          title={connected ? undefined : DESK_OFFLINE_LABEL}
-          aria-label={`Tap tempo for master ${master.index}`}
-          className="rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.08em] transition-colors hover:bg-primary hover:text-primary-foreground"
-        >
-          TAP
-        </button>
+        <>
+          <button
+            type="button"
+            onClick={() => tapSpeedMaster(master.uuid)}
+            disabled={!connected}
+            title={connected ? undefined : DESK_OFFLINE_LABEL}
+            aria-label={`Tap tempo for master ${master.index}`}
+            className="rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.08em] transition-colors hover:bg-primary hover:text-primary-foreground"
+          >
+            TAP
+          </button>
+          <button
+            type="button"
+            onClick={() => resyncSpeedMaster(master.uuid)}
+            disabled={!connected}
+            title={connected ? 'Restart every FX on this master from the top of its cycle' : DESK_OFFLINE_LABEL}
+            aria-label={`Resync master ${master.index}`}
+            className="rounded border px-1.5 py-0.5 text-[10px] transition-colors hover:bg-accent"
+          >
+            Resync
+          </button>
+        </>
       )}
     </div>
   )

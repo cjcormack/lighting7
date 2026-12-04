@@ -74,6 +74,9 @@ abstract class FxApplicationScript(
     fun tapTempo() {
         speedMasters.tap(null)
     }
+    fun resync() {
+        speedMasters.resync(null)
+    }
 
     /** A specific speed master's clock by 1-based index, or master 1 when unknown. */
     fun speedMaster(index: Int): MasterClock =

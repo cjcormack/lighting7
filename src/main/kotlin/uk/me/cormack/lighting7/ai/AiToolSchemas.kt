@@ -442,11 +442,20 @@ internal val setBpmTool = ToolDef(
         "Without hold it moves the master's live tempo, which the next cue that sets that master replaces — or, on a master the " +
         "programmer holds, moves the hold. With hold: true the programmer holds the master at that tempo over its live tempo " +
         "(record_cue then writes it into the cue's Tempo on GO, and clear_programmer releases it); while blind the hold is staged. " +
-        "`programmer.tempos` in get_current_state lists what the programmer holds.",
+        "`programmer.tempos` in get_current_state lists what the programmer holds. " +
+        "With resync: true it also restarts every beat FX on the master from the top of its cycle, on the beat nearest now " +
+        "(the desk's Resync); send resync alone to restart without retuning. A master that follows another refuses both.",
     inputSchema = buildJsonObject {
         put("type", "object")
         put("properties", buildJsonObject {
-            put("bpm", buildJsonObject { put("type", "number"); put("minimum", 20); put("maximum", 300) })
+            put("bpm", buildJsonObject {
+                put("type", "number"); put("minimum", 20); put("maximum", 300)
+                put("description", "The tempo. Omit only with resync: true.")
+            })
+            put("resync", buildJsonObject {
+                put("type", "boolean")
+                put("description", "Restart every beat FX on the master from the top of its cycle, after any tempo change. Default false.")
+            })
             put("hold", buildJsonObject {
                 put("type", "boolean")
                 put("description", "Hold the master at this tempo in the programmer rather than moving its live tempo. Default false.")
@@ -456,7 +465,6 @@ internal val setBpmTool = ToolDef(
                 put("description", "Which master to retune, by uuid from the Speed Masters list. Omit for master 1.")
             })
         })
-        put("required", buildJsonArray { add("bpm") })
     }
 )
 

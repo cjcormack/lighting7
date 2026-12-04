@@ -52,6 +52,11 @@ abstract class LightingScript(
         speedMasters.tap(null)
     }
 
+    /** Restart every beat FX on master 1 from the top of its cycle (Resync). */
+    fun resync() {
+        speedMasters.resync(null)
+    }
+
     /** A specific speed master's clock by 1-based index, or master 1 when unknown. */
     fun speedMaster(index: Int): MasterClock =
         speedMasters.clockFor(speedMasters.masterStates().indexOfFirst { it.index == index })

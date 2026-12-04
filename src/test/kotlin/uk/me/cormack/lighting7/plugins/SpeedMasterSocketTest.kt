@@ -74,6 +74,42 @@ class SpeedMasterSocketTest : RouteIntegrationTest() {
     }
 
     @Test
+    fun `a resync moves a master's origin to its nearest beat and answers the state`() = testApplication {
+        mountTestApp(state)
+        val clock = state.show.speedMasterBank.master1()
+        val client = createWsClient()
+
+        client.webSocket("/api") {
+            awaitOfType<SpeedMastersStateOutMessage>() // connect burst
+
+            sendSerialized<InMessage>(SpeedMastersResyncInMessage())
+
+            val frames = collectUntilOfType<SpeedMastersStateOutMessage>()
+            assertTrue(frames.none { it is SpeedMasterErrorOutMessage })
+            assertEquals(0L, Math.floorMod(clock.originTick - 1, 24L), "on a beat event")
+        }
+    }
+
+    @Test
+    fun `resyncing a follower answers the error frame naming its leader`() = testApplication {
+        mountTestApp(state)
+        val followerUuid = linkFollower(index = 2, num = 1, den = 2)
+        val client = createWsClient()
+
+        client.webSocket("/api") {
+            awaitOfType<SpeedMastersStateOutMessage>() // connect burst
+
+            sendSerialized<InMessage>(SpeedMastersResyncInMessage(masterUuid = followerUuid))
+
+            val frames = collectUntilOfType<SpeedMastersStateOutMessage>()
+            val error = frames.filterIsInstance<SpeedMasterErrorOutMessage>().single()
+            assertEquals(CODE_SPEED_MASTER_FOLLOWER, error.code)
+            assertEquals(followerUuid, error.masterUuid)
+            assertTrue("resync" in error.message, error.message)
+        }
+    }
+
+    @Test
     fun `setBpm on an unknown uuid answers the error frame with SPEED_MASTER_UNKNOWN`() = testApplication {
         mountTestApp(state)
         val client = createWsClient()

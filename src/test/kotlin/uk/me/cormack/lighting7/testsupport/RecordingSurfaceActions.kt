@@ -90,6 +90,7 @@ open class RecordingSurfaceActions : SurfaceActions {
         calls += RecordedCall.WriteSpeedMasterBpm(master, minBpm, maxBpm, midiValue7Bit)
     }
     override fun tapSpeedMaster(master: UUID?): ActionOutcome = answer(RecordedCall.TapSpeedMaster(master))
+    override fun resyncSpeedMaster(master: UUID?): ActionOutcome = answer(RecordedCall.ResyncSpeedMaster(master))
     override fun setSpeedMasterBpm(master: UUID?, bpm: Double): ActionOutcome = answer(RecordedCall.SetSpeedMasterBpm(master, bpm))
     override fun scaleSpeedMaster(master: UUID?, factor: Double) {
         calls += RecordedCall.ScaleSpeedMaster(master, factor)
@@ -151,6 +152,7 @@ sealed class RecordedCall {
     data class BuskPageSet(val page: UUID) : RecordedCall()
     data class WriteSpeedMasterBpm(val master: UUID?, val minBpm: Double, val maxBpm: Double, val value: UByte) : RecordedCall()
     data class TapSpeedMaster(val master: UUID?) : RecordedCall()
+    data class ResyncSpeedMaster(val master: UUID?) : RecordedCall()
     data class SetSpeedMasterBpm(val master: UUID?, val bpm: Double) : RecordedCall()
     data class SetBlackout(val on: Boolean) : RecordedCall()
     data class SetGrandMasterLevel(val percent: Double) : RecordedCall()

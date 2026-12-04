@@ -67,6 +67,8 @@ class BindingSerializationTest {
         Binding(Does.Tempo(80.0, 160.0), Subject.Record(RecordKind.MASTER, master)),
         Binding(Does.Tempo(bpm = 120.0)),
         Binding(Does.Tap, Subject.Record(RecordKind.MASTER, master)),
+        Binding(Does.Resync, Subject.Record(RecordKind.MASTER, master)),
+        Binding(Does.Resync),
         Binding(Does.TempoScale(2.0)),
         Binding(Does.Layer("layer-b")),
         Binding(Does.EncoderPage("rgbColour", ColourAxis.HUE_FINE)),

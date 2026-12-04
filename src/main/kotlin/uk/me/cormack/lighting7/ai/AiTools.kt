@@ -456,60 +456,72 @@ class AiTools(private val state: State) {
     }
 
     private fun executeSetBpm(input: JsonObject): ToolExecutionResult {
-        val bpm = input["bpm"]?.jsonPrimitive?.double ?: return errorResult("Missing 'bpm'")
+        val bpmInput = input["bpm"]?.takeUnless { it is JsonNull }
+        val bpm = bpmInput?.let { (it as? JsonPrimitive)?.doubleOrNull ?: return errorResult("'bpm' must be a number") }
+        val resync = input["resync"]?.jsonPrimitive?.booleanOrNull == true
+        val hold = input["hold"]?.jsonPrimitive?.booleanOrNull == true
+        if (bpm == null && !resync) return errorResult("Give 'bpm', 'resync': true, or both")
+        if (bpm == null && hold) return errorResult("'hold' needs a 'bpm' to hold the master at")
         // Omitting the reference still means the global tempo — master 1 — which is what the
         // tool meant before the bank existed. Routed through the bank either way so the change
         // is tracked, pushed, and written through like any other tempo write.
         val requested = input["speedMasterUuid"]?.jsonPrimitive?.contentOrNull
         val master = resolveSpeedMaster(requested)
             ?: return errorResult(unknownSpeedMasterMessage(requested))
-        if (input["hold"]?.jsonPrimitive?.booleanOrNull == true) {
+        val held = bpm != null && hold
+        if (held) {
             val uuid = master.uuid ?: return errorResult("The project is still loading; try again")
-            return when (val outcome = state.programmerTempo.set(uuid, bpm)) {
-                is uk.me.cormack.lighting7.state.ProgrammerTempo.Outcome.Refused -> errorResult(outcome.message)
-                uk.me.cormack.lighting7.state.ProgrammerTempo.Outcome.Applied -> ToolExecutionResult(
-                    success = true,
-                    description = "Held ${master.name} at $bpm BPM in the programmer",
-                    result = buildJsonObject {
-                        put("bpm", bpm)
-                        put("held", true)
-                        put("speedMasterIndex", master.index)
-                        put("name", master.name)
-                        put("speedMasterUuid", uuid.toString())
-                    }.toString()
-                )
+            when (val outcome = state.programmerTempo.set(uuid, bpm)) {
+                is uk.me.cormack.lighting7.state.ProgrammerTempo.Outcome.Refused -> return errorResult(outcome.message)
+                uk.me.cormack.lighting7.state.ProgrammerTempo.Outcome.Applied -> {}
             }
+        } else if (bpm != null) {
+            // The bank looks the uuid up again, so a master deleted between the two lookups makes
+            // this a dropped write — report that rather than the success the resolve implied. A
+            // follower is refused distinctly: the fix is to unlink it or retune master 1, not to
+            // retry with another uuid.
+            tempoRefusal(
+                state.show.fxEngine.speedMasters.setBpm(master.uuid, bpm, uk.me.cormack.lighting7.models.SpeedMasterSource.MANUAL),
+                requested,
+            ) { "${it.describe}. From here, retune Master 1 instead: its followers move with it." }?.let { return it }
         }
-        // The bank looks the uuid up again, so a master deleted between the two lookups makes
-        // this a dropped write — report that rather than the success the resolve implied. A
-        // follower is refused distinctly: the fix is to unlink it or retune master 1, not to
-        // retry with another uuid.
-        when (val outcome = state.show.fxEngine.speedMasters.setBpm(
-            master.uuid, bpm, uk.me.cormack.lighting7.models.SpeedMasterSource.MANUAL
-        )) {
-            is uk.me.cormack.lighting7.fx.SpeedMasterBank.TempoWriteOutcome.Applied -> {}
-            is uk.me.cormack.lighting7.fx.SpeedMasterBank.TempoWriteOutcome.UnknownMaster ->
-                return errorResult(unknownSpeedMasterMessage(requested))
-            is uk.me.cormack.lighting7.fx.SpeedMasterBank.TempoWriteOutcome.RefusedFollower ->
-                // The shared phrasing plus this surface's own advice, per
-                // RefusedFollower.describe's contract — a wording change lands in one place.
-                return errorResult(
-                    "${outcome.describe}. From here, retune Master 1 instead: its followers " +
-                        "move with it."
-                )
-            is uk.me.cormack.lighting7.fx.SpeedMasterBank.TempoWriteOutcome.OutOfRange ->
-                return errorResult(outcome.describe)
+        if (resync) {
+            tempoRefusal(state.show.fxEngine.speedMasters.resync(master.uuid), requested) { it.describeResync }
+                ?.let { return it }
         }
+        val description = listOfNotNull(
+            bpm?.let { if (held) "Held ${master.name} at $it BPM in the programmer" else "Set ${master.name} to $it BPM" },
+            "Resynced ${master.name}'s FX".takeIf { resync },
+        ).joinToString("; ")
         return ToolExecutionResult(
             success = true,
-            description = "Set ${master.name} to $bpm BPM",
+            description = description,
             result = buildJsonObject {
-                put("bpm", bpm)
+                bpm?.let { put("bpm", it) }
+                if (held) put("held", true)
+                if (resync) put("resynced", true)
                 put("speedMasterIndex", master.index)
                 put("name", master.name)
                 master.uuid?.let { put("speedMasterUuid", it.toString()) }
             }.toString()
         )
+    }
+
+    /**
+     * The tool's error for a refused or dropped bank write, or null when it applied. A follower's
+     * refusal is the shared phrasing ([followerMessage]) plus whatever this surface adds, per
+     * RefusedFollower.describe's contract — a wording change lands in one place.
+     */
+    private inline fun tempoRefusal(
+        outcome: uk.me.cormack.lighting7.fx.SpeedMasterBank.TempoWriteOutcome,
+        requested: String?,
+        followerMessage: (uk.me.cormack.lighting7.fx.SpeedMasterBank.TempoWriteOutcome.RefusedFollower) -> String,
+    ): ToolExecutionResult? = when (outcome) {
+        is uk.me.cormack.lighting7.fx.SpeedMasterBank.TempoWriteOutcome.Applied -> null
+        is uk.me.cormack.lighting7.fx.SpeedMasterBank.TempoWriteOutcome.UnknownMaster ->
+            errorResult(unknownSpeedMasterMessage(requested))
+        is uk.me.cormack.lighting7.fx.SpeedMasterBank.TempoWriteOutcome.RefusedFollower -> errorResult(followerMessage(outcome))
+        is uk.me.cormack.lighting7.fx.SpeedMasterBank.TempoWriteOutcome.OutOfRange -> errorResult(outcome.describe)
     }
 
     private fun executeCreateSpeedMaster(input: JsonObject): ToolExecutionResult {

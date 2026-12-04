@@ -1310,6 +1310,7 @@ class FxEngine(
         anchorScaledMs = running.anchorScaledMs
         cycleShift = running.cycleShift
         spent = running.spent
+        runOriginTick = running.runOriginTick
     }
 
     /**
@@ -1733,8 +1734,8 @@ class FxEngine(
                 edit.replaceMasters?.let { assignMasters(existing, it) }
                 // A shift counts the old master's ticks: on another master the effect starts on its grid.
                 if (existing.speedMasterSlot != slotBefore) {
-                    existing.moveAnchorFrom(slotBefore)
                     existing.cycleShift = null
+                    existing.moveAnchorFrom(slotBefore)
                 }
                 existing
             }
@@ -1789,7 +1790,7 @@ class FxEngine(
 
     /**
      * The count [before] had, re-expressed under this instance's new start so its phase does not move:
-     * onto an anchored start from a free one, the anchor is its clock's origin ([FxPhase.ORIGIN_TICK]);
+     * onto an anchored start from a free one, the anchor is its clock's origin ([MasterClock.ClockTick.originTick]);
      * back onto a free one, the anchor becomes a shift, which a forever beat effect on a power of two of
      * a beat glides onto its master's grid, as [keepCycles] does. Written unconditionally, since a
      * pass between the reading and the new dynamics may have re-anchored.
@@ -1802,21 +1803,23 @@ class FxEngine(
                 anchorScaledMs = before.anchorScaledMs
             }
             counts -> {
-                anchorTick = FxPhase.ORIGIN_TICK
+                anchorTick = speedMasters.clockFor(speedMasterSlot).currentTick.originTick
                 anchorScaledMs = 0.0
             }
             timingSource == TimingSource.BEAT -> {
                 anchorTick = FxInstance.UNANCHORED
                 if (before.anchorTick == FxInstance.UNANCHORED) return
-                val tick = speedMasters.clockFor(speedMasterSlot).currentTick.tickNumber
-                val elapsed = (tick - before.anchorTick).coerceAtLeast(0L)
-                val shift = elapsed + (before.cycleShift?.at(tick) ?: 0.0) - FxPhase.freeElapsed(tick)
+                val now = speedMasters.clockFor(speedMasterSlot).currentTick
+                val tick = now.tickNumber
+                val origin = now.originTick
+                val elapsed = FxPhase.anchoredElapsed(tick, before.anchorTick, origin)
+                val shift = elapsed + before.cycleShift.offsetAt(tick, origin) - FxPhase.freeElapsed(tick, origin)
                 val cycleTicks = FxPhase.beatCycleTicks(timing.cycle)
                 cycleShift = if (cycleTicks > 0 && FxPhase.isSnappedCycle(timing.cycle)) {
                     val grid = FxPhase.glideGridCycles(dynamics.direction) * cycleTicks
-                    CycleShift(shift, glideFromTick = tick, glideTicks = cycleTicks, gridTicks = grid)
+                    CycleShift(shift, glideFromTick = tick, glideTicks = cycleTicks, gridTicks = grid, originTick = origin)
                 } else {
-                    CycleShift(shift).takeUnless { shift == 0.0 }
+                    CycleShift(shift, originTick = origin).takeUnless { shift == 0.0 }
                 }
             }
             else -> {
@@ -1856,15 +1859,24 @@ class FxEngine(
 
     /**
      * Keep an anchored beat effect's count as it moves from master [fromSlot] to its own (D13): the
-     * anchor moves onto the new master's ticks, so as many have elapsed. One still waiting for its
-     * beat or bar waits for the new master's instead.
+     * anchor moves onto the new master's ticks, so as many have elapsed. Where that lands before the
+     * new master's last Resync, the anchor is its origin and the ticks before it a [CycleShift]. One
+     * still waiting for its beat or bar waits for the new master's instead. Called with no shift.
      */
     private fun FxInstance.moveAnchorFrom(fromSlot: Int) {
         if (anchorTick == FxInstance.UNANCHORED || timingSource != TimingSource.BEAT) return
-        val from = speedMasters.clockFor(fromSlot).currentTick.tickNumber
-        val to = speedMasters.clockFor(speedMasterSlot).currentTick.tickNumber
-        anchorTick = if (from < anchorTick) FxInstance.UNANCHORED else to - (from - anchorTick)
+        val fromTick = speedMasters.clockFor(fromSlot).currentTick
+        val from = fromTick.tickNumber
+        val counted = FxPhase.countedFrom(anchorTick, fromTick.originTick)
         anchorSeenTick = Long.MIN_VALUE
+        if (from < counted) {
+            anchorTick = FxInstance.UNANCHORED
+            return
+        }
+        val toTick = speedMasters.clockFor(speedMasterSlot).currentTick
+        val moved = toTick.tickNumber - (from - counted)
+        anchorTick = FxPhase.countedFrom(moved, toTick.originTick)
+        if (anchorTick != moved) cycleShift = CycleShift((anchorTick - moved).toDouble(), originTick = toTick.originTick)
     }
 
     /**
@@ -1880,11 +1892,13 @@ class FxEngine(
         if (from == to || from <= 0.0 || to <= 0.0) return
         val dyn = dynamics
         if (timingSource == TimingSource.BEAT) {
-            val tick = speedMasters.clockFor(speedMasterSlot).currentTick.tickNumber
+            val now = speedMasters.clockFor(speedMasterSlot).currentTick
+            val tick = now.tickNumber
+            val origin = now.originTick
             val elapsed = when {
-                !FxPhase.countsFromAnchor(dyn) -> FxPhase.freeElapsed(tick)
+                !FxPhase.countsFromAnchor(dyn) -> FxPhase.freeElapsed(tick, origin)
                 anchorTick == FxInstance.UNANCHORED || tick < anchorTick -> return
-                else -> tick - anchorTick
+                else -> FxPhase.anchoredElapsed(tick, anchorTick, origin)
             }
             // A RESTART counts from the press, off any grid, so it keeps its place with no glide.
             val glide = FxPhase.glideGridCycles(dyn.direction)
@@ -1892,7 +1906,7 @@ class FxEngine(
             // The shift this instance carried, which a restart of its runs has already let go.
             cycleShift = CycleShift.across(
                 tick, elapsed, cycleShift,
-                FxPhase.beatCycleTicks(from), FxPhase.beatCycleTicks(to), glide,
+                FxPhase.beatCycleTicks(from), FxPhase.beatCycleTicks(to), glide, origin,
             )
         } else {
             val ratio = to / from
@@ -3563,6 +3577,7 @@ class FxEngine(
                 ticks = { frame.tick(it).tickNumber },
                 msPerTicks = { 60_000.0 / bpm(it) / MasterClock.TICKS_PER_BEAT },
                 rateScales = { scales.getOrElse(it) { 1.0 } },
+                origins = { slot, tick -> speedMasters.clockFor(slot).originAt(tick) },
             )
         }
     }
