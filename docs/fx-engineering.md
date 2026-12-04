@@ -110,6 +110,15 @@ starting-tempo write-through persists, never a hold nor a follower's tempo deriv
 refuses a hold as it refuses every tempo write. `SpeedMasterBank.load` keeps each surviving master's
 live tempo and hold across a create, rename or delete.
 
+**A tap lands the beat** (beat-timing D1–D4). Every tap that reaches a running clock, the first of a
+run included, moves the master's nearest beat boundary onto it (§"Clock Resolution" says how), as well
+as setting the tempo once two taps give one. `SpeedMasterBank.tap` is the one door for the rail, a
+surface and a script; a follower still refuses the tap and keeps taking its beat through its leader's
+ticks. A programmer tap (`programmer.tapTempo`) aligns through `SpeedMasterBank.alignBeat` once its
+hold has landed, outside Blind only: in Blind its tempo waits in `holds`, and leaving Blind lands the
+tempo and leaves the beat where it is. MCP's `set_bpm` and every typed tempo set the tempo alone. A
+wall-clock FX has no beat and is untouched.
+
 **Blind stages holds** (D11): `ProgrammerTempo.Snapshot.holds` is what the programmer holds (what Record
 takes), `.landed` what the bank runs. Entering Blind changes nothing on stage; a set, a tap or a release
 in Blind waits in `holds` until leaving Blind lands it. A rail or surface tap in Blind on a master whose
@@ -248,6 +257,17 @@ the old `toLong()` truncation ran a 120 BPM show at ~125 BPM invisibly, and with
 masters it became *relative* drift (120 vs 60 BPM truncated to a 2.05:1 ratio). Long-run
 inter-master ratios are now exact; `SpeedMasterBankTest` pins this. A tempo change never
 resets the tick counter, so phase stays continuous across it.
+
+A tap moves the deadline instead (beat-timing D1, D2; `MasterClock.alignBeat`). The tap's time is
+handed to the timer's own coroutine, which wakes from its wait and places the tap within its beat
+from when the last tick was due. If the beat boundary just went (less than half a beat ago) the
+ticks left in the beat are re-timed to end one beat after the tap; if it is coming, the ticks up to
+it are emitted at once, at most half a beat of them, through the same path as every other tick, so
+the beat event fires on the tap and followers are driven. Either way the counter only moves forward,
+so no step repeats and no run counts a cycle twice, and the grid is re-based so the boundary sits at
+the tap at the tempo now running. The clock reads its time through `nowSource` and runs its timer in
+`timerContext`; `TapAlignTest` puts both on a coroutine test scheduler, so the alignment is tested on
+virtual time rather than added to the wall-clock tests.
 
 ### Cycle Lengths
 

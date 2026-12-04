@@ -1,8 +1,13 @@
 package uk.me.cormack.lighting7.fx
 
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.selects.onTimeout
+import kotlinx.coroutines.selects.select
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.coroutines.CoroutineContext
 
 /**
  * One speed master's tempo clock.
@@ -16,6 +21,7 @@ import java.util.concurrent.atomic.AtomicLong
  * Tempo is expressed purely as tick **emission rate**: effect phase is a pure function of
  * the tick counter (see [phaseForDivision]), never of BPM, so a tempo change takes effect
  * within one tick and phase stays continuous — [totalTicks] is never reset by [setBpm].
+ * A tap moves the timer's deadline ([alignBeat]) and the counter only forward.
  *
  * Usage:
  * ```
@@ -29,7 +35,12 @@ import java.util.concurrent.atomic.AtomicLong
  * }
  * ```
  */
-class MasterClock {
+class MasterClock(
+    /** The wall clock the timer and a tap both read, in milliseconds; a test's virtual time. */
+    private val nowSource: () -> Long = System::currentTimeMillis,
+    /** Where the timer runs; a test dispatcher puts its `delay` on virtual time. */
+    private val timerContext: CoroutineContext = Dispatchers.Default,
+) {
     companion object {
         /**
          * A new clock's starting tempo, and separately the rate-master reference:
@@ -96,7 +107,7 @@ class MasterClock {
      * samples every clock's current tick into one coherent frame per engine pass.
      */
     @Volatile
-    var currentTick: ClockTick = ClockTick(0, 0, 0, 0.0, System.currentTimeMillis())
+    var currentTick: ClockTick = ClockTick(0, 0, 0, 0.0, nowSource())
         private set
 
     /**
@@ -121,6 +132,23 @@ class MasterClock {
     private var clockJob: Job? = null
 
     private val tapTempo = TapTempo()
+
+    /** A tap's time waiting for the timer to align to; the latest wins. */
+    private val pendingAlign = AtomicReference<Long?>(null)
+
+    /** Wakes the timer out of its wait when a tap arrives, so a catch-up is not a tick late. */
+    private val alignWake = Channel<Unit>(Channel.CONFLATED)
+
+    /**
+     * How many taps the timer has aligned to, counted before an alignment's first tick; a beat
+     * reader compares it to tell a re-timed beat from a routine one.
+     */
+    @Volatile
+    var alignments: Long = 0
+        private set
+
+    /** The time the timer and a tap share. */
+    fun nowMs(): Long = nowSource()
 
     /**
      * Represents a single clock tick.
@@ -171,50 +199,98 @@ class MasterClock {
         if (resetCounter) totalTicks.set(0)
         _isRunning.value = true
 
-        clockJob = scope.launch(Dispatchers.Default) {
-            var nextAtMs = System.currentTimeMillis().toDouble()
+        pendingAlign.set(null)
+        alignWake.tryReceive()
+        clockJob = scope.launch(timerContext) {
+            // The deadline the last tick was due at, and the interval it was due after.
+            var lastAtMs = nowSource().toDouble()
+            var lastIntervalMs = tickIntervalMs()
             while (isActive && _isRunning.value) {
+                pendingAlign.getAndSet(null)?.let { tapMs ->
+                    lastAtMs = align(tapMs, lastAtMs, lastIntervalMs)
+                    lastIntervalMs = tickIntervalMs()
+                }
                 // Re-read BPM every iteration so a tempo change takes effect within one
                 // tick; the counter is never reset, which is what keeps phase continuous
                 // across the change.
-                val currentBpm = _bpm.value
-                nextAtMs += 60_000.0 / (currentBpm * TICKS_PER_BEAT)
+                val intervalMs = tickIntervalMs()
+                var dueAtMs = lastAtMs + intervalMs
 
-                val now = System.currentTimeMillis()
-                val delayMs = (nextAtMs - now).toLong()
+                val now = nowSource()
+                val delayMs = (dueAtMs - now).toLong()
                 if (delayMs > 0) {
-                    delay(delayMs)
+                    if (waitOrWake(delayMs)) continue
                 } else if (delayMs < -MAX_CATCHUP_MS) {
                     // Fell far behind (GC pause, process suspended, debugger). Resync the
                     // deadline instead of machine-gunning a large catch-up burst; deficits
                     // within MAX_CATCHUP_MS are worked off tick-by-tick, which is what keeps
                     // long-run rates exact under ordinary scheduler jitter.
-                    nextAtMs = now.toDouble()
+                    dueAtMs = now.toDouble()
                 }
 
-                val currentTickNumber = totalTicks.incrementAndGet()
-                val beatNumber = (currentTickNumber - 1) / TICKS_PER_BEAT
-                val tickInBeat = ((currentTickNumber - 1) % TICKS_PER_BEAT).toInt()
-                val phase = tickInBeat.toDouble() / TICKS_PER_BEAT
-
-                val tick = ClockTick(
-                    tickNumber = currentTickNumber,
-                    beatNumber = beatNumber,
-                    tickInBeat = tickInBeat,
-                    phase = phase,
-                    timestampMs = System.currentTimeMillis()
-                )
-
-                currentTick = tick
-                _tickFlow.tryEmit(tick)
-
-                if (tickInBeat == 0) {
-                    onBeat?.invoke(BeatEvent(beatNumber, tick.timestampMs))
-                }
-
-                onTick?.invoke()
+                lastAtMs = dueAtMs
+                lastIntervalMs = intervalMs
+                emitTick(nowSource())
             }
         }
+    }
+
+    /** Wait [delayMs] for the next tick; true if a tap woke the timer first. */
+    @OptIn(ExperimentalCoroutinesApi::class) // select's onTimeout: a wait that throws nothing when it elapses
+    private suspend fun waitOrWake(delayMs: Long): Boolean = select {
+        alignWake.onReceive { true }
+        onTimeout(delayMs) { false }
+    }
+
+    private fun tickIntervalMs(): Double = 60_000.0 / (_bpm.value * TICKS_PER_BEAT)
+
+    /** Count one tick and report it: the timer's path, a stall's burst and a tap's catch-up alike. */
+    private fun emitTick(timestampMs: Long) {
+        val currentTickNumber = totalTicks.incrementAndGet()
+        val beatNumber = (currentTickNumber - 1) / TICKS_PER_BEAT
+        val tickInBeat = ((currentTickNumber - 1) % TICKS_PER_BEAT).toInt()
+        val phase = tickInBeat.toDouble() / TICKS_PER_BEAT
+
+        val tick = ClockTick(
+            tickNumber = currentTickNumber,
+            beatNumber = beatNumber,
+            tickInBeat = tickInBeat,
+            phase = phase,
+            timestampMs = timestampMs
+        )
+
+        currentTick = tick
+        _tickFlow.tryEmit(tick)
+
+        if (tickInBeat == 0) {
+            onBeat?.invoke(BeatEvent(beatNumber, tick.timestampMs))
+        }
+
+        onTick?.invoke()
+    }
+
+    /**
+     * Move the beat boundary nearest [tapMs] onto it (beat-timing D1, D2), on the timer's own
+     * coroutine so the counter keeps one writer. [lastAtMs] is when the last tick was due and
+     * [lastIntervalMs] the interval it was due after, which place the tap within its beat.
+     *
+     * A boundary just gone is waited for: the ticks left in the beat are re-timed to end one
+     * beat after the tap. A boundary coming is caught up to at once, at most half a beat of
+     * ticks, through [emitTick] so the beat event fires and followers are driven. Either way
+     * the counter only moves forward. Answers the new [lastAtMs]: the grid re-based so the
+     * boundary sits at the tap, at the tempo now running.
+     */
+    private fun CoroutineScope.align(tapMs: Long, lastAtMs: Double, lastIntervalMs: Double): Double {
+        alignments++
+        val last = totalTicks.get()
+        val intoBeat = Math.floorMod(last - 1, TICKS_PER_BEAT.toLong())
+        val position = intoBeat + (tapMs - lastAtMs) / lastIntervalMs
+        val boundary = if (position < TICKS_PER_BEAT / 2.0) last - intoBeat else last - intoBeat + TICKS_PER_BEAT
+        for (i in last until boundary) {
+            if (!isActive || driven) break
+            emitTick(nowSource())
+        }
+        return tapMs + (maxOf(last, boundary) - boundary) * tickIntervalMs()
     }
 
     /**
@@ -336,13 +412,25 @@ class MasterClock {
     }
 
     /**
-     * Tap tempo - call this method repeatedly to set BPM based on tap timing.
-     * Requires at least 2 taps to calculate BPM.
+     * Tap tempo at [atMs]: from the second tap on, set the tempo the taps give; every tap lands
+     * the beat ([alignBeat]).
      */
-    fun tap() {
-        tapTempo.tap()?.let { setBpm(it) }
+    fun tap(atMs: Long = nowSource()) {
+        tapEstimate(atMs)?.let { setBpm(it) }
+        alignBeat(atMs)
     }
 
-    /** Count a tap and answer the tempo it estimates, without setting it; null until two taps. */
-    fun tapEstimate(): Double? = tapTempo.tap()?.coerceIn(MIN_BPM, MAX_BPM)
+    /** Count a tap at [atMs] and answer the tempo it estimates, without setting it; null until two taps. */
+    fun tapEstimate(atMs: Long = nowSource()): Double? = tapTempo.tap(atMs)?.coerceIn(MIN_BPM, MAX_BPM)
+
+    /**
+     * Put the beat boundary nearest [atMs] on [atMs], at whatever tempo is running when the timer
+     * takes it — set the tap's tempo first. Nothing on a clock with no timer of its own (stopped,
+     * or [driven] by a leader, whose beat it takes).
+     */
+    fun alignBeat(atMs: Long = nowSource()) {
+        if (driven || clockJob?.isActive != true) return
+        pendingAlign.set(atMs)
+        alignWake.trySend(Unit)
+    }
 }

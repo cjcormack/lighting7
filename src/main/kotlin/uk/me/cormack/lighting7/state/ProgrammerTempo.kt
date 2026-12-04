@@ -109,18 +109,24 @@ class ProgrammerTempo(
     }
 
     /**
-     * `programmer.tapTempo`: one tap on [uuid]. The first on a master the programmer does not hold
-     * holds it at the tempo it is running at, so the hold shows at once; each later tap moves it.
+     * `programmer.tapTempo`: one tap on [uuid], at [now] (the bank's clock when null). The first on a
+     * master the programmer does not hold holds it at the tempo it is running at, so the hold shows at
+     * once; each later tap moves it. Outside Blind every tap also lands the master's beat on it; in
+     * Blind the tempo waits and leaving Blind lands it alone (beat-timing D4).
      */
-    fun tap(uuid: UUID, now: Long = System.currentTimeMillis()): Outcome {
+    fun tap(uuid: UUID, now: Long? = null): Outcome {
         val bank = bankOf() ?: return Outcome.Refused("No project is loaded")
         val master = masterOf(bank, uuid)
         refusalFor(master)?.let { return it }
-        val estimate = synchronized(lock) { taps.getOrPut(uuid) { TapTempo() }.tap(now) }
+        val at = now ?: bank.nowMs()
+        val estimate = synchronized(lock) { taps.getOrPut(uuid) { TapTempo() }.tap(at) }
             ?.coerceIn(MasterClock.MIN_BPM, MasterClock.MAX_BPM)
-        if (estimate == null && uuid in _flow.value.holds) return Outcome.Applied
-        val bpm = estimate ?: master!!.bpm
-        return write { holds -> holds[uuid] = bpm }
+        if (estimate != null || uuid !in _flow.value.holds) {
+            val bpm = estimate ?: master!!.bpm
+            write { holds -> holds[uuid] = bpm }
+        }
+        if (!isBlind()) bank.alignBeat(uuid, at)
+        return Outcome.Applied
     }
 
     /** `programmer.holdTempo` (*Capture*): hold [uuid] at the tempo it is running at; nothing if held. */
