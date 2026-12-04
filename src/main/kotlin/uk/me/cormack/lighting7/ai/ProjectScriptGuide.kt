@@ -78,7 +78,7 @@ In scope:
   `CENTRE_OUT`, `CENTRE_IN`, `REVERSE`, `PING_PONG`, `RANDOM`). `cycle` is in beats: `CycleLength.QUARTER_BEAT`,
   `HALF_BEAT`, `ONE_BEAT`, `TWO_BEATS`, `ONE_BAR`, `TWO_BARS`. `clearFx()` stops a fixture's or group's FX.
 - `blendMode = BlendMode.OVERRIDE | ADDITIVE | MULTIPLY | MAX | MIN`, `speedMasterUuid = speedMasterUuidAt(2)`.
-- Tempo: `bpm`, `setBpm(128.0)`, `tapTempo()`.
+- Tempo: `bpm`, `setBpm(128.0)`, `tapTempo()`, `resync()` (restart master 1's FX from the top of their cycle).
 FX started this way are manual FX: get_current_state's active_fx lists them, and clear_fx stops them.
 
 ## GENERAL — everything, with coroutines

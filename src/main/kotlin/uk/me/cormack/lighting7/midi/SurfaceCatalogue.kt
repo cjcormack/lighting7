@@ -36,7 +36,7 @@ object SurfaceCatalogue {
         is Does.Level, Does.PageLevel, is Does.Flash, Does.Select, Does.Locate, is Does.Fan, Does.FxSpeed,
         is Does.Clear, is Does.Blind, is Does.Release, Does.Record, Does.Update, is Does.Palette,
         Does.Look, Does.Cue, Does.Pad, Does.ArmInclude, Does.PickUp, Does.Place, Does.Drop, Does.Go, Does.Back, Does.Pause,
-        Does.Stop, Does.GoTo, Does.Standby, Does.FxAmount, is Does.Fire, Does.Blackout, Does.Tap,
+        Does.Stop, Does.GoTo, Does.Standby, Does.FxAmount, is Does.Fire, Does.Blackout, Does.Tap, Does.Resync,
         is Does.TempoScale, is Does.Layer, is Does.EncoderPage, is Does.Undo, is Does.BuskPage,
         is Does.WindowFocus, is Does.WindowSheet, is Does.SelectionStep,
             -> does.functionId
@@ -251,6 +251,7 @@ private val ENTRIES = listOf(
         listOf(CatalogueParam("bpm", "BPM", ParamKind.NUMBER, required = true, default = JsonPrimitive(120.0), min = MasterClock.MIN_BPM, max = MasterClock.MAX_BPM)),
     ),
     EntrySpec("tap", "Tap", TEMPO, "Tap a speed master's tempo.", Does.Tap),
+    EntrySpec("resync", "Resync", TEMPO, "Restart every FX on a speed master from the top of its cycle.", Does.Resync),
     EntrySpec(
         "tempoScale", "Halve or double", TEMPO, "Halve or double a speed master's tempo.",
         Does.TempoScale(2.0),

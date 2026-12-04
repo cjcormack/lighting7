@@ -849,6 +849,26 @@
         "params": []
     },
     {
+        "id": "resync",
+        "does": "resync",
+        "label": "Resync",
+        "group": "Tempo",
+        "help": "Restart every FX on a speed master from the top of its cycle.",
+        "inputs": [
+            "BUTTON"
+        ],
+        "subjects": [
+            "NONE",
+            "MASTER"
+        ],
+        "hows": [
+            "ON"
+        ],
+        "defaultHow": "ON",
+        "writesTo": "TEMPO",
+        "params": []
+    },
+    {
         "id": "tempoScale",
         "does": "tempoScale",
         "label": "Halve or double",

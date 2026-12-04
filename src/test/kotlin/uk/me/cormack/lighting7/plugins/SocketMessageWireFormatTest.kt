@@ -181,6 +181,18 @@ class SocketMessageWireFormatTest {
     }
 
     @Test
+    fun `speedMasters domain — resync decodes with and without a uuid`() {
+        val keyed = json.decodeFromString<InMessage>(
+            """{"type":"speedMasters.resync","masterUuid":"7d444840-9dc0-11d1-b245-5ffdce74fad2"}"""
+        )
+        assertIs<SpeedMasterInMessage>(keyed)
+        assertEquals("7d444840-9dc0-11d1-b245-5ffdce74fad2", assertIs<SpeedMastersResyncInMessage>(keyed).masterUuid)
+        assertEquals(null, assertIs<SpeedMastersResyncInMessage>(
+            json.decodeFromString<InMessage>("""{"type":"speedMasters.resync"}""")
+        ).masterUuid)
+    }
+
+    @Test
     fun `speedMasters domain — state request object decodes`() {
         val decoded = json.decodeFromString<InMessage>("""{"type":"speedMasters.state"}""")
         assertIs<SpeedMasterInMessage>(decoded)

@@ -62,10 +62,10 @@ class TapAlignTest {
         }
     }
 
-    private fun startAt120(follower: Boolean = false) {
+    private fun startAt120(follower: Boolean = false, tapSync: Boolean = true) {
         bank.load(
             listOfNotNull(
-                SpeedMasterSnapshot(u1, 1, "Master 1", 120.0, SpeedMasterSource.MANUAL),
+                SpeedMasterSnapshot(u1, 1, "Master 1", 120.0, SpeedMasterSource.MANUAL, tapSync = tapSync),
                 SpeedMasterSnapshot(u2, 2, "Half", 60.0, SpeedMasterSource.MANUAL, followNum = 1, followDen = 2)
                     .takeIf { follower },
             )
@@ -146,6 +146,18 @@ class TapAlignTest {
         assertWithinATick(1_400.0, after[0], "the tap's beat")
         assertWithinATick(1_400.0 + 400.0, after[1], "the beat after it, at 150 BPM")
         assertWithinATick(1_400.0 + 1_200.0, after[3], "three beats on")
+        assertCountsUpByOne()
+    }
+
+    @Test
+    fun `a tempo-only master's taps set the tempo and keep the beat where it was`() {
+        startAt120(tapSync = false)
+        tapAt(400)
+        assertEquals(19L, tickNow(), "a single tap moves nothing")
+        tapAt(800)
+        assertEquals(150.0, bank.master1().bpm.value, "two set the tempo")
+        assertEquals(38L, tickNow(), "and the count runs on from where it was")
+        runTo(2_000)
         assertCountsUpByOne()
     }
 
@@ -267,6 +279,19 @@ class TapAlignTest {
         scheduler.runCurrent()
         assertEquals(1_400L, streamed.last().timestampMs)
         assertNotEquals(before, streamed.last().alignment)
+    }
+
+    @Test
+    fun `a programmer tap on a tempo-only master keeps the beat`() {
+        val tempo = ProgrammerTempo(bankOf = { bank }, isBlind = { false })
+        startAt120(tapSync = false)
+        tempo.attach(1)
+        runTo(400)
+        tempo.tap(u1)
+        scheduler.runCurrent()
+        assertEquals(19L, tickNow(), "the count runs on from where it was")
+        runTo(1_000)
+        assertCountsUpByOne()
     }
 
     @Test

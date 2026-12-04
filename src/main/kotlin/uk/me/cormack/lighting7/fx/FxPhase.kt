@@ -14,8 +14,9 @@ import uk.me.cormack.lighting7.models.Timing
 internal object FxPhase {
     /**
      * A beat FX's member phase at master tick [ticks], or NaN while the member holds ([FxInstance.isHolding]).
-     * [anchorTick] is where the FX's count began, read only when [countsFromAnchor]. Integer
-     * arithmetic, as [MasterClock.phaseForDivision] is, and counted from the same origin tick.
+     * [anchorTick] is where the FX's count began, read only when [countsFromAnchor]; [originTick] is its
+     * master's ([MasterClock.ClockTick.originTick]), which a Resync moves ([countedFrom]).
+     * Integer arithmetic, as [MasterClock.phaseForDivision] is, and counted from the same origin tick.
      */
     fun beatPhaseAt(
         ticks: Long,
@@ -26,10 +27,11 @@ internal object FxPhase {
         distributionOffset: Double,
         tally: RunsTally? = null,
         shift: CycleShift? = null,
+        originTick: Long = ORIGIN_TICK,
     ): Double {
         val ticksPerCycle = beatCycleTicks(division)
         if (ticksPerCycle <= 0) return 0.0
-        return beatClock(ticks, anchorTick, ticksPerCycle, dynamics, shift) { cycles, basePhase ->
+        return beatClock(ticks, anchorTick, originTick, ticksPerCycle, dynamics, shift) { cycles, basePhase ->
             shape(
                 cycles = cycles,
                 basePhase = basePhase,
@@ -77,10 +79,11 @@ internal object FxPhase {
         dynamics: FxDynamics,
         distributionOffset: Double,
         shift: CycleShift? = null,
+        originTick: Long = ORIGIN_TICK,
     ): Double {
         val ticksPerCycle = beatCycleTicks(division)
         if (ticksPerCycle <= 0) return 0.0
-        return beatClock(ticks, anchorTick, ticksPerCycle, dynamics, shift) { cycles, basePhase ->
+        return beatClock(ticks, anchorTick, originTick, ticksPerCycle, dynamics, shift) { cycles, basePhase ->
             own(cycles, basePhase, distributionOffset) + dynamics.phaseOffset
         }
     }
@@ -88,18 +91,20 @@ internal object FxPhase {
     /**
      * A beat FX's whole cycles and the phase of the current one at [ticks], handed to [use]: integer
      * arithmetic with no [shift], as [MasterClock.phaseForDivision] is, so an FX never sped up
-     * agrees with it. Inline, so the per-member pass allocates nothing.
+     * agrees with it. A shift made before the master's last Resync is let go. Inline, so the
+     * per-member pass allocates nothing.
      */
     private inline fun beatClock(
         ticks: Long,
         anchorTick: Long,
+        originTick: Long,
         ticksPerCycle: Long,
         dynamics: FxDynamics,
         shift: CycleShift?,
         use: (cycles: Long, basePhase: Double) -> Double,
     ): Double {
-        val elapsed = elapsed(ticks, anchorTick, dynamics)
-        val offset = shift?.at(ticks) ?: 0.0
+        val elapsed = elapsed(ticks, anchorTick, originTick, dynamics)
+        val offset = shift.offsetAt(ticks, originTick)
         if (offset == 0.0) return use(elapsed / ticksPerCycle, (elapsed % ticksPerCycle).toDouble() / ticksPerCycle)
         val shifted = elapsed + offset
         val cycles = floor(shifted / ticksPerCycle)
@@ -135,19 +140,34 @@ internal object FxPhase {
      */
     fun countsFromAnchor(dynamics: FxDynamics): Boolean = dynamics.runs != null || dynamics.start.anchored
 
-    /** Ticks since the anchor, held at 0 before a `NEXT_` start's boundary; a free forever FX's [freeElapsed]. */
-    private fun elapsed(ticks: Long, anchorTick: Long, dynamics: FxDynamics): Long =
-        if (countsFromAnchor(dynamics)) (ticks - anchorTick).coerceAtLeast(0L) else freeElapsed(ticks)
+    /**
+     * Ticks since the anchor, or since [originTick] where a Resync put it later, held at 0 before a
+     * `NEXT_` start's boundary; a free forever FX's [freeElapsed].
+     */
+    private fun elapsed(ticks: Long, anchorTick: Long, originTick: Long, dynamics: FxDynamics): Long =
+        if (countsFromAnchor(dynamics)) anchoredElapsed(ticks, anchorTick, originTick) else freeElapsed(ticks, originTick)
 
     /**
-     * The master tick a free beat FX counts from, and every beat grid starts on: the clock's first,
-     * where its first beat event fires ([MasterClock] numbers ticks from 1). So an FX's phase 0 and its
-     * master's beat lamp are one tick, on a follower too ([SpeedMasterBank]'s mapping keeps the 1).
+     * The master tick a free beat FX counts from, and every beat grid starts on, until a Resync moves
+     * it ([MasterClock.originTick]): the clock's first, where its first beat event fires ([MasterClock]
+     * numbers ticks from 1). So an FX's phase 0 and its master's beat lamp are one tick, on a follower
+     * too ([SpeedMasterBank]'s mapping keeps the 1).
      */
     const val ORIGIN_TICK = 1L
 
-    /** A free beat FX's elapsed ticks at master tick [ticks]: since [ORIGIN_TICK], 0 before it. */
-    fun freeElapsed(ticks: Long): Long = (ticks - ORIGIN_TICK).coerceAtLeast(0L)
+    /** A free beat FX's elapsed ticks at master tick [ticks]: since [originTick], 0 before it. */
+    fun freeElapsed(ticks: Long, originTick: Long = ORIGIN_TICK): Long = (ticks - originTick).coerceAtLeast(0L)
+
+    /** An anchored beat FX's elapsed ticks: since [countedFrom], 0 before. */
+    fun anchoredElapsed(ticks: Long, anchorTick: Long, originTick: Long = ORIGIN_TICK): Long =
+        (ticks - countedFrom(anchorTick, originTick)).coerceAtLeast(0L)
+
+    /**
+     * The tick an anchored beat FX counts from: its anchor, or its master's origin where a Resync put
+     * that later. An unmoved origin never counts, so an FX anchored before the clock's first tick keeps it.
+     */
+    fun countedFrom(anchorTick: Long, originTick: Long): Long =
+        if (originTick != ORIGIN_TICK && originTick > anchorTick) originTick else anchorTick
 
     private fun elapsed(scaledMs: Double, anchorMs: Double, dynamics: FxDynamics): Double =
         if (countsFromAnchor(dynamics)) (scaledMs - anchorMs).coerceAtLeast(0.0) else scaledMs
@@ -237,6 +257,8 @@ internal data class CycleShift(
     val glideFromTick: Long = NO_GLIDE,
     val glideTicks: Long = 0,
     val gridTicks: Long = 0,
+    /** Its master's origin when it was made: a Resync since has restarted the count it kept. */
+    val originTick: Long = FxPhase.ORIGIN_TICK,
 ) {
     /** The offset at master tick [tick]. */
     fun at(tick: Long): Double {
@@ -261,18 +283,27 @@ internal data class CycleShift(
             fromTicksPerCycle: Long,
             toTicksPerCycle: Long,
             gridCycles: Int?,
+            originTick: Long = FxPhase.ORIGIN_TICK,
         ): CycleShift? {
-            if (fromTicksPerCycle <= 0 || toTicksPerCycle <= 0) return from
-            val cycles = (elapsed + (from?.at(tick) ?: 0.0)) / fromTicksPerCycle
+            val kept = from?.takeIf { it.originTick == originTick }
+            if (fromTicksPerCycle <= 0 || toTicksPerCycle <= 0) return kept
+            val cycles = (elapsed + kept.offsetAt(tick, originTick)) / fromTicksPerCycle
             val ticks = cycles * toTicksPerCycle - elapsed
             return if (gridCycles == null) {
-                CycleShift(ticks).takeUnless { ticks == 0.0 }
+                CycleShift(ticks, originTick = originTick).takeUnless { ticks == 0.0 }
             } else {
-                CycleShift(ticks, glideFromTick = tick, glideTicks = toTicksPerCycle, gridTicks = gridCycles * toTicksPerCycle)
+                CycleShift(
+                    ticks, glideFromTick = tick, glideTicks = toTicksPerCycle, gridTicks = gridCycles * toTicksPerCycle,
+                    originTick = originTick,
+                )
             }
         }
     }
 }
+
+/** A [CycleShift]'s offset at master tick [tick], or 0 for none or one made before the origin [originTick]. */
+internal fun CycleShift?.offsetAt(tick: Long, originTick: Long): Double =
+    if (this == null || this.originTick != originTick) 0.0 else at(tick)
 
 /**
  * Hears an N-shot member's phase being computed (D9): [note] with whether it has runs still to finish

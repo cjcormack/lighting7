@@ -272,6 +272,11 @@ export function tapSpeedMaster(masterUuid: string | null) {
   lightingApi.speedMasters.tap(masterUuid)
 }
 
+/** Resync one master over WS (null uuid → master 1): its FX restart from the top of their cycles. */
+export function resyncSpeedMaster(masterUuid: string | null) {
+  lightingApi.speedMasters.resync(masterUuid)
+}
+
 /** Halve or double one master's tempo over WS (null uuid → master 1), lighting7 fx-speed plan D12. */
 export function scaleSpeedMaster(masterUuid: string | null, factor: 0.5 | 2) {
   lightingApi.speedMasters.scale(masterUuid, factor)

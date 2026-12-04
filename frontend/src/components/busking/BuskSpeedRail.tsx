@@ -10,6 +10,7 @@ import { useLivePush } from '@/components/editor/useLivePush'
 import { useLongPress } from '@/hooks/useLongPress'
 import { EDITOR_LABEL_CLASS } from '../editor/EditorLabel'
 import {
+  resyncSpeedMaster,
   setSpeedMasterBpm,
   tapSpeedMaster,
   useSaveSpeedMasterMutation,
@@ -457,10 +458,11 @@ function MasterCard({
           )}
         </div>
 
-        {/* A follower's TAP is not disabled, it is absent — the chips below take its place, so
-            linking a master swaps one control for another rather than leaving a dead button. Its ×½,
-            ×2 and Capture stay, disabled with the reason, as the plan's D12 asks. Master 1 can never
-            follow (the server refuses it a ratio), so its TAP needs no guard. */}
+        {/* A follower's TAP and Resync are not disabled, they are absent — the chips below take
+            their place, so linking a master swaps one control for another rather than leaving a dead
+            button; it resyncs with its leader. Its ×½, ×2 and Capture stay, disabled with the reason,
+            as the plan's D12 asks. Master 1 can never follow (the server refuses it a ratio), so its
+            TAP needs no guard. */}
         <div className="flex gap-2">
           {!follow && (
             <TapButton
@@ -469,13 +471,20 @@ function MasterCard({
               className={isMaster1 ? 'h-11 flex-1' : 'h-8 flex-1 pointer-coarse:h-11'}
             />
           )}
+          {!follow && (
+            <ResyncButton
+              master={master}
+              connected={connected}
+              className={isMaster1 ? 'h-11 px-2' : 'h-8 px-2.5 pointer-coarse:h-11'}
+            />
+          )}
           <TempoScaleButtons
             masterUuid={master.uuid}
             masterIndex={master.index}
             bpm={master.bpm}
             connected={connected}
             lockedReason={lockedReason}
-            className={cn(isMaster1 ? 'h-11 px-3' : 'h-8 px-2.5 pointer-coarse:h-11', follow && 'flex-1')}
+            className={cn(isMaster1 ? 'h-11 px-2' : 'h-8 px-2.5 pointer-coarse:h-11', follow && 'flex-1')}
           />
           <HoldButton
             master={master}
@@ -524,6 +533,34 @@ function TapButton({
       )}
     >
       TAP
+    </button>
+  )
+}
+
+/** Restarts every FX on the master from the top of its cycle, on the beat nearest the press. */
+function ResyncButton({
+  master,
+  connected,
+  className,
+}: {
+  master: SpeedMasterLiveState
+  connected: boolean
+  className?: string
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => resyncSpeedMaster(master.uuid)}
+      disabled={!connected}
+      title={connected ? 'Restart every FX on this master from the top of its cycle' : DESK_OFFLINE_LABEL}
+      aria-label={`Resync master ${master.index}`}
+      className={cn(
+        'flex shrink-0 items-center justify-center rounded-md border text-xs transition-colors hover:bg-accent',
+        'disabled:pointer-events-none disabled:opacity-50',
+        className,
+      )}
+    >
+      Resync
     </button>
   )
 }

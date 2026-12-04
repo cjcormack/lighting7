@@ -84,6 +84,12 @@ object DaoSpeedMasters : IntIdTable("speed_masters") {
      * forced delete of a leader unlinks its followers rather than leaving one dangling.
      */
     val followTargetUuid = javaUUID("follow_target_uuid").nullable()
+
+    /**
+     * Whether a tap lands the master's beat as well as its tempo (beat-timing D5): off is *Tempo only*,
+     * for a master whose FX should keep their place when the tempo is nudged. Portable.
+     */
+    val tapSync = bool("tap_sync").default(true)
     val uuid = javaUUID("uuid").autoGenerate()
 
     init {
@@ -105,6 +111,7 @@ class DaoSpeedMaster(id: EntityID<Int>) : IntEntity(id) {
     var followNum by DaoSpeedMasters.followNum
     var followDen by DaoSpeedMasters.followDen
     var followTargetUuid by DaoSpeedMasters.followTargetUuid
+    var tapSync by DaoSpeedMasters.tapSync
     var uuid by DaoSpeedMasters.uuid
 
     /** [source] as the enum, defaulting to MANUAL when the stored string is unrecognised. */

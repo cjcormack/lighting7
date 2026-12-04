@@ -34,6 +34,9 @@ import uk.me.cormack.lighting7.scripts.ScriptType
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class FormatVersionJson(
+    // v61: a speed master's *On tap* (beat-timing D5), `SpeedMasterJson.tapSync`, omitted when on. The
+    // writer and `minReader` move to **61**: a v60 reader would land the beat on every tap of a *Tempo
+    // only* master and push the setting away. See `docs/sync-engineering.md` §"Version 61 — Tempo only".
     // v60: where an FX starts (moving-head-fx plan D13). A stored FX — a Look's, a palette's or a cue's
     // own — gains `start`, `RESTART`, `NEXT_BEAT` or `NEXT_BAR`; absent is `FREE`. The writer and
     // `minReader` move to **60**: a v59 reader would run each such FX on its master's grid and push the
@@ -420,9 +423,9 @@ data class FormatVersionJson(
     // the writer's version and never rejects a too-new repo. Forcing the value is what
     // makes a pre-v4 install actually refuse a v4 repo (and stop it wiping the PDFs).
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
-    val formatVersion: Int = 60,
+    val formatVersion: Int = 61,
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
-    val minReader: Int = 60,
+    val minReader: Int = 61,
 )
 
 /**
@@ -824,6 +827,8 @@ data class SpeedMasterJson(
     val followNum: Int? = null,
     val followDen: Int? = null,
     val followTargetUuid: String? = null,
+    /** *On tap* (beat-timing D5, v61): false is *Tempo only*. Omitted when on, as every older archive reads. */
+    val tapSync: Boolean = true,
 )
 
 /**

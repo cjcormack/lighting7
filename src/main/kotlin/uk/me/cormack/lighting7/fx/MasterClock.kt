@@ -70,18 +70,26 @@ class MasterClock(
         const val MAX_CATCHUP_MS = 250L
 
         /**
-         * Phase (0.0–1.0) within a [division]-beat cycle at [tickNumber]: a free FX's, 0 on a beat event's tick.
+         * Phase (0.0–1.0) within a [division]-beat cycle at [tickNumber]: a free FX's, 0 on [originTick].
          *
          * A pure function of the tick counter — deliberately **not** an instance method,
          * because it reads no clock state: with several clocks alive, an instance form made
          * "master 2's tick + master 1's clock" silently correct, which is exactly the
          * mistake a bank must not invite.
          */
-        fun phaseForDivision(tickNumber: Long, division: Double): Double {
+        fun phaseForDivision(tickNumber: Long, division: Double, originTick: Long = FxPhase.ORIGIN_TICK): Double {
             val ticksPerCycle = FxPhase.beatCycleTicks(division)
             if (ticksPerCycle <= 0) return 0.0
-            val tickInCycle = FxPhase.freeElapsed(tickNumber) % ticksPerCycle
+            val tickInCycle = FxPhase.freeElapsed(tickNumber, originTick) % ticksPerCycle
             return tickInCycle.toDouble() / ticksPerCycle
+        }
+
+        /** The beat event tick nearest [tick]: the beat just begun within its first half, else the next. */
+        fun nearestBeatTo(tick: Long): Long {
+            val intoBeat = Math.floorMod(tick - FxPhase.ORIGIN_TICK, TICKS_PER_BEAT.toLong())
+            val begun = tick - intoBeat
+            val nearest = if (intoBeat < TICKS_PER_BEAT / 2) begun else begun + TICKS_PER_BEAT
+            return maxOf(nearest, FxPhase.ORIGIN_TICK)
         }
     }
 
@@ -96,6 +104,21 @@ class MasterClock(
     val isRunning: StateFlow<Boolean> = _isRunning.asStateFlow()
 
     private val totalTicks = AtomicLong(0)
+
+    /**
+     * The tick a beat FX on this clock counts from (beat-timing D6): [FxPhase.ORIGIN_TICK] until a
+     * Resync moves it ([resyncTo]), and again whenever the counter starts over. Always a tick a beat
+     * event fires on. Until the count reaches it, ticks keep [priorOrigin] ([originAt]).
+     */
+    @Volatile
+    var originTick: Long = FxPhase.ORIGIN_TICK
+        private set
+
+    @Volatile
+    private var priorOrigin: Long = FxPhase.ORIGIN_TICK
+
+    /** The origin [tick] counts from: [originTick] once the count has reached it, the one before until then. */
+    fun originAt(tick: Long): Long = if (tick >= originTick) originTick else priorOrigin
 
     private val _tickFlow = MutableSharedFlow<ClockTick>(replay = 0, extraBufferCapacity = 1)
 
@@ -163,7 +186,9 @@ class MasterClock(
         /** Phase within current beat (0.0 to 1.0) */
         val phase: Double,
         /** Wall-clock timestamp in milliseconds */
-        val timestampMs: Long
+        val timestampMs: Long,
+        /** The origin this tick counts from ([originAt]), so a pass reads the two together. */
+        val originTick: Long = FxPhase.ORIGIN_TICK,
     )
 
     /**
@@ -196,7 +221,11 @@ class MasterClock(
         if (clockJob?.isActive == true) return
 
         driven = false
-        if (resetCounter) totalTicks.set(0)
+        if (resetCounter) {
+            totalTicks.set(0)
+            originTick = FxPhase.ORIGIN_TICK
+            priorOrigin = FxPhase.ORIGIN_TICK
+        }
         _isRunning.value = true
 
         pendingAlign.set(null)
@@ -256,7 +285,8 @@ class MasterClock(
             beatNumber = beatNumber,
             tickInBeat = tickInBeat,
             phase = phase,
-            timestampMs = timestampMs
+            timestampMs = timestampMs,
+            originTick = originAt(currentTickNumber),
         )
 
         currentTick = tick
@@ -342,7 +372,11 @@ class MasterClock(
     fun adoptDriven(snap: Boolean = false) {
         clockJob?.cancel()
         clockJob = null
-        if (!driven || snap) totalTicks.set(0)
+        if (!driven || snap) {
+            totalTicks.set(0)
+            originTick = FxPhase.ORIGIN_TICK
+            priorOrigin = FxPhase.ORIGIN_TICK
+        }
         driven = true
         _isRunning.value = true
     }
@@ -379,6 +413,7 @@ class MasterClock(
             tickInBeat = tickInBeat,
             phase = tickInBeat.toDouble() / TICKS_PER_BEAT,
             timestampMs = timestampMs,
+            originTick = originAt(tickNumber),
         )
         currentTick = tick
         _tickFlow.tryEmit(tick)
@@ -387,6 +422,21 @@ class MasterClock(
         if (beatNumber != previousBeat) {
             onBeat?.invoke(BeatEvent(beatNumber, timestampMs))
         }
+    }
+
+    /**
+     * The beat event nearest this clock's count, where a Resync puts its origin (beat-timing D6), so a
+     * press waits at most half a beat for its first step and never lands it between beat events.
+     */
+    fun nearestBeatTick(): Long = nearestBeatTo(totalTicks.get())
+
+    /**
+     * Count every beat FX on this clock from [tick] (beat-timing D6) once the count reaches it, so a press
+     * just ahead of a beat restarts them on that beat. Read from the next tick; never moves the counter.
+     */
+    fun resyncTo(tick: Long) {
+        priorOrigin = originAt(totalTicks.get())
+        originTick = tick
     }
 
     /**

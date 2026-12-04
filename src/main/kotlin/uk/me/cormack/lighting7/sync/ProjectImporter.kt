@@ -446,6 +446,10 @@ import uk.me.cormack.lighting7.fx.PaletteReferenceInvalidException
 // a `RESTART` FX on its master's grid and push the start away; MIN stays at 5, since an older archive's FX
 // all start `FREE`.
 //
+// v61 gives a speed master *On tap* — `SpeedMasterJson.tapSync` (beat-timing D5). SUPPORTED moved because a
+// v60 reader would land the beat on every tap of a *Tempo only* master and push the setting away; MIN stays
+// at 5, since an older archive's masters all land it.
+//
 // **These two constants are the real gate.** `FormatVersionJson.minReader` is *written* but never
 // read by the importer — `loadAndValidateArchive` compares against these — so bumping the DTO
 // alone leaves the gate wide open.
@@ -453,7 +457,7 @@ import uk.me.cormack.lighting7.fx.PaletteReferenceInvalidException
 // v4 added `promptScripts/{hash}.pdf` binary blobs to the repo; the writer emitting 4 was what
 // made a pre-v4 install refuse a v4 repo (it lacked the wipe-preserve logic and would delete the
 // PDFs, reverting them onto peers).
-internal const val SUPPORTED_FORMAT_VERSION = 60
+internal const val SUPPORTED_FORMAT_VERSION = 61
 internal const val MIN_SUPPORTED_FORMAT_VERSION = 5
 
 /**
@@ -1665,6 +1669,7 @@ class ProjectImporter(private val state: State) {
                 followNum = m.followNum
                 followDen = m.followDen
                 followTargetUuid = m.followTargetUuid?.let { UUID.fromString(it) }
+                tapSync = m.tapSync
                 this.uuid = uuid
             }
             uuid to dao

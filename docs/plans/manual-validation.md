@@ -15,6 +15,7 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 
 | Item | What it proves | Origin |
 |---|---|---|
+| [`FU-MANUAL-RESYNC`](#fu-manual-resync) | Resync on the downbeat puts a four-beat chase's first colour on beat 1, on SM1 and on a ½ follower, and with *Tempo only* a tap changes the rate while the chase keeps its place | [Beat timing](beat-timing-plan.md) S3, 2026-12-04 |
 | [`FU-MANUAL-TAP-BEAT`](#fu-manual-tap-beat) | tapping SM1 along to a track puts a two-colour Cut chase's changes on the taps from the first, and a single tap with the tempo already right moves the beat onto it | [Beat timing](beat-timing-plan.md) S2, 2026-12-04 |
 | [`FU-MANUAL-ACT-BREAK`](#fu-manual-act-break) | on the rig, the GO from Act 1's last cue into Act 2 leaves the house lights still, and a channel the two acts set differently crossfades over Act 2 Q1's fade | [Show run fixes](completed/show-run-fixes-plan.md) S2, 2026-12-03 |
 | [`FU-MANUAL-FX-LATEST`](#fu-manual-fx-latest) | on the rig, one head through the page's four presses — Blue, Rainbow, Red, Rainbow brought to front — shows Blue, Rainbow, Red, Rainbow, the card saying *held back* in between | [Hall notes](completed/hall-notes-plan.md) S5, 2026-11-30 |
@@ -186,6 +187,29 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 | [`FU-MANUAL-FX-TEMPLATE-PADS`](#fu-manual-fx-template-pads) | a palette that holds an FX is authored, busked and tracked exactly as a value palette is | FX templates, 2026-09-02 |
 | [`FU-MANUAL-BUSK-LAYOUT`](#fu-manual-busk-layout) | the page the operator built runs a show: banks, solo across all three kinds, and pads placed from elsewhere | Busk layout, 2026-09-05 |
 | [`FU-MANUAL-TEMPLATE-EMITTERS`](#fu-manual-template-emitters) | an explicitly-set white / amber / UV reaches the light, and a colour palette that names one refuses as a whole | Template emitters, 2026-09-09 |
+
+---
+
+## `FU-MANUAL-RESYNC`
+
+**What it proves**: *Resync restarts a master's FX* (beat-timing D6) and *Tempo only* keeps the beat (D5).
+
+**Why it is here**: `ResyncTest` drives the clocks a tick at a time; this is a press on a real downbeat,
+judged by eye.
+
+**Test**, with a four-colour Colour Cycle, Cut, on SM1 at one cycle in four beats, a second on a ½
+follower of SM1, and the beat lamps in view:
+
+1. Play a track and tap SM1 in. Press *Resync* on the rail card on a bar's downbeat: SM1's chase shows
+   its first colour on that beat, and steps on the beat lamp after it.
+2. Press it a little early, then a little late: the chase restarts on the downbeat both times, never
+   between beat lamps. The follower's chase restarts on its own beat lamp, and its card offers no
+   *Resync*.
+3. Resync from a surface button bound to *Resync*: the same.
+4. Set SM1 to *Tempo only* in its sheet. Tap a faster tempo: the rate changes and the chase keeps its
+   place in the bar, the steps not jumping onto the taps.
+
+10 minutes.
 
 ---
 

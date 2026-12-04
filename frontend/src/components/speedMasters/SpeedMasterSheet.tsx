@@ -31,7 +31,13 @@ import {
   leaderNameOf,
   masterFamilyLabel,
 } from '../../lib/speedMasterModel'
-import { setSpeedMasterBpm, tapSpeedMaster, useSaveSpeedMasterMutation, useSpeedMasterLiveQuery } from '../../store/speedMasters'
+import {
+  resyncSpeedMaster,
+  setSpeedMasterBpm,
+  tapSpeedMaster,
+  useSaveSpeedMasterMutation,
+  useSpeedMasterLiveQuery,
+} from '../../store/speedMasters'
 import type { SpeedMaster, UpdateSpeedMasterRequest } from '../../api/speedMastersApi'
 import type { SpeedMasterLiveState } from '../../api/speedMastersWsApi'
 import { useSpeedMasterDelete } from './useSpeedMasterDelete'
@@ -40,6 +46,7 @@ export type SpeedMasterColumnKey =
   | 'beat'
   | 'bpm'
   | 'tap'
+  | 'resync'
   | 'start'
   | 'follows'
   | 'ratio'
@@ -291,6 +298,31 @@ export function SpeedMasterSheet({ projectId, masters, bank, isCurrentProject, o
               className="border font-bold tracking-[0.08em] enabled:text-foreground"
             >
               TAP
+            </ReadOutButton>
+          )
+        },
+      },
+      {
+        key: 'resync',
+        label: 'Resync',
+        width: '72px',
+        value: () => undefined,
+        display: (row) => {
+          const follow = followRatioOf(row.master)
+          const reason = !isCurrentProject
+            ? OFF_PROJECT_TEMPO
+            : follow
+              ? `${row.master.name} resyncs with ${leaderNameOf(bank, followTargetOf(row.master))}`
+              : null
+          return (
+            <ReadOutButton
+              onClick={() => resyncSpeedMaster(uuidForWrites(row.master))}
+              disabled={reason != null}
+              title={reason ?? 'Restart every FX on this master from the top of its cycle'}
+              aria-label={`Resync master ${row.master.masterIndex}`}
+              className="border enabled:text-foreground"
+            >
+              Resync
             </ReadOutButton>
           )
         },

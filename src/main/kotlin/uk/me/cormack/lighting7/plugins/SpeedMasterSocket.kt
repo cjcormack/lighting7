@@ -52,6 +52,17 @@ data class SpeedMastersTapInMessage(
 ) : SpeedMasterInMessage()
 
 /**
+ * Restart every beat FX on a master from the top of its cycle (beat-timing D6) — the rail's, the
+ * sheet's and the phone runner's *Resync*. A follower is refused (`SPEED_MASTER_FOLLOWER`): it is
+ * resynced with its leader. [masterUuid] null/omitted → master 1.
+ */
+@Serializable
+@SerialName("speedMasters.resync")
+data class SpeedMastersResyncInMessage(
+    val masterUuid: String? = null,
+) : SpeedMasterInMessage()
+
+/**
  * Halve or double a master's tempo (fx-speed plan D12) — the rail's and the detail sheet's ×½ and
  * ×2. [factor] is `0.5` or `2`; anything else is dropped with `SPEED_MASTER_INVALID`. [masterUuid]
  * null/omitted → master 1.
@@ -175,6 +186,15 @@ suspend fun handleSpeedMasters(scope: SocketScope, message: SpeedMasterInMessage
         is SpeedMastersTapInMessage -> {
             val outcome = withWriteTarget(message.masterUuid) { bank.tap(it) }
             reportTempoWrite(scope, message.masterUuid, outcome)
+            scope.send(buildSpeedMastersState(bank))
+        }
+        is SpeedMastersResyncInMessage -> {
+            when (val outcome = withWriteTarget(message.masterUuid) { bank.resync(it) }) {
+                is SpeedMasterBank.TempoWriteOutcome.RefusedFollower -> scope.send(
+                    SpeedMasterErrorOutMessage(message.masterUuid, CODE_SPEED_MASTER_FOLLOWER, outcome.describeResync)
+                )
+                else -> reportTempoWrite(scope, message.masterUuid, outcome)
+            }
             scope.send(buildSpeedMastersState(bank))
         }
         is SpeedMastersScaleInMessage -> {

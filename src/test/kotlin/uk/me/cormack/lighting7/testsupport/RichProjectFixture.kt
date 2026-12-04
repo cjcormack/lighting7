@@ -592,6 +592,8 @@ fun seedRichProject(state: State): Int = transaction(state.database) {
         notes = "tapped at soundcheck"
         // Master 1 may not follow, so it carries the usage instead of the ratio.
         family = "intensity"
+        // *Tempo only* (beat-timing D5, formatVersion 61): a tap here sets the tempo and keeps the beat.
+        tapSync = false
     }
     val slowMaster = DaoSpeedMaster.new {
         this.project = project

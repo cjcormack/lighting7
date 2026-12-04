@@ -117,7 +117,29 @@ surface and a script; a follower still refuses the tap and keeps taking its beat
 ticks. A programmer tap (`programmer.tapTempo`) aligns through `SpeedMasterBank.alignBeat` once its
 hold has landed, outside Blind only: in Blind its tempo waits in `holds`, and leaving Blind lands the
 tempo and leaves the beat where it is. MCP's `set_bpm` and every typed tempo set the tempo alone. A
-wall-clock FX has no beat and is untouched.
+wall-clock FX has no beat and is untouched. A master set to *Tempo only* (`speed_masters.tap_sync`
+false, D5) takes the tempo from its taps and never their beat, from the rail, a surface, a script or
+the programmer alike.
+
+**Resync restarts a master's FX** (D6). `SpeedMasterBank.resync` moves the master's **origin**
+(`MasterClock.originTick`) to its beat event nearest the press (`nearestBeatTick`: the beat just begun
+within its first half, else the next), so a press just ahead of the downbeat restarts on it. Every
+`ClockTick` carries the origin it counts from (`originAt`: the old one until the count reaches the
+new), and a beat FX's elapsed ticks run from the later of its anchor and that origin
+(`FxPhase.countedFrom`): a `FREE` FX restarts at the top of its cycle, an anchored one re-anchors there,
+an FX started after the press counts from its own anchor, and every `NEXT_` grid starts on the origin
+(`FxStart.anchorAt`); a `NEXT_` start still waiting takes the new grid's next boundary instead
+(`FxStart.offGrid`). A paused FX restarts when resumed, its phase being the same function of ticks. A
+spent N-shot keeps the origin it ran out under (`FxInstance.runOriginTick`), so a Resync does not fire it
+again; a running one counts its runs from the press. A `CycleShift` carries the origin it was made under
+and is let go once the origin moves. An FX moved onto a master resynced since keeps its count: the
+ticks before that master's origin become a shift.
+A follower refuses its own Resync (the error names its leader) and is resynced with its leader: its
+origin is its own beat event nearest the tick the leader's maps onto, so its FX restart on its beat lamp
+(D7), and `load` re-derives it after a reload. The counter never moves and a tap never resyncs. The
+sampler reads each tick's origin as the clock does, so a preview draws what the stage runs. The doors are the WS
+frame `speedMasters.resync`, the surface function `resync`, MCP `set_bpm`'s `resync` and a script's
+`resync()`; `ResyncTest` holds the rules.
 
 **Blind stages holds** (D11): `ProgrammerTempo.Snapshot.holds` is what the programmer holds (what Record
 takes), `.landed` what the bank runs. Entering Blind changes nothing on stage; a set, a tap or a release
@@ -1741,6 +1763,8 @@ FX counts from the same tick, `FxPhase.ORIGIN_TICK` (`FxPhase.freeElapsed` is `t
 it), and every `NEXT_` grid starts there too, so a Cut chase steps on the tick the beat lamp lights,
 on a leader and on a follower; `BeatStepTickTest` holds the two together.
 `MasterClock.phaseForDivision` and the editor's ruler (`startBeatOf`, `(tickAtStart − 1) / 24`) count from the same tick.
+A Resync moves a master's origin to a later beat event (§"Speed Masters"); the beat events themselves
+never move.
 
 **Where an FX starts** (moving-head-fx plan D13). A beat FX's clock is its master's tick count, so a
 `FREE` FX — the default, and every FX stored before the field — pressed mid-bar comes in mid-cycle.
@@ -2763,6 +2787,7 @@ cannot say. See §"Amount, direction and runs".
 | `speedMasters.state` | Request the full masters bank |
 | `speedMasters.setBpm` | Set one master's BPM `{ masterUuid?, bpm }` (uuid omitted → master 1) |
 | `speedMasters.tap` | Tap one master's tempo `{ masterUuid? }` |
+| `speedMasters.resync` | Restart every beat FX on one master from the top of its cycle `{ masterUuid? }`; refused on a follower |
 | `removeFx` | Remove FX `{ fxId }` |
 | `pauseFx` | Pause FX `{ fxId }` |
 | `resumeFx` | Resume FX `{ fxId }` |
@@ -3345,6 +3370,7 @@ dispatched by `midi/SurfaceDispatch.kt`). Each tempo function's subject is the s
 | `tempo` | fader / encoder | `{ minBpm, maxBpm }` — 0..127 maps across the window, within the clock's 20..300. Defaults to 60..180, because spreading 128 steps over the full range gives ~2.2 BPM a step |
 | `tempo` with `bpm` | button | Sets that tempo on press, 20–300, taken whole (OSC plan D10): `SpeedMasterBank.setBpm`, a typed tempo's write (on a held master it moves the hold), refused on a follower. What OSC's `/tempo/{master}` builds from the BPM it carries |
 | `tap` | button | Taps on press, no-op on release |
+| `resync` | button | Resyncs the master on press (beat-timing D6), no-op on release; refused on a follower, naming its leader |
 | `tempoScale` | button | `{ factor }` — ×½ or ×2 on press (fx-speed plan D12): `SpeedMasterBank.scale`, the running tempo times the factor, a tempo write by D9 (on a held master it moves the hold). Refused as `OutOfRange` where it would leave 20–300, rather than clamped, and on a follower. No factor is kept: a tap afterwards sets the beat it hears. The rail cards and the master's detail sheet send the same write as `speedMasters.scale` (refusal `SPEED_MASTER_RANGE`), their buttons disabled at the range's ends and on a follower |
 | `fxSpeed` | fader / encoder | The Speed of every Local FX painting a selected head, each whole (D13) — see below |
 

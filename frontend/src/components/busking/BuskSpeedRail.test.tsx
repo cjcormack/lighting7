@@ -14,6 +14,7 @@ import {
 // lightingApi's real WebSocket, exactly as `SpeedMasters.test.tsx` does.
 const setSpeedMasterBpm = vi.fn()
 const tapSpeedMaster = vi.fn()
+const resyncSpeedMaster = vi.fn()
 const scaleSpeedMaster = vi.fn()
 const saveMaster = vi.fn((_body: Record<string, unknown>) => ({
   unwrap: () => Promise.resolve({}),
@@ -28,6 +29,7 @@ vi.mock('@/store/speedMasters', () => ({
   useDeleteSpeedMasterMutation: () => [vi.fn(), { isLoading: false }],
   setSpeedMasterBpm: (...args: unknown[]) => setSpeedMasterBpm(...args),
   tapSpeedMaster: (...args: unknown[]) => tapSpeedMaster(...args),
+  resyncSpeedMaster: (...args: unknown[]) => resyncSpeedMaster(...args),
   scaleSpeedMaster: (...args: unknown[]) => scaleSpeedMaster(...args),
   subscribeToSpeedMasterBeat: () => ({ unsubscribe: () => {} }),
   useMaster1Uuid: () => liveMasters.find((m) => m.index === 1)?.uuid ?? null,
@@ -184,6 +186,7 @@ describe('BuskSpeedRail — the three arms', () => {
     render(<BuskSpeedRail />)
 
     expect(screen.queryByLabelText('Tap tempo for master 2')).toBeNull()
+    expect(screen.queryByLabelText('Resync master 2')).toBeNull()
     expect(screen.getByText('follows M1 · ½')).toBeInTheDocument()
 
     const chips = within(screen.getByRole('group', { name: 'Master 2 time signature' }))
@@ -423,6 +426,26 @@ describe('BuskSpeedRail — hold to drag the tempo', () => {
 
     expect(setSpeedMasterBpm).toHaveBeenCalledWith(liveMasters[0]!.uuid, 120)
     expect(tapSpeedMaster).not.toHaveBeenCalled()
+  })
+
+  it('resyncs a master from its card', () => {
+    liveMasters = [live(1, { name: 'Master' }), live(4, { name: 'Strobe' })]
+    rows = [row(1, { name: 'Master' }), row(4, { name: 'Strobe' })]
+    render(<BuskSpeedRail />)
+
+    fireEvent.click(screen.getByLabelText('Resync master 4'))
+    expect(resyncSpeedMaster).toHaveBeenCalledWith(liveMasters[1]!.uuid)
+    expect(tapSpeedMaster).not.toHaveBeenCalled()
+  })
+
+  it('does not resync when the drag ends over Resync', () => {
+    liveMasters = [live(1, { name: 'Master' })]
+    rows = [row(1, { name: 'Master' })]
+    render(<BuskSpeedRail />)
+
+    dragTempo(cardFor('M1 · Master'), 100, screen.getByLabelText('Resync master 1'))
+
+    expect(resyncSpeedMaster).not.toHaveBeenCalled()
   })
 
   it('still taps on a short press', () => {

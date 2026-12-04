@@ -7,6 +7,7 @@ import type { SpeedMasterLiveState } from '../api/speedMastersWsApi'
 // importantly — keeps the import graph away from lightingApi's real WebSocket.
 const setSpeedMasterBpm = vi.fn()
 const tapSpeedMaster = vi.fn()
+const resyncSpeedMaster = vi.fn()
 const subscribeToSpeedMasterBeat = vi.fn(
   (_masterUuid: string | null, _fn: (beat: { bpm: number }) => void) => ({
     unsubscribe: () => {},
@@ -17,6 +18,7 @@ vi.mock('../store/speedMasters', () => ({
   useSpeedMasterLiveQuery: () => ({ data: liveMasters }),
   setSpeedMasterBpm: (...args: unknown[]) => setSpeedMasterBpm(...args),
   tapSpeedMaster: (...args: unknown[]) => tapSpeedMaster(...args),
+  resyncSpeedMaster: (...args: unknown[]) => resyncSpeedMaster(...args),
   // Each tile carries a BeatIndicator keyed to its own master.
   subscribeToSpeedMasterBeat: (masterUuid: string | null, fn: (beat: { bpm: number }) => void) =>
     subscribeToSpeedMasterBeat(masterUuid, fn),
@@ -241,6 +243,14 @@ describe('SpeedMastersChip — the phone arm', () => {
     openChip()
     fireEvent.click(screen.getByLabelText('Tap tempo for master 2'))
     expect(tapSpeedMaster).toHaveBeenCalledWith(liveMasters[1].uuid)
+  })
+
+  it('resyncs the right master from the popover, and offers a follower none', () => {
+    liveMasters = [master(1), master(2), master(3, { followNum: 1, followDen: 2 })]
+    openChip()
+    fireEvent.click(screen.getByLabelText('Resync master 2'))
+    expect(resyncSpeedMaster).toHaveBeenCalledWith(liveMasters[1].uuid)
+    expect(screen.queryByLabelText('Resync master 3')).toBeNull()
   })
 
   it('stops taking taps while the desk is unreachable, rather than dropping them', () => {

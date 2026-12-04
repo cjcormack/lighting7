@@ -344,6 +344,17 @@ class SurfaceInputRouterTest {
     }
 
     @Test
+    fun `a Resync binding resyncs the named master on press only`() {
+        val actions = RecordingSurfaceActions()
+        val router = buildRouter(actions, listOf(binding(1, "btn-3", Binding(Does.Resync, Subject.Record(RecordKind.MASTER, master)))))
+
+        router.offerInputForTest(deviceTypeKey, MidiInputEvent.NoteOn(0, note = 18, velocity = 127u))
+        router.offerInputForTest(deviceTypeKey, MidiInputEvent.NoteOff(0, note = 18, velocity = 0u))
+
+        assertEquals(listOf<RecordedCall>(RecordedCall.ResyncSpeedMaster(master)), actions.calls.toList())
+    }
+
+    @Test
     fun `a TempoScale binding halves or doubles its master on press only, master 1 with no subject`() {
         val actions = RecordingSurfaceActions()
         val router = buildRouter(actions, listOf(

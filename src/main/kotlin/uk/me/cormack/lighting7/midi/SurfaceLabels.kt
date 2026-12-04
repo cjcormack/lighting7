@@ -173,6 +173,7 @@ object SurfaceLabels {
                 if (does.bpm == null) "Tempo" else "Tempo ${number(does.bpm)} BPM", on, names,
             )
             Does.Tap -> master("Tap", on, names)
+            Does.Resync -> master("Resync", on, names)
             is Does.TempoScale -> master(if (does.factor < 1) "Tempo ×½" else "Tempo ×2", on, names)
             is Does.Layer -> "Layer ${layerName(profile, does.layer)}"
             is Does.EncoderPage -> "Encoder page · ${attributeWord(does.attribute)}${axisWord(does.axis)}"
@@ -241,7 +242,7 @@ object SurfaceLabels {
             is Does.EncoderPage -> "Lit while ${attributeWord(does.attribute).lowercase()} is the encoder page."
             is Does.BuskPage -> if (binding.on is Subject.Record) "Lit while $s is showing." else NO_LIGHT
             Does.PickUp, Does.Place, Does.Drop, Does.Back, Does.Pause, Does.Stop, Does.GoTo, Does.Standby, is Does.Fire,
-            Does.Tap, is Does.TempoScale, is Does.Layer, is Does.Undo, is Does.WindowFocus, is Does.WindowSheet,
+            Does.Tap, Does.Resync, is Does.TempoScale, is Does.Layer, is Does.Undo, is Does.WindowFocus, is Does.WindowSheet,
             is Does.SelectionStep, is Does.Clear, is Does.Release, Does.Record, Does.Update, is Does.Unknown,
                 -> NO_LIGHT
         }

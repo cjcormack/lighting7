@@ -35,6 +35,8 @@ data class SpeedMasterSnapshot(
     val followDen: Int? = null,
     /** Which master this one follows; null means master 1, the pre-follow-target spelling. */
     val followTargetUuid: UUID? = null,
+    /** Whether a tap lands the beat as well as the tempo (beat-timing D5); off is *Tempo only*. */
+    val tapSync: Boolean = true,
 )
 
 /**
@@ -104,6 +106,8 @@ class SpeedMasterBank(
         val liveBpm: Double = bpm,
         /** Whether the programmer's hold is what [bpm] runs. */
         val held: Boolean = false,
+        /** Whether a tap lands the beat as well as the tempo (beat-timing D5). */
+        val tapSync: Boolean = true,
     )
 
     /**
@@ -145,6 +149,10 @@ class SpeedMasterBank(
             val describe: String
                 get() = "$name follows $leaderName at $num/$den — unlink it in the " +
                     "speed-master sheet to set its tempo"
+
+            /** The refusal of a Resync ([resync]): a follower is resynced with its leader (D6). */
+            val describeResync: String
+                get() = "$name follows $leaderName at $num/$den — resync $leaderName to restart its FX"
         }
 
         /** A [scale] that would take the master's tempo outside the clock's range; nothing moved. */
@@ -206,6 +214,8 @@ class SpeedMasterBank(
         @Volatile var leader: Entry? = null,
         /** Resolved followers, in slot order. Empty for most masters; the tick cascade's edge list. */
         @Volatile var followers: List<Entry> = emptyList(),
+        /** Whether a tap lands the beat as well as the tempo (beat-timing D5). */
+        @Volatile var tapSync: Boolean = true,
     )
 
     /**
@@ -398,6 +408,7 @@ class SpeedMasterBank(
             followTargetUuid = entry.leader?.uuid,
             liveBpm = liveOf(entry),
             held = entry.hold != null,
+            tapSync = entry.tapSync,
         )
     }
 
@@ -482,6 +493,7 @@ class SpeedMasterBank(
                     // ratio edit arrives as a reload of the same uuid, and stale values here
                     // would silently ignore it.
                     entry.family = row.family
+                    entry.tapSync = row.tapSync
                     // Read before the write: on the reuse branch `entry` *is* `existing`, so
                     // the old spec is gone the moment the new one lands.
                     val previousFollow = existing.follow
@@ -502,7 +514,7 @@ class SpeedMasterBank(
                     newSlots.add(
                         Entry(
                             row.uuid, row.index, row.name, clock, row.source,
-                            family = row.family, follow = followOf(row),
+                            family = row.family, follow = followOf(row), tapSync = row.tapSync,
                         )
                     )
                 }
@@ -537,6 +549,7 @@ class SpeedMasterBank(
             )
 
             val clamped = applyClockRolesLocked(newSlots, snapping)
+            driveOrder.forEach { follower -> follower.leader?.let { mapOrigin(it, follower) } }
 
             // D2's "on load" half: a follower adopts `leader.bpm × ratio` immediately,
             // overriding whatever stored bpm its row carried — a boot or import with a
@@ -717,7 +730,7 @@ class SpeedMasterBank(
      * Tap one master's tempo (null → master 1) at [atMs], by [setBpm]'s rule. Same refusal rules.
      * Every tap, the first included, lands the master's beat on it (beat-timing D1–D3): the one
      * door the rail, a surface and a script tap through, and a follower takes it through its
-     * leader's ticks.
+     * leader's ticks. On a master set to *Tempo only* (D5) a tap sets the tempo and the beat stays.
      */
     fun tap(uuid: UUID?, atMs: Long? = null): TempoWriteOutcome =
         tempoWrite(uuid) { entry ->
@@ -729,20 +742,61 @@ class SpeedMasterBank(
                 if (entry.hold == null) entry.source = SpeedMasterSource.TAP
                 false
             }
-            entry.clock.alignBeat(at)
+            if (entry.tapSync) entry.clock.alignBeat(at)
             heldMoved
         }
 
     /**
      * Land [uuid]'s beat on [atMs] without a tempo write: a programmer hold's tap, whose tempo has
-     * already landed through [changeHolds] (D4). Nothing for an unknown master or a follower.
+     * already landed through [changeHolds] (D4). Nothing for an unknown master, a follower or one
+     * set to *Tempo only*.
      */
     fun alignBeat(uuid: UUID, atMs: Long) {
         synchronized(lock) {
             val entry = entryFor(uuid) ?: return
-            if (entry.follow != null) return
+            if (entry.follow != null || !entry.tapSync) return
             entry.clock.alignBeat(atMs)
         }
+    }
+
+    /**
+     * Restart every beat FX on one master (null → master 1) from the top of its cycle (beat-timing D6):
+     * its origin moves to the beat nearest the press, and each follower's to the tick that maps onto,
+     * so a follower is resynced with its leader. A follower addressed itself is refused, as its tap is.
+     * Moves no tempo, no beat and no counter, so nothing is emitted; a wall-clock FX is untouched.
+     */
+    fun resync(uuid: UUID?): TempoWriteOutcome {
+        synchronized(lock) {
+            val entry = entryFor(uuid) ?: return TempoWriteOutcome.UnknownMaster
+            entry.follow?.let {
+                return TempoWriteOutcome.RefusedFollower(
+                    entry.uuid, entry.index, entry.name, it.num, it.den,
+                    leaderName = entry.leader?.name ?: "Master 1",
+                )
+            }
+            entry.clock.resyncTo(entry.clock.nearestBeatTick())
+            resyncFollowers(entry)
+        }
+        return TempoWriteOutcome.Applied
+    }
+
+    /** Hand [leader]'s origin down its follow tree, depth-first, as [driveFollowers] hands its ticks. */
+    private fun resyncFollowers(leader: Entry) {
+        for (follower in leader.followers) {
+            mapOrigin(leader, follower)
+            resyncFollowers(follower)
+        }
+    }
+
+    /**
+     * Put [follower]'s origin on its own beat event nearest the tick [leader]'s origin maps onto, by
+     * [driveFollowers]'s mapping, so its FX restart on its beat lamp (D7) as near the press as it beats.
+     */
+    private fun mapOrigin(leader: Entry, follower: Entry) {
+        val follow = follower.follow ?: return
+        val mapped = 1 + Math.floorDiv((leader.clock.originTick - 1) * follow.num, follow.den.toLong())
+        val origin = MasterClock.nearestBeatTo(mapped)
+        if (follower.clock.originTick != origin) follower.clock.resyncTo(origin)
     }
 
     /** The time a tap is stamped with: the clocks' own. */
