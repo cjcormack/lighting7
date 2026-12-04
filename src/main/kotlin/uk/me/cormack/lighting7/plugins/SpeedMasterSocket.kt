@@ -306,10 +306,15 @@ fun setupSpeedMasterSubscriptions(scope: SocketScope) {
     // short-circuited by the one beat in sixteen that is *also* a throttle beat, leaving the
     // request armed by the very frame that satisfied it and releasing a redundant second frame
     // on the next beat — a one-in-sixteen event now that every tempo move arms a request.
+    //
+    // A beat whose alignment count moved since this master's last was re-timed by a tap and always
+    // passes; the clock stamps the count itself, so no race with the changes collector can drop it.
     scope.subscribeShow({ show ->
+        val seenAlignment = HashMap<UUID?, Long>()
         show.speedMasterBank.beats.filter { beat ->
             val requested = scope.pendingBeatRequests.remove(beat.uuid)
-            requested || beat.beatNumber % BEAT_FRAME_INTERVAL == 0L
+            val realigned = (seenAlignment.put(beat.uuid, beat.alignment) ?: 0L) != beat.alignment
+            requested || realigned || beat.beatNumber % BEAT_FRAME_INTERVAL == 0L
         }
     }) { beat ->
         scope.send(

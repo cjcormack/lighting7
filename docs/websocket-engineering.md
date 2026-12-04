@@ -611,7 +611,7 @@ client can ask about master 1 with a null uuid but must not expect to recognise 
 |---|---|---|
 | `speedMasters.state` | — | Resync: replies `speedMasters.state` |
 | `speedMasters.setBpm` | `bpm: Double`, `masterUuid: String?` | Retunes; replies with the full bank state (a `speedMasters.error` first if refused) |
-| `speedMasters.tap` | `masterUuid: String?` | Tap tempo; replies with the full bank state (a `speedMasters.error` first if refused) |
+| `speedMasters.tap` | `masterUuid: String?` | Tap tempo, and land the master's beat on the tap; replies with the full bank state (a `speedMasters.error` first if refused) |
 | `speedMasters.scale` | `factor: Double`, `masterUuid: String?` | ×½ or ×2 (fx-speed plan D12): the running tempo times `factor`, moving the hold on a held master; replies with the full bank state (a `speedMasters.error` first if refused: `SPEED_MASTER_RANGE` where it would leave 20–300, `SPEED_MASTER_INVALID` for any other factor, which is dropped) |
 | `speedMasters.requestBeat` | `masterUuid: String?` | One-shot: releases the next `speedMasters.beat` frame past the throttle. No reply |
 
@@ -669,8 +669,8 @@ does not fire.
 
 **The programmer's tempos** (fx-speed plan D8, D11): `setTempo` holds a speed master at a tempo, or
 moves its hold; `tapTempo` is one tap, counted by the desk's tap rule (the first on an unheld master
-holds it where it runs); `holdTempo` is a rail card's *Capture*, at the tempo it runs at; `clearTempo`
-lets one go or all. The hold runs at once over the master's live tempo (`docs/fx-engineering.md`
+holds it where it runs), and outside Blind lands the master's beat on the tap; `holdTempo` is a rail
+card's *Capture*, at the tempo it runs at; `clearTempo` lets one go or all. The hold runs at once over the master's live tempo (`docs/fx-engineering.md`
 §"Live and held tempo"); a follower or an unknown master answers `programmer.error`. While the
 programmer is blind a change is staged: `tempoState` marks it `staged`, and a hold let go in Blind
 that still runs is listed `staged, released` at the tempo it runs. `speedMasters.state` and
@@ -1144,7 +1144,7 @@ are stored writes over REST, so `FU-AUTH-WS-PER-MESSAGE` stays unfired.
 |---|---|---|
 | `speedMasters.state` | `masters: [{uuid?, index, name, bpm, isRunning, source, family?, followNum?, followDen?}]` | Connect snapshot, again on every project switch and reload, on request, and as the reply to every write |
 | `speedMasters.changed` | `masterUuid?`, `index`, `bpm`, `source`, `timestampMs` | Live BPM push, at tap rate — a follower's derived moves ride this like any other |
-| `speedMasters.beat` | `masterUuid?`, `index`, `beatNumber`, `bpm`, `timestampMs` | Every 16 beats (~8 s at 120 BPM), plus any `speedMasters.requestBeat`, plus the first beat after that master's tempo moves |
+| `speedMasters.beat` | `masterUuid?`, `index`, `beatNumber`, `bpm`, `timestampMs` | Every 16 beats (~8 s at 120 BPM), plus any `speedMasters.requestBeat`, plus the first beat after that master's tempo moves or a tap re-times its beat |
 | `speedMasters.error` | `masterUuid?`, `code`, `message` | Unicast failure ack for a refused tempo write (`SPEED_MASTER_FOLLOWER`, or `SPEED_MASTER_RANGE` for a scale) or a dropped one (`SPEED_MASTER_UNKNOWN`, or `SPEED_MASTER_INVALID` for a scale by any factor but ×½ or ×2); always followed by the state reply |
 
 `source` is `MANUAL` or `TAP`. `uuid`/`masterUuid` is null only for the synthetic pre-load master 1.
@@ -1153,7 +1153,11 @@ work — all additive with null defaults, so a pre-follow client decodes today's
 Beats are throttled deliberately: the client runs a local timer off `bpm` between frames and only
 needs the server to correct its drift. A tempo move is the exception — it makes that timer wrong
 about the *rate* rather than merely drifted — so `speedMasters.changed` arms the same one-shot
-`requestBeat` uses and the next beat frame goes out immediately.
+`requestBeat` uses and the next beat frame goes out immediately. A tap that lands the beat moves it
+without always moving the tempo, so each `SpeedMasterBank.Beat` carries its clock's alignment count
+(`MasterClock.alignments`, a follower its chain root's), and a beat whose count moved since that
+master's last always goes out: the clock stamps the count before the alignment's first tick, so the
+frame cannot lose a race with the `changes` collector.
 
 ### Machine — `MachineSocket.kt`
 

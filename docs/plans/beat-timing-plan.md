@@ -174,8 +174,8 @@ title*. Never merge a later session's PR before an earlier one.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | Two fixes | in review | `claude/sharp-einstein-g3eg0r` | | |
-| 2 | A tap lands the beat | planned | | | |
+| 1 | Two fixes | merged | `claude/sharp-einstein-g3eg0r` | [#516](https://github.com/cjcormack/lighting7/pull/516) | `e9e7162` |
+| 2 | A tap lands the beat | in review | `claude/intelligent-davinci-9q9n23` | | |
 | 3 | Resync and tempo only | planned | | | |
 | 4 | Speed per step | planned | | | |
 | 5 | Existing chases move | planned | | | |
@@ -221,6 +221,10 @@ the next; whoever merges the last fills its own.
   without an estimate; a hold's tap in Blind does not. A follower is still refused.
 - **The lamp:** a catch-up crosses the boundary through the normal path, so `onBeat` fires on the
   tap; nothing new on the wire.
+- *As run:* MCP has no tap: `set_bpm` is a typed tempo, so it sets the tempo alone, and D3's doors
+  that align are the rail, a surface, a script and the programmer's hold (D4). The clock takes its
+  time and timer context in its constructor (`nowSource`, `timerContext`) and the bank a `newClock`
+  factory, which is how `TapAlignTest` runs on virtual time.
 - **Tests:** `fx.*` on controlled time: a tap ahead waits and a tap behind catches up, to within a
   tick; the count never decreases; a Cut chase never repeats a step and a run count never counts
   twice (P2); a ½ follower's beat still lands on every second leader beat after an alignment; a

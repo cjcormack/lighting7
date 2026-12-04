@@ -15,6 +15,7 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 
 | Item | What it proves | Origin |
 |---|---|---|
+| [`FU-MANUAL-TAP-BEAT`](#fu-manual-tap-beat) | tapping SM1 along to a track puts a two-colour Cut chase's changes on the taps from the first, and a single tap with the tempo already right moves the beat onto it | [Beat timing](beat-timing-plan.md) S2, 2026-12-04 |
 | [`FU-MANUAL-ACT-BREAK`](#fu-manual-act-break) | on the rig, the GO from Act 1's last cue into Act 2 leaves the house lights still, and a channel the two acts set differently crossfades over Act 2 Q1's fade | [Show run fixes](completed/show-run-fixes-plan.md) S2, 2026-12-03 |
 | [`FU-MANUAL-FX-LATEST`](#fu-manual-fx-latest) | on the rig, one head through the page's four presses — Blue, Rainbow, Red, Rainbow brought to front — shows Blue, Rainbow, Red, Rainbow, the card saying *held back* in between | [Hall notes](completed/hall-notes-plan.md) S5, 2026-11-30 |
 | [`FU-MANUAL-INCLUDE-LIVE`](#fu-manual-include-live) | including the live cue moves nothing on stage, its FX arrive as editable cards marked *from Q…*, and Clear gives them back to the cue without a restart | [Hall notes](completed/hall-notes-plan.md) S8, 2026-12-01 |
@@ -185,6 +186,28 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 | [`FU-MANUAL-FX-TEMPLATE-PADS`](#fu-manual-fx-template-pads) | a palette that holds an FX is authored, busked and tracked exactly as a value palette is | FX templates, 2026-09-02 |
 | [`FU-MANUAL-BUSK-LAYOUT`](#fu-manual-busk-layout) | the page the operator built runs a show: banks, solo across all three kinds, and pads placed from elsewhere | Busk layout, 2026-09-05 |
 | [`FU-MANUAL-TEMPLATE-EMITTERS`](#fu-manual-template-emitters) | an explicitly-set white / amber / UV reaches the light, and a colour palette that names one refuses as a whole | Template emitters, 2026-09-09 |
+
+---
+
+## `FU-MANUAL-TAP-BEAT`
+
+**What it proves**: *a tap lands the beat* (beat-timing D1, D2): every tap on a running master moves its
+nearest beat boundary onto the tap, catching up at once or waiting, never stepping back.
+
+**Why it is here**: `TapAlignTest` taps a clock on virtual time; this is a real song, a real hand and a
+real chase, judged by eye and ear.
+
+**Test**, with a two-colour Colour Cycle, Cut, on SM1 at one cycle in two beats, and SM1's beat lamp in view:
+
+1. Play a track at a tempo SM1 is not running at. Tap SM1 four times on the beat: the chase changes
+   colour on each tap from the first, and keeps changing on the beat after the last.
+2. Let the track drift off the chase, then tap once on a beat: the change lands on that tap, and the
+   tempo stays where it was.
+3. Tap once just after a beat and once just before one: the chase holds briefly, or jumps on at once,
+   and never shows a colour twice in a row.
+4. The beat lamp lights with each colour change.
+
+10 minutes.
 
 ---
 

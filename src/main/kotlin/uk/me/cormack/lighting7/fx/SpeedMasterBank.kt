@@ -74,7 +74,11 @@ data class SpeedMasterSnapshot(
  * both, and releasing the hold lands the live tempo. [Change.liveBpm] is what the starting-tempo
  * write-through persists, never a hold.
  */
-class SpeedMasterBank(master1Clock: MasterClock = MasterClock()) {
+class SpeedMasterBank(
+    master1Clock: MasterClock = MasterClock(),
+    /** Makes the clock of every master a [load] adds; a test's share master 1's virtual time. */
+    private val newClock: () -> MasterClock = ::MasterClock,
+) {
 
     /** Live state of one master, as reported to WS/REST readers. */
     data class MasterState(
@@ -174,6 +178,11 @@ class SpeedMasterBank(master1Clock: MasterClock = MasterClock()) {
         val beatNumber: Long,
         val bpm: Double,
         val timestampMs: Long,
+        /**
+         * [MasterClock.alignments] of the clock that times this beat: the master's own, or its
+         * chain's root's for a follower. A reader that sees it move knows a tap re-timed the beat.
+         */
+        val alignment: Long = 0,
     )
 
     private class Entry(
@@ -335,6 +344,9 @@ class SpeedMasterBank(master1Clock: MasterClock = MasterClock()) {
      */
     private fun emitBeat(clock: MasterClock, beat: MasterClock.BeatEvent) {
         val entry = bindings.slots.firstOrNull { it.clock === clock } ?: return
+        // Bounded: a [load] relinks entries in place, and a cycle can stand for a moment before it is cut.
+        var root = entry
+        repeat(bindings.slots.size) { root = root.leader ?: return@repeat }
         _beats.tryEmit(
             Beat(
                 uuid = entry.uuid,
@@ -342,6 +354,7 @@ class SpeedMasterBank(master1Clock: MasterClock = MasterClock()) {
                 beatNumber = beat.beatNumber,
                 bpm = clock.bpm.value,
                 timestampMs = beat.timestampMs,
+                alignment = root.clock.alignments,
             )
         )
     }
@@ -482,7 +495,7 @@ class SpeedMasterBank(master1Clock: MasterClock = MasterClock()) {
                     }
                     newSlots.add(entry)
                 } else {
-                    val clock = MasterClock()
+                    val clock = newClock()
                     clock.setBpm(row.bpm)
                     clock.onTick = { onClockTick(clock) }
                     clock.onBeat = { beat -> emitBeat(clock, beat) }
@@ -700,17 +713,40 @@ class SpeedMasterBank(master1Clock: MasterClock = MasterClock()) {
         }
     }
 
-    /** Tap one master's tempo (null → master 1), by [setBpm]'s rule. Same refusal rules. */
-    fun tap(uuid: UUID?): TempoWriteOutcome =
+    /**
+     * Tap one master's tempo (null → master 1) at [atMs], by [setBpm]'s rule. Same refusal rules.
+     * Every tap, the first included, lands the master's beat on it (beat-timing D1–D3): the one
+     * door the rail, a surface and a script tap through, and a follower takes it through its
+     * leader's ticks.
+     */
+    fun tap(uuid: UUID?, atMs: Long? = null): TempoWriteOutcome =
         tempoWrite(uuid) { entry ->
-            val estimate = entry.clock.tapEstimate()
-            if (estimate != null) {
+            val at = atMs ?: entry.clock.nowMs()
+            val estimate = entry.clock.tapEstimate(at)
+            val heldMoved = if (estimate != null) {
                 moveRunning(entry, estimate, SpeedMasterSource.TAP)
             } else {
                 if (entry.hold == null) entry.source = SpeedMasterSource.TAP
                 false
             }
+            entry.clock.alignBeat(at)
+            heldMoved
         }
+
+    /**
+     * Land [uuid]'s beat on [atMs] without a tempo write: a programmer hold's tap, whose tempo has
+     * already landed through [changeHolds] (D4). Nothing for an unknown master or a follower.
+     */
+    fun alignBeat(uuid: UUID, atMs: Long) {
+        synchronized(lock) {
+            val entry = entryFor(uuid) ?: return
+            if (entry.follow != null) return
+            entry.clock.alignBeat(atMs)
+        }
+    }
+
+    /** The time a tap is stamped with: the clocks' own. */
+    fun nowMs(): Long = master1().nowMs()
 
     /**
      * A cue's tempo on GO, or a press's (D9): the live tempo moves, and runs unless the master is
