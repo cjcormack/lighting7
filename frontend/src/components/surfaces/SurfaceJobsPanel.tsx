@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react"
 import { AlertTriangle, ArrowDown, ArrowUp, X } from "lucide-react"
-import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import {
@@ -22,6 +21,7 @@ import {
 import { DESK_OFFLINE_LABEL } from "@/api/wsGesture"
 import { colourVar, type FixtureColour } from "@/lib/fixtureColours"
 import { BindingForm, type SubjectChoices } from "./BindingForm"
+import { toastRefusal } from "./refusalToast"
 import { useBindingChoices } from "./useBindingChoices"
 
 /**
@@ -53,9 +53,7 @@ export function SurfaceJobsPanel({ projectId, profile, frame, catalogue, kinds, 
   const regions = profile.jobRegions ?? []
 
   const slotOf = (region: string): SurfaceJobSlot => ({ deviceTypeKey: profile.typeKey, region, layer })
-  const refused = (fallback: string) => (e: { data?: { error?: string; message?: string } }) => {
-    toast.error(e?.data?.error ?? e?.data?.message ?? fallback)
-  }
+  const refused = (fallback: string) => (e: unknown) => toastRefusal(e, fallback)
   const write = (region: string, kind: string, items: (JobItem | null)[]) =>
     putJob({ projectId, slot: slotOf(region), kind, items }).unwrap().catch(refused("The desk refused the job"))
   const clear = (region: string) => deleteJob({ projectId, slot: slotOf(region) }).unwrap().catch(refused("The desk could not take the job off"))

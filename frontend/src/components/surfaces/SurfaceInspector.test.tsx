@@ -6,7 +6,8 @@ import { CATALOGUE, FIXTURE_PROFILE, MAP_FRAME } from './surfaceFixtures'
 const writes: unknown[] = []
 const clears: unknown[] = []
 const toasts = vi.hoisted(() => ({ error: vi.fn(), warning: vi.fn(), message: vi.fn(), success: vi.fn() }))
-let failClear = false
+let failClear: unknown = null
+let refuseWrite: unknown = null
 
 vi.mock('sonner', () => ({ toast: toasts }))
 
@@ -17,14 +18,14 @@ vi.mock('@/store/surfaces', async (importOriginal) => {
     useWriteSurfaceSlotMutation: () => [
       (args: unknown) => {
         writes.push(args)
-        return { unwrap: () => Promise.resolve({}) }
+        return { unwrap: () => (refuseWrite == null ? Promise.resolve({}) : Promise.reject(refuseWrite)) }
       },
       {},
     ],
     useClearSurfaceSlotMutation: () => [
       (args: unknown) => {
         clears.push(args)
-        return { unwrap: () => (failClear ? Promise.reject({ data: {} }) : Promise.resolve()) }
+        return { unwrap: () => (failClear != null ? Promise.reject(failClear) : Promise.resolve()) }
       },
       {},
     ],
@@ -67,7 +68,8 @@ function renderInspector(controlId: string, viewedLayer = 'layer-a', wait = iden
 beforeEach(() => {
   writes.length = 0
   clears.length = 0
-  failClear = false
+  failClear = null
+  refuseWrite = null
   toasts.error.mockClear()
 })
 afterEach(cleanup)
@@ -116,10 +118,31 @@ describe('SurfaceInspector', () => {
 
   it('says Remove takes the row off both layers when that is where it is, and toasts a clear the desk refused', async () => {
     renderInspector('btn-3')
-    failClear = true
+    failClear = { data: {} }
     fireEvent.click(screen.getByRole('button', { name: 'Remove from both layers' }))
     expect((clears[0] as { slot: { layer: string | null } }).slot.layer).toBeNull()
     await vi.waitFor(() => expect(toasts.error).toHaveBeenCalledWith('The desk could not take the binding off'))
+  })
+
+  it('toasts the desk\'s own reason for refusing a write', async () => {
+    refuseWrite = { status: 400, data: { error: 'A colour axis needs a colour attribute', code: 'BINDING_AXIS_NEEDS_COLOUR' } }
+    renderInspector('fader-1')
+    fireEvent.click(screen.getByRole('button', { name: 'Make this control its own' }))
+    await vi.waitFor(() => expect(toasts.error).toHaveBeenCalledWith('A colour axis needs a colour attribute'))
+  })
+
+  it('toasts the desk\'s own reason for refusing a clear', async () => {
+    renderInspector('btn-3')
+    failClear = { status: 400, data: { error: 'A colour axis needs a colour attribute', code: 'BINDING_AXIS_NEEDS_COLOUR' } }
+    fireEvent.click(screen.getByRole('button', { name: 'Remove from both layers' }))
+    await vi.waitFor(() => expect(toasts.error).toHaveBeenCalledWith('A colour axis needs a colour attribute'))
+  })
+
+  it('falls back to the generic text when the desk answers 500', async () => {
+    refuseWrite = { status: 500, data: { error: 'Database error: [SQLITE_BUSY]' } }
+    renderInspector('fader-1')
+    fireEvent.click(screen.getByRole('button', { name: 'Make this control its own' }))
+    await vi.waitFor(() => expect(toasts.error).toHaveBeenCalledWith('The desk refused the binding'))
   })
 
   it('shows a dead binding\'s reason', () => {
