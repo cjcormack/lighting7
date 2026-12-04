@@ -207,6 +207,32 @@ export function doesFor(entry: CatalogueEntry, keep?: SurfaceDoes | null): Surfa
   return does as unknown as SurfaceDoes
 }
 
+/**
+ * Whether [does] names an attribute [on]'s heads have that none of them has as a colour, the shape
+ * the desk refuses a colour axis on. An attribute not (yet) known is not judged.
+ */
+function knownNonColour(
+  does: SurfaceDoes,
+  on: SurfaceSubject | null,
+  attributesFor: (on: SurfaceSubject | null) => readonly AvailableAttribute[],
+): boolean {
+  const fields = does as unknown as Record<string, unknown>
+  if (!("attribute" in fields)) return false
+  const named = attributesFor(on).filter((a) => a.name === fields.attribute)
+  return named.length > 0 && named.every((a) => a.type !== "colour")
+}
+
+/** [binding] without a colour axis on a known non-colour attribute: the form hides it and the desk refuses it. */
+export function withoutHiddenAxis(
+  binding: SurfaceBinding,
+  attributesFor: (on: SurfaceSubject | null) => readonly AvailableAttribute[],
+): SurfaceBinding {
+  const fields = binding.does as unknown as Record<string, unknown>
+  if (!("axis" in fields) || !knownNonColour(binding.does, binding.on ?? null, attributesFor)) return binding
+  const { axis: _axis, ...rest } = fields
+  return { ...binding, does: rest as unknown as SurfaceDoes }
+}
+
 /** Is [binding] whole for [entry]: every required parameter set, and a subject it takes. */
 export function isWhole(entry: CatalogueEntry, binding: SurfaceBinding): boolean {
   const does = binding.does as unknown as Record<string, unknown>
@@ -246,11 +272,12 @@ export function BindingForm({
   const entry = shownEntryId == null ? null : (catalogue.find((e) => e.id === shownEntryId) ?? null)
 
   const propose = (
-    next: SurfaceBinding,
+    proposed: SurfaceBinding,
     nextEntry: CatalogueEntry | null = entry,
     policy: TakeoverPolicy | null | undefined = takeoverPolicy,
   ) => {
     if (nextEntry == null) return
+    const next = withoutHiddenAxis(proposed, attributesFor)
     if (isWhole(nextEntry, next)) {
       setDraft(null)
       onChange(next, policy, nextEntry.id)
@@ -563,10 +590,7 @@ function ParamField({
   const fields = does as unknown as Record<string, unknown>
   const value = fields[param.key]
   // A colour axis means something only on a colour attribute.
-  if (param.key === "axis" && "attribute" in fields) {
-    const attribute = attributesFor(on).find((a) => a.name === fields.attribute)
-    if (attribute?.type !== "colour") return null
-  }
+  if (param.key === "axis" && knownNonColour(does, on, attributesFor)) return null
   switch (param.kind) {
     case "ATTRIBUTE": {
       const attributes = attributesFor(on).filter((a) => a.continuous)

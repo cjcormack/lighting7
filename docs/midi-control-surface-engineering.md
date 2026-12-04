@@ -351,7 +351,9 @@ service holds to, and so does the importer: an archived or restored job landing 
 are counted. The service caches jobs beside the bindings and writes them through `putJob` / `deleteJob`,
 refusing by name with `SURFACE_JOB_INVALID`: an unknown device type, region, layer or kind, a kind that does not
 fit the region, too many items, an item of the wrong type, a wheel that takes no continuous input or acts on no
-subject it admits. `GET /projects/{id}/surface-jobs`, `GET` / `PUT` / `DELETE
+subject it admits. A function item the job does not already hold is also judged by `refuseAxisOnNonColour` and
+`refuseTriggerAttribute`, named by its place and refused with that rule's code; an item already stored passes, so one
+gone stale leaves the rest of the job editable. `GET /projects/{id}/surface-jobs`, `GET` / `PUT` / `DELETE
 /projects/{id}/surface-jobs/{deviceTypeKey}/{region}?layer=`; `GET /surface-job-kinds` is the kinds, static per build.
 
 **Resolution order** — `ControlSurfaceBindingService.resolve` answers the control part's own binding *across both
@@ -528,6 +530,8 @@ service is the one door every write comes through:
 | `refuseBySpec` | a subject the function's spec does not take — a fan on one fixture, a GO on a cue — or the function's own `refusal` (a busk page with both a page and a step), and a How it does not take | `BINDING_WRONG_SUBJECT` / `BINDING_WRONG_HOW` |
 | `refuseTriggerAttribute` | a `level`, `flash` or `encoderPage` naming a **one-shot trigger or its arm** (stage-view plan session 9): a trigger fires as an event, and a surface's door to one is `fire`, which needs the arm. Judged by `TriggerIndex` against the register; a target-less selection or encoder-bank name by every trigger's name. A **fixture command** (fixture optics plan session 7 — a reset, a lamp strike) is refused by the same rule through `CommandIndex`: a command runs from the fixture panel or `run_fixture_command`, never from a control | `TRIGGER_NOT_STORABLE`, `COMMAND_NOT_STORABLE` |
 | `refuseAxisOnNonColour` | an axis on an attribute that is not a colour — a fixture or group by the heads it reaches (`Heads.of` and `AttributeChannelResolver.isColour`, the dispatch lookup, so it can never disagree with a move), the selection or an encoder page by the rig's colour vocabulary (`Context.colourAttributes`). A missing fixture or an unknown attribute name is health's, not this rule's | `BINDING_AXIS_NEEDS_COLOUR` |
+
+`putJob` applies the last two to each function item a job's write adds or changes (§"Jobs").
 
 The hand's three are the only place bindings there are — there is deliberately **no
 `HandPlaceInSlot` and no layer-stack place**, because neither a cue slot nor the programmer's layer

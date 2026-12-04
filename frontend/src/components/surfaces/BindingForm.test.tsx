@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { BindingForm, type SubjectChoices } from './BindingForm'
+import { BindingForm, withoutHiddenAxis, type SubjectChoices } from './BindingForm'
 import { EMPTY_RECORD_OPTIONS } from './recordOptions'
 import { CATALOGUE } from './surfaceFixtures'
 import type { SurfaceBinding } from '@/store/surfaces'
@@ -101,5 +101,35 @@ describe('BindingForm', () => {
     const { onChange } = renderForm({ binding: go, entryId: 'go' })
     pick('Nothing')
     expect(onChange).toHaveBeenCalledWith(null)
+  })
+})
+
+describe('withoutHiddenAxis', () => {
+  const attributes = () => [
+    { name: 'pan', displayName: 'Pan (coarse)', type: 'slider' as const, category: 'pan', continuous: true },
+    { name: 'rgbColour', displayName: 'Colour', type: 'colour' as const, category: 'colour', continuous: true },
+  ]
+  const level = (attribute: string): SurfaceBinding =>
+    ({ does: { type: 'level', attribute, axis: 'hue' }, on: { type: 'selection' } }) as unknown as SurfaceBinding
+
+  it('drops an axis left behind when the attribute stops being a colour', () => {
+    expect(withoutHiddenAxis(level('pan'), attributes).does).toEqual({ type: 'level', attribute: 'pan' })
+  })
+
+  it('keeps an axis on a colour', () => {
+    expect(withoutHiddenAxis(level('rgbColour'), attributes)).toEqual(level('rgbColour'))
+  })
+
+  it('keeps an axis on an attribute it does not know, as while attributes load', () => {
+    expect(withoutHiddenAxis(level('rgbColour'), () => [])).toEqual(level('rgbColour'))
+    expect(withoutHiddenAxis(level('elementColour'), attributes)).toEqual(level('elementColour'))
+  })
+
+  it('keeps an axis when any entry of that name is a colour', () => {
+    const mixed = () => [
+      { name: 'colour', displayName: 'Colour', type: 'slider' as const, category: 'colour', continuous: true },
+      { name: 'colour', displayName: 'Colour', type: 'colour' as const, category: 'colour', continuous: true },
+    ]
+    expect(withoutHiddenAxis(level('colour'), mixed)).toEqual(level('colour'))
   })
 })

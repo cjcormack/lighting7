@@ -8,6 +8,13 @@ import type { SubjectChoices } from "./BindingForm"
 
 const NONE: readonly AvailableAttribute[] = []
 
+/** Adds [attribute] by name, a colour entry winning: the desk takes a colour axis if any head has it as a colour. */
+function keep(seen: Map<string, AvailableAttribute>, attribute: AvailableAttribute) {
+  if (!seen.has(attribute.name) || (attribute.type === "colour" && seen.get(attribute.name)?.type !== "colour")) {
+    seen.set(attribute.name, attribute)
+  }
+}
+
 /**
  * What the binding form offers: the selection, the visible groups and fixtures, the records by kind,
  * and the attributes a subject's heads have — a fixture's own, a group's members', and the whole
@@ -39,7 +46,7 @@ export function useBindingChoices(projectId: number): {
   )
   const rig = useMemo(() => {
     const seen = new Map<string, AvailableAttribute>()
-    for (const list of byFixture.values()) for (const attribute of list) if (!seen.has(attribute.name)) seen.set(attribute.name, attribute)
+    for (const list of byFixture.values()) for (const attribute of list) keep(seen, attribute)
     return [...seen.values()]
   }, [byFixture])
   const memberKeys = useMemo(() => new Map((groups ?? []).map((group) => [group.name, group.memberKeys ?? []])), [groups])
@@ -50,7 +57,7 @@ export function useBindingChoices(projectId: number): {
       if (on?.type === "group") {
         const seen = new Map<string, AvailableAttribute>()
         for (const key of memberKeys.get(on.key) ?? []) {
-          for (const attribute of byFixture.get(key) ?? NONE) if (!seen.has(attribute.name)) seen.set(attribute.name, attribute)
+          for (const attribute of byFixture.get(key) ?? NONE) keep(seen, attribute)
         }
         return seen.size > 0 ? [...seen.values()] : rig
       }

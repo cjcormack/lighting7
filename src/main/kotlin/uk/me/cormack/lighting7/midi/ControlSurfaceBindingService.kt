@@ -325,7 +325,10 @@ class ControlSurfaceBindingService(
     /**
      * Give `(deviceTypeKey, region, bank)` the job [kindId] with [items], replacing what it holds.
      * Refused with [BindingRefused] ([CODE_SURFACE_JOB_INVALID]) for an unknown device type, region,
-     * layer or kind, a kind that does not fit the region, or items the kind cannot hold.
+     * layer or kind, a kind that does not fit the region, or items the kind cannot hold. A function item
+     * the job does not already hold is judged as a binding of its own would be ([refuseAxisOnNonColour],
+     * [refuseTriggerAttribute]) and refused with that rule's code, so a stored item gone stale leaves the
+     * rest of the job editable.
      */
     fun putJob(projectId: Int, deviceTypeKey: String, region: String, bank: String?, kindId: String, items: List<JobItem?>): StoredJob {
         val profile = profileFor(deviceTypeKey) ?: refuseJob("Unknown device type '$deviceTypeKey'")
@@ -337,6 +340,17 @@ class ControlSurfaceBindingService(
         kind.itemsRefusal(jobRegion, trimmed)?.let(::refuseJob)
         ensureLoaded(projectId)
         val context = resolveHealthContext(projectId)
+        val held = jobAt(projectId, deviceTypeKey, region, bank)?.items.orEmpty()
+        trimmed.forEachIndexed { index, item ->
+            if (item !is JobItem.Function || item in held) return@forEachIndexed
+            val binding = Binding(item.does, item.on)
+            try {
+                refuseAxisOnNonColour(context, binding)
+                refuseTriggerAttribute(context, binding)
+            } catch (e: BindingRefused) {
+                throw BindingRefused("Item ${index + 1} of ${kind.label}: ${e.message}", e.code)
+            }
+        }
         val stored = synchronized(lockFor(projectId)) {
             val raw = transaction(database) {
                 val existing = DaoSurfaceJob.find {
