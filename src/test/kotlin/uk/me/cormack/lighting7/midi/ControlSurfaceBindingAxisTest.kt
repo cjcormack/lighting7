@@ -2,6 +2,7 @@ package uk.me.cormack.lighting7.midi
 
 import org.junit.Before
 import org.junit.Test
+import uk.me.cormack.lighting7.fixture.TriggerNotStorableException
 import uk.me.cormack.lighting7.models.AssignmentHealth
 import uk.me.cormack.lighting7.testsupport.LocateTestSupport
 import uk.me.cormack.lighting7.testsupport.RouteIntegrationTest
@@ -83,6 +84,54 @@ class ControlSurfaceBindingAxisTest : RouteIntegrationTest() {
         }
         assertEquals(CODE_BINDING_AXIS_NEEDS_COLOUR, onReplace.code)
         assertEquals(1, service().list(projectId).size, "nothing deleted on the way to a refusal")
+    }
+
+    private fun putWheels(vararg items: JobItem) =
+        service().putJob(projectId, deviceTypeKey, "encoders", null, JobKind.WHEELS.id, items.toList())
+
+    @Test
+    fun `a wheel item is refused as a binding of its own would be`() {
+        val stale = JobItem.Function(Does.Level("dimmer", ColourAxis.HUE), Subject.Selection)
+        val refusal = assertFailsWith<BindingRefused> {
+            putWheels(JobItem.Function(Does.Level("dimmer"), Subject.Selection), stale)
+        }
+        assertEquals(CODE_BINDING_AXIS_NEEDS_COLOUR, refusal.code)
+        assertTrue(refusal.message!!.startsWith("Item 2 of ${JobKind.WHEELS.label}: "), refusal.message)
+        assertTrue(service().jobs(projectId).isEmpty(), "no job was written")
+
+        val items = listOf(
+            JobItem.Function(Does.Level("dimmer"), Subject.Selection),
+            JobItem.Function(Does.Level("rgbColour", ColourAxis.SATURATION), Subject.Selection),
+        )
+        putWheels(*items.toTypedArray())
+        assertEquals(items, service().jobAt(projectId, deviceTypeKey, "encoders", null)?.items)
+    }
+
+    @Test
+    fun `a wheel item on a trigger is refused`() {
+        LocateTestSupport.seedFixture(state, projectId, "equinox-twin-shot-mkii", "cannon", 30)
+        val refusal = assertFailsWith<BindingRefused> {
+            putWheels(JobItem.Function(Does.Level("output1"), Subject.Fixture("cannon")))
+        }
+        assertEquals(TriggerNotStorableException.CODE, refusal.code)
+        assertTrue(service().jobs(projectId).isEmpty(), "no job was written")
+    }
+
+    @Test
+    fun `a stored item gone stale leaves the rest of the job editable`() {
+        // Not patched yet, so the axis is left to health and the item is stored.
+        val stale = JobItem.Function(Does.Level("dimmer", ColourAxis.HUE), Subject.Fixture("hex-3"))
+        putWheels(stale)
+        LocateTestSupport.seedHex(state, projectId, "hex-3", 25)
+
+        val added = JobItem.Function(Does.Level("rgbColour"), Subject.Selection)
+        putWheels(added, stale)
+        assertEquals(listOf(added, stale), service().jobAt(projectId, deviceTypeKey, "encoders", null)?.items)
+
+        val changed = JobItem.Function(Does.Level("dimmer", ColourAxis.SATURATION), Subject.Fixture("hex-3"))
+        val refusal = assertFailsWith<BindingRefused> { putWheels(added, changed) }
+        assertEquals(CODE_BINDING_AXIS_NEEDS_COLOUR, refusal.code)
+        assertEquals(listOf(added, stale), service().jobAt(projectId, deviceTypeKey, "encoders", null)?.items)
     }
 
     @Test
