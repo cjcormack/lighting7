@@ -46,9 +46,9 @@ data class SpeedMasterSnapshot(
  * always resolves — mid-boot, in tests, and after a hand-edited DB alike.
  *
  * **Following is phase lock, not just tempo.** A master with a [Follow] link has no timer of
- * its own: its leader's tick is mapped onto its counter (`floor(leaderTick × num / den)`,
- * anchored at tick 0), so a ½ follower's beats land on every second leader beat and stay
- * there. Chains are allowed and rooted at master 1; cycles and dangling targets degrade to
+ * its own: its leader's tick is mapped onto its counter
+ * (`1 + floor((leaderTick − 1) × num / den)`, anchored at tick 1, the clock's origin), so a ½
+ * follower's beats land on every second leader beat and stay there. Chains are allowed and rooted at master 1; cycles and dangling targets degrade to
  * manual at [load]. Everything else — the engine, [slotFor], the persister, the WS streams —
  * still sees an ordinary master whose tempo happens to move.
  *

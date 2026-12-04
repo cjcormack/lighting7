@@ -174,7 +174,7 @@ title*. Never merge a later session's PR before an earlier one.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | Two fixes | planned | | | |
+| 1 | Two fixes | in review | `claude/sharp-einstein-g3eg0r` | | |
 | 2 | A tap lands the beat | planned | | | |
 | 3 | Resync and tempo only | planned | | | |
 | 4 | Speed per step | planned | | | |
@@ -197,7 +197,11 @@ the next; whoever merges the last fills its own.
   fail, the reading in §1 is wrong: say so in the PR, drop D7's fix and keep the test. Otherwise fix
   it in one place, `FxPhase`'s elapsed ticks and `FxStart.anchorAt`, or the clock's beat numbering,
   whichever leaves `driveTo`'s follower mapping and `SpeedMasterBankTest` alone; the sampler and
-  `F/lib`'s phase preview follow the desk.
+  `F/lib`'s phase preview follow the desk. *As run:* the lead reproduced (a ½ follower's chase stepped
+  two leader ticks early), and the fix is the FX's origin, `FxPhase.ORIGIN_TICK`: the free count and
+  `anchorAt` there, plus `FxEngine`'s two places that re-express a free count (`keepCycles`,
+  `keepPlaceAcrossStart`) and `MasterClock.phaseForDivision`. The phase preview's beat ruler is
+  `F/components/fxEditor/fxGraphModel.ts`'s `startBeatOf`, not `F/lib`.
 - **Tests:** an `fx.*` test for Include, pause, then each of Clear, a Release of the heads and a
   programmer layer dropping the FX; the tick test above; `FxSamplerParityTest` still passes.
 - **Docs:** `docs/fx-engineering.md` §"Phase Calculation" (the one tick) and the Include paragraph

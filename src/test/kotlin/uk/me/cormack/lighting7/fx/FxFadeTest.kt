@@ -959,7 +959,7 @@ class FxFadeTest : RouteIntegrationTest() {
         val free = one(q3)
         assertEquals(FxStart.FREE, free.dynamics.start)
         val shift = assertNotNull(free.cycleShift, "onto FREE the anchor becomes a shift")
-        assertEquals(-(tick - 30).toDouble(), shift.ticks, "counting from the master's zero, as many ticks run")
+        assertEquals(-(tick - 30 - FxPhase.ORIGIN_TICK).toDouble(), shift.ticks, "counting from the master's origin, as many ticks run")
     }
 
     // ─── The programmer ──────────────────────────────────────────────────────────────────────

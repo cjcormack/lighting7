@@ -118,9 +118,9 @@ class WheelColourChaseTest : RouteIntegrationTest() {
         assertEquals(Triple(255, 0, 0), rig.rgb(2), "the par mixes red")
         assertEquals(ringRed, rig.at(108), "the Beam Ring snaps to its red slot")
 
-        rig.engine.processBeatTick(tick(23))
-        assertEquals(ringRed, rig.at(108), "still red at the end of the first beat")
         rig.engine.processBeatTick(tick(24))
+        assertEquals(ringRed, rig.at(108), "still red at the end of the first beat")
+        rig.engine.processBeatTick(tick(25))
         assertEquals(Triple(0, 0, 255), rig.rgb(2), "the par changes on the beat")
         assertEquals(ringBlue, rig.at(108), "and the Beam Ring with it")
     }

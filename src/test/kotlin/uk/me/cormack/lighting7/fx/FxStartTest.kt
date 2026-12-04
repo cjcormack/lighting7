@@ -88,20 +88,20 @@ class FxStartTest {
         val rig = newRig()
         val fx = rig.press(FxStart.FREE, cycle = 4.0)
         rig.at(37)
-        assertEquals(painted(37.0 / 96), rig.dimmer)
-        assertEquals(FxInstance.UNANCHORED, fx.anchorTick, "a forever FREE FX counts from its master's zero")
+        assertEquals(painted(36.0 / 96), rig.dimmer, "counting from tick 1, where its master's first beat lands")
+        assertEquals(FxInstance.UNANCHORED, fx.anchorTick, "a forever FREE FX counts from its master's origin")
     }
 
     @Test
     fun `NEXT_BAR holds its first step until the bar`() {
         val rig = newRig()
         val fx = rig.press(FxStart.NEXT_BAR, cycle = 1.0)
-        for (tick in listOf(37L, 60L, 95L, 96L)) {
+        for (tick in listOf(37L, 60L, 96L, 97L)) {
             rig.at(tick)
             assertEquals(0, rig.dimmer, "step one held at tick $tick")
         }
-        assertEquals(96L, fx.anchorTick, "anchored on the master's next bar")
-        rig.at(102)
+        assertEquals(97L, fx.anchorTick, "anchored on the master's next bar, beat 4's tick")
+        rig.at(103)
         assertEquals(painted(0.25), rig.dimmer, "running from the bar")
     }
 
@@ -110,13 +110,13 @@ class FxStartTest {
         val off = newRig()
         val late = off.press(FxStart.NEXT_BEAT, cycle = 1.0)
         off.at(37)
-        assertEquals(48L, late.anchorTick)
+        assertEquals(49L, late.anchorTick)
 
         val on = newRig()
         val onBeat = on.press(FxStart.NEXT_BEAT, cycle = 1.0)
-        on.at(72)
-        assertEquals(72L, onBeat.anchorTick, "pressed on a beat, it starts at once")
-        on.at(78)
+        on.at(73)
+        assertEquals(73L, onBeat.anchorTick, "pressed on a beat, it starts at once")
+        on.at(79)
         assertEquals(painted(0.25), on.dimmer)
     }
 
@@ -124,12 +124,12 @@ class FxStartTest {
     fun `runs 1 with NEXT_BEAT finishes one cycle after the beat`() {
         val rig = newRig()
         val fx = rig.press(FxStart.NEXT_BEAT, cycle = 1.0, runs = 1)
-        for (tick in 37L until 72L) {
+        for (tick in 37L until 73L) {
             rig.at(tick)
             assertNotNull(rig.engine.getFx(fx.id), "waiting for its beat or in its one cycle at tick $tick")
         }
-        assertEquals(48L, fx.anchorTick)
-        rig.at(72)
+        assertEquals(49L, fx.anchorTick)
+        rig.at(73)
         assertNull(rig.engine.getFx(fx.id), "one cycle after the beat it started on, it is done")
     }
 
@@ -155,11 +155,11 @@ class FxStartTest {
         val rig = newRig()
         val fx = rig.press(FxStart.NEXT_BAR, cycle = 1.0)
         rig.at(37)
-        assertEquals(96L, fx.anchorTick)
+        assertEquals(97L, fx.anchorTick)
 
         val swapped = assertNotNull(rig.engine.updateFx(fx.id, newBlendMode = BlendMode.MAX))
         assertTrue(swapped !== fx, "a blend change swaps the instance")
-        assertEquals(96L, swapped.anchorTick, "the swap is not a spawn")
+        assertEquals(97L, swapped.anchorTick, "the swap is not a spawn")
 
         val restarted = assertNotNull(rig.engine.updateFx(fx.id, newStart = FxStart.RESTART))
         assertSame(swapped, restarted, "a start is a dynamics field, edited in place")
@@ -188,7 +188,7 @@ class FxStartTest {
         rig.at(37)
         rig.at(61)
         assertEquals(37L, running.anchorTick)
-        assertEquals(96L, waiting.anchorTick)
+        assertEquals(97L, waiting.anchorTick)
 
         val moved = assertNotNull(rig.engine.updateFx(running.id, newSpeedMasterUuid = other))
         assertEquals(500L - 24, moved.anchorTick, "a beat run on the new master too")
@@ -206,7 +206,7 @@ class FxStartTest {
         assertEquals(50L, fx.anchorTick)
         rig.bank.master1().adoptDriven(snap = true)
         rig.at(30)
-        assertEquals(48L, fx.anchorTick, "a reload waits for its next beat")
+        assertEquals(49L, fx.anchorTick, "a reload waits for its next beat")
     }
 
     @Test
@@ -224,10 +224,12 @@ class FxStartTest {
     @Test
     fun `FxStart rounds up to the boundary it waits for`() {
         assertEquals(37L, FxStart.RESTART.anchorAt(37))
-        assertEquals(48L, FxStart.NEXT_BEAT.anchorAt(37))
-        assertEquals(48L, FxStart.NEXT_BEAT.anchorAt(48))
-        assertEquals(96L, FxStart.NEXT_BAR.anchorAt(1))
-        assertEquals(0L, FxStart.NEXT_BAR.anchorAt(0))
+        assertEquals(49L, FxStart.NEXT_BEAT.anchorAt(37))
+        assertEquals(49L, FxStart.NEXT_BEAT.anchorAt(49), "a beat event's tick is its own boundary")
+        assertEquals(73L, FxStart.NEXT_BEAT.anchorAt(50))
+        assertEquals(97L, FxStart.NEXT_BAR.anchorAt(2))
+        assertEquals(1L, FxStart.NEXT_BAR.anchorAt(1), "the clock's first tick is its first bar")
+        assertEquals(1L, FxStart.NEXT_BAR.anchorAt(0))
         assertEquals(FxStart.FREE, FxStart.stored(null))
         assertEquals(null, FxStart.canonical("free"))
         assertEquals("NEXT_BAR", FxStart.canonical("next_bar"))

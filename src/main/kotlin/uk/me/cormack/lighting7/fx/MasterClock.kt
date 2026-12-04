@@ -59,7 +59,7 @@ class MasterClock {
         const val MAX_CATCHUP_MS = 250L
 
         /**
-         * Phase (0.0–1.0) within a [division]-beat cycle at [tickNumber].
+         * Phase (0.0–1.0) within a [division]-beat cycle at [tickNumber]: a free FX's, 0 on a beat event's tick.
          *
          * A pure function of the tick counter — deliberately **not** an instance method,
          * because it reads no clock state: with several clocks alive, an instance form made
@@ -69,7 +69,7 @@ class MasterClock {
         fun phaseForDivision(tickNumber: Long, division: Double): Double {
             val ticksPerCycle = FxPhase.beatCycleTicks(division)
             if (ticksPerCycle <= 0) return 0.0
-            val tickInCycle = tickNumber % ticksPerCycle
+            val tickInCycle = FxPhase.freeElapsed(tickNumber) % ticksPerCycle
             return tickInCycle.toDouble() / ticksPerCycle
         }
     }

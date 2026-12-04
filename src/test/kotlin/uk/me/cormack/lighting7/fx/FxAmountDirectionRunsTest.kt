@@ -165,9 +165,9 @@ class FxAmountDirectionRunsTest {
         // Phase 0: cos = 1, sin = 0 — the head is a full radius right of centre.
         assertEquals(164 to 100, positionAt(1.0, 0), "at full size, the whole radius about the position underneath")
         assertEquals(132 to 100, positionAt(0.5, 0), "at 50 %, half the radius about the same point")
-        // A quarter cycle on: cos = 0, sin = 1.
-        assertEquals(100 to 132, positionAt(0.5, 6), "the tilt axis scales the same way")
-        assertEquals(100 to 100, positionAt(0.0, 6), "at 0 %, the position underneath")
+        // A quarter cycle on from tick 1: cos = 0, sin = 1.
+        assertEquals(100 to 132, positionAt(0.5, 7), "the tilt axis scales the same way")
+        assertEquals(100 to 100, positionAt(0.0, 7), "at 0 %, the position underneath")
     }
 
     @Test
@@ -240,11 +240,11 @@ class FxAmountDirectionRunsTest {
             return rig.controller.currentValues.getValue(1).toInt()
         }
 
-        // A quarter into each one-beat cycle: forward 0.25 paints 60, back 0.75 paints 160.
-        assertEquals(60, levelAt(6), "cycle 0 runs forward")
-        assertEquals(160, levelAt(30), "cycle 1 runs back")
-        assertEquals(60, levelAt(54), "cycle 2 forward again")
-        assertEquals(160, levelAt(78), "cycle 3 back")
+        // A quarter into each one-beat cycle from tick 1: forward 0.25 paints 60, back 0.75 paints 160.
+        assertEquals(60, levelAt(7), "cycle 0 runs forward")
+        assertEquals(160, levelAt(31), "cycle 1 runs back")
+        assertEquals(60, levelAt(55), "cycle 2 forward again")
+        assertEquals(160, levelAt(79), "cycle 3 back")
     }
 
     @Test
@@ -256,7 +256,7 @@ class FxAmountDirectionRunsTest {
             },
         )
 
-        rig.engine.processBeatTick(tick(6))
+        rig.engine.processBeatTick(tick(7))
 
         // NORMAL over two: offsets 0 and 0.5, so the members sit at 0.25 and 0.75 — read backward,
         // 0.75 and 0.25.

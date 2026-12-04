@@ -15,7 +15,7 @@ internal object FxPhase {
     /**
      * A beat FX's member phase at master tick [ticks], or NaN while the member holds ([FxInstance.isHolding]).
      * [anchorTick] is where the FX's count began, read only when [countsFromAnchor]. Integer
-     * arithmetic, as [MasterClock.phaseForDivision] always was, so a forever effect's phase is unchanged.
+     * arithmetic, as [MasterClock.phaseForDivision] is, and counted from the same origin tick.
      */
     fun beatPhaseAt(
         ticks: Long,
@@ -87,8 +87,8 @@ internal object FxPhase {
 
     /**
      * A beat FX's whole cycles and the phase of the current one at [ticks], handed to [use]: integer
-     * arithmetic with no [shift], as [MasterClock.phaseForDivision] always was, so an FX never sped up
-     * is unchanged. Inline, so the per-member pass allocates nothing.
+     * arithmetic with no [shift], as [MasterClock.phaseForDivision] is, so an FX never sped up
+     * agrees with it. Inline, so the per-member pass allocates nothing.
      */
     private inline fun beatClock(
         ticks: Long,
@@ -131,13 +131,23 @@ internal object FxPhase {
 
     /**
      * Whether [dynamics] counts from the instance's anchor (an N-shot, or a start other than
-     * [FxStart.FREE]) rather than its clock's zero.
+     * [FxStart.FREE]) rather than its clock's origin ([ORIGIN_TICK]).
      */
     fun countsFromAnchor(dynamics: FxDynamics): Boolean = dynamics.runs != null || dynamics.start.anchored
 
-    /** Ticks since the anchor, held at 0 before a `NEXT_` start's boundary; a free forever FX's clock as it is. */
+    /** Ticks since the anchor, held at 0 before a `NEXT_` start's boundary; a free forever FX's [freeElapsed]. */
     private fun elapsed(ticks: Long, anchorTick: Long, dynamics: FxDynamics): Long =
-        if (countsFromAnchor(dynamics)) (ticks - anchorTick).coerceAtLeast(0L) else ticks
+        if (countsFromAnchor(dynamics)) (ticks - anchorTick).coerceAtLeast(0L) else freeElapsed(ticks)
+
+    /**
+     * The master tick a free beat FX counts from, and every beat grid starts on: the clock's first,
+     * where its first beat event fires ([MasterClock] numbers ticks from 1). So an FX's phase 0 and its
+     * master's beat lamp are one tick, on a follower too ([SpeedMasterBank]'s mapping keeps the 1).
+     */
+    const val ORIGIN_TICK = 1L
+
+    /** A free beat FX's elapsed ticks at master tick [ticks]: since [ORIGIN_TICK], 0 before it. */
+    fun freeElapsed(ticks: Long): Long = (ticks - ORIGIN_TICK).coerceAtLeast(0L)
 
     private fun elapsed(scaledMs: Double, anchorMs: Double, dynamics: FxDynamics): Double =
         if (countsFromAnchor(dynamics)) (scaledMs - anchorMs).coerceAtLeast(0.0) else scaledMs

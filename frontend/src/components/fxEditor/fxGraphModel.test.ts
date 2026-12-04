@@ -201,7 +201,7 @@ describe('the beat ruler (follow-ups D4)', () => {
   const master = (tickAtStart: number) => ({ kind: 'master' as const, speedMasterUuid: 'm1', tickAtStart, msPerBeat: 500 })
 
   it('numbers the bars and the beats between, from the bar the window starts in', () => {
-    const ticks = rulerTicks(master(0), { beats: 8, seconds: 4 }, 100, 320)
+    const ticks = rulerTicks(master(1), { beats: 8, seconds: 4 }, 100, 320)
     expect(ticks.map((t) => [t.x, t.major, t.label])).toEqual([
       [100, true, '1'],
       [140, false, '1.2'],
@@ -216,8 +216,8 @@ describe('the beat ruler (follow-ups D4)', () => {
   })
 
   it('starts from the master’s tick, a window opening mid-bar on bar 1’s third beat', () => {
-    // Tick 48 is beat 2, the bar's third: the first tick sits on it, bar 2 two beats in.
-    const ticks = rulerTicks(master(48), { beats: 4, seconds: 2 }, 0, 160)
+    // Tick 49 is beat 2, the bar's third: the first tick sits on it, bar 2 two beats in.
+    const ticks = rulerTicks(master(49), { beats: 4, seconds: 2 }, 0, 160)
     expect(ticks.map((t) => [t.x, t.label])).toEqual([
       [0, '1.3'],
       [40, '1.4'],
@@ -228,8 +228,8 @@ describe('the beat ruler (follow-ups D4)', () => {
   })
 
   it('numbers bars alone where the beats have no room, and every bar over 16 beats', () => {
-    expect(rulerTicks(master(0), { beats: 8, seconds: 4 }, 0, 160).filter((t) => t.label != null).map((t) => t.label)).toEqual(['1', '2'])
-    expect(rulerTicks(master(0), { beats: 32, seconds: 16 }, 0, 320).map((t) => t.label)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', null])
+    expect(rulerTicks(master(1), { beats: 8, seconds: 4 }, 0, 160).filter((t) => t.label != null).map((t) => t.label)).toEqual(['1', '2'])
+    expect(rulerTicks(master(1), { beats: 32, seconds: 16 }, 0, 320).map((t) => t.label)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', null])
   })
 
   it('reads seconds on an FX’s own clock', () => {
@@ -372,10 +372,11 @@ describe('the playhead', () => {
   })
 
   it('places the master’s beats in the window from the tick it started on', () => {
-    const clock = playheadClockOf(masterAnswer(1020))
+    const clock = playheadClockOf(masterAnswer(1021))
     expect(startBeatOf(clock)).toBe(42.5)
     expect(startBeatOf({ kind: 'seconds' })).toBeNull()
-    // Tick 1020 is beat 42 and a half: the 3rd beat of its bar, halfway through.
+    expect(startBeatOf(playheadClockOf(masterAnswer(0)))).toBeCloseTo(-1 / 24)
+    // Tick 1021 is beat 42 and a half: the 3rd beat of its bar, halfway through.
     expect(barBeatAt(clock, { beats: 2, samples: 4 }, 0)).toBeCloseTo(3.5)
     expect(barBeatAt(clock, { beats: 2, samples: 4 }, 2)).toBeCloseTo(4.5)
     expect(barBeatAt(clock, { beats: 2, samples: 4 }, 3)).toBeCloseTo(1)

@@ -217,12 +217,13 @@ data class ProgrammerFxOrigin(
 }
 
 /**
- * A live cue's instance as Include found it before adopting it (hall-notes D15): which cue, under
- * which hold's stack and priority, as which of its effects ([key]), and with what settings — what
- * [CueHolds.handBackAdopted] puts back. [key] is also what the cue's next arrival skips while the
- * programmer holds it. [priority] follows the cue's hold while adopted, so the instance is weighed
- * as its cue would weigh it (`weighingStackOf`, `FxEngine.underReplacing`); [settings] and [key]
- * follow a Record or Update that writes the child.
+ * A live cue's instance as Include found it before adopting it: which cue, under
+ * which hold's stack and priority, as which of its effects ([key]), with what settings, and whether
+ * it was [running] or paused — what [CueHolds.handBackAdopted] puts back, so a pause is the
+ * programmer's only while it holds the instance. [key] is also what the cue's next
+ * arrival skips while the programmer holds it. [priority] follows the cue's hold while adopted, so
+ * the instance is weighed as its cue would weigh it (`weighingStackOf`, `FxEngine.underReplacing`);
+ * [settings] and [key] follow a Record or Update that writes the child.
  */
 internal data class AdoptedCueFx(
     val cueId: Int,
@@ -231,6 +232,7 @@ internal data class AdoptedCueFx(
     val source: LayerSource?,
     val key: CueFxKey,
     val settings: FxSettingsSnapshot,
+    val running: Boolean,
 )
 
 /**
@@ -988,6 +990,10 @@ class FxInstance internal constructor(
      */
     var consecutiveTickFailures: Int = 0
 
+    /** Whether `FxEngine.noteTickFailure` paused the effect, so a hand-back does not resume it. */
+    @Volatile
+    internal var pausedByFailure: Boolean = false
+
     /**
      * A [StatefulFx]'s last output per painted key, which a pass its own clock did not wake
      * repaints instead of stepping it (`FxEngine.calculateFxOutput`). Pass-owned; null for any
@@ -1202,7 +1208,8 @@ class FxInstance internal constructor(
 
     /**
      * A beat effect's phase at [tick] ([FxPhase.beatPhaseAt]) — from the effect's own start where it
-     * counts from one, anchoring [anchorTick] on its first pass, from the master's tick 0 otherwise.
+     * counts from one, anchoring [anchorTick] on its first pass, from the master's origin
+     * ([FxPhase.ORIGIN_TICK]) otherwise.
      */
     private fun beatPhase(
         tick: MasterClock.ClockTick,
@@ -1331,6 +1338,7 @@ class FxInstance internal constructor(
 
     /** Resume the effect. Same guarantees as [pause]. */
     fun resume() {
+        pausedByFailure = false
         updateDynamics { it.copy(isRunning = true) }
     }
 

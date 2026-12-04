@@ -343,7 +343,7 @@ class SpreadShapeTest {
             assertTrue(lit.any { it }, "tick $n: the chase has a gap — $lit")
             assertEquals(lit[0], lit[2], "tick $n: heads 0 and 2 are one group step")
             assertEquals(lit[1], lit[3], "tick $n: heads 1 and 3 are one group step")
-            val evens = (n / ticksPerStep) % 2 == 0L
+            val evens = (FxPhase.freeElapsed(n) / ticksPerStep) % 2 == 0L
             assertEquals(listOf(evens, !evens, evens, !evens), lit, "tick $n")
         }
     }

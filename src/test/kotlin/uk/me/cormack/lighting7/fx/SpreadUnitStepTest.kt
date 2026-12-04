@@ -48,7 +48,7 @@ class SpreadUnitStepTest {
 
     private val clock = run {
         val ticksPerCycle = (MasterClock.TICKS_PER_BEAT * CycleLength.ONE_BAR).toLong()
-        FxSampleClock(ticks = { 10 * ticksPerCycle }, msPerTicks = { 20.0 }, rateScales = { 1.0 })
+        FxSampleClock(ticks = { 10 * ticksPerCycle + FxPhase.ORIGIN_TICK }, msPerTicks = { 20.0 }, rateScales = { 1.0 })
     }
 
     private fun sample(engine: FxEngine, fx: FxInstance, attribute: String) =
