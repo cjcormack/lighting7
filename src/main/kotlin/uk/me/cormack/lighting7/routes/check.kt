@@ -11,6 +11,7 @@ import io.ktor.server.routing.Route
 import io.ktor.server.routing.RoutingContext
 import kotlinx.serialization.Serializable
 import uk.me.cormack.lighting7.auth.authenticatedUserOrNull
+import uk.me.cormack.lighting7.show.CheckAxis
 import uk.me.cormack.lighting7.show.CheckDirection
 import uk.me.cormack.lighting7.show.CheckManager
 import uk.me.cormack.lighting7.show.CheckMark
@@ -135,7 +136,11 @@ internal fun checkStateDto(show: Show, check: CheckState = show.checkManager.sta
         startedBy = check.startedBy,
         marks = check.marks.mapValues { it.value.name },
         reasons = show.checkRig.reasons(check).map { it.name },
+        nudge = check.nudge?.let { CheckNudgeDto(it.pan, it.tilt) },
+        pad = check.pad?.let { CheckPadDto(it.pan.toDto(), it.tilt.toDto()) },
     )
+
+private fun CheckAxis.toDto() = CheckAxisDto(locate, min, max, centre)
 
 @Serializable
 data class CheckStateDto(
@@ -163,7 +168,25 @@ data class CheckStateDto(
      * widest first; the card names the first.
      */
     val reasons: List<String>,
+    /** The pad's nudge of the fixture up, in coarse DMX steps off its locate; null when it has none. */
+    val nudge: CheckNudgeDto? = null,
+    /**
+     * The unit the pad aims on the fixture up; null when nothing is up, or it has no pan and tilt it can
+     * move (none, or parked).
+     */
+    val pad: CheckPadDto? = null,
 )
+
+@Serializable
+data class CheckNudgeDto(val pan: Double, val tilt: Double)
+
+/** The pad's unit, each axis in coarse DMX steps, a fine step being 1/256 of one. */
+@Serializable
+data class CheckPadDto(val pan: CheckAxisDto, val tilt: CheckAxisDto)
+
+/** Where Locate puts an axis, its range, and the centre *Centre* lands it at. */
+@Serializable
+data class CheckAxisDto(val locate: Double, val min: Double, val max: Double, val centre: Double)
 
 @Serializable
 internal data class CheckStartRequest(val at: String? = null, val order: CheckOrder? = null, val group: String? = null)

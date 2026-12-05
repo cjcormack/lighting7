@@ -49,6 +49,7 @@ object TraceSampling {
         for (type in listOf(
             "updateChannel",
             "check.level",
+            "check.nudge",
             "programmer.set",
             "programmer.setColour",
             "programmer.setPosition",

@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import uk.me.cormack.lighting7.fx.ProgrammerWriter
+import kotlin.math.abs
 
 /**
  * How a check's list is ordered (phone-views plan D14): along the bars, by DMX address, a group's
@@ -28,6 +29,21 @@ data class CheckListing(val list: List<String>, val apart: List<String> = emptyL
 
 /** A step's direction: along the list, or back. */
 enum class CheckDirection { NEXT, LAST }
+
+/**
+ * The pad's nudge of the fixture up (phone-views plan D21): how far every pan and tilt unit of it moves
+ * off its locate, in coarse DMX steps, a fine step being 1/256 of one.
+ */
+data class CheckNudge(val pan: Double, val tilt: Double)
+
+/** One axis of the pad's unit: where Locate puts it, its range and its centre, in coarse DMX steps. */
+data class CheckAxis(val locate: Double, val min: Double, val max: Double, val centre: Double)
+
+/**
+ * The unit the pad aims, the fixture's own pan and tilt, else its first head's, skipping one whose
+ * position is parked: the others move by the same nudge.
+ */
+data class CheckPad(val pan: CheckAxis, val tilt: CheckAxis)
 
 /**
  * The check as the desk holds it (phone-views plan §3). [list] is fixed when the check is first
@@ -56,6 +72,13 @@ data class CheckState(
      * A key the patch has lost goes with it.
      */
     val marks: Map<String, CheckMark> = emptyMap(),
+    /** The pad's nudge of [current], dropped when [current] changes or the check ends. */
+    val nudge: CheckNudge? = null,
+    /**
+     * The unit the pad aims on [current] while the check runs, or null when it has none it can move.
+     * Read when [current] changes, its locate moves or the rig moves under it, not on every send.
+     */
+    val pad: CheckPad? = null,
     /** Moves when something the reasons read changes without the state itself changing (Blind). */
     val revision: Long = 0,
 ) {
@@ -73,8 +96,14 @@ interface CheckRig {
     /** Whether [key] is still a fixture of the rig. */
     fun has(key: String): Boolean
 
-    /** The writes that put [current] up at [level] and, with [alone], every other fixture out. */
-    fun assertion(current: String, level: Int, alone: Boolean): List<ProgrammerWriter.AttributeWrite>
+    /**
+     * The writes that put [current] up at [level], moved by [nudge], and, with [alone], every other
+     * fixture out.
+     */
+    fun assertion(current: String, level: Int, alone: Boolean, nudge: CheckNudge?): List<ProgrammerWriter.AttributeWrite>
+
+    /** The unit the pad aims on [key], or null for a fixture with no pan and tilt it can move. */
+    fun pad(key: String): CheckPad?
 
     /** Make the check's slots exactly [writes], in one publish. */
     fun assert(writes: List<ProgrammerWriter.AttributeWrite>)
@@ -233,6 +262,42 @@ class CheckManager {
     }
 
     /**
+     * Move the fixture up off its locate by [nudge], kept inside the pad unit's range. Ignored unless
+     * [key] is the fixture up and has a pad whose locate is [locatePan], [locateTilt], so a drag still in
+     * flight from a phone that has not seen a step, or a store of the locate, lands nowhere.
+     */
+    fun nudge(rig: CheckRig, key: String, nudge: CheckNudge, locatePan: Double, locateTilt: Double): CheckState =
+        synchronized(lock) {
+            val was = _state.value
+            val pad = was.pad
+            if (!was.active || was.current != key || pad == null || !nudge.pan.isFinite() || !nudge.tilt.isFinite()) {
+                return@synchronized was
+            }
+            if (abs(pad.pan.locate - locatePan) > HALF_FINE || abs(pad.tilt.locate - locateTilt) > HALF_FINE) return@synchronized was
+            apply(rig, was.copy(nudge = CheckNudge(within(nudge.pan, pad.pan), within(nudge.tilt, pad.tilt))))
+        }
+
+    /**
+     * The patches keyed [patchKeys] may have changed: the fixture up, if one of them, is asserted again
+     * with its pad read again. Its nudge goes only if its stored locate moved, as Locate's value is then
+     * where the nudge stood.
+     */
+    fun locateMoved(rig: CheckRig, patchKeys: Set<String>) {
+        synchronized(lock) {
+            val was = _state.value
+            val current = was.current
+            if (!was.active || current == null || current !in patchKeys) return
+            val pad = rig.pad(current)
+            val nudge = was.nudge?.takeIf { pad != null && was.pad != null && !locateMoved(was.pad, pad) }
+                ?.let { CheckNudge(within(it.pan, pad!!.pan), within(it.tilt, pad.tilt)) }
+            apply(rig, was.copy(nudge = nudge, pad = pad))
+        }
+    }
+
+    private fun locateMoved(was: CheckPad, now: CheckPad): Boolean =
+        abs(was.pan.locate - now.pan.locate) > HALF_FINE || abs(was.tilt.locate - now.tilt.locate) > HALF_FINE
+
+    /**
      * End the check: every slot it holds is released in one publish, and the list and the place in it
      * are kept for the next start. A no-op when no check runs.
      */
@@ -240,7 +305,7 @@ class CheckManager {
         val was = _state.value
         if (!was.active) return@synchronized was
         rig.assert(emptyList())
-        was.copy(active = false).also { _state.value = it }
+        was.copy(active = false, nudge = null, pad = null).also { _state.value = it }
     }
 
     /**
@@ -249,7 +314,7 @@ class CheckManager {
      */
     fun <T> endSwept(sweep: () -> T): T = synchronized(lock) {
         val swept = sweep()
-        _state.value.let { if (it.active) _state.value = it.copy(active = false) }
+        _state.value.let { if (it.active) _state.value = it.copy(active = false, nudge = null, pad = null) }
         swept
     }
 
@@ -260,7 +325,7 @@ class CheckManager {
     fun reassert(rig: CheckRig) {
         synchronized(lock) {
             val was = _state.value
-            if (was.active) apply(rig, was)
+            if (was.active) apply(rig, was, repad = true)
         }
     }
 
@@ -300,16 +365,38 @@ class CheckManager {
     private fun requireActive(): CheckState =
         _state.value.takeIf { it.active } ?: throw Refused(CODE_NOT_STARTED, "No check is running: start one first")
 
-    private fun apply(rig: CheckRig, next: CheckState): CheckState {
-        if (next.active) {
-            val current = next.current
-            rig.assert(if (current == null || !rig.has(current)) emptyList() else rig.assertion(current, next.level, next.alone))
+    /**
+     * Assert [next] and make it the state, dropping the nudge when [CheckState.current] changes. The pad is
+     * read again when the fixture up changes, the check starts, or [repad] says the rig moved; otherwise
+     * [next]'s is kept.
+     */
+    private fun apply(rig: CheckRig, next: CheckState, repad: Boolean = false): CheckState {
+        val was = _state.value
+        val moved = next.current != was.current
+        val current = next.current
+        val pad = when {
+            !next.active || current == null -> null
+            repad || moved || !was.active -> rig.pad(current)
+            else -> next.pad
         }
-        _state.value = next
-        return next
+        val settled = next.copy(nudge = if (moved) null else next.nudge, pad = pad)
+        if (settled.active) {
+            val current = settled.current
+            rig.assert(
+                if (current == null || !rig.has(current)) emptyList()
+                else rig.assertion(current, settled.level, settled.alone, settled.nudge),
+            )
+        }
+        _state.value = settled
+        return settled
     }
 
+    private fun within(offset: Double, axis: CheckAxis): Double =
+        offset.coerceIn(axis.min - axis.locate, axis.max - axis.locate)
+
     companion object {
+        private const val HALF_FINE = 1.0 / 512
+
         const val CODE_BLIND = "CHECK_BLIND"
         const val CODE_NOT_STARTED = "CHECK_NOT_STARTED"
         const val CODE_NOT_IN_LIST = "CHECK_NOT_IN_LIST"

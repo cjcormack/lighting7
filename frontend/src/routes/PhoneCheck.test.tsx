@@ -12,7 +12,8 @@ import { PhoneChromeContext } from '@/components/phone/phoneChromeContext'
 /**
  * Check on a phone against a fake desk state: the start state, the card from the patch the state
  * names, the tally, the first reason in place of the level, the list with its orders, marks, jump and
- * *New check*, the commands it sends, and what the lost strip says.
+ * *New check*, the pad for a fixture that pans and tilts, the commands it sends, and what the lost
+ * strip says.
  */
 
 let projects: ProjectSummary[] = []
@@ -27,6 +28,8 @@ const goTo = vi.fn()
 const mark = vi.fn()
 const setOrder = vi.fn()
 const reset = vi.fn()
+const setNudge = vi.fn()
+const storeLocate = vi.fn()
 
 const LX1: RiggingDto = { id: 1, uuid: 'r-lx1', name: 'LX1', kind: 'BAR', positionX: 0, positionY: 2, positionZ: 6, yawDeg: null, pitchDeg: null, rollDeg: null } as RiggingDto
 const patch = (key: string, displayName: string, extra: Partial<FixturePatch> = {}) =>
@@ -52,7 +55,9 @@ vi.mock('@/store/check', () => ({
   useSetCheckOrderMutation: () => [setOrder, { isLoading: false }],
   useResetCheckMutation: () => [reset, { isLoading: false }],
   setCheckLevel: (level: number) => setLevel(level),
+  setCheckNudge: (projectId: number, key: string, nudge: unknown, locate: unknown) => setNudge(projectId, key, nudge, locate),
 }))
+vi.mock('@/store/locate', () => ({ useStoreLocateMutation: () => [storeLocate, { isLoading: false }] }))
 vi.mock('@/store/groups', () => ({ useGroupListQuery: () => ({ data: [{ name: 'Front wash' }, { name: 'LX1 all' }] }) }))
 vi.mock('@/store/patches', () => ({ useVisiblePatchListQuery: () => ({ data: PATCHES }) }))
 vi.mock('@/store/riggings', () => ({ useRiggingListQuery: () => ({ data: [LX1] }) }))
@@ -84,18 +89,20 @@ const running = (extra: Partial<CheckState> = {}): CheckState => ({
   ...extra,
 })
 
+const tree = () => (
+  <TooltipProvider>
+    <MemoryRouter initialEntries={['/projects/18/phone/check']}>
+      <PhoneChromeContext.Provider value="/projects/18/phone">
+        <Routes>
+          <Route path="/projects/:projectId/phone/check" element={<PhoneCheck />} />
+        </Routes>
+      </PhoneChromeContext.Provider>
+    </MemoryRouter>
+  </TooltipProvider>
+)
+
 function draw() {
-  return render(
-    <TooltipProvider>
-      <MemoryRouter initialEntries={['/projects/18/phone/check']}>
-        <PhoneChromeContext.Provider value="/projects/18/phone">
-          <Routes>
-            <Route path="/projects/:projectId/phone/check" element={<PhoneCheck />} />
-          </Routes>
-        </PhoneChromeContext.Provider>
-      </MemoryRouter>
-    </TooltipProvider>,
-  )
+  return render(tree())
 }
 
 const card = () => document.querySelector('[data-check-card]') as HTMLElement | null
@@ -104,7 +111,7 @@ beforeEach(() => {
   projects = [SHOW]
   connected = true
   check = NO_CHECK
-  for (const fn of [start, step, setAlone, end, setLevel, goTo, mark, setOrder, reset]) fn.mockReset()
+  for (const fn of [start, step, setAlone, end, setLevel, goTo, mark, setOrder, reset, setNudge, storeLocate]) fn.mockReset()
   for (const fn of [goTo, setOrder, reset]) fn.mockReturnValue({ unwrap: () => Promise.resolve(check) })
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
@@ -286,5 +293,100 @@ describe('Check’s list', () => {
     openList()
     fireEvent.click(screen.getByRole('button', { name: /Check/ }))
     expect(card()).not.toBeNull()
+  })
+})
+
+describe('Check’s pad', () => {
+  const PAD = { pan: { locate: 100, min: 0, max: 255, centre: 128 }, tilt: { locate: 128, min: 0, max: 255, centre: 128 } }
+  const LOCATE = { pan: 100, tilt: 128 }
+  const dotLeft = () => parseFloat((document.querySelector('[data-check-pad-dot]') as HTMLElement).style.left)
+  const padArea = () => {
+    const area = document.querySelector('[data-check-pad-area]') as HTMLElement
+    vi.spyOn(area, 'getBoundingClientRect').mockReturnValue({ width: 255, height: 255, left: 0, top: 0 } as DOMRect)
+    return area
+  }
+
+  it('draws no pad for a fixture that does not pan and tilt', () => {
+    check = running()
+    draw()
+    expect(document.querySelector('[data-check-pad]')).toBeNull()
+  })
+
+  it('draws the pad for one that does, with the dot where it points', () => {
+    check = running({ pad: PAD, nudge: { pan: 28, tilt: 0 } })
+    draw()
+    expect(dotLeft()).toBeCloseTo((128 / 255) * 100)
+  })
+
+  it('Centre nudges the fixture up to the centre, and Set locate from here stores it', () => {
+    check = running({ pad: PAD })
+    draw()
+    fireEvent.click(screen.getByRole('button', { name: /Centre/ }))
+    expect(setNudge).toHaveBeenCalledWith(18, 'lx1-c', { pan: 28, tilt: 0 }, LOCATE)
+    fireEvent.click(screen.getByRole('button', { name: /Set locate from here/ }))
+    expect(storeLocate).toHaveBeenCalledWith({ projectId: 18, targets: [{ type: 'fixture', key: 'lx1-c' }] })
+  })
+
+  it('a drag nudges from where the fixture points, and Fine makes it finer', async () => {
+    check = running({ pad: PAD, nudge: { pan: 10, tilt: 0 } })
+    draw()
+    const area = padArea()
+    fireEvent.pointerDown(area, { pointerId: 1, button: 0, clientX: 50, clientY: 50 })
+    fireEvent.pointerMove(area, { pointerId: 1, clientX: 70, clientY: 50 })
+    expect(setNudge).toHaveBeenLastCalledWith(18, 'lx1-c', { pan: 30, tilt: 0 }, LOCATE)
+    fireEvent.pointerUp(area, { pointerId: 1 })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Fine' }))
+    setNudge.mockReset()
+    fireEvent.pointerDown(area, { pointerId: 2, button: 0, clientX: 50, clientY: 50 })
+    fireEvent.pointerMove(area, { pointerId: 2, clientX: 66, clientY: 50 })
+    await waitFor(() => expect(setNudge).toHaveBeenLastCalledWith(18, 'lx1-c', { pan: 31, tilt: 0 }, LOCATE))
+  })
+
+  it('the release sends the last move', () => {
+    check = running({ pad: PAD, nudge: { pan: 10, tilt: 0 } })
+    draw()
+    const area = padArea()
+    fireEvent.pointerDown(area, { pointerId: 1, button: 0, clientX: 50, clientY: 50 })
+    fireEvent.pointerMove(area, { pointerId: 1, clientX: 70, clientY: 50 })
+    fireEvent.pointerMove(area, { pointerId: 1, clientX: 80, clientY: 50 })
+    fireEvent.pointerUp(area, { pointerId: 1 })
+    expect(setNudge).toHaveBeenLastCalledWith(18, 'lx1-c', { pan: 40, tilt: 0 }, LOCATE)
+  })
+
+  it('Fine toggled mid-drag goes on from where the drag is', () => {
+    check = running({ pad: PAD, nudge: { pan: 10, tilt: 0 } })
+    draw()
+    const area = padArea()
+    fireEvent.pointerDown(area, { pointerId: 1, button: 0, clientX: 50, clientY: 50 })
+    fireEvent.pointerMove(area, { pointerId: 1, clientX: 70, clientY: 50 })
+    fireEvent.click(screen.getByRole('button', { name: 'Fine' }))
+    fireEvent.pointerMove(area, { pointerId: 1, clientX: 86, clientY: 50 })
+    fireEvent.pointerUp(area, { pointerId: 1 })
+    expect(setNudge).toHaveBeenLastCalledWith(18, 'lx1-c', { pan: 31, tilt: 0 }, LOCATE)
+  })
+
+  it('Set locate from here lets go of a drag still held, and the dot follows the new locate', () => {
+    check = running({ pad: PAD, nudge: { pan: 10, tilt: 0 } })
+    const { rerender } = draw()
+    const area = padArea()
+    fireEvent.pointerDown(area, { pointerId: 1, button: 0, clientX: 50, clientY: 50 })
+    fireEvent.pointerMove(area, { pointerId: 1, clientX: 70, clientY: 50 })
+    fireEvent.pointerUp(area, { pointerId: 1 })
+    expect(dotLeft()).toBeCloseTo((130 / 255) * 100)
+
+    fireEvent.click(screen.getByRole('button', { name: /Set locate from here/ }))
+    expect(dotLeft()).toBeCloseTo((110 / 255) * 100)
+    check = running({ pad: { ...PAD, pan: { ...PAD.pan, locate: 130 } }, nudge: null })
+    rerender(tree())
+    expect(dotLeft()).toBeCloseTo((130 / 255) * 100)
+  })
+
+  it('dims the pad while the desk is lost', () => {
+    check = running({ pad: PAD })
+    connected = false
+    draw()
+    expect(screen.getByRole('button', { name: /Centre/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /Set locate from here/ })).toBeDisabled()
   })
 })

@@ -78,6 +78,18 @@ when the phone goes (D17). Off the rig it says the project is not on it and offe
   (`check.level` through `useLiveFader`). **The first reason replaces it** while the light cannot
   show (D20): the desk sends them widest first, the venue's hold, *Make rig safe*, the Blackout, the
   grand master at 0, Blind, then a park, so the card names the one that blocks most.
+- **The pad**, for a fixture that pans and tilts (`check.pad`; `components/check/CheckPad.tsx`), under
+  the card and above the level: a 4:3 grid with a dot where the pad's unit points (`padPoint` in
+  `lib/checkPad.ts`). A drag is relative, from wherever the dot is: across the whole pad is the whole of
+  each axis's travel, up the screen is up the tilt, and *Fine* makes it 16 times finer (`dragNudge`); a
+  *Fine* toggled mid-drag goes on from where the drag is. It sends `check.nudge` with the locate the drag
+  was drawn from, floored at 50 ms (`useLivePush`), the release sending the last move (kept in a ref, not
+  read from a render), and draws the finger's nudge over the desk's until the desk says the same or a
+  fader's hold passes. *Centre* sends the nudge that lands the unit at
+  the centre of both axes (`centreNudge`); *Set locate from here* is `POST …/locate/store` for the
+  fixture up, and lets go of the finger's nudge at once, as a moved locate does, so the dot is never
+  drawn at the new locate plus the old offset. A step drops the nudge on the desk, and the pad is keyed by the fixture. The note strip
+  this would replace is session 5's.
 - ***Alone***, a switch: *everything else is out*, or *the rest stays as it was*.
 - ***OK and next*** marks the fixture and steps on (`step {mark: OK}`); at the end of the list it
   marks and stays. NEXT steps without marking (D15).

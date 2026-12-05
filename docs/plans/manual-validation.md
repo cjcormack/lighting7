@@ -15,6 +15,7 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 
 | Item | What it proves | Origin |
 |---|---|---|
+| [`FU-MANUAL-CHECK-NUDGE`](#fu-manual-check-nudge) | a Robe 575 nudged from the stage onto a mark with Check's pad, *Fine* for the last of it, and stored with *Set locate from here*, comes up on that mark in the next check and on Locate | [Phone views](phone-views-plan.md) S4, 2026-12-05 |
 | [`FU-MANUAL-CHECK-WIFI`](#fu-manual-check-wifi) | a check's lantern stays up when the phone walks out of Wi-Fi range, the desk's Check chip names it, and the phone carries on when it is back | [Phone views](phone-views-plan.md) S2, 2026-12-05 |
 | [`FU-MANUAL-PHONE-HOME`](#fu-manual-phone-home) | the Home Screen icon on an iPhone lands on Phone home, nothing sits under the notch or the home bar, and the screen is still awake after ten minutes, over the hall's http and from a remote session | [Phone views](phone-views-plan.md) S1, 2026-12-05 |
 | [`FU-MANUAL-FX-SPEED-OWN-COUNT`](#fu-manual-fx-speed-own-count) | an *FX speed* fader over a three-colour chase and a Wave picks up with no jump and at mid-travel runs a beat a colour and four beats a cycle; an encoder steps the chase onto ½ and 2 beats a colour | [Beats everywhere](beats-everywhere-plan.md) S3, 2026-12-05 |
@@ -190,6 +191,29 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 | [`FU-MANUAL-FX-TEMPLATE-PADS`](#fu-manual-fx-template-pads) | a palette that holds an FX is authored, busked and tracked exactly as a value palette is | FX templates, 2026-09-02 |
 | [`FU-MANUAL-BUSK-LAYOUT`](#fu-manual-busk-layout) | the page the operator built runs a show: banks, solo across all three kinds, and pads placed from elsewhere | Busk layout, 2026-09-05 |
 | [`FU-MANUAL-TEMPLATE-EMITTERS`](#fu-manual-template-emitters) | an explicitly-set white / amber / UV reaches the light, and a colour palette that names one refuses as a whole | Template emitters, 2026-09-09 |
+
+---
+
+## `FU-MANUAL-CHECK-NUDGE`
+
+**What it proves**: Check's pad aims a moving head well enough to focus it from the stage (phone-views
+D21): a drag moves the beam the way the finger goes, *Fine* is fine enough to land on a mark, and the
+stored locate is where the beam stood.
+
+**Why it is here**: `CheckNudgeTest` checks the bytes; whether a drag's gain suits a thumb on a real
+Robe ColorSpot 575 at a real throw, and which way its pan runs from the stage, is not something a test
+sees.
+
+**Test**, on Chris's iPhone, standing on a mark on stage with a Robe 575 rigged above:
+
+1. Open Check, step to the 575. It comes up at its locate, and the card shows the pad.
+2. Drag the pad until the beam is near the mark; turn on *Fine* and drag it onto the mark. Note whether
+   the beam moved the way the finger did, and whether *Fine* landed it without overshooting.
+3. *Centre*: the beam goes to the middle of its travel. Drag it back onto the mark.
+4. *Set locate from here*. NEXT, then LAST: the 575 comes back on the mark.
+5. *End*, then Locate the 575 from the desk: it points at the mark.
+
+10 minutes.
 
 ---
 

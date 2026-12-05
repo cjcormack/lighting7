@@ -15,9 +15,10 @@ import uk.me.cormack.lighting7.testsupport.createWsClient
 import uk.me.cormack.lighting7.testsupport.mountTestApp
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** `check.state` and `check.level` over a real socket (phone-views plan §3, D17). */
+/** `check.state`, `check.level` and `check.nudge` over a real socket (phone-views plan §3, D17, D21). */
 class CheckSocketTest : RouteIntegrationTest() {
     private val controller get() = state.show.fixtures.controllerOrNull(Universe(0, 0)) as MockDmxController
 
@@ -43,6 +44,28 @@ class CheckSocketTest : RouteIntegrationTest() {
 
         assertTrue(show.checkManager.state.value.active, "the check outlives the socket")
         assertEquals(100, controller.getEffectiveValue(1).toInt(), "and the fixture stays up")
+    }
+
+    @Test
+    fun `the pad's nudge moves the fixture up, and a frame for another project, fixture or locate moves nothing`() = testApplication {
+        mountTestApp(state)
+        LocateTestSupport.seedFixture(state, projectId, "martin-mac-250-mode-4", "mac-1", 1)
+        val show = state.show
+        show.checkManager.start(show.checkRig, "Chris", at = null) { _, _ -> CheckListing(listOf("mac-1")) }
+        show.checkManager.step(show.checkRig, CheckDirection.NEXT)
+
+        createWsClient().webSocket("/api") {
+            val pad = assertNotNull(awaitOfType<CheckStateOutMessage> { it.check.current == "mac-1" }.check.pad)
+            val pan = pad.pan.locate
+            val tilt = pad.tilt.locate
+            sendSerialized<InMessage>(CheckNudgeInMessage(projectId + 1, "mac-1", 9.0, 9.0, pan, tilt))
+            sendSerialized<InMessage>(CheckNudgeInMessage(projectId, "mac-2", 8.0, 8.0, pan, tilt))
+            sendSerialized<InMessage>(CheckNudgeInMessage(projectId, "mac-1", 7.0, 7.0, pan + 1, tilt))
+            sendSerialized<InMessage>(CheckNudgeInMessage(projectId, "mac-1", 3.0, -2.0, pan, tilt))
+            val nudged = awaitOfType<CheckStateOutMessage> { it.check.nudge != null }
+            assertEquals(3.0, nudged.check.nudge?.pan, "only the frame for the project on the rig, the fixture up and its locate lands")
+            assertEquals(-2.0, nudged.check.nudge?.tilt)
+        }
     }
 
     @Test
