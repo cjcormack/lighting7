@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { cn } from '@/lib/utils'
-import { countsPerStep, cycleSeconds, perStepChip, resolvedCycle, runningSpeed, secondsWords, speedLabel } from '@/lib/fxSpeed'
+import { countsPerStep, cycleChip, cycleSeconds, perStepChip, resolvedCycle, secondsWords } from '@/lib/fxSpeed'
 import { useFxTempo } from '@/components/fx/useFxTempo'
 import type { GraphMark, LinkedEditor } from '@/components/fx/fxGraphLink'
 import type { FxPreviewFx, FxPreviewRow } from '@/store/fxPreview'
@@ -128,9 +128,9 @@ function Knob({
 
 /**
  * **The Speed tab** (FX editor follow-ups D4; fx-speed plan §4), on the beat ruler at the first
- * cycle's end, labelled with the Speed: dragged sideways it sets the cycle on the slider's log scale,
+ * cycle's end, labelled with the cycle: dragged sideways it sets the cycle on the slider's log scale,
  * snapping to powers of two, and writes through the inspector's editor as the graph's other handles
- * do. Its hover says the Speed and the seconds a cycle at the running tempo, `×2 · 0.94 s`.
+ * do. Its hover adds the seconds a cycle at the running tempo, `Speed 2 beats/cycle · 0.94 s`.
  */
 export function CycleTab({
   plotLeft,
@@ -154,7 +154,7 @@ export function CycleTab({
   const tempo = useFxTempo(editor.draft, inSeconds)
   // Under `STEP` the cycle is a step's (beat-timing plan D8): the tab says the step, the title the cycle that runs.
   const perStep = countsPerStep(editor.draft.cycleUnit, editor.steps)
-  const cycleWords = (cycle: number) => (perStep ? perStepChip(cycle, inSeconds) : speedLabel(runningSpeed(cycle, inSeconds)))
+  const cycleWords = (cycle: number) => (perStep ? perStepChip(cycle, inSeconds) : cycleChip(cycle, inSeconds))
   const wholeSeconds = cycleSeconds(resolvedCycle(editor.draft.cycle, editor.draft.cycleUnit, editor.steps), inSeconds, tempo)
   const hovering = useRef(false)
   useEffect(() => () => {

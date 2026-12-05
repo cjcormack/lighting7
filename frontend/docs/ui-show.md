@@ -161,7 +161,7 @@ beat FX's own tempo with no master (`ownBpm` on the wire, the section's tempo fi
 master (`natural: true`). It lists the live
 bank and always sends a concrete uuid — choosing M1 sends master 1's uuid, `SpeedMasterSelect`'s rule,
 because `updateFx`'s absent field means "keep" — and it reads the live BPM, never the stored one.
-**A new FX is its type's own cycle (one bar but where the library says otherwise) on the master
+**A new FX is its type's own cycle (four beats but where the library says otherwise) on the master
 tagged for its family, else master 1** (venue-visit plan D16): `FxPicker` and `PaletteEditor` stamp it through `useSpeedMasterForFamily` at creation,
 so `null` still means master 1 everywhere; a wall-clock FX starts on Natural (4 s).
 
@@ -487,8 +487,8 @@ are §"Cues, Stacks & Triggers" above). `components/cues/editor/CueValuesGrid.ts
   here* strip stays under it, unlocked, and its place is a press on the Values selection
   (`HandCueLayerStrip`'s `host`, through `usePress`'s cue arm), its Undo the store's save toast's.
 - **The FX tab** (`CueFxTab.tsx`, session 6, §4.1, D17): one row per stored FX — target
-  (`fxTargetLabel`, a selection by its items), FX, attribute, Speed (`×1 · Own 96` on its Own tempo, `×½ · Natural`,
-  or the Speed on its master), amount, direction and runs (`fxDynamicsParts`, `runsWord`) and
+  (`fxTargetLabel`, a selection by its items), FX, attribute, Speed (`4 beats/cycle · Own 96` on its Own tempo, `4 s/cycle at 120 BPM · Natural`,
+  or the cycle on its master, `4 beats/cycle · M2`), amount, direction and runs (`fxDynamicsParts`, `runsWord`) and
   its fire timing — reorderable by its grip. A row opens `FxFields` over the stored FX
   through `cueFxDraftOf` / `withCueFxDraft` (`fxEditorModel.ts`: `paletteDraftOf`'s reading,
   so Own tempo, amount, direction, runs and the spread's shape carry, plus timing, element mode and

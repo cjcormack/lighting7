@@ -5,10 +5,10 @@ package uk.me.cormack.lighting7.fx
  * ([Fx.stepCount]), the cycle it runs then being `cycle × steps` ([resolve]), counted where a
  * [SpreadUnit.STEP] spread counts them. Beats a step on a beat FX, seconds a step on a wall-clock one.
  *
- * A step FX's rows hold one or the other (D9). Null there was written before the unit existed and runs
- * as [CYCLE], which it always was. An FX with no steps holds null, and `STEP` on one is refused at the
- * write boundary ([FxSpecCoercion.Strict.cycleProblem]), as is `STEP` beside *One cycle for: Each head*
- * (D12).
+ * A step FX's rows hold one or the other (D9). Null there, on an FX of a project's definitions whose
+ * steps only a compile counts, runs as [CYCLE]; the desk writes no new null ([toStored]). An FX with
+ * no steps holds null, and `STEP` on one is refused at the write boundary
+ * ([FxSpecCoercion.Strict.cycleProblem]), as is `STEP` beside *One cycle for: Each head* (D12).
  */
 enum class CycleUnit {
     CYCLE,

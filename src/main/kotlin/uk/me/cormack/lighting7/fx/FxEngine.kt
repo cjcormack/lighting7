@@ -1867,7 +1867,7 @@ class FxEngine(
      * Keep an anchored beat effect's count as it moves from master [fromSlot] to its own (D13): the
      * anchor moves onto the new master's ticks, so as many have elapsed. Where that lands before the
      * new master's last Resync, the anchor is its origin and the ticks before it a [CycleShift]. One
-     * still waiting for its beat or bar waits for the new master's instead. Called with no shift.
+     * still waiting for its beat or fourth beat waits for the new master's instead. Called with no shift.
      */
     private fun FxInstance.moveAnchorFrom(fromSlot: Int) {
         if (anchorTick == FxInstance.UNANCHORED || timingSource != TimingSource.BEAT) return

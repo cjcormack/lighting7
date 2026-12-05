@@ -29,6 +29,7 @@ import {
   STEP_CHIPS,
   TICKED_SNAPS,
   countsPerStep,
+  cycleChip,
   cycleInUnit,
   cycleOf,
   isPowerOfTwo,
@@ -1068,11 +1069,10 @@ function TapAndTempoRow({ master, natural, leader, ownBpm, tempo, tempoHost, rea
 }
 
 /**
- * The Speed slider (D1): ×1/16 to ×16 on a log scale, its labelled snaps ×¼ ×½ ×1 ×2 ×4 and ticks at
- * ×1/16 ×⅛ ×8 ×16, sticking at every power of two unless ⌥ is held, then a typed value taking a
- * fraction or a decimal from ×1/512 to ×32. An arrow moves a quarter of an octave, Shift a whole
- * one. The value says the Speed that runs, a beat cycle's whole ticks; a Speed off the track draws
- * its thumb at that end beside its value, and nothing is written until the thumb is dragged.
+ * The Speed slider (D1), labelled *One cycle*: ×1/16 to ×16 on a log scale, ×1 four beats a cycle,
+ * snaps ×¼ ×½ ×1 ×2 ×4 and ticks ×1/16 ×⅛ ×8 ×16, sticking at powers of two unless ⌥ is held, then a
+ * typed value from ×1/512 to ×32. An arrow moves a quarter of an octave, Shift a whole one. A Speed
+ * off the track draws its thumb at that end, and nothing is written until it is dragged.
  */
 function SpeedSlider({
   cycle,
@@ -1096,6 +1096,7 @@ function SpeedSlider({
   const nudge = (quarters: number) => onSpeed(stepSpeed(speed, quarters), true)
   return (
     <div className="flex items-center gap-2">
+      <EditorLabel className="shrink-0">One cycle</EditorLabel>
       <div
         className="relative min-w-0 flex-1 pb-5"
         onPointerDownCapture={noteKeys}
@@ -1110,7 +1111,7 @@ function SpeedSlider({
       >
         <Slider
           aria-label="Speed"
-          aria-valuetext={speedLabel(speed)}
+          aria-valuetext={cycleChip(cycle, wallClock)}
           value={[Math.round(position * 1000)]}
           min={0}
           max={1000}
@@ -1297,8 +1298,8 @@ function RunsChip({
 
 /**
  * *Starts* as a chip (moving-head-fx plan D13): where the FX is in its cycle when it is pressed — in
- * step with its master, from the top, or from the top on the master's next beat or bar. A wall-clock
- * FX has no beat, so the desk starts the last two at once.
+ * step with its master, from the top, or from the top on the master's next beat or next 4th beat. A
+ * wall-clock FX has no beat, so the desk starts the last two at once.
  */
 function StartsChip({
   draft,

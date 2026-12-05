@@ -2,9 +2,10 @@ package uk.me.cormack.lighting7.fx
 
 /**
  * Where an FX is in its cycle when it is pressed (moving-head-fx plan D13): on its master's grid
- * ([FREE]), at its first step now ([RESTART]), or at its first step on the master's next beat or bar,
- * holding that step until then. Only a spawn anchors: an instance standing in for a running one keeps
- * its anchor ([FxInstance.anchorTick]). A wall-clock FX has no beat, so the two `NEXT_` forms run as
+ * ([FREE]), at its first step now ([RESTART]), or at its first step on the master's next beat or
+ * next fourth beat ([NEXT_BAR], *Next 4th beat*: a master has no time signature), holding that step
+ * until then. Only a spawn anchors: an instance standing in for a running one keeps its anchor
+ * ([FxInstance.anchorTick]). A wall-clock FX has no beat, so the two `NEXT_` forms run as
  * [RESTART] there.
  */
 enum class FxStart {
@@ -28,7 +29,7 @@ enum class FxStart {
     /**
      * The master tick a beat FX first passed at [tick] counts from: [tick], or the next boundary at or
      * after it, counted from its master's [originTick] so it is a tick its master's beat event fires on
-     * and a bar is four beats from the last Resync.
+     * and a fourth beat is counted from the last Resync.
      */
     fun anchorAt(tick: Long, originTick: Long = FxPhase.ORIGIN_TICK): Long {
         val grid = gridTicks

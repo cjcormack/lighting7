@@ -23,7 +23,7 @@ import { isHeldByBlind } from '@/lib/heldBack'
 import { fxTargetLabel, selectionItems } from '@/lib/fxTargets'
 import { bpmLabel, isOnNatural, isWallClock } from '@/lib/fxTiming'
 import { isPaletteSteps, isSlotSteps, parseStepList, slotLabel } from '@/lib/stepFx'
-import { ownTempoLabel, perStepChip, resolvedCycle, runningSpeed, speedLabel as speedWords } from '@/lib/fxSpeed'
+import { cycleChip, ownTempoLabel, perStepChip, resolvedCycle } from '@/lib/fxSpeed'
 import { stepCountOf } from '@/lib/spreadShape'
 import { findFxEntry } from '@/components/busking/buskingTypes'
 import { useCycleSeconds } from '@/components/fx/useCycleSeconds'
@@ -306,7 +306,7 @@ function stepNames(effect: ActiveFx, palettesByUuid: ReadonlyMap<string, Palette
 
 function speedLabel(effect: ActiveFx): string {
   const wallClock = isWallClock(effect, effect.timingSource)
-  return effect.cycleUnit === 'STEP' ? perStepChip(effect.cycle, wallClock) : speedWords(runningSpeed(effect.cycle, wallClock))
+  return effect.cycleUnit === 'STEP' ? perStepChip(effect.cycle, wallClock) : cycleChip(effect.cycle, wallClock)
 }
 
 /** The Speed, its hover the cycle in seconds at the tempo the FX runs at (fx-speed plan D2). */

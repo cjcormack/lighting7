@@ -480,7 +480,7 @@ export function FxPicker({
       const request = {
         fxType: entry.name,
         attribute,
-        // A new effect runs at its type's own cycle (one bar but for the FX that bounce) on the
+        // A new effect runs at its type’s own cycle (four beats but for the FX that bounce) on the
         // master tagged with its family, else master 1 (venue-visit plan D16) — stamped
         // here, as the palette editor stamps one, so a null still means master 1 everywhere. A
         // wall-clock effect starts on Natural.

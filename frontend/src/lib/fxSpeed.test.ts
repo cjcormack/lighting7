@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import vector from '../../../src/test/resources/fx/fxSpeed.fixture.json'
 import {
   beatsLabel,
+  cycleChip,
   cycleInUnit,
   cycleOf,
   cycleSeconds,
@@ -41,10 +42,11 @@ describe('the shared vector', () => {
   })
 
   it('writes whole ticks, and reads the Speed that runs', () => {
-    for (const { speed, cycle, ticks, runsAt } of vector.speeds) {
+    for (const { speed, cycle, ticks, runsAt, chip } of vector.speeds) {
       expect(cycleOf(speed, false), `×${speed}`).toBe(cycle)
       expect(cycleTicks(cycle), `×${speed}`).toBe(ticks)
       expect(runningSpeed(cycle, false)).toBeCloseTo(runsAt, 9)
+      expect(cycleChip(cycle, false), `×${speed}`).toBe(chip)
     }
   })
 
@@ -132,12 +134,12 @@ describe('Speed per step (beat-timing plan D8)', () => {
   it('labels a chip per step (§4)', () => {
     expect(fxSpeedLabel(1, 'BEAT', null, 'STEP')).toBe('1 beat/step')
     expect(fxSpeedLabel(0.5, 'BEAT', 96, 'STEP')).toBe('½ beat/step · Own 96')
-    expect(fxSpeedLabel(4, 'BEAT', null, 'CYCLE')).toBe('×1')
+    expect(fxSpeedLabel(4, 'BEAT', null, 'CYCLE')).toBe('4 beats/cycle')
   })
 })
 
 describe('Speed is a view of the cycle (D1, D4)', () => {
-  it('is one cycle a bar at ×1 on a beat FX and on the wall clock', () => {
+  it('is four beats a cycle at ×1 on a beat FX, and two seconds on the wall clock', () => {
     expect(speedOf(4, false)).toBe(1)
     expect(speedOf(2, false)).toBe(2)
     expect(speedOf(2, true)).toBe(1)
@@ -194,22 +196,36 @@ describe('the words', () => {
     expect(parseSpeed('0')).toBeNull()
   })
 
-  it('reads out the cycle in seconds at the tempo, and in bars or beats on a snap (D2)', () => {
-    expect(speedReadout(4, false, 132)).toBe('1 bar · 1.82 s a cycle at 132 BPM')
-    expect(speedReadout(2, false, 128)).toBe('2 beats · 0.94 s a cycle at 128 BPM')
-    expect(speedReadout(6, false, 120)).toBe('3 s a cycle at 120 BPM')
-    expect(speedReadout(2, true, 120)).toBe('1 bar · 2 s a cycle at 120 BPM')
+  it('reads out the beats a cycle and its seconds at the tempo, never bars (beat-timing plan D14)', () => {
+    expect(speedReadout(4, false, 132)).toBe('4 beats a cycle · 1.82 s at 132 BPM')
+    expect(speedReadout(2, false, 128)).toBe('2 beats a cycle · 0.94 s at 128 BPM')
+    expect(speedReadout(6, false, 120)).toBe('6 beats a cycle · 3 s at 120 BPM')
+    expect(speedReadout(16, false, 120)).toBe('16 beats a cycle · 8 s at 120 BPM')
+    // ×5 runs as 19 ticks.
+    expect(speedReadout(cycleOf(5, false), false, 120)).toBe('0.79 beat a cycle · 0.4 s at 120 BPM')
+    // A wall-clock FX has no beat.
+    expect(speedReadout(2, true, 120)).toBe('2 s a cycle at 120 BPM')
     expect(cycleSeconds(4, true, 60)).toBe(8)
-    expect([0.125, 1, 2, 4, 8, 16].map(beatsLabel)).toEqual(['⅛ beat', '1 beat', '2 beats', '1 bar', '2 bars', '4 bars'])
+    expect([0.125, 1 / 16, 0.8, 1, 2, 4, 8, 16, 4 / 3].map(beatsLabel)).toEqual([
+      '⅛ beat',
+      '1/16 beat',
+      '0.8 beat',
+      '1 beat',
+      '2 beats',
+      '4 beats',
+      '8 beats',
+      '16 beats',
+      '1.33 beats',
+    ])
   })
 
-  it('labels a chip with its Speed and its Own tempo (D2)', () => {
-    expect(fxSpeedLabel(4, 'BEAT')).toBe('×1')
-    expect(fxSpeedLabel(8, 'BEAT', 96)).toBe('×½ · Own 96')
+  it('labels a chip in beats a cycle, with its Own tempo (D2, beat-timing plan D14)', () => {
+    expect(fxSpeedLabel(4, 'BEAT')).toBe('4 beats/cycle')
+    expect(fxSpeedLabel(8, 'BEAT', 96)).toBe('8 beats/cycle · Own 96')
     // A running FX on Own tempo reports the wall-clock loop it runs on; its cycle is still beats.
-    expect(fxSpeedLabel(2, 'WALL_CLOCK', 120)).toBe('×2 · Own 120')
-    expect(fxSpeedLabel(4, 'WALL_CLOCK')).toBe('×½')
+    expect(fxSpeedLabel(2, 'WALL_CLOCK', 120)).toBe('2 beats/cycle · Own 120')
+    expect(fxSpeedLabel(4, 'WALL_CLOCK')).toBe('4 s/cycle at 120 BPM')
     expect(fxSpeedLabel(4, null)).toBeNull()
-    expect(fxSpeedLabel(4, 'SOMETHING_NEW')).toBe('×1')
+    expect(fxSpeedLabel(4, 'SOMETHING_NEW')).toBe('4 beats/cycle')
   })
 })

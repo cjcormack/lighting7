@@ -17,8 +17,8 @@ export type GraphWindow = GraphWindowChoice
 export const GRAPH_WINDOWS: readonly { value: GraphWindow; label: string; request: FxPreviewWindowRequest }[] = [
   { value: '1c', label: '1 cycle', request: { cycles: 1 } },
   { value: '2c', label: '2 cycles', request: { cycles: 2 } },
-  { value: '2b', label: '2 bars', request: { beats: 8 } },
-  { value: '8b', label: '8 bars', request: { beats: 32 } },
+  { value: '2b', label: '8 beats', request: { beats: 8 } },
+  { value: '8b', label: '32 beats', request: { beats: 32 } },
 ]
 
 export const windowRequest = (value: GraphWindow): FxPreviewWindowRequest =>

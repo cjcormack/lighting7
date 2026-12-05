@@ -9,11 +9,11 @@ import { bpmLabel, followsNoMaster, isWallClock } from '@/lib/fxTiming'
 import type { ActiveFx } from '@/store/fixtureFx'
 
 /**
- * An effect's speed and master as the sheet's chips spell it — `×1 · M2`, the busk pad's
+ * An effect's speed and master as the sheet's chips spell it — `4 beats/cycle · M2`, the busk pad's
  * `FxPadDetail` vocabulary (fx-speed plan D2). A beat effect with no master runs on master 1; one on
- * its own tempo names its tempo, `×1 · Own 96`, and a wall-clock one on Natural names none. Asked for
- * `seconds`, a chip's hover: the cycle in seconds at the tempo it runs at, `1.82 s a cycle at 132 BPM`,
- * or a step's under `STEP` (beat-timing plan D8).
+ * its own tempo names its tempo, `4 beats/cycle · Own 96`, and a wall-clock one on Natural names
+ * none. Asked for `seconds`, a chip's hover: the cycle in seconds at the tempo it runs at, `1.82 s a
+ * cycle at 132 BPM`, or a step's under `STEP` (beat-timing plan D8).
  * Read from the live bank once, so a row and a tray chip do not each subscribe.
  */
 export function useFxDetail(): (effect: ActiveFx, what?: 'label' | 'seconds') => string {

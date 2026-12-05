@@ -15,8 +15,8 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 
 | Item | What it proves | Origin |
 |---|---|---|
-| [`FU-MANUAL-RESYNC`](#fu-manual-resync) | Resync on the downbeat puts a four-beat chase's first colour on beat 1, on SM1 and on a ½ follower, and with *Tempo only* a tap changes the rate while the chase keeps its place | [Beat timing](beat-timing-plan.md) S3, 2026-12-04 |
-| [`FU-MANUAL-TAP-BEAT`](#fu-manual-tap-beat) | tapping SM1 along to a track puts a two-colour Cut chase's changes on the taps from the first, and a single tap with the tempo already right moves the beat onto it | [Beat timing](beat-timing-plan.md) S2, 2026-12-04 |
+| [`FU-MANUAL-RESYNC`](#fu-manual-resync) | Resync on the downbeat puts a four-beat chase's first colour on beat 1, on SM1 and on a ½ follower, and with *Tempo only* a tap changes the rate while the chase keeps its place | [Beat timing](completed/beat-timing-plan.md) S3, 2026-12-04 |
+| [`FU-MANUAL-TAP-BEAT`](#fu-manual-tap-beat) | tapping SM1 along to a track puts a two-colour Cut chase's changes on the taps from the first, and a single tap with the tempo already right moves the beat onto it | [Beat timing](completed/beat-timing-plan.md) S2, 2026-12-04 |
 | [`FU-MANUAL-ACT-BREAK`](#fu-manual-act-break) | on the rig, the GO from Act 1's last cue into Act 2 leaves the house lights still, and a channel the two acts set differently crossfades over Act 2 Q1's fade | [Show run fixes](completed/show-run-fixes-plan.md) S2, 2026-12-03 |
 | [`FU-MANUAL-FX-LATEST`](#fu-manual-fx-latest) | on the rig, one head through the page's four presses — Blue, Rainbow, Red, Rainbow brought to front — shows Blue, Rainbow, Red, Rainbow, the card saying *held back* in between | [Hall notes](completed/hall-notes-plan.md) S5, 2026-11-30 |
 | [`FU-MANUAL-INCLUDE-LIVE`](#fu-manual-include-live) | including the live cue moves nothing on stage, its FX arrive as editable cards marked *from Q…*, and Clear gives them back to the cue without a restart | [Hall notes](completed/hall-notes-plan.md) S8, 2026-12-01 |

@@ -400,7 +400,7 @@ function FxRow({
   )
 }
 
-/** A row's speed: the cycle on its master (S15) — `1 bar · M2` — on its Own tempo, or on Natural. */
+/** A row's speed: the cycle on its master (S15) — `4 beats/cycle · M2` — on its Own tempo, or on Natural. */
 function SpeedLabel({ effect, entry }: { effect: CueAdHocFx; entry: FxLibraryEntry | undefined }) {
   const wallClock = entry?.timingSource === 'WALL_CLOCK'
   const natural = isOnNatural(effect, entry?.timingSource)

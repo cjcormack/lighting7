@@ -527,7 +527,7 @@ describe('FX cells', () => {
     fireEvent.click(cell(102, FX))
     expect(edit).not.toHaveBeenCalled()
     const list = document.querySelector('[data-timeline-run-list]')!
-    expect([...list.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['Q1×4starts', 'Q2◆ ×2edited in place'])
+    expect([...list.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['Q11 beat/cyclestarts', 'Q2◆ 2 beats/cycleedited in place'])
     expect(edit).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: 'Join run above' })).toHaveProperty('disabled', true)
     fireEvent.click(screen.getByRole('button', { name: 'Break run at Q2' }))
