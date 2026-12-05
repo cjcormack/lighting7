@@ -548,15 +548,19 @@ the page strip and the pads (not in Rig focus, not while editing): one card per 
 stacks first, then a show stack still on off the playhead, then the playhead. A card reads its stack
 through `useStackRun`, so it needs nothing the backend does not already send: a live dot and name,
 the live cue and its place (*Q2 Blue sweep · 2 / 4*), *→ next* (or *→ release*, *last cue*), a bar
-that is the live fade in green or else the auto-advance countdown in amber, and glyphs for loop /
-release at end / stay at end, a busk stack's adds / replaces, and *fading 2.1 s* or *next in 1.2 s*.
-Its **Back** is the stack's advance back and **Release** its stop over its release time; **GO**
-starts the stack if the list has it stopped and advances it otherwise, the branch the Show view's GO
-makes. The stack need not have a pad on any page. **The playhead's card has no transport** (P2): it is there so the
-strip answers "what is running?" whole, and its one button, *Show view*, goes where the show's GO
-is, at the stack and cue the Show view last had (`useShowViewPath`). Nothing runs, nothing is drawn.
-The same component is the *Running* overview panel (`ui-shell.md`), which `Layout` keeps shut on
-the busk view so the strip is drawn once.
+that is the live fade in green or else the auto-advance countdown in amber, with a 66 px slot on its
+right reading *2.1 s* (green) or *next 1.2 s* (amber) and blank otherwise (whole seconds from 10 s,
+*m:ss* from a minute, `remainLabel`), then one line of glyphs for loop / release at end / stay at
+end and a busk stack's adds / replaces, and the transport. **The card is 148 px tall in every
+state** (running-bank plan D5): six rows of one line, the glyph row clipped rather than wrapped, so
+a fade or a follow starting never resizes the strip. Its **Back** is the stack's advance back and
+**Release** its stop over its release time; **GO** starts the stack if the list has it stopped and
+advances it otherwise, the branch the Show view's GO makes. The stack need not have a pad on any
+page. **The playhead's card has no transport** (P2): it is there so the strip answers "what is
+running?" whole; *playhead* is on its glyph row, and its one button, *Show view*, sits in the
+transport row and goes where the show's GO is, at the stack and cue the Show view last had
+(`useShowViewPath`). Nothing runs, nothing is drawn. The same component is the *Running* overview
+panel (`ui-shell.md`), which `Layout` keeps shut on the busk view so the strip is drawn once.
 
 **A cue pad lit only by a stack names it**: *in Chase A · 2 / 4*, the running stack whose live cue
 it is (`stackHoldingCue`, a busk stack before a show stack) and that stack's place, on a line under
@@ -564,6 +568,12 @@ the face. Every cue pad keeps the line's room, so a chase moving on reflows no r
 button of the pad, not part of it: the pad's tap takes the cue loose, the line's scrolls the strip to
 the stack's card (`revealRunningCard`). A loose-held pad, a pad in edit mode, and a cue no running
 stack has live draw no line.
+
+**A stack pad keeps four lines in every state** (running-bank plan D6): the name, then the live cue,
+*→ next* and *next in 1.2 s* while running, *— stopped* and *GO starts Q1 …* while stopped, *no
+cues* when empty, any line with nothing to say drawn blank, and the drag ghost the same. Its shell's
+minimum (`STACK_SHELL`, `min-h-[88px]`) is that height, so a stack starting or its countdown
+starting reflows no row.
 
 **A press goes through the pad, and the bank decides the siblings.**
 `POST /busk/pads/{padId}/press` is the *only* press on this surface — the three kind-specific

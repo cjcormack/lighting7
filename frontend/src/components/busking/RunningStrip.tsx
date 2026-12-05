@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import type { CueStack } from '@/api/cueStacksApi'
 import { isBuskStack } from '@/lib/runningOrder'
 import { useAnimatedProgress, useFadeRemainMs } from '@/hooks/useAnimatedProgress'
-import { nextInLabel, stackRunPositionLabel, useStackRun, type StackRun } from '@/hooks/useStackRun'
+import { nextShortLabel, remainLabel, stackRunPositionLabel, useStackRun, type StackRun } from '@/hooks/useStackRun'
 import { ignoreReportedError } from '@/store/errorToastMiddleware'
 import { useShowViewPath } from '@/lib/showPosition'
 import {
@@ -134,7 +134,8 @@ export function revealRunningCard(root: ParentNode | null, stackId: number): boo
   return true
 }
 
-function RunningCard({
+/** One live stack's card: six one-line rows in a fixed 148 px, so no state resizes the strip. */
+export function RunningCard({
   stack,
   playhead,
   onGo,
@@ -157,32 +158,34 @@ function RunningCard({
     <div
       data-running-stack={stack.id}
       className={cn(
-        'flex w-[230px] shrink-0 flex-col gap-1.5 rounded-lg border bg-card px-3 py-2.5',
+        'flex h-[148px] w-[230px] shrink-0 flex-col gap-1 overflow-hidden rounded-lg border bg-card px-3 py-2',
         !playhead && 'border-green-500',
       )}
     >
-      <div className="flex items-center gap-2 text-sm font-semibold">
+      <div className="flex min-w-0 items-center gap-2 text-[13px] leading-[18px] font-semibold">
         <span
           aria-hidden
           className={cn('size-2 shrink-0 rounded-full', playhead ? 'bg-muted-foreground/50' : 'bg-green-500')}
         />
-        <span className="line-clamp-1">{stack.name}</span>
-        {playhead && <Glyph>playhead</Glyph>}
+        <span className="truncate">{stack.name}</span>
       </div>
-      <div className="line-clamp-1 font-mono text-xs">
+      <div className="truncate font-mono text-xs leading-4">
         {run.live != null ? stackPadCueLabel(run.live) : '—'}
         {position != null && <span className="text-muted-foreground"> · {position}</span>}
       </div>
-      <div className="line-clamp-1 font-mono text-[11px] text-muted-foreground">
+      <div className="truncate font-mono text-[11px] leading-4 text-muted-foreground">
         {run.next != null ? `→ ${stackPadCueLabel(run.next)}` : run.atEnd === 'RELEASE' ? '→ release' : 'last cue'}
       </div>
-      <RunBar fade={run.fade} auto={run.auto} />
-      <div className="flex flex-wrap gap-1.5">
-        <Glyph hot={run.loop}>{atEndGlyph}</Glyph>
-        {isBuskStack(stack) && <Glyph hot={run.overShow === 'REPLACES'}>{run.overShow === 'REPLACES' ? 'replaces' : 'adds'}</Glyph>}
+      <div data-run-row className="grid h-3.5 shrink-0 grid-cols-[1fr_66px] items-center gap-2">
+        <RunBar fade={run.fade} auto={run.auto} />
         <RunTime fade={run.fade} auto={run.auto} />
       </div>
-      <div className="flex gap-1">
+      <div data-run-settings className="flex gap-1.5 overflow-hidden">
+        {playhead && <Glyph>playhead</Glyph>}
+        <Glyph hot={run.loop}>{atEndGlyph}</Glyph>
+        {isBuskStack(stack) && <Glyph hot={run.overShow === 'REPLACES'}>{run.overShow === 'REPLACES' ? 'replaces' : 'adds'}</Glyph>}
+      </div>
+      <div className="mt-auto flex shrink-0 gap-1">
         {playhead ? (
           <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs" onClick={onShowView}>
             Show view
@@ -214,7 +217,7 @@ function Glyph({ hot = false, children }: { hot?: boolean; children: React.React
   return (
     <span
       className={cn(
-        'rounded border px-1.5 font-mono text-[10.5px] text-muted-foreground',
+        'shrink-0 rounded border px-1.5 font-mono text-[10.5px] leading-3 whitespace-nowrap text-muted-foreground',
         hot && 'border-amber-500 text-amber-500',
       )}
     >
@@ -244,11 +247,22 @@ function RunBar({ fade, auto }: Spans) {
   )
 }
 
-/** *fading 2.1 s* while the fade runs, else *next in 1.2 s* while a follow counts. */
+/**
+ * The bar's slot: *2.1 s* in green while the fade runs, else *next 1.2 s* in amber while a follow
+ * counts, else blank. Always drawn, so the bar keeps its width.
+ */
 function RunTime({ fade, auto }: Spans) {
   const fadeRemain = useFadeRemainMs(fade)
   const autoRemain = useFadeRemainMs(auto)
-  if (fadeRemain != null) return <Glyph>{`fading ${(fadeRemain / 1000).toFixed(1)} s`}</Glyph>
-  if (autoRemain != null) return <Glyph>{nextInLabel(autoRemain)}</Glyph>
-  return null
+  const [text, tone] =
+    fadeRemain != null
+      ? [remainLabel(fadeRemain), 'text-green-500']
+      : autoRemain != null
+        ? [nextShortLabel(autoRemain), 'text-amber-500']
+        : ['', '']
+  return (
+    <span data-run-time className={cn('truncate text-right font-mono text-[10px] tabular-nums', tone)}>
+      {text}
+    </span>
+  )
 }
