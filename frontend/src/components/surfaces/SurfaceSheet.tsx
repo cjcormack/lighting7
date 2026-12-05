@@ -27,7 +27,7 @@ import {
   type SurfaceSlot,
   type TakeoverPolicy,
 } from "@/store/surfaces"
-import { inputOf, partKey, partsOf } from "@/api/surfacesApi"
+import { bindingOfPart, inputOf, partKey, partsOf } from "@/api/surfacesApi"
 import { DESK_OFFLINE_LABEL } from "@/api/wsGesture"
 import { colourVar, type FixtureColour } from "@/lib/fixtureColours"
 import { BINDING_REFUSED, CLEAR_FAILED } from "./SurfaceInspector"
@@ -206,8 +206,6 @@ export function SurfaceSheet({ projectId, profile, frame, catalogue, viewedLayer
     }),
     [profile.typeKey],
   )
-  const bindingOf = (row: PartRow): SurfaceBinding | null =>
-    row.resolved.does == null ? null : { does: row.resolved.does, on: row.resolved.on ?? undefined, how: row.resolved.how ?? undefined }
 
   const write = useCallback(
     (row: PartRow, binding: SurfaceBinding | null, takeoverPolicy?: TakeoverPolicy | null) => {
@@ -219,7 +217,7 @@ export function SurfaceSheet({ projectId, profile, frame, catalogue, viewedLayer
 
   const setOn = useCallback(
     (row: PartRow, on: string) => {
-      const binding = bindingOf(row)
+      const binding = bindingOfPart(row.resolved)
       const subject = subjectOf(on)
       if (binding == null || subject == null) return
       write(row, { ...binding, on: subject }, row.resolved.takeoverPolicy)
@@ -514,7 +512,7 @@ function BindingCell({
           <BindingForm
             catalogue={catalogue}
             input={row.input}
-            binding={resolved.does == null ? null : { does: resolved.does, on: resolved.on ?? undefined, how: resolved.how ?? undefined }}
+            binding={bindingOfPart(resolved)}
             entryId={resolved.entry ?? null}
             takeoverPolicy={resolved.takeoverPolicy ?? null}
             subjects={choices.subjects}

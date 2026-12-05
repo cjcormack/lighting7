@@ -335,6 +335,24 @@ class McpProgrammerToolsTest : RouteIntegrationTest() {
     }
 
     @Test
+    fun `a palette is named by its pal uuid as describe_rig lists it beside its id`() {
+        patchRig()
+        val paletteId = ok(
+            "create_palette",
+            """{"name":"Special","rows":[{"targetKey":"foh-3","attribute":"dimmer","value":"pct:100"}]}""",
+        )["paletteId"]!!.jsonPrimitive.int
+        val uuid = transaction(state.database) { uk.me.cormack.lighting7.models.DaoPalette[paletteId].uuid }
+        val rig = uk.me.cormack.lighting7.ai.RigBriefing(state).describeRig()
+        assertTrue("id=$paletteId, `pal:$uuid`" in rig, rig)
+        ok("apply_palette", """{"paletteId":"pal:$uuid"}""")
+        assertEquals(listOf(0, 0, 255), listOf(level(1), level(2), level(3)))
+        val missing = call("apply_palette", """{"paletteId":"pal:${java.util.UUID.randomUUID()}"}""")
+        assertFalse(missing.success)
+        assertTrue("pal:" in missing.result, missing.result)
+        assertFalse(call("apply_palette", """{"paletteId":"warm"}""").success)
+    }
+
+    @Test
     fun `apply_palette refuses the retired mode rather than guessing`() {
         patchRig()
         ok("create_palette", """{"name":"Half","rows":[{"attribute":"dimmer","value":"pct:50"}]}""")

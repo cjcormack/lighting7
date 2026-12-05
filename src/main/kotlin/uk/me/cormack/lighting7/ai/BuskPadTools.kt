@@ -8,12 +8,14 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import uk.me.cormack.lighting7.models.BuskPadKind
 import uk.me.cormack.lighting7.models.DaoBuskBank
@@ -21,7 +23,6 @@ import uk.me.cormack.lighting7.models.DaoBuskPad
 import uk.me.cormack.lighting7.models.DaoBuskPads
 import uk.me.cormack.lighting7.models.DaoProject
 import uk.me.cormack.lighting7.models.LayerSourceKind
-import uk.me.cormack.lighting7.models.buskPadKind
 import uk.me.cormack.lighting7.routes.AddPadOutcome
 import uk.me.cormack.lighting7.routes.BuskPageDto
 import uk.me.cormack.lighting7.routes.BuskPadDto
@@ -38,12 +39,13 @@ import uk.me.cormack.lighting7.state.State
 
 /**
  * The busk pads over MCP (moving-head-fx plan D17): `get_busk_pads` reads the current project's
- * pages to the pad, and `set_busk_pads` adds, repoints and removes pads in one batch. Pages, columns
- * and banks are the operator's layout, made on the desk; the tools only fill them.
+ * pages to the pad, and `set_busk_pads` adds, moves, repoints and removes pads in one batch
+ * (busk-surface-mcp plan D3). The pages, columns and banks themselves are `set_busk_layout`'s.
  *
- * An add is the REST route's append ([appendBuskPad]). The whole batch is checked before any row is
- * written and written in one transaction, so it is one History entry, and it fires
- * `buskLayoutChanged` for the pages it touched as the routes do.
+ * An add is the REST route's append ([appendBuskPad]), then placed. The batch is checked before any
+ * row is written and runs in one transaction, rolled back on any problem found while placing or on a
+ * dry run, so it is one History entry or none; it fires `buskLayoutChanged` for the pages it touched
+ * as the routes do.
  */
 internal class BuskPadTools(private val state: State) {
 
@@ -60,7 +62,7 @@ internal class BuskPadTools(private val state: State) {
     }
 
     /** What each pad holds now (hall-notes D6): its pad hold, its cue's loose hold or its stack running. */
-    private fun heldNow(): (BuskPadDto) -> Boolean {
+    fun heldNow(): (BuskPadDto) -> Boolean {
         val show = state.show
         val held = show.padHolds.layers().mapTo(HashSet()) { it.source.kind to it.source.id }
         val manager = show.cueStackManager
@@ -78,6 +80,8 @@ internal class BuskPadTools(private val state: State) {
     fun setBuskPads(input: JsonObject): ToolExecutionResult {
         val changes = input["changes"] as? JsonArray ?: return refused("changes must be an array of {action, …}")
         if (changes.isEmpty()) return refused("changes names nothing to do")
+        val dryRun = (input["dryRun"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
+        if (input["dryRun"] != null && input["dryRun"] !is JsonNull && dryRun == null) return refused("dryRun must be a boolean")
         val project = state.projectManager.currentProject
         val outcome = transaction(state.database) {
             val records = BuskRecordCache(state)
@@ -90,11 +94,16 @@ internal class BuskPadTools(private val state: State) {
             check(planned.size == changes.size) { "a change was dropped without a problem" }
 
             val pageIds = LinkedHashSet<Int>()
-            val emptied = HashSet<Int>()
             for (change in planned) {
                 when (change) {
                     is Change.Add -> when (val added = appendBuskPad(state, project, change.bank, change.kind, change.recordId, buildPage = false, records = records)) {
-                        is AddPadOutcome.Added -> pageIds += added.pageId
+                        is AddPadOutcome.Added -> {
+                            pageIds += added.pageId
+                            if (change.position != null) {
+                                val pads = padsOf(change.bank.id.value)
+                                placeAt(pads.dropLast(1), pads.last(), change.position, change.at, problems)
+                            }
+                        }
                         // Checked above with the same resolve; anything else here is a race, and rolls back.
                         else -> error("${change.at}: the pad could not be added ($added)")
                     }
@@ -105,31 +114,47 @@ internal class BuskPadTools(private val state: State) {
                         change.pad.cueStack = change.record.cueStack
                         pageIds += change.pad.bank.column.page.id.value
                     }
+                    is Change.Move -> {
+                        val from = change.pad.bank
+                        val to = change.bank ?: from
+                        pageIds += from.column.page.id.value
+                        pageIds += to.column.page.id.value
+                        change.pad.bank = to
+                        val others = padsOf(to.id.value).filter { it.id != change.pad.id }
+                        placeAt(others, change.pad, change.position, change.at, problems)
+                        if (from.id != to.id) renumber(padsOf(from.id.value).filter { it.id != change.pad.id })
+                    }
                     is Change.Remove -> {
                         val bank = change.pad.bank
                         pageIds += bank.column.page.id.value
-                        emptied += bank.id.value
+                        val removed = change.pad.id
                         change.pad.delete()
+                        renumber(padsOf(bank.id.value).filter { it.id != removed })
                     }
                 }
             }
-            // The bank's pads close the gap, dense from zero as every position here is.
-            for (bankId in emptied) {
-                DaoBuskPad.find { DaoBuskPads.bank eq bankId }
-                    .sortedWith(compareBy({ it.sortOrder }, { it.uuid }))
-                    .forEachIndexed { index, pad -> pad.sortOrder = index }
+            if (problems.isNotEmpty()) {
+                TransactionManager.current().rollback()
+                return@transaction Outcome.Refused(problems)
             }
-            val pages = pagesOf(project).filter { it.id.value in pageIds }
-            Outcome.Written(pageIds.toList(), BuskRecordCache(state).pageDtos(pages))
+            val pages = BuskRecordCache(state).pageDtos(pagesOf(project).filter { it.id.value in pageIds })
+            val held = heldNow()
+            val json = pagesJson(pages, held)
+            if (dryRun == true) TransactionManager.current().rollback()
+            Outcome.Written(pageIds.toList(), json)
         }
         return when (outcome) {
             is Outcome.Refused -> refused(outcome.problems.joinToString("; "))
             is Outcome.Written -> {
-                state.show.fixtures.buskLayoutChanged(outcome.pageIds)
+                if (dryRun != true) state.show.fixtures.buskLayoutChanged(outcome.pageIds)
                 ToolExecutionResult(
                     success = true,
-                    description = "${changes.size} busk pad change(s) on ${outcome.pages.size} page(s)",
-                    result = buildJsonObject { put("pages", pagesJson(outcome.pages, heldNow())) }.toString(),
+                    description = (if (dryRun == true) "Would make " else "") +
+                        "${changes.size} busk pad change(s) on ${outcome.pageIds.size} page(s)",
+                    result = buildJsonObject {
+                        if (dryRun == true) put("dryRun", true)
+                        put("pages", outcome.pages)
+                    }.toString(),
                 )
             }
         }
@@ -138,11 +163,13 @@ internal class BuskPadTools(private val state: State) {
     private sealed interface Change {
         val at: String
 
-        data class Add(override val at: String, val bank: DaoBuskBank, val kind: BuskPadKind, val recordId: Int) : Change
+        data class Add(override val at: String, val bank: DaoBuskBank, val kind: BuskPadKind, val recordId: Int, val position: Int?) : Change
 
         sealed interface OnPad : Change { val pad: DaoBuskPad }
 
         data class Replace(override val at: String, override val pad: DaoBuskPad, val record: PadRecord.Found) : OnPad
+
+        data class Move(override val at: String, override val pad: DaoBuskPad, val bank: DaoBuskBank?, val position: Int?) : OnPad
 
         data class Remove(override val at: String, override val pad: DaoBuskPad) : OnPad
     }
@@ -150,7 +177,7 @@ internal class BuskPadTools(private val state: State) {
     private sealed interface Outcome {
         data class Refused(val problems: List<String>) : Outcome
 
-        data class Written(val pageIds: List<Int>, val pages: List<BuskPageDto>) : Outcome
+        data class Written(val pageIds: List<Int>, val pages: JsonArray) : Outcome
     }
 
     /** One change checked, or null with [problems] grown. Writes nothing. */
@@ -166,13 +193,8 @@ internal class BuskPadTools(private val state: State) {
             return (element as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull
                 ?: run { problems += "$at.$field must be an integer id"; null }
         }
-        val ids = RECORD_FIELDS.associateWith { id(it) }
-        val named = ids.filterValues { it != null }
-        fun record(): Pair<BuskPadKind, Int>? {
-            val kind = buskPadKind(ids["paletteId"], ids["lookId"], ids["cueId"], ids["cueStackId"])
-                ?: run { problems += "$at: $PAD_NAMES_ONE"; return null }
-            return kind to named.values.single()!!
-        }
+        val named = RECORD_FIELDS.filter(::given)
+        fun record(): Pair<BuskPadKind, Int>? = padRecordOf(project, obj, at, problems)
         fun refusal(outcome: AddPadOutcome): String = when (outcome) {
             is AddPadOutcome.Ref -> "$at names a ${outcome.what} (${outcome.id}) that is not in this project"
             is AddPadOutcome.InRunningOrder -> "$at: ${inRunningOrderMessage(listOf(outcome.name))}"
@@ -183,19 +205,28 @@ internal class BuskPadTools(private val state: State) {
             return DaoBuskPad.findById(padId)?.takeIf { it.bank.column.page.project.id == project.id }
                 ?: run { problems += "$at: no busk pad $padId in this project (get_busk_pads lists them)"; null }
         }
+        fun bank(required: Boolean): DaoBuskBank? {
+            val bankId = id("bankId")
+            if (bankId == null && required && !given("bankId")) problems += "$at.bankId is required: the bank to add to (get_busk_pads lists them)"
+            return bankId?.let { bankIn(project, it) ?: run { problems += "$at: no busk bank $it in this project (get_busk_pads lists them)"; null } }
+        }
+        fun position(): Int? {
+            val position = id("position") ?: return null
+            if (position < 0) problems += "$at.position must be 0 or more"
+            return position
+        }
         return when (action) {
             "ADD" -> {
                 if (given("padId")) problems += "$at: an ADD makes a new pad, so it names a bankId, not a padId"
-                val bankId = id("bankId")
-                if (bankId == null && !given("bankId")) problems += "$at.bankId is required: the bank to add to (get_busk_pads lists them)"
-                val bank = bankId?.let { bankIn(project, it) ?: run { problems += "$at: no busk bank $it in this project (get_busk_pads lists them)"; null } }
+                val bank = bank(required = true)
+                val position = position()
                 val (kind, recordId) = record() ?: return null
                 val found = resolvePadRecord(project, kind, recordId, records)
                 if (found is PadRecord.Refused) problems += refusal(found.outcome)
-                if (bank == null || found !is PadRecord.Found) null else Change.Add(at, bank, kind, recordId)
+                if (bank == null || found !is PadRecord.Found) null else Change.Add(at, bank, kind, recordId, position)
             }
             "REPLACE" -> {
-                if (given("bankId")) problems += "$at: a REPLACE keeps the pad where it is, so it names no bankId"
+                if (given("bankId") || given("position")) problems += "$at: a REPLACE keeps the pad where it is, so it names no bankId or position"
                 val pad = pad()
                 val (kind, recordId) = record() ?: return null
                 // A pad re-sent naming the stack it already names passes, as the layout write lets it (D9).
@@ -210,15 +241,39 @@ internal class BuskPadTools(private val state: State) {
                     }
                 }
             }
+            "MOVE" -> {
+                if (named.isNotEmpty()) problems += "$at: a MOVE keeps what the pad presses, so it names only padId, bankId and position"
+                if (!given("bankId") && !given("position")) problems += "$at: a MOVE names a bankId, a position or both"
+                val pad = pad()
+                val bank = bank(required = false)
+                val position = position()
+                pad?.let { Change.Move(at, it, bank, position) }
+            }
             "REMOVE" -> {
-                if (named.isNotEmpty() || given("bankId")) problems += "$at: a REMOVE names only the padId"
+                if (named.isNotEmpty() || given("bankId") || given("position")) problems += "$at: a REMOVE names only the padId"
                 pad()?.let { Change.Remove(at, it) }
             }
-            else -> { problems += "$at.action must be ADD, REPLACE or REMOVE"; null }
+            else -> { problems += "$at.action must be ADD, MOVE, REPLACE or REMOVE"; null }
         }
     }
 
-    private fun pagesJson(pages: List<BuskPageDto>, held: (BuskPadDto) -> Boolean): JsonArray = buildJsonArray {
+    /** [bankId]'s pads in order, read fresh. Must be called inside a transaction. */
+    private fun padsOf(bankId: Int): List<DaoBuskPad> =
+        DaoBuskPad.find { DaoBuskPads.bank eq bankId }.sortedWith(compareBy({ it.sortOrder }, { it.uuid }))
+
+    /** [pad] put at [position] among [others] (the end when null), the bank renumbered dense from zero. */
+    private fun placeAt(others: List<DaoBuskPad>, pad: DaoBuskPad, position: Int?, at: String, problems: MutableList<String>) {
+        val index = position ?: others.size
+        if (index > others.size) {
+            problems += "$at.position $index is past the end of the bank, which then holds ${others.size} other pad(s)"
+            return
+        }
+        renumber(others.toMutableList().apply { add(index, pad) })
+    }
+
+    private fun renumber(pads: List<DaoBuskPad>) = pads.forEachIndexed { index, pad -> pad.sortOrder = index }
+
+    fun pagesJson(pages: List<BuskPageDto>, held: (BuskPadDto) -> Boolean): JsonArray = buildJsonArray {
         pages.forEach { page ->
             addJsonObject {
                 put("pageId", page.id)
@@ -256,7 +311,7 @@ internal class BuskPadTools(private val state: State) {
         put("padId", pad.id)
         put("kind", pad.kind)
         put("held", held)
-        pad.palette?.let { put("paletteId", it.id); put("name", it.name) }
+        pad.palette?.let { put("paletteId", it.id); put("paletteRef", "pal:${it.uuid}"); put("name", it.name) }
         pad.look?.let { put("lookId", it.id); put("name", it.name) }
         pad.cue?.let { cue ->
             put("cueId", cue.id)
@@ -277,9 +332,46 @@ internal class BuskPadTools(private val state: State) {
     )
 
     private companion object {
-        val RECORD_FIELDS = listOf("paletteId", "lookId", "cueId", "cueStackId")
-        val CHANGE_KEYS = setOf("action", "bankId", "padId") + RECORD_FIELDS
+        val CHANGE_KEYS = setOf("action", "bankId", "padId", "position") + RECORD_FIELDS
     }
+}
+
+/** The record fields a pad names exactly one of. */
+internal val RECORD_FIELDS = listOf("paletteId", "lookId", "cueId", "cueStackId")
+
+/**
+ * The record a change or a layout pad names in [obj] — exactly one of [RECORD_FIELDS], a palette by its
+ * id or `pal:{uuid}` (busk-surface-mcp plan D1) — as its kind and row id, or null with [problems]
+ * grown. A palette uuid is resolved here, in [project]; an id's existence is the caller's resolve.
+ * Must be called inside a transaction.
+ */
+internal fun padRecordOf(project: DaoProject, obj: JsonObject, at: String, problems: MutableList<String>): Pair<BuskPadKind, Int>? {
+    fun given(field: String): Boolean = obj[field].let { it != null && it !is JsonNull }
+    val named = RECORD_FIELDS.filter(::given)
+    if (named.size != 1) {
+        problems += "$at: $PAD_NAMES_ONE"
+        return null
+    }
+    val field = named.single()
+    val element = obj.getValue(field)
+    val id = if (field == "paletteId") {
+        val ref = PaletteRef.parse(element, "$at.paletteId").getOrElse { problems += it.message!!; return null }!!
+        when (ref) {
+            is PaletteRef.ById -> ref.id
+            is PaletteRef.ByUuid -> ref.find(project)?.id?.value
+                ?: run { problems += "$at names a palette (${ref.spelt}) that is not in this project"; return null }
+        }
+    } else {
+        (element as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull
+            ?: run { problems += "$at.$field must be an integer id"; return null }
+    }
+    val kind = when (field) {
+        "paletteId" -> BuskPadKind.PALETTE
+        "lookId" -> BuskPadKind.LOOK
+        "cueId" -> BuskPadKind.CUE
+        else -> BuskPadKind.CUE_STACK
+    }
+    return kind to id
 }
 
 internal val getBuskPadsTool = ToolDef(
@@ -288,7 +380,7 @@ internal val getBuskPadsTool = ToolDef(
         "each pad with what it presses — a palette, a Look, a cue (with the stacks and numbers it sits at) or a busk stack — " +
         "by id and name, and whether it is held now: a palette or Look pad's hold, a cue pad's cue, a stack pad's stack running. " +
         "A held palette or Look pad is playback above the cue stacks and below the programmer, so clear_programmer leaves it " +
-        "and record_cue does not read it. The bank and pad ids are what set_busk_pads names.",
+        "and record_cue does not read it. The page, column, bank and pad ids are what set_busk_layout and set_busk_pads name.",
     inputSchema = buildJsonObject {
         put("type", "object")
         put("properties", buildJsonObject {})
@@ -297,11 +389,14 @@ internal val getBuskPadsTool = ToolDef(
 
 internal val setBuskPadsTool = ToolDef(
     name = "set_busk_pads",
-    description = "Change the current project's busk pads in one batch: ADD a pad to the end of a bank, REPLACE what a pad " +
-        "presses, or REMOVE a pad (the bank's later pads close up). A pad presses exactly one of a palette, a Look, a cue " +
-        "or a busk stack (one out of the running order). Pages, columns and banks are laid out on the desk; get_busk_pads " +
-        "lists their ids, and an undo gives the pads it puts back new ones, so read them again after one. Every change is " +
-        "checked before anything is written, every problem is answered at once, and one bad change writes nothing. Answers the pages it touched, with the new pads' ids.",
+    description = "Change the current project's busk pads in one batch: ADD a pad to a bank (at position, else at its end), " +
+        "MOVE a pad to a position in its bank or into another bank on any page (it keeps its id and what it presses), " +
+        "REPLACE what a pad presses, or REMOVE a pad (the bank's later pads close up). Positions count from 0 among the " +
+        "bank's pads after the change. A pad presses exactly one of a palette (paletteId: its id or 'pal:{uuid}'), a Look, " +
+        "a cue or a busk stack (one out of the running order). Changes apply in order. Pages, columns and banks are " +
+        "set_busk_layout's; get_busk_pads lists their ids, and an undo gives the pads it puts back new ones, so read them " +
+        "again after one. Every change is checked, every problem is answered at once, and one bad change writes nothing; " +
+        "dryRun answers the pages as they would be and keeps nothing. Answers the pages it touched, with the new pads' ids.",
     inputSchema = buildJsonObject {
         put("type", "object")
         put("properties", buildJsonObject {
@@ -312,11 +407,12 @@ internal val setBuskPadsTool = ToolDef(
                     put("properties", buildJsonObject {
                         put("action", buildJsonObject {
                             put("type", "string")
-                            put("enum", buildJsonArray { add("ADD"); add("REPLACE"); add("REMOVE") })
+                            put("enum", buildJsonArray { add("ADD"); add("MOVE"); add("REPLACE"); add("REMOVE") })
                         })
-                        put("bankId", buildJsonObject { put("type", "integer"); put("description", "ADD only: the bank the pad joins, at its end.") })
-                        put("padId", buildJsonObject { put("type", "integer"); put("description", "REPLACE and REMOVE: the pad.") })
-                        put("paletteId", buildJsonObject { put("type", "integer"); put("description", "ADD and REPLACE: give exactly one of paletteId, lookId, cueId, cueStackId.") })
+                        put("bankId", buildJsonObject { put("type", "integer"); put("description", "ADD: the bank the pad joins. MOVE: the bank it moves to; omit to stay in its own.") })
+                        put("padId", buildJsonObject { put("type", "integer"); put("description", "MOVE, REPLACE and REMOVE: the pad.") })
+                        put("position", buildJsonObject { put("type", "integer"); put("description", "ADD and MOVE: where in the bank, from 0. Omit for the end.") })
+                        put("paletteId", paletteRefSchema("ADD and REPLACE: give exactly one of paletteId, lookId, cueId, cueStackId. A palette's id or 'pal:{uuid}'."))
                         put("lookId", buildJsonObject { put("type", "integer") })
                         put("cueId", buildJsonObject { put("type", "integer") })
                         put("cueStackId", buildJsonObject { put("type", "integer"); put("description", "A busk stack: one in the running order is refused.") })
@@ -324,6 +420,7 @@ internal val setBuskPadsTool = ToolDef(
                     put("required", buildJsonArray { add("action") })
                 })
             })
+            put("dryRun", buildJsonObject { put("type", "boolean"); put("description", "Answer what the pages would be and keep nothing. Default false.") })
         })
         put("required", buildJsonArray { add("changes") })
     },

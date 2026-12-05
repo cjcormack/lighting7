@@ -53,6 +53,9 @@ export type UndoKind = "UNDO" | "REDO" | "PROGRAMMER"
 export type SelectionMove =
   | "CLEAR" | "NEXT" | "PREV" | "ALL" | "ODD" | "EVEN" | "FIRST_HALF" | "SECOND_HALF" | "INVERT" | "MASTERS"
 
+/** Which of the surface's fade times a `fadeTime` encoder sets. */
+export type FadeKind = "IN" | "OUT"
+
 /** A function and its own parameters; `type` is its id. */
 export type SurfaceDoes =
   | { type: "level"; attribute: string; axis?: ColourAxis | null }
@@ -76,6 +79,18 @@ export type SurfaceDoes =
   | { type: "place" }
   | { type: "drop" }
   | { type: "go" }
+  | { type: "showGo" }
+  | { type: "showBack" }
+  | { type: "showStop" }
+  | { type: "showSelect" }
+  | { type: "levelTo"; attribute: string; percent: number }
+  | { type: "playbackLevel"; attribute: string; percent?: number | null }
+  | { type: "fine" }
+  | { type: "highlight" }
+  | { type: "tempoNudge"; bpmPerStep?: number }
+  | { type: "fxSize" }
+  | { type: "fadeTime"; which: FadeKind }
+  | { type: "cueScroll" }
   | { type: "back" }
   | { type: "pause" }
   | { type: "stop" }
@@ -104,6 +119,8 @@ export interface SurfaceBinding {
   on?: SurfaceSubject
   /** Absent is the function's own default. */
   how?: How | null
+  /** A button press acts only once held; absent is false. */
+  holdToFire?: boolean
 }
 
 
@@ -384,6 +401,8 @@ export interface ResolvedPart {
   does?: SurfaceDoes | null
   on?: SurfaceSubject | null
   how?: How | null
+  /** The press acts only once held. */
+  holdToFire?: boolean
   /** The catalogue entry `does` is; absent for an unreadable row. */
   entry?: string | null
   takeoverPolicy?: TakeoverPolicy | null
@@ -395,6 +414,12 @@ export interface ResolvedPart {
   shows?: string | null
   health?: BindingHealth
   healthText?: string | null
+}
+
+/** The binding [part] holds, as a write takes it back; null for an empty part. */
+export function bindingOfPart(part: ResolvedPart): SurfaceBinding | null {
+  if (part.does == null) return null
+  return { does: part.does, on: part.on ?? undefined, how: part.how ?? undefined, ...(part.holdToFire ? { holdToFire: true } : {}) }
 }
 
 /** A part's key in a map frame: `"btn-36:MAIN"`. */

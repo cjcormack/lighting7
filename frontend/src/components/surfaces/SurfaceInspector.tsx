@@ -20,7 +20,7 @@ import {
   type SurfaceSlot,
   type TakeoverPolicy,
 } from "@/store/surfaces"
-import { inputOf, partKey, partsOf } from "@/api/surfacesApi"
+import { bindingOfPart, inputOf, partKey, partsOf } from "@/api/surfacesApi"
 import { DESK_OFFLINE_LABEL } from "@/api/wsGesture"
 import { BindingForm, WritesToPill } from "./BindingForm"
 import { toastRefusal } from "./refusalToast"
@@ -208,8 +208,9 @@ export function SurfaceInspector({
                   size="sm"
                   disabled={!connected || resolved.does == null}
                   onClick={() => {
-                    if (resolved.does == null) return
-                    write(slotOf(part, viewedLayer), { does: resolved.does, on: resolved.on ?? undefined, how: resolved.how ?? undefined }, resolved.takeoverPolicy)
+                    const binding = bindingOfPart(resolved)
+                    if (binding == null) return
+                    write(slotOf(part, viewedLayer), binding, resolved.takeoverPolicy)
                   }}
                 >
                   Make this control its own
@@ -221,7 +222,7 @@ export function SurfaceInspector({
                 name={word}
                 catalogue={catalogue}
                 input={input}
-                binding={resolved.does == null ? null : { does: resolved.does, on: resolved.on ?? undefined, how: resolved.how ?? undefined }}
+                binding={bindingOfPart(resolved)}
                 entryId={resolved.entry ?? null}
                 takeoverPolicy={resolved.takeoverPolicy ?? null}
                 subjects={choices.subjects}
@@ -229,10 +230,10 @@ export function SurfaceInspector({
                 layers={profile.banks}
                 layer={resolved.from === "DIRECT" ? (resolved.bank ?? null) : null}
                 onLayerChange={(layer) => {
-                  if (resolved.does == null) return
+                  const binding = bindingOfPart(resolved)
+                  if (binding == null) return
                   const from = resolved.bank ?? null
                   if (from === layer) return
-                  const binding = { does: resolved.does, on: resolved.on ?? undefined, how: resolved.how ?? undefined }
                   write(slotOf(part, layer), binding, resolved.takeoverPolicy).then((ok) => {
                     if (ok) clear(slotOf(part, from))
                   })

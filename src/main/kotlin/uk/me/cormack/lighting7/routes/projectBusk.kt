@@ -708,13 +708,13 @@ internal fun pagesOf(project: DaoProject): List<DaoBuskPage> =
     DaoBuskPage.find { DaoBuskPages.project eq project.id }
         .sortedWith(compareBy({ it.sortOrder }, { it.name }))
 
-private fun pageIn(project: DaoProject, pageId: Int): DaoBuskPage? =
+internal fun pageIn(project: DaoProject, pageId: Int): DaoBuskPage? =
     DaoBuskPage.findById(pageId)?.takeIf { it.project.id == project.id }
 
 internal fun bankIn(project: DaoProject, bankId: Int): DaoBuskBank? =
     DaoBuskBank.findById(bankId)?.takeIf { it.column.page.project.id == project.id }
 
-private fun nameTaken(project: DaoProject, name: String, excluding: Int?): Boolean =
+internal fun nameTaken(project: DaoProject, name: String, excluding: Int?): Boolean =
     DaoBuskPage.find { (DaoBuskPages.project eq project.id) and (DaoBuskPages.name eq name) }
         .any { it.id.value != excluding }
 

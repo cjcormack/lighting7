@@ -116,6 +116,28 @@ describe('SurfaceInspector', () => {
     expect((clears[0] as { slot: { layer: string | null } }).slot.layer).toBeNull()
   })
 
+  it('keeps hold to fire when it moves a binding between layers', async () => {
+    const held = structuredClone(MAP_FRAME)
+    held.layers['layer-a']['btn-3:MAIN'] = { ...held.layers['layer-a']['btn-3:MAIN'], holdToFire: true }
+    render(
+      <SurfaceInspector
+        projectId={1}
+        profile={FIXTURE_PROFILE}
+        controlId="btn-3"
+        viewedLayer="layer-a"
+        frame={held}
+        catalogue={CATALOGUE}
+        state={undefined}
+        pickup={undefined}
+        connected
+        identify={identify}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'B only' }))
+    await vi.waitFor(() => expect(clears).toHaveLength(1))
+    expect((writes[0] as { binding: { holdToFire?: boolean } }).binding.holdToFire).toBe(true)
+  })
+
   it('says Remove takes the row off both layers when that is where it is, and toasts a clear the desk refused', async () => {
     renderInspector('btn-3')
     failClear = { data: {} }

@@ -767,6 +767,42 @@ class ControlSurfaceBindingService(
         refuseUnknown(binding)
         refuseWrongKind(deviceTypeKey, controlId, part, binding)
         refuseBySpec(binding)
+        refuseHoldToFire(binding)
+    }
+
+    /**
+     * Hold to fire (busk-surface-mcp plan D12) delays a press, so it needs a button, and a How that
+     * acts on the press alone: While held and Toggle-hold-replaces already give the hold a meaning.
+     */
+    private fun refuseHoldToFire(binding: Binding) {
+        if (!binding.holdToFire) return
+        if (ControlKind.BUTTON !in binding.does.spec.inputs) {
+            throw BindingRefused("${binding.functionId} is continuous, and only a button press can be held to fire", CODE_BINDING_WRONG_HOW)
+        }
+        val how = binding.effectiveHow
+        if (how == How.WHILE_HELD || how == How.TOGGLE_HOLD_REPLACES) {
+            throw BindingRefused("hold to fire cannot be ${how.name.lowercase()}, which gives the hold its own meaning", CODE_BINDING_WRONG_HOW)
+        }
+    }
+
+    /**
+     * Why each of [creates] would be refused by [replace], in order, null for one it would take: every
+     * refusal of one row, for a caller that answers them all before writing anything. A slot clash is
+     * the caller's to judge, since it knows which rows the same call deletes.
+     */
+    fun refusals(projectId: Int, creates: List<NewBinding>): List<BindingRefused?> {
+        ensureLoaded(projectId)
+        val healthContext = resolveHealthContext(projectId)
+        return creates.map { create ->
+            try {
+                refuse(create.deviceTypeKey, create.controlId, create.part, create.binding)
+                refuseAxisOnNonColour(healthContext, create.binding)
+                refuseTriggerAttribute(healthContext, create.binding)
+                null
+            } catch (e: BindingRefused) {
+                e
+            }
+        }
     }
 
     /**
@@ -823,6 +859,9 @@ class ControlSurfaceBindingService(
             ?: return  // Unknown control: the routes' own shape check answers that, with a better message.
         val input = descriptor.inputFor(part)
         val wanted = binding.does.spec.inputs
+        if (binding.does == Does.Fine && !(descriptor is EncoderDescriptor && part == ControlPart.PUSH)) {
+            throw BindingRefused("fine is an encoder's push: '$controlId' ${part.name.lowercase()} on $deviceTypeKey is not one", CODE_BINDING_WRONG_CONTROL_KIND)
+        }
         if (input != null && input in wanted) return
         throw BindingRefused(
             when {

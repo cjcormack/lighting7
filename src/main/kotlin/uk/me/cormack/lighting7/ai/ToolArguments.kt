@@ -34,6 +34,7 @@ internal val CHECKS_OWN_ARGUMENTS = setOf(
     "set_stage", "set_scene", "upload_scene_image", "render_view", "move_scenery",
     "unpatch_fixtures", "rename_fixtures", "edit_groups", "override_venue_fixtures",
     "extract_venue", "attach_to_venue", "publish_venue", "delete_cue_stacks", "delete_cues", "copy_cues", "copy_to_project",
+    "set_busk_layout", "set_surface_mapping",
 )
 
 /** An argument at [path] that its schema does not declare, beside the keys it does. */

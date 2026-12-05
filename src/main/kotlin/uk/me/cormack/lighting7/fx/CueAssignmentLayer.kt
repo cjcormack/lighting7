@@ -257,11 +257,12 @@ class CueAssignmentLayer internal constructor(
     /**
      * [rows] in [cueId]'s replace group, and for a pad hold ([PadHolds.isPadCueId]) composing LTP
      * whatever their property's rule: a pad is latest-press-on-top over the pads below it and the
-     * stacks (hall-notes D6), intensity included. Under the publish lock.
+     * stacks (hall-notes D6), intensity included. A playback level, in the same band, keeps each key's
+     * rule ([PlaybackLevels]). Under the publish lock.
      */
     private fun grouped(cueId: Int, rows: List<CueAssignmentResolver.Assignment>): List<CueAssignmentResolver.Assignment> {
         val group = cueReplaceGroups[cueId]
-        val rule = if (PadHolds.isPadCueId(cueId)) CompositionRule.LTP else null
+        val rule = if (PadHolds.isPadCueId(cueId) && !PlaybackLevels.isPlaybackLevelCueId(cueId)) CompositionRule.LTP else null
         return if (rows.all { it.replaceGroup == group && (rule == null || it.compositionOverride == rule) }) {
             rows
         } else {

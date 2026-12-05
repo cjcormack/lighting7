@@ -77,6 +77,17 @@ class SurfaceProgrammerFunctionsTest : RouteIntegrationTest() {
     }
 
     @Test
+    fun `Level to writes the exact share of each head's range, not a 7-bit step`() {
+        seedHexes()
+        assertEquals(ActionOutcome.DONE, press(Binding(Does.LevelTo("dimmer", 50), Subject.Group("front"))))
+        val half = uk.me.cormack.lighting7.fx.CueAssignmentResolver.AttributeValue.Slider(128u)
+        assertEquals(half, dimmer("hex-1")?.resolved)
+        assertEquals(half, dimmer("hex-2")?.resolved)
+        press(Binding(Does.LevelTo("dimmer", 1), Subject.Fixture("hex-1")))
+        assertEquals(uk.me.cormack.lighting7.fx.CueAssignmentResolver.AttributeValue.Slider(3u), dimmer("hex-1")?.resolved)
+    }
+
+    @Test
     fun `Record appends a new cue to the stack it names, holding every touched value`() {
         seedHexes()
         val act1 = stack("Act 1")

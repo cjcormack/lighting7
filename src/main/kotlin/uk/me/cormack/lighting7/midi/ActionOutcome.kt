@@ -44,5 +44,17 @@ sealed interface ActionOutcome {
 
         /** An Update with nothing included to write back into. */
         const val NOTHING_INCLUDED = "NOTHING_INCLUDED"
+
+        /** A hold-to-fire binding reached with no button to hold (an OSC message). */
+        const val HOLD_TO_FIRE = "HOLD_TO_FIRE"
+
+        /** A show GO, BACK or Stop with nothing for it to act on. */
+        const val NO_SHOW = "NO_SHOW"
+
+        /** A selection function with no selected head it can act on. */
+        const val NOTHING_SELECTED = "NOTHING_SELECTED"
+
+        /** A playback level on a group or fixture with no head that has its attribute. */
+        const val NO_HEADS = "NO_HEADS"
     }
 }

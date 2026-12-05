@@ -39,9 +39,14 @@
             "pageLevel",
             "fan",
             "fxSpeed",
+            "fxSize",
+            "fadeTime",
             "fxAmount",
+            "playbackLevel",
+            "cueScroll",
             "grandMaster",
-            "tempo"
+            "tempo",
+            "tempoNudge"
         ]
     },
     {

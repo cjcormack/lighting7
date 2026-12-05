@@ -299,6 +299,7 @@ class McpProtocol(private val state: State) {
 
         private val READ_ONLY_TOOLS = setOf(
             DESCRIBE_RIG, "get_current_state", "get_cue", "get_busk_pads", "get_fx_script_guide", "get_fx_script", "preview_fx", "get_script_guide", "get_script",
+            "list_surfaces", "get_surface_mapping",
         ) + readOnlySetupToolNames
 
         /** Making and publishing a venue (venue plan D3): an admin's, as their REST routes are. */
@@ -312,6 +313,7 @@ class McpProtocol(private val state: State) {
             "get_patch", "patch_fixtures", "delete_groups", "unpatch_fixtures", "rename_fixtures", "edit_groups", "set_stage", "set_scene", "get_scene", "upload_scene_image",
             "place_fixtures", "override_venue_fixtures", "get_prompt_book", "search_prompt_book", "build_cue_stack", "delete_cue_stacks", "set_scenery",
             "delete_cues", "copy_cues", "attach_to_venue", "set_move_in_dark", "list_history", "undo_changes",
+            "get_surface_mapping", "set_surface_mapping",
         ).associateWith { "projectId" } + ("copy_to_project" to "toProjectId")
 
         /** The programmer's Record and Update, off in a venue (venue plan D11). */
@@ -324,7 +326,7 @@ class McpProtocol(private val state: State) {
         private val VENUE_STORED_WRITE_TOOLS = setOf(
             "create_look", "update_look", "delete_look", "harden_values", "create_speed_master", "park_channel", "unpark_channel", "create_cue",
             "create_cue_stack", "add_cue_to_stack", "remove_cue_from_stack", "move_cue_to_stack", "create_palette", "set_cue_events", "set_scenery", "set_busk_pads",
-            "patch_fixtures", "delete_groups", "unpatch_fixtures", "rename_fixtures", "edit_groups", "set_stage", "set_scene",
+            "set_busk_layout", "set_surface_mapping", "patch_fixtures", "delete_groups", "unpatch_fixtures", "rename_fixtures", "edit_groups", "set_stage", "set_scene",
             "upload_scene_image",
             "place_fixtures", "override_venue_fixtures", "build_cue_stack", "mark_up_prompt_book", "copy_to_project",
             "delete_cue_stacks", "delete_cues", "copy_cues", "attach_to_venue", "set_move_in_dark", "undo_changes",
@@ -346,6 +348,7 @@ class McpProtocol(private val state: State) {
             - Venue: set_scene models the room, the proscenium, the seating and the set, so the Stage view shows the real hall. Start from template 'proscenium-hall' with the hall's numbers read off a plan or a photo, correct the named elements it makes, add set pieces, then get_scene to check. Save the views the operator will want — the desk's position, a seat — as viewpoints. render_view draws a viewpoint as a PNG (a desk window must be open), so you can compare the model with the operator's photo from the same place and correct it. A rigging the units stand on (a balcony front) is kind LEDGE. A painted cloth — a backcloth, a frontcloth, a cut cloth — is an image: upload_scene_image, then a DRAPE (or a FLAT) whose params.paint names its hash, sized to the image's aspect; a gauze is a DRAPE with fabric SHARKSTOOTH or BOBBINET. A set piece no primitive draws — an arch, a tree, a column, a statue — is an OBJECT with shape MODEL built from parts (boxes, cylinders and cones, spheres, extruded outlines, lathed profiles; set_scene's params says how), each with its own colour or a texture from upload_scene_image; render_view to check it, and modelFrom to place copies.
             - Show: the operator imports the script PDF through the desk's Prompt Book view (get_prompt_book says where); then build_cue_stack creates the stack and cues in running order with numbers, notes and timings, anchoring each at the line it is called on, and mark_up_prompt_book adds notes and moves anchors. Place a cue or a note by quoting the script's words in `at.text` rather than estimating a y: search_prompt_book finds a line, and get_prompt_book with `pages` reads a page's lines. PDF pages count from 1 at the file's first page.
             - Custom FX: when no built-in FX does what is wanted, write one. get_fx_script_guide explains the script, get_fx_script shows any FX's (the built-ins are good examples), check_fx_script compiles a draft, save_fx_script stores it in the show's library, and preview_fx samples what it outputs without touching the stage; then apply_fx runs it in the programmer. Beyond FX, project scripts (get_script_guide, save_script, run_script) run Kotlin on the live rig directly — a timed sequence, logic over the rig — where the show tools cannot. Compiling, saving and running scripts need the operator to allow scripts for remote access.
+            - Busk and surfaces: set_busk_layout lays out the busk view's pages, rows, columns and banks, and set_busk_pads fills the banks with pads (get_busk_pads reads both). list_surfaces shows the MIDI surfaces the desk sees and names each control by where it sits on the panel; set_surface_mapping binds those controls per layer to show playback, pads, levels, the grand master, tempo and the programmer's functions, and get_surface_mapping reads them back. Mappings belong to the show. Dry-run a whole layout first; bind Record and Update only where the operator asks.
             - These tools validate a whole request and write nothing if any row is wrong; fix every listed problem and resend.
         """.trimIndent()
 

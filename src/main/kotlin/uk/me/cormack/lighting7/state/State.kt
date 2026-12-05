@@ -1002,6 +1002,12 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
      */
     val surfaceHolds: SurfaceHolds by lazy { SurfaceHolds() }
 
+    /** Each surface encoder's last position and fine: the router's dispatch and the publisher share it. */
+    val encoderModes: uk.me.cormack.lighting7.midi.EncoderModes by lazy { uk.me.cormack.lighting7.midi.EncoderModes() }
+
+    /** The surfaces' *Fade in* and *Fade out*. */
+    val surfaceFadeTimes: uk.me.cormack.lighting7.midi.SurfaceFadeTimes by lazy { uk.me.cormack.lighting7.midi.SurfaceFadeTimes() }
+
     /**
      * Per-project [GlobalScalerStateHolder] registry (Phase 9). Lives above the [Show]
      * lifecycle so Blackout / Grand Master state survives project switches within a
@@ -1120,12 +1126,23 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
             stackRunningProvider = { stackId ->
                 runCatching { show.cueStackManager.isStackActive(stackId) }.getOrDefault(false)
             },
+            playheadProvider = {
+                val projectId = projectManager.currentProject.id.value
+                transaction(database) { DaoProject.findById(projectId)?.activeStackId }
+            },
             buskRefsProvider = ::buildBuskRefs,
             stackFxAmountsProvider = { show.cueStackManager.fxAmounts },
             stackIdResolver = { stackUuid -> show.cueStackManager.stackIdForUuid(database, stackUuid) },
             selectionFan = selectionFan,
             fxSpeed = selectionFxSpeed,
             fxStateProvider = { show.fxEngine.fxStateFlow },
+            playbackLevelsProvider = { show.playbackLevels },
+            standbyPlaceProvider = { stackId ->
+                (stackId ?: transaction(database) { DaoProject.findById(projectManager.currentProject.id.value)?.activeStackId })
+                    ?.let { uk.me.cormack.lighting7.midi.onDeck(this, it)?.place }
+            },
+            encoderModes = encoderModes,
+            fadeTimes = surfaceFadeTimes,
             latencyTracker = midiLatencyTracker,
         )
     }
@@ -1209,6 +1226,7 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
             latencyTracker = midiLatencyTracker,
             ensureHistory = { history.ensure(it) },
             identify = surfaceIdentify,
+            modes = encoderModes,
         )
     }
 
@@ -1263,6 +1281,7 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
                     deskSelection.clear()
                     encoderBankState.clearAll()
                     surfaceHolds.clearAll()
+                    encoderModes.clearAll()
                     surfaceIncludeArm.clearAll()
                     // A page id belongs to one project's page list, so carrying one across would show
                     // a page that is not there — or, worse, another project's page by id collision.

@@ -28,6 +28,9 @@ interface FxSpeedRing {
 
     /** The lead FX's Speed, or null when no Local FX paints [on]'s heads. */
     fun leadSpeed(on: Subject = Subject.Selection): Double?
+
+    /** The lead FX's Amount, or null when no Local FX paints [on]'s heads. */
+    fun leadAmount(on: Subject = Subject.Selection): Double? = null
 }
 
 /**
@@ -82,6 +85,36 @@ class SelectionFxSpeed(private val state: State) : FxSpeedRing {
         return lead(targets, painting)?.let { speedOf(it) }
     }
 
+    @Synchronized
+    override fun leadAmount(on: Subject): Double? {
+        val targets = targetsOf(on)
+        if (targets.isEmpty()) return null
+        return lead(targets, painting(targets, withSpeed = false))?.dynamics?.amount
+    }
+
+    /**
+     * *FX size* (busk-surface-mcp plan D17): set the Amount of every Local FX painting a head of [on] to
+     * [amount], 0–1, an FX at its own pace included. Answers how many FX moved, or null when none paints them.
+     */
+    @Synchronized
+    fun setAmount(amount: Double, on: Subject = Subject.Selection): Int? {
+        val targets = targetsOf(on)
+        if (targets.isEmpty()) return null
+        val painting = painting(targets, withSpeed = false)
+        if (painting.isEmpty()) return null
+        val next = amount.coerceIn(0.0, 1.0)
+        var moved = 0
+        for (fx in painting.keys) {
+            if (abs(fx.dynamics.amount - next) < 1e-9) continue
+            when (val outcome = applyFxUpdate(state, fx.id, UpdateFxRequest(amount = next))) {
+                is FxUpdateOutcome.Refused -> logger.debug("Surface FX size refused on {}: {}", fx.id, outcome.message)
+                is FxUpdateOutcome.Conflict -> logger.debug("Surface FX size refused on {}: {}", fx.id, outcome.message)
+                else -> moved++
+            }
+        }
+        return moved
+    }
+
     /** One move of a control on [on] at [value7Bit]; [encoder] says whether it is an encoder's turn or a fader's. */
     @Synchronized
     fun turn(value7Bit: UByte, encoder: Boolean, on: Subject = Subject.Selection) {
@@ -123,8 +156,8 @@ class SelectionFxSpeed(private val state: State) : FxSpeedRing {
         if (encoder && leadSpeed(on)?.let(FxSpeed::ringPosition) != value7Bit.toInt()) _shown.value = ++stamp
     }
 
-    /** Every Local FX with a Speed that paints a head of [targets], with the keys it paints. */
-    private fun painting(targets: List<CueTargetDto>): Map<FxInstance, Set<String>> {
+    /** Every Local FX with a Speed (any, without [withSpeed]) that paints a head of [targets], with the keys it paints. */
+    private fun painting(targets: List<CueTargetDto>, withSpeed: Boolean = true): Map<FxInstance, Set<String>> {
         val show = state.show
         val engine = show.fxEngine
         val coverage = coverage(show)
@@ -132,7 +165,7 @@ class SelectionFxSpeed(private val state: State) : FxSpeedRing {
         val selectedParents = selected.mapNotNullTo(HashSet()) { coverage.parentOf(it)?.key }
         val out = LinkedHashMap<FxInstance, Set<String>>()
         for (fx in engine.getActiveFx()) {
-            if (!fx.isLocalFx || ownPace(show, fx)) continue
+            if (!fx.isLocalFx || (withSpeed && ownPace(show, fx))) continue
             val keys = engine.paintedHeads(fx).mapTo(LinkedHashSet()) { it.key }
             val paints = keys.any { key -> key in selectedParents || coverage.covers(selected, fixture(key)) }
             if (paints) out[fx] = keys

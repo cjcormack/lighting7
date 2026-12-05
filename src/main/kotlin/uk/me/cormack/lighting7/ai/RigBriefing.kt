@@ -373,7 +373,7 @@ class RigBriefing(private val state: State) {
                 val colour = genericColourRows(
                     template.rows.toList(), { it.attribute }, { it.isDeferred },
                 ) ?: return@mapNotNull null
-                "${template.name} — `pal:${template.uuid}` (${colour.joinToString(" ") { it.value }})"
+                "${template.name} — id=${template.id.value}, `pal:${template.uuid}` (${colour.joinToString(" ") { it.value }})"
             }
         }
         if (colourPalettes.isNotEmpty()) {
@@ -390,12 +390,25 @@ class RigBriefing(private val state: State) {
                 val rows = palette.rows.sortedBy { it.sortOrder }
                 val family = uk.me.cormack.lighting7.fx.paletteFamily(rows.map { it.attribute }, null, null) ?: return@mapNotNull null
                 val shape = if (rows.all { it.isDeferred }) "generic" else "per fixture"
-                "${palette.name} — `pal:${palette.uuid}` (${family.name.lowercase()}, $shape)"
+                "${palette.name} — id=${palette.id.value}, `pal:${palette.uuid}` (${family.name.lowercase()}, $shape)"
             }
         }
         if (valuePalettes.isNotEmpty()) {
             sb.appendLine("## Value Palettes")
             valuePalettes.forEach { sb.appendLine("- $it") }
+            sb.appendLine()
+        }
+
+        // FX palettes, which neither list above names, by the id or uuid a pad or binding takes.
+        val fxPalettes = transaction(state.database) {
+            DaoPalette.find { DaoPalettes.project eq project.id }.sortedBy { it.name }.mapNotNull { palette ->
+                val effect = palette.effect ?: return@mapNotNull null
+                "${palette.name} — id=${palette.id.value}, `pal:${palette.uuid}` (FX: ${effect.fxType})"
+            }
+        }
+        if (fxPalettes.isNotEmpty()) {
+            sb.appendLine("## FX Palettes")
+            fxPalettes.forEach { sb.appendLine("- $it") }
             sb.appendLine()
         }
 

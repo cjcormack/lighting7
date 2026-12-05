@@ -1,5 +1,6 @@
 package uk.me.cormack.lighting7.midi.devices
 
+import uk.me.cormack.lighting7.midi.ControlPart
 import uk.me.cormack.lighting7.midi.ControlSurfaceDevice
 import uk.me.cormack.lighting7.midi.ControlSurfaceType
 import uk.me.cormack.lighting7.midi.LedFeedback
@@ -114,6 +115,18 @@ class XTouchCompactStandard : ControlSurfaceDevice() {
         jobRegion("master", "Master strip") {
             slot(fader = "fader-9", select = "btn-33")
         }
+
+        // Where each part sits (busk-surface-mcp plan D8): button rows 1–3 above the faders, row 4 the
+        // select row beneath them, each strip counted from the left.
+        repeat(8) { i -> position("fader ${i + 1}", "fader-${i + 1}") }
+        position("main fader", "fader-9")
+        repeat(16) { i ->
+            position("encoder ${i + 1}", "enc-${i + 1}")
+            position("encoder ${i + 1} push", "enc-${i + 1}", ControlPart.PUSH)
+        }
+        for (row in 1..4) repeat(8) { i -> position("row $row strip ${i + 1}", "btn-${(row - 1) * 8 + i + 1}") }
+        position("main button", "btn-33")
+        listOf("rew", "ff", "loop", "rec", "stop", "play").forEachIndexed { i, key -> position("transport $key", "btn-${34 + i}") }
 
         layout {
             // Eight strip columns, top to bottom exactly as the panel reads.

@@ -488,7 +488,7 @@ class ProjectCloneTest {
             assertTrue(uuid !in source.getValue(kind), "$binding does not name the source's $kind")
             named++
         }
-        assertEquals(6, named, "a cue, stack, Look, palette, pad and page")
+        assertEquals(7, named, "a cue, two stacks, a Look, palette, pad and page")
     }
 
     /**

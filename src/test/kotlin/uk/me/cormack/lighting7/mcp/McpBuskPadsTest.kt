@@ -16,6 +16,7 @@ import uk.me.cormack.lighting7.models.DaoBuskBank
 import uk.me.cormack.lighting7.models.DaoBuskColumn
 import uk.me.cormack.lighting7.models.DaoBuskPad
 import uk.me.cormack.lighting7.models.DaoBuskPage
+import uk.me.cormack.lighting7.models.DaoPalette
 import uk.me.cormack.lighting7.models.DaoProject
 import uk.me.cormack.lighting7.models.UserRole
 import uk.me.cormack.lighting7.show.FixturesChangeListener
@@ -25,7 +26,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** `get_busk_pads` and `set_busk_pads` (moving-head-fx plan D17). */
+/** `get_busk_pads` and `set_busk_pads` (moving-head-fx plan D17, busk-surface-mcp plan D3). */
 class McpBuskPadsTest : RouteIntegrationTest() {
 
     private val tools by lazy { AiTools(state) }
@@ -101,6 +102,102 @@ class McpBuskPadsTest : RouteIntegrationTest() {
         transaction(state.database) {
             assertEquals(0, DaoBuskPad[coolPad].sortOrder, "the bank closes up")
         }
+    }
+
+    private fun ids(page: JsonObject, bankId: Int): List<Int> = pads(page, bankId).map { it["padId"]!!.jsonPrimitive.int }
+
+    @Test
+    fun `an ADD lands at its position and a MOVE reorders a bank, crosses banks and crosses pages`() {
+        val l = layout()
+        val (a, b, c) = listOf("A", "B", "C").map { lookId(it) }
+        val first = onlyPage(
+            ok(
+                "set_busk_pads",
+                """{"changes":[
+                    {"action":"ADD","bankId":${l.bankA},"lookId":$a},
+                    {"action":"ADD","bankId":${l.bankA},"lookId":$b},
+                    {"action":"ADD","bankId":${l.bankA},"lookId":$c,"position":0}
+                ]}""",
+            ),
+        )
+        assertEquals(listOf("C", "A", "B"), pads(first, l.bankA).map { it["name"]!!.jsonPrimitive.content }, "C went in at 0")
+        val (padC, padA, padB) = ids(first, l.bankA)
+
+        val moved = onlyPage(
+            ok(
+                "set_busk_pads",
+                """{"changes":[
+                    {"action":"MOVE","padId":$padB,"position":0},
+                    {"action":"MOVE","padId":$padC,"bankId":${l.bankB}}
+                ]}""",
+            ),
+        )
+        assertEquals(listOf(padB, padA), ids(moved, l.bankA), "B to the front, C gone")
+        assertEquals(listOf(padC), ids(moved, l.bankB), "C keeps its id in the other bank")
+        transaction(state.database) {
+            assertEquals(listOf(0, 1), listOf(DaoBuskPad[padB].sortOrder, DaoBuskPad[padA].sortOrder), "the old bank renumbered")
+        }
+
+        val other = transaction(state.database) {
+            val page = DaoBuskPage.new { project = DaoProject[projectId]; name = "Other"; sortOrder = 1 }
+            val column = DaoBuskColumn.new { this.page = page; row = 0; sortOrder = 0; width = 6 }
+            DaoBuskBank.new { this.column = column; sortOrder = 0; name = "There"; solo = false; flow = "WRAP" }.id.value
+        }
+        val across = ok("set_busk_pads", """{"changes":[{"action":"MOVE","padId":$padA,"bankId":$other}]}""")
+        assertEquals(2, across["pages"]!!.jsonArray.size, "both pages are answered")
+        transaction(state.database) { assertEquals(other, DaoBuskPad[padA].bank.id.value) }
+    }
+
+    @Test
+    fun `a position past the end refuses the batch and keeps nothing`() {
+        val l = layout()
+        val warm = lookId("Warm")
+        val refused = call(
+            "set_busk_pads",
+            """{"changes":[{"action":"ADD","bankId":${l.bankA},"lookId":$warm},{"action":"ADD","bankId":${l.bankA},"lookId":$warm,"position":5}]}""",
+        )
+        assertFalse(refused.success)
+        assertTrue("changes[1].position 5 is past the end" in refused.description, refused.description)
+        transaction(state.database) { assertTrue(DaoBuskPad.all().empty(), "the first ADD was rolled back too") }
+    }
+
+    @Test
+    fun `a palette is named by its id or its pal uuid, and a pad answers both`() {
+        val l = layout()
+        val (id, uuid) = transaction(state.database) {
+            val palette = DaoPalette.new { project = DaoProject[projectId]; name = "Amber" }
+            palette.id.value to palette.uuid
+        }
+        val page = onlyPage(
+            ok(
+                "set_busk_pads",
+                """{"changes":[{"action":"ADD","bankId":${l.bankA},"paletteId":"pal:$uuid"},{"action":"ADD","bankId":${l.bankA},"paletteId":$id}]}""",
+            ),
+        )
+        pads(page, l.bankA).forEach {
+            assertEquals(id, it["paletteId"]!!.jsonPrimitive.int)
+            assertEquals("pal:$uuid", it["paletteRef"]!!.jsonPrimitive.content)
+        }
+        val missing = call("set_busk_pads", """{"changes":[{"action":"ADD","bankId":${l.bankA},"paletteId":"pal:${UUID.randomUUID()}"}]}""")
+        assertFalse(missing.success)
+        assertTrue("that is not in this project" in missing.description, missing.description)
+    }
+
+    @Test
+    fun `a dry run answers the page as it would be and keeps nothing`() {
+        val l = layout()
+        val warm = lookId("Warm")
+        val changed = mutableListOf<List<Int>>()
+        state.show.fixtures.registerListener(object : FixturesChangeListener {
+            override fun buskLayoutChanged(pageIds: List<Int>) { changed += pageIds }
+        })
+        val before = state.history.entries(projectId).size
+        val answer = ok("set_busk_pads", """{"dryRun":true,"changes":[{"action":"ADD","bankId":${l.bankA},"lookId":$warm}]}""")
+        assertEquals("true", answer["dryRun"]!!.jsonPrimitive.content)
+        assertEquals(listOf("Warm"), pads(onlyPage(answer), l.bankA).map { it["name"]!!.jsonPrimitive.content })
+        transaction(state.database) { assertTrue(DaoBuskPad.all().empty(), "nothing kept") }
+        assertTrue(changed.isEmpty(), "no broadcast")
+        assertEquals(before, state.history.entries(projectId).size, "no History entry")
     }
 
     @Test

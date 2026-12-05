@@ -96,6 +96,18 @@ describe('BindingForm', () => {
     expect(screen.getByText('Writes to Playback')).toBeInTheDocument()
   })
 
+  it('marks a button hold to fire, and keeps the mark through other edits', () => {
+    const go: SurfaceBinding = { does: { type: 'go' }, on: { type: 'record', kind: 'STACK', uuid: 'stack-1' } }
+    const { onChange } = renderForm({ binding: go, entryId: 'go' })
+    fireEvent.click(screen.getByRole('button', { name: 'Hold to fire' }))
+    expect(onChange).toHaveBeenLastCalledWith({ ...go, holdToFire: true }, undefined, 'go')
+    cleanup()
+    const held = renderForm({ binding: { does: { type: 'blackout' }, holdToFire: true }, entryId: 'blackout' })
+    expect(screen.getByRole('button', { name: 'Hold to fire' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: 'On' }))
+    expect(held.onChange).toHaveBeenLastCalledWith({ does: { type: 'blackout' }, how: 'ON', holdToFire: true }, undefined, 'blackout')
+  })
+
   it('takes a binding off when Nothing is picked', () => {
     const go: SurfaceBinding = { does: { type: 'go' }, on: { type: 'record', kind: 'STACK', uuid: 'stack-1' } }
     const { onChange } = renderForm({ binding: go, entryId: 'go' })

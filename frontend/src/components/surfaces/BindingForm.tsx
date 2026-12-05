@@ -233,6 +233,12 @@ export function withoutHiddenAxis(
   return { ...binding, does: rest as unknown as SurfaceDoes }
 }
 
+/** Can a press of [entry] with [how] wait for a hold: not when the hold already means something. */
+function holdable(entry: CatalogueEntry, how: How | null): boolean {
+  const effective = how ?? entry.defaultHow
+  return entry.inputs.includes("BUTTON") && effective !== "WHILE_HELD" && effective !== "TOGGLE_HOLD_REPLACES"
+}
+
 /** Is [binding] whole for [entry]: every required parameter set, and a subject it takes. */
 export function isWhole(entry: CatalogueEntry, binding: SurfaceBinding): boolean {
   const does = binding.does as unknown as Record<string, unknown>
@@ -293,7 +299,8 @@ export function BindingForm({
       return
     }
     const on = defaultSubject(picked, shown?.on, subjects)
-    propose({ does: doesFor(picked, entry?.does === picked.does ? shown?.does : null), ...(on ? { on } : {}) }, picked)
+    const hold = shown?.holdToFire === true && holdable(picked, null)
+    propose({ does: doesFor(picked, entry?.does === picked.does ? shown?.does : null), ...(on ? { on } : {}), ...(hold ? { holdToFire: true } : {}) }, picked)
   }
 
   const setParam = (param: CatalogueParam, value: unknown) => {
@@ -349,6 +356,20 @@ export function BindingForm({
             onHow={(how) => propose({ ...shown, how })}
             onTakeover={(policy) => propose(shown, entry, policy)}
           />
+          {input === "BUTTON" && (shown.holdToFire === true || holdable(entry, shown.how ?? null)) && (
+            <Row label="Fire">
+              <Chips
+                label={fieldName("Fire")}
+                value={shown.holdToFire ? "hold" : "press"}
+                disabled={disabled}
+                options={[
+                  { value: "press", label: "On press" },
+                  { value: "hold", label: "Hold to fire" },
+                ]}
+                onChange={(value) => propose({ ...shown, holdToFire: value === "hold" ? true : undefined })}
+              />
+            </Row>
+          )}
           {onLayerChange != null && layers.length > 0 && (
             <Row label="Layer">
               <Chips

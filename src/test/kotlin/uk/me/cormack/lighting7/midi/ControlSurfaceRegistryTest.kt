@@ -291,6 +291,30 @@ class ControlSurfaceRegistryTest {
     }
 
     @Test
+    fun `the X-Touch names every part by where it sits`() {
+        val info = ControlSurfaceRegistry.allTypes.single { it.typeKey == "x-touch-compact-standard" }
+        assertEquals(SurfacePosition("fader 1", "fader-1", ControlPart.MAIN), info.position("Fader  1"))
+        assertEquals("fader-9", info.position("main fader")?.controlId)
+        assertEquals(SurfacePosition("encoder 7 push", "enc-7", ControlPart.PUSH), info.position("encoder 7 push"))
+        assertEquals("btn-27", info.position("row 4 strip 3")?.controlId, "row 4 is the select row beneath the faders")
+        assertEquals("btn-9", info.position("row 2 strip 1")?.controlId)
+        assertEquals("btn-33", info.position("main button")?.controlId)
+        assertEquals("btn-39", info.position("transport play")?.controlId)
+        assertEquals("row 3 strip 8", info.positionOf("btn-24", ControlPart.MAIN)?.name)
+        val bindable = info.controls.filterNot { it is BankButtonDescriptor }
+            .flatMap { c -> ControlPart.entries.filter { c.inputFor(it) != null }.map { c.controlId to it } }
+        assertEquals(bindable.toSet(), info.positions.map { it.controlId to it.part }.toSet(), "every bindable part has a position")
+    }
+
+    @Test
+    fun `buildFromClasses fails fast on a position used twice or naming a part the control lacks`() {
+        val twice = assertFailsWith<IllegalStateException> { ControlSurfaceRegistry.buildFromClasses(listOf(DoubledPositionDevice::class)) }
+        assertTrue("Duplicate position 'left'" in twice.message!!, twice.message!!)
+        val pushless = assertFailsWith<IllegalStateException> { ControlSurfaceRegistry.buildFromClasses(listOf(PushlessPositionDevice::class)) }
+        assertTrue("does not have" in pushless.message!!, pushless.message!!)
+    }
+
+    @Test
     fun `buildFromClasses returns a single entry for a valid class`() {
         val built = ControlSurfaceRegistry.buildFromClasses(listOf(DeviceA::class))
         assertEquals(1, built.size)
@@ -421,5 +445,23 @@ class DoublePlacedLayoutDevice : ControlSurfaceDevice() {
             region("main", columns = 1) { column(0) { cell("fader-1") } }
             region("other", columns = 1) { column(0) { cell("fader-1") } }
         }
+    }
+}
+
+@ControlSurfaceType(typeKey = "doubled-position", vendor = "Test", product = "DoubledPosition")
+class DoubledPositionDevice : ControlSurfaceDevice() {
+    init {
+        fader(id = "fader-1", cc = 10)
+        button(id = "btn-1", note = 20)
+        position("Left", "fader-1")
+        position("left", "btn-1")
+    }
+}
+
+@ControlSurfaceType(typeKey = "pushless-position", vendor = "Test", product = "PushlessPosition")
+class PushlessPositionDevice : ControlSurfaceDevice() {
+    init {
+        fader(id = "fader-1", cc = 10)
+        position("fader push", "fader-1", ControlPart.PUSH)
     }
 }

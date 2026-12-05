@@ -21,9 +21,11 @@ import java.util.UUID
  * layer)`; OSC builds them in memory from its address table and never stores one.
  *
  * [how] null is the function's own default ([Spec.defaultHow]); a continuous function has none.
+ * [holdToFire] makes a button press act only once held for [SurfaceDispatch.HOLD_TO_FIRE_MS]
+ * (busk-surface-mcp plan D12); a build that does not know it ignores it and fires on the press.
  */
 @Serializable
-data class Binding(val does: Does, val on: Subject = Subject.None, val how: How? = null) {
+data class Binding(val does: Does, val on: Subject = Subject.None, val how: How? = null, val holdToFire: Boolean = false) {
     /** The function's id, its `@SerialName` — what the `target_type` column mirrors. */
     val functionId: String get() = does.functionId
 
@@ -135,8 +137,15 @@ data class Spec(
 
 /** What dispatch hands a function: one input, already turned from a [How] into an operation. */
 sealed interface Op {
-    /** A fader or encoder position, 0..127. [encoder] is asked only by FX speed. */
-    data class Move(val value7Bit: UByte, val encoder: Boolean = false) : Op
+    /**
+     * A fader or encoder position, 0..127. [encoder] is asked only by FX speed. [delta] is the steps
+     * since the control's last move, null for its first ([EncoderModes]); [fine] the encoder's fine
+     * position when it is in fine, which [value7Bit] then rounds.
+     */
+    data class Move(val value7Bit: UByte, val encoder: Boolean = false, val delta: Int? = null, val fine: Double? = null) : Op {
+        /** The position as a fraction of the travel, 0–1, at fine resolution when there is one. */
+        val unit: Double get() = (fine ?: value7Bit.toDouble()).coerceIn(0.0, 127.0) / 127.0
+    }
 
     /** A value taken whole (OSC plan D10): a percentage, an amount or a tempo, in the function's own unit. */
     data class Set(val value: Double) : Op
@@ -162,6 +171,8 @@ class SurfaceContext(
     val bankState: ActiveBankState,
     val encoderBankState: EncoderBankState,
     val origin: SurfaceDispatch.Origin,
+    val holds: SurfaceHolds = SurfaceHolds(),
+    val modes: EncoderModes = EncoderModes(),
 )
 
 /** The codec for a stored [Binding]. Stable discriminator `type`, defaults omitted. */

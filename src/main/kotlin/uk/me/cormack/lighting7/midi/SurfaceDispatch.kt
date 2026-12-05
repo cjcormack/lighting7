@@ -11,7 +11,10 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import org.slf4j.LoggerFactory
 import uk.me.cormack.lighting7.history.HistorySource
+import uk.me.cormack.lighting7.history.WriteOrigin
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.math.roundToInt
 
 /**
  * One [Binding] into its function: the dispatch a MIDI surface's router and the OSC collector share
@@ -20,7 +23,8 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * This is the one place a [How] becomes an [Op]: Toggle, On and Off press as themselves; While held
  * presses on and, on release, undoes exactly what the press wrote ([Acted.release]), else sends off;
- * Toggle-hold-replaces toggles and, still held after [selectHoldMs], replaces. Holds are keyed by the
+ * Toggle-hold-replaces toggles and, still held after [selectHoldMs], replaces; a hold-to-fire binding
+ * acts only once held for [holdToFireMs]. Holds are keyed by the
  * control part ([HoldKey]), so two devices of one type each hold their own.
  *
  * Callers run each input inside [guarded]: the actions read `state.show`, which throws while a
@@ -31,9 +35,12 @@ class SurfaceDispatch(
     private val bankState: ActiveBankState,
     private val encoderBankState: EncoderBankState,
     val holds: SurfaceHolds = SurfaceHolds(),
+    /** Each control's last position and each encoder's fine ([EncoderModes]). */
+    val modes: EncoderModes = EncoderModes(),
     /** Where a Toggle-hold-replaces press waits out its hold; null arms no hold. */
     private val scope: () -> CoroutineScope? = { null },
     private val selectHoldMs: Long = SELECT_HOLD_MS,
+    private val holdToFireMs: Long = HOLD_TO_FIRE_MS,
 ) {
     /** One control part on one attached device. */
     data class HoldKey(val displayKey: String, val controlId: String, val part: ControlPart)
@@ -62,12 +69,16 @@ class SurfaceDispatch(
 
     private val selectHolds = ConcurrentHashMap<HoldKey, Job>()
 
-    fun dispatch(binding: Binding, input: Input, origin: Origin): ActionOutcome {
-        val ctx = SurfaceContext(actions, bankState, encoderBankState, origin)
+    /**
+     * [later] hears the outcome of a press that acts after [dispatch] has returned: a hold-to-fire
+     * press, which answers *hold to fire* at once.
+     */
+    fun dispatch(binding: Binding, input: Input, origin: Origin, later: (ActionOutcome) -> Unit = {}): ActionOutcome {
+        val ctx = SurfaceContext(actions, bankState, encoderBankState, origin, holds, modes)
         return when (input) {
-            is Input.Move -> binding.does.act(binding.on, Op.Move(input.value7Bit, input.encoder), ctx).outcome
+            is Input.Move -> binding.does.act(binding.on, move(input, origin), ctx).outcome
             is Input.Set -> binding.does.act(binding.on, Op.Set(input.value), ctx).outcome
-            Input.Press -> press(binding, ctx)
+            Input.Press -> press(binding, ctx, later)
             Input.Release -> {
                 origin.hold?.let(::releasePart)
                 ActionOutcome.DONE
@@ -75,8 +86,17 @@ class SurfaceDispatch(
         }
     }
 
-    private fun press(binding: Binding, ctx: SurfaceContext): ActionOutcome {
+    /** [input] as an [Op.Move]: with its steps since the control's last move, and in fine its fine position. */
+    private fun move(input: Input.Move, origin: Origin): Op.Move {
+        val hold = origin.hold ?: return Op.Move(input.value7Bit, input.encoder)
+        val moved = modes.move(EncoderModes.Key(hold.displayKey, hold.controlId), input.value7Bit.toInt())
+        val shown = moved.fine?.roundToInt()?.toUByte() ?: input.value7Bit
+        return Op.Move(shown, input.encoder, moved.delta, moved.fine)
+    }
+
+    private fun press(binding: Binding, ctx: SurfaceContext, later: (ActionOutcome) -> Unit): ActionOutcome {
         val key = ctx.origin.hold
+        if (binding.holdToFire) return armHoldToFire(key, binding.copy(holdToFire = false), ctx, later)
         return when (binding.effectiveHow) {
             How.TOGGLE -> act(binding, Op.Toggle, ctx)
             How.ON, null -> act(binding, Op.On, ctx)
@@ -120,10 +140,29 @@ class SurfaceDispatch(
         selectHolds.put(key, job)?.cancel()
     }
 
+    /**
+     * [binding] pressed once [key] has been held for [holdToFireMs], under the write origin of the
+     * press that armed it; a release before then cancels it.
+     */
+    private fun armHoldToFire(key: HoldKey?, binding: Binding, ctx: SurfaceContext, later: (ActionOutcome) -> Unit): ActionOutcome {
+        val scope = scope()
+        if (key == null || scope == null) {
+            return ActionOutcome.Refused(ActionOutcome.HOLD_TO_FIRE, "${binding.functionId} fires only on a held button")
+        }
+        val job = scope.launch(WriteOrigin.current() ?: EmptyCoroutineContext) {
+            delay(holdToFireMs)
+            selectHolds.remove(key)
+            later(guarded("Surface hold to fire on ${key.displayKey}/${key.controlId}") { press(binding, ctx, later) })
+        }
+        selectHolds.put(key, job)?.cancel()
+        return ActionOutcome.Done("hold to fire")
+    }
+
     /** Drop every pending replace and let go of every hold on [displayKey]: the device went away. */
     fun releaseDevice(displayKey: String) {
         selectHolds.keys.filter { it.displayKey == displayKey }.forEach { selectHolds.remove(it)?.cancel() }
         holds.releaseDevice(displayKey)
+        modes.releaseDevice(displayKey)
     }
 
     /** Drop every pending replace. */
@@ -142,6 +181,9 @@ class SurfaceDispatch(
          * in `docs/plans/completed/midi-surface-plan.md` §1 behaves.
          */
         const val SELECT_HOLD_MS = 500L
+
+        /** How long a hold-to-fire button must be held before it acts: long enough that a brush does not fire it. */
+        const val HOLD_TO_FIRE_MS = 600L
 
         /**
          * Run one input, turning any throw but a cancellation into [ActionOutcome.Failed] so the
@@ -164,12 +206,14 @@ class SurfaceDispatch(
 }
 
 /**
- * What every While held press holds now, keyed by control part, with the release that undoes it.
- * The feedback publisher lights a held flash's LED from [isHeld] and [changes], so each device lights
- * its own (D16).
+ * What every While held press holds now, keyed by control part, with the release that undoes it, and
+ * what a toggled press latched ([latch]): a Highlight toggled on, which its next press lets go and its
+ * button's release does not. The feedback publisher lights a held flash's LED from [isHeld] and
+ * [changes], so each device lights its own (D16).
  */
 class SurfaceHolds {
     private val held = ConcurrentHashMap<SurfaceDispatch.HoldKey, () -> Unit>()
+    private val latched = ConcurrentHashMap<SurfaceDispatch.HoldKey, () -> Unit>()
 
     /** A control part's hold starting or ending. */
     data class HoldChange(val key: SurfaceDispatch.HoldKey, val held: Boolean)
@@ -182,6 +226,24 @@ class SurfaceHolds {
     val changes: SharedFlow<HoldChange> = _changes.asSharedFlow()
 
     fun isHeld(key: SurfaceDispatch.HoldKey): Boolean = held.containsKey(key)
+
+    fun isLatched(key: SurfaceDispatch.HoldKey): Boolean = latched.containsKey(key)
+
+    internal fun latch(key: SurfaceDispatch.HoldKey, release: () -> Unit) {
+        latched[key] = release
+        _changes.tryEmit(HoldChange(key, true))
+    }
+
+    /** Let go of what [key] latched, undoing it; answers whether anything was latched. */
+    fun unlatch(key: SurfaceDispatch.HoldKey): Boolean {
+        val gone = latched.remove(key) ?: return false
+        try {
+            gone()
+        } finally {
+            _changes.tryEmit(HoldChange(key, false))
+        }
+        return true
+    }
 
     internal fun hold(key: SurfaceDispatch.HoldKey, release: () -> Unit) {
         held[key] = release
@@ -200,12 +262,14 @@ class SurfaceHolds {
 
     fun releaseDevice(displayKey: String) {
         held.keys.filter { it.displayKey == displayKey }.forEach { key -> runCatching { release(key) } }
+        latched.keys.filter { it.displayKey == displayKey }.forEach { key -> runCatching { unlatch(key) } }
     }
 
     /** Forget every hold without undoing it: the project the presses wrote into has gone. */
     fun clearAll() {
-        val keys = held.keys.toList()
+        val keys = held.keys.toList() + latched.keys.toList()
         held.clear()
+        latched.clear()
         keys.forEach { _changes.tryEmit(HoldChange(it, false)) }
     }
 }

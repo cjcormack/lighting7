@@ -78,6 +78,19 @@ class BindingSerializationTest {
         Binding(Does.WindowFocus("Desk", "pads")),
         Binding(Does.WindowSheet("Desk")),
         Binding(Does.SelectionStep(SelectionMove.of(SubselectMode.ODD))),
+        Binding(Does.ShowGo, holdToFire = true),
+        Binding(Does.ShowBack),
+        Binding(Does.ShowStop),
+        Binding(Does.ShowSelect, Subject.Record(RecordKind.STACK, stack)),
+        Binding(Does.LevelTo("dimmer", 0), Subject.Group("front")),
+        Binding(Does.PlaybackLevel("dimmer"), Subject.Group("house")),
+        Binding(Does.PlaybackLevel("dimmer", 0), Subject.Fixture("hazer")),
+        Binding(Does.Fine, how = How.WHILE_HELD),
+        Binding(Does.Highlight, Subject.Selection, How.TOGGLE),
+        Binding(Does.TempoNudge(0.5), Subject.Record(RecordKind.MASTER, master)),
+        Binding(Does.FxSize, Subject.Selection),
+        Binding(Does.FadeTime(FadeKind.OUT)),
+        Binding(Does.CueScroll, Subject.Record(RecordKind.STACK, stack)),
     )
 
     @Test
@@ -130,6 +143,9 @@ class BindingSerializationTest {
         override fun fanAmount(on: Subject, axis: FanAxis) = 0
         override fun fxLeadSpeed(on: Subject) = 1.0
         override fun blind() = false
+        override fun playbackLevel(target: uk.me.cormack.lighting7.models.CueTargetDto, attribute: String) = 0.0
+        override fun fxLeadAmount(on: Subject) = 1.0
+        override fun standbyPlace(stackId: Int?) = 0.0
     }
 
     /** The functions whose button shows a state (P3); every other one declares it has none. */
@@ -137,6 +153,7 @@ class BindingSerializationTest {
         Does.Flash::class, Does.Select::class, Does.Locate::class, Does.Palette::class, Does.Look::class,
         Does.Cue::class, Does.Pad::class, Does.Go::class, Does.Blackout::class, Does.GrandMaster::class,
         Does.EncoderPage::class, Does.BuskPage::class, Does.Blind::class, Does.ArmInclude::class,
+        Does.ShowGo::class, Does.ShowSelect::class, Does.Fine::class, Does.Highlight::class,
     )
 
     @Test
@@ -149,6 +166,7 @@ class BindingSerializationTest {
             val light = when (val does = binding.does) {
                 is Does.GrandMaster -> does.level == null
                 is Does.BuskPage -> binding.on !is Subject.None
+                is Does.PlaybackLevel -> does.percent != null
                 else -> does::class in lit
             }
             if (light) {

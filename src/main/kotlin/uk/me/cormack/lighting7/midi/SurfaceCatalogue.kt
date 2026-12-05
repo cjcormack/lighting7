@@ -32,6 +32,7 @@ object SurfaceCatalogue {
     fun entryOf(does: Does): String? = when (does) {
         is Does.GrandMaster -> if (does.level == null) "grandMaster" else "grandMasterLevel"
         is Does.Tempo -> if (does.bpm == null) "tempo" else "tempoSet"
+        is Does.PlaybackLevel -> if (does.percent == null) "playbackLevel" else "playbackLevelTo"
         is Does.Unknown -> null
         is Does.Level, Does.PageLevel, is Does.Flash, Does.Select, Does.Locate, is Does.Fan, Does.FxSpeed,
         is Does.Clear, is Does.Blind, is Does.Release, Does.Record, Does.Update, is Does.Palette,
@@ -39,6 +40,8 @@ object SurfaceCatalogue {
         Does.Stop, Does.GoTo, Does.Standby, Does.FxAmount, is Does.Fire, Does.Blackout, Does.Tap, Does.Resync,
         is Does.TempoScale, is Does.Layer, is Does.EncoderPage, is Does.Undo, is Does.BuskPage,
         is Does.WindowFocus, is Does.WindowSheet, is Does.SelectionStep,
+        Does.ShowGo, Does.ShowBack, Does.ShowStop, Does.ShowSelect, is Does.LevelTo,
+        Does.Fine, Does.Highlight, is Does.TempoNudge, Does.FxSize, is Does.FadeTime, Does.CueScroll,
             -> does.functionId
     }
 }
@@ -175,6 +178,11 @@ private val ENTRIES = listOf(
         Does.Flash("dimmer"),
         listOf(ATTRIBUTE, CatalogueParam("percent", "Level", ParamKind.NUMBER, default = JsonPrimitive(100), min = 0.0, max = 100.0)),
     ),
+    EntrySpec(
+        "levelTo", "Level to", FIXTURES, "A button that sets an attribute to a share of each head's range and leaves it, in the programmer.",
+        Does.LevelTo("dimmer", 0),
+        listOf(ATTRIBUTE, CatalogueParam("percent", "Level", ParamKind.NUMBER, required = true, default = JsonPrimitive(0), min = 0.0, max = 100.0)),
+    ),
     EntrySpec("select", "Select", FIXTURES, "Put a group or fixture into the desk selection, or replace the selection with it.", Does.Select),
     EntrySpec("locate", "Locate", FIXTURES, "Locate the heads it is on, or release them when they are all located.", Does.Locate),
     EntrySpec(
@@ -188,6 +196,7 @@ private val ENTRIES = listOf(
         ),
     ),
     EntrySpec("fxSpeed", "FX speed", FIXTURES, "The speed of the Local FX on the heads it is on.", Does.FxSpeed),
+    EntrySpec("fxSize", "FX size", FIXTURES, "The Amount of the Local FX on the heads it is on, 0–100 %.", Does.FxSize),
     EntrySpec(
         "palette", "Palette", FIXTURES, "Press a palette onto the selection.",
         Does.Palette(PLACEHOLDER_UUID),
@@ -207,6 +216,22 @@ private val ENTRIES = listOf(
         Does.Record,
     ),
     EntrySpec("update", "Update", PROGRAMMER, "Write the programmer back into what was included.", Does.Update),
+    EntrySpec(
+        "highlight", "Highlight", PROGRAMMER,
+        "The selection's dimmers at full while held, or toggled, and back when it goes. Record never captures it.",
+        Does.Highlight,
+    ),
+    EntrySpec(
+        "fadeTime", "Fade time", PROGRAMMER,
+        "The surface's fade in, which a cue it records is given, or fade out, which its Clear and Release take when their own is 0.",
+        Does.FadeTime(FadeKind.IN),
+        listOf(
+            CatalogueParam(
+                "which", "Which", ParamKind.CHOICE, required = true, default = JsonPrimitive("IN"),
+                options = listOf(choice("IN", "Fade in"), choice("OUT", "Fade out")),
+            ),
+        ),
+    ),
     EntrySpec("go", "GO", PLAYBACK, "GO on a cue stack.", Does.Go),
     EntrySpec("back", "Back", PLAYBACK, "GO BACK on a cue stack.", Does.Back),
     EntrySpec("pause", "Pause", PLAYBACK, "Cancel a stack's running follow.", Does.Pause),
@@ -214,8 +239,27 @@ private val ENTRIES = listOf(
     EntrySpec("goTo", "Go to", PLAYBACK, "GO TO one cue, starting its stack if stopped.", Does.GoTo),
     EntrySpec("standby", "Standby", PLAYBACK, "Arm one cue as its stack's next GO.", Does.Standby),
     EntrySpec("fxAmount", "FX amount", PLAYBACK, "A stack's FX amount, 0–100 %.", Does.FxAmount),
+    EntrySpec(
+        "playbackLevel", "Playback level", PLAYBACK,
+        "A group's or fixture's attribute held as playback at the fader's level, above the stacks. Clear does not take it and Record does not read it.",
+        Does.PlaybackLevel("dimmer"), listOf(ATTRIBUTE),
+    ),
+    EntrySpec(
+        "playbackLevelTo", "Playback level to", PLAYBACK, "A button that sets a group's or fixture's playback level.",
+        Does.PlaybackLevel("dimmer", 0),
+        listOf(ATTRIBUTE, CatalogueParam("percent", "Level", ParamKind.NUMBER, required = true, default = JsonPrimitive(0), min = 0.0, max = 100.0)),
+    ),
+    EntrySpec("cueScroll", "Cue scroll", PLAYBACK, "Step a stack's standby on or back a cue a detent: the show's playhead stack with none.", Does.CueScroll),
     EntrySpec("cue", "Cue", PLAYBACK, "Hold a cue loose, above every stack, or let it go.", Does.Cue),
     EntrySpec("look", "Look", PLAYBACK, "Put a Look on whole, or take it off.", Does.Look),
+    EntrySpec(
+        "showGo", "Show GO", PLAYBACK,
+        "The Show view's GO: start the show, GO the playhead's stack, or cross into the next stack when nothing is on deck.",
+        Does.ShowGo,
+    ),
+    EntrySpec("showBack", "Show Back", PLAYBACK, "GO BACK on the show's playhead stack.", Does.ShowBack),
+    EntrySpec("showStop", "Show Stop", PLAYBACK, "Stop the show: its playhead's stack stops.", Does.ShowStop),
+    EntrySpec("showSelect", "Make live", PLAYBACK, "Make a stack in the running order the show's playhead, without firing it.", Does.ShowSelect),
     EntrySpec("pad", "Pad", BUSK, "Press a busk pad, through its bank.", Does.Pad),
     EntrySpec(
         "armInclude", "Include", BUSK,
@@ -251,6 +295,11 @@ private val ENTRIES = listOf(
         listOf(CatalogueParam("bpm", "BPM", ParamKind.NUMBER, required = true, default = JsonPrimitive(120.0), min = MasterClock.MIN_BPM, max = MasterClock.MAX_BPM)),
     ),
     EntrySpec("tap", "Tap", TEMPO, "Tap a speed master's tempo.", Does.Tap),
+    EntrySpec(
+        "tempoNudge", "Tempo nudge", TEMPO, "Move a speed master's tempo up or down a step a detent, from where it is.",
+        Does.TempoNudge(),
+        listOf(CatalogueParam("bpmPerStep", "BPM a step", ParamKind.NUMBER, default = JsonPrimitive(1.0), min = 0.1, max = Does.TempoNudge.MAX_NUDGE_STEP)),
+    ),
     EntrySpec("resync", "Resync", TEMPO, "Restart every FX on a speed master from the top of its cycle.", Does.Resync),
     EntrySpec(
         "tempoScale", "Halve or double", TEMPO, "Halve or double a speed master's tempo.",
@@ -270,6 +319,10 @@ private val ENTRIES = listOf(
     EntrySpec(
         "encoderPage", "Encoder page", DESK, "Point the device's encoders at an attribute: the encoders a job or a Page level binding follows.",
         Does.EncoderPage("dimmer"), listOf(ATTRIBUTE, AXIS),
+    ),
+    EntrySpec(
+        "fine", "Fine", DESK, "An encoder's push: toggles, or holds, fine on that encoder, a quarter of a step a detent.",
+        Does.Fine,
     ),
     EntrySpec(
         "undo", "Undo", DESK, "Undo, redo, or the programmer's own undo.",
