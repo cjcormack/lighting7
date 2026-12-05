@@ -8,6 +8,7 @@ import {
   newFxDirection,
   newFxDivision,
   newFxSpeed,
+  presetDefaults,
   swappedTiming,
 } from './fxTiming'
 
@@ -63,12 +64,27 @@ describe('a new FX\'s cycle and Direction', () => {
     expect(swappedTiming({ cycle: 8, direction: 'FORWARD' }, sine, sweep, false)).toEqual({ cycle: 2, direction: 'BOUNCE' })
   })
 
-  it('is one beat a step on a step FX, whatever its type\'s default, and a preset\'s cycle is the whole cycle (beat-timing plan D10)', () => {
+  it('is one beat a step on a step FX, whatever its type\'s default, and a preset\'s cycle counts what it says, the whole cycle where it says nothing (beat-timing plan D10)', () => {
     const chase = { stepsFrom: 'colours', defaultCycle: 4 }
     expect(newFxSpeed(chase)).toEqual({ cycle: 1, cycleUnit: 'STEP' })
     expect(newFxSpeed(chase, { cycle: null })).toEqual({ cycle: 1, cycleUnit: 'STEP' })
     expect(newFxSpeed(chase, { cycle: 4 })).toEqual({ cycle: 4, cycleUnit: 'CYCLE' })
+    expect(newFxSpeed(chase, { cycle: 2, cycleUnit: 'STEP' })).toEqual({ cycle: 2, cycleUnit: 'STEP' })
     expect(newFxSpeed(sweep)).toEqual({ cycle: 2 })
     expect(newFxSpeed(sweep, { cycle: 8 })).toEqual({ cycle: 8 })
+  })
+
+  it('takes a step preset\'s unit with its cycle on a swap that lands on the preset\'s cycle', () => {
+    const colourFade = presetDefaults({ defaultCycle: 4 }, { cycle: 2, cycleUnit: 'STEP' })
+    expect(swappedTiming({ cycle: 4, direction: 'FORWARD' }, sine, colourFade, true)).toEqual({
+      cycle: 2,
+      direction: 'FORWARD',
+      cycleUnit: 'STEP',
+    })
+    expect(swappedTiming({ cycle: 8, direction: 'FORWARD' }, sine, colourFade, true)).toEqual({ cycle: 8, direction: 'FORWARD' })
+    expect(swappedTiming({ cycle: 4, direction: 'FORWARD' }, sine, presetDefaults(sine, { cycle: 8 }), true)).toEqual({
+      cycle: 8,
+      direction: 'FORWARD',
+    })
   })
 })

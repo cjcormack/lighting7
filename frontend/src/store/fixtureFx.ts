@@ -228,6 +228,8 @@ export interface FxPreset {
   parameters?: Record<string, string>
   cycle?: number | null
   direction?: string | null
+  /** What [cycle] counts. */
+  cycleUnit?: CycleUnit | null
 }
 
 export interface AddFixtureFxRequest {

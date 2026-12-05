@@ -32,7 +32,8 @@ presets:
   - name: Colour Fade
     attribute: rgbColour
     parameters: {colours: "#ff0000,#0000ff", between: FADE, fade: 1}
-    cycle: 4.0
+    cycle: 2.0
+    cycleUnit: STEP
   - name: Colour Wave
     attribute: rgbColour
     parameters: {colours: "#000000,#ffffff", between: SMOOTH}

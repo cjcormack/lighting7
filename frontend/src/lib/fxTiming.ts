@@ -62,10 +62,12 @@ export function clampOwnBpm(bpm: number): number {
 /** A new effect's division (venue-visit plan D16): one bar. A wall-clock effect reads it as four seconds. */
 export const NEW_FX_DIVISION = 4
 
-/** What an FX type says a new one of it runs at: the library entry's two defaults. */
+/** What an FX type or preset says a new one of it runs at. */
 export interface FxDefaults {
   defaultCycle?: number
   defaultDirection?: string
+  /** What [defaultCycle] counts, where a preset names it. */
+  defaultCycleUnit?: CycleUnit | null
 }
 
 /**
@@ -74,11 +76,12 @@ export interface FxDefaults {
  */
 export function presetDefaults(
   entry: FxDefaults | null | undefined,
-  preset: { cycle?: number | null; direction?: string | null } | null | undefined,
+  preset: { cycle?: number | null; direction?: string | null; cycleUnit?: CycleUnit | null } | null | undefined,
 ): FxDefaults {
   return {
     defaultCycle: preset?.cycle ?? entry?.defaultCycle,
     defaultDirection: preset?.direction ?? entry?.defaultDirection,
+    defaultCycleUnit: preset?.cycle != null ? preset.cycleUnit : undefined,
   }
 }
 
@@ -94,17 +97,18 @@ export function newFxDivision(entry: FxDefaults | null | undefined): number {
 export const NEW_STEP_CYCLE = 1
 
 /**
- * A new FX's cycle and what it counts (beat-timing plan D10): on an FX that steps ([entry]'s
- * `stepsFrom`), [preset]'s cycle as the whole cycle where it names one, else one beat a step — the
- * type's own `defaultCycle` is not read, as the desk's add routes and MCP do not read it; on any
- * other, [newFxDivision] of the preset's or the type's.
+ * A new FX's cycle and what it counts (beat-timing plan D10). On a step FX: [preset]'s cycle in its
+ * unit (`CYCLE` where it names none), else one beat a step; the type's `defaultCycle` is not read.
+ * On any other: [newFxDivision] of the preset's or the type's.
  */
 export function newFxSpeed(
   entry: (FxDefaults & { stepsFrom?: string | null }) | null | undefined,
-  preset?: { cycle?: number | null } | null,
+  preset?: { cycle?: number | null; cycleUnit?: CycleUnit | null } | null,
 ): { cycle: number; cycleUnit?: CycleUnit } {
   if (entry?.stepsFrom == null) return { cycle: newFxDivision({ defaultCycle: preset?.cycle ?? entry?.defaultCycle }) }
-  return preset?.cycle == null ? { cycle: NEW_STEP_CYCLE, cycleUnit: 'STEP' } : { cycle: preset.cycle, cycleUnit: 'CYCLE' }
+  return preset?.cycle == null
+    ? { cycle: NEW_STEP_CYCLE, cycleUnit: 'STEP' }
+    : { cycle: preset.cycle, cycleUnit: preset.cycleUnit ?? 'CYCLE' }
 }
 
 /** A new FX's Direction: its type's own default, Bounce for the FX that bounce, else Forward. */
@@ -118,18 +122,20 @@ export function newFxDirection(entry: FxDefaults | null | undefined): FxDirectio
  * still stands at the old type's own default, when it takes the new type's — so a Sine Wave swapped
  * for a Sweep bounces at half a bar, as a new Sweep does, and a division or Direction the operator
  * chose stays theirs. [sameUnit] false (a beat FX for a wall-clock one) starts the division afresh.
+ * A new type's division taken with the unit [to] names comes with that `cycleUnit`.
  */
 export function swappedTiming(
   prev: { cycle?: number | null; direction?: FxDirection | null },
   from: FxDefaults | null | undefined,
   to: FxDefaults | null | undefined,
   sameUnit: boolean,
-): { cycle: number; direction: FxDirection } {
+): { cycle: number; direction: FxDirection; cycleUnit?: CycleUnit } {
   const division = prev.cycle
   const direction = prev.direction ?? 'FORWARD'
+  const fresh = !sameUnit || division == null || division === newFxDivision(from)
   return {
-    cycle:
-      !sameUnit || division == null || division === newFxDivision(from) ? newFxDivision(to) : division,
+    cycle: fresh || division == null ? newFxDivision(to) : division,
     direction: direction === newFxDirection(from) ? newFxDirection(to) : direction,
+    ...(fresh && to?.defaultCycleUnit != null ? { cycleUnit: to.defaultCycleUnit } : {}),
   }
 }

@@ -3,6 +3,7 @@ package uk.me.cormack.lighting7.sync
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import uk.me.cormack.lighting7.fx.CycleUnit
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -444,5 +445,13 @@ class LegacyNamesTest {
         ).jsonObject.getValue("ids").jsonArray.map { it.jsonPrimitive.content }.toSet()
         assertEquals(vector, LegacyNames.retiredFxIds)
     }
-}
 
+    @Test
+    fun `a step FX's whole cycle becomes its step, except on Each head or with no step (beat-timing plan D13)`() {
+        assertEquals(4.0 / 3 to CycleUnit.STEP, LegacyNames.perStepCycle(4.0, null, 3))
+        assertEquals(2.0 to CycleUnit.STEP, LegacyNames.perStepCycle(4.0, "CYCLE", 2))
+        assertEquals(4.0 to CycleUnit.STEP, LegacyNames.perStepCycle(4.0, null, 1))
+        assertEquals(1.0 to CycleUnit.CYCLE, LegacyNames.perStepCycle(1.0, "HEAD", 3), "a head's cycle is already its step")
+        assertEquals(4.0 to CycleUnit.CYCLE, LegacyNames.perStepCycle(4.0, null, 0), "no step to count")
+    }
+}

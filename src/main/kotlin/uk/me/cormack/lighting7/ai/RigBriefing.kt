@@ -203,7 +203,7 @@ class RigBriefing(private val state: State) {
             if (effect.presets.isNotEmpty()) {
                 sb.appendLine(
                     "  presets: " + effect.presets.joinToString("; ") { preset ->
-                        val timing = listOfNotNull(preset.cycle?.let { "cycle=$it" }, preset.direction?.let { "direction=$it" })
+                        val timing = listOfNotNull(preset.cycle?.let { "cycle=$it" }, preset.cycleUnit?.let { "cycleUnit=$it" }, preset.direction?.let { "direction=$it" })
                         "${preset.name} = on ${preset.attribute} " +
                             preset.parameters.entries.joinToString(", ") { "${it.key}=${it.value}" } +
                             (if (timing.isEmpty()) "" else " (${timing.joinToString(", ")})")

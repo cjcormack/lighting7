@@ -65,6 +65,7 @@ import uk.me.cormack.lighting7.sync.dto.CueStackJson
 import uk.me.cormack.lighting7.models.moveInDarkSettings
 import uk.me.cormack.lighting7.sync.dto.LookJson
 import uk.me.cormack.lighting7.models.DaoLook
+import uk.me.cormack.lighting7.models.DaoLookFxEntity
 import uk.me.cormack.lighting7.models.DaoSpeedMaster
 import uk.me.cormack.lighting7.models.DaoSpeedMasters
 import uk.me.cormack.lighting7.sync.dto.SpeedMasterJson
@@ -592,6 +593,51 @@ class ProjectRoundTripTest {
             Triple(look, paletteUnit, DaoCueAdHocFxEntity.all().mapNotNull { it.cycleUnit })
         }
         assertEquals(Triple("STEP", "CYCLE", listOf("STEP")), stored)
+    }
+
+    /**
+     * An archive written before v62 gives a step FX no unit, its cycle the whole chase: each imports as
+     * database step 19 leaves one (beat-timing plan D13), `STEP` at the cycle ÷ its three colours.
+     */
+    @Test
+    fun `an older archive's step FX imports counting per step`() {
+        val projectId = seedRichProject(state)
+        ProjectExporter(state).export(projectId, exportDirA)
+        val cycles = HashMap<String, Double>()
+        fun withoutUnit(fx: kotlinx.serialization.json.JsonObject): kotlinx.serialization.json.JsonObject {
+            if ("cycleUnit" !in fx) return fx
+            assertEquals(null, fx["timing"], "the rich project's step FX run One cycle for: Whole FX")
+            cycles[fx.getValue("uuid").toString().trim('"')] = fx.getValue("cycle").toString().toDouble()
+            return kotlinx.serialization.json.JsonObject(fx.filterKeys { it != "cycleUnit" })
+        }
+        fun rewrite(folder: String, change: (kotlinx.serialization.json.JsonObject) -> kotlinx.serialization.json.JsonObject) =
+            Files.walk(exportDirA.resolve(folder)).use { stream ->
+                stream.toList().filter { Files.isRegularFile(it) && it.toString().endsWith(".json") }.forEach { file ->
+                    val json = kotlinx.serialization.json.Json.parseToJsonElement(Files.readString(file)) as kotlinx.serialization.json.JsonObject
+                    Files.writeString(file, change(json).toString())
+                }
+            }
+        rewrite("looks") { look ->
+            val fx = (look["fx"] as kotlinx.serialization.json.JsonArray).map { withoutUnit(it as kotlinx.serialization.json.JsonObject) }
+            kotlinx.serialization.json.JsonObject(look + ("fx" to kotlinx.serialization.json.JsonArray(fx)))
+        }
+        rewrite("palettes") { palette ->
+            val fx = palette["fx"] as? kotlinx.serialization.json.JsonObject ?: return@rewrite palette
+            kotlinx.serialization.json.JsonObject(palette + ("fx" to withoutUnit(fx)))
+        }
+        rewrite("cueAdHocFx") { withoutUnit(it) }
+        assertEquals(3, cycles.size, "one step FX in each home")
+        wipeDatabase()
+        ProjectImporter(state).import(exportDirA, nameOverride = null)
+        transaction(state.database) {
+            val stored = DaoLookFxEntity.all().map { Triple(it.uuid, it.cycle, it.cycleUnit) } +
+                DaoPaletteFxEntity.all().map { Triple(it.uuid, it.cycle, it.cycleUnit) } +
+                DaoCueAdHocFxEntity.all().map { Triple(it.uuid, it.cycle, it.cycleUnit) }
+            for ((uuid, cycle) in cycles) {
+                val (_, imported, unit) = stored.single { it.first.toString() == uuid }
+                assertEquals(cycle / 3 to "STEP", imported to unit, "$uuid: its whole cycle over three colours, a step")
+            }
+        }
     }
 
     /** A stored FX's start (moving-head-fx plan D13) exports in each of its three homes, and only where set. */

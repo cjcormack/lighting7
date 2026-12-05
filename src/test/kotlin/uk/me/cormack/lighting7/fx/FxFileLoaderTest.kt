@@ -234,6 +234,44 @@ class FxFileLoaderTest {
         }
     }
 
+    private fun stepMetadata(tail: String): FxFileMetadata =
+        FxFileLoader.parseFxFile(
+            "/*---\nid: Chaser\nname: Chaser\nfamily: colour\noutputType: COLOUR\nstepsFrom: colours\n" +
+                "compatibleAttributes: [rgbColour]\nparameters:\n" +
+                "  - name: colours\n    type: colourList\n    default: \"#ff0000,#0000ff\"\n" +
+                tail.trimIndent() + "\n---*/\nFxOutput.Colour(Color.BLACK)\n",
+        ).first
+
+    @Test
+    fun `a step FX's preset says what its cycle counts (beat-timing plan D13)`() {
+        val parsed = stepMetadata(
+            """
+            presets:
+              - name: Slow
+                attribute: rgbColour
+                cycle: 2.0
+                cycleUnit: step
+              - name: Plain
+                attribute: rgbColour
+            """,
+        )
+        assertEquals(listOf("STEP", null), parsed.presets.map { it.cycleUnit })
+
+        val broken = listOf(
+            "presets:\n  - name: P\n    attribute: rgbColour\n    cycle: 4.0" to "a step FX's preset cycle says what it counts",
+            "presets:\n  - name: P\n    attribute: rgbColour\n    cycleUnit: STEP" to "it names none",
+            "presets:\n  - name: P\n    attribute: rgbColour\n    cycle: 4.0\n    cycleUnit: BAR" to "unknown cycleUnit 'BAR'",
+        )
+        for ((tail, problem) in broken) {
+            val error = assertFailsWith<IllegalArgumentException>(tail) { stepMetadata(tail) }
+            assertTrue(problem in error.message.orEmpty(), "expected '$problem' in '${error.message}'")
+        }
+        val noSteps = assertFailsWith<IllegalArgumentException> {
+            metadata("presets:\n  - name: P\n    attribute: dimmer\n    cycle: 2.0\n    cycleUnit: STEP")
+        }
+        assertTrue("this FX has none" in noSteps.message.orEmpty(), noSteps.message)
+    }
+
     @Test
     fun `controls are parsed beside the parameters and never land in them (venue-rig-fixes plan D20)`() {
         val parsed = metadata(

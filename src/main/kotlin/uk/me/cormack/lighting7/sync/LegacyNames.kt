@@ -1,6 +1,7 @@
 package uk.me.cormack.lighting7.sync
 
 import uk.me.cormack.lighting7.dmx.EasingCurve
+import uk.me.cormack.lighting7.fx.CycleUnit
 import uk.me.cormack.lighting7.fx.FxDirection
 import uk.me.cormack.lighting7.fx.WAVE_FAMILY
 import uk.me.cormack.lighting7.fx.WAVE_ID
@@ -973,6 +974,15 @@ object LegacyNames {
     fun definitionIds(definitionsJson: Sequence<String>): Set<String> = definitionsJson.mapNotNull {
         runCatching { (canonicalJson.parseToJsonElement(it) as JsonObject).let { d -> d["fxId"] ?: d["effectId"] }?.jsonPrimitive?.content }.getOrNull()
     }.toSet()
+
+    /**
+     * A step FX's cycle written before it had a unit (beat-timing plan D13), as database step 19 and the
+     * importer rewrite it: one step of [steps] at `cycle ÷ steps`, which runs the cycle it did because
+     * [CycleUnit.resolve] takes beat ticks of the product (P1). An FX with no step, or on *One cycle for:
+     * Each head* ([timing] `HEAD`), which `STEP` may not sit beside (D12), keeps its cycle as the whole.
+     */
+    fun perStepCycle(cycle: Double, timing: String?, steps: Int): Pair<Double, CycleUnit> =
+        if (steps < 1 || timing == TIMING_HEAD) cycle to CycleUnit.CYCLE else cycle / steps to CycleUnit.STEP
 
     private fun same(a: String, b: String) = normalizeFxType(a) == normalizeFxType(b)
 

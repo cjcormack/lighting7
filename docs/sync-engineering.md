@@ -463,10 +463,20 @@ play it the other way round.
 Beat-timing plan D8, D9: a stored FX — `LookFxJson`, `PaletteFxJson` and `CueAdHocFxJson` — gains
 `cycleUnit`, what `cycle` counts on a step FX: `STEP`, one of its steps (the cycle that runs is
 `cycle × steps`), or `CYCLE`, the whole cycle (`docs/fx-engineering.md` §"Speed per step"). It is omitted
-when null, which an FX with no steps always is and a step FX written before v62 is, so such an FX
-exports byte for byte as at v61 and an older archive's FX all read as the whole cycle, as they ran. The
-importer stores it canonically (`CycleUnit.canonical`: `step` as `STEP`, an unknown spelling as null);
-the rewrite of a null step row to `STEP` is beat-timing session 5's. A clone keeps it.
+when null, which an FX with no steps always is. The importer stores it canonically
+(`CycleUnit.canonical`: `step` as `STEP`, an unknown spelling as null). A clone keeps it.
+
+An archive's built-in step FX with no unit — every one written before v62 — imports as database step 19
+leaves one (beat-timing plan D13): `STEP` at `cycle ÷ steps`, or `CYCLE` on *One cycle for: Each head* or
+with no step, whatever the archive's format. The importer runs `state/CycleUnitConversion.kt`, which the
+step shares, over the project once every record is written (`convertCycleUnits`, as `convertPaletteLayers`
+runs after the palettes), since a Palette Steps FX counts the palettes it names and looks import before
+them; a palette sharing its uuid with another counts as the first by id, the copy the engine reads. An FX
+the project's definitions take keeps its null. The desk writes no new null on a step FX
+(`CycleUnit.toStored`), so the rewrite finds nothing in an export of today's desk. So a pull from an older desk, a snapshot restore
+and its review (which compares that import in today's format) all read an old chase as the per-step one the
+show holds. `LegacyNames.record` does not rewrite it, the count needing other records: a sync base from
+before the step differs from the next export, which pushes the rewrite as a local change.
 `SUPPORTED_FORMAT_VERSION = 62`; `MIN_SUPPORTED_FORMAT_VERSION` **stays 5**, and **`minReader` moves to
 62**: a v61 desk would run half a beat a colour as a half-beat cycle and push the unit away on its next
 export. `RichProjectFixture`'s *Steps chase* Look is half a beat a colour, the *steps-chase* palette an

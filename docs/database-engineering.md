@@ -171,6 +171,16 @@ loses it — unbacked when it holds no identity, else after a backup to `<db>.pr
 has its credentials deleted. `GitHubRetirementMigrationTest` runs it over
 `src/test/resources/db/pre-github-retirement.sql`, a database at 17; never regenerate it.
 
+**Step 19 follows it**: `state/CycleUnitMigration.kt` (beat-timing plan D13) gives every Look, cue and palette step
+FX with no `cycle_unit` one, through `state/CycleUnitConversion.kt`, which the archive importer shares: `STEP` at
+`cycle ÷ steps`, or `CYCLE` at its cycle on *One cycle for: Each head* or with no step, so each runs the ticks it ran
+(P1). The step count is the FX's own, read from the built-in's frontmatter and the stored parameters
+(`fx/StoredSteps.kt`), since no FX is compiled yet; an FX a project's definitions or a script take keeps its null.
+A published venue version's rows are rewritten with the rest, as every earlier FX step rewrote them. A database
+with no such FX is only marked; one with some is backed up first to `<db>.pre-cycle-unit-<utc>.db`.
+`CycleUnitMigrationTest` runs it over `src/test/resources/db/pre-cycle-unit.sql`, a database at 18; never regenerate
+it.
+
 A new one-shot step moves `SCHEMA_USER_VERSION` in `state/MigrationSupport.kt` to its number: a restore
 refuses a backup whose database is past it (`BACKUP_TOO_NEW`), and `RestoreApplyTest` fails until it moves.
 

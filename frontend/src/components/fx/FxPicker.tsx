@@ -448,7 +448,10 @@ export function FxPicker({
       const fromEntry = library?.find((e) => normalizeFxName(e.name) === normalizeFxName(running.fxType))
       const fromPreset = fromEntry?.presets?.find((p) => p.name === pickedPreset)
       const timing = swappedTiming(runningFx ?? {}, presetDefaults(fromEntry, fromPreset), defaults, fromUnit === toUnit)
-      const speed = timing.cycle === runningFx?.cycle ? {} : { cycle: timing.cycle }
+      const speed =
+        timing.cycle === runningFx?.cycle && (timing.cycleUnit == null || timing.cycleUnit === runningFx.cycleUnit)
+          ? {}
+          : { cycle: timing.cycle, ...(timing.cycleUnit != null ? { cycleUnit: timing.cycleUnit } : {}) }
       const direction = timing.direction === (runningFx?.direction ?? 'FORWARD') ? {} : { direction: timing.direction }
       const { blendMode, ...unblended } = spec
       const swapped = running.stacked === true ? unblended : { ...unblended, blendMode }
