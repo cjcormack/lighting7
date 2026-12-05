@@ -423,6 +423,10 @@ class RemoteSessionsTest : RouteIntegrationTest() {
         }
         assertRefused(post("/api/rest/projects/$projectId/scripts/compile", """{"name":"x","script":"println(2)"}"""), HttpStatusCode.Forbidden, "REMOTE_SCRIPTS_DISABLED")
         assertRefused(post("/api/rest/projects/$projectId/effects/arm", """{"on":true}"""), HttpStatusCode.Forbidden, "REMOTE_EFFECTS_DISABLED")
+        val cartridge = http.put("/api/rest/projects/$projectId/patches/1/cartridges") {
+            bearer(token()); contentType(ContentType.Application.Json); setBody("""{"fitted":true}""")
+        }
+        assertRefused(cartridge, HttpStatusCode.Forbidden, "REMOTE_EFFECTS_DISABLED")
         assertRefused(post("/api/rest/projects/$projectId/commands", """{"role":"RESET"}"""), HttpStatusCode.Forbidden, "REMOTE_COMMANDS_DISABLED")
     }
 

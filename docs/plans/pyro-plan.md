@@ -156,7 +156,7 @@ Never merge a later session's PR before an earlier one.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | Cartridges | planned | | | |
+| 1 | Cartridges | in review | `claude/keen-clarke-eu0ool` | | |
 | 2 | The Pyro panel | planned | | | |
 | 3 | Fire all loaded, in a cue | planned | | | |
 | 4 | The arm pad | planned | | | |
@@ -199,6 +199,19 @@ the next; whoever merges the last fills its own.
   `frontend/docs/ui-stage-views.md`'s cannons section; the KDoc on `EquinoxTwinShotMkIIFixture`.
 - **Checks:** the full `./gradlew test` locally, since a migration step lands; `npm run check:quick`
   in `frontend/`.
+- **Corrections found in the session:** `fx/CueHoldsTest` and `osc/OscActionsTest` assert nothing
+  about spent tubes, so they are unchanged. The cartridges route answers 400 `TRIGGER_UNKNOWN` for a
+  trigger the cannon lacks, as the fire route does, and 409 `CARTRIDGES_NOT_READ` until the desk has
+  read the table at start, so an operator's switch cannot race that read. The lock tests are in
+  `routes/EffectsRoutesTest`, which drives the service through its routes; there is no separate
+  service test class. `./gradlew test --tests` over the root project's packages must be spelled
+  `./gradlew :test --tests …`: unqualified, `:launcher:test` fails with "No tests found".
+  Two fires inside one 300 ms pulse do not both pulse: the channel merges them into one longer
+  pulse, so the cannon fires once. The second is refused (409 `TRIGGER_STILL_FIRING`, skip reason
+  `STILL_FIRING`, no stamp, no `effects.fired`), and the lock test asserts that one of two
+  simultaneous fires on a tube fires. *+60 s* (D6) is still `arm()` while armed, sent with
+  `seconds` = what is left plus 60, capped at the desk's 600, so it never shortens a longer arm.
+  Switching a cartridge with no show running is 409 `CARTRIDGES_NOT_READ`, not `TRIGGER_UNKNOWN`.
 
 ### Session 2 — The Pyro panel
 

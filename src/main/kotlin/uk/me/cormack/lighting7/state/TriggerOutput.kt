@@ -74,6 +74,9 @@ class TriggerOutput(private val fixtures: Fixtures) : ParkSource, FixturesChange
         return true
     }
 
+    /** Whether [trigger] on [fixtureKey] is mid-pulse: raised by a fire and not yet ended. */
+    fun isPulsing(fixtureKey: String, trigger: String): Boolean = (fixtureKey to trigger) in pulsing
+
     fun endPulse(fixtureKey: String, trigger: String) {
         if (pulsing.remove(fixtureKey to trigger)) rebuild()
     }

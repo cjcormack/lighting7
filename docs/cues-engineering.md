@@ -468,11 +468,12 @@ deliberately unlike everything else a cue carries:
   arming a moment later does not bring them back. An event scheduled under an arm that has dropped
   by its offset — a disarm, a lapse, a stack stop, a project switch, even if armed again since — is
   skipped too; extending a held arm (arming again while armed) is not a drop. In Blind every event is **rehearsed** instead: the
-  burst is drawn, nothing is sent, no arm is needed and no tube is spent.
+  burst is drawn, nothing is sent, no arm or cartridge is needed and nothing is recorded.
 - **They are not channel values.** Nothing composes, crossfades, records or stomps them. A fire is a
   backend-timed pulse, ~300 ms high then idle, written above composition through the show's
   `TriggerOutput` (`docs/fixtures-engineering.md` §"One-shot triggers").
-- **A spent tube sends nothing.** An event reaching one is skipped and announced (`SPENT`).
+- **An empty tube sends nothing.** An event reaching a tube with no cartridge is skipped and announced
+  (`NO_CARTRIDGE`). A fire leaves the cartridge in, so the next GO fires the tube again (pyro plan D3).
 
 The write is whole-list: `PUT /api/rest/projects/{id}/cues/{cueId}/events`
 `{events: [{patchId, trigger, offsetMs}]}`, answered with the list as stored (`CueEventDto`:

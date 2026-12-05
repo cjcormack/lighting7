@@ -967,7 +967,7 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
     }
 
     /**
-     * The desk's one-shot effects (stage-view plan session 9): the arm, every fire, the spent tubes
+     * The desk's one-shot effects (stage-view plan session 9): the arm, every fire, the cartridges
      * and the cue events a GO schedules — `effects.armed`, `effects.fired`, `effects.skipped`.
      * Re-attached to the new show on a switch, which disarms; see [EffectsService].
      */
@@ -1740,6 +1740,10 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
         // beat-timing plan step 19: every step FX with no unit given one, backed up first when one
         // moves. After step 18. `CycleUnitMigration.kt`.
         CycleUnitMigration.runIfNeeded(ds, database, dbPath)
+
+        // pyro plan step 20: the spent tubes dropped, since a tube now holds a cartridge or not, backed
+        // up first when it holds rows. After step 19. `CartridgesMigration.kt`.
+        CartridgesMigration.runIfNeeded(ds, database, dbPath)
 
         databaseInitWindow = startedAt to java.time.Instant.now()
         return database

@@ -47,8 +47,8 @@ reaching outside the app's own data directory, so both are `adminOnly {}`.
 
 **Arming and firing are not admin territory either, and not operator-only** (stage-view plan
 session 9, D16). The design record's D16 said arming was "operator-only"; the plan overrides it, and
-the plan wins: **both roles may arm the desk, fire a tube and reload one on the desk's own
-listener** — `POST /projects/{id}/effects/arm`, `…/patches/{id}/fire`, `…/patches/{id}/reload` sit
+the plan wins: **both roles may arm the desk, fire a tube and switch its cartridge on the desk's own
+listener** — `POST /projects/{id}/effects/arm`, `…/patches/{id}/fire`, `PUT …/patches/{id}/cartridges` sit
 in no `adminOnly {}` subtree and call no `requireAdmin()`. The reasoning is the scripts paragraph's:
 whoever is standing at the desk running the show is who fires the confetti, and an arm that only an
 admin could give would make the operator fetch one mid-show. What gates the cannons is not a role
@@ -59,7 +59,7 @@ spends something physical in a room a remote caller cannot see. They are REST ra
 commands for the next paragraph's reason: the socket gains no operation. **The arm itself is the
 consent to a cue's events, wherever the GO comes from** (a decision made in session 9's review): a
 GO from a remote session or Claude into a cue with events fires them while the desk is armed, as a
-GO at the desk would; what a remote caller cannot do is arm, fire a tube outright or reload one.
+GO at the desk would; what a remote caller cannot do is arm, fire a tube outright or switch its cartridge.
 
 **Fixture commands follow the cannons exactly** (fixture optics plan session 7, D13): **both roles
 may run a reset, a lamp strike or a lamp off on the desk's own listener** — `POST

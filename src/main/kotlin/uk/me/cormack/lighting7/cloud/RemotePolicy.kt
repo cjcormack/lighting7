@@ -10,7 +10,7 @@ import java.util.concurrent.atomic.AtomicReference
 data class RemotePolicySettings(
     /** Compile, run or save a script. */
     val allowScripts: Boolean = false,
-    /** Arm the desk, fire a one-shot trigger or reload one. */
+    /** Arm the desk, fire a one-shot trigger or set its cartridge. */
     val allowEffects: Boolean = false,
     /** Run a fixture command (a reset, a lamp strike, a lamp off), MCP included. */
     val allowCommands: Boolean = false,
