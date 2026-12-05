@@ -59,12 +59,13 @@ private val valueTargetSchema = buildJsonObject {
     put("required", buildJsonArray { add("type"); add("key") })
 }
 
-/** An effect's cycle, where the tools describe one. One bar is venue-visit plan D16's default. */
+/** An effect's cycle, where the tools describe one. Four beats is venue-visit plan D16's default. */
 private const val CYCLE_DESCRIPTION =
-    "FX cycle length in beats of its tempo — its speed master's, or its ownBpm: 0.25=16th, 0.5=8th, 1.0=one beat, " +
-        "2.0=half a bar, 4.0=one bar, 8.0=two bars. The desk's editor shows this as Speed, ×1 being one bar (4.0), " +
-        "×2 half a bar, ×½ two bars. A wall-clock FX's cycle is seconds instead. Under cycleUnit STEP it is one step's " +
-        "length instead of the whole cycle's. Omit for one bar (4.0), or one beat a step on an FX that steps."
+    "FX cycle length in beats of its tempo — its speed master's, or its ownBpm: 0.25=a quarter beat, 0.5=half a " +
+        "beat, 1.0=one beat, 2.0=two beats, 4.0=four beats, 8.0=eight beats. The desk's editor reads it the same " +
+        "way: One cycle: 4 beats. A wall-clock FX's cycle is seconds instead. Under cycleUnit STEP it is one step's " +
+        "length instead of the whole cycle's (Each colour: 1 beat). Omit for four beats (4.0), or one beat a step on " +
+        "an FX that steps."
 
 /** Timing (terminology plan D22), the same on every FX schema. */
 private val timingSchema = buildJsonObject {
@@ -102,8 +103,8 @@ private const val SECONDS_DESCRIPTION =
 
 /** Own tempo (fx-speed plan D3), in the tools' words. */
 private const val OWN_BPM_DESCRIPTION =
-    "Run on its own tempo, 20–300 BPM, following no speed master: cycle stays in beats of this tempo, so one bar " +
-        "(4.0) at 60 is a four-second cycle (for a slow breathe that must not move with the masters). A beat FX only; " +
+    "Run on its own tempo, 20–300 BPM, following no speed master: cycle stays in beats of this tempo, so four " +
+        "beats (4.0) at 60 is a four-second cycle (for a slow breathe that must not move with the masters). A beat FX only; " +
         "not with speedMasterUuid or rateSpeedMasterUuid."
 
 /**
@@ -140,9 +141,9 @@ private fun kotlinx.serialization.json.JsonObjectBuilder.putFxDynamics() {
         put(
             "description",
             "Where the FX is in its cycle when it is pressed. FREE runs on its speed master's beat grid, so a Look " +
-                "pressed mid-bar comes in mid-cycle. RESTART starts on its first step at the press. NEXT_BEAT and " +
-                "NEXT_BAR hold the first step until the master's next beat or bar (four beats), then run; a wall-clock FX " +
-                "runs both as RESTART. Runs count from the start. An FX already running when its cue or Look is pressed " +
+                "pressed between the master's beats comes in mid-cycle. RESTART starts on its first step at the press. " +
+                "NEXT_BEAT holds the first step until the master's next beat, then runs; NEXT_BAR (the editor's Next 4th " +
+                "beat) until its next fourth beat, counted from its last Resync. A wall-clock FX runs both as RESTART. Runs count from the start. An FX already running when its cue or Look is pressed " +
                 "again keeps its place. Set it on each FX of a Look that should start together. Omit for FREE.",
         )
     })

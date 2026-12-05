@@ -1,5 +1,5 @@
 {
-  "about": "FX speed (fx-speed plan P2): the rules the desk and the editor both compute. `snaps` is a cycle in beats and whether it is a power of two of a beat, where a forever FX glides back onto its master's grid (D6); `glides` that glide's length and grid in master ticks, 24 a beat, two cycles under Bounce, null where it does not glide; `speeds` a Speed and the cycle the editor writes for it, rounded to whole ticks, with the ticks the desk runs and the Speed that runs (D1); `taps` tap times in ms and the tempo TapTempo counts from them, null before it has two (the last four taps, any more than two seconds older than the newest dropped). The surface's FX speed (D13): `detents` an encoder's quarter-octave detents from a Speed, stopping at a power of two it would pass; `faders` a fader's position and the Speed it sets, ×¼ to ×4 stuck at each power of two; `positions` where an encoder's ring (a step a quarter of an octave, ×1 at 64, the whole ×1/512–×32 range in 28 to 84) and a fader (×¼–×4, at the nearer end past it) show a Speed. Speed per step (beat-timing plan D8): `perSteps` a step FX's `cycle` under `STEP`, its step count, the cycle that comes to (the desk's `CycleUnit.resolve`) with the ticks it runs as on a beat FX, and the chip and the editor's words for it. Shared by FxSpeedPhaseTest and fxSpeed.test.ts; change both sides together.",
+  "about": "FX speed (fx-speed plan P2): the rules the desk and the editor both compute. `snaps` is a cycle in beats and whether it is a power of two of a beat, where a forever FX glides back onto its master's grid (D6); `glides` that glide's length and grid in master ticks, 24 a beat, two cycles under Bounce, null where it does not glide; `speeds` a Speed and the cycle the editor writes for it, rounded to whole ticks, with the ticks the desk runs, the Speed that runs (D1) and the chip that says it in beats (beat-timing plan D14); `taps` tap times in ms and the tempo TapTempo counts from them, null before it has two (the last four taps, any more than two seconds older than the newest dropped). The surface's FX speed (D13): `detents` an encoder's quarter-octave detents from a Speed, stopping at a power of two it would pass; `faders` a fader's position and the Speed it sets, ×¼ to ×4 stuck at each power of two; `positions` where an encoder's ring (a step a quarter of an octave, ×1 at 64, the whole ×1/512–×32 range in 28 to 84) and a fader (×¼–×4, at the nearer end past it) show a Speed. Speed per step (beat-timing plan D8): `perSteps` a step FX's `cycle` under `STEP`, its step count, the cycle that comes to (the desk's `CycleUnit.resolve`) with the ticks it runs as on a beat FX, and the chip and the editor's words for it. Shared by FxSpeedPhaseTest and fxSpeed.test.ts; change both sides together.",
   "snaps": [
     { "cycle": 0.125, "snapped": true },
     { "cycle": 0.25, "snapped": true },
@@ -27,14 +27,14 @@
     { "cycle": 4, "direction": "FORWARD", "runs": 2, "glide": null }
   ],
   "speeds": [
-    { "speed": 1, "cycle": 4, "ticks": 96, "runsAt": 1 },
-    { "speed": 0.5, "cycle": 8, "ticks": 192, "runsAt": 0.5 },
-    { "speed": 2, "cycle": 2, "ticks": 48, "runsAt": 2 },
-    { "speed": 32, "cycle": 0.125, "ticks": 3, "runsAt": 32 },
-    { "speed": 0.001953125, "cycle": 2048, "ticks": 49152, "runsAt": 0.001953125 },
-    { "speed": 3, "cycle": 1.3333333333333333, "ticks": 32, "runsAt": 3 },
-    { "speed": 5, "cycle": 0.7916666666666666, "ticks": 19, "runsAt": 5.052631578947368 },
-    { "speed": 0.6666666666666666, "cycle": 6, "ticks": 144, "runsAt": 0.6666666666666666 }
+    { "speed": 1, "cycle": 4, "ticks": 96, "runsAt": 1, "chip": "4 beats/cycle" },
+    { "speed": 0.5, "cycle": 8, "ticks": 192, "runsAt": 0.5, "chip": "8 beats/cycle" },
+    { "speed": 2, "cycle": 2, "ticks": 48, "runsAt": 2, "chip": "2 beats/cycle" },
+    { "speed": 32, "cycle": 0.125, "ticks": 3, "runsAt": 32, "chip": "⅛ beat/cycle" },
+    { "speed": 0.001953125, "cycle": 2048, "ticks": 49152, "runsAt": 0.001953125, "chip": "2048 beats/cycle" },
+    { "speed": 3, "cycle": 1.3333333333333333, "ticks": 32, "runsAt": 3, "chip": "1.33 beats/cycle" },
+    { "speed": 5, "cycle": 0.7916666666666666, "ticks": 19, "runsAt": 5.052631578947368, "chip": "0.79 beat/cycle" },
+    { "speed": 0.6666666666666666, "cycle": 6, "ticks": 144, "runsAt": 0.6666666666666666, "chip": "6 beats/cycle" }
   ],
   "taps": [
     { "times": [0], "bpm": null },
@@ -87,6 +87,6 @@
     {"perStep": 4, "steps": 2, "wallClock": false, "cycle": 8, "chip": "4 beats/step", "words": "4 beats a colour", "ticks": 192},
     {"perStep": 1.3333333333333333, "steps": 3, "wallClock": false, "cycle": 4.0, "chip": "1.33 beats/step", "words": "1.33 beats a colour", "ticks": 96},
     {"perStep": 0.8, "steps": 5, "wallClock": false, "cycle": 4.0, "chip": "0.8 beat/step", "words": "0.8 beat a colour", "ticks": 96},
-    {"perStep": 0.5, "steps": 3, "wallClock": true, "cycle": 1.5, "chip": "0.5 s/step", "words": "0.5 s a colour"}
+    {"perStep": 0.5, "steps": 3, "wallClock": true, "cycle": 1.5, "chip": "0.5 s/step at 120 BPM", "words": "0.5 s a colour"}
   ]
 }

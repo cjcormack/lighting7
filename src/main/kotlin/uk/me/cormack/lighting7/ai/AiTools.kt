@@ -2772,12 +2772,12 @@ class AiTools(private val state: State) {
      * An Own tempo beside a master is refused — two answers to one question — as is one on a
      * wall-clock effect. The old `seconds` is read by D5: a beat effect onto Own tempo 120 at twice a
      * `cycle` sent as seconds, else at the tempo of the master it would have followed with its cycle
-     * kept; a wall-clock effect onto Natural. An omitted `cycle` is the FX's own default (one bar but
+     * kept; a wall-clock effect onto Natural. An omitted `cycle` is the FX's own default (four beats but
      * where its frontmatter says otherwise), and a **beat** effect that names no master and is not on
      * Own tempo is stamped with the master whose `family` matches its family — the library's family
      * for its type, else the call's — as the effect editor stamps a new effect. Null keeps meaning
      * master 1 everywhere: the stamp is a uuid written at creation, never a rule resolved later. A
-     * wall-clock effect is left on Natural, since "one bar" means nothing to an effect timed in seconds.
+     * wall-clock effect is left on Natural, since four beats mean nothing to an effect timed in seconds.
      *
      * `cycleUnit` (beat-timing plan D8, D10) is `STEP` on an FX that steps and names no `cycle` — one beat
      * a step — and the whole cycle on one that names a cycle alone; `STEP` on an FX with no steps, or

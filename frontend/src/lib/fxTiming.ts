@@ -59,7 +59,7 @@ export function clampOwnBpm(bpm: number): number {
   return Math.min(OWN_BPM_MAX, Math.max(OWN_BPM_MIN, Math.round(bpm * 10) / 10))
 }
 
-/** A new effect's division (venue-visit plan D16): one bar. A wall-clock effect reads it as four seconds. */
+/** A new effect's division (venue-visit plan D16): four beats. A wall-clock effect reads it as four seconds. */
 export const NEW_FX_DIVISION = 4
 
 /** What an FX type or preset says a new one of it runs at. */
@@ -72,7 +72,7 @@ export interface FxDefaults {
 
 /**
  * What a picker preset starts at (fx-settings plan D4): its own cycle and Direction, else its FX's —
- * so the *Focus Pull* preset bounces at half a bar, as Focus Pull did.
+ * so the *Focus Pull* preset bounces at two beats, as Focus Pull did.
  */
 export function presetDefaults(
   entry: FxDefaults | null | undefined,
@@ -86,7 +86,7 @@ export function presetDefaults(
 }
 
 /**
- * A new FX's division: its type's own default (half a bar for the FX that bounce, terminology plan
+ * A new FX's division: its type's own default (two beats for the FX that bounce, terminology plan
  * D24), else [NEW_FX_DIVISION].
  */
 export function newFxDivision(entry: FxDefaults | null | undefined): number {
@@ -120,7 +120,7 @@ export function newFxDirection(entry: FxDefaults | null | undefined): FxDirectio
 /**
  * The division and Direction an FX swapped for another type keeps: each carries over, unless it
  * still stands at the old type's own default, when it takes the new type's — so a Sine Wave swapped
- * for a Sweep bounces at half a bar, as a new Sweep does, and a division or Direction the operator
+ * for a Sweep bounces at two beats, as a new Sweep does, and a division or Direction the operator
  * chose stays theirs. [sameUnit] false (a beat FX for a wall-clock one) starts the division afresh.
  * A new type's division taken with the unit [to] names comes with that `cycleUnit`.
  */

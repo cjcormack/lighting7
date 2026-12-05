@@ -476,7 +476,7 @@ palette is generic and single-row — `paletteSwatch` in `components/busking/pad
 the same two exclusions `isOfferable` makes in `FxColourPalettes.tsx`, and for the same reason:
 `rows[0]` under a name covering several rows states one of them as the whole thing. An FX
 palette has no rows, so it draws the wave in the swatch's place and an `FxPadDetail` line
-(`Colour Wave · ×8 · M2`). That detail is a **component** and not a string built by the caller:
+(`Colour Wave · ½ beat/cycle · M2`). That detail is a **component** and not a string built by the caller:
 the master's label is a live value, hooks cannot be conditional, and a hook in the loop would make
 every value pad in the library subscribe to the master bank. (The palette sheet's Master column
 answers the same question the other way — it names masters from the project's *stored* bank,
@@ -501,7 +501,7 @@ neither for a blend that is neither), landing `withCentreMode` on every movement
 batch, a value palette in it named and skipped; any other FX palette still reads out. The
 FX library comes from the route, as the masters do. A pad's face says ***around*** for a
 palette spelled that way (`isAroundSpelling`, in `FxPadDetail` and `padFace`'s static line). It adds ← or ↔ for a
-backward or bouncing palette and the amount where it is under 100 % — *Colour Cycle · ×1 · M2 · ← ·
+backward or bouncing palette and the amount where it is under 100 % — *Colour Cycle · 1 beat/step · M2 · ← ·
 60 %* (effects plan §4.1, `lib/fxDynamics.ts`'s `fxDynamicsParts`, both lines).
 
 ### The busk layout

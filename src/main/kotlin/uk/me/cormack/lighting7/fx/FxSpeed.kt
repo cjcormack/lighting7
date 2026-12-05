@@ -13,8 +13,8 @@ import kotlin.math.roundToLong
 
 /**
  * An FX's **Speed** (fx-speed plan D1, D4) as the desk computes it: `4 ÷ cycle` on a beat FX (cycle
- * in beats), `2 ÷ cycle` on a wall-clock one (cycle in seconds), ×1 one bar at the running tempo on
- * either. The editor's `frontend/src/lib/fxSpeed.ts` speaks the same rules, and
+ * in beats), `2 ÷ cycle` on a wall-clock one (cycle in seconds), ×1 four beats a cycle at the running
+ * tempo on either. The editor's `frontend/src/lib/fxSpeed.ts` speaks the same rules, and
  * `src/test/resources/fx/fxSpeed.fixture.json` pins the two together (P2).
  *
  * The surface's *FX speed* (D13) is the only caller that writes a Speed here: an encoder's detent

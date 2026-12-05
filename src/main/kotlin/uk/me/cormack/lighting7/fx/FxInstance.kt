@@ -951,7 +951,7 @@ class FxInstance internal constructor(
     /**
      * Where the effect's count began, when it counts from its own start ([FxPhase.countsFromAnchor]):
      * an N-shot's ([FxDynamics.runs], D9) and an anchored [FxDynamics.start]'s (D13). A beat effect's
-     * is the master tick of its first pass, or the beat or bar boundary after it that its start waits
+     * is the master tick of its first pass, or the beat or fourth-beat boundary after it that its start waits
      * for; [UNANCHORED] before then. Owned by the engine's compose pass, so plain fields; set again
      * from the next pass whenever the count is cleared, so a count given to a running effect runs from
      * then. Carried across `FxEngine.updateFx`'s swap, a restore and a split, so only a spawn anchors.
@@ -1257,7 +1257,7 @@ class FxInstance internal constructor(
             (ticks < anchorTick && (ticks < anchorSeenTick || dynamics.start.offGrid(anchorTick, origin)))
         ) {
             // A master whose count went backwards (a reload) re-anchors rather than counting negative;
-            // one still short of the beat or bar it waits for keeps waiting, on the grid it now has.
+            // one still short of the beat or fourth beat it waits for keeps waiting, on the grid it now has.
             anchorTick = dynamics.start.anchorAt(ticks, origin)
         }
         anchorSeenTick = ticks

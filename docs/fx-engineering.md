@@ -303,24 +303,29 @@ FX reference timing via `CycleLength` constants:
 | `HALF_BEAT` | 0.5 | Half beat |
 | `ONE_BEAT` | 1.0 | One beat |
 | `TWO_BEATS` | 2.0 | Two beats |
-| `ONE_BAR` | 4.0 | Four beats — a new FX's default (venue-visit plan D16) |
+| `ONE_BAR` | 4.0 | Four beats — a new FX's default (venue-visit plan D16). The name is a script's; the desk says beats |
 | `TWO_BARS` | 8.0 | Eight beats |
 
-What a person reads is the FX's **Speed** (fx-speed plan D1, D2), never the cycle: how fast it runs
-against its tempo, ×1 one cycle a bar and each snap doubling or halving it. It is a view of the
-stored `cycle` — `4 ÷ cycle` on a beat FX, on a master or its Own tempo; `2 ÷ cycle` on a wall-clock
-FX, whose cycle is seconds, on a rate master or Natural — so ×1 is one bar at the running tempo on
-either and nothing stored changed. A beat FX runs its cycle as whole ticks, 24 a beat
-(`FxPhase.beatCycleTicks` truncates the rest), so the editor writes a cycle rounded to whole ticks
-and every label says the Speed that runs: ×5 is 19 ticks, `×5.05`. The editor's slider runs ×1/16
-to ×16 on a log scale, labelled ×¼ ×½ ×1 ×2 ×4 and ticked at ×1/16 ×⅛ ×8 ×16, sticks at every power
-of two unless ⌥ is held, and ends in a typed value (`⅔`, `2/3`, `0.5`) from ×1/512 to ×32; the
-graph's Speed handle drags on the same scale, snapping to powers of two. The readout beneath it says
-the cycle in seconds at the tempo the FX runs at, live, and in bars or beats where the Speed is a
-power of two: *1 bar · 1.82 s a cycle at 132 BPM*. Chips read `×1 · M1`, `×½ · Own 96`. The
-arithmetic, the snaps and the words are `frontend/src/lib/fxSpeed.ts`, pinned to the desk's snap
-and whole ticks, and to `TapTempo`, by `src/test/resources/fx/fxSpeed.fixture.json`
-(`FxSpeedPhaseTest`, `fxSpeed.test.ts`).
+What a person reads is the FX's **Speed** (fx-speed plan D1, D2), a view of the stored `cycle` that
+says **beats, never bars** (beat-timing plan D14): a master has no time signature. An FX with no
+steps reads *One cycle: 4 beats*; a step FX counted per step reads *Each colour: 1 beat*
+(§"Speed per step"). The slider's scale is ×: `4 ÷ cycle` on a beat FX, on a master or its Own
+tempo; `2 ÷ cycle` on a wall-clock FX, whose cycle is seconds, on a rate master or Natural; ×1 is
+four beats a cycle, and each snap doubles or halves it. A beat FX runs its cycle as whole ticks, 24
+a beat (`FxPhase.beatCycleTicks` truncates the rest), so the editor writes a cycle rounded to whole
+ticks and every label says the beats that run: ×5 is 19 ticks, `0.79 beat/cycle`. The editor's
+slider, labelled *One cycle*, runs ×1/16 to ×16 on a log scale, its snaps labelled ×¼ ×½ ×1 ×2 ×4 and
+ticked at ×1/16 ×⅛ ×8 ×16, sticks at every power of two unless ⌥ is held, and ends in a typed value
+(`⅔`, `2/3`, `0.5`) from ×1/512 to ×32; the graph's Speed handle drags on the same scale, snapping to
+powers of two. The readout beneath it says the beats a cycle and the cycle's seconds at the tempo the
+FX runs at, live: *4 beats a cycle · 1.82 s at 132 BPM*. A wall-clock FX has no beat, and says its
+seconds alone: *2 s a cycle at 120 BPM*. Chips read `4 beats/cycle · M1`, `8 beats/cycle · Own 96`,
+and `4 s/cycle at 120 BPM` on a wall-clock FX: a chip does not know a rate master's tempo, and the
+stored cycle is seconds only at Natural's 120, so it names that tempo and the readout gives the
+seconds that run. Only the slider, its typed value and a surface's *FX speed* (§"Control-surface
+bindings") say ×. The arithmetic, the snaps and the words are `frontend/src/lib/fxSpeed.ts`,
+pinned to the desk's snap and whole ticks, and to `TapTempo`, by
+`src/test/resources/fx/fxSpeed.fixture.json` (`FxSpeedPhaseTest`, `fxSpeed.test.ts`).
 
 Tap in the editor's Speed section goes where the section is (D8): in the live FX editor it holds the
 master in the programmer (`programmer.tapTempo`, `programmer.setTempo` for the typed tempo); in the
@@ -397,7 +402,7 @@ The editor's Speed section on a step FX under `STEP` reads *Each colour* (the FX
 palette*, *Each slot*), chips ¼, ½, 1 beat, 2 and 4 and a typed value, and a readout of the step, the
 count and the cycle: *1 beat a colour · 3 colours, 3 beats a cycle · 0.5 s a colour at 120 BPM*.
 *Count by: Step · Whole cycle* beneath moves the unit keeping the cycle that runs (and leaves *One
-cycle for: Each head*, which `STEP` hides). Chips read `1 beat/step · M1`. The per-step arithmetic and
+cycle for: Each head*, which `STEP` hides). Chips read `1 beat/step · M1`, and `0.5 s/step at 120 BPM` on a wall-clock FX. The per-step arithmetic and
 words are in `frontend/src/lib/fxSpeed.ts`, pinned by the shared fixture's `perSteps`.
 
 ## FX types
@@ -594,8 +599,8 @@ running Wave drives. A project FX definition may not take the id `Wave` (`retire
 
 **Presets** (D4) keep the familiar names in the picker: frontmatter `presets`, each a `name`, an
 `attribute`, `parameters` over the FX's defaults and, where they differ from the FX's, a `cycle` and
-`direction`. Wave's are *Strobe* (Square at 10 %, on the dimmer), *Chase* (Square on for one head), *Zoom Wave*, *Iris Pulse*, *Frost
-Pulse* and *Focus Pull* (Ramp up, `SINE_IN_OUT`, bouncing at half a bar). The library answers them
+`direction`; a step FX's preset that names a `cycle` names its `cycleUnit` beside it (§"Speed per step"). Wave's are *Strobe* (Square at 10 %, on the dimmer), *Chase* (Square on for one head), *Zoom Wave*, *Iris Pulse*, *Frost
+Pulse* and *Focus Pull* (Ramp up, `SINE_IN_OUT`, bouncing at two beats). The library answers them
 (`FxTypeInfo.presets`, `FxPreset`), `describe_rig` lists them beside each FX's attributes, and the picker draws each under the
 family its attribute gives, on a head that has the attribute (`FxPicker`); a tap starts Wave with the
 preset's parameters, cycle and Direction, and a tap on another preset of the running FX swaps its
@@ -640,7 +645,7 @@ does — the plan's one recorded exception to D3.
 `startPan` / `startTilt` to `endPan` / `endTilt` along `curve` — each shape the old FX's maths line
 for line. A Line's ends and a centred shape's centre and size are each `shownWhen` the other's
 shapes, so the editor draws only what the shape reads. Its defaults are Circle's and Sweep's; its
-presets are *Sweep*, *Pan Sweep* and *Tilt Sweep*, each a Line that bounces at half a bar as the
+presets are *Sweep*, *Pan Sweep* and *Tilt Sweep*, each a Line that bounces at two beats as the
 sweeps did. **The Centre question** (D12) is asked only of a shape whose centre is drawn: the client's
 `hasCentre(entry, parameters)` reads the centres through their `shownWhen` (`isParamShown`), so a Line
 asks nothing, starts on Override and, when the shape moves to or from a Line, the blend moves with it
@@ -1110,13 +1115,13 @@ the FX in the FxRegistry with `source = BUILT_IN`.
 
 Two optional frontmatter keys say what a **new** instance runs at, read as `defaultTiming` is:
 `defaultDirection` (`FORWARD`, `BACKWARD` or `BOUNCE`; `FxInstance` starts its dynamics on it) and
-`defaultCycle` (beats a cycle, one bar when absent). Colour Fade (legacy) declares `BOUNCE` at
+`defaultCycle` (beats a cycle, four when absent). Colour Fade (legacy) declares `BOUNCE` at
 `2.0` (terminology plan D24), as Wave's *Focus Pull* and Path's sweep presets do: they once
 bounced by a `pingPong` parameter over a one-bar cycle, so a new one looks as it did. The library answers both (`FxTypeInfo`), and every
 door that makes an FX without naming them takes them: the add routes, the programmer's bare press,
 the MCP tools, the picker and the palette editor. A swap to another type in the picker or the
 palette editor takes the new type's where the FX still stood at the old type's
-(`swappedTiming`). A user FX definition has neither, so runs Forward at one bar.
+(`swappedTiming`). A user FX definition has neither, so runs Forward at four beats.
 
 ### Parameters
 
@@ -1836,9 +1841,9 @@ A Resync moves a master's origin to a later beat event (§"Speed Masters"); the 
 never move.
 
 **Where an FX starts** (moving-head-fx plan D13). A beat FX's clock is its master's tick count, so a
-`FREE` FX — the default, and every FX stored before the field — pressed mid-bar comes in mid-cycle.
+`FREE` FX — the default, and every FX stored before the field — pressed between beats comes in mid-cycle.
 `FxStart` (`fx/FxStart.kt`) is the stored choice, an `FxDynamics` field: `RESTART` anchors the clock at
-the FX's first pass, `NEXT_BEAT` and `NEXT_BAR` at the master's next beat or fourth beat at or after it,
+the FX's first pass, `NEXT_BEAT` and `NEXT_BAR` (*Next beat*, *Next 4th beat*: the stored name is kept, beat-timing plan D14) at the master's next beat or fourth beat at or after it,
 a tick `1 + 24n` or `1 + 96n` (`FxStart.anchorAt`), the grid a `FREE` FX's phase 0 falls on. The
 anchor is
 `FxInstance.anchorTick`, the one a run count reads, so runs count from the start; it is set on the first
@@ -1872,7 +1877,7 @@ shift, linearly over one new cycle from the tick of the change, to the nearest m
 one's would — after which its phase is an unmoved FX's: at a snap each cycle starts on a bar or a
 beat again. It moves at most half a grid, at most a cycle, in a cycle, so it never runs backwards. An
 FX with runs keeps its count and does not glide, nor does a `RESTART` FX, which counts from the press and
-so has no grid to glide to (a `NEXT_` FX glides onto whole cycles from its anchor, a beat or a bar); nor does a wall-clock FX, Own tempo included, which
+so has no grid to glide to (a `NEXT_` FX glides onto whole cycles from its anchor, a beat or a fourth beat); nor does a wall-clock FX, Own tempo included, which
 has no master grid: `keepCycles` rescales its accumulator (and its runs anchor) by the ratio of the
 cycles. Every instance that stands in for another — a swap, a split's head copies, a programmer
 undo's restore — takes it with the rest of the run's place (`FxEngine.carryRunState`), and then
@@ -2257,7 +2262,7 @@ FX). The route fixes only where it runs and whose it is:
   is Colour. Agreed with Chris during session 2; an FX palette's family is
   `fxAttributeFamily` over its FX's library family and the attribute it names (fx-settings plan
   D5), Intensity for one naming none.
-- **The timing.** No `cycle` is one bar; a beat FX naming no master and not on Own tempo is
+- **The timing.** No `cycle` is four beats; a beat FX naming no master and not on Own tempo is
   stamped with the master whose `family` is its library `family`, else master 1 (venue-visit plan
   D16) — `fx/FxTimingChoice.kt`'s `familyMasterUuidFor`, the one reading MCP's FX tools stamp with
   too. That is the library family, not the attribute's family the mask reads: a Pulse on `uv` is Colour for
@@ -3119,7 +3124,7 @@ draft of the stored FX (`cueFxDraftOf` / `withCueFxDraft` in the frontend's
 `fxEditorModel.ts`, so Own tempo, amount, direction, runs and the spread's shape round-trip as a
 palette's FX does), and every change is the cue's whole `adHocFx` list on its `PATCH`.
 *+ FX* runs the picker in draft: a tap stores the FX with the picker's starting spec —
-`startingSpec`, the step FX's seeded lists, D16's one bar on the family master — on the editor's
+`startingSpec`, the step FX's seeded lists, D16's four beats on the family master — on the editor's
 own selection (one row as itself, several as one `selection` FX, its key the list's canonical
 JSON), and creates no instance; a second tap swaps the stored type. Nothing reaches the stage until
 the cue next comes on — its first hold spawns what the row then says — or *Update stage* sends it: a
@@ -3402,14 +3407,14 @@ rules are `fx/FxTimingChoice.kt`'s:
   place in real time and lands in step when Blind goes off — §"Programmer suppression and the
   priority band".
 
-**A new FX is one bar** (venue-visit plan D16): four beats, on the master whose `family` matches
+**A new FX is four beats a cycle** (venue-visit plan D16), on the master whose `family` matches
 its family where one is tagged, else master 1. The master is **stamped as a uuid when the FX is
 written**, never resolved later, so `null` still means master 1 everywhere: by the editor's picker
 (`FxPicker`), the palette editor, the MCP FX tools (`AiTools.parseFxTiming`, which also
 makes `cycle` optional) and the programmer's bare FX press (`POST /programmer/fx`);
 the desk's two read one rule, `fx/FxTimingChoice.kt`'s `familyMasterUuidFor`. REST's
-`AddFxRequest` and `AddGroupFxRequest` default an omitted cycle to one bar and stamp nothing. A **wall-clock** FX starts on Natural — four
-seconds — since "one bar" means nothing to an FX timed in seconds. Moving a beat FX from a master
+`AddFxRequest` and `AddGroupFxRequest` default an omitted cycle to four beats and stamp nothing. A **wall-clock** FX starts on Natural — four
+seconds — since beats mean nothing to an FX timed in seconds. Moving a beat FX from a master
 onto Own tempo in the editor or the palette sheet keeps its speed (D3): the Own tempo starts at the
 tempo the master is running at, and the cycle is kept. The effects plan's sessions build on this timing
 and default.

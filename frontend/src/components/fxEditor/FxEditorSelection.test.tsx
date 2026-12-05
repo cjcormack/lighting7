@@ -83,7 +83,7 @@ vi.mock('@/store/programmer', () => ({
 vi.mock('@/hooks/useProgrammerBlind', () => ({ useProgrammerBlind: () => false }))
 vi.mock('@/store/status', () => ({ useIsDeskConnected: () => true }))
 vi.mock('@/components/fixtureSheet/fxLabels', () => ({
-  useFxDetail: () => () => '1 bar · M1',
+  useFxDetail: () => () => '4 beats/cycle · M1',
   useCueLabel: () => (id: number) => (id === 12 ? 'Q12' : undefined),
 }))
 vi.mock('@/components/programmer/ProgrammerScope', () => ({ useProgrammerScope: () => mocks.scope }))
@@ -466,7 +466,7 @@ describe('with nothing selected', () => {
     const cards = [...empty.querySelectorAll<HTMLElement>('[data-fx-running-card]')]
     expect(cards.map((c) => c.dataset.fxRunningCard)).toEqual(['4', '3', '5'])
     expect(cards[2]).toHaveTextContent(/^Colour CycleColour/)
-    expect(cards[2]).toHaveTextContent('front · 2 fixtures · 1 bar · M1')
+    expect(cards[2]).toHaveTextContent('front · 2 fixtures · 4 beats/cycle · M1')
   })
 
   it('selects a card’s heads and picks its FX with one press', () => {

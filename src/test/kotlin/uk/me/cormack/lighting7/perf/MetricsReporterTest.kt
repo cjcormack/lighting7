@@ -33,6 +33,9 @@ class MetricsReporterTest {
         val frames = metrics.artNet(Universe(0, 1))
         repeat(40) { frames.lateness.record(it * 50_000L) }
         frames.overrun()
+        metrics.artNetFrame.compose.record(200_000)
+        metrics.artNetFrame.send.record(100_000)
+        metrics.artNetFrame.notify.record(300_000)
         DeskMetrics.FxLoop.entries.forEach { metrics.fxTick(it).record(2_000_000) }
         metrics.wsClients.set(2)
         metrics.wsDropped("provenanceState", DeskMetrics.WsDrop.CONFLATED, 3)
@@ -109,7 +112,8 @@ class MetricsReporterTest {
 
         assertEquals(
             setOf(
-                "artnet.frame.lateness", "artnet.frame.overrun", "fx.tick.duration", "fx.active_effects", "ws.clients",
+                "artnet.frame.lateness", "artnet.frame.overrun", "artnet.frame.compose", "artnet.frame.send", "artnet.frame.notify",
+                "fx.tick.duration", "fx.active_effects", "ws.clients",
                 "ws.outbound.dropped", "midi.latency", "db.connection.wait", "cue.go.duration", "boot.duration", "script.cache",
                 "sync.run", "jvm.heap.used", "jvm.gc.pause", "osc.messages",
             ),
@@ -172,9 +176,16 @@ class MetricsReporterTest {
         val metrics = DeskMetrics()
         val frames = metrics.artNet(Universe(0, 1))
         val tick = metrics.fxTick(DeskMetrics.FxLoop.BEAT)
+        val parts = metrics.artNetFrame
+        val beat = metrics.startTransmitBeat(Universe(0, 1), Thread.currentThread(), 0L)
         fun hooks(n: Int) = repeat(n) { i ->
             frames.lateness.record(i * 1_000L)
             frames.overrun()
+            parts.compose.record(i * 3_000L)
+            parts.send.record(i * 4_000L)
+            parts.notify.record(i * 5_000L)
+            beat.frameStarted(i * 6_000L)
+            beat.frameFinished(i * 7_000L)
             tick.record(i * 2_000L)
         }
         hooks(200_000)

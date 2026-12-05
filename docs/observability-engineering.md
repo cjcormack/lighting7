@@ -58,6 +58,7 @@ without a suffix if that is not a checkout.
 | Logs | every log line at `INFO` and above | — |
 | Breadcrumbs | log lines at `INFO` and above, and the SDK's own errors (a failing transport) | — |
 | Sessions | one per desk run: started at init, ended at `ApplicationStopping` — release health counts desk runs | — |
+| Stall reports | `ArtNetStallWatchdog`, while an Art-Net transmit thread is stalled, at most one a minute (§"The Art-Net stall watchdog") | warning |
 
 `DEBUG` never leaves the machine, so the `uk.me.cormack.lighting7.midi` debug logger stays local.
 Logging from `io.sentry.*` and from the `telemetry` package is never sent (`LocalOnlyFilter`), and
@@ -289,6 +290,9 @@ Every flush reads and resets what it reports, and sends nothing for a window tha
 |---|---|---|---|
 | `artnet.frame.lateness` | histogram | `ArtNetController`'s loop, at the top of each frame: how far past its deadline it started | `universe` (`subnet:universe`) |
 | `artnet.frame.overrun` | count | the same loop, each time it fell more than a whole interval behind and re-based its deadline | `universe` |
+| `artnet.frame.compose` | histogram | `ArtNetController.sendCurrentValues`, every universe together: building the frame (park and hold overlays, transmit modifiers) | — |
+| `artnet.frame.send` | histogram | the same, around the transport's send | — |
+| `artnet.frame.notify` | histogram | the same, around the channel listeners, on a frame that changed something and has a listener | — |
 | `fx.tick.duration` | histogram | `FxEngine`'s compose pass, around each pass (an idle pass included) | `loop`: `beat` when a master's tick woke it (alone or with the ticker), else `wall_clock` |
 | `fx.active_effects` | gauge | the live show's `FxEngine.activeFxCount` | — |
 | `ws.clients` | gauge | sockets past the warm-up gate | — |
@@ -302,6 +306,14 @@ Every flush reads and resets what it reports, and sends nothing for a window tha
 | `osc.messages` | count | `OscService`: a message from an allowed sender handed to the collector, one the full channel dropped, a packet from a sender not on the allowlist | `result` (`received`, `dropped`, `refused`) |
 | `jvm.heap.used` | gauge (bytes) | `MemoryMXBean` | — |
 | `jvm.gc.pause` | histogram | GC notifications, one per stop-the-world pause. A ZGC cycle is concurrent work and is left out | `gc` (`minor`, `major`) |
+
+The three frame parts are read against `artnet.frame.lateness`: a frame starts late because the
+frame before it ran long in one of them, or because its transmit thread woke late. The parts pool
+every universe while lateness is per universe, so they settle the stall seen so far, one that hits
+every universe together: lateness on all of them with no long part is a late wake-up. Lateness on
+one universe alone can be matched to a long part only by its window, since the part does not say
+whose frame ran long. Splitting the parts per universe would multiply their samples by the universe
+count.
 
 `ws.outbound.dropped` counts the only frames the desk's socket layer loses. `SocketScope.send` never
 drops: a slow tab blocks on Ktor's outgoing channel, and while it does, the two outbound
@@ -319,8 +331,8 @@ beans emit nothing, and the metric would be silent on every packaged install.
 
 The org is on the free plan, so what each window sends is worth knowing. On an idle desk the steady
 state per window is 3 gauges, plus 3 samples for each histogram that recorded anything:
-`3 × universes` for ArtNet, 6 for `fx.tick.duration`'s two `loop` labels (both record idle passes), usually 3 for the database and
-3 for GC. With two universes that is about 21 samples a window, or about 60,000 a day.
+`3 × universes` for ArtNet lateness, 6 for its compose and send (notify only in a window where a channel changed), 6 for `fx.tick.duration`'s two `loop` labels (both record idle passes), usually 3 for the database and
+3 for GC. With two universes that is about 27 samples a window, or about 78,000 a day.
 An auto-sync run is one more count in the window it lands in: about 1,440 a day at one a minute.
 Counts and events cost nothing in a window without them.
 
@@ -343,6 +355,51 @@ Counts and events cost nothing in a window without them.
   surfaces, not a socket.
 
 The browser's three metrics are §"The browser"'s.
+
+## The Art-Net stall watchdog
+
+`perf/ArtNetStallWatchdog` reports an Art-Net transmit thread that is stalled while it is still
+stalled, with what is holding it. The frame-part histograms say which part of a frame ran long, 30 s
+later; the watchdog says what the thread was waiting on. `SentryRuntime` starts it after
+`Sentry.init` and stops it before `Sentry.close`, as it does the metrics, so with telemetry off its
+thread is not running.
+
+Each transmit loop registers a `DeskMetrics.TransmitBeat` as it starts and drops it as it ends, so a
+controller rebuilt on the same universe has its own. The loop writes two volatile fields a frame:
+the frame's start, and the deadline of the next frame as it finishes. Every 10 ms the watchdog's
+`artnet-watchdog` thread compares each beat's owed deadline with the clock. A loop more than 150 ms
+past it is stalled, which holds at any refresh interval. Its kind goes by where the overdue time went:
+
+- **`in_frame`**: the frame has started and has run longer than it started late, so composing,
+  sending or notifying held it.
+- **`late_wake_up`**: the loop is asleep past its deadline, or woke later than its frame has since
+  run. Its thread was not run in time, which points at the machine (a starved CPU, Windows
+  scheduling).
+
+A stall is reported once. At most one report goes out a minute, holding every universe stalled at
+that moment; a stall that starts inside the minute is sent when the minute is up if it is still
+going, and not at all if it has ended. If a frame starts or finishes while its stack is being
+taken, that universe is left out of the report and looked at again on the next check, since the
+stack is no longer the stall's.
+
+A report goes to Sentry as one event per kind, at level `warning`, fingerprinted `artnet-stall` and
+the kind, so the two kinds are two issues. Each event carries:
+
+- the tags `stall.kind` and `stall.universes` (how many of that kind);
+- each stalled thread, and the holder of the lock it waits on, as threads with their stacks
+  (`ThreadMXBean`, with locked monitors and synchronizers);
+- the context `artnet_stall`: machine and desk-process CPU load, and per universe how far past its
+  deadline the frame was, how long it had been in the frame, the thread's state, the lock it waits
+  on, what it holds and who holds the lock.
+
+CPU load comes from `com.sun.management.OperatingSystemMXBean` (`jdk.management`, which `jlinkModules`
+ships). Both readings cover the time since the previous read, so the watchdog reads them once a second
+and the report's read covers under a second; it is null where the platform can't say.
+
+The watchdog only reads the beats: nothing it does takes a lock a transmit thread takes, and a failed
+check logs at `WARN` under a `telemetry` logger name, so it stays local. Taking a stack brings the
+JVM to a brief safepoint, which pauses every thread, the transmit threads included. That happens
+only in a stall, at most once a minute.
 
 ## The browser
 

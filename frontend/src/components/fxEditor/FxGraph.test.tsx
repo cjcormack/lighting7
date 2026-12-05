@@ -166,7 +166,7 @@ describe('the graph', () => {
     }
     render(<Probe />)
     draw()
-    fireEvent.click(screen.getByRole('button', { name: '8 bars' }))
+    fireEvent.click(screen.getByRole('button', { name: '32 beats' }))
     fireEvent.click(screen.getByRole('button', { name: 'This FX' }))
     fireEvent.click(screen.getByRole('button', { name: 'Rig order' }))
     fireEvent.click(screen.getByRole('button', { name: 'As seen' }))
@@ -420,17 +420,17 @@ describe('the handles (FX editor plan D12, §4.4)', () => {
     const tab = handle('cycle')!
     expect(tab.closest('[data-fx-graph-ruler]')).not.toBeNull()
     expect(tab.style.left).toBe('112px')
-    expect(tab).toHaveTextContent('×1')
+    expect(tab).toHaveTextContent('4 beats/cycle')
     fireEvent.pointerDown(tab, { button: 0, clientX: 112, clientY: 10 })
     // 40px further is twice the cycle; 44px is still twice it, on the snap.
     fireEvent.pointerMove(window, { clientX: 152, clientY: 10 })
     fireEvent.pointerMove(window, { clientX: 156, clientY: 10 })
     expect(editor.set.mock.calls).toEqual([[{ cycle: 8 }, false]])
-    expect(document.querySelector('[data-fx-handle-label]')).toHaveTextContent('×½')
+    expect(document.querySelector('[data-fx-handle-label]')).toHaveTextContent('8 beats/cycle')
     expect(tab.style.left).toBe('152px')
     fireEvent.pointerUp(window, { clientX: 156, clientY: 10 })
     expect(editor.set).toHaveBeenLastCalledWith({ cycle: 8 }, true)
-    expect(document.querySelector('[data-fx-handle-label]')).toHaveTextContent('×1')
+    expect(document.querySelector('[data-fx-handle-label]')).toHaveTextContent('4 beats/cycle')
   })
 
   it('offers no Speed tab for an FX that runs at its own pace (fx-speed plan D4)', () => {

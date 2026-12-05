@@ -16,6 +16,7 @@ import io.sentry.SentryLevel
 import io.sentry.SentryOptions
 import io.sentry.logback.SentryAppender
 import org.slf4j.LoggerFactory
+import uk.me.cormack.lighting7.perf.ArtNetStallWatchdog
 import uk.me.cormack.lighting7.perf.MetricsReporter
 import java.nio.file.Path
 import java.util.concurrent.Executors
@@ -38,6 +39,8 @@ class SentryRuntime(
     @Volatile private var install: InstallTags,
     /** Runs while Sentry does: started after init, stopped before close. */
     private val metrics: MetricsReporter? = null,
+    /** The same, for stall reports. */
+    private val watchdog: ArtNetStallWatchdog? = null,
 ) {
     private val switcher = Executors.newSingleThreadExecutor { r -> Thread(r, "sentry-switch").apply { isDaemon = true } }
 
@@ -116,6 +119,11 @@ class SentryRuntime(
             } catch (e: Throwable) {
                 logger.warn("Couldn't start metrics: {}", e.toString())
             }
+            try {
+                watchdog?.start()
+            } catch (e: Throwable) {
+                logger.warn("Couldn't start the Art-Net stall watchdog: {}", e.toString())
+            }
             logger.info("Sentry started: {} ({})", settings.release, settings.environment)
         } catch (e: Exception) {
             // WARN, not ERROR: an ERROR here would go round through the appender.
@@ -127,6 +135,7 @@ class SentryRuntime(
     private fun stop(purgeQueue: Boolean = false) {
         val r = running ?: return
         running = null
+        watchdog?.stop()
         metrics?.stop()
         detachAppender(r.appender)
         runCatching { r.rootScopes.endSession() }

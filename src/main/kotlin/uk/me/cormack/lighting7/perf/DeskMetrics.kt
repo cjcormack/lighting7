@@ -12,7 +12,7 @@ import java.util.concurrent.atomic.AtomicLongArray
 
 /**
  * The desk's metric recorders (Sentry plan §3.4), written where each thing happens and read only by
- * [MetricsReporter]. A recording is an atomic increment into a structure allocated up front, so the
+ * [MetricsReporter] and, for the transmit beats, [ArtNetStallWatchdog]. A recording is an atomic increment into a structure allocated up front, so the
  * FX tick and ArtNet's send loop can make one per pass: no allocation, no lock, no Sentry. Every
  * attribute comes from the enums and universe numbers here, never a fixture key or uuid.
  */
@@ -34,6 +34,61 @@ class DeskMetrics {
     fun artNet(universe: Universe): ArtNetFrames = artNet.computeIfAbsent(universe, ::ArtNetFrames)
 
     internal val artNetUniverses: Collection<ArtNetFrames> get() = artNet.values
+
+    /**
+     * Where a frame's time goes, every universe's together: [ArtNetFrames.lateness] says a frame went
+     * out late, these whether some universe's frame ran long in one part. Pooled, they cannot say
+     * which universe's.
+     */
+    class ArtNetFrameParts internal constructor() {
+        /** Building the frame: the park and hold overlays and every transmit modifier. */
+        val compose = LatencyHistogram()
+
+        val send = LatencyHistogram()
+
+        /** Telling the channel listeners what changed, on a frame that changed something and has a listener. */
+        val notify = LatencyHistogram()
+    }
+
+    val artNetFrame = ArtNetFrameParts()
+
+    /** One running transmit loop's progress, written by the loop and read by [ArtNetStallWatchdog]. Each loop has its own. */
+    class TransmitBeat internal constructor(val universe: Universe, val thread: Thread, due: Long) {
+        /** The deadline of the frame the loop owes: the current frame's while inside one, else the next. */
+        @Volatile
+        var dueNanos = due
+            private set
+
+        /** When the frame in progress started, or [BETWEEN_FRAMES]. */
+        @Volatile
+        var frameStartedNanos = BETWEEN_FRAMES
+            private set
+
+        fun frameStarted(now: Long) {
+            frameStartedNanos = now
+        }
+
+        fun frameFinished(nextDue: Long) {
+            dueNanos = nextDue
+            frameStartedNanos = BETWEEN_FRAMES
+        }
+
+        companion object {
+            const val BETWEEN_FRAMES = Long.MIN_VALUE
+        }
+    }
+
+    private val transmitBeats = ConcurrentHashMap.newKeySet<TransmitBeat>()
+
+    /** Called on the transmit thread as its loop starts; pair with [endTransmitBeat] as it ends. */
+    fun startTransmitBeat(universe: Universe, thread: Thread, due: Long): TransmitBeat =
+        TransmitBeat(universe, thread, due).also { transmitBeats.add(it) }
+
+    fun endTransmitBeat(beat: TransmitBeat) {
+        transmitBeats.remove(beat)
+    }
+
+    internal val runningTransmitBeats: Collection<TransmitBeat> get() = transmitBeats
 
     enum class FxLoop(val tag: String) { BEAT("beat"), WALL_CLOCK("wall_clock") }
 

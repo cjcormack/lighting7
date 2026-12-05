@@ -51,13 +51,13 @@ describe('lensHeldReason', () => {
 })
 
 describe('lensDivision', () => {
-  it('says the Speed, a beat FX’s and a wall-clock one’s alike', () => {
-    expect(lensDivision(effect({ cycle: 0.5 }))).toBe('×8')
-    expect(lensDivision(effect({ cycle: 4 }))).toBe('×1')
-    expect(lensDivision(effect({ cycle: 8 }))).toBe('×½')
-    expect(lensDivision(effect({ cycle: 4, timingSource: 'WALL_CLOCK' }))).toBe('×½')
+  it('says the Speed, a beat FX’s in beats and a wall-clock one’s in seconds', () => {
+    expect(lensDivision(effect({ cycle: 0.5 }))).toBe('½ beat/cycle')
+    expect(lensDivision(effect({ cycle: 4 }))).toBe('4 beats/cycle')
+    expect(lensDivision(effect({ cycle: 8 }))).toBe('8 beats/cycle')
+    expect(lensDivision(effect({ cycle: 4, timingSource: 'WALL_CLOCK' }))).toBe('4 s/cycle at 120 BPM')
     // On Own tempo it reports the wall clock it runs on; its cycle is still beats.
-    expect(lensDivision(effect({ cycle: 0.5, ownBpm: 96, timingSource: 'WALL_CLOCK' }))).toBe('×8')
+    expect(lensDivision(effect({ cycle: 0.5, ownBpm: 96, timingSource: 'WALL_CLOCK' }))).toBe('½ beat/cycle')
   })
 })
 

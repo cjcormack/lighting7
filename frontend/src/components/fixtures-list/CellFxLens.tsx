@@ -100,7 +100,7 @@ function couldPaint(effect: ActiveFx, desk: LensDesk): boolean {
   return effect.cueStackId == null || desk.stackFxAmount(effect.cueStackId) > 0
 }
 
-/** The Speed as the chip says it (fx-speed plan D2): `×1`, `×½`, on a master or an Own tempo alike, which the chip does not name. */
+/** The Speed as the chip says it (fx-speed plan D2): `4 beats/cycle`, `1 beat/step`, on a master or an Own tempo alike, which the chip does not name. */
 export function lensDivision(effect: ActiveFx): string {
   return fxSpeedLabel(effect.cycle, effect.ownBpm != null ? 'BEAT' : effect.timingSource, null, effect.cycleUnit ?? null) ?? ''
 }

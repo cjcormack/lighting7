@@ -2,16 +2,17 @@ package uk.me.cormack.lighting7.fx
 
 /**
  * Common cycle lengths (terminology plan D1): the length of one FX cycle, in beats of its speed
- * master. [ONE_BEAT] (1.0) completes a cycle every beat; [ONE_BAR] (4.0) every bar of 4/4.
+ * master. [ONE_BEAT] (1.0) completes a cycle every beat; [ONE_BAR] (4.0) every four beats. A master
+ * has no time signature: `BAR` is a script's name for four beats.
  */
 object CycleLength {
-    /** Two bars of 4/4. */
+    /** Eight beats. */
     const val TWO_BARS = 8.0
 
-    /** One bar of 4/4. */
+    /** Four beats. */
     const val ONE_BAR = 4.0
 
-    /** Two beats: half a bar. */
+    /** Two beats. */
     const val TWO_BEATS = 2.0
 
     /** One beat. */

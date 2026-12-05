@@ -1,6 +1,6 @@
 # Beat timing: a tap lands the beat, and a chase's speed counts in beats per step
 
-> **Document status: PLANNED, 2026-12-04.** Written from the design page Chris and Claude went
+> **Document status: DONE, 2026-12-05 — sessions 1–6 merged.** Planned 2026-12-04. Written from the design page Chris and Claude went
 > through that day, with his answers to its six questions (five as recommended; existing chases do
 > move). Six sessions, each one PR, each stacked on the one before while that one is unmerged, each
 > run by `/next-session` (§5). The page and the record are in
@@ -178,8 +178,8 @@ title*. Never merge a later session's PR before an earlier one.
 | 2 | A tap lands the beat | merged | `claude/intelligent-davinci-9q9n23` | [#517](https://github.com/cjcormack/lighting7/pull/517) | `a633e65` |
 | 3 | Resync and tempo only | merged | `claude/great-carson-1hq769` | [#518](https://github.com/cjcormack/lighting7/pull/518) | `627dd90` |
 | 4 | Speed per step | merged | `claude/gracious-cerf-10vjrq` | [#519](https://github.com/cjcormack/lighting7/pull/519) | `a9d7be4` |
-| 5 | Existing chases move | in review | `claude/affectionate-euler-sxsrcu` | | |
-| 6 | Beats, not bars | planned | | | |
+| 5 | Existing chases move | merged | `claude/affectionate-euler-sxsrcu` | [#520](https://github.com/cjcormack/lighting7/pull/520) | `0a11a18` |
+| 6 | Beats, not bars | merged | `claude/festive-volta-i134qf` | [#522](https://github.com/cjcormack/lighting7/pull/522) | `1eaf45e` |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
@@ -385,6 +385,21 @@ Read `docs/database-engineering.md` before anything else: this is a numbered one
 - **Docs:** `docs/fx-engineering.md` §"Cycle Lengths", `docs/glossary.md`, `docs/mcp-engineering.md`.
 - **Checks:** `npm run check:quick` in `frontend/`; `./gradlew test --tests` for `fx.*`, `ai.*` and
   the glossary test's package.
+- *As run:* a chip says `4 beats/cycle`, beside session 4's `1 beat/step`, and the readout
+  `4 beats a cycle · 2 s at 120 BPM` on every cycle, not only a power of two (beats can say ×5's 19
+  ticks, `0.79 beat`; bars could not). A wall-clock FX has no beat (D3), so its readout says seconds
+  alone, and its chip `4 s/cycle at 120 BPM` (`0.5 s/step at 120 BPM` per step): a rate master scales
+  the stored seconds by `bpm ÷ 120`, most chips' callers do not know its tempo, and one rule for all of
+  them is that a wall-clock chip names the tempo its seconds hold at and never scales; the readout and
+  a chip's hover give the seconds that run. The slider's row is labelled *One cycle*, as the per-step
+  row is *Each colour*; its snaps, its typed value and a surface's *FX speed* keep × as the scale. The graph's window
+  chips are *8 beats* and *32 beats*; its beat ruler still numbers groups of four (`2.3`), which is a
+  ruler and not a speed. *Next bar* is *Next 4th beat*. `describe_rig`'s running FX already said
+  `beat=`; its key concepts and the FX tools' descriptions were what said bars. The glossary needed no
+  new row: the Speed and Starts rows took the words, *Next bar* under *Was*. `CycleUnit.kt`'s KDoc
+  said a step FX's null unit was written before the unit existed; database step 19 gave those a unit,
+  and the null left is a project's definition's, whose steps only a compile counts, or a script's
+  `FxTiming` (which names no unit, and `toStored` writes as `CYCLE`).
 
 ## 6. Migration
 
