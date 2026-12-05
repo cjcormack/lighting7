@@ -4,15 +4,19 @@ import {
   CYCLE_CHIPS,
   beatsLabel,
   cycleChip,
+  cycleInCount,
   cycleInUnit,
   cycleOf,
   cycleSeconds,
+  cycleSecondsWords,
   cycleTicks,
   faderSpeed,
   fxSpeedLabel,
   isPowerOfTwo,
   lengthNumber,
   parseLength,
+  perHeadChip,
+  perHeadReadout,
   perStepChip,
   perStepReadout,
   perStepWords,
@@ -20,6 +24,7 @@ import {
   runningSpeed,
   speedAtPosition,
   speedAtSurfacePosition,
+  speedCountOf,
   speedLabel,
   speedOf,
   speedReadout,
@@ -139,6 +144,49 @@ describe('Speed per step (beat-timing plan D8)', () => {
     expect(fxSpeedLabel(1, 'BEAT', null, 'STEP')).toBe('1 beat/step')
     expect(fxSpeedLabel(0.5, 'BEAT', 96, 'STEP')).toBe('½ beat/step · Own 96')
     expect(fxSpeedLabel(4, 'BEAT', null, 'CYCLE')).toBe('4 beats/cycle')
+  })
+})
+
+describe('Count by: Head (beats-everywhere plan D4, D5)', () => {
+  it('reads two stored fields as one count, a step winning over a head as the desk has it', () => {
+    expect(speedCountOf(null, null)).toBe('CYCLE')
+    expect(speedCountOf('CYCLE', 'HEAD')).toBe('HEAD')
+    expect(speedCountOf(null, 'HEAD')).toBe('HEAD')
+    expect(speedCountOf('STEP', 'HEAD')).toBe('STEP')
+    expect(speedCountOf('STEP', 'CYCLE')).toBe('STEP')
+  })
+
+  it('moves between counts keeping the cycle that runs, a count it cannot know taken as one', () => {
+    expect(cycleInCount(4, 'CYCLE', 'HEAD', null, 6)).toBeCloseTo(2 / 3, 12)
+    expect(cycleInCount(1, 'HEAD', 'CYCLE', null, 6)).toBe(6)
+    expect(cycleInCount(1, 'HEAD', 'STEP', 3, 6)).toBe(2)
+    expect(cycleInCount(4, 'CYCLE', 'STEP', 3, null)).toBeCloseTo(4 / 3, 12)
+    expect(cycleInCount(4, 'CYCLE', 'HEAD', null, null)).toBe(4)
+    expect(cycleInCount(4, 'HEAD', 'STEP', 3, null)).toBeCloseTo(4 / 3, 12)
+    expect(cycleInCount(4, 'HEAD', 'HEAD', null, 6)).toBe(4)
+  })
+
+  it('labels a chip per head, but for a cycle counted per step', () => {
+    expect(perHeadChip(1, false)).toBe('1 beat/head')
+    expect(perHeadChip(0.5, true)).toBe('0.5 s/head at 120 BPM')
+    expect(fxSpeedLabel(1, 'BEAT', null, null, 'HEAD')).toBe('1 beat/head')
+    expect(fxSpeedLabel(2, 'BEAT', 96, null, 'HEAD')).toBe('2 beats/head · Own 96')
+    expect(fxSpeedLabel(1, 'BEAT', null, 'STEP', 'HEAD')).toBe('1 beat/step')
+    expect(fxSpeedLabel(4, 'BEAT', null, null, 'CYCLE')).toBe('4 beats/cycle')
+    expect(perStepReadout(1, 6, false, 120, 'head')).toBe('1 beat a head · 6 heads, 6 beats a cycle · 0.5 s a head at 120 BPM')
+  })
+
+  it('reads out the heads, and the places they share where the shape pairs them', () => {
+    expect(perHeadReadout(1, 6, 6, false, 120)).toBe('1 beat a head · 6 heads, 6 beats a cycle · 0.5 s a head at 120 BPM')
+    expect(perHeadReadout(1, 8, 4, false, 120)).toBe('1 beat a head · 8 heads in 4 places, 4 beats a cycle · 0.5 s a head at 120 BPM')
+    expect(perHeadReadout(1, 6, 1, false, 120)).toBe('1 beat a head · 6 heads in 1 place, 1 beat a cycle · 0.5 s a head at 120 BPM')
+    expect(perHeadReadout(1, null, null, false, 120)).toBe('1 beat a head · 0.5 s a head at 120 BPM')
+  })
+
+  it("says a hover's seconds a head under HEAD, a step under STEP, else a cycle", () => {
+    expect(cycleSecondsWords(1, false, 120, null, 'HEAD')).toBe('0.5 s a head at 120 BPM')
+    expect(cycleSecondsWords(1, false, 120, 'STEP', 'HEAD')).toBe('0.5 s a step at 120 BPM')
+    expect(cycleSecondsWords(4, false, 120, null, null)).toBe('2 s a cycle at 120 BPM')
   })
 })
 

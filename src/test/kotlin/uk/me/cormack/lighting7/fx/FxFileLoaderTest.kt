@@ -273,6 +273,35 @@ class FxFileLoaderTest {
     }
 
     @Test
+    fun `a preset may count its cycle per head, beside a cycle and without a cycleUnit (beats-everywhere plan D7)`() {
+        val parsed = metadata(
+            """
+            presets:
+              - name: Head
+                attribute: dimmer
+                cycle: 1.0
+                timing: head
+              - name: Plain
+                attribute: dimmer
+            """,
+        )
+        assertEquals(listOf("HEAD", null), parsed.presets.map { it.timing })
+
+        val broken = listOf(
+            "presets:\n  - name: P\n    attribute: dimmer\n    timing: HEAD" to "timing says what its cycle counts, and it names none",
+            "presets:\n  - name: P\n    attribute: dimmer\n    cycle: 1.0\n    timing: STEP" to "unknown timing 'STEP'",
+        )
+        for ((tail, problem) in broken) {
+            val error = assertFailsWith<IllegalArgumentException>(tail) { metadata(tail) }
+            assertTrue(problem in error.message.orEmpty(), "expected '$problem' in '${error.message}'")
+        }
+        val beside = assertFailsWith<IllegalArgumentException> {
+            stepMetadata("presets:\n  - name: P\n    attribute: rgbColour\n    cycle: 1.0\n    cycleUnit: CYCLE\n    timing: HEAD")
+        }
+        assertTrue("timing and cycleUnit each say what its cycle counts" in beside.message.orEmpty(), beside.message)
+    }
+
+    @Test
     fun `controls are parsed beside the parameters and never land in them (venue-rig-fixes plan D20)`() {
         val parsed = metadata(
             """

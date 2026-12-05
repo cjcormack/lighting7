@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   clampOwnBpm,
   followsNoMaster,
+  headPresetOf,
   isOnNatural,
   isOnOwnTempo,
   isWallClock,
@@ -86,5 +87,34 @@ describe('a new FX\'s cycle and Direction', () => {
       cycle: 8,
       direction: 'FORWARD',
     })
+  })
+
+  it('starts a head preset one cycle a head, and its timing comes and goes with its cycle on a swap (beats-everywhere plan D6, D7)', () => {
+    const chasePreset = { cycle: 1, timing: 'HEAD' as const }
+    expect(newFxSpeed(sine, chasePreset)).toEqual({ cycle: 1, timing: 'HEAD' })
+    expect(presetDefaults(sine, chasePreset)).toEqual({ defaultCycle: 1, defaultDirection: 'FORWARD', defaultCycleUnit: undefined, defaultTiming: 'HEAD' })
+    // Named without a cycle, a timing is not the preset's: the loader refuses that.
+    expect(newFxSpeed(sine, { timing: 'HEAD' })).toEqual({ cycle: 4 })
+    const chase = presetDefaults(sine, chasePreset)
+    // Onto the Chase from a Sine at its own four beats: one beat a head.
+    expect(swappedTiming({ cycle: 4, direction: 'FORWARD', timing: 'CYCLE' }, sine, chase, true)).toEqual({ cycle: 1, direction: 'FORWARD', timing: 'HEAD' })
+    // Off it at its own beat: the whole cycle again.
+    expect(swappedTiming({ cycle: 1, direction: 'FORWARD', timing: 'HEAD' }, chase, sine, true)).toEqual({ cycle: 4, direction: 'FORWARD', timing: 'CYCLE' })
+    // A speed the operator chose stays, and so does what it counts.
+    expect(swappedTiming({ cycle: 2, direction: 'FORWARD', timing: 'HEAD' }, chase, sine, true)).toEqual({ cycle: 2, direction: 'FORWARD' })
+    // A head count the operator chose on a Sine stays through a fresh start.
+    expect(swappedTiming({ cycle: 4, direction: 'FORWARD', timing: 'HEAD' }, sine, sweep, true)).toEqual({ cycle: 2, direction: 'BOUNCE' })
+  })
+
+  it('finds the head preset a running FX still runs at, where the picker remembers none', () => {
+    const presets = [
+      { name: 'Strobe', attribute: 'dimmer' },
+      { name: 'Chase', attribute: 'dimmer', cycle: 1, timing: 'HEAD' as const },
+    ]
+    expect(headPresetOf(presets, { attribute: 'dimmer', cycle: 1, timing: 'HEAD' })?.name).toBe('Chase')
+    expect(headPresetOf(presets, { attribute: 'dimmer', cycle: 2, timing: 'HEAD' })).toBeUndefined()
+    expect(headPresetOf(presets, { attribute: 'zoom', cycle: 1, timing: 'HEAD' })).toBeUndefined()
+    expect(headPresetOf(presets, { attribute: 'dimmer', cycle: 1, timing: 'CYCLE' })).toBeUndefined()
+    expect(headPresetOf(presets, { attribute: 'dimmer', cycle: 1, timing: 'HEAD', cycleUnit: 'STEP' })).toBeUndefined()
   })
 })

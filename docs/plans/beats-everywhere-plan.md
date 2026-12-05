@@ -147,7 +147,8 @@ A project FX definition that takes the id keeps its rows, as every `LegacyNames`
   the slider labelled in beats, and the readout as today (*4 beats a cycle · 2 s at 120 BPM*).
 - **FX editor, an FX spread over heads:** *Count by: Head · Whole cycle* beneath the speed row, where
   *One cycle for* was. Under Head: *Each head* with the step chips, readout *1 beat a head · 6 heads,
-  6 beats a cycle · …*.
+  6 beats a cycle · …*; where the shape puts heads in shared places it names both, *1 beat a head ·
+  8 heads in 4 places, 4 beats a cycle · …*.
 - **Chips and summaries:** `1 beat/head · M1` beside today's `1 beat/step` and `4 beats/cycle`.
 - **Surface feedback:** *4 beats*, *1 beat a step*, *about 1.2 beats*, *16 beats or slower*.
 
@@ -164,8 +165,8 @@ title*. Never merge a later session's PR before an earlier one.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | Beats on the slider | in review | `claude/exciting-heisenberg-lb0mfy` | | |
-| 2 | Count by head | planned | | | |
+| 1 | Beats on the slider | merged | `claude/exciting-heisenberg-lb0mfy` | [#528](https://github.com/cjcormack/lighting7/pull/528) | `1256ffb9` |
+| 2 | Count by head | in review | `claude/vigilant-johnson-gx6arw` | | |
 | 3 | Surfaces and scripts | planned | | | |
 | 4 | Legacy colour FX move | planned | | | |
 
@@ -205,6 +206,16 @@ the next; whoever merges the last fills its own.
   can learn the distinct slot count after Order, Segments, Wings and Parts (the graph model's rows and
   `spreadShareOf` are the first places to read); where no count is known (a palette, a cue draft with no
   heads) the readout leaves the count out. The *One cycle for* row and its summary words go.
+  *As shipped:* a step FX's own *Count by* reads *Step · Whole cycle*, as it did; *Each colour* is its
+  speed row's word, not the control's (D4 named the row's). The slot count is `headSlotsOf`
+  (`F/lib/spreadShape.ts`), the slots `spreadOffsets` already gives after the Order and the shape; a
+  move from a count the editor does not know keeps the cycle as written. A step FX stored on `CYCLE`
+  with `timing: HEAD` is offered Head beside its own two, so it can be moved off it. The definition
+  sheet's *One cycle for* (`EditFxDefinitionSheet.tsx`) became *Count by* too, so one word names it;
+  it is not asked of a definition whose library entry has steps (`stepsFrom`) unless one is stored on
+  Head, and a definition not yet compiled, whose steps the sheet cannot know, is asked it. Under Head
+  the readout names the heads, and the places they share where the shape makes those fewer
+  (`perHeadReadout`: *8 heads in 4 places, 4 beats a cycle*), and every seconds hover says *a head*.
 - **Chips and summaries:** `1 beat/head · M1` wherever `1 beat/step` is drawn (`fxLabels.ts`,
   `FxSummary.tsx`, the busk pad faces, `CellFxLens.tsx`); the graph handle under Head.
 - **Presets (D6, D7):** `FxFileLoader.PRESET_KEYS` gains `timing`, `parsePreset` reads it, and the
@@ -213,6 +224,12 @@ the next; whoever merges the last fills its own.
   `F/lib/fxTiming.ts`, `F/components/fx/FxPicker.tsx`, `F/components/fx/fxEditorModel.ts` and
   `F/components/templates/PaletteEditor.tsx`; grep `FxPreset` for the desk's).
   Wave's *Chase* becomes `timing: HEAD`, `cycle: 1.0`.
+  *As shipped:* only the picker applies a preset. `fxEditorModel.ts` and `PaletteEditor.tsx` swap types
+  through `swappedTiming` with library entries, which name no `timing`, so a swap there leaves it
+  where it stood. The layer stack's chips say */head* because `KeyStackLayerDto` now carries `timing`.
+  The picker remembers the preset it started only while it is open, so a swap from a running FX it
+  does not remember reads a head preset off the FX's stored timing, cycle and attribute
+  (`headPresetOf`), and a reopened Chase swapped for another type counts the whole cycle again.
 - **MCP:** `RigBriefing.kt`'s *Timing* line says `HEAD` is beats a head, the slots after the spread's
   shape, and that it is refused beside `cycleUnit: STEP`; the FX tools' `timing` description in
   `AiToolSchemas.kt` matches.

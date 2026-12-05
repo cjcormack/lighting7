@@ -606,7 +606,7 @@ class ProjectRoundTripTest {
         val cycles = HashMap<String, Double>()
         fun withoutUnit(fx: kotlinx.serialization.json.JsonObject): kotlinx.serialization.json.JsonObject {
             if ("cycleUnit" !in fx) return fx
-            assertEquals(null, fx["timing"], "the rich project's step FX run One cycle for: Whole FX")
+            assertEquals(null, fx["timing"], "the rich project's step FX do not count by head")
             cycles[fx.getValue("uuid").toString().trim('"')] = fx.getValue("cycle").toString().toDouble()
             return kotlinx.serialization.json.JsonObject(fx.filterKeys { it != "cycleUnit" })
         }

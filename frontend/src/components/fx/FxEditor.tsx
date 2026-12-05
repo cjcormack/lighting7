@@ -37,7 +37,7 @@ import {
 import { useFxScope } from './useFxScope'
 import type { LandsOnModel } from './landsOn'
 import { useFxGraphLink } from './fxGraphLink'
-import { stepCountOf } from '@/lib/spreadShape'
+import { headSlotsOf, stepCountOf } from '@/lib/spreadShape'
 
 /** The live editor's Tap and typed tempo on a master hold it in the programmer (fx-speed plan D8). */
 const PROGRAMMER_TEMPO: FxTempoHost = { kind: 'programmer' }
@@ -242,6 +242,7 @@ export function FxEditor({
   const libraryDefaults = useMemo(() => (entry ? defaultParameters(entry) : {}), [entry])
   const holding = hold != null
   const steps = useMemo(() => stepCountOf(entry, draft.parameters), [entry, draft.parameters])
+  const slots = headSlotsOf(draft.order, spreadScope.headCount, draft)
   useEffect(() => {
     const target = linkRef.current
     if (target == null) return
@@ -254,12 +255,13 @@ export function FxEditor({
       wallClock: isWallClock(draft, entry?.timingSource ?? effect.timingSource),
       ownPace: entry?.ownPace === true,
       steps,
+      slots,
       readOnly: !connected || holding,
       set: (patch, release) => write({ ...draftRef.current, ...patch }, release, OPTIONAL_FIELDS.filter((field) => field in patch)),
       setParam: (name, value, release) =>
         write({ ...draftRef.current, parameters: { ...draftRef.current.parameters, [name]: value } }, release),
     })
-  }, [connected, draft, effect.id, effect.timingSource, entry?.ownPace, entry?.timingSource, holding, levels, levelPair, libraryDefaults, steps, write])
+  }, [connected, draft, effect.id, effect.timingSource, entry?.ownPace, entry?.timingSource, holding, levels, levelPair, libraryDefaults, slots, steps, write])
   useEffect(
     () => () => {
       linkRef.current?.detach(effect.id)

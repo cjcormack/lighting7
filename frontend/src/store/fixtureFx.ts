@@ -230,6 +230,8 @@ export interface FxPreset {
   direction?: string | null
   /** What [cycle] counts. */
   cycleUnit?: CycleUnit | null
+  /** `HEAD`: [cycle] is a head's (beats-everywhere plan D7); never beside [cycleUnit]. */
+  timing?: Timing | null
 }
 
 export interface AddFixtureFxRequest {

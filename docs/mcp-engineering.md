@@ -199,6 +199,11 @@ says what `cycle` counts, a step FX with no `cycle` starts at one beat a step, a
 whole cycle, and `STEP` is refused on an FX with no steps and beside `timing: HEAD`. `describe_rig`'s
 key concepts say so, and its running FX and `get_current_state`'s name the unit of each step FX.
 
+An FX over heads is counted by its `timing` (beats-everywhere plan D4): `HEAD` makes `cycle` beats a head,
+so the whole FX takes `cycle` × the heads' slots after the order and the spread's shape, the editor's
+*Count by: Head*. `describe_rig` lists a preset's `timing` beside its `cycle`, as Wave's *Chase* names
+one.
+
 The FX tools and `describe_rig` say beats, never bars, as the editor does (beat-timing plan D14): a
 `cycle` is beats of its tempo (4.0 is four beats, the editor's *One cycle: 4 beats*), and `start`'s
 `NEXT_BAR`, which keeps its name on the wire, is described as the master's next fourth beat counted

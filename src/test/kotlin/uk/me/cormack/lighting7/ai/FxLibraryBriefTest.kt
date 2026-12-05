@@ -14,6 +14,15 @@ class FxLibraryBriefTest : RouteIntegrationTest() {
         assertTrue("Zoom Wave = on zoom shape=SINE, low=64, high=192" in brief, brief)
         assertTrue("Focus Pull = on focus shape=RAMP_UP, low=64, high=192, curve=SINE_IN_OUT (cycle=2.0, direction=BOUNCE)" in brief, brief)
         assertTrue("store its family as intensity" in brief, brief)
+        assertTrue("Chase = on dimmer shape=SQUARE, widthUnit=HEAD (cycle=1.0, timing=HEAD)" in brief, brief)
+    }
+
+    @Test
+    fun `the key concepts say HEAD is beats a head, counted in slots, and refused beside STEP (beats-everywhere plan D4)`() {
+        val concepts = RigBriefing(state).keyConcepts()
+        assertTrue("`HEAD`: `cycle` is beats a head" in concepts, concepts)
+        assertTrue("slots" in concepts && "refused beside `cycleUnit: STEP`" in concepts, concepts)
+        assertTrue("each step takes one cycle" !in concepts, concepts)
     }
 
     @Test

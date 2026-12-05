@@ -60,6 +60,7 @@ describe('describePalette — around (fixture-fx-sheets plan D16)', () => {
     const base = circle('OVERRIDE', '90')
     expect(describePalette(base)).toBe('Circle · ½ beat/cycle')
     expect(describePalette({ ...base, fx: { ...base.fx!, cycle: 8, ownBpm: 96 } } as PaletteSummary)).toBe('Circle · 8 beats/cycle · Own 96')
+    expect(describePalette({ ...base, fx: { ...base.fx!, cycle: 1, timing: 'HEAD' } } as PaletteSummary)).toBe('Circle · 1 beat/head')
   })
 
   it('adds ← or ↔ for a non-forward palette and the size where it is under 100 % (effects plan §4.1)', () => {

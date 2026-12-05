@@ -208,7 +208,7 @@ object FxSpecCoercion {
 
         /**
          * Why [unit] cannot be what an FX's cycle counts (beat-timing plan D9, D12) — `STEP` on an FX
-         * with no steps ([fxSteps] false), or beside *One cycle for: Each head* ([timing] `HEAD`), each
+         * with no steps ([fxSteps] false), or beside *Count by: Head* ([timing] `HEAD`), each
          * a second answer to how long a step is — or null. Null fields take no view.
          */
         fun cycleProblem(
@@ -223,7 +223,7 @@ object FxSpecCoercion {
                     "(Colour Cycle, Palette Steps and Slot Steps do): send CYCLE"
             }
             if (timing == Timing.HEAD) {
-                return "cycleUnit STEP already says how long a step is, so timing HEAD (One cycle for: Each head) " +
+                return "cycleUnit STEP already says how long a step is, so timing HEAD (Count by: Head) " +
                     "cannot go with it: send timing CYCLE, or cycleUnit CYCLE"
             }
             return null

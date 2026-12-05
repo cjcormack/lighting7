@@ -400,6 +400,7 @@ describe('Wave and its presets (fx-settings plan D4, D5)', () => {
     attributeDefaults: { zoom: { low: '64', high: '192' }, iris: { low: '0', high: '160' }, focus: { low: '64', high: '192' } },
     presets: [
       { name: 'Strobe', attribute: 'dimmer', parameters: { shape: 'SQUARE', width: '0.1' } },
+      { name: 'Chase', attribute: 'dimmer', parameters: { shape: 'SQUARE', widthUnit: 'HEAD' }, cycle: 1, timing: 'HEAD' },
       { name: 'Zoom Wave', attribute: 'zoom', parameters: { shape: 'SINE', low: '64', high: '192' } },
       { name: 'Iris Pulse', attribute: 'iris', parameters: { shape: 'PULSE', low: '0', high: '160', curve: 'QUAD_OUT' } },
       { name: 'Frost Pulse', attribute: 'frost', parameters: { shape: 'PULSE', low: '0', high: '160', curve: 'QUAD_OUT' } },
@@ -445,7 +446,7 @@ describe('Wave and its presets (fx-settings plan D4, D5)', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Intensity' }))
     const intensity = screen.getByRole('list', { name: 'Intensity FX' })
     expect(Array.from(intensity.querySelectorAll('[data-effect-pick]')).map((b) => b.getAttribute('data-effect-pick'))).toEqual(['Wave'])
-    expect(presetsIn(intensity)).toEqual(['Strobe'])
+    expect(presetsIn(intensity)).toEqual(['Strobe', 'Chase'])
   })
 
   it('starts a preset as Wave on its attribute, with its parameters, on the Beam master', async () => {
@@ -467,6 +468,54 @@ describe('Wave and its presets (fx-settings plan D4, D5)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Focus Pull' }))
     await waitFor(() => expect(addFixtureFx).toHaveBeenCalledTimes(1))
     expect(addFixtureFx.mock.calls[0][0]).toMatchObject({ fxType: 'Wave', attribute: 'focus', cycle: 2, direction: 'BOUNCE' })
+  })
+
+  it('starts the Chase preset at one beat a head (beats-everywhere plan D6), live and in a draft', async () => {
+    const DIMMER = makeFixture('par-1', [sliderProp('dimmer', 'dimmer', chan(1))])
+    render(<FxPicker target={{ type: 'fixture', fixture: DIMMER }} initialFamily="INTENSITY" current={null} onCurrent={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Chase' }))
+    await waitFor(() => expect(addFixtureFx).toHaveBeenCalledTimes(1))
+    expect(addFixtureFx.mock.calls[0][0]).toMatchObject({ fxType: 'Wave', attribute: 'dimmer', cycle: 1, timing: 'HEAD' })
+    cleanup()
+    const picks: DraftFxPick[] = []
+    render(<FxPicker target={{ type: 'fixture', fixture: DIMMER }} initialFamily="INTENSITY" draft={{ current: null, onPick: (pick) => picks.push(pick) }} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Chase' }))
+    expect(picks[0]).toMatchObject({ fxType: 'Wave', cycle: 1, timing: 'HEAD' })
+    picks.length = 0
+    fireEvent.click(screen.getByRole('button', { name: 'Strobe' }))
+    expect(picks[0]).not.toHaveProperty('timing')
+  })
+
+  it('swaps from a Wave onto the Chase with its cycle and its timing', async () => {
+    const DIMMER = makeFixture('par-1', [sliderProp('dimmer', 'dimmer', chan(1))])
+    function Swap() {
+      const [current, setCurrent] = useState<AuditionedFx | null>(null)
+      return <FxPicker target={{ type: 'fixture', fixture: DIMMER }} initialFamily="INTENSITY" current={current} onCurrent={setCurrent} />
+    }
+    render(<Swap />)
+    fireEvent.click(screen.getByRole('button', { name: 'Wave' }))
+    await waitFor(() => expect(addFixtureFx).toHaveBeenCalledTimes(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Chase' }))
+    expect(updateFx).toHaveBeenCalledTimes(1)
+    expect(updateFx.mock.calls[0][1]).toMatchObject({ fxType: 'Wave', cycle: 1, timing: 'HEAD' })
+  })
+
+  it('swaps a Chase off its head count when the picker was reopened and remembers no preset', () => {
+    const DIMMER = makeFixture('par-1', [sliderProp('dimmer', 'dimmer', chan(1))])
+    const SINE: FxLibraryEntry = { ...WAVE, name: 'SineWave', presets: [] }
+    wire.library = [WAVE, SINE]
+    wire.active = [makeActiveFx({ id: 77, fxType: 'Wave', targetKey: 'par-1', attribute: 'dimmer', cycle: 1, timing: 'HEAD', timingSource: 'BEAT' })]
+    render(
+      <FxPicker
+        target={{ type: 'fixture', fixture: DIMMER }}
+        initialFamily="INTENSITY"
+        current={{ fxId: 77, fxType: 'Wave', attribute: 'dimmer' }}
+        onCurrent={() => {}}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'SineWave' }))
+    expect(updateFx).toHaveBeenCalledTimes(1)
+    expect(updateFx.mock.calls[0][1]).toMatchObject({ fxType: 'SineWave', cycle: 4, timing: 'CYCLE' })
   })
 
   it('swaps from one preset to another on the same attribute with one updateFx carrying the preset’s parameters', async () => {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { cn } from '@/lib/utils'
-import { countsPerStep, cycleChip, cycleSeconds, perStepChip, resolvedCycle, secondsWords } from '@/lib/fxSpeed'
+import { countsPerHead, countsPerStep, cycleChip, cycleSeconds, perHeadChip, perStepChip, resolvedCycle, secondsWords } from '@/lib/fxSpeed'
 import { useFxTempo } from '@/components/fx/useFxTempo'
 import type { GraphMark, LinkedEditor } from '@/components/fx/fxGraphLink'
 import type { FxPreviewFx, FxPreviewRow } from '@/store/fxPreview'
@@ -152,10 +152,15 @@ export function CycleTab({
   const edgeX = sampleX({ plotLeft, plotWidth }, samples, SAMPLES_PER_CYCLE)
   const inSeconds = editor.wallClock
   const tempo = useFxTempo(editor.draft, inSeconds)
-  // Under `STEP` the cycle is a step's (beat-timing plan D8): the tab says the step, the title the cycle that runs.
+  // Under `STEP` the cycle is a step's (beat-timing plan D8) and under `HEAD` a head's (beats-everywhere
+  // plan D5): the tab says the step or the head, the title the cycle that runs where its count is known.
   const perStep = countsPerStep(editor.draft.cycleUnit, editor.steps)
-  const cycleWords = (cycle: number) => (perStep ? perStepChip(cycle, inSeconds) : cycleChip(cycle, inSeconds))
-  const wholeSeconds = cycleSeconds(resolvedCycle(editor.draft.cycle, editor.draft.cycleUnit, editor.steps), inSeconds, tempo)
+  const perHead = !perStep && countsPerHead(editor.draft.timing, editor.draft.cycleUnit)
+  const cycleWords = (cycle: number) =>
+    perStep ? perStepChip(cycle, inSeconds) : perHead ? perHeadChip(cycle, inSeconds) : cycleChip(cycle, inSeconds)
+  const headCount = perHead && editor.slots != null && editor.slots >= 1 ? editor.slots : null
+  const wholeCycle = perHead ? editor.draft.cycle * (headCount ?? 1) : resolvedCycle(editor.draft.cycle, editor.draft.cycleUnit, editor.steps)
+  const wholeSeconds = cycleSeconds(wholeCycle, inSeconds, tempo)
   const hovering = useRef(false)
   useEffect(() => () => {
     if (hovering.current) onHighlight?.(null)
@@ -185,7 +190,7 @@ export function CycleTab({
   return (
     <div
       data-fx-handle="cycle"
-      title={`Speed ${cycleWords(editor.draft.cycle)} · ${secondsWords(wholeSeconds)}${perStep ? ' a cycle' : ''} — drag to set it`}
+      title={`Speed ${cycleWords(editor.draft.cycle)} · ${secondsWords(wholeSeconds)}${perStep || headCount != null ? ' a cycle' : perHead ? ' a head' : ''} — drag to set it`}
       onPointerDown={start}
       onPointerEnter={() => {
         hovering.current = true

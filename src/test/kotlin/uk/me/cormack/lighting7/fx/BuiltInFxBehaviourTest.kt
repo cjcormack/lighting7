@@ -579,6 +579,10 @@ class BuiltInFxBehaviourTest {
         assertEquals("focus", focusPull.attribute)
         assertEquals(2.0, focusPull.cycle)
         assertEquals(FxDirection.BOUNCE.name, focusPull.direction)
+        // A new Chase counts one beat a head, so a head added keeps a head a beat (beats-everywhere plan D6).
+        val chase = wave.presets.single { it.name == "Chase" }
+        assertEquals(1.0, chase.cycle)
+        assertEquals(Timing.HEAD.name, chase.timing)
         assertEquals(
             listOf("Strobe", "Chase", "Zoom Wave", "Iris Pulse", "Frost Pulse", "Focus Pull"),
             wave.presets.map { it.name },

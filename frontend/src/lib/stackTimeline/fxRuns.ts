@@ -90,9 +90,10 @@ export function fxCycleWords(settings: Record<string, unknown>): string | null {
   const cycle = settings.cycle
   if (typeof cycle !== 'number') return null
   const cycleUnit = settings.cycleUnit === 'STEP' ? 'STEP' : null
-  if (typeof settings.ownBpm === 'number') return fxSpeedLabel(cycle, 'BEAT', settings.ownBpm, cycleUnit)
+  const timing = settings.timing === 'HEAD' ? 'HEAD' : null
+  if (typeof settings.ownBpm === 'number') return fxSpeedLabel(cycle, 'BEAT', settings.ownBpm, cycleUnit, timing)
   // A beat FX's settings name its speed master; a wall-clock one names none.
-  return fxSpeedLabel(cycle, settings.speedMasterUuid != null ? 'BEAT' : 'WALL_CLOCK', null, cycleUnit)
+  return fxSpeedLabel(cycle, settings.speedMasterUuid != null ? 'BEAT' : 'WALL_CLOCK', null, cycleUnit, timing)
 }
 
 /** What changed inside an FX run, as the ◆ says it — the first setting that moved. */

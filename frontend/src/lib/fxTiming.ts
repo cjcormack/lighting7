@@ -10,7 +10,7 @@
  *   `ownBpm`.
  */
 
-import type { FxDirection } from '@/api/fxApi'
+import type { FxDirection, Timing } from '@/api/fxApi'
 import type { CycleUnit } from '@/lib/fxSpeed'
 
 /** The fields a stored or running effect carries its timing in. */
@@ -68,6 +68,8 @@ export interface FxDefaults {
   defaultDirection?: string
   /** What [defaultCycle] counts, where a preset names it. */
   defaultCycleUnit?: CycleUnit | null
+  /** Whether [defaultCycle] is a head's (beats-everywhere plan D7), where a preset names it. */
+  defaultTiming?: Timing | null
 }
 
 /**
@@ -76,13 +78,28 @@ export interface FxDefaults {
  */
 export function presetDefaults(
   entry: FxDefaults | null | undefined,
-  preset: { cycle?: number | null; direction?: string | null; cycleUnit?: CycleUnit | null } | null | undefined,
+  preset: { cycle?: number | null; direction?: string | null; cycleUnit?: CycleUnit | null; timing?: Timing | null } | null | undefined,
 ): FxDefaults {
   return {
     defaultCycle: preset?.cycle ?? entry?.defaultCycle,
     defaultDirection: preset?.direction ?? entry?.defaultDirection,
     defaultCycleUnit: preset?.cycle != null ? preset.cycleUnit : undefined,
+    defaultTiming: preset?.cycle != null ? preset.timing : undefined,
   }
+}
+
+/**
+ * The preset a running FX that counts heads was started from, where the picker no longer remembers
+ * it: the first of [presets] on its attribute naming `timing: HEAD` at the cycle it still runs at. A
+ * swap reads it as [presetDefaults]' preset, so a Chase picked before the picker was closed counts
+ * the whole cycle again on a type that names no head.
+ */
+export function headPresetOf<P extends { attribute: string; cycle?: number | null; timing?: Timing | null }>(
+  presets: readonly P[] | null | undefined,
+  fx: { attribute: string; cycle?: number | null; timing?: Timing | null; cycleUnit?: CycleUnit | null } | null | undefined,
+): P | undefined {
+  if (fx == null || fx.timing !== 'HEAD' || fx.cycleUnit === 'STEP') return undefined
+  return presets?.find((p) => p.timing === 'HEAD' && p.cycle != null && p.cycle === fx.cycle && p.attribute === fx.attribute)
 }
 
 /**
@@ -99,13 +116,19 @@ export const NEW_STEP_CYCLE = 1
 /**
  * A new FX's cycle and what it counts (beat-timing plan D10). On a step FX: [preset]'s cycle in its
  * unit (`CYCLE` where it names none), else one beat a step; the type's `defaultCycle` is not read.
- * On any other: [newFxDivision] of the preset's or the type's.
+ * On any other: [newFxDivision] of the preset's or the type's, a head's where the preset names
+ * `timing: HEAD` (beats-everywhere plan D6, D7).
  */
 export function newFxSpeed(
   entry: (FxDefaults & { stepsFrom?: string | null }) | null | undefined,
-  preset?: { cycle?: number | null; cycleUnit?: CycleUnit | null } | null,
-): { cycle: number; cycleUnit?: CycleUnit } {
-  if (entry?.stepsFrom == null) return { cycle: newFxDivision({ defaultCycle: preset?.cycle ?? entry?.defaultCycle }) }
+  preset?: { cycle?: number | null; cycleUnit?: CycleUnit | null; timing?: Timing | null } | null,
+): { cycle: number; cycleUnit?: CycleUnit; timing?: Timing } {
+  if (entry?.stepsFrom == null) {
+    return {
+      cycle: newFxDivision({ defaultCycle: preset?.cycle ?? entry?.defaultCycle }),
+      ...(preset?.cycle != null && preset.timing === 'HEAD' ? { timing: 'HEAD' as const } : {}),
+    }
+  }
   return preset?.cycle == null
     ? { cycle: NEW_STEP_CYCLE, cycleUnit: 'STEP' }
     : { cycle: preset.cycle, cycleUnit: preset.cycleUnit ?? 'CYCLE' }
@@ -122,20 +145,26 @@ export function newFxDirection(entry: FxDefaults | null | undefined): FxDirectio
  * still stands at the old type's own default, when it takes the new type's — so a Sine Wave swapped
  * for a Sweep bounces at two beats, as a new Sweep does, and a division or Direction the operator
  * chose stays theirs. [sameUnit] false (a beat FX for a wall-clock one) starts the division afresh.
- * A new type's division taken with the unit [to] names comes with that `cycleUnit`.
+ * A new type's division taken with the unit [to] names comes with that `cycleUnit`. A division started
+ * afresh takes [to]'s `timing` too, unless the operator's differed from [from]'s own (beats-everywhere
+ * plan D7), so a Chase swapped for a Sine counts the whole cycle again; `timing` is answered only where
+ * it moves.
  */
 export function swappedTiming(
-  prev: { cycle?: number | null; direction?: FxDirection | null },
+  prev: { cycle?: number | null; direction?: FxDirection | null; timing?: Timing | null },
   from: FxDefaults | null | undefined,
   to: FxDefaults | null | undefined,
   sameUnit: boolean,
-): { cycle: number; direction: FxDirection; cycleUnit?: CycleUnit } {
+): { cycle: number; direction: FxDirection; cycleUnit?: CycleUnit; timing?: Timing } {
   const division = prev.cycle
   const direction = prev.direction ?? 'FORWARD'
   const fresh = !sameUnit || division == null || division === newFxDivision(from)
+  const timing = prev.timing ?? 'CYCLE'
+  const nextTiming = fresh && timing === (from?.defaultTiming ?? 'CYCLE') ? (to?.defaultTiming ?? 'CYCLE') : timing
   return {
     cycle: fresh || division == null ? newFxDivision(to) : division,
     direction: direction === newFxDirection(from) ? newFxDirection(to) : direction,
     ...(fresh && to?.defaultCycleUnit != null ? { cycleUnit: to.defaultCycleUnit } : {}),
+    ...(nextTiming !== timing ? { timing: nextTiming } : {}),
   }
 }

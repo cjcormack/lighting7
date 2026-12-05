@@ -182,7 +182,7 @@ Release folds to its glyph and the scope line drops the fade.
   the picker's swap opens a fresh one. **The fields ask four questions, then Advanced** (fx-settings
   plan D9), in this order in every host: *Speed*, the FX's own section, *Across the heads*, *Mix*.
   **Speed** (fx-speed plan D1–D4, D8; `SpeedSection`) is the tempo chip, Tap and the tempo, then the
-  *One cycle* row and its slider, the readout, then Direction and Runs. The **tempo chip** (`TempoChip`,
+  *One cycle* row and its slider, the readout, *Count by*, then Direction and Runs. The **tempo chip** (`TempoChip`,
   `M1 · Main ▾`) opens the masters, then *Own tempo* (*Natural* on a wall-clock FX, whose master is
   its rate master), then *Same speed as…* (`timingChoicePatch`, `cyclePatchFrom`). **Tap** and the
   typed tempo go where the host says (`FxTempoHost`): the live FX editor holds the master in the
@@ -198,8 +198,16 @@ Release folds to its glyph and the scope line drops the fade.
   whole ticks, and nothing in the row says ×; a cycle off the track draws its thumb at that end and
   writes nothing until it is dragged. The **readout** says the beats a cycle and its seconds at the
   running tempo (*4 beats a cycle · 1.82 s at 132 BPM*; `useFxTempo`), seconds alone on a wall-clock
-  FX. All of it is `lib/fxSpeed.ts`, which every chip reads too (`fxSpeedLabel`: `4 beats/cycle`, `8
-  beats/cycle · Own 96`, `1 beat/step`) and which the desk's
+  FX. **Count by** (beats-everywhere plan D4, D5) asks what the speed counts, beneath the readout: *Head ·
+  Whole cycle* on a group or a fixture with heads, for an FX with no steps of its own (over `timing`,
+  `HEAD` | `CYCLE`, the wire unchanged), and *Step · Whole cycle* on a step FX (over `cycleUnit`), which is
+  never offered Head unless one is stored so. Under Head the row is *Each head* with the step chips, and
+  the readout names the heads where the editor knows them (*1 beat a head · 6 heads, 6 beats a cycle ·
+  0.5 s a head at 120 BPM*), and the places they share after the Order and the shape where those are fewer
+  (`headSlotsOf`: *8 heads in 4 places, 4 beats a cycle*), leaving the count out on a palette or a draft
+  with no heads (`perHeadReadout`). A move between counts keeps the cycle that runs
+  (`cycleInCount`). All of it is `lib/fxSpeed.ts`, which every chip reads too (`fxSpeedLabel`: `4
+  beats/cycle`, `8 beats/cycle · Own 96`, `1 beat/step`, `1 beat/head`) and which the desk's
   `src/test/resources/fx/fxSpeed.fixture.json` pins. A
   stateful FX the library marks `ownPace` (Candle Flicker, Fluorescent Flicker) says *Runs at its own
   pace* in place of all but Direction and Runs. **Direction** is a segment of three glyphs, → ← ↔,
@@ -246,9 +254,8 @@ Release folds to its glyph and the scope line drops the fade.
   timing carried unless at the old type's defaults, a step spread kept at its offsets over the heads), id and phase kept
   in the live editor, which draws the new type at once and offers no swap on a pad's instance; one stored write, its
   family restamped, in the cue's FX tab. The palette editor's FX select above the fields is its switcher, so its header names the FX alone. **Advanced**
-  holds the phase, *One cycle for: All heads | Each head* on a group or a fixture with heads (over `timing`, `CYCLE` |
-  `HEAD`, the wire unchanged), the head filter and the raw blend (every FX, so nothing is out of reach), its summary
-  saying each: *phase 0° · one cycle for all heads · override*. **Over** — *Fixtures ·
+  holds the phase, the head filter and the raw blend (every FX, so nothing is out of reach), its summary
+  saying each: *phase 0° · override*. **Over** — *Fixtures ·
   Elements · Each fixture* (`WHOLE`, `FLAT`, `PER_FIXTURE`; FX editor follow-ups plan D7), what the spread counts where
   the FX lands on fixtures' elements — heads Across the heads wherever a target fixture has elements, and every
   door that starts or creates an FX writes `WHOLE` (D8: the picker, a cue's draft FX, a new FX palette), while a stored
@@ -273,7 +280,7 @@ Release folds to its glyph and the scope line drops the fade.
   0–16 under `STEP`, a percentage of the cycle 0–200 under `CYCLE`; it holds while its slider passes through 1, and
   a spread written from outside reads afresh) — with a readout of the gap between neighbouring starts as the ladder
   has them (`neighbourGap`) as a share of the cycle, in steps where the FX has them, in beats (seconds on
-  the wall clock; a head's own cycle under *One cycle for: Each head*) and degrees, and under `STEP` on known heads
+  the wall clock; a head's own cycle under *Count by: Head*) and degrees, and under `STEP` on known heads
   the spread the desk runs: *⅓ cycle · 1 step · 1⅓ beats · 120° · spread 133 %* (`acrossHeads.ts`'
   `laterByReadout`, over `stepCountOf`; *on eight heads* where a `CYCLE` gap is the notional heads'); then **Segments · Parts · Wings**, each
   a segment `1 · 2 · 3 · 4` (*off* for Parts and Wings) ending in a typed count lit while it is none of them, with

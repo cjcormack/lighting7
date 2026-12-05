@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { useState, type ComponentProps } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { FxLibraryEntry } from '@/store/fixtureFx'
 
 /**
@@ -576,7 +576,7 @@ describe('FxFields', () => {
     expect(screen.getByText('⅓ cycle · 1 step · 1⅓ beats · 120° · spread 133 %')).toBeTruthy()
   })
 
-  it('reads the gap in a head’s own cycle under One cycle for: Each head', () => {
+  it('reads the gap in a head’s own cycle under Count by: Head', () => {
     // Four heads of one beat each: a head a whole beat after the last, not a quarter of one.
     fields(PULSE, draft({ cycle: 1, timing: 'HEAD' }), { ...HEADS, headCount: 4 })
     expect(screen.getByText('¼ cycle · 1 beat · 90°')).toBeTruthy()
@@ -1017,15 +1017,63 @@ describe('FxFields in four questions (fx-settings plan D9)', () => {
     expect(named({ name: 'Mine', family: 'intensity', source: 'USER' }, 'dimmer')).toBe('Parameters')
   })
 
-  it('reads One cycle for: All heads · Each head, writing the same timing values', () => {
-    const { set } = fields(PULSE, draft({ timing: 'HEAD' }), HEADS)
+  it('asks Count by: Head · Whole cycle beneath the speed, not One cycle for under Advanced (beats-everywhere plan D4)', () => {
+    fields(PULSE, draft({ timing: 'HEAD' }), HEADS)
+    const speed = screen.getByRole('region', { name: 'Speed' })
+    const countBy = within(speed).getByRole('radiogroup', { name: 'Count by' })
+    expect([...countBy.querySelectorAll('[role=radio]')].map((r) => r.textContent)).toEqual(['Head', 'Whole cycle'])
+    expect(countBy.querySelector('[aria-checked=true]')?.textContent).toBe('Head')
     const advanced = screen.getByRole('button', { name: /^Advanced/ })
-    expect(advanced.textContent).toContain('one cycle for each head')
+    expect(advanced.textContent).not.toContain('one cycle for')
     fireEvent.click(advanced)
-    expect(screen.queryByText('Per head')).toBeNull()
-    expect(screen.getByRole('radio', { name: 'Each head' }).getAttribute('aria-checked')).toBe('true')
-    fireEvent.click(screen.getByRole('radio', { name: 'All heads' }))
-    expect(set).toHaveBeenLastCalledWith({ timing: 'CYCLE' })
+    expect(screen.queryByText('One cycle for')).toBeNull()
+    expect(screen.queryByRole('radio', { name: 'Each head' })).toBeNull()
+  })
+
+  it('under Head reads beats a head with the step chips, and names the head count after the shape', () => {
+    const { set } = fields(PULSE, draft({ cycle: 1, timing: 'HEAD' }), { ...HEADS, headCount: 6 })
+    const chips = screen.getByRole('radiogroup', { name: 'Each head' })
+    expect([...chips.querySelectorAll('[role=radio]')].map((c) => c.textContent)).toEqual(['¼', '½', '1 beat', '2', '4'])
+    expect(screen.getByRole('radio', { name: '1 beat' }).getAttribute('aria-checked')).toBe('true')
+    expect(screen.queryByRole('slider', { name: 'Speed' })).toBeNull()
+    expect(screen.getByText('1 beat a head · 6 heads, 6 beats a cycle · 0.5 s a head at 120 BPM')).toBeTruthy()
+    fireEvent.click(screen.getByRole('radio', { name: '2' }))
+    expect(set).toHaveBeenLastCalledWith({ cycle: 2 }, true)
+    const typed = screen.getByRole('textbox', { name: 'Each head value' })
+    fireEvent.change(typed, { target: { value: '1/3' } })
+    fireEvent.keyDown(typed, { key: 'Enter' })
+    expect(set).toHaveBeenLastCalledWith({ cycle: 8 / 24 }, true)
+    cleanup()
+    // Centre out pairs the heads: eight heads are four slots, and the readout names both.
+    fields(PULSE, draft({ cycle: 1, timing: 'HEAD', order: 'CENTRE_OUT' }), { ...HEADS, headCount: 8 })
+    expect(screen.getByText('1 beat a head · 8 heads in 4 places, 4 beats a cycle · 0.5 s a head at 120 BPM')).toBeTruthy()
+    cleanup()
+    // With no heads to count (a cue draft with none), the readout leaves the count out.
+    fields(PULSE, draft({ cycle: 1, timing: 'HEAD' }), HEADS)
+    expect(screen.getByText('1 beat a head · 0.5 s a head at 120 BPM')).toBeTruthy()
+  })
+
+  it('moves between Head and Whole cycle keeping the cycle that runs (D5)', () => {
+    const { set } = fields(PULSE, draft({ cycle: 4 }), { ...HEADS, headCount: 4 })
+    fireEvent.click(screen.getByRole('radio', { name: 'Head' }))
+    expect(set).toHaveBeenLastCalledWith({ cycle: 1, timing: 'HEAD' }, true)
+    cleanup()
+    const back = fields(PULSE, draft({ cycle: 1, timing: 'HEAD' }), { ...HEADS, headCount: 4 })
+    fireEvent.click(screen.getByRole('radio', { name: 'Whole cycle' }))
+    expect(back.set).toHaveBeenLastCalledWith({ cycle: 4, timing: 'CYCLE' }, true)
+    cleanup()
+    // Unknown heads: the cycle is kept as it is.
+    const unknown = fields(PULSE, draft({ cycle: 4 }), HEADS)
+    fireEvent.click(screen.getByRole('radio', { name: 'Head' }))
+    expect(unknown.set).toHaveBeenLastCalledWith({ cycle: 4, timing: 'HEAD' }, true)
+  })
+
+  it('asks no Count by on one head, nor on a palette’s FX, which has no Timing to ask', () => {
+    fields(PULSE, draft({ timing: 'HEAD' }), SCOPE)
+    expect(screen.queryByRole('radiogroup', { name: 'Count by' })).toBeNull()
+    cleanup()
+    fields(PULSE, draft(), { ...HEADS, timing: false })
+    expect(screen.queryByRole('radiogroup', { name: 'Count by' })).toBeNull()
   })
 
   it('swaps the FX from its section’s header, and draws the name alone with nothing to swap to', () => {
@@ -1265,7 +1313,7 @@ describe('FxFields on a step FX (beat-timing plan §4)', () => {
   }
   const chase = (over: Partial<FxDraft> = {}) => draft({ parameters: { colours: '#ff0000,#00ff00,#0000ff' }, ...over })
 
-  it('says the speed per colour, its chips and readout, and hides One cycle for', () => {
+  it('says the speed per colour, its chips and readout, and never offers Head', () => {
     const { set } = fields(CHASE, chase({ cycle: 1, cycleUnit: 'STEP' }), HEADS)
     const chips = screen.getByRole('radiogroup', { name: 'Each colour' })
     expect([...chips.querySelectorAll('[role=radio]')].map((c) => c.textContent)).toEqual(['¼', '½', '1 beat', '2', '4'])
@@ -1279,6 +1327,12 @@ describe('FxFields on a step FX (beat-timing plan §4)', () => {
     fireEvent.keyDown(typed, { key: 'Enter' })
     expect(set).toHaveBeenLastCalledWith({ cycle: 7 / 24 }, true)
     expect(screen.getByRole('button', { name: /^Advanced/ }).textContent).not.toContain('one cycle for')
+    const countBy = screen.getByRole('radiogroup', { name: 'Count by' })
+    expect([...countBy.querySelectorAll('[role=radio]')].map((r) => r.textContent)).toEqual(['Step', 'Whole cycle'])
+    cleanup()
+    // On Whole cycle over heads too: a step FX counts its steps, never its heads (beat-timing plan D12).
+    fields(CHASE, chase({ cycle: 4, cycleUnit: 'CYCLE' }), HEADS)
+    expect(screen.queryByRole('radio', { name: 'Head' })).toBeNull()
   })
 
   it('counts by step or the whole cycle, keeping the cycle that runs', () => {
@@ -1289,7 +1343,9 @@ describe('FxFields on a step FX (beat-timing plan §4)', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Step' }))
     expect(set).toHaveBeenLastCalledWith({ cycleUnit: 'STEP', cycle: 4 / 3 }, true)
     cleanup()
+    // One stored counting heads reads as Head, so it can be moved off it.
     const head = fields(CHASE, chase({ cycle: 4, cycleUnit: 'CYCLE', timing: 'HEAD' }), HEADS)
+    expect(screen.getByRole('radiogroup', { name: 'Count by' }).querySelector('[aria-checked=true]')?.textContent).toBe('Head')
     fireEvent.click(screen.getByRole('radio', { name: 'Step' }))
     expect(head.set).toHaveBeenLastCalledWith({ cycleUnit: 'STEP', cycle: 4 / 3, timing: 'CYCLE' }, true)
   })

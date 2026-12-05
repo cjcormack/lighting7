@@ -39,7 +39,7 @@ is nothing to pick up, and the reasoning is there so the idea isn't re-litigated
 | [`FU-SPEED-PER-ATTRIBUTE`](#fu-speed-per-attribute) | Trigger | Speed | an operator wants one FX to drive two attributes |
 | [`FU-FX-WIDTH-SOFTNESS`](#fu-fx-width-softness) | Trigger | FX | an operator looks for one Width or Softness across FX |
 | [`FU-FX-AMPLITUDE`](#fu-fx-amplitude) | Trigger | FX | an operator wants an FX bigger than it was written (absorbs `FU-FX-SIZE-OVER-100`) |
-| [`FU-FX-PER-STEP-TIMING`](#fu-fx-per-step-timing) | Trigger | FX | an operator expects a longer list to run slower |
+| [`FU-FX-COUNT-BY-ONE-FIELD`](#fu-fx-count-by-one-field) | Trigger | FX | a third thing to count an FX's cycle by is wanted |
 | [`FU-FX-PREVIEW-SHARED-CHANNELS`](#fu-fx-preview-shared-channels) | Trigger | FX | an FX graph disagrees with the rig where two attributes share a channel |
 | [`FU-PROG-SHARED-CHANNEL-RELEASE`](#fu-prog-shared-channel-release) | Trigger | Prog | a Clear, Release or Blind toggle drops a mover's pan or tilt under a cue's `position` |
 | [`FU-FX-STAGE-SCRUB`](#fu-fx-stage-scrub) | Trigger | FX | an operator scrubs the FX graph and looks at the stage |
@@ -519,20 +519,18 @@ range) are not how they want to reach it.
 
 ---
 
-### `FU-FX-PER-STEP-TIMING`
+### `FU-FX-COUNT-BY-ONE-FIELD`
 
-**Timing *Per step*: a longer list runs longer** · Trigger · terminology plan session 2 (§9), 2026-10-23
+**One stored field for *Count by*** · Trigger · beats-everywhere plan session 2, 2026-12-05
 
-Timing offers *Per cycle* (the Cycle is the FX's whole length) and *Per head* (`timing: HEAD`: the
-Cycle times `distinctSlots`, `docs/fx-engineering.md` §"Timing"). MagicQ's Timing also has
-*Per Step*, its default: each step of the FX takes the Cycle, so a Palette Steps or Colour Cycle with
-five entries runs five Cycles where one with two runs two. Here adding an entry squeezes the same
-cycle into more steps.
+*Count by* is one control over two stored fields: `cycleUnit` (`STEP` / `CYCLE`) on a step FX and
+`timing` (`HEAD` / `CYCLE`) on an FX over heads, with `STEP` beside `HEAD` refused at every write
+boundary (`docs/fx-engineering.md` §"Timing"). Two fields kept the session free of a format bump. The
+other shape is one field, `cycleUnit` with `STEP` / `HEAD` / `CYCLE`, which `timing` folds into: a sync
+`formatVersion` bump and a migration of every stored `timing: HEAD`.
 
-The shape: a third value of the stored `timing` (`CYCLE` / `HEAD` / `STEP`), read by the step FX as a multiplier of their entry count, and a third option on the Timing
-segment.
-
-**Trigger**: an operator expects a longer list to run slower and finds each step shorter instead.
+**Trigger**: a third thing to count an FX's cycle by is wanted, and a second pair of fields with a
+refusal between them would be the price.
 
 ---
 
@@ -3412,6 +3410,12 @@ are. Weigh the engine's licence against `licences/allowed.json` first.
 
 One line each: slug, what shipped, commit. Full narratives live in the commit messages and in this
 file's git history; durable mechanism notes belong in `docs/*-engineering.md`.
+
+### 2026-12
+
+- `FU-FX-PER-STEP-TIMING` — per step is `cycleUnit: STEP` (beat-timing plan session 4) and per head
+  `timing: HEAD`, asked as one *Count by* control, which Wave's *Chase* preset names (beats-everywhere
+  plan session 2).
 
 ### 2026-11
 
