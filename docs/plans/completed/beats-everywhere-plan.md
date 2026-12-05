@@ -1,7 +1,7 @@
 # Beats everywhere: every FX's speed counts in beats, and the last bar-shaped corners go
 
-> **Document status: PLANNED, 2026-12-05.** Written from a survey of what the
-> [beat-timing plan](completed/beat-timing-plan.md) left counting in bars, with Chris's answers to ten
+> **Document status: DONE, 2026-12-05 — sessions 1–4 merged.** Planned 2026-12-05. Written from a survey of what the
+> [beat-timing plan](beat-timing-plan.md) left counting in bars, with Chris's answers to ten
 > questions put to him that day (§2, "Questions asked"). Four sessions, each one PR, each stacked on the
 > one before while that one is unmerged, each run by `/next-session` (§5). There is no design page: the
 > questions and answers below are the record.
@@ -181,8 +181,8 @@ title*. Never merge a later session's PR before an earlier one.
 |---|---|---|---|---|---|
 | 1 | Beats on the slider | merged | `claude/exciting-heisenberg-lb0mfy` | [#528](https://github.com/cjcormack/lighting7/pull/528) | `1256ffb9` |
 | 2 | Count by head | merged | `claude/vigilant-johnson-gx6arw` | [#530](https://github.com/cjcormack/lighting7/pull/530) | `49e815f3` |
-| 3 | Surfaces and scripts | in review | `claude/brave-davinci-jsgcle` | [#533](https://github.com/cjcormack/lighting7/pull/533) | `f1eb7a3c` |
-| 4 | Legacy colour FX move | in review | `claude/focused-turing-p65hgz` | | |
+| 3 | Surfaces and scripts | merged | `claude/brave-davinci-jsgcle` | [#533](https://github.com/cjcormack/lighting7/pull/533) | `f1eb7a3c` |
+| 4 | Legacy colour FX move | merged | `claude/focused-turing-p65hgz` | [#535](https://github.com/cjcormack/lighting7/pull/535) | `bc76d99c` |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
