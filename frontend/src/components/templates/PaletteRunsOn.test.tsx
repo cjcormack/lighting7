@@ -95,7 +95,7 @@ describe('PaletteRunsOn', () => {
         entry={beatEntry}
       />,
     )
-    expect(screen.getByText('×2')).toBeTruthy()
+    expect(screen.getByText('2 beats/cycle')).toBeTruthy()
     expect(screen.getByText('M2 · Chases · 128 bpm')).toBeTruthy()
   })
 
@@ -115,15 +115,15 @@ describe('PaletteRunsOn', () => {
         entry={{ ...beatEntry, timingSource: 'WALL_CLOCK' }}
       />,
     )
-    // Two seconds is ×1 on the wall clock, where two beats would be ×2.
-    expect(screen.getByText('×1')).toBeTruthy()
+    // Two seconds on the wall clock, where a beat effect would read two beats.
+    expect(screen.getByText('2 s/cycle at 120 BPM')).toBeTruthy()
     expect(screen.getByText('Natural — no master')).toBeTruthy()
-    expect(screen.queryByText('×2')).toBeNull()
+    expect(screen.queryByText('2 beats/cycle')).toBeNull()
   })
 
   it('reads a beat effect on its own tempo in beats, against that tempo', () => {
     render(<PaletteRunsOn projectId={1} family="COLOUR" effect={effect({ ownBpm: 96 })} entry={beatEntry} />)
-    expect(screen.getByText('×2')).toBeTruthy()
+    expect(screen.getByText('2 beats/cycle')).toBeTruthy()
     expect(screen.getByText('Own tempo · 96 bpm')).toBeTruthy()
   })
 

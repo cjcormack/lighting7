@@ -27,7 +27,7 @@ export function FxPadDetail({ palette: template }: { palette: PaletteSummary }) 
   // Both clauses go then, not just the speed: `isWallClock` is false for a null as well as for a
   // beat effect, so naming the beat master would state a tempo link a wall-clock effect does not
   // have. Say nothing rather than pick the likelier of two wrong answers.
-  // On Own tempo or Natural there is no master to name: `1 bar · Own 96` or `4 s` says what it runs on.
+  // On Own tempo or Natural there is no master to name: `4 beats/cycle · Own 96` or `4 s/cycle at 120 BPM` says what it runs on.
   const masterLabel =
     template.fx.timingSource == null || free ? null : master ? `M${master.index}` : 'M1'
   // *around* (fixture-fx-sheets plan D16): the movement template orbits whatever holds the position

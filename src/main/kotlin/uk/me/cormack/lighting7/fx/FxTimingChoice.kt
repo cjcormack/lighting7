@@ -157,7 +157,7 @@ fun resolveRequestedClock(
  * a Steps FX, whose `steps` category names no family: Slot Steps is Beam's, Palette Steps the
  * caller's) — or null,
  * which is master 1. Null too for a wall-clock effect, whose Natural is having no rate master, since
- * "one bar on a master" means nothing to an effect timed in seconds.
+ * "four beats on a master" means nothing to an effect timed in seconds.
  *
  * A uuid stamped once, at creation, never a rule resolved later. The one reading for every door the
  * desk stamps on: MCP's effect tools (`parseFxTiming`) and the programmer's bare effect press

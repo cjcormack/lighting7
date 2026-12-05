@@ -50,7 +50,7 @@ export interface LaneListProps {
   folded: readonly AttributeFamily[]
   blind: boolean
   connected: boolean
-  /** `1 bar · M2`. */
+  /** `4 beats/cycle · M2`. */
   detail: (effect: ActiveFx) => string
   cueLabel: (cueId: number) => string | undefined
   layerName: (layerId: number) => string | undefined

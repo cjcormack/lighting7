@@ -149,9 +149,9 @@ Release folds to its glyph and the scope line drops the fade.
   (`programmerOwned`, so it plays over the programmer's values, Clear sweeps it and Record captures
   it), a movement FX starting *Around* (a Path on a shape with a centre; a Line has none and starts
   on Override), every FX starting on its type's own cycle and Direction
-  — **one bar**, Forward, but half a bar and Bounce for Path's sweep presets and Wave's *Focus
+  — **four beats a cycle**, Forward, but two beats and Bounce for Path's sweep presets and Wave's *Focus
   Pull* (`newFxDivision`, `newFxDirection`, `presetDefaults`) — on the master tagged for its family
-  on that attribute (venue-visit plan D16, fx-settings plan D5; a wall-clock FX on four seconds, ×½).
+  on that attribute (venue-visit plan D16, fx-settings plan D5; a wall-clock FX on four seconds).
   **Presets** (fx-settings plan D4) sit beside the types: Wave's *Strobe* and *Chase* under Intensity, and *Zoom
   Wave*, *Iris Pulse*, *Frost Pulse* and *Focus Pull* under Beam where the head has the attribute,
   each a Wave starting with its parameters, cycle and Direction; the bare Wave is listed under Beam
@@ -190,13 +190,13 @@ Release folds to its glyph and the scope line drops the fade.
   sets that master's row of the cue's *Tempo on GO* and sends nothing live, the palette editor is a
   live tap; on Own tempo both set the FX's own, and the window counts the taps
   (`lib/tapTempo.ts`, the desk's `TapTempo` rules); Natural has no Tap. The **slider**
-  (`SpeedSlider`) runs ×1/16 to ×16 on a log scale, labelled ×¼ ×½ ×1 ×2 ×4, sticks at every power of
+  (`SpeedSlider`), labelled *One cycle*, runs ×1/16 to ×16 on a log scale, its snaps labelled ×¼ ×½ ×1 ×2 ×4 (× is its scale alone; every other word says beats, beat-timing plan D14), sticks at every power of
   two unless ⌥ is held, moves a quarter of an octave an arrow and a whole one with Shift, writes a
   cycle rounded to whole ticks, and ends in a typed value taking `⅔`, `2/3` or a decimal; a Speed off
   the track draws its thumb at that end and writes nothing until it is dragged. The **readout** says
-  the cycle in seconds at the running tempo, in bars or beats on a snap (*1 bar · 1.82 s a cycle at
-  132 BPM*; `useFxTempo`). All of it is `lib/fxSpeed.ts`, which every chip reads too (`fxSpeedLabel`:
-  `×1`, `×½ · Own 96`) and which the desk's `src/test/resources/fx/fxSpeed.fixture.json` pins. A
+  the beats a cycle and its seconds at the running tempo (*4 beats a cycle · 1.82 s at 132 BPM*;
+  `useFxTempo`), seconds alone on a wall-clock FX. All of it is `lib/fxSpeed.ts`, which every chip
+  reads too (`fxSpeedLabel`: `4 beats/cycle`, `8 beats/cycle · Own 96`, `1 beat/step`) and which the desk's `src/test/resources/fx/fxSpeed.fixture.json` pins. A
   stateful FX the library marks `ownPace` (Candle Flicker, Fluorescent Flicker) says *Runs at its own
   pace* in place of all but Direction and Runs. **Direction** is a segment of three glyphs, → ← ↔,
   the word on the hover; **Runs** (`RunsChip`, `∞ ▾`, `×2 ▾`) opens *Forever*, ×1 to ×4 and a typed
@@ -209,8 +209,8 @@ Release folds to its glyph and the scope line drops the fade.
   Width *10 % · 50 % · One head · 35 %*, its `widthUnit` drawn inside the segment while Width shows;
   Colour Strobe's Width). Moving a beat FX from a master onto Own tempo starts the tempo at the
   master's live BPM and keeps the cycle, so its speed holds (fx-speed plan D3, `lib/fxTiming.ts`).
-  The graph's Speed handle drags on the slider's scale, snapping to powers of two, its hover *×2 ·
-  0.94 s*. **Mix is Amount beside the
+  The graph's Speed handle drags on the slider's scale, snapping to powers of two, its hover *Speed
+  2 beats/cycle · 0.94 s*. **Mix is Amount beside the
   family's question** (effects plan D11; terminology plan D3): Amount a slider and a percent field — how
   much of the FX reaches the stage over what is underneath, which the desk weighs after the
   blend (a Replace at 50 % sits halfway over the level underneath) — and, for an FX that asks no
@@ -1799,7 +1799,7 @@ tab draw its graph strip, and the fixture sheet's tray opens it (session 7). Thi
   disc, named on hover (*Later by ¼ cycle*, *High 100%*) — and a mark is a tick or a thin line. Only while the inspector
   edits the picked FX, never under a coarse pointer (`hooks/useCoarsePointer.ts`) or read-only: the
   **Speed tab** on the ruler at the first cycle's end (always sample 48, the desk's rate), labelled
-  with the Speed (*×1 ⇔*, its hover *Speed ×2 · 0.94 s*), snapped to a power of two by ratio on the
+  with the cycle (*4 beats/cycle ⇔*, its hover *Speed 2 beats/cycle · 0.94 s*), snapped to a power of two by ratio on the
   slider's log scale (fx-speed plan §4), a wall-clock FX's too — the cycle the drag began on counting
   as a snap, so a triplet's ×⅔ is kept until the drag leaves it; over the picked FX's own section, **Spread's
   knob** at the end of the dashed line through each row's first start, on the lowest row Spread
@@ -1816,7 +1816,7 @@ tab draw its graph strip, and the fixture sheet's tray opens it (session 7). Thi
   widens Spread and dragging a row right lowers Phase: the starts follow the finger.
 - **The playhead is the client's, the clock the desk's** (`GraphPlayhead`, `useGraphPlayhead`): it
   runs from sample 0 when an answer lands, at the wall clock's rate, wrapping at the window's last
-  whole cycle of the picked FX (two under Bounce), since *2 bars* of a 3-beat FX is not whole; a
+  whole cycle of the picked FX (two under Bounce), since *8 beats* of a 3-beat FX is not whole; a
   `speedMasters.beat` on the picked FX's master resyncs it — beat *n* is the master's tick
   `24n + 1`, measured from the clock's `tickAtStart` at the answer's tempo — and a later answer on the same master carries
   the master's tick across, so a re-ask never sends it back to the start (a fresh answer also asks
@@ -1861,7 +1861,7 @@ tab draw its graph strip, and the fixture sheet's tray opens it (session 7). Thi
   unmount clears its selection, so `React.StrictMode`'s remount applies it again.
 
 **The FX lens** (D3, session 2) answers *side by side* without a split: a Values cell an FX
-drives carries a violet chip — the wave and the Speed (`lensDivision`: `×8`, `×1`, `×½`), `+n` where several paint it — in the cell's top-right corner,
+drives carries a violet chip — the wave and the Speed (`lensDivision`: `½ beat/cycle`, `4 beats/cycle`, `1 beat/step`), `+n` where several paint it — in the cell's top-right corner,
 **struck through when the FX is held back there**, the reason on its tooltip in the desk's
 `heldBackReason` words: *your value holds it back* (`isHeldBack`), *held · Blind* (`isHeldByBlind`),
 *a layer above stomps it*. A stomp the client cannot see directly, so it is read off provenance: the

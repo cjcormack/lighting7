@@ -196,13 +196,16 @@ describe('FxFields', () => {
     expect(screen.getByRole('button', { name: 'Tempo: M1 · Main' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Tap the master’s tempo' })).toBeTruthy()
     expect((screen.getByRole('spinbutton', { name: /^Tempo/ }) as HTMLInputElement).value).toBe('120')
-    expect(screen.getByText('1 bar · 2 s a cycle at 120 BPM')).toBeTruthy()
+    expect(screen.getByText('4 beats a cycle · 2 s at 120 BPM')).toBeTruthy()
+    // Beats, never bars (beat-timing plan D14): × is the slider's scale alone.
+    expect(screen.getByText('One cycle')).toBeTruthy()
+    expect((screen.getByRole('textbox', { name: 'Speed value' }) as HTMLInputElement).value).toBe('×1')
   })
 
   it('reads a beat effect on its own tempo in beats against that tempo, its chip saying Own', () => {
     fields(PULSE, draft({ ownBpm: 96, cycle: 4 }))
     expect(screen.getByRole('button', { name: 'Tempo: Own 96' })).toBeTruthy()
-    expect(screen.getByText('1 bar · 2.5 s a cycle at 96 BPM')).toBeTruthy()
+    expect(screen.getByText('4 beats a cycle · 2.5 s at 96 BPM')).toBeTruthy()
   })
 
   it('types and taps an Own tempo into the FX alone, counted by the desk’s rules', () => {
@@ -417,12 +420,12 @@ describe('FxFields', () => {
     expect(second.set).toHaveBeenLastCalledWith({ runs: null })
   })
 
-  it('chips Starts beside Runs: in step, from the top, next beat or next bar', () => {
+  it('chips Starts beside Runs: in step, from the top, next beat or next 4th beat', () => {
     const { set } = fields(PULSE, draft())
     fireEvent.click(screen.getByRole('button', { name: 'Starts: In step' }))
     expect(screen.getByRole('radio', { name: 'In step' }).getAttribute('aria-checked')).toBe('true')
     expect(screen.getByText('Where the FX is in its cycle when it is pressed.')).toBeTruthy()
-    fireEvent.click(screen.getByRole('radio', { name: 'Next bar' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Next 4th beat' }))
     expect(set).toHaveBeenLastCalledWith({ start: 'NEXT_BAR' })
     cleanup()
     fields(FLICKER, draft({ start: 'NEXT_BEAT' }))

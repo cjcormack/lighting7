@@ -658,7 +658,7 @@ data class FxFileMetadata(
     val fxMode: String = "STANDARD",
     val defaultTiming: Timing = Timing.CYCLE,
     val defaultDirection: FxDirection = FxDirection.FORWARD,
-    /** A new instance's cycle, in beats (one bar unless the frontmatter says otherwise). */
+    /** A new instance's cycle, in beats (four beats unless the frontmatter says otherwise). */
     val defaultCycle: Double = CycleLength.ONE_BAR,
     val timingSource: String = "BEAT",
     val compatibleAttributes: List<String> = emptyList(),

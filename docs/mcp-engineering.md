@@ -199,6 +199,11 @@ says what `cycle` counts, a step FX with no `cycle` starts at one beat a step, a
 whole cycle, and `STEP` is refused on an FX with no steps and beside `timing: HEAD`. `describe_rig`'s
 key concepts say so, and its running FX and `get_current_state`'s name the unit of each step FX.
 
+The FX tools and `describe_rig` say beats, never bars, as the editor does (beat-timing plan D14): a
+`cycle` is beats of its tempo (4.0 is four beats, the editor's *One cycle: 4 beats*), and `start`'s
+`NEXT_BAR`, which keeps its name on the wire, is described as the master's next fourth beat counted
+from its last Resync, the editor's *Next 4th beat*.
+
 Each conventional's line names its **lantern** (stage-view plan session 7): `lantern=Source Four
 19°`, `(default)` after one the patch does not name, and for a paired dimmer whose lanterns differ,
 `lanterns=[Source Four 19°; SR: Par 64 · CP62 MFL]` in placement order. It is what a model needs to

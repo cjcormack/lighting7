@@ -764,7 +764,7 @@ function FxControls({
           />
           {/* The master's reason, which the old form said beside its picker (session 5 kept it). */}
           <EditorReadout>
-            A new FX is one bar on the master of this family, stored on the
+            A new FX runs on the master of this family, stored on the
             palette — every layer applying it follows the same tempo. On Own tempo or Natural it follows none.
           </EditorReadout>
         </div>
