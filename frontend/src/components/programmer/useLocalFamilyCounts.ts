@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { lightingApi } from '@/api/lightingApi'
+import { isReleasableOwner } from '@/api/programmerWsApi'
 import { familyForCategory } from '@/lib/attributeFamily'
 import { useFixtureListQuery } from '@/store/fixtures'
 import { useProgrammerRevision } from '@/store/programmer'
@@ -16,8 +17,9 @@ import type { AttributeFamily } from '@/lib/attributeFamily'
  * **Local, not the whole programmer.** A layer already asserting a colour puts its values in the
  * same entry map, so counting everything would promise "8 colours" for a busk that touched one:
  * the operator would record a Look, look at it, and find seven values they never set. `owner`
- * names the winning slot's writer and `layers` is the one the layer stack writes under, so that is
- * the discriminator — the same one Local scope turns on (`isLocalEntry`).
+ * names the winning slot's writer, and `layers` and `check` are the ones the layer stack and the
+ * check write under, so that is the discriminator — the same one Local scope turns on
+ * (`isLocalEntry`).
  *
  * The category comes from the fixture list's property descriptors, indexed by **property name
  * across the whole rig** rather than per target. A deliberate simplification: a group entry's
@@ -66,7 +68,7 @@ export function useLocalFamilyCounts(): Partial<Record<AttributeFamily, number>>
     }
     const counts: Partial<Record<AttributeFamily, number>> = {}
     for (const entry of lightingApi.programmer.getState().entries.values()) {
-      if (entry.owner === 'layers') continue
+      if (!isReleasableOwner(entry.owner)) continue
       const category = categoryByAttribute.get(entry.attribute) ?? entry.attribute
       const family = familyForCategory(category)
       counts[family] = (counts[family] ?? 0) + 1

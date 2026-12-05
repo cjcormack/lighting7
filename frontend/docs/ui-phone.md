@@ -22,10 +22,11 @@ From the top, in `PhoneShell` with the drawer's button where the other views hav
   the dot as a word, the grand master and how many of `artNet.reachability`'s controllers answer
   (`outputLineOf` in `lib/phoneHome.ts`); **Programmer** is what `ProgrammerIndicator` reads, the
   value count and Blind. *Clear* joins it with Control. With nothing on the rig the card says so.
-- **The tiles**, two across: Show and Busk, from their sidebar rows (`navItems`' `program` and `fx`,
+- **The tiles**, two across: Check first (§"Check"), outlined while a check is up with *14 of 58 ·
+  LX1 Fresnel C up* on its face, and *One light at a time* otherwise; then Show and Busk, from their sidebar rows (`navItems`' `program` and `fx`,
   so the label, path and venue rule are the sidebar's), then *Full desk*, the project's home, where
   nothing is taken away (D4). Show's face is its stack count. A tile arrives with the session that
-  builds its view (P4), and a venue gets none for the views it has not got. Off the rig, Show and
+  builds its view (P4), and a venue gets none for the views it has not got. Off the rig, Check, Show and
   Busk are muted with the sidebar's hollow dot and *Needs the project on the rig*, read no counts, and
   open the view's own route, whose `RigGate` draws the *not on the rig* page; Phone home says above
   them that the project is not on the rig.
@@ -37,10 +38,12 @@ From the top, in `PhoneShell` with the drawer's button where the other views hav
 chrome around one:
 
 - **The lost-desk strip** (D6): red, across the top, *Lost the desk. Retrying…* with *Retry now*,
-  whenever the socket is not open. The socket retries by itself; the button skips its wait. The shell
+  whenever the socket is not open. A view says what is still up through `lostLine`: Check's *LX1
+  Fresnel C stays up.* The socket retries by itself; the button skips its wait. The shell
   carries `data-desk-lost` meanwhile, for the views whose controls write to dim them.
 - **The header**: *‹ Home* (`PhoneHomeButton`, to the path `PhoneChromeContext` gives), or the
-  drawer's button on Phone home; the view's title; *Blind · venue* (`VenueHeldChip`, for the viewed
+  drawer's button on Phone home; the view's title; the Check chip (§"The Check chip") on every view
+  but Check, which passes `checkChip={false}`; *Blind · venue* (`VenueHeldChip`, for the viewed
   project) and the end-of-night chip (`RigSafetyImmersiveChip`), the ones `ShowHeader` draws while
   immersive, since `Layout` does not draw `VenueBehindBanner` or `RigSafetyBanner` around a phone
   view; the connection's dot.
@@ -50,6 +53,48 @@ chrome around one:
 - **The safe areas** pad all four sides (`env(safe-area-inset-*)`; `index.html` sets
   `viewport-fit=cover`), so nothing is under the notch or the home bar either way up.
 - On a desk monitor the shell is a centred column, `max-w-md`: nothing refuses a phone route there.
+
+### Check
+
+**`/projects/:id/phone/check` brings up one light at a time** (phone-views plan D9 to D20;
+`routes/PhoneCheck.tsx`). The desk holds the check (`../../docs/check-engineering.md`), so the view
+reads `check.state` and sends commands: a second phone shows the same check, and the light stays up
+when the phone goes (D17). Off the rig it says the project is not on it and offers nothing.
+
+- **The start state**, with no check running: *Start check*, or *Carry on from LX1 Fresnel C* where an
+  ended check stopped, which resumes its list and place.
+- **Under the header**: where the check is (*4 of 58*), its order (*By bar*) and *End*.
+- **The card**, from the patch the state names (`checkCardOf` in `lib/checkCard.ts`): the bar and the
+  place along it, *LX1 · 4 of 9 from SL*, counted in the check's own list and named from the end the
+  desk starts from (`barStartOf`, the backend's rule: stage left, or downstage on a bar running up and
+  down stage); the name; then the type, the address, the lantern and the gel. A fixture on no bar is
+  *On no bar*. The card is keyed by the fixture, so its edge flashes on every step (D8,
+  `check-step-flash` in `index.css`): an iPhone gives a page no vibration.
+- **The level strip** between *OUT* and *FULL*, 0–255 shown as a percentage, sent as it moves
+  (`check.level` through `useLiveFader`). **The reasons replace it** while the light cannot show
+  (D20): *Parked* and *Blind* in this session.
+- ***Alone***, a switch: *everything else is out*, or *the rest stays as it was*.
+- **LAST and NEXT across the footer**, NEXT the larger, each disabled at its end of the list. Before
+  the first step the card is a line saying NEXT brings up the first light.
+- **While the desk is lost** the strip says the fixture *stays up*, and every control that writes is
+  disabled until the socket opens (D6).
+
+`check.state` moves at frame rate while a strip drags, so `useCheck` (`store/check.ts`) reads
+`api/checkWsApi.ts`'s last frame through `useSyncExternalStore` rather than a form-3 cache entry; it
+touches `lightingApi` only when a reader renders, so the app header's chip is safe on the first render
+path. Each command's answer is offered to the WS layer unless a `check.state` frame overtook it.
+
+### The Check chip
+
+**Every desk window says a check is up** (D17; `components/check/CheckChip.tsx`): *Check · LX1
+Fresnel C · Alone · Chris* with *End*, which is anyone's. It sits in the app header beside the ARMED
+chip, in the `ShowHeader` while immersive, and in the phone shell on every view but Check. Nothing
+while no check runs. *End* is disabled while the desk is lost. It reads the fixture's name from the
+patch list (`lib/check.ts`'s `checkFixtureName`), not the card's lib, which imports the 3D math.
+
+`routes/PhoneCheck.test.tsx` pins the view against a fake state, `components/check/CheckChip.test.tsx`
+the chip, `lib/checkCard.test.ts` which end a bar is read from, and `routes/PhoneHome.test.tsx` the
+tile.
 
 ### Keep awake
 

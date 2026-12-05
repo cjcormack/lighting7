@@ -272,8 +272,8 @@ session N — title*. Never merge a later session's PR before an earlier one.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | Phone home | in review | `claude/brave-hawking-ukqbb7` | | |
-| 2 | Check: one light at a time | planned | | | |
+| 1 | Phone home | merged | `claude/brave-hawking-ukqbb7` | [#525](https://github.com/cjcormack/lighting7/pull/525) | `5dc5de98` |
+| 2 | Check: one light at a time | in review | `claude/intelligent-edison-blktvu` | | |
 | 3 | Check: the list and the tally | planned | | | |
 | 4 | Check: moving heads | planned | | | |
 | 5 | Notes | planned | | | |
@@ -390,6 +390,49 @@ Read `docs/lighting-composition-model.md` §"Ownership", `K/show/LocateManager.k
 - **Checks:** `./gradlew compileTestKotlin`, then `./gradlew test --tests` for `show.*`, `fx.*`,
   `routes.*`, `plugins.*` and `history.*`; `npm run check:quick`. A new owner reaches Record,
   Update and undo, so run the full `./gradlew test` once before the PR.
+
+**As run** (2026-12-05):
+
+- **A bar runs from stage left.** The offset is the patch's `stageX` along the rigging's local x; the
+  rigging's +x is pushed through `worldPosition`, and the patches go from whichever end lies further to
+  audience right (+x, which is stage left), so a bar turned 180° still starts stage left. A bar running
+  straight up and down stage is read from downstage, and one standing on end from the bottom; a
+  component within 1e-6 of zero counts as zero, in Kotlin as on the card, so float noise in a rolled
+  bar's sideways axis cannot turn it. The card says which: *LX1 · 4 of 9 from SL*.
+- **A `clearEntry` or Release leaves the check's slots**, as it leaves a layer's
+  (`ProgrammerWriter.CLEAR_EXEMPT`), rather than pruning the check as the plan had it. The check keeps
+  no list of what it holds (it reads its own slots off the store; `ProgrammerWriter.assertOwner` makes
+  the `check` owner's slots exactly a set, in one publish), so a Release that took them would leave a
+  check still saying a light is up that is not. A check leaves by *End*; the sheet's × and Release count
+  pass its slots over.
+- **P1 is one place, `ProgrammerSnapshot.of`**, not `RecordSource.ALL` alone: `TOUCHED` skips a key by
+  its top slot, so a check over an operator's value would have hidden that value from Record. Dropping
+  `check` slots from the snapshot makes Record (both sources), Update and palette Record read what is
+  under a check, and a sideband slot under a property the check holds is valued without the check
+  (`LayerResolver.beneath`), so a raw channel under *Alone* is still recorded. `clearedSinceInclude`
+  ignores a `check` slot, and palette Record's reference-in-place passes over one to the slot under it.
+  The programmer's state frame still lists the slots, owned by `check`, as the plan says.
+- **Infrastructure is left out** of the list and of *Alone*: out, a power dimmer would take what it
+  feeds with it. *Alone* uses `HeadIntensity`'s blackout rule, the one *Make rig safe* and the grand
+  master use (`RigSafetyService` reads the same classification).
+- **The list holds only fixtures Locate can write something on**, parked or not; session 3 lists the
+  rest apart, as D14 says.
+- **`check` joins `projectWriteGuard`'s runtime gestures**, so an operator can run a check on a venue
+  (D26), as Locate does.
+- **Followups gate:** `FU-AUTH-WS-PER-MESSAGE` does not fire: `check.level` is a both-roles runtime
+  gesture (D26), the same tier as `grandMaster.set` and `programmer.set`. No open item is gated on
+  the attribute lookup's consumers (`FU-FE-USE-TARGET-PROPERTIES` is completed), and the check reads
+  attributes through `LocateValueResolver`, `HeadIntensity` and `AttributeChannelWriter.resolvedAttributes`,
+  adding no lookup of its own.
+- **The check re-asserts when the rig moves under it:** on a same-project reload (`Show.resume`, so a
+  fixture the reload adds is held out), and on a park or an unpark (`ParkManager`'s `onChanged`). An
+  unpark hands its value down as an `unpark` sideband slot newer than the check's, so the check asserts
+  over `unpark` hand-downs (`assertOwner`'s `over`).
+- **The level moves a dimmerless fixture too:** on a head whose colour is its intensity
+  (`HeadIntensity`), the level scales its colour mix and its WHITE, AMBER and UV, as the grand master
+  does, rather than the strip doing nothing there.
+- **`useCheck` reads the WS layer through `useSyncExternalStore`**, not a form-3 cache entry:
+  `check.state` moves at frame rate while the strip drags.
 
 ### Session 3 — Check: the list and the tally
 

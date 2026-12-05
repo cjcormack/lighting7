@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router'
 
 vi.mock('./SaveStatusIndicator', () => ({ SaveStatusIndicator: () => null }))
 vi.mock('./effects/ArmedChip', () => ({ ArmedChip: () => null }))
+vi.mock('./check/CheckChip', () => ({ CheckChip: () => null }))
 vi.mock('./GrandMasterOverviewPanel', () => ({ GrandMasterImmersiveChip: () => <div data-testid="grand-master" /> }))
 vi.mock('./venue/VenueHeldChip', () => ({ VenueHeldChip: () => null }))
 vi.mock('./rigSafety/RigSafetyBanner', () => ({ RigSafetyImmersiveChip: () => null }))

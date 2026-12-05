@@ -379,6 +379,13 @@ class LayerResolver(
     }
 
     /**
+     * What [target] holds on [fixture] over the cue layer, without FX, with [owner]'s programmer slots
+     * taken out: what Record reads on a key a check holds (phone-views plan D16).
+     */
+    fun beneath(owner: ProgrammerOwner, target: FxTarget, fixture: GroupableFixture, fixtureKey: String): FxOutput =
+        composeOver(target, fixture, fixtureKey, programmer.beneath(owner))
+
+    /**
      * A colour's cue-layer value with the cue's own white, amber and UV rows laid over it. Output keeps
      * those on their own keys, so the colour key does not carry them when the cue has no colour row; a
      * readback that left them out would build a hue turn on a white of 0 and write it over the cue's.

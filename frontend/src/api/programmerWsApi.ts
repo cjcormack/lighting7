@@ -62,7 +62,7 @@ export interface ProgrammerEntry {
    * `attributeMask` is what says "this property comes from that Look".
    */
   value: string
-  /** Winning slot's owner: `web` | `surface` | `flash` | `locate` | `unpark` | `layers`. */
+  /** Winning slot's owner: `web` | `surface` | `flash` | `locate` | `unpark` | `layers` | `check`. */
   owner: string
   /** Sticky operator-edit flag. False marks a mechanical hand-down (unpark). */
   touched: boolean
@@ -75,6 +75,15 @@ export interface ProgrammerEntry {
    * (lighting7 palette-references plan D6). `value` is still the resolved literal.
    */
   reference?: PaletteReference
+}
+
+/**
+ * Whether a Release or a row's × takes [owner]'s slot: every owner's but a pressed layer's, which
+ * leaves with its layer, and the check's, which leaves by its *End* (lighting7
+ * `ProgrammerWriter.CLEAR_EXEMPT`).
+ */
+export function isReleasableOwner(owner: string): boolean {
+  return owner !== 'layers' && owner !== 'check'
 }
 
 /**

@@ -26,6 +26,7 @@ import uk.me.cormack.lighting7.models.LookLayerTargetedException
 import uk.me.cormack.lighting7.models.lookLayerTargetedMessage
 import uk.me.cormack.lighting7.fx.CueAssignmentResolver
 import uk.me.cormack.lighting7.fx.ProgrammerOwner
+import uk.me.cormack.lighting7.fx.ProgrammerWriter
 import uk.me.cormack.lighting7.fx.PaletteReferenceInvalidException
 import uk.me.cormack.lighting7.fx.PaletteReferences
 import uk.me.cormack.lighting7.fx.PaletteSnapshot
@@ -1491,7 +1492,7 @@ object ProgrammerHandler {
         val store = state.show.programmerStore
         val handedBack = handBackAdopted(state, stop)
         val stopped = handedBack.size + engine.releaseFx(stop.filter { it.id !in handedBack }, fadeMs) { key, attribute ->
-            store.slotsFor(key, attribute).any { it.owner != ProgrammerOwner.LAYERS }
+            store.slotsFor(key, attribute).any { it.owner !in ProgrammerWriter.CLEAR_EXEMPT }
         }
         val release = engine.programmer.releaseFixtures(heads, footprint, fadeMs)
         for ((fixtureKey, attribute, owner) in release.releasedSlots) {
@@ -1532,7 +1533,7 @@ object ProgrammerHandler {
         val store = state.show.programmerStore
         val handedBack = handBackAdopted(state, stop)
         return handedBack.size + engine.releaseFx(stop.filter { it.id !in handedBack }, fadeMs) { key, attribute ->
-            store.slotsFor(key, attribute).any { it.owner != ProgrammerOwner.LAYERS }
+            store.slotsFor(key, attribute).any { it.owner !in ProgrammerWriter.CLEAR_EXEMPT }
         }
     }
 

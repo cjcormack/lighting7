@@ -1,5 +1,5 @@
 import { isHeldBack } from '@/lib/heldBack'
-import type { ProgrammerKeyState } from '@/api/programmerWsApi'
+import { isReleasableOwner, type ProgrammerKeyState } from '@/api/programmerWsApi'
 import type { ActiveFx } from '@/store/fixtureFx'
 import { fxNames } from '@/lib/fxTargets'
 
@@ -76,10 +76,11 @@ export function rowSourceOf({ headKey, states, effects, blind, cueLabel, fxDetai
   let holds = false
   let touched = false
   for (const { state } of states) {
-    // A slot only a pressed layer holds is not the operator's to clear — `clearEntry` leaves layer
-    // slots, so the × would do nothing (the layer is released from the Stack table or the pad).
+    // A slot only a pressed layer or the check holds is not the operator's to clear — `clearEntry`
+    // leaves them, so the × would do nothing (a layer is released from the Stack table or the pad,
+    // a check by its End).
     const owners = state.entry ? (state.entry.owners?.length ? state.entry.owners : [state.entry.owner]) : []
-    if (owners.some((o) => o !== 'layers')) {
+    if (owners.some(isReleasableOwner)) {
       holds = true
       if (state.entry?.touched) touched = true
     }

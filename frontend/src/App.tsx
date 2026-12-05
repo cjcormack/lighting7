@@ -30,6 +30,7 @@ import { PalettesRedirect, ProjectPalettes } from "./routes/Palettes";
 import { SpeedMastersRedirect, ProjectSpeedMasters } from "./routes/SpeedMasters";
 import ProjectHome, { ProjectHomeRedirect } from "./routes/ProjectHome";
 import { PhoneHome, PhoneRedirect } from "./routes/PhoneHome";
+import { PhoneCheck } from "./routes/PhoneCheck";
 import { PatchesRedirect, ProjectPatches } from "./routes/Patches";
 import { ShowPage, ShowRedirect } from "./routes/ShowPage";
 import {
@@ -147,6 +148,10 @@ function getAppRouter() {
         {
           path: "projects/:projectId/phone",
           element: <PhoneHome />,
+        },
+        {
+          path: "projects/:projectId/phone/check",
+          element: <PhoneCheck />,
         },
         {
           path: "phone",
