@@ -143,7 +143,8 @@ data class FxControl(
  * A familiar name the picker lists beside the FX types (fx-settings plan D4): this FX on
  * [attribute], starting with [parameters] over the FX's defaults, and its own [cycle] (beats) and
  * [direction] where it names them. A step FX's preset that names a cycle says what it counts in
- * [cycleUnit] (beat-timing plan D8), `STEP` or `CYCLE`.
+ * [cycleUnit] (beat-timing plan D8), `STEP` or `CYCLE`; any other FX's may count it per head with
+ * [timing] `HEAD` (beats-everywhere plan D7).
  */
 @Serializable
 data class FxPreset(
@@ -153,6 +154,7 @@ data class FxPreset(
     val cycle: Double? = null,
     val direction: String? = null,
     val cycleUnit: String? = null,
+    val timing: String? = null,
 )
 
 /**

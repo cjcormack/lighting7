@@ -173,7 +173,7 @@ has its credentials deleted. `GitHubRetirementMigrationTest` runs it over
 
 **Step 19 follows it**: `state/CycleUnitMigration.kt` (beat-timing plan D13) gives every Look, cue and palette step
 FX with no `cycle_unit` one, through `state/CycleUnitConversion.kt`, which the archive importer shares: `STEP` at
-`cycle ÷ steps`, or `CYCLE` at its cycle on *One cycle for: Each head* or with no step, so each runs the ticks it ran
+`cycle ÷ steps`, or `CYCLE` at its cycle on `timing: HEAD` or with no step, so each runs the ticks it ran
 (P1). The step count is the FX's own, read from the built-in's frontmatter and the stored parameters
 (`fx/StoredSteps.kt`), since no FX is compiled yet; an FX a project's definitions or a script take keeps its null.
 A published venue version's rows are rewritten with the rest, as every earlier FX step rewrote them. A database

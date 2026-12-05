@@ -56,6 +56,7 @@ describe('lensDivision', () => {
     expect(lensDivision(effect({ cycle: 4 }))).toBe('4 beats/cycle')
     expect(lensDivision(effect({ cycle: 8 }))).toBe('8 beats/cycle')
     expect(lensDivision(effect({ cycle: 4, timingSource: 'WALL_CLOCK' }))).toBe('4 s/cycle at 120 BPM')
+    expect(lensDivision(effect({ cycle: 1, timing: 'HEAD' }))).toBe('1 beat/head')
     // On Own tempo it reports the wall clock it runs on; its cycle is still beats.
     expect(lensDivision(effect({ cycle: 0.5, ownBpm: 96, timingSource: 'WALL_CLOCK' }))).toBe('½ beat/cycle')
   })

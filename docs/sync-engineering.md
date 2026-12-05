@@ -467,7 +467,7 @@ when null, which an FX with no steps always is. The importer stores it canonical
 (`CycleUnit.canonical`: `step` as `STEP`, an unknown spelling as null). A clone keeps it.
 
 An archive's built-in step FX with no unit — every one written before v62 — imports as database step 19
-leaves one (beat-timing plan D13): `STEP` at `cycle ÷ steps`, or `CYCLE` on *One cycle for: Each head* or
+leaves one (beat-timing plan D13): `STEP` at `cycle ÷ steps`, or `CYCLE` on `timing: HEAD` or
 with no step, whatever the archive's format. The importer runs `state/CycleUnitConversion.kt`, which the
 step shares, over the project once every record is written (`convertCycleUnits`, as `convertPaletteLayers`
 runs after the palettes), since a Palette Steps FX counts the palettes it names and looks import before

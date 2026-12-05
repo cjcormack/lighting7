@@ -94,6 +94,8 @@ presets:
   - name: Chase
     attribute: dimmer
     parameters: {shape: SQUARE, widthUnit: HEAD}
+    cycle: 1.0
+    timing: HEAD
   - name: Zoom Wave
     attribute: zoom
     parameters: {shape: SINE, low: 64, high: 192}

@@ -79,11 +79,11 @@ describe('NewFxDefinitionSheet', () => {
 })
 
 describe('EditFxDefinitionSheet', () => {
-  it('says a fork starts on one cycle for all heads, and saves the toggle with the name and script', async () => {
+  it('says a fork starts counting the whole cycle, and saves Count by with the name and script', async () => {
     inSheet(<EditFxDefinitionSheet definitionId={5} forkedFrom="Pulse" onDelete={() => {}} />)
-    expect(screen.getByTestId('fork-step-timing-note')).toHaveTextContent('Forked from Pulse. A fork starts on one cycle for all heads')
-    expect(screen.getByRole('radio', { name: 'All heads' })).toHaveAttribute('aria-checked', 'true')
-    fireEvent.click(screen.getByRole('radio', { name: 'Each head' }))
+    expect(screen.getByTestId('fork-step-timing-note')).toHaveTextContent('Forked from Pulse. A fork starts counting the whole cycle')
+    expect(screen.getByRole('radio', { name: 'Whole cycle' })).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(screen.getByRole('radio', { name: 'Head' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(updateDefinition).toHaveBeenCalledTimes(1))
     expect(updateDefinition.mock.calls[0][0]).toEqual({
@@ -92,6 +92,12 @@ describe('EditFxDefinitionSheet', () => {
       script: 'FxOutput.Slider(0u)',
       defaultTiming: 'HEAD',
     })
+  })
+
+  it('asks no Count by of a step FX, whose speed counts its steps (beats-everywhere plan D4)', () => {
+    inSheet(<EditFxDefinitionSheet definitionId={5} stepFx onDelete={() => {}} />)
+    expect(screen.queryByRole('radio', { name: 'Head' })).toBeNull()
+    expect(screen.queryByTestId('fork-step-timing-note')).toBeNull()
   })
 
   it('says a fork of Colour Cycle needs this desk or later, and says nothing of it for another fork', () => {

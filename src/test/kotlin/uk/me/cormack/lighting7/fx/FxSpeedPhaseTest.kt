@@ -141,7 +141,7 @@ class FxSpeedPhaseTest {
         for (n in 1L..49_152L) {
             assertEquals(n, FxPhase.beatCycleTicks(n.toDouble() / MasterClock.TICKS_PER_BEAT), "$n ticks")
         }
-        // Under One cycle for: Each head the cycle is a step's, times the steps: 32/24 × 7 is 224 ticks.
+        // Under Count by: Head the cycle is a step's, times the steps: 32/24 × 7 is 224 ticks.
         for (n in 1L..1_200L) for (steps in 2..16) {
             val cycle = n.toDouble() / MasterClock.TICKS_PER_BEAT
             assertEquals(n * steps, FxPhase.beatCycleTicks(cycle * steps), "$n ticks × $steps steps")

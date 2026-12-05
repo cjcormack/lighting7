@@ -23,7 +23,7 @@ import { isHeldByBlind } from '@/lib/heldBack'
 import { fxTargetLabel, selectionItems } from '@/lib/fxTargets'
 import { bpmLabel, isOnNatural, isWallClock } from '@/lib/fxTiming'
 import { isPaletteSteps, isSlotSteps, parseStepList, slotLabel } from '@/lib/stepFx'
-import { cycleChip, ownTempoLabel, perStepChip, resolvedCycle } from '@/lib/fxSpeed'
+import { countsPerHead, cycleChip, ownTempoLabel, perHeadChip, perStepChip, resolvedCycle } from '@/lib/fxSpeed'
 import { stepCountOf } from '@/lib/spreadShape'
 import { findFxEntry } from '@/components/busking/buskingTypes'
 import { useCycleSeconds } from '@/components/fx/useCycleSeconds'
@@ -306,14 +306,15 @@ function stepNames(effect: ActiveFx, palettesByUuid: ReadonlyMap<string, Palette
 
 function speedLabel(effect: ActiveFx): string {
   const wallClock = isWallClock(effect, effect.timingSource)
-  return effect.cycleUnit === 'STEP' ? perStepChip(effect.cycle, wallClock) : cycleChip(effect.cycle, wallClock)
+  if (effect.cycleUnit === 'STEP') return perStepChip(effect.cycle, wallClock)
+  return countsPerHead(effect.timing, effect.cycleUnit) ? perHeadChip(effect.cycle, wallClock) : cycleChip(effect.cycle, wallClock)
 }
 
 /** The Speed, its hover the cycle in seconds at the tempo the FX runs at (fx-speed plan D2). */
 function SpeedCell({ effect }: { effect: ActiveFx }) {
   const secondsOf = useCycleSeconds()
   const wallClock = isWallClock(effect, effect.timingSource)
-  const title = secondsOf({ cycle: effect.cycle, wallClock, ownBpm: effect.ownBpm, masterUuid: wallClock ? effect.rateSpeedMasterUuid : effect.speedMasterUuid, cycleUnit: effect.cycleUnit })
+  const title = secondsOf({ cycle: effect.cycle, wallClock, ownBpm: effect.ownBpm, masterUuid: wallClock ? effect.rateSpeedMasterUuid : effect.speedMasterUuid, cycleUnit: effect.cycleUnit, timing: effect.timing })
   return cellText(speedLabel(effect), title, true)
 }
 

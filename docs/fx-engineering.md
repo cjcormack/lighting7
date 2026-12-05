@@ -374,7 +374,7 @@ count a whole-tick cycle. A `STEP` FX with no count (a row whose type lost its `
   nothing changed edits nothing in place.
 - **Existing chases moved (D13).** Database step 19 (`state/CycleUnitMigration.kt`) and the importer
   (`state/CycleUnitConversion.kt`, run over each project it writes) give every stored built-in step FX
-  with no unit one: `STEP` at `cycle ÷ steps`, or `CYCLE` on *One cycle for: Each head* or with no step
+  with no unit one: `STEP` at `cycle ÷ steps`, or `CYCLE` on `timing: HEAD` or with no step
   (`LegacyNames.perStepCycle`). Either runs the ticks it ran; on Own tempo, whose cycle is a double, the
   phase can differ by that double's rounding and no more. The count is `fx/StoredSteps.kt`'s, the
   built-in's frontmatter over the stored parameters (and, for Palette Steps, the palettes as
@@ -387,7 +387,7 @@ count a whole-tick cycle. A `STEP` FX with no count (a row whose type lost its `
   `defaultCycle`. A step FX's preset that names a cycle names its `cycleUnit` beside it (the loader
   refuses one without, and a unit on an FX with no steps), and the picker starts it so: Colour Fade
   is two beats a step. A cycle sent with no unit is the whole cycle, as it always was; so is one on
-  *One cycle for: Each head*.
+  `timing: HEAD`.
 - **An edit (`PUT /fx/{id}`, `requestedTimingEdit`).** A unit sent without a cycle keeps the cycle
   that runs, converted by the step count. A cycle sent without a unit is the whole cycle, so the editor
   sends the unit with every cycle. A swap onto an FX with no steps keeps the cycle it ran as a whole
@@ -406,9 +406,11 @@ count a whole-tick cycle. A `STEP` FX with no count (a row whose type lost its `
 The editor's Speed section on a step FX under `STEP` reads *Each colour* (the FX's own word: *Each
 palette*, *Each slot*), chips ¼, ½, 1 beat, 2 and 4 and a typed value, and a readout of the step, the
 count and the cycle: *1 beat a colour · 3 colours, 3 beats a cycle · 0.5 s a colour at 120 BPM*.
-*Count by: Step · Whole cycle* beneath moves the unit keeping the cycle that runs (and leaves *One
-cycle for: Each head*, which `STEP` hides). Chips read `1 beat/step · M1`, and `0.5 s/step at 120 BPM` on a wall-clock FX. The per-step arithmetic and
-words are in `frontend/src/lib/fxSpeed.ts`, pinned by the shared fixture's `perSteps`.
+*Count by: Step · Whole cycle* beneath moves the unit keeping the cycle that runs (and leaves
+`timing: HEAD`, which `STEP` overrides). A step FX is never offered Head (D12); one stored on `CYCLE`
+with `timing: HEAD` reads *Count by: Step · Head · Whole cycle* so it can move off it. Chips read
+`1 beat/step · M1`, and `0.5 s/step at 120 BPM` on a wall-clock FX. The per-step arithmetic and words
+are in `frontend/src/lib/fxSpeed.ts`, pinned by the shared fixture's `perSteps`.
 
 ## FX types
 
@@ -580,7 +582,9 @@ numDistinctSlots` of the cycle and a Pulse plays its attack, hold and release wi
 rests low for the rest, so with the heads spread over the cycle exactly one is on at a time whatever
 the selection (grandMA3's Adaptive Width). It reads the context the FX already gets — the slots left
 after Segments, Wings and Parts — so it is a parameter, not an engine field; on one head it is on the
-whole cycle. Its preset *Chase* (Square, `HEAD`) sits with *Strobe*.
+whole cycle. Its preset *Chase* (Square, `HEAD`) sits with *Strobe*, and counts its cycle per head
+(`timing: HEAD`, `cycle: 1.0`, beats-everywhere plan D6): one beat a head, so a head added keeps a head
+a beat where a whole-cycle Chase would make every head shorter. A Chase stored before keeps its timing.
 
 **On an attribute.** The frontmatter's `attributeDefaults` are the parameters a Wave on that attribute
 starts with where its own name none — `zoom` and `focus` 64–192, `iris` and `frost` 0–160, the old
@@ -604,7 +608,7 @@ running Wave drives. A project FX definition may not take the id `Wave` (`retire
 
 **Presets** (D4) keep the familiar names in the picker: frontmatter `presets`, each a `name`, an
 `attribute`, `parameters` over the FX's defaults and, where they differ from the FX's, a `cycle` and
-`direction`; a step FX's preset that names a `cycle` names its `cycleUnit` beside it (§"Speed per step"). Wave's are *Strobe* (Square at 10 %, on the dimmer), *Chase* (Square on for one head), *Zoom Wave*, *Iris Pulse*, *Frost
+`direction`; a step FX's preset that names a `cycle` names its `cycleUnit` beside it (§"Speed per step"). Any other FX's may name `timing: HEAD` beside its `cycle` (§"Timing"). Wave's are *Strobe* (Square at 10 %, on the dimmer), *Chase* (Square on for one head, one beat a head), *Zoom Wave*, *Iris Pulse*, *Frost
 Pulse* and *Focus Pull* (Ramp up, `SINE_IN_OUT`, bouncing at two beats). The library answers them
 (`FxTypeInfo.presets`, `FxPreset`), `describe_rig` lists them beside each FX's attributes, and the picker draws each under the
 family its attribute gives, on a head that has the attribute (`FxPicker`); a tap starts Wave with the
@@ -1893,7 +1897,7 @@ new clock's grid — a move between a master and Own tempo still restarts the ph
 moving between a rate master and Natural is on one loop, so a cycle sent with it is rescaled. The shift
 is never stored: a re-GO, a carried reload and `restartRuns` start on the grid, and an FX never sped
 up takes the integer arithmetic as before. The glide's ticks are the cycle's whole ticks, so
-under *One cycle for: Each head* it aligns each step, not the whole sequence. `FxSampler` reads the
+under *Count by: Head* it aligns each step, not the whole sequence. `FxSampler` reads the
 same shift, so a preview draws what the stage runs.
 
 ### FxContext
@@ -1981,10 +1985,10 @@ Timing controls whether the cycle represents the **total cycle time** or the
 | Mode | Cycle Meaning | Example (4 heads, 1-beat cycle) |
 |------|----------------------|-------------------------------------|
 | `timing = CYCLE` | Total cycle time | Full sweep in 1 beat (each head active for ¼ beat) |
-| `timing = HEAD` | Per-step time | Each head active for 1 beat, total sweep = 4 beats |
+| `timing = HEAD` | Per-head time | Each head active for 1 beat, total sweep = 4 beats |
 
-When `timing` is `HEAD` and the FX is distributed across a group, the effective
-cycle is scaled:
+When `timing` is `HEAD` and the FX is distributed across a group, `cycle` is beats a head and the
+effective cycle is scaled:
 
 ```
 effectiveCycle = cycle × dynamics.distinctSlots(groupSize)
@@ -1993,6 +1997,25 @@ effectiveCycle = cycle × dynamics.distinctSlots(groupSize)
 This uses `distinctSlots` rather than `groupSize` so that symmetric Orders
 (CENTRE_OUT, CENTRE_IN) scale correctly — symmetric pairs share a slot — and it is the count **after the
 spread's shape** (§"The spread's shape"), so Segments and Parts leave no empty steps either.
+
+`cycleUnit: STEP` beside `HEAD` runs the step (`FxPhase.memberDivision`) and a write door refuses the
+pair (§"Speed per step").
+
+**The editor (beats-everywhere plan D4, D5).** `timing` and a step FX's `cycleUnit` are two stored
+fields and one question on screen: *Count by*, beneath the speed row. An FX over heads with no steps
+of its own asks *Count by: Head · Whole cycle*; a step FX asks *Step · Whole cycle*. Under Head the
+speed row is the step row's — *Each head*, chips ¼, ½, 1 beat, 2 and 4, a typed value written as whole
+ticks — and the readout names the heads where the editor knows them: *1 beat a head · 6 heads,
+6 beats a cycle · 0.5 s a head at 120 BPM*. The cycle is the slots `lib/spreadShape.ts`'s `headSlotsOf`
+gives after the Order and the shape, and where those are fewer than the heads the readout names both:
+Centre out's eight heads read *8 heads in 4 places, 4 beats a cycle*. A palette's FX (no heads) and a cue draft with none leave the count out. A move between the counts keeps
+the cycle that runs (`cycleInCount`), taking a count it does not know as one. Chips read
+`1 beat/head · M1`, the FX graph's Speed tab too, its title the whole cycle where the slots are known.
+
+**Presets (D6, D7).** A preset may name `timing: HEAD` beside a `cycle`; the loader refuses it beside
+`cycleUnit` and without a `cycle`, and the picker starts and swaps it with its cycle (`newFxSpeed`,
+`swappedTiming`: a swap that starts the cycle afresh takes the new preset's timing unless the
+operator's differed from the old one's). Wave's *Chase* is `timing: HEAD` at `cycle: 1.0`.
 
 **Default values**: Each FX type declares `defaultTiming` which is used when
 creating new `FxInstance`s. A step chase (a user FX windowed as above) declares `HEAD`;
@@ -2060,7 +2083,7 @@ start, its tick count starting at 0 so the same request answers the same, and ma
 object too (`freshFx`, `createFxWithPalettes` in production), so a sample never shares one
 with the pass.
 
-**Caps.** 48 samples to a cycle of the first FX asked for (its whole cycle, *One cycle for: Each head*
+**Caps.** 48 samples to a cycle of the first FX asked for (its whole cycle, *Count by: Head*
 included), at most 1024 a row; at most 96 rows and 8 FX a request. Past a cap the answer is cut and
 `truncated` names which. A row is a head; its samples are a byte a sample per plane — a slider or a
 setting's level, RGB plus each bundled W, A and UV the head has, or pan and tilt — and a Steps FX's
@@ -2070,7 +2093,7 @@ own output carries the step it shows beside the steps' labels.
 envelope or `lastPhase`, or its expansion and plan caches, and never writes DMX: the one transaction it makes is
 a staging one it never applies, to read a paused FX's frame off a head. `FxSamplerParityTest`
 drives the engine a pass at a time and holds *Result* to the committed DMX at every sampled tick —
-every Order with Spread, Wings, Segments and Parts set, Runs with Bounce, *One cycle for: Each head*, *Replace*
+every Order with Spread, Wings, Segments and Parts set, Runs with Bounce, *Count by: Head*, *Replace*
 under *Within*, a Circle *Around* a programmer position, Amount, Palette Steps, an Own tempo FX, each
 element mode and filter, a held-back FX, a Local FX over a layer's, and a beat FX with a wall-clock FX
 *Within* it — and checks that sampling leaves every instance field and the controller as they were.
@@ -2318,7 +2341,7 @@ an element filter's left-out elements paint nothing and are not counted):
 **Each copy starts where its head was** (`SplitMember`, on `FxInstance.splitMember`). A copy is the
 member it was: its phase is computed by the same member call the parent's pass made for that head —
 the member's distribution offset, the size of the list it was spread over and its `FxContext` —
-so a copy on *One cycle for: Each head* keeps its set's `distinctSlots`-scaled cycle and a ping-pong copy its sweep
+so a copy on *Count by: Head* keeps its set's `distinctSlots`-scaled cycle and a ping-pong copy its sweep
 (Chris chose to carry them rather than refuse those splits), a copy with a run count runs its window from its
 own offset and Bounce counts its cycles from it, and an FX reading its place in the spread still
 sees it. `FxSplitTest` runs an FX on two rigs, splits one mid-run and compares every channel
@@ -2578,7 +2601,7 @@ synced from `formatVersion` 33 (`docs/sync-engineering.md` §"Version 33").
 
 `distinctSlots` is the rank count after step 4 (`DistributionPlan.slots`, each context's
 `numDistinctSlots`, and `FxDynamics.distinctSlots` — the same count in constant time, for the
-per-pass reads), so a step chase's window and *One cycle for: Each head* stay gap-free: Parts of 2 over eight heads
+per-pass reads), so a step chase's window and *Count by: Head* stay gap-free: Parts of 2 over eight heads
 are two slots, the odd heads and the even heads taking turns a step each. `PING_PONG`'s turnaround is
 **not** shaped: its sweep is the Order's own `(N − 1) / N` (§"Phase Calculation"), the shape setting only
 the offsets. At the default shape (100 %, 1, 1, 0) the

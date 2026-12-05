@@ -488,7 +488,7 @@ re-exported by `fxEditorModel.ts`) rather than a second copy. `PaletteEditor`'s 
 mounts **`FxFields`** — the live editor's fields over the palette's draft (`paletteDraftOf`
 / `withPaletteDraft`), with no target: the Order and *Over* in *Across the heads* (a palette's own, read and
 saved by both and compared by `differsFromPalette`; a new one starts on `WHOLE`, a type swap keeps
-it, *New palette from FX* takes the running FX's), no *One cycle for* or head filter, and the same timing chip — *Own tempo* (*Natural*) or a master — as the live editor.
+it, *New palette from FX* takes the running FX's), no *Count by: Head* or head filter, and the same timing chip — *Own tempo* (*Natural*) or a master — as the live editor.
 **`EffectParameterForm` is
 retired**, not rebuilt: it had been that branch's form and nothing else's since session 3. Choosing
 an FX starts it on its **starting spec** (`startingSpec`, the picker's rule): a movement FX

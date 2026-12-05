@@ -219,3 +219,13 @@ export function spreadOffsets(
   const over = shape.spreadUnit === 'STEP' && steps != null ? Math.max(steps, 1) : count
   return { offsets: r.map((x) => (shape.spread * x) / over), slots: count }
 }
+
+/**
+ * The distinct slots [headCount] heads take under [order] shaped by [fields]: what `timing: HEAD`
+ * multiplies a head's cycle by (`distinctSlots` on the desk, beats-everywhere plan D5). Null where the
+ * heads are not known — a palette, or a cue draft with none.
+ */
+export function headSlotsOf(order: string, headCount: number | null | undefined, fields: SpreadShapeFields): number | null {
+  if (headCount == null || headCount <= 0) return null
+  return spreadOffsets(order, headCount, spreadShapeOf(fields)).slots
+}

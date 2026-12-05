@@ -20,7 +20,7 @@ internal const val CYCLE_UNIT_USER_VERSION = 19
 /**
  * Database step 19 (beat-timing plan D13, P1): every Look, cue and palette step FX with no unit gets one
  * from [CycleUnitConversion]. A chase over three colours at a 4-beat cycle becomes `STEP` at 4/3 of a
- * beat and runs the same ticks; one on *One cycle for: Each head*, or with no step, becomes `CYCLE` at
+ * beat and runs the same ticks; one on *Count by: Head*, or with no step, becomes `CYCLE` at
  * its cycle. A published venue version's rows are rewritten too, so a chase has one spelling.
  *
  * A database with no such FX (a fresh one among them) is only marked; one that holds some is backed up

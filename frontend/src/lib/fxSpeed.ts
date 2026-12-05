@@ -334,6 +334,34 @@ export function cycleInUnit(cycle: number, from: CycleUnit | null, to: CycleUnit
   return to === 'STEP' ? cycle / steps : cycle * steps
 }
 
+/**
+ * What an FX's speed counts in the editor's *Count by* (beats-everywhere plan D4): one of its steps
+ * (`cycleUnit: STEP`), one head (`timing: HEAD`) or the whole cycle — two stored fields, one question.
+ */
+export type SpeedCount = 'STEP' | 'HEAD' | 'CYCLE'
+
+/** The [SpeedCount] a stored `cycleUnit` and `timing` make: `STEP` wins, as the desk's `memberDivision` has it. */
+export function speedCountOf(unit: CycleUnit | null | undefined, timing: string | null | undefined): SpeedCount {
+  return unit === 'STEP' ? 'STEP' : timing === 'HEAD' ? 'HEAD' : 'CYCLE'
+}
+
+/**
+ * [cycle] as [to] counts it, from [from], on an FX of [steps] steps over [slots] heads' slots: the same
+ * cycle that runs (D5). A count that is unknown (a palette has no heads) is taken as one, so the cycle
+ * moves to or from it unchanged. Not rounded, as [cycleInUnit].
+ */
+export function cycleInCount(
+  cycle: number,
+  from: SpeedCount,
+  to: SpeedCount,
+  steps: number | null | undefined,
+  slots: number | null | undefined,
+): number {
+  const known = (n: number | null | undefined) => (n != null && n >= 1 ? n : 1)
+  const countOf = (c: SpeedCount) => (c === 'STEP' ? known(steps) : c === 'HEAD' ? known(slots) : 1)
+  return from === to ? cycle : (cycle * countOf(from)) / countOf(to)
+}
+
 /** A step's length, beats or seconds, in words. */
 function stepLength(cycle: number, wallClock: boolean): string {
   return wallClock ? secondsWords(cycle) : beatsLabel(cycle)
@@ -348,6 +376,34 @@ export function stepWord(stepsFrom: string | null | undefined): string {
 /** A per-step speed as a chip says it: `1 beat/step`, `½ beat/step`, `0.5 s/step at 120 BPM`. */
 export function perStepChip(cycle: number, wallClock: boolean): string {
   return wallClock ? wallClockChip(cycle, 'step') : `${beatsLabel(cycle)}/step`
+}
+
+/** A per-head speed as a chip says it (beats-everywhere plan §4): `1 beat/head`, `0.5 s/head at 120 BPM`. */
+export function perHeadChip(cycle: number, wallClock: boolean): string {
+  return wallClock ? wallClockChip(cycle, 'head') : `${beatsLabel(cycle)}/head`
+}
+
+/**
+ * Whether a `cycle` is one head's (beats-everywhere plan D4): `timing: HEAD`, but for a cycle counted
+ * per step, which already says how long a step is — the desk's `FxPhase.memberDivision`.
+ */
+export function countsPerHead(timing: string | null | undefined, unit: CycleUnit | null | undefined): boolean {
+  return timing === 'HEAD' && unit !== 'STEP'
+}
+
+/**
+ * A chip's hover: the time [cycle] takes at [bpm], named by what it counts — `0.5 s a step at 120
+ * BPM` under `STEP`, `a head` under `HEAD`, else `a cycle`.
+ */
+export function cycleSecondsWords(
+  cycle: number,
+  wallClock: boolean,
+  bpm: number,
+  unit: CycleUnit | null | undefined,
+  timing: string | null | undefined,
+): string {
+  const per = unit === 'STEP' ? 'step' : countsPerHead(timing, unit) ? 'head' : 'cycle'
+  return `${secondsWords(cycleSeconds(cycle, wallClock, bpm))} a ${per} at ${bpmLabel(bpm)} BPM`
 }
 
 /** A per-step speed in the editor's words: `1 beat a colour`, `0.5 s a slot`. */
@@ -370,6 +426,23 @@ export function perStepReadout(cycle: number, steps: number | null, wallClock: b
 }
 
 /**
+ * The readout under `HEAD` (beats-everywhere plan §4): a head, the count and the cycle it comes to,
+ * and a head's seconds. The cycle is [slots] heads long, which names the places too where heads share
+ * them — `1 beat a head · 8 heads in 4 places, 4 beats a cycle · 0.5 s a head at 120 BPM` — and
+ * leaves the count out where the heads are unknown.
+ */
+export function perHeadReadout(cycle: number, heads: number | null, slots: number | null, wallClock: boolean, bpm: number): string {
+  if (slots == null || slots < 1) return perStepReadout(cycle, null, wallClock, bpm, 'head')
+  const count = heads ?? slots
+  const places = count !== slots ? ` in ${slots} ${slots === 1 ? 'place' : 'places'}` : ''
+  return [
+    perStepWords(cycle, wallClock, 'head'),
+    `${count} ${count === 1 ? 'head' : 'heads'}${places}, ${stepLength(cycle * slots, wallClock)} a cycle`,
+    `${secondsWords(cycleSeconds(cycle, wallClock, bpm))} a head at ${bpmLabel(bpm > 0 ? bpm : NATURAL_BPM)} BPM`,
+  ].join(' · ')
+}
+
+/**
  * An FX's Speed as a chip says it, with its unit resolved — `4 beats/cycle`, `8 beats/cycle · Own 96`
  * on its own tempo (fx-speed plan D3), the caller naming a master beside it. A running FX on Own tempo reports
  * `WALL_CLOCK`, the loop it runs on, and [ownBpm] is what says its cycle is still beats.
@@ -379,19 +452,25 @@ export function perStepReadout(cycle: number, steps: number | null, wallClock: b
  * script FX this desk lacks) cannot say whether its `cycle` is beats or seconds, and a confident
  * `2 beats/cycle` for one that is `2 s/cycle at 120 BPM` is worse than an absent clause.
  *
- * Under [cycleUnit] `STEP` it says the step instead (beat-timing plan §4): `1 beat/step`.
+ * Under [cycleUnit] `STEP` it says the step instead (beat-timing plan §4): `1 beat/step`; under
+ * [timing] `HEAD` the head (beats-everywhere plan §4): `1 beat/head`.
  */
 export function fxSpeedLabel(
   cycle: number,
   timingSource: string | null | undefined,
   ownBpm: number | null = null,
   cycleUnit: CycleUnit | null = null,
+  timing: string | null = null,
 ): string | null {
-  const perStep = cycleUnit === 'STEP'
-  if (ownBpm != null) return `${perStep ? perStepChip(cycle, false) : cycleChip(cycle, false)} · ${ownTempoLabel(ownBpm)}`
+  const chip = (wallClock: boolean) =>
+    cycleUnit === 'STEP'
+      ? perStepChip(cycle, wallClock)
+      : countsPerHead(timing, cycleUnit)
+        ? perHeadChip(cycle, wallClock)
+        : cycleChip(cycle, wallClock)
+  if (ownBpm != null) return `${chip(false)} · ${ownTempoLabel(ownBpm)}`
   if (timingSource == null) return null
-  const wallClock = timingSource === 'WALL_CLOCK'
-  return perStep ? perStepChip(cycle, wallClock) : cycleChip(cycle, wallClock)
+  return chip(timingSource === 'WALL_CLOCK')
 }
 
 /** An Own tempo as a chip says it — `Own 96`. */

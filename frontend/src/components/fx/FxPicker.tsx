@@ -33,7 +33,7 @@ import {
 import { useApplyGroupFxMutation, useRemoveGroupFxMutation } from '@/store/groups'
 import { useIsDeskConnected } from '@/store/status'
 import { useSpeedMasterForFamily } from '@/store/speedMasters'
-import { isWallClock, newFxDirection, newFxSpeed, presetDefaults, swappedTiming } from '@/lib/fxTiming'
+import { headPresetOf, isWallClock, newFxDirection, newFxSpeed, presetDefaults, swappedTiming } from '@/lib/fxTiming'
 import { usePaletteListQuery } from '@/store/palettes'
 import {
   categoryForFamily,
@@ -46,7 +46,7 @@ import {
   type PaletteStepsOffer,
 } from '@/lib/stepFx'
 import type { BlendMode } from '@/api/groupsApi'
-import type { FxDirection } from '@/api/fxApi'
+import type { FxDirection, Timing } from '@/api/fxApi'
 import type { Fixture } from '@/store/fixtures'
 import type { GroupSummary } from '@/api/groupsApi'
 import type { CueTarget } from '@/api/cuesApi'
@@ -97,6 +97,8 @@ export interface DraftFxPick {
   spreadUnit?: SpreadUnit
   /** What [cycle] counts on an FX that steps (beat-timing plan D10); absent otherwise. */
   cycleUnit?: CycleUnit
+  /** `HEAD` where a preset counts its cycle per head (beats-everywhere plan D6); absent otherwise. */
+  timing?: Timing
 }
 
 /**
@@ -446,12 +448,15 @@ export function FxPicker({
       const fromUnit = runningFx != null && isWallClock(runningFx, runningFx.timingSource ?? 'BEAT') ? 'seconds' : 'beats'
       const toUnit = entry.timingSource === 'WALL_CLOCK' ? 'seconds' : 'beats'
       const fromEntry = library?.find((e) => normalizeFxName(e.name) === normalizeFxName(running.fxType))
-      const fromPreset = fromEntry?.presets?.find((p) => p.name === pickedPreset)
+      const fromPreset =
+        pickedPreset != null ? fromEntry?.presets?.find((p) => p.name === pickedPreset) : headPresetOf(fromEntry?.presets, runningFx)
       const timing = swappedTiming(runningFx ?? {}, presetDefaults(fromEntry, fromPreset), defaults, fromUnit === toUnit)
-      const speed =
-        timing.cycle === runningFx?.cycle && (timing.cycleUnit == null || timing.cycleUnit === runningFx.cycleUnit)
+      const speed = {
+        ...(timing.cycle === runningFx?.cycle && (timing.cycleUnit == null || timing.cycleUnit === runningFx.cycleUnit)
           ? {}
-          : { cycle: timing.cycle, ...(timing.cycleUnit != null ? { cycleUnit: timing.cycleUnit } : {}) }
+          : { cycle: timing.cycle, ...(timing.cycleUnit != null ? { cycleUnit: timing.cycleUnit } : {}) }),
+        ...(timing.timing != null ? { timing: timing.timing } : {}),
+      }
       const direction = timing.direction === (runningFx?.direction ?? 'FORWARD') ? {} : { direction: timing.direction }
       const { blendMode, ...unblended } = spec
       const swapped = running.stacked === true ? unblended : { ...unblended, blendMode }

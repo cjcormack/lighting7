@@ -301,6 +301,10 @@ export function ProjectFxLibrary() {
             <EditFxDefinitionSheet
               definitionId={sheetMode.definitionId}
               forkedFrom={sheetMode.forkedFrom}
+              stepFx={
+                library.find((e) => e.name === definitions.find((d) => d.id === sheetMode.definitionId)?.fxId)
+                  ?.stepsFrom != null
+              }
               isDeleting={deleting}
               onDelete={(definition) =>
                 void runDelete([{ name: definition.name, source: 'custom', definition }])

@@ -8,7 +8,7 @@ package uk.me.cormack.lighting7.fx
  * A step FX's rows hold one or the other (D9). Null there, on an FX of a project's definitions whose
  * steps only a compile counts, runs as [CYCLE]; the desk writes no new null ([toStored]). An FX with
  * no steps holds null, and `STEP` on one is refused at the write boundary
- * ([FxSpecCoercion.Strict.cycleProblem]), as is `STEP` beside *One cycle for: Each head* (D12).
+ * ([FxSpecCoercion.Strict.cycleProblem]), as is `STEP` beside *Count by: Head* (D12).
  */
 enum class CycleUnit {
     CYCLE,

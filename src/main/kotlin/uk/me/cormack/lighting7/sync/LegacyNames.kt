@@ -978,8 +978,8 @@ object LegacyNames {
     /**
      * A step FX's cycle written before it had a unit (beat-timing plan D13), as database step 19 and the
      * importer rewrite it: one step of [steps] at `cycle ÷ steps`, which runs the cycle it did because
-     * [CycleUnit.resolve] takes beat ticks of the product (P1). An FX with no step, or on *One cycle for:
-     * Each head* ([timing] `HEAD`), which `STEP` may not sit beside (D12), keeps its cycle as the whole.
+     * [CycleUnit.resolve] takes beat ticks of the product (P1). An FX with no step, or on *Count by:
+     * Head* ([timing] `HEAD`), which `STEP` may not sit beside (D12), keeps its cycle as the whole.
      */
     fun perStepCycle(cycle: Double, timing: String?, steps: Int): Pair<Double, CycleUnit> =
         if (steps < 1 || timing == TIMING_HEAD) cycle to CycleUnit.CYCLE else cycle / steps to CycleUnit.STEP
