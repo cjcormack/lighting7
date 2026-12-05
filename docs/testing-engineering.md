@@ -154,7 +154,8 @@ That job is also always cold — `build/test-data` does not survive between runs
 | `SpeedMasterBankTest` "deadline timer holds long-run rates exact" | a real 2500 ms window, rates within ±1.5% |
 | `ArtNetStreamingTest` "the configured interval governs packet cadence" | 20 frames take ≥1600 ms **and ≤8000 ms** |
 | `ArtNetParkSafetyTest`, `ActiveBankStateTest`, `CueEditSessionRegistryTest` | `withTimeout` waits of 1–5 s |
-| `ArtNetFrameTimingTest` | a 60 ms listener is recorded as `notify` (≥50 ms) while `send` and `compose` stay under 50 ms, then a 60 ms send as `send`; up to 5 s for each |
+| `ArtNetFrameTimingTest` | with a 60 ms listener on every frame, the median `notify` is ≥50 ms and the median `send` and `compose` under 50 ms, then a 60 ms send is recorded as `send`; up to 5 s for each |
+| `ArtNetStallWatchdogTest` | a send blocked for 300 ms is reported as `in_frame` within 5 s and not again in the next 500 ms; a listener blocked on a lock for 300 ms is reported within 5 s |
 | `CloudOutageOutputTimingTest` | a 3 s fade's Art-Net frames, connected and through three cloud failures, against one baseline fade with no connector: each run within 5 frames of the baseline's count, ending within 500 ms of its end, its p99 frame gap within 50 ms and its longest within 100 ms of the baseline's |
 | `LinkSidecarSafetyTest` | the same fade and margins, with the real sidecar (`-Dlighting7.link`) running, killed mid-fade and stopped mid-fade until its stdin queue fills, then a stand-in flooding its stdout and its stderr; up to 30 s for each restart to serve |
 | `McpRelayLimitsTest` "a flood of calls leaves a fade as it is" | the same fade and margins, with 200 relayed MCP calls sent mid-fade |

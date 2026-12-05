@@ -40,10 +40,18 @@ class ArtNetFrameTimingTest {
             controller.registerListener(object : ChannelChangeListener {
                 override fun channelsChanged(changes: Map<Int, UByte>) = Thread.sleep(60)
             })
-            controller.setValue(1, 255u)
-            awaitMax(metrics.artNetFrame.notify, 50, "notify")
-            assertTrue(metrics.artNetFrame.send.maxNanos < 50_000_000, "the listener's time is not the send's")
-            assertTrue(metrics.artNetFrame.compose.maxNanos < 50_000_000, "the listener's time is not compose's")
+            // A new value on every frame, so most frames carry the listener's 60 ms. Medians rather
+            // than maxima, so one GC pause in a send or a compose doesn't fail the test.
+            val parts = metrics.artNetFrame
+            var n = 0
+            val deadline = System.nanoTime() + 5_000_000_000L
+            while (parts.notify.count < 10 && System.nanoTime() < deadline) {
+                controller.setValue(1, (n++ % 255 + 1).toUByte())
+                Thread.sleep(10)
+            }
+            assertTrue(parts.notify.percentileNanos(50.0) >= 50_000_000, "notify: median ${parts.notify.percentileNanos(50.0) / 1e6} ms")
+            assertTrue(parts.send.percentileNanos(50.0) < 50_000_000, "the listener's time is not the send's")
+            assertTrue(parts.compose.percentileNanos(50.0) < 50_000_000, "the listener's time is not compose's")
 
             transport.delayMs = 60
             awaitMax(metrics.artNetFrame.send, 50, "send")

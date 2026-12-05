@@ -13,6 +13,7 @@ import uk.me.cormack.lighting7.auth.runBreakGlassIfRequested
 import uk.me.cormack.lighting7.mcp.startPublicListener
 import uk.me.cormack.lighting7.models.DaoInstall
 import uk.me.cormack.lighting7.models.DaoProject
+import uk.me.cormack.lighting7.perf.ArtNetStallWatchdog
 import uk.me.cormack.lighting7.perf.DeskMetrics
 import uk.me.cormack.lighting7.perf.MetricsReporter
 import uk.me.cormack.lighting7.plugins.InstallChangedOutMessage
@@ -200,7 +201,7 @@ private fun Application.startSentry(state: State) {
         midi = { state.midiLatencyTracker },
         activeFx = { state.showOrNull?.fxEngine?.activeFxCount },
     )
-    val sentry = SentryRuntime(state.telemetry, appDataDir().resolve("sentry"), installTags(state) ?: InstallTags("unknown", "unknown", false), metrics)
+    val sentry = SentryRuntime(state.telemetry, appDataDir().resolve("sentry"), installTags(state) ?: InstallTags("unknown", "unknown", false), metrics, ArtNetStallWatchdog())
     sentry.applyNow(state.telemetry.enabled)
     state.browserTunnel.startForwarding()
     state.telemetry.onChange = { enabled ->
