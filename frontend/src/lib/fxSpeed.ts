@@ -1,11 +1,12 @@
 /**
- * **Speed** (fx-speed plan D1, D2, D4): how fast an FX runs against its tempo. The slider's scale is
- * ×1 for four beats a cycle, each snap doubling or halving it: `4 ÷ cycle` on a beat FX (cycle in
- * beats, on a master or its Own tempo), `2 ÷ cycle` on a wall-clock FX (cycle in seconds, on a rate
- * master or Natural). Every label says beats instead (beat-timing plan D14): *4 beats a cycle*, or on
- * a step FX *1 beat a colour*; a wall-clock FX's says seconds.
+ * **Speed** (fx-speed plan D1, D2, D4): how fast an FX runs against its tempo, a view of its `cycle`.
+ * Every word says beats (beats-everywhere plan D1): *One cycle: 4 beats*, its chips ¼ to 16 beats,
+ * or on a step FX *Each colour: 1 beat*; a wall-clock FX's say seconds (D2). Underneath, the slider
+ * and a step move on a scale of ×, `4 ÷ cycle` on a beat FX (cycle in beats, on a master or its Own
+ * tempo) and `2 ÷ cycle` on a wall-clock FX (cycle in seconds, on a rate master or Natural), so an
+ * arrow key moves a quarter of an octave (D3); nothing on the screen shows it.
  *
- * The one client module that speaks it: the editor's slider, typed value and readout, and every
+ * The one client module that speaks it: the editor's row, slider, typed value and readout, and every
  * chip's label. The rules the desk computes too — the snaps, the whole ticks a beat cycle runs as —
  * are pinned to the desk's by `src/test/resources/fx/fxSpeed.fixture.json` (P2).
  */
@@ -19,13 +20,26 @@ export const TICKS_PER_BEAT = 24
 export const SPEED_MIN = 1 / 512
 export const SPEED_MAX = 32
 
-/** The slider's track, ×1/16 to ×16 on a log scale. */
+/** The slider's track, ×1/16 to ×16 on a log scale: 64 beats to ¼ beat a cycle, 32 s to ⅛ s on the wall clock. */
 export const TRACK_MIN = 1 / 16
 export const TRACK_MAX = 16
 
-/** The snaps the slider labels, and the ones it only ticks. */
-export const LABELLED_SNAPS: readonly number[] = [0.25, 0.5, 1, 2, 4]
-export const TICKED_SNAPS: readonly number[] = [1 / 16, 1 / 8, 8, 16]
+/** The whole-cycle chips (beats-everywhere plan D1, D2): ¼ to 16 beats (seconds on a wall-clock FX). */
+export const CYCLE_CHIPS: readonly number[] = [0.25, 0.5, 1, 2, 4, 8, 16]
+
+/** The cycles the slider labels, in beats (seconds on a wall-clock FX). */
+export const SLIDER_LABELS: readonly number[] = [16, 8, 4, 2, 1]
+
+/** The cycles the slider only ticks: every other power of two on its track. */
+export function sliderTicks(wallClock: boolean): number[] {
+  const ticks: number[] = []
+  for (let exponent = -4; exponent <= 7; exponent++) {
+    const cycle = 2 ** exponent
+    const speed = speedOf(cycle, wallClock)
+    if (speed >= TRACK_MIN && speed <= TRACK_MAX && !SLIDER_LABELS.includes(cycle)) ticks.push(cycle)
+  }
+  return ticks
+}
 
 /** How close to a power of two, in octaves, a drag sticks to it. */
 const STICK_OCTAVES = 0.12
@@ -49,6 +63,14 @@ export function cycleOf(speed: number, wallClock: boolean): number {
   const s = clampSpeed(speed)
   if (wallClock) return Math.max(0.001, Math.round((2 / s) * 1000) / 1000)
   return Math.max(1, Math.round((4 / s) * TICKS_PER_BEAT)) / TICKS_PER_BEAT
+}
+
+/**
+ * The `cycle` the editor writes for a whole cycle of [length] beats (seconds on a wall-clock FX): whole
+ * ticks, within what may be typed.
+ */
+export function wholeCycleOf(length: number, wallClock: boolean): number {
+  return cycleOf(speedOf(length, wallClock), wallClock)
 }
 
 /** The ticks a beat cycle of [cycle] beats runs as: the desk's `FxPhase.beatCycleTicks`, whole ticks landing on themselves. */
@@ -168,7 +190,7 @@ function trim2(n: number): string {
   return String(Math.round(n * 100) / 100)
 }
 
-/** A Speed as the chips say it: `×1`, `×½`, `×1/16`, `×⅔`, `×5.05`. */
+/** A Speed as a surface's feedback says it: `×1`, `×½`, `×1/16`, `×⅔`, `×5.05`. */
 export function speedLabel(speed: number): string {
   if (!(speed > 0)) return '×1'
   if (isPowerOfTwo(speed) && speed < 1) {
@@ -186,45 +208,50 @@ export function speedLabel(speed: number): string {
   return `×${trim2(speed)}`
 }
 
-/**
- * A typed Speed: `2`, `×2`, `x0.5`, `⅔`, `2/3`, `1 ⅓` — clamped to [SPEED_MIN]–[SPEED_MAX], or null
- * for anything else.
- */
-export function parseSpeed(text: string): number | null {
-  let s = text.trim().replace(/^[×xX*]\s*/, '').replace(/\s+/g, ' ')
-  if (s === '') return null
-  let whole = 0
-  const glyph = GLYPHS.find(([g]) => s.endsWith(g))
-  if (glyph) {
-    const head = s.slice(0, -glyph[0].length).trim()
-    if (head !== '' && !/^\d+$/.test(head)) return null
-    whole = head === '' ? 0 : Number(head)
-    return clampSpeed(whole + glyph[1])
+/** A length's number as the labels write it: `⅛`, `1/16`, `0.8`, `1`, `1.33`, `16`. */
+export function lengthNumber(n: number): string {
+  if (n < 1) {
+    const glyph = GLYPHS.find(([, v]) => Math.abs(v - n) < 1e-6)
+    if (glyph) return glyph[0]
+    const inverse = 1 / n
+    if (Math.abs(inverse - Math.round(inverse)) < 1e-6) return `1/${Math.round(inverse)}`
+    return n < 0.1 ? String(Math.max(0.001, Math.round(n * 1000) / 1000)) : trim2(n)
   }
-  const fraction = /^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/.exec(s)
-  if (fraction) {
-    const value = Number(fraction[1]) / Number(fraction[2])
-    return value > 0 && Number.isFinite(value) ? clampSpeed(value) : null
-  }
-  s = s.replace(',', '.')
-  if (!/^\d*\.?\d+$/.test(s)) return null
-  const value = Number(s)
-  return value > 0 ? clampSpeed(value) : null
+  return trim2(n)
 }
 
 /** Beats as the labels say them: `⅛ beat`, `1/16 beat`, `0.8 beat`, `1 beat`, `1.33 beats`, `16 beats`. */
 export function beatsLabel(beats: number): string {
-  if (beats < 1) {
-    const glyph = GLYPHS.find(([, v]) => Math.abs(v - beats) < 1e-6)
-    if (glyph) return `${glyph[0]} beat`
-    const inverse = 1 / beats
-    return `${Math.abs(inverse - Math.round(inverse)) < 1e-6 ? `1/${Math.round(inverse)}` : trim2(beats)} beat`
+  return `${lengthNumber(beats)} ${beats < 1 || Math.abs(beats - 1) < 1e-9 ? 'beat' : 'beats'}`
+}
+
+/**
+ * A typed length in beats — `2`, `½`, `1 ⅓`, `1/3`, `0.5`, `2 beats` — or seconds on a wall-clock FX
+ * (`2`, `2 s`), or null for anything else. Not clamped.
+ */
+export function parseLength(text: string, wallClock: boolean): number | null {
+  const unit = wallClock ? /\s*(?:s|secs?|seconds?)$/i : /\s*(?:b|beats?)$/i
+  let s = text.trim().replace(unit, '').replace(/\s+/g, ' ')
+  if (s === '') return null
+  const glyph = GLYPHS.find(([g]) => s.endsWith(g))
+  if (glyph) {
+    const head = s.slice(0, -glyph[0].length).trim()
+    if (head !== '' && !/^\d+$/.test(head)) return null
+    return (head === '' ? 0 : Number(head)) + glyph[1]
   }
-  return `${trim2(beats)} ${Math.abs(beats - 1) < 1e-9 ? 'beat' : 'beats'}`
+  const fraction = /^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/.exec(s)
+  if (fraction) {
+    const value = Number(fraction[1]) / Number(fraction[2])
+    return value > 0 && Number.isFinite(value) ? value : null
+  }
+  s = s.replace(',', '.')
+  if (!/^\d*\.?\d+$/.test(s)) return null
+  const value = Number(s)
+  return value > 0 ? value : null
 }
 
 /** The beats a beat FX's whole cycle of [cycle] runs for: its whole ticks. */
-function cycleBeats(cycle: number): number {
+export function cycleBeats(cycle: number): number {
   return 4 / runningSpeed(cycle, false)
 }
 
@@ -275,6 +302,9 @@ export type CycleUnit = 'CYCLE' | 'STEP'
 
 /** The per-step chips (§4): ¼, ½, 1, 2 and 4 beats (or seconds) a step. */
 export const STEP_CHIPS: readonly number[] = [0.25, 0.5, 1, 2, 4]
+
+/** The longest step that may be typed: 32 beats (seconds on a wall-clock FX). */
+export const STEP_MAX = 32
 
 /**
  * The cycle [cycle] under [unit] runs for an FX of [steps] steps: `cycle × steps` under `STEP` with at

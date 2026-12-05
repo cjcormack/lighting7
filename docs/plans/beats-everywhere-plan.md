@@ -164,7 +164,7 @@ title*. Never merge a later session's PR before an earlier one.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | Beats on the slider | planned | | | |
+| 1 | Beats on the slider | in review | `claude/exciting-heisenberg-lb0mfy` | | |
 | 2 | Count by head | planned | | | |
 | 3 | Surfaces and scripts | planned | | | |
 | 4 | Legacy colour FX move | planned | | | |
@@ -181,7 +181,8 @@ the next; whoever merges the last fills its own.
   `speedLabel(n).slice(1)` becomes the same beats label.
 - **`F/lib/fxSpeed.ts`:** a beats label and parser beside `stepCycleOf`; the whole-cycle chips; the
   slider's snaps in beats. `speedLabel` and `parseSpeed` leave the editor (session 3 retires the
-  surface's use); `stepSpeed` stays as D3's step.
+  surface's use); `stepSpeed` stays as D3's step. *As shipped:* nothing read `parseSpeed` but the editor,
+  so it went here, replaced by `parseLength`.
 - **The graph (D1):** `snapCycle` snaps to the chips, and the handle's title says beats.
 - **Everywhere else in the editor:** grep `F/` for `speedLabel`, `parseSpeed`, `LABELLED_SNAPS` and
   `×` in FX labels; none may show × after this session (`AppliedFxTable.tsx`'s own `speedLabel` already
@@ -236,8 +237,8 @@ the next; whoever merges the last fills its own.
   (no more `whole ÷ steps`), per step, per head or whole; `SurfaceFunctions.kt`'s ring and fader
   feedback read the lead's own count. `F/lib/fxSpeed.ts`'s surface functions (`surfacePosition`,
   `speedAtSurfacePosition`, `faderSpeed`, `surfaceSpeedWords`) and the shared fixture move with them,
-  and the words say beats (seconds on a wall-clock FX). `speedLabel` and `parseSpeed` go if nothing
-  else reads them.
+  and the words say beats (seconds on a wall-clock FX). `speedLabel` goes if nothing else reads it;
+  session 1 removed `parseSpeed`, which only the editor read.
 - **Beat names (D9):** `CycleLength.FOUR_BEATS` and `EIGHT_BEATS`, with `ONE_BAR` and `TWO_BARS` kept
   as aliases of them; every use in `K/` and the tests moves to the new names, `FxStart.NEXT_BAR`'s
   ticks included (its stored name stays).

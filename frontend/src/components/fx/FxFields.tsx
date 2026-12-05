@@ -24,28 +24,32 @@ import { programmerSetTempo, programmerTapTempo, useProgrammerTempo } from '@/st
 import { masterHoldOf } from '@/lib/heldTempo'
 import { createTapCounter } from '@/lib/tapTempo'
 import {
-  LABELLED_SNAPS,
+  CYCLE_CHIPS,
   NATURAL_BPM,
+  SLIDER_LABELS,
   STEP_CHIPS,
-  TICKED_SNAPS,
+  STEP_MAX,
   countsPerStep,
+  cycleBeats,
   cycleChip,
   cycleInUnit,
   cycleOf,
-  isPowerOfTwo,
+  lengthNumber,
   ownTempoLabel,
-  parseSpeed,
+  parseLength,
   perStepReadout,
   resolvedCycle,
   runningSpeed,
+  sliderTicks,
   speedAtPosition,
-  speedLabel,
+  speedOf,
   speedReadout,
   stepCycleOf,
   stepSpeed,
   stepWord,
   stickSpeed,
   trackPosition,
+  wholeCycleOf,
   type CycleUnit,
 } from '@/lib/fxSpeed'
 import type { SettingAttributeDescriptor } from '@/store/fixtures'
@@ -839,7 +843,7 @@ function SpeedSection({
         {perStep ? (
           <StepSpeed cycle={draft.cycle} wallClock={wallClock} word={word} readOnly={readOnly} onCycle={(cycle) => set({ cycle }, true)} />
         ) : (
-          <SpeedSlider cycle={draft.cycle} wallClock={wallClock} readOnly={readOnly} onSpeed={writeSpeed} />
+          <SpeedSlider cycle={draft.cycle} wallClock={wallClock} atNatural={wallClock && tempo !== NATURAL_BPM} readOnly={readOnly} onSpeed={writeSpeed} />
         )}
         <EditorReadout data-speed-readout>
           {perStep ? perStepReadout(draft.cycle, steps, wallClock, tempo, word) : speedReadout(draft.cycle, wallClock, tempo)}
@@ -884,33 +888,65 @@ function StepSpeed({
   readOnly: boolean
   onCycle: (cycle: number) => void
 }) {
+  return (
+    <LengthRow
+      label={`Each ${word}`}
+      length={cycle}
+      chips={STEP_CHIPS}
+      wallClock={wallClock}
+      readOnly={readOnly}
+      onLength={(length) => onCycle(stepCycleOf(Math.min(STEP_MAX, length), wallClock))}
+    />
+  )
+}
+
+/**
+ * A length in beats (seconds on a wall-clock FX) as chips and a typed value lit while it matches none:
+ * the typed value takes `2`, `½`, `1/3`, `0.5` or `2 beats` (`2 s`).
+ */
+function LengthRow({
+  label,
+  length,
+  chips,
+  wallClock,
+  note,
+  readOnly,
+  onLength,
+}: {
+  label: string
+  length: number
+  chips: readonly number[]
+  wallClock: boolean
+  note?: string
+  readOnly: boolean
+  onLength: (length: number) => void
+}) {
   const [typed, setTyped] = useState<string | null>(null)
   const unit = wallClock ? 's' : 'beat'
-  const onChip = STEP_CHIPS.some((c) => Math.abs(c - cycle) < 1e-9)
-  const number = (n: number) => speedLabel(n).slice(1)
+  const chip = chips.find((c) => Math.abs(c - length) < 1e-9)
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <EditorLabel>Each {word}</EditorLabel>
+      <EditorLabel>{label}</EditorLabel>
       <span className="flex-1" />
       <ToggleGroup
         type="single"
         size="sm"
-        value={onChip ? String(STEP_CHIPS.find((c) => Math.abs(c - cycle) < 1e-9)) : ''}
+        value={chip != null ? String(chip) : ''}
         disabled={readOnly}
-        onValueChange={(v) => v && onCycle(stepCycleOf(Number(v), wallClock))}
-        aria-label={`Each ${word}`}
+        onValueChange={(v) => v && onLength(Number(v))}
+        aria-label={label}
       >
-        {STEP_CHIPS.map((c) => (
+        {chips.map((c) => (
           <ToggleGroupItem key={c} value={String(c)} className="px-2 font-mono text-xs">
-            {c === 1 ? `1 ${unit}` : number(c)}
+            {c === 1 ? `1 ${unit}` : lengthNumber(c)}
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
-      <TypedCell lit={!onChip}>
+      <TypedCell lit={chip == null}>
         <input
-          aria-label={`Each ${word} value`}
+          aria-label={`${label} value`}
           disabled={readOnly}
-          value={typed ?? number(cycle)}
+          value={typed ?? lengthNumber(length)}
           onChange={(e) => setTyped(e.target.value)}
           onFocus={(e) => e.target.select()}
           onBlur={() => setTyped(null)}
@@ -922,14 +958,15 @@ function StepSpeed({
             }
             if (e.key !== 'Enter') return
             e.preventDefault()
-            const parsed = typed == null ? null : parseSpeed(typed)
-            if (parsed != null) onCycle(stepCycleOf(parsed, wallClock))
+            const parsed = typed == null ? null : parseLength(typed, wallClock)
+            if (parsed != null) onLength(parsed)
             setTyped(null)
             ;(e.target as HTMLElement).blur()
           }}
           className="h-7 w-[64px] rounded-md border bg-background px-1.5 text-center font-mono text-xs tabular-nums disabled:opacity-50"
         />
       </TypedCell>
+      {note != null && <span className="text-xs text-muted-foreground">{note}</span>}
     </div>
   )
 }
@@ -1069,36 +1106,48 @@ function TapAndTempoRow({ master, natural, leader, ownBpm, tempo, tempoHost, rea
 }
 
 /**
- * The Speed slider (D1), labelled *One cycle*: ×1/16 to ×16 on a log scale, ×1 four beats a cycle,
- * snaps ×¼ ×½ ×1 ×2 ×4 and ticks ×1/16 ×⅛ ×8 ×16, sticking at powers of two unless ⌥ is held, then a
- * typed value from ×1/512 to ×32. An arrow moves a quarter of an octave, Shift a whole one. A Speed
- * off the track draws its thumb at that end, and nothing is written until it is dragged.
+ * The whole cycle's Speed (beats-everywhere plan D1, D2), *One cycle*: chips ¼ to 16 beats (seconds on
+ * a wall-clock FX) and a typed value, then the slider on a log scale from 64 beats to ¼ beat (32 s to
+ * ⅛ s), faster to the right, labelled at 16, 8, 4, 2 and 1 and ticked at the other powers of two. A
+ * drag sticks at every power of two unless ⌥ is held; an arrow moves a quarter of an octave, Shift a
+ * whole one (D3). A cycle off the track draws its thumb at that end, and nothing is written until it
+ * is dragged.
  */
 function SpeedSlider({
   cycle,
   wallClock,
+  atNatural,
   readOnly,
   onSpeed,
 }: {
   cycle: number
   wallClock: boolean
+  atNatural: boolean
   readOnly: boolean
   onSpeed: (speed: number, release: boolean) => void
 }) {
   const speed = runningSpeed(cycle, wallClock)
-  const { position, off } = trackPosition(speed)
+  const { position } = trackPosition(speed)
   const free = useRef(false)
   const last = useRef<number | null>(null)
-  const [typed, setTyped] = useState<string | null>(null)
   const noteKeys = (e: { altKey: boolean }) => {
     free.current = e.altKey
   }
   const nudge = (quarters: number) => onSpeed(stepSpeed(speed, quarters), true)
+  const at = (length: number) => `${trackPosition(speedOf(length, wallClock)).position * 100}%`
   return (
-    <div className="flex items-center gap-2">
-      <EditorLabel className="shrink-0">One cycle</EditorLabel>
+    <>
+      <LengthRow
+        label="One cycle"
+        length={wallClock ? cycle : cycleBeats(cycle)}
+        chips={CYCLE_CHIPS}
+        wallClock={wallClock}
+        note={atNatural ? `at ${NATURAL_BPM} BPM` : undefined}
+        readOnly={readOnly}
+        onLength={(length) => onSpeed(speedOf(wholeCycleOf(length, wallClock), wallClock), true)}
+      />
       <div
-        className="relative min-w-0 flex-1 pb-5"
+        className="relative pb-5"
         onPointerDownCapture={noteKeys}
         onPointerMoveCapture={noteKeys}
         onKeyDownCapture={(e) => {
@@ -1128,45 +1177,22 @@ function SpeedSlider({
           }}
         />
         <div aria-hidden className="pointer-events-none absolute inset-x-2 bottom-0 h-3">
-          {TICKED_SNAPS.map((s) => (
-            <span key={s} className="absolute top-0 h-1 w-px bg-muted-foreground/50" style={{ left: `${trackPosition(s).position * 100}%` }} />
+          {sliderTicks(wallClock).map((c) => (
+            <span key={c} className="absolute top-0 h-1 w-px bg-muted-foreground/50" style={{ left: at(c) }} />
           ))}
-          {LABELLED_SNAPS.map((s) => (
+          {SLIDER_LABELS.map((c) => (
             <span
-              key={s}
+              key={c}
+              data-slider-label
               className="absolute top-0 -translate-x-1/2 font-mono text-[9px] leading-none text-muted-foreground"
-              style={{ left: `${trackPosition(s).position * 100}%` }}
+              style={{ left: at(c) }}
             >
-              {speedLabel(s)}
+              {lengthNumber(c)}
             </span>
           ))}
         </div>
       </div>
-      <TypedCell lit={!isPowerOfTwo(speed) || off != null}>
-        <input
-          aria-label="Speed value"
-          disabled={readOnly}
-          value={typed ?? speedLabel(speed)}
-          onChange={(e) => setTyped(e.target.value)}
-          onFocus={(e) => e.target.select()}
-          onBlur={() => setTyped(null)}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') {
-              setTyped(null)
-              ;(e.target as HTMLElement).blur()
-              return
-            }
-            if (e.key !== 'Enter') return
-            e.preventDefault()
-            const parsed = typed == null ? null : parseSpeed(typed)
-            if (parsed != null) onSpeed(parsed, true)
-            setTyped(null)
-            ;(e.target as HTMLElement).blur()
-          }}
-          className="h-7 w-[64px] rounded-md border bg-background px-1.5 text-center font-mono text-xs tabular-nums disabled:opacity-50"
-        />
-      </TypedCell>
-    </div>
+    </>
   )
 }
 

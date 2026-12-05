@@ -182,21 +182,25 @@ Release folds to its glyph and the scope line drops the fade.
   the picker's swap opens a fresh one. **The fields ask four questions, then Advanced** (fx-settings
   plan D9), in this order in every host: *Speed*, the FX's own section, *Across the heads*, *Mix*.
   **Speed** (fx-speed plan D1–D4, D8; `SpeedSection`) is the tempo chip, Tap and the tempo, then the
-  slider and its typed value, the readout, then Direction and Runs. The **tempo chip** (`TempoChip`,
+  *One cycle* row and its slider, the readout, then Direction and Runs. The **tempo chip** (`TempoChip`,
   `M1 · Main ▾`) opens the masters, then *Own tempo* (*Natural* on a wall-clock FX, whose master is
   its rate master), then *Same speed as…* (`timingChoicePatch`, `cyclePatchFrom`). **Tap** and the
   typed tempo go where the host says (`FxTempoHost`): the live FX editor holds the master in the
   programmer (`programmer.tapTempo` / `setTempo`, the field amber while it is held), the cue FX tab
   sets that master's row of the cue's *Tempo on GO* and sends nothing live, the palette editor is a
   live tap; on Own tempo both set the FX's own, and the window counts the taps
-  (`lib/tapTempo.ts`, the desk's `TapTempo` rules); Natural has no Tap. The **slider**
-  (`SpeedSlider`), labelled *One cycle*, runs ×1/16 to ×16 on a log scale, its snaps labelled ×¼ ×½ ×1 ×2 ×4 (× is its scale alone; every other word says beats, beat-timing plan D14), sticks at every power of
-  two unless ⌥ is held, moves a quarter of an octave an arrow and a whole one with Shift, writes a
-  cycle rounded to whole ticks, and ends in a typed value taking `⅔`, `2/3` or a decimal; a Speed off
-  the track draws its thumb at that end and writes nothing until it is dragged. The **readout** says
-  the beats a cycle and its seconds at the running tempo (*4 beats a cycle · 1.82 s at 132 BPM*;
-  `useFxTempo`), seconds alone on a wall-clock FX. All of it is `lib/fxSpeed.ts`, which every chip
-  reads too (`fxSpeedLabel`: `4 beats/cycle`, `8 beats/cycle · Own 96`, `1 beat/step`) and which the desk's `src/test/resources/fx/fxSpeed.fixture.json` pins. A
+  (`lib/tapTempo.ts`, the desk's `TapTempo` rules); Natural has no Tap. The **One cycle row**
+  (`SpeedSlider`, beats-everywhere plan D1–D3) is chips ¼, ½, 1, 2, 4, 8 and 16 beats (seconds on a
+  wall-clock FX) and a typed value in beats (`2`, `½`, `1/3`, `2 beats`; `LengthRow`, which *Each
+  colour* shares), then a slider from 64 beats to ¼ beat a cycle on a log scale, faster to the
+  right, its snaps labelled 16, 8, 4, 2 and 1. A drag sticks at every power of two unless ⌥ is held,
+  an arrow moves a quarter of an octave and Shift a whole one, every write is a cycle rounded to
+  whole ticks, and nothing in the row says ×; a cycle off the track draws its thumb at that end and
+  writes nothing until it is dragged. The **readout** says the beats a cycle and its seconds at the
+  running tempo (*4 beats a cycle · 1.82 s at 132 BPM*; `useFxTempo`), seconds alone on a wall-clock
+  FX. All of it is `lib/fxSpeed.ts`, which every chip reads too (`fxSpeedLabel`: `4 beats/cycle`, `8
+  beats/cycle · Own 96`, `1 beat/step`) and which the desk's
+  `src/test/resources/fx/fxSpeed.fixture.json` pins. A
   stateful FX the library marks `ownPace` (Candle Flicker, Fluorescent Flicker) says *Runs at its own
   pace* in place of all but Direction and Runs. **Direction** is a segment of three glyphs, → ← ↔,
   the word on the hover; **Runs** (`RunsChip`, `∞ ▾`, `×2 ▾`) opens *Forever*, ×1 to ×4 and a typed
@@ -204,12 +208,12 @@ Release folds to its glyph and the scope line drops the fade.
   sent as `runForever: true`, since the frame's absent `runs` means keep). A chip opens a popover, and
   a bottom sheet with 44px rows on the phone host or below the FX editor's 760 arm (`fxChipSheet.ts`,
   which `FxEditorSelection` sets around its one-column inspector). **Every segment of presets ends in
-  a typed value, lit while the value matches none** (`TypedCell`): the Speed's snaps, Runs' counts, and a
+  a typed value, lit while the value matches none** (`TypedCell`): the Speed's chips, Runs' counts, and a
   parameter's common values (`fxParamPresets.ts`, a client table keyed by FX and parameter — Wave's
   Width *10 % · 50 % · One head · 35 %*, its `widthUnit` drawn inside the segment while Width shows;
   Colour Strobe's Width). Moving a beat FX from a master onto Own tempo starts the tempo at the
   master's live BPM and keeps the cycle, so its speed holds (fx-speed plan D3, `lib/fxTiming.ts`).
-  The graph's Speed handle drags on the slider's scale, snapping to powers of two, its hover *Speed
+  The graph's Speed handle drags on the slider's scale, snapping to a power of two of beats, its hover *Speed
   2 beats/cycle · 0.94 s*. **Mix is Amount beside the
   family's question** (effects plan D11; terminology plan D3): Amount a slider and a percent field — how
   much of the FX reaches the stage over what is underneath, which the desk weighs after the
