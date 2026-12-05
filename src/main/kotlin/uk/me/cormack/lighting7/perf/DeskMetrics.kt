@@ -35,6 +35,23 @@ class DeskMetrics {
 
     internal val artNetUniverses: Collection<ArtNetFrames> get() = artNet.values
 
+    /**
+     * Where a frame's time goes, every universe's together: [ArtNetFrames.lateness] says a frame went
+     * out late, these whether some universe's frame ran long in one part. Pooled, they cannot say
+     * which universe's.
+     */
+    class ArtNetFrameParts internal constructor() {
+        /** Building the frame: the park and hold overlays and every transmit modifier. */
+        val compose = LatencyHistogram()
+
+        val send = LatencyHistogram()
+
+        /** Telling the channel listeners what changed, on a frame that changed something and has a listener. */
+        val notify = LatencyHistogram()
+    }
+
+    val artNetFrame = ArtNetFrameParts()
+
     enum class FxLoop(val tag: String) { BEAT("beat"), WALL_CLOCK("wall_clock") }
 
     private val fxTicks = Array(FxLoop.entries.size) { LatencyHistogram() }

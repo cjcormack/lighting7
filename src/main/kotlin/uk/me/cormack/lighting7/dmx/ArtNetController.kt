@@ -77,6 +77,7 @@ class ArtNetController(
     internal val fadeTickMs = 10
 
     private val frameMetrics = metrics.artNet(universe)
+    private val frameParts = metrics.artNetFrame
 
     private val channelChangeChannels: Map<Int, Channel<ChannelUpdatePayload>>
 
@@ -127,7 +128,7 @@ class ArtNetController(
 
     private var previousSentDmxData = ByteArray(512)
 
-    private val listeners = ArrayList<ChannelChangeListener>()
+    private val listeners = java.util.concurrent.CopyOnWriteArrayList<ChannelChangeListener>()
 
     private val packetCounter = PacketRateCounter()
 
@@ -276,9 +277,7 @@ class ArtNetController(
     }
 
     fun registerListener(listener: ChannelChangeListener) {
-        if (!listeners.contains(listener)) {
-            listeners.add(listener)
-        }
+        listeners.addIfAbsent(listener)
     }
 
     fun unregisterListener(listener: ChannelChangeListener) {
@@ -458,6 +457,7 @@ class ArtNetController(
     }
 
     private fun sendCurrentValues() {
+        val started = System.nanoTime()
         val changes = HashMap<Int, UByte>()
         val dmxData = ByteArray(512)
 
@@ -494,10 +494,16 @@ class ArtNetController(
         // through: it is the operator's hand on the channel, and a hard-powered fixture parked on
         // a dimmer must not be power-cycled because its show opened behind its venue.
         val wire = if (heldNow) heldFrame(dmxData) else dmxData
-        if (address == null) {
-            transport.broadcastDmx(universe.subnet, universe.universe, wire)
-        } else {
-            transport.unicastDmx(address, universe.subnet, universe.universe, wire)
+        val sending = System.nanoTime()
+        frameParts.compose.record(sending - started)
+        try {
+            if (address == null) {
+                transport.broadcastDmx(universe.subnet, universe.universe, wire)
+            } else {
+                transport.unicastDmx(address, universe.subnet, universe.universe, wire)
+            }
+        } finally {
+            frameParts.send.record(System.nanoTime() - sending)
         }
         packetCounter.record()
 
@@ -506,9 +512,14 @@ class ArtNetController(
         // channel update to every connected client 40 times a second. `previousSentDmxData`
         // is reassigned above unconditionally, so a repeat frame yields an empty `changes`
         // and no listener call at all.
-        if (changes.isNotEmpty()) {
-            listeners.forEach {
-                it.channelsChanged(changes)
+        if (changes.isNotEmpty() && listeners.isNotEmpty()) {
+            val notifying = System.nanoTime()
+            try {
+                listeners.forEach {
+                    it.channelsChanged(changes)
+                }
+            } finally {
+                frameParts.notify.record(System.nanoTime() - notifying)
             }
         }
     }
