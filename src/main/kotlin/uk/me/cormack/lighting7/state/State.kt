@@ -5,7 +5,6 @@ import uk.me.cormack.lighting7.models.DaoCue
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import io.ktor.server.config.*
-import java.io.Closeable
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.util.concurrent.atomic.AtomicBoolean
@@ -588,14 +587,6 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
         AutoSyncScheduler(this, remoteSyncEngine, syncNudges, cloudConfig.baseUrl)
     }
 
-    // Stored here so [shutdown] can close JmDNS as part of the same teardown sequence
-    // that drains the rest of the show; ownership lives with Application bootstrap.
-    private var mdnsRegistration: Closeable? = null
-
-    fun attachMdns(closeable: Closeable) {
-        mdnsRegistration = closeable
-    }
-
     /**
      * Delegate show access through ProjectManager.
      * The show is only available after initializeShow() is called.
@@ -976,7 +967,7 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
     }
 
     /**
-     * The desk's one-shot effects (stage-view plan session 9): the arm, every fire, the spent tubes
+     * The desk's one-shot effects (stage-view plan session 9): the arm, every fire, the cartridges
      * and the cue events a GO schedules — `effects.armed`, `effects.fired`, `effects.skipped`.
      * Re-attached to the new show on a switch, which disarms; see [EffectsService].
      */
@@ -1354,9 +1345,6 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
         surfaceJobLiveJob?.cancel()
         runCatching { deviceMatcher.stop() }
         runCatching { midiRegistry.close() }
-
-        runCatching { mdnsRegistration?.close() }
-        mdnsRegistration = null
 
         // Via the delegate, not the property: reading `updateService` here would construct the
         // service purely to close it, on every test that builds a State and shuts it down.
@@ -1753,7 +1741,11 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
         // moves. After step 18. `CycleUnitMigration.kt`.
         CycleUnitMigration.runIfNeeded(ds, database, dbPath)
 
-        // beats-everywhere plan step 20: legacy colour FX moved onto Colour Cycle. After step 19.
+        // pyro plan step 20: the spent tubes dropped, since a tube now holds a cartridge or not, backed
+        // up first when it holds rows. After step 19. `CartridgesMigration.kt`.
+        CartridgesMigration.runIfNeeded(ds, database, dbPath)
+
+        // beats-everywhere plan step 21: legacy colour FX moved onto Colour Cycle. After step 20.
         LegacyColourMigration.runIfNeeded(ds, database, dbPath)
 
         databaseInitWindow = startedAt to java.time.Instant.now()

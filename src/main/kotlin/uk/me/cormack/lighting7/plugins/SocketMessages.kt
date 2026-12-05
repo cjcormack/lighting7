@@ -25,6 +25,7 @@ import kotlin.reflect.KClass
 @SealedIntermediates(
     BuskInMessage::class,
     ChannelInMessage::class,
+    CheckInMessage::class,
     FxInMessage::class,
     GrandMasterInMessage::class,
     HandInMessage::class,
@@ -46,6 +47,7 @@ sealed class InMessage
     BroadcastOutMessage::class,
     BuskOutMessage::class,
     ChannelOutMessage::class,
+    CheckOutMessage::class,
     CloudSyncOutMessage::class,
     EffectsOutMessage::class,
     FxOutMessage::class,

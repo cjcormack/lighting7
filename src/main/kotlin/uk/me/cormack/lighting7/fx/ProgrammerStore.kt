@@ -91,6 +91,14 @@ value class ProgrammerOwner(val id: String) {
          */
         val LAYERS = ProgrammerOwner("layers")
 
+        /**
+         * Check's one light at a time ([uk.me.cormack.lighting7.show.CheckManager]): the fixture up and,
+         * with *Alone*, every other fixture out. Written `touched = false` and untracked, and left out of
+         * every programmer read that records, updates or references (`ProgrammerSnapshot.of`): the check
+         * holds the stage for a focus call and never reaches the show (phone-views plan D16, P1).
+         */
+        val CHECK = ProgrammerOwner("check")
+
     }
 
     override fun toString(): String = id
@@ -1402,28 +1410,33 @@ class ProgrammerStore : ProgrammerReads {
      * The winning slot on [fixtureKey]/[attribute] made a reference to [paletteUuid] at the value it
      * holds now, in place — owner, touched flag and write seq kept — so nothing on stage moves
      * (palette-references plan D15); an Include slot keeps its place under a `WEB` reference at the
-     * same value. A layer's slot is left as it is. Answers whether it changed.
+     * same value. A check's slot is passed over for the slot under it, and a layer's is left as it
+     * is. Answers whether it changed.
      */
     fun referenceInPlace(fixtureKey: String, attribute: String, paletteUuid: UUID): Boolean {
-        val top = attributes[fixtureKey]?.get(attribute)?.top ?: return false
-        if (top.owner == ProgrammerOwner.LAYERS || (top.value as? ProgrammerValue.Reference)?.paletteUuid == paletteUuid) return false
+        val slot = attributes[fixtureKey]?.get(attribute)?.all()?.firstOrNull { it.owner != ProgrammerOwner.CHECK } ?: return false
+        if (slot.owner == ProgrammerOwner.LAYERS || (slot.value as? ProgrammerValue.Reference)?.paletteUuid == paletteUuid) return false
+        val reference = ProgrammerValue.Reference(paletteUuid, slot.value.resolved)
         // An Include slot is Update's baseline, so the reference goes over it as the operator's own
         // value, the bytes the same, and Update writes it back.
-        if (top.owner == ProgrammerOwner.INCLUDE) {
-            putValue(ProgrammerOwner.WEB, fixtureKey, attribute, ProgrammerValue.Reference(paletteUuid, top.value.resolved), touched = true, top.sourceGroup)
-            return true
-        }
-        mutating(top.owner)
+        val include = slot.owner == ProgrammerOwner.INCLUDE
+        mutating(if (include) ProgrammerOwner.WEB else slot.owner)
+        val web = if (include) bumpEpoch().let { seq -> Slot(ProgrammerOwner.WEB, reference, true, slot.sourceGroup, seq) } else null
         var moved = false
         attributes[fixtureKey]?.computeIfPresent(attribute) { _, holder ->
-            if (holder.top !== top) return@computeIfPresent holder
-            moved = true
             val slots = holder.all()
-            val next = listOf(Slot(top.owner, ProgrammerValue.Reference(paletteUuid, top.value.resolved), top.touched, top.sourceGroup, top.seq, top.writtenAtMs, top.dateSeq)) + slots.drop(1)
+            val at = slots.indexOfFirst { it === slot }
+            if (at < 0) return@computeIfPresent holder
+            moved = true
+            val next = if (web != null) {
+                slots.take(at).filter { it.owner != ProgrammerOwner.WEB } + web + slots.drop(at).filter { it.owner != ProgrammerOwner.WEB }
+            } else {
+                slots.take(at) + Slot(slot.owner, reference, slot.touched, slot.sourceGroup, slot.seq, slot.writtenAtMs, slot.dateSeq) + slots.drop(at + 1)
+            }
             if (next.size == 1) Single(next[0]) else Stack(next)
         }
         if (moved) {
-            bumpEpoch()
+            if (web != null) installCounter.incrementAndGet() else bumpEpoch()
             referencesMoved()
         }
         return moved
@@ -1530,8 +1543,9 @@ class ProgrammerStore : ProgrammerReads {
 
         /**
          * Owners whose writes are no operator's gesture and so take no programmer step: an unpark's
-         * hand-down (the park belongs to the show's history, D4) and a flash, which lets go on release.
+         * hand-down (the park belongs to the show's history, D4), a flash, which lets go on release, and a
+         * check, which holds the stage for a focus call and puts it back when it ends.
          */
-        val UNTRACKED_OWNERS = setOf(ProgrammerOwner.UNPARK, ProgrammerOwner.FLASH)
+        val UNTRACKED_OWNERS = setOf(ProgrammerOwner.UNPARK, ProgrammerOwner.FLASH, ProgrammerOwner.CHECK)
     }
 }

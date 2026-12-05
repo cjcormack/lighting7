@@ -162,6 +162,9 @@ class Show(
                 }
             }
         },
+        // A park takes a property out of what the check can write, and an unpark gives it back with
+        // the parked value handed down over the check's.
+        onChanged = { if (isStarted && !isClosing) checkManager.reassert(checkRig) },
     )
     /**
      * Every one-shot trigger and arm channel on the rig, held by the desk above composition (stage-view
@@ -245,6 +248,12 @@ class Show(
     /** The show's speed-master clocks; slot 0 is master 1 (the global tempo). */
     val speedMasterBank: SpeedMasterBank get() = fxEngine.speedMasters
     val locateManager = carried?.locateManager ?: LocateManager()
+
+    /** Check's one light at a time (phone-views plan D10), carried with the store across a same-project reload. */
+    val checkManager = carried?.checkManager ?: CheckManager()
+
+    /** What [checkManager] writes through on this show. */
+    internal val checkRig: ShowCheckRig get() = ShowCheckRig(this)
 
     init {
         fxEngine.programmer.beforeOperatorWrite = { keys -> commitLocates(keys) }
@@ -564,6 +573,9 @@ class Show(
                 }
             }
             step("re-cook the programmer's layers") { programmerLayerStack.reinstate() }
+            // The check carried with the store, on this show's rig: a fixture the reload added is held
+            // out, and the fixture up takes its locate as the reload left it.
+            step("re-assert the check") { checkManager.reassert(checkRig) }
             step("republish the programmer") { fxEngine.programmer.republishAll() }
 
             // Every patched channel, from what composes it now. Effect-covered and parked keys are

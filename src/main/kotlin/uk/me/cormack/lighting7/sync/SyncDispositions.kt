@@ -27,7 +27,7 @@ import uk.me.cormack.lighting7.models.DaoCueStackScenery
 import uk.me.cormack.lighting7.models.DaoCueStacks
 import uk.me.cormack.lighting7.models.DaoCueTriggers
 import uk.me.cormack.lighting7.models.DaoCues
-import uk.me.cormack.lighting7.models.DaoEffectTubeStates
+import uk.me.cormack.lighting7.models.DaoEffectCartridges
 import uk.me.cormack.lighting7.models.DaoFixtureGroupMembers
 import uk.me.cormack.lighting7.models.DaoFixtureGroups
 import uk.me.cormack.lighting7.models.DaoFixturePatchPlacements
@@ -193,7 +193,7 @@ object SyncDispositions {
         DaoOscSendersTable to SyncDisposition.MachineLocal("the senders this desk hears OSC from, by their LAN addresses"),
         DaoTelemetrySettingsTable to SyncDisposition.MachineLocal("this install's consent to send errors and logs to Sentry"),
         DaoPasswordResetTokens to SyncDisposition.MachineLocal("short-lived local password reset tokens"),
-        DaoEffectTubeStates to SyncDisposition.MachineLocal("which confetti tubes on this rig are spent: the physical cannon, not the show"),
+        DaoEffectCartridges to SyncDisposition.MachineLocal("which confetti tubes on this rig hold a cartridge: the physical cannon, not the show"),
         // Venue plan §3.2: this desk's index of its venue snapshots, rebuilt from the venue repo's
         // tags (session 4, `VenueRepoSync`); the version itself travels as a tagged commit, never as this row.
         DaoVenueVersions to SyncDisposition.MachineLocal("this desk's index of venue versions; rebuilt from the venue repo's tags"),

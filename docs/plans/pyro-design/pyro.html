@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pyro Cartridges and Arming</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one reading column in the family of the other design pages; desk drawings are dark in both themes, as the desk is. */
+:root {
+  --bg: #f5f4f7; --card: #ffffff; --fg: #1b1a20; --muted: #5e5b68; --line: #dddae3;
+  --accent: #6a3dcb; --accent-soft: #efe8fd; --amber: #8f5500; --amber-soft: #fbefd9;
+  --go: #1f7a45; --go-soft: #dcf2e4; --bad: #b42318; --bad-soft: #fde7e5;
+  --desk-bg: #0c0b10; --desk-panel: #15141b; --desk-raise: #1f1d27; --desk-line: #2c2a35;
+  --desk-fg: #ecebf1; --desk-muted: #a3a0ae; --desk-faint: #6d6a78;
+  --desk-violet: #a78bfa; --desk-amber: #f5b14a; --desk-blue: #2f7cf6; --desk-red: #ef4444;
+  --display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --body: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #111015; --card: #1a1920; --fg: #f2f1f5; --muted: #a6a3b0; --line: #2c2a33;
+  --accent: #b597ff; --accent-soft: #2b2140; --amber: #f5c56b; --amber-soft: #3a2c10;
+  --go: #86efac; --go-soft: #173825; --bad: #fca5a5; --bad-soft: #3b1414; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #111015; --card: #1a1920; --fg: #f2f1f5; --muted: #a6a3b0; --line: #2c2a33;
+  --accent: #b597ff; --accent-soft: #2b2140; --amber: #f5c56b; --amber-soft: #3a2c10;
+  --go: #86efac; --go-soft: #173825; --bad: #fca5a5; --bad-soft: #3b1414; color-scheme: dark; }
+body { background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15px; line-height: 1.6; margin: 0; }
+.wrap { max-width: 1080px; margin: 0 auto; padding-block: 40px 72px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 60px; }
+.read { max-width: 760px; display: flex; flex-direction: column; gap: 14px; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; letter-spacing: -0.01em; }
+h1 { font-size: clamp(32px, 5vw, 48px); font-weight: 800; line-height: 1.04; }
+h2 { font-size: 25px; font-weight: 700; }
+h3 { font-size: 16px; font-weight: 700; }
+p { margin: 0; }
+a { color: var(--accent); }
+.eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.lede { font-size: 18px; color: var(--muted); max-width: 66ch; }
+.read p, .read li { color: var(--muted); }
+.read b, td b, .lede b, .callout b { color: var(--fg); font-weight: 600; }
+code { font-family: var(--mono); font-size: 0.86em; background: color-mix(in srgb, var(--line) 60%, transparent); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+section { display: flex; flex-direction: column; gap: 20px; scroll-margin-top: 16px; }
+.head { display: flex; flex-direction: column; gap: 8px; }
+.tag { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px; font-size: 12px; font-weight: 600; font-family: var(--mono); background: var(--accent-soft); color: var(--accent); white-space: nowrap; }
+.tag.back { background: var(--amber-soft); color: var(--amber); }
+.tag.both { background: var(--go-soft); color: var(--go); }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; min-width: 640px; }
+th { text-align: left; font-family: var(--mono); font-size: 11.5px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); padding: 8px 12px 8px 0; border-bottom: 1px solid var(--fg); }
+td { padding: 10px 12px 10px 0; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--muted); }
+td:first-child { color: var(--fg); font-weight: 600; }
+td.num, th.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+ul, ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.callout { border-left: 3px solid var(--accent); background: var(--card); padding: 12px 16px; border-radius: 0 8px 8px 0; color: var(--muted); font-size: 14.5px; max-width: 760px; }
+.callout.q { border-left-color: var(--amber); }
+.callout .k { font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--amber); display: block; margin-bottom: 4px; }
+.callout.a .k { color: var(--go); }
+.callout.a { border-left-color: var(--go); }
+nav.toc { display: flex; flex-wrap: wrap; gap: 6px 8px; }
+nav.toc a { text-decoration: none; font-size: 13px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--fg); background: var(--card); }
+nav.toc a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Desk drawings */
+.board { border: 1px solid var(--line); border-radius: 12px; background: var(--desk-bg); color: var(--desk-fg); overflow: hidden; font-size: 13px; line-height: 1.4; }
+.board-cap { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; padding: 9px 14px; background: var(--card); color: var(--fg); border-bottom: 1px solid var(--line); }
+.board-cap h3 { font-size: 14px; margin-right: auto; }
+.board-cap span { font-size: 12.5px; color: var(--muted); }
+.board-body { padding: 14px; overflow-x: auto; }
+.pane-label { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--desk-faint); margin-bottom: 6px; }
+
+/* Pyro drawings */
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px; align-items: start; }
+.cols > div { min-width: 0; }
+.note { color: var(--desk-muted); font-size: 12.5px; margin-top: 8px; }
+.note b { color: var(--desk-fg); font-weight: 600; }
+.pyro { display: flex; flex-direction: column; gap: 10px; max-width: 520px; }
+.pyro-head { display: flex; align-items: center; gap: 10px; }
+.pyro-head .t { font-family: var(--display); font-weight: 700; font-size: 15px; margin-right: auto; }
+.chip { display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border-radius: 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; border: 1px solid var(--desk-line); color: var(--desk-muted); white-space: nowrap; }
+.chip.red { background: var(--desk-red); border-color: var(--desk-red); color: #fff; }
+.chip.amber { border-color: var(--desk-amber); color: var(--desk-amber); }
+.btn { display: flex; align-items: center; justify-content: center; min-height: 38px; padding: 0 12px; border-radius: 7px; border: 1px solid var(--desk-line); background: var(--desk-raise); color: var(--desk-fg); font-weight: 700; font-size: 12.5px; text-align: center; }
+.btn.arm { background: var(--desk-red); border-color: var(--desk-red); color: #fff; letter-spacing: 0.06em; text-transform: uppercase; }
+.btn.live { border-color: var(--desk-red); }
+.btn.dim { color: var(--desk-faint); background: transparent; border-style: dashed; }
+.cannon { border: 1px solid var(--desk-line); background: var(--desk-panel); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.cannon .nm { font-weight: 600; display: flex; gap: 8px; align-items: baseline; }
+.cannon .nm small { color: var(--desk-faint); font-family: var(--mono); font-size: 11px; }
+.tubes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tube { border: 1px solid var(--desk-line); border-radius: 7px; padding: 8px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.tube.on { border-color: var(--desk-amber); }
+.tube .row { display: flex; align-items: center; gap: 8px; }
+.tube .row b { margin-right: auto; }
+.tube small { color: var(--desk-muted); font-size: 11.5px; }
+.tube.on small.f { color: var(--desk-amber); }
+.tog { width: 34px; height: 18px; border-radius: 999px; background: var(--desk-raise); border: 1px solid var(--desk-line); position: relative; flex: none; }
+.tog::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--desk-faint); }
+.tog.on { background: var(--desk-amber); border-color: var(--desk-amber); }
+.tog.on::after { left: 18px; background: #1b1a20; }
+.pads { display: flex; flex-wrap: wrap; gap: 12px; }
+.pad { width: 128px; min-height: 86px; border-radius: 10px; border: 1px solid var(--desk-line); background: var(--desk-raise); padding: 9px 10px; display: flex; flex-direction: column; justify-content: space-between; }
+.pad .k { font-family: var(--mono); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--desk-faint); }
+.pad .n { font-weight: 700; font-size: 14px; }
+.pad .s { font-size: 11.5px; color: var(--desk-muted); }
+.pad.armed { background: var(--desk-red); border-color: var(--desk-red); }
+.pad.armed .k, .pad.armed .s { color: #fff; opacity: 0.9; }
+.pad.armed .n { color: #fff; }
+.pad.reh { border-color: var(--desk-amber); }
+.pad.reh .s { color: var(--desk-amber); }
+.surface { display: grid; grid-template-columns: repeat(8, 28px); gap: 6px; padding: 12px; background: var(--desk-panel); border: 1px solid var(--desk-line); border-radius: 10px; width: max-content; }
+.surface i { width: 28px; height: 28px; border-radius: 5px; background: var(--desk-raise); border: 1px solid var(--desk-line); display: block; }
+.surface i.g { background: #2d5a3c; border-color: #3f7a52; }
+.surface i.lit { background: var(--desk-red); border-color: #ff8a8a; box-shadow: 0 0 10px var(--desk-red); }
+.ev { display: grid; grid-template-columns: minmax(120px, 1.3fr) minmax(90px, 1fr) 84px; gap: 6px; min-width: 380px; }
+.ev > span { border: 1px solid var(--desk-line); background: var(--desk-panel); border-radius: 6px; padding: 7px 9px; }
+.ev > span.h { border: 0; background: none; padding: 0 2px; font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--desk-faint); }
+.ev > span.new { border-color: var(--desk-amber); }
+.ev > span.num { font-variant-numeric: tabular-nums; text-align: right; font-family: var(--mono); font-size: 12px; }
+.states { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px; }
+.flow .arrow { color: var(--desk-faint); font-family: var(--mono); font-size: 11px; }
+.tier.stop { border-color: var(--desk-red); }
+.tier.ok { border-color: #3f7a52; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="read">
+  <span class="eyebrow">Design discussion · 5 December 2026</span>
+  <h1>Pyro: cartridges, an arm pad, a fire command and a panel</h1>
+  <p class="lede">The desk can already arm, fire a tube and hold a fire in a cue. What it gets wrong is the cannon's state: it assumes every tube is loaded until it has fired once, then refuses it. Chris answered its questions on 5 December; the plan is <code>docs/plans/pyro-plan.md</code>. It proposes that the operator says which tubes hold a cartridge, that a fire never changes that, and three ways to reach it: a busk pad that arms, a cue command that fires what is loaded, and a Pyro panel that shows it all.</p>
+  <nav class="toc" aria-label="Sections">
+    <a href="#glance">At a glance</a><a href="#today">What exists</a><a href="#cartridges">Cartridges</a><a href="#fire">What a fire does</a><a href="#panel">The Pyro panel</a><a href="#pad">The arm pad</a><a href="#cue">Fire in a cue</a><a href="#data">Data and wire</a><a href="#sessions">Sessions</a><a href="#questions">Questions</a>
+  </nav>
+</header>
+
+<section id="glance">
+  <div class="head"><h2>At a glance</h2></div>
+  <div class="scroll"><table>
+    <thead><tr><th>You asked for</th><th>Today</th><th>Proposed</th></tr></thead>
+    <tbody>
+      <tr><td>Say which tubes have a cartridge</td><td>Every tube counts as loaded. A fire marks it <i>spent</i> and the desk refuses it until <i>Reload…</i></td><td>A <b>cartridge</b> switch per tube, off until you turn it on. Only tubes with a cartridge are pulsed. A fire leaves the switch alone and records when it fired</td></tr>
+      <tr><td>Arm from a busk pad, with a surface LED</td><td>Arm is a button in a cannon's fixture panel and the red chip in the header</td><td>An <b>Arm</b> pad kind. Press toggles the desk's arm; the pad is red while armed. A surface pad showing it lights with it</td></tr>
+      <tr><td>A fire command in a cue</td><td>Cue events exist: one row per tube, each with an offset, fired on GO only while armed</td><td>Events stay. A new row, <b>All loaded tubes</b>, fires whatever holds a cartridge. A row for an empty tube is skipped</td></tr>
+      <tr><td>A pyro overview panel</td><td>Each cannon's own panel, reached through its fixture</td><td>A <b>Pyro</b> overview panel: the arm, every cannon and tube, cartridge switches, hold to fire</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="today">
+  <div class="head"><span class="eyebrow">Research</span><h2>What exists</h2></div>
+  <div class="read">
+    <p>Read at the head of <code>main</code>. All of it came with the Stage view plan's session 9.</p>
+    <ul>
+      <li><b>Triggers.</b> The Equinox Twin Shot's two outputs are <code>@FixtureTrigger</code>s, not attributes. No Look, palette, FX, programmer value or Record can hold one. Its third channel, the master, follows the desk's arm.</li>
+      <li><b>The arm</b> (<code>state/EffectsService.kt</code>) is desk-wide and runtime only. It lapses after 60 s, and drops on a disarm, a project switch or any stack stopping. In Blind every fire is rehearsed: confetti in the Stage view, nothing on the wire.</li>
+      <li><b>Spent tubes.</b> <code>effect_tube_state</code> holds a row per fired tube, keyed by the patch's uuid, machine-local. A spent tube answers <code>TRIGGER_SPENT</code> until <i>Reload…</i> deletes its row.</li>
+      <li><b>Cue events</b> (<code>cue_events</code>, portable since format 21): one <code>(patch, trigger, offset)</code> per row, a tube at most once per cue. Judged at GO: unarmed, the cue's events are skipped and announced, never queued.</li>
+      <li><b>Doors.</b> REST arm, fire and reload; the surface binding <code>fire</code>, whose LED is always off; no OSC address; no MCP tool arms or fires. The public listener refuses all of it unless <i>Allow effects</i> is on.</li>
+      <li><b>Busk pads</b> each point at one record (a palette, a Look, a cue or a stack), enforced by a CHECK on <code>busk_pads</code>. No pad is a desk function yet. A surface shows a pad through a <code>pad</code> binding or the <code>BUSK_PAGE</code> job, and its LED comes from <code>PadRef</code>.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="cartridges">
+  <div class="head"><span class="eyebrow">The model</span><h2>Cartridges replace spent</h2></div>
+  <div class="read">
+    <p>A tube has one stored fact, set by the operator: <b>it holds a cartridge, or it does not.</b> The desk also remembers when it last fired the tube, to show and nothing else. The desk cannot see the cannon, so it stops pretending to know when a cartridge is used up.</p>
+  </div>
+  <div class="board">
+    <div class="board-cap"><h3>A tube's three looks</h3><span>amber means the desk will pulse it</span></div>
+    <div class="board-body"><div class="states">
+      <div class="tube"><div class="row"><b>Tube A</b><span class="tog"></span></div><small>empty</small><div class="btn dim">No cartridge</div></div>
+      <div class="tube on"><div class="row"><b>Tube A</b><span class="tog on"></span></div><small>cartridge</small><div class="btn live">Hold to fire A</div></div>
+      <div class="tube on"><div class="row"><b>Tube A</b><span class="tog on"></span></div><small class="f">cartridge · fired 21:42</small><div class="btn live">Hold to fire A again</div></div>
+    </div>
+    <p class="note"><b>Empty</b>: every fire skips it. <b>Cartridge</b>: armed fires pulse it. <b>Fired</b>: the same, with the time it last went. Turning the switch off and on again clears the time, which is what fitting a new cartridge looks like.</p></div>
+  </div>
+  <div class="read">
+    <ul>
+      <li><b>Off until set.</b> A cannon patched today, and every tube after the upgrade, starts empty. The desk fires only what it has been told is there (Q1).</li>
+      <li><b>Machine-local, as now.</b> Which tubes are loaded is a fact about the cannon in this hall, so it is never synced, cloned or backed into a show.</li>
+      <li><b>No confirm.</b> <i>Reload…</i> and its dialog go. The switch is the statement, and the arm is the guard.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="fire">
+  <div class="head"><span class="eyebrow">Rules</span><h2>What a fire does</h2></div>
+  <div class="board">
+    <div class="board-cap"><h3>One tube, any door</h3><span>cue event, hold to fire, surface <code>fire</code></span></div>
+    <div class="board-body"><div class="flow">
+      <div><div class="tier"><b>Blind or rehearsing?</b><small>Yes: draw the burst in every Stage view and stop. No arm or cartridge needed.</small></div></div>
+      <div><div class="tier stop"><b>Armed?</b><small>No: nothing sent. <code>UNARMED</code>, announced.</small></div></div>
+      <div><div class="tier new"><b>Cartridge?</b><small>No: nothing sent. <code>NO_CARTRIDGE</code>, announced once per fire command.</small></div></div>
+      <div><div class="tier ok"><b>Pulse</b><small>300 ms on the tube's channel. The switch stays on; <i>fired</i> takes the time.</small></div></div>
+    </div></div>
+  </div>
+  <div class="read">
+    <ul>
+      <li><b>Fire all loaded</b> is the same walk for every tube with a cartridge, at once. With none loaded it announces that and sends nothing.</li>
+      <li><b>Re-fire</b> is a second fire. Nothing stands in its way but the arm.</li>
+      <li><b>The arm</b> still lapses after 60 s. <i>+60 s</i> restarts the clock, and an event scheduled under the arm survives it.</li>
+      <li><b>Unchanged:</b> the drop on a stack stop, the venue hold, events judged at GO and never queued, the park rule on trigger channels.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="panel">
+  <div class="head"><span class="eyebrow">Frontend</span><h2>The Pyro panel</h2></div>
+  <div class="read">
+    <p>A seventh overview panel beside Stage, Fixtures, Speed masters, Grand master, Running and Cue slots, opened from the toolbar and remembered per window. Its toolbar button appears only when the rig has a one-shot fixture.</p>
+  </div>
+  <div class="board">
+    <div class="board-cap"><h3>Pyro, armed, three cartridges</h3><span>drawn, not rendered</span></div>
+    <div class="board-body"><div class="cols">
+      <div class="pyro">
+        <div class="pyro-head"><span class="t">Pyro</span><span class="chip">3 loaded</span><span class="chip red">Armed · 41s</span></div>
+        <div style="display:grid;grid-template-columns:1fr auto;gap:8px"><div class="btn arm">Disarm · 41 s</div><div class="btn live">+60 s</div></div>
+        <div class="cannon">
+          <div class="nm">Cannon SL <small>cannon-sl · 2.101</small></div>
+          <div class="tubes">
+            <div class="tube on"><div class="row"><b>A</b><span class="tog on"></span></div><small class="f">fired 21:42</small><div class="btn live">Hold to fire A</div></div>
+            <div class="tube on"><div class="row"><b>B</b><span class="tog on"></span></div><small>cartridge</small><div class="btn live">Hold to fire B</div></div>
+          </div>
+        </div>
+        <div class="cannon">
+          <div class="nm">Cannon SR <small>cannon-sr · 2.104</small></div>
+          <div class="tubes">
+            <div class="tube on"><div class="row"><b>A</b><span class="tog on"></span></div><small>cartridge</small><div class="btn live">Hold to fire A</div></div>
+            <div class="tube"><div class="row"><b>B</b><span class="tog"></span></div><small>empty</small><div class="btn dim">No cartridge</div></div>
+          </div>
+        </div>
+        <div class="btn live">Hold to fire all loaded (3)</div>
+        <div class="note"><b>Next:</b> Q14 <i>Finale</i> fires all loaded tubes at GO.</div>
+      </div>
+      <div>
+        <div class="pane-label">What each part does</div>
+        <p class="note"><b>Header.</b> How many tubes are loaded, and the arm with its countdown. In Blind the chip reads <i>Rehearsing</i> in amber.</p>
+        <p class="note"><b>Arm.</b> The desk's one arm, the same as the header chip and the pad. <b>+60 s</b> restarts the clock while armed, without dropping the arm.</p>
+        <p class="note"><b>Cartridge switch.</b> One tap, any role that can fire. Works armed or not.</p>
+        <p class="note"><b>Hold to fire.</b> The existing 700 ms hold. Waits for the arm; an empty tube's button is inert and says so.</p>
+        <p class="note"><b>Hold to fire all loaded.</b> Every tube with a cartridge, in one hold.</p>
+        <p class="note"><b>Next.</b> The first cue ahead in a running stack that has an event, so you know what the arm is for.</p>
+        <p class="note"><b>Held or skipped.</b> A venue hold, or the last skip (<i>Not armed: Q14's event skipped</i>), shows in a line under the header.</p>
+      </div>
+    </div></div>
+  </div>
+  <div class="read">
+    <p>A cannon's own fixture panel keeps its place and takes the same tube cell, so the Stage view's docked panel and the fixture sheet match the Pyro panel. The red <i>Armed</i> chip in the header stays as it is: tap to disarm.</p>
+  </div>
+</section>
+
+<section id="pad">
+  <div class="head"><span class="eyebrow">Busk and surfaces</span><h2>The arm pad</h2></div>
+  <div class="read">
+    <p>A fifth pad kind. It points at no record: it is the desk's arm. You add it from the busk library like any pad, on any page and bank, and there can be more than one.</p>
+  </div>
+  <div class="board">
+    <div class="board-cap"><h3>One pad, three states, and the same pad on a surface</h3><span>drawn, not rendered</span></div>
+    <div class="board-body"><div class="cols">
+      <div>
+        <div class="pads">
+          <div class="pad"><span class="k">Arm</span><span class="n">Arm pyro</span><span class="s">3 loaded</span></div>
+          <div class="pad armed"><span class="k">Armed</span><span class="n">Arm pyro</span><span class="s">41 s · tap to disarm</span></div>
+          <div class="pad reh"><span class="k">Arm</span><span class="n">Arm pyro</span><span class="s">Blind: rehearsing</span></div>
+        </div>
+        <p class="note"><b>Press</b> arms for 60 s. <b>Press again</b> disarms. It never fires and never extends: <i>+60 s</i> is on the panel. A bank's <i>solo</i> ignores it, and the hand cannot carry it.</p>
+      </div>
+      <div>
+        <div class="surface" aria-label="A 2 by 8 pad surface with one pad lit red">
+          <i class="g"></i><i></i><i class="g"></i><i></i><i></i><i></i><i></i><i></i>
+          <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="lit"></i>
+        </div>
+        <p class="note"><b>LED</b> lit while armed, off otherwise, through the <code>pad</code> binding or the busk-page job that already carry every other pad. In Blind it is lit too: the arm is held, the cannons stay safe.</p>
+      </div>
+    </div></div>
+  </div>
+  <div class="read">
+    <ul>
+      <li><b>Remote.</b> A press of this pad through the public listener is refused unless <i>Allow effects</i> is on, as the arm route is.</li>
+      <li><b>OSC.</b> <code>/busk/{page}/{bank}/{pad}/press</code> reaches it like any pad, behind OSC's allowlist. No new address.</li>
+      <li><b>MCP.</b> <code>set_busk_pads</code> can place the pad. No tool presses it, arms or fires, as today.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="cue">
+  <div class="head"><span class="eyebrow">Cues</span><h2>Fire in a cue</h2></div>
+  <div class="read">
+    <p>The cue editor's <i>Events</i> card already holds per-tube rows. It gains one row that names no tube.</p>
+  </div>
+  <div class="board">
+    <div class="board-cap"><h3>Q14 Finale · Events</h3><span>amber is new</span></div>
+    <div class="board-body">
+      <div class="ev">
+        <span class="h">Fire</span><span class="h">Tube</span><span class="h">After GO</span>
+        <span class="new">All cannons</span><span class="new">All loaded tubes</span><span class="num new">0 ms</span>
+        <span>Cannon SL</span><span>B</span><span class="num">1500 ms</span>
+      </div>
+      <p class="note"><b>All loaded tubes</b> is decided when it fires, not when it is written: the tubes that hold a cartridge at that moment. A cue has at most one. Per-tube rows stay for a show that fires A in one number and B in another.</p>
+    </div>
+  </div>
+  <div class="read">
+    <ul>
+      <li><b>Only if armed</b>, judged at GO, exactly as events are today.</li>
+      <li><b>A per-tube row on an empty tube</b> is skipped and announced, where today a spent one is.</li>
+      <li><b>Rehearsal</b> ignores cartridges, as it ignores spent tubes today: <i>All loaded tubes</i> draws every tube, so a cue can be plotted before anything is loaded.</li>
+      <li><b>MCP</b>: <code>set_cue_events</code>, <code>create_cue</code> and <code>build_cue_stack</code> take <code>{all: true, offsetSeconds?}</code>.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="data">
+  <div class="head"><span class="eyebrow">Data model</span><h2>Data and wire</h2></div>
+  <div class="scroll"><table>
+    <thead><tr><th>What</th><th>Change</th><th>Sync</th></tr></thead>
+    <tbody>
+      <tr><td>Tube state</td><td>New table <code>effect_cartridges</code>: <code>patch_uuid</code>, <code>trigger</code>, <code>last_fired_at</code> nullable. A row means a cartridge. <code>effect_tube_state</code> is dropped by one-shot step 20; its rows meant <i>spent</i> and carry nothing over</td><td>Machine-local</td></tr>
+      <tr><td><code>effects.armed</code></td><td><code>spent</code> becomes <code>tubes: [{fixture, trigger, lastFiredAt?}]</code>, the tubes with a cartridge</td><td>n/a</td></tr>
+      <tr><td>REST</td><td><code>PUT …/patches/{id}/cartridges</code> <code>{trigger, fitted}</code> replaces <code>reload</code>. <code>POST …/effects/fire-loaded</code>. <code>TRIGGER_SPENT</code> becomes <code>NO_CARTRIDGE</code></td><td>n/a</td></tr>
+      <tr><td>Cue event</td><td><code>cue_events.patch_id</code> and <code>trigger</code> become nullable; both null is <i>all loaded tubes</i>. A table rebuild</td><td>Portable; a format bump, and <code>minReader</code> with it</td></tr>
+      <tr><td>Arm pad</td><td><code>busk_pads.desk_function</code> (<code>EFFECTS_ARM</code>), a fifth arm of the exactly-one CHECK. A table rebuild, as stack pads were</td><td>Portable; a format bump</td></tr>
+      <tr><td>Surface LED</td><td><code>PadRef.Function</code>, a <code>Signal.EFFECTS_ARM</code> fed from the arm's flow</td><td>n/a</td></tr>
+    </tbody>
+  </table></div>
+  <div class="read"><p>Sync writes format 62 today. Sessions 3 and 4 each take the next free version when they run; the plan names no number.</p></div>
+</section>
+
+<section id="sessions">
+  <div class="head"><h2>Sessions</h2></div>
+  <div class="read"><p>Five sessions, one pull request each, stacked. The first makes the state true; the others are doors onto it and could land in any order after it.</p></div>
+  <div class="scroll"><table>
+    <thead><tr><th class="num">#</th><th>Session</th><th>What it changes</th><th>Size</th><th>Needs</th></tr></thead>
+    <tbody>
+      <tr><td class="num">1</td><td>Cartridges</td><td>The table and step 20; <code>EffectsService</code> gates on a cartridge and records the fire; the cartridge route; <code>effects.armed</code>'s <code>tubes</code>; <code>NO_CARTRIDGE</code>; the cannon panel's tube cell and switch; the venue-attach uuid move; docs and glossary</td><td><span class="tag both">both</span></td><td></td></tr>
+      <tr><td class="num">2</td><td>The Pyro panel</td><td><code>fire-loaded</code> in the service and over REST; the overview panel, its toolbar button, the shared tube cell, hold to fire all, the next-event line</td><td><span class="tag both">both</span></td><td>1</td></tr>
+      <tr><td class="num">3</td><td>Fire all loaded, in a cue</td><td>The nullable event, its rebuild and format bump; exporter, importer and the round-trip fixture; <code>onCueGo</code>; the editor's row; the MCP tools</td><td><span class="tag both">both</span></td><td>2</td></tr>
+      <tr><td class="num">4</td><td>The arm pad</td><td><code>desk_function</code>, its rebuild and format bump; the press, with the remote gate; the pad's face and the library entry; the hand's refusal; <code>set_busk_pads</code></td><td><span class="tag both">both</span></td><td>1</td></tr>
+      <tr><td class="num">5</td><td>The arm pad on a surface</td><td><code>PadRef.Function</code>, the signal and its feed, the LED for both the <code>pad</code> binding and the busk-page job; a rig check row for a real surface</td><td><span class="tag back">backend</span></td><td>4</td></tr>
+    </tbody>
+  </table></div>
+  <div class="read">
+    <p><b>Checks.</b> Sessions 1, 3 and 4 each carry a migration or a format bump, so each runs the full backend suite locally. Sessions 2 and 5 run the quick checks for what they touch.</p>
+    <p><b>Left out.</b> A surface binding that arms without a busk pad. An OSC address for the arm. An MCP tool that arms or fires. A phone view. Counting cartridges or shots. Cannons other than the Twin Shot, which come free when a type declares a trigger.</p>
+  </div>
+</section>
+
+<section id="questions">
+  <div class="head"><h2>Questions, answered 5 December</h2></div>
+  <div class="callout a"><span class="k">Answered · Q1</span><b>What is a tube before anyone sets it?</b> Chosen: empty, so nothing fires until you say a cartridge is there. Alternative: loaded, so a new cannon works at once and you switch off the tubes you left empty.</div>
+  <div class="callout a"><span class="k">Answered · Q2</span><b>Does the desk show that a tube has fired?</b> Chosen: yes, <i>fired 21:42</i> in amber, and it still fires again. Alternative: no mark at all.</div>
+  <div class="callout a"><span class="k">Answered · Q3</span><b>What is the fire command in a cue?</b> Chosen: keep per-tube events and add <i>All loaded tubes</i>. Alternatives: per-tube events only, with no schema change; or <i>All loaded tubes</i> only.</div>
+  <div class="callout a"><span class="k">Answered · Q4</span><b>How long does the arm hold?</b> Chris's answer: 60 s, with a button to extend it. <i>+60 s</i> sits beside Disarm in the Pyro panel and each cannon's panel and restarts the clock without dropping the arm. The pad stays a toggle. Alternatives: holding the pad to extend; a pad press that extends; armed until disarmed; a length per desk.</div>
+  <div class="callout a"><span class="k">Answered · Q5</span><b>Where does the Pyro panel live?</b> Chosen: an overview panel opened from the toolbar. Alternatives: a routed view; or both.</div>
+  <div class="callout a"><span class="k">Answered · Q6</span><b>Does anything left out come in?</b> No: no arm binding without a pad, no OSC arm address, no MCP arm or fire tool, no phone view.</div>
+</section>
+
+</div>
+</body>
+</html>

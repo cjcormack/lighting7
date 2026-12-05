@@ -1862,7 +1862,7 @@ things about it:
   nothing on the channel at all and is exactly what it was before this session; a first crossing
   that finds presence stale probes and waits one frame for the answer. The same gate is what
   makes the channel's real reach safe: it is one browser instance and profile, so a Chrome window
-  beside a Safari one, two profiles, or `localhost` beside the LAN name never hear each other — and
+  beside a Safari one, two profiles, or `localhost` beside a LAN address never hear each other — and
   each of those now gives an ordinary in-window drag rather than one that silently vanishes.
 - **One `BroadcastChannel` object per page**, which is why both halves hang off `DeskDndProvider`.
   A channel delivers to every other object of its name *including ones in the same page*, and never

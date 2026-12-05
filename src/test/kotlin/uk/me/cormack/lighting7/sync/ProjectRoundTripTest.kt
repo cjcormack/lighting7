@@ -1543,19 +1543,19 @@ class ProjectRoundTripTest {
 
     /**
      * v21: a cue's events travel embedded in the cue, the patch by uuid, and come back as they went;
-     * a spent tube is this machine's and travels nowhere.
+     * a tube's cartridge is this machine's and travels nowhere.
      */
     @Test
-    fun `cue events export embedded in their cue and round-trip, and tube state stays home`() {
+    fun `cue events export embedded in their cue and round-trip, and cartridges stay home`() {
         val projectId = seedRichProject(state)
         transaction(state.database) {
             val cannon = uk.me.cormack.lighting7.models.DaoFixturePatch.find {
                 uk.me.cormack.lighting7.models.DaoFixturePatches.key eq "cannon-1"
             }.single()
-            uk.me.cormack.lighting7.models.DaoEffectTubeStates.insert {
+            uk.me.cormack.lighting7.models.DaoEffectCartridges.insert {
                 it[patchUuid] = cannon.uuid
                 it[trigger] = "output1"
-                it[spentAt] = uk.me.cormack.lighting7.models.nowUtc()
+                it[lastFiredAt] = uk.me.cormack.lighting7.models.nowUtc()
             }
         }
         ProjectExporter(state).export(projectId, exportDirA)
@@ -1571,7 +1571,7 @@ class ProjectRoundTripTest {
         assertEquals(listOf(0, 1), cue.events.map { it.sortOrder })
         // Binary-aware: the scene images (v23) are bytes, read as a digest.
         val everything = readExportFiles(exportDirA).values.joinToString("\n")
-        assertTrue("spentAt" !in everything && "spent_at" !in everything, "tube state never travels")
+        assertTrue("lastFiredAt" !in everything && "last_fired_at" !in everything, "a cartridge never travels")
 
         wipeDatabase()
         val imported = ProjectImporter(state).import(exportDirA, nameOverride = null)

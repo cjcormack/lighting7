@@ -47,8 +47,8 @@ reaching outside the app's own data directory, so both are `adminOnly {}`.
 
 **Arming and firing are not admin territory either, and not operator-only** (stage-view plan
 session 9, D16). The design record's D16 said arming was "operator-only"; the plan overrides it, and
-the plan wins: **both roles may arm the desk, fire a tube and reload one on the desk's own
-listener** — `POST /projects/{id}/effects/arm`, `…/patches/{id}/fire`, `…/patches/{id}/reload` sit
+the plan wins: **both roles may arm the desk, fire a tube and switch its cartridge on the desk's own
+listener** — `POST /projects/{id}/effects/arm`, `…/patches/{id}/fire`, `PUT …/patches/{id}/cartridges` sit
 in no `adminOnly {}` subtree and call no `requireAdmin()`. The reasoning is the scripts paragraph's:
 whoever is standing at the desk running the show is who fires the confetti, and an arm that only an
 admin could give would make the operator fetch one mid-show. What gates the cannons is not a role
@@ -59,7 +59,7 @@ spends something physical in a room a remote caller cannot see. They are REST ra
 commands for the next paragraph's reason: the socket gains no operation. **The arm itself is the
 consent to a cue's events, wherever the GO comes from** (a decision made in session 9's review): a
 GO from a remote session or Claude into a cue with events fires them while the desk is armed, as a
-GO at the desk would; what a remote caller cannot do is arm, fire a tube outright or reload one.
+GO at the desk would; what a remote caller cannot do is arm, fire a tube outright or switch its cartridge.
 
 **Fixture commands follow the cannons exactly** (fixture optics plan session 7, D13): **both roles
 may run a reset, a lamp strike or a lamp off on the desk's own listener** — `POST
@@ -240,10 +240,12 @@ risk profile.
 
 The URL is built from the request's own `Host` header — an address the admin's browser
 just proved reachable. If that host is loopback (browsing the desk's own screen, or
-through the Vite dev proxy) it falls back to the mDNS name and then site-local IPv4
-addresses, because a QR encoding `localhost` would resolve to the *phone*. Every
-alternative is listed under the code as selectable text for a phone that can't reach the
-first one. Both devices must be on the same network; there is no cloud round-trip.
+through the Vite dev proxy) it falls back to the desk's site-local IPv4
+addresses, because a QR encoding `localhost` would resolve to the *phone*. The QR encodes the
+address of the interface holding the default route, the network most likely shared with the
+phone; with no default route (an offline show LAN) it takes the first. Every other LAN
+address is listed under the code as selectable text for a phone that can't reach the first
+one, and a loopback `Host` never is. Both devices must be on the same network; there is no cloud round-trip.
 
 `GET`/`POST /api/rest/auth/reset/{token}` are the only auth-exempt *reset* endpoints (the
 device-login pair below is the other exemption). The admin-side minting and polling endpoints

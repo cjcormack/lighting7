@@ -6,6 +6,8 @@ import type { ProjectSummary } from '@/api/projectApi'
 import type { ArtNetReachability } from '@/api/artNetWsApi'
 import type { VenueHoldState } from '@/api/venueHoldApi'
 import type { CueStack } from '@/api/cueStacksApi'
+import { NO_CHECK, type CheckState } from '@/api/checkWsApi'
+import type { FixturePatch } from '@/api/patchApi'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { MobileDrawerContext } from '@/components/mobileDrawerContext'
 import { PhoneChromeContext } from '@/components/phone/phoneChromeContext'
@@ -13,9 +15,9 @@ import { resetShowPositionStore, setShowPosition } from '@/lib/showPosition'
 
 /**
  * Phone home: `/` lands a phone on it and a desk on the project's home;
- * its card reads the show on the rig, the output and the programmer; its tiles are Show, Busk and
- * Full desk, muted off the rig and absent for a view the project has not got; and the shell's strip
- * says when the desk is lost.
+ * its card reads the show on the rig, the output and the programmer; its tiles are Check, Show, Busk
+ * and Full desk, muted off the rig and absent for a view the project has not got, Check outlined
+ * while a check is up; and the shell's strip says when the desk is lost.
  */
 
 let phone = false
@@ -31,6 +33,8 @@ const stackQueries: { id: number; skip?: boolean }[] = []
 const reconnect = vi.fn()
 let remote = false
 let rigSafety: { blackout: boolean; projectId: number | null; ready?: boolean } = { blackout: false, projectId: null }
+let check: CheckState = NO_CHECK
+const PATCHES = [{ key: 'lx1-c', displayName: 'LX1 Fresnel C' }] as FixturePatch[]
 
 vi.mock('@/hooks/usePhone', () => ({ usePhone: () => phone }))
 vi.mock('@/store/projects', async (importOriginal) => ({
@@ -59,6 +63,11 @@ vi.mock('@/store/cueStacks', () => ({
 }))
 vi.mock('@/store/cues', () => ({ useProjectCueListQuery: () => ({ data: [] }) }))
 vi.mock('@/store/cueHolds', () => ({ useCueHolds: () => ({ projectId: null, cues: [] }) }))
+vi.mock('@/store/check', () => ({
+  useCheck: () => check,
+  useEndCheckMutation: () => [vi.fn(), { isLoading: false }],
+}))
+vi.mock('@/store/patches', () => ({ useVisiblePatchListQuery: () => ({ data: PATCHES }) }))
 vi.mock('@/hooks/useProgrammerBlind', () => ({ useProgrammerBlind: () => false }))
 vi.mock('@/components/appBar/DeskName', () => ({ useDeskName: () => 'Hall desk' }))
 vi.mock('@/lib/remoteMode', async (importOriginal) => ({
@@ -121,6 +130,7 @@ beforeEach(() => {
   stackQueries.length = 0
   remote = false
   rigSafety = { blackout: false, projectId: null }
+  check = NO_CHECK
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
 })
@@ -177,9 +187,10 @@ describe('Phone home', () => {
     expect(row('output')).toHaveTextContent('Held by its venue · GM 40%')
   })
 
-  it('opens Show, Busk and Full desk, with Show’s stacks on its face', () => {
+  it('opens Check, Show, Busk and Full desk, with Show’s stacks on its face', () => {
     draw('/projects/18/phone')
     expect([...document.querySelectorAll('[data-phone-tile]')].map((t) => t.getAttribute('data-phone-tile'))).toEqual([
+      'check',
       'program',
       'fx',
       'full-desk',
@@ -188,6 +199,19 @@ describe('Phone home', () => {
     expect(tile('fx')!.getAttribute('href')).toBe('/projects/18/busk')
     expect(tile('full-desk')!.getAttribute('href')).toBe('/projects/18')
     expect(tile('program')!.hasAttribute('data-off-rig')).toBe(false)
+  })
+
+  it('outlines Check while a check is up, naming the fixture and where it is', () => {
+    draw('/projects/18/phone')
+    expect(tile('check')!.getAttribute('href')).toBe('/projects/18/phone/check')
+    expect(tile('check')).toHaveTextContent('One light at a time')
+    expect(tile('check')!.hasAttribute('data-outlined')).toBe(false)
+    cleanup()
+
+    check = { ...NO_CHECK, projectId: 18, active: true, list: ['lx1-a', 'lx1-c'], current: 'lx1-c', startedBy: 'Chris' }
+    draw('/projects/18/phone')
+    expect(tile('check')).toHaveTextContent('2 of 2 · LX1 Fresnel C up')
+    expect(tile('check')!.hasAttribute('data-outlined')).toBe(true)
   })
 
   it('opens Show at the stack and cue this window last had open, following it as it moves', () => {
@@ -206,7 +230,7 @@ describe('Phone home', () => {
     expect(screen.getByText('Panto isn’t on the rig.')).toBeInTheDocument()
     // The card still names the show that is on the rig.
     expect(within(document.querySelector('[data-rig-card]') as HTMLElement).getByText('Sleeping Beauty')).toBeInTheDocument()
-    for (const id of ['program', 'fx']) {
+    for (const id of ['check', 'program', 'fx']) {
       expect(tile(id)!.hasAttribute('data-off-rig')).toBe(true)
       expect(tile(id)).toHaveTextContent('Needs the project on the rig')
     }
@@ -220,6 +244,7 @@ describe('Phone home', () => {
     draw('/projects/16/phone')
     expect(tile('program')).toBeNull()
     expect(tile('fx')).toBeNull()
+    expect(tile('check')).not.toBeNull()
     expect(tile('full-desk')).not.toBeNull()
   })
 
@@ -272,6 +297,13 @@ describe('the phone shell', () => {
     const held = document.querySelector('[data-phone-shell] header') as HTMLElement
     expect(within(held).getByText('Blind · venue')).toBeInTheDocument()
     expect(within(held).getByText('Blacked out')).toBeInTheDocument()
+  })
+
+  it('carries the Check chip while a check is up', () => {
+    check = { ...NO_CHECK, projectId: 18, active: true, list: ['lx1-c'], current: 'lx1-c', startedBy: 'Chris' }
+    draw('/projects/18/phone')
+    const header = document.querySelector('[data-phone-shell] header') as HTMLElement
+    expect(header.querySelector('[data-check-chip]')).toHaveTextContent('Check · LX1 Fresnel C · Alone · Chris')
   })
 
   it('has the drawer’s button on Phone home rather than Home', () => {

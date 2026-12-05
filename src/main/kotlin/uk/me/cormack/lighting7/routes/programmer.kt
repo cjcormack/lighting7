@@ -68,7 +68,7 @@ internal fun clearProgrammerCompletely(state: State, fadeMs: Long = 0): Programm
     state.show.cueStackManager.holds.handBackAllAdopted(state)
     state.show.programmerLayerStack.reset()
     val fxCleared = state.show.fxEngine.fadeOutProgrammerBandFx(fadeMs)
-    val entryCount = state.show.fxEngine.programmer.clearAll(fadeMs)
+    val entryCount = state.show.checkManager.endSwept { state.show.fxEngine.programmer.clearAll(fadeMs) }
     // The programmer's scenery goes with its values, flying home on the same fade (scenery-programmer
     // plan D1). Here rather than in `ProgrammerStore.clearAll`, which takes no fade and which
     // `ProgrammerWriter.clearAll` skips when no value is held — a programmer holding only scenery.
@@ -97,5 +97,6 @@ internal fun setProgrammerBlind(state: State, blind: Boolean, fadeMs: Long = 0):
     state.sceneryService.onBlindChanged()
     state.programmerTempo.onBlindChanged()
     state.effectsService.onBlindChanged()
+    state.show.checkManager.reasonsChanged()
     return true
 }

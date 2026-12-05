@@ -15,8 +15,8 @@ object DaoRemoteAccessSettingsTable : IntIdTable("remote_access_settings") {
     /** Whether a remote request may compile, run or save scripts. */
     val allowScripts = bool("allow_scripts").default(false)
     /**
-     * Whether a remote request may arm the desk, fire a one-shot trigger or reload one: a confetti
-     * cannon spends something physical, in a room the remote caller cannot see.
+     * Whether a remote request may arm the desk, fire a one-shot trigger or switch a tube's
+     * cartridge: a confetti cannon spends something physical, in a room the remote caller cannot see.
      */
     val allowEffects = bool("allow_effects").default(false)
     /**

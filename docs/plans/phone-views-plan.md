@@ -212,7 +212,7 @@ WebSocket frame, as `programmer.setPosition` is.
 | `POST …/check/end` | Ends. |
 | `POST …/check/reset` | *New check*: ends, and clears the marks and the list. |
 | `check.level {level}` (WS, inbound) | The level strip's drag. |
-| `check.nudge {pan, tilt}` (WS, inbound, session 4) | The pad's drag. |
+| `check.nudge {projectId, key, pan, tilt, locatePan, locateTilt}` (WS, inbound, session 4) | The pad's drag; ignored unless `key` is up on the project on the rig and its pad's locate is the one the drag was drawn from. |
 | `check.state` (WS, outbound) | The state with `reasons`, to every socket, on every change and on connect. |
 
 Each is refused for a project that is not current, as Locate's are. Each inbound frame has its row
@@ -272,10 +272,10 @@ session N — title*. Never merge a later session's PR before an earlier one.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | Phone home | in review | `claude/brave-hawking-ukqbb7` | | |
-| 2 | Check: one light at a time | planned | | | |
-| 3 | Check: the list and the tally | planned | | | |
-| 4 | Check: moving heads | planned | | | |
+| 1 | Phone home | merged | `claude/brave-hawking-ukqbb7` | [#525](https://github.com/cjcormack/lighting7/pull/525) | `5dc5de98` |
+| 2 | Check: one light at a time | merged | `claude/intelligent-edison-blktvu` | [#529](https://github.com/cjcormack/lighting7/pull/529) | `86152d19` |
+| 3 | Check: the list and the tally | merged | `claude/epic-albattani-6zfrko` | [#532](https://github.com/cjcormack/lighting7/pull/532) | `2fc21093` |
+| 4 | Check: moving heads | in review | `claude/blissful-faraday-us7hmt` | | |
 | 5 | Notes | planned | | | |
 | 6 | Control | planned | | | |
 
@@ -391,6 +391,49 @@ Read `docs/lighting-composition-model.md` §"Ownership", `K/show/LocateManager.k
   `routes.*`, `plugins.*` and `history.*`; `npm run check:quick`. A new owner reaches Record,
   Update and undo, so run the full `./gradlew test` once before the PR.
 
+**As run** (2026-12-05):
+
+- **A bar runs from stage left.** The offset is the patch's `stageX` along the rigging's local x; the
+  rigging's +x is pushed through `worldPosition`, and the patches go from whichever end lies further to
+  audience right (+x, which is stage left), so a bar turned 180° still starts stage left. A bar running
+  straight up and down stage is read from downstage, and one standing on end from the bottom; a
+  component within 1e-6 of zero counts as zero, in Kotlin as on the card, so float noise in a rolled
+  bar's sideways axis cannot turn it. The card says which: *LX1 · 4 of 9 from SL*.
+- **A `clearEntry` or Release leaves the check's slots**, as it leaves a layer's
+  (`ProgrammerWriter.CLEAR_EXEMPT`), rather than pruning the check as the plan had it. The check keeps
+  no list of what it holds (it reads its own slots off the store; `ProgrammerWriter.assertOwner` makes
+  the `check` owner's slots exactly a set, in one publish), so a Release that took them would leave a
+  check still saying a light is up that is not. A check leaves by *End*; the sheet's × and Release count
+  pass its slots over.
+- **P1 is one place, `ProgrammerSnapshot.of`**, not `RecordSource.ALL` alone: `TOUCHED` skips a key by
+  its top slot, so a check over an operator's value would have hidden that value from Record. Dropping
+  `check` slots from the snapshot makes Record (both sources), Update and palette Record read what is
+  under a check, and a sideband slot under a property the check holds is valued without the check
+  (`LayerResolver.beneath`), so a raw channel under *Alone* is still recorded. `clearedSinceInclude`
+  ignores a `check` slot, and palette Record's reference-in-place passes over one to the slot under it.
+  The programmer's state frame still lists the slots, owned by `check`, as the plan says.
+- **Infrastructure is left out** of the list and of *Alone*: out, a power dimmer would take what it
+  feeds with it. *Alone* uses `HeadIntensity`'s blackout rule, the one *Make rig safe* and the grand
+  master use (`RigSafetyService` reads the same classification).
+- **The list holds only fixtures Locate can write something on**, parked or not; session 3 lists the
+  rest apart, as D14 says.
+- **`check` joins `projectWriteGuard`'s runtime gestures**, so an operator can run a check on a venue
+  (D26), as Locate does.
+- **Followups gate:** `FU-AUTH-WS-PER-MESSAGE` does not fire: `check.level` is a both-roles runtime
+  gesture (D26), the same tier as `grandMaster.set` and `programmer.set`. No open item is gated on
+  the attribute lookup's consumers (`FU-FE-USE-TARGET-PROPERTIES` is completed), and the check reads
+  attributes through `LocateValueResolver`, `HeadIntensity` and `AttributeChannelWriter.resolvedAttributes`,
+  adding no lookup of its own.
+- **The check re-asserts when the rig moves under it:** on a same-project reload (`Show.resume`, so a
+  fixture the reload adds is held out), and on a park or an unpark (`ParkManager`'s `onChanged`). An
+  unpark hands its value down as an `unpark` sideband slot newer than the check's, so the check asserts
+  over `unpark` hand-downs (`assertOwner`'s `over`).
+- **The level moves a dimmerless fixture too:** on a head whose colour is its intensity
+  (`HeadIntensity`), the level scales its colour mix and its WHITE, AMBER and UV, as the grand master
+  does, rather than the strip doing nothing there.
+- **`useCheck` reads the WS layer through `useSyncExternalStore`**, not a form-3 cache entry:
+  `check.state` moves at frame rate while the strip drags.
+
 ### Session 3 — Check: the list and the tally
 
 - **The orders (D14):** `ADDRESS`, `GROUP` (the group's member order, as `GET /groups/{name}`
@@ -412,6 +455,41 @@ Read `docs/lighting-composition-model.md` §"Ownership", `K/show/LocateManager.k
 - **Docs:** `docs/check-engineering.md`, `docs/api-reference.md`, `frontend/docs/ui-phone.md`.
 - **Checks:** `./gradlew compileTestKotlin`, then `./gradlew test --tests` for `show.*`,
   `routes.*` and `state.*`; `npm run check:quick`.
+
+**As run** (2026-12-05):
+
+- **Orders on the rich project's rig:** *By bar* and *By address* are read from the patch, so they are
+  tested on `seedRichProject`'s rig through their builders. *A group* and *Selection* read the live
+  show's groups and the desk selection, and the rich project is not the current one, so they are tested
+  on hex fixtures seeded onto the live rig.
+- **Apart and infrastructure:** `ShowCheckRig.steppable` became `fit` (`STEP`, `APART`, `NEVER`). An
+  infrastructure fixture stays out of both lists, as session 2 left it out of the check: it is a power
+  dimmer, not a lantern to look at.
+- **`start` takes `{order?, group?}` too**, as §3's table has it: an order given rebuilds the list,
+  for a resume as well. `PUT {order}` works on an ended check, since the list outlives *End*.
+- **Marks outlive a new order** (D15: until *New check*), so a by-bar pass's marks still stand in a
+  by-address pass; the tally counts only the list's own. A mark goes with its patch.
+- **`go-to` needs a running check** (`CHECK_NOT_STARTED`); `start {at}` is the door for an ended one.
+- **Reasons are widest first** — `VENUE_HOLD`, `RIG_SAFE`, `BLACKOUT`, `GRAND_MASTER`, `BLIND`, `PARKED` — so the
+  card's first is the one that blocks most; session 2 had sent `PARKED` before `BLIND`. `RIG_SAFE` reads
+  the project's safe-blackout holder (`State.safeBlackoutHeld`), the value `rigSafety.state`'s `blackout`
+  is built from, rather than the service's snapshot, which refreshes only on its own publishes.
+- **`BLACKOUT` is a reason too**, a correction to D20 and §3's list: the persisted Blackout (the MIDI
+  `Blackout` target, `surfaceScaler.set`) darkens the stage as *Make rig safe*'s does
+  (`GlobalScalerState.modify` reads either), but the operator clears it somewhere else, so it has its
+  own reason after `RIG_SAFE`, and `check.state` re-sends on it.
+- **A fresh list in a lost group starts by bar.** *New check* keeps the order, `GROUP` and its group
+  included; a start that rebuilds in a group the rig has since deleted or renamed builds *By bar*
+  instead, since the phone's start sends no order and its chips need a running check.
+- **`PUT {order, alone}` is one publish** (`CheckManager.settings`), and a `group` without the `GROUP`
+  order is refused 400 `CHECK_GROUP_WITHOUT_ORDER` by `start` and `PUT` rather than ignored.
+- **The list's jump, its order chips and *New check* move on only when the desk answers**; a refusal is
+  the error toast, and the list or the confirmation stays. The confirmation words the tally as a place
+  ("at 50 of 58, 2 OK"), since `seen` is the fixture up's place, not a count of fixtures looked at.
+  *By address* names a subnet that is not 0 in its headings.
+- **The Check tile's face** ("14 of 58 · LX1 Fresnel C up") was already session 2's; nothing changed.
+- **`./gradlew test --tests …` also runs `:launcher:test`**, which fails with "No tests found"; the
+  root project's are `./gradlew :test --tests …`.
 
 ### Session 4 — Check: moving heads
 
@@ -437,6 +515,40 @@ Session 2 already brings a moving head up at Locate. This session lets the phone
 - **Followups gate:** a new inbound WS frame, as session 2.
 - **Checks:** `./gradlew compileTestKotlin`, then `./gradlew test --tests` for `show.*`,
   `routes.*` and `plugins.*`; `npm run check:quick`.
+
+**As run** (2026-12-05):
+
+- **The nudge is an offset off Locate, not a point:** `pan` and `tilt` in coarse DMX steps, a fine step
+  being 1/256 of one, added to every pan and tilt unit of the fixture up from its own locate, so a bar of
+  heads keeps its spread. Each frame carries the drag's whole offset, so a lost frame is made up by the
+  next. The coarse bytes go in `position` and the fine in the unit's fine channels.
+- **`check.nudge` is `{projectId, key, pan, tilt, locatePan, locateTilt}`**, a correction to §3's
+  `{pan, tilt}`: a frame for a project not on the rig, for a fixture that is no longer up, or drawn from a
+  locate that is no longer the pad's, is ignored, so a drag in flight from one phone while another steps,
+  or a frame that crosses its own *Set locate from here*, lands nowhere rather than nudging off the new
+  locate. That is the frame's refusal the tests pin; `check.level` has no project to refuse.
+- **The state carries `pad`**, the unit the pad aims (the fixture's own pan and tilt, else its first
+  head's, passing over a parked one) with each axis's locate, range and centre, so the phone draws where
+  it points and works out *Centre*. The desk keeps the nudge inside that unit's range. The manager reads
+  it when the fixture up, its locate or the rig changes and keeps it in the state, so a drag at 20 frames
+  a second resolves no Locate per socket. A fixture whose position is parked has no pad (D20).
+- **The nudge goes when the fixture up changes** (a step, a jump to another fixture, a new order that
+  lets it go) and on *End*, Clear and *New check*; a step at an end that stays put, or a jump to the
+  fixture already up, keeps it, as do the level, *Alone*, a park and a reload.
+- **Set locate from here needed nothing in `locateStore.kt`:** the store reads the desk's output, so it
+  reads the check's position like any other. `reassertLocates` now also tells the check
+  (`CheckManager.locateMoved`), which reads the pad again, drops the nudge and re-asserts at the new
+  locate; a Focus override, *Set locate* on the desk, an undo or the MCP tools moving the stored locate
+  do the same, and the state is re-sent even with no nudge, since the pad's locate moved. An undo of
+  any rig edit, and an MCP write, call it for patches whose locate is unchanged too, so the nudge goes
+  only when the pad's locate has moved by more than half a fine step.
+- **The pad is its own** (`components/check/CheckPad.tsx`): `StageJogPad` is relative but speaks stage
+  metres to the aim solver, and `PositionPads`' pad is absolute and sized for the cell editor. A drag
+  across the whole pad is the whole of each axis; *Fine* is 16 times finer.
+- **No note strip yet**, so the pad sits between the card and the level. Session 5 moves an open note to
+  a line under the name when the pad is shown, as this section says.
+- **Followups gate:** `FU-AUTH-WS-PER-MESSAGE` does not fire: `check.nudge` is a both-roles runtime
+  gesture (D26), as `check.level` is.
 
 ### Session 5 — Notes
 

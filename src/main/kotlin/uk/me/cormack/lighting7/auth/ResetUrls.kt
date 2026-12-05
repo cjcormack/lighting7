@@ -4,7 +4,6 @@ import io.ktor.http.HttpHeaders
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.plugins.origin
 import io.ktor.server.request.header
-import uk.me.cormack.lighting7.state.MdnsService
 
 /**
  * Where a QR page can be reached: the address to encode in the QR, plus every other address
@@ -26,10 +25,10 @@ fun ApplicationCall.buildDeviceLoginUrls(rawToken: String): LanUrls = buildLanUr
  * 1. the request's own scheme + `Host` header, verbatim — an address the admin's browser
  *    just proved reachable, so a phone on the same LAN almost certainly can too;
  * 2. if that host is loopback (the admin is browsing `localhost`, or the Vite dev proxy),
- *    the mDNS name, then any site-local IPv4 — a QR pointing at `127.0.0.1` would resolve
- *    to the *phone*, which is the one failure mode this ordering exists to prevent;
- * 3. [LanUrls.alternates] always carries the mDNS name and every site-local IPv4 that
- *    isn't already the primary.
+ *    a site-local IPv4, the default route's first — a QR pointing at `127.0.0.1` would
+ *    resolve to the *phone*, which is the one failure mode this ordering exists to prevent;
+ * 3. [LanUrls.alternates] always carries every site-local IPv4, and the `Host` URL unless it
+ *    is loopback, that isn't already the primary.
  *
  * Ports differ by branch, deliberately. The `Host` URL keeps the header's own port,
  * because that is the port the admin's browser just loaded this SPA from — behind the Vite
@@ -43,21 +42,18 @@ private fun ApplicationCall.buildLanUrls(path: String): LanUrls {
     val hostHeader = request.header(HttpHeaders.Host)?.trim()?.takeIf { it.isNotEmpty() }
     val hostUrl = hostHeader?.let { "$scheme://$it$path" }
 
-    val mdnsUrl = "$scheme://${MdnsService.deriveServiceName()}.local:$port$path"
-    val lanUrls = runCatching { MdnsService.pickLanAddresses() }
+    val lanUrls = runCatching { lanAddressesByRoute() }
         .getOrDefault(emptyList())
         .map { "$scheme://${it.hostAddress}:$port$path" }
 
+    // With no LAN interface at all (a laptop with Wi-Fi off) the loopback URL stays primary:
+    // the admin can at least redeem it in another tab on the desk itself.
     val primary = when {
         hostUrl != null && !isLoopbackHost(hostHeader) -> hostUrl
-        lanUrls.isNotEmpty() -> mdnsUrl
-        // No LAN interface at all (a laptop with Wi-Fi off): the mDNS name would not
-        // resolve either, so keep the loopback URL rather than inventing a worse one —
-        // the admin can at least redeem it in another tab on the desk itself.
-        else -> hostUrl ?: mdnsUrl
+        else -> lanUrls.firstOrNull() ?: hostUrl ?: "$scheme://localhost:$port$path"
     }
 
-    val alternates = (listOf(mdnsUrl) + lanUrls + listOfNotNull(hostUrl))
+    val alternates = (lanUrls + listOfNotNull(hostUrl?.takeUnless { isLoopbackHost(hostHeader) }))
         .distinct()
         .filter { it != primary }
 
@@ -68,8 +64,8 @@ private fun ApplicationCall.buildLanUrls(path: String): LanUrls {
  * Whether a `Host` header names this machine to itself. Port is stripped first, and IPv6
  * literals lose their brackets — `[::1]:8413` is loopback just as much as `localhost` is.
  *
- * A missing header counts as loopback: with no evidence of a reachable address, the mDNS
- * and LAN fallbacks are strictly better guesses than a URL with no host in it.
+ * A missing header counts as loopback: with no evidence of a reachable address, the LAN
+ * fallbacks are strictly better guesses than a URL with no host in it.
  */
 private fun isLoopbackHost(hostHeader: String?): Boolean {
     if (hostHeader == null) return true

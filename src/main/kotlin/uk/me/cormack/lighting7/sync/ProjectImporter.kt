@@ -1224,7 +1224,7 @@ class ProjectImporter(private val state: State) {
 
     /**
      * Every Colour Fade and Colour Wave of [project] that Colour Cycle plays within a DMX step moved onto it,
-     * by the decision database step 20 makes ([LegacyColourConversion]), whatever the archive's format; each
+     * by the decision database step 21 makes ([LegacyColourConversion]), whatever the archive's format; each
      * logged, a row that stays with why (beats-everywhere plan D11, D12).
      */
     private fun convertLegacyColours(project: DaoProject) {

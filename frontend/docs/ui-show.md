@@ -191,7 +191,7 @@ the desk applies at transmit: every dimmer and UV channel, and the colour mix of
 dimmer; a strobe or an LED ring is cut only at 0. So the Stage view and the channel views draw the rig as the grand
 master leaves it.
 
-- **Every chip on the app header is 28px** (`h-7`, the ARMED chip's): ARMED, Connected (both its
+- **Every chip on the app header is 28px** (`h-7`, the ARMED chip's): ARMED, Check (`ui-phone.md` §"The Check chip"), Connected (both its
   forms), the programmer chip (`className="h-7"` in `Layout` alone) and this one; the icon toggles
   and the avatar are 36.
 - **While immersive** — panels and toggles withheld — the `ShowHeader` draws

@@ -687,7 +687,7 @@ own id, but the picker, the palette editor's FX list, the FX Library page and `d
 FX out, so nothing new is made of one.
 
 **Moving legacy colour FX** (beats-everywhere plan D11, D12). Within one DMX step, Colour Cycle plays most
-stored ones, so database step 20 and the importer move those onto it (`LegacyNames.legacyColourMove`, through
+stored ones, so database step 21 and the importer move those onto it (`LegacyNames.legacyColourMove`, through
 `state/LegacyColourConversion.kt`), counting per step:
 
 | Legacy FX | Colour Cycle | Phase offset | Spread, runs |

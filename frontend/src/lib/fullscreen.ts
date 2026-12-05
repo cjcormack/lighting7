@@ -12,7 +12,7 @@ import { useSyncExternalStore } from 'react'
  * - **Keyboard Lock is Chrome's and a secure-context feature** (`navigator.keyboard.lock`), so it
  *   is feature-detected and its absence is quiet (D13). With it, Esc reaches the sheet's
  *   clear-selection and the dialogs' close rather than the browser; without it — Safari, or the
- *   desk opened at its `.local` name — Esc leaves full screen first. That is why the desk screens
+ *   desk opened at a LAN address — Esc leaves full screen first. That is why the desk screens
  *   run *installed* (`docs/desk-screens.md`), where there is no Esc trap to lock against.
  * - **`fullscreenchange` is the truth**, not the request's promise: the browser leaves full screen
  *   on Esc, a tab switch or another app coming forward, and none of those tells the requester.

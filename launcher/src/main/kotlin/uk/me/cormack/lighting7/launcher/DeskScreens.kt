@@ -18,7 +18,7 @@ import java.nio.file.Paths
  * covers both that and the `--window-position` this deliberately omits: the two screens open
  * wherever the browser last put them, and dragging one across is the operator's job for now.
  *
- * **The URL is always `http://localhost:8413/`**, never the `.local` LAN name, and that is
+ * **The URL is always `http://localhost:8413/`**, never a LAN address, and that is
  * load-bearing rather than a convenience. Installation, Keyboard Lock and the Window Management
  * API are all secure-context features; the desk serves plain HTTP, and `localhost` is the one
  * potentially-trustworthy origin it has. A desk screen opened at the LAN URL silently loses all

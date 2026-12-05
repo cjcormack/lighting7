@@ -267,13 +267,15 @@ bottom sheet on an upright phone; never in a `render_view` capture. See the stag
 (the fixture sheet's `buildSheetRows`, the programmer's channel map). `api/effectsApi.ts` reads
 the three outbound frames — `effects.armed` (form 3 in `store/effects.ts`, its countdown anchored to
 this browser's clock from the frame's `remainingMs`), `effects.fired`, `effects.skipped` — and the
-REST verbs (arm, fire, reload, a cue's whole-list events) are `store/effects.ts`'s; there is no inbound
+REST verbs (arm, fire, a tube's cartridge, a cue's whole-list events) are `store/effects.ts`'s; there is no inbound
 frame (lighting7 P2). Four surfaces: the red **`ArmedChip`** on the app header and, while immersive, on
 the `ShowHeader` row (`components/effects/`; a tap disarms, nothing is drawn disarmed);
 **`EffectsAnnouncer`**, mounted once in `Layout`, toasting every skip on every window; the
 **`CannonPanel`**, which the fixture sheet (§The fixture sheet) draws above its rows for a fixture with triggers —
-loaded/spent per tube, arm/disarm, **hold-to-fire** (`HoldToFireButton`, 700 ms, a brush fires
-nothing), a confirmed reload, and a fire **rehearsed** while the programmer is blind or this window's
+a **`TubeCell`** per tube (its cartridge switch, *empty* / *cartridge* / *cartridge · fired 21:42*,
+amber while it holds one, and its **hold-to-fire** button: `HoldToFireButton`, 700 ms, a brush fires
+nothing, inert on an empty tube), arm/disarm with **+60 s** beside Disarm (arming again while armed
+for what is left plus 60 s, at most the desk's 10 min, so the arm holds and never shortens), and a fire **rehearsed** while the programmer is blind or this window's
 vis source is the programmer (`rehearse: true`: drawn on every window, nothing sent); and
 **`CueEventsEditor`** in the cue editor's Events tab (with `CueEventsReadout` on the phone and Prompt
 Book cards), the session-8

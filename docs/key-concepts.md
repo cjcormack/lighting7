@@ -23,8 +23,8 @@ trigger sits idle except for one ~300 ms pulse per fire, its arm follows the des
 write on either is dropped and a park at a firing level refused. A fire is an event
 (`state/EffectsService.kt`) — a cue's **events** on GO, the cannon's hold-to-fire panel, a surface's
 `fire` — and needs the desk's **arm** (desk-wide, 60 s, dropped on a project switch or any stack
-stop, runtime only); in Blind it is rehearsed (drawn, never sent). Loaded/spent tubes are machine-local
-(`effect_tube_state`). See `docs/fixtures-engineering.md` §"@FixtureTrigger" and
+stop, runtime only); in Blind it is rehearsed (drawn, never sent). A real fire needs a
+cartridge in the tube, switched on per tube and machine-local (`effect_cartridges`). See `docs/fixtures-engineering.md` §"@FixtureTrigger" and
 `docs/cues-engineering.md` §"Cue events".
 
 **Fixture commands** (fixture optics plan session 7) follow the trigger's shape: resets and lamp

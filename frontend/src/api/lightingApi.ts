@@ -49,6 +49,7 @@ import {createGrandMasterWsApi, GrandMasterWsApi} from "./grandMasterApi";
 import {createRecentValuesWsApi, RecentValuesWsApi} from "./recentValuesApi";
 import {createHistoryWsApi, HistoryWsApi} from "./historyApi";
 import {createLocateWsApi, LocateWsApi} from "./locateWsApi";
+import {createCheckWsApi, CheckWsApi} from "./checkWsApi";
 import {createStackFxAmountWsApi, StackFxAmountWsApi} from "./stackFxAmountApi";
 import {createMoveInDarkWsApi, MoveInDarkWsApi} from "./moveInDarkApi";
 import {createRigSafetyWsApi, RigSafetyWsApi} from "./rigSafetyApi";
@@ -99,6 +100,7 @@ interface LightingApi {
   recentValues: RecentValuesWsApi
   history: HistoryWsApi
   locate: LocateWsApi
+  check: CheckWsApi
   stackFxAmount: StackFxAmountWsApi
   moveInDark: MoveInDarkWsApi
   rigSafety: RigSafetyWsApi
@@ -181,6 +183,7 @@ function createLightingApi(): LightingApi {
   const recentValuesWsApi = createRecentValuesWsApi(connection)
   const historyWsApi = createHistoryWsApi(connection)
   const locateWsApi = createLocateWsApi(connection)
+  const checkWsApi = createCheckWsApi(connection)
   const stackFxAmountWsApi = createStackFxAmountWsApi(connection)
   const moveInDarkWsApi = createMoveInDarkWsApi(connection)
   const rigSafetyWsApi = createRigSafetyWsApi(connection)
@@ -234,6 +237,7 @@ function createLightingApi(): LightingApi {
     recentValues: recentValuesWsApi,
     history: historyWsApi,
     locate: locateWsApi,
+    check: checkWsApi,
     stackFxAmount: stackFxAmountWsApi,
     moveInDark: moveInDarkWsApi,
     rigSafety: rigSafetyWsApi,

@@ -147,7 +147,7 @@ in-process Sentry whose transport sends nothing (`withTestSentry`).
 | A gesture WS frame | `websocket.message` | `traceMessage` in the socket loop | the same |
 | Boot | `app.boot` | `module()` | `boot.phase` `starting` (with `db.init`, recorded before Sentry started), `show_init` (with `fx.compile`, a child per FX whose `cache` is `memory`, `disk` or `compiled`: the
 parallel workers' threads hold no scope, so the cache lookup is this attribute rather than a
-`cache.get` span), `fixtures` (`show.fixtures`, `show.prewarm`), `mdns` |
+`cache.get` span), `fixtures` (`show.fixtures`, `show.prewarm`) |
 | Cue GO | `cue.go` | `CueStackManager.activateEntry` | `cue.compose`, `cue.spawn`, `scenery.resolve`, `cue.events` |
 | Project switch | `project.switch` | `ProjectManager.switchProject` | `project.unload`, `project.load`, `project.start`, `project.notify` |
 | Sync run | `sync.run` | `RemoteSyncEngine.runSync` | `sync.export`, git `http.client`, `sync.diff`, `sync.apply` |

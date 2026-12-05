@@ -366,9 +366,9 @@ only while it is on a live view, the label flipping with the state like the full
 **The one rule underneath all of it is the secure context** (`../docs/desk-screens.md`):
 installation, Keyboard Lock and Window Management exist only on a potentially-trustworthy origin,
 and the desk serves plain HTTP — so the two desk screens must be opened at `http://localhost:8413/`,
-and the iPad at the `.local` name gets the Fullscreen API and nothing else. Nothing in the UI says
-so; a desk screen whose Esc keeps leaving full screen has almost certainly been opened at the LAN
-name. `public/manifest.webmanifest` (`display: fullscreen`, `display_override: ["fullscreen",
+and the iPad at a LAN address gets the Fullscreen API and nothing else. Nothing in the UI says
+so; a desk screen whose Esc keeps leaving full screen has almost certainly been opened at a LAN
+address. `public/manifest.webmanifest` (`display: fullscreen`, `display_override: ["fullscreen",
 "standalone"]`, no service worker) plus `<link rel="manifest">` and `apple-mobile-web-app-capable`
 in `index.html` are the whole of the install story; its icon is `public/icon.svg`, a placeholder
 until `FU-DIST-ICONS` — the `/vite.svg` favicon link it replaced pointed at nothing.

@@ -74,8 +74,8 @@ class WsConnectSnapshotTest : RouteIntegrationTest() {
         ProgrammerSceneryStateOutMessage::class,
         // The programmer's tempos, likewise: an empty list is "nothing held", and the rail starts from it.
         ProgrammerTempoStateOutMessage::class,
-        // The arm, in the show band: on a fresh desk it is disarmed with nothing spent, and that is
-        // still the frame every window's ARMED chip and cannon panel start from (stage-view session 9).
+        // The arm, in the show band: on a fresh desk it is disarmed with no tube holding a cartridge,
+        // and that is still the frame every window's ARMED chip and cannon panel start from.
         EffectsArmedOutMessage::class,
         // The hold (venue plan session 6), in the show band: a standalone show's frame says nothing is
         // held, and that is still what every window's banner and Blind chip start from.
@@ -98,6 +98,9 @@ class WsConnectSnapshotTest : RouteIntegrationTest() {
         // The located targets, a StateFlow following the live show: on a fresh desk nothing is
         // located, and that empty frame is still what every Locate button starts from.
         LocateStateOutMessage::class,
+        // The check (phone-views plan §3), a StateFlow following the live show: on a fresh desk no
+        // check runs, and that frame is still what every Check chip and phone starts from.
+        CheckStateOutMessage::class,
         // Recent values (programmer-fixes plan D16), a StateFlow following the live show: on a fresh
         // desk every list is empty, and that empty frame is still what every Recent band starts from.
         RecentValuesStateOutMessage::class,

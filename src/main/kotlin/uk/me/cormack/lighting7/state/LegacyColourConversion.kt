@@ -26,7 +26,7 @@ import uk.me.cormack.lighting7.sync.LegacyNames.LegacyColourMove
 
 /**
  * Moves every stored Colour Fade and Colour Wave that Colour Cycle plays within one DMX step onto Colour
- * Cycle (beats-everywhere plan D11, D12), for database step 20 ([LegacyColourMigration]) and the importer,
+ * Cycle (beats-everywhere plan D11, D12), for database step 21 ([LegacyColourMigration]) and the importer,
  * by [LegacyNames.legacyColourMove]. A row it cannot move stays on its legacy FX, which stays registered.
  *
  * An FX whose type its project's FX definitions take is the show's own and is left alone, and a row stays

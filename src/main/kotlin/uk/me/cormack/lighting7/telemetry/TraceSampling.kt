@@ -48,6 +48,8 @@ object TraceSampling {
     val WS_MESSAGES: Map<String, WsKind> = buildMap {
         for (type in listOf(
             "updateChannel",
+            "check.level",
+            "check.nudge",
             "programmer.set",
             "programmer.setColour",
             "programmer.setPosition",

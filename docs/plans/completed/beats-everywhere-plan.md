@@ -318,7 +318,7 @@ Read `docs/database-engineering.md` before anything else: this is a numbered one
   conversion that the step and the importer share, as `CycleUnitConversion.kt` is. It answers the
   Colour Cycle row or "stays legacy". Fix §3's table where the test proves it wrong, and record the
   final table in the plan. *As built:* `LegacyNames.legacyColourMove`, applied by `K/state/LegacyColourConversion.kt`
-  for step 20 (`LegacyColourMigration.kt`) and for the importer, which runs it after `convertCycleUnits` in
+  for step 21 (`LegacyColourMigration.kt`) and for the importer, which runs it after `convertCycleUnits` in
   `populateProject`, so a restore and its review take it too.
 - **Equivalence first (P2):** extend `LegacyEquivalenceTest` before writing the step. For each shape in
   §3, run the legacy script and its rewrite over two of the old cycles at every tick, on 1, 3 and 8

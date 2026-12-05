@@ -301,6 +301,61 @@ class ProgrammerWriter internal constructor(
     }
 
     /**
+     * Make [owner]'s slots exactly [writes] in one publish: each write whose value [owner] does not
+     * already hold goes on top, each slot [owner] holds that [writes] does not name is cleared, and the
+     * keys either moved are published together, so the stage never shows the old set and the new one
+     * apart. A slot already holding its value is left where it is in its key's stack, so another
+     * owner's later write over it stays on top — unless that write is a sideband slot of one of
+     * [over]'s owners, which the slot is put back over. Never absorbs the sideband: [owner] is
+     * momentary, and what it lets go must show what was under it. Answers the keys [owner] holds
+     * afterwards.
+     */
+    fun assertOwner(
+        owner: ProgrammerOwner,
+        writes: List<AttributeWrite>,
+        touched: Boolean = true,
+        fadeMs: Long = 0,
+        over: Set<ProgrammerOwner> = emptySet(),
+    ): Set<CueAssignmentResolver.Key> {
+        val held = HashSet<CueAssignmentResolver.Key>()
+        val moved = HashSet<CueAssignmentResolver.Key>()
+        var changed = false
+        for (index in emittersLast(writes)) {
+            val write = writes[index]
+            val channels = AttributeChannelWriter.channelsFor(write.fixture, write.attribute)
+            if (channels.isEmpty()) continue
+            val key = CueAssignmentResolver.Key.fixture(write.fixture.targetKey, write.attribute)
+            if (!held.add(key)) continue
+            val slot = programmerStore.slotsFor(key.targetKey, key.attribute).firstOrNull { it.owner == owner }
+            if (slot?.value == write.programmerValue && !sidebandOver(slot, channels, over)) continue
+            programmerStore.putValue(owner, key.targetKey, key.attribute, write.programmerValue, touched, write.sourceGroup)
+            moved += key
+        }
+        for (entry in programmerStore.entries()) {
+            if (entry.slots.none { it.owner == owner }) continue
+            val key = CueAssignmentResolver.Key.fixture(entry.fixtureKey, entry.attribute)
+            if (key in held) continue
+            programmerStore.clear(owner, entry.fixtureKey, entry.attribute)
+            changed = true
+            val fixture = runCatching { fixtures.untypedGroupableFixture(entry.fixtureKey) }.getOrNull() ?: continue
+            if (AttributeChannelWriter.channelsFor(fixture, entry.attribute).isNotEmpty()) moved += key
+        }
+        if (moved.isNotEmpty()) publisher.publishCascadeForKeys(moved, fadeMs)
+        if (changed || moved.isNotEmpty()) onProgrammerChanged()
+        return held
+    }
+
+    /** Whether a sideband slot of one of [owners] on [channels] was written after [slot]. */
+    private fun sidebandOver(
+        slot: ProgrammerStore.Slot,
+        channels: List<AttributeChannelResolver.ChannelWrite>,
+        owners: Set<ProgrammerOwner>,
+    ): Boolean = owners.isNotEmpty() && channels.any { channel ->
+        programmerStore.getChannelSlot(channel.universe.universe, channel.channel)
+            ?.let { it.owner in owners && it.seq > slot.seq } == true
+    }
+
+    /**
      * Release **every** owner's slot on each (fixture, property) pair — the operator
      * "clear this entry" gesture — with one store sweep, one locked cascade publish, and
      * one provenance update. Clearing owner-by-owner would transmit each surviving owner's
@@ -312,7 +367,9 @@ class ProgrammerWriter internal constructor(
      * rebuilds it from the stack, so clearing it here would come back seconds later and read as the
      * clear having been ignored. "Clear this entry" means *release the local writes on it*; removing
      * a layer's contribution is done by removing the layer. Nothing is lost by skipping it, because
-     * with local writes gone the layer slot is what should be showing.
+     * with local writes gone the layer slot is what should be showing. [ProgrammerOwner.CHECK] is
+     * exempt for the same reason: a check leaves by its *End*, and one whose slots a clear took would
+     * still say a light is up.
      *
      * [withSideband] also drops the raw channel slots on each pair's channels, for a caller handing
      * the whole value to a layer — a pan drag in the Channels view is part of the position it took.
@@ -327,7 +384,7 @@ class ProgrammerWriter internal constructor(
         var clearedAny = false
         for ((fixture, attribute) in clears) {
             for (slot in programmerStore.slotsFor(fixture.targetKey, attribute)) {
-                if (slot.owner == ProgrammerOwner.LAYERS) continue
+                if (slot.owner in CLEAR_EXEMPT) continue
                 programmerStore.clear(slot.owner, fixture.targetKey, attribute)
                 clearedAny = true
             }
@@ -371,7 +428,8 @@ class ProgrammerWriter internal constructor(
      *
      * [clearEntries]' rule per key, widened from one property to all of them: every owner's slot
      * goes **except [ProgrammerOwner.LAYERS]**, whose contribution is derived and would come back on
-     * the next recook — a layer leaves by being removed, not by clearing what it cooked.
+     * the next recook — a layer leaves by being removed, not by clearing what it cooked — and
+     * [ProgrammerOwner.CHECK], which leaves by its *End*.
      *
      * A sideband channel is released when the property covering it belongs to one of [targets], or
      * when it is one of [footprint]'s — the channels the targets are patched on, which also finds a
@@ -391,7 +449,7 @@ class ProgrammerWriter internal constructor(
             val fixture = byKey[entry.fixtureKey] ?: continue
             var any = false
             for (slot in entry.slots) {
-                if (slot.owner == ProgrammerOwner.LAYERS) continue
+                if (slot.owner in CLEAR_EXEMPT) continue
                 programmerStore.clear(slot.owner, entry.fixtureKey, entry.attribute)
                 released += Triple(entry.fixtureKey, entry.attribute, slot.owner)
                 any = true
@@ -689,6 +747,9 @@ class ProgrammerWriter internal constructor(
     companion object {
         /** The owners whose writes are the operator editing a fixture — what lets go of its Locate. */
         val OPERATOR_OWNERS = setOf(ProgrammerOwner.WEB, ProgrammerOwner.SURFACE)
+
+        /** The owners [clearEntries] and [releaseFixtures] leave: each leaves by its own control. */
+        val CLEAR_EXEMPT = setOf(ProgrammerOwner.LAYERS, ProgrammerOwner.CHECK)
     }
 }
 

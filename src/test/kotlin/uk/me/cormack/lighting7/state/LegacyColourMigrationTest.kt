@@ -16,7 +16,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Database step 20 (beats-everywhere plan D11, D12), run the way a desk meets it — inside `State`'s
+ * Database step 21 (beats-everywhere plan D11, D12), run the way a desk meets it — inside `State`'s
  * `openDatabase` — over `src/test/resources/db/pre-legacy-colour.sql`: a database at step 19 whose Look, cue
  * and palettes, a published venue version's among them, hold Colour Fades and Colour Waves of every shape the
  * step moves and every shape it keeps. That each move plays within a DMX step is `LegacyEquivalenceTest`'s.

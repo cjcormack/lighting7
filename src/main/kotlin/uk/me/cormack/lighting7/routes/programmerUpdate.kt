@@ -220,7 +220,7 @@ internal fun recordedBaseline(
  * The keys Include staged from [target] that the operator has since cleared, under [mask] — the
  * values whose rows Mode A deletes.
  *
- * A key counts as cleared when nothing but a layer holds it any more: ⌫, a Release or a
+ * A key counts as cleared when nothing but a layer or a check holds it any more: ⌫, a Release or a
  * `clear_programmer` scoped to it takes every owner's slot, the `INCLUDE` one with it.
  */
 internal fun clearedSinceInclude(
@@ -230,7 +230,7 @@ internal fun clearedSinceInclude(
 ): List<ProgrammerStore.IncludedKey> {
     val store = state.show.programmerStore
     return store.includedKeysFor(target).filter { included ->
-        if (store.slotsFor(included.fixtureKey, included.attribute).any { it.owner != ProgrammerOwner.LAYERS }) {
+        if (store.slotsFor(included.fixtureKey, included.attribute).any { it.owner != ProgrammerOwner.LAYERS && it.owner != ProgrammerOwner.CHECK }) {
             return@filter false
         }
         val fixture = runCatching { state.show.fixtures.untypedGroupableFixture(included.fixtureKey) }.getOrNull()

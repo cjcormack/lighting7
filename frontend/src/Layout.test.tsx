@@ -70,6 +70,7 @@ vi.mock('./components/cloudSync/CloudSyncRefusalBanner', () => ({ CloudSyncRefus
 vi.mock('./components/screens/ReturnToFullscreenBanner', () => ({ ReturnToFullscreenBanner: () => null }))
 vi.mock('./components/hand/HandChip', () => ({ HandChip: () => <div data-testid="hand-chip" /> }))
 vi.mock('./components/effects/ArmedChip', () => ({ ArmedChip: () => null }))
+vi.mock('./components/check/CheckChip', () => ({ CheckChip: () => null }))
 vi.mock('./components/GrandMasterOverviewPanel', () => ({ GrandMasterOverviewPanel: () => <div data-testid="panel-grand-master" /> }))
 vi.mock('./components/RunningOverviewPanel', () => ({
   RunningOverviewPanel: (p: { isVisible: boolean }) => <div data-testid="panel-running" data-visible={String(p.isVisible)} />,

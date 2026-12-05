@@ -194,6 +194,7 @@ private suspend fun DefaultWebSocketServerSession.serveApi(state: State, connect
         setupGrandMasterSubscriptions(scope)
         setupRecentValuesSubscriptions(scope)
         setupLocateSubscriptions(scope)
+        setupCheckSubscriptions(scope)
         setupStackFxAmountSubscriptions(scope)
         setupMoveInDarkSubscriptions(scope)
         setupSelectionSubscriptions(scope)
@@ -255,6 +256,7 @@ private suspend fun dispatch(scope: SocketScope, message: InMessage) {
         is WindowsInMessage -> handleWindows(scope, message)
         is BuskInMessage -> handleBusk(scope, message)
         is GrandMasterInMessage -> handleGrandMaster(scope, message)
+        is CheckInMessage -> handleCheck(scope, message)
         is RecentValuesInMessage -> handleRecentValues(scope, message)
         is StackFxAmountInMessage -> handleStackFxAmount(scope, message)
     }

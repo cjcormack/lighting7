@@ -14,10 +14,10 @@ import javax.sql.DataSource
 private val logger = LoggerFactory.getLogger("LegacyColourMigration")
 
 /** `PRAGMA user_version` once [LegacyColourMigration] has run, the step after [CYCLE_UNIT_USER_VERSION]. */
-internal const val LEGACY_COLOUR_USER_VERSION = 20
+internal const val LEGACY_COLOUR_USER_VERSION = 21
 
 /**
- * Database step 20 (beats-everywhere plan D11, D12, P2): every Look, cue and palette Colour Fade and Colour
+ * Database step 21 (beats-everywhere plan D11, D12, P2): every Look, cue and palette Colour Fade and Colour
  * Wave that Colour Cycle plays within one DMX step becomes that Colour Cycle, counting per step, by
  * [LegacyColourConversion]; each other one stays on its legacy FX, logged with why. A published venue
  * version's rows move with the rest, as step 19's did.

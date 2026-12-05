@@ -24,6 +24,7 @@ import { PhoneHomeButton } from './phone/PhoneHomeButton'
 import { ImmersiveToggle } from './ImmersiveToggle'
 import { SaveStatusIndicator } from './SaveStatusIndicator'
 import { ArmedChip } from './effects/ArmedChip'
+import { CheckChip } from './check/CheckChip'
 import { GrandMasterImmersiveChip } from './GrandMasterOverviewPanel'
 import { VenueHeldChip } from './venue/VenueHeldChip'
 import { RigSafetyImmersiveChip } from './rigSafety/RigSafetyBanner'
@@ -196,6 +197,7 @@ export function ShowHeader({
         {/* ARMED, while immersive: the app header that carries it is not drawn, and the arm is the
             one state no screen may hide (stage-view plan session 9, D16). */}
         {immersive && <ArmedChip className="h-6" />}
+        {immersive && <CheckChip className="h-6" />}
         {/* The grand master below full, while immersive, for the arm's reason: the app header's
             badge that says so is not drawn, and a dimmed rig looks like a dim show. */}
         {immersive && <GrandMasterImmersiveChip />}

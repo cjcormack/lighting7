@@ -49,8 +49,8 @@ val ALL_TABLES: List<Table> = listOf(
     // Machine-local: this desk's OSC listener and its allowlist (OSC plan D5).
     DaoOscSettingsTable, DaoOscSendersTable,
     DaoTelemetrySettingsTable,
-    // Machine-local one-shot tube state (stage-view plan session 9); keyed by patch uuid, no FK.
-    DaoEffectTubeStates,
+    // Machine-local: which one-shot tubes hold a cartridge (pyro plan D1); keyed by patch uuid, no FK.
+    DaoEffectCartridges,
     // Machine-local: this desk's index of venue snapshots (venue plan session 2), after the projects.
     DaoVenueVersions,
     // A show's hides of venue records (venue plan session 3); keyed by record uuid, no FK into the rig.

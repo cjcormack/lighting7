@@ -7,14 +7,18 @@ import { keepAwakeLine, useKeepAwakeState } from '@/hooks/useKeepAwake'
 import { outputLineOf, programmerLineOf, stacksFaceOf } from '@/lib/phoneHome'
 import { RIG_DOT_LABEL, rigDotOf, type RigDot } from '@/lib/projectSwitch'
 import { useShowViewPath } from '@/lib/showPosition'
+import { checkFixtureName } from '@/lib/check'
+import { phoneCheckPath } from '@/lib/phoneViews'
 import { cn } from '@/lib/utils'
 import { OFF_RIG_LABEL, navItems, type NavItem } from '@/navigation'
 import { useArtNetReachability } from '@/store/artNet'
 import { useAuthStatusQuery } from '@/store/auth'
+import { useCheck } from '@/store/check'
 import { useProjectCueStackListQuery } from '@/store/cueStacks'
 import { useGrandMasterLevel } from '@/store/grandMaster'
 import { useProgrammerSummaryQuery } from '@/store/programmer'
 import { useRigSafety } from '@/store/rigSafety'
+import { useVisiblePatchListQuery } from '@/store/patches'
 import { useIsDeskConnected } from '@/store/status'
 import { useVenueHold } from '@/store/venueHold'
 
@@ -89,7 +93,7 @@ const TILE_NAV_IDS = ['program', 'fx'] as const
 
 /**
  * One tile per view a phone opens, two across, and none for a view the project has not got (a
- * venue has no Show or Busk). Off the rig
+ * venue has no Show or Busk). Check comes first, outlined while a check is up. Off the rig
  * the live views' tiles are muted, as the sidebar's rows are, and open the same *not on the rig*
  * page. *Full desk* is the project's home, where nothing is taken away.
  */
@@ -106,6 +110,7 @@ export function PhoneTiles({ project }: { project: ProjectSummary }) {
   )
   return (
     <div className="grid grid-cols-2 gap-2" data-phone-tiles="">
+      <CheckTile project={project} />
       {live.map((item) => (
         <Tile
           key={item.id}
@@ -121,6 +126,26 @@ export function PhoneTiles({ project }: { project: ProjectSummary }) {
   )
 }
 
+/** Check's tile: the fixture up and where it is in the list, while a check is up. */
+function CheckTile({ project }: { project: ProjectSummary }) {
+  const onRig = project.isCurrent
+  const check = useCheck()
+  const { data: patches } = useVisiblePatchListQuery(project.id, { skip: !onRig || !check.active })
+  const running = onRig && check.active
+  const name = checkFixtureName(check, patches)
+  const position = check.current != null ? check.list.indexOf(check.current) + 1 : 0
+  const face = !onRig
+    ? OFF_RIG_LABEL
+    : !running
+      ? 'One light at a time'
+      : name != null
+        ? `${position} of ${check.list.length} · ${name} up`
+        : 'Running'
+  return (
+    <Tile id="check" to={phoneCheckPath(project.id)} label="Check" face={face} offRig={!onRig} outlined={running} />
+  )
+}
+
 function Tile({
   id,
   to,
@@ -128,6 +153,7 @@ function Tile({
   face,
   offRig = false,
   more = false,
+  outlined = false,
 }: {
   id: string
   to: string
@@ -135,15 +161,18 @@ function Tile({
   face?: string
   offRig?: boolean
   more?: boolean
+  outlined?: boolean
 }) {
   return (
     <Link
       to={to}
       data-phone-tile={id}
       data-off-rig={offRig ? '' : undefined}
+      data-outlined={outlined ? '' : undefined}
       className={cn(
         'flex min-h-20 flex-col gap-1 rounded-lg border bg-card p-3 transition-colors active:bg-accent',
         offRig && 'text-muted-foreground',
+        outlined && 'border-primary ring-1 ring-primary',
       )}
     >
       <span className="flex items-center gap-1 font-semibold">

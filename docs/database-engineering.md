@@ -181,7 +181,13 @@ with no such FX is only marked; one with some is backed up first to `<db>.pre-cy
 `CycleUnitMigrationTest` runs it over `src/test/resources/db/pre-cycle-unit.sql`, a database at 18; never regenerate
 it.
 
-**Step 20 follows it**: `state/LegacyColourMigration.kt` (beats-everywhere plan D11, D12) moves every Look, cue and
+**Step 20 follows it**: `state/CartridgesMigration.kt` (pyro plan D1) drops `effect_tube_state`, the spent
+confetti tubes, since a tube now holds a cartridge or not (`effect_cartridges`, machine-local): every tube is empty
+after the upgrade until the operator switches its cartridge on. A database whose table holds no row is only marked;
+one with some is backed up first to `<db>.pre-cartridges-<utc>.db`. `CartridgesMigrationTest` runs it over
+`src/test/resources/db/pre-cartridges.sql`, a database at 19; never regenerate it.
+
+**Step 21 follows it**: `state/LegacyColourMigration.kt` (beats-everywhere plan D11, D12) moves every Look, cue and
 palette Colour Fade and Colour Wave that Colour Cycle plays within one DMX step onto that Colour Cycle, counting per
 step, through `state/LegacyColourConversion.kt`, which the importer shares; the rule is `LegacyNames.legacyColourMove`
 (`docs/fx-engineering.md` §"Path, Colour Cycle and the renamed parameters"). A row it cannot move stays on its legacy
