@@ -58,6 +58,7 @@ without a suffix if that is not a checkout.
 | Logs | every log line at `INFO` and above | — |
 | Breadcrumbs | log lines at `INFO` and above, and the SDK's own errors (a failing transport) | — |
 | Sessions | one per desk run: started at init, ended at `ApplicationStopping` — release health counts desk runs | — |
+| Stall reports | `ArtNetStallWatchdog`, while an Art-Net transmit thread is stalled, at most one a minute (§"The Art-Net stall watchdog") | warning |
 
 `DEBUG` never leaves the machine, so the `uk.me.cormack.lighting7.midi` debug logger stays local.
 Logging from `io.sentry.*` and from the `telemetry` package is never sent (`LocalOnlyFilter`), and
@@ -354,6 +355,51 @@ Counts and events cost nothing in a window without them.
   surfaces, not a socket.
 
 The browser's three metrics are §"The browser"'s.
+
+## The Art-Net stall watchdog
+
+`perf/ArtNetStallWatchdog` reports an Art-Net transmit thread that is stalled while it is still
+stalled, with what is holding it. The frame-part histograms say which part of a frame ran long, 30 s
+later; the watchdog says what the thread was waiting on. `SentryRuntime` starts it after
+`Sentry.init` and stops it before `Sentry.close`, as it does the metrics, so with telemetry off its
+thread is not running.
+
+Each transmit loop registers a `DeskMetrics.TransmitBeat` as it starts and drops it as it ends, so a
+controller rebuilt on the same universe has its own. The loop writes two volatile fields a frame:
+the frame's start, and the deadline of the next frame as it finishes. Every 10 ms the watchdog's
+`artnet-watchdog` thread compares each beat's owed deadline with the clock. A loop more than 150 ms
+past it is stalled, which holds at any refresh interval. Its kind goes by where the overdue time went:
+
+- **`in_frame`**: the frame has started and has run longer than it started late, so composing,
+  sending or notifying held it.
+- **`late_wake_up`**: the loop is asleep past its deadline, or woke later than its frame has since
+  run. Its thread was not run in time, which points at the machine (a starved CPU, Windows
+  scheduling).
+
+A stall is reported once. At most one report goes out a minute, holding every universe stalled at
+that moment; a stall that starts inside the minute is sent when the minute is up if it is still
+going, and not at all if it has ended. If a frame starts or finishes while its stack is being
+taken, that universe is left out of the report and looked at again on the next check, since the
+stack is no longer the stall's.
+
+A report goes to Sentry as one event per kind, at level `warning`, fingerprinted `artnet-stall` and
+the kind, so the two kinds are two issues. Each event carries:
+
+- the tags `stall.kind` and `stall.universes` (how many of that kind);
+- each stalled thread, and the holder of the lock it waits on, as threads with their stacks
+  (`ThreadMXBean`, with locked monitors and synchronizers);
+- the context `artnet_stall`: machine and desk-process CPU load, and per universe how far past its
+  deadline the frame was, how long it had been in the frame, the thread's state, the lock it waits
+  on, what it holds and who holds the lock.
+
+CPU load comes from `com.sun.management.OperatingSystemMXBean` (`jdk.management`, which `jlinkModules`
+ships). Both readings cover the time since the previous read, so the watchdog reads them once a second
+and the report's read covers under a second; it is null where the platform can't say.
+
+The watchdog only reads the beats: nothing it does takes a lock a transmit thread takes, and a failed
+check logs at `WARN` under a `telemetry` logger name, so it stays local. Taking a stack brings the
+JVM to a brief safepoint, which pauses every thread, the transmit threads included. That happens
+only in a stall, at most once a minute.
 
 ## The browser
 

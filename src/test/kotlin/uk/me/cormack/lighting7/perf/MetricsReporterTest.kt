@@ -177,12 +177,15 @@ class MetricsReporterTest {
         val frames = metrics.artNet(Universe(0, 1))
         val tick = metrics.fxTick(DeskMetrics.FxLoop.BEAT)
         val parts = metrics.artNetFrame
+        val beat = metrics.startTransmitBeat(Universe(0, 1), Thread.currentThread(), 0L)
         fun hooks(n: Int) = repeat(n) { i ->
             frames.lateness.record(i * 1_000L)
             frames.overrun()
             parts.compose.record(i * 3_000L)
             parts.send.record(i * 4_000L)
             parts.notify.record(i * 5_000L)
+            beat.frameStarted(i * 6_000L)
+            beat.frameFinished(i * 7_000L)
             tick.record(i * 2_000L)
         }
         hooks(200_000)

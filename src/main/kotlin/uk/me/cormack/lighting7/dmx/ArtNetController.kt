@@ -36,7 +36,7 @@ class ArtNetController(
      * gets through it. Null — tests, and anything built outside a show — is never held.
      */
     private val hold: OutputHold? = null,
-    metrics: DeskMetrics = DeskMetrics.global,
+    private val metrics: DeskMetrics = DeskMetrics.global,
 ): DmxController {
     companion object {
         /** Default Art-Net frame interval: 40 Hz. */
@@ -337,16 +337,27 @@ class ArtNetController(
      * is what the node's own continuous DMX512 output expects to be fed.
      */
     private suspend fun runTransmissionLoop() {
+        val beat = metrics.startTransmitBeat(universe, Thread.currentThread(), System.nanoTime())
+        try {
+            transmitFrames(beat)
+        } finally {
+            metrics.endTransmitBeat(beat)
+        }
+    }
+
+    private suspend fun transmitFrames(beat: DeskMetrics.TransmitBeat) {
         var consecutiveErrors = 0
 
         // Absolute deadlines rather than `delay(interval)` after each send: the per-frame
         // work and scheduler jitter would otherwise accumulate into drift. This is the
         // fixed-period semantic the old `ticker(25)` gave us, reimplemented because the
         // period is now mutable and a ticker cannot be retuned in place.
-        var nextFrameNanos = System.nanoTime()
+        var nextFrameNanos = beat.dueNanos
 
         while (currentCoroutineContext().isActive) {
-            frameMetrics.lateness.record(System.nanoTime() - nextFrameNanos)
+            val frameStarted = System.nanoTime()
+            frameMetrics.lateness.record(frameStarted - nextFrameNanos)
+            beat.frameStarted(frameStarted)
             try {
                 // The first pass is the bootstrap frame, on the dedicated ArtNet thread so
                 // it has the same affinity as every subsequent transmit. `sendCurrentValues()`
@@ -382,6 +393,7 @@ class ArtNetController(
                 nextFrameNanos = now + periodNanos
                 frameMetrics.overrun()
             }
+            beat.frameFinished(nextFrameNanos)
             val sleepNanos = nextFrameNanos - System.nanoTime()
             if (sleepNanos > 0) delay(sleepNanos.nanoseconds)
         }
