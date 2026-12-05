@@ -4,6 +4,7 @@ import org.slf4j.LoggerFactory
 import uk.me.cormack.lighting7.models.Timing
 import uk.me.cormack.lighting7.fx.group.SpreadOrder
 import uk.me.cormack.lighting7.models.LayerSource
+import java.util.Objects
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -119,15 +120,56 @@ enum class ElementMode {
 /**
  * Configuration for effect timing relative to the master clock.
  *
- * @param cycle Length of one effect cycle in beats (see [CycleLength]), or of one step under [CycleUnit.STEP]
+ * A timing that names no cycle (`FxTiming()`) takes the desk's rule for a new FX once [FxInstance]
+ * resolves it ([resolvedFor]); until then [cycle] has nothing to answer. A plain class rather than a data
+ * class, so `copy(cycle = …)` and a `Double` [cycle] keep the shape stored scripts compile against.
+ *
+ * @param cycle Length of one effect cycle in beats (see [CycleLength]), or of one step under
+ *   [CycleUnit.STEP]; null for the desk's rule
  * @param startOnBeat If true, quantize effect start to the next beat
- * @param cycleUnit What [cycle] counts (beat-timing plan D8); null, a row written before the unit, is the whole cycle
+ * @param cycleUnit What the cycle counts (beat-timing plan D8); null, a row written before the unit, is the whole cycle
  */
-data class FxTiming(
-    val cycle: Double = CycleLength.ONE_BEAT,
+class FxTiming(
+    cycle: Double? = null,
     val startOnBeat: Boolean = true,
     val cycleUnit: CycleUnit? = null,
-)
+) {
+    /** The cycle as named, null where the desk's rule is to give it one. */
+    val namedCycle: Double? = cycle
+
+    /** The cycle, once named or [resolvedFor] an effect. */
+    val cycle: Double
+        get() = checkNotNull(namedCycle) { "an FxTiming that names no cycle runs only once resolved for its effect" }
+
+    /** This timing with its cycle and unit settled for [effect] by [CycleUnit.forNewFx]; itself where it names a cycle. */
+    fun resolvedFor(effect: Fx): FxTiming {
+        if (namedCycle != null) return this
+        val (cycle, unit) = CycleUnit.forNewFx(
+            null, cycleUnit, effect.stepCount != null, effect.defaultTiming == Timing.HEAD, effect.defaultCycle,
+        )
+        return FxTiming(cycle, startOnBeat, unit)
+    }
+
+    /** This timing, or the write doors' refusal ([FxSpecCoercion.Strict.cycleProblem]) where [effect] cannot count its unit. */
+    fun checkedFor(effect: Fx): FxTiming = apply {
+        FxSpecCoercion.Strict.cycleUnit(cycleUnit, effect.defaultTiming, effect.name, effect.stepCount != null)
+    }
+
+    fun copy(cycle: Double? = namedCycle, startOnBeat: Boolean = this.startOnBeat, cycleUnit: CycleUnit? = this.cycleUnit) =
+        FxTiming(cycle, startOnBeat, cycleUnit)
+
+    operator fun component1(): Double = cycle
+    operator fun component2(): Boolean = startOnBeat
+    operator fun component3(): CycleUnit? = cycleUnit
+
+    override fun equals(other: Any?): Boolean =
+        other is FxTiming && namedCycle == other.namedCycle && startOnBeat == other.startOnBeat &&
+            cycleUnit == other.cycleUnit
+
+    override fun hashCode(): Int = Objects.hash(namedCycle, startOnBeat, cycleUnit)
+
+    override fun toString(): String = "FxTiming(cycle=$namedCycle, startOnBeat=$startOnBeat, cycleUnit=$cycleUnit)"
+}
 
 /**
  * Which way each head runs its own cycle (effects plan D5, §3.3 step 6): applied to the member's
@@ -571,7 +613,7 @@ data class FxDynamics(
 class FxInstance internal constructor(
     val effect: Fx,
     target: FxTarget,
-    val timing: FxTiming,
+    timing: FxTiming,
     val blendMode: BlendMode,
     /**
      * The cell [dynamics] lives in. `FxEngine.updateFx`'s swap branch hands the
@@ -596,12 +638,15 @@ class FxInstance internal constructor(
         AtomicReference(FxDynamics(timing = effect.defaultTiming, direction = effect.defaultDirection)),
     )
 
+    /** The FX's timing, its cycle settled ([FxTiming.resolvedFor]) where the caller named none. */
+    val timing: FxTiming = timing.resolvedFor(effect)
+
     /**
      * The cycle this FX runs, in beats or seconds: [FxTiming.cycle], times the FX's own steps under
      * [CycleUnit.STEP] ([CycleUnit.resolve]). Both are fixed for an instance — a new cycle, unit or
      * parameter list is a swap — so it is resolved once.
      */
-    val runCycle: Double = CycleUnit.resolve(timing.cycle, timing.cycleUnit, effect.stepCount)
+    val runCycle: Double = CycleUnit.resolve(this.timing.cycle, this.timing.cycleUnit, effect.stepCount)
 
     /** Whether [FxTiming.cycle] is one step of [runCycle] ([CycleUnit.perStep]). */
     val runsPerStep: Boolean get() = CycleUnit.perStep(timing.cycleUnit, effect.stepCount)

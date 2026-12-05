@@ -101,7 +101,7 @@ class FxExpansionCacheTest {
     ) = FxInstance(
         effect = WindowedColour(ExtendedColour(PAINT)),
         target = ColourTarget.forGroup("bars"),
-        timing = FxTiming(cycle = CycleLength.ONE_BAR),
+        timing = FxTiming(cycle = CycleLength.FOUR_BEATS),
         blendMode = BlendMode.OVERRIDE,
     ).apply {
         this.elementMode = elementMode
@@ -282,7 +282,7 @@ class FxExpansionCacheTest {
         val effect = FxInstance(
             effect = WindowedColour(ExtendedColour(PAINT)),
             target = ColourTarget.forGroup("no-such-group"),
-            timing = FxTiming(cycle = CycleLength.ONE_BAR),
+            timing = FxTiming(cycle = CycleLength.FOUR_BEATS),
         )
         rig.engine.addFx(effect)
 

@@ -63,7 +63,7 @@ data class FxRegistration(
     /** Direction a new instance runs in when its author names none */
     val defaultDirection: FxDirection = FxDirection.FORWARD,
     /** Cycle, in beats, a new instance runs at when its author names none */
-    val defaultCycle: Double = CycleLength.ONE_BAR,
+    val defaultCycle: Double = CycleLength.FOUR_BEATS,
     /** Timing source for this effect (BEAT or WALL_CLOCK) */
     val timingSource: TimingSource = TimingSource.BEAT,
     /** The picker's familiar names for this FX on one attribute (fx-settings plan D4). */
@@ -113,7 +113,7 @@ data class FxTypeInfo(
     /** What a new instance's `direction` is when its author names none. */
     val defaultDirection: String = FxDirection.FORWARD.name,
     /** What a new instance's `cycle` is when its author names none. */
-    val defaultCycle: Double = CycleLength.ONE_BAR,
+    val defaultCycle: Double = CycleLength.FOUR_BEATS,
     val presets: List<FxPreset> = emptyList(),
     val attributeDefaults: Map<String, Map<String, String>> = emptyMap(),
     /** Kept for stored FX only, never offered ([FxRegistration.legacy]); absent is false. */

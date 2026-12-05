@@ -409,7 +409,7 @@ class BuiltInFxBehaviourTest {
         }
         val forward = registry.getRegistration("Wave")!!
         assertEquals(FxDirection.FORWARD, forward.defaultDirection)
-        assertEquals(CycleLength.ONE_BAR, forward.defaultCycle)
+        assertEquals(CycleLength.FOUR_BEATS, forward.defaultCycle)
     }
 
     @Test

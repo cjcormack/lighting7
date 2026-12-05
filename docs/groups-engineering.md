@@ -296,7 +296,7 @@ group.fx(fxEngine) {
     )
     colour<HexFixture>(
         RainbowCycle(),
-        cycle = CycleLength.ONE_BAR,
+        cycle = CycleLength.FOUR_BEATS,
         order = SpreadOrder.UNIFIED
     )
 }
@@ -379,7 +379,7 @@ For example, `QuadMoverBarFixture` has `WithDimmer` (master dimmer) but not `Wit
 fxEngine.addFx(FxInstance(
     effect = RainbowCycle(),
     target = ColourTarget("quad-mover-1"),
-    timing = FxTiming(CycleLength.ONE_BAR),
+    timing = FxTiming(CycleLength.FOUR_BEATS),
 ).apply {
     order = SpreadOrder.NORMAL
 })
@@ -418,7 +418,7 @@ val group = fixtures.group<QuadMoverBarFixture>("all-movers")
 fxEngine.addFx(FxInstance(
     effect = RainbowCycle(),
     target = ColourTarget.forGroup("all-movers"),
-    timing = FxTiming(CycleLength.ONE_BAR),
+    timing = FxTiming(CycleLength.FOUR_BEATS),
 ).apply {
     order = SpreadOrder.NORMAL
     elementMode = ElementMode.PER_FIXTURE
@@ -428,7 +428,7 @@ fxEngine.addFx(FxInstance(
 fxEngine.addFx(FxInstance(
     effect = RainbowCycle(),
     target = ColourTarget.forGroup("all-movers"),
-    timing = FxTiming(CycleLength.ONE_BAR),
+    timing = FxTiming(CycleLength.FOUR_BEATS),
 ).apply {
     order = SpreadOrder.NORMAL
     elementMode = ElementMode.FLAT

@@ -1147,7 +1147,10 @@ function SpeedSlider({
   const noteKeys = (e: { altKey: boolean }) => {
     free.current = e.altKey
   }
-  const nudge = (quarters: number) => onSpeed(stepSpeed(speed, quarters), true)
+  const nudge = (quarters: number) => {
+    const next = stepSpeed(speed, quarters)
+    if (next !== speed) onSpeed(next, true)
+  }
   const at = (length: number) => `${trackPosition(speedOf(length, wallClock)).position * 100}%`
   return (
     <>

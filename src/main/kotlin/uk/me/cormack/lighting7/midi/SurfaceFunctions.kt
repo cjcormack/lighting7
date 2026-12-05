@@ -890,8 +890,8 @@ private fun FeedbackPass.coversSelection(palette: UUID, applied: List<AppliedSou
 
 /**
  * How far an FX speed fader's readback may land from where it was moved and still be its own write:
- * 0.15 of an octave, past a stick's reach from a step and whole-tick rounding at ×4, on a travel of four
- * octaves over 127 steps.
+ * 0.15 of an octave, past a stick's reach from a step and whole-tick rounding at the fast end (¼ beat a
+ * step, six ticks), on a travel of four octaves over 127 steps.
  */
 private const val FADER_ECHO_STEPS = 5
 

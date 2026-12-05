@@ -103,7 +103,7 @@ class FxOwnTempoTimingTest : RouteIntegrationTest() {
                 .body<AddFxResponse>().fxId,
         )
         assertEquals(90.0, noCycle.ownBpm, "onto Own tempo at the tempo of the master it would have followed")
-        assertEquals(CycleLength.ONE_BAR, noCycle.timing.cycle)
+        assertEquals(CycleLength.FOUR_BEATS, noCycle.timing.cycle)
     }
 
     @Test
@@ -140,7 +140,7 @@ class FxOwnTempoTimingTest : RouteIntegrationTest() {
         LocateTestSupport.seedHex(state, projectId, "hex-1", 1)
         val id = jsonClient().add(AddFxRequest(fxType = "Wave", fixtureKey = "hex-1", attribute = "dimmer"))
             .body<AddFxResponse>().fxId
-        assertEquals(CycleLength.ONE_BAR, effect(id).timing.cycle)
+        assertEquals(CycleLength.FOUR_BEATS, effect(id).timing.cycle)
     }
 
     @Test
@@ -156,7 +156,7 @@ class FxOwnTempoTimingTest : RouteIntegrationTest() {
         assertEquals(id, onOwn.id)
         assertEquals(100.0, onOwn.ownBpm)
         assertEquals(TimingSource.WALL_CLOCK, effect(id).timingSource)
-        assertEquals(CycleLength.ONE_BAR, effect(id).timing.cycle, "the cycle is kept")
+        assertEquals(CycleLength.FOUR_BEATS, effect(id).timing.cycle, "the cycle is kept")
 
         // Leaving Own tempo onto a master with none named is master 1 — null, as everywhere.
         val back = client.update(id, UpdateFxRequest(seconds = false)).body<FxDto>()
@@ -243,7 +243,7 @@ class FxOwnTempoTimingTest : RouteIntegrationTest() {
         assertEquals(HttpStatusCode.OK, response.status, response.toString())
         val id = response.body<AddGroupFxResponse>().fxId
         assertEquals(TimingSource.WALL_CLOCK, effect(id).timingSource, "the group route takes the type's loop since S15")
-        assertEquals(CycleLength.ONE_BAR, effect(id).timing.cycle)
+        assertEquals(CycleLength.FOUR_BEATS, effect(id).timing.cycle)
     }
 
     @Test

@@ -109,7 +109,7 @@ class LocalFxRoutesTest : RouteIntegrationTest() {
         assertEquals(hexes, engine.fixtureKeysCoveredBy(instance))
         assertTrue(instance.isLocalFx, "the programmer's own")
         assertEquals(FxEngine.localFxPriority(0), instance.priority, "the first Local FX on its heads")
-        assertEquals(CycleLength.ONE_BAR, instance.timing.cycle, "one bar when no division is sent (D16)")
+        assertEquals(CycleLength.FOUR_BEATS, instance.timing.cycle, "one bar when no division is sent (D16)")
     }
 
     @Test
@@ -229,7 +229,7 @@ class LocalFxRoutesTest : RouteIntegrationTest() {
         assertEquals(listOf("hex-0", "hex-1"), split.edited.map { it.targetKey })
         assertEquals(listOf("hex-2", "hex-3"), split.rest.map { it.targetKey })
         assertTrue(split.edited.all { it.cycle == 2.0 })
-        assertTrue(split.rest.all { it.cycle == CycleLength.ONE_BAR }, "the rest run on as they were")
+        assertTrue(split.rest.all { it.cycle == CycleLength.FOUR_BEATS }, "the rest run on as they were")
         for (dto in split.edited + split.rest) {
             val copy = live(dto.id)
             assertEquals(offsets.getValue(dto.targetKey), assertNotNull(copy.splitMember).offset, "${dto.targetKey} starts where it was")

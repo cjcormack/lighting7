@@ -74,7 +74,7 @@ class McpFxTimingTest : RouteIntegrationTest() {
         // No master is tagged intensity, so an intensity effect stays on master 1 — null, as everywhere.
         val pulse = call("create_look", """{"name":"Pulse","fx":[${effect("Wave", "intensity")}]}""")
         assertTrue(pulse.success, pulse.result)
-        assertEquals(StoredFx(CycleLength.ONE_BAR, null, null), storedFx("Pulse"))
+        assertEquals(StoredFx(CycleLength.FOUR_BEATS, null, null), storedFx("Pulse"))
     }
 
     @Test
@@ -104,7 +104,7 @@ class McpFxTimingTest : RouteIntegrationTest() {
 
         val zoom = call("create_look", """{"name":"Zoom","fx":[${effect("Wave", "intensity", ""","attribute":"zoom"""")}]}""")
         assertTrue(zoom.success, zoom.result)
-        assertEquals(StoredFx(CycleLength.ONE_BAR, beamMaster, null), storedFx("Zoom"))
+        assertEquals(StoredFx(CycleLength.FOUR_BEATS, beamMaster, null), storedFx("Zoom"))
     }
 
     @Test

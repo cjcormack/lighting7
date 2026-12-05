@@ -88,7 +88,7 @@ class OwnTempoEquivalenceTest {
     fun `an Own tempo other than 120 runs its cycle of beats in the seconds it says`() {
         // 96 BPM: one bar is 2.5 s.
         val (_, engine) = rig()
-        val own = wave(CycleLength.ONE_BAR, Case(2.5, 0.0, FxDirection.FORWARD, null)) { applyTimingChoice(TimingSource.BEAT, 96.0) }
+        val own = wave(CycleLength.FOUR_BEATS, Case(2.5, 0.0, FxDirection.FORWARD, null)) { applyTimingChoice(TimingSource.BEAT, 96.0) }
         engine.addFx(own)
         for (p in 0..(6000 / PASS_MS)) {
             engine.processWallClockTick(T0 + p * PASS_MS)

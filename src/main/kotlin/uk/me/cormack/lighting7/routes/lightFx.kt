@@ -682,29 +682,21 @@ internal fun requestedSpreadShape(
 }
 
 /**
- * The cycle and what it counts (beat-timing plan D8, D10) for a request that starts an FX that [steps]
- * or not: [cycleUnit] parsed strictly, else `STEP` on a step FX that names no [cycle] and the whole
- * cycle on one that does. A `STEP` FX with no cycle runs [CycleUnit.NEW_STEP_CYCLE] a step, any other
- * [defaultCycle]. `STEP` on an FX with no steps, or beside [timing] `HEAD`, throws for the add routes'
- * 400; an FX with no steps holds no unit.
+ * The cycle and what it counts for a request that starts an FX that [steps] or not ([CycleUnit.forNewFx]):
+ * [cycleUnit] parsed strictly, and `STEP` on an FX with no steps, or beside [timing] `HEAD`, thrown for
+ * the add routes' 400.
  */
 internal fun requestedCycle(
     cycle: Double?,
     cycleUnit: String?,
     steps: Boolean,
-    defaultCycle: Double,
+    defaultCycle: Double?,
     timing: Timing?,
     fxType: String,
 ): Pair<Double, CycleUnit?> {
     val named = cycleUnit?.let { FxSpecCoercion.Strict.cycleUnit(it) }
     FxSpecCoercion.Strict.cycleUnit(named, timing, fxType, steps)
-    val unit = when {
-        !steps -> null
-        named != null -> named
-        cycle == null && timing != Timing.HEAD -> CycleUnit.STEP
-        else -> CycleUnit.CYCLE
-    }
-    return (cycle ?: if (unit == CycleUnit.STEP) CycleUnit.NEW_STEP_CYCLE else defaultCycle) to unit
+    return CycleUnit.forNewFx(cycle, named, steps, timing == Timing.HEAD, defaultCycle)
 }
 
 /**
@@ -851,7 +843,7 @@ internal fun buildFxInstance(
     )
     val (cycle, cycleUnit) = requestedCycle(
         clock.cycle, request.cycleUnit, effect.stepCount != null,
-        registration?.defaultCycle ?: CycleLength.ONE_BAR, request.timing ?: effect.defaultTiming, request.fxType,
+        registration?.defaultCycle, request.timing ?: effect.defaultTiming, request.fxType,
     )
     val timing = FxTiming(cycle = cycle, startOnBeat = request.startOnBeat, cycleUnit = cycleUnit)
     val blendMode = FxSpecCoercion.Strict.blendMode(request.blendMode)

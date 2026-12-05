@@ -166,8 +166,8 @@ title*. Never merge a later session's PR before an earlier one.
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
 | 1 | Beats on the slider | merged | `claude/exciting-heisenberg-lb0mfy` | [#528](https://github.com/cjcormack/lighting7/pull/528) | `1256ffb9` |
-| 2 | Count by head | in review | `claude/vigilant-johnson-gx6arw` | | |
-| 3 | Surfaces and scripts | planned | | | |
+| 2 | Count by head | merged | `claude/vigilant-johnson-gx6arw` | [#530](https://github.com/cjcormack/lighting7/pull/530) | `49e815f3` |
+| 3 | Surfaces and scripts | in review | `claude/brave-davinci-jsgcle` | | |
 | 4 | Legacy colour FX move | planned | | | |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
@@ -255,7 +255,15 @@ the next; whoever merges the last fills its own.
   feedback read the lead's own count. `F/lib/fxSpeed.ts`'s surface functions (`surfacePosition`,
   `speedAtSurfacePosition`, `faderSpeed`, `surfaceSpeedWords`) and the shared fixture move with them,
   and the words say beats (seconds on a wall-clock FX). `speedLabel` goes if nothing else reads it;
-  session 1 removed `parseSpeed`, which only the editor read.
+  session 1 removed `parseSpeed`, which only the editor read. *As shipped:* `SpeedCount` (`CYCLE`,
+  `STEP`, `HEAD`, the editor's three) measures each FX's Speed against its own middle length, four beats
+  a cycle or one beat a step or head, so the × arithmetic, the ring and the fader's stick stay as they
+  were and only the reference moves; a step's or a head's surface range is ⅛ to 32 beats. Nothing keeps
+  a stored cycle inside that range, so a detent on one already past an end leaves it where it is rather
+  than snap it the other way (`FxSpeed.stepCycle`, `stepSpeed`, both sides). Nothing in
+  the client reads the surface functions but their tests (no view shows the feedback words); they take
+  the count and the clock and are pinned by the fixture's new `faderCycles`, `countPositions` and
+  `countDetents`. `speedLabel` went.
 - **Beat names (D9):** `CycleLength.FOUR_BEATS` and `EIGHT_BEATS`, with `ONE_BAR` and `TWO_BARS` kept
   as aliases of them; every use in `K/` and the tests moves to the new names, `FxStart.NEXT_BAR`'s
   ticks included (its stored name stays).
@@ -265,7 +273,15 @@ the next; whoever merges the last fills its own.
   `AiTools.kt`'s parse. A step FX with no cycle gets `STEP` at one beat. Read how a script's `effect()`
   reaches its registration's `defaultCycle` before choosing where the default resolves; an `FxInstance`
   always holds a resolved cycle. Tests that build `FxTiming()` directly (`LocalFxBandTest`,
-  `FxInstanceTest`) name the cycle they mean.
+  `FxInstanceTest`) name the cycle they mean. *As shipped:* `effect()` built an `Fx` that carried its
+  frontmatter's `defaultTiming` and `defaultDirection` but not its `defaultCycle`, which only the
+  registration held; it now carries `Fx.defaultCycle` too, so the default resolves where every apply
+  extension and builder already goes, `FxInstance`'s constructor (`FxTiming.resolvedFor`), rather than in
+  each extension. `FxTiming` became a plain class so stored scripts keep compiling: its constructor and
+  `copy` still take `cycle` (now nullable), `namedCycle` holds what was named, and `cycle` throws until
+  resolved rather than answer a wrong number. A script's `cycleUnit` meets the write doors' check
+  (`FxTiming.checkedFor` in each apply extension), so `STEP` on an FX without steps or beside *Count by:
+  Head* is refused. The shared function is `CycleUnit.forNewFx`.
 - **Script guides:** `ProjectScriptGuide.kt` teaches `FOUR_BEATS`, the default, and
   `FxTiming(1.0, cycleUnit = CycleUnit.STEP)`; check `CycleUnit` is among a script's default imports and
   add it if not. The KDoc examples move to the new names.

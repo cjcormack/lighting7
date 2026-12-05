@@ -142,6 +142,13 @@ interface Fx {
     val defaultDirection: FxDirection get() = FxDirection.FORWARD
 
     /**
+     * The cycle a new instance runs at when its author names none (beats-everywhere plan D10): the
+     * frontmatter's `defaultCycle`, as on its registration, else four beats. A step FX that names no
+     * cycle runs one beat a step instead ([CycleUnit.forNewFx]).
+     */
+    val defaultCycle: Double get() = CycleLength.FOUR_BEATS
+
+    /**
      * How many steps this FX runs through, from the parameter its registration's `stepsFrom` names —
      * Colour Cycle's colours, Palette Steps' palettes, Slot Steps' slots — or null for an FX that
      * declares none. A [SpreadUnit.STEP] spread counts in these (fx-settings plan D6).

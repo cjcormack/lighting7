@@ -303,8 +303,13 @@ FX reference timing via `CycleLength` constants:
 | `HALF_BEAT` | 0.5 | Half beat |
 | `ONE_BEAT` | 1.0 | One beat |
 | `TWO_BEATS` | 2.0 | Two beats |
-| `ONE_BAR` | 4.0 | Four beats — a new FX's default (venue-visit plan D16). The name is a script's; the desk says beats |
-| `TWO_BARS` | 8.0 | Eight beats |
+| `FOUR_BEATS` | 4.0 | Four beats — a new FX's default (venue-visit plan D16) |
+| `EIGHT_BEATS` | 8.0 | Eight beats |
+| `ONE_BAR`, `TWO_BARS` | 4.0, 8.0 | Aliases of the two above, kept so older scripts compile (beats-everywhere plan D9) |
+
+A script's FX that names no cycle takes a new FX's rule, as the add routes and MCP do (D10,
+`CycleUnit.forNewFx`): its `defaultCycle`, or one beat a step on a step FX
+(`docs/show-scripts-engineering.md` §"An FX's cycle in a script").
 
 What a person reads is the FX's **Speed** (fx-speed plan D1, D2), a view of the stored `cycle` that
 says **beats, never bars** (beat-timing plan D14): a master has no time signature. An FX with no
@@ -327,8 +332,8 @@ the FX runs at, live: *4 beats a cycle · 1.82 s at 132 BPM*. A wall-clock FX ha
 its seconds alone: *2 s a cycle at 120 BPM*. Chips read `4 beats/cycle · M1`, `8 beats/cycle · Own
 96`, and `4 s/cycle at 120 BPM` on a wall-clock FX: a chip does not know a rate master's tempo, and
 the stored cycle is seconds only at Natural's 120, so it names that tempo (the *One cycle* row says
-`at 120 BPM` beside its chips off Natural) and the readout gives the seconds that run. Only a
-surface's *FX speed* (§"Control-surface bindings") still says ×. The arithmetic, the snaps and the
+`at 120 BPM` beside its chips off Natural) and the readout gives the seconds that run. A surface's
+*FX speed* (§"Control-surface bindings") works in each FX's own count too. The arithmetic, the snaps and the
 words are `frontend/src/lib/fxSpeed.ts`, pinned to the desk's snap and whole ticks, and to
 `TapTempo`, by `src/test/resources/fx/fxSpeed.fixture.json` (`FxSpeedPhaseTest`, `fxSpeed.test.ts`).
 
@@ -394,8 +399,7 @@ count a whole-tick cycle. A `STEP` FX with no count (a row whose type lost its `
   cycle; one onto a step FX from an FX with none keeps it as `CYCLE`. A swap that also moves the clock
   (Own tempo to Natural, or back) converts that kept cycle as it does any kept cycle
   (`FxEdit.newTimingKeepsCycle`). A surface's *FX speed* reads and sets
-  the whole cycle that runs, writing a `STEP` FX's step as that cycle ÷ its steps and keeping the unit,
-  and a busk or AI press's cycle override is a whole cycle's beats
+  the cycle as stored, in its unit: a `STEP` FX's step (beats-everywhere plan D8), and a busk or AI press's cycle override is a whole cycle's beats
   (`LookFxSpec.withCycleOverride` moves a step FX to `CYCLE` under one).
 - **A step added or removed keeps the beat (D11).** When both instances are `STEP` with the same
   per-step cycle and only the count moved, `keepCycles` keeps the whole cycles run and the distance
@@ -2444,13 +2448,13 @@ val movers = group<MovingHead>("movers")
 
 wash.fx {
     dimmer(effect("Wave", "low" to "40"), CycleLength.TWO_BEATS)
-    colour(effect("ColourCycle"), CycleLength.ONE_BAR)
+    colour(effect("ColourCycle"), CycleLength.FOUR_BEATS)
 }
 
 movers.fx {
     dimmer(effect("Wave", "shape" to "PULSE"), CycleLength.ONE_BEAT, order = SpreadOrder.CENTRE_OUT)
     colour(
-        effect("RainbowCycle"), CycleLength.TWO_BARS,
+        effect("RainbowCycle"), CycleLength.EIGHT_BEATS,
         order = SpreadOrder.NORMAL,
         // Run this one off speed master 2 rather than the global tempo (sweep item B2).
         speedMasterUuid = speedMasterUuidAt(2),
@@ -2474,7 +2478,7 @@ Full-power scripts with explicit `fxEngine` parameter:
 fixture.applyDimmerFx(fxEngine, effect("Wave"), FxTiming(CycleLength.TWO_BEATS))
 fixture.fx(fxEngine) {
     dimmer(effect("Wave", "shape" to "PULSE"), CycleLength.ONE_BEAT)
-    colour(effect("ColourCycle", "colours" to "#ff0000,#00ff00,#0000ff"), CycleLength.ONE_BAR)
+    colour(effect("ColourCycle", "colours" to "#ff0000,#00ff00,#0000ff"), CycleLength.FOUR_BEATS)
 }
 fixture.clearFx(fxEngine)
 
@@ -3474,7 +3478,7 @@ dispatched by `midi/SurfaceDispatch.kt`). Each tempo function's subject is the s
 | `tap` | button | Taps on press, no-op on release |
 | `resync` | button | Resyncs the master on press (beat-timing D6), no-op on release; refused on a follower, naming its leader |
 | `tempoScale` | button | `{ factor }` — ×½ or ×2 on press (fx-speed plan D12): `SpeedMasterBank.scale`, the running tempo times the factor, a tempo write by D9 (on a held master it moves the hold). Refused as `OutOfRange` where it would leave 20–300, rather than clamped, and on a follower. No factor is kept: a tap afterwards sets the beat it hears. The rail cards and the master's detail sheet send the same write as `speedMasters.scale` (refusal `SPEED_MASTER_RANGE`), their buttons disabled at the range's ends and on a follower |
-| `fxSpeed` | fader / encoder | The Speed of every Local FX painting a selected head, each whole (D13) — see below |
+| `fxSpeed` | fader / encoder | The Speed of every Local FX painting a selected head, each whole and in its own count (D13; beats-everywhere plan D8) — see below |
 
 The tempo functions address the master by **uuid** (none → master 1), so they survive clone and
 cross-install import, as every binding's records do since sync v53.
@@ -3492,25 +3496,33 @@ and a tap has no "on" state to hold.
 **FX speed** (`midi/SelectionFxSpeed.kt`, the arithmetic `fx/FxSpeed.kt`) moves every Local FX
 (`FxInstance.isLocalFx`) that paints a head of the desk selection, through `applyFxUpdate` with only a
 `cycle` and no `targets`, so nothing splits: an FX partly inside the selection changes on every head it
-paints, and the engine keeps its elapsed cycles (§"Phase Calculation"). A Speed is of the whole
-cycle that runs (`FxInstance.runCycle`), so a chase counting by step reads and moves with every other FX
-and keeps its unit, its step written as the new cycle ÷ its steps (§"Speed per step"). An FX that runs at its own
+paints, and the engine keeps its elapsed cycles (§"Phase Calculation"). Each FX moves in its own count
+(beats-everywhere plan D8, `SpeedCount`): a chase counting by step by its step, an FX under *Count by:
+Head* by its head, any other by its whole cycle. In each the stored `cycle` is that length, so the
+surface writes the stored cycle back with its unit and leaves `timing` alone. Underneath it still moves
+a Speed (D3), measured against the count's middle length (`FxSpeed.referenceLength`): four beats a whole
+cycle (two seconds on the wall clock), one beat (one second) a step or a head. An FX that runs at its own
 pace has no Speed and is left alone, as is every FX a layer, a cue or a Look owns. An **encoder**
-moves each a quarter of an octave a detent, each on its own (`stepSpeed`, the editor's arrow key,
-stopping at a power of two it would pass), read as the change from where its ring shows the **lead
+moves each one's stored cycle a quarter of an octave a detent, each on its own (`stepSpeed`, the
+editor's arrow key, stopping at a power of two it would pass, so a chase's step lands on its chips), a
+step's or a head's held within ⅛ to 32 beats, read as the change from where its ring shows the **lead
 FX** — the Local FX painting the first selected head in rig order, the lowest Local rank where two do.
-A **fader** sets every one from ×¼ to ×4 on a log scale, stuck within 0.12 of an octave of a power of
-two so ×1 is reachable, and picks up at the lead's Speed (the nearer end when it lies outside). The
-ring shows the lead's Speed a 7-bit step a quarter of an octave, ×1 at 64 (the whole ×1/512–×32 in 28
-to 84), so a detent moves the device's own count as far as the turn moves the lead and a fast spin
-never reads back as a reversal; a turn more than eight steps off the ring moves nothing and re-shows
-it past the transport's last-sent cache. A fader's motor shows ×¼–×4, and a fader whose own write echoes
-back snapped or rounded keeps its position as the logical value, so the echo never re-arms its pickup.
+A **fader** sets every one on a log scale in its own count — 16 to 1 beats a cycle, 4 to ¼ beats a
+step or a head (½–8 s a cycle and ¼–4 s a step or a head on a wall-clock FX) — stuck within 0.12 of
+an octave of a power of two so every chip is reachable, so mid-travel is four beats a cycle on a wave
+and one beat a colour on a chase; it picks up at the lead's position in its count (the nearer end when
+it lies outside). The ring shows the lead's Speed a 7-bit step a quarter of an octave, its middle
+length at 64 (the whole ×1/512–×32 in 28 to 84), so a detent moves the device's own count as far as the
+turn moves the lead and a fast spin never reads back as a reversal; a turn more than eight steps off
+the ring moves nothing and re-shows it past the transport's last-sent cache. A fader's motor shows the
+lead's count's travel, and a fader whose own write echoes back snapped or rounded keeps its position as
+the logical value, so the echo never re-arms its pickup.
 With no Local
 FX on the selection the control reads nothing and a move is dropped; the binding's health stays `ok`,
-as for every selection target. `src/test/resources/fx/fxSpeed.fixture.json`'s `detents`, `faders` and
-`positions` pin the desk's rules to `frontend/src/lib/fxSpeed.ts`, which the Surfaces view reads the
-ring back with.
+as for every selection target. `src/test/resources/fx/fxSpeed.fixture.json`'s `detents`, `faders`,
+`positions`, `faderCycles`, `countPositions` and `countDetents` pin the desk's rules to
+`frontend/src/lib/fxSpeed.ts`, whose `surfaceSpeedWords` says a position in beats (*4 beats*, *1 beat
+a step*, *about 2.8 beats*, *16 beats or slower*), seconds on a wall-clock FX.
 
 ## Future Considerations
 

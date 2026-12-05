@@ -42,7 +42,7 @@ class StepBoundaryTest {
         val cycle = FxInstance(
             registry.createFx("ColourCycle", params),
             ColourTarget(FxTargetRef.fixture("sh")),
-            FxTiming(cycle = CycleLength.ONE_BAR),
+            FxTiming(cycle = CycleLength.FOUR_BEATS),
             BlendMode.OVERRIDE,
         ).apply {
             timingSource = registry.getRegistration("ColourCycle")!!.timingSource
@@ -50,7 +50,7 @@ class StepBoundaryTest {
             elementMode = ElementMode.PER_FIXTURE
             updateDynamics { it.copy(direction = direction) }
         }
-        val ticksPerCycle = (MasterClock.TICKS_PER_BEAT * CycleLength.ONE_BAR).toLong()
+        val ticksPerCycle = (MasterClock.TICKS_PER_BEAT * CycleLength.FOUR_BEATS).toLong()
         val clock = FxSampleClock(ticks = { 10 * ticksPerCycle + FxPhase.ORIGIN_TICK }, msPerTicks = { 20.0 }, rateScales = { 1.0 })
         val samples = engine.sampler { registry.createFx(it.fxTypeId, it.effect.parameters) }
             .sample(FxSampleRequest(listOf(cycle), FxSampleRequest.Include.ONLY, window = FxSampleWindow.Cycles(2.0)), clock)

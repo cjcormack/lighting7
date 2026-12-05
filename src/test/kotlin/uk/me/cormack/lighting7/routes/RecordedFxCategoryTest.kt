@@ -32,7 +32,7 @@ class RecordedFxCategoryTest {
                     FxOutput.Steps(0, 0, 0.0, StepList.EMPTY)
             },
             target,
-            FxTiming(CycleLength.ONE_BAR),
+            FxTiming(CycleLength.FOUR_BEATS),
         ).apply { registrationId = id }
 
     @Test
