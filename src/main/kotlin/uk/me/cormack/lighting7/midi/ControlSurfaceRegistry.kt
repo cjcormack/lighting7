@@ -44,7 +44,18 @@ object ControlSurfaceRegistry {
         val jobRegions: List<JobRegion> = emptyList(),
         /** Where the controls sit when drawn as a picture; null means "render the grouped table". */
         val layout: SurfaceLayout? = null,
+        /** The control parts named by where they sit on the panel, in the order the profile names them. */
+        val positions: List<SurfacePosition> = emptyList(),
     ) {
+        private val positionsByName: Map<String, SurfacePosition> by lazy { positions.associateBy { SurfacePosition.normalise(it.name) } }
+        private val positionsByPart: Map<Pair<String, ControlPart>, SurfacePosition> by lazy { positions.associateBy { it.controlId to it.part } }
+
+        /** The position [name] names, case and spacing ignored, or null. */
+        fun position(name: String): SurfacePosition? = positionsByName[SurfacePosition.normalise(name)]
+
+        /** The position naming [controlId]'s [part], or null. */
+        fun positionOf(controlId: String, part: ControlPart): SurfacePosition? = positionsByPart[controlId to part]
+
         private val regionsById: Map<String, JobRegion> by lazy { jobRegions.associateBy { it.id } }
         private val places: Map<Pair<String, ControlPart>, JobPlace> by lazy {
             buildMap { for (region in jobRegions) putAll(region.places) }
@@ -152,6 +163,7 @@ object ControlSurfaceRegistry {
             val controlsById = controls.associateBy { it.controlId }
             validateJobRegions(instance.jobRegions, controlsById, className)
             instance.layout?.let { validateLayout(it, controls, className) }
+            validatePositions(instance.positions, controlsById, className)
 
             result += DeviceTypeInfo(
                 typeKey = typeKey,
@@ -163,10 +175,28 @@ object ControlSurfaceRegistry {
                 banks = instance.banks.toList(),
                 jobRegions = instance.jobRegions.toList(),
                 layout = instance.layout,
+                positions = instance.positions.toList(),
             )
         }
 
         return result
+    }
+
+    /** A position names one part of a declared control, once, by a name no other position has. */
+    private fun validatePositions(positions: List<SurfacePosition>, controlsById: Map<String, ControlDescriptor>, className: String) {
+        val names = mutableSetOf<String>()
+        val parts = mutableSetOf<Pair<String, ControlPart>>()
+        for (position in positions) {
+            check(names.add(SurfacePosition.normalise(position.name))) { "Duplicate position '${position.name}' on $className" }
+            val control = controlsById[position.controlId]
+                ?: error("Position '${position.name}' on $className names undeclared control '${position.controlId}'")
+            check(control.inputFor(position.part) != null) {
+                "Position '${position.name}' on $className names ${position.controlId}'s ${position.part.name.lowercase()} part, which it does not have"
+            }
+            check(parts.add(position.controlId to position.part)) {
+                "Position '${position.name}' on $className names ${position.controlId} ${position.part.name.lowercase()}, which another position names"
+            }
+        }
     }
 
     /**

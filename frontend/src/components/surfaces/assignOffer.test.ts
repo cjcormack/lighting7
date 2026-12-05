@@ -14,12 +14,12 @@ const FIXTURE = { type: 'fixture', key: 'hex-1' } as const
 const ids = (fits: ReturnType<typeof fitEntries>) => fits.map((fit) => fit.entry.id)
 
 describe('the offer, filtered by record and part', () => {
-  it('offers a stack its playback buttons and its FX amount on a fader, never a fixture function', () => {
+  it('offers a stack its playback buttons and its FX amount and cue scroll on a fader, never a fixture function', () => {
     const buttons = ids(fitEntries(CATALOGUE, [STACK], 'BUTTON'))
     expect(buttons).toEqual(expect.arrayContaining(['go', 'back', 'pause', 'stop']))
     expect(buttons).not.toContain('flash')
     expect(buttons).not.toContain('goTo')
-    expect(ids(fitEntries(CATALOGUE, [STACK], 'CONTINUOUS'))).toEqual(['fxAmount'])
+    expect(ids(fitEntries(CATALOGUE, [STACK], 'CONTINUOUS'))).toEqual(['fxAmount', 'cueScroll'])
   })
 
   it('offers a cue opened from its place both the place\'s functions and the cue\'s', () => {

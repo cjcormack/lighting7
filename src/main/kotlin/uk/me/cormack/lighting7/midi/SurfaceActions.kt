@@ -18,6 +18,7 @@ import uk.me.cormack.lighting7.history.RecordRestorer
 import uk.me.cormack.lighting7.history.WriteOrigin
 import uk.me.cormack.lighting7.history.moveHistory
 import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.math.sign
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
@@ -60,6 +61,15 @@ import uk.me.cormack.lighting7.routes.RecordCoreResult
 import uk.me.cormack.lighting7.routes.RecordMode
 import uk.me.cormack.lighting7.routes.RecordSource
 import uk.me.cormack.lighting7.routes.UpdateCoreResult
+import uk.me.cormack.lighting7.models.DaoProject
+import uk.me.cormack.lighting7.routes.GoToMode
+import uk.me.cormack.lighting7.routes.ShowGoToOutcome
+import uk.me.cormack.lighting7.routes.ShowMoveOutcome
+import uk.me.cormack.lighting7.routes.orderedStacks
+import uk.me.cormack.lighting7.routes.performShowActivate
+import uk.me.cormack.lighting7.routes.performShowAdvance
+import uk.me.cormack.lighting7.routes.performShowGoTo
+import uk.me.cormack.lighting7.routes.performShowStop
 import uk.me.cormack.lighting7.routes.clearProgrammerCompletely
 import uk.me.cormack.lighting7.routes.performProgrammerRecord
 import uk.me.cormack.lighting7.routes.performProgrammerUpdate
@@ -95,10 +105,20 @@ interface SurfaceActions {
     fun writeLevel(on: Subject, attribute: String, midiValue7Bit: UByte, colourAxis: ColourAxis? = null)
 
     /**
+     * [writeLevel] at an encoder's fine position ([EncoderModes]), 0.0..127.0: a slider lands between
+     * the 7-bit steps; a colour, which has no finer step, takes the nearest.
+     */
+    fun writeLevelFine(on: Subject, attribute: String, position: Double, colourAxis: ColourAxis? = null) =
+        writeLevel(on, attribute, Math.round(position.coerceIn(0.0, 127.0)).toInt().toUByte(), colourAxis)
+
+    /**
      * Flash [attribute] on the heads [on] reaches at [percent] of each head's range, in the momentary
      * owner. Answers the release that clears exactly those heads, or null when it wrote nothing.
      */
     fun flashPress(on: Subject, attribute: String, percent: Int): (() -> Unit)?
+
+    /** Set [attribute] on the heads [on] reaches to [percent] of each head's range, as [flashPress] does, and leave it. */
+    fun levelTo(on: Subject, attribute: String, percent: Int)
 
     fun cueStackGo(stack: UUID): ActionOutcome
     fun cueStackBack(stack: UUID): ActionOutcome
@@ -116,6 +136,22 @@ interface SurfaceActions {
      * release is still running, which the press leaves as it is.
      */
     fun cueStackStop(stack: UUID): ActionOutcome
+
+    /**
+     * The Show view's GO on the show's playhead (busk-surface-mcp plan D10): start the show when it
+     * is not running; else GO the playhead's stack, or, when it has nothing on deck, cross into the
+     * next stack in the running order. Defaults refuse, so a test double need not say so.
+     */
+    fun showGo(): ActionOutcome = ActionOutcome.Refused(ActionOutcome.NO_SHOW, "no show")
+
+    /** GO BACK on the show's playhead stack. */
+    fun showBack(): ActionOutcome = ActionOutcome.Refused(ActionOutcome.NO_SHOW, "no show")
+
+    /** The Show view's Stop: the playhead's stack, and any it left held, stop. */
+    fun showStop(): ActionOutcome = ActionOutcome.Refused(ActionOutcome.NO_SHOW, "no show")
+
+    /** Make [stack] the show's playhead, standing by on it without firing (*Make this stack live*). */
+    fun showSelect(stack: UUID): ActionOutcome = ActionOutcome.Refused(ActionOutcome.NO_SHOW, "no show")
 
     /** Toggle [cue]'s loose hold. */
     fun fireCue(cue: UUID): ActionOutcome
@@ -275,6 +311,29 @@ interface SurfaceActions {
 
     /** Rewrite the desk selection's targets by [mode] (`DeskSelection.subselect`). */
     fun subselect(mode: SubselectMode)
+
+    /** Set [target]'s playback level of [attribute] to [level], 0–1 ([uk.me.cormack.lighting7.fx.PlaybackLevels]). */
+    fun setPlaybackLevel(target: CueTargetDto, attribute: String, level: Double): ActionOutcome =
+        ActionOutcome.Refused(ActionOutcome.NO_SHOW, "no show")
+
+    /**
+     * Highlight the selection: every selected head's dimmer at full in the momentary owner. Answers
+     * the release that takes exactly those heads back, or null when no selected head has a dimmer.
+     */
+    fun highlightPress(): (() -> Unit)? = flashPress(Subject.Selection, "dimmer", 100)
+
+    /** Move a speed master's tempo by [bpmDelta] from where it is (master 1 for null). */
+    fun nudgeSpeedMaster(master: UUID?, bpmDelta: Double): ActionOutcome =
+        ActionOutcome.Refused(ActionOutcome.NO_SHOW, "no show")
+
+    /** Set the Amount of every Local FX painting [on]'s heads to [amount], 0–1. */
+    fun setFxSize(on: Subject, amount: Double): ActionOutcome = ActionOutcome.Refused(ActionOutcome.NO_SHOW, "no show")
+
+    /** Set the surface's fade time [kind] to [seconds]. */
+    fun setFadeTime(kind: FadeKind, seconds: Double): ActionOutcome = ActionOutcome.Refused(ActionOutcome.NO_SHOW, "no show")
+
+    /** Move [stack]'s standby [steps] cues on (back when negative); the show's playhead stack for null. */
+    fun cueScroll(stack: UUID?, steps: Int): ActionOutcome = ActionOutcome.Refused(ActionOutcome.NO_SHOW, "no show")
 }
 
 /**
@@ -322,7 +381,13 @@ class DefaultSurfaceActions(
     private fun headsOf(on: Subject, attribute: String): List<Heads.Head> =
         Heads.of(fixtures, on, attribute) { state.deskSelection.state.value.targets }
 
-    override fun writeLevel(on: Subject, attribute: String, midiValue7Bit: UByte, colourAxis: ColourAxis?) {
+    override fun writeLevel(on: Subject, attribute: String, midiValue7Bit: UByte, colourAxis: ColourAxis?) =
+        writeLevelAt(on, attribute, midiValue7Bit, null, colourAxis)
+
+    override fun writeLevelFine(on: Subject, attribute: String, position: Double, colourAxis: ColourAxis?) =
+        writeLevelAt(on, attribute, Math.round(position.coerceIn(0.0, 127.0)).toInt().toUByte(), position, colourAxis)
+
+    private fun writeLevelAt(on: Subject, attribute: String, midiValue7Bit: UByte, fine: Double?, colourAxis: ColourAxis?) {
         // The selection's attribute mask is ignored here on purpose: the control names its own
         // attribute, as a cell edit is not masked by a marquee elsewhere (multi-screen plan §3.3).
         val heads = headsOf(on, attribute)
@@ -337,7 +402,7 @@ class DefaultSurfaceActions(
         val writes = heads.mapNotNull { head ->
             val current = AttributeChannelResolver.composedTarget(head.fixture, attribute)
                 ?.let { resolver.localOver(it, head.fixture, head.fixture.targetKey) }
-            AttributeChannelResolver.surfaceWrite(head.fixture, attribute, midiValue7Bit, current, colourAxis)?.let {
+            AttributeChannelResolver.surfaceWrite(head.fixture, attribute, midiValue7Bit, current, colourAxis, fine)?.let {
                 ProgrammerWriter.AttributeWrite(head.fixture, it.attribute, it.value, sourceGroup = head.sourceGroup)
             }
         }
@@ -345,12 +410,20 @@ class DefaultSurfaceActions(
         fxEngine.programmer.writeAttributes(ProgrammerOwner.SURFACE, writes)
     }
 
-    override fun flashPress(on: Subject, attribute: String, percent: Int): (() -> Unit)? {
-        val writes = headsOf(on, attribute).mapNotNull { head ->
+    override fun levelTo(on: Subject, attribute: String, percent: Int) {
+        val writes = flashWrites(on, attribute, percent)
+        if (writes.isNotEmpty()) fxEngine.programmer.writeAttributes(ProgrammerOwner.SURFACE, writes)
+    }
+
+    private fun flashWrites(on: Subject, attribute: String, percent: Int): List<ProgrammerWriter.AttributeWrite> =
+        headsOf(on, attribute).mapNotNull { head ->
             AttributeChannelResolver.flashAttributeValue(head.fixture, attribute, percent)?.let {
                 ProgrammerWriter.AttributeWrite(head.fixture, attribute, it, sourceGroup = head.sourceGroup)
             }
         }
+
+    override fun flashPress(on: Subject, attribute: String, percent: Int): (() -> Unit)? {
+        val writes = flashWrites(on, attribute, percent)
         if (writes.isEmpty()) return null
         // Momentary owner: don't absorb the sideband — release must reveal what was under it.
         fxEngine.programmer.writeAttributes(ProgrammerOwner.FLASH, writes, absorbSideband = false)
@@ -427,6 +500,55 @@ class DefaultSurfaceActions(
         cueStackManager.stopStack(state, ref.id)
         state.show.fixtures.cueStackListChanged()
         return if (running) ActionOutcome.DONE else ActionOutcome.Done("was not running")
+    }
+
+    override fun showGo(): ActionOutcome {
+        val project = state.projectManager.currentProject
+        val playhead = transaction(state.database) { DaoProject.findById(project.id)?.activeStackId }
+            ?: return showMoved(performShowActivate(state, project))
+        val stack = transaction(state.database) {
+            DaoCueStack.findById(playhead)?.let { Triple(it.uuid, it.releaseAtEnd, it.loop) }
+        } ?: return ActionOutcome.NotFound("the playhead's stack is gone")
+        val (uuid, releaseAtEnd, loop) = stack
+        val runState = cueStackManager.runState
+        val onDeck = runState.effectiveNext(state, playhead)
+        // As the Show view's GO decides (`useShowTransport.go`): a Release stack on its last cue releases
+        // first, and only the GO after that crosses.
+        val goReleases = releaseAtEnd && !loop && cueStackManager.getActiveCueId(playhead) != null && onDeck == null
+        if (!goReleases && (onDeck == null || runState.isReleasedAtEnd(playhead))) {
+            if (isLastInRunningOrder(project.id.value, playhead)) return ActionOutcome.Done("end of the running order")
+            return showMoved(performShowAdvance(state, project, "FORWARD", deactivatePrevious = true))
+        }
+        return cueStackGo(uuid)
+    }
+
+    override fun showBack(): ActionOutcome {
+        val stack = playheadStackUuid() ?: return ActionOutcome.Refused(ActionOutcome.NO_SHOW, "the show is not running")
+        return cueStackBack(stack)
+    }
+
+    override fun showStop(): ActionOutcome =
+        if (performShowStop(state, state.projectManager.currentProject)) ActionOutcome.DONE else ActionOutcome.Done("the show was not running")
+
+    override fun showSelect(stack: UUID): ActionOutcome {
+        val ref = resolveStack(stack) ?: return stackNotFound(stack)
+        return when (val outcome = performShowGoTo(state, state.projectManager.currentProject, ref.id, null, GoToMode.STANDBY)) {
+            is ShowGoToOutcome.Moved -> ActionOutcome.DONE
+            is ShowGoToOutcome.Refused -> ActionOutcome.Refused(ActionOutcome.GO_REFUSED, "${ref.name}: ${outcome.message}")
+        }
+    }
+
+    private fun isLastInRunningOrder(projectId: Int, stackId: Int): Boolean = transaction(state.database) {
+        DaoProject.findById(projectId)?.orderedStacks()?.lastOrNull()?.id?.value == stackId
+    }
+
+    private fun playheadStackUuid(): UUID? = transaction(state.database) {
+        DaoProject.findById(state.projectManager.currentProject.id)?.activeStackId?.let { DaoCueStack.findById(it)?.uuid }
+    }
+
+    private fun showMoved(outcome: ShowMoveOutcome): ActionOutcome = when (outcome) {
+        is ShowMoveOutcome.Moved -> ActionOutcome.DONE
+        is ShowMoveOutcome.Refused -> ActionOutcome.Refused(ActionOutcome.GO_REFUSED, outcome.message)
     }
 
     override fun looseCueSet(cue: UUID, on: Boolean): ActionOutcome {
@@ -759,8 +881,11 @@ class DefaultSurfaceActions(
     // At once rather than on the serial lane: it opens no transaction and reloads nothing, and a Clear
     // queued behind a busy lane would wipe what was written after the press.
     override fun clearProgrammer(fadeMs: Long) {
-        clearProgrammerCompletely(state, fadeMs)
+        clearProgrammerCompletely(state, fadeMs.orFadeOut())
     }
+
+    /** A Clear's or a Release's own fade, else the surface's *Fade out* ([SurfaceFadeTimes]). */
+    private fun Long.orFadeOut(): Long = if (this > 0) this else (state.surfaceFadeTimes.of(FadeKind.OUT) * 1000).toLong()
 
     override fun isBlind(): Boolean = state.show.programmerStore.blind
 
@@ -769,6 +894,7 @@ class DefaultSurfaceActions(
         else ActionOutcome.Done(if (blind) ALREADY_ON else ALREADY_OFF)
 
     override fun release(on: Subject, fadeMs: Long): ActionOutcome {
+        @Suppress("NAME_SHADOWING") val fadeMs = fadeMs.orFadeOut()
         val targets = targetsOf(on)
         if (targets.isEmpty()) return ActionOutcome.Done("nothing selected")
         var values = 0
@@ -810,12 +936,24 @@ class DefaultSurfaceActions(
                 targets = null,
             )
             when (result) {
-                is RecordCoreResult.Ok -> logger.info("Surface Record into {}: {}", ref.name, result.details.name)
+                is RecordCoreResult.Ok -> {
+                    logger.info("Surface Record into {}: {}", ref.name, result.details.name)
+                    applyFadeIn(result.details.id)
+                }
                 is RecordCoreResult.Failure -> logger.warn("Surface Record into {} refused: {}", ref.name, result.message)
                 is RecordCoreResult.NumberRefused -> logger.warn("Surface Record into {} refused: {}", ref.name, result.refusal.message)
             }
         }
         return ActionOutcome.DONE
+    }
+
+    /** Give the cue a surface Record made the surface's *Fade in*, when one is set. */
+    private fun applyFadeIn(cueId: Int) {
+        val seconds = state.surfaceFadeTimes.of(FadeKind.IN)
+        if (seconds <= 0.0) return
+        transaction(state.database) {
+            DaoCue.findById(cueId)?.fadeDuration = java.time.Duration.ofMillis((seconds * 1000).toLong())
+        }
     }
 
     override fun update(): ActionOutcome {
@@ -971,6 +1109,51 @@ class DefaultSurfaceActions(
         withSpeedMasterTarget(master) { speedMasters.setBpm(it, bpm, SpeedMasterSource.MANUAL) }
             .let { if (it is ActionOutcome.Done) ActionOutcome.Done("${"%.1f".format(java.util.Locale.ROOT, bpm)} BPM") else it }
 
+    override fun nudgeSpeedMaster(master: UUID?, bpmDelta: Double): ActionOutcome =
+        withSpeedMasterTarget(master) { speedMasters.nudge(it, bpmDelta) }
+
+    override fun setPlaybackLevel(target: CueTargetDto, attribute: String, level: Double): ActionOutcome {
+        val levels = state.show.playbackLevels
+        if (!levels.set(uk.me.cormack.lighting7.fx.PlaybackLevels.Key(target, attribute), level)) {
+            return ActionOutcome.Refused(ActionOutcome.NO_HEADS, "${target.key} has no head with $attribute")
+        }
+        return ActionOutcome.DONE
+    }
+
+    override fun setFxSize(on: Subject, amount: Double): ActionOutcome {
+        val moved = state.selectionFxSpeed.setAmount(amount, on)
+            ?: return ActionOutcome.Done("no Local FX paints it")
+        return ActionOutcome.Done("$moved FX")
+    }
+
+    override fun setFadeTime(kind: FadeKind, seconds: Double): ActionOutcome {
+        val held = state.surfaceFadeTimes.set(kind, seconds)
+        return ActionOutcome.Done("${"%.1f".format(java.util.Locale.ROOT, held)} s")
+    }
+
+    override fun cueScroll(stack: UUID?, steps: Int): ActionOutcome {
+        if (steps == 0) return ActionOutcome.Done("no step")
+        val stackId = if (stack != null) {
+            resolveStack(stack)?.id ?: return stackNotFound(stack)
+        } else {
+            playheadStackId() ?: return ActionOutcome.Refused(ActionOutcome.NO_SHOW, "the show is not running")
+        }
+        val deck = onDeck(state, stackId) ?: return ActionOutcome.NotFound("the stack is gone")
+        val ordered = deck.ordered
+        if (ordered.isEmpty()) return ActionOutcome.Refused(ActionOutcome.STACK_EMPTY, "the stack has no cue")
+        val from = deck.index
+        val live = cueStackManager.getActiveEntryId(stackId)
+        var to = (from + steps).coerceIn(0, ordered.lastIndex)
+        // The live cue cannot stand by: step over it.
+        if (ordered[to].entryId == live) to = (to + steps.sign).coerceIn(0, ordered.lastIndex)
+        if (to == from || ordered[to].entryId == live) return ActionOutcome.Done("end of the stack")
+        cueStackManager.runState.setStandby(state, stackId, ordered[to].entryId)
+        return ActionOutcome.DONE
+    }
+
+    private fun playheadStackId(): Int? =
+        transaction(state.database) { DaoProject.findById(state.projectManager.currentProject.id)?.activeStackId }
+
     override fun scaleSpeedMaster(master: UUID?, factor: Double) {
         withSpeedMasterTarget(master) { speedMasters.scale(it, factor) }
     }
@@ -1028,3 +1211,23 @@ class DefaultSurfaceActions(
 
 private const val TEMPO_DROP_WARN_INTERVAL_MS = 5_000L
 
+/** A stack's cues in order, and the index of the one on deck: [ordered]'s size, past its end, when none is. */
+internal class OnDeck(val ordered: List<uk.me.cormack.lighting7.fx.CueEntryRef>, val index: Int) {
+    /** [index] as a share of the stack, first cue 0 and last (or past it) 1; null for an empty stack. */
+    val place: Double? get() = when {
+        ordered.isEmpty() -> null
+        ordered.size == 1 -> if (index == 0) 0.0 else 1.0
+        else -> index.coerceAtMost(ordered.lastIndex).toDouble() / ordered.lastIndex
+    }
+}
+
+/** What stack [stackId] has on deck, or null when the stack is gone. */
+internal fun onDeck(state: uk.me.cormack.lighting7.state.State, stackId: Int): OnDeck? {
+    val runState = state.show.cueStackManager.runState
+    return transaction(state.database) {
+        val loop = DaoCueStack.findById(stackId)?.loop ?: return@transaction null
+        val ordered = runState.orderedCueEntries(stackId)
+        val next = runState.effectiveNext(stackId, ordered, loop)
+        OnDeck(ordered, next?.let { n -> ordered.indexOfFirst { it.entryId == n.entryId } }?.takeIf { it >= 0 } ?: ordered.size)
+    }
+}

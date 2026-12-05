@@ -42,48 +42,13 @@ internal fun Route.routeApiRestProjectShow(state: State) {
     // POST /{projectId}/show/activate - Activate the first runnable stack in order.
     post<ShowActivateResource> { resource ->
         withCurrentProject(state, resource.parent.projectId, "Cannot activate - not current project") { project ->
-            try {
-                val result = transaction(state.database) {
-                    // If already active, short-circuit — a repeat /activate must not reset the running
-                    // cue stack to its first cue, which would disrupt a live show.
-                    val currentStackId = project.activeStackId
-                    if (currentStackId != null) {
-                        val currentStack = DaoCueStack.findById(currentStackId)
-                        return@transaction ActivateShowResult(
-                            projectId = project.id.value,
-                            activatedStackId = currentStack?.id?.value,
-                            activatedStackName = currentStack?.name ?: "",
-                            alreadyActive = true,
-                        )
-                    }
-
-                    val firstStack = project.orderedStacks().firstOrNull()
-                        ?: throw IllegalArgumentException("Show has no stacks to activate")
-
-                    project.activeStackId = firstStack.id.value
-
-                    ActivateShowResult(
-                        projectId = project.id.value,
-                        activatedStackId = firstStack.id.value,
-                        activatedStackName = firstStack.name,
-                        alreadyActive = false,
-                    )
-                }
-
-                if (!result.alreadyActive && result.activatedStackId != null) {
-                    state.show.cueStackManager.activateAtFirstCue(state, result.activatedStackId)
-                    state.show.fixtures.showChanged(
-                        result.projectId, result.activatedStackId, result.activatedStackName,
-                    )
-                }
-
-                call.respond(ShowActivateResponse(
-                    projectId = result.projectId,
-                    activeStackId = result.activatedStackId,
-                    activatedStackName = result.activatedStackName,
+            when (val outcome = performShowActivate(state, project)) {
+                is ShowMoveOutcome.Moved -> call.respond(ShowActivateResponse(
+                    projectId = outcome.projectId,
+                    activeStackId = outcome.stackId,
+                    activatedStackName = outcome.stackName,
                 ))
-            } catch (e: Exception) {
-                call.respond(HttpStatusCode.BadRequest, ErrorResponse(e.message ?: "Failed to activate"))
+                is ShowMoveOutcome.Refused -> call.respond(outcome.status, ErrorResponse(outcome.message, outcome.code))
             }
         }
     }
@@ -91,21 +56,11 @@ internal fun Route.routeApiRestProjectShow(state: State) {
     // POST /{projectId}/show/deactivate - Deactivate the running stack.
     post<ShowDeactivateResource> { resource ->
         withCurrentProject(state, resource.parent.projectId, "Cannot deactivate - not current project") { project ->
-            val playhead = transaction(state.database) {
-                project.activeStackId.also { project.activeStackId = null }
-            }
-
-            // The stacks the playhead left stop with it, and with no playhead still answer to Stop.
-            val manager = state.show.cueStackManager
-            if (playhead != null || manager.heldUntilPlayheadGo().isNotEmpty()) {
-                val projectId = project.id.value
-                playhead?.let { manager.stopStack(state, it) }
-                manager.stopHeldUntilPlayheadGo(state)
-                state.show.fixtures.showChanged(projectId, null, null)
+            if (performShowStop(state, project)) {
                 // Same shape as /activate, /advance and /go-to: a null `activeStackId` reports
                 // the deactivated state instead of leaving the caller to infer it from a bare 200.
                 call.respond(ShowActivateResponse(
-                    projectId = projectId,
+                    projectId = project.id.value,
                     activeStackId = null,
                     activatedStackName = null,
                 ))
@@ -119,70 +74,13 @@ internal fun Route.routeApiRestProjectShow(state: State) {
     post<ShowAdvanceResource> { resource ->
         withCurrentProject(state, resource.parent.projectId, "Cannot advance - not current project") { project ->
             val request = call.receive<AdvanceShowRequest>()
-
-            try {
-                val result = transaction(state.database) {
-                    val currentStackId = project.activeStackId
-                        ?: throw IllegalStateException("Show has no active stack")
-
-                    val stacks = project.orderedStacks()
-                    if (stacks.isEmpty()) throw IllegalArgumentException("Show has no stacks")
-
-                    val currentIndex = stacks.indexOfFirst { it.id.value == currentStackId }
-                    if (currentIndex == -1) throw IllegalStateException("Active stack is not in the show")
-
-                    val nextIndex = when (request.direction.uppercase()) {
-                        "FORWARD" -> currentIndex + 1
-                        "BACKWARD" -> currentIndex - 1
-                        else -> throw IllegalArgumentException("Invalid direction: ${request.direction}")
-                    }
-
-                    if (nextIndex !in stacks.indices) {
-                        throw IllegalArgumentException("Cannot advance ${request.direction} — at boundary")
-                    }
-
-                    val nextStack = stacks[nextIndex]
-                    val previousCueStackId = if (request.deactivatePrevious != false) currentStackId else null
-
-                    project.activeStackId = nextStack.id.value
-
-                    ShowAdvanceData(
-                        projectId = project.id.value,
-                        cueStackId = nextStack.id.value,
-                        cueStackName = nextStack.name,
-                        previousCueStackId = previousCueStackId,
-                    )
-                }
-
-                // A live stack the playhead leaves is held until the GO below; a stopped one still releasing
-                // finishes, and a stopped, settled one goes now.
-                val manager = state.show.cueStackManager
-                val previous = result.previousCueStackId
-                if (previous != null && !manager.isStackActive(previous) && !manager.isReleasing(previous)) {
-                    manager.deactivateStack(previous, state)
-                }
-                val held = manager.holdUntilPlayheadGo(previous, result.cueStackId)
-                val failure = try {
-                    manager.activateAtFirstCue(state, result.cueStackId)
-                    null
-                } catch (e: Exception) {
-                    held?.let { manager.deactivateHeld(it, state) }
-                    e
-                }
-                // The playhead moved whatever the GO did: every session reads it.
-                state.show.fixtures.showChanged(result.projectId, result.cueStackId, result.cueStackName)
-                when (failure) {
-                    null -> call.respond(ShowActivateResponse(
-                        projectId = result.projectId,
-                        activeStackId = result.cueStackId,
-                        activatedStackName = result.cueStackName,
-                    ))
-                    is CueStackLimitException ->
-                        call.respond(HttpStatusCode.Conflict, ErrorResponse(failure.message!!, CODE_CUE_STACK_LIMIT))
-                    else -> call.respond(HttpStatusCode.BadRequest, ErrorResponse(failure.message ?: "Failed to advance"))
-                }
-            } catch (e: Exception) {
-                call.respond(HttpStatusCode.BadRequest, ErrorResponse(e.message ?: "Failed to advance"))
+            when (val outcome = performShowAdvance(state, project, request.direction, request.deactivatePrevious != false)) {
+                is ShowMoveOutcome.Moved -> call.respond(ShowActivateResponse(
+                    projectId = outcome.projectId,
+                    activeStackId = outcome.stackId,
+                    activatedStackName = outcome.stackName,
+                ))
+                is ShowMoveOutcome.Refused -> call.respond(outcome.status, ErrorResponse(outcome.message, outcome.code))
             }
         }
     }
@@ -200,6 +98,112 @@ internal fun Route.routeApiRestProjectShow(state: State) {
                 is ShowGoToOutcome.Refused -> call.respond(outcome.status, ErrorResponse(outcome.message, outcome.code))
             }
         }
+    }
+}
+
+/** What `POST /show/activate` and `/show/advance` did, the routes' and a surface's alike. */
+internal sealed interface ShowMoveOutcome {
+    /** The playhead is on [stackId], or on none when an already-active show's stack has vanished. */
+    data class Moved(val projectId: Int, val stackId: Int?, val stackName: String?, val alreadyActive: Boolean = false) : ShowMoveOutcome
+
+    data class Refused(val status: HttpStatusCode, val message: String, val code: String? = null) : ShowMoveOutcome
+}
+
+/**
+ * Start the show at the first stack in the running order. A show already running is left as it is:
+ * a repeat must not reset the running stack to its first cue.
+ */
+internal fun performShowActivate(state: State, project: DaoProject): ShowMoveOutcome {
+    val result = try {
+        transaction(state.database) {
+            // Read afresh: a surface's project is the project manager's, loaded in an earlier transaction.
+            val current = DaoProject.findById(project.id) ?: throw IllegalArgumentException("Project not found")
+            val currentStackId = current.activeStackId
+            if (currentStackId != null) {
+                val currentStack = DaoCueStack.findById(currentStackId)
+                return@transaction ShowMoveOutcome.Moved(current.id.value, currentStack?.id?.value, currentStack?.name ?: "", alreadyActive = true)
+            }
+            val firstStack = current.orderedStacks().firstOrNull() ?: throw IllegalArgumentException("Show has no stacks to activate")
+            current.activeStackId = firstStack.id.value
+            ShowMoveOutcome.Moved(current.id.value, firstStack.id.value, firstStack.name)
+        }
+    } catch (e: Exception) {
+        return ShowMoveOutcome.Refused(HttpStatusCode.BadRequest, e.message ?: "Failed to activate")
+    }
+    if (!result.alreadyActive && result.stackId != null) {
+        try {
+            state.show.cueStackManager.activateAtFirstCue(state, result.stackId)
+        } catch (e: Exception) {
+            return ShowMoveOutcome.Refused(HttpStatusCode.BadRequest, e.message ?: "Failed to activate")
+        }
+        state.show.fixtures.showChanged(result.projectId, result.stackId, result.stackName)
+    }
+    return result
+}
+
+/** Stop the show: its playhead's stack, and any it left held. False when the show was not running. */
+internal fun performShowStop(state: State, project: DaoProject): Boolean {
+    val playhead = transaction(state.database) {
+        val current = DaoProject.findById(project.id) ?: return@transaction null
+        current.activeStackId.also { current.activeStackId = null }
+    }
+    // The stacks the playhead left stop with it, and with no playhead still answer to Stop.
+    val manager = state.show.cueStackManager
+    if (playhead == null && manager.heldUntilPlayheadGo().isEmpty()) return false
+    playhead?.let { manager.stopStack(state, it) }
+    manager.stopHeldUntilPlayheadGo(state)
+    state.show.fixtures.showChanged(project.id.value, null, null)
+    return true
+}
+
+/**
+ * Move the playhead one stack [direction] (`FORWARD` or `BACKWARD`) in the running order and GO
+ * its first cue. With [deactivatePrevious], the stack left is held on stage until that GO lands.
+ */
+internal fun performShowAdvance(state: State, project: DaoProject, direction: String, deactivatePrevious: Boolean): ShowMoveOutcome {
+    val result = try {
+        transaction(state.database) {
+            val current = DaoProject.findById(project.id) ?: throw IllegalStateException("Project not found")
+            val currentStackId = current.activeStackId ?: throw IllegalStateException("Show has no active stack")
+            val stacks = current.orderedStacks()
+            if (stacks.isEmpty()) throw IllegalArgumentException("Show has no stacks")
+            val currentIndex = stacks.indexOfFirst { it.id.value == currentStackId }
+            if (currentIndex == -1) throw IllegalStateException("Active stack is not in the show")
+            val nextIndex = when (direction.uppercase()) {
+                "FORWARD" -> currentIndex + 1
+                "BACKWARD" -> currentIndex - 1
+                else -> throw IllegalArgumentException("Invalid direction: $direction")
+            }
+            if (nextIndex !in stacks.indices) throw IllegalArgumentException("Cannot advance $direction — at boundary")
+            val nextStack = stacks[nextIndex]
+            current.activeStackId = nextStack.id.value
+            ShowAdvanceData(current.id.value, nextStack.id.value, nextStack.name, if (deactivatePrevious) currentStackId else null)
+        }
+    } catch (e: Exception) {
+        return ShowMoveOutcome.Refused(HttpStatusCode.BadRequest, e.message ?: "Failed to advance")
+    }
+
+    // A live stack the playhead leaves is held until the GO below; a stopped one still releasing
+    // finishes, and a stopped, settled one goes now.
+    val manager = state.show.cueStackManager
+    val previous = result.previousCueStackId
+    if (previous != null && !manager.isStackActive(previous) && !manager.isReleasing(previous)) {
+        manager.deactivateStack(previous, state)
+    }
+    val held = manager.holdUntilPlayheadGo(previous, result.cueStackId)
+    val failure = try {
+        manager.activateAtFirstCue(state, result.cueStackId)
+        null
+    } catch (e: Exception) {
+        held?.let { manager.deactivateHeld(it, state) }
+        e
+    }
+    // The playhead moved whatever the GO did: every session reads it.
+    state.show.fixtures.showChanged(result.projectId, result.cueStackId, result.cueStackName)
+    return when (failure) {
+        null -> ShowMoveOutcome.Moved(result.projectId, result.cueStackId, result.cueStackName)
+        is CueStackLimitException -> ShowMoveOutcome.Refused(HttpStatusCode.Conflict, failure.message!!, CODE_CUE_STACK_LIMIT)
+        else -> ShowMoveOutcome.Refused(HttpStatusCode.BadRequest, failure.message ?: "Failed to advance")
     }
 }
 
@@ -360,17 +364,8 @@ private data class ShowAdvanceData(
     val previousCueStackId: Int?,
 )
 
-private data class ActivateShowResult(
-    val projectId: Int,
-    // Null only on the already-active short-circuit when the running stack has somehow vanished.
-    val activatedStackId: Int?,
-    val activatedStackName: String,
-    // True when the show was already active — the handler skips side effects to avoid resetting the running stack.
-    val alreadyActive: Boolean,
-)
-
 // ─── Entity helpers ────────────────────────────────────────────────────
 
 /** This project's running order: its stacks, less separators and busk stacks, in show order. */
-private fun DaoProject.orderedStacks(): List<DaoCueStack> =
+internal fun DaoProject.orderedStacks(): List<DaoCueStack> =
     cueStacks.filter { it.type == CueStackType.STACK.name && it.inRunningOrder }.sortedBy { it.sortOrder }

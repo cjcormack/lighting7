@@ -156,6 +156,13 @@ object AttributeChannelResolver {
         return dmx.coerceIn(0, 255).toUByte()
     }
 
+    /** [scaleWithinRange] at a fractional position, 0.0..127.0: an encoder in fine. */
+    fun scaleFineWithinRange(position: Double, min: UByte, max: UByte): UByte {
+        if (min == max) return min
+        val span = max.toInt() - min.toInt()
+        return (min.toInt() + Math.round(position.coerceIn(0.0, 127.0) * span / 127.0).toInt()).coerceIn(0, 255).toUByte()
+    }
+
     /** [scaleWithinRangeTo7Bit] over the full range. 0 → 0, 255 → 127. */
     fun scaleDmxTo7Bit(dmx: UByte): UByte {
         val v = dmx.toInt().coerceIn(0, 255)
@@ -361,18 +368,21 @@ object AttributeChannelResolver {
         midiValue7Bit: UByte,
         current: FxOutput?,
         axis: ColourAxis? = null,
+        /** An encoder's fine position, 0.0..127.0, which a slider scales instead of [midiValue7Bit]. */
+        fine: Double? = null,
     ): SurfaceWrite? {
         val raw = rawAttribute(head, attribute)
         if (raw is DmxSlider && axis == null) {
+            val moved = fine?.let { scaleFineWithinRange(it, raw.min, raw.max) } ?: scaleWithinRange(midiValue7Bit, raw.min, raw.max)
             positionAxisOf(head, raw)?.let { moving ->
                 val pan = (head as WithPosition).pan as DmxSlider
                 val tilt = head.tilt as DmxSlider
-                val moved = scaleWithinRange(midiValue7Bit, raw.min, raw.max)
                 val held = current as? FxOutput.Position
                 val panValue = if (moving == PositionAxis.PAN) moved else held?.pan ?: pan.min
                 val tiltValue = if (moving == PositionAxis.TILT) moved else held?.tilt ?: tilt.min
                 return SurfaceWrite(POSITION, CueAssignmentResolver.AttributeValue.Position(panValue, tiltValue))
             }
+            return SurfaceWrite(attribute, CueAssignmentResolver.AttributeValue.Slider(moved))
         }
         return toAttributeValue(head, attribute, midiValue7Bit, current, axis)?.let { SurfaceWrite(attribute, it) }
     }

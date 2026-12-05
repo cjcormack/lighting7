@@ -287,13 +287,13 @@ internal class ProgrammerTools(private val state: State) {
         val families = maskOf(input)
         val fadeMs = if (input.present("fadeSeconds") == null) null else fadeMs(input).getOrElse { return errorResult(it.message ?: "Bad arguments") }
 
-        val paletteId = input.integer("paletteId")
+        val paletteId = PaletteRef.parse(input.present("paletteId"), "paletteId").getOrElse { return errorResult(it.message!!) }
         val paletteName = input.text("paletteName")?.trim()?.takeIf { it.isNotEmpty() }
         if ((paletteId == null) == (paletteName == null)) return errorResult("Give exactly one of paletteId or paletteName")
 
         val found = transaction(state.database) {
             val template = if (paletteId != null) {
-                DaoPalette.findById(paletteId)?.takeIf { it.project.id == project.id }
+                paletteId.find(project)
             } else {
                 DaoPalette.find { (DaoPalettes.project eq project.id) and (DaoPalettes.name eq paletteName!!) }.firstOrNull()
             }
@@ -305,7 +305,7 @@ internal class ProgrammerTools(private val state: State) {
                 )
             }
         } ?: return errorResult(
-            if (paletteId != null) "Palette not found: $paletteId" else "No palette named '$paletteName' in this project",
+            if (paletteId != null) "Palette not found: ${paletteId.spelt}" else "No palette named '$paletteName' in this project",
         )
 
         if (found.isGeneric && requested.isEmpty()) {

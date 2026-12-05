@@ -1,5 +1,6 @@
 package uk.me.cormack.lighting7.midi
 
+import uk.me.cormack.lighting7.fx.PlaybackLevels
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
@@ -135,6 +136,8 @@ class SurfaceFeedbackPublisher(
     private val cueIdResolver: ((cue: UUID) -> Int?)? = null,
     /** Whether a cue stack runs, for a GO's and a stack pad's LED. */
     private val stackRunningProvider: ((stackId: Int) -> Boolean)? = null,
+    /** The show's playhead stack, for a show select's LED; read at most once per pass. */
+    private val playheadProvider: (() -> Int?)? = null,
     /**
      * What each busk pad presses and what id each busk page has. Called at most once per index, and
      * only when a bound control on an attached device names a pad or a page.
@@ -149,6 +152,13 @@ class SurfaceFeedbackPublisher(
     private val fxStateProvider: (() -> Flow<*>)? = null,
     /** What a live job follows; a change re-derives the job's controls without re-arming pickup. Null disables it. */
     private val jobLive: SurfaceJobLive? = null,
+    /** The live show's playback levels, which a playback fader follows. */
+    private val playbackLevelsProvider: (() -> PlaybackLevels)? = null,
+    /** Each encoder's fine; an encoder in fine is not echoed. The dispatch's own, so its counts stay one. */
+    private val encoderModes: EncoderModes? = null,
+    private val fadeTimes: SurfaceFadeTimes? = null,
+    /** [FeedbackPass.standbyPlace], for a cue scroll's ring. */
+    private val standbyPlaceProvider: ((stackId: Int?) -> Double?)? = null,
     private val types: () -> List<ControlSurfaceRegistry.DeviceTypeInfo> = { ControlSurfaceRegistry.allTypes },
     /** How often the readback polls the programmer: about 50 Hz. */
     private val pollIntervalMs: Long = 20,
@@ -220,6 +230,7 @@ class SurfaceFeedbackPublisher(
         override fun buskLayoutChanged(pageIds: List<Int>) { rebuildAndResync() }
         // Discrete: these fire on transitions, not per fade frame.
         override fun cueRunStateChanged(runState: CueRunState) { refresh(Signal.STACK_RUN) }
+        override fun showChanged(projectId: Int, activeStackId: Int?, activeStackName: String?) { refresh(Signal.PLAYHEAD) }
         override fun cueHoldsChanged() { refresh(Signal.CUE_HOLDS) }
     }
 
@@ -281,6 +292,17 @@ class SurfaceFeedbackPublisher(
         // Machine-scoped like the selection they read, so subscribed once rather than per show.
         selectionFan?.let { fan -> jobs += fan.shown.onEach { refresh(Signal.FAN) }.launchIn(scope) }
         fxSpeed?.let { speed -> jobs += speed.shown.onEach { refresh(Signal.FX_SPEED_SHOWN, force = true) }.launchIn(scope) }
+        encoderModes?.let { modes ->
+            jobs += modes.changes.onEach {
+                refresh(Signal.ENCODER_MODES)
+                // A ring left alone in fine shows its function again when fine goes off.
+                val pass = Pass()
+                for (entry in index.get().byPart.values) {
+                    if (entry.control is EncoderDescriptor && entry.readout != null) apply(entry, pass, rearm = false, force = true)
+                }
+            }.launchIn(scope)
+        }
+        fadeTimes?.let { times -> jobs += times.times.onEach { refresh(Signal.FADE_TIMES) }.launchIn(scope) }
         jobs += scope.launch(CoroutineName("FeedbackPublisher-poll")) {
             while (isActive) {
                 delay(pollIntervalMs)
@@ -334,6 +356,9 @@ class SurfaceFeedbackPublisher(
                 .launchIn(scope)
         }
         provided(padHoldsProvider)?.let { pads -> showJobs += pads.changes.onEach { refresh(Signal.LAYERS) }.launchIn(scope) }
+        provided(playbackLevelsProvider)?.let { levels ->
+            showJobs += levels.changes.onEach { refresh(Signal.PLAYBACK_LEVEL) }.launchIn(scope)
+        }
     }
 
     fun stop(): Unit = synchronized(lifecycle) {
@@ -401,6 +426,8 @@ class SurfaceFeedbackPublisher(
         // is what the pickup indicator is drawn beside.
         controlStates.setPhysical(displayKey, controlId, value7Bit.toInt())
         val entry = index.get().byPart[SurfaceDispatch.HoldKey(displayKey, controlId, ControlPart.MAIN)]
+        // In fine the ring is left where the device counts, so no move is far from it.
+        if (entry?.control is EncoderDescriptor && encoderModes?.isFine(EncoderModes.Key(displayKey, controlId)) == true) return true
         val policy = entry?.jump ?: JumpPolicy.JUMP
         val verdict = takeover.acceptInboundFader(
             displayKey, controlId, value7Bit, policy, touched = touchState.isTouched(displayKey, controlId),
@@ -676,6 +703,7 @@ class SurfaceFeedbackPublisher(
             return
         }
         val readout = entry.readout ?: return
+        if (entry.control is EncoderDescriptor && encoderModes?.isFine(EncoderModes.Key(entry.displayKey, entry.controlId)) == true) return
         val reading = try {
             readout.read(pass)
         } catch (e: Exception) {
@@ -720,6 +748,8 @@ class SurfaceFeedbackPublisher(
         }
 
         override fun stackRunning(stackId: Int): Boolean = runCatching { stackRunningProvider?.invoke(stackId) }.getOrNull() == true
+        private val playheadState by lazy { runCatching { playheadProvider?.invoke() }.getOrNull() }
+        override fun playhead(): Int? = playheadState
         override fun stackFxAmount(stackId: Int): Double? = runCatching { stackFxAmountsProvider?.invoke()?.of(stackId) }.getOrNull()
         override fun cueLooseHeld(cueId: Int): Boolean = runCatching { cueLooseHeldProvider?.invoke(cueId) }.getOrNull() == true
         override fun buskPage(): Int? = buskPageState?.pageId?.value
@@ -729,6 +759,13 @@ class SurfaceFeedbackPublisher(
         override fun fxLeadSpeed(on: Subject): Double? = runCatching { fxSpeed?.leadSpeed(on) }.getOrNull()
         override fun blind(): Boolean = runCatching { programmerStoreProvider?.invoke()?.blind }.getOrNull() == true
         override fun includeArmed(displayKey: String): Boolean = includeArm?.mode(displayKey)?.let { it != SurfaceIncludeArm.Mode.OFF } ?: false
+        override fun latched(key: SurfaceDispatch.HoldKey): Boolean = holds.isLatched(key)
+        override fun playbackLevel(target: CueTargetDto, attribute: String): Double? =
+            runCatching { playbackLevelsProvider?.invoke()?.levelOf(PlaybackLevels.Key(target, attribute)) }.getOrNull()
+        override fun fine(key: EncoderModes.Key): Boolean = encoderModes?.isFine(key) ?: false
+        override fun fxLeadAmount(on: Subject): Double? = runCatching { fxSpeed?.leadAmount(on) }.getOrNull()
+        override fun fadeTime(kind: FadeKind): Double = fadeTimes?.of(kind) ?: 0.0
+        override fun standbyPlace(stackId: Int?): Double? = runCatching { standbyPlaceProvider?.invoke(stackId) }.getOrNull()
     }
 
     /**
@@ -748,6 +785,7 @@ class SurfaceFeedbackPublisher(
             is EncoderDescriptor -> control.channel to (control.ringCc ?: return)
             else -> return
         }
+        if (control is EncoderDescriptor) encoderModes?.shown(EncoderModes.Key(displayKey, control.controlId), value7Bit.toInt())
         latencyTracker.measure(MidiLatencyStage.EGRESS_MOTOR) {
             controller.sendFeedback(MidiFeedbackMessage.ControlChangeFeedback(channel, cc, value7Bit))
         }

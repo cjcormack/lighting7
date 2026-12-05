@@ -466,20 +466,51 @@ fade over its 3600 s, a speed master since deleted) is left out and named in `no
 
 `get_busk_pads` and `set_busk_pads` (D17, `ai/BuskPadTools.kt`) read and fill the busk view. The read
 is the busk view's own (`pageDtos`): pages, rows, columns, banks and pads, each pad with what it
-presses by id and name, and `held` — a palette or Look pad's pad hold, a cue pad's cue held loose, a
+presses by id and name (a palette pad also as `paletteRef`, `pal:{uuid}`), and `held` — a palette or Look pad's pad hold, a cue pad's cue held loose, a
 stack pad's stack running (hall-notes D6). A held palette or Look pad is playback, so
-`clear_programmer` leaves it and `record_cue` does not read it, which the tool's description says. The write takes `changes`, each `ADD` (to the end of a bank, through the REST
-route's `appendBuskPad`), `REPLACE` (what a pad presses) or `REMOVE` (the bank closes up). The whole
-batch is checked before a row is written — a record not in the project, a stack in the running order
-(D9, unless the pad already names it), a pad named twice — every problem answered at once, and written in one transaction, so it is one
-History entry, and fires `buskLayoutChanged` for the pages it touched. Pages, columns and banks stay
-the operator's, laid out on the desk.
+`clear_programmer` leaves it and `record_cue` does not read it, which the tool's description says. The write takes `changes`, each `ADD` (to the end of a bank, or at
+`position`), `MOVE` (a pad to another place, in its bank or another on any page), `REPLACE` (what a pad presses) or `REMOVE` (the bank closes up). Every
+problem — a record not in the project, a stack in the running order
+(D9, unless the pad already names it), a pad named twice, a position past the end — is answered at once and the
+transaction rolled back, so nothing is kept; a good batch is one History entry, and fires `buskLayoutChanged` for the pages it touched. `dryRun` answers the pages as they would be and keeps nothing.
+
+`set_busk_layout` (`ai/BuskLayoutTool.kt`, busk-surface-mcp plan D2) lays the busk view out: `operations` in
+order, each `CREATE_PAGE` (optionally filled with rows), `RENAME_PAGE`, `MOVE_PAGE`, `DELETE_PAGE`, `ADD_ROW`,
+`MOVE_ROW`, `DELETE_ROW`, `ADD_COLUMN`, `SET_COLUMN` (width, or a move to another row, a new row or another
+position), `DELETE_COLUMN`, `ADD_BANK` (name, solo, flow, pads), `SET_BANK` (the same, or a move to another
+column) and `DELETE_BANK`. A page is named by `pageId` or `pageName`. Every edit within a page is the REST
+layout write (`applyBuskLayout`) on the page as it stands, so its rules — the widths, a row's 12 columns,
+records in the project — are the route's; a column left with no banks, or a row with no columns, goes. Columns
+and banks never move between pages. A failed operation is answered and the rest still checked, then the whole
+call rolls back, so it is all or nothing; a good call is one History entry and one `buskLayoutChanged`. A pad
+with no record (one a deleted record left) on an edited page goes, since the page is rewritten from its DTO.
+
+`list_surfaces`, `get_surface_mapping` and `set_surface_mapping` (`ai/SurfaceTools.kt`, plan D8–D9) set up a
+MIDI control surface. `list_surfaces` answers the attached devices and every known profile, its layers and its
+controls by **position** (`fader 1`, `encoder 3 push`, `row 2 strip 5`, `main button`, `transport play`), which
+the profile declares (`ControlSurfaceDevice.position`, see `docs/midi-control-surface-engineering.md`
+§"Positions"). `get_surface_mapping` reads a project's map per layer: each bound position with its label, the
+binding (`does`, `on` by name, `how`, `holdToFire`), where it is stored (`A`, `B` or `both`), whether a job
+supplies it, and its health. `set_surface_mapping` writes `mappings`, each a `control`, a `layer` (`A`, `B` or
+`both`, the default; `both` also clears that position's A and B rows) and a `binding` or `clear: true`. A
+function is named by its catalogue id or `{type, …}`; a subject as `"selection"`, `"none"` or
+`{group|fixture|stack|entry|cue|look|palette|pad|bank|page|master: id or name}`; a palette by id, `pal:` or
+name. Every problem is answered at once and nothing is written: an unknown control or record, a
+function the control cannot drive (the binding service's own `refusals`), a slot named twice, `holdToFire` on
+anything but a button press, `showSelect` on a stack outside the running order, a head (`fixture.n`) the
+current project's rig lacks, and Record or Update unless `allowRecordAndUpdate` says the operator asked for
+them. The write is `ControlSurfaceBindingService.replace`, one transaction and one History entry; `dryRun`
+answers the labels and writes nothing. A cleared position answers `cleared: false` when it had no row of its
+own, and `stillFromJob` when a job fills it once its rows are gone. Every catalogue function is offered, the busk
+encoders' among them: `playbackLevel` (a fader that holds a group or fixture as playback, which Clear and
+Record leave alone), `fine` (an encoder's push only), `highlight`, `fxSize`, `fadeTime`, `cueScroll` and
+`tempoNudge` (`docs/midi-control-surface-engineering.md` §"Functions").
 
 Tools act on the desk's **current** project, except where they take a `projectId` (§"Another
 project than the live one" below). Before the show is warm a call
 answers `isError` with "still starting". `describe_rig`, `get_current_state` and the seven setup
 readers below (`list_projects`, `list_venues`, `list_fixture_types`, `get_patch`, `get_prompt_book`,
-`search_prompt_book`, `get_scene`), `get_cue`, `get_busk_pads` and `render_view` carry `readOnlyHint`.
+`search_prompt_book`, `get_scene`), `get_cue`, `get_busk_pads`, `list_surfaces`, `get_surface_mapping` and `render_view` carry `readOnlyHint`.
 
 ### Show-setup tools
 
@@ -781,8 +812,8 @@ project-scoped tool names (`McpProtocol.PROJECT_SCOPED_TOOLS`: its `projectId`, 
 no route in between. `extract_venue` and `publish_venue` are an admin's wherever they point. On a
 venue, `record_cue`, `record_look` and `update_from_programmer` are refused for everyone — Record and Update are off in a
 venue (D11) — and an **operator's** stored write is refused, as `VENUE_ADMIN_ONLY` refuses it over
-REST (D3): the tools in `VENUE_STORED_WRITE_TOOLS` (patching, the scene, the stage, Looks, cues, busk pads,
-palettes, park) and `aim_fixtures` when it is told to `saveAsPalette`. Tools that act on the rig as
+REST (D3): the tools in `VENUE_STORED_WRITE_TOOLS` (patching, the scene, the stage, Looks, cues, busk pads and layout,
+surface mappings, palettes, park) and `aim_fixtures` when it is told to `saveAsPalette`. Tools that act on the rig as
 it stands — apply, GO, aim, tempo, and the programmer's set, clear, Blind and palette apply — and the
 reads pass. A venue version needs no rule: it is never
 live, `list_projects` leaves versions out, and `switch_project` and every `projectId` answer one as

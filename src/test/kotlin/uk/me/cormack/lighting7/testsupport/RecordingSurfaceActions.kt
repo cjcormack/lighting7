@@ -2,6 +2,7 @@ package uk.me.cormack.lighting7.testsupport
 
 import uk.me.cormack.lighting7.midi.ActionOutcome
 import uk.me.cormack.lighting7.midi.ColourAxis
+import uk.me.cormack.lighting7.midi.FadeKind
 import uk.me.cormack.lighting7.midi.FanAxis
 import uk.me.cormack.lighting7.midi.Subject
 import uk.me.cormack.lighting7.midi.SurfaceActions
@@ -37,9 +38,17 @@ open class RecordingSurfaceActions : SurfaceActions {
         origins += uk.me.cormack.lighting7.history.WriteOrigin.current()
     }
 
+    override fun writeLevelFine(on: Subject, attribute: String, position: Double, colourAxis: ColourAxis?) {
+        calls += RecordedCall.WriteLevelFine(on, attribute, position, colourAxis)
+    }
+
     override fun flashPress(on: Subject, attribute: String, percent: Int): (() -> Unit) {
         calls += RecordedCall.FlashPress(on, attribute, percent)
         return { calls += RecordedCall.FlashRelease(on, attribute) }
+    }
+
+    override fun levelTo(on: Subject, attribute: String, percent: Int) {
+        calls += RecordedCall.LevelTo(on, attribute, percent)
     }
 
     override fun cueStackGo(stack: UUID): ActionOutcome = answer(RecordedCall.CueStackGo(stack))
@@ -48,6 +57,10 @@ open class RecordingSurfaceActions : SurfaceActions {
     override fun cueStackGoTo(entry: UUID): ActionOutcome = answer(RecordedCall.CueStackGoTo(entry))
     override fun cueStackStandby(entry: UUID): ActionOutcome = answer(RecordedCall.CueStackStandby(entry))
     override fun cueStackStop(stack: UUID): ActionOutcome = answer(RecordedCall.CueStackStop(stack))
+    override fun showGo(): ActionOutcome = answer(RecordedCall.ShowGo)
+    override fun showBack(): ActionOutcome = answer(RecordedCall.ShowBack)
+    override fun showStop(): ActionOutcome = answer(RecordedCall.ShowStop)
+    override fun showSelect(stack: UUID): ActionOutcome = answer(RecordedCall.ShowSelect(stack))
     override fun fireCue(cue: UUID): ActionOutcome = answer(RecordedCall.FireCue(cue))
     override fun looseCueSet(cue: UUID, on: Boolean): ActionOutcome = answer(RecordedCall.LooseCueSet(cue, on))
     override fun lookSet(look: UUID, on: Boolean): ActionOutcome = answer(RecordedCall.LookSet(look, on))
@@ -112,11 +125,20 @@ open class RecordingSurfaceActions : SurfaceActions {
     override fun buskFocusSet(windowName: String, focus: String) { windowCommands += "focus:$windowName:$focus" }
     override fun buskSheetToggle(windowName: String) { windowCommands += "sheet:$windowName" }
     override fun subselect(mode: uk.me.cormack.lighting7.state.SubselectMode) { subselects += mode }
+
+    override fun setPlaybackLevel(target: CueTargetDto, attribute: String, level: Double): ActionOutcome =
+        answer(RecordedCall.SetPlaybackLevel(target, attribute, level))
+    override fun nudgeSpeedMaster(master: UUID?, bpmDelta: Double): ActionOutcome = answer(RecordedCall.NudgeSpeedMaster(master, bpmDelta))
+    override fun setFxSize(on: Subject, amount: Double): ActionOutcome = answer(RecordedCall.SetFxSize(on, amount))
+    override fun setFadeTime(kind: FadeKind, seconds: Double): ActionOutcome = answer(RecordedCall.SetFadeTime(kind, seconds))
+    override fun cueScroll(stack: UUID?, steps: Int): ActionOutcome = answer(RecordedCall.CueScroll(stack, steps))
 }
 
 sealed class RecordedCall {
     data class WriteLevel(val on: Subject, val prop: String, val value: UByte, val axis: ColourAxis? = null) : RecordedCall()
+    data class WriteLevelFine(val on: Subject, val prop: String, val position: Double, val axis: ColourAxis? = null) : RecordedCall()
     data class FlashPress(val on: Subject, val prop: String, val percent: Int) : RecordedCall()
+    data class LevelTo(val on: Subject, val prop: String, val percent: Int) : RecordedCall()
     data class FlashRelease(val on: Subject, val prop: String) : RecordedCall()
     data class WriteFan(val axis: FanAxis, val value: UByte, val on: Subject = Subject.Selection) : RecordedCall()
     data class CueStackGo(val stack: UUID) : RecordedCall()
@@ -125,6 +147,10 @@ sealed class RecordedCall {
     data class CueStackGoTo(val entry: UUID) : RecordedCall()
     data class CueStackStandby(val entry: UUID) : RecordedCall()
     data class CueStackStop(val stack: UUID) : RecordedCall()
+    data object ShowGo : RecordedCall()
+    data object ShowBack : RecordedCall()
+    data object ShowStop : RecordedCall()
+    data class ShowSelect(val stack: UUID) : RecordedCall()
     data class FireCue(val cue: UUID) : RecordedCall()
     data class LooseCueSet(val cue: UUID, val on: Boolean) : RecordedCall()
     data class LookSet(val look: UUID, val on: Boolean) : RecordedCall()
@@ -158,4 +184,9 @@ sealed class RecordedCall {
     data class SetGrandMasterLevel(val percent: Double) : RecordedCall()
     data class ScaleSpeedMaster(val master: UUID?, val factor: Double) : RecordedCall()
     data class WriteFxSpeed(val value7Bit: UByte, val encoder: Boolean, val on: Subject = Subject.Selection) : RecordedCall()
+    data class SetPlaybackLevel(val target: CueTargetDto, val attribute: String, val level: Double) : RecordedCall()
+    data class NudgeSpeedMaster(val master: UUID?, val bpmDelta: Double) : RecordedCall()
+    data class SetFxSize(val on: Subject, val amount: Double) : RecordedCall()
+    data class SetFadeTime(val kind: FadeKind, val seconds: Double) : RecordedCall()
+    data class CueScroll(val stack: UUID?, val steps: Int) : RecordedCall()
 }

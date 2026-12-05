@@ -277,6 +277,16 @@ The `ControlSurfaceRegistry` is strictly stricter than `FixtureTypeRegistry` —
 
 A profile may also declare **job regions** (see [Jobs](#jobs)) and a **layout**: named regions (`strips`, `right`, `master` on the X-Touch) with a `(region, col, row)` cell per control, so the Surfaces view draws any profile that has one from data rather than needing a React component per device. A profile without a layout renders as the grouped table. When a layout *is* declared the registry requires it to be complete — every declared control gets exactly one cell — because a control with no cell would simply vanish from the picture with nothing else reporting it. Both reach the frontend on `GET /api/rest/control-surface-types`.
 
+### Positions
+
+A profile may name its controls by **where they sit** (`position(name, controlId, part)`), so an agent can
+say "fader 1" or "row 4 strip 2" rather than `btn-26`. Names are normalised (trimmed, lower case, single
+spaces) and the registry fails fast on a name used twice, a control the profile does not declare, a part the
+control lacks, or a part named twice. The X-Touch names `fader 1`–`fader 8` and `main fader`, `encoder N` and
+`encoder N push` (1–16), `row R strip S` for the four button rows (row 4 the select row beneath the faders),
+`main button` (`btn-33`) and `transport rew|ff|loop|rec|stop|play` (`btn-34`–`39`); every bindable part has
+one. Positions are what MCP's surface tools speak (`docs/mcp-engineering.md`); REST does not serve them.
+
 ### DeviceMatcher
 
 `DeviceMatcher` subscribes to `MidiDeviceRegistry.events` and matches each attached `MidiDeviceHandle` against registered profiles by running `portPattern.matches(displayName)`. Emits:
@@ -461,6 +471,16 @@ The `ControlSurfaceBindingService` maintains an in-memory resolver cache rebuilt
 | `pickUp` | record (pad) | Button | The record on that pad into the desk's **hand**, stamped `SelectionSource.SURFACE`, replacing what was held. Health `missingPad`. No LED |
 | `place` | record (bank) | Button | Place what the hand holds as a pad on that bank through the **same append** `POST /busk/banks/{bankId}/pads` makes, then let go; an empty hand is a dropped press, a refused place leaves the item in the hand. Health `missingBank`. No LED |
 | `drop` | — | Button | `HandState.drop()`; a no-op on an empty hand. No LED |
+| `levelTo(attribute, percent)` | selection · group · fixture | Button (On) | A press writes `percent` of each head's range as a `level` would at that fader position — a hazer to zero, a wash to full. No LED |
+| `showGo` · `showBack` · `showStop` | — | Button | The **show's playhead** (`projects.active_stack_id`), as the Show view's transport: `showGo` starts the show with none (`performShowActivate`), GOes the playhead's stack, or crosses into the next stack in the running order when nothing is on deck or the stack has released at its end (`performShowAdvance`); `showBack` is GO BACK on the playhead's stack; `showStop` stops the show (`performShowStop`). With no playhead `showBack` is refused `NO_SHOW`. `showGo`'s LED is lit while the playhead's stack runs (`PLAYHEAD`, `STACK_RUN`) |
+| `showSelect` | record (stack) | Button | *Make live*: makes a running-order stack the playhead without firing it (`performShowGoTo`, stand-by), so the next `showGo` starts it. A busk stack is refused. LED lit while it is the playhead |
+| `playbackLevel(attribute, percent?)` | group · fixture | Continuous · Button (On) | The subject's attribute held **as playback** at a level (busk-surface-mcp plan D14, `fx/PlaybackLevels.kt`): a Layer 4 contributor of its own, each head's full value at a loose priority minted when it rises from 0, weighted by the fader (0..127 across 0–100 %), so it composes HTP with the stacks under it and below the programmer. **Clear does not take it and Record and Update do not read it**: none of it is the programmer's. At 0 its rows go. With `percent`, a button that sets it there ("hazer to zero"), lit while it stands there. Readout `PLAYBACK_LEVEL`. A target with no head with the attribute is refused `NO_HEADS`; health `unknownAttribute` for an attribute no patched fixture takes. A same-project reload carries the levels |
+| `fine` | — | Button: Toggle · While held | **Fine** on the encoder whose push it is (D15; refused at bind time anywhere else): in fine each detent moves that encoder's binding a quarter of a step (`EncoderModes.FINE_STEPS`) from where it stood. A `level` writes the fine position through `writeLevelFine`, so a slider lands between the 7-bit steps. While in fine the ring is not echoed and the jump rule takes every move (the device's own count and the fine position part company); going coarse shows the ring its value again. LED lit while in fine (`ENCODER_MODES`) |
+| `highlight` | selection | Button: While held · Toggle | The desk's **Highlight** (D16): every selected head's dimmer at full in the momentary `flash` owner, as the fixture sheet's Highlight does, and back to what was under it on release — or toggled, latched in `SurfaceHolds` until the next press. Nothing stays in the programmer, so Record never captures it. Refused `NOTHING_SELECTED` when no selected head has a dimmer. LED lit while on |
+| `fxSize` | selection · group · fixture | Continuous | The **Amount** of every Local FX painting a head of the subject (D17, `SelectionFxSpeed.setAmount`, an FX at its own pace included), 0..127 across 0–100 %. Readout: the lead FX's Amount (`FX_LIST`) |
+| `fadeTime(which)` | — | Continuous | The surface's **fade in** or **fade out** (D17, `SurfaceFadeTimes`, desk-wide, runtime only), 0..127 across 0–600 s, rounded to a tenth. Fade in is given to a cue the surface's `record` makes; fade out is what a surface `clear` or `release` whose own fade is 0 takes. Readout `FADE_TIMES` |
+| `cueScroll` | none (the playhead's stack) · record (stack) | Continuous | **Cue scroll** (D17): each detent steps the stack's standby a cue on or back from the cue on deck (`runState.setStandby`), stepping over the live cue and stopping at the stack's ends, so the next GO fires it. The ring shows where the cue on deck sits, first to last (`STACK_RUN`, `PLAYHEAD`). With no subject and no show running, refused `NO_SHOW` |
+| `tempoNudge(bpmPerStep)` | record (master) · none (master 1) | Continuous | **Nudge** a speed master (D18): each detent moves its tempo `bpmPerStep` (default 1, at most 10) from where it is (`SpeedMasterBank.nudge`, held within 20–300). The ring shows the tempo across 20–300 (`TEMPO`) |
 | `go` · `back` · `pause` · `stop` | record (stack) | Button | GO (`CueStackManager.go`), GO BACK (`advanceStack(BACKWARD)`), cancel the follow (`pauseAutoAdvance`), or an operator's **stop** (`stopStack`, busk-stack plan D6: the stack reads stopped at once and its cues fade over its release time, dropping the desk's arm except on a stack whose release is still running). Health `missingStack` |
 | `goTo` · `standby` | record (entry) | Button | GO TO one entry, starting its stack if stopped, nothing if it is already live (OSC plan D4); or arm it as the stack's next GO. The entry names its stack. A marker is refused (`NOT_A_CUE`). Health `missingCue` for an entry that has gone |
 | `fxAmount` | record (stack) | Continuous | `CueStackManager.setFxAmount` — 0..127 across 0–100 %, or an amount taken whole (an OSC float, D10). Fed back as `StackFxAmountEntry`. Health `missingStack` |
@@ -521,7 +541,7 @@ as `unknown`. Two callers share it:
 
 ### Bind-time refusals
 
-Six rules live on `ControlSurfaceBindingService` rather than in the REST routes, because the
+Seven rules live on `ControlSurfaceBindingService` rather than in the REST routes, because the
 service is the one door every write comes through:
 
 | Rule | Refuses | Code |
@@ -531,8 +551,17 @@ service is the one door every write comes through:
 | `refuseBySpec` | a subject the function's spec does not take — a fan on one fixture, a GO on a cue — or the function's own `refusal` (a busk page with both a page and a step), and a How it does not take | `BINDING_WRONG_SUBJECT` / `BINDING_WRONG_HOW` |
 | `refuseTriggerAttribute` | a `level`, `flash` or `encoderPage` naming a **one-shot trigger or its arm** (stage-view plan session 9): a trigger fires as an event, and a surface's door to one is `fire`, which needs the arm. Judged by `TriggerIndex` against the register; a target-less selection or encoder-bank name by every trigger's name. A **fixture command** (fixture optics plan session 7 — a reset, a lamp strike) is refused by the same rule through `CommandIndex`: a command runs from the fixture panel or `run_fixture_command`, never from a control | `TRIGGER_NOT_STORABLE`, `COMMAND_NOT_STORABLE` |
 | `refuseAxisOnNonColour` | an axis on an attribute that is not a colour — a fixture or group by the heads it reaches (`Heads.of` and `AttributeChannelResolver.isColour`, the dispatch lookup, so it can never disagree with a move), the selection or an encoder page by the rig's colour vocabulary (`Context.colourAttributes`). A missing fixture or an unknown attribute name is health's, not this rule's | `BINDING_AXIS_NEEDS_COLOUR` |
+| `refuseHoldToFire` | `holdToFire` on a binding no button press drives, or with How `WHILE_HELD` or `TOGGLE_HOLD_REPLACES`, which already use the hold | `BINDING_WRONG_HOW` |
 
-`putJob` applies the last two to each function item a job's write adds or changes (§"Jobs").
+`refusals(projectId, creates)` runs them all over a batch without writing, which `set_surface_mapping` uses to
+answer every problem at once.
+
+**Hold to fire.** A binding with `holdToFire` acts only once its button has been held for
+`SurfaceDispatch.HOLD_TO_FIRE_MS` (600 ms): the press arms a job in the same hold map a select's
+toggle-hold-replaces uses, so a release before then cancels it and nothing happens. It is for what an
+operator should not fire by brushing a key — a show GO, Record — and the label says so.
+
+`putJob` applies `refuseTriggerAttribute` and `refuseAxisOnNonColour` to each function item a job's write adds or changes (§"Jobs").
 
 The hand's three are the only place bindings there are — there is deliberately **no
 `HandPlaceInSlot` and no layer-stack place**, because neither a cue slot nor the programmer's layer
@@ -726,6 +755,10 @@ A control is re-read on its signals (`Signal`) and on nothing else:
 | `HOLDS` | `SurfaceHolds.changes`, by control part | flash LEDs, each device its own |
 | `FX_LIST` / `FX_SPEED_SHOWN` | `FxEngine.fxStateFlow` (per show) / `SelectionFxSpeed.shown` (sent past the cache) | FX speed |
 | `FAN` | `SelectionFan.shown` | fan encoders |
+| `PLAYHEAD` | `showChanged` (the project's `activeStackId`) | `showGo` and `showSelect` LEDs, cue scroll |
+| `PLAYBACK_LEVEL` | `PlaybackLevels.changes` (per show) | playback faders and `playbackLevel` buttons |
+| `ENCODER_MODES` | `EncoderModes.changes` | `fine` LEDs; every encoder ring is re-shown past the cache |
+| `FADE_TIMES` | `SurfaceFadeTimes.times` | fade time encoders |
 
 A selection change is a signal, not a rebuild: a level on the selection expands its heads again on the
 next read, and keeps them until the selection moves.
@@ -813,6 +846,7 @@ surfaces that turn it off locally.
 | Record · Update | `performProgrammerRecord` · `performProgrammerUpdate` | *(writes the show)* | The REST routes' cores; a recorded or updated live cue republishes as it would from the sheet |
 | Apply Look / Press palette | `ProgrammerLayerStack.toggle` | **Tier 2 (a programmer layer)** | The Look whole, the palette onto the selection; a busk pad's press is a pad hold instead |
 | Press pad | `BuskPressService` | **Tier 4 (a loose hold)**: a palette or Look pad's a pad hold (`PadHolds`, hall-notes D6), a cue pad's its cue's | Never staged by Blind, which holds back only the programmer. The pad's whole plan — solo siblings included — through the one implementation `POST /busk/pads/{id}/press` also uses |
+| Playback fader | `PlaybackLevels.set` | **Tier 4 (a playback contributor)** | Its own cue id below the pad holds' band (`PLAYBACK_CUE_BASE`), keeping each key's own rule; weight = fader. Not the programmer's, so Clear, Record and Update never see it |
 | Busk page buttons | `State.buskPageState` | *(no tier — a screen position)* | Moves the desk's page; every window *following* it moves too (a window may hold its own — `lib/buskPageFollow.ts`) |
 
 **A fader always writes the programmer, and reads back from it** (§"The readback"). Phase 6 added a second destination — when a cue-edit session was open for the project, `DefaultSurfaceActions.writeFixtureAttribute` / `writeGroupAttribute` routed to `cueEdit.setProperty` (the cue layer) instead, and `SurfaceFeedbackPublisher` drove the motor from the cue's Tier 4 value rather than the stage. Backend sweep item D1 retired the `cueEdit.*` family, so both halves are gone: one write destination. See [control-surface-plan.md](plans/completed/control-surface-plan.md) §Phase 6 for what the session-routing design was.
@@ -1034,7 +1068,9 @@ OSC in is implemented as a fixed address set over UDP and SLIP-framed TCP, with 
 - Network MIDI / RTP-MIDI
 - MSC (MIDI Show Control)
 - USB HID / vendor protocols (Stream Deck, Loupedeck)
-- Relative encoder encodings (Mackie, binary offset, two's complement)
+- Relative encoder encodings (Mackie, binary offset, two's complement). The relative functions
+  (`tempoNudge`, `cueScroll`) and `fine` read an absolute encoder as steps from its last position
+  instead (`midi/EncoderModes.kt`), which the ring feedback keeps in step with the device's count
 - SysEx-driven LCD text
 - Submasters
 - Multi-operator concurrent surface editing

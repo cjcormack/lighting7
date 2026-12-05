@@ -171,6 +171,9 @@ object BindingHealthEvaluator {
             is Does.EncoderPage ->
                 if (does.attribute in context.selectionAttributes) AssignmentHealth.Ok
                 else AssignmentHealth.UnknownAttribute(does.attribute)
+            is Does.PlaybackLevel ->
+                if (does.attribute in context.selectionAttributes) AssignmentHealth.Ok
+                else AssignmentHealth.UnknownAttribute(does.attribute)
             is Does.Palette ->
                 if (does.palette in context.validPaletteUuids) AssignmentHealth.Ok
                 else AssignmentHealth.MissingPalette(does.palette.toString())
@@ -191,6 +194,8 @@ object BindingHealthEvaluator {
             Does.PickUp, Does.Place, Does.Drop, Does.Go, Does.Back, Does.Pause, Does.Stop, Does.GoTo,
             Does.Standby, Does.FxAmount, is Does.Fire, Does.Blackout, is Does.GrandMaster, is Does.Tempo,
             Does.Tap, Does.Resync, is Does.TempoScale, is Does.Undo, is Does.BuskPage, is Does.SelectionStep,
+            Does.ShowGo, Does.ShowBack, Does.ShowStop, Does.ShowSelect, is Does.LevelTo,
+            Does.Fine, Does.Highlight, is Does.TempoNudge, Does.FxSize, is Does.FadeTime, Does.CueScroll,
             is Does.Unknown,
                 -> AssignmentHealth.Ok
         }

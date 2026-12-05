@@ -727,6 +727,16 @@ class SpeedMasterBank(
     }
 
     /**
+     * Move one master's tempo by [bpmDelta] (a surface's nudge encoder), by [scale]'s rule: from the
+     * tempo that runs, under the write's lock, held within the clock's range rather than refused, so
+     * a nudge at the top of the range is a no-op.
+     */
+    fun nudge(uuid: UUID?, bpmDelta: Double, source: SpeedMasterSource = SpeedMasterSource.MANUAL): TempoWriteOutcome =
+        tempoWrite(uuid) { entry ->
+            moveRunning(entry, (entry.clock.bpm.value + bpmDelta).coerceIn(MasterClock.MIN_BPM, MasterClock.MAX_BPM), source)
+        }
+
+    /**
      * Tap one master's tempo (null → master 1) at [atMs], by [setBpm]'s rule. Same refusal rules.
      * Every tap, the first included, lands the master's beat on it (beat-timing D1–D3): the one
      * door the rail, a surface and a script tap through, and a follower takes it through its

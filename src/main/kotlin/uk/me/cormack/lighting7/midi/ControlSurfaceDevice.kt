@@ -27,11 +27,23 @@ abstract class ControlSurfaceDevice {
     private val _banks = mutableListOf<BankDefinition>()
     private val _jobRegions = mutableListOf<JobRegion>()
     private var _layout: SurfaceLayout? = null
+    private val _positions = mutableListOf<SurfacePosition>()
 
     val controls: List<ControlDescriptor> get() = _controls
     val banks: List<BankDefinition> get() = _banks
     val jobRegions: List<JobRegion> get() = _jobRegions
     val layout: SurfaceLayout? get() = _layout
+    val positions: List<SurfacePosition> get() = _positions
+
+    /**
+     * Name a control part by where it sits on the panel (busk-surface-mcp plan D8): `fader 1`,
+     * `row 4 strip 2`, `encoder 3 push`. What an agent names a control by, so it need not learn the
+     * profile's ids. [ControlSurfaceRegistry] refuses a name used twice, a part named twice and a
+     * part the control does not have.
+     */
+    protected fun position(name: String, controlId: String, part: ControlPart = ControlPart.MAIN) {
+        _positions += SurfacePosition(name, controlId, part)
+    }
 
     /**
      * Declare a motorised fader. [motorCc] defaults to [cc] since most motor faders echo
@@ -222,5 +234,13 @@ abstract class ControlSurfaceDevice {
             channel = channel,
             bankId = id,
         )
+    }
+}
+
+/** A control part named by where it sits on the panel. */
+data class SurfacePosition(val name: String, val controlId: String, val part: ControlPart) {
+    companion object {
+        /** [name] as positions are compared: case and runs of spaces ignored. */
+        fun normalise(name: String): String = name.trim().lowercase().replace(Regex("\\s+"), " ")
     }
 }

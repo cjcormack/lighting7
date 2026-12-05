@@ -1654,7 +1654,7 @@ internal val setBlindTool = ToolDef(
 
 internal val applyPaletteTool = ToolDef(
     name = "apply_palette",
-    description = "Press a palette (by paletteId or paletteName) onto targets, as the desk's palette chips and pads do. " +
+    description = "Press a palette (by paletteId — its id or 'pal:{uuid}' — or paletteName) onto targets, as the desk's palette chips and pads do. " +
             "By default it toggles: a value palette writes references to itself (pal:{uuid}) as each head's programmer " +
             "values, which follow later edits to the palette; an FX palette puts on a programmer layer " +
             "(get_current_state's `programmer.layers`). Pressing again on heads it already covers takes it off them. " +
@@ -1668,7 +1668,7 @@ internal val applyPaletteTool = ToolDef(
     inputSchema = buildJsonObject {
         put("type", "object")
         put("properties", buildJsonObject {
-            put("paletteId", buildJsonObject { put("type", "integer") })
+            put("paletteId", paletteRefSchema("The palette: its id or its 'pal:{uuid}', as describe_rig lists both."))
             put("paletteName", buildJsonObject { put("type", "string") })
             put("targets", buildJsonObject {
                 put("type", "array")

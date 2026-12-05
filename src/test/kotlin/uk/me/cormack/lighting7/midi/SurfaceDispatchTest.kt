@@ -4,6 +4,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import uk.me.cormack.lighting7.history.HistorySource
+import uk.me.cormack.lighting7.history.WriteOrigin
 import uk.me.cormack.lighting7.models.CueTargetDto
 import uk.me.cormack.lighting7.testsupport.RecordedCall
 import uk.me.cormack.lighting7.testsupport.RecordingSurfaceActions
@@ -166,6 +167,62 @@ class SurfaceDispatchTest {
             listOf<RecordedCall>(RecordedCall.SelectTarget(wash, replace = false)),
             actions.calls,
             "a device unplugged mid-hold replaces nothing",
+        )
+    }
+
+    @Test
+    fun `a hold-to-fire press acts once held, and an early release fires nothing`() = runTest {
+        val held = SurfaceDispatch(actions, ActiveBankState(), EncoderBankState(), scope = { this }, holdToFireMs = 600L)
+        val go = Binding(Does.ShowGo, holdToFire = true)
+
+        assertEquals(ActionOutcome.Done("hold to fire"), held.dispatch(go, SurfaceDispatch.Input.Press, surface()))
+        advanceTimeBy(300L)
+        held.dispatch(go, SurfaceDispatch.Input.Release, surface())
+        advanceTimeBy(5_000L)
+        assertTrue(actions.calls.isEmpty(), "released early: ${actions.calls}")
+
+        held.dispatch(go, SurfaceDispatch.Input.Press, surface())
+        advanceTimeBy(700L)
+        held.dispatch(go, SurfaceDispatch.Input.Release, surface())
+        assertEquals(listOf<RecordedCall>(RecordedCall.ShowGo), actions.calls, "held past the hold")
+
+        actions.calls.clear()
+        val refused = held.dispatch(go, SurfaceDispatch.Input.Press, osc)
+        assertEquals(ActionOutcome.HOLD_TO_FIRE, (refused as ActionOutcome.Refused).code, "nothing to hold")
+        advanceTimeBy(5_000L)
+        assertTrue(actions.calls.isEmpty())
+    }
+
+    @Test
+    fun `a hold-to-fire press acts under the origin that armed it, and hands on what it answered`() = runTest {
+        val held = SurfaceDispatch(actions, ActiveBankState(), EncoderBankState(), scope = { this }, holdToFireMs = 600L)
+        val go = Binding(Does.ShowGo, holdToFire = true)
+        val origin = WriteOrigin(HistorySource.surface("x-touch"))
+        val later = mutableListOf<ActionOutcome>()
+        actions.outcome = { ActionOutcome.Refused("NOT_IN_SHOW", "not in a show") }
+
+        WriteOrigin.with(origin) { held.dispatch(go, SurfaceDispatch.Input.Press, surface()) { later += it } }
+        advanceTimeBy(700L)
+
+        assertEquals(listOf<WriteOrigin?>(origin), actions.answerOrigins.toList())
+        assertEquals(listOf<ActionOutcome>(ActionOutcome.Refused("NOT_IN_SHOW", "not in a show")), later)
+    }
+
+    @Test
+    fun `the show functions and level-to reach their actions`() {
+        assertEquals(ActionOutcome.DONE, press(Binding(Does.ShowGo)))
+        assertEquals(ActionOutcome.DONE, press(Binding(Does.ShowBack)))
+        assertEquals(ActionOutcome.DONE, press(Binding(Does.ShowStop)))
+        assertEquals(ActionOutcome.DONE, press(Binding(Does.ShowSelect, record(RecordKind.STACK, stack))))
+        assertEquals(ActionOutcome.DONE, press(Binding(Does.LevelTo("dimmer", 0), Subject.Group("hazer"))))
+        assertEquals(ActionOutcome.DONE, press(Binding(Does.LevelTo("dimmer", 100), Subject.Selection)))
+        assertEquals(
+            listOf(
+                RecordedCall.ShowGo, RecordedCall.ShowBack, RecordedCall.ShowStop, RecordedCall.ShowSelect(stack),
+                RecordedCall.LevelTo(Subject.Group("hazer"), "dimmer", 0),
+                RecordedCall.LevelTo(Subject.Selection, "dimmer", 100),
+            ),
+            actions.calls,
         )
     }
 

@@ -55,7 +55,8 @@ is nothing to pick up, and the reasoning is there so the idea isn't re-litigated
 | [`FU-FX-RAINBOW-WHEEL-SCROLL`](#fu-fx-rainbow-wheel-scroll) | Trigger | FX | an operator wants Rainbow Cycle, or another colour FX that does not step, on a colour-wheel head |
 | [`FU-STAGE-SPLIT-POOL`](#fu-stage-split-pool) | Trigger | Stage | an operator finds a split wheel's pool, drawn as the two slots' mix, misreads the beam |
 | [`FU-BUSK-MOMENTARY`](#fu-busk-momentary) | Trigger | Busk | an operator asks to flash a pad rather than latch it |
-| [`FU-BUSK-AI-LAYOUT`](#fu-busk-ai-layout) | Trigger | AI | a prompt asks the AI to make a busk bank or move a pad (pads themselves landed in moving-head-fx S7) |
+| [`FU-BUSK-PAD-FACE`](#fu-busk-pad-face) | Trigger | Busk | an operator asks to label or colour a pad apart from its record |
+| [`FU-SURFACE-VENUE-BINDINGS`](#fu-surface-venue-bindings) | Trigger | MIDI | a show on a venue should inherit the venue's surface map |
 | [`FU-BUSK-PAD-SIZE`](#fu-busk-pad-size) | Trigger | Busk | a page needs more density than width and flow give |
 | [`FU-BUSK-EDIT-CONCURRENCY`](#fu-busk-edit-concurrency) | Trigger | Busk | two desks edit one busk page at once |
 | [`FU-STATE-PROJECT-SCOPED`](#fu-state-project-scoped) | Ready | State | fired 2026-10-01: the desk's arm is a fourth (stage-view session 9); rig safety a fifth (venue-visit S6) |
@@ -809,25 +810,27 @@ same gesture and the press-handling can be shared.
 
 ---
 
-### `FU-BUSK-AI-LAYOUT`
+### `FU-BUSK-PAD-FACE`
 
-**The AI surface knows nothing about the busk layout** · Trigger · Busk-layout plan (2026-09-04), §7
+**A pad has no label or colour of its own** · Trigger · Busk-surface MCP plan (2026-12-05), D5
 
-There is no `add_busk_pad`, no `create_busk_bank`, and nothing that reads a page. `AiToolSchemas`
-gained nothing when the layout landed: the layout is the operator's own arrangement, and the
-whole-page write (`PUT /busk/pages/{id}/layout`) is a poor shape for a tool — a model that has to
-resend every row to move one pad will lose a bank.
+A pad's face is its record's: `BuskPadDto` embeds the record's DTO and the busk view draws that. A label
+or colour per pad is a schema change (a portable column on `busk_pads`, its sync DTO and the round trip),
+a busk-view change, and `set_busk_pads` fields.
 
-If it lands, the shape is probably additive tools over the page (append a pad to a named bank,
-create a bank in a named column) implemented on top of the whole-page write server-side, so the
-route keeps its one renumbering.
+**Trigger**: an operator asks to label or colour a pad apart from its record.
 
-**Trigger**: a prompt asks the AI to put something on a busk page.
+---
 
-**Partly landed** (moving-head-fx plan session 7): `get_busk_pads` reads the pages and
-`set_busk_pads` adds, repoints and removes pads in banks the desk already has. What remains is the
-layout itself: creating a page, column or bank, and moving a pad between banks or within one. Its
-trigger is now a prompt that asks the AI to lay a page out.
+### `FU-SURFACE-VENUE-BINDINGS`
+
+**A show on a venue does not inherit the venue's surface map** · Trigger · Busk-surface MCP plan (2026-12-05), D7
+
+Bindings are per project and name records by uuid. A venue may hold its own, for its own records, but a
+show on it reads only its own rows. Inheriting would need `resolve` to read the pinned version's rows
+beneath the show's, and the Surfaces view to say which a binding is.
+
+**Trigger**: a show on a venue should inherit the venue's surface map.
 
 ---
 
@@ -3413,6 +3416,14 @@ file's git history; durable mechanism notes belong in `docs/*-engineering.md`.
 
 ### 2026-12
 
+- `FU-BUSK-AI-LAYOUT` — `set_busk_layout` lays pages, rows, columns and banks out over the whole-page write,
+  and `set_busk_pads` inserts and moves pads (busk-surface-mcp plan).
+- `FU-SURFACE-PLAYBACK-LEVEL` — `playbackLevel` holds a group's or fixture's attribute as a Layer 4
+  contributor at the fader's weight, which Clear, Record and Update never see (busk-surface-mcp plan D14).
+- `FU-SURFACE-ENCODER-FINE` — `fine` on an encoder's push moves that encoder a quarter step a detent
+  from where it stood (busk-surface-mcp plan D15).
+- `FU-SURFACE-PROGRAMMER-ENCODERS` — `highlight`, `fxSize`, `fadeTime` and `cueScroll`, and
+  `tempoNudge` beside them (busk-surface-mcp plan D16–D18).
 - `FU-FX-PER-STEP-TIMING` — per step is `cycleUnit: STEP` (beat-timing plan session 4) and per head
   `timing: HEAD`, asked as one *Count by* control, which Wave's *Chase* preset names (beats-everywhere
   plan session 2).

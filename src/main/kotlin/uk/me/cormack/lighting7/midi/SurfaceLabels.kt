@@ -160,6 +160,20 @@ object SurfaceLabels {
             Does.Place -> with("Place in")
             Does.Drop -> "Let go"
             Does.Go -> with("GO")
+            Does.ShowGo -> "Show GO"
+            Does.ShowBack -> "Show Back"
+            Does.ShowStop -> "Show Stop"
+            Does.ShowSelect -> with("Make live")
+            is Does.LevelTo -> with("${attributeWord(does.attribute)} to ${does.percent}%")
+            is Does.PlaybackLevel -> with(
+                "${attributeWord(does.attribute)} playback" + (does.percent?.let { " to $it%" } ?: ""),
+            )
+            Does.Fine -> "Fine"
+            Does.Highlight -> "Highlight"
+            is Does.TempoNudge -> master("Tempo nudge", on, names)
+            Does.FxSize -> with("FX size")
+            is Does.FadeTime -> if (does.which == FadeKind.IN) "Fade in" else "Fade out"
+            Does.CueScroll -> with("Cue scroll")
             Does.Back -> with("Back")
             Does.Pause -> with("Pause")
             Does.Stop -> with("Stop")
@@ -201,6 +215,11 @@ object SurfaceLabels {
      * a button names its light. [control] says which picture the sentence is about.
      */
     fun shows(binding: Binding, control: ControlDescriptor?, names: SurfaceNames): String {
+        val light = light(binding, control, names)
+        return if (binding.holdToFire) "$light Acts only once held for ${SurfaceDispatch.HOLD_TO_FIRE_MS} ms." else light
+    }
+
+    private fun light(binding: Binding, control: ControlDescriptor?, names: SurfaceNames): String {
         val s = names.subject(binding.on) ?: "it"
         val continuous = when (control) {
             is FaderDescriptor -> if (control.hasMotor) "The motor shows" else "The fader picks up from"
@@ -238,12 +257,22 @@ object SurfaceLabels {
             Does.Pad -> "Lit while $s is on."
             Does.ArmInclude -> "Lit while Include is armed or latched on this device."
             Does.Go -> "Lit while $s is running."
+            Does.ShowGo -> "Lit while the show's playhead stack is running."
+            Does.ShowSelect -> "Lit while $s is the show's playhead."
+            is Does.PlaybackLevel -> does.percent?.let { "Lit while $s's playback level stands at $it%." }
+                ?: "$continuous $s's ${attributeWord(does.attribute).lowercase()} playback level."
+            Does.Fine -> "Lit while this encoder is in fine."
+            Does.Highlight -> "Lit while the highlight is on."
+            Does.FxSize -> "$continuous the Amount of the first Local FX on $s."
+            is Does.FadeTime -> "$continuous the surface's fade ${if (does.which == FadeKind.IN) "in" else "out"}, " +
+                "0–${number(FADE_SCALE.max)} s."
             Does.Blackout -> if (binding.how == How.OFF) "Lit while blackout is off." else "Lit while blackout is on."
             is Does.EncoderPage -> "Lit while ${attributeWord(does.attribute).lowercase()} is the encoder page."
             is Does.BuskPage -> if (binding.on is Subject.Record) "Lit while $s is showing." else NO_LIGHT
             Does.PickUp, Does.Place, Does.Drop, Does.Back, Does.Pause, Does.Stop, Does.GoTo, Does.Standby, is Does.Fire,
             Does.Tap, Does.Resync, is Does.TempoScale, is Does.Layer, is Does.Undo, is Does.WindowFocus, is Does.WindowSheet,
             is Does.SelectionStep, is Does.Clear, is Does.Release, Does.Record, Does.Update, is Does.Unknown,
+            Does.ShowBack, Does.ShowStop, is Does.LevelTo, is Does.TempoNudge, Does.CueScroll,
                 -> NO_LIGHT
         }
     }

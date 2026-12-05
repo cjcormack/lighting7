@@ -86,7 +86,11 @@ sealed interface Does {
         }
 
         override fun act(on: Subject, op: Op, ctx: SurfaceContext): Acted = when (op) {
-            is Op.Move -> done { ctx.actions.writeLevel(on, attribute, op.value7Bit, axis) }
+            is Op.Move -> done {
+                val fine = op.fine
+                if (fine == null) ctx.actions.writeLevel(on, attribute, op.value7Bit, axis)
+                else ctx.actions.writeLevelFine(on, attribute, fine, axis)
+            }
             else -> wrongKind(op)
         }
     }
@@ -515,6 +519,297 @@ sealed interface Does {
         override fun act(on: Subject, op: Op, ctx: SurfaceContext) = entry(on, op) { ctx.actions.cueStackStandby(it) }
     }
 
+    /**
+     * The Show view's GO on the show's playhead (busk-surface-mcp plan D10): start the show when it
+     * is not running, else GO the playhead's stack, or cross into the next stack in the running order
+     * when it has nothing on deck.
+     */
+    @Serializable
+    @SerialName("showGo")
+    data object ShowGo : Does {
+        override val spec get() = showPress
+        override fun led(binding: Binding, site: FeedbackSite): Led = Led.Light(setOf(Signal.PLAYHEAD, Signal.STACK_RUN)) {
+            playhead()?.let(::stackRunning) == true
+        }
+
+        override fun act(on: Subject, op: Op, ctx: SurfaceContext) = show(op) { ctx.actions.showGo() }
+    }
+
+    /** GO BACK on the show's playhead stack. */
+    @Serializable
+    @SerialName("showBack")
+    data object ShowBack : Does {
+        override val spec get() = showPress
+        override fun led(binding: Binding, site: FeedbackSite): Led = Led.None
+
+        override fun act(on: Subject, op: Op, ctx: SurfaceContext) = show(op) { ctx.actions.showBack() }
+    }
+
+    /** The Show view's Stop: the playhead's stack stops and the show is no longer running. */
+    @Serializable
+    @SerialName("showStop")
+    data object ShowStop : Does {
+        override val spec get() = showPress
+        override fun led(binding: Binding, site: FeedbackSite): Led = Led.None
+
+        override fun act(on: Subject, op: Op, ctx: SurfaceContext) = show(op) { ctx.actions.showStop() }
+    }
+
+    /**
+     * Make a stack in the running order the show's playhead, standing by on it without firing: the
+     * Show view's *Make this stack live*. Lit while it is the playhead.
+     */
+    @Serializable
+    @SerialName("showSelect")
+    data object ShowSelect : Does {
+        override val spec get() = stackPress
+        override fun led(binding: Binding, site: FeedbackSite): Led {
+            val stackId = binding.on.recordUuid(RecordKind.STACK)?.let(site::stackId) ?: return Led.Light(emptySet()) { false }
+            return Led.Light(setOf(Signal.PLAYHEAD)) { playhead() == stackId }
+        }
+
+        override fun act(on: Subject, op: Op, ctx: SurfaceContext) = stack(on, op) { ctx.actions.showSelect(it) }
+    }
+
+    /**
+     * Set each head's [attribute] to [percent] of its own range and leave it, in the programmer: the
+     * sticky counterpart of [Flash] (busk-surface-mcp plan D11).
+     */
+    @Serializable
+    @SerialName("levelTo")
+    data class LevelTo(val attribute: String, val percent: Int) : Does {
+        init {
+            require(percent in 0..100) { "A level is 0–100 %" }
+        }
+
+        override val spec get() = Spec(WritesTo.LOCAL, HEADS, BUTTON, defaultHow = How.ON)
+        override fun led(binding: Binding, site: FeedbackSite): Led = Led.None
+
+        override fun act(on: Subject, op: Op, ctx: SurfaceContext): Acted =
+            if (op == Op.On || op == Op.Toggle) done { ctx.actions.levelTo(on, attribute, percent) } else wrongKind(op)
+    }
+
+    /**
+     * A group's or fixture's [attribute] as a **playback level** (busk-surface-mcp plan D14): a fader
+     * holds it as playback at its position, 0–100 % of each head's range, above the stacks and below
+     * the programmer; Clear does not sweep it and Record does not read it. With a [percent], a button
+     * that sets the level there ("hazer to zero"). A level taken whole (OSC) is a percentage.
+     */
+    @Serializable
+    @SerialName("playbackLevel")
+    data class PlaybackLevel(val attribute: String, val percent: Int? = null) : Does {
+        init {
+            require(percent == null || percent in 0..100) { "A playback level is 0–100 %" }
+        }
+
+        override val spec get() =
+            if (percent == null) Spec(WritesTo.PLAYBACK, NAMED_HEADS, CONTINUOUS)
+            else Spec(WritesTo.PLAYBACK, NAMED_HEADS, BUTTON, defaultHow = How.ON)
+
+        override fun led(binding: Binding, site: FeedbackSite): Led {
+            val level = percent ?: return Led.None
+            val target = binding.on.asTarget() ?: return Led.None
+            // Lit while the level stands where the button puts it.
+            return Led.Light(setOf(Signal.PLAYBACK_LEVEL)) { playbackLevel(target, attribute)?.let { Math.round(it * 100).toInt() == level } == true }
+        }
+
+        override fun read(binding: Binding, site: FeedbackSite): Readout? {
+            if (percent != null) return null
+            val target = binding.on.asTarget() ?: return null
+            return Readout(setOf(Signal.PLAYBACK_LEVEL)) {
+                playbackLevel(target, attribute)?.let { Reading.Value(Scale7Bit.UNIT.to7(it)) } ?: Reading.Nothing
+            }
+        }
+
+        override fun act(on: Subject, op: Op, ctx: SurfaceContext): Acted {
+            val target = on.asTarget() ?: return wrongSubject(on)
+            return when (op) {
+                is Op.Move -> answered(ctx.actions.setPlaybackLevel(target, attribute, op.unit))
+                is Op.Set -> answered(ctx.actions.setPlaybackLevel(target, attribute, op.value.coerceIn(0.0, 100.0) / 100.0))
+                Op.On, Op.Toggle -> percent?.let { answered(ctx.actions.setPlaybackLevel(target, attribute, it / 100.0)) } ?: wrongKind(op)
+                else -> wrongKind(op)
+            }
+        }
+    }
+
+    /**
+     * An encoder's push as **fine** for that encoder (busk-surface-mcp plan D15): toggled, or on while
+     * held. In fine each detent moves its binding a [EncoderModes.FINE_STEPS]th of a coarse step, from
+     * where it stood. Lit while the encoder is in fine. Only an encoder's push takes it.
+     */
+    @Serializable
+    @SerialName("fine")
+    data object Fine : Does {
+        override val spec get() = Spec(WritesTo.DESK, NONE, BUTTON, setOf(How.TOGGLE, How.WHILE_HELD), How.TOGGLE)
+        override fun led(binding: Binding, site: FeedbackSite): Led {
+            val key = EncoderModes.Key(site.displayKey, site.control.controlId)
+            return Led.Light(setOf(Signal.ENCODER_MODES)) { fine(key) }
+        }
+
+        override fun act(on: Subject, op: Op, ctx: SurfaceContext): Acted {
+            val hold = ctx.origin.hold
+                ?: return Acted(ActionOutcome.Refused(ActionOutcome.WRONG_KIND, "fine is an encoder's push"))
+            val key = EncoderModes.Key(hold.displayKey, hold.controlId)
+            return when (op) {
+                Op.Toggle -> Acted(ActionOutcome.Done(if (ctx.modes.toggleFine(key)) "fine" else "coarse"))
+                Op.On -> {
+                    val turnedOn = ctx.modes.setFine(key, true)
+                    Acted(ActionOutcome.Done("fine"), release = { if (turnedOn) ctx.modes.setFine(key, false) })
+                }
+                Op.Off -> Acted(ActionOutcome.Done(if (ctx.modes.setFine(key, false)) "coarse" else "already coarse"))
+                else -> wrongKind(op)
+            }
+        }
+    }
+
+    /**
+     * The desk's **Highlight** on the shared selection (busk-surface-mcp plan D16): every selected
+     * head's dimmer at full, as the fixture sheet's Highlight does, and back to what was under it when
+     * it goes — held, or toggled on and off. It writes the momentary owner, so nothing stays in the
+     * programmer and Record never captures it. Lit while it is on.
+     */
+    @Serializable
+    @SerialName("highlight")
+    data object Highlight : Does {
+        override val spec get() = Spec(WritesTo.LOCAL, SELECTION, BUTTON, setOf(How.WHILE_HELD, How.TOGGLE), How.WHILE_HELD)
+        override fun led(binding: Binding, site: FeedbackSite): Led = Led.Light(setOf(Signal.HOLDS)) { held(site.hold) || latched(site.hold) }
+
+        override fun act(on: Subject, op: Op, ctx: SurfaceContext): Acted = when (op) {
+            Op.On -> highlighted(ctx.actions.highlightPress())
+            Op.Off -> Acted(ActionOutcome.DONE)
+            Op.Toggle -> {
+                val hold = ctx.origin.hold
+                if (hold != null && ctx.holds.unlatch(hold)) {
+                    Acted(ActionOutcome.Done("off"))
+                } else {
+                    val release = ctx.actions.highlightPress()
+                    if (release != null && hold != null) ctx.holds.latch(hold, release)
+                    highlighted(release)
+                }
+            }
+            else -> wrongKind(op)
+        }
+
+        private fun highlighted(release: (() -> Unit)?) =
+            if (release == null) Acted(ActionOutcome.Refused(ActionOutcome.NOTHING_SELECTED, "no selected head has a dimmer"))
+            else Acted(ActionOutcome.Done("on"), release)
+    }
+
+    /**
+     * A speed master's tempo **nudged** (busk-surface-mcp plan D18): each step an encoder turns moves it
+     * [bpmPerStep] BPM, up or down, from wherever it is (master 1 with no subject). The ring shows the
+     * tempo across the clock's whole range, so the device counts on from there. A value taken whole
+     * (OSC) is a change in BPM.
+     */
+    @Serializable
+    @SerialName("tempoNudge")
+    data class TempoNudge(val bpmPerStep: Double = 1.0) : Does {
+        init {
+            require(bpmPerStep.isFinite() && bpmPerStep > 0.0 && bpmPerStep <= MAX_NUDGE_STEP) { "A nudge step is above 0 and at most $MAX_NUDGE_STEP BPM" }
+        }
+
+        override val spec get() = Spec(WritesTo.TEMPO, MASTER_OR_FIRST, CONTINUOUS)
+        override fun led(binding: Binding, site: FeedbackSite): Led = Led.None
+        override fun read(binding: Binding, site: FeedbackSite): Readout? {
+            val master = master(binding.on) ?: return null
+            return Readout(setOf(Signal.TEMPO)) { tempo(master.value)?.let { Reading.Value(NUDGE_SCALE.to7(it)) } ?: Reading.Nothing }
+        }
+
+        override fun act(on: Subject, op: Op, ctx: SurfaceContext): Acted {
+            val master = master(on) ?: return wrongSubject(on)
+            return when (op) {
+                is Op.Move -> {
+                    val delta = op.delta ?: return Acted(ActionOutcome.Done("counting from here"))
+                    if (delta == 0) Acted(ActionOutcome.DONE) else answered(ctx.actions.nudgeSpeedMaster(master.value, delta * bpmPerStep))
+                }
+                is Op.Set -> answered(ctx.actions.nudgeSpeedMaster(master.value, op.value))
+                else -> wrongKind(op)
+            }
+        }
+
+        companion object {
+            const val MAX_NUDGE_STEP = 10.0
+            private val NUDGE_SCALE = Scale7Bit(MasterClock.MIN_BPM, MasterClock.MAX_BPM)
+        }
+    }
+
+    /**
+     * The **FX size** of the Local FX painting the subject's heads (busk-surface-mcp plan D17): each
+     * one's Amount, 0..127 across 0–100 %, as the FX sheet's Amount sets it. The ring shows the lead
+     * FX's. An amount taken whole (OSC) is 0–1.
+     */
+    @Serializable
+    @SerialName("fxSize")
+    data object FxSize : Does {
+        override val spec get() = Spec(WritesTo.LOCAL, HEADS, CONTINUOUS)
+        override fun led(binding: Binding, site: FeedbackSite): Led = Led.None
+        override fun read(binding: Binding, site: FeedbackSite): Readout {
+            val on = binding.on
+            val signals = if (on == Subject.Selection) setOf(Signal.FX_LIST, Signal.SELECTION) else setOf(Signal.FX_LIST)
+            return Readout(signals) { fxLeadAmount(on)?.let { Reading.Value(Scale7Bit.UNIT.to7(it)) } ?: Reading.Nothing }
+        }
+
+        override fun act(on: Subject, op: Op, ctx: SurfaceContext): Acted = when (op) {
+            is Op.Move -> answered(ctx.actions.setFxSize(on, op.unit))
+            is Op.Set -> answered(ctx.actions.setFxSize(on, op.value))
+            else -> wrongKind(op)
+        }
+    }
+
+    /**
+     * The surface's fade **in** or fade **out** time ([SurfaceFadeTimes]), 0..127 across the
+     * programmer's fade range: the fade a cue the surface records is given, and the fade a surface
+     * Clear or Release takes when its own is 0. A time taken whole (OSC) is seconds.
+     */
+    @Serializable
+    @SerialName("fadeTime")
+    data class FadeTime(val which: FadeKind) : Does {
+        override val spec get() = Spec(WritesTo.DESK, NONE, CONTINUOUS)
+        override fun led(binding: Binding, site: FeedbackSite): Led = Led.None
+        override fun read(binding: Binding, site: FeedbackSite): Readout =
+            Readout(setOf(Signal.FADE_TIMES)) { Reading.Value(FADE_SCALE.to7(fadeTime(which))) }
+
+        override fun act(on: Subject, op: Op, ctx: SurfaceContext): Acted = when (op) {
+            is Op.Move -> answered(ctx.actions.setFadeTime(which, op.unit * FADE_SCALE.max))
+            is Op.Set -> answered(ctx.actions.setFadeTime(which, op.value))
+            else -> wrongKind(op)
+        }
+    }
+
+    /**
+     * **Cue scroll** (busk-surface-mcp plan D17): each step an encoder turns moves a stack's standby one
+     * cue on or back — the show's playhead stack with no subject — so the next GO fires it. The ring
+     * shows where the cue on deck sits in the stack, first to last, so the device counts on from there
+     * and stops at the stack's ends. A value taken whole (OSC) is a number of cues.
+     */
+    @Serializable
+    @SerialName("cueScroll")
+    data object CueScroll : Does {
+        override val spec get() = Spec(WritesTo.PLAYBACK, setOf(SubjectKind.NONE, SubjectKind.STACK), CONTINUOUS)
+        override fun led(binding: Binding, site: FeedbackSite): Led = Led.None
+        override fun read(binding: Binding, site: FeedbackSite): Readout {
+            val named = binding.on.recordUuid(RecordKind.STACK)
+            val stackId = named?.let(site::stackId)
+            return Readout(setOf(Signal.STACK_RUN, Signal.PLAYHEAD)) {
+                (if (named != null && stackId == null) null else standbyPlace(stackId))
+                    ?.let { Reading.Value(Scale7Bit.UNIT.to7(it)) } ?: Reading.Nothing
+            }
+        }
+
+        override fun act(on: Subject, op: Op, ctx: SurfaceContext): Acted {
+            val stack = on.recordUuid(RecordKind.STACK)
+            if (stack == null && on != Subject.None) return wrongSubject(on)
+            return when (op) {
+                is Op.Move -> {
+                    val delta = op.delta ?: return Acted(ActionOutcome.Done("counting from here"))
+                    if (delta == 0) Acted(ActionOutcome.DONE) else answered(ctx.actions.cueScroll(stack, delta))
+                }
+                is Op.Set -> answered(ctx.actions.cueScroll(stack, op.value.roundToLong().toInt()))
+                else -> wrongKind(op)
+            }
+        }
+    }
+
     /** A stack's FX amount: 0..127 across 0–100 %, or an amount taken whole, 0–1. */
     @Serializable
     @SerialName("fxAmount")
@@ -844,16 +1139,26 @@ val Does.named: Named?
         // Its attribute is the device's encoder page, which no binding names.
         Does.PageLevel -> null
         is Does.Flash -> Named.Attribute(attribute)
+        is Does.LevelTo -> Named.Attribute(attribute)
+        is Does.PlaybackLevel -> Named.Attribute(attribute)
         is Does.EncoderPage -> Named.Attribute(attribute, axis)
         is Does.Fire -> Named.Trigger(trigger)
         Does.Select, Does.Locate, is Does.Fan, Does.FxSpeed, is Does.Palette, Does.Look, Does.Cue, Does.Pad, Does.ArmInclude,
         Does.PickUp, Does.Place, Does.Drop, Does.Go, Does.Back, Does.Pause, Does.Stop, Does.GoTo,
+        Does.ShowGo, Does.ShowBack, Does.ShowStop, Does.ShowSelect,
         Does.Standby, Does.FxAmount, Does.Blackout, is Does.GrandMaster, is Does.Tempo, Does.Tap, Does.Resync,
         is Does.TempoScale, is Does.Layer, is Does.Undo, is Does.BuskPage, is Does.WindowFocus,
         is Does.WindowSheet, is Does.SelectionStep, is Does.Clear, is Does.Blind, is Does.Release, Does.Record,
-        Does.Update, is Does.Unknown,
+        Does.Update, Does.Fine, Does.Highlight, is Does.TempoNudge, Does.FxSize, is Does.FadeTime, Does.CueScroll, is Does.Unknown,
             -> null
     }
+
+/** Which of the surface's fade times a [Does.FadeTime] sets. */
+@Serializable
+enum class FadeKind { IN, OUT }
+
+/** A fade time encoder's travel: 0 to the programmer's longest fade. */
+internal val FADE_SCALE = Scale7Bit(0.0, MAX_PROGRAMMER_FADE_SECONDS)
 
 /** Which key an [Does.Undo] binding is. */
 @Serializable
@@ -901,12 +1206,16 @@ private fun requireFade(fade: Double) =
 private fun fadeMs(fade: Double): Long = (fade * 1000).roundToLong()
 
 private val stackPress = Spec(WritesTo.PLAYBACK, setOf(SubjectKind.STACK), BUTTON, defaultHow = How.ON)
+private val showPress = Spec(WritesTo.PLAYBACK, NONE, BUTTON, defaultHow = How.ON)
 private val entryPress = Spec(WritesTo.PLAYBACK, setOf(SubjectKind.ENTRY), BUTTON, defaultHow = How.ON)
 
 private fun Does.stack(on: Subject, op: Op, act: (UUID) -> ActionOutcome): Acted {
     val stack = on.recordUuid(RecordKind.STACK) ?: return wrongSubject(on)
     return if (op == Op.On || op == Op.Toggle) answered(act(stack)) else wrongKind(op)
 }
+
+private fun Does.show(op: Op, act: () -> ActionOutcome): Acted =
+    if (op == Op.On || op == Op.Toggle) answered(act()) else wrongKind(op)
 
 private fun Does.entry(on: Subject, op: Op, act: (UUID) -> ActionOutcome): Acted {
     val entry = on.recordUuid(RecordKind.ENTRY) ?: return wrongSubject(on)

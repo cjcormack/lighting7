@@ -43,6 +43,8 @@ class AiTools(private val state: State) {
     private val programmer = ProgrammerTools(state)
     private val cueReading = CueReading(state)
     private val buskPads = BuskPadTools(state)
+    private val buskLayout = BuskLayoutTools(state)
+    private val surfaces = SurfaceTools(state)
 
     val toolDefs: List<ToolDef> = listOf(
         createLookTool,
@@ -86,6 +88,10 @@ class AiTools(private val state: State) {
         runFixtureCommandTool,
         getBuskPadsTool,
         setBuskPadsTool,
+        setBuskLayoutTool,
+        listSurfacesTool,
+        getSurfaceMappingTool,
+        setSurfaceMappingTool,
     )
 
     /**
@@ -136,6 +142,10 @@ class AiTools(private val state: State) {
                 RUN_FIXTURE_COMMAND -> executeRunFixtureCommand(input)
                 "get_busk_pads" -> buskPads.getBuskPads()
                 "set_busk_pads" -> buskPads.setBuskPads(input)
+                "set_busk_layout" -> buskLayout.setBuskLayout(input)
+                "list_surfaces" -> surfaces.listSurfaces()
+                "get_surface_mapping" -> surfaces.getSurfaceMapping(input)
+                "set_surface_mapping" -> surfaces.setSurfaceMapping(input)
                 else -> ToolExecutionResult(
                     success = false,
                     description = "Unknown tool: $name",

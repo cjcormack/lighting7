@@ -1240,6 +1240,10 @@ fun seedRichProject(state: State): Int = transaction(state.database) {
     bind("button-12", Binding(Does.BuskPage(-1)), sortOrder = 14)
     // A stack's FX amount on a fader.
     bind("fader-2", Binding(Does.FxAmount, Subject.Record(RecordKind.STACK, stack1.uuid)), sortOrder = 15)
+    // The show's playhead, a sticky level and a button held to fire (busk-surface-mcp plan).
+    bind("button-14", Binding(Does.ShowGo, holdToFire = true), sortOrder = 32)
+    bind("button-15", Binding(Does.ShowSelect, Subject.Record(RecordKind.STACK, stack2.uuid)), sortOrder = 33)
+    bind("button-16", Binding(Does.LevelTo("dimmer", 40), Subject.Group("front-wash")), sortOrder = 34)
 
     // Surface jobs (v55): groups on Layer A's strips with a gap, wheels
     // on both layers, and a stack's transport naming it by uuid — which the clone remaps.

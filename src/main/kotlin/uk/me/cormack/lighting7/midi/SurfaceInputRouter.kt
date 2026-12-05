@@ -60,6 +60,8 @@ class SurfaceInputRouter(
     private val ensureHistory: (Int) -> Unit = {},
     /** Identify mode, which takes a touch before dispatch sees it. */
     private val identify: SurfaceIdentify? = null,
+    /** Each encoder's last position and fine, shared with the feedback publisher. */
+    modes: EncoderModes = EncoderModes(),
 ) {
     companion object {
         private val logger = LoggerFactory.getLogger(SurfaceInputRouter::class.java)
@@ -80,7 +82,7 @@ class SurfaceInputRouter(
     private var matcherJob: Job? = null
     private var scope: CoroutineScope? = null
 
-    private val dispatch = SurfaceDispatch(actions, bankState, encoderBankState, holds, { scope }, selectHoldMs)
+    private val dispatch = SurfaceDispatch(actions, bankState, encoderBankState, holds, modes, scope = { scope }, selectHoldMs = selectHoldMs)
 
     private val inputJobs = ConcurrentHashMap<String /* displayKey */, Job>()
 
@@ -203,7 +205,10 @@ class SurfaceInputRouter(
                 val binding = resolveBinding(deviceTypeKey, displayKey, input.control.controlId, input.part) ?: return
                 if (isDeadBinding(binding)) return
                 latencyTracker.measure(MidiLatencyStage.INGRESS_BUTTON) {
-                    report(binding, dispatch.dispatch(binding.binding, SurfaceDispatch.Input.Press, origin(deviceTypeKey, displayKey, binding, input.part)))
+                    val outcome = dispatch.dispatch(binding.binding, SurfaceDispatch.Input.Press, origin(deviceTypeKey, displayKey, binding, input.part)) {
+                        report(binding, it)
+                    }
+                    report(binding, outcome)
                 }
             }
             is ControlInputIndex.Input.Release -> {

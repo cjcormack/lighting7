@@ -291,6 +291,13 @@ class Show(
         state = { state },
     )
 
+    /** The surfaces' playback faders (busk-surface-mcp plan D14): a group's or fixture's level held as playback. */
+    val playbackLevels = uk.me.cormack.lighting7.fx.PlaybackLevels(
+        cueLayer = fxEngine.cueLayer,
+        fixtures = { fixtures },
+        mintSeq = { cueStackManager.holds.mintLooseSeq() },
+    )
+
     /**
      * Move in dark (move-in-dark plan D1, D6): dark heads moved ahead of the cue that lights them, as
      * one contributor per live stack in the cue tier. Watched from [start] to [close]; the stack
@@ -552,6 +559,7 @@ class Show(
                 runCatching { cueStackManager.holds.takeLooseCue(state, cueId, fireEvents = false, setTempo = false) }
                     .onFailure { logger.warn("Reload could not bring back loose cue {}: {}", cueId, it.message) }
             }
+            step("carry the playback levels") { playbackLevels.restore(carry.playbackLevels) }
 
             // After the GOs and standbys, which say what each stack moves for, and before the rig is
             // republished, so a head already in place stays there through the crossfade below.

@@ -82,6 +82,7 @@ data class ResolvedPart(
     val does: Does? = null,
     val on: Subject? = null,
     val how: How? = null,
+    val holdToFire: Boolean = false,
     /** The catalogue entry [does] is ([SurfaceCatalogue.entryOf]); null for an unreadable row. */
     val entry: String? = null,
     val takeoverPolicy: String? = null,
@@ -186,6 +187,7 @@ object SurfaceMaps {
             does = binding.does,
             on = binding.on,
             how = binding.how,
+            holdToFire = binding.holdToFire,
             entry = SurfaceCatalogue.entryOf(binding.does),
             takeoverPolicy = resolved.takeoverPolicy?.name,
             label = SurfaceLabels.label(binding, names, profile),

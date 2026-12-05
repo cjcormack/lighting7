@@ -134,6 +134,7 @@ class SurfaceFeedbackPublisherTest {
         val bankState = ActiveBankState()
         val encoderBankState = EncoderBankState()
         val holds = SurfaceHolds()
+        val modes = EncoderModes()
         val scaler: GlobalScalerState
         val speedMasters = SpeedMasterBank()
         val stackFxAmounts = uk.me.cormack.lighting7.fx.StackFxAmounts()
@@ -236,6 +237,7 @@ class SurfaceFeedbackPublisherTest {
                 types = { types },
                 pollIntervalMs = pollIntervalMs,
                 jobLive = jobLive,
+                encoderModes = modes,
             )
         }
 
@@ -352,6 +354,41 @@ class SurfaceFeedbackPublisherTest {
             val expected = AttributeChannelResolver.scaleDmxTo7Bit(200u)
             assertEquals(expected, faderFeedback.last().value)
             assertEquals(expected, ringFeedback.last().value)
+        } finally {
+            h.publisher.stop()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `an encoder in fine is not echoed, takes any move, and is shown its value again when fine goes off`() = runBlocking {
+        val h = Harness(listOf(
+            binding(1, "enc-1", Binding(Does.Level("dimmer"), Subject.Fixture("hex-1"))),
+            binding(2, "enc-1", Binding(Does.Fine), part = ControlPart.PUSH),
+        ))
+        val scope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob())
+        try {
+            h.publisher.start(scope)
+            h.attachXTouch()
+            yield()
+            h.hold("hex-1", "dimmer", 200u)
+            h.publisher.pollForTest()
+            h.recordingController.feedback.clear()
+
+            h.modes.setFine(EncoderModes.Key("x-touch-compact", "enc-1"), true)
+            yield()
+            assertTrue(h.recordingController.feedback.any { it is MidiFeedbackMessage.NoteOnFeedback }, "the push lights in fine")
+
+            h.recordingController.feedback.clear()
+            h.hold("hex-1", "dimmer", 210u)
+            h.publisher.pollForTest()
+            assertTrue(h.recordingController.feedback.ccOn(10).isEmpty(), "no echo in fine")
+            assertTrue(h.publisher.acceptInboundFader("x-touch-compact", deviceTypeKey, "enc-1", 5u), "no move is a jump in fine")
+
+            h.modes.setFine(EncoderModes.Key("x-touch-compact", "enc-1"), false)
+            yield()
+            assertEquals(AttributeChannelResolver.scaleDmxTo7Bit(210u), h.recordingController.feedback.ccOn(10).last().value)
+            assertTrue(h.recordingController.feedback.any { it is MidiFeedbackMessage.NoteOffFeedback }, "the push goes dark")
         } finally {
             h.publisher.stop()
             scope.cancel()

@@ -54,6 +54,8 @@ enum class Signal {
     TEMPO,
     STACK_FX,
     STACK_RUN,
+    /** The show's playhead moved, started or stopped. */
+    PLAYHEAD,
     CUE_HOLDS,
     BUSK_PAGE,
     /** Delivered by the device's full resync, which a page change runs. */
@@ -67,6 +69,12 @@ enum class Signal {
     FX_SPEED_SHOWN,
     /** A device's Include key armed, latched or disarmed. */
     INCLUDE_ARM,
+    /** A playback level moved ([uk.me.cormack.lighting7.fx.PlaybackLevels]). */
+    PLAYBACK_LEVEL,
+    /** An encoder went into or out of fine ([EncoderModes]). */
+    ENCODER_MODES,
+    /** The surface's fade in or fade out moved ([SurfaceFadeTimes]). */
+    FADE_TIMES,
 }
 
 /** What a button function's LED says (P3): a light, or explicitly none. */
@@ -125,6 +133,9 @@ interface FeedbackPass {
     fun grandMasterLevel(): Double?
     fun tempo(master: UUID?): Double?
     fun stackRunning(stackId: Int): Boolean
+
+    /** The show's playhead stack, or null while the show is not running. */
+    fun playhead(): Int? = null
     fun stackFxAmount(stackId: Int): Double?
     fun cueLooseHeld(cueId: Int): Boolean
     fun buskPage(): Int?
@@ -138,4 +149,25 @@ interface FeedbackPass {
 
     /** Whether the Include key of the device [displayKey] is armed or latched (hall-notes D9). */
     fun includeArmed(displayKey: String): Boolean = false
+
+    /** Whether a toggled press latched something on [key] — a Highlight toggled on. */
+    fun latched(key: SurfaceDispatch.HoldKey): Boolean = false
+
+    /** [target]'s playback level of [attribute], 0–1, or null with no show. */
+    fun playbackLevel(target: CueTargetDto, attribute: String): Double? = null
+
+    /** Whether the encoder [key] is in fine. */
+    fun fine(key: EncoderModes.Key): Boolean = false
+
+    /** The lead Local FX's Amount on [on]'s heads, or null when none paints them. */
+    fun fxLeadAmount(on: Subject): Double? = null
+
+    /** The surface's fade time [kind], seconds. */
+    fun fadeTime(kind: FadeKind): Double = 0.0
+
+    /**
+     * Where the cue on deck sits in stack [stackId] (the show's playhead stack for null), 0 at its first
+     * cue and 1 at its last or past it; null with no such stack or no cue in it.
+     */
+    fun standbyPlace(stackId: Int?): Double? = null
 }
