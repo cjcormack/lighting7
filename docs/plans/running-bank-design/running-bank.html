@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Running bank</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* One reading column in the family of the other design pages; desk drawings are dark in both themes, as the desk is. */
+:root {
+  --bg: #f5f4f7; --card: #ffffff; --fg: #1b1a20; --muted: #5e5b68; --line: #dddae3;
+  --accent: #6a3dcb; --accent-soft: #efe8fd; --amber: #8f5500; --amber-soft: #fbefd9;
+  --go: #1f7a45; --go-soft: #dcf2e4; --bad: #b42318; --bad-soft: #fde7e5;
+  --desk-bg: #0c0b10; --desk-panel: #15141b; --desk-raise: #1f1d27; --desk-line: #2c2a35;
+  --desk-fg: #ecebf1; --desk-muted: #a3a0ae; --desk-faint: #6d6a78;
+  --desk-violet: #a78bfa; --desk-amber: #f5b14a; --desk-green: #22c55e; --desk-green-soft: #12301f; --desk-red: #ef4444; --desk-blue: #60a5fa;
+  --display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --body: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #111015; --card: #1a1920; --fg: #f2f1f5; --muted: #a6a3b0; --line: #2c2a33;
+  --accent: #b597ff; --accent-soft: #2b2140; --amber: #f5c56b; --amber-soft: #3a2c10;
+  --go: #86efac; --go-soft: #173825; --bad: #fca5a5; --bad-soft: #3b1414; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #111015; --card: #1a1920; --fg: #f2f1f5; --muted: #a6a3b0; --line: #2c2a33;
+  --accent: #b597ff; --accent-soft: #2b2140; --amber: #f5c56b; --amber-soft: #3a2c10;
+  --go: #86efac; --go-soft: #173825; --bad: #fca5a5; --bad-soft: #3b1414; color-scheme: dark; }
+body { background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15px; line-height: 1.6; margin: 0; }
+.wrap { max-width: 1080px; margin: 0 auto; padding-block: 40px 72px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 60px; }
+.read { max-width: 760px; display: flex; flex-direction: column; gap: 14px; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; letter-spacing: -0.01em; }
+h1 { font-size: clamp(32px, 5vw, 48px); font-weight: 800; line-height: 1.04; }
+h2 { font-size: 25px; font-weight: 700; }
+h3 { font-size: 16px; font-weight: 700; }
+p { margin: 0; }
+a { color: var(--accent); }
+.eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.lede { font-size: 18px; color: var(--muted); max-width: 66ch; }
+.read p, .read li { color: var(--muted); }
+.read b, td b, .lede b, .callout b, .sess b { color: var(--fg); font-weight: 600; }
+code { font-family: var(--mono); font-size: 0.86em; background: color-mix(in srgb, var(--line) 60%, transparent); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+section { display: flex; flex-direction: column; gap: 20px; scroll-margin-top: 16px; }
+.head { display: flex; flex-direction: column; gap: 8px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; min-width: 640px; }
+th { text-align: left; font-family: var(--mono); font-size: 11.5px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); padding: 8px 12px 8px 0; border-bottom: 1px solid var(--fg); }
+td { padding: 10px 12px 10px 0; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--muted); }
+td:first-child { color: var(--fg); font-weight: 600; }
+ul, ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.callout { border-left: 3px solid var(--accent); background: var(--card); padding: 12px 16px; border-radius: 0 8px 8px 0; color: var(--muted); font-size: 14.5px; max-width: 760px; }
+.callout.q { border-left-color: var(--amber); }
+.callout .k { font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--amber); display: block; margin-bottom: 4px; }
+.callout.a { border-left-color: var(--go); }
+.callout.a .k { color: var(--go); }
+nav.toc { display: flex; flex-wrap: wrap; gap: 6px 8px; }
+nav.toc a { text-decoration: none; font-size: 13px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--fg); background: var(--card); }
+nav.toc a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Desk drawings */
+.board { border: 1px solid var(--line); border-radius: 12px; background: var(--desk-bg); color: var(--desk-fg); overflow: hidden; font-size: 13px; line-height: 1.4; }
+.board-cap { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; padding: 9px 14px; background: var(--card); color: var(--fg); border-bottom: 1px solid var(--line); }
+.board-cap h3 { font-size: 14px; margin-right: auto; }
+.board-cap span { font-size: 12.5px; color: var(--muted); }
+.board-body { padding: 14px; overflow-x: auto; }
+.pane-label { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--desk-faint); margin-bottom: 6px; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px; align-items: start; }
+.trio { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 16px; align-items: start; }
+figure { margin: 0; min-width: 0; }
+figcaption { color: var(--desk-muted); font-size: 12.5px; margin-top: 8px; }
+figcaption b { color: var(--desk-fg); font-weight: 600; }
+
+/* A busk page in miniature */
+.page { position: relative; display: flex; flex-direction: column; gap: 8px; background: var(--desk-bg); }
+.page.clip { height: 330px; overflow: hidden; }
+.page > * { flex: none; }
+.pstrip { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px; border: 1px solid var(--desk-line); border-radius: 6px; background: var(--desk-panel); font-size: 11px; color: var(--desk-muted); white-space: nowrap; overflow: hidden; }
+.pstrip .pg { color: var(--desk-fg); font-weight: 600; border: 1px solid var(--desk-line); border-radius: 4px; padding: 0 6px; background: var(--desk-raise); }
+.pstrip .k { border: 1px solid var(--desk-line); border-radius: 4px; padding: 0 6px; }
+.prow { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px; }
+.bank { border: 1px solid var(--desk-line); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 6px; min-width: 0; background: var(--desk-bg); }
+.bank .bh { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; min-height: 18px; }
+.bank .bh .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.solo { font-size: 9px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #c4b5fd; border: 1px solid rgba(139,92,246,.6); background: rgba(139,92,246,.2); border-radius: 999px; padding: 0 6px; }
+.pads { display: flex; flex-wrap: wrap; gap: 6px; }
+.pad { width: 104px; min-height: 56px; border: 1px solid var(--desk-line); border-radius: 7px; background: var(--desk-panel); padding: 6px 8px; display: flex; flex-direction: column; gap: 1px; font-size: 10px; color: var(--desk-muted); position: relative; box-sizing: border-box; overflow: hidden; }
+.pad .t { font-size: 11.5px; font-weight: 600; color: var(--desk-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pad .l { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pad.stack { min-height: 84px; }
+.pad.live { border-color: var(--desk-green); background: var(--desk-green-soft); }
+.pad .cd { color: var(--desk-blue); }
+.pad .fb { position: absolute; left: 8px; right: 8px; bottom: 4px; height: 2px; background: rgba(34,197,94,.2); border-radius: 2px; overflow: hidden; }
+.pad .fb > span { display: block; height: 100%; background: var(--desk-green); }
+.pad .ln { color: var(--desk-blue); }
+.guide { position: absolute; left: -14px; right: -14px; border-top: 1px dashed var(--desk-red); pointer-events: none; z-index: 2; }
+.guide span { position: absolute; right: 18px; top: -16px; font-family: var(--mono); font-size: 10.5px; color: var(--desk-red); background: var(--desk-bg); padding: 0 4px; }
+.shift { display: flex; align-items: center; justify-content: center; font-family: var(--mono); font-size: 11px; color: var(--desk-red); border-left: 1px dashed var(--desk-red); margin-left: 4px; }
+
+/* Running cards */
+.rcards { display: flex; gap: 8px; overflow: hidden; }
+.rcard { width: 230px; flex: none; box-sizing: border-box; border: 1px solid var(--desk-line); background: var(--desk-panel); border-radius: 8px; padding: 9px 11px; display: flex; flex-direction: column; gap: 5px; }
+.rcard.on { border-color: var(--desk-green); }
+.rcard.fixed { height: 148px; }
+.rcard .nm { font-weight: 600; font-size: 12.5px; display: flex; align-items: center; gap: 7px; white-space: nowrap; overflow: hidden; }
+.rcard .nm .x { overflow: hidden; text-overflow: ellipsis; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--desk-green); flex: none; }
+.dot.ph { background: var(--desk-faint); }
+.rcard .cue { font-family: var(--mono); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rcard .nx { font-family: var(--mono); font-size: 11px; color: var(--desk-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.glyphs { display: flex; gap: 5px; flex-wrap: wrap; }
+.glyphs.one { flex-wrap: nowrap; overflow: hidden; }
+.g { font-family: var(--mono); font-size: 10px; padding: 0 5px; border-radius: 4px; border: 1px solid var(--desk-line); color: var(--desk-muted); white-space: nowrap; }
+.g.hot { border-color: var(--desk-amber); color: var(--desk-amber); }
+.barrow { display: grid; grid-template-columns: 1fr 66px; gap: 8px; align-items: center; height: 14px; }
+.barrow .tm { font-family: var(--mono); font-size: 10px; color: var(--desk-muted); text-align: right; white-space: nowrap; }
+.barrow .tm.count { color: var(--desk-amber); }
+.bar { height: 3px; border-radius: 2px; background: var(--desk-raise); overflow: hidden; }
+.bar > span { display: block; height: 100%; background: var(--desk-green); }
+.bar.count > span { background: var(--desk-amber); }
+.btns { display: flex; gap: 5px; margin-top: auto; }
+.btn { flex: 1; text-align: center; font-size: 11px; font-weight: 600; padding: 3px 6px; border-radius: 5px; background: var(--desk-raise); border: 1px solid var(--desk-line); color: var(--desk-fg); white-space: nowrap; }
+.btn.go { background: #16a34a; border-color: #16a34a; color: #fff; }
+.btn.solo1 { flex: 0 0 auto; padding: 3px 10px; }
+.empty { width: 100%; height: 148px; box-sizing: border-box; border: 1px dashed var(--desk-line); border-radius: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: var(--desk-faint); font-size: 12px; text-align: center; padding: 0 12px; }
+.empty b { color: var(--desk-muted); font-weight: 600; }
+.measure { font-family: var(--mono); font-size: 10.5px; color: var(--desk-amber); margin-top: 6px; }
+.measure.ok { color: var(--desk-green); }
+.fadeout { position: relative; }
+.fadeout::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; width: 40px; background: linear-gradient(to right, transparent, var(--desk-bg)); pointer-events: none; }
+
+/* Edit mode */
+.palette { border: 1px solid var(--desk-line); border-radius: 8px; background: var(--desk-panel); overflow: hidden; }
+.palette .tabs { display: flex; gap: 4px; padding: 6px; border-bottom: 1px solid var(--desk-line); font-size: 11px; }
+.palette .tabs span { padding: 2px 8px; border-radius: 4px; color: var(--desk-muted); }
+.palette .tabs span.on { background: var(--desk-raise); color: var(--desk-fg); }
+.prow-item { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--desk-line); font-size: 11.5px; }
+.prow-item .grip { color: var(--desk-faint); letter-spacing: -2px; }
+.prow-item .meta { margin-left: auto; font-size: 10px; color: var(--desk-faint); }
+.prow-item.layout { background: rgba(167,139,250,.08); }
+.prow-item.layout .nm { color: var(--desk-violet); font-weight: 600; }
+.sectionlab { font-family: var(--mono); font-size: 9.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--desk-faint); padding: 6px 10px 2px; }
+.switch { width: 26px; height: 14px; border-radius: 999px; background: #7c3aed; position: relative; flex: none; }
+.switch::after { content: ""; position: absolute; top: 2px; left: 14px; width: 10px; height: 10px; border-radius: 50%; background: var(--desk-panel); }
+.field { border: 1px solid var(--desk-line); border-radius: 4px; padding: 0 6px; background: var(--desk-panel); flex: 1; min-width: 70px; }
+.hint { font-size: 10px; color: var(--desk-faint); font-weight: 400; }
+.menu { border: 1px solid var(--desk-line); border-radius: 6px; background: var(--desk-panel); padding: 4px; font-size: 11px; width: 210px; }
+.menu .lab { color: var(--desk-faint); font-size: 10px; padding: 3px 6px; }
+.menu .it { padding: 4px 6px; border-radius: 4px; color: var(--desk-fg); }
+.menu .it.off { color: var(--desk-faint); text-decoration: line-through; }
+.menu .w { display: flex; gap: 2px; padding: 0 4px 4px; }
+.menu .w span { padding: 1px 6px; border-radius: 3px; border: 1px solid var(--desk-line); font-size: 10px; }
+
+.sessions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 12px; }
+.sess { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.sess .num { font-family: var(--mono); font-size: 11.5px; color: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; }
+.sess p, .sess li { color: var(--muted); font-size: 14px; }
+.qa { display: flex; flex-direction: column; gap: 12px; max-width: 760px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="read">
+  <span class="eyebrow">Design discussion · 5 December 2026</span>
+  <h1>The Running bank</h1>
+  <p class="lede">The Running strip sits between the page strip and the pads on every busk page. It draws nothing until a stack runs, then pushes every pad down by a card's height. Its cards also grow by a line when a fade or countdown starts. This page moves the strip into the layout as a <b>Running bank</b>. You place it on the pages you want it on, and its height is fixed: it is the same with nothing running, one stack or ten. Chris answered its two questions on 5 December, each as recommended; the plan is <code>docs/plans/running-bank-plan.md</code>.</p>
+  <nav class="toc" aria-label="Sections">
+    <a href="#today">Why the pads move</a><a href="#card">A card that keeps its size</a><a href="#bank">The Running bank</a><a href="#edit">Placing it</a><a href="#without">A page without one</a><a href="#pad">The stack pad</a><a href="#sessions">Sessions</a><a href="#questions">Questions</a>
+  </nav>
+</header>
+
+<section id="today">
+  <div class="head"><span class="eyebrow">Today</span><h2>Why the pads move</h2></div>
+  <div class="read">
+    <p>Three things change the height of the area above the pads, and the third changes the pads themselves:</p>
+    <ul>
+      <li><b>The strip appears and disappears.</b> <code>RunningStripView</code> returns nothing while no stack runs. The first GO inserts a card about 150 px tall between the page strip and the first bank, and the last Release takes it away again. <code>BuskingView</code> mounts it in the pad column's flow, so everything below moves.</li>
+      <li><b>The cards change height.</b> The card's glyph row is <code>flex-wrap</code>. <i>release at end · adds</i> fits on one line in 230 px. When <i>next in 0.1 s</i> or <i>fading 2.1 s</i> joins it, the row wraps to a second line, and the strip's flex row stretches every card to match. The time glyph comes and goes with each cue, so the pads move on every GO of an auto-following stack.</li>
+      <li><b>The stack pad grows while its countdown runs.</b> A stopped stack pad has three lines and a running one four. The <i>next in …</i> line comes and goes, so its row grows by a line during each auto-advance. The cue pad already reserves the room for its <i>in Chase A</i> line; the stack pad doesn't.</li>
+    </ul>
+    <p>Separately, the strip shows every live stack on every page. A page built for one scene still shows a chase from another, and a stack with a pad on the page appears twice, once on the strip and once as the pad (<i>XMAS · slow · auto</i> in the screenshot this design started from).</p>
+  </div>
+  <div class="board">
+    <div class="board-cap"><h3>The page today, before and after the first GO</h3><span>a mock of the busk view, Page 1</span></div>
+    <div class="board-body"><div class="pair">
+      <figure>
+        <div class="pane-label">Nothing running</div>
+        <div class="page clip">
+          <div class="guide" style="top:38px"><span>Bank 1 starts here</span></div>
+          <div class="pstrip"><span>PADS</span><span class="pg">Page 1</span><span class="k">Include</span><span class="k">Include all</span><span class="k">Release all</span></div>
+          <div class="bank"><div class="bh"><span class="nm">Bank 1</span></div><div class="pads"><div class="pad"><span class="t">House Full</span><span class="l">3 values</span></div><div class="pad stack"><span class="t">Carabossy…</span><span class="l">— stopped</span><span class="l">GO starts Q1…</span></div></div></div>
+          <div class="bank"><div class="bh"><span class="nm">XMAS</span><span class="solo">solo</span></div><div class="pads"><div class="pad"><span class="t">1 +4</span><span class="l">XMAS · X</span></div><div class="pad"><span class="t">2 +3</span><span class="l">XMAS · M</span></div><div class="pad stack"><span class="t">XMAS · slow…</span><span class="l">— stopped</span><span class="l">GO starts Q1…</span></div></div></div>
+        </div>
+        <figcaption><b>The pads start under the page strip.</b></figcaption>
+      </figure>
+      <figure>
+        <div class="pane-label">XMAS · slow · auto running</div>
+        <div class="page clip">
+          <div class="guide" style="top:38px"><span>was here</span></div>
+          <div class="pstrip"><span>PADS</span><span class="pg">Page 1</span><span class="k">Include</span><span class="k">Include all</span><span class="k">Release all</span></div>
+          <div class="rcards">
+            <div class="rcard on">
+              <div class="nm"><span class="dot"></span><span class="x">XMAS · slow · auto</span></div>
+              <div class="cue">Q3 XMAS · A (slow) <span class="nx">· 3 / 5</span></div>
+              <div class="nx">→ Q4 XMAS · S prep (slow)</div>
+              <div class="bar count"><span style="width:88%"></span></div>
+              <div class="glyphs"><span class="g">release at end</span><span class="g">adds</span><span class="g">next in 0.1 s</span></div>
+              <div class="btns"><span class="btn">Back</span><span class="btn go">GO</span><span class="btn">Release</span></div>
+            </div>
+          </div>
+          <div class="bank"><div class="bh"><span class="nm">Bank 1</span></div><div class="pads"><div class="pad"><span class="t">House Full</span><span class="l">3 values</span></div><div class="pad stack"><span class="t">Carabossy…</span><span class="l">— stopped</span><span class="l">GO starts Q1…</span></div></div></div>
+          <div class="bank"><div class="bh"><span class="nm">XMAS</span><span class="solo">solo</span></div><div class="pads"><div class="pad stack live"><span class="t">XMAS · slow…</span><span class="l" style="color:var(--desk-fg)">Q3 XMAS · A…</span><span class="l">→ Q4 XMAS · S…</span><span class="l cd">next in 0.1 s</span></div></div></div>
+        </div>
+        <figcaption><b>Every pad moves down by the card's height</b>, and again by a line while the card's glyph row wraps. The running stack also shows twice: the card, and its own pad in XMAS.</figcaption>
+      </figure>
+    </div></div>
+  </div>
+</section>
+
+<section id="card">
+  <div class="head"><span class="eyebrow">Change 1 · frontend</span><h2>A card that keeps its size</h2></div>
+  <div class="read">
+    <p>The card keeps everything it shows today and gets a fixed height: six rows, each one line, none of them wrapping.</p>
+    <ul>
+      <li><b>The time goes onto the bar's row.</b> The bar takes the row's width less a 66 px slot on the right, which reads <i>2.1 s</i> in green while the fade runs, <i>next 1.2 s</i> in amber while a follow counts, and is blank otherwise. The figures are <code>tabular-nums</code>, so the slot doesn't move as it counts down.</li>
+      <li><b>The settings row holds only settings.</b> <i>loop / release at end / stay at end</i> and <i>adds / replaces</i> don't change while the stack runs, so the row stops being <code>flex-wrap</code>: one line, clipped if a future glyph ever overflows it.</li>
+      <li><b>The playhead's card is the same height.</b> <i>playhead</i> goes on its settings row, and its <i>Show view</i> button sits in the row where the other cards have Back, GO and Release.</li>
+    </ul>
+    <p>This alone stops the cards changing size, and it ships first (session 1). The strip still appears and disappears until session 2 moves it into a bank.</p>
+  </div>
+  <div class="board">
+    <div class="board-cap"><h3>One stack through a cue: fading, then counting, then holding</h3><span>the card at 230 px</span></div>
+    <div class="board-body">
+      <div class="pane-label">Today</div>
+      <div class="rcards" style="align-items:flex-start">
+        <div>
+          <div class="rcard on">
+            <div class="nm"><span class="dot"></span><span class="x">XMAS · slow · auto</span></div>
+            <div class="cue">Q3 XMAS · A (slow) <span class="nx">· 3 / 5</span></div>
+            <div class="nx">→ Q4 XMAS · S prep (slow)</div>
+            <div class="bar"><span style="width:40%"></span></div>
+            <div class="glyphs"><span class="g">release at end</span><span class="g">adds</span><span class="g">fading 2.1 s</span></div>
+            <div class="btns"><span class="btn">Back</span><span class="btn go">GO</span><span class="btn">Release</span></div>
+          </div>
+          <div class="measure">fading: 2 glyph lines</div>
+        </div>
+        <div>
+          <div class="rcard on">
+            <div class="nm"><span class="dot"></span><span class="x">XMAS · slow · auto</span></div>
+            <div class="cue">Q3 XMAS · A (slow) <span class="nx">· 3 / 5</span></div>
+            <div class="nx">→ Q4 XMAS · S prep (slow)</div>
+            <div class="bar count"><span style="width:70%"></span></div>
+            <div class="glyphs"><span class="g">release at end</span><span class="g">adds</span><span class="g">next in 1.2 s</span></div>
+            <div class="btns"><span class="btn">Back</span><span class="btn go">GO</span><span class="btn">Release</span></div>
+          </div>
+          <div class="measure">counting: 2 glyph lines</div>
+        </div>
+        <div>
+          <div class="rcard on">
+            <div class="nm"><span class="dot"></span><span class="x">XMAS · slow · auto</span></div>
+            <div class="cue">Q3 XMAS · A (slow) <span class="nx">· 3 / 5</span></div>
+            <div class="nx">→ Q4 XMAS · S prep (slow)</div>
+            <div class="bar"></div>
+            <div class="glyphs"><span class="g">release at end</span><span class="g">adds</span></div>
+            <div class="btns"><span class="btn">Back</span><span class="btn go">GO</span><span class="btn">Release</span></div>
+          </div>
+          <div class="measure">holding: 1 line, so the card shrinks</div>
+        </div>
+      </div>
+      <div class="pane-label" style="margin-top:22px">Proposed</div>
+      <div class="rcards" style="align-items:flex-start">
+        <div>
+          <div class="rcard on fixed">
+            <div class="nm"><span class="dot"></span><span class="x">XMAS · slow · auto</span></div>
+            <div class="cue">Q3 XMAS · A (slow) <span class="nx">· 3 / 5</span></div>
+            <div class="nx">→ Q4 XMAS · S prep (slow)</div>
+            <div class="barrow"><div class="bar"><span style="width:40%"></span></div><span class="tm" style="color:var(--desk-green)">2.1 s</span></div>
+            <div class="glyphs one"><span class="g">release at end</span><span class="g">adds</span></div>
+            <div class="btns"><span class="btn">Back</span><span class="btn go">GO</span><span class="btn">Release</span></div>
+          </div>
+          <div class="measure ok">fading · 148 px</div>
+        </div>
+        <div>
+          <div class="rcard on fixed">
+            <div class="nm"><span class="dot"></span><span class="x">XMAS · slow · auto</span></div>
+            <div class="cue">Q3 XMAS · A (slow) <span class="nx">· 3 / 5</span></div>
+            <div class="nx">→ Q4 XMAS · S prep (slow)</div>
+            <div class="barrow"><div class="bar count"><span style="width:70%"></span></div><span class="tm count">next 1.2 s</span></div>
+            <div class="glyphs one"><span class="g">release at end</span><span class="g">adds</span></div>
+            <div class="btns"><span class="btn">Back</span><span class="btn go">GO</span><span class="btn">Release</span></div>
+          </div>
+          <div class="measure ok">counting · 148 px</div>
+        </div>
+        <div>
+          <div class="rcard on fixed">
+            <div class="nm"><span class="dot"></span><span class="x">XMAS · slow · auto</span></div>
+            <div class="cue">Q3 XMAS · A (slow) <span class="nx">· 3 / 5</span></div>
+            <div class="nx">→ Q4 XMAS · S prep (slow)</div>
+            <div class="barrow"><div class="bar"></div><span class="tm"></span></div>
+            <div class="glyphs one"><span class="g">release at end</span><span class="g">adds</span></div>
+            <div class="btns"><span class="btn">Back</span><span class="btn go">GO</span><span class="btn">Release</span></div>
+          </div>
+          <div class="measure ok">holding · 148 px</div>
+        </div>
+        <div>
+          <div class="rcard fixed">
+            <div class="nm"><span class="dot ph"></span><span class="x">Act 2</span></div>
+            <div class="cue">Q14 Night</div>
+            <div class="nx">→ Q15 Door opens</div>
+            <div class="barrow"><div class="bar"></div><span class="tm"></span></div>
+            <div class="glyphs one"><span class="g">playhead</span><span class="g">stay at end</span></div>
+            <div class="btns"><span class="btn solo1">Show view</span></div>
+          </div>
+          <div class="measure ok">the playhead · 148 px</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="bank">
+  <div class="head"><span class="eyebrow">Change 2 · both</span><h2>The Running bank</h2></div>
+  <div class="read">
+    <p>The busk page is already something the operator builds: rows of columns of banks of pads. The strip is the one thing on it the view adds by itself. It becomes a <b>bank of kind Running</b>, placed in the layout like any bank:</p>
+    <ul>
+      <li><b>It holds cards, not pads.</b> Its contents are the live stacks, in the strip's order: busk stacks, then a show stack still on off the playhead, then the playhead. You can't drop a pad onto it, and the layout PUT refuses one.</li>
+      <li><b>It is one line high, always.</b> The cards sit in one row that scrolls sideways, as a <code>SCROLL</code> bank's pads do, so a fourth running stack adds a card to the scroll rather than a row to the page. With nothing to show it draws a placeholder of the card's height, so the bank is 148 px plus its header whatever is running.</li>
+      <li><b>By default it leaves out stacks that have a pad on this page.</b> That pad already shows the live cue, the next one, the position, the fade and the countdown, and its menu has Back and Release. The bank shows only what the page has no other way to show: a stack started from MIDI, a cue slot, the Show view or another page, and the playhead. A switch on the bank turns this off, for a page where you want every run in one place.</li>
+      <li><b>Its width is its column's.</b> Put it in a row of its own for today's full-width strip, or beside a bank for a narrow one that scrolls.</li>
+    </ul>
+  </div>
+  <div class="board">
+    <div class="board-cap"><h3>Page 1 with a Running bank beside Bank 1</h3><span>Bank 1 at 6 / 12, Running at 6 / 12, XMAS below</span></div>
+    <div class="board-body" style="display:flex;flex-direction:column;gap:22px">
+      <figure>
+        <div class="pane-label">Nothing running</div>
+        <div class="page">
+          <div class="pstrip"><span>PADS</span><span class="pg">Page 1</span><span class="k">Include</span><span class="k">Include all</span><span class="k">Release all</span></div>
+          <div class="prow">
+            <div class="bank" style="grid-column:span 6"><div class="bh"><span class="nm">Bank 1</span></div><div class="pads"><div class="pad"><span class="t">House Full</span><span class="l">3 values</span></div><div class="pad stack"><span class="t">Carabossy…</span><span class="l">— stopped</span><span class="l">GO starts Q1…</span></div></div></div>
+            <div class="bank" style="grid-column:span 6"><div class="bh"><span class="nm">Running</span></div><div class="empty"><b>Nothing running</b>Stacks started from MIDI, the Show view or another page appear here.</div></div>
+          </div>
+          <div class="bank"><div class="bh"><span class="nm">XMAS</span><span class="solo">solo</span></div><div class="pads"><div class="pad"><span class="t">1 +4</span><span class="l">XMAS · X</span></div><div class="pad"><span class="t">2 +3</span><span class="l">XMAS · M</span></div><div class="pad stack"><span class="t">XMAS · slow…</span><span class="l">— stopped</span><span class="l">GO starts Q1…</span><span class="l"></span></div></div></div>
+        </div>
+      </figure>
+      <figure>
+        <div class="pane-label">XMAS · slow · auto from its pad, Storm from MIDI, Act 2 on the playhead</div>
+        <div class="page">
+          <div class="pstrip"><span>PADS</span><span class="pg">Page 1</span><span class="k">Include</span><span class="k">Include all</span><span class="k">Release all</span></div>
+          <div class="prow">
+            <div class="bank" style="grid-column:span 6"><div class="bh"><span class="nm">Bank 1</span></div><div class="pads"><div class="pad"><span class="t">House Full</span><span class="l">3 values</span></div><div class="pad stack"><span class="t">Carabossy…</span><span class="l">— stopped</span><span class="l">GO starts Q1…</span></div></div></div>
+            <div class="bank" style="grid-column:span 6"><div class="bh"><span class="nm">Running</span><span class="hint">1 on this page</span></div>
+              <div class="rcards fadeout">
+                <div class="rcard on fixed">
+                  <div class="nm"><span class="dot"></span><span class="x">Storm</span></div>
+                  <div class="cue">Q5 Lightning 3 <span class="nx">· 5 / 6</span></div>
+                  <div class="nx">→ Q6 Settle</div>
+                  <div class="barrow"><div class="bar"><span style="width:35%"></span></div><span class="tm" style="color:var(--desk-green)">2.1 s</span></div>
+                  <div class="glyphs one"><span class="g">release at end</span><span class="g hot">replaces</span></div>
+                  <div class="btns"><span class="btn">Back</span><span class="btn go">GO</span><span class="btn">Release</span></div>
+                </div>
+                <div class="rcard fixed">
+                  <div class="nm"><span class="dot ph"></span><span class="x">Act 2</span></div>
+                  <div class="cue">Q14 Night</div>
+                  <div class="nx">→ Q15 Door opens</div>
+                  <div class="barrow"><div class="bar"></div><span class="tm"></span></div>
+                  <div class="glyphs one"><span class="g">playhead</span><span class="g">stay at end</span></div>
+                  <div class="btns"><span class="btn solo1">Show view</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="bank"><div class="bh"><span class="nm">XMAS</span><span class="solo">solo</span></div><div class="pads"><div class="pad"><span class="t">1 +4</span><span class="l">XMAS · X</span></div><div class="pad"><span class="t">2 +3</span><span class="l">XMAS · M</span></div><div class="pad stack live"><span class="t">XMAS · slow…</span><span class="l" style="color:var(--desk-fg)">Q3 XMAS · A…</span><span class="l">→ Q4 XMAS · S…</span><span class="l cd">next in 0.1 s</span><span class="fb"><span style="width:0%"></span></span></div></div></div>
+        </div>
+        <figcaption><b>Nothing moved.</b> Bank 1, the Running bank and XMAS are where they were with nothing running. XMAS · slow · auto has a pad on this page, so the bank leaves it out and its header says <i>1 on this page</i>. Storm and the playhead have no pad here, so they get cards.</figcaption>
+      </figure>
+    </div>
+  </div>
+  <div class="read">
+    <p><b>When everything running has a pad on the page</b>, the placeholder says so instead: <i>Nothing else running · 1 on this page</i>. A tap on <i>1 on this page</i>, in either the header or the placeholder, briefly highlights those pads.</p>
+    <p><b>A page may hold more than one Running bank.</b> Nothing stops it and nothing needs to; they show the same cards.</p>
+    <p><b>Rig focus and edit mode.</b> In Rig focus the page is folded to its strip, so the bank isn't drawn, as the strip isn't today. In edit mode the bank draws its placeholder rather than live cards, so it reads as a place to move and resize rather than as controls.</p>
+  </div>
+</section>
+
+<section id="edit">
+  <div class="head"><span class="eyebrow">Change 2 · frontend</span><h2>Placing it</h2></div>
+  <div class="read">
+    <p>The Library tab of the edit palette gets a <b>Layout</b> section above the records, holding one row, <i>Running</i>. You drag it as you drag a bank by its grip: under a bank, into a column's gutter, or onto the new-row zone. It makes a new bank of kind Running, named <i>Running</i>. (A record from the palette lands only on pads, so the row moves like a bank, not like a record.)</p>
+    <p>In edit mode its header has a grip and a name field like any bank. <b>Solo</b> is replaced by <b>Only stacks off this page</b>, and the options menu keeps <i>Column width</i>, <i>Duplicate</i> and <i>Delete</i> but has no <i>Flow</i>, since a Running bank is always one line.</p>
+  </div>
+  <div class="board">
+    <div class="board-cap"><h3>Edit mode</h3><span>the Library tab and the bank's header</span></div>
+    <div class="board-body"><div class="pair">
+      <figure>
+        <div class="pane-label">The Library tab</div>
+        <div class="palette">
+          <div class="tabs"><span class="on">Library</span><span>Rig</span></div>
+          <div class="sectionlab">Layout</div>
+          <div class="prow-item layout"><span class="grip">⋮⋮</span><span class="nm">Running</span><span class="meta">live stacks, one line</span></div>
+          <div class="sectionlab">Records</div>
+          <div class="prow-item"><span class="grip">⋮⋮</span><span>House Full</span><span class="meta">Look</span></div>
+          <div class="prow-item"><span class="grip">⋮⋮</span><span>Carabossy entrance</span><span class="meta">Stack · busk</span></div>
+          <div class="prow-item"><span class="grip">⋮⋮</span><span>XMAS · slow · auto</span><span class="meta">Stack · busk</span></div>
+          <div class="prow-item" style="border-bottom:0"><span class="grip">⋮⋮</span><span>Warm wash</span><span class="meta">Colour</span></div>
+        </div>
+        <figcaption><b>Running is a layout piece, not a record.</b> It has no <i>on this page</i> tick, because a page may hold more than one.</figcaption>
+      </figure>
+      <figure>
+        <div class="pane-label">The bank's header, editing</div>
+        <div class="bank">
+          <div class="bh" style="flex-wrap:wrap;gap:8px"><span class="grip" style="color:var(--desk-faint)">⋮⋮</span><span class="field">Running</span><span class="hint">Only stacks off this page</span><span class="switch"></span><span style="color:var(--desk-muted)">⋯</span></div>
+          <div class="empty" style="height:120px"><b>Running</b>Live stacks appear here when you finish editing.</div>
+        </div>
+        <div class="menu" style="margin-top:8px">
+          <div class="lab">Column width</div>
+          <div class="w"><span>¼</span><span>⅓</span><span>½</span><span>⅔</span><span>¾</span><span>Full</span></div>
+          <div class="it off">Flow: Wrap / Column / Scroll</div>
+          <div class="it">Duplicate</div>
+          <div class="it" style="color:var(--desk-red)">Delete</div>
+        </div>
+        <figcaption><b>Solo becomes the off-page switch, and Flow goes.</b> The menu's struck-through row is drawn here only to show it is absent.</figcaption>
+      </figure>
+    </div></div>
+  </div>
+</section>
+
+<section id="without">
+  <div class="head"><span class="eyebrow">Change 2 · frontend</span><h2>A page without one</h2></div>
+  <div class="read">
+    <p>"What is running?" still needs an answer on a page you kept clear. Two things already exist for it and change slightly:</p>
+    <ul>
+      <li><b>The Running overview panel opens on the busk view</b> when the active page has no Running bank. Today <code>Layout</code> keeps it shut on any <code>/busk</code> path, so the strip isn't drawn twice. The rule becomes: shut only while the page shows a Running bank.</li>
+      <li><b>A cue pad's <i>in Chase A · 2 / 4</i> line goes to the best place on this page.</b> Today it scrolls the strip to the stack's card (<code>revealRunningCard</code>). With the bank it tries, in order: the stack's card in a Running bank on the page; the stack's own pad on the page, highlighted as a tap on <i>1 on this page</i> highlights it; otherwise it opens the Running overview panel at the card.</li>
+    </ul>
+  </div>
+  <div class="board">
+    <div class="board-cap"><h3>Where <i>in Chase A · 2 / 4</i> leads</h3><span>the first that the page has</span></div>
+    <div class="board-body">
+      <div class="scroll"><table style="color:var(--desk-muted);min-width:520px">
+        <thead><tr><th style="color:var(--desk-faint);border-color:var(--desk-line)">The page has</th><th style="color:var(--desk-faint);border-color:var(--desk-line)">The line</th></tr></thead>
+        <tbody>
+          <tr><td style="color:var(--desk-fg);border-color:var(--desk-line)">A Running bank showing Chase A</td><td style="color:var(--desk-muted);border-color:var(--desk-line)">Scrolls the bank to Chase A's card, as today.</td></tr>
+          <tr><td style="color:var(--desk-fg);border-color:var(--desk-line)">A pad for Chase A</td><td style="color:var(--desk-muted);border-color:var(--desk-line)">Scrolls the page to it and highlights it. This is also where a Running bank that leaves Chase A out sends you.</td></tr>
+          <tr><td style="color:var(--desk-fg);border-color:var(--desk-line)">Neither</td><td style="color:var(--desk-muted);border-color:var(--desk-line)">Opens the Running overview panel and scrolls it to Chase A's card.</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+  </div>
+</section>
+
+<section id="pad">
+  <div class="head"><span class="eyebrow">Change 1 · frontend</span><h2>The stack pad keeps its size</h2></div>
+  <div class="read">
+    <p>The stack pad reserves the countdown's line in every state, as the cue pad reserves its <i>in Chase A</i> line. A stopped pad draws its third and fourth lines as <i>GO starts Q1…</i> and blank, and a running one as <i>→ next</i> and <i>next in 1.2 s</i> or blank. The shell's <code>min-h-[84px]</code> becomes the four-line height, so starting a stack, or its countdown starting, never changes the pad's row.</p>
+  </div>
+  <div class="board">
+    <div class="board-cap"><h3>The stack pad, stopped and running</h3><span>at 104 px wide, as in a wrap bank</span></div>
+    <div class="board-body"><div class="pair">
+      <figure>
+        <div class="pane-label">Today</div>
+        <div class="pads" style="align-items:flex-start">
+          <div class="pad stack"><span class="t">XMAS · slow…</span><span class="l">— stopped</span><span class="l">GO starts Q1…</span></div>
+          <div class="pad stack live"><span class="t">XMAS · slow…</span><span class="l" style="color:var(--desk-fg)">Q3 XMAS · A…</span><span class="l">→ Q4 XMAS · S…</span></div>
+          <div class="pad stack live" style="min-height:92px"><span class="t">XMAS · slow…</span><span class="l" style="color:var(--desk-fg)">Q3 XMAS · A…</span><span class="l">→ Q4 XMAS · S…</span><span class="l cd">next in 0.1 s</span><span class="fb"><span style="width:60%"></span></span></div>
+        </div>
+        <figcaption><b>The third pad is taller</b> while its countdown is drawn, and so is its row.</figcaption>
+      </figure>
+      <figure>
+        <div class="pane-label">Proposed</div>
+        <div class="pads" style="align-items:flex-start">
+          <div class="pad stack" style="min-height:92px"><span class="t">XMAS · slow…</span><span class="l">— stopped</span><span class="l">GO starts Q1…</span><span class="l">&nbsp;</span></div>
+          <div class="pad stack live" style="min-height:92px"><span class="t">XMAS · slow…</span><span class="l" style="color:var(--desk-fg)">Q3 XMAS · A…</span><span class="l">→ Q4 XMAS · S…</span><span class="l">&nbsp;</span></div>
+          <div class="pad stack live" style="min-height:92px"><span class="t">XMAS · slow…</span><span class="l" style="color:var(--desk-fg)">Q3 XMAS · A…</span><span class="l">→ Q4 XMAS · S…</span><span class="l cd">next in 0.1 s</span><span class="fb"><span style="width:60%"></span></span></div>
+        </div>
+        <figcaption><b>All three are one height.</b> The fade bar already sits absolutely at the pad's foot, so it was never the cause.</figcaption>
+      </figure>
+    </div></div>
+  </div>
+</section>
+
+<section id="sessions">
+  <div class="head"><span class="eyebrow">Implementation</span><h2>Three sessions</h2></div>
+  <div class="read"><p>Session 1 is frontend only and stands on its own: the cards and the stack pad stop changing size, though the strip still appears and disappears. Session 2 puts a bank's kind on the wire and in the archive, with nothing yet drawing it. Session 3 draws the bank and removes the strip. The plan has each session's files, tests and docs.</p></div>
+  <div class="sessions">
+    <div class="sess"><span class="num">Session 1 · frontend</span><h3>Fixed heights</h3><p><code>RunningCard</code>: the time onto the bar's row in a fixed slot, the settings row unwrapped, the playhead's <i>Show view</i> in the transport row. <code>StackFace</code>: the countdown's line reserved, the shell's minimum raised to four lines.</p></div>
+    <div class="sess"><span class="num">Session 2 · both</span><h3>A bank's kind</h3><p><code>busk_banks.kind</code> (<code>PADS</code> | <code>RUNNING</code>) and <code>off_page_only</code>, additive. The layout PUT and the append refuse pads on a Running bank; the AI's busk tools carry the kind. <code>BuskBankJson</code> gains both, and the writer and <code>minReader</code> move: an older reader would read a Running bank as an empty pad bank and push it back as one. The client carries both through every edit.</p></div>
+    <div class="sess"><span class="num">Session 3 · frontend</span><h3>The Running bank on the page</h3><p><code>RunningBank</code> with the placeholder and the off-page filter; the Library tab's Layout section; the header's switch and the menu without Flow; the strip removed from <code>BuskingView</code>; <code>Layout</code>'s panel rule; the cue pad line's three destinations.</p></div>
+  </div>
+</section>
+
+<section id="questions">
+  <div class="head"><span class="eyebrow">Answered 5 December</span><h2>Questions</h2></div>
+  <div class="qa">
+    <div class="callout a"><span class="k">Q1 · Existing pages</span>Should existing pages get a Running bank when the strip goes? <b>No.</b> Pages keep their layout, and the Running overview panel answers "what is running?" on them until a bank is placed. A one-time step adding a full-width bank to every page was declined.</div>
+    <div class="callout a"><span class="k">Q2 · The off-page switch</span>Does a new Running bank leave out stacks that have a pad on its page? <b>Yes.</b> The pad already shows the run and has Back and Release. Showing every stack by default was declined.</div>
+  </div>
+</section>
+
+</div>
+</body>
+</html>
