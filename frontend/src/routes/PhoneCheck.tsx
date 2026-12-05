@@ -1,18 +1,28 @@
+import { useState } from 'react'
 import { useParams } from 'react-router'
-import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react'
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react'
 import { PhoneShell } from '@/components/phone/PhoneShell'
+import { CheckListBody, CheckResetConfirm } from '@/components/check/CheckList'
 import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
 import { useLiveFader } from '@/components/editor/useLiveFader'
 import { CHECK_FULL, type CheckState } from '@/api/checkWsApi'
 import { useLanternIndex } from '@/hooks/useLanternIndex'
-import { CHECK_REASON_LABEL, checkFixtureName, checkLevelPercent } from '@/lib/check'
+import {
+  CHECK_ORDER_LABEL,
+  CHECK_REASON_LABEL,
+  checkFixtureName,
+  checkLevelPercent,
+  checkTally,
+  checkTallyLine,
+} from '@/lib/check'
 import { checkCardOf, type CheckCard } from '@/lib/checkCard'
 import { cn } from '@/lib/utils'
 import {
   setCheckLevel,
   useCheck,
   useEndCheckMutation,
+  useMarkCheckMutation,
   useSetCheckAloneMutation,
   useStartCheckMutation,
   useStepCheckMutation,
@@ -26,7 +36,8 @@ import { useIsDeskConnected } from '@/store/status'
  * `/projects/:id/phone/check`, Check: one light at a time (phone-views plan §4, D10 to D20). The desk
  * holds the check, so this view only reads its state and sends its commands: a second phone shows the
  * same one, and the light stays up when this phone goes (D17). Before the first step it offers to
- * start, or to resume where the last check stopped.
+ * start, or to resume where the last check stopped. The fixture's name, or the order under the
+ * header, opens the list, drawn in the same shell so the screen stays awake across the swap.
  */
 export function PhoneCheck() {
   const { projectId } = useParams<{ projectId: string }>()
@@ -68,21 +79,36 @@ function CheckOnRig({ projectId }: { projectId: number }) {
   const { data: riggings } = useRiggingListQuery(projectId)
   const lanterns = useLanternIndex()
   const [step, { isLoading: stepping }] = useStepCheckMutation()
+  const [listOpen, setListOpen] = useState(false)
+  const [confirmReset, setConfirmReset] = useState(false)
+  if (listOpen && !check.active) setListOpen(false)
 
   const card = check.active ? checkCardOf(check, patches, riggings, lanterns) : null
   const name = checkFixtureName(check, patches)
-  const position = check.current != null ? check.list.indexOf(check.current) + 1 : 0
+  const tally = checkTally(check)
+  const position = tally.seen
   const atStart = position <= 1
   const atEnd = position === check.list.length
   const canStep = check.active && connected && !stepping
+  const showList = listOpen && check.active
+  const closeList = () => setListOpen(false)
 
   return (
     <PhoneShell
       checkChip={false}
-      title="Check"
+      title={showList ? 'List' : 'Check'}
+      back={showList ? { label: 'Check', onClick: closeList } : undefined}
+      action={
+        showList && (
+          <Button variant="ghost" size="sm" disabled={!connected} onClick={() => setConfirmReset(true)}>
+            New check
+          </Button>
+        )
+      }
       lostLine={check.active && name != null ? `${name} stays up.` : null}
       footer={
-        check.active && (
+        check.active &&
+        !showList && (
           <div className="flex gap-2 p-2" data-check-foot="">
             <Button
               variant="outline"
@@ -103,56 +129,101 @@ function CheckOnRig({ projectId }: { projectId: number }) {
         )
       }
     >
-      <div className="flex min-h-full flex-col gap-3 p-3" data-check-view="">
-        {check.active ? (
-          <>
-            <CheckSub projectId={projectId} check={check} position={position} connected={connected} />
-            {card != null ? (
-              <>
-                <CheckCardView card={card} />
-                {check.reasons.length > 0 ? (
-                  <CheckReasons check={check} />
-                ) : (
-                  <LevelStrip level={check.level} connected={connected} />
-                )}
-                <AloneRow projectId={projectId} alone={check.alone} connected={connected} />
-              </>
-            ) : (
-              <>
-                <p className="rounded-lg border bg-card p-4 text-sm text-muted-foreground" data-check-started="">
-                  The check is running. NEXT brings up the first light.
-                </p>
-                <AloneRow projectId={projectId} alone={check.alone} connected={connected} />
-              </>
-            )}
-          </>
-        ) : (
-          <CheckStart projectId={projectId} check={check} resumeName={name} connected={connected} />
-        )}
-      </div>
+      {showList ? (
+        <CheckListBody
+          projectId={projectId}
+          check={check}
+          patches={patches}
+          riggings={riggings}
+          connected={connected}
+          onJumped={closeList}
+        />
+      ) : (
+        <div className="flex min-h-full flex-col gap-3 p-3" data-check-view="">
+          {check.active ? (
+            <>
+              <CheckSub
+                projectId={projectId}
+                check={check}
+                tallyLine={checkTallyLine(tally)}
+                connected={connected}
+                onOpenList={() => setListOpen(true)}
+              />
+              {card != null ? (
+                <>
+                  <CheckCardView
+                    projectId={projectId}
+                    card={card}
+                    ok={check.marks[card.key] === 'OK'}
+                    connected={connected}
+                    onOpenList={() => setListOpen(true)}
+                  />
+                  {check.reasons.length > 0 ? (
+                    <CheckReason check={check} />
+                  ) : (
+                    <LevelStrip level={check.level} connected={connected} />
+                  )}
+                  <AloneRow projectId={projectId} alone={check.alone} connected={connected} />
+                  <Button
+                    className="mt-auto h-12 bg-green-600 text-base text-white hover:bg-green-700"
+                    disabled={!canStep}
+                    onClick={() => void step({ projectId, direction: 'NEXT', mark: 'OK' })}
+                  >
+                    OK <Check className="size-5" /> and next
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <p className="rounded-lg border bg-card p-4 text-sm text-muted-foreground" data-check-started="">
+                    The check is running. NEXT brings up the first light.
+                  </p>
+                  <AloneRow projectId={projectId} alone={check.alone} connected={connected} />
+                </>
+              )}
+            </>
+          ) : (
+            <CheckStart projectId={projectId} check={check} resumeName={name} connected={connected} />
+          )}
+        </div>
+      )}
+      <CheckResetConfirm
+        projectId={projectId}
+        check={check}
+        open={confirmReset}
+        onOpenChange={setConfirmReset}
+        onReset={closeList}
+      />
     </PhoneShell>
   )
 }
 
-/** Where the check is, its order, and *End*. */
+/** The tally, the order, which opens the list, and *End*. */
 function CheckSub({
   projectId,
   check,
-  position,
+  tallyLine,
   connected,
+  onOpenList,
 }: {
   projectId: number
   check: CheckState
-  position: number
+  tallyLine: string
   connected: boolean
+  onOpenList: () => void
 }) {
   const [end, { isLoading }] = useEndCheckMutation()
   return (
     <div className="flex items-center gap-2 text-xs text-muted-foreground">
-      <span data-check-position="">
-        {position > 0 ? `${position} of ${check.list.length}` : `${check.list.length} fixtures`}
-      </span>
-      <span>· By bar</span>
+      <span data-check-position="">{tallyLine}</span>
+      <button
+        type="button"
+        className="flex items-center gap-0.5 rounded px-1 py-0.5 hover:bg-accent"
+        onClick={onOpenList}
+        data-check-order=""
+      >
+        {check.order === 'GROUP' && check.group != null ? check.group : CHECK_ORDER_LABEL[check.order]}
+        <ChevronDown className="size-3.5" />
+      </button>
       <Button
         variant="outline"
         size="sm"
@@ -166,28 +237,59 @@ function CheckSub({
   )
 }
 
-/** The fixture up. Its edge flashes on every step (D8): the card is keyed by the fixture. */
-function CheckCardView({ card }: { card: CheckCard }) {
+/**
+ * The fixture up. Its edge flashes on every step (D8): the card is keyed by the fixture. Its name opens
+ * the list; an *OK* on it takes the mark back.
+ */
+function CheckCardView({
+  projectId,
+  card,
+  ok,
+  connected,
+  onOpenList,
+}: {
+  projectId: number
+  card: CheckCard
+  ok: boolean
+  connected: boolean
+  onOpenList: () => void
+}) {
+  const [mark, { isLoading }] = useMarkCheckMutation()
   return (
     <section
       key={card.key}
       data-check-card={card.key}
       className="flex flex-col gap-1 rounded-lg border bg-card p-4 animate-[check-step-flash_0.6s_ease-out]"
     >
-      {card.place !== '' && <span className="text-xs text-muted-foreground">{card.place}</span>}
-      <span className="text-xl font-semibold">{card.name}</span>
+      <div className="flex items-start gap-2">
+        {card.place !== '' && <span className="min-w-0 flex-1 text-xs text-muted-foreground">{card.place}</span>}
+        {ok && (
+          <button
+            type="button"
+            aria-label="Clear OK"
+            disabled={!connected || isLoading}
+            onClick={() => void mark({ projectId, key: card.key, mark: null })}
+            className="ml-auto flex shrink-0 items-center gap-0.5 rounded-full bg-green-600/15 px-2 py-0.5 text-xs font-semibold text-green-700 disabled:opacity-50 dark:text-green-400"
+            data-check-ok=""
+          >
+            <Check className="size-3.5" /> OK
+          </button>
+        )}
+      </div>
+      <button type="button" className="text-left text-xl font-semibold" onClick={onOpenList} data-check-name="">
+        {card.name}
+      </button>
       {card.details.length > 0 && <span className="text-sm text-muted-foreground">{card.details.join(' · ')}</span>}
     </section>
   )
 }
 
-/** Why the fixture up does not show, in place of the level (D20). */
-function CheckReasons({ check }: { check: CheckState }) {
+/** Why the fixture up does not show, in place of the level (D20): the first, which is the widest. */
+function CheckReason({ check }: { check: CheckState }) {
+  const reason = check.reasons[0]
   return (
     <div role="status" className="rounded-lg bg-amber-500/15 px-3 py-2 text-sm text-amber-800 dark:text-amber-300" data-check-reasons="">
-      {check.reasons.map((reason) => (
-        <p key={reason}>{CHECK_REASON_LABEL[reason]}</p>
-      ))}
+      {reason != null && <p>{CHECK_REASON_LABEL[reason]}</p>}
     </div>
   )
 }
@@ -266,7 +368,7 @@ function CheckStart({
       <p className="text-sm text-muted-foreground">
         {resuming && resumeName != null
           ? `The last check stopped at ${resumeName}.`
-          : 'Bring up one light at a time, by bar, with the rest of the rig out.'}
+          : 'Bring up one light at a time, with the rest of the rig out.'}
       </p>
       <Button size="lg" className="w-full" disabled={!connected || isLoading} onClick={() => void start({ projectId })}>
         {resuming && resumeName != null ? `Carry on from ${resumeName}` : 'Start check'}

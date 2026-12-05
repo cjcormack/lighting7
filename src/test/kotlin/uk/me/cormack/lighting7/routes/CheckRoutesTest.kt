@@ -25,7 +25,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Check's REST doors (phone-views plan §3): start, step, settings, end, and what each refuses. */
+/** Check's REST doors (phone-views plan §3): start, step, settings, marks, jump, end, reset, and what each refuses. */
 class CheckRoutesTest : RouteIntegrationTest() {
     private val base get() = "/api/rest/projects/$projectId/check"
 
@@ -97,5 +97,60 @@ class CheckRoutesTest : RouteIntegrationTest() {
         }
         assertEquals(HttpStatusCode.Conflict, elsewhere.status)
         assertFalse(state.show.checkManager.state.value.active)
+    }
+
+    @Test
+    fun `an order, a mark, a jump and New check through the doors`() = testApplication {
+        mountTestApp(state)
+        LocateTestSupport.seedHex(state, projectId, "hex-a", 1)
+        LocateTestSupport.seedHex(state, projectId, "hex-b", 20)
+        LocateTestSupport.seedGroup(state, projectId, "front", "hex-b", "hex-a")
+        val client = jsonClient()
+
+        val started: CheckStateDto = client.send("/start", """{"order":"GROUP","group":"front"}""").body()
+        assertEquals("GROUP", started.order)
+        assertEquals("front", started.group)
+        assertEquals(listOf("hex-b", "hex-a"), started.list)
+        assertTrue(started.apart.isEmpty())
+
+        client.send("/step", """{"direction":"NEXT"}""")
+        val marked: CheckStateDto = client.send("/step", """{"direction":"NEXT","mark":"OK"}""").body()
+        assertEquals("hex-a", marked.current)
+        assertEquals(mapOf("hex-b" to "OK"), marked.marks)
+
+        val unmarked: CheckStateDto = client.send("/mark", """{"key":"hex-b","mark":null}""").body()
+        assertTrue(unmarked.marks.isEmpty())
+        val remarked: CheckStateDto = client.send("/mark", """{"key":"hex-a","mark":"OK"}""").body()
+        assertEquals(mapOf("hex-a" to "OK"), remarked.marks)
+
+        val jumped: CheckStateDto = client.send("/go-to", """{"key":"hex-b"}""").body()
+        assertEquals("hex-b", jumped.current)
+        assertEquals(255u.toUByte(), programmerChannel(state, 0, 20))
+
+        val reordered: CheckStateDto = client.send("", """{"order":"ADDRESS"}""", put = true).body()
+        assertEquals("ADDRESS", reordered.order)
+        assertNull(reordered.group)
+        assertEquals(listOf("hex-a", "hex-b"), reordered.list)
+        assertEquals("hex-b", reordered.current, "kept where the new list has it")
+
+        val noGroup = client.send("", """{"order":"GROUP"}""", put = true)
+        assertEquals(HttpStatusCode.BadRequest, noGroup.status)
+        assertTrue("CHECK_GROUP_REQUIRED" in noGroup.bodyAsText())
+        val unknown = client.send("", """{"order":"GROUP","group":"nope"}""", put = true)
+        assertEquals(HttpStatusCode.NotFound, unknown.status)
+        assertTrue("CHECK_GROUP_UNKNOWN" in unknown.bodyAsText())
+        val loneGroup = client.send("", """{"group":"front","alone":false}""", put = true)
+        assertEquals(HttpStatusCode.BadRequest, loneGroup.status)
+        assertTrue("CHECK_GROUP_WITHOUT_ORDER" in loneGroup.bodyAsText())
+        val both: CheckStateDto = client.send("", """{"order":"GROUP","group":"front","alone":false}""", put = true).body()
+        assertEquals(listOf("hex-b", "hex-a"), both.list)
+        assertFalse(both.alone)
+        val missing = client.send("/go-to", """{"key":"no-such"}""")
+        assertEquals(HttpStatusCode.NotFound, missing.status)
+
+        val reset: CheckStateDto = client.send("/reset").body()
+        assertFalse(reset.active)
+        assertTrue(reset.list.isEmpty() && reset.marks.isEmpty())
+        assertNull(programmerChannel(state, 0, 20))
     }
 }

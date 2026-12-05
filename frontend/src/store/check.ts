@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from 'react'
 import { restApi } from './restApi'
 import { lightingApi } from '../api/lightingApi'
-import { parseCheckState, type CheckState } from '../api/checkWsApi'
+import { parseCheckState, type CheckMark, type CheckOrder, type CheckState } from '../api/checkWsApi'
 
-export type { CheckReason, CheckState } from '../api/checkWsApi'
+export type { CheckMark, CheckOrder, CheckReason, CheckState } from '../api/checkWsApi'
 
 export type CheckDirection = 'NEXT' | 'LAST'
 
@@ -19,16 +19,40 @@ export type CheckDirection = 'NEXT' | 'LAST'
  */
 const checkApi = restApi.injectEndpoints({
   endpoints: (build) => ({
-    /** Start, or resume where the check left off or at [at]. 409 `CHECK_BLIND` under Blind. */
-    startCheck: build.mutation<CheckState, { projectId: number; at?: string }>({
-      query: ({ projectId, at }) => ({ url: `projects/${projectId}/check/start`, method: 'POST', body: { at } }),
+    /**
+     * Start, or resume where the check left off or at [at]; an [order] builds its list afresh. 409
+     * `CHECK_BLIND` under Blind.
+     */
+    startCheck: build.mutation<CheckState, { projectId: number; at?: string; order?: CheckOrder; group?: string }>({
+      query: ({ projectId, ...body }) => ({ url: `projects/${projectId}/check/start`, method: 'POST', body }),
       transformResponse: parseCheckState,
       onQueryStarted: (_, api) => cacheAnswer(api),
     }),
 
-    /** NEXT or LAST: let the fixture up go and bring its neighbour up. */
-    stepCheck: build.mutation<CheckState, { projectId: number; direction: CheckDirection }>({
-      query: ({ projectId, direction }) => ({ url: `projects/${projectId}/check/step`, method: 'POST', body: { direction } }),
+    /** NEXT or LAST: let the fixture up go and bring its neighbour up, marking it [mark] as it goes. */
+    stepCheck: build.mutation<CheckState, { projectId: number; direction: CheckDirection; mark?: CheckMark }>({
+      query: ({ projectId, ...body }) => ({ url: `projects/${projectId}/check/step`, method: 'POST', body }),
+      transformResponse: parseCheckState,
+      onQueryStarted: (_, api) => cacheAnswer(api),
+    }),
+
+    /** Bring [key] up, from the list. */
+    goToCheck: build.mutation<CheckState, { projectId: number; key: string }>({
+      query: ({ projectId, key }) => ({ url: `projects/${projectId}/check/go-to`, method: 'POST', body: { key } }),
+      transformResponse: parseCheckState,
+      onQueryStarted: (_, api) => cacheAnswer(api),
+    }),
+
+    /** Mark [key], or clear its mark with null, without stepping. */
+    markCheck: build.mutation<CheckState, { projectId: number; key: string; mark: CheckMark | null }>({
+      query: ({ projectId, key, mark }) => ({ url: `projects/${projectId}/check/mark`, method: 'POST', body: { key, mark } }),
+      transformResponse: parseCheckState,
+      onQueryStarted: (_, api) => cacheAnswer(api),
+    }),
+
+    /** Rebuild the list in [order], [group]'s for `GROUP`, keeping the fixture up where it can. */
+    setCheckOrder: build.mutation<CheckState, { projectId: number; order: CheckOrder; group?: string }>({
+      query: ({ projectId, order, group }) => ({ url: `projects/${projectId}/check`, method: 'PUT', body: { order, group } }),
       transformResponse: parseCheckState,
       onQueryStarted: (_, api) => cacheAnswer(api),
     }),
@@ -42,6 +66,13 @@ const checkApi = restApi.injectEndpoints({
     /** Put the stage back. Anyone's, whoever started it. */
     endCheck: build.mutation<CheckState, { projectId: number }>({
       query: ({ projectId }) => ({ url: `projects/${projectId}/check/end`, method: 'POST' }),
+      transformResponse: parseCheckState,
+      onQueryStarted: (_, api) => cacheAnswer(api),
+    }),
+
+    /** *New check*: end, and clear the list, the place and the marks. */
+    resetCheck: build.mutation<CheckState, { projectId: number }>({
+      query: ({ projectId }) => ({ url: `projects/${projectId}/check/reset`, method: 'POST' }),
       transformResponse: parseCheckState,
       onQueryStarted: (_, api) => cacheAnswer(api),
     }),
@@ -63,8 +94,12 @@ async function cacheAnswer({ queryFulfilled }: { queryFulfilled: Promise<{ data:
 export const {
   useStartCheckMutation,
   useStepCheckMutation,
+  useGoToCheckMutation,
+  useMarkCheckMutation,
+  useSetCheckOrderMutation,
   useSetCheckAloneMutation,
   useEndCheckMutation,
+  useResetCheckMutation,
 } = checkApi
 
 const subscribeCheck = (onChange: () => void) => {

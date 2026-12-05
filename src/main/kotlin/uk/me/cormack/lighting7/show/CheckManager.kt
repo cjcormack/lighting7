@@ -5,24 +5,44 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import uk.me.cormack.lighting7.fx.ProgrammerWriter
 
-/** How a check's list is ordered (phone-views plan D14). */
-enum class CheckOrder { BAR }
+/**
+ * How a check's list is ordered (phone-views plan D14): along the bars, by DMX address, a group's
+ * member order, or the desk's selection when the list is built.
+ */
+enum class CheckOrder { BAR, ADDRESS, GROUP, SELECTION }
 
-/** Why the fixture up cannot show, named on its card in place of the level (phone-views plan D20). */
-enum class CheckReason { PARKED, BLIND }
+/**
+ * Why the fixture up cannot show, named on its card in place of the level (phone-views plan D20),
+ * widest first: the card names the first that applies.
+ */
+enum class CheckReason { VENUE_HOLD, RIG_SAFE, BLACKOUT, GRAND_MASTER, BLIND, PARKED }
+
+/** A fixture's mark in a check (D15): OK, or none. */
+enum class CheckMark { OK }
+
+/**
+ * A list the check steps along, and the fixtures its order named that Locate can bring nothing up on,
+ * listed [apart] and never stepped to (D14).
+ */
+data class CheckListing(val list: List<String>, val apart: List<String> = emptyList())
 
 /** A step's direction: along the list, or back. */
 enum class CheckDirection { NEXT, LAST }
 
 /**
  * The check as the desk holds it (phone-views plan §3). [list] is fixed when the check is first
- * started and survives an *End*, with [current], so the next start resumes where it left off.
+ * started or its order changes, and survives an *End*, with [current] and [marks], so the next start
+ * resumes where it left off.
  */
 data class CheckState(
     val active: Boolean = false,
     val order: CheckOrder = CheckOrder.BAR,
+    /** The group whose member order [list] is in, for [CheckOrder.GROUP]. */
+    val group: String? = null,
     /** The patches' keys in step order. */
     val list: List<String> = emptyList(),
+    /** The fixtures [order] named that Locate can bring nothing up on: listed, never stepped to. */
+    val apart: List<String> = emptyList(),
     /** The key that is up, or null for a check started and not yet stepped. */
     val current: String? = null,
     /** The dimmer level the fixture up is at, 0–255. */
@@ -31,6 +51,11 @@ data class CheckState(
     val alone: Boolean = true,
     /** The desk user who started it. */
     val startedBy: String? = null,
+    /**
+     * The fixtures marked, kept across an *End* and a new order until *New check* ([CheckManager.reset]).
+     * A key the patch has lost goes with it.
+     */
+    val marks: Map<String, CheckMark> = emptyMap(),
     /** Moves when something the reasons read changes without the state itself changing (Blind). */
     val revision: Long = 0,
 ) {
@@ -80,19 +105,43 @@ class CheckManager {
 
     /**
      * Start the check, or resume it: at [at] when given, else where it left off. A check with no list
-     * yet builds one with [buildList] and starts at full with *Alone* on; one resumed keeps its list,
-     * level and *Alone*. Refused under Blind ([CODE_BLIND]), and for an [at] not in the list.
+     * yet builds one with [buildList], in [order] or the order it last had, and starts at full with
+     * *Alone* on; one resumed keeps its list, level, *Alone* and marks. An [order] given rebuilds the
+     * list of a resumed check too, as [reorder] does. A list rebuilt in the order it last had, whose
+     * group the rig no longer has, is built [CheckOrder.BAR] instead. Refused under Blind
+     * ([CODE_BLIND]), for an [at] not in the list, and for a [group] without [CheckOrder.GROUP]
+     * ([CODE_GROUP_WITHOUT_ORDER]).
      */
-    fun start(rig: CheckRig, startedBy: String?, at: String?, buildList: () -> List<String>): CheckState = synchronized(lock) {
+    fun start(
+        rig: CheckRig,
+        startedBy: String?,
+        at: String?,
+        order: CheckOrder? = null,
+        group: String? = null,
+        buildList: (CheckOrder, String?) -> CheckListing,
+    ): CheckState = synchronized(lock) {
         if (rig.blind) throw Refused(CODE_BLIND, "Blind is on: a check would light nothing. Turn Blind off first")
+        requireGroupOrder(order, group)
         val was = _state.value
         val fresh = was.list.isEmpty()
-        val list = if (fresh) buildList() else was.list.filter(rig::has)
-        if (at != null && at !in list) throw Refused(CODE_NOT_IN_LIST, "'$at' is not in the check's list")
-        val next = was.copy(
+        val listed = when {
+            order != null -> reordered(rig, was, order, group, buildList)
+            fresh -> try {
+                reordered(rig, was, was.order, was.group, buildList)
+            } catch (refused: Refused) {
+                if (was.order != CheckOrder.GROUP) throw refused
+                reordered(rig, was, CheckOrder.BAR, null, buildList)
+            }
+            else -> was.copy(
+                list = was.list.filter(rig::has),
+                apart = was.apart.filter(rig::has),
+                marks = was.marks.filterKeys(rig::has),
+            )
+        }
+        if (at != null && at !in listed.list) throw Refused(CODE_NOT_IN_LIST, "'$at' is not in the check's list")
+        val next = listed.copy(
             active = true,
-            list = list,
-            current = at ?: was.current?.takeIf { it in list },
+            current = at ?: listed.current?.takeIf { it in listed.list },
             level = if (fresh) CheckState.FULL else was.level,
             alone = if (fresh) true else was.alone,
             startedBy = startedBy,
@@ -105,7 +154,7 @@ class CheckManager {
      * skipped and pruned from the list. Stops at the ends: a step past one leaves the check where it is.
      * A check not yet stepped goes to the first fixture either way.
      */
-    fun step(rig: CheckRig, direction: CheckDirection): CheckState = synchronized(lock) {
+    fun step(rig: CheckRig, direction: CheckDirection, mark: CheckMark? = null): CheckState = synchronized(lock) {
         val was = requireActive()
         val list = was.list.filter { it == was.current || rig.has(it) }
         val at = was.current?.let(list::indexOf) ?: -1
@@ -116,8 +165,42 @@ class CheckManager {
         }
         val target = candidates.firstOrNull(rig::has)
         val pruned = list.filter { it == target || rig.has(it) }
-        apply(rig, was.copy(list = pruned, current = target ?: was.current?.takeIf { it in pruned }))
+        val marks = was.marks.filterKeys(rig::has).let { kept ->
+            val left = was.current
+            if (mark != null && left != null && left in pruned) kept + (left to mark) else kept
+        }
+        val current = target ?: was.current?.takeIf { it in pruned }
+        apply(rig, was.copy(list = pruned, apart = was.apart.filter(rig::has), current = current, marks = marks))
     }
+
+    /** Bring [key] up, letting the fixture up go, in one publish. Refused for a key not in the list. */
+    fun goTo(rig: CheckRig, key: String): CheckState = synchronized(lock) {
+        val was = requireActive()
+        val list = was.list.filter { it == key || rig.has(it) }
+        if (key !in list || !rig.has(key)) throw Refused(CODE_NOT_IN_LIST, "'$key' is not in the check's list")
+        apply(rig, was.copy(list = list, apart = was.apart.filter(rig::has), current = key, marks = was.marks.filterKeys(rig::has)))
+    }
+
+    /**
+     * Mark [key] [mark], or clear its mark with null, without stepping. Running or ended alike: the marks
+     * are the check's until *New check*. Refused for a key not in the list.
+     */
+    fun mark(key: String, mark: CheckMark?): CheckState = synchronized(lock) {
+        val was = _state.value
+        if (key !in was.list) throw Refused(CODE_NOT_IN_LIST, "'$key' is not in the check's list")
+        val marks = if (mark == null) was.marks - key else was.marks + (key to mark)
+        was.copy(marks = marks).also { _state.value = it }
+    }
+
+    /**
+     * Rebuild the list in [order] ([group]'s member order for [CheckOrder.GROUP]), keeping the fixture up
+     * where the new list has it; one it has not is let go. The marks are kept. Running or ended alike.
+     */
+    fun reorder(rig: CheckRig, order: CheckOrder, group: String?, buildList: (CheckOrder, String?) -> CheckListing): CheckState =
+        synchronized(lock) {
+            val next = reordered(rig, _state.value, order, group, buildList)
+            apply(rig, next.copy(current = next.current?.takeIf { it in next.list }))
+        }
 
     /** Set the level of the fixture up, 0–255, clamped. Kept across steps; held when no check runs. */
     fun setLevel(rig: CheckRig, level: Int): CheckState = synchronized(lock) {
@@ -127,6 +210,26 @@ class CheckManager {
     /** Turn *Alone* on or off. Held when no check runs. */
     fun setAlone(rig: CheckRig, alone: Boolean): CheckState = synchronized(lock) {
         apply(rig, _state.value.copy(alone = alone))
+    }
+
+    /**
+     * Change the settings given, in one publish: [order] rebuilds the list as [reorder] does, and [alone]
+     * turns *Alone* on or off. Running or ended alike. Refused for a [group] without [CheckOrder.GROUP]
+     * ([CODE_GROUP_WITHOUT_ORDER]).
+     */
+    fun settings(
+        rig: CheckRig,
+        order: CheckOrder?,
+        group: String?,
+        alone: Boolean?,
+        buildList: (CheckOrder, String?) -> CheckListing,
+    ): CheckState = synchronized(lock) {
+        requireGroupOrder(order, group)
+        val was = _state.value
+        val listed = if (order == null) was else reordered(rig, was, order, group, buildList).let { next ->
+            next.copy(current = next.current?.takeIf { it in next.list })
+        }
+        apply(rig, listed.copy(alone = alone ?: listed.alone))
     }
 
     /**
@@ -161,9 +264,37 @@ class CheckManager {
         }
     }
 
+    /**
+     * *New check*: end the check, and clear its list, its place and its marks, so the next start builds a
+     * new list in the order this one had.
+     */
+    fun reset(rig: CheckRig): CheckState = synchronized(lock) {
+        val was = _state.value
+        if (was.active) rig.assert(emptyList())
+        CheckState(order = was.order, group = was.group).also { _state.value = it }
+    }
+
     /** Re-send the state: something its reasons read has changed (Blind). */
     fun reasonsChanged() = synchronized(lock) {
         _state.value.let { if (it.active) _state.value = it.copy(revision = it.revision + 1) }
+    }
+
+    private fun reordered(
+        rig: CheckRig,
+        was: CheckState,
+        order: CheckOrder,
+        group: String?,
+        buildList: (CheckOrder, String?) -> CheckListing,
+    ): CheckState {
+        val groupOf = group.takeIf { order == CheckOrder.GROUP }
+        val listing = buildList(order, groupOf)
+        return was.copy(order = order, group = groupOf, list = listing.list, apart = listing.apart, marks = was.marks.filterKeys(rig::has))
+    }
+
+    private fun requireGroupOrder(order: CheckOrder?, group: String?) {
+        if (group != null && order != CheckOrder.GROUP) {
+            throw Refused(CODE_GROUP_WITHOUT_ORDER, "A group names the list only with the order GROUP")
+        }
     }
 
     private fun requireActive(): CheckState =
@@ -182,5 +313,8 @@ class CheckManager {
         const val CODE_BLIND = "CHECK_BLIND"
         const val CODE_NOT_STARTED = "CHECK_NOT_STARTED"
         const val CODE_NOT_IN_LIST = "CHECK_NOT_IN_LIST"
+        const val CODE_GROUP_REQUIRED = "CHECK_GROUP_REQUIRED"
+        const val CODE_GROUP_UNKNOWN = "CHECK_GROUP_UNKNOWN"
+        const val CODE_GROUP_WITHOUT_ORDER = "CHECK_GROUP_WITHOUT_ORDER"
     }
 }

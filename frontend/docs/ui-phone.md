@@ -42,7 +42,8 @@ chrome around one:
   Fresnel C stays up.* The socket retries by itself; the button skips its wait. The shell
   carries `data-desk-lost` meanwhile, for the views whose controls write to dim them.
 - **The header**: *‹ Home* (`PhoneHomeButton`, to the path `PhoneChromeContext` gives), or the
-  drawer's button on Phone home; the view's title; the Check chip (§"The Check chip") on every view
+  drawer's button on Phone home, or a view within a view's `back` (Check's list: *‹ Check*); the
+  view's title; a view's own `action` (the list's *New check*); the Check chip (§"The Check chip") on every view
   but Check, which passes `checkChip={false}`; *Blind · venue* (`VenueHeldChip`, for the viewed
   project) and the end-of-night chip (`RigSafetyImmersiveChip`), the ones `ShowHeader` draws while
   immersive, since `Layout` does not draw `VenueBehindBanner` or `RigSafetyBanner` around a phone
@@ -63,19 +64,34 @@ when the phone goes (D17). Off the rig it says the project is not on it and offe
 
 - **The start state**, with no check running: *Start check*, or *Carry on from LX1 Fresnel C* where an
   ended check stopped, which resumes its list and place.
-- **Under the header**: where the check is (*4 of 58*), its order (*By bar*) and *End*.
+- **Under the header**: the tally, *14 of 58 · 12 OK* (`checkTally` in `lib/check.ts`: the place
+  of the fixture up and the list's fixtures marked OK, so a mark kept from another order does not
+  count), the order (*By bar ▾*, a group's order by the group's name), which opens the list, and *End*.
 - **The card**, from the patch the state names (`checkCardOf` in `lib/checkCard.ts`): the bar and the
   place along it, *LX1 · 4 of 9 from SL*, counted in the check's own list and named from the end the
   desk starts from (`barStartOf`, the backend's rule: stage left, or downstage on a bar running up and
   down stage); the name; then the type, the address, the lantern and the gel. A fixture on no bar is
   *On no bar*. The card is keyed by the fixture, so its edge flashes on every step (D8,
-  `check-step-flash` in `index.css`): an iPhone gives a page no vibration.
+  `check-step-flash` in `index.css`): an iPhone gives a page no vibration. The name opens the list;
+  a fixture marked OK carries an *OK* that takes the mark back.
 - **The level strip** between *OUT* and *FULL*, 0–255 shown as a percentage, sent as it moves
-  (`check.level` through `useLiveFader`). **The reasons replace it** while the light cannot show
-  (D20): *Parked* and *Blind* in this session.
+  (`check.level` through `useLiveFader`). **The first reason replaces it** while the light cannot
+  show (D20): the desk sends them widest first, the venue's hold, *Make rig safe*, the Blackout, the
+  grand master at 0, Blind, then a park, so the card names the one that blocks most.
 - ***Alone***, a switch: *everything else is out*, or *the rest stays as it was*.
+- ***OK and next*** marks the fixture and steps on (`step {mark: OK}`); at the end of the list it
+  marks and stays. NEXT steps without marking (D15).
 - **LAST and NEXT across the footer**, NEXT the larger, each disabled at its end of the list. Before
   the first step the card is a line saying NEXT brings up the first light.
+- **The list** (`components/check/CheckList.tsx`), in the shell with *‹ Check* and *New check*: the
+  four orders as chips, *A group* opening the rig's groups to pick from (`PUT …/check {order,
+  group}`); then the list in step order under headings (`checkListSections` in `lib/checkList.ts`):
+  the bar, or the universe *By address* (with its subnet when that is not 0), a new heading wherever the next fixture's changes, so a group
+  crossing bars reads as it steps. Each row has its mark (✓ OK, ▶ the one up, or none yet), its name
+  and its address; a tap brings it up (`go-to`) and goes back to the card once the desk has it (a
+  refusal is the error toast, and the list stays). The fixtures Locate can
+  bring nothing up on are listed last under *Nothing to bring up* and do nothing. *New check* asks
+  first, naming the tally it clears (*at 2 of 3, 1 OK*), then `reset`s.
 - **While the desk is lost** the strip says the fixture *stays up*, and every control that writes is
   disabled until the socket opens (D6).
 
@@ -92,9 +108,10 @@ chip, in the `ShowHeader` while immersive, and in the phone shell on every view 
 while no check runs. *End* is disabled while the desk is lost. It reads the fixture's name from the
 patch list (`lib/check.ts`'s `checkFixtureName`), not the card's lib, which imports the 3D math.
 
-`routes/PhoneCheck.test.tsx` pins the view against a fake state, `components/check/CheckChip.test.tsx`
-the chip, `lib/checkCard.test.ts` which end a bar is read from, and `routes/PhoneHome.test.tsx` the
-tile.
+`routes/PhoneCheck.test.tsx` pins the view and the list against a fake state,
+`components/check/CheckChip.test.tsx` the chip, `lib/checkCard.test.ts` which end a bar is read from,
+`lib/checkList.test.ts` the tally, the list's headings and the state's parse, and
+`routes/PhoneHome.test.tsx` the tile.
 
 ### Keep awake
 

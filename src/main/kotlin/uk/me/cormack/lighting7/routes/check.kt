@@ -13,9 +13,11 @@ import kotlinx.serialization.Serializable
 import uk.me.cormack.lighting7.auth.authenticatedUserOrNull
 import uk.me.cormack.lighting7.show.CheckDirection
 import uk.me.cormack.lighting7.show.CheckManager
+import uk.me.cormack.lighting7.show.CheckMark
+import uk.me.cormack.lighting7.show.CheckOrder
 import uk.me.cormack.lighting7.show.CheckState
 import uk.me.cormack.lighting7.show.Show
-import uk.me.cormack.lighting7.show.checkListByBar
+import uk.me.cormack.lighting7.show.checkListing
 import uk.me.cormack.lighting7.state.State
 
 /**
@@ -25,25 +27,32 @@ import uk.me.cormack.lighting7.state.State
  * is a runtime gesture that stores nothing.
  *
  * - `GET /projects/{id}/check` — the state.
- * - `POST …/check/start {at?}` — start, or resume at `at` or where it left off; 409 `CHECK_BLIND`
- *   under Blind.
- * - `POST …/check/step {direction}` — `NEXT` or `LAST`; 409 `CHECK_NOT_STARTED` with no check running.
- * - `PUT …/check {alone?}` — the settings.
- * - `POST …/check/end` — release everything it holds; the list and the place in it are kept.
+ * - `POST …/check/start {order?, group?, at?}` — start, or resume at `at` or where it left off; an
+ *   `order` rebuilds the list. 409 `CHECK_BLIND` under Blind. A list rebuilt in a group's order whose
+ *   group has gone is built by bar.
+ * - `POST …/check/step {direction, mark?}` — `NEXT` or `LAST`, marking the fixture left with `mark`;
+ *   409 `CHECK_NOT_STARTED` with no check running.
+ * - `POST …/check/go-to {key}` — bring `key` up; 404 `CHECK_NOT_IN_LIST` for one not in the list.
+ * - `PUT …/check {alone?, order?, group?}` — the settings, in one publish; an `order` rebuilds the list,
+ *   keeping the fixture up where the new list has it. A group's order needs `group`: 400
+ *   `CHECK_GROUP_REQUIRED`, 404 `CHECK_GROUP_UNKNOWN`. A `group` with any other order, or none, is 400
+ *   `CHECK_GROUP_WITHOUT_ORDER`, here and on start.
+ * - `POST …/check/mark {key, mark}` — mark `OK`, or clear with `null`, without stepping.
+ * - `POST …/check/end` — release everything it holds; the list, the place in it and the marks are kept.
+ * - `POST …/check/reset` — *New check*: end, and clear the list, the place and the marks.
  */
 internal fun Route.routeApiRestCheck(state: State) {
     get<CheckResource> { resource ->
         withCurrentProject(state, resource.projectId) { call.respond(checkStateDto(state.show)) }
     }
     post<CheckStartResource> { resource ->
-        withCurrentProject(state, resource.projectId) { project ->
+        withCurrentProject(state, resource.projectId) {
             val request = call.receive<CheckStartRequest>()
             val show = state.show
             val startedBy = call.authenticatedUserOrNull?.displayName ?: DESK
             respondCheck(show) {
-                val rig = show.checkRig
-                show.checkManager.start(rig, startedBy, request.at) {
-                    checkListByBar(state.database, project.id.value, rig::steppable)
+                show.checkManager.start(show.checkRig, startedBy, request.at, request.order, request.group) { order, group ->
+                    checkListing(show, order, group)
                 }
             }
         }
@@ -52,7 +61,21 @@ internal fun Route.routeApiRestCheck(state: State) {
         withCurrentProject(state, resource.projectId) {
             val request = call.receive<CheckStepRequest>()
             val show = state.show
-            respondCheck(show) { show.checkManager.step(show.checkRig, request.direction) }
+            respondCheck(show) { show.checkManager.step(show.checkRig, request.direction, request.mark) }
+        }
+    }
+    post<CheckGoToResource> { resource ->
+        withCurrentProject(state, resource.projectId) {
+            val request = call.receive<CheckGoToRequest>()
+            val show = state.show
+            respondCheck(show) { show.checkManager.goTo(show.checkRig, request.key) }
+        }
+    }
+    post<CheckMarkResource> { resource ->
+        withCurrentProject(state, resource.projectId) {
+            val request = call.receive<CheckMarkRequest>()
+            val show = state.show
+            respondCheck(show) { show.checkManager.mark(request.key, request.mark) }
         }
     }
     put<CheckResource> { resource ->
@@ -60,7 +83,9 @@ internal fun Route.routeApiRestCheck(state: State) {
             val request = call.receive<CheckSettingsRequest>()
             val show = state.show
             respondCheck(show) {
-                request.alone?.let { show.checkManager.setAlone(show.checkRig, it) } ?: show.checkManager.state.value
+                show.checkManager.settings(show.checkRig, request.order, request.group, request.alone) { order, group ->
+                    checkListing(show, order, group)
+                }
             }
         }
     }
@@ -68,6 +93,12 @@ internal fun Route.routeApiRestCheck(state: State) {
         withCurrentProject(state, resource.projectId) {
             val show = state.show
             respondCheck(show) { show.checkManager.end(show.checkRig) }
+        }
+    }
+    post<CheckResetResource> { resource ->
+        withCurrentProject(state, resource.projectId) {
+            val show = state.show
+            respondCheck(show) { show.checkManager.reset(show.checkRig) }
         }
     }
 }
@@ -78,7 +109,11 @@ private suspend fun RoutingContext.respondCheck(show: Show, change: () -> CheckS
     val next = try {
         change()
     } catch (refused: CheckManager.Refused) {
-        val status = if (refused.code == CheckManager.CODE_NOT_IN_LIST) HttpStatusCode.NotFound else HttpStatusCode.Conflict
+        val status = when (refused.code) {
+            CheckManager.CODE_NOT_IN_LIST, CheckManager.CODE_GROUP_UNKNOWN -> HttpStatusCode.NotFound
+            CheckManager.CODE_GROUP_REQUIRED, CheckManager.CODE_GROUP_WITHOUT_ORDER -> HttpStatusCode.BadRequest
+            else -> HttpStatusCode.Conflict
+        }
         call.respond(status, ErrorResponse(refused.message ?: refused.code, refused.code))
         return
     }
@@ -91,11 +126,14 @@ internal fun checkStateDto(show: Show, check: CheckState = show.checkManager.sta
         projectId = show.project.id.value,
         active = check.active,
         order = check.order.name,
+        group = check.group,
         list = check.list,
+        apart = check.apart,
         current = check.current,
         level = check.level,
         alone = check.alone,
         startedBy = check.startedBy,
+        marks = check.marks.mapValues { it.value.name },
         reasons = show.checkRig.reasons(check).map { it.name },
     )
 
@@ -103,10 +141,14 @@ internal fun checkStateDto(show: Show, check: CheckState = show.checkManager.sta
 data class CheckStateDto(
     val projectId: Int,
     val active: Boolean,
-    /** How the list is ordered: `BAR`. */
+    /** How the list is ordered: `BAR`, `ADDRESS`, `GROUP` or `SELECTION`. */
     val order: String,
+    /** The group whose member order the list is in, for `GROUP`. */
+    val group: String?,
     /** The patches' keys in step order, kept across an *End*. */
     val list: List<String>,
+    /** The fixtures the order named that Locate can bring nothing up on: listed, never stepped to. */
+    val apart: List<String>,
     /** The key that is up; null for a check started and not yet stepped. */
     val current: String?,
     /** The dimmer level of the fixture up, 0–255. */
@@ -114,18 +156,29 @@ data class CheckStateDto(
     val alone: Boolean,
     /** The display name of whoever started it. */
     val startedBy: String?,
-    /** Why the fixture up does not show (`PARKED`, `BLIND`), in the order the card names them. */
+    /** The fixtures marked, by key: `OK`. Kept across an *End* until *New check*. */
+    val marks: Map<String, String>,
+    /**
+     * Why the fixture up does not show (`VENUE_HOLD`, `RIG_SAFE`, `BLACKOUT`, `GRAND_MASTER`, `BLIND`, `PARKED`),
+     * widest first; the card names the first.
+     */
     val reasons: List<String>,
 )
 
 @Serializable
-internal data class CheckStartRequest(val at: String? = null)
+internal data class CheckStartRequest(val at: String? = null, val order: CheckOrder? = null, val group: String? = null)
 
 @Serializable
-internal data class CheckStepRequest(val direction: CheckDirection)
+internal data class CheckStepRequest(val direction: CheckDirection, val mark: CheckMark? = null)
 
 @Serializable
-internal data class CheckSettingsRequest(val alone: Boolean? = null)
+internal data class CheckGoToRequest(val key: String)
+
+@Serializable
+internal data class CheckMarkRequest(val key: String, val mark: CheckMark? = null)
+
+@Serializable
+internal data class CheckSettingsRequest(val alone: Boolean? = null, val order: CheckOrder? = null, val group: String? = null)
 
 @Resource("/{projectId}/check")
 internal data class CheckResource(val projectId: String)
@@ -136,5 +189,14 @@ internal data class CheckStartResource(val projectId: String)
 @Resource("/{projectId}/check/step")
 internal data class CheckStepResource(val projectId: String)
 
+@Resource("/{projectId}/check/go-to")
+internal data class CheckGoToResource(val projectId: String)
+
+@Resource("/{projectId}/check/mark")
+internal data class CheckMarkResource(val projectId: String)
+
 @Resource("/{projectId}/check/end")
 internal data class CheckEndResource(val projectId: String)
+
+@Resource("/{projectId}/check/reset")
+internal data class CheckResetResource(val projectId: String)

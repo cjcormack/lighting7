@@ -46,7 +46,7 @@ class CheckTest : RouteIntegrationTest() {
         LocateTestSupport.seedHex(state, projectId, "hex-b", 20)
     }
 
-    private fun start() = manager.start(rig, "Chris", at = null) { listOf("hex-a", "hex-b") }
+    private fun start() = manager.start(rig, "Chris", at = null) { _, _ -> CheckListing(listOf("hex-a", "hex-b")) }
 
     private fun out(channel: Int) = controller.getEffectiveValue(channel).toInt()
 
@@ -130,7 +130,7 @@ class CheckTest : RouteIntegrationTest() {
         assertEquals(100, out(20))
         assertFalse(manager.state.value.active)
 
-        val resumed = manager.start(rig, "Sam", at = null) { error("a resumed check keeps its list") }
+        val resumed = manager.start(rig, "Sam", at = null) { _, _ -> error("a resumed check keeps its list") }
         assertEquals("hex-a", resumed.current)
         assertEquals("Sam", resumed.startedBy)
         assertEquals(255, out(1))
@@ -239,7 +239,7 @@ class CheckTest : RouteIntegrationTest() {
     @Test
     fun `a dimmerless fixture's colour follows the level`() {
         LocateTestSupport.seedFixture(state, projectId, "lightstrip-rgb", "strip", 1)
-        manager.start(rig, "Chris", at = null) { listOf("strip") }
+        manager.start(rig, "Chris", at = null) { _, _ -> CheckListing(listOf("strip")) }
         manager.step(rig, CheckDirection.NEXT)
         assertEquals(255, out(1))
         manager.setLevel(rig, 128)
@@ -358,7 +358,7 @@ class CheckTest : RouteIntegrationTest() {
             hang("boom-down", boom, -1.0)
             hang("boom-up", boom, 1.0)
         }
-        val list = checkListByBar(state.database, projectId) { true }
+        val list = checkListByBar(state.database, projectId) { CheckFit.STEP }.list
         assertEquals(listOf("lx1-sl", "lx1-sr", "lx2-sl", "lx2-sr", "boom-down", "boom-up", "loose"), list)
     }
 
@@ -384,7 +384,7 @@ class CheckTest : RouteIntegrationTest() {
             hang("b-top", b, 1.0)
             hang("b-bottom", b, -1.0)
         }
-        val list = checkListByBar(state.database, projectId) { true }
+        val list = checkListByBar(state.database, projectId) { CheckFit.STEP }.list
         assertEquals(listOf("a-bottom", "a-top", "b-bottom", "b-top"), list)
     }
 }

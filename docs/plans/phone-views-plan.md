@@ -273,8 +273,8 @@ session N — title*. Never merge a later session's PR before an earlier one.
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
 | 1 | Phone home | merged | `claude/brave-hawking-ukqbb7` | [#525](https://github.com/cjcormack/lighting7/pull/525) | `5dc5de98` |
-| 2 | Check: one light at a time | in review | `claude/intelligent-edison-blktvu` | | |
-| 3 | Check: the list and the tally | planned | | | |
+| 2 | Check: one light at a time | merged | `claude/intelligent-edison-blktvu` | [#529](https://github.com/cjcormack/lighting7/pull/529) | `86152d19` |
+| 3 | Check: the list and the tally | in review | `claude/epic-albattani-6zfrko` | | |
 | 4 | Check: moving heads | planned | | | |
 | 5 | Notes | planned | | | |
 | 6 | Control | planned | | | |
@@ -455,6 +455,41 @@ Read `docs/lighting-composition-model.md` §"Ownership", `K/show/LocateManager.k
 - **Docs:** `docs/check-engineering.md`, `docs/api-reference.md`, `frontend/docs/ui-phone.md`.
 - **Checks:** `./gradlew compileTestKotlin`, then `./gradlew test --tests` for `show.*`,
   `routes.*` and `state.*`; `npm run check:quick`.
+
+**As run** (2026-12-05):
+
+- **Orders on the rich project's rig:** *By bar* and *By address* are read from the patch, so they are
+  tested on `seedRichProject`'s rig through their builders. *A group* and *Selection* read the live
+  show's groups and the desk selection, and the rich project is not the current one, so they are tested
+  on hex fixtures seeded onto the live rig.
+- **Apart and infrastructure:** `ShowCheckRig.steppable` became `fit` (`STEP`, `APART`, `NEVER`). An
+  infrastructure fixture stays out of both lists, as session 2 left it out of the check: it is a power
+  dimmer, not a lantern to look at.
+- **`start` takes `{order?, group?}` too**, as §3's table has it: an order given rebuilds the list,
+  for a resume as well. `PUT {order}` works on an ended check, since the list outlives *End*.
+- **Marks outlive a new order** (D15: until *New check*), so a by-bar pass's marks still stand in a
+  by-address pass; the tally counts only the list's own. A mark goes with its patch.
+- **`go-to` needs a running check** (`CHECK_NOT_STARTED`); `start {at}` is the door for an ended one.
+- **Reasons are widest first** — `VENUE_HOLD`, `RIG_SAFE`, `BLACKOUT`, `GRAND_MASTER`, `BLIND`, `PARKED` — so the
+  card's first is the one that blocks most; session 2 had sent `PARKED` before `BLIND`. `RIG_SAFE` reads
+  the project's safe-blackout holder (`State.safeBlackoutHeld`), the value `rigSafety.state`'s `blackout`
+  is built from, rather than the service's snapshot, which refreshes only on its own publishes.
+- **`BLACKOUT` is a reason too**, a correction to D20 and §3's list: the persisted Blackout (the MIDI
+  `Blackout` target, `surfaceScaler.set`) darkens the stage as *Make rig safe*'s does
+  (`GlobalScalerState.modify` reads either), but the operator clears it somewhere else, so it has its
+  own reason after `RIG_SAFE`, and `check.state` re-sends on it.
+- **A fresh list in a lost group starts by bar.** *New check* keeps the order, `GROUP` and its group
+  included; a start that rebuilds in a group the rig has since deleted or renamed builds *By bar*
+  instead, since the phone's start sends no order and its chips need a running check.
+- **`PUT {order, alone}` is one publish** (`CheckManager.settings`), and a `group` without the `GROUP`
+  order is refused 400 `CHECK_GROUP_WITHOUT_ORDER` by `start` and `PUT` rather than ignored.
+- **The list's jump, its order chips and *New check* move on only when the desk answers**; a refusal is
+  the error toast, and the list or the confirmation stays. The confirmation words the tally as a place
+  ("at 50 of 58, 2 OK"), since `seen` is the fixture up's place, not a count of fixtures looked at.
+  *By address* names a subnet that is not 0 in its headings.
+- **The Check tile's face** ("14 of 58 · LX1 Fresnel C up") was already session 2's; nothing changed.
+- **`./gradlew test --tests …` also runs `:launcher:test`**, which fails with "No tests found"; the
+  root project's are `./gradlew :test --tests …`.
 
 ### Session 4 — Check: moving heads
 

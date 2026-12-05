@@ -1122,11 +1122,13 @@ Locate button has to hear it. `targets` has no default, so an empty list is sent
 
 | Message | Fields | Cadence |
 |---|---|---|
-| `check.state` | `check: {projectId, active, order, list, current?, level, alone, startedBy?, reasons}` | Connect snapshot + broadcast |
+| `check.state` | `check: {projectId, active, order, group?, list, apart, current?, level, alone, startedBy?, marks, reasons}` | Connect snapshot + broadcast |
 
 The live show's check, as `GET /projects/{id}/check` answers it, `StateFlow`-backed and following the
-live show through `SocketScope.subscribeShow`. It is combined with `parkStateFlow`, since a park moves
-`reasons` without moving the check. It outlives the socket that started it (D17): every window's Check
+live show through `SocketScope.subscribeShow`. It is combined with `parkStateFlow`, the venue's hold,
+the project's safe blackout and Blackout, and whether the grand master is at 0, since each moves `reasons` without
+moving the check; the grand master is mapped to `<= 0` and de-duplicated first, so a fader drag does not
+stream the frame. It outlives the socket that started it (D17): every window's Check
 chip reads it, and a returning phone carries on from it. Every field is sent: `CheckStateDto` declares
 no defaults, so `current` and `startedBy` arrive as `null` rather than missing.
 

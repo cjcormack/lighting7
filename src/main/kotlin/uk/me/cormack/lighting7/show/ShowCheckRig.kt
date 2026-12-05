@@ -52,13 +52,14 @@ internal class ShowCheckRig(private val show: Show) : CheckRig {
     }
 
     /**
-     * Whether a check may step to [key]: an operator fixture Locate can write something on, parked or
-     * not. One it can write nothing on is left out of the list.
+     * What a check does with [key]: steps to an operator fixture Locate can write something on, parked or
+     * not, and lists one it can write nothing on apart. An infrastructure fixture, or a key that is not a
+     * fixture, is never in the check.
      */
-    fun steppable(key: String): Boolean {
-        if (fixtures.isInfrastructure(key)) return false
-        val fixture = fixtureOrNull(key) ?: return false
-        return upAssignments(fixture).any { publishable(it) != Publishability.UNRESOLVED }
+    fun fit(key: String): CheckFit {
+        if (fixtures.isInfrastructure(key)) return CheckFit.NEVER
+        val fixture = fixtureOrNull(key) ?: return CheckFit.NEVER
+        return if (upAssignments(fixture).any { publishable(it) != Publishability.UNRESOLVED }) CheckFit.STEP else CheckFit.APART
     }
 
     /** Over an unpark's hand-down too, which would otherwise light a fixture *Alone* holds out. */
@@ -66,14 +67,16 @@ internal class ShowCheckRig(private val show: Show) : CheckRig {
         writer.assertOwner(ProgrammerOwner.CHECK, writes, touched = false, over = setOf(ProgrammerOwner.UNPARK))
     }
 
-    /**
-     * Why the fixture up does not show as the check asks (phone-views plan D20): Blind holds the whole
-     * programmer back, and park holds a fixture whose dimmer, or every property Locate would write, is
-     * parked. Read live, so it follows a park or Blind made while the fixture is up.
-     */
+    /** Why the fixture up does not show as the check asks, widest first, read live. */
     fun reasons(state: CheckState): List<CheckReason> {
         if (!state.active) return emptyList()
+        val projectId = show.project.id.value
         val reasons = ArrayList<CheckReason>()
+        if (show.state.venueHold.status.value.let { it.held && it.projectId == projectId }) reasons += CheckReason.VENUE_HOLD
+        if (show.state.safeBlackoutHeld(projectId)) reasons += CheckReason.RIG_SAFE
+        if (show.globalScalerState.blackoutEnabled.value) reasons += CheckReason.BLACKOUT
+        if (show.globalScalerState.grandMasterLevel.value <= 0.0) reasons += CheckReason.GRAND_MASTER
+        if (blind) reasons += CheckReason.BLIND
         val current = state.current?.let(::fixtureOrNull)
         if (current != null) {
             val assignments = upAssignments(current)
@@ -83,7 +86,6 @@ internal class ShowCheckRig(private val show: Show) : CheckRig {
                 reasons += CheckReason.PARKED
             }
         }
-        if (blind) reasons += CheckReason.BLIND
         return reasons
     }
 

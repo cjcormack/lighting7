@@ -1,6 +1,8 @@
 package uk.me.cormack.lighting7.plugins
 
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import uk.me.cormack.lighting7.routes.CheckStateDto
@@ -41,12 +43,20 @@ internal fun handleCheck(scope: SocketScope, message: CheckInMessage) {
 }
 
 /**
- * Follows the live show: a project switch brings a new check (a reload carries the old one). A park
- * changes the reasons without changing the state, so it re-sends too.
+ * Follows the live show: a project switch brings a new check (a reload carries the old one). A park,
+ * the venue's hold, *Make rig safe*, the Blackout and the grand master reaching or leaving 0 change
+ * the reasons without changing the state, so each re-sends too.
  */
 fun setupCheckSubscriptions(scope: SocketScope) {
+    val state = scope.state
     scope.subscribeShow({ show ->
-        combine(show.checkManager.state, show.parkManager.parkStateFlow) { check, _ ->
+        combine(
+            show.checkManager.state,
+            show.parkManager.parkStateFlow,
+            state.venueHold.status,
+            combine(state.scalerHolderFor(show.project.id.value).safeBlackout, show.globalScalerState.blackoutEnabled, ::Pair),
+            show.globalScalerState.grandMasterLevel.map { it <= 0.0 }.distinctUntilChanged(),
+        ) { check, _, _, _, _ ->
             CheckStateOutMessage(checkStateDto(show, check))
         }
     }) { scope.send(it) }
