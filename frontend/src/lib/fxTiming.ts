@@ -11,6 +11,7 @@
  */
 
 import type { FxDirection } from '@/api/fxApi'
+import type { CycleUnit } from '@/lib/fxSpeed'
 
 /** The fields a stored or running effect carries its timing in. */
 export interface FxTimingFields {
@@ -87,6 +88,23 @@ export function presetDefaults(
  */
 export function newFxDivision(entry: FxDefaults | null | undefined): number {
   return entry?.defaultCycle ?? NEW_FX_DIVISION
+}
+
+/** A new step FX's cycle (beat-timing plan D10): one beat a step, the desk's `CycleUnit.NEW_STEP_CYCLE`. */
+export const NEW_STEP_CYCLE = 1
+
+/**
+ * A new FX's cycle and what it counts (beat-timing plan D10): on an FX that steps ([entry]'s
+ * `stepsFrom`), [preset]'s cycle as the whole cycle where it names one, else one beat a step — the
+ * type's own `defaultCycle` is not read, as the desk's add routes and MCP do not read it; on any
+ * other, [newFxDivision] of the preset's or the type's.
+ */
+export function newFxSpeed(
+  entry: (FxDefaults & { stepsFrom?: string | null }) | null | undefined,
+  preset?: { cycle?: number | null } | null,
+): { cycle: number; cycleUnit?: CycleUnit } {
+  if (entry?.stepsFrom == null) return { cycle: newFxDivision({ defaultCycle: preset?.cycle ?? entry?.defaultCycle }) }
+  return preset?.cycle == null ? { cycle: NEW_STEP_CYCLE, cycleUnit: 'STEP' } : { cycle: preset.cycle, cycleUnit: 'CYCLE' }
 }
 
 /** A new FX's Direction: its type's own default, Bounce for the FX that bounce, else Forward. */

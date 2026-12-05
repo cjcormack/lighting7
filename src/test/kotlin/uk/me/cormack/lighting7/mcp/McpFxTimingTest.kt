@@ -58,7 +58,7 @@ class McpFxTimingTest : RouteIntegrationTest() {
         """{"targetType":"fixture","targetKey":"foh-1","fxType":"$type","family":"$category","blendMode":"OVERRIDE","parameters":{}$extra}"""
 
     @Test
-    fun `a new effect is one bar on its family's usage master, else master 1`() {
+    fun `a new effect is one bar, a step FX one beat a step, on its family's usage master, else master 1`() {
         patchFoh("hex")
         val colourMaster = assertIs<CreateSpeedMasterOutcome.Created>(
             createSpeedMaster(state, state.projectManager.currentProject, CreateSpeedMasterRequest(name = "Colour", family = "colour")),
@@ -66,7 +66,10 @@ class McpFxTimingTest : RouteIntegrationTest() {
 
         val cycle = call("create_look", """{"name":"Cycle","fx":[${effect("ColourCycle", "colour")}]}""")
         assertTrue(cycle.success, cycle.result)
-        assertEquals(StoredFx(CycleLength.ONE_BAR, colourMaster, null), storedFx("Cycle"))
+        // A step FX is one beat a step (beat-timing plan D10).
+        assertEquals(StoredFx(1.0, colourMaster, null), storedFx("Cycle"))
+        val unit = transaction(state.database) { DaoLook.find { DaoLooks.name eq "Cycle" }.single().effects.single().cycleUnit }
+        assertEquals("STEP", unit)
 
         // No master is tagged intensity, so an intensity effect stays on master 1 — null, as everywhere.
         val pulse = call("create_look", """{"name":"Pulse","fx":[${effect("Wave", "intensity")}]}""")

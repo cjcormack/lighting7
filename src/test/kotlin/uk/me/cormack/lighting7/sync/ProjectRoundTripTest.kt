@@ -175,7 +175,7 @@ class ProjectRoundTripTest {
             if (!path.endsWith(".json")) continue
             for (name in old) assertTrue(name !in text, "$path says $name")
         }
-        assertEquals(FormatVersionJson(formatVersion = 61, minReader = 61), canonicalDecode(FormatVersionJson.serializer(), files.getValue("formatVersion.json")))
+        assertEquals(FormatVersionJson(formatVersion = 62, minReader = 62), canonicalDecode(FormatVersionJson.serializer(), files.getValue("formatVersion.json")))
     }
 
     /**
@@ -554,6 +554,44 @@ class ProjectRoundTripTest {
                 .associate { it.name to it.tapSync }
         }
         assertEquals(mapOf("House Tempo" to false, "Slow Wash" to true, "Crawl" to true), stored)
+    }
+
+    /** A step FX's cycle unit (beat-timing D8, D9) exports in each of its three homes, and only where set. */
+    @Test
+    fun `a step FX's cycle unit exports where set and round-trips`() {
+        val projectId = seedRichProject(state)
+        ProjectExporter(state).export(projectId, exportDirA)
+        val looks = exportDocs(exportDirA, "looks", LookJson.serializer())
+        val chase = looks.single { it.name == "Steps chase" }.fx.single()
+        assertEquals("STEP" to 0.5, chase.cycleUnit to chase.cycle)
+        assertTrue(looks.filter { it.name != "Steps chase" }.flatMap { it.fx }.all { it.cycleUnit == null }, "no unit writes no key")
+        val paletteFx = exportDocs(exportDirA, "palettes", PaletteJson.serializer()).single { it.name == "steps-chase" }.fx!!
+        assertEquals("CYCLE", paletteFx.cycleUnit)
+        val cueUnits = exportDocs(exportDirA, "cueAdHocFx", CueAdHocFxJson.serializer()).mapNotNull { it.cycleUnit }
+        assertEquals(listOf("STEP"), cueUnits)
+        val format = canonicalDecode(
+            FormatVersionJson.serializer(),
+            Files.readString(exportDirA.resolve("formatVersion.json")),
+        )
+        assertTrue(format.minReader >= 62, "a v61 reader would run half a beat a colour as a half-beat cycle")
+
+        wipeDatabase()
+        val imported = ProjectImporter(state).import(exportDirA, nameOverride = null)
+        val stored = transaction(state.database) {
+            val look = DaoLook.find {
+                (DaoLooks.project eq imported.projectId) and
+                    (DaoLooks.name eq "Steps chase")
+            }.single().effects.single().cycleUnit
+            val palette = DaoPalette.find {
+                (DaoPalettes.project eq imported.projectId) and
+                    (DaoPalettes.name eq "steps-chase")
+            }.single()
+            val paletteUnit = DaoPaletteFxEntity.find {
+                DaoPaletteFx.palette eq palette.id
+            }.single().cycleUnit
+            Triple(look, paletteUnit, DaoCueAdHocFxEntity.all().mapNotNull { it.cycleUnit })
+        }
+        assertEquals(Triple("STEP", "CYCLE", listOf("STEP")), stored)
     }
 
     /** A stored FX's start (moving-head-fx plan D13) exports in each of its three homes, and only where set. */

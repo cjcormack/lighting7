@@ -7,6 +7,7 @@ import {
   isWallClock,
   newFxDirection,
   newFxDivision,
+  newFxSpeed,
   swappedTiming,
 } from './fxTiming'
 
@@ -60,5 +61,14 @@ describe('a new FX\'s cycle and Direction', () => {
     expect(swappedTiming({ cycle: 4, direction: 'FORWARD' }, sine, sweep, true)).toEqual({ cycle: 2, direction: 'BOUNCE' })
     expect(swappedTiming({ cycle: 8, direction: 'BACKWARD' }, sine, sweep, true)).toEqual({ cycle: 8, direction: 'BACKWARD' })
     expect(swappedTiming({ cycle: 8, direction: 'FORWARD' }, sine, sweep, false)).toEqual({ cycle: 2, direction: 'BOUNCE' })
+  })
+
+  it('is one beat a step on a step FX, whatever its type\'s default, and a preset\'s cycle is the whole cycle (beat-timing plan D10)', () => {
+    const chase = { stepsFrom: 'colours', defaultCycle: 4 }
+    expect(newFxSpeed(chase)).toEqual({ cycle: 1, cycleUnit: 'STEP' })
+    expect(newFxSpeed(chase, { cycle: null })).toEqual({ cycle: 1, cycleUnit: 'STEP' })
+    expect(newFxSpeed(chase, { cycle: 4 })).toEqual({ cycle: 4, cycleUnit: 'CYCLE' })
+    expect(newFxSpeed(sweep)).toEqual({ cycle: 2 })
+    expect(newFxSpeed(sweep, { cycle: 8 })).toEqual({ cycle: 8 })
   })
 })

@@ -545,6 +545,34 @@ describe('swappedDraft — the header’s type swap (fx-settings plan D9)', () =
   })
 })
 
+describe('Speed per step in the draft (beat-timing plan D8–D11)', () => {
+  const base = () => draftOf(makeActiveFx({ fxType: 'Colour Cycle', cycle: 1, parameters: { colours: '#ff0000,#00ff00,#0000ff' } }))
+  const STEPS = entry({ ...CYCLE, stepsFrom: 'colours' })
+
+  it('sends the unit with every cycle, since a cycle alone is the whole cycle', () => {
+    expect(updateRequestOf({ ...base(), cycleUnit: 'STEP' })).toMatchObject({ cycle: 1, cycleUnit: 'STEP' })
+    expect('cycleUnit' in updateRequestOf(base())).toBe(false)
+  })
+
+  it('swaps onto a step FX on the whole cycle, off one onto the cycle it ran, and between two keeps the unit', () => {
+    const fromWave = swappedDraft({ ...base(), cycle: 4 }, PULSE, STEPS)
+    expect([fromWave.cycle, fromWave.cycleUnit]).toEqual([4, 'CYCLE'])
+    const offSteps = swappedDraft({ ...base(), cycleUnit: 'STEP' }, STEPS, PULSE)
+    expect([offSteps.cycle, offSteps.cycleUnit]).toEqual([3, null])
+    const between = swappedDraft({ ...base(), cycleUnit: 'STEP' }, STEPS, entry({ ...STEPS, name: 'Palette Steps', stepsFrom: 'palettes' }))
+    expect([between.cycle, between.cycleUnit]).toEqual([1, 'STEP'])
+  })
+
+  it('counts a unit change against the palette it was opened on', () => {
+    const effect = { parameters: {}, cycle: 1, blendMode: 'OVERRIDE', order: 'NORMAL', cycleUnit: 'STEP' as const }
+    const draft = paletteDraftOf(effect)
+    expect(draft.cycleUnit).toBe('STEP')
+    expect(differsFromPalette(draft, effect, null)).toBe(false)
+    expect(differsFromPalette({ ...draft, cycleUnit: 'CYCLE' }, effect, null)).toBe(true)
+    expect(withPaletteDraft(effect, { ...draft, cycleUnit: 'CYCLE', cycle: 3 })).toMatchObject({ cycleUnit: 'CYCLE', cycle: 3 })
+  })
+})
+
 describe('fxSwapOptions', () => {
   it('lists the FX the attribute takes but Palette Steps, the current one first where the listing leaves it out', () => {
     const steps = entry({ name: 'Palette Steps', compatibleAttributes: ['dimmer'] })

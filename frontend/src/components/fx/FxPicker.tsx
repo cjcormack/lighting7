@@ -33,7 +33,7 @@ import {
 import { useApplyGroupFxMutation, useRemoveGroupFxMutation } from '@/store/groups'
 import { useIsDeskConnected } from '@/store/status'
 import { useSpeedMasterForFamily } from '@/store/speedMasters'
-import { isWallClock, newFxDirection, newFxDivision, presetDefaults, swappedTiming } from '@/lib/fxTiming'
+import { isWallClock, newFxDirection, newFxSpeed, presetDefaults, swappedTiming } from '@/lib/fxTiming'
 import { usePaletteListQuery } from '@/store/palettes'
 import {
   categoryForFamily,
@@ -64,6 +64,7 @@ import {
   type PickerFamily,
 } from './fxEditorModel'
 import { newFxSpread, type SpreadUnit } from '@/lib/spreadShape'
+import type { CycleUnit } from '@/lib/fxSpeed'
 
 /**
  * What an effect is started on: one fixture, a group, or a **selection** — several fixtures and
@@ -94,6 +95,8 @@ export interface DraftFxPick {
   /** One step behind for an FX that steps (fx-settings plan D7); absent otherwise. */
   spread?: number
   spreadUnit?: SpreadUnit
+  /** What [cycle] counts on an FX that steps (beat-timing plan D10); absent otherwise. */
+  cycleUnit?: CycleUnit
 }
 
 /**
@@ -421,7 +424,7 @@ export function FxPicker({
         attribute,
         // A new effect runs at its type's own cycle and Direction on the master tagged for its
         // family (D16), as below.
-        cycle: newFxDivision(defaults),
+        ...newFxSpeed(entry, preset),
         direction: newFxDirection(defaults),
         ...(entry.timingSource === 'WALL_CLOCK' ? {} : { speedMasterUuid: master }),
         blendMode: spec.blendMode,
@@ -478,7 +481,7 @@ export function FxPicker({
         // master tagged with its family, else master 1 (venue-visit plan D16) — stamped
         // here, as the palette editor stamps one, so a null still means master 1 everywhere. A
         // wall-clock effect starts on Natural.
-        cycle: newFxDivision(defaults),
+        ...newFxSpeed(entry, preset),
         direction: newFxDirection(defaults),
         ...(entry.timingSource === 'WALL_CLOCK' ? {} : { speedMasterUuid: master }),
         blendMode: spec.blendMode as BlendMode,

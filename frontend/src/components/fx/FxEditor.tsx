@@ -312,7 +312,7 @@ export function FxEditor({
           fxType: to.name,
           parameters: next.parameters,
           blendMode: next.blendMode,
-          ...(next.cycle !== from.cycle ? { cycle: next.cycle } : {}),
+          ...(next.cycle !== from.cycle ? { cycle: next.cycle, ...(next.cycleUnit != null ? { cycleUnit: next.cycleUnit } : {}) } : {}),
           ...(next.direction !== from.direction ? { direction: next.direction } : {}),
         })
         // The desk converts a step spread itself; the draft only draws what it will run.

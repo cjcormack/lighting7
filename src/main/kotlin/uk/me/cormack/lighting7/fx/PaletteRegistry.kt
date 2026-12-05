@@ -337,6 +337,7 @@ internal fun loadPaletteSnapshot(database: Database, paletteUuid: UUID): Palette
                     segments = fx.segments,
                     parts = fx.parts,
                     spreadUnit = fx.spreadUnit,
+                    cycleUnit = fx.cycleUnit,
                     start = fx.start,
                     uuid = fx.uuid,
                 )

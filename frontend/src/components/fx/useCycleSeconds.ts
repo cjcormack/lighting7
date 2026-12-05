@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from 'react'
-import { NATURAL_BPM, cycleSeconds, secondsWords } from '@/lib/fxSpeed'
+import { NATURAL_BPM, cycleSeconds, secondsWords, type CycleUnit } from '@/lib/fxSpeed'
 import { bpmLabel } from '@/lib/fxTiming'
 import { useSpeedMasterLiveQuery } from '@/store/speedMasters'
 
@@ -11,6 +11,8 @@ export interface CycleTiming {
   ownBpm?: number | null
   /** Its master — a wall-clock FX's rate master — or null: master 1 on the beat, Natural on the wall clock. */
   masterUuid?: string | null
+  /** Under `STEP` the cycle is one step's (beat-timing plan D8), and the hover says a step's seconds. */
+  cycleUnit?: CycleUnit | null
 }
 
 /**
@@ -23,14 +25,14 @@ export function useCycleSeconds(): (timing: CycleTiming) => string {
   const bpmByUuid = useMemo(() => new Map((data ?? []).map((m) => [m.uuid, m.bpm])), [data])
   const master1 = data?.find((m) => m.index === 1)?.bpm
   return useCallback(
-    ({ cycle, wallClock, ownBpm, masterUuid }: CycleTiming) => {
+    ({ cycle, wallClock, ownBpm, masterUuid, cycleUnit }: CycleTiming) => {
       const bpm =
         ownBpm != null && !wallClock
           ? ownBpm
           : wallClock && masterUuid == null
             ? NATURAL_BPM
             : ((masterUuid != null ? bpmByUuid.get(masterUuid) : undefined) ?? master1 ?? NATURAL_BPM)
-      return `${secondsWords(cycleSeconds(cycle, wallClock, bpm))} a cycle at ${bpmLabel(bpm)} BPM`
+      return `${secondsWords(cycleSeconds(cycle, wallClock, bpm))} a ${cycleUnit === 'STEP' ? 'step' : 'cycle'} at ${bpmLabel(bpm)} BPM`
     },
     [bpmByUuid, master1],
   )

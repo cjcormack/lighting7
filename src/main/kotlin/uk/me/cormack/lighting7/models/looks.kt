@@ -146,6 +146,8 @@ data class LookFxDto(
     val parts: Int = 0,
     /** What [spread] counts (fx-settings plan D6): `STEP`, the FX's own steps; null is `CYCLE`. */
     val spreadUnit: String? = null,
+    /** What [cycle] counts on a step FX (beat-timing plan D8): `STEP`, one step; `CYCLE` or null, the whole cycle. */
+    val cycleUnit: String? = null,
     /** Where the FX starts on a press (moving-head-fx plan D13): `RESTART`, `NEXT_BEAT`, `NEXT_BAR`; null is `FREE`. */
     val start: String? = null,
     val sortOrder: Int = 0,
@@ -320,6 +322,8 @@ object DaoLookFx : IntIdTable("look_fx") {
     val parts = integer("spread_parts").default(0)
     /** [LookFxSpec.spreadUnit]: `STEP`, or null for `CYCLE` — every row written before it existed. */
     val spreadUnit = varchar("spread_unit", 8).nullable()
+    /** What `cycle` counts (beat-timing plan D8): `STEP` or `CYCLE` on a step FX; null on any other FX, or written before the unit. */
+    val cycleUnit = varchar("cycle_unit", 8).nullable()
     /** [LookFxSpec.start]: `RESTART`, `NEXT_BEAT` or `NEXT_BAR`, or null for `FREE` — every row written before it existed. */
     val start = varchar("start_mode", 12).nullable()
     val sortOrder = integer("sort_order").default(0)
@@ -398,6 +402,8 @@ data class LookFxSpec(
     val parts: Int = 0,
     /** What [spread] counts (fx-settings plan D6): `STEP`, the FX's own steps; null is `CYCLE`. */
     val spreadUnit: String? = null,
+    /** What [cycle] counts on a step FX (beat-timing plan D8): `STEP`, one step; `CYCLE` or null, the whole cycle. */
+    val cycleUnit: String? = null,
     /** Where the FX starts on a press (moving-head-fx plan D13): `RESTART`, `NEXT_BEAT`, `NEXT_BAR`; null is `FREE`. */
     val start: String? = null,
 )
@@ -405,10 +411,12 @@ data class LookFxSpec(
 /**
  * This spec with a layer's beat-division override applied — a busk press's or an AI press's speed.
  * A spec on Own tempo (fx-speed plan D3) keeps its own cycle: the override is a master's beats, and an
- * Own tempo effect follows no master.
+ * Own tempo effect follows no master. The override is a whole cycle's beats, so a step FX's unit goes
+ * to `CYCLE` under it.
  */
 fun LookFxSpec.withCycleOverride(override: Double?): LookFxSpec =
-    if (override == null || ownBpm != null) this else copy(cycle = override)
+    if (override == null || ownBpm != null) this
+    else copy(cycle = override, cycleUnit = cycleUnit?.let { uk.me.cormack.lighting7.fx.CycleUnit.CYCLE.name })
 
 class DaoLookFxEntity(id: EntityID<Int>) : IntEntity(id) {
     companion object : IntEntityClass<DaoLookFxEntity>(DaoLookFx)
@@ -438,6 +446,7 @@ class DaoLookFxEntity(id: EntityID<Int>) : IntEntity(id) {
     var segments by DaoLookFx.segments
     var parts by DaoLookFx.parts
     var spreadUnit by DaoLookFx.spreadUnit
+    var cycleUnit by DaoLookFx.cycleUnit
     var start by DaoLookFx.start
     var sortOrder by DaoLookFx.sortOrder
     var uuid by DaoLookFx.uuid

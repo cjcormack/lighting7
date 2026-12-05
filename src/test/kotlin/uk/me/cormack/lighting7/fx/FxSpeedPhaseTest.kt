@@ -49,6 +49,9 @@ class FxSpeedPhaseTest {
     private data class PositionCase(val speed: Double, val ring: Int, val fader: Int)
 
     @Serializable
+    private data class PerStepCase(val perStep: Double, val steps: Int, val wallClock: Boolean, val cycle: Double, val ticks: Long? = null)
+
+    @Serializable
     private data class Vector(
         val snaps: List<Snap>,
         val glides: List<GlideCase>,
@@ -57,6 +60,7 @@ class FxSpeedPhaseTest {
         val detents: List<DetentCase>,
         val faders: List<FaderCase>,
         val positions: List<PositionCase>,
+        val perSteps: List<PerStepCase>,
     )
 
     private val vector: Vector = lenient.decodeFromString(
@@ -118,6 +122,17 @@ class FxSpeedPhaseTest {
         for (case in vector.positions) {
             assertEquals(case.ring, FxSpeed.ringPosition(case.speed), "ring at ×${case.speed}")
             assertEquals(case.fader, FxSpeed.faderPosition(case.speed), "fader at ×${case.speed}")
+        }
+    }
+
+    @Test
+    fun `a step's cycle comes to the cycle and the ticks the shared vector says`() {
+        assertTrue(vector.perSteps.isNotEmpty())
+        for (case in vector.perSteps) {
+            val cycle = CycleUnit.resolve(case.perStep, CycleUnit.STEP, case.steps)
+            assertTrue(abs(cycle - case.cycle) < 1e-9, "${case.perStep} a step × ${case.steps}: $cycle")
+            if (!case.wallClock) assertEquals(case.ticks, FxPhase.beatCycleTicks(cycle), "${case.perStep} a step × ${case.steps}")
+            assertEquals(case.perStep, CycleUnit.resolve(case.perStep, CycleUnit.CYCLE, case.steps), "a whole cycle is as written")
         }
     }
 

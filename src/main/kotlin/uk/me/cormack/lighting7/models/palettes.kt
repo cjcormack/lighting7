@@ -292,6 +292,8 @@ object DaoPaletteFx : IntIdTable("palette_fx") {
     val parts = integer("spread_parts").default(0)
     /** [LookFxSpec.spreadUnit]: `STEP`, or null for `CYCLE` — every row written before it existed. */
     val spreadUnit = varchar("spread_unit", 8).nullable()
+    /** What `cycle` counts (beat-timing plan D8): `STEP` or `CYCLE` on a step FX; null on any other FX, or written before the unit. */
+    val cycleUnit = varchar("cycle_unit", 8).nullable()
     /** [LookFxSpec.start]: `RESTART`, `NEXT_BEAT` or `NEXT_BAR`, or null for `FREE` — every row written before it existed. */
     val start = varchar("start_mode", 12).nullable()
     val uuid = javaUUID("uuid").autoGenerate()
@@ -329,6 +331,7 @@ class DaoPaletteFxEntity(id: EntityID<Int>) : IntEntity(id) {
     var segments by DaoPaletteFx.segments
     var parts by DaoPaletteFx.parts
     var spreadUnit by DaoPaletteFx.spreadUnit
+    var cycleUnit by DaoPaletteFx.cycleUnit
     var start by DaoPaletteFx.start
     var uuid by DaoPaletteFx.uuid
 }
@@ -396,6 +399,8 @@ data class PaletteFxDto(
     val parts: Int = 0,
     /** What [spread] counts (fx-settings plan D6): `STEP`, the FX's own steps; null is `CYCLE`. */
     val spreadUnit: String? = null,
+    /** What [cycle] counts on a step FX (beat-timing plan D8): `STEP`, one step; `CYCLE` or null, the whole cycle. */
+    val cycleUnit: String? = null,
     /** Where the FX starts on a press (moving-head-fx plan D13): `RESTART`, `NEXT_BEAT`, `NEXT_BAR`; null is `FREE`. */
     val start: String? = null,
     /**

@@ -456,7 +456,7 @@ internal class FxSampler(
         own: DoubleArray,
         s: Int,
     ): Double {
-        val division = FxPhase.memberDivision(effect.timing.cycle, dyn, member.groupSize)
+        val division = FxPhase.memberDivision(effect.runCycle, dyn, member.groupSize, effect.runsPerStep)
         return if (effect.timingSource == TimingSource.BEAT) {
             val slot = reads.speedSlotOf(effect)
             val start = clock.tickAt(slot)
@@ -562,7 +562,7 @@ internal class FxSampler(
 
     /** One member's cycle of [effect] in real milliseconds, among [groupSize] units. */
     private fun memberCycleMs(effect: FxInstance, groupSize: Int, dyn: FxDynamics, clock: FxSampleClock, reads: Reads): Double {
-        val division = FxPhase.memberDivision(effect.timing.cycle, dyn, groupSize)
+        val division = FxPhase.memberDivision(effect.runCycle, dyn, groupSize, effect.runsPerStep)
         return if (effect.timingSource == TimingSource.BEAT) {
             division * MasterClock.TICKS_PER_BEAT * clock.msPerTick(reads.speedSlotOf(effect))
         } else {

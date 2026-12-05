@@ -29,6 +29,7 @@ export function storedFxOf(pick: DraftFxPick, target: FxTarget): CueAdHocFx {
     parameters: pick.parameters,
     ...(pick.speedMasterUuid != null ? { speedMasterUuid: pick.speedMasterUuid } : {}),
     ...(pick.spreadUnit != null ? { spread: pick.spread ?? 1, spreadUnit: pick.spreadUnit } : {}),
+    ...(pick.cycleUnit != null ? { cycleUnit: pick.cycleUnit } : {}),
   }
 }
 

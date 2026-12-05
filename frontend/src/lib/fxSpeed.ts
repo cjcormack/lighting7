@@ -256,6 +256,86 @@ export function speedReadout(cycle: number, wallClock: boolean, bpm: number): st
   return isPowerOfTwo(speed) ? `${beatsLabel(4 / speed)} · ${seconds}` : seconds
 }
 
+// ─── Speed per step (beat-timing plan D8–D12) ─────────────────────────────────────────────────
+
+/** What a step FX's `cycle` counts (D8): the whole cycle, or one of the FX's own steps. */
+export type CycleUnit = 'CYCLE' | 'STEP'
+
+/** The per-step chips (§4): ¼, ½, 1, 2 and 4 beats (or seconds) a step. */
+export const STEP_CHIPS: readonly number[] = [0.25, 0.5, 1, 2, 4]
+
+/**
+ * The cycle [cycle] under [unit] runs for an FX of [steps] steps: `cycle × steps` under `STEP` with at
+ * least one step, else [cycle] — the desk's `CycleUnit.resolve`, whose ticks are the product's.
+ */
+export function resolvedCycle(cycle: number, unit: CycleUnit | null | undefined, steps: number | null | undefined): number {
+  return steps != null && countsPerStep(unit, steps) ? cycle * steps : cycle
+}
+
+/** Whether a `cycle` under [unit] on an FX of [steps] steps is one step: `STEP` with at least one — the desk's `CycleUnit.perStep`. */
+export function countsPerStep(unit: CycleUnit | null | undefined, steps: number | null | undefined): boolean {
+  return unit === 'STEP' && steps != null && steps >= 1
+}
+
+/** A typed step's `cycle`: whole ticks on a beat FX, so any count of them is a whole-tick cycle; a millisecond on the wall clock. */
+export function stepCycleOf(perStep: number, wallClock: boolean): number {
+  if (wallClock) return Math.max(0.001, Math.round(perStep * 1000) / 1000)
+  return Math.max(1, Math.round(perStep * TICKS_PER_BEAT)) / TICKS_PER_BEAT
+}
+
+/**
+ * [cycle] as [to] counts it on an FX of [steps] steps, from [from]: the same cycle that runs, so
+ * *Count by* moves no step. Not rounded, as the desk keeps a cycle sent with its unit.
+ */
+export function cycleInUnit(cycle: number, from: CycleUnit | null, to: CycleUnit, steps: number | null): number {
+  if (steps == null || steps < 1 || (from === 'STEP') === (to === 'STEP')) return cycle
+  return to === 'STEP' ? cycle / steps : cycle * steps
+}
+
+/** A step's beats as the chips say them: `¼ beat`, `1 beat`, `2 beats`, `1.33 beats`. */
+export function stepBeatsWords(beats: number): string {
+  if (beats < 1) {
+    const glyph = GLYPHS.find(([, v]) => Math.abs(v - beats) < 1e-6)
+    return `${glyph?.[0] ?? trim2(beats)} beat`
+  }
+  return `${trim2(beats)} ${Math.abs(beats - 1) < 1e-9 ? 'beat' : 'beats'}`
+}
+
+/** A step's length, beats or seconds, in words. */
+function stepLength(cycle: number, wallClock: boolean): string {
+  return wallClock ? secondsWords(cycle) : stepBeatsWords(cycle)
+}
+
+/** The word for one of an FX's steps, from its `stepsFrom`: `colours` → `colour`; `step` without one. */
+export function stepWord(stepsFrom: string | null | undefined): string {
+  if (stepsFrom == null || stepsFrom === '') return 'step'
+  return stepsFrom.endsWith('s') ? stepsFrom.slice(0, -1) : stepsFrom
+}
+
+/** A per-step speed as a chip says it: `1 beat/step`, `½ beat/step`, `0.5 s/step`. */
+export function perStepChip(cycle: number, wallClock: boolean): string {
+  return `${stepLength(cycle, wallClock)}/step`
+}
+
+/** A per-step speed in the editor's words: `1 beat a colour`, `0.5 s a slot`. */
+export function perStepWords(cycle: number, wallClock: boolean, word: string): string {
+  return `${stepLength(cycle, wallClock)} a ${word}`
+}
+
+/**
+ * The readout under `STEP` (§4): the step, the count and the cycle it comes to, and a step's seconds
+ * at the running tempo — `1 beat a colour · 3 colours, 3 beats a cycle · 0.5 s a colour at 120 BPM`.
+ */
+export function perStepReadout(cycle: number, steps: number | null, wallClock: boolean, bpm: number, word: string): string {
+  const parts = [perStepWords(cycle, wallClock, word)]
+  if (steps != null && steps >= 1) {
+    const whole = cycle * steps
+    parts.push(`${steps} ${steps === 1 ? word : `${word}s`}, ${stepLength(whole, wallClock)} a cycle`)
+  }
+  parts.push(`${secondsWords(cycleSeconds(cycle, wallClock, bpm))} a ${word} at ${bpmLabel(bpm > 0 ? bpm : NATURAL_BPM)} BPM`)
+  return parts.join(' · ')
+}
+
 /**
  * An FX's Speed as a chip says it, with its unit resolved — `×1`, `×½ · Own 96` on its own tempo
  * (fx-speed plan D3), the caller naming a master beside it. A running FX on Own tempo reports
@@ -265,16 +345,20 @@ export function speedReadout(cycle: number, wallClock: boolean, bpm: number): st
  * nothing about the speed: a palette whose stored `fxType` no longer resolves (an import carrying a
  * script FX this desk lacks) cannot say whether its `cycle` is beats or seconds, and a confident
  * `×2` for one that is `×½` is worse than an absent clause.
+ *
+ * Under [cycleUnit] `STEP` it says the step instead (beat-timing plan §4): `1 beat/step`.
  */
 export function fxSpeedLabel(
   cycle: number,
   timingSource: string | null | undefined,
   ownBpm: number | null = null,
+  cycleUnit: CycleUnit | null = null,
 ): string | null {
-  if (ownBpm != null) return `${speedLabel(runningSpeed(cycle, false))} · ${ownTempoLabel(ownBpm)}`
+  const perStep = cycleUnit === 'STEP'
+  if (ownBpm != null) return `${perStep ? perStepChip(cycle, false) : speedLabel(runningSpeed(cycle, false))} · ${ownTempoLabel(ownBpm)}`
   if (timingSource == null) return null
   const wallClock = timingSource === 'WALL_CLOCK'
-  return speedLabel(runningSpeed(cycle, wallClock))
+  return perStep ? perStepChip(cycle, wallClock) : speedLabel(runningSpeed(cycle, wallClock))
 }
 
 /** An Own tempo as a chip says it — `Own 96`. */

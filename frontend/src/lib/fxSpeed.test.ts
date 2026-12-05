@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import vector from '../../../src/test/resources/fx/fxSpeed.fixture.json'
 import {
   beatsLabel,
+  cycleInUnit,
   cycleOf,
   cycleSeconds,
   cycleTicks,
@@ -9,13 +10,19 @@ import {
   fxSpeedLabel,
   isPowerOfTwo,
   parseSpeed,
+  perStepChip,
+  perStepReadout,
+  perStepWords,
+  resolvedCycle,
   runningSpeed,
   speedAtPosition,
   speedAtSurfacePosition,
   speedLabel,
   speedOf,
   speedReadout,
+  stepCycleOf,
   stepSpeed,
+  stepWord,
   stickSpeed,
   surfacePosition,
   surfaceSpeedWords,
@@ -83,6 +90,49 @@ describe('the shared vector', () => {
       if (bpm == null) expect(last, `taps ${times}`).toBeNull()
       else expect(last, `taps ${times}`).toBeCloseTo(bpm, 9)
     }
+  })
+})
+
+describe('Speed per step (beat-timing plan D8)', () => {
+  it("comes to the shared vector's cycle, ticks and words", () => {
+    expect(vector.perSteps.length).toBeGreaterThan(0)
+    for (const { perStep, steps, wallClock, cycle, chip, words, ...rest } of vector.perSteps) {
+      const resolved = resolvedCycle(perStep, 'STEP', steps)
+      expect(resolved, `${perStep} × ${steps}`).toBeCloseTo(cycle, 9)
+      if ('ticks' in rest) expect(cycleTicks(resolved), `${perStep} × ${steps}`).toBe(rest.ticks)
+      expect(perStepChip(perStep, wallClock)).toBe(chip)
+      expect(perStepWords(perStep, wallClock, 'colour')).toBe(words)
+      expect(resolvedCycle(perStep, 'CYCLE', steps)).toBe(perStep)
+    }
+  })
+
+  it('writes a typed step as whole ticks, so any count of them is whole ticks', () => {
+    expect(stepCycleOf(0.3, false)).toBe(7 / 24)
+    expect(stepCycleOf(1, false)).toBe(1)
+    expect(stepCycleOf(0.0001, false)).toBe(1 / 24)
+    expect(stepCycleOf(0.3333, true)).toBe(0.333)
+  })
+
+  it('moves the unit keeping the cycle that runs', () => {
+    expect(cycleInUnit(4, 'CYCLE', 'STEP', 5)).toBeCloseTo(0.8, 12)
+    expect(cycleInUnit(0.8, 'STEP', 'CYCLE', 5)).toBeCloseTo(4, 12)
+    expect(cycleInUnit(4, null, 'STEP', 3)).toBeCloseTo(4 / 3, 12)
+    expect(cycleInUnit(4, null, 'CYCLE', 3)).toBe(4)
+    expect(cycleInUnit(4, 'CYCLE', 'STEP', null)).toBe(4)
+  })
+
+  it("reads out the step, the count and the cycle, in the FX's own word", () => {
+    expect(perStepReadout(1, 3, false, 120, 'colour')).toBe('1 beat a colour · 3 colours, 3 beats a cycle · 0.5 s a colour at 120 BPM')
+    expect(perStepReadout(0.5, 1, false, 120, 'slot')).toBe('½ beat a slot · 1 slot, ½ beat a cycle · 0.25 s a slot at 120 BPM')
+    expect(perStepReadout(2, null, false, 60, 'palette')).toBe('2 beats a palette · 2 s a palette at 60 BPM')
+    expect(stepWord('colours')).toBe('colour')
+    expect(stepWord(null)).toBe('step')
+  })
+
+  it('labels a chip per step (§4)', () => {
+    expect(fxSpeedLabel(1, 'BEAT', null, 'STEP')).toBe('1 beat/step')
+    expect(fxSpeedLabel(0.5, 'BEAT', 96, 'STEP')).toBe('½ beat/step · Own 96')
+    expect(fxSpeedLabel(4, 'BEAT', null, 'CYCLE')).toBe('×1')
   })
 })
 

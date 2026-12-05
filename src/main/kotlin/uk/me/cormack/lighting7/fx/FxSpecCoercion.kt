@@ -2,6 +2,7 @@ package uk.me.cormack.lighting7.fx
 
 import org.slf4j.LoggerFactory
 import uk.me.cormack.lighting7.fx.group.SpreadOrder
+import uk.me.cormack.lighting7.models.Timing
 
 /**
  * The one place an effect spec's enum-valued fields are read out of a string.
@@ -41,6 +42,8 @@ object FxSpecCoercion {
         fun direction(raw: String): FxDirection? = FxDirection.byName(raw.trim())
 
         fun spreadUnit(raw: String): SpreadUnit? = SpreadUnit.byName(raw)
+
+        fun cycleUnit(raw: String): CycleUnit? = CycleUnit.byName(raw)
 
         fun start(raw: String): FxStart? = FxStart.byName(raw)
 
@@ -86,6 +89,9 @@ object FxSpecCoercion {
         fun spreadUnit(raw: String): SpreadUnit =
             Names.spreadUnit(raw) ?: fail("spreadUnit", raw, SpreadUnit.entries.map { it.name })
 
+        fun cycleUnit(raw: String): CycleUnit =
+            Names.cycleUnit(raw) ?: fail("cycleUnit", raw, CycleUnit.entries.map { it.name })
+
         fun start(raw: String): FxStart =
             Names.start(raw) ?: fail("start", raw, FxStart.entries.map { it.name })
 
@@ -115,6 +121,8 @@ object FxSpecCoercion {
             fxType: String? = null,
             fxSteps: Boolean? = null,
             start: String? = null,
+            cycleUnit: String? = null,
+            timing: Timing? = null,
         ): String? {
             blendMode?.let { raw ->
                 Names.blendMode(raw) ?: return message("blendMode", raw, BlendMode.entries.map { it.name })
@@ -138,6 +146,10 @@ object FxSpecCoercion {
             }
             amount?.let { amountProblem(it)?.let { problem -> return problem } }
             runs?.let { runsProblem(it)?.let { problem -> return problem } }
+            val cycle = cycleUnit?.let { raw ->
+                Names.cycleUnit(raw) ?: return message("cycleUnit", raw, CycleUnit.entries.map { it.name })
+            }
+            cycleProblem(cycle, timing, fxType, fxSteps)?.let { return it }
             val unit = spreadUnit?.let { raw ->
                 Names.spreadUnit(raw) ?: return message("spreadUnit", raw, SpreadUnit.entries.map { it.name })
             }
@@ -193,6 +205,37 @@ object FxSpecCoercion {
             }
             return null
         }
+
+        /**
+         * Why [unit] cannot be what an FX's cycle counts (beat-timing plan D9, D12) — `STEP` on an FX
+         * with no steps ([fxSteps] false), or beside *One cycle for: Each head* ([timing] `HEAD`), each
+         * a second answer to how long a step is — or null. Null fields take no view.
+         */
+        fun cycleProblem(
+            unit: CycleUnit?,
+            timing: Timing?,
+            fxType: String? = null,
+            fxSteps: Boolean? = null,
+        ): String? {
+            if (unit != CycleUnit.STEP) return null
+            if (fxSteps == false) {
+                return "cycleUnit STEP counts an FX's steps, and ${fxType ?: "this FX"} has none " +
+                    "(Colour Cycle, Palette Steps and Slot Steps do): send CYCLE"
+            }
+            if (timing == Timing.HEAD) {
+                return "cycleUnit STEP already says how long a step is, so timing HEAD (One cycle for: Each head) " +
+                    "cannot go with it: send timing CYCLE, or cycleUnit CYCLE"
+            }
+            return null
+        }
+
+        /** [cycleProblem] as the [IllegalArgumentException] the apply routes answer 400 with. */
+        fun cycleUnit(
+            unit: CycleUnit?,
+            timing: Timing?,
+            fxType: String? = null,
+            fxSteps: Boolean? = null,
+        ): CycleUnit? = unit.also { cycleProblem(it, timing, fxType, fxSteps)?.let { p -> throw IllegalArgumentException(p) } }
 
         /** [spreadProblem] as the [IllegalArgumentException] the apply routes answer 400 with. */
         fun spreadShape(shape: SpreadShape, order: SpreadOrder, fxType: String? = null, fxSteps: Boolean? = null): SpreadShape =
@@ -255,6 +298,34 @@ object FxSpecCoercion {
 
         fun start(raw: String?, context: () -> String): FxStart =
             resolve(raw, context, "start", FxStart.STORED_DEFAULT, Names::start)
+
+        /**
+         * A stored cycle unit (beat-timing plan D8): null for none, an unknown one or a `STEP` on an FX
+         * with no steps ([steps] false), each with a warn but the first, so the row runs its cycle as the
+         * whole cycle. A `STEP` beside `HEAD` timing is kept, with a warn: the step's length wins and the
+         * engine leaves `HEAD` out ([FxPhase.memberDivision]).
+         */
+        fun cycleUnit(
+            raw: String?,
+            steps: Boolean?,
+            timing: Timing?,
+            context: () -> String,
+        ): CycleUnit? {
+            if (raw == null) return null
+            val unit = Names.cycleUnit(raw)
+            if (unit == null) {
+                logger.warn("{}: unknown cycleUnit '{}' — running the cycle as the whole cycle", context(), raw)
+                return null
+            }
+            if (unit == CycleUnit.STEP && steps == false) {
+                logger.warn("{}: cycleUnit STEP on an FX with no steps — running the cycle as the whole cycle", context())
+                return null
+            }
+            if (unit == CycleUnit.STEP && timing == Timing.HEAD) {
+                logger.warn("{}: cycleUnit STEP beside timing HEAD — each step runs the cycle, HEAD left out", context())
+            }
+            return unit
+        }
 
         /** A stored Amount outside 0–1 (hand-edited, or a newer desk's oversize) clamps, with a warn. */
         fun amount(raw: Double, context: () -> String): Double {

@@ -405,6 +405,7 @@ internal fun CueAdHocFxDto.toFxSpec() = LookFxSpec(
     segments = segments,
     parts = parts,
     spreadUnit = spreadUnit,
+    cycleUnit = cycleUnit,
     start = start,
 )
 

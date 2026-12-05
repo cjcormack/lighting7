@@ -88,6 +88,7 @@ data class StoredFx(
     val segments: Int = 1,
     val parts: Int = 0,
     val spreadUnit: String? = null,
+    val cycleUnit: String? = null,
     /** Where it starts (moving-head-fx plan D13); see [uk.me.cormack.lighting7.models.LookFxSpec.start]. */
     val start: String? = null,
     /**
@@ -440,6 +441,7 @@ private fun DaoLookFxEntity.toStoredFx(): StoredFx =
         segments = segments,
         parts = parts,
         spreadUnit = spreadUnit,
+        cycleUnit = cycleUnit,
         start = start,
         uuid = uuid,
     )
@@ -477,5 +479,6 @@ internal fun StoredFx.toFxSpec() = uk.me.cormack.lighting7.models.LookFxSpec(
     segments = segments,
     parts = parts,
     spreadUnit = spreadUnit,
+    cycleUnit = cycleUnit,
     start = start,
 )

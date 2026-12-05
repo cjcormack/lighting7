@@ -119,12 +119,14 @@ enum class ElementMode {
 /**
  * Configuration for effect timing relative to the master clock.
  *
- * @param cycle Length of one effect cycle in beats (see [CycleLength])
+ * @param cycle Length of one effect cycle in beats (see [CycleLength]), or of one step under [CycleUnit.STEP]
  * @param startOnBeat If true, quantize effect start to the next beat
+ * @param cycleUnit What [cycle] counts (beat-timing plan D8); null, a row written before the unit, is the whole cycle
  */
 data class FxTiming(
     val cycle: Double = CycleLength.ONE_BEAT,
-    val startOnBeat: Boolean = true
+    val startOnBeat: Boolean = true,
+    val cycleUnit: CycleUnit? = null,
 )
 
 /**
@@ -284,6 +286,8 @@ data class LookFxSettings(
     val segments: Int = 1,
     val parts: Int = 0,
     val spreadUnit: String? = null,
+    /** [FxTiming.cycleUnit] as stored (beat-timing plan D8): `STEP` or `CYCLE` on a step FX, else null. */
+    val cycleUnit: String? = null,
     /** [FxDynamics.start] as stored (D13); null is `FREE`. */
     val start: String? = null,
 )
@@ -325,17 +329,19 @@ fun FxInstance.lookFxSettings(): LookFxSettings {
         segments = dyn.segments,
         parts = dyn.parts,
         spreadUnit = SpreadUnit.toStored(dyn.spreadUnit),
+        cycleUnit = storedCycleUnit,
         start = FxStart.toStored(dyn.start),
     )
 }
 
 /**
  * [lookFxSettings] for asking whether two instances run one effect alike: master 1 spelled as
- * [master1Uuid] whether stored as null or by its uuid, and only the master its timing reads — a beat
- * effect's speed master, a wall-clock effect's rate master.
+ * [master1Uuid] whether stored as null or by its uuid, only the master its timing reads — a beat
+ * effect's speed master, a wall-clock effect's rate master — and a step FX's unit `CYCLE` whether
+ * stored as null or by name ([CycleUnit.comparable]).
  */
 fun FxInstance.comparableFxSettings(master1Uuid: java.util.UUID?): LookFxSettings {
-    val settings = lookFxSettings()
+    val settings = lookFxSettings().let { it.copy(cycleUnit = CycleUnit.comparable(it.cycleUnit, effect.stepCount != null)) }
     return if (registrationTimingSource == TimingSource.BEAT) {
         settings.copy(speedMasterUuid = settings.speedMasterUuid ?: master1Uuid, rateSpeedMasterUuid = null)
     } else {
@@ -589,6 +595,19 @@ class FxInstance internal constructor(
         effect, target, timing, blendMode,
         AtomicReference(FxDynamics(timing = effect.defaultTiming, direction = effect.defaultDirection)),
     )
+
+    /**
+     * The cycle this FX runs, in beats or seconds: [FxTiming.cycle], times the FX's own steps under
+     * [CycleUnit.STEP] ([CycleUnit.resolve]). Both are fixed for an instance — a new cycle, unit or
+     * parameter list is a swap — so it is resolved once.
+     */
+    val runCycle: Double = CycleUnit.resolve(timing.cycle, timing.cycleUnit, effect.stepCount)
+
+    /** Whether [FxTiming.cycle] is one step of [runCycle] ([CycleUnit.perStep]). */
+    val runsPerStep: Boolean get() = CycleUnit.perStep(timing.cycleUnit, effect.stepCount)
+
+    /** [FxTiming.cycleUnit] as a stored row holds it ([CycleUnit.toStored]): nothing on an FX with no steps. */
+    val storedCycleUnit: String? get() = CycleUnit.toStored(timing.cycleUnit, effect.stepCount != null)
 
     /**
      * What this FX paints: the target it was given, a colour target reaching colour-wheel heads where
@@ -1177,7 +1196,7 @@ class FxInstance internal constructor(
     fun calculatePhase(tick: MasterClock.ClockTick, dynamics: FxDynamics = this.dynamics): Double {
         val carry = splitMember
         val phase = if (carry == null) {
-            beatPhase(tick, timing.cycle, 1, dynamics, 0.0)
+            beatPhase(tick, runCycle, 1, dynamics, 0.0)
         } else {
             beatPhase(tick, memberCycleDivision(dynamics, carry.groupSize), carry.groupSize, dynamics, carry.offset)
         }
@@ -1247,7 +1266,7 @@ class FxInstance internal constructor(
 
     /** The effective cycle length for a member pass; see [FxPhase.memberDivision]. */
     private fun memberCycleDivision(dynamics: FxDynamics, groupSize: Int): Double =
-        FxPhase.memberDivision(timing.cycle, dynamics, groupSize)
+        FxPhase.memberDivision(runCycle, dynamics, groupSize, runsPerStep)
 
     /** Counts this pass's N-shot members for the compose pass; see [runsPending]. */
     private val runsTally = RunsTally { pending ->
@@ -1291,7 +1310,7 @@ class FxInstance internal constructor(
     fun calculateWallClockPhase(dynamics: FxDynamics = this.dynamics): Double {
         val carry = splitMember
         val phase = if (carry == null) {
-            wallClockPhase(timing.cycle, 1, dynamics, 0.0)
+            wallClockPhase(runCycle, 1, dynamics, 0.0)
         } else {
             wallClockPhase(memberCycleDivision(dynamics, carry.groupSize), carry.groupSize, dynamics, carry.offset)
         }

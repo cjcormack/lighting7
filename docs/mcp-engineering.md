@@ -194,6 +194,11 @@ library, what is running and parked, speed masters, Looks, colour palettes, cues
 client gets nothing it does not ask for, so the `instructions` sent at `initialize` tell the model
 to call it first, along with the composition rules (`RigBriefing.keyConcepts()`).
 
+An FX that steps is counted per step (beat-timing plan D8): the FX tools' `cycleUnit` (`STEP | CYCLE`)
+says what `cycle` counts, a step FX with no `cycle` starts at one beat a step, a `cycle` alone is the
+whole cycle, and `STEP` is refused on an FX with no steps and beside `timing: HEAD`. `describe_rig`'s
+key concepts say so, and its running FX and `get_current_state`'s name the unit of each step FX.
+
 Each conventional's line names its **lantern** (stage-view plan session 7): `lantern=Source Four
 19°`, `(default)` after one the patch does not name, and for a paired dimmer whose lanterns differ,
 `lanterns=[Source Four 19°; SR: Par 64 · CP62 MFL]` in placement order. It is what a model needs to
@@ -445,7 +450,7 @@ as the grammar that lands it again on the same head (`toolValueOf`): a level or 
 position as `pos:` about DMX 128, a colour as its hex and emitters, a reference as `pal:{uuid}`.
 An FX's element mode is always named, a stored null as `PER_FIXTURE`, since `create_cue` fills a missing
 one with `WHOLE`; a beat FX on master 1 (a null master) is answered with master 1's uuid when a master is
-tagged for its family, which `create_cue` would otherwise stamp. What `create_cue` cannot set (script triggers, a stomp, a disabled layer, a delay, a
+tagged for its family, which `create_cue` would otherwise stamp. A step FX's `cycleUnit` is always named, a stored null as `CYCLE`, since `create_cue` starts a step FX naming no cycle at `STEP` and 1. What `create_cue` cannot set (script triggers, a stomp, a disabled layer, a delay, a
 fade over its 3600 s, a speed master since deleted) is left out and named in `notCarried`. Fed back under a new name, the answer makes a cue that exports the same
 (`McpGetCueTest`).
 

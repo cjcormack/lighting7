@@ -26,18 +26,26 @@ import { createTapCounter } from '@/lib/tapTempo'
 import {
   LABELLED_SNAPS,
   NATURAL_BPM,
+  STEP_CHIPS,
   TICKED_SNAPS,
+  countsPerStep,
+  cycleInUnit,
   cycleOf,
   isPowerOfTwo,
   ownTempoLabel,
   parseSpeed,
+  perStepReadout,
+  resolvedCycle,
   runningSpeed,
   speedAtPosition,
   speedLabel,
   speedReadout,
+  stepCycleOf,
   stepSpeed,
+  stepWord,
   stickSpeed,
   trackPosition,
+  type CycleUnit,
 } from '@/lib/fxSpeed'
 import type { SettingAttributeDescriptor } from '@/store/fixtures'
 import { isSlotSteps } from '@/lib/stepFx'
@@ -280,7 +288,8 @@ export function FxFields({
   const level = isLevelFx(entry, attribute)
   const levelMode = level ? levelModeOf(draft.blendMode) : null
 
-  const showTiming = scope.timing ?? scope.heads
+  // Under Speed per step a step's length is already said, so *One cycle for* has no question to ask (beat-timing plan D12).
+  const showTiming = (scope.timing ?? scope.heads) && draft.cycleUnit !== 'STEP'
   // A whole cycle in the phase offset is Bounce's parity (a migrated `pingPong` FX keeps one): the
   // Phase control edits the part within the cycle and leaves it be.
   const phaseCycles = Math.floor(draft.phaseOffset)
@@ -796,6 +805,9 @@ function SpeedSection({
   }
 
   const writeSpeed = (speed: number, release: boolean) => set({ cycle: cycleOf(speed, wallClock) }, release)
+  const steps = entry.stepsFrom ? stepCountOf(entry, draft.parameters) : null
+  const perStep = entry.stepsFrom != null && draft.cycleUnit === 'STEP'
+  const word = stepWord(entry.stepsFrom)
   return (
     <>
       <Lights mark="cycle" className="flex flex-wrap items-center gap-1.5">
@@ -806,7 +818,9 @@ function SpeedSection({
           value={masterUuid}
           readOnly={readOnly}
           onChange={(uuid) => set(timingChoicePatch(draft, wallClock, uuid, bpmOf), true)}
-          onSameAs={(from) => set(cyclePatchFrom(from, wallClock, master1?.uuid ?? null), true)}
+          onSameAs={(from, wholeCycle) =>
+            set(cyclePatchFrom(from, cycleInUnit(wholeCycle, 'CYCLE', draft.cycleUnit ?? 'CYCLE', steps), wallClock, master1?.uuid ?? null), true)
+          }
         />
         <TapAndTempo
           key={master?.uuid ?? (draft.ownBpm != null ? 'own' : 'natural')}
@@ -821,11 +835,129 @@ function SpeedSection({
         />
       </Lights>
       <Lights mark="cycle" className="flex flex-col gap-1">
-        <SpeedSlider cycle={draft.cycle} wallClock={wallClock} readOnly={readOnly} onSpeed={writeSpeed} />
-        <EditorReadout data-speed-readout>{speedReadout(draft.cycle, wallClock, tempo)}</EditorReadout>
+        {perStep ? (
+          <StepSpeed cycle={draft.cycle} wallClock={wallClock} word={word} readOnly={readOnly} onCycle={(cycle) => set({ cycle }, true)} />
+        ) : (
+          <SpeedSlider cycle={draft.cycle} wallClock={wallClock} readOnly={readOnly} onSpeed={writeSpeed} />
+        )}
+        <EditorReadout data-speed-readout>
+          {perStep ? perStepReadout(draft.cycle, steps, wallClock, tempo, word) : speedReadout(draft.cycle, wallClock, tempo)}
+        </EditorReadout>
+        {entry.stepsFrom != null && (
+          <CountBy
+            unit={draft.cycleUnit}
+            readOnly={readOnly}
+            onUnit={(to) =>
+              set(
+                {
+                  cycleUnit: to,
+                  cycle: cycleInUnit(draft.cycle, draft.cycleUnit, to, steps),
+                  ...(to === 'STEP' && draft.timing === 'HEAD' ? { timing: 'CYCLE' as const } : {}),
+                },
+                true,
+              )
+            }
+          />
+        )}
       </Lights>
       {directionAndRuns}
     </>
+  )
+}
+
+/**
+ * The Speed of an FX counted per step (beat-timing plan §4): *Each colour* — the FX's own word for a
+ * step — with chips ¼, ½, 1, 2 and 4 beats (seconds on a wall-clock FX) and a typed value, written as
+ * whole ticks so any number of steps is a whole-tick cycle.
+ */
+function StepSpeed({
+  cycle,
+  wallClock,
+  word,
+  readOnly,
+  onCycle,
+}: {
+  cycle: number
+  wallClock: boolean
+  word: string
+  readOnly: boolean
+  onCycle: (cycle: number) => void
+}) {
+  const [typed, setTyped] = useState<string | null>(null)
+  const unit = wallClock ? 's' : 'beat'
+  const onChip = STEP_CHIPS.some((c) => Math.abs(c - cycle) < 1e-9)
+  const number = (n: number) => speedLabel(n).slice(1)
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <EditorLabel>Each {word}</EditorLabel>
+      <span className="flex-1" />
+      <ToggleGroup
+        type="single"
+        size="sm"
+        value={onChip ? String(STEP_CHIPS.find((c) => Math.abs(c - cycle) < 1e-9)) : ''}
+        disabled={readOnly}
+        onValueChange={(v) => v && onCycle(stepCycleOf(Number(v), wallClock))}
+        aria-label={`Each ${word}`}
+      >
+        {STEP_CHIPS.map((c) => (
+          <ToggleGroupItem key={c} value={String(c)} className="px-2 font-mono text-xs">
+            {c === 1 ? `1 ${unit}` : number(c)}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+      <TypedCell lit={!onChip}>
+        <input
+          aria-label={`Each ${word} value`}
+          disabled={readOnly}
+          value={typed ?? number(cycle)}
+          onChange={(e) => setTyped(e.target.value)}
+          onFocus={(e) => e.target.select()}
+          onBlur={() => setTyped(null)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              setTyped(null)
+              ;(e.target as HTMLElement).blur()
+              return
+            }
+            if (e.key !== 'Enter') return
+            e.preventDefault()
+            const parsed = typed == null ? null : parseSpeed(typed)
+            if (parsed != null) onCycle(stepCycleOf(parsed, wallClock))
+            setTyped(null)
+            ;(e.target as HTMLElement).blur()
+          }}
+          className="h-7 w-[64px] rounded-md border bg-background px-1.5 text-center font-mono text-xs tabular-nums disabled:opacity-50"
+        />
+      </TypedCell>
+    </div>
+  )
+}
+
+/**
+ * *Count by: Step · Whole cycle* (beat-timing plan §4): what a step FX's speed counts. A move keeps the
+ * cycle that runs. A step FX stored before the unit reads as *Whole cycle*, which is how it runs.
+ */
+function CountBy({ unit, readOnly, onUnit }: { unit: CycleUnit | null; readOnly: boolean; onUnit: (to: CycleUnit) => void }) {
+  return (
+    <div className="flex items-center gap-2">
+      <EditorLabel>Count by</EditorLabel>
+      <span className="flex-1" />
+      <ToggleGroup
+        type="single"
+        size="sm"
+        value={unit === 'STEP' ? 'STEP' : 'CYCLE'}
+        disabled={readOnly}
+        onValueChange={(v) => v && v !== (unit ?? 'CYCLE') && onUnit(v as CycleUnit)}
+        aria-label="Count by"
+      >
+        <ToggleGroupItem value="STEP" className="px-2 text-xs">
+          Step
+        </ToggleGroupItem>
+        <ToggleGroupItem value="CYCLE" className="px-2 text-xs">
+          Whole cycle
+        </ToggleGroupItem>
+      </ToggleGroup>
+    </div>
   )
 }
 
@@ -1079,19 +1211,19 @@ function TypedCell({ lit, children }: { lit: boolean; children: ReactNode }) {
 }
 
 /**
- * *Same speed as…* (FX editor plan D13): [from]'s cycle and what it follows — its master, its Own
- * tempo or Natural — written once. Each patch names the timing and the master fields, as the tempo
- * chip's does, so Revert can put them back; master 1 is named by its uuid, since the frame's absent
- * field keeps.
+ * *Same speed as…* (FX editor plan D13): [cycle], [from]'s whole cycle in this FX's unit, and what
+ * [from] follows — its master, its Own tempo or Natural — written once. Each patch names the timing
+ * and the master fields, as the tempo chip's does, so Revert can put them back; master 1 is named by
+ * its uuid, since the frame's absent field keeps.
  */
-function cyclePatchFrom(from: FxDraft, wallClock: boolean, master1: string | null): Partial<FxDraft> {
+function cyclePatchFrom(from: FxDraft, cycle: number, wallClock: boolean, master1: string | null): Partial<FxDraft> {
   if (wallClock) {
     return from.natural || from.rateSpeedMasterUuid == null
-      ? { cycle: from.cycle, natural: true, rateSpeedMasterUuid: null }
-      : { cycle: from.cycle, natural: false, rateSpeedMasterUuid: from.rateSpeedMasterUuid }
+      ? { cycle, natural: true, rateSpeedMasterUuid: null }
+      : { cycle, natural: false, rateSpeedMasterUuid: from.rateSpeedMasterUuid }
   }
-  if (from.ownBpm != null) return { cycle: from.cycle, ownBpm: from.ownBpm, speedMasterUuid: null, rateSpeedMasterUuid: null }
-  return { cycle: from.cycle, ownBpm: null, speedMasterUuid: from.speedMasterUuid ?? master1 }
+  if (from.ownBpm != null) return { cycle, ownBpm: from.ownBpm, speedMasterUuid: null, rateSpeedMasterUuid: null }
+  return { cycle, ownBpm: null, speedMasterUuid: from.speedMasterUuid ?? master1 }
 }
 
 /** The run counts Runs offers before its typed count. */
@@ -1239,7 +1371,7 @@ function TempoChip({
   value: string | null
   readOnly: boolean
   onChange: (uuid: string | null) => void
-  onSameAs: (from: FxDraft) => void
+  onSameAs: (from: FxDraft, wholeCycle: number) => void
 }) {
   const link = useFxGraphLink()
   const { data: masters } = useSpeedMasterLiveQuery(undefined)
@@ -1286,7 +1418,7 @@ function TempoChip({
                 ? `${wallClock ? 'This FX runs on the wall clock' : 'This FX runs on the beat'}, and that one does not`
                 : null
             }
-            onPick={(effect) => onSameAs(draftOf(effect))}
+            onPick={(effect) => onSameAs(draftOf(effect), link.others.find((o) => o.effect === effect)?.wholeCycle ?? effect.cycle)}
           />
         )}
       </div>
@@ -1604,8 +1736,11 @@ function LaterBy({
     setFreeAt(spreadKey(spread))
     set({ spread }, release)
   }
-  // Under *One cycle for: Each head* a head's cycle is the FX's times its slots (`FxPhase.memberDivision`).
-  const headCycle = draft.timing === 'HEAD' ? draft.cycle * Math.max(slots, 1) : draft.cycle
+  // The cycle that runs, and under *One cycle for: Each head* a head's is that times its slots, but
+  // for a cycle counted per step (`FxPhase.memberDivision`).
+  const perStep = countsPerStep(draft.cycleUnit, steps)
+  const wholeCycle = resolvedCycle(draft.cycle, draft.cycleUnit, steps)
+  const headCycle = draft.timing === 'HEAD' && !perStep ? wholeCycle * Math.max(slots, 1) : wholeCycle
   return (
     <div className="flex flex-col gap-1.5">
       <Lights mark="starts" className="flex flex-col gap-1.5">

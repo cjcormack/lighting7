@@ -1,4 +1,5 @@
 import type { PaletteReference } from './paletteReference'
+import type { CycleUnit } from '../lib/fxSpeed'
 import { startSpan } from '@sentry/react'
 import type { CueTarget, LayerSource } from './cuesApi'
 import type { InternalApiConnection } from './internalApi'
@@ -302,6 +303,8 @@ export interface KeyStackLayer {
   fxType?: string | null
   fxName?: string | null
   cycle?: number | null
+  /** What `cycle` counts on a step FX (beat-timing plan D8). */
+  cycleUnit?: CycleUnit | null
   blendMode?: string | null
   running?: boolean | null
   speedMasterUuid?: string | null

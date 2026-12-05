@@ -446,6 +446,10 @@ import uk.me.cormack.lighting7.fx.PaletteReferenceInvalidException
 // a `RESTART` FX on its master's grid and push the start away; MIN stays at 5, since an older archive's FX
 // all start `FREE`.
 //
+// v62 gives a stored FX `cycleUnit` (beat-timing D8). SUPPORTED moved because a v61 reader would run a
+// `STEP` chase's one-step cycle as its whole cycle and push the unit away; MIN stays at 5, since an older
+// archive's FX all run their cycle as the whole cycle.
+//
 // v61 gives a speed master *On tap* — `SpeedMasterJson.tapSync` (beat-timing D5). SUPPORTED moved because a
 // v60 reader would land the beat on every tap of a *Tempo only* master and push the setting away; MIN stays
 // at 5, since an older archive's masters all land it.
@@ -457,7 +461,7 @@ import uk.me.cormack.lighting7.fx.PaletteReferenceInvalidException
 // v4 added `promptScripts/{hash}.pdf` binary blobs to the repo; the writer emitting 4 was what
 // made a pre-v4 install refuse a v4 repo (it lacked the wipe-preserve logic and would delete the
 // PDFs, reverting them onto peers).
-internal const val SUPPORTED_FORMAT_VERSION = 61
+internal const val SUPPORTED_FORMAT_VERSION = 62
 internal const val MIN_SUPPORTED_FORMAT_VERSION = 5
 
 /**
@@ -1565,6 +1569,7 @@ class ProjectImporter(private val state: State) {
                     this.segments = e.segments
                     this.parts = e.parts
                     this.spreadUnit = uk.me.cormack.lighting7.fx.SpreadUnit.canonical(e.spreadUnit)
+                    this.cycleUnit = uk.me.cormack.lighting7.fx.CycleUnit.canonical(e.cycleUnit, null)
                     this.start = uk.me.cormack.lighting7.fx.FxStart.canonical(e.start)
                     sortOrder = e.sortOrder
                     this.uuid = UUID.fromString(e.uuid)
@@ -2344,6 +2349,7 @@ class ProjectImporter(private val state: State) {
                     this.segments = e.segments
                     this.parts = e.parts
                     this.spreadUnit = uk.me.cormack.lighting7.fx.SpreadUnit.canonical(e.spreadUnit)
+                    this.cycleUnit = uk.me.cormack.lighting7.fx.CycleUnit.canonical(e.cycleUnit, null)
                     this.start = uk.me.cormack.lighting7.fx.FxStart.canonical(e.start)
                     this.uuid = UUID.fromString(e.uuid)
                 }
@@ -2469,6 +2475,7 @@ class ProjectImporter(private val state: State) {
                 this.segments = e.segments
                 this.parts = e.parts
                 this.spreadUnit = uk.me.cormack.lighting7.fx.SpreadUnit.canonical(e.spreadUnit)
+                this.cycleUnit = uk.me.cormack.lighting7.fx.CycleUnit.canonical(e.cycleUnit, null)
                 this.start = uk.me.cormack.lighting7.fx.FxStart.canonical(e.start)
                 this.uuid = uuid
                 runUuid = e.runUuid?.let { UUID.fromString(it) }

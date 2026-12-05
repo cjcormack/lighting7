@@ -75,6 +75,8 @@ export interface MatchSource {
   effect: ActiveFx
   name: string
   wallClock: boolean
+  /** The cycle it runs, beats or seconds: its `cycle` times its steps under `STEP` (beat-timing plan D8). */
+  wholeCycle: number
 }
 
 export interface FxGraphLink {

@@ -124,6 +124,7 @@ internal fun captureCurrentState(state: State): CapturedState {
                 segments = dyn.segments,
                 parts = dyn.parts,
                 spreadUnit = SpreadUnit.toStored(dyn.spreadUnit),
+                cycleUnit = effect.storedCycleUnit,
                 start = FxStart.toStored(dyn.start),
             ))
             adHocSourceIds += effect.id.takeIf { effect.isLocalFx }
@@ -579,6 +580,8 @@ internal fun validateCueChildren(
             segments = effect.segments,
             parts = effect.parts,
             spreadUnit = effect.spreadUnit,
+            cycleUnit = effect.cycleUnit,
+            timing = effect.timing,
             start = effect.start,
             fxType = effect.fxType,
             fxSteps = registry.steps(effect.fxType),
@@ -901,6 +904,7 @@ internal fun DaoCueAdHocFxEntity.take(effect: CueAdHocFxDto) {
     this.segments = effect.segments
     this.parts = effect.parts
     this.spreadUnit = uk.me.cormack.lighting7.fx.SpreadUnit.canonical(effect.spreadUnit)
+    this.cycleUnit = uk.me.cormack.lighting7.fx.CycleUnit.canonical(effect.cycleUnit, null)
     this.start = uk.me.cormack.lighting7.fx.FxStart.canonical(effect.start)
 }
 

@@ -60,7 +60,8 @@ import { formatError } from '@/lib/formatError'
 import { NEW_FX_ELEMENT_MODE } from '@/components/fx/fxConstants'
 import { FxFields } from '@/components/fx/FxFields'
 import { startingSpec, paletteDraftOf, withPaletteDraft, type FxDraft, type FxScope } from '@/components/fx/fxEditorModel'
-import { swappedTiming } from '@/lib/fxTiming'
+import { newFxSpeed, swappedTiming } from '@/lib/fxTiming'
+import { resolvedCycle } from '@/lib/fxSpeed'
 import { offeredFx } from '@/lib/fxTargetAttributes'
 import { EditorReadout } from '@/components/editor/EditorReadout'
 import { emitterFlagsOf } from '@/lib/emitterHeads'
@@ -77,7 +78,7 @@ import {
   withIntent,
   type PaletteValues,
 } from './familyControls/paletteRows'
-import { newFxSpread } from '@/lib/spreadShape'
+import { newFxSpread, stepCountOf } from '@/lib/spreadShape'
 import { anySplittingWheel } from '@/lib/wheelChase'
 
 /**
@@ -265,11 +266,25 @@ export function PaletteEditor({
         // A step effect's start is the controls' (`StepFxSeed`): Palette Steps is filed under this
         // family with its palettes, Slot Steps names a setting and its first slots.
         const category = extra?.family ?? drivenCategoryOf(entry)
+        // What the cycle counts (beat-timing plan D8, D10): a new step FX is one beat a step; a swap
+        // onto one from an FX with no steps keeps the whole cycle, off one keeps the cycle it ran.
+        const speed =
+          prev == null
+            ? newFxSpeed(entry)
+            : !entry.stepsFrom
+              ? {
+                  cycle:
+                    prev.cycleUnit === 'STEP' && timing.cycle === prev.cycle
+                      ? resolvedCycle(prev.cycle, 'STEP', stepCountOf(previousEntry, prev.parameters))
+                      : timing.cycle,
+                }
+              : { cycle: timing.cycle, cycleUnit: previousEntry?.stepsFrom ? (prev.cycleUnit ?? undefined) : ('CYCLE' as const) }
         return {
           fxType: entry.name,
           family: category,
           attribute: extra?.attribute ?? null,
-          cycle: timing.cycle,
+          cycle: speed.cycle,
+          cycleUnit: speed.cycleUnit ?? null,
           blendMode: spec.blendMode,
           order: prev?.order ?? 'NORMAL',
           phaseOffset: prev?.phaseOffset ?? 0,
@@ -853,6 +868,7 @@ function fxKey(effect: PaletteFx | null): string {
     effect.segments ?? 1,
     effect.parts ?? 0,
     effect.spreadUnit ?? 'CYCLE',
+    effect.cycleUnit ?? null,
     effect.start ?? 'FREE',
     Object.entries(effect.parameters).sort(([a], [b]) => a.localeCompare(b)),
   ])

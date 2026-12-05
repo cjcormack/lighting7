@@ -39,10 +39,10 @@ internal const val CODE_FX_NEEDS_SELECTION = "FX_NEEDS_SELECTION"
  * - **The mask.** The effect's family — the group of the property it drives ([fxFamily]) — must
  *   be in the selection's mask (`families`, absent = every attribute), else 400
  *   `FX_OUTSIDE_MASK`. No targets is 400 `FX_NEEDS_SELECTION`.
- * - **The timing.** No `cycle` is one bar, and a beat effect that names no master and is not
- *   on its Own tempo is stamped with the master whose `family` is its library family, else master 1
- *   (venue-visit plan D16, [familyMasterUuidFor]) — the stamp MCP's effect tools make. The category,
- *   not the property group the mask reads.
+ * - **The timing.** No `cycle` is one bar, or one beat a step on an FX that steps, and a beat
+ *   effect that names no master and is not on its Own tempo is stamped with the master whose
+ *   `family` is its library family, else master 1 (venue-visit plan D16, [familyMasterUuidFor]) —
+ *   the stamp MCP's effect tools make. The category, not the property group the mask reads.
  * - **Local replacement.** Before it starts, the press takes the selected heads off every other
  *   Local effect of its family, by the same reading: one whose every painted head is selected stops; one that paints some
  *   of them and some others is narrowed — rewritten as one instance per head it keeps, each where it
@@ -122,6 +122,8 @@ internal data class ProgrammerFxRequest(
     val segments: Int = 1,
     val parts: Int = 0,
     val spreadUnit: String? = null,
+    /** See [AddFxRequest.cycleUnit]: absent, a step FX with no cycle runs one beat a step. */
+    val cycleUnit: String? = null,
     /** See [AddFxRequest.start]. */
     val start: String? = null,
     /** Add the FX on top of the Local FX on the selection, replacing none (FX editor plan D6). */
@@ -189,6 +191,7 @@ internal fun pressBareFx(
             segments = request.segments,
             parts = request.parts,
             spreadUnit = request.spreadUnit,
+            cycleUnit = request.cycleUnit,
             start = request.start,
             programmerOwned = true,
         ),

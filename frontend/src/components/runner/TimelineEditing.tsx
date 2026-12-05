@@ -835,7 +835,8 @@ function cycleTimingOf(settings: Record<string, unknown>, secondsOf: ReturnType<
   const rateMaster = typeof settings.rateSpeedMasterUuid === 'string' ? settings.rateSpeedMasterUuid : null
   // As `fxCycleWords` reads them: a beat FX names its master or its Own tempo, a wall-clock one neither.
   const wallClock = ownBpm == null && beatMaster == null
-  return secondsOf({ cycle: settings.cycle, wallClock, ownBpm, masterUuid: wallClock ? rateMaster : beatMaster })
+  const cycleUnit = settings.cycleUnit === 'STEP' ? 'STEP' : null
+  return secondsOf({ cycle: settings.cycle, wallClock, ownBpm, masterUuid: wallClock ? rateMaster : beatMaster, cycleUnit })
 }
 
 /** One cue's FX settings as the run popover lists them, in the pad face's words: `½ beat · ↔ · 60 % · ADDITIVE`. */

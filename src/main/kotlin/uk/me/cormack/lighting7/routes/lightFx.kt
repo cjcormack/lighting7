@@ -210,6 +210,12 @@ data class AddFxRequest(
      * (`STEP`, 1: D7); anything else is `CYCLE`.
      */
     val spreadUnit: String? = null,
+    /**
+     * What [cycle] counts (beat-timing plan D8): `CYCLE`, or `STEP` — beats (or seconds) a step of the
+     * FX's own, refused on an FX with none or beside `timing: HEAD` (D12). Absent, a step FX that names
+     * no cycle runs one beat a step (`STEP`, 1: D10) and a cycle sent alone is the whole cycle.
+     */
+    val cycleUnit: String? = null,
     /** Where the FX starts (moving-head-fx plan D13): `FREE` (absent), `RESTART`, `NEXT_BEAT` or `NEXT_BAR`. */
     val start: String? = null,
     /**
@@ -271,6 +277,8 @@ data class IndirectFxDto(
     val parts: Int = 0,
     /** See [FxDto.spreadUnit]. */
     val spreadUnit: String = SpreadUnit.CYCLE.name,
+    /** See [FxDto.cycleUnit]. */
+    val cycleUnit: String? = null,
     /** See [FxDto.start]. */
     val start: String = FxStart.FREE.name,
 )
@@ -342,6 +350,13 @@ data class UpdateFxRequest(
      * heads' offsets. `STEP` on an FX with no steps is refused.
      */
     val spreadUnit: String? = null,
+    /**
+     * What [cycle] counts (beat-timing plan D8), `CYCLE` or `STEP`; refused as `STEP` on an FX with no
+     * steps or beside `timing: HEAD` (D12). Null keeps it, except that a [cycle] sent alone is the whole
+     * cycle (D10), and a swap ([fxType]) onto an FX with no steps leaves `STEP` for the whole cycle it
+     * ran. A unit sent without a [cycle] keeps the time a cycle takes.
+     */
+    val cycleUnit: String? = null,
     /** Where the FX starts (moving-head-fx plan D13); null = no change. A new start counts again from the next pass. */
     val start: String? = null,
     /**
@@ -491,7 +506,10 @@ internal fun parseFxUpdate(state: State, existing: FxInstance, request: UpdateFx
         val clock = resolveRequestedClock(
             kind, request.ownBpm, request.seconds.takeIf { it == true }, request.natural.takeIf { it == true }, request.cycle,
         ) { existing.ownBpm ?: state.show.fxEngine.speedMasters.runningBpmOf(existing.speedMasterUuid) }
-        val newTiming = clock.cycle?.let { FxTiming(it, existing.timing.startOnBeat) }
+        val effectAfter = newFx ?: existing.effect
+        val newTiming = requestedTimingEdit(
+            existing, effectAfter, clock.cycle, request.cycleUnit, request.timing, request.fxType ?: existing.fxTypeId,
+        )
         val newBlendMode = request.blendMode?.let { FxSpecCoercion.Strict.blendMode(it) }
         val newOrder = request.order?.let { FxSpecCoercion.Strict.order(it) }
         val newElementMode = request.elementMode?.let { FxSpecCoercion.Strict.elementMode(it) }
@@ -608,6 +626,7 @@ internal fun parseFxUpdate(state: State, existing: FxInstance, request: UpdateFx
                 newParts = request.parts,
                 newSpreadUnit = newSpreadUnit,
                 newStart = newStart,
+                newTimingKeepsCycle = newTiming != null && clock.cycle == null,
             ),
             splitHeads,
         )
@@ -660,6 +679,70 @@ internal fun requestedSpreadShape(
     val unit = spreadUnit?.let { FxSpecCoercion.Strict.spreadUnit(it) }
         ?: if (spread == null) SpreadUnit.newFx(steps) else SpreadUnit.CYCLE
     return SpreadShape(spread ?: 1.0, wings, segments, parts, unit)
+}
+
+/**
+ * The cycle and what it counts (beat-timing plan D8, D10) for a request that starts an FX that [steps]
+ * or not: [cycleUnit] parsed strictly, else `STEP` on a step FX that names no [cycle] and the whole
+ * cycle on one that does. A `STEP` FX with no cycle runs [CycleUnit.NEW_STEP_CYCLE] a step, any other
+ * [defaultCycle]. `STEP` on an FX with no steps, or beside [timing] `HEAD`, throws for the add routes'
+ * 400; an FX with no steps holds no unit.
+ */
+internal fun requestedCycle(
+    cycle: Double?,
+    cycleUnit: String?,
+    steps: Boolean,
+    defaultCycle: Double,
+    timing: Timing?,
+    fxType: String,
+): Pair<Double, CycleUnit?> {
+    val named = cycleUnit?.let { FxSpecCoercion.Strict.cycleUnit(it) }
+    FxSpecCoercion.Strict.cycleUnit(named, timing, fxType, steps)
+    val unit = when {
+        !steps -> null
+        named != null -> named
+        cycle == null && timing != Timing.HEAD -> CycleUnit.STEP
+        else -> CycleUnit.CYCLE
+    }
+    return (cycle ?: if (unit == CycleUnit.STEP) CycleUnit.NEW_STEP_CYCLE else defaultCycle) to unit
+}
+
+/**
+ * The timing an edit of [existing] gives it (beat-timing plan D8–D12), or null for none: a [cycle] the
+ * request sends, counting what [cycleUnit] names — a cycle sent alone being the whole cycle (D10) — and
+ * a unit sent alone keeping the time a cycle takes. A swap onto [effectAfter] with no steps leaves the
+ * unit for the whole cycle it ran; one onto a step FX from an FX with none names the whole cycle.
+ * `STEP` is refused on an FX with no steps, and beside [timing] `HEAD` when either moves (a stored row
+ * holding both runs, and an edit of anything else must not be refused for it).
+ */
+internal fun requestedTimingEdit(
+    existing: FxInstance,
+    effectAfter: Fx,
+    cycle: Double?,
+    cycleUnit: String?,
+    timing: Timing?,
+    fxType: String,
+): FxTiming? {
+    val stepsAfter = effectAfter.stepCount
+    val was = existing.timing.cycleUnit
+    val named = cycleUnit?.let { FxSpecCoercion.Strict.cycleUnit(it) }
+    val unit = when {
+        stepsAfter == null -> named?.takeIf { it == CycleUnit.STEP }
+        named != null -> named
+        existing.effect.stepCount == null -> CycleUnit.CYCLE
+        cycle != null -> if (was == CycleUnit.STEP) CycleUnit.CYCLE else was
+        else -> was
+    }
+    val unitMoved = unit != was
+    FxSpecCoercion.Strict.cycleUnit(
+        unit, timing ?: existing.dynamics.timing.takeIf { unitMoved }, fxType, stepsAfter != null,
+    )
+    if (cycle != null) return FxTiming(cycle, existing.timing.startOnBeat, unit)
+    if (!unitMoved) return null
+    // The whole cycle it ran, counted again in the new unit.
+    val whole = existing.runCycle
+    val kept = if (unit == CycleUnit.STEP && stepsAfter != null && stepsAfter >= 1) whole / stepsAfter else whole
+    return FxTiming(kept, existing.timing.startOnBeat, unit)
 }
 
 /**
@@ -736,6 +819,7 @@ private fun FxInstance.toIndirectDto() = IndirectFxDto(
     segments = dynamics.segments,
     parts = dynamics.parts,
     spreadUnit = dynamics.spreadUnit.name,
+    cycleUnit = storedCycleUnit,
     start = dynamics.start.name,
     spent = spent,
 )
@@ -765,10 +849,11 @@ internal fun buildFxInstance(
         state.show.fxEngine.speedMasters, kind, request.ownBpm, request.seconds, request.natural, request.cycle,
         request.speedMasterUuid, request.rateSpeedMasterUuid, followed,
     )
-    val timing = FxTiming(
-        cycle = clock.cycle ?: registration?.defaultCycle ?: CycleLength.ONE_BAR,
-        startOnBeat = request.startOnBeat
+    val (cycle, cycleUnit) = requestedCycle(
+        clock.cycle, request.cycleUnit, effect.stepCount != null,
+        registration?.defaultCycle ?: CycleLength.ONE_BAR, request.timing ?: effect.defaultTiming, request.fxType,
     )
+    val timing = FxTiming(cycle = cycle, startOnBeat = request.startOnBeat, cycleUnit = cycleUnit)
     val blendMode = FxSpecCoercion.Strict.blendMode(request.blendMode)
 
     val instance = FxInstance(effect, target, timing, blendMode)

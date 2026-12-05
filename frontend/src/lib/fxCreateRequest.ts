@@ -1,5 +1,6 @@
 import type { FxStart } from '@/lib/fxStart'
 import type { SpreadUnit } from '@/lib/spreadShape'
+import type { CycleUnit } from '@/lib/fxSpeed'
 import type { ApplyFxRequest, BlendMode, SpreadOrder, ElementMode } from '@/api/groupsApi'
 import type { AddFixtureFxRequest } from '@/store/fixtureFx'
 import type { FxDirection, Timing } from '@/api/fxApi'
@@ -68,6 +69,8 @@ export interface FxCreateRequest {
   parts?: number
   /** What `spread` counts (fx-settings plan D6): `STEP`, the FX's own steps; absent is `CYCLE`. */
   spreadUnit?: SpreadUnit
+  /** What `cycle` counts on a step FX (beat-timing plan D8): `STEP`, one of its steps; `CYCLE` or absent, the whole cycle. */
+  cycleUnit?: CycleUnit | null
   start?: FxStart
   /**
    * Create in the programmer's reserved priority band. Always set by the busking pad; the sheet
@@ -114,6 +117,7 @@ export function fxCreateAddition(
     ...(request.parts != null && request.parts !== 0 ? { parts: request.parts } : {}),
     // What the spread counts, whenever the caller says: absent, a step FX starts one step behind.
     ...(request.spreadUnit != null ? { spreadUnit: request.spreadUnit } : {}),
+    ...(request.cycleUnit != null ? { cycleUnit: request.cycleUnit } : {}),
     ...(request.start != null && request.start !== 'FREE' ? { start: request.start } : {}),
   }
 

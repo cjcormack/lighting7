@@ -12,6 +12,7 @@ import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.core.isNotNull
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import uk.me.cormack.lighting7.fx.CycleUnit
 import uk.me.cormack.lighting7.fx.ElementMode
 import uk.me.cormack.lighting7.fx.FxSpecCoercion
 import uk.me.cormack.lighting7.fx.FxRegistry
@@ -306,6 +307,7 @@ internal fun comparableFxSettingsOf(
         segments = effect.segments,
         parts = effect.parts,
         spreadUnit = effect.spreadUnit,
+        cycleUnit = CycleUnit.comparable(effect.cycleUnit, registration?.stepsFrom != null),
         start = effect.start,
     )
 }
@@ -411,6 +413,8 @@ internal data class TimelineFxSettingsDto(
     val segments: Int,
     val parts: Int,
     val spreadUnit: String?,
+    /** [uk.me.cormack.lighting7.fx.CycleUnit] as stored: what `cycle` counts on a step FX. */
+    val cycleUnit: String? = null,
     val start: String? = null,
 )
 

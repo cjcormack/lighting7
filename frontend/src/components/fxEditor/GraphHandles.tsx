@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { cn } from '@/lib/utils'
-import { cycleSeconds, runningSpeed, secondsWords, speedLabel } from '@/lib/fxSpeed'
+import { countsPerStep, cycleSeconds, perStepChip, resolvedCycle, runningSpeed, secondsWords, speedLabel } from '@/lib/fxSpeed'
 import { useFxTempo } from '@/components/fx/useFxTempo'
 import type { GraphMark, LinkedEditor } from '@/components/fx/fxGraphLink'
 import type { FxPreviewFx, FxPreviewRow } from '@/store/fxPreview'
@@ -152,7 +152,10 @@ export function CycleTab({
   const edgeX = sampleX({ plotLeft, plotWidth }, samples, SAMPLES_PER_CYCLE)
   const inSeconds = editor.wallClock
   const tempo = useFxTempo(editor.draft, inSeconds)
-  const cycleWords = (cycle: number) => speedLabel(runningSpeed(cycle, inSeconds))
+  // Under `STEP` the cycle is a step's (beat-timing plan D8): the tab says the step, the title the cycle that runs.
+  const perStep = countsPerStep(editor.draft.cycleUnit, editor.steps)
+  const cycleWords = (cycle: number) => (perStep ? perStepChip(cycle, inSeconds) : speedLabel(runningSpeed(cycle, inSeconds)))
+  const wholeSeconds = cycleSeconds(resolvedCycle(editor.draft.cycle, editor.draft.cycleUnit, editor.steps), inSeconds, tempo)
   const hovering = useRef(false)
   useEffect(() => () => {
     if (hovering.current) onHighlight?.(null)
@@ -182,7 +185,7 @@ export function CycleTab({
   return (
     <div
       data-fx-handle="cycle"
-      title={`Speed ${cycleWords(editor.draft.cycle)} · ${secondsWords(cycleSeconds(editor.draft.cycle, inSeconds, tempo))} — drag to set it`}
+      title={`Speed ${cycleWords(editor.draft.cycle)} · ${secondsWords(wholeSeconds)}${perStep ? ' a cycle' : ''} — drag to set it`}
       onPointerDown={start}
       onPointerEnter={() => {
         hovering.current = true

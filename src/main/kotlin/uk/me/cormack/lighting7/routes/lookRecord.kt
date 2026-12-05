@@ -750,6 +750,7 @@ private fun DaoLookFxEntity.takeSettings(settings: LookFxSettings) {
     this.segments = settings.segments
     this.parts = settings.parts
     this.spreadUnit = settings.spreadUnit
+    this.cycleUnit = settings.cycleUnit
     this.start = settings.start
 }
 
@@ -769,7 +770,11 @@ private fun DaoLookFxEntity.takeChanges(baseline: LookFxSettings, edited: LookFx
     } else if (edited.parameters != baseline.parameters) {
         parameters = parameters + edited.parameters.filter { (key, value) -> baseline.parameters[key] != value }
     }
-    if (edited.cycle != baseline.cycle) cycle = edited.cycle
+    // A cycle is read in its unit (beat-timing plan D8), so the two are written together.
+    if (edited.cycle != baseline.cycle || edited.cycleUnit != baseline.cycleUnit) {
+        cycle = edited.cycle
+        cycleUnit = edited.cycleUnit
+    }
     if (edited.blendMode != baseline.blendMode) blendMode = edited.blendMode
     if (edited.order != baseline.order) order = edited.order
     if (edited.phaseOffset != baseline.phaseOffset) phaseOffset = edited.phaseOffset

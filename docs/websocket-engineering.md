@@ -1299,7 +1299,7 @@ one Tier 4 snapshot the read takes) and `BASE` (`LayerResolver.baselineFor`). Ev
 `onStage` — contributing to what the rig shows now, walked in output order (park, FX by
 priority, the programmer, the cue, the base), an on-stage Override FX, a programmer value, a
 cue value or a full park covering what is below. The FX kinds carry `fxId`, `fxType`,
-`fxName`, `cycle`, `blendMode`, `running`, the reported masters, and **`heldBack`** —
+`fxName`, `cycle` and its `cycleUnit` (beat-timing plan D8), `blendMode`, `running`, the reported masters, and **`heldBack`** —
 `FxSuppression.isSuppressed`'s answer over the engine's own suppression snapshot, and
 `BlindHold`'s over one read of blind, the tick's questions asked of the same code, so the sheet's
 *held back* mark cannot disagree with the rig — with **`heldBackReason`** beside it whenever it is

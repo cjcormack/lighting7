@@ -59,7 +59,7 @@ export function describeStackLayer(layer: KeyStackLayer, cueLabel: (cueId: numbe
   const fxName = layer.fxName ?? layer.fxType ?? 'FX'
   // A wall-clock effect's division is seconds; a beat effect on its own tempo reports the wall-clock
   // loop, but its division is beats.
-  const division = layer.cycle == null ? null : fxSpeedLabel(layer.cycle, layer.timingSource ?? 'BEAT', layer.ownBpm)
+  const division = layer.cycle == null ? null : fxSpeedLabel(layer.cycle, layer.timingSource ?? 'BEAT', layer.ownBpm, layer.cycleUnit)
   const paused = layer.running === false ? 'paused' : null
   switch (layer.kind) {
     case 'PARK':

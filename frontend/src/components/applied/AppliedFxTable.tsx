@@ -23,7 +23,9 @@ import { isHeldByBlind } from '@/lib/heldBack'
 import { fxTargetLabel, selectionItems } from '@/lib/fxTargets'
 import { bpmLabel, isOnNatural, isWallClock } from '@/lib/fxTiming'
 import { isPaletteSteps, isSlotSteps, parseStepList, slotLabel } from '@/lib/stepFx'
-import { ownTempoLabel, runningSpeed, speedLabel as speedWords } from '@/lib/fxSpeed'
+import { ownTempoLabel, perStepChip, resolvedCycle, runningSpeed, speedLabel as speedWords } from '@/lib/fxSpeed'
+import { stepCountOf } from '@/lib/spreadShape'
+import { findFxEntry } from '@/components/busking/buskingTypes'
 import { useCycleSeconds } from '@/components/fx/useCycleSeconds'
 import { parsePaletteRefUuid } from '@/components/fx/colourUtils'
 import { HeldBlindMark } from '@/components/fx/HeldBlindMark'
@@ -64,6 +66,8 @@ interface FxSheetRow extends SheetRow {
   target: string
   /** A step effect's palettes or slots, in order (effects plan §3.6), or null. */
   steps: string | null
+  /** The cycle it runs, beats or seconds: `cycle` times its steps under `STEP` (beat-timing plan D8). */
+  wholeCycle: number
 }
 
 const SORT_KEYS: ReadonlySet<string> = new Set(['name', 'attribute', 'target', 'speed', 'amount', 'runs', 'home', 'state'])
@@ -143,9 +147,10 @@ export function AppliedFxTable({
         laterValue: laterValueHeads(effect, blind).length,
         target: fxTargetLabel(effect),
         steps: stepNames(effect, palettesByUuid),
+        wholeCycle: resolvedCycle(effect.cycle, effect.cycleUnit, stepCountOf(findFxEntry(library, effect.fxType), effect.parameters)),
       }
     })
-  }, [blind, cueLabel, effects, layers, palettesByUuid])
+  }, [blind, cueLabel, effects, layers, library, palettesByUuid])
 
   const chip = parseFxHome(view.chip)
   const rows = useMemo(() => {
@@ -266,7 +271,7 @@ function sortValue(row: FxSheetRow, key: string): SortValue {
     case 'target':
       return row.target
     case 'speed':
-      return row.effect.cycle
+      return row.wholeCycle
     case 'amount':
       return row.effect.amount ?? 1
     case 'runs':
@@ -300,14 +305,15 @@ function stepNames(effect: ActiveFx, palettesByUuid: ReadonlyMap<string, Palette
 }
 
 function speedLabel(effect: ActiveFx): string {
-  return speedWords(runningSpeed(effect.cycle, isWallClock(effect, effect.timingSource)))
+  const wallClock = isWallClock(effect, effect.timingSource)
+  return effect.cycleUnit === 'STEP' ? perStepChip(effect.cycle, wallClock) : speedWords(runningSpeed(effect.cycle, wallClock))
 }
 
 /** The Speed, its hover the cycle in seconds at the tempo the FX runs at (fx-speed plan D2). */
 function SpeedCell({ effect }: { effect: ActiveFx }) {
   const secondsOf = useCycleSeconds()
   const wallClock = isWallClock(effect, effect.timingSource)
-  const title = secondsOf({ cycle: effect.cycle, wallClock, ownBpm: effect.ownBpm, masterUuid: wallClock ? effect.rateSpeedMasterUuid : effect.speedMasterUuid })
+  const title = secondsOf({ cycle: effect.cycle, wallClock, ownBpm: effect.ownBpm, masterUuid: wallClock ? effect.rateSpeedMasterUuid : effect.speedMasterUuid, cycleUnit: effect.cycleUnit })
   return cellText(speedLabel(effect), title, true)
 }
 

@@ -331,6 +331,63 @@ wall-clock FX on Natural has no Tap. A stateful FX that reads neither its cycle 
 declares `ownPace: true` in its frontmatter (Candle Flicker, Fluorescent Flicker; the library's
 `ownPace`), and its Speed section says *Runs at its own pace* (D4).
 
+On a step FX the cycle may count one step instead of the whole cycle: §"Speed per step".
+
+### Speed per step
+
+A step FX (one whose type declares `stepsFrom`: Colour Cycle, Palette Steps, Slot Steps) says what
+its `cycle` counts in `cycleUnit` (`fx/CycleUnit.kt`, beat-timing plan D8, D9), the rule a `STEP`
+spread already uses for its offsets:
+
+| `cycleUnit` | `cycle` is | The cycle that runs |
+|---|---|---|
+| `STEP` | one step: beats a step, seconds a step on a wall-clock FX | `cycle × steps` |
+| `CYCLE` | the whole cycle | `cycle` |
+| null | the whole cycle, written before the unit existed | `cycle` |
+
+`steps` is the FX's own `Fx.stepCount`, so adding a colour lengthens the cycle and every colour still
+lasts a beat. The unit lives on `FxTiming` beside `cycle`, and every phase, plan and sample reads
+`FxInstance.runCycle` (`CycleUnit.resolve`). A beat FX's ticks are taken of the product
+(`FxPhase.beatCycleTicks(cycle × steps)`), so a per-step cycle that is not whole ticks runs exactly as
+the whole cycle it came from (P1); the editor writes a typed step as whole ticks, which makes any step
+count a whole-tick cycle. A `STEP` FX with no count (a row whose type lost its `stepsFrom`) runs as
+`CYCLE`.
+
+- **Stored and refused (D9, D12).** `look_fx`, `cue_ad_hoc_fx` and `palette_fx` carry
+  `cycle_unit`; Record, Include, Update, *Save as palette* and the Timeline's comparison carry it
+  through `LookFxSettings` (`FxInstance.storedCycleUnit`, null on an FX with no steps). A write door
+  refuses `STEP` on an FX with no steps and `STEP` beside `timing: HEAD` by name
+  (`FxSpecCoercion.Strict.cycleProblem`); a spawn runs the first as `CYCLE` and logs the second,
+  which never scales a step by the heads (`FxPhase.memberDivision`, where `CycleUnit.perStep` holds).
+  Two runs compare a step FX's null unit and `CYCLE` as one (`CycleUnit.comparable`), so a GO with
+  nothing changed edits nothing in place.
+- **A new step FX is one beat a step (D10).** `requestedCycle` in `routes/lightFx.kt` is the rule at
+  `POST /fx/add`, the group route and the bare press; MCP's `parseFxTiming` and the editor's picker,
+  a cue's draft FX and a new FX palette (`newFxSpeed`) write the same. None reads a step type's
+  `defaultCycle`; a picker preset's cycle is a cycle named, so it starts as the whole cycle. A cycle
+  sent with no unit is the whole cycle, as it always was; so is one on *One cycle for: Each head*.
+- **An edit (`PUT /fx/{id}`, `requestedTimingEdit`).** A unit sent without a cycle keeps the cycle
+  that runs, converted by the step count. A cycle sent without a unit is the whole cycle, so the editor
+  sends the unit with every cycle. A swap onto an FX with no steps keeps the cycle it ran as a whole
+  cycle; one onto a step FX from an FX with none keeps it as `CYCLE`. A swap that also moves the clock
+  (Own tempo to Natural, or back) converts that kept cycle as it does any kept cycle
+  (`FxEdit.newTimingKeepsCycle`). A surface's *FX speed* reads and sets
+  the whole cycle that runs, writing a `STEP` FX's step as that cycle ÷ its steps and keeping the unit,
+  and a busk or AI press's cycle override is a whole cycle's beats
+  (`LookFxSpec.withCycleOverride` moves a step FX to `CYCLE` under one).
+- **A step added or removed keeps the beat (D11).** When both instances are `STEP` with the same
+  per-step cycle and only the count moved, `keepCycles` keeps the whole cycles run and the distance
+  into the cycle, wrapped where it got shorter (`FxPhase.keepSteps`, `CycleShift.keepingSteps`), with
+  no glide: the step boundaries stay on the master's beats and the FX stays on its step. Anything else
+  takes the elapsed-cycles rule above.
+
+The editor's Speed section on a step FX under `STEP` reads *Each colour* (the FX's own word: *Each
+palette*, *Each slot*), chips ¼, ½, 1 beat, 2 and 4 and a typed value, and a readout of the step, the
+count and the cycle: *1 beat a colour · 3 colours, 3 beats a cycle · 0.5 s a colour at 120 BPM*.
+*Count by: Step · Whole cycle* beneath moves the unit keeping the cycle that runs (and leaves *One
+cycle for: Each head*, which `STEP` hides). Chips read `1 beat/step · M1`. The per-step arithmetic and
+words are in `frontend/src/lib/fxSpeed.ts`, pinned by the shared fixture's `perSteps`.
+
 ## FX types
 
 Since the terminology plan's session 3 each id is its name without the spaces (D10–D13): `ColourWave`
@@ -3390,7 +3447,9 @@ and a tap has no "on" state to hold.
 **FX speed** (`midi/SelectionFxSpeed.kt`, the arithmetic `fx/FxSpeed.kt`) moves every Local FX
 (`FxInstance.isLocalFx`) that paints a head of the desk selection, through `applyFxUpdate` with only a
 `cycle` and no `targets`, so nothing splits: an FX partly inside the selection changes on every head it
-paints, and the engine keeps its elapsed cycles (§"Phase Calculation"). An FX that runs at its own
+paints, and the engine keeps its elapsed cycles (§"Phase Calculation"). A Speed is of the whole
+cycle that runs (`FxInstance.runCycle`), so a chase counting by step reads and moves with every other FX
+and keeps its unit, its step written as the new cycle ÷ its steps (§"Speed per step"). An FX that runs at its own
 pace has no Speed and is left alone, as is every FX a layer, a cue or a Look owns. An **encoder**
 moves each a quarter of an octave a detent, each on its own (`stepSpeed`, the editor's arrow key,
 stopping at a power of two it would pass), read as the change from where its ring shows the **lead
