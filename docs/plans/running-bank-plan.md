@@ -135,7 +135,7 @@ draws the bank and removes the strip.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | Fixed heights | planned | | | |
+| 1 | Fixed heights | in review | `claude/nifty-cannon-nhry4x` | | |
 | 2 | A bank's kind | planned | | | |
 | 3 | The Running bank on the page | planned | | | |
 

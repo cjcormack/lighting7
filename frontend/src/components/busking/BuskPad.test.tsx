@@ -12,6 +12,9 @@ import type { BuskPad } from '@/api/buskApi'
 import type { PaletteSummary } from '@/api/palettesApi'
 import type { CueStack } from '@/api/cueStacksApi'
 import { BuskPadButton } from './BuskPad'
+import { padFaceOf } from './padFace'
+import { renderDragOverlay } from '@/components/dnd/dragOverlayRegistry'
+import type { Active } from '@dnd-kit/core'
 import { assignTargetNow, closeAssignToSurface } from '@/components/surfaces/AssignToSurface'
 
 /**
@@ -397,6 +400,28 @@ describe('a stack pad', () => {
     const pad = screen.getByRole('button')
     expect(pad).toHaveAttribute('aria-pressed', 'true')
     expect(pad.className).toContain('bg-green-500/25')
+  })
+
+  it('reserves its countdown line, blank, while stopped, running, empty or not counting', () => {
+    const countdown = (container: HTMLElement) => container.querySelectorAll<HTMLElement>('[data-stack-countdown]')
+    for (const s of [stack(), stack({ activeCueId: 12, activeEntryId: 2 }), stack({ cues: [] })]) {
+      const { container } = draw(stackPad, { stack: s })
+      const pad = screen.getByRole('button')
+      expect(countdown(container)).toHaveLength(1)
+      expect(countdown(container)[0].textContent).toBe('\u00a0')
+      expect(pad.children).toHaveLength(4)
+      expect(pad.className).toContain('min-h-[88px]')
+      cleanup()
+    }
+  })
+
+  it('draws the same four lines in its drag ghost', () => {
+    const active = { data: { current: { type: 'busk-pad', at: AT, face: padFaceOf(stackPad) } } } as unknown as Active
+    const { container } = render(<>{renderDragOverlay(active)}</>)
+    const ghost = container.firstElementChild as HTMLElement
+    expect(ghost.children).toHaveLength(4)
+    expect(ghost.className).toContain('min-h-[88px]')
+    expect(container.querySelector('[data-stack-countdown]')?.textContent).toBe('\u00a0')
   })
 
   it('says a Release stack’s last cue lets it go', () => {

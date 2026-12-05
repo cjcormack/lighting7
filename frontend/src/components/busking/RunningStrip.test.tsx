@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { Provider } from 'react-redux'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, within } from '@testing-library/react'
 
 vi.mock('@/api/lightingApi', async () => (await import('@/test/backendMock')).lightingApiMock())
 
 import { store } from '@/store'
+import { applyServerRunState } from '@/store/runnerSlice'
 import type { CueStack } from '@/api/cueStacksApi'
 import { RunningStripView, revealRunningCard, runningStacks } from './RunningStrip'
 import { stackHoldingCue } from './stackPad'
@@ -121,6 +122,86 @@ describe('the Running strip', () => {
     expect(revealRunningCard(container, 7)).toBe(true)
     expect(scroll).toHaveBeenCalled()
     expect(revealRunningCard(container, 9)).toBe(false)
+  })
+})
+
+/** A card keeps one height, so its rows are the same in every state. */
+describe('a Running card’s rows', () => {
+  let now = 100_000
+  afterEach(() => vi.restoreAllMocks())
+
+  const slow = (s: CueStack, fadeMs = 4000): CueStack => ({
+    ...s,
+    cues: s.cues.map((c) => ({ ...c, fadeDurationMs: fadeMs }) as CueStack['cues'][number]),
+  })
+  const frame = (stackId: number, o: { fadeMs: number; auto: boolean; delayMs?: number }) =>
+    act(() =>
+      void store.dispatch(
+        applyServerRunState({
+          projectId: 1, stackId, activeCueId: stackId * 100 + 2, activeEntryId: stackId * 10 + 2, nextCueId: null,
+          nextEntryId: null, standbyEntryId: null, nextIsArmed: false, transition: true, fadeDurationMs: o.fadeMs,
+          fadeElapsedMs: 0, autoAdvance: o.auto, autoAdvanceDelayMs: o.auto ? (o.delayMs ?? 2000) : null,
+        }),
+      ),
+    )
+  const rows = (el: HTMLElement) => [...el.children].map((c) => c.tagName)
+  const time = (el: HTMLElement) => el.querySelector<HTMLElement>('[data-run-time]')
+
+  it('draws six rows, fading, counting or holding, with the time in its slot on the bar’s row', () => {
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    const fading = live(stack(21, 'Fading'))
+    const counting = live(stack(22, 'Counting'))
+    const holding = live(stack(23, 'Holding'))
+    frame(21, { fadeMs: 4000, auto: false })
+    frame(22, { fadeMs: 0, auto: true })
+    now += 800
+    const { container } = draw([slow(fading), counting, holding], null)
+
+    const cards = [21, 22, 23].map((id) => card(container, id))
+    for (const c of cards) {
+      expect(c.className).toContain('h-[148px]')
+      expect(rows(c)).toEqual(rows(cards[0]))
+      expect(c.children).toHaveLength(6)
+      expect(time(c)?.parentElement?.hasAttribute('data-run-row')).toBe(true)
+      expect(time(c)?.className).toContain('tabular-nums')
+    }
+    expect(time(cards[0])?.textContent).toBe('3.2 s')
+    expect(time(cards[1])?.textContent).toBe('next 1.2 s')
+    expect(time(cards[2])?.textContent).toBe('')
+  })
+
+  it('shortens a long fade or follow to fit the time slot', () => {
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    const fading = live(stack(24, 'Long fade'))
+    const counting = live(stack(25, 'Long follow'))
+    const minutes = live(stack(26, 'Minutes'))
+    frame(24, { fadeMs: 20_000, auto: false })
+    frame(25, { fadeMs: 0, auto: true, delayMs: 12_800 })
+    frame(26, { fadeMs: 0, auto: true, delayMs: 124_200 })
+    now += 800
+    const { container } = draw([slow(fading, 20_000), counting, minutes], null)
+    expect(time(card(container, 24))?.textContent).toBe('19 s')
+    expect(time(card(container, 25))?.textContent).toBe('next 12 s')
+    expect(time(card(container, 26))?.textContent).toBe('next 2:03')
+  })
+
+  it('keeps the settings on one line that clips rather than wraps', () => {
+    const { container } = draw([chase, storm])
+    for (const id of [7, 8]) {
+      const settings = card(container, id).querySelector<HTMLElement>('[data-run-settings]')!
+      expect(settings.className).not.toContain('flex-wrap')
+      expect(settings.className).toContain('overflow-hidden')
+    }
+  })
+
+  it('gives the playhead’s card the same rows, *playhead* among its settings and *Show view* as its transport', () => {
+    const { container } = draw([act2, chase])
+    const playhead = card(container, 1)
+    expect(rows(playhead)).toEqual(rows(card(container, 7)))
+    expect(playhead.className).toContain('h-[148px]')
+    expect(within(playhead.querySelector<HTMLElement>('[data-run-settings]')!).getByText('playhead')).toBeTruthy()
+    const transport = playhead.lastElementChild as HTMLElement
+    expect(within(transport).getByRole('button', { name: 'Show view' })).toBeTruthy()
   })
 })
 

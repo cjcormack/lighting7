@@ -70,7 +70,21 @@ export function stackRunPositionLabel(position: StackRun['position']): string | 
   return position == null ? null : `${position.index + 1} / ${position.count}`
 }
 
+/** A time left: `1.2 s` under ten seconds, `12 s` under a minute, `1:05` from there. */
+export function remainLabel(remainMs: number): string {
+  const tenths = Math.round(remainMs / 100)
+  if (tenths < 100) return `${(tenths / 10).toFixed(1)} s`
+  const s = Math.round(remainMs / 1000)
+  if (s < 60) return `${s} s`
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}
+
 /** `next in 1.2 s` for an auto-advance with [remainMs] left. */
 export function nextInLabel(remainMs: number): string {
-  return `next in ${(remainMs / 1000).toFixed(1)} s`
+  return `next in ${remainLabel(remainMs)}`
+}
+
+/** `next 1.2 s`, the short form a Running card's time slot has room for. */
+export function nextShortLabel(remainMs: number): string {
+  return `next ${remainLabel(remainMs)}`
 }

@@ -827,7 +827,8 @@ browser".
     and handed down as `PadBehaviour.stackOf`), so it needs no subscription of its own: the stack's
     name, the live cue and the next, solid green while running, *GO starts Q1 …* while stopped,
     *no cues* when empty. Running, it adds the live cue's position (*Q2 Chorus · 2 / 4*), a loop glyph
-    on a looping stack, *next in 1.2 s* while the server's auto-advance counts, and a fade bar; all
+    on a looping stack, *next in 1.2 s* on a fourth line kept blank until the server's auto-advance
+    counts (`ui-busk.md` §"The busk layout"), and a fade bar; all
     four come from `hooks/useStackRun.ts` (show-run-fixes plan D6), which anchors the fade on the
     frame's `fadeElapsedMs`, so a pad mounted mid-fade (a page turn, a reconnect) draws it from where
     it stands and one mounted after it ended draws none. Its menu

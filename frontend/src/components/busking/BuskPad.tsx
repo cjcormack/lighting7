@@ -108,14 +108,15 @@ function CueFace({ face }: { face: PadFace }) {
 
 const CUE_SHELL = 'flex-col items-start gap-0.5 px-2.5 py-2 text-left'
 
-/** Taller than a cue pad: the stack's name, the live cue and the next, and the fade (busk-stack plan §4). */
-const STACK_SHELL = 'min-h-[84px] flex-col items-start gap-0.5 px-2.5 py-2 text-left'
+/** Taller than a cue pad: four lines in every state, and the fade, so the row never grows. */
+const STACK_SHELL = 'min-h-[88px] flex-col items-start gap-0.5 px-2.5 py-2 text-left'
 
 /**
- * A stack pad's face: its name, then the live cue and the next while it runs, *stopped* and the cue a
- * tap starts on while it is not, *no cues* for an empty one. A running stack adds its position
- * (*2 / 4*), a loop glyph, and the auto-advance countdown. [run] is null in the drag ghost, which is
- * hookless and draws the frozen face.
+ * A stack pad's face, four lines in every state: its name, then the live cue, the next and the
+ * auto-advance countdown while it runs; *stopped* and the cue a tap starts on while it is not; *no
+ * cues* for an empty one. A line with nothing to say is drawn blank. A running stack adds its
+ * position (*2 / 4*) and a loop glyph. [run] is null in the drag ghost, which is hookless and draws
+ * the frozen face.
  */
 function StackFace({
   face,
@@ -132,9 +133,17 @@ function StackFace({
     <>
       <span className="line-clamp-1 text-[13px] font-semibold leading-tight">{name}</span>
       {run == null ? (
-        <span className="text-[10px] text-muted-foreground">{face.detail}</span>
+        <>
+          <span className="line-clamp-1 text-[10px] text-muted-foreground">{face.detail}</span>
+          <BlankLine />
+          <CountdownLine />
+        </>
       ) : run.empty ? (
-        <span className="text-[11px] text-muted-foreground">no cues</span>
+        <>
+          <span className="line-clamp-1 text-[11px] text-muted-foreground">no cues</span>
+          <BlankLine />
+          <CountdownLine />
+        </>
       ) : run.running ? (
         <>
           <span className="line-clamp-1 text-[11px]">
@@ -153,10 +162,11 @@ function StackFace({
         </>
       ) : (
         <>
-          <span className="text-[11px] text-muted-foreground">— stopped</span>
+          <span className="line-clamp-1 text-[11px] text-muted-foreground">— stopped</span>
           <span className="line-clamp-1 text-[10px] text-muted-foreground">
-            {run.next != null ? `GO starts ${stackPadCueLabel(run.next)}` : ''}
+            {run.next != null ? `GO starts ${stackPadCueLabel(run.next)}` : '\u00a0'}
           </span>
+          <CountdownLine />
         </>
       )}
       {run != null && run.running && <StackFadeBar fade={run.fade} />}
@@ -164,11 +174,27 @@ function StackFace({
   )
 }
 
-/** *next in 1.2 s* while the server will roll the stack on; nothing otherwise. */
+function BlankLine() {
+  return (
+    <span aria-hidden className="text-[10px]">
+      {'\u00a0'}
+    </span>
+  )
+}
+
+/** *next in 1.2 s* while the server will roll the stack on; its line blank otherwise. */
 function StackCountdown({ auto }: { auto: StackRun['auto'] }) {
   const remainMs = useFadeRemainMs(auto)
-  if (remainMs == null) return null
-  return <span className="text-[10px] text-blue-400 tabular-nums">{nextInLabel(remainMs)}</span>
+  return <CountdownLine>{remainMs == null ? undefined : nextInLabel(remainMs)}</CountdownLine>
+}
+
+/** Hookless, so the drag ghost can draw it. */
+function CountdownLine({ children }: { children?: string }) {
+  return (
+    <span data-stack-countdown className="line-clamp-1 text-[10px] text-blue-400 tabular-nums">
+      {children ?? '\u00a0'}
+    </span>
+  )
 }
 
 /**

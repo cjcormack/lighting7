@@ -5,7 +5,7 @@ import { Provider } from 'react-redux'
 import { configureStore } from '@reduxjs/toolkit'
 import type { CueRunStateEvent, CueStack } from '@/api/cueStacksApi'
 import { applyServerRunState, runnerSlice } from '@/store/runnerSlice'
-import { useStackRun } from './useStackRun'
+import { nextInLabel, nextShortLabel, remainLabel, useStackRun } from './useStackRun'
 import { useCueAutoProgress, useCueFade } from './useCueFade'
 
 const row = (entryId: number, id: number, fadeDurationMs = 4000) =>
@@ -191,5 +191,19 @@ describe('useCueFade from the server', () => {
     now += 1000
     expect(hook(() => useCueAutoProgress(9, 12, 'server', 2)).current).toBeCloseTo(0.5)
     expect(hook(() => useCueAutoProgress(9, 12, 'server', 7)).current).toBeNull()
+  })
+})
+
+describe('remainLabel', () => {
+  it('reads tenths under ten seconds, whole seconds under a minute and m:ss from there', () => {
+    expect(remainLabel(1240)).toBe('1.2 s')
+    expect(remainLabel(9940)).toBe('9.9 s')
+    expect(remainLabel(9960)).toBe('10 s')
+    expect(remainLabel(12_000)).toBe('12 s')
+    expect(remainLabel(59_400)).toBe('59 s')
+    expect(remainLabel(59_600)).toBe('1:00')
+    expect(remainLabel(123_400)).toBe('2:03')
+    expect(nextInLabel(123_400)).toBe('next in 2:03')
+    expect(nextShortLabel(12_000)).toBe('next 12 s')
   })
 })
