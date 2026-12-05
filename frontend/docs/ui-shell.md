@@ -257,7 +257,7 @@ per tab, beside the follow flag and the full-screen flag, **never `localStorage`
 desk's**, because the flow it exists for is a busk window with no app around it beside a programmer
 window with the app drawn. `Layout` reads one boolean, `useImmersive() && isLiveViewPath(pathname)`,
 and while it holds skips the `<aside>` sidebar (**hidden, not collapsed**), the app `<header>`, the
-six overview panels and the sidebar's `marginLeft`; the panels' stored visibility is untouched, so
+overview panels and the sidebar's `marginLeft`; the panels' stored visibility is untouched, so
 they return on exit. On every other route the app is drawn whatever the fact says — the fixtures
 list is navigated *from* the sidebar — and a window that leaves a live view for it gets the app back
 and finds immersive waiting when it returns. Banners, `HandChip` and `DeskDndProvider`
@@ -302,7 +302,7 @@ another tab open, the band's amber `BLIND` pill and the Show glyph's dot (§The 
 side sheet); theme, full screen and Screens… through ⌘K — the theme had no
 command until this, so `lib/theme.ts` became a module-level store (bare string, not `syncStore`'s
 JSON — `getInitialTheme` reads it before React exists) that the user menu's row and the new
-*Switch to dark mode* / *Switch to light mode* command both read. The six overview panels' ⌘K
+*Switch to dark mode* / *Switch to light mode* command both read. The overview panels' ⌘K
 toggles are withheld with the panels, since a row reading *On* for a panel that is not on screen
 is a control reporting a state it is not in. **Every live route's loading and not-found arms
 draw `ImmersiveEscape`** — the header's own glyph on a chrome row, or bare inside
@@ -848,8 +848,8 @@ browser".
     `useShowTransport` through `useShowBarProps` — a second instance would mean a second rAF loop
     and a second reconcile effect on one runner slice — but nothing below it needs one.
 
-  **The Effects Overview panel is gone, and there are six overview panels now** — Positions,
-  Fixture, Speed Masters, Grand Master, Running, Cue Slots. Effects Overview held a beat dot, master 1's bpm, a TAP, a
+  **The Effects Overview panel is gone**, which left six overview panels — Positions, Fixture,
+  Speed Masters, Grand Master, Running, Cue Slots — until Pyro made seven (below). Effects Overview held a beat dot, master 1's bpm, a TAP, a
   running-FX count and a
   Kill All, and `/fx` used to force it open and its toggle inert for as long as that route was
   mounted, because the busk view had no tempo readout and no view of what was running. Both
@@ -868,6 +868,14 @@ browser".
   from a MIDI cue slot or another screen can be watched and released from any view. Opened with
   nothing live it says *Nothing running* rather than drawing an empty band. §The busk layout in
   `ui-busk.md` has the strip.
+
+  **Pyro is the seventh, offered only while the rig has a cannon** (pyro plan D7,
+  `components/effects/PyroPanel.tsx`): every fixture with a one-shot trigger, the arm and fire all
+  loaded in one place. Its descriptor's `available` comes from `useRigHasTriggers`
+  (`components/effects/useCannons.ts`): with no visible patch carrying a trigger, `useOverviewPanels`
+  leaves it out of `panels` — no toolbar button, no ⌘K row — and `Layout` mounts it shut whatever its
+  stored visibility says, so a stored *open* returns with the cannon. `ui-stage-views.md` §Stage views
+  has what the panel draws.
 
   **Speed Masters is the third, and it is not that panel returning** (`PD-SPEED-OVERLAY`). The
   difference is the whole of why it is allowed: Effects Overview drew a tempo readout *of its own*,

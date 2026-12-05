@@ -19,6 +19,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -437,6 +438,99 @@ class EffectsRoutesTest : RouteIntegrationTest() {
         } finally {
             idle.close()
         }
+    }
+
+    @Test
+    fun `fire all loaded pulses every cartridge under one arm check, and with none loaded sends nothing and says so once`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+        val left = cannon(client, "left", start = 1)
+        val right = cannon(client, "right", start = 4)
+        val svc = state.effectsService
+
+        val unarmed = json(client, "effects/fire-loaded", "{}")
+        assertEquals(HttpStatusCode.Conflict, unarmed.status)
+        assertEquals("TRIGGER_NOT_ARMED", unarmed.code())
+
+        cartridge(client, left, fitted = false)
+        svc.arm(30)
+        runBlocking {
+            val skips = mutableListOf<EffectsService.Skipped>()
+            val collecting = launch(start = CoroutineStart.UNDISPATCHED) { svc.skipped.collect { skips += it } }
+            val none = json(client, "effects/fire-loaded", "{}")
+            assertEquals(HttpStatusCode.Conflict, none.status)
+            assertEquals("TRIGGER_NO_CARTRIDGE", none.code())
+            delay(200)
+            collecting.cancel()
+            assertEquals(listOf(EffectsService.SkipReason.NO_CARTRIDGE), skips.map { it.reason })
+            assertEquals(0, listOf(1, 2, 4, 5).sumOf { out(it) })
+        }
+
+        cartridge(client, left)
+        cartridge(client, right, trigger = "B")
+        runBlocking {
+            val announced = async(start = CoroutineStart.UNDISPATCHED) { withTimeout(3_000) { svc.fired.take(3).toList() } }
+            val fired = json(client, "effects/fire-loaded", "")
+            assertEquals(HttpStatusCode.OK, fired.status, fired.bodyAsText())
+            val body = fired.body<FireLoadedResponse>().fired
+            assertEquals(listOf("left" to "output1", "left" to "output2", "right" to "output2"), body.map { it.fixture to it.trigger })
+            assertTrue(body.none { it.rehearsed })
+            assertEquals(body.map { it.fixture to it.trigger }, announced.await().map { it.fixtureKey to it.trigger })
+            val at = svc.armed.value.tubes.map { it.lastFiredAt }
+            assertEquals(3, at.size)
+            assertEquals(1, at.distinct().size, "one fire, one time: $at")
+        }
+        awaitOut(1, 0)
+        awaitOut(2, 0)
+        awaitOut(5, 0)
+
+        // The cartridges stay, so the tubes fire again. What is checked inside the pulse is checked
+        // only when the pulse cannot have ended: its timer starts after `began` and never runs early.
+        val began = System.nanoTime()
+        val again = assertIs<EffectsService.FireLoadedOutcome.Done>(svc.fireLoaded(EffectsService.Source.PANEL))
+        val outs = listOf(out(1), out(2), out(4), out(5))
+        val stamped = svc.armed.value.tubes.map { it.lastFiredAt }
+        val inside = svc.fireLoaded(EffectsService.Source.PANEL)
+        val withinPulse = System.nanoTime() - began < FixtureTriggers.PULSE.toNanos()
+        assertEquals(3, again.fired.size)
+        assertEquals(0, outs[2])
+        if (withinPulse) {
+            assertEquals(listOf(255, 255, 0, 255), outs)
+            assertEquals(EffectsService.FireLoadedOutcome.StillFiring, inside)
+            assertEquals(stamped, svc.armed.value.tubes.map { it.lastFiredAt })
+        }
+        awaitOut(1, 0)
+        awaitOut(2, 0)
+        awaitOut(5, 0)
+        svc.disarm("test")
+    }
+
+    @Test
+    fun `a rehearsed fire all loaded draws every tube of every cannon, sends nothing and needs no arm`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+        val empty = json(client, "effects/fire-loaded", """{"rehearse":true}""")
+        assertEquals("TRIGGER_NO_CARTRIDGE", empty.code())
+        val left = cannon(client, "left", start = 1)
+        cannon(client, "right", start = 4)
+        cartridge(client, left, trigger = "A")
+
+        val asked = json(client, "effects/fire-loaded", """{"rehearse":true}""")
+        assertEquals(HttpStatusCode.OK, asked.status, asked.bodyAsText())
+        val drawn = asked.body<FireLoadedResponse>().fired
+        assertEquals(listOf("left", "left", "right", "right"), drawn.map { it.fixture })
+        assertTrue(drawn.all { it.rehearsed })
+
+        state.show.fxEngine.programmer.setBlind(true)
+        state.effectsService.onBlindChanged()
+        state.effectsService.arm(30)
+        val blind = json(client, "effects/fire-loaded", "{}")
+        assertEquals(4, blind.body<FireLoadedResponse>().fired.count { it.rehearsed })
+        assertEquals(0, (1..6).sumOf { out(it) })
+        assertNull(state.effectsService.armed.value.tubes.single().lastFiredAt)
+        state.show.fxEngine.programmer.setBlind(false)
+        state.effectsService.onBlindChanged()
+        state.effectsService.disarm("test")
     }
 
     @Test

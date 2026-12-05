@@ -268,7 +268,7 @@ bottom sheet on an upright phone; never in a `render_view` capture. See the stag
 the three outbound frames — `effects.armed` (form 3 in `store/effects.ts`, its countdown anchored to
 this browser's clock from the frame's `remainingMs`), `effects.fired`, `effects.skipped` — and the
 REST verbs (arm, fire, a tube's cartridge, a cue's whole-list events) are `store/effects.ts`'s; there is no inbound
-frame (lighting7 P2). Four surfaces: the red **`ArmedChip`** on the app header and, while immersive, on
+frame (lighting7 P2). Five surfaces: the red **`ArmedChip`** on the app header and, while immersive, on
 the `ShowHeader` row (`components/effects/`; a tap disarms, nothing is drawn disarmed);
 **`EffectsAnnouncer`**, mounted once in `Layout`, toasting every skip on every window; the
 **`CannonPanel`**, which the fixture sheet (§The fixture sheet) draws above its rows for a fixture with triggers —
@@ -276,7 +276,16 @@ a **`TubeCell`** per tube (its cartridge switch, *empty* / *cartridge* / *cartri
 amber while it holds one, and its **hold-to-fire** button: `HoldToFireButton`, 700 ms, a brush fires
 nothing, inert on an empty tube), arm/disarm with **+60 s** beside Disarm (arming again while armed
 for what is left plus 60 s, at most the desk's 10 min, so the arm holds and never shortens), and a fire **rehearsed** while the programmer is blind or this window's
-vis source is the programmer (`rehearse: true`: drawn on every window, nothing sent); and
+vis source is the programmer (`rehearse: true`: drawn on every window, nothing sent); the
+**Pyro panel** (`PyroPanel`, an overview panel: `ui-shell.md`), every cannon at once — the loaded
+count and the arm (*Rehearsing* in amber while rehearsing), `ArmButtons` (the same *Arm* / *Disarm*
+and *+60 s* the cannon panel draws), a card per cannon of the same `TubeCell`s with its key and
+address, **Hold to fire all loaded (n)** (`POST …/effects/fire-loaded`; inert with none loaded or
+disarmed, and rehearsing it draws every tube of every cannon), a **Next** line naming the nearest cue
+ahead of a running stack's live cue that has events (`pyroNext.ts`, from the stack list and the
+project's cue list, which carries each cue's `events`; wrapping only round a looping stack), and a
+line for a venue hold, else the last skip announced while it was open, cleared by the next real fire.
+A *no cartridge* refusal of fire all is not toasted, since `EffectsAnnouncer` already says it; and
 **`CueEventsEditor`** in the cue editor's Events tab (with `CueEventsReadout` on the phone and Prompt
 Book cards), the session-8
 scenery editor's shape — a whole-list save per gesture, its draft held over a refetch. The Stage view

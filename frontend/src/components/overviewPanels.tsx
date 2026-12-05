@@ -1,12 +1,13 @@
 import type { ComponentType } from 'react'
-import { Activity, Gauge, Grid3x3, LayoutGrid, SunDim, Theater, type LucideIcon } from 'lucide-react'
+import { Activity, Flame, Gauge, Grid3x3, LayoutGrid, SunDim, Theater, type LucideIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { usePersistentToggle } from '@/hooks/usePersistentState'
 import { GrandMasterChip } from './GrandMasterOverviewPanel'
+import { useRigHasTriggers } from './effects/useCannons'
 
 /**
- * The six collapsible panels Layout hangs under the header, as data.
+ * The seven collapsible panels Layout hangs under the header, as data.
  *
  * They were four all-but-identical toggle components and three one-line hooks wrapping
  * `usePersistentToggle`, plus a fifth hand-written copy of the same list inside the command
@@ -16,7 +17,7 @@ import { GrandMasterChip } from './GrandMasterOverviewPanel'
  * `label` is the palette's noun (title case, it heads a list); `noun` is the toolbar tooltip's,
  * which reads "Show …" / "Hide …". They differ per panel and always have.
  */
-type OverviewPanelId = 'stage' | 'fixtures' | 'speedMasters' | 'cueSlots' | 'grandMaster' | 'running'
+type OverviewPanelId = 'stage' | 'fixtures' | 'speedMasters' | 'cueSlots' | 'grandMaster' | 'running' | 'pyro'
 
 interface OverviewPanelDescriptor {
   id: OverviewPanelId
@@ -84,6 +85,15 @@ const DESCRIPTORS: readonly OverviewPanelDescriptor[] = [
     storageKey: 'running-overview-visible',
   },
   {
+    // Every cannon, the arm and fire all loaded. Offered only while the rig has a fixture with a
+    // one-shot trigger (`available`).
+    id: 'pyro',
+    label: 'Pyro',
+    noun: 'pyro',
+    icon: Flame,
+    storageKey: 'pyro-overview-visible',
+  },
+  {
     id: 'cueSlots',
     label: 'Cue Slots',
     noun: 'FX cue slots',
@@ -97,20 +107,25 @@ const BY_ID = Object.fromEntries(DESCRIPTORS.map((d) => [d.id, d])) as Record<
   OverviewPanelDescriptor
 >
 
-/** One panel's visibility. */
+/** One panel's visibility, and whether this rig offers it at all. */
 interface PanelVisibility {
   isVisible: boolean
   toggle: () => void
+  available: boolean
 }
 
 /** One panel's live state, ready for the toolbar, the palette and the panel itself. */
 export interface OverviewPanel extends OverviewPanelDescriptor {
+  /** Stored visibility; the panel is drawn only while it is also [available]. */
   isVisible: boolean
   toggle: () => void
+  /** False while the rig has nothing for the panel (Pyro with no cannon): no toggle, no palette row, no panel. */
+  available: boolean
 }
 
 /**
- * Visibility for all six panels.
+ * Visibility for all seven panels. `panels` holds the [available] ones, for the toolbar and the
+ * palette; `byId` holds all seven, for Layout to mount each behind its visibility.
  *
  * There was a different fourth once, Effects Overview: a beat dot, master 1's bpm, a TAP, a
  * running-effect count and a Kill All. The ShowBar carries the tempo half on the live views that
@@ -146,21 +161,24 @@ export function useOverviewPanels(): {
   const cueSlots = usePersistentToggle(BY_ID.cueSlots.storageKey)
   const grandMaster = usePersistentToggle(BY_ID.grandMaster.storageKey)
   const running = usePersistentToggle(BY_ID.running.storageKey)
+  const pyro = usePersistentToggle(BY_ID.pyro.storageKey)
+  const hasTriggers = useRigHasTriggers()
 
   const visibility: Record<OverviewPanelId, PanelVisibility> = {
-    stage: { isVisible: stage.isVisible, toggle: stage.toggle },
-    fixtures: { isVisible: fixtures.isVisible, toggle: fixtures.toggle },
-    speedMasters: { isVisible: speedMasters.isVisible, toggle: speedMasters.toggle },
-    cueSlots: { isVisible: cueSlots.isVisible, toggle: cueSlots.toggle },
-    grandMaster: { isVisible: grandMaster.isVisible, toggle: grandMaster.toggle },
-    running: { isVisible: running.isVisible, toggle: running.toggle },
+    stage: { isVisible: stage.isVisible, toggle: stage.toggle, available: true },
+    fixtures: { isVisible: fixtures.isVisible, toggle: fixtures.toggle, available: true },
+    speedMasters: { isVisible: speedMasters.isVisible, toggle: speedMasters.toggle, available: true },
+    cueSlots: { isVisible: cueSlots.isVisible, toggle: cueSlots.toggle, available: true },
+    grandMaster: { isVisible: grandMaster.isVisible, toggle: grandMaster.toggle, available: true },
+    running: { isVisible: running.isVisible, toggle: running.toggle, available: true },
+    pyro: { isVisible: pyro.isVisible, toggle: pyro.toggle, available: hasTriggers },
   }
 
-  const panels = DESCRIPTORS.map((d) => ({ ...d, ...visibility[d.id] }))
+  const all = DESCRIPTORS.map((d) => ({ ...d, ...visibility[d.id] }))
 
   return {
-    panels,
-    byId: Object.fromEntries(panels.map((p) => [p.id, p])) as Record<
+    panels: all.filter((p) => p.available),
+    byId: Object.fromEntries(all.map((p) => [p.id, p])) as Record<
       OverviewPanelId,
       OverviewPanel
     >,

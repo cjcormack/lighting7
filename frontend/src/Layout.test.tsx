@@ -46,8 +46,9 @@ vi.mock('./components/overviewPanels', () => {
     storageKey: id,
     isVisible: window.localStorage.getItem(id) === 'true',
     toggle: () => {},
+    available: true,
   })
-  const ids = ['stage', 'fixtures', 'speedMasters', 'grandMaster', 'running', 'cueSlots']
+  const ids = ['stage', 'fixtures', 'speedMasters', 'grandMaster', 'running', 'pyro', 'cueSlots']
   return {
     useOverviewPanels: () => {
       const panels = ids.map(panel)
@@ -72,6 +73,9 @@ vi.mock('./components/hand/HandChip', () => ({ HandChip: () => <div data-testid=
 vi.mock('./components/effects/ArmedChip', () => ({ ArmedChip: () => null }))
 vi.mock('./components/check/CheckChip', () => ({ CheckChip: () => null }))
 vi.mock('./components/GrandMasterOverviewPanel', () => ({ GrandMasterOverviewPanel: () => <div data-testid="panel-grand-master" /> }))
+vi.mock('./components/effects/PyroPanel', () => ({
+  PyroOverviewPanel: (p: { isVisible: boolean }) => <div data-testid="panel-pyro" data-visible={String(p.isVisible)} />,
+}))
 vi.mock('./components/RunningOverviewPanel', () => ({
   RunningOverviewPanel: (p: { isVisible: boolean }) => <div data-testid="panel-running" data-visible={String(p.isVisible)} />,
 }))
@@ -160,7 +164,7 @@ describe('the app around a live view', () => {
       expect(await screen.findByTestId('page')).toBeInTheDocument()
       expect(sidebar(container)).toBeNull()
       expect(appHeader(container)).toBeNull()
-      for (const id of ['panel-stage', 'panel-fixtures', 'panel-speed', 'panel-running', 'panel-slots']) {
+      for (const id of ['panel-stage', 'panel-fixtures', 'panel-speed', 'panel-running', 'panel-pyro', 'panel-slots']) {
         expect(screen.queryByTestId(id)).toBeNull()
       }
       expect(content(container).style.marginLeft).toBe('0px')
@@ -182,10 +186,10 @@ describe('the app around a live view', () => {
     expect(screen.getByTestId('panel-running')).toHaveAttribute('data-visible', 'true')
   })
 
-  it('withholds the six panel toggles from the palette while immersive', async () => {
+  it('withholds the panel toggles from the palette while immersive', async () => {
     const { unmount } = draw('/projects/1/busk')
     await screen.findByTestId('page')
-    expect(screen.getByTestId('palette-toggles')).toHaveTextContent(/^stage\|fixtures\|speedMasters\|grandMaster\|running\|cueSlots$/)
+    expect(screen.getByTestId('palette-toggles')).toHaveTextContent(/^stage\|fixtures\|speedMasters\|grandMaster\|running\|pyro\|cueSlots$/)
     act(() => setImmersive(true))
     // A row reading "On" for a panel that is not mounted would be a control reporting a state
     // it is not in.

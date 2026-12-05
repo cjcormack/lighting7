@@ -1007,7 +1007,7 @@ re-attached to the new show on a switch.
 
 The desk's one-shot effects (stage-view plan session 9; `state/EffectsService.kt`). **There is no
 inbound message**, and that is the design (P2): arming, firing and setting a cartridge are REST
-(`POST …/effects/arm`, `POST …/patches/{id}/fire`, `PUT …/patches/{id}/cartridges`), so the socket gains no
+(`POST …/effects/arm`, `POST …/patches/{id}/fire`, `POST …/effects/fire-loaded`, `PUT …/patches/{id}/cartridges`), so the socket gains no
 operation, `FU-AUTH-WS-PER-MESSAGE` stays unfired, and the public listener's refusal
 (`requireEffectsAccess`) has one door to guard.
 

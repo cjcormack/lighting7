@@ -5,30 +5,8 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useFieldAutosave } from '@/hooks/useFieldAutosave'
 import { formatError } from '@/lib/formatError'
-import { triggersOf, useFixtureTypeListQuery, type TriggerAttributeDescriptor } from '@/store/fixtures'
-import { useVisiblePatchListQuery } from '@/store/patches'
+import { useCannons } from './useCannons'
 import type { CueEvent, CueEventWriteItem } from '@/api/cuesApi'
-
-/** A patch that carries one-shot triggers — what an event row can name. */
-export interface CannonOption {
-  patchId: number
-  key: string
-  name: string
-  triggers: readonly TriggerAttributeDescriptor[]
-}
-
-/** The project's patched fixtures with one-shot triggers, by name. */
-export function useCannons(projectId: number): CannonOption[] {
-  const { data: patches } = useVisiblePatchListQuery(projectId)
-  const { data: types } = useFixtureTypeListQuery()
-  return useMemo(() => {
-    const byType = new Map((types ?? []).map((t) => [t.typeKey, triggersOf(t.attributes)]))
-    return (patches ?? [])
-      .map((p) => ({ patchId: p.id, key: p.key, name: p.displayName, triggers: byType.get(p.fixtureTypeKey) ?? [] }))
-      .filter((c) => c.triggers.length > 0)
-      .sort((a, b) => a.name.localeCompare(b.name))
-  }, [patches, types])
-}
 
 /**
  * One row as the editor holds it. Keyed by the tube (patch · trigger) — a tube fires once per cue,

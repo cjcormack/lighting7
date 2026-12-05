@@ -74,11 +74,29 @@ class TriggerOutput(private val fixtures: Fixtures) : ParkSource, FixturesChange
         return true
     }
 
+    /**
+     * Raise every one of [tubes] (fixture key, trigger) in one rebuild, so they reach the wire in the
+     * same frame. Returns those this show has; the rest are left alone.
+     */
+    fun startPulses(tubes: Collection<Pair<String, String>>): Set<Pair<String, String>> {
+        val present = owned.values.filter { !it.arm }.mapTo(HashSet()) { it.fixtureKey to it.trigger.name }
+        val started = tubes.filterTo(LinkedHashSet()) { it in present }
+        if (started.isEmpty()) return started
+        pulsing += started
+        rebuild()
+        return started
+    }
+
     /** Whether [trigger] on [fixtureKey] is mid-pulse: raised by a fire and not yet ended. */
     fun isPulsing(fixtureKey: String, trigger: String): Boolean = (fixtureKey to trigger) in pulsing
 
     fun endPulse(fixtureKey: String, trigger: String) {
         if (pulsing.remove(fixtureKey to trigger)) rebuild()
+    }
+
+    /** Drop [tubes] (fixture key, trigger) in one rebuild: the end of a [startPulses]. */
+    fun endPulses(tubes: Collection<Pair<String, String>>) {
+        if (pulsing.removeAll(tubes.toSet())) rebuild()
     }
 
     /** Drop every pulse in flight — a disarm is a stop. */
@@ -118,6 +136,11 @@ class TriggerOutput(private val fixtures: Fixtures) : ParkSource, FixturesChange
     /** Every trigger on the rig, by fixture key — the cannon panels and a cue event's lookup. */
     fun triggersOf(fixtureKey: String): List<ResolvedTrigger> =
         owned.values.filter { it.fixtureKey == fixtureKey && !it.arm }.map { it.trigger }.distinctBy { it.name }
+
+    /** Every trigger on the rig, in fixture-key then trigger order — what *fire all loaded* walks. */
+    fun allTriggers(): List<Owned> =
+        owned.values.filter { !it.arm }.distinctBy { it.fixtureKey to it.trigger.name }
+            .sortedWith(compareBy({ it.fixtureKey }, { it.trigger.name }))
 
     // ─── Rebuild ─────────────────────────────────────────────────────────────────────────────
 
