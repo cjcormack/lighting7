@@ -164,7 +164,8 @@ have. **A citation of `CLAUDE.md §<heading>` that is not a heading here is a he
 - [docs/ui-busk.md](docs/ui-busk.md): Looks, palettes and layers; The busk layout; Focus and the side sheet; The rig; The hand
 - [docs/ui-show.md](docs/ui-show.md): Cues, Stacks & Triggers; Speed Masters; A stack's FX amount; Move in dark; The grand master; Make rig safe and Quit desk; The Prompt Book's find, pages and Back; The Prompt Book's bookmarks and Contents; The Prompt Book's rail headings, the strip and the keys
 - [docs/ui-stage-views.md](docs/ui-stage-views.md): Stage views
-- [docs/ui-shell.md](docs/ui-shell.md): Scripts; Scenes & Chases; Fixtures; Channels; The MIDI surface view; Windows, full screen and the hand; Desk accounts; Cloud sync — a project on GitHub; In-app updates; Remote access; Lighting7 Cloud; Sentry; Navigation Registry; The app bar and the switcher; A project's home
+- [docs/ui-shell.md](docs/ui-shell.md): Scripts; Scenes & Chases; Fixtures; Channels; The MIDI surface view; Windows, full screen and the hand; Desk accounts; Cloud sync — a project on GitHub; In-app updates; Remote access; Lighting7 Cloud; Sentry; Navigation Registry; The app bar and the switcher; A project's home; Phones
+- [docs/ui-phone.md](docs/ui-phone.md): Phone home; The phone shell; Keep awake
 
 ## API Communication
 

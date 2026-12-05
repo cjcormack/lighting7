@@ -24,6 +24,7 @@ vi.mock('@/hooks/useMediaQuery', () => ({
 
 import { ShowHeader } from './ShowHeader'
 import { MobileDrawerContext } from './mobileDrawerContext'
+import { PhoneChromeContext } from './phone/phoneChromeContext'
 import { isImmersive, resetImmersiveStore, setImmersive } from '@/lib/immersive'
 import type { ShowView } from './ViewSwitcher'
 
@@ -217,5 +218,37 @@ describe('ShowHeader', () => {
       draw({ view: 'busk' })
       expect(screen.queryByRole('button', { name: 'Open navigation' })).toBeNull()
     })
+  })
+})
+
+describe('ShowHeader on a phone', () => {
+  function onPhone(view: ShowView) {
+    return render(
+      <MobileDrawerContext.Provider value={vi.fn()}>
+        <PhoneChromeContext.Provider value="/projects/1/phone">
+          <MemoryRouter>
+            <ShowHeader view={view} projectId={1} projectName="Hamlet" isShowActive canStart={false} onStart={vi.fn()} onStop={vi.fn()} />
+          </MemoryRouter>
+        </PhoneChromeContext.Provider>
+      </MobileDrawerContext.Provider>,
+    )
+  }
+
+  it('leads with Home in the drawer button’s place, and draws no expand glyph', () => {
+    media.desktop = false
+    const { container } = onPhone('busk')
+    const home = screen.getByRole('link', { name: 'Home' })
+    expect(home).toHaveAttribute('href', '/projects/1/phone')
+    expect(container.querySelector('[data-phone-home-link]')).toBe(home)
+    expect(screen.queryByRole('button', { name: 'Open navigation' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Expand over the app|Show the app/ })).toBeNull()
+  })
+
+  it('carries what the hidden app header said, as while immersive, with the fact off', () => {
+    desk.connected = false
+    onPhone('show')
+    expect(isImmersive()).toBe(false)
+    expect(screen.getByTestId('grand-master')).toBeInTheDocument()
+    expect(screen.getByText('Offline')).toBeInTheDocument()
   })
 })

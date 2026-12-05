@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { ImmersiveEscape } from './ImmersiveEscape'
+import { PhoneChromeContext } from './phone/phoneChromeContext'
 import { isImmersive, resetImmersiveStore, setImmersive } from '@/lib/immersive'
 
 /**
@@ -41,5 +43,23 @@ describe('ImmersiveEscape', () => {
     expect(host.tagName).toBe('SPAN')
     expect(host.className).toContain('ml-auto')
     expect(screen.getByRole('button', { name: 'Show the app' })).toBeInTheDocument()
+  })
+
+  it('draws Home instead on a phone view, whatever the fact, first in a host’s row', () => {
+    const onPhone = (bare: boolean) =>
+      render(
+        <PhoneChromeContext.Provider value="/projects/1/phone">
+          <MemoryRouter>
+            <ImmersiveEscape bare={bare} />
+          </MemoryRouter>
+        </PhoneChromeContext.Provider>,
+      )
+    const a = onPhone(false)
+    expect(screen.getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/projects/1/phone')
+    expect(a.container.querySelector('[data-immersive-escape]')!.className).toContain('h-10')
+    expect(screen.queryByRole('button', { name: /Show the app|Expand over the app/ })).toBeNull()
+    a.unmount()
+    onPhone(true)
+    expect(screen.getByRole('link', { name: 'Home' }).className).toContain('order-first')
   })
 })

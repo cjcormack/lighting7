@@ -1900,6 +1900,11 @@ would move together:
 - **Certificate provisioning** for a name a phone will accept — the actual hard part on a machine
   with an mDNS name and a rotating DHCP address.
 
+A fifth thing would follow it: **a phone's screen staying awake**. Phone home (phone-views plan
+D7) holds a screen wake lock only in a secure context, so over the hall's http it falls back to a
+looping muted video whose hold on an iPhone is still to be measured (`FU-MANUAL-PHONE-HOME`); https
+on the hall's network would give the real lock.
+
 **Trigger**: the desk is reachable from outside a trusted LAN (a venue network with guests counts),
 or a browser starts refusing cookies on plain HTTP for this kind of origin. Not before — a
 self-signed cert would degrade the reset flow while adding no real confidentiality against anyone

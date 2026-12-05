@@ -11,6 +11,9 @@ import { MD_BREAKPOINT, useMediaQuery } from "@/hooks/useMediaQuery"
 import { useSidebarOpen } from "@/hooks/useSidebarOpen"
 import { useImmersive } from "@/lib/immersive"
 import { isLiveViewPath } from "@/lib/liveViews"
+import { usePhone } from "@/hooks/usePhone"
+import { isPhoneLivePath, isPhoneViewPath, phoneHomePathOf } from "@/lib/phoneViews"
+import { PhoneChromeContext } from "./components/phone/phoneChromeContext"
 import { pathHasSegment } from "@/lib/navMatch"
 import { MobileDrawerContext } from "./components/mobileDrawerContext"
 
@@ -105,6 +108,14 @@ export default function Layout() {
   // the row that stays and carries the way back (D11); below `md` it also draws the mobile
   // drawer's button (D10), through the opener provided below — the drawer itself is still here.
   const immersive = useImmersive() && isLiveViewPath(location.pathname)
+  // A phone route on any screen, and Show and Busk on a phone, draw chromeless whatever the immersive fact.
+  const phone = usePhone()
+  const phoneRoute = isPhoneViewPath(location.pathname)
+  const phoneHome =
+    phoneRoute || (phone && isPhoneLivePath(location.pathname))
+      ? phoneHomePathOf(location.pathname)
+      : null
+  const chromeless = immersive || phoneHome != null
   const viewedProject = useViewedProject()
   const openMobileDrawer = useCallback(() => setMobileDrawerOpen(true), [])
 
@@ -132,10 +143,11 @@ export default function Layout() {
   return (
     <TooltipProvider delayDuration={0}>
       <MobileDrawerContext.Provider value={openMobileDrawer}>
+      <PhoneChromeContext.Provider value={phoneHome}>
       <SyncNotifications />
       <div className="flex h-dvh">
         {/* Desktop Sidebar — not drawn while immersive (D7). */}
-        {isDesktop && !immersive && (
+        {isDesktop && !chromeless && (
           <aside
             className={cn(
               "flex flex-col border-r bg-background transition-all duration-200",
@@ -159,7 +171,7 @@ export default function Layout() {
         )}
 
         {/* Mobile Drawer Overlay */}
-        {!isDesktop && (
+        {(!isDesktop || phoneHome != null) && (
           <>
             {/* Backdrop */}
             <div
@@ -195,7 +207,7 @@ export default function Layout() {
         {/* Main Content Area */}
         <div
           className="flex flex-1 flex-col transition-all duration-200 min-w-0"
-          style={{ marginLeft: isDesktop && !immersive ? sidebarWidth : 0 }}
+          style={{ marginLeft: isDesktop && !chromeless ? sidebarWidth : 0 }}
         >
           {/* Header. The tool row must stay on ONE line: it is chrome, and a wrapped chrome
               bar eats a third of an iPhone's viewport before any content renders.
@@ -235,7 +247,7 @@ export default function Layout() {
               command of its own since this, `window-theme`), full screen and Screens… through ⌘K.
               The overview panels' toggles go with it — here and in the palette below — and their
               stored visibility is untouched. */}
-          {!immersive && (
+          {!chromeless && (
           <header className="@container sticky top-0 z-40 border-b bg-primary px-2 py-2 text-primary-foreground sm:px-4 [@media(max-height:500px)]:static">
             <div className="flex items-center gap-x-2 sm:gap-x-4">
               {/* Mobile hamburger button */}
@@ -287,7 +299,7 @@ export default function Layout() {
               while immersive (D7): their toggles — on the header above and in the palette's View
               group — are withheld with them, and their stored visibility is left alone so they
               return on exit. */}
-          {!immersive && (
+          {!chromeless && (
             <>
               <PositionsPanel isVisible={byId.stage.isVisible} />
 
@@ -315,23 +327,26 @@ export default function Layout() {
           {/* The app's one DndContext, wrapping the cue-slot overlay and the routed page together:
               a drag started in either must be able to land in the other. See DeskDndProvider. */}
           <DeskDndProvider>
-            {!immersive && <CueSlotOverviewPanel isVisible={byId.cueSlots.isVisible} />}
+            {!chromeless && <CueSlotOverviewPanel isVisible={byId.cueSlots.isVisible} />}
 
             {/* Venue mode's band (venue plan session 2): on every view of a venue, outside `<main>`
                 so a full-height live view shrinks to fit rather than scrolling by the band's height.
                 Not while immersive, with the rest of the chrome (D7). */}
-            {!immersive && <VenueBand projectId={viewedProject?.id} />}
+            {!chromeless && <VenueBand projectId={viewedProject?.id} />}
             {/* A show behind its venue (venue plan session 6): held, running against, or a drawing-only
                 banner. The same slot and the same reason as the band above; immersive, the live view's
                 header carries *Blind · venue* instead. */}
-            {!immersive && <VenueBehindBanner projectId={viewedProject?.id} />}
+            {!chromeless && <VenueBehindBanner projectId={viewedProject?.id} />}
             {/* The end of the night (venue-visit plan S6): a run's progress, *Ready to switch off*, or a
                 blackout that is not ready — on every window, in the band's slot, for its reason. */}
-            {!immersive && <RigSafetyBanner />}
+            {!chromeless && <RigSafetyBanner />}
 
             {/* Page Content. The banners sit inside the scroll container's flex column rather
                 than above it so they don't shift the ShowBar or the panels. */}
-            <main className="flex-1 overflow-auto bg-muted/40 min-w-0">
+            {/* On a phone route a column, so `PhoneShell` fills what the banners leave and never scrolls. */}
+            <main
+              className={cn("flex-1 overflow-auto bg-muted/40 min-w-0", phoneRoute && "flex flex-col")}
+            >
               <CloudSyncRefusalBanner />
               <ReturnToFullscreenBanner />
               {/* Outside the Suspense, so a route chunk that never arrives is caught here rather
@@ -391,7 +406,7 @@ export default function Layout() {
             // of them while immersive: the panels are not mounted then, and a row reading "On"
             // for a panel that is not on screen, whose press draws nothing, is a control
             // reporting a state it is not in.
-            ...(immersive
+            ...(chromeless
               ? []
               : panels.map((panel) => ({
                   label: panel.label,
@@ -413,6 +428,7 @@ export default function Layout() {
             on the current project, which the press route addresses (apply-model plan §3.4). */}
         {applyFxPair && <ApplyFxPicker pair={applyFxPair} onClose={() => setApplyFxPair(null)} />}
       </div>
+      </PhoneChromeContext.Provider>
       </MobileDrawerContext.Provider>
     </TooltipProvider>
   )

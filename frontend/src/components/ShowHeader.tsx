@@ -19,6 +19,8 @@ import { MD_BREAKPOINT, useMediaQuery } from '@/hooks/useMediaQuery'
 import { useIsDeskConnected } from '@/store/status'
 import { Breadcrumbs } from './Breadcrumbs'
 import { useOpenMobileDrawer } from './mobileDrawerContext'
+import { usePhoneHomeLink } from './phone/phoneChromeContext'
+import { PhoneHomeButton } from './phone/PhoneHomeButton'
 import { ImmersiveToggle } from './ImmersiveToggle'
 import { SaveStatusIndicator } from './SaveStatusIndicator'
 import { ArmedChip } from './effects/ArmedChip'
@@ -100,6 +102,11 @@ interface ShowHeaderProps {
  * - **The mobile drawer's button, below `md` while immersive** (D10): there the hamburger in the
  *   app header is the only navigation, so it moves to this row's left edge. The drawer itself
  *   stays `Layout`'s; `mobileDrawerContext.ts` lends the opener.
+ *
+ * **On a phone, Show and Busk draw as phone views**: `Layout` hides the app
+ * around them whatever the immersive fact says, so this row draws what it draws while immersive,
+ * with *‹ Home* in the drawer button's place and no expand glyph, which would toggle a fact the
+ * phone does not read.
  */
 export function ShowHeader({
   view,
@@ -115,7 +122,8 @@ export function ShowHeader({
 }: ShowHeaderProps) {
   const [stopConfirmOpen, setStopConfirmOpen] = useState(false)
   const [stopping, setStopping] = useState(false)
-  const immersive = useImmersive()
+  const phoneHome = usePhoneHomeLink()
+  const immersive = useImmersive() || phoneHome != null
   const connected = useIsDeskConnected()
   const isDesktop = useMediaQuery(MD_BREAKPOINT)
   const openDrawer = useOpenMobileDrawer()
@@ -167,7 +175,8 @@ export function ShowHeader({
     >
       {/* Below `md` and immersive, the drawer's button (D10): the app header that held the
           hamburger is not drawn, and this row is the only navigation left on the screen. */}
-      {immersive && !isDesktop && openDrawer != null && (
+      {phoneHome != null && <PhoneHomeButton to={phoneHome} />}
+      {phoneHome == null && immersive && !isDesktop && openDrawer != null && (
         <Button variant="ghost" size="icon-sm" className="-ml-1 shrink-0" onClick={openDrawer} aria-label="Open navigation">
           <Menu className="size-5" />
         </Button>
@@ -205,7 +214,7 @@ export function ShowHeader({
             pill appearing and clearing can't shift the Start/Stop button under the cursor. */}
         <SaveStatusIndicator />
         {actions}
-        <ImmersiveToggle immersive={immersive} />
+        {phoneHome == null && <ImmersiveToggle immersive={immersive} />}
         {/* A venue has one live view, the Programmer (venue plan §4), so no switcher. */}
         {!isVenue && <ViewSwitcher current={view} projectId={projectId} />}
         {isShowActive ? (

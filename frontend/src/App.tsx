@@ -29,6 +29,7 @@ import { CuesRedirect, ProjectCues } from "./routes/Cues";
 import { PalettesRedirect, ProjectPalettes } from "./routes/Palettes";
 import { SpeedMastersRedirect, ProjectSpeedMasters } from "./routes/SpeedMasters";
 import ProjectHome, { ProjectHomeRedirect } from "./routes/ProjectHome";
+import { PhoneHome, PhoneRedirect } from "./routes/PhoneHome";
 import { PatchesRedirect, ProjectPatches } from "./routes/Patches";
 import { ShowPage, ShowRedirect } from "./routes/ShowPage";
 import {
@@ -140,6 +141,16 @@ function getAppRouter() {
         {
           path: "projects/:projectId",
           element: <ProjectHome />,
+        },
+        // Phone home and the views it opens: drawn without the app's chrome, on any screen. `/`
+        // lands a phone here.
+        {
+          path: "projects/:projectId/phone",
+          element: <PhoneHome />,
+        },
+        {
+          path: "phone",
+          element: <PhoneRedirect />,
         },
         {
           path: "projects/:projectId/fixtures/list",

@@ -51,6 +51,11 @@ potentially-trustworthy:
   API and nothing else. That is the whole of the iPad story: *Add to Home Screen* on the copied
   link, which gives `standalone` from the manifest, plus the in-app *Full screen* item with
   Safari's own overlay button and swipe-down exit.
+- **A phone gets none of them either, and no wake lock.** An iPad is not a phone: a phone is a touch
+  screen whose short side is under 600 px (phone-views plan D2), and it lands on Phone home rather
+  than the project's home (`frontend/docs/ui-phone.md`). Over the LAN the Wake Lock API is refused as
+  the three above are, so Phone home keeps the screen on with a looping muted video instead, and a
+  remote session, which is https, gets the real lock.
 
 Nothing in the UI announces this. A desk screen that will not install, whose Esc keeps leaving
 full screen, and whose *Open on Display 2* row is missing, has almost certainly been opened at the

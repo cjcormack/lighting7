@@ -272,7 +272,7 @@ session N — title*. Never merge a later session's PR before an earlier one.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | Phone home | planned | | | |
+| 1 | Phone home | in review | `claude/brave-hawking-ukqbb7` | | |
 | 2 | Check: one light at a time | planned | | | |
 | 3 | Check: the list and the tally | planned | | | |
 | 4 | Check: moving heads | planned | | | |
@@ -323,6 +323,26 @@ Frontend only. Read `frontend/CLAUDE.md` and `frontend/docs/ui-shell.md` first.
   `FU-SCREENS-LAN-URL`. Https on the hall's network would give the real wake lock: add that line to
   the first item, and say in the PR whether either gate fires.
 - **Checks:** `npm run check:quick` in `frontend/`.
+
+**As run** (2026-12-05):
+
+- **Keep-awake is still to be measured on Chris's iPhone.** The session ran in a cloud container,
+  with no iPhone to hand. Chris was asked on 2026-12-05 and it is still to be measured, on the hall
+  desk once this branch runs there: `FU-MANUAL-PHONE-HOME` in `docs/plans/manual-validation.md`. Both paths are built: the wake lock where the context is secure,
+  and over http a looping muted video of the desk's own (2 KB, a data URI, so no licence entry and no
+  Range request for a static route to answer). Until the video is seen to hold, Phone home's foot
+  claims only the lock, reading *Set Auto-Lock to Never* over http; if it holds, `keepAwakeLine`
+  claims it too, and if it does not, `FU-AUTH-TLS-COOKIES` already says https would give the lock.
+- **The project home's Live row moved** into `components/projectHome/HomeParts.tsx` as `LiveRow`,
+  so Phone home draws the same one.
+- **`ImmersiveEscape` draws *‹ Home* on a phone view.** Show and Busk's loading and not-found arms,
+  and `RigGate`'s *not on the rig* page that an off-rig tile opens, draw no `ShowHeader`; without it a
+  phone, with no app around them, would have had no way out.
+- **The mobile drawer is mounted on a phone view at every width**, since a phone on its side is
+  wider than `md`, where `Layout` drew only the desktop sidebar, and Phone home's button must open
+  something.
+- **Followups gate:** neither `FU-AUTH-TLS-COOKIES` nor `FU-SCREENS-LAN-URL` fires; the first gains
+  the wake-lock line as asked.
 
 ### Session 2 — Check: one light at a time
 

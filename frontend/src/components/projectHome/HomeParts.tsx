@@ -5,7 +5,13 @@ import { Button } from '@/components/ui/button'
 import { OffRigDot } from '@/components/NotOnRig'
 import { useSyncNow } from '@/components/cloudSync/useSyncNow'
 import type { ProjectDetail } from '@/api/projectApi'
-import { syncLineOf } from '@/lib/projectHome'
+import { liveCuesOf, looseCuesOf, syncLineOf } from '@/lib/projectHome'
+import { heldByVenue } from '@/lib/venueHold'
+import { useProgrammerBlind } from '@/hooks/useProgrammerBlind'
+import { useCueHolds } from '@/store/cueHolds'
+import { useProjectCueStackListQuery } from '@/store/cueStacks'
+import { useProjectCueListQuery } from '@/store/cues'
+import { useVenueHold } from '@/store/venueHold'
 import { cn } from '@/lib/utils'
 import {
   OFF_RIG_LABEL,
@@ -44,6 +50,52 @@ export function StatusRow({
       <dd className="min-w-0 flex-[1_1_12rem]">{children}</dd>
       {actions && <dd className="flex max-w-full flex-wrap items-center gap-2">{actions}</dd>}
     </div>
+  )
+}
+
+/**
+ * The Live line, for the project on the rig: each stack's live cue, each cue a press holds loose,
+ * *Blind* and *Held by its venue*. A show's home and Phone home draw it.
+ */
+export function LiveRow({ projectId }: { projectId: number }) {
+  const { data: stacks } = useProjectCueStackListQuery(projectId)
+  const { data: cues } = useProjectCueListQuery(projectId)
+  const loose = looseCuesOf(useCueHolds(projectId), cues)
+  const blind = useProgrammerBlind()
+  const hold = useVenueHold()
+  const held = heldByVenue(hold, projectId)
+  const live = liveCuesOf(stacks)
+  return (
+    <StatusRow label="Live" fact="live">
+      <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        {live.length === 0 && loose.length === 0 ? (
+          <span className="text-muted-foreground">No cue live</span>
+        ) : (
+          <>
+            {live.map((cue) => (
+              <span key={cue.stackId} data-live-cue={cue.stackId}>
+                <span className="text-muted-foreground">{cue.stack}</span> {cue.cue}
+              </span>
+            ))}
+            {loose.map((name, i) => (
+              <span key={`loose-${i}`} data-loose-cue="">
+                <span className="text-muted-foreground">Loose</span> {name}
+              </span>
+            ))}
+          </>
+        )}
+        {blind && (
+          <span className="rounded border border-amber-500/60 bg-amber-500/15 px-1.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
+            Blind
+          </span>
+        )}
+        {held && (
+          <span className="rounded border border-red-600/40 bg-red-500/10 px-1.5 text-xs font-semibold text-red-700 dark:text-red-300">
+            Held by its venue
+          </span>
+        )}
+      </span>
+    </StatusRow>
   )
 }
 

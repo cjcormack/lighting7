@@ -195,6 +195,12 @@ keyed by its old id, `fx:<old id>`, whose `name:` is the new word.
 | A part of a multi-head fixture; *head* means a fixture and its head number (D7) | Element | element keys `.head-N`, `.pixel-N`, `.cell-N` unchanged (D29); the stored busk rig's `cellMode` and `cellSplit`, the Fan's `over: CELLS`, `list_fixture_types`' `cellAttributes` and `subselect`'s cell counting keep *cell*, since renaming them would move stored or wire names. A table's or the programmer grid's cell is a plain word | Cell, head; the *Cells* chip | Element | screen, docs | done | `src:components/busking/RigBand.tsx` |
 | lighting7's own identifiers in UK spelling (D20) | Centre | `CENTRE_*`, `panCentre`, `tiltCentre` | `CENTER_*`, `panCenter`, `tiltCenter` | | wire, code, storage, archive | done | `src:components/fx/FxFields.tsx` |
 
+## Phone views
+
+| Idea | Word | In code | Was | MagicQ | Shows | Status | Key |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Where a phone lands: the show on the rig, its status, and a tile per phone view (phone-views plan D1, D5) | Phone home | `PhoneHome` (`routes/PhoneHome.tsx`), route `projects/:id/phone`; a phone is `usePhone()` | | | screen, docs | done | `src:ProjectSwitcher.tsx` |
+
 ## Control surfaces
 
 | Idea | Word | In code | Was | MagicQ | Shows | Status | Key |
