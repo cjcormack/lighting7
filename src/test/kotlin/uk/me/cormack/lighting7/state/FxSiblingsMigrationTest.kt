@@ -93,14 +93,14 @@ class FxSiblingsMigrationTest {
 
         val (desk, logs) = captureLogs("FxSiblingsMigration") { startDesk() }
 
-        assertEquals(CARTRIDGES_USER_VERSION, userVersion())
+        assertEquals(LEGACY_COLOUR_USER_VERSION, userVersion())
         assertEquals(1, backups().size, "the database is backed up before anything moves")
         assertTrue(logs.any { "Look 'Moves' in 'Old movements': Circle — Circle is now Path, shape CIRCLE" in it }, logs.joinToString("\n"))
         assertTrue(logs.any { "Cue 'Q1' in 'Old movements': Flicker — 'min' is now 'low'; 'max' is now 'high'" in it }, logs.joinToString("\n"))
         assertTrue(logs.any { "Palette 'Warm to cool' in 'Old movements': ColourCycle — 'fadeRatio' is now 'FADE'" in it }, logs.joinToString("\n"))
         assertTrue(logs.any { "'stale' named nothing it read" in it }, logs.joinToString("\n"))
         assertTrue(logs.any { "FluorescentFlicker" in it && "'high' named nothing it read" in it }, logs.joinToString("\n"))
-        assertTrue(logs.none { "ColourWave" in it || "ColourFade" in it }, "Colour Wave and Colour Fade stay legacy")
+        assertTrue(logs.none { "ColourWave" in it || "ColourFade" in it }, "step 8 leaves Colour Wave and Colour Fade")
 
         transaction(desk.database) {
             val centre = mapOf("panCentre" to "128", "tiltCentre" to "128")
@@ -125,8 +125,9 @@ class FxSiblingsMigrationTest {
                         mapOf("shape" to "LINE", "startTilt" to "30", "endTilt" to "192", "startPan" to "128", "endPan" to "128", "curve" to "SINE_IN_OUT"),
                         cycle = 2.0, direction = "BOUNCE",
                     ),
-                    Row("ColourWave", "colour", mapOf("colourA" to "#ff0000")),
-                    Row("ColourFade", "colour", emptyMap(), cycle = 2.0, direction = "BOUNCE"),
+                    // Step 8 leaves Colour Wave and Colour Fade; step 20 then moves both onto Colour Cycle.
+                    Row("ColourCycle", "colour", mapOf("colours" to "#ff0000,#ffffff", "between" to "SMOOTH"), cycle = 2.0),
+                    Row("ColourCycle", "colour", mapOf("colours" to "#ff0000,#0000ff", "between" to "FADE", "fade" to "1"), cycle = 2.0),
                 ),
                 look,
             )
@@ -196,7 +197,7 @@ class FxSiblingsMigrationTest {
     @Test
     fun `a fresh database is born past step 8`() {
         startDesk()
-        assertEquals(CARTRIDGES_USER_VERSION, userVersion())
+        assertEquals(LEGACY_COLOUR_USER_VERSION, userVersion())
         assertEquals(emptyList(), backups())
     }
 }

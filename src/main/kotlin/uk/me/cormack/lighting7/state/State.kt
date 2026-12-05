@@ -1745,6 +1745,9 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
         // up first when it holds rows. After step 19. `CartridgesMigration.kt`.
         CartridgesMigration.runIfNeeded(ds, database, dbPath)
 
+        // beats-everywhere plan step 21: legacy colour FX moved onto Colour Cycle. After step 20.
+        LegacyColourMigration.runIfNeeded(ds, database, dbPath)
+
         databaseInitWindow = startedAt to java.time.Instant.now()
         return database
     }

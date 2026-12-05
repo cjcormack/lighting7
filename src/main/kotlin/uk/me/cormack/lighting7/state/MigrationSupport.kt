@@ -19,7 +19,7 @@ import javax.sql.DataSource
  * The `PRAGMA user_version` this build leaves a database at: the last one-shot step's. A new step moves
  * it. A restore refuses a backup whose database is past it (cloud-p3 plan D9).
  */
-const val SCHEMA_USER_VERSION: Int = CARTRIDGES_USER_VERSION
+const val SCHEMA_USER_VERSION: Int = LEGACY_COLOUR_USER_VERSION
 
 /** The UTC stamp a kept copy's name carries, the migrations' backups and a restore's alike. */
 internal val BACKUP_STAMP: DateTimeFormatter =

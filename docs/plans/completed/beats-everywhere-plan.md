@@ -1,7 +1,7 @@
 # Beats everywhere: every FX's speed counts in beats, and the last bar-shaped corners go
 
-> **Document status: PLANNED, 2026-12-05.** Written from a survey of what the
-> [beat-timing plan](completed/beat-timing-plan.md) left counting in bars, with Chris's answers to ten
+> **Document status: DONE, 2026-12-05 — sessions 1–4 merged.** Planned 2026-12-05. Written from a survey of what the
+> [beat-timing plan](beat-timing-plan.md) left counting in bars, with Chris's answers to ten
 > questions put to him that day (§2, "Questions asked"). Four sessions, each one PR, each stacked on the
 > one before while that one is unmerged, each run by `/next-session` (§5). There is no design page: the
 > questions and answers below are the record.
@@ -129,17 +129,31 @@ count, as it reads its Speed today.
 
 ### Legacy rows (D11, D12)
 
-Read in the scripts, not yet proven; session 4's test decides. `C` is the stored cycle (beats), `f` the
-stored phase offset and spread as a share of the cycle.
+Proven by session 4's `LegacyEquivalenceTest` on 1, 3 and 8 heads, every Order, Direction and timing, six
+spread, offset and run settings, and Segments, Wings and Parts. `C` is the stored cycle (beats), `f` the stored
+phase offset. The rule is `LegacyNames.legacyColourMove`.
 
 | Stored | Becomes |
 |---|---|
-| Colour Fade, `BOUNCE`, even or no runs | Colour Cycle, `colours: from,to`, `between: FADE`, `fade: 1`, `STEP` at `C`, `FORWARD`; offset and spread `f ÷ 2`; runs ÷ 2 |
+| Colour Fade, `BOUNCE`, even or no runs | Colour Cycle, `colours: from,to`, `between: FADE`, `fade: 1`, `STEP` at `C`, `FORWARD`; offset `(f mod 2) ÷ 2`; spread and runs ÷ 2 |
 | Colour Fade, `BOUNCE`, `timing: HEAD` | as above but `CYCLE` at `2C` (STEP refuses HEAD) |
+| Colour Wave, `FORWARD` | Colour Cycle, `colours: A,B`, `between: SMOOTH`, `STEP` at `C ÷ 2` (`CYCLE` at `C` on `HEAD`); offset `f + ¼` mod 1 |
+| Colour Wave, `BACKWARD` | as above, offset `f − ¼` mod 1 |
 | Colour Fade, `FORWARD` or `BACKWARD`, or odd runs | stays Colour Fade |
-| Colour Wave, any direction | Colour Cycle, `colours: A,B`, `between: SMOOTH`, `STEP` at `C ÷ 2`; the sine's quarter-cycle lead as a phase offset of ¼, worked out per direction; a direction no offset matches stays Colour Wave |
+| Colour Fade under the Ping-pong Order | stays: the Order's triangle sweeps each cycle, not the doubled one (the test refused it) |
+| Colour Fade whose cycle's ticks do not double (`beatCycleTicks(2C) ≠ 2 × beatCycleTicks(C)`, e.g. 1.03) | stays: the doubled cycle runs a tick off |
+| Colour Fade, `timing: HEAD`, whose cycle is not whole ticks (`24C` not whole, e.g. 1.01) | stays: Head multiplies the cycle by its heads before the floor, so on three heads the old bounce runs 2 × 72 ticks and `2C` runs 145 |
+| Colour Wave, `BOUNCE` | stays: it mirrors the sine every other cycle, which Smooth, symmetric, cannot (the test refused it) |
+| Either, a spread counted in steps, or a colour naming a palette (`pal:`), or an unknown Direction or Order | stays: Colour Cycle's list holds literal colours only, and the FX has no steps to count |
 
-A project FX definition that takes the id keeps its rows, as every `LegacyNames` rewrite does.
+Each colour moves as the old FX read it (a blank one at its old default, a name or a malformed hex as the colour it
+landed); every other parameter goes. At a tick exactly on a cycle's turn or a run's end the old Bounce reads its phase
+and its cycle count either side of the turn and lands the far end for one tick, so the test accepts either FX matching
+the other read 1e-9 of a cycle either side there.
+
+A project FX definition that takes the id keeps its rows, as every `LegacyNames` rewrite does. *As built:* a
+row also stays where its project's definition takes the `ColourCycle` id, which `registerUserFx` registers over
+the built-in, so the moved row would run the show's script.
 
 ## 4. UX
 
@@ -167,8 +181,8 @@ title*. Never merge a later session's PR before an earlier one.
 |---|---|---|---|---|---|
 | 1 | Beats on the slider | merged | `claude/exciting-heisenberg-lb0mfy` | [#528](https://github.com/cjcormack/lighting7/pull/528) | `1256ffb9` |
 | 2 | Count by head | merged | `claude/vigilant-johnson-gx6arw` | [#530](https://github.com/cjcormack/lighting7/pull/530) | `49e815f3` |
-| 3 | Surfaces and scripts | in review | `claude/brave-davinci-jsgcle` | | |
-| 4 | Legacy colour FX move | planned | | | |
+| 3 | Surfaces and scripts | merged | `claude/brave-davinci-jsgcle` | [#533](https://github.com/cjcormack/lighting7/pull/533) | `f1eb7a3c` |
+| 4 | Legacy colour FX move | merged | `claude/focused-turing-p65hgz` | [#535](https://github.com/cjcormack/lighting7/pull/535) | `4bfa6fd6` |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
@@ -303,7 +317,9 @@ Read `docs/database-engineering.md` before anything else: this is a numbered one
 - **The rule (D11, D12, §3):** one rewrite in `K/sync/LegacyNames.kt`, applied by a `K/state/`
   conversion that the step and the importer share, as `CycleUnitConversion.kt` is. It answers the
   Colour Cycle row or "stays legacy". Fix §3's table where the test proves it wrong, and record the
-  final table in the plan.
+  final table in the plan. *As built:* `LegacyNames.legacyColourMove`, applied by `K/state/LegacyColourConversion.kt`
+  for step 21 (`LegacyColourMigration.kt`) and for the importer, which runs it after `convertCycleUnits` in
+  `populateProject`, so a restore and its review take it too.
 - **Equivalence first (P2):** extend `LegacyEquivalenceTest` before writing the step. For each shape in
   §3, run the legacy script and its rewrite over two of the old cycles at every tick, on 1, 3 and 8
   heads, with spreads, Orders, phase offsets, every direction and run counts; every channel the old FX
@@ -323,6 +339,8 @@ Read `docs/database-engineering.md` before anything else: this is a numbered one
 - **The fixture:** `RichProjectFixture`'s Colour Wave would convert on import and break the round trip.
   Make its legacy row one that stays legacy (a Colour Fade on Forward) and update
   `ProjectRoundTripTest`; a convertible legacy row belongs in an archive-import test.
+  *As built:* its Colour Wave is on Bounce, which stays (§3), so it is unchanged; the convertible row is
+  `LegacyFxArchiveImportTest`'s Colour Pulse cue FX and `SnapshotRestoreTest`'s v54 Colour Wave turned Forward.
 - **What stays:** both FX stay registered, `legacy: true`; a script's `effect("ColourFade")` still runs.
   Record what a legacy FX on a colour-wheel head did and what Colour Cycle does there (it lands the
   nearest slot), and say it in the PR.

@@ -74,7 +74,6 @@ class CartridgesMigrationTest {
 
         val (_, logs) = captureLogs("CartridgesMigration") { startDesk() }
 
-        assertEquals(CARTRIDGES_USER_VERSION, userVersion())
         assertEquals(SCHEMA_USER_VERSION, userVersion())
         assertFalse("effect_tube_state" in tables())
         assertEquals(0, cartridgeRows(), "no spent row becomes a cartridge")
@@ -93,7 +92,7 @@ class CartridgesMigrationTest {
 
         startDesk()
 
-        assertEquals(CARTRIDGES_USER_VERSION, userVersion())
+        assertEquals(SCHEMA_USER_VERSION, userVersion())
         assertFalse("effect_tube_state" in tables())
         assertTrue(backups().isEmpty())
     }
@@ -102,7 +101,7 @@ class CartridgesMigrationTest {
     fun `a fresh database is only marked, and the step never runs twice`() {
         startDesk().shutdown()
         state = null
-        assertEquals(CARTRIDGES_USER_VERSION, userVersion())
+        assertEquals(SCHEMA_USER_VERSION, userVersion())
         assertFalse("effect_tube_state" in tables())
         assertTrue("effect_cartridges" in tables())
 

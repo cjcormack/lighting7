@@ -448,7 +448,7 @@ FX that produce RGB colour values.
 | `ColourCycle` | Step through a list of literal colours, each giving way to the next by `between`: Cut, Fade (over `fade` of its step), Smooth (a cosine across it) or Split (their split held for `fade` of its step) | `colours`, `between`, `fade` |
 | `RainbowCycle` | Hue rotation | `saturation`, `brightness` |
 | `ColourStrobe` | Flash colour | `onColour`, `offColour`, `width` |
-| `ColourWave` | Sine between two — **legacy**: runs and edits stored ones, offered nowhere | `colourA`, `colourB` |
+| `ColourWave` | Sine between two — **legacy**: runs and edits stored ones Colour Cycle cannot play, offered nowhere | `colourA`, `colourB` |
 | `ColourFade` | Linear fade, bouncing by default — **legacy**, likewise | `fromColour`, `toColour` |
 | `ColourFlicker` | Random variation | `baseColour`, `variation` |
 
@@ -681,13 +681,34 @@ two-beat bounce one way in four) and *Colour Wave* (black to white, Smooth). The
 plan added `SPLIT` to `between` and the preset *Split Chase* (§"Step FX (`FxOutput.Steps`)" below).
 
 **Legacy.** P3 refused two mappings, so **Colour Wave** and **Colour Fade** stay registered with
-`legacy: true` in their frontmatter (`FxRegistration.legacy`, the library's `legacy`): a stored one
-runs and edits as before and is still written back under its own id, but the picker, the palette
-editor's FX list, the FX Library page and `describe_rig` leave a legacy FX out, so nothing new is made
-of one. Colour Cycle draws each a DMX step apart: Smooth a quarter-cycle on is Colour Wave's sine, but
-the cosine and the sine floor either side of a byte at some phases (4 of 97 on a mixed pair), and
-Fade at twice the cycle is Colour Fade's bounce but for the turn, where the bounce's reversed phase
-reads 2ε short of the end and floors a step below Colour Cycle's own fall.
+`legacy: true` in their frontmatter (`FxRegistration.legacy`, the library's `legacy`). Most stored ones
+move onto Colour Cycle (below); one that stays runs and edits as before and is still written back under its
+own id, but the picker, the palette editor's FX list, the FX Library page and `describe_rig` leave a legacy
+FX out, so nothing new is made of one.
+
+**Moving legacy colour FX** (beats-everywhere plan D11, D12). Within one DMX step, Colour Cycle plays most
+stored ones, so database step 21 and the importer move those onto it (`LegacyNames.legacyColourMove`, through
+`state/LegacyColourConversion.kt`), counting per step:
+
+| Legacy FX | Colour Cycle | Phase offset | Spread, runs |
+|---|---|---|---|
+| Colour Fade, Bounce | `between: FADE`, `fade: 1`, Forward, `STEP` at the old cycle (Head: `CYCLE` at twice it) | `(f mod 2) ÷ 2` | halved |
+| Colour Wave, Forward | `between: SMOOTH`, `STEP` at half the old cycle (Head: `CYCLE` at it) | `f + ¼` | as they were |
+| Colour Wave, Backward | likewise | `f − ¼` | as they were |
+
+Smooth over two colours is `(1 − cos 2πq) ÷ 2` and Colour Wave `(1 + sin 2πφ) ÷ 2`, the same curve a quarter-cycle
+apart; Colour Fade's bounce is one Fade across two colours at twice the cycle. Each colour moves as the old FX read
+it, a default for a blank one. The rest stay on their legacy FX, logged with why: a Colour Fade on Forward or
+Backward (a ramp that snaps back), with odd runs (ending halfway through a Colour Cycle), under the Ping-pong Order
+(whose triangle sweeps each cycle, not the doubled one), whose cycle's ticks do not double, or on *Count by: Head*
+whose cycle is not whole ticks (each head's share is floored to ticks before the doubling); a Colour Wave on Bounce
+(it mirrors the sine every other cycle, which no phase of Smooth matches); and either with a spread counted in steps
+or a colour naming a palette, which Colour Cycle's list cannot hold, or in a project whose own FX definition takes
+the Colour Cycle id, which would run that script in its place. `LegacyEquivalenceTest` plays every moved shape
+beside the old on every Order, Direction and timing; at a tick exactly on a turn it accepts either FX read 1e-9 of a
+cycle either side, where the old Bounce reads its phase and its cycle count on opposite sides of the turn. A legacy
+colour FX has no steps, so a colour-wheel-only head was never its member; as Colour Cycle it joins and lands each
+colour on its nearest slot.
 
 **Renamed parameters** (§3 of the plan): Flicker's `min` / `max` are `low` / `high`; Candle Flicker's
 `baseLevel`, `min`, `max`, `smoothing` are `base`, `low`, `high`, `settle`; Fluorescent Flicker's

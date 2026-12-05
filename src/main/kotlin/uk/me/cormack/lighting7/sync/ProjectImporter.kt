@@ -130,6 +130,7 @@ import uk.me.cormack.lighting7.routes.deleteBuskRig
 import uk.me.cormack.lighting7.routes.deleteCueChildren
 import org.jetbrains.exposed.v1.dao.entityCache
 import uk.me.cormack.lighting7.state.CycleUnitConversion
+import uk.me.cormack.lighting7.state.LegacyColourConversion
 import uk.me.cormack.lighting7.state.PaletteLayerConversion
 import uk.me.cormack.lighting7.state.State
 import uk.me.cormack.lighting7.state.logConverted
@@ -1217,7 +1218,29 @@ class ProjectImporter(private val state: State) {
         checkPaletteReferenceRows(project)
         // After the palettes, which a Palette Steps FX's step count reads.
         convertCycleUnits(project)
+        convertLegacyColours(project)
         return numberClashes
+    }
+
+    /**
+     * Every Colour Fade and Colour Wave of [project] that Colour Cycle plays within a DMX step moved onto it,
+     * by the decision database step 21 makes ([LegacyColourConversion]), whatever the archive's format; each
+     * logged, a row that stays with why (beats-everywhere plan D11, D12).
+     */
+    private fun convertLegacyColours(project: DaoProject) {
+        val transaction = TransactionManager.current()
+        transaction.flushCache()
+        val decisions = with(LegacyColourConversion) { transaction.plan(setOf(project.id.value)) }
+        if (decisions.none { it.moves }) {
+            LegacyColourConversion.log(decisions, logger, "Import", staysAtDebug = true)
+            return
+        }
+        with(LegacyColourConversion) { transaction.apply(decisions) }
+        transaction.entityCache.data.remove(DaoLookFx)
+        transaction.entityCache.data.remove(DaoCueAdHocFx)
+        transaction.entityCache.data.remove(DaoPaletteFx)
+        transaction.entityCache.clearReferrersCache()
+        LegacyColourConversion.log(decisions, logger, "Import", staysAtDebug = true)
     }
 
     /**
