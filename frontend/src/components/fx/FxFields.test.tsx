@@ -189,17 +189,18 @@ describe('FxFields', () => {
     expect(screen.getByRole('button', { name: 'Tempo: Natural' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: /^Tap / })).toBeNull()
     expect(screen.getByText('120 BPM · Natural')).toBeTruthy()
-    // Two seconds a cycle is ×1 on the wall clock.
-    expect((screen.getByRole('textbox', { name: 'Speed value' }) as HTMLInputElement).value).toBe('×1')
+    // A wall-clock FX's cycle is seconds (beats-everywhere plan D2).
+    expect((screen.getByRole('textbox', { name: 'One cycle value' }) as HTMLInputElement).value).toBe('2')
+    expect(screen.getByRole('radio', { name: '1 s' })).toBeTruthy()
     cleanup()
     fields(PULSE, draft({ cycle: 4 }))
     expect(screen.getByRole('button', { name: 'Tempo: M1 · Main' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Tap the master’s tempo' })).toBeTruthy()
     expect((screen.getByRole('spinbutton', { name: /^Tempo/ }) as HTMLInputElement).value).toBe('120')
     expect(screen.getByText('4 beats a cycle · 2 s at 120 BPM')).toBeTruthy()
-    // Beats, never bars (beat-timing plan D14): × is the slider's scale alone.
+    // Beats, never bars or × (beats-everywhere plan D1).
     expect(screen.getByText('One cycle')).toBeTruthy()
-    expect((screen.getByRole('textbox', { name: 'Speed value' }) as HTMLInputElement).value).toBe('×1')
+    expect((screen.getByRole('textbox', { name: 'One cycle value' }) as HTMLInputElement).value).toBe('4')
   })
 
   it('reads a beat effect on its own tempo in beats against that tempo, its chip saying Own', () => {
@@ -252,16 +253,16 @@ describe('FxFields', () => {
     expect(screen.getByRole('button', { name: 'Tempo: rate M1 · Main' })).toBeTruthy()
   })
 
-  it('labels the slider’s snaps ×¼ to ×4, and sticks a drag to a power of two', () => {
+  it('labels the slider’s snaps in beats, 16 to 1, and sticks a drag to a power of two', () => {
     const { set } = fields(PULSE, draft({ cycle: 4 }))
-    const labels = Array.from(document.querySelectorAll('[aria-hidden] > span')).map((s) => s.textContent).filter(Boolean)
-    expect(labels).toEqual(['×¼', '×½', '×1', '×2', '×4'])
+    const labels = Array.from(document.querySelectorAll('[data-slider-label]')).map((s) => s.textContent)
+    expect(labels).toEqual(['16', '8', '4', '2', '1'])
     const slider = screen.getByRole('slider', { name: 'Speed' }) as HTMLInputElement
     expect(slider.value).toBe('500')
-    // 0.5 + 1/8 of an octave's share above ×2 (an octave is 125 of 1000) — near enough to stick.
+    // An eighth of an octave short of 2 beats (an octave is 125 of 1000) — near enough to stick.
     fireEvent.change(slider, { target: { value: '630' } })
     expect(set).toHaveBeenLastCalledWith({ cycle: 2 }, false)
-    // Between ×2 and ×4 it slides, in whole ticks: ×2.83 is 34 ticks.
+    // Between 2 beats and 1 it slides, in whole ticks: 1.41 beats is 34 ticks.
     fireEvent.change(slider, { target: { value: '687' } })
     expect(set).toHaveBeenLastCalledWith({ cycle: 34 / 24 }, false)
     fireEvent.pointerUp(slider)
@@ -274,31 +275,64 @@ describe('FxFields', () => {
     fireEvent.keyDown(slider, { key: 'ArrowRight', shiftKey: true })
     expect(set).toHaveBeenLastCalledWith({ cycle: 2 }, true)
     fireEvent.keyDown(slider, { key: 'ArrowLeft' })
-    // ×2^-¼ is 4 ÷ 0.84 beats, 114 ticks.
+    // A quarter of an octave slower than 2 beats is 2.38 beats, 114 ticks.
     expect(set).toHaveBeenLastCalledWith({ cycle: 114 / 24 }, true)
   })
 
-  it('types a fraction or a decimal, says the Speed that runs, and lights the typed value off a snap', () => {
+  it('picks a chip or types beats, says the beats that run, and lights the typed value off a chip (beats-everywhere plan D1)', () => {
     const { set } = fields(PULSE, draft({ cycle: 4 }))
-    const typed = screen.getByRole('textbox', { name: 'Speed value' }) as HTMLInputElement
+    expect(Array.from(screen.getByRole('radiogroup', { name: 'One cycle' }).querySelectorAll('button')).map((b) => b.textContent)).toEqual([
+      '¼',
+      '½',
+      '1 beat',
+      '2',
+      '4',
+      '8',
+      '16',
+    ])
+    fireEvent.click(screen.getByRole('radio', { name: '16' }))
+    expect(set).toHaveBeenLastCalledWith({ cycle: 16 }, true)
+    const typed = screen.getByRole('textbox', { name: 'One cycle value' }) as HTMLInputElement
     expect(typed.closest('[data-typed-cell]')?.hasAttribute('data-lit')).toBe(false)
-    fireEvent.change(typed, { target: { value: '⅔' } })
+    fireEvent.change(typed, { target: { value: '2' } })
+    fireEvent.keyDown(typed, { key: 'Enter' })
+    expect(set).toHaveBeenLastCalledWith({ cycle: 2 }, true)
+    // A triplet: a third of a beat is 8 ticks.
+    fireEvent.change(typed, { target: { value: '1/3' } })
+    fireEvent.keyDown(typed, { key: 'Enter' })
+    expect(set).toHaveBeenLastCalledWith({ cycle: 8 / 24 }, true)
+    fireEvent.change(typed, { target: { value: '6 beats' } })
     fireEvent.keyDown(typed, { key: 'Enter' })
     expect(set).toHaveBeenLastCalledWith({ cycle: 6 }, true)
-    fireEvent.change(typed, { target: { value: '5' } })
+    fireEvent.change(typed, { target: { value: '0.79' } })
     fireEvent.keyDown(typed, { key: 'Enter' })
     expect(set).toHaveBeenLastCalledWith({ cycle: 19 / 24 }, true)
     cleanup()
     fields(PULSE, draft({ cycle: 19 / 24 }))
-    const five = screen.getByRole('textbox', { name: 'Speed value' }) as HTMLInputElement
-    expect(five.value).toBe('×5.05')
-    expect(five.closest('[data-typed-cell]')?.hasAttribute('data-lit')).toBe(true)
+    const odd = screen.getByRole('textbox', { name: 'One cycle value' }) as HTMLInputElement
+    expect(odd.value).toBe('0.79')
+    expect(odd.closest('[data-typed-cell]')?.hasAttribute('data-lit')).toBe(true)
+  })
+
+  it('types seconds on a wall-clock effect (beats-everywhere plan D2)', () => {
+    const { set } = fields(FLICKER, draft())
+    const typed = screen.getByRole('textbox', { name: 'One cycle value' }) as HTMLInputElement
+    fireEvent.change(typed, { target: { value: '1/3 s' } })
+    fireEvent.keyDown(typed, { key: 'Enter' })
+    expect(set).toHaveBeenLastCalledWith({ cycle: 0.333 }, true)
+    fireEvent.click(screen.getByRole('radio', { name: '8' }))
+    expect(set).toHaveBeenLastCalledWith({ cycle: 8 }, true)
+  })
+
+  it('says its seconds are at 120 BPM on a wall-clock effect tied to a rate master of another tempo', () => {
+    fields(FLICKER, draft({ rateSpeedMasterUuid: 'm2', natural: false }))
+    expect(screen.queryByText('at 120 BPM')).not.toBeNull()
   })
 
   it('draws a Speed off the track at its end, writing nothing until the thumb is dragged', () => {
     const { set } = fields(PULSE, draft({ cycle: 128 }))
     expect((screen.getByRole('slider', { name: 'Speed' }) as HTMLInputElement).value).toBe('0')
-    expect((screen.getByRole('textbox', { name: 'Speed value' }) as HTMLInputElement).value).toBe('×1/32')
+    expect((screen.getByRole('textbox', { name: 'One cycle value' }) as HTMLInputElement).value).toBe('128')
     expect(set).not.toHaveBeenCalled()
   })
 

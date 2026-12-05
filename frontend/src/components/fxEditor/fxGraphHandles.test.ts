@@ -3,16 +3,20 @@ import { previewFx } from '@/test/fxPreviewAnswers'
 import { cycleFromDrag, phaseFromDrag, snapCycle, spreadFromDrag, spreadShareOf } from './fxGraphHandles'
 
 /**
- * What each of the graph's handles writes (FX editor plan D12): the Speed snapped to a power of two, Spread
+ * What each of the graph's handles writes (FX editor plan D12): the cycle snapped to a power of two of beats, Spread
  * moved so the grabbed row's start follows the finger, Phase wrapped within its cycle.
  */
 describe('the graph’s handles', () => {
-  it('snaps the Speed to the nearest power of two, by ratio', () => {
+  it('snaps the cycle to the nearest power of two of beats, by ratio (beats-everywhere plan D1)', () => {
     expect(snapCycle(3.1)).toBe(4)
     expect(snapCycle(2.7)).toBe(2)
     expect(snapCycle(0.01)).toBe(0.125)
     expect(snapCycle(100)).toBe(128)
     for (const cycle of [0.125, 0.5, 1, 2, 4, 8, 16, 64]) expect(snapCycle(cycle)).toBe(cycle)
+    // Seconds on the wall clock, from ⅛ s to the millisecond.
+    expect(snapCycle(3.1, true)).toBe(4)
+    expect(snapCycle(0.2, true)).toBe(0.25)
+    expect(snapCycle(0.001, true)).toBe(0.125)
   })
 
   it('scales the cycle by how far the first cycle’s edge moved from the plot’s left, onto a snap', () => {

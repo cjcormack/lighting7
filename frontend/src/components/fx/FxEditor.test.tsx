@@ -215,9 +215,9 @@ afterEach(() => {
 })
 
 
-/** A Speed typed into the slider's value, as the operator types it. */
+/** A whole cycle typed into the Speed's value, in beats, as the operator types it. */
 function typeSpeed(text: string) {
-  const field = screen.getByRole('textbox', { name: 'Speed value' })
+  const field = screen.getByRole('textbox', { name: 'One cycle value' })
   fireEvent.change(field, { target: { value: text } })
   fireEvent.keyDown(field, { key: 'Enter' })
 }
@@ -269,7 +269,7 @@ describe('FxEditor', () => {
     const size = screen.getByRole('slider', { name: 'Pan size' })
     fireEvent.change(size, { target: { value: '200' } })
     fireEvent.pointerUp(size)
-    typeSpeed('1')
+    typeSpeed('4')
     updateFx.mockClear()
 
     fireEvent.click(screen.getByRole('button', { name: 'Revert' }))
@@ -422,10 +422,10 @@ describe('FxEditor', () => {
     expect(pauseFx).toHaveBeenCalledWith({ id: 21, fixtureKey: 'spot-3' })
   })
 
-  it('types a Speed no snap names — a triplet’s, in whole ticks', () => {
+  it('types a cycle no chip names — a triplet’s, in whole ticks', () => {
     render(<FxEditor effect={aroundCircle()} onDone={() => {}} onStop={() => {}} />)
-    typeSpeed('⅔')
-    expect(lastFrame()).toMatchObject({ cycle: 6 })
+    typeSpeed('1/3')
+    expect(lastFrame()).toMatchObject({ cycle: 8 / 24 })
   })
 
   it('taps a master into the programmer from the live editor (fx-speed plan D8)', () => {

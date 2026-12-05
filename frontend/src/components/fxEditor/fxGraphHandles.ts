@@ -1,4 +1,4 @@
-import { clampSpeed, cycleOf, speedOf } from '@/lib/fxSpeed'
+import { wholeCycleOf } from '@/lib/fxSpeed'
 import { MAX_SPREAD, MAX_STEP_SPREAD } from '@/lib/spreadShape'
 import type { FxPreviewFx } from '@/store/fxPreview'
 import { SAMPLES_PER_CYCLE } from './fxGraphModel'
@@ -15,21 +15,20 @@ import { SAMPLES_PER_CYCLE } from './fxGraphModel'
  */
 
 /**
- * The Speed handle's cycle for [cycle] (fx-speed plan §4): the nearest power of two on the log
- * scale, as the slider's snaps, written in whole ticks (seconds to the millisecond on the wall
- * clock). [also] joins them — the cycle the drag began on, so a Speed off the snaps (a triplet's ×⅔)
- * is kept until the drag leaves it for one.
+ * The Speed handle's cycle for [cycle] (beats-everywhere plan D1): the nearest power of two of beats
+ * (seconds on the wall clock, no shorter than ⅛ s), in whole ticks. [also] joins the snaps, so a
+ * cycle off them (a triplet's 6 beats) is kept until the drag leaves it for one.
  */
 export function snapCycle(cycle: number, wallClock = false, also?: number): number {
-  const speed = clampSpeed(speedOf(cycle, wallClock))
-  const snapped = cycleOf(2 ** Math.round(Math.log2(speed)), wallClock)
+  const power = 2 ** Math.round(Math.log2(cycle))
+  const snapped = wholeCycleOf(wallClock ? Math.max(power, 1 / 8) : power, wallClock)
   if (also == null) return snapped
   return Math.abs(Math.log(also / cycle)) < Math.abs(Math.log(snapped / cycle)) ? also : snapped
 }
 
 /**
  * The cycle from the first cycle's right edge, dragged from [edgeX] to [x]: the cycle scaled by how
- * far the edge moved from the plot's left, snapped to a power of two's Speed or kept where it began.
+ * far the edge moved from the plot's left, snapped to a power of two of beats or kept where it began.
  * [seconds] is a wall-clock FX's cycle; an Own tempo's is beats.
  */
 export function cycleFromDrag(startCycle: number, plotLeft: number, edgeX: number, x: number, seconds = false): number {

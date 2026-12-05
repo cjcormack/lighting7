@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import vector from '../../../src/test/resources/fx/fxSpeed.fixture.json'
 import {
+  CYCLE_CHIPS,
   beatsLabel,
   cycleChip,
   cycleInUnit,
@@ -10,7 +11,8 @@ import {
   faderSpeed,
   fxSpeedLabel,
   isPowerOfTwo,
-  parseSpeed,
+  lengthNumber,
+  parseLength,
   perStepChip,
   perStepReadout,
   perStepWords,
@@ -27,7 +29,9 @@ import {
   stickSpeed,
   surfacePosition,
   surfaceSpeedWords,
+  sliderTicks,
   trackPosition,
+  wholeCycleOf,
 } from './fxSpeed'
 import { createTapCounter } from './tapTempo'
 
@@ -177,23 +181,59 @@ describe('the slider', () => {
     expect(trackPosition(32)).toEqual({ position: 1, off: 'high' })
     expect(trackPosition(1 / 64)).toEqual({ position: 0, off: 'low' })
   })
+
+  it('ticks the powers of two its labels leave, 64 beats to ¼ beat, or 32 s to ⅛ s', () => {
+    expect(sliderTicks(false)).toEqual([0.25, 0.5, 32, 64])
+    expect(sliderTicks(true)).toEqual([0.125, 0.25, 0.5, 32])
+  })
+})
+
+describe('the whole cycle in beats (beats-everywhere plan D1, D2)', () => {
+  it('offers ¼ to 16 beats', () => {
+    expect(CYCLE_CHIPS).toEqual([0.25, 0.5, 1, 2, 4, 8, 16])
+  })
+
+  it('writes a typed length as whole ticks, within ⅛ to 2048 beats', () => {
+    expect(wholeCycleOf(2, false)).toBe(2)
+    expect(wholeCycleOf(16, false)).toBe(16)
+    expect(wholeCycleOf(1 / 3, false)).toBe(8 / 24)
+    expect(wholeCycleOf(0.79, false)).toBe(19 / 24)
+    expect(wholeCycleOf(0.01, false)).toBe(0.125)
+    expect(wholeCycleOf(5000, false)).toBe(2048)
+  })
+
+  it('writes seconds to the millisecond on the wall clock', () => {
+    expect(wholeCycleOf(2, true)).toBe(2)
+    expect(wholeCycleOf(1 / 3, true)).toBe(0.333)
+  })
 })
 
 describe('the words', () => {
-  it('says a Speed as ×, with the fractions an operator types', () => {
+  it('says the surface’s Speed as ×, with the fractions an operator types', () => {
     expect([1, 2, 0.5, 0.25, 0.125, 1 / 16, 2 / 3, 1.5].map(speedLabel)).toEqual(['×1', '×2', '×½', '×¼', '×⅛', '×1/16', '×⅔', '×1.5'])
-    expect(speedLabel(runningSpeed(cycleOf(5, false), false))).toBe('×5.05')
   })
 
-  it('reads a typed fraction or decimal', () => {
-    expect(parseSpeed('⅔')).toBeCloseTo(2 / 3, 12)
-    expect(parseSpeed('2/3')).toBeCloseTo(2 / 3, 12)
-    expect(parseSpeed('×2')).toBe(2)
-    expect(parseSpeed('x0.5')).toBe(0.5)
-    expect(parseSpeed('1 ½')).toBe(1.5)
-    expect(parseSpeed('1000')).toBe(32)
-    expect(parseSpeed('fast')).toBeNull()
-    expect(parseSpeed('0')).toBeNull()
+  it('writes a length’s number as the chips and the typed value do', () => {
+    expect([0.25, 0.5, 1, 2, 16, 1 / 16, 2 / 3, 4 / 3, 0.8].map(lengthNumber)).toEqual(['¼', '½', '1', '2', '16', '1/16', '⅔', '1.33', '0.8'])
+    expect([0.063, 0.0006, 0.8].map(lengthNumber)).toEqual(['0.063', '0.001', '0.8'])
+  })
+
+  it('reads a typed length in beats, or seconds on a wall-clock FX (beats-everywhere plan D1, D2)', () => {
+    expect(parseLength('2', false)).toBe(2)
+    expect(parseLength('½', false)).toBe(0.5)
+    expect(parseLength('1 ½', false)).toBe(1.5)
+    expect(parseLength('1/3', false)).toBeCloseTo(1 / 3, 12)
+    expect(parseLength('0,5', false)).toBe(0.5)
+    expect(parseLength('2 beats', false)).toBe(2)
+    expect(parseLength('1 beat', false)).toBe(1)
+    expect(parseLength('2 s', true)).toBe(2)
+    expect(parseLength('2 seconds', true)).toBe(2)
+    expect(parseLength('2 s', false)).toBeNull()
+    expect(parseLength('2 beats', true)).toBeNull()
+    expect(parseLength('×2', false)).toBeNull()
+    expect(parseLength('fast', false)).toBeNull()
+    expect(parseLength('0', false)).toBeNull()
+    expect(parseLength('5000', false)).toBe(5000)
   })
 
   it('reads out the beats a cycle and its seconds at the tempo, never bars (beat-timing plan D14)', () => {

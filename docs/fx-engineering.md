@@ -309,23 +309,28 @@ FX reference timing via `CycleLength` constants:
 What a person reads is the FX's **Speed** (fx-speed plan D1, D2), a view of the stored `cycle` that
 says **beats, never bars** (beat-timing plan D14): a master has no time signature. An FX with no
 steps reads *One cycle: 4 beats*; a step FX counted per step reads *Each colour: 1 beat*
-(§"Speed per step"). The slider's scale is ×: `4 ÷ cycle` on a beat FX, on a master or its Own
-tempo; `2 ÷ cycle` on a wall-clock FX, whose cycle is seconds, on a rate master or Natural; ×1 is
-four beats a cycle, and each snap doubles or halves it. A beat FX runs its cycle as whole ticks, 24
-a beat (`FxPhase.beatCycleTicks` truncates the rest), so the editor writes a cycle rounded to whole
-ticks and every label says the beats that run: ×5 is 19 ticks, `0.79 beat/cycle`. The editor's
-slider, labelled *One cycle*, runs ×1/16 to ×16 on a log scale, its snaps labelled ×¼ ×½ ×1 ×2 ×4 and
-ticked at ×1/16 ×⅛ ×8 ×16, sticks at every power of two unless ⌥ is held, and ends in a typed value
-(`⅔`, `2/3`, `0.5`) from ×1/512 to ×32; the graph's Speed handle drags on the same scale, snapping to
-powers of two. The readout beneath it says the beats a cycle and the cycle's seconds at the tempo the
-FX runs at, live: *4 beats a cycle · 1.82 s at 132 BPM*. A wall-clock FX has no beat, and says its
-seconds alone: *2 s a cycle at 120 BPM*. Chips read `4 beats/cycle · M1`, `8 beats/cycle · Own 96`,
-and `4 s/cycle at 120 BPM` on a wall-clock FX: a chip does not know a rate master's tempo, and the
-stored cycle is seconds only at Natural's 120, so it names that tempo and the readout gives the
-seconds that run. Only the slider, its typed value and a surface's *FX speed* (§"Control-surface
-bindings") say ×. The arithmetic, the snaps and the words are `frontend/src/lib/fxSpeed.ts`,
-pinned to the desk's snap and whole ticks, and to `TapTempo`, by
-`src/test/resources/fx/fxSpeed.fixture.json` (`FxSpeedPhaseTest`, `fxSpeed.test.ts`).
+(§"Speed per step"). Every word in the editor says beats, seconds on a wall-clock FX (beats-everywhere
+plan D1, D2). Underneath, the slider and a step move on a scale of ×: `4 ÷ cycle` on a beat FX, on a
+master or its Own tempo; `2 ÷ cycle` on a wall-clock FX, whose cycle is seconds, on a rate master or
+Natural; ×1 is four beats a cycle (two seconds), and each snap doubles or halves it. Nothing on the
+screen shows ×: it is the step an arrow key moves, a quarter of an octave (D3). A beat FX runs its
+cycle as whole ticks, 24 a beat (`FxPhase.beatCycleTicks` truncates the rest), so the editor writes a
+cycle rounded to whole ticks and every label says the beats that run: a typed `0.8` is 19 ticks,
+`0.79 beat/cycle`. The editor's *One cycle* row has chips ¼, ½, 1, 2, 4, 8 and 16 beats (seconds on a
+wall-clock FX) and a typed value in beats (`2`, `½`, `1/3`, `2 beats`; `2 s` on the wall clock) from ⅛
+to 2048 beats, lit while it matches no chip. Beneath it the slider runs 64 beats to ¼ beat a cycle (32 s
+to ⅛ s) on a log scale, faster to the right, its snaps labelled 16, 8, 4, 2 and 1 and ticked at the
+other powers of two, and sticks at every power of two unless ⌥ is held; the graph's Speed handle drags
+on the same scale, snapping to a power of two of beats (of seconds, no shorter than ⅛ s, on a
+wall-clock FX). The readout beneath it says the beats a cycle and the cycle's seconds at the tempo
+the FX runs at, live: *4 beats a cycle · 1.82 s at 132 BPM*. A wall-clock FX has no beat, and says
+its seconds alone: *2 s a cycle at 120 BPM*. Chips read `4 beats/cycle · M1`, `8 beats/cycle · Own
+96`, and `4 s/cycle at 120 BPM` on a wall-clock FX: a chip does not know a rate master's tempo, and
+the stored cycle is seconds only at Natural's 120, so it names that tempo (the *One cycle* row says
+`at 120 BPM` beside its chips off Natural) and the readout gives the seconds that run. Only a
+surface's *FX speed* (§"Control-surface bindings") still says ×. The arithmetic, the snaps and the
+words are `frontend/src/lib/fxSpeed.ts`, pinned to the desk's snap and whole ticks, and to
+`TapTempo`, by `src/test/resources/fx/fxSpeed.fixture.json` (`FxSpeedPhaseTest`, `fxSpeed.test.ts`).
 
 Tap in the editor's Speed section goes where the section is (D8): in the live FX editor it holds the
 master in the programmer (`programmer.tapTempo`, `programmer.setTempo` for the typed tempo); in the
