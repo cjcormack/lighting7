@@ -1,5 +1,6 @@
 import type { FxStart } from '@/lib/fxStart'
 import type { SpreadUnit } from '@/lib/spreadShape'
+import type { CycleUnit } from '@/lib/fxSpeed'
 import { InternalApiConnection, InternalEventType } from './internalApi'
 import { Subscription } from './subscription'
 import { sendGesture } from './wsGesture'
@@ -81,6 +82,8 @@ export interface ActiveFxState {
   parts?: number
   /** What `spread` counts (fx-settings plan D6): `STEP`, the FX's own steps; absent is `CYCLE`. */
   spreadUnit?: SpreadUnit
+  /** What `cycle` counts on a step FX (beat-timing plan D8): `STEP`, one of its steps; `CYCLE` or absent, the whole cycle. */
+  cycleUnit?: CycleUnit | null
   start?: FxStart
   /** Where a later programmer value holds this programmer FX back. See `ActiveFx.heldBackHeads`. */
   heldBackHeads?: HeldBackHead[]
@@ -156,6 +159,8 @@ export interface UpdateFxRequest {
   parts?: number
   /** What `spread` counts (fx-settings plan D6): `STEP`, the FX's own steps; absent is `CYCLE`. */
   spreadUnit?: SpreadUnit
+  /** What `cycle` counts on a step FX (beat-timing plan D8): `STEP`, one of its steps; `CYCLE` or absent, the whole cycle. */
+  cycleUnit?: CycleUnit | null
   start?: FxStart
   /**
    * The heads this edit is for (apply-model plan §3.4, D5): absent, or every head the effect paints,

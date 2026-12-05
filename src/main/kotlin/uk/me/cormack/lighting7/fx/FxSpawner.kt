@@ -238,7 +238,6 @@ internal object FxSpawner {
             fxTarget.attribute,
             fixtures = state.show.fixtures,
         )
-        val timing = FxTiming(fxSpec.cycle)
 
         // Lenient, not strict: these fields come off a stored row, and a spec written by an older
         // build (or hand-edited) must still fire rather than take the cue down. The warn names the
@@ -259,6 +258,10 @@ internal object FxSpawner {
             registration?.let { it.stepsFrom != null }, context,
         )
         val timingSource = registration?.timingSource ?: TimingSource.BEAT
+        val cycleUnit = FxSpecCoercion.Lenient.cycleUnit(
+            fxSpec.cycleUnit, registration?.let { it.stepsFrom != null }, fxSpec.timing, context,
+        )
+        val timing = FxTiming(fxSpec.cycle, cycleUnit = cycleUnit)
 
         // A wall-clock row that says an Own tempo runs on Natural at the seconds it meant ([storedClock]).
         val (ownBpm, cycle) = storedClock(timingSource, fxSpec.ownBpm, timing.cycle)

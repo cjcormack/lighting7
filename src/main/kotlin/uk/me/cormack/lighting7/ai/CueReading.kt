@@ -216,6 +216,8 @@ internal class CueReading(private val state: State) {
         fx.runs?.let { put("runs", it) }
         put("spread", fx.spread)
         put("spreadUnit", fx.spreadUnit ?: "CYCLE")
+        // Null on a step FX is the whole cycle; on an FX with no steps the field is absent.
+        if (state.show.fxRegistry.steps(fx.fxType) == true) put("cycleUnit", fx.cycleUnit ?: "CYCLE")
         put("wings", fx.wings)
         put("segments", fx.segments)
         put("parts", fx.parts)

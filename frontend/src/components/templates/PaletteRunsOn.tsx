@@ -88,7 +88,7 @@ export function PaletteRunsOn({
 
   // No entry means no timing source, and `fxSpeedLabel` answers null for exactly that — the
   // two readings of `cycle` are a tempo apart, so the number is dropped rather than guessed.
-  const division = entry == null ? null : fxSpeedLabel(effect.cycle, entry.timingSource ?? 'BEAT')
+  const division = entry == null ? null : fxSpeedLabel(effect.cycle, entry.timingSource ?? 'BEAT', null, effect.cycleUnit ?? null)
   const speedLabel = division ?? (isWallClock ? 'One cycle' : 'One bar')
   const tempoLabel = isWallClock
     ? natural

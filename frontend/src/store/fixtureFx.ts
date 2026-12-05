@@ -1,5 +1,6 @@
 import type { FxStart } from '@/lib/fxStart'
 import type { SpreadUnit } from '@/lib/spreadShape'
+import type { CycleUnit } from '@/lib/fxSpeed'
 import { useCallback } from 'react'
 import { useDispatch } from 'react-redux'
 import { toast } from 'sonner'
@@ -89,6 +90,8 @@ export interface FixtureDirectFx {
   rateSpeedMasterUuid?: string | null
   /** A beat effect's own tempo, when it follows no master. */
   ownBpm?: number | null
+  /** What `cycle` counts on a step FX (beat-timing plan D8). */
+  cycleUnit?: CycleUnit | null
   /** A wall-clock effect with no rate master. */
   natural?: boolean
 }
@@ -116,6 +119,8 @@ export interface FixtureIndirectFx {
   rateSpeedMasterUuid?: string | null
   /** A beat effect's own tempo, when it follows no master. */
   ownBpm?: number | null
+  /** What `cycle` counts on a step FX (beat-timing plan D8). */
+  cycleUnit?: CycleUnit | null
   /** A wall-clock effect with no rate master. */
   natural?: boolean
 }
@@ -269,6 +274,8 @@ export interface AddFixtureFxRequest {
   parts?: number
   /** What `spread` counts (fx-settings plan D6): `STEP`, the FX's own steps; absent is `CYCLE`. */
   spreadUnit?: SpreadUnit
+  /** What `cycle` counts on a step FX (beat-timing plan D8): `STEP`, one of its steps; `CYCLE` or absent, the whole cycle. */
+  cycleUnit?: CycleUnit | null
   start?: FxStart
   /**
    * Create the effect in the programmer's reserved priority band, so it composes *on top of*
@@ -428,6 +435,8 @@ export interface ActiveFx {
   parts?: number
   /** What `spread` counts (fx-settings plan D6): `STEP`, the FX's own steps; absent is `CYCLE`. */
   spreadUnit?: SpreadUnit
+  /** What `cycle` counts on a step FX (beat-timing plan D8): `STEP`, one of its steps; `CYCLE` or absent, the whole cycle. */
+  cycleUnit?: CycleUnit | null
   start?: FxStart
   /**
    * An N-shot that has run its count and is kept, painting nothing, until its programmer layer goes

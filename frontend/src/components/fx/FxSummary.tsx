@@ -40,7 +40,7 @@ export function FxSummary({
   const CategoryIcon = categoryInfo?.icon
   // An effect type the library no longer resolves has no timing source, so its division could be
   // beats or seconds — the number is dropped rather than guessed, unless an Own tempo says beats.
-  const speedLabel = fxSpeedLabel(effect.cycle, effect.timingSource, effect.ownBpm)
+  const speedLabel = fxSpeedLabel(effect.cycle, effect.timingSource, effect.ownBpm, effect.cycleUnit ?? null)
   const { colourSwatches, textParams } = getCustomParams(effect, colourPalettes)
 
   return (

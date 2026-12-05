@@ -91,7 +91,7 @@ export function NewPaletteFromFxSheet({
   // The **instance's** own answer, not the library entry's. They agree, but a running effect
   // reports its timing source directly and that is the nearer authority for describing this one.
   const wallClock = effect != null && isWallClock(effect, effect.timingSource)
-  const speed = effect == null ? null : fxSpeedLabel(effect.cycle, effect.timingSource, effect.ownBpm)
+  const speed = effect == null ? null : fxSpeedLabel(effect.cycle, effect.timingSource, effect.ownBpm, effect.cycleUnit ?? null)
 
   useEffect(() => {
     if (!open) return
@@ -149,6 +149,7 @@ export function NewPaletteFromFxSheet({
       ...(effect.segments != null && effect.segments !== 1 ? { segments: effect.segments } : {}),
       ...(effect.parts != null && effect.parts !== 0 ? { parts: effect.parts } : {}),
       ...(effect.spreadUnit === 'STEP' ? { spreadUnit: effect.spreadUnit } : {}),
+      ...(effect.cycleUnit != null ? { cycleUnit: effect.cycleUnit } : {}),
       ...(effect.start != null && effect.start !== 'FREE' ? { start: effect.start } : {}),
     }
     try {

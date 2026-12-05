@@ -517,6 +517,7 @@ class ProjectExporter(private val state: State) {
                     segments = e.segments,
                     parts = e.parts,
                     spreadUnit = e.spreadUnit,
+                    cycleUnit = e.cycleUnit,
                     start = e.start,
                     runUuid = e.runUuid?.toString(),
                 )
@@ -812,6 +813,7 @@ class ProjectExporter(private val state: State) {
                             segments = e.segments,
                             parts = e.parts,
                             spreadUnit = e.spreadUnit,
+                            cycleUnit = e.cycleUnit,
                             start = e.start,
                             sortOrder = e.sortOrder,
                         )
@@ -870,6 +872,7 @@ class ProjectExporter(private val state: State) {
                             segments = e.segments,
                             parts = e.parts,
                             spreadUnit = e.spreadUnit,
+                            cycleUnit = e.cycleUnit,
                             start = e.start,
                         )
                     },

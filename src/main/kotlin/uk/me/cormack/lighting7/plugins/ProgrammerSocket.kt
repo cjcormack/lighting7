@@ -653,6 +653,8 @@ data class KeyStackLayerDto(
     val fxType: String? = null,
     val fxName: String? = null,
     val cycle: Double? = null,
+    /** What [cycle] counts on a step FX (beat-timing plan D8): `STEP` or `CYCLE`, as [uk.me.cormack.lighting7.fx.FxDto.cycleUnit]. */
+    val cycleUnit: String? = null,
     val blendMode: String? = null,
     val running: Boolean? = null,
     val speedMasterUuid: String? = null,
@@ -1722,6 +1724,7 @@ private fun uk.me.cormack.lighting7.fx.KeyStack.toDto(engine: uk.me.cormack.ligh
             fxType = dto?.fxType,
             fxName = effect?.effect?.name,
             cycle = dto?.cycle,
+            cycleUnit = dto?.cycleUnit,
             blendMode = dto?.blendMode,
             running = dto?.isRunning,
             speedMasterUuid = dto?.speedMasterUuid,

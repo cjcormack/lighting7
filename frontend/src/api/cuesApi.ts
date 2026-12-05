@@ -1,6 +1,7 @@
 import type { FxStart } from '@/lib/fxStart'
 import type { PaletteReference } from './paletteReference'
 import type { SpreadUnit } from '@/lib/spreadShape'
+import type { CycleUnit } from '@/lib/fxSpeed'
 import type { SceneryChange, TrackedScenery } from './sceneryApi'
 import type { CueType } from './cueStacksApi'
 import type { FxDirection, Timing } from './fxApi'
@@ -147,6 +148,8 @@ export interface CueAdHocFx {
   parts?: number
   /** What `spread` counts (fx-settings plan D6): `STEP`, the FX's own steps; absent is `CYCLE`. */
   spreadUnit?: SpreadUnit
+  /** What `cycle` counts on a step FX (beat-timing plan D8): `STEP`, one of its steps; `CYCLE` or absent, the whole cycle. */
+  cycleUnit?: CycleUnit | null
   start?: FxStart
   /**
    * The stored effect's uuid, on read only: a cue write keeps the uuid of every effect it keeps, so

@@ -721,7 +721,8 @@ fun seedRichProject(state: State): Int = transaction(state.database) {
         fxType = "ColourCycle"; family = "colour"; attribute = "rgbColour"
         // Only `colours`: a test re-reads this archive as v23, which drops a `between` the old FX never read.
         parameters = mapOf("colours" to "#ff0000,#00ff00,#0000ff")
-        cycle = 4.0; blendMode = "OVERRIDE"; order = "NORMAL"
+        // Half a beat a colour (beat-timing plan D8, formatVersion 62): a step that is not the new default.
+        cycle = 0.5; cycleUnit = "STEP"; blendMode = "OVERRIDE"; order = "NORMAL"
         spread = 2.0
         spreadUnit = "STEP"
         // Where it starts (moving-head-fx plan D13, formatVersion 60), non-default in each FX home.
@@ -819,7 +820,7 @@ fun seedRichProject(state: State): Int = transaction(state.database) {
     DaoPaletteFxEntity.new {
         palette = stepsPalette
         fxType = "ColourCycle"; family = "colour"; attribute = "rgbColour"
-        cycle = 4.0; blendMode = "OVERRIDE"; order = "NORMAL"
+        cycle = 4.0; cycleUnit = "CYCLE"; blendMode = "OVERRIDE"; order = "NORMAL"
         parameters = mapOf("colours" to "#ff0000,#00ff00,#0000ff")
         spread = 1.5
         spreadUnit = "STEP"
@@ -987,7 +988,7 @@ fun seedRichProject(state: State): Int = transaction(state.database) {
     // A step chase as a cue's own FX (fx-settings plan D6, formatVersion 43).
     DaoCueAdHocFxEntity.new {
         cue = cue1; targetType = "group"; targetKey = "front-wash"
-        fxType = "ColourCycle"; family = "colour"; cycle = 4.0
+        fxType = "ColourCycle"; family = "colour"; cycle = 2.0; cycleUnit = "STEP"
         blendMode = "OVERRIDE"; order = "NORMAL"
         parameters = mapOf("colours" to "#ff0000,#00ff00,#0000ff")
         attribute = "rgbColour"

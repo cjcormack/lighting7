@@ -10,7 +10,9 @@ import io.ktor.server.testing.testApplication
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.Test
+import uk.me.cormack.lighting7.fx.CycleUnit
 import uk.me.cormack.lighting7.fx.FxInstance
+import uk.me.cormack.lighting7.fx.FxPhase
 import uk.me.cormack.lighting7.fx.FxSpeed
 import uk.me.cormack.lighting7.fx.MasterClock
 import uk.me.cormack.lighting7.models.CueTargetDto
@@ -150,6 +152,34 @@ class SelectionFxSpeedTest : RouteIntegrationTest() {
         speed.turn(0u, encoder = false)
         assertEquals(384, ticksOf(a), "×¼ is four bars")
         assertEquals(384, ticksOf(b))
+    }
+
+    @Test
+    fun `a fader sets the whole cycle, so a chase counting by step moves with a Wave across the full range`() = testApplication {
+        seed()
+        LocateTestSupport.seedFixture(state, projectId, "hex", "h1", 13)
+        state.show.fixtures.patchListChanged()
+        mountTestApp(state)
+        val wave = wave("d1", ticks = 96) // ×1
+        val press = ProgrammerFxRequest(
+            fxType = "ColourCycle",
+            attribute = "rgbColour",
+            targets = listOf(fixture("h1")),
+            parameters = mapOf("colours" to "#ff0000,#00ff00,#0000ff,#ffffff"),
+        )
+        val chase = assertIs<BareFxOutcome.Done>(pressBareFx(state, press, null)).response.fxId
+        assertEquals(1.0 to CycleUnit.STEP, fx(chase).timing.let { it.cycle to it.cycleUnit }, "a new chase is a beat a step")
+        assertEquals(1.0, speed.leadSpeed(Subject.Fixture("h1")), "four beats a cycle reads ×1")
+        state.deskSelection.set(listOf(fixture("d1"), fixture("h1")))
+
+        fun wholeTicks(id: Long) = FxPhase.beatCycleTicks(fx(id).runCycle)
+        for ((position, ticks) in listOf(127 to 24L, 96 to 48L, 0 to 384L)) {
+            speed.turn(position.toUByte(), encoder = false)
+            assertEquals(ticks, wholeTicks(wave), "the Wave at $position")
+            assertEquals(ticks, wholeTicks(chase), "the chase lands on the Wave's whole cycle at $position")
+            assertEquals(CycleUnit.STEP, fx(chase).timing.cycleUnit, "the chase still counts by step")
+            assertEquals(ticks / 4.0 / MasterClock.TICKS_PER_BEAT, fx(chase).timing.cycle, 1e-9, "a step is a quarter of it")
+        }
     }
 
     @Test

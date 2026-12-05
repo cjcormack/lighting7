@@ -34,6 +34,12 @@ import uk.me.cormack.lighting7.scripts.ScriptType
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class FormatVersionJson(
+    // v62: what a stored FX's `cycle` counts (beat-timing D8). A step FX — a Look's, a palette's or a
+    // cue's own — gains `cycleUnit`, `STEP` (the cycle is one step's length, the whole cycle `cycle ×
+    // steps`) or `CYCLE`; absent is the whole cycle, as every older archive reads. The writer and
+    // `minReader` move to **62**: a v61 reader would run a `STEP` chase's one-step cycle as its whole
+    // cycle, several times too fast, and push the unit away. See `docs/sync-engineering.md`
+    // §"Version 62 — Speed per step".
     // v61: a speed master's *On tap* (beat-timing D5), `SpeedMasterJson.tapSync`, omitted when on. The
     // writer and `minReader` move to **61**: a v60 reader would land the beat on every tap of a *Tempo
     // only* master and push the setting away. See `docs/sync-engineering.md` §"Version 61 — Tempo only".
@@ -423,9 +429,9 @@ data class FormatVersionJson(
     // the writer's version and never rejects a too-new repo. Forcing the value is what
     // makes a pre-v4 install actually refuse a v4 repo (and stop it wiping the PDFs).
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
-    val formatVersion: Int = 61,
+    val formatVersion: Int = 62,
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
-    val minReader: Int = 61,
+    val minReader: Int = 62,
 )
 
 /**
@@ -665,6 +671,8 @@ data class LookFxJson(
     val parts: Int = 0,
     /** v43: `STEP` when [spread] counts the FX's own steps; absent is `CYCLE`. */
     val spreadUnit: String? = null,
+    /** v62: what `cycle` counts on a step FX, `STEP` (a step's length) or `CYCLE`; absent is the whole cycle. */
+    val cycleUnit: String? = null,
     /** v60: where the FX starts on a press (`RESTART`, `NEXT_BEAT`, `NEXT_BAR`); absent is `FREE`. */
     override val start: String? = null,
     val sortOrder: Int = 0,
@@ -765,6 +773,8 @@ data class PaletteFxJson(
     val parts: Int = 0,
     /** v43: `STEP` when [spread] counts the FX's own steps; absent is `CYCLE`. */
     val spreadUnit: String? = null,
+    /** v62: what `cycle` counts on a step FX, `STEP` (a step's length) or `CYCLE`; absent is the whole cycle. */
+    val cycleUnit: String? = null,
     /** v60: where the FX starts on a press (`RESTART`, `NEXT_BEAT`, `NEXT_BAR`); absent is `FREE`. */
     override val start: String? = null,
 ) : StoredFxFields
@@ -1207,6 +1217,8 @@ data class CueAdHocFxJson(
     val parts: Int = 0,
     /** v43: `STEP` when [spread] counts the FX's own steps; absent is `CYCLE`. */
     val spreadUnit: String? = null,
+    /** v62: what `cycle` counts on a step FX, `STEP` (a step's length) or `CYCLE`; absent is the whole cycle. */
+    val cycleUnit: String? = null,
     /** v60: where the FX starts on a press (`RESTART`, `NEXT_BEAT`, `NEXT_BAR`); absent is `FREE`. */
     override val start: String? = null,
     /**

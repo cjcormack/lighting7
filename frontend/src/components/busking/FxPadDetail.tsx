@@ -22,7 +22,7 @@ export function FxPadDetail({ palette: template }: { palette: PaletteSummary }) 
   )
   if (template.fx == null) return 'FX'
   const free = followsNoMaster(template.fx, template.fx.timingSource)
-  const speed = fxSpeedLabel(template.fx.cycle, template.fx.timingSource, template.fx.ownBpm)
+  const speed = fxSpeedLabel(template.fx.cycle, template.fx.timingSource, template.fx.ownBpm, template.fx.cycleUnit ?? null)
   // A null `timingSource` means the stored `fxType` no longer resolves in this desk's registry.
   // Both clauses go then, not just the speed: `isWallClock` is false for a null as well as for a
   // beat effect, so naming the beat master would state a tempo link a wall-clock effect does not

@@ -114,6 +114,7 @@ const draft = (over: Partial<FxDraft> = {}): FxDraft => ({
   segments: 1,
   parts: 0,
   spreadUnit: 'CYCLE',
+  cycleUnit: null,
   start: 'FREE',
   ...over,
 })
@@ -1213,5 +1214,60 @@ describe('FxFields on a colour wheel (wheel-colour-chase plan session 3)', () =>
     const split = screen.getByTestId('lands-on-split')
     expect(split.style.background).toContain('linear-gradient')
     expect(split.style.background).not.toContain('255, 128, 0')
+  })
+})
+
+describe('FxFields on a step FX (beat-timing plan §4)', () => {
+  const HEADS: FxScope = { heads: true, elementMode: false, elementFilter: false }
+  const CHASE: FxLibraryEntry = {
+    ...PULSE,
+    name: 'Colour Cycle',
+    family: 'colour',
+    stepsFrom: 'colours',
+    parameters: [{ name: 'colours', type: 'colourList', defaultValue: '#ff0000,#00ff00,#0000ff', description: '' }],
+  }
+  const chase = (over: Partial<FxDraft> = {}) => draft({ parameters: { colours: '#ff0000,#00ff00,#0000ff' }, ...over })
+
+  it('says the speed per colour, its chips and readout, and hides One cycle for', () => {
+    const { set } = fields(CHASE, chase({ cycle: 1, cycleUnit: 'STEP' }), HEADS)
+    const chips = screen.getByRole('radiogroup', { name: 'Each colour' })
+    expect([...chips.querySelectorAll('[role=radio]')].map((c) => c.textContent)).toEqual(['¼', '½', '1 beat', '2', '4'])
+    expect(screen.getByRole('radio', { name: '1 beat' }).getAttribute('aria-checked')).toBe('true')
+    expect(screen.queryByRole('slider', { name: 'Speed' })).toBeNull()
+    expect(screen.getByText('1 beat a colour · 3 colours, 3 beats a cycle · 0.5 s a colour at 120 BPM')).toBeTruthy()
+    fireEvent.click(screen.getByRole('radio', { name: '½' }))
+    expect(set).toHaveBeenLastCalledWith({ cycle: 0.5 }, true)
+    const typed = screen.getByRole('textbox', { name: 'Each colour value' })
+    fireEvent.change(typed, { target: { value: '0.3' } })
+    fireEvent.keyDown(typed, { key: 'Enter' })
+    expect(set).toHaveBeenLastCalledWith({ cycle: 7 / 24 }, true)
+    expect(screen.getByRole('button', { name: /^Advanced/ }).textContent).not.toContain('one cycle for')
+  })
+
+  it('counts by step or the whole cycle, keeping the cycle that runs', () => {
+    const { set } = fields(CHASE, chase({ cycle: 4, cycleUnit: 'CYCLE' }), HEADS)
+    expect(screen.getByRole('slider', { name: 'Speed' })).toBeTruthy()
+    const countBy = screen.getByRole('radiogroup', { name: 'Count by' })
+    expect(countBy.querySelector('[aria-checked=true]')?.textContent).toBe('Whole cycle')
+    fireEvent.click(screen.getByRole('radio', { name: 'Step' }))
+    expect(set).toHaveBeenLastCalledWith({ cycleUnit: 'STEP', cycle: 4 / 3 }, true)
+    cleanup()
+    const head = fields(CHASE, chase({ cycle: 4, cycleUnit: 'CYCLE', timing: 'HEAD' }), HEADS)
+    fireEvent.click(screen.getByRole('radio', { name: 'Step' }))
+    expect(head.set).toHaveBeenLastCalledWith({ cycleUnit: 'STEP', cycle: 4 / 3, timing: 'CYCLE' }, true)
+  })
+
+  it('reads Each head later by in the cycle that runs, not one step of it', () => {
+    // Three colours at a beat each: four heads a step apart start a beat after the last.
+    fields(CHASE, chase({ cycle: 1, cycleUnit: 'STEP', spread: 1, spreadUnit: 'STEP' }), { ...HEADS, headCount: 4 })
+    expect(screen.getByText('⅓ cycle · 1 step · 1 beat · 120° · spread 133 %')).toBeTruthy()
+  })
+
+  it('reads a step FX stored before the unit as Whole cycle, and an FX with no steps has no Count by', () => {
+    fields(CHASE, chase({ cycle: 4, cycleUnit: null }))
+    expect(screen.getByRole('radiogroup', { name: 'Count by' }).querySelector('[aria-checked=true]')?.textContent).toBe('Whole cycle')
+    cleanup()
+    fields(PULSE, draft({ cycle: 4 }))
+    expect(screen.queryByRole('radiogroup', { name: 'Count by' })).toBeNull()
   })
 })

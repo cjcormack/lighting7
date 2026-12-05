@@ -458,6 +458,20 @@ position); a tie survives only in a home written before, and in its copies and i
 such a tie in id order, but an export lists it by uuid, so a clone or an import of a tied home may
 play it the other way round.
 
+### Version 62 — Speed per step
+
+Beat-timing plan D8, D9: a stored FX — `LookFxJson`, `PaletteFxJson` and `CueAdHocFxJson` — gains
+`cycleUnit`, what `cycle` counts on a step FX: `STEP`, one of its steps (the cycle that runs is
+`cycle × steps`), or `CYCLE`, the whole cycle (`docs/fx-engineering.md` §"Speed per step"). It is omitted
+when null, which an FX with no steps always is and a step FX written before v62 is, so such an FX
+exports byte for byte as at v61 and an older archive's FX all read as the whole cycle, as they ran. The
+importer stores it canonically (`CycleUnit.canonical`: `step` as `STEP`, an unknown spelling as null);
+the rewrite of a null step row to `STEP` is beat-timing session 5's. A clone keeps it.
+`SUPPORTED_FORMAT_VERSION = 62`; `MIN_SUPPORTED_FORMAT_VERSION` **stays 5**, and **`minReader` moves to
+62**: a v61 desk would run half a beat a colour as a half-beat cycle and push the unit away on its next
+export. `RichProjectFixture`'s *Steps chase* Look is half a beat a colour, the *steps-chase* palette an
+explicit `CYCLE`, and the cue's step chase two beats a colour.
+
 ### Version 61 — Tempo only
 
 Beat-timing plan D5: `SpeedMasterJson` gains `tapSync`, whether a tap lands the master's beat as well as

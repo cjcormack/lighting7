@@ -7,6 +7,7 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.slf4j.LoggerFactory
 import uk.me.cormack.lighting7.dmx.EasingCurve
 import uk.me.cormack.lighting7.fx.CookLayer
+import uk.me.cormack.lighting7.fx.CycleUnit
 import uk.me.cormack.lighting7.fx.CueAssignmentResolver
 import uk.me.cormack.lighting7.fx.CueFxKey
 import uk.me.cormack.lighting7.fx.CueHold
@@ -243,11 +244,18 @@ internal fun alignmentRequest(live: FxSettingsSnapshot, fresh: FxSettingsSnapsho
     val rateMaster = if (!beat && !nowNatural && (wasNatural || now.rateSpeedMasterUuid != was.rateSpeedMasterUuid)) {
         now.rateSpeedMasterUuid?.toString()
     } else null
+    // Sent with any move of the clock, so the swap never re-reads a kept cycle across the move.
+    val cycle = now.cycle.takeIf {
+        it != was.cycle || typeMoved || now.cycleUnit != was.cycleUnit ||
+            (fresh.ownBpm == null) != (live.ownBpm == null) || nowNatural != wasNatural
+    }
     return UpdateFxRequest(
         fxType = now.fxType.takeIf { typeMoved },
         parameters = now.parameters.takeIf { typeMoved || it != was.parameters },
-        // Sent with any move of the clock, so the swap never re-reads a kept cycle across the move.
-        cycle = now.cycle.takeIf { it != was.cycle || typeMoved || (fresh.ownBpm == null) != (live.ownBpm == null) || nowNatural != wasNatural },
+        cycle = cycle,
+        // `STEP` with its cycle; a cycle alone is the whole cycle (beat-timing plan D10), and leaves a
+        // pre-plan null unit null.
+        cycleUnit = now.cycleUnit.takeIf { cycle != null && it == CycleUnit.STEP.name },
         blendMode = now.blendMode.takeIf { it != was.blendMode },
         phaseOffset = nowDyn.phaseOffset.takeIf { it != wasDyn.phaseOffset },
         order = now.order.takeIf { nowDyn.order != wasDyn.order },

@@ -102,6 +102,12 @@ data class FxDto(
     val parts: Int = 0,
     /** What [spread] counts (fx-settings plan D6): `CYCLE`, or `STEP` — the FX's own steps. */
     val spreadUnit: String = SpreadUnit.CYCLE.name,
+    /**
+     * What [cycle] counts (beat-timing plan D8): `STEP`, beats (or seconds) a step of the FX's own,
+     * or `CYCLE`. Null on an FX with no steps, and on a step FX written before the unit, whose
+     * [cycle] is the whole cycle.
+     */
+    val cycleUnit: String? = null,
     /** Where the FX started (moving-head-fx plan D13): `FREE`, `RESTART`, `NEXT_BEAT` or `NEXT_BAR`. */
     val start: String = FxStart.FREE.name,
     /**
@@ -228,6 +234,7 @@ internal fun FxInstance.toFxDto(
         segments = dyn.segments,
         parts = dyn.parts,
         spreadUnit = dyn.spreadUnit.name,
+        cycleUnit = storedCycleUnit,
         start = dyn.start.name,
         spent = spent,
         leaving = leaving,

@@ -176,8 +176,8 @@ title*. Never merge a later session's PR before an earlier one.
 |---|---|---|---|---|---|
 | 1 | Two fixes | merged | `claude/sharp-einstein-g3eg0r` | [#516](https://github.com/cjcormack/lighting7/pull/516) | `e9e7162` |
 | 2 | A tap lands the beat | merged | `claude/intelligent-davinci-9q9n23` | [#517](https://github.com/cjcormack/lighting7/pull/517) | `a633e65` |
-| 3 | Resync and tempo only | in review | `claude/great-carson-1hq769` | | |
-| 4 | Speed per step | planned | | | |
+| 3 | Resync and tempo only | merged | `claude/great-carson-1hq769` | [#518](https://github.com/cjcormack/lighting7/pull/518) | `627dd90` |
+| 4 | Speed per step | in review | `claude/gracious-cerf-10vjrq` | | |
 | 5 | Existing chases move | planned | | | |
 | 6 | Beats, not bars | planned | | | |
 
@@ -302,6 +302,25 @@ the next; whoever merges the last fills its own.
   `docs/sync-engineering.md` §"Version N"; `docs/api-reference.md`; `docs/mcp-engineering.md`.
 - **Checks:** the full `./gradlew test` and `npm run check` locally: a format bump and a change
   across packages.
+- *As run:* the unit is on `FxTiming`, beside `cycle`, not `FxDynamics`: `updateFx` already swaps an
+  instance whose timing moved, so the plan cache needed no new key (its offsets are shares of the
+  cycle, which the unit does not move), and every phase reads `FxInstance.runCycle`. Null stays
+  distinct from `CYCLE` at runtime, so Record writes a pre-plan row back null for session 5 to find.
+  On `PUT /fx/{id}` a unit sent alone keeps the cycle that runs, and a cycle sent alone is the whole
+  cycle (D10's rule), so the editor sends the unit with every cycle; a surface's *FX speed* reads and sets
+  the whole cycle that runs (`runCycle`), writing a `STEP` FX's step as that cycle ÷ its steps and
+  keeping the unit, so a new chase reads ×1 and a mixed selection moves together over ×¼–×4; a busk or AI press's cycle override is a whole cycle's beats and moves a
+  step FX to `CYCLE`. Scripts' `FxTiming()` keeps `CYCLE`: a script names its own cycle. The next free
+  number was 62. D10's "no cycle named" is the request's: no door reads a step type's `defaultCycle`
+  (no built-in step FX declares one, so it is the one-bar default), and the picker's `newFxSpeed`
+  follows `requestedCycle` and MCP's `parseFxTiming`; a picker preset's cycle is named, so it starts as
+  `CYCLE` until session 5 gives presets their unit. A unit moved without a cycle across a type swap
+  that also moves the clock (Own tempo ↔ Natural) is converted as a kept cycle is
+  (`FxEdit.newTimingKeepsCycle`). Null and `CYCLE` are distinct at runtime but compare as one
+  (`CycleUnit.comparable`: a GO's reconcile, `CueHolds` and the Timeline), and a GO sends `STEP` with
+  its cycle and `CYCLE` as a cycle alone, so a null row stays null. *One cycle for: Each head* is
+  skipped only where `STEP` resolves (`CycleUnit.perStep`: at least one step). "Every FX DTO" took in
+  the Layers board's `KeyStackLayerDto`.
 
 ### Session 5 — Existing chases move
 

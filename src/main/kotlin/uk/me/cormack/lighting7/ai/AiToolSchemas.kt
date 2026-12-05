@@ -7,6 +7,7 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
+import uk.me.cormack.lighting7.fx.CycleUnit
 import uk.me.cormack.lighting7.fx.ElementMode
 import uk.me.cormack.lighting7.fx.FxStart
 import uk.me.cormack.lighting7.fx.SpreadShape
@@ -62,7 +63,8 @@ private val valueTargetSchema = buildJsonObject {
 private const val CYCLE_DESCRIPTION =
     "FX cycle length in beats of its tempo — its speed master's, or its ownBpm: 0.25=16th, 0.5=8th, 1.0=one beat, " +
         "2.0=half a bar, 4.0=one bar, 8.0=two bars. The desk's editor shows this as Speed, ×1 being one bar (4.0), " +
-        "×2 half a bar, ×½ two bars. A wall-clock FX's cycle is seconds instead. Omit for one bar (4.0)."
+        "×2 half a bar, ×½ two bars. A wall-clock FX's cycle is seconds instead. Under cycleUnit STEP it is one step's " +
+        "length instead of the whole cycle's. Omit for one bar (4.0), or one beat a step on an FX that steps."
 
 /** Timing (terminology plan D22), the same on every FX schema. */
 private val timingSchema = buildJsonObject {
@@ -166,6 +168,17 @@ private fun kotlinx.serialization.json.JsonObjectBuilder.putFxDynamics() {
                 "Palette Steps' palettes, Slot Steps' slots — so spread 1 puts each head one colour behind the last, " +
                 "changing together on each step whatever the head count. STEP is refused on an FX with no steps. " +
                 "Omit both spread and spreadUnit and an FX that steps starts one step behind; anything else is CYCLE.",
+        )
+    })
+    put("cycleUnit", buildJsonObject {
+        put("type", "string")
+        put("enum", buildJsonArray { CycleUnit.entries.forEach { add(it.name) } })
+        put(
+            "description",
+            "What cycle counts. STEP: one of the FX's own steps — Colour Cycle's colours, Palette Steps' palettes, " +
+                "Slot Steps' slots — so cycle 1 changes colour every beat however many colours there are, and a colour " +
+                "added keeps it so. CYCLE: the whole cycle. STEP is refused on an FX with no steps and beside timing HEAD. " +
+                "Omit both cycle and cycleUnit on an FX that steps for one beat a step; a cycle sent alone is the whole cycle.",
         )
     })
     put("wings", buildJsonObject {

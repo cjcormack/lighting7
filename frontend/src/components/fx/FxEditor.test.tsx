@@ -614,7 +614,7 @@ describe('FxEditor in the FX editor’s inspector (FX editor plan D9, D11–D13,
 
   it('copies the speed and the spread of another FX once, and follows it no further', () => {
     const source = makeActiveFx({ id: 50, fxType: 'Pulse', attribute: 'uv', cycle: 8, order: 'REVERSE', spread: 0.5, segments: 3 })
-    const { link } = linkOf({ others: [{ effect: source, name: 'Pulse', wallClock: false }] })
+    const { link } = linkOf({ others: [{ effect: source, name: 'Pulse', wallClock: false, wholeCycle: 8 }] })
     const { rerender } = inspector(link)
     const pick = (label: string) => {
       fireEvent.pointerDown(screen.getByRole('button', { name: `${label}…` }), { button: 0, ctrlKey: false, pointerType: 'mouse' })
@@ -639,7 +639,7 @@ describe('FxEditor in the FX editor’s inspector (FX editor plan D9, D11–D13,
     updateFx.mockClear()
     const moved = { ...source, cycle: 2, spread: 1.5 }
     rerender(
-      <FxGraphLinkContext.Provider value={{ ...link, others: [{ effect: moved, name: 'Pulse', wallClock: false }] }}>
+      <FxGraphLinkContext.Provider value={{ ...link, others: [{ effect: moved, name: 'Pulse', wallClock: false, wholeCycle: 2 }] }}>
         <FxEditor effect={groupPulse()} onDone={() => {}} onStop={() => {}} layout="inspector" />
       </FxGraphLinkContext.Provider>,
     )
@@ -653,8 +653,8 @@ describe('FxEditor in the FX editor’s inspector (FX editor plan D9, D11–D13,
     inspector(
       linkOf({
         others: [
-          { effect: wall, name: 'Flicker', wallClock: true },
-          { effect: onOwn, name: 'Pulse on Own tempo', wallClock: false },
+          { effect: wall, name: 'Flicker', wallClock: true, wholeCycle: 3 },
+          { effect: onOwn, name: 'Pulse on Own tempo', wallClock: false, wholeCycle: 2.5 },
         ],
       }).link,
     )
@@ -666,9 +666,19 @@ describe('FxEditor in the FX editor’s inspector (FX editor plan D9, D11–D13,
     expect(lastFrame()).toMatchObject({ cycle: 2.5, ownBpm: 96 })
   })
 
+  it('copies the cycle a step FX runs, not one step of it', () => {
+    const chase = makeActiveFx({ id: 54, fxType: 'ColourCycle', attribute: 'rgbColour', cycle: 1, cycleUnit: 'STEP' })
+    inspector(linkOf({ others: [{ effect: chase, name: 'Colour Cycle', wallClock: false, wholeCycle: 4 }] }).link)
+    openTempo()
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Same speed as…' }), { button: 0, ctrlKey: false, pointerType: 'mouse' })
+    updateFx.mockClear()
+    fireEvent.click(screen.getByRole('menuitem', { name: /Colour Cycle/ }))
+    expect(lastFrame()).toMatchObject({ cycle: 4 })
+  })
+
   it('offers no spread from an FX on one head, which has none to copy', () => {
     const single = makeActiveFx({ id: 53, fxType: 'Pulse', attribute: 'uv', order: null })
-    inspector(linkOf({ others: [{ effect: single, name: 'Pulse', wallClock: false }] }).link)
+    inspector(linkOf({ others: [{ effect: single, name: 'Pulse', wallClock: false, wholeCycle: single.cycle }] }).link)
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Same spread as…' }), { button: 0, ctrlKey: false, pointerType: 'mouse' })
     expect(screen.getByRole('menuitem', { name: /Pulse/ }).getAttribute('aria-disabled')).toBe('true')
   })

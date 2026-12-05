@@ -1627,6 +1627,12 @@ class FxEngine(
          * handing a run on (D13), which only a spawn anchors.
          */
         val startKeepsPlace: Boolean = false,
+        /**
+         * Whether [newTiming]'s cycle is the running one counted again in another unit (beat-timing
+         * plan D8) rather than one the edit named, so a clock move converts it as it does a kept
+         * cycle ([across]).
+         */
+        val newTimingKeepsCycle: Boolean = false,
     ) {
         val touchesDynamics: Boolean
             get() = newPhaseOffset != null || newOrder != null || newElementMode != null || newElementFilter != null ||
@@ -1814,8 +1820,8 @@ class FxEngine(
                 val origin = now.originTick
                 val elapsed = FxPhase.anchoredElapsed(tick, before.anchorTick, origin)
                 val shift = elapsed + before.cycleShift.offsetAt(tick, origin) - FxPhase.freeElapsed(tick, origin)
-                val cycleTicks = FxPhase.beatCycleTicks(timing.cycle)
-                cycleShift = if (cycleTicks > 0 && FxPhase.isSnappedCycle(timing.cycle)) {
+                val cycleTicks = FxPhase.beatCycleTicks(runCycle)
+                cycleShift = if (cycleTicks > 0 && FxPhase.isSnappedCycle(runCycle)) {
                     val grid = FxPhase.glideGridCycles(dynamics.direction) * cycleTicks
                     CycleShift(shift, glideFromTick = tick, glideTicks = cycleTicks, gridTicks = grid, originTick = origin)
                 } else {
@@ -1885,12 +1891,17 @@ class FxEngine(
      * effect through [FxInstance.cycleShift], gliding back onto its master's grid when it is a forever
      * effect on a power of two of a beat; an effect on the wall clock, Own tempo included, by
      * rescaling its accumulator, which has no grid to glide to.
+     *
+     * A step added or removed under [CycleUnit.STEP], a step as long as it was, keeps the step it is in
+     * instead ([FxPhase.keepSteps], beat-timing plan D11).
      */
     private fun FxInstance.keepCycles(running: FxInstance) {
-        val from = running.timing.cycle
-        val to = timing.cycle
+        val from = running.runCycle
+        val to = runCycle
         if (from == to || from <= 0.0 || to <= 0.0) return
         val dyn = dynamics
+        val stepsMoved = timing.cycleUnit == CycleUnit.STEP && running.timing.cycleUnit == CycleUnit.STEP &&
+            timing.cycle == running.timing.cycle
         if (timingSource == TimingSource.BEAT) {
             val now = speedMasters.clockFor(speedMasterSlot).currentTick
             val tick = now.tickNumber
@@ -1900,6 +1911,12 @@ class FxEngine(
                 anchorTick == FxInstance.UNANCHORED || tick < anchorTick -> return
                 else -> FxPhase.anchoredElapsed(tick, anchorTick, origin)
             }
+            if (stepsMoved) {
+                cycleShift = CycleShift.keepingSteps(
+                    tick, elapsed, cycleShift, FxPhase.beatCycleTicks(from), FxPhase.beatCycleTicks(to), origin,
+                )
+                return
+            }
             // A RESTART counts from the press, off any grid, so it keeps its place with no glide.
             val glide = FxPhase.glideGridCycles(dyn.direction)
                 .takeIf { dyn.runs == null && dyn.start != FxStart.RESTART && FxPhase.isSnappedCycle(to) }
@@ -1908,6 +1925,12 @@ class FxEngine(
                 tick, elapsed, cycleShift,
                 FxPhase.beatCycleTicks(from), FxPhase.beatCycleTicks(to), glide, origin,
             )
+        } else if (stepsMoved) {
+            val anchor = if (anchorScaledMs.isNaN()) 0.0 else anchorScaledMs
+            val elapsed = running.accumulatedScaledMs - anchor
+            if (elapsed > 0.0) {
+                accumulatedScaledMs = anchor + FxPhase.keepSteps(elapsed, FxPhase.wallClockCycleMs(from), FxPhase.wallClockCycleMs(to))
+            }
         } else {
             val ratio = to / from
             accumulatedScaledMs = running.accumulatedScaledMs * ratio
@@ -1931,7 +1954,10 @@ class FxEngine(
         return FxInstance(
             effect = edit.newFx ?: existing.effect,
             target = existing.target,
-            timing = edit.newTiming ?: timingMove?.let { existing.timing.across(existing, it) } ?: existing.timing,
+            timing = when (val named = edit.newTiming) {
+                null -> timingMove?.let { existing.timing.across(existing, it) } ?: existing.timing
+                else -> if (edit.newTimingKeepsCycle) timingMove?.let { named.across(existing, it) } ?: named else named
+            },
             blendMode = edit.newBlendMode ?: existing.blendMode,
             // The dynamics (running state, phase offset, distribution, element
             // mode/filter, step timing) travel by this shared cell, not by copying —

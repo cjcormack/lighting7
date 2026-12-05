@@ -129,6 +129,7 @@ internal fun Route.routeApiRestGroups(state: State) {
                         segments = instance.dynamics.segments,
                         parts = instance.dynamics.parts,
                         spreadUnit = instance.dynamics.spreadUnit.name,
+                        cycleUnit = instance.storedCycleUnit,
                         start = instance.dynamics.start.name,
                         spent = instance.spent,
                     )
@@ -247,6 +248,8 @@ data class AddGroupFxRequest(
     val segments: Int = 1,
     val parts: Int = 0,
     val spreadUnit: String? = null,
+    /** What the cycle counts (beat-timing plan D8) — see [AddFxRequest.cycleUnit]. */
+    val cycleUnit: String? = null,
     /** Where the FX starts (moving-head-fx plan D13) — see [AddFxRequest.start]. */
     val start: String? = null,
     /**
@@ -300,6 +303,8 @@ data class GroupFxDto(
     val parts: Int = 0,
     /** See [uk.me.cormack.lighting7.fx.FxDto.spreadUnit]. */
     val spreadUnit: String = uk.me.cormack.lighting7.fx.SpreadUnit.CYCLE.name,
+    /** See [uk.me.cormack.lighting7.fx.FxDto.cycleUnit]. */
+    val cycleUnit: String? = null,
     /** See [uk.me.cormack.lighting7.fx.FxDto.start]. */
     val start: String = uk.me.cormack.lighting7.fx.FxStart.FREE.name,
 )
@@ -389,7 +394,11 @@ private fun applyGroupFx(
         engine.speedMasters, kind, request.ownBpm, request.seconds, request.natural, request.cycle,
         request.speedMasterUuid, request.rateSpeedMasterUuid,
     )
-    val timing = FxTiming(clock.cycle ?: registration?.defaultCycle ?: CycleLength.ONE_BAR)
+    val (cycle, cycleUnit) = requestedCycle(
+        clock.cycle, request.cycleUnit, effect.stepCount != null,
+        registration?.defaultCycle ?: CycleLength.ONE_BAR, request.timing ?: effect.defaultTiming, request.fxType,
+    )
+    val timing = FxTiming(cycle, cycleUnit = cycleUnit)
     val blendMode = FxSpecCoercion.Strict.blendMode(request.blendMode)
     val spreadOrder = FxSpecCoercion.Strict.order(request.order)
     val elementMode = request.elementMode?.let { FxSpecCoercion.Strict.elementMode(it) } ?: ElementMode.NEW_FX_DEFAULT

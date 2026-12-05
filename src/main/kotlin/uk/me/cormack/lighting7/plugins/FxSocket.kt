@@ -82,6 +82,7 @@ data class UpdateFxInMessage(
     val segments: Int? = null,
     val parts: Int? = null,
     val spreadUnit: String? = null,
+    val cycleUnit: String? = null,
     val start: String? = null,
     val targets: List<CueTargetDto>? = null,
 ) : FxInMessage() {
@@ -108,6 +109,7 @@ data class UpdateFxInMessage(
         segments = segments,
         parts = parts,
         spreadUnit = spreadUnit,
+        cycleUnit = cycleUnit,
         start = start,
         runForever = runForever,
         targets = targets,

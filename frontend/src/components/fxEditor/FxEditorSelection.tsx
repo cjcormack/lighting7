@@ -3,6 +3,8 @@ import { ChevronDown, ChevronRight, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { isWallClock } from '@/lib/fxTiming'
+import { resolvedCycle } from '@/lib/fxSpeed'
+import { stepCountOf } from '@/lib/spreadShape'
 import { SheetPage } from '@/components/sheet/SheetPage'
 import { Sheet, SheetBody, SheetClose, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { ProgrammerTableTabs, useProgrammerTables } from '@/components/programmer/ProgrammerTableTabs'
@@ -269,7 +271,12 @@ export function FxEditorSelection({ projectId, viewSwitch }: { projectId: number
         .filter((c) => c.effect.id !== picked?.id)
         .map((c) => {
           const entry = findFxEntry(library, c.effect.fxType)
-          return { effect: c.effect, name: entry?.name ?? c.effect.fxType, wallClock: isWallClock(c.effect, entry?.timingSource ?? c.effect.timingSource) }
+          return {
+            effect: c.effect,
+            name: entry?.name ?? c.effect.fxType,
+            wallClock: isWallClock(c.effect, entry?.timingSource ?? c.effect.timingSource),
+            wholeCycle: resolvedCycle(c.effect.cycle, c.effect.cycleUnit, stepCountOf(entry, c.effect.parameters)),
+          }
         }),
     [cards, library, picked?.id],
   )

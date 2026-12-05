@@ -1,6 +1,7 @@
 package uk.me.cormack.lighting7.routes
 
 import uk.me.cormack.lighting7.fx.BUILT_IN_WALL_CLOCK_FX
+import uk.me.cormack.lighting7.fx.CycleUnit
 import uk.me.cormack.lighting7.fx.FxRegistration
 import uk.me.cormack.lighting7.fx.FxRegistry
 import uk.me.cormack.lighting7.fx.FxSource
@@ -14,7 +15,8 @@ import uk.me.cormack.lighting7.models.PaletteFxDto
 
 // The stored-effect writes' clock (fx-speed plan D3–D5): a Look's, a palette's and a cue's effects
 // are written with their Own tempo, a request's old `seconds` converted by D5, and no master beside
-// an own clock. Each write boundary checks [clockProblem] and writes what [withStoredClock] answers.
+// an own clock. Each write boundary checks [clockProblem] and writes what [withStoredClock] answers,
+// whose cycle unit (beat-timing plan D9) is spelled canonically and dropped on an FX with no steps.
 
 private fun FxRegistry.kindOf(fxType: String): TimingSource? = getRegistration(fxType)?.timingSource
 
@@ -51,15 +53,24 @@ private inline fun <T> FxRegistry.storedClock(
 
 internal fun LookFxDto.withStoredClock(registry: FxRegistry): LookFxDto =
     registry.storedClock(fxType, ownBpm, seconds, cycle, speedMasterUuid, rateSpeedMasterUuid) { clock, speed, rate ->
-        copy(ownBpm = clock.ownBpm, cycle = clock.cycle, seconds = false, speedMasterUuid = speed, rateSpeedMasterUuid = rate)
+        copy(
+            ownBpm = clock.ownBpm, cycle = clock.cycle, seconds = false, speedMasterUuid = speed, rateSpeedMasterUuid = rate,
+            cycleUnit = CycleUnit.canonical(cycleUnit, registry.steps(fxType)),
+        )
     }
 
 internal fun PaletteFxDto.withStoredClock(registry: FxRegistry): PaletteFxDto =
     registry.storedClock(fxType, ownBpm, seconds, cycle, speedMasterUuid, rateSpeedMasterUuid) { clock, speed, rate ->
-        copy(ownBpm = clock.ownBpm, cycle = clock.cycle, seconds = false, speedMasterUuid = speed, rateSpeedMasterUuid = rate)
+        copy(
+            ownBpm = clock.ownBpm, cycle = clock.cycle, seconds = false, speedMasterUuid = speed, rateSpeedMasterUuid = rate,
+            cycleUnit = CycleUnit.canonical(cycleUnit, registry.steps(fxType)),
+        )
     }
 
 internal fun CueAdHocFxDto.withStoredClock(registry: FxRegistry): CueAdHocFxDto =
     registry.storedClock(fxType, ownBpm, seconds, cycle, speedMasterUuid, rateSpeedMasterUuid) { clock, speed, rate ->
-        copy(ownBpm = clock.ownBpm, cycle = clock.cycle, seconds = false, speedMasterUuid = speed, rateSpeedMasterUuid = rate)
+        copy(
+            ownBpm = clock.ownBpm, cycle = clock.cycle, seconds = false, speedMasterUuid = speed, rateSpeedMasterUuid = rate,
+            cycleUnit = CycleUnit.canonical(cycleUnit, registry.steps(fxType)),
+        )
     }

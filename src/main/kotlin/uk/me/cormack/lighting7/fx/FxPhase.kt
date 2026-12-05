@@ -122,6 +122,19 @@ internal object FxPhase {
         return kotlin.math.abs(exponent - round(exponent)) < 1e-6
     }
 
+    /**
+     * Where [elapsed] of a cycle [from] long lands on one [to] long when steps are added or removed and
+     * each lasts as long as it did (beat-timing plan D11): the same whole cycles, and the same distance
+     * into the cycle, wrapped where the cycle got shorter. So the step boundaries stay where they were
+     * — on the master's beats for a chase on whole beats — the FX stays on the step it was on, and its
+     * runs and Bounce count no cycle twice.
+     */
+    fun keepSteps(elapsed: Double, from: Double, to: Double): Double {
+        val cycles = floor(elapsed / from)
+        val into = elapsed - cycles * from
+        return cycles * to + (into - floor(into / to) * to)
+    }
+
     /** The cycles a glide aligns to (D6): two under Bounce, so its forward cycles start on an unmoved one's. */
     fun glideGridCycles(direction: FxDirection): Int = if (direction == FxDirection.BOUNCE) 2 else 1
 
@@ -192,9 +205,15 @@ internal object FxPhase {
      * The cycle length a member pass runs on: [division], scaled for a step-timed (*One cycle for: Each head*)
      * effect by the number of distinct slots after the spread's shape (effects plan §3.3), so it is
      * the time per step rather than the whole cycle, and a chase over Segments or Parts has no empty steps.
+     * Never where [perStep] ([CycleUnit.perStep]), whose cycle already says how long a step is
+     * (beat-timing plan D12).
      */
-    fun memberDivision(division: Double, dynamics: FxDynamics, groupSize: Int): Double =
-        if (dynamics.timing == Timing.HEAD && groupSize > 1) division * dynamics.distinctSlots(groupSize) else division
+    fun memberDivision(division: Double, dynamics: FxDynamics, groupSize: Int, perStep: Boolean = false): Double =
+        if (dynamics.timing == Timing.HEAD && !perStep && groupSize > 1) {
+            division * dynamics.distinctSlots(groupSize)
+        } else {
+            division
+        }
 
     /**
      * The member-phase shaping shared by the beat and wall-clock forms, which differ only in where
@@ -270,6 +289,26 @@ internal data class CycleShift(
 
     companion object {
         const val NO_GLIDE: Long = Long.MIN_VALUE
+
+        /**
+         * The shift that keeps [elapsed] ticks, run with [from] on a cycle of [fromTicksPerCycle] ticks, on
+         * the step it was in on a cycle of [toTicksPerCycle] whose steps are as long ([FxPhase.keepSteps]),
+         * at master tick [tick]. It never glides: a glide would carry the step boundaries off the beat.
+         */
+        fun keepingSteps(
+            tick: Long,
+            elapsed: Long,
+            from: CycleShift?,
+            fromTicksPerCycle: Long,
+            toTicksPerCycle: Long,
+            originTick: Long = FxPhase.ORIGIN_TICK,
+        ): CycleShift? {
+            val kept = from?.takeIf { it.originTick == originTick }
+            if (fromTicksPerCycle <= 0 || toTicksPerCycle <= 0) return kept
+            val position = elapsed + kept.offsetAt(tick, originTick)
+            val ticks = FxPhase.keepSteps(position, fromTicksPerCycle.toDouble(), toTicksPerCycle.toDouble()) - elapsed
+            return CycleShift(ticks, originTick = originTick).takeUnless { ticks == 0.0 }
+        }
 
         /**
          * The shift that keeps [elapsed] ticks run with [from] on a cycle of [fromTicksPerCycle] ticks

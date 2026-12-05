@@ -2,6 +2,7 @@ import type { FxStart } from '@/lib/fxStart'
 import type { FxDirection, Timing, UpdateFxRequest } from '@/api/fxApi'
 import type { ActiveFx, FxLibraryEntry, FxParamUnit, FxParameterDef, FxPreset } from '@/store/fixtureFx'
 import { OWN_BPM_DEFAULT, clampOwnBpm, isOnNatural, swappedTiming } from '@/lib/fxTiming'
+import type { CycleUnit } from '@/lib/fxSpeed'
 import { MAX_SPREAD, isMirroredOrder, spreadOffsets, stepCountOf, type SpreadUnit } from '@/lib/spreadShape'
 import { fxAttributeFamily } from '@/lib/attributeFamily'
 import { compatibleFxFor } from '@/lib/fxTargetAttributes'
@@ -144,7 +145,25 @@ export function swappedDraft(
       ? { ownBpm: null, natural: draft.ownBpm != null || draft.rateSpeedMasterUuid == null }
       : { natural: false }),
     ...(draft.spreadUnit === 'STEP' && !to.stepsFrom ? { spreadUnit: 'CYCLE' as const, spread: keptCycleSpread(draft, from, heads) } : {}),
+    cycleUnit: swappedCycleUnit(draft, from, to),
+    ...(draft.cycleUnit === 'STEP' && !to.stepsFrom && timing.cycle === draft.cycle ? { cycle: wholeCycleOf(draft, from) } : {}),
   }
+}
+
+/**
+ * What a swap onto [to] counts its cycle in, as the desk's `requestedTimingEdit` says: nothing on an
+ * FX with no steps, the whole cycle onto a step FX from one with none, else the unit it had.
+ */
+function swappedCycleUnit(draft: FxDraft, from: FxLibraryEntry | undefined, to: FxLibraryEntry): CycleUnit | null {
+  if (!to.stepsFrom) return null
+  if (!from?.stepsFrom) return 'CYCLE'
+  return draft.cycleUnit
+}
+
+/** The whole cycle a `STEP` draft on [from] runs, for a swap onto an FX that has no steps. */
+function wholeCycleOf(draft: FxDraft, from: FxLibraryEntry | undefined): number {
+  const steps = stepCountOf(from, draft.parameters)
+  return steps != null && steps >= 1 ? draft.cycle * steps : draft.cycle
 }
 
 /** `spread × slots / steps`, capped at [MAX_SPREAD]: the `CYCLE` spread a `STEP` one runs as over [heads]. */
@@ -468,6 +487,12 @@ export interface FxDraft {
   parts: number
   /** What [spread] counts (fx-settings plan D6): the cycle, or the FX's own steps. */
   spreadUnit: SpreadUnit
+  /**
+   * What [cycle] counts on an FX that steps (beat-timing plan D8): `STEP`, one of its steps, or
+   * `CYCLE`; null on an FX with no steps, and on a step FX stored before the unit, which runs as
+   * `CYCLE` and is written back as it was.
+   */
+  cycleUnit: CycleUnit | null
   /** Where it is in its cycle when pressed (moving-head-fx plan D13). */
   start: FxStart
 }
@@ -502,6 +527,7 @@ export function draftOf(effect: ActiveFx): FxDraft {
     segments: effect.segments ?? 1,
     parts: effect.parts ?? 0,
     spreadUnit: effect.spreadUnit ?? 'CYCLE',
+    cycleUnit: effect.cycleUnit ?? null,
     start: effect.start ?? 'FREE',
   }
 }
@@ -604,6 +630,8 @@ export function updateRequestOf(
   return {
     parameters: { ...draft.parameters },
     cycle: draft.cycle,
+    // The desk reads a cycle sent alone as the whole cycle (beat-timing plan D10), so its unit rides with it.
+    ...(draft.cycleUnit != null ? { cycleUnit: draft.cycleUnit } : {}),
     blendMode: draft.blendMode,
     phaseOffset: draft.phaseOffset,
     ...(touched.has('timing') ? { timing: draft.timing } : {}),
@@ -878,6 +906,8 @@ export interface PaletteFxFields {
   parts?: number
   /** What the spread counts as stored (fx-settings plan D6); absent is `CYCLE`. */
   spreadUnit?: SpreadUnit
+  /** What the cycle counts as stored (beat-timing plan D8); absent on an FX with no steps. */
+  cycleUnit?: CycleUnit | null
   start?: FxStart
   /** The palette's resolved timing source, where the desk has said it. */
   timingSource?: string | null
@@ -913,6 +943,7 @@ export function paletteDraftOf(effect: PaletteFxFields, timingSource?: string | 
     segments: effect.segments ?? 1,
     parts: effect.parts ?? 0,
     spreadUnit: effect.spreadUnit ?? 'CYCLE',
+    cycleUnit: effect.cycleUnit ?? null,
     start: effect.start ?? 'FREE',
   }
 }
@@ -955,6 +986,7 @@ export function withPaletteDraft<E extends PaletteFxFields>(
     ...(draft.segments !== 1 || effect.segments != null ? { segments: draft.segments } : {}),
     ...(draft.parts !== 0 || effect.parts != null ? { parts: draft.parts } : {}),
     ...(draft.spreadUnit !== 'CYCLE' || effect.spreadUnit != null ? { spreadUnit: draft.spreadUnit } : {}),
+    ...(draft.cycleUnit != null || effect.cycleUnit != null ? { cycleUnit: draft.cycleUnit } : {}),
     ...(draft.start !== 'FREE' || effect.start != null ? { start: draft.start } : {}),
   }
 }
@@ -1064,6 +1096,7 @@ export function differsFromPalette(
   if (draft.segments !== (effect.segments ?? 1)) return true
   if (draft.parts !== (effect.parts ?? 0)) return true
   if (draft.spreadUnit !== (effect.spreadUnit ?? 'CYCLE')) return true
+  if ((draft.cycleUnit ?? null) !== (effect.cycleUnit ?? null)) return true
   if (draft.start !== (effect.start ?? 'FREE')) return true
   const names = new Set([...Object.keys(draft.parameters), ...Object.keys(effect.parameters)])
   for (const name of names) {

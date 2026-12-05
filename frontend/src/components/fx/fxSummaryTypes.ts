@@ -11,6 +11,7 @@ import type {
 } from '@/store/fixtureFx'
 import type { GroupActiveFx } from '@/api/groupsApi'
 import type { Timing } from '@/api/fxApi'
+import type { CycleUnit } from '@/lib/fxSpeed'
 import { drivenCategoryOf } from '@/lib/stepFx'
 
 /** Normalised effect data consumed by FxSummary. */
@@ -41,6 +42,8 @@ export interface FxSummaryData {
   rateSpeedMasterUuid: string | null
   /** A beat effect's own tempo, in place of a master. Every adapter carries it, for [speedMasterUuid]'s reason. */
   ownBpm: number | null
+  /** What [cycle] counts on a step FX (beat-timing plan D8). Every adapter carries it, for [speedMasterUuid]'s reason. */
+  cycleUnit: CycleUnit | null
   /** The effect type's timing source from the library, null where the library does not have it. */
   timingSource: string | null
 }
@@ -105,6 +108,7 @@ export function fromLookFx(e: LookFx, library?: FxLibraryEntry[]): FxSummaryData
     speedMasterUuid: e.speedMasterUuid ?? null,
     rateSpeedMasterUuid: e.rateSpeedMasterUuid ?? null,
     ownBpm: e.ownBpm ?? null,
+    cycleUnit: e.cycleUnit ?? null,
     timingSource: lookupTimingSource(e.fxType, library),
   }
 }
@@ -129,6 +133,7 @@ export function fromCueAdHocFx(
     speedMasterUuid: e.speedMasterUuid ?? null,
     rateSpeedMasterUuid: e.rateSpeedMasterUuid ?? null,
     ownBpm: e.ownBpm ?? null,
+    cycleUnit: e.cycleUnit ?? null,
     timingSource: lookupTimingSource(e.fxType, library),
   }
 }
@@ -153,6 +158,7 @@ export function fromFixtureDirectFx(
     speedMasterUuid: e.speedMasterUuid ?? null,
     rateSpeedMasterUuid: e.rateSpeedMasterUuid ?? null,
     ownBpm: e.ownBpm ?? null,
+    cycleUnit: e.cycleUnit ?? null,
     timingSource: lookupTimingSource(e.fxType, library),
   }
 }
@@ -177,6 +183,7 @@ export function fromFixtureIndirectFx(
     speedMasterUuid: e.speedMasterUuid ?? null,
     rateSpeedMasterUuid: e.rateSpeedMasterUuid ?? null,
     ownBpm: e.ownBpm ?? null,
+    cycleUnit: e.cycleUnit ?? null,
     timingSource: lookupTimingSource(e.fxType, library),
   }
 }
@@ -201,6 +208,7 @@ export function fromGroupActiveFx(
     speedMasterUuid: e.speedMasterUuid ?? null,
     rateSpeedMasterUuid: e.rateSpeedMasterUuid ?? null,
     ownBpm: e.ownBpm ?? null,
+    cycleUnit: e.cycleUnit ?? null,
     timingSource: lookupTimingSource(e.fxType, library),
   }
 }

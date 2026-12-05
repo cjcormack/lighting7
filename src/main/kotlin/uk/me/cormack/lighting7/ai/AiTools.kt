@@ -648,6 +648,8 @@ class AiTools(private val state: State) {
                                 })
                             }
                             put("cycle", effect.timing.cycle)
+                            // Beat-timing plan D8: a step FX says what its cycle counts, null or not.
+                            if (effect.effect.stepCount != null) put("cycleUnit", effect.timing.cycleUnit?.name ?: CycleUnit.CYCLE.name)
                             // Its own clock, followed by no master: a beat effect's Own tempo, or Natural.
                             effect.ownBpm?.let { put("ownBpm", it) }
                             if (effect.onNatural) put("natural", true)
@@ -2526,6 +2528,7 @@ class AiTools(private val state: State) {
                 segments = spec.segments,
                 parts = spec.parts,
                 spreadUnit = spec.spreadUnit,
+                cycleUnit = spec.cycleUnit,
                 start = spec.start,
             )
         }
@@ -2604,6 +2607,7 @@ class AiTools(private val state: State) {
             segments = dynamics.segments,
             parts = dynamics.parts,
             spreadUnit = SpreadUnit.toStored(dynamics.spreadUnit),
+            cycleUnit = timing.cycleUnit?.name,
             start = FxStart.toStored(dynamics.start),
         )
         FxSpecCoercion.Strict.problem(
@@ -2619,6 +2623,8 @@ class AiTools(private val state: State) {
             segments = spec.segments,
             parts = spec.parts,
             spreadUnit = spec.spreadUnit,
+            cycleUnit = spec.cycleUnit,
+            timing = spec.timing,
             start = spec.start,
         )?.let { throw IllegalArgumentException(it) }
         state.show.fxRegistry.fxWriteProblem(spec.fxType, spec.parameters, spec.family)
@@ -2663,6 +2669,7 @@ class AiTools(private val state: State) {
             segments = dynamics.segments,
             parts = dynamics.parts,
             spreadUnit = SpreadUnit.toStored(dynamics.spreadUnit),
+            cycleUnit = timing.cycleUnit?.name,
             start = FxStart.toStored(dynamics.start),
         )
     }
@@ -2751,6 +2758,8 @@ class AiTools(private val state: State) {
     /** An effect's timing as a tool call gives it, with venue-visit plan D16's defaults filled in. */
     private data class ParsedFxTiming(
         val cycle: Double,
+        /** What [cycle] counts (beat-timing plan D8), or null on an FX with no steps. */
+        val cycleUnit: CycleUnit?,
         val speedMasterUuid: String?,
         val rateSpeedMasterUuid: String?,
         /** A beat effect's Own tempo (fx-speed plan D3), or null. */
@@ -2769,6 +2778,10 @@ class AiTools(private val state: State) {
      * for its type, else the call's — as the effect editor stamps a new effect. Null keeps meaning
      * master 1 everywhere: the stamp is a uuid written at creation, never a rule resolved later. A
      * wall-clock effect is left on Natural, since "one bar" means nothing to an effect timed in seconds.
+     *
+     * `cycleUnit` (beat-timing plan D8, D10) is `STEP` on an FX that steps and names no `cycle` — one beat
+     * a step — and the whole cycle on one that names a cycle alone; `STEP` on an FX with no steps, or
+     * beside `timing: HEAD`, is refused.
      */
     private fun parseFxTiming(obj: JsonObject, at: String): ParsedFxTiming {
         val seconds = obj.present("seconds")?.let {
@@ -2791,10 +2804,29 @@ class AiTools(private val state: State) {
         } catch (e: IllegalArgumentException) {
             throw IllegalArgumentException("$at: ${e.message}")
         }
-        val cycle = clock.cycle ?: registrationFor(obj)?.defaultCycle ?: CycleLength.ONE_BAR
+        val named = obj.present("cycleUnit")?.let {
+            val raw = (it as? JsonPrimitive)?.contentOrNull
+                ?: throw IllegalArgumentException("$at: 'cycleUnit' must be CYCLE or STEP")
+            FxSpecCoercion.Names.cycleUnit(raw)
+                ?: throw IllegalArgumentException("$at: 'cycleUnit' must be CYCLE or STEP, got '$raw'")
+        }
+        val fxType = obj["fxType"]?.jsonPrimitive?.contentOrNull
+        val fxSteps = fxType?.let { state.show.fxRegistry.steps(it) }
+        val headTiming = parseTiming(obj, at) == Timing.HEAD
+        FxSpecCoercion.Strict.cycleProblem(named, if (headTiming) Timing.HEAD else null, fxType, fxSteps)
+            ?.let { throw IllegalArgumentException("$at: $it") }
+        val cycleUnit = when {
+            fxSteps == false -> null
+            named != null -> named
+            fxSteps == null -> null
+            clock.cycle == null && !headTiming -> CycleUnit.STEP
+            else -> CycleUnit.CYCLE
+        }
+        val cycle = clock.cycle
+            ?: if (cycleUnit == CycleUnit.STEP) CycleUnit.NEW_STEP_CYCLE else registrationFor(obj)?.defaultCycle ?: CycleLength.ONE_BAR
         if (cycle <= 0.0) throw IllegalArgumentException("$at: 'cycle' must be greater than 0")
         val stamped = speed ?: if (clock.ownBpm != null) null else familyMaster
-        return ParsedFxTiming(cycle, stamped, rate, clock.ownBpm)
+        return ParsedFxTiming(cycle, cycleUnit, stamped, rate, clock.ownBpm)
     }
 
     /** The registration of the effect [obj] names, whose defaults fill what the call leaves out. */
@@ -2859,6 +2891,7 @@ class AiTools(private val state: State) {
                 segments = spec.segments,
                 parts = spec.parts,
                 spreadUnit = spec.spreadUnit,
+                cycleUnit = spec.cycleUnit,
                 start = spec.start,
                 sortOrder = index,
             )

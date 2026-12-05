@@ -42,7 +42,9 @@ interface FxSpeedRing {
  * painting the subject's first head in rig order, the lowest Local rank where two do. A **fader**
  * sets every one to its position, ×¼ to ×4 ([FxSpeed.faderSpeed]), picked up by soft takeover at
  * the lead's Speed. Each writes a cycle of whole ticks (D1), and the engine keeps each FX's elapsed
- * cycles across the change (D6).
+ * cycles across the change (D6). A Speed is of the whole cycle that runs ([FxInstance.runCycle]), so a
+ * chase counting by step (beat-timing plan D8) moves with every other FX; it keeps its unit, its step
+ * written as that cycle ÷ its steps.
  */
 class SelectionFxSpeed(private val state: State) : FxSpeedRing {
     private val logger = LoggerFactory.getLogger(SelectionFxSpeed::class.java)
@@ -105,9 +107,12 @@ class SelectionFxSpeed(private val state: State) : FxSpeedRing {
         }
         for ((fx, speed) in speeds) {
             val wallClock = isWallClock(fx)
-            val cycle = FxSpeed.cycleOf(speed, wallClock)
-            if (sameCycle(fx.timing.cycle, cycle, wallClock)) continue
-            when (val outcome = applyFxUpdate(state, fx.id, UpdateFxRequest(cycle = cycle))) {
+            val whole = FxSpeed.cycleOf(speed, wallClock)
+            if (sameCycle(fx.runCycle, whole, wallClock)) continue
+            val steps = fx.effect.stepCount
+            val cycle = if (fx.runsPerStep && steps != null) whole / steps else whole
+            val request = UpdateFxRequest(cycle = cycle, cycleUnit = fx.timing.cycleUnit?.name)
+            when (val outcome = applyFxUpdate(state, fx.id, request)) {
                 is FxUpdateOutcome.Refused -> logger.debug("Surface FX speed refused on {}: {}", fx.id, outcome.message)
                 is FxUpdateOutcome.Conflict -> logger.debug("Surface FX speed refused on {}: {}", fx.id, outcome.message)
                 else -> {}
@@ -174,7 +179,7 @@ class SelectionFxSpeed(private val state: State) : FxSpeedRing {
 
     private fun isWallClock(fx: FxInstance) = fx.registrationTimingSource == TimingSource.WALL_CLOCK
 
-    private fun speedOf(fx: FxInstance) = FxSpeed.runningSpeed(fx.timing.cycle, isWallClock(fx))
+    private fun speedOf(fx: FxInstance) = FxSpeed.runningSpeed(fx.runCycle, isWallClock(fx))
 
     private fun sameCycle(current: Double, next: Double, wallClock: Boolean): Boolean =
         if (wallClock) abs(current - next) < 1e-9 else FxPhase.beatCycleTicks(current) == FxPhase.beatCycleTicks(next)
