@@ -7,6 +7,8 @@ import { OverviewToggle, useOverviewPanels } from './overviewPanels'
 vi.mock('./GrandMasterOverviewPanel', () => ({
   GrandMasterChip: ({ onToggle }: { onToggle: () => void }) => <button data-testid="gm-chip" onClick={onToggle} />,
 }))
+let rigHasTriggers = false
+vi.mock('./effects/useCannons', () => ({ useRigHasTriggers: () => rigHasTriggers }))
 
 /**
  * The registry's whole promise is that the header toolbar and the command palette are two
@@ -48,6 +50,7 @@ function paletteRow(label: string) {
 
 beforeEach(() => {
   localStorage.clear()
+  rigHasTriggers = false
 })
 
 afterEach(() => {
@@ -89,7 +92,7 @@ describe('overview panel registry', () => {
     fireEvent.click(paletteRow('Speed Master Overview'))
 
     // `usePersistentState` writes its fallback on mount, so the others are present and `false`
-    // rather than absent — which is the stronger assertion anyway: six live keys, one moved.
+    // rather than absent — which is the stronger assertion anyway: every live key present, one moved.
     expect(localStorage.getItem('speed-master-overview-visible')).toBe('true')
     expect(localStorage.getItem('cue-slot-overview-visible')).toBe('false')
     expect(localStorage.getItem('stage-overview-visible')).toBe('false')
@@ -105,6 +108,21 @@ describe('overview panel registry', () => {
     fireEvent.click(chip)
     expect(paletteRow('Grand Master').dataset.visible).toBe('true')
     expect(paletteRow('Speed Master Overview').dataset.visible).toBe('false')
+  })
+
+  it('offers Pyro only while the rig has a fixture with a trigger, before Cue Slots', () => {
+    const { rerender } = render(<Harness />)
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).not.toContain('Pyro')
+    expect(screen.getByTestId('toolbar').children).toHaveLength(6)
+
+    rigHasTriggers = true
+    rerender(<Harness />)
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Positions', 'Fixture Overview', 'Speed Master Overview', 'Grand Master', 'Running', 'Pyro', 'Cue Slots',
+    ])
+    fireEvent.click(paletteRow('Pyro'))
+    expect(localStorage.getItem('pyro-overview-visible')).toBe('true')
+    expect(paletteRow('Running').dataset.visible).toBe('false')
   })
 
   it('registers the Running strip as a panel with a storage key of its own', () => {

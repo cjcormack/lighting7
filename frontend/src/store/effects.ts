@@ -6,10 +6,10 @@ import type { CueEvent, CueEventWriteItem } from '../api/cuesApi'
 /**
  * One-shot effects over REST (stage-view plan session 9, P2) — see `api/effectsApi.ts`.
  *
- * Arm, fire and cartridges are the **current project's** and are REST, never socket frames, so the
- * socket gains no operation. Each answers the arm as `effects.armed` carries it, and the frame
- * that follows on every window is what the chip and the panels draw: a mutation's answer is only
- * there for the caller's error handling. On the desk's public listener they are refused unless an
+ * Arm, fire, fire all loaded and cartridges are the **current project's** and are REST, never socket
+ * frames, so the socket gains no operation. The `effects.armed` frame that follows on every window is
+ * what the chip and the panels draw: a mutation's answer is only there for the caller's error
+ * handling. On the desk's public listener they are refused unless an
  * admin has allowed arming and firing (`REMOTE_EFFECTS_DISABLED`).
  *
  * A cue's events are a **whole-list write** (`PUT cues/{id}/events`), every problem at once; the
@@ -26,8 +26,21 @@ export interface EffectsStateResponse {
   rehearsal?: boolean
 }
 
+export interface FiredTube {
+  fixture: string
+  fixtureName: string
+  trigger: string
+  label: string
+  at: string
+  rehearsed: boolean
+}
+
 export interface FireResponse {
-  fired: { fixture: string; fixtureName: string; trigger: string; label: string; at: string; rehearsed: boolean }
+  fired: FiredTube
+}
+
+export interface FireLoadedResponse {
+  fired: FiredTube[]
 }
 
 const effectsApiSlice = restApi.injectEndpoints({
@@ -44,6 +57,14 @@ const effectsApiSlice = restApi.injectEndpoints({
         url: `projects/${projectId}/patches/${patchId}/fire`,
         method: 'POST',
         body: rehearse ? { trigger, rehearse: true } : { trigger },
+      }),
+    }),
+    /** Every tube holding a cartridge, together; rehearsed, every tube of every cannon. */
+    fireLoaded: build.mutation<FireLoadedResponse, { projectId: number; rehearse?: boolean }>({
+      query: ({ projectId, rehearse }) => ({
+        url: `projects/${projectId}/effects/fire-loaded`,
+        method: 'POST',
+        body: rehearse ? { rehearse: true } : {},
       }),
     }),
     /** One tube's cartridge on or off; with no [trigger], every tube of the cannon. */
@@ -80,6 +101,7 @@ const effectsApiSlice = restApi.injectEndpoints({
 export const {
   useArmEffectsMutation,
   useFireTriggerMutation,
+  useFireLoadedMutation,
   useSetCartridgeMutation,
   useSetCueEventsMutation,
   useEffectsArmQuery,

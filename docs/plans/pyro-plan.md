@@ -120,7 +120,9 @@ Steps 3 to 6 stay one step under the lock.
   every tube of the cannon. Current project only, `requireEffectsAccess`. Answers the state DTO.
   Replaces `POST …/reload`.
 - `POST /projects/{id}/effects/fire-loaded` `{rehearse?}`: D4. Answers `{fired: [...]}`; 409
-  `TRIGGER_NOT_ARMED`, `TRIGGER_NO_CARTRIDGE` or `VENUE_HOLD`.
+  `TRIGGER_NOT_ARMED`, `TRIGGER_NO_CARTRIDGE` or `VENUE_HOLD`, and, as the single fire answers them,
+  `TRIGGER_STILL_FIRING` (every loaded tube inside its pulse; one among others is left out and
+  announced) and `CARTRIDGES_NOT_READ` (session 2, from the code).
 - `effects.fired`'s `source` gains nothing; `effects.skipped`'s `reason` swaps `SPENT` for
   `NO_CARTRIDGE`.
 - A cue event on the wire: `{patchId: null, trigger: null, offsetMs}` is *all loaded*; the MCP
@@ -156,8 +158,8 @@ Never merge a later session's PR before an earlier one.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | Cartridges | in review | `claude/keen-clarke-eu0ool` | | |
-| 2 | The Pyro panel | planned | | | |
+| 1 | Cartridges | merged | `claude/keen-clarke-eu0ool` | [#536](https://github.com/cjcormack/lighting7/pull/536) | 9eb2b55 |
+| 2 | The Pyro panel | in review | `claude/eloquent-sagan-u18dkz` | | |
 | 3 | Fire all loaded, in a cue | planned | | | |
 | 4 | The arm pad | planned | | | |
 | 5 | The arm pad on a surface | planned | | | |

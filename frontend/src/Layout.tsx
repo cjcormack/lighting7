@@ -45,6 +45,7 @@ import { ArmedChip } from "./components/effects/ArmedChip"
 import { CheckChip } from "./components/check/CheckChip"
 import { GrandMasterOverviewPanel } from "./components/GrandMasterOverviewPanel"
 import { RunningOverviewPanel } from "./components/RunningOverviewPanel"
+import { PyroOverviewPanel } from "./components/effects/PyroPanel"
 import { EffectsAnnouncer } from "./components/effects/EffectsAnnouncer"
 import { OscAddressAnnouncer } from "./components/osc/OscAddressAnnouncer"
 import { RemoteSessionApprovals } from "./components/cloud/RemoteSessionApprovals"
@@ -100,7 +101,7 @@ export default function Layout() {
   const isDesktop = useMediaQuery(MD_BREAKPOINT)
 
   // **Immersive** (busk-chrome plan D7; `Immersive.dc.html`): one boolean, the window's fact
-  // *and* a live view. While it holds, the desktop sidebar, the app header, the six overview
+  // *and* a live view. While it holds, the desktop sidebar, the app header, the seven overview
   // panels and the sidebar's margin are not drawn — hidden, not collapsed, and the panels'
   // visibility is untouched so they come back on exit. On every other route the app is drawn
   // whatever the fact says: the fixtures list is navigated *from* the sidebar, and a window that
@@ -294,11 +295,14 @@ export default function Layout() {
           </header>
           )}
 
-          {/* The six overview panels, stacked in `DESCRIPTORS`' order so the toolbar reads left
+          {/* The seven overview panels, stacked in `DESCRIPTORS`' order so the toolbar reads left
               to right as these read top to bottom. Each is always rendered — but only its animated
               wrapper is: every one of them puts its live body behind `CollapsiblePanel`, which
               unmounts it once the collapse has finished. Adding a panel here means doing the same,
-              or the rig pays for it on every route the operator is on. None of the six is drawn
+              or the rig pays for it on every route the operator is on. The one standing cost is
+              Pyro's `available`, which holds the visible-patch and fixture-type lists on every
+              route so its toggle can wait for a cannon: two cached lists, refetched only when the
+              patch or the types change. None of the seven is drawn
               while immersive (D7): their toggles — on the header above and in the palette's View
               group — are withheld with them, and their stored visibility is left alone so they
               return on exit. */}
@@ -324,6 +328,9 @@ export default function Layout() {
               <RunningOverviewPanel
                 isVisible={byId.running.isVisible && !pathHasSegment(location.pathname, '/busk')}
               />
+
+              {/* Only while the rig has a cannon: its toggle goes with it. */}
+              <PyroOverviewPanel isVisible={byId.pyro.isVisible && byId.pyro.available} />
             </>
           )}
 
@@ -404,7 +411,7 @@ export default function Layout() {
           onParkChannelAtValue={() => setChannelDialogMode("park")}
           onSetChannelValue={() => setChannelDialogMode("set")}
           toggles={[
-            // The same six panels the toolbar renders, from the same array — the palette used to
+            // The same panels the toolbar renders, from the same array — the palette used to
             // declare its own copy, which is how the Stage entry drifted onto a second icon. None
             // of them while immersive: the panels are not mounted then, and a row reading "On"
             // for a panel that is not on screen, whose press draws nothing, is a control
