@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from 'react'
 import { restApi } from './restApi'
 import { lightingApi } from '../api/lightingApi'
-import { parseCheckState, type CheckMark, type CheckOrder, type CheckState } from '../api/checkWsApi'
+import { parseCheckState, type CheckMark, type CheckNudge, type CheckOrder, type CheckState } from '../api/checkWsApi'
 
-export type { CheckMark, CheckOrder, CheckReason, CheckState } from '../api/checkWsApi'
+export type { CheckAxis, CheckMark, CheckNudge, CheckOrder, CheckPad, CheckReason, CheckState } from '../api/checkWsApi'
 
 export type CheckDirection = 'NEXT' | 'LAST'
 
@@ -116,4 +116,9 @@ export function useCheck(): CheckState {
 /** Set the check's level, 0–255, over WS: the strip moves at frame rate. */
 export function setCheckLevel(level: number) {
   lightingApi.check.setLevel(level)
+}
+
+/** Nudge [key], the fixture up, off [locate] over WS: the pad moves at frame rate. */
+export function setCheckNudge(projectId: number, key: string, nudge: CheckNudge, locate: CheckNudge) {
+  lightingApi.check.setNudge(projectId, key, nudge, locate)
 }

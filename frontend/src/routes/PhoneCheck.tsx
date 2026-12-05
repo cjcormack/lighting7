@@ -3,6 +3,7 @@ import { useParams } from 'react-router'
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react'
 import { PhoneShell } from '@/components/phone/PhoneShell'
 import { CheckListBody, CheckResetConfirm } from '@/components/check/CheckList'
+import { CheckPadPanel } from '@/components/check/CheckPad'
 import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
 import { useLiveFader } from '@/components/editor/useLiveFader'
@@ -37,7 +38,8 @@ import { useIsDeskConnected } from '@/store/status'
  * holds the check, so this view only reads its state and sends its commands: a second phone shows the
  * same one, and the light stays up when this phone goes (D17). Before the first step it offers to
  * start, or to resume where the last check stopped. The fixture's name, or the order under the
- * header, opens the list, drawn in the same shell so the screen stays awake across the swap.
+ * header, opens the list, drawn in the same shell so the screen stays awake across the swap. A
+ * fixture that pans and tilts gets the pad under its card.
  */
 export function PhoneCheck() {
   const { projectId } = useParams<{ projectId: string }>()
@@ -158,6 +160,16 @@ function CheckOnRig({ projectId }: { projectId: number }) {
                     connected={connected}
                     onOpenList={() => setListOpen(true)}
                   />
+                  {check.pad != null && (
+                    <CheckPadPanel
+                      key={card.key}
+                      projectId={projectId}
+                      fixtureKey={card.key}
+                      pad={check.pad}
+                      nudge={check.nudge}
+                      connected={connected}
+                    />
+                  )}
                   {check.reasons.length > 0 ? (
                     <CheckReason check={check} />
                   ) : (

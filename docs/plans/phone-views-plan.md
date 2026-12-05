@@ -212,7 +212,7 @@ WebSocket frame, as `programmer.setPosition` is.
 | `POST …/check/end` | Ends. |
 | `POST …/check/reset` | *New check*: ends, and clears the marks and the list. |
 | `check.level {level}` (WS, inbound) | The level strip's drag. |
-| `check.nudge {pan, tilt}` (WS, inbound, session 4) | The pad's drag. |
+| `check.nudge {projectId, key, pan, tilt, locatePan, locateTilt}` (WS, inbound, session 4) | The pad's drag; ignored unless `key` is up on the project on the rig and its pad's locate is the one the drag was drawn from. |
 | `check.state` (WS, outbound) | The state with `reasons`, to every socket, on every change and on connect. |
 
 Each is refused for a project that is not current, as Locate's are. Each inbound frame has its row
@@ -274,8 +274,8 @@ session N — title*. Never merge a later session's PR before an earlier one.
 |---|---|---|---|---|---|
 | 1 | Phone home | merged | `claude/brave-hawking-ukqbb7` | [#525](https://github.com/cjcormack/lighting7/pull/525) | `5dc5de98` |
 | 2 | Check: one light at a time | merged | `claude/intelligent-edison-blktvu` | [#529](https://github.com/cjcormack/lighting7/pull/529) | `86152d19` |
-| 3 | Check: the list and the tally | in review | `claude/epic-albattani-6zfrko` | | |
-| 4 | Check: moving heads | planned | | | |
+| 3 | Check: the list and the tally | merged | `claude/epic-albattani-6zfrko` | [#532](https://github.com/cjcormack/lighting7/pull/532) | `2fc21093` |
+| 4 | Check: moving heads | in review | `claude/blissful-faraday-us7hmt` | | |
 | 5 | Notes | planned | | | |
 | 6 | Control | planned | | | |
 
@@ -515,6 +515,40 @@ Session 2 already brings a moving head up at Locate. This session lets the phone
 - **Followups gate:** a new inbound WS frame, as session 2.
 - **Checks:** `./gradlew compileTestKotlin`, then `./gradlew test --tests` for `show.*`,
   `routes.*` and `plugins.*`; `npm run check:quick`.
+
+**As run** (2026-12-05):
+
+- **The nudge is an offset off Locate, not a point:** `pan` and `tilt` in coarse DMX steps, a fine step
+  being 1/256 of one, added to every pan and tilt unit of the fixture up from its own locate, so a bar of
+  heads keeps its spread. Each frame carries the drag's whole offset, so a lost frame is made up by the
+  next. The coarse bytes go in `position` and the fine in the unit's fine channels.
+- **`check.nudge` is `{projectId, key, pan, tilt, locatePan, locateTilt}`**, a correction to §3's
+  `{pan, tilt}`: a frame for a project not on the rig, for a fixture that is no longer up, or drawn from a
+  locate that is no longer the pad's, is ignored, so a drag in flight from one phone while another steps,
+  or a frame that crosses its own *Set locate from here*, lands nowhere rather than nudging off the new
+  locate. That is the frame's refusal the tests pin; `check.level` has no project to refuse.
+- **The state carries `pad`**, the unit the pad aims (the fixture's own pan and tilt, else its first
+  head's, passing over a parked one) with each axis's locate, range and centre, so the phone draws where
+  it points and works out *Centre*. The desk keeps the nudge inside that unit's range. The manager reads
+  it when the fixture up, its locate or the rig changes and keeps it in the state, so a drag at 20 frames
+  a second resolves no Locate per socket. A fixture whose position is parked has no pad (D20).
+- **The nudge goes when the fixture up changes** (a step, a jump to another fixture, a new order that
+  lets it go) and on *End*, Clear and *New check*; a step at an end that stays put, or a jump to the
+  fixture already up, keeps it, as do the level, *Alone*, a park and a reload.
+- **Set locate from here needed nothing in `locateStore.kt`:** the store reads the desk's output, so it
+  reads the check's position like any other. `reassertLocates` now also tells the check
+  (`CheckManager.locateMoved`), which reads the pad again, drops the nudge and re-asserts at the new
+  locate; a Focus override, *Set locate* on the desk, an undo or the MCP tools moving the stored locate
+  do the same, and the state is re-sent even with no nudge, since the pad's locate moved. An undo of
+  any rig edit, and an MCP write, call it for patches whose locate is unchanged too, so the nudge goes
+  only when the pad's locate has moved by more than half a fine step.
+- **The pad is its own** (`components/check/CheckPad.tsx`): `StageJogPad` is relative but speaks stage
+  metres to the aim solver, and `PositionPads`' pad is absolute and sized for the cell editor. A drag
+  across the whole pad is the whole of each axis; *Fine* is 16 times finer.
+- **No note strip yet**, so the pad sits between the card and the level. Session 5 moves an open note to
+  a line under the name when the pad is shown, as this section says.
+- **Followups gate:** `FU-AUTH-WS-PER-MESSAGE` does not fire: `check.nudge` is a both-roles runtime
+  gesture (D26), as `check.level` is.
 
 ### Session 5 — Notes
 

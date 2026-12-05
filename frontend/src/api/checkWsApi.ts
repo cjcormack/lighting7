@@ -11,6 +11,9 @@ import { sendGesture } from './wsGesture'
  * - `check.state` `{check}` — the whole state with its reasons, to every socket on every change and
  *   on connect.
  * - `check.level` `{level}` — the level strip's drag, 0–255, at frame rate.
+ * - `check.nudge` `{projectId, key, pan, tilt, locatePan, locateTilt}` — the pad's drag: the fixture up's
+ *   whole offset off the locate the drag was drawn from, at frame rate. The desk ignores one whose
+ *   project or fixture is no longer up, or whose locate has since moved.
  *
  * The commands (start, step, jump, mark, order, *Alone*, end, *New check*) are REST: `store/check.ts`.
  */
@@ -22,6 +25,26 @@ export type CheckReason = 'VENUE_HOLD' | 'RIG_SAFE' | 'BLACKOUT' | 'GRAND_MASTER
 export type CheckOrder = 'BAR' | 'ADDRESS' | 'GROUP' | 'SELECTION'
 
 export type CheckMark = 'OK'
+
+/** The pad's nudge of the fixture up, in coarse DMX steps off its locate (a fine step is 1/256). */
+export interface CheckNudge {
+  pan: number
+  tilt: number
+}
+
+/** One axis of the pad's unit, in coarse DMX steps: where Locate puts it, its range and its centre. */
+export interface CheckAxis {
+  locate: number
+  min: number
+  max: number
+  centre: number
+}
+
+/** The unit the pad aims on the fixture up: its own pan and tilt, else its first head's. */
+export interface CheckPad {
+  pan: CheckAxis
+  tilt: CheckAxis
+}
 
 export interface CheckState {
   projectId: number | null
@@ -42,6 +65,10 @@ export interface CheckState {
   /** The fixtures marked, by key; kept across an *End* until *New check*. */
   marks: Record<string, CheckMark>
   reasons: CheckReason[]
+  /** The pad's nudge of the fixture up; null when it has none. */
+  nudge: CheckNudge | null
+  /** The pad's unit on the fixture up; null when nothing is up or it does not pan and tilt. */
+  pad: CheckPad | null
 }
 
 export const CHECK_FULL = 255
@@ -59,6 +86,8 @@ export const NO_CHECK: CheckState = {
   startedBy: null,
   marks: {},
   reasons: [],
+  nudge: null,
+  pad: null,
 }
 
 const REASONS: readonly CheckReason[] = ['VENUE_HOLD', 'RIG_SAFE', 'BLACKOUT', 'GRAND_MASTER', 'BLIND', 'PARKED']
@@ -69,6 +98,29 @@ const keysOf = (raw: unknown): string[] => (Array.isArray(raw) ? raw.filter((k):
 function marksOf(raw: unknown): Record<string, CheckMark> {
   if (raw == null || typeof raw !== 'object' || Array.isArray(raw)) return {}
   return Object.fromEntries(Object.entries(raw).filter(([, mark]) => mark === 'OK')) as Record<string, CheckMark>
+}
+
+const finite = (raw: unknown): raw is number => typeof raw === 'number' && Number.isFinite(raw)
+
+function nudgeOf(raw: unknown): CheckNudge | null {
+  if (raw == null || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  return finite(r.pan) && finite(r.tilt) ? { pan: r.pan, tilt: r.tilt } : null
+}
+
+function axisOf(raw: unknown): CheckAxis | null {
+  if (raw == null || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  if (!finite(r.locate) || !finite(r.min) || !finite(r.max) || !finite(r.centre) || r.max < r.min) return null
+  return { locate: r.locate, min: r.min, max: r.max, centre: r.centre }
+}
+
+function padOf(raw: unknown): CheckPad | null {
+  if (raw == null || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  const pan = axisOf(r.pan)
+  const tilt = axisOf(r.tilt)
+  return pan != null && tilt != null ? { pan, tilt } : null
 }
 
 /** A check as `check.state` or a REST door sends it, a field that is not what it should be read as the field's default. */
@@ -90,6 +142,8 @@ export function parseCheckState(raw: unknown): CheckState {
     reasons: Array.isArray(r.reasons)
       ? r.reasons.filter((x): x is CheckReason => REASONS.includes(x as CheckReason))
       : [],
+    nudge: nudgeOf(r.nudge),
+    pad: padOf(r.pad),
   }
 }
 
@@ -104,6 +158,11 @@ export interface CheckWsApi {
   offer(state: CheckState): void
   /** Set the check's level, 0–255. Toasts when the desk is unreachable. */
   setLevel(level: number): void
+  /**
+   * Nudge [key], the fixture up, by the drag's whole offset off [locate], the pad's locate the drag was
+   * drawn from. Toasts when the desk is unreachable.
+   */
+  setNudge(projectId: number, key: string, nudge: CheckNudge, locate: CheckNudge): void
 }
 
 export function createCheckWsApi(conn: InternalApiConnection): CheckWsApi {
@@ -137,6 +196,17 @@ export function createCheckWsApi(conn: InternalApiConnection): CheckWsApi {
     },
     setLevel: (level) => {
       sendGesture(conn, { type: 'check.level', level })
+    },
+    setNudge: (projectId, key, nudge, locate) => {
+      sendGesture(conn, {
+        type: 'check.nudge',
+        projectId,
+        key,
+        pan: nudge.pan,
+        tilt: nudge.tilt,
+        locatePan: locate.pan,
+        locateTilt: locate.tilt,
+      })
     },
   }
 }

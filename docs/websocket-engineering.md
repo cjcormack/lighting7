@@ -579,10 +579,15 @@ same value over REST, and a surface's `grandMaster` binding on a fader moves it 
 | Message | Fields | Reply |
 |---|---|---|
 | `check.level` | `level: Int` | none — `check.state` follows |
+| `check.nudge` | `projectId: Int, key: String, pan: Double, tilt: Double, locatePan: Double, locateTilt: Double` | none — `check.state` follows |
 
-The check's level, 0–255 and clamped (phone-views plan D11): the level strip on a phone, sent at frame
-rate, so it is `CONTINUOUS` in `TraceSampling.WS_MESSAGES`. Held for the next start when no check runs.
-Both roles (D26), so `FU-AUTH-WS-PER-MESSAGE` stays unfired. The commands are REST
+`check.level` is the check's level, 0–255 and clamped (phone-views plan D11): the level strip on a
+phone. Held for the next start when no check runs. `check.nudge` is the pad (D21): the fixture up's
+whole offset off its locate, in coarse DMX steps, kept inside its range, with the pad's locate the drag
+was drawn from; ignored unless `projectId` is on the rig, `key` is the fixture up and that locate is
+still the pad's, so a frame from a phone that has not seen a step, a switch or a store of the locate
+moves nothing. Both are sent at frame rate (floored at 50 ms by the client), so they are `CONTINUOUS` in
+`TraceSampling.WS_MESSAGES`. Both roles (D26), so `FU-AUTH-WS-PER-MESSAGE` stays unfired. The commands are REST
 (`POST /projects/{id}/check/start|step|end`, `PUT /projects/{id}/check`). See `docs/check-engineering.md`.
 
 ### Recent values — `RecentValuesSocket.kt`
@@ -1122,7 +1127,7 @@ Locate button has to hear it. `targets` has no default, so an empty list is sent
 
 | Message | Fields | Cadence |
 |---|---|---|
-| `check.state` | `check: {projectId, active, order, group?, list, apart, current?, level, alone, startedBy?, marks, reasons}` | Connect snapshot + broadcast |
+| `check.state` | `check: {projectId, active, order, group?, list, apart, current?, level, alone, startedBy?, marks, reasons, nudge?, pad?}` | Connect snapshot + broadcast |
 
 The live show's check, as `GET /projects/{id}/check` answers it, `StateFlow`-backed and following the
 live show through `SocketScope.subscribeShow`. It is combined with `parkStateFlow`, the venue's hold,

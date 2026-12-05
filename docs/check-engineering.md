@@ -21,6 +21,8 @@ still up when the phone that started it goes away. The phone's view is `frontend
 | `alone` | Every other fixture out while one is up; on at start. |
 | `startedBy` | The signed-in user's display name, else `Desk`. |
 | `marks` | The fixtures marked `OK` (D15), kept across *End*, a resume and a new order until *New check*. |
+| `nudge` | The pad's offset of the fixture up off its locate (§"The pad"); dropped when `current` changes or the check ends. |
+| `pad` | The unit the pad aims on the fixture up, read when `current` changes, its locate moves or the rig moves under it (a park, a reload); none when it has no pan and tilt it can move. |
 
 `Show.checkManager` is carried across a same-project reload by `ShowCarry`, with the programmer store
 that holds its slots, and `Show.resume` re-asserts it on the new show's rig (`reassert`) before the
@@ -64,6 +66,47 @@ What the check releases is read off the store's `check` slots, not from a list o
 leaves by its *End*, and one whose slots a Release took would still say a light is up. The operator's
 values under them go. The sheet still shows the slots, owned by `check`, but its × and its Release
 count pass them over (`isReleasableOwner` in `frontend/src/api/programmerWsApi.ts`).
+
+## The pad
+
+A fixture up that pans and tilts gets a pad on the phone (D21). The pad sends `check.nudge {projectId,
+key, pan, tilt, locatePan, locateTilt}`: the drag's whole offset off the fixture's locate, in coarse DMX
+steps, a fine step being 1/256 of one, so a dropped frame is made up by the next, and the pad's locate
+the drag was drawn from. The manager keeps it as `nudge` and
+asserts it with the rest of the fixture up, in the same one publish:
+
+- **Every pan and tilt unit moves by it**, the fixture's own and each head's, each from its own locate,
+  so a bar of heads keeps its spread. The coarse byte goes in the unit's `position`, and the fine where
+  the unit has fine channels; a unit with none rounds to the coarse step. Each is kept inside its
+  range as `travelToDmx` keeps a position.
+- **The pad's unit** is the fixture's own pan and tilt, else its first head's, passing over one whose
+  position is parked (`CheckRig.pad`); with none left there is no pad, so a parked head offers no drag
+  that would move nothing (D20), and the card names the park. The manager reads it into the state as
+  `pad` when the fixture up changes, its locate moves, or a park or a reload moves the rig, so a drag's
+  frames and every socket's send read it there rather than resolving Locate again. The state sends its
+  locate, range and centre per axis, which is how the phone draws where it
+  points and what *Centre* sends (the nudge that lands that unit at the centre of both axes, coarse mid
+  with fine 0, as Locate's default). The manager keeps the nudge inside that unit's range, so dragging
+  past an end and back moves at once.
+- **A nudge lands only on the fixture up, off the locate it was drawn from**: one naming another key,
+  another project, a fixture with no pad, or a locate other than the pad's (to half a fine step) is
+  ignored, as is a non-finite one. So frames still in flight from a phone that has not seen another
+  phone's step, or its own *Set locate from here*, move nothing rather than nudge off the new locate.
+- **It goes when the fixture up changes** (a step, a jump to another fixture, a new order that lets it
+  go) and on *End*, Clear and *New check*. A step at an end that stays put, or a jump to the fixture
+  already up, keeps it; a level drag, *Alone*, a park and a same-project reload keep it.
+
+*Set locate from here* is `POST /projects/{id}/locate/store` for the fixture up. The store reads the
+desk's output, not the programmer, so it reads the check's nudged position like any other write and
+needed no change for the check. Once the patch's stored locate moves, `reassertLocates` also calls
+`CheckManager.locateMoved`, which reads the pad again, drops the nudge and re-asserts: Locate's value is now the point the
+nudge stood at, so the fixture does not move, and a later check, or Locate, comes up there. A Focus
+override that changes the stored locate (*Take venue's*), *Set locate* on the desk, an undo and the MCP
+tools go the same way, and since the pad's locate moves the state is re-sent even with no nudge.
+`reassertLocates` is also called for patches whose locate did not move (an undo of any rig edit to
+them, an MCP write that re-sends the same locate), so `locateMoved` drops the nudge only when the pad's
+pan or tilt locate differs from the one it had by more than half a fine step; otherwise it re-asserts
+with the nudge kept.
 
 ## The orders
 
@@ -163,8 +206,8 @@ does not.
 
 REST under `/api/rest/projects/{id}/check` (`routes/check.kt`): `GET`, `POST start`, `POST step`,
 `POST go-to`, `POST mark`, `PUT`, `POST end` and `POST reset`, current project only, both roles, and in `projectWriteGuard`'s runtime gestures so
-an operator can check a venue's rig (D26). `check.level` (inbound, `CONTINUOUS`) is the level strip and
-`check.state` (outbound) the state (`plugins/CheckSocket.kt`). See `docs/api-reference.md` §"Check
+an operator can check a venue's rig (D26). `check.level` and `check.nudge` (inbound, `CONTINUOUS`) are the
+level strip and the pad, and `check.state` (outbound) the state (`plugins/CheckSocket.kt`). See `docs/api-reference.md` §"Check
 Endpoints" and `docs/websocket-engineering.md` §"Check".
 
 ## Tests
@@ -175,4 +218,8 @@ Record's reference, a dimmerless level, a lost key, the bar order), `show/CheckO
 orders, on the rich project's rig for the two read from the patch, `apart`, a rebuilt list, marks, a jump,
 *New check*, a lost key's mark and group, settings in one publish, and the venue, blackout and grand
 master reasons), `fx/ProgrammerAssertOwnerTest.kt`, `routes/CheckRoutesTest.kt` and
-`plugins/CheckSocketTest.kt` (the check outliving its socket, and the Blackout re-sending it).
+`show/CheckNudgeTest.kt` (the nudge, coarse and fine, kept in range, on every head, dropped by a step, a
+jump and *End*, carried by a reload, *Set locate from here*, a locate moved with no nudge, a frame from
+the old locate, and a parked position's missing pad), `plugins/CheckSocketTest.kt` (the check
+outliving its socket, the Blackout re-sending it, and a nudge for another project, fixture or locate
+moving nothing).

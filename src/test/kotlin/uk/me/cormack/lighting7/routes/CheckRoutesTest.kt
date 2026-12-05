@@ -15,6 +15,7 @@ import io.ktor.server.testing.testApplication
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.Test
 import uk.me.cormack.lighting7.models.DaoProject
+import uk.me.cormack.lighting7.show.CheckNudge
 import uk.me.cormack.lighting7.testsupport.LocateTestSupport
 import uk.me.cormack.lighting7.testsupport.RouteIntegrationTest
 import uk.me.cormack.lighting7.testsupport.jsonClient
@@ -22,6 +23,7 @@ import uk.me.cormack.lighting7.testsupport.mountTestApp
 import uk.me.cormack.lighting7.testsupport.programmerChannel
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -69,6 +71,33 @@ class CheckRoutesTest : RouteIntegrationTest() {
         assertFalse(ended.active)
         assertEquals("hex-a", ended.current, "the place is kept for the next start")
         assertNull(programmerChannel(state, 0, 1))
+    }
+
+    @Test
+    fun `the state carries the pad for a fixture that pans and tilts, and none for one that does not`() = testApplication {
+        mountTestApp(state)
+        LocateTestSupport.seedFixture(state, projectId, "martin-mac-250-mode-4", "mac-1", 1)
+        LocateTestSupport.seedHex(state, projectId, "hex-a", 40)
+        val client = jsonClient()
+
+        client.send("/start")
+        val mover: CheckStateDto = client.send("/step", """{"direction":"NEXT"}""").body()
+        assertEquals("mac-1", mover.current)
+        val pad = assertNotNull(mover.pad)
+        assertEquals(128.0, pad.tilt.locate, "tilt locates to its centre")
+        assertEquals(128.0, pad.tilt.centre)
+        assertEquals(0.0, pad.tilt.min)
+        assertEquals(255.0, pad.tilt.max)
+        assertNull(mover.nudge)
+
+        state.show.let { it.checkManager.nudge(it.checkRig, "mac-1", CheckNudge(2.0, -1.0), pad.pan.locate, pad.tilt.locate) }
+        val nudged: CheckStateDto = client.get(base).body()
+        assertEquals(CheckNudgeDto(2.0, -1.0), nudged.nudge)
+
+        val hex: CheckStateDto = client.send("/step", """{"direction":"NEXT"}""").body()
+        assertEquals("hex-a", hex.current)
+        assertNull(hex.pad, "a fixture with no pan and tilt has no pad")
+        assertNull(hex.nudge, "and the step dropped the nudge")
     }
 
     @Test

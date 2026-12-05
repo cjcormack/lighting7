@@ -195,13 +195,15 @@ private fun applyLocate(state: State, target: TargetRef): LocateApplyResult {
 /**
  * Re-assert every active locate that reaches a unit of the patches keyed [patchKeys] — after their
  * stored locate changed (`locateStore.kt`), so a head located while the operator focused it points at
- * the new value at once. A no-op when nothing located reaches them.
+ * the new value at once — and a check whose fixture up is one of them, dropping its nudge if its locate
+ * moved. A no-op when nothing located or checked reaches them.
  */
 internal fun reassertLocates(state: State, patchKeys: Set<String>) {
     if (patchKeys.isEmpty()) return
     // Untracked: it follows a stored locate that moved, and a programmer step restoring the old point
     // would put the head where nothing stores it (undo plan D14).
     WriteOrigin.with(WriteOrigin.untracked()) { reassertUntracked(state, patchKeys) }
+    state.show.let { show -> show.checkManager.locateMoved(show.checkRig, patchKeys) }
 }
 
 private fun reassertUntracked(state: State, patchKeys: Set<String>) {

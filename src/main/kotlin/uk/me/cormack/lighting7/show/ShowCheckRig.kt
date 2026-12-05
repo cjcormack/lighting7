@@ -22,7 +22,8 @@ import kotlin.math.roundToInt
  *
  * **Up** is [LocateValueResolver]'s values for the fixture and its heads, each DIMMER at the check's
  * level (phone-views plan D11); on a head whose colour is its intensity ([HeadIntensity]), its colour
- * mix and its WHITE, AMBER and UV are scaled to the level instead. **Alone** takes every other head out by *Make rig safe*'s blackout
+ * mix and its WHITE, AMBER and UV are scaled to the level instead, and every pan and tilt unit is moved
+ * by the pad's nudge (D21), fine channels included. **Alone** takes every other head out by *Make rig safe*'s blackout
  * rule, which is [HeadIntensity]'s: every DIMMER and UV to its bottom, and on a head with no dimmer
  * (nor a parent's) its colour mix to black and its WHITE and AMBER to 0 (D12). An infrastructure
  * fixture is left alone either way: out, a power dimmer would take what it feeds with it. Only writes
@@ -36,10 +37,10 @@ internal class ShowCheckRig(private val show: Show) : CheckRig {
 
     override fun has(key: String): Boolean = fixtureOrNull(key) != null
 
-    override fun assertion(current: String, level: Int, alone: Boolean): List<ProgrammerWriter.AttributeWrite> {
+    override fun assertion(current: String, level: Int, alone: Boolean, nudge: CheckNudge?): List<ProgrammerWriter.AttributeWrite> {
         val fixture = fixtureOrNull(current) ?: return emptyList()
         val heads = HeadIntensity.classify(fixtures)
-        val up = upAssignments(fixture).filter { publishable(it) == Publishability.PUBLISHABLE }
+        val up = nudged(upAssignments(fixture), nudge).filter { publishable(it) == Publishability.PUBLISHABLE }
             .map { atLevel(it, level, heads[it.fixture.targetKey]?.colourIsIntensity == true) }
         if (!alone) return up
         val upKeys = up.mapTo(HashSet()) { it.fixture.targetKey } + headKeysOf(fixture)
@@ -49,6 +50,22 @@ internal class ShowCheckRig(private val show: Show) : CheckRig {
             .flatMap { head -> fixtureOrNull(head.headKey)?.let { darkWrites(it, head.colourIsIntensity) }.orEmpty() }
             .filter { publishable(it) == Publishability.PUBLISHABLE }
         return up + out
+    }
+
+    override fun pad(key: String): CheckPad? {
+        val writes = fixtureOrNull(key)?.let(::upAssignments) ?: return null
+        return writes.firstNotNullOfOrNull { write ->
+            val position = write.value as? CueAssignmentResolver.AttributeValue.Position ?: return@firstNotNullOfOrNull null
+            if (write.attribute != POSITION || publishable(write) != Publishability.PUBLISHABLE) return@firstNotNullOfOrNull null
+            val axes = LocateValueResolver.axesOf(write.fixture) ?: return@firstNotNullOfOrNull null
+            fun axis(coarse: UByte, slider: DmxSlider, fine: Pair<String, DmxSlider>?) = CheckAxis(
+                locate = coarse.toInt() + fineOf(writes, write.fixture, fine) / 256.0,
+                min = slider.min.toDouble(),
+                max = slider.max.toDouble(),
+                centre = ((slider.min.toInt() + slider.max.toInt() + 1) / 2).toDouble(),
+            )
+            CheckPad(axis(position.pan, axes.pan, axes.panFine), axis(position.tilt, axes.tilt, axes.tiltFine))
+        }
     }
 
     /**
@@ -102,6 +119,38 @@ internal class ShowCheckRig(private val show: Show) : CheckRig {
             fixtures.storedLocateFor(patchKeyOf(fixture)),
         ).map { ProgrammerWriter.AttributeWrite(it.target, it.attribute, it.value) }
 
+    /**
+     * [writes] with every pan and tilt unit moved [nudge] off where they put it, each kept inside its
+     * range: the coarse bytes in the unit's position, and the fine where it has fine channels.
+     */
+    private fun nudged(writes: List<ProgrammerWriter.AttributeWrite>, nudge: CheckNudge?): List<ProgrammerWriter.AttributeWrite> {
+        if (nudge == null) return writes
+        val moved = HashMap<Pair<String, String>, CueAssignmentResolver.AttributeValue>()
+        val added = ArrayList<ProgrammerWriter.AttributeWrite>()
+        for (write in writes) {
+            val position = write.value as? CueAssignmentResolver.AttributeValue.Position ?: continue
+            if (write.attribute != POSITION) continue
+            val axes = LocateValueResolver.axesOf(write.fixture) ?: continue
+            val key = write.fixture.targetKey
+            val pan = axisAt(position.pan.toInt() + fineOf(writes, write.fixture, axes.panFine) / 256.0 + nudge.pan, axes.pan, axes.panFine?.second)
+            val tilt = axisAt(position.tilt.toInt() + fineOf(writes, write.fixture, axes.tiltFine) / 256.0 + nudge.tilt, axes.tilt, axes.tiltFine?.second)
+            moved[key to POSITION] = CueAssignmentResolver.AttributeValue.Position(pan.coarse, tilt.coarse)
+            for ((fine, value) in listOf(axes.panFine to pan.fine, axes.tiltFine to tilt.fine)) {
+                if (fine == null || value == null) continue
+                val written = slider(value)
+                if (writes.any { it.fixture.targetKey == key && it.attribute == fine.first }) moved[key to fine.first] = written
+                else added += ProgrammerWriter.AttributeWrite(write.fixture, fine.first, written)
+            }
+        }
+        return writes.map { write -> moved[write.fixture.targetKey to write.attribute]?.let { write.copy(value = it) } ?: write } + added
+    }
+
+    private fun fineOf(writes: List<ProgrammerWriter.AttributeWrite>, unit: GroupableFixture, fine: Pair<String, DmxSlider>?): Int {
+        if (fine == null) return 0
+        val write = writes.firstOrNull { it.fixture.targetKey == unit.targetKey && it.attribute == fine.first }
+        return (write?.value as? CueAssignmentResolver.AttributeValue.Slider)?.value?.toInt() ?: 0
+    }
+
     private fun publishable(write: ProgrammerWriter.AttributeWrite): Publishability =
         writer.publishability(write.fixture, write.attribute)
 
@@ -142,6 +191,8 @@ internal class ShowCheckRig(private val show: Show) : CheckRig {
     private fun slider(value: UByte) = CueAssignmentResolver.AttributeValue.Slider(value)
 
     private companion object {
+        const val POSITION = "position"
+
         val BLACK = CueAssignmentResolver.AttributeValue.Colour(ExtendedColour(Color.BLACK))
 
         fun times(value: UByte, level: Int): UByte = (value.toInt() * level / 255.0).roundToInt().coerceIn(0, 255).toUByte()
@@ -154,6 +205,18 @@ internal class ShowCheckRig(private val show: Show) : CheckRig {
                 times(colour.uv, level),
             ),
         )
+
+        /**
+         * An exact coarse-DMX position to [coarse]'s byte and, with [fine], the fine byte, kept inside
+         * the coarse range as [travelToDmx] keeps it.
+         */
+        fun axisAt(exact: Double, coarse: DmxSlider, fine: DmxSlider?): AxisDmx {
+            val min = coarse.min.toInt()
+            val max = coarse.max.toInt()
+            if (fine == null) return AxisDmx(exact.roundToInt().coerceIn(min, max).toUByte(), null)
+            val sixteen = (exact * 256).roundToInt().coerceIn(min * 256, max * 256)
+            return AxisDmx((sixteen / 256).toUByte(), (sixteen % 256).coerceIn(fine.min.toInt(), fine.max.toInt()).toUByte())
+        }
 
         fun scaled(slider: DmxSlider, level: Int): UByte {
             val min = slider.min.toInt()
