@@ -43,7 +43,7 @@ import type { BuskPaletteDragData } from '@/components/busking/buskDnd'
  *
  * `BroadcastChannel` is same origin **and one browser instance and profile**. So it is the two desk
  * screens, and it is deliberately never the iPad — but it is also not a Chrome window beside a
- * Safari one, not two profiles, and not one window at `localhost` beside one at the LAN name. In
+ * Safari one, not two profiles, and not one window at `localhost` beside one at a LAN address. In
  * every one of those the message would simply never arrive.
  *
  * That would be a bad way to fail — a drag that vanishes with no explanation — so the gesture does

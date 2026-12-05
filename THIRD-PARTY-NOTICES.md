@@ -178,7 +178,6 @@ In `lighting7.jar` (the desk) and `launcher.jar`.
 | `org.jetbrains.kotlinx:kotlinx-serialization-json-io-jvm` | Apache-2.0 |
 | `org.jetbrains.kotlinx:kotlinx-serialization-json-jvm` | Apache-2.0 |
 | `org.jetbrains:annotations` | Apache-2.0 |
-| `org.jmdns:jmdns` | Apache-2.0 |
 | `org.mozilla:rhino` | MPL-2.0 |
 | `org.slf4j:slf4j-api` | MIT |
 | `org.webjars:swagger-ui` | Apache-2.0 |

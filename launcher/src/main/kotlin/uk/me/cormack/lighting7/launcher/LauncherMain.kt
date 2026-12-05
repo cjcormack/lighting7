@@ -134,12 +134,11 @@ fun main() {
     }
 
     val localUrl = "http://localhost:$BACKEND_PORT/"
-    val lanUrl = "http://${deriveServiceName()}.local:$BACKEND_PORT/"
 
     runCatching { Desktop.getDesktop().browse(URI(localUrl)) }
         .onFailure { println("Could not open browser: ${it.message}") }
 
-    installTray(localUrl = localUrl, lanUrl = lanUrl, logsDir = logsDir, onQuit = onQuit)
+    installTray(localUrl = localUrl, logsDir = logsDir, onQuit = onQuit)
 
     // Block until a child dies. If the user picks Quit from the tray menu, onQuit calls
     // exitProcess(0) which preempts this loop.
@@ -339,15 +338,4 @@ private fun awaitBackendReady(port: Int, children: List<ChildProcess>): Boolean 
         Thread.sleep(500)
     }
     return false
-}
-
-/**
- * Mirrors [uk.me.cormack.lighting7.state.MdnsService.deriveServiceName]. Duplicated so
- * the launcher stays a pure-JDK module.
- */
-private fun deriveServiceName(): String {
-    val raw = runCatching { java.net.InetAddress.getLocalHost().hostName }.getOrNull()
-    val short = raw?.lowercase()?.substringBefore('.')?.takeIf { it.isNotBlank() } ?: "host"
-    val sanitized = short.replace(Regex("[^a-z0-9-]"), "-").trim('-').ifEmpty { "host" }
-    return "lighting7-$sanitized"
 }

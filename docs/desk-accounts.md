@@ -240,10 +240,12 @@ risk profile.
 
 The URL is built from the request's own `Host` header — an address the admin's browser
 just proved reachable. If that host is loopback (browsing the desk's own screen, or
-through the Vite dev proxy) it falls back to the mDNS name and then site-local IPv4
-addresses, because a QR encoding `localhost` would resolve to the *phone*. Every
-alternative is listed under the code as selectable text for a phone that can't reach the
-first one. Both devices must be on the same network; there is no cloud round-trip.
+through the Vite dev proxy) it falls back to the desk's site-local IPv4
+addresses, because a QR encoding `localhost` would resolve to the *phone*. The QR encodes the
+address of the interface holding the default route, the network most likely shared with the
+phone; with no default route (an offline show LAN) it takes the first. Every other LAN
+address is listed under the code as selectable text for a phone that can't reach the first
+one, and a loopback `Host` never is. Both devices must be on the same network; there is no cloud round-trip.
 
 `GET`/`POST /api/rest/auth/reset/{token}` are the only auth-exempt *reset* endpoints (the
 device-login pair below is the other exemption). The admin-side minting and polling endpoints

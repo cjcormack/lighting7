@@ -172,10 +172,6 @@ dependencies {
     // the supertype is invisible at compile time.
     implementation("org.jetbrains.kotlin:kotlin-scripting-compiler-embeddable")
 
-    // mDNS (Bonjour) advertisement so iPad / LAN clients reach the backend at
-    // `lighting7-<hostname>.local:8413` without entering an IP. See MdnsService.kt.
-    implementation("org.jmdns:jmdns:3.6.5")
-
     // JGit for the cloud-sync per-project working tree (phase 3 of plans/cloud-sync.md).
     // Previously pinned to 6.10.0 on the grounds that 7.x carried a larger transitive
     // footprint for jlink runtimes. That turned out not to be true: 7.7.1 resolves the same

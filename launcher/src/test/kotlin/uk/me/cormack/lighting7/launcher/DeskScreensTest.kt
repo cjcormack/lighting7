@@ -14,7 +14,7 @@ import kotlin.test.assertTrue
  *
  * Two of these are load-bearing rather than tidy. The URL must be `localhost`, because
  * installation, Keyboard Lock and Window Management are secure-context features and the desk
- * serves plain HTTP (plan D13) — a desk screen opened at the `.local` name loses all three
+ * serves plain HTTP (plan D13) — a desk screen opened at a LAN address loses all three
  * silently. And Edge must come before Chrome in *any* Program Files root, because that is the
  * order §11 settled on and a root-major search would hand a per-user Chrome the first screen.
  */

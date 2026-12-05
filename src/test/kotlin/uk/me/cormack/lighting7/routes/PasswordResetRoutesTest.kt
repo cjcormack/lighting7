@@ -19,9 +19,9 @@ import org.junit.Test
 import uk.me.cormack.lighting7.auth.AuthService
 import uk.me.cormack.lighting7.auth.ResetTokenHistoryEntry
 import uk.me.cormack.lighting7.auth.ResetTokenStatus
+import uk.me.cormack.lighting7.auth.lanAddresses
 import uk.me.cormack.lighting7.models.DaoPasswordResetToken
 import uk.me.cormack.lighting7.models.UserRole
-import uk.me.cormack.lighting7.state.MdnsService
 import uk.me.cormack.lighting7.testsupport.RouteIntegrationTest
 import uk.me.cormack.lighting7.testsupport.TEST_PASSWORD
 import uk.me.cormack.lighting7.testsupport.jsonClient
@@ -321,19 +321,20 @@ class PasswordResetRoutesTest : RouteIntegrationTest() {
         val client = jsonClient()
         val admin = client.loginCookieHeader("boss")
 
-        // `testApplication` sends `Host: localhost`, so this exercises exactly the
-        // fallback path an admin browsing the desk's own screen hits (Decision 12).
+        // The fallback path an admin browsing the desk's own screen hits (Decision 12).
         val token = client.post("/api/rest/users/${operator.userId}/reset-tokens") {
             header(HttpHeaders.Cookie, admin)
+            header(HttpHeaders.Host, "localhost:8413")
         }.body<ResetTokenResponse>()
 
         val everyUrl = listOf(token.url) + token.alternateUrls
         assertTrue(everyUrl.all { it.contains("/reset/") }, "every URL must be a redemption link")
-        assertTrue(everyUrl.any { it.contains(".local:") }, "the mDNS name is always offered: $everyUrl")
-        if (MdnsService.pickLanAddresses().isNotEmpty()) {
-            // With a LAN address available, the loopback Host header must lose to the
-            // mDNS name — a QR pointing at loopback would resolve to the phone itself.
-            assertTrue(token.url.contains(".local:"), "expected the mDNS fallback, got ${token.url}")
+        val lan = lanAddresses().map { it.hostAddress }
+        assertTrue(lan.all { ip -> everyUrl.any { it.contains("://$ip:") } }, "every LAN address is offered: $everyUrl")
+        if (lan.isNotEmpty()) {
+            // With a LAN address available, the loopback Host header must lose to it — a QR
+            // pointing at loopback would resolve to the phone itself.
+            assertTrue(lan.any { token.url.contains("://$it:") }, "expected a LAN fallback, got ${token.url}")
             assertFalse(
                 everyUrl.any { it.contains("localhost") || it.contains("127.") },
                 "no offered URL may be loopback: $everyUrl",
