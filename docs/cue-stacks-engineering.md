@@ -1392,7 +1392,7 @@ into the cue, only while the desk is armed (stage-view plan session 9; `cues-eng
   back into a cue fires nothing. **The hook only schedules** — it judges the arm and blind
   at that instant and launches one coroutine per event on the effects service's scope; nothing
   blocks the GO and nothing runs inside a caller's transaction (the pool is one SQLite connection).
-  A fire touches memory and the trigger output, and the spent tube is written by the service's own
+  A fire touches memory and the trigger output, and the fired time is written by the service's own
   worker thread, scenery's arrangement.
 - **A stack stop drops the arm.** Every stop (`stopStack` and `deactivateStack`, through `afterStop`) calls `effectsService.onStackStopped`, which
   disarms the desk — any stack stopping is a stop, and the pending events of an armed GO find the

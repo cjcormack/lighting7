@@ -1,5 +1,5 @@
 {
-  "about": "FX speed (fx-speed plan P2): the rules the desk and the editor both compute. `snaps` is a cycle in beats and whether it is a power of two of a beat, where a forever FX glides back onto its master's grid (D6); `glides` that glide's length and grid in master ticks, 24 a beat, two cycles under Bounce, null where it does not glide; `speeds` a Speed and the cycle the editor writes for it, rounded to whole ticks, with the ticks the desk runs, the Speed that runs (D1) and the chip that says it in beats (beat-timing plan D14); `taps` tap times in ms and the tempo TapTempo counts from them, null before it has two (the last four taps, any more than two seconds older than the newest dropped). The surface's FX speed (D13): `detents` an encoder's quarter-octave detents from a Speed, stopping at a power of two it would pass; `faders` a fader's position and the Speed it sets, ×¼ to ×4 stuck at each power of two; `positions` where an encoder's ring (a step a quarter of an octave, ×1 at 64, the whole ×1/512–×32 range in 28 to 84) and a fader (×¼–×4, at the nearer end past it) show a Speed. Speed per step (beat-timing plan D8): `perSteps` a step FX's `cycle` under `STEP`, its step count, the cycle that comes to (the desk's `CycleUnit.resolve`) with the ticks it runs as on a beat FX, and the chip and the editor's words for it. Shared by FxSpeedPhaseTest and fxSpeed.test.ts; change both sides together.",
+  "about": "FX speed (fx-speed plan P2): the rules the desk and the editor both compute. `snaps` is a cycle in beats and whether it is a power of two of a beat, where a forever FX glides back onto its master's grid (D6); `glides` that glide's length and grid in master ticks, 24 a beat, two cycles under Bounce, null where it does not glide; `speeds` a Speed and the cycle the editor writes for it, rounded to whole ticks, with the ticks the desk runs, the Speed that runs (D1) and the chip that says it in beats (beat-timing plan D14); `taps` tap times in ms and the tempo TapTempo counts from them, null before it has two (the last four taps, any more than two seconds older than the newest dropped). The surface's FX speed (D13): `detents` an encoder's quarter-octave detents from a Speed, stopping at a power of two it would pass; `faders` a fader's position and the Speed it sets, ×¼ to ×4 stuck at each power of two; `positions` where an encoder's ring (a step a quarter of an octave, ×1 at 64, the whole ×1/512–×32 range in 28 to 84) and a fader (×¼–×4, at the nearer end past it) show a Speed. Speed per step (beat-timing plan D8): `perSteps` a step FX's `cycle` under `STEP`, its step count, the cycle that comes to (the desk's `CycleUnit.resolve`) with the ticks it runs as on a beat FX, and the chip and the editor's words for it. The surface in each FX's own count (beats-everywhere plan D8), where a step or a head stands at 1 beat (1 s) and a whole cycle at 4 beats (2 s on the wall clock): `faderCycles` the cycle a fader's position writes, `countPositions` where a ring and a fader show a stored cycle, `countDetents` a stored cycle moved a number of quarter-octave detents, a step's or a head's held within ⅛ to 32 beats, and one already past an end left where it is when turned further past it. Shared by FxSpeedPhaseTest and fxSpeed.test.ts; change both sides together.",
   "snaps": [
     { "cycle": 0.125, "snapped": true },
     { "cycle": 0.25, "snapped": true },
@@ -88,5 +88,44 @@
     {"perStep": 1.3333333333333333, "steps": 3, "wallClock": false, "cycle": 4.0, "chip": "1.33 beats/step", "words": "1.33 beats a colour", "ticks": 96},
     {"perStep": 0.8, "steps": 5, "wallClock": false, "cycle": 4.0, "chip": "0.8 beat/step", "words": "0.8 beat a colour", "ticks": 96},
     {"perStep": 0.5, "steps": 3, "wallClock": true, "cycle": 1.5, "chip": "0.5 s/step at 120 BPM", "words": "0.5 s a colour"}
+  ],
+  "faderCycles": [
+    {"value": 64, "count": "CYCLE", "wallClock": false, "cycle": 4.0},
+    {"value": 127, "count": "CYCLE", "wallClock": false, "cycle": 1.0},
+    {"value": 0, "count": "CYCLE", "wallClock": false, "cycle": 16.0},
+    {"value": 64, "count": "STEP", "wallClock": false, "cycle": 1.0},
+    {"value": 127, "count": "STEP", "wallClock": false, "cycle": 0.25},
+    {"value": 0, "count": "STEP", "wallClock": false, "cycle": 4.0},
+    {"value": 96, "count": "HEAD", "wallClock": false, "cycle": 0.5},
+    {"value": 80, "count": "STEP", "wallClock": false, "cycle": 0.7083333333333334},
+    {"value": 64, "count": "CYCLE", "wallClock": true, "cycle": 2.0},
+    {"value": 0, "count": "CYCLE", "wallClock": true, "cycle": 8.0},
+    {"value": 127, "count": "STEP", "wallClock": true, "cycle": 0.25},
+    {"value": 48, "count": "STEP", "wallClock": true, "cycle": 1.403}
+  ],
+  "countPositions": [
+    {"cycle": 1, "count": "STEP", "wallClock": false, "ring": 64, "fader": 64},
+    {"cycle": 0.5, "count": "STEP", "wallClock": false, "ring": 68, "fader": 95},
+    {"cycle": 4, "count": "STEP", "wallClock": false, "ring": 56, "fader": 0},
+    {"cycle": 4, "count": "CYCLE", "wallClock": false, "ring": 64, "fader": 64},
+    {"cycle": 16, "count": "CYCLE", "wallClock": false, "ring": 56, "fader": 0},
+    {"cycle": 2, "count": "HEAD", "wallClock": false, "ring": 60, "fader": 32},
+    {"cycle": 1, "count": "CYCLE", "wallClock": true, "ring": 68, "fader": 95},
+    {"cycle": 0.3333333333333333, "count": "STEP", "wallClock": false, "ring": 70, "fader": 114}
+  ],
+  "countDetents": [
+    {"cycle": 1, "count": "STEP", "wallClock": false, "quarters": 1, "to": 0.8333333333333334},
+    {"cycle": 0.125, "count": "STEP", "wallClock": false, "quarters": 1, "to": 0.125},
+    {"cycle": 32, "count": "STEP", "wallClock": false, "quarters": -1, "to": 32.0},
+    {"cycle": 0.75, "count": "STEP", "wallClock": false, "quarters": -2, "to": 1.0},
+    {"cycle": 4, "count": "CYCLE", "wallClock": false, "quarters": 1, "to": 3.375},
+    {"cycle": 2048, "count": "CYCLE", "wallClock": false, "quarters": -1, "to": 2048.0},
+    {"cycle": 1, "count": "HEAD", "wallClock": true, "quarters": -1, "to": 1.189},
+    {"cycle": 64, "count": "STEP", "wallClock": false, "quarters": -1, "to": 64.0},
+    {"cycle": 64, "count": "STEP", "wallClock": false, "quarters": 1, "to": 32.0},
+    {"cycle": 0.08333333333333333, "count": "STEP", "wallClock": false, "quarters": 1, "to": 0.08333333333333333},
+    {"cycle": 0.08333333333333333, "count": "STEP", "wallClock": false, "quarters": -1, "to": 0.125},
+    {"cycle": 4096, "count": "CYCLE", "wallClock": false, "quarters": -1, "to": 4096.0},
+    {"cycle": 4096, "count": "CYCLE", "wallClock": false, "quarters": 1, "to": 2048.0}
   ]
 }

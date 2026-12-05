@@ -38,13 +38,15 @@ import uk.me.cormack.lighting7.midi.Does
 import uk.me.cormack.lighting7.midi.Subject
 import uk.me.cormack.lighting7.models.DaoCue
 import uk.me.cormack.lighting7.models.DaoCueAttributeAssignment
-import uk.me.cormack.lighting7.models.DaoEffectTubeStates
+import uk.me.cormack.lighting7.models.DaoEffectCartridges
 import uk.me.cormack.lighting7.models.DaoLook
 import uk.me.cormack.lighting7.models.DaoLookRow
 import uk.me.cormack.lighting7.models.DaoProject
+import uk.me.cormack.lighting7.models.ProjectKind
 import uk.me.cormack.lighting7.models.stripTriggerRows
 import uk.me.cormack.lighting7.models.CueEventDto
 import uk.me.cormack.lighting7.models.TargetRef
+import uk.me.cormack.lighting7.plugins.CartridgeDto
 import uk.me.cormack.lighting7.plugins.ProgrammerErrorOutMessage
 import uk.me.cormack.lighting7.plugins.ProgrammerHandler
 import uk.me.cormack.lighting7.plugins.UpdateChannelInMessage
@@ -56,6 +58,7 @@ import uk.me.cormack.lighting7.testsupport.mountTestApp
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -63,7 +66,7 @@ import kotlin.test.assertTrue
 /**
  * One-shot triggers, cue events and the arm (stage-view plan session 9), end to end over a real
  * desk with a patched Twin Shot on a MOCK universe: the write boundaries that refuse a trigger by
- * name, the trigger output that owns its channels, arm / fire / reload over REST, and cue events
+ * name, the trigger output that owns its channels, arm / fire / cartridges over REST, and cue events
  * on GO — unarmed, armed, GO TO, GO BACK, blind and the AI's `apply_cue`.
  */
 class EffectsRoutesTest : RouteIntegrationTest() {
@@ -96,6 +99,23 @@ class EffectsRoutesTest : RouteIntegrationTest() {
             setBody(body)
         }
         return if (put) client.put("/api/rest/projects/$projectId/$path", block) else client.post("/api/rest/projects/$projectId/$path", block)
+    }
+
+    /**
+     * Switch a cartridge on or off over REST, waiting out the desk's read of the stored cartridges,
+     * which a cannon patched a moment ago may still be behind.
+     */
+    private suspend fun cartridge(client: HttpClient, patchId: Int, fitted: Boolean = true, trigger: String? = null): EffectsStateDto {
+        val body = buildJsonObject { trigger?.let { put("trigger", it) }; put("fitted", fitted) }.toString()
+        return withTimeout(3_000) {
+            var resp = json(client, "patches/$patchId/cartridges", body, put = true)
+            while (resp.status == HttpStatusCode.Conflict && resp.code() == "CARTRIDGES_NOT_READ") {
+                delay(10)
+                resp = json(client, "patches/$patchId/cartridges", body, put = true)
+            }
+            assertEquals(HttpStatusCode.OK, resp.status, resp.bodyAsText())
+            resp.body<EffectsStateDto>()
+        }
     }
 
     private fun HttpResponse.code(): String? = runBlocking {
@@ -138,7 +158,7 @@ class EffectsRoutesTest : RouteIntegrationTest() {
     fun `extending a held arm keeps the events scheduled under it, and a disarm drops them`() = testApplication {
         mountTestApp(state)
         val client = jsonClient()
-        cannon(client)
+        cartridge(client, cannon(client), trigger = "A")
         val svc = state.effectsService
         svc.arm(30)
         runBlocking {
@@ -147,7 +167,6 @@ class EffectsRoutesTest : RouteIntegrationTest() {
             svc.arm(60) // an extension, not a drop
             assertEquals("output1", fires.await().trigger)
         }
-        svc.reload("cannon", null)
         runBlocking {
             val skips = async(start = CoroutineStart.UNDISPATCHED) { withTimeout(3_000) { svc.skipped.first() } }
             svc.onCueGo(1, "Q1", listOf(EffectsService.CueEventFire("cannon", "output1", 300)))
@@ -241,7 +260,7 @@ class EffectsRoutesTest : RouteIntegrationTest() {
     }
 
     @Test
-    fun `arm drives the master, a fire pulses its tube once, a spent tube sends nothing, and reload clears it`() = testApplication {
+    fun `arm drives the master, an empty tube sends nothing, a cartridge fires again and again, and switching it off empties it`() = testApplication {
         mountTestApp(state)
         val client = jsonClient()
         val patchId = cannon(client)
@@ -256,31 +275,168 @@ class EffectsRoutesTest : RouteIntegrationTest() {
         assertTrue(armed.body<EffectsStateDto>().armed)
         assertEquals(255, out(3))
 
+        // A new cannon's tubes are empty: armed, a fire still sends nothing.
+        val empty = json(client, "patches/$patchId/fire", """{"trigger":"A"}""")
+        assertEquals(HttpStatusCode.Conflict, empty.status)
+        assertEquals("TRIGGER_NO_CARTRIDGE", empty.code())
+        assertEquals(0, out(1))
+
+        val fitted = cartridge(client, patchId, trigger = "A")
+        assertEquals(listOf(CartridgeDto("cannon", "output1")), fitted.tubes)
+        awaitCartridgeRows(1)
+
         val fired = json(client, "patches/$patchId/fire", """{"trigger":"A"}""")
         assertEquals(HttpStatusCode.OK, fired.status, fired.bodyAsText())
         assertEquals("output1", fired.body<FireResponse>().fired.trigger)
         assertEquals(255, out(1))
         awaitOut(1, 0)
         assertEquals(0, out(2))
+        val first = assertNotNull(state.effectsService.armed.value.tubes.single().lastFiredAt)
+        awaitFiredAt(first)
 
+        // The cartridge stays: the tube fires again, and its fired time moves.
+        delay(5)
         val again = json(client, "patches/$patchId/fire", """{"trigger":"output1"}""")
-        assertEquals(HttpStatusCode.Conflict, again.status)
-        assertEquals("TRIGGER_SPENT", again.code())
-        assertEquals(0, out(1))
-        assertEquals(listOf("output1"), state.effectsService.armed.value.spent.map { it.trigger })
-        awaitSpentRows(1)
+        assertEquals(HttpStatusCode.OK, again.status, again.bodyAsText())
+        assertEquals(255, out(1))
+        awaitOut(1, 0)
+        val second = assertNotNull(state.effectsService.armed.value.tubes.single().lastFiredAt)
+        assertTrue(second > first, "$second after $first")
+        awaitFiredAt(second)
+
+        // Switching it on again leaves a tube with a cartridge as it is.
+        assertEquals(second, cartridge(client, patchId, trigger = "output1").tubes.single().lastFiredAt?.let { java.time.Instant.parse(it) })
 
         val unknown = json(client, "patches/$patchId/fire", """{"trigger":"output9"}""")
         assertEquals(HttpStatusCode.BadRequest, unknown.status)
+        val unknownCartridge = json(client, "patches/$patchId/cartridges", """{"trigger":"output9","fitted":true}""", put = true)
+        assertEquals(HttpStatusCode.BadRequest, unknownCartridge.status)
+        assertEquals("TRIGGER_UNKNOWN", unknownCartridge.code())
 
-        val reloaded = json(client, "patches/$patchId/reload", """{}""")
-        assertEquals(HttpStatusCode.OK, reloaded.status)
-        assertTrue(reloaded.body<EffectsStateDto>().spent.isEmpty())
-        awaitSpentRows(0)
+        // Off empties it, and on again is a fresh cartridge with no fired time.
+        assertTrue(cartridge(client, patchId, fitted = false, trigger = "A").tubes.isEmpty())
+        awaitCartridgeRows(0)
+        val refused = json(client, "patches/$patchId/fire", """{"trigger":"A"}""")
+        assertEquals("TRIGGER_NO_CARTRIDGE", refused.code())
+        assertEquals(0, out(1))
+        assertEquals(listOf(CartridgeDto("cannon", "output1")), cartridge(client, patchId, trigger = "A").tubes)
+        awaitCartridgeRows(1)
+        assertNull(transaction(state.database) { DaoEffectCartridges.selectAll().single()[DaoEffectCartridges.lastFiredAt] })
+
+        // No trigger is every tube of the cannon.
+        assertEquals(listOf("output1", "output2"), cartridge(client, patchId).tubes.map { it.trigger })
+        awaitCartridgeRows(2)
+        assertTrue(cartridge(client, patchId, fitted = false).tubes.isEmpty())
+        awaitCartridgeRows(0)
 
         val off = json(client, "effects/arm", """{"on":false}""")
         assertFalse(off.body<EffectsStateDto>().armed)
         assertEquals(0, out(3))
+    }
+
+    @Test
+    fun `the cartridge route is the current project's, and a patch it does not have is not found`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+        val patchId = cannon(client)
+        val other = transaction(state.database) { DaoProject.new { name = "Other"; isCurrent = false } }.id.value
+        val elsewhere = client.put("/api/rest/projects/$other/patches/$patchId/cartridges") {
+            contentType(ContentType.Application.Json)
+            setBody("""{"fitted":true}""")
+        }
+        assertEquals(HttpStatusCode.Conflict, elsewhere.status, elsewhere.bodyAsText())
+        val missing = json(client, "patches/99999/cartridges", """{"fitted":true}""", put = true)
+        assertEquals(HttpStatusCode.NotFound, missing.status)
+        assertTrue(state.effectsService.armed.value.tubes.isEmpty())
+    }
+
+    @Test
+    fun `an operator may fire and switch a cartridge on a venue`() {
+        for (gesture in listOf("fire", "cartridges")) {
+            assertNull(projectWriteRefusal(ProjectKind.VENUE, isAdmin = false, rest = listOf("patches", "1", gesture)), gesture)
+        }
+    }
+
+    @Test
+    fun `a fire inside the tube's pulse is refused unstamped and unannounced, and of two at once only one fires`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+        val patchId = cannon(client)
+        cartridge(client, patchId)
+        val svc = state.effectsService
+        svc.arm(30)
+
+        runBlocking {
+            val first = assertIs<EffectsService.FireOutcome.Done>(svc.fire("cannon", "output1", EffectsService.Source.PANEL))
+            val announced = async(start = CoroutineStart.UNDISPATCHED) { withTimeoutOrNull(200) { svc.fired.first() } }
+            val inside = json(client, "patches/$patchId/fire", """{"trigger":"A"}""")
+            assertEquals(HttpStatusCode.Conflict, inside.status, inside.bodyAsText())
+            assertEquals("TRIGGER_STILL_FIRING", inside.code())
+            assertNull(announced.await(), "a refused fire is not announced")
+            assertEquals(first.fired.at, svc.armed.value.tubes.single { it.trigger == "output1" }.lastFiredAt)
+            awaitOut(1, 0)
+        }
+
+        repeat(5) {
+            val start = java.util.concurrent.CountDownLatch(1)
+            val outcomes = listOf("output1", "output1", "output2").map { trigger ->
+                java.util.concurrent.CompletableFuture.supplyAsync {
+                    start.await()
+                    svc.fire("cannon", trigger, EffectsService.Source.PANEL)
+                }
+            }
+            start.countDown()
+            val results = outcomes.map { it.get(3, java.util.concurrent.TimeUnit.SECONDS) }
+            assertEquals(1, results.take(2).count { it == EffectsService.FireOutcome.StillFiring })
+            val fired = results.filterIsInstance<EffectsService.FireOutcome.Done>().map { it.fired }
+            val tubes = svc.armed.value.tubes.associate { it.trigger to it.lastFiredAt }
+            assertEquals(fired.single { it.trigger == "output1" }.at, tubes["output1"])
+            assertEquals(fired.single { it.trigger == "output2" }.at, tubes["output2"])
+            assertEquals(255, out(1))
+            assertEquals(255, out(2))
+            awaitOut(1, 0)
+            awaitOut(2, 0)
+        }
+        val latest = svc.armed.value.tubes.associate { it.trigger to it.lastFiredAt }
+        runBlocking {
+            withTimeout(3_000) {
+                while (transaction(state.database) {
+                        DaoEffectCartridges.selectAll().associate { it[DaoEffectCartridges.trigger] to it[DaoEffectCartridges.lastFiredAt] }
+                    } != latest) delay(10)
+            }
+        }
+        svc.disarm("test")
+    }
+
+    @Test
+    fun `a stored row read before a switch's write lands never undoes the switch`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+        val patchId = cannon(client)
+        cartridge(client, patchId, trigger = "A")
+        awaitCartridgeRows(1)
+        val uuid = transaction(state.database) { DaoEffectCartridges.selectAll().single()[DaoEffectCartridges.patchUuid] }
+        val svc = state.effectsService
+        assertTrue(cartridge(client, patchId, fitted = false, trigger = "A").tubes.isEmpty())
+
+        // The row as a read that ran before the worker's delete would have seen it, and an untouched tube's.
+        svc.adoptStored(listOf(EffectsService.StoredRow(uuid, "output1", null), EffectsService.StoredRow(uuid, "output2", null)))
+        svc.arm(30)
+        assertEquals(EffectsService.FireOutcome.NoCartridge, svc.fire("cannon", "output1", EffectsService.Source.PANEL))
+        assertIs<EffectsService.FireOutcome.Done>(svc.fire("cannon", "output2", EffectsService.Source.PANEL))
+        assertEquals(listOf("output2"), svc.armed.value.tubes.map { it.trigger })
+        awaitOut(2, 0)
+        svc.disarm("test")
+    }
+
+    @Test
+    fun `switching a cartridge with no show running is refused as not read`() {
+        val idle = EffectsService(state)
+        try {
+            assertEquals(EffectsService.CartridgeOutcome.NotRunning, idle.setCartridge("cannon", null, true))
+        } finally {
+            idle.close()
+        }
     }
 
     @Test
@@ -353,9 +509,10 @@ class EffectsRoutesTest : RouteIntegrationTest() {
         val q5 = cue(client, s, "5")
         val q6 = cue(client, s, "6")
         json(client, "cues/$q5/events", """{"events":[{"patchId":$patchId,"trigger":"A","offsetMs":50},{"patchId":$patchId,"trigger":"B","offsetMs":250}]}""", put = true)
+        cartridge(client, patchId)
 
         runBlocking {
-            // Unarmed: one announcement for the whole cue, nothing sent, nothing spent.
+            // Unarmed: one announcement for the whole cue, nothing sent, nothing recorded.
             val skipped = async(start = CoroutineStart.UNDISPATCHED) { withTimeout(3_000) { state.effectsService.skipped.first() } }
             state.show.cueStackManager.goToEntry(state, s, state.entryIdOf(q5))
             val skip = skipped.await()
@@ -364,18 +521,18 @@ class EffectsRoutesTest : RouteIntegrationTest() {
             assertEquals(2, skip.tubes.size)
             delay(400)
             assertEquals(listOf(0, 0), listOf(out(1), out(2)))
-            assertTrue(state.effectsService.armed.value.spent.isEmpty())
+            assertTrue(state.effectsService.armed.value.tubes.all { it.lastFiredAt == null })
 
             // Arming afterwards does not bring them back: never queued.
             state.effectsService.arm(30)
             delay(400)
-            assertTrue(state.effectsService.armed.value.spent.isEmpty())
+            assertTrue(state.effectsService.armed.value.tubes.all { it.lastFiredAt == null })
 
             // GO TO a later cue fires nothing (events never track); GO BACK into Q5 fires nothing.
             state.show.cueStackManager.goToEntry(state, s, state.entryIdOf(q6))
             state.show.cueStackManager.advanceStack(state, s, uk.me.cormack.lighting7.fx.CueStackManager.AdvanceDirection.BACKWARD)
             delay(400)
-            assertTrue(state.effectsService.armed.value.spent.isEmpty())
+            assertTrue(state.effectsService.armed.value.tubes.all { it.lastFiredAt == null })
 
             // Armed GO into Q5 from Q4: both tubes, in order, once each.
             state.show.cueStackManager.goToEntry(state, s, state.entryIdOf(q4))
@@ -387,18 +544,25 @@ class EffectsRoutesTest : RouteIntegrationTest() {
             assertTrue(fired.all { it.cueId == q5 })
             awaitOut(1, 0)
             awaitOut(2, 0)
-            assertEquals(setOf("output1", "output2"), state.effectsService.armed.value.spent.map { it.trigger }.toSet())
+            assertTrue(state.effectsService.armed.value.tubes.all { it.lastFiredAt != null })
 
-            // The same GO again: both spent, so announced and nothing sent.
+            // The same GO again with tube B emptied: A fires again, B is announced and sends nothing.
+            cartridge(client, patchId, fitted = false, trigger = "B")
             state.show.cueStackManager.goToEntry(state, s, state.entryIdOf(q4))
-            val spent = async(start = CoroutineStart.UNDISPATCHED) { withTimeout(3_000) { state.effectsService.skipped.take(2).toList() } }
+            val again = async(start = CoroutineStart.UNDISPATCHED) { withTimeout(3_000) { state.effectsService.fired.first() } }
+            val empty = async(start = CoroutineStart.UNDISPATCHED) { withTimeout(3_000) { state.effectsService.skipped.first() } }
             state.show.cueStackManager.go(state, s)
-            assertEquals(listOf(EffectsService.SkipReason.SPENT, EffectsService.SkipReason.SPENT), spent.await().map { it.reason })
+            assertEquals("output1", again.await().trigger)
+            val emptied = empty.await()
+            assertEquals(EffectsService.SkipReason.NO_CARTRIDGE, emptied.reason)
+            assertEquals(listOf("cannon" to "output2"), emptied.tubes)
+            awaitOut(1, 0)
+            assertEquals(0, out(2))
         }
     }
 
     @Test
-    fun `in blind a fire is rehearsed - announced, never sent, never spent, no arm needed`() = testApplication {
+    fun `in blind a fire is rehearsed - announced, never sent, nothing recorded, no arm or cartridge needed`() = testApplication {
         mountTestApp(state)
         val client = jsonClient()
         val patchId = cannon(client)
@@ -423,7 +587,7 @@ class EffectsRoutesTest : RouteIntegrationTest() {
             assertEquals(HttpStatusCode.OK, panel.status)
             assertTrue(panel.body<FireResponse>().fired.rehearsed)
             assertEquals(0, out(1))
-            assertTrue(state.effectsService.armed.value.spent.isEmpty())
+            assertTrue(state.effectsService.armed.value.tubes.isEmpty())
         }
 
         // A window can ask for a rehearsal outside blind (a Programmer vis source).
@@ -439,7 +603,7 @@ class EffectsRoutesTest : RouteIntegrationTest() {
     fun `the AI's apply_cue fires its events through the same hook, and set_cue_events authors them`() = testApplication {
         mountTestApp(state)
         val client = jsonClient()
-        cannon(client)
+        val patchId = cannon(client)
         val s = stack(client, "Act 1")
         val q5 = cue(client, s, "5")
         val ai = AiTools(state)
@@ -448,6 +612,7 @@ class EffectsRoutesTest : RouteIntegrationTest() {
             put("events", Json.parseToJsonElement("""[{"fixture":"cannon","trigger":"A","offsetSeconds":0.1}]"""))
         })
         assertTrue(set.success, set.description)
+        cartridge(client, patchId, trigger = "A")
         state.effectsService.arm(30)
         runBlocking {
             val fires = async(start = CoroutineStart.UNDISPATCHED) { withTimeout(3_000) { state.effectsService.fired.first() } }
@@ -494,9 +659,15 @@ class EffectsRoutesTest : RouteIntegrationTest() {
         assertEquals(1L, transaction(state.database) { DaoLookRow.count() })
     }
 
-    private fun awaitSpentRows(n: Int) = runBlocking {
+    private fun awaitCartridgeRows(n: Int) = runBlocking {
         withTimeoutOrNull(3_000) {
-            while (transaction(state.database) { DaoEffectTubeStates.selectAll().count() } != n.toLong()) delay(10)
-        } ?: error("effect_tube_state never held $n row(s)")
+            while (transaction(state.database) { DaoEffectCartridges.selectAll().count() } != n.toLong()) delay(10)
+        } ?: error("effect_cartridges never held $n row(s)")
+    }
+
+    private fun awaitFiredAt(at: java.time.Instant) = runBlocking {
+        withTimeoutOrNull(3_000) {
+            while (transaction(state.database) { DaoEffectCartridges.selectAll().map { it[DaoEffectCartridges.lastFiredAt] } } != listOf(at)) delay(10)
+        } ?: error("effect_cartridges never held one row fired at $at")
     }
 }

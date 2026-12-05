@@ -208,6 +208,7 @@ class FxFileLoader(
                     registrationId = p.metadata.id,
                     defaultDirection = p.metadata.defaultDirection,
                     stepsFrom = p.metadata.stepsFrom,
+                    defaultCycle = p.metadata.defaultCycle,
                 )
 
                 val timingSource = try {
@@ -276,7 +277,7 @@ class FxFileLoader(
         private val STEP_LIST_TYPES = listOf("colourList", "paletteList", "slotList")
 
         /** The keys a `presets:` list item may carry. */
-        private val PRESET_KEYS = setOf("name", "attribute", "parameters", "cycle", "direction", "cycleUnit")
+        private val PRESET_KEYS = setOf("name", "attribute", "parameters", "cycle", "direction", "cycleUnit", "timing")
 
         /** The keys a `controls:` list item may carry. */
         private val CONTROL_KEYS = setOf("name", "label", "scales", "shownWhen")
@@ -333,7 +334,7 @@ class FxFileLoader(
             var fxMode = "STANDARD"
             var defaultTiming = Timing.CYCLE
             var defaultDirection = FxDirection.FORWARD
-            var defaultCycle = CycleLength.ONE_BAR
+            var defaultCycle = CycleLength.FOUR_BEATS
             var timingSource = "BEAT"
             var compatibleAttributes = listOf<String>()
             var aliases: List<String>? = null
@@ -475,6 +476,9 @@ class FxFileLoader(
                     preset.cycleUnit != null && preset.cycle == null -> "preset '${preset.name}': cycleUnit says what its cycle counts, and it names none"
                     preset.cycle != null && stepsFrom != null && preset.cycleUnit == null ->
                         "preset '${preset.name}': a step FX's preset cycle says what it counts — cycleUnit: STEP or CYCLE"
+                    preset.timing != null && preset.cycleUnit != null ->
+                        "preset '${preset.name}': timing and cycleUnit each say what its cycle counts — name one"
+                    preset.timing != null && preset.cycle == null -> "preset '${preset.name}': timing says what its cycle counts, and it names none"
                     else -> null
                 }
             }
@@ -542,6 +546,7 @@ class FxFileLoader(
          *   cycle: 2.0          # beats; absent is the FX's defaultCycle
          *   direction: BOUNCE   # absent is the FX's defaultDirection
          *   cycleUnit: STEP     # a step FX's, beside a cycle: what it counts (beat-timing plan D8)
+         *   timing: HEAD        # any other FX's, beside a cycle: a head's (beats-everywhere plan D7)
          * ```
          */
         private fun parsePreset(map: Map<String, String>): FxPreset {
@@ -560,6 +565,9 @@ class FxFileLoader(
                 },
                 cycleUnit = map["cycleUnit"]?.let {
                     (CycleUnit.byName(it) ?: throw IllegalArgumentException("preset '$name': unknown cycleUnit '$it'")).name
+                },
+                timing = map["timing"]?.let {
+                    (timingOf(it.uppercase()) ?: throw IllegalArgumentException("preset '$name': unknown timing '$it'")).name
                 },
             )
         }
@@ -659,7 +667,7 @@ data class FxFileMetadata(
     val defaultTiming: Timing = Timing.CYCLE,
     val defaultDirection: FxDirection = FxDirection.FORWARD,
     /** A new instance's cycle, in beats (four beats unless the frontmatter says otherwise). */
-    val defaultCycle: Double = CycleLength.ONE_BAR,
+    val defaultCycle: Double = CycleLength.FOUR_BEATS,
     val timingSource: String = "BEAT",
     val compatibleAttributes: List<String> = emptyList(),
     val aliases: List<String>? = null,

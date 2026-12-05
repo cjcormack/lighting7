@@ -46,7 +46,7 @@ import uk.me.cormack.lighting7.models.DaoCueAdHocFxEntity
 import uk.me.cormack.lighting7.models.DaoCueLayer
 import uk.me.cormack.lighting7.models.DaoCueAttributeAssignment
 import uk.me.cormack.lighting7.models.DaoCues
-import uk.me.cormack.lighting7.models.DaoEffectTubeStates
+import uk.me.cormack.lighting7.models.DaoEffectCartridges
 import uk.me.cormack.lighting7.models.DaoFixtureGroup
 import uk.me.cormack.lighting7.models.DaoFixtureGroupMember
 import uk.me.cormack.lighting7.models.DaoFixtureGroups
@@ -488,14 +488,15 @@ class VenueAttachTest : RouteIntegrationTest() {
     }
 
     @Test
-    fun `a spent tube stays spent when its patch takes a new uuid`() {
+    fun `a tube keeps its cartridge when its patch takes a new uuid`() {
         val h = detachedShow()
+        val firedAt = nowUtc()
         val old = transaction(state.database) {
             val hex = patch(h.showId, "hex-4").apply { fixtureTypeKey = "generic-dimmer" }
-            DaoEffectTubeStates.insert {
+            DaoEffectCartridges.insert {
                 it[patchUuid] = hex.uuid
                 it[trigger] = "output1"
-                it[spentAt] = nowUtc()
+                it[lastFiredAt] = firedAt
             }
             hex.uuid
         }
@@ -503,7 +504,10 @@ class VenueAttachTest : RouteIntegrationTest() {
         transaction(state.database) {
             val kept = patch(h.showId, "hex-4").uuid
             assertTrue(kept != old, "kept under a fresh uuid")
-            assertEquals(listOf(kept), DaoEffectTubeStates.selectAll().map { it[DaoEffectTubeStates.patchUuid] })
+            assertEquals(
+                listOf(Triple(kept, "output1", firedAt)),
+                DaoEffectCartridges.selectAll().map { Triple(it[DaoEffectCartridges.patchUuid], it[DaoEffectCartridges.trigger], it[DaoEffectCartridges.lastFiredAt]) },
+            )
         }
     }
 

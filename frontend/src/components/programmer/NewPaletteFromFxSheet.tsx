@@ -91,7 +91,7 @@ export function NewPaletteFromFxSheet({
   // The **instance's** own answer, not the library entry's. They agree, but a running effect
   // reports its timing source directly and that is the nearer authority for describing this one.
   const wallClock = effect != null && isWallClock(effect, effect.timingSource)
-  const speed = effect == null ? null : fxSpeedLabel(effect.cycle, effect.timingSource, effect.ownBpm, effect.cycleUnit ?? null)
+  const speed = effect == null ? null : fxSpeedLabel(effect.cycle, effect.timingSource, effect.ownBpm, effect.cycleUnit ?? null, effect.timing ?? null)
 
   useEffect(() => {
     if (!open) return

@@ -23,7 +23,7 @@ enum class FxStart {
         get() = when (this) {
             FREE, RESTART -> 0L
             NEXT_BEAT -> MasterClock.TICKS_PER_BEAT.toLong()
-            NEXT_BAR -> (MasterClock.TICKS_PER_BEAT * CycleLength.ONE_BAR).toLong()
+            NEXT_BAR -> (MasterClock.TICKS_PER_BEAT * CycleLength.FOUR_BEATS).toLong()
         }
 
     /**

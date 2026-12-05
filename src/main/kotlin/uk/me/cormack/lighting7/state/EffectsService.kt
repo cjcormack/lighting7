@@ -15,16 +15,18 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.jetbrains.exposed.v1.jdbc.update
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.slf4j.LoggerFactory
 import uk.me.cormack.lighting7.fixture.FixtureTriggers
-import uk.me.cormack.lighting7.models.DaoEffectTubeStates
+import uk.me.cormack.lighting7.models.DaoEffectCartridges
 import uk.me.cormack.lighting7.models.DaoFixturePatches
 import uk.me.cormack.lighting7.models.RigScope
 import uk.me.cormack.lighting7.models.nowUtc
@@ -41,8 +43,8 @@ import java.util.concurrent.RejectedExecutionException
 private val logger = LoggerFactory.getLogger("EffectsService")
 
 /**
- * The desk's one-shot effects (stage-view plan session 9, D15, D16): the **arm**, every **fire**,
- * the **tubes** that are spent, and the cue events a GO schedules.
+ * The desk's one-shot effects (stage-view plan session 9, D15, D16; pyro plan): the **arm**, every
+ * **fire**, which **tubes** hold a cartridge, and the cue events a GO schedules.
  *
  * - **Arming is desk-wide and lapses.** One arm for every window, every surface and every cannon,
  *   held for [DEFAULT_ARM] unless the arm asks for longer, and dropped early on a disarm, a project
@@ -50,11 +52,13 @@ private val logger = LoggerFactory.getLogger("EffectsService")
  *   rehearsing) it holds every cannon's arm channel high through the show's [TriggerOutput].
  * - **A fire is a pulse.** The trigger channel goes to [FixtureTriggers.FIRE_LEVEL] for
  *   [FixtureTriggers.PULSE] and back to idle, timed here, written above composition through the
- *   trigger output. It needs the arm; a spent tube warns and sends nothing.
+ *   trigger output. It needs the arm and a cartridge in the tube; an empty tube warns and sends
+ *   nothing. A fire never clears the cartridge: it stamps the tube's last fired time, and the tube
+ *   fires again, once its pulse has ended: a fire inside it is refused, as one channel cannot pulse twice.
  * - **Rehearsal.** While the programmer is blind, or when the caller asks (a window whose vis source
  *   is the programmer), a fire is *rehearsed*: it is announced to every window — so the confetti
- *   still flies in every Stage view — and nothing reaches the wire, no arm is needed and no tube is
- *   spent. That is how a cue event is plotted before the night.
+ *   still flies in every Stage view — and nothing reaches the wire, no arm or cartridge is needed and
+ *   nothing is recorded. That is how a cue event is plotted before the night.
  * - **Cue events fire on GO into their cue only**, each at its offset; unarmed at GO they are
  *   skipped and announced, never queued. An event armed at GO whose arm has dropped by its offset
  *   — a disarm, a lapse, a switch, even if armed again since — is skipped too: the arm it was
@@ -62,27 +66,28 @@ private val logger = LoggerFactory.getLogger("EffectsService")
  *
  * **Nothing here blocks a GO or runs inside a caller's transaction** (the pool is one SQLite
  * connection). The GO hook only schedules; a fire touches memory and the trigger output, and the
- * spent tube is written by [worker], one thread, off every caller's path. Tube state is read into
- * memory when a show starts.
+ * cartridges are written by [worker], one thread, off every caller's path, in the order memory changed.
+ * They are read into memory when a show starts.
  *
  * Published as `effects.armed` ([armed], a `StateFlow`, so the subscription is the connect snapshot),
  * `effects.fired` ([fired]) and `effects.skipped` ([skipped]) — `plugins/EffectsSocket.kt`.
  */
 class EffectsService(private val state: State) {
 
-    /** The arm and the spent tubes, as `effects.armed` carries them. */
+    /** The arm and the tubes holding a cartridge, as `effects.armed` carries them. */
     data class ArmState(
         /** Wall clock, millis, when the arm lapses; null when disarmed. */
         val armedUntilMs: Long? = null,
         /** The programmer is blind: every fire is rehearsed. */
         val rehearsal: Boolean = false,
-        val spent: List<SpentTube> = emptyList(),
+        val tubes: List<Cartridge> = emptyList(),
         val projectId: Int? = null,
     ) {
         val armed: Boolean get() = armedUntilMs != null
     }
 
-    data class SpentTube(val fixtureKey: String, val trigger: String, val spentAt: Instant)
+    /** A tube with a cartridge in it, and when it last fired for real, if it has. */
+    data class Cartridge(val fixtureKey: String, val trigger: String, val lastFiredAt: Instant?)
 
     /** Who asked for a fire. */
     enum class Source { CUE, PANEL, SURFACE }
@@ -109,16 +114,29 @@ class EffectsService(private val state: State) {
         val cueLabel: String? = null,
     )
 
-    enum class SkipReason { UNARMED, SPENT, ARM_DROPPED, UNKNOWN_TRIGGER, VENUE_HOLD }
+    enum class SkipReason { UNARMED, NO_CARTRIDGE, STILL_FIRING, ARM_DROPPED, UNKNOWN_TRIGGER, VENUE_HOLD }
 
     /** What a request to fire one tube came to. */
     sealed interface FireOutcome {
         data class Done(val fired: Fired) : FireOutcome
         data object Unarmed : FireOutcome
-        data class Spent(val spentAt: Instant) : FireOutcome
+        /** The tube holds no cartridge: nothing is sent. */
+        data object NoCartridge : FireOutcome
+        /** The tube is still in its last fire's pulse, which one channel cannot repeat: nothing is sent or stamped. */
+        data object StillFiring : FireOutcome
         data class Unknown(val message: String) : FireOutcome
         /** The show is behind its venue on output ([VenueHoldService]): nothing is sent. */
         data class Held(val message: String) : FireOutcome
+    }
+
+    /** What switching a cartridge on or off came to. */
+    sealed interface CartridgeOutcome {
+        data class Done(val state: ArmState) : CartridgeOutcome
+        data class Unknown(val message: String) : CartridgeOutcome
+        /** No show is running, so it has no cartridges to read or change. */
+        data object NotRunning : CartridgeOutcome
+        /** The show's stored cartridges are not read yet: a change now could be undone by the read. */
+        data object NotRead : CartridgeOutcome
     }
 
     /** One event as a GO hands it over: which tube, and when after GO. */
@@ -151,16 +169,28 @@ class EffectsService(private val state: State) {
     /** Bumped on every arm, extension included: a lapse job disarms only if no arm has come since it. */
     private var lapseGeneration = 0L
 
-    /** Spent tubes by (patch uuid, trigger). */
-    private val spent = ConcurrentHashMap<Pair<UUID, String>, Instant>()
+    /** A tube's cartridge: present in [cartridges] while the tube holds one. */
+    private data class Fitted(val lastFiredAt: Instant?)
 
-    /** Patch key → uuid for the current project, so a fire by key reaches its uuid-keyed tube state. */
+    /** The tubes holding a cartridge, by (patch uuid, trigger). */
+    private val cartridges = ConcurrentHashMap<Pair<UUID, String>, Fitted>()
+
+    /**
+     * Tubes switched on or off since the show attached, under [lock]. Memory is the truth for these and
+     * the worker writes it in order, so a stored row read before that write lands never overrides it.
+     */
+    private val switched = HashSet<Pair<UUID, String>>()
+
+    /** Each tube's latest pulse, by (fixture key, trigger): only the latest fire's timer ends it. */
+    private val pulseGenerations = ConcurrentHashMap<Pair<String, String>, Long>()
+
+    /** Patch key → uuid for the current project, so a fire by key reaches its uuid-keyed cartridges. */
     @Volatile
     private var patchUuids: Map<String, UUID> = emptyMap()
 
-    /** The show's stored tube state has been read; until then no real fire is allowed (fail closed). */
+    /** The show's stored cartridges have been read; until then no real fire is allowed (fail closed). */
     @Volatile
-    private var tubesLoaded = false
+    private var cartridgesRead = false
 
     private val listener = object : FixturesChangeListener {
         override fun fixturesChanged() = refreshPatches()
@@ -175,7 +205,7 @@ class EffectsService(private val state: State) {
 
     /**
      * Follow [next], disarmed: called at start and on every project switch. The old show's pulses,
-     * lapse and pending events go with it, and its tube state is read afresh.
+     * lapse and pending events go with it, and its cartridges are read afresh.
      */
     fun attach(next: Show) {
         val previous: Show?
@@ -186,9 +216,10 @@ class EffectsService(private val state: State) {
             lapseJob = null
             armEpoch++
             show = next
-            spent.clear()
+            cartridges.clear()
+            switched.clear()
             patchUuids = emptyMap()
-            tubesLoaded = false
+            cartridgesRead = false
         }
         previous?.fixtures?.unregisterListener(listener)
         previous?.triggerOutput?.let { it.setArmHigh(false); it.endAllPulses() }
@@ -289,26 +320,32 @@ class EffectsService(private val state: State) {
         val at = nowUtc()
         if (!rehearsal) {
             if (!_armed.value.armed) return FireOutcome.Unarmed
-            // A tube whose state the desk has not read fails closed rather than firing unrecorded:
-            // the show's stored state is read at start, and a cannon patched since is looked up here.
-            if (!tubesLoaded) return FireOutcome.Unknown("The desk is still reading the cannons' tube state — try again in a moment")
-            val known = patchUuids[fixtureKey] ?: lookUpPatch(current, fixtureKey)
+            // A tube whose cartridge the desk has not read fails closed rather than guessing: the
+            // show's stored cartridges are read at start, and a cannon patched since is looked up here.
+            if (!cartridgesRead) return FireOutcome.Unknown("The desk is still reading the cannons' cartridges — try again in a moment")
+            val uuid = patchUuids[fixtureKey] ?: lookUpPatch(current, fixtureKey)
                 ?: return FireOutcome.Unknown("'$fixtureKey' is not a patched fixture in this project")
-            // The check and the mark are one step, so two fires at once cannot both find the tube loaded.
-            val uuid = synchronized(lock) {
+            // The check, the pulse and the stamp are one step under the lock, and the write is queued in
+            // it, so the worker writes in the order memory changed.
+            val pulse = synchronized(lock) {
                 if (!_armed.value.armed) return FireOutcome.Unarmed
-                spent[known to resolved.name]?.let { return FireOutcome.Spent(it) }
+                val key = uuid to resolved.name
+                val cartridge = cartridges[key] ?: return FireOutcome.NoCartridge
+                if (current.triggerOutput.isPulsing(fixtureKey, resolved.name)) return FireOutcome.StillFiring
                 if (!current.triggerOutput.startPulse(fixtureKey, resolved.name)) {
                     return FireOutcome.Unknown(unknownTrigger(current, fixtureKey, trigger))
                 }
-                spent[known to resolved.name] = at
-                known
+                // Two fires racing to the lock keep the later time, whichever reaches it first.
+                val stamp = cartridge.lastFiredAt?.let { maxOf(it, at) } ?: at
+                cartridges[key] = Fitted(lastFiredAt = stamp)
+                submit { writeFired(uuid, resolved.name, stamp) }
+                // A disarm ends a pulse early, so a fire after it must not be cut short by the old timer.
+                pulseGenerations.merge(fixtureKey to resolved.name, 1L, Long::plus)
             }
             scope.launch {
                 delay(FixtureTriggers.PULSE.toMillis())
-                current.triggerOutput.endPulse(fixtureKey, resolved.name)
+                if (pulseGenerations[fixtureKey to resolved.name] == pulse) current.triggerOutput.endPulse(fixtureKey, resolved.name)
             }
-            submit { writeSpent(uuid, resolved.name, at) }
             logger.info("Fired '{}' on '{}' ({})", resolved.name, fixtureKey, source)
             publish()
         } else {
@@ -324,25 +361,46 @@ class EffectsService(private val state: State) {
         when (val outcome = fire(fixtureKey, trigger, Source.SURFACE)) {
             is FireOutcome.Done -> Unit
             FireOutcome.Unarmed -> announce(SkipReason.UNARMED, "Not armed: the surface's fire on '$fixtureKey' did nothing", listOf(fixtureKey to trigger), Source.SURFACE)
-            is FireOutcome.Spent -> announce(SkipReason.SPENT, "'$fixtureKey' $trigger is spent — reload it first", listOf(fixtureKey to trigger), Source.SURFACE)
+            FireOutcome.NoCartridge -> announce(SkipReason.NO_CARTRIDGE, "'$fixtureKey' $trigger holds no cartridge: the surface's fire did nothing", listOf(fixtureKey to trigger), Source.SURFACE)
+            FireOutcome.StillFiring -> announce(SkipReason.STILL_FIRING, "'$fixtureKey' $trigger was still firing: the surface's fire did nothing", listOf(fixtureKey to trigger), Source.SURFACE)
             is FireOutcome.Unknown -> announce(SkipReason.UNKNOWN_TRIGGER, outcome.message, listOf(fixtureKey to trigger), Source.SURFACE)
             is FireOutcome.Held -> announce(SkipReason.VENUE_HOLD, outcome.message, listOf(fixtureKey to trigger), Source.SURFACE)
         }
     }
 
-    /** Mark a tube — or, with [trigger] null, every tube of [fixtureKey] — loaded again. */
-    fun reload(fixtureKey: String, trigger: String?): ArmState {
-        val current = show ?: return _armed.value
-        val uuid = patchUuids[fixtureKey] ?: return _armed.value
-        val names = current.triggerOutput.triggersOf(fixtureKey)
+    /**
+     * Switch the cartridge in one tube — or, with [trigger] null, every tube of [fixtureKey] — on or off.
+     * On writes a cartridge with no fired time where the tube had none, and leaves a tube that has one
+     * as it is; off empties it. Refused until the show's stored cartridges are read, which would otherwise put
+     * back a cartridge just switched off.
+     */
+    fun setCartridge(fixtureKey: String, trigger: String?, fitted: Boolean): CartridgeOutcome {
+        val current = show ?: return CartridgeOutcome.NotRunning
+        if (!cartridgesRead) return CartridgeOutcome.NotRead
+        val triggers = current.triggerOutput.triggersOf(fixtureKey)
+        if (triggers.isEmpty()) return CartridgeOutcome.Unknown(unknownTrigger(current, fixtureKey, trigger.orEmpty()))
+        val names = triggers
             .filter { trigger == null || it.name.equals(trigger, ignoreCase = true) || it.spec.label.equals(trigger, ignoreCase = true) }
             .map { it.name }
-        if (names.isEmpty()) return _armed.value
-        names.forEach { spent.remove(uuid to it) }
-        submit { clearSpent(uuid, names) }
-        logger.info("Reloaded {} on '{}'", names.joinToString(), fixtureKey)
-        publish()
-        return _armed.value
+        if (names.isEmpty()) return CartridgeOutcome.Unknown(unknownTrigger(current, fixtureKey, trigger.orEmpty()))
+        val uuid = patchUuids[fixtureKey] ?: lookUpPatch(current, fixtureKey)
+            ?: return CartridgeOutcome.Unknown("'$fixtureKey' is not a patched fixture in this project")
+        val changed = synchronized(lock) {
+            val changed = names.filter { (cartridges[uuid to it] != null) != fitted }
+            if (changed.isNotEmpty()) {
+                changed.forEach {
+                    switched += uuid to it
+                    if (fitted) cartridges[uuid to it] = Fitted(lastFiredAt = null) else cartridges.remove(uuid to it)
+                }
+                submit { writeCartridges(uuid, changed, fitted) }
+            }
+            changed
+        }
+        if (changed.isNotEmpty()) {
+            logger.info("Cartridge {} in {} on '{}'", if (fitted) "fitted" else "removed", changed.joinToString(), fixtureKey)
+            publish()
+        }
+        return CartridgeOutcome.Done(_armed.value)
     }
 
     // ─── Cue events ──────────────────────────────────────────────────────────────────────────
@@ -388,9 +446,13 @@ class EffectsService(private val state: State) {
             is FireOutcome.Done -> Unit
             // The arm can only have lapsed in the instant between the check above and the fire.
             FireOutcome.Unarmed -> announce(SkipReason.ARM_DROPPED, "The arm dropped before $cueLabel's event on '${event.fixtureKey}' fired", listOf(event.fixtureKey to event.trigger), Source.CUE, cueId, cueLabel)
-            is FireOutcome.Spent -> {
-                logger.warn("Cue {}: '{}' {} is spent; skipped", cueLabel, event.fixtureKey, event.trigger)
-                announce(SkipReason.SPENT, "$cueLabel: '${event.fixtureKey}' ${event.trigger} is spent — nothing sent", listOf(event.fixtureKey to event.trigger), Source.CUE, cueId, cueLabel)
+            FireOutcome.NoCartridge -> {
+                logger.warn("Cue {}: '{}' {} holds no cartridge; skipped", cueLabel, event.fixtureKey, event.trigger)
+                announce(SkipReason.NO_CARTRIDGE, "$cueLabel: '${event.fixtureKey}' ${event.trigger} holds no cartridge — nothing sent", listOf(event.fixtureKey to event.trigger), Source.CUE, cueId, cueLabel)
+            }
+            FireOutcome.StillFiring -> {
+                logger.warn("Cue {}: '{}' {} was still firing; skipped", cueLabel, event.fixtureKey, event.trigger)
+                announce(SkipReason.STILL_FIRING, "$cueLabel: '${event.fixtureKey}' ${event.trigger} was still firing — nothing sent", listOf(event.fixtureKey to event.trigger), Source.CUE, cueId, cueLabel)
             }
             is FireOutcome.Unknown -> {
                 logger.warn("Cue {}: {}", cueLabel, outcome.message)
@@ -415,29 +477,30 @@ class EffectsService(private val state: State) {
 
     // ─── Publishing ──────────────────────────────────────────────────────────────────────────
 
-    /** Snapshot and store under one lock, so a slower publish can never put back an older spent list. */
+    /** Snapshot and store under one lock, so a slower publish can never put back an older tube list. */
     private fun publish() {
         synchronized(lock) {
             val current = show
             val byUuid = patchUuids.entries.associate { (k, v) -> v to k }
-            val tubes = spent.entries.mapNotNull { (key, at) ->
+            val tubes = cartridges.entries.mapNotNull { (key, cartridge) ->
                 val fixtureKey = byUuid[key.first] ?: return@mapNotNull null
-                SpentTube(fixtureKey, key.second, at)
+                Cartridge(fixtureKey, key.second, cartridge.lastFiredAt)
             }.sortedWith(compareBy({ it.fixtureKey }, { it.trigger }))
             _armed.value = _armed.value.copy(
                 rehearsal = current?.let { blind(it) } ?: false,
-                spent = tubes,
+                tubes = tubes,
                 projectId = current?.project?.id?.value,
             )
         }
     }
 
-    // ─── Tube state (the worker) ─────────────────────────────────────────────────────────────
+    // ─── Cartridges (the worker) ─────────────────────────────────────────────────────────────
 
     private fun refreshPatches() {
         val current = show ?: return
         submit {
-            patchUuids = readPatchUuids(current)
+            val uuids = readPatchUuids(current)
+            synchronized(lock) { if (show === current) patchUuids = uuids }
             publish()
         }
     }
@@ -445,32 +508,55 @@ class EffectsService(private val state: State) {
     private fun loadTubes(target: Show) {
         val uuids = readPatchUuids(target)
         val rows = transaction(state.database) {
-            DaoEffectTubeStates.selectAll().where { DaoEffectTubeStates.patchUuid inList uuids.values.toList() }
-                .map { (it[DaoEffectTubeStates.patchUuid] to it[DaoEffectTubeStates.trigger]) to it[DaoEffectTubeStates.spentAt] }
+            DaoEffectCartridges.selectAll().where { DaoEffectCartridges.patchUuid inList uuids.values.toList() }.map(::storedRow)
         }
-        if (show !== target) return
-        patchUuids = uuids
-        rows.forEach { (k, at) -> spent.putIfAbsent(k, at) }
-        tubesLoaded = true
+        synchronized(lock) {
+            if (show !== target) return
+            patchUuids = uuids
+            adoptStored(rows)
+            cartridgesRead = true
+        }
         publish()
     }
 
     /**
-     * A cannon patched since the show's tube state was read, which the worker's refresh has not
-     * reached yet: its uuid and any spent row it has, read now so a fire neither waits nor goes
-     * unrecorded. Off every transaction — a fire never runs inside one.
+     * A cannon patched since the show's cartridges were read, which the worker's refresh has not
+     * reached yet: its uuid and any cartridges it has, read now so a fire neither waits nor guesses.
+     * Off every transaction — a fire never runs inside one.
      */
     private fun lookUpPatch(target: Show, fixtureKey: String): UUID? {
         val (uuid, rows) = transaction(state.database) {
             val uuid = RigScope.of(target.project).patches(DaoFixturePatches.key eq fixtureKey)
                 .firstOrNull()?.uuid ?: return@transaction null to emptyList()
-            uuid to DaoEffectTubeStates.selectAll().where { DaoEffectTubeStates.patchUuid eq uuid }
-                .map { (it[DaoEffectTubeStates.patchUuid] to it[DaoEffectTubeStates.trigger]) to it[DaoEffectTubeStates.spentAt] }
+            uuid to DaoEffectCartridges.selectAll().where { DaoEffectCartridges.patchUuid eq uuid }.map(::storedRow)
         }
-        if (uuid == null || show !== target) return null
-        rows.forEach { (k, at) -> spent.putIfAbsent(k, at) }
-        patchUuids = patchUuids + (fixtureKey to uuid)
+        if (uuid == null) return null
+        synchronized(lock) {
+            if (show !== target) return null
+            adoptStored(rows)
+            patchUuids = patchUuids + (fixtureKey to uuid)
+        }
         return uuid
+    }
+
+    /** A stored cartridge row as read, before [adoptStored] decides whether memory takes it. */
+    internal data class StoredRow(val patchUuid: UUID, val trigger: String, val lastFiredAt: Instant?)
+
+    private fun storedRow(row: ResultRow) =
+        StoredRow(row[DaoEffectCartridges.patchUuid], row[DaoEffectCartridges.trigger], row[DaoEffectCartridges.lastFiredAt])
+
+    /**
+     * Take stored rows into memory, under [lock], for tubes memory does not hold: a tube already holding
+     * a cartridge keeps its own fired time, and a tube [switched] since the show attached keeps what the
+     * switch made it, as the row may predate the write that switch queued.
+     */
+    internal fun adoptStored(rows: List<StoredRow>) {
+        synchronized(lock) {
+            rows.forEach { row ->
+                val key = row.patchUuid to row.trigger
+                if (key !in switched) cartridges.putIfAbsent(key, Fitted(row.lastFiredAt))
+            }
+        }
     }
 
     private fun readPatchUuids(target: Show): Map<String, UUID> = transaction(state.database) {
@@ -479,20 +565,26 @@ class EffectsService(private val state: State) {
             .associate { it.key to it.uuid }
     }
 
-    private fun writeSpent(uuid: UUID, trigger: String, at: Instant) {
+    /** A fire's stamp. Updates only: a fire never fits a cartridge, and one switched off since stays off. */
+    private fun writeFired(uuid: UUID, trigger: String, at: Instant) {
         transaction(state.database) {
-            DaoEffectTubeStates.deleteWhere { (DaoEffectTubeStates.patchUuid eq uuid) and (DaoEffectTubeStates.trigger eq trigger) }
-            DaoEffectTubeStates.insert {
-                it[patchUuid] = uuid
-                it[DaoEffectTubeStates.trigger] = trigger
-                it[spentAt] = at
+            DaoEffectCartridges.update({ (DaoEffectCartridges.patchUuid eq uuid) and (DaoEffectCartridges.trigger eq trigger) }) {
+                it[lastFiredAt] = at
             }
         }
     }
 
-    private fun clearSpent(uuid: UUID, triggers: List<String>) {
+    private fun writeCartridges(uuid: UUID, triggers: List<String>, fitted: Boolean) {
         transaction(state.database) {
-            DaoEffectTubeStates.deleteWhere { (DaoEffectTubeStates.patchUuid eq uuid) and (DaoEffectTubeStates.trigger inList triggers) }
+            DaoEffectCartridges.deleteWhere { (DaoEffectCartridges.patchUuid eq uuid) and (DaoEffectCartridges.trigger inList triggers) }
+            if (fitted) {
+                triggers.forEach { name ->
+                    DaoEffectCartridges.insert {
+                        it[patchUuid] = uuid
+                        it[DaoEffectCartridges.trigger] = name
+                    }
+                }
+            }
         }
     }
 
@@ -503,7 +595,7 @@ class EffectsService(private val state: State) {
                 try {
                     work()
                 } catch (e: Exception) {
-                    logger.error("Tube state update failed", e)
+                    logger.error("Cartridge write failed; the desk keeps the change in memory", e)
                 }
             }
         } catch (_: RejectedExecutionException) {

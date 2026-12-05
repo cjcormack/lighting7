@@ -303,8 +303,13 @@ FX reference timing via `CycleLength` constants:
 | `HALF_BEAT` | 0.5 | Half beat |
 | `ONE_BEAT` | 1.0 | One beat |
 | `TWO_BEATS` | 2.0 | Two beats |
-| `ONE_BAR` | 4.0 | Four beats — a new FX's default (venue-visit plan D16). The name is a script's; the desk says beats |
-| `TWO_BARS` | 8.0 | Eight beats |
+| `FOUR_BEATS` | 4.0 | Four beats — a new FX's default (venue-visit plan D16) |
+| `EIGHT_BEATS` | 8.0 | Eight beats |
+| `ONE_BAR`, `TWO_BARS` | 4.0, 8.0 | Aliases of the two above, kept so older scripts compile (beats-everywhere plan D9) |
+
+A script's FX that names no cycle takes a new FX's rule, as the add routes and MCP do (D10,
+`CycleUnit.forNewFx`): its `defaultCycle`, or one beat a step on a step FX
+(`docs/show-scripts-engineering.md` §"An FX's cycle in a script").
 
 What a person reads is the FX's **Speed** (fx-speed plan D1, D2), a view of the stored `cycle` that
 says **beats, never bars** (beat-timing plan D14): a master has no time signature. An FX with no
@@ -327,8 +332,8 @@ the FX runs at, live: *4 beats a cycle · 1.82 s at 132 BPM*. A wall-clock FX ha
 its seconds alone: *2 s a cycle at 120 BPM*. Chips read `4 beats/cycle · M1`, `8 beats/cycle · Own
 96`, and `4 s/cycle at 120 BPM` on a wall-clock FX: a chip does not know a rate master's tempo, and
 the stored cycle is seconds only at Natural's 120, so it names that tempo (the *One cycle* row says
-`at 120 BPM` beside its chips off Natural) and the readout gives the seconds that run. Only a
-surface's *FX speed* (§"Control-surface bindings") still says ×. The arithmetic, the snaps and the
+`at 120 BPM` beside its chips off Natural) and the readout gives the seconds that run. A surface's
+*FX speed* (§"Control-surface bindings") works in each FX's own count too. The arithmetic, the snaps and the
 words are `frontend/src/lib/fxSpeed.ts`, pinned to the desk's snap and whole ticks, and to
 `TapTempo`, by `src/test/resources/fx/fxSpeed.fixture.json` (`FxSpeedPhaseTest`, `fxSpeed.test.ts`).
 
@@ -374,7 +379,7 @@ count a whole-tick cycle. A `STEP` FX with no count (a row whose type lost its `
   nothing changed edits nothing in place.
 - **Existing chases moved (D13).** Database step 19 (`state/CycleUnitMigration.kt`) and the importer
   (`state/CycleUnitConversion.kt`, run over each project it writes) give every stored built-in step FX
-  with no unit one: `STEP` at `cycle ÷ steps`, or `CYCLE` on *One cycle for: Each head* or with no step
+  with no unit one: `STEP` at `cycle ÷ steps`, or `CYCLE` on `timing: HEAD` or with no step
   (`LegacyNames.perStepCycle`). Either runs the ticks it ran; on Own tempo, whose cycle is a double, the
   phase can differ by that double's rounding and no more. The count is `fx/StoredSteps.kt`'s, the
   built-in's frontmatter over the stored parameters (and, for Palette Steps, the palettes as
@@ -387,15 +392,14 @@ count a whole-tick cycle. A `STEP` FX with no count (a row whose type lost its `
   `defaultCycle`. A step FX's preset that names a cycle names its `cycleUnit` beside it (the loader
   refuses one without, and a unit on an FX with no steps), and the picker starts it so: Colour Fade
   is two beats a step. A cycle sent with no unit is the whole cycle, as it always was; so is one on
-  *One cycle for: Each head*.
+  `timing: HEAD`.
 - **An edit (`PUT /fx/{id}`, `requestedTimingEdit`).** A unit sent without a cycle keeps the cycle
   that runs, converted by the step count. A cycle sent without a unit is the whole cycle, so the editor
   sends the unit with every cycle. A swap onto an FX with no steps keeps the cycle it ran as a whole
   cycle; one onto a step FX from an FX with none keeps it as `CYCLE`. A swap that also moves the clock
   (Own tempo to Natural, or back) converts that kept cycle as it does any kept cycle
   (`FxEdit.newTimingKeepsCycle`). A surface's *FX speed* reads and sets
-  the whole cycle that runs, writing a `STEP` FX's step as that cycle ÷ its steps and keeping the unit,
-  and a busk or AI press's cycle override is a whole cycle's beats
+  the cycle as stored, in its unit: a `STEP` FX's step (beats-everywhere plan D8), and a busk or AI press's cycle override is a whole cycle's beats
   (`LookFxSpec.withCycleOverride` moves a step FX to `CYCLE` under one).
 - **A step added or removed keeps the beat (D11).** When both instances are `STEP` with the same
   per-step cycle and only the count moved, `keepCycles` keeps the whole cycles run and the distance
@@ -406,9 +410,11 @@ count a whole-tick cycle. A `STEP` FX with no count (a row whose type lost its `
 The editor's Speed section on a step FX under `STEP` reads *Each colour* (the FX's own word: *Each
 palette*, *Each slot*), chips ¼, ½, 1 beat, 2 and 4 and a typed value, and a readout of the step, the
 count and the cycle: *1 beat a colour · 3 colours, 3 beats a cycle · 0.5 s a colour at 120 BPM*.
-*Count by: Step · Whole cycle* beneath moves the unit keeping the cycle that runs (and leaves *One
-cycle for: Each head*, which `STEP` hides). Chips read `1 beat/step · M1`, and `0.5 s/step at 120 BPM` on a wall-clock FX. The per-step arithmetic and
-words are in `frontend/src/lib/fxSpeed.ts`, pinned by the shared fixture's `perSteps`.
+*Count by: Step · Whole cycle* beneath moves the unit keeping the cycle that runs (and leaves
+`timing: HEAD`, which `STEP` overrides). A step FX is never offered Head (D12); one stored on `CYCLE`
+with `timing: HEAD` reads *Count by: Step · Head · Whole cycle* so it can move off it. Chips read
+`1 beat/step · M1`, and `0.5 s/step at 120 BPM` on a wall-clock FX. The per-step arithmetic and words
+are in `frontend/src/lib/fxSpeed.ts`, pinned by the shared fixture's `perSteps`.
 
 ## FX types
 
@@ -442,7 +448,7 @@ FX that produce RGB colour values.
 | `ColourCycle` | Step through a list of literal colours, each giving way to the next by `between`: Cut, Fade (over `fade` of its step), Smooth (a cosine across it) or Split (their split held for `fade` of its step) | `colours`, `between`, `fade` |
 | `RainbowCycle` | Hue rotation | `saturation`, `brightness` |
 | `ColourStrobe` | Flash colour | `onColour`, `offColour`, `width` |
-| `ColourWave` | Sine between two — **legacy**: runs and edits stored ones, offered nowhere | `colourA`, `colourB` |
+| `ColourWave` | Sine between two — **legacy**: runs and edits stored ones Colour Cycle cannot play, offered nowhere | `colourA`, `colourB` |
 | `ColourFade` | Linear fade, bouncing by default — **legacy**, likewise | `fromColour`, `toColour` |
 | `ColourFlicker` | Random variation | `baseColour`, `variation` |
 
@@ -580,7 +586,9 @@ numDistinctSlots` of the cycle and a Pulse plays its attack, hold and release wi
 rests low for the rest, so with the heads spread over the cycle exactly one is on at a time whatever
 the selection (grandMA3's Adaptive Width). It reads the context the FX already gets — the slots left
 after Segments, Wings and Parts — so it is a parameter, not an engine field; on one head it is on the
-whole cycle. Its preset *Chase* (Square, `HEAD`) sits with *Strobe*.
+whole cycle. Its preset *Chase* (Square, `HEAD`) sits with *Strobe*, and counts its cycle per head
+(`timing: HEAD`, `cycle: 1.0`, beats-everywhere plan D6): one beat a head, so a head added keeps a head
+a beat where a whole-cycle Chase would make every head shorter. A Chase stored before keeps its timing.
 
 **On an attribute.** The frontmatter's `attributeDefaults` are the parameters a Wave on that attribute
 starts with where its own name none — `zoom` and `focus` 64–192, `iris` and `frost` 0–160, the old
@@ -604,7 +612,7 @@ running Wave drives. A project FX definition may not take the id `Wave` (`retire
 
 **Presets** (D4) keep the familiar names in the picker: frontmatter `presets`, each a `name`, an
 `attribute`, `parameters` over the FX's defaults and, where they differ from the FX's, a `cycle` and
-`direction`; a step FX's preset that names a `cycle` names its `cycleUnit` beside it (§"Speed per step"). Wave's are *Strobe* (Square at 10 %, on the dimmer), *Chase* (Square on for one head), *Zoom Wave*, *Iris Pulse*, *Frost
+`direction`; a step FX's preset that names a `cycle` names its `cycleUnit` beside it (§"Speed per step"). Any other FX's may name `timing: HEAD` beside its `cycle` (§"Timing"). Wave's are *Strobe* (Square at 10 %, on the dimmer), *Chase* (Square on for one head, one beat a head), *Zoom Wave*, *Iris Pulse*, *Frost
 Pulse* and *Focus Pull* (Ramp up, `SINE_IN_OUT`, bouncing at two beats). The library answers them
 (`FxTypeInfo.presets`, `FxPreset`), `describe_rig` lists them beside each FX's attributes, and the picker draws each under the
 family its attribute gives, on a head that has the attribute (`FxPicker`); a tap starts Wave with the
@@ -673,13 +681,34 @@ two-beat bounce one way in four) and *Colour Wave* (black to white, Smooth). The
 plan added `SPLIT` to `between` and the preset *Split Chase* (§"Step FX (`FxOutput.Steps`)" below).
 
 **Legacy.** P3 refused two mappings, so **Colour Wave** and **Colour Fade** stay registered with
-`legacy: true` in their frontmatter (`FxRegistration.legacy`, the library's `legacy`): a stored one
-runs and edits as before and is still written back under its own id, but the picker, the palette
-editor's FX list, the FX Library page and `describe_rig` leave a legacy FX out, so nothing new is made
-of one. Colour Cycle draws each a DMX step apart: Smooth a quarter-cycle on is Colour Wave's sine, but
-the cosine and the sine floor either side of a byte at some phases (4 of 97 on a mixed pair), and
-Fade at twice the cycle is Colour Fade's bounce but for the turn, where the bounce's reversed phase
-reads 2ε short of the end and floors a step below Colour Cycle's own fall.
+`legacy: true` in their frontmatter (`FxRegistration.legacy`, the library's `legacy`). Most stored ones
+move onto Colour Cycle (below); one that stays runs and edits as before and is still written back under its
+own id, but the picker, the palette editor's FX list, the FX Library page and `describe_rig` leave a legacy
+FX out, so nothing new is made of one.
+
+**Moving legacy colour FX** (beats-everywhere plan D11, D12). Within one DMX step, Colour Cycle plays most
+stored ones, so database step 21 and the importer move those onto it (`LegacyNames.legacyColourMove`, through
+`state/LegacyColourConversion.kt`), counting per step:
+
+| Legacy FX | Colour Cycle | Phase offset | Spread, runs |
+|---|---|---|---|
+| Colour Fade, Bounce | `between: FADE`, `fade: 1`, Forward, `STEP` at the old cycle (Head: `CYCLE` at twice it) | `(f mod 2) ÷ 2` | halved |
+| Colour Wave, Forward | `between: SMOOTH`, `STEP` at half the old cycle (Head: `CYCLE` at it) | `f + ¼` | as they were |
+| Colour Wave, Backward | likewise | `f − ¼` | as they were |
+
+Smooth over two colours is `(1 − cos 2πq) ÷ 2` and Colour Wave `(1 + sin 2πφ) ÷ 2`, the same curve a quarter-cycle
+apart; Colour Fade's bounce is one Fade across two colours at twice the cycle. Each colour moves as the old FX read
+it, a default for a blank one. The rest stay on their legacy FX, logged with why: a Colour Fade on Forward or
+Backward (a ramp that snaps back), with odd runs (ending halfway through a Colour Cycle), under the Ping-pong Order
+(whose triangle sweeps each cycle, not the doubled one), whose cycle's ticks do not double, or on *Count by: Head*
+whose cycle is not whole ticks (each head's share is floored to ticks before the doubling); a Colour Wave on Bounce
+(it mirrors the sine every other cycle, which no phase of Smooth matches); and either with a spread counted in steps
+or a colour naming a palette, which Colour Cycle's list cannot hold, or in a project whose own FX definition takes
+the Colour Cycle id, which would run that script in its place. `LegacyEquivalenceTest` plays every moved shape
+beside the old on every Order, Direction and timing; at a tick exactly on a turn it accepts either FX read 1e-9 of a
+cycle either side, where the old Bounce reads its phase and its cycle count on opposite sides of the turn. A legacy
+colour FX has no steps, so a colour-wheel-only head was never its member; as Colour Cycle it joins and lands each
+colour on its nearest slot.
 
 **Renamed parameters** (§3 of the plan): Flicker's `min` / `max` are `low` / `high`; Candle Flicker's
 `baseLevel`, `min`, `max`, `smoothing` are `base`, `low`, `high`, `settle`; Fluorescent Flicker's
@@ -1893,7 +1922,7 @@ new clock's grid — a move between a master and Own tempo still restarts the ph
 moving between a rate master and Natural is on one loop, so a cycle sent with it is rescaled. The shift
 is never stored: a re-GO, a carried reload and `restartRuns` start on the grid, and an FX never sped
 up takes the integer arithmetic as before. The glide's ticks are the cycle's whole ticks, so
-under *One cycle for: Each head* it aligns each step, not the whole sequence. `FxSampler` reads the
+under *Count by: Head* it aligns each step, not the whole sequence. `FxSampler` reads the
 same shift, so a preview draws what the stage runs.
 
 ### FxContext
@@ -1981,10 +2010,10 @@ Timing controls whether the cycle represents the **total cycle time** or the
 | Mode | Cycle Meaning | Example (4 heads, 1-beat cycle) |
 |------|----------------------|-------------------------------------|
 | `timing = CYCLE` | Total cycle time | Full sweep in 1 beat (each head active for ¼ beat) |
-| `timing = HEAD` | Per-step time | Each head active for 1 beat, total sweep = 4 beats |
+| `timing = HEAD` | Per-head time | Each head active for 1 beat, total sweep = 4 beats |
 
-When `timing` is `HEAD` and the FX is distributed across a group, the effective
-cycle is scaled:
+When `timing` is `HEAD` and the FX is distributed across a group, `cycle` is beats a head and the
+effective cycle is scaled:
 
 ```
 effectiveCycle = cycle × dynamics.distinctSlots(groupSize)
@@ -1993,6 +2022,25 @@ effectiveCycle = cycle × dynamics.distinctSlots(groupSize)
 This uses `distinctSlots` rather than `groupSize` so that symmetric Orders
 (CENTRE_OUT, CENTRE_IN) scale correctly — symmetric pairs share a slot — and it is the count **after the
 spread's shape** (§"The spread's shape"), so Segments and Parts leave no empty steps either.
+
+`cycleUnit: STEP` beside `HEAD` runs the step (`FxPhase.memberDivision`) and a write door refuses the
+pair (§"Speed per step").
+
+**The editor (beats-everywhere plan D4, D5).** `timing` and a step FX's `cycleUnit` are two stored
+fields and one question on screen: *Count by*, beneath the speed row. An FX over heads with no steps
+of its own asks *Count by: Head · Whole cycle*; a step FX asks *Step · Whole cycle*. Under Head the
+speed row is the step row's — *Each head*, chips ¼, ½, 1 beat, 2 and 4, a typed value written as whole
+ticks — and the readout names the heads where the editor knows them: *1 beat a head · 6 heads,
+6 beats a cycle · 0.5 s a head at 120 BPM*. The cycle is the slots `lib/spreadShape.ts`'s `headSlotsOf`
+gives after the Order and the shape, and where those are fewer than the heads the readout names both:
+Centre out's eight heads read *8 heads in 4 places, 4 beats a cycle*. A palette's FX (no heads) and a cue draft with none leave the count out. A move between the counts keeps
+the cycle that runs (`cycleInCount`), taking a count it does not know as one. Chips read
+`1 beat/head · M1`, the FX graph's Speed tab too, its title the whole cycle where the slots are known.
+
+**Presets (D6, D7).** A preset may name `timing: HEAD` beside a `cycle`; the loader refuses it beside
+`cycleUnit` and without a `cycle`, and the picker starts and swaps it with its cycle (`newFxSpeed`,
+`swappedTiming`: a swap that starts the cycle afresh takes the new preset's timing unless the
+operator's differed from the old one's). Wave's *Chase* is `timing: HEAD` at `cycle: 1.0`.
 
 **Default values**: Each FX type declares `defaultTiming` which is used when
 creating new `FxInstance`s. A step chase (a user FX windowed as above) declares `HEAD`;
@@ -2060,7 +2108,7 @@ start, its tick count starting at 0 so the same request answers the same, and ma
 object too (`freshFx`, `createFxWithPalettes` in production), so a sample never shares one
 with the pass.
 
-**Caps.** 48 samples to a cycle of the first FX asked for (its whole cycle, *One cycle for: Each head*
+**Caps.** 48 samples to a cycle of the first FX asked for (its whole cycle, *Count by: Head*
 included), at most 1024 a row; at most 96 rows and 8 FX a request. Past a cap the answer is cut and
 `truncated` names which. A row is a head; its samples are a byte a sample per plane — a slider or a
 setting's level, RGB plus each bundled W, A and UV the head has, or pan and tilt — and a Steps FX's
@@ -2070,7 +2118,7 @@ own output carries the step it shows beside the steps' labels.
 envelope or `lastPhase`, or its expansion and plan caches, and never writes DMX: the one transaction it makes is
 a staging one it never applies, to read a paused FX's frame off a head. `FxSamplerParityTest`
 drives the engine a pass at a time and holds *Result* to the committed DMX at every sampled tick —
-every Order with Spread, Wings, Segments and Parts set, Runs with Bounce, *One cycle for: Each head*, *Replace*
+every Order with Spread, Wings, Segments and Parts set, Runs with Bounce, *Count by: Head*, *Replace*
 under *Within*, a Circle *Around* a programmer position, Amount, Palette Steps, an Own tempo FX, each
 element mode and filter, a held-back FX, a Local FX over a layer's, and a beat FX with a wall-clock FX
 *Within* it — and checks that sampling leaves every instance field and the controller as they were.
@@ -2318,7 +2366,7 @@ an element filter's left-out elements paint nothing and are not counted):
 **Each copy starts where its head was** (`SplitMember`, on `FxInstance.splitMember`). A copy is the
 member it was: its phase is computed by the same member call the parent's pass made for that head —
 the member's distribution offset, the size of the list it was spread over and its `FxContext` —
-so a copy on *One cycle for: Each head* keeps its set's `distinctSlots`-scaled cycle and a ping-pong copy its sweep
+so a copy on *Count by: Head* keeps its set's `distinctSlots`-scaled cycle and a ping-pong copy its sweep
 (Chris chose to carry them rather than refuse those splits), a copy with a run count runs its window from its
 own offset and Bounce counts its cycles from it, and an FX reading its place in the spread still
 sees it. `FxSplitTest` runs an FX on two rigs, splits one mid-run and compares every channel
@@ -2421,13 +2469,13 @@ val movers = group<MovingHead>("movers")
 
 wash.fx {
     dimmer(effect("Wave", "low" to "40"), CycleLength.TWO_BEATS)
-    colour(effect("ColourCycle"), CycleLength.ONE_BAR)
+    colour(effect("ColourCycle"), CycleLength.FOUR_BEATS)
 }
 
 movers.fx {
     dimmer(effect("Wave", "shape" to "PULSE"), CycleLength.ONE_BEAT, order = SpreadOrder.CENTRE_OUT)
     colour(
-        effect("RainbowCycle"), CycleLength.TWO_BARS,
+        effect("RainbowCycle"), CycleLength.EIGHT_BEATS,
         order = SpreadOrder.NORMAL,
         // Run this one off speed master 2 rather than the global tempo (sweep item B2).
         speedMasterUuid = speedMasterUuidAt(2),
@@ -2451,7 +2499,7 @@ Full-power scripts with explicit `fxEngine` parameter:
 fixture.applyDimmerFx(fxEngine, effect("Wave"), FxTiming(CycleLength.TWO_BEATS))
 fixture.fx(fxEngine) {
     dimmer(effect("Wave", "shape" to "PULSE"), CycleLength.ONE_BEAT)
-    colour(effect("ColourCycle", "colours" to "#ff0000,#00ff00,#0000ff"), CycleLength.ONE_BAR)
+    colour(effect("ColourCycle", "colours" to "#ff0000,#00ff00,#0000ff"), CycleLength.FOUR_BEATS)
 }
 fixture.clearFx(fxEngine)
 
@@ -2578,7 +2626,7 @@ synced from `formatVersion` 33 (`docs/sync-engineering.md` §"Version 33").
 
 `distinctSlots` is the rank count after step 4 (`DistributionPlan.slots`, each context's
 `numDistinctSlots`, and `FxDynamics.distinctSlots` — the same count in constant time, for the
-per-pass reads), so a step chase's window and *One cycle for: Each head* stay gap-free: Parts of 2 over eight heads
+per-pass reads), so a step chase's window and *Count by: Head* stay gap-free: Parts of 2 over eight heads
 are two slots, the odd heads and the even heads taking turns a step each. `PING_PONG`'s turnaround is
 **not** shaped: its sweep is the Order's own `(N − 1) / N` (§"Phase Calculation"), the shape setting only
 the offsets. At the default shape (100 %, 1, 1, 0) the
@@ -3451,7 +3499,7 @@ dispatched by `midi/SurfaceDispatch.kt`). Each tempo function's subject is the s
 | `tap` | button | Taps on press, no-op on release |
 | `resync` | button | Resyncs the master on press (beat-timing D6), no-op on release; refused on a follower, naming its leader |
 | `tempoScale` | button | `{ factor }` — ×½ or ×2 on press (fx-speed plan D12): `SpeedMasterBank.scale`, the running tempo times the factor, a tempo write by D9 (on a held master it moves the hold). Refused as `OutOfRange` where it would leave 20–300, rather than clamped, and on a follower. No factor is kept: a tap afterwards sets the beat it hears. The rail cards and the master's detail sheet send the same write as `speedMasters.scale` (refusal `SPEED_MASTER_RANGE`), their buttons disabled at the range's ends and on a follower |
-| `fxSpeed` | fader / encoder | The Speed of every Local FX painting a selected head, each whole (D13) — see below |
+| `fxSpeed` | fader / encoder | The Speed of every Local FX painting a selected head, each whole and in its own count (D13; beats-everywhere plan D8) — see below |
 
 The tempo functions address the master by **uuid** (none → master 1), so they survive clone and
 cross-install import, as every binding's records do since sync v53.
@@ -3469,25 +3517,33 @@ and a tap has no "on" state to hold.
 **FX speed** (`midi/SelectionFxSpeed.kt`, the arithmetic `fx/FxSpeed.kt`) moves every Local FX
 (`FxInstance.isLocalFx`) that paints a head of the desk selection, through `applyFxUpdate` with only a
 `cycle` and no `targets`, so nothing splits: an FX partly inside the selection changes on every head it
-paints, and the engine keeps its elapsed cycles (§"Phase Calculation"). A Speed is of the whole
-cycle that runs (`FxInstance.runCycle`), so a chase counting by step reads and moves with every other FX
-and keeps its unit, its step written as the new cycle ÷ its steps (§"Speed per step"). An FX that runs at its own
+paints, and the engine keeps its elapsed cycles (§"Phase Calculation"). Each FX moves in its own count
+(beats-everywhere plan D8, `SpeedCount`): a chase counting by step by its step, an FX under *Count by:
+Head* by its head, any other by its whole cycle. In each the stored `cycle` is that length, so the
+surface writes the stored cycle back with its unit and leaves `timing` alone. Underneath it still moves
+a Speed (D3), measured against the count's middle length (`FxSpeed.referenceLength`): four beats a whole
+cycle (two seconds on the wall clock), one beat (one second) a step or a head. An FX that runs at its own
 pace has no Speed and is left alone, as is every FX a layer, a cue or a Look owns. An **encoder**
-moves each a quarter of an octave a detent, each on its own (`stepSpeed`, the editor's arrow key,
-stopping at a power of two it would pass), read as the change from where its ring shows the **lead
+moves each one's stored cycle a quarter of an octave a detent, each on its own (`stepSpeed`, the
+editor's arrow key, stopping at a power of two it would pass, so a chase's step lands on its chips), a
+step's or a head's held within ⅛ to 32 beats, read as the change from where its ring shows the **lead
 FX** — the Local FX painting the first selected head in rig order, the lowest Local rank where two do.
-A **fader** sets every one from ×¼ to ×4 on a log scale, stuck within 0.12 of an octave of a power of
-two so ×1 is reachable, and picks up at the lead's Speed (the nearer end when it lies outside). The
-ring shows the lead's Speed a 7-bit step a quarter of an octave, ×1 at 64 (the whole ×1/512–×32 in 28
-to 84), so a detent moves the device's own count as far as the turn moves the lead and a fast spin
-never reads back as a reversal; a turn more than eight steps off the ring moves nothing and re-shows
-it past the transport's last-sent cache. A fader's motor shows ×¼–×4, and a fader whose own write echoes
-back snapped or rounded keeps its position as the logical value, so the echo never re-arms its pickup.
+A **fader** sets every one on a log scale in its own count — 16 to 1 beats a cycle, 4 to ¼ beats a
+step or a head (½–8 s a cycle and ¼–4 s a step or a head on a wall-clock FX) — stuck within 0.12 of
+an octave of a power of two so every chip is reachable, so mid-travel is four beats a cycle on a wave
+and one beat a colour on a chase; it picks up at the lead's position in its count (the nearer end when
+it lies outside). The ring shows the lead's Speed a 7-bit step a quarter of an octave, its middle
+length at 64 (the whole ×1/512–×32 in 28 to 84), so a detent moves the device's own count as far as the
+turn moves the lead and a fast spin never reads back as a reversal; a turn more than eight steps off
+the ring moves nothing and re-shows it past the transport's last-sent cache. A fader's motor shows the
+lead's count's travel, and a fader whose own write echoes back snapped or rounded keeps its position as
+the logical value, so the echo never re-arms its pickup.
 With no Local
 FX on the selection the control reads nothing and a move is dropped; the binding's health stays `ok`,
-as for every selection target. `src/test/resources/fx/fxSpeed.fixture.json`'s `detents`, `faders` and
-`positions` pin the desk's rules to `frontend/src/lib/fxSpeed.ts`, which the Surfaces view reads the
-ring back with.
+as for every selection target. `src/test/resources/fx/fxSpeed.fixture.json`'s `detents`, `faders`,
+`positions`, `faderCycles`, `countPositions` and `countDetents` pin the desk's rules to
+`frontend/src/lib/fxSpeed.ts`, whose `surfaceSpeedWords` says a position in beats (*4 beats*, *1 beat
+a step*, *about 2.8 beats*, *16 beats or slower*), seconds on a wall-clock FX.
 
 ## Future Considerations
 

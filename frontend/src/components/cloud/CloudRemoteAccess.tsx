@@ -117,9 +117,10 @@ export function CloudRemoteAccess({ state }: { state: CloudState }) {
           onChange={(on) => set({ allowEffects: on })}
         >
           A confetti cannon spends something physical in a room a remote caller cannot see. Off, anyone
-          signed in from outside can author a cue’s events but cannot arm the desk, fire a tube or reload
-          one; at the desk itself every signed-in role can. The arm is the operator’s consent: while the
-          desk is armed, a GO from anywhere — a remote session or Claude included — fires its cue’s events.
+          signed in from outside can author a cue’s events but cannot arm the desk, fire a tube or
+          switch its cartridge; at the desk itself every signed-in role can. The arm is the operator’s
+          consent: while the desk is armed, a GO from anywhere — a remote session or Claude included —
+          fires its cue’s events.
         </CheckRow>
         <CheckRow
           label="Allow fixture commands over remote access"

@@ -60,12 +60,12 @@ fun ApplicationCall.requireScriptAccess(state: State) {
 class RemoteEffectsDisabledException :
     RuntimeException("Arming and firing are turned off for remote access. An admin can allow them in Install settings → Cloud → Remote access.")
 
-/** Whether this caller may arm the desk, fire a one-shot trigger or reload one: always on the LAN, per the setting remotely. */
+/** Whether this caller may arm the desk, fire a one-shot trigger or set its cartridge: always on the LAN, per the setting remotely. */
 fun ApplicationCall.effectsAllowed(state: State): Boolean =
     !isRemote || state.remotePolicy.allowEffects
 
 /**
- * Refuse an arm, a fire or a reload from the public listener while Remote access's "allow arming
+ * Refuse an arm, a fire or a cartridge change from the public listener while Remote access's "allow arming
  * and firing" is off (stage-view plan session 9, P2, D16) — the [requireScriptAccess] twin. A cannon
  * spends something physical in a room a remote caller cannot see, so it is off unless an admin turns
  * it on; on the desk's own listener both roles may arm and fire.

@@ -33,12 +33,15 @@ import kotlin.script.experimental.jvm.jvmTarget
  *
  * wash.fx {
  *     dimmer(effect("Wave", "low" to "40"), CycleLength.TWO_BEATS)
- *     colour(effect("ColourCycle"), CycleLength.ONE_BAR)
+ *     colour(effect("ColourCycle"), CycleLength.FOUR_BEATS)
  * }
  *
  * movers.fx {
  *     dimmer(effect("Wave"), CycleLength.ONE_BEAT, order = SpreadOrder.CENTRE_OUT)
  * }
+ *
+ * // No cycle: the FX's own default, here one beat a colour
+ * wash.colourFx(effect("ColourCycle", "colours" to "#ff0000,#00ff00,#0000ff"))
  *
  * // Run one effect off speed master 2 rather than the global tempo
  * wash.colourFx(effect("RainbowCycle"), speedMasterUuid = speedMasterUuidAt(2))

@@ -26,6 +26,7 @@ import uk.me.cormack.lighting7.models.LookLayerTargetedException
 import uk.me.cormack.lighting7.models.lookLayerTargetedMessage
 import uk.me.cormack.lighting7.fx.CueAssignmentResolver
 import uk.me.cormack.lighting7.fx.ProgrammerOwner
+import uk.me.cormack.lighting7.fx.ProgrammerWriter
 import uk.me.cormack.lighting7.fx.PaletteReferenceInvalidException
 import uk.me.cormack.lighting7.fx.PaletteReferences
 import uk.me.cormack.lighting7.fx.PaletteSnapshot
@@ -655,6 +656,8 @@ data class KeyStackLayerDto(
     val cycle: Double? = null,
     /** What [cycle] counts on a step FX (beat-timing plan D8): `STEP` or `CYCLE`, as [uk.me.cormack.lighting7.fx.FxDto.cycleUnit]. */
     val cycleUnit: String? = null,
+    /** `HEAD` where [cycle] is a head's (beats-everywhere plan D4), as [uk.me.cormack.lighting7.fx.FxDto.timing]. */
+    val timing: String? = null,
     val blendMode: String? = null,
     val running: Boolean? = null,
     val speedMasterUuid: String? = null,
@@ -1491,7 +1494,7 @@ object ProgrammerHandler {
         val store = state.show.programmerStore
         val handedBack = handBackAdopted(state, stop)
         val stopped = handedBack.size + engine.releaseFx(stop.filter { it.id !in handedBack }, fadeMs) { key, attribute ->
-            store.slotsFor(key, attribute).any { it.owner != ProgrammerOwner.LAYERS }
+            store.slotsFor(key, attribute).any { it.owner !in ProgrammerWriter.CLEAR_EXEMPT }
         }
         val release = engine.programmer.releaseFixtures(heads, footprint, fadeMs)
         for ((fixtureKey, attribute, owner) in release.releasedSlots) {
@@ -1532,7 +1535,7 @@ object ProgrammerHandler {
         val store = state.show.programmerStore
         val handedBack = handBackAdopted(state, stop)
         return handedBack.size + engine.releaseFx(stop.filter { it.id !in handedBack }, fadeMs) { key, attribute ->
-            store.slotsFor(key, attribute).any { it.owner != ProgrammerOwner.LAYERS }
+            store.slotsFor(key, attribute).any { it.owner !in ProgrammerWriter.CLEAR_EXEMPT }
         }
     }
 
@@ -1725,6 +1728,7 @@ private fun uk.me.cormack.lighting7.fx.KeyStack.toDto(engine: uk.me.cormack.ligh
             fxName = effect?.effect?.name,
             cycle = dto?.cycle,
             cycleUnit = dto?.cycleUnit,
+            timing = dto?.timing?.name,
             blendMode = dto?.blendMode,
             running = dto?.isRunning,
             speedMasterUuid = dto?.speedMasterUuid,

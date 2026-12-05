@@ -9,7 +9,7 @@ import { EditorSurface } from '../editor/EditorSurface'
 import { EditorLabel } from '../editor/EditorLabel'
 import { EditorReadout } from '../editor/EditorReadout'
 import { FixtureSheetContext } from './sheetContext'
-import type { KeyStack, KeyStackLayer } from '@/api/programmerWsApi'
+import { isReleasableOwner, type KeyStack, type KeyStackLayer } from '@/api/programmerWsApi'
 
 /** What the stack calls a cue where no sheet supplies a name. */
 const NO_CUE_LABEL = () => undefined
@@ -59,7 +59,7 @@ export function describeStackLayer(layer: KeyStackLayer, cueLabel: (cueId: numbe
   const fxName = layer.fxName ?? layer.fxType ?? 'FX'
   // A wall-clock effect's division is seconds; a beat effect on its own tempo reports the wall-clock
   // loop, but its division is beats.
-  const division = layer.cycle == null ? null : fxSpeedLabel(layer.cycle, layer.timingSource ?? 'BEAT', layer.ownBpm, layer.cycleUnit)
+  const division = layer.cycle == null ? null : fxSpeedLabel(layer.cycle, layer.timingSource ?? 'BEAT', layer.ownBpm, layer.cycleUnit, layer.timing ?? null)
   const paused = layer.running === false ? 'paused' : null
   switch (layer.kind) {
     case 'PARK':
@@ -274,9 +274,9 @@ export function LayerStack({
   const nameOf = (key: string) => headsRef.current.find((h) => h.key === key)?.name ?? key
   const sections = stackSections(stacks, nameOf, cueLabel)
   const layers = stacks.flatMap((s) => s.layers)
-  // A slot only a pressed layer holds is not the operator's to clear: `clearEntry` leaves layer
-  // slots, as the row's × knows (`rowSourceOf`).
-  const holding = (stack: KeyStack) => stack.layers.some((l) => l.kind === 'PROGRAMMER' && l.owner !== 'layers')
+  // A slot only a pressed layer or the check holds is not the operator's to clear: `clearEntry`
+  // leaves them, as the row's × knows (`rowSourceOf`).
+  const holding = (stack: KeyStack) => stack.layers.some((l) => l.kind === 'PROGRAMMER' && l.owner != null && isReleasableOwner(l.owner))
   const holds = stacks.some(holding)
   // Only a hold the programmer's value makes is let go by clearing it: one Blind or a stomp holds
   // stays held, so the button must not promise it runs.

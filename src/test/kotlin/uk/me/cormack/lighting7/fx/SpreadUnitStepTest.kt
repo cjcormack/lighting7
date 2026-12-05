@@ -47,7 +47,7 @@ class SpreadUnitStepTest {
     }
 
     private val clock = run {
-        val ticksPerCycle = (MasterClock.TICKS_PER_BEAT * CycleLength.ONE_BAR).toLong()
+        val ticksPerCycle = (MasterClock.TICKS_PER_BEAT * CycleLength.FOUR_BEATS).toLong()
         FxSampleClock(ticks = { 10 * ticksPerCycle + FxPhase.ORIGIN_TICK }, msPerTicks = { 20.0 }, rateScales = { 1.0 })
     }
 
@@ -62,7 +62,7 @@ class SpreadUnitStepTest {
         val fx = FxInstance(
             registry.createFx("ColourCycle", mapOf("colours" to "#ff0000,#00ff00,#0000ff", "between" to "CUT")),
             ColourTarget(FxTargetRef.group("row")),
-            FxTiming(cycle = CycleLength.ONE_BAR),
+            FxTiming(cycle = CycleLength.FOUR_BEATS),
         ).on(SpreadOrder.NORMAL) { it.copy(spread = 1.0, spreadUnit = unit) }
         return sample(engine, fx, "rgbColour").map { row ->
             val series = row.result as FxSampleSeries.Colour
@@ -106,7 +106,7 @@ class SpreadUnitStepTest {
         val fx = FxInstance(
             registry.createFx("ColourCycle", mapOf("colours" to "#ff0000,#00ff00,#0000ff")),
             ColourTarget(FxTargetRef.group("row")),
-            FxTiming(cycle = CycleLength.ONE_BAR),
+            FxTiming(cycle = CycleLength.FOUR_BEATS),
         ).on(SpreadOrder.NORMAL) { it.copy(spreadUnit = SpreadUnit.STEP) }
         engine.addFx(fx)
         assertEquals(listOf(0.0, 1.0 / 3, 2.0 / 3, 1.0), engine.paintedHeads(fx).map { it.offset }, "three colours")
@@ -126,7 +126,7 @@ class SpreadUnitStepTest {
                         mapOf("shape" to shape, "widthUnit" to "HEAD", "low" to "0", "high" to "255", "attack" to "0", "hold" to "1"),
                     ),
                     SliderTarget(FxTargetRef.group("row"), "dimmer"),
-                    FxTiming(cycle = CycleLength.ONE_BAR),
+                    FxTiming(cycle = CycleLength.FOUR_BEATS),
                 ).on(SpreadOrder.NORMAL) { it }
                 val rows = sample(engine, fx, "dimmer").map { (it.result as FxSampleSeries.Bytes).values }
                 assertEquals(heads, rows.size)

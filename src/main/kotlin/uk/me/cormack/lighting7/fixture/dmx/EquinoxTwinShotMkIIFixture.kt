@@ -23,8 +23,9 @@ import uk.me.cormack.lighting7.fixture.FixtureType
  * programmer value or Record can hold one, nothing composes or crossfades them, and the desk owns
  * all three channels: the outputs sit idle except for one ~300 ms pulse per fire, and the master
  * follows the desk's arm. A fire is a cue event, the cannon's hold-to-fire button or a MIDI
- * `FireTrigger`, and only while the desk is armed. The class still implements no FX-targetable
- * trait, so a tempo effect cannot reach it either.
+ * `FireTrigger`, and only while the desk is armed and the tube holds a cartridge, which the
+ * operator switches on per tube (pyro plan D1) and a fire leaves in place. The class implements no
+ * FX-targetable trait, so a tempo effect cannot reach it either.
  */
 @FixtureType("equinox-twin-shot-mkii", manufacturer = "Equinox", model = "Twin Shot MKII", kind = FixtureKind.EFFECT, body = FixtureBody(BodyArchetype.CANNON))
 class EquinoxTwinShotMkIIFixture(

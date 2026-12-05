@@ -4,8 +4,8 @@ import { useCurrentProjectQuery } from '@/store/projects'
 import { useProjectCueStackListQuery } from '@/store/cueStacks'
 import { usePaletteListQuery } from '@/store/palettes'
 import { isCueRow } from '@/api/cueStacksApi'
-import { NATURAL_BPM, cycleSeconds, fxSpeedLabel, secondsWords } from '@/lib/fxSpeed'
-import { bpmLabel, followsNoMaster, isWallClock } from '@/lib/fxTiming'
+import { NATURAL_BPM, cycleSecondsWords, fxSpeedLabel } from '@/lib/fxSpeed'
+import { followsNoMaster, isWallClock } from '@/lib/fxTiming'
 import type { ActiveFx } from '@/store/fixtureFx'
 
 /**
@@ -13,7 +13,7 @@ import type { ActiveFx } from '@/store/fixtureFx'
  * `FxPadDetail` vocabulary (fx-speed plan D2). A beat effect with no master runs on master 1; one on
  * its own tempo names its tempo, `4 beats/cycle · Own 96`, and a wall-clock one on Natural names
  * none. Asked for `seconds`, a chip's hover: the cycle in seconds at the tempo it runs at, `1.82 s a
- * cycle at 132 BPM`, or a step's under `STEP` (beat-timing plan D8).
+ * cycle at 132 BPM`, or a step's under `STEP` (beat-timing plan D8) and a head's under `HEAD`.
  * Read from the live bank once, so a row and a tray chip do not each subscribe.
  */
 export function useFxDetail(): (effect: ActiveFx, what?: 'label' | 'seconds') => string {
@@ -27,11 +27,10 @@ export function useFxDetail(): (effect: ActiveFx, what?: 'label' | 'seconds') =>
       const found = uuid != null ? byUuid.get(uuid) : undefined
       if (what === 'seconds') {
         const bpm = effect.ownBpm != null && !wallClock ? effect.ownBpm : wallClock && uuid == null ? NATURAL_BPM : (found?.bpm ?? master1Bpm ?? NATURAL_BPM)
-        const per = effect.cycleUnit === 'STEP' ? 'step' : 'cycle'
-        return `${secondsWords(cycleSeconds(effect.cycle, wallClock, bpm))} a ${per} at ${bpmLabel(bpm)} BPM`
+        return cycleSecondsWords(effect.cycle, wallClock, bpm, effect.cycleUnit, effect.timing)
       }
       const master = followsNoMaster(effect, effect.timingSource) ? null : found != null ? `M${found.index}` : 'M1'
-      return [fxSpeedLabel(effect.cycle, effect.timingSource, effect.ownBpm, effect.cycleUnit ?? null), master].filter(Boolean).join(' · ')
+      return [fxSpeedLabel(effect.cycle, effect.timingSource, effect.ownBpm, effect.cycleUnit ?? null, effect.timing ?? null), master].filter(Boolean).join(' · ')
     },
     [byUuid, master1Bpm],
   )

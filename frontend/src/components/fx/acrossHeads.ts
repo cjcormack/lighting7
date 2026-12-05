@@ -156,7 +156,7 @@ export function laterByPhrase(gap: number, steps: number | null): string {
  * *Each head later by*'s readout: [gap] as a share of the cycle, in steps, in beats (or seconds) and
  * in degrees, then — under `STEP`, where the selection is known — the spread the desk runs: *⅓ cycle
  * · 1 step · 1⅓ beats · 120° · spread 133 %*. [cycle] is one head's, in beats or in [seconds] — the
- * FX's cycle times its slots under *One cycle for: Each head*. Under `CYCLE` with no heads of its own
+ * FX's cycle times its slots under *Count by: Head*. Under `CYCLE` with no heads of its own
  * (an FX palette) the gap is the notional eight's, and says so.
  */
 export function laterByReadout(

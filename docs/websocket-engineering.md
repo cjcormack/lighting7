@@ -246,6 +246,7 @@ still has no guaranteed order (§"Connection lifecycle"). `SocketScopeSubscribeT
 | Broadcast | `BroadcastSocket.kt` | — | 18 | — | `setupBroadcastSubscriptions` |
 | Busk page | `BuskSocket.kt` | 1 | 1 | `handleBusk` | `setupBuskSubscriptions` |
 | Channel | `ChannelSocket.kt` | 4 | 3 | `handleChannel` | via Broadcast's listener |
+| Check | `CheckSocket.kt` | 1 | 1 | `handleCheck` | `setupCheckSubscriptions` |
 | Cloud sync | `CloudSyncSocket.kt` | — | 6 | — | `setupCloudSyncSubscriptions` |
 | Effects | `EffectsSocket.kt` | — | 3 | — | `setupEffectsSubscriptions` |
 | FX | `FxSocket.kt` | 6 | 3 | `handleFx` | `setupFxSubscriptions` |
@@ -274,7 +275,7 @@ Broadcast, Cloud sync, Effects, History, Locate, Machine, Move in dark, Rig safe
 `BroadcastSocket.kt`'s `FixturesChangeListener`, which is also where its connect snapshot lives —
 so the family has no `setupChannelSubscriptions` of its own.
 
-## Client → Server (62)
+## Client → Server (63)
 
 Every inbound frame is `{ "type": "<name>", …fields }`. Fields with a default are optional.
 
@@ -573,6 +574,22 @@ ignored. The Grand Master overview panel's fader, sent at frame rate (floored at
 `FU-AUTH-WS-PER-MESSAGE` stays unfired. `GET/PUT /projects/{id}/grand-master` reads and sets the
 same value over REST, and a surface's `grandMaster` binding on a fader moves it too.
 
+### Check — `CheckSocket.kt`
+
+| Message | Fields | Reply |
+|---|---|---|
+| `check.level` | `level: Int` | none — `check.state` follows |
+| `check.nudge` | `projectId: Int, key: String, pan: Double, tilt: Double, locatePan: Double, locateTilt: Double` | none — `check.state` follows |
+
+`check.level` is the check's level, 0–255 and clamped (phone-views plan D11): the level strip on a
+phone. Held for the next start when no check runs. `check.nudge` is the pad (D21): the fixture up's
+whole offset off its locate, in coarse DMX steps, kept inside its range, with the pad's locate the drag
+was drawn from; ignored unless `projectId` is on the rig, `key` is the fixture up and that locate is
+still the pad's, so a frame from a phone that has not seen a step, a switch or a store of the locate
+moves nothing. Both are sent at frame rate (floored at 50 ms by the client), so they are `CONTINUOUS` in
+`TraceSampling.WS_MESSAGES`. Both roles (D26), so `FU-AUTH-WS-PER-MESSAGE` stays unfired. The commands are REST
+(`POST /projects/{id}/check/start|step|end`, `PUT /projects/{id}/check`). See `docs/check-engineering.md`.
+
 ### Recent values — `RecentValuesSocket.kt`
 
 | Message | Fields | Reply |
@@ -722,7 +739,7 @@ the window that waited, and teardown cancels its wait. No frame switches a devic
 layer in the app switches nothing (D13), so the desk changes layer on its own key or a *Switch layer*
 binding.
 
-## Server → Client (106)
+## Server → Client (107)
 
 ### Boot — `BootSocket.kt`
 
@@ -984,25 +1001,26 @@ re-attached to the new show on a switch.
 
 | Message | Fields | Cadence |
 |---|---|---|
-| `effects.armed` | `armed: Boolean`, `armedUntil?: String`, `remainingMs?: Long`, `rehearsal: Boolean`, `spent: [{fixture, trigger, spentAt}]`, `projectId?: Int` | Connect snapshot + broadcast |
+| `effects.armed` | `armed: Boolean`, `armedUntil?: String`, `remainingMs?: Long`, `rehearsal: Boolean`, `tubes: [{fixture, trigger, lastFiredAt?}]`, `projectId?: Int` | Connect snapshot + broadcast |
 | `effects.fired` | `fixture`, `fixtureName`, `trigger`, `label`, `at: String`, `rehearsed: Boolean`, `source: "cue" \| "panel" \| "surface"`, `cueId?: Int` | Event, every socket |
-| `effects.skipped` | `reason: "UNARMED" \| "SPENT" \| "ARM_DROPPED" \| "UNKNOWN_TRIGGER" \| "VENUE_HOLD"`, `message`, `tubes: [{fixture, trigger}]`, `source`, `cueId?`, `cueLabel?` | Event, every socket |
+| `effects.skipped` | `reason: "UNARMED" \| "NO_CARTRIDGE" \| "STILL_FIRING" \| "ARM_DROPPED" \| "UNKNOWN_TRIGGER" \| "VENUE_HOLD"`, `message`, `tubes: [{fixture, trigger}]`, `source`, `cueId?`, `cueLabel?` | Event, every socket |
 
 The desk's one-shot effects (stage-view plan session 9; `state/EffectsService.kt`). **There is no
-inbound message**, and that is the design (P2): arming, firing and reloading are REST
-(`POST …/effects/arm`, `…/patches/{id}/fire`, `…/patches/{id}/reload`), so the socket gains no
+inbound message**, and that is the design (P2): arming, firing and setting a cartridge are REST
+(`POST …/effects/arm`, `POST …/patches/{id}/fire`, `PUT …/patches/{id}/cartridges`), so the socket gains no
 operation, `FU-AUTH-WS-PER-MESSAGE` stays unfired, and the public listener's refusal
 (`requireEffectsAccess`) has one door to guard.
 
 `effects.armed` is `StateFlow`-backed, so the subscription is the snapshot: the arm, whether the
-programmer is blind (every fire rehearsed, the cannons' arm channels held down), and every spent tube
-on this machine (`effect_tube_state`, read when a show starts). `remainingMs` is how long the arm had
+programmer is blind (every fire rehearsed, the cannons' arm channels held down), and every tube
+holding a cartridge on this machine, with when it last fired (`effect_cartridges`, read when a show
+starts; a tube not listed is empty). `remainingMs` is how long the arm had
 left **when this frame was sent** — computed at send time, as `scenery.state`'s `elapsedMs` is — and
 a client counts down from its own receive time; the frame is not re-sent per second. `effects.fired`
 announces one tube fired — or, `rehearsed`, drawn and not sent — to every window, which draws the
 burst; `effects.skipped` announces fires that did not happen (a cue's events on an unarmed desk, as
-one frame for the cue; a spent tube; an arm that dropped before an event's offset; a surface's
-press while disarmed). Both are events with nothing to replay: a window that connects after a fire
+one frame for the cue; a tube with no cartridge; an arm that dropped before an event's offset; a surface's
+press while disarmed or on an empty tube). Both are events with nothing to replay: a window that connects after a fire
 has nothing to draw.
 
 Registered in the **show band** beside scenery: the cannons are the current project's, and a project
@@ -1105,6 +1123,20 @@ the toggle is `POST /locate/toggle` and the surface's `LocateSelection`. It exis
 end with no toggle — an edit to a located fixture makes its Locate the operator's values
 (`show/LocateCommit.kt`, `docs/fx-engineering.md` §"Locate as a starting point") — and every window's
 Locate button has to hear it. `targets` has no default, so an empty list is sent as `[]`.
+
+### Check — `CheckSocket.kt`
+
+| Message | Fields | Cadence |
+|---|---|---|
+| `check.state` | `check: {projectId, active, order, group?, list, apart, current?, level, alone, startedBy?, marks, reasons, nudge?, pad?}` | Connect snapshot + broadcast |
+
+The live show's check, as `GET /projects/{id}/check` answers it, `StateFlow`-backed and following the
+live show through `SocketScope.subscribeShow`. It is combined with `parkStateFlow`, the venue's hold,
+the project's safe blackout and Blackout, and whether the grand master is at 0, since each moves `reasons` without
+moving the check; the grand master is mapped to `<= 0` and de-duplicated first, so a fader drag does not
+stream the frame. It outlives the socket that started it (D17): every window's Check
+chip reads it, and a returning phone carries on from it. Every field is sent: `CheckStateDto` declares
+no defaults, so `current` and `startedBy` arrive as `null` rather than missing.
 
 ### Stack FX amount — `StackFxAmountSocket.kt`
 
@@ -1299,7 +1331,8 @@ one Tier 4 snapshot the read takes) and `BASE` (`LayerResolver.baselineFor`). Ev
 `onStage` — contributing to what the rig shows now, walked in output order (park, FX by
 priority, the programmer, the cue, the base), an on-stage Override FX, a programmer value, a
 cue value or a full park covering what is below. The FX kinds carry `fxId`, `fxType`,
-`fxName`, `cycle` and its `cycleUnit` (beat-timing plan D8), `blendMode`, `running`, the reported masters, and **`heldBack`** —
+`fxName`, `cycle` and its `cycleUnit` (beat-timing plan D8), `timing` (`HEAD` where `cycle` is a head's,
+beats-everywhere plan D4), `blendMode`, `running`, the reported masters, and **`heldBack`** —
 `FxSuppression.isSuppressed`'s answer over the engine's own suppression snapshot, and
 `BlindHold`'s over one read of blind, the tick's questions asked of the same code, so the sheet's
 *held back* mark cannot disagree with the rig — with **`heldBackReason`** beside it whenever it is

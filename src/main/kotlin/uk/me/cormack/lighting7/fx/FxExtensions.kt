@@ -16,7 +16,7 @@ import java.util.UUID
  * Both default to null, which is the persisted "no explicit master" value: null
  * `speedMasterUuid` means master 1, null `rateSpeedMasterUuid` means unscaled. The uuids are
  * bound to runtime bank slots by [FxEngine.addFx], so an unknown uuid degrades to master 1
- * rather than failing the apply.
+ * rather than failing the apply. A timing that names no cycle takes the desk's rule ([FxTiming]).
  */
 
 /**
@@ -39,7 +39,7 @@ fun <T> T.applyDimmerFx(
     rateSpeedMasterUuid: UUID? = null,
 ): Long where T : FixtureTarget, T : WithDimmer {
     val target = SliderTarget(this.targetKey, "dimmer")
-    val instance = FxInstance(effect, target, timing, blendMode).apply {
+    val instance = FxInstance(effect, target, timing.checkedFor(effect), blendMode).apply {
         this.speedMasterUuid = speedMasterUuid
         this.rateSpeedMasterUuid = rateSpeedMasterUuid
     }
@@ -66,7 +66,7 @@ fun <T> T.applyUvFx(
     rateSpeedMasterUuid: UUID? = null,
 ): Long where T : FixtureTarget, T : WithUv {
     val target = SliderTarget(this.targetKey, "uv")
-    val instance = FxInstance(effect, target, timing, blendMode).apply {
+    val instance = FxInstance(effect, target, timing.checkedFor(effect), blendMode).apply {
         this.speedMasterUuid = speedMasterUuid
         this.rateSpeedMasterUuid = rateSpeedMasterUuid
     }
@@ -93,7 +93,7 @@ fun <T> T.applyColourFx(
     rateSpeedMasterUuid: UUID? = null,
 ): Long where T : FixtureTarget, T : WithColour {
     val target = ColourTarget(this.targetKey)
-    val instance = FxInstance(effect, target, timing, blendMode).apply {
+    val instance = FxInstance(effect, target, timing.checkedFor(effect), blendMode).apply {
         this.speedMasterUuid = speedMasterUuid
         this.rateSpeedMasterUuid = rateSpeedMasterUuid
     }
@@ -120,7 +120,7 @@ fun <T> T.applyPositionFx(
     rateSpeedMasterUuid: UUID? = null,
 ): Long where T : FixtureTarget, T : WithPosition {
     val target = PositionTarget(this.targetKey)
-    val instance = FxInstance(effect, target, timing, blendMode).apply {
+    val instance = FxInstance(effect, target, timing.checkedFor(effect), blendMode).apply {
         this.speedMasterUuid = speedMasterUuid
         this.rateSpeedMasterUuid = rateSpeedMasterUuid
     }
@@ -136,7 +136,7 @@ fun <T> T.applyPositionFx(
  * ```
  * fixture.fx(fxEngine) {
  *     dimmer(effect("Wave"), CycleLength.TWO_BEATS)
- *     colour(effect("RainbowCycle"), CycleLength.ONE_BAR)
+ *     colour(effect("RainbowCycle"), CycleLength.FOUR_BEATS)
  * }
  * ```
  *
@@ -151,7 +151,7 @@ class FxBuilder(
      * Add a dimmer effect.
      *
      * @param effect The effect to apply
-     * @param cycle Duration of one effect cycle in beats
+     * @param cycle Duration of one effect cycle in beats; null for the FX's own default ([FxTiming])
      * @param blendMode How to blend with existing value
      * @param phaseOffset Phase offset for chase effects (0.0-1.0)
      * @param speedMasterUuid Speed master driving the effect's phase (null → master 1)
@@ -160,7 +160,7 @@ class FxBuilder(
      */
     fun dimmer(
         effect: Fx,
-        cycle: Double = CycleLength.ONE_BEAT,
+        cycle: Double? = null,
         blendMode: BlendMode = BlendMode.OVERRIDE,
         phaseOffset: Double = 0.0,
         speedMasterUuid: UUID? = null,
@@ -182,7 +182,7 @@ class FxBuilder(
      * Add a colour effect.
      *
      * @param effect The effect to apply
-     * @param cycle Duration of one effect cycle in beats
+     * @param cycle Duration of one effect cycle in beats; null for the FX's own default ([FxTiming])
      * @param blendMode How to blend with existing value
      * @param phaseOffset Phase offset for chase effects (0.0-1.0)
      * @param speedMasterUuid Speed master driving the effect's phase (null → master 1)
@@ -191,7 +191,7 @@ class FxBuilder(
      */
     fun colour(
         effect: Fx,
-        cycle: Double = CycleLength.ONE_BEAT,
+        cycle: Double? = null,
         blendMode: BlendMode = BlendMode.OVERRIDE,
         phaseOffset: Double = 0.0,
         speedMasterUuid: UUID? = null,
@@ -213,7 +213,7 @@ class FxBuilder(
      * Add a UV effect.
      *
      * @param effect The effect to apply
-     * @param cycle Duration of one effect cycle in beats
+     * @param cycle Duration of one effect cycle in beats; null for the FX's own default ([FxTiming])
      * @param blendMode How to blend with existing value
      * @param phaseOffset Phase offset for chase effects (0.0-1.0)
      * @param speedMasterUuid Speed master driving the effect's phase (null → master 1)
@@ -222,7 +222,7 @@ class FxBuilder(
      */
     fun uv(
         effect: Fx,
-        cycle: Double = CycleLength.ONE_BEAT,
+        cycle: Double? = null,
         blendMode: BlendMode = BlendMode.OVERRIDE,
         phaseOffset: Double = 0.0,
         speedMasterUuid: UUID? = null,
@@ -244,7 +244,7 @@ class FxBuilder(
      * Add a position effect.
      *
      * @param effect The effect to apply
-     * @param cycle Duration of one effect cycle in beats
+     * @param cycle Duration of one effect cycle in beats; null for the FX's own default ([FxTiming])
      * @param blendMode How to blend with existing value
      * @param phaseOffset Phase offset for chase effects (0.0-1.0)
      * @param speedMasterUuid Speed master driving the effect's phase (null → master 1)
@@ -253,7 +253,7 @@ class FxBuilder(
      */
     fun position(
         effect: Fx,
-        cycle: Double = CycleLength.ONE_BEAT,
+        cycle: Double? = null,
         blendMode: BlendMode = BlendMode.OVERRIDE,
         phaseOffset: Double = 0.0,
         speedMasterUuid: UUID? = null,

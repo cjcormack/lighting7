@@ -85,7 +85,7 @@ their new names, through `LegacyNames.absorbFx`, which the importer runs after `
 database holding none is only marked 8; one that holds some is backed up first to
 `<db>.pre-fx-siblings-<utc>.db`. `FxSiblingsMigrationTest` runs it over
 `src/test/resources/db/pre-fx-siblings.sql`, a database at 7; never regenerate it. Colour Wave and
-Colour Fade are left on their own ids, which stay registered as legacy.
+Colour Fade are left on their own ids, which stay registered as legacy (step 20 moves the shapes it can).
 
 **Step 9 follows it**: `state/MoveInDarkRowFlagMigration.kt` (move-in-dark plan D13) retires the
 per-row `cue_attribute_assignments.move_in_dark` flag — every cue with a flagged row takes the cue
@@ -173,13 +173,29 @@ has its credentials deleted. `GitHubRetirementMigrationTest` runs it over
 
 **Step 19 follows it**: `state/CycleUnitMigration.kt` (beat-timing plan D13) gives every Look, cue and palette step
 FX with no `cycle_unit` one, through `state/CycleUnitConversion.kt`, which the archive importer shares: `STEP` at
-`cycle ÷ steps`, or `CYCLE` at its cycle on *One cycle for: Each head* or with no step, so each runs the ticks it ran
+`cycle ÷ steps`, or `CYCLE` at its cycle on `timing: HEAD` or with no step, so each runs the ticks it ran
 (P1). The step count is the FX's own, read from the built-in's frontmatter and the stored parameters
 (`fx/StoredSteps.kt`), since no FX is compiled yet; an FX a project's definitions or a script take keeps its null.
 A published venue version's rows are rewritten with the rest, as every earlier FX step rewrote them. A database
 with no such FX is only marked; one with some is backed up first to `<db>.pre-cycle-unit-<utc>.db`.
 `CycleUnitMigrationTest` runs it over `src/test/resources/db/pre-cycle-unit.sql`, a database at 18; never regenerate
 it.
+
+**Step 20 follows it**: `state/CartridgesMigration.kt` (pyro plan D1) drops `effect_tube_state`, the spent
+confetti tubes, since a tube now holds a cartridge or not (`effect_cartridges`, machine-local): every tube is empty
+after the upgrade until the operator switches its cartridge on. A database whose table holds no row is only marked;
+one with some is backed up first to `<db>.pre-cartridges-<utc>.db`. `CartridgesMigrationTest` runs it over
+`src/test/resources/db/pre-cartridges.sql`, a database at 19; never regenerate it.
+
+**Step 21 follows it**: `state/LegacyColourMigration.kt` (beats-everywhere plan D11, D12) moves every Look, cue and
+palette Colour Fade and Colour Wave that Colour Cycle plays within one DMX step onto that Colour Cycle, counting per
+step, through `state/LegacyColourConversion.kt`, which the importer shares; the rule is `LegacyNames.legacyColourMove`
+(`docs/fx-engineering.md` §"Path, Colour Cycle and the renamed parameters"). A row it cannot move stays on its legacy
+FX, logged with why; one a project's definitions take is left alone, and none moves in a project whose definitions
+take Colour Cycle's id. A published venue version's rows move with the
+rest. A database with nothing to move is only marked; one with some is backed up first to
+`<db>.pre-legacy-colour-<utc>.db`. `LegacyColourMigrationTest` runs it over
+`src/test/resources/db/pre-legacy-colour.sql`, a database at 19; never regenerate it.
 
 A new one-shot step moves `SCHEMA_USER_VERSION` in `state/MigrationSupport.kt` to its number: a restore
 refuses a backup whose database is past it (`BACKUP_TOO_NEW`), and `RestoreApplyTest` fails until it moves.

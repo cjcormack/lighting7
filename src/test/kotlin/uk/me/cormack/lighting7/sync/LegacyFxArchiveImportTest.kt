@@ -181,7 +181,12 @@ class LegacyFxArchiveImportTest {
             assertEquals(mapOf("palettes" to "pal:${ids.red},pal:${ids.blue}", "fadeRatio" to "0.25"), steps.parameters)
 
             val cueFx = DaoCueAdHocFxEntity.all().single { it.cue.project.id == project.id }
-            assertEquals(listOf("ColourWave", "CENTRE_IN"), listOf(cueFx.fxType, cueFx.order))
+            // Colour Pulse is Colour Wave, which the importer then moves onto Colour Cycle.
+            assertEquals(
+                listOf("ColourCycle", "CENTRE_IN", 0.5, "STEP", 0.25),
+                listOf(cueFx.fxType, cueFx.order, cueFx.cycle, cueFx.cycleUnit, cueFx.phaseOffset),
+            )
+            assertEquals(mapOf("colours" to "#000000,#ffffff", "between" to "SMOOTH"), cueFx.parameters)
 
             val strike = DaoPaletteFxEntity.all().single { it.palette.project.id == project.id }
             assertEquals("intensity", strike.family)
@@ -191,6 +196,17 @@ class LegacyFxArchiveImportTest {
             assertEquals(FxMode.STANDARD, definition.fxMode)
             assertEquals("intensity", definition.family)
             assertEquals(ScriptType.FX_CALC, DaoScript.all().single { it.project.id == project.id }.scriptType)
+        }
+    }
+
+    @Test
+    fun `a Colour Wave stays where the archive's FX definitions take Colour Cycle's id`() {
+        exportOldNames()
+        editOne("fxDefinitions", ".json") { JsonObject(it + ("fxId" to JsonPrimitive("ColourCycle"))) }
+        val importedId = wipeAndImport()
+        transaction(state.database) {
+            val cueFx = DaoCueAdHocFxEntity.all().single { it.cue.project.id.value == importedId }
+            assertEquals("ColourWave", cueFx.fxType, "Colour Cycle would run the show's own script")
         }
     }
 }

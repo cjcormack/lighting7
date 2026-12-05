@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import vector from '../../../src/test/resources/fx/spreadShape.fixture.json'
 import {
   DEFAULT_SPREAD_SHAPE,
+  headSlotsOf,
   isMirroredOrder,
   newFxSpread,
   orderRanks,
@@ -110,5 +111,17 @@ describe('a spread in steps', () => {
   it('starts a new step FX one step behind and anything else as it was', () => {
     expect(newFxSpread('colours')).toEqual({ spread: 1, spreadUnit: 'STEP' })
     expect(newFxSpread(undefined)).toEqual({})
+  })
+})
+
+describe('the slots a head cycle multiplies by (beats-everywhere plan D5)', () => {
+  it('counts the slots after the Order and the shape, and none where the heads are unknown', () => {
+    expect(headSlotsOf('NORMAL', 6, {})).toBe(6)
+    expect(headSlotsOf('CENTRE_OUT', 6, {})).toBe(3)
+    expect(headSlotsOf('UNIFIED', 6, {})).toBe(1)
+    expect(headSlotsOf('NORMAL', 12, { segments: 3 })).toBe(4)
+    expect(headSlotsOf('NORMAL', 8, { parts: 2 })).toBe(2)
+    expect(headSlotsOf('NORMAL', undefined, {})).toBeNull()
+    expect(headSlotsOf('NORMAL', 0, {})).toBeNull()
   })
 })

@@ -7,7 +7,7 @@ package uk.me.cormack.lighting7.ai
 internal object ProjectScriptGuide {
 
     const val FX_APPLICATION_EXAMPLE = """val foh = group<uk.me.cormack.lighting7.fixture.dmx.GenericDimmerFixture>("FOH")
-foh.dimmerFx(effect("Wave", "low" to "40"), FxTiming(CycleLength.ONE_BAR), order = SpreadOrder.NORMAL)
+foh.dimmerFx(effect("Wave", "low" to "40"), FxTiming(CycleLength.FOUR_BEATS), order = SpreadOrder.NORMAL)
 setBpm(120.0)"""
 
     const val GENERAL_EXAMPLE = """val lamps = listOf("foh-1", "foh-2").map { fixture<GenericDimmerFixture>(it) }
@@ -76,7 +76,11 @@ In scope:
 - On a fixture or a group: `dimmerFx(fx, FxTiming(cycle))`, and likewise `colourFx`, `uvFx` and `positionFx` (each
   needs the class to have that trait); a group's also take `order = SpreadOrder.NORMAL` (or `UNIFIED`,
   `CENTRE_OUT`, `CENTRE_IN`, `REVERSE`, `PING_PONG`, `RANDOM`). `cycle` is in beats: `CycleLength.QUARTER_BEAT`,
-  `HALF_BEAT`, `ONE_BEAT`, `TWO_BEATS`, `ONE_BAR` (four beats), `TWO_BARS` (eight). `clearFx()` stops a fixture's or group's FX.
+  `HALF_BEAT`, `ONE_BEAT`, `TWO_BEATS`, `FOUR_BEATS`, `EIGHT_BEATS`. With no timing (or `FxTiming()`) an FX runs at
+  the desk's default for it, as one added on the desk does: its own default cycle (four beats for most), or one beat
+  a step on a step FX (ColourCycle, PaletteSteps, SlotSteps). A step FX's cycle can count one step:
+  `FxTiming(1.0, cycleUnit = CycleUnit.STEP)` is a beat a colour however many colours (an FX without steps refuses
+  it); a cycle named alone is the whole cycle. `clearFx()` stops a fixture's or group's FX.
 - `blendMode = BlendMode.OVERRIDE | ADDITIVE | MULTIPLY | MAX | MIN`, `speedMasterUuid = speedMasterUuidAt(2)`.
 - Tempo: `bpm`, `setBpm(128.0)`, `tapTempo()`, `resync()` (restart master 1's FX from the top of their cycle).
 FX started this way are manual FX: get_current_state's active_fx lists them, and clear_fx stops them.
@@ -87,7 +91,7 @@ In scope: all of FX_APPLICATION's lookups, `effect`, tempo and `speedMasterUuidA
 - Attribute values, through the class's traits: `dimmer` and `uv` (a Slider: `value: UByte?`, `fadeToValue(v,
   fadeMs)`), `rgbColour` (`value: java.awt.Color?`, `fadeToColour(c, fadeMs)`), `pan` and `tilt`
   (Sliders, 128 the centre), `strobe` (`fullOn()`, `strobe(intensity)`). On a group they set every member.
-- `fxEngine` with the apply extensions: `fixture.applyDimmerFx(fxEngine, effect("Wave"), FxTiming(CycleLength.ONE_BAR))`.
+- `fxEngine` with the apply extensions: `fixture.applyDimmerFx(fxEngine, effect("Wave"), FxTiming(CycleLength.FOUR_BEATS))`.
 - The body runs inside `runBlocking`, so suspending calls work; keep a script short-lived — run_script waits for it.
 A value written here is the base under every FX, cue and programmer value, and stays until something writes over it.
 

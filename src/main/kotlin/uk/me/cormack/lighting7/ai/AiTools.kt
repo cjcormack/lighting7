@@ -2825,15 +2825,7 @@ class AiTools(private val state: State) {
         val headTiming = parseTiming(obj, at) == Timing.HEAD
         FxSpecCoercion.Strict.cycleProblem(named, if (headTiming) Timing.HEAD else null, fxType, fxSteps)
             ?.let { throw IllegalArgumentException("$at: $it") }
-        val cycleUnit = when {
-            fxSteps == false -> null
-            named != null -> named
-            fxSteps == null -> null
-            clock.cycle == null && !headTiming -> CycleUnit.STEP
-            else -> CycleUnit.CYCLE
-        }
-        val cycle = clock.cycle
-            ?: if (cycleUnit == CycleUnit.STEP) CycleUnit.NEW_STEP_CYCLE else registrationFor(obj)?.defaultCycle ?: CycleLength.ONE_BAR
+        val (cycle, cycleUnit) = CycleUnit.forNewFx(clock.cycle, named, fxSteps, headTiming, registrationFor(obj)?.defaultCycle)
         if (cycle <= 0.0) throw IllegalArgumentException("$at: 'cycle' must be greater than 0")
         val stamped = speed ?: if (clock.ownBpm != null) null else familyMaster
         return ParsedFxTiming(cycle, cycleUnit, stamped, rate, clock.ownBpm)

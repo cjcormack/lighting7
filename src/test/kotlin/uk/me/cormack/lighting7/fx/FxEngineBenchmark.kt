@@ -379,7 +379,7 @@ class FxEngineBenchmark {
         val flatChase = FxInstance(
             effect = HueSweepColour(),
             target = ColourTarget.forGroup("bars-a"),
-            timing = FxTiming(cycle = CycleLength.ONE_BAR),
+            timing = FxTiming(cycle = CycleLength.FOUR_BEATS),
             blendMode = BlendMode.OVERRIDE,
         ).apply {
             elementMode = ElementMode.FLAT
@@ -391,7 +391,7 @@ class FxEngineBenchmark {
         val randomChase = FxInstance(
             effect = HueSweepColour(saturation = 0.8f),
             target = ColourTarget.forGroup("bars-b"),
-            timing = FxTiming(cycle = CycleLength.ONE_BAR),
+            timing = FxTiming(cycle = CycleLength.FOUR_BEATS),
             blendMode = BlendMode.OVERRIDE,
         ).apply {
             elementMode = ElementMode.FLAT
@@ -634,7 +634,7 @@ class FxEngineBenchmark {
             FxInstance(
                 effect = WindowedSlider(value = 120u),
                 target = SliderTarget.forGroup("all-hexes", "uv"),
-                timing = FxTiming(cycle = CycleLength.ONE_BAR),
+                timing = FxTiming(cycle = CycleLength.FOUR_BEATS),
                 blendMode = BlendMode.OVERRIDE,
             ),
         )

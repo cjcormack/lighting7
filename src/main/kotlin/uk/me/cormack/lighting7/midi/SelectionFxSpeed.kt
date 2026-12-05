@@ -7,10 +7,12 @@ import org.slf4j.LoggerFactory
 import uk.me.cormack.lighting7.fx.FxInstance
 import uk.me.cormack.lighting7.fx.FxPhase
 import uk.me.cormack.lighting7.fx.FxSpeed
+import uk.me.cormack.lighting7.fx.SpeedCount
 import uk.me.cormack.lighting7.fx.TargetCoverage
 import uk.me.cormack.lighting7.fx.TimingSource
 import uk.me.cormack.lighting7.models.CueTargetDto
 import uk.me.cormack.lighting7.models.TargetRef
+import uk.me.cormack.lighting7.models.Timing
 import uk.me.cormack.lighting7.routes.FxUpdateOutcome
 import uk.me.cormack.lighting7.routes.UpdateFxRequest
 import uk.me.cormack.lighting7.routes.applyFxUpdate
@@ -26,7 +28,7 @@ interface FxSpeedRing {
     /** Stamped when a ring should be re-fed though no FX moved — a turn refused as stale. */
     val shown: StateFlow<Long>
 
-    /** The lead FX's Speed, or null when no Local FX paints [on]'s heads. */
+    /** The lead FX's Speed in its own count ([FxSpeed.speedOf]), or null when no Local FX paints [on]'s heads. */
     fun leadSpeed(on: Subject = Subject.Selection): Double?
 
     /** The lead FX's Amount, or null when no Local FX paints [on]'s heads. */
@@ -40,14 +42,15 @@ interface FxSpeedRing {
  * the subject changes on every head it paints. A layer's, a cue's or a Look's FX is not Local and is
  * left alone, and so is one at its own pace (`ownPace`), which has no Speed.
  *
- * An **encoder** moves each a quarter of an octave a detent ([FxSpeed.stepSpeed], each sticking at
- * its own powers of two), read as the change from where its ring shows the **lead FX**: the one
- * painting the subject's first head in rig order, the lowest Local rank where two do. A **fader**
- * sets every one to its position, ×¼ to ×4 ([FxSpeed.faderSpeed]), picked up by soft takeover at
- * the lead's Speed. Each writes a cycle of whole ticks (D1), and the engine keeps each FX's elapsed
- * cycles across the change (D6). A Speed is of the whole cycle that runs ([FxInstance.runCycle]), so a
- * chase counting by step (beat-timing plan D8) moves with every other FX; it keeps its unit, its step
- * written as that cycle ÷ its steps.
+ * Each FX moves in its own count (beats-everywhere plan D8, [SpeedCount]): a chase counting by step
+ * by its step, one counting by head by its head, any other by its whole cycle — the cycle it stores,
+ * written back with its unit and its timing. An **encoder** moves each one's stored cycle a quarter of
+ * an octave a detent ([FxSpeed.stepSpeed], each sticking at its own powers of two), read as the change
+ * from where its ring shows the **lead FX**: the one painting the subject's first head in rig order,
+ * the lowest Local rank where two do. A **fader** sets every one to its position in its own count
+ * ([FxSpeed.faderCycle]): mid-travel is one beat a step on a chase and four beats a cycle on a wave,
+ * picked up by soft takeover at the lead's position in its count. Each writes a cycle of whole ticks
+ * (D1), and the engine keeps each FX's elapsed cycles across the change (D6).
  */
 class SelectionFxSpeed(private val state: State) : FxSpeedRing {
     private val logger = LoggerFactory.getLogger(SelectionFxSpeed::class.java)
@@ -128,22 +131,17 @@ class SelectionFxSpeed(private val state: State) : FxSpeedRing {
             logger.debug("Surface FX speed dropped: no Local FX paints {}", on)
             return
         }
-        val speeds: Map<FxInstance, Double> = if (encoder) {
+        val cycles: Map<FxInstance, Double> = if (encoder) {
             val lead = lead(targets, painting) ?: return
             // A turn far from where the ring was shown is the jump rule's to refuse ([JumpPolicy]).
             val delta = value7Bit.toInt() - FxSpeed.ringPosition(speedOf(lead))
             if (delta == 0) return
-            painting.keys.associateWith { FxSpeed.stepSpeed(speedOf(it), delta) }
+            painting.keys.associateWith { FxSpeed.stepCycle(it.timing.cycle, delta, isWallClock(it), countOf(it)) }
         } else {
-            val speed = FxSpeed.faderSpeed(value7Bit.toInt())
-            painting.keys.associateWith { speed }
+            painting.keys.associateWith { FxSpeed.faderCycle(value7Bit.toInt(), isWallClock(it), countOf(it)) }
         }
-        for ((fx, speed) in speeds) {
-            val wallClock = isWallClock(fx)
-            val whole = FxSpeed.cycleOf(speed, wallClock)
-            if (sameCycle(fx.runCycle, whole, wallClock)) continue
-            val steps = fx.effect.stepCount
-            val cycle = if (fx.runsPerStep && steps != null) whole / steps else whole
+        for ((fx, cycle) in cycles) {
+            if (sameCycle(fx.timing.cycle, cycle, isWallClock(fx))) continue
             val request = UpdateFxRequest(cycle = cycle, cycleUnit = fx.timing.cycleUnit?.name)
             when (val outcome = applyFxUpdate(state, fx.id, request)) {
                 is FxUpdateOutcome.Refused -> logger.debug("Surface FX speed refused on {}: {}", fx.id, outcome.message)
@@ -151,7 +149,7 @@ class SelectionFxSpeed(private val state: State) : FxSpeedRing {
                 else -> {}
             }
         }
-        // A lead that did not land where the device counted — held at ×32 or ×1/512, rounded to whole
+        // A lead that did not land where the device counted — held at an end of its range, rounded to whole
         // ticks, or refused — leaves the device off its ring; re-show it, or the next detent counts double.
         if (encoder && leadSpeed(on)?.let(FxSpeed::ringPosition) != value7Bit.toInt()) _shown.value = ++stamp
     }
@@ -212,7 +210,14 @@ class SelectionFxSpeed(private val state: State) : FxSpeedRing {
 
     private fun isWallClock(fx: FxInstance) = fx.registrationTimingSource == TimingSource.WALL_CLOCK
 
-    private fun speedOf(fx: FxInstance) = FxSpeed.runningSpeed(fx.runCycle, isWallClock(fx))
+    /** What [fx]'s stored cycle counts: a step where it runs per step, a head under *Count by: Head*, else the whole cycle. */
+    private fun countOf(fx: FxInstance): SpeedCount = when {
+        fx.runsPerStep -> SpeedCount.STEP
+        fx.dynamics.timing == Timing.HEAD -> SpeedCount.HEAD
+        else -> SpeedCount.CYCLE
+    }
+
+    private fun speedOf(fx: FxInstance) = FxSpeed.runningSpeed(fx.timing.cycle, isWallClock(fx), countOf(fx))
 
     private fun sameCycle(current: Double, next: Double, wallClock: Boolean): Boolean =
         if (wallClock) abs(current - next) < 1e-9 else FxPhase.beatCycleTicks(current) == FxPhase.beatCycleTicks(next)

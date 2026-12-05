@@ -433,6 +433,16 @@ describe('the handles (FX editor plan D12, §4.4)', () => {
     expect(document.querySelector('[data-fx-handle-label]')).toHaveTextContent('4 beats/cycle')
   })
 
+  it('says a head’s cycle on the Speed tab under Count by: Head, and the cycle it comes to in the title (beats-everywhere plan D5)', () => {
+    draw(handleAnswer(), { editor: { ...editorOf({ cycle: 1, timing: 'HEAD' }), slots: 6 } })
+    const tab = handle('cycle')!
+    expect(tab).toHaveTextContent('1 beat/head')
+    expect(tab.title).toMatch(/^Speed 1 beat\/head · 3 s a cycle/)
+    cleanup()
+    draw(handleAnswer(), { editor: editorOf({ cycle: 1, timing: 'HEAD' }) })
+    expect(handle('cycle')!.title).toMatch(/^Speed 1 beat\/head · 0.5 s a head/)
+  })
+
   it('offers no Speed tab for an FX that runs at its own pace (fx-speed plan D4)', () => {
     draw(handleAnswer(), { editor: { ...editorOf(), ownPace: true } })
     expect(handle('cycle')).toBeNull()

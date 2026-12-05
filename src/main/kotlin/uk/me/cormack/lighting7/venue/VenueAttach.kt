@@ -19,7 +19,7 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.jdbc.update
 import org.slf4j.LoggerFactory
 import uk.me.cormack.lighting7.ai.RigKeyReferences
-import uk.me.cormack.lighting7.models.DaoEffectTubeStates
+import uk.me.cormack.lighting7.models.DaoEffectCartridges
 import uk.me.cormack.lighting7.models.DaoShowColour
 import uk.me.cormack.lighting7.models.DaoShowGroupOrder
 import uk.me.cormack.lighting7.models.ShowGroupOrders
@@ -194,7 +194,7 @@ class VenueAttach(private val state: State) {
         for ((id, uuid) in w.machineOverridesRekeyed) {
             DaoMachineOverrides.update({ DaoMachineOverrides.id eq id }) { it[recordUuid] = uuid }
         }
-        moveTubeStates(inputs.show.patches.mapNotNull { p -> w.uuidRewrites[p.uuid]?.let { p.uuid to it } }.toMap())
+        moveCartridges(inputs.show.patches.mapNotNull { p -> w.uuidRewrites[p.uuid]?.let { p.uuid to it } }.toMap())
 
         show.venueUuid = venue.uuid
         show.venueVersion = plan.to
@@ -380,17 +380,17 @@ class VenueAttach(private val state: State) {
     }
 
     /**
-     * A spent tube is machine-local, keyed by its patch's uuid (`effect_tube_state`): a patch whose uuid
-     * the attach changes keeps its spent tubes, unless the new uuid's are already spent.
+     * A tube's cartridge is machine-local, keyed by its patch's uuid (`effect_cartridges`): a patch whose
+     * uuid the attach changes keeps its cartridges, unless the new uuid's tube already holds one.
      */
-    private fun moveTubeStates(patches: Map<UUID, UUID>) {
+    private fun moveCartridges(patches: Map<UUID, UUID>) {
         for ((old, new) in patches) {
-            DaoEffectTubeStates.selectAll().where { DaoEffectTubeStates.patchUuid eq old }.forEach { row ->
-                val trigger = row[DaoEffectTubeStates.trigger]
-                val taken = DaoEffectTubeStates.selectAll()
-                    .where { (DaoEffectTubeStates.patchUuid eq new) and (DaoEffectTubeStates.trigger eq trigger) }.any()
-                if (taken) DaoEffectTubeStates.deleteWhere { DaoEffectTubeStates.id eq row[DaoEffectTubeStates.id] }
-                else DaoEffectTubeStates.update({ DaoEffectTubeStates.id eq row[DaoEffectTubeStates.id] }) { it[patchUuid] = new }
+            DaoEffectCartridges.selectAll().where { DaoEffectCartridges.patchUuid eq old }.forEach { row ->
+                val trigger = row[DaoEffectCartridges.trigger]
+                val taken = DaoEffectCartridges.selectAll()
+                    .where { (DaoEffectCartridges.patchUuid eq new) and (DaoEffectCartridges.trigger eq trigger) }.any()
+                if (taken) DaoEffectCartridges.deleteWhere { DaoEffectCartridges.id eq row[DaoEffectCartridges.id] }
+                else DaoEffectCartridges.update({ DaoEffectCartridges.id eq row[DaoEffectCartridges.id] }) { it[patchUuid] = new }
             }
         }
     }

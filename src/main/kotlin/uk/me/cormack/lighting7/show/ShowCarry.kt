@@ -56,6 +56,8 @@ class ShowCarry internal constructor(
      * slots, so they travel together and the next Locate press releases rather than re-asserts.
      */
     val locateManager: LocateManager,
+    /** The check and its place in its list, for the store's `CHECK` slots it describes (phone-views plan D18). */
+    val checkManager: CheckManager,
     /** The programmer's steps to undo and redo, which describe the store and Locate carried with them. */
     val programmerHistory: ProgrammerHistory,
     /**
@@ -87,6 +89,7 @@ class ShowCarry internal constructor(
             playbackLevels = show.playbackLevels.snapshot(),
             programmerStore = show.programmerStore,
             locateManager = show.locateManager,
+            checkManager = show.checkManager,
             programmerHistory = show.programmerHistory,
             // A leaving instance is on its way out, and the successor has no fade to finish it.
             effects = show.fxEngine.getActiveFx().filter {

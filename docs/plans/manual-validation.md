@@ -15,7 +15,10 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 
 | Item | What it proves | Origin |
 |---|---|---|
+| [`FU-MANUAL-CHECK-NUDGE`](#fu-manual-check-nudge) | a Robe 575 nudged from the stage onto a mark with Check's pad, *Fine* for the last of it, and stored with *Set locate from here*, comes up on that mark in the next check and on Locate | [Phone views](phone-views-plan.md) S4, 2026-12-05 |
+| [`FU-MANUAL-CHECK-WIFI`](#fu-manual-check-wifi) | a check's lantern stays up when the phone walks out of Wi-Fi range, the desk's Check chip names it, and the phone carries on when it is back | [Phone views](phone-views-plan.md) S2, 2026-12-05 |
 | [`FU-MANUAL-PHONE-HOME`](#fu-manual-phone-home) | the Home Screen icon on an iPhone lands on Phone home, nothing sits under the notch or the home bar, and the screen is still awake after ten minutes, over the hall's http and from a remote session | [Phone views](phone-views-plan.md) S1, 2026-12-05 |
+| [`FU-MANUAL-FX-SPEED-OWN-COUNT`](#fu-manual-fx-speed-own-count) | an *FX speed* fader over a three-colour chase and a Wave picks up with no jump and at mid-travel runs a beat a colour and four beats a cycle; an encoder steps the chase onto ½ and 2 beats a colour | [Beats everywhere](completed/beats-everywhere-plan.md) S3, 2026-12-05 |
 | [`FU-MANUAL-RESYNC`](#fu-manual-resync) | Resync on the downbeat puts a four-beat chase's first colour on beat 1, on SM1 and on a ½ follower, and with *Tempo only* a tap changes the rate while the chase keeps its place | [Beat timing](completed/beat-timing-plan.md) S3, 2026-12-04 |
 | [`FU-MANUAL-TAP-BEAT`](#fu-manual-tap-beat) | tapping SM1 along to a track puts a two-colour Cut chase's changes on the taps from the first, and a single tap with the tempo already right moves the beat onto it | [Beat timing](completed/beat-timing-plan.md) S2, 2026-12-04 |
 | [`FU-MANUAL-ACT-BREAK`](#fu-manual-act-break) | on the rig, the GO from Act 1's last cue into Act 2 leaves the house lights still, and a channel the two acts set differently crossfades over Act 2 Q1's fade | [Show run fixes](completed/show-run-fixes-plan.md) S2, 2026-12-03 |
@@ -191,6 +194,53 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 
 ---
 
+## `FU-MANUAL-CHECK-NUDGE`
+
+**What it proves**: Check's pad aims a moving head well enough to focus it from the stage (phone-views
+D21): a drag moves the beam the way the finger goes, *Fine* is fine enough to land on a mark, and the
+stored locate is where the beam stood.
+
+**Why it is here**: `CheckNudgeTest` checks the bytes; whether a drag's gain suits a thumb on a real
+Robe ColorSpot 575 at a real throw, and which way its pan runs from the stage, is not something a test
+sees.
+
+**Test**, on Chris's iPhone, standing on a mark on stage with a Robe 575 rigged above:
+
+1. Open Check, step to the 575. It comes up at its locate, and the card shows the pad.
+2. Drag the pad until the beam is near the mark; turn on *Fine* and drag it onto the mark. Note whether
+   the beam moved the way the finger did, and whether *Fine* landed it without overshooting.
+3. *Centre*: the beam goes to the middle of its travel. Drag it back onto the mark.
+4. *Set locate from here*. NEXT, then LAST: the 575 comes back on the mark.
+5. *End*, then Locate the 575 from the desk: it points at the mark.
+
+10 minutes.
+
+---
+
+## `FU-MANUAL-CHECK-WIFI`
+
+**What it proves**: a check outlives its phone (phone-views D17): the light stays up while the phone
+is gone, every desk screen says which, and a returning phone picks the check up where it was.
+
+**Why it is here**: `CheckSocketTest` closes a socket cleanly; a phone walking out of range leaves a
+socket half-open until the desk's ping times it out, and Safari's own reconnect after a sleep is not
+something jsdom has.
+
+**Test**, on Chris's iPhone on the hall's Wi-Fi, with the desk's screen in view:
+
+1. Open Check from Phone home, start a check and step to a lantern on LX1. It comes up at full with the
+   rest of the rig out, and the desk's app header shows *Check · LX1 … · Alone · Chris* with *End*.
+2. Walk out of Wi-Fi range (or turn the phone's Wi-Fi off) for a minute. The lantern stays up and the
+   rest stays out. On the phone, the red strip says *Lost the desk. LX1 … stays up.* and NEXT, LAST,
+   *Alone* and the level are dimmed.
+3. Come back into range. The strip goes, the card still names the same lantern, and NEXT steps on.
+4. *End* from the desk's chip: the stage goes back to what it was before the check, and the phone shows
+   the start state offering to carry on from the lantern.
+
+10 minutes.
+
+---
+
 ## `FU-MANUAL-PHONE-HOME`
 
 **What it proves**: a phone lands on Phone home (phone-views D1), its views use the whole screen
@@ -221,6 +271,30 @@ Record what held in the plan's session 1 *As run*. If the video held over http, 
 it (`keepAwakeLine` in `hooks/useKeepAwake.ts`); if it did not, add that to `FU-AUTH-TLS-COOKIES`.
 
 30 minutes.
+
+---
+
+## `FU-MANUAL-FX-SPEED-OWN-COUNT`
+
+**What it proves**: a surface's *FX speed* works in each FX's own count (beats-everywhere D8): beats a
+step on a chase, beats a cycle on a wave, sticking at the chips.
+
+**Why it is here**: `SelectionFxSpeedTest` writes 7-bit values straight into `SelectionFxSpeed`; this is
+a motor fader's pickup and an encoder's detents on real hardware, judged against the beat lamps.
+
+**Test**, on the X-Touch Compact with a fader and an encoder bound to *FX speed* on the selection: a new
+three-colour Colour Cycle, Cut, on one hex and a Wave on a dimmer, both Local, both selected, a track
+playing with SM1 tapped in:
+
+1. The fader picks up at the chase's position (it leads, first in rig order): mid-travel, a beat a
+   step. Move it through mid-travel: the chase changes colour on every beat lamp and the Wave runs
+   four beats a cycle. The live FX editor reads *Each colour: 1 beat* and *One cycle: 4 beats*.
+2. Push it up to the top: the chase ¼ beat a colour, the Wave a beat a cycle. Pull it to the bottom:
+   4 beats a colour, 16 a cycle. The motor holds still where it was let go.
+3. Turn the encoder four detents right from a beat a step: the chase lands on ½ beat a colour and
+   the editor's ½ chip lights; four left from there land back on 1, four more on 2.
+
+10 minutes.
 
 ---
 

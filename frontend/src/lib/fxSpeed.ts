@@ -6,9 +6,10 @@
  * tempo) and `2 ÷ cycle` on a wall-clock FX (cycle in seconds, on a rate master or Natural), so an
  * arrow key moves a quarter of an octave (D3); nothing on the screen shows it.
  *
- * The one client module that speaks it: the editor's row, slider, typed value and readout, and every
- * chip's label. The rules the desk computes too — the snaps, the whole ticks a beat cycle runs as —
- * are pinned to the desk's by `src/test/resources/fx/fxSpeed.fixture.json` (P2).
+ * The one client module that speaks it: the editor's row, slider, typed value and readout, every
+ * chip's label, and a surface's *FX speed*, which measures each FX in its own count (beats-everywhere
+ * plan D8). The rules the desk computes too — the snaps, the whole ticks a beat cycle runs as, the
+ * surface's positions — are pinned to the desk's by `src/test/resources/fx/fxSpeed.fixture.json` (P2).
  */
 
 import { bpmLabel } from '@/lib/fxTiming'
@@ -19,6 +20,10 @@ export const TICKS_PER_BEAT = 24
 /** How far a Speed may be typed (D1): a 2048-beat cycle to ⅛ beat. */
 export const SPEED_MIN = 1 / 512
 export const SPEED_MAX = 32
+
+/** How far a step's or a head's Speed may go on a surface: 32 beats to ⅛ beat (seconds on the wall clock). */
+export const UNIT_SPEED_MIN = 1 / 32
+export const UNIT_SPEED_MAX = 8
 
 /** The slider's track, ×1/16 to ×16 on a log scale: 64 beats to ¼ beat a cycle, 32 s to ⅛ s on the wall clock. */
 export const TRACK_MIN = 1 / 16
@@ -44,14 +49,24 @@ export function sliderTicks(wallClock: boolean): number[] {
 /** How close to a power of two, in octaves, a drag sticks to it. */
 const STICK_OCTAVES = 0.12
 
-/** The Speed of an FX whose `cycle` is beats ([wallClock] false) or seconds. */
-export function speedOf(cycle: number, wallClock: boolean): number {
-  if (!(cycle > 0)) return 1
-  return (wallClock ? 2 : 4) / cycle
+/**
+ * The length ×1 stands for in [count] (beats-everywhere plan D8): four beats a whole cycle (two seconds
+ * on the wall clock), one beat (one second) a step or a head — the desk's `FxSpeed.referenceLength`.
+ */
+export function referenceLength(wallClock: boolean, count: SpeedCount = 'CYCLE'): number {
+  if (count !== 'CYCLE') return 1
+  return wallClock ? 2 : 4
 }
 
-/** [speed] within what may be typed. */
-export function clampSpeed(speed: number): number {
+/** The Speed of an FX whose `cycle` is beats ([wallClock] false) or seconds, in [count]. */
+export function speedOf(cycle: number, wallClock: boolean, count: SpeedCount = 'CYCLE'): number {
+  if (!(cycle > 0)) return 1
+  return referenceLength(wallClock, count) / cycle
+}
+
+/** [speed] within what may be typed, or what a step or a head may reach on a surface. */
+export function clampSpeed(speed: number, count: SpeedCount = 'CYCLE'): number {
+  if (count !== 'CYCLE') return Math.min(UNIT_SPEED_MAX, Math.max(UNIT_SPEED_MIN, speed))
   return Math.min(SPEED_MAX, Math.max(SPEED_MIN, speed))
 }
 
@@ -59,10 +74,10 @@ export function clampSpeed(speed: number): number {
  * The `cycle` the editor writes for [speed]: a beat cycle rounded to whole ticks, which is what the
  * desk runs (`FxPhase.beatCycleTicks` truncates the rest); a wall-clock one to the millisecond.
  */
-export function cycleOf(speed: number, wallClock: boolean): number {
-  const s = clampSpeed(speed)
-  if (wallClock) return Math.max(0.001, Math.round((2 / s) * 1000) / 1000)
-  return Math.max(1, Math.round((4 / s) * TICKS_PER_BEAT)) / TICKS_PER_BEAT
+export function cycleOf(speed: number, wallClock: boolean, count: SpeedCount = 'CYCLE'): number {
+  const length = referenceLength(wallClock, count) / clampSpeed(speed, count)
+  if (wallClock) return Math.max(0.001, Math.round(length * 1000) / 1000)
+  return Math.max(1, Math.round(length * TICKS_PER_BEAT)) / TICKS_PER_BEAT
 }
 
 /**
@@ -78,11 +93,11 @@ export function cycleTicks(cycle: number): number {
   return Math.trunc(cycle * TICKS_PER_BEAT + 1e-6)
 }
 
-/** The Speed that runs for [cycle]: a beat cycle's whole ticks, so ×5 reads ×5.05. */
-export function runningSpeed(cycle: number, wallClock: boolean): number {
-  if (wallClock) return speedOf(cycle, true)
+/** The Speed that runs for [cycle] in [count]: a beat cycle's whole ticks, so ×5 reads ×5.05. */
+export function runningSpeed(cycle: number, wallClock: boolean, count: SpeedCount = 'CYCLE'): number {
+  if (wallClock) return speedOf(cycle, true, count)
   const ticks = cycleTicks(cycle)
-  return ticks > 0 ? speedOf(ticks / TICKS_PER_BEAT, false) : speedOf(cycle, false)
+  return ticks > 0 ? speedOf(ticks / TICKS_PER_BEAT, false, count) : speedOf(cycle, false, count)
 }
 
 /** Whether [n] is a power of two, the desk's `FxPhase.isSnappedCycle` (within a millionth of an octave). */
@@ -102,18 +117,28 @@ export function stickSpeed(speed: number, free = false): number {
 
 /**
  * [speed] moved [quarters] quarter-octaves (an arrow key; Shift is four), stopping at a power of two
- * it would pass, as the desk's encoder does (D13), so every snap is reachable from either side.
+ * it would pass, as the desk's encoder does (D13), so every snap is reachable from either side, and
+ * held within [count]'s range. A speed already past an end of it stays put rather than move against
+ * the turn.
  */
-export function stepSpeed(speed: number, quarters: number): number {
+export function stepSpeed(speed: number, quarters: number, count: SpeedCount = 'CYCLE'): number {
   if (quarters === 0 || !(speed > 0)) return speed
   const from = Math.log2(speed)
   const to = from + quarters / 4
   const between = quarters > 0 ? Math.floor(to - 1e-9) : Math.ceil(to + 1e-9)
   const passes = quarters > 0 ? between > from + 1e-9 && between < to : between < from - 1e-9 && between > to
-  return clampSpeed(2 ** (passes ? between : to))
+  const next = clampSpeed(2 ** (passes ? between : to), count)
+  return (quarters > 0 ? next < speed : next > speed) ? speed : next
 }
 
-/** A surface fader's travel for *FX speed* (D13): ×¼ to ×4. */
+/** The cycle [cycle] moves to on [quarters] detents in [count] ([stepSpeed]); itself where the speed stays put. */
+export function stepCycle(cycle: number, quarters: number, wallClock: boolean, count: SpeedCount = 'CYCLE'): number {
+  const from = runningSpeed(cycle, wallClock, count)
+  const to = stepSpeed(from, quarters, count)
+  return to === from ? cycle : cycleOf(to, wallClock, count)
+}
+
+/** A surface fader's travel for *FX speed* (D13): ×¼ to ×4 of the FX's own count. */
 export const FADER_MIN = 0.25
 export const FADER_MAX = 4
 
@@ -123,7 +148,7 @@ export const RING_CENTRE = 64
 /**
  * Where a surface's *FX speed* control shows [speed] — the desk's `FxSpeed.ringPosition` and
  * `faderPosition`: an encoder's ring a step a quarter of an octave about ×1 at 64, a fader on ×¼–×4
- * at the nearer end past either.
+ * at the nearer end past either. An FX's Speed is read in its own count ([runningSpeed]).
  */
 export function surfacePosition(speed: number, encoder: boolean): number {
   if (!(speed > 0)) return 0
@@ -132,10 +157,10 @@ export function surfacePosition(speed: number, encoder: boolean): number {
   return Math.round(Math.min(1, Math.max(0, p)) * 127)
 }
 
-/** The Speed a surface's *FX speed* control at [value7Bit] stands for, [surfacePosition]'s inverse. */
-export function speedAtSurfacePosition(value7Bit: number, encoder: boolean): number {
+/** The Speed in [count] a surface's *FX speed* control at [value7Bit] stands for, [surfacePosition]'s inverse. */
+export function speedAtSurfacePosition(value7Bit: number, encoder: boolean, count: SpeedCount = 'CYCLE'): number {
   const v = Math.min(127, Math.max(0, value7Bit))
-  if (encoder) return clampSpeed(2 ** ((v - RING_CENTRE) / 4))
+  if (encoder) return clampSpeed(2 ** ((v - RING_CENTRE) / 4), count)
   return 2 ** (Math.log2(FADER_MIN) + (v / 127) * (Math.log2(FADER_MAX) - Math.log2(FADER_MIN)))
 }
 
@@ -145,15 +170,32 @@ export function faderSpeed(value7Bit: number): number {
 }
 
 /**
- * What a surface's *FX speed* control at [value7Bit] says of the lead FX, in words: `×2` on a power of
- * two, `about ×1.19` between (a ring is a quarter of an octave a step, a fader about a thirtieth of
- * one), and `×4 or faster` / `×¼ or slower` at a fader's ends, where a lead past them stands.
+ * The cycle a fader at [value7Bit] writes on an FX counting [count] (beats-everywhere plan D8): 16 to 1
+ * beats a cycle, 4 to ¼ beats a step or a head, ½ to 8 s a cycle on the wall clock, mid-travel at the
+ * [referenceLength] — the desk's `FxSpeed.faderCycle`.
  */
-export function surfaceSpeedWords(value7Bit: number, encoder: boolean): string {
-  if (!encoder && value7Bit >= 127) return `${speedLabel(FADER_MAX)} or faster`
-  if (!encoder && value7Bit <= 0) return `${speedLabel(FADER_MIN)} or slower`
-  const speed = speedAtSurfacePosition(value7Bit, encoder)
-  return isPowerOfTwo(speed) ? speedLabel(speed) : `about ${speedLabel(speed)}`
+export function faderCycle(value7Bit: number, wallClock: boolean, count: SpeedCount): number {
+  return cycleOf(faderSpeed(value7Bit), wallClock, count)
+}
+
+/** A length a surface can only say roughly: one decimal, a whole number from ten up. */
+function roughLength(length: number, wallClock: boolean): string {
+  const n = length >= 10 ? Math.round(length) : Math.round(length * 10) / 10
+  return wallClock ? secondsWords(n) : beatsLabel(n)
+}
+
+/**
+ * What a surface's *FX speed* control at [value7Bit] says of a lead FX counting [count]: `1 beat a
+ * step` on a power of two, `about 1.2 beats` between, `16 beats or slower` at a fader's end.
+ */
+export function surfaceSpeedWords(value7Bit: number, encoder: boolean, wallClock: boolean, count: SpeedCount = 'CYCLE'): string {
+  const per = count === 'STEP' ? ' a step' : count === 'HEAD' ? ' a head' : ''
+  const exact = (length: number) => `${wallClock ? secondsWords(length) : beatsLabel(length)}${per}`
+  const reference = referenceLength(wallClock, count)
+  if (!encoder && value7Bit >= 127) return `${exact(reference / FADER_MAX)} or faster`
+  if (!encoder && value7Bit <= 0) return `${exact(reference / FADER_MIN)} or slower`
+  const speed = encoder ? speedAtSurfacePosition(value7Bit, true, count) : faderSpeed(value7Bit)
+  return isPowerOfTwo(speed) ? exact(reference / speed) : `about ${roughLength(reference / speed, wallClock)}${per}`
 }
 
 /** Where [speed] sits on the track, 0–1, clamped to its ends; [off] when it lies past one. */
@@ -188,24 +230,6 @@ const GLYPHS: readonly [string, number][] = [
 /** [n] to at most two decimals, no trailing zeros. */
 function trim2(n: number): string {
   return String(Math.round(n * 100) / 100)
-}
-
-/** A Speed as a surface's feedback says it: `×1`, `×½`, `×1/16`, `×⅔`, `×5.05`. */
-export function speedLabel(speed: number): string {
-  if (!(speed > 0)) return '×1'
-  if (isPowerOfTwo(speed) && speed < 1) {
-    const denominator = Math.round(1 / speed)
-    const glyph = GLYPHS.find(([, v]) => Math.abs(v - speed) < 1e-9)
-    return `×${glyph?.[0] ?? `1/${denominator}`}`
-  }
-  if (speed < 1) {
-    const glyph = GLYPHS.find(([, v]) => Math.abs(v - speed) < 1e-6)
-    if (glyph) return `×${glyph[0]}`
-    const inverse = 1 / speed
-    if (Math.abs(inverse - Math.round(inverse)) < 1e-6) return `×1/${Math.round(inverse)}`
-    return `×${trim2(speed)}`
-  }
-  return `×${trim2(speed)}`
 }
 
 /** A length's number as the labels write it: `⅛`, `1/16`, `0.8`, `1`, `1.33`, `16`. */
@@ -334,6 +358,34 @@ export function cycleInUnit(cycle: number, from: CycleUnit | null, to: CycleUnit
   return to === 'STEP' ? cycle / steps : cycle * steps
 }
 
+/**
+ * What an FX's speed counts in the editor's *Count by* (beats-everywhere plan D4): one of its steps
+ * (`cycleUnit: STEP`), one head (`timing: HEAD`) or the whole cycle — two stored fields, one question.
+ */
+export type SpeedCount = 'STEP' | 'HEAD' | 'CYCLE'
+
+/** The [SpeedCount] a stored `cycleUnit` and `timing` make: `STEP` wins, as the desk's `memberDivision` has it. */
+export function speedCountOf(unit: CycleUnit | null | undefined, timing: string | null | undefined): SpeedCount {
+  return unit === 'STEP' ? 'STEP' : timing === 'HEAD' ? 'HEAD' : 'CYCLE'
+}
+
+/**
+ * [cycle] as [to] counts it, from [from], on an FX of [steps] steps over [slots] heads' slots: the same
+ * cycle that runs (D5). A count that is unknown (a palette has no heads) is taken as one, so the cycle
+ * moves to or from it unchanged. Not rounded, as [cycleInUnit].
+ */
+export function cycleInCount(
+  cycle: number,
+  from: SpeedCount,
+  to: SpeedCount,
+  steps: number | null | undefined,
+  slots: number | null | undefined,
+): number {
+  const known = (n: number | null | undefined) => (n != null && n >= 1 ? n : 1)
+  const countOf = (c: SpeedCount) => (c === 'STEP' ? known(steps) : c === 'HEAD' ? known(slots) : 1)
+  return from === to ? cycle : (cycle * countOf(from)) / countOf(to)
+}
+
 /** A step's length, beats or seconds, in words. */
 function stepLength(cycle: number, wallClock: boolean): string {
   return wallClock ? secondsWords(cycle) : beatsLabel(cycle)
@@ -348,6 +400,34 @@ export function stepWord(stepsFrom: string | null | undefined): string {
 /** A per-step speed as a chip says it: `1 beat/step`, `½ beat/step`, `0.5 s/step at 120 BPM`. */
 export function perStepChip(cycle: number, wallClock: boolean): string {
   return wallClock ? wallClockChip(cycle, 'step') : `${beatsLabel(cycle)}/step`
+}
+
+/** A per-head speed as a chip says it (beats-everywhere plan §4): `1 beat/head`, `0.5 s/head at 120 BPM`. */
+export function perHeadChip(cycle: number, wallClock: boolean): string {
+  return wallClock ? wallClockChip(cycle, 'head') : `${beatsLabel(cycle)}/head`
+}
+
+/**
+ * Whether a `cycle` is one head's (beats-everywhere plan D4): `timing: HEAD`, but for a cycle counted
+ * per step, which already says how long a step is — the desk's `FxPhase.memberDivision`.
+ */
+export function countsPerHead(timing: string | null | undefined, unit: CycleUnit | null | undefined): boolean {
+  return timing === 'HEAD' && unit !== 'STEP'
+}
+
+/**
+ * A chip's hover: the time [cycle] takes at [bpm], named by what it counts — `0.5 s a step at 120
+ * BPM` under `STEP`, `a head` under `HEAD`, else `a cycle`.
+ */
+export function cycleSecondsWords(
+  cycle: number,
+  wallClock: boolean,
+  bpm: number,
+  unit: CycleUnit | null | undefined,
+  timing: string | null | undefined,
+): string {
+  const per = unit === 'STEP' ? 'step' : countsPerHead(timing, unit) ? 'head' : 'cycle'
+  return `${secondsWords(cycleSeconds(cycle, wallClock, bpm))} a ${per} at ${bpmLabel(bpm)} BPM`
 }
 
 /** A per-step speed in the editor's words: `1 beat a colour`, `0.5 s a slot`. */
@@ -370,6 +450,23 @@ export function perStepReadout(cycle: number, steps: number | null, wallClock: b
 }
 
 /**
+ * The readout under `HEAD` (beats-everywhere plan §4): a head, the count and the cycle it comes to,
+ * and a head's seconds. The cycle is [slots] heads long, which names the places too where heads share
+ * them — `1 beat a head · 8 heads in 4 places, 4 beats a cycle · 0.5 s a head at 120 BPM` — and
+ * leaves the count out where the heads are unknown.
+ */
+export function perHeadReadout(cycle: number, heads: number | null, slots: number | null, wallClock: boolean, bpm: number): string {
+  if (slots == null || slots < 1) return perStepReadout(cycle, null, wallClock, bpm, 'head')
+  const count = heads ?? slots
+  const places = count !== slots ? ` in ${slots} ${slots === 1 ? 'place' : 'places'}` : ''
+  return [
+    perStepWords(cycle, wallClock, 'head'),
+    `${count} ${count === 1 ? 'head' : 'heads'}${places}, ${stepLength(cycle * slots, wallClock)} a cycle`,
+    `${secondsWords(cycleSeconds(cycle, wallClock, bpm))} a head at ${bpmLabel(bpm > 0 ? bpm : NATURAL_BPM)} BPM`,
+  ].join(' · ')
+}
+
+/**
  * An FX's Speed as a chip says it, with its unit resolved — `4 beats/cycle`, `8 beats/cycle · Own 96`
  * on its own tempo (fx-speed plan D3), the caller naming a master beside it. A running FX on Own tempo reports
  * `WALL_CLOCK`, the loop it runs on, and [ownBpm] is what says its cycle is still beats.
@@ -379,19 +476,25 @@ export function perStepReadout(cycle: number, steps: number | null, wallClock: b
  * script FX this desk lacks) cannot say whether its `cycle` is beats or seconds, and a confident
  * `2 beats/cycle` for one that is `2 s/cycle at 120 BPM` is worse than an absent clause.
  *
- * Under [cycleUnit] `STEP` it says the step instead (beat-timing plan §4): `1 beat/step`.
+ * Under [cycleUnit] `STEP` it says the step instead (beat-timing plan §4): `1 beat/step`; under
+ * [timing] `HEAD` the head (beats-everywhere plan §4): `1 beat/head`.
  */
 export function fxSpeedLabel(
   cycle: number,
   timingSource: string | null | undefined,
   ownBpm: number | null = null,
   cycleUnit: CycleUnit | null = null,
+  timing: string | null = null,
 ): string | null {
-  const perStep = cycleUnit === 'STEP'
-  if (ownBpm != null) return `${perStep ? perStepChip(cycle, false) : cycleChip(cycle, false)} · ${ownTempoLabel(ownBpm)}`
+  const chip = (wallClock: boolean) =>
+    cycleUnit === 'STEP'
+      ? perStepChip(cycle, wallClock)
+      : countsPerHead(timing, cycleUnit)
+        ? perHeadChip(cycle, wallClock)
+        : cycleChip(cycle, wallClock)
+  if (ownBpm != null) return `${chip(false)} · ${ownTempoLabel(ownBpm)}`
   if (timingSource == null) return null
-  const wallClock = timingSource === 'WALL_CLOCK'
-  return perStep ? perStepChip(cycle, wallClock) : cycleChip(cycle, wallClock)
+  return chip(timingSource === 'WALL_CLOCK')
 }
 
 /** An Own tempo as a chip says it — `Own 96`. */

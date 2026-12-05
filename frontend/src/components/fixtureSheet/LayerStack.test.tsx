@@ -25,6 +25,9 @@ describe('describeStackLayer', () => {
     expect(
       describeStackLayer(layer({ kind: 'PROGRAMMER_FX', fxType: 'ColourCycle', cycle: 1, cycleUnit: 'STEP' }), cueLabel).detail,
     ).toContain('1 beat/step')
+    expect(
+      describeStackLayer(layer({ kind: 'PROGRAMMER_FX', fxType: 'Wave', cycle: 1, timing: 'HEAD' }), cueLabel).detail,
+    ).toContain('1 beat/head')
     expect(describeStackLayer(layer({ kind: 'CUE', cueId: 12, value: '153', layerSource: { kind: 'LOOK', id: 1, name: 'Warm' } as never }), cueLabel)).toEqual({
       title: 'Q12',
       detail: 'the Look layer Warm',

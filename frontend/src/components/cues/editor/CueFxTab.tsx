@@ -405,7 +405,7 @@ function SpeedLabel({ effect, entry }: { effect: CueAdHocFx; entry: FxLibraryEnt
   const wallClock = entry?.timingSource === 'WALL_CLOCK'
   const natural = isOnNatural(effect, entry?.timingSource)
   const master = useSpeedMasterDisplay(wallClock ? effect.rateSpeedMasterUuid : effect.speedMasterUuid)
-  const cycle = fxSpeedLabel(effect.cycle, entry?.timingSource, effect.ownBpm, effect.cycleUnit ?? null)
+  const cycle = fxSpeedLabel(effect.cycle, entry?.timingSource, effect.ownBpm, effect.cycleUnit ?? null, effect.timing ?? null)
   const who =
     effect.ownBpm != null ? null : natural ? 'Natural' : wallClock ? `Rate M${master?.index ?? 1}` : `M${master?.index ?? 1}`
   return (

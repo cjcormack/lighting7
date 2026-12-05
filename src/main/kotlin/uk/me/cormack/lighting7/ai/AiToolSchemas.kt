@@ -73,7 +73,8 @@ private val timingSchema = buildJsonObject {
     put("enum", buildJsonArray { add("CYCLE"); add("HEAD") })
     put(
         "description",
-        "CYCLE: cycle is the length of the whole FX. HEAD: cycle is each head's step, so the whole FX takes cycle × steps. " +
+        "CYCLE: cycle is the length of the whole FX. HEAD: cycle is beats a head, so the whole FX takes cycle × the heads' slots " +
+            "(after the order and the spread's shape) and a head added keeps a head's beats. Refused beside cycleUnit STEP. " +
             "Omit for the FX type's own: HEAD for a step chase, CYCLE for a continuous FX (every built-in).",
     )
 }

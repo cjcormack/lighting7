@@ -34,12 +34,19 @@ import { FX_MODE_LABELS, displayName, fxModeToEditorType } from './fxLibraryMode
 export function EditFxDefinitionSheet({
   definitionId,
   forkedFrom,
+  stepFx = false,
   onDelete,
   isDeleting = false,
 }: {
   definitionId: number
   /** The built-in this definition was just forked from — the sheet was opened by Fork. */
   forkedFrom?: string | null
+  /**
+   * The library's entry for it runs through steps of its own (`stepsFrom`), whose speed counts the
+   * steps, never heads (beats-everywhere plan D4): *Count by* is asked only of one stored on Head, to
+   * move it off. Unknown until a compile registers it.
+   */
+  stepFx?: boolean
   onDelete: (definition: FxDefinition) => void
   isDeleting?: boolean
 }) {
@@ -101,6 +108,7 @@ export function EditFxDefinitionSheet({
   const currentName = edits.name ?? definition.name
   const currentScript = edits.script ?? definition.script
   const currentTiming = edits.defaultTiming ?? definition.defaultTiming
+  const countsBy = !stepFx || definition.defaultTiming === 'HEAD'
 
   // Trimmed, as the sheet's rename is: a name of spaces alone is no name.
   const canSave = hasChanged && currentName.trim() !== '' && currentScript !== ''
@@ -164,28 +172,32 @@ export function EditFxDefinitionSheet({
         </div>
 
         <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <Label id="edit-fx-timing">One cycle for</Label>
-            <ToggleGroup
-              type="single"
-              size="sm"
-              aria-labelledby="edit-fx-timing"
-              value={currentTiming === 'HEAD' ? 'head' : 'cycle'}
-              onValueChange={(v) => v && setEdits({ ...edits, defaultTiming: v === 'head' ? 'HEAD' : 'CYCLE' })}
-            >
-              <ToggleGroupItem value="cycle" className="px-2 text-xs">
-                All heads
-              </ToggleGroupItem>
-              <ToggleGroupItem value="head" className="px-2 text-xs">
-                Each head
-              </ToggleGroupItem>
-            </ToggleGroup>
-          </div>
-          <p className="text-xs text-muted-foreground" data-testid="fork-step-timing-note">
-            {forkedFrom
-              ? `Forked from ${forkedFrom}. A fork starts on one cycle for all heads — the library does not publish the built-in’s own default, so check it matches before you use this.`
-              : 'New instances of this FX start on one cycle for all heads, or for each head, as set here.'}
-          </p>
+          {countsBy && (
+            <div className="flex items-center gap-2">
+              <Label id="edit-fx-timing">Count by</Label>
+              <ToggleGroup
+                type="single"
+                size="sm"
+                aria-labelledby="edit-fx-timing"
+                value={currentTiming === 'HEAD' ? 'head' : 'cycle'}
+                onValueChange={(v) => v && setEdits({ ...edits, defaultTiming: v === 'head' ? 'HEAD' : 'CYCLE' })}
+              >
+                <ToggleGroupItem value="head" className="px-2 text-xs">
+                  Head
+                </ToggleGroupItem>
+                <ToggleGroupItem value="cycle" className="px-2 text-xs">
+                  Whole cycle
+                </ToggleGroupItem>
+              </ToggleGroup>
+            </div>
+          )}
+          {(Boolean(forkedFrom) || countsBy) && (
+            <p className="text-xs text-muted-foreground" data-testid="fork-step-timing-note">
+              {forkedFrom
+                ? `Forked from ${forkedFrom}. A fork starts counting the whole cycle — the library does not publish the built-in’s own default, so check it matches before you use this.`
+                : 'New instances of this FX count the whole cycle, or each head, as set here.'}
+            </p>
+          )}
           {forkedFrom === displayName('ColourCycle') && (
             <p className="text-xs text-muted-foreground" data-testid="fork-colour-cycle-note">
               A fork of Colour Cycle needs this desk or later: an older desk cannot compile its step functions.

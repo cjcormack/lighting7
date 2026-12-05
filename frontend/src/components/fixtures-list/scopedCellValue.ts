@@ -3,7 +3,7 @@ import { aggregateCellValue } from './useRowValues'
 import type { CellResolution, ColumnKey } from './columns'
 import type { ChannelRef } from '../../store/fixtures'
 import { whiteLevelsFor } from '../../lib/whiteMix'
-import type { ProgrammerKeyState } from '../../api/programmerWsApi'
+import { isReleasableOwner, type ProgrammerKeyState } from '../../api/programmerWsApi'
 import type { CellValue } from './useRowValues'
 import type { CellReference, StagedValue } from './useRowOwnership'
 
@@ -86,10 +86,10 @@ export interface StagedPart {
 }
 
 /**
- * Is this key one the **operator** set, rather than one a Look layer put there?
+ * Is this key one the **operator** set, rather than one a Look layer or the check put there?
  *
- * `owner` is the winning slot's owner, and `layers` is the one the layer stack writes under, so
- * this is the discriminator Local scope turns on.
+ * `owner` is the winning slot's owner, and `layers` and `check` are the ones the layer stack and the
+ * check write under, so this is the discriminator Local scope turns on.
  *
  * Provenance (`source === 'PROGRAMMER' && layerId == null`) says the same thing most of the time
  * and **must not** be the primary test, for two reasons that both bite in normal use: while
@@ -98,7 +98,7 @@ export interface StagedPart {
  * holding the operator's entry that Record would take.
  */
 export function isLocalEntry(state: ProgrammerKeyState | undefined): boolean {
-  return state?.entry != null && state.entry.owner !== 'layers'
+  return state?.entry != null && isReleasableOwner(state.entry.owner)
 }
 
 /**

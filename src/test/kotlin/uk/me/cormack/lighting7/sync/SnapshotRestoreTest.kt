@@ -15,6 +15,8 @@ import uk.me.cormack.lighting7.models.DaoCueStacks
 import uk.me.cormack.lighting7.models.DaoInstall
 import uk.me.cormack.lighting7.models.DaoMachineOverride
 import uk.me.cormack.lighting7.models.DaoMachineOverrides
+import uk.me.cormack.lighting7.models.DaoPalette
+import uk.me.cormack.lighting7.models.DaoPalettes
 import uk.me.cormack.lighting7.models.DaoProject
 import uk.me.cormack.lighting7.models.DaoStageViewpoint
 import uk.me.cormack.lighting7.models.DaoStageViewpoints
@@ -442,6 +444,56 @@ class SnapshotRestoreTest {
         assertEquals(RestoreCounts(back = 0, gone = 0, changed = 1), review.counts, "only the chase edited since")
         desk.restore(id, old.sha, review.token)
         assertEquals(4.0 / 3 to "STEP", chase(), "restored as today's import reads it")
+    }
+
+    /**
+     * A snapshot holding a Colour Wave Colour Cycle plays (beats-everywhere plan D11) reviews in today's words: the
+     * Colour Cycle the show now holds, and one restored comes back so.
+     */
+    @Test
+    fun `a snapshot from before legacy colour FX moved reviews and restores them as Colour Cycle`() {
+        val desk = Desk("legacy-colour")
+        val frozen = temp("lighting7-legacy-colour-archive-")
+        val v54 = Path.of("src/test/resources/sync/legacy-v54")
+        Files.walk(v54).use { files ->
+            files.filter { Files.isRegularFile(it) }.toList().forEach { file ->
+                val target = frozen.resolve(v54.relativize(file).toString())
+                Files.createDirectories(target.parent)
+                Files.copy(file, target)
+            }
+        }
+        val wave = frozen.resolve("palettes/633856ca-afc3-48a7-a715-9c403d33f0ef.json")
+        Files.writeString(wave, Files.readString(wave).replace("\"direction\": \"BOUNCE\"", "\"direction\": \"FORWARD\""))
+        val id = ProjectImporter(desk.state).import(frozen, nameOverride = null).projectId
+        transaction(desk.state.database) { DaoProject[id].isCurrent = false }
+        val path = SyncWorkingTree(desk.state).pathFor(desk.uuidOf(id))
+        val old = SyncWorkingTree(desk.state).ensureInitialised(path).use { repo ->
+            Files.walk(frozen).use { files ->
+                files.filter { Files.isRegularFile(it) }.toList().forEach { file ->
+                    val target = path.resolve(frozen.relativize(file).toString())
+                    Files.createDirectories(target.parent)
+                    Files.copy(file, target)
+                }
+            }
+            JGitClient.stageAll(repo)
+            JGitClient.commit(repo, "Old desk", "old@lighting7.local", "Old desk: v54 [install:00000000]")
+        }
+        assertNotNull(desk.snapshot(id).commit, "today's export writes the Colour Cycle")
+        assertTrue(desk.review(id, old.sha).noChanges, "the v54 Colour Wave is the show's Colour Cycle")
+
+        fun wave() = transaction(desk.state.database) {
+            DaoPalette.find { (DaoPalettes.project eq id) and (DaoPalettes.name eq "amber-breathe") }.single().effect!!
+                .let { listOf(it.fxType, it.cycle, it.cycleUnit, it.phaseOffset) }
+        }
+        assertEquals(listOf("ColourCycle", 1.0, "STEP", 0.375), wave())
+        transaction(desk.state.database) {
+            DaoPalette.find { (DaoPalettes.project eq id) and (DaoPalettes.name eq "amber-breathe") }.single().effect!!.cycle = 0.25
+        }
+        desk.snapshot(id)
+        val review = desk.review(id, old.sha)
+        assertEquals(RestoreCounts(back = 0, gone = 0, changed = 1), review.counts, "only the palette edited since")
+        desk.restore(id, old.sha, review.token)
+        assertEquals(listOf("ColourCycle", 1.0, "STEP", 0.375), wave(), "restored as today's import reads it")
     }
 
     @Test

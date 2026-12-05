@@ -1,7 +1,7 @@
 # Beats everywhere: every FX's speed counts in beats, and the last bar-shaped corners go
 
-> **Document status: PLANNED, 2026-12-05.** Written from a survey of what the
-> [beat-timing plan](completed/beat-timing-plan.md) left counting in bars, with Chris's answers to ten
+> **Document status: DONE, 2026-12-05 — sessions 1–4 merged.** Planned 2026-12-05. Written from a survey of what the
+> [beat-timing plan](beat-timing-plan.md) left counting in bars, with Chris's answers to ten
 > questions put to him that day (§2, "Questions asked"). Four sessions, each one PR, each stacked on the
 > one before while that one is unmerged, each run by `/next-session` (§5). There is no design page: the
 > questions and answers below are the record.
@@ -129,17 +129,31 @@ count, as it reads its Speed today.
 
 ### Legacy rows (D11, D12)
 
-Read in the scripts, not yet proven; session 4's test decides. `C` is the stored cycle (beats), `f` the
-stored phase offset and spread as a share of the cycle.
+Proven by session 4's `LegacyEquivalenceTest` on 1, 3 and 8 heads, every Order, Direction and timing, six
+spread, offset and run settings, and Segments, Wings and Parts. `C` is the stored cycle (beats), `f` the stored
+phase offset. The rule is `LegacyNames.legacyColourMove`.
 
 | Stored | Becomes |
 |---|---|
-| Colour Fade, `BOUNCE`, even or no runs | Colour Cycle, `colours: from,to`, `between: FADE`, `fade: 1`, `STEP` at `C`, `FORWARD`; offset and spread `f ÷ 2`; runs ÷ 2 |
+| Colour Fade, `BOUNCE`, even or no runs | Colour Cycle, `colours: from,to`, `between: FADE`, `fade: 1`, `STEP` at `C`, `FORWARD`; offset `(f mod 2) ÷ 2`; spread and runs ÷ 2 |
 | Colour Fade, `BOUNCE`, `timing: HEAD` | as above but `CYCLE` at `2C` (STEP refuses HEAD) |
+| Colour Wave, `FORWARD` | Colour Cycle, `colours: A,B`, `between: SMOOTH`, `STEP` at `C ÷ 2` (`CYCLE` at `C` on `HEAD`); offset `f + ¼` mod 1 |
+| Colour Wave, `BACKWARD` | as above, offset `f − ¼` mod 1 |
 | Colour Fade, `FORWARD` or `BACKWARD`, or odd runs | stays Colour Fade |
-| Colour Wave, any direction | Colour Cycle, `colours: A,B`, `between: SMOOTH`, `STEP` at `C ÷ 2`; the sine's quarter-cycle lead as a phase offset of ¼, worked out per direction; a direction no offset matches stays Colour Wave |
+| Colour Fade under the Ping-pong Order | stays: the Order's triangle sweeps each cycle, not the doubled one (the test refused it) |
+| Colour Fade whose cycle's ticks do not double (`beatCycleTicks(2C) ≠ 2 × beatCycleTicks(C)`, e.g. 1.03) | stays: the doubled cycle runs a tick off |
+| Colour Fade, `timing: HEAD`, whose cycle is not whole ticks (`24C` not whole, e.g. 1.01) | stays: Head multiplies the cycle by its heads before the floor, so on three heads the old bounce runs 2 × 72 ticks and `2C` runs 145 |
+| Colour Wave, `BOUNCE` | stays: it mirrors the sine every other cycle, which Smooth, symmetric, cannot (the test refused it) |
+| Either, a spread counted in steps, or a colour naming a palette (`pal:`), or an unknown Direction or Order | stays: Colour Cycle's list holds literal colours only, and the FX has no steps to count |
 
-A project FX definition that takes the id keeps its rows, as every `LegacyNames` rewrite does.
+Each colour moves as the old FX read it (a blank one at its old default, a name or a malformed hex as the colour it
+landed); every other parameter goes. At a tick exactly on a cycle's turn or a run's end the old Bounce reads its phase
+and its cycle count either side of the turn and lands the far end for one tick, so the test accepts either FX matching
+the other read 1e-9 of a cycle either side there.
+
+A project FX definition that takes the id keeps its rows, as every `LegacyNames` rewrite does. *As built:* a
+row also stays where its project's definition takes the `ColourCycle` id, which `registerUserFx` registers over
+the built-in, so the moved row would run the show's script.
 
 ## 4. UX
 
@@ -147,7 +161,8 @@ A project FX definition that takes the id keeps its rows, as every `LegacyNames`
   the slider labelled in beats, and the readout as today (*4 beats a cycle · 2 s at 120 BPM*).
 - **FX editor, an FX spread over heads:** *Count by: Head · Whole cycle* beneath the speed row, where
   *One cycle for* was. Under Head: *Each head* with the step chips, readout *1 beat a head · 6 heads,
-  6 beats a cycle · …*.
+  6 beats a cycle · …*; where the shape puts heads in shared places it names both, *1 beat a head ·
+  8 heads in 4 places, 4 beats a cycle · …*.
 - **Chips and summaries:** `1 beat/head · M1` beside today's `1 beat/step` and `4 beats/cycle`.
 - **Surface feedback:** *4 beats*, *1 beat a step*, *about 1.2 beats*, *16 beats or slower*.
 
@@ -164,10 +179,10 @@ title*. Never merge a later session's PR before an earlier one.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | Beats on the slider | in review | `claude/exciting-heisenberg-lb0mfy` | | |
-| 2 | Count by head | planned | | | |
-| 3 | Surfaces and scripts | planned | | | |
-| 4 | Legacy colour FX move | planned | | | |
+| 1 | Beats on the slider | merged | `claude/exciting-heisenberg-lb0mfy` | [#528](https://github.com/cjcormack/lighting7/pull/528) | `1256ffb9` |
+| 2 | Count by head | merged | `claude/vigilant-johnson-gx6arw` | [#530](https://github.com/cjcormack/lighting7/pull/530) | `49e815f3` |
+| 3 | Surfaces and scripts | merged | `claude/brave-davinci-jsgcle` | [#533](https://github.com/cjcormack/lighting7/pull/533) | `f1eb7a3c` |
+| 4 | Legacy colour FX move | merged | `claude/focused-turing-p65hgz` | [#535](https://github.com/cjcormack/lighting7/pull/535) | `4bfa6fd6` |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
@@ -205,6 +220,16 @@ the next; whoever merges the last fills its own.
   can learn the distinct slot count after Order, Segments, Wings and Parts (the graph model's rows and
   `spreadShareOf` are the first places to read); where no count is known (a palette, a cue draft with no
   heads) the readout leaves the count out. The *One cycle for* row and its summary words go.
+  *As shipped:* a step FX's own *Count by* reads *Step · Whole cycle*, as it did; *Each colour* is its
+  speed row's word, not the control's (D4 named the row's). The slot count is `headSlotsOf`
+  (`F/lib/spreadShape.ts`), the slots `spreadOffsets` already gives after the Order and the shape; a
+  move from a count the editor does not know keeps the cycle as written. A step FX stored on `CYCLE`
+  with `timing: HEAD` is offered Head beside its own two, so it can be moved off it. The definition
+  sheet's *One cycle for* (`EditFxDefinitionSheet.tsx`) became *Count by* too, so one word names it;
+  it is not asked of a definition whose library entry has steps (`stepsFrom`) unless one is stored on
+  Head, and a definition not yet compiled, whose steps the sheet cannot know, is asked it. Under Head
+  the readout names the heads, and the places they share where the shape makes those fewer
+  (`perHeadReadout`: *8 heads in 4 places, 4 beats a cycle*), and every seconds hover says *a head*.
 - **Chips and summaries:** `1 beat/head · M1` wherever `1 beat/step` is drawn (`fxLabels.ts`,
   `FxSummary.tsx`, the busk pad faces, `CellFxLens.tsx`); the graph handle under Head.
 - **Presets (D6, D7):** `FxFileLoader.PRESET_KEYS` gains `timing`, `parsePreset` reads it, and the
@@ -213,6 +238,12 @@ the next; whoever merges the last fills its own.
   `F/lib/fxTiming.ts`, `F/components/fx/FxPicker.tsx`, `F/components/fx/fxEditorModel.ts` and
   `F/components/templates/PaletteEditor.tsx`; grep `FxPreset` for the desk's).
   Wave's *Chase* becomes `timing: HEAD`, `cycle: 1.0`.
+  *As shipped:* only the picker applies a preset. `fxEditorModel.ts` and `PaletteEditor.tsx` swap types
+  through `swappedTiming` with library entries, which name no `timing`, so a swap there leaves it
+  where it stood. The layer stack's chips say */head* because `KeyStackLayerDto` now carries `timing`.
+  The picker remembers the preset it started only while it is open, so a swap from a running FX it
+  does not remember reads a head preset off the FX's stored timing, cycle and attribute
+  (`headPresetOf`), and a reopened Chase swapped for another type counts the whole cycle again.
 - **MCP:** `RigBriefing.kt`'s *Timing* line says `HEAD` is beats a head, the slots after the spread's
   shape, and that it is refused beside `cycleUnit: STEP`; the FX tools' `timing` description in
   `AiToolSchemas.kt` matches.
@@ -238,7 +269,15 @@ the next; whoever merges the last fills its own.
   feedback read the lead's own count. `F/lib/fxSpeed.ts`'s surface functions (`surfacePosition`,
   `speedAtSurfacePosition`, `faderSpeed`, `surfaceSpeedWords`) and the shared fixture move with them,
   and the words say beats (seconds on a wall-clock FX). `speedLabel` goes if nothing else reads it;
-  session 1 removed `parseSpeed`, which only the editor read.
+  session 1 removed `parseSpeed`, which only the editor read. *As shipped:* `SpeedCount` (`CYCLE`,
+  `STEP`, `HEAD`, the editor's three) measures each FX's Speed against its own middle length, four beats
+  a cycle or one beat a step or head, so the × arithmetic, the ring and the fader's stick stay as they
+  were and only the reference moves; a step's or a head's surface range is ⅛ to 32 beats. Nothing keeps
+  a stored cycle inside that range, so a detent on one already past an end leaves it where it is rather
+  than snap it the other way (`FxSpeed.stepCycle`, `stepSpeed`, both sides). Nothing in
+  the client reads the surface functions but their tests (no view shows the feedback words); they take
+  the count and the clock and are pinned by the fixture's new `faderCycles`, `countPositions` and
+  `countDetents`. `speedLabel` went.
 - **Beat names (D9):** `CycleLength.FOUR_BEATS` and `EIGHT_BEATS`, with `ONE_BAR` and `TWO_BARS` kept
   as aliases of them; every use in `K/` and the tests moves to the new names, `FxStart.NEXT_BAR`'s
   ticks included (its stored name stays).
@@ -248,7 +287,15 @@ the next; whoever merges the last fills its own.
   `AiTools.kt`'s parse. A step FX with no cycle gets `STEP` at one beat. Read how a script's `effect()`
   reaches its registration's `defaultCycle` before choosing where the default resolves; an `FxInstance`
   always holds a resolved cycle. Tests that build `FxTiming()` directly (`LocalFxBandTest`,
-  `FxInstanceTest`) name the cycle they mean.
+  `FxInstanceTest`) name the cycle they mean. *As shipped:* `effect()` built an `Fx` that carried its
+  frontmatter's `defaultTiming` and `defaultDirection` but not its `defaultCycle`, which only the
+  registration held; it now carries `Fx.defaultCycle` too, so the default resolves where every apply
+  extension and builder already goes, `FxInstance`'s constructor (`FxTiming.resolvedFor`), rather than in
+  each extension. `FxTiming` became a plain class so stored scripts keep compiling: its constructor and
+  `copy` still take `cycle` (now nullable), `namedCycle` holds what was named, and `cycle` throws until
+  resolved rather than answer a wrong number. A script's `cycleUnit` meets the write doors' check
+  (`FxTiming.checkedFor` in each apply extension), so `STEP` on an FX without steps or beside *Count by:
+  Head* is refused. The shared function is `CycleUnit.forNewFx`.
 - **Script guides:** `ProjectScriptGuide.kt` teaches `FOUR_BEATS`, the default, and
   `FxTiming(1.0, cycleUnit = CycleUnit.STEP)`; check `CycleUnit` is among a script's default imports and
   add it if not. The KDoc examples move to the new names.
@@ -270,7 +317,9 @@ Read `docs/database-engineering.md` before anything else: this is a numbered one
 - **The rule (D11, D12, §3):** one rewrite in `K/sync/LegacyNames.kt`, applied by a `K/state/`
   conversion that the step and the importer share, as `CycleUnitConversion.kt` is. It answers the
   Colour Cycle row or "stays legacy". Fix §3's table where the test proves it wrong, and record the
-  final table in the plan.
+  final table in the plan. *As built:* `LegacyNames.legacyColourMove`, applied by `K/state/LegacyColourConversion.kt`
+  for step 21 (`LegacyColourMigration.kt`) and for the importer, which runs it after `convertCycleUnits` in
+  `populateProject`, so a restore and its review take it too.
 - **Equivalence first (P2):** extend `LegacyEquivalenceTest` before writing the step. For each shape in
   §3, run the legacy script and its rewrite over two of the old cycles at every tick, on 1, 3 and 8
   heads, with spreads, Orders, phase offsets, every direction and run counts; every channel the old FX
@@ -290,6 +339,8 @@ Read `docs/database-engineering.md` before anything else: this is a numbered one
 - **The fixture:** `RichProjectFixture`'s Colour Wave would convert on import and break the round trip.
   Make its legacy row one that stays legacy (a Colour Fade on Forward) and update
   `ProjectRoundTripTest`; a convertible legacy row belongs in an archive-import test.
+  *As built:* its Colour Wave is on Bounce, which stays (§3), so it is unchanged; the convertible row is
+  `LegacyFxArchiveImportTest`'s Colour Pulse cue FX and `SnapshotRestoreTest`'s v54 Colour Wave turned Forward.
 - **What stays:** both FX stay registered, `legacy: true`; a script's `effect("ColourFade")` still runs.
   Record what a legacy FX on a colour-wheel head did and what Colour Cycle does there (it lands the
   nearest slot), and say it in the PR.

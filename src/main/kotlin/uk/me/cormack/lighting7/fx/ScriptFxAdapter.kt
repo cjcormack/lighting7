@@ -26,6 +26,7 @@ object ScriptFxAdapter {
         registrationId: String? = null,
         defaultDirection: FxDirection = FxDirection.FORWARD,
         stepsFrom: String? = null,
+        defaultCycle: Double = CycleLength.FOUR_BEATS,
     ): FxFactory {
         return { params, resolveColourSource, colourSourceVersion ->
             val typedParams = TypedParams(params, schema, resolveColourSource, colourSourceVersion)
@@ -34,12 +35,12 @@ object ScriptFxAdapter {
                 FxMode.STANDARD -> {
                     val fn = compiled.standardFn
                         ?: throw IllegalStateException("No standard lambda in compiled script for '$fxName'")
-                    StandardScriptFx(fn, typedParams, fxName, outputType, params, defaultTiming, defaultDirection, registrationId, stepsFrom)
+                    StandardScriptFx(fn, typedParams, fxName, outputType, params, defaultTiming, defaultDirection, registrationId, stepsFrom, defaultCycle)
                 }
                 FxMode.STATEFUL -> {
                     val fn = compiled.statefulFn
                         ?: throw IllegalStateException("No stateful lambda in compiled script for '$fxName'")
-                    StatefulScriptFx(fn, typedParams, fxName, outputType, params, defaultTiming, defaultDirection, registrationId, stepsFrom)
+                    StatefulScriptFx(fn, typedParams, fxName, outputType, params, defaultTiming, defaultDirection, registrationId, stepsFrom, defaultCycle)
                 }
             }
         }
@@ -59,6 +60,7 @@ private class StandardScriptFx(
     override val defaultDirection: FxDirection,
     override val registrationId: String?,
     private val stepsFrom: String?,
+    override val defaultCycle: Double,
 ) : Fx {
     override val name: String get() = fxName
     override val outputType: FxOutputType get() = fxOutputType
@@ -84,6 +86,7 @@ private class StatefulScriptFx(
     override val defaultDirection: FxDirection,
     override val registrationId: String?,
     private val stepsFrom: String?,
+    override val defaultCycle: Double,
 ) : StatefulFx {
     override val name: String get() = fxName
     override val outputType: FxOutputType get() = fxOutputType

@@ -146,13 +146,13 @@ except for the three policy switches:
   arming and firing over remote access*; stage-view plan session 9, P2, D16). A confetti cannon spends
   something physical in a room a remote caller cannot see. Refused (`REMOTE_EFFECTS_DISABLED`,
   `requireEffectsAccess`, the `requireScriptAccess` twin): `POST …/effects/arm`, `…/patches/{id}/fire`
-  and `…/patches/{id}/reload`. They are REST precisely so this is the only door to refuse — the
+  and `PUT …/patches/{id}/cartridges`. They are REST precisely so this is the only door to refuse — the
   socket only *reports* the arm and fires (`effects.*`), and MCP offers no tool that arms or fires,
   so it is refused by construction whatever the setting. Authoring a cue's **events** stays open
   remotely: it is data, and an event fires only on a GO while someone at the desk has armed it.
   **The local arm is the consent, by decision** (session 9 review): a GO from a remote session or an
   MCP tool (`go_cue_stack`, `apply_cue`) into a cue with events fires them while the desk is armed,
-  as a GO at the desk would. What a remote caller cannot do is arm, fire a tube outright or reload.
+  as a GO at the desk would. What a remote caller cannot do is arm, fire a tube outright or switch a cartridge.
 - **Fixture commands are refused remotely unless an admin allows them** (Cloud → Remote access → *Allow
   fixture commands over remote access*; fixture optics plan session 7, D13). A reset swings a head
   through its travel and a lamp off leaves a discharge head dark for minutes, in a room a remote caller
@@ -198,6 +198,11 @@ An FX that steps is counted per step (beat-timing plan D8): the FX tools' `cycle
 says what `cycle` counts, a step FX with no `cycle` starts at one beat a step, a `cycle` alone is the
 whole cycle, and `STEP` is refused on an FX with no steps and beside `timing: HEAD`. `describe_rig`'s
 key concepts say so, and its running FX and `get_current_state`'s name the unit of each step FX.
+
+An FX over heads is counted by its `timing` (beats-everywhere plan D4): `HEAD` makes `cycle` beats a head,
+so the whole FX takes `cycle` × the heads' slots after the order and the spread's shape, the editor's
+*Count by: Head*. `describe_rig` lists a preset's `timing` beside its `cycle`, as Wave's *Chase* names
+one.
 
 The FX tools and `describe_rig` say beats, never bars, as the editor does (beat-timing plan D14): a
 `cycle` is beats of its tempo (4.0 is four beats, the editor's *One cycle: 4 beats*), and `start`'s

@@ -44,7 +44,7 @@ fun <T> FixtureGroup<T>.applyDimmerFx(
     rateSpeedMasterUuid: UUID? = null,
 ): Long where T : GroupableFixture, T : WithDimmer {
     val target = SliderTarget.forGroup(name, "dimmer")
-    val instance = FxInstance(effect, target, timing, blendMode).apply {
+    val instance = FxInstance(effect, target, timing.checkedFor(effect), blendMode).apply {
         this.order = order
         this.speedMasterUuid = speedMasterUuid
         this.rateSpeedMasterUuid = rateSpeedMasterUuid
@@ -77,7 +77,7 @@ fun <T> FixtureGroup<T>.applyUvFx(
     rateSpeedMasterUuid: UUID? = null,
 ): Long where T : GroupableFixture, T : WithUv {
     val target = SliderTarget.forGroup(name, "uv")
-    val instance = FxInstance(effect, target, timing, blendMode).apply {
+    val instance = FxInstance(effect, target, timing.checkedFor(effect), blendMode).apply {
         this.order = order
         this.speedMasterUuid = speedMasterUuid
         this.rateSpeedMasterUuid = rateSpeedMasterUuid
@@ -110,7 +110,7 @@ fun <T> FixtureGroup<T>.applyColourFx(
     rateSpeedMasterUuid: UUID? = null,
 ): Long where T : GroupableFixture, T : WithColour {
     val target = ColourTarget.forGroup(name)
-    val instance = FxInstance(effect, target, timing, blendMode).apply {
+    val instance = FxInstance(effect, target, timing.checkedFor(effect), blendMode).apply {
         this.order = order
         this.speedMasterUuid = speedMasterUuid
         this.rateSpeedMasterUuid = rateSpeedMasterUuid
@@ -143,7 +143,7 @@ fun <T> FixtureGroup<T>.applyPositionFx(
     rateSpeedMasterUuid: UUID? = null,
 ): Long where T : GroupableFixture, T : WithPosition {
     val target = PositionTarget.forGroup(name)
-    val instance = FxInstance(effect, target, timing, blendMode).apply {
+    val instance = FxInstance(effect, target, timing.checkedFor(effect), blendMode).apply {
         this.order = order
         this.speedMasterUuid = speedMasterUuid
         this.rateSpeedMasterUuid = rateSpeedMasterUuid
@@ -176,7 +176,7 @@ fun FixtureGroup<*>.clearFx(engine: FxEngine): Int {
  * ```kotlin
  * group.fx(fxEngine) {
  *     dimmer(effect("Wave", "shape" to "PULSE"), CycleLength.ONE_BEAT, order = SpreadOrder.NORMAL)
- *     colour(effect("RainbowCycle"), CycleLength.ONE_BAR, order = SpreadOrder.UNIFIED)
+ *     colour(effect("RainbowCycle"), CycleLength.FOUR_BEATS, order = SpreadOrder.UNIFIED)
  * }
  * ```
  */
@@ -193,7 +193,7 @@ class GroupFxBuilder<T : GroupableFixture> @PublishedApi internal constructor(
      */
     inline fun <reified R> dimmer(
         effect: Fx,
-        cycle: Double = CycleLength.ONE_BEAT,
+        cycle: Double? = null,
         blendMode: BlendMode = BlendMode.OVERRIDE,
         order: SpreadOrder = SpreadOrder.fromName(group.metadata.defaultOrderName),
         speedMasterUuid: UUID? = null,
@@ -212,7 +212,7 @@ class GroupFxBuilder<T : GroupableFixture> @PublishedApi internal constructor(
      */
     inline fun <reified R> colour(
         effect: Fx,
-        cycle: Double = CycleLength.ONE_BEAT,
+        cycle: Double? = null,
         blendMode: BlendMode = BlendMode.OVERRIDE,
         order: SpreadOrder = SpreadOrder.fromName(group.metadata.defaultOrderName),
         speedMasterUuid: UUID? = null,
@@ -231,7 +231,7 @@ class GroupFxBuilder<T : GroupableFixture> @PublishedApi internal constructor(
      */
     inline fun <reified R> uv(
         effect: Fx,
-        cycle: Double = CycleLength.ONE_BEAT,
+        cycle: Double? = null,
         blendMode: BlendMode = BlendMode.OVERRIDE,
         order: SpreadOrder = SpreadOrder.fromName(group.metadata.defaultOrderName),
         speedMasterUuid: UUID? = null,
@@ -250,7 +250,7 @@ class GroupFxBuilder<T : GroupableFixture> @PublishedApi internal constructor(
      */
     inline fun <reified R> position(
         effect: Fx,
-        cycle: Double = CycleLength.ONE_BEAT,
+        cycle: Double? = null,
         blendMode: BlendMode = BlendMode.OVERRIDE,
         order: SpreadOrder = SpreadOrder.fromName(group.metadata.defaultOrderName),
         speedMasterUuid: UUID? = null,

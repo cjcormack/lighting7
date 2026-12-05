@@ -4,7 +4,7 @@ import { lightingApi } from '@/api/lightingApi'
 import { getProgrammerFadeMs } from '@/lib/programmerFade'
 import { useProgrammerRevision } from '@/store/programmer'
 import { isLocalFx, partialSweepMessage } from '../fixtures-list/cellFx'
-import type { TargetCleared } from '@/api/programmerWsApi'
+import { isReleasableOwner, type TargetCleared } from '@/api/programmerWsApi'
 import { useRemoveFxMutation, type ActiveFx } from '@/store/fixtureFx'
 import type { Fixture } from '@/store/fixtures'
 import { sheetTargetKey, type SheetTarget } from './sheetContext'
@@ -62,7 +62,7 @@ export function heldOnTarget(target: SheetTarget, effects: readonly ActiveFx[] |
   for (const entry of state.entries.values()) {
     if (!keys.has(entry.targetKey)) continue
     const owners = entry.owners?.length ? entry.owners : [entry.owner]
-    if (owners.some((o) => o !== 'layers')) values += 1
+    if (owners.some(isReleasableOwner)) values += 1
   }
   for (const ch of state.channels) {
     if (fixtures.some((f) => ch.universe === f.universe && ch.channel >= f.firstChannel && ch.channel <= f.firstChannel + f.channelCount - 1)) {
