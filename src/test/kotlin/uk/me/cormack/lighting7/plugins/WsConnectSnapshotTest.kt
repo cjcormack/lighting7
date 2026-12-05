@@ -98,6 +98,9 @@ class WsConnectSnapshotTest : RouteIntegrationTest() {
         // The located targets, a StateFlow following the live show: on a fresh desk nothing is
         // located, and that empty frame is still what every Locate button starts from.
         LocateStateOutMessage::class,
+        // The check (phone-views plan §3), a StateFlow following the live show: on a fresh desk no
+        // check runs, and that frame is still what every Check chip and phone starts from.
+        CheckStateOutMessage::class,
         // Recent values (programmer-fixes plan D16), a StateFlow following the live show: on a fresh
         // desk every list is empty, and that empty frame is still what every Recent band starts from.
         RecentValuesStateOutMessage::class,

@@ -42,6 +42,7 @@ import { CloudSyncRefusalBanner } from "./components/cloudSync/CloudSyncRefusalB
 import { ReturnToFullscreenBanner } from "./components/screens/ReturnToFullscreenBanner"
 import { HandChip } from "./components/hand/HandChip"
 import { ArmedChip } from "./components/effects/ArmedChip"
+import { CheckChip } from "./components/check/CheckChip"
 import { GrandMasterOverviewPanel } from "./components/GrandMasterOverviewPanel"
 import { RunningOverviewPanel } from "./components/RunningOverviewPanel"
 import { EffectsAnnouncer } from "./components/effects/EffectsAnnouncer"
@@ -268,6 +269,8 @@ export default function Layout() {
               <div className="flex shrink-0 items-center gap-1 overflow-x-auto sm:gap-2">
                 {/* The desk's arm, first: red, counting down, a tap disarms (stage-view session 9). */}
                 <ArmedChip />
+                {/* The check, which outlives the phone that started it (phone-views plan D17). */}
+                <CheckChip />
                 <ConnectionStatus />
                 {/* Every chip on this row is 28px (`h-7`, the ARMED chip's), the icon toggles 36. */}
                 <ProgrammerIndicator className="h-7" />

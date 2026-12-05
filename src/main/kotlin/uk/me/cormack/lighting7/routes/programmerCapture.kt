@@ -14,11 +14,14 @@ import uk.me.cormack.lighting7.fixture.trait.WithPosition
 import uk.me.cormack.lighting7.fx.ExtendedColour
 import uk.me.cormack.lighting7.fx.FxEngine
 import uk.me.cormack.lighting7.fx.FxInstance
+import uk.me.cormack.lighting7.fx.FxOutput
 import uk.me.cormack.lighting7.fx.CueAssignmentResolver
 import uk.me.cormack.lighting7.fx.PaletteReferences
 import uk.me.cormack.lighting7.fx.ProgrammerLayer
+import uk.me.cormack.lighting7.fx.ProgrammerOwner
 import uk.me.cormack.lighting7.fx.ProgrammerStore
 import uk.me.cormack.lighting7.fx.ProgrammerValue
+import uk.me.cormack.lighting7.fx.SettingTarget
 import uk.me.cormack.lighting7.fx.AttributeFamily
 import uk.me.cormack.lighting7.fx.TargetCoverage
 import uk.me.cormack.lighting7.fx.canonicalAttributeName
@@ -56,7 +59,7 @@ enum class RecordSource {
     TOUCHED,
 
     /**
-     * Everything [TOUCHED] takes plus untouched slots — today that means unpark hand-downs,
+     * Everything [TOUCHED] takes plus untouched slots but a check's — today that means unpark hand-downs,
      * which are channel-shaped by construction and so only ever appear in the sideband. "Record
      * the rig exactly as the programmer is holding it", for when a park/unpark cycle is part of
      * the look you want.
@@ -195,6 +198,17 @@ internal class ProgrammerSnapshot private constructor(
     )
 
     companion object {
+        /**
+         * [entry] without a check's slots, or null when it holds nothing else: what Check holds up is
+         * never Record's, Update's or a palette's to read (phone-views plan D16), and an operator's
+         * value under it is what they read instead.
+         */
+        private fun withoutCheck(entry: ProgrammerStore.EntryView): ProgrammerStore.EntryView? {
+            if (entry.slots.none { it.owner == ProgrammerOwner.CHECK }) return entry
+            val slots = entry.slots.filter { it.owner != ProgrammerOwner.CHECK }
+            return if (slots.isEmpty()) null else entry.copy(slots = slots)
+        }
+
         fun of(state: State): ProgrammerSnapshot {
             val store = state.show.programmerStore
             val fixtures = state.show.fixtures
@@ -202,11 +216,32 @@ internal class ProgrammerSnapshot private constructor(
                 val key = state.show.fxEngine.cascade.resolveChannelCoveringKey(entry.universe, entry.channel)
                 val fixture = key?.let { runCatching { fixtures.untypedGroupableFixture(it.targetKey) }.getOrNull() }
                 val value = fixture?.let {
-                    readOutputAttributeValue(state, it, canonicalAttributeName(key.attribute), entry.universe)
+                    if (store.valueFor(ProgrammerOwner.CHECK, key.targetKey, key.attribute) != null) {
+                        valueBeneathCheck(state, it, key)
+                    } else {
+                        readOutputAttributeValue(state, it, canonicalAttributeName(key.attribute), entry.universe)
+                    }
                 }
                 Channel(entry, key, value)
             }
-            return ProgrammerSnapshot(store.entries(), channels)
+            return ProgrammerSnapshot(store.entries().mapNotNull(::withoutCheck), channels)
+        }
+
+        /**
+         * [key]'s value composed without the check's slot on it: the sideband channel and the
+         * operator's own values over the cue layer. The output would carry what the check holds on
+         * the property's other channels.
+         */
+        private fun valueBeneathCheck(state: State, fixture: GroupableFixture, key: CueAssignmentResolver.Key): CueAssignmentResolver.AttributeValue? {
+            val target = state.show.fxEngine.cascade.inferTargetForAttribute(fixture, key) ?: return null
+            return when (val output = state.show.layerResolver.beneath(ProgrammerOwner.CHECK, target, fixture, key.targetKey)) {
+                is FxOutput.Slider ->
+                    if (target is SettingTarget) CueAssignmentResolver.AttributeValue.Setting(output.value)
+                    else CueAssignmentResolver.AttributeValue.Slider(output.value)
+                is FxOutput.Colour -> CueAssignmentResolver.AttributeValue.Colour(output.color)
+                is FxOutput.Position -> CueAssignmentResolver.AttributeValue.Position(output.pan, output.tilt)
+                is FxOutput.Steps, FxOutput.Hold -> null
+            }
         }
     }
 }

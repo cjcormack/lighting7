@@ -8,6 +8,7 @@ import { useIsDeskConnected, useReconnectMutation } from '@/store/status'
 import { useViewedProject } from '@/ProjectSwitcher'
 import { RigSafetyImmersiveChip } from '../rigSafety/RigSafetyBanner'
 import { VenueHeldChip } from '../venue/VenueHeldChip'
+import { CheckChip } from '../check/CheckChip'
 import { useOpenMobileDrawer } from '../mobileDrawerContext'
 import { usePhoneHomeLink } from './phoneChromeContext'
 import { PhoneHomeButton } from './PhoneHomeButton'
@@ -27,6 +28,8 @@ export function PhoneShell({
   leading = 'home',
   connectionLabel = false,
   footer,
+  lostLine,
+  checkChip = true,
   children,
 }: {
   title: ReactNode
@@ -35,6 +38,10 @@ export function PhoneShell({
   /** The connection's word beside its dot, as Phone home draws it. */
   connectionLabel?: boolean
   footer?: ReactNode
+  /** What the lost-desk strip adds about what is still up: Check's fixture. */
+  lostLine?: string | null
+  /** The Check chip, which every view but Check draws. */
+  checkChip?: boolean
   children: ReactNode
 }) {
   const keepAwake = useKeepAwake()
@@ -53,7 +60,7 @@ export function PhoneShell({
           'pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]',
         )}
       >
-        {!connected && <LostStrip />}
+        {!connected && <LostStrip line={lostLine} />}
         <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3">
           {leading === 'menu'
             ? openDrawer != null && (
@@ -63,6 +70,7 @@ export function PhoneShell({
               )
             : home != null && <PhoneHomeButton to={home} />}
           <div className="min-w-0 flex-1 truncate text-sm font-semibold">{title}</div>
+          {checkChip && <CheckChip className="h-6" />}
           {viewedProject != null && <VenueHeldChip projectId={viewedProject.id} />}
           <RigSafetyImmersiveChip />
           <ConnectionDot connected={connected} label={connectionLabel} />
@@ -75,7 +83,7 @@ export function PhoneShell({
 }
 
 /** The connection is a strip, not a chip. The socket retries by itself; *Retry now* skips the wait. */
-function LostStrip() {
+function LostStrip({ line }: { line?: string | null }) {
   const [reconnect] = useReconnectMutation()
   return (
     <div
@@ -83,7 +91,9 @@ function LostStrip() {
       data-lost-strip=""
       className="flex shrink-0 items-center gap-2 bg-destructive px-3 py-1.5 text-sm font-semibold text-white"
     >
-      <span className="min-w-0 flex-1">Lost the desk. Retrying…</span>
+      <span className="min-w-0 flex-1">
+        Lost the desk.{line != null && ` ${line}`} Retrying…
+      </span>
       <Button
         variant="outline"
         size="sm"

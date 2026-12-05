@@ -80,7 +80,7 @@ internal fun projectWriteRefusal(kind: ProjectKind, isAdmin: Boolean, rest: List
  * rig as it stands. An operator may make these on a venue.
  */
 private fun isRuntimeGesture(rest: List<String>): Boolean = when (rest.firstOrNull()) {
-    "set-current", "programmer", "effects", "grand-master", "commands", "rig-safe" -> true
+    "set-current", "programmer", "effects", "grand-master", "commands", "rig-safe", "check" -> true
     // The path cannot tell a programmer step from a show entry, so the history route refuses an
     // operator's show undo onto a venue itself (undo plan D12).
     "history" -> true

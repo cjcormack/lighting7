@@ -383,6 +383,7 @@ internal fun Route.routeApiRestProjects(state: State) {
         routeApiRestShowHides(state)
         routeApiRestPatchFacets(state)
         routeApiRestLocateStore(state)
+        routeApiRestCheck(state)
         routeApiRestProjectPatches(state)
         routeApiRestProjectRiggings(state)
         routeApiRestProjectStageRegions(state)

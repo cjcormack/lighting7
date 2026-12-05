@@ -15,6 +15,7 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 
 | Item | What it proves | Origin |
 |---|---|---|
+| [`FU-MANUAL-CHECK-WIFI`](#fu-manual-check-wifi) | a check's lantern stays up when the phone walks out of Wi-Fi range, the desk's Check chip names it, and the phone carries on when it is back | [Phone views](phone-views-plan.md) S2, 2026-12-05 |
 | [`FU-MANUAL-PHONE-HOME`](#fu-manual-phone-home) | the Home Screen icon on an iPhone lands on Phone home, nothing sits under the notch or the home bar, and the screen is still awake after ten minutes, over the hall's http and from a remote session | [Phone views](phone-views-plan.md) S1, 2026-12-05 |
 | [`FU-MANUAL-RESYNC`](#fu-manual-resync) | Resync on the downbeat puts a four-beat chase's first colour on beat 1, on SM1 and on a ½ follower, and with *Tempo only* a tap changes the rate while the chase keeps its place | [Beat timing](completed/beat-timing-plan.md) S3, 2026-12-04 |
 | [`FU-MANUAL-TAP-BEAT`](#fu-manual-tap-beat) | tapping SM1 along to a track puts a two-colour Cut chase's changes on the taps from the first, and a single tap with the tempo already right moves the beat onto it | [Beat timing](completed/beat-timing-plan.md) S2, 2026-12-04 |
@@ -188,6 +189,30 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 | [`FU-MANUAL-FX-TEMPLATE-PADS`](#fu-manual-fx-template-pads) | a palette that holds an FX is authored, busked and tracked exactly as a value palette is | FX templates, 2026-09-02 |
 | [`FU-MANUAL-BUSK-LAYOUT`](#fu-manual-busk-layout) | the page the operator built runs a show: banks, solo across all three kinds, and pads placed from elsewhere | Busk layout, 2026-09-05 |
 | [`FU-MANUAL-TEMPLATE-EMITTERS`](#fu-manual-template-emitters) | an explicitly-set white / amber / UV reaches the light, and a colour palette that names one refuses as a whole | Template emitters, 2026-09-09 |
+
+---
+
+## `FU-MANUAL-CHECK-WIFI`
+
+**What it proves**: a check outlives its phone (phone-views D17): the light stays up while the phone
+is gone, every desk screen says which, and a returning phone picks the check up where it was.
+
+**Why it is here**: `CheckSocketTest` closes a socket cleanly; a phone walking out of range leaves a
+socket half-open until the desk's ping times it out, and Safari's own reconnect after a sleep is not
+something jsdom has.
+
+**Test**, on Chris's iPhone on the hall's Wi-Fi, with the desk's screen in view:
+
+1. Open Check from Phone home, start a check and step to a lantern on LX1. It comes up at full with the
+   rest of the rig out, and the desk's app header shows *Check · LX1 … · Alone · Chris* with *End*.
+2. Walk out of Wi-Fi range (or turn the phone's Wi-Fi off) for a minute. The lantern stays up and the
+   rest stays out. On the phone, the red strip says *Lost the desk. LX1 … stays up.* and NEXT, LAST,
+   *Alone* and the level are dimmed.
+3. Come back into range. The strip goes, the card still names the same lantern, and NEXT steps on.
+4. *End* from the desk's chip: the stage goes back to what it was before the check, and the phone shows
+   the start state offering to carry on from the lantern.
+
+10 minutes.
 
 ---
 

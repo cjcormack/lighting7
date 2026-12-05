@@ -246,6 +246,7 @@ still has no guaranteed order (§"Connection lifecycle"). `SocketScopeSubscribeT
 | Broadcast | `BroadcastSocket.kt` | — | 18 | — | `setupBroadcastSubscriptions` |
 | Busk page | `BuskSocket.kt` | 1 | 1 | `handleBusk` | `setupBuskSubscriptions` |
 | Channel | `ChannelSocket.kt` | 4 | 3 | `handleChannel` | via Broadcast's listener |
+| Check | `CheckSocket.kt` | 1 | 1 | `handleCheck` | `setupCheckSubscriptions` |
 | Cloud sync | `CloudSyncSocket.kt` | — | 6 | — | `setupCloudSyncSubscriptions` |
 | Effects | `EffectsSocket.kt` | — | 3 | — | `setupEffectsSubscriptions` |
 | FX | `FxSocket.kt` | 6 | 3 | `handleFx` | `setupFxSubscriptions` |
@@ -274,7 +275,7 @@ Broadcast, Cloud sync, Effects, History, Locate, Machine, Move in dark, Rig safe
 `BroadcastSocket.kt`'s `FixturesChangeListener`, which is also where its connect snapshot lives —
 so the family has no `setupChannelSubscriptions` of its own.
 
-## Client → Server (62)
+## Client → Server (63)
 
 Every inbound frame is `{ "type": "<name>", …fields }`. Fields with a default are optional.
 
@@ -573,6 +574,17 @@ ignored. The Grand Master overview panel's fader, sent at frame rate (floored at
 `FU-AUTH-WS-PER-MESSAGE` stays unfired. `GET/PUT /projects/{id}/grand-master` reads and sets the
 same value over REST, and a surface's `grandMaster` binding on a fader moves it too.
 
+### Check — `CheckSocket.kt`
+
+| Message | Fields | Reply |
+|---|---|---|
+| `check.level` | `level: Int` | none — `check.state` follows |
+
+The check's level, 0–255 and clamped (phone-views plan D11): the level strip on a phone, sent at frame
+rate, so it is `CONTINUOUS` in `TraceSampling.WS_MESSAGES`. Held for the next start when no check runs.
+Both roles (D26), so `FU-AUTH-WS-PER-MESSAGE` stays unfired. The commands are REST
+(`POST /projects/{id}/check/start|step|end`, `PUT /projects/{id}/check`). See `docs/check-engineering.md`.
+
 ### Recent values — `RecentValuesSocket.kt`
 
 | Message | Fields | Reply |
@@ -722,7 +734,7 @@ the window that waited, and teardown cancels its wait. No frame switches a devic
 layer in the app switches nothing (D13), so the desk changes layer on its own key or a *Switch layer*
 binding.
 
-## Server → Client (106)
+## Server → Client (107)
 
 ### Boot — `BootSocket.kt`
 
@@ -1105,6 +1117,18 @@ the toggle is `POST /locate/toggle` and the surface's `LocateSelection`. It exis
 end with no toggle — an edit to a located fixture makes its Locate the operator's values
 (`show/LocateCommit.kt`, `docs/fx-engineering.md` §"Locate as a starting point") — and every window's
 Locate button has to hear it. `targets` has no default, so an empty list is sent as `[]`.
+
+### Check — `CheckSocket.kt`
+
+| Message | Fields | Cadence |
+|---|---|---|
+| `check.state` | `check: {projectId, active, order, list, current?, level, alone, startedBy?, reasons}` | Connect snapshot + broadcast |
+
+The live show's check, as `GET /projects/{id}/check` answers it, `StateFlow`-backed and following the
+live show through `SocketScope.subscribeShow`. It is combined with `parkStateFlow`, since a park moves
+`reasons` without moving the check. It outlives the socket that started it (D17): every window's Check
+chip reads it, and a returning phone carries on from it. Every field is sent: `CheckStateDto` declares
+no defaults, so `current` and `startedBy` arrive as `null` rather than missing.
 
 ### Stack FX amount — `StackFxAmountSocket.kt`
 

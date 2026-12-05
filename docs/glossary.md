@@ -179,6 +179,8 @@ keyed by its old id, `fx:<old id>`, whose `name:` is the new word.
 | Values being set by hand, above every cue | Programmer | | | Programmer | screen, wire | done | `src:lib/windowViews.ts` |
 | A channel held at a level whatever else sends | Park | | | Park | screen, wire | done | `src:components/channels/DmxSheet.tsx` |
 | Heads to their known point | Locate | | | Locate | screen, wire | done | `src:components/patches/LocateBox.tsx` |
+| One fixture up at a time, stepped by NEXT and LAST, for a focus call or a rig check (phone-views plan D9); the desk's other uses of *focus* keep theirs | Check | `CheckManager`, `CheckState`, the programmer owner `check`, REST `/check`, `check.*` | | | screen, wire | done | `src:routes/PhoneCheck.tsx` |
+| Check's setting that holds every other fixture out while one is up (D12) | Alone | `CheckState.alone`; REST `PUT …/check {alone}` | | | screen, wire | done | `src:routes/PhoneCheck.tsx` |
 | Programming without sending | Blind | | | Blind | screen, wire | done | `src:components/programmer/ProgrammerActionBar.tsx` |
 | The programmer into a cue or a Look | Record | | | Record | screen, wire | done | `src:components/programmer/ProgrammerActionBar.tsx` |
 | A cue, a Look or a busk pad into the programmer | Include | | | Include | screen, wire | done | `src:components/looks/LookSheet.tsx` |

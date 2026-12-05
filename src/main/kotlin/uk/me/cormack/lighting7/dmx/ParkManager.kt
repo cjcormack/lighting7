@@ -100,6 +100,8 @@ class ParkManager(
     private val database: Database,
     private val projectId: Int,
     private val unparkValueSink: UnparkValueSink? = null,
+    /** Called after every change to the parks has been applied and announced, outside the lock. */
+    private val onChanged: () -> Unit = {},
 ) : ParkSource {
     // The effective parks, the transmit loop's view: universe -> (channel -> value). Recomputed per
     // channel from the three layers below on every write, under [lock].
@@ -438,8 +440,9 @@ class ParkManager(
      * Under [lock] (reentrant), so the snapshot is one reading of the layers and two writers on two
      * threads cannot publish the older one last.
      */
-    private fun emitState() = synchronized(lock) {
-        _parkStateFlow.value = snapshot()
+    private fun emitState() {
+        synchronized(lock) { _parkStateFlow.value = snapshot() }
+        onChanged()
     }
 
     companion object {
