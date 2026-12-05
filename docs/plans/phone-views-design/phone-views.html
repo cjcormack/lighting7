@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The desk on a phone</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout: one reading column (max 46rem) with full-width tables, and a wrapping grid of phone
+   screens. Amber marks "today"; teal marks "proposed". The phone screens keep the desk's own dark
+   palette in both themes, because that is what the phone will show. */
+:root {
+  --paper: #f3f4f6;
+  --panel: #ffffff;
+  --ink: #1b2130;
+  --muted: #5d6677;
+  --line: #d5d9e0;
+  --today: #b86a00;
+  --next: #0b7a75;
+  --bad: #b3261e;
+  --s-bg: #101114; --s-card: #1b1d22; --s-line: #30333c; --s-ink: #eceef2; --s-mut: #979dac;
+  --s-pri: #4a78f6; --s-ok: #46b970; --s-warn: #e0a341; --s-bad: #e6584f; --s-bezel: #000000;
+  --display: "IBM Plex Sans Condensed", "Arial Narrow", sans-serif;
+  --body: "IBM Plex Sans", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --paper: #14171d; --panel: #1c2029; --ink: #e6e8ee; --muted: #9aa3b4; --line: #333a48;
+    --today: #f0a63a; --next: #4fc4bd; --bad: #f2867f; --s-bezel: #3a4050;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #14171d; --panel: #1c2029; --ink: #e6e8ee; --muted: #9aa3b4; --line: #333a48;
+  --today: #f0a63a; --next: #4fc4bd; --bad: #f2867f; --s-bezel: #3a4050;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.55 var(--body); }
+main { max-width: 46rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; display: flex; flex-direction: column; gap: 1.1rem; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; line-height: 1.15; }
+h1 { font-size: 2.3rem; }
+h2 { font-size: 1.55rem; margin-top: 1.8rem; padding-top: 1.2rem; border-top: 2px solid var(--ink); }
+h3 { font-size: 1.15rem; margin-top: .8rem; }
+p, ul, ol { margin: 0; }
+ul, ol { padding-left: 1.25rem; display: flex; flex-direction: column; gap: .35rem; }
+.lede { font-size: 1.1rem; color: var(--muted); }
+.meta { font: 500 .8rem var(--mono); color: var(--muted); }
+code { font: .86em var(--mono); background: color-mix(in srgb, var(--line) 45%, transparent); padding: .05em .3em; border-radius: 3px; overflow-wrap: anywhere; }
+a { color: var(--next); }
+.tw { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: .9rem; background: var(--panel); }
+th, td { text-align: left; vertical-align: top; padding: .5rem .65rem; border: 1px solid var(--line); }
+th { font-weight: 600; background: color-mix(in srgb, var(--line) 35%, var(--panel)); }
+td.n { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pill { display: inline-block; font: 500 .72rem var(--mono); padding: .1rem .45rem; border-radius: 99px; border: 1px solid currentColor; white-space: nowrap; }
+.pill.today { color: var(--today); } .pill.next { color: var(--next); } .pill.bug { color: var(--bad); }
+.note { color: var(--muted); font-size: .82rem; }
+.q { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--next); border-radius: 4px; padding: .7rem .9rem; display: flex; flex-direction: column; gap: .3rem; }
+.q.mine { border-left-color: var(--today); }
+.q b { font-weight: 600; }
+.rec { font-size: .88rem; color: var(--muted); }
+
+/* Phone screens */
+.phones { display: grid; grid-template-columns: repeat(auto-fit, minmax(232px, 1fr)); gap: 1.4rem 1.1rem; margin: .4rem 0; }
+.ph { display: flex; flex-direction: column; gap: .5rem; min-width: 0; }
+.ph h4 { margin: 0; font: 600 .75rem var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--next); }
+.ph .cap { font-size: .82rem; color: var(--muted); }
+.scr { background: var(--s-bg); color: var(--s-ink); border: 5px solid var(--s-bezel); border-radius: 24px; height: 480px; max-width: 270px; width: 100%; display: flex; flex-direction: column; overflow: hidden; font: 12px/1.35 var(--body); position: relative; }
+.scr .bar { display: flex; align-items: center; gap: .4rem; padding: .55rem .7rem; border-bottom: 1px solid var(--s-line); font-weight: 600; }
+.scr .bar .sp { flex: 1; }
+.scr .bar .lk { color: var(--s-pri); font-weight: 500; }
+.scr .sub { display: flex; align-items: center; gap: .4rem; padding: .35rem .7rem; color: var(--s-mut); font: 500 10.5px var(--mono); border-bottom: 1px solid var(--s-line); }
+.scr .body { flex: 1; padding: .6rem .7rem; display: flex; flex-direction: column; gap: .5rem; min-height: 0; overflow: hidden; }
+.scr .foot { display: grid; grid-template-columns: 2fr 3fr; gap: .4rem; padding: .5rem .6rem .8rem; border-top: 1px solid var(--s-line); }
+.dot { width: .5rem; height: .5rem; border-radius: 50%; background: var(--s-ok); flex: none; }
+.dot.warn { background: var(--s-warn); } .dot.bad { background: var(--s-bad); } .dot.off { background: transparent; border: 1.5px solid var(--s-mut); }
+.card { background: var(--s-card); border: 1px solid var(--s-line); border-radius: 8px; padding: .5rem .6rem; display: flex; flex-direction: column; gap: .15rem; }
+.card .big { font: 600 19px/1.15 var(--display); }
+.card .mut, .mut { color: var(--s-mut); }
+.kv { display: grid; grid-template-columns: 4.6rem 1fr; gap: .15rem .4rem; font-size: 11px; }
+.kv span:nth-child(odd) { color: var(--s-mut); font: 500 9.5px var(--mono); text-transform: uppercase; letter-spacing: .05em; padding-top: .1rem; }
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; }
+.tile { background: var(--s-card); border: 1px solid var(--s-line); border-radius: 8px; padding: .5rem .55rem; min-height: 3.3rem; display: flex; flex-direction: column; gap: .1rem; }
+.tile b { font-size: 13px; }
+.tile.pri { border-color: var(--s-pri); }
+.tile span { color: var(--s-mut); font-size: 10.5px; }
+.rw { display: flex; align-items: center; gap: .4rem; }
+.rw .sp { flex: 1; }
+.b { border: 1px solid var(--s-line); background: var(--s-card); color: var(--s-ink); border-radius: 7px; padding: .45rem .5rem; text-align: center; font-weight: 600; font-size: 11.5px; flex: 1; }
+.b.pri { background: var(--s-pri); border-color: var(--s-pri); color: #fff; }
+.b.ok { border-color: var(--s-ok); color: var(--s-ok); }
+.b.dis { opacity: .35; }
+.b.tall { padding: .8rem .5rem; font: 600 15px var(--display); letter-spacing: .04em; }
+.chipz { display: flex; flex-wrap: wrap; gap: .3rem; }
+.cz { border: 1px solid var(--s-line); border-radius: 99px; padding: .15rem .5rem; font-size: 10.5px; color: var(--s-mut); }
+.cz.on { background: var(--s-ink); color: var(--s-bg); border-color: var(--s-ink); font-weight: 600; }
+.lvl { height: 1.5rem; border-radius: 6px; background: var(--s-card); border: 1px solid var(--s-line); position: relative; overflow: hidden; flex: 1; }
+.lvl i { position: absolute; inset: 0 auto 0 0; background: color-mix(in srgb, var(--s-warn) 75%, transparent); }
+.lvl em { position: absolute; right: .4rem; top: .2rem; font: 500 10.5px var(--mono); font-style: normal; }
+.sw { width: 2rem; height: 1.1rem; border-radius: 99px; background: var(--s-pri); position: relative; flex: none; }
+.sw::after { content: ""; position: absolute; right: 2px; top: 2px; width: .85rem; height: .85rem; border-radius: 50%; background: #fff; }
+.strip { border-radius: 6px; padding: .35rem .5rem; font-size: 10.5px; border: 1px solid var(--s-warn); color: var(--s-warn); }
+.strip.bad { border-color: var(--s-bad); background: var(--s-bad); color: #fff; font-weight: 600; }
+.pad { flex: 1; min-height: 6rem; border-radius: 8px; border: 1px solid var(--s-line); background:
+  linear-gradient(var(--s-line), var(--s-line)) 50% 0 / 1px 100% no-repeat,
+  linear-gradient(var(--s-line), var(--s-line)) 0 50% / 100% 1px no-repeat, var(--s-card); position: relative; }
+.pad::after { content: ""; position: absolute; left: 58%; top: 38%; width: .9rem; height: .9rem; margin: -.45rem; border-radius: 50%; background: var(--s-pri); box-shadow: 0 0 0 4px color-mix(in srgb, var(--s-pri) 30%, transparent); }
+.li { display: flex; align-items: center; gap: .45rem; padding: .32rem 0; border-bottom: 1px solid var(--s-line); font-size: 11.5px; }
+.li .sp { flex: 1; } .li .r { color: var(--s-mut); font: 500 10px var(--mono); }
+.li.cur { color: var(--s-pri); font-weight: 600; }
+.hd { font: 500 9.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--s-mut); margin-top: .25rem; }
+.mk { width: 1rem; text-align: center; flex: none; font-weight: 600; }
+.mk.ok { color: var(--s-ok); } .mk.nt { color: var(--s-warn); }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--s-card); border-top: 1px solid var(--s-line); border-radius: 14px 14px 0 0; padding: .5rem .7rem .8rem; display: flex; flex-direction: column; gap: .45rem; }
+.sheet::before { content: ""; align-self: center; width: 2rem; height: 3px; border-radius: 3px; background: var(--s-line); }
+.field { border: 1px solid var(--s-line); border-radius: 6px; padding: .4rem .5rem; background: var(--s-bg); font-size: 11.5px; }
+.dim { opacity: .4; }
+.deskbar { background: var(--s-pri); color: #fff; border-radius: 6px; padding: .5rem .7rem; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; font: 500 13px var(--body); }
+.deskbar .ck { background: #fff; color: #1b2130; border-radius: 99px; padding: .15rem .6rem; font-weight: 600; display: inline-flex; gap: .5rem; align-items: center; }
+.deskbar .ck u { text-decoration: none; color: var(--bad); border-left: 1px solid #c9ced8; padding-left: .5rem; }
+</style>
+</head>
+<body>
+<main>
+<p class="meta">lighting7 · design record · 5 December 2026 · the plan is docs/plans/phone-views-plan.md</p>
+<h1>The desk on a phone</h1>
+<p class="lede">A landing page for a phone, and three views built for one hand: <b>Check</b>, which brings up one light at a time for a focus call or a rig check, <b>Notes</b> against fixtures, and <b>Control</b> for a quick level or colour. Six sessions.</p>
+
+<h2>What a phone gets today</h2>
+<p>Read from the code at <code>022c9820</code> and walked on the hall desk at 375 × 812 with Sleeping Beauty on the rig.</p>
+<div class="tw"><table>
+<tr><th>#</th><th>What you see on the phone</th><th>Why</th></tr>
+<tr><td class="n">1</td><td>The desk opens on the project's card grid: 20 cards in two columns, the same list a 27-inch screen gets. The hamburger drawer is the only navigation.</td><td><code>/</code> is <code>ProjectHomeRedirect</code> for every screen. There is no bottom bar and nothing that asks what the phone is for.</td></tr>
+<tr><td class="n">2</td><td>Programmer and Fixtures are the desktop sheets. Fixture, Dimmer and Colour fit; the rest scroll off to the right.</td><td>The sheets fold their toolbars for a phone but keep the grid.</td></tr>
+<tr><td class="n">3</td><td>No way to bring one light up alone and step to the next. Highlight lasts only while a finger holds it.</td><td><code>useHighlight</code> is the browser setting the dimmer to 255 and putting it back on release. Nothing on the desk knows a highlight is on, so a dropped connection leaves the light up unexplained. <span class="pill bug">gap</span></td></tr>
+<tr><td class="n">4</td><td>Next and Prev exist, but they walk the busk rig's tiles, not the bars.</td><td><code>selection.subselect</code> steps <code>BuskRigOrder</code>, which holds only what the busk rig has a tile for.</td></tr>
+<tr><td class="n">5</td><td>Nowhere to write "lamp out" against a lantern.</td><td>A patch has a gel, a lantern and a mount, and no free text.</td></tr>
+<tr><td class="n">6</td><td>The screen sleeps mid-job. A lost connection is a small chip in the header.</td><td>No wake lock anywhere. <code>ConnectionStatus</code> hides while connected below 620 px and stays chip-sized when not.</td></tr>
+<tr><td class="n">7</td><td><b>What already works:</b> the Show runner (BACK and GO), Busk's narrow board, the fixture sheet as a bottom sheet, QR sign-in, Add to Home Screen.</td><td><code>RunMobile</code>, <code>BuskingView</code>'s <code>narrow</code> board, <code>PhoneSheet</code>, <code>/device/:token</code>, the manifest.</td></tr>
+</table></div>
+
+<h2>How other desks do it</h2>
+<p>From manufacturers' manuals, support pages and app listings, read on 5 December 2026. Items marked * came from a search excerpt, not the page itself.</p>
+<div class="tw"><table>
+<tr><th>Remote</th><th>Opens on</th><th>One light at a time</th><th>Worth copying, or avoiding</th></tr>
+<tr><td>ETC Eos iRFR / aRFR</td><td>A tab bar: keypad, moving-light controls, direct selects, playback, cue list.</td><td><b>Channel Check</b> with Next and Last. <b>Rem Dim</b> puts everything unselected out and restores the stage when pressed again. <b>Highlight</b> isolates one fixture of a group.</td><td>Reviews: no labels, no key click or haptics, tabs under the iPhone's home bar. A check entered without <i>Check</i> steps the command line and leaves the lights alone.</td></tr>
+<tr><td>ETC hardware RFR</td><td>Four modes: Park, Live, Playback, Patch.</td><td>Park mode is channel check and address check. A thumbwheel is Next and Last; soft keys are Full, Out, RemDim.</td><td>Next and Last are a physical control, always under the thumb.</td></tr>
+<tr><td>MA grandMA2 web remote</td><td>A <b>Phone mode</b> chosen in settings: one view at a time, arrows between views.</td><td>Set, Next and Previous along the bottom of almost every window; Highlight in the group pool.</td><td>Three remote users at most, and the administrator cannot log in remotely.</td></tr>
+<tr><td>MA grandMA3 web remote</td><td>A mirror of display 1.</td><td>Whatever the mirrored screen offers.</td><td>No phone layout at all, which is today's row 2.</td></tr>
+<tr><td>ChamSys MagicQ Remote</td><td>A connection view: discovery, QR, a health indicator.</td><td>A Focus view of encoders and a Position view with a multitouch pan and tilt pad.</td><td>"Screen stays awake while connected." Access is set per user.</td></tr>
+<tr><td>Avolites Titan Remote</td><td>Keypad, Fixture, Group, Palette, Cue, under a bar naming the console.</td><td>Locate, and Highlight with Prev and Next through a group.</td><td>The bar shows response time: green, orange over 250 ms, red over a second or lost. Legends go missing after a connection blip.</td></tr>
+<tr><td>Obsidian Onyx Remote</td><td>Not read.</td><td>Pan and tilt from the accelerometer; preset update on stage.</td><td>Reviews: could not find the console again after a drop.</td></tr>
+<tr><td>LightChannel (third party, for Eos)</td><td>The channel list.</td><td>An arrow to the next channel.</td><td>Tracks which channels are focused, and shows gel, dimmer and focus notes on the same screen as the remote. No first-party remote has notes.</td></tr>
+</table></div>
+<p><b>The pattern.</b> The remotes people like open on status and a small fixed set of modes, never the whole desk. Next and Last never move. One-tap levels (Full, Out) sit beside them. Bringing a light up alone is a mode the desk holds and undoes on exit. The connection is a bar, not an icon. The one thing no manufacturer ships, and focusers install a second app for, is paperwork beside the control.</p>
+<p><b>The pitfalls.</b> A stepping mode that silently does nothing. No feedback when you are looking at the lantern, not the screen. Lights left up when the Wi-Fi drops, with nothing saying whose they are. Controls under the home bar.</p>
+<p class="note">Sources: etcconnect.com/WebDocs/Controls/EosFamilyOnlineHelp (Channel_Check, Remainder_Dim, Highlight_and_Lowlight) · support.etcconnect.com (Channel Check in iRFR/aRFR) · help.malighting.com/grandMA2 (key_remote_control_web_remote) and /grandMA3/2.3 (network_webremote) · manual.avolites.com/docs/remote-control/operating-the-remote and the Titan Remote FAQ · App Store listings for iRFR, MagicQ Remote, Onyx Remote and LightChannel · theatrecrafts.com (focussing). Not verified from any source: volume-key stepping, a pocket lock, and RDM in a console remote.</p>
+
+<h2>Proposed approach</h2>
+
+<h3>A. Phone home</h3>
+<ul>
+<li><b>A phone lands on it.</b> Opening the desk on a phone, by link, QR sign-in or Home Screen icon, opens Phone home in place of the card grid. A phone is a touch screen whose short side is under 600 px; a narrow window on the desk's own monitor is not one.</li>
+<li><b>Status first, then tiles.</b> The show on the rig and whether it is sending, the live cue, the grand master, how many Art-Net controllers answer, and what the programmer holds. Then one tile per phone view, each with its own state on its face.</li>
+<li><b>Every phone view is full screen</b> with <i>Home</i> top left. The bottom edge belongs to the view's thumb actions: LAST and NEXT in Check, BACK and GO in Show.</li>
+<li><b>Full desk</b> is one row down the page, and the hamburger stays on Phone home. Nothing is taken away.</li>
+<li><b>The connection is a bar.</b> While the desk is unreachable a red strip across the top of every phone view says so, and says what is still up.</li>
+<li><b>The screen stays awake</b> while a phone view is open. A phone on the hall Wi-Fi reaches the desk over plain http, where Safari refuses the wake lock, so session 1 measures the fallback on your iPhone before promising it.</li>
+</ul>
+
+<h3>B. Check: one light at a time</h3>
+<p>One view for a focus call and a rig check. The desk holds the check, as it holds Locate, so every screen knows which light is up and why.</p>
+<ul>
+<li><b>Up.</b> The current fixture comes to full. A colour fixture comes up open white. A moving head comes up at Locate: open white at its stored point.</li>
+<li><b>Alone</b>, on by default: every other fixture is out while a light is up. Off, the rest of the stage stays as it was. This is Eos's Rem Dim with one level.</li>
+<li><b>NEXT and LAST</b> let the current light go and bring the neighbour up in one step. <b>OK</b> marks the light and steps on, so a rig check is one thumb: OK, OK, OK.</li>
+<li><b>Step by bar</b> by default: along LX1, then LX2, in the order the lanterns hang, which is the order the ladder moves. Also by address (a dimmer check), through a group, or through the desk's selection.</li>
+<li><b>What the card shows:</b> name, type, address, bar and place on it, lantern, gel, and any open note. Everything the patch already knows.</li>
+<li><b>Level</b> is a strip with Out and Full at its ends, for a lantern too hot to look into.</li>
+<li><b>A moving head</b> gets a pan and tilt pad across the screen with Fine, Centre and <i>Set locate from here</i>. A nudge belongs to the check and goes when you step, unless you store it.</li>
+<li><b>Nothing fails silently.</b> If the grand master is at 0, the rig is safe, the venue holds the output, the fixture is parked or Blind is on, the card says which, in place of a light that does not come up.</li>
+<li><b>If the phone goes away</b> the light stays. Every desk screen carries a <i>Check</i> chip naming the light with <i>End</i>, and the phone picks the check up when it returns.</li>
+<li><b>Ending</b> a check puts the stage back. Clear ends it too. The values are a new programmer owner, <code>check</code>, beside <code>locate</code> and <code>flash</code>: Record, Update and undo never see it.</li>
+<li><b>The tally</b> (14 of 58, 12 OK, 2 notes) lives on the desk until <i>New check</i>. It is not stored in the show.</li>
+</ul>
+
+<h3>C. Notes</h3>
+<ul>
+<li><b>One line against a fixture:</b> a reason (Lamp, Gel, Focus, Data, Other) and optional text. Dictation works where typing up a ladder does not.</li>
+<li><b>Written from Check</b>, where <i>Note</i> sits beside OK. <i>Save and next</i> steps on.</li>
+<li><b>Ticked off when fixed.</b> The Notes view lists open notes by bar, and done ones under a filter.</li>
+<li><b>Kept on this desk, per fixture, never synced.</b> A note on a house lantern follows that lantern into the next show on the venue. A note whose fixture is not in the current rig is listed apart.</li>
+<li><b>Seen at the desk too:</b> a count in the Patch list and a badge on the fixture sheet's header.</li>
+</ul>
+
+<h3>D. Control</h3>
+<ul>
+<li><b>Find, then set.</b> A filter over groups and fixtures by name, key or address, grouped by bar. A tap opens the fixture sheet as the bottom sheet Busk and Stage already use.</li>
+<li><b>These are programmer values</b>, as from any other screen: they stay until cleared. Phone home says what the programmer holds and offers Clear.</li>
+</ul>
+
+<h2>Designs</h2>
+<p>Names are from Sleeping Beauty's rig. Addresses, gels and notes are made up.</p>
+<div class="phones">
+
+<div class="ph"><h4>Phone home</h4>
+<div class="scr">
+  <div class="bar"><span>☰</span><span>Hall desk</span><span class="sp"></span><span class="dot"></span><span class="mut" style="font-weight:400">Connected</span></div>
+  <div class="body">
+    <div class="card"><div class="rw"><span class="dot"></span><b style="font-size:14px">Sleeping Beauty</b><span class="sp"></span><span class="mut">On the rig</span></div>
+      <div class="kv" style="margin-top:.3rem"><span>Live</span><span>Act 1 · cue 12 Forest</span><span>Output</span><span>Sending · GM 100% · 4 of 4 controllers</span><span>Programmer</span><span>3 values · <span style="color:var(--s-pri)">Clear</span></span></div></div>
+    <div class="tiles">
+      <div class="tile pri"><b>Check</b><span>14 of 58 · LX1 Fresnel C up</span></div>
+      <div class="tile"><b>Notes</b><span>3 open</span></div>
+      <div class="tile"><b>Control</b><span>58 fixtures · 24 groups</span></div>
+      <div class="tile"><b>Show</b><span>8 stacks</span></div>
+      <div class="tile"><b>Busk</b><span>&nbsp;</span></div>
+      <div class="tile"><b>Full desk ›</b><span>Everything else</span></div>
+    </div>
+    <div class="rw mut" style="font-size:10.5px;margin-top:auto"><span>Chris</span><span class="sp"></span><span>Screen stays awake</span></div>
+  </div>
+</div>
+<p class="cap">Status, then one tile per view. The Check tile is outlined because a check is running.</p></div>
+
+<div class="ph"><h4>Check, a lantern</h4>
+<div class="scr">
+  <div class="bar"><span class="lk">‹ Home</span><span class="sp"></span><span>Check</span><span class="sp"></span><span class="dot"></span></div>
+  <div class="sub"><span>14 of 58 · 12 OK · 2 notes</span><span style="flex:1"></span><span>By bar ▾</span></div>
+  <div class="body">
+    <div class="card"><span class="hd" style="margin:0">LX1 · 4 of 9 from SL</span><span class="big">LX1 Fresnel C</span><span class="mut">Dimmer · 2/014 · Fresnel 1.2 kW · L201</span></div>
+    <div class="strip">Gel · burnt through · Tue</div>
+    <div class="rw"><span class="mut" style="font-size:10.5px">OUT</span><div class="lvl"><i style="width:100%"></i><em>100%</em></div><span class="mut" style="font-size:10.5px">FULL</span></div>
+    <div class="rw"><b>Alone</b><span class="mut">everything else is out</span><span class="sp"></span><span class="sw"></span></div>
+    <div class="rw" style="margin-top:auto"><span class="b">Note…</span><span class="b ok" style="flex:2">OK ✓ and next</span></div>
+  </div>
+  <div class="foot"><span class="b tall">‹ LAST</span><span class="b tall pri">NEXT ›</span></div>
+</div>
+<p class="cap">Tap the name for the list. OK marks and steps; NEXT steps without marking.</p></div>
+
+<div class="ph"><h4>Check, a moving head</h4>
+<div class="scr">
+  <div class="bar"><span class="lk">‹ Home</span><span class="sp"></span><span>Check</span><span class="sp"></span><span class="dot"></span></div>
+  <div class="sub"><span>31 of 58 · 29 OK · 2 notes</span><span style="flex:1"></span><span>By bar ▾</span></div>
+  <div class="body">
+    <div class="card"><span class="hd" style="margin:0">LX3 · 1 of 2 from SL</span><span class="big">LX3 Robe 575 SL</span><span class="mut">ColorSpot 575 · 3/101 · at Locate</span></div>
+    <div class="pad"></div>
+    <div class="chipz"><span class="cz">Fine</span><span class="cz">Centre</span><span class="cz" style="color:var(--s-pri);border-color:var(--s-pri)">Set locate from here</span></div>
+    <div class="rw"><div class="lvl"><i style="width:100%"></i><em>100%</em></div><b style="font-size:11px">Alone</b><span class="sw"></span></div>
+    <div class="rw"><span class="b">Note…</span><span class="b ok" style="flex:2">OK ✓ and next</span></div>
+  </div>
+  <div class="foot"><span class="b tall">‹ LAST</span><span class="b tall pri">NEXT ›</span></div>
+</div>
+<p class="cap">The pad nudges pan and tilt. The nudge goes when you step unless you store it as the head's locate.</p></div>
+
+<div class="ph"><h4>Check, the list</h4>
+<div class="scr">
+  <div class="bar"><span class="lk">‹ Check</span><span class="sp"></span><span>List</span><span class="sp"></span><span class="mut" style="font-weight:500">New check</span></div>
+  <div class="body">
+    <div class="chipz"><span class="cz on">By bar</span><span class="cz">By address</span><span class="cz">A group</span><span class="cz">Selection</span></div>
+    <span class="hd">ADV2 · 4</span>
+    <div class="li"><span class="mk ok">✓</span><span>ADV2 Front SR</span><span class="sp"></span><span class="r">1/001</span></div>
+    <div class="li"><span class="mk nt">●</span><span>ADV2 Front SL</span><span class="sp"></span><span class="r">1/003</span></div>
+    <span class="hd">LX1 · 9</span>
+    <div class="li"><span class="mk ok">✓</span><span>LX1 Fresnel</span><span class="sp"></span><span class="r">2/012</span></div>
+    <div class="li cur"><span class="mk">▶</span><span>LX1 Fresnel C</span><span class="sp"></span><span class="r">2/014</span></div>
+    <div class="li"><span class="mk"></span><span>LX1 Shehds 1</span><span class="sp"></span><span class="r">2/040</span></div>
+    <div class="li"><span class="mk"></span><span>LX1 Shehds 2</span><span class="sp"></span><span class="r">2/058</span></div>
+    <span class="hd">LX2 · 11</span>
+    <div class="li"><span class="mk"></span><span>LX2 Fresnel</span><span class="sp"></span><span class="r">2/016</span></div>
+    <div class="li"><span class="mk"></span><span>LX2 Orbit 70 SR</span><span class="sp"></span><span class="r">3/001</span></div>
+  </div>
+</div>
+<p class="cap">Jump to any fixture, change the order, or start a new check. Marks: OK, a note, or not yet seen.</p></div>
+
+<div class="ph"><h4>A note</h4>
+<div class="scr">
+  <div class="bar dim"><span class="lk">‹ Home</span><span class="sp"></span><span>Check</span><span class="sp"></span><span class="dot"></span></div>
+  <div class="body dim">
+    <div class="card"><span class="hd" style="margin:0">ADV2 · 3 of 4 from SL</span><span class="big">ADV2 Front SL</span><span class="mut">Dimmer · 1/003 · Profile 25–50° · L152</span></div>
+  </div>
+  <div class="sheet">
+    <b>Note on ADV2 Front SL</b>
+    <div class="chipz"><span class="cz on">Lamp</span><span class="cz">Gel</span><span class="cz">Focus</span><span class="cz">Data</span><span class="cz">Other</span></div>
+    <div class="field">blown, spare is in the box <span class="mut">|</span></div>
+    <div class="rw"><span class="b">Save</span><span class="b pri" style="flex:2">Save and next</span></div>
+  </div>
+</div>
+<p class="cap">A reason is enough. The light stays up behind the sheet.</p></div>
+
+<div class="ph"><h4>Notes</h4>
+<div class="scr">
+  <div class="bar"><span class="lk">‹ Home</span><span class="sp"></span><span>Notes</span><span class="sp"></span><span class="dot"></span></div>
+  <div class="body">
+    <div class="chipz"><span class="cz on">Open 3</span><span class="cz">Done 5</span></div>
+    <span class="hd">ADV2</span>
+    <div class="li"><span class="mk">○</span><span><b>ADV2 Front SL</b><br><span class="mut">Lamp · blown, spare is in the box</span></span><span class="sp"></span><span class="r">today</span></div>
+    <span class="hd">LX1</span>
+    <div class="li"><span class="mk">○</span><span><b>LX1 Fresnel C</b><br><span class="mut">Gel · burnt through</span></span><span class="sp"></span><span class="r">Tue</span></div>
+    <span class="hd">LX2</span>
+    <div class="li"><span class="mk">○</span><span><b>LX2 Orbit 70 SR</b><br><span class="mut">Data · drops out when warm</span></span><span class="sp"></span><span class="r">28 Nov</span></div>
+    <span class="hd">Not in this rig</span>
+    <div class="li dim"><span class="mk">○</span><span><b>Follow spot</b><br><span class="mut">Other · iris sticks</span></span><span class="sp"></span><span class="r">Oct</span></div>
+  </div>
+</div>
+<p class="cap">Tick a note when it is fixed. Tap one to bring its fixture up in Check.</p></div>
+
+<div class="ph"><h4>Control</h4>
+<div class="scr">
+  <div class="bar"><span class="lk">‹ Home</span><span class="sp"></span><span>Control</span><span class="sp"></span><span class="dot"></span></div>
+  <div class="body">
+    <div class="field mut">Filter fixtures and groups</div>
+    <span class="hd">Groups</span>
+    <div class="li"><span>Front wash</span><span class="sp"></span><span class="r">4</span></div>
+    <div class="li"><span>LX2 Orbits</span><span class="sp"></span><span class="r">2</span></div>
+    <span class="hd">LX2</span>
+    <div class="li cur"><span>LX2 Orbit 70 SR</span><span class="sp"></span><span class="r">60%</span></div>
+  </div>
+  <div class="sheet" style="height:46%">
+    <div class="rw"><b>LX2 Orbit 70 SR</b><span class="sp"></span><span class="mut">Release</span></div>
+    <div class="rw"><span class="mut" style="width:3.2rem">Dimmer</span><div class="lvl"><i style="width:60%"></i><em>60%</em></div></div>
+    <div class="rw"><span class="mut" style="width:3.2rem">Colour</span><span class="cz" style="background:#f2d28b;border-color:#f2d28b;color:#222">Warm</span><span class="cz">Open</span><span class="cz">Blue</span></div>
+    <div class="rw"><span class="mut" style="width:3.2rem">Position</span><span class="cz">Centre</span><span class="cz">DSC</span><span class="cz">Pad…</span></div>
+  </div>
+</div>
+<p class="cap">The list on top, the existing fixture sheet beneath at half height.</p></div>
+
+<div class="ph"><h4>The desk is lost</h4>
+<div class="scr">
+  <div class="strip bad" style="border-radius:0">Lost the desk. LX1 Fresnel C stays up. Retrying…</div>
+  <div class="bar"><span class="lk">‹ Home</span><span class="sp"></span><span>Check</span><span class="sp"></span><span class="dot bad"></span></div>
+  <div class="sub"><span>14 of 58 · 12 OK · 2 notes</span></div>
+  <div class="body">
+    <div class="card"><span class="hd" style="margin:0">LX1 · 4 of 9 from SL</span><span class="big">LX1 Fresnel C</span><span class="mut">Dimmer · 2/014 · Fresnel 1.2 kW · L201</span></div>
+    <div class="rw dim"><div class="lvl"><i style="width:100%"></i><em>100%</em></div><b style="font-size:11px">Alone</b><span class="sw"></span></div>
+    <div class="rw dim" style="margin-top:auto"><span class="b">Note…</span><span class="b ok" style="flex:2">OK ✓ and next</span></div>
+  </div>
+  <div class="foot"><span class="b tall dis">‹ LAST</span><span class="b tall dis">NEXT ›</span></div>
+</div>
+<p class="cap">The strip says what is still up. Controls dim until the desk answers.</p></div>
+
+</div>
+
+<h3>On every desk screen while a check is running</h3>
+<div class="deskbar"><span>Hall desk</span><span>● Sleeping Beauty ▾</span><span class="ck">Check · LX1 Fresnel C · Alone · Chris <u>End</u></span><span style="margin-left:auto">GM 100%</span></div>
+<p class="note">The chip sits in the app header beside the armed chip. <i>End</i> puts the stage back from any screen, whoever started the check.</p>
+
+<h2>Sessions</h2>
+<p>Each is one pull request, stacked on the one before, with the backend and its frontend together.</p>
+<div class="tw"><table>
+<tr><th>#</th><th>Session</th><th>What it changes</th><th>Size</th></tr>
+<tr><td class="n">1</td><td><b>Phone home</b></td><td>The rule for what a phone is, the full-screen phone shell (Home, the lost-desk strip, safe areas, keep-awake measured on an iPhone), Phone home with its status and tiles for Show, Busk and Full desk, and <code>/</code> landing there on a phone. Frontend only.</td><td>Medium</td></tr>
+<tr><td class="n">2</td><td><b>Check: one light at a time</b></td><td>The desk holds a check: the <code>check</code> programmer owner, up at full or open white, Alone, level, NEXT and LAST by bar, held when the phone goes, ended by End, Clear or a project switch. The <code>check.*</code> WebSocket frames, the phone view's card and footer, the chip on every screen.</td><td>Large</td></tr>
+<tr><td class="n">3</td><td><b>Check: the list and the tally</b></td><td>The other orders (address, a group, the selection), the list with jump, OK marks and the tally held until <i>New check</i>, and the card's reasons a light is not up (grand master, rig safe, venue hold, park, Blind).</td><td>Medium</td></tr>
+<tr><td class="n">4</td><td><b>Check: moving heads</b></td><td>A mover comes up at Locate; the pan and tilt pad with Fine and Centre; a nudge held by the check; <i>Set locate from here</i>.</td><td>Medium</td></tr>
+<tr><td class="n">5</td><td><b>Notes</b></td><td>A table on this desk keyed by fixture (never synced), its routes and broadcast, <i>Note</i> in Check, the Notes view and tile, the Patch list count and the fixture sheet badge.</td><td>Medium</td></tr>
+<tr><td class="n">6</td><td><b>Control</b></td><td>The filter list by bar and group, opening the existing phone fixture sheet; the programmer's count and Clear on Phone home.</td><td>Small</td></tr>
+</table></div>
+<p>Session 1 is useful on its own: the phone opens on status and two views that already work. Sessions 2 to 4 are Check. No session changes what a show file holds, so none bumps the sync format.</p>
+
+<h2>Asked and answered</h2>
+<p>Chris, 5 December 2026.</p>
+<div class="q"><b>1. Which new phone views?</b><span class="rec">Answered: one light at a time, a rig check and quick control. The notes list was left out here and added at question 5.</span></div>
+<div class="q"><b>2. When does the phone landing page appear?</b><span class="rec">Answered, as recommended: automatically on a phone. Opt-in, and a choice remembered per phone, were declined.</span></div>
+<div class="q"><b>3. How do you move between phone views?</b><span class="rec">Answered, as recommended: home tiles and full-screen views. A bottom tab bar and a top switcher were declined.</span></div>
+<div class="q"><b>4. What is the one-light-at-a-time view called?</b><span>"Focus" already names four things on the desk.</span><span class="rec">Answered, as recommended: <b>Check</b>, covering a focus call and a rig check. "Focus" and "Focus call" were declined.</span></div>
+<div class="q"><b>5. Where do a rig check's marks live?</b><span class="rec">Answered: "Let's add notes." The OK tally lives on the desk until <i>New check</i>, and a fault is a note.</span></div>
+<div class="q"><b>6. How far does Check go for moving heads?</b><span class="rec">Answered, as recommended: level, Locate and a pan and tilt pad. Touching up position palettes from the phone was declined and is out of scope.</span></div>
+<div class="q"><b>7. The phone goes away with a light up. What does the desk do?</b><span class="rec">Answered, as recommended: hold it and say so on every screen. Letting go after a few minutes, and at once, were declined.</span></div>
+<div class="q"><b>8. Which phones?</b><span class="rec">Answered: iPhone. So feedback is on screen (no vibration from a web page on iOS), and keep-awake needs a fallback over http.</span></div>
+<div class="q"><b>9. Where are notes stored?</b><span class="rec">Answered, as recommended: on this desk, per fixture, never synced. In the show, and with the check until reset, were declined.</span></div>
+
+<h2>Decided without asking</h2>
+<p>Each follows from an answer above or from how the desk already works. Say if one is wrong.</p>
+<div class="q mine"><b>A phone is a touch screen whose short side is under 600 px.</b><span class="rec">600 px is the width the Show runner already switches at. An iPad and a narrow desktop window keep the full desk.</span></div>
+<div class="q mine"><b>Alone is on or off, on by default.</b><span class="rec">No dim level for the rest of the rig, as Eos's Rem Dim allows. It can be added without undoing anything.</span></div>
+<div class="q mine"><b>One check at a time, and it is the desk's.</b><span class="rec">A second phone opening Check joins the same one, as there is one programmer and one selection.</span></div>
+<div class="q mine"><b>Clear ends a check, and Blind refuses one.</b><span class="rec">Clear already sweeps Locate. Under Blind nothing would reach the stage, so Check says so by name.</span></div>
+<div class="q mine"><b>Notes get a count in the Patch list and a badge on the fixture sheet, and no page of their own on the desk.</b><span class="rec">The Notes view is a phone view; it opens on any screen from its link.</span></div>
+<div class="q mine"><b>Left out:</b><span class="rec">position palette touch-up, an AR or accelerometer aim, a blink to find a lantern, a dim level for Alone, notes in sync or in MCP, a service worker, and https on the hall network (which would also give the real wake lock).</span></div>
+</main>
+</body>
+</html>

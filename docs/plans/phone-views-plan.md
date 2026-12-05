@@ -1,0 +1,517 @@
+# Phone views: a landing page for a phone, Check, Notes and Control
+
+> **Document status: PLANNED, 2026-12-05.** Written from the design page Chris and Claude went
+> through that day, with his answers to its nine questions and his agreement to the six calls the
+> page lists as decided without asking. Six sessions, each one PR, each stacked on the one before
+> while that one is unmerged, each run by `/next-session` (§5). The page and the record are in
+> [`phone-views-design/INDEX.md`](phone-views-design/INDEX.md).
+>
+> This document is the engineering half. Where it and the page disagree, this plan wins on
+> behaviour and the page on layout and copy.
+
+## 1. Context
+
+Chris's ask, 2026-12-05: a landing page for the desk on a phone, and views built for a phone, one
+for focusing fixtures among them. He uses an iPhone, on the hall's Wi-Fi or through a remote
+session.
+
+What a phone gets today, walked on the hall desk at 375 × 812:
+
+1. **The desk opens on the project's card grid.** Twenty cards, the list a desk monitor gets. The
+   hamburger drawer is the only navigation.
+2. **Programmer and Fixtures are the desktop sheets**, with most columns off the right edge.
+3. **No way to bring one light up alone and step to the next.** Highlight lasts while a finger
+   holds it, and the desk does not know it is on.
+4. **Nowhere to write a note against a lantern.**
+5. **The screen sleeps mid-job**, and a lost connection is a small chip.
+6. **What already works:** the Show runner, Busk's narrow board, the fixture sheet as a bottom
+   sheet, QR sign-in and Add to Home Screen.
+
+What the code says, read at `022c9820`. `K/` is `src/main/kotlin/uk/me/cormack/lighting7`, `F/` is
+`frontend/src`.
+
+- **Landing.** `/` is `ProjectHomeRedirect` (`F/routes/ProjectHome.tsx`): the current project's
+  home, else `/projects`. `F/routes/DeviceLoginPage.tsx` ends a QR sign-in with
+  `window.location.assign("/")`, and the manifest's `start_url` is `/`, so all three ways in arrive
+  there. Routes are declared in `F/App.tsx`, every app route a child of `<Layout/>`.
+- **Chrome.** `F/Layout.tsx` draws the sidebar at `md` and up and a drawer below it; the app header
+  carries the hamburger below `md`. *Immersive* (`F/lib/immersive.ts`) hides the sidebar, the header
+  and the overview panels on the four live views: `useImmersive() && isLiveViewPath(pathname)`.
+  While immersive, `F/components/ShowHeader.tsx` carries the drawer button through
+  `MobileDrawerContext`.
+- **Telling a phone.** `useCoarsePointer` (`(pointer: coarse)`), `useMediaMatch` (safe in jsdom),
+  `useNarrowContainer`. The Show page swaps to `RunMobile` under a 600 px container
+  (`MOBILE_RUNNER_THRESHOLD`, `F/routes/ShowPage.tsx`). A short viewport is 500 px, in five copies
+  that `F/shortViewport.test.ts` pins. There is no `useIsMobile`.
+- **What already suits a phone.** `F/components/runner/mobile/RunMobile.tsx` (BACK and GO in a
+  safe-area footer); Busk's `narrow` board (`F/components/busking/BuskingView.tsx`);
+  `F/components/fixtureSheet/PhoneSheet.tsx`, a bottom sheet at three heights, which
+  `BuskFixtureSheet` mounts modal; `useKeyboardInset` (`F/components/editor/EditorSurface.tsx`).
+- **Missing.** No `wakeLock`, no `navigator.vibrate`. Safe-area padding in `PhoneSheet`,
+  `RunMobile` and `EditorSurface` only. `ConnectionStatus` (`F/connection.tsx`) hides while
+  connected under a 620 px header. `index.html` already sets `viewport-fit=cover`.
+- **Secure context.** A phone on the LAN reaches the desk at `http://<host>:8413`, which is not a
+  secure context, so `navigator.wakeLock` is absent there (`docs/desk-screens.md` says the same of
+  install and Keyboard Lock). A remote session is https, framed by the cloud's shell.
+- **Highlight** is `F/components/fixtures-list/useHighlight.ts`: `programmer.set` to 255 on press
+  and the old value, or `clearEntry`, on release. All in the browser.
+- **Locate is the model for Check.** `K/show/LocateManager.kt` holds which targets are located and
+  what each wrote. `applyLocate` (`K/routes/lightLocate.kt`) resolves the values with
+  `LocateValueResolver.resolve(fixture, fittedMedia, storedLocate)`, keeps those whose
+  `publishability` is `PUBLISHABLE` (a parked one is `PARK_MASKED`), and writes them with
+  `engine.programmer.writeAttributes(ProgrammerOwner.LOCATE, …, absorbSideband = false)`. The
+  toggle is REST and the state a WebSocket frame (`K/plugins/LocateSocket.kt`: "one outbound frame
+  and no inbound"). `ShowCarry` carries the manager across a same-project reload. Clear resets it
+  (`K/routes/programmer.kt`, `locateManager.reset()`), and a `clearEntry` prunes it.
+- **Programmer owners.** `ProgrammerOwner` (`K/fx/ProgrammerStore.kt`): `web`, `surface`, `flash`,
+  `locate`, `unpark`, `include`, `layers`. Recency arbitrates between owners, and clearing one
+  owner's slot falls back to the next (`docs/lighting-composition-model.md` §"Ownership"). A slot
+  written `touched = false` is skipped by `RecordSource.TOUCHED`; `RecordSource.ALL` still sees it.
+  `UNTRACKED_OWNERS` (`unpark`, `flash`) is what a programmer step and undo leave out.
+- **Blind** stages programmer writes: `ProgrammerWriter` publishes only while
+  `!programmerStore.blind`.
+- **One programmer and one selection**, shared by every client by decision
+  (`docs/lighting-composition-model.md` §"Tier 2", `FU-PROG-PER-USER`, rejected).
+- **Stepping today.** `selection.subselect`'s `NEXT` and `PREV` walk `K/state/BuskRigOrder.kt`,
+  the busk rig's tiles in order. A fixture with no tile is not in it.
+- **Where a lantern hangs.** `fixture_patches.rigging` and `stageX/Y/Z`, offsets in the rigging's
+  frame when it has one; `riggings` has `sortOrder`, `lengthM` and its own yaw. A patch's other
+  placements are `fixture_patch_placements`. `FixturePatchDto` (`K/routes/projectPatches.kt`)
+  carries name, type, mode, address, rigging, `lanternType`, `gelCode`, groups and
+  `extraPlacements`, and no free text.
+- **Stored locate.** `POST /projects/{id}/locate/store` and `/locate/clear`
+  (`K/routes/locateStore.kt`, `F/store/locate.ts`), the Patch list's *Set locate from current*.
+- **The pads.** `PositionPads` (`F/components/fixtures-list/cells/PositionCell.tsx`), the fixture
+  sheet's `PositionRow`, `StageJogPad` (`F/components/editor/StageJog.tsx`).
+- **Why a light may not come up.** `grandMaster.state`, `rigSafety.state`, the venue hold
+  (`venue.hold`, `VenueBehindBanner`), park (`parkState`, `PARK_MASKED`) and Blind
+  (`programmer.blindState`) each already reach the frontend.
+- **Art-Net.** `artNet.reachability` (`F/store/artNet.ts`, `useArtNetReachability`), read today
+  only by the Patch list's universe chip.
+- **Machine-local tables.** `K/sync/SyncDispositions.kt` records one disposition per table in
+  `ALL_TABLES`, and `SyncCoverageTest` holds it. `effect_tube_states` is `MachineLocal`: "the
+  physical cannon, not the show".
+- **Remote sessions** arrive on the public listener (8414). Programmer writes are allowed there;
+  scripts, arming and fixture commands are not unless an admin enables them. Nothing in this plan
+  runs a script, a trigger or a command.
+
+What other desks do is in the design record. In short: the remotes people like open on status and a
+small fixed set of modes; Next and Last never move; one light alone is a mode the desk holds and
+undoes (Eos's Channel Check and Rem Dim); the connection is a bar; and notes beside the control are
+what focusers install a second app for.
+
+## 2. Decisions
+
+| # | Decision |
+|---|---|
+| D1 | **A phone lands on Phone home** (Q2). `/` goes to the current project's Phone home on a phone, by link, QR sign-in or Home Screen icon. No setting, and nothing remembered. |
+| D2 | **A phone is a touch screen whose short side is under 600 px**: `(pointer: coarse)` with a width or a height under 600. An iPad, and a narrow window on the desk's monitor, are not phones. One hook says so, and nothing else decides it. |
+| D3 | **Home tiles and full-screen views** (Q3). Phone home is the hub. Every phone view draws without the app's chrome, with *Home* top left; its bottom edge is its own. Show and Busk, opened on a phone, draw the same way. |
+| D4 | **Full desk stays whole.** Phone home has a *Full desk* tile to the project home and keeps the drawer. Every other route renders on a phone as it does today. |
+| D5 | **Status before tiles.** The show on the rig and whether it sends, the live cue, the grand master, the Art-Net controllers that answer, and what the programmer holds. Each tile carries its view's state. A view's tile appears with the session that builds the view. |
+| D6 | **The connection is a strip.** While the socket is not open, every phone view draws a red strip across its top saying so, and, in Check, what is still up. Controls that write dim until it opens. |
+| D7 | **The screen stays awake** while a phone view is open: the Wake Lock API where the context is secure, and a fallback over http that session 1 measures on Chris's iPhone before the page claims it. |
+| D8 | **Feedback is on screen** (Q8). An iPhone gives a web page no vibration. A step shows as the card changing and its edge flashing. |
+| D9 | **Check is one view for a focus call and a rig check** (Q1, Q4). The word is *Check*; the desk's other uses of *focus* keep theirs. |
+| D10 | **The desk holds the check, one at a time.** As there is one programmer and one selection, there is one check: a second phone joins it. Its state is broadcast to every window. |
+| D11 | **Up is Locate's values with the dimmer at the check's level.** So a lantern comes to full, a colour fixture open white, and a moving head to its stored point. The level starts at full and is the check's, kept across steps. |
+| D12 | **Alone**, on by default: every other fixture in the rig is out while a light is up. Off, the rest of the stage stays as it was. There is no dim level. |
+| D13 | **NEXT and LAST** let the current fixture go and bring its neighbour up in one publish. One step per fixture, never per head. They stop at the ends of the list. |
+| D14 | **Four orders.** *By bar* (the default): riggings in their order, each one's fixtures along it, then the fixtures on no bar. *By address*: universe, then first channel. *A group*: its member order. *Selection*: the desk's selection when the check starts. A fixture Locate can assert nothing on is listed apart and never stepped to. |
+| D15 | **OK marks and steps on; NEXT steps without marking.** A fixture's mark is OK or none. The tally and the marks live with the check on the desk until *New check*. They are not stored. |
+| D16 | **The check's values are a programmer owner of their own**, `check`. Its slots are never recorded, by `RecordSource.TOUCHED` or `ALL`, never offered to Update, and never a step for undo. |
+| D17 | **A check outlives its phone** (Q7). The fixture stays up when the phone's socket closes. Every desk window carries a *Check* chip naming the fixture and who started it, with *End*. A returning phone reads the state and carries on. |
+| D18 | **Ending a check puts the stage back**, releasing only the check's own slots. *End* is anyone's. Clear ends it, as Clear resets Locate. A project switch ends it. A same-project reload carries it. |
+| D19 | **Blind refuses a check** by name. Blind turned on during one hides its light as it hides the programmer, and the card says so. |
+| D20 | **Nothing fails silently.** When the fixture up cannot show (the grand master at 0, the rig safe, the venue's hold, a parked channel, Blind), the card names the reason in place of the level. |
+| D21 | **A moving head gets a pan and tilt pad** (Q6) with *Fine*, *Centre* and *Set locate from here*. A nudge is the check's: it goes when the check steps, unless stored as the fixture's locate. |
+| D22 | **A note is one line against a fixture** (Q5): a reason (*Lamp*, *Gel*, *Focus*, *Data*, *Other*) and optional text. It is open until ticked off. Written from Check, where *Save and next* steps on. |
+| D23 | **Notes are this desk's, keyed by the fixture, never synced** (Q9). A table with no project column, keyed by the patch's uuid, so a note on a house lantern is there in the next show on the venue. A note whose fixture is not in the current rig is listed apart. |
+| D24 | **Notes show at the desk as a count in the Patch list and a badge on the fixture sheet's header.** The Notes view is a phone view; the desk gets no page of its own. |
+| D25 | **Control finds, then sets.** A filter over groups and fixtures by name, key or address, grouped by bar. A tap opens the existing fixture sheet in `PhoneSheet`. Its writes are ordinary programmer values. |
+| D26 | **Both roles.** Check, notes and Control are runtime gestures, as Locate and a tap are. |
+
+The plan adds four of its own:
+
+- **P1 — Check never reaches the show.** D16 has a test for each of Record (both sources), Update
+  and undo, taken while a check with Alone is up.
+- **P2 — The phone adds and takes nothing away.** On a phone only `/` and the chrome of Show and
+  Busk change. A test holds that every other route renders what it did.
+- **P3 — No show data moves.** No session changes a portable table, a sync DTO or `formatVersion`.
+  The one new table is machine-local (session 5).
+- **P4 — No dead tiles.** Phone home never shows a tile whose view is not built, and never a tile
+  that needs the rig, undimmed, for a project that is not on it.
+
+## 3. The model
+
+### What a phone is, and where it lands (D1 to D4)
+
+`usePhone()` is the one test: `(pointer: coarse) and (max-width: 599px), (pointer: coarse) and
+(max-height: 599px)`, through `useMediaMatch`. The routes are `projects/:id/phone` (Phone home),
+`…/phone/check`, `…/phone/notes` and `…/phone/control`, with a bare `/phone` redirecting to the
+current project as `/show` does. `ProjectHomeRedirect` sends a phone to `…/phone`.
+
+The phone routes are children of `<Layout/>`, so its gates, toasts and dialogs stay, and Layout
+hides its chrome for them as it does while immersive. The same holds for `show` and `busk` on a
+phone, whatever the window's immersive setting, which is left as stored. A phone route opened on a
+desk monitor draws as a centred column: nothing refuses it.
+
+### The check (D10 to D20)
+
+```
+CheckState
+  order        BAR | ADDRESS | GROUP | SELECTION   (+ the group's key)
+  list         the patches' keys in step order, fixed when the check starts or its order changes
+  current      a key in the list, or none (a check started and not yet stepped)
+  level        0..255, 255 at start
+  alone        true at start
+  startedBy    the desk user's name
+  marks        key -> OK
+```
+
+`K/show/CheckManager.kt` holds it, beside `LocateManager`, and `ShowCarry` carries it. On every
+change it asserts, under `ProgrammerOwner.CHECK`, with `touched = false` and
+`absorbSideband = false`:
+
+- for `current`: `LocateValueResolver.resolve`'s assignments, the dimmer's replaced by `level`, and
+  any nudge (D21) over the position's;
+- with `alone`, the dimmer at 0 for every other fixture in the rig that has one. How the desk takes
+  a fixture with no dimmer attribute to dark is `RigSafetyService`'s to answer: the session reads
+  its blackout and uses the same rule.
+
+A step computes the new assertion and the slots to release, and publishes once, so the stage never
+shows both fixtures or neither between them. Only `PUBLISHABLE` assignments are written; a fixture
+whose every assignment is `PARK_MASKED` is still stepped to, and reports `PARKED` (D20).
+
+The rig is `RigScope`'s, so a venue fixture the show hides is not in the list. The list is fixed by
+key when it is built; a key the patch has since lost is skipped and pruned.
+
+`reasons` is computed with the state, not stored: `GRAND_MASTER` (at 0), `RIG_SAFE`, `VENUE_HOLD`,
+`PARKED`, `BLIND`.
+
+Ending releases every `CHECK` slot in one publish and keeps `marks`, `order` and `list`, so the
+tally survives an *End* and the next start resumes it. *New check* clears them. The state is in
+memory: a desk restart or a project switch drops it, tally included.
+
+Another owner's write to the fixture that is up lands above the check's by recency, as between any
+two owners, and stays when the check steps: the check releases only its own slots.
+
+### The wire
+
+Commands are REST, as Locate's toggle and GO are; the state is one broadcast frame; a drag is a
+WebSocket frame, as `programmer.setPosition` is.
+
+| Door | What it does |
+|---|---|
+| `GET /projects/{id}/check` | The state. |
+| `POST …/check/start {order?, group?, at?}` | Starts, or resumes, at `at` or where it left off. 409 `CHECK_BLIND` under Blind. |
+| `POST …/check/step {direction: NEXT \| LAST, mark?: OK}` | Steps; with `mark`, marks the fixture left. |
+| `POST …/check/go-to {key}` | Jumps. |
+| `PUT …/check {alone?, order?, group?}` | Settings; a new order rebuilds the list and keeps `current` where the new list has it. |
+| `POST …/check/mark {key, mark: OK \| null}` | Marks without stepping. |
+| `POST …/check/end` | Ends. |
+| `POST …/check/reset` | *New check*: ends, and clears the marks and the list. |
+| `check.level {level}` (WS, inbound) | The level strip's drag. |
+| `check.nudge {pan, tilt}` (WS, inbound, session 4) | The pad's drag. |
+| `check.state` (WS, outbound) | The state with `reasons`, to every socket, on every change and on connect. |
+
+Each is refused for a project that is not current, as Locate's are. Each inbound frame has its row
+in `TraceSampling.WS_MESSAGES`.
+
+### Notes (D22 to D24)
+
+```
+fixture_notes        machine-local, no project column
+  id
+  patch_uuid         the patch's uuid: stable across a venue's versions and across Detach
+  fixture_label      the fixture's name when written, for a note whose fixture is not in the rig
+  kind               LAMP | GEL | FOCUS | DATA | OTHER
+  text               nullable, short
+  created_at         utcInstant        created_by    the desk user's name
+  resolved_at        utcInstant, null while open        resolved_by
+```
+
+`GET /api/rest/fixture-notes`, `POST`, `PUT /{id}` (the text, the kind, resolved or reopened) and
+`DELETE /{id}`, desk-level and for both roles; a `fixtureNotes.changed` broadcast after each write.
+A cloned project's patches have new uuids, so a clone starts with no notes; a detached show keeps
+its uuids and its notes.
+
+## 4. UX
+
+On the page (`phone-views-design/phone-views.html`, §"Designs"):
+
+- **Phone home**: the desk's name and the connection; a card for the show on the rig with *Live*,
+  *Output* and *Programmer* rows; tiles two across; the signed-in user and the keep-awake line at
+  the foot.
+- **Check**: *Home*, the tally and the order under the header; a card with the bar and place, the
+  name, then type, address, lantern and gel; an open note as an amber strip; the level strip
+  between *OUT* and *FULL*; *Alone*; *Note…* and *OK and next*; LAST and NEXT across the foot, NEXT
+  the larger. Tapping the name opens the list.
+- **A moving head**: the pad in place of the note strip, with *Fine*, *Centre* and *Set locate
+  from here* beneath.
+- **The list**: the four orders as chips, then the fixtures under their bars with a mark each (OK,
+  a note, the one that is up, or none) and *New check*.
+- **A note**: a sheet over Check with the five reasons, a text field, *Save* and *Save and next*.
+- **Notes**: *Open* and *Done* chips, notes under their bars, *Not in this rig* last. A tap on a
+  note's fixture starts Check there.
+- **Control**: a filter, *Groups*, then fixtures under their bars with their level; the fixture
+  sheet at half height.
+- **The desk is lost**: the strip, and the controls dimmed.
+- **On every desk screen**: the *Check* chip in the app header beside the armed chip.
+
+## 5. Implementation — six sessions
+
+Each session is one PR. Each is run by `/next-session`, which cuts the branch, stacks it on the
+previous session's branch while that PR is open (on `main` once merged), records the previous
+session's PR and head SHA in the table below, and hands the session to `/verified-ship`. A session
+ends with its checks green (§"Pre-commit checks" in the root `CLAUDE.md`), the docs it names
+written, and its row marked *in review* with its branch. A session's PR is titled *Phone views:
+session N — title*. Never merge a later session's PR before an earlier one.
+
+## Sessions
+
+| Session | Title | Status | Branch | PR | Head SHA |
+|---|---|---|---|---|---|
+| 1 | Phone home | planned | | | |
+| 2 | Check: one light at a time | planned | | | |
+| 3 | Check: the list and the tally | planned | | | |
+| 4 | Check: moving heads | planned | | | |
+| 5 | Notes | planned | | | |
+| 6 | Control | planned | | | |
+
+*Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
+fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
+the next; whoever merges the last fills its own.
+
+### Session 1 — Phone home
+
+Frontend only. Read `frontend/CLAUDE.md` and `frontend/docs/ui-shell.md` first.
+
+- **The rule (D2):** `usePhone()` in `F/hooks/`, on `useMediaMatch`. Nothing else in this plan
+  tests for a phone.
+- **The routes and shell (D3, §3):** `projects/:id/phone` and the bare `/phone` redirect in
+  `F/App.tsx`; a `PhoneShell` that every phone view mounts in: the header with *Home* (the
+  hamburger on Phone home itself), the lost-desk strip (D6, on the socket's status from
+  `F/store/status`), `env(safe-area-inset-*)` on all four sides, and a body that scrolls while the
+  header and a view's footer do not. Layout hides its chrome on a phone route, and on `show` and
+  `busk` when `usePhone()`; there `ShowHeader`'s leading button is *Home*.
+- **The landing (D1):** `ProjectHomeRedirect` sends a phone to `…/phone`. The drawer gains *Phone
+  home* as its first row on a phone.
+- **Phone home (D4, D5):** the status card. The show on the rig and its dot reuse what
+  `AppBarSwitcher` reads; *Live* reuses the project home's Live row; *Output* reads the grand
+  master and `useArtNetReachability` ("4 of 4 controllers"); *Programmer* reads what
+  `ProgrammerIndicator` reads, with no Clear yet (session 6). Tiles for Show, Busk and Full desk. A
+  project that is not on the rig keeps its tiles, muted as the sidebar's off-rig rows are, opening
+  the same *not on the rig* page (P4).
+- **Keep awake (D7):** a hook the shell mounts. Where `isSecureContext` and `navigator.wakeLock`
+  exist, request a screen lock and take it again on `visibilitychange`. Otherwise the fallback: a
+  silent looping inline video started by the first tap, the usual technique. A library for it needs
+  a licence entry (`docs/licensing.md`); a clip of our own needs none. **Measure it on Chris's
+  iPhone**, in Safari and from the Home Screen icon, over the hall's http: it is an `operator:`
+  step, so ask him, and record what held under *As run*. If neither holds, the foot of Phone home
+  reads *Set Auto-Lock to Never* where it would read *Screen stays awake*, and nothing pretends.
+- **Tests:** `usePhone` at a phone's, an iPad's and a narrow fine-pointer window's sizes; the
+  redirect each way; the shell's strip on a closed socket; a route-by-route test that a phone
+  renders every route other than `/`, `show` and `busk` as before (P2); Phone home's status rows
+  and the off-rig tiles.
+- **Docs:** `frontend/docs/ui-shell.md` (the routes, the phone rule, the shell) and a new
+  `frontend/docs/ui-phone.md` for the phone views, which later sessions extend;
+  `docs/desk-screens.md`, beside what it says of the iPad; a `docs/glossary.md` row for *Phone home*; a
+  `docs/plans/manual-validation.md` row: the Home Screen icon lands on Phone home, nothing sits
+  under the home bar, and the screen stays awake for ten minutes.
+- **Followups gate:** read `docs/plans/followups.md`'s index for `FU-AUTH-TLS-COOKIES` and
+  `FU-SCREENS-LAN-URL`. Https on the hall's network would give the real wake lock: add that line to
+  the first item, and say in the PR whether either gate fires.
+- **Checks:** `npm run check:quick` in `frontend/`.
+
+### Session 2 — Check: one light at a time
+
+Read `docs/lighting-composition-model.md` §"Ownership", `K/show/LocateManager.kt`,
+`K/routes/lightLocate.kt` and `K/show/ShowCarry.kt` first.
+
+- **The owner (D16, P1):** `ProgrammerOwner.CHECK`, in `UNTRACKED_OWNERS`, written
+  `touched = false`. `RecordSource.ALL` reads `touched = false` slots today, so it gains the one
+  exclusion. Find every reader of an owner or of `touched` (`ProvenanceService`, `LayerResolver`,
+  `programmerUpdate.kt`, the programmer's own state frame) and decide for each whether a check's
+  slot shows: the programmer sheet shows the value as held, with the check as its owner.
+- **The manager (D10 to D13, D17 to D19, §3):** `CheckManager` on `Show`, carried by `ShowCarry`,
+  with the state, the assertion and the single publish per change. This session's list is *By bar*
+  only: riggings by `sortOrder`, each one's patches by their offset along the bar, then the patches
+  on no rigging in patch order. Read `docs/fixtures-engineering.md` for the rigging's frame, order
+  from stage left as the audience-right axis gives it, and say in the PR which way a bar runs.
+- **Ending (D18):** *End*; `clear-all` (`K/routes/programmer.kt`, beside `locateManager.reset()`);
+  a project switch. A `clearEntry` or a Release that names a key the check holds prunes it, as
+  Locate's are pruned in `K/plugins/ProgrammerSocket.kt`.
+- **Blind (D19):** `start` refused 409 `CHECK_BLIND`; `reasons` carries `BLIND` and `PARKED`. The
+  other three reasons are session 3's.
+- **The wire (§3):** `GET`, `start`, `step` (without `mark`), `PUT {alone}`, `end`; `check.level`
+  with its row in `TraceSampling.WS_MESSAGES`; `check.state` to every socket.
+- **The phone view (§4):** `…/phone/check` in the shell: the card (from the patch the state names),
+  the level strip, *Alone*, LAST and NEXT, the step's flash (D8), the strip's "stays up" line (D6),
+  and a start state before the first step. The Check tile on Phone home, outlined while a check is
+  up. No list, marks, notes or pad yet.
+- **The chip (D17):** in the app header beside `ArmedChip`, in the `ShowHeader` while immersive,
+  and in the phone shell on views other than Check: the fixture, *Alone* when on, who started it,
+  and *End*.
+- **Tests:** `show.*` and `fx.*`: up is Locate's values at the level; a step publishes once and
+  leaves the fixture left as it was before the check; Alone holds the rest out and lets it back;
+  the socket closing changes nothing (D17); End, Clear and a project switch release every `CHECK`
+  slot; a reload carries the check; P1's four tests; the Blind refusal; a parked fixture reports
+  `PARKED`. The routes' tests. Frontend: the view against a fake state, the chip, the tile.
+- **Docs:** a new `docs/check-engineering.md` and its line in the root `CLAUDE.md`'s list;
+  `docs/lighting-composition-model.md` §"Ownership" (the owner, and what Record and undo leave
+  out); `docs/api-reference.md`; `docs/websocket-engineering.md`; `frontend/docs/ui-phone.md`;
+  `docs/glossary.md` rows for *Check* and *Alone*; a `manual-validation.md` row: walk out of Wi-Fi
+  range mid-check, the lantern stays up, the desk's chip names it, and the phone carries on when it
+  is back.
+- **Followups gate:** a new inbound WS frame and a new programmer owner. Read the index's auth and
+  WS items (`FU-AUTH-WS-PER-MESSAGE`: Check is for both roles, so say whether it fires) and any
+  item gated on the attribute lookup's consumers.
+- **Checks:** `./gradlew compileTestKotlin`, then `./gradlew test --tests` for `show.*`, `fx.*`,
+  `routes.*`, `plugins.*` and `history.*`; `npm run check:quick`. A new owner reaches Record,
+  Update and undo, so run the full `./gradlew test` once before the PR.
+
+### Session 3 — Check: the list and the tally
+
+- **The orders (D14):** `ADDRESS`, `GROUP` (the group's member order, as `GET /groups/{name}`
+  gives it) and `SELECTION` (`K/state/DeskSelection.kt`, expanded to fixtures by
+  `fx/TargetCoverage.kt`'s rule, read when the check starts). `PUT …/check {order, group}` rebuilds
+  the list. The fixtures Locate asserts nothing on are returned apart.
+- **Marks (D15):** `marks` in the state; `step` with `mark`; `…/check/mark`; `…/check/go-to`;
+  `…/check/reset`. The tally is the list's length, the count seen (`current`'s place) and the
+  count marked.
+- **The reasons (D20):** `GRAND_MASTER`, `RIG_SAFE` and `VENUE_HOLD` join `reasons`, each read
+  where its own frame is built. The card shows the first that applies in place of the level.
+- **Frontend:** *OK and next*; the tally under the header; the list (tap the name): the four
+  chips, a group picker for *A group*, the fixtures under their bars or universes with their marks,
+  a jump on tap, *New check* behind a confirmation that names the tally it clears; the Check tile's
+  face ("14 of 58 · LX1 Fresnel C up"); the reason on the card.
+- **Tests:** each order against `RichProjectFixture`'s rig; a rebuilt list keeps `current`; a
+  patch removed mid-check is skipped and pruned; marks survive End and go on reset; each reason.
+  Frontend: the list, the tally, the confirmation.
+- **Docs:** `docs/check-engineering.md`, `docs/api-reference.md`, `frontend/docs/ui-phone.md`.
+- **Checks:** `./gradlew compileTestKotlin`, then `./gradlew test --tests` for `show.*`,
+  `routes.*` and `state.*`; `npm run check:quick`.
+
+### Session 4 — Check: moving heads
+
+Session 2 already brings a moving head up at Locate. This session lets the phone aim it.
+
+- **The nudge (D21, §3):** `check.nudge {pan, tilt}` with its `TraceSampling` row, held in the
+  state for `current` only and dropped by a step, a jump or End. It is asserted under `CHECK` over
+  Locate's position.
+- **Set locate from here:** `POST /projects/{id}/locate/store` reads the fixture's values as the
+  patch's stored locate. Read `K/routes/locateStore.kt` for where it reads them from: if that is
+  the programmer, make sure a `CHECK` slot is read as any other; if it is the output, nothing
+  changes. After a store the nudge is dropped, since Locate's value is now the same point.
+- **The pad:** a full-width pad on the card for a fixture with a position, reusing `PositionPads`
+  or `StageJogPad`, whichever takes a relative drag at finger size without the cell editor round
+  it; *Fine* (the drag's gain), *Centre* (the nudge that lands pan and tilt at centre). The pad
+  takes the note strip's place; an open note moves to a line under the name.
+- **Tests:** a nudge is asserted and goes on a step; a store makes it the patch's locate and a
+  later check comes up there; a fixture with no position draws no pad; the frame's refusal for a
+  project that is not current.
+- **Docs:** `docs/check-engineering.md`, `docs/websocket-engineering.md`,
+  `frontend/docs/ui-phone.md`; a `manual-validation.md` row: nudge a Robe 575 onto a mark from the
+  stage and store it.
+- **Followups gate:** a new inbound WS frame, as session 2.
+- **Checks:** `./gradlew compileTestKotlin`, then `./gradlew test --tests` for `show.*`,
+  `routes.*` and `plugins.*`; `npm run check:quick`.
+
+### Session 5 — Notes
+
+Read `docs/database-engineering.md` and `docs/sync-engineering.md` §"How to add a new table" first.
+
+- **The table (D23, §3):** `fixture_notes` in `K/models/`, in `ALL_TABLES`, created by
+  `createMissingTablesAndColumns`; `SyncDisposition.MachineLocal` with its reason ("notes about the
+  rig this desk drives: the lantern, not the show"). Times are `utcInstant()`, stamped `nowUtc()`
+  and sent `toIsoUtc()`. It never goes near `ProjectExporter`, `ProjectImporter` or the cloner.
+- **The routes (§3):** `fixture-notes` under `/api/rest`, both roles, with its row in whatever
+  lists the public listener's routes (`docs/mcp-engineering.md`'s remote hardening: a note runs no
+  script). `fixtureNotes.changed` after each write. A patch deleted leaves its notes: they list
+  under *Not in this rig*.
+- **In Check (D22):** *Note…* opens the sheet (the five reasons, the text field above the
+  keyboard through `useKeyboardInset`, *Save*, *Save and next*). A fixture's open notes show on its
+  card. In the list a fixture with an open note carries the note mark.
+- **The Notes view (D22):** `…/phone/notes`: *Open* and *Done*, grouped by bar through the
+  current rig, *Not in this rig* last; a tick resolves and a tap on a resolved note reopens; a tap
+  on the fixture starts Check there (`start {at}`); a swipe or a menu deletes. The Notes tile with
+  its open count. The view does not need the rig: with no project current it lists every note
+  under its `fixture_label`.
+- **At the desk (D24):** a *Notes* column in the Patch list (`F/routes/Patches.tsx`), off by
+  default, showing the open count, and a badge on the fixture sheet's header (`SheetHeader`) that
+  opens the fixture's notes in a popover with the tick.
+- **Tests:** the routes; `SyncCoverageTest` with the new disposition; a clone has no notes and a
+  detached show keeps them; a note outlives its patch. Frontend: the sheet, the view's groups, the
+  tile's count, the column and the badge.
+- **Docs:** `docs/database-engineering.md` (the table); `docs/sync-engineering.md` (the
+  disposition, in the list of machine-local tables); `docs/api-reference.md`;
+  `docs/websocket-engineering.md`; `frontend/docs/ui-phone.md`; a `docs/glossary.md` row for
+  *Note*.
+- **Checks:** the full `./gradlew test` locally: a new table reaches `ALL_TABLES` and the sync
+  coverage tests. `npm run check:quick`.
+
+### Session 6 — Control
+
+- **The list (D25):** `…/phone/control`: a filter over name, key and address (`2/14` matches
+  universe 2, channel 14); *Groups* first, then fixtures under their bars in session 2's order,
+  each with its level. The data is what the Fixtures and Groups lists already load.
+- **The sheet:** a tap opens the fixture sheet in `PhoneSheet`, as `BuskFixtureSheet` mounts it,
+  at half height over the list, so the list still scrolls and a second tap swaps the target. The
+  sheet is the existing one, whole: this session writes no control of its own.
+- **Phone home:** the *Programmer* row gains *Clear* beside its count: `programmerClearAll`, as
+  the programmer's action bar calls it, with no confirmation there or here, since it is a step undo
+  takes back. The Control tile gains its face.
+- **Tests:** the filter; the sheet opening on a fixture and on a group; Clear from Phone home.
+- **Docs:** `frontend/docs/ui-phone.md`; `frontend/docs/ui-programmer.md` where it lists the
+  fixture sheet's hosts.
+- **Followups gate:** the index's item gated on a further consumer of the fixture and group
+  attribute lookup. Control mounts the existing sheet and should add none; say so in the PR, or
+  flag it if the list's level column makes one.
+- **Checks:** `npm run check:quick`.
+
+## 6. Migration
+
+- **Sessions 1 to 4, and 6:** nothing stored changes.
+- **Session 5:** one new table, created on start by `createMissingTablesAndColumns`. No one-shot
+  step, so `SCHEMA_USER_VERSION` does not move. No sync format change: an older desk and this one
+  exchange shows as before.
+
+## 7. Explicitly out of scope
+
+- Position palette touch-up from the phone (Q6's third option), and any route that overwrites a
+  value palette from the programmer.
+- Aiming by the phone's camera or accelerometer.
+- A blink to find a lantern, and a dim level for Alone.
+- Notes in sync, in a snapshot, or in MCP; a notes page on the desk.
+- An MCP tool or a surface binding for Check's NEXT and LAST.
+- A phone layout for the Programmer, the Patch list or any other full-desk view.
+- A service worker, and https on the hall's network (`FU-AUTH-TLS-COOKIES`).
+- Vibration, and stepping from the volume keys: a web page on an iPhone has neither.
+- A check's tally surviving a desk restart.
+
+## 8. Follow-ups
+
+Sessions 2 and 4 add inbound WS frames and session 2 a programmer owner; each names its followups
+gate. File a follow-up for position palette touch-up only if Chris asks for it after a focus call
+with D21. If session 1 finds no keep-awake that holds over http, add that finding to
+`FU-AUTH-TLS-COOKIES` as a second reason for it. Sessions 1, 2 and 4 each add a
+`docs/plans/manual-validation.md` row, named in their sections.
+
+## 9. Verification
+
+- **Session 1:** Chris opens the desk from his iPhone's Home Screen and lands on Phone home, with
+  the show on the rig, its live cue and "4 of 4 controllers". Show and Busk open full screen and
+  *Home* comes back. The screen is still awake ten minutes later, or the page says how to keep it
+  so.
+- **Session 2:** on the stage with the phone, NEXT walks LX1 lantern by lantern, each alone at
+  full. Out of Wi-Fi range the lantern stays up and the desk's chip names it. *End* puts the stage
+  back. A Record taken mid-check stores none of it.
+- **Session 3:** a rig check of all 58 fixtures with one thumb on *OK and next* ends with a tally,
+  and *By address* walks the dimmers in channel order.
+- **Session 4:** a Robe 575 comes up at Locate, is nudged onto a mark from the stage, and comes up
+  there in the next check.
+- **Session 5:** a *Lamp* note written up the ladder shows in the Patch list at the desk, is still
+  there after a restart and in the next show on the venue, and is ticked off from the phone.
+- **Session 6:** from Phone home, three taps set LX2 Orbit 70 SR to 60%, and Clear on Phone home
+  lets it go.
