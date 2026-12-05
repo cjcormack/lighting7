@@ -482,6 +482,16 @@ before the step differs from the next export, which pushes the rewrite as a loca
 export. `RichProjectFixture`'s *Steps chase* Look is half a beat a colour, the *steps-chase* palette an
 explicit `CYCLE`, and the cue's step chase two beats a colour.
 
+**Legacy colour FX on import** (beats-everywhere plan D11, D12), at no version of its own: a stored Colour
+Fade or Colour Wave that Colour Cycle plays within one DMX step imports as that Colour Cycle, counting per
+step, as database step 20 leaves it (`docs/fx-engineering.md` §"Path, Colour Cycle and the renamed
+parameters"). The importer runs `state/LegacyColourConversion.kt`, which the step shares, after
+`convertCycleUnits` (`convertLegacyColours`); one it cannot move stays on its legacy FX, and one the project's
+definitions take, or every one where they take Colour Cycle's id, is left alone. The layout is unchanged and a v62 desk already plays a per-step Colour Cycle,
+so neither `formatVersion` nor `minReader` moves: a v62 desk that pushes a legacy row back has it moved again
+on the next import. As at step 19, a pull, a snapshot restore and its review all read the move, and a sync
+base from before it pushes the rewrite as a local change.
+
 ### Version 61 — Tempo only
 
 Beat-timing plan D5: `SpeedMasterJson` gains `tapSync`, whether a tap lands the master's beat as well as
@@ -756,9 +766,8 @@ the Flicker family's, Lightning Strike's and Colour Strobe's parameters take the
 (`docs/fx-engineering.md` §"Path, Colour Cycle and the renamed parameters"). A stored FX holding any of
 them is read through `LegacyNames.absorbFx` after `consolidateFx`, whatever the archive's
 `formatVersion`, and database step 8 (`state/FxSiblingsMigration.kt`) does the same to a database's
-rows; nothing a head does moves (`LegacyEquivalenceTest`). Colour Wave and Colour Fade are not
-rewritten — no Colour Cycle draws either to the DMX step — and stay as they are written, still
-registered as legacy. A record below 42 that holds a key under a new name its old FX never read (a
+rows; nothing a head does moves (`LegacyEquivalenceTest`). Colour Wave and Colour Fade were not
+rewritten here; since v62 the shapes Colour Cycle plays are (§"Version 62"). A record below 42 that holds a key under a new name its old FX never read (a
 stray `low` on a Flicker) loses it, since the new script would start reading it. As at v41, no folder or field is renamed, so a converted record reads as this
 desk's change and is pushed in the new form.
 

@@ -1,31 +1,36 @@
 package uk.me.cormack.lighting7.sync
 
 import uk.me.cormack.lighting7.dmx.EasingCurve
+import uk.me.cormack.lighting7.fx.AttributeFamily
 import uk.me.cormack.lighting7.fx.CycleUnit
+import uk.me.cormack.lighting7.fx.ExtendedColour
 import uk.me.cormack.lighting7.fx.FxDirection
-import uk.me.cormack.lighting7.fx.WAVE_FAMILY
-import uk.me.cormack.lighting7.fx.WAVE_ID
+import uk.me.cormack.lighting7.fx.FxPhase
+import uk.me.cormack.lighting7.fx.MasterClock
+import uk.me.cormack.lighting7.fx.PALETTE_COLOUR_REF_PREFIX
+import uk.me.cormack.lighting7.fx.PALETTE_STEPS_ID
 import uk.me.cormack.lighting7.fx.PATH_FAMILY
 import uk.me.cormack.lighting7.fx.PATH_ID
-import uk.me.cormack.lighting7.fx.toEasingCurveParam
-import uk.me.cormack.lighting7.fx.toUByteParam
-import uk.me.cormack.lighting7.fx.PALETTE_COLOUR_REF_PREFIX
-import uk.me.cormack.lighting7.models.TIMING_CYCLE
-import uk.me.cormack.lighting7.models.TIMING_HEAD
-import uk.me.cormack.lighting7.fx.ExtendedColour
-import uk.me.cormack.lighting7.fx.PALETTE_STEPS_ID
-import uk.me.cormack.lighting7.fx.PaletteStep
-import uk.me.cormack.lighting7.fx.AttributeFamily
-import uk.me.cormack.lighting7.fx.SpreadShape
 import uk.me.cormack.lighting7.fx.PaletteResolver
+import uk.me.cormack.lighting7.fx.PaletteStep
+import uk.me.cormack.lighting7.fx.SpreadShape
+import uk.me.cormack.lighting7.fx.SpreadUnit
+import uk.me.cormack.lighting7.fx.WAVE_FAMILY
+import uk.me.cormack.lighting7.fx.WAVE_ID
 import uk.me.cormack.lighting7.fx.genericColourRows
+import uk.me.cormack.lighting7.fx.group.SpreadOrder
 import uk.me.cormack.lighting7.fx.isPaletteColourRef
 import uk.me.cormack.lighting7.fx.normalizeFxType
 import uk.me.cormack.lighting7.fx.paletteStepsShape
+import uk.me.cormack.lighting7.fx.parseExtendedColour
 import uk.me.cormack.lighting7.fx.parsePaletteColourRefUuid
 import uk.me.cormack.lighting7.fx.parsePaletteIntent
+import uk.me.cormack.lighting7.fx.toEasingCurveParam
+import uk.me.cormack.lighting7.fx.toUByteParam
 import uk.me.cormack.lighting7.midi.ControlPart
 import uk.me.cormack.lighting7.midi.SurfaceGrammar
+import uk.me.cormack.lighting7.models.TIMING_CYCLE
+import uk.me.cormack.lighting7.models.TIMING_HEAD
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -984,7 +989,105 @@ object LegacyNames {
     fun perStepCycle(cycle: Double, timing: String?, steps: Int): Pair<Double, CycleUnit> =
         if (steps < 1 || timing == TIMING_HEAD) cycle to CycleUnit.CYCLE else cycle / steps to CycleUnit.STEP
 
+    /** The fields of a stored Colour Fade or Colour Wave that [legacyColourMove] reads and writes. */
+    data class LegacyColourFx(
+        val fxType: String,
+        val parameters: Map<String, String>,
+        val cycle: Double,
+        val timing: String?,
+        val cycleUnit: String?,
+        val order: String,
+        val phaseOffset: Double,
+        val direction: String,
+        val runs: Int?,
+        val spread: Double,
+        val spreadUnit: String?,
+    )
+
+    /** What [legacyColourMove] answers: the Colour Cycle a legacy row becomes, or why it stays. */
+    sealed interface LegacyColourMove {
+        data class Moves(val fx: LegacyColourFx) : LegacyColourMove
+
+        data class Stays(val why: String) : LegacyColourMove
+    }
+
+    private const val COLOUR_FADE = "ColourFade"
+    private const val COLOUR_WAVE = "ColourWave"
+    private const val BETWEEN_SMOOTH = "SMOOTH"
+
+    /**
+     * A Colour Fade or Colour Wave row as the Colour Cycle that plays it within one DMX step, or why it stays
+     * legacy; null for any other FX. The rule is beats-everywhere plan D11 and D12 and `docs/fx-engineering.md`
+     * §"Legacy"; `LegacyEquivalenceTest` holds it to P2.
+     */
+    fun legacyColourMove(fx: LegacyColourFx): LegacyColourMove? {
+        val fade = same(fx.fxType, COLOUR_FADE)
+        if (!fade && !same(fx.fxType, COLOUR_WAVE)) return null
+        fun stays(why: String) = LegacyColourMove.Stays(why)
+        val direction = FxDirection.byName(fx.direction) ?: return stays("its Direction '${fx.direction}' is none the desk knows")
+        val order = SpreadOrder.byName(fx.order) ?: return stays("its Order '${fx.order}' is none the desk knows")
+        if (SpreadUnit.stored(fx.spreadUnit) == SpreadUnit.STEP) return stays("its spread counts steps, and it has none")
+        val (first, second) = if (fade) "fromColour" to "toColour" else "colourA" to "colourB"
+        val colours = listOf(first, second).map { name ->
+            val raw = fx.parameters[name]?.takeIf { it.isNotBlank() } ?: LEGACY_COLOUR_DEFAULTS.getValue(name)
+            if (isPaletteColourRef(raw)) return stays("'$name' names a palette, and Colour Cycle's colours are literal")
+            parseExtendedColour(raw).toSerializedString()
+        }
+        val head = fx.timing?.trim().equals(TIMING_HEAD, ignoreCase = true)
+        val moved = fx.copy(
+            fxType = COLOUR_CYCLE,
+            cycleUnit = (if (head) CycleUnit.CYCLE else CycleUnit.STEP).name,
+            spreadUnit = null,
+        )
+        return if (fade) {
+            when {
+                direction != FxDirection.BOUNCE ->
+                    stays("on ${direction.name.lowercase().replaceFirstChar { it.uppercase() }} it ramps and snaps back, which Colour Cycle cannot draw")
+                fx.runs != null && fx.runs % 2 != 0 -> stays("its ${fx.runs} runs end halfway through a Colour Cycle")
+                order.usesTrianglePhase -> stays("the Ping-pong Order sweeps each cycle, not the doubled one")
+                head && !wholeTicks(fx.cycle) ->
+                    stays("on Count by: Head its cycle ${fx.cycle} is not whole ticks, so each head's doubled cycle is not twice its own")
+                FxPhase.beatCycleTicks(fx.cycle * 2) != FxPhase.beatCycleTicks(fx.cycle) * 2 ->
+                    stays("its cycle ${fx.cycle} is not whole ticks, and its doubled cycle's ticks are not twice its own")
+                else -> LegacyColourMove.Moves(
+                    moved.copy(
+                        parameters = mapOf(COLOURS to colours.joinToString(","), BETWEEN to BETWEEN_FADE, FADE to "1"),
+                        cycle = if (head) fx.cycle * 2 else fx.cycle,
+                        phaseOffset = mod(fx.phaseOffset, 2.0) / 2,
+                        direction = FxDirection.FORWARD.name,
+                        runs = fx.runs?.let { it / 2 },
+                        spread = fx.spread / 2,
+                    ),
+                )
+            }
+        } else {
+            val lead = when (direction) {
+                FxDirection.FORWARD -> 0.25
+                FxDirection.BACKWARD -> -0.25
+                FxDirection.BOUNCE -> return stays("on Bounce it mirrors the sine every other cycle, which no phase of Colour Cycle's matches")
+            }
+            LegacyColourMove.Moves(
+                moved.copy(
+                    parameters = mapOf(COLOURS to colours.joinToString(","), BETWEEN to BETWEEN_SMOOTH),
+                    cycle = if (head) fx.cycle else fx.cycle / 2,
+                    phaseOffset = mod(fx.phaseOffset + lead, 1.0),
+                ),
+            )
+        }
+    }
+
+    /** Each legacy colour FX's colour parameters' defaults, which a blank or absent one read. */
+    private val LEGACY_COLOUR_DEFAULTS = mapOf(
+        "fromColour" to "#ff0000", "toColour" to "#0000ff", "colourA" to "#000000", "colourB" to "#ffffff",
+    )
+
     private fun same(a: String, b: String) = normalizeFxType(a) == normalizeFxType(b)
+
+    /** Whether [cycle] beats is whole ticks, closely enough that its cycle over any number of heads is too. */
+    private fun wholeTicks(cycle: Double): Boolean {
+        val ticks = MasterClock.TICKS_PER_BEAT * cycle
+        return kotlin.math.abs(ticks - Math.rint(ticks)) < 1e-9
+    }
 
     private fun mod(value: Double, by: Double) = ((value % by) + by) % by
 

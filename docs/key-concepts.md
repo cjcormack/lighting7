@@ -235,8 +235,8 @@ once it had drifted a file behind the resources and nothing but tests constructe
 - **Colour**: ColourCycle (literal colours only; `between` Cut, Fade, Smooth or Split — its presets *Colour
   Fade*, *Colour Wave* and *Split Chase*; a colour chase that steps, it or Palette Steps, reaches colour-wheel heads,
   each step on the nearest slot, and on Split holds a wheel's split where its slots declare one, `fixture/dmx/ColourSplits.kt`), RainbowCycle, ColourStrobe, ColourFlicker; and ColourWave and ColourFade,
-  **legacy** (`legacy: true`): they run and edit what is stored, but no picker or listing offers them,
-  since Colour Cycle draws each a DMX step apart (fx-settings plan D3)
+  **legacy** (`legacy: true`): a stored row Colour Cycle plays within a DMX step is moved onto it and the
+  rest stay legacy, running and editing as stored, but no picker or listing offers them (fx-settings plan D3)
 - **Position**: Path (D2: one `shape` — Circle, Figure 8, Random about a centre, or a Line between
   two ends; its presets *Sweep*, *Pan Sweep*, *Tilt Sweep*)
 - **Beam**: Wave on `zoom`, `iris`, `frost` or `focus`, which the picker offers as its presets *Zoom

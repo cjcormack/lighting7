@@ -85,7 +85,7 @@ their new names, through `LegacyNames.absorbFx`, which the importer runs after `
 database holding none is only marked 8; one that holds some is backed up first to
 `<db>.pre-fx-siblings-<utc>.db`. `FxSiblingsMigrationTest` runs it over
 `src/test/resources/db/pre-fx-siblings.sql`, a database at 7; never regenerate it. Colour Wave and
-Colour Fade are left on their own ids, which stay registered as legacy.
+Colour Fade are left on their own ids, which stay registered as legacy (step 20 moves the shapes it can).
 
 **Step 9 follows it**: `state/MoveInDarkRowFlagMigration.kt` (move-in-dark plan D13) retires the
 per-row `cue_attribute_assignments.move_in_dark` flag — every cue with a flagged row takes the cue
@@ -180,6 +180,16 @@ A published venue version's rows are rewritten with the rest, as every earlier F
 with no such FX is only marked; one with some is backed up first to `<db>.pre-cycle-unit-<utc>.db`.
 `CycleUnitMigrationTest` runs it over `src/test/resources/db/pre-cycle-unit.sql`, a database at 18; never regenerate
 it.
+
+**Step 20 follows it**: `state/LegacyColourMigration.kt` (beats-everywhere plan D11, D12) moves every Look, cue and
+palette Colour Fade and Colour Wave that Colour Cycle plays within one DMX step onto that Colour Cycle, counting per
+step, through `state/LegacyColourConversion.kt`, which the importer shares; the rule is `LegacyNames.legacyColourMove`
+(`docs/fx-engineering.md` §"Path, Colour Cycle and the renamed parameters"). A row it cannot move stays on its legacy
+FX, logged with why; one a project's definitions take is left alone, and none moves in a project whose definitions
+take Colour Cycle's id. A published venue version's rows move with the
+rest. A database with nothing to move is only marked; one with some is backed up first to
+`<db>.pre-legacy-colour-<utc>.db`. `LegacyColourMigrationTest` runs it over
+`src/test/resources/db/pre-legacy-colour.sql`, a database at 19; never regenerate it.
 
 A new one-shot step moves `SCHEMA_USER_VERSION` in `state/MigrationSupport.kt` to its number: a restore
 refuses a backup whose database is past it (`BACKUP_TOO_NEW`), and `RestoreApplyTest` fails until it moves.

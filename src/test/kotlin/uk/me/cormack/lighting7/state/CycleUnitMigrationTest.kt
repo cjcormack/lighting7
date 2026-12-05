@@ -111,7 +111,7 @@ class CycleUnitMigrationTest {
 
         val (_, logs) = captureLogs("CycleUnitMigration") { startDesk() }
 
-        assertEquals(CYCLE_UNIT_USER_VERSION, userVersion())
+        assertEquals(LEGACY_COLOUR_USER_VERSION, userVersion())
         assertEquals(1, backups().size, "the database is backed up before anything moves")
         val after = rows()
         val moved = after.mapValues { (_, row) -> row.cycle to row.unit }.filter { (key, value) -> before.getValue(key).let { it.cycle to it.unit } != value }
@@ -209,7 +209,7 @@ class CycleUnitMigrationTest {
         }
         val before = rows()
         startDesk()
-        assertEquals(CYCLE_UNIT_USER_VERSION, userVersion())
+        assertEquals(LEGACY_COLOUR_USER_VERSION, userVersion())
         assertEquals(emptyList(), backups())
         assertEquals(before, rows())
     }

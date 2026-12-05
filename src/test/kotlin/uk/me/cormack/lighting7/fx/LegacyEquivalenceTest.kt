@@ -1,6 +1,7 @@
 package uk.me.cormack.lighting7.fx
 
 import uk.me.cormack.lighting7.dmx.EasingCurve
+import uk.me.cormack.lighting7.models.Timing
 import uk.me.cormack.lighting7.sync.LegacyNames
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -293,28 +294,230 @@ class LegacyEquivalenceTest {
         assertEquals(null, LegacyNames.consolidatedTiming("Circle"))
     }
 
+    // ─── Beats everywhere session 4: Colour Fade and Colour Wave onto Colour Cycle ───────────────────
+
+    /** Colours with every channel the old FX blended: red, green and blue, and white, amber and UV. */
+    private val FROM = "#ff8000;w40;a20;uv200"
+    private val TO = "#102030;w250;uv5"
+
+    /** A stored legacy colour row, at the fields [LegacyNames.legacyColourMove] reads. */
+    private fun legacyRow(
+        fxType: String,
+        direction: FxDirection,
+        order: String = "NORMAL",
+        timing: Timing = Timing.CYCLE,
+        runs: Int? = null,
+        spread: Double = 1.0,
+        phaseOffset: Double = 0.0,
+        cycle: Double = 1.0,
+        parameters: Map<String, String> = if (fxType == "ColourFade") mapOf("fromColour" to FROM, "toColour" to TO) else mapOf("colourA" to FROM, "colourB" to TO),
+    ) = LegacyNames.LegacyColourFx(
+        fxType = fxType, parameters = parameters, cycle = cycle, timing = timing.name.takeIf { timing == Timing.HEAD }, cycleUnit = null,
+        order = order, phaseOffset = phaseOffset, direction = direction.name, runs = runs, spread = spread, spreadUnit = null,
+    )
+
+    /** One run of a stored row: the FX it plays, its instance, its dynamics and its spread's plan over [heads]. */
+    private inner class Played(row: LegacyNames.LegacyColourFx, val heads: Int, shape: SpreadShape) {
+        val fx: Fx = registry.createFx(row.fxType, row.parameters)
+        val dynamics = FxDynamics(
+            timing = if (row.timing == Timing.HEAD.name) Timing.HEAD else Timing.CYCLE,
+            phaseOffset = row.phaseOffset,
+            order = checkNotNull(uk.me.cormack.lighting7.fx.group.SpreadOrder.byName(row.order)),
+            direction = checkNotNull(FxDirection.byName(row.direction)),
+            runs = row.runs,
+            spread = row.spread,
+            wings = shape.wings,
+            segments = shape.segments,
+            parts = shape.parts,
+        )
+        val instance = FxInstance(fx, ColourTarget("hex"), FxTiming(row.cycle, cycleUnit = CycleUnit.stored(row.cycleUnit)))
+        val plan = DistributionPlan.forElements(dynamics.order, heads, dynamics.spreadShape, fx.stepCount)
+
+        val division = FxPhase.memberDivision(instance.runCycle, dynamics, heads, instance.runsPerStep)
+
+        /** Head [i]'s colour at master tick [tick], null where it holds. */
+        fun at(tick: Long, i: Int): ExtendedColour? {
+            val clock = MasterClock.ClockTick(tick, tick / 24, (tick % 24).toInt(), (tick % 24) / 24.0, tick * 21)
+            return colour(instance.calculatePhaseForMember(clock, heads, dynamics, plan.offsets[i]), i)
+        }
+
+        /**
+         * Head [i]'s colour at [tick] read a hair either side of it — its offset moved by [by] of a cycle — where
+         * the FX starts counting at the first tick, as [instance] does.
+         */
+        fun nudged(tick: Long, i: Int, by: Double): ExtendedColour? =
+            colour(FxPhase.beatPhaseAt(tick, FxPhase.ORIGIN_TICK, division, heads, dynamics, plan.offsets[i] + by), i)
+
+        private fun colour(phase: Double, i: Int): ExtendedColour? =
+            if (phase.isNaN()) null else fx.calculate(phase, plan.contexts[i]).landedColour()
+    }
+
+    /** Whether two heads' readings agree: both holding, or within one DMX step on every channel. */
+    private fun agree(a: ExtendedColour?, b: ExtendedColour?): Boolean =
+        if (a == null || b == null) a == b else drift(a, b) <= 1
+
+    /** The largest difference on any channel between two colours, in DMX steps. */
+    private fun drift(a: ExtendedColour, b: ExtendedColour): Int = listOf(
+        a.color.red - b.color.red, a.color.green - b.color.green, a.color.blue - b.color.blue,
+        a.white.toInt() - b.white.toInt(), a.amber.toInt() - b.amber.toInt(), a.uv.toInt() - b.uv.toInt(),
+    ).maxOf { kotlin.math.abs(it) }
+
     /**
-     * Colour Wave and Colour Fade stay legacy (fx-settings plan session 3): Colour Cycle draws each a
-     * DMX step apart — Smooth a quarter on misses Colour Wave by a step where its cosine and Colour
-     * Wave's sine floor either side of a byte, and Fade at twice the cycle misses Colour Fade's bounce,
-     * whose reversed phase reads 2ε short, by a step at every turn. P3 refuses both, so neither is
-     * rewritten; each stays registered, kept from every listing, and its preset starts Colour Cycle.
+     * The first place [old] and [new] differ by more than one DMX step on any channel, or hold in one only,
+     * over every tick of the old row's cycles past its runs and stagger, on each head; null where none does.
+     *
+     * A tick that lands exactly on a turn or a run's end is read by each FX a rounding either side of it, and
+     * the old Bounce reads its phase and its cycle count apart, so there it can land the far end for a tick.
+     * There the two agree if either matches the other read a billionth of a cycle either side.
+     */
+    private fun firstMiss(old: LegacyNames.LegacyColourFx, new: LegacyNames.LegacyColourFx, heads: Int, shape: SpreadShape = SpreadShape()): String? {
+        val before = Played(old, heads, shape.copy(spread = old.spread))
+        val after = Played(new, heads, shape.copy(spread = new.spread))
+        val cycleTicks = FxPhase.beatCycleTicks(FxPhase.memberDivision(before.instance.runCycle, before.dynamics, heads))
+        val cycles = (old.runs ?: 2) + 4
+        for (tick in FxPhase.ORIGIN_TICK..FxPhase.ORIGIN_TICK + cycles * cycleTicks) for (i in 0 until heads) {
+            val a = before.at(tick, i)
+            val b = after.at(tick, i)
+            if (agree(a, b)) continue
+            val either = listOf(-NUDGE, NUDGE)
+            if (either.any { agree(before.nudged(tick, i, it), b) || agree(a, after.nudged(tick, i, it)) }) continue
+            return "tick $tick head $i of $heads: old $a, new $b"
+        }
+        return null
+    }
+
+    private fun moved(row: LegacyNames.LegacyColourFx): LegacyNames.LegacyColourFx =
+        (LegacyNames.legacyColourMove(row) as? LegacyNames.LegacyColourMove.Moves)?.fx ?: fail("$row stays: ${LegacyNames.legacyColourMove(row)}")
+
+    private val NUDGE = 1e-9
+
+    private val ORDERS = listOf("NORMAL", "UNIFIED", "CENTRE_OUT", "CENTRE_IN", "RANDOM", "PING_PONG", "REVERSE", "POSITIONAL")
+
+    /** Spread, phase offset and runs, each a row of its own beside every Order, Direction, timing and head count. */
+    private val SETTINGS: List<Triple<Double, Double, Int?>> = listOf(
+        Triple(1.0, 0.0, null), Triple(0.5, 0.3, null), Triple(2.0, 1.25, 2), Triple(1.5, 0.8, 4), Triple(0.0, 0.6, 3), Triple(4.0 / 3, 1.9, 1),
+    )
+
+    /**
+     * Beats-everywhere plan P2: every row [LegacyNames.legacyColourMove] moves plays within one DMX step
+     * of its old FX on every channel (white, amber and UV among them) at every tick, on 1, 3 and 8 heads,
+     * under every Order, Direction, timing, spread, phase offset and run count here; every row it keeps
+     * is one of the shapes D12 names, each named.
      */
     @Test
-    fun `Colour Wave and Colour Fade stay legacy, because Colour Cycle misses each by a DMX step`() {
-        val a = "#102030"
-        val b = "#f0e0d0"
-        val wave = registry.createFx("ColourWave", mapOf("colourA" to a, "colourB" to b))
-        val smooth = registry.createFx("ColourCycle", mapOf("colours" to "$a,$b", "between" to "SMOOTH"))
-        assertTrue(PHASES.any { wave.calculate(it) != smooth.calculate(cyclePhase(it + 0.25)).landed() }, "Smooth a quarter on is not Colour Wave")
-        val fade = registry.createFx("ColourFade", mapOf("fromColour" to a, "toColour" to b))
-        val cycle = registry.createFx("ColourCycle", mapOf("colours" to "$a,$b", "between" to "FADE", "fade" to "1"))
-        assertTrue(
-            (0..192).map { it / 96.0 }.any { t ->
-                fade.calculate(FxDirection.BOUNCE.apply(cyclePhase(t), kotlin.math.floor(t).toLong())) != cycle.calculate(cyclePhase(t / 2)).landed()
-            },
-            "Fade at twice the cycle is not Colour Fade's bounce",
+    fun `every legacy colour row that moves plays within a DMX step as Colour Cycle, and the rest stay`() {
+        val failures = ArrayList<String>()
+        val stays = sortedSetOf<String>()
+        var compared = 0
+        for (fxType in listOf("ColourFade", "ColourWave")) for (direction in FxDirection.entries) for (order in ORDERS) {
+            for (timing in Timing.entries) for ((index, settings) in SETTINGS.withIndex()) {
+                val (spread, offset, runs) = settings
+                val cycle = if (index % 2 == 0) 1.0 else 2.0
+                val row = legacyRow(fxType, direction, order, timing, runs, spread, offset, cycle)
+                when (val move = LegacyNames.legacyColourMove(row)) {
+                    is LegacyNames.LegacyColourMove.Stays -> stays += "$fxType: ${move.why}"
+                    is LegacyNames.LegacyColourMove.Moves -> for (heads in listOf(1, 3, 8)) {
+                        firstMiss(row, move.fx, heads)?.let { if (failures.size < 20) failures += "$row → ${move.fx}: $it" }
+                        compared++
+                    }
+                    null -> fail("$fxType is a legacy colour FX")
+                }
+            }
+        }
+        if (failures.isNotEmpty()) fail(failures.joinToString("\n"))
+        assertTrue(compared > 700, "compared $compared rows")
+        assertEquals(
+            sortedSetOf(
+                "ColourFade: its 1 runs end halfway through a Colour Cycle",
+                "ColourFade: its 3 runs end halfway through a Colour Cycle",
+                "ColourFade: on Backward it ramps and snaps back, which Colour Cycle cannot draw",
+                "ColourFade: on Forward it ramps and snaps back, which Colour Cycle cannot draw",
+                "ColourFade: the Ping-pong Order sweeps each cycle, not the doubled one",
+                "ColourWave: on Bounce it mirrors the sine every other cycle, which no phase of Colour Cycle's matches",
+            ),
+            stays,
         )
+    }
+
+    @Test
+    fun `a moved row plays within a DMX step under Segments, Wings and Parts`() {
+        val failures = ArrayList<String>()
+        val shapes = listOf(SpreadShape(segments = 2), SpreadShape(wings = 2), SpreadShape(parts = 3), SpreadShape(segments = 2, wings = 2, parts = 2))
+        val rows = listOf("ColourFade" to FxDirection.BOUNCE, "ColourWave" to FxDirection.FORWARD, "ColourWave" to FxDirection.BACKWARD)
+        for ((fxType, direction) in rows) {
+            for (timing in Timing.entries) for (shape in shapes) {
+                val row = legacyRow(fxType, direction, timing = timing, spread = 0.75, phaseOffset = 0.4, runs = 2)
+                firstMiss(row, moved(row), 8, shape)?.let { failures += "$row under $shape: $it" }
+            }
+        }
+        if (failures.isNotEmpty()) fail(failures.joinToString("\n"))
+    }
+
+    @Test
+    fun `each shape that stays would play otherwise as Colour Cycle`() {
+        // Colour Wave on Bounce: neither Bounce nor Forward a quarter on draws its mirrored sine.
+        val bounce = legacyRow("ColourWave", FxDirection.BOUNCE)
+        val forward = moved(bounce.copy(direction = FxDirection.FORWARD.name))
+        assertNotNull(firstMiss(bounce, forward, 3), "Smooth Forward is not Colour Wave on Bounce")
+        assertNotNull(firstMiss(bounce, forward.copy(direction = FxDirection.BOUNCE.name), 3), "Smooth on Bounce is not it either")
+        // Colour Fade under Ping-pong: the Order sweeps the doubled cycle.
+        val pingPong = legacyRow("ColourFade", FxDirection.BOUNCE, order = "PING_PONG")
+        assertNotNull(firstMiss(pingPong, moved(pingPong.copy(order = "NORMAL")).copy(order = "PING_PONG"), 8))
+        // Colour Fade on Forward: the bounce's Colour Cycle is no ramp.
+        val ramp = legacyRow("ColourFade", FxDirection.FORWARD)
+        assertNotNull(firstMiss(ramp, moved(ramp.copy(direction = FxDirection.BOUNCE.name)), 3))
+        // Odd runs: one run fewer or more of the halved count.
+        val odd = legacyRow("ColourFade", FxDirection.BOUNCE, runs = 3)
+        val even = moved(odd.copy(runs = 2))
+        assertNotNull(firstMiss(odd, even.copy(runs = 1), 3))
+        assertNotNull(firstMiss(odd, even.copy(runs = 2), 3))
+        // On Head, a cycle of fractional ticks: three heads' 72.72 floor to 72, twice which is not the doubled 145.
+        val fractional = legacyRow("ColourFade", FxDirection.BOUNCE, timing = Timing.HEAD, cycle = 1.01)
+        assertTrue(LegacyNames.legacyColourMove(fractional) is LegacyNames.LegacyColourMove.Stays)
+        assertNotNull(firstMiss(fractional, moved(fractional.copy(cycle = 1.0)).copy(cycle = 2.02), 3))
+    }
+
+    @Test
+    fun `a Colour Fade on Head of whole ticks moves, whatever its heads`() {
+        for (cycle in listOf(1.0 / 3, 1.0 / 24, 1.5, 25.0 / 24)) {
+            val row = legacyRow("ColourFade", FxDirection.BOUNCE, timing = Timing.HEAD, cycle = cycle, spread = 0.5, phaseOffset = 0.3)
+            for (heads in listOf(1, 3, 7, 8)) assertEquals(null, firstMiss(row, moved(row), heads), "cycle $cycle on $heads heads")
+        }
+    }
+
+    @Test
+    fun `the move reads each colour as the old FX did, and refuses what it cannot carry`() {
+        assertEquals(
+            mapOf("colours" to "#ff0000,#0000ff", "between" to "FADE", "fade" to "1"),
+            moved(legacyRow("ColourFade", FxDirection.BOUNCE, parameters = mapOf("toColour" to " ", "stale" to "1"))).parameters,
+            "blank or absent, each colour is its old default; a stale key goes",
+        )
+        assertEquals(
+            mapOf("colours" to "#000000,#ffff00", "between" to "SMOOTH"),
+            moved(legacyRow("ColourWave", FxDirection.FORWARD, parameters = mapOf("colourB" to "yellow"))).parameters,
+        )
+        assertEquals("#ffffff", moved(legacyRow("ColourWave", FxDirection.FORWARD, parameters = mapOf("colourA" to "nonsense"))).parameters["colours"]?.substringBefore(","))
+        val palette = legacyRow("ColourFade", FxDirection.BOUNCE, parameters = mapOf("fromColour" to "pal:11111111-1111-4111-8111-111111111111"))
+        assertEquals(
+            LegacyNames.LegacyColourMove.Stays("'fromColour' names a palette, and Colour Cycle's colours are literal"),
+            LegacyNames.legacyColourMove(palette),
+        )
+        assertTrue(LegacyNames.legacyColourMove(legacyRow("ColourFade", FxDirection.BOUNCE).copy(spreadUnit = "STEP")) is LegacyNames.LegacyColourMove.Stays)
+        assertTrue(LegacyNames.legacyColourMove(legacyRow("ColourFade", FxDirection.BOUNCE, cycle = 1.03)) is LegacyNames.LegacyColourMove.Stays, "24.72 ticks, whose double is 49")
+        assertTrue(LegacyNames.legacyColourMove(legacyRow("ColourFade", FxDirection.BOUNCE, cycle = 1.0 / 3)) is LegacyNames.LegacyColourMove.Moves, "eight ticks")
+        assertEquals(null, LegacyNames.legacyColourMove(legacyRow("ColourCycle", FxDirection.BOUNCE)))
+
+        val fade = moved(legacyRow("ColourFade", FxDirection.BOUNCE, runs = 4, spread = 1.5, phaseOffset = 2.5, cycle = 2.0))
+        assertEquals(listOf("ColourCycle", "STEP", "FORWARD", "2.0", "2", "0.75", "0.25"), listOf(fade.fxType, fade.cycleUnit, fade.direction, "${fade.cycle}", "${fade.runs}", "${fade.spread}", "${fade.phaseOffset}"))
+        val head = moved(legacyRow("ColourFade", FxDirection.BOUNCE, timing = Timing.HEAD, cycle = 2.0))
+        assertEquals(listOf("CYCLE", "HEAD", "4.0"), listOf(head.cycleUnit, head.timing, "${head.cycle}"))
+        val wave = moved(legacyRow("ColourWave", FxDirection.BACKWARD, phaseOffset = 0.1, cycle = 4.0))
+        assertEquals(listOf("STEP", "BACKWARD", "2.0", "0.85"), listOf(wave.cycleUnit, wave.direction, "${wave.cycle}", "%.2f".format(wave.phaseOffset)))
+    }
+
+    /** Colour Wave and Colour Fade stay registered for the rows that stay, kept from every listing; each preset starts Colour Cycle. */
+    @Test
+    fun `Colour Wave and Colour Fade stay registered and legacy`() {
         for (id in listOf("ColourWave", "ColourFade")) {
             val registration = assertNotNull(registry.getRegistration(id), "$id still runs what is stored")
             assertTrue(registration.legacy, "$id is legacy")
@@ -324,7 +527,7 @@ class LegacyEquivalenceTest {
         }
         val presets = checkNotNull(registry.getRegistration("ColourCycle")).presets.associateBy { it.name }
         assertEquals(mapOf("colours" to "#ff0000,#0000ff", "between" to "FADE", "fade" to "1"), presets.getValue("Colour Fade").parameters)
-        assertEquals(2.0, presets.getValue("Colour Fade").cycle, "the old fade's two-beat bounce, one way in four: two beats a colour")
+        assertEquals(2.0, presets.getValue("Colour Fade").cycle, "the old fade's two-beat bounce: two beats a colour")
         assertEquals(CycleUnit.STEP.name, presets.getValue("Colour Fade").cycleUnit)
         assertEquals(mapOf("colours" to "#000000,#ffffff", "between" to "SMOOTH"), presets.getValue("Colour Wave").parameters)
         assertEquals(mapOf("between" to "SPLIT", "fade" to "0.5"), presets.getValue("Split Chase").parameters, "Split Chase splits halfway")

@@ -1753,6 +1753,9 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
         // moves. After step 18. `CycleUnitMigration.kt`.
         CycleUnitMigration.runIfNeeded(ds, database, dbPath)
 
+        // beats-everywhere plan step 20: legacy colour FX moved onto Colour Cycle. After step 19.
+        LegacyColourMigration.runIfNeeded(ds, database, dbPath)
+
         databaseInitWindow = startedAt to java.time.Instant.now()
         return database
     }
