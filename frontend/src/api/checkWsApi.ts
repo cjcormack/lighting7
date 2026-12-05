@@ -12,22 +12,35 @@ import { sendGesture } from './wsGesture'
  *   on connect.
  * - `check.level` `{level}` — the level strip's drag, 0–255, at frame rate.
  *
- * The commands (start, step, *Alone*, end) are REST: `store/check.ts`.
+ * The commands (start, step, jump, mark, order, *Alone*, end, *New check*) are REST: `store/check.ts`.
  */
-export type CheckReason = 'PARKED' | 'BLIND'
+
+/** Why the fixture up does not show, widest first: the card names the first. */
+export type CheckReason = 'VENUE_HOLD' | 'RIG_SAFE' | 'BLACKOUT' | 'GRAND_MASTER' | 'BLIND' | 'PARKED'
+
+/** How the list is ordered: along the bars, by address, a group's member order, or the selection. */
+export type CheckOrder = 'BAR' | 'ADDRESS' | 'GROUP' | 'SELECTION'
+
+export type CheckMark = 'OK'
 
 export interface CheckState {
   projectId: number | null
   active: boolean
-  order: string
+  order: CheckOrder
+  /** The group whose member order the list is in, for `GROUP`. */
+  group: string | null
   /** The patches' keys in step order, kept across an *End*. */
   list: string[]
+  /** The fixtures the order named that Locate can bring nothing up on: listed, never stepped to. */
+  apart: string[]
   /** The key that is up; null for a check started and not yet stepped. */
   current: string | null
   /** The dimmer level of the fixture up, 0–255. */
   level: number
   alone: boolean
   startedBy: string | null
+  /** The fixtures marked, by key; kept across an *End* until *New check*. */
+  marks: Record<string, CheckMark>
   reasons: CheckReason[]
 }
 
@@ -37,15 +50,26 @@ export const NO_CHECK: CheckState = {
   projectId: null,
   active: false,
   order: 'BAR',
+  group: null,
   list: [],
+  apart: [],
   current: null,
   level: CHECK_FULL,
   alone: true,
   startedBy: null,
+  marks: {},
   reasons: [],
 }
 
-const REASONS: readonly CheckReason[] = ['PARKED', 'BLIND']
+const REASONS: readonly CheckReason[] = ['VENUE_HOLD', 'RIG_SAFE', 'BLACKOUT', 'GRAND_MASTER', 'BLIND', 'PARKED']
+const ORDERS: readonly CheckOrder[] = ['BAR', 'ADDRESS', 'GROUP', 'SELECTION']
+
+const keysOf = (raw: unknown): string[] => (Array.isArray(raw) ? raw.filter((k): k is string => typeof k === 'string') : [])
+
+function marksOf(raw: unknown): Record<string, CheckMark> {
+  if (raw == null || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  return Object.fromEntries(Object.entries(raw).filter(([, mark]) => mark === 'OK')) as Record<string, CheckMark>
+}
 
 /** A check as `check.state` or a REST door sends it, a field that is not what it should be read as the field's default. */
 export function parseCheckState(raw: unknown): CheckState {
@@ -54,12 +78,15 @@ export function parseCheckState(raw: unknown): CheckState {
   return {
     projectId: typeof r.projectId === 'number' ? r.projectId : null,
     active: r.active === true,
-    order: typeof r.order === 'string' ? r.order : 'BAR',
-    list: Array.isArray(r.list) ? r.list.filter((k): k is string => typeof k === 'string') : [],
+    order: ORDERS.includes(r.order as CheckOrder) ? (r.order as CheckOrder) : 'BAR',
+    group: typeof r.group === 'string' ? r.group : null,
+    list: keysOf(r.list),
+    apart: keysOf(r.apart),
     current: typeof r.current === 'string' ? r.current : null,
     level: typeof r.level === 'number' ? r.level : CHECK_FULL,
     alone: typeof r.alone === 'boolean' ? r.alone : true,
     startedBy: typeof r.startedBy === 'string' ? r.startedBy : null,
+    marks: marksOf(r.marks),
     reasons: Array.isArray(r.reasons)
       ? r.reasons.filter((x): x is CheckReason => REASONS.includes(x as CheckReason))
       : [],
