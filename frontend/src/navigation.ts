@@ -53,6 +53,7 @@ import { canFullscreen, enterFullscreen, exitFullscreen, useFullscreenState } fr
 import { VIEW_OPTION_IMMERSIVE, setImmersive, useImmersive } from "./lib/immersive"
 import { toggleTheme, useTheme, type Theme } from "./lib/theme"
 import { isLiveViewPath } from "./lib/liveViews"
+import { usePhone } from "./hooks/usePhone"
 import { followIsForced, relinkToDesk, useDeskFollow, viewHasOwnSelection } from "./lib/deskFollow"
 import { setWindowFollow, setWindowViewOptions, showOnWindow, thisWindowRow, useDeskWindows } from "./store/windows"
 import { unlinkFromDeskNow } from "./store/selection"
@@ -716,8 +717,8 @@ export interface WindowCommandInputs {
   /** This window's busk focus while it is on the busk view; null elsewhere, and no focus items. */
   buskFocus: BuskFocus | null
   /**
-   * Whether this window is immersive, while it is on one of the four live views; null elsewhere,
-   * and no item (busk-chrome plan D7) — the fact only shows on a live view, so setting it from a
+   * Whether this window is immersive, while it is on one of the four live views; null elsewhere
+   * and on a phone, and no item (busk-chrome plan D7) — the fact only shows on a live view, so setting it from a
    * library would be a silent write for a later visit.
    */
   immersive: boolean | null
@@ -986,7 +987,9 @@ export function useWindowCommands(projectId: number | null): WindowCommand[] {
   const onBusk = windowViewOf(pathname)?.id === "busk"
   const buskFocus = onBusk ? focus : null
   const immersiveOn = useImmersive()
-  const immersive = isLiveViewPath(pathname) ? immersiveOn : null
+  // A phone draws Show and Busk chromeless whatever the fact, so the command would do nothing there.
+  const phone = usePhone()
+  const immersive = isLiveViewPath(pathname) && !phone ? immersiveOn : null
   const theme = useTheme()
 
   return useMemo(

@@ -1,0 +1,78 @@
+# Phone views
+
+The views a phone gets in place of the full desk (`../../docs/plans/phone-views-plan.md`). Each
+session of that plan adds its view here. How a route is told it is a phone view, and what `Layout`
+hides for one, is in [ui-shell.md](ui-shell.md) §"Phones".
+
+### Phone home
+
+**`/projects/:id/phone` is where a phone lands** (D1, D5; `routes/PhoneHome.tsx`). `/` sends a
+phone there, by link, by QR sign-in (which ends at `/`) or from the Home Screen icon (the manifest's
+`start_url` is `/`); bare `/phone` sends any screen to the current project's, or to `/projects` with
+nothing on the rig. It does not need the project on the rig, so it has no `RigGate`.
+
+From the top, in `PhoneShell` with the drawer's button where the other views have *‹ Home*:
+
+- **The header**: the desk's name (`useDeskName`) and the connection, *Connected*, *Remote* (in
+  remote mode, `isRemoteMode`) or *Lost*.
+- **The rig card** (`RigCard` in `components/phone/PhoneHomeParts.tsx`) names the project on the rig
+  whichever project the page is for, with the switcher's dot (`rigDotOf`). Under it, as the project
+  home's status block draws its lines: **Live** is the project home's own `LiveRow`
+  (`components/projectHome/HomeParts.tsx`); **Output** is *Sending · GM 100% · 4 of 4 controllers*,
+  the dot as a word, the grand master and how many of `artNet.reachability`'s controllers answer
+  (`outputLineOf` in `lib/phoneHome.ts`); **Programmer** is what `ProgrammerIndicator` reads, the
+  value count and Blind. *Clear* joins it with Control. With nothing on the rig the card says so.
+- **The tiles**, two across: Show and Busk, from their sidebar rows (`navItems`' `program` and `fx`,
+  so the label, path and venue rule are the sidebar's), then *Full desk*, the project's home, where
+  nothing is taken away (D4). Show's face is its stack count. A tile arrives with the session that
+  builds its view (P4), and a venue gets none for the views it has not got. Off the rig, Show and
+  Busk are muted with the sidebar's hollow dot and *Needs the project on the rig*, read no counts, and
+  open the view's own route, whose `RigGate` draws the *not on the rig* page; Phone home says above
+  them that the project is not on the rig.
+- **The foot**: the signed-in user, and the keep-awake line.
+
+### The phone shell
+
+`components/phone/PhoneShell.tsx` is the whole screen of a phone view, since `Layout` draws no
+chrome around one:
+
+- **The lost-desk strip** (D6): red, across the top, *Lost the desk. Retrying…* with *Retry now*,
+  whenever the socket is not open. The socket retries by itself; the button skips its wait. The shell
+  carries `data-desk-lost` meanwhile, for the views whose controls write to dim them.
+- **The header**: *‹ Home* (`PhoneHomeButton`, to the path `PhoneChromeContext` gives), or the
+  drawer's button on Phone home; the view's title; *Blind · venue* (`VenueHeldChip`, for the viewed
+  project) and the end-of-night chip (`RigSafetyImmersiveChip`), the ones `ShowHeader` draws while
+  immersive, since `Layout` does not draw `VenueBehindBanner` or `RigSafetyBanner` around a phone
+  view; the connection's dot.
+- **The body** is the one scroller, `overscroll-contain`; a view's footer sits under it and does not
+  scroll. The shell is `flex-1 min-h-0` in `Layout`'s `<main>`, which is a flex column on a phone
+  route, so a banner above it shortens the shell rather than scrolling its header away.
+- **The safe areas** pad all four sides (`env(safe-area-inset-*)`; `index.html` sets
+  `viewport-fit=cover`), so nothing is under the notch or the home bar either way up.
+- On a desk monitor the shell is a centred column, `max-w-md`: nothing refuses a phone route there.
+
+### Keep awake
+
+**The shell holds the screen on while it is mounted** (D7; `hooks/useKeepAwake.ts`):
+
+- Where `isSecureContext` and `navigator.wakeLock` both hold, a screen wake lock, taken again on
+  `visibilitychange`, since the browser releases it on hide. That is a remote session (https) or
+  `localhost`.
+- Otherwise, over the hall's http, a muted, looping, inline video, out of sight, started at once and
+  again on the first `pointerdown`, since Safari may refuse to play before a tap. The clip is the
+  desk's own (`lib/keepAwakeClip.ts`, 2 KB, so no licence entry), two seconds of a 16 px black frame
+  with a silent track, a data URI because Safari asks a video for a Range request a static route
+  might not answer. It was made with:
+
+  ```bash
+  ffmpeg -f lavfi -i color=c=black:s=16x16:r=1:d=2 -f lavfi -i anullsrc=r=8000:cl=mono -t 2 -c:v libx264 -profile:v baseline -level 3.0 -pix_fmt yuv420p -tune stillimage -c:a aac -b:a 8k -movflags +faststart -map_metadata -1 -fflags +bitexact -flags:v +bitexact -flags:a +bitexact keep-awake.mp4
+  ```
+
+**Phone home claims only the lock.** Its foot reads *Screen stays awake* while one is held and *Set
+Auto-Lock to Never* otherwise, the video included (`keepAwakeLine`): whether the video keeps an
+iPhone awake is `FU-MANUAL-PHONE-HOME`'s measurement, and the page does not promise it. The lock is
+requested once at a time: a hide and show while a request is pending takes no second one, and a lock
+that arrives after the shell unmounts is released at once. An iPhone gives a web page no vibration, so feedback is on screen (D8).
+
+`hooks/useKeepAwake.test.tsx` pins both paths and the line; `routes/PhoneHome.test.tsx` the landing,
+the card's rows, the tiles on and off the rig and for a venue, the foot and the strip.

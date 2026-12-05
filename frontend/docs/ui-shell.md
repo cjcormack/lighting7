@@ -1192,8 +1192,8 @@ counts (Show's, fixtures, groups, universes, surface bindings) are not read. Pat
 because the list shows them. A venue's home draws no Show or Library card, so it reads none of
 their lists. `ProjectHome.test.tsx` pins the sections against the rendered sidebar, the held show's
 *Review update* and *Run against*, the counts and the off-rig cards; `projectHome.test.ts` the
-lines. The status line, the Sync line and the sections are `components/projectHome/HomeParts.tsx`,
-which both homes draw from.
+lines. The status line, the Live line, the Sync line and the sections are
+`components/projectHome/HomeParts.tsx`, which both homes draw from, and Phone home its Live line.
 
 **A venue's home** (§5.2, Nav.5; `components/projectHome/VenueHome.tsx`) has the same header — the
 name and the *Venue* tag, *On the rig* or *Make current*, the ⋮ — and the same sections, which the
@@ -1228,3 +1228,44 @@ wide and at 768 with the sidebar open it is two lines, not a word to a line.
 `lib/projectSwitch.test.ts` pins the words and the order; `AppBarSwitcher.test.tsx` the button and
 its hold, the menu's order, search with Enter and ⌥Enter through the confirmation (which names the
 incoming parks and the hold), the missing-venue row, and the desk name's fold class.
+
+### Phones
+
+**A phone is a touch screen whose short side is under 600 px** (phone-views plan D2):
+`usePhone()` in `hooks/usePhone.ts`, `(pointer: coarse)` with a width or a height under 600, through
+`useMediaMatch`, so it is false in jsdom. An iPad, either way up, and a narrow window on the desk's
+own monitor are not phones. The query tests the viewport, not the device, and it is live: an iPad
+window in Split View or Slide Over that is under 600 px either way counts as a phone, and stops
+counting when it is widened. Nothing else tests for one: the views below read what `Layout` decides
+from it.
+
+**What a phone changes is `/` and the chrome of Show and Busk** (D1, D3, P2):
+
+- **`/`** (`ProjectHomeRedirect`) sends a phone to the current project's Phone home,
+  `/projects/:id/phone`, and anything else to the project's home as before. The phone views are
+  `projects/:id/phone` and the routes under it, with bare `/phone` redirecting to the current
+  project's (`routes/PhoneHome.tsx`). They are children of `Layout`, so its gates, toasts and dialogs
+  stay. [ui-phone.md](ui-phone.md) has the views.
+- **`Layout` draws no chrome for a phone view**: no sidebar, app header, overview panels, venue band
+  or banners, exactly what it hides while immersive. A phone route draws that way on any screen; Show
+  and Busk (`lib/phoneViews.ts`' `isPhoneLivePath`, every route under `/show` and `/busk`) only while
+  `usePhone()` holds. The window's immersive fact is left as stored and not read. The mobile drawer
+  is mounted for a phone view at every width, for Phone home's button. On a phone route `<main>`
+  is a flex column, so `PhoneShell` fills what `CloudSyncRefusalBanner` and
+  `ReturnToFullscreenBanner` leave and its header and footer never scroll away.
+- **`PhoneChromeContext`** (`components/phone/phoneChromeContext.ts`) carries the Phone home path
+  while `Layout` draws the route as a phone view, null otherwise. `ShowHeader` reads it: *‹ Home* in
+  the drawer button's place, no expand glyph (it would toggle a fact the phone does not read), and the
+  chips it draws while immersive (ARMED, the grand master, *Blind · venue*, rig safety, *Offline*),
+  since the app header that says them is gone. `ImmersiveEscape`, on the arms of a live route that
+  draw no header (loading, not found, `RigGate`'s *not on the rig*), draws *‹ Home* first in the row,
+  so a phone is never left on a page with no way out.
+- **The drawer's first row on a phone is *Phone home*** (`ProjectSwitcher`), lit on a phone view.
+  It is there on any screen at a phone route too, since Phone home's button opens the drawer there.
+- **⌘K has no *Expand over the app* / *Show the app* on a phone** (`useWindowCommands`): Show and
+  Busk draw chromeless there whatever the immersive fact, so the command would report and flip a
+  state that does nothing.
+
+Every other route renders on a phone as it did. `Layout.test.tsx` pins that route by route, from the
+paths `App.tsx` declares under `Layout`, read from the file so a new route is covered by being added;
+`hooks/usePhone.test.tsx` pins the rule at a phone's, an iPad's and a fine-pointer window's sizes.

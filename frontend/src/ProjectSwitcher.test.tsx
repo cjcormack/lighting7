@@ -11,6 +11,9 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 
 type Kind = 'SHOW' | 'VENUE'
 let projects: { id: number; name: string; isCurrent: boolean; kind: Kind }[] = []
+let phone = false
+
+vi.mock('./hooks/usePhone', () => ({ usePhone: () => phone }))
 
 vi.mock('./store/projects', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./store/projects')>()),
@@ -40,6 +43,7 @@ const headings = (container: HTMLElement) =>
   [...container.querySelectorAll('[data-nav-section]')].map((el) => el.textContent)
 
 beforeEach(() => {
+  phone = false
   projects = [
     { id: 1, name: 'Sleeping Beauty', isCurrent: true, kind: 'SHOW' },
     { id: 2, name: 'TCH venue', isCurrent: false, kind: 'VENUE' },
@@ -126,5 +130,28 @@ describe('off the rig', () => {
   it('puts the dot on the rail too', () => {
     const { container } = renderAt('/projects/3/patches', true)
     expect(container.querySelectorAll('[data-off-rig] [data-off-rig-dot]').length).toBe(9)
+  })
+})
+
+/** On a phone, and at a phone route on any screen, the drawer's first row goes back to Phone home. */
+describe('Phone home row', () => {
+  const rows = (container: HTMLElement) => [...container.querySelectorAll('button')].map((b) => b.textContent)
+
+  it('leads the rows with Phone home, lit on a phone view', () => {
+    phone = true
+    const { container } = renderAt('/projects/1/phone')
+    expect(rows(container)[1]).toBe('Phone home')
+    expect(screen.getByRole('button', { name: 'Phone home' }).className.split(/\s+/)).toContain('bg-accent')
+  })
+
+  it('leads with Phone home, lit, at a phone route on a desk monitor', () => {
+    const { container } = renderAt('/projects/1/phone')
+    expect(rows(container)[1]).toBe('Phone home')
+    expect(screen.getByRole('button', { name: 'Phone home' }).className.split(/\s+/)).toContain('bg-accent')
+  })
+
+  it('is not there on a desk away from a phone route', () => {
+    const { container } = renderAt('/projects/1/programmer')
+    expect(rows(container)).not.toContain('Phone home')
   })
 })

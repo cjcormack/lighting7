@@ -15,6 +15,7 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 
 | Item | What it proves | Origin |
 |---|---|---|
+| [`FU-MANUAL-PHONE-HOME`](#fu-manual-phone-home) | the Home Screen icon on an iPhone lands on Phone home, nothing sits under the notch or the home bar, and the screen is still awake after ten minutes, over the hall's http and from a remote session | [Phone views](phone-views-plan.md) S1, 2026-12-05 |
 | [`FU-MANUAL-RESYNC`](#fu-manual-resync) | Resync on the downbeat puts a four-beat chase's first colour on beat 1, on SM1 and on a ½ follower, and with *Tempo only* a tap changes the rate while the chase keeps its place | [Beat timing](completed/beat-timing-plan.md) S3, 2026-12-04 |
 | [`FU-MANUAL-TAP-BEAT`](#fu-manual-tap-beat) | tapping SM1 along to a track puts a two-colour Cut chase's changes on the taps from the first, and a single tap with the tempo already right moves the beat onto it | [Beat timing](completed/beat-timing-plan.md) S2, 2026-12-04 |
 | [`FU-MANUAL-ACT-BREAK`](#fu-manual-act-break) | on the rig, the GO from Act 1's last cue into Act 2 leaves the house lights still, and a channel the two acts set differently crossfades over Act 2 Q1's fade | [Show run fixes](completed/show-run-fixes-plan.md) S2, 2026-12-03 |
@@ -187,6 +188,39 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 | [`FU-MANUAL-FX-TEMPLATE-PADS`](#fu-manual-fx-template-pads) | a palette that holds an FX is authored, busked and tracked exactly as a value palette is | FX templates, 2026-09-02 |
 | [`FU-MANUAL-BUSK-LAYOUT`](#fu-manual-busk-layout) | the page the operator built runs a show: banks, solo across all three kinds, and pads placed from elsewhere | Busk layout, 2026-09-05 |
 | [`FU-MANUAL-TEMPLATE-EMITTERS`](#fu-manual-template-emitters) | an explicitly-set white / amber / UV reaches the light, and a colour palette that names one refuses as a whole | Template emitters, 2026-09-09 |
+
+---
+
+## `FU-MANUAL-PHONE-HOME`
+
+**What it proves**: a phone lands on Phone home (phone-views D1), its views use the whole screen
+inside the safe areas (D3), and the screen stays awake while one is open (D7), or the page says how
+to keep it so.
+
+**Why it is here**: jsdom has no notch, no home bar, no Auto-Lock and no Safari. Whether the muted
+looping video keeps an iPhone awake over plain http is the measurement the plan's session 1 *As run*
+asks for, and until it is recorded Phone home's foot does not claim it.
+
+**Test**, on Chris's iPhone with Auto-Lock at its usual setting:
+
+1. In Safari, open the desk at its LAN address and sign in by QR. It lands on Phone home: the show on
+   the rig, its live cue and *4 of 4 controllers*. *Add to Home Screen*, close Safari, and open the
+   desk from the icon: Phone home again.
+2. Upright and on its side, nothing is under the notch or the home bar, and Phone home's header and
+   foot stay put when its body scrolls. Open Show and Busk: each is full screen with *‹ Home* top
+   left, and *Home* comes back.
+3. Leave Phone home open, untouched, for ten minutes, over the hall's http. Note whether the screen
+   slept, from the icon and in Safari, and what the foot said. Tap once, and repeat: the video starts
+   on a tap where Safari refused it before one.
+4. The same through a remote session (https): the foot reads *Screen stays awake* and the screen
+   stays on.
+5. Turn the desk's Wi-Fi off for a moment: the red strip says *Lost the desk*, and goes when it is
+   back.
+
+Record what held in the plan's session 1 *As run*. If the video held over http, Phone home may claim
+it (`keepAwakeLine` in `hooks/useKeepAwake.ts`); if it did not, add that to `FU-AUTH-TLS-COOKIES`.
+
+30 minutes.
 
 ---
 

@@ -8,9 +8,11 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
-import { Loader2, FolderOpen } from "lucide-react"
+import { Loader2, FolderOpen, Smartphone } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { mostSpecificActiveId } from './lib/navMatch'
+import { isPhoneViewPath, phoneHomePath } from './lib/phoneViews'
+import { usePhone } from './hooks/usePhone'
 import { useProjectListQuery } from "./store/projects"
 import { useNavItems, filterNavItems, useIsNavAdmin, NAV_SECTIONS, OFF_RIG_LABEL, type NavItem as NavEntry, type NavSection } from "./navigation"
 import { OffRigDot } from "./components/NotOnRig"
@@ -35,6 +37,7 @@ export default function ProjectSwitcher({ collapsed }: ProjectSwitcherProps) {
   const { data: projects, isLoading: projectsLoading } = useProjectListQuery()
   const allNavItems = useNavItems()
   const isNavAdmin = useIsNavAdmin()
+  const phone = usePhone()
 
   const viewedProject = useViewedProject()
   const activeProject = projects?.find((p) => p.isCurrent)
@@ -54,6 +57,17 @@ export default function ProjectSwitcher({ collapsed }: ProjectSwitcherProps) {
   if (!viewedProject) return null
 
   const activeId = mostSpecificActiveId(visibleItems, location.pathname)
+  const onPhoneHome = isPhoneViewPath(location.pathname)
+  const phoneHomeRow = (collapsed: boolean) =>
+    (phone || onPhoneHome) && (
+      <NavItem
+        icon={<Smartphone className={collapsed ? "size-5" : "size-4"} />}
+        label="Phone home"
+        isActive={onPhoneHome}
+        collapsed={collapsed}
+        onClick={() => navigate(phoneHomePath(viewedProject.id))}
+      />
+    )
 
   // Collapsed view - icon-only buttons
   if (collapsed) {
@@ -78,6 +92,7 @@ export default function ProjectSwitcher({ collapsed }: ProjectSwitcherProps) {
 
         {/* Navigation items: on the rail a section's heading is the rule above it */}
         <div className="flex flex-col gap-1 px-2">
+          {phoneHomeRow(true)}
           {visibleItems.map((item, idx) => (
             <React.Fragment key={item.id}>
               {idx > 0 && item.section !== visibleItems[idx - 1].section && (
@@ -122,6 +137,7 @@ export default function ProjectSwitcher({ collapsed }: ProjectSwitcherProps) {
 
       {/* Navigation items under their section headings; a section with no row draws no heading */}
       <div className="px-2 space-y-0.5">
+        {phoneHomeRow(false)}
         {visibleItems.map((item, idx) => (
           <React.Fragment key={item.id}>
             {(idx === 0 || item.section !== visibleItems[idx - 1].section) && (

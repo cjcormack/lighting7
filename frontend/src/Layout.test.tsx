@@ -12,7 +12,8 @@ import { createMemoryRouter } from 'react-router'
  * defect it removes only showed on a navigation; `useSidebarOpen.test.tsx` pins the storage half.
  */
 
-const media = { desktop: true }
+const media = { desktop: true, phone: false }
+vi.mock('@/hooks/usePhone', () => ({ usePhone: () => media.phone }))
 vi.mock('@/hooks/useMediaQuery', () => ({
   useMediaQuery: () => media.desktop,
   MD_BREAKPOINT: '(min-width: 768px)',
@@ -89,13 +90,16 @@ import Layout from './Layout'
 import { resetImmersiveStore, setImmersive } from './lib/immersive'
 import { useOpenMobileDrawer } from './components/mobileDrawerContext'
 import { useCueActionDialogs } from './components/runner/cueActionDialogs'
+import { usePhoneHomeLink } from './components/phone/phoneChromeContext'
+import appSource from './App.tsx?raw'
 
 /** The routed page: what the `ShowHeader` does below `md` while immersive, reduced to its opener. */
 function Page() {
   const openDrawer = useOpenMobileDrawer()
   const dialogs = useCueActionDialogs()
+  const phoneHome = usePhoneHomeLink()
   return (
-    <div data-testid="page">
+    <div data-testid="page" data-phone-home={phoneHome ?? undefined}>
       <button onClick={() => openDrawer?.()}>open drawer</button>
       <button onClick={() => dialogs.openRecord(1, 12, 'Storm')}>record</button>
       {dialogs.local}
@@ -120,6 +124,7 @@ const content = (c: HTMLElement) => c.querySelector('main')!.parentElement as HT
 
 beforeEach(() => {
   media.desktop = true
+  media.phone = false
 })
 
 afterEach(() => {
@@ -334,6 +339,92 @@ describe('below md', () => {
     const { container } = draw('/projects/1/busk')
     await screen.findByTestId('page')
     expect(appHeader(container)).not.toBeNull()
+  })
+})
+
+describe('a phone view', () => {
+  const page = () => screen.getByTestId('page')
+
+  it('draws a phone route without the app on any screen, with Home for its views', async () => {
+    for (const path of ['/projects/1/phone', '/projects/1/phone/check']) {
+      const { container, unmount } = draw(path)
+      await screen.findByTestId('page')
+      expect(appHeader(container)).toBeNull()
+      expect(screen.queryByTestId('panel-grand-master')).toBeNull()
+      expect(screen.queryByTestId('venue-band')).toBeNull()
+      expect(content(container).style.marginLeft).toBe('0px')
+      expect(page().dataset.phoneHome).toBe('/projects/1/phone')
+      // A column, so the shell fills what the banners above it leave rather than overflowing.
+      expect(container.querySelector('main')!.className.split(/\s+/)).toEqual(expect.arrayContaining(['flex', 'flex-col']))
+      // The drawer stays for Phone home's button, at a desk's width too; the sidebar does not.
+      const drawer = container.querySelector('aside')!
+      expect(drawer.style.transform).toBe('translateX(-100%)')
+      fireEvent.click(screen.getByRole('button', { name: 'open drawer' }))
+      expect(drawer.style.transform).toBe('translateX(0px)')
+      unmount()
+    }
+  })
+
+  it('draws Show and Busk without the app on a phone, whatever the immersive fact', async () => {
+    media.phone = true
+    for (const path of ['/projects/1/show', '/projects/1/show/stacks/2', '/projects/1/busk']) {
+      const { container, unmount } = draw(path)
+      await screen.findByTestId('page')
+      expect(appHeader(container)).toBeNull()
+      expect(page().dataset.phoneHome).toBe('/projects/1/phone')
+      expect(container.querySelector('main')!.className.split(/\s+/)).not.toContain('flex-col')
+      unmount()
+    }
+    // The fact is left as stored.
+    expect(window.sessionStorage.getItem('desk.immersive')).toBeNull()
+  })
+
+  it('leaves the Programmer and the Prompt Book drawn as before on a phone', async () => {
+    media.phone = true
+    for (const path of ['/projects/1/programmer', '/projects/1/prompt-book']) {
+      const { container, unmount } = draw(path)
+      await screen.findByTestId('page')
+      expect(appHeader(container)).not.toBeNull()
+      expect(page().dataset.phoneHome).toBeUndefined()
+      unmount()
+    }
+  })
+
+  it('leaves Show and Busk as they were on a screen that is not a phone', async () => {
+    const { container } = draw('/projects/1/busk')
+    await screen.findByTestId('page')
+    expect(appHeader(container)).not.toBeNull()
+    expect(page().dataset.phoneHome).toBeUndefined()
+  })
+
+  /**
+   * A phone changes `/`, Show and Busk and nothing else. Every route `App.tsx` declares under
+   * `Layout`, read from the file itself so a new route is covered by being added, draws the app on
+   * a phone as on a desk. `/` is a redirect whose landing `PhoneHome.test.tsx` pins.
+   */
+  it('draws every other route on a phone as on a desk', async () => {
+    const layoutRoutes = appSource.slice(appSource.indexOf('element: <Layout />'), appSource.indexOf('// Siblings of Layout'))
+    const paths = [...layoutRoutes.matchAll(/path: "([^"]+)"/g)].map((m) => m[1])
+    expect(paths.length).toBeGreaterThan(50)
+    const changed = (path: string) => path === '/' || /(^|\/)(phone|show|busk)(\/|$)/.test(path)
+    const concrete = (path: string) =>
+      '/' + path.replace(/:projectId/g, '1').replace(/:universe/g, '1').replace(/:stackId/g, '2').replace(/:tab/g, 'general').replace(/\/:scriptId\?/g, '')
+    const checked = paths.filter((path) => !changed(path)).map(concrete)
+    expect(checked).toContain('/projects/1/programmer')
+    for (const phone of [false, true]) {
+      media.phone = phone
+      for (const path of checked) {
+        const { container, unmount } = draw(path)
+        await screen.findByTestId('page')
+        expect({ path, phone, header: appHeader(container) != null, home: page().dataset.phoneHome }).toEqual({
+          path,
+          phone,
+          header: true,
+          home: undefined,
+        })
+        unmount()
+      }
+    }
   })
 })
 
