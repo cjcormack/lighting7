@@ -8,19 +8,19 @@ import java.time.Instant
 
 /**
  * The `effects.*` family (stage-view plan session 9, P2): three outbound frames and **no inbound**.
- * Arm, fire and reload are REST (`routes/projectEffects.kt`), so the socket gains no operation —
+ * Arm, fire and cartridges are REST (`routes/projectEffects.kt`), so the socket gains no operation —
  * `FU-AUTH-WS-PER-MESSAGE` stays unfired and the remote listener's refusal lives in one place. A
  * socket only ever *reports* the desk's one-shot effects.
  */
 @Serializable
 sealed class EffectsOutMessage : OutMessage()
 
-/** One spent tube: fired on this machine and not reloaded since. */
+/** One tube holding a cartridge on this machine, and when it last fired for real, if it has. */
 @Serializable
-data class SpentTubeDto(val fixture: String, val trigger: String, val spentAt: String)
+data class CartridgeDto(val fixture: String, val trigger: String, val lastFiredAt: String? = null)
 
 /**
- * The desk's arm, and every spent tube on this machine. `StateFlow`-backed, so the subscription is
+ * The desk's arm, and every tube holding a cartridge on this machine. `StateFlow`-backed, so the subscription is
  * the connect snapshot and every change is a whole frame.
  *
  * [remainingMs] is how long the arm had left **when this frame was sent**, beside the absolute
@@ -35,7 +35,7 @@ data class EffectsArmedOutMessage(
     val armedUntil: String? = null,
     val remainingMs: Long? = null,
     val rehearsal: Boolean = false,
-    val spent: List<SpentTubeDto> = emptyList(),
+    val tubes: List<CartridgeDto> = emptyList(),
     val projectId: Int? = null,
 ) : EffectsOutMessage()
 
@@ -63,13 +63,14 @@ data class SkippedTubeDto(val fixture: String, val trigger: String)
 
 /**
  * Fires that did **not** happen, said so — a cue's events on an unarmed desk (one frame for the
- * whole cue), a spent tube a cue event reached, an arm that dropped before an event's offset, a
- * surface's fire on an unarmed desk. Never queued: this is the whole of what becomes of them.
+ * whole cue), an empty tube a cue event reached, a tube still in its last pulse, an arm that dropped
+ * before an event's offset, a surface's fire on an unarmed desk, an empty tube or one still in its
+ * last pulse. Never queued: this is the whole of what becomes of them.
  */
 @Serializable
 @SerialName("effects.skipped")
 data class EffectsSkippedOutMessage(
-    /** `UNARMED`, `SPENT`, `ARM_DROPPED` or `UNKNOWN_TRIGGER`. */
+    /** `UNARMED`, `NO_CARTRIDGE`, `STILL_FIRING`, `ARM_DROPPED`, `UNKNOWN_TRIGGER` or `VENUE_HOLD`. */
     val reason: String,
     val message: String,
     val tubes: List<SkippedTubeDto> = emptyList(),
@@ -83,7 +84,7 @@ internal fun EffectsService.ArmState.toMessage(nowMs: Long = System.currentTimeM
     armedUntil = armedUntilMs?.let { Instant.ofEpochMilli(it).toIsoUtc() },
     remainingMs = armedUntilMs?.let { (it - nowMs).coerceAtLeast(0) },
     rehearsal = rehearsal,
-    spent = spent.map { SpentTubeDto(it.fixtureKey, it.trigger, it.spentAt.toIsoUtc()) },
+    tubes = tubes.map { CartridgeDto(it.fixtureKey, it.trigger, it.lastFiredAt?.toIsoUtc()) },
     projectId = projectId,
 )
 

@@ -97,7 +97,7 @@ class GitHubRetirementMigrationTest {
 
         val (desk, logs) = captureLogs("GitHubRetirementMigration") { startDesk() }
 
-        assertEquals(CYCLE_UNIT_USER_VERSION, userVersion())
+        assertEquals(CARTRIDGES_USER_VERSION, userVersion())
         assertFalse("oauth_identities" in tables())
         val backup = backups().single()
         DriverManager.getConnection("jdbc:sqlite:$backup").use { c ->
@@ -126,7 +126,7 @@ class GitHubRetirementMigrationTest {
 
         val desk = startDesk()
 
-        assertEquals(CYCLE_UNIT_USER_VERSION, userVersion())
+        assertEquals(CARTRIDGES_USER_VERSION, userVersion())
         assertFalse("oauth_identities" in tables())
         assertTrue(backups().isEmpty())
         assertFalse(desk.credentialStore.containsBlob(GitHubRetirementMigration.OAUTH_KEY))
@@ -138,7 +138,7 @@ class GitHubRetirementMigrationTest {
     fun `a fresh database is only marked, and the step never runs twice`() {
         startDesk().shutdown()
         state = null
-        assertEquals(CYCLE_UNIT_USER_VERSION, userVersion())
+        assertEquals(CARTRIDGES_USER_VERSION, userVersion())
         assertFalse("oauth_identities" in tables())
 
         // A start past 18 changes nothing, even with a table of the old name put back.

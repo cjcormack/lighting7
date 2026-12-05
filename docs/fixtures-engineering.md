@@ -807,11 +807,23 @@ armed by its shared `master`, which is no attribute either.
   `FireTrigger` — and **every one needs the desk's arm** (`POST …/effects/arm {on, seconds?}`):
   desk-wide, 60 s by default, dropped on a disarm, a lapse, a project switch or any stack stop, and
   runtime only. While armed and not blind every cannon's arm channel is high. **Blind rehearses**:
-  the fire is announced and drawn, nothing is sent, no arm is needed, no tube is spent — as is a fire
-  a window asks to rehearse (`rehearse: true`, a window whose vis source is the programmer).
-- **Loaded and spent** are the physical tubes, machine-local (`effect_tube_state`: patch uuid,
-  trigger, `spent_at`): a fire marks its tube spent, `POST …/patches/{id}/reload` loads it again, and
-  firing a spent tube warns (409 `TRIGGER_SPENT`) and sends nothing.
+  the fire is announced and drawn, nothing is sent, no arm or cartridge is needed and nothing is
+  recorded — as is a fire a window asks to rehearse (`rehearse: true`, a window whose vis source is
+  the programmer).
+- **A real fire needs a cartridge** (pyro plan D1–D3). Which tubes hold one is the physical cannon,
+  machine-local and set by the operator (`effect_cartridges`: patch uuid, trigger, `last_fired_at`;
+  `PUT …/patches/{id}/cartridges {trigger?, fitted}`). No row is an empty tube: a new cannon, and
+  every tube after step 20, fires nothing until switched on. Firing an empty tube warns (409
+  `TRIGGER_NO_CARTRIDGE`, `effects.skipped` `NO_CARTRIDGE`) and sends nothing. A fire never clears the
+  cartridge: it stamps `last_fired_at` and the tube fires again. Switching off deletes the row;
+  switching on writes one with no fired time. The check, the pulse and the stamp are one step under
+  the service's lock, and until the stored cartridges are read at show start no real fire, and no
+  switch, is allowed. A stored row read later, for a cannon patched since, never undoes a switch made
+  this show: memory is the truth for a switched tube until the worker has written it.
+- **One fire per pulse.** A tube fired again inside its 300 ms pulse would only lengthen it on the
+  channel, so the cannon would fire once while the desk said twice. That fire is refused instead: 409
+  `TRIGGER_STILL_FIRING`, `effects.skipped` `STILL_FIRING` from a cue event or the surface, no stamp
+  and no `effects.fired`.
 - **Refused by name at every write boundary** (`fixture/TriggerGuard.kt`'s `TriggerIndex`): a Look
   row or FX, a palette row or FX, a cue row or ad-hoc FX, a programmer value, a live
   FX (`FxTargetFactory`, every door an FX is spawned through) and a surface binding naming a

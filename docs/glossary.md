@@ -220,6 +220,13 @@ keyed by its old id, `fx:<old id>`, whose `name:` is the new word.
 | The Ed25519 key a desk proves itself with, made at adoption and never leaving the desk (PRD §17) | Install key | `InstallKeys` (cloud-protocol), `InstallKeyStore`; the credential store's `cloud:install-key:<installs.uuid>` | | | code, docs | done | `doc:docs/cloud-engineering.md` |
 | Which cloud account a desk account is (PRD §17) | Link | `cloud_identity_links`, `CloudLinkVia`; the state's `linkedEmail` | | | wire, code, docs | done | `doc:docs/cloud-engineering.md` |
 
+## Pyro
+
+| Idea | Word | In code | Was | MagicQ | Shows | Status | Key |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| A tube of a one-shot fixture loaded and able to fire, as the operator says (pyro plan D1, D12); the desk fires nothing else, and a fire leaves it loaded | cartridge | `DaoEffectCartridges`, table `effect_cartridges`, `EffectsService.setCartridge`, `EffectsService.Cartridge`, `CartridgeDto`, `FireOutcome.NoCartridge`, `SkipReason.NO_CARTRIDGE`, `TRIGGER_NO_CARTRIDGE`; REST `PUT …/patches/{id}/cartridges`; `effects.armed`'s `tubes`; `TubeCell`, `cartridgeOf` | spent, *loaded* (a tube's status label), *Reload…*; `effect_tube_state`, `SpentTube`, `spent`, `spentAt`, `SPENT`, `TRIGGER_SPENT`, `POST …/patches/{id}/reload` | | screen, wire, code, storage, docs | done | `src:components/effects/TubeCell.tsx` |
+| The desk's confetti cannons in one place, and its overview panel (pyro plan D7, D12) | Pyro | overview panel id `pyro`, `PyroPanel` | | | screen, docs | planned | |
+
 ## Rules
 
 - **Palette references in colour FX (D30).** A colour parameter may name a generic colour palette,
@@ -234,7 +241,7 @@ keyed by its old id, `fx:<old id>`, whose `name:` is the new word.
 - **Layer is always qualified (D9):** a cue layer or a programmer layer, never one of the five tiers.
 - **Element keys stay (D29).** `.head-N`, `.pixel-N`, `.cell-N` and the rest name the physical part;
   *Element* is what the screen calls it.
-- **Effect tubes** (`effect_tube_state`, the confetti cannon) are special-effects hardware, not FX,
+- **Effect tubes** (`effect_cartridges`, the confetti cannon) are special-effects hardware, not FX,
   and keep their name, as do the names that arm and fire them: `remote_access_settings.allow_effects`
   and its `allowEffects`, `/projects/{id}/effects/*` and the `effects.armed`, `effects.fired` and
   `effects.skipped` frames. So does the fixture kind `EFFECT`, a hazer's or a fogger's.

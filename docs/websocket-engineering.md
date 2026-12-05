@@ -996,25 +996,26 @@ re-attached to the new show on a switch.
 
 | Message | Fields | Cadence |
 |---|---|---|
-| `effects.armed` | `armed: Boolean`, `armedUntil?: String`, `remainingMs?: Long`, `rehearsal: Boolean`, `spent: [{fixture, trigger, spentAt}]`, `projectId?: Int` | Connect snapshot + broadcast |
+| `effects.armed` | `armed: Boolean`, `armedUntil?: String`, `remainingMs?: Long`, `rehearsal: Boolean`, `tubes: [{fixture, trigger, lastFiredAt?}]`, `projectId?: Int` | Connect snapshot + broadcast |
 | `effects.fired` | `fixture`, `fixtureName`, `trigger`, `label`, `at: String`, `rehearsed: Boolean`, `source: "cue" \| "panel" \| "surface"`, `cueId?: Int` | Event, every socket |
-| `effects.skipped` | `reason: "UNARMED" \| "SPENT" \| "ARM_DROPPED" \| "UNKNOWN_TRIGGER" \| "VENUE_HOLD"`, `message`, `tubes: [{fixture, trigger}]`, `source`, `cueId?`, `cueLabel?` | Event, every socket |
+| `effects.skipped` | `reason: "UNARMED" \| "NO_CARTRIDGE" \| "STILL_FIRING" \| "ARM_DROPPED" \| "UNKNOWN_TRIGGER" \| "VENUE_HOLD"`, `message`, `tubes: [{fixture, trigger}]`, `source`, `cueId?`, `cueLabel?` | Event, every socket |
 
 The desk's one-shot effects (stage-view plan session 9; `state/EffectsService.kt`). **There is no
-inbound message**, and that is the design (P2): arming, firing and reloading are REST
-(`POST …/effects/arm`, `…/patches/{id}/fire`, `…/patches/{id}/reload`), so the socket gains no
+inbound message**, and that is the design (P2): arming, firing and setting a cartridge are REST
+(`POST …/effects/arm`, `POST …/patches/{id}/fire`, `PUT …/patches/{id}/cartridges`), so the socket gains no
 operation, `FU-AUTH-WS-PER-MESSAGE` stays unfired, and the public listener's refusal
 (`requireEffectsAccess`) has one door to guard.
 
 `effects.armed` is `StateFlow`-backed, so the subscription is the snapshot: the arm, whether the
-programmer is blind (every fire rehearsed, the cannons' arm channels held down), and every spent tube
-on this machine (`effect_tube_state`, read when a show starts). `remainingMs` is how long the arm had
+programmer is blind (every fire rehearsed, the cannons' arm channels held down), and every tube
+holding a cartridge on this machine, with when it last fired (`effect_cartridges`, read when a show
+starts; a tube not listed is empty). `remainingMs` is how long the arm had
 left **when this frame was sent** — computed at send time, as `scenery.state`'s `elapsedMs` is — and
 a client counts down from its own receive time; the frame is not re-sent per second. `effects.fired`
 announces one tube fired — or, `rehearsed`, drawn and not sent — to every window, which draws the
 burst; `effects.skipped` announces fires that did not happen (a cue's events on an unarmed desk, as
-one frame for the cue; a spent tube; an arm that dropped before an event's offset; a surface's
-press while disarmed). Both are events with nothing to replay: a window that connects after a fire
+one frame for the cue; a tube with no cartridge; an arm that dropped before an event's offset; a surface's
+press while disarmed or on an empty tube). Both are events with nothing to replay: a window that connects after a fire
 has nothing to draw.
 
 Registered in the **show band** beside scenery: the cannons are the current project's, and a project

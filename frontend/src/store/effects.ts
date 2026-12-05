@@ -6,7 +6,7 @@ import type { CueEvent, CueEventWriteItem } from '../api/cuesApi'
 /**
  * One-shot effects over REST (stage-view plan session 9, P2) — see `api/effectsApi.ts`.
  *
- * Arm, fire and reload are the **current project's** and are REST, never socket frames, so the
+ * Arm, fire and cartridges are the **current project's** and are REST, never socket frames, so the
  * socket gains no operation. Each answers the arm as `effects.armed` carries it, and the frame
  * that follows on every window is what the chip and the panels draw: a mutation's answer is only
  * there for the caller's error handling. On the desk's public listener they are refused unless an
@@ -46,11 +46,12 @@ const effectsApiSlice = restApi.injectEndpoints({
         body: rehearse ? { trigger, rehearse: true } : { trigger },
       }),
     }),
-    reloadTrigger: build.mutation<EffectsStateResponse, { projectId: number; patchId: number; trigger?: string }>({
-      query: ({ projectId, patchId, trigger }) => ({
-        url: `projects/${projectId}/patches/${patchId}/reload`,
-        method: 'POST',
-        body: trigger != null ? { trigger } : {},
+    /** One tube's cartridge on or off; with no [trigger], every tube of the cannon. */
+    setCartridge: build.mutation<EffectsStateResponse, { projectId: number; patchId: number; trigger?: string; fitted: boolean }>({
+      query: ({ projectId, patchId, trigger, fitted }) => ({
+        url: `projects/${projectId}/patches/${patchId}/cartridges`,
+        method: 'PUT',
+        body: trigger != null ? { trigger, fitted } : { fitted },
       }),
     }),
     setCueEvents: build.mutation<CueEvent[], { projectId: number; cueId: number; events: CueEventWriteItem[] }>({
@@ -79,12 +80,12 @@ const effectsApiSlice = restApi.injectEndpoints({
 export const {
   useArmEffectsMutation,
   useFireTriggerMutation,
-  useReloadTriggerMutation,
+  useSetCartridgeMutation,
   useSetCueEventsMutation,
   useEffectsArmQuery,
 } = effectsApiSlice
 
-/** The desk's arm and spent tubes, as the desk last said; disarmed before the first frame. */
+/** The desk's arm and the tubes with a cartridge, as the desk last said; disarmed before the first frame. */
 export function useEffectsArm(): EffectsArmState {
   const { data } = useEffectsArmQuery()
   return data ?? DISARMED

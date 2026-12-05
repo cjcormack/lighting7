@@ -3,31 +3,34 @@ import { Subscription } from './subscription'
 import { createWsSubscribable } from './wsSubscriptionFactory'
 
 /**
- * One-shot effects — the desk's **arm**, every **fire** and the **spent tubes** (stage-view plan
- * session 9, D15, D16; lighting7 `state/EffectsService.kt` and `plugins/EffectsSocket.kt` are the
- * wire contract).
+ * One-shot effects — the desk's **arm**, every **fire** and which tubes hold a **cartridge**
+ * (stage-view plan session 9, D15, D16; pyro plan; lighting7 `state/EffectsService.kt` and
+ * `plugins/EffectsSocket.kt` are the wire contract).
  *
  * A confetti cannon's tubes are **one-shot triggers**: they spend something physical, so they are
  * never a value — no Look, template, cue row, effect or programmer value can hold one. A tube fires
  * as an event — a cue's Events on GO, the cannon's hold-to-fire button, a MIDI `FireTrigger` — and
- * only while the desk is **armed**. Arming is desk-wide, lapses (60 s by default), and drops on a
- * stack stop or a project switch.
+ * only while the desk is **armed** and the tube holds a cartridge, which the operator switches on and
+ * a fire leaves on. Arming is desk-wide, lapses (60 s by default), and drops on a stack stop or a
+ * project switch.
  *
- * Three outbound frames and no inbound (P2): arm, fire and reload are REST (`store/effects.ts`).
+ * Three outbound frames and no inbound (P2): arm, fire and cartridges are REST (`store/effects.ts`).
  * - `effects.armed` — a `StateFlow`, so the subscription is the connect snapshot: the arm, how
  *   long it has left **when the frame was sent** (`remainingMs`, anchored here to this browser's
  *   clock, as a cue's fade is), whether the programmer is blind (every fire rehearsed), and every
- *   spent tube on this machine.
+ *   tube holding a cartridge on this machine, with when it last fired.
  * - `effects.fired` — one tube fired, or **rehearsed** (blind, or a window whose vis source is the
  *   programmer): every window draws the burst; a rehearsal sent nothing.
- * - `effects.skipped` — fires that did not happen, said so: a cue's events on an unarmed desk, a
- *   spent tube, an arm that dropped before an event's offset, a show held by its venue. Never queued.
+ * - `effects.skipped` — fires that did not happen, said so: a cue's events on an unarmed desk, an
+ *   empty tube, a tube still firing, an arm that dropped before an event's offset, a show held by its
+ *   venue. Never queued.
  */
 
-export interface SpentTube {
+/** A tube holding a cartridge, and when it last fired for real (an ISO instant), if it has. */
+export interface Cartridge {
   fixture: string
   trigger: string
-  spentAt: string
+  lastFiredAt: string | null
 }
 
 /** The desk's arm, anchored to **this** browser's clock (`performance.now()`). */
@@ -37,11 +40,14 @@ export interface EffectsArmState {
   armedUntilMs: number | null
   /** The programmer is blind: every fire is rehearsed, and the cannons' arm channels are held down. */
   rehearsal: boolean
-  spent: SpentTube[]
+  tubes: Cartridge[]
   projectId: number | null
 }
 
-export const DISARMED: EffectsArmState = { armed: false, armedUntilMs: null, rehearsal: false, spent: [], projectId: null }
+/** The longest arm the desk holds (`EffectsService.MAX_ARM`): a longer ask is clamped to it. */
+export const MAX_ARM_SECONDS = 600
+
+export const DISARMED: EffectsArmState = { armed: false, armedUntilMs: null, rehearsal: false, tubes: [], projectId: null }
 
 export interface EffectsFired {
   fixture: string
@@ -55,7 +61,7 @@ export interface EffectsFired {
 }
 
 export interface EffectsSkipped {
-  reason: 'UNARMED' | 'SPENT' | 'ARM_DROPPED' | 'UNKNOWN_TRIGGER' | 'VENUE_HOLD' | string
+  reason: 'UNARMED' | 'NO_CARTRIDGE' | 'STILL_FIRING' | 'ARM_DROPPED' | 'UNKNOWN_TRIGGER' | 'VENUE_HOLD' | string
   message: string
   tubes: { fixture: string; trigger: string }[]
   source: string
@@ -70,19 +76,19 @@ export function parseArmedFrame(raw: unknown, receivedAtMs: number): EffectsArmS
   // The desk's Json drops defaults, so a missing field is its zero.
   const armed = r.armed === true
   const remaining = typeof r.remainingMs === 'number' ? Math.max(0, r.remainingMs) : null
-  const spent: SpentTube[] = []
-  for (const item of Array.isArray(r.spent) ? r.spent : []) {
+  const tubes: Cartridge[] = []
+  for (const item of Array.isArray(r.tubes) ? r.tubes : []) {
     if (item == null || typeof item !== 'object') continue
     const t = item as Record<string, unknown>
     if (typeof t.fixture === 'string' && typeof t.trigger === 'string') {
-      spent.push({ fixture: t.fixture, trigger: t.trigger, spentAt: typeof t.spentAt === 'string' ? t.spentAt : '' })
+      tubes.push({ fixture: t.fixture, trigger: t.trigger, lastFiredAt: typeof t.lastFiredAt === 'string' ? t.lastFiredAt : null })
     }
   }
   return {
     armed,
     armedUntilMs: armed && remaining != null ? receivedAtMs + remaining : null,
     rehearsal: r.rehearsal === true,
-    spent,
+    tubes,
     projectId: typeof r.projectId === 'number' ? r.projectId : null,
   }
 }
@@ -122,9 +128,9 @@ export function parseSkippedFrame(raw: unknown): EffectsSkipped | null {
   }
 }
 
-/** Whether [fixture]'s [trigger] is spent, per the last `effects.armed` frame. */
-export function spentAt(state: EffectsArmState, fixture: string, trigger: string): string | null {
-  return state.spent.find((t) => t.fixture === fixture && t.trigger === trigger)?.spentAt ?? null
+/** [fixture]'s [trigger] cartridge, per the last `effects.armed` frame; null when the tube is empty. */
+export function cartridgeOf(state: EffectsArmState, fixture: string, trigger: string): Cartridge | null {
+  return state.tubes.find((t) => t.fixture === fixture && t.trigger === trigger) ?? null
 }
 
 export interface EffectsWsApi {
