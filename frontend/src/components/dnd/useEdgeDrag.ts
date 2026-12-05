@@ -32,7 +32,7 @@ import {
  *
  * Same origin **and** same browser instance and profile. That is the two desk screens, and it is
  * deliberately never the iPad. It is also **not** a Chrome window beside a Safari window, nor two
- * different profiles, nor one window at `localhost` and one at the LAN name: each of those gets a
+ * different profiles, nor one window at `localhost` and one at a LAN address: each of those gets a
  * channel object of its own that no message ever crosses between. The presence handshake below is
  * what keeps that from being a trap — with no peer listening the gesture never arms at all, so a
  * mismatched pair behaves exactly like today rather than like a drag that silently vanishes.

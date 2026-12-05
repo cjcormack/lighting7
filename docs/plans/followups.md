@@ -1890,7 +1890,7 @@ would move together:
   `plugins/ErrorHandling.kt` maps `CannotTransformContentToTypeException` to 400 so refusing a
   form post reads as a refusal. `DeviceLoginRoutesTest` pins it.
 - **The QR URL scheme** (`auth/ResetUrls.kt`), which hardcodes the request's own scheme and falls
-  back to `http://` for the mDNS/site-local alternates. A phone hitting a self-signed cert gets a
+  back to `http://` for the site-local alternates. A phone hitting a self-signed cert gets a
   warning interstitial — on flows whose whole point is getting someone onto the desk who can't
   currently get on it. **Two** flows share `buildLanUrls` now (`/reset/` and `/device/`).
 - **The device-login LAN check** (`requireLanPeer` in `routes/auth.kt`), which trusts the socket
@@ -1898,7 +1898,7 @@ would move together:
   installing `ForwardedHeaders`, which silently turns both this check and the IP throttle beside
   it into client-supplied values.
 - **Certificate provisioning** for a name a phone will accept — the actual hard part on a machine
-  with an mDNS name and a rotating DHCP address.
+  with no stable name and a rotating DHCP address.
 
 **Trigger**: the desk is reachable from outside a trusted LAN (a venue network with guests counts),
 or a browser starts refusing cookies on plain HTTP for this kind of origin. Not before — a
@@ -2184,14 +2184,14 @@ Multi-screen S2 (lighting-react half), 2026-09-16
 
 The Screens sheet's *Copy link for another device* mints `<origin>/?window=<name>` from the tab's
 own `window.location.origin`. The desk's LAN-reachable addresses are computed server-side per call
-(`auth/ResetUrls.kt`'s `buildLanUrls` — the request's `Host`, else the mDNS name, else a site-local
+(`auth/ResetUrls.kt`'s `buildLanUrls` — the request's `Host`, else a site-local
 IPv4) and exposed only inside the device-login and password-reset responses, both of which mint a
 token as a side effect, so the sheet cannot ask for the address alone. A desk screen opened at
 `http://localhost:8413/` — which `docs/desk-screens.md` says it must be — therefore copies a link
 that names the desk to itself; the sheet says so under the button rather than guessing.
 
 Fix: a small authenticated `GET /auth/lan-urls` (or a field on `auth/status`) answering
-`buildLanUrls("/")`'s primary and alternates with no token; the sheet then mints the mDNS link and
+`buildLanUrls("/")`'s primary and alternates with no token; the sheet then mints the LAN link and
 lists the alternates under it, as `DeviceLoginSection` does. Needs a desk restart, which is why it
 was not folded into the client session.
 

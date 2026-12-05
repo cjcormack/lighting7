@@ -5,7 +5,6 @@ import uk.me.cormack.lighting7.models.DaoCue
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import io.ktor.server.config.*
-import java.io.Closeable
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.util.concurrent.atomic.AtomicBoolean
@@ -586,14 +585,6 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
      */
     val autoSyncScheduler: AutoSyncScheduler by lazy {
         AutoSyncScheduler(this, remoteSyncEngine, syncNudges, cloudConfig.baseUrl)
-    }
-
-    // Stored here so [shutdown] can close JmDNS as part of the same teardown sequence
-    // that drains the rest of the show; ownership lives with Application bootstrap.
-    private var mdnsRegistration: Closeable? = null
-
-    fun attachMdns(closeable: Closeable) {
-        mdnsRegistration = closeable
     }
 
     /**
@@ -1354,9 +1345,6 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
         surfaceJobLiveJob?.cancel()
         runCatching { deviceMatcher.stop() }
         runCatching { midiRegistry.close() }
-
-        runCatching { mdnsRegistration?.close() }
-        mdnsRegistration = null
 
         // Via the delegate, not the property: reading `updateService` here would construct the
         // service purely to close it, on every test that builds a State and shuts it down.

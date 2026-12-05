@@ -4,15 +4,13 @@ import java.awt.Desktop
 import java.awt.MenuItem
 import java.awt.PopupMenu
 import java.awt.SystemTray
-import java.awt.Toolkit
 import java.awt.TrayIcon
-import java.awt.datatransfer.StringSelection
 import java.net.URI
 import javax.imageio.ImageIO
 
 /**
  * Installs a system-tray icon (menu-bar on macOS, notification area on Windows) with
- * Open / Copy LAN URL / View Logs / Quit. No-op on platforms that don't support tray —
+ * Open / View Logs / Quit. No-op on platforms that don't support tray —
  * the launcher continues running headlessly so the user can kill the JVM externally.
  *
  * On Windows, and only where a Chromium browser is actually installed, it also carries
@@ -20,7 +18,7 @@ import javax.imageio.ImageIO
  * `docs/desk-screens.md`). Absent rather than disabled where the flag does not exist — the
  * macOS route to a desk screen is Safari's *Add to Dock*, which no tray item can drive.
  */
-fun installTray(localUrl: String, lanUrl: String, logsDir: java.nio.file.Path, onQuit: () -> Unit) {
+fun installTray(localUrl: String, logsDir: java.nio.file.Path, onQuit: () -> Unit) {
     if (!SystemTray.isSupported()) {
         println("System tray not supported — running headless. Kill the JVM to quit.")
         return
@@ -52,16 +50,6 @@ fun installTray(localUrl: String, lanUrl: String, logsDir: java.nio.file.Path, o
         }
     }
 
-    popup.add(MenuItem("Copy LAN URL").apply {
-        addActionListener {
-            // Not defensive: a headless or locked session, or a desk with no reachable window
-            // server, really does make `systemClipboard` throw.
-            guarded("Copy LAN URL") {
-                Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(lanUrl), null)
-            }
-        }
-    })
-
     popup.add(MenuItem("View Logs").apply {
         addActionListener { guarded("Open logs") { Desktop.getDesktop().open(logsDir.toFile()) } }
     })
@@ -74,7 +62,7 @@ fun installTray(localUrl: String, lanUrl: String, logsDir: java.nio.file.Path, o
 
     val trayIcon = TrayIcon(image, "lighting7", popup).apply {
         isImageAutoSize = true
-        toolTip = "lighting7 — $lanUrl"
+        toolTip = "lighting7"
     }
 
     SystemTray.getSystemTray().add(trayIcon)

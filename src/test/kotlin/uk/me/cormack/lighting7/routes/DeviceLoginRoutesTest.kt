@@ -22,10 +22,10 @@ import uk.me.cormack.lighting7.auth.DeviceLoginLookup
 import uk.me.cormack.lighting7.auth.DeviceLoginStatus
 import uk.me.cormack.lighting7.auth.DeviceLoginStatusDto
 import uk.me.cormack.lighting7.auth.SESSION_COOKIE
+import uk.me.cormack.lighting7.auth.lanAddresses
 import uk.me.cormack.lighting7.models.DaoUser
 import uk.me.cormack.lighting7.models.SessionOrigin
 import uk.me.cormack.lighting7.models.UserRole
-import uk.me.cormack.lighting7.state.MdnsService
 import uk.me.cormack.lighting7.testsupport.RouteIntegrationTest
 import uk.me.cormack.lighting7.testsupport.TEST_PASSWORD
 import uk.me.cormack.lighting7.testsupport.jsonClient
@@ -412,13 +412,16 @@ class DeviceLoginRoutesTest : RouteIntegrationTest() {
         val client = jsonClient()
         val desk = client.loginCookieHeader("boss")
 
-        val code = client.post("/api/rest/auth/device-logins") { header(HttpHeaders.Cookie, desk) }
-            .body<DeviceLoginResponse>()
+        val code = client.post("/api/rest/auth/device-logins") {
+            header(HttpHeaders.Cookie, desk)
+            header(HttpHeaders.Host, "localhost:8413")
+        }.body<DeviceLoginResponse>()
         val everyUrl = listOf(code.url) + code.alternateUrls
         assertTrue(everyUrl.all { it.contains("/device/") }, "every URL must be a sign-in link")
-        assertTrue(everyUrl.any { it.contains(".local:") }, "the mDNS name is always offered: $everyUrl")
-        if (MdnsService.pickLanAddresses().isNotEmpty()) {
-            assertTrue(code.url.contains(".local:"), "expected the mDNS fallback, got ${code.url}")
+        val lan = lanAddresses().map { it.hostAddress }
+        assertTrue(lan.all { ip -> everyUrl.any { it.contains("://$ip:") } }, "every LAN address is offered: $everyUrl")
+        if (lan.isNotEmpty()) {
+            assertTrue(lan.any { code.url.contains("://$it:") }, "expected a LAN fallback, got ${code.url}")
             assertFalse(
                 everyUrl.any { it.contains("localhost") || it.contains("127.") },
                 "no offered URL may be loopback: $everyUrl",

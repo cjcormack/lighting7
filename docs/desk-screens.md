@@ -42,19 +42,19 @@ potentially-trustworthy:
 | Window Management (`getScreenDetails`) | *Open on Display 2* | yes |
 | Fullscreen API (`requestFullscreen`) | the in-app *Full screen* item | **no** |
 
-`http://localhost` **is** potentially-trustworthy; `http://lighting7-<host>.local:8413/` is not. So:
+`http://localhost` **is** potentially-trustworthy; a LAN address such as `http://192.168.1.20:8413/` is not. So:
 
 - **The two desk screens must be opened at `http://localhost:8413/`.** This is why the launcher's
-  tray items hard-code that URL, and why *Copy link for another device* — which mints the LAN
-  name — is a separate item.
+  tray items hard-code that URL, and why *Copy link for another device* — which mints a LAN
+  address — is a separate item.
 - **The iPad gets none of the three.** It reaches the desk over the LAN, so it has the Fullscreen
   API and nothing else. That is the whole of the iPad story: *Add to Home Screen* on the copied
   link, which gives `standalone` from the manifest, plus the in-app *Full screen* item with
   Safari's own overlay button and swipe-down exit.
 
 Nothing in the UI announces this. A desk screen that will not install, whose Esc keeps leaving
-full screen, and whose *Open on Display 2* row is missing, has almost certainly been opened at the
-`.local` URL. `FU-DESK-TLS` is the item for making the LAN origin trustworthy; until then, the rule
+full screen, and whose *Open on Display 2* row is missing, has almost certainly been opened at a
+LAN address. `FU-DESK-TLS` is the item for making the LAN origin trustworthy; until then, the rule
 above is the whole mitigation.
 
 ## Opening a desk screen
@@ -95,6 +95,9 @@ documented and is desk check S2.7; `FU-LAUNCHER-SCREEN-POSITION` covers whatever
 *Copy link for another device* in the Screens sheet mints `http://<lanUrl>/?window=<name>`. That is
 how the iPad and any ad-hoc laptop arrive. They are ordinary windows in the registry and can be
 moved from any other screen.
+
+The desk no longer advertises a `lighting7-<host>.local` name, so a bookmark or home-screen icon
+saved at that name no longer resolves: re-add it from a freshly copied link.
 
 ## What names a window
 

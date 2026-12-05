@@ -60,9 +60,8 @@ Starts the backend on:
 - REST API: <http://localhost:8413/api/rest>
 - WebSocket: <ws://localhost:8413/api>
 - Swagger UI: <http://localhost:8413/openapi>
-- mDNS: `lighting7-<hostname>.local:8413` (so iPad / LAN clients can reach the host without typing an IP)
 
-To override defaults (database path, mDNS name, frontend static path), drop a `local.conf` next to the working directory or in the app data dir. See [`example.local.conf`](example.local.conf) for the schema.
+To override defaults (database path, frontend static path), drop a `local.conf` next to the working directory or in the app data dir. See [`example.local.conf`](example.local.conf) for the schema.
 
 `./gradlew run` does **not** start the compiler server, so the in-app script editor has no
 completion or highlighting backend. For that, either run the whole stack through the launcher:
@@ -135,7 +134,7 @@ On first launch the bundled launcher:
 1. Writes a default `local.conf` to the app data dir if none exists.
 2. Spawns `lighting7.jar` listening on `:8413`, working directory set to the app data dir so logs and the SQLite DB land there.
 3. Polls until the backend is ready, then opens the browser to <http://localhost:8413/>.
-4. Parks a system-tray icon with **Open** / **Copy LAN URL** / **View Logs** / **Quit**.
+4. Parks a system-tray icon with **Open** / **View Logs** / **Quit**.
 
 ## Architecture
 
@@ -251,7 +250,6 @@ See the Swagger UI at `/openapi` for full API documentation.
 - **Exposed** - Database ORM
 - **SQLite** - Persistence (single-file, auto-created in app data dir)
 - **Art-Net** - ArtDMX output, sent by the desk's own transport (`dmx/ArtNetTransport.kt`)
-- **JmDNS** - Bonjour / DNS-SD advertisement
 - **Kotlin Scripting** - Embedded DSL
 
 ## License

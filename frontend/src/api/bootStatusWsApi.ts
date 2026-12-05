@@ -4,7 +4,7 @@ import { createChangeSignalApi } from './wsSubscriptionFactory'
 
 // Backend "server-first" boot contract. The web server comes up immediately and
 // serves this frontend, then initialises the show (FX compile, fixtures, cue
-// pre-warm, mDNS) in the background. Until `ready` is true the rig isn't live and
+// pre-warm) in the background. Until `ready` is true the rig isn't live and
 // show-dependent REST routes return HTTP 503.
 export type BootPhase =
   | 'STARTING'

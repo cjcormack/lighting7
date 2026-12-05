@@ -20,7 +20,7 @@
 #      token as a bearer) before anything starts: a cloud the session cannot reach fails here,
 #      naming its host, and each name is resolved to its repo's URL and kind.
 #   3. Writes `local.conf` into the data dir: pull-only sync (`sync.push = false`), the file
-#      credential store (no keychain here), no mDNS, and `cloud.baseUrl` the cloud's when a repo
+#      credential store (no keychain here), and `cloud.baseUrl` the cloud's when a repo
 #      is named; with none named it keeps the data dir's earlier one (else no cloud).
 #   4. Starts `./gradlew run` in the background if nothing answers on :8413, with the developer
 #      token as LIGHTING7_CLOUD_TOKEN, and waits for the show to be ready. That builds frontend/
@@ -144,7 +144,6 @@ write_conf() {
     cat <<'EOF'
 # Written by scripts/cloud-session.sh — a throwaway cloud-session install.
 database { path = "" }
-mdns { enabled = false }
 sentry { environment = "cloud" }
 EOF
     printf 'cloud { baseUrl = "%s" }\n' "$base"
