@@ -199,7 +199,7 @@ class LocalFxBandTest {
     fun `only a Local FX moves, and only below a Local FX`() {
         val rig = newRig()
         val layer = layerFx(Level(40u), index = 2).also { rig.engine.addFx(it) }
-        val manual = FxInstance(Level(10u), SliderTarget("hex-a", "dimmer"), FxTiming(), BlendMode.OVERRIDE)
+        val manual = FxInstance(Level(10u), SliderTarget("hex-a", "dimmer"), FxTiming(CycleLength.ONE_BEAT), BlendMode.OVERRIDE)
             .also { rig.engine.addFx(it) }
         val mine = local(Level(200u)).also { rig.engine.addFx(it) }
         val before = listOf(layer, manual, mine).map { it.priority }

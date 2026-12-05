@@ -78,7 +78,7 @@ class FxSamplerParityTest {
     private fun fx(
         id: String,
         target: FxTarget,
-        division: Double = CycleLength.ONE_BAR,
+        division: Double = CycleLength.FOUR_BEATS,
         blend: BlendMode = BlendMode.OVERRIDE,
         params: Map<String, String> = emptyMap(),
         configure: FxInstance.() -> Unit = {},
@@ -92,7 +92,7 @@ class FxSamplerParityTest {
 
     private fun pulse(
         target: FxTarget,
-        division: Double = CycleLength.ONE_BAR,
+        division: Double = CycleLength.FOUR_BEATS,
         blend: BlendMode = BlendMode.OVERRIDE,
         configure: FxInstance.() -> Unit = {},
     ): FxInstance = fx("Wave", target, division, blend, mapOf("shape" to "PULSE", "curve" to "QUAD_OUT"), configure)
@@ -210,7 +210,7 @@ class FxSamplerParityTest {
 
     @Test
     fun `Runs 2 with Direction Bounce holds underneath before and after each head's runs`() {
-        val pulse = fx("Wave", SliderTarget.forGroup("hexes", "dimmer"), division = CycleLength.ONE_BAR)
+        val pulse = fx("Wave", SliderTarget.forGroup("hexes", "dimmer"), division = CycleLength.FOUR_BEATS)
             .dynamics { it.copy(runs = 2, direction = FxDirection.BOUNCE) }
         val samples = assertParity(rig(), listOf(pulse), passes = 24 * 4 * 4)
         val last = samples.attribute("dimmer")!!.row("hex-7")!!.fx.single()
@@ -297,7 +297,7 @@ class FxSamplerParityTest {
     fun `a multi-element fixture under each element mode and filter`() {
         for (mode in ElementMode.entries) {
             for (filter in ElementFilter.entries) {
-                val wave = fx("ColourWave", ColourTarget.forGroup("bars"), division = CycleLength.ONE_BAR) {
+                val wave = fx("ColourWave", ColourTarget.forGroup("bars"), division = CycleLength.FOUR_BEATS) {
                     elementMode = mode
                     elementFilter = filter
                 }
@@ -328,7 +328,7 @@ class FxSamplerParityTest {
             programmerLayerFxKey = ProgrammerLayerFxKey(
                 1,
                 StoredFx(
-                    fxType = "Wave", family = "intensity", attribute = "dimmer", cycle = CycleLength.ONE_BAR,
+                    fxType = "Wave", family = "intensity", attribute = "dimmer", cycle = CycleLength.FOUR_BEATS,
                     blendMode = "OVERRIDE", order = "NORMAL", phaseOffset = 0.0, elementMode = null,
                     elementFilter = null, timing = null, parameters = emptyMap(), speedMasterUuid = null,
                     rateSpeedMasterUuid = null,
@@ -457,7 +457,7 @@ class FxSamplerParityTest {
         val draft = fx("Wave", SliderTarget("hex-0", "dimmer")) { speedMasterUuid = master2 }
         val slowClock = FxSampleClock(ticks = { START }, msPerTicks = { if (it == 1) 2 * MS_PER_TICK else MS_PER_TICK }, rateScales = { 1.0 })
         val samples = rig.engine.sampler(::fresh).sample(FxSampleRequest(listOf(draft), window = FxSampleWindow.Cycles(1.0)), slowClock)
-        assertEquals(2 * CycleLength.ONE_BAR * MasterClock.TICKS_PER_BEAT * MS_PER_TICK / 48, samples.sampleMs)
+        assertEquals(2 * CycleLength.FOUR_BEATS * MasterClock.TICKS_PER_BEAT * MS_PER_TICK / 48, samples.sampleMs)
     }
 
     @Test
@@ -503,7 +503,7 @@ class FxSamplerParityTest {
 
         val two = sampler.sample(FxSampleRequest(listOf(sine), window = FxSampleWindow.Cycles(2.0)), clock)
         assertEquals(96, two.offsetsMs.size)
-        assertEquals(CycleLength.ONE_BAR * MasterClock.TICKS_PER_BEAT * MS_PER_TICK / 48, two.sampleMs)
+        assertEquals(CycleLength.FOUR_BEATS * MasterClock.TICKS_PER_BEAT * MS_PER_TICK / 48, two.sampleMs)
         assertTrue(two.truncated.isEmpty())
 
         val long = sampler.sample(FxSampleRequest(listOf(sine), window = FxSampleWindow.Cycles(100.0)), clock)

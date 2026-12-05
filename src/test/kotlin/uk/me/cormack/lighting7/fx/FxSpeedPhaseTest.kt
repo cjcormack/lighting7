@@ -52,6 +52,15 @@ class FxSpeedPhaseTest {
     private data class PerStepCase(val perStep: Double, val steps: Int, val wallClock: Boolean, val cycle: Double, val ticks: Long? = null)
 
     @Serializable
+    private data class FaderCycleCase(val value: Int, val count: SpeedCount, val wallClock: Boolean, val cycle: Double)
+
+    @Serializable
+    private data class CountPositionCase(val cycle: Double, val count: SpeedCount, val wallClock: Boolean, val ring: Int, val fader: Int)
+
+    @Serializable
+    private data class CountDetentCase(val cycle: Double, val count: SpeedCount, val wallClock: Boolean, val quarters: Int, val to: Double)
+
+    @Serializable
     private data class Vector(
         val snaps: List<Snap>,
         val glides: List<GlideCase>,
@@ -61,6 +70,9 @@ class FxSpeedPhaseTest {
         val faders: List<FaderCase>,
         val positions: List<PositionCase>,
         val perSteps: List<PerStepCase>,
+        val faderCycles: List<FaderCycleCase>,
+        val countPositions: List<CountPositionCase>,
+        val countDetents: List<CountDetentCase>,
     )
 
     private val vector: Vector = lenient.decodeFromString(
@@ -123,6 +135,38 @@ class FxSpeedPhaseTest {
             assertEquals(case.ring, FxSpeed.ringPosition(case.speed), "ring at ×${case.speed}")
             assertEquals(case.fader, FxSpeed.faderPosition(case.speed), "fader at ×${case.speed}")
         }
+    }
+
+    @Test
+    fun `the surface works in each FX's own count as the shared vector says`() {
+        assertTrue(vector.faderCycles.isNotEmpty() && vector.countPositions.isNotEmpty() && vector.countDetents.isNotEmpty())
+        for (case in vector.faderCycles) {
+            val cycle = FxSpeed.faderCycle(case.value, case.wallClock, case.count)
+            assertTrue(abs(cycle - case.cycle) < 1e-12, "fader at ${case.value} on ${case.count}: $cycle, not ${case.cycle}")
+        }
+        for (case in vector.countPositions) {
+            val speed = FxSpeed.runningSpeed(case.cycle, case.wallClock, case.count)
+            assertEquals(case.ring, FxSpeed.ringPosition(speed), "ring at ${case.cycle} on ${case.count}")
+            assertEquals(case.fader, FxSpeed.faderPosition(speed), "fader at ${case.cycle} on ${case.count}")
+        }
+        for (case in vector.countDetents) {
+            val to = FxSpeed.stepCycle(case.cycle, case.quarters, case.wallClock, case.count)
+            assertTrue(abs(to - case.to) < 1e-12, "${case.cycle} on ${case.count}, ${case.quarters} detents: $to, not ${case.to}")
+        }
+    }
+
+    @Test
+    fun `a fader's middle is a beat a step and four beats a cycle, its ends at the chips`() {
+        assertEquals(1.0, FxSpeed.faderCycle(64, wallClock = false, SpeedCount.STEP))
+        assertEquals(1.0, FxSpeed.faderCycle(64, wallClock = false, SpeedCount.HEAD))
+        assertEquals(4.0, FxSpeed.faderCycle(64, wallClock = false, SpeedCount.CYCLE))
+        assertEquals(listOf(4.0, 0.25), listOf(0, 127).map { FxSpeed.faderCycle(it, false, SpeedCount.STEP) })
+        assertEquals(listOf(16.0, 1.0), listOf(0, 127).map { FxSpeed.faderCycle(it, false, SpeedCount.CYCLE) })
+        assertEquals(listOf(4.0, 0.25), listOf(0, 127).map { FxSpeed.faderCycle(it, true, SpeedCount.STEP) }, "seconds a step")
+        assertEquals(listOf(8.0, 0.5), listOf(0, 127).map { FxSpeed.faderCycle(it, true, SpeedCount.CYCLE) }, "seconds a cycle")
+        val chips = setOf(0.25, 0.5, 1.0, 2.0, 4.0)
+        val stuck = (0..127).map { FxSpeed.faderCycle(it, false, SpeedCount.STEP) }.filter { it in chips }.toSet()
+        assertEquals(chips, stuck, "the travel sticks at every step chip")
     }
 
     @Test

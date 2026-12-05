@@ -208,6 +208,7 @@ class FxFileLoader(
                     registrationId = p.metadata.id,
                     defaultDirection = p.metadata.defaultDirection,
                     stepsFrom = p.metadata.stepsFrom,
+                    defaultCycle = p.metadata.defaultCycle,
                 )
 
                 val timingSource = try {
@@ -333,7 +334,7 @@ class FxFileLoader(
             var fxMode = "STANDARD"
             var defaultTiming = Timing.CYCLE
             var defaultDirection = FxDirection.FORWARD
-            var defaultCycle = CycleLength.ONE_BAR
+            var defaultCycle = CycleLength.FOUR_BEATS
             var timingSource = "BEAT"
             var compatibleAttributes = listOf<String>()
             var aliases: List<String>? = null
@@ -666,7 +667,7 @@ data class FxFileMetadata(
     val defaultTiming: Timing = Timing.CYCLE,
     val defaultDirection: FxDirection = FxDirection.FORWARD,
     /** A new instance's cycle, in beats (four beats unless the frontmatter says otherwise). */
-    val defaultCycle: Double = CycleLength.ONE_BAR,
+    val defaultCycle: Double = CycleLength.FOUR_BEATS,
     val timingSource: String = "BEAT",
     val compatibleAttributes: List<String> = emptyList(),
     val aliases: List<String>? = null,

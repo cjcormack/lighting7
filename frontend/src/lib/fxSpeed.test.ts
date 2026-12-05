@@ -10,6 +10,7 @@ import {
   cycleSeconds,
   cycleSecondsWords,
   cycleTicks,
+  faderCycle,
   faderSpeed,
   fxSpeedLabel,
   isPowerOfTwo,
@@ -25,9 +26,9 @@ import {
   speedAtPosition,
   speedAtSurfacePosition,
   speedCountOf,
-  speedLabel,
   speedOf,
   speedReadout,
+  stepCycle,
   stepCycleOf,
   stepSpeed,
   stepWord,
@@ -38,6 +39,7 @@ import {
   trackPosition,
   wholeCycleOf,
 } from './fxSpeed'
+import type { SpeedCount } from './fxSpeed'
 import { createTapCounter } from './tapTempo'
 
 /**
@@ -82,15 +84,38 @@ describe('the shared vector', () => {
     // A ring reads back to the quarter octave it shows; a fader to within half a step.
     expect(speedAtSurfacePosition(68, true)).toBe(2)
     expect(speedAtSurfacePosition(84, true)).toBe(32)
+    expect(speedAtSurfacePosition(84, true, 'STEP')).toBe(8)
     expect(speedAtSurfacePosition(64, false)).toBeCloseTo(1, 1)
   })
 
-  it('says what a control shows of the lead, never more exactly than it can', () => {
-    expect(surfaceSpeedWords(68, true)).toBe('×2')
-    expect(surfaceSpeedWords(65, true)).toBe('about ×1.19')
-    expect(surfaceSpeedWords(127, false)).toBe('×4 or faster')
-    expect(surfaceSpeedWords(0, false)).toBe('×¼ or slower')
-    expect(surfaceSpeedWords(66, false)).toBe('about ×1.06')
+  it("works a surface in each FX's own count as the desk does", () => {
+    for (const { value, count, wallClock, cycle } of vector.faderCycles) {
+      expect(faderCycle(value, wallClock, count as SpeedCount), `fader at ${value} on ${count}`).toBeCloseTo(cycle, 12)
+    }
+    for (const { cycle, count, wallClock, ring, fader } of vector.countPositions) {
+      const speed = runningSpeed(cycle, wallClock, count as SpeedCount)
+      expect(surfacePosition(speed, true), `ring at ${cycle} on ${count}`).toBe(ring)
+      expect(surfacePosition(speed, false), `fader at ${cycle} on ${count}`).toBe(fader)
+    }
+    for (const { cycle, count, wallClock, quarters, to } of vector.countDetents) {
+      const unit = count as SpeedCount
+      expect(stepCycle(cycle, quarters, wallClock, unit), `${cycle} on ${count}, ${quarters} detents`).toBeCloseTo(to, 12)
+    }
+  })
+
+  it('says what a control shows of the lead in beats, never more exactly than it can', () => {
+    expect(surfaceSpeedWords(64, false, false)).toBe('4 beats')
+    expect(surfaceSpeedWords(64, false, false, 'STEP')).toBe('1 beat a step')
+    expect(surfaceSpeedWords(96, false, false, 'HEAD')).toBe('½ beat a head')
+    expect(surfaceSpeedWords(68, true, false)).toBe('2 beats')
+    expect(surfaceSpeedWords(65, true, false)).toBe('about 3.4 beats')
+    expect(surfaceSpeedWords(66, false, false)).toBe('4 beats')
+    expect(surfaceSpeedWords(80, false, false)).toBe('about 2.8 beats')
+    expect(surfaceSpeedWords(127, false, false)).toBe('1 beat or faster')
+    expect(surfaceSpeedWords(0, false, false)).toBe('16 beats or slower')
+    expect(surfaceSpeedWords(127, false, false, 'STEP')).toBe('¼ beat a step or faster')
+    expect(surfaceSpeedWords(0, false, true)).toBe('8 s or slower')
+    expect(surfaceSpeedWords(64, false, true, 'STEP')).toBe('1 s a step')
   })
 
   it('counts taps as the desk does', () => {
@@ -257,10 +282,6 @@ describe('the whole cycle in beats (beats-everywhere plan D1, D2)', () => {
 })
 
 describe('the words', () => {
-  it('says the surface’s Speed as ×, with the fractions an operator types', () => {
-    expect([1, 2, 0.5, 0.25, 0.125, 1 / 16, 2 / 3, 1.5].map(speedLabel)).toEqual(['×1', '×2', '×½', '×¼', '×⅛', '×1/16', '×⅔', '×1.5'])
-  })
-
   it('writes a length’s number as the chips and the typed value do', () => {
     expect([0.25, 0.5, 1, 2, 16, 1 / 16, 2 / 3, 4 / 3, 0.8].map(lengthNumber)).toEqual(['¼', '½', '1', '2', '16', '1/16', '⅔', '1.33', '0.8'])
     expect([0.063, 0.0006, 0.8].map(lengthNumber)).toEqual(['0.063', '0.001', '0.8'])

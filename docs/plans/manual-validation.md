@@ -16,6 +16,7 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 | Item | What it proves | Origin |
 |---|---|---|
 | [`FU-MANUAL-PHONE-HOME`](#fu-manual-phone-home) | the Home Screen icon on an iPhone lands on Phone home, nothing sits under the notch or the home bar, and the screen is still awake after ten minutes, over the hall's http and from a remote session | [Phone views](phone-views-plan.md) S1, 2026-12-05 |
+| [`FU-MANUAL-FX-SPEED-OWN-COUNT`](#fu-manual-fx-speed-own-count) | an *FX speed* fader over a three-colour chase and a Wave picks up with no jump and at mid-travel runs a beat a colour and four beats a cycle; an encoder steps the chase onto ½ and 2 beats a colour | [Beats everywhere](beats-everywhere-plan.md) S3, 2026-12-05 |
 | [`FU-MANUAL-RESYNC`](#fu-manual-resync) | Resync on the downbeat puts a four-beat chase's first colour on beat 1, on SM1 and on a ½ follower, and with *Tempo only* a tap changes the rate while the chase keeps its place | [Beat timing](completed/beat-timing-plan.md) S3, 2026-12-04 |
 | [`FU-MANUAL-TAP-BEAT`](#fu-manual-tap-beat) | tapping SM1 along to a track puts a two-colour Cut chase's changes on the taps from the first, and a single tap with the tempo already right moves the beat onto it | [Beat timing](completed/beat-timing-plan.md) S2, 2026-12-04 |
 | [`FU-MANUAL-ACT-BREAK`](#fu-manual-act-break) | on the rig, the GO from Act 1's last cue into Act 2 leaves the house lights still, and a channel the two acts set differently crossfades over Act 2 Q1's fade | [Show run fixes](completed/show-run-fixes-plan.md) S2, 2026-12-03 |
@@ -221,6 +222,30 @@ Record what held in the plan's session 1 *As run*. If the video held over http, 
 it (`keepAwakeLine` in `hooks/useKeepAwake.ts`); if it did not, add that to `FU-AUTH-TLS-COOKIES`.
 
 30 minutes.
+
+---
+
+## `FU-MANUAL-FX-SPEED-OWN-COUNT`
+
+**What it proves**: a surface's *FX speed* works in each FX's own count (beats-everywhere D8): beats a
+step on a chase, beats a cycle on a wave, sticking at the chips.
+
+**Why it is here**: `SelectionFxSpeedTest` writes 7-bit values straight into `SelectionFxSpeed`; this is
+a motor fader's pickup and an encoder's detents on real hardware, judged against the beat lamps.
+
+**Test**, on the X-Touch Compact with a fader and an encoder bound to *FX speed* on the selection: a new
+three-colour Colour Cycle, Cut, on one hex and a Wave on a dimmer, both Local, both selected, a track
+playing with SM1 tapped in:
+
+1. The fader picks up at the chase's position (it leads, first in rig order): mid-travel, a beat a
+   step. Move it through mid-travel: the chase changes colour on every beat lamp and the Wave runs
+   four beats a cycle. The live FX editor reads *Each colour: 1 beat* and *One cycle: 4 beats*.
+2. Push it up to the top: the chase ¼ beat a colour, the Wave a beat a cycle. Pull it to the bottom:
+   4 beats a colour, 16 a cycle. The motor holds still where it was let go.
+3. Turn the encoder four detents right from a beat a step: the chase lands on ½ beat a colour and
+   the editor's ½ chip lights; four left from there land back on 1, four more on 2.
+
+10 minutes.
 
 ---
 

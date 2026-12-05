@@ -143,8 +143,8 @@ class FxInstanceTest {
         val staticFx = WindowedSlider(value = 200u)
         val sineFx = SineSlider()
 
-        val staticInstance = FxInstance(effect = staticFx, target = stubTarget, timing = FxTiming())
-        val sineInstance = FxInstance(effect = sineFx, target = stubTarget, timing = FxTiming())
+        val staticInstance = FxInstance(effect = staticFx, target = stubTarget, timing = FxTiming(CycleLength.ONE_BEAT))
+        val sineInstance = FxInstance(effect = sineFx, target = stubTarget, timing = FxTiming(CycleLength.ONE_BEAT))
 
         assertEquals(Timing.HEAD, staticInstance.dynamics.timing)
         assertEquals(Timing.CYCLE, sineInstance.dynamics.timing)

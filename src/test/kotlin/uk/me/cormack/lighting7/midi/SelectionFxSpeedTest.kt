@@ -12,12 +12,12 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.Test
 import uk.me.cormack.lighting7.fx.CycleUnit
 import uk.me.cormack.lighting7.fx.FxInstance
-import uk.me.cormack.lighting7.fx.FxPhase
 import uk.me.cormack.lighting7.fx.FxSpeed
 import uk.me.cormack.lighting7.fx.MasterClock
 import uk.me.cormack.lighting7.models.CueTargetDto
 import uk.me.cormack.lighting7.models.DaoFixturePatch
 import uk.me.cormack.lighting7.models.DaoFixturePatches
+import uk.me.cormack.lighting7.models.Timing
 import uk.me.cormack.lighting7.routes.BuskRigRequest
 import uk.me.cormack.lighting7.routes.BuskRigRowInput
 import uk.me.cormack.lighting7.routes.BuskRigTileInput
@@ -37,9 +37,10 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * The surface's FX speed (fx-speed plan D13): every Local FX painting a selected head, each whole —
- * an encoder a quarter of an octave a detent from where its ring shows the lead FX, a fader setting
- * every one from ×¼ to ×4.
+ * The surface's FX speed (fx-speed plan D13): every Local FX painting a selected head, each whole and
+ * each in its own count (beats-everywhere plan D8) — an encoder a quarter of an octave a detent from
+ * where its ring shows the lead FX, a fader setting 16 to 1 beats a cycle, or 4 to ¼ beats a step or a
+ * head.
  */
 class SelectionFxSpeedTest : RouteIntegrationTest() {
 
@@ -150,36 +151,102 @@ class SelectionFxSpeedTest : RouteIntegrationTest() {
         assertEquals(48, ticksOf(a))
         assertEquals(48, ticksOf(b))
         speed.turn(0u, encoder = false)
-        assertEquals(384, ticksOf(a), "×¼ is four bars")
+        assertEquals(384, ticksOf(a), "the slow end is 16 beats a cycle")
         assertEquals(384, ticksOf(b))
     }
 
-    @Test
-    fun `a fader sets the whole cycle, so a chase counting by step moves with a Wave across the full range`() = testApplication {
-        seed()
-        LocateTestSupport.seedFixture(state, projectId, "hex", "h1", 13)
+    private fun seedHex(key: String) {
+        LocateTestSupport.seedFixture(state, projectId, "hex", key, 13)
         state.show.fixtures.patchListChanged()
+    }
+
+    /** A Colour Cycle of [colours] colours on hex [key], new and so a beat a step. */
+    private fun chase(key: String, colours: Int): Long {
+        val palette = listOf("#ff0000", "#00ff00", "#0000ff", "#ffffff").take(colours).joinToString(",")
+        val press = ProgrammerFxRequest(
+            fxType = "ColourCycle",
+            attribute = "rgbColour",
+            targets = listOf(fixture(key)),
+            parameters = mapOf("colours" to palette),
+        )
+        return assertIs<BareFxOutcome.Done>(pressBareFx(state, press, null)).response.fxId
+    }
+
+    @Test
+    fun `a fader works in each FX's own count, a chase by its step and a Wave by its whole cycle`() = testApplication {
+        seed()
+        seedHex("h1")
         mountTestApp(state)
-        val wave = wave("d1", ticks = 96) // ×1
+        val chase = chase("h1", colours = 3)
+        val wave = wave("d1", ticks = 40)
+        assertEquals(1.0 to CycleUnit.STEP, fx(chase).timing.let { it.cycle to it.cycleUnit }, "a new chase is a beat a step")
+        assertEquals(1.0, speed.leadSpeed(Subject.Fixture("h1")), "a beat a step is the middle of a step's count")
+        state.deskSelection.set(listOf(fixture("d1"), fixture("h1")))
+
+        for ((position, waveTicks, step) in listOf(Triple(64, 96, 24), Triple(127, 24, 6), Triple(96, 48, 12), Triple(0, 384, 96))) {
+            speed.turn(position.toUByte(), encoder = false)
+            assertEquals(waveTicks, ticksOf(wave), "the Wave's whole cycle at $position")
+            assertEquals(step, ticksOf(chase), "the chase's step at $position, a chip of its own")
+            assertEquals(CycleUnit.STEP, fx(chase).timing.cycleUnit, "the chase still counts by step")
+        }
+    }
+
+    @Test
+    fun `a fader on a head chase sets beats a head and keeps Count by Head`() = testApplication {
+        seed()
+        mountTestApp(state)
+        val request = ProgrammerFxRequest(
+            fxType = "Wave",
+            attribute = "dimmer",
+            targets = listOf(fixture("d1"), fixture("d2"), fixture("d3")),
+            cycle = 2.0,
+            timing = Timing.HEAD,
+        )
+        val heads = assertIs<BareFxOutcome.Done>(pressBareFx(state, request, null)).response.fxId
+        assertEquals(0.5, speed.leadSpeed(Subject.Fixture("d1")), "two beats a head is half a head's middle")
+        state.deskSelection.set(listOf(fixture("d1")))
+
+        speed.turn(64u, encoder = false)
+        assertEquals(24, ticksOf(heads), "a beat a head at mid-travel")
+        assertEquals(Timing.HEAD, fx(heads).dynamics.timing, "still counted by head")
+    }
+
+    @Test
+    fun `an encoder moves a chase's step a quarter of an octave, stopping on the step chips`() = testApplication {
+        seed()
+        seedHex("h1")
+        mountTestApp(state)
+        val chase = chase("h1", colours = 3)
+        state.deskSelection.set(listOf(fixture("h1")))
+        assertEquals(FxSpeed.RING_CENTRE, FxSpeed.ringPosition(speed.leadSpeed()!!), "a beat a step at the ring's centre")
+
+        for (detent in 1..4) speed.turn((FxSpeed.ringPosition(speed.leadSpeed()!!) + 1).toUByte(), encoder = true)
+        assertEquals(12, ticksOf(chase), "four detents up is half a beat a step")
+        assertEquals(CycleUnit.STEP, fx(chase).timing.cycleUnit)
+        speed.turn((FxSpeed.ringPosition(speed.leadSpeed()!!) - 1).toUByte(), encoder = true)
+        assertEquals(14, ticksOf(chase), "a quarter of an octave down from ½ beat, to the tick")
+    }
+
+    @Test
+    fun `an encoder never moves a step stored past its range against the turn`() = testApplication {
+        seed()
+        seedHex("h1")
+        mountTestApp(state)
         val press = ProgrammerFxRequest(
             fxType = "ColourCycle",
             attribute = "rgbColour",
             targets = listOf(fixture("h1")),
-            parameters = mapOf("colours" to "#ff0000,#00ff00,#0000ff,#ffffff"),
+            parameters = mapOf("colours" to "#ff0000,#00ff00,#0000ff"),
+            cycle = 64.0,
+            cycleUnit = "STEP",
         )
         val chase = assertIs<BareFxOutcome.Done>(pressBareFx(state, press, null)).response.fxId
-        assertEquals(1.0 to CycleUnit.STEP, fx(chase).timing.let { it.cycle to it.cycleUnit }, "a new chase is a beat a step")
-        assertEquals(1.0, speed.leadSpeed(Subject.Fixture("h1")), "four beats a cycle reads ×1")
-        state.deskSelection.set(listOf(fixture("d1"), fixture("h1")))
+        state.deskSelection.set(listOf(fixture("h1")))
 
-        fun wholeTicks(id: Long) = FxPhase.beatCycleTicks(fx(id).runCycle)
-        for ((position, ticks) in listOf(127 to 24L, 96 to 48L, 0 to 384L)) {
-            speed.turn(position.toUByte(), encoder = false)
-            assertEquals(ticks, wholeTicks(wave), "the Wave at $position")
-            assertEquals(ticks, wholeTicks(chase), "the chase lands on the Wave's whole cycle at $position")
-            assertEquals(CycleUnit.STEP, fx(chase).timing.cycleUnit, "the chase still counts by step")
-            assertEquals(ticks / 4.0 / MasterClock.TICKS_PER_BEAT, fx(chase).timing.cycle, 1e-9, "a step is a quarter of it")
-        }
+        speed.turn((FxSpeed.ringPosition(speed.leadSpeed()!!) - 1).toUByte(), encoder = true)
+        assertEquals(64.0, fx(chase).timing.cycle, "slower from 64 beats a step stays at 64, not 32")
+        speed.turn((FxSpeed.ringPosition(speed.leadSpeed()!!) + 1).toUByte(), encoder = true)
+        assertEquals(32.0, fx(chase).timing.cycle, "faster comes into range at 32 beats a step")
     }
 
     @Test

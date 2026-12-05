@@ -191,7 +191,7 @@ class RigBriefing(private val state: State) {
         // A legacy FX runs what is stored and is never offered (fx-settings plan D3).
         for (effect in state.show.fxRegistry.getLibrary().filterNot { it.legacy }) {
             val params = effect.parameters.joinToString(", ") { parameterBrief(it) }
-            val defaults = (if (effect.defaultCycle != CycleLength.ONE_BAR) ", cycle=${effect.defaultCycle}" else "") +
+            val defaults = (if (effect.defaultCycle != CycleLength.FOUR_BEATS) ", cycle=${effect.defaultCycle}" else "") +
                 (if (effect.defaultDirection != FxDirection.FORWARD.name) ", direction=${effect.defaultDirection}" else "") +
                 (effect.stepsFrom?.let { ", steps=$it" } ?: "")
             sb.appendLine(

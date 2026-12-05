@@ -198,6 +198,23 @@ inline fun <reified T: Fixture> fixture(key: String): T
 inline fun <reified T: Fixture> group(key: String): FixtureGroup<T>
 ```
 
+### An FX's cycle in a script
+
+The apply extensions (`dimmerFx`, `colourFx`, `uvFx`, `positionFx`, their `apply…Fx(fxEngine, …)`
+forms and the `fx { … }` builders) take an `FxTiming`. Its cycle is in beats (seconds on a wall-clock
+FX), named with `CycleLength` — `QUARTER_BEAT` … `FOUR_BEATS`, `EIGHT_BEATS`; `ONE_BAR` and
+`TWO_BARS` are aliases of the last two, kept so older scripts compile (beats-everywhere plan D9).
+
+A script that names no cycle (`FxTiming()`, the extensions' default, or a builder call with no
+`cycle`) gets the desk's rule for a new FX (D10, `CycleUnit.forNewFx`, which the add routes and MCP's
+tools share): the FX's `defaultCycle` — four beats unless its frontmatter names one, which the effect
+carries as `Fx.defaultCycle` — or one beat a step on a step FX (Colour Cycle, Palette Steps, Slot
+Steps). `FxInstance` resolves it when it is built (`FxTiming.resolvedFor`), so a running FX always
+holds a cycle and `FxTiming().cycle` throws until then. A cycle named alone is the whole cycle; a step
+FX's can count one step, `FxTiming(1.0, cycleUnit = CycleUnit.STEP)`; `STEP` on an FX without steps,
+or one counted by head, throws `IllegalArgumentException` as the write doors refuse it. Before this a script's FX with
+no cycle ran one beat a cycle, so a stored script that names none now runs at its FX's default.
+
 ### Automatic Imports
 
 Scripts automatically import:

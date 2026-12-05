@@ -396,7 +396,7 @@ private fun applyGroupFx(
     )
     val (cycle, cycleUnit) = requestedCycle(
         clock.cycle, request.cycleUnit, effect.stepCount != null,
-        registration?.defaultCycle ?: CycleLength.ONE_BAR, request.timing ?: effect.defaultTiming, request.fxType,
+        registration?.defaultCycle, request.timing ?: effect.defaultTiming, request.fxType,
     )
     val timing = FxTiming(cycle, cycleUnit = cycleUnit)
     val blendMode = FxSpecCoercion.Strict.blendMode(request.blendMode)
