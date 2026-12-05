@@ -1,6 +1,6 @@
 # Beat timing: a tap lands the beat, and a chase's speed counts in beats per step
 
-> **Document status: PLANNED, 2026-12-04.** Written from the design page Chris and Claude went
+> **Document status: DONE, 2026-12-05 — sessions 1–6 merged.** Planned 2026-12-04. Written from the design page Chris and Claude went
 > through that day, with his answers to its six questions (five as recommended; existing chases do
 > move). Six sessions, each one PR, each stacked on the one before while that one is unmerged, each
 > run by `/next-session` (§5). The page and the record are in
@@ -179,7 +179,7 @@ title*. Never merge a later session's PR before an earlier one.
 | 3 | Resync and tempo only | merged | `claude/great-carson-1hq769` | [#518](https://github.com/cjcormack/lighting7/pull/518) | `627dd90` |
 | 4 | Speed per step | merged | `claude/gracious-cerf-10vjrq` | [#519](https://github.com/cjcormack/lighting7/pull/519) | `a9d7be4` |
 | 5 | Existing chases move | merged | `claude/affectionate-euler-sxsrcu` | [#520](https://github.com/cjcormack/lighting7/pull/520) | `0a11a18` |
-| 6 | Beats, not bars | in review | `claude/festive-volta-i134qf` | | |
+| 6 | Beats, not bars | merged | `claude/festive-volta-i134qf` | [#522](https://github.com/cjcormack/lighting7/pull/522) | `1eaf45e` |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
