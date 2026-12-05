@@ -1749,6 +1749,10 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
         // the identity; its credentials go once the store exists. After step 17. `GitHubRetirementMigration.kt`.
         retiredGitHub = GitHubRetirementMigration.runIfNeeded(ds, database, dbPath)?.takeIf { it.legacy }?.repoUrls
 
+        // beat-timing plan step 19: every step FX with no unit given one, backed up first when one
+        // moves. After step 18. `CycleUnitMigration.kt`.
+        CycleUnitMigration.runIfNeeded(ds, database, dbPath)
+
         databaseInitWindow = startedAt to java.time.Instant.now()
         return database
     }

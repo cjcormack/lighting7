@@ -343,7 +343,7 @@ spread already uses for its offsets:
 |---|---|---|
 | `STEP` | one step: beats a step, seconds a step on a wall-clock FX | `cycle × steps` |
 | `CYCLE` | the whole cycle | `cycle` |
-| null | the whole cycle, written before the unit existed | `cycle` |
+| null | the whole cycle: an FX a project's definitions or a script take | `cycle` |
 
 `steps` is the FX's own `Fx.stepCount`, so adding a colour lengthens the cycle and every colour still
 lasts a beat. The unit lives on `FxTiming` beside `cycle`, and every phase, plan and sample reads
@@ -355,17 +355,29 @@ count a whole-tick cycle. A `STEP` FX with no count (a row whose type lost its `
 
 - **Stored and refused (D9, D12).** `look_fx`, `cue_ad_hoc_fx` and `palette_fx` carry
   `cycle_unit`; Record, Include, Update, *Save as palette* and the Timeline's comparison carry it
-  through `LookFxSettings` (`FxInstance.storedCycleUnit`, null on an FX with no steps). A write door
+  through `LookFxSettings` (`FxInstance.storedCycleUnit`: null on an FX with no steps, and `CYCLE` for a
+  step FX running with no unit, as a script's `FxTiming` does, so the desk writes no new null). A write door
   refuses `STEP` on an FX with no steps and `STEP` beside `timing: HEAD` by name
   (`FxSpecCoercion.Strict.cycleProblem`); a spawn runs the first as `CYCLE` and logs the second,
   which never scales a step by the heads (`FxPhase.memberDivision`, where `CycleUnit.perStep` holds).
   Two runs compare a step FX's null unit and `CYCLE` as one (`CycleUnit.comparable`), so a GO with
   nothing changed edits nothing in place.
+- **Existing chases moved (D13).** Database step 19 (`state/CycleUnitMigration.kt`) and the importer
+  (`state/CycleUnitConversion.kt`, run over each project it writes) give every stored built-in step FX
+  with no unit one: `STEP` at `cycle ÷ steps`, or `CYCLE` on *One cycle for: Each head* or with no step
+  (`LegacyNames.perStepCycle`). Either runs the ticks it ran; on Own tempo, whose cycle is a double, the
+  phase can differ by that double's rounding and no more. The count is `fx/StoredSteps.kt`'s, the
+  built-in's frontmatter over the stored parameters (and, for Palette Steps, the palettes as
+  `PaletteSource` accepts them, the first by id of those sharing a uuid, as `loadPaletteSnapshot` finds
+  one), since the step runs before any FX compiles; `StoredStepsTest` holds it to `Fx.stepCount`. An FX
+  a project's definitions take (whose `stepsFrom` only a compile reads) or a script registers keeps its null.
 - **A new step FX is one beat a step (D10).** `requestedCycle` in `routes/lightFx.kt` is the rule at
   `POST /fx/add`, the group route and the bare press; MCP's `parseFxTiming` and the editor's picker,
   a cue's draft FX and a new FX palette (`newFxSpeed`) write the same. None reads a step type's
-  `defaultCycle`; a picker preset's cycle is a cycle named, so it starts as the whole cycle. A cycle
-  sent with no unit is the whole cycle, as it always was; so is one on *One cycle for: Each head*.
+  `defaultCycle`. A step FX's preset that names a cycle names its `cycleUnit` beside it (the loader
+  refuses one without, and a unit on an FX with no steps), and the picker starts it so: Colour Fade
+  is two beats a step. A cycle sent with no unit is the whole cycle, as it always was; so is one on
+  *One cycle for: Each head*.
 - **An edit (`PUT /fx/{id}`, `requestedTimingEdit`).** A unit sent without a cycle keeps the cycle
   that runs, converted by the step count. A cycle sent without a unit is the whole cycle, so the editor
   sends the unit with every cycle. A swap onto an FX with no steps keeps the cycle it ran as a whole

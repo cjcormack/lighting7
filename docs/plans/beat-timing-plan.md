@@ -177,8 +177,8 @@ title*. Never merge a later session's PR before an earlier one.
 | 1 | Two fixes | merged | `claude/sharp-einstein-g3eg0r` | [#516](https://github.com/cjcormack/lighting7/pull/516) | `e9e7162` |
 | 2 | A tap lands the beat | merged | `claude/intelligent-davinci-9q9n23` | [#517](https://github.com/cjcormack/lighting7/pull/517) | `a633e65` |
 | 3 | Resync and tempo only | merged | `claude/great-carson-1hq769` | [#518](https://github.com/cjcormack/lighting7/pull/518) | `627dd90` |
-| 4 | Speed per step | in review | `claude/gracious-cerf-10vjrq` | | |
-| 5 | Existing chases move | planned | | | |
+| 4 | Speed per step | merged | `claude/gracious-cerf-10vjrq` | [#519](https://github.com/cjcormack/lighting7/pull/519) | `a9d7be4` |
+| 5 | Existing chases move | in review | `claude/affectionate-euler-sxsrcu` | | |
 | 6 | Beats, not bars | planned | | | |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
@@ -346,6 +346,30 @@ Read `docs/database-engineering.md` before anything else: this is a numbered one
 - **Docs:** `docs/database-engineering.md` (the step's row); `docs/sync-engineering.md` (the
   importer's rewrite); `docs/fx-engineering.md` §"Speed per step".
 - **Checks:** the full `./gradlew test` locally: a schema migration.
+- *As run:* step 19 (`K/state/CycleUnitMigration.kt`). The step runs in `State.openDatabase`, before
+  the show builds its `FxRegistry`, and `FxRegistry.steps` is a yes/no, so the count is
+  `K/fx/StoredSteps.kt`'s: the built-in's frontmatter (`stepsFrom`, the schema, `attributeDefaults`,
+  no compile) over the stored parameters through `TypedParams.stepCount`, Palette Steps counting the
+  palettes `PaletteSource` would take, from every palette in the database; `StoredStepsTest` holds it to
+  `Fx.stepCount`. The rewrite is `K/state/CycleUnitConversion.kt`, which the step and the importer share
+  (the rule itself `LegacyNames.perStepCycle`); the importer runs it over the project once every record
+  is written, as `convertPaletteLayers` runs, not per record in `LegacyNames`: looks import before the
+  palettes a Palette Steps FX names. An FX a project's definitions take, or one a script registers, has
+  no `stepsFrom` the step can see and keeps its null. Venue versions: `TerminologyMigration` (and steps
+  7, 8 and 12) rewrote frozen rows in place, so step 19 does too. P1 holds tick for tick on the master;
+  on Own tempo the cycle is a double and the phase can differ by its rounding (within 1e-9 in the
+  test). The presets: the loader refuses a step FX's preset cycle with no `cycleUnit`, and a unit on an
+  FX with no steps or with no cycle; Colour Fade is `cycle: 2.0, cycleUnit: STEP`, and the picker's
+  `newFxSpeed` takes the preset's unit, as does its type swap (`presetDefaults` and `swappedTiming` carry
+  it, and the swap sends it with the cycle). The v52 and v54 frozen archives now re-export with their
+  chases per step. Three corrections. A project's FX definition *can* declare `stepsFrom`
+  (`fxDefinitionScriptDef`'s `registerFx` takes it); its steps are counted only by compiling it, so its
+  rows keep their null, which runs as the whole cycle. Session 4's "Scripts' `FxTiming()` keeps `CYCLE`"
+  was wrong: `FxTiming`'s unit defaults to null, so a script's step FX ran with none and Record wrote it
+  back null, which the ungated importer rewrite would then have moved on a restore review or pull of an
+  unchanged project; `CycleUnit.toStored` now stores a step FX's null as `CYCLE`, which it runs as, so the
+  desk writes no new null. Palettes share a uuid (kept-uuid copies), so a Palette Steps count reads the
+  first by id, the copy `loadPaletteSnapshot` finds.
 
 ### Session 6 — Beats, not bars
 

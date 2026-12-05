@@ -30,7 +30,7 @@ import kotlin.test.assertTrue
  * `src/test/resources/sync/legacy-v52/` is `RichProjectFixture` as a desk on main exported it at
  * `formatVersion` 52, with a GO added on an X-Touch encoder, the button variant v53 moves to its push.
  * Frozen: never regenerate it from a later commit. Every binding imports in the grammar, and
- * re-exported it is the same archive with only its bindings translated.
+ * re-exported it is the same archive with only its bindings translated and its step FX counting per step.
  */
 class LegacyV52ArchiveTest {
 
@@ -107,6 +107,7 @@ class LegacyV52ArchiveTest {
                 rel.toString() == "formatVersion.json" ->
                     Files.writeString(target, canonicalEncode(FormatVersionJson.serializer(), FormatVersionJson()))
                 folder == "controlSurfaceBindings" -> Files.writeString(target, LegacyNames.record(folder, Files.readString(file)))
+                folder in STEP_FX_FOLDERS -> Files.writeString(target, perStepRecord(folder, Files.readString(file)))
                 else -> Files.copy(file, target)
             }
         }

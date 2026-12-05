@@ -2,7 +2,10 @@ package uk.me.cormack.lighting7.sync
 
 import kotlinx.coroutines.runBlocking
 import org.eclipse.jgit.api.Git
+import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import uk.me.cormack.lighting7.models.DaoLook
+import uk.me.cormack.lighting7.models.DaoLooks
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.After
 import org.junit.Before
@@ -399,6 +402,46 @@ class SnapshotRestoreTest {
         val review = desk.review(id, old.sha)
         assertEquals(RestoreCounts(back = 1, gone = 1, changed = 1), review.counts, "only the edits")
         desk.restore(id, old.sha, review.token)
+    }
+
+    /**
+     * A snapshot from before a step FX's speed had a unit (beat-timing plan D13) reviews in today's words:
+     * its whole-cycle chases read as the per-step ones the show now holds, and one restored comes back so.
+     */
+    @Test
+    fun `a snapshot from before cycle units reviews and restores its step FX counting per step`() {
+        val desk = Desk("cycle-unit")
+        val frozen = Path.of("src/test/resources/sync/legacy-v54")
+        val id = ProjectImporter(desk.state).import(frozen, nameOverride = null).projectId
+        transaction(desk.state.database) { DaoProject[id].isCurrent = false }
+        val path = SyncWorkingTree(desk.state).pathFor(desk.uuidOf(id))
+        val old = SyncWorkingTree(desk.state).ensureInitialised(path).use { repo ->
+            Files.walk(frozen).use { files ->
+                files.filter { Files.isRegularFile(it) }.toList().forEach { file ->
+                    val target = path.resolve(frozen.relativize(file).toString())
+                    Files.createDirectories(target.parent)
+                    Files.copy(file, target)
+                }
+            }
+            JGitClient.stageAll(repo)
+            JGitClient.commit(repo, "Old desk", "old@lighting7.local", "Old desk: v54 [install:00000000]")
+        }
+        assertNotNull(desk.snapshot(id).commit, "today's export gives each step FX its unit")
+        assertTrue(desk.review(id, old.sha).noChanges, "the v54 chases are the show's per-step chases")
+
+        fun chase() = transaction(desk.state.database) {
+            DaoLook.find { (DaoLooks.project eq id) and (DaoLooks.name eq "Steps chase") }.single().effects.single()
+                .let { it.cycle to it.cycleUnit }
+        }
+        assertEquals(4.0 / 3 to "STEP", chase())
+        transaction(desk.state.database) {
+            DaoLook.find { (DaoLooks.project eq id) and (DaoLooks.name eq "Steps chase") }.single().effects.single().cycle = 0.25
+        }
+        desk.snapshot(id)
+        val review = desk.review(id, old.sha)
+        assertEquals(RestoreCounts(back = 0, gone = 0, changed = 1), review.counts, "only the chase edited since")
+        desk.restore(id, old.sha, review.token)
+        assertEquals(4.0 / 3 to "STEP", chase(), "restored as today's import reads it")
     }
 
     @Test

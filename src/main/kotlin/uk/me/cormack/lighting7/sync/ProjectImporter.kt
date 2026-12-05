@@ -129,6 +129,7 @@ import uk.me.cormack.lighting7.routes.flushPendingEntryWrites
 import uk.me.cormack.lighting7.routes.deleteBuskRig
 import uk.me.cormack.lighting7.routes.deleteCueChildren
 import org.jetbrains.exposed.v1.dao.entityCache
+import uk.me.cormack.lighting7.state.CycleUnitConversion
 import uk.me.cormack.lighting7.state.PaletteLayerConversion
 import uk.me.cormack.lighting7.state.State
 import uk.me.cormack.lighting7.state.logConverted
@@ -1214,7 +1215,26 @@ class ProjectImporter(private val state: State) {
         if (strippedCommands > 0) logger.warn("Import: stripped {} row(s) holding a fixture command", strippedCommands)
         if (formatVersion < LegacyNames.PALETTE_REFERENCES_FORMAT_VERSION) convertPaletteLayers(project)
         checkPaletteReferenceRows(project)
+        // After the palettes, which a Palette Steps FX's step count reads.
+        convertCycleUnits(project)
         return numberClashes
+    }
+
+    /**
+     * Every step FX of [project] with no unit given one by the decision database step 19 makes
+     * ([CycleUnitConversion]), each logged (beat-timing plan D13).
+     */
+    private fun convertCycleUnits(project: DaoProject) {
+        val transaction = TransactionManager.current()
+        transaction.flushCache()
+        val rewrites = with(CycleUnitConversion) { transaction.plan(setOf(project.id.value)) }
+        if (rewrites.isEmpty()) return
+        with(CycleUnitConversion) { transaction.applyRewrites(rewrites) }
+        transaction.entityCache.data.remove(DaoLookFx)
+        transaction.entityCache.data.remove(DaoCueAdHocFx)
+        transaction.entityCache.data.remove(DaoPaletteFx)
+        transaction.entityCache.clearReferrersCache()
+        CycleUnitConversion.log(rewrites, logger, "Import")
     }
 
     /**

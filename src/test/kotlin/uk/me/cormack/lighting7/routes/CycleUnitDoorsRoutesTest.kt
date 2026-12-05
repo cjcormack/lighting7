@@ -13,8 +13,11 @@ import io.ktor.http.isSuccess
 import io.ktor.server.testing.testApplication
 import org.junit.Test
 import uk.me.cormack.lighting7.fx.CycleUnit
+import uk.me.cormack.lighting7.fx.FxInstance
 import uk.me.cormack.lighting7.fx.FxSpawner
 import uk.me.cormack.lighting7.fx.FxTargetFactory
+import uk.me.cormack.lighting7.fx.FxTiming
+import uk.me.cormack.lighting7.fx.lookFxSettings
 import uk.me.cormack.lighting7.fx.settingsSnapshot
 import uk.me.cormack.lighting7.models.CueTargetDto
 import uk.me.cormack.lighting7.models.LookFxSpec
@@ -166,6 +169,17 @@ class CycleUnitDoorsRoutesTest : RouteIntegrationTest() {
         val flicker = add(AddFxRequest(fxType = "FluorescentFlicker", attribute = "dimmer", targets = four, cycle = 3.0))
         assertEquals(HttpStatusCode.OK, put(flicker, UpdateFxRequest(fxType = "PaletteSteps")).status)
         assertEquals(6.0 to CycleUnit.CYCLE, timingOf(flicker).let { it.cycle to it.cycleUnit })
+    }
+
+    @Test
+    fun `Record stores a script's step FX, which names no unit, as the whole cycle`() = testApplication {
+        mountTestApp(state)
+        seedRig()
+        val target = FxTargetFactory.forFixture("hex-0", "rgbColour", null, state.show.fixtures.untypedGroupableFixture("hex-0"))
+        val chase = FxInstance(state.show.fxRegistry.createFx("ColourCycle", emptyMap()), target, FxTiming(4.0))
+        val (_, child) = fxInstancesToCueChildren(listOf(chase), null, state.show.fixtures).single()
+        assertEquals(4.0 to "CYCLE", child.cycle to child.cycleUnit)
+        assertEquals("CYCLE", chase.lookFxSettings().cycleUnit)
     }
 
     @Test

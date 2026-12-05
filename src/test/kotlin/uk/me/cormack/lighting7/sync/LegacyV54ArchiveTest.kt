@@ -31,7 +31,8 @@ import kotlin.test.assertTrue
  * `formatVersion` 54, with five channel strips added on an X-Touch — groups on strips 1 and 2 and the
  * master, a fixture on strip 4, a fixture on Layer A's strip 1. Frozen: never regenerate it from a
  * later commit. Its strips import as jobs through the translate database step 17 shares, and
- * re-exported it is the same archive with only those rows turned into jobs.
+ * re-exported it is the same archive with only those rows turned into jobs and its step FX counting
+ * per step.
  */
 class LegacyV54ArchiveTest {
 
@@ -133,6 +134,7 @@ class LegacyV54ArchiveTest {
             val target = expected.resolve(rel)
             Files.createDirectories(target.parent)
             if (rel == "formatVersion.json") Files.writeString(target, canonicalEncode(FormatVersionJson.serializer(), FormatVersionJson()))
+            else if (rel.substringBefore('/') in STEP_FX_FOLDERS) Files.writeString(target, perStepRecord(rel.substringBefore('/'), Files.readString(file)))
             else Files.copy(file, target)
         }
         // What the strips became, checked record by record above: copied across as exported.

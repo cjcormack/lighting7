@@ -276,7 +276,7 @@ class FxFileLoader(
         private val STEP_LIST_TYPES = listOf("colourList", "paletteList", "slotList")
 
         /** The keys a `presets:` list item may carry. */
-        private val PRESET_KEYS = setOf("name", "attribute", "parameters", "cycle", "direction")
+        private val PRESET_KEYS = setOf("name", "attribute", "parameters", "cycle", "direction", "cycleUnit")
 
         /** The keys a `controls:` list item may carry. */
         private val CONTROL_KEYS = setOf("name", "label", "scales", "shownWhen")
@@ -469,6 +469,16 @@ class FxFileLoader(
                     "FX '$id': stepsFrom names '$from', which is no ${STEP_LIST_TYPES.joinToString(" or ")} parameter"
                 }
             }
+            val presetUnitProblems = presets.mapNotNull { preset ->
+                when {
+                    preset.cycleUnit != null && stepsFrom == null -> "preset '${preset.name}': cycleUnit counts steps, and this FX has none"
+                    preset.cycleUnit != null && preset.cycle == null -> "preset '${preset.name}': cycleUnit says what its cycle counts, and it names none"
+                    preset.cycle != null && stepsFrom != null && preset.cycleUnit == null ->
+                        "preset '${preset.name}': a step FX's preset cycle says what it counts — cycleUnit: STEP or CYCLE"
+                    else -> null
+                }
+            }
+            require(presetUnitProblems.isEmpty()) { "FX '$id': ${presetUnitProblems.joinToString("; ")}" }
 
             return FxFileMetadata(
                 id = id,
@@ -531,6 +541,7 @@ class FxFileLoader(
          *   parameters: {shape: RAMP_UP, curve: SINE_IN_OUT}
          *   cycle: 2.0          # beats; absent is the FX's defaultCycle
          *   direction: BOUNCE   # absent is the FX's defaultDirection
+         *   cycleUnit: STEP     # a step FX's, beside a cycle: what it counts (beat-timing plan D8)
          * ```
          */
         private fun parsePreset(map: Map<String, String>): FxPreset {
@@ -546,6 +557,9 @@ class FxFileLoader(
                 },
                 direction = map["direction"]?.let {
                     (FxDirection.byName(it) ?: throw IllegalArgumentException("preset '$name': unknown direction '$it'")).name
+                },
+                cycleUnit = map["cycleUnit"]?.let {
+                    (CycleUnit.byName(it) ?: throw IllegalArgumentException("preset '$name': unknown cycleUnit '$it'")).name
                 },
             )
         }

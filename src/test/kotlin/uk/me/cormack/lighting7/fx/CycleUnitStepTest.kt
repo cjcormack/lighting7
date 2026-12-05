@@ -174,7 +174,7 @@ class CycleUnitStepTest {
     fun `an FX with no steps stores no unit, and a step FX stores the one it runs`() {
         assertNull(CycleUnit.toStored(CycleUnit.STEP, steps = false))
         assertEquals("STEP", chase(3).storedCycleUnit)
-        assertNull(chase(3, unit = null).storedCycleUnit, "a pre-plan row writes back as it was")
+        assertEquals("CYCLE", chase(3, unit = null).storedCycleUnit, "a script's FX names no unit and stores the whole cycle it runs")
         assertEquals("STEP", chase(3).lookFxSettings().cycleUnit)
     }
 

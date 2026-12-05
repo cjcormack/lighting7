@@ -25,8 +25,11 @@ enum class CycleUnit {
         /** A stored column's value: null when null or unknown, which runs as [CYCLE]. */
         fun stored(name: String?): CycleUnit? = name?.let(::byName)
 
-        /** What a home stores for [unit] on an FX that [steps] or not: null on one with no steps (D9). */
-        fun toStored(unit: CycleUnit?, steps: Boolean): String? = if (steps) unit?.name else null
+        /**
+         * What a home stores for [unit] on an FX that [steps] or not (D9): null on one with no steps, and
+         * [CYCLE], which it runs as, for a step FX's null (a script's `FxTiming` names no unit).
+         */
+        fun toStored(unit: CycleUnit?, steps: Boolean): String? = if (steps) (unit ?: CYCLE).name else null
 
         /**
          * [raw], a write boundary has checked, as a row of an FX that [steps] (null where the type is
