@@ -225,6 +225,44 @@ class McpBuskPadsTest : RouteIntegrationTest() {
     }
 
     @Test
+    fun `get_busk_pads writes each bank's kind, and set_busk_pads refuses a pad into a Running bank`() {
+        val l = layout()
+        val running = transaction(state.database) {
+            val column = DaoBuskBank[l.bankA].column
+            DaoBuskBank.new {
+                this.column = column; sortOrder = 2; name = "Running"; solo = false; flow = "WRAP"
+                kind = "RUNNING"; offPageOnly = false
+            }.id.value
+        }
+        val warm = lookId("Warm")
+        ok("set_busk_pads", """{"changes":[{"action":"ADD","bankId":${l.bankA},"lookId":$warm}]}""")
+
+        val banks = onlyPage(ok("get_busk_pads", "{}"))["rows"]!!.jsonArray.flatMap { it.jsonObject["columns"]!!.jsonArray }
+            .flatMap { it.jsonObject["banks"]!!.jsonArray }.map { it.jsonObject }.associateBy { it["bankId"]!!.jsonPrimitive.int }
+        assertEquals("PADS", banks.getValue(l.bankA)["kind"]!!.jsonPrimitive.content)
+        assertFalse("offPageOnly" in banks.getValue(l.bankA), "a pad bank's filter is not read, so not written")
+        assertEquals("RUNNING", banks.getValue(running)["kind"]!!.jsonPrimitive.content)
+        assertEquals("false", banks.getValue(running)["offPageOnly"]!!.jsonPrimitive.content)
+
+        val padId = pads(onlyPage(ok("get_busk_pads", "{}")), l.bankA).single()["padId"]!!.jsonPrimitive.int
+        val refused = call(
+            "set_busk_pads",
+            """{"changes":[
+                {"action":"ADD","bankId":$running,"lookId":$warm},
+                {"action":"MOVE","padId":$padId,"bankId":$running}
+            ]}""",
+        )
+        assertFalse(refused.success)
+        listOf("changes[0]: Bank 'Running' is a Running bank", "changes[1]: Bank 'Running' is a Running bank").forEach {
+            assertTrue(it in refused.description, "names $it: ${refused.description}")
+        }
+        transaction(state.database) {
+            assertEquals(l.bankA, DaoBuskPad[padId].bank.id.value, "the pad stayed where it was")
+            assertTrue(DaoBuskPad.all().none { it.bank.id.value == running })
+        }
+    }
+
+    @Test
     fun `a required id sent as null is refused as missing`() {
         val refused = call("set_busk_pads", """{"changes":[{"action":"REMOVE","padId":null}]}""")
         assertFalse(refused.success)

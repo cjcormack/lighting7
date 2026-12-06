@@ -54,6 +54,7 @@ import uk.me.cormack.lighting7.models.PartTextureMode
 import uk.me.cormack.lighting7.models.encodeElementParams
 import uk.me.cormack.lighting7.models.CueStackType
 import uk.me.cormack.lighting7.models.CueType
+import uk.me.cormack.lighting7.models.BuskBankKind
 import uk.me.cormack.lighting7.models.BuskFlow
 import uk.me.cormack.lighting7.models.BuskRigCellMode
 import uk.me.cormack.lighting7.models.DaoBuskRigRow
@@ -1104,7 +1105,7 @@ fun seedRichProject(state: State): Int = transaction(state.database) {
     }
 
     // A **busk page** (v10): two rows, a stacked column, a solo bank holding all three kinds, a
-    // COLUMN-flow bank, an empty bank, and a record on two pads. Every structural field is
+    // COLUMN-flow bank, an empty bank, a Running bank, and a record on two pads. Every structural field is
     // off-default (a non-zero page position, a solo bank, a non-WRAP flow, a width other than
     // full) so a copier that drops one is caught rather than passing vacuously.
     val actOne = DaoBuskPage.new {
@@ -1143,6 +1144,11 @@ fun seedRichProject(state: State): Int = transaction(state.database) {
     DaoBuskPad.new { bank = fxBank; sortOrder = 1; look = effectsLook }
     // The same template on a second pad — one record, two places.
     DaoBuskPad.new { bank = fxBank; sortOrder = 2; palette = colourPalette }
+    // A Running bank (v63) showing every live stack, on-page ones included: both fields off-default.
+    DaoBuskBank.new {
+        column = fxColumn; sortOrder = 1; name = "running"; solo = false; flow = BuskFlow.WRAP.name
+        kind = BuskBankKind.RUNNING.name; offPageOnly = false
+    }
 
     // The **busk rig** (v12): two rows, every tile shape — a group tile with a label, a WHOLE
     // fixture tile, a HALVES tile with its split, a PER_CELL tile and a single-cell tile — and

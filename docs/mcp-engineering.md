@@ -466,19 +466,20 @@ fade over its 3600 s, a speed master since deleted) is left out and named in `no
 
 `get_busk_pads` and `set_busk_pads` (D17, `ai/BuskPadTools.kt`) read and fill the busk view. The read
 is the busk view's own (`pageDtos`): pages, rows, columns, banks and pads, each pad with what it
-presses by id and name (a palette pad also as `paletteRef`, `pal:{uuid}`), and `held` — a palette or Look pad's pad hold, a cue pad's cue held loose, a
+presses by id and name (a palette pad also as `paletteRef`, `pal:{uuid}`), each bank's `kind` (`PADS`, or
+`RUNNING` for a Running bank, with its `offPageOnly`), and `held` — a palette or Look pad's pad hold, a cue pad's cue held loose, a
 stack pad's stack running (hall-notes D6). A held palette or Look pad is playback, so
 `clear_programmer` leaves it and `record_cue` does not read it, which the tool's description says. The write takes `changes`, each `ADD` (to the end of a bank, or at
 `position`), `MOVE` (a pad to another place, in its bank or another on any page), `REPLACE` (what a pad presses) or `REMOVE` (the bank closes up). Every
 problem — a record not in the project, a stack in the running order
-(D9, unless the pad already names it), a pad named twice, a position past the end — is answered at once and the
+(D9, unless the pad already names it), an `ADD` or `MOVE` into a Running bank, a pad named twice, a position past the end — is answered at once and the
 transaction rolled back, so nothing is kept; a good batch is one History entry, and fires `buskLayoutChanged` for the pages it touched. `dryRun` answers the pages as they would be and keeps nothing.
 
 `set_busk_layout` (`ai/BuskLayoutTool.kt`, busk-surface-mcp plan D2) lays the busk view out: `operations` in
 order, each `CREATE_PAGE` (optionally filled with rows), `RENAME_PAGE`, `MOVE_PAGE`, `DELETE_PAGE`, `ADD_ROW`,
 `MOVE_ROW`, `DELETE_ROW`, `ADD_COLUMN`, `SET_COLUMN` (width, or a move to another row, a new row or another
-position), `DELETE_COLUMN`, `ADD_BANK` (name, solo, flow, pads), `SET_BANK` (the same, or a move to another
-column) and `DELETE_BANK`. A page is named by `pageId` or `pageName`. Every edit within a page is the REST
+position), `DELETE_COLUMN`, `ADD_BANK` (name, solo, flow, kind, offPageOnly, pads), `SET_BANK` (the same but
+pads, or a move to another column) and `DELETE_BANK`. A bank's kind and filter survive any edit to its page. A page is named by `pageId` or `pageName`. Every edit within a page is the REST
 layout write (`applyBuskLayout`) on the page as it stands, so its rules — the widths, a row's 12 columns,
 records in the project — are the route's; a column left with no banks, or a row with no columns, goes. Columns
 and banks never move between pages. A failed operation is answered and the rest still checked, then the whole

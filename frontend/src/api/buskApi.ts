@@ -42,6 +42,12 @@ export const BUSK_FLOW_LABELS: Readonly<Record<BuskFlow, string>> = {
   SCROLL: 'Scroll',
 }
 
+/**
+ * What a bank is: a `PADS` bank holds pads, and a `RUNNING` bank
+ * holds none and shows the live stacks. Mirrors `BuskBankKind` in `models/buskLayout.kt`.
+ */
+export type BuskBankKind = 'PADS' | 'RUNNING'
+
 /** The four things a pad can press: the last a busk stack, whose GO it is (lighting7 busk-stack plan D9). */
 export type BuskPadKind = 'PALETTE' | 'LOOK' | 'CUE' | 'CUE_STACK'
 
@@ -136,6 +142,9 @@ export interface BuskBank {
    */
   solo: boolean
   flow: BuskFlow
+  kind: BuskBankKind
+  /** A `RUNNING` bank leaves out stacks with a stack pad on its page. Read on no other kind. */
+  offPageOnly: boolean
   pads: BuskPad[]
 }
 
@@ -190,6 +199,8 @@ export interface BuskLayoutBankInput {
   name: string
   solo: boolean
   flow: BuskFlow
+  kind: BuskBankKind
+  offPageOnly: boolean
   pads: BuskLayoutPadInput[]
 }
 
@@ -300,8 +311,14 @@ export interface BuskPressResponse {
 /** 409: a page of that name already exists in the project. Rendered beside the field. */
 export const BUSK_PAGE_NAME_TAKEN = 'BUSK_PAGE_NAME_TAKEN'
 
-/** 400: the document is malformed — a bad width or flow, an empty row or column, a bad pad ref. */
+/**
+ * 400: the document is malformed — a bad width, flow or kind, an empty row or column, a bad pad
+ * ref, or a Running bank holding pads.
+ */
 export const BUSK_LAYOUT_INVALID = 'BUSK_LAYOUT_INVALID'
+
+/** 400: an append names a Running bank, which holds no pads. */
+export const BUSK_BANK_RUNNING = 'BUSK_BANK_RUNNING'
 
 /** 400: the document names a column, bank or pad that is not on this page, or names one twice. */
 export const BUSK_LAYOUT_IDENTITY = 'BUSK_LAYOUT_IDENTITY'

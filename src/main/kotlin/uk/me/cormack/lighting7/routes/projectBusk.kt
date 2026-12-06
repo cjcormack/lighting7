@@ -14,6 +14,7 @@ import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import uk.me.cormack.lighting7.models.BUSK_WIDTHS
+import uk.me.cormack.lighting7.models.BuskBankKind
 import uk.me.cormack.lighting7.models.BuskFlow
 import uk.me.cormack.lighting7.models.BuskPadKind
 import uk.me.cormack.lighting7.models.DaoBuskBank
@@ -36,7 +37,10 @@ import uk.me.cormack.lighting7.state.State
 import uk.me.cormack.lighting7.models.entrySlotsOf
 import uk.me.cormack.lighting7.models.EntrySlot
 
-/** 400 code: the layout document is malformed — a bad width or flow, an empty row or column, a pad naming no record or two. */
+/**
+ * 400 code: the layout document is malformed — a bad width, flow or kind, an empty row or column, a
+ * pad naming no record or two, or a Running bank holding pads.
+ */
 internal const val CODE_BUSK_LAYOUT_INVALID = "BUSK_LAYOUT_INVALID"
 
 /** 400 code: the document names a column, bank or pad id that is not on this page, or names one twice. */
@@ -47,6 +51,9 @@ internal const val CODE_BUSK_LAYOUT_IDENTITY = "BUSK_LAYOUT_IDENTITY"
  * repointed pad names a stack in the running order (busk-stack plan D9).
  */
 internal const val CODE_BUSK_LAYOUT_REF = "BUSK_LAYOUT_REF"
+
+/** 400 code: an append names a Running bank, which holds no pads. */
+internal const val CODE_BUSK_BANK_RUNNING = "BUSK_BANK_RUNNING"
 
 /** 409 code: a page of that name already exists in the project. */
 internal const val CODE_BUSK_PAGE_NAME_TAKEN = "BUSK_PAGE_NAME_TAKEN"
@@ -266,6 +273,10 @@ internal fun Route.routeApiRestProjectBusk(state: State) {
                     HttpStatusCode.BadRequest,
                     ErrorResponse(inRunningOrderMessage(listOf(outcome.name)), code = CODE_BUSK_LAYOUT_REF),
                 )
+                is AddPadOutcome.RunningBank -> call.respond(
+                    HttpStatusCode.BadRequest,
+                    ErrorResponse(runningBankMessage(outcome.name), code = CODE_BUSK_BANK_RUNNING),
+                )
                 is AddPadOutcome.Added -> {
                     state.show.fixtures.buskLayoutChanged(listOf(outcome.pageId))
                     // Non-null for this caller: `buildPage` defaults true and this route does not
@@ -332,6 +343,10 @@ internal data class BuskBankDto(
     val solo: Boolean,
     /** A `BuskFlow` name: `WRAP`, `COLUMN` or `SCROLL`. */
     val flow: String,
+    /** A `BuskBankKind` name: `PADS`, or `RUNNING` for a bank that holds no pads. */
+    val kind: String = BuskBankKind.PADS.name,
+    /** Whether a Running bank leaves out stacks with a pad on its page; read on no other kind. */
+    val offPageOnly: Boolean = true,
     val pads: List<BuskPadDto> = emptyList(),
 )
 
@@ -415,6 +430,10 @@ internal data class BuskLayoutBank(
     val name: String,
     val solo: Boolean = false,
     val flow: String = "WRAP",
+    /** Null keeps a named bank's stored kind; a new bank's is `PADS`. */
+    val kind: String? = null,
+    /** Null keeps a named bank's stored filter; a new bank's is true. */
+    val offPageOnly: Boolean? = null,
     val pads: List<BuskLayoutPad> = emptyList(),
 )
 
@@ -464,6 +483,10 @@ internal sealed interface AddPadOutcome {
 
     /** A stack pad naming a stack in the running order (busk-stack plan D9), a `BUSK_LAYOUT_REF`. */
     data class InRunningOrder(val name: String) : AddPadOutcome
+
+    /** The bank [name] is a Running bank, which holds no pads: a [CODE_BUSK_BANK_RUNNING]. */
+    data class RunningBank(val name: String) : AddPadOutcome
+
     /**
      * The append landed on the page [pageId] names.
      *
@@ -493,6 +516,7 @@ internal fun appendBuskPad(
     buildPage: Boolean = true,
     records: BuskRecordCache = BuskRecordCache(state),
 ): AddPadOutcome {
+    if (bank.kind == BuskBankKind.RUNNING.name) return AddPadOutcome.RunningBank(bank.name)
     // Resolve the record **before** minting the pad, and set its arm inside the constructor. This
     // is the layout write's "returns before touching a row" rule, and here the database enforces
     // it: a pad row with no arm violates the `busk_pad_exactly_one_ref` check as soon as the
@@ -547,6 +571,9 @@ internal fun resolvePadRecord(project: DaoProject, kind: BuskPadKind, recordId: 
         }
     }
 
+/** Why a pad cannot go in the Running bank [name]; the append and MCP's `set_busk_pads` both answer it. */
+internal fun runningBankMessage(name: String) = "Bank '$name' is a Running bank, which holds no pads"
+
 /** The append's exactly-one refusal, which MCP's `set_busk_pads` answers too. */
 internal const val PAD_NAMES_ONE = "A pad must name exactly one of paletteId, lookId, cueId or cueStackId"
 
@@ -595,6 +622,12 @@ internal fun applyBuskLayout(
                 if (BuskFlow.entries.none { it.name == bank.flow }) {
                     return BuskLayoutOutcome.Invalid("Flow '${bank.flow}' on bank '${bank.name}' is not one of ${BuskFlow.entries.map { it.name }}")
                 }
+                if (bank.kind != null && BuskBankKind.entries.none { it.name == bank.kind }) {
+                    return BuskLayoutOutcome.Invalid("Kind '${bank.kind}' on bank '${bank.name}' is not one of ${BuskBankKind.entries.map { it.name }}")
+                }
+                if (bank.kind == BuskBankKind.RUNNING.name && bank.pads.isNotEmpty()) {
+                    return BuskLayoutOutcome.Invalid(runningBankMessage(bank.name))
+                }
                 bank.pads.forEach { pad ->
                     if (buskPadKind(pad.paletteId, pad.lookId, pad.cueId, pad.cueStackId) == null) {
                         return BuskLayoutOutcome.Invalid("A pad in bank '${bank.name}' must name exactly one of paletteId, lookId, cueId or cueStackId")
@@ -614,6 +647,9 @@ internal fun applyBuskLayout(
     identityProblem("columns", allColumns.mapNotNull { it.columnId }, columns.keys)?.let { return it }
     identityProblem("banks", allBanks.mapNotNull { it.bankId }, banks.keys)?.let { return it }
     identityProblem("pads", allPads.mapNotNull { it.padId }, pads.keys)?.let { return it }
+    allBanks.firstOrNull { b ->
+        b.kind == null && b.pads.isNotEmpty() && b.bankId?.let { banks.getValue(it).kind } == BuskBankKind.RUNNING.name
+    }?.let { return BuskLayoutOutcome.Invalid(runningBankMessage(it.name)) }
 
     // References: every record named is in this project.
     val templates = allPads.mapNotNull { it.paletteId }.toSet().associateWith { records.palette(project, it) }
@@ -662,12 +698,16 @@ internal fun applyBuskLayout(
                     name = b.name.trim()
                     solo = b.solo
                     flow = b.flow
+                    kind = b.kind ?: BuskBankKind.PADS.name
+                    offPageOnly = b.offPageOnly ?: true
                 }
                 bank.column = column
                 bank.sortOrder = bankIndex
                 bank.name = b.name.trim()
                 bank.solo = b.solo
                 bank.flow = b.flow
+                b.kind?.let { bank.kind = it }
+                b.offPageOnly?.let { bank.offPageOnly = it }
                 keptBanks += bank.id.value
                 b.pads.forEachIndexed { padIndex, d ->
                     val pad = d.padId?.let { pads.getValue(it) } ?: DaoBuskPad.new {
@@ -847,6 +887,8 @@ private fun DaoBuskPage.toDto(records: BuskRecordCache, contents: BuskPageConten
                                 name = bank.name,
                                 solo = bank.solo,
                                 flow = bank.flow,
+                                kind = bank.kind,
+                                offPageOnly = bank.offPageOnly,
                                 pads = padsByBank[bank.id.value].orEmpty()
                                     .sortedWith(compareBy({ it.sortOrder }, { it.uuid }))
                                     .mapNotNull { pad -> pad.toDto(records) },

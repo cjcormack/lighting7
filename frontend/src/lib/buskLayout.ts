@@ -169,7 +169,7 @@ export function dropTargetFor(parsed: ParsedBuskId, page: BuskPage): DropTarget 
       return { kind: 'pad', at: parsed.at }
     case 'bank-body': {
       const bank = bankAt(page, parsed.at)
-      if (bank == null) return null
+      if (bank == null || bank.kind === 'RUNNING') return null
       return { kind: 'pad', at: { ...parsed.at, pad: bank.pads.length } }
     }
     case 'bank-under':
@@ -274,7 +274,7 @@ export function newPad(record: PaletteRecord): BuskPad {
  * `+ Bank` shipped never having succeeded once. Callers with nothing better say {@link nextBankName}.
  */
 export function newBank(name: string, pads: BuskPad[] = []): BuskBank {
-  return { localKey: mintLocalKey(), name, solo: false, flow: 'WRAP', pads }
+  return { localKey: mintLocalKey(), name, solo: false, flow: 'WRAP', kind: 'PADS', offPageOnly: true, pads }
 }
 
 /**
@@ -336,6 +336,8 @@ function bankInput(bank: BuskBank): BuskLayoutBankInput {
     name: bank.name,
     solo: bank.solo,
     flow: bank.flow,
+    kind: bank.kind,
+    offPageOnly: bank.offPageOnly,
     pads: bank.pads.map(padInput),
   }
   if (bank.id != null) input.bankId = bank.id
@@ -431,6 +433,8 @@ export function duplicateBank(page: BuskPage, at: BankAddress): BuskPage {
     name: bank.name,
     solo: bank.solo,
     flow: bank.flow,
+    kind: bank.kind,
+    offPageOnly: bank.offPageOnly,
     pads: bank.pads.map((pad) => ({ ...pad, id: undefined, uuid: undefined, localKey: mintLocalKey() })),
   }
   column.banks.splice(at.bank + 1, 0, copy)
@@ -497,7 +501,7 @@ function dropPad(
   if (target.kind !== 'pad') return null
   const next = clone(page)
   const destination = bankAt(next, target.at)
-  if (destination == null) return null
+  if (destination == null || destination.kind === 'RUNNING') return null
 
   if (source.kind === 'palette') {
     destination.pads.splice(clampIndex(target.at.pad, destination.pads.length), 0, newPad(source.record))
@@ -600,6 +604,8 @@ export function libraryStarterLayout(
         name: FAMILY_LABELS[family].singular,
         solo: false,
         flow: 'WRAP' as const,
+        kind: 'PADS' as const,
+        offPageOnly: true,
         pads: templates.filter((t) => t.family === family).map((t) => ({ paletteId: t.id })),
       },
     ],
@@ -617,11 +623,13 @@ export function libraryStarterLayout(
                 name: 'Looks',
                 solo: false,
                 flow: 'WRAP',
+                kind: 'PADS',
+                offPageOnly: true,
                 pads: looks.map((l) => ({ lookId: l.id })),
               },
             ],
           },
-          { width: 4, banks: [{ name: 'Cues', solo: false, flow: 'COLUMN', pads: [] }] },
+          { width: 4, banks: [{ name: 'Cues', solo: false, flow: 'COLUMN', kind: 'PADS', offPageOnly: true, pads: [] }] },
         ],
       },
     ],

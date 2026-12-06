@@ -458,6 +458,18 @@ position); a tie survives only in a home written before, and in its copies and i
 such a tie in id order, but an export lists it by uuid, so a clone or an import of a tied home may
 play it the other way round.
 
+### Version 63 — A bank's kind
+
+Running-bank plan D1, D3: `BuskBankJson` gains `kind`, `PADS` or `RUNNING`, and `offPageOnly`, read
+only on a Running bank (`docs/lighting-composition-model.md` §"The busk layout"). Unlike the bank's
+other structural fields both have defaults (`PADS`, true), so an older archive decodes and a pad bank's
+JSON is byte for byte what it was at v62. The importer reads an unknown kind as `PADS`, as it reads an
+unknown flow as `WRAP`, and drops, with a warning, any pads an archive gives a Running bank. A clone
+keeps both. `SUPPORTED_FORMAT_VERSION = 63`; `MIN_SUPPORTED_FORMAT_VERSION` **stays 5**, and
+**`minReader` moves to 63**: a v62 desk would drop both keys, import a Running bank as an empty pad bank
+named *Running*, and push that back. `RichProjectFixture`'s *running* bank is a Running bank with
+`offPageOnly` false. Both columns are additive, so no schema step.
+
 ### Version 62 — Speed per step
 
 Beat-timing plan D8, D9: a stored FX — `LookFxJson`, `PaletteFxJson` and `CueAdHocFxJson` — gains

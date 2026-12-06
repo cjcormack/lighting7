@@ -176,7 +176,7 @@ class ProjectRoundTripTest {
             if (!path.endsWith(".json")) continue
             for (name in old) assertTrue(name !in text, "$path says $name")
         }
-        assertEquals(FormatVersionJson(formatVersion = 62, minReader = 62), canonicalDecode(FormatVersionJson.serializer(), files.getValue("formatVersion.json")))
+        assertEquals(FormatVersionJson(formatVersion = 63, minReader = 63), canonicalDecode(FormatVersionJson.serializer(), files.getValue("formatVersion.json")))
     }
 
     /**
@@ -1303,8 +1303,11 @@ class ProjectRoundTripTest {
         assertTrue(doc.contains("\"row\": 0"), "a zero position is written, not omitted")
         assertTrue(doc.contains("\"solo\": false"), "a false solo is written, not omitted")
         val banks = page.columns.flatMap { it.banks }
-        assertEquals(listOf("keys", "moves", "cues", "fx"), banks.map { it.name })
-        assertEquals(listOf("WRAP", "COLUMN", "WRAP", "WRAP"), banks.map { it.flow })
+        assertEquals(listOf("keys", "moves", "cues", "fx", "running"), banks.map { it.name })
+        assertEquals(listOf("WRAP", "COLUMN", "WRAP", "WRAP", "WRAP"), banks.map { it.flow })
+        assertEquals(listOf("PADS", "PADS", "PADS", "PADS", "RUNNING"), banks.map { it.kind })
+        assertEquals(listOf(true, true, true, true, false), banks.map { it.offPageOnly })
+        assertTrue(!doc.contains("\"PADS\""), "a pad bank's kind is its default, so omitted")
         assertEquals(9, banks.sumOf { it.pads.size })
         val keys = banks.first()
         assertTrue(keys.solo)
@@ -1316,6 +1319,41 @@ class ProjectRoundTripTest {
             stream.toList().map { canonicalDecode(CueSlotJson.serializer(), Files.readString(it)) }
         }
         assertEquals(1, slots.count { it.lookUuid != null }, "the Look slot travels")
+    }
+
+    /**
+     * v63: a bank's kind (running-bank plan D1). A Running bank comes back as one, a kind this reader
+     * does not know reads as `PADS` (as an unknown flow reads `WRAP`), and a Running bank an archive
+     * gives pads keeps none.
+     */
+    @Test
+    fun `a bank's kind imports, an unknown kind reads as PADS, and a Running bank keeps no pads`() {
+        val projectId = seedRichProject(state)
+        ProjectExporter(state).export(projectId, exportDirA)
+        val file = Files.list(exportDirA.resolve("buskPages")).use { it.findFirst().get() }
+        val page = canonicalDecode(BuskPageJson.serializer(), Files.readString(file))
+        val stray = page.columns.flatMap { it.banks }.flatMap { it.pads }.first()
+        val edited = page.copy(columns = page.columns.map { column ->
+            column.copy(banks = column.banks.map { bank ->
+                when (bank.name) {
+                    "cues" -> bank.copy(kind = "CLOCK")
+                    "running" -> bank.copy(pads = listOf(stray.copy(uuid = UUID.randomUUID().toString())))
+                    else -> bank
+                }
+            })
+        })
+        Files.writeString(file, canonicalEncode(BuskPageJson.serializer(), edited))
+        val format = canonicalDecode(FormatVersionJson.serializer(), Files.readString(exportDirA.resolve("formatVersion.json")))
+        assertTrue(format.minReader >= 63, "a v62 reader, which would import a Running bank as a pad bank, refuses it")
+
+        wipeDatabase()
+        ProjectImporter(state).import(exportDirA, nameOverride = null)
+        transaction(state.database) {
+            val banks = uk.me.cormack.lighting7.models.DaoBuskBank.all().associateBy { it.name }
+            assertEquals("RUNNING" to false, banks.getValue("running").kind to banks.getValue("running").offPageOnly)
+            assertEquals("PADS", banks.getValue("cues").kind)
+            assertTrue(banks.getValue("running").pads.empty(), "a Running bank holds no pads")
+        }
     }
 
     /**
@@ -1738,7 +1776,7 @@ class ProjectRoundTripTest {
         }
         val banks = page.columns.flatMap { it.banks }
         assertEquals(8, banks.sumOf { it.pads.size }, "one pad fewer, nothing else lost")
-        assertEquals(listOf("keys", "moves", "cues", "fx"), banks.map { it.name })
+        assertEquals(listOf("keys", "moves", "cues", "fx", "running"), banks.map { it.name })
         assertEquals(0, banks.first { it.name == "keys" }.pads.count { it.lookUuid != null }, "the dropped pad was the keys bank's Look")
         assertEquals(2, banks.first { it.name == "keys" }.pads.size)
     }

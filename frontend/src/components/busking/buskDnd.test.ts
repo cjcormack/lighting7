@@ -43,6 +43,8 @@ const page: BuskPage = {
               name: 'Movement',
               solo: false,
               flow: 'WRAP',
+              kind: 'PADS',
+              offPageOnly: true,
               pads: [
                 { id: 1, uuid: 'pa', kind: 'PALETTE', palette: { id: 1 } as never },
                 { id: 2, uuid: 'pb', kind: 'PALETTE', palette: { id: 2 } as never },
@@ -364,6 +366,8 @@ describe('the slot and the landing place agree', () => {
       name,
       solo: false,
       flow: 'WRAP' as const,
+      kind: 'PADS' as const,
+      offPageOnly: true,
       pads: [{ id: id * 10, uuid: `p${id}`, kind: 'PALETTE' as const, palette: { id } as never }],
     })
     return {

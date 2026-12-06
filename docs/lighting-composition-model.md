@@ -1043,6 +1043,15 @@ reference to exactly one palette, Look, cue or busk stack (`busk_pages` → `bus
 `busk_banks` → `busk_pads`, `models/buskLayout.kt`). One record may sit on several pads. Nothing is
 positioned by hand, so nothing overlaps.
 
+**A bank has a kind** (`docs/plans/running-bank-plan.md` D1, D3): `busk_banks.kind` is `PADS` or
+`RUNNING`, by name in a `varchar` as `flow` is. A **Running bank** holds no pads and shows the live
+stacks instead; `off_page_only`, default true and read on no other kind, leaves out a stack with a
+stack pad on the bank's page. The layout write refuses a Running bank with pads (`BUSK_LAYOUT_INVALID`,
+naming the bank), and the append — so the hand's place and `set_busk_pads`' `ADD` and `MOVE` too —
+refuses to put a pad in one (`BUSK_BANK_RUNNING`). Its `solo` and `flow` are stored and read by
+nothing. It counts in the bank numbering OSC addresses pads by, as an empty bank does. Every writer of
+a page carries both fields, and a layout write that names neither writes a pad bank.
+
 **A pad is an enrichment, never content and never a guard.** Deleting a palette, Look or cue
 deletes its pads inside the same transaction — the record's route sweeps them by hand, since SQLite
 enforces no cascade — and the palette and Look delete guards do not count pads as a use. Sync
