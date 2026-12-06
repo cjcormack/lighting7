@@ -4,19 +4,24 @@ import type { ProjectSummary } from '@/api/projectApi'
 import { LiveRow, StatusRow } from '@/components/projectHome/HomeParts'
 import { OffRigDot } from '@/components/NotOnRig'
 import { keepAwakeLine, useKeepAwakeState } from '@/hooks/useKeepAwake'
-import { outputLineOf, programmerLineOf, stacksFaceOf } from '@/lib/phoneHome'
+import { controlFaceOf, outputLineOf, programmerLineOf, stacksFaceOf } from '@/lib/phoneHome'
 import { RIG_DOT_LABEL, rigDotOf, type RigDot } from '@/lib/projectSwitch'
 import { useShowViewPath } from '@/lib/showPosition'
 import { checkFixtureName } from '@/lib/check'
 import { openNotesFace } from '@/lib/fixtureNotes'
-import { phoneCheckPath, phoneNotesPath } from '@/lib/phoneViews'
+import { phoneCheckPath, phoneControlPath, phoneNotesPath } from '@/lib/phoneViews'
+import { useProgrammerFade } from '@/lib/programmerFade'
 import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
+import { useProgrammerClear } from '@/components/programmer/useProgrammerClear'
+import { useProgrammerContent } from '@/components/programmer/useProgrammerContent'
 import { OFF_RIG_LABEL, navItems, type NavItem } from '@/navigation'
 import { useArtNetReachability } from '@/store/artNet'
 import { useAuthStatusQuery } from '@/store/auth'
 import { useCheck } from '@/store/check'
 import { useProjectCueStackListQuery } from '@/store/cueStacks'
 import { useFixtureNoteListQuery } from '@/store/fixtureNotes'
+import { useGroupListQuery } from '@/store/groups'
 import { useGrandMasterLevel } from '@/store/grandMaster'
 import { useProgrammerSummaryQuery } from '@/store/programmer'
 import { useRigSafety } from '@/store/rigSafety'
@@ -60,7 +65,7 @@ export function RigCard({ current }: { current: ProjectSummary | null }) {
       <dl className="divide-y text-sm [&_dt]:w-20">
         <LiveRow projectId={current.id} />
         <OutputRow dot={dot} />
-        <ProgrammerRow />
+        <ProgrammerRow projectId={current.id} />
       </dl>
     </section>
   )
@@ -80,11 +85,29 @@ function OutputRow({ dot }: { dot: RigDot }) {
   )
 }
 
-/** The programmer's entry count and blind state, as `ProgrammerIndicator` reads them. */
-function ProgrammerRow() {
+/**
+ * The programmer's entry count and blind state, as `ProgrammerIndicator` reads them, and *Clear*: the
+ * programmer action bar's, at its fade, with no confirmation since undo takes it back. It is there
+ * while the programmer holds anything the bar's Clear would release, and waits for the desk (D6).
+ */
+function ProgrammerRow({ projectId }: { projectId: number }) {
   const { data: summary } = useProgrammerSummaryQuery()
+  const { hasContent } = useProgrammerContent(projectId)
+  const connected = useIsDeskConnected()
+  const fade = Number(useProgrammerFade()) || 0
+  const clear = useProgrammerClear(projectId)
   return (
-    <StatusRow label="Programmer" fact="programmer">
+    <StatusRow
+      label="Programmer"
+      fact="programmer"
+      actions={
+        hasContent && (
+          <Button variant="outline" size="sm" disabled={!connected} onClick={() => clear(fade)} data-programmer-clear="">
+            Clear
+          </Button>
+        )
+      }
+    >
       {programmerLineOf(summary?.entryCount ?? 0, summary?.blind ?? false)}
     </StatusRow>
   )
@@ -96,7 +119,7 @@ const TILE_NAV_IDS = ['program', 'fx'] as const
 /**
  * One tile per view a phone opens, two across, and none for a view the project has not got (a
  * venue has no Show or Busk). Check comes first, outlined while a check is up, then Notes, which are
- * the desk's and need no rig. Off the rig the live views' tiles are muted, as the sidebar's rows are,
+ * the desk's and need no rig, then Control. Off the rig the live views' tiles are muted, as the sidebar's rows are,
  * and open the same *not on the rig* page. *Full desk* is the project's home, where nothing is taken
  * away.
  */
@@ -115,6 +138,7 @@ export function PhoneTiles({ project }: { project: ProjectSummary }) {
     <div className="grid grid-cols-2 gap-2" data-phone-tiles="">
       <CheckTile project={project} />
       <NotesTile projectId={project.id} />
+      <ControlTile project={project} />
       {live.map((item) => (
         <Tile
           key={item.id}
@@ -154,6 +178,15 @@ function CheckTile({ project }: { project: ProjectSummary }) {
 function NotesTile({ projectId }: { projectId: number }) {
   const { data: notes } = useFixtureNoteListQuery()
   return <Tile id="notes" to={phoneNotesPath(projectId)} label="Notes" face={openNotesFace(notes)} />
+}
+
+/** Control's tile: how many fixtures and groups the rig has to set, read only while the project is on it. */
+function ControlTile({ project }: { project: ProjectSummary }) {
+  const onRig = project.isCurrent
+  const { data: patches } = useVisiblePatchListQuery(project.id, { skip: !onRig })
+  const { data: groups } = useGroupListQuery(undefined, { skip: !onRig })
+  const face = onRig ? (controlFaceOf(patches?.length, groups?.length) ?? 'Find and set') : OFF_RIG_LABEL
+  return <Tile id="control" to={phoneControlPath(project.id)} label="Control" face={face} offRig={!onRig} />
 }
 
 function Tile({

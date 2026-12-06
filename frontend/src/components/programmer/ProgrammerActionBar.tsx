@@ -21,11 +21,7 @@ import {
 } from '@/components/ui/select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { setProgrammerFade, useProgrammerFade } from '@/lib/programmerFade'
-import {
-  programmerClearAll,
-  programmerSetBlind,
-  useProgrammerSummaryQuery,
-} from '@/store/programmer'
+import { programmerSetBlind, useProgrammerSummaryQuery } from '@/store/programmer'
 import { useIsDeskConnected } from '@/store/status'
 import { useProjectCueStackListQuery } from '@/store/cueStacks'
 import { includedCueEntry, includedTargetParts } from '@/lib/includedTarget'
@@ -35,12 +31,8 @@ import { NewPaletteFromSelectionSheet } from './NewPaletteFromSelectionSheet'
 import { AddLookAndInclude } from './AddLook'
 import { useMarquee } from '@/components/fixtures-list/marqueeContext'
 import { useCommandDoor } from './commandDoors'
-import { toast } from 'sonner'
-import { awaitHistoryStep } from '@/store/history'
-import { ProgrammerUndoRedo, useProgrammerUndo } from './ProgrammerUndoRedo'
-
-/** One Clear toast at a time: a second Clear replaces the first's Undo. */
-const CLEAR_TOAST_ID = 'programmer-cleared'
+import { ProgrammerUndoRedo } from './ProgrammerUndoRedo'
+import { useProgrammerClear } from './useProgrammerClear'
 
 /** Fade options for Clear and for entering/leaving Blind, in milliseconds. */
 const FADE_OPTIONS = [
@@ -141,17 +133,8 @@ export function ProgrammerActionBar({ projectId }: { projectId: number }) {
   // anyway, and Clear and Blind reading one variable is what keeps them fading by the same amount.
   const fade = Number(fadeMs) || 0
 
-  // Clear's toast carries Undo (undo plan §4.3), naming the Clear's own step once the history has it,
-  // so it undoes the Clear however many steps come after.
-  const { revision, undo } = useProgrammerUndo(projectId)
-  const clear = () => {
-    const step = awaitHistoryStep(revision, 'Clear')
-    programmerClearAll(fade)
-    void step.then((id) => {
-      if (id == null) return
-      toast('Programmer cleared', { id: CLEAR_TOAST_ID, action: { label: 'Undo', onClick: () => undo(id) } })
-    })
-  }
+  const clearAll = useProgrammerClear(projectId)
+  const clear = () => clearAll(fade)
 
   // Clear releases programmer values, programmer-band FX, held scenery and layers alike: gating it on
   // the entry count alone would leave the documented escape hatch disabled in exactly the case an

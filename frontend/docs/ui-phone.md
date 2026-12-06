@@ -21,16 +21,22 @@ From the top, in `PhoneShell` with the drawer's button where the other views hav
   (`components/projectHome/HomeParts.tsx`); **Output** is *Sending · GM 100% · 4 of 4 controllers*,
   the dot as a word, the grand master and how many of `artNet.reachability`'s controllers answer
   (`outputLineOf` in `lib/phoneHome.ts`); **Programmer** is what `ProgrammerIndicator` reads, the
-  value count and Blind. *Clear* joins it with Control. With nothing on the rig the card says so.
+  value count and Blind, with *Clear* while the programmer holds anything the programmer action bar's
+  Clear would release (`useProgrammerContent`): the bar's own Clear (`useProgrammerClear`), at the
+  programmer's fade, with its Undo toast and no confirmation, since undo takes it back; disabled while
+  the desk is lost. With nothing on the rig the card says so.
 - **The tiles**, two across: Check first (§"Check"), outlined while a check is up with *14 of 58 ·
   LX1 Fresnel C up* on its face, and *One light at a time* otherwise; then Notes (§"Notes"), *3 open* or
-  *None open*, never muted and on a venue's Phone home too, since notes need no rig; then Show and Busk, from their sidebar rows (`navItems`' `program` and `fx`,
+  *None open*, never muted and on a venue's Phone home too, since notes need no rig; then Control
+  (§"Control"), *58 fixtures · 24 groups*, on a venue's too, since a venue's programmer is for focus;
+  then Show and Busk, from their sidebar rows (`navItems`' `program` and `fx`,
   so the label, path and venue rule are the sidebar's), then *Full desk*, the project's home, where
   nothing is taken away (D4). Show's face is its stack count. A tile arrives with the session that
-  builds its view (P4), and a venue gets none for the views it has not got. Off the rig, Check, Show and
-  Busk are muted with the sidebar's hollow dot and *Needs the project on the rig*, read no counts, and
-  open the view's own route, whose `RigGate` draws the *not on the rig* page; Phone home says above
-  them that the project is not on the rig.
+  builds its view (P4), and a venue gets none for the views it has not got. Off the rig, Check, Control,
+  Show and Busk are muted with the sidebar's hollow dot and *Needs the project on the rig*, read no counts, and
+  open the view's own route, which says the project is not on the rig: Check's and Control's in a
+  paragraph of their own, Show's and Busk's through `RigGate`'s *not on the rig* page. Phone home says
+  above them that the project is not on the rig.
 - **The foot**: the signed-in user, and the keep-awake line.
 
 ### The phone shell
@@ -149,6 +155,33 @@ view has no `RigGate`, and its Phone home tile is never muted.
 carries the count of the fixture's open notes, which opens them with a tick each
 (`components/notes/FixtureNotesBadge.tsx`, `ui-programmer.md`).
 
+### Control
+
+**`/projects/:id/phone/control` finds a fixture or a group, then sets it** (D25;
+`routes/PhoneControl.tsx`). Its writes go to the live programmer, so off the rig it says the project is
+not on it and offers nothing.
+
+- **The filter**, at the top and not scrolled away: a name or key, case ignored, or an address, `2/14`
+  (or `2-14`, `2.14`) for a fixture in universe 2 whose channels take in 14, and `2/` for universe 2
+  (`patchMatches` in `lib/phoneControl.ts`). The universe matches in every subnet, as the desk prints
+  an address without one. Groups match by name.
+- ***Groups*** first, the show's groups with their member counts; then **the fixtures under their
+  bars** in Check's *By bar* order (`controlSections`): the bars in their order, each one's fixtures
+  along it from the end Check starts from (`barDirectionOf` in `lib/checkCard.ts`, the backend's rule,
+  so the list and Check's card never disagree), a fixture with no offset after the rest; then *On no
+  bar*, in patch order. Infrastructure is not listed.
+- **Each fixture's level**, as the output has it: its dimmer, else its elements' dimmers, else its
+  colour's brightest emitter, or its elements' (a pixel bar's), as the stage reads a dimmerless head;
+  nothing for a fixture with none.
+  The list reads the descriptors the fixture list already loads (`useFixtureLookup`).
+- **A tap opens the fixture sheet** (`TargetFixtureSheet`, the busk view's mount, `ui-programmer.md`
+  §"The fixture sheet") on the fixture or the group, at half height and **not modal**, so the list
+  above still scrolls, the row it is open on is marked, and another tap moves the sheet onto that
+  target. On a phone held upright, where it is the bottom sheet, the list gains half a screen at its
+  foot while it is open, and a tapped row scrolls up above the sheet. On an iPad or a desk browser
+  it is the right-hand sheet, likewise not modal: a press outside leaves it open. The sheet is the existing one, whole: Control writes no control of its own, and its
+  writes are ordinary programmer values that stay until cleared (Phone home's *Clear*).
+
 ### The Check chip
 
 **Every desk window says a check is up** (D17; `components/check/CheckChip.tsx`): *Check · LX1
@@ -160,9 +193,11 @@ patch list (`lib/check.ts`'s `checkFixtureName`), not the card's lib, which impo
 `routes/PhoneCheck.test.tsx` pins the view and the list against a fake state,
 `components/check/CheckChip.test.tsx` the chip, `lib/checkCard.test.ts` which end a bar is read from,
 `lib/checkList.test.ts` the tally, the list's headings and the state's parse, and
-`routes/PhoneHome.test.tsx` the tiles. `routes/PhoneNotes.test.tsx` pins the Notes view,
+`routes/PhoneHome.test.tsx` the tiles and *Clear*. `routes/PhoneNotes.test.tsx` pins the Notes view,
 `lib/fixtureNotes.test.ts` its groups and the tile's count, and `components/patches/PatchSheet.test.tsx`
 and `components/fixtureSheet/FixtureSheet.test.tsx` the desk's column and badge.
+`routes/PhoneControl.test.tsx` pins Control's list, filter and sheet, and `lib/phoneControl.test.ts` its
+order and the filter's address forms.
 
 ### Keep awake
 

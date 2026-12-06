@@ -276,8 +276,8 @@ session N — title*. Never merge a later session's PR before an earlier one.
 | 2 | Check: one light at a time | merged | `claude/intelligent-edison-blktvu` | [#529](https://github.com/cjcormack/lighting7/pull/529) | `86152d19` |
 | 3 | Check: the list and the tally | merged | `claude/epic-albattani-6zfrko` | [#532](https://github.com/cjcormack/lighting7/pull/532) | `2fc21093` |
 | 4 | Check: moving heads | merged | `claude/blissful-faraday-us7hmt` | [#534](https://github.com/cjcormack/lighting7/pull/534) | `b5750a57` |
-| 5 | Notes | in review | `claude/jolly-dirac-lth0ru` | | |
-| 6 | Control | planned | | | |
+| 5 | Notes | merged | `claude/jolly-dirac-lth0ru` | [#543](https://github.com/cjcormack/lighting7/pull/543) | `efc8ca4a` |
+| 6 | Control | in review | `claude/focused-keller-jek0ii` | | |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
@@ -649,6 +649,38 @@ Read `docs/database-engineering.md` and `docs/sync-engineering.md` §"How to add
   attribute lookup. Control mounts the existing sheet and should add none; say so in the PR, or
   flag it if the list's level column makes one.
 - **Checks:** `npm run check:quick`.
+
+**As run** (2026-12-06):
+
+- **Session 2's order is mirrored in the frontend** (`controlSections` in `lib/phoneControl.ts`), since
+  the list is the patch list's and no backend door gives the order: bars by `sortOrder` then id, each
+  bar's fixtures by offset from the end `show/CheckList.kt` starts from, a fixture with no offset after
+  the rest, then the fixtures on no bar in patch order. Which end that is moved into one function,
+  `barDirectionOf` in `lib/checkCard.ts`, which Check's card (*from SL*) reads too.
+- **An address matches inside a fixture's channels:** `2/14` keeps a fixture in universe 2 whose
+  footprint takes in channel 14, not only one starting there; `2/` keeps the universe, and `2-14` and
+  `2.14` read as `2/14`, the first being how the desk prints an address. The universe matches in every
+  subnet, since the desk spells no address with one (`formatPatchAddress`).
+- **The level** is the fixture's dimmer, else its elements' dimmers, else its colour's brightest
+  emitter, or its elements' colours' (a dimmerless head or pixel bar, read as the stage reads it); a
+  fixture with none shows no level. Groups
+  show their member count, not a level, as the design page draws them.
+- **The sheet is not modal**, as the Stage view's is, so "the list still scrolls and a second tap swaps
+  the target" holds; the busk view's stays modal. Both mount it through `TargetFixtureSheet`
+  (`components/fixtureSheet/`), the busk view's mount lifted out of `BuskFixtureSheet` with `modal` as
+  the host's call, on the desk's right-hand form as on the phone's. On the bottom sheet the list gains
+  half a screen at its foot while the sheet is open, and the tapped row scrolls above the sheet.
+- **Phone home's *Clear*** is the action bar's own, lifted into `useProgrammerClear`: the programmer's
+  stored fade and the Undo toast. It shows while the programmer holds anything the bar's Clear would
+  release (`useProgrammerContent`, as the bar gates it), not only while it holds values, and is
+  disabled while the desk is lost (D6).
+- **The Control tile** reads *58 fixtures · 24 groups*, the design page's face, and is on a venue's
+  Phone home too, since a venue's programmer is for focus; off the rig it is muted, as Check's is.
+- **Followups gate:** no item fires. Control mounts the existing sheet and adds no consumer of the
+  fixture and group attribute lookup (`useTargetAttributes`, `FU-FE-USE-TARGET-PROPERTIES`, completed):
+  the level column reads `findDimmerAttribute` and the colour descriptor off the fixture list
+  `useFixtureLookup` already loads, as the compact cards and stage markers do, through the existing
+  value hooks.
 
 ## 6. Migration
 

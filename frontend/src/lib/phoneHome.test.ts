@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { controllersLineOf, outputLineOf, programmerLineOf, stacksFaceOf } from './phoneHome'
+import { controlFaceOf, controllersLineOf, outputLineOf, programmerLineOf, stacksFaceOf } from './phoneHome'
 
 describe('Phone home’s lines', () => {
   it('counts the controllers that answer', () => {
@@ -30,5 +30,11 @@ describe('Phone home’s lines', () => {
   it('counts Show’s stacks only when read', () => {
     expect(stacksFaceOf(undefined)).toBeUndefined()
     expect(stacksFaceOf(8)).toBe('8 stacks')
+  })
+
+  it('counts Control’s fixtures and groups only once both are read', () => {
+    expect(controlFaceOf(58, undefined)).toBeUndefined()
+    expect(controlFaceOf(58, 24)).toBe('58 fixtures · 24 groups')
+    expect(controlFaceOf(1, 1)).toBe('1 fixture · 1 group')
   })
 })
