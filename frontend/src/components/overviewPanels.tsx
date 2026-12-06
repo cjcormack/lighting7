@@ -111,6 +111,7 @@ const BY_ID = Object.fromEntries(DESCRIPTORS.map((d) => [d.id, d])) as Record<
 interface PanelVisibility {
   isVisible: boolean
   toggle: () => void
+  show: () => void
   available: boolean
 }
 
@@ -119,8 +120,12 @@ export interface OverviewPanel extends OverviewPanelDescriptor {
   /** Stored visibility; the panel is drawn only while it is also [available]. */
   isVisible: boolean
   toggle: () => void
+  /** Opens the panel, leaving an open one open. */
+  show: () => void
   /** False while the rig has nothing for the panel (Pyro with no cannon): no toggle, no palette row, no panel. */
   available: boolean
+  /** Why the panel is held shut right now, when it is; its toggle is then disabled. */
+  heldShut?: string
 }
 
 /**
@@ -165,13 +170,13 @@ export function useOverviewPanels(): {
   const hasTriggers = useRigHasTriggers()
 
   const visibility: Record<OverviewPanelId, PanelVisibility> = {
-    stage: { isVisible: stage.isVisible, toggle: stage.toggle, available: true },
-    fixtures: { isVisible: fixtures.isVisible, toggle: fixtures.toggle, available: true },
-    speedMasters: { isVisible: speedMasters.isVisible, toggle: speedMasters.toggle, available: true },
-    cueSlots: { isVisible: cueSlots.isVisible, toggle: cueSlots.toggle, available: true },
-    grandMaster: { isVisible: grandMaster.isVisible, toggle: grandMaster.toggle, available: true },
-    running: { isVisible: running.isVisible, toggle: running.toggle, available: true },
-    pyro: { isVisible: pyro.isVisible, toggle: pyro.toggle, available: hasTriggers },
+    stage: panelVisibility(stage),
+    fixtures: panelVisibility(fixtures),
+    speedMasters: panelVisibility(speedMasters),
+    cueSlots: panelVisibility(cueSlots),
+    grandMaster: panelVisibility(grandMaster),
+    running: panelVisibility(running),
+    pyro: panelVisibility(pyro, hasTriggers),
   }
 
   const all = DESCRIPTORS.map((d) => ({ ...d, ...visibility[d.id] }))
@@ -185,9 +190,36 @@ export function useOverviewPanels(): {
   }
 }
 
+function panelVisibility(
+  { isVisible, toggle, show }: ReturnType<typeof usePersistentToggle>,
+  available = true,
+): PanelVisibility {
+  return { isVisible, toggle, show, available }
+}
+
 /** The header button for one overview panel. */
 export function OverviewToggle({ panel }: { panel: OverviewPanel }) {
-  const { icon: Icon, label, noun, isVisible, toggle, toggleChip: Chip } = panel
+  const { icon: Icon, label, noun, isVisible, toggle, toggleChip: Chip, heldShut } = panel
+  if (heldShut != null) {
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span tabIndex={0}>
+            <Button
+              variant="ghost"
+              size="icon"
+              disabled
+              aria-label={label}
+              className="text-primary-foreground opacity-50"
+            >
+              <Icon className="size-5" />
+            </Button>
+          </span>
+        </TooltipTrigger>
+        <TooltipContent>{heldShut}</TooltipContent>
+      </Tooltip>
+    )
+  }
   if (Chip) return <Chip isVisible={isVisible} onToggle={toggle} />
   return (
     <Tooltip>

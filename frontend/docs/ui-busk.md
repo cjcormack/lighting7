@@ -543,31 +543,61 @@ Include sheet toasts them), and a stack pad is refused (`INCLUDE_NEEDS_CUE`, toa
 held palette and Look pad in press order and lets the holds go, so Record then picks up what was
 busked. A surface's `armInclude` key is the device's own, and never arms this window.
 
-**The Running strip** (show-run-fixes plan D7, `components/busking/RunningStrip.tsx`) sits between
-the page strip and the pads (not in Rig focus, not while editing): one card per live stack, busk
-stacks first, then a show stack still on off the playhead, then the playhead. A card reads its stack
-through `useStackRun`, so it needs nothing the backend does not already send: a live dot and name,
-the live cue and its place (*Q2 Blue sweep · 2 / 4*), *→ next* (or *→ release*, *last cue*), a bar
-that is the live fade in green or else the auto-advance countdown in amber, with a 66 px slot on its
-right reading *2.1 s* (green) or *next 1.2 s* (amber) and blank otherwise (whole seconds from 10 s,
-*m:ss* from a minute, `remainLabel`), then one line of glyphs for loop / release at end / stay at
-end and a busk stack's adds / replaces, and the transport. **The card is 148 px tall in every
-state** (running-bank plan D5): six rows of one line, the glyph row clipped rather than wrapped, so
-a fade or a follow starting never resizes the strip. Its **Back** is the stack's advance back and
-**Release** its stop over its release time; **GO** starts the stack if the list has it stopped and
-advances it otherwise, the branch the Show view's GO makes. The stack need not have a pad on any
-page. **The playhead's card has no transport** (P2): it is there so the strip answers "what is
-running?" whole; *playhead* is on its glyph row, and its one button, *Show view*, sits in the
-transport row and goes where the show's GO is, at the stack and cue the Show view last had
-(`useShowViewPath`). Nothing runs, nothing is drawn. The same component is the *Running* overview
-panel (`ui-shell.md`), which `Layout` keeps shut on the busk view so the strip is drawn once.
+**A Running bank** (running-bank plan, `components/busking/RunningBank.tsx`) is a bank of kind
+`RUNNING` that holds the live stacks' cards in place of pads. The operator places it: the Library
+tab's *Layout* section heads the palette with one row, *Running*, lifted by its grip as a bank is
+(`busk-layout`, drag id `layout:running`) and landing only where a bank would, under a bank, in a
+gutter or on the new-row zone, as a new bank named *Running* (`newRunningBank`). A page may hold
+several, and no page has one until it is placed. It takes no pad: its body is no drop target, the
+*Add to busk page* menu leaves it out, and it offers no hand target.
+
+Its cards are the live stacks in `runningStacks`' order: busk stacks, then a show stack still on off
+the playhead, then the playhead. **It has one height whatever runs**: the cards sit in one row that
+scrolls sideways, its body 160 px (a 148 px card and room for a scrollbar), and with no card to show a
+placeholder of the card's height says *Nothing running*. With *Only stacks off this page* on, the
+default (`offPageOnly`), it leaves out the stacks with a stack pad on the page (`stackIdsOnPage`),
+since the pad already shows the run; the header then says *N on this page*, the placeholder *Nothing
+else running · N on this page* when that leaves nothing, and a tap on the count rings those pads
+briefly (`lib/buskHighlight.ts`: a flash, or a still ring under reduced motion). Editing, its header
+has the grip, the name field, *Only stacks off this page* in Solo's place and a menu with no Flow,
+and its body draws the placeholder rather than live cards; `solo` and `flow` are stored and never
+read on it. Rig focus folds the page away, and the bank with it.
+
+**The card** (`RunningCard`, in `RunningStrip.tsx`) reads its stack through `useStackRun`, so it
+needs nothing the backend does not already send: a live dot and name, the live cue and its place
+(*Q2 Blue sweep · 2 / 4*), *→ next* (or *→ release*, *last cue*), a bar that is the live fade in green
+or else the auto-advance countdown in amber, with a 66 px slot on its right reading *2.1 s* (green) or
+*next 1.2 s* (amber) and blank otherwise (whole seconds from 10 s, *m:ss* from a minute,
+`remainLabel`), then one line of glyphs for loop / release at end / stay at end and a busk stack's
+adds / replaces, and the transport. **The card is 148 px tall in every state** (running-bank plan
+D5): six rows of one line, the glyph row clipped rather than wrapped. Its **Back** is the stack's
+advance back and **Release** its stop over its release time; **GO** starts the stack if the list has
+it stopped and advances it otherwise, the branch the Show view's GO makes (`useRunningControls`). The
+stack need not have a pad on any page. **The playhead's card has no transport** (P2): *playhead* is
+on its glyph row, and its one button, *Show view*, sits in the transport row and goes where the
+show's GO is, at the stack and cue the Show view last had (`useShowViewPath`). The same cards in a
+row are the *Running* overview panel (`ui-shell.md`), which `Layout` keeps shut only while the busk
+view draws a Running bank (`lib/runningPanel.ts`, a per-window fact the view writes and clears on
+unmount). On the chromed desk the busk view draws no strip of its own above the pads. **Where the
+panel cannot be drawn**, while chromeless (Immersive, or Busk on a phone), `Layout` says so through
+the same module, and the busk view keeps drawing the strip between the page strip and the pads on a
+page without a Running bank (not in Rig focus, not while editing), so "what is running?" is never
+left without an answer. That strip holds a card's height with a *Nothing running* placeholder while
+nothing runs, so the pads do not move there either. While the busk view draws a Running bank the
+app bar's *Running* toggle is disabled, so a click cannot change the stored setting unseen.
 
 **A cue pad lit only by a stack names it**: *in Chase A · 2 / 4*, the running stack whose live cue
 it is (`stackHoldingCue`, a busk stack before a show stack) and that stack's place, on a line under
 the face. Every cue pad keeps the line's room, so a chase moving on reflows no row. The line is a sibling
-button of the pad, not part of it: the pad's tap takes the cue loose, the line's scrolls the strip to
-the stack's card (`revealRunningCard`). A loose-held pad, a pad in edit mode, and a cue no running
-stack has live draw no line.
+button of the pad, not part of it: the pad's tap takes the cue loose, and the line's goes to the
+first place the page has (`revealStackOnPage`): the stack's card on the page, in a Running bank or
+the chromeless strip; else the stack's own pad on the page, scrolled to and ringed as *N on this
+page* rings it; else the Running overview panel, opened (never toggled shut) and scrolled to the card
+once it renders, but only while the panel can be drawn and no Running bank holds it shut; else the
+page's Running bank or strip, scrolled to and ringed. A request the panel cannot answer is never
+made, one it can no longer answer is dropped, and one whose card never appears lapses after two
+seconds. Each tap rings afresh, a second one flashing again. A loose-held pad, a pad in edit mode,
+and a cue no running stack has live draw no line.
 
 **A stack pad keeps four lines in every state** (running-bank plan D6): the name, then the live cue,
 *→ next* and *next in 1.2 s* while running, *— stopped* and *GO starts Q1 …* while stopped, *no
@@ -597,7 +627,7 @@ unit test can make. Three rules run through it:
 
 - **Addresses, not ids.** A pad, bank or column created by the *previous* gesture has no id yet —
   the layout PUT mints it — so drag ids and every position are index tuples (`bpad:{r}.{c}.{b}.{p}`,
-  `bbody:`, `bbank:`, `bunder:`, `bgut:`, `bnewrow`, `palette:`). Ids are read in **one** place,
+  `bbody:`, `bbank:`, `bunder:`, `bgut:`, `bnewrow`, `palette:`, `layout:`). Ids are read in **one** place,
   `toLayoutRequest`, at commit. React keys are `uuid ?? localKey` for the same reason, and a **row's
   key is its first column's uuid** — a row has no identity on either side of the wire, and an index
   key over a list that gets rows spliced out of the middle is the classic remount bug.

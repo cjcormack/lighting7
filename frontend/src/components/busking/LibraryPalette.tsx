@@ -8,7 +8,7 @@ import { ATTRIBUTE_FAMILIES, FAMILY_LABELS, type AttributeFamily } from '@/lib/a
 import { usePaletteListQuery } from '@/store/palettes'
 import { useLookListQuery } from '@/store/looks'
 import { useProjectCueStackListQuery } from '@/store/cueStacks'
-import { buskPaletteId, type PaletteRecord } from '@/lib/buskLayout'
+import { buskLayoutPieceId, buskPaletteId, type PaletteRecord } from '@/lib/buskLayout'
 import { canHandLand } from '@/lib/handTargets'
 import type { BuskCue } from '@/api/buskApi'
 import { isCueRow } from '@/api/cueStacksApi'
@@ -22,7 +22,7 @@ import {
   padFaceOf,
   type PadFace,
 } from './padFace'
-import type { BuskPaletteDragData } from './buskDnd'
+import type { BuskLayoutDragData, BuskPaletteDragData } from './buskDnd'
 import { RigPalette } from './RigPalette'
 
 /**
@@ -141,6 +141,47 @@ function PaletteRowItem({
       <span className="inline-flex h-4 shrink-0 items-center rounded-full border px-1.5 text-[10px]">
         {row.badge}
       </span>
+    </div>
+  )
+}
+
+/**
+ * The *Layout* section's one row: a Running bank, lifted as a bank is (by its grip) and landing where
+ * a bank would — under a bank, in a gutter or on the new-row zone. A record lands only on pads, which
+ * is why it is not one of the rows below. No *on page* tag: a page may hold several.
+ */
+function RunningLayoutRow() {
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+    id: buskLayoutPieceId('RUNNING'),
+    data: { type: 'busk-layout', piece: 'RUNNING', name: 'Running' } satisfies BuskLayoutDragData,
+  })
+  return (
+    <div
+      ref={setNodeRef}
+      data-layout-piece="RUNNING"
+      className={cn('flex min-h-10 items-center gap-2.5 px-2.5 py-2 text-[13px]', isDragging && 'opacity-35')}
+    >
+      <button
+        type="button"
+        {...attributes}
+        {...listeners}
+        aria-label="Place a Running bank"
+        className="shrink-0 cursor-grab touch-none text-muted-foreground"
+      >
+        <GripVertical className="size-3.5" />
+      </button>
+      <div className="min-w-0 flex-1">
+        <div className="truncate">Running</div>
+        <div className="truncate text-[11px] text-muted-foreground">live stacks, one line</div>
+      </div>
+    </div>
+  )
+}
+
+function PaletteSectionLabel({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="border-t first:border-t-0 bg-muted/30 px-3 py-1 text-[10px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+      {children}
     </div>
   )
 }
@@ -396,6 +437,9 @@ function LibraryTab({
         </div>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
+        <PaletteSectionLabel>Layout</PaletteSectionLabel>
+        <RunningLayoutRow />
+        <PaletteSectionLabel>Records</PaletteSectionLabel>
         {shown.length === 0 ? (
           <p className="p-4 text-center text-[12px] text-muted-foreground">
             Nothing here matches. Clear the search or the filters.
@@ -412,7 +456,7 @@ function LibraryTab({
         )}
       </div>
       <div className="shrink-0 border-t px-3 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
-        Every row is a pad waiting to be placed. Long-press lifts on touch.
+        Every record is a pad waiting to be placed. Long-press lifts on touch.
       </div>
     </>
   )

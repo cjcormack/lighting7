@@ -264,6 +264,15 @@ describe('what each source may land on', () => {
     ).toEqual({ kind: 'bank-under', at: BANK_0 })
   })
 
+  it('lets the palette’s Running row land where a bank would, and on no pad or bank body', () => {
+    const opts = { source: 'layout' as const, activeId: 'layout:running' }
+    expect(hover(PAD_1, opts)).toBeNull()
+    expect(hover(buskBankBodyId(BANK_0), opts)).toBeNull()
+    expect(hover(buskBankUnderId(BANK_0), opts)).toEqual({ kind: 'bank-under', at: BANK_0 })
+    expect(hover(buskGutterId(0, 1), opts)).toEqual({ kind: 'new-column', row: 0, column: 1 })
+    expect(hover(BUSK_NEW_ROW_ID, opts)).toEqual({ kind: 'new-row' })
+  })
+
   it('lets a pad and a palette row land on none of the bank zones', () => {
     for (const source of ['pad', 'palette'] as const) {
       const opts = { source, activeId: source === 'pad' ? buskPadId({ ...BANK_0, pad: 0 }) : 'palette:look:9' }

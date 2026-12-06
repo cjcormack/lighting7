@@ -1,10 +1,11 @@
 import type { Active, ClientRect } from '@dnd-kit/core'
-import type { BuskPage } from '@/api/buskApi'
+import type { BuskBankKind, BuskPage } from '@/api/buskApi'
 import type { BuskRig } from '@/api/buskRigApi'
 import {
   dropTargetFor,
   parseBuskDragId,
   type BankAddress,
+  type BuskLayoutPiece,
   type DragSource,
   type DropTarget,
   type PadAddress,
@@ -41,6 +42,7 @@ export interface BuskBankDragData {
   type: 'busk-bank'
   at: BankAddress
   name: string
+  kind: BuskBankKind
   padCount: number
 }
 
@@ -60,7 +62,19 @@ export interface BuskPaletteDragData {
   slotEligible: boolean
 }
 
-export type BuskDragData = BuskPadDragData | BuskBankDragData | BuskPaletteDragData
+/** The palette's *Layout* section: a new bank, lifted the way a bank is. */
+export interface BuskLayoutDragData {
+  type: 'busk-layout'
+  piece: BuskLayoutPiece
+  name: string
+}
+
+export type BuskDragData = BuskPadDragData | BuskBankDragData | BuskPaletteDragData | BuskLayoutDragData
+
+/** Whether a lifted thing lands as a bank does: on the bank zones, never on a pad. */
+export function liftsBank(source: BuskDragData | null): boolean {
+  return source?.type === 'busk-bank' || source?.type === 'busk-layout'
+}
 
 /**
  * The rig's three sources (busk-further plan session 3). Same contract, other document: the rig
@@ -130,7 +144,7 @@ export const DROP_DEPTH = { pad: 3, bankBody: 2, bankUnder: 2, gutter: 1, newRow
 export function buskDragData(active: Active | null): BuskDragData | null {
   const data = active?.data.current
   if (data == null) return null
-  if (data.type === 'busk-pad' || data.type === 'busk-bank' || data.type === 'busk-palette') {
+  if (data.type === 'busk-pad' || data.type === 'busk-bank' || data.type === 'busk-palette' || data.type === 'busk-layout') {
     return data as BuskDragData
   }
   return null
@@ -139,6 +153,7 @@ export function buskDragData(active: Active | null): BuskDragData | null {
 export function dragSourceOf(data: BuskDragData): DragSource {
   if (data.type === 'busk-palette') return { kind: 'palette', record: data.record }
   if (data.type === 'busk-pad') return { kind: 'pad', at: data.at }
+  if (data.type === 'busk-layout') return { kind: 'layout', piece: data.piece }
   return { kind: 'bank', at: data.at }
 }
 
@@ -197,19 +212,21 @@ export type AnyDroppableKind = ParsedBuskId['kind'] | ParsedRigId['kind']
 /**
  * Which droppable kinds a source can land on.
  *
- * A pad or a palette row lands in a bank — on a pad, or on the body for an append; a bank lands on
- * the three bank zones. On the rig, a tile or a palette target lands on a tile, a row body or the
- * new-row zone, and a row lands on a row gap. **A rig source lands nowhere on the page and a page
- * source nowhere on the rig**: the two documents share one drag context and one pointer, and a
- * palette row dropped on a rig row is not a gesture. The droppables are also `disabled` per source
- * in the components (so dnd-kit's `over` never lights an illegal target), but the rule is stated
- * here as well because this is the half a test can reach: before it was, a bank drag over a pad
- * resolved to a pad target, drew a dashed slot inside the bank, and then went nowhere on drop —
- * `dropBank` refuses a pad target, so the gesture ended with no commit and no request.
+ * A pad or a palette row lands in a bank — on a pad, or on the body for an append; a bank, and the
+ * palette's *Layout* piece, land on the three bank zones. On the rig, a tile or a palette target
+ * lands on a tile, a row body or the new-row zone, and a row lands on a row gap. **A rig source
+ * lands nowhere on the page and a page source nowhere on the rig**: the two documents share one drag
+ * context and one pointer, and a palette row dropped on a rig row is not a gesture. The droppables
+ * are also `disabled` per source in the components (so dnd-kit's `over` never lights an illegal
+ * target), but the rule is stated here as well because this is the half a test can reach: before it
+ * was, a bank drag over a pad resolved to a pad target, drew a dashed slot inside the bank, and then
+ * went nowhere on drop — `dropBank` refuses a pad target, so the gesture ended with no commit and no
+ * request.
  */
 function canLand(source: AnyDragSourceKind, kind: AnyDroppableKind): boolean {
   switch (source) {
     case 'bank':
+    case 'layout':
       return kind === 'bank-under' || kind === 'gutter' || kind === 'new-row'
     case 'pad':
     case 'palette':

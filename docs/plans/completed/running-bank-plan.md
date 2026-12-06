@@ -1,6 +1,6 @@
 # The Running bank: what's running, where you put it, at a size that holds
 
-> **Document status: PLANNED, 2026-12-05.** Written from the design page Chris and Claude went
+> **Document status: DONE, 2026-12-06 — sessions 1–3 merged.** Planned 2026-12-05, written from the design page Chris and Claude went
 > through that day, with his answers to its two questions, both as recommended. Three sessions, each
 > one PR, each stacked on the one before while that one is unmerged, each run by `/next-session`
 > (§5). The page and the record are in [`running-bank-design/INDEX.md`](running-bank-design/INDEX.md).
@@ -137,8 +137,8 @@ draws the bank and removes the strip.
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
 | 1 | Fixed heights | merged | `claude/nifty-cannon-nhry4x` | [#540](https://github.com/cjcormack/lighting7/pull/540) | 596466b |
-| 2 | A bank's kind | in review | `claude/wizardly-hypatia-l80k59` | | |
-| 3 | The Running bank on the page | planned | | | |
+| 2 | A bank's kind | merged | `claude/wizardly-hypatia-l80k59` | [#541](https://github.com/cjcormack/lighting7/pull/541) | 6cdd2f8 |
+| 3 | The Running bank on the page | merged | `claude/gifted-archimedes-80vxyb` | [#545](https://github.com/cjcormack/lighting7/pull/545) | f1ed55d |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
@@ -224,6 +224,27 @@ the next; whoever merges the last fills its own.
   page, then the stack's pad on the page, then opens the overview panel and reveals the card there.
   The highlight on a pad is a short-lived ring, used by both this and *N on this page*, and off
   under `prefers-reduced-motion` beyond a static ring.
+  *As built:* the per-window fact is `F/lib/runningPanel.ts`, a sibling of `buskWindow.ts` held in
+  memory rather than `sessionStorage` (the mounted busk view writes it and clears it on unmount), and
+  it also carries the line's request to open the panel at a card. The busk view counts as showing a
+  Running bank while its page holds one and the page is drawn, so Rig focus offers the panel.
+  The plan missed that `Layout` draws no overview panel while chromeless (Immersive, and Show and
+  Busk on a phone), where the strip used to be the only answer to "what is running?". So `Layout`
+  also writes whether it can draw the panel, and where it cannot, the busk view keeps drawing the
+  strip above the pads on a page without a Running bank, holding a card's height with a
+  *Nothing running* placeholder while nothing runs; D8 holds on the chromed desk. The app bar's
+  *Running* toggle (and its palette row) is disabled while the busk view draws a Running bank. The line
+  tries a card anywhere on the page (a Running bank, or that strip), then the stack's pad, then the
+  panel, and asks for the panel only while it can open: drawable, and not held shut by a Running
+  bank. Otherwise it scrolls to and rings the page's Running bank or strip, which is also what a
+  Running bank on the page without the stack's card answers. The panel opens with `show`, never
+  `toggle`; a request is dropped once the panel cannot answer it, is spent only when its card is
+  revealed (the body watches for the cards to render), and lapses after two seconds. Each highlight
+  is a new generation, so a second tap flashes the ring again.
+  `canLand` lives in `F/components/busking/buskDnd.ts`, not `BuskEditProvider`; the *Running* row
+  drags as `busk-layout` with the id `layout:running`, and `newRunningBank()` mints the bank.
+  `RunningStrip.tsx` stays for the overview panel, and its card buttons' requests became
+  `useRunningControls`, which the busk view hands the bank through `PadBehaviour.running`.
 - **Glossary (D11):** a `done` row for *Running bank* in `docs/glossary.md` keyed to
   `frontend/docs/ui-busk.md`, and the Running strip's mention retired where docs name it.
 - **Tests:** `RunningBank.test.tsx` (order, the filter on and off, the count, the placeholder's two

@@ -1,16 +1,17 @@
-import { Fragment } from 'react'
+import { Fragment, useMemo } from 'react'
 import { useDroppable } from '@dnd-kit/core'
 import { Plus } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { BuskPage as BuskPageModel, BuskRow } from '@/api/buskApi'
-import { addBankColumn, addRow, buskGutterId, BUSK_NEW_ROW_ID } from '@/lib/buskLayout'
+import { addBankColumn, addRow, buskGutterId, BUSK_NEW_ROW_ID, stackIdsOnPage } from '@/lib/buskLayout'
 import { useBuskEdit } from './BuskEditProvider'
 import { BuskBankCluster } from './BuskBank'
-import { DROP_DEPTH, type BuskDropData } from './buskDnd'
+import { RunningBank } from './RunningBank'
+import { DROP_DEPTH, liftsBank, type BuskDropData } from './buskDnd'
 import type { PadBehaviour } from './padBehaviour'
 
 /**
- * A page: rows of columns of banks.
+ * A page: rows of columns of banks. A bank of kind `RUNNING` is drawn as a {@link RunningBank}.
  *
  * Widths are **shares of the row, in twelfths**, and this is the one place they become CSS — a
  * column of width 6 is a `6fr` track. They need not sum to twelve, so three quarter-columns simply
@@ -40,7 +41,7 @@ export const EDIT_COLUMN_MIN_PX = 150
 
 function BuskGutter({ row, column }: { row: number; column: number }) {
   const { editing, source } = useBuskEdit()
-  const draggingBank = source?.type === 'busk-bank'
+  const draggingBank = liftsBank(source)
   const { setNodeRef, isOver } = useDroppable({
     id: buskGutterId(row, column),
     data: {
@@ -68,10 +69,12 @@ function PageRow({
   row,
   rowIndex,
   behaviour,
+  onPageStackIds,
 }: {
   row: BuskRow
   rowIndex: number
   behaviour: PadBehaviour
+  onPageStackIds: ReadonlySet<number>
 }) {
   const { editing, commit } = useBuskEdit()
 
@@ -101,14 +104,15 @@ function PageRow({
         <Fragment key={column.uuid ?? column.localKey ?? `col-${columnIndex}`}>
           {editing && <BuskGutter row={rowIndex} column={columnIndex} />}
           <div className="flex min-w-0 flex-col gap-3">
-            {column.banks.map((bank, bankIndex) => (
-              <BuskBankCluster
-                key={bank.uuid ?? bank.localKey ?? `bank-${bankIndex}`}
-                bank={bank}
-                at={{ row: rowIndex, column: columnIndex, bank: bankIndex }}
-                behaviour={behaviour}
-              />
-            ))}
+            {column.banks.map((bank, bankIndex) => {
+              const key = bank.uuid ?? bank.localKey ?? `bank-${bankIndex}`
+              const at = { row: rowIndex, column: columnIndex, bank: bankIndex }
+              return bank.kind === 'RUNNING' ? (
+                <RunningBank key={key} bank={bank} at={at} onPageStackIds={onPageStackIds} running={behaviour.running} />
+              ) : (
+                <BuskBankCluster key={key} bank={bank} at={at} behaviour={behaviour} />
+              )
+            })}
           </div>
         </Fragment>
       ))}
@@ -132,7 +136,7 @@ function PageRow({
 
 function NewRowStrip() {
   const { editing, source, commit } = useBuskEdit()
-  const draggingBank = source?.type === 'busk-bank'
+  const draggingBank = liftsBank(source)
   const { setNodeRef, isOver } = useDroppable({
     id: BUSK_NEW_ROW_ID,
     data: { type: 'busk-drop', target: { kind: 'new-row' }, depth: DROP_DEPTH.newRow } satisfies BuskDropData,
@@ -166,6 +170,7 @@ export function BuskPageBody({
   behaviour: PadBehaviour
 }) {
   const { editing } = useBuskEdit()
+  const onPageStackIds = useMemo(() => stackIdsOnPage(page), [page])
 
   return (
     <div data-busk-page-body className="@container flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-3 pb-4">
@@ -178,6 +183,7 @@ export function BuskPageBody({
           row={row}
           rowIndex={index}
           behaviour={behaviour}
+          onPageStackIds={onPageStackIds}
         />
       ))}
       {page.rows.length === 0 && !editing && (

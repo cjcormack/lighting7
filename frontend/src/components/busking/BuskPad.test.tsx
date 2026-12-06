@@ -15,6 +15,7 @@ import { BuskPadButton } from './BuskPad'
 import { padFaceOf } from './padFace'
 import { renderDragOverlay } from '@/components/dnd/dragOverlayRegistry'
 import type { Active } from '@dnd-kit/core'
+import { highlightStackPads, resetStackPadHighlight, STACK_PAD_HIGHLIGHT_MS } from '@/lib/buskHighlight'
 import { assignTargetNow, closeAssignToSurface } from '@/components/surfaces/AssignToSurface'
 
 /**
@@ -422,6 +423,43 @@ describe('a stack pad', () => {
     expect(ghost.children).toHaveLength(4)
     expect(ghost.className).toContain('min-h-[88px]')
     expect(container.querySelector('[data-stack-countdown]')?.textContent).toBe('\u00a0')
+  })
+
+  it('names its stack for the held-by line to find, and rings while pointed at, then lets go', () => {
+    vi.useFakeTimers()
+    try {
+      const { container } = draw(stackPad, { stack: stack() })
+      const shell = container.querySelector<HTMLElement>('[data-busk-stack-pad="9"]')!
+      const ring = () => shell.querySelector<HTMLElement>('[data-busk-highlight]')
+      expect(ring()).toBeNull()
+      act(() => highlightStackPads([9]))
+      const first = ring()!
+      // A static ring under reduced motion; the flash only where motion is welcome.
+      expect(first.className).toContain('shadow-[0_0_0_3px_var(--primary)]')
+      expect(first.className).toContain('motion-safe:animate-[busk-pad-highlight')
+      act(() => highlightStackPads([9]))
+      expect(ring()).not.toBe(first)
+      act(() => {
+        vi.advanceTimersByTime(STACK_PAD_HIGHLIGHT_MS)
+      })
+      expect(ring()).toBeNull()
+    } finally {
+      resetStackPadHighlight()
+      vi.useRealTimers()
+    }
+  })
+
+  it('draws the palette’s Running row as a bank while it is lifted', () => {
+    const active = { data: { current: { type: 'busk-layout', piece: 'RUNNING', name: 'Running' } } } as unknown as Active
+    const { container } = render(<>{renderDragOverlay(active)}</>)
+    expect(container.textContent).toBe('Runninglive stacks, one line')
+  })
+
+  it('draws a lifted Running bank by what it shows, not by its pads', () => {
+    const lifted = (kind: string) =>
+      ({ data: { current: { type: 'busk-bank', at: { row: 0, column: 0, bank: 0 }, name: 'Live', kind, padCount: 0 } } }) as unknown as Active
+    expect(render(<>{renderDragOverlay(lifted('RUNNING'))}</>).container.textContent).toBe('Livelive stacks, one line')
+    expect(render(<>{renderDragOverlay(lifted('PADS'))}</>).container.textContent).toBe('Live0 pads')
   })
 
   it('says a Release stack’s last cue lets it go', () => {

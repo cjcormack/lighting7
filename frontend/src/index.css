@@ -327,6 +327,12 @@ html.desk-shell body {
   100% { box-shadow: 0 0 0 3px transparent; }
 }
 
+/* A busk stack pad pointed at from a Running bank or a cue pad's held-by line */
+@keyframes busk-pad-highlight {
+  0%, 100% { box-shadow: 0 0 0 3px var(--primary); }
+  50%      { box-shadow: 0 0 0 3px transparent; }
+}
+
 /* Kotlin playground: hide the widget's own Run button.
  *
  * Every surface that mounts the editor supplies its own Compile/Run wired to the app's script

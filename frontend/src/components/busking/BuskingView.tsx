@@ -48,7 +48,8 @@ import { useEditorForm } from '@/components/editor/EditorSurface'
 import { Button } from '@/components/ui/button'
 import { CircleOff, ListPlus, PanelBottomOpen, SquarePlus } from 'lucide-react'
 import { toast } from 'sonner'
-import { libraryStarterLayout, recordsOnPage } from '@/lib/buskLayout'
+import { hasRunningBank, libraryStarterLayout, recordsOnPage } from '@/lib/buskLayout'
+import { setBuskShowsRunningBank, useRunningPanelDrawable } from '@/lib/runningPanel'
 import { recordsOnRig } from '@/lib/buskRig'
 import { buskAddBody } from '@/lib/buskAdd'
 import { followIsForced, relinkToDesk, useDeskFollow } from '@/lib/deskFollow'
@@ -63,7 +64,8 @@ import type { ShowTabSource } from './ShowTab'
 import { BuskFocusControl } from './BuskFocusControl'
 import { BuskEditProvider } from './BuskEditProvider'
 import { BuskPageBody } from './BuskPage'
-import { RunningStrip, revealRunningCard } from './RunningStrip'
+import { RunningStripView, useRunningControls } from './RunningStrip'
+import { RunningCardsRing, revealStackOnPage } from './RunningBank'
 import { stackHoldingCue } from './stackPad'
 import { BuskPageStrip, EditLayoutToggle, PAD_EDIT_WORD_CLASS, PAD_FOCUS_WORD_CLASS } from './BuskPageStrip'
 import { BuskFirstOpen } from './BuskFirstOpen'
@@ -198,7 +200,8 @@ export function BuskingView({ projectId, show }: { projectId: number; show: Show
   const stacksById = useMemo(() => new Map((cueStacks ?? []).map((s) => [s.id, s])), [cueStacks])
   const [advanceStack] = useAdvanceCueStackMutation()
   const [deactivateStack] = useDeactivateCueStackMutation()
-  const runningRef = useRef<HTMLDivElement>(null)
+  const columnRef = useRef<HTMLDivElement>(null)
+  const running = useRunningControls(projectId)
   const { editing } = useSelector(selectBuskEdit)
 
   const [createPage, { isLoading: creating }] = useCreateBuskPageMutation()
@@ -448,7 +451,8 @@ export function BuskingView({ projectId, show }: { projectId: number; show: Show
       },
       stackHolding: (pad) =>
         pad.kind === 'CUE' && pad.cue != null && cueStacks != null ? stackHoldingCue(cueStacks, pad.cue.id) : null,
-      onRevealStack: (stackId) => void revealRunningCard(runningRef.current, stackId),
+      onRevealStack: (stackId) => void revealStackOnPage(columnRef.current, stackId),
+      running,
       onApplyValues: (pad) => {
         if (pad.kind === 'PALETTE' && pad.palette != null) {
           void pressValues({ kind: 'palette', palette: pad.palette }, 'asValues')
@@ -508,6 +512,7 @@ export function BuskingView({ projectId, show }: { projectId: number; show: Show
       activePage,
       addPad,
       placeFromHand,
+      running,
     ],
   )
 
@@ -539,6 +544,16 @@ export function BuskingView({ projectId, show }: { projectId: number; show: Show
   // it to create a page from (`+ Page` is edit mode's, and *Edit layout* is disabled with none).
   const noPages = pages != null && pages.length === 0
   const shape = editing || noPages ? 'split' : focus
+
+  const pageHasRunningBank = hasRunningBank(activePage)
+  const showsRunningBank = shape !== 'rig' && pageHasRunningBank
+  useEffect(() => setBuskShowsRunningBank(showsRunningBank), [showsRunningBank])
+  useEffect(() => () => setBuskShowsRunningBank(false), [])
+  // Chromeless, the Running overview panel is not drawn, so a page without a Running bank keeps the
+  // strip above its pads.
+  const runningPanelDrawable = useRunningPanelDrawable()
+  const drawsRunningStrip = shape !== 'rig' && !editing && !runningPanelDrawable && !pageHasRunningBank
+
   // Off the desk board the sheet is an overlay; its *Sheet* button opens onto Colour where the form
   // offers it, else the first tab it does.
   const overlayTabs = sideSheetTabs(sheetForm)
@@ -719,7 +734,7 @@ export function BuskingView({ projectId, show }: { projectId: number; show: Show
       <div className="relative flex min-h-0 flex-1">
         {/* `data-busk-column`: the band measures the split's ceiling off this column's own box less
             the fixed chrome in it — never off the page body's remainder (`RigBand`). */}
-        <div data-busk-column className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div ref={columnRef} data-busk-column className="flex min-h-0 min-w-0 flex-1 flex-col">
           {/* Not dimmed while editing any more: the band is being *edited* then — its tiles are
               drag handles and take drops — and a dim over a drop target reads as "not here". Pads
               do not press in edit mode and tiles do not select; both say so by their cursors. */}
@@ -755,9 +770,23 @@ export function BuskingView({ projectId, show }: { projectId: number; show: Show
 
           {shape !== 'rig' && pageStrip(false)}
 
-          {shape !== 'rig' && !editing && (
-            <div ref={runningRef}>
-              <RunningStrip projectId={projectId} className="border-b px-3 py-2" />
+          {drawsRunningStrip && (
+            <div data-running-cards className="relative">
+              <RunningStripView
+                {...running}
+                className="border-b px-3 py-2"
+                whenEmpty={
+                  <div className="border-b px-3 py-2">
+                    <div
+                      data-running-placeholder
+                      className="flex h-[148px] items-center justify-center rounded-lg border border-dashed text-[12px] font-medium text-muted-foreground"
+                    >
+                      Nothing running
+                    </div>
+                  </div>
+                }
+              />
+              <RunningCardsRing />
             </div>
           )}
 

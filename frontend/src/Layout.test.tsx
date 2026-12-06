@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { RouterProvider } from 'react-router/dom'
 import { createMemoryRouter } from 'react-router'
 
@@ -13,6 +13,8 @@ import { createMemoryRouter } from 'react-router'
  */
 
 const media = { desktop: true, phone: false }
+const toggled: string[] = []
+const shown: string[] = []
 vi.mock('@/hooks/usePhone', () => ({ usePhone: () => media.phone }))
 vi.mock('@/hooks/useMediaQuery', () => ({
   useMediaQuery: () => media.desktop,
@@ -45,16 +47,21 @@ vi.mock('./components/overviewPanels', () => {
     icon: () => null,
     storageKey: id,
     isVisible: window.localStorage.getItem(id) === 'true',
-    toggle: () => {},
+    toggle: () => toggled.push(id),
+    show: showOf[id],
     available: true,
   })
   const ids = ['stage', 'fixtures', 'speedMasters', 'grandMaster', 'running', 'pyro', 'cueSlots']
+  // Stable, as `usePersistentToggle`'s are, so an effect that depends on one does not re-run.
+  const showOf: Record<string, () => void> = Object.fromEntries(ids.map((id) => [id, () => shown.push(id)]))
   return {
     useOverviewPanels: () => {
       const panels = ids.map(panel)
       return { panels, byId: Object.fromEntries(panels.map((p) => [p.id, p])) }
     },
-    OverviewToggle: () => null,
+    OverviewToggle: ({ panel }: { panel: { id: string; heldShut?: string; toggle: () => void } }) => (
+      <button data-testid={`toggle-${panel.id}`} disabled={panel.heldShut != null} title={panel.heldShut} onClick={panel.toggle} />
+    ),
   }
 })
 vi.mock('./components/dnd/DeskDndProvider', () => ({ DeskDndProvider: ({ children }: { children: React.ReactNode }) => <>{children}</> }))
@@ -93,6 +100,13 @@ vi.mock('./components/appBar/DeskName', () => ({ DeskName: () => null, useDocume
 
 import Layout from './Layout'
 import { resetImmersiveStore, setImmersive } from './lib/immersive'
+import {
+  requestRunningReveal,
+  resetRunningPanel,
+  setBuskShowsRunningBank,
+  useRunningPanelDrawable,
+  useRunningRevealRequest,
+} from './lib/runningPanel'
 import { useOpenMobileDrawer } from './components/mobileDrawerContext'
 import { useCueActionDialogs } from './components/runner/cueActionDialogs'
 import { usePhoneHomeLink } from './components/phone/phoneChromeContext'
@@ -135,6 +149,9 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   resetImmersiveStore()
+  resetRunningPanel()
+  toggled.length = 0
+  shown.length = 0
   window.sessionStorage.clear()
   window.localStorage.clear()
 })
@@ -175,15 +192,86 @@ describe('the app around a live view', () => {
     }
   })
 
-  it('keeps the Running panel shut on the busk view, which draws the strip itself', async () => {
+  it('keeps the Running panel shut while the busk view draws a Running bank, and open on a busk page without one', async () => {
     window.localStorage.setItem('running', 'true')
-    const busk = draw('/projects/1/busk')
+    draw('/projects/1/busk')
     await screen.findByTestId('page')
+    expect(screen.getByTestId('panel-running')).toHaveAttribute('data-visible', 'true')
+    act(() => setBuskShowsRunningBank(true))
     expect(screen.getByTestId('panel-running')).toHaveAttribute('data-visible', 'false')
-    busk.unmount()
+    act(() => setBuskShowsRunningBank(false))
+    expect(screen.getByTestId('panel-running')).toHaveAttribute('data-visible', 'true')
+  })
+
+  it('disables the Running toggle and drops its palette row while the busk view draws a Running bank', async () => {
+    draw('/projects/1/busk')
+    await screen.findByTestId('page')
+    expect(screen.getByTestId('toggle-running')).toBeEnabled()
+    expect(screen.getByTestId('palette-toggles').textContent).toContain('running')
+    act(() => setBuskShowsRunningBank(true))
+    const toggle = screen.getByTestId('toggle-running')
+    expect(toggle).toBeDisabled()
+    expect(toggle).toHaveAttribute('title', 'This page shows a Running bank')
+    expect(screen.getByTestId('palette-toggles').textContent).not.toContain('running')
+    fireEvent.click(toggle)
+    expect(toggled).not.toContain('running')
+  })
+
+  it('reads the busk view’s Running bank only on the busk view', async () => {
+    window.localStorage.setItem('running', 'true')
+    setBuskShowsRunningBank(true)
     draw('/projects/1/show')
     await screen.findByTestId('page')
     expect(screen.getByTestId('panel-running')).toHaveAttribute('data-visible', 'true')
+  })
+
+  it('opens the Running panel when a cue pad’s line asks it to show a card, and never toggles it', async () => {
+    draw('/projects/1/busk')
+    await screen.findByTestId('page')
+    expect(shown).toEqual([])
+    act(() => {
+      requestRunningReveal(7)
+    })
+    expect(shown).toEqual(['running'])
+    expect(toggled).toEqual([])
+  })
+
+  it('says the Running panel cannot be drawn while chromeless, so the line asks nothing of it', async () => {
+    const drawable = renderHook(() => useRunningPanelDrawable())
+    draw('/projects/1/busk')
+    await screen.findByTestId('page')
+    expect(drawable.result.current).toBe(true)
+    act(() => setImmersive(true))
+    expect(drawable.result.current).toBe(false)
+    let asked = true
+    act(() => {
+      asked = requestRunningReveal(7)
+    })
+    expect(asked).toBe(false)
+    expect(shown).toEqual([])
+    act(() => setImmersive(false))
+    expect(drawable.result.current).toBe(true)
+    expect(shown).toEqual([])
+  })
+
+  it('drops a pending request once the panel cannot be drawn', async () => {
+    const request = renderHook(() => useRunningRevealRequest())
+    draw('/projects/1/busk')
+    await screen.findByTestId('page')
+    act(() => {
+      requestRunningReveal(7)
+    })
+    expect(request.result.current?.stackId).toBe(7)
+    act(() => setImmersive(true))
+    expect(request.result.current).toBeNull()
+  })
+
+  it('says the Running panel cannot be drawn on a phone’s busk view', async () => {
+    media.phone = true
+    const drawable = renderHook(() => useRunningPanelDrawable())
+    draw('/projects/1/busk')
+    await screen.findByTestId('page')
+    expect(drawable.result.current).toBe(false)
   })
 
   it('withholds the panel toggles from the palette while immersive', async () => {
