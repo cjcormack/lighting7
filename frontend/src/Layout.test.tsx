@@ -351,7 +351,7 @@ describe('a phone view', () => {
   const page = () => screen.getByTestId('page')
 
   it('draws a phone route without the app on any screen, with Home for its views', async () => {
-    for (const path of ['/projects/1/phone', '/projects/1/phone/check', '/projects/1/phone/notes']) {
+    for (const path of ['/projects/1/phone', '/projects/1/phone/check', '/projects/1/phone/notes', '/projects/1/phone/control']) {
       const { container, unmount } = draw(path)
       await screen.findByTestId('page')
       expect(appHeader(container)).toBeNull()

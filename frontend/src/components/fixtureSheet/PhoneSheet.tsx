@@ -73,7 +73,8 @@ export function settleHeight(px: number, snaps: { peek: number; half: number; fu
  * **Modal or not is the host's call.** The Stage view's is **not** modal: the canvas behind stays
  * live, so a tap on another fixture moves the sheet onto it and a tap on empty stage closes it,
  * exactly as the docked panel behaves — a modal sheet would make every other fixture one close
- * away. The busk view's, opened from a tile's menu, is modal.
+ * away. Control's (`TargetFixtureSheet`) is not modal either, so the list behind still scrolls and
+ * another row moves the sheet onto it. The busk view's, opened from a tile's menu, is modal.
  */
 export function PhoneSheet({
   open,

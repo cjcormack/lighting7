@@ -1557,7 +1557,7 @@ summary, the verbs menu — and their Focus words fold at that row's own measure
 (`COMPACT_FOCUS_WORD_CLASS`, 680), not the desk row's. **A
 tile's cross and menu sit inside its top-right corner**, and **a tile's menu has *Fixture
 sheet…*** (fixture-fx-sheets plan D21, session 5) — *Group sheet…* on a group tile — which opens
-D1's sheet over the busk view (`BuskFixtureSheet`: on a phone the sheet's `phone` host in
+D1's sheet over the busk view (`BuskFixtureSheet`, through `TargetFixtureSheet`: on a phone the sheet's `phone` host in
 `PhoneSheet` by `useEditorForm`, modal, the same three-height bottom sheet the Stage view opens —
 session 6 — and on a desk the pop-up's own 512px right-hand sheet, `host="popup"`; a group's member
 opens in place). In play mode it is the tile's right-click or long-press menu (`useLongPress`

@@ -12,11 +12,12 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { MobileDrawerContext } from '@/components/mobileDrawerContext'
 import { PhoneChromeContext } from '@/components/phone/phoneChromeContext'
 import { resetShowPositionStore, setShowPosition } from '@/lib/showPosition'
+import { DEFAULT_PROGRAMMER_FADE, setProgrammerFade } from '@/lib/programmerFade'
 
 /**
  * Phone home: `/` lands a phone on it and a desk on the project's home;
- * its card reads the show on the rig, the output and the programmer; its tiles are Check, Notes, Show,
- * Busk and Full desk, muted off the rig and absent for a view the project has not got, Check outlined
+ * its card reads the show on the rig, the output and the programmer, with Clear; its tiles are Check,
+ * Notes, Control, Show, Busk and Full desk, muted off the rig and absent for a view the project has not got, Check outlined
  * while a check is up; and the shell's strip says when the desk is lost.
  */
 
@@ -36,6 +37,9 @@ let rigSafety: { blackout: boolean; projectId: number | null; ready?: boolean } 
 let check: CheckState = NO_CHECK
 const PATCHES = [{ key: 'lx1-c', displayName: 'LX1 Fresnel C' }] as FixturePatch[]
 let notes: { id: number; resolvedAt: string | null }[] | undefined = []
+let programmerHasContent = true
+const clear = vi.fn()
+const groupQueries: { skip?: boolean }[] = []
 
 vi.mock('@/hooks/usePhone', () => ({ usePhone: () => phone }))
 vi.mock('@/store/projects', async (importOriginal) => ({
@@ -70,6 +74,16 @@ vi.mock('@/store/check', () => ({
 }))
 vi.mock('@/store/patches', () => ({ useVisiblePatchListQuery: () => ({ data: PATCHES }) }))
 vi.mock('@/store/fixtureNotes', () => ({ useFixtureNoteListQuery: () => ({ data: notes }) }))
+vi.mock('@/store/groups', () => ({
+  useGroupListQuery: (_arg: undefined, opts?: { skip?: boolean }) => {
+    groupQueries.push({ skip: opts?.skip })
+    return { data: opts?.skip ? undefined : [{ name: 'Front wash' }, { name: 'LX2 Orbits' }] }
+  },
+}))
+vi.mock('@/components/programmer/useProgrammerContent', () => ({
+  useProgrammerContent: () => ({ hasContent: programmerHasContent }),
+}))
+vi.mock('@/components/programmer/useProgrammerClear', () => ({ useProgrammerClear: () => clear }))
 vi.mock('@/hooks/useProgrammerBlind', () => ({ useProgrammerBlind: () => false }))
 vi.mock('@/components/appBar/DeskName', () => ({ useDeskName: () => 'Hall desk' }))
 vi.mock('@/lib/remoteMode', async (importOriginal) => ({
@@ -134,6 +148,10 @@ beforeEach(() => {
   rigSafety = { blackout: false, projectId: null }
   check = NO_CHECK
   notes = []
+  programmerHasContent = true
+  clear.mockReset()
+  groupQueries.length = 0
+  setProgrammerFade(DEFAULT_PROGRAMMER_FADE)
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
 })
@@ -190,11 +208,12 @@ describe('Phone home', () => {
     expect(row('output')).toHaveTextContent('Held by its venue · GM 40%')
   })
 
-  it('opens Check, Notes, Show, Busk and Full desk, with Show’s stacks on its face', () => {
+  it('opens Check, Notes, Control, Show, Busk and Full desk, with Show’s stacks on its face', () => {
     draw('/projects/18/phone')
     expect([...document.querySelectorAll('[data-phone-tile]')].map((t) => t.getAttribute('data-phone-tile'))).toEqual([
       'check',
       'notes',
+      'control',
       'program',
       'fx',
       'full-desk',
@@ -216,6 +235,33 @@ describe('Phone home', () => {
     draw('/projects/18/phone')
     expect(tile('check')).toHaveTextContent('2 of 2 · LX1 Fresnel C up')
     expect(tile('check')!.hasAttribute('data-outlined')).toBe(true)
+  })
+
+  it('counts the rig’s fixtures and groups on the Control tile', () => {
+    draw('/projects/18/phone')
+    expect(tile('control')!.getAttribute('href')).toBe('/projects/18/phone/control')
+    expect(tile('control')).toHaveTextContent('1 fixture · 2 groups')
+    expect(tile('control')!.hasAttribute('data-off-rig')).toBe(false)
+  })
+
+  it('clears the programmer from its row, at once and at the programmer’s fade', () => {
+    act(() => setProgrammerFade('2000'))
+    draw('/projects/18/phone')
+    const button = within(row('programmer') as HTMLElement).getByRole('button', { name: 'Clear' })
+    fireEvent.click(button)
+    expect(clear).toHaveBeenCalledWith(2000)
+  })
+
+  it('offers Clear only while the programmer holds something, and not while the desk is lost', () => {
+    programmerHasContent = false
+    draw('/projects/18/phone')
+    expect(within(row('programmer') as HTMLElement).queryByRole('button', { name: 'Clear' })).toBeNull()
+    cleanup()
+
+    programmerHasContent = true
+    connected = false
+    draw('/projects/18/phone')
+    expect(within(row('programmer') as HTMLElement).getByRole('button', { name: 'Clear' })).toBeDisabled()
   })
 
   it('counts the desk’s open notes on the Notes tile, which needs no rig', () => {
@@ -251,7 +297,7 @@ describe('Phone home', () => {
     expect(screen.getByText('Panto isn’t on the rig.')).toBeInTheDocument()
     // The card still names the show that is on the rig.
     expect(within(document.querySelector('[data-rig-card]') as HTMLElement).getByText('Sleeping Beauty')).toBeInTheDocument()
-    for (const id of ['check', 'program', 'fx']) {
+    for (const id of ['check', 'control', 'program', 'fx']) {
       expect(tile(id)!.hasAttribute('data-off-rig')).toBe(true)
       expect(tile(id)).toHaveTextContent('Needs the project on the rig')
     }
@@ -259,6 +305,7 @@ describe('Phone home', () => {
     expect(tile('program')!.getAttribute('href')).toMatch(/^\/projects\/22\/show/)
     expect(tile('full-desk')!.hasAttribute('data-off-rig')).toBe(false)
     expect(stackQueries.filter((q) => q.id === 22).every((q) => q.skip)).toBe(true)
+    expect(groupQueries.every((q) => q.skip)).toBe(true)
   })
 
   it('draws no tile for a view a venue has not got', () => {
@@ -266,6 +313,7 @@ describe('Phone home', () => {
     expect(tile('program')).toBeNull()
     expect(tile('fx')).toBeNull()
     expect(tile('check')).not.toBeNull()
+    expect(tile('control')).not.toBeNull()
     expect(tile('full-desk')).not.toBeNull()
   })
 

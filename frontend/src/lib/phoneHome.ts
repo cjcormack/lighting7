@@ -39,3 +39,9 @@ export function programmerLineOf(entryCount: number, blind: boolean): string {
 export function stacksFaceOf(stackCount: number | undefined): string | undefined {
   return stackCount == null ? undefined : plural(stackCount, 'stack')
 }
+
+/** The Control tile's face: how many fixtures and groups the rig has to set. */
+export function controlFaceOf(fixtureCount: number | undefined, groupCount: number | undefined): string | undefined {
+  if (fixtureCount == null || groupCount == null) return undefined
+  return `${plural(fixtureCount, 'fixture')} · ${plural(groupCount, 'group')}`
+}

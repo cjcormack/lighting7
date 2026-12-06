@@ -32,6 +32,7 @@ import ProjectHome, { ProjectHomeRedirect } from "./routes/ProjectHome";
 import { PhoneHome, PhoneRedirect } from "./routes/PhoneHome";
 import { PhoneCheck } from "./routes/PhoneCheck";
 import { PhoneNotes } from "./routes/PhoneNotes";
+import { PhoneControl } from "./routes/PhoneControl";
 import { PatchesRedirect, ProjectPatches } from "./routes/Patches";
 import { ShowPage, ShowRedirect } from "./routes/ShowPage";
 import {
@@ -157,6 +158,10 @@ function getAppRouter() {
         {
           path: "projects/:projectId/phone/notes",
           element: <PhoneNotes />,
+        },
+        {
+          path: "projects/:projectId/phone/control",
+          element: <PhoneControl />,
         },
         {
           path: "phone",

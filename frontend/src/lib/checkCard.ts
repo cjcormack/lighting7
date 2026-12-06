@@ -45,17 +45,24 @@ export function checkCardOf(
 const AXIS_EPSILON = 1e-6
 
 /**
- * The end of [rigging] the desk's *By bar* order starts from, as `show/CheckList.kt` reads it off the
- * rigging's local x: stage left on a bar across the stage, downstage on one running up and down it,
- * and the bottom on one standing on end.
+ * Which way the desk's *By bar* order reads [rigging], as `show/CheckList.kt` reads it off the
+ * rigging's local x: from stage left on a bar across the stage, from downstage on one running up and
+ * down it, and from the bottom on one standing on end. [descending] is whether that is from the end
+ * of greater offset.
  */
-export function barStartOf(rigging: RiggingDto): string {
+export function barDirectionOf(rigging: RiggingDto): { from: string; descending: boolean } {
   const origin = worldPositionLighting({ stageX: 0, stageY: 0, stageZ: 0, riggingUuid: rigging.uuid }, [rigging])
   const end = worldPositionLighting({ stageX: 1, stageY: 0, stageZ: 0, riggingUuid: rigging.uuid }, [rigging])
-  if (origin == null || end == null) return 'from SL'
+  if (origin == null || end == null) return { from: 'from SL', descending: false }
   const x = end.x - origin.x
   const y = end.y - origin.y
-  if (Math.abs(x) > AXIS_EPSILON) return 'from SL'
-  if (Math.abs(y) > AXIS_EPSILON) return 'from downstage'
-  return 'from the bottom'
+  const z = end.z - origin.z
+  if (Math.abs(x) > AXIS_EPSILON) return { from: 'from SL', descending: x > 0 }
+  if (Math.abs(y) > AXIS_EPSILON) return { from: 'from downstage', descending: y < 0 }
+  return { from: 'from the bottom', descending: z < 0 }
+}
+
+/** The end of [rigging] the desk's *By bar* order starts from (`barDirectionOf`). */
+export function barStartOf(rigging: RiggingDto): string {
+  return barDirectionOf(rigging).from
 }

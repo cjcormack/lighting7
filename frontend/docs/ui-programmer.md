@@ -11,7 +11,9 @@ The fixture sheet, applying to a selection and its mask, the programmer's keyboa
 open; and `GroupDetailModal`, the **group sheet**), `stage` (`StageFixtureControlPanel`, 380px, with
 the **Focus** tab and the *Aim…* popover), `card` (the cards page: no header, unscrolled, the page's
 Attributes / Channels toggle kept; and `GroupCard`, under the card's own header) and `phone` (the
-Stage view and the busk view's *Fixture sheet…* on a phone, in `PhoneSheet` — below). The context a
+Stage view, the busk view's *Fixture sheet…* and the phone's Control list on a phone, in `PhoneSheet` —
+below). The busk view and Control mount it through `TargetFixtureSheet`, on a fixture or a group, with
+the pop-up's 512px sheet on a desk. The context a
 row reads (`sheetContext.ts`) carries the target and a `reachOf(head)` — `fxReaching`'s
 arguments for one head — rather than a fixture.
 
@@ -32,7 +34,8 @@ rises, the side sheet shortens. On the phone host the rows take **finger sizes**
 and in the tray 32px chips and **+ FX** in a 48px row. The Stage's is **not modal** — the canvas
 stays live, so another fixture's tap moves the sheet and empty stage closes it, as the docked panel
 behaves — and keeps both Stage extras, Focus and *Aim…* (live project only); the busk view's is
-modal, opened from a menu. `StageFixtureControls` picks the docked panel or the phone sheet.
+modal, opened from a menu; Control's is not modal, so its list scrolls behind and another tap moves the
+sheet (`ui-phone.md` §"Control"). `StageFixtureControls` picks the docked panel or the phone sheet.
 
 **The cards page's corner** (session 6, Hosts board): each card's header actions end in
 `OpenSheetButton` (⤢), which opens the fixture's 512px pop-up — the one `FixtureDetailModal` the page
@@ -1865,7 +1868,7 @@ tab draw its graph strip, and the fixture sheet's tray opens it (session 7). Thi
 - **The fixture sheet's tray opens the FX editor** (⤢, `OpenInFxEditor`, mounted only inside a
   router): the sheet's fixture or group selected through `selectWindowHeads`, as *All*'s row press,
   the FX tab set to *Selection*, a modal host closed (`SheetCloseContext`, which `FixtureDetailModal`,
-  `GroupDetailModal` and `BuskFixtureSheet` provide — a member's sheet closes its group's too — since
+  `GroupDetailModal` and `TargetFixtureSheet` provide — a member's sheet closes its group's too — since
   one outside the routed page outlives the navigation), then `/projects/{id}/programmer?table=fx`.
   Off the programmer page the window's own selection goes as Include's request, which the
   programmer list takes up as it mounts. The list forgets the request it applied on unmount, as the
