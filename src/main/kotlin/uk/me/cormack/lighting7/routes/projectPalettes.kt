@@ -100,7 +100,7 @@ internal fun paletteOutsideMaskMessage(name: String, family: AttributeFamily?, m
     }
 }
 
-private const val PALETTE_NOT_FOUND = "Palette not found"
+internal const val PALETTE_NOT_FOUND = "Palette not found"
 
 /**
  * The template library: CRUD, the press and *Apply as values*, and the editor's resolves-to panel.
@@ -1382,7 +1382,7 @@ private val PALETTE_FX_FAMILIES = setOf(
 )
 
 /** Must be called inside a transaction. */
-private fun createPaletteRows(template: DaoPalette, rows: List<PaletteRowDto>) {
+internal fun createPaletteRows(template: DaoPalette, rows: List<PaletteRowDto>) {
     // No row may name a one-shot trigger (stage-view plan session 9, D15); a generic row lands on the
     // selection, so it is checked against every trigger name there is.
     // The index is queries; build it only when some name could be refused at all.

@@ -597,6 +597,16 @@ them into the cue's *Tempo on GO* (`tempoWritten`, `tempoRemoved`), unnarrowed b
 `include_into_programmer` holds a cue's list and `update_from_programmer` with no targets writes it back.
 A tempo moves FX, a channel's output, as `set_bpm` always has; it takes no gate `set_bpm` did not.
 
+**Fixing a palette** (`update_from_programmer` with `paletteId`). With `paletteId` and `fixtures` the
+tool records those fixtures' programmer values into that value palette rather than a cue or Look:
+`performPaletteUpdateFromProgrammer`, the body of `POST /palettes/{id}/from-programmer`, so its merge
+rule, its refusals and its republish are the route's (`docs/lighting-composition-model.md`
+§"Record / Include / Update"). `asReference` makes the recorded values references to the palette.
+`targets`, `mask`, `preview` and `includeFx` are refused beside `paletteId`, and `fixtures` and
+`asReference` without it; a JSON `null` counts as absent. It answers `paletteId`, `applied`, `heads`,
+the palette's `rows`, `referenced` and `skipped`. It is refused on a venue with the rest of
+`update_from_programmer` (below).
+
 **Resync** (beat-timing plan D6). `set_bpm` takes `resync: true`, with or without a `bpm`: after any
 tempo it restarts every beat FX on the master from the top of its cycle (`SpeedMasterBank.resync`,
 `docs/fx-engineering.md` §"Speed Masters"). `hold` without a `bpm` is refused, as is a `bpm` that is

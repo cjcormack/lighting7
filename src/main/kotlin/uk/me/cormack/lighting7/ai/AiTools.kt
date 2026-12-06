@@ -1164,7 +1164,8 @@ class AiTools(private val state: State) {
             when (val created = performPaletteCreate(state, project, PaletteInput(name = saveAs, rows = paletteRows))) {
                 is PaletteCreateResult.Invalid -> return errorResult(created.message)
                 is PaletteCreateResult.Duplicate -> return errorResult(
-                    "${created.message} — nothing was aimed. Pick another name, or combine several aims in one " +
+                    "${created.message} — nothing was aimed. To fix that palette, aim without saveAsPalette and " +
+                        "update_from_programmer with its paletteId. Otherwise pick another name, or combine several aims in one " +
                         "palette by running each with dryRun and passing their positions to create_palette.",
                 )
                 is PaletteCreateResult.Ok -> savedPalette = created.palette
@@ -2396,6 +2397,10 @@ class AiTools(private val state: State) {
     }
 
     private fun executeUpdate(input: JsonObject): ToolExecutionResult {
+        input["paletteId"]?.takeUnless { it is JsonNull }?.let { return executeUpdatePalette(input, it) }
+        if (listOf("fixtures", "asReference").any { input[it].isPresent() }) {
+            return errorResult("fixtures and asReference go with paletteId")
+        }
         val mask = input.families().getOrElse { return errorResult(it.message ?: "Bad mask") }
         val targets = input["targets"]?.jsonArray?.map { it.jsonPrimitive.int }
 
@@ -2487,6 +2492,64 @@ class AiTools(private val state: State) {
                     putStrings("warnings", result.warnings)
                 }.toString()
             )
+        }
+    }
+
+    private fun JsonElement?.isPresent() = this != null && this !is JsonNull
+
+    /** `update_from_programmer` with `paletteId`: the programmer's Record into an existing palette. */
+    private fun executeUpdatePalette(input: JsonObject, rawId: JsonElement): ToolExecutionResult {
+        val paletteId = (rawId as? JsonPrimitive)?.intOrNull ?: return errorResult("paletteId must be an integer")
+        for (field in listOf("targets", "mask", "preview", "includeFx")) {
+            if (input[field].isPresent()) return errorResult("$field does not go with paletteId: a palette records its own family from fixtures")
+        }
+        val fixtures = (input["fixtures"] as? JsonArray)?.takeIf { it.isNotEmpty() }
+            ?: return errorResult("paletteId needs fixtures: the heads whose values to record")
+        val request = PaletteUpdateFromProgrammerRequest(
+            targets = runCatching { parseTargets(fixtures) }.getOrElse { return errorResult("Each fixture is an object with 'type' and 'key'") },
+            asReference = input["asReference"]?.jsonPrimitive?.booleanOrNull ?: false,
+        )
+        return when (val result = performPaletteUpdateFromProgrammer(state, state.projectManager.currentProject, paletteId, request)) {
+            is PaletteUpdateFromProgrammerResult.NotFound -> errorResult("No palette $paletteId in this project")
+            is PaletteUpdateFromProgrammerResult.Invalid -> errorResult(result.message)
+            is PaletteUpdateFromProgrammerResult.Ok -> {
+                val answer = result.response
+                ToolExecutionResult(
+                    success = true,
+                    description = if (answer.changed) {
+                        "Updated palette '${answer.palette.name}' from ${answer.heads} head(s)"
+                    } else {
+                        "Palette '${answer.palette.name}' already holds what those ${answer.heads} head(s) hold — nothing written"
+                    },
+                    result = buildJsonObject {
+                        put("paletteId", answer.palette.id)
+                        put("paletteName", answer.palette.name)
+                        put("applied", answer.changed)
+                        put("heads", answer.heads)
+                        put("rows", buildJsonArray {
+                            answer.palette.rows.forEach { row ->
+                                addJsonObject {
+                                    if (row.targetType != DEFERRED_TARGET_TYPE) put("targetKey", row.targetKey)
+                                    put("attribute", row.attribute)
+                                    put("value", row.value)
+                                }
+                            }
+                        })
+                        if (answer.referenced > 0) put("referenced", answer.referenced)
+                        if (answer.skipped.isNotEmpty()) {
+                            put("skipped", buildJsonArray {
+                                answer.skipped.forEach { skip ->
+                                    addJsonObject {
+                                        put("fixtureKey", skip.fixtureKey)
+                                        put("attribute", skip.attribute)
+                                        put("reason", skip.reason)
+                                    }
+                                }
+                            })
+                        }
+                    }.toString(),
+                )
+            }
         }
     }
 

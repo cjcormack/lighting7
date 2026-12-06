@@ -28,6 +28,7 @@ import { includedCueEntry, includedTargetParts } from '@/lib/includedTarget'
 import { useProgrammerSheets } from './ProgrammerSheets'
 import { useProgrammerContent } from './useProgrammerContent'
 import { NewPaletteFromSelectionSheet } from './NewPaletteFromSelectionSheet'
+import { UpdatePaletteFromSelectionSheet } from './UpdatePaletteFromSelectionSheet'
 import { AddLookAndInclude } from './AddLook'
 import { useMarquee } from '@/components/fixtures-list/marqueeContext'
 import { useCommandDoor } from './commandDoors'
@@ -163,6 +164,7 @@ export function ProgrammerActionBar({ projectId }: { projectId: number }) {
   const paletteTargets = press?.targets ?? []
   const canNewPalette = !isVenue && paletteTargets.length > 0
   const [newPaletteOpen, setNewPaletteOpen] = useState(false)
+  const [updatePaletteOpen, setUpdatePaletteOpen] = useState(false)
 
   const includedEntry = includedCueEntry(target, stacks)
   const includedParts = target?.kind === 'CUE' ? includedTargetParts(target) : null
@@ -225,6 +227,15 @@ export function ProgrammerActionBar({ projectId }: { projectId: number }) {
       keywords: ['palette', 'record', 'save', 'new'],
       canAct: canNewPalette,
       run: () => setNewPaletteOpen(true),
+    },
+    {
+      id: 'programmer.updatePalette',
+      group: 'programmer',
+      label: 'An existing palette from the selection…',
+      hint: `${paletteTargets.length} head${paletteTargets.length === 1 ? '' : 's'}`,
+      keywords: ['palette', 'record', 'update', 'fix', 'existing'],
+      canAct: canNewPalette,
+      run: () => setUpdatePaletteOpen(true),
     },
   ])
   useCommandDoor('clear', () => [
@@ -418,6 +429,13 @@ export function ProgrammerActionBar({ projectId }: { projectId: number }) {
               }
               onSelect={() => setNewPaletteOpen(true)}
             />
+            <MenuItem
+              disabled={!canNewPalette}
+              icon={<Upload className="size-3.5" />}
+              title="An existing palette…"
+              sub={canNewPalette ? 'Record the selection into it' : 'Select heads first'}
+              onSelect={() => setUpdatePaletteOpen(true)}
+            />
             <DropdownMenuSeparator />
             <MenuItem
               disabled={!canRecord}
@@ -432,6 +450,13 @@ export function ProgrammerActionBar({ projectId }: { projectId: number }) {
       <NewPaletteFromSelectionSheet
         open={newPaletteOpen}
         onOpenChange={setNewPaletteOpen}
+        projectId={projectId}
+        families={press?.askedFamilies ?? null}
+        targets={paletteTargets}
+      />
+      <UpdatePaletteFromSelectionSheet
+        open={updatePaletteOpen}
+        onOpenChange={setUpdatePaletteOpen}
         projectId={projectId}
         families={press?.askedFamilies ?? null}
         targets={paletteTargets}

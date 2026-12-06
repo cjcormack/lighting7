@@ -100,6 +100,7 @@ export const SILENT_ENDPOINTS: ReadonlySet<string> = new Set([
   // Silent too: its sheet stays open on failure and renders the error inline (Record ▾'s *A new palette*
   // opens it), so a toast beside that alert would say the same thing twice.
   'createPaletteFromProgrammer', // src/components/programmer/NewPaletteFromSelectionSheet.tsx
+  'updatePaletteFromProgrammer', // src/components/programmer/UpdatePaletteFromSelectionSheet.tsx
   // The 409s are ordinary steps in this flow, not failures: SPEED_MASTER_IN_USE opens the batch
   // delete's "delete anyway" dialog, and SPEED_MASTER_PROTECTED can only be reached by a stale
   // client (master 1 is skipped by name before anything is sent). Every other delete failure is

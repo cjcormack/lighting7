@@ -3,6 +3,7 @@ package uk.me.cormack.lighting7.mcp
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -26,6 +27,7 @@ import uk.me.cormack.lighting7.testsupport.RouteIntegrationTest
 import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -362,6 +364,30 @@ class McpProgrammerToolsTest : RouteIntegrationTest() {
         assertFalse(old.success)
         assertTrue(old.result.contains("asValues"), old.result)
         assertTrue(state.show.programmerStore.layers.isEmpty())
+    }
+
+    @Test
+    fun `update_from_programmer with paletteId records the fixtures' values into the palette`() {
+        patchRig()
+        val half = ok("create_palette", """{"name":"Half","rows":[{"attribute":"dimmer","value":"pct:50"}]}""")["paletteId"]!!.jsonPrimitive.int
+        ok("set_programmer", """{"targets":[{"type":"group","key":"FOH"}],"values":[{"attribute":"dimmer","value":"pct:80"}]}""")
+
+        assertFalse(call("update_from_programmer", """{"paletteId":$half}""").success, "fixtures are required")
+        assertFalse(
+            call("update_from_programmer", """{"paletteId":$half,"fixtures":[{"type":"group","key":"FOH"}],"mask":["INTENSITY"]}""").success,
+            "a palette records its own family",
+        )
+        assertFalse(call("update_from_programmer", """{"fixtures":[{"type":"group","key":"FOH"}]}""").success)
+
+        val updated = ok(
+            "update_from_programmer",
+            """{"paletteId":$half,"fixtures":[{"type":"group","key":"FOH"}],"targets":null,"mask":null}""",
+        )
+        assertEquals(true, updated["applied"]!!.jsonPrimitive.boolean)
+        assertEquals(2, updated["heads"]!!.jsonPrimitive.int)
+        val row = updated["rows"]!!.jsonArray.single().jsonObject
+        assertEquals("pct:80", row["value"]!!.jsonPrimitive.content)
+        assertNull(row["targetKey"], "both heads agreed, so the palette stays generic")
     }
 
     @Test

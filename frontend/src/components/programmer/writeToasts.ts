@@ -30,7 +30,7 @@ export function announceWrite(note: WriteNote, action?: { label: string; onClick
   else toast.success(note.title, { description: note.description, action })
 }
 
-function plural(n: number, noun: string): string {
+export function plural(n: number, noun: string): string {
   return `${n} ${noun}${n === 1 ? '' : 's'}`
 }
 

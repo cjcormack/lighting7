@@ -1676,7 +1676,15 @@ press over a literal it happens to equal is still a change, and a cleared key ma
 reference row on the property the reference lands on there. A Record into a **palette** records the
 resolved value: a palette holds intents. *New palette from selection*'s `asReference` (D15) rewrites
 the values it recorded as references to the new palette in place — same owner, keys and bytes — so
-nothing moves.
+nothing moves. *Record into an existing palette* (`POST /palettes/{id}/from-programmer`) reads the
+selection the same way and **merges** into the palette's rows: a generic property stays generic where
+the heads agree, otherwise each head gets a row of its own over the generic one, and rows the selection
+does not speak for are kept. A head whose programmer value already references that palette writes no
+row and is compared as the palette's generic value, so recording a group after nudging one of its heads
+adds a row for that head alone, and a property only such heads hold is left as it was. A head recorded
+at the generic value gets no row of its own. A colour palette an FX parameter takes as one colour
+(`pal:`) refuses a per-head row, which would turn that FX white. The write is a contents edit,
+republished as the palette `PUT`'s is.
 
 ### Stored palette layers
 
