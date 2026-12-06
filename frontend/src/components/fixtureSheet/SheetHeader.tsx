@@ -60,6 +60,7 @@ export function SheetHeader({
   onRelease,
   locate,
   park,
+  notes,
 }: {
   name: string
   /** The fixture's or group's colour (tables-colours plan D8), a swatch before the name. */
@@ -76,6 +77,8 @@ export function SheetHeader({
   /** Locate, over the strip's pick (`LocateTargetsButton`). */
   locate: ReactNode
   park: ReactNode
+  /** The fixture's open notes badge, after the name. */
+  notes?: ReactNode
 }) {
   const releaseTitle =
     held === 0
@@ -93,6 +96,7 @@ export function SheetHeader({
           <Title className="line-clamp-2 min-w-0 text-[15px] font-semibold break-words text-foreground" title={name}>
             {name}
           </Title>
+          {notes}
         </div>
         <p className="truncate text-xs text-muted-foreground" title={model}>
           {model}

@@ -14,6 +14,10 @@ export function phoneCheckPath(projectId: number): string {
   return `${phoneHomePath(projectId)}/check`
 }
 
+export function phoneNotesPath(projectId: number): string {
+  return `${phoneHomePath(projectId)}/notes`
+}
+
 /** A phone view, or the bare `/phone` redirect. */
 export function isPhoneViewPath(pathname: string): boolean {
   return pathHasSegment(pathname, '/phone')

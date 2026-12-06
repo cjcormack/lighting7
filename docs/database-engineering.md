@@ -233,3 +233,10 @@ neither an instant nor a `Duration`: `ProjectExporter` / `ProjectImporter` conve
 Key tables:
 - `DaoProjects` - Project definitions
 - `DaoScripts` - Lighting script source code
+- `DaoFixtureNotes` (`fixture_notes`) - Notes against fixtures, written from Check on a phone (phone-views
+  plan D22, D23): a reason (`LAMP | GEL | FOCUS | DATA | OTHER`), an optional line of text, who wrote it and
+  when, and who ticked it off and when. **Machine-local**: a note is about the lantern this desk drives, not
+  the show, so it has no project column and is never exported, imported, cloned or journaled. It names its
+  fixture by the patch's uuid with no foreign key, and keeps the fixture's name as `fixture_label`, so a
+  note outlives its patch, a struck project and a detached show; an attach that changes a patch's uuid moves
+  its notes with it

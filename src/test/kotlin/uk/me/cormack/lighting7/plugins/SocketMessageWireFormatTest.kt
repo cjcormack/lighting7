@@ -818,7 +818,7 @@ class SocketMessageWireFormatTest {
     // ─── Machine domain (out-only) ──────────────────────────────────────────
 
     /**
-     * All three are payload-free on purpose: these sockets are open to operators while
+     * All four are payload-free on purpose: these sockets are open to operators while
      * `/api/rest/users` is admin-only, so anything in the body would leak what that gate
      * withholds. An assertion on the *exact* encoding is therefore the point here, not just the
      * discriminator — a field added later fails this rather than shipping quietly.
@@ -836,6 +836,10 @@ class SocketMessageWireFormatTest {
         assertEquals(
             """{"type":"installChanged"}""",
             json.encodeToString<OutMessage>(InstallChangedOutMessage),
+        )
+        assertEquals(
+            """{"type":"fixtureNotes.changed"}""",
+            json.encodeToString<OutMessage>(FixtureNotesChangedOutMessage),
         )
     }
 

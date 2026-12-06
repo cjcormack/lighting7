@@ -47,6 +47,8 @@ import uk.me.cormack.lighting7.models.DaoCueLayer
 import uk.me.cormack.lighting7.models.DaoCueAttributeAssignment
 import uk.me.cormack.lighting7.models.DaoCues
 import uk.me.cormack.lighting7.models.DaoEffectCartridges
+import uk.me.cormack.lighting7.models.DaoFixtureNotes
+import uk.me.cormack.lighting7.models.FixtureNoteKind
 import uk.me.cormack.lighting7.models.DaoFixtureGroup
 import uk.me.cormack.lighting7.models.DaoFixtureGroupMember
 import uk.me.cormack.lighting7.models.DaoFixtureGroups
@@ -507,6 +509,35 @@ class VenueAttachTest : RouteIntegrationTest() {
             assertEquals(
                 listOf(Triple(kept, "output1", firedAt)),
                 DaoEffectCartridges.selectAll().map { Triple(it[DaoEffectCartridges.patchUuid], it[DaoEffectCartridges.trigger], it[DaoEffectCartridges.lastFiredAt]) },
+            )
+        }
+    }
+
+    @Test
+    fun `a note against a fixture follows its patch to a new uuid`() {
+        val h = detachedShow()
+        val elsewhere = UUID.randomUUID()
+        fun note(uuid: UUID) = DaoFixtureNotes.insert {
+            it[patchUuid] = uuid
+            it[fixtureLabel] = "Hex 4"
+            it[kind] = FixtureNoteKind.LAMP
+            it[createdAt] = nowUtc()
+            it[createdBy] = "Desk"
+        }
+        val old = transaction(state.database) {
+            val hex = patch(h.showId, "hex-4").apply { fixtureTypeKey = "generic-dimmer" }
+            note(hex.uuid)
+            note(elsewhere)
+            hex.uuid
+        }
+        attach(h, to = 1)
+        transaction(state.database) {
+            val kept = patch(h.showId, "hex-4").uuid
+            assertTrue(kept != old, "kept under a fresh uuid")
+            assertEquals(
+                listOf(kept, elsewhere),
+                DaoFixtureNotes.selectAll().orderBy(DaoFixtureNotes.id).map { it[DaoFixtureNotes.patchUuid] },
+                "the note moved with its patch, and a note on another fixture stayed",
             )
         }
     }

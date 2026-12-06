@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { useParams } from 'react-router'
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react'
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Loader2, StickyNote } from 'lucide-react'
 import { PhoneShell } from '@/components/phone/PhoneShell'
 import { CheckListBody, CheckResetConfirm } from '@/components/check/CheckList'
 import { CheckPadPanel } from '@/components/check/CheckPad'
+import { CheckNoteSheet, type NoteTarget } from '@/components/check/CheckNoteSheet'
 import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
 import { useLiveFader } from '@/components/editor/useLiveFader'
@@ -18,8 +19,10 @@ import {
   checkTallyLine,
 } from '@/lib/check'
 import { checkCardOf, type CheckCard } from '@/lib/checkCard'
+import { noteLine, openNotesByPatch } from '@/lib/fixtureNotes'
 import { cn } from '@/lib/utils'
 import {
+  checkNow,
   setCheckLevel,
   useCheck,
   useEndCheckMutation,
@@ -28,6 +31,7 @@ import {
   useStartCheckMutation,
   useStepCheckMutation,
 } from '@/store/check'
+import { useFixtureNotes, type FixtureNote } from '@/store/fixtureNotes'
 import { useVisiblePatchListQuery } from '@/store/patches'
 import { useProjectListQuery } from '@/store/projects'
 import { useRiggingListQuery } from '@/store/riggings'
@@ -39,7 +43,8 @@ import { useIsDeskConnected } from '@/store/status'
  * same one, and the light stays up when this phone goes (D17). Before the first step it offers to
  * start, or to resume where the last check stopped. The fixture's name, or the order under the
  * header, opens the list, drawn in the same shell so the screen stays awake across the swap. A
- * fixture that pans and tilts gets the pad under its card.
+ * fixture that pans and tilts gets the pad under its card. *Note…* writes a note against the fixture
+ * up, and its open notes show on its card.
  */
 export function PhoneCheck() {
   const { projectId } = useParams<{ projectId: string }>()
@@ -83,9 +88,16 @@ function CheckOnRig({ projectId }: { projectId: number }) {
   const [step, { isLoading: stepping }] = useStepCheckMutation()
   const [listOpen, setListOpen] = useState(false)
   const [confirmReset, setConfirmReset] = useState(false)
+  // The fixture *Note…* was pressed on, kept until the sheet closes whatever the check does meanwhile.
+  const [noting, setNoting] = useState<(NoteTarget & { key: string }) | null>(null)
+  const notes = useFixtureNotes()
   if (listOpen && !check.active) setListOpen(false)
+  if (noting != null && !check.active) setNoting(null)
 
   const card = check.active ? checkCardOf(check, patches, riggings, lanterns) : null
+  const patchUp = card != null ? patches?.find((p) => p.key === card.key) : undefined
+  const openByPatch = openNotesByPatch(notes)
+  const notesUp = patchUp != null ? (openByPatch.get(patchUp.uuid) ?? []) : []
   const name = checkFixtureName(check, patches)
   const tally = checkTally(check)
   const position = tally.seen
@@ -138,6 +150,7 @@ function CheckOnRig({ projectId }: { projectId: number }) {
           patches={patches}
           riggings={riggings}
           connected={connected}
+          noted={openByPatch}
           onJumped={closeList}
         />
       ) : (
@@ -157,9 +170,11 @@ function CheckOnRig({ projectId }: { projectId: number }) {
                     projectId={projectId}
                     card={card}
                     ok={check.marks[card.key] === 'OK'}
+                    notes={check.pad != null ? notesUp : []}
                     connected={connected}
                     onOpenList={() => setListOpen(true)}
                   />
+                  {check.pad == null && notesUp.length > 0 && <NoteStrip notes={notesUp} />}
                   {check.pad != null && (
                     <CheckPadPanel
                       key={card.key}
@@ -176,13 +191,25 @@ function CheckOnRig({ projectId }: { projectId: number }) {
                     <LevelStrip level={check.level} connected={connected} />
                   )}
                   <AloneRow projectId={projectId} alone={check.alone} connected={connected} />
-                  <Button
-                    className="mt-auto h-12 bg-green-600 text-base text-white hover:bg-green-700"
-                    disabled={!canStep}
-                    onClick={() => void step({ projectId, direction: 'NEXT', mark: 'OK' })}
-                  >
-                    OK <Check className="size-5" /> and next
-                  </Button>
+                  <div className="mt-auto flex gap-2">
+                    <Button
+                      variant="outline"
+                      className="h-12 flex-1 text-base"
+                      disabled={!connected || patchUp == null}
+                      onClick={() =>
+                        patchUp != null && setNoting({ patchUuid: patchUp.uuid, name: patchUp.displayName, key: patchUp.key })
+                      }
+                    >
+                      Note…
+                    </Button>
+                    <Button
+                      className="h-12 flex-[2] bg-green-600 text-base text-white hover:bg-green-700"
+                      disabled={!canStep}
+                      onClick={() => void step({ projectId, direction: 'NEXT', mark: 'OK' })}
+                    >
+                      OK <Check className="size-5" /> and next
+                    </Button>
+                  </div>
                 </>
               ) : (
                 <>
@@ -198,6 +225,16 @@ function CheckOnRig({ projectId }: { projectId: number }) {
           )}
         </div>
       )}
+      <CheckNoteSheet
+        target={noting}
+        onClose={() => setNoting(null)}
+        connected={connected}
+        canNext={noting != null && check.active && check.current === noting.key}
+        onSavedAndNext={() => {
+          const now = checkNow()
+          if (noting != null && now.active && now.current === noting.key) void step({ projectId, direction: 'NEXT' })
+        }}
+      />
       <CheckResetConfirm
         projectId={projectId}
         check={check}
@@ -251,18 +288,21 @@ function CheckSub({
 
 /**
  * The fixture up. Its edge flashes on every step (D8): the card is keyed by the fixture. Its name opens
- * the list; an *OK* on it takes the mark back.
+ * the list; an *OK* on it takes the mark back. [notes], its open notes, go under the name, where the pad
+ * has taken the note strip's place.
  */
 function CheckCardView({
   projectId,
   card,
   ok,
+  notes,
   connected,
   onOpenList,
 }: {
   projectId: number
   card: CheckCard
   ok: boolean
+  notes: readonly FixtureNote[]
   connected: boolean
   onOpenList: () => void
 }) {
@@ -291,8 +331,26 @@ function CheckCardView({
       <button type="button" className="text-left text-xl font-semibold" onClick={onOpenList} data-check-name="">
         {card.name}
       </button>
+      {notes.map((note) => (
+        <span key={note.id} className="flex items-center gap-1 text-sm text-amber-700 dark:text-amber-400" data-check-note-line={note.id}>
+          <StickyNote className="size-3.5 shrink-0" /> {noteLine(note)}
+        </span>
+      ))}
       {card.details.length > 0 && <span className="text-sm text-muted-foreground">{card.details.join(' · ')}</span>}
     </section>
+  )
+}
+
+/** The fixture's open notes, as an amber strip under its card. */
+function NoteStrip({ notes }: { notes: readonly FixtureNote[] }) {
+  return (
+    <div className="flex flex-col gap-0.5 rounded-lg bg-amber-500/15 px-3 py-2 text-sm text-amber-800 dark:text-amber-300" data-check-notes="">
+      {notes.map((note) => (
+        <p key={note.id} className="flex items-center gap-1.5">
+          <StickyNote className="size-3.5 shrink-0" /> {noteLine(note)}
+        </p>
+      ))}
+    </div>
   )
 }
 

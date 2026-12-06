@@ -81,6 +81,21 @@ vi.mock('@/store/projects', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/store/projects')>()),
   useCurrentProjectQuery: () => ({ data: { id: 7 } }),
 }))
+/** The desk's notes against fixtures, and the patch uuid the sheet resolves its key to. */
+const notesWire = vi.hoisted(() => ({
+  notes: [] as unknown[],
+  update: vi.fn(() => ({ unwrap: () => Promise.resolve() })),
+}))
+vi.mock('@/store/patches', () => ({
+  usePatchListQuery: (
+    _projectId: number,
+    options: { selectFromResult: (r: { data: { key: string; uuid: string }[] }) => unknown },
+  ) => options.selectFromResult({ data: [{ key: 'spot-3', uuid: 'patch-spot-3' }] }),
+}))
+vi.mock('@/store/fixtureNotes', () => ({
+  useFixtureNotes: () => notesWire.notes,
+  useUpdateFixtureNoteMutation: () => [notesWire.update, { isLoading: false }],
+}))
 /** What the tray's cue button opens: the owner editor the Stage view's *Moves with* opens. */
 const ownerEditor = vi.hoisted(() => ({ props: null as null | { projectId: number; entry: { kind: string; id: number } | null; onClose: () => void } }))
 vi.mock('../stage/OwnerEditor', () => ({
@@ -140,6 +155,7 @@ const row = (id: string) => document.querySelector(`[data-row="${id}"]`) as HTML
 
 beforeEach(() => {
   sheetColours.current = new Map()
+  notesWire.notes = []
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -606,5 +622,37 @@ describe('FixtureSheet — recent values (programmer-fixes plan D20)', () => {
     fireEvent.click(within(band('position', 'position')!).getByRole('button', { name: 'Recent 10, −5' }))
     expect(setPosition).toHaveBeenLastCalledWith('fixture', 'spot-3', 138, 123, expect.any(Number), undefined)
     expect(record).toHaveBeenLastCalledWith('position', 'pos:10,-5')
+  })
+})
+
+describe('FixtureSheet — notes (phone-views plan D24)', () => {
+  const note = (id: number, over: Record<string, unknown> = {}) => ({
+    id,
+    patchUuid: 'patch-spot-3',
+    fixtureLabel: 'Spot 3',
+    kind: 'LAMP',
+    text: 'flickers',
+    createdAt: '2026-12-01T10:00:00Z',
+    createdBy: 'Sam',
+    resolvedAt: null,
+    ...over,
+  })
+
+  it('draws no badge for a fixture with no open notes', () => {
+    notesWire.notes = [note(1, { resolvedAt: '2026-12-02T10:00:00Z' }), note(2, { patchUuid: 'other' })]
+    render(<FixtureSheet fixture={SPOT} host="popup" />)
+    expect(document.querySelector('[data-sheet-notes]')).toBeNull()
+  })
+
+  it('counts the open notes in the header, and a tick in the popover marks one done', async () => {
+    notesWire.notes = [note(1), note(2, { kind: 'FOCUS', text: null }), note(3, { resolvedAt: '2026-12-02T10:00:00Z' })]
+    render(<FixtureSheet fixture={SPOT} host="popup" />)
+    const badge = screen.getByRole('button', { name: '2 open notes' })
+    expect(badge.getAttribute('data-sheet-notes')).toBe('2')
+    await act(async () => fireEvent.click(badge))
+    const popover = document.querySelector('[data-sheet-notes-popover]') as HTMLElement
+    expect(within(popover).getByText('Lamp · flickers')).toBeTruthy()
+    fireEvent.click(within(popover).getByRole('button', { name: 'Done: Focus' }))
+    expect(notesWire.update).toHaveBeenCalledWith({ id: 2, resolved: true })
   })
 })

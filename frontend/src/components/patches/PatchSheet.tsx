@@ -83,6 +83,8 @@ export type PatchColumnKey =
   | 'groups'
   | 'stage'
   | 'role'
+  /** How many open notes the head has (phone-views plan D24); off by default. */
+  | 'notes'
   /** A venue's draft marker (venue plan session 2) — appended by the route in venue mode, never in the Columns menu. */
   | 'draft'
   /** Whose the head is in a show on a venue (session 3) — led by the route there, never in the Columns menu. */
@@ -105,6 +107,7 @@ export const PATCH_COLUMN_LABELS: Record<PatchColumnKey, string> = {
   groups: 'Groups',
   stage: 'Stage',
   role: 'Role',
+  notes: 'Notes',
   draft: 'Draft',
   source: 'Source',
   facets: 'This show',
@@ -125,6 +128,7 @@ export const PATCH_COLUMN_ORDER: PatchColumnKey[] = [
   'groups',
   'stage',
   'role',
+  'notes',
 ]
 
 /** One head on the patch list. */
@@ -145,6 +149,8 @@ export interface PatchSheetRow extends SheetRow {
   bodyLabel?: string | null
   /** In a venue, what the draft changed on this head since the installed version (the Draft column). */
   draft?: VenueChange | null
+  /** How many open notes this desk has against the head (the Notes column). */
+  openNotes?: number
 }
 
 export function patchRowId(patchId: number): string {
@@ -934,6 +940,24 @@ export function PatchSheet({
           return true
         },
         clearRefusal: 'A head is either a lighting fixture or infrastructure — pick one',
+      },
+      {
+        // A read-out: the desk's open notes against the head, which the phone's Check writes.
+        key: 'notes',
+        label: 'Notes',
+        width: '64px',
+        align: 'right',
+        value: () => undefined,
+        display: (row) =>
+          row.openNotes ? (
+            <span
+              className="mx-1.5 rounded-full bg-amber-500/15 px-1.5 font-mono text-xs tabular-nums text-amber-800 dark:text-amber-300"
+              title={`${row.openNotes} open note${row.openNotes === 1 ? '' : 's'}`}
+              data-patch-notes={row.openNotes}
+            >
+              {row.openNotes}
+            </span>
+          ) : null,
       },
       {
         // A read-out: what the venue's draft changed on this head (venue plan session 2,

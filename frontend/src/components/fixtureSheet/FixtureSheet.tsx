@@ -15,6 +15,8 @@ import type { GroupSummary } from '@/api/groupsApi'
 import type { ActiveFx } from '@/store/fixtureFx'
 import type { ChannelRef } from '@/store/fixtures'
 import { useCurrentProjectQuery } from '@/store/projects'
+import { usePatchListQuery } from '@/store/patches'
+import { FixtureNotesBadge } from '@/components/notes/FixtureNotesBadge'
 import { useFixtureColourIndex } from '@/hooks/useFixtureColourIndex'
 import { readColour } from '@/lib/fixtureColours'
 import { CannonPanel } from '../effects/CannonPanel'
@@ -520,6 +522,15 @@ function memberChannels(members: readonly GroupSheetMember[]): ChannelRef[] {
 
 // ─── Chrome ────────────────────────────────────────────────────────────────
 
+/** The uuid of [key]'s patch on [projectId], which its notes are keyed by; null for a group. */
+function usePatchUuid(projectId: number | undefined, key: string | null): string | null {
+  const { uuid } = usePatchListQuery(projectId ?? 0, {
+    skip: projectId == null || key == null,
+    selectFromResult: ({ data }) => ({ uuid: key == null ? null : (data?.find((p) => p.key === key)?.uuid ?? null) }),
+  })
+  return uuid
+}
+
 /**
  * The header and the scope line, which are what read the held count — a child of its own so the
  * card host, which draws neither, does not re-count the programmer on every event for every card.
@@ -560,6 +571,7 @@ function SheetChrome({
   // D9: a group's own colour, never its members'.
   const colour =
     target.type === 'group' ? readColour(target.group.colour) : (fixtureColours.get(target.fixture.key) ?? null)
+  const patchUuid = usePatchUuid(project?.id, target.type === 'fixture' ? target.fixture.key : null)
   return (
     <>
       <SheetHeader
@@ -575,6 +587,7 @@ function SheetChrome({
         onRelease={() => void release()}
         locate={locate}
         park={park}
+        notes={patchUuid != null && <FixtureNotesBadge patchUuid={patchUuid} name={name} connected={connected} />}
       />
       {view === 'values' && <ScopeLine blind={blind} connected={connected} held={heldLine(held)} what={scopeWhat} />}
     </>

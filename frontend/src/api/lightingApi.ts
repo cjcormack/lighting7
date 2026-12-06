@@ -35,6 +35,7 @@ import {createSpeedMastersWsApi, SpeedMastersWsApi} from "./speedMastersWsApi";
 import {AuthWsApi, createAuthWsApi} from "./authWsApi";
 import {createUsersWsApi, UsersWsApi} from "./usersWsApi";
 import {createInstallWsApi, InstallWsApi} from "./installWsApi";
+import {createFixtureNotesWsApi, FixtureNotesWsApi} from "./fixtureNotesWsApi";
 import {createUpdateWsApi, UpdateWsApi} from "./updateWsApi";
 import { createOscWsApi, type OscWsApi } from "./oscWsApi";
 import { createArtNetWsApi, type ArtNetWsApi } from "./artNetWsApi";
@@ -63,6 +64,7 @@ interface LightingApi {
   auth: AuthWsApi
   users: UsersWsApi
   install: InstallWsApi
+  fixtureNotes: FixtureNotesWsApi
   updates: UpdateWsApi
   osc: OscWsApi
   artNet: ArtNetWsApi
@@ -147,6 +149,7 @@ function createLightingApi(): LightingApi {
   const authWsApi = createAuthWsApi(connection)
   const usersWsApi = createUsersWsApi(connection)
   const installWsApi = createInstallWsApi(connection)
+  const fixtureNotesWsApi = createFixtureNotesWsApi(connection)
   const updateWsApi = createUpdateWsApi(connection)
   const oscWsApi = createOscWsApi(connection)
   const artNetWsApi = createArtNetWsApi(connection)
@@ -200,6 +203,7 @@ function createLightingApi(): LightingApi {
     auth: authWsApi,
     users: usersWsApi,
     install: installWsApi,
+    fixtureNotes: fixtureNotesWsApi,
     updates: updateWsApi,
     osc: oscWsApi,
     artNet: artNetWsApi,

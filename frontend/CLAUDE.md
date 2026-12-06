@@ -226,8 +226,8 @@ not stylistic:
    own per-key subscription through `useSyncExternalStore` instead — `useChannelValue` and its
    neighbours in `hooks/useAttributeValues.ts`.
 
-The census as of this writing, so a new slice can see which company it is in: **33 module-scope
-sites across 23 slices** (`grep -n '^lightingApi\.' src/store/*.ts`), and **three deferred**, all
+The census as of this writing, so a new slice can see which company it is in: **34 module-scope
+sites across 24 slices** (`grep -n '^lightingApi\.' src/store/*.ts`), and **three deferred**, all
 started from `main.tsx` — `looks`, `palettes`, `programmerErrors`. The imbalance is
 the rule working, not drift: form 1 is the default and form 2 is the exception, and the three are
 exactly the slices the sidebar and the first paint reach. `store/windows.ts` is on the sidebar's

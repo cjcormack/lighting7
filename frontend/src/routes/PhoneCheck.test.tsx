@@ -12,8 +12,8 @@ import { PhoneChromeContext } from '@/components/phone/phoneChromeContext'
 /**
  * Check on a phone against a fake desk state: the start state, the card from the patch the state
  * names, the tally, the first reason in place of the level, the list with its orders, marks, jump and
- * *New check*, the pad for a fixture that pans and tilts, the commands it sends, and what the lost
- * strip says.
+ * *New check*, the pad for a fixture that pans and tilts, *Note…* and the open notes, the commands it
+ * sends, and what the lost strip says.
  */
 
 let projects: ProjectSummary[] = []
@@ -30,10 +30,12 @@ const setOrder = vi.fn()
 const reset = vi.fn()
 const setNudge = vi.fn()
 const storeLocate = vi.fn()
+const createNote = vi.fn()
+let notes: unknown[] = []
 
 const LX1: RiggingDto = { id: 1, uuid: 'r-lx1', name: 'LX1', kind: 'BAR', positionX: 0, positionY: 2, positionZ: 6, yawDeg: null, pitchDeg: null, rollDeg: null } as RiggingDto
 const patch = (key: string, displayName: string, extra: Partial<FixturePatch> = {}) =>
-  ({ key, displayName, fixtureTypeKey: 'generic-dimmer', model: 'Dimmer', universe: 2, startChannel: 14, riggingUuid: 'r-lx1', gelCode: 'L201', ...extra }) as FixturePatch
+  ({ key, uuid: `p-${key}`, displayName, fixtureTypeKey: 'generic-dimmer', model: 'Dimmer', universe: 2, startChannel: 14, riggingUuid: 'r-lx1', gelCode: 'L201', ...extra }) as FixturePatch
 const PATCHES = [patch('lx1-a', 'LX1 Fresnel A'), patch('lx1-c', 'LX1 Fresnel C'), patch('loose', 'Floor can', { riggingUuid: null, gelCode: null })]
 
 vi.mock('@/store/projects', async (importOriginal) => ({
@@ -46,6 +48,7 @@ vi.mock('@/store/status', () => ({
 }))
 vi.mock('@/store/check', () => ({
   useCheck: () => check,
+  checkNow: () => check,
   useStartCheckMutation: () => [start, { isLoading: false }],
   useStepCheckMutation: () => [step, { isLoading: false }],
   useSetCheckAloneMutation: () => [setAlone, { isLoading: false }],
@@ -56,6 +59,10 @@ vi.mock('@/store/check', () => ({
   useResetCheckMutation: () => [reset, { isLoading: false }],
   setCheckLevel: (level: number) => setLevel(level),
   setCheckNudge: (projectId: number, key: string, nudge: unknown, locate: unknown) => setNudge(projectId, key, nudge, locate),
+}))
+vi.mock('@/store/fixtureNotes', () => ({
+  useFixtureNotes: () => notes,
+  useCreateFixtureNoteMutation: () => [createNote, { isLoading: false }],
 }))
 vi.mock('@/store/locate', () => ({ useStoreLocateMutation: () => [storeLocate, { isLoading: false }] }))
 vi.mock('@/store/groups', () => ({ useGroupListQuery: () => ({ data: [{ name: 'Front wash' }, { name: 'LX1 all' }] }) }))
@@ -111,7 +118,9 @@ beforeEach(() => {
   projects = [SHOW]
   connected = true
   check = NO_CHECK
-  for (const fn of [start, step, setAlone, end, setLevel, goTo, mark, setOrder, reset, setNudge, storeLocate]) fn.mockReset()
+  notes = []
+  for (const fn of [start, step, setAlone, end, setLevel, goTo, mark, setOrder, reset, setNudge, storeLocate, createNote]) fn.mockReset()
+  createNote.mockReturnValue({ unwrap: () => Promise.resolve({}) })
   for (const fn of [goTo, setOrder, reset]) fn.mockReturnValue({ unwrap: () => Promise.resolve(check) })
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
@@ -293,6 +302,130 @@ describe('Check’s list', () => {
     openList()
     fireEvent.click(screen.getByRole('button', { name: /Check/ }))
     expect(card()).not.toBeNull()
+  })
+})
+
+describe('Check’s notes (phone-views plan D22)', () => {
+  const note = (id: number, patchUuid: string, kind: string, text: string | null) => ({
+    id,
+    patchUuid,
+    fixtureLabel: 'x',
+    kind,
+    text,
+    createdAt: `2026-12-01T10:0${id}:00Z`,
+    createdBy: 'Sam',
+    resolvedAt: null,
+  })
+  const sheet = () => document.querySelector('[data-note-sheet]') as HTMLElement | null
+
+  it('writes a note against the fixture up, with a reason required and the text optional', async () => {
+    check = running()
+    draw()
+    fireEvent.click(screen.getByRole('button', { name: 'Note…' }))
+    expect(within(sheet()!).getByText('Note on LX1 Fresnel C')).toBeInTheDocument()
+    expect(within(sheet()!).getByRole('button', { name: 'Save' })).toBeDisabled()
+    fireEvent.click(within(sheet()!).getByRole('button', { name: 'Lamp' }))
+    fireEvent.change(within(sheet()!).getByRole('textbox', { name: 'Note' }), { target: { value: '  flickers ' } })
+    fireEvent.click(within(sheet()!).getByRole('button', { name: 'Save' }))
+    expect(createNote).toHaveBeenCalledWith({ patchUuid: 'p-lx1-c', fixtureLabel: 'LX1 Fresnel C', kind: 'LAMP', text: 'flickers' })
+    await waitFor(() => expect(sheet()).toBeNull())
+    expect(step).not.toHaveBeenCalled()
+  })
+
+  it('Save and next steps on without marking the fixture', async () => {
+    check = running()
+    draw()
+    fireEvent.click(screen.getByRole('button', { name: 'Note…' }))
+    fireEvent.click(within(sheet()!).getByRole('button', { name: 'Focus' }))
+    fireEvent.click(within(sheet()!).getByRole('button', { name: 'Save and next' }))
+    expect(createNote).toHaveBeenCalledWith({ patchUuid: 'p-lx1-c', fixtureLabel: 'LX1 Fresnel C', kind: 'FOCUS' })
+    await waitFor(() => expect(step).toHaveBeenCalledWith({ projectId: 18, direction: 'NEXT' }))
+    expect(sheet()).toBeNull()
+  })
+
+  it('keeps the fixture Note… was pressed on when the check moves, and then does not step', async () => {
+    check = running()
+    const view = draw()
+    fireEvent.click(screen.getByRole('button', { name: 'Note…' }))
+    check = running({ current: 'lx1-a' })
+    view.rerender(tree())
+    expect(within(sheet()!).getByText('Note on LX1 Fresnel C')).toBeInTheDocument()
+    fireEvent.click(within(sheet()!).getByRole('button', { name: 'Lamp' }))
+    expect(within(sheet()!).getByRole('button', { name: 'Save and next' })).toBeDisabled()
+    fireEvent.click(within(sheet()!).getByRole('button', { name: 'Save' }))
+    expect(createNote).toHaveBeenCalledWith({ patchUuid: 'p-lx1-c', fixtureLabel: 'LX1 Fresnel C', kind: 'LAMP' })
+    await waitFor(() => expect(sheet()).toBeNull())
+    expect(step).not.toHaveBeenCalled()
+  })
+
+  it('Save and next does not step a check that moved while the note was saving', async () => {
+    check = running()
+    let answer: (value: unknown) => void = () => {}
+    createNote.mockReturnValue({ unwrap: () => new Promise((resolve) => (answer = resolve)) })
+    draw()
+    fireEvent.click(screen.getByRole('button', { name: 'Note…' }))
+    fireEvent.click(within(sheet()!).getByRole('button', { name: 'Data' }))
+    fireEvent.click(within(sheet()!).getByRole('button', { name: 'Save and next' }))
+    check = running({ current: 'loose' })
+    answer({})
+    await waitFor(() => expect(sheet()).toBeNull())
+    expect(step).not.toHaveBeenCalled()
+  })
+
+  it('closes the sheet when the check ends, and does not reopen it at the next start', () => {
+    check = running()
+    const view = draw()
+    fireEvent.click(screen.getByRole('button', { name: 'Note…' }))
+    expect(sheet()).not.toBeNull()
+    check = { ...running(), active: false }
+    view.rerender(tree())
+    expect(sheet()).toBeNull()
+    check = running({ current: 'lx1-a' })
+    view.rerender(tree())
+    expect(sheet()).toBeNull()
+  })
+
+  it('keeps the sheet open when the desk refuses the note', async () => {
+    check = running()
+    createNote.mockReturnValue({ unwrap: () => Promise.reject(new Error('refused')) })
+    draw()
+    fireEvent.click(screen.getByRole('button', { name: 'Note…' }))
+    fireEvent.click(within(sheet()!).getByRole('button', { name: 'Gel' }))
+    fireEvent.click(within(sheet()!).getByRole('button', { name: 'Save and next' }))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(sheet()).not.toBeNull()
+    expect(step).not.toHaveBeenCalled()
+  })
+
+  it('draws the fixture’s open notes under its card, and marks noted fixtures in the list', () => {
+    check = running()
+    notes = [note(1, 'p-lx1-c', 'LAMP', 'flickers'), note(2, 'p-lx1-a', 'GEL', null), { ...note(3, 'p-lx1-c', 'DATA', null), resolvedAt: '2026-12-02T10:00:00Z' }]
+    draw()
+    const strip = document.querySelector('[data-check-notes]') as HTMLElement
+    expect(strip).toHaveTextContent('Lamp · flickers')
+    expect(strip).not.toHaveTextContent('Data')
+    fireEvent.click(document.querySelector('[data-check-name]') as HTMLElement)
+    const marked = (key: string) => document.querySelector(`[data-check-row="${key}"] [data-check-row-note]`)
+    expect(marked('lx1-a')).not.toBeNull()
+    expect(marked('lx1-c')).not.toBeNull()
+    expect(marked('loose')).toBeNull()
+  })
+
+  it('moves the open notes to a line under the name where the pad takes the strip’s place', () => {
+    check = running({
+      pad: { pan: { locate: 100, min: 0, max: 255, centre: 128 }, tilt: { locate: 128, min: 0, max: 255, centre: 128 } },
+    })
+    notes = [note(1, 'p-lx1-c', 'FOCUS', 'drifts')]
+    draw()
+    expect(document.querySelector('[data-check-notes]')).toBeNull()
+    expect(card()!.querySelector('[data-check-note-line]')).toHaveTextContent('Focus · drifts')
+  })
+
+  it('offers no Note… while the desk is lost', () => {
+    check = running()
+    connected = false
+    draw()
+    expect(screen.getByRole('button', { name: 'Note…' })).toBeDisabled()
   })
 })
 

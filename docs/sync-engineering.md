@@ -1897,6 +1897,16 @@ key, so a row survives a re-import of its project (an import keeps uuids) and si
 for a patch that is gone. `state/EffectsService.kt` reads it into memory when a show starts and writes
 it off the firing path, on its own worker thread, so a fire never waits on SQLite.
 
+**`fixture_notes` is machine-local in its own table** (phone-views plan D23), the same branch as
+`effect_cartridges`: a note against a fixture, written from Check on a phone, is about the lantern this
+desk drives, not the show. It has no project column, is keyed by the patch's **uuid** with no foreign key,
+and keeps the fixture's name (`fixture_label`) for when the patch has gone, so a note survives a re-import,
+a detach, an unpatch and a struck project, and the Notes view lists it under *Not in this rig*. An attach
+that gives a show's patch a new uuid (paired with the venue's, or kept under a fresh one) moves its notes
+with it, as it moves its cartridges (`VenueAttach.moveNotes`). It is never exported, imported or cloned
+(`SyncCoverageTest` records it `MachineLocal`; `FixtureNotesRoutesTest` holds the clone and the detach,
+`VenueAttachTest` the attach), and the undo journal never sees it, having no sync folder.
+
 ## Install identity
 
 Each install carries a stable identity — one row in the `installs` table,
