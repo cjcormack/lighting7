@@ -220,6 +220,7 @@ class VenueVersions(private val state: State) {
                 logger.info("Venue {}'s draft changed since it was read; leaving it as it is", venueId)
                 return false
             }
+            state.controlSurfaceBindingService.invalidate(venueId)
             // The store may have pruned an image the draft stopped naming; the version still names it.
             runCatching { SceneImageRepoSync.hydrateStore(state, venueUuid, staging) }
                 .onFailure { logger.warn("Scene image hydrate after discard failed for venue {}: {}", venueId, it.message) }

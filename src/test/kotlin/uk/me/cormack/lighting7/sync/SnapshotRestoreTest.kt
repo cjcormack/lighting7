@@ -10,6 +10,9 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import uk.me.cormack.lighting7.midi.Binding
+import uk.me.cormack.lighting7.midi.ControlPart
+import uk.me.cormack.lighting7.midi.Does
 import uk.me.cormack.lighting7.models.DaoCueStack
 import uk.me.cormack.lighting7.models.DaoCueStacks
 import uk.me.cormack.lighting7.models.DaoInstall
@@ -229,6 +232,24 @@ class SnapshotRestoreTest {
         transaction(desk.state.database) {
             assertFalse(DaoCueStack.find { DaoCueStacks.uuid eq edits.addedStack }.empty(), "restoring before brings the edit back")
         }
+    }
+
+    @Test
+    fun `a restore refreshes the surface binding cache so a restored binding can be removed`() {
+        val desk = Desk("bindings")
+        val id = seedMinimalProject(desk.state)
+        transaction(desk.state.database) { DaoProject[id].isCurrent = false }
+        val bindings = desk.state.controlSurfaceBindingService
+        val before = bindings.create(id, "x-touch-compact-standard", "fader-2", null, Binding(Does.GrandMaster()))
+        val first = desk.snapshot(id).commit!!
+        transaction(desk.state.database) { DaoCueStack.new { project = DaoProject[id]; name = "Added since" } }
+        desk.snapshot(id)
+
+        desk.reviewAndRestore(id, first.sha)
+
+        val after = assertNotNull(bindings.rowAt(id, "x-touch-compact-standard", "fader-2", ControlPart.MAIN, null))
+        assertNotEquals(before.id, after.id, "the restore re-imports the row under a new id")
+        assertTrue(bindings.delete(id, after.id))
     }
 
     @Test
