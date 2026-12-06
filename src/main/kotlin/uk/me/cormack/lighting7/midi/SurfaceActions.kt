@@ -56,6 +56,7 @@ import uk.me.cormack.lighting7.routes.PalettePressLog
 import uk.me.cormack.lighting7.routes.paletteOutsideMaskMessage
 import uk.me.cormack.lighting7.routes.layerSource
 import uk.me.cormack.lighting7.routes.toggleLocate
+import uk.me.cormack.lighting7.routes.runningBankMessage
 import uk.me.cormack.lighting7.routes.CODE_VENUE_RECORD_OFF
 import uk.me.cormack.lighting7.routes.RecordCoreResult
 import uk.me.cormack.lighting7.routes.RecordMode
@@ -869,6 +870,8 @@ class DefaultSurfaceActions(
             // The hand holds no stack, so this cannot arise from it; logged rather than assumed away.
             is AddPadOutcome.InRunningOrder ->
                 logger.warn("Surface handPlaceInBank dropped: '{}' is in the running order", outcome.name)
+            is AddPadOutcome.RunningBank ->
+                logger.warn("Surface handPlaceInBank dropped: {}", runningBankMessage(outcome.name))
             is AddPadOutcome.Added -> {
                 state.show.fixtures.buskLayoutChanged(listOf(outcome.pageId))
                 state.handState.dropIfHolding(held.holdId)

@@ -495,8 +495,8 @@ no trigger (unless the cue already holds one, so a re-save after the last cannon
 cue's own DTO carries them as `CueDetails.events`. A re-save keeps each tube's row and uuid, so an
 unchanged list exports byte-for-byte as before. Deleting a cue or a patch sweeps its events; a cue
 copy carries them, one into another project those that resolve there and all loaded tubes always (§"Copying"). They travel in sync embedded in `CueJson.events` on
-`formatVersion` 21 (`docs/sync-engineering.md` §"Version 21 — cue events"), all loaded tubes from 63
-(§"Version 63 — Fire all loaded").
+`formatVersion` 21 (`docs/sync-engineering.md` §"Version 21 — cue events"), all loaded tubes from 64
+(§"Version 64 — Fire all loaded").
 
 The MCP tools author them too — `create_cue` and `build_cue_stack` take `events`
 (`[{fixture, trigger, offsetSeconds?}]`, the fixture by key or name, or `{all: true, offsetSeconds?}`)

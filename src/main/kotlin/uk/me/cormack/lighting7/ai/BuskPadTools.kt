@@ -17,6 +17,7 @@ import kotlinx.serialization.json.putJsonArray
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import uk.me.cormack.lighting7.models.BuskBankKind
 import uk.me.cormack.lighting7.models.BuskPadKind
 import uk.me.cormack.lighting7.models.DaoBuskBank
 import uk.me.cormack.lighting7.models.DaoBuskPad
@@ -35,6 +36,7 @@ import uk.me.cormack.lighting7.routes.inRunningOrderMessage
 import uk.me.cormack.lighting7.routes.pageDtos
 import uk.me.cormack.lighting7.routes.pagesOf
 import uk.me.cormack.lighting7.routes.resolvePadRecord
+import uk.me.cormack.lighting7.routes.runningBankMessage
 import uk.me.cormack.lighting7.state.State
 
 /**
@@ -198,6 +200,7 @@ internal class BuskPadTools(private val state: State) {
         fun refusal(outcome: AddPadOutcome): String = when (outcome) {
             is AddPadOutcome.Ref -> "$at names a ${outcome.what} (${outcome.id}) that is not in this project"
             is AddPadOutcome.InRunningOrder -> "$at: ${inRunningOrderMessage(listOf(outcome.name))}"
+            is AddPadOutcome.RunningBank -> "$at: ${runningBankMessage(outcome.name)}"
             else -> "$at: $outcome"
         }
         fun pad(): DaoBuskPad? {
@@ -208,7 +211,12 @@ internal class BuskPadTools(private val state: State) {
         fun bank(required: Boolean): DaoBuskBank? {
             val bankId = id("bankId")
             if (bankId == null && required && !given("bankId")) problems += "$at.bankId is required: the bank to add to (get_busk_pads lists them)"
-            return bankId?.let { bankIn(project, it) ?: run { problems += "$at: no busk bank $it in this project (get_busk_pads lists them)"; null } }
+            val bank = bankId?.let { bankIn(project, it) ?: run { problems += "$at: no busk bank $it in this project (get_busk_pads lists them)"; null } }
+            if (bank != null && bank.kind == BuskBankKind.RUNNING.name) {
+                problems += refusal(AddPadOutcome.RunningBank(bank.name))
+                return null
+            }
+            return bank
         }
         fun position(): Int? {
             val position = id("position") ?: return null
@@ -293,6 +301,8 @@ internal class BuskPadTools(private val state: State) {
                                                     put("name", bank.name)
                                                     put("solo", bank.solo)
                                                     put("flow", bank.flow)
+                                                    put("kind", bank.kind)
+                                                    if (bank.kind == BuskBankKind.RUNNING.name) put("offPageOnly", bank.offPageOnly)
                                                     putJsonArray("pads") { bank.pads.forEach { add(padJson(it, held(it))) } }
                                                 }
                                             }
@@ -380,7 +390,9 @@ internal val getBuskPadsTool = ToolDef(
         "each pad with what it presses — a palette, a Look, a cue (with the stacks and numbers it sits at) or a busk stack — " +
         "by id and name, and whether it is held now: a palette or Look pad's hold, a cue pad's cue, a stack pad's stack running. " +
         "A held palette or Look pad is playback above the cue stacks and below the programmer, so clear_programmer leaves it " +
-        "and record_cue does not read it. The page, column, bank and pad ids are what set_busk_layout and set_busk_pads name.",
+        "and record_cue does not read it. A bank's kind is PADS, or RUNNING for a Running bank, which holds no pads and shows " +
+        "the live stacks (offPageOnly: leaving out stacks with a pad on its page). " +
+        "The page, column, bank and pad ids are what set_busk_layout and set_busk_pads name.",
     inputSchema = buildJsonObject {
         put("type", "object")
         put("properties", buildJsonObject {})
@@ -393,7 +405,8 @@ internal val setBuskPadsTool = ToolDef(
         "MOVE a pad to a position in its bank or into another bank on any page (it keeps its id and what it presses), " +
         "REPLACE what a pad presses, or REMOVE a pad (the bank's later pads close up). Positions count from 0 among the " +
         "bank's pads after the change. A pad presses exactly one of a palette (paletteId: its id or 'pal:{uuid}'), a Look, " +
-        "a cue or a busk stack (one out of the running order). Changes apply in order. Pages, columns and banks are " +
+        "a cue or a busk stack (one out of the running order). A Running bank (kind RUNNING) holds no pads, so an ADD or " +
+        "MOVE into one is refused. Changes apply in order. Pages, columns and banks are " +
         "set_busk_layout's; get_busk_pads lists their ids, and an undo gives the pads it puts back new ones, so read them " +
         "again after one. Every change is checked, every problem is answered at once, and one bad change writes nothing; " +
         "dryRun answers the pages as they would be and keeps nothing. Answers the pages it touched, with the new pads' ids.",

@@ -33,6 +33,7 @@ import uk.me.cormack.lighting7.models.DaoBuskColumn
 import uk.me.cormack.lighting7.models.DaoBuskPad
 import uk.me.cormack.lighting7.models.DaoBuskPage
 import uk.me.cormack.lighting7.models.BUSK_WIDTHS
+import uk.me.cormack.lighting7.models.BuskBankKind
 import uk.me.cormack.lighting7.models.BuskFlow
 import uk.me.cormack.lighting7.models.buskPadKind
 import uk.me.cormack.lighting7.models.buskRigTileKind
@@ -463,7 +464,7 @@ import uk.me.cormack.lighting7.fx.PaletteReferenceInvalidException
 // v4 added `promptScripts/{hash}.pdf` binary blobs to the repo; the writer emitting 4 was what
 // made a pre-v4 install refuse a v4 repo (it lacked the wipe-preserve logic and would delete the
 // PDFs, reverting them onto peers).
-internal const val SUPPORTED_FORMAT_VERSION = 63
+internal const val SUPPORTED_FORMAT_VERSION = 64
 internal const val MIN_SUPPORTED_FORMAT_VERSION = 5
 
 /**
@@ -2709,13 +2710,20 @@ class ProjectImporter(private val state: State) {
                     this.uuid = UUID.fromString(c.uuid)
                 }
                 c.banks.forEach { b ->
+                    val kind = BuskBankKind.entries.firstOrNull { it.name == b.kind } ?: BuskBankKind.PADS
                     val bank = DaoBuskBank.new {
                         this.column = column
                         sortOrder = b.sortOrder
                         name = b.name
                         solo = b.solo
                         flow = BuskFlow.entries.firstOrNull { it.name == b.flow }?.name ?: BuskFlow.WRAP.name
+                        this.kind = kind.name
+                        offPageOnly = b.offPageOnly
                         this.uuid = UUID.fromString(b.uuid)
+                    }
+                    if (kind == BuskBankKind.RUNNING && b.pads.isNotEmpty()) {
+                        logger.warn("Running bank {} on page {} holds {} pad(s); dropping them", b.uuid, p.name, b.pads.size)
+                        return@forEach
                     }
                     b.pads.forEach { d ->
                         if (buskPadKind(d.paletteUuid, d.lookUuid, d.cueUuid, d.cueStackUuid) == null) {

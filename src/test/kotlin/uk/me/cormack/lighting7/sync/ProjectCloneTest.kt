@@ -422,6 +422,8 @@ class ProjectCloneTest {
             )
             assertEquals(2, pads.count { it.palette?.name == "amber-key" }, "the record on two pads is on two pads of the clone")
             assertEquals("song-1", pads.single { it.cueStack != null }.cueStack!!.name, "the stack pad names the clone's busk stack")
+            val running = page.columns.flatMap { it.banks }.single { it.name == "running" }
+            assertEquals(listOf("RUNNING", "false"), listOf(running.kind, running.offPageOnly.toString()), "the Running bank keeps its kind and filter")
             assertEquals(clone.id, clone.cueSlots.single { it.look != null }.look!!.project.id, "the Look slot points at the clone's Look")
         }
     }

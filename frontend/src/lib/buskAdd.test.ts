@@ -26,7 +26,7 @@ function pad(kind: BuskPad['kind'], id: number): BuskPad {
 }
 
 function bank(over: Partial<BuskBank> = {}): BuskBank {
-  return { id: 1, name: 'Keys', solo: false, flow: 'WRAP', pads: [], ...over }
+  return { id: 1, name: 'Keys', solo: false, flow: 'WRAP', kind: 'PADS', offPageOnly: true, pads: [], ...over }
 }
 
 function page(id: number, name: string, banks: BuskBank[]): BuskPage {
@@ -44,6 +44,14 @@ describe('what the menu offers', () => {
     // types. It cannot be appended to *by id*, so offering it would offer a dead item.
     const targets = buskAddTargets(
       [page(1, 'Act 1', [bank({ id: 1, name: 'Keys' }), bank({ id: undefined, name: 'Draft' })])],
+      amber,
+    )
+    expect(targets[0].banks.map((b) => b.label)).toEqual(['Keys'])
+  })
+
+  it('skips a Running bank, which holds no pads', () => {
+    const targets = buskAddTargets(
+      [page(1, 'Act 1', [bank({ id: 1, name: 'Keys' }), bank({ id: 2, name: 'Running', kind: 'RUNNING' })])],
       amber,
     )
     expect(targets[0].banks.map((b) => b.label)).toEqual(['Keys'])

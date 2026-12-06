@@ -28,7 +28,8 @@ import org.slf4j.LoggerFactory
  *   Widths in a row need not sum to twelve; the client draws them as `fr` shares.
  * - A [DaoBuskBanks] bank stacks in its column top to bottom, has a name, is `solo` or stacking, and
  *   has a `flow`: pads wrap to the bank's width, run one per line or scroll sideways ([BuskFlow]). Solo never
- *   decides a bank's shape.
+ *   decides a bank's shape. A bank has a [BuskBankKind]: a `PADS` bank holds pads, and a `RUNNING`
+ *   bank holds none and shows the live stacks instead.
  * - A [DaoBuskPads] pad is an **ordered reference** to exactly one template, Look, cue or busk stack
  *   (D3; busk-stack plan D9). One record may sit on several pads, on several pages.
  *
@@ -123,6 +124,16 @@ enum class BuskFlow {
     SCROLL,
 }
 
+/**
+ * What a bank is. A `PADS` bank holds pads; a `RUNNING` bank holds none and
+ * draws the live stacks, so the layout write and the append both refuse a pad in one. Stored by name
+ * in a `varchar`, as [BuskFlow] is, so a later kind needs no migration.
+ */
+enum class BuskBankKind {
+    PADS,
+    RUNNING,
+}
+
 object DaoBuskBanks : IntIdTable("busk_banks") {
     val column = reference("column_id", DaoBuskColumns)
 
@@ -138,8 +149,14 @@ object DaoBuskBanks : IntIdTable("busk_banks") {
      */
     val solo = bool("solo").default(false)
 
-    /** A [BuskFlow] name. */
+    /** A [BuskFlow] name. Stored but not read on a `RUNNING` bank. */
     val flow = varchar("flow", 16).default(BuskFlow.WRAP.name)
+
+    /** A [BuskBankKind] name. */
+    val kind = varchar("kind", 16).default(BuskBankKind.PADS.name)
+
+    /** A `RUNNING` bank leaves out stacks with a stack pad on its page. Read on no other kind. */
+    val offPageOnly = bool("off_page_only").default(true)
     val uuid = javaUUID("uuid").autoGenerate()
 }
 
@@ -151,6 +168,8 @@ class DaoBuskBank(id: EntityID<Int>) : IntEntity(id) {
     var name by DaoBuskBanks.name
     var solo by DaoBuskBanks.solo
     var flow by DaoBuskBanks.flow
+    var kind by DaoBuskBanks.kind
+    var offPageOnly by DaoBuskBanks.offPageOnly
     var uuid by DaoBuskBanks.uuid
 
     /** The pads in this bank. Order is `sortOrder`; callers sort in memory. */

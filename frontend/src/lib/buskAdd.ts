@@ -59,9 +59,10 @@ function padKey(pad: BuskPad): string | null {
 /**
  * Every page and bank the record could be appended to.
  *
- * Two rules the menu depends on, both about never showing an item that cannot work or cannot be
+ * Three rules the menu depends on, all about never showing an item that cannot work or cannot be
  * told apart:
  *
+ * - **A Running bank is skipped.** It holds no pads, and the append refuses one.
  * - **A bank with no `id` is skipped.** Ids and uuids are optional on the busk document's types
  *   because the same types are the busk view's local draft, so a bank can exist client-side before
  *   the server has minted its id — and a bank with no id cannot be appended to by id.
@@ -81,7 +82,7 @@ export function buskAddTargets(pages: BuskPage[], record: BuskAddRecord | null):
       .flatMap((row) => row.columns)
       .flatMap((column) => column.banks)
       .map((bank, index) => ({ bank, index }))
-      .filter((entry) => entry.bank.id != null)
+      .filter((entry) => entry.bank.id != null && entry.bank.kind !== 'RUNNING')
     const seen = new Map<string, number>()
     return {
       pageId: page.id,

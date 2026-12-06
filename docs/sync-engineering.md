@@ -270,7 +270,7 @@ their embedded child arrays by `(sortOrder, uuid)` so the canonical output is de
 ## Format versioning
 
 `formatVersion.json` at repo root carries `{ formatVersion, minReader }`.
-Current writer emits `formatVersion = 63`, `minReader = 63`. Rules for future
+Current writer emits `formatVersion = 64`, `minReader = 64`. Rules for future
 phases:
 
 * New optional field → no version bump (`ignoreUnknownKeys = true`).
@@ -458,15 +458,27 @@ position); a tie survives only in a home written before, and in its copies and i
 such a tie in id order, but an export lists it by uuid, so a clone or an import of a tied home may
 play it the other way round.
 
-### Version 63 — Fire all loaded
+### Version 64 — Fire all loaded
 
 Pyro plan D8: a `CueEventJson` may name **all loaded tubes** — `patchUuid` and `trigger` both omitted —
 which fires every tube holding a cartridge when it fires (`docs/cues-engineering.md` §"Cue events"). At
 most one a cue; the importer drops a second, and an event naming one of the two and not the other, with a
 warning, as it drops a repeated tube. The clone remapper has no patch to re-point, so a clone keeps it, and
 a cue copy carries it into any project. `RichProjectFixture`'s build cue has one at 2 s.
-`SUPPORTED_FORMAT_VERSION = 63`; `MIN_SUPPORTED_FORMAT_VERSION` **stays 5**, and **`minReader` moves to
-63**: both fields are required to a v62 reader, which could not decode the cue.
+`SUPPORTED_FORMAT_VERSION = 64`; `MIN_SUPPORTED_FORMAT_VERSION` **stays 5**, and **`minReader` moves to
+64**: both fields are required to a v63 reader, which could not decode the cue.
+
+### Version 63 — A bank's kind
+
+Running-bank plan D1, D3: `BuskBankJson` gains `kind`, `PADS` or `RUNNING`, and `offPageOnly`, read
+only on a Running bank (`docs/lighting-composition-model.md` §"The busk layout"). Unlike the bank's
+other structural fields both have defaults (`PADS`, true), so an older archive decodes and a pad bank's
+JSON is byte for byte what it was at v62. The importer reads an unknown kind as `PADS`, as it reads an
+unknown flow as `WRAP`, and drops, with a warning, any pads an archive gives a Running bank. A clone
+keeps both. `SUPPORTED_FORMAT_VERSION = 63`; `MIN_SUPPORTED_FORMAT_VERSION` **stays 5**, and
+**`minReader` moves to 63**: a v62 desk would drop both keys, import a Running bank as an empty pad bank
+named *Running*, and push that back. `RichProjectFixture`'s *running* bank is a Running bank with
+`offPageOnly` false. Both columns are additive, so no schema step.
 
 ### Version 62 — Speed per step
 

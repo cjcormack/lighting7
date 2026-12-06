@@ -263,9 +263,9 @@ the next; whoever merges the last fills its own.
   all loaded" and §"Format versioning"; `docs/api-reference.md`; `docs/mcp-engineering.md`;
   `docs/database-engineering.md` (step 22); `frontend/docs/ui-show.md` §"The cue editor".
 - **Checks:** the full `./gradlew test` locally; `npm run check:quick` in `frontend/`.
-- **Corrections found in the code:** step 21 was taken by `LegacyColourMigration` and format 62 was
-  the writer's, so this session is step 22 and `formatVersion` 63 (writer, `minReader`,
-  `SUPPORTED_FORMAT_VERSION`), and session 4 takes step 23 and format 64. The rebuild adds a CHECK,
+- **Corrections found in the code:** step 21 was taken by `LegacyColourMigration`, and format 63 by the
+  running-bank plan's session 2 while this PR was open, so this session is step 22 and `formatVersion` 64
+  (writer, `minReader`, `SUPPORTED_FORMAT_VERSION`), and session 4 takes step 23 and format 65. The rebuild adds a CHECK,
   `cue_event_tube_or_all`: `patch_id` and `trigger` are both null or both set. REST spells the all
   form `patchId: null` (explicit) or `all: true`; an absent `patchId` is still refused, so a client
   that forgets it does not fire every cannon. An all event on a rig with no trigger is refused, as a
@@ -330,7 +330,7 @@ the next; whoever merges the last fills its own.
 - **Step 22 (session 3):** rebuilds `cue_events` with `patch_id` and `trigger` nullable and the
   `cue_event_tube_or_all` CHECK. Rows carry over unchanged. (Step 21 is `LegacyColourMigration`.)
 - **Step 23 (session 4):** rebuilds `busk_pads` with `desk_function` and the five-arm CHECK.
-- **Sync:** session 3 takes `formatVersion` 63 and session 4 64, each moving `minReader` with it.
+- **Sync:** session 3 takes `formatVersion` 64 and session 4 65 (63 is the running-bank plan's), each moving `minReader` with it.
   Session 1 changes no portable data.
 
 Step numbers are the next free ones at writing; a session takes the next free number if another
