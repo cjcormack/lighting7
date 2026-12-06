@@ -61,6 +61,7 @@ import {
   memberRowId,
   parseSelectParam,
   batchForTargets,
+  commitKeySuffix,
   mergePositionCommits,
   planBatchWrites,
   resolveTargetCells,
@@ -1063,7 +1064,7 @@ export function FixturesListContainer({
 
   const handleCellCommit = useCallback(
     (row: Row, col: ColumnKey, commit: CellCommit) =>
-      scheduleCommit(`cell\u0000${row.id}\u0000${col}`, commit, (c) => commitNowRef.current(row, col, c)),
+      scheduleCommit(`cell\u0000${row.id}\u0000${col}${commitKeySuffix(commit)}`, commit, (c) => commitNowRef.current(row, col, c)),
     [scheduleCommit],
   )
 

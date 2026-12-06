@@ -1309,8 +1309,8 @@ records.
 
 **A cell editor is a popover on a desk, a bottom sheet on an upright phone, and a right-hand sheet
 where the viewport is short.** `components/editor/EditorSurface.tsx` is the one
-place that decides, and every cell goes through it — the programmer's four (`SliderCell`,
-`ColourCell` via `ColourPickerPopover`, `PositionCell`, `SettingCell`) and the kit's four
+place that decides, and every cell goes through it — the programmer's five (`SliderCell`,
+`ColourCell` via `ColourPickerPopover`, `PositionCell`, `SettingCell`, `ControlsCell`) and the kit's four
 (§Sheet kit). There were **five**: the marquee's own typed
 field, `CellEntryPopover`, drawn through this same surface precisely so that Enter and a click
 would read as one kind of thing. It is gone, and the reason is the stronger form of that argument —
