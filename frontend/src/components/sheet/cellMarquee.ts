@@ -5,7 +5,7 @@ export interface ColumnBand<C extends string = string> {
   right: number
 }
 
-/** A rectangle in the scroller's client coordinates. */
+/** A rectangle in the scroller's content coordinates: client position plus scroll offset. */
 export interface MarqueeRect {
   left: number
   top: number
@@ -34,21 +34,16 @@ export function rectFrom(
  * one. Every virtual item — dividers included — gets the identical `rowHeight` box, which is what
  * makes the arithmetic exact rather than approximate.
  *
- * `top`/`bottom` are client coordinates relative to the scroller; `scrollTop` and `headerHeight`
- * convert them into content space. Returns an inclusive `[first, last]`, or `null` when the
- * rectangle covers no row at all.
+ * `top`/`bottom` are in the scroller's content space — client y plus `scrollTop`, so a press keeps
+ * its place in the list while the list scrolls under the drag — with the sticky header at the top.
+ * Returns an inclusive `[first, last]`, or `null` when the rectangle covers no row at all.
  */
 export function rowIndexRange(
   rect: Pick<MarqueeRect, 'top' | 'bottom'>,
-  {
-    scrollTop,
-    headerHeight,
-    rowHeight,
-    rowCount,
-  }: { scrollTop: number; headerHeight: number; rowHeight: number; rowCount: number },
+  { headerHeight, rowHeight, rowCount }: { headerHeight: number; rowHeight: number; rowCount: number },
 ): [number, number] | null {
   if (rowCount === 0 || rowHeight <= 0) return null
-  const toContent = (y: number) => y + scrollTop - headerHeight
+  const toContent = (y: number) => y - headerHeight
   const first = Math.floor(toContent(rect.top) / rowHeight)
   // Strict overlap at the bottom edge, matching `columnRange`: a rectangle ending exactly on a row
   // boundary covers zero pixels of the row below and must not select it. `Math.max` keeps a
