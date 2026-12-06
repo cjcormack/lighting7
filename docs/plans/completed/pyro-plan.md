@@ -1,6 +1,6 @@
 # Pyro: cartridges, an arm pad, fire all loaded, and a panel
 
-> **Document status: PLANNED, 2026-12-05.** Written from the design page Chris and Claude went
+> **Document status: DONE, 2026-12-06 — sessions 1–5 merged.** Planned 2026-12-05. Written from the design page Chris and Claude went
 > through that day, with his answers to its questions (Q4 his own: 60 s with a button to extend).
 > Five sessions, each one PR, each stacked on the one before while that one is unmerged, each run by
 > `/next-session` (§5). The page and the record are in
@@ -162,7 +162,7 @@ Never merge a later session's PR before an earlier one.
 | 2 | The Pyro panel | merged | `claude/eloquent-sagan-u18dkz` | [#539](https://github.com/cjcormack/lighting7/pull/539) | fcc37db |
 | 3 | Fire all loaded, in a cue | merged | `claude/kind-lamport-x5penl` | [#542](https://github.com/cjcormack/lighting7/pull/542) | a611397 |
 | 4 | The arm pad | merged | `claude/dreamy-brown-011pnf` | [#546](https://github.com/cjcormack/lighting7/pull/546) | 7e5bdae |
-| 5 | The arm pad on a surface | in review | `claude/stoic-noether-9ex267` | | |
+| 5 | The arm pad on a surface | merged | `claude/stoic-noether-9ex267` | [#547](https://github.com/cjcormack/lighting7/pull/547) | cda1262 |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts

@@ -15,7 +15,7 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 
 | Item | What it proves | Origin |
 |---|---|---|
-| [`FU-MANUAL-PYRO-ARM-PAD`](#fu-manual-pyro-arm-pad) | on the X-Touch, a button showing the *Arm pyro* pad lights on a press, goes out at the 60 s lapse and when a stack stops, stays lit in Blind, and a press under a venue hold toasts on the desk | [Pyro](pyro-plan.md) S5, 2026-12-06 |
+| [`FU-MANUAL-PYRO-ARM-PAD`](#fu-manual-pyro-arm-pad) | on the X-Touch, a button showing the *Arm pyro* pad lights on a press, goes out at the 60 s lapse and when a stack stops, stays lit in Blind, and a press under a venue hold toasts on the desk | [Pyro](completed/pyro-plan.md) S5, 2026-12-06 |
 | [`FU-MANUAL-CHECK-NUDGE`](#fu-manual-check-nudge) | a Robe 575 nudged from the stage onto a mark with Check's pad, *Fine* for the last of it, and stored with *Set locate from here*, comes up on that mark in the next check and on Locate | [Phone views](completed/phone-views-plan.md) S4, 2026-12-05 |
 | [`FU-MANUAL-CHECK-WIFI`](#fu-manual-check-wifi) | a check's lantern stays up when the phone walks out of Wi-Fi range, the desk's Check chip names it, and the phone carries on when it is back | [Phone views](completed/phone-views-plan.md) S2, 2026-12-05 |
 | [`FU-MANUAL-PHONE-HOME`](#fu-manual-phone-home) | the Home Screen icon on an iPhone lands on Phone home, nothing sits under the notch or the home bar, and the screen is still awake after ten minutes, over the hall's http and from a remote session | [Phone views](completed/phone-views-plan.md) S1, 2026-12-05 |
