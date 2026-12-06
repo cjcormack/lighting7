@@ -184,7 +184,7 @@ class EffectsService(private val state: State) {
 
     private val lock = Any()
 
-    /** Serialises [toggleArm] only; apart from [lock] because an arm reads the venue hold from the database. */
+    /** Serialises [toggleArm], so two toggles cannot both arm. */
     private val toggleLock = Any()
     private val _armed = MutableStateFlow(ArmState())
     val armed: StateFlow<ArmState> = _armed.asStateFlow()
@@ -660,6 +660,9 @@ class EffectsService(private val state: State) {
             }
         }
     }
+
+    /** A surface's press that came to nothing, announced as a surface fire's skip is: no one reads its answer. */
+    fun announceSurfaceRefusal(reason: SkipReason, message: String) = announce(reason, message, emptyList(), Source.SURFACE)
 
     private fun cuePrefix(cueLabel: String?): String = cueLabel?.let { "$it: " }.orEmpty()
 

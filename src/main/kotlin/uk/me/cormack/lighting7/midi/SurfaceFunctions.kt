@@ -6,6 +6,7 @@ import org.slf4j.LoggerFactory
 import uk.me.cormack.lighting7.fx.AppliedExtent
 import uk.me.cormack.lighting7.fx.AppliedSource
 import uk.me.cormack.lighting7.fx.MasterClock
+import uk.me.cormack.lighting7.models.BuskDeskFunction
 import uk.me.cormack.lighting7.models.TargetRef
 import uk.me.cormack.lighting7.fx.SpeedMasterBank
 import uk.me.cormack.lighting7.routes.MAX_PROGRAMMER_FADE_SECONDS
@@ -394,6 +395,9 @@ sealed interface Does {
                 }
                 is PadRef.Cue -> Led.Light(setOf(Signal.CUE_HOLDS)) { cueLooseHeld(ref.cueId) }
                 is PadRef.Stack -> Led.Light(setOf(Signal.STACK_RUN)) { stackRunning(ref.stackId) }
+                is PadRef.Function -> when (ref.function) {
+                    BuskDeskFunction.EFFECTS_ARM -> Led.Light(setOf(Signal.EFFECTS_ARM)) { effectsArmed() }
+                }
                 // The pad is gone; health says so and the LED stays dark.
                 null -> Led.Light(emptySet()) { false }
             }

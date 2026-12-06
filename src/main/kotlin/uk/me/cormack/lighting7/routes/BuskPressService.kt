@@ -19,6 +19,7 @@ import uk.me.cormack.lighting7.venue.VenueException
 import org.slf4j.LoggerFactory
 import java.util.UUID
 import uk.me.cormack.lighting7.fx.takeLooseCue
+import uk.me.cormack.lighting7.midi.ActionOutcome
 import uk.me.cormack.lighting7.fx.CODE_CUE_STACK_LIMIT
 import uk.me.cormack.lighting7.fx.CueStackLimitException
 
@@ -278,7 +279,7 @@ internal object BuskPressService {
                 when (state.effectsService.toggleArm("arm pad")) {
                     true -> Outcome.Pressed(kind, "armed", 0, 0)
                     false -> Outcome.Pressed(kind, "disarmed", 0, 0)
-                    null -> Outcome.Conflict("No show is loaded to arm", null)
+                    null -> Outcome.Conflict("No show is loaded to arm", ActionOutcome.NO_SHOW)
                 }
             } catch (e: VenueException) {
                 Outcome.Conflict(e.message ?: "Output is held", e.code)

@@ -46,12 +46,14 @@ import uk.me.cormack.lighting7.fx.PaletteRegistry
 import uk.me.cormack.lighting7.fx.PaletteRowEntry
 import uk.me.cormack.lighting7.fx.PaletteSnapshot
 import uk.me.cormack.lighting7.history.HistorySource
+import uk.me.cormack.lighting7.models.BuskDeskFunction
 import uk.me.cormack.lighting7.models.LayerSource
 import uk.me.cormack.lighting7.models.BindingTakeoverPolicy
 import uk.me.cormack.lighting7.models.CueTargetDto
 import uk.me.cormack.lighting7.models.TargetRef
 import uk.me.cormack.lighting7.show.Fixtures
 import uk.me.cormack.lighting7.state.DeskSelection
+import uk.me.cormack.lighting7.state.EffectsService
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -169,6 +171,8 @@ class SurfaceFeedbackPublisherTest {
         /** The cues held loose, and each cue uuid's id. */
         val looseCues: MutableSet<Int> = java.util.concurrent.ConcurrentHashMap.newKeySet()
         val cueIds = HashMap<UUID, Int>()
+        /** The desk's pyro arm, as `EffectsService.armed` publishes it. */
+        val armState = kotlinx.coroutines.flow.MutableStateFlow(EffectsService.ArmState())
 
         init {
             fixtures.register {
@@ -238,6 +242,7 @@ class SurfaceFeedbackPublisherTest {
                 pollIntervalMs = pollIntervalMs,
                 jobLive = jobLive,
                 encoderModes = modes,
+                effectsArm = armState,
             )
         }
 
@@ -753,6 +758,90 @@ class SurfaceFeedbackPublisherTest {
             yield()
             val off = h.recordingController.feedback.filterIsInstance<MidiFeedbackMessage.NoteOffFeedback>()
             assertTrue(off.isNotEmpty())
+        } finally {
+            h.publisher.stop()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `an arm pad's LED is lit while the desk is armed, Blind included`() = runBlocking {
+        val padUuid = UUID.nameUUIDFromBytes("pad:Arm pyro".toByteArray())
+        val h = Harness(
+            listOf(binding(1, "btn-1", Binding(Does.Pad, Subject.Record(RecordKind.PAD, padUuid)))),
+            buskRefs = BuskRefs(pads = mapOf(padUuid to PadRef.Function(BuskDeskFunction.EFFECTS_ARM)), pageIds = emptyMap()),
+        )
+        val disarmed = EffectsService.ArmState(projectId = projectId)
+        val armed = disarmed.copy(armedUntilMs = 60_000)
+        val scope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob())
+        try {
+            h.armState.value = disarmed
+            h.publisher.start(scope)
+            h.attachXTouch()
+            yield()
+            assertEquals(LedState.OFF, h.led("btn-1"), "dark while disarmed")
+
+            h.armState.value = armed
+            yield()
+            assertEquals(LedState.ON, h.led("btn-1"), "lit once armed")
+
+            h.recordingController.feedback.clear()
+            h.armState.value = armed.copy(armedUntilMs = 120_000, tubes = listOf(EffectsService.Cartridge("cannon-1", "output1", null)))
+            yield()
+            assertTrue(h.recordingController.feedback.isEmpty(), "an extension or a cartridge sends nothing: the arm held")
+
+            h.armState.value = armed.copy(rehearsal = true)
+            yield()
+            assertEquals(LedState.ON, h.led("btn-1"), "still lit in Blind, where the arm rehearses")
+
+            // A disarm, the lapse and a stack stop all publish the arm gone.
+            h.armState.value = disarmed.copy(rehearsal = true)
+            yield()
+            assertEquals(LedState.OFF, h.led("btn-1"), "dark once the arm drops")
+        } finally {
+            h.publisher.stop()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `a busk-page job lights the arm pad wherever the showing page puts it`() = runBlocking {
+        val armPad = UUID.nameUUIDFromBytes("pad:Arm pyro".toByteArray())
+        val otherPad = UUID.nameUUIDFromBytes("pad:Cold".toByteArray())
+        val job = ControlSurfaceBindingService.StoredJob(
+            id = 51, uuid = UUID.randomUUID(), projectId = projectId, deviceTypeKey = deviceTypeKey, region = "row-2", bank = null,
+            kindId = JobKind.BUSK_PAGE.id, kind = JobKind.BUSK_PAGE, rawItems = "[]", items = emptyList(),
+        )
+        val h = Harness(
+            emptyList(),
+            buskRefs = BuskRefs(
+                pads = mapOf(armPad to PadRef.Function(BuskDeskFunction.EFFECTS_ARM), otherPad to PadRef.Layer(UUID.randomUUID(), isLook = true)),
+                pageIds = emptyMap(),
+            ),
+            jobs = listOf(job),
+        )
+        val scope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob())
+        try {
+            h.pads = listOf(armPad)
+            h.jobLive.refresh()
+            h.publisher.start(scope)
+            h.attachXTouch()
+            yield()
+            assertEquals(LedState.OFF, h.led("btn-9"), "the arm pad is dark while disarmed")
+
+            h.armState.value = EffectsService.ArmState(armedUntilMs = 60_000)
+            yield()
+            assertEquals(LedState.ON, h.led("btn-9"), "and lit once armed")
+
+            h.pads = listOf(otherPad, armPad)
+            h.jobLive.refresh()
+            yield()
+            assertEquals(LedState.OFF, h.led("btn-9"), "button 9 is the other page's first pad")
+            assertEquals(LedState.ON, h.led("btn-10"), "button 10 is the arm pad, still lit")
+
+            h.armState.value = EffectsService.ArmState()
+            yield()
+            assertEquals(LedState.OFF, h.led("btn-10"), "and dark once the arm drops")
         } finally {
             h.publisher.stop()
             scope.cancel()

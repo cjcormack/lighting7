@@ -39,8 +39,8 @@ internal fun buskPageContents(pageIds: List<Int>): BuskPageContents {
 
 /**
  * The pads of page [pageId] in the order the page draws them — rows, then columns, then banks, then
- * pads — each a pad that names a record. What a surface job on the busk page showing follows. Must
- * be called inside a transaction.
+ * pads — skipping any pad with no kind, a desk function included. What a surface job on the busk
+ * page showing follows. Must be called inside a transaction.
  */
 internal fun buskPadsInOrder(pageId: Int): List<java.util.UUID> {
     val contents = buskPageContents(listOf(pageId))

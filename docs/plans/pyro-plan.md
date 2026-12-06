@@ -161,8 +161,8 @@ Never merge a later session's PR before an earlier one.
 | 1 | Cartridges | merged | `claude/keen-clarke-eu0ool` | [#536](https://github.com/cjcormack/lighting7/pull/536) | 9eb2b55 |
 | 2 | The Pyro panel | merged | `claude/eloquent-sagan-u18dkz` | [#539](https://github.com/cjcormack/lighting7/pull/539) | fcc37db |
 | 3 | Fire all loaded, in a cue | merged | `claude/kind-lamport-x5penl` | [#542](https://github.com/cjcormack/lighting7/pull/542) | a611397 |
-| 4 | The arm pad | in review | `claude/dreamy-brown-011pnf` | | |
-| 5 | The arm pad on a surface | planned | | | |
+| 4 | The arm pad | merged | `claude/dreamy-brown-011pnf` | [#546](https://github.com/cjcormack/lighting7/pull/546) | 7e5bdae |
+| 5 | The arm pad on a surface | in review | `claude/stoic-noether-9ex267` | | |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
@@ -333,6 +333,22 @@ the next; whoever merges the last fills its own.
   doors"; a `docs/plans/manual-validation.md` row (§9).
 - **Checks:** `./gradlew compileTestKotlin`, then `./gradlew test --tests` for `midi.*`, `routes.*`
   and `state.*`. No frontend change unless a label table mirrors `SurfaceLabels`.
+- **Corrections found in the code:** the surface's press no longer goes through `pressByUuid` (session 4
+  split it into `planByUuid` and `apply`), and before this session the arm pad's venue-hold refusal from a
+  surface was only a log line: `SurfaceActions.pressPad` now announces a surface press's refusal as
+  `effects.skipped` (`VENUE_HOLD`, source `SURFACE`) through `EffectsService.announceSurfaceRefusal`.
+  An OSC press does not announce (it has its own reply and log), and a REST press still answers 409
+  alone, so a window is not told twice. Session 4's behaviour changed in three places: an Include press
+  of the arm pad answers 400 `INCLUDE_NEEDS_CUE` even remotely, since the effects gate now runs only
+  for a non-Include press (an Include never arms); the no-show refusal of an arm-pad press carries
+  `NO_SHOW` (REST body and the surface/OSC answer) rather than no code or `GO_REFUSED`; and the layout
+  write's refusal reads `Bank 'X': A pad must …`. `BindingHealthEvaluator` needed nothing: the
+  desk's health context already counts every pad whose kind is decided, the arm pad included; the test
+  asserts it. The publisher takes `EffectsService.armed` as a value, since the service outlives a show,
+  and refreshes on `armed` alone, so an extension or a fired cartridge sends nothing. The label is
+  *Pad · Arm pyro*, and its light reads *Lit while the pyro is armed.* (`SurfaceNames.functionPads`). No
+  frontend table mirrors these. The lapse and a stack stop reach the LED only as the arm they publish,
+  which `EffectsRoutesTest` already drops on both, so the publisher's test drives the published state.
 
 ## 6. Migration
 

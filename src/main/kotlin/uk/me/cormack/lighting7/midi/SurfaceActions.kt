@@ -82,8 +82,11 @@ import uk.me.cormack.lighting7.models.CueType
 import uk.me.cormack.lighting7.routes.isVenueLive
 import uk.me.cormack.lighting7.history.historyLabel
 import kotlinx.coroutines.CancellationException
+import uk.me.cormack.lighting7.osc.OscHandler
+import uk.me.cormack.lighting7.state.EffectsService
 import uk.me.cormack.lighting7.state.SelectionSource
 import uk.me.cormack.lighting7.state.SubselectMode
+import uk.me.cormack.lighting7.state.VenueHoldService
 import uk.me.cormack.lighting7.state.WindowRegistry
 import uk.me.cormack.lighting7.show.Fixtures
 import java.util.UUID
@@ -777,11 +780,12 @@ class DefaultSurfaceActions(
      * the two. The desk selection's targets *and* mask go in together: the button acts on the desk
      * fact, which is the pair a following window sends (multi-screen plan D4).
      */
-    override fun pressPad(pad: UUID): ActionOutcome = pressPad(pad, include = false)
+    override fun pressPad(pad: UUID): ActionOutcome = pressPad(pad, include = false, announce = false)
 
     override fun pressPad(pad: UUID, displayKey: String): ActionOutcome {
         val arm = state.surfaceIncludeArm
-        return pressPad(pad, include = arm.isArmed(displayKey)) { arm.spend(displayKey) }
+        // OSC has its own reply and log, so only a device's refusal is announced.
+        return pressPad(pad, include = arm.isArmed(displayKey), announce = displayKey != OscHandler.DEVICE_TYPE) { arm.spend(displayKey) }
     }
 
     override fun armInclude(displayKey: String): ActionOutcome =
@@ -791,13 +795,18 @@ class DefaultSurfaceActions(
      * A desk-function pad is never an Include, as the busk view never makes it one, so it leaves
      * [include] unspent; [spendInclude] runs after a press that was an Include.
      */
-    private fun pressPad(pad: UUID, include: Boolean, spendInclude: () -> Unit = {}): ActionOutcome {
+    private fun pressPad(pad: UUID, include: Boolean, announce: Boolean, spendInclude: () -> Unit = {}): ActionOutcome {
         val projectId = currentProjectId() ?: return ActionOutcome.NotFound("No current project")
         val selection = state.deskSelection.state.value
         val plan = BuskPressService.planByUuid(state, projectId, pad)
         val includes = include && plan?.record !is PressRecord.Function
         val outcome = plan?.let { BuskPressService.apply(state, it, selection.targets, selection.families, includes) }
             ?: BuskPressService.Outcome.NotFound
+        if (announce && plan?.record is PressRecord.Function && outcome is BuskPressService.Outcome.Conflict &&
+            outcome.code == VenueHoldService.CODE_VENUE_HOLD
+        ) {
+            state.effectsService.announceSurfaceRefusal(EffectsService.SkipReason.VENUE_HOLD, outcome.message)
+        }
         return pressAnswer(pad, projectId, outcome).also { if (includes && it is ActionOutcome.Done) spendInclude() }
     }
 

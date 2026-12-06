@@ -12,12 +12,23 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.Test
 import uk.me.cormack.lighting7.midi.ActionOutcome
+import uk.me.cormack.lighting7.midi.Binding
+import uk.me.cormack.lighting7.midi.BindingJson
+import uk.me.cormack.lighting7.midi.Does
+import uk.me.cormack.lighting7.midi.RecordKind
+import uk.me.cormack.lighting7.midi.Subject
+import uk.me.cormack.lighting7.midi.SurfaceLabels
+import uk.me.cormack.lighting7.midi.SurfaceNames
 import uk.me.cormack.lighting7.midi.DefaultSurfaceActions
 import uk.me.cormack.lighting7.midi.SurfaceIncludeArm
+import uk.me.cormack.lighting7.models.AssignmentHealth
 import uk.me.cormack.lighting7.models.BuskPadKind
 import uk.me.cormack.lighting7.models.CueTargetDto
 import uk.me.cormack.lighting7.models.DEFERRED_TARGET_TYPE
@@ -32,6 +43,7 @@ import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -220,6 +232,36 @@ class BuskArmPadTest : RouteIntegrationTest() {
         assertEquals(ActionOutcome.Done("disarmed"), actions.pressPad(pad, "x-touch"))
         assertFalse(armed())
         assertEquals(SurfaceIncludeArm.Mode.LATCHED, state.surfaceIncludeArm.mode("x-touch"))
+    }
+
+    @Test
+    fun `a surface binding on the arm pad is healthy and named Arm pyro`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+        val pad = UUID.fromString(client.bank(solo = false, arm).pads().single().uuid)
+        val onArm = Binding(Does.Pad, Subject.Record(RecordKind.PAD, pad))
+        val onMissing = Binding(Does.Pad, Subject.Record(RecordKind.PAD, UUID.randomUUID()))
+        for ((control, binding) in listOf("btn-1" to onArm, "btn-2" to onMissing)) {
+            val resp = client.put("/api/rest/projects/$projectId/surface-bindings/slot") {
+                contentType(ContentType.Application.Json)
+                setBody(buildJsonObject {
+                    put("deviceTypeKey", JsonPrimitive("x-touch-compact-standard"))
+                    put("controlId", JsonPrimitive(control))
+                    put("part", JsonPrimitive("MAIN"))
+                    put("binding", BindingJson.encodeToJsonElement(Binding.serializer(), binding))
+                })
+            }
+            assertEquals(HttpStatusCode.OK, resp.status, resp.bodyAsText())
+        }
+
+        state.controlSurfaceBindingService.invalidateHealth(projectId)
+        val health = state.controlSurfaceBindingService.list(projectId).associate { it.controlId to it.health }
+        assertEquals(AssignmentHealth.Ok, health["btn-1"])
+        assertIs<AssignmentHealth.MissingPad>(health["btn-2"], "a pad that is not there is not healthy")
+
+        val names = transaction(state.database) { SurfaceNames.read(projectId) }
+        assertEquals("Pad · Arm pyro", SurfaceLabels.label(onArm, names))
+        assertEquals("Lit while the pyro is armed.", SurfaceLabels.shows(onArm, null, names))
     }
 
     @Test

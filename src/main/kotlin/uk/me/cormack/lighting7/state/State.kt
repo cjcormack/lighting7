@@ -1143,6 +1143,7 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
             },
             encoderModes = encoderModes,
             fadeTimes = surfaceFadeTimes,
+            effectsArm = effectsService.armed,
             latencyTracker = midiLatencyTracker,
         )
     }
@@ -1165,7 +1166,7 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
                         // The pad names the cue and nothing else: a press holds it loose (cue model plan D6).
                         BuskPadKind.CUE -> pad.uuid to PadRef.Cue(pad.cue!!.id.value)
                         BuskPadKind.CUE_STACK -> pad.uuid to PadRef.Stack(pad.cueStack!!.id.value)
-                        BuskPadKind.DESK_FUNCTION -> null
+                        BuskPadKind.DESK_FUNCTION -> pad.uuid to PadRef.Function(pad.function!!)
                         // A malformed pad is absent everywhere it is read, an LED included.
                         null -> null
                     }

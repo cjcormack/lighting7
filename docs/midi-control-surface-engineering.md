@@ -759,6 +759,7 @@ A control is re-read on its signals (`Signal`) and on nothing else:
 | `PLAYBACK_LEVEL` | `PlaybackLevels.changes` (per show) | playback faders and `playbackLevel` buttons |
 | `ENCODER_MODES` | `EncoderModes.changes` | `fine` LEDs; every encoder ring is re-shown past the cache |
 | `FADE_TIMES` | `SurfaceFadeTimes.times` | fade time encoders |
+| `EFFECTS_ARM` | `EffectsService.armed`, on `armed` alone (an extension or a cartridge change is not a change) | the arm pad's LED, lit while armed, Blind included |
 
 A selection change is a signal, not a rebuild: a level on the selection expands its heads again on the
 next read, and keeps them until the selection moves.
@@ -915,6 +916,13 @@ An Include press (`include`, hall-notes D8) takes the same plan: the route's bod
 surface press is one when its device's `armInclude` is armed (`SurfaceActions.pressPad(pad,
 displayKey)` spends a one-shot arm once the press is accepted; a refused press leaves it armed).
 The arm is cleared on a project switch and dropped when its device detaches.
+
+The arm pad (pyro plan) is pressed through the same plan, and from a surface it is never an
+Include: an armed or latched Include key presses it plainly and stays unspent. Its venue-hold
+refusal from a surface has no reply channel either, so `SurfaceActions.pressPad` announces it as `effects.skipped`
+(`VENUE_HOLD`, source `SURFACE`), the toast a surface's refused fire raises. Its LED is
+`PadRef.Function`, built by `State.buildBuskRefs` like the other pads', so a `pad` binding and the
+`BUSK_PAGE` job light it alike; its label is *Pad · Arm pyro*.
 
 The point of the extraction is that the two doors cannot diverge: the solo rules, the
 empty-selection refusals and the cue toggle are the *pad's* behaviour, not the endpoint's.

@@ -2,6 +2,7 @@ package uk.me.cormack.lighting7.midi
 
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
+import uk.me.cormack.lighting7.models.BuskDeskFunction
 import uk.me.cormack.lighting7.models.DaoBuskPage
 import uk.me.cormack.lighting7.models.DaoBuskPages
 import uk.me.cormack.lighting7.models.DaoCue
@@ -34,6 +35,8 @@ data class SurfaceNames(
     val records: Map<RecordKind, Map<UUID, String>> = emptyMap(),
     /** Master 1's label, what a tempo function with no subject drives. */
     val masterOne: String = "M1",
+    /** The desk-function pads, whose light follows the desk rather than a record. */
+    val functionPads: Map<UUID, BuskDeskFunction> = emptyMap(),
 ) {
     fun record(kind: RecordKind, uuid: UUID): String? = records[kind]?.get(uuid)
 
@@ -89,7 +92,7 @@ data class SurfaceNames(
             val looks = DaoLook.find { DaoLooks.project eq projectId }.associate { it.uuid to it.name }
             val palettes = DaoPalette.find { DaoPalettes.project eq projectId }.associate { it.uuid to it.name }
             val pads = contents.pads.values.mapNotNull { pad ->
-                val name = pad.palette?.name ?: pad.look?.name ?: pad.cue?.name ?: pad.cueStack?.name
+                val name = pad.palette?.name ?: pad.look?.name ?: pad.cue?.name ?: pad.cueStack?.name ?: pad.function?.label
                 name?.let { pad.uuid to it }
             }.toMap()
             val pageByColumn = contents.columns.mapValues { (_, column) -> column.page.name }
@@ -113,6 +116,7 @@ data class SurfaceNames(
                     RecordKind.MASTER to masters.associate { it.uuid to masterLabel(it.masterIndex, it.name) },
                 ),
                 masterOne = masters.firstOrNull { it.masterIndex == 1 }?.let { masterLabel(1, it.name) } ?: "M1",
+                functionPads = contents.pads.values.mapNotNull { pad -> pad.function?.let { pad.uuid to it } }.toMap(),
             )
         }
     }
@@ -254,7 +258,10 @@ object SurfaceLabels {
             is Does.Palette -> "Lit while ${names.record(RecordKind.PALETTE, does.palette) ?: "the palette"} covers the selection."
             Does.Look -> "Lit while $s is on."
             Does.Cue -> "Lit while a press holds $s."
-            Does.Pad -> "Lit while $s is on."
+            Does.Pad -> when (binding.on.recordUuid(RecordKind.PAD)?.let(names.functionPads::get)) {
+                BuskDeskFunction.EFFECTS_ARM -> "Lit while the pyro is armed."
+                null -> "Lit while $s is on."
+            }
             Does.ArmInclude -> "Lit while Include is armed or latched on this device."
             Does.Go -> "Lit while $s is running."
             Does.ShowGo -> "Lit while the show's playhead stack is running."
