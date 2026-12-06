@@ -1182,9 +1182,8 @@ internal object CueComposer {
                 val a = (base as CueAssignmentResolver.AttributeValue.Slider).value.toInt()
                 CueAssignmentResolver.AttributeValue.Slider(scalar(a, incoming.value.toInt()).toUByte())
             }
-            // Discrete channels have no arithmetic meaning, but they *are* single-byte channel
-            // values — the resolver's own comment notes the Setting/Slider split is only a
-            // labelling choice — so they combine numerically rather than being a special case.
+            // Discrete channels have no arithmetic meaning, but they are single-byte channel
+            // values, so they combine numerically rather than being a special case.
             is CueAssignmentResolver.AttributeValue.Setting -> {
                 val a = (base as CueAssignmentResolver.AttributeValue.Setting).channelValue.toInt()
                 CueAssignmentResolver.AttributeValue.Setting(scalar(a, incoming.channelValue.toInt()).toUByte())

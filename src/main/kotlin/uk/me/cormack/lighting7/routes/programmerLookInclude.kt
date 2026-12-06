@@ -239,7 +239,7 @@ internal fun includeExpandedIntoProgrammer(
                 ?: uk.me.cormack.lighting7.fixture.AttributeCategory.OTHER
             val value = uk.me.cormack.lighting7.fx.CueAssignmentResolver.parseAssignmentValue(
                 category, attribute, literal,
-                settingBacked = resolvedAttribute?.value is uk.me.cormack.lighting7.fixture.dmx.DmxFixtureSetting<*>,
+                settingBacked = resolvedAttribute?.let { it.value is uk.me.cormack.lighting7.fixture.dmx.DmxFixtureSetting<*> },
             )
             if (value == null) {
                 skips += RecordSkip(fixtureKey, attribute, reason = RecordSkipReason.MISSING_ATTRIBUTE)

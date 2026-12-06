@@ -203,7 +203,11 @@ class CueAssignmentResolver {
          *   take `"128"` for the hex shorthand `#112288`, which a slot channel cannot take — the
          *   writer drops a colour on anything but an RGB property. Anything else still parses as
          *   a colour, as before.
-         * - [AttributeCategory.SETTING] / [AttributeCategory.OTHER]: `"0".."255"` → [AttributeValue.Setting].
+         * - [AttributeCategory.SETTING] / [AttributeCategory.OTHER] and the other wheel-like roles:
+         *   `"0".."255"` → [AttributeValue.Setting] — **unless [settingBacked] is false**: a plain
+         *   slider filed under one of them (a MAC 250's gobo rotation) is an [AttributeValue.Slider],
+         *   because the cue layer's output target follows the value's type. Null keeps the
+         *   category's reading.
          * - Every other category (intensity-like and axis sliders): `"0".."255"` →
          *   [AttributeValue.Slider] — **unless [settingBacked]**: a slider-category property backed
          *   by a slot channel (the Robe ColorSpot 575's stepped zoom, fixture-optics plan D2) is a
@@ -217,7 +221,7 @@ class CueAssignmentResolver {
             category: AttributeCategory,
             attribute: String,
             value: String,
-            settingBacked: Boolean = false,
+            settingBacked: Boolean? = null,
         ): AttributeValue? {
             val trimmed = value.trim()
             if (attribute.equals("position", ignoreCase = true)) {
@@ -229,26 +233,23 @@ class CueAssignmentResolver {
             }
             return when (category) {
                 AttributeCategory.COLOUR -> {
-                    val level = if (settingBacked) trimmed.toUByteParam() else null
+                    val level = if (settingBacked == true) trimmed.toUByteParam() else null
                     if (level != null) AttributeValue.Setting(level)
                     else if (isPaletteColourRef(trimmed)) null
                     else runCatching { AttributeValue.Colour(parseExtendedColour(trimmed)) }.getOrNull()
                 }
-                // Wheel-like roles read as discrete selections. Which arm a category lands
-                // in is now only a labelling choice: AttributeChannelWriter resolves both
-                // Setting and Slider through the same single-byte-channel path, precisely
-                // because category doesn't predict the backing shape (gobo rotation is a
-                // DmxFixtureSetting on the Fusion and a DmxSlider on the MAC 250).
                 AttributeCategory.SETTING, AttributeCategory.OTHER,
                 AttributeCategory.GOBO, AttributeCategory.GOBO_ROTATION,
                 AttributeCategory.GOBO_ROTATION_MODE,
                 AttributeCategory.PRISM, AttributeCategory.PRISM_ROTATION,
                 AttributeCategory.LED_MACRO, AttributeCategory.MOVEMENT_MACRO ->
-                    trimmed.toUByteParam()?.let { AttributeValue.Setting(it) }
+                    trimmed.toUByteParam()?.let { level ->
+                        if (settingBacked == false) AttributeValue.Slider(level) else AttributeValue.Setting(level)
+                    }
                 // Continuous positions: FOCUS, ZOOM, IRIS, FROST, PAN/TILT, DIMMER… — a slot level
                 // where the property is backed by a setting (a stepped zoom).
                 else ->
-                    trimmed.toUByteParam()?.let { if (settingBacked) AttributeValue.Setting(it) else AttributeValue.Slider(it) }
+                    trimmed.toUByteParam()?.let { if (settingBacked == true) AttributeValue.Setting(it) else AttributeValue.Slider(it) }
             }
         }
     }

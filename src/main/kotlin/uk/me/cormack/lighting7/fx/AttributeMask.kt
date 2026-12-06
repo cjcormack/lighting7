@@ -10,10 +10,9 @@ import uk.me.cormack.lighting7.fixture.AttributeCategory
  *
  * Deliberately coarser than [AttributeCategory]. A category-level mask would be
  * *fixture-dependent*: the same physical attribute is annotated differently across heads
- * (a gobo wheel is a `DmxFixtureSetting` on one fixture and a plain slider on another, and
- * [CueAssignmentResolver.parseAssignmentValue]'s own comment notes the GOBO/SETTING split is
- * "only a labelling choice"). Ticking `GOBO` would then silently miss a gobo modelled as
- * `SETTING`. I/P/C/B collapses exactly that instability, and it is the vocabulary the
+ * (a gobo wheel is a `DmxFixtureSetting` on one fixture and a plain slider on another, filed
+ * under `GOBO` on one and `SETTING` on the next). Ticking `GOBO` would then silently miss a gobo
+ * modelled as `SETTING`. I/P/C/B collapses exactly that instability, and it is the vocabulary the
  * programmer redesign proposal (§2, §3.4) is written in.
  */
 enum class AttributeFamily {
