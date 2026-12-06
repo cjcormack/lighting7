@@ -475,19 +475,32 @@ deliberately unlike everything else a cue carries:
 - **An empty tube sends nothing.** An event reaching a tube with no cartridge is skipped and announced
   (`NO_CARTRIDGE`). A fire leaves the cartridge in, so the next GO fires the tube again (pyro plan D3).
 
+**An event can name all loaded tubes instead of one tube** (pyro plan D8): no patch and no trigger, at
+most one a cue. It fires every tube holding a cartridge *when it fires*, not when it was written, through
+`EffectsService.fireLoaded` under the same epoch check as a single tube; with none loaded it is skipped
+and announced (`NO_CARTRIDGE`, naming the cue). It leaves out the tubes the cue's own single-tube events
+name, so each tube fires once per cue whatever the offsets: the GO hands it those tubes
+(`CueEventFire.ofCue`) and nothing is kept between fires. The database holds it as a
+`cue_events` row with `patch_id` and `trigger` both null, which the CHECK `cue_event_tube_or_all` allows
+and no half-named row passes (database step 22).
+
 The write is whole-list: `PUT /api/rest/projects/{id}/cues/{cueId}/events`
 `{events: [{patchId, trigger, offsetMs}]}`, answered with the list as stored (`CueEventDto`:
-`uuid, patchId, patchUuid, fixtureKey, fixtureName, trigger, triggerLabel, offsetMs, sortOrder`).
+`uuid, all, patchId, patchUuid, fixtureKey, fixtureName, trigger, triggerLabel, offsetMs, sortOrder`,
+every tube field null when `all`). All loaded tubes is `{patchId: null, offsetMs}` or `{all: true,
+offsetMs}`; a missing `patchId` is still refused, so a client that forgets it fires nothing.
 Every problem comes back at once: a patch with no trigger, a trigger its type does not have (by name,
-`output1`, or label, `A`), a tube named twice, an offset outside 0–600 000 ms; a MARKER has none. The
+`output1`, or label, `A`), a tube named twice, all loaded tubes twice, beside a trigger or on a rig with
+no trigger (unless the cue already holds one, so a re-save after the last cannon goes still saves), an offset outside 0–600 000 ms; a MARKER has none. The
 cue's own DTO carries them as `CueDetails.events`. A re-save keeps each tube's row and uuid, so an
 unchanged list exports byte-for-byte as before. Deleting a cue or a patch sweeps its events; a cue
-copy carries them, one into another project those that resolve there (§"Copying"). They travel in sync embedded in `CueJson.events` on
-`formatVersion` 21 (`docs/sync-engineering.md` §"Version 21 — cue events").
+copy carries them, one into another project those that resolve there and all loaded tubes always (§"Copying"). They travel in sync embedded in `CueJson.events` on
+`formatVersion` 21 (`docs/sync-engineering.md` §"Version 21 — cue events"), all loaded tubes from 64
+(§"Version 64 — Fire all loaded").
 
 The MCP tools author them too — `create_cue` and `build_cue_stack` take `events`
-(`[{fixture, trigger, offsetSeconds?}]`, the fixture by key or name) and `set_cue_events` replaces
-one cue's list. No tool arms or fires (`docs/mcp-engineering.md`).
+(`[{fixture, trigger, offsetSeconds?}]`, the fixture by key or name, or `{all: true, offsetSeconds?}`)
+and `set_cue_events` replaces one cue's list. No tool arms or fires (`docs/mcp-engineering.md`).
 
 ## Speed masters on a cue
 

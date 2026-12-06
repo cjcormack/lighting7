@@ -159,8 +159,8 @@ Never merge a later session's PR before an earlier one.
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
 | 1 | Cartridges | merged | `claude/keen-clarke-eu0ool` | [#536](https://github.com/cjcormack/lighting7/pull/536) | 9eb2b55 |
-| 2 | The Pyro panel | in review | `claude/eloquent-sagan-u18dkz` | | |
-| 3 | Fire all loaded, in a cue | planned | | | |
+| 2 | The Pyro panel | merged | `claude/eloquent-sagan-u18dkz` | [#539](https://github.com/cjcormack/lighting7/pull/539) | fcc37db |
+| 3 | Fire all loaded, in a cue | in review | `claude/kind-lamport-x5penl` | | |
 | 4 | The arm pad | planned | | | |
 | 5 | The arm pad on a surface | planned | | | |
 
@@ -240,8 +240,8 @@ the next; whoever merges the last fills its own.
 ### Session 3 — Fire all loaded, in a cue
 
 - **The schema (D8):** `cue_events.patch_id` and `trigger` nullable, by a rebuild
-  (`rebuildFromModel`, the worked examples in `docs/database-engineering.md`), one-shot step 21 with
-  its frozen `pre-*.sql`; `SCHEMA_USER_VERSION` to 21. One *all* row per cue is enforced in
+  (`rebuildFromModel`, the worked examples in `docs/database-engineering.md`), one-shot step 22 with
+  its frozen `pre-*.sql`; `SCHEMA_USER_VERSION` to 22. One *all* row per cue is enforced in
   `parseEvents`, since SQLite's unique index treats nulls as distinct.
 - **Write and read:** `parseEvents` accepts the all form for REST (`patchId` and `trigger` null)
   and the MCP tools (`all: true`); `CueEventDto.all`; `replaceCueEvents` keeps the all row's uuid;
@@ -258,16 +258,26 @@ the next; whoever merges the last fills its own.
   `create_cue`, `build_cue_stack`; `get_cue`'s report.
 - **Tests:** `fx/CueHoldsTest` (armed GO fires the loaded tubes, unarmed skips, GO BACK fires
   nothing, an extension between GO and the offset keeps it); the route's parse tests; `ai.*` and
-  `mcp.*`; the format guard; the step-21 migration test; `CueEventsEditor.test.tsx`.
+  `mcp.*`; the format guard; the step-22 migration test; `CueEventsEditor.test.tsx`.
 - **Docs:** `docs/cues-engineering.md` §"Cue events"; `docs/sync-engineering.md` §"Version N — fire
   all loaded" and §"Format versioning"; `docs/api-reference.md`; `docs/mcp-engineering.md`;
-  `docs/database-engineering.md` (step 21); `frontend/docs/ui-show.md` §"The cue editor".
+  `docs/database-engineering.md` (step 22); `frontend/docs/ui-show.md` §"The cue editor".
 - **Checks:** the full `./gradlew test` locally; `npm run check:quick` in `frontend/`.
+- **Corrections found in the code:** step 21 was taken by `LegacyColourMigration`, and format 63 by the
+  running-bank plan's session 2 while this PR was open, so this session is step 22 and `formatVersion` 64
+  (writer, `minReader`, `SUPPORTED_FORMAT_VERSION`), and session 4 takes step 23 and format 65. The rebuild adds a CHECK,
+  `cue_event_tube_or_all`: `patch_id` and `trigger` are both null or both set. REST spells the all
+  form `patchId: null` (explicit) or `all: true`; an absent `patchId` is still refused, so a client
+  that forgets it does not fire every cannon. An all event on a rig with no trigger is refused, as a
+  tube on a fixture with no trigger is, unless the cue already holds one, which a re-save keeps. An
+  all event leaves out the tubes its own cue's single-tube events name (`CueEventFire.ofCue`), so a
+  tube fires once per cue whatever the offsets. `fireLoaded` gained the cue's label, so its own skips name the
+  cue. The Pyro panel's *Next* line says when the cue fires all loaded tubes.
 
 ### Session 4 — The arm pad
 
 - **The schema (D9):** `BuskDeskFunction { EFFECTS_ARM }`; `DaoBuskPads.deskFunction`; the CHECK
-  rebuilt with five arms, modelled on `BuskPadStackMigration`, one-shot step 22 with its frozen
+  rebuilt with five arms, modelled on `BuskPadStackMigration`, one-shot step 23 with its frozen
   `pre-*.sql`; `BuskPadKind.DESK_FUNCTION`; `buskPadKind` decides it.
 - **Every list of kinds:** the design-time sweep found them in `routes/projectBusk.kt`
   (request, `resolvePadRecord`, DTO), `routes/buskLayout.kt`, `routes/BuskPressService.kt`,
@@ -288,11 +298,11 @@ the next; whoever merges the last fills its own.
 - **MCP:** `set_busk_pads` takes `function: "effectsArm"`; `get_busk_pads` reports it.
 - **Tests:** press tests (toggle, the remote refusal with *Allow effects* off, the venue hold, solo
   untouched, the hand's refusal); `cloud/RemoteSessionsTest` beside the arm route's case; the
-  step-22 migration test; sync tests; `BuskPad.test.tsx`, `padFace` and the library's tests.
+  step-23 migration test; sync tests; `BuskPad.test.tsx`, `padFace` and the library's tests.
 - **Docs:** `frontend/docs/ui-busk.md` §"The busk layout"; `docs/lighting-composition-model.md`
   §"The busk layout"; `docs/sync-engineering.md` §"Version N — desk function pads";
   `docs/api-reference.md` §"Busk Endpoints"; `docs/mcp-engineering.md`;
-  `docs/database-engineering.md` (step 22); `docs/osc-engineering.md` (the pad press reaches it).
+  `docs/database-engineering.md` (step 23); `docs/osc-engineering.md` (the pad press reaches it).
 - **Checks:** the full `./gradlew test` locally; `npm run check:quick` in `frontend/`.
 
 ### Session 5 — The arm pad on a surface
@@ -317,11 +327,11 @@ the next; whoever merges the last fills its own.
 
 - **Step 20 (session 1):** drops `effect_tube_state`. Every tube is empty after the upgrade (D1);
   the release note says to switch cartridges on.
-- **Step 21 (session 3):** rebuilds `cue_events` with `patch_id` and `trigger` nullable. Rows carry
-  over unchanged.
-- **Step 22 (session 4):** rebuilds `busk_pads` with `desk_function` and the five-arm CHECK.
-- **Sync:** sessions 3 and 4 each take the next free `formatVersion` when they run, and move
-  `minReader` with it. Session 1 changes no portable data.
+- **Step 22 (session 3):** rebuilds `cue_events` with `patch_id` and `trigger` nullable and the
+  `cue_event_tube_or_all` CHECK. Rows carry over unchanged. (Step 21 is `LegacyColourMigration`.)
+- **Step 23 (session 4):** rebuilds `busk_pads` with `desk_function` and the five-arm CHECK.
+- **Sync:** session 3 takes `formatVersion` 64 and session 4 65 (63 is the running-bank plan's), each moving `minReader` with it.
+  Session 1 changes no portable data.
 
 Step numbers are the next free ones at writing; a session takes the next free number if another
 plan has taken one.

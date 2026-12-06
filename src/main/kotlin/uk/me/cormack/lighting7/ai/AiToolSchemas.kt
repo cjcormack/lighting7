@@ -842,15 +842,15 @@ internal val cueSpeedMasterItemSchema = buildJsonObject {
 internal const val CUE_SPEED_MASTERS_NOTE =
     "Speed masters this cue sets as it comes on: on every GO into it (GO TO and GO BACK included, and when another stack already holds it) and every apply_cue or pad press, never on a reload. A tap or set_bpm afterwards wins until the next cue that sets that master; it never tracks. A master that follows another is skipped at GO, as it refuses set_bpm."
 
-/** One cue event in the tools' shape: a fixture by key, its trigger, an offset from GO. */
+/** One cue event in the tools' shape: a fixture by key and its trigger, or all loaded tubes, and an offset from GO. */
 internal val cueEventItemSchema = buildJsonObject {
     put("type", "object")
     put("properties", buildJsonObject {
-        put("fixture", buildJsonObject { put("type", "string"); put("description", "A patched fixture with one-shot triggers (a confetti cannon), by key or name. describe_rig lists them.") })
-        put("trigger", buildJsonObject { put("type", "string"); put("description", "The tube: its trigger name ('output1') or label ('A').") })
+        put("fixture", buildJsonObject { put("type", "string"); put("description", "A patched fixture with one-shot triggers (a confetti cannon), by key or name. describe_rig lists them. Omit with all.") })
+        put("trigger", buildJsonObject { put("type", "string"); put("description", "The tube: its trigger name ('output1') or label ('A'). Omit with all.") })
+        put("all", buildJsonObject { put("type", "boolean"); put("description", "true for all loaded tubes: every tube holding a cartridge when it fires, with no fixture or trigger. At most one a cue.") })
         put("offsetSeconds", buildJsonObject { put("type", "number"); put("description", "How long after GO it fires, 0–600 s. Default 0.") })
     })
-    put("required", buildJsonArray { add("fixture"); add("trigger") })
 }
 
 /** A new entry's `number`, for create_cue and add_cue_to_stack. */
@@ -1379,7 +1379,7 @@ internal const val SCENERY_TRACKS_NOTE =
 
 /** The words every event list's description shares. */
 internal const val CUE_EVENTS_NOTE =
-    "Cue events: one-shot triggers (a confetti cannon's tubes) fired a set time after GO into this cue. They fire on GO into this cue only — never tracked, never on GO TO a later cue, never previewed — and only while the desk is armed: unarmed, the GO goes and the events are skipped and announced, never queued. Each tube fires once per cue. Arming and firing are the operator's, at the desk; you only author the events."
+    "Cue events: one-shot triggers (a confetti cannon's tubes) fired a set time after GO into this cue. They fire on GO into this cue only — never tracked, never on GO TO a later cue, never previewed — and only while the desk is armed: unarmed, the GO goes and the events are skipped and announced, never queued. An event is one tube ({fixture, trigger}) or all loaded tubes ({all: true}), which fires every tube the operator has marked as holding a cartridge when it fires and skips an empty one. Each tube fires once per cue, and all loaded tubes at most once. Arming and firing are the operator's, at the desk; you only author the events."
 
 internal val setCueEventsTool = ToolDef(
     name = "set_cue_events",

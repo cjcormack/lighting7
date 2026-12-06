@@ -155,8 +155,32 @@ class EffectsService(private val state: State) {
         data object NotRead : CartridgeOutcome
     }
 
-    /** One event as a GO hands it over: which tube, and when after GO. */
-    data class CueEventFire(val fixtureKey: String, val trigger: String, val offsetMs: Long)
+    /**
+     * One event as a GO hands it over: which tube, or with [fixtureKey] and [trigger] both null all
+     * loaded tubes, and when after GO. All loaded tubes leaves out [except], the tubes the cue's own
+     * single-tube events name, so each tube fires once per cue.
+     */
+    data class CueEventFire(
+        val fixtureKey: String?,
+        val trigger: String?,
+        val offsetMs: Long,
+        val except: Set<Pair<String, String>> = emptySet(),
+    ) {
+        val isAllLoaded: Boolean get() = fixtureKey == null && trigger == null
+
+        /** The tube as a skip names it; all loaded tubes names none. */
+        val tubes: List<Pair<String, String>> get() = if (fixtureKey == null || trigger == null) emptyList() else listOf(fixtureKey to trigger)
+
+        companion object {
+            fun allLoaded(offsetMs: Long, except: Set<Pair<String, String>> = emptySet()) = CueEventFire(null, null, offsetMs, except)
+
+            /** A cue's stored events, all loaded tubes given the tubes the others name. */
+            fun ofCue(events: List<CueEventFire>): List<CueEventFire> {
+                val named = events.flatMap { it.tubes }.toSet()
+                return events.map { if (it.isAllLoaded) it.copy(except = named) else it }
+            }
+        }
+    }
 
     private val lock = Any()
     private val _armed = MutableStateFlow(ArmState())
@@ -366,16 +390,25 @@ class EffectsService(private val state: State) {
      * Fire every tube holding a cartridge, under one arm check: their pulses start in one frame and end
      * together. Rehearsed — blind, or [rehearse] — it draws every tube of every cannon, cartridge or
      * not, and records nothing. With nothing to fire it sends nothing and announces `NO_CARTRIDGE` once.
+     * Tubes in [except], by (fixture key, trigger name), are left out; when they were all it had, it
+     * sends and announces nothing.
      */
-    fun fireLoaded(source: Source, rehearse: Boolean = false, cueId: Int? = null): FireLoadedOutcome {
+    fun fireLoaded(
+        source: Source,
+        rehearse: Boolean = false,
+        cueId: Int? = null,
+        cueLabel: String? = null,
+        except: Set<Pair<String, String>> = emptySet(),
+    ): FireLoadedOutcome {
         val current = show ?: return FireLoadedOutcome.NotReady("The show is not running")
         val rehearsal = rehearse || blind(current)
         if (!rehearsal) state.venueHold.effectsRefusal()?.let { return FireLoadedOutcome.Held(it) }
         val at = nowUtc()
-        val triggers = current.triggerOutput.allTriggers()
+        val patched = current.triggerOutput.allTriggers()
+        val triggers = patched.filter { (it.fixtureKey to it.trigger.name) !in except }
         if (rehearsal) {
-            if (triggers.isEmpty()) {
-                announce(SkipReason.NO_CARTRIDGE, "No tube is patched: rehearsing fire all loaded drew nothing", emptyList(), source, cueId)
+            if (patched.isEmpty()) {
+                announce(SkipReason.NO_CARTRIDGE, cuePrefix(cueLabel) + "No tube is patched: rehearsing fire all loaded drew nothing", emptyList(), source, cueId, cueLabel)
                 return FireLoadedOutcome.NoCartridge
             }
             val fired = triggers.map { Fired(it.fixtureKey, it.fixtureName, it.trigger.name, it.trigger.spec.label, at, true, source, cueId) }
@@ -387,16 +420,18 @@ class EffectsService(private val state: State) {
         if (!cartridgesRead) return FireLoadedOutcome.NotReady("The desk is still reading the cannons' cartridges — try again in a moment")
         // A cannon patched since the read, which the worker's refresh has not reached yet, is looked up
         // as a single fire looks it up, so its cartridges are neither missed nor guessed.
-        triggers.map { it.fixtureKey }.distinct().filter { it !in patchUuids }.forEach { lookUpPatch(current, it) }
+        patched.map { it.fixtureKey }.distinct().filter { it !in patchUuids }.forEach { lookUpPatch(current, it) }
         val stillFiring = mutableListOf<Pair<String, String>>()
         val pulsed = synchronized(lock) {
             if (!_armed.value.armed) return FireLoadedOutcome.Unarmed
-            val loaded = triggers.mapNotNull { owned ->
+            val allLoaded = patched.mapNotNull { owned ->
                 val uuid = patchUuids[owned.fixtureKey] ?: return@mapNotNull null
                 cartridges[uuid to owned.trigger.name]?.let { Triple(owned, uuid, it) }
             }
+            val loaded = allLoaded.filter { (owned) -> (owned.fixtureKey to owned.trigger.name) !in except }
+            if (loaded.isEmpty() && allLoaded.isNotEmpty()) return FireLoadedOutcome.Done(emptyList())
             if (loaded.isEmpty()) {
-                announce(SkipReason.NO_CARTRIDGE, "No tube holds a cartridge: fire all loaded sent nothing", emptyList(), source, cueId)
+                announce(SkipReason.NO_CARTRIDGE, cuePrefix(cueLabel) + "No tube holds a cartridge: fire all loaded sent nothing", emptyList(), source, cueId, cueLabel)
                 return FireLoadedOutcome.NoCartridge
             }
             val ready = loaded.filter { (owned) ->
@@ -412,14 +447,14 @@ class EffectsService(private val state: State) {
             }
         }
         if (pulsed.isEmpty()) {
-            announce(SkipReason.NO_CARTRIDGE, "The loaded tubes left the rig before they could fire: fire all loaded sent nothing", emptyList(), source, cueId)
+            announce(SkipReason.NO_CARTRIDGE, cuePrefix(cueLabel) + "The loaded tubes left the rig before they could fire: fire all loaded sent nothing", emptyList(), source, cueId, cueLabel)
             return FireLoadedOutcome.NoCartridge
         }
         if (stillFiring.isNotEmpty()) {
             announce(
                 SkipReason.STILL_FIRING,
-                "${stillFiring.joinToString { (k, t) -> "'$k' $t" }} ${if (stillFiring.size == 1) "was" else "were"} still firing: nothing more was sent there",
-                stillFiring, source, cueId,
+                cuePrefix(cueLabel) + "${stillFiring.joinToString { (k, t) -> "'$k' $t" }} ${if (stillFiring.size == 1) "was" else "were"} still firing: nothing more was sent there",
+                stillFiring, source, cueId, cueLabel,
             )
         }
         scope.launch {
@@ -534,7 +569,7 @@ class EffectsService(private val state: State) {
             announce(
                 SkipReason.UNARMED,
                 "Not armed: $cueLabel's ${events.size} event${if (events.size == 1) "" else "s"} skipped",
-                events.map { it.fixtureKey to it.trigger }, Source.CUE, cueId, cueLabel,
+                events.flatMap { it.tubes }, Source.CUE, cueId, cueLabel,
             )
             return
         }
@@ -549,6 +584,12 @@ class EffectsService(private val state: State) {
     }
 
     private fun fireEvent(cueId: Int, cueLabel: String, event: CueEventFire, rehearsal: Boolean, epoch: Long) {
+        if (event.isAllLoaded) return fireAllLoadedEvent(cueId, cueLabel, event.except, rehearsal, epoch)
+        if (event.fixtureKey == null || event.trigger == null) {
+            logger.warn("Cue {}: an event names half a tube ('{}' {}); skipped", cueLabel, event.fixtureKey, event.trigger)
+            announce(SkipReason.UNKNOWN_TRIGGER, "$cueLabel: an event names half a tube — nothing sent", emptyList(), Source.CUE, cueId, cueLabel)
+            return
+        }
         if (!rehearsal && (armEpoch != epoch || !_armed.value.armed)) {
             logger.warn("Cue {}: the arm dropped before '{}' {} fired; skipped", cueLabel, event.fixtureKey, event.trigger)
             announce(SkipReason.ARM_DROPPED, "The arm dropped before $cueLabel's event on '${event.fixtureKey}' fired", listOf(event.fixtureKey to event.trigger), Source.CUE, cueId, cueLabel)
@@ -576,6 +617,34 @@ class EffectsService(private val state: State) {
             }
         }
     }
+
+    /** A cue's all loaded tubes event, under the same epoch check as a tube's; [fireLoaded] announces what it sent nothing for. */
+    private fun fireAllLoadedEvent(cueId: Int, cueLabel: String, except: Set<Pair<String, String>>, rehearsal: Boolean, epoch: Long) {
+        val dropped = "The arm dropped before $cueLabel's all loaded tubes event fired"
+        if (!rehearsal && (armEpoch != epoch || !_armed.value.armed)) {
+            logger.warn("Cue {}: the arm dropped before all loaded tubes fired; skipped", cueLabel)
+            announce(SkipReason.ARM_DROPPED, dropped, emptyList(), Source.CUE, cueId, cueLabel)
+            return
+        }
+        when (val outcome = fireLoaded(Source.CUE, rehearse = rehearsal, cueId = cueId, cueLabel = cueLabel, except = except)) {
+            is FireLoadedOutcome.Done, FireLoadedOutcome.NoCartridge -> Unit
+            FireLoadedOutcome.Unarmed -> announce(SkipReason.ARM_DROPPED, dropped, emptyList(), Source.CUE, cueId, cueLabel)
+            FireLoadedOutcome.StillFiring -> {
+                logger.warn("Cue {}: every loaded tube was still firing; skipped", cueLabel)
+                announce(SkipReason.STILL_FIRING, "$cueLabel: every loaded tube was still firing — nothing sent", emptyList(), Source.CUE, cueId, cueLabel)
+            }
+            is FireLoadedOutcome.NotReady -> {
+                logger.warn("Cue {}: {}", cueLabel, outcome.message)
+                announce(SkipReason.UNKNOWN_TRIGGER, "$cueLabel: ${outcome.message}", emptyList(), Source.CUE, cueId, cueLabel)
+            }
+            is FireLoadedOutcome.Held -> {
+                logger.warn("Cue {}: {}", cueLabel, outcome.message)
+                announce(SkipReason.VENUE_HOLD, "$cueLabel: ${outcome.message}", emptyList(), Source.CUE, cueId, cueLabel)
+            }
+        }
+    }
+
+    private fun cuePrefix(cueLabel: String?): String = cueLabel?.let { "$it: " }.orEmpty()
 
     private fun announce(reason: SkipReason, message: String, tubes: List<Pair<String, String>>, source: Source, cueId: Int? = null, cueLabel: String? = null) {
         _skipped.tryEmit(Skipped(reason, message, tubes, source, cueId, cueLabel))

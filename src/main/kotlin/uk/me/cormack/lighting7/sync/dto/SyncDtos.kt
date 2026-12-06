@@ -34,6 +34,9 @@ import uk.me.cormack.lighting7.scripts.ScriptType
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class FormatVersionJson(
+    // v64: all loaded tubes, a cue event with no `patchUuid` or `trigger` (pyro plan D8). The writer and
+    // `minReader` move to **64**: a v63 reader requires both and could not decode the cue. See
+    // `docs/sync-engineering.md` §"Version 64 — Fire all loaded".
     // v63: a bank's kind (running-bank plan D1, D3). `BuskBankJson` gains `kind`, `PADS` or `RUNNING`,
     // and `offPageOnly`, both defaulted and so omitted for a pad bank. The writer and `minReader` move
     // to **63**: a v62 reader would import a Running bank as an empty pad bank and push it back as one.
@@ -433,9 +436,9 @@ data class FormatVersionJson(
     // the writer's version and never rejects a too-new repo. Forcing the value is what
     // makes a pre-v4 install actually refuse a v4 repo (and stop it wiping the PDFs).
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
-    val formatVersion: Int = 63,
+    val formatVersion: Int = 64,
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
-    val minReader: Int = 63,
+    val minReader: Int = 64,
 )
 
 /**
@@ -1334,13 +1337,13 @@ data class CueStackEntryJson(
  * v21: one cue event — a one-shot trigger on a patch, fired [offsetMs] after GO into its cue. The
  * patch by uuid, so `ExportUuidRemapper` re-points it on a clone; [trigger] is the trigger's name on
  * the patch's fixture type (`output1`). An event at GO omits [offsetMs], as a zero sort order is
- * omitted.
+ * omitted. v64: [patchUuid] and [trigger] both omitted is all loaded tubes (pyro plan D8).
  */
 @Serializable
 data class CueEventJson(
     val uuid: String,
-    val patchUuid: String,
-    val trigger: String,
+    val patchUuid: String? = null,
+    val trigger: String? = null,
     val offsetMs: Long = 0,
     val sortOrder: Int = 0,
 )

@@ -1042,6 +1042,8 @@ fun seedRichProject(state: State): Int = transaction(state.database) {
         this.project = project; name = "build"
     }
     DaoCueStackEntry.new { stack = stack1; cue = build; ordinal = 2.0 }
+    // v63: all loaded tubes, off the default offset, naming no patch and no trigger.
+    DaoCueEvent.new { cue = build; patch = null; trigger = null; offset = Duration.ofMillis(2000L) }
     DaoCueAdHocFxEntity.new {
         cue = build; targetType = "fixture"; targetKey = "hex-1"
         fxType = "Wave"; family = "intensity"; attribute = "dimmer"; cycle = 0.5

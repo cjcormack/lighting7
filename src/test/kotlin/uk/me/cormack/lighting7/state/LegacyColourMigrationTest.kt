@@ -104,7 +104,7 @@ class LegacyColourMigrationTest {
 
         val (_, logs) = captureLogs("LegacyColourMigration") { startDesk() }
 
-        assertEquals(LEGACY_COLOUR_USER_VERSION, userVersion())
+        assertEquals(SCHEMA_USER_VERSION, userVersion())
         assertEquals(1, backups().size, "the database is backed up before anything moves")
         val after = rows()
         val moved = after.filter { (key, row) -> before.getValue(key).fx != row.fx }.keys
@@ -162,7 +162,7 @@ class LegacyColourMigrationTest {
         }
         val before = rows()
         startDesk()
-        assertEquals(LEGACY_COLOUR_USER_VERSION, userVersion())
+        assertEquals(SCHEMA_USER_VERSION, userVersion())
         assertEquals(emptyList(), backups())
         assertEquals(before, rows())
     }

@@ -1033,10 +1033,10 @@ class ProjectExporter(private val state: State) {
     }
 }
 
-// v21: a cue's events travel embedded in the cue, the patch by uuid.
+// v21: a cue's events travel embedded in the cue, the patch by uuid; v63: all loaded tubes names neither.
 private fun DaoCueEvent.toJson() = CueEventJson(
     uuid = uuid.toString(),
-    patchUuid = patch.uuid.toString(),
+    patchUuid = patch?.uuid?.toString(),
     trigger = trigger,
     offsetMs = offset.toMillis(),
     sortOrder = sortOrder,

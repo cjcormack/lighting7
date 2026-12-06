@@ -176,7 +176,7 @@ class ProjectRoundTripTest {
             if (!path.endsWith(".json")) continue
             for (name in old) assertTrue(name !in text, "$path says $name")
         }
-        assertEquals(FormatVersionJson(formatVersion = 63, minReader = 63), canonicalDecode(FormatVersionJson.serializer(), files.getValue("formatVersion.json")))
+        assertEquals(FormatVersionJson(formatVersion = 64, minReader = 64), canonicalDecode(FormatVersionJson.serializer(), files.getValue("formatVersion.json")))
     }
 
     /**
@@ -1618,6 +1618,55 @@ class ProjectRoundTripTest {
             stream.toList().map { canonicalDecode(CueJson.serializer(), Files.readString(it)) }
         }.single { it.name == "open" }
         assertEquals(cue.events, back.events)
+    }
+
+    /**
+     * v64: all loaded tubes names no patch and no trigger on the wire, and comes back as it went; a v63
+     * reader, to whom both fields are required, is refused the archive.
+     */
+    @Test
+    fun `an all loaded tubes event exports naming no tube and round-trips`() {
+        val projectId = seedRichProject(state)
+        ProjectExporter(state).export(projectId, exportDirA)
+        val cue = exportDocs(exportDirA, "cues", CueJson.serializer()).single { it.name == "build" }
+        val all = cue.events.single()
+        assertEquals(Triple(null, null, 2000L), Triple(all.patchUuid, all.trigger, all.offsetMs))
+        val raw = Files.list(exportDirA.resolve("cues")).use { stream -> stream.toList().map { Files.readString(it) } }
+            .single { all.uuid in it }
+        assertTrue("patchUuid" !in raw.substringAfter("\"events\"").substringBefore("]"), "an absent tube writes no key: $raw")
+        val format = canonicalDecode(FormatVersionJson.serializer(), Files.readString(exportDirA.resolve("formatVersion.json")))
+        assertTrue(format.minReader >= 64, "a v63 reader could not decode the event")
+        assertTrue(SUPPORTED_FORMAT_VERSION >= 64)
+
+        wipeDatabase()
+        val imported = ProjectImporter(state).import(exportDirA, nameOverride = null)
+        ProjectExporter(state).export(imported.projectId, exportDirB)
+        assertEquals(cue.events, exportDocs(exportDirB, "cues", CueJson.serializer()).single { it.name == "build" }.events)
+    }
+
+    /**
+     * A second all loaded tubes event on a cue, and an event naming only one of patch and trigger, are
+     * dropped with the cue kept.
+     */
+    @Test
+    fun `a repeated all loaded tubes event, or a half-named one, is dropped on import`() {
+        val projectId = seedRichProject(state)
+        ProjectExporter(state).export(projectId, exportDirA)
+        wipeDatabase()
+        val cueFile = Files.list(exportDirA.resolve("cues")).use { stream ->
+            stream.toList().first { canonicalDecode(CueJson.serializer(), Files.readString(it)).name == "build" }
+        }
+        val written = canonicalDecode(CueJson.serializer(), Files.readString(cueFile))
+        val all = written.events.single()
+        val bogus = listOf(
+            all.copy(uuid = java.util.UUID.randomUUID().toString(), offsetMs = 100, sortOrder = 1),
+            all.copy(uuid = java.util.UUID.randomUUID().toString(), trigger = "output1", sortOrder = 2),
+        )
+        Files.writeString(cueFile, canonicalEncode(CueJson.serializer(), written.copy(events = written.events + bogus)))
+
+        val imported = ProjectImporter(state).import(exportDirA, nameOverride = null)
+        ProjectExporter(state).export(imported.projectId, exportDirB)
+        assertEquals(written.events, exportDocs(exportDirB, "cues", CueJson.serializer()).single { it.name == "build" }.events)
     }
 
     /**

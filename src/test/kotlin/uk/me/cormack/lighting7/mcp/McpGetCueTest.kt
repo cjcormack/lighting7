@@ -92,7 +92,7 @@ class McpGetCueTest : RouteIntegrationTest() {
              "order":"NORMAL","spread":0.5,"start":"RESTART","runs":3,"amount":0.5,"parameters":{}}
         ],
         "scenery":[{"element":"Gauze","trimM":2.0,"transitionSeconds":4}],
-        "events":[{"fixture":"cannon","trigger":"output1","offsetSeconds":1.5}],
+        "events":[{"fixture":"cannon","trigger":"output1","offsetSeconds":1.5},{"all":true,"offsetSeconds":3}],
         "speedMasters":[{"masterIndex":1,"bpm":128}],
         "moveInDark":{"mode":"EARLY","delayMs":500,"live":["spot"]},
         "stackId":$stackId,
@@ -141,9 +141,11 @@ class McpGetCueTest : RouteIntegrationTest() {
         val scenery = cue["scenery"]!!.jsonArray.single().jsonObject
         assertEquals(2.0, scenery["trimM"]!!.jsonPrimitive.double)
         assertEquals(4.0, scenery["transitionSeconds"]!!.jsonPrimitive.double)
-        val event = cue["events"]!!.jsonArray.single().jsonObject
+        val (event, all) = cue["events"]!!.jsonArray.map { it.jsonObject }
         assertEquals("cannon", event["fixture"]!!.jsonPrimitive.content)
         assertEquals(1.5, event["offsetSeconds"]!!.jsonPrimitive.double)
+        assertEquals(setOf("all", "offsetSeconds"), all.keys, "all loaded tubes names no fixture or trigger")
+        assertEquals(3.0, all["offsetSeconds"]!!.jsonPrimitive.double)
         assertEquals(128.0, cue["speedMasters"]!!.jsonArray.single().jsonObject["bpm"]!!.jsonPrimitive.double)
         val moveInDark = cue["moveInDark"]!!.jsonObject
         assertEquals("EARLY", moveInDark["mode"]!!.jsonPrimitive.content)

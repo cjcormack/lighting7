@@ -113,8 +113,12 @@ internal class CueReading(private val state: State) {
             putJsonArray("events") {
                 cue.events.forEach { event ->
                     addJsonObject {
-                        put("fixture", event.fixtureKey)
-                        put("trigger", event.trigger)
+                        if (event.all) {
+                            put("all", true)
+                        } else {
+                            put("fixture", event.fixtureKey)
+                            put("trigger", event.trigger)
+                        }
                         if (event.offsetMs != 0L) put("offsetSeconds", event.offsetMs / 1000.0)
                     }
                 }

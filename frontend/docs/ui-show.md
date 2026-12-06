@@ -855,7 +855,8 @@ has no *Cue properties…*. Two cards can be open, each with its own editor.
 - **Values is the cue's own rows, Looks its layers and FX its own FX, each edited in place**
   (§The cue editor). The hand's *Place here* strip (`HandCueLayerStrip`) is in the Looks tab,
   unlocked. **Scenery** is
-  `CueSceneryEditor`'s body (`CueSceneryEditorBody`), **Events** `CueEventsEditor`, and **Cue** the
+  `CueSceneryEditor`'s body (`CueSceneryEditorBody`), **Events** `CueEventsEditor` (one tube a row, or *All cannons · All loaded tubes*, the first
+  choice in its *Add event*: `ui-stage-views.md`), and **Cue** the
   notes, the speed masters, script hooks (`CueTriggerEditor`) and the busk-page append
   (`editor/CueTab.tsx`).
 - **Speed masters** (`editor/CueSpeedMasters.tsx`, venue-visit plan S16, D20) are the masters the cue

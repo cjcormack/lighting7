@@ -270,7 +270,7 @@ their embedded child arrays by `(sortOrder, uuid)` so the canonical output is de
 ## Format versioning
 
 `formatVersion.json` at repo root carries `{ formatVersion, minReader }`.
-Current writer emits `formatVersion = 59`, `minReader = 59`. Rules for future
+Current writer emits `formatVersion = 64`, `minReader = 64`. Rules for future
 phases:
 
 * New optional field → no version bump (`ignoreUnknownKeys = true`).
@@ -457,6 +457,16 @@ and an explicit list now write distinct orders (one whose orders do not rise is 
 position); a tie survives only in a home written before, and in its copies and imports. A desk plays
 such a tie in id order, but an export lists it by uuid, so a clone or an import of a tied home may
 play it the other way round.
+
+### Version 64 — Fire all loaded
+
+Pyro plan D8: a `CueEventJson` may name **all loaded tubes** — `patchUuid` and `trigger` both omitted —
+which fires every tube holding a cartridge when it fires (`docs/cues-engineering.md` §"Cue events"). At
+most one a cue; the importer drops a second, and an event naming one of the two and not the other, with a
+warning, as it drops a repeated tube. The clone remapper has no patch to re-point, so a clone keeps it, and
+a cue copy carries it into any project. `RichProjectFixture`'s build cue has one at 2 s.
+`SUPPORTED_FORMAT_VERSION = 64`; `MIN_SUPPORTED_FORMAT_VERSION` **stays 5**, and **`minReader` moves to
+64**: both fields are required to a v63 reader, which could not decode the cue.
 
 ### Version 63 — A bank's kind
 

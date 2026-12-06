@@ -15,6 +15,7 @@ import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
@@ -591,6 +592,140 @@ class EffectsRoutesTest : RouteIntegrationTest() {
         // Deleting the patch sweeps them.
         client.delete("/api/rest/projects/$projectId/patches/$patchId")
         assertEquals(0, transaction(state.database) { uk.me.cormack.lighting7.models.cueEventsOf(DaoCue[q5].id).size })
+    }
+
+    @Test
+    fun `all loaded tubes is one event a cue, naming no tube, and only on a rig with a trigger`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+        val s = stack(client, "Act 1")
+        val q5 = cue(client, s, "5")
+
+        val noCannon = json(client, "cues/$q5/events", """{"events":[{"patchId":null,"offsetMs":0}]}""", put = true)
+        assertEquals(HttpStatusCode.BadRequest, noCannon.status)
+        assertTrue("no fixture in this rig has a one-shot trigger" in noCannon.bodyAsText(), noCannon.bodyAsText())
+
+        val patchId = cannon(client)
+        val refused = json(client, "cues/$q5/events", """{"events":[
+            {"patchId":null,"trigger":"A"},
+            {"offsetMs":0},
+            {"patchId":null,"all":false},
+            {"patchId":$patchId,"trigger":"A","all":true},
+            {"all":true,"offsetMs":100},
+            {"patchId":null,"offsetMs":200}]}""", put = true)
+        assertEquals(HttpStatusCode.BadRequest, refused.status)
+        val text = refused.bodyAsText()
+        for (expected in listOf("names no trigger", "patchId is required", "all is false", "is not all loaded tubes", "a cue fires all loaded tubes once")) {
+            assertTrue(expected in text, "'$expected' in $text")
+        }
+
+        val ok = json(client, "cues/$q5/events", """{"events":[{"patchId":$patchId,"trigger":"A"},{"patchId":null,"offsetMs":1500}]}""", put = true)
+        assertEquals(HttpStatusCode.OK, ok.status, ok.bodyAsText())
+        val events = ok.body<List<CueEventDto>>()
+        assertEquals(listOf(false, true), events.map { it.all })
+        val all = events[1]
+        assertEquals(listOf(null, null, null, null, null, null), listOf(all.patchId, all.patchUuid, all.fixtureKey, all.fixtureName, all.trigger, all.triggerLabel))
+        assertEquals(1500L, all.offsetMs)
+
+        // The DTO sent back as it came is the same list, and keeps every uuid.
+        val again = json(client, "cues/$q5/events", Json.encodeToString(mapOf("events" to events)), put = true)
+        assertEquals(HttpStatusCode.OK, again.status, again.bodyAsText())
+        assertEquals(events.map { it.uuid }, again.body<List<CueEventDto>>().map { it.uuid })
+
+        // The tool's shape: {all: true}, with nothing naming a tube beside it.
+        val ai = AiTools(state)
+        val bad = ai.executeTool("set_cue_events", buildJsonObject {
+            put("cueId", q5)
+            put("events", Json.parseToJsonElement("""[{"all":true,"fixture":"cannon"},{"all":"yes"}]"""))
+        })
+        assertFalse(bad.success)
+        assertTrue("all loaded tubes names no fixture" in bad.description && "all must be true or false" in bad.description, bad.description)
+        assertFalse("fixture is required" in bad.description, bad.description)
+        val set = ai.executeTool("set_cue_events", buildJsonObject {
+            put("cueId", q5)
+            put("events", Json.parseToJsonElement("""[{"all":true,"offsetSeconds":0.25}]"""))
+        })
+        assertTrue(set.success, set.description)
+        val stored = transaction(state.database) { uk.me.cormack.lighting7.models.cueEventsOf(DaoCue[q5].id).map { it.allLoaded to it.offset.toMillis() } }
+        assertEquals(listOf(true to 250L), stored)
+
+        // Deleting the cannon leaves it: it names no patch.
+        client.delete("/api/rest/projects/$projectId/patches/$patchId")
+        assertEquals(1, transaction(state.database) { uk.me.cormack.lighting7.models.cueEventsOf(DaoCue[q5].id).size })
+
+        // With no cannon left, the cue's list still re-saves, but no other cue may gain one.
+        val resave = json(client, "cues/$q5/events", """{"events":[{"patchId":null,"offsetMs":400}]}""", put = true)
+        assertEquals(HttpStatusCode.OK, resave.status, resave.bodyAsText())
+        val resaveTool = ai.executeTool("set_cue_events", buildJsonObject {
+            put("cueId", q5)
+            put("events", Json.parseToJsonElement("""[{"all":true,"offsetSeconds":0.5}]"""))
+        })
+        assertTrue(resaveTool.success, resaveTool.description)
+        val q6 = cue(client, s, "6")
+        val fresh = json(client, "cues/$q6/events", """{"events":[{"patchId":null,"offsetMs":0}]}""", put = true)
+        assertEquals(HttpStatusCode.BadRequest, fresh.status)
+        assertTrue("no fixture in this rig has a one-shot trigger" in fresh.bodyAsText(), fresh.bodyAsText())
+    }
+
+    @Test
+    fun `an event naming half a tube fires nothing`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+        val left = cannon(client, "left", start = 1)
+        cartridge(client, left, trigger = "A")
+        val svc = state.effectsService
+        svc.arm(30)
+        val fires = mutableListOf<EffectsService.Fired>()
+        runBlocking {
+            val collecting = launch(start = CoroutineStart.UNDISPATCHED) { svc.fired.collect { fires += it } }
+            val skip = async(start = CoroutineStart.UNDISPATCHED) { withTimeout(3_000) { svc.skipped.first() } }
+            svc.onCueGo(7, "Q7", listOf(EffectsService.CueEventFire("left", null, 0)))
+            assertEquals(EffectsService.SkipReason.UNKNOWN_TRIGGER, skip.await().reason)
+            delay(400)
+            assertTrue(fires.isEmpty(), "$fires")
+            assertEquals(0, out(1))
+            collecting.cancelAndJoin()
+        }
+        svc.disarm("test")
+    }
+
+    @Test
+    fun `a cue's all loaded tubes event survives an extension, is dropped with the arm, and says so when none is loaded`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+        val left = cannon(client, "left", start = 1)
+        cannon(client, "right", start = 4)
+        val svc = state.effectsService
+        svc.arm(30)
+        runBlocking {
+            val skip = async(start = CoroutineStart.UNDISPATCHED) { withTimeout(3_000) { svc.skipped.first() } }
+            svc.onCueGo(7, "Q7", listOf(EffectsService.CueEventFire.allLoaded(0)))
+            val none = skip.await()
+            assertEquals(EffectsService.SkipReason.NO_CARTRIDGE to "Q7", none.reason to none.cueLabel)
+            assertTrue(none.message.startsWith("Q7: "), none.message)
+        }
+        cartridge(client, left, trigger = "B")
+        runBlocking {
+            val fires = async(start = CoroutineStart.UNDISPATCHED) { withTimeout(3_000) { svc.fired.first() } }
+            svc.onCueGo(7, "Q7", listOf(EffectsService.CueEventFire.allLoaded(300)))
+            svc.arm(60) // an extension, not a drop
+            val fired = fires.await()
+            assertEquals(Triple("left", "output2", 7), Triple(fired.fixtureKey, fired.trigger, fired.cueId))
+            assertFalse(fired.rehearsed)
+        }
+        awaitOut(2, 0)
+        runBlocking {
+            val skips = async(start = CoroutineStart.UNDISPATCHED) { withTimeout(3_000) { svc.skipped.first() } }
+            svc.onCueGo(7, "Q7", listOf(EffectsService.CueEventFire.allLoaded(300)))
+            svc.disarm("test")
+            svc.arm(60) // armed again, but the arm the event was scheduled under has dropped
+            val dropped = skips.await()
+            assertEquals(EffectsService.SkipReason.ARM_DROPPED, dropped.reason)
+            assertTrue(dropped.tubes.isEmpty())
+            delay(400)
+            assertEquals(0, out(2))
+        }
+        svc.disarm("test")
     }
 
     @Test

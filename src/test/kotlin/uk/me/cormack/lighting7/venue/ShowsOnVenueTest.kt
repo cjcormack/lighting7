@@ -149,8 +149,8 @@ class ShowsOnVenueTest : RouteIntegrationTest() {
 
             // Every show link into the rig points at v1 now, none at the draft.
             val snapshot = RigScope.of(showId).venue!!.snapshotId
-            DaoCueEvent.all().filter { it.cue.project.id.value == showId }.forEach {
-                assertEquals(snapshot, it.patch.project.id, "a cue event fires v1's patch")
+            DaoCueEvent.all().filter { it.cue.project.id.value == showId }.forEach { event ->
+                event.patch?.let { assertEquals(snapshot, it.project.id, "a cue event fires v1's patch") }
             }
             DaoBuskRigTile.all().filter { it.row.project.id.value == showId }.forEach { tile ->
                 tile.patch?.let { assertEquals(snapshot, it.project.id) }

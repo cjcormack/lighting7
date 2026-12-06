@@ -173,7 +173,7 @@ class NameFacetTest : RouteIntegrationTest() {
             val rig = RigScope.of(show)
             val cannonId = rig.patches().single { it.key == "cannon-1" }.id.value
             assertEquals("Finale cannon", cueEventPatchesOf(show).getValue(cannonId).name)
-            val events = DaoCue.find { DaoCues.project eq showId }.flatMap { cueEventsOf(it.id) }.filter { it.patch.id.value == cannonId }
+            val events = DaoCue.find { DaoCues.project eq showId }.flatMap { cueEventsOf(it.id) }.filter { it.patch?.id?.value == cannonId }
             assertTrue(events.isNotEmpty(), "the rich fixture's cue fires the cannon")
             assertTrue(events.all { it.toDto(rig).fixtureName == "Finale cannon" })
             val refusal = TriggerIndex.of(show).refusal("fixture", "cannon-1", "output1", "row")

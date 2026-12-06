@@ -117,7 +117,7 @@ internal fun buildCueApplyData(cue: DaoCue, entry: DaoCueStackEntry?): CueApplyD
  * Must be called inside a transaction.
  */
 internal fun buildCueGoData(cue: DaoCue, entry: DaoCueStackEntry?): CueApplyData = buildCueApplyData(cue, entry).copy(
-    goEvents = cueEventsOf(cue.id).map { EffectsService.CueEventFire(it.patch.key, it.trigger, it.offset.toMillis()) },
+    goEvents = EffectsService.CueEventFire.ofCue(cueEventsOf(cue.id).map { EffectsService.CueEventFire(it.patch?.key, it.trigger, it.offset.toMillis()) }),
     cueLabel = cueGoLabel(entry, cue),
     goSpeedMasters = cue.speedMasters,
 )

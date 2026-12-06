@@ -15,6 +15,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.Test
 import uk.me.cormack.lighting7.models.CueStackType
@@ -358,6 +359,118 @@ class CueHoldsTest : RouteIntegrationTest() {
             assertEquals(2, announced(), "a loose press brings it on, and its events go")
             assertEquals("C", skips.last().cueLabel, "a loose cue is announced by its name")
 
+            collecting.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun `an all loaded tubes event fires every cartridge on an armed GO, is skipped unarmed, and never on GO BACK`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+        val rig = seed()
+        fun cannon(key: String, start: Int) = runBlocking {
+            client.post("/api/rest/projects/$projectId/patches") {
+                contentType(ContentType.Application.Json)
+                setBody(CreatePatchRequest(universe = 0, fixtureTypeKey = "equinox-twin-shot-mkii", key = key, name = key, startChannel = start))
+            }.body<FixturePatchDto>().id
+        }
+        cannon("left", 40)
+        cannon("right", 43)
+        val set = client.put("/api/rest/projects/$projectId/cues/${rig.c}/events") {
+            contentType(ContentType.Application.Json)
+            setBody("""{"events":[{"patchId":null,"offsetMs":100}]}""")
+        }
+        assertEquals(HttpStatusCode.OK, set.status, set.bodyAsText())
+        val svc = state.effectsService
+        runBlocking {
+            withTimeout(3_000) {
+                for ((key, trigger) in listOf("left" to null, "right" to "A")) {
+                    while (svc.setCartridge(key, trigger, fitted = true) is EffectsService.CartridgeOutcome.NotRead) delay(10)
+                }
+            }
+        }
+
+        val skips = mutableListOf<EffectsService.Skipped>()
+        val fires = mutableListOf<EffectsService.Fired>()
+        runBlocking {
+            val collecting = launch(start = CoroutineStart.UNDISPATCHED) {
+                launch { svc.skipped.collect { if (it.cueId == rig.c) skips += it } }
+                launch { svc.fired.collect { if (it.cueId == rig.c) fires += it } }
+            }
+
+            manager.activateEntry(state, rig.stackA, rig.a1)
+            delay(400)
+            assertEquals(listOf(EffectsService.SkipReason.UNARMED), skips.map { it.reason }, "unarmed, the GO skips it once")
+            assertTrue(fires.isEmpty())
+            manager.deactivateStack(rig.stackA, state)
+
+            svc.arm(30)
+            manager.activateEntry(state, rig.stackA, rig.a1)
+            svc.arm(60) // an extension between GO and the offset keeps it
+            withTimeout(3_000) { while (fires.size < 3) delay(10) }
+            assertEquals(
+                setOf("left" to "output1", "left" to "output2", "right" to "output1"),
+                fires.map { it.fixtureKey to it.trigger }.toSet(),
+            )
+            assertTrue(fires.none { it.rehearsed })
+            delay(400) // past the pulse
+
+            manager.advanceStack(state, rig.stackA, CueStackManager.AdvanceDirection.FORWARD)
+            manager.advanceStack(state, rig.stackA, CueStackManager.AdvanceDirection.BACKWARD)
+            assertEquals(rig.a1, manager.getActiveEntryId(rig.stackA))
+            delay(400)
+            assertEquals(3, fires.size, "GO BACK into C fires nothing")
+            assertEquals(1, skips.size)
+
+            svc.disarm("test")
+            collecting.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun `an all loaded tubes event leaves out a tube its cue fires on its own, whatever the offsets`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+        val rig = seed()
+        fun cannon(key: String, start: Int) = runBlocking {
+            client.post("/api/rest/projects/$projectId/patches") {
+                contentType(ContentType.Application.Json)
+                setBody(CreatePatchRequest(universe = 0, fixtureTypeKey = "equinox-twin-shot-mkii", key = key, name = key, startChannel = start))
+            }.body<FixturePatchDto>().id
+        }
+        val left = cannon("left", 40)
+        cannon("right", 43)
+        val set = client.put("/api/rest/projects/$projectId/cues/${rig.c}/events") {
+            contentType(ContentType.Application.Json)
+            setBody("""{"events":[{"patchId":$left,"trigger":"A","offsetMs":0},{"patchId":null,"offsetMs":600}]}""")
+        }
+        assertEquals(HttpStatusCode.OK, set.status, set.bodyAsText())
+        val svc = state.effectsService
+        runBlocking {
+            withTimeout(3_000) {
+                for (key in listOf("left", "right")) {
+                    while (svc.setCartridge(key, null, fitted = true) is EffectsService.CartridgeOutcome.NotRead) delay(10)
+                }
+            }
+        }
+
+        val fires = mutableListOf<EffectsService.Fired>()
+        runBlocking {
+            val collecting = launch(start = CoroutineStart.UNDISPATCHED) {
+                svc.fired.collect { if (it.cueId == rig.c) fires += it }
+            }
+            svc.arm(30)
+            manager.activateEntry(state, rig.stackA, rig.a1)
+            withTimeout(3_000) { while (fires.size < 4) delay(10) }
+            delay(400) // past the all loaded event's pulse
+            assertEquals(listOf("left" to "output1"), fires.take(1).map { it.fixtureKey to it.trigger }, "the tube's own event fires at 0")
+            assertEquals(
+                setOf("left" to "output2", "right" to "output1", "right" to "output2"),
+                fires.drop(1).map { it.fixtureKey to it.trigger }.toSet(),
+            )
+            assertEquals(4, fires.size, "left A fires once, though its pulse ended before the all loaded event")
+
+            svc.disarm("test")
             collecting.cancelAndJoin()
         }
     }

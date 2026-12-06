@@ -1816,7 +1816,7 @@ class AiTools(private val state: State) {
         val written = transaction(state.database) {
             val cue = DaoCue.findById(cueId)?.takeIf { it.project.id == project.id }
                 ?: run { problems += "no cue $cueId in project ${project.id.value}"; return@transaction null }
-            val writes = parseToolCueEventList(items, cueEventPatchesOf(project), "events", problems)
+            val writes = parseToolCueEventList(items, cueEventPatchesOf(project), "events", problems, storedAll = cueHoldsAllLoaded(cue.id))
             if (problems.isNotEmpty()) null else { replaceCueEvents(cue, writes); cue.name to writes.size }
         } ?: return errorResult(problems.joinToString("; "))
         state.show.fixtures.cueListChanged()

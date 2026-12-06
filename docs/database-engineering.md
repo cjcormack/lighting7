@@ -197,6 +197,15 @@ rest. A database with nothing to move is only marked; one with some is backed up
 `<db>.pre-legacy-colour-<utc>.db`. `LegacyColourMigrationTest` runs it over
 `src/test/resources/db/pre-legacy-colour.sql`, a database at 19; never regenerate it.
 
+**Step 22 follows it**: `state/CueEventAllMigration.kt` (pyro plan D8) rebuilds `cue_events` with
+`patch_id` and `trigger` nullable, so a row naming neither is a cue's all loaded tubes event, and with
+the CHECK `cue_event_tube_or_all`, which refuses a row naming one and not the other. It runs while
+`PRAGMA table_info` says `patch_id` is NOT NULL and copies every row by column name. A table that holds
+no row is rebuilt without a backup; one that holds rows is backed up first to
+`<db>.pre-cue-event-all-<utc>.db`. A fresh database, whose column is already nullable, is only marked.
+`CueEventAllMigrationTest` runs it over `src/test/resources/db/pre-cue-event-all.sql`, a database at 21;
+never regenerate it.
+
 A new one-shot step moves `SCHEMA_USER_VERSION` in `state/MigrationSupport.kt` to its number: a restore
 refuses a backup whose database is past it (`BACKUP_TOO_NEW`), and `RestoreApplyTest` fails until it moves.
 

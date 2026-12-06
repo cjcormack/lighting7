@@ -283,12 +283,16 @@ and *+60 s* the cannon panel draws), a card per cannon of the same `TubeCell`s w
 address, **Hold to fire all loaded (n)** (`POST …/effects/fire-loaded`; inert with none loaded or
 disarmed, and rehearsing it draws every tube of every cannon), a **Next** line naming the nearest cue
 ahead of a running stack's live cue that has events (`pyroNext.ts`, from the stack list and the
-project's cue list, which carries each cue's `events`; wrapping only round a looping stack), and a
+project's cue list, which carries each cue's `events`; wrapping only round a looping stack; *fires all
+loaded tubes at GO* when the cue has that event), and a
 line for a venue hold, else the last skip announced while it was open, cleared by the next real fire.
 A *no cartridge* refusal of fire all is not toasted, since `EffectsAnnouncer` already says it; and
 **`CueEventsEditor`** in the cue editor's Events tab (with `CueEventsReadout` on the phone and Prompt
 Book cards), the session-8
-scenery editor's shape — a whole-list save per gesture, its draft held over a refetch. The Stage view
+scenery editor's shape — a whole-list save per gesture, its draft held over a refetch. Its *Add event*
+is a menu whose first choice is **All loaded tubes** (pyro plan D8), disabled once the cue has it, then
+*One tube* (the first free tube); the all row reads *All cannons · All loaded tubes* with an offset and a
+remove, and the readout gives it its own line first. The Stage view
 throws **confetti** on every fire (`stage3d/StageConfetti.tsx` over the pure `confetti.ts`, the burst starting at `cannonMuzzle.ts`): one
 instanced mesh pooled per canvas, unlit, invalidating each frame only while a flake flies — see
 `docs/stage-vis-engineering.md` §"Confetti". A surface binds it as the catalogue's *Fire*
