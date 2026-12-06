@@ -1,6 +1,6 @@
 # Phone views
 
-The views a phone gets in place of the full desk (`../../docs/plans/phone-views-plan.md`). Each
+The views a phone gets in place of the full desk (`../../docs/plans/completed/phone-views-plan.md`). Each
 session of that plan adds its view here. How a route is told it is a phone view, and what `Layout`
 hides for one, is in [ui-shell.md](ui-shell.md) §"Phones".
 

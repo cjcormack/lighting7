@@ -1,6 +1,6 @@
 # Phone views: a landing page for a phone, Check, Notes and Control
 
-> **Document status: PLANNED, 2026-12-05.** Written from the design page Chris and Claude went
+> **Document status: DONE, 2026-12-06 — sessions 1–6 merged.** Planned 2026-12-05. Written from the design page Chris and Claude went
 > through that day, with his answers to its nine questions and his agreement to the six calls the
 > page lists as decided without asking. Six sessions, each one PR, each stacked on the one before
 > while that one is unmerged, each run by `/next-session` (§5). The page and the record are in
@@ -277,7 +277,7 @@ session N — title*. Never merge a later session's PR before an earlier one.
 | 3 | Check: the list and the tally | merged | `claude/epic-albattani-6zfrko` | [#532](https://github.com/cjcormack/lighting7/pull/532) | `2fc21093` |
 | 4 | Check: moving heads | merged | `claude/blissful-faraday-us7hmt` | [#534](https://github.com/cjcormack/lighting7/pull/534) | `b5750a57` |
 | 5 | Notes | merged | `claude/jolly-dirac-lth0ru` | [#543](https://github.com/cjcormack/lighting7/pull/543) | `efc8ca4a` |
-| 6 | Control | in review | `claude/focused-keller-jek0ii` | | |
+| 6 | Control | merged | `claude/focused-keller-jek0ii` | [#544](https://github.com/cjcormack/lighting7/pull/544) | `336a3e41` |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts

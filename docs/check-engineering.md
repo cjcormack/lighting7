@@ -1,6 +1,6 @@
 # Check: one light at a time
 
-Check brings up one fixture at a time for a focus call or a rig check (`docs/plans/phone-views-plan.md`
+Check brings up one fixture at a time for a focus call or a rig check (`docs/plans/completed/phone-views-plan.md`
 D9 to D20). The desk holds the check, as it holds Locate: one per show, broadcast to every window, and
 still up when the phone that started it goes away. The phone's view is `frontend/docs/ui-phone.md`
 §"Check".
