@@ -257,6 +257,16 @@ export type CellCommit =
    *  0–255 axis every head in this rig has. */
   | { kind: 'position'; pan?: number; tilt?: number; panCentre?: number; tiltCentre?: number }
   | { kind: 'setting'; level: number }
+  /** One control of a Controls cell, by its property name, as a byte — a slider's level or a setting's step. */
+  | { kind: 'control'; attribute: string; level: number }
+
+/**
+ * What tells two commits to one cell apart for the commit throttle, which keeps only the latest
+ * commit per key: a Controls cell's commits to two different controls are both kept.
+ */
+export function commitKeySuffix(commit: CellCommit): string {
+  return commit.kind === 'control' ? `\u0000${commit.attribute}` : ''
+}
 
 /**
  * Anything a batch write can address: a whole fixture, or one element of a
@@ -474,7 +484,8 @@ export function spreadTargetsOf(targets: readonly WriteTarget[]): LocateTarget[]
 /**
  * The template property a grid column spreads as — the column → `PaletteAttribute` map of
  * editor-kit plan D4. Null for a column outside the vocabulary: Speed spreads as **raw** bytes
- * (D15), and Gobo and Prism do not spread at all (a wheel slot is per-model; a prism is a switch).
+ * (D15), and Gobo, Prism and Controls do not spread at all (a wheel slot is per-model; a prism is a
+ * switch; a Controls cell is several properties).
  */
 export function spreadAttributeForColumn(col: ColumnKey): PaletteAttribute | null {
   switch (col) {
@@ -495,6 +506,7 @@ export function spreadAttributeForColumn(col: ColumnKey): PaletteAttribute | nul
     case 'gobo':
     case 'prism':
     case 'speed':
+    case 'controls':
       return null
   }
 }
@@ -707,6 +719,8 @@ export function commitMatchesResolution(
       return res.kind === 'position'
     case 'setting':
       return res.kind === 'setting' || res.kind === 'colour-setting'
+    case 'control':
+      return res.kind === 'controls' && res.attributes.some((attribute) => attribute.name === commit.attribute)
   }
 }
 
@@ -754,6 +768,11 @@ export function clampCommitToResolution(
       pan: pan === undefined ? undefined : clamp(pan, resolution.panMin, resolution.panMax),
       tilt: tilt === undefined ? undefined : clamp(tilt, resolution.tiltMin, resolution.tiltMax),
     }
+  }
+  if (commit.kind === 'control' && resolution.kind === 'controls') {
+    const attribute = resolution.attributes.find((a) => a.name === commit.attribute)
+    if (attribute?.type === 'slider') return { ...commit, level: clamp(commit.level, attribute.min, attribute.max) }
+    return { ...commit, level: clamp(commit.level, 0, 255) }
   }
   return commit
 }

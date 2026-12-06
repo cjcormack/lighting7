@@ -80,10 +80,10 @@ export type RowCellStates = Partial<Record<ColumnKey, CellState>>
  * holds a row for `pan` alone. The axis that is missing reads 0, and the cell is reported
  * non-uniform, so the crosshair is drawn but never claims to be a single trustworthy value.
  */
-export interface StagedPart {
-  staged: StagedValue
-  complete: boolean
-}
+export type StagedPart =
+  | { staged: StagedValue; complete: boolean }
+  /** A Controls cell's: the controls the scope holds, by property name, each as a byte. */
+  | { controls: ReadonlyMap<string, number>; complete: true }
 
 /**
  * Is this key one the **operator** set, rather than one a Look layer or the check put there?
@@ -141,6 +141,14 @@ export function stagedPartFor(
         complete: panLevel !== undefined && tiltLevel !== undefined,
       }
     }
+    case 'controls': {
+      const controls = new Map<string, number>()
+      for (const attribute of res.attributes) {
+        const staged = lookup(targetKey, attribute.name)
+        if (staged?.kind === 'level') controls.set(attribute.name, staged.value)
+      }
+      return controls.size > 0 ? { controls, complete: true } : undefined
+    }
   }
 }
 
@@ -153,12 +161,21 @@ export function stagedPartFor(
  */
 function stageOntoChannels(
   res: NonNullable<CellResolution>,
-  staged: StagedValue,
+  part: StagedPart,
   into: Map<string, number>,
 ): void {
   const put = (ref: ChannelRef | undefined, value: number) => {
     if (ref) into.set(channelKey(ref), value)
   }
+  if ('controls' in part) {
+    if (res.kind !== 'controls') return
+    for (const attribute of res.attributes) {
+      const level = part.controls.get(attribute.name)
+      if (level !== undefined) put(attribute.channel, level)
+    }
+    return
+  }
+  const { staged } = part
   switch (res.kind) {
     case 'slider':
     case 'setting':
@@ -186,6 +203,8 @@ function stageOntoChannels(
       put(res.pan, staged.pan)
       put(res.tilt, staged.tilt)
       return
+    case 'controls':
+      return
   }
 }
 
@@ -207,13 +226,21 @@ export function cellValueFromParts(
     const part = parts[i]
     if (!part) continue
     setResolutions.push(resolutions[i])
-    stageOntoChannels(resolutions[i], part.staged, channels)
+    stageOntoChannels(resolutions[i], part, channels)
     if (!part.complete) anyIncomplete = true
   }
   if (setResolutions.length === 0) return undefined
 
-  const value = aggregateCellValue(setResolutions, (ref) => channels.get(channelKey(ref)) ?? 0)
+  // A Controls cell lists only the controls every head shares, set here or not, so it aggregates
+  // over every head and asks the scope which ones hold a value.
+  const isControls = resolutions[0].kind === 'controls'
+  const value = aggregateCellValue(
+    isControls ? resolutions : setResolutions,
+    (ref) => channels.get(channelKey(ref)) ?? 0,
+    (ref) => channels.has(channelKey(ref)),
+  )
   if (!value) return undefined
+  if (value.kind === 'controls' && value.controls.every((control) => control.level == null)) return undefined
   const partial = anyIncomplete || setResolutions.length !== resolutions.length
   return partial && value.isUniform ? { ...value, isUniform: false } : value
 }

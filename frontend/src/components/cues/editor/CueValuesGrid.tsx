@@ -12,6 +12,7 @@ import {
   clampCommitToResolution,
   commitMatchesResolution,
   expandSelectionToTargets,
+  commitKeySuffix,
   mergePositionCommits,
   planBatchWrites,
   resolveTargetCells,
@@ -23,7 +24,7 @@ import {
   type Row,
   type RowId,
 } from '@/components/fixtures-list/rowModel'
-import { buildCueRowCells } from '@/components/fixtures-list/useRowValues'
+import { buildCueRowCells, sharedControls } from '@/components/fixtures-list/useRowValues'
 import { applyPlannedWrite, cueCellWriters, useCellWriters } from '@/components/fixtures-list/useCellWriters'
 import { EditorContextProvider } from '@/components/programmer/EditorContext'
 import { SelectionBar } from '@/components/sheet/SelectionBar'
@@ -603,7 +604,7 @@ function useThrottledCommit(commitNow: (row: Row, col: ColumnKey, commit: CellCo
   )
   return useCallback(
     (row: Row, col: ColumnKey, next: CellCommit) => {
-      const key = `${row.id}\u0000${col}`
+      const key = `${row.id}\u0000${col}${commitKeySuffix(next)}`
       const pending = pendingRef.current
       if (pending && pending.key !== key) {
         pendingRef.current = null
@@ -641,8 +642,12 @@ function expandRows(rows: readonly Row[]) {
  * verbatim on every member and drops the white on a head that has none, so pure white written as
  * `w 255` over a mixed group would black out its RGB heads. The RGBW heads take the fold as an
  * RGB white, the live arm's answer for a mixed group too.
+ *
+ * A control is written only where every member with controls has it: the group's cell draws no
+ * other.
  */
 function writeGroupRow(writers: ReturnType<typeof cueCellWriters>, row: GroupRow, col: ColumnKey, commit: CellCommit) {
+  if (commit.kind === 'control' && !groupControls(row, col).some((control) => control.name === commit.attribute)) return
   const foldsWhite = (member: GroupRow['members'][number]) => {
     const resolution = resolveCell(member.attributes, col)
     return resolution?.kind === 'colour' && !resolution.attribute.whiteChannel
@@ -663,8 +668,21 @@ function writeGroupRow(writers: ReturnType<typeof cueCellWriters>, row: GroupRow
   }
 }
 
-/** The property names a group row's own row is stored under in this column. */
+/** The controls a group row's Controls cell draws: those every member with controls has. */
+function groupControls(row: GroupRow, col: ColumnKey) {
+  return sharedControls(
+    row.members.map((member) => resolveCell(member.attributes, col)).filter((res) => res?.kind === 'controls'),
+  )
+}
+
+/**
+ * The property names a group row's own row is stored under in this column. For Controls, every
+ * member's, so ⌫ releases a control row however it came to be stored.
+ */
 function groupAttributeNames(row: GroupRow, col: ColumnKey): string[] {
+  if (col === 'controls') {
+    return [...new Set(row.members.flatMap((member) => resolutionAttributeNames(resolveCell(member.attributes, col))))]
+  }
   for (const member of row.members) {
     const resolution = resolveCell(member.attributes, col)
     if (resolution != null) return resolutionAttributeNames(resolution)

@@ -293,6 +293,7 @@ function cellFamily(cell: RowCell): AttributeFamily {
   const first = cell.resolutions[0]
   if (first) {
     if (first.kind === 'position') return 'POSITION'
+    if (first.kind === 'controls') return columnFamily('controls')
     return familyForCategory(first.attribute.category)
   }
   return columnFamily(cell.col)

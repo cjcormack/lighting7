@@ -12,6 +12,7 @@ import {
   findZoomAttribute,
 } from '../../store/fixtures'
 import { familyForCategory } from '../../lib/attributeFamily'
+import { controlAttributesOf, type ControlAttributeDescriptor } from '../../lib/controlAttributes'
 import type { AttributeFamily } from '../../lib/attributeFamily'
 import type {
   ChannelRef,
@@ -40,6 +41,7 @@ export type ColumnKey =
   | 'prism'
   | 'strobe'
   | 'speed'
+  | 'controls'
 
 export interface ColumnDef {
   key: ColumnKey
@@ -58,6 +60,7 @@ export const COLUMN_DEFS: ColumnDef[] = [
   { key: 'iris', label: 'Iris', defaultVisible: false },
   { key: 'prism', label: 'Prism', defaultVisible: false },
   { key: 'speed', label: 'Speed', defaultVisible: false },
+  { key: 'controls', label: 'Controls', defaultVisible: false },
 ]
 
 const COLUMN_LABEL_BY_KEY = new Map(COLUMN_DEFS.map((d) => [d.key, d.label]))
@@ -101,6 +104,8 @@ export const COLUMN_CATEGORY: Record<ColumnKey, AttributeCategory> = {
   prism: 'prism',
   strobe: 'strobe',
   speed: 'speed',
+  // Every control's category is in the family vocabulary's Beam catch-all; `other` stands for them.
+  controls: 'other',
 }
 
 /** The attribute family a column belongs to, for a header with no fixture to classify against. */
@@ -172,6 +177,12 @@ export type CellResolution =
       tiltAttribute?: SliderAttributeDescriptor
     }
   | { kind: 'setting'; attribute: SettingAttributeDescriptor }
+  /**
+   * The head's controls (`lib/controlAttributes.ts`) less any another column resolves, so a speed
+   * channel stays in Speed; a fog machine's output is one. One cell holds them all; a commit names
+   * the one it sets.
+   */
+  | { kind: 'controls'; attributes: ControlAttributeDescriptor[] }
   | null
 
 function sameChannel(a: ChannelRef, b: ChannelRef): boolean {
@@ -286,6 +297,13 @@ export function resolveCell(attributes: AttributeDescriptor[], col: ColumnKey): 
       return findWheelLike(attributes, 'strobe')
     case 'speed':
       return findWheelLike(attributes, 'speed')
+    case 'controls': {
+      const covered = new Set(
+        COLUMN_DEFS.flatMap(({ key }) => (key === 'controls' ? [] : resolutionAttributeNames(resolveCell(attributes, key)))),
+      )
+      const controls = controlAttributesOf(attributes).filter((attribute) => !covered.has(attribute.name))
+      return controls.length > 0 ? { kind: 'controls', attributes: controls } : null
+    }
   }
 }
 
@@ -310,6 +328,8 @@ export function resolutionChannels(res: CellResolution): ChannelRef[] {
       return [res.attribute.channel]
     case 'position':
       return [res.pan, res.tilt]
+    case 'controls':
+      return res.attributes.map((attribute) => attribute.channel)
   }
 }
 
@@ -340,5 +360,7 @@ export function resolutionAttributeNames(res: CellResolution): string[] {
       if (res.tiltAttribute) names.push(res.tiltAttribute.name)
       return names
     }
+    case 'controls':
+      return res.attributes.map((attribute) => attribute.name)
   }
 }

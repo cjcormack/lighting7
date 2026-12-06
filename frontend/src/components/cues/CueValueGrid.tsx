@@ -9,6 +9,7 @@ import { lookRowKey, splitLookRowKey } from '@/components/programmer/lookRowKey'
 import { ColourCell } from '@/components/fixtures-list/cells/ColourCell'
 import { PositionCell } from '@/components/fixtures-list/cells/PositionCell'
 import { SettingCell } from '@/components/fixtures-list/cells/SettingCell'
+import { ControlsCell } from '@/components/fixtures-list/cells/ControlsCell'
 import { SliderCell } from '@/components/fixtures-list/cells/SliderCell'
 import { useFixtureListQuery } from '@/store/fixtures'
 import { useProjectCueCookedQuery } from '@/store/cues'
@@ -230,6 +231,7 @@ function ReadOnlyCell({ cell, label, value }: { cell: RowCell; label: string; va
       {value.kind === 'colour' && <ColourCell {...shared} value={value} />}
       {value.kind === 'position' && <PositionCell {...shared} value={value} />}
       {value.kind === 'setting' && <SettingCell {...shared} value={value} />}
+      {value.kind === 'controls' && <ControlsCell {...shared} value={value} />}
     </div>
   )
 }

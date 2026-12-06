@@ -65,6 +65,7 @@ import { SliderCell } from './cells/SliderCell'
 import { ColourCell } from './cells/ColourCell'
 import { PositionCell } from './cells/PositionCell'
 import { SettingCell } from './cells/SettingCell'
+import { ControlsCell } from './cells/ControlsCell'
 import type { ColumnKey } from './columns'
 import type { CellBatch, CellCommit, FixtureRow, GroupRow, InfoRow, Row, RowId } from './rowModel'
 import type { RowCell } from './useRowValues'
@@ -1424,6 +1425,28 @@ function AttributeCell({
           batch={batch}
           scopeLabel={scopeLabel}
           projectId={projectId}
+          placeholder={placeholder}
+          disabled={disabled}
+          autoOpen={autoOpen}
+          autoClose={autoClose}
+          anchorAtButton={anchorAtButton}
+          keyboardSeed={keyboardSeed}
+          selectionEmpty={selectionEmpty}
+          clickSelects={clickSelects}
+          editorAnchorRef={editorAnchorRef}
+          onCommit={onCommit}
+          onBeginEdit={onBeginEdit}
+          sourceKeys={sourceKeys}
+        />
+      )
+     case 'controls':
+      return (
+        <ControlsCell
+          value={value}
+          resolutions={cell.resolutions}
+          label={label}
+          batch={batch}
+          scopeLabel={scopeLabel}
           placeholder={placeholder}
           disabled={disabled}
           autoOpen={autoOpen}

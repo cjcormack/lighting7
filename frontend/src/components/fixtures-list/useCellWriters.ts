@@ -125,7 +125,19 @@ export function applyPlannedWrite(writers: CellWriters, planned: PlannedWrite): 
         )
       }
       break
+    case 'control': {
+      if (resolution.kind !== 'controls') break
+      const attribute = resolution.attributes.find((a) => a.name === commit.attribute)
+      if (attribute?.type === 'slider') writers.writeSlider(target.key, attribute.name, attribute.channel, commit.level)
+      else if (attribute?.type === 'setting') writers.writeSetting(target.key, attribute.name, attribute.channel, commit.level)
+      break
+    }
   }
+}
+
+/** The properties one planned write sets: a control commit sets its one control, not the whole cell. */
+function plannedAttributeNames({ resolution, commit }: PlannedWrite): string[] {
+  return commit.kind === 'control' ? [commit.attribute] : resolutionAttributeNames(resolution)
 }
 
 /**
@@ -133,8 +145,18 @@ export function applyPlannedWrite(writers: CellWriters, planned: PlannedWrite): 
  * tilt sliders is one cell, though it writes two attributes.
  */
 export function sheetCellName(targetKey: string, resolution: NonNullable<CellResolution>): string {
-  const name = resolution.kind === 'position' ? (resolution.attribute?.name ?? 'position') : resolution.attribute.name
-  return `${targetKey} ${name}`
+  return `${targetKey} ${cellName(resolution)}`
+}
+
+function cellName(resolution: NonNullable<CellResolution>): string {
+  switch (resolution.kind) {
+    case 'position':
+      return resolution.attribute?.name ?? 'position'
+    case 'controls':
+      return 'controls'
+    default:
+      return resolution.attribute.name
+  }
 }
 
 function cellsLabel(verb: string, cells: ReadonlySet<string>): string {
@@ -151,13 +173,15 @@ export function applyInOneStep(writers: CellWriters, planned: readonly PlannedWr
   const apply = () => planned.forEach((write) => applyPlannedWrite(writers, write))
   const attributes = [
     ...new Set(
-      planned.flatMap(({ target, resolution }) =>
-        resolutionAttributeNames(resolution).map((attribute) => `${target.key}|${attribute}`),
-      ),
+      planned.flatMap((write) => plannedAttributeNames(write).map((attribute) => `${write.target.key}|${attribute}`)),
     ),
   ]
   if (attributes.length < 2) return apply()
-  const cells = new Set(planned.map(({ target, resolution }) => sheetCellName(target.key, resolution)))
+  const cells = new Set(
+    planned.map(({ target, resolution, commit }) =>
+      commit.kind === 'control' ? `${target.key} ${commit.attribute}` : sheetCellName(target.key, resolution),
+    ),
+  )
   inHistoryStep({ key: historyStepKey('set', attributes), label: cellsLabel('Set', cells) }, apply)
 }
 

@@ -262,11 +262,6 @@ export function describeCellLayer(layer: CellLayer): string {
  * Without this, blind busking in the sheet would be invisible, which is the whole point of
  * the gesture.
  *
- * The switch is exhaustive over the four value kinds, and stays that way: there was never a fifth
- * `kind: 'ref'`, because a reference was decoration on a value rather than a value — it resolved to
- * one of the same four shapes and `useRowOwnership` staged the resolved literal. Moot since the
- * `ref:` grammar retired, but the reasoning is why the switch is shaped as it is.
- *
  * Only shapes that match the cell's own kind are substituted; a mismatch (which would mean
  * the programmer holds something the column doesn't render) falls through to the live value.
  * Derived fields — the combined CSS swatch, the normalised pad axes, the resolved wheel
@@ -328,6 +323,18 @@ export function applyStagedValue(
         tilt: staged.tilt,
         panNormalized: panRange > 0 ? (staged.pan - first.panMin) / panRange : 0.5,
         tiltNormalized: tiltRange > 0 ? (staged.tilt - first.tiltMin) / tiltRange : 0.5,
+      }
+    }
+    // A staged value is one literal for the whole cell, so it names a control only where the cell
+    // has one.
+    case 'controls': {
+      if (staged.kind !== 'level' || value.controls.length !== 1) return value
+      const { attribute } = value.controls[0]
+      const option = attribute.type === 'setting' ? resolveSettingOption(attribute.options, staged.value) : undefined
+      return {
+        kind: 'controls',
+        isUniform: true,
+        controls: [{ attribute, level: { min: staged.value, max: staged.value, isUniform: true, option } }],
       }
     }
   }

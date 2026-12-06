@@ -356,7 +356,8 @@ Cues bundle an ordered stack of **Look layers** (see §Looks and layers), their 
 **The Values tab edits the cue's own rows in the programmer's table, and sends nothing to the stage**
 (show-cue-editing plan session 5: D2, D10, D14, P2, §3.3, §4.1, §4.5; the editor's header and tabs
 are §"Cues, Stacks & Triggers" above). `components/cues/editor/CueValuesGrid.tsx` mounts
-`FixturesTable` — the four cells, the marquee, the double click, Set · Clear · Fan — under an
+`FixturesTable` — the cells (its Controls column among them, `ui-programmer.md` §"The Controls column"),
+the marquee, the double click, Set · Clear · Fan — under an
 `EditorContext` of `{kind: 'cue', cueId}` and over the editor's `CueRowStore`.
 
 - **`CueRowStore`** (`CueRowStore.tsx`, `cueRowDraft.ts`; `LookRowStore`'s shape over one cue): the

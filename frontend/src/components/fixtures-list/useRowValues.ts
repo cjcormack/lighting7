@@ -12,6 +12,7 @@ import type { CellResolution, ColumnKey } from './columns'
 import type { Row } from './rowModel'
 import type { ChannelRef, SettingOption } from '../../store/fixtures'
 import { whiteMixColour } from '../../lib/whiteMix'
+import type { ControlAttributeDescriptor } from '../../lib/controlAttributes'
 
 /**
  * Aggregated live value for one cell. For a fixture row there's exactly one
@@ -51,6 +52,22 @@ export type CellValue =
       level: number
       option?: SettingOption
     }
+  | {
+      kind: 'controls'
+      isUniform: boolean
+      /** The controls every head in the cell has, in the first head's descriptor order. */
+      controls: ControlValue[]
+    }
+
+/**
+ * One control of a Controls cell. [level] is absent where no head holds it: in a scope, nobody set
+ * it there; on the wire, which always has a value, every head sits at 0 and, for a setting, 0
+ * selects no option.
+ */
+export interface ControlValue {
+  attribute: ControlAttributeDescriptor
+  level?: { min: number; max: number; isUniform: boolean; option?: SettingOption }
+}
 
 /**
  * One programmer/provenance lookup key behind a cell. Not parallel to `resolutions` — a
@@ -153,6 +170,12 @@ export function buildCueRowCells(row: Row, visibleColumns: readonly ColumnKey[])
 export function aggregateCellValue(
   resolutions: readonly NonNullable<CellResolution>[],
   readChannel: (ref: ChannelRef) => number = getChannelValue,
+  /**
+   * Whether a channel holds a value at all — a scope's question, which only a Controls cell asks,
+   * to tell which of its controls are set. Absent, the read is the wire's, where a slider control is
+   * set when it is off 0 and a setting control when its level selects an option.
+   */
+  holds?: (ref: ChannelRef) => boolean,
 ): CellValue | undefined {
   const first = resolutions[0]
   if (!first) return undefined
@@ -255,7 +278,41 @@ export function aggregateCellValue(
         option: isUniform ? resolveSettingOption(first.attribute.options, levels[0]) : undefined,
       }
     }
+    case 'controls': {
+      const heads = resolutions.filter((r) => r.kind === 'controls')
+      const controls = sharedControls(heads).map((attribute): ControlValue => {
+        const channels = heads.map((head) => head.attributes.find((a) => a.name === attribute.name)!.channel)
+        const levels = (holds ? channels.filter((ref) => holds(ref)) : channels).map((ref) => readChannel(ref))
+        if (levels.length === 0 || (!holds && levels.every((level) => level === 0) && !namesOption(attribute, 0))) {
+          return { attribute }
+        }
+        const min = Math.min(...levels)
+        const max = Math.max(...levels)
+        const isUniform = min === max && levels.length === heads.length
+        const option = attribute.type === 'setting' && isUniform ? resolveSettingOption(attribute.options, min) : undefined
+        return { attribute, level: { min, max, isUniform, option } }
+      })
+      return { kind: 'controls', isUniform: controls.every((c) => c.level == null || c.level.isUniform), controls }
+    }
   }
+}
+
+/** Whether [level] selects one of a setting control's options; a slider's level never does. */
+function namesOption(attribute: ControlAttributeDescriptor, level: number): boolean {
+  return attribute.type === 'setting' && attribute.options.some((option) => option.level <= level)
+}
+
+/**
+ * The controls every one of [heads] has, by property name, in the first head's order — what a
+ * Controls cell lists and its editor offers. A group row whose members differ lists only what they
+ * share.
+ */
+export function sharedControls(
+  heads: readonly Extract<NonNullable<CellResolution>, { kind: 'controls' }>[],
+): ControlAttributeDescriptor[] {
+  const [first, ...rest] = heads
+  if (!first) return []
+  return first.attributes.filter((attribute) => rest.every((head) => head.attributes.some((a) => a.name === attribute.name)))
 }
 
 function signaturesEqual(a: readonly number[], b: readonly number[]): boolean {

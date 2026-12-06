@@ -177,7 +177,7 @@ vi.mock('@tanstack/react-virtual', () => ({
   }),
 }))
 
-import { chan, colourProp, makeFixture, makePixelBar, positionProp, sliderProp } from '@/test/fixtureFactories'
+import { chan, colourProp, makeFixture, makePixelBar, positionProp, settingProp, sliderProp } from '@/test/fixtureFactories'
 import { store } from '@/store'
 import { lightingApi } from '@/api/lightingApi'
 import { CueRowStoreProvider, type CueTimelineSender } from './CueRowStore'
@@ -841,6 +841,50 @@ describe('CueValuesGrid', () => {
     selectCell(1, 'fixture:orbit-sr', 'dimmer')
     await typeLevel('90')
     expect(await saved(1)).toEqual([{ ...before, value: '230' }])
+  })
+
+  it('shows a fog machine\'s fog in the Controls column, edits it as an own row, and ⌫ takes it away', async () => {
+    rig.fixtures = [makeFixture('jett-1', [sliderProp('fog', 'other', chan(40), { displayName: 'Fog' }), sliderProp('dimmer', 'dimmer', chan(41))], { name: 'Jett' })]
+    data.cues.set(1, cue(1, [{ targetType: 'fixture', targetKey: 'jett-1', attribute: 'fog', value: '255', sortOrder: 0 }]))
+    data.cooked.set(1, [
+      { targetType: 'fixture', targetKey: 'jett-1', attribute: 'fog', value: '255', sourceTargetType: 'fixture', sourceTargetKey: 'jett-1' },
+    ])
+    render(<Editor cueId={1} />)
+    expect(cell(1, 'fixture:jett-1', 'controls')).toHaveTextContent('Fog 100%')
+
+    selectCell(1, 'fixture:jett-1', 'controls')
+    fireEvent.keyDown(window, { key: 'Enter' })
+    const field = await screen.findByRole('spinbutton', { name: 'Fog percent' })
+    fireEvent.change(field, { target: { value: '50' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    expect(await saved(1)).toEqual([{ targetType: 'fixture', targetKey: 'jett-1', attribute: 'fog', value: '128', sortOrder: 0 }])
+
+    data.cues.set(1, cue(1, [{ targetType: 'fixture', targetKey: 'jett-1', attribute: 'fog', value: '128', sortOrder: 0 }]))
+    fireEvent.keyDown(window, { key: 'Escape' })
+    fireEvent.keyDown(window, { key: 'Backspace' })
+    expect(await saved(2)).toEqual([])
+  })
+
+  it('draws a group\'s Controls cell only for the controls its members share, and ⌫ there releases every member\'s', async () => {
+    const macro = settingProp('macro', 'led_macro', chan(51), [
+      { name: 'off', level: 0, displayName: 'Off' },
+      { name: 'auto', level: 100, displayName: 'Auto' },
+    ])
+    rig.fixtures = [
+      makeFixture('jett-1', [sliderProp('fog', 'other', chan(50), { displayName: 'Fog' })], { name: 'Jett', groups: ['Haze'] }),
+      makeFixture('wash-1', [macro], { name: 'Wash', groups: ['Haze'] }),
+    ]
+    rig.groups = [{ name: 'Haze', memberCount: 2, capabilities: [], symmetricMode: 'NONE', defaultOrder: 'NORMAL', memberKeys: ['jett-1', 'wash-1'] }]
+    data.cues.set(1, cue(1, [{ targetType: 'group', targetKey: 'Haze', attribute: 'macro', value: '100', sortOrder: 0 }]))
+    data.cooked.set(1, [
+      { targetType: 'group', targetKey: 'wash-1', attribute: 'macro', value: '100', sourceTargetType: 'group', sourceTargetKey: 'Haze' },
+    ])
+    render(<Editor cueId={1} />)
+    expect(cell(1, 'group:Haze', 'controls')).toHaveTextContent('—')
+
+    selectCell(1, 'group:Haze', 'controls')
+    fireEvent.keyDown(window, { key: 'Backspace' })
+    expect(await saved(1)).toEqual([])
   })
 
   it('writes nothing for ⌫ over a cell the cue holds no own row on', async () => {

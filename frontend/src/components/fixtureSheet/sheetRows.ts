@@ -1,5 +1,6 @@
 import { familyForCategory, type AttributeFamily } from '@/lib/attributeFamily'
 import { annotatesDegrees } from '@/lib/axisDegrees'
+import { isControlAttribute } from '@/lib/controlAttributes'
 import {
   findDimmerAttribute,
   type ColourAttributeDescriptor,
@@ -27,9 +28,6 @@ export const SHEET_FAMILY_LABELS: Record<SheetFamily, string> = {
   BEAM: 'Beam',
   CONTROLS: 'Controls',
 }
-
-/** Categories a sheet files under Controls rather than the family vocabulary's Beam catch-all. */
-const CONTROL_CATEGORIES = new Set(['setting', 'other', 'speed', 'led_macro', 'movement_macro', 'ring', 'ring_speed'])
 
 /** The position row's resolution — the grid's own (`resolveCell(…, 'position')`). */
 export type PositionResolution = Extract<NonNullable<CellResolution>, { kind: 'position' }>
@@ -67,9 +65,8 @@ export interface SheetRowGroup {
   rows: SheetRow[]
 }
 
-function familyOf(attribute: AttributeDescriptor): SheetFamily {
-  if (attribute.type === 'slider' && attribute.timing != null) return 'CONTROLS'
-  if (CONTROL_CATEGORIES.has(attribute.category)) return 'CONTROLS'
+function familyOf(attribute: SliderAttributeDescriptor | SettingAttributeDescriptor): SheetFamily {
+  if (isControlAttribute(attribute)) return 'CONTROLS'
   return familyForCategory(attribute.category)
 }
 

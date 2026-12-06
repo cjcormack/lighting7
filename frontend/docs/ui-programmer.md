@@ -1471,6 +1471,32 @@ the desk's `programmer.cleared` reply counts values and FX only, so the count is
 `programmer.sceneryState`'s (`useHeldSceneryCount`, an RTK Query read of its own that no band or
 table has to be mounted for).
 
+#### The Controls column
+
+**One column for every channel no other column covers** (`controls`, *Columns ▸ Controls*, hidden by
+default): a macro, a mode, a timing channel, a fog machine's output. What counts is
+`lib/controlAttributes.ts`'s rule, the one the fixture sheet's Controls group reads, less any channel
+another column resolves: a speed the Speed column takes stays there, so a marquee over both never
+writes one channel twice. A head can have several, so the cell is one resolution holding them all
+(`CellResolution` `controls`) and reads as a summary: the one control set, by name and value
+(*Fog 100%*), else *3 set*, its hover naming each. On the wire, where every channel has a value, a
+level control is set when it is off 0 and a step control when its level selects an option; a head with
+one control reads it at 0 too, muted.
+
+- **Its editor lists the controls every head in the cell shares** (`ControlsCell`, `sharedControls`): a
+  level is the sheet's `LevelControl`, a step the grid's `SettingCell`. Each commits that control alone,
+  a `CellCommit` of kind `control` naming it, through the same `planBatchWrites` → `CellWriters` path as
+  every cell, so it lands in Local, in a focused Look's rows and in a cue's own rows alike, and a head in
+  the batch without that control is skipped. The commit throttle keys a control commit by its control
+  (`commitKeySuffix`), so two controls set inside one window both land.
+- **⌫ releases every control in the cell**; a typed character opens the editor with a line saying to
+  type into one control, since the cell has no one number. The column does not spread, and it is
+  filed under Beam for a layer's mask, where the desk files every control category.
+- **The cue editor's Values tab shows it wherever a row has a control**, as it shows every column a
+  row takes. A group row draws, reads and writes only the controls every member with controls has, each
+  written against the first member with it; ⌫ there releases every control row the group holds,
+  whichever member it was written against.
+
 ### The programmer's tables
 
 **The programmer is the table** (tables-colours plan D1, session 1; the design record is

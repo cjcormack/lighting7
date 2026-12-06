@@ -3,6 +3,8 @@
 Dormant engineering work left behind by the completed plans in [`completed/`](completed/).
 Each item is self-contained so a cold session can pick one up. Operational rig checks live
 next door in [`manual-validation.md`](manual-validation.md).
+Work held back during the pantomime run, for the new year, is in
+[`after-panto-followups.md`](after-panto-followups.md).
 
 **Don't poll this file.** Read the index below when your change might fire a listed gate, or
 when you want a Ready item to pick up.
@@ -188,7 +190,7 @@ is nothing to pick up, and the reasoning is there so the idea isn't re-litigated
 **Conventions.** Slugs are stable IDs — cite them, don't renumber. When an item lands, replace
 its section with a one-line row in [Completed](#completed); the narrative belongs in the commit
 message and, if it's durable, in the relevant `docs/*-engineering.md`. New follow-ups go here
-rather than in a new doc.
+rather than in a new doc, but for work held back until after the pantomime run.
 
 ---
 
