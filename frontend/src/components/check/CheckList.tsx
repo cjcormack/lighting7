@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { Check, Play } from 'lucide-react'
+import { Check, Play, StickyNote } from 'lucide-react'
 import type { CheckOrder, CheckState } from '@/api/checkWsApi'
 import type { FixturePatch } from '@/api/patchApi'
 import type { RiggingDto } from '@/api/riggingApi'
@@ -24,9 +24,9 @@ const ORDERS: readonly CheckOrder[] = ['BAR', 'ADDRESS', 'GROUP', 'SELECTION']
 
 /**
  * The body of Check's list: the four orders as chips, the fixtures under their bars (their universes
- * *By address*) with their marks, and a tap to bring one up. The fixtures Locate can bring nothing up
- * on are listed last and do nothing. Check's view draws it in its own shell, with *‹ Check* and
- * *New check* in the header.
+ * *By address*) with their marks and open notes, and a tap to bring one up. The fixtures Locate can
+ * bring nothing up on are listed last and do nothing. Check's view draws it in its own shell, with
+ * *‹ Check* and *New check* in the header.
  */
 export function CheckListBody({
   projectId,
@@ -34,6 +34,7 @@ export function CheckListBody({
   patches,
   riggings,
   connected,
+  noted,
   onJumped,
 }: {
   projectId: number
@@ -41,10 +42,12 @@ export function CheckListBody({
   patches: readonly FixturePatch[] | undefined
   riggings: readonly RiggingDto[] | undefined
   connected: boolean
+  /** The patches with an open note, by uuid. */
+  noted?: ReadonlyMap<string, unknown>
   onJumped: () => void
 }) {
   const [goTo, { isLoading: jumping }] = useGoToCheckMutation()
-  const { sections, apart } = checkListSections(check, patches, riggings)
+  const { sections, apart } = checkListSections(check, patches, riggings, noted)
 
   const jump = (key: string) => {
     goTo({ projectId, key }).unwrap().then(onJumped, ignoreReportedError)
@@ -80,7 +83,10 @@ export function CheckListBody({
   )
 }
 
-/** One fixture: its mark (OK, the one up, or none yet), its name and its address. Apart, it does nothing. */
+/**
+ * One fixture: its mark (OK, the one up, or none yet), its name, a note's mark and its address. Apart,
+ * it does nothing.
+ */
 function ListRow({ row, disabled, onClick }: { row: CheckListRow; disabled?: boolean; onClick?: () => void }) {
   const content = (
     <>
@@ -93,6 +99,12 @@ function ListRow({ row, disabled, onClick }: { row: CheckListRow; disabled?: boo
       </span>
       <span className="min-w-0 flex-1 truncate">{row.name}</span>
       {row.ok && <span className="sr-only">OK</span>}
+      {row.noted && (
+        <span className="shrink-0 text-amber-600 dark:text-amber-400" title="Open note" data-check-row-note="">
+          <StickyNote className="size-3.5" aria-hidden />
+          <span className="sr-only">Open note</span>
+        </span>
+      )}
       <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{row.address}</span>
     </>
   )

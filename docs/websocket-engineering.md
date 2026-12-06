@@ -1201,6 +1201,7 @@ Machine-scoped, so registered in the pre-warm-up band and unaffected by project 
 | `userListChanged` | — | **Every** socket |
 | `ownAccountChanged` | — | Only sockets belonging to the changed account (and bootstrap-open sockets) |
 | `installChanged` | — | Every socket |
+| `fixtureNotes.changed` | — | **Every** socket, both listeners |
 | `updateStateChanged` | `phase`, `availability`, `latestVersion?`, `downloadedBytes`, `totalBytes?` | Every socket |
 | `cloud.state` | `state`: `configured`, `enabled`, `adoption?`, `adopted?`, `connection`, `link?` (the sidecar's status, `OFF` when absent), `retryAt?`, `lastError?`, `lastOnlineAt?`, `notice?`, `noticeAt?`, `remote?`, `remoteSwitches` (`remoteAccess`, `mcpAccess`, `approveSessions`) | Admin sockets only (and bootstrap-open ones), snapshot on connect; a pending adoption's code and links left out on the public listener |
 | `remoteSession.pending` | `sessions`: `[{sid, email, displayName, linkedUser?, expiresAt}]`, oldest first, empty once none waits | Admin sockets (and bootstrap-open ones) **on the desk's own listener** only, snapshot on connect |
@@ -1211,6 +1212,11 @@ The account frames are payload-free **deliberately, not just by convention**: so
 operators while `/api/rest/users` is admin-only, so a body here would leak exactly what that gate
 withholds. `ownAccountChanged` is sent first, so a demoted admin flips `isAdmin` before it
 refetches the user list and takes a 403.
+
+`fixtureNotes.changed` follows every write to the desk's notes against fixtures (phone-views plan D23): a
+note written, changed, ticked off, reopened or deleted. The frontend refetches `GET /fixture-notes`. Notes
+are the desk's, not a project's, so the frame is machine-scoped, and both roles write them, so every socket
+gets it, remote ones too.
 
 `updateStateChanged` is the one payload-carrying exception, and only to the payload-free half of
 the convention: for an installer download the frame *is* the progress, and a bare "something

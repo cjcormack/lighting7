@@ -275,8 +275,8 @@ session N — title*. Never merge a later session's PR before an earlier one.
 | 1 | Phone home | merged | `claude/brave-hawking-ukqbb7` | [#525](https://github.com/cjcormack/lighting7/pull/525) | `5dc5de98` |
 | 2 | Check: one light at a time | merged | `claude/intelligent-edison-blktvu` | [#529](https://github.com/cjcormack/lighting7/pull/529) | `86152d19` |
 | 3 | Check: the list and the tally | merged | `claude/epic-albattani-6zfrko` | [#532](https://github.com/cjcormack/lighting7/pull/532) | `2fc21093` |
-| 4 | Check: moving heads | in review | `claude/blissful-faraday-us7hmt` | | |
-| 5 | Notes | planned | | | |
+| 4 | Check: moving heads | merged | `claude/blissful-faraday-us7hmt` | [#534](https://github.com/cjcormack/lighting7/pull/534) | `b5750a57` |
+| 5 | Notes | in review | `claude/jolly-dirac-lth0ru` | | |
 | 6 | Control | planned | | | |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
@@ -582,6 +582,54 @@ Read `docs/database-engineering.md` and `docs/sync-engineering.md` §"How to add
   *Note*.
 - **Checks:** the full `./gradlew test` locally: a new table reaches `ALL_TABLES` and the sync
   coverage tests. `npm run check:quick`.
+
+**As run** (2026-12-06):
+
+- **Nothing lists the public listener's routes:** `docs/mcp-engineering.md`'s remote hardening names
+  only what the public listener refuses, and every route not refused is open there. `fixture-notes` is
+  outside `adminOnly` and calls no `requireScriptAccess`, so it is open to both roles on both listeners,
+  and `docs/api-reference.md` says so. There was no row to add.
+- **A note has no project column:** the row is `patch_uuid` (indexed, no foreign key), `fixture_label`,
+  `kind`, `text`, `created_at`, `created_by`, `resolved_at`, `resolved_by`. `createdBy` and `resolvedBy` are
+  the signed-in user's name, else `Desk`, as Check's `startedBy` is. `PUT {kind?, text?, resolved?}` is the
+  one write for the tick, the reopen and an edit; `text: ""` clears the text, and ticking off a note already
+  done keeps its first stamp. Text is at most 500 characters.
+- **`fixtureNotes.changed` is a machine frame** (`MachineSocket.kt`), payload-free, to every socket on
+  both listeners, since notes are the desk's and both roles write them. Not journaled: the table has no
+  sync folder, so the undo journal never sees a note.
+- **The Notes view groups through the project on the rig**, whichever project the page is for, as the
+  rig card does. It reads the full patch list (`usePatchListQuery`, so the file joins the infrastructure
+  allowlist in `eslint.config.js`), since a note on the hazer's dimmer is in the rig and should not read
+  *Not in this rig*; the fixture sheet's badge joins it too, to resolve its key to the patch's uuid.
+- **The Notes tile is never muted** and is on a venue's Phone home too: notes need no rig and are not a
+  show's. Its face is *3 open*, or *None open*.
+- **A tap on a fixture's name** sends `start {at}` with no check running and `go-to` while one runs, the
+  jump the list sends, then opens Check. Only a fixture in the rig has one (and see `checkJump` below).
+- **Delete is a menu, not a swipe:** each note's *⋯* has *Delete note*. A swipe would fight the
+  scroller.
+- **The sheet requires a reason** and not the text. *Save and next* steps on without marking: a fixture
+  with a fault is not *OK*. A refused write keeps the sheet open. With the pad shown the open notes go on
+  amber lines under the name; without it, in a strip under the card.
+- **The badge** draws only while the fixture has an open note, beside the name in `SheetHeader` (a new
+  `notes` slot), and the Patch list fetches the notes only while its *Notes* column shows.
+- **An attach moves notes** (`VenueAttach.moveNotes`), which the plan did not name: attaching a show to
+  a venue rewrites its patches' uuids (paired with the venue's, or kept under a fresh one), and a note
+  left on the old uuid would read *Not in this rig*. It follows `moveCartridges`; nothing else rewrites
+  a patch's uuid (a clone mints new ones by design, and detach, import and restore keep them).
+- **The routes are exempt from the warm-up gate** (`isWarmupExempt`): they touch only `fixture_notes`,
+  so they answer while the show loads. A body that does not decode answers `FIXTURE_NOTE_INVALID`, not
+  the generic 400.
+- **A fixture's name in the Notes view is a tap only where Check can go** (`checkJump` in
+  `lib/fixtureNotes.ts`), since the desk refuses a key not in the check's list: while a check has a list,
+  running or ended, only a key in it (`go-to` while it runs, `start {at}` to resume it). With no list yet,
+  any fixture but patch infrastructure, and a check last ordered by a group or the selection starts
+  *By bar*, a list the phone can know. Whether Locate brings anything up on a fixture is known only to the
+  desk, so a tap on one with none starts nothing and the refusal toasts.
+- **The note sheet keeps the fixture *Note…* was pressed on** until it closes, so another phone's step
+  does not move the note to the next fixture. *Save and next* is disabled once the check has left that
+  fixture, and after the save it steps only if the check is still on it. Ending the check closes the
+  sheet.
+- **Followups gate:** none fires. The one new frame is outbound; the routes write no show state.
 
 ### Session 6 — Control
 

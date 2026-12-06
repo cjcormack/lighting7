@@ -66,6 +66,15 @@ data object OwnAccountChangedOutMessage : MachineOutMessage()
 data object InstallChangedOutMessage : MachineOutMessage()
 
 /**
+ * A note against a fixture was written, changed, ticked off or deleted (phone-views plan D23). Sent to
+ * every socket, remote ones too, since both roles write notes; the frontend refetches `GET
+ * /fixture-notes`.
+ */
+@Serializable
+@SerialName("fixtureNotes.changed")
+data object FixtureNotesChangedOutMessage : MachineOutMessage()
+
+/**
  * The update state machine moved, or a download made progress.
  *
  * Payload-carrying by design — see the exception noted in the header. The frontend patches its

@@ -10,6 +10,8 @@ export interface CheckListRow {
   address: string
   ok: boolean
   up: boolean
+  /** The fixture has an open note. */
+  noted: boolean
 }
 
 /** A run of the list under one heading: a bar, or a universe for *By address*. */
@@ -21,12 +23,13 @@ export interface CheckListSection {
 /**
  * Check's list in step order, under its bars (its universes *By address*), the heading changing where
  * the next fixture's does, so a group or a selection that crosses bars reads as it steps. The fixtures
- * Locate can bring nothing up on are returned apart.
+ * Locate can bring nothing up on are returned apart. [noted] is the patches with an open note, by uuid.
  */
 export function checkListSections(
   check: Pick<CheckState, 'order' | 'list' | 'apart' | 'current' | 'marks'>,
   patches: readonly FixturePatch[] | undefined,
   riggings: readonly RiggingDto[] | undefined,
+  noted?: ReadonlyMap<string, unknown>,
 ): { sections: CheckListSection[]; apart: CheckListRow[] } {
   const byKey = new Map((patches ?? []).map((p) => [p.key, p]))
   const barName = new Map((riggings ?? []).map((r) => [r.uuid, r.name]))
@@ -38,6 +41,7 @@ export function checkListSections(
       address: patch != null ? formatPatchAddress(patch.universe, patch.startChannel) : '',
       ok: check.marks[key] === 'OK',
       up: key === check.current,
+      noted: patch != null && (noted?.has(patch.uuid) ?? false),
     }
   }
   const headingOf = (key: string): string => {

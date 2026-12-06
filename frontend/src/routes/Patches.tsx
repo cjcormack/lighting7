@@ -54,6 +54,8 @@ import { CurrentProjectRedirect } from "@/components/CurrentProjectRedirect"
 import { Breadcrumbs } from "@/components/Breadcrumbs"
 import { SheetPage } from "@/components/sheet/SheetPage"
 import { useCurrentProjectQuery, useProjectQuery } from "../store/projects"
+import { useFixtureNotes } from "../store/fixtureNotes"
+import { openNotesByPatch } from "@/lib/fixtureNotes"
 import { reachabilityOf, useArtNetReachability } from "../store/artNet"
 import type { ControllerReachabilityState } from "../api/artNetWsApi"
 
@@ -130,6 +132,7 @@ const DEFAULT_COLUMNS: Record<PatchColumnKey, boolean> = {
   groups: true,
   stage: true,
   role: true,
+  notes: false,
   // Never in the Columns menu: the route appends it in venue mode only.
   draft: true,
   // Nor this: the route leads with it in a show on a venue only (venue plan session 3).
@@ -213,6 +216,7 @@ function PatchListContent({
   const { data: riggings } = useRiggingListQuery(projectId)
   const { data: fixtureTypes } = useFixtureTypeListQuery()
   const lanterns = useLanternIndex()
+  const notes = useFixtureNotes({ skip: !columnVisibility.notes })
 
   const universes = useMemo(
     () => [...new Set((patches ?? []).map((p) => p.universe))].sort((a, b) => a - b),
@@ -220,15 +224,17 @@ function PatchListContent({
   )
   const rows = useMemo(() => {
     const all = buildPatchRows(patches, riggings, fixtureTypes, universeFilter, filter, lanterns)
+    const openNotes = openNotesByPatch(notes)
+    const counted = openNotes.size === 0 ? all : all.map((row) => ({ ...row, openNotes: openNotes.get(row.patch.uuid)?.length ?? 0 }))
     const built =
       sourceFilter === 'hidden' ? [] :
-      sourceFilter === 'venue' ? all.filter((row) => isVenueOwned(row.patch)) :
-      sourceFilter === 'show' ? all.filter((row) => !isVenueOwned(row.patch)) :
-      all
+      sourceFilter === 'venue' ? counted.filter((row) => isVenueOwned(row.patch)) :
+      sourceFilter === 'show' ? counted.filter((row) => !isVenueOwned(row.patch)) :
+      counted
     if (!draft.enabled) return built
     const marked = built.map((row) => ({ ...row, draft: draft.byUuid.get(row.patch.uuid) ?? null }))
     return draftFilter === 'changed' ? marked.filter((row) => row.draft != null) : marked
-  }, [patches, riggings, fixtureTypes, universeFilter, filter, lanterns, draft.enabled, draft.byUuid, draftFilter, sourceFilter])
+  }, [patches, riggings, fixtureTypes, universeFilter, filter, lanterns, notes, draft.enabled, draft.byUuid, draftFilter, sourceFilter])
   const hiddenRows = useMemo(
     () => (sourceFilter === 'all' || sourceFilter === 'hidden' || sourceFilter === 'venue'
       ? filterPatches(hiddenPatches ?? NO_PATCHES, universeFilter, filter)

@@ -182,6 +182,7 @@ keyed by its old id, `fx:<old id>`, whose `name:` is the new word.
 | Heads to their known point | Locate | | | Locate | screen, wire | done | `src:components/patches/LocateBox.tsx` |
 | One fixture up at a time, stepped by NEXT and LAST, for a focus call or a rig check (phone-views plan D9); the desk's other uses of *focus* keep theirs | Check | `CheckManager`, `CheckState`, the programmer owner `check`, REST `/check`, `check.*` | | | screen, wire | done | `src:routes/PhoneCheck.tsx` |
 | Check's setting that holds every other fixture out while one is up (D12) | Alone | `CheckState.alone`; REST `PUT …/check {alone}` | | | screen, wire | done | `src:routes/PhoneCheck.tsx` |
+| A fault written against a fixture, from Check, for whoever fixes the rig: a reason and a line, open until ticked off (phone-views plan D22, D23); the desk's, not the show's | Note | `FixtureNoteDto`, `FixtureNoteKind`; table `fixture_notes`; REST `/fixture-notes`; the `fixtureNotes.changed` frame | | | screen, wire | done | `src:routes/PhoneNotes.tsx` |
 | Programming without sending | Blind | | | Blind | screen, wire | done | `src:components/programmer/ProgrammerActionBar.tsx` |
 | The programmer into a cue or a Look | Record | | | Record | screen, wire | done | `src:components/programmer/ProgrammerActionBar.tsx` |
 | A cue, a Look or a busk pad into the programmer | Include | | | Include | screen, wire | done | `src:components/looks/LookSheet.tsx` |

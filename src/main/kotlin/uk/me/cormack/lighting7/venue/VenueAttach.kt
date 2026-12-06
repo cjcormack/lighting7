@@ -20,6 +20,7 @@ import org.jetbrains.exposed.v1.jdbc.update
 import org.slf4j.LoggerFactory
 import uk.me.cormack.lighting7.ai.RigKeyReferences
 import uk.me.cormack.lighting7.models.DaoEffectCartridges
+import uk.me.cormack.lighting7.models.DaoFixtureNotes
 import uk.me.cormack.lighting7.models.DaoShowColour
 import uk.me.cormack.lighting7.models.DaoShowGroupOrder
 import uk.me.cormack.lighting7.models.ShowGroupOrders
@@ -194,7 +195,9 @@ class VenueAttach(private val state: State) {
         for ((id, uuid) in w.machineOverridesRekeyed) {
             DaoMachineOverrides.update({ DaoMachineOverrides.id eq id }) { it[recordUuid] = uuid }
         }
-        moveCartridges(inputs.show.patches.mapNotNull { p -> w.uuidRewrites[p.uuid]?.let { p.uuid to it } }.toMap())
+        val movedPatches = inputs.show.patches.mapNotNull { p -> w.uuidRewrites[p.uuid]?.let { p.uuid to it } }.toMap()
+        moveCartridges(movedPatches)
+        moveNotes(movedPatches)
 
         show.venueUuid = venue.uuid
         show.venueVersion = plan.to
@@ -392,6 +395,13 @@ class VenueAttach(private val state: State) {
                 if (taken) DaoEffectCartridges.deleteWhere { DaoEffectCartridges.id eq row[DaoEffectCartridges.id] }
                 else DaoEffectCartridges.update({ DaoEffectCartridges.id eq row[DaoEffectCartridges.id] }) { it[patchUuid] = new }
             }
+        }
+    }
+
+    /** A note against a fixture is machine-local, keyed by its patch's uuid (`fixture_notes`): it follows the patch. */
+    private fun moveNotes(patches: Map<UUID, UUID>) {
+        for ((old, new) in patches) {
+            DaoFixtureNotes.update({ DaoFixtureNotes.patchUuid eq old }) { it[patchUuid] = new }
         }
     }
 

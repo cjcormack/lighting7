@@ -48,7 +48,7 @@ the fixture sheet, the cards page and the Channels cards** (D2): a surface is li
 connected and read-only only offline, or per row on a parked attribute. Unpark keeps its confirm in
 both places that offer it. Don't bring a mode back — the confirm is the guard.
 
-The column (Main board): `SheetHeader` — name, the model line (heads, mode, footprint, address),
+The column (Main board): `SheetHeader` — name (with an amber count of the fixture's open notes, phone-views plan D24, when it has any: a popover lists them, each with a tick that marks it done; `components/notes/FixtureNotesBadge.tsx`), the model line (heads, mode, footprint, address),
 then a 40px row of **Values · Channels** (· **Focus**), Locate, Park and **Release n** — then
 `ScopeLine` (*Writes to Local · fade 2.0 s*, the programmer fade read from `lib/programmerFade.ts` and
 never set here; amber *BLIND* while blind; *Offline* when it is; the held count on the right), then

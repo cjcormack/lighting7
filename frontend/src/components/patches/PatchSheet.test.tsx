@@ -422,6 +422,12 @@ describe('PatchSheet', () => {
     expect(within(row('PAR 1')).getByRole('img', { name: /Infrastructure/ })).toBeInTheDocument()
   })
 
+  it('counts a head’s open notes in the Notes column, and draws nothing for one with none (phone-views plan D24)', () => {
+    draw({ rows: [{ ...rows[0], openNotes: 2 }, rows[1]], visibleColumns: ['notes'] })
+    expect(within(row('PAR 1')).getByTitle('2 open notes')).toHaveTextContent('2')
+    expect(row('PAR 2').querySelector('[data-patch-notes]')).toBeNull()
+  })
+
   it('types a Stage choice — a two-option cell has the filter Mount has', async () => {
     draw({ visibleColumns: ['stage'] })
     fireEvent.click(within(row('PAR 1')).getByText('Shown').closest('button')!)

@@ -23,7 +23,8 @@ From the top, in `PhoneShell` with the drawer's button where the other views hav
   (`outputLineOf` in `lib/phoneHome.ts`); **Programmer** is what `ProgrammerIndicator` reads, the
   value count and Blind. *Clear* joins it with Control. With nothing on the rig the card says so.
 - **The tiles**, two across: Check first (§"Check"), outlined while a check is up with *14 of 58 ·
-  LX1 Fresnel C up* on its face, and *One light at a time* otherwise; then Show and Busk, from their sidebar rows (`navItems`' `program` and `fx`,
+  LX1 Fresnel C up* on its face, and *One light at a time* otherwise; then Notes (§"Notes"), *3 open* or
+  *None open*, never muted and on a venue's Phone home too, since notes need no rig; then Show and Busk, from their sidebar rows (`navItems`' `program` and `fx`,
   so the label, path and venue rule are the sidebar's), then *Full desk*, the project's home, where
   nothing is taken away (D4). Show's face is its stack count. A tile arrives with the session that
   builds its view (P4), and a venue gets none for the views it has not got. Off the rig, Check, Show and
@@ -88,9 +89,19 @@ when the phone goes (D17). Off the rig it says the project is not on it and offe
   fader's hold passes. *Centre* sends the nudge that lands the unit at
   the centre of both axes (`centreNudge`); *Set locate from here* is `POST …/locate/store` for the
   fixture up, and lets go of the finger's nudge at once, as a moved locate does, so the dot is never
-  drawn at the new locate plus the old offset. A step drops the nudge on the desk, and the pad is keyed by the fixture. The note strip
-  this would replace is session 5's.
+  drawn at the new locate plus the old offset. A step drops the nudge on the desk, and the pad is keyed by the fixture. On a card with the pad,
+  the fixture's open notes go on amber lines under its name rather than in the strip.
+- **The fixture's open notes**, in an amber strip under the card, *Lamp · flickers*, from
+  `GET /fixture-notes` (`store/fixtureNotes.ts`), refetched on every `fixtureNotes.changed`.
 - ***Alone***, a switch: *everything else is out*, or *the rest stays as it was*.
+- ***Note…*** beside ***OK and next*** (D22; `components/check/CheckNoteSheet.tsx`): a sheet from the foot
+  with the five reasons, *Lamp*, *Gel*, *Focus*, *Data* and *Other*, one of which is required, and a line
+  of text, which is not, kept above the keyboard (`useKeyboardInset`). *Save* writes the note against the
+  fixture up and closes; *Save and next* writes it and steps on without marking (a fixture with a fault
+  is not OK). A refused write keeps the sheet open. The sheet keeps the fixture *Note…* was pressed on
+  until it closes, so another phone's step does not move the note; *Save and next* is disabled once the
+  check has left that fixture, and steps only if the check is still on it when the desk answers. *End*
+  closes the sheet.
 - ***OK and next*** marks the fixture and steps on (`step {mark: OK}`); at the end of the list it
   marks and stays. NEXT steps without marking (D15).
 - **LAST and NEXT across the footer**, NEXT the larger, each disabled at its end of the list. Before
@@ -99,8 +110,8 @@ when the phone goes (D17). Off the rig it says the project is not on it and offe
   four orders as chips, *A group* opening the rig's groups to pick from (`PUT …/check {order,
   group}`); then the list in step order under headings (`checkListSections` in `lib/checkList.ts`):
   the bar, or the universe *By address* (with its subnet when that is not 0), a new heading wherever the next fixture's changes, so a group
-  crossing bars reads as it steps. Each row has its mark (✓ OK, ▶ the one up, or none yet), its name
-  and its address; a tap brings it up (`go-to`) and goes back to the card once the desk has it (a
+  crossing bars reads as it steps. Each row has its mark (✓ OK, ▶ the one up, or none yet), its name,
+  an amber note mark while it has an open note, and its address; a tap brings it up (`go-to`) and goes back to the card once the desk has it (a
   refusal is the error toast, and the list stays). The fixtures Locate can
   bring nothing up on are listed last under *Nothing to bring up* and do nothing. *New check* asks
   first, naming the tally it clears (*at 2 of 3, 1 OK*), then `reset`s.
@@ -111,6 +122,32 @@ when the phone goes (D17). Off the rig it says the project is not on it and offe
 `api/checkWsApi.ts`'s last frame through `useSyncExternalStore` rather than a form-3 cache entry; it
 touches `lightingApi` only when a reader renders, so the app header's chip is safe on the first render
 path. Each command's answer is offered to the WS layer unless a `check.state` frame overtook it.
+
+### Notes
+
+**`/projects/:id/phone/notes` lists the desk's notes against fixtures** (D22 to D24;
+`routes/PhoneNotes.tsx`). Notes are this desk's, not the project's (`fixture_notes`, machine-local), so the
+view has no `RigGate`, and its Phone home tile is never muted.
+
+- ***Open · 3*** and ***Done · 12***, as chips; open first.
+- **Grouped by bar** through the project on the rig, whichever project the page is for
+  (`notesSections` in `lib/fixtureNotes.ts`): the bars in their order, each one's fixtures in patch order,
+  then *On no bar*, then ***Not in this rig*** for the notes whose patch the rig has not got, by the name
+  each was written under. It reads the full patch list, infrastructure too, since it resolves the uuids
+  the notes hold rather than offering the rig. With nothing on the rig, every note is listed under the name
+  it was written under, with no heading.
+- **A note** reads *Lamp · flickers*, then who wrote it and when, or, done, who ticked it off. Its tick
+  marks it done; a tap on a done one reopens it. Its *⋯* menu deletes it.
+- **A fixture's name starts Check there** (`start {at}`, or `go-to` while a check runs) and opens Check,
+  only where Check can go (`checkJump` in `lib/fixtureNotes.ts`): a key in the check's list while it has
+  one, running or ended, and with no list yet any fixture in the rig but infrastructure, a check last
+  ordered by a group or the selection starting *By bar*. Elsewhere the name is plain text. Whether Locate
+  brings anything up on a fixture is the desk's to know, so a start on one with none is refused there.
+
+**On the desk**, the Patch list has a *Notes* column, off by default, with each head's open count
+(`routes/Patches.tsx`, which fetches the notes only while the column shows), and the fixture sheet's name
+carries the count of the fixture's open notes, which opens them with a tick each
+(`components/notes/FixtureNotesBadge.tsx`, `ui-programmer.md`).
 
 ### The Check chip
 
@@ -123,7 +160,9 @@ patch list (`lib/check.ts`'s `checkFixtureName`), not the card's lib, which impo
 `routes/PhoneCheck.test.tsx` pins the view and the list against a fake state,
 `components/check/CheckChip.test.tsx` the chip, `lib/checkCard.test.ts` which end a bar is read from,
 `lib/checkList.test.ts` the tally, the list's headings and the state's parse, and
-`routes/PhoneHome.test.tsx` the tile.
+`routes/PhoneHome.test.tsx` the tiles. `routes/PhoneNotes.test.tsx` pins the Notes view,
+`lib/fixtureNotes.test.ts` its groups and the tile's count, and `components/patches/PatchSheet.test.tsx`
+and `components/fixtureSheet/FixtureSheet.test.tsx` the desk's column and badge.
 
 ### Keep awake
 

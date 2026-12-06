@@ -113,6 +113,11 @@ export function useCheck(): CheckState {
   return useSyncExternalStore(subscribeCheck, checkSnapshot, checkSnapshot)
 }
 
+/** The desk's check as it stands now, for a callback that must not act on the state of an earlier render. */
+export function checkNow(): CheckState {
+  return checkSnapshot()
+}
+
 /** Set the check's level, 0–255, over WS: the strip moves at frame rate. */
 export function setCheckLevel(level: number) {
   lightingApi.check.setLevel(level)

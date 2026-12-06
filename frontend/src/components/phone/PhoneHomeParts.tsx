@@ -8,13 +8,15 @@ import { outputLineOf, programmerLineOf, stacksFaceOf } from '@/lib/phoneHome'
 import { RIG_DOT_LABEL, rigDotOf, type RigDot } from '@/lib/projectSwitch'
 import { useShowViewPath } from '@/lib/showPosition'
 import { checkFixtureName } from '@/lib/check'
-import { phoneCheckPath } from '@/lib/phoneViews'
+import { openNotesFace } from '@/lib/fixtureNotes'
+import { phoneCheckPath, phoneNotesPath } from '@/lib/phoneViews'
 import { cn } from '@/lib/utils'
 import { OFF_RIG_LABEL, navItems, type NavItem } from '@/navigation'
 import { useArtNetReachability } from '@/store/artNet'
 import { useAuthStatusQuery } from '@/store/auth'
 import { useCheck } from '@/store/check'
 import { useProjectCueStackListQuery } from '@/store/cueStacks'
+import { useFixtureNoteListQuery } from '@/store/fixtureNotes'
 import { useGrandMasterLevel } from '@/store/grandMaster'
 import { useProgrammerSummaryQuery } from '@/store/programmer'
 import { useRigSafety } from '@/store/rigSafety'
@@ -93,9 +95,10 @@ const TILE_NAV_IDS = ['program', 'fx'] as const
 
 /**
  * One tile per view a phone opens, two across, and none for a view the project has not got (a
- * venue has no Show or Busk). Check comes first, outlined while a check is up. Off the rig
- * the live views' tiles are muted, as the sidebar's rows are, and open the same *not on the rig*
- * page. *Full desk* is the project's home, where nothing is taken away.
+ * venue has no Show or Busk). Check comes first, outlined while a check is up, then Notes, which are
+ * the desk's and need no rig. Off the rig the live views' tiles are muted, as the sidebar's rows are,
+ * and open the same *not on the rig* page. *Full desk* is the project's home, where nothing is taken
+ * away.
  */
 export function PhoneTiles({ project }: { project: ProjectSummary }) {
   const onRig = project.isCurrent
@@ -111,6 +114,7 @@ export function PhoneTiles({ project }: { project: ProjectSummary }) {
   return (
     <div className="grid grid-cols-2 gap-2" data-phone-tiles="">
       <CheckTile project={project} />
+      <NotesTile projectId={project.id} />
       {live.map((item) => (
         <Tile
           key={item.id}
@@ -144,6 +148,12 @@ function CheckTile({ project }: { project: ProjectSummary }) {
   return (
     <Tile id="check" to={phoneCheckPath(project.id)} label="Check" face={face} offRig={!onRig} outlined={running} />
   )
+}
+
+/** Notes' tile: how many are open on the desk. Notes are the desk's, so it is never muted off the rig. */
+function NotesTile({ projectId }: { projectId: number }) {
+  const { data: notes } = useFixtureNoteListQuery()
+  return <Tile id="notes" to={phoneNotesPath(projectId)} label="Notes" face={openNotesFace(notes)} />
 }
 
 function Tile({

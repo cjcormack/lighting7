@@ -85,6 +85,8 @@ fun Application.configureRouting(state: State) {
                     routeApiRestInstallQuit(state)
                     routeApiRestUpdate(state)
                     routeApiRestStageRenders(state)
+                    // This desk's notes against fixtures, both roles (phone-views plan D23).
+                    routeApiRestFixtureNotes(state)
 
                     // Admin territory: user management and password resets (Session 3), the
                     // install-level cloud-sync batch endpoints, which carry the desk's remotes. The per-project sync and
@@ -143,6 +145,9 @@ private fun isWarmupExempt(path: String): Boolean =
         // Nothing under /update touches the show — and a desk whose show *failed* to boot is
         // precisely when you most want to be able to install the fix.
         path.startsWith("/api/rest/update") ||
+        // Notes against fixtures are this desk's rows alone and read nothing off the show.
+        path == "/api/rest/fixture-notes" ||
+        path.startsWith("/api/rest/fixture-notes/") ||
         // The editor's language services run on the embedded compiler and never look at the
         // show, so the gate has nothing to protect here — and one 503 costs more than a 503
         // normally does: the widget probes `/versions` once per page and, on any failure,
