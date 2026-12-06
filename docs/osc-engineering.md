@@ -61,14 +61,16 @@ not, are no-ops answered *done · already live* (or *already on*, *already off*)
 twice changes nothing — no re-fire, no second *Tempo on GO*, no second cue events. The toggles and
 bare GO keep today's behaviour, re-fire included, for buttons pressed by hand. A GO TO is otherwise
 an ordinary GO TO, so it fires the events of the cue it lands on, armed, and none of a cue it skips
-(D11). OSC never arms the desk (D6); `/stop` is an operator's stop, fading the stack's cues over its
+(D11). OSC has no arm address (D6) — the one way it arms the desk is pressing an arm pad, below; `/stop` is an operator's stop, fading the stack's cues over its
 release time (busk-stack plan D6), and drops the arm whether the stack was running or stopped, except on
 a stack whose release is still running, which it leaves as it is.
 
 **A Look is a programmer layer** whichever door puts it on: Clear takes it off, Record captures it,
 and in Blind it is staged, which its log row says (*staged: Blind*). A busk pad presses on whatever
 the desk has selected, so from QLab only Look, cue and stack pads are predictable (a stack pad names no
-fixtures, and its press is the busk stack's GO, busk-stack plan D9); a loose cue is a hold
+fixtures, and its press is the busk stack's GO, busk-stack plan D9). An **arm pad**'s press (pyro plan D10)
+arms the desk, or disarms it, as a tap on the pad does: it reaches it behind the allowlist like any pad,
+with no address of its own, and a venue hold refuses it. Its name in the pad index is *Arm pyro*; a loose cue is a hold
 above every stack that the programmer does not touch. Show control is best written as GO TO and
 loose cues, with Looks where the operator may take them over.
 

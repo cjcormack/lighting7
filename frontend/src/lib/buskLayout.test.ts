@@ -176,6 +176,22 @@ describe('dropping a library record', () => {
     const pads = toLayoutRequest(page).rows[0].columns[0].banks[0].pads
     expect(pads[pads.length - 1]).toEqual({ padId: 77, cueStackId: 9 })
   })
+
+  it('lands the arm pad, which the layout write names by its function, and keeps it once saved', () => {
+    const arm = { kind: 'DESK_FUNCTION' as const, deskFunction: 'EFFECTS_ARM' as const }
+    const next = applyDrop(samplePage(), { kind: 'palette', record: arm }, {
+      kind: 'pad',
+      at: { row: 0, column: 0, bank: 0, pad: 0 },
+    })!
+    expect(toLayoutRequest(next).rows[0].columns[0].banks[0].pads[0]).toEqual({ deskFunction: 'EFFECTS_ARM' })
+    expect(recordsOnPage(next).has('desk_function:EFFECTS_ARM')).toBe(true)
+    expect(parseBuskDragId(buskPaletteId('DESK_FUNCTION', 0))).toEqual({ kind: 'palette', recordKind: 'DESK_FUNCTION', id: 0 })
+
+    const page = samplePage()
+    page.rows[0].columns[0].banks[0].pads.push({ id: 78, kind: 'DESK_FUNCTION', deskFunction: 'EFFECTS_ARM' })
+    const pads = toLayoutRequest(page).rows[0].columns[0].banks[0].pads
+    expect(pads[pads.length - 1]).toEqual({ padId: 78, deskFunction: 'EFFECTS_ARM' })
+  })
 })
 
 describe('moving a pad', () => {

@@ -7,6 +7,12 @@ import { installRecordingFetch, installRelativeUrlRequest } from '@/test/backend
 
 vi.mock('@/api/lightingApi', async () => (await import('@/test/backendMock')).lightingApiMock())
 
+let rigHasTriggers = false
+vi.mock('@/components/effects/useCannons', () => ({ useRigHasTriggers: () => rigHasTriggers }))
+beforeEach(() => {
+  rigHasTriggers = false
+})
+
 // Everything here waits on a REST round trip through the mock's 1ms timer. The default 1s is
 // tight when the whole suite runs in parallel and the event loop is saturated — these tests
 // went flaky at it, and a longer ceiling costs nothing when they pass.
@@ -49,14 +55,18 @@ const stacks = [
   { id: 4, name: 'Song 3', loop: false, sortOrder: 1, type: 'STACK', label: null, activeCueId: null, nextCueId: null, canEdit: true, canDelete: true, cues: [], inRunningOrder: false, releaseAtEnd: true },
 ]
 
-function draw(onPage = new Set<string>()) {
-  return render(
+function library(onPage = new Set<string>()) {
+  return (
     <Provider store={store}>
       <DndContext>
         <LibraryPalette projectId={1} onPageKeys={onPage} onRigKeys={new Set()} />
       </DndContext>
-    </Provider>,
+    </Provider>
   )
+}
+
+function draw(onPage = new Set<string>()) {
+  return render(library(onPage))
 }
 
 /**
@@ -157,6 +167,34 @@ describe('the library palette', () => {
     expect(screen.queryByText('Main Show')).toBeNull()
   })
 
+  it('offers *Arm pyro* under Desk once the rig has a trigger, and no Desk filter before', async () => {
+    draw()
+    await loaded()
+    expect(screen.queryByText('Arm pyro')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Desk' })).toBeNull()
+    cleanup()
+
+    rigHasTriggers = true
+    draw(new Set(['desk_function:EFFECTS_ARM']))
+    await loaded()
+    fireEvent.click(screen.getByRole('button', { name: 'Desk' }))
+    expect(rowNames()).toEqual(['Arm pyro'])
+    expect(screen.getByText('Arm pyro').closest('.min-h-10')!.textContent).toContain('on page')
+  })
+
+  it('shows every kind again when the Desk filter goes with the rig\'s last trigger', async () => {
+    rigHasTriggers = true
+    const view = draw()
+    await loaded()
+    fireEvent.click(screen.getByRole('button', { name: 'Desk' }))
+    expect(rowNames()).toEqual(['Arm pyro'])
+
+    rigHasTriggers = false
+    view.rerender(library())
+    expect(screen.queryByRole('button', { name: 'Desk' })).toBeNull()
+    expect(rowNames()).toContain('Amber Key')
+  })
+
   it('marks exactly the records with a pad on the page being edited', async () => {
     draw(new Set(['look:6', 'cue:20']))
     await loaded()
@@ -215,5 +253,12 @@ describe('the palette while a slot is the drop target', () => {
     expect(refusedIn('Blackout')).toBe(false)
     // A stack pad lives on a bank, and says so rather than asking for a selection.
     expect(screen.getByText('Song 3').closest('.min-h-10')!.textContent).toContain('banks only')
+  })
+
+  it('says the arm pad is for banks only', async () => {
+    rigHasTriggers = true
+    draw()
+    await loaded()
+    expect(screen.getByText('Arm pyro').closest('.min-h-10')!.textContent).toContain('banks only')
   })
 })

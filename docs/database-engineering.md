@@ -206,6 +206,16 @@ no row is rebuilt without a backup; one that holds rows is backed up first to
 `CueEventAllMigrationTest` runs it over `src/test/resources/db/pre-cue-event-all.sql`, a database at 21;
 never regenerate it.
 
+**Step 23 follows it**: `state/BuskPadFunctionMigration.kt` (pyro plan D9) rebuilds `busk_pads` with the
+`desk_function` column and a five-arm `busk_pad_exactly_one_ref` CHECK, so a pad may be a desk function
+(the arm pad) rather than a record; SQLite cannot alter a CHECK, so it is `rebuildFromModel`, as
+`BuskPadStackMigration` did for stack pads. It runs while the table's CHECK does not name
+`desk_function` (reconciliation has added the column by then) and keeps every pad's id. A table that holds
+no pad is rebuilt without a backup; one that holds pads is backed up first to
+`<db>.pre-busk-pad-function-<utc>.db`. A fresh database, whose CHECK already has five arms, is only marked.
+`BuskPadFunctionMigrationTest` runs it over `src/test/resources/db/pre-busk-pad-function.sql`, a database
+at 22; never regenerate it.
+
 A new one-shot step moves `SCHEMA_USER_VERSION` in `state/MigrationSupport.kt` to its number: a restore
 refuses a backup whose database is past it (`BACKUP_TOO_NEW`), and `RestoreApplyTest` fails until it moves.
 

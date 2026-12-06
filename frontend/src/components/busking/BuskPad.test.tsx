@@ -5,8 +5,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 
 vi.mock('@/api/lightingApi', async () => (await import('@/test/backendMock')).lightingApiMock())
+vi.mock('@/components/effects/useCannons', () => ({ useCannons: () => [{ key: 'cannon-sl' }, { key: 'cannon-sr' }] }))
 
 import { store } from '@/store'
+import { restApi } from '@/store/restApi'
 import { applyServerRunState } from '@/store/runnerSlice'
 import type { BuskPad } from '@/api/buskApi'
 import type { PaletteSummary } from '@/api/palettesApi'
@@ -17,6 +19,8 @@ import { renderDragOverlay } from '@/components/dnd/dragOverlayRegistry'
 import type { Active } from '@dnd-kit/core'
 import { highlightStackPads, resetStackPadHighlight, STACK_PAD_HIGHLIGHT_MS } from '@/lib/buskHighlight'
 import { assignTargetNow, closeAssignToSurface } from '@/components/surfaces/AssignToSurface'
+import { effectsWs } from '@/test/backendMock'
+import type { EffectsArmState } from '@/api/effectsApi'
 
 /**
  * The one pad, and the two faces inside it.
@@ -573,5 +577,96 @@ describe('a stack pad', () => {
     fireEvent.pointerUp(pad)
     expect(onPress).toHaveBeenCalledTimes(1)
     expect(onApplyValues).not.toHaveBeenCalled()
+  })
+})
+
+describe('the arm pad', () => {
+  const armPad: BuskPad = { id: 4, uuid: 'p4', kind: 'DESK_FUNCTION', deskFunction: 'EFFECTS_ARM' }
+  const TUBES = [
+    { fixture: 'cannon-sl', trigger: 'output1', lastFiredAt: null },
+    { fixture: 'cannon-sr', trigger: 'output1', lastFiredAt: null },
+    { fixture: 'cannon-sr', trigger: 'output2', lastFiredAt: null },
+    { fixture: 'elsewhere', trigger: 'output1', lastFiredAt: null },
+  ]
+  const frame = (overrides: Partial<EffectsArmState> = {}): EffectsArmState => ({
+    armed: false, armedUntilMs: null, rehearsal: false, tubes: TUBES, projectId: 1, ...overrides,
+  })
+
+  /** A fresh arm query, which reads [state] as the desk's last frame. */
+  async function drawArm(state: EffectsArmState, props: Partial<React.ComponentProps<typeof BuskPadButton>> = {}) {
+    store.dispatch(restApi.util.resetApiState())
+    effectsWs.last = state
+    const drawn = draw(armPad, props)
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    return drawn
+  }
+
+  afterEach(() => effectsWs.reset())
+
+  it('reads *Arm pyro* with the rig’s loaded tubes while disarmed, not pressed', async () => {
+    await drawArm(frame())
+    expect(screen.getByText('Arm pyro')).toBeTruthy()
+    expect(screen.getByText('3 loaded')).toBeTruthy()
+    const pad = screen.getByRole('button')
+    expect(pad.getAttribute('aria-pressed')).toBe('false')
+    expect(pad.className).toContain('bg-card')
+  })
+
+  it('goes red with the countdown while armed', async () => {
+    await drawArm(frame({ armed: true, armedUntilMs: performance.now() + 40_500 }))
+    expect(screen.getByText('41 s · tap to disarm')).toBeTruthy()
+    const pad = screen.getByRole('button')
+    expect(pad.getAttribute('aria-pressed')).toBe('true')
+    expect(pad.className).toContain('bg-red-600/25')
+  })
+
+  it('goes amber in Blind, armed or not', async () => {
+    await drawArm(frame({ rehearsal: true }))
+    expect(screen.getByText('Blind: rehearsing')).toBeTruthy()
+    expect(screen.getByRole('button').className).toContain('bg-amber-500/20')
+    cleanup()
+    await drawArm(frame({ rehearsal: true, armed: true, armedUntilMs: performance.now() + 9_500 }))
+    expect(screen.getByText('Blind: rehearsing · 10 s')).toBeTruthy()
+  })
+
+  it('is pressed on a tap, and ⌥ changes nothing', async () => {
+    const onPress = vi.fn()
+    const onApplyValues = vi.fn()
+    await drawArm(frame(), { onPress, onApplyValues })
+    const pad = screen.getByRole('button')
+    fireEvent.pointerDown(pad, { clientX: 5, clientY: 5, altKey: true })
+    fireEvent.pointerUp(pad, { clientX: 5, clientY: 5 })
+    expect(onPress).toHaveBeenCalledTimes(1)
+    expect(onApplyValues).not.toHaveBeenCalled()
+  })
+
+  it('offers Arm, or Disarm while armed, and never Pick up or View', async () => {
+    await drawArm(frame())
+    vi.useFakeTimers()
+    fireEvent.pointerDown(screen.getByRole('button'), { clientX: 5, clientY: 5 })
+    act(() => {
+      vi.advanceTimersByTime(600)
+    })
+    vi.useRealTimers()
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Arm', 'Assign to surface…'])
+    cleanup()
+
+    await drawArm(frame({ armed: true, armedUntilMs: performance.now() + 30_000 }))
+    vi.useFakeTimers()
+    fireEvent.pointerDown(screen.getByRole('button'), { clientX: 5, clientY: 5 })
+    act(() => {
+      vi.advanceTimersByTime(600)
+    })
+    vi.useRealTimers()
+    expect(screen.getAllByRole('menuitem')[0].textContent).toBe('Disarm')
+  })
+
+  it('draws its frozen face in the drag ghost', async () => {
+    const active = { data: { current: { type: 'busk-pad', at: AT, face: padFaceOf(armPad) } } } as unknown as Active
+    render(<>{renderDragOverlay(active)}</>)
+    expect(screen.getByText('Arm pyro')).toBeTruthy()
+    expect(screen.getByText('Arm')).toBeTruthy()
   })
 })

@@ -173,8 +173,9 @@ export function edgeDragRef(activeData: unknown): EdgeDragRef | null {
   const record = drag.record
   if (record.kind === 'PALETTE') return { kind: 'PALETTE', id: record.palette.id }
   if (record.kind === 'LOOK') return { kind: 'LOOK', id: record.look.id }
-  // A stack pad stays where it is placed (lighting7 busk-stack plan D9): no hand, so no edge drag.
-  if (record.kind === 'CUE_STACK') return null
+  // A stack pad and a desk function stay where they are placed (lighting7 busk-stack plan D9, pyro
+  // plan D9): no hand, so no edge drag.
+  if (record.kind === 'CUE_STACK' || record.kind === 'DESK_FUNCTION') return null
   return { kind: 'CUE', id: record.cue.id }
 }
 

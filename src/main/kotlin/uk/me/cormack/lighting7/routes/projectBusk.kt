@@ -16,6 +16,7 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import uk.me.cormack.lighting7.models.BUSK_WIDTHS
 import uk.me.cormack.lighting7.models.BuskBankKind
 import uk.me.cormack.lighting7.models.BuskFlow
+import uk.me.cormack.lighting7.models.BuskDeskFunction
 import uk.me.cormack.lighting7.models.BuskPadKind
 import uk.me.cormack.lighting7.models.DaoBuskBank
 import uk.me.cormack.lighting7.models.DaoBuskBanks
@@ -31,6 +32,7 @@ import uk.me.cormack.lighting7.models.DaoCueStack
 import uk.me.cormack.lighting7.models.DaoLook
 import uk.me.cormack.lighting7.models.DaoProject
 import uk.me.cormack.lighting7.models.DaoPalette
+import uk.me.cormack.lighting7.models.buskDeskFunction
 import uk.me.cormack.lighting7.models.buskPadKind
 import uk.me.cormack.lighting7.models.warnMalformedBuskPad
 import uk.me.cormack.lighting7.state.State
@@ -248,15 +250,9 @@ internal fun Route.routeApiRestProjectBusk(state: State) {
             val outcome = transaction(state.database) {
                 val bank = bankIn(project, resource.bankId) ?: return@transaction AddPadOutcome.NotFound
                 // After the bank, so a missing bank is a 404 before a malformed body is a 400.
-                val kind = buskPadKind(request.paletteId, request.lookId, request.cueId, request.cueStackId)
-                    ?: return@transaction AddPadOutcome.Invalid(PAD_NAMES_ONE)
-                val recordId = when (kind) {
-                    BuskPadKind.PALETTE -> request.paletteId
-                    BuskPadKind.LOOK -> request.lookId
-                    BuskPadKind.CUE -> request.cueId
-                    BuskPadKind.CUE_STACK -> request.cueStackId
-                }!!
-                appendBuskPad(state, project, bank, kind, recordId)
+                val target = padTargetOf(request.paletteId, request.lookId, request.cueId, request.cueStackId, request.deskFunction)
+                    .getOrElse { return@transaction AddPadOutcome.Invalid(it.message!!) }
+                appendBuskPad(state, project, bank, target)
             }
             when (outcome) {
                 AddPadOutcome.NotFound -> call.respond(HttpStatusCode.NotFound, ErrorResponse(BANK_NOT_FOUND))
@@ -352,7 +348,7 @@ internal data class BuskBankDto(
 
 /**
  * A pad: which kind it presses, and **the record's own summary DTO** — exactly one of [palette] /
- * [look] / [cue] is set, matching [kind].
+ * [look] / [cue] / [cueStack] is set, matching [kind], or for a desk-function pad [deskFunction].
  *
  * Embedded rather than flattened to a name, a swatch and a detail line, because the client already
  * derives a pad's face from the summary it holds for the library row — the swatch from the rows,
@@ -365,12 +361,14 @@ internal data class BuskBankDto(
 internal data class BuskPadDto(
     val id: Int,
     val uuid: String,
-    /** `PALETTE`, `LOOK`, `CUE` or `CUE_STACK`. */
+    /** `PALETTE`, `LOOK`, `CUE`, `CUE_STACK` or `DESK_FUNCTION`. */
     val kind: String,
     val palette: PaletteDto? = null,
     val look: LookDto? = null,
     val cue: BuskCueDto? = null,
     val cueStack: BuskCueStackDto? = null,
+    /** A `DESK_FUNCTION` pad's `BuskDeskFunction` name: `EFFECTS_ARM`. */
+    val deskFunction: String? = null,
 )
 
 /**
@@ -438,9 +436,9 @@ internal data class BuskLayoutBank(
 )
 
 /**
- * One pad appended to a bank. Exactly one of [paletteId] / [lookId] / [cueId] / [cueStackId], the
- * same rule [BuskLayoutPad] carries — there is no `padId`, because an append never names an existing
- * pad.
+ * One pad appended to a bank. Exactly one of [paletteId] / [lookId] / [cueId] / [cueStackId] /
+ * [deskFunction], the same rule [BuskLayoutPad] carries — there is no `padId`, because an append never
+ * names an existing pad.
  */
 @Serializable
 internal data class AddBuskPadRequest(
@@ -448,11 +446,13 @@ internal data class AddBuskPadRequest(
     val lookId: Int? = null,
     val cueId: Int? = null,
     val cueStackId: Int? = null,
+    val deskFunction: String? = null,
 )
 
 /**
- * Exactly one of [paletteId] / [lookId] / [cueId] / [cueStackId], the last a busk stack's (D9). Int
- * ids, like every REST body; uuids are sync's.
+ * Exactly one of [paletteId] / [lookId] / [cueId] / [cueStackId], the last a busk stack's (D9), or
+ * [deskFunction], a `BuskDeskFunction` name (pyro plan D9). Int ids, like every REST body; uuids are
+ * sync's.
  */
 @Serializable
 internal data class BuskLayoutPad(
@@ -461,6 +461,7 @@ internal data class BuskLayoutPad(
     val lookId: Int? = null,
     val cueId: Int? = null,
     val cueStackId: Int? = null,
+    val deskFunction: String? = null,
 )
 
 // ─── Outcomes ───────────────────────────────────────────────────────────
@@ -500,7 +501,7 @@ internal sealed interface AddPadOutcome {
 }
 
 /**
- * Append one pad pressing the [kind] record [recordId] to [bank]. **Must be called inside a
+ * Append one pad pressing [target] to [bank]. **Must be called inside a
  * transaction**, and the caller owns the `buskLayoutChanged` broadcast for the returned page.
  *
  * One append for every door that places a pad: the REST route, the hand's surface-side place
@@ -511,8 +512,7 @@ internal fun appendBuskPad(
     state: State,
     project: DaoProject,
     bank: DaoBuskBank,
-    kind: BuskPadKind,
-    recordId: Int,
+    target: PadTarget,
     buildPage: Boolean = true,
     records: BuskRecordCache = BuskRecordCache(state),
 ): AddPadOutcome {
@@ -522,7 +522,7 @@ internal fun appendBuskPad(
     // it: a pad row with no arm violates the `busk_pad_exactly_one_ref` check as soon as the
     // transaction flushes, so a refusal that had already created one would commit a 500 in place
     // of a 400.
-    val arm = when (val resolved = resolvePadRecord(project, kind, recordId, records)) {
+    val arm = when (val resolved = resolvePadRecord(project, target, records)) {
         is PadRecord.Refused -> return resolved.outcome
         is PadRecord.Found -> resolved
     }
@@ -536,10 +536,46 @@ internal fun appendBuskPad(
         look = arm.look
         cue = arm.cue
         cueStack = arm.cueStack
+        deskFunction = arm.deskFunction?.name
     }
     val page = bank.column.page
     return AddPadOutcome.Added(page.id.value, if (buildPage) records.pageDto(page) else null)
 }
+
+/** What a new or repointed pad presses: a record of a kind, by row id, or a desk function. */
+internal sealed interface PadTarget {
+    data class Record(val kind: BuskPadKind, val id: Int) : PadTarget {
+        init {
+            require(kind != BuskPadKind.DESK_FUNCTION) { "a desk function is no record" }
+        }
+    }
+
+    data class Function(val function: BuskDeskFunction) : PadTarget
+}
+
+/**
+ * The one target a REST body names — exactly one of its five fields, a desk function by its
+ * `BuskDeskFunction` name — or a failure carrying the 400's message.
+ */
+internal fun padTargetOf(paletteId: Int?, lookId: Int?, cueId: Int?, cueStackId: Int?, deskFunction: String?): Result<PadTarget> {
+    val kind = buskPadKind(paletteId, lookId, cueId, cueStackId, deskFunction)
+        ?: return Result.failure(IllegalArgumentException(PAD_NAMES_ONE))
+    return Result.success(
+        when (kind) {
+            BuskPadKind.PALETTE -> PadTarget.Record(kind, paletteId!!)
+            BuskPadKind.LOOK -> PadTarget.Record(kind, lookId!!)
+            BuskPadKind.CUE -> PadTarget.Record(kind, cueId!!)
+            BuskPadKind.CUE_STACK -> PadTarget.Record(kind, cueStackId!!)
+            BuskPadKind.DESK_FUNCTION -> PadTarget.Function(
+                buskDeskFunction(deskFunction) ?: return Result.failure(IllegalArgumentException(unknownDeskFunctionMessage(deskFunction!!))),
+            )
+        },
+    )
+}
+
+/** Why [name] is no desk function, as a REST body naming it is refused. */
+internal fun unknownDeskFunctionMessage(name: String) =
+    "Desk function '$name' is not one of ${BuskDeskFunction.entries.map { it.name }}"
 
 /** What a pad would press, found in [project], or the refusal a door answers. */
 internal sealed interface PadRecord {
@@ -548,17 +584,21 @@ internal sealed interface PadRecord {
         val look: DaoLook? = null,
         val cue: DaoCue? = null,
         val cueStack: DaoCueStack? = null,
+        val deskFunction: BuskDeskFunction? = null,
     ) : PadRecord
 
     data class Refused(val outcome: AddPadOutcome) : PadRecord
 }
 
 /**
- * The [kind] record [recordId] of [project] for a pad to press: absent is a [AddPadOutcome.Ref], and
- * a stack in the running order an [AddPadOutcome.InRunningOrder] (busk-stack plan D9).
+ * The record [target] names in [project] for a pad to press: absent is a [AddPadOutcome.Ref], and a
+ * stack in the running order an [AddPadOutcome.InRunningOrder] (busk-stack plan D9). A desk function
+ * is always found.
  */
-internal fun resolvePadRecord(project: DaoProject, kind: BuskPadKind, recordId: Int, records: BuskRecordCache): PadRecord =
-    when (kind) {
+internal fun resolvePadRecord(project: DaoProject, target: PadTarget, records: BuskRecordCache): PadRecord {
+    if (target is PadTarget.Function) return PadRecord.Found(deskFunction = target.function)
+    val (kind, recordId) = target as PadTarget.Record
+    return when (kind) {
         BuskPadKind.PALETTE -> records.palette(project, recordId)?.let { PadRecord.Found(palette = it) }
             ?: PadRecord.Refused(AddPadOutcome.Ref("palette", recordId))
         BuskPadKind.LOOK -> records.look(project, recordId)?.let { PadRecord.Found(look = it) }
@@ -569,13 +609,15 @@ internal fun resolvePadRecord(project: DaoProject, kind: BuskPadKind, recordId: 
             null -> PadRecord.Refused(AddPadOutcome.Ref("cue stack", recordId))
             else -> if (stack.inRunningOrder) PadRecord.Refused(AddPadOutcome.InRunningOrder(stack.name)) else PadRecord.Found(cueStack = stack)
         }
+        BuskPadKind.DESK_FUNCTION -> error("a desk function is no record")
     }
+}
 
 /** Why a pad cannot go in the Running bank [name]; the append and MCP's `set_busk_pads` both answer it. */
 internal fun runningBankMessage(name: String) = "Bank '$name' is a Running bank, which holds no pads"
 
-/** The append's exactly-one refusal, which MCP's `set_busk_pads` answers too. */
-internal const val PAD_NAMES_ONE = "A pad must name exactly one of paletteId, lookId, cueId or cueStackId"
+/** The append's and the layout write's exactly-one refusal. */
+internal const val PAD_NAMES_ONE = "A pad must name exactly one of paletteId, lookId, cueId, cueStackId or deskFunction"
 
 internal sealed interface BuskLayoutOutcome {
     data object NotFound : BuskLayoutOutcome
@@ -629,8 +671,8 @@ internal fun applyBuskLayout(
                     return BuskLayoutOutcome.Invalid(runningBankMessage(bank.name))
                 }
                 bank.pads.forEach { pad ->
-                    if (buskPadKind(pad.paletteId, pad.lookId, pad.cueId, pad.cueStackId) == null) {
-                        return BuskLayoutOutcome.Invalid("A pad in bank '${bank.name}' must name exactly one of paletteId, lookId, cueId or cueStackId")
+                    padTargetOf(pad.paletteId, pad.lookId, pad.cueId, pad.cueStackId, pad.deskFunction).onFailure {
+                        return BuskLayoutOutcome.Invalid("A pad in bank '${bank.name}': ${it.message}")
                     }
                 }
             }
@@ -721,6 +763,7 @@ internal fun applyBuskLayout(
                     pad.look = d.lookId?.let { looks.getValue(it) }
                     pad.cue = d.cueId?.let { cues.getValue(it) }
                     pad.cueStack = d.cueStackId?.let { stacks.getValue(it) }
+                    pad.deskFunction = d.deskFunction
                     keptPads += pad.id.value
                 }
             }
@@ -909,6 +952,7 @@ private fun DaoBuskPad.toDto(records: BuskRecordCache): BuskPadDto? {
         BuskPadKind.LOOK -> BuskPadDto(id.value, uuid.toString(), kind.name, look = records.dto(look!!))
         BuskPadKind.CUE -> BuskPadDto(id.value, uuid.toString(), kind.name, cue = records.dto(cue!!))
         BuskPadKind.CUE_STACK -> BuskPadDto(id.value, uuid.toString(), kind.name, cueStack = records.dto(cueStack!!))
+        BuskPadKind.DESK_FUNCTION -> BuskPadDto(id.value, uuid.toString(), kind.name, deskFunction = function!!.name)
     }
 }
 

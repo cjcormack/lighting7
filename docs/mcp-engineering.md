@@ -468,7 +468,9 @@ fade over its 3600 s, a speed master since deleted) is left out and named in `no
 is the busk view's own (`pageDtos`): pages, rows, columns, banks and pads, each pad with what it
 presses by id and name (a palette pad also as `paletteRef`, `pal:{uuid}`), each bank's `kind` (`PADS`, or
 `RUNNING` for a Running bank, with its `offPageOnly`), and `held` — a palette or Look pad's pad hold, a cue pad's cue held loose, a
-stack pad's stack running (hall-notes D6). A held palette or Look pad is playback, so
+stack pad's stack running (hall-notes D6), the arm pad's desk armed. The arm pad (pyro plan D9, D10) is
+named `function: "effectsArm"` — the read reports it so and the write's `ADD` and `REPLACE` take it, as
+`set_busk_layout`'s pads do — and no tool presses it, arms or fires. A held palette or Look pad is playback, so
 `clear_programmer` leaves it and `record_cue` does not read it, which the tool's description says. The write takes `changes`, each `ADD` (to the end of a bank, or at
 `position`), `MOVE` (a pad to another place, in its bank or another on any page), `REPLACE` (what a pad presses) or `REMOVE` (the bank closes up). Every
 problem — a record not in the project, a stack in the running order

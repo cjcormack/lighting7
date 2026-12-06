@@ -18,18 +18,20 @@ import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import uk.me.cormack.lighting7.models.BuskBankKind
+import uk.me.cormack.lighting7.models.BuskDeskFunction
 import uk.me.cormack.lighting7.models.BuskPadKind
 import uk.me.cormack.lighting7.models.DaoBuskBank
 import uk.me.cormack.lighting7.models.DaoBuskPad
 import uk.me.cormack.lighting7.models.DaoBuskPads
 import uk.me.cormack.lighting7.models.DaoProject
 import uk.me.cormack.lighting7.models.LayerSourceKind
+import uk.me.cormack.lighting7.models.buskDeskFunction
 import uk.me.cormack.lighting7.routes.AddPadOutcome
 import uk.me.cormack.lighting7.routes.BuskPageDto
 import uk.me.cormack.lighting7.routes.BuskPadDto
 import uk.me.cormack.lighting7.routes.BuskRecordCache
-import uk.me.cormack.lighting7.routes.PAD_NAMES_ONE
 import uk.me.cormack.lighting7.routes.PadRecord
+import uk.me.cormack.lighting7.routes.PadTarget
 import uk.me.cormack.lighting7.routes.appendBuskPad
 import uk.me.cormack.lighting7.routes.bankIn
 import uk.me.cormack.lighting7.routes.inRunningOrderMessage
@@ -74,6 +76,7 @@ internal class BuskPadTools(private val state: State) {
                 pad.look != null -> (LayerSourceKind.LOOK to pad.look.id) in held
                 pad.cue != null -> manager.holds.looseHeld(pad.cue.id)
                 pad.cueStack != null -> manager.isStackActive(pad.cueStack.id)
+                pad.deskFunction == BuskDeskFunction.EFFECTS_ARM.name -> state.effectsService.armed.value.armed
                 else -> false
             }
         }
@@ -98,7 +101,7 @@ internal class BuskPadTools(private val state: State) {
             val pageIds = LinkedHashSet<Int>()
             for (change in planned) {
                 when (change) {
-                    is Change.Add -> when (val added = appendBuskPad(state, project, change.bank, change.kind, change.recordId, buildPage = false, records = records)) {
+                    is Change.Add -> when (val added = appendBuskPad(state, project, change.bank, change.target, buildPage = false, records = records)) {
                         is AddPadOutcome.Added -> {
                             pageIds += added.pageId
                             if (change.position != null) {
@@ -114,6 +117,7 @@ internal class BuskPadTools(private val state: State) {
                         change.pad.look = change.record.look
                         change.pad.cue = change.record.cue
                         change.pad.cueStack = change.record.cueStack
+                        change.pad.deskFunction = change.record.deskFunction?.name
                         pageIds += change.pad.bank.column.page.id.value
                     }
                     is Change.Move -> {
@@ -165,7 +169,7 @@ internal class BuskPadTools(private val state: State) {
     private sealed interface Change {
         val at: String
 
-        data class Add(override val at: String, val bank: DaoBuskBank, val kind: BuskPadKind, val recordId: Int, val position: Int?) : Change
+        data class Add(override val at: String, val bank: DaoBuskBank, val target: PadTarget, val position: Int?) : Change
 
         sealed interface OnPad : Change { val pad: DaoBuskPad }
 
@@ -196,7 +200,7 @@ internal class BuskPadTools(private val state: State) {
                 ?: run { problems += "$at.$field must be an integer id"; null }
         }
         val named = RECORD_FIELDS.filter(::given)
-        fun record(): Pair<BuskPadKind, Int>? = padRecordOf(project, obj, at, problems)
+        fun record(): PadTarget? = padRecordOf(project, obj, at, problems)
         fun refusal(outcome: AddPadOutcome): String = when (outcome) {
             is AddPadOutcome.Ref -> "$at names a ${outcome.what} (${outcome.id}) that is not in this project"
             is AddPadOutcome.InRunningOrder -> "$at: ${inRunningOrderMessage(listOf(outcome.name))}"
@@ -228,18 +232,19 @@ internal class BuskPadTools(private val state: State) {
                 if (given("padId")) problems += "$at: an ADD makes a new pad, so it names a bankId, not a padId"
                 val bank = bank(required = true)
                 val position = position()
-                val (kind, recordId) = record() ?: return null
-                val found = resolvePadRecord(project, kind, recordId, records)
+                val target = record() ?: return null
+                val found = resolvePadRecord(project, target, records)
                 if (found is PadRecord.Refused) problems += refusal(found.outcome)
-                if (bank == null || found !is PadRecord.Found) null else Change.Add(at, bank, kind, recordId, position)
+                if (bank == null || found !is PadRecord.Found) null else Change.Add(at, bank, target, position)
             }
             "REPLACE" -> {
                 if (given("bankId") || given("position")) problems += "$at: a REPLACE keeps the pad where it is, so it names no bankId or position"
                 val pad = pad()
-                val (kind, recordId) = record() ?: return null
+                val target = record() ?: return null
                 // A pad re-sent naming the stack it already names passes, as the layout write lets it (D9).
-                val keeps = pad != null && kind == BuskPadKind.CUE_STACK && pad.readValues[DaoBuskPads.cueStack]?.value == recordId
-                when (val found = resolvePadRecord(project, kind, recordId, records)) {
+                val keeps = pad != null && target is PadTarget.Record && target.kind == BuskPadKind.CUE_STACK &&
+                    pad.readValues[DaoBuskPads.cueStack]?.value == target.id
+                when (val found = resolvePadRecord(project, target, records)) {
                     is PadRecord.Found -> pad?.let { Change.Replace(at, it, found) }
                     is PadRecord.Refused -> if (pad != null && keeps && found.outcome is AddPadOutcome.InRunningOrder) {
                         Change.Replace(at, pad, PadRecord.Found(cueStack = pad.cueStack))
@@ -333,6 +338,7 @@ internal class BuskPadTools(private val state: State) {
             }
         }
         pad.cueStack?.let { put("cueStackId", it.id); put("name", it.name) }
+        buskDeskFunction(pad.deskFunction)?.let { put("function", it.mcpName); put("name", it.label) }
     }
 
     private fun refused(message: String) = ToolExecutionResult(
@@ -346,24 +352,36 @@ internal class BuskPadTools(private val state: State) {
     }
 }
 
-/** The record fields a pad names exactly one of. */
-internal val RECORD_FIELDS = listOf("paletteId", "lookId", "cueId", "cueStackId")
+/** The fields a pad names exactly one of: a record's id, or a desk `function`. */
+internal val RECORD_FIELDS = listOf("paletteId", "lookId", "cueId", "cueStackId", "function")
+
+/** How MCP spells a desk function (pyro plan D10): `effectsArm`. */
+internal val BuskDeskFunction.mcpName: String
+    get() = name.lowercase().split('_').let { parts -> parts.first() + parts.drop(1).joinToString("") { it.replaceFirstChar(Char::uppercase) } }
+
+private const val PAD_NAMES_ONE_MCP = "A pad must name exactly one of paletteId, lookId, cueId, cueStackId or function"
 
 /**
- * The record a change or a layout pad names in [obj] — exactly one of [RECORD_FIELDS], a palette by its
- * id or `pal:{uuid}` (busk-surface-mcp plan D1) — as its kind and row id, or null with [problems]
- * grown. A palette uuid is resolved here, in [project]; an id's existence is the caller's resolve.
- * Must be called inside a transaction.
+ * What a change or a layout pad names in [obj] — exactly one of [RECORD_FIELDS], a palette by its id
+ * or `pal:{uuid}` (busk-surface-mcp plan D1), a desk function by its [mcpName] — or null with
+ * [problems] grown. A palette uuid is resolved here, in [project]; an id's existence is the caller's
+ * resolve. Must be called inside a transaction.
  */
-internal fun padRecordOf(project: DaoProject, obj: JsonObject, at: String, problems: MutableList<String>): Pair<BuskPadKind, Int>? {
+internal fun padRecordOf(project: DaoProject, obj: JsonObject, at: String, problems: MutableList<String>): PadTarget? {
     fun given(field: String): Boolean = obj[field].let { it != null && it !is JsonNull }
     val named = RECORD_FIELDS.filter(::given)
     if (named.size != 1) {
-        problems += "$at: $PAD_NAMES_ONE"
+        problems += "$at: $PAD_NAMES_ONE_MCP"
         return null
     }
     val field = named.single()
     val element = obj.getValue(field)
+    if (field == "function") {
+        val spelt = (element as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+        val function = BuskDeskFunction.entries.firstOrNull { it.mcpName == spelt }
+            ?: run { problems += "$at.function must be one of ${BuskDeskFunction.entries.joinToString { it.mcpName }}"; return null }
+        return PadTarget.Function(function)
+    }
     val id = if (field == "paletteId") {
         val ref = PaletteRef.parse(element, "$at.paletteId").getOrElse { problems += it.message!!; return null }!!
         when (ref) {
@@ -381,14 +399,15 @@ internal fun padRecordOf(project: DaoProject, obj: JsonObject, at: String, probl
         "cueId" -> BuskPadKind.CUE
         else -> BuskPadKind.CUE_STACK
     }
-    return kind to id
+    return PadTarget.Record(kind, id)
 }
 
 internal val getBuskPadsTool = ToolDef(
     name = "get_busk_pads",
     description = "List the current project's busk pages as the busk view lays them out: rows of columns of banks of pads, " +
         "each pad with what it presses — a palette, a Look, a cue (with the stacks and numbers it sits at) or a busk stack — " +
-        "by id and name, and whether it is held now: a palette or Look pad's hold, a cue pad's cue, a stack pad's stack running. " +
+        "by id and name, or the desk function it works (function: effectsArm, the arm pad), and whether it is held now: a " +
+        "palette or Look pad's hold, a cue pad's cue, a stack pad's stack running, the arm pad's desk armed. " +
         "A held palette or Look pad is playback above the cue stacks and below the programmer, so clear_programmer leaves it " +
         "and record_cue does not read it. A bank's kind is PADS, or RUNNING for a Running bank, which holds no pads and shows " +
         "the live stacks (offPageOnly: leaving out stacks with a pad on its page). " +
@@ -405,7 +424,8 @@ internal val setBuskPadsTool = ToolDef(
         "MOVE a pad to a position in its bank or into another bank on any page (it keeps its id and what it presses), " +
         "REPLACE what a pad presses, or REMOVE a pad (the bank's later pads close up). Positions count from 0 among the " +
         "bank's pads after the change. A pad presses exactly one of a palette (paletteId: its id or 'pal:{uuid}'), a Look, " +
-        "a cue or a busk stack (one out of the running order). A Running bank (kind RUNNING) holds no pads, so an ADD or " +
+        "a cue or a busk stack (one out of the running order), or is the arm pad (function: effectsArm), which the operator " +
+        "presses to arm and disarm the desk's pyro; nothing here arms or fires. A Running bank (kind RUNNING) holds no pads, so an ADD or " +
         "MOVE into one is refused. Changes apply in order. Pages, columns and banks are " +
         "set_busk_layout's; get_busk_pads lists their ids, and an undo gives the pads it puts back new ones, so read them " +
         "again after one. Every change is checked, every problem is answered at once, and one bad change writes nothing; " +
@@ -425,10 +445,15 @@ internal val setBuskPadsTool = ToolDef(
                         put("bankId", buildJsonObject { put("type", "integer"); put("description", "ADD: the bank the pad joins. MOVE: the bank it moves to; omit to stay in its own.") })
                         put("padId", buildJsonObject { put("type", "integer"); put("description", "MOVE, REPLACE and REMOVE: the pad.") })
                         put("position", buildJsonObject { put("type", "integer"); put("description", "ADD and MOVE: where in the bank, from 0. Omit for the end.") })
-                        put("paletteId", paletteRefSchema("ADD and REPLACE: give exactly one of paletteId, lookId, cueId, cueStackId. A palette's id or 'pal:{uuid}'."))
+                        put("paletteId", paletteRefSchema("ADD and REPLACE: give exactly one of paletteId, lookId, cueId, cueStackId, function. A palette's id or 'pal:{uuid}'."))
                         put("lookId", buildJsonObject { put("type", "integer") })
                         put("cueId", buildJsonObject { put("type", "integer") })
                         put("cueStackId", buildJsonObject { put("type", "integer"); put("description", "A busk stack: one in the running order is refused.") })
+                        put("function", buildJsonObject {
+                            put("type", "string")
+                            put("enum", buildJsonArray { BuskDeskFunction.entries.forEach { add(it.mcpName) } })
+                            put("description", "A desk-function pad: effectsArm is the arm pad, *Arm pyro*.")
+                        })
                     })
                     put("required", buildJsonArray { add("action") })
                 })

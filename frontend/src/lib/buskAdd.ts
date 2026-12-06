@@ -17,7 +17,8 @@ import { createSyncStore } from './syncStore'
 
 /** What the picker is placing. Just enough to name it in a toast and find it on a page. */
 export interface BuskAddRecord {
-  kind: BuskPadKind
+  /** A record has an id; a desk function names none, and is added from the busk library alone. */
+  kind: Exclude<BuskPadKind, 'DESK_FUNCTION'>
   id: number
   name: string
 }

@@ -894,8 +894,8 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
                 BuskPadKind.PALETTE -> DaoPalette.findById(id)?.project?.id?.value
                 BuskPadKind.LOOK -> DaoLook.findById(id)?.project?.id?.value
                 BuskPadKind.CUE -> DaoCue.findById(id)?.project?.id?.value
-                // The hand never holds a stack pad's stack.
-                BuskPadKind.CUE_STACK -> null
+                // The hand never holds a stack pad's stack or a desk function.
+                BuskPadKind.CUE_STACK, BuskPadKind.DESK_FUNCTION -> null
             } == projectId
         }
     }.getOrDefault(true)
@@ -1165,6 +1165,7 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
                         // The pad names the cue and nothing else: a press holds it loose (cue model plan D6).
                         BuskPadKind.CUE -> pad.uuid to PadRef.Cue(pad.cue!!.id.value)
                         BuskPadKind.CUE_STACK -> pad.uuid to PadRef.Stack(pad.cueStack!!.id.value)
+                        BuskPadKind.DESK_FUNCTION -> null
                         // A malformed pad is absent everywhere it is read, an LED included.
                         null -> null
                     }
@@ -1273,7 +1274,7 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
                     // collector must not have that escape it, so each is best-effort.
                     deskSelection.prune()
                     runCatching { buskPageState.reconcile() }
-                    BuskPadKind.entries.filter { it != BuskPadKind.CUE_STACK }.forEach { kind -> runCatching { handState.reconcile(kind) } }
+                    HandState.CARRIED.forEach { kind -> runCatching { handState.reconcile(kind) } }
                 } else {
                     // Before the publisher rebuilds: a selection naming the old project's heads must
                     // not survive into the new show's index, and an encoder bank pointing at an
@@ -1770,6 +1771,9 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
         // pyro plan step 22: cue_events rebuilt so an event may name no tube (all loaded tubes),
         // backed up first when it holds events. After step 21. `CueEventAllMigration.kt`.
         CueEventAllMigration.runIfNeeded(ds, database, dbPath)
+
+        // Step 23: busk_pads rebuilt to admit a desk-function pad. After step 22. `BuskPadFunctionMigration.kt`.
+        BuskPadFunctionMigration.runIfNeeded(ds, database, dbPath)
 
         databaseInitWindow = startedAt to java.time.Instant.now()
         return database

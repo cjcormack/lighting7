@@ -61,7 +61,7 @@ internal object BuskPadStackMigration {
             }
             exec("PRAGMA user_version = $BUSK_PAD_STACK_USER_VERSION", explicitStatementType = StatementType.OTHER)
         }
-        if (rebuild) logger.info("Busk pad stacks: rebuilt {} with a four-arm CHECK, {} pads carried; backup {}", TABLE, pads, backup ?: "skipped")
+        if (rebuild) logger.info("Busk pad stacks: rebuilt {} with the model's CHECK, {} pads carried; backup {}", TABLE, pads, backup ?: "skipped")
         return Outcome(rebuild, pads, backup)
     }
 

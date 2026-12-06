@@ -1,5 +1,6 @@
 import { vi } from "vitest"
 import type { BootStatus } from "@/api/bootStatusWsApi"
+import { DISARMED, type EffectsArmState } from "@/api/effectsApi"
 
 // Shared test helpers for driving the boot-status RTK Query endpoint under
 // vitest's jsdom environment. Not a test file (no `.test` suffix), so it isn't
@@ -438,6 +439,27 @@ export const stageRenderWs: {
   },
 }
 
+/**
+ * The desk's arm (`effects.armed`): spelled out rather than left to the fallback Proxy because
+ * `store/effects.ts` seeds its cache entry from `getArmed()`, and a test has to fire a frame.
+ */
+export const effectsWs: {
+  last: EffectsArmState
+  callback: null | ((state: EffectsArmState) => void)
+  fire: (state: EffectsArmState) => void
+  reset: () => void
+} = {
+  last: DISARMED,
+  callback: null,
+  fire: (state) => {
+    effectsWs.last = state
+    effectsWs.callback?.(state)
+  },
+  reset: () => {
+    effectsWs.last = DISARMED
+  },
+}
+
 const NO_RECENT_VALUES_MOCK = { projectId: null, lists: {} }
 
 export function lightingApiMock() {
@@ -710,6 +732,19 @@ export function lightingApiMock() {
       scenery: {
         getState: () => ({ projectId: null, entries: {} }),
         subscribe: noopSub,
+      },
+      effects: {
+        getArmed: () => effectsWs.last,
+        subscribeArmed: (fn: (state: EffectsArmState) => void) => {
+          effectsWs.callback = fn
+          return {
+            unsubscribe: () => {
+              if (effectsWs.callback === fn) effectsWs.callback = null
+            },
+          }
+        },
+        subscribeFired: noopSub,
+        subscribeSkipped: noopSub,
       },
       stageRender: {
         subscribe: (fn: (request: unknown) => void) => {

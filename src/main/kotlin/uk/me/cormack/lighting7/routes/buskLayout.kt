@@ -132,6 +132,7 @@ internal fun buskPageCountsFor(kind: BuskPadKind, ids: Collection<Int>): Map<Int
         BuskPadKind.LOOK -> DaoBuskPads.look
         BuskPadKind.CUE -> DaoBuskPads.cue
         BuskPadKind.CUE_STACK -> DaoBuskPads.cueStack
+        BuskPadKind.DESK_FUNCTION -> return emptyMap()
     }
     val pads = DaoBuskPad.find { recordColumn inList list }.toList()
     if (pads.isEmpty()) return emptyMap()

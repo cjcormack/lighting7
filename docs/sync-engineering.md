@@ -270,7 +270,7 @@ their embedded child arrays by `(sortOrder, uuid)` so the canonical output is de
 ## Format versioning
 
 `formatVersion.json` at repo root carries `{ formatVersion, minReader }`.
-Current writer emits `formatVersion = 64`, `minReader = 64`. Rules for future
+Current writer emits `formatVersion = 65`, `minReader = 65`. Rules for future
 phases:
 
 * New optional field → no version bump (`ignoreUnknownKeys = true`).
@@ -457,6 +457,19 @@ and an explicit list now write distinct orders (one whose orders do not rise is 
 position); a tie survives only in a home written before, and in its copies and imports. A desk plays
 such a tie in id order, but an export lists it by uuid, so a clone or an import of a tied home may
 play it the other way round.
+
+### Version 65 — Desk function pads
+
+Pyro plan D9: a busk pad may be a **desk function** rather than a record — `BuskPadJson` gains
+`deskFunction`, the fifth of its exactly-one references, a name: today only `EFFECTS_ARM`, the arm pad
+(`docs/lighting-composition-model.md` §"The busk layout"). A name rather than a uuid, so there is nothing
+to remap: a clone and a restore keep it as written. The importer drops, with a warning, a pad naming a
+function this desk does not know, and a pad naming one beside a record, as it drops any pad that names
+two. `RichProjectFixture`'s `moves` bank carries an arm pad. `SUPPORTED_FORMAT_VERSION = 65`;
+`MIN_SUPPORTED_FORMAT_VERSION` **stays 5**, and **`minReader` moves to 65**: a v64 reader would drop the
+arm pad as naming nothing and push the drop. A project with no arm pad exports byte for byte as at v64
+(only `formatVersion.json` says 65). The column took schema step 23, a table rebuild
+(`docs/database-engineering.md`).
 
 ### Version 64 — Fire all loaded
 

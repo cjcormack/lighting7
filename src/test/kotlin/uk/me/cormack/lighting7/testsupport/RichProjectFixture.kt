@@ -55,6 +55,7 @@ import uk.me.cormack.lighting7.models.encodeElementParams
 import uk.me.cormack.lighting7.models.CueStackType
 import uk.me.cormack.lighting7.models.CueType
 import uk.me.cormack.lighting7.models.BuskBankKind
+import uk.me.cormack.lighting7.models.BuskDeskFunction
 import uk.me.cormack.lighting7.models.BuskFlow
 import uk.me.cormack.lighting7.models.BuskRigCellMode
 import uk.me.cormack.lighting7.models.DaoBuskRigRow
@@ -1133,6 +1134,8 @@ fun seedRichProject(state: State): Int = transaction(state.database) {
     DaoBuskPad.new { bank = movesBank; sortOrder = 1; cue = looseCue }
     // A stack pad (v52) on the busk stack above (busk-stack plan D9).
     DaoBuskPad.new { bank = movesBank; sortOrder = 2; cueStack = songStack }
+    // The arm pad (v65), a desk function (pyro plan D9).
+    DaoBuskPad.new { bank = movesBank; sortOrder = 3; deskFunction = BuskDeskFunction.EFFECTS_ARM.name }
     DaoBuskBank.new {
         column = sideColumn; sortOrder = 1; name = "cues"; solo = false; flow = BuskFlow.WRAP.name
     }

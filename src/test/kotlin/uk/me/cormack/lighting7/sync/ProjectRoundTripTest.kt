@@ -57,6 +57,7 @@ import uk.me.cormack.lighting7.models.DaoCues
 import uk.me.cormack.lighting7.models.DaoCue
 import uk.me.cormack.lighting7.models.DaoInstall
 import uk.me.cormack.lighting7.state.State
+import uk.me.cormack.lighting7.sync.dto.BuskPadJson
 import uk.me.cormack.lighting7.sync.dto.BuskPageJson
 import uk.me.cormack.lighting7.sync.dto.BuskRigRowJson
 import uk.me.cormack.lighting7.sync.dto.CueJson
@@ -176,7 +177,7 @@ class ProjectRoundTripTest {
             if (!path.endsWith(".json")) continue
             for (name in old) assertTrue(name !in text, "$path says $name")
         }
-        assertEquals(FormatVersionJson(formatVersion = 64, minReader = 64), canonicalDecode(FormatVersionJson.serializer(), files.getValue("formatVersion.json")))
+        assertEquals(FormatVersionJson(formatVersion = 65, minReader = 65), canonicalDecode(FormatVersionJson.serializer(), files.getValue("formatVersion.json")))
     }
 
     /**
@@ -1308,7 +1309,7 @@ class ProjectRoundTripTest {
         assertEquals(listOf("PADS", "PADS", "PADS", "PADS", "RUNNING"), banks.map { it.kind })
         assertEquals(listOf(true, true, true, true, false), banks.map { it.offPageOnly })
         assertTrue(!doc.contains("\"PADS\""), "a pad bank's kind is its default, so omitted")
-        assertEquals(9, banks.sumOf { it.pads.size })
+        assertEquals(10, banks.sumOf { it.pads.size })
         val keys = banks.first()
         assertTrue(keys.solo)
         assertEquals(listOf("paletteUuid", "lookUuid", "cueUuid"), keys.pads.map { pad ->
@@ -1319,6 +1320,46 @@ class ProjectRoundTripTest {
             stream.toList().map { canonicalDecode(CueSlotJson.serializer(), Files.readString(it)) }
         }
         assertEquals(1, slots.count { it.lookUuid != null }, "the Look slot travels")
+    }
+
+    /**
+     * v65: the arm pad (pyro plan D9) is a desk function by name, naming no record, and comes back as it
+     * went; a desk function this reader does not know drops its pad and keeps the page.
+     */
+    @Test
+    fun `a desk-function pad exports by name and round-trips, and an unknown function drops its pad`() {
+        val projectId = seedRichProject(state)
+        ProjectExporter(state).export(projectId, exportDirA)
+        val file = Files.list(exportDirA.resolve("buskPages")).use { it.findFirst().get() }
+        val page = canonicalDecode(BuskPageJson.serializer(), Files.readString(file))
+        val arm = page.columns.flatMap { it.banks }.flatMap { it.pads }.single { it.deskFunction != null }
+        assertEquals(BuskPadJson(uuid = arm.uuid, sortOrder = 3, deskFunction = "EFFECTS_ARM"), arm)
+        val format = canonicalDecode(FormatVersionJson.serializer(), Files.readString(exportDirA.resolve("formatVersion.json")))
+        assertTrue(format.minReader >= 65, "a v64 reader would drop the pad and push its page back without it")
+        assertTrue(SUPPORTED_FORMAT_VERSION >= 65)
+
+        wipeDatabase()
+        val imported = ProjectImporter(state).import(exportDirA, nameOverride = null)
+        ProjectExporter(state).export(imported.projectId, exportDirB)
+        val back = Files.list(exportDirB.resolve("buskPages")).use { canonicalDecode(BuskPageJson.serializer(), Files.readString(it.findFirst().get())) }
+        assertEquals(page, back)
+
+        wipeDatabase()
+        val unknown = page.copy(columns = page.columns.map { column ->
+            column.copy(banks = column.banks.map { bank -> bank.copy(pads = bank.pads.map { if (it.uuid == arm.uuid) it.copy(deskFunction = "BLACKOUT") else it }) })
+        })
+        Files.writeString(file, canonicalEncode(BuskPageJson.serializer(), unknown))
+        val dropped = ProjectImporter(state).import(exportDirA, nameOverride = null)
+        val again = Files.createTempDirectory("sync-export-again-")
+        val pads = try {
+            ProjectExporter(state).export(dropped.projectId, again)
+            Files.list(again.resolve("buskPages")).use { canonicalDecode(BuskPageJson.serializer(), Files.readString(it.findFirst().get())) }
+                .columns.flatMap { it.banks }.flatMap { it.pads }
+        } finally {
+            again.toFile().deleteRecursively()
+        }
+        assertEquals(9, pads.size, "the unknown function's pad alone is dropped")
+        assertTrue(pads.none { it.deskFunction != null })
     }
 
     /**
@@ -1824,7 +1865,7 @@ class ProjectRoundTripTest {
             canonicalDecode(BuskPageJson.serializer(), Files.readString(stream.findFirst().get()))
         }
         val banks = page.columns.flatMap { it.banks }
-        assertEquals(8, banks.sumOf { it.pads.size }, "one pad fewer, nothing else lost")
+        assertEquals(9, banks.sumOf { it.pads.size }, "one pad fewer, nothing else lost")
         assertEquals(listOf("keys", "moves", "cues", "fx", "running"), banks.map { it.name })
         assertEquals(0, banks.first { it.name == "keys" }.pads.count { it.lookUuid != null }, "the dropped pad was the keys bank's Look")
         assertEquals(2, banks.first { it.name == "keys" }.pads.size)

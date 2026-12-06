@@ -73,8 +73,8 @@ internal object HandService {
                 BuskPadKind.PALETTE -> kind to pad.palette!!.id.value
                 BuskPadKind.LOOK -> kind to pad.look!!.id.value
                 BuskPadKind.CUE -> kind to pad.cue!!.id.value
-                // A stack pad stays where it is placed (busk-stack plan D9).
-                BuskPadKind.CUE_STACK -> null
+                // A stack pad stays where it is placed (busk-stack plan D9), and so does a desk function's.
+                BuskPadKind.CUE_STACK, BuskPadKind.DESK_FUNCTION -> null
             }
         }
     }
@@ -107,7 +107,7 @@ internal object HandService {
             BuskPadKind.CUE -> records.cue(project, id)?.let {
                 HandState.Held(kind, it.id.value, it.uuid.toString(), cue = records.dto(it), pickedUpOn = pickedUpOn)
             }
-            BuskPadKind.CUE_STACK -> null
+            BuskPadKind.CUE_STACK, BuskPadKind.DESK_FUNCTION -> null
         }
     }
 
@@ -135,8 +135,7 @@ internal object HandService {
                 state = state,
                 project = project,
                 bank = bank,
-                kind = held.kind,
-                recordId = held.id,
+                target = PadTarget.Record(held.kind, held.id),
                 // A button has nowhere to put a page document; it needs the id to broadcast and
                 // nothing else, and building the rest would be several queries per press.
                 buildPage = false,

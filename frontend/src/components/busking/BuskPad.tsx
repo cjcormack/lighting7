@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 import { useDraggable, useDroppable } from '@dnd-kit/core'
-import { AudioWaveform, Eye, Hand, Layers, ListChecks, Play, RotateCcw, Square, StepBack, Undo2, X } from 'lucide-react'
+import { AudioWaveform, Eye, Flame, Hand, Layers, ListChecks, Play, RotateCcw, Square, StepBack, Undo2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
   ContextMenu,
@@ -14,6 +14,7 @@ import { registerDragOverlay } from '@/components/dnd/dragOverlayRegistry'
 import type { BuskPad } from '@/api/buskApi'
 import type { CueRing } from '@/api/cueHoldsApi'
 import type { CueStack } from '@/api/cueStacksApi'
+import { DISARMED, type EffectsArmState } from '@/api/effectsApi'
 import { useAnimatedProgress, useFadeRemainMs } from '@/hooks/useAnimatedProgress'
 import { nextInLabel, stackRunPositionLabel, useStackRun, type StackRun } from '@/hooks/useStackRun'
 import { heldByLabel, stackPadCueLabel, type StackHolding } from './stackPad'
@@ -23,11 +24,13 @@ import { useBuskEdit } from './BuskEditProvider'
 import type { FxPresence } from './buskingTypes'
 import { FxPadDetail } from './FxPadDetail'
 import {
+  armPadState,
   FX_GLYPH_CLASS,
   PAD_FACE_SHELL,
   PAD_SHELL,
   padFaceOf,
   padPresenceClass,
+  type ArmPadTone,
   type PadFace,
 } from './padFace'
 import { buskDragData, DROP_DEPTH, liftsBank, type BuskDropData, type BuskPadDragData } from './buskDnd'
@@ -36,6 +39,9 @@ import type { PressInto } from '@/hooks/usePress'
 import { CopyOscAddressMenu } from '@/components/osc/CopyOscAddressMenu'
 import { AssignToSurfaceMenuItem } from '@/components/surfaces/AssignToSurface'
 import { useCurrentProjectQuery } from '@/store/projects'
+import { useEffectsArmQuery } from '@/store/effects'
+import { useArmCountdown } from '@/components/effects/useArmCountdown'
+import { useCannons } from '@/components/effects/useCannons'
 
 /** A busk pad presses the programmer: it has no focused Look to write into. */
 const PROGRAMMER_INTO: PressInto = { kind: 'programmer' }
@@ -175,6 +181,38 @@ function StackFace({
   )
 }
 
+const ARM_TONE_CLASS: Record<ArmPadTone, string> = {
+  idle: 'bg-card',
+  armed: 'border-red-500 bg-red-600/25 ring-1 ring-red-500/50',
+  blind: 'border-amber-500 bg-amber-500/20 ring-1 ring-amber-500/40',
+}
+
+/** The arm pad's face: *Arm pyro* over the desk's arm, or over its frozen line in the hookless ghost. */
+function ArmPadFace({ face, arm }: { face: PadFace; arm: EffectsArmState | null }) {
+  const tone = arm == null ? 'idle' : armPadState(arm.armed, arm.rehearsal, null, 0).tone
+  return (
+    <>
+      <span className="flex items-center gap-1.5">
+        <Flame className={cn('size-3 shrink-0', tone === 'armed' ? 'text-red-500' : tone === 'blind' ? 'text-amber-500' : 'text-muted-foreground')} />
+        <span className="text-sm font-medium leading-tight">{face.name}</span>
+      </span>
+      <span className="mt-0.5 line-clamp-1 text-[10px] leading-tight text-muted-foreground tabular-nums">
+        {arm == null ? face.detail : <ArmPadDetail arm={arm} />}
+      </span>
+    </>
+  )
+}
+
+/** Below the pad so only an arm pad ticks with the countdown and follows the rig's cannons. */
+function ArmPadDetail({ arm }: { arm: EffectsArmState }) {
+  const seconds = useArmCountdown(arm)
+  const { data: project } = useCurrentProjectQuery()
+  const cannons = useCannons(project?.id ?? null)
+  const keys = new Set(cannons.map((c) => c.key))
+  const loaded = arm.tubes.filter((t) => keys.has(t.fixture)).length
+  return <>{armPadState(arm.armed, arm.rehearsal, seconds, loaded).detail}</>
+}
+
 function BlankLine() {
   return (
     <span aria-hidden className="text-[10px]">
@@ -267,7 +305,11 @@ export function BuskPadButton({
   const face = padFaceOf(pad)
   const isCue = face.kind === 'CUE'
   const isStack = face.kind === 'CUE_STACK'
+  const isArm = face.kind === 'DESK_FUNCTION'
   const stackView = useStackRun(isStack ? stack : null)
+  const { data: armData } = useEffectsArmQuery(undefined, { skip: !isArm })
+  const arm = armData ?? DISARMED
+  const armTone = armPadState(arm.armed, arm.rehearsal, null, 0).tone
   const name = isStack ? (stack?.name ?? face.name) : face.name
   const id = buskPadId(at)
   const heldLine = isCue && cueRing === 'stack' && !editing && heldBy != null ? heldBy : null
@@ -315,7 +357,7 @@ export function BuskPadButton({
    * `pointerup`, which carries no modifier of its own here, so the down's is kept in `altRef`.
    */
   const altRef = useRef(false)
-  const valuesOnAlt = !isCue && !isStack && onApplyValues != null
+  const valuesOnAlt = !isCue && !isStack && !isArm && onApplyValues != null
   const { handlers: holdHandlers } = useLongPress({
     onLongPress: (origin) => dispatchSyntheticContextMenu(triggerRef.current, origin),
     onPress: () => (valuesOnAlt && altRef.current ? onApplyValues?.() : onPress()),
@@ -337,12 +379,14 @@ export function BuskPadButton({
         {...(editing ? listeners : handlers)}
         // The notes are off the pad's face — the mock has room for a name and one line of detail.
         title={editing ? name : (face.notes ?? name)}
-        aria-pressed={isStack ? (stackView?.running ?? false) : isCue ? cueRing === 'loose' : presence !== 'none'}
+        aria-pressed={isArm ? arm.armed : isStack ? (stackView?.running ?? false) : isCue ? cueRing === 'loose' : presence !== 'none'}
         className={cn(
           PAD_SHELL,
           'w-full',
           isStack ? STACK_SHELL : isCue ? CUE_SHELL : PAD_FACE_SHELL,
-          isStack
+          isArm
+            ? ARM_TONE_CLASS[armTone]
+            : isStack
             ? cn('bg-card', stackView?.running && 'border-green-500 bg-green-500/25 ring-1 ring-green-500/50')
             : isCue
             ? cn(
@@ -361,14 +405,16 @@ export function BuskPadButton({
           isDragging && 'opacity-40',
         )}
       >
-        {isStack ? (
+        {isArm ? (
+          <ArmPadFace face={face} arm={arm} />
+        ) : isStack ? (
           <StackFace face={face} name={name} run={stackView} />
         ) : isCue ? (
           <CueFace face={face} />
         ) : (
           <LookFace face={face} pad={pad} presence={presence} live />
         )}
-        {!isCue && !isStack && presence !== 'none' && (
+        {!isCue && !isStack && !isArm && presence !== 'none' && (
           <div
             className={cn(
               'absolute top-1.5 right-1.5 size-2 rounded-full',
@@ -414,6 +460,25 @@ export function BuskPadButton({
   // No menu while editing: there the pad is a drag handle, `useLongPress` is disabled and the only
   // gestures are drag and the cross.
   if (editing) return body
+
+  // The arm pad's menu (pyro plan D9): its tap named. No *Pick up* and no *View*: it holds no record.
+  if (isArm) {
+    return (
+      <ContextMenu>
+        <ContextMenuTrigger asChild>{body}</ContextMenuTrigger>
+        <ContextMenuContent>
+          <ContextMenuItem onSelect={onPress}>
+            <Flame className="mr-2 size-4" />
+            {arm.armed ? 'Disarm' : 'Arm'}
+          </ContextMenuItem>
+          {pad.id != null && <PadOscAddress padId={pad.id} />}
+          {pad.uuid != null && (
+            <AssignToSurfaceMenuItem target={{ name: face.name, subjects: [{ type: 'record', kind: 'PAD', uuid: pad.uuid }] }} menu="context" />
+          )}
+        </ContextMenuContent>
+      </ContextMenu>
+    )
+  }
 
   // A stack pad's menu (busk-stack plan D9): GO, Back and Release where each does something, and
   // View. No *Pick up*: the hand carries palettes, Looks and cues, and a stack pad stays put.
@@ -529,7 +594,9 @@ function PadGhost({ face }: { face: PadFace }) {
       )}
       style={{ transform: 'rotate(-2deg)' }}
     >
-      {isStack ? (
+      {face.kind === 'DESK_FUNCTION' ? (
+        <ArmPadFace face={face} arm={null} />
+      ) : isStack ? (
         <StackFace face={face} name={face.name} run={null} />
       ) : isCue ? (
         <CueFace face={face} />

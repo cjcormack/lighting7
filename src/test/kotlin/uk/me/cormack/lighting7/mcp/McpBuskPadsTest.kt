@@ -104,6 +104,25 @@ class McpBuskPadsTest : RouteIntegrationTest() {
         }
     }
 
+    @Test
+    fun `set_busk_pads places the arm pad by its function, get_busk_pads reports it held while armed, and an unknown function is refused`() {
+        val l = layout()
+        val pad = pads(onlyPage(ok("set_busk_pads", """{"changes":[{"action":"ADD","bankId":${l.bankA},"function":"effectsArm"}]}""")), l.bankA).single()
+        assertEquals(listOf("DESK_FUNCTION", "effectsArm", "Arm pyro"), listOf("kind", "function", "name").map { pad[it]!!.jsonPrimitive.content })
+        assertEquals("false", pad["held"]!!.jsonPrimitive.content)
+
+        state.effectsService.arm()
+        assertEquals("true", pads(onlyPage(ok("get_busk_pads", "{}")), l.bankA).single()["held"]!!.jsonPrimitive.content)
+        state.effectsService.disarm("test")
+
+        val unknown = call("set_busk_pads", """{"changes":[{"action":"ADD","bankId":${l.bankA},"function":"blackout"}]}""")
+        assertFalse(unknown.success)
+        assertTrue("changes[0].function must be one of effectsArm" in unknown.description, unknown.description)
+        val both = call("set_busk_pads", """{"changes":[{"action":"ADD","bankId":${l.bankA},"function":"effectsArm","lookId":${lookId("Warm")}}]}""")
+        assertFalse(both.success)
+        assertTrue("exactly one of paletteId, lookId, cueId, cueStackId or function" in both.description, both.description)
+    }
+
     private fun ids(page: JsonObject, bankId: Int): List<Int> = pads(page, bankId).map { it["padId"]!!.jsonPrimitive.int }
 
     @Test

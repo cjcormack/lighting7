@@ -1,4 +1,4 @@
-import type { BuskCueEntry, BuskPad, BuskPadKind } from '@/api/buskApi'
+import { BUSK_DESK_FUNCTION_LABELS, type BuskCueEntry, type BuskPad, type BuskPadKind } from '@/api/buskApi'
 import type { LookSummary } from '@/api/looksApi'
 import type { PaletteSummary } from '@/api/palettesApi'
 import { FAMILY_LABELS } from '@/lib/attributeFamily'
@@ -176,7 +176,33 @@ export function padFaceOf(pad: BuskPad): PadFace {
       stackName: null,
     }
   }
+  // The arm pad's frozen face; the pad reads the desk's arm over it (`ArmPadFace`).
+  if (pad.kind === 'DESK_FUNCTION' && pad.deskFunction != null) {
+    return {
+      kind: 'DESK_FUNCTION',
+      name: BUSK_DESK_FUNCTION_LABELS[pad.deskFunction],
+      detail: 'Arm',
+      swatch: null,
+      isFx: false,
+      notes: null,
+      cueNumber: null,
+      stackName: null,
+    }
+  }
   return { ...EMPTY_FACE, kind: pad.kind }
+}
+
+/** How the arm pad draws: the desk's arm, and whether Blind is rehearsing every fire. */
+export type ArmPadTone = 'idle' | 'armed' | 'blind'
+
+/**
+ * The arm pad's live tone and second line (pyro plan §4): red with the countdown while armed, amber
+ * *Blind: rehearsing* in Blind, the loaded count otherwise.
+ */
+export function armPadState(armed: boolean, rehearsal: boolean, seconds: number | null, loaded: number): { tone: ArmPadTone; detail: string } {
+  if (rehearsal) return { tone: 'blind', detail: armed && seconds != null ? `Blind: rehearsing · ${seconds} s` : 'Blind: rehearsing' }
+  if (armed) return { tone: 'armed', detail: seconds != null ? `${seconds} s · tap to disarm` : 'tap to disarm' }
+  return { tone: 'idle', detail: `${loaded} loaded` }
 }
 
 /**
