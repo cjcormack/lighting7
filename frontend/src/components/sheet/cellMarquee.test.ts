@@ -3,7 +3,7 @@ import { columnRange, rectFrom, rowIndexRange } from './cellMarquee'
 import type { ColumnBand } from './cellMarquee'
 import type { ColumnKey } from '../fixtures-list/columns'
 
-const GEO = { scrollTop: 0, headerHeight: 32, rowHeight: 36, rowCount: 10 }
+const GEO = { headerHeight: 32, rowHeight: 36, rowCount: 10 }
 
 describe('rectFrom', () => {
   it('normalises an up-left drag', () => {
@@ -18,21 +18,25 @@ describe('rectFrom', () => {
 })
 
 describe('rowIndexRange', () => {
-  it('maps client y to row indices past the sticky header', () => {
-    // Row 0 spans content 0-36, i.e. client 32-68 with the header above it.
+  it('maps content y to row indices past the sticky header', () => {
+    // Row 0 spans rows 0-36, i.e. content 32-68 with the header above it.
     expect(rowIndexRange({ top: 33, bottom: 67 }, GEO)).toEqual([0, 0])
-    // 140 is client for content 108, exactly row 3's top edge — zero pixels of it are covered, so
+    // 140 is content for row offset 108, exactly row 3's top edge — zero pixels of it are covered, so
     // it is not selected. Same strictness as `columnRange`.
     expect(rowIndexRange({ top: 33, bottom: 140 }, GEO)).toEqual([0, 2])
     expect(rowIndexRange({ top: 33, bottom: 141 }, GEO)).toEqual([0, 3])
   })
 
-  it('accounts for scroll — the rows it selects have no DOM node', () => {
-    // The point of doing this arithmetically: at this offset rows 0-2 are not rendered at all, so
-    // any hit-test against elements would miss them.
-    expect(
-      rowIndexRange({ top: 33, bottom: 67 }, { ...GEO, scrollTop: 360, rowCount: 20 }),
-    ).toEqual([10, 10])
+  it('reaches rows scrolled out of view — the rows it selects have no DOM node', () => {
+    // The point of doing this arithmetically: scrolled 360px down, rows 0-2 are not rendered at
+    // all, so any hit-test against elements would miss them.
+    expect(rowIndexRange({ top: 33 + 360, bottom: 67 + 360 }, { ...GEO, rowCount: 20 })).toEqual([10, 10])
+  })
+
+  it('keeps the rows above the viewport once a drag has scrolled past them', () => {
+    // Pressed on row 1 at scrollTop 0, dragged down until the list has scrolled 360px: the press
+    // stays at content 70 and every row from it down to the pointer is covered.
+    expect(rowIndexRange({ top: 70, bottom: 600 + 360 }, { ...GEO, rowCount: 40 })).toEqual([1, 25])
   })
 
   it('clamps to the ends rather than running past them', () => {

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useLongPress } from '@/hooks/useLongPress'
-import { columnRange, rectFrom, rowIndexRange, type ColumnBand } from './cellMarquee'
+import { columnRange, rectFrom, rowIndexRange, type ColumnBand, type MarqueeRect } from './cellMarquee'
 import { latchedIntent, listSelectionIntentFor } from './listSelectionModel'
 import type { CellRef, RowId } from './cellSelectionModel'
 import type { CellSelection } from './useCellSelection'
@@ -129,6 +129,7 @@ export function useCellMarquee<C extends string, R extends MarqueeRow = MarqueeR
     pointerId: number
     /** The rows wrapper the press landed on — the hold arms from a timer, with no event to read it from. */
     el: HTMLElement
+    /** The press in content space, so it stays on its row and column while the list scrolls. */
     start: { x: number; y: number }
     /** The same point in viewport space, for the scope chip the hold draws before any move. */
     client: { x: number; y: number }
@@ -143,6 +144,9 @@ export function useCellMarquee<C extends string, R extends MarqueeRow = MarqueeR
   } | null>(null)
   const bandsRef = useRef<ColumnBand<C>[] | null>(null)
   const headerHeightRef = useRef(0)
+  /** The name column's right edge in scroller-client space; 0 when the sheet has none. */
+  const nameRightRef = useRef(0)
+  const unwatchScrollRef = useRef<(() => void) | null>(null)
   const autoScrollRef = useRef<number | null>(null)
   /** Last pointer position in scroller-client space, so the autoscroll loop can extend the drag. */
   const lastPosRef = useRef({ x: 0, y: 0 })
@@ -175,7 +179,7 @@ export function useCellMarquee<C extends string, R extends MarqueeRow = MarqueeR
     onDragChangeRef.current?.(next)
   }, [])
   /**
-   * Column extents, measured from the sticky header.
+   * Column extents in content space, measured from the sticky header.
    *
    * Measured rather than recomputed from `gridTemplateColumns`: that template carries a `min()` and
    * a `1fr` distribution, and a JS re-implementation would be a second source of truth. Cached per
@@ -185,7 +189,7 @@ export function useCellMarquee<C extends string, R extends MarqueeRow = MarqueeR
     const scroller = scrollRef.current
     if (!scroller) return []
     const cells = scroller.querySelectorAll('[data-column-header]')
-    const origin = scroller.getBoundingClientRect().left
+    const origin = scroller.getBoundingClientRect().left - scroller.scrollLeft
     const out: ColumnBand<C>[] = []
     cells.forEach((el) => {
       const col = el.getAttribute('data-column-header') as C | null
@@ -205,20 +209,33 @@ export function useCellMarquee<C extends string, R extends MarqueeRow = MarqueeR
       cancelAnimationFrame(autoScrollRef.current)
       autoScrollRef.current = null
     }
+    unwatchScrollRef.current?.()
+    unwatchScrollRef.current = null
   }, [])
 
   const isSelectableRef = useRef(isSelectableRow)
   isSelectableRef.current = isSelectableRow
 
+  /** The rectangle from the press to the last pointer position, both in content space. */
+  const currentRect = useCallback((): MarqueeRect | null => {
+    const scroller = scrollRef.current
+    const drag = dragRef.current
+    if (!scroller || !drag) return null
+    // Under the sticky name column and header the pointer is over content that is scrolled out of
+    // sight, so it counts as being at their edge; past the scroller's far edges it counts as at
+    // those, or the band would reach past the content, grow the scroll extent, and the edge loop
+    // would chase it forever. A scroller with no layout has no far edge to clamp to.
+    const toEdge = (v: number, edge: number) => (edge > 0 ? Math.min(v, edge) : v)
+    const { x: px, y: py } = lastPosRef.current
+    const x = toEdge(drag.mode === 'cells' ? Math.max(px, nameRightRef.current) : px, scroller.clientWidth)
+    const y = toEdge(Math.max(py, headerHeightRef.current), scroller.clientHeight)
+    return rectFrom(drag.start, { x: x + scroller.scrollLeft, y: y + scroller.scrollTop })
+  }, [scrollRef])
+
   /** The selectable rows the rectangle covers, in display order. */
   const rowsFor = useCallback(
-    (endX: number, endY: number): R[] => {
-      const scroller = scrollRef.current
-      const drag = dragRef.current
-      if (!scroller || !drag) return []
-      const rect = rectFrom(drag.start, { x: endX, y: endY })
+    (rect: MarqueeRect): R[] => {
       const range = rowIndexRange(rect, {
-        scrollTop: scroller.scrollTop,
         headerHeight: headerHeightRef.current,
         rowHeight,
         rowCount: rowsRef.current.length,
@@ -231,18 +248,15 @@ export function useCellMarquee<C extends string, R extends MarqueeRow = MarqueeR
       }
       return out
     },
-    [rowHeight, scrollRef],
+    [rowHeight],
   )
 
   const hitsFor = useCallback(
-    (endX: number, endY: number): CellRef<C>[] => {
-      const drag = dragRef.current
-      if (!drag) return []
-      const rect = rectFrom(drag.start, { x: endX, y: endY })
+    (rect: MarqueeRect): CellRef<C>[] => {
       const cols = columnRange<C>(rect, bandsRef.current ?? [])
       if (cols.length === 0) return []
       const hits: CellRef<C>[] = []
-      for (const row of rowsFor(endX, endY)) {
+      for (const row of rowsFor(rect)) {
         for (const col of cols) hits.push({ rowId: row.id, col })
       }
       return hits
@@ -252,22 +266,19 @@ export function useCellMarquee<C extends string, R extends MarqueeRow = MarqueeR
 
   /** Redraw the band and re-resolve the hits from the last known pointer position. */
   const updateFromPointer = useCallback(() => {
-    const scroller = scrollRef.current
     const drag = dragRef.current
-    if (!scroller || !drag?.dragged) return
-    const { x, y } = lastPosRef.current
-    const rect = rectFrom(drag.start, { x, y })
-    // The band is drawn inside the ROWS wrapper, whose origin is below the sticky header and at
-    // content x/y 0 — but `rect` is in scroller-client space. Both offsets have to come off, or the
-    // rubber band sits a header's height below the cells it is actually selecting.
+    const rect = currentRect()
+    if (!rect || !drag?.dragged) return
+    // The band is drawn inside the ROWS wrapper, whose origin is content x 0 but below the sticky
+    // header, so the header's height comes off or the band sits that far below its cells.
     setBand({
-      left: rect.left + scroller.scrollLeft,
-      top: rect.top + scroller.scrollTop - headerHeightRef.current,
+      left: rect.left,
+      top: rect.top - headerHeightRef.current,
       width: rect.right - rect.left,
       height: rect.bottom - rect.top,
     })
     if (drag.mode === 'rows') {
-      const covered = rowsFor(x, y).map((row) => row.id)
+      const covered = rowsFor(rect).map((row) => row.id)
       // Shift has no distinct meaning for a rectangle — the rectangle *is* the range — so it
       // replaces, as it does for cells (`applyCellSelection`). ⌘ accumulates onto the selection
       // the drag began over, not onto its own last frame, so shrinking the rectangle un-selects.
@@ -293,11 +304,11 @@ export function useCellMarquee<C extends string, R extends MarqueeRow = MarqueeR
       onRowMarqueeRef.current?.(ids)
       return
     }
-    selectionRef.current?.select(hitsFor(x, y), drag.intent)
-  }, [hitsFor, rowsFor, scrollRef])
+    selectionRef.current?.select(hitsFor(rect), drag.intent)
+  }, [currentRect, hitsFor, rowsFor])
 
-  // The rAF loop closes over its first `step`, so it reads the callback through a ref rather than
-  // capturing a stale one.
+  // Read through a ref by the scroll listener and the hold, which are set up once and would
+  // otherwise capture a stale callback.
   const updateFromPointerRef = useRef(updateFromPointer)
   updateFromPointerRef.current = updateFromPointer
 
@@ -314,13 +325,22 @@ export function useCellMarquee<C extends string, R extends MarqueeRow = MarqueeR
     // On the plain lists text stays selectable until this moment (see the rows wrapper), so the
     // five pixels before the threshold may have started a text selection; drop it.
     window.getSelection()?.removeAllRanges()
+    // A scroll under a held drag — the edge loop's, or a wheel's — moves the content without a
+    // pointer move, so the rectangle is re-resolved from the scroll itself. Attached here, to the
+    // node the drag is on, and removed with the drag.
+    const scroller = scrollRef.current
+    if (scroller) {
+      const onScroll = () => updateFromPointerRef.current()
+      scroller.addEventListener('scroll', onScroll, { passive: true })
+      unwatchScrollRef.current = () => scroller.removeEventListener('scroll', onScroll)
+    }
     try {
       drag.el.setPointerCapture(drag.pointerId)
     } catch {
       // Safari throws when the pointer has already been released. Losing capture only means
       // the drag ends at the edge of the element, which is survivable.
     }
-  }, [setDragging])
+  }, [scrollRef, setDragging])
 
   /**
    * The edge-scroll loop, started by the first move of a live marquee rather than by `arm()`.
@@ -335,13 +355,8 @@ export function useCellMarquee<C extends string, R extends MarqueeRow = MarqueeR
       const el = scrollRef.current
       if (!el || !dragRef.current?.dragged) return
       const { y: yNow } = lastPosRef.current
-      const before = el.scrollTop
       if (yNow < AUTOSCROLL_EDGE_PX) el.scrollTop -= AUTOSCROLL_SPEED_PX
       else if (yNow > el.clientHeight - AUTOSCROLL_EDGE_PX) el.scrollTop += AUTOSCROLL_SPEED_PX
-      // Re-resolve after scrolling: the pointer has not moved, but the CONTENT under it has, so
-      // without this the marquee would stop growing the moment the operator held still at the
-      // edge — which looks exactly like autoscroll being broken.
-      if (el.scrollTop !== before) updateFromPointerRef.current()
       autoScrollRef.current = requestAnimationFrame(step)
     }
     autoScrollRef.current = requestAnimationFrame(step)
@@ -359,7 +374,11 @@ export function useCellMarquee<C extends string, R extends MarqueeRow = MarqueeR
       arm()
       // Select the cell under the finger now, before any move: the acknowledgement that the hold
       // took, and the start of the rectangle the finger is about to draw.
-      lastPosRef.current = drag.start
+      const scroller = scrollRef.current
+      lastPosRef.current = {
+        x: drag.start.x - (scroller?.scrollLeft ?? 0),
+        y: drag.start.y - (scroller?.scrollTop ?? 0),
+      }
       setChip({ x: drag.client.x, y: drag.client.y })
       updateFromPointerRef.current()
     },
@@ -404,6 +423,7 @@ export function useCellMarquee<C extends string, R extends MarqueeRow = MarqueeR
       const nameRight =
         (scroller.querySelector('[data-grid-name-header]')?.getBoundingClientRect().right ?? origin.left) -
         origin.left
+      nameRightRef.current = nameRight
       const mode: 'cells' | 'rows' = x < nameRight ? 'rows' : 'cells'
       if (mode === 'rows' ? !onRowMarqueeRef.current : !selectionRef.current) return
       // The base a ⌘-drag accumulates onto, taken now: the selection can move under a live drag
@@ -417,7 +437,7 @@ export function useCellMarquee<C extends string, R extends MarqueeRow = MarqueeR
       dragRef.current = {
         pointerId: e.pointerId,
         el: e.currentTarget as HTMLElement,
-        start: { x, y: e.clientY - origin.top },
+        start: { x: x + scroller.scrollLeft, y: e.clientY - origin.top + scroller.scrollTop },
         client: { x: e.clientX, y: e.clientY },
         intent: latchedIntent(listSelectionIntentFor(e), addLatchRef.current),
         hold: isHold,
@@ -468,7 +488,9 @@ export function useCellMarquee<C extends string, R extends MarqueeRow = MarqueeR
           hold.onPointerMove(e)
           return
         }
-        if (Math.hypot(x - drag.start.x, y - drag.start.y) < DRAG_THRESHOLD_PX) return
+        const dx = e.clientX - drag.client.x
+        const dy = e.clientY - drag.client.y
+        if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return
         arm()
       }
 
