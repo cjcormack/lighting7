@@ -7,8 +7,12 @@ import uk.me.cormack.lighting7.dmx.Universe
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.lang.management.ManagementFactory
+import java.util.concurrent.locks.ReentrantLock
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.read
+import kotlin.concurrent.withLock
+import kotlin.concurrent.write
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -91,11 +95,12 @@ class ArtNetStallWatchdogTest {
     }
 
     @Test
-    fun `a listener waiting on a lock names the lock and its holder`() {
+    fun `a listener waiting on a lock names the lock and its holder, whose stack is taken in the same call`() {
         val metrics = DeskMetrics()
         val sink = RecordingSink()
         val controller = ArtNetController(Universe(0, 4), transport = BlockingTransport(), metrics = metrics)
-        val watchdog = ArtNetStallWatchdog(metrics, sink)
+        val stackCalls = CopyOnWriteArrayList<Int>()
+        val watchdog = ArtNetStallWatchdog(metrics, sink, takeStacks = { ids -> stackCalls += ids.size; mxStacks(ids) })
         val lock = ReentrantReadWriteLock()
         try {
             awaitBeats(metrics, 1)
@@ -120,12 +125,108 @@ class ArtNetStallWatchdogTest {
                 assertEquals(Thread.State.WAITING, stall.thread.state)
                 assertTrue(stall.thread.waitingOn.orEmpty().contains("ReentrantReadWriteLock"), "waiting on ${stall.thread.waitingOn}")
                 assertEquals(Thread.currentThread().name, stall.lockOwner?.name)
-                assertTrue(stall.lockOwner!!.holds.any { it.contains("ReentrantReadWriteLock") }, "holds ${stall.lockOwner.holds}")
+                assertEquals(listOf(2), stackCalls.takeLast(1), "one stack-taking call, for the listener and the holder")
             } finally {
                 lock.writeLock().unlock()
             }
         } finally {
             controller.close()
+        }
+    }
+
+    private fun awaitState(thread: Thread, state: Thread.State) {
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (thread.state != state && System.nanoTime() < deadline) Thread.sleep(1)
+        assertEquals(state, thread.state, "${thread.name} state")
+    }
+
+    @Test
+    fun `the stack-taking call never asks for locked synchronizers, and the owner lookup takes no stack`() {
+        val lock = ReentrantReadWriteLock()
+        val locked = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val writer = Thread({ lock.write { locked.countDown(); release.await(10, TimeUnit.SECONDS) } }, "writer")
+            .apply { isDaemon = true; start() }
+        try {
+            assertTrue(locked.await(5, TimeUnit.SECONDS), "the write lock was taken")
+            val ids = longArrayOf(writer.threadId())
+            // Asked for, the write lock is listed, so an empty list below means it was not asked for.
+            val asked = ManagementFactory.getThreadMXBean().getThreadInfo(ids, false, true).single()
+            assertTrue(asked.lockedSynchronizers.isNotEmpty(), "control: ${asked.lockedSynchronizers.toList()}")
+
+            val taken = assertNotNull(mxStacks(ids).single())
+            assertTrue(taken.stackTrace.isNotEmpty())
+            assertTrue(taken.lockedSynchronizers.isEmpty(), "synchronizers: ${taken.lockedSynchronizers.toList()}")
+            assertTrue(assertNotNull(mxLockOwners(ids).single()).stackTrace.isEmpty())
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun `a stalled thread waiting on another stalled thread's lock names it from the same call`() {
+        val metrics = DeskMetrics()
+        val sink = RecordingSink()
+        val calls = mutableListOf<Int>()
+        val watchdog = ArtNetStallWatchdog(metrics, sink, takeStacks = { ids -> calls += ids.size; mxStacks(ids) })
+        val monitor = Any()
+        val release = CountDownLatch(1)
+        val holder = Thread({ synchronized(monitor) { release.await(10, TimeUnit.SECONDS) } }, "holder")
+            .apply { isDaemon = true; start() }
+        awaitState(holder, Thread.State.TIMED_WAITING)
+        val waiter = Thread({ synchronized(monitor) { } }, "waiter").apply { isDaemon = true; start() }
+        try {
+            awaitState(waiter, Thread.State.BLOCKED)
+            val longAgo = System.nanoTime() - 1_000_000_000L
+            metrics.startTransmitBeat(Universe(0, 1), holder, longAgo)
+            metrics.startTransmitBeat(Universe(0, 2), waiter, longAgo)
+            val stalls = assertNotNull(watchdog.check()).stalls
+            assertEquals(listOf(2), calls, "one call, for the two stalled threads")
+            assertEquals("holder", stalls.single { it.universe.universe == 2 }.lockOwner?.name)
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun `a lock that changes hands after the lookup names no holder rather than the old one`() {
+        val metrics = DeskMetrics()
+        val sink = RecordingSink()
+        val lock = ReentrantLock(true)
+        val releaseFirst = CountDownLatch(1)
+        val releaseNext = CountDownLatch(1)
+        val first = Thread({ lock.withLock { releaseFirst.await(10, TimeUnit.SECONDS) } }, "first").apply { isDaemon = true }
+        val next = Thread({ lock.withLock { releaseNext.await(10, TimeUnit.SECONDS) } }, "next").apply { isDaemon = true }
+        val waiter = Thread({ lock.withLock { } }, "waiter").apply { isDaemon = true }
+        val fetched = mutableListOf<List<Long>>()
+        val watchdog = ArtNetStallWatchdog(
+            metrics, sink,
+            lookUpLockOwners = { ids ->
+                mxLockOwners(ids).also {
+                    // The fair lock goes to the thread queued before the waiter.
+                    releaseFirst.countDown()
+                    val deadline = System.nanoTime() + 5_000_000_000L
+                    while (mxLockOwners(ids).single()?.lockOwnerId != next.threadId() && System.nanoTime() < deadline) Thread.sleep(1)
+                }
+            },
+            takeStacks = { ids -> fetched += ids.toList(); mxStacks(ids) },
+        )
+        try {
+            first.start()
+            awaitState(first, Thread.State.TIMED_WAITING)
+            next.start()
+            awaitState(next, Thread.State.WAITING)
+            waiter.start()
+            awaitState(waiter, Thread.State.WAITING)
+            metrics.startTransmitBeat(Universe(0, 1), waiter, System.nanoTime() - 1_000_000_000L)
+
+            val stall = assertNotNull(watchdog.check()).stalls.single()
+            assertEquals(listOf(listOf(waiter.threadId(), first.threadId())), fetched)
+            assertEquals(next.threadId(), mxLockOwners(longArrayOf(waiter.threadId())).single()?.lockOwnerId, "the lock changed hands")
+            assertNull(stall.lockOwner)
+        } finally {
+            releaseFirst.countDown()
+            releaseNext.countDown()
         }
     }
 
@@ -135,7 +236,7 @@ class ArtNetStallWatchdogTest {
         val sink = RecordingSink()
         val sleeper = Thread { runCatching { Thread.sleep(10_000) } }.apply { isDaemon = true; start() }
         try {
-            while (sleeper.state != Thread.State.TIMED_WAITING) Thread.sleep(1)
+            awaitState(sleeper, Thread.State.TIMED_WAITING)
             metrics.startTransmitBeat(Universe(0, 1), sleeper, System.nanoTime() - 1_000_000_000L)
             val stall = assertNotNull(ArtNetStallWatchdog(metrics, sink).check()).stalls.single()
             assertEquals(TransmitStall.Kind.LATE_WAKE_UP, stall.kind)
@@ -145,6 +246,26 @@ class ArtNetStallWatchdogTest {
             assertTrue(sink.reports.single().cpu.machine.let { it == null || it in 0.0..1.0 })
         } finally {
             sleeper.interrupt()
+        }
+    }
+
+    @Test
+    fun `each stalled universe in one capture carries its own thread`() {
+        val metrics = DeskMetrics()
+        val sink = RecordingSink()
+        val sleepers = (1..3).map { n ->
+            Thread({ runCatching { Thread.sleep(10_000) } }, "sleeper-$n").apply { isDaemon = true; start() }
+        }
+        try {
+            sleepers.forEach { awaitState(it, Thread.State.TIMED_WAITING) }
+            sleepers.forEachIndexed { i, thread ->
+                metrics.startTransmitBeat(Universe(0, i + 1), thread, System.nanoTime() - (i + 1) * 1_000_000_000L)
+            }
+            val stalls = assertNotNull(ArtNetStallWatchdog(metrics, sink).check()).stalls
+            assertEquals(listOf(3, 2, 1), stalls.map { it.universe.universe }, "most overdue first")
+            stalls.forEach { assertEquals("sleeper-${it.universe.universe}", it.thread.name) }
+        } finally {
+            sleepers.forEach { it.interrupt() }
         }
     }
 

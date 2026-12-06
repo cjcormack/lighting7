@@ -15,6 +15,19 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 
+/** Each thread's state and the holder of the lock it waits on, with no stack, which needs no safepoint. */
+internal fun mxLockOwners(ids: LongArray): List<ThreadInfo?> =
+    ManagementFactory.getThreadMXBean().getThreadInfo(ids, 0).toList()
+
+/**
+ * Each thread's stack and the monitors it holds, all from one safepoint. Never asks for locked
+ * synchronizers: finding those walks the whole heap with every thread paused.
+ */
+internal fun mxStacks(ids: LongArray): List<ThreadInfo?> {
+    val bean = ManagementFactory.getThreadMXBean()
+    return bean.getThreadInfo(ids, bean.isObjectMonitorUsageSupported, false).toList()
+}
+
 // Named into the telemetry package, whose loggers never reach Sentry.
 private val logger = LoggerFactory.getLogger("uk.me.cormack.lighting7.telemetry.ArtNetStallWatchdog")
 
@@ -46,8 +59,8 @@ data class CapturedThread(
     val stack: List<StackTraceElement>,
     /** The lock this thread waits on, as the JVM names it. */
     val waitingOn: String?,
-    /** The monitors and synchronizers this thread holds. */
-    val holds: List<String>,
+    /** The monitors this thread holds; not its `java.util.concurrent` locks. */
+    val monitorsHeld: List<String>,
 )
 
 /** Machine-wide and desk-process CPU, each 0–1, or null where the platform can't say. */
@@ -99,7 +112,7 @@ object SentryStallSink : StallSink {
                         "thread" to stall.thread.name,
                         "state" to stall.thread.state.name,
                         "waiting_on" to stall.thread.waitingOn,
-                        "holds" to stall.thread.holds,
+                        "monitors_held" to stall.thread.monitorsHeld,
                         "lock_owner" to stall.lockOwner?.name,
                     )
                 },
@@ -139,11 +152,12 @@ class ArtNetStallWatchdog(
     private val thresholdNanos: Long = TimeUnit.MILLISECONDS.toNanos(THRESHOLD_MS),
     private val minIntervalNanos: Long = TimeUnit.MILLISECONDS.toNanos(MIN_INTERVAL_MS),
     private val clock: () -> Long = System::nanoTime,
+    private val lookUpLockOwners: (LongArray) -> List<ThreadInfo?> = ::mxLockOwners,
+    private val takeStacks: (LongArray) -> List<ThreadInfo?> = ::mxStacks,
 ) {
     private val lifecycle = Any()
     private var executor: ScheduledExecutorService? = null
 
-    private val threads = ManagementFactory.getThreadMXBean()
     private val os = ManagementFactory.getOperatingSystemMXBean() as? com.sun.management.OperatingSystemMXBean
 
     // Touched only by check(), which runs on one thread at a time.
@@ -193,8 +207,7 @@ class ArtNetStallWatchdog(
         if (stalled.isEmpty()) return null
         lastReportNanos?.let { if (now - it < minIntervalNanos) return null }
 
-        val captured = stalled
-            .mapNotNull { (beat, due) -> capture(beat, due)?.also { reportedDue[beat] = due } }
+        val captured = capture(stalled).onEach { reportedDue[it.beat] = it.due }.map { it.stall }
             .sortedByDescending { it.overdueMs }
         if (captured.isEmpty()) return null
         lastReportNanos = now
@@ -204,31 +217,44 @@ class ArtNetStallWatchdog(
         return report
     }
 
-    /**
-     * [due] is the deadline [check] read, before the start: `frameFinished` moves the deadline first,
-     * so if neither has moved once the stack is taken, all three describe one moment. Null otherwise.
-     */
-    private fun capture(beat: DeskMetrics.TransmitBeat, due: Long): TransmitStall? {
-        val started = beat.frameStartedNanos
-        val info = threadInfo(beat.thread.threadId()) ?: return null
-        if (beat.dueNanos != due || beat.frameStartedNanos != started) return null
-        val now = clock()
-        val owner = info.lockOwnerId.takeIf { it >= 0 }?.let(::threadInfo)
-        val inFrame = started != DeskMetrics.TransmitBeat.BETWEEN_FRAMES
-        val blamesFrame = inFrame && now - started >= started - due
-        return TransmitStall(
-            universe = beat.universe,
-            kind = if (blamesFrame) TransmitStall.Kind.IN_FRAME else TransmitStall.Kind.LATE_WAKE_UP,
-            overdueMs = (now - due) / 1e6,
-            inFrameMs = if (inFrame) (now - started) / 1e6 else null,
-            thread = info.toCaptured(),
-            lockOwner = owner?.toCaptured(),
-        )
-    }
+    private class Captured(val beat: DeskMetrics.TransmitBeat, val due: Long, val stall: TransmitStall)
 
-    private fun threadInfo(id: Long): ThreadInfo? =
-        threads.getThreadInfo(longArrayOf(id), threads.isObjectMonitorUsageSupported, threads.isSynchronizerUsageSupported)
-            .firstOrNull()
+    /**
+     * Every stalled thread's stack, and the stacks of the lock holders they wait on, in one call, so
+     * the report shows one moment and pauses every thread once. A stack-less lookup first finds the
+     * holders. A waiter's holder is read from the stacks' call; if it is not a thread whose stack was
+     * taken (the lock changed hands after the lookup), the stall names no holder.
+     *
+     * Each deadline in [stalled] is the one [check] read, before the start: `frameFinished` moves the
+     * deadline first, so if neither has moved once the stacks are taken, the beat's stack is the
+     * stall's. A beat that moved is left out, to be looked at again on the next check.
+     */
+    private fun capture(stalled: List<Pair<DeskMetrics.TransmitBeat, Long>>): List<Captured> {
+        val starts = stalled.map { (beat, _) -> beat.frameStartedNanos }
+        val ids = stalled.map { (beat, _) -> beat.thread.threadId() }
+        val ownerIds = lookUpLockOwners(ids.toLongArray()).mapNotNull { it?.lockOwnerId?.takeIf { id -> id >= 0 } }
+            .filter { it !in ids }.distinct()
+        val fetched = ids + ownerIds
+        val infos = takeStacks(fetched.toLongArray())
+        val now = clock()
+        val byId = fetched.zip(infos).mapNotNull { (id, info) -> info?.let { id to it } }.toMap()
+        return stalled.indices.mapNotNull { i ->
+            val (beat, due) = stalled[i]
+            val started = starts[i]
+            val info = infos[i] ?: return@mapNotNull null
+            if (beat.dueNanos != due || beat.frameStartedNanos != started) return@mapNotNull null
+            val inFrame = started != DeskMetrics.TransmitBeat.BETWEEN_FRAMES
+            val blamesFrame = inFrame && now - started >= started - due
+            Captured(beat, due, TransmitStall(
+                universe = beat.universe,
+                kind = if (blamesFrame) TransmitStall.Kind.IN_FRAME else TransmitStall.Kind.LATE_WAKE_UP,
+                overdueMs = (now - due) / 1e6,
+                inFrameMs = if (inFrame) (now - started) / 1e6 else null,
+                thread = info.toCaptured(),
+                lockOwner = byId[info.lockOwnerId]?.toCaptured(),
+            ))
+        }
+    }
 
     private fun ThreadInfo.toCaptured() = CapturedThread(
         id = threadId,
@@ -236,7 +262,7 @@ class ArtNetStallWatchdog(
         state = threadState,
         stack = stackTrace.toList(),
         waitingOn = lockName,
-        holds = lockedMonitors.map { it.toString() } + lockedSynchronizers.map { it.toString() },
+        monitorsHeld = lockedMonitors.map { it.toString() },
     )
 
     /** Both loads measure since the previous read, so reading once a second keeps a stall's read to under a second. */
