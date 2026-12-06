@@ -178,6 +178,7 @@ class SnapshotRestore(private val state: State) {
                     throw RestoreStaleException(fresh.dto, "The show changed while it was being restored; nothing was restored.")
                 }
                 state.history.clear(projectId, HISTORY_REASON)
+                state.controlSurfaceBindingService.invalidate(projectId)
                 runCatching { PromptScriptRepoSync.hydrateStore(state, projectUuid, prepared.scratch) }
                     .onFailure { logger.warn("Prompt-book PDF hydrate failed restoring project {}: {}", projectId, it.message) }
                 runCatching { SceneImageRepoSync.hydrateStore(state, projectUuid, prepared.scratch) }

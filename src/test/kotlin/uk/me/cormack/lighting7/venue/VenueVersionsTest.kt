@@ -26,6 +26,9 @@ import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.Test
 import uk.me.cormack.lighting7.ai.SetupTools
+import uk.me.cormack.lighting7.midi.Binding
+import uk.me.cormack.lighting7.midi.ControlPart
+import uk.me.cormack.lighting7.midi.Does
 import uk.me.cormack.lighting7.models.DaoFixturePatch
 import uk.me.cormack.lighting7.models.DaoFixturePatches
 import uk.me.cormack.lighting7.models.DaoProject
@@ -54,6 +57,7 @@ import java.nio.file.Files
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -199,6 +203,21 @@ class VenueVersionsTest : RouteIntegrationTest() {
             assertEquals("Renamed hall", DaoProject[venueId].name, "the name is the venue's, not the version's")
             assertEquals(ProjectKind.VENUE, DaoProject[venueId].kind)
         }
+    }
+
+    @Test
+    fun `discarding the draft refreshes the surface binding cache so a discarded-back binding can be removed`() {
+        val venueId = seedVenue()
+        val bindings = state.controlSurfaceBindingService
+        val before = bindings.create(venueId, "x-touch-compact-standard", "fader-2", null, Binding(Does.GrandMaster()))
+        publish(venueId, "One")
+        transaction(state.database) { DaoProject[venueId].name = "Renamed hall" }
+
+        runBlocking { state.venueVersions.discard(venueId) }
+
+        val after = assertNotNull(bindings.rowAt(venueId, "x-touch-compact-standard", "fader-2", ControlPart.MAIN, null))
+        assertNotEquals(before.id, after.id, "the discard re-imports the row under a new id")
+        assertTrue(bindings.delete(venueId, after.id))
     }
 
     // ── Over HTTP ───────────────────────────────────────────────────────────────

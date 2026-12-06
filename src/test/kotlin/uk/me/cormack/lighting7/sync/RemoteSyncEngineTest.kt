@@ -7,6 +7,9 @@ import org.jetbrains.exposed.v1.core.eq
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import uk.me.cormack.lighting7.midi.Binding
+import uk.me.cormack.lighting7.midi.ControlPart
+import uk.me.cormack.lighting7.midi.Does
 import uk.me.cormack.lighting7.models.DaoCueStack
 import uk.me.cormack.lighting7.models.DaoInstall
 import uk.me.cormack.lighting7.models.DaoProject
@@ -82,6 +85,46 @@ class RemoteSyncEngineTest {
                 installUuid = installUuid,
                 installFriendlyName = installName,
             )
+        }
+    }
+
+    /**
+     * Advance the bare repo by one commit adding a cue stack named [name], as another install would.
+     */
+    private fun pushStackFromAnotherInstall(name: String) {
+        // Simulate a "remote install" advancing the bare repo by cloning it to a scratch
+        // working tree, adding a cue stack JSON, and pushing as a child commit of SHA-A.
+        // This produces the linear-history setup the original install will fast-forward
+        // through. We talk straight to JGit + the working tree here; spinning up a second
+        // RemoteSyncEngine on a separate DB to do the same thing would be functionally
+        // equivalent but a lot more setup.
+        val scratch = Files.createTempDirectory("lighting7-scratch-")
+        try {
+            JGitClient.init(scratch).use { repo ->
+                JGitClient.setRemote(repo, "origin", bareRepo.toUri().toString())
+                JGitClient.fetch(repo, "origin", "main", GitCredentials("", ""))
+                val originSha = repo.resolve("refs/remotes/origin/main")!!.name
+                Git(repo).branchCreate().setName("main").setStartPoint(originSha).setForce(true).call()
+                JGitClient.resetHard(repo, originSha)
+
+                // Add a single cue stack JSON file with the canonical layout the importer
+                // expects. The UUID is fresh; the cueStackUuid → project linkage isn't
+                // present here because cue stacks reference project via FK only, not via
+                // a JSON pointer.
+                val stackUuid = java.util.UUID.randomUUID().toString()
+                val cueStacksDir = scratch.resolve("cueStacks")
+                Files.createDirectories(cueStacksDir)
+                Files.writeString(
+                    cueStacksDir.resolve("$stackUuid.json"),
+                    """{"loop":false,"name":"$name","uuid":"$stackUuid"}""" + "\n",
+                )
+                JGitClient.stageAll(repo)
+                JGitClient.commit(repo, "RemoteInstall", "remote@example.com", "from-other-install")
+                val pushResult = JGitClient.push(repo, "origin", "main", GitCredentials("", ""))
+                assertEquals(PushStatus.OK, pushResult.status)
+            }
+        } finally {
+            runCatching { scratch.toFile().deleteRecursively() }
         }
     }
 
@@ -326,40 +369,7 @@ class RemoteSyncEngineTest {
         runSync(projectId)
         val origUuid = transaction(state.database) { DaoProject.findById(projectId)!!.uuid }
 
-        // Simulate a "remote install" advancing the bare repo by cloning it to a scratch
-        // working tree, adding a cue stack JSON, and pushing as a child commit of SHA-A.
-        // This produces the linear-history setup the original install will fast-forward
-        // through. We talk straight to JGit + the working tree here; spinning up a second
-        // RemoteSyncEngine on a separate DB to do the same thing would be functionally
-        // equivalent but a lot more setup.
-        val scratch = Files.createTempDirectory("lighting7-scratch-")
-        try {
-            JGitClient.init(scratch).use { repo ->
-                JGitClient.setRemote(repo, "origin", bareRepo.toUri().toString())
-                JGitClient.fetch(repo, "origin", "main", GitCredentials("", ""))
-                val originSha = repo.resolve("refs/remotes/origin/main")!!.name
-                Git(repo).branchCreate().setName("main").setStartPoint(originSha).setForce(true).call()
-                JGitClient.resetHard(repo, originSha)
-
-                // Add a single cue stack JSON file with the canonical layout the importer
-                // expects. The UUID is fresh; the cueStackUuid → project linkage isn't
-                // present here because cue stacks reference project via FK only, not via
-                // a JSON pointer.
-                val stackUuid = java.util.UUID.randomUUID().toString()
-                val cueStacksDir = scratch.resolve("cueStacks")
-                Files.createDirectories(cueStacksDir)
-                Files.writeString(
-                    cueStacksDir.resolve("$stackUuid.json"),
-                    """{"loop":false,"name":"From-other","uuid":"$stackUuid"}""" + "\n",
-                )
-                JGitClient.stageAll(repo)
-                JGitClient.commit(repo, "RemoteInstall", "remote@example.com", "from-other-install")
-                val pushResult = JGitClient.push(repo, "origin", "main", GitCredentials("", ""))
-                assertEquals(PushStatus.OK, pushResult.status)
-            }
-        } finally {
-            runCatching { scratch.toFile().deleteRecursively() }
-        }
+        pushStackFromAnotherInstall("From-other")
 
         // Original side: local HEAD == lastSyncedSha == SHA-A; remote == SHA-A + 1.
         // No local DB changes so snapshot is a no-op; classification is RemoteAhead → fast-forward.
@@ -372,6 +382,22 @@ class RemoteSyncEngineTest {
             p.cueStacks.map { it.name }.toSet()
         }
         assertTrue("From-other" in stackNames, "fast-forward should have populated DB; got $stackNames")
+    }
+
+    @Test
+    fun `a pull refreshes the surface binding cache so a pulled binding can be removed`() {
+        val projectId = seedMinimalProject(state)
+        configureSync(projectId, bareRepo.toUri().toString())
+        val bindings = state.controlSurfaceBindingService
+        val before = bindings.create(projectId, "x-touch-compact-standard", "fader-2", null, Binding(Does.GrandMaster()))
+        runSync(projectId)
+        pushStackFromAnotherInstall("From-other")
+
+        assertEquals(SyncOutcome.FAST_FORWARDED, runSync(projectId).outcome)
+
+        val after = assertNotNull(bindings.rowAt(projectId, "x-touch-compact-standard", "fader-2", ControlPart.MAIN, null))
+        assertNotEquals(before.id, after.id, "the pull re-imports the row under a new id")
+        assertTrue(bindings.delete(projectId, after.id))
     }
 
     @Test

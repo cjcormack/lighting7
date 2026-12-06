@@ -1370,6 +1370,7 @@ class RemoteSyncEngine(
      */
     private fun importTree(projectId: Int, dir: Path): List<CueNumberClash> =
         importer.replaceFromWorkingTree(projectId, dir).numberClashes
+            .also { state.controlSurfaceBindingService.invalidate(projectId) }
 
     /**
      * [result] with the cue number clashes its run's import resolved (cue model plan §3.9,
