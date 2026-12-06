@@ -190,5 +190,10 @@ describe('PyroPanel', () => {
     cues = [{ id: 12, events: [{}] }, { id: 13 }, { id: 14, events: [{}, {}] }]
     render(<PyroPanel canFire />)
     expect(screen.getByTestId('pyro-next').textContent).toBe('Next: Q14 Finale (Act 2) fires 2 tubes at GO.')
+    cleanup()
+
+    cues = [{ id: 13 }, { id: 14, events: [{ all: true }] }]
+    render(<PyroPanel canFire />)
+    expect(screen.getByTestId('pyro-next').textContent).toBe('Next: Q14 Finale (Act 2) fires all loaded tubes at GO.')
   })
 })

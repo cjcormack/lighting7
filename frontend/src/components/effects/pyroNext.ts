@@ -8,8 +8,10 @@ export interface NextPyroCue {
   /** `Q14 Finale`. */
   label: string
   stackName: string
-  /** How many events the cue fires on GO into it. */
+  /** How many single-tube events the cue fires on GO into it. */
   events: number
+  /** Whether the cue also fires all loaded tubes. */
+  allLoaded: boolean
 }
 
 /**
@@ -20,7 +22,7 @@ export interface NextPyroCue {
  */
 export function nextPyroCue(stacks: readonly CueStack[] | undefined, cues: readonly Cue[] | undefined): NextPyroCue | null {
   if (stacks == null || cues == null) return null
-  const eventsOf = new Map(cues.map((c) => [c.id, c.events?.length ?? 0]))
+  const eventsOf = new Map(cues.map((c) => [c.id, c.events ?? []]))
   let best: { distance: number; sortOrder: number; next: NextPyroCue } | null = null
   for (const stack of stacks) {
     if (stack.type !== 'STACK') continue
@@ -30,13 +32,21 @@ export function nextPyroCue(stacks: readonly CueStack[] | undefined, cues: reado
     const ahead = stack.loop ? rows.length - 1 : rows.length - 1 - live
     for (let step = 1; step <= ahead; step++) {
       const row = rows[(live + step) % rows.length]
-      const events = eventsOf.get(row.id) ?? 0
-      if (events === 0) continue
+      const events = eventsOf.get(row.id) ?? []
+      if (events.length === 0) continue
+      const allLoaded = events.some((e) => e.all)
       if (best == null || step < best.distance || (step === best.distance && stack.sortOrder < best.sortOrder)) {
-        best = { distance: step, sortOrder: stack.sortOrder, next: { cueId: row.id, label: row.cueNumber ? `Q${row.cueNumber} ${row.name}` : row.name, stackName: stack.name, events } }
+        best = { distance: step, sortOrder: stack.sortOrder, next: { cueId: row.id, label: row.cueNumber ? `Q${row.cueNumber} ${row.name}` : row.name, stackName: stack.name, events: events.length - (allLoaded ? 1 : 0), allLoaded } }
       }
       break
     }
   }
   return best?.next ?? null
+}
+
+/** What the *Next* line says the cue fires: `2 tubes`, `all loaded tubes`, `all loaded tubes and 1 tube`. */
+export function pyroNextFires(next: NextPyroCue): string {
+  const tubes = next.events === 1 ? '1 tube' : `${next.events} tubes`
+  if (!next.allLoaded) return tubes
+  return next.events === 0 ? 'all loaded tubes' : `all loaded tubes and ${tubes}`
 }

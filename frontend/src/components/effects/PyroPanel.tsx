@@ -16,7 +16,7 @@ import type { TriggerAttributeDescriptor } from '@/store/fixtures'
 import { ArmButtons } from './ArmButtons'
 import { HoldToFireButton } from './HoldToFireButton'
 import { TubeCell } from './TubeCell'
-import { nextPyroCue } from './pyroNext'
+import { nextPyroCue, pyroNextFires } from './pyroNext'
 import { useArmCountdown } from './useArmCountdown'
 import { useCannons, type CannonOption } from './useCannons'
 
@@ -135,7 +135,7 @@ export function PyroPanel({ canFire }: { canFire: boolean }) {
       {next != null && (
         <p className="text-xs text-muted-foreground" data-testid="pyro-next">
           Next: <span className="font-medium text-foreground">{next.label}</span> ({next.stackName}) fires{' '}
-          {next.events === 1 ? '1 tube' : `${next.events} tubes`} at GO.
+          {pyroNextFires(next)} at GO.
         </p>
       )}
     </div>

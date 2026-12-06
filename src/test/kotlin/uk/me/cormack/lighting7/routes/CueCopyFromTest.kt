@@ -120,8 +120,8 @@ class CueCopyFromTest : RouteIntegrationTest() {
             val snapshot = RigScope.of(DaoProject[projectId]).venue!!.snapshotId
             val sourceEvents = cueEventsOf(DaoCue[open].id)
             val events = cueEventsOf(DaoCue[copy.cueId].id)
-            assertEquals(sourceEvents.map { it.trigger to it.patch.uuid }, events.map { it.trigger to it.patch.uuid })
-            assertTrue(events.all { it.patch.project.id == snapshot && it.patch.key == "cannon-hall" }, "the v3 cannon")
+            assertEquals(sourceEvents.map { it.trigger to it.patch!!.uuid }, events.map { it.trigger to it.patch!!.uuid })
+            assertTrue(events.all { it.patch!!.project.id == snapshot && it.patch!!.key == "cannon-hall" }, "the v3 cannon")
             val tabs = cueSceneryOf(DaoCue[copy.cueId].id).single { it.element.name == "Main tabs" }
             assertEquals(snapshot, tabs.element.project.id)
             assertEquals(
@@ -179,9 +179,9 @@ class CueCopyFromTest : RouteIntegrationTest() {
         transaction(state.database) {
             val event = cueEventsOf(DaoCue[body.copied.single().cueId].id).single()
             assertEquals("output1", event.trigger)
-            assertEquals(projectId, event.patch.project.id.value)
-            assertEquals("cannon-panto", event.patch.key)
-            assertTrue(event.patch.uuid != ownUuid, "the target's own patch, found by key")
+            assertEquals(projectId, event.patch!!.project.id.value)
+            assertEquals("cannon-panto", event.patch!!.key)
+            assertTrue(event.patch!!.uuid != ownUuid, "the target's own patch, found by key")
         }
         assertTrue(
             body.unresolved.any { "'strobe-panto' of type $TWIN_SHOT" in it.problem && "output2" in it.problem },
@@ -215,7 +215,7 @@ class CueCopyFromTest : RouteIntegrationTest() {
         transaction(state.database) {
             val copy = DaoCue[body.copied.single().cueId]
             val event = cueEventsOf(copy.id).single()
-            assertEquals(projectId to "cannon-1", event.patch.project.id.value to event.patch.key)
+            assertEquals(projectId to "cannon-1", event.patch!!.project.id.value to event.patch!!.key)
             val scenery = cueSceneryOf(copy.id).single()
             assertEquals(projectId to "Main tabs", scenery.element.project.id.value to scenery.element.name)
         }

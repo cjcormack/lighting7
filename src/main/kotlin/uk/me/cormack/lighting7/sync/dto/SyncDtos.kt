@@ -34,6 +34,9 @@ import uk.me.cormack.lighting7.scripts.ScriptType
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class FormatVersionJson(
+    // v63: all loaded tubes, a cue event with no `patchUuid` or `trigger` (pyro plan D8). The writer and
+    // `minReader` move to **63**: a v62 reader requires both and could not decode the cue. See
+    // `docs/sync-engineering.md` §"Version 63 — Fire all loaded".
     // v62: what a stored FX's `cycle` counts (beat-timing D8). A step FX — a Look's, a palette's or a
     // cue's own — gains `cycleUnit`, `STEP` (the cycle is one step's length, the whole cycle `cycle ×
     // steps`) or `CYCLE`; absent is the whole cycle, as every older archive reads. The writer and
@@ -429,9 +432,9 @@ data class FormatVersionJson(
     // the writer's version and never rejects a too-new repo. Forcing the value is what
     // makes a pre-v4 install actually refuse a v4 repo (and stop it wiping the PDFs).
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
-    val formatVersion: Int = 62,
+    val formatVersion: Int = 63,
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
-    val minReader: Int = 62,
+    val minReader: Int = 63,
 )
 
 /**
@@ -1330,13 +1333,13 @@ data class CueStackEntryJson(
  * v21: one cue event — a one-shot trigger on a patch, fired [offsetMs] after GO into its cue. The
  * patch by uuid, so `ExportUuidRemapper` re-points it on a clone; [trigger] is the trigger's name on
  * the patch's fixture type (`output1`). An event at GO omits [offsetMs], as a zero sort order is
- * omitted.
+ * omitted. v63: [patchUuid] and [trigger] both omitted is all loaded tubes (pyro plan D8).
  */
 @Serializable
 data class CueEventJson(
     val uuid: String,
-    val patchUuid: String,
-    val trigger: String,
+    val patchUuid: String? = null,
+    val trigger: String? = null,
     val offsetMs: Long = 0,
     val sortOrder: Int = 0,
 )

@@ -22,6 +22,7 @@ import uk.me.cormack.lighting7.fixture.media.fittedMedia
 import uk.me.cormack.lighting7.models.DaoCue
 import uk.me.cormack.lighting7.models.DaoFixturePatch
 import uk.me.cormack.lighting7.models.DaoFixturePatches
+import uk.me.cormack.lighting7.models.cueEventsOf
 import uk.me.cormack.lighting7.models.extraPlacementsOf
 import org.jetbrains.exposed.v1.core.and
 import uk.me.cormack.lighting7.models.DaoCues
@@ -190,6 +191,20 @@ class ProjectCloneTest {
             val sl = extraPlacementsOf(rev).single()
             assertEquals(FittedSlot(gel = "R80"), sl.fittedMedia?.slot("gelScroller", "L201_FULL_CT_BLUE"))
             assertEquals(FittedSlot(gel = "L202"), sl.fittedMedia?.slot("mediaFrame", "IN"))
+        }
+    }
+
+    /** All loaded tubes names no patch, so a clone's cue carries it as it is. */
+    @Test
+    fun `clone carries a cue's all loaded tubes event`() {
+        val sourceId = seedRichProject(state)
+        val result = ProjectCloner(state).clone(sourceId, "cloned-pyro", description = null)
+
+        transaction(state.database) {
+            val build = DaoCue.find { (DaoCues.project eq result.projectId) and (DaoCues.name eq "build") }.single()
+            val event = cueEventsOf(build.id).single()
+            assertTrue(event.allLoaded)
+            assertEquals(2000L, event.offset.toMillis())
         }
     }
 

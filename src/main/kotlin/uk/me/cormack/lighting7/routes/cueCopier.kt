@@ -189,7 +189,7 @@ internal class CueCopier(val source: DaoProject, val target: DaoProject) {
             }
         }
         for (event in cueEventsOf(cue.id)) {
-            val patch = patch(event.patch, event.trigger, by) ?: continue
+            val patch = event.patch?.let { patch(it, event.trigger.orEmpty(), by) ?: continue }
             DaoCueEvent.new {
                 this.cue = copy
                 this.patch = patch

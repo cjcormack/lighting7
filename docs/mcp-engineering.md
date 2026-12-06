@@ -604,7 +604,9 @@ not a number, and a follower's resync is refused naming its leader. Like a tempo
 so "both cannons at the curtain call, 0.6 and 0.9 s after GO" is one call. One item is `{fixture,
 trigger, offsetSeconds?}`: a fixture with one-shot triggers by key or name (`describe_rig` lists them,
 `one-shot triggers=output1 (A),output2 (B)`), the tube by name or label, and the offset from GO
-(0–600 s, default 0). Checked as the REST `PUT …/events` checks it (`parseToolCueEventList` beside
+(0–600 s, default 0) — or `{all: true, offsetSeconds?}`, all loaded tubes (pyro plan D8): every tube
+holding a cartridge when it fires, at most one a cue, naming no fixture or trigger; `get_cue` reports
+it the same way. Checked as the REST `PUT …/events` checks it (`parseToolCueEventList` beside
 `parseCueEventList`, `models/cueEvents.kt`): a fixture with no trigger, an unknown tube, a tube named
 twice refused, every problem at once and nothing written. The schema text says what an event is —
 fired on GO into the cue only, never tracked or previewed, and only while the operator has armed the

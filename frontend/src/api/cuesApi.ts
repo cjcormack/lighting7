@@ -442,9 +442,18 @@ export interface DeleteCuesResponse {
   uses: CueUses[]
 }
 
-/** One cue event: a one-shot trigger on a patch, fired [offsetMs] after GO into its cue. */
-export interface CueEvent {
+/** One cue event: a one-shot trigger on a patch, or all loaded tubes, fired [offsetMs] after GO into its cue. */
+export type CueEvent = CueTubeEvent | CueAllLoadedEvent
+
+interface CueEventBase {
   uuid: string
+  offsetMs: number
+  sortOrder: number
+}
+
+/** One tube. */
+export interface CueTubeEvent extends CueEventBase {
+  all: false
   patchId: number
   patchUuid: string
   fixtureKey: string
@@ -453,16 +462,26 @@ export interface CueEvent {
   trigger: string
   /** Its short name (`A`). */
   triggerLabel: string
-  offsetMs: number
-  sortOrder: number
 }
 
-/** One event of a whole-list write: `PUT cues/{id}/events`. `trigger` takes a name or a label. */
-export interface CueEventWriteItem {
-  patchId: number
-  trigger: string
-  offsetMs: number
+/** All loaded tubes: every tube holding a cartridge when it fires. At most one a cue; it names no tube. */
+export interface CueAllLoadedEvent extends CueEventBase {
+  all: true
+  patchId: null
+  patchUuid: null
+  fixtureKey: null
+  fixtureName: null
+  trigger: null
+  triggerLabel: null
 }
+
+/**
+ * One event of a whole-list write: `PUT cues/{id}/events`. `trigger` takes a name or a label; a null
+ * `patchId` is all loaded tubes.
+ */
+export type CueEventWriteItem =
+  | { patchId: number; trigger: string; offsetMs: number }
+  | { patchId: null; offsetMs: number }
 
 // Input for create/update
 export interface CueInput {

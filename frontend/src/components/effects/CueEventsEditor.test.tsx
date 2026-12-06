@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import type { CueEvent } from '@/api/cuesApi'
+import type { CueEvent, CueTubeEvent } from '@/api/cuesApi'
 import type { TriggerAttributeDescriptor } from '@/store/fixtures'
 
 const trigger = (name: string, label: string, ch: number): TriggerAttributeDescriptor => ({
@@ -29,10 +29,20 @@ vi.mock('@/store/fixtures', async (orig) => ({
 
 import { CueEventsEditor, CueEventsReadout } from './CueEventsEditor'
 
-const event = (over: Partial<CueEvent>): CueEvent => ({
-  uuid: 'u', patchId: 7, patchUuid: 'p', fixtureKey: 'adv1', fixtureName: 'ADV1 Twin Shot',
+const event = (over: Partial<CueTubeEvent>): CueEvent => ({
+  uuid: 'u', all: false, patchId: 7, patchUuid: 'p', fixtureKey: 'adv1', fixtureName: 'ADV1 Twin Shot',
   trigger: 'output1', triggerLabel: 'A', offsetMs: 600, sortOrder: 0, ...over,
 })
+
+const allLoaded = (offsetMs = 0): CueEvent => ({
+  uuid: 'a', all: true, patchId: null, patchUuid: null, fixtureKey: null, fixtureName: null,
+  trigger: null, triggerLabel: null, offsetMs, sortOrder: 0,
+})
+
+/** Opens *Add event*, a menu: Radix opens on a key, not a click, under jsdom. */
+function openAdd() {
+  fireEvent.keyDown(screen.getByRole('button', { name: /Add event/ }), { key: 'Enter' })
+}
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -46,11 +56,46 @@ describe('CueEventsEditor', () => {
   it('offers only fixtures with triggers, and adds the first free tube as a whole-list save', () => {
     const onSave = vi.fn(() => Promise.resolve())
     render(<CueEventsEditor projectId={1} events={[event({})]} idPrefix="t" onSave={onSave} />)
-    fireEvent.click(screen.getByRole('button', { name: /Add event/ }))
+    openAdd()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'One tube' }))
     expect(onSave).toHaveBeenCalledWith([
       { patchId: 7, trigger: 'output1', offsetMs: 600 },
       { patchId: 7, trigger: 'output2', offsetMs: 600 },
     ])
+  })
+
+  it('offers all loaded tubes first, saves it naming no patch, and offers it no more once the cue has it', () => {
+    const onSave = vi.fn(() => Promise.resolve())
+    render(<CueEventsEditor projectId={1} events={[event({})]} idPrefix="t" onSave={onSave} />)
+    openAdd()
+    const items = screen.getAllByRole('menuitem')
+    expect(items.map((i) => i.textContent)).toEqual(['All loaded tubes', 'One tube'])
+    fireEvent.click(items[0])
+    expect(onSave).toHaveBeenCalledWith([
+      { patchId: null, offsetMs: 0 },
+      { patchId: 7, trigger: 'output1', offsetMs: 600 },
+    ])
+    cleanup()
+
+    render(<CueEventsEditor projectId={1} events={[allLoaded(250)]} idPrefix="t" onSave={onSave} />)
+    expect(screen.getByText('All cannons · All loaded tubes')).toBeTruthy()
+    openAdd()
+    expect(screen.getByRole('menuitem', { name: 'All loaded tubes' }).getAttribute('aria-disabled')).toBe('true')
+  })
+
+  it('edits and removes the all loaded tubes row like any other', () => {
+    const onSave = vi.fn(() => Promise.resolve())
+    render(<CueEventsEditor projectId={1} events={[allLoaded(250), event({ sortOrder: 1 })]} idPrefix="t" onSave={onSave} />)
+    const [offset] = screen.getAllByLabelText('Offset after GO (ms)')
+    fireEvent.focus(offset)
+    fireEvent.change(offset, { target: { value: '500' } })
+    fireEvent.blur(offset)
+    expect(onSave).toHaveBeenLastCalledWith([
+      { patchId: null, offsetMs: 500 },
+      { patchId: 7, trigger: 'output1', offsetMs: 600 },
+    ])
+    fireEvent.click(screen.getByRole('button', { name: 'Remove all loaded tubes' }))
+    expect(onSave).toHaveBeenLastCalledWith([{ patchId: 7, trigger: 'output1', offsetMs: 600 }])
   })
 
   it('saves a typed offset once, on blur', () => {
@@ -96,5 +141,12 @@ describe('CueEventsEditor', () => {
     expect(screen.getByText('ADV1 Twin Shot')).toBeTruthy()
     expect(screen.getByText(/fire A · \+0\.6 s/)).toBeTruthy()
     expect(screen.getByText(/B · \+0\.75 s/)).toBeTruthy()
+  })
+
+  it('reads all loaded tubes on its own line, first', () => {
+    render(<CueEventsReadout events={[event({ sortOrder: 1 }), allLoaded(1000)]} />)
+    expect(screen.getByText('All cannons')).toBeTruthy()
+    expect(screen.getByText(/fire all loaded tubes · \+1\.0 s/)).toBeTruthy()
+    expect(screen.getByText('ADV1 Twin Shot')).toBeTruthy()
   })
 })

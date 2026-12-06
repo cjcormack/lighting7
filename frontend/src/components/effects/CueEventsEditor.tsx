@@ -3,22 +3,23 @@ import { Plus, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useFieldAutosave } from '@/hooks/useFieldAutosave'
 import { formatError } from '@/lib/formatError'
 import { useCannons } from './useCannons'
-import type { CueEvent, CueEventWriteItem } from '@/api/cuesApi'
+import type { CueEvent, CueEventWriteItem, CueTubeEvent } from '@/api/cuesApi'
 
 /**
- * One row as the editor holds it. Keyed by the tube (patch · trigger) — a tube fires once per cue,
+ * One row as the editor holds it: a tube, or all loaded tubes ([ALL_KEY], no patch and no trigger).
+ * Keyed by the tube (patch · trigger) — a tube fires once per cue and all loaded tubes at most once,
  * so the key is unique, and it survives the desk's list coming back after a save, so a row does not
  * remount (and drop its focus) under the operator.
  */
-interface DraftRow {
-  key: string
-  patchId: number
-  trigger: string
-  offsetMs: number
-}
+type DraftRow =
+  | { key: string; patchId: number; trigger: string; offsetMs: number }
+  | { key: typeof ALL_KEY; patchId: null; trigger: null; offsetMs: number }
+
+const ALL_KEY = 'all'
 
 function keyOf(patchId: number, trigger: string): string {
   return `${patchId}:${trigger}`
@@ -27,16 +28,21 @@ function keyOf(patchId: number, trigger: string): string {
 function rowsOf(events: readonly CueEvent[]): DraftRow[] {
   return [...events]
     .sort((a, b) => a.sortOrder - b.sortOrder)
-    .map((e) => ({ key: keyOf(e.patchId, e.trigger), patchId: e.patchId, trigger: e.trigger, offsetMs: e.offsetMs }))
+    .map((e): DraftRow =>
+      e.all
+        ? { key: ALL_KEY, patchId: null, trigger: null, offsetMs: e.offsetMs }
+        : { key: keyOf(e.patchId, e.trigger), patchId: e.patchId, trigger: e.trigger, offsetMs: e.offsetMs },
+    )
 }
 
 function itemsOf(rows: readonly DraftRow[]): CueEventWriteItem[] {
-  return rows.map((r) => ({ patchId: r.patchId, trigger: r.trigger, offsetMs: r.offsetMs }))
+  return rows.map((r) => (r.patchId == null ? { patchId: null, offsetMs: r.offsetMs } : { patchId: r.patchId, trigger: r.trigger, offsetMs: r.offsetMs }))
 }
 
 /**
  * A cue's events (stage-view plan session 9; the Cue board's Events): one row per tube — fixture ·
- * tube · offset from GO · remove — and an add button. Built on the session-8 scenery editor's shape:
+ * tube · offset from GO · remove — or *All cannons · All loaded tubes* (pyro plan D8), and an add
+ * menu whose first choice is all loaded tubes. Built on the session-8 scenery editor's shape:
  * every gesture saves the **whole list** at once through [onSave], which is what `PUT cues/{id}/events`
  * takes; a refusal is drawn under the rows and the rows go back to what the desk holds; and the rows
  * are a draft held here, so a refetch landing while a save is in flight — or while an offset is being
@@ -93,14 +99,29 @@ export function CueEventsEditor({
     return null
   })()
 
-  const add = () => {
+  const hasAll = used.has(ALL_KEY)
+  const lastOffset = rows.at(-1)?.offsetMs ?? 0
+
+  const addTube = () => {
     if (firstFree == null) return
-    const last = rows.at(-1)?.offsetMs ?? 0
-    save([...rows, { key: keyOf(firstFree.c.patchId, firstFree.t.name), patchId: firstFree.c.patchId, trigger: firstFree.t.name, offsetMs: rows.length > 0 ? last : 0 }])
+    save([...rows, { key: keyOf(firstFree.c.patchId, firstFree.t.name), patchId: firstFree.c.patchId, trigger: firstFree.t.name, offsetMs: lastOffset }])
   }
 
-  const update = (key: string, patch: Partial<DraftRow>) =>
-    save(rows.map((r) => (r.key === key ? { ...r, ...patch, key: keyOf(patch.patchId ?? r.patchId, patch.trigger ?? r.trigger) } : r)))
+  const addAll = () => {
+    if (hasAll || cannons.length === 0) return
+    save([{ key: ALL_KEY, patchId: null, trigger: null, offsetMs: 0 }, ...rows])
+  }
+
+  const update = (key: string, patch: { patchId?: number; trigger?: string; offsetMs?: number }) =>
+    save(
+      rows.map((r): DraftRow => {
+        if (r.key !== key) return r
+        if (r.patchId == null) return { ...r, offsetMs: patch.offsetMs ?? r.offsetMs }
+        const patchId = patch.patchId ?? r.patchId
+        const trigger = patch.trigger ?? r.trigger
+        return { key: keyOf(patchId, trigger), patchId, trigger, offsetMs: patch.offsetMs ?? r.offsetMs }
+      }),
+    )
 
   const remove = (key: string) => save(rows.filter((r) => r.key !== key))
 
@@ -109,6 +130,33 @@ export function CueEventsEditor({
       {rows.length > 0 && (
         <div className="space-y-1.5">
           {rows.map((row) => {
+            if (row.patchId == null) {
+              return (
+                <div key={row.key} className="grid grid-cols-[1.4fr_4.5rem_5.5rem_1.75rem] items-center gap-1.5">
+                  <span className="col-span-2 truncate px-1 text-xs font-medium">All cannons · All loaded tubes</span>
+                  <OffsetField
+                    id={`${idPrefix}-${row.key}-offset`}
+                    valueMs={row.offsetMs}
+                    disabled={disabled}
+                    onCommit={(ms) => update(row.key, { offsetMs: ms })}
+                    onEditing={(editing) => {
+                      editingTime.current = editing
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-7"
+                    aria-label="Remove all loaded tubes"
+                    disabled={disabled}
+                    onClick={() => remove(row.key)}
+                  >
+                    <X className="size-3.5" />
+                  </Button>
+                </div>
+              )
+            }
             const cannon = byPatch.get(row.patchId)
             return (
               <div key={row.key} className="grid grid-cols-[1.4fr_4.5rem_5.5rem_1.75rem] items-center gap-1.5">
@@ -190,18 +238,29 @@ export function CueEventsEditor({
           })}
         </div>
       )}
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className="h-7 gap-1 text-xs"
-        disabled={disabled || firstFree == null}
-        onClick={add}
-        title={cannons.length === 0 ? 'No patched fixture has a one-shot trigger.' : firstFree == null ? 'Every tube already fires in this cue.' : undefined}
-      >
-        <Plus className="size-3" />
-        Add event
-      </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7 gap-1 text-xs"
+            disabled={disabled || cannons.length === 0 || (hasAll && firstFree == null)}
+            title={cannons.length === 0 ? 'No patched fixture has a one-shot trigger.' : undefined}
+          >
+            <Plus className="size-3" />
+            Add event
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start">
+          <DropdownMenuItem disabled={hasAll} onSelect={addAll}>
+            All loaded tubes
+          </DropdownMenuItem>
+          <DropdownMenuItem disabled={firstFree == null} onSelect={addTube}>
+            {firstFree == null ? 'Every tube already fires' : 'One tube'}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
       {cannons.length === 0 && (
         <p className="text-[11px] text-muted-foreground">No patched fixture has a one-shot trigger — patch a confetti cannon first.</p>
       )}
@@ -273,14 +332,22 @@ function OffsetField({
   )
 }
 
+/** `+0.6 s`, `+0.75 s`. */
+function offsetText(ms: number): string {
+  return `+${(ms / 1000).toFixed(ms % 100 === 0 ? 1 : 2)} s`
+}
+
 /**
- * The cue card's Events (read-only, like the rest of the card): each cannon on a line with its tubes
- * and offsets — `fire A · +0.6 s`, `B · +0.75 s` — in the danger tone the board gives them.
+ * The cue card's Events (read-only, like the rest of the card): all loaded tubes first when the cue
+ * has it, then each cannon on a line with its tubes and offsets — `fire A · +0.6 s`, `B · +0.75 s` —
+ * in the danger tone the board gives them.
  */
 export function CueEventsReadout({ events }: { events: readonly CueEvent[] }) {
+  const all = events.find((e) => e.all)
   const byFixture = useMemo(() => {
-    const out = new Map<string, { name: string; tubes: CueEvent[] }>()
+    const out = new Map<string, { name: string; tubes: CueTubeEvent[] }>()
     for (const e of [...events].sort((a, b) => a.offsetMs - b.offsetMs)) {
+      if (e.all) continue
       const entry = out.get(e.fixtureKey) ?? { name: e.fixtureName, tubes: [] }
       entry.tubes.push(e)
       out.set(e.fixtureKey, entry)
@@ -289,13 +356,19 @@ export function CueEventsReadout({ events }: { events: readonly CueEvent[] }) {
   }, [events])
   return (
     <div className="space-y-1">
+      {all != null && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 rounded-md border border-red-500/40 bg-red-500/5 px-2 py-1 text-xs">
+          <span className="font-semibold">All cannons</span>
+          <span className="text-muted-foreground">fire all loaded tubes · {offsetText(all.offsetMs)}</span>
+        </div>
+      )}
       {byFixture.map((f) => (
         <div key={f.name} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 rounded-md border border-red-500/40 bg-red-500/5 px-2 py-1 text-xs">
           <span className="font-semibold">{f.name}</span>
           {f.tubes.map((t, i) => (
             <span key={t.uuid} className="text-muted-foreground">
               {i === 0 ? 'fire ' : ''}
-              {t.triggerLabel} · +{(t.offsetMs / 1000).toFixed(t.offsetMs % 100 === 0 ? 1 : 2)} s
+              {t.triggerLabel} · {offsetText(t.offsetMs)}
             </span>
           ))}
         </div>

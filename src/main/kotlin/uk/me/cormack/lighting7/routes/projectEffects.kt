@@ -25,6 +25,7 @@ import uk.me.cormack.lighting7.models.DaoFixturePatches
 import uk.me.cormack.lighting7.models.RigScope
 import uk.me.cormack.lighting7.models.cueEventPatchesOf
 import uk.me.cormack.lighting7.models.cueEventsOf
+import uk.me.cormack.lighting7.models.cueHoldsAllLoaded
 import uk.me.cormack.lighting7.models.parseCueEventList
 import uk.me.cormack.lighting7.models.replaceCueEvents
 import uk.me.cormack.lighting7.models.toDto
@@ -164,7 +165,7 @@ internal fun Route.routeApiRestProjectEffects(state: State) {
                     ?: return@transaction null to (HttpStatusCode.NotFound to "Cue not found")
                 // A marker is an entry, not a cue (cue model plan D12), so no cue id names one.
                 val problems = mutableListOf<String>()
-                val writes = parseCueEventList(items, cueEventPatchesOf(project), "events", problems)
+                val writes = parseCueEventList(items, cueEventPatchesOf(project), "events", problems, storedAll = cueHoldsAllLoaded(cue.id))
                 if (problems.isNotEmpty()) return@transaction null to (HttpStatusCode.BadRequest to problems.joinToString("; "))
                 replaceCueEvents(cue, writes)
                 RigScope.of(project).let { rig -> cueEventsOf(cue.id).map { it.toDto(rig) } } to null

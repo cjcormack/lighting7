@@ -174,7 +174,7 @@ object VenueLinks {
         link(nullable(DaoFixtureGroupMembers.fixturePatch), DaoFixturePatches, viaGroup),
         link(DaoBuskRigTiles.group, DaoFixtureGroups, viaRigRow),
         link(DaoBuskRigTiles.patch, DaoFixturePatches, viaRigRow),
-        link(nullable(DaoCueEvents.patch), DaoFixturePatches, viaCue),
+        link(DaoCueEvents.patch, DaoFixturePatches, viaCue),
         link(DaoCueStackRigColumns.patch, DaoFixturePatches, viaStack),
         link(DaoCueStackRigColumns.group, DaoFixtureGroups, viaStack),
         link(nullable(DaoCueScenery.element), DaoStageElements, Owner(DaoCueScenery.cue, DaoCues.project)),

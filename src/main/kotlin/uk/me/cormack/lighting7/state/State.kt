@@ -1767,6 +1767,10 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
         // beats-everywhere plan step 21: legacy colour FX moved onto Colour Cycle. After step 20.
         LegacyColourMigration.runIfNeeded(ds, database, dbPath)
 
+        // pyro plan step 22: cue_events rebuilt so an event may name no tube (all loaded tubes),
+        // backed up first when it holds events. After step 21. `CueEventAllMigration.kt`.
+        CueEventAllMigration.runIfNeeded(ds, database, dbPath)
+
         databaseInitWindow = startedAt to java.time.Instant.now()
         return database
     }
