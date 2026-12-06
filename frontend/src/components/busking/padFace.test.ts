@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { LookSummary } from '@/api/looksApi'
 import type { PaletteSummary } from '@/api/palettesApi'
-import { cueNumbersLabel, cueStacksLabel, describeLookContents, describePalette, padFaceOf } from './padFace'
+import { armPadState, cueNumbersLabel, cueStacksLabel, describeLookContents, describePalette, padFaceOf } from './padFace'
 
 function look(over: Partial<LookSummary>): LookSummary {
   return {
@@ -96,5 +96,19 @@ describe('a cue pad names its entries', () => {
   it('draws a loose cue by its name, with no number', () => {
     const face = padFaceOf({ kind: 'CUE', cue: { id: 1, name: 'Loose', entries: [] } })
     expect(face).toMatchObject({ name: 'Loose', cueNumber: null, stackName: 'No stack' })
+  })
+})
+
+describe('the arm pad (pyro plan §4)', () => {
+  it('is named by its function, and its frozen line is the tap’s verb', () => {
+    const face = padFaceOf({ kind: 'DESK_FUNCTION', deskFunction: 'EFFECTS_ARM' })
+    expect([face.kind, face.name, face.detail]).toEqual(['DESK_FUNCTION', 'Arm pyro', 'Arm'])
+  })
+
+  it('reads the loaded count disarmed, red with the countdown armed, and amber in Blind', () => {
+    expect(armPadState(false, false, null, 3)).toEqual({ tone: 'idle', detail: '3 loaded' })
+    expect(armPadState(true, false, 41, 3)).toEqual({ tone: 'armed', detail: '41 s · tap to disarm' })
+    expect(armPadState(false, true, null, 3)).toEqual({ tone: 'blind', detail: 'Blind: rehearsing' })
+    expect(armPadState(true, true, 12, 3)).toEqual({ tone: 'blind', detail: 'Blind: rehearsing · 12 s' })
   })
 })

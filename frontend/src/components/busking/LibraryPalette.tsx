@@ -10,7 +10,7 @@ import { useLookListQuery } from '@/store/looks'
 import { useProjectCueStackListQuery } from '@/store/cueStacks'
 import { buskLayoutPieceId, buskPaletteId, type PaletteRecord } from '@/lib/buskLayout'
 import { canHandLand } from '@/lib/handTargets'
-import type { BuskCue } from '@/api/buskApi'
+import { BUSK_DESK_FUNCTION_LABELS, type BuskCue } from '@/api/buskApi'
 import { isCueRow } from '@/api/cueStacksApi'
 import { cuePlacesByCue } from '@/lib/cuePlaces'
 import { stackLibraryDetail } from './stackPad'
@@ -24,6 +24,7 @@ import {
 } from './padFace'
 import type { BuskLayoutDragData, BuskPaletteDragData } from './buskDnd'
 import { RigPalette } from './RigPalette'
+import { useRigHasTriggers } from '@/components/effects/useCannons'
 
 /**
  * The library, as a palette rather than a picker (D9).
@@ -38,7 +39,7 @@ import { RigPalette } from './RigPalette'
  * constraint to reach for.
  */
 
-type KindFilter = 'all' | 'palette' | 'look' | 'cue' | 'stack'
+type KindFilter = 'all' | 'palette' | 'look' | 'cue' | 'stack' | 'desk'
 
 const KIND_LABELS: Record<KindFilter, string> = {
   all: 'All',
@@ -46,6 +47,7 @@ const KIND_LABELS: Record<KindFilter, string> = {
   look: 'Looks',
   cue: 'Cues',
   stack: 'Stacks',
+  desk: 'Desk',
 }
 type FamilyFilter = 'any' | AttributeFamily
 
@@ -129,8 +131,8 @@ function PaletteRowItem({
       </div>
       {refused && (
         <span className="shrink-0 text-[10px] text-muted-foreground">
-          {/* A slot takes no stack: a stack pad lives on a bank (lighting7 busk-stack plan D9). */}
-          {row.kind === 'stack' ? 'banks only' : 'needs a selection'}
+          {/* A slot takes no stack or desk function: those pads live on a bank (lighting7 busk-stack plan D9). */}
+          {row.kind === 'stack' || row.kind === 'desk' ? 'banks only' : 'needs a selection'}
         </span>
       )}
       {onPage && (
@@ -276,11 +278,14 @@ function LibraryTab({
   const { data: templates } = usePaletteListQuery({ projectId })
   const { data: looks } = useLookListQuery({ projectId })
   const { data: stacks } = useProjectCueStackListQuery(projectId)
+  const hasTriggers = useRigHasTriggers()
   // Once for the whole palette, not per row: it is a monitor subscription, and eight of them would
   // be eight re-renders per hover.
   const slotHovered = useCueSlotHover()
   const [search, setSearch] = useState('')
-  const [kind, setKind] = useState<KindFilter>('all')
+  const [chosenKind, setKind] = useState<KindFilter>('all')
+  // The Desk segment goes with the rig's last trigger, and its filter with it.
+  const kind = chosenKind === 'desk' && !hasTriggers ? 'all' : chosenKind
   const [family, setFamily] = useState<FamilyFilter>('any')
 
   const rows = useMemo<PaletteRow[]>(() => {
@@ -378,8 +383,27 @@ function LibraryTab({
         cueNumber: null,
       })
     }
+    // The desk's functions (pyro plan D9): the arm pad, offered once the rig has something to arm.
+    if (hasTriggers) {
+      const pad = { kind: 'DESK_FUNCTION' as const, deskFunction: 'EFFECTS_ARM' as const }
+      out.push({
+        key: 'desk_function:EFFECTS_ARM',
+        dragId: buskPaletteId('DESK_FUNCTION', 0),
+        record: pad,
+        face: padFaceOf(pad),
+        name: BUSK_DESK_FUNCTION_LABELS.EFFECTS_ARM,
+        detail: 'Arms the desk for 60 s; again disarms',
+        badge: 'Desk',
+        kind: 'desk',
+        families: [],
+        slotEligible: canHandLand({ kind: 'DESK_FUNCTION' }, 'slot'),
+        swatch: null,
+        isFx: false,
+        cueNumber: null,
+      })
+    }
     return out
-  }, [templates, looks, stacks])
+  }, [templates, looks, stacks, hasTriggers])
 
   const shown = useMemo(() => {
     const needle = search.trim().toLowerCase()
@@ -414,7 +438,7 @@ function LibraryTab({
           />
         </div>
         <div className="flex items-center gap-0.5 rounded-[10px] border bg-card p-0.5">
-          {(['all', 'palette', 'look', 'cue', 'stack'] as KindFilter[]).map((value) => (
+          {(['all', 'palette', 'look', 'cue', 'stack', ...(hasTriggers ? ['desk'] : [])] as KindFilter[]).map((value) => (
             <SegButton
               key={value}
               active={kind === value}

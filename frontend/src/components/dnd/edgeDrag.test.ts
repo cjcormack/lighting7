@@ -132,6 +132,11 @@ describe('edgeDragRef — which drags carry a record', () => {
     expect(edgeDragRef(undefined)).toBeNull()
     expect(edgeDragRef(null)).toBeNull()
   })
+
+  it('answers null for a library row the hand cannot carry: a busk stack, or the arm pad', () => {
+    expect(edgeDragRef({ type: 'busk-palette', record: { kind: 'CUE_STACK', cueStack: { id: 4 } } })).toBeNull()
+    expect(edgeDragRef({ type: 'busk-palette', record: { kind: 'DESK_FUNCTION', deskFunction: 'EFFECTS_ARM' } })).toBeNull()
+  })
 })
 
 describe('handTargetAt — the element under a posted point', () => {

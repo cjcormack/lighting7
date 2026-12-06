@@ -109,8 +109,8 @@ internal class HandState(
         val expiresAtMs: Long = 0,
     ) {
         init {
-            require(kind != BuskPadKind.CUE_STACK) { "the hand carries no cue stack" }
-            require(buskPadKind(palette, look, cue, null) == kind) {
+            require(kind != BuskPadKind.CUE_STACK && kind != BuskPadKind.DESK_FUNCTION) { "the hand carries no $kind" }
+            require(buskPadKind(palette, look, cue, null, null) == kind) {
                 "a held record must carry exactly one summary, matching its kind ($kind)"
             }
         }
@@ -230,6 +230,9 @@ internal class HandState(
     }
 
     companion object {
+        /** The kinds the hand can carry: a record's pad, never a stack's or a desk function's. */
+        val CARRIED = listOf(BuskPadKind.PALETTE, BuskPadKind.LOOK, BuskPadKind.CUE)
+
         /**
          * How long the desk holds something nobody placed. Long enough to cross a room and short
          * enough that a chip left lit is a mistake the desk corrects itself (plan §3.5).

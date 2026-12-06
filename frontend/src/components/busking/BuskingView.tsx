@@ -416,6 +416,11 @@ export function BuskingView({ projectId, show }: { projectId: number; show: Show
         // A pad the layout write has not answered for yet has no id to press. It cannot be reached
         // in practice — presses are off while editing — but the guard keeps the type honest.
         if (pad.id == null) return
+        // The arm pad toggles the desk's arm (pyro plan D9): no selection, and never an Include.
+        if (pad.kind === 'DESK_FUNCTION') {
+          void pressPad({ projectId, padId: pad.id, targets: [] }).unwrap().catch(ignoreReportedError)
+          return
+        }
         // The pair a press acts on — the desk's while following, this tab's own when unlinked
         // (multi-screen plan D4) — and never pre-refused from the mask held here: the mask is
         // tested on the on arm only, so a lit pad still comes off under a mask that excludes it,
@@ -471,8 +476,9 @@ export function BuskingView({ projectId, show }: { projectId: number; show: Show
       // cue, and placing it elsewhere makes a second pad rather than moving this one. (The MIDI
       // door is `PickUpPad(padUuid)` and resolves to the same record server-side.)
       onPickUp: (pad) => {
-        // A stack pad stays where it is placed (lighting7 busk-stack plan D9); its menu offers no Pick up.
-        if (pad.kind === 'CUE_STACK') return
+        // A stack pad and a desk function stay where they are placed (lighting7 busk-stack plan D9,
+        // pyro plan D9); their menus offer no Pick up.
+        if (pad.kind === 'CUE_STACK' || pad.kind === 'DESK_FUNCTION') return
         const id = pad.palette?.id ?? pad.look?.id ?? pad.cue?.id
         if (id != null) handPickUp(pad.kind, id)
       },

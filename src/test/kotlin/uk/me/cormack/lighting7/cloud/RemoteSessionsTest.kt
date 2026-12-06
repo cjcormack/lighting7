@@ -47,6 +47,7 @@ import uk.me.cormack.lighting7.testsupport.createWsClient
 import uk.me.cormack.lighting7.testsupport.jsonClient
 import uk.me.cormack.lighting7.testsupport.loginCookieHeader
 import uk.me.cormack.lighting7.testsupport.mountTestApp
+import uk.me.cormack.lighting7.testsupport.seedArmPad
 import uk.me.cormack.lighting7.testsupport.seedUser
 import uk.me.cormack.lighting7.testsupport.testAppConfig
 import java.time.Duration
@@ -424,6 +425,8 @@ class RemoteSessionsTest : RouteIntegrationTest() {
         assertRefused(post("/api/rest/projects/$projectId/scripts/compile", """{"name":"x","script":"println(2)"}"""), HttpStatusCode.Forbidden, "REMOTE_SCRIPTS_DISABLED")
         assertRefused(post("/api/rest/projects/$projectId/effects/arm", """{"on":true}"""), HttpStatusCode.Forbidden, "REMOTE_EFFECTS_DISABLED")
         assertRefused(post("/api/rest/projects/$projectId/effects/fire-loaded", "{}"), HttpStatusCode.Forbidden, "REMOTE_EFFECTS_DISABLED")
+        val armPad = seedArmPad(state, projectId)
+        assertRefused(post("/api/rest/projects/$projectId/busk/pads/$armPad/press", "{}"), HttpStatusCode.Forbidden, "REMOTE_EFFECTS_DISABLED")
         val cartridge = http.put("/api/rest/projects/$projectId/patches/1/cartridges") {
             bearer(token()); contentType(ContentType.Application.Json); setBody("""{"fitted":true}""")
         }

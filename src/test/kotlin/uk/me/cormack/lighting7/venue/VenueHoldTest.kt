@@ -39,6 +39,7 @@ import uk.me.cormack.lighting7.testsupport.VenueShowFixture
 import uk.me.cormack.lighting7.testsupport.jsonClient
 import uk.me.cormack.lighting7.testsupport.loginCookieHeader
 import uk.me.cormack.lighting7.testsupport.mountTestApp
+import uk.me.cormack.lighting7.testsupport.seedArmPad
 import uk.me.cormack.lighting7.testsupport.seedShowOnVenue
 import uk.me.cormack.lighting7.testsupport.seedUser
 import kotlin.test.assertEquals
@@ -106,6 +107,8 @@ class VenueHoldTest : RouteIntegrationTest() {
         // Arm, fire and command: VENUE_HOLD. A rehearsal is drawn and sends nothing, so it stands.
         awaitFxOn(f.showId)
         assertCode(HttpStatusCode.Conflict, VenueHoldService.CODE_VENUE_HOLD, client.post("/api/rest/projects/${f.showId}/effects/arm") { json("""{"on":true}""") })
+        val armPad = seedArmPad(state, f.showId)
+        assertCode(HttpStatusCode.Conflict, VenueHoldService.CODE_VENUE_HOLD, client.post("/api/rest/projects/${f.showId}/busk/pads/$armPad/press") { json("{}") })
         val cannon = patchId(f.showId, "cannon-1")
         assertCode(HttpStatusCode.Conflict, VenueHoldService.CODE_VENUE_HOLD, client.post("/api/rest/projects/${f.showId}/patches/$cannon/fire") { json("""{"trigger":"output1"}""") })
         val rehearsed = client.post("/api/rest/projects/${f.showId}/patches/$cannon/fire") { json("""{"trigger":"output1","rehearse":true}""") }

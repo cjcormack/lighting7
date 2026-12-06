@@ -8,12 +8,14 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import uk.me.cormack.lighting7.fx.AttributeFamily
 import uk.me.cormack.lighting7.fx.ProgrammerLayer
 import uk.me.cormack.lighting7.fx.maskAllows
+import uk.me.cormack.lighting7.models.BuskDeskFunction
 import uk.me.cormack.lighting7.models.BuskPadKind
 import uk.me.cormack.lighting7.models.CueTargetDto
 import uk.me.cormack.lighting7.models.DaoBuskPad
 import uk.me.cormack.lighting7.models.DaoBuskPads
 import uk.me.cormack.lighting7.models.LayerSource
 import uk.me.cormack.lighting7.state.State
+import uk.me.cormack.lighting7.venue.VenueException
 import org.slf4j.LoggerFactory
 import java.util.UUID
 import uk.me.cormack.lighting7.fx.takeLooseCue
@@ -42,8 +44,9 @@ internal object BuskPressService {
     /** What a press did, or why it did nothing. */
     sealed interface Outcome {
         /**
-         * [kind] is `PALETTE`, `LOOK`, `CUE` or `CUE_STACK`. [action] is `"applied"` or `"removed"`, or
-         * for a stack pad `started`, `advanced`, `released`, `stayed` or `empty` (busk-stack plan D9).
+         * [kind] is `PALETTE`, `LOOK`, `CUE`, `CUE_STACK` or `DESK_FUNCTION`. [action] is `"applied"` or
+         * `"removed"`; for a stack pad `started`, `advanced`, `released`, `stayed` or `empty` (busk-stack
+         * plan D9); for an arm pad `armed` or `disarmed` (pyro plan D9).
          */
         data class Pressed(
             val kind: String,
@@ -73,7 +76,8 @@ internal object BuskPressService {
         /**
          * A stack pad's GO the desk could not make as things stand — a full band (`CUE_STACK_LIMIT`),
          * or a stack that stopped or went between the press's read and its GO — a 409, as the stack
-         * routes answer it.
+         * routes answer it. An arm pad's arm under a venue hold is one too (`VENUE_HOLD`), as the arm
+         * route answers it.
          */
         data class Conflict(val message: String, val code: String?) : Outcome
     }
@@ -111,6 +115,8 @@ internal object BuskPressService {
             BuskPadKind.CUE -> PressRecord.Cue(pad.cue!!.id.value)
             // A stack pad names a busk stack and GOs it (busk-stack plan D9).
             BuskPadKind.CUE_STACK -> PressRecord.Stack(pad.cueStack!!.id.value)
+            // A desk-function pad works the desk, and takes no part in its bank's solo (pyro plan D9).
+            BuskPadKind.DESK_FUNCTION -> return PressPlan(projectId, PressRecord.Function(pad.function!!), emptySet(), emptyList(), emptyList())
             // A malformed pad is absent everywhere it is read, this route included.
             null -> return null
         }
@@ -134,7 +140,7 @@ internal object BuskPressService {
                     when (sibling.kind) {
                         BuskPadKind.PALETTE -> sibling.palette!!.uuid
                         BuskPadKind.LOOK -> sibling.look!!.uuid
-                        BuskPadKind.CUE, BuskPadKind.CUE_STACK, null -> null
+                        BuskPadKind.CUE, BuskPadKind.CUE_STACK, BuskPadKind.DESK_FUNCTION, null -> null
                     }
                 }
                 .also { it.remove(ownUuid) },
@@ -260,6 +266,23 @@ internal object BuskPressService {
             is PressRecord.Stack -> pressStack(state, record) {
                 pads.release(plan.layerSiblings) + stopCueSiblings() + stopStackSiblings(announce = false)
             }
+            is PressRecord.Function -> pressFunction(state, record)
+        }
+    }
+
+    /** A desk-function pad's press (pyro plan D9): the arm pad toggles the arm, never firing or extending it. */
+    private fun pressFunction(state: State, record: PressRecord.Function): Outcome = when (record.function) {
+        BuskDeskFunction.EFFECTS_ARM -> {
+            val kind = BuskPadKind.DESK_FUNCTION.name
+            try {
+                when (state.effectsService.toggleArm("arm pad")) {
+                    true -> Outcome.Pressed(kind, "armed", 0, 0)
+                    false -> Outcome.Pressed(kind, "disarmed", 0, 0)
+                    null -> Outcome.Conflict("No show is loaded to arm", null)
+                }
+            } catch (e: VenueException) {
+                Outcome.Conflict(e.message ?: "Output is held", e.code)
+            }
         }
     }
 
@@ -328,6 +351,7 @@ internal object BuskPressService {
             "A stack pad has no one cue to include: include a cue pad, or the cue from its stack",
             CODE_INCLUDE_NEEDS_CUE,
         )
+        is PressRecord.Function -> Outcome.Refused("A desk-function pad has nothing to include", CODE_INCLUDE_NEEDS_CUE)
     }
 
     /** What *Include all pads* did: pad layers loaded into the programmer, and the holds of those layers let go. */
@@ -465,4 +489,7 @@ internal sealed interface PressRecord {
 
     /** A stack pad's busk stack, which a press GOs (busk-stack plan D9). */
     data class Stack(val stackId: Int) : PressRecord
+
+    /** A desk-function pad's function, which a press works (pyro plan D9). */
+    data class Function(val function: BuskDeskFunction) : PressRecord
 }

@@ -85,9 +85,9 @@ suspend fun handleHand(scope: SocketScope, message: HandInMessage) {
                 logger.warn("hand.pickUp dropped: '{}' is not a pad kind", message.kind)
                 return
             }
-            // A stack pad stays where it is placed (busk-stack plan D9).
-            if (kind == BuskPadKind.CUE_STACK) {
-                logger.warn("hand.pickUp dropped: the hand carries no cue stack")
+            // A stack pad stays where it is placed (busk-stack plan D9), and so does a desk function's.
+            if (kind == BuskPadKind.CUE_STACK || kind == BuskPadKind.DESK_FUNCTION) {
+                logger.warn("hand.pickUp dropped: the hand carries no {}", if (kind == BuskPadKind.CUE_STACK) "cue stack" else "desk function")
                 return
             }
             val projectId = runCatching { scope.state.projectManager.currentProject.id.value }.getOrNull() ?: run {

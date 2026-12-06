@@ -510,8 +510,8 @@ backward or bouncing palette and the amount where it is under 100 % — *Colour 
 row is columns, each with a **width share in twelfths**; a column stacks banks top to bottom; a bank
 has a name, a `solo` flag and a `flow` (`WRAP` | `COLUMN` | `SCROLL` — the last one line of fixed-width
 pads scrolling sideways, the rig row's own flow, offered to banks since 2026-09-21) and holds ordered **pads**, each a
-reference to exactly one palette, Look, cue or busk stack. One record may sit on several pads, on several
-pages. Backend contract in `lighting7/models/buskLayout.kt` and
+reference to exactly one palette, Look, cue or busk stack, or a desk function (the arm pad, below). One
+record may sit on several pads, on several pages. Backend contract in `lighting7/models/buskLayout.kt` and
 `../docs/lighting-composition-model.md` §"The busk layout"; the plan is
 `../docs/plans/completed/busk-layout-plan.md` and the design authority is `look-groups-design/`.
 
@@ -604,6 +604,16 @@ and a cue no running stack has live draw no line.
 cues* when empty, any line with nothing to say drawn blank, and the drag ghost the same. Its shell's
 minimum (`STACK_SHELL`, `min-h-[88px]`) is that height, so a stack starting or its countdown
 starting reflows no row.
+
+**The arm pad** (pyro plan D9, §4) is a `DESK_FUNCTION` pad, `deskFunction: 'EFFECTS_ARM'`, labelled
+*Arm pyro* (`BUSK_DESK_FUNCTION_LABELS`). It names no record: the library offers it as the one row of its
+*Desk* filter once the rig has a fixture with a trigger (`useRigHasTriggers`), *on page* while the page
+has one, and it drags, drops and deletes as any pad. Its face reads the desk's arm (`useEffectsArm`,
+`useArmCountdown`, `armPadState` in `padFace.ts`): the loaded count (*3 loaded*) while disarmed, red with
+*41 s · tap to disarm* while armed, amber *Blind: rehearsing* in Blind, with the countdown if armed. A tap
+presses it — arm, or disarm — with no selection and never an Include, so an armed Include key stays
+armed. Its hold menu is *Arm* or *Disarm*, the OSC address and *Assign to surface…*: no *Pick up* (the
+hand cannot carry it, `canHandLand`) and no *View* (there is no record). A bank's solo ignores it.
 
 **A press goes through the pad, and the bank decides the siblings.**
 `POST /busk/pads/{padId}/press` is the *only* press on this surface — the three kind-specific

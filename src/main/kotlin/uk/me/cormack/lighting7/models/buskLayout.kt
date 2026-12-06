@@ -31,7 +31,8 @@ import org.slf4j.LoggerFactory
  *   decides a bank's shape. A bank has a [BuskBankKind]: a `PADS` bank holds pads, and a `RUNNING`
  *   bank holds none and shows the live stacks instead.
  * - A [DaoBuskPads] pad is an **ordered reference** to exactly one template, Look, cue or busk stack
- *   (D3; busk-stack plan D9). One record may sit on several pads, on several pages.
+ *   (D3; busk-stack plan D9), or a [BuskDeskFunction] (pyro plan D9). One record may sit on several
+ *   pads, on several pages.
  *
  * Nothing is positioned by hand, so nothing overlaps and columns stack on a narrow screen — this is
  * MagicQ's fixed execute grid, not QLC+'s free canvas.
@@ -183,9 +184,10 @@ object DaoBuskPads : IntIdTable("busk_pads") {
     val sortOrder = integer("sort_order")
 
     /**
-     * What this pad presses: **exactly one** of [palette] / [look] / [cue] / [cueStack] is set — the
-     * [DaoCueLayers] pattern, four-armed. Nullable FKs rather than a `(kind, id)` pair so a pad
-     * pointing at a deleted record cannot be expressed once the record's delete has swept its pads.
+     * What this pad presses: **exactly one** of [palette] / [look] / [cue] / [cueStack] /
+     * [deskFunction] is set — the [DaoCueLayers] pattern, five-armed. Nullable FKs rather than a
+     * `(kind, id)` pair so a pad pointing at a deleted record cannot be expressed once the record's
+     * delete has swept its pads.
      */
     val palette = reference("palette_id", DaoPalettes).nullable()
     val look = reference("look_id", DaoLooks).nullable()
@@ -193,19 +195,24 @@ object DaoBuskPads : IntIdTable("busk_pads") {
 
     /** A busk stack (busk-stack plan D9): one out of the running order, which a press GOs. */
     val cueStack = reference("cue_stack_id", DaoCueStacks).nullable()
+
+    /** A [BuskDeskFunction] name (pyro plan D9): a pad that works the desk rather than a record. */
+    val deskFunction = varchar("desk_function", 32).nullable()
     val uuid = javaUUID("uuid").autoGenerate()
 
     init {
         // Exactly one referent, stated to the database as well as to the code. SQLite cannot alter a
         // CHECK, so a database written before an arm was added keeps the old one until it is rebuilt
-        // (`BuskPadStackMigration`); `buskPadKind` holds the line on one that predates the CHECK.
-        check("busk_pad_exactly_one_ref") {
-            (palette.isNotNull() and look.isNull() and cue.isNull() and cueStack.isNull()) or
-                (palette.isNull() and look.isNotNull() and cue.isNull() and cueStack.isNull()) or
-                (palette.isNull() and look.isNull() and cue.isNotNull() and cueStack.isNull()) or
-                (palette.isNull() and look.isNull() and cue.isNull() and cueStack.isNotNull())
+        // (`BuskPadStackMigration`, `BuskPadFunctionMigration`); `buskPadKind` holds the line on one
+        // that predates the CHECK.
+        check(EXACTLY_ONE_CHECK) {
+            val arms = listOf(palette, look, cue, cueStack, deskFunction)
+            arms.map { set -> arms.map { if (it == set) it.isNotNull() else it.isNull() }.reduce { a, b -> a and b } }
+                .reduce { a, b -> a or b }
         }
     }
+
+    const val EXACTLY_ONE_CHECK = "busk_pad_exactly_one_ref"
 }
 
 class DaoBuskPad(id: EntityID<Int>) : IntEntity(id) {
@@ -217,28 +224,59 @@ class DaoBuskPad(id: EntityID<Int>) : IntEntity(id) {
     var look by DaoLook optionalReferencedOn DaoBuskPads.look
     var cue by DaoCue optionalReferencedOn DaoBuskPads.cue
     var cueStack by DaoCueStack optionalReferencedOn DaoBuskPads.cueStack
+    var deskFunction by DaoBuskPads.deskFunction
     var uuid by DaoBuskPads.uuid
 
-    /** Which arm this pad's row sets, or null for a malformed row every reader treats as absent. */
+    /** The desk function this pad works, or null for a record's pad or a name this build does not know. */
+    val function: BuskDeskFunction? get() = buskDeskFunction(readValues[DaoBuskPads.deskFunction])
+
+    /**
+     * Which arm this pad's row sets, or null for a malformed row every reader treats as absent — a
+     * desk function this build does not know included.
+     */
     val kind: BuskPadKind?
-        get() = buskPadKind(
-            readValues[DaoBuskPads.palette],
-            readValues[DaoBuskPads.look],
-            readValues[DaoBuskPads.cue],
-            readValues[DaoBuskPads.cueStack],
-        )
+        get() {
+            val stored = readValues[DaoBuskPads.deskFunction]
+            if (stored != null && buskDeskFunction(stored) == null) return null
+            return buskPadKind(
+                readValues[DaoBuskPads.palette],
+                readValues[DaoBuskPads.look],
+                readValues[DaoBuskPads.cue],
+                readValues[DaoBuskPads.cueStack],
+                stored,
+            )
+        }
 }
 
 /**
- * The four things a pad can press. Serialised by name on the wire and in sync. The hand carries the
- * first three only: a stack pad stays where it is placed (busk-stack plan D9).
+ * The five things a pad can press. Serialised by name on the wire and in sync. The hand carries the
+ * first three only: a stack pad stays where it is placed (busk-stack plan D9), and so does a desk
+ * function's.
  */
 enum class BuskPadKind {
     PALETTE,
     LOOK,
     CUE,
     CUE_STACK,
+
+    /** A pad that works the desk itself ([BuskDeskFunction]) rather than pressing a record (pyro plan D9). */
+    DESK_FUNCTION,
 }
+
+/**
+ * What a `DESK_FUNCTION` pad does, stored by name in `busk_pads.desk_function` so a later function
+ * needs no rebuild of the table's CHECK (pyro plan D9).
+ */
+enum class BuskDeskFunction(
+    /** The pad's name wherever a pad is named by what it presses. */
+    val label: String,
+) {
+    /** Toggles the desk's arm (`EffectsService`); it never fires. */
+    EFFECTS_ARM("Arm pyro"),
+}
+
+/** [name] as a [BuskDeskFunction], or null for null or a name this build does not know. */
+fun buskDeskFunction(name: String?): BuskDeskFunction? = name?.let { n -> BuskDeskFunction.entries.firstOrNull { it.name == n } }
 
 private val buskPadLogger = LoggerFactory.getLogger("buskPad")
 
@@ -249,12 +287,13 @@ private val buskPadLogger = LoggerFactory.getLogger("buskPad")
  * layout route int ids and the importer uuid strings. Null means malformed (none set, or more than
  * one); the caller drops the pad and, if it is a reader, says so through [warnMalformedBuskPad].
  */
-fun buskPadKind(template: Any?, look: Any?, cue: Any?, cueStack: Any?): BuskPadKind? {
+fun buskPadKind(template: Any?, look: Any?, cue: Any?, cueStack: Any?, deskFunction: Any?): BuskPadKind? {
     val set = listOfNotNull(
         template?.let { BuskPadKind.PALETTE },
         look?.let { BuskPadKind.LOOK },
         cue?.let { BuskPadKind.CUE },
         cueStack?.let { BuskPadKind.CUE_STACK },
+        deskFunction?.let { BuskPadKind.DESK_FUNCTION },
     )
     return set.singleOrNull()
 }

@@ -48,6 +48,7 @@ import uk.me.cormack.lighting7.models.LayerSourceKind
 import uk.me.cormack.lighting7.models.TargetRef
 import uk.me.cormack.lighting7.routes.AddPadOutcome
 import uk.me.cormack.lighting7.routes.BuskPressService
+import uk.me.cormack.lighting7.routes.PressRecord
 import uk.me.cormack.lighting7.routes.HandService
 import uk.me.cormack.lighting7.routes.familyOf
 import uk.me.cormack.lighting7.routes.isGenericPalette
@@ -780,17 +781,28 @@ class DefaultSurfaceActions(
 
     override fun pressPad(pad: UUID, displayKey: String): ActionOutcome {
         val arm = state.surfaceIncludeArm
-        val include = arm.isArmed(displayKey)
-        return pressPad(pad, include).also { if (include && it is ActionOutcome.Done) arm.spend(displayKey) }
+        return pressPad(pad, include = arm.isArmed(displayKey)) { arm.spend(displayKey) }
     }
 
     override fun armInclude(displayKey: String): ActionOutcome =
         ActionOutcome.Done(state.surfaceIncludeArm.press(displayKey).name.lowercase())
 
-    private fun pressPad(pad: UUID, include: Boolean): ActionOutcome {
+    /**
+     * A desk-function pad is never an Include, as the busk view never makes it one, so it leaves
+     * [include] unspent; [spendInclude] runs after a press that was an Include.
+     */
+    private fun pressPad(pad: UUID, include: Boolean, spendInclude: () -> Unit = {}): ActionOutcome {
         val projectId = currentProjectId() ?: return ActionOutcome.NotFound("No current project")
         val selection = state.deskSelection.state.value
-        return when (val outcome = BuskPressService.pressByUuid(state, projectId, pad, selection.targets, selection.families, include)) {
+        val plan = BuskPressService.planByUuid(state, projectId, pad)
+        val includes = include && plan?.record !is PressRecord.Function
+        val outcome = plan?.let { BuskPressService.apply(state, it, selection.targets, selection.families, includes) }
+            ?: BuskPressService.Outcome.NotFound
+        return pressAnswer(pad, projectId, outcome).also { if (includes && it is ActionOutcome.Done) spendInclude() }
+    }
+
+    private fun pressAnswer(pad: UUID, projectId: Int, outcome: BuskPressService.Outcome): ActionOutcome =
+        when (outcome) {
             // A stack pad on a stack with no cues started nothing, as the stack's own GO refuses it.
             is BuskPressService.Outcome.Pressed if outcome.action == "empty" ->
                 ActionOutcome.Refused(ActionOutcome.STACK_EMPTY, "That stack pad's stack has no cue to GO to")
@@ -813,7 +825,6 @@ class DefaultSurfaceActions(
                 ActionOutcome.NotFound("No busk pad $pad in this show")
             }
         }
-    }
 
     /**
      * The hand's surface door. Resolves the pad in the current project and picks up whatever it

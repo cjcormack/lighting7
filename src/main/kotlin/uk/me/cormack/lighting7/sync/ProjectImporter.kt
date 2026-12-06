@@ -35,6 +35,7 @@ import uk.me.cormack.lighting7.models.DaoBuskPage
 import uk.me.cormack.lighting7.models.BUSK_WIDTHS
 import uk.me.cormack.lighting7.models.BuskBankKind
 import uk.me.cormack.lighting7.models.BuskFlow
+import uk.me.cormack.lighting7.models.buskDeskFunction
 import uk.me.cormack.lighting7.models.buskPadKind
 import uk.me.cormack.lighting7.models.buskRigTileKind
 import uk.me.cormack.lighting7.models.BuskRigCellMode
@@ -457,6 +458,10 @@ import uk.me.cormack.lighting7.fx.PaletteReferenceInvalidException
 // v60 reader would land the beat on every tap of a *Tempo only* master and push the setting away; MIN stays
 // at 5, since an older archive's masters all land it.
 //
+// v65 lets a busk pad be a desk function — `BuskPadJson.deskFunction`, the arm pad (pyro plan D9).
+// SUPPORTED moved because a v64 reader would drop the pad as naming nothing; MIN stays at 5, since an
+// older archive's pads all name a record.
+//
 // **These two constants are the real gate.** `FormatVersionJson.minReader` is *written* but never
 // read by the importer — `loadAndValidateArchive` compares against these — so bumping the DTO
 // alone leaves the gate wide open.
@@ -464,7 +469,7 @@ import uk.me.cormack.lighting7.fx.PaletteReferenceInvalidException
 // v4 added `promptScripts/{hash}.pdf` binary blobs to the repo; the writer emitting 4 was what
 // made a pre-v4 install refuse a v4 repo (it lacked the wipe-preserve logic and would delete the
 // PDFs, reverting them onto peers).
-internal const val SUPPORTED_FORMAT_VERSION = 64
+internal const val SUPPORTED_FORMAT_VERSION = 65
 internal const val MIN_SUPPORTED_FORMAT_VERSION = 5
 
 /**
@@ -2726,8 +2731,21 @@ class ProjectImporter(private val state: State) {
                         return@forEach
                     }
                     b.pads.forEach { d ->
-                        if (buskPadKind(d.paletteUuid, d.lookUuid, d.cueUuid, d.cueStackUuid) == null) {
+                        if (buskPadKind(d.paletteUuid, d.lookUuid, d.cueUuid, d.cueStackUuid, d.deskFunction) == null) {
                             logger.warn("Busk pad {} on page {} names no record or more than one; dropping the pad", d.uuid, p.name)
+                            return@forEach
+                        }
+                        if (d.deskFunction != null) {
+                            val function = buskDeskFunction(d.deskFunction) ?: run {
+                                logger.warn("Busk pad {} on page {} is desk function {}, which this desk does not know; dropping the pad", d.uuid, p.name, d.deskFunction)
+                                return@forEach
+                            }
+                            DaoBuskPad.new {
+                                this.bank = bank
+                                sortOrder = d.sortOrder
+                                deskFunction = function.name
+                                this.uuid = UUID.fromString(d.uuid)
+                            }
                             return@forEach
                         }
                         val template = d.paletteUuid?.let { paletteMap[UUID.fromString(it)] }

@@ -160,8 +160,8 @@ Never merge a later session's PR before an earlier one.
 |---|---|---|---|---|---|
 | 1 | Cartridges | merged | `claude/keen-clarke-eu0ool` | [#536](https://github.com/cjcormack/lighting7/pull/536) | 9eb2b55 |
 | 2 | The Pyro panel | merged | `claude/eloquent-sagan-u18dkz` | [#539](https://github.com/cjcormack/lighting7/pull/539) | fcc37db |
-| 3 | Fire all loaded, in a cue | in review | `claude/kind-lamport-x5penl` | | |
-| 4 | The arm pad | planned | | | |
+| 3 | Fire all loaded, in a cue | merged | `claude/kind-lamport-x5penl` | [#542](https://github.com/cjcormack/lighting7/pull/542) | a611397 |
+| 4 | The arm pad | in review | `claude/dreamy-brown-011pnf` | | |
 | 5 | The arm pad on a surface | planned | | | |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
@@ -304,6 +304,17 @@ the next; whoever merges the last fills its own.
   `docs/api-reference.md` §"Busk Endpoints"; `docs/mcp-engineering.md`;
   `docs/database-engineering.md` (step 23); `docs/osc-engineering.md` (the pad press reaches it).
 - **Checks:** the full `./gradlew test` locally; `npm run check:quick` in `frontend/`.
+- **Corrections found in the code:** `sync/SnapshotRestore.kt` has no list of pad kinds (a restore is
+  the importer's), so it needed nothing. `osc/OscAddresses.kt` did: it names a pad by its record and
+  skipped one with none, which would have dropped the arm pad from its bank's pad numbering, so it names
+  it *Arm pyro*. The append, the layout write and both MCP tools share one parse of what a pad names
+  (`PadTarget`: a record, or a function), so a function never travels as a fake record id. A stored
+  function the desk does not know reads as a malformed pad, left out as one naming no record is. MCP
+  spells the field `function` (`effectsArm`), REST and sync `deskFunction` (`EFFECTS_ARM`). An Include
+  press of the arm pad is 400 `INCLUDE_NEEDS_CUE`, as a stack pad's is; a surface's armed or latched
+  Include key presses it plainly and stays unspent, as the busk view never sends it as an Include.
+  `get_busk_pads` reports the arm pad `held` while the desk is armed. The frontend's `buskAdd` narrows
+  its record to the four record kinds, since the arm pad is placed from the busk library alone.
 
 ### Session 5 — The arm pad on a surface
 

@@ -7,6 +7,7 @@ import type {
   BuskColumn,
   BuskCue,
   BuskCueStack,
+  BuskDeskFunction,
   BuskLayoutBankInput,
   BuskLayoutPadInput,
   BuskLayoutRequest,
@@ -52,6 +53,7 @@ export type PaletteRecord =
   | { kind: 'LOOK'; look: LookSummary }
   | { kind: 'CUE'; cue: BuskCue }
   | { kind: 'CUE_STACK'; cueStack: BuskCueStack }
+  | { kind: 'DESK_FUNCTION'; deskFunction: BuskDeskFunction }
 
 /** A piece of the page that is not a record: the Library tab's *Layout* section. */
 export type BuskLayoutPiece = 'RUNNING'
@@ -152,7 +154,7 @@ export function parseBuskDragId(id: string): ParsedBuskId | null {
   const gutter = /^bgut:(\d+)\.(\d+)$/.exec(id)
   if (gutter) return { kind: 'gutter', row: +gutter[1], column: +gutter[2] }
 
-  const palette = /^palette:(palette|look|cue|cue_stack):(\d+)$/.exec(id)
+  const palette = /^palette:(palette|look|cue|cue_stack|desk_function):(\d+)$/.exec(id)
   if (palette) {
     return {
       kind: 'palette',
@@ -205,11 +207,11 @@ export function padAt(page: BuskPage, at: PadAddress): BuskPad | null {
   return bankAt(page, at)?.pads[at.pad] ?? null
 }
 
-/** `palette:7` / `look:3` / `cue:12` for every record with a pad here — the palette's *on page*. */
+/** `palette:7` / `look:3` / `cue:12` / `desk_function:EFFECTS_ARM` for every pad here — the palette's *on page*. */
 export function recordsOnPage(page: BuskPage): Set<string> {
   const keys = new Set<string>()
   forEachPad(page, (pad) => {
-    const id = padRecordId(pad)
+    const id = pad.kind === 'DESK_FUNCTION' ? pad.deskFunction : padRecordId(pad)
     if (id != null) keys.add(`${pad.kind.toLowerCase()}:${id}`)
   })
   return keys
@@ -236,6 +238,7 @@ export function padRecordId(pad: BuskPad): number | null {
   if (pad.kind === 'PALETTE') return pad.palette?.id ?? null
   if (pad.kind === 'LOOK') return pad.look?.id ?? null
   if (pad.kind === 'CUE_STACK') return pad.cueStack?.id ?? null
+  if (pad.kind === 'DESK_FUNCTION') return null
   return pad.cue?.id ?? null
 }
 
@@ -294,6 +297,7 @@ export function newPad(record: PaletteRecord): BuskPad {
   if (record.kind === 'PALETTE') return { ...base, palette: record.palette }
   if (record.kind === 'LOOK') return { ...base, look: record.look }
   if (record.kind === 'CUE_STACK') return { ...base, cueStack: record.cueStack }
+  if (record.kind === 'DESK_FUNCTION') return { ...base, deskFunction: record.deskFunction }
   return { ...base, cue: record.cue }
 }
 
@@ -362,6 +366,7 @@ function padInput(pad: BuskPad): BuskLayoutPadInput {
     else if (pad.kind === 'CUE_STACK') input.cueStackId = recordId
     else input.cueId = recordId
   }
+  if (pad.kind === 'DESK_FUNCTION' && pad.deskFunction != null) input.deskFunction = pad.deskFunction
   return input
 }
 

@@ -59,7 +59,7 @@ export interface HandCandidate {
 
 /** Can this record be placed here? */
 export function canHandLand(candidate: HandCandidate, target: HandTargetKind): boolean {
-  if (candidate.kind === 'CUE_STACK') return false
+  if (candidate.kind === 'CUE_STACK' || candidate.kind === 'DESK_FUNCTION') return false
   switch (target) {
     case 'bank':
       return true

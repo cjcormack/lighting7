@@ -34,6 +34,9 @@ import uk.me.cormack.lighting7.scripts.ScriptType
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class FormatVersionJson(
+    // v65: desk-function pads (pyro plan D9). `BuskPadJson` gains `deskFunction`, `EFFECTS_ARM` for the arm
+    // pad. The writer and `minReader` move to **65**: a v64 reader would drop the pad as naming no record,
+    // and push its page back without it. See `docs/sync-engineering.md` §"Version 65 — Desk function pads".
     // v64: all loaded tubes, a cue event with no `patchUuid` or `trigger` (pyro plan D8). The writer and
     // `minReader` move to **64**: a v63 reader requires both and could not decode the cue. See
     // `docs/sync-engineering.md` §"Version 64 — Fire all loaded".
@@ -436,9 +439,9 @@ data class FormatVersionJson(
     // the writer's version and never rejects a too-new repo. Forcing the value is what
     // makes a pre-v4 install actually refuse a v4 repo (and stop it wiping the PDFs).
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
-    val formatVersion: Int = 64,
+    val formatVersion: Int = 65,
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
-    val minReader: Int = 64,
+    val minReader: Int = 65,
 )
 
 /**
@@ -1424,8 +1427,9 @@ data class BuskBankJson(
 
 /**
  * A pad: an ordered reference to **exactly one** of a template, a Look, a cue or a busk stack (v52),
- * by uuid — the [CueLayerJson] pattern, four-armed. A pad whose record the archive does not carry, or which
- * names none or two, is **dropped with a warning** on import rather than aborting the pull: a pad
+ * by uuid, or a desk function by name (v65) — the [CueLayerJson] pattern, five-armed. A pad whose
+ * record the archive does not carry, which names none or two, or whose desk function this build does
+ * not know, is **dropped with a warning** on import rather than aborting the pull: a pad
  * is an enrichment of its record (a place on a page), not content, so a page that has lost a pad
  * is still a whole page. Contrast a cue layer, which is nothing without its source and does abort.
  */
@@ -1437,6 +1441,8 @@ data class BuskPadJson(
     val lookUuid: String? = null,
     val cueUuid: String? = null,
     val cueStackUuid: String? = null,
+    /** A `BuskDeskFunction` name (v65): `EFFECTS_ARM`, the arm pad. */
+    val deskFunction: String? = null,
 )
 
 /**

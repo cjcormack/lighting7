@@ -250,4 +250,15 @@ class McpBuskLayoutTest : RouteIntegrationTest() {
         assertEquals("false", answer!!["result"]!!.jsonObject["isError"]!!.jsonPrimitive.content, "$answer")
         assertEquals(before + 1, state.history.entries(projectId).size)
     }
+
+    @Test
+    fun `a bank is created holding the arm pad, and a re-sent page keeps it`() {
+        val created = page(ok("""{"operations":[{"op":"CREATE_PAGE","name":"Pyro","rows":[{"columns":[{"width":12,"banks":[{"name":"Arm","pads":[{"function":"effectsArm"}]}]}]}]}]}"""), "Pyro")
+        val bank = banks(rows(created).single().single()).single()
+        val pad = bank["pads"]!!.jsonArray.single().jsonObject
+        assertEquals("effectsArm", pad["function"]!!.jsonPrimitive.content)
+
+        val renamed = page(ok("""{"operations":[{"op":"SET_BANK","bankId":${id(bank, "bankId")},"name":"Pyro arm"}]}"""), "Pyro")
+        assertEquals(id(pad, "padId"), id(banks(rows(renamed).single().single()).single()["pads"]!!.jsonArray.single().jsonObject, "padId"), "the arm pad kept its id")
+    }
 }

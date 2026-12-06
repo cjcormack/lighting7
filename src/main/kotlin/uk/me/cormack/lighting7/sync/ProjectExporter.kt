@@ -970,6 +970,7 @@ class ProjectExporter(private val state: State) {
                                                         lookUuid = pad.look?.uuid?.toString(),
                                                         cueUuid = pad.cue?.uuid?.toString(),
                                                         cueStackUuid = pad.cueStack?.uuid?.toString(),
+                                                        deskFunction = pad.function?.name,
                                                     )
                                                 },
                                         )

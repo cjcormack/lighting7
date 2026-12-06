@@ -1039,8 +1039,8 @@ routes already took a `mask`.
 The busk page is a thing the operator **builds**, not a view the library lays out
 (`docs/plans/completed/busk-layout-plan.md`, D1–D2): a page is rows, a row is columns each with a width share
 in twelfths, a column stacks banks top to bottom, and a bank holds ordered **pads** — each a
-reference to exactly one palette, Look, cue or busk stack (`busk_pages` → `busk_columns` →
-`busk_banks` → `busk_pads`, `models/buskLayout.kt`). One record may sit on several pads. Nothing is
+reference to exactly one palette, Look, cue or busk stack, or a desk function (`busk_pages` →
+`busk_columns` → `busk_banks` → `busk_pads`, `models/buskLayout.kt`). One record may sit on several pads. Nothing is
 positioned by hand, so nothing overlaps.
 
 **A bank has a kind** (`docs/plans/completed/running-bank-plan.md` D1, D3): `busk_banks.kind` is `PADS` or
@@ -1118,6 +1118,17 @@ stays where it is placed — `hand.pickUp` refuses one. The pad's face is the st
 holds it, which `cueRunStateChanged` patches: no new frame. A stack's delete sweeps its pads, a rename
 announces their pages, and putting a busk stack with pads back into the running order is 409
 `CUE_STACK_ON_PADS` naming the pages until `?force=true` takes the pads off (D11).
+
+**The arm pad is a desk function** (pyro plan D9, D10). `busk_pads.desk_function` names one by enum
+name, the fifth arm of the exactly-one CHECK — today only `EFFECTS_ARM`, labelled *Arm pyro* — so it
+names no record and nothing deletes it but the operator. Its press toggles the desk's arm through
+`EffectsService`: disarmed, it arms for the desk's length (60 s); armed, it disarms. It never fires and
+never extends, and answers `kind: DESK_FUNCTION`, `action` `armed` or `disarmed`. It is gated as the arm
+route is — on the public listener only with *Allow effects* (`REMOTE_EFFECTS_DISABLED`), and refused
+under a venue hold (409 `VENUE_HOLD`) — and it takes no part in its bank's solo, holds nothing in
+`busk.padHolds`, cannot be picked up, and refuses an Include (`INCLUDE_NEEDS_CUE`). `get_busk_pads`
+reports it held while the desk is armed. A pad naming a function the desk does not know reads as
+malformed and is left out, as a pad naming two records is.
 
 **Solo has one meaning for every kind** (D6): pressing one pad *on* turns its siblings off. A palette
 sibling under a palette press is narrowed on the pressed heads by `toggle`'s own rule — the

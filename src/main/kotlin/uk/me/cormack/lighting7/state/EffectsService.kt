@@ -183,6 +183,9 @@ class EffectsService(private val state: State) {
     }
 
     private val lock = Any()
+
+    /** Serialises [toggleArm] only; apart from [lock] because an arm reads the venue hold from the database. */
+    private val toggleLock = Any()
     private val _armed = MutableStateFlow(ArmState())
     val armed: StateFlow<ArmState> = _armed.asStateFlow()
 
@@ -327,6 +330,20 @@ class EffectsService(private val state: State) {
         if (wasArmed) logger.info("Desk disarmed ({})", why)
         publish()
         return _armed.value
+    }
+
+    /**
+     * Arm when disarmed, disarm when armed, one toggle at a time so two racing toggles cannot both arm.
+     * Returns true for an arm, false for a disarm, and null for an arm that did not take (no show).
+     * Throws as [arm] does under a venue hold.
+     */
+    fun toggleArm(why: String): Boolean? = synchronized(toggleLock) {
+        if (_armed.value.armed) {
+            disarm(why)
+            false
+        } else {
+            if (arm().armed) true else null
+        }
     }
 
     /** `CueStackManager.deactivateStack`: any stack stopping drops the arm. */

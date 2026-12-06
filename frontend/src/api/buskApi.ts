@@ -48,11 +48,22 @@ export const BUSK_FLOW_LABELS: Readonly<Record<BuskFlow, string>> = {
  */
 export type BuskBankKind = 'PADS' | 'RUNNING'
 
-/** The four things a pad can press: the last a busk stack, whose GO it is (lighting7 busk-stack plan D9). */
-export type BuskPadKind = 'PALETTE' | 'LOOK' | 'CUE' | 'CUE_STACK'
+/**
+ * What a pad presses: a palette, a Look, a cue, a busk stack (whose GO it is, lighting7 busk-stack
+ * plan D9), or a desk function, which names no record (pyro plan D9).
+ */
+export type BuskPadKind = 'PALETTE' | 'LOOK' | 'CUE' | 'CUE_STACK' | 'DESK_FUNCTION'
 
-/** What the desk's hand can hold: every kind but a stack, since a stack pad stays where it is placed (D9). */
-export type HeldKind = Exclude<BuskPadKind, 'CUE_STACK'>
+/** What the desk's hand can hold: a record, and never a stack pad or a desk function, which stay where they are placed. */
+export type HeldKind = Exclude<BuskPadKind, 'CUE_STACK' | 'DESK_FUNCTION'>
+
+/** A desk-function pad's function. Mirrors `BuskDeskFunction` in `models/buskLayout.kt`. */
+export type BuskDeskFunction = 'EFFECTS_ARM'
+
+/** Each desk function's pad label (D12). */
+export const BUSK_DESK_FUNCTION_LABELS: Readonly<Record<BuskDeskFunction, string>> = {
+  EFFECTS_ARM: 'Arm pyro',
+}
 
 /**
  * The width shares a column may take, **in twelfths**: ¼, ⅓, ½, ⅔, ¾ and full.
@@ -108,7 +119,8 @@ export interface BuskCueStack {
 }
 
 /**
- * One pad: an ordered reference to exactly one template, Look, cue or busk stack (D3).
+ * One pad: an ordered reference to exactly one template, Look, cue or busk stack (D3), or a desk
+ * function.
  *
  * The record's **own summary DTO** is embedded rather than a flattened name / swatch / detail line,
  * so the view needs no second fetch and an effect template's detail line can read a *live*
@@ -128,6 +140,8 @@ export interface BuskPad {
   look?: LookSummary | null
   cue?: BuskCue | null
   cueStack?: BuskCueStack | null
+  /** Set on a `DESK_FUNCTION` pad only. */
+  deskFunction?: BuskDeskFunction | null
 }
 
 export interface BuskBank {
@@ -185,13 +199,14 @@ export interface ReorderBuskPagesRequest {
   pageIds: number[]
 }
 
-/** Exactly one of the four is set; `cueStackId` names a busk stack only (`BUSK_LAYOUT_REF` otherwise). */
+/** Exactly one of the five is set; `cueStackId` names a busk stack only (`BUSK_LAYOUT_REF` otherwise). */
 export interface BuskLayoutPadInput {
   padId?: number
   paletteId?: number
   lookId?: number
   cueId?: number
   cueStackId?: number
+  deskFunction?: BuskDeskFunction
 }
 
 export interface BuskLayoutBankInput {
@@ -235,7 +250,7 @@ export interface BuskLayoutRequest {
  * The additive exception to the whole-page write: the surfaces that place a pad from outside the
  * busk view (the cue editor's Cue tab, the template editor, the Look sheet, the programmer's create sheets)
  * hold no page document to splice and re-`PUT`, and an id survives any reshuffle of the page that
- * keeps the bank alive. Exactly one of the four is set. The server answers the **whole page**, the
+ * keeps the bank alive. Exactly one of the five is set. The server answers the **whole page**, the
  * same contract `BuskLayoutRequest` has and for the same reason: the ids it minted.
  */
 export interface AddBuskPadRequest {
@@ -243,6 +258,7 @@ export interface AddBuskPadRequest {
   lookId?: number
   cueId?: number
   cueStackId?: number
+  deskFunction?: BuskDeskFunction
 }
 
 /**
@@ -285,8 +301,11 @@ export interface BuskReleaseAllResponse {
 
 export interface BuskPressResponse {
   kind: BuskPadKind
-  /** A stack pad's tap is its stack's GO, and answers what that did (lighting7 busk-stack plan D9). */
-  action: 'applied' | 'removed' | 'started' | 'advanced' | 'released' | 'stayed' | 'empty' | 'included'
+  /**
+   * A stack pad's tap is its stack's GO, and answers what that did (lighting7 busk-stack plan D9);
+   * the arm pad's answers `armed` or `disarmed`.
+   */
+  action: 'applied' | 'removed' | 'started' | 'advanced' | 'released' | 'stayed' | 'empty' | 'included' | 'armed' | 'disarmed'
   /** Whether the press was an Include: what it did is in the programmer. Optional: an older desk omits it. */
   include?: boolean
   /** A cue pad Include's warnings, as the Include sheet's answer carries them. Optional: an older desk omits it. */

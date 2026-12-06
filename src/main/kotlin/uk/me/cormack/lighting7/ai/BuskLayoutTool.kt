@@ -30,6 +30,7 @@ import uk.me.cormack.lighting7.routes.BuskLayoutRequest
 import uk.me.cormack.lighting7.routes.BuskLayoutRow
 import uk.me.cormack.lighting7.routes.BuskPageDto
 import uk.me.cormack.lighting7.routes.BuskRecordCache
+import uk.me.cormack.lighting7.routes.PadTarget
 import uk.me.cormack.lighting7.routes.applyBuskLayout
 import uk.me.cormack.lighting7.routes.bankIn
 import uk.me.cormack.lighting7.routes.nameTaken
@@ -353,7 +354,10 @@ internal class BuskLayoutTools(private val state: State) {
                     row.columns.map { c ->
                         Col(c.id, c.width, c.banks.map { b ->
                             Bank(b.id, b.name, b.solo, b.flow, b.kind, b.offPageOnly, b.pads.map { d ->
-                                BuskLayoutPad(d.id, paletteId = d.palette?.id, lookId = d.look?.id, cueId = d.cue?.id, cueStackId = d.cueStack?.id)
+                                BuskLayoutPad(
+                                    d.id, paletteId = d.palette?.id, lookId = d.look?.id, cueId = d.cue?.id, cueStackId = d.cueStack?.id,
+                                    deskFunction = d.deskFunction,
+                                )
                             })
                         }.toMutableList())
                     }.toMutableList()
@@ -486,18 +490,21 @@ internal class BuskLayoutTools(private val state: State) {
 
         private fun pads(project: DaoProject): List<BuskLayoutPad>? {
             if (!given("pads")) return emptyList()
-            val array = obj["pads"] as? JsonArray ?: run { problem("pads must be an array of {paletteId | lookId | cueId | cueStackId}"); return null }
+            val array = obj["pads"] as? JsonArray ?: run { problem("pads must be an array of {paletteId | lookId | cueId | cueStackId | function}"); return null }
             val before = problems.size
             val pads = array.mapIndexedNotNull { index, raw ->
                 val pad = raw as? JsonObject ?: run { problem("pads[$index] must be an object"); return@mapIndexedNotNull null }
                 val unknown = pad.keys - RECORD_FIELDS.toSet()
                 if (unknown.isNotEmpty()) problems += "$at.pads[$index]: ${unknown.sorted().joinToString()}: a pad takes one of ${RECORD_FIELDS.joinToString()}"
-                val (kind, id) = padRecordOf(project, pad, "$at.pads[$index]", problems) ?: return@mapIndexedNotNull null
-                when (kind) {
-                    BuskPadKind.PALETTE -> BuskLayoutPad(paletteId = id)
-                    BuskPadKind.LOOK -> BuskLayoutPad(lookId = id)
-                    BuskPadKind.CUE -> BuskLayoutPad(cueId = id)
-                    BuskPadKind.CUE_STACK -> BuskLayoutPad(cueStackId = id)
+                when (val target = padRecordOf(project, pad, "$at.pads[$index]", problems) ?: return@mapIndexedNotNull null) {
+                    is PadTarget.Function -> BuskLayoutPad(deskFunction = target.function.name)
+                    is PadTarget.Record -> when (target.kind) {
+                        BuskPadKind.PALETTE -> BuskLayoutPad(paletteId = target.id)
+                        BuskPadKind.LOOK -> BuskLayoutPad(lookId = target.id)
+                        BuskPadKind.CUE -> BuskLayoutPad(cueId = target.id)
+                        BuskPadKind.CUE_STACK -> BuskLayoutPad(cueStackId = target.id)
+                        BuskPadKind.DESK_FUNCTION -> error("a desk function is no record")
+                    }
                 }
             }
             return pads.takeIf { problems.size == before }
@@ -548,7 +555,8 @@ internal val setBuskLayoutTool = ToolDef(
         "(columnId, position?, name, solo?, flow?, kind?, offPageOnly?, pads?), SET_BANK (bankId; name, solo, flow, kind, " +
         "offPageOnly, and/or a move to columnId and " +
         "position on the same page), DELETE_BANK. Rows, positions count from 0. A column left with no banks goes, and a row " +
-        "left with no columns. New pads are {paletteId | lookId | cueId | cueStackId}, a palette by its id or 'pal:{uuid}'; " +
+        "left with no columns. New pads are {paletteId | lookId | cueId | cueStackId | function}, a palette by its id or " +
+        "'pal:{uuid}', function: effectsArm the arm pad; " +
         "set_busk_pads adds, moves and removes pads in banks that exist, across pages. Ids come from get_busk_pads. Every " +
         "operation is checked, every problem is answered at once, and one bad operation writes nothing; dryRun answers the " +
         "pages as they would be and keeps nothing. Answers the pages it touched.",
@@ -585,7 +593,7 @@ internal val setBuskLayoutTool = ToolDef(
                         put("rows", buildJsonObject { put("type", "array"); put("description", "CREATE_PAGE: [{columns: [{width, banks: [{name, solo?, flow?, kind?, offPageOnly?, pads?}]}]}].") })
                         put("columns", buildJsonObject { put("type", "array"); put("description", "ADD_ROW: [{width, banks: [{name, solo?, flow?, kind?, offPageOnly?, pads?}]}].") })
                         put("banks", buildJsonObject { put("type", "array"); put("description", "ADD_COLUMN: [{name, solo?, flow?, kind?, offPageOnly?, pads?}].") })
-                        put("pads", buildJsonObject { put("type", "array"); put("description", "ADD_BANK: [{paletteId | lookId | cueId | cueStackId}].") })
+                        put("pads", buildJsonObject { put("type", "array"); put("description", "ADD_BANK: [{paletteId | lookId | cueId | cueStackId | function}].") })
                     })
                     put("required", buildJsonArray { add("op") })
                 })

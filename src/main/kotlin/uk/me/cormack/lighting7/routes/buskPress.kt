@@ -8,6 +8,7 @@ import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import kotlinx.serialization.Serializable
 import uk.me.cormack.lighting7.fx.parseFamilies
+import uk.me.cormack.lighting7.mcp.requireEffectsAccess
 import uk.me.cormack.lighting7.models.CueTargetDto
 import uk.me.cormack.lighting7.state.State
 
@@ -41,6 +42,8 @@ internal const val CODE_INCLUDE_NEEDS_CUE = "INCLUDE_NEEDS_CUE"
  * - a **cue** → apply / stop through `CueStackManager`, exactly as a cue slot presses: a toggle,
  *   lit from the stack's `activeCueId`, live without being the playhead. Never the playhead's GO.
  * - a **stack** → the busk stack's GO (busk-stack plan D9): stopped it starts, running it advances.
+ * - an **arm pad** (pyro plan D9) → toggles the arm, gated as the arm route is (`REMOTE_EFFECTS_DISABLED`,
+ *   409 `VENUE_HOLD`); outside its bank's solo, and an Include press of it is refused (`INCLUDE_NEEDS_CUE`).
  *
  * **Solo has one meaning for every kind** (D6): pressing one *on* turns its siblings off. A palette
  * sibling under a palette press is narrowed on the pressed heads by `toggle`'s own
@@ -75,6 +78,7 @@ internal fun Route.routeApiRestBuskPress(state: State) {
                 call.respond(HttpStatusCode.NotFound, ErrorResponse(PAD_NOT_FOUND))
                 return@withCurrentProject
             }
+            if (plan.record is PressRecord.Function) call.requireEffectsAccess(state)
             val families = try {
                 val masked = plan.record is PressRecord.Palette || (request.include && plan.record is PressRecord.Cue)
                 if (masked) parseFamilies(request.families) else null
@@ -172,11 +176,11 @@ internal data class BuskPressRequest(
 
 @Serializable
 internal data class BuskPressResponse(
-    /** `PALETTE`, `LOOK`, `CUE` or `CUE_STACK`. */
+    /** `PALETTE`, `LOOK`, `CUE`, `CUE_STACK` or `DESK_FUNCTION`. */
     val kind: String,
     /**
      * `"applied"` or `"removed"`; a stack pad's `started`, `advanced`, `released`, `stayed` or `empty`;
-     * a cue pad's Include `included`.
+     * a cue pad's Include `included`; an arm pad's `armed` or `disarmed`.
      */
     val action: String,
     val fxCount: Int,

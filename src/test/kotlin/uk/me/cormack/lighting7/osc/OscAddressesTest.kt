@@ -225,6 +225,27 @@ class OscAddressesTest : RouteIntegrationTest() {
     }
 
     @Test
+    fun `an arm pad keeps its place in its bank and is pressed like any pad`() = testApplication {
+        mountTestApp(state)
+        val http = jsonClient()
+        val haze = http.look("Haze fill")
+        val page = http.post("/api/rest/projects/$projectId/busk/pages") {
+            contentType(ContentType.Application.Json)
+            setBody(CreateBuskPageRequest("Pyro"))
+        }.body<BuskPageDto>()
+        val bank = BuskLayoutBank(name = "A", solo = false, pads = listOf(BuskLayoutPad(deskFunction = "EFFECTS_ARM"), BuskLayoutPad(lookId = haze)))
+        val written = http.put("/api/rest/projects/$projectId/busk/pages/${page.id}/layout") {
+            contentType(ContentType.Application.Json)
+            setBody(BuskLayoutRequest(listOf(BuskLayoutRow(listOf(BuskLayoutColumn(width = 12, banks = listOf(bank)))))))
+        }.body<BuskPageDto>()
+        val padUuids = transaction(state.database) { written.rows.single().columns.single().banks.single().pads.map { DaoBuskPad[it.id].uuid } }
+
+        assertEquals("Press Arm pyro (pad 1 of A on Pyro)", press("/lighting7/busk/pyro/1/1/press").reached)
+        assertEquals(listOf(RecordedCall.PressPad(padUuids[0])), send("/lighting7/busk/pyro/1/1/press", emptyList()))
+        assertEquals(listOf(RecordedCall.PressPad(padUuids[1])), send("/lighting7/busk/pyro/1/2/press", emptyList()))
+    }
+
+    @Test
     fun `names match by slug whatever their case, and an address two records answer to is ambiguous`() = testApplication {
         mountTestApp(state)
         val http = jsonClient()

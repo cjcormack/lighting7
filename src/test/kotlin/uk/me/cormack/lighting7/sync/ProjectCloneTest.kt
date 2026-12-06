@@ -9,6 +9,7 @@ import uk.me.cormack.lighting7.routes.fxInOrder
 import uk.me.cormack.lighting7.midi.Does
 import uk.me.cormack.lighting7.midi.RecordKind
 import uk.me.cormack.lighting7.midi.Subject
+import uk.me.cormack.lighting7.models.BuskDeskFunction
 import uk.me.cormack.lighting7.models.DaoBuskPad
 import uk.me.cormack.lighting7.models.DaoBuskPage
 import uk.me.cormack.lighting7.models.DaoCueStack
@@ -191,6 +192,18 @@ class ProjectCloneTest {
             val sl = extraPlacementsOf(rev).single()
             assertEquals(FittedSlot(gel = "R80"), sl.fittedMedia?.slot("gelScroller", "L201_FULL_CT_BLUE"))
             assertEquals(FittedSlot(gel = "L202"), sl.fittedMedia?.slot("mediaFrame", "IN"))
+        }
+    }
+
+    /** The arm pad names no record, so a clone's page carries it as it is. */
+    @Test
+    fun `clone carries the arm pad`() {
+        val sourceId = seedRichProject(state)
+        val result = ProjectCloner(state).clone(sourceId, "cloned-arm", description = null)
+
+        transaction(state.database) {
+            val pads = DaoBuskPad.all().filter { it.bank.column.page.project.id.value == result.projectId }
+            assertEquals(listOf(BuskDeskFunction.EFFECTS_ARM), pads.mapNotNull { it.function })
         }
     }
 
@@ -413,9 +426,9 @@ class ProjectCloneTest {
             assertNotEquals(source.buskPages.single().uuid, page.uuid, "clone must mint a fresh page identity")
 
             val pads = page.columns.flatMap { it.banks }.flatMap { it.pads }
-            assertEquals(9, pads.size)
+            assertEquals(10, pads.size)
             assertTrue(
-                pads.all { pad ->
+                pads.filter { it.function == null }.all { pad ->
                     (pad.palette?.project?.id ?: pad.look?.project?.id ?: pad.cue?.project?.id ?: pad.cueStack?.project?.id) == clone.id
                 },
                 "every pad points at a record of the clone, never of the source",
