@@ -742,6 +742,115 @@ class BuskLayoutRoutesTest : RouteIntegrationTest() {
         assertEquals(HttpStatusCode.Conflict, gated.status)
     }
 
+    // ─── A bank's kind (running-bank plan D1, D3) ───────────────────────
+
+    @Test
+    fun `a Running bank's kind and filter round-trip through the layout write`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+        val amber = client.createPalette("amber")
+        val page = client.createPage("Act 1")
+
+        val written = client.writeLayout(
+            page.id,
+            layout(row(column(12, bank("keys", tpl(amber)), BuskLayoutBank(name = "Running", kind = "RUNNING", offPageOnly = false)))),
+        )
+        val (keys, running) = written.rows.single().columns.single().banks
+        assertEquals("PADS" to true, keys.kind to keys.offPageOnly)
+        assertEquals("RUNNING" to false, running.kind to running.offPageOnly)
+        assertEquals(written, client.page(page.id), "the response is the page as stored")
+
+        // Re-sent with its id and a new filter, the bank keeps its kind and takes the filter.
+        val again = client.writeLayout(
+            page.id,
+            layout(row(column(12, bank("keys", tpl(amber, keys.pads.single().id), bankId = keys.id), BuskLayoutBank(bankId = running.id, name = "Running", kind = "RUNNING", offPageOnly = true)))),
+        )
+        val kept = again.rows.single().columns.single().banks[1]
+        assertEquals(Triple(running.id, "RUNNING", true), Triple(kept.id, kept.kind, kept.offPageOnly))
+    }
+
+    @Test
+    fun `a layout write that leaves out kind and filter keeps a named bank's`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+        val amber = client.createPalette("amber")
+        val page = client.createPage("Act 1")
+        val running = client.writeLayout(
+            page.id,
+            layout(row(column(12, BuskLayoutBank(name = "Running", kind = "RUNNING", offPageOnly = false)))),
+        ).firstBank
+
+        val resp = client.put("${pages()}/${page.id}/layout") {
+            contentType(ContentType.Application.Json)
+            setBody("""{"rows":[{"columns":[{"width":12,"banks":[{"bankId":${running.id},"name":"Live"}]}]}]}""")
+        }
+        assertEquals(HttpStatusCode.OK, resp.status, resp.bodyAsText())
+        val kept = resp.body<BuskPageDto>().firstBank
+        assertEquals(Triple("Live", "RUNNING", false), Triple(kept.name, kept.kind, kept.offPageOnly))
+
+        // Left out, the kind is still the stored one, so a pad sent into it is refused.
+        val refused = client.putLayout(
+            page.id,
+            layout(row(column(12, BuskLayoutBank(bankId = running.id, name = "Live", pads = listOf(tpl(amber)))))),
+        )
+        assertEquals(HttpStatusCode.BadRequest, refused.status)
+        assertEquals(CODE_BUSK_LAYOUT_INVALID, refused.body<ErrorResponse>().code)
+        assertEquals(0, padCount())
+    }
+
+    @Test
+    fun `a layout write that names no kind writes pad banks`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+        val page = client.createPage("Act 1")
+
+        val resp = client.put("${pages()}/${page.id}/layout") {
+            contentType(ContentType.Application.Json)
+            setBody("""{"rows":[{"columns":[{"width":12,"banks":[{"name":"keys"}]}]}]}""")
+        }
+        assertEquals(HttpStatusCode.OK, resp.status, resp.bodyAsText())
+        val bank = resp.body<BuskPageDto>().firstBank
+        assertEquals("PADS" to true, bank.kind to bank.offPageOnly)
+        transaction(state.database) {
+            val stored = DaoBuskBank.all().single()
+            assertEquals("PADS" to true, stored.kind to stored.offPageOnly)
+        }
+    }
+
+    @Test
+    fun `layout PUT refuses a Running bank with pads and an unknown kind`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+        val amber = client.createPalette("amber")
+        val page = client.createPage("Act 1")
+
+        for ((bank, because) in listOf(
+            BuskLayoutBank(name = "Running", kind = "RUNNING", pads = listOf(tpl(amber))) to "a Running bank holds no pads",
+            BuskLayoutBank(name = "Clock", kind = "CLOCK") to "CLOCK is not a kind",
+        )) {
+            val resp = client.putLayout(page.id, layout(row(column(12, bank))))
+            assertEquals(HttpStatusCode.BadRequest, resp.status, because)
+            val error = resp.body<ErrorResponse>()
+            assertEquals(CODE_BUSK_LAYOUT_INVALID, error.code, because)
+            assertTrue(bank.name in error.error, "the refusal names the bank: ${error.error}")
+        }
+        assertEquals(0, columnCount())
+    }
+
+    @Test
+    fun `appending to a Running bank is refused with its own code`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+        val amber = client.createPalette("amber")
+        val page = client.createPage("Act 1")
+        val written = client.writeLayout(page.id, layout(row(column(12, BuskLayoutBank(name = "Running", kind = "RUNNING")))))
+
+        val resp = client.addPad(written.firstBank.id, AddBuskPadRequest(paletteId = amber))
+        assertEquals(HttpStatusCode.BadRequest, resp.status)
+        assertEquals(CODE_BUSK_BANK_RUNNING, resp.body<ErrorResponse>().code)
+        assertEquals(0, padCount())
+    }
+
     // ─── The "on n pages" hint ──────────────────────────────────────────
 
     @Test

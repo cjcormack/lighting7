@@ -44,6 +44,8 @@ function makeBackend() {
                 name: 'Movement',
                 solo: false,
                 flow: 'WRAP',
+                kind: 'PADS',
+                offPageOnly: true,
                 pads: [{ id: 30, uuid: 'p30', kind: 'PALETTE', palette: { id: 7 } as never }],
               },
             ],
@@ -75,6 +77,8 @@ function makeBackend() {
             name: bank.name,
             solo: bank.solo,
             flow: bank.flow,
+            kind: bank.kind,
+            offPageOnly: bank.offPageOnly,
             pads: bank.pads.map((pad) => ({
               id: pad.padId ?? nextId++,
               uuid: `p${pad.padId ?? nextId}`,

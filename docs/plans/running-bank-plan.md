@@ -78,8 +78,9 @@ The plan adds two of its own:
   strip's requests; the backend learns a stored kind and two refusals.
 - **P2 — An edit never loses the kind.** Every client path that writes a page (`toLayoutRequest`,
   duplicate, the first-open generator, `set_busk_pads`) keeps a bank's `kind` and `offPageOnly`, and
-  the server's `BuskLayoutBank` defaults them to `PADS` and true, so a client that predates them
-  writes pad banks as before. Session 2 lands the wire and the client's carrying of it together.
+  the server's `BuskLayoutBank` takes either left out as the named bank's stored value, and as `PADS`
+  and true on a new bank, so a client that predates them writes pad banks as before and loses no
+  Running bank's kind. Session 2 lands the wire and the client's carrying of it together.
 
 ## 3. The model
 
@@ -87,8 +88,8 @@ The plan adds two of its own:
 
 | Field | Column | Wire (`BuskBankDto`, `BuskLayoutBank`) | Archive (`BuskBankJson`) |
 |---|---|---|---|
-| kind | `busk_banks.kind`, `varchar(16)`, default `PADS` | `kind: "PADS" \| "RUNNING"`, default `PADS` | `kind`, default `PADS`, so omitted for a pad bank |
-| off-page only | `busk_banks.off_page_only`, `bool`, default true | `offPageOnly`, default true | `offPageOnly`, default true |
+| kind | `busk_banks.kind`, `varchar(16)`, default `PADS` | `kind: "PADS" \| "RUNNING"`; omitted on a layout write keeps a named bank's, and a new bank's is `PADS` | `kind`, default `PADS`, so omitted for a pad bank |
+| off-page only | `busk_banks.off_page_only`, `bool`, default true | `offPageOnly`; omitted on a layout write keeps a named bank's, and a new bank's is true | `offPageOnly`, default true |
 
 Both columns are additive (`createMissingTablesAndColumns`), so no migration step. Unlike the other
 structural fields, both archive fields **have** defaults: an archive written before them must still
@@ -135,8 +136,8 @@ draws the bank and removes the strip.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | Fixed heights | in review | `claude/nifty-cannon-nhry4x` | | |
-| 2 | A bank's kind | planned | | | |
+| 1 | Fixed heights | merged | `claude/nifty-cannon-nhry4x` | [#540](https://github.com/cjcormack/lighting7/pull/540) | 596466b |
+| 2 | A bank's kind | in review | `claude/wizardly-hypatia-l80k59` | | |
 | 3 | The Running bank on the page | planned | | | |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
@@ -172,6 +173,13 @@ the next; whoever merges the last fills its own.
   `appendBuskPad` refuses a `RUNNING` bank with its own 400 code, which `set_busk_pads`' `ADD`
   reports per change. `get_busk_pads` writes `kind` (and `offPageOnly` for a Running bank), and
   both tools' descriptions say a Running bank holds no pads.
+  *As built:* the code is `BUSK_BANK_RUNNING`, and `set_busk_pads` refuses a `MOVE` into a Running
+  bank as well as an `ADD`. `set_busk_layout` (`K/ai/BuskLayoutTool.kt`, which landed after this
+  plan was read) rewrites a whole page from its DTO on every edit, so it is a page writer under P2:
+  it carries both fields and takes them on `ADD_BANK` and `SET_BANK`. `BuskLayoutBank`'s two fields
+  are nullable rather than defaulted: a default would have a client that predates them turn a named
+  Running bank back into a pad bank, so a field left out keeps the stored value and only a new bank
+  takes `PADS` and true.
 - **Sync (§3):** `BuskBankJson.kind` and `offPageOnly` with defaults; `ProjectExporter` and
   `ProjectImporter` carry them (an unknown kind reads `PADS`); the writer and `minReader` move to
   the next free version with a comment in `SyncDtos.kt`; `RichProjectFixture` gains a `RUNNING` bank
@@ -184,7 +192,8 @@ the next; whoever merges the last fills its own.
   archive or a test draws as an empty bank until session 3.
 - **Tests:** `routes/` busk layout tests (round-trip of both fields; a Running bank with a pad
   refused; append to one refused; a request without the fields writes `PADS`, true); the AI tool
-  tests for `get_busk_pads` and `set_busk_pads`' refusal; `ProjectRoundTripTest` and the clone test;
+  tests for `get_busk_pads` and `set_busk_pads`' refusal (in `mcp/`, not `ai/`: `McpBuskPadsTest`,
+  and `McpBuskLayoutTest` for `set_busk_layout`); `ProjectRoundTripTest` and the clone test;
   a sync test that an archive with `kind: "RUNNING"` and an unknown kind import as `RUNNING` and
   `PADS`; `buskLayout.test.ts` (`toLayoutRequest` keeps both, duplicate keeps both, a pad drop on a
   Running bank is refused) and `buskAdd.test.ts`.
@@ -192,7 +201,7 @@ the next; whoever merges the last fills its own.
   version's section; `docs/api-reference.md` where it lists the busk layout's bank fields and codes;
   `docs/mcp-engineering.md` if it describes the busk tools' bank fields.
 - **Checks:** `./gradlew compileTestKotlin`, then `./gradlew test --tests` for `routes.*`, `sync.*`
-  and `ai.*`; the full `./gradlew test` locally, since a `formatVersion` moves; `npm run check:quick`
+  and `mcp.*`; the full `./gradlew test` locally, since a `formatVersion` moves; `npm run check:quick`
   in `frontend/`.
 
 ### Session 3 — The Running bank on the page

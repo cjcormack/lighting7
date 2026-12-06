@@ -24,7 +24,7 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 const { AlsoAddToBuskRow } = await import('./AlsoAddToBuskRow')
 
 function bank(id: number, name: string): BuskBank {
-  return { id, name, solo: false, flow: 'WRAP', pads: [] }
+  return { id, name, solo: false, flow: 'WRAP', kind: 'PADS', offPageOnly: true, pads: [] }
 }
 
 function page(id: number, name: string, banks: BuskBank[]): BuskPage {

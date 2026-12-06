@@ -44,7 +44,7 @@ function palettePad(name: string): BuskPad {
 
 function bank(name: string, pads: BuskPad[], overrides: Partial<{ solo: boolean }> = {}) {
   const id = nextId++
-  return { id, uuid: `bank-${id}`, name, solo: overrides.solo ?? false, flow: 'WRAP' as const, pads }
+  return { id, uuid: `bank-${id}`, name, solo: overrides.solo ?? false, flow: 'WRAP' as const, kind: 'PADS' as const, offPageOnly: true, pads }
 }
 
 function column(width: number, banks: ReturnType<typeof bank>[]) {
@@ -396,6 +396,51 @@ describe('the document rules', () => {
     const ids = [...recordsOnPage(page)]
     expect(ids).toHaveLength(6)
     expect(ids.every((key) => key.startsWith('palette:'))).toBe(true)
+  })
+})
+
+describe('a Running bank', () => {
+  /** Sample page with a Running bank stacked under Cues, its filter off. */
+  function withRunning(): BuskPage {
+    const page = samplePage()
+    page.rows[1].columns[0].banks.push({ ...bank('Running', []), kind: 'RUNNING', offPageOnly: false })
+    return page
+  }
+  const running = { row: 1, column: 0, bank: 1 }
+
+  it('keeps its kind and filter through the layout write, as a pad bank keeps its own', () => {
+    const banks = toLayoutRequest(withRunning()).rows[1].columns[0].banks
+    expect(banks.map((b) => [b.name, b.kind, b.offPageOnly])).toEqual([
+      ['Cues', 'PADS', true],
+      ['Running', 'RUNNING', false],
+    ])
+  })
+
+  it('keeps its kind and filter when duplicated', () => {
+    const copied = toLayoutRequest(duplicateBank(withRunning(), running)).rows[1].columns[0].banks[2]
+    expect([copied.bankId, copied.kind, copied.offPageOnly]).toEqual([undefined, 'RUNNING', false])
+  })
+
+  it('takes no pad: its body is no drop target, and a pad target in it is refused', () => {
+    const page = withRunning()
+    expect(dropTargetFor(parseBuskDragId(buskBankBodyId(running))!, page)).toBeNull()
+    const target = { kind: 'pad' as const, at: { ...running, pad: 0 } }
+    const record = { kind: 'LOOK' as const, look: { id: 42, name: 'Storm Wash' } as LookSummary }
+    expect(applyDrop(page, { kind: 'palette', record }, target)).toBeNull()
+    expect(applyDrop(page, { kind: 'pad', at: { row: 0, column: 0, bank: 0, pad: 0 } }, target)).toBeNull()
+  })
+
+  it('moves as any bank does', () => {
+    const next = applyDrop(withRunning(), { kind: 'bank', at: running }, { kind: 'new-row' })!
+    expect(bankNames(next)[2]).toEqual([['Running']])
+    expect(toLayoutRequest(next).rows[2].columns[0].banks[0].kind).toBe('RUNNING')
+  })
+
+  it('is never what a new bank is', () => {
+    const added = toLayoutRequest(addRow(samplePage())).rows[2].columns[0].banks[0]
+    expect([added.kind, added.offPageOnly]).toEqual(['PADS', true])
+    const starter = libraryStarterLayout([], [])
+    expect(starter.rows.flatMap((r) => r.columns).flatMap((c) => c.banks).every((b) => b.kind === 'PADS')).toBe(true)
   })
 })
 

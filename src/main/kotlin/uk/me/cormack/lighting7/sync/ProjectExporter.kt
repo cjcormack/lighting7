@@ -952,6 +952,8 @@ class ProjectExporter(private val state: State) {
                                             name = bank.name,
                                             solo = bank.solo,
                                             flow = bank.flow,
+                                            kind = bank.kind,
+                                            offPageOnly = bank.offPageOnly,
                                             pads = bank.pads
                                                 .sortedWith(compareBy({ it.sortOrder }, { it.uuid }))
                                                 // A malformed pad is absent everywhere else it is read;

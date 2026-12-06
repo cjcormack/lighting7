@@ -184,6 +184,46 @@ class McpBuskLayoutTest : RouteIntegrationTest() {
     }
 
     @Test
+    fun `a Running bank is placed, keeps its kind through later edits, and holds no pads`() {
+        val warm = lookId("Warm")
+        val created = page(
+            ok(
+                """{"operations":[{"op":"CREATE_PAGE","name":"Act 1","rows":[{"columns":[{"width":12,"banks":[
+                    {"name":"Looks","pads":[{"lookId":$warm}]},
+                    {"name":"Running","kind":"RUNNING","offPageOnly":false}
+                ]}]}]}]}""",
+            ),
+            "Act 1",
+        )
+        val column = rows(created).single().single()
+        val (looks, running) = banks(column)
+        assertEquals("RUNNING", running["kind"]!!.jsonPrimitive.content)
+
+        // An edit elsewhere on the page rewrites the whole page; the Running bank keeps its kind and filter.
+        ok("""{"operations":[{"op":"SET_BANK","bankId":${id(looks, "bankId")},"name":"Specials"}]}""")
+        transaction(state.database) {
+            val stored = DaoBuskBank[id(running, "bankId")]
+            assertEquals("RUNNING" to false, stored.kind to stored.offPageOnly)
+        }
+        ok("""{"operations":[{"op":"SET_BANK","bankId":${id(running, "bankId")},"offPageOnly":true}]}""")
+        transaction(state.database) { assertTrue(DaoBuskBank[id(running, "bankId")].offPageOnly) }
+
+        val refused = call(
+            """{"operations":[
+                {"op":"ADD_BANK","columnId":${id(column, "columnId")},"name":"Busy","kind":"RUNNING","pads":[{"lookId":$warm}]},
+                {"op":"SET_BANK","bankId":${id(looks, "bankId")},"kind":"RUNNING"},
+                {"op":"ADD_BANK","columnId":${id(column, "columnId")},"name":"Clock","kind":"CLOCK"}
+            ]}""",
+        )
+        assertFalse(refused.success)
+        listOf(
+            "operations[0]: Bank 'Busy' is a Running bank, which holds no pads",
+            "operations[1]: Bank 'Specials' holds 1 pad(s); remove them with set_busk_pads before it becomes a Running bank",
+            "operations[2]: kind must be one of PADS, RUNNING",
+        ).forEach { assertTrue(it in refused.description, "names '$it': ${refused.description}") }
+    }
+
+    @Test
     fun `a dry run answers the page and keeps nothing`() {
         val before = state.history.entries(projectId).size
         val answer = ok("""{"dryRun":true,"operations":[{"op":"CREATE_PAGE","name":"Maybe","rows":[{"columns":[{"width":12,"banks":[{"name":"B"}]}]}]}]}""")

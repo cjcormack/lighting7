@@ -15,6 +15,7 @@ import kotlinx.serialization.json.put
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import uk.me.cormack.lighting7.models.BUSK_WIDTHS
+import uk.me.cormack.lighting7.models.BuskBankKind
 import uk.me.cormack.lighting7.models.BuskFlow
 import uk.me.cormack.lighting7.models.BuskPadKind
 import uk.me.cormack.lighting7.models.DaoBuskBank
@@ -253,16 +254,24 @@ internal class BuskLayoutTools(private val state: State) {
             val name = if (args.given("name")) args.name("name") else null
             val solo = args.boolean("solo")
             val flow = args.flow()
+            val kind = args.kind()
+            val offPageOnly = args.boolean("offPageOnly")
             val toColumnId = args.int("columnId")
             val position = args.position("position")
             if (args.failed) return
-            if (name == null && solo == null && flow == null && toColumnId == null && position == null) {
-                args.problem("SET_BANK names a name, solo, flow, columnId, position or more")
+            if (name == null && solo == null && flow == null && kind == null && offPageOnly == null && toColumnId == null && position == null) {
+                args.problem("SET_BANK names a name, solo, flow, kind, offPageOnly, columnId, position or more")
+                return
+            }
+            if (kind == BuskBankKind.RUNNING.name && bank.kind != kind && bank.pads.isNotEmpty()) {
+                args.problem("Bank '${bank.name}' holds ${bank.pads.size} pad(s); remove them with set_busk_pads before it becomes a Running bank")
                 return
             }
             name?.let { bank.name = it }
             solo?.let { bank.solo = it }
             flow?.let { bank.flow = it }
+            kind?.let { bank.kind = it }
+            offPageOnly?.let { bank.offPageOnly = it }
             if (toColumnId == null && position == null) return
             val to = if (toColumnId == null) column else doc.column(toColumnId) ?: run {
                 val elsewhere = DaoBuskColumn.findById(toColumnId)?.takeIf { it.page.project.id == project.id }
@@ -334,7 +343,7 @@ internal class BuskLayoutTools(private val state: State) {
 
         fun toRequest() = BuskLayoutRequest(
             rows.map { row -> row.filter { it.banks.isNotEmpty() } }.filter { it.isNotEmpty() }.map { row ->
-                BuskLayoutRow(row.map { c -> BuskLayoutColumn(c.id, c.width, c.banks.map { b -> BuskLayoutBank(b.id, b.name, b.solo, b.flow, b.pads) }) })
+                BuskLayoutRow(row.map { c -> BuskLayoutColumn(c.id, c.width, c.banks.map { b -> BuskLayoutBank(b.id, b.name, b.solo, b.flow, b.kind, b.offPageOnly, b.pads) }) })
             },
         )
 
@@ -343,7 +352,7 @@ internal class BuskLayoutTools(private val state: State) {
                 page.rows.map { row ->
                     row.columns.map { c ->
                         Col(c.id, c.width, c.banks.map { b ->
-                            Bank(b.id, b.name, b.solo, b.flow, b.pads.map { d ->
+                            Bank(b.id, b.name, b.solo, b.flow, b.kind, b.offPageOnly, b.pads.map { d ->
                                 BuskLayoutPad(d.id, paletteId = d.palette?.id, lookId = d.look?.id, cueId = d.cue?.id, cueStackId = d.cueStack?.id)
                             })
                         }.toMutableList())
@@ -355,7 +364,15 @@ internal class BuskLayoutTools(private val state: State) {
 
     private class Col(val id: Int?, var width: Int, val banks: MutableList<Bank>)
 
-    private class Bank(val id: Int?, var name: String, var solo: Boolean, var flow: String, val pads: List<BuskLayoutPad>)
+    private class Bank(
+        val id: Int?,
+        var name: String,
+        var solo: Boolean,
+        var flow: String,
+        var kind: String,
+        var offPageOnly: Boolean,
+        val pads: List<BuskLayoutPad>,
+    )
 
     /** One operation's fields, read with the problems each makes named at [at]. */
     private class Args(val obj: JsonObject, val at: String, val problems: MutableList<String>) {
@@ -390,6 +407,13 @@ internal class BuskLayoutTools(private val state: State) {
             val flow = (obj["flow"] as? JsonPrimitive)?.contentOrNull?.uppercase()
             if (BuskFlow.entries.none { it.name == flow }) { problem("flow must be one of ${BuskFlow.entries.joinToString { it.name }}"); return null }
             return flow
+        }
+
+        fun kind(): String? {
+            if (!given("kind")) return null
+            val kind = (obj["kind"] as? JsonPrimitive)?.contentOrNull?.uppercase()
+            if (BuskBankKind.entries.none { it.name == kind }) { problem("kind must be one of ${BuskBankKind.entries.joinToString { it.name }}"); return null }
+            return kind
         }
 
         fun page(project: DaoProject): DaoBuskPage? {
@@ -436,11 +460,11 @@ internal class BuskLayoutTools(private val state: State) {
         }
 
         fun banks(field: String, project: DaoProject, required: Boolean): List<Bank>? {
-            if (!given(field)) { if (required) problem("$field is required: at least one {name, solo?, flow?, pads?}"); return null }
-            val array = obj[field] as? JsonArray ?: run { problem("$field must be an array of {name, solo?, flow?, pads?}"); return null }
+            if (!given(field)) { if (required) problem("$field is required: at least one {name, solo?, flow?, kind?, offPageOnly?, pads?}"); return null }
+            val array = obj[field] as? JsonArray ?: run { problem("$field must be an array of {name, solo?, flow?, kind?, offPageOnly?, pads?}"); return null }
             if (array.isEmpty()) { problem("$field must hold at least one bank"); return null }
             return array.mapIndexedNotNull { index, raw ->
-                val bank = raw as? JsonObject ?: run { problem("$field[$index] must be {name, solo?, flow?, pads?}"); return@mapIndexedNotNull null }
+                val bank = raw as? JsonObject ?: run { problem("$field[$index] must be {name, solo?, flow?, kind?, offPageOnly?, pads?}"); return@mapIndexedNotNull null }
                 val unknown = bank.keys - BANK_FIELDS
                 val args = Args(bank, "$at.$field[$index]", problems)
                 if (unknown.isNotEmpty()) args.problem("${unknown.sorted().joinToString()}: a new bank takes ${BANK_FIELDS.joinToString()}")
@@ -448,14 +472,16 @@ internal class BuskLayoutTools(private val state: State) {
             }
         }
 
-        /** A new bank from this operation's own name, solo, flow and pads. */
+        /** A new bank from this operation's own name, solo, flow, kind, offPageOnly and pads. */
         fun bank(project: DaoProject): Bank? {
             val name = name("name")
             val solo = boolean("solo") ?: false
             val flow = flow() ?: BuskFlow.WRAP.name
+            val kind = kind() ?: BuskBankKind.PADS.name
+            val offPageOnly = boolean("offPageOnly") ?: true
             val pads = pads(project)
             if (name == null || pads == null) return null
-            return Bank(null, name, solo, flow, pads)
+            return Bank(null, name, solo, flow, kind, offPageOnly, pads)
         }
 
         private fun pads(project: DaoProject): List<BuskLayoutPad>? {
@@ -485,7 +511,7 @@ internal class BuskLayoutTools(private val state: State) {
     )
 
     private companion object {
-        val BANK_FIELDS = listOf("name", "solo", "flow", "pads")
+        val BANK_FIELDS = listOf("name", "solo", "flow", "kind", "offPageOnly", "pads")
         val PAGE = listOf("pageId", "pageName")
 
         val OPERATION_FIELDS: Map<String, List<String>> = linkedMapOf(
@@ -500,7 +526,7 @@ internal class BuskLayoutTools(private val state: State) {
             "SET_COLUMN" to listOf("columnId", "width", "row", "newRow", "position"),
             "DELETE_COLUMN" to listOf("columnId"),
             "ADD_BANK" to listOf("columnId", "position") + BANK_FIELDS,
-            "SET_BANK" to listOf("bankId", "name", "solo", "flow", "columnId", "position"),
+            "SET_BANK" to listOf("bankId", "name", "solo", "flow", "kind", "offPageOnly", "columnId", "position"),
             "DELETE_BANK" to listOf("bankId"),
         )
     }
@@ -514,10 +540,13 @@ internal val setBuskLayoutTool = ToolDef(
         "(name, position?, rows? to fill it at once), RENAME_PAGE, MOVE_PAGE (to position), DELETE_PAGE (everything on it). " +
         "A page is named by pageId or pageName, so a later operation can name a page an earlier one created. A page is rows " +
         "of columns; each column has a width in twelfths ($BUSK_WIDTHS_TEXT) and holds banks; a bank has a name, solo (pressing " +
-        "one of its pads releases the others), flow (WRAP, COLUMN or SCROLL) and pads. Rows: ADD_ROW (position?, columns), " +
+        "one of its pads releases the others), flow (WRAP, COLUMN or SCROLL) and pads. A bank's kind is PADS, or RUNNING for " +
+        "a Running bank, which holds no pads and shows the live stacks, leaving out those with a pad on its page unless " +
+        "offPageOnly is false. Rows: ADD_ROW (position?, columns), " +
         "MOVE_ROW (row to position), DELETE_ROW. Columns: ADD_COLUMN (row, position?, width, banks), SET_COLUMN (columnId; " +
         "width, and/or a move to row and position, newRow: true to make the row there), DELETE_COLUMN. Banks: ADD_BANK " +
-        "(columnId, position?, name, solo?, flow?, pads?), SET_BANK (bankId; name, solo, flow, and/or a move to columnId and " +
+        "(columnId, position?, name, solo?, flow?, kind?, offPageOnly?, pads?), SET_BANK (bankId; name, solo, flow, kind, " +
+        "offPageOnly, and/or a move to columnId and " +
         "position on the same page), DELETE_BANK. Rows, positions count from 0. A column left with no banks goes, and a row " +
         "left with no columns. New pads are {paletteId | lookId | cueId | cueStackId}, a palette by its id or 'pal:{uuid}'; " +
         "set_busk_pads adds, moves and removes pads in banks that exist, across pages. Ids come from get_busk_pads. Every " +
@@ -551,9 +580,11 @@ internal val setBuskLayoutTool = ToolDef(
                         put("width", buildJsonObject { put("type", "integer"); put("description", "Twelfths: $BUSK_WIDTHS_TEXT.") })
                         put("solo", buildJsonObject { put("type", "boolean") })
                         put("flow", buildJsonObject { put("type", "string"); put("enum", buildJsonArray { BuskFlow.entries.forEach { add(it.name) } }) })
-                        put("rows", buildJsonObject { put("type", "array"); put("description", "CREATE_PAGE: [{columns: [{width, banks: [{name, solo?, flow?, pads?}]}]}].") })
-                        put("columns", buildJsonObject { put("type", "array"); put("description", "ADD_ROW: [{width, banks: [{name, solo?, flow?, pads?}]}].") })
-                        put("banks", buildJsonObject { put("type", "array"); put("description", "ADD_COLUMN: [{name, solo?, flow?, pads?}].") })
+                        put("kind", buildJsonObject { put("type", "string"); put("enum", buildJsonArray { BuskBankKind.entries.forEach { add(it.name) } }); put("description", "A bank's kind. RUNNING holds no pads. Default PADS.") })
+                        put("offPageOnly", buildJsonObject { put("type", "boolean"); put("description", "A Running bank: leave out stacks with a pad on its page. Default true.") })
+                        put("rows", buildJsonObject { put("type", "array"); put("description", "CREATE_PAGE: [{columns: [{width, banks: [{name, solo?, flow?, kind?, offPageOnly?, pads?}]}]}].") })
+                        put("columns", buildJsonObject { put("type", "array"); put("description", "ADD_ROW: [{width, banks: [{name, solo?, flow?, kind?, offPageOnly?, pads?}]}].") })
+                        put("banks", buildJsonObject { put("type", "array"); put("description", "ADD_COLUMN: [{name, solo?, flow?, kind?, offPageOnly?, pads?}].") })
                         put("pads", buildJsonObject { put("type", "array"); put("description", "ADD_BANK: [{paletteId | lookId | cueId | cueStackId}].") })
                     })
                     put("required", buildJsonArray { add("op") })
