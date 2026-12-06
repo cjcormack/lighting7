@@ -4,6 +4,7 @@ import type { CueRing } from '@/api/cueHoldsApi'
 import type { CueStack } from '@/api/cueStacksApi'
 import type { FxPresence } from './buskingTypes'
 import type { StackHolding } from './stackPad'
+import type { RunningControls } from './RunningStrip'
 
 /**
  * What a pad does and how it lights, handed down from the view that owns the selection and the
@@ -51,6 +52,11 @@ export interface PadBehaviour {
   onStackRelease?: (pad: BuskPad) => void
   /** The stack holding a cue pad's cue, named under it while only a stack holds it. */
   stackHolding?: (pad: BuskPad) => StackHolding | null
-  /** The held-by line's tap: the Running strip scrolled to that stack's card. */
+  /**
+   * The held-by line's tap: the stack's card on the page, else its pad, highlighted, else the Running
+   * overview panel opened at its card (`revealStackOnPage`).
+   */
   onRevealStack?: (stackId: number) => void
+  /** The live stacks and the card buttons' requests, for a Running bank on the page. */
+  running?: RunningControls
 }

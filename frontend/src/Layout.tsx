@@ -15,6 +15,7 @@ import { usePhone } from "@/hooks/usePhone"
 import { isPhoneLivePath, isPhoneViewPath, phoneHomePathOf } from "@/lib/phoneViews"
 import { PhoneChromeContext } from "./components/phone/phoneChromeContext"
 import { pathHasSegment } from "@/lib/navMatch"
+import { setRunningPanelDrawable, useBuskShowsRunningBank, useRunningRevealRequest } from "@/lib/runningPanel"
 import { MobileDrawerContext } from "./components/mobileDrawerContext"
 
 import { ConnectionStatus } from "./connection"
@@ -100,6 +101,18 @@ export default function Layout() {
   const location = useLocation()
   const isDesktop = useMediaQuery(MD_BREAKPOINT)
 
+  const buskShowsRunningBank = useBuskShowsRunningBank() && pathHasSegment(location.pathname, '/busk')
+  const runningReveal = useRunningRevealRequest()
+  const showRunning = byId.running.show
+  const togglePanels = panels.map((panel) =>
+    panel.id === 'running' && buskShowsRunningBank
+      ? { ...panel, heldShut: 'This page shows a Running bank' }
+      : panel,
+  )
+  useEffect(() => {
+    if (runningReveal != null) showRunning()
+  }, [runningReveal, showRunning])
+
   // **Immersive** (busk-chrome plan D7; `Immersive.dc.html`): one boolean, the window's fact
   // *and* a live view. While it holds, the desktop sidebar, the app header, the seven overview
   // panels and the sidebar's margin are not drawn — hidden, not collapsed, and the panels'
@@ -118,6 +131,7 @@ export default function Layout() {
       ? phoneHomePathOf(location.pathname)
       : null
   const chromeless = immersive || phoneHome != null
+  useEffect(() => setRunningPanelDrawable(!chromeless), [chromeless])
   const viewedProject = useViewedProject()
   const openMobileDrawer = useCallback(() => setMobileDrawerOpen(true), [])
 
@@ -279,10 +293,10 @@ export default function Layout() {
                 <HeaderUndoRedo className="hidden sm:inline-flex" />
                 <HistoryButton className="hidden sm:inline-flex" />
                 {/* A panel whose toggle is a chip (the grand master's) sits with the chips. */}
-                {panels.filter((panel) => panel.toggleChip).map((panel) => (
+                {togglePanels.filter((panel) => panel.toggleChip).map((panel) => (
                   <OverviewToggle key={panel.id} panel={panel} />
                 ))}
-                {panels.filter((panel) => !panel.toggleChip).map((panel) => (
+                {togglePanels.filter((panel) => !panel.toggleChip).map((panel) => (
                   <OverviewToggle key={panel.id} panel={panel} />
                 ))}
                 {/* The theme control is inside this menu, not beside it — see `ThemeMenuItem`.
@@ -324,10 +338,7 @@ export default function Layout() {
               {/* The grand master, summoned rather than resident (venue-visit plan S5). */}
               <GrandMasterOverviewPanel isVisible={byId.grandMaster.isVisible} />
 
-              {/* Not on the busk view, which draws the same strip above its pads. */}
-              <RunningOverviewPanel
-                isVisible={byId.running.isVisible && !pathHasSegment(location.pathname, '/busk')}
-              />
+              <RunningOverviewPanel isVisible={byId.running.isVisible && !buskShowsRunningBank} />
 
               {/* Only while the rig has a cannon: its toggle goes with it. */}
               <PyroOverviewPanel isVisible={byId.pyro.isVisible && byId.pyro.available} />
@@ -418,7 +429,7 @@ export default function Layout() {
             // reporting a state it is not in.
             ...(chromeless
               ? []
-              : panels.map((panel) => ({
+              : togglePanels.filter((panel) => panel.heldShut == null).map((panel) => ({
                   label: panel.label,
                   icon: panel.icon,
                   isVisible: panel.isVisible,

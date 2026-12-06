@@ -69,8 +69,9 @@ async function loaded() {
   await screen.findByText('Blackout')
 }
 
+/** The records' names: the *Layout* section's row is no record. */
 const rowNames = () =>
-  Array.from(document.querySelectorAll('.min-h-10 .truncate:not(.text-\\[11px\\])')).map(
+  Array.from(document.querySelectorAll('.min-h-10:not([data-layout-piece]) .truncate:not(.text-\\[11px\\])')).map(
     (el) => el.textContent,
   )
 
@@ -96,6 +97,19 @@ describe('the library palette', () => {
     expect(await screen.findByText('Amber Key')).toBeTruthy()
     expect(await screen.findByText('Ballyhoo')).toBeTruthy()
     expect(await screen.findByText('Blackout')).toBeTruthy()
+  })
+
+  it('heads the tab with a Layout section whose one row, Running, no filter or search hides', async () => {
+    draw()
+    await loaded()
+    const piece = document.querySelector('[data-layout-piece="RUNNING"]')!
+    expect(piece.textContent).toContain('Running')
+    expect(piece.textContent).not.toContain('on page')
+    expect(screen.getByLabelText('Place a Running bank')).toBeTruthy()
+    const labels = [...document.querySelectorAll('.uppercase')].map((el) => el.textContent)
+    expect(labels).toEqual(['Library', 'Layout', 'Records'])
+    fireEvent.change(screen.getByLabelText('Search the library'), { target: { value: 'zzz' } })
+    expect(document.querySelector('[data-layout-piece="RUNNING"]')).toBeTruthy()
   })
 
   it('drops a MARKER, which cannot be fired and so cannot be a pad', async () => {

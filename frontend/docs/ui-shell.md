@@ -864,11 +864,15 @@ browser".
   first. `store/fx.ts` (the `fxState` RTK Query wrapper) went with it — `api/fxApi` stays, since
   `store/groups.ts` still subscribes to the frame.
 
-  **Running is the busk view's Running strip as a panel** (show-run-fixes plan D7,
+  **Running is the live stacks' cards as a panel** (show-run-fixes plan D7,
   `RunningOverviewPanel`): `components/busking/RunningStrip.tsx` mounted whole, so a stack started
   from a MIDI cue slot or another screen can be watched and released from any view. Opened with
-  nothing live it says *Nothing running* rather than drawing an empty band. §The busk layout in
-  `ui-busk.md` has the strip.
+  nothing live it says *Nothing running* rather than drawing an empty band. It is shut on the busk
+  view only while that view draws a Running bank, which shows the same cards (running-bank plan D8,
+  `lib/runningPanel.ts`), and a cue pad's *in Chase A* line opens it at the stack's card when the page
+  has neither a card for the stack nor the stack's pad. While chromeless no panel is drawn, and the
+  busk view draws the strip itself on a page without a Running bank. §The busk layout in `ui-busk.md`
+  has the card and the Running bank.
 
   **Pyro is the seventh, offered only while the rig has a cannon** (pyro plan D7,
   `components/effects/PyroPanel.tsx`): every fixture with a one-shot trigger, the arm and fire all

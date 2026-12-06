@@ -11,6 +11,7 @@ import {
   buskBankId,
   buskBankUnderId,
   buskGutterId,
+  buskLayoutPieceId,
   buskPadId,
   buskPageTabId,
   buskPaletteId,
@@ -26,6 +27,8 @@ import {
   removePad,
   setBank,
   setColumnWidth,
+  stackIdsOnPage,
+  hasRunningBank,
   toLayoutRequest,
 } from './buskLayout'
 
@@ -436,11 +439,58 @@ describe('a Running bank', () => {
     expect(toLayoutRequest(next).rows[2].columns[0].banks[0].kind).toBe('RUNNING')
   })
 
+  it('is placed from the palette’s Layout row where a lifted bank would land, named Running', () => {
+    expect(parseBuskDragId(buskLayoutPieceId('RUNNING'))).toEqual({ kind: 'layout', piece: 'RUNNING' })
+    const source = { kind: 'layout' as const, piece: 'RUNNING' as const }
+
+    const under = applyDrop(samplePage(), source, { kind: 'bank-under', at: { row: 0, column: 1, bank: 0 } })!
+    expect(bankNames(under)[0]).toEqual([['Movement'], ['Colour', 'Running', 'Beam']])
+    const placed = toLayoutRequest(under).rows[0].columns[1].banks[1]
+    expect([placed.bankId, placed.kind, placed.offPageOnly, placed.pads]).toEqual([undefined, 'RUNNING', true, []])
+
+    const gutter = applyDrop(samplePage(), source, { kind: 'new-column', row: 1, column: 0 })!
+    expect(bankNames(gutter)[1]).toEqual([['Running'], ['Cues']])
+    expect(gutter.rows[1].columns[0].width).toBe(3)
+
+    const row = applyDrop(samplePage(), source, { kind: 'new-row' })!
+    expect(bankNames(row)[2]).toEqual([['Running']])
+    expect(row.rows[2].columns[0].width).toBe(12)
+  })
+
+  it('is not placed on a pad, and a page may hold more than one', () => {
+    const source = { kind: 'layout' as const, piece: 'RUNNING' as const }
+    expect(applyDrop(samplePage(), source, { kind: 'pad', at: { row: 0, column: 0, bank: 0, pad: 0 } })).toBeNull()
+    const twice = applyDrop(withRunning(), source, { kind: 'new-row' })!
+    expect(allBanks(twice).filter((b) => b.kind === 'RUNNING')).toHaveLength(2)
+  })
+
+  it('flips its off-page filter through setBank', () => {
+    const next = setBank(withRunning(), running, { offPageOnly: true })
+    expect(next.rows[1].columns[0].banks[1].offPageOnly).toBe(true)
+  })
+
+  it('is found on a page', () => {
+    expect(hasRunningBank(samplePage())).toBe(false)
+    expect(hasRunningBank(withRunning())).toBe(true)
+    expect(hasRunningBank(null)).toBe(false)
+  })
+
   it('is never what a new bank is', () => {
     const added = toLayoutRequest(addRow(samplePage())).rows[2].columns[0].banks[0]
     expect([added.kind, added.offPageOnly]).toEqual(['PADS', true])
     const starter = libraryStarterLayout([], [])
     expect(starter.rows.flatMap((r) => r.columns).flatMap((c) => c.banks).every((b) => b.kind === 'PADS')).toBe(true)
+  })
+})
+
+describe('stackIdsOnPage', () => {
+  it('names each stack with a stack pad on the page, once', () => {
+    const page = samplePage()
+    const stackPad = (id: number): BuskPad => ({ id: nextId++, kind: 'CUE_STACK', cueStack: { id, uuid: `s${id}`, name: `S${id}` } })
+    page.rows[0].columns[0].banks[0].pads.push(stackPad(7))
+    page.rows[1].columns[0].banks[0].pads.push(stackPad(7), stackPad(9))
+    expect([...stackIdsOnPage(page)].sort()).toEqual([7, 9])
+    expect(stackIdsOnPage(samplePage()).size).toBe(0)
   })
 })
 

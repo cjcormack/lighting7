@@ -18,6 +18,7 @@ import { useAnimatedProgress, useFadeRemainMs } from '@/hooks/useAnimatedProgres
 import { nextInLabel, stackRunPositionLabel, useStackRun, type StackRun } from '@/hooks/useStackRun'
 import { heldByLabel, stackPadCueLabel, type StackHolding } from './stackPad'
 import { buskPadId, type PadAddress } from '@/lib/buskLayout'
+import { useStackPadHighlight } from '@/lib/buskHighlight'
 import { useBuskEdit } from './BuskEditProvider'
 import type { FxPresence } from './buskingTypes'
 import { FxPadDetail } from './FxPadDetail'
@@ -29,7 +30,7 @@ import {
   padPresenceClass,
   type PadFace,
 } from './padFace'
-import { buskDragData, DROP_DEPTH, type BuskDropData, type BuskPadDragData } from './buskDnd'
+import { buskDragData, DROP_DEPTH, liftsBank, type BuskDropData, type BuskPadDragData } from './buskDnd'
 import { tapVerb } from '@/components/press/PressGestures'
 import type { PressInto } from '@/hooks/usePress'
 import { CopyOscAddressMenu } from '@/components/osc/CopyOscAddressMenu'
@@ -271,7 +272,8 @@ export function BuskPadButton({
   const id = buskPadId(at)
   const heldLine = isCue && cueRing === 'stack' && !editing && heldBy != null ? heldBy : null
   const { source, foreign } = useBuskEdit()
-  const draggingBank = source?.type === 'busk-bank'
+  const highlight = useStackPadHighlight(isStack ? pad.cueStack?.id : null)
+  const draggingBank = liftsBank(source)
 
   const { attributes, listeners, setNodeRef: setDragRef, isDragging } = useDraggable({
     id,
@@ -328,7 +330,7 @@ export function BuskPadButton({
   }
 
   const body = (
-    <div ref={setRef} className="relative">
+    <div ref={setRef} data-busk-stack-pad={isStack ? pad.cueStack?.id : undefined} className="relative">
       <button
         type="button"
         {...(editing ? attributes : {})}
@@ -386,6 +388,7 @@ export function BuskPadButton({
           {heldByLabel(heldLine)}
         </button>
       )}
+      <HighlightRing generation={highlight} className="rounded-lg" />
       {editing && (
         <button
           type="button"
@@ -538,6 +541,25 @@ function PadGhost({ face }: { face: PadFace }) {
 }
 
 /**
+ * A busk highlight's ring round its `relative` host: it flashes, or holds still under reduced
+ * motion. Keyed on the generation, so each highlight flashes afresh.
+ */
+export function HighlightRing({ generation, className }: { generation: number | null; className?: string }) {
+  if (generation == null) return null
+  return (
+    <span
+      key={generation}
+      data-busk-highlight
+      aria-hidden
+      className={cn(
+        'pointer-events-none absolute inset-0 shadow-[0_0_0_3px_var(--primary)] motion-safe:animate-[busk-pad-highlight_0.8s_ease-in-out_2]',
+        className,
+      )}
+    />
+  )
+}
+
+/**
  * Registered at module scope so `Layout.tsx`'s overlay can draw a busk pad without the app shell
  * ever importing one. A busk drag cannot happen without this module being loaded.
  */
@@ -555,16 +577,18 @@ registerDragOverlay((active) => {
   }
   const data = buskDragData(active)
   if (data == null) return null
-  if (data.type === 'busk-bank') {
+  if (data.type === 'busk-layout' || data.type === 'busk-bank') {
+    const caption =
+      data.type === 'busk-layout' || data.kind === 'RUNNING'
+        ? 'live stacks, one line'
+        : `${data.padCount} ${data.padCount === 1 ? 'pad' : 'pads'}`
     return (
       <div
         className="w-[130px] rounded-[10px] border border-primary bg-card p-2.5 opacity-90 shadow-lg"
         style={{ transform: 'rotate(-2deg)' }}
       >
         <div className="truncate text-[11px] font-semibold">{data.name || 'Bank'}</div>
-        <div className="mt-1 text-[10px] text-muted-foreground">
-          {data.padCount} {data.padCount === 1 ? 'pad' : 'pads'}
-        </div>
+        <div className="mt-1 text-[10px] text-muted-foreground">{caption}</div>
       </div>
     )
   }

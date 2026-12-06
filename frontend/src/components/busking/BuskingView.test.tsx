@@ -88,9 +88,30 @@ import {
 import { toast } from 'sonner'
 import { getBuskFocus, getBuskSheet, resetBuskWindowStores, setBuskFocus, setBuskSheet } from '@/lib/buskWindow'
 import { DOUBLE_PRESS_MS, resetBuskInclude } from '@/lib/buskInclude'
+import { resetRunningPanel, setRunningPanelDrawable, useBuskShowsRunningBank } from '@/lib/runningPanel'
+import { renderHook } from '@testing-library/react'
 
 const emptyPage: BuskPage = { id: 4, uuid: 'p4', name: 'Ballads', sortOrder: 0, rows: [] }
 const second: BuskPage = { id: 5, uuid: 'p5', name: 'Dance', sortOrder: 1, rows: [] }
+/** A page with a Running bank and nothing else. */
+const runningPage: BuskPage = {
+  id: 6,
+  uuid: 'p6',
+  name: 'Storm',
+  sortOrder: 2,
+  rows: [
+    {
+      columns: [
+        {
+          id: 12,
+          uuid: 'c12',
+          width: 12,
+          banks: [{ id: 22, uuid: 'b22', name: 'Running', solo: false, flow: 'WRAP', kind: 'RUNNING', offPageOnly: true, pads: [] }],
+        },
+      ],
+    },
+  ],
+}
 
 /** What the layout PUT answers with — the page as written, ids minted. */
 const generated: BuskPage = {
@@ -279,6 +300,7 @@ describe('the busk view', () => {
     resetBuskPageFollowStores()
     resetBuskWindowStores()
     resetBuskInclude()
+    resetRunningPanel()
     shapeSeen.length = 0
     pressAnswer = { kind: 'PALETTE', action: 'applied', fxCount: 0, released: 0 }
     pressStatus = 200
@@ -329,6 +351,56 @@ describe('the busk view', () => {
     draw([emptyPage, second], '/projects/1/busk?page=5')
     await screen.findByRole('button', { name: 'Dance' })
     expect(screen.getByRole('button', { name: 'Dance' }).getAttribute('aria-current')).toBe('page')
+  })
+
+  it('draws a Running bank where the page puts one, and no strip of its own above the pads', async () => {
+    const shows = renderHook(() => useBuskShowsRunningBank())
+    const { container } = draw([runningPage])
+    await screen.findByText('Nothing running')
+    expect(container.querySelector('[data-running-bank]')).toBeTruthy()
+    expect(container.querySelector('[data-running-strip]')).toBeNull()
+    expect(shows.result.current).toBe(true)
+  })
+
+  it('draws no strip of its own on a page without a Running bank while the Running panel can be drawn', async () => {
+    const { container } = draw([padPage])
+    await screen.findByText('Warm Amber')
+    expect(container.querySelector('[data-running-cards]')).toBeNull()
+  })
+
+  it('keeps the strip above the pads where the Running panel cannot be drawn, unless the page has a Running bank', async () => {
+    setRunningPanelDrawable(false)
+    const pads = draw([padPage])
+    await screen.findByText('Warm Amber')
+    expect(pads.container.querySelector('[data-running-cards]')).toBeTruthy()
+    expect(pads.container.querySelector('[data-running-cards] [data-running-placeholder]')).toHaveTextContent('Nothing running')
+    pads.unmount()
+    store.dispatch(restApi.util.resetApiState())
+
+    const view = draw([runningPage])
+    await screen.findByText('Nothing running')
+    const cards = view.container.querySelectorAll('[data-running-cards]')
+    expect(cards).toHaveLength(1)
+    expect(cards[0].hasAttribute('data-running-bank')).toBe(true)
+  })
+
+  it('tells the Running panel it draws no Running bank on a page without one, in Rig focus, or once gone', async () => {
+    const shows = renderHook(() => useBuskShowsRunningBank())
+    const pads = draw([padPage])
+    await screen.findByText('Warm Amber')
+    expect(shows.result.current).toBe(false)
+    pads.unmount()
+    store.dispatch(restApi.util.resetApiState())
+
+    const view = draw([runningPage])
+    await screen.findByText('Nothing running')
+    expect(shows.result.current).toBe(true)
+    act(() => setBuskFocus('rig'))
+    await waitFor(() => expect(shows.result.current).toBe(false))
+    act(() => setBuskFocus('split'))
+    await waitFor(() => expect(shows.result.current).toBe(true))
+    view.unmount()
+    expect(shows.result.current).toBe(false)
   })
 
   it('falls back to the first page when the URL names one that is gone', async () => {

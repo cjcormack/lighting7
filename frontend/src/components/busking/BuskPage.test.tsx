@@ -16,6 +16,7 @@ import { BuskEditContext, BuskEditProvider } from './BuskEditProvider'
 import { BuskPageBody, EDIT_COLUMN_MIN_PX, STACK_BELOW_PX } from './BuskPage'
 import type { PadBehaviour } from './padBehaviour'
 import type { BuskDragData } from './buskDnd'
+import type { CueStack } from '@/api/cueStacksApi'
 
 /** Rows of columns of banks, from a document — and the width shares reaching the grid. */
 
@@ -217,6 +218,7 @@ describe('the drop slot', () => {
       type: 'busk-bank',
       at: { row: 1, column: 0, bank: 0 },
       name: 'Texture',
+      kind: 'PADS',
       padCount: 1,
     })
     expect(container.querySelector('.border-dashed.border-primary')).toBeNull()
@@ -301,5 +303,79 @@ describe('renaming a bank', () => {
     fireEvent.keyDown(field, { key: 'Escape' })
     expect(field.value).toBe('Movement')
     expect(writes).toHaveLength(0)
+  })
+})
+
+describe('a Running bank on a page', () => {
+  const live = (id: number, name: string) =>
+    ({
+      id,
+      name,
+      type: 'STACK',
+      loop: false,
+      inRunningOrder: false,
+      releaseAtEnd: false,
+      cues: [{ entryId: id * 10, id: id * 100, cueType: 'STANDARD', cueNumber: '1', name: 'One', fadeDurationMs: 0 }],
+      activeCueId: id * 100,
+      activeEntryId: id * 10,
+      nextCueId: null,
+      nextEntryId: null,
+    }) as unknown as CueStack
+
+  const withRunning: BuskPage = {
+    ...page,
+    rows: [
+      {
+        columns: [
+          {
+            id: 9,
+            uuid: 'c9',
+            width: 6,
+            banks: [
+              {
+                id: 9,
+                uuid: 'b9',
+                name: 'Stacks',
+                solo: false,
+                flow: 'WRAP',
+                kind: 'PADS',
+                offPageOnly: true,
+                pads: [{ id: 90, uuid: 'p90', kind: 'CUE_STACK', cueStack: { id: 7, uuid: 's7', name: 'Chase A' } }],
+              },
+            ],
+          },
+          {
+            id: 10,
+            uuid: 'c10',
+            width: 6,
+            banks: [{ id: 10, uuid: 'b10', name: 'Running', solo: false, flow: 'WRAP', kind: 'RUNNING', offPageOnly: true, pads: [] }],
+          },
+        ],
+      },
+    ],
+  }
+
+  it('draws the cards of the stacks with no pad on the page in place of a pad bank, and counts the rest', () => {
+    const running = {
+      stacks: [live(7, 'Chase A'), live(8, 'Storm')],
+      playheadStackId: null,
+      onGo: () => {},
+      onBack: () => {},
+      onRelease: () => {},
+      onShowView: () => {},
+    }
+    const { container } = render(
+      <Provider store={store}>
+        <DndContext>
+          <BuskEditProvider editing={false} projectId={1} page={withRunning}>
+            <BuskPageBody page={withRunning} behaviour={{ ...behaviour, running }} />
+          </BuskEditProvider>
+        </DndContext>
+      </Provider>,
+    )
+    const bank = container.querySelector<HTMLElement>('[data-running-bank]')!
+    expect([...bank.querySelectorAll('[data-running-stack]')].map((el) => el.getAttribute('data-running-stack'))).toEqual(['8'])
+    expect(within(bank).getByRole('button', { name: '1 on this page' })).toBeTruthy()
+    expect(within(bank).queryByText('Drag a pad here')).toBeNull()
   })
 })

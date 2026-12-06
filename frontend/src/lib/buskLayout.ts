@@ -53,10 +53,15 @@ export type PaletteRecord =
   | { kind: 'CUE'; cue: BuskCue }
   | { kind: 'CUE_STACK'; cueStack: BuskCueStack }
 
+/** A piece of the page that is not a record: the Library tab's *Layout* section. */
+export type BuskLayoutPiece = 'RUNNING'
+
 export type DragSource =
   | { kind: 'palette'; record: PaletteRecord }
   | { kind: 'pad'; at: PadAddress }
   | { kind: 'bank'; at: BankAddress }
+  /** A new bank from the palette's *Layout* section, which lands where a lifted bank would. */
+  | { kind: 'layout'; piece: BuskLayoutPiece }
 
 /**
  * Where a lifted thing would land.
@@ -101,6 +106,10 @@ export function buskPaletteId(kind: BuskPadKind, id: number): string {
   return `palette:${kind.toLowerCase()}:${id}`
 }
 
+export function buskLayoutPieceId(piece: BuskLayoutPiece): string {
+  return `layout:${piece.toLowerCase()}`
+}
+
 export function buskPageTabId(index: number): string {
   return `bpagetab:${index}`
 }
@@ -113,6 +122,7 @@ export type ParsedBuskId =
   | { kind: 'gutter'; row: number; column: number }
   | { kind: 'new-row' }
   | { kind: 'palette'; recordKind: BuskPadKind; id: number }
+  | { kind: 'layout'; piece: BuskLayoutPiece }
   | { kind: 'page-tab'; index: number }
 
 /**
@@ -150,6 +160,8 @@ export function parseBuskDragId(id: string): ParsedBuskId | null {
       id: +palette[2],
     }
   }
+
+  if (id === buskLayoutPieceId('RUNNING')) return { kind: 'layout', piece: 'RUNNING' }
 
   const tab = /^bpagetab:(\d+)$/.exec(id)
   if (tab) return { kind: 'page-tab', index: +tab[1] }
@@ -201,6 +213,23 @@ export function recordsOnPage(page: BuskPage): Set<string> {
     if (id != null) keys.add(`${pad.kind.toLowerCase()}:${id}`)
   })
   return keys
+}
+
+/**
+ * The stacks with a stack pad on the page: what a Running bank with `offPageOnly` leaves out. Only a
+ * `PADS` bank holds pads, so a Running bank never counts itself.
+ */
+export function stackIdsOnPage(page: BuskPage): Set<number> {
+  const ids = new Set<number>()
+  forEachPad(page, (pad, bank) => {
+    if (bank.kind === 'PADS' && pad.kind === 'CUE_STACK' && pad.cueStack != null) ids.add(pad.cueStack.id)
+  })
+  return ids
+}
+
+/** Whether the page holds a Running bank anywhere. */
+export function hasRunningBank(page: BuskPage | null): boolean {
+  return page != null && allBanks(page).some((bank) => bank.kind === 'RUNNING')
 }
 
 export function padRecordId(pad: BuskPad): number | null {
@@ -275,6 +304,11 @@ export function newPad(record: PaletteRecord): BuskPad {
  */
 export function newBank(name: string, pads: BuskPad[] = []): BuskBank {
   return { localKey: mintLocalKey(), name, solo: false, flow: 'WRAP', kind: 'PADS', offPageOnly: true, pads }
+}
+
+/** A Running bank from the palette's *Layout* section: no pads, named *Running*. */
+export function newRunningBank(): BuskBank {
+  return { ...newBank('Running'), kind: 'RUNNING' }
 }
 
 /**
@@ -404,7 +438,7 @@ export function removeBank(page: BuskPage, at: BankAddress): BuskPage {
 export function setBank(
   page: BuskPage,
   at: BankAddress,
-  patch: Partial<Pick<BuskBank, 'name' | 'solo' | 'flow'>>,
+  patch: Partial<Pick<BuskBank, 'name' | 'solo' | 'flow' | 'offPageOnly'>>,
 ): BuskPage {
   const next = clone(page)
   const bank = bankAt(next, at)
@@ -477,7 +511,8 @@ export function addRow(page: BuskPage): BuskPage {
  * dropped next to cannot silently renumber its own target. Pruning runs last, after both operands
  * are placed, so it can never move a target that has not been used yet.
  *
- * A palette row and a pad land only on a pad target; a bank lands only on the three bank zones.
+ * A palette row and a pad land only on a pad target; a bank, and a *Layout* piece, land only on
+ * the three bank zones.
  * Any other pairing is not a gesture and answers null.
  *
  * A **pad target is an insertion point, not a destination index** — it names the gap the dashed
@@ -487,7 +522,11 @@ export function addRow(page: BuskPage): BuskPage {
  */
 export function applyDrop(page: BuskPage, source: DragSource, target: DropTarget): BuskPage | null {
   const next =
-    source.kind === 'bank' ? dropBank(page, source.at, target) : dropPad(page, source, target)
+    source.kind === 'bank'
+      ? dropBank(page, source.at, target)
+      : source.kind === 'layout'
+        ? placeBank(page, newRunningBank(), target)
+        : dropPad(page, source, target)
   if (next == null) return null
   const pruned = normalisePage(next)
   return changed(page, pruned) ? pruned : null
@@ -532,6 +571,49 @@ function dropPad(
   return next
 }
 
+type BankTarget = Exclude<DropTarget, { kind: 'pad' }>
+
+interface BankAnchor {
+  bank: BuskBank | null
+  row: BuskPage['rows'][number] | null
+}
+
+/**
+ * The bank or row a bank target names, found **before** anything is lifted so that an emptied
+ * column cannot renumber it; null when the target names nothing on the page.
+ */
+function bankAnchor(page: BuskPage, target: BankTarget): BankAnchor | null {
+  const bank = target.kind === 'bank-under' ? bankAt(page, target.at) : null
+  const row = target.kind === 'new-column' ? (page.rows[target.row] ?? null) : null
+  if (target.kind === 'bank-under' && bank == null) return null
+  if (target.kind === 'new-column' && row == null) return null
+  return { bank, row }
+}
+
+function insertBank(page: BuskPage, moving: BuskBank, target: BankTarget, anchor: BankAnchor): BuskPage | null {
+  if (target.kind === 'bank-under') {
+    for (const row of page.rows) {
+      for (const column of row.columns) {
+        const index = column.banks.indexOf(anchor.bank!)
+        if (index !== -1) {
+          column.banks.splice(index + 1, 0, moving)
+          return page
+        }
+      }
+    }
+    return null
+  }
+
+  if (target.kind === 'new-column') {
+    const row = anchor.row!
+    row.columns.splice(clampIndex(target.column, row.columns.length), 0, newColumn(3, [moving]))
+    return page
+  }
+
+  page.rows.push({ columns: [newColumn(12, [moving])] })
+  return page
+}
+
 function dropBank(page: BuskPage, from: BankAddress, target: DropTarget): BuskPage | null {
   if (target.kind === 'pad') return null
   const next = clone(page)
@@ -539,11 +621,8 @@ function dropBank(page: BuskPage, from: BankAddress, target: DropTarget): BuskPa
   const moving = originColumn?.banks[from.bank]
   if (originColumn == null || moving == null) return null
 
-  // Located before the lift and found again after it, so an emptied column cannot renumber them.
-  const anchorBank = target.kind === 'bank-under' ? bankAt(next, target.at) : null
-  const anchorRow = target.kind === 'new-column' ? next.rows[target.row] : null
-  if (target.kind === 'bank-under' && anchorBank == null) return null
-  if (target.kind === 'new-column' && anchorRow == null) return null
+  const anchor = bankAnchor(next, target)
+  if (anchor == null) return null
 
   if (target.kind === 'new-column' && originColumn.banks.length === 1 && from.row === target.row) {
     // The gutter on either side of a bank's own single-bank column puts it back where it started,
@@ -552,27 +631,16 @@ function dropBank(page: BuskPage, from: BankAddress, target: DropTarget): BuskPa
   }
 
   originColumn.banks.splice(from.bank, 1)
+  return insertBank(next, moving, target, anchor)
+}
 
-  if (target.kind === 'bank-under') {
-    for (const row of next.rows) {
-      for (const column of row.columns) {
-        const index = column.banks.indexOf(anchorBank!)
-        if (index !== -1) {
-          column.banks.splice(index + 1, 0, moving)
-          return next
-        }
-      }
-    }
-    return null
-  }
-
-  if (target.kind === 'new-column') {
-    anchorRow!.columns.splice(clampIndex(target.column, anchorRow!.columns.length), 0, newColumn(3, [moving]))
-    return next
-  }
-
-  next.rows.push({ columns: [newColumn(12, [moving])] })
-  return next
+/** A bank that is not on the page yet, landed where a lifted bank would. */
+function placeBank(page: BuskPage, bank: BuskBank, target: DropTarget): BuskPage | null {
+  if (target.kind === 'pad') return null
+  const next = clone(page)
+  const anchor = bankAnchor(next, target)
+  if (anchor == null) return null
+  return insertBank(next, bank, target, anchor)
 }
 
 function clampIndex(index: number, length: number): number {

@@ -27,7 +27,7 @@ import {
 import { useBuskEdit } from './BuskEditProvider'
 import { BuskDropSlot, BuskPadButton } from './BuskPad'
 import { NameField } from './NameField'
-import { DROP_DEPTH, type BuskBankDragData, type BuskDropData } from './buskDnd'
+import { DROP_DEPTH, liftsBank, type BuskBankDragData, type BuskDropData } from './buskDnd'
 import type { PadBehaviour } from './padBehaviour'
 
 /**
@@ -38,10 +38,139 @@ import type { PadBehaviour } from './padBehaviour'
  * in, so nothing in this component knows what a press releases.
  */
 
-function soloSwitchClass(on: boolean) {
-  return cn(
-    'relative h-4 w-7 shrink-0 rounded-full transition-colors',
-    on ? 'bg-primary' : 'bg-muted',
+/** The small switch in an editing bank's header: Solo on a pad bank, the off-page filter on a Running bank. */
+export function BankHeaderSwitch({
+  label,
+  ariaLabel,
+  checked,
+  onToggle,
+}: {
+  label: string
+  ariaLabel: string
+  checked: boolean
+  onToggle: () => void
+}) {
+  return (
+    <>
+      <span className="text-[10px] text-muted-foreground">{label}</span>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label={ariaLabel}
+        onClick={onToggle}
+        className={cn('relative h-4 w-7 shrink-0 rounded-full transition-colors', checked ? 'bg-primary' : 'bg-muted')}
+      >
+        <span
+          className={cn(
+            'absolute top-0.5 size-3 rounded-full transition-all',
+            checked ? 'left-3.5 bg-card' : 'left-0.5 bg-muted-foreground',
+          )}
+        />
+      </button>
+    </>
+  )
+}
+
+/** An editing bank's ⋯ menu: column width, Flow where the bank has one, Duplicate and Delete. */
+export function BankMenu({ bank, at, withFlow }: { bank: BuskBankModel; at: BankAddress; withFlow: boolean }) {
+  const { commit } = useBuskEdit()
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label={`Options for ${bank.name || 'bank'}`}
+          className="shrink-0 text-muted-foreground hover:text-foreground"
+        >
+          <MoreHorizontal className="size-4" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {/* Width belongs to the **column**, not the bank — a column can stack several banks and
+            they all share its share of the row. The control is here because this is where the
+            operator is looking; it reaches past the bank on purpose. */}
+        <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground">
+          Column width
+        </DropdownMenuLabel>
+        <div className="flex gap-0.5 px-1 pb-1">
+          {BUSK_WIDTHS.map((width) => (
+            <button
+              key={width}
+              type="button"
+              onClick={() => commit((page) => setColumnWidth(page, at.row, at.column, width))}
+              className="rounded px-2 py-1 text-xs hover:bg-accent"
+            >
+              {BUSK_WIDTH_LABELS[width]}
+            </button>
+          ))}
+        </div>
+        <DropdownMenuSeparator />
+        {withFlow && (
+          <>
+            <DropdownMenuRadioGroup
+              value={bank.flow}
+              onValueChange={(flow) =>
+                commit((page) => setBank(page, at, { flow: flow as BuskBankModel['flow'] }))
+              }
+            >
+              {BUSK_FLOWS.map((flow) => (
+                <DropdownMenuRadioItem key={flow} value={flow}>
+                  Flow: {BUSK_FLOW_LABELS[flow]}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+            <DropdownMenuSeparator />
+          </>
+        )}
+        <DropdownMenuItem onSelect={() => commit((page) => duplicateBank(page, at))}>
+          Duplicate
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          variant="destructive"
+          onSelect={() => commit((page) => removeBank(page, at))}
+        >
+          Delete
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+/**
+ * An editing bank's header: the grip and the name take the first line; the controls are one group
+ * that stays on that line where there is room and wraps to a second, right-aligned, where there is
+ * not. A quarter-width column beside the palette has room for a name or for the controls, not both.
+ */
+export function EditingBankHeader({
+  bank,
+  at,
+  dragHandle,
+  children,
+}: {
+  bank: BuskBankModel
+  at: BankAddress
+  dragHandle: React.ReactNode
+  children: React.ReactNode
+}) {
+  const { commit } = useBuskEdit()
+  return (
+    <div className="flex min-h-5 flex-wrap items-center gap-x-2 gap-y-1.5">
+      {dragHandle}
+      <NameField
+        value={bank.name}
+        label="Bank name"
+        placeholder="Bank"
+        onSave={(name) => commit((page) => setBank(page, at, { name }))}
+        // A real minimum, not `min-w-0`: in a quarter-width column the field would otherwise
+        // shrink to nothing and the controls beside it would carry on past the bank's border. With
+        // a floor the header wraps instead (see above), which is the better failure — and the
+        // column itself has a floor in edit mode (`BuskPage`), so the field's 6rem plus the grip
+        // always fits inside the bank's padding rather than running past its border.
+        className="min-w-[6rem] flex-1"
+      />
+      <div className="ml-auto flex shrink-0 items-center gap-2">{children}</div>
+    </div>
   )
 }
 
@@ -69,98 +198,80 @@ function BankHeader({
     )
   }
 
-  // The grip and the name take the first line; the controls are one group that stays on that line
-  // where there is room and wraps to a second, right-aligned, where there is not. A quarter-width
-  // column beside the palette has room for a name or for the controls, not both.
   return (
-    <div className="flex min-h-5 flex-wrap items-center gap-x-2 gap-y-1.5">
-      {dragHandle}
-      <NameField
-        value={bank.name}
-        label="Bank name"
-        placeholder="Bank"
-        onSave={(name) => commit((page) => setBank(page, at, { name }))}
-        // A real minimum, not `min-w-0`: in a quarter-width column the field would otherwise
-        // shrink to nothing and the controls beside it would carry on past the bank's border. With
-        // a floor the header wraps instead (see above), which is the better failure — and the
-        // column itself has a floor in edit mode (`BuskPage`), so the field's 6rem plus the grip
-        // always fits inside the bank's padding rather than running past its border.
-        className="min-w-[6rem] flex-1"
+    <EditingBankHeader bank={bank} at={at} dragHandle={dragHandle}>
+      <BankHeaderSwitch
+        label="Solo"
+        ariaLabel={`Solo ${bank.name || 'bank'}`}
+        checked={bank.solo}
+        onToggle={() => commit((page) => setBank(page, at, { solo: !bank.solo }))}
       />
-      <div className="ml-auto flex shrink-0 items-center gap-2">
-        <span className="text-[10px] text-muted-foreground">Solo</span>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={bank.solo}
-          aria-label={`Solo ${bank.name || 'bank'}`}
-          onClick={() => commit((page) => setBank(page, at, { solo: !bank.solo }))}
-          className={soloSwitchClass(bank.solo)}
-        >
-          <span
-            className={cn(
-              'absolute top-0.5 size-3 rounded-full transition-all',
-              bank.solo ? 'left-3.5 bg-card' : 'left-0.5 bg-muted-foreground',
-            )}
-          />
-        </button>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              aria-label={`Options for ${bank.name || 'bank'}`}
-              className="shrink-0 text-muted-foreground hover:text-foreground"
-            >
-              <MoreHorizontal className="size-4" />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            {/* Width belongs to the **column**, not the bank — a column can stack several banks and
-                they all share its share of the row. The control is here because this is where the
-                operator is looking; it reaches past the bank on purpose. */}
-            <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground">
-              Column width
-            </DropdownMenuLabel>
-            <div className="flex gap-0.5 px-1 pb-1">
-              {BUSK_WIDTHS.map((width) => (
-                <button
-                  key={width}
-                  type="button"
-                  onClick={() => commit((page) => setColumnWidth(page, at.row, at.column, width))}
-                  className="rounded px-2 py-1 text-xs hover:bg-accent"
-                >
-                  {BUSK_WIDTH_LABELS[width]}
-                </button>
-              ))}
-            </div>
-            <DropdownMenuSeparator />
-            <DropdownMenuRadioGroup
-              value={bank.flow}
-              onValueChange={(flow) =>
-                commit((page) => setBank(page, at, { flow: flow as BuskBankModel['flow'] }))
-              }
-            >
-              {BUSK_FLOWS.map((flow) => (
-                <DropdownMenuRadioItem key={flow} value={flow}>
-                  Flow: {BUSK_FLOW_LABELS[flow]}
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => commit((page) => duplicateBank(page, at))}>
-              Duplicate
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              variant="destructive"
-              onSelect={() => commit((page) => removeBank(page, at))}
-            >
-              Delete
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-    </div>
+      <BankMenu bank={bank} at={at} withFlow />
+    </EditingBankHeader>
   )
+}
+
+/**
+ * What every bank shares in edit mode: lifting it by its grip, and the *stack under* strip that
+ * takes a lifted bank.
+ */
+export function useBankFrame(bank: BuskBankModel, at: BankAddress) {
+  const { editing, source } = useBuskEdit()
+  const { attributes, listeners, setNodeRef: setBankRef, isDragging } = useDraggable({
+    id: buskBankId(at),
+    data: {
+      type: 'busk-bank',
+      at,
+      name: bank.name,
+      kind: bank.kind,
+      padCount: bank.pads.length,
+    } satisfies BuskBankDragData,
+    disabled: !editing,
+  })
+  const draggingBank = liftsBank(source)
+  const { setNodeRef: setUnderRef, isOver: isOverUnder } = useDroppable({
+    id: buskBankUnderId(at),
+    data: {
+      type: 'busk-drop',
+      target: { kind: 'bank-under', at },
+      depth: DROP_DEPTH.bankUnder,
+    } satisfies BuskDropData,
+    disabled: !editing || !draggingBank,
+  })
+
+  const dragHandle = (
+    <button
+      type="button"
+      {...attributes}
+      {...listeners}
+      aria-label={`Reorder ${bank.name || 'bank'}`}
+      // The listeners live on the grip alone. The app's pointer sensor activates at 8px
+      // and is shared, so a bank that dragged by its whole body would swallow every
+      // attempt to scroll the page on a touchscreen.
+      className="shrink-0 cursor-grab touch-none text-muted-foreground"
+    >
+      <GripVertical className="size-3.5" />
+    </button>
+  )
+
+  // Not under the bank being lifted: its own strip would light and then refuse — `dropBank`
+  // re-finds the anchor after the lift, and the anchor would be the bank that just left. With
+  // no strip there the pointer is inside nothing and the nearest droppable answers, which is
+  // at least a place the drop will go.
+  const underStrip =
+    editing && draggingBank && !isDragging ? (
+      <div
+        ref={setUnderRef}
+        className={cn(
+          'grid h-[26px] place-items-center rounded-lg border-2 border-dashed text-[10px] font-semibold transition-colors',
+          isOverUnder ? 'border-primary bg-primary/10 text-primary' : 'border-border text-muted-foreground',
+        )}
+      >
+        stack under
+      </div>
+    ) : null
+
+  return { setBankRef, isDragging, draggingBank, dragHandle, underStrip }
 }
 
 export function BuskBankCluster({
@@ -172,20 +283,8 @@ export function BuskBankCluster({
   at: BankAddress
   behaviour: PadBehaviour
 }) {
-  const { editing, source, target, foreign, commit } = useBuskEdit()
-
-  const { attributes, listeners, setNodeRef: setBankRef, isDragging } = useDraggable({
-    id: buskBankId(at),
-    data: {
-      type: 'busk-bank',
-      at,
-      name: bank.name,
-      padCount: bank.pads.length,
-    } satisfies BuskBankDragData,
-    disabled: !editing,
-  })
-
-  const draggingBank = source?.type === 'busk-bank'
+  const { editing, target, foreign, commit } = useBuskEdit()
+  const { setBankRef, isDragging, draggingBank, dragHandle, underStrip } = useBankFrame(bank, at)
 
   // A bank cannot land in a bank, so the body is no droppable while one is lifted. Disabling it
   // (rather than only ignoring it in `resolveDropTarget`) is what keeps dnd-kit's `over` — and so
@@ -198,15 +297,6 @@ export function BuskBankCluster({
       depth: DROP_DEPTH.bankBody,
     } satisfies BuskDropData,
     disabled: !editing || draggingBank || foreign,
-  })
-  const { setNodeRef: setUnderRef, isOver: isOverUnder } = useDroppable({
-    id: buskBankUnderId(at),
-    data: {
-      type: 'busk-drop',
-      target: { kind: 'bank-under', at },
-      depth: DROP_DEPTH.bankUnder,
-    } satisfies BuskDropData,
-    disabled: !editing || !draggingBank,
   })
 
   // Only a pad or a palette row opens a slot; a bank lands on the bank zones, never between pads.
@@ -263,20 +353,7 @@ export function BuskBankCluster({
         <BankHeader
           bank={bank}
           at={at}
-          dragHandle={
-            <button
-              type="button"
-              {...attributes}
-              {...listeners}
-              aria-label={`Reorder ${bank.name || 'bank'}`}
-              // The listeners live on the grip alone. The app's pointer sensor activates at 8px
-              // and is shared, so a bank that dragged by its whole body would swallow every
-              // attempt to scroll the page on a touchscreen.
-              className="shrink-0 cursor-grab touch-none text-muted-foreground"
-            >
-              <GripVertical className="size-3.5" />
-            </button>
-          }
+          dragHandle={dragHandle}
         />
         <div
           ref={setBodyRef}
@@ -327,23 +404,7 @@ export function BuskBankCluster({
           />
         )}
       </div>
-      {/* Not under the bank being lifted: its own strip would light and then refuse — `dropBank`
-          re-finds the anchor after the lift, and the anchor would be the bank that just left. With
-          no strip there the pointer is inside nothing and the nearest droppable answers, which is
-          at least a place the drop will go. */}
-      {editing && draggingBank && !isDragging && (
-        <div
-          ref={setUnderRef}
-          className={cn(
-            'grid h-[26px] place-items-center rounded-lg border-2 border-dashed text-[10px] font-semibold transition-colors',
-            isOverUnder
-              ? 'border-primary bg-primary/10 text-primary'
-              : 'border-border text-muted-foreground',
-          )}
-        >
-          stack under
-        </div>
-      )}
+      {underStrip}
     </>
   )
 }
