@@ -262,6 +262,35 @@ export const palettesApi = restApi.injectEndpoints({
     }),
 
     /**
+     * Record the selection into an existing value palette, merged per head — how a position is fixed.
+     * A live write like `savePalette`'s contents edit, so the cue tags go with it.
+     */
+    updatePaletteFromProgrammer: build.mutation<
+      {
+        palette: PaletteSummary
+        /** False when the palette already held what the selection holds. */
+        changed: boolean
+        heads: number
+        skipped: { fixtureKey: string; attribute: string; reason: string }[]
+        referenced?: number
+      },
+      {
+        projectId: number
+        paletteId: number
+        targets: PaletteTarget[]
+        source?: 'TOUCHED' | 'ALL' | 'STAGE_SNAPSHOT'
+        asReference?: boolean
+      }
+    >({
+      query: ({ projectId, paletteId, ...body }) => ({
+        url: `projects/${projectId}/palettes/${paletteId}/from-programmer`,
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: (result) => (result?.changed ? ['PaletteList', 'Cue', 'CueList'] : []),
+    }),
+
+    /**
      * **The press** — a tap on a chip or pad: add (or remove) a layer that *tracks* the template,
      * targeted at the selection.
      *
@@ -299,6 +328,7 @@ export const palettesApi = restApi.injectEndpoints({
 export const {
   usePaletteListQuery,
   useCreatePaletteFromProgrammerMutation,
+  useUpdatePaletteFromProgrammerMutation,
   useCreatePaletteMutation,
   useSavePaletteMutation,
   useDeletePaletteMutation,

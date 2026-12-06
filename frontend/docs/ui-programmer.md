@@ -741,6 +741,17 @@ because the operator already said which they meant by putting the heads where th
 colour inverse is a documented heuristic (fold the emitters back into RGB, policy `extract` when
 either was driven); it lives in one place, `paletteRecord.kt`.
 
+**An existing palette** — Record ▾'s, beside it, and ⌘K's *An existing palette from the selection…* —
+is how a palette is fixed: nudge the heads, then record over it. `UpdatePaletteFromSelectionSheet`
+offers the value palettes of the selection's families (an FX palette is retuned in the FX editor) and
+posts `POST /palettes/{id}/from-programmer` on the same heads *A new palette* takes. The desk merges
+(`mergeIntoPaletteRows`): a generic property stays one value where the heads agree, otherwise each
+recorded head gets its own row, and every row the selection does not speak for is kept. A head whose
+value is already a reference to that palette counts towards the agreement as the palette's own value
+but writes no row. The toast warns only for what the desk could not record: heads outside the
+selection and values outside the palette's family are not reported.
+*Use it on these heads* is on by default, as in *A new palette*.
+
 ### The desk selection has a mask
 
 **Every press sends the pair it is acting on — targets and `families` — and the desk decides what

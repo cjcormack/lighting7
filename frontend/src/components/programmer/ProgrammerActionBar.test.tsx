@@ -74,6 +74,13 @@ vi.mock('./NewPaletteFromSelectionSheet', () => ({
     return null
   },
 }))
+const updatePalette = vi.hoisted(() => ({ last: null as null | { open: boolean; families: unknown; targets: unknown } }))
+vi.mock('./UpdatePaletteFromSelectionSheet', () => ({
+  UpdatePaletteFromSelectionSheet: (props: { open: boolean; families: unknown; targets: unknown }) => {
+    updatePalette.last = { open: props.open, families: props.families, targets: props.targets }
+    return null
+  },
+}))
 
 import { resetProgrammerFadeStore, setProgrammerFade } from '@/lib/programmerFade'
 import { ProgrammerActionBar, clearSentence, recordMenuLabel } from './ProgrammerActionBar'
@@ -460,11 +467,20 @@ describe('ProgrammerActionBar', () => {
       })
     })
 
+    it('opens An existing palette on the same heads and families', () => {
+      withSelection(press([{ type: 'fixture', key: 'a' }], ['COLOUR']))
+      openRecordMenu()
+      expect(screen.getByText('Record the selection into it')).toBeTruthy()
+      fireEvent.click(screen.getByText('An existing palette…'))
+      expect(updatePalette.last).toEqual({ open: true, families: ['COLOUR'], targets: [{ type: 'fixture', key: 'a' }] })
+    })
+
     it('is disabled with the reason when nothing is selected', () => {
       withSelection(null)
       openRecordMenu()
-      expect(screen.getByText('Select heads first')).toBeTruthy()
+      expect(screen.getAllByText('Select heads first')).toHaveLength(2)
       expect(screen.getByText('A new palette').closest('[role="menuitem"]')).toHaveAttribute('data-disabled')
+      expect(screen.getByText('An existing palette…').closest('[role="menuitem"]')).toHaveAttribute('data-disabled')
     })
   })
 
@@ -519,7 +535,7 @@ describe('ProgrammerActionBar', () => {
 
     it('cannot Record, Clear or Record into a cue on an empty programmer', () => {
       render(<ProgrammerActionBar projectId={1} />)
-      for (const id of ['programmer.record', 'programmer.recordIncluded', 'programmer.recordLook', 'programmer.clear', 'programmer.newPalette']) {
+      for (const id of ['programmer.record', 'programmer.recordIncluded', 'programmer.recordLook', 'programmer.clear', 'programmer.newPalette', 'programmer.updatePalette']) {
         expect(command(id)?.canAct, id).toBe(false)
       }
       expect(command('programmer.include')).toMatchObject({ canAct: true })
@@ -538,6 +554,9 @@ describe('ProgrammerActionBar', () => {
       expect(command('programmer.newPalette')).toMatchObject({ hint: '1 head', canAct: true })
       act(() => command('programmer.newPalette')!.run!())
       expect(newPalette.last?.open).toBe(true)
+      expect(command('programmer.updatePalette')).toMatchObject({ hint: '1 head', canAct: true })
+      act(() => command('programmer.updatePalette')!.run!())
+      expect(updatePalette.last?.open).toBe(true)
     })
   })
 })

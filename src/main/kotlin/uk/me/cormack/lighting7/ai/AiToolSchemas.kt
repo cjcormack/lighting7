@@ -672,7 +672,8 @@ internal val aimFixturesTool = ToolDef(
                     "description",
                     "Also save the aims as a new position palette with this name: one row per aimed head, " +
                         "centre-relative (pos:), so it outlives the programmer. The name must be unused — a taken " +
-                        "name refuses the call before any head moves. For heads aimed at different points in " +
+                        "name refuses the call before any head moves; to fix a palette that exists, aim without it and " +
+                        "update_from_programmer with its paletteId. For heads aimed at different points in " +
                         "one palette, dryRun each aim and pass the positions to create_palette " +
                         "(value 'pos:<pan>,<tilt>' from each aimed position 'pan,tilt' as pan − 128 + panFine/256 and " +
                         "tilt − 128 + tiltFine/256, to three decimal places, a head with no fine just pan − 128 and " +
@@ -1237,7 +1238,12 @@ internal val updateFromProgrammerTool = ToolDef(
             "on. With preview=true it writes nothing and returns the checklist of which cues the programmer is " +
             "sitting on top of, which is the safe thing to call first. With no targets, the scenery the programmer " +
             "holds is written back too — into the cue as change rows (an included row with its own transition time, " +
-            "a held piece the cue already shows skipped), into a look as its scenery; with targets it is not.",
+            "a held piece the cue already shows skipped), into a look as its scenery; with targets it is not. " +
+            "With paletteId it writes into that value palette instead — how a palette is fixed: aim or nudge the heads, " +
+            "then update it from them. It records the values the programmer holds on fixtures, in the palette's own " +
+            "family, and merges them: a generic palette stays one value when those heads agree, otherwise each head " +
+            "gets its own row, and every row the fixtures do not speak for is kept. Every cue, look and programmer " +
+            "value using the palette moves with it.",
     inputSchema = buildJsonObject {
         put("type", "object")
         put("properties", buildJsonObject {
@@ -1245,6 +1251,19 @@ internal val updateFromProgrammerTool = ToolDef(
                 put("type", "array")
                 put("items", buildJsonObject { put("type", "integer") })
                 put("description", "Cue ids to write. Omit to write back into the included cue or look.")
+            })
+            put("paletteId", buildJsonObject {
+                put("type", "integer")
+                put("description", "A value palette to write into (create_palette's id), instead of a cue or look. Needs fixtures.")
+            })
+            put("fixtures", buildJsonObject {
+                put("type", "array")
+                put("items", targetSchema)
+                put("description", "With paletteId: the fixtures whose programmer values to record (groups are expanded).")
+            })
+            put("asReference", buildJsonObject {
+                put("type", "boolean")
+                put("description", "With paletteId: make the recorded programmer values references to the palette, so nothing moves. Default false.")
             })
             put("mask", maskSchema)
             put("preview", buildJsonObject {
