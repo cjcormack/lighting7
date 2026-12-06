@@ -78,7 +78,7 @@ internal fun Route.routeApiRestBuskPress(state: State) {
                 call.respond(HttpStatusCode.NotFound, ErrorResponse(PAD_NOT_FOUND))
                 return@withCurrentProject
             }
-            if (plan.record is PressRecord.Function) call.requireEffectsAccess(state)
+            if (plan.record is PressRecord.Function && !request.include) call.requireEffectsAccess(state)
             val families = try {
                 val masked = plan.record is PressRecord.Palette || (request.include && plan.record is PressRecord.Cue)
                 if (masked) parseFamilies(request.families) else null

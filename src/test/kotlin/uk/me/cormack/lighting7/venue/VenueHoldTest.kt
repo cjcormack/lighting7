@@ -13,8 +13,13 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonObject
@@ -25,6 +30,9 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.Test
 import uk.me.cormack.lighting7.dmx.MockDmxController
 import uk.me.cormack.lighting7.dmx.Universe
+import uk.me.cormack.lighting7.midi.ActionOutcome
+import uk.me.cormack.lighting7.midi.DefaultSurfaceActions
+import uk.me.cormack.lighting7.models.DaoBuskPad
 import uk.me.cormack.lighting7.models.DaoFixturePatch
 import uk.me.cormack.lighting7.models.DaoFixturePatches
 import uk.me.cormack.lighting7.models.DaoProject
@@ -32,6 +40,7 @@ import uk.me.cormack.lighting7.models.DaoUniverseConfig
 import uk.me.cormack.lighting7.models.DaoUniverseConfigs
 import uk.me.cormack.lighting7.models.RigScope
 import uk.me.cormack.lighting7.models.UserRole
+import uk.me.cormack.lighting7.state.EffectsService
 import uk.me.cormack.lighting7.state.VenueHoldService
 import uk.me.cormack.lighting7.testsupport.RouteIntegrationTest
 import uk.me.cormack.lighting7.testsupport.TestJson
@@ -43,6 +52,7 @@ import uk.me.cormack.lighting7.testsupport.seedArmPad
 import uk.me.cormack.lighting7.testsupport.seedShowOnVenue
 import uk.me.cormack.lighting7.testsupport.seedUser
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -109,6 +119,23 @@ class VenueHoldTest : RouteIntegrationTest() {
         assertCode(HttpStatusCode.Conflict, VenueHoldService.CODE_VENUE_HOLD, client.post("/api/rest/projects/${f.showId}/effects/arm") { json("""{"on":true}""") })
         val armPad = seedArmPad(state, f.showId)
         assertCode(HttpStatusCode.Conflict, VenueHoldService.CODE_VENUE_HOLD, client.post("/api/rest/projects/${f.showId}/busk/pads/$armPad/press") { json("{}") })
+        // No one reads a surface's answer, so its press of the arm pad is announced as a skipped fire is.
+        val armPadUuid = transaction(state.database) { DaoBuskPad[armPad].uuid }
+        val skipped = runBlocking {
+            val next = async(start = CoroutineStart.UNDISPATCHED) { state.effectsService.skipped.first() }
+            val refused = DefaultSurfaceActions(state).pressPad(armPadUuid, "x-touch")
+            assertEquals(VenueHoldService.CODE_VENUE_HOLD, (refused as ActionOutcome.Refused).code)
+            withTimeout(5_000) { next.await() }
+        }
+        assertEquals(EffectsService.SkipReason.VENUE_HOLD, skipped.reason)
+        assertEquals(EffectsService.Source.SURFACE, skipped.source)
+        // OSC's sender is answered on the wire, so its refused press is not announced.
+        runBlocking {
+            val silent = async(start = CoroutineStart.UNDISPATCHED) { state.effectsService.skipped.first() }
+            assertEquals(VenueHoldService.CODE_VENUE_HOLD, (DefaultSurfaceActions(state).pressPad(armPadUuid, "osc") as ActionOutcome.Refused).code)
+            assertNull(withTimeoutOrNull(300) { silent.await() })
+            silent.cancel()
+        }
         val cannon = patchId(f.showId, "cannon-1")
         assertCode(HttpStatusCode.Conflict, VenueHoldService.CODE_VENUE_HOLD, client.post("/api/rest/projects/${f.showId}/patches/$cannon/fire") { json("""{"trigger":"output1"}""") })
         val rehearsed = client.post("/api/rest/projects/${f.showId}/patches/$cannon/fire") { json("""{"trigger":"output1","rehearse":true}""") }

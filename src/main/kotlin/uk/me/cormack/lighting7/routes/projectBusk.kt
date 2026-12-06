@@ -672,7 +672,7 @@ internal fun applyBuskLayout(
                 }
                 bank.pads.forEach { pad ->
                     padTargetOf(pad.paletteId, pad.lookId, pad.cueId, pad.cueStackId, pad.deskFunction).onFailure {
-                        return BuskLayoutOutcome.Invalid("A pad in bank '${bank.name}': ${it.message}")
+                        return BuskLayoutOutcome.Invalid("Bank '${bank.name}': ${it.message}")
                     }
                 }
             }

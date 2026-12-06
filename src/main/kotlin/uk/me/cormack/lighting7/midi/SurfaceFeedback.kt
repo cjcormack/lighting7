@@ -75,6 +75,8 @@ enum class Signal {
     ENCODER_MODES,
     /** The surface's fade in or fade out moved ([SurfaceFadeTimes]). */
     FADE_TIMES,
+    /** The desk's pyro arm came on or went off ([uk.me.cormack.lighting7.state.EffectsService.armed]). */
+    EFFECTS_ARM,
 }
 
 /** What a button function's LED says (P3): a light, or explicitly none. */
@@ -164,6 +166,9 @@ interface FeedbackPass {
 
     /** The surface's fade time [kind], seconds. */
     fun fadeTime(kind: FadeKind): Double = 0.0
+
+    /** Whether the desk's pyro is armed, Blind's rehearsal included. */
+    fun effectsArmed(): Boolean = false
 
     /**
      * Where the cue on deck sits in stack [stackId] (the show's playhead stack for null), 0 at its first

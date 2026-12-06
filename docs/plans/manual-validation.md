@@ -15,6 +15,7 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 
 | Item | What it proves | Origin |
 |---|---|---|
+| [`FU-MANUAL-PYRO-ARM-PAD`](#fu-manual-pyro-arm-pad) | on the X-Touch, a button showing the *Arm pyro* pad lights on a press, goes out at the 60 s lapse and when a stack stops, stays lit in Blind, and a press under a venue hold toasts on the desk | [Pyro](completed/pyro-plan.md) S5, 2026-12-06 |
 | [`FU-MANUAL-CHECK-NUDGE`](#fu-manual-check-nudge) | a Robe 575 nudged from the stage onto a mark with Check's pad, *Fine* for the last of it, and stored with *Set locate from here*, comes up on that mark in the next check and on Locate | [Phone views](completed/phone-views-plan.md) S4, 2026-12-05 |
 | [`FU-MANUAL-CHECK-WIFI`](#fu-manual-check-wifi) | a check's lantern stays up when the phone walks out of Wi-Fi range, the desk's Check chip names it, and the phone carries on when it is back | [Phone views](completed/phone-views-plan.md) S2, 2026-12-05 |
 | [`FU-MANUAL-PHONE-HOME`](#fu-manual-phone-home) | the Home Screen icon on an iPhone lands on Phone home, nothing sits under the notch or the home bar, and the screen is still awake after ten minutes, over the hall's http and from a remote session | [Phone views](completed/phone-views-plan.md) S1, 2026-12-05 |
@@ -191,6 +192,33 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 | [`FU-MANUAL-FX-TEMPLATE-PADS`](#fu-manual-fx-template-pads) | a palette that holds an FX is authored, busked and tracked exactly as a value palette is | FX templates, 2026-09-02 |
 | [`FU-MANUAL-BUSK-LAYOUT`](#fu-manual-busk-layout) | the page the operator built runs a show: banks, solo across all three kinds, and pads placed from elsewhere | Busk layout, 2026-09-05 |
 | [`FU-MANUAL-TEMPLATE-EMITTERS`](#fu-manual-template-emitters) | an explicitly-set white / amber / UV reaches the light, and a colour palette that names one refuses as a whole | Template emitters, 2026-09-09 |
+
+---
+
+## `FU-MANUAL-PYRO-ARM-PAD`
+
+**What it proves**: a surface button showing the arm pad tells the operator the truth about the arm
+(pyro plan D11): lit while the Twin Shots can fire, dark otherwise, and lit in Blind, where a fire
+rehearses.
+
+**Why it is here**: `SurfaceFeedbackPublisherTest` checks the LED against the published arm; whether
+the X-Touch's button holds its light through a press and a release, and whether the lapse reaches it
+on a real desk, is not something a test sees.
+
+**Test**, at the desk with the X-Touch Compact attached and a Twin Shot patched (no cartridges needed):
+
+1. Put *Arm pyro* on a busk page from the library's *Desk* group. Bind an X-Touch button to that pad
+   (or show the page on a busk-page row).
+2. Press the button: the desk arms, the Pyro panel counts down, and the button lights and stays lit
+   after the release.
+3. Wait out the 60 s: the button goes out with the arm.
+4. Press again, then GO and stop any stack: the button goes out as the arm drops.
+5. Press again, then Blind: the button stays lit and the pad reads *Blind: rehearsing*.
+6. Press to disarm: it goes out.
+7. If a show on an older venue version is to hand, open it held and press the button: nothing arms
+   and every window toasts the hold.
+
+10 minutes.
 
 ---
 

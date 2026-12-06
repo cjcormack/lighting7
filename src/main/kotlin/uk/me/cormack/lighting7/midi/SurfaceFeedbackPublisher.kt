@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
@@ -26,6 +27,7 @@ import uk.me.cormack.lighting7.fx.ProgrammerLayerStack
 import uk.me.cormack.lighting7.fx.ProgrammerStore
 import uk.me.cormack.lighting7.fx.SpeedMasterBank
 import uk.me.cormack.lighting7.fx.StackFxAmounts
+import uk.me.cormack.lighting7.models.BuskDeskFunction
 import uk.me.cormack.lighting7.models.CueTargetDto
 import uk.me.cormack.lighting7.models.TargetRef
 import uk.me.cormack.lighting7.perf.MidiLatencyStage
@@ -35,6 +37,7 @@ import uk.me.cormack.lighting7.show.FixturesChangeListener
 import uk.me.cormack.lighting7.show.LocateManager
 import uk.me.cormack.lighting7.state.BuskPageState
 import uk.me.cormack.lighting7.state.DeskSelection
+import uk.me.cormack.lighting7.state.EffectsService
 import uk.me.cormack.lighting7.state.WindowRegistry
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
@@ -159,6 +162,8 @@ class SurfaceFeedbackPublisher(
     private val fadeTimes: SurfaceFadeTimes? = null,
     /** [FeedbackPass.standbyPlace], for a cue scroll's ring. */
     private val standbyPlaceProvider: ((stackId: Int?) -> Double?)? = null,
+    /** The desk's pyro arm, which an arm pad's LED follows. State-scoped, so subscribed once. */
+    private val effectsArm: StateFlow<EffectsService.ArmState>? = null,
     private val types: () -> List<ControlSurfaceRegistry.DeviceTypeInfo> = { ControlSurfaceRegistry.allTypes },
     /** How often the readback polls the programmer: about 50 Hz. */
     private val pollIntervalMs: Long = 20,
@@ -303,6 +308,9 @@ class SurfaceFeedbackPublisher(
             }.launchIn(scope)
         }
         fadeTimes?.let { times -> jobs += times.times.onEach { refresh(Signal.FADE_TIMES) }.launchIn(scope) }
+        effectsArm?.let { arm ->
+            jobs += arm.map { it.armed }.distinctUntilChanged().onEach { refresh(Signal.EFFECTS_ARM) }.launchIn(scope)
+        }
         jobs += scope.launch(CoroutineName("FeedbackPublisher-poll")) {
             while (isActive) {
                 delay(pollIntervalMs)
@@ -766,6 +774,7 @@ class SurfaceFeedbackPublisher(
         override fun fxLeadAmount(on: Subject): Double? = runCatching { fxSpeed?.leadAmount(on) }.getOrNull()
         override fun fadeTime(kind: FadeKind): Double = fadeTimes?.of(kind) ?: 0.0
         override fun standbyPlace(stackId: Int?): Double? = runCatching { standbyPlaceProvider?.invoke(stackId) }.getOrNull()
+        override fun effectsArmed(): Boolean = effectsArm?.value?.armed == true
     }
 
     /**
@@ -851,7 +860,8 @@ data class BuskRefs(
 
 /**
  * What one busk pad presses, as much of it as an LED needs: a palette's or a Look's ring is read from
- * the programmer's applied state, a cue's from its loose hold, a stack's from whether it runs.
+ * the programmer's applied state, a cue's from its loose hold, a stack's from whether it runs, a desk
+ * function's from the desk.
  */
 sealed interface PadRef {
     /** A palette or a Look, by the uuid `ProgrammerLayerStack.appliedState` reports. */
@@ -862,4 +872,7 @@ sealed interface PadRef {
 
     /** A stack pad's busk stack; its LED is lit while the stack runs. */
     data class Stack(val stackId: Int) : PadRef
+
+    /** A desk-function pad; the arm pad's LED is lit while the desk is armed. */
+    data class Function(val function: BuskDeskFunction) : PadRef
 }
