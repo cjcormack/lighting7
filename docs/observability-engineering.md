@@ -387,10 +387,10 @@ the kind, so the two kinds are two issues. Each event carries:
 
 - the tags `stall.kind` and `stall.universes` (how many of that kind);
 - each stalled thread, and the holder of the lock it waits on, as threads with their stacks
-  (`ThreadMXBean`, with locked monitors and synchronizers);
+  (`ThreadMXBean`, with the monitors each holds);
 - the context `artnet_stall`: machine and desk-process CPU load, and per universe how far past its
   deadline the frame was, how long it had been in the frame, the thread's state, the lock it waits
-  on, what it holds and who holds the lock.
+  on, the monitors it holds (`monitors_held`) and who holds the lock.
 
 CPU load comes from `com.sun.management.OperatingSystemMXBean` (`jdk.management`, which `jlinkModules`
 ships). Both readings cover the time since the previous read, so the watchdog reads them once a second
@@ -398,8 +398,15 @@ and the report's read covers under a second; it is null where the platform can't
 
 The watchdog only reads the beats: nothing it does takes a lock a transmit thread takes, and a failed
 check logs at `WARN` under a `telemetry` logger name, so it stays local. Taking a stack brings the
-JVM to a brief safepoint, which pauses every thread, the transmit threads included. That happens
-only in a stall, at most once a minute.
+JVM to a safepoint, which pauses every thread, the transmit threads included, so a report takes
+every stack it carries in one `getThreadInfo` call: each stalled thread's and each holder's of a lock
+one waits on. A lookup with no stack (`maxDepth` 0, which needs no safepoint) finds the holders first.
+Each waiter's holder is then read from the stacks' call, so if the lock changed hands after the lookup
+and the new holder's stack wasn't taken, that stall names no holder rather than the old one. The call
+never asks for locked synchronizers (`java.util.concurrent` locks), because finding them walks the
+whole heap with every thread stopped. A `java.util.concurrent` lock's holder is named only when one
+thread owns it exclusively, such as a `ReentrantReadWriteLock`'s writer; a waiter held up by readers
+names no holder, and the list of monitors a thread holds leaves those locks out.
 
 ## The browser
 
