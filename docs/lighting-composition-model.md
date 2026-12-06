@@ -1043,7 +1043,7 @@ reference to exactly one palette, Look, cue or busk stack (`busk_pages` → `bus
 `busk_banks` → `busk_pads`, `models/buskLayout.kt`). One record may sit on several pads. Nothing is
 positioned by hand, so nothing overlaps.
 
-**A bank has a kind** (`docs/plans/running-bank-plan.md` D1, D3): `busk_banks.kind` is `PADS` or
+**A bank has a kind** (`docs/plans/completed/running-bank-plan.md` D1, D3): `busk_banks.kind` is `PADS` or
 `RUNNING`, by name in a `varchar` as `flow` is. A **Running bank** holds no pads and shows the live
 stacks instead; `off_page_only`, default true and read on no other kind, leaves out a stack with a
 stack pad on the bank's page. The layout write refuses a Running bank with pads (`BUSK_LAYOUT_INVALID`,

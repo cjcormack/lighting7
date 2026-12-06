@@ -1,6 +1,6 @@
 # The Running bank: what's running, where you put it, at a size that holds
 
-> **Document status: PLANNED, 2026-12-05.** Written from the design page Chris and Claude went
+> **Document status: DONE, 2026-12-06 — sessions 1–3 merged.** Planned 2026-12-05, written from the design page Chris and Claude went
 > through that day, with his answers to its two questions, both as recommended. Three sessions, each
 > one PR, each stacked on the one before while that one is unmerged, each run by `/next-session`
 > (§5). The page and the record are in [`running-bank-design/INDEX.md`](running-bank-design/INDEX.md).
@@ -138,7 +138,7 @@ draws the bank and removes the strip.
 |---|---|---|---|---|---|
 | 1 | Fixed heights | merged | `claude/nifty-cannon-nhry4x` | [#540](https://github.com/cjcormack/lighting7/pull/540) | 596466b |
 | 2 | A bank's kind | merged | `claude/wizardly-hypatia-l80k59` | [#541](https://github.com/cjcormack/lighting7/pull/541) | 6cdd2f8 |
-| 3 | The Running bank on the page | in review | `claude/gifted-archimedes-80vxyb` | | |
+| 3 | The Running bank on the page | merged | `claude/gifted-archimedes-80vxyb` | [#545](https://github.com/cjcormack/lighting7/pull/545) | f1ed55d |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
