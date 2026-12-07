@@ -34,7 +34,7 @@ import { PhoneCheck } from "./routes/PhoneCheck";
 import { PhoneNotes } from "./routes/PhoneNotes";
 import { PhoneControl } from "./routes/PhoneControl";
 import { PatchesRedirect, ProjectPatches } from "./routes/Patches";
-import { ShowPage, ShowRedirect } from "./routes/ShowPage";
+import { ShowPage, ShowRedirect, ShowRunsPage } from "./routes/ShowPage";
 import {
   ProgrammerPage,
   ProgrammerRedirect,
@@ -410,6 +410,11 @@ function getAppRouter() {
         {
           path: "projects/:projectId/show/stacks/:stackId/timeline",
           element: <RigGate navId="program"><ShowPage stackView="timeline" /></RigGate>,
+        },
+        // A show's runs and each run's report (show-time plan §4): stored records, so no RigGate.
+        {
+          path: "projects/:projectId/show/runs/:runUuid?",
+          element: <ShowRunsPage />,
         },
         {
           path: "show",

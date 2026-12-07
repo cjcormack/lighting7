@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 
 vi.mock('./SaveStatusIndicator', () => ({ SaveStatusIndicator: () => null }))
-vi.mock('./effects/ArmedChip', () => ({ ArmedChip: () => null }))
+vi.mock('./effects/ArmedChip', () => ({ ArmedChip: () => <div data-testid="armed" /> }))
 vi.mock('./check/CheckChip', () => ({ CheckChip: () => null }))
 vi.mock('./GrandMasterOverviewPanel', () => ({ GrandMasterImmersiveChip: () => <div data-testid="grand-master" /> }))
 vi.mock('./venue/VenueHeldChip', () => ({ VenueHeldChip: () => null }))
@@ -216,6 +216,18 @@ describe('ShowHeader', () => {
       desk.connected = true
       draw()
       expect(screen.queryByText('Offline')).toBeNull()
+    })
+
+    it('never clips ARMED or Offline: neither sits in a box that can shrink and clip, so a crowded row cannot hide them', () => {
+      setImmersive(true)
+      desk.connected = false
+      draw({ actions: <button>lock</button> })
+      for (const chip of [screen.getByTestId('armed'), screen.getByText('Offline')]) {
+        for (let el = chip.parentElement; el != null && el !== document.body; el = el.parentElement) {
+          expect(el.className).not.toMatch(/(^|\s)overflow-(x-|y-)?(clip|hidden)(\s|$)/)
+        }
+        expect(chip.parentElement!.className).toContain('shrink-0')
+      }
     })
 
     it('draws the mobile drawer’s button at its left edge below md while immersive, and only then', () => {

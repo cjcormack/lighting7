@@ -3,12 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { parseShowTimeFrame, SHOW_STOPPED, type ShowRun, type ShowSettings, type ShowTimeState } from '@/api/showTimeApi'
 
-const { NOW, clock, live, calls, mutation } = vi.hoisted(() => {
+const { NOW, clock, live, calls, mutation, navigate } = vi.hoisted(() => {
   const NOW = new Date(2026, 11, 7, 20, 14, 22).getTime()
   const fn = () => vi.fn()
   const calls = { updateRun: fn(), updateSettings: fn(), setRecording: fn(), startAct: fn(), newRun: fn() }
   return {
     NOW,
+    navigate: vi.fn(),
     clock: { now: NOW },
     live: {
       state: null as unknown as ShowTimeState,
@@ -26,6 +27,7 @@ const { NOW, clock, live, calls, mutation } = vi.hoisted(() => {
   }
 })
 vi.mock('@/lib/secondTicker', () => ({ useSecondTick: () => clock.now }))
+vi.mock('react-router', () => ({ useNavigate: () => navigate }))
 vi.mock('@/store/showTime', () => ({
   useShowTime: () => live.state,
   useShowActs: () => [
@@ -87,6 +89,7 @@ beforeEach(() => {
   live.state = SHOW_STOPPED
   live.run = undefined
   Object.values(calls).forEach((fn) => fn.mockReset())
+  navigate.mockReset()
 })
 
 afterEach(cleanup)
@@ -294,6 +297,15 @@ describe('ShowTimeChip — the panel’s writes (D9–D11, D16, D17)', () => {
     expect(calls.setRecording).not.toHaveBeenCalled()
   })
 
+  it('after Down on a run with no row, a type is held for the next Start', () => {
+    live.state = at({ phase: 'DOWN', totalMs: 8_130_000, runId: null, recorded: false, nextRecorded: false, cameDown: true })
+    render(<ShowTimeChip projectId={1} />)
+    open()
+    choose('Preview')
+    expect(calls.updateRun).not.toHaveBeenCalled()
+    expect(calls.setRecording).toHaveBeenCalledWith({ projectId: 1, recorded: true, kind: 'PREVIEW' })
+  })
+
   it('after a Stop, a type chosen on a run not recorded records it, since the next Start resumes it', () => {
     live.state = at({ running: false, recorded: false, nextRecorded: false, runId: null })
     render(<ShowTimeChip projectId={1} />)
@@ -361,5 +373,14 @@ describe('ShowTimeChip — the panel’s writes (D9–D11, D16, D17)', () => {
     open()
     choose('Preview')
     expect(calls.updateRun).toHaveBeenCalledWith({ projectId: 1, uuid: 'r1', kind: 'PREVIEW' })
+  })
+
+  it('links all runs, landing on tonight’s report when it is stored', () => {
+    live.state = at({ phase: 'ACT', actLabel: 'Act 1', elapsedMs: 60_000 })
+    render(<ShowTimeChip projectId={1} />)
+    open()
+    fireEvent.click(panel().getByRole('button', { name: 'All runs' }))
+    expect(navigate).toHaveBeenCalledWith('/projects/1/show/runs/r1')
+    expect(document.querySelector('[data-show-time-panel]')).toBeNull()
   })
 })

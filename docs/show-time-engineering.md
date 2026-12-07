@@ -111,7 +111,9 @@ way writes it from its Start with every mark so far; choosing *Not recorded* on 
 what was written, on one that came down keeps it (deleting a finished run is an admin's), and either
 way carries to the next Start on that show day, and the first Start of the next show day is recorded
 with the last recorded run's type. Only a run ended by **Down** is finished: on it `PUT recording`
-only sets the next Start's choice and never touches the run, its type being `PATCH`'s. A run ended by
+only sets the next Start's choice and never touches the run, its type being `PATCH`'s; on one with
+no row, which has nothing to `PATCH`, its `kind` is the next opened run's type (`nextKind`, carried
+over a reload), shown meanwhile as the held run's. A run ended by
 a Stop is still the open run's case, since the next Start resumes it: a type chosen on a stopped run
 not recorded writes it and its marks, and *Not recorded* on a stopped recorded run deletes its rows
 and keeps it in memory. A Start resumes the show day's stopped run as the Start would record it,
@@ -127,8 +129,8 @@ a run not recorded, takes up a recorded run left open while the show's playhead 
 otherwise closes it as stopped at the last moment it recorded. With the playhead set and no open run
 (the run going was not recorded, or a project switch left the show running), the recorder still runs:
 it holds the show day's run that came down, else opens a fresh run not recorded so the GOs are
-timed, a type recording it from then; the next Start's choice is forgotten with it, so D17's rule
-decides that Start as though nothing was chosen. A stored act that is its stack (D8)
+timed, a type recording it from then. Opening it not recorded makes the day not recorded, as any run
+opened not recorded does, so a Stop and Start resume it rather than the day's stopped recorded run. A stored act that is its stack (D8)
 keeps no bookmark uuid, so read back it is the running-order stack of its title, else the one holding
 its mark's cue number, else unmatched; the recorder's own memory and a same-desk resume keep each
 mark's act exactly. The map is rebuilt on the fixtures'

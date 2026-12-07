@@ -186,6 +186,7 @@ is nothing to pick up, and the reasoning is there so the idea isn't re-litigated
 | [`FU-HISTORY-EMBEDDED-CHILD-IDS`](#fu-history-embedded-child-ids) | Trigger | History | something names an embedded child (a busk pad, a rig tile, a scenery row) by its integer id across an undo |
 | [`FU-HISTORY-MACHINE-LOCAL`](#fu-history-machine-local) | Trigger | History | a desk night asks for an undo of a machine-local setting (a universe's address) |
 | [`FU-PROMPT-BOOK-OCR`](#fu-prompt-book-ocr) | Trigger | Prompt Book | a show arrives with a scanned script that needs searching |
+| [`FU-SHOW-TIME-PER-CUE`](#fu-show-time-per-cue) | Trigger | Show time | Chris asks for each cue's GO timed against its average |
 
 **Conventions.** Slugs are stable IDs — cite them, don't renumber. When an item lands, replace
 its section with a one-line row in [Completed](#completed); the narrative belongs in the commit
@@ -3410,6 +3411,20 @@ page still work on one. OCR was left out because the scripts in hand are typed. 
 pages in the store's background build and write their lines into the same index, moving
 `ScriptTextIndex.VERSION` so older indexes are rebuilt; the match rule and every reader stay as they
 are. Weigh the engine's licence against `licences/allowed.json` first.
+
+## Show time
+
+### `FU-SHOW-TIME-PER-CUE`
+
+**The run report times phases and scenes, not cues** · Trigger · show-time plan session 4, 2026-12-07
+
+The run report (`components/showRuns/RunReport.tsx`, `frontend/docs/ui-show.md` §"Runs") sets each
+phase and scene against the previews' and performances' average; the desk keeps no per-cue GO
+times, only marks (`show_run_marks`), so a slow scene cannot be traced to the cue that dragged
+(show-time plan §7). **Trigger**: Chris asks for each cue's GO timed against its average. **Then**:
+the recorder writes a mark per operator GO (a new mark kind, portable, so a sync DTO field, a
+`formatVersion` look and a round-trip fixture), and the report's scenes expand to their cues, each
+matched across runs by the cue's uuid as scenes are by their bookmark's.
 
 ## Completed
 

@@ -54,6 +54,12 @@ const showTimeSlice = restApi.injectEndpoints({
       ],
     }),
 
+    /** The show's stored runs, newest first, each with its marks. */
+    showRuns: build.query<ShowRun[], number>({
+      query: (projectId) => `projects/${projectId}/show-runs`,
+      providesTags: ['ShowRun'],
+    }),
+
     showRun: build.query<ShowRun, { projectId: number; uuid: string }>({
       query: ({ projectId, uuid }) => `projects/${projectId}/show-runs/${uuid}`,
       providesTags: (_r, _e, { uuid }) => [{ type: 'ShowRun', id: uuid }, 'ShowRun'],
@@ -64,6 +70,12 @@ const showTimeSlice = restApi.injectEndpoints({
       { projectId: number; uuid: string; kind?: ShowRunKind; showReport?: string; curtainAt?: string }
     >({
       query: ({ projectId, uuid, ...body }) => ({ url: `projects/${projectId}/show-runs/${uuid}`, method: 'PATCH', body }),
+      invalidatesTags: ['ShowRun'],
+    }),
+
+    /** Admin only (D16). */
+    deleteShowRun: build.mutation<void, { projectId: number; uuid: string }>({
+      query: ({ projectId, uuid }) => ({ url: `projects/${projectId}/show-runs/${uuid}`, method: 'DELETE' }),
       invalidatesTags: ['ShowRun'],
     }),
 
@@ -98,8 +110,10 @@ const showTimeSlice = restApi.injectEndpoints({
 export const {
   useShowTimeQuery,
   useShowTimeMapQuery,
+  useShowRunsQuery,
   useShowRunQuery,
   useUpdateShowRunMutation,
+  useDeleteShowRunMutation,
   useShowSettingsQuery,
   useUpdateShowSettingsMutation,
   useStartActNowMutation,

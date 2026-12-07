@@ -142,6 +142,23 @@ describe('the log and the show report', () => {
     expect(lines).toContain('Act 2 21:05–now 0:10:00')
     expect(lines.at(-1)).toBe('Smooth night.')
   })
+
+  it('knows Down by its phase, not its name: an act titled Down is an act', () => {
+    const titled: ShowRun = {
+      ...run,
+      marks: [
+        { uuid: 'x', kind: 'PHASE', phase: 'ACT', title: 'Down', startedAt: at('19:33'), endedAt: at('20:00') },
+        { uuid: 'y', kind: 'PHASE', phase: 'DOWN', startedAt: at('20:00') },
+      ],
+    }
+    expect(showLogRows(titled).map((r) => [r.name, r.phase])).toEqual([
+      ['Down', 'ACT'],
+      ['Down', 'DOWN'],
+    ])
+    const lines = showReportText(titled, Date.parse(at('21:00'))).split('\n')
+    expect(lines).toContain('Down 19:33–20:00 0:27:00')
+    expect(lines).toContain('Down 20:00')
+  })
 })
 
 describe('curtainOnShowDay', () => {
