@@ -225,6 +225,11 @@ Before making a non-additive schema change once anything is deployed, write a
 migration; `InstallBootstrap.kt` says where it plugs in and what ordering constraint
 bit last time, and `CueModelMigration.kt` and `TerminologyMigration.kt` are the worked examples.
 
+**Additive changes need no step.** `show_runs` and `show_run_marks` (`models/showRuns.kt`, show-time plan
+D10) and the `projects` columns `curtain_time` (`varchar(5)`, `HH:mm`) and `interval_length` (`duration`)
+are created by reconciliation alone. `show_run_marks.run_id` says `CASCADE`, but foreign keys are off, so
+`deleteWithMarks` and `deleteShowRuns` delete the marks by hand; `deleteProjectRows` calls the latter.
+
 ### Time columns
 
 Every point in time is a `utcInstant("…")` column (`models/timeColumns.kt`) — timezone-aware

@@ -6,7 +6,8 @@ The desk keeps two histories behind one key (undo plan, `docs/plans/completed/un
 every stored record a request, frame, tool call or surface input changed. This document is the show
 history: who a change belongs to, the record cache it is measured against, how the journal captures a
 commit, what happens to a write that belongs to no one, and how an undo puts records back. Every
-portable folder is restorable (plan sessions 4 and 5).
+portable folder but the logs (`RecordFolders.LOGS`, a show's runs) is journaled and restorable (plan
+sessions 4 and 5; `docs/show-time-engineering.md` §"Runs are a log, not content").
 
 Both are runtime state (D15): no table, no column, nothing synced. A restart starts empty.
 
@@ -67,7 +68,7 @@ it is kept up to date by every commit the journal sees, tracked or not.
   here, not in the DAO's own interceptor, which may run after this one in `ServiceLoader` order. A
   failed flush fails the commit, as it did before: the DAO drops a table's pending inserts before it
   runs them, so swallowing the failure would commit without those rows. It maps
-  the touched tables to record folders through `SyncDispositions` (no delete cascades: the desk runs
+  the touched tables to record folders through `SyncDispositions`, less the logs (no delete cascades: the desk runs
   with SQLite's foreign keys off, so every row a write changes is its own statement's), re-exports those folders for every project with a cache, **inside the committing
   transaction**, which reads its own writes, and diffs them by hash against the cache. The diff is
   staged against the transaction. Reads it makes are skipped by the interceptor.
@@ -107,7 +108,7 @@ values, layers, FX and triggers are their cue's (*Cue “Rose garden”: 4 value
 entry of a cue added or deleted with it; other stack entries are their stack's. A record whose own
 fields are unchanged but whose embedded rows moved counts those (*Look “Warm wash”: 4 values*).
 A record's own name is its `name`, else its `title` (a bookmark's), `label`, `key` or cue number.
-`RecordLabelerTest` holds every record folder to a name.
+`RecordLabelerTest` holds every record folder but the logs to a name.
 
 ### Untracked writes (D14)
 
@@ -278,7 +279,7 @@ down, the venue parks refused at load kept out, and a park made while it read ke
 is unregistered under the id it had and compiled and registered again (`registerUserFx`), and one that no
 longer compiles is left unregistered; a script, a prompt book, a note or a bookmark sends its frame; and a binding
 drops the binding cache. `RecordRestoreTest` holds the table, `ProjectExporter.FOLDERS`
-and the labeler to `RESTORABLE_FOLDERS`, and that to every portable folder.
+and the labeler to `RESTORABLE_FOLDERS`, and that to every portable folder but the logs.
 
 The scene-image store's prune at project load (`ProjectManager.pruneSceneImages`) keeps every image a
 stage element's image in the project's journal paints with (`HistoryService.sceneImageHashes`), so an

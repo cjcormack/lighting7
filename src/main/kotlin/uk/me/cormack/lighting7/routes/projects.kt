@@ -398,6 +398,7 @@ internal fun Route.routeApiRestProjects(state: State) {
         routeApiRestProjectUniverseConfigs(state)
         routeApiRestProjectPatchGroups(state)
         routeApiRestProjectShow(state)
+        routeApiRestProjectShowRuns(state)
         routeApiRestProjectPromptBooks(state)
         routeApiRestProjectSurfaceBindings(state)
         routeApiRestProjectSurfaceJobs(state)
@@ -813,6 +814,8 @@ internal fun deleteProjectRows(state: State, project: DaoProject) {
     DaoShowColour.find { DaoShowColours.project eq project.id }.forEach { it.delete() }
     // And its orders of venue groups (group-order plan D2).
     DaoShowGroupOrder.find { DaoShowGroupOrders.project eq project.id }.forEach { it.delete() }
+    // And its runs with their marks (show-time plan D12).
+    deleteShowRuns(project)
 
     // Machine-local field overrides (controller IPs). Same story as the sync rows:
     // no ON DELETE cascade, so any project the operator gave a controller IP — and

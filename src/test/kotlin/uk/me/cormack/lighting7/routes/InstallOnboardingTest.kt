@@ -189,6 +189,28 @@ class InstallOnboardingTest : RouteIntegrationTest() {
     }
 
     @Test
+    fun `a placeholder with a curtain time is kept`() = testApplication {
+        mountTestApp(state)
+        val placeholder = newProject("Default")
+        transaction(state.database) { DaoProject.findById(placeholder)!!.curtainTime = "19:30" }
+        runBlocking { state.projectManager.switchProject(placeholder) }
+        val imported = newProject("Imported show")
+        seedUser(state, "boss")
+        markOnboardingPending(state)
+        val client = jsonClient()
+        val cookie = client.loginCookieHeader("boss")
+
+        val finish = client.post("/api/rest/install/onboarding/finish") {
+            header(HttpHeaders.Cookie, cookie)
+            contentType(ContentType.Application.Json)
+            setBody(FinishOnboardingRequest(openProjectId = imported))
+        }
+        assertEquals(HttpStatusCode.OK, finish.status, finish.bodyAsText())
+        assertNull(finish.body<FinishOnboardingResponse>().removedPlaceholder)
+        assertTrue(exists(placeholder))
+    }
+
+    @Test
     fun `the current project answers a rename made since it was opened`() = testApplication {
         mountTestApp(state)
         seedUser(state, "boss")

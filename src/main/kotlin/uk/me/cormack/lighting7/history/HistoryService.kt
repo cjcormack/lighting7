@@ -84,7 +84,7 @@ class HistoryService(
                 val project = DaoProject.findById(projectId) ?: return@transaction
                 if (project.kind == ProjectKind.VENUE_VERSION) return@transaction
                 val sink = MapSink()
-                exporter.exportKinds(projectId, ProjectExporter.FOLDERS, sink)
+                exporter.exportKinds(projectId, JOURNALED_FOLDERS, sink)
                 synchronized(lock) {
                     val history = projects.getOrPut(projectId) { ProjectHistory() }
                     history.failedAt = null
@@ -551,6 +551,9 @@ class HistoryService(
         private const val MAX_CLEARS = 20
 
         const val BACKGROUND_REASON = "Changed outside the history"
+
+        /** Every record folder but the logs (show-time plan D13), which no entry ever holds. */
+        internal val JOURNALED_FOLDERS: Set<String> by lazy { ProjectExporter.FOLDERS - RecordFolders.LOGS }
 
         /**
          * The folders whose records link to others by uuid, as foreign keys do: the restorable ones but a

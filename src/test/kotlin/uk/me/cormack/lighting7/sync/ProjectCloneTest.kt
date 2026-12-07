@@ -28,6 +28,8 @@ import uk.me.cormack.lighting7.models.extraPlacementsOf
 import org.jetbrains.exposed.v1.core.and
 import uk.me.cormack.lighting7.models.DaoCues
 import uk.me.cormack.lighting7.models.DaoProject
+import uk.me.cormack.lighting7.models.DaoShowRun
+import uk.me.cormack.lighting7.models.DaoShowRuns
 import uk.me.cormack.lighting7.models.DaoUniverseConfig
 import uk.me.cormack.lighting7.models.DaoUniverseConfigs
 import uk.me.cormack.lighting7.models.DaoShowOverride
@@ -106,7 +108,24 @@ class ProjectCloneTest {
         val inverse = result.uuidMapping.entries.associate { (old, new) -> new to old }
         ExportUuidRemapper.applyMapping(exportDirB, inverse)
 
+        // Runs are a log of the source's evenings, which the clone does not carry (show-time plan D13).
+        assertTrue(Files.isDirectory(exportDirA.resolve("showRuns")))
+        assertTrue(!Files.exists(exportDirB.resolve("showRuns")), "the clone has no runs")
+        exportDirA.resolve("showRuns").toFile().deleteRecursively()
         assertExportsEqual(exportDirA, exportDirB, ignoreProjectIdentity = true)
+    }
+
+    @Test
+    fun `clone carries the show settings and none of the runs`() {
+        val sourceId = seedRichProject(state)
+        val result = ProjectCloner(state).clone(sourceId, "cloned-runs", description = null)
+        transaction(state.database) {
+            assertEquals(2, DaoShowRun.find { DaoShowRuns.project eq sourceId }.count(), "the source keeps its runs")
+            assertTrue(DaoShowRun.find { DaoShowRuns.project eq result.projectId }.empty(), "a clone is a new show, with no runs")
+            val clone = DaoProject[result.projectId]
+            assertEquals("19:30", clone.curtainTime)
+            assertEquals(java.time.Duration.ofMinutes(20), clone.intervalLength)
+        }
     }
 
     @Test
@@ -127,6 +146,8 @@ class ProjectCloneTest {
         // records embedded in a parent document).
         ProjectExporter(state).export(sourceId, exportDirA)
         ProjectExporter(state).export(result.projectId, exportDirB)
+        // The clone carries no runs (show-time plan D13), so theirs are no identity it should have minted.
+        exportDirA.resolve("showRuns").toFile().deleteRecursively()
         // The origin's venue uuid (venue-attach plan D1) names a project outside the archive, so a clone
         // keeps it: a reference to nothing the archive holds. A run key (stack-timeline plan D7) is no
         // identity, so a clone keeps that too.
@@ -535,6 +556,7 @@ class ProjectCloneTest {
         ProjectExporter(state).export(result.projectId, exportDirB)
         val inverse = result.uuidMapping.entries.associate { (old, new) -> new to old }
         ExportUuidRemapper.applyMapping(exportDirB, inverse)
+        exportDirA.resolve("showRuns").toFile().deleteRecursively()
         assertExportsEqual(exportDirA, exportDirB, ignoreProjectIdentity = true)
 
         transaction(state.database) {
