@@ -629,7 +629,9 @@ On `cueStackManager.runState` (`CueRunStateTracker`):
    (§"Holds", P4). A side with FX and no rows fades all the same — the gate is rows *or*
    FX, so an FX-only cue fades. A first GO from a stopped stack fades the same way with nothing
    going out: an HTP key's one contributor reads value × weight, so it fades up from 0 (or from a
-   lower stack's level), and an LTP key with one contributor lands at once, as on a console. A 0 s
+   lower stack's level), and an LTP key with one contributor lands at once, as on a console — but for a
+   dimmerless head's colour mix, which is its level and so fades up from black (and a cue going out
+   with nothing to cross to takes it down to black over the fade; `Assignment.colourIsIntensity`). A 0 s
    (or null) fade, a re-fire and a reload's re-GO (`operator = false` on a stopped stack) snap, values
    and FX alike, so a reload never moves the rig.
 5. The **incoming** entry's follow schedules the auto-advance, even when it names the cue that was

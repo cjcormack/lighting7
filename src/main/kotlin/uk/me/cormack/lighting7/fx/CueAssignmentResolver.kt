@@ -105,6 +105,13 @@ class CueAssignmentResolver {
          * A positive group is a stack's id; a negative one a single cue's ([ownReplaceGroup]).
          */
         val replaceGroup: Int? = null,
+        /**
+         * Whether this row is the colour mix (COLOUR, WHITE, AMBER) of a head with no dimmer, its own
+         * or its parent's ([HeadIntensity.colourIsIntensity]): its colour is its level, so with nothing
+         * to cross to [composeLtp] fades it from and to black with its cue's weight, as an HTP level
+         * fades. Resolved where the row is built, as [bundleRole] is; a hand-built row leaves it false.
+         */
+        val colourIsIntensity: Boolean = false,
     )
 
     /** See [Assignment.bundleRole]. */
@@ -848,8 +855,12 @@ class CueAssignmentResolver {
      * - Position: linear pan/tilt. A head moved in the dark is already where the incoming cue
      *   puts it, held there by its stack's Move in dark contributor (`MoveInDarkService`).
      *
-     * When only one contributor is present, its value is returned unchanged regardless of
-     * fadeWeight — the incoming-cue fade-in is handled at the caller / cue-apply level, not here.
+     * With nothing to cross from, the winner's value stands whatever its weight, so an LTP key with
+     * one contributor lands at the start of its cue's fade and leaves at the end — except a
+     * dimmerless head's colour mix ([Assignment.colourIsIntensity]), which is the head's level and
+     * so fades from and to black by the weight. Crossing, such a key reads winner × its weight plus
+     * outgoing × the lesser of its own weight and the rest: a crossfade (outgoing at 1 − winner) is
+     * the plain blend, and an outgoing fading out too goes to black with it rather than snapping.
      */
     private fun composeLtp(
         contributors: List<Assignment>,
@@ -859,8 +870,22 @@ class CueAssignmentResolver {
         val winnerWeight = weights.of(winner)
         // No crossfade in flight — winner's value stands.
         if (winnerWeight >= 1.0) return winner.value
-        val outgoing = ltpOutgoing(contributors, weights, winner) ?: return winner.value
-        return interpolate(outgoing.value, winner.value, winnerWeight.coerceIn(0.0, 1.0))
+        val progress = winnerWeight.coerceIn(0.0, 1.0)
+        val outgoing = ltpOutgoing(contributors, weights, winner)
+            ?: return if (winner.colourIsIntensity) fromDark(winner.value, progress) else winner.value
+        val from = if (outgoing.colourIsIntensity) {
+            fromDark(outgoing.value, (weights.of(outgoing) / (1.0 - progress)).coerceIn(0.0, 1.0))
+        } else {
+            outgoing.value
+        }
+        return interpolate(from, winner.value, progress)
+    }
+
+    /** A colour or level [value] at [progress] of the way up from dark; any other value as it is. */
+    private fun fromDark(value: AttributeValue, progress: Double): AttributeValue = when (value) {
+        is AttributeValue.Colour -> interpolate(AttributeValue.Colour(ExtendedColour.BLACK), value, progress)
+        is AttributeValue.Slider -> interpolate(AttributeValue.Slider(0u), value, progress)
+        else -> value
     }
 
     /** [composeLtp]'s winner: the highest priority, ties to the highest fade weight (more recent). */

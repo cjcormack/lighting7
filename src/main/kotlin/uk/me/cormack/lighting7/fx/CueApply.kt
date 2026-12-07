@@ -478,6 +478,7 @@ internal fun buildCueAssignmentsForCue(
             // Per member, not off the reference fixture: whether a slider shares its channel with the
             // colour is a fact about each member's class, and a mixed group may disagree.
             bundleRole = bundleRoleOf(fixture, attribute),
+            colourIsIntensity = HeadIntensity.colourIsIntensity(fixture, attribute),
             // The stored row's own target, group or fixture, whichever member this copy landed on.
             sourceTarget = target,
         )
