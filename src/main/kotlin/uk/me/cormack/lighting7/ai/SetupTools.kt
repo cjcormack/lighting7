@@ -86,6 +86,7 @@ import uk.me.cormack.lighting7.routes.validateStageRegion
 import uk.me.cormack.lighting7.show.DbFixtureLoader
 import uk.me.cormack.lighting7.show.Fixtures
 import uk.me.cormack.lighting7.show.RiggingPose
+import uk.me.cormack.lighting7.show.ShowTiming
 import uk.me.cormack.lighting7.show.worldPosition
 import uk.me.cormack.lighting7.state.State
 import uk.me.cormack.lighting7.routes.ProjectVenueDto
@@ -1599,12 +1600,11 @@ class SetupTools(
                     val marks = bookmarks.map { it.mark() }
                     val ends = BookmarkSections.ends(marks)
                     val byId = bookmarks.associateBy { it.id.value }
-                    // A cue entry's place is its anchor's earliest rect, as the book orders them; a follower's anchor is inactive.
-                    val placed = anchors.mapNotNull { a ->
-                        if (a.entryId in heads) return@mapNotNull null
-                        val entry = entries[a.entryId]?.takeIf { it.cueId != null } ?: return@mapNotNull null
-                        a.region.minWithOrNull(compareBy({ it.page }, { it.y }))?.let { entry to it }
-                    }.sortedWith(compareBy({ it.second.page }, { it.second.y }))
+                    val placed = ShowTiming.placed(
+                        anchors.map { it.entryId to it.region },
+                        heads.keys,
+                        entries.values.filter { it.cueId != null }.map { it.id.value }.toSet(),
+                    )
                     BookmarkSections.ordered(marks).forEach { mark ->
                         val b = byId.getValue(mark.id)
                         addJsonObject {
@@ -1615,7 +1615,7 @@ class SetupTools(
                             put("pdfPage", b.page + 1)
                             put("y", b.y)
                             putJsonArray("entries") {
-                                placed.filter { (_, r) -> BookmarkSections.inside(mark, ends[mark.id], r.page, r.y) }.forEach { (entry, _) ->
+                                ShowTiming.inside(mark, ends[mark.id], placed).map(entries::getValue).forEach { entry ->
                                     addJsonObject {
                                         put("entryId", entry.id.value)
                                         entry.cueNumber?.let { put("cueNumber", it) }

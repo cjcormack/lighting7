@@ -2,8 +2,8 @@
 
 A show's timing, from Start through its acts and interval to Down, and the record of each evening it
 ran: the **runs**. The plan is [`plans/show-time-plan.md`](plans/show-time-plan.md); its D-numbers are
-cited below. Session 1 landed the record, its sync and its REST; nothing writes a run yet but the routes
-and the tests.
+cited below. Session 1 landed the record, its sync and its REST; session 2 the timing map, the recorder
+that writes runs and the live clock.
 
 ## The record
 
@@ -57,10 +57,86 @@ from there.
 - **A clone** deletes `showRuns/` from its staging export before the uuid remap, so a clone is a new
   show with no runs; it keeps the show settings.
 
+## The timing map (D3–D8)
+
+`show/ShowTiming.kt`, one rule computed once (P2). `compute` is pure over the running order's stacks
+and their cue entries, each entry's place and the book's bookmarks; `read(project)` gathers them.
+
+- **A place** is an anchor's earliest rect (`placed`). A follower's anchor is inactive, so a follower
+  has no place, nor does an unanchored entry.
+- **With act bookmarks**, an entry with a place is in the act, and the scene inside it, whose sections
+  (`BookmarkSections.under`) hold it. An entry before its stack's first act entry is a **house** cue;
+  after it, one with no place, or a place in no act, takes the class of the entry before it.
+- **With none** (D8), each stack is an act named after it (no bookmark uuid), every entry an act
+  entry; scenes still nest by place.
+- **Down** (D6) is the last cue entry of the last stack that holds an act entry. `actStarts` is each
+  act's first entry in show order, which *Start act now* and a countdown's target read. Down wins:
+  its entry is never an act's start, so a one-cue final stack with no act bookmarks is Down, not an
+  act, and draws no act boundary.
+
+`get_prompt_book`'s cues inside a bookmark are `placed` and `inside`, so the MCP tool and the clock
+cannot disagree about where a cue sits.
+
+## The recorder (D5–D9, D17)
+
+`show/ShowRunRecorder.kt`, one per show. `performShowActivate` (and `performShowGoTo` onto a stopped
+show, which starts it) tells it of a Start before the first GO, `performShowStop` of a Stop, and
+`CueStackManager.onGoLanded` of every GO once it has landed; it keeps those with events on a
+running-order stack, never GO BACK, a reload's re-GO or a busk stack's GO.
+
+**Never on the GO path (P1).** Each door only puts an event, stamped from the recorder's `Clock`, on a
+channel that one coroutine drains; a GO never waits on that coroutine, and anything it throws is
+logged. Its writes share the pool's one connection, so they are kept small: once a run's row is
+written, a GO writes only its new marks, the ends of the marks it closed and the run's end, and the
+map is rebuilt only after a list or book change, never per GO. A GO's own database work can still
+queue behind one such write. `onGoLanded` itself is called inside a `try`, so a listener that throws leaves the GO's
+result as it was (`CueStackManagerTest`).
+
+| Event | Does |
+|---|---|
+| Start, the last run stopped on this show day | resumes it: a `STOP` mark for the gap, its end cleared |
+| Start, otherwise (or after *New run*) | opens a run: the last run's type (`TECH` for a show's first), the curtain time on today's show day, the show's interval |
+| GO on a house cue | opens `PRE_SHOW` if no act has run, else closes the act and opens `INTERVAL`; nothing while either is open |
+| GO on an act entry | another act closes the open phase and opens it; another scene (or none) closes the open scene and opens its own |
+| GO on Down's entry | closes everything, a `DOWN` mark, the run ends `DOWN`; later GOs move nothing until Stop |
+| Stop before Down | closes everything, the run ends `STOPPED` |
+| Playhead cleared without a Stop | as Stop: a stack deleted, an undo or a sync pull clears it, and `showChanged` or `cueStackListChanged` has the recorder check the project's playhead; a Start heard while it still thinks the show runs stops it first |
+| *Start act now* | the next act's first entry, as a GO, firing nothing; refused (409 `SHOW_TIME_NO_ACT`) when no act is left, never landing on Down's entry |
+
+The show day turns at 04:00 in the clock's zone, and a curtain time before 04:00 is booked on the next
+date. A Stop closes the open phase, so an act resumed after a stop is two `ACT` marks around the `STOP`.
+
+**The open run is in memory**, written through only while it is recorded (D17): choosing a type part
+way writes it from its Start; choosing *Not recorded* on an open run deletes what was written, on an
+ended one keeps it (deleting a finished run is an admin's), and either way carries to the next Start
+on that show day, and the first Start of the next show day is recorded with the last recorded
+run's type. A new row is written whole; after that the recorder writes only its end and its marks, so
+the panel's type, curtain and report are the panel's. `PATCH` tells the recorder, which re-reads the
+open run's type and curtain; `DELETE` on the live project goes through the recorder's loop, so no
+write of its can bring the run back, and a row deleted under it anyway stops it recording that run. A
+same-project reload first drains the recorder (every queued event handled, every reply answered),
+then carries its memory (`ShowCarry.showRun`), checked against the playhead when the next show's
+recorder starts; a recorder that stops still handles what was queued on it. A desk restart forgets
+a run not recorded, takes up a recorded run left open while the show's playhead is still set, and
+otherwise closes it as stopped at the last moment it recorded. A stored act that is its stack (D8)
+keeps no bookmark uuid, so read back it is the running-order stack of its title, else the one holding
+its mark's cue number, else unmatched; the recorder's own memory and a same-desk resume keep each
+mark's act exactly. The map is rebuilt on the fixtures'
+`cueListChanged`, `cueStackListChanged` and `promptBookChanged`.
+
+## The clock (D15)
+
+`ShowRunRecorder.state` is the source of `showTime.state` (`plugins/ShowTimeSocket.kt`): the phase,
+when it began, the act's and scene's titles, the countdown's target, the run's booked curtain and
+interval, and at Down the running time (the first act's start to Down, less the stops after it). The
+frame turns those into `elapsedMs` and `remainingMs` at send, which a client anchors on receipt.
+
 ## REST
 
 `routes/projectShowRuns.kt`; every endpoint and what it refuses is in `docs/api-reference.md`
 §"Show Time Endpoints". Runs are listed newest first and read, changed (type, show report, booked
 curtain) and deleted by uuid, the delete admin only (D16). Every run write sends
-`showRuns.changed {projectId}` through `FixturesChangeListener.showRunsChanged`; a settings write sends
-`projectDetailsChanged`. There is no inbound frame.
+`showRuns.changed {projectId}` through `FixturesChangeListener.showRunsChanged`, as does every write of
+the recorder's; a settings write sends `projectDetailsChanged`. `routes/projectShowTime.kt` is the
+clock's: `GET show-time` with the map's act boundaries and Down, and *Start act now*, *New run* and
+the recording switch, each answering the clock once its change has landed. There is no inbound frame.

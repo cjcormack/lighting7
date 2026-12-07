@@ -64,6 +64,7 @@ sealed class InMessage
     RigSafetyOutMessage::class,
     SceneryOutMessage::class,
     SelectionOutMessage::class,
+    ShowTimeOutMessage::class,
     SpeedMasterOutMessage::class,
     StackFxAmountOutMessage::class,
     StageRenderOutMessage::class,

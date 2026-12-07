@@ -399,6 +399,7 @@ internal fun Route.routeApiRestProjects(state: State) {
         routeApiRestProjectPatchGroups(state)
         routeApiRestProjectShow(state)
         routeApiRestProjectShowRuns(state)
+        routeApiRestProjectShowTime(state)
         routeApiRestProjectPromptBooks(state)
         routeApiRestProjectSurfaceBindings(state)
         routeApiRestProjectSurfaceJobs(state)

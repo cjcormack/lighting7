@@ -319,6 +319,15 @@ class Show(
     }
 
     /**
+     * Show time (show-time plan §3): the run recorder, told of Start, Stop and every landed GO, and
+     * the source of `showTime.state`. Its timing map is rebuilt on the fixtures' list and book changes.
+     */
+    val showRunRecorder = ShowRunRecorder(project.id.value, state.database, fixtures, carried = carried?.showRun).also {
+        cueStackManager.onGoLanded = it::goLanded
+        fixtures.registerListener(it)
+    }
+
+    /**
      * Global transmit-time scalers (Blackout, Grand Master) — Phase 3 of
      * [docs/plans/completed/control-surface-plan.md]. Attached to every registered DMX controller on
      * show start so toggles take effect immediately without a show-wide restart.
@@ -460,6 +469,7 @@ class Show(
         // lifecycle owner, this should move onto it too.
         fxEngine.start(GlobalScope)
         moveInDark.start(GlobalScope)
+        showRunRecorder.start()
 
         // Load user-created FX definitions from the database into the registry
         loadUserFxDefinitions()
@@ -677,6 +687,7 @@ class Show(
         // next show has already written its own (`CueHolds.close`).
         cueStackManager.holds.close()
         moveInDark.stop()
+        showRunRecorder.stop()
         fxEngine.stop()
         rigPlacements.close()
         // Stop transmitting last, after the FX engine has stopped writing. `State.shutdown()`
