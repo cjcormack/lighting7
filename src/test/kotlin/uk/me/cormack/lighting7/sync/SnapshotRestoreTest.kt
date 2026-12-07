@@ -21,6 +21,11 @@ import uk.me.cormack.lighting7.models.DaoMachineOverrides
 import uk.me.cormack.lighting7.models.DaoPalette
 import uk.me.cormack.lighting7.models.DaoPalettes
 import uk.me.cormack.lighting7.models.DaoProject
+import uk.me.cormack.lighting7.models.DaoShowRun
+import uk.me.cormack.lighting7.models.DaoShowRuns
+import uk.me.cormack.lighting7.models.ShowRunKind
+import uk.me.cormack.lighting7.models.deleteWithMarks
+import uk.me.cormack.lighting7.models.nowUtc
 import uk.me.cormack.lighting7.models.DaoStageViewpoint
 import uk.me.cormack.lighting7.models.DaoStageViewpoints
 import uk.me.cormack.lighting7.models.DaoSyncConfig
@@ -373,6 +378,52 @@ class SnapshotRestoreTest {
             assertEquals("New name", DaoProject[id].name)
             assertFalse(DaoProject[id].inProduction, "a lock turned off stays off, as one turned on stays on")
         }
+    }
+
+    /**
+     * Runs are a log (show-time plan D13): a restore leaves them, and the show settings, as they stand,
+     * the review lists neither, and a run written while the restore runs is no write that refuses it.
+     */
+    @Test
+    fun `a restore keeps the show's runs and settings as they stand`() {
+        val desk = Desk("runs")
+        val id = richShow(desk)
+        val first = desk.snapshot(id).commit!!
+        edit(desk, id)
+        val added = transaction(desk.state.database) {
+            val project = DaoProject[id]
+            DaoShowRun.find { (DaoShowRuns.project eq id) and (DaoShowRuns.kind eq ShowRunKind.TECH) }.single().deleteWithMarks()
+            DaoShowRun.find { DaoShowRuns.project eq id }.single().showReport = "Edited since"
+            project.curtainTime = "19:00"
+            project.intervalLength = null
+            DaoShowRun.new { this.project = project; kind = ShowRunKind.DRESS; startedAt = nowUtc() }.uuid
+        }
+        desk.snapshot(id)
+        val review = desk.review(id, first.sha)
+        assertEquals(RestoreCounts(back = 1, gone = 1, changed = 1), review.counts, "the runs are not listed")
+        assertTrue(review.kinds.none { it.folder == "showRuns" })
+
+        val restore = SnapshotRestore(desk.state)
+        var during: UUID? = null
+        restore.afterBeforeSnapshot = {
+            during = transaction(desk.state.database) {
+                DaoShowRun.new { this.project = DaoProject[id]; kind = ShowRunKind.OTHER; startedAt = nowUtc() }.uuid
+            }
+        }
+        val (installUuid, name) = desk.install()
+        runBlocking { restore.restore(localEngine, id, desk.uuidOf(id), installUuid, name, first.sha, review.token, null) }
+
+        transaction(desk.state.database) {
+            val runs = DaoShowRun.find { DaoShowRuns.project eq id }.associateBy { it.uuid }
+            assertEquals(setOf(added, during!!), runs.keys - runs.values.filter { it.kind == ShowRunKind.PERFORMANCE }.map { it.uuid }.toSet())
+            assertEquals("Edited since", runs.values.single { it.kind == ShowRunKind.PERFORMANCE }.showReport)
+            assertEquals(4, runs.values.single { it.kind == ShowRunKind.PERFORMANCE }.marks.count().toInt(), "its marks stand too")
+            assertTrue(runs.values.none { it.kind == ShowRunKind.TECH }, "a run deleted since stays deleted")
+            assertEquals("19:00", DaoProject[id].curtainTime)
+            assertNull(DaoProject[id].intervalLength)
+            assertTrue(DaoCueStack.find { DaoCueStacks.project eq id }.none { it.name == "Added since" }, "the show itself was restored")
+        }
+        assertTrue(desk.tree(id).keys.any { it.startsWith("showRuns/") && added.toString() in it }, "the restore's commit carries the runs as they stand")
     }
 
     @Test

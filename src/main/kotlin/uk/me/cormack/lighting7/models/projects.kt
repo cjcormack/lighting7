@@ -6,6 +6,7 @@ import org.jetbrains.exposed.v1.core.dao.id.EntityID
 import org.jetbrains.exposed.v1.core.dao.id.IntIdTable
 import org.jetbrains.exposed.v1.core.java.javaUUID
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.javatime.duration
 import java.util.UUID
 
 /**
@@ -71,6 +72,13 @@ object DaoProjects: IntIdTable("projects") {
      * `project.json`'s `inProduction`, omitted when true.
      */
     val inProduction = bool("in_production").default(true)
+    /**
+     * The show settings (show-time plan D10): curtain up as a local 24-hour `HH:mm`, and the interval's
+     * booked length. Each run copies them at Start, so editing them never rewrites a run. Portable:
+     * `project.json`'s `curtainTime` and `intervalLengthMs`, omitted when unset.
+     */
+    val curtainTime = varchar("curtain_time", 5).nullable()
+    val intervalLength = duration("interval_length").nullable()
 }
 
 /** Whether this is a show **on a venue** (venue plan §3.1): one with a pin. */
@@ -108,6 +116,8 @@ class DaoProject(id: EntityID<Int>) : IntEntity(id) {
     var detachedFromVenueUuid by DaoProjects.detachedFromVenueUuid
     var detachedFromVersion by DaoProjects.detachedFromVersion
     var inProduction by DaoProjects.inProduction
+    var curtainTime by DaoProjects.curtainTime
+    var intervalLength by DaoProjects.intervalLength
 
     val scripts by DaoScript referrersOn DaoScripts.project
     val looks by DaoLook referrersOn DaoLooks.project

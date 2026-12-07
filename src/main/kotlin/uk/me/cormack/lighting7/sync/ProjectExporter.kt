@@ -9,6 +9,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.dao.IntEntity
+import org.jetbrains.exposed.v1.dao.with
 import uk.me.cormack.lighting7.fx.ParameterInfo
 import uk.me.cormack.lighting7.models.DaoInstall
 import uk.me.cormack.lighting7.models.CueMoveInDarkSettings
@@ -98,6 +99,11 @@ import uk.me.cormack.lighting7.sync.dto.ScriptMetaJson
 import uk.me.cormack.lighting7.sync.dto.StageElementJson
 import uk.me.cormack.lighting7.sync.dto.StageRegionJson
 import uk.me.cormack.lighting7.sync.dto.StageViewpointJson
+import uk.me.cormack.lighting7.sync.dto.ShowRunJson
+import uk.me.cormack.lighting7.sync.dto.ShowRunMarkJson
+import uk.me.cormack.lighting7.models.DaoShowRun
+import uk.me.cormack.lighting7.models.DaoShowRuns
+import uk.me.cormack.lighting7.models.toIsoUtc
 import uk.me.cormack.lighting7.sync.dto.TombstoneJson
 import uk.me.cormack.lighting7.sync.dto.UniverseConfigJson
 import java.nio.file.Files
@@ -118,7 +124,8 @@ import uk.me.cormack.lighting7.models.entriesOf
  * /formatVersion.json
  * /project.json                  -- v24: `kind`, and a show's pin (`venueUuid`, `venueVersion`, `venueRepo`);
  *                                    a standalone show's origin (`detachedFromVenueUuid`, `detachedFromVersion`)
- *                                    and `inProduction`, omitted while true
+ *                                    and `inProduction`, omitted while true; v66: `curtainTime` and
+ *                                    `intervalLengthMs`, omitted when unset
  * /installs.json                  -- empty in Phase 1; Phase 2 populates
  * /showHides/{uuid}.json           -- v24: a show's hides of its venue's records
  * /showOverrides/{uuid}.json       -- v24 (session 5): a show's facet overrides of venue patches
@@ -149,6 +156,7 @@ import uk.me.cormack.lighting7.models.entriesOf
  * /parkedChannels/{uuid}.json
  * /controlSurfaceBindings/{uuid}.json
  * /surfaceJobs/{uuid}.json
+ * /showRuns/{uuid}.json            -- v66: a show's runs, marks embedded inline
  * /scripts/{uuid}.kts              -- raw script body for git-friendly diffs
  * /scripts/{uuid}.meta.json
  * /tombstones/{tableName}/{uuid}.json -- deletion markers; written by [SnapshotEngine]
@@ -335,6 +343,8 @@ class ProjectExporter(private val state: State) {
                         detachedFromVenueUuid = origin?.first?.toString(),
                         detachedFromVersion = origin?.second,
                         inProduction = project.inProduction,
+                        curtainTime = project.curtainTime,
+                        intervalLengthMs = project.intervalLength?.toMillis(),
                     ),
                 )
             },
@@ -1022,6 +1032,35 @@ class ProjectExporter(private val state: State) {
                 SurfaceJobJson(uuid = j.uuid.toString(), deviceTypeKey = j.deviceTypeKey, region = j.region, bank = j.bank, kind = j.kind, items = j.items)
             },
 
+            // v66: a show's runs, each with its marks in the order they opened (show-time plan D12).
+            kind(
+                RecordFolders.SHOW_RUNS, ShowRunJson.serializer(),
+                { project -> DaoShowRun.find { DaoShowRuns.project eq project.id }.with(DaoShowRun::marks).toList() }, { it.uuid },
+            ) { r ->
+                ShowRunJson(
+                    uuid = r.uuid.toString(),
+                    kind = r.kind.name,
+                    startedAt = r.startedAt.toIsoUtc(),
+                    endedAt = r.endedAt?.toIsoUtc(),
+                    endedBy = r.endedBy?.name,
+                    curtainAt = r.curtainAt?.toIsoUtc(),
+                    intervalLengthMs = r.intervalLength?.toMillis(),
+                    showReport = r.showReport,
+                    marks = r.orderedMarks().map { m ->
+                        ShowRunMarkJson(
+                            uuid = m.uuid.toString(),
+                            kind = m.kind.name,
+                            phase = m.phase?.name,
+                            bookmarkUuid = m.bookmarkUuid?.toString(),
+                            label = m.label,
+                            title = m.title,
+                            cueNumber = m.cueNumber,
+                            startedAt = m.startedAt.toIsoUtc(),
+                            endedAt = m.endedAt?.toIsoUtc(),
+                        )
+                    },
+                )
+            },
 
             RecordKind("scripts") { project, sink ->
                 project.scripts.forEach { s ->

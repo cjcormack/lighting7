@@ -61,6 +61,8 @@ import uk.me.cormack.lighting7.models.DaoShowGroupOrders
 import uk.me.cormack.lighting7.models.DaoShowHides
 import uk.me.cormack.lighting7.models.DaoShowOverrides
 import uk.me.cormack.lighting7.models.DaoShowParkReleases
+import uk.me.cormack.lighting7.models.DaoShowRunMarks
+import uk.me.cormack.lighting7.models.DaoShowRuns
 import uk.me.cormack.lighting7.models.DaoSpeedMasters
 import uk.me.cormack.lighting7.models.DaoStageElements
 import uk.me.cormack.lighting7.models.DaoStageRegions
@@ -170,6 +172,10 @@ object SyncDispositions {
         DaoPromptBookBookmarks to SyncDisposition.Portable("promptBookBookmarks"),
         DaoControlSurfaceBindings to SyncDisposition.Portable("controlSurfaceBindings"),
         DaoSurfaceJobs to SyncDisposition.Portable("surfaceJobs"),
+        // v66: a show's runs, its marks embedded (show-time plan D12). A log, not show content
+        // ([RecordFolders.LOGS]): synced, but never journaled, restored or cloned.
+        DaoShowRuns to SyncDisposition.Portable(RecordFolders.SHOW_RUNS),
+        DaoShowRunMarks to SyncDisposition.Portable(RecordFolders.SHOW_RUNS, "marks"),
 
         DaoMachineOverrides to SyncDisposition.MachineLocal(
             "per-rig field overrides (controller IPs); cloned same-machine, never exported"

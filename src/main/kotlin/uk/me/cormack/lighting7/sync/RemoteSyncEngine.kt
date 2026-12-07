@@ -577,8 +577,10 @@ class RemoteSyncEngine(
      *   moves a pin forward, on one desk).
      * - *In production* (show-view-fixes plan D16), a safety setting: a desk that just turned it on
      *   for a performance must not have the lock taken away by another desk's older commit.
+     * - The curtain time and the interval length, each on its own, so the desk running the show keeps
+     *   the times it set.
      *
-     * No merge base (unrelated histories) reads as a base with no pin, in production.
+     * No merge base (unrelated histories) reads as a base with no pin, in production, with no times.
      */
     private fun mergeProjectPin(repo: Repository, tree: Path, localSha: String, remoteSha: String) {
         fun at(ref: String?): ProjectJson? = ref
@@ -589,7 +591,9 @@ class RemoteSyncEngine(
         val path = tree.resolve("project.json")
         if (!Files.exists(path)) return
         val remote = runCatching { canonicalDecode(ProjectJson.serializer(), Files.readString(path)) }.getOrNull() ?: return
-        if (local.pin() == remote.pin() && local.inProduction == remote.inProduction) return
+        if (local.pin() == remote.pin() && local.inProduction == remote.inProduction &&
+            local.curtainTime == remote.curtainTime && local.intervalLengthMs == remote.intervalLengthMs
+        ) return
         val base = at(JGitClient.mergeBase(repo, localSha, remoteSha))
         fun <T> onlyLocalMoved(of: ProjectJson.() -> T, absent: T): Boolean {
             val was = base?.of() ?: absent
@@ -607,6 +611,14 @@ class RemoteSyncEngine(
         if (onlyLocalMoved({ inProduction }, true)) {
             merged = merged.copy(inProduction = local.inProduction)
             logger.info("Auto-merge kept this desk's In production ({}) over the remote's", local.inProduction)
+        }
+        if (onlyLocalMoved({ curtainTime }, null)) {
+            merged = merged.copy(curtainTime = local.curtainTime)
+            logger.info("Auto-merge kept this desk's curtain time ({}) over the remote's", local.curtainTime)
+        }
+        if (onlyLocalMoved({ intervalLengthMs }, null)) {
+            merged = merged.copy(intervalLengthMs = local.intervalLengthMs)
+            logger.info("Auto-merge kept this desk's interval length ({} ms) over the remote's", local.intervalLengthMs)
         }
         if (merged != remote) Files.writeString(path, canonicalEncode(ProjectJson.serializer(), merged))
     }

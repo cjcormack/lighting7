@@ -198,7 +198,7 @@ title*. Never merge a later session's PR before an earlier one.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | Runs as records | planned | | | |
+| 1 | Runs as records | in review | claude/epic-goldberg-7xdfgz | | |
 | 2 | The recorder and the live clock | planned | | | |
 | 3 | The header chip and its panel | planned | | | |
 | 4 | Runs and the run report | planned | | | |
@@ -240,6 +240,13 @@ The tables, their sync and their REST, with nothing writing runs yet but the rou
   `CLAUDE.md` §"Engineering Documentation". `docs/sync-engineering.md` §"Version 66 — Show runs";
   `docs/database-engineering.md` for the tables; `docs/api-reference.md` for the routes.
 - **Checks:** the full `./gradlew test` locally, since `formatVersion` moves. No frontend change.
+- **As built:** `RecordFolders.LOGS` is the one set that names `showRuns/` a log, read by the
+  journal, the history's record cache, the snapshot restore and the clone. The restore's import cannot
+  leave a folder alone by itself, so `replaceInTransaction` takes `keepLogs`. Three additions: a
+  `GET show-settings` beside the `PUT`, for session 3's panel (project details do not carry them); the
+  settings `PUT` is untracked, so D13's "the panel's edits" covers the settings too; and a snapshot
+  restore keeps the show settings as they stand, as it keeps *In production*, since its review does not
+  list them. An interval is at most 4 hours.
 
 ### Session 2 — The recorder and the live clock
 

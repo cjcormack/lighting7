@@ -9,6 +9,7 @@ import org.jetbrains.exposed.v1.core.statements.StatementType
 import org.jetbrains.exposed.v1.dao.flushCache
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.slf4j.LoggerFactory
+import uk.me.cormack.lighting7.sync.RecordFolders
 import uk.me.cormack.lighting7.sync.SyncDispositions
 import java.util.Collections
 import java.util.IdentityHashMap
@@ -96,10 +97,11 @@ class JournalInterceptor : GlobalStatementInterceptor {
         }
 
         /**
-         * The record folders a write to [tables] can change. Every row a write changes is its own
-         * statement's: the desk runs with SQLite's foreign keys off, so no delete cascades.
+         * The journaled record folders a write to [tables] can change: every one but the logs, which the
+         * history never sees (show-time plan D13). Every row a write changes is its own statement's: the
+         * desk runs with SQLite's foreign keys off, so no delete cascades.
          */
         internal fun foldersOf(tables: Set<Table>): Set<String> =
-            tables.mapNotNullTo(mutableSetOf()) { SyncDispositions.folderOf(it) }
+            tables.mapNotNullTo(mutableSetOf()) { SyncDispositions.folderOf(it) } - RecordFolders.LOGS
     }
 }

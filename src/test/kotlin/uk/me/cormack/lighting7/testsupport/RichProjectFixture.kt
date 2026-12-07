@@ -104,6 +104,12 @@ import uk.me.cormack.lighting7.models.DaoPromptBook
 import uk.me.cormack.lighting7.models.DaoPromptBookAnchor
 import uk.me.cormack.lighting7.models.DaoPromptBookAnnotation
 import uk.me.cormack.lighting7.models.DaoPromptBookBookmark
+import uk.me.cormack.lighting7.models.DaoShowRun
+import uk.me.cormack.lighting7.models.DaoShowRunMark
+import uk.me.cormack.lighting7.models.ShowPhase
+import uk.me.cormack.lighting7.models.ShowRunEnd
+import uk.me.cormack.lighting7.models.ShowRunKind
+import uk.me.cormack.lighting7.models.ShowRunMarkKind
 import uk.me.cormack.lighting7.models.DaoRigging
 import uk.me.cormack.lighting7.models.DaoScript
 import uk.me.cormack.lighting7.models.CueSpeedMasterDto
@@ -120,6 +126,7 @@ import uk.me.cormack.lighting7.scripts.ScriptType
 import uk.me.cormack.lighting7.state.State
 import uk.me.cormack.lighting7.sync.Overrides
 import java.time.Duration
+import java.time.Instant
 import java.util.UUID
 import uk.me.cormack.lighting7.models.DaoCueStackEntry
 import uk.me.cormack.lighting7.models.CueStackEntryKind
@@ -155,6 +162,9 @@ val RICH_PROJECT_SCENE_IMAGES: List<Pair<String, ByteArray>> by lazy {
     )
 }
 
+/** The scene bookmark the fixture's performance times (show-time plan D7): a reference, never an identity. */
+val RICH_PROJECT_SCENE_BOOKMARK: UUID = UUID.fromString("8e1f4c2a-6b3d-4a9e-b7c5-2d0f9e8a1b34")
+
 /** SHA-256 the fixture's prompt book claims as its script hash. */
 const val RICH_PROJECT_SCRIPT_HASH = "a2c4e6081a2c4e6081a2c4e6081a2c4e6081a2c4e6081a2c4e6081a2c4e60810"
 
@@ -187,6 +197,8 @@ fun seedRichProject(state: State): Int = transaction(state.database) {
         detachedFromVenueUuid = RICH_PROJECT_DETACHED_FROM.first
         detachedFromVersion = RICH_PROJECT_DETACHED_FROM.second
         inProduction = false
+        curtainTime = "19:30"
+        intervalLength = Duration.ofMinutes(20)
     }
 
     // 2 universes, 4 patches, 2 groups. The address is machine-local (Phase 2 cloud sync)
@@ -1197,7 +1209,7 @@ fun seedRichProject(state: State): Int = transaction(state.database) {
         text = "slow build, watch conductor"; color = "#ffb000"; tone = "warn"
     }
     // Bookmarks: one with a label, one without.
-    DaoPromptBookBookmark.new {
+    val actOneBookmark = DaoPromptBookBookmark.new {
         this.promptBook = promptBook; kind = "ACT"; title = "Act One"; label = "I"; page = 3; y = 0.05
     }
     DaoPromptBookBookmark.new {
@@ -1266,6 +1278,36 @@ fun seedRichProject(state: State): Int = transaction(state.database) {
     job("strips", "layer-a", JobKind.GROUPS, listOf(JobItem.Group("front-wash"), null, JobItem.Group("back-wash")))
     job("encoders", null, JobKind.WHEELS, listOf(JobItem.Function(Does.Level("rgbColour", ColourAxis.SATURATION), Subject.Selection), JobItem.Function(Does.FxSpeed, Subject.Selection)))
     job("keys", null, JobKind.TRANSPORT, listOf(JobItem.Record(RecordKind.STACK, stack1.uuid)))
+
+    // Runs (v66, show-time plan D12): a performance to Down with its phases and a scene, and a tech run
+    // stopped part way with a stop. Every optional field is set on one of them.
+    fun at(text: String): Instant = Instant.parse(text)
+    val performance = DaoShowRun.new {
+        this.project = project; kind = ShowRunKind.PERFORMANCE
+        startedAt = at("2026-12-05T18:55:00Z"); endedAt = at("2026-12-05T21:40:12.250Z"); endedBy = ShowRunEnd.DOWN
+        curtainAt = at("2026-12-05T19:30:00Z"); intervalLength = Duration.ofMinutes(20)
+        showReport = "Act One ran long: the fly cue held."
+    }
+    fun mark(run: DaoShowRun, kind: ShowRunMarkKind, startedAt: String, endedAt: String?, init: DaoShowRunMark.() -> Unit = {}) =
+        DaoShowRunMark.new {
+            this.run = run; this.kind = kind; this.startedAt = at(startedAt); this.endedAt = endedAt?.let(::at); init()
+        }
+    mark(performance, ShowRunMarkKind.PHASE, "2026-12-05T18:55:00Z", "2026-12-05T19:32:40Z") { phase = ShowPhase.PRE_SHOW; cueNumber = "0.5" }
+    mark(performance, ShowRunMarkKind.PHASE, "2026-12-05T19:32:40Z", "2026-12-05T21:40:12.250Z") {
+        phase = ShowPhase.ACT; bookmarkUuid = actOneBookmark.uuid; label = "I"; title = "Act One"; cueNumber = "1"
+    }
+    mark(performance, ShowRunMarkKind.SCENE, "2026-12-05T19:32:40Z", "2026-12-05T20:01:00Z") {
+        bookmarkUuid = RICH_PROJECT_SCENE_BOOKMARK; label = "I.1"; title = "The forest"; cueNumber = "1"
+    }
+    mark(performance, ShowRunMarkKind.PHASE, "2026-12-05T21:40:12.250Z", null) { phase = ShowPhase.DOWN; cueNumber = "99" }
+    val tech = DaoShowRun.new {
+        this.project = project; kind = ShowRunKind.TECH
+        startedAt = at("2026-12-03T14:00:00Z"); endedAt = at("2026-12-03T17:12:00Z"); endedBy = ShowRunEnd.STOPPED
+    }
+    mark(tech, ShowRunMarkKind.PHASE, "2026-12-03T14:00:00Z", "2026-12-03T17:12:00Z") {
+        phase = ShowPhase.ACT; bookmarkUuid = actOneBookmark.uuid; label = "I"; title = "Act One"
+    }
+    mark(tech, ShowRunMarkKind.STOP, "2026-12-03T15:10:00Z", "2026-12-03T15:45:30Z")
 
     // Wire up the show playhead to the first stack.
     project.activeStackId = stack1.id.value

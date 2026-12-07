@@ -119,9 +119,11 @@ class RecordRestoreTest : RouteIntegrationTest() {
 
     @Test
     fun `every portable folder is exported, restorable, labelled and has a row in the effects table`() {
-        val portable = SyncDispositions.folders + SyncDispositions.PROJECT_FOLDER
-        assertEquals(portable, RESTORABLE_FOLDERS, "every portable folder is restorable, and nothing else")
-        assertEquals(portable, ProjectExporter.FOLDERS, "the exporter writes every one")
+        val all = SyncDispositions.folders + SyncDispositions.PROJECT_FOLDER
+        assertEquals(all, ProjectExporter.FOLDERS, "the exporter writes every one")
+        // A log is never journaled, so never restored (show-time plan D13).
+        val portable = all - RecordFolders.LOGS
+        assertEquals(portable, RESTORABLE_FOLDERS, "every portable folder but the logs is restorable, and nothing else")
         assertEquals(portable, KindEffects.folders, "each sets off what its write would")
         assertTrue(portable.all { it in RecordLabeler.namedFolders }, "each is named in the History sheet")
         assertTrue(RecordFolders.SHOW_GROUP_ORDERS in RESTORABLE_FOLDERS)
