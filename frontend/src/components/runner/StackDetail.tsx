@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { ArrowLeft, PanelBottom, Pencil, SeparatorHorizontal, Zap } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -25,6 +25,9 @@ import type { CueStack } from '@/api/cueStacksApi'
 import { CueCardEditor } from './CueCardEditor'
 import { cuePlacesByCue } from '@/lib/cuePlaces'
 import { ShowMarkerRow } from './ShowMarkerRow'
+import { ActDivider } from './ActDivider'
+import { stackActDividers } from '@/lib/showTime'
+import { useShowActs } from '@/store/showTime'
 import { OutOfOrderBanner } from '@/components/runner/OutOfOrderBanner'
 import { cueNumberColumnChars, detectOutOfOrder } from '@/lib/cueNumber'
 import { UNLOCKED_WARNING_CLASS } from '@/lib/lockChrome'
@@ -203,6 +206,9 @@ export function StackDetail({
   }, [openedEntryId])
 
   const placesByCue = useMemo(() => cuePlacesByCue(stacks ?? [stack]), [stacks, stack])
+  // Where each act starts in this stack (show-time plan §4), from the desk's timing map.
+  const acts = useShowActs(projectId)
+  const actDividers = useMemo(() => stackActDividers(stack.id, stack.cues, acts), [stack.id, stack.cues, acts])
 
   const standardCount = useMemo(
     () => stack.cues.filter((c) => c.cueType === 'STANDARD').length,
@@ -414,29 +420,33 @@ export function StackDetail({
                     onRename={(name) => onMarkerRename(cue.entryId, name)}
                     onDelete={() => onMarkerDelete(cue.entryId)}
                     locked={locked}
+                    actStart={actDividers.folded.has(cue.entryId)}
                   />
                 )
               }
+              const actStart = actDividers.before.get(cue.entryId)
               return (
-                <CueCardEditor
-                  key={`entry-${cue.entryId}`}
-                  cue={cue}
-                  stackId={stack.id}
-                  projectId={projectId}
-                  places={placesByCue.get(cue.id)}
-                  expanded={isExpanded(cue.entryId)}
-                  onToggleExpanded={() => onToggleExpanded(cue.entryId)}
-                  isActive={cue.entryId === activeEntryId}
-                  isStandby={cue.entryId === standbyEntryId}
-                  isDone={completedSet.has(cue.id)}
-                  fadeStackId={fadeStackId}
-                  fadeSource={fadeSource}
-                  location={locationByCue?.get(cue.id) ?? null}
-                  onSetStandby={onSetStandby ? () => onSetStandby(cue.id, cue.entryId) : undefined}
-                  locked={locked}
-                  onRequestUnlock={onRequestUnlock}
-                  onDuplicated={onDuplicated}
-                />
+                <Fragment key={`entry-${cue.entryId}`}>
+                  {actStart != null && <ActDivider title={actStart.title} />}
+                  <CueCardEditor
+                    cue={cue}
+                    stackId={stack.id}
+                    projectId={projectId}
+                    places={placesByCue.get(cue.id)}
+                    expanded={isExpanded(cue.entryId)}
+                    onToggleExpanded={() => onToggleExpanded(cue.entryId)}
+                    isActive={cue.entryId === activeEntryId}
+                    isStandby={cue.entryId === standbyEntryId}
+                    isDone={completedSet.has(cue.id)}
+                    fadeStackId={fadeStackId}
+                    fadeSource={fadeSource}
+                    location={locationByCue?.get(cue.id) ?? null}
+                    onSetStandby={onSetStandby ? () => onSetStandby(cue.id, cue.entryId) : undefined}
+                    locked={locked}
+                    onRequestUnlock={onRequestUnlock}
+                    onDuplicated={onDuplicated}
+                  />
+                </Fragment>
               )
             })}
           </SortableContext>

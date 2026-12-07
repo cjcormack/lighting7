@@ -22,6 +22,7 @@ import { useOpenMobileDrawer } from './mobileDrawerContext'
 import { usePhoneHomeLink } from './phone/phoneChromeContext'
 import { PhoneHomeButton } from './phone/PhoneHomeButton'
 import { ImmersiveToggle } from './ImmersiveToggle'
+import { ShowTimeChip } from './ShowTimeChip'
 import { SaveStatusIndicator } from './SaveStatusIndicator'
 import { ArmedChip } from './effects/ArmedChip'
 import { CheckChip } from './check/CheckChip'
@@ -88,7 +89,7 @@ interface ShowHeaderProps {
  * contributes actions. Owns the stop-confirmation dialog so every view gets the same guard.
  *
  * **It is the row immersive leaves standing, and it carries the way back** (busk-chrome plan
- * D7, D11, D12; `Immersive.dc.html`). Three things it draws itself, so all four hosts get them
+ * D7, D11, D12; `Immersive.dc.html`). Four things it draws itself, so all four hosts get them
  * with no per-host wiring:
  *
  * - **The expand glyph** (`ImmersiveToggle`), after the host's `actions` and before the switcher:
@@ -100,6 +101,10 @@ interface ShowHeaderProps {
  * - **A red *Offline* chip, only while immersive and the socket is down** (D10). The app header's
  *   connection pill goes with the header; a chip that reads *Connected* all night is what
  *   immersive exists to remove, so only the state that matters comes back.
+ * - **The show time chip** (`ShowTimeChip`, show-time plan D1), after the host's `actions` and
+ *   before the expand glyph, while immersive too, on a show and not a venue, whose runs these are
+ *   not. It sits between the two fixed groups in a slot that shares the room left over with the
+ *   breadcrumbs, so it narrows, and at last vanishes, before Start/Stop could leave the row.
  * - **The mobile drawer's button, below `md` while immersive** (D10): there the hamburger in the
  *   app header is the only navigation, so it moves to this row's left edge. The drawer itself
  *   stays `Layout`'s; `mobileDrawerContext.ts` lends the opener.
@@ -191,7 +196,7 @@ export function ShowHeader({
         />
       </div>
 
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex min-w-0 items-center gap-2 overflow-x-clip empty:hidden">
         {/* Offline, and only offline, and only while immersive (D10): with the app header drawn its
             connection pill says this already. First in the group for the save pill's reason. */}
         {/* ARMED, while immersive: the app header that carries it is not drawn, and the arm is the
@@ -216,6 +221,10 @@ export function ShowHeader({
             pill appearing and clearing can't shift the Start/Stop button under the cursor. */}
         <SaveStatusIndicator />
         {actions}
+      </div>
+      {/* After the actions, so every chip that comes and goes is to its left (show-time plan D1). */}
+      {!isVenue && <ShowTimeChip projectId={projectId} className="-mx-1.5 max-w-80 flex-[1.5_1_0%]" />}
+      <div className="flex items-center gap-2 shrink-0">
         {phoneHome == null && <ImmersiveToggle immersive={immersive} />}
         {/* A venue has one live view, the Programmer (venue plan §4), so no switcher. */}
         {!isVenue && <ViewSwitcher current={view} projectId={projectId} />}

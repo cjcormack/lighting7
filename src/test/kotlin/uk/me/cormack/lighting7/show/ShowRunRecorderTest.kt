@@ -443,12 +443,134 @@ class ShowRunRecorderTest : RouteIntegrationTest() {
         at("2026-12-05T20:47:00Z"); go("q60")
         at("2026-12-05T21:40:00Z"); go("houseFull")
         assertTrue(runBlocking { recorder.setRecording(false, null) })
-        assertEquals(ShowRunEnd.DOWN, runs().single().first.endedBy, "a finished run is not discarded")
-        assertFalse(frame().recorded)
+        val (run, _) = runs().single()
+        assertEquals(ShowRunEnd.DOWN, run.endedBy, "a finished run is not discarded")
+        frame().let {
+            assertTrue(it.recorded, "the finished run is still recorded")
+            assertEquals(run.uuid.toString(), it.runId)
+            assertFalse(it.nextRecorded)
+            assertTrue(it.cameDown)
+        }
         at("2026-12-05T21:45:00Z"); stop()
+        assertTrue(frame().cameDown, "a Stop after Down leaves it a run that came down")
         at("2026-12-05T22:00:00Z"); start()
         assertEquals(1, runs().size)
         assertFalse(frame().recorded)
+    }
+
+    @Test
+    fun `a type chosen after Not recorded on an ended run turns the next Start's recording back on and leaves the run's type`() {
+        start()
+        at("2026-12-05T19:32:00Z"); go("q10")
+        at("2026-12-05T21:40:00Z"); go("houseFull")
+        runBlocking { recorder.setRecording(false, null) }
+        assertTrue(runBlocking { recorder.setRecording(true, ShowRunKind.PERFORMANCE) })
+        val (run, _) = runs().single()
+        assertEquals(ShowRunKind.TECH, run.kind, "the finished run's type is PATCH's")
+        assertTrue(frame().nextRecorded)
+        at("2026-12-05T21:45:00Z"); stop()
+        at("2026-12-05T22:00:00Z"); start()
+        assertEquals(2, runs().size, "the next Start records")
+        assertTrue(frame().recorded)
+    }
+
+    @Test
+    fun `Not recorded after a Stop discards the stopped run, and the next Start resumes it not recorded`() {
+        start()
+        at("2026-12-05T19:32:00Z"); go("q10")
+        at("2026-12-05T20:00:00Z"); stop()
+        assertFalse(frame().cameDown)
+        assertTrue(runBlocking { recorder.setRecording(false, null) })
+        assertTrue(runs().isEmpty(), "the stopped run is discarded, as mid-run")
+        frame().let {
+            assertFalse(it.recorded)
+            assertNull(it.runId)
+        }
+        at("2026-12-05T20:10:00Z"); start()
+        at("2026-12-05T20:20:00Z"); go("q11")
+        assertTrue(runs().isEmpty())
+        frame().let {
+            assertFalse(it.recorded)
+            assertEquals("Act 1", it.actLabel, "while the clock counts")
+        }
+        runBlocking { recorder.setRecording(true, null) }
+        val (run, marks) = runs().single()
+        assertEquals(Instant.parse("2026-12-05T19:00:00Z"), run.startedAt, "the stopped run was resumed")
+        val gap = marks.single { it.kind == ShowRunMarkKind.STOP }
+        assertEquals("2026-12-05T20:00:00Z" to "2026-12-05T20:10:00Z", gap.start to gap.end)
+    }
+
+    @Test
+    fun `a type chosen on a stopped run not recorded writes it and its marks, and the next Start resumes it`() {
+        start()
+        runBlocking { recorder.setRecording(false, null) }
+        at("2026-12-05T19:32:00Z"); go("q10")
+        at("2026-12-05T20:00:00Z"); stop()
+        assertTrue(runs().isEmpty())
+        assertTrue(runBlocking { recorder.setRecording(true, ShowRunKind.DRESS) })
+        runs().single().let { (run, marks) ->
+            assertEquals(ShowRunKind.DRESS, run.kind)
+            assertEquals(ShowRunEnd.STOPPED, run.endedBy)
+            assertEquals(Instant.parse("2026-12-05T20:00:00Z"), run.endedAt)
+            assertEquals(listOf(ShowPhase.PRE_SHOW, ShowPhase.ACT), marks.map { it.phase })
+        }
+        frame().let {
+            assertTrue(it.recorded)
+            assertEquals(runs().single().first.uuid.toString(), it.runId)
+        }
+        at("2026-12-05T20:10:00Z"); start()
+        val (run, marks) = runs().single()
+        assertNull(run.endedAt, "the next Start resumes it")
+        assertEquals(ShowRunKind.DRESS, run.kind)
+        val gap = marks.single { it.kind == ShowRunMarkKind.STOP }
+        assertEquals("2026-12-05T20:00:00Z" to "2026-12-05T20:10:00Z", gap.start to gap.end)
+    }
+
+    @Test
+    fun `a run open with no phase yet says the show is running and names the act Start act now opens`() {
+        start()
+        at("2026-12-05T19:10:00Z")
+        runBlocking { recorder.newRun() }
+        frame().let {
+            assertTrue(it.running)
+            assertNull(it.phase)
+            assertEquals("Act 1", it.targetLabel)
+        }
+        assertEquals(ShowRunRecorder.StartActOutcome.Started("Act 1"), runBlocking { recorder.startActNow() })
+        stop()
+        assertFalse(frame().running)
+    }
+
+    @Test
+    fun `a restart with the playhead set and no open run times the show as a fresh run not recorded`() {
+        start()
+        runBlocking { recorder.setRecording(false, null) }
+        at("2026-12-05T19:32:00Z")
+        val next = separateRecorder()
+        next.start()
+        next.goLanded(CueStackManager.LandedGo(act1Stack, entryIds.getValue("q10"), inRunningOrder = true, fireEvents = true))
+        runBlocking { next.flush() }
+        next.state.value.toMessage(clock.now).let {
+            assertTrue(it.running)
+            assertFalse(it.recorded)
+            assertEquals("Act 1", it.actLabel, "its GOs are timed")
+        }
+        assertTrue(runs().isEmpty())
+        next.stop()
+    }
+
+    @Test
+    fun `deleting the held ended run takes its runId off the frame`() {
+        start()
+        at("2026-12-05T19:32:00Z"); go("q10")
+        at("2026-12-05T20:00:00Z"); stop()
+        val uuid = runs().single().first.uuid
+        assertEquals(uuid.toString(), frame().runId)
+        assertEquals(true, runBlocking { recorder.deleteRun(uuid) })
+        frame().let {
+            assertNull(it.runId)
+            assertFalse(it.recorded)
+        }
     }
 
     @Test

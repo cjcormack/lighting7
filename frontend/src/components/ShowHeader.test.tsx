@@ -9,6 +9,9 @@ vi.mock('./check/CheckChip', () => ({ CheckChip: () => null }))
 vi.mock('./GrandMasterOverviewPanel', () => ({ GrandMasterImmersiveChip: () => <div data-testid="grand-master" /> }))
 vi.mock('./venue/VenueHeldChip', () => ({ VenueHeldChip: () => null }))
 vi.mock('./rigSafety/RigSafetyBanner', () => ({ RigSafetyImmersiveChip: () => null }))
+vi.mock('./ShowTimeChip', () => ({
+  ShowTimeChip: ({ className }: { className?: string }) => <div data-testid="show-time" className={className} />,
+}))
 const desk = { connected: true }
 vi.mock('@/store/status', () => ({ useIsDeskConnected: () => desk.connected }))
 const venue = { isVenue: false }
@@ -102,6 +105,40 @@ describe('ShowHeader', () => {
   // No test for "the breadcrumb names only the view": there is no `extra` prop to pass any more, so
   // that is a compile-time guarantee. A DOM assertion would only be brittle — "Show" appears in the
   // switcher pill as well as the trail.
+
+  it('draws the show time chip after the actions and before the expand glyph, so the chips that come and go are to its left (show-time D1)', () => {
+    for (const view of VIEWS) {
+      const { unmount } = draw({ view, actions: <button>lock</button> })
+      const chip = screen.getByTestId('show-time')
+      const glyph = screen.getByRole('button', { name: 'Expand over the app' })
+      expect(screen.getByText('lock').compareDocumentPosition(chip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(chip.compareDocumentPosition(glyph) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      unmount()
+    }
+  })
+
+  it('keeps Start/Stop in the row with the chip present: the chip grows into leftover room and nothing to Start/Stop’s right can shrink', () => {
+    // jsdom lays nothing out, so this pins the structure that keeps Start/Stop on screen in a browser.
+    for (const isShowActive of [true, false]) {
+      const { unmount } = draw({ isShowActive, actions: <button>lock</button> })
+      const chip = screen.getByTestId('show-time')
+      const go = screen.getByRole('button', { name: isShowActive ? 'Stop show' : 'Start show' })
+      expect(chip.compareDocumentPosition(go) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(chip.className).toMatch(/(^|\s)flex-\[[\d.]+_1_0%\]/)
+      expect(chip.className).toContain('max-w-80')
+      const fixed = go.closest('div')!
+      expect(fixed.className).toContain('shrink-0')
+      expect(fixed.contains(chip)).toBe(false)
+      expect(fixed.parentElement).toBe(chip.parentElement)
+      unmount()
+    }
+  })
+
+  it('draws no show time chip on a venue, whose runs these are not', () => {
+    venue.isVenue = true
+    draw({ view: 'programmer' })
+    expect(screen.queryByTestId('show-time')).toBeNull()
+  })
 
   it('renders the actions slot, where the lock control lives', () => {
     draw({ actions: <button>lock</button> })
@@ -243,6 +280,12 @@ describe('ShowHeader on a phone', () => {
     expect(container.querySelector('[data-phone-home-link]')).toBe(home)
     expect(screen.queryByRole('button', { name: 'Open navigation' })).toBeNull()
     expect(screen.queryByRole('button', { name: /Expand over the app|Show the app/ })).toBeNull()
+  })
+
+  it('keeps the show time chip on the phone runner, where the same component stacks itself', () => {
+    media.desktop = false
+    onPhone('show')
+    expect(screen.getByTestId('show-time')).toBeInTheDocument()
   })
 
   it('carries what the hidden app header said, as while immersive, with the fact off', () => {

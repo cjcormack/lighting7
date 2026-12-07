@@ -162,7 +162,7 @@ have. **A citation of `CLAUDE.md §<heading>` that is not a heading here is a he
 - [docs/ui-kit.md](docs/ui-kit.md): Sheet kit; List shell; Library sheets; The editor kit; The cell editor's three forms
 - [docs/ui-programmer.md](docs/ui-programmer.md): The fixture sheet; Applying to a selection; The desk selection has a mask; One selection, two shapes; The programmer's keyboard; ⌘K on the programmer; The programmer's undo; Undo; The programmer's scoped grid; The programmer's tables; Fixture colours
 - [docs/ui-busk.md](docs/ui-busk.md): Looks, palettes and layers; The busk layout; Focus and the side sheet; The rig; The hand
-- [docs/ui-show.md](docs/ui-show.md): Cues, Stacks & Triggers; Speed Masters; A stack's FX amount; Move in dark; The grand master; Make rig safe and Quit desk; The Prompt Book's find, pages and Back; The Prompt Book's bookmarks and Contents; The Prompt Book's rail headings, the strip and the keys
+- [docs/ui-show.md](docs/ui-show.md): Cues, Stacks & Triggers; Speed Masters; A stack's FX amount; Move in dark; The grand master; Make rig safe and Quit desk; Show time; The Prompt Book's find, pages and Back; The Prompt Book's bookmarks and Contents; The Prompt Book's rail headings, the strip and the keys
 - [docs/ui-stage-views.md](docs/ui-stage-views.md): Stage views
 - [docs/ui-shell.md](docs/ui-shell.md): Scripts; Scenes & Chases; Fixtures; Channels; The MIDI surface view; Windows, full screen and the hand; Desk accounts; Cloud sync — a project on GitHub; In-app updates; Remote access; Lighting7 Cloud; Sentry; Navigation Registry; The app bar and the switcher; A project's home; Phones
 - [docs/ui-phone.md](docs/ui-phone.md): Phone home; The phone shell; Check; Notes; Control; The Check chip; Keep awake
@@ -226,8 +226,8 @@ not stylistic:
    own per-key subscription through `useSyncExternalStore` instead — `useChannelValue` and its
    neighbours in `hooks/useAttributeValues.ts`.
 
-The census as of this writing, so a new slice can see which company it is in: **34 module-scope
-sites across 24 slices** (`grep -n '^lightingApi\.' src/store/*.ts`), and **three deferred**, all
+The census as of this writing, so a new slice can see which company it is in: **35 module-scope
+sites across 25 slices** (`grep -n '^lightingApi\.' src/store/*.ts`), and **three deferred**, all
 started from `main.tsx` — `looks`, `palettes`, `programmerErrors`. The imbalance is
 the rule working, not drift: form 1 is the default and form 2 is the exception, and the three are
 exactly the slices the sidebar and the first paint reach. `store/windows.ts` is on the sidebar's
