@@ -59,11 +59,11 @@ class ArtNetSocket(val bindPort: Int = ART_NET_PORT) : AutoCloseable {
             val opened = try {
                 bound(bindPort).also { listening = true }
             } catch (e: SocketException) {
-                log.warn("Art-Net port {} is unavailable; sending from an ephemeral port", bindPort, e)
+                ArtNetLogThread.log { log.warn("Art-Net port {} is unavailable; sending from an ephemeral port", bindPort, e) }
                 try {
                     bound(0)
                 } catch (e: SocketException) {
-                    log.error("No socket for Art-Net output", e)
+                    ArtNetLogThread.log { log.error("No socket for Art-Net output", e) }
                     null
                 }
             }

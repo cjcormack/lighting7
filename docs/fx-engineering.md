@@ -3034,7 +3034,7 @@ set. Every client hits this: an indicator mounts before its master-1 lookup reso
 | Component | Thread | Notes |
 |-----------|--------|-------|
 | MasterClock (one per speed master) | `Dispatchers.Default` | Tick generation; each tick nudges the bank's conflated wake channel |
-| FxEngine wake sources | `Dispatchers.Default` | Two coroutines: one forwards the bank's wake, one is the 20 ms ticker; each sets its flag and wakes the pass |
+| FxEngine wake sources | `Dispatchers.Default`, `fx-timer` | Two coroutines: one forwards the bank's wake (`Default`), one is the 20 ms ticker (`fx-timer`, `FxEngine.tickerDispatcher`, a thread that times its own `delay`s rather than leaving them to kotlinx's shared `DefaultExecutor`); each sets its flag and wakes the pass |
 | FxEngine compose pass | `Dispatchers.Default` | One coroutine running one `composePass` per wake, at most every 5 ms, under `passLock` |
 | DMX output | Per-universe coroutine | ArtNet transmission |
 | REST handlers | Ktor I/O | Request handling |

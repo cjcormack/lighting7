@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import uk.me.cormack.lighting7.dmx.PacketRateCounter
+import uk.me.cormack.lighting7.process.timedDispatcher
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -23,7 +24,7 @@ import java.util.concurrent.ConcurrentHashMap
  * - delta suppression against `lastSentBytes` before calling [MidiSendTarget.send]
  * - consecutive-error backoff
  */
-@OptIn(DelicateCoroutinesApi::class, ObsoleteCoroutinesApi::class, ExperimentalCoroutinesApi::class)
+@OptIn(DelicateCoroutinesApi::class, ObsoleteCoroutinesApi::class)
 class KtMidiController internal constructor(
     override val handle: MidiDeviceHandle,
     private val sendTarget: MidiSendTarget?,
@@ -71,7 +72,7 @@ class KtMidiController internal constructor(
     private val lastSentBytes = ConcurrentHashMap<MidiControlKey, ByteArray>()
     private val pendingSignal = Channel<Unit>(Channel.CONFLATED)
 
-    private val threadContext = newSingleThreadContext("MidiThread-${handle.displayKey}")
+    internal val threadContext = timedDispatcher("MidiThread-${handle.displayKey}")
     private val scope = CoroutineScope(parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[Job]))
     private val transmitJob: Job
     private var closed = false
@@ -121,7 +122,7 @@ class KtMidiController internal constructor(
     private suspend fun runTransmissionLoop(target: MidiSendTarget) {
         // Default initialDelayMillis == delayMillis, so a long transmitIntervalMs in tests
         // means the first tick is also far in the future — tests drive drains via flushForTest().
-        val tick = ticker(delayMillis = transmitIntervalMs)
+        val tick = ticker(delayMillis = transmitIntervalMs, context = threadContext)
         var consecutiveErrors = 0
         try {
             while (currentCoroutineContext().isActive) {

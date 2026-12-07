@@ -111,7 +111,7 @@ All code lives under `src/main/kotlin/uk/me/cormack/lighting7/midi/`.
 | File | Purpose |
 |---|---|
 | `MidiController.kt` | Transport interface (relaxed from `sealed` — see Phase 4 change log in plan). Exposes `input: SharedFlow<MidiInputEvent>`, `sendFeedback(MidiFeedbackMessage)`, `close()`. Test-seam interfaces: `MidiSendTarget`, `MidiInputSource`, `MidiAccessSource`. |
-| `KtMidiController.kt` | ktmidi-backed implementation. Dedicated `newSingleThreadContext("MidiThread-${displayKey}")`; per-`MidiControlKey` conflated channels; 60 Hz transmission loop with delta suppression. Logs every byte in and out as `midi-raw in` / `midi-raw out` under `uk.me.cormack.lighting7.midi.raw` (DEBUG, on by default via the package logger) — the wire itself, separate from what the parser and router make of it. |
+| `KtMidiController.kt` | ktmidi-backed implementation. Dedicated `timedDispatcher("MidiThread-${displayKey}")`; per-`MidiControlKey` conflated channels; 60 Hz transmission loop with delta suppression. Logs every byte in and out as `midi-raw in` / `midi-raw out` under `uk.me.cormack.lighting7.midi.raw` (DEBUG, on by default via the package logger) — the wire itself, separate from what the parser and router make of it. |
 | `KtmidiAccessSource.kt` | Wraps a ktmidi `MidiAccess` into the `MidiAccessSource` abstraction. `createPlatformKtmidiAccess()` picks `LibreMidiAccess` (native libremidi via Panama FFM) on macOS / Linux and falls back to `JvmMidiAccess` (`javax.sound.midi`) on Windows, where libremidi-panama lacks an arm64 binary and its x64 binary trips an LLP64 ABI bug. |
 | `MidiInputEvent.kt` | Sealed ADT: `NoteOn` / `NoteOff` / `ControlChange` / `PitchBend` / `SysEx`. |
 | `MidiFeedbackMessage.kt` | Outbound ADT with `controlKey` for conflation and `encode(): ByteArray`. |
@@ -175,7 +175,7 @@ All code lives under `src/main/kotlin/uk/me/cormack/lighting7/midi/`.
 
 Concurrency shape deliberately mirrors [ArtNetController](dmx-engineering.md):
 
-- **One dedicated single-thread context per device** — `newSingleThreadContext("MidiThread-${handle.displayKey}")`. All outbound sends happen on this thread.
+- **One dedicated single-thread context per device** — `timedDispatcher("MidiThread-${handle.displayKey}")`. All outbound sends happen on this thread, and its ticker is timed there too.
 - **Per-`MidiControlKey` conflated Kotlin channels** — last-write-wins. Rapid updates to the same LED coalesce.
 - **Conflated `pendingSignal`** acts as the "there's work" flag; idle ticks do no work.
 - **60 Hz transmit loop** (`DEFAULT_TRANSMIT_INTERVAL_MS = 17L`) — slightly faster than the ArtNet loop's 25 ms default to keep LED response crisp. Independent of it: the ArtNet interval is now per-universe and configurable, so this is a fixed choice for surface feel rather than a value derived from the DMX rate.
