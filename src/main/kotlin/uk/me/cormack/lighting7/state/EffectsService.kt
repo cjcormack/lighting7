@@ -2,6 +2,7 @@ package uk.me.cormack.lighting7.state
 
 import uk.me.cormack.lighting7.telemetry.reportingExceptionHandler
 import uk.me.cormack.lighting7.telemetry.LiveSentryContext
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
@@ -39,6 +41,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.atomic.AtomicLong
 
 private val logger = LoggerFactory.getLogger("EffectsService")
 
@@ -48,15 +51,23 @@ private val logger = LoggerFactory.getLogger("EffectsService")
  *
  * - **Arming is desk-wide and lapses.** One arm for every window, every surface and every cannon,
  *   held for [DEFAULT_ARM] unless the arm asks for longer, and dropped early on a disarm, a project
- *   switch or any stack stop. It is runtime only: a restart comes up disarmed. While armed (and not
- *   rehearsing) it holds every cannon's arm channel high through the show's [TriggerOutput].
- * - **A fire is a pulse.** The trigger channel goes to [FixtureTriggers.FIRE_LEVEL] for
- *   [FixtureTriggers.PULSE] and back to idle, timed here, written above composition through the
- *   trigger output. It needs the arm and a cartridge in the tube; an empty tube warns and sends
- *   nothing. A fire never clears the cartridge: it stamps the tube's last fired time, and the tube
- *   fires again, once its pulse has ended: a fire inside it is refused, as one channel cannot pulse twice.
- * - **Fire all loaded** pulses every tube with a cartridge together, under one arm check; with none
- *   loaded it sends nothing and says so once.
+ *   switch or any stack stop. It is runtime only: a restart comes up disarmed. The arm is the desk's
+ *   gate, not a channel: armed or not, every cannon channel sits idle outside a fire.
+ * - **A fire selects, then fires** (the Twin Shot manual's order), timed here by [FireTiming] and
+ *   written above composition through the show's [TriggerOutput]: the tube's channel goes high, its
+ *   master follows [FireTiming.selectLead] later, the two stay high for [FireTiming.minimumFire] — or
+ *   longer, while a held fire is held, up to [FireTiming.maxHold] — then the master drops and the
+ *   tube's channel [FireTiming.releaseLag] after it. A tube fired while another on its cannon holds
+ *   the master joins that fire, and the master stays up until the later fire ends. It needs the arm
+ *   and a cartridge in the tube; an empty tube warns and sends nothing. A fire never clears the
+ *   cartridge: it stamps the tube's last fired time, and the tube fires again once its fire has
+ *   ended: a fire inside it is refused, as one channel cannot rise twice.
+ * - **Fire all loaded** selects every tube with a cartridge in one frame and raises their masters
+ *   together [FireTiming.selectLead] later, under one arm check; with none loaded it sends nothing
+ *   and says so once.
+ * - **A held fire** (the panel's hold-to-fire button) answers a hold id, and stays open until
+ *   [release] names it, never shorter than [FireTiming.minimumFire] nor longer than
+ *   [FireTiming.maxHold]. A disarm, a lapse, a switch or going blind ends it at once.
  * - **Rehearsal.** While the programmer is blind, or when the caller asks (a window whose vis source
  *   is the programmer), a fire is *rehearsed*: it is announced to every window — so the confetti
  *   still flies in every Stage view — and nothing reaches the wire, no arm or cartridge is needed and
@@ -120,11 +131,12 @@ class EffectsService(private val state: State) {
 
     /** What a request to fire one tube came to. */
     sealed interface FireOutcome {
-        data class Done(val fired: Fired) : FireOutcome
+        /** [holdId] names a held fire for [release]; null for a fire that ends by itself, and a rehearsal. */
+        data class Done(val fired: Fired, val holdId: Long? = null) : FireOutcome
         data object Unarmed : FireOutcome
         /** The tube holds no cartridge: nothing is sent. */
         data object NoCartridge : FireOutcome
-        /** The tube is still in its last fire's pulse, which one channel cannot repeat: nothing is sent or stamped. */
+        /** The tube is still in its last fire, which one channel cannot repeat: nothing is sent or stamped. */
         data object StillFiring : FireOutcome
         data class Unknown(val message: String) : FireOutcome
         /** The show is behind its venue on output ([VenueHoldService]): nothing is sent. */
@@ -133,12 +145,15 @@ class EffectsService(private val state: State) {
 
     /** What *fire all loaded* came to. */
     sealed interface FireLoadedOutcome {
-        /** Every tube that fired (or, rehearsed, every tube on the rig); a tube still in its pulse is announced and left out. */
-        data class Done(val fired: List<Fired>) : FireLoadedOutcome
+        /**
+         * Every tube that fired (or, rehearsed, every tube on the rig); a tube still in its last fire is
+         * announced and left out. [holdId] as for one tube.
+         */
+        data class Done(val fired: List<Fired>, val holdId: Long? = null) : FireLoadedOutcome
         data object Unarmed : FireLoadedOutcome
         /** No tube on the rig holds a cartridge (rehearsed, no tube at all): nothing is sent, and the skip is announced once. */
         data object NoCartridge : FireLoadedOutcome
-        /** Every loaded tube is still in its last fire's pulse: nothing is sent, stamped or announced. */
+        /** Every loaded tube is still in its last fire: nothing is sent, stamped or announced. */
         data object StillFiring : FireLoadedOutcome
         /** No show is running, or its cartridges are not read yet (fail closed). */
         data class NotReady(val message: String) : FireLoadedOutcome
@@ -199,7 +214,7 @@ class EffectsService(private val state: State) {
     @Volatile
     private var show: Show? = null
 
-    /** The show's lifetime: pulses, the lapse and pending events all die with it on a switch. */
+    /** The show's lifetime: fires, the lapse and pending events all die with it on a switch. */
     private var scope = newScope()
     private var lapseJob: Job? = null
 
@@ -225,8 +240,16 @@ class EffectsService(private val state: State) {
      */
     private val switched = HashSet<Pair<UUID, String>>()
 
-    /** Each tube's latest pulse, by (fixture key, trigger): only the latest fire's timer ends it. */
-    private val pulseGenerations = ConcurrentHashMap<Pair<String, String>, Long>()
+    /** Each tube's latest fire, by (fixture key, trigger): only the latest fire's timer moves it on. */
+    private val fireGenerations = ConcurrentHashMap<Pair<String, String>, Long>()
+
+    /** Held fires awaiting their [release], by hold id. */
+    private val holds = ConcurrentHashMap<Long, CompletableDeferred<Unit>>()
+    private val holdIds = AtomicLong()
+
+    /** How a fire is timed; tests shorten it. */
+    @Volatile
+    internal var timing: FireTiming = FireTiming.DEFAULT
 
     /** Patch key → uuid for the current project, so a fire by key reaches its uuid-keyed cartridges. */
     @Volatile
@@ -248,7 +271,7 @@ class EffectsService(private val state: State) {
     // ─── Lifecycle ───────────────────────────────────────────────────────────────────────────
 
     /**
-     * Follow [next], disarmed: called at start and on every project switch. The old show's pulses,
+     * Follow [next], disarmed: called at start and on every project switch. The old show's fires,
      * lapse and pending events go with it, and its cartridges are read afresh.
      */
     fun attach(next: Show) {
@@ -266,9 +289,9 @@ class EffectsService(private val state: State) {
             cartridgesRead = false
         }
         previous?.fixtures?.unregisterListener(listener)
-        previous?.triggerOutput?.let { it.setArmHigh(false); it.endAllPulses() }
+        previous?.triggerOutput?.endAll()
+        endHolds()
         next.fixtures.registerListener(listener)
-        next.triggerOutput.setArmHigh(false)
         publish()
         submit { loadTubes(next) }
     }
@@ -292,7 +315,7 @@ class EffectsService(private val state: State) {
     fun arm(seconds: Long? = null): ArmState {
         state.venueHold.refuseEffectsIfHeld()
         val length = Duration.ofSeconds((seconds ?: DEFAULT_ARM.seconds).coerceIn(MIN_ARM.seconds, MAX_ARM.seconds))
-        val current = show ?: return _armed.value
+        show ?: return _armed.value
         synchronized(lock) {
             if (!_armed.value.armed) armEpoch++
             lapseJob?.cancel()
@@ -306,7 +329,6 @@ class EffectsService(private val state: State) {
             }
             _armed.value = _armed.value.copy(armedUntilMs = until)
         }
-        current.triggerOutput.setArmHigh(!blind(current))
         logger.info("Desk armed for {} s", length.seconds)
         publish()
         return _armed.value
@@ -326,7 +348,8 @@ class EffectsService(private val state: State) {
             lapseJob = null
             _armed.value = _armed.value.copy(armedUntilMs = null)
         }
-        show?.triggerOutput?.let { it.setArmHigh(false); it.endAllPulses() }
+        show?.triggerOutput?.endAll()
+        endHolds()
         if (wasArmed) logger.info("Desk disarmed ({})", why)
         publish()
         return _armed.value
@@ -351,10 +374,16 @@ class EffectsService(private val state: State) {
         if (_armed.value.armed) disarm("stack $stackId stopped")
     }
 
-    /** The programmer went blind or came back: arm channels follow, and fires rehearse or not. */
+    /** The programmer went blind or came back: fires rehearse or not, and going blind ends every real fire in flight. */
     fun onBlindChanged() {
         val current = show ?: return
-        current.triggerOutput.setArmHigh(_armed.value.armed && !blind(current))
+        // Under the lock a fire selects in, so a fire racing the turn-on is either ended here or sees Blind.
+        synchronized(lock) {
+            if (blind(current)) {
+                current.triggerOutput.endAll()
+                endHolds()
+            }
+        }
         publish()
     }
 
@@ -364,9 +393,10 @@ class EffectsService(private val state: State) {
 
     /**
      * Fire one tube now. [rehearse] asks for a rehearsal whatever the desk's state — a window whose
-     * vis source is the programmer; a blind programmer rehearses every fire anyway.
+     * vis source is the programmer; a blind programmer rehearses every fire anyway. [hold] keeps a real
+     * fire open until [release] names the hold id it answers.
      */
-    fun fire(fixtureKey: String, trigger: String, source: Source, rehearse: Boolean = false, cueId: Int? = null): FireOutcome {
+    fun fire(fixtureKey: String, trigger: String, source: Source, rehearse: Boolean = false, cueId: Int? = null, hold: Boolean = false): FireOutcome {
         val current = show ?: return FireOutcome.Unknown("The show is not running")
         val rehearsal = rehearse || blind(current)
         // First: a show behind its venue on output fires nothing, and saying so names the reason that matters.
@@ -383,32 +413,40 @@ class EffectsService(private val state: State) {
             if (!cartridgesRead) return FireOutcome.Unknown("The desk is still reading the cannons' cartridges — try again in a moment")
             val uuid = patchUuids[fixtureKey] ?: lookUpPatch(current, fixtureKey)
                 ?: return FireOutcome.Unknown("'$fixtureKey' is not a patched fixture in this project")
-            // The check, the pulse and the stamp are one step under the lock, and the write is queued in
-            // it, so the worker writes in the order memory changed.
-            val pulse = synchronized(lock) {
+            // The check, the selection and the stamp are one step under the lock, and the write is
+            // queued in it, so the worker writes in the order memory changed.
+            val tube = fixtureKey to resolved.name
+            val started = synchronized(lock) {
                 if (!_armed.value.armed) return FireOutcome.Unarmed
+                // Gone blind since the check above: rehearsed. [onBlindChanged] ends fires under this lock.
+                if (blind(current)) return@synchronized null
                 val cartridge = cartridges[uuid to resolved.name] ?: return FireOutcome.NoCartridge
-                if (current.triggerOutput.isPulsing(fixtureKey, resolved.name)) return FireOutcome.StillFiring
-                pulseLocked(current, uuid, fixtureKey, resolved.name, cartridge, at)
-                    ?: return FireOutcome.Unknown(unknownTrigger(current, fixtureKey, trigger))
+                if (current.triggerOutput.isFiring(fixtureKey, resolved.name)) return FireOutcome.StillFiring
+                if (current.triggerOutput.select(listOf(tube)).isEmpty()) return FireOutcome.Unknown(unknownTrigger(current, fixtureKey, trigger))
+                stampLocked(uuid, fixtureKey, resolved.name, cartridge, at) to newHold(hold)
             }
-            endPulseLater(current, fixtureKey, resolved.name, pulse)
-            logger.info("Fired '{}' on '{}' ({})", resolved.name, fixtureKey, source)
-            publish()
-        } else {
-            logger.info("Rehearsed '{}' on '{}' ({})", resolved.name, fixtureKey, source)
+            if (started != null) {
+                val (generation, holdId) = started
+                runFire(current, listOf(tube to generation), holdId)
+                logger.info("Fired '{}' on '{}' ({}{})", resolved.name, fixtureKey, source, if (holdId != null) ", held" else "")
+                publish()
+                val fired = Fired(fixtureKey, fixtureName, resolved.name, resolved.spec.label, at, false, source, cueId)
+                _fired.tryEmit(fired)
+                return FireOutcome.Done(fired, holdId)
+            }
         }
-        val fired = Fired(fixtureKey, fixtureName, resolved.name, resolved.spec.label, at, rehearsal, source, cueId)
+        logger.info("Rehearsed '{}' on '{}' ({})", resolved.name, fixtureKey, source)
+        val fired = Fired(fixtureKey, fixtureName, resolved.name, resolved.spec.label, at, true, source, cueId)
         _fired.tryEmit(fired)
         return FireOutcome.Done(fired)
     }
 
     /**
-     * Fire every tube holding a cartridge, under one arm check: their pulses start in one frame and end
-     * together. Rehearsed — blind, or [rehearse] — it draws every tube of every cannon, cartridge or
-     * not, and records nothing. With nothing to fire it sends nothing and announces `NO_CARTRIDGE` once.
-     * Tubes in [except], by (fixture key, trigger name), are left out; when they were all it had, it
-     * sends and announces nothing.
+     * Fire every tube holding a cartridge, under one arm check: selected in one frame, their masters
+     * raised together [FireTiming.selectLead] later, their fire ended together. [hold] as for one
+     * tube. Rehearsed (blind, or [rehearse]) it draws every tube on the rig and records nothing. With
+     * nothing to fire it sends nothing and announces `NO_CARTRIDGE` once. Tubes in [except] are left
+     * out; when they were all it had, it sends and announces nothing.
      */
     fun fireLoaded(
         source: Source,
@@ -416,6 +454,7 @@ class EffectsService(private val state: State) {
         cueId: Int? = null,
         cueLabel: String? = null,
         except: Set<Pair<String, String>> = emptySet(),
+        hold: Boolean = false,
     ): FireLoadedOutcome {
         val current = show ?: return FireLoadedOutcome.NotReady("The show is not running")
         val rehearsal = rehearse || blind(current)
@@ -423,7 +462,7 @@ class EffectsService(private val state: State) {
         val at = nowUtc()
         val patched = current.triggerOutput.allTriggers()
         val triggers = patched.filter { (it.fixtureKey to it.trigger.name) !in except }
-        if (rehearsal) {
+        fun rehearseAll(): FireLoadedOutcome {
             if (patched.isEmpty()) {
                 announce(SkipReason.NO_CARTRIDGE, cuePrefix(cueLabel) + "No tube is patched: rehearsing fire all loaded drew nothing", emptyList(), source, cueId, cueLabel)
                 return FireLoadedOutcome.NoCartridge
@@ -433,14 +472,18 @@ class EffectsService(private val state: State) {
             emitAll(fired)
             return FireLoadedOutcome.Done(fired)
         }
+        if (rehearsal) return rehearseAll()
         if (!_armed.value.armed) return FireLoadedOutcome.Unarmed
         if (!cartridgesRead) return FireLoadedOutcome.NotReady("The desk is still reading the cannons' cartridges — try again in a moment")
         // A cannon patched since the read, which the worker's refresh has not reached yet, is looked up
         // as a single fire looks it up, so its cartridges are neither missed nor guessed.
         patched.map { it.fixtureKey }.distinct().filter { it !in patchUuids }.forEach { lookUpPatch(current, it) }
         val stillFiring = mutableListOf<Pair<String, String>>()
-        val pulsed = synchronized(lock) {
+        var holdId: Long? = null
+        val firing = synchronized(lock) {
             if (!_armed.value.armed) return FireLoadedOutcome.Unarmed
+            // Gone blind since the check above: rehearsed, as for one tube.
+            if (blind(current)) return@synchronized null
             val allLoaded = patched.mapNotNull { owned ->
                 val uuid = patchUuids[owned.fixtureKey] ?: return@mapNotNull null
                 cartridges[uuid to owned.trigger.name]?.let { Triple(owned, uuid, it) }
@@ -452,18 +495,20 @@ class EffectsService(private val state: State) {
                 return FireLoadedOutcome.NoCartridge
             }
             val ready = loaded.filter { (owned) ->
-                val pulsing = current.triggerOutput.isPulsing(owned.fixtureKey, owned.trigger.name)
-                if (pulsing) stillFiring += owned.fixtureKey to owned.trigger.name
-                !pulsing
+                val busy = current.triggerOutput.isFiring(owned.fixtureKey, owned.trigger.name)
+                if (busy) stillFiring += owned.fixtureKey to owned.trigger.name
+                !busy
             }
-            // Every loaded tube is mid-pulse: refused as a single fire inside its pulse is, unannounced.
+            // Every loaded tube is mid-fire: refused as a single fire inside its last is, unannounced.
             if (ready.isEmpty()) return FireLoadedOutcome.StillFiring
-            val started = current.triggerOutput.startPulses(ready.map { (owned) -> owned.fixtureKey to owned.trigger.name })
-            ready.filter { (owned) -> (owned.fixtureKey to owned.trigger.name) in started }.map { (owned, uuid, cartridge) ->
+            val started = current.triggerOutput.select(ready.map { (owned) -> owned.fixtureKey to owned.trigger.name })
+            val stamped = ready.filter { (owned) -> (owned.fixtureKey to owned.trigger.name) in started }.map { (owned, uuid, cartridge) ->
                 owned to stampLocked(uuid, owned.fixtureKey, owned.trigger.name, cartridge, at)
             }
-        }
-        if (pulsed.isEmpty()) {
+            if (stamped.isNotEmpty()) holdId = newHold(hold)
+            stamped
+        } ?: return rehearseAll()
+        if (firing.isEmpty()) {
             announce(SkipReason.NO_CARTRIDGE, cuePrefix(cueLabel) + "The loaded tubes left the rig before they could fire: fire all loaded sent nothing", emptyList(), source, cueId, cueLabel)
             return FireLoadedOutcome.NoCartridge
         }
@@ -474,49 +519,68 @@ class EffectsService(private val state: State) {
                 stillFiring, source, cueId, cueLabel,
             )
         }
-        scope.launch {
-            delay(FixtureTriggers.PULSE.toMillis())
-            current.triggerOutput.endPulses(
-                pulsed.filter { (o, generation) -> pulseGenerations[o.fixtureKey to o.trigger.name] == generation }
-                    .map { (o) -> o.fixtureKey to o.trigger.name },
-            )
-        }
-        logger.info("Fired all loaded: {} ({})", pulsed.joinToString { (o) -> "'${o.trigger.name}' on '${o.fixtureKey}'" }, source)
+        runFire(current, firing.map { (o, generation) -> (o.fixtureKey to o.trigger.name) to generation }, holdId)
+        logger.info("Fired all loaded: {} ({}{})", firing.joinToString { (o) -> "'${o.trigger.name}' on '${o.fixtureKey}'" }, source, if (holdId != null) ", held" else "")
         publish()
-        val fired = pulsed.map { (o) -> Fired(o.fixtureKey, o.fixtureName, o.trigger.name, o.trigger.spec.label, at, false, source, cueId) }
+        val fired = firing.map { (o) -> Fired(o.fixtureKey, o.fixtureName, o.trigger.name, o.trigger.spec.label, at, false, source, cueId) }
         emitAll(fired)
-        return FireLoadedOutcome.Done(fired)
+        return FireLoadedOutcome.Done(fired, holdId)
     }
+
+    /**
+     * End the held fire [holdId] answered: at once if it has been open for [FireTiming.minimumFire],
+     * otherwise when it has. False for a hold that has already ended — released, capped or stopped.
+     */
+    fun release(holdId: Long): Boolean = holds.remove(holdId)?.complete(Unit) ?: false
 
     private fun emitAll(fired: List<Fired>) {
         val dropped = fired.count { !_fired.tryEmit(it) }
         if (dropped > 0) logger.warn("{} of {} fire announcement(s) dropped: a window is not keeping up", dropped, fired.size)
     }
 
-    /**
-     * Raise one tube's pulse, stamp its cartridge and queue the write: under [lock], so the worker
-     * writes in the order memory changed. Returns the pulse's generation, or null when the show has no
-     * such trigger.
-     */
-    private fun pulseLocked(current: Show, uuid: UUID, fixtureKey: String, trigger: String, cartridge: Fitted, at: Instant): Long? {
-        if (!current.triggerOutput.startPulse(fixtureKey, trigger)) return null
-        return stampLocked(uuid, fixtureKey, trigger, cartridge, at)
-    }
-
-    /** Stamp a tube whose pulse has started and queue the write, under [lock]; returns the pulse's generation. */
+    /** Stamp a tube whose fire has started and queue the write, under [lock]; returns the fire's generation. */
     private fun stampLocked(uuid: UUID, fixtureKey: String, trigger: String, cartridge: Fitted, at: Instant): Long {
         // Two fires racing to the lock keep the later time, whichever reaches it first.
         val stamp = cartridge.lastFiredAt?.let { maxOf(it, at) } ?: at
         cartridges[uuid to trigger] = Fitted(lastFiredAt = stamp)
         submit { writeFired(uuid, trigger, stamp) }
-        // A disarm ends a pulse early, so a fire after it must not be cut short by the old timer.
-        return pulseGenerations.merge(fixtureKey to trigger, 1L, Long::plus)!!
+        // A disarm ends a fire early, so a fire after it must not be moved on by the old timer.
+        return fireGenerations.merge(fixtureKey to trigger, 1L, Long::plus)!!
     }
 
-    private fun endPulseLater(current: Show, fixtureKey: String, trigger: String, generation: Long) {
+    /** A hold id registered for [release], under [lock]; null when [hold] is false. */
+    private fun newHold(hold: Boolean): Long? {
+        if (!hold) return null
+        val id = holdIds.incrementAndGet()
+        holds[id] = CompletableDeferred()
+        return id
+    }
+
+    /** Let every held fire's timer run out: the fires themselves were just ended. */
+    private fun endHolds() {
+        holds.keys.toList().forEach { id -> holds.remove(id)?.complete(Unit) }
+    }
+
+    /**
+     * Time the fire of [tubes], already selected, each with its generation: raise their masters, hold,
+     * release, then drop their channels. Each step touches only the tubes whose latest fire is still
+     * this one, so a disarm, or a later fire after one, is never undone by this timer.
+     */
+    private fun runFire(current: Show, tubes: List<Pair<Pair<String, String>, Long>>, holdId: Long?) {
+        val t = timing
+        val held = holdId?.let { holds[it] }
+        fun live() = tubes.filter { (tube, generation) -> fireGenerations[tube] == generation }.map { it.first }
         scope.launch {
-            delay(FixtureTriggers.PULSE.toMillis())
-            if (pulseGenerations[fixtureKey to trigger] == generation) current.triggerOutput.endPulse(fixtureKey, trigger)
+            delay(t.selectLead.toMillis())
+            current.triggerOutput.open(live())
+            delay(t.minimumFire.toMillis())
+            if (held != null) {
+                withTimeoutOrNull((t.maxHold - t.minimumFire).toMillis().coerceAtLeast(0)) { held.await() }
+                holds.remove(holdId)
+            }
+            current.triggerOutput.release(live())
+            delay(t.releaseLag.toMillis())
+            current.triggerOutput.end(live())
         }
     }
 
@@ -806,6 +870,27 @@ class EffectsService(private val state: State) {
 
     private fun newScope() =
         CoroutineScope(SupervisorJob() + Dispatchers.Default + LiveSentryContext() + reportingExceptionHandler(EffectsService::class.java))
+
+    /**
+     * How a fire is timed. [selectLead] puts several Art-Net frames (40 a second) of the selection on
+     * the wire before the master rises, and [releaseLag] the same after it drops, so a dropped frame
+     * cannot reorder the two.
+     */
+    data class FireTiming(
+        val selectLead: Duration,
+        val minimumFire: Duration,
+        val releaseLag: Duration,
+        val maxHold: Duration,
+    ) {
+        companion object {
+            val DEFAULT = FireTiming(
+                selectLead = Duration.ofMillis(100),
+                minimumFire = Duration.ofSeconds(2),
+                releaseLag = Duration.ofMillis(100),
+                maxHold = Duration.ofSeconds(10),
+            )
+        }
+    }
 
     companion object {
         /** How long an arm holds unless asked for longer: the record's 60 s. */

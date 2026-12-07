@@ -12,7 +12,7 @@ export function clock(iso: string): string {
 /**
  * One tube of a cannon (pyro plan D1–D3, `pyro-design/pyro.html` §"Cartridges replace spent"): its
  * label, the cartridge switch, what the desk knows of it, and its hold-to-fire button. Amber while it
- * holds a cartridge, since an armed fire will pulse it.
+ * holds a cartridge, since an armed fire will fire it.
  *
  * The switch takes no confirm and works armed or not: it is the operator's statement of what is in
  * the tube, and the arm is the guard. The fire button waits for the arm, and an empty tube's is inert
@@ -27,6 +27,7 @@ export function TubeCell({
   switching,
   onSwitch,
   onFire,
+  onRelease,
 }: {
   trigger: TriggerAttributeDescriptor
   /** The tube's cartridge, per the last `effects.armed` frame; null when it is empty. */
@@ -39,7 +40,9 @@ export function TubeCell({
   /** A switch for this cannon is in flight. */
   switching: boolean
   onSwitch: (fitted: boolean) => void
-  onFire: () => void
+  /** Resolves to the desk's hold id for a held fire. */
+  onFire: () => Promise<number | null | undefined> | void
+  onRelease?: (holdId: number) => void
 }) {
   const fitted = cartridge != null
   const fired = cartridge?.lastFiredAt ?? null
@@ -88,6 +91,7 @@ export function TubeCell({
         disabled={!ready || (!rehearsing && (!fitted || !armed))}
         armed={armed && !rehearsing && fitted}
         onFire={onFire}
+        onRelease={onRelease}
       />
     </div>
   )

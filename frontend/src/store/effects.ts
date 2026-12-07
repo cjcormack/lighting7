@@ -37,10 +37,13 @@ export interface FiredTube {
 
 export interface FireResponse {
   fired: FiredTube
+  /** A held fire's id, for `releaseFire`; absent for a rehearsal or a fire that ends by itself. */
+  holdId?: number | null
 }
 
 export interface FireLoadedResponse {
   fired: FiredTube[]
+  holdId?: number | null
 }
 
 const effectsApiSlice = restApi.injectEndpoints({
@@ -52,19 +55,28 @@ const effectsApiSlice = restApi.injectEndpoints({
         body: seconds != null ? { on, seconds } : { on },
       }),
     }),
-    fireTrigger: build.mutation<FireResponse, { projectId: number; patchId: number; trigger: string; rehearse?: boolean }>({
-      query: ({ projectId, patchId, trigger, rehearse }) => ({
+    /** One tube; [hold] keeps a real fire open until `releaseFire` names the answer's `holdId`. */
+    fireTrigger: build.mutation<FireResponse, { projectId: number; patchId: number; trigger: string; rehearse?: boolean; hold?: boolean }>({
+      query: ({ projectId, patchId, trigger, rehearse, hold }) => ({
         url: `projects/${projectId}/patches/${patchId}/fire`,
         method: 'POST',
-        body: rehearse ? { trigger, rehearse: true } : { trigger },
+        body: { trigger, ...(rehearse ? { rehearse: true } : {}), ...(hold ? { hold: true } : {}) },
       }),
     }),
-    /** Every tube holding a cartridge, together; rehearsed, every tube of every cannon. */
-    fireLoaded: build.mutation<FireLoadedResponse, { projectId: number; rehearse?: boolean }>({
-      query: ({ projectId, rehearse }) => ({
+    /** Every tube holding a cartridge, together; rehearsed, every tube of every cannon. [hold] as for one tube. */
+    fireLoaded: build.mutation<FireLoadedResponse, { projectId: number; rehearse?: boolean; hold?: boolean }>({
+      query: ({ projectId, rehearse, hold }) => ({
         url: `projects/${projectId}/effects/fire-loaded`,
         method: 'POST',
-        body: rehearse ? { rehearse: true } : {},
+        body: { ...(rehearse ? { rehearse: true } : {}), ...(hold ? { hold: true } : {}) },
+      }),
+    }),
+    /** End a held fire; the desk keeps it open for its minimum whatever the timing. */
+    releaseFire: build.mutation<{ released: boolean }, { projectId: number; holdId: number }>({
+      query: ({ projectId, holdId }) => ({
+        url: `projects/${projectId}/effects/release`,
+        method: 'POST',
+        body: { holdId },
       }),
     }),
     /** One tube's cartridge on or off; with no [trigger], every tube of the cannon. */
@@ -102,6 +114,7 @@ export const {
   useArmEffectsMutation,
   useFireTriggerMutation,
   useFireLoadedMutation,
+  useReleaseFireMutation,
   useSetCartridgeMutation,
   useSetCueEventsMutation,
   useEffectsArmQuery,

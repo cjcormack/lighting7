@@ -17,8 +17,9 @@ let stacks: unknown[] | undefined
 let cues: unknown[] | undefined
 let onSkipped: ((s: EffectsSkipped) => void) | null = null
 let onFired: ((f: EffectsFired) => void) | null = null
-const fire = vi.fn(() => ({ unwrap: () => Promise.resolve() }))
-const fireLoaded = vi.fn(() => ({ unwrap: () => Promise.resolve() }))
+const fire = vi.fn(() => ({ unwrap: () => Promise.resolve({ holdId: null }) }))
+const releaseFire = vi.fn(() => Promise.resolve())
+const fireLoaded = vi.fn(() => ({ unwrap: () => Promise.resolve({ holdId: null }) }))
 const setArm = vi.fn(() => ({ unwrap: () => Promise.resolve() }))
 const setCartridge = vi.fn(() => ({ unwrap: () => Promise.resolve() }))
 
@@ -26,6 +27,7 @@ vi.mock('@/store/effects', () => ({
   useEffectsArm: () => arm,
   useArmEffectsMutation: () => [setArm, { isLoading: false }],
   useFireTriggerMutation: () => [fire],
+  useReleaseFireMutation: () => [releaseFire],
   useFireLoadedMutation: () => [fireLoaded],
   useSetCartridgeMutation: () => [setCartridge, { isLoading: false }],
 }))
@@ -125,7 +127,7 @@ describe('PyroPanel', () => {
     press(all, 200)
     expect(fireLoaded).not.toHaveBeenCalled()
     press(all, HOLD_TO_FIRE_MS + 50)
-    expect(fireLoaded).toHaveBeenCalledWith({ projectId: 1, rehearse: false })
+    expect(fireLoaded).toHaveBeenCalledWith({ projectId: 1, rehearse: false, hold: true })
   })
 
   it('disables fire all with nothing loaded', () => {
@@ -149,14 +151,14 @@ describe('PyroPanel', () => {
     render(<PyroPanel canFire />)
     expect(screen.getByText('Rehearsing')).toBeTruthy()
     press(screen.getByRole('button', { name: 'Hold to rehearse every tube' }), HOLD_TO_FIRE_MS + 50)
-    expect(fireLoaded).toHaveBeenCalledWith({ projectId: 1, rehearse: false })
+    expect(fireLoaded).toHaveBeenCalledWith({ projectId: 1, rehearse: false, hold: true })
   })
 
   it('asks the desk to rehearse from a window whose vis source is the programmer', () => {
     visSource = 'programmer'
     render(<PyroPanel canFire />)
     press(screen.getByRole('button', { name: 'Hold to rehearse every tube' }), HOLD_TO_FIRE_MS + 50)
-    expect(fireLoaded).toHaveBeenCalledWith({ projectId: 1, rehearse: true })
+    expect(fireLoaded).toHaveBeenCalledWith({ projectId: 1, rehearse: true, hold: true })
   })
 
   it('is read-only on a surface that cannot fire', () => {

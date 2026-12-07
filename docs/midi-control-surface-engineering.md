@@ -839,7 +839,7 @@ surfaces that turn it off locally.
 | Bank-button press | `ActiveBankState.setBank` | *(no tier — routing state)* | Swaps the binding resolution axis |
 | Cue stack buttons | `CueStackManager.*` | *(Tier 4 via cue apply)* | Same path as REST / UI; uuid resolved to the project's row first |
 | Fire cue | `CueHolds.toggleLooseCue` | *(Tier 4)* | |
-| Fire trigger | `EffectsService.fireFromSurface` | **above composition, under park** (`TriggerOutput`) | A ~300 ms pulse on the tube's channel, only while the desk is armed; never a value, so no tier holds it |
+| Fire trigger | `EffectsService.fireFromSurface` | **above composition, under park** (`TriggerOutput`) | A 2 s fire (the tube's channel, then its master), only while the desk is armed; never a value, so no tier holds it |
 | Fader → SelectionAttribute | `ProgrammerWriter.writeAttributes` (owner `surface`) | **Tier 2 (programmer)** | One write per selected head, a group's members tagged with `sourceGroup` — the same slot a fixed fader uses, so releasing a flash reveals it the same way |
 | Select / Clear button | `State.deskSelection` | *(no tier — the desk's selection)* | What the next selection-relative move acts on |
 | Locate button | `LocateManager.toggle` (owner `locate`) | **Tier 2 (programmer)** | Per target of the subject, the `POST /locate/toggle` path |

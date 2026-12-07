@@ -470,8 +470,10 @@ deliberately unlike everything else a cue carries:
   skipped too; extending a held arm (arming again while armed) is not a drop. In Blind every event is **rehearsed** instead: the
   burst is drawn, nothing is sent, no arm or cartridge is needed and nothing is recorded.
 - **They are not channel values.** Nothing composes, crossfades, records or stomps them. A fire is a
-  backend-timed pulse, ~300 ms high then idle, written above composition through the show's
-  `TriggerOutput` (`docs/fixtures-engineering.md` §"One-shot triggers").
+  backend-timed fire — the tube's channel, then its master, for 2 s — written above composition
+  through the show's `TriggerOutput` (`docs/fixtures-engineering.md` §"One-shot triggers"). A tube
+  is busy for its whole fire, about 2.2 s with its lead and lag, so an event that fires it again
+  inside that is skipped and announced (`STILL_FIRING`).
 - **An empty tube sends nothing.** An event reaching a tube with no cartridge is skipped and announced
   (`NO_CARTRIDGE`). A fire leaves the cartridge in, so the next GO fires the tube again (pyro plan D3).
 

@@ -55,6 +55,7 @@ import uk.me.cormack.lighting7.plugins.UpdateChannelInMessage
 import uk.me.cormack.lighting7.plugins.handleUpdateChannel
 import uk.me.cormack.lighting7.state.EffectsService
 import uk.me.cormack.lighting7.testsupport.RouteIntegrationTest
+import uk.me.cormack.lighting7.testsupport.SHORT_FIRES
 import uk.me.cormack.lighting7.testsupport.jsonClient
 import uk.me.cormack.lighting7.testsupport.mountTestApp
 import kotlin.test.assertEquals
@@ -64,6 +65,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import java.time.Duration
 
 /**
  * One-shot triggers, cue events and the arm (stage-view plan session 9), end to end over a real
@@ -262,7 +264,7 @@ class EffectsRoutesTest : RouteIntegrationTest() {
     }
 
     @Test
-    fun `arm drives the master, an empty tube sends nothing, a cartridge fires again and again, and switching it off empties it`() = testApplication {
+    fun `arm leaves the master idle, an empty tube sends nothing, a cartridge fires again and again, and switching it off empties it`() = testApplication {
         mountTestApp(state)
         val client = jsonClient()
         val patchId = cannon(client)
@@ -275,7 +277,7 @@ class EffectsRoutesTest : RouteIntegrationTest() {
         val armed = json(client, "effects/arm", """{"on":true,"seconds":30}""")
         assertEquals(HttpStatusCode.OK, armed.status, armed.bodyAsText())
         assertTrue(armed.body<EffectsStateDto>().armed)
-        assertEquals(255, out(3))
+        assertEquals(listOf(0, 0, 0), (1..3).map { out(it) }, "armed, every channel is idle until a fire")
 
         // A new cannon's tubes are empty: armed, a fire still sends nothing.
         val empty = json(client, "patches/$patchId/fire", """{"trigger":"A"}""")
@@ -492,7 +494,7 @@ class EffectsRoutesTest : RouteIntegrationTest() {
         val outs = listOf(out(1), out(2), out(4), out(5))
         val stamped = svc.armed.value.tubes.map { it.lastFiredAt }
         val inside = svc.fireLoaded(EffectsService.Source.PANEL)
-        val withinPulse = System.nanoTime() - began < FixtureTriggers.PULSE.toNanos()
+        val withinPulse = System.nanoTime() - began < SHORT_FIRES.minimumFire.toNanos()
         assertEquals(3, again.fired.size)
         assertEquals(0, outs[2])
         if (withinPulse) {
@@ -809,7 +811,7 @@ class EffectsRoutesTest : RouteIntegrationTest() {
             assertTrue(fired.rehearsed)
             assertEquals(0, out(1))
 
-            // Armed in blind: the master stays down, and a panel fire rehearses too.
+            // Armed in blind: nothing reaches the cannon, and a panel fire rehearses too.
             state.effectsService.arm(30)
             assertEquals(0, out(3))
             val panel = json(client, "patches/$patchId/fire", """{"trigger":"A"}""")
@@ -822,7 +824,7 @@ class EffectsRoutesTest : RouteIntegrationTest() {
         // A window can ask for a rehearsal outside blind (a Programmer vis source).
         state.show.fxEngine.programmer.setBlind(false)
         state.effectsService.onBlindChanged()
-        assertEquals(255, out(3))
+        assertEquals(0, out(3), "the arm is a gate: the master rises only in a fire")
         val rehearsed = state.effectsService.fire("cannon", "output2", EffectsService.Source.PANEL, rehearse = true)
         assertTrue((rehearsed as EffectsService.FireOutcome.Done).fired.rehearsed)
         assertEquals(0, out(2))
@@ -886,6 +888,127 @@ class EffectsRoutesTest : RouteIntegrationTest() {
         }
         assertEquals(3, stripped)
         assertEquals(1L, transaction(state.database) { DaoLookRow.count() })
+    }
+
+    @Test
+    fun `a fire selects the tube, then raises the master, and drops the master before the tube`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+        val patchId = cannon(client)
+        cartridge(client, patchId, trigger = "A")
+        val svc = state.effectsService
+        svc.arm(30)
+
+        val states = sample(1, 2, 3) { assertIs<EffectsService.FireOutcome.Done>(svc.fire("cannon", "output1", EffectsService.Source.PANEL)) }
+        assertEquals(listOf(listOf(0, 0, 0), listOf(255, 0, 0), listOf(255, 0, 255), listOf(255, 0, 0), listOf(0, 0, 0)), states)
+        svc.disarm("test")
+    }
+
+    @Test
+    fun `fire all loaded selects both tubes in one frame, then fires them with the master`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+        val patchId = cannon(client)
+        cartridge(client, patchId)
+        val svc = state.effectsService
+        svc.arm(30)
+
+        val states = sample(1, 2, 3) { assertIs<EffectsService.FireLoadedOutcome.Done>(svc.fireLoaded(EffectsService.Source.PANEL)) }
+        assertEquals(listOf(listOf(0, 0, 0), listOf(255, 255, 0), listOf(255, 255, 255), listOf(255, 255, 0), listOf(0, 0, 0)), states)
+        svc.disarm("test")
+    }
+
+    @Test
+    fun `a held fire stays open past its minimum until released, and a release is answered once`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+        val patchId = cannon(client)
+        cartridge(client, patchId, trigger = "A")
+        state.effectsService.arm(30)
+
+        val fired = json(client, "patches/$patchId/fire", """{"trigger":"A","hold":true}""")
+        assertEquals(HttpStatusCode.OK, fired.status, fired.bodyAsText())
+        val holdId = assertNotNull(fired.body<FireResponse>().holdId)
+        awaitOut(3, 255)
+        delay(SHORT_FIRES.minimumFire.toMillis() + 200)
+        assertEquals(listOf(255, 0, 255), (1..3).map { out(it) }, "held past the minimum, the fire is still open")
+
+        val released = json(client, "effects/release", """{"holdId":$holdId}""")
+        assertEquals(HttpStatusCode.OK, released.status, released.bodyAsText())
+        assertTrue(released.body<ReleaseResponse>().released)
+        awaitOut(3, 0)
+        awaitOut(1, 0)
+        assertFalse(json(client, "effects/release", """{"holdId":$holdId}""").body<ReleaseResponse>().released)
+
+        // Unheld, a fire answers no hold id.
+        assertNull(json(client, "patches/$patchId/fire", """{"trigger":"A"}""").body<FireResponse>().holdId)
+        awaitOut(1, 0)
+        state.effectsService.disarm("test")
+    }
+
+    @Test
+    fun `a held fire never released ends at the cap, and a disarm ends one at once`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+        val patchId = cannon(client)
+        cartridge(client, patchId)
+        val svc = state.effectsService
+        svc.timing = SHORT_FIRES.copy(maxHold = Duration.ofMillis(500))
+        svc.arm(30)
+
+        val capped = assertNotNull(assertIs<EffectsService.FireOutcome.Done>(svc.fire("cannon", "output1", EffectsService.Source.PANEL, hold = true)).holdId)
+        awaitOut(3, 255)
+        awaitOut(3, 0)
+        awaitOut(1, 0)
+        assertFalse(svc.release(capped), "the cap ended it")
+
+        val stopped = assertNotNull(assertIs<EffectsService.FireLoadedOutcome.Done>(svc.fireLoaded(EffectsService.Source.PANEL, hold = true)).holdId)
+        awaitOut(3, 255)
+        svc.disarm("test")
+        assertEquals(listOf(0, 0, 0), (1..3).map { out(it) })
+        assertFalse(svc.release(stopped))
+    }
+
+    @Test
+    fun `a tube fired while its partner holds the master joins that fire, and the master stays up for it`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+        val patchId = cannon(client)
+        cartridge(client, patchId)
+        val svc = state.effectsService
+        svc.timing = SHORT_FIRES.copy(minimumFire = Duration.ofMillis(400))
+        svc.arm(30)
+
+        assertIs<EffectsService.FireOutcome.Done>(svc.fire("cannon", "output1", EffectsService.Source.PANEL))
+        awaitOut(3, 255)
+        delay(150)
+        assertIs<EffectsService.FireOutcome.Done>(svc.fire("cannon", "output2", EffectsService.Source.PANEL))
+        assertEquals(listOf(255, 255, 255), (1..3).map { out(it) })
+        awaitOut(1, 0)
+        assertEquals(listOf(0, 255, 255), (1..3).map { out(it) }, "A's fire ended under B's")
+        awaitOut(3, 0)
+        awaitOut(2, 0)
+        svc.disarm("test")
+    }
+
+    /**
+     * Run [fire] and record every distinct state [channels] pass through until they are all idle
+     * again, sampling far faster than [SHORT_FIRES]'s steps.
+     */
+    private fun sample(vararg channels: Int, fire: () -> Unit): List<List<Int>> {
+        val seen = mutableListOf(channels.map { out(it) })
+        fire()
+        runBlocking {
+            withTimeout(3_000) {
+                while (true) {
+                    val now = channels.map { out(it) }
+                    if (now != seen.last()) seen += now
+                    if (seen.size > 1 && now.all { it == 0 }) break
+                    delay(1)
+                }
+            }
+        }
+        return seen
     }
 
     private fun awaitCartridgeRows(n: Int) = runBlocking {

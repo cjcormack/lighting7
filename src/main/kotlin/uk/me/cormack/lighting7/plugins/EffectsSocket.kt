@@ -26,7 +26,7 @@ data class CartridgeDto(val fixture: String, val trigger: String, val lastFiredA
  * [remainingMs] is how long the arm had left **when this frame was sent**, beside the absolute
  * [armedUntil]: a client counts down from its own receive time, as it animates a cue's fade, so a
  * tablet with a skewed clock shows the right number. [rehearsal] is a blind programmer: every fire
- * is rehearsed and the cannons' arm channels are held down.
+ * is rehearsed and nothing reaches the cannons.
  */
 @Serializable
 @SerialName("effects.armed")
@@ -63,9 +63,9 @@ data class SkippedTubeDto(val fixture: String, val trigger: String)
 
 /**
  * Fires that did **not** happen, said so — a cue's events on an unarmed desk (one frame for the
- * whole cue), an empty tube a cue event reached, a tube still in its last pulse, an arm that dropped
+ * whole cue), an empty tube a cue event reached, a tube still in its last fire, an arm that dropped
  * before an event's offset, a surface's fire on an unarmed desk, an empty tube or one still in its
- * last pulse. Never queued: this is the whole of what becomes of them.
+ * last fire. Never queued: this is the whole of what becomes of them.
  */
 @Serializable
 @SerialName("effects.skipped")
