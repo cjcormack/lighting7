@@ -83,8 +83,8 @@ compiled-script classloader. That is invisible in production (one `State` per pr
 why the Test task needed `maxHeapSize = 2g`. It now passes at the 512m default; the setting is
 1g for headroom.
 
-`Show.close()` likewise closes `runnerPool` — `newFixedThreadPoolContext` starts its thread
-eagerly and does not stop it when collected, so each discarded `Show` leaked one.
+`Show.close()` likewise closes `runnerPool` — its thread is not stopped when the dispatcher is
+collected, so each discarded `Show` leaked one.
 
 ## Two speed regimes
 
@@ -155,6 +155,7 @@ That job is also always cold — `build/test-data` does not survive between runs
 | `ArtNetStreamingTest` "the configured interval governs packet cadence" | 20 frames take ≥1600 ms **and ≤8000 ms** |
 | `ArtNetParkSafetyTest`, `ActiveBankStateTest`, `CueEditSessionRegistryTest` | `withTimeout` waits of 1–5 s |
 | `ArtNetFrameTimingTest` | with a 60 ms listener on every frame, the median `notify` is ≥50 ms and the median `send` and `compose` under 50 ms, then a 60 ms send is recorded as `send`; up to 5 s for each |
+| `ArtNetDispatcherTest` "frames keep coming while kotlinx's shared timer thread is blocked" | holds kotlinx's `DefaultExecutor` thread for up to 1.5 s; meanwhile ≥5 frames arrive in 800 ms, none more than 400 ms apart |
 | `ArtNetStallWatchdogTest` | a send blocked for 300 ms is reported as `in_frame` within 5 s and not again in the next 500 ms; a listener blocked on a lock for 300 ms is reported within 5 s |
 | `CloudOutageOutputTimingTest` | a 3 s fade's Art-Net frames, connected and through three cloud failures, against one baseline fade with no connector: each run within 5 frames of the baseline's count, ending within 500 ms of its end, its p99 frame gap within 50 ms and its longest within 100 ms of the baseline's |
 | `LinkSidecarSafetyTest` | the same fade and margins, with the real sidecar (`-Dlighting7.link`) running, killed mid-fade and stopped mid-fade until its stdin queue fills, then a stand-in flooding its stdout and its stderr; up to 30 s for each restart to serve |

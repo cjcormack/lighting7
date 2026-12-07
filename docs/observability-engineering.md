@@ -374,7 +374,9 @@ past it is stalled, which holds at any refresh interval. Its kind goes by where 
   sending or notifying held it.
 - **`late_wake_up`**: the loop is asleep past its deadline, or woke later than its frame has since
   run. Its thread was not run in time, which points at the machine (a starved CPU, Windows
-  scheduling).
+  scheduling), or at the thread that times its `delay` running late. A transmit thread WAITING in
+  its executor's queue with nothing queued is that second pattern: whatever times its `delay` is not
+  its own executor. `ArtNetDispatcherTest` holds the transmit threads to timing their own.
 
 A stall is reported once. At most one report goes out a minute, holding every universe stalled at
 that moment; a stall that starts inside the minute is sent when the minute is up if it is still

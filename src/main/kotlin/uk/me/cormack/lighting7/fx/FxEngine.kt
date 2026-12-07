@@ -18,6 +18,7 @@ import uk.me.cormack.lighting7.fx.group.SpreadOrder
 import uk.me.cormack.lighting7.models.LayerSource
 import uk.me.cormack.lighting7.models.TargetRef
 import uk.me.cormack.lighting7.perf.DeskMetrics
+import uk.me.cormack.lighting7.process.timedDispatcher
 import uk.me.cormack.lighting7.show.Fixtures
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -491,6 +492,9 @@ class FxEngine(
         /** Wall-clock tick interval in milliseconds (50Hz) */
         const val WALL_CLOCK_INTERVAL_MS = 20L
 
+        /** Where every engine's wall-clock ticker runs: one thread that keeps its own deadlines. */
+        internal val tickerDispatcher: ExecutorCoroutineDispatcher = timedDispatcher("fx-timer")
+
         /** The shortest gap between two compose passes: wakes inside it wait and coalesce. */
         const val MIN_PASS_INTERVAL_MS = 5L
 
@@ -962,7 +966,7 @@ class FxEngine(
         }
 
         // Wall-clock ticker (50Hz, independent of BPM)
-        tickerJob = scope.launch(Dispatchers.Default) {
+        tickerJob = scope.launch(tickerDispatcher) {
             while (isActive) {
                 delay(WALL_CLOCK_INTERVAL_MS)
                 tickerWoke.set(true)
