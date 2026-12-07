@@ -227,11 +227,19 @@ Skipped by default via `org.junit.Assume`; each needs its flag forwarded by `tas
 ```
 ./gradlew :test --tests "…FxEngineBenchmark"  -Dfx.benchmark=true
 ./gradlew :test --tests "…BenchmarkSetValues" -Ddmx.benchmark=true
+./gradlew :test --tests "…ArtNetStressHarness" -Dartnet.stress=true \
+    "-Dartnet.stress.args=--label=branch --scenario=timer-block --timer-block=5000:150:600"
 ```
+
+`ArtNetStressHarness` boots a whole desk on loopback and times every Art-Net frame with a real UDP
+receiver while it loads kotlinx's shared timer, the CPU, fades, FX and the REST and WebSocket routes.
+It compares two builds run back to back from two worktrees, so it uses only API both have. Its KDoc
+lists the loads; `-Dartnet.stress.args` takes them and `-Dartnet.stress.jvmArgs` sets flags for its
+fork. It binds 127.0.0.1:6454, so stop any desk on the machine first.
 
 There was a third, `CueEditProfileTest` (`-Dcueedit.profile=true`); it went with the
 `cueEdit.*` family in backend-sweep item D1. Its flag-forwarding arm in `build.gradle.kts`
-went too, but the `if` block around it is shared with the two above — it sets
+went too, but the `if` block around it is shared with the others above — it sets
 `outputs.upToDateWhen { false }` and `showStandardStreams` for all of them, so removing the
 block rather than just the arm silently costs the surviving benchmarks their numbers.
 
