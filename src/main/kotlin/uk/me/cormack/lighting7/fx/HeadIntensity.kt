@@ -6,6 +6,7 @@ import uk.me.cormack.lighting7.fixture.AttributeCategory
 import uk.me.cormack.lighting7.fixture.DmxFixture
 import uk.me.cormack.lighting7.fixture.Fixture
 import uk.me.cormack.lighting7.fixture.FixtureAttributeCatalogue
+import uk.me.cormack.lighting7.fixture.GroupableFixture
 import uk.me.cormack.lighting7.fixture.MediaSlot
 import uk.me.cormack.lighting7.fixture.dmx.DmxColour
 import uk.me.cormack.lighting7.fixture.dmx.DmxFixtureColourSettingValue
@@ -16,6 +17,7 @@ import uk.me.cormack.lighting7.fixture.dmx.DmxWhiteMixColour
 import uk.me.cormack.lighting7.fixture.group.FixtureElement
 import uk.me.cormack.lighting7.fixture.group.MultiElementFixture
 import uk.me.cormack.lighting7.show.Fixtures
+import kotlin.reflect.KClass
 
 /**
  * Which channels light one head (move-in-dark plan D4, P3) — a fixture, or one of a
@@ -98,17 +100,14 @@ data class HeadIntensity(
                 val own = fixture.fixtureAttributes.map { attribute ->
                     Read(attribute.name, attribute.category, attribute.media, runCatching { attribute.classProperty.call(fixture) }.getOrNull())
                 }
-                val fixtureDimmed = own.any { it.category == AttributeCategory.DIMMER }
-                val parent = head(fixture.key, null, universe, own, dimmerless = !fixtureDimmed, parentDimmers = emptyList(), parentAttributes = emptySet())
+                val parent = head(fixture.key, null, universe, own, dimmerless = dimmerless(fixture), parentDimmers = emptyList(), parentAttributes = emptySet())
                 heads[fixture.key] = parent
                 if (fixture is MultiElementFixture<*>) {
                     val parentDimmers = own.filter { it.category == AttributeCategory.DIMMER }.flatMap { channelsOf(it.value) }
                     val elements = fixture.elements.map { element ->
-                        val elementOwn = elementAttributes(element)
-                        val elementDimmed = elementOwn.any { it.category == AttributeCategory.DIMMER }
                         head(
-                            element.elementKey, fixture.key, universe, elementOwn,
-                            dimmerless = !fixtureDimmed && !elementDimmed,
+                            element.elementKey, fixture.key, universe, elementAttributes(element),
+                            dimmerless = dimmerless(element),
                             parentDimmers = parentDimmers,
                             parentAttributes = parent.intensityAttributes,
                         ).also { heads[element.elementKey] = it }
@@ -124,6 +123,36 @@ data class HeadIntensity(
                 }
             }
             return heads
+        }
+
+        /**
+         * Whether [attribute] on [head] is one of the head's levels by way of its colour mix, as [classify]
+         * reads them: the head is dimmerless and the attribute is its `DmxColour` or `DmxWhiteMixColour`
+         * colour, or a WHITE or AMBER `DmxSlider`. A colour select or wheel is not.
+         */
+        fun colourIsIntensity(head: GroupableFixture, attribute: String): Boolean {
+            val read = FixtureAttributeCatalogue.of(head::class).byName[attribute] ?: return false
+            if (read.category !in COLOUR_MIX_CATEGORIES || !dimmerless(head)) return false
+            @Suppress("UNCHECKED_CAST")
+            val property = read.classProperty as kotlin.reflect.KProperty1<Any, *>
+            return isColourMix(read.category, runCatching { property.call(head) }.getOrNull())
+        }
+
+        /** Neither [head] nor, for an element, its parent has a dimmer, so its colour is its intensity. */
+        private fun dimmerless(head: GroupableFixture): Boolean {
+            if (hasDimmer(head::class)) return false
+            return head !is FixtureElement<*> || !hasDimmer(head.parentFixture::class)
+        }
+
+        private fun hasDimmer(klass: KClass<*>): Boolean =
+            FixtureAttributeCatalogue.of(klass).all.any { it.category == AttributeCategory.DIMMER }
+
+        private val COLOUR_MIX_CATEGORIES = setOf(AttributeCategory.COLOUR, AttributeCategory.WHITE, AttributeCategory.AMBER)
+
+        private fun isColourMix(category: AttributeCategory, value: Any?): Boolean = when (category) {
+            AttributeCategory.COLOUR -> value is DmxColour || value is DmxWhiteMixColour
+            AttributeCategory.WHITE, AttributeCategory.AMBER -> value is DmxSlider
+            else -> false
         }
 
         private class Read(val name: String, val category: AttributeCategory, val media: MediaSlot?, val value: Any?)
@@ -152,10 +181,8 @@ data class HeadIntensity(
                 when (attribute.category) {
                     AttributeCategory.DIMMER, AttributeCategory.UV -> levels += channelsOf(value)
                     AttributeCategory.STROBE, AttributeCategory.RING -> cuts += channelsOf(value)
-                    AttributeCategory.COLOUR ->
-                        if (dimmerless && (value is DmxColour || value is DmxWhiteMixColour)) levels += channelsOf(value)
-                    AttributeCategory.WHITE, AttributeCategory.AMBER ->
-                        if (dimmerless && value is DmxSlider) levels += channelsOf(value)
+                    AttributeCategory.COLOUR, AttributeCategory.WHITE, AttributeCategory.AMBER ->
+                        if (dimmerless && isColourMix(attribute.category, value)) levels += channelsOf(value)
                     else -> Unit
                 }
                 if (attribute.category == AttributeCategory.DIMMER || attribute.category == AttributeCategory.STROBE) {

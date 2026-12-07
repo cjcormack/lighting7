@@ -18,7 +18,9 @@ import uk.me.cormack.lighting7.show.Fixtures
  * full value, at a loose priority taken when the level rises from 0 — above every stack, among the
  * loose presses by press order, below the programmer — and the level is the contributor's crossfade
  * weight. So a fader at half puts half of each head's range on stage, an intensity composing HTP with
- * the stacks under it. Its ids sit in the pad holds' band ([PadHolds.isPadCueId]), so no reader keyed by
+ * the stacks under it. A dimmerless head's colour, its level, is the fader's colour at its level over
+ * black, or crossfaded by the level from a colour a stack holds beneath (`CueAssignmentResolver.composeLtp`).
+ * Its ids sit in the pad holds' band ([PadHolds.isPadCueId]), so no reader keyed by
  * cue id takes one for a stored cue or a Move in dark contributor, but unlike a pad it keeps each key's
  * own rule. Clear, Record and Update read the programmer, so none of them sees a playback level. At 0
  * its rows go.
@@ -113,6 +115,7 @@ class PlaybackLevels internal constructor(
                 compositionOverride = rule,
                 value = value,
                 bundleRole = bundleRoleOf(head.fixture, key.attribute),
+                colourIsIntensity = HeadIntensity.colourIsIntensity(head.fixture, canonicalAttributeName(key.attribute)),
             )
         }
     }
