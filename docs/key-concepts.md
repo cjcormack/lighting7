@@ -14,13 +14,14 @@ Add new fixtures in `fixture/dmx/` by extending the appropriate base classes and
 
 **One-shot triggers** (stage-view plan session 9) are their own attribute kind, not a
 `@FixtureAttribute`: a `DmxTrigger` declared with `@FixtureTrigger(description, label, armName,
-armDescription)` — the Twin Shot's `output1` / `output2`, armed by its `master`. Nothing that resolves
+armDescription)` — the Twin Shot's `output1` / `output2`, fired through their shared `master`. Nothing that resolves
 an attribute by name sees one, so no Look, palette, cue row, FX, programmer value, Record or busk
 pad can hold it, and every write boundary refuses one **by name** (`TRIGGER_NOT_STORABLE`,
 `fixture/TriggerGuard.kt`'s `TriggerIndex`), MCP tools and surface bindings included. The desk owns the
 channels (`state/TriggerOutput.kt`, above composition and under park through `Show.outputSource`): a
-trigger sits idle except for one ~300 ms pulse per fire, its arm follows the desk's arm, a raw channel
-write on either is dropped and a park at a firing level refused. A fire is an event
+trigger and its master sit idle except during a fire — the tube's channel, then the master, held for
+2 s or while the panel's button is held — a raw channel write on either is dropped and a park at a
+firing level refused. A fire is an event
 (`state/EffectsService.kt`) — a cue's **events** on GO, the cannon's hold-to-fire panel, a surface's
 `fire` — and needs the desk's **arm** (desk-wide, 60 s, dropped on a project switch or any stack
 stop, runtime only); in Blind it is rehearsed (drawn, never sent). A real fire needs a

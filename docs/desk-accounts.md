@@ -48,11 +48,11 @@ reaching outside the app's own data directory, so both are `adminOnly {}`.
 **Arming and firing are not admin territory either, and not operator-only** (stage-view plan
 session 9, D16). The design record's D16 said arming was "operator-only"; the plan overrides it, and
 the plan wins: **both roles may arm the desk, fire a tube and switch its cartridge on the desk's own
-listener** — `POST /projects/{id}/effects/arm`, `…/patches/{id}/fire`, `…/effects/fire-loaded`, `PUT …/patches/{id}/cartridges` sit
+listener** — `POST /projects/{id}/effects/arm`, `…/patches/{id}/fire`, `…/effects/fire-loaded`, `…/effects/release`, `PUT …/patches/{id}/cartridges` sit
 in no `adminOnly {}` subtree and call no `requireAdmin()`. The reasoning is the scripts paragraph's:
 whoever is standing at the desk running the show is who fires the confetti, and an arm that only an
 admin could give would make the operator fetch one mid-show. What gates the cannons is not a role
-but **where the caller is**: on the public listener all four are refused (403
+but **where the caller is**: on the public listener all five are refused (403
 `REMOTE_EFFECTS_DISABLED`, `requireEffectsAccess`) unless an admin has turned on *Allow arming and
 firing over remote access* in Install settings → Cloud → Remote access — off by default, because a cannon
 spends something physical in a room a remote caller cannot see. They are REST rather than socket

@@ -780,7 +780,7 @@ instead — is `frontend/docs/stage-vis-engineering.md` §"Travel time".
 ### @FixtureTrigger — one-shot triggers
 
 ```kotlin
-@FixtureTrigger("Tube A", label = "A", armName = "master", armDescription = "Master enable")
+@FixtureTrigger("Tube A", label = "A", armName = "master", armDescription = "Master fire")
 val output1: DmxTrigger = DmxTrigger(universe, firstChannel, armChannelNo = firstChannel + 2)
 ```
 
@@ -790,10 +790,11 @@ when it fires — a confetti tube — so it is **its own attribute kind, not a `
 transaction, so nothing that resolves an attribute by name — the programmer, a cue row, a Look row, a
 palette, an FX target, Record, a surface fader — finds one, and nothing composes or crossfades
 it. The Equinox Twin Shot MKII is the one fixture with triggers: `output1` (A) and `output2` (B),
-armed by its shared `master`, which is no attribute either.
+fired through their shared `master`, which is no attribute either. The code calls the master the
+trigger's *arm* channel (`armChannelNo`, `armName`).
 
 - **The desk owns the channels.** `state/TriggerOutput.kt` (one per show, rebuilt on every register
-  change) holds every trigger channel at idle and every arm channel at the desk's arm, **above
+  change) holds every trigger and master channel at idle outside a fire, **above
   composition and under park**, through the controllers' park source (`dmx/LayeredParkSource.kt`:
   park on top, the command output and then the trigger output under it, every `DbFixtureLoader.loadFixtures` handed
   `Show.outputSource`). A raw `updateChannel` on one of them is dropped (logged) rather than parked
@@ -801,12 +802,26 @@ armed by its shared `master`, which is no attribute either.
   a park beats the trigger output, so it would be a held fire — while a park below it is a lock-out
   and allowed. A reload seeds them idle (`DbFixtureLoader` zeroes their buffer after the register
   rebuild), so no value carried across a repatch can raise one.
-- **A fire is an event**, `state/EffectsService.kt`: a backend-timed pulse to `FIRE_LEVEL` for
-  `FixtureTriggers.PULSE` (300 ms) and back to idle. Three doors — a cue's **events** (§"Cue events"
-  in `cues-engineering.md`), the cannon's hold-to-fire panel (`POST …/patches/{id}/fire`) and a MIDI
-  `FireTrigger` — and **every one needs the desk's arm** (`POST …/effects/arm {on, seconds?}`):
-  desk-wide, 60 s by default, dropped on a disarm, a lapse, a project switch or any stack stop, and
-  runtime only. While armed and not blind every cannon's arm channel is high. **Blind rehearses**:
+- **A fire is an event**, `state/EffectsService.kt`, and it **selects, then fires**, in the order
+  the Twin Shot's manual gives ("activate channels 1 and 2 and then use the master to fire"): the
+  tube's channel goes to `FIRE_LEVEL`, its cannon's master follows `FireTiming.selectLead` (100 ms)
+  later, both stay high for `FireTiming.minimumFire` (2 s), then the master drops and the tube
+  `FireTiming.releaseLag` (100 ms) after it. The lead and the lag put several Art-Net frames between
+  the steps, so a lost frame cannot reorder them. One sequence serves one tube and many: *fire all
+  loaded* selects every loaded tube in one frame and raises every master involved together,
+  `selectLead` later. A tube fired while its partner's fire holds the master **joins** it — its
+  channel rises under the master, which is the manual's order for a single output — and the master
+  stays up until the later fire's end; a master never rises again under a tube whose fire has ended
+  (that tube is dropped first). Three doors — a cue's **events** (§"Cue events" in
+  `cues-engineering.md`), the cannon's hold-to-fire panel (`POST …/patches/{id}/fire`) and a MIDI `FireTrigger` — and **every
+  one needs the desk's arm** (`POST …/effects/arm {on, seconds?}`): desk-wide, 60 s by default,
+  dropped on a disarm, a lapse, a project switch or any stack stop, and runtime only. The arm is a
+  gate, not a channel: armed or not, every channel sits idle outside a fire.
+- **The panel holds a fire open.** Its fire (and *fire all loaded*) asks `hold: true` and answers a
+  `holdId`; the fire stays open while the button is held and ends on `POST …/effects/release
+  {holdId}`, never sooner than the minimum. The desk caps a held fire at `FireTiming.maxHold` (10 s),
+  so a lost release ends it anyway, and a disarm, a lapse, a switch or going blind ends it at once.
+  A cue event and a surface fire last the minimum. **Blind rehearses**:
   the fire is announced and drawn, nothing is sent, no arm or cartridge is needed and nothing is
   recorded — as is a fire a window asks to rehearse (`rehearse: true`, a window whose vis source is
   the programmer).
@@ -816,12 +831,12 @@ armed by its shared `master`, which is no attribute either.
   every tube after step 20, fires nothing until switched on. Firing an empty tube warns (409
   `TRIGGER_NO_CARTRIDGE`, `effects.skipped` `NO_CARTRIDGE`) and sends nothing. A fire never clears the
   cartridge: it stamps `last_fired_at` and the tube fires again. Switching off deletes the row;
-  switching on writes one with no fired time. The check, the pulse and the stamp are one step under
+  switching on writes one with no fired time. The check, the selection and the stamp are one step under
   the service's lock, and until the stored cartridges are read at show start no real fire, and no
   switch, is allowed. A stored row read later, for a cannon patched since, never undoes a switch made
   this show: memory is the truth for a switched tube until the worker has written it.
-- **One fire per pulse.** A tube fired again inside its 300 ms pulse would only lengthen it on the
-  channel, so the cannon would fire once while the desk said twice. That fire is refused instead: 409
+- **One fire at a time per tube.** A tube fired again inside its last fire would only lengthen it on
+  the channel, so the cannon would fire once while the desk said twice. That fire is refused instead: 409
   `TRIGGER_STILL_FIRING`, `effects.skipped` `STILL_FIRING` from a cue event or the surface, no stamp
   and no `effects.fired`.
 - **Refused by name at every write boundary** (`fixture/TriggerGuard.kt`'s `TriggerIndex`): a Look
@@ -836,7 +851,7 @@ armed by its shared `master`, which is no attribute either.
 On the wire a trigger is a `TriggerAttributeDescriptor` (`type: "trigger"`, its channel, its arm
 channel and its label) at the end of a fixture's `attributes` — so the cannon's panel can name its
 tubes, and a client drawing controls from the list skips it. The DMX sheet names the channels
-`Tube A (trigger)` and `Master enable (arm)`.
+`Tube A (trigger)` and `Master fire (arm)`.
 
 ### @FixtureCommand — resets and lamp control
 

@@ -1,7 +1,6 @@
 package uk.me.cormack.lighting7.fixture
 
 import uk.me.cormack.lighting7.fixture.dmx.DmxTrigger
-import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.reflect.KClass
 import kotlin.reflect.KProperty1
@@ -19,10 +18,10 @@ import kotlin.reflect.full.memberProperties
  *
  * @param description Shown on the panel and in the DMX sheet ("Tube A").
  * @param label The short name an event row and a button use ("A").
- * @param armName The name of the shared arm channel. Not a property either: the arm follows the
- *   desk's arm (D16) and nothing else may write it. Named so a stored row naming it is refused, and
+ * @param armName The name of the shared master channel, which fires every tube selected on it. Not
+ *   a property either: only a fire raises it. Named so a stored row naming it is refused, and
  *   stripped, by name.
- * @param armDescription The arm channel's description for the DMX sheet ("Master enable").
+ * @param armDescription The master channel's description for the DMX sheet ("Master fire").
  */
 @Target(AnnotationTarget.PROPERTY)
 @Retention(AnnotationRetention.RUNTIME)
@@ -61,17 +60,11 @@ data class ResolvedTrigger(
  * and the trigger output asks on every fixture-register change.
  */
 object FixtureTriggers {
-    /** What a fire raises a trigger channel to. The Twin Shot fires at ≥ 51; full is unambiguous. */
+    /** What a fire raises a tube's channel and its master to. The Twin Shot acts at ≥ 51; full is unambiguous. */
     val FIRE_LEVEL: UByte = 255u
 
-    /** What a trigger channel and a disarmed arm channel sit at — the Twin Shot's idle is 0–50. */
+    /** What every trigger and master channel sits at outside a fire — the Twin Shot's idle is 0–50. */
     val IDLE_LEVEL: UByte = 0u
-
-    /** What an armed arm channel sits at. */
-    val ARM_LEVEL: UByte = 255u
-
-    /** How long a fire holds its channel high before returning it to idle. */
-    val PULSE: Duration = Duration.ofMillis(300)
 
     /**
      * The lowest level at which any trigger here fires — the threshold a park on a trigger or arm

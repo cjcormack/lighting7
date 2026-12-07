@@ -342,9 +342,9 @@ data class SettingAttributeDescriptor(
 /**
  * A **one-shot trigger** (stage-view plan session 9, D15) — a cannon's tube. Not a control: nothing
  * sets it. It is fired as an event (`POST …/patches/{id}/fire`, a cue event, a MIDI `FireTrigger`),
- * only while the desk is armed, and its [armChannel] follows the desk's arm. Listed so a client can
- * draw the cannon's panel and the DMX sheet can name the channels; a client that draws controls from
- * the property list must skip it.
+ * only while the desk is armed. Its [armChannel] is the master, raised only while a tube on it fires.
+ * Listed so a client can draw the cannon's panel and the DMX sheet can name the channels; a client
+ * that draws controls from the property list must skip it.
  */
 @Serializable
 @kotlinx.serialization.SerialName("trigger")

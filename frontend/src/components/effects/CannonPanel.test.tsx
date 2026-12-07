@@ -6,7 +6,8 @@ import type { TriggerAttributeDescriptor } from '@/store/fixtures'
 
 let arm: EffectsArmState = { armed: false, armedUntilMs: null, rehearsal: false, tubes: [], projectId: 1 }
 let visSource = 'output'
-const fire = vi.fn(() => ({ unwrap: () => Promise.resolve() }))
+const fire = vi.fn(() => ({ unwrap: () => Promise.resolve({ holdId: null }) }))
+const releaseFire = vi.fn(() => Promise.resolve())
 const setArm = vi.fn(() => ({ unwrap: () => Promise.resolve() }))
 const setCartridge = vi.fn(() => ({ unwrap: () => Promise.resolve() }))
 
@@ -14,6 +15,7 @@ vi.mock('@/store/effects', () => ({
   useEffectsArm: () => arm,
   useArmEffectsMutation: () => [setArm, { isLoading: false }],
   useFireTriggerMutation: () => [fire],
+  useReleaseFireMutation: () => [releaseFire],
   useSetCartridgeMutation: () => [setCartridge, { isLoading: false }],
 }))
 vi.mock('@/store/projects', () => ({ useCurrentProjectQuery: () => ({ data: { id: 1 } }) }))
@@ -70,7 +72,7 @@ describe('CannonPanel', () => {
     expect(fire).not.toHaveBeenCalled()
     hold(a, HOLD_TO_FIRE_MS + 50)
     expect(fire).toHaveBeenCalledTimes(1)
-    expect(fire).toHaveBeenCalledWith({ projectId: 1, patchId: 7, trigger: 'output1', rehearse: false })
+    expect(fire).toHaveBeenCalledWith({ projectId: 1, patchId: 7, trigger: 'output1', rehearse: false, hold: true })
     const b = screen.getByRole('button', { name: 'No cartridge' })
     expect((b as HTMLButtonElement).disabled).toBe(true)
     expect(screen.getByText('empty')).toBeTruthy()
@@ -111,7 +113,7 @@ describe('CannonPanel', () => {
     visSource = 'programmer'
     render(<CannonPanel fixtureKey="cannon" triggers={TUBES} canFire />)
     hold(screen.getByRole('button', { name: 'Hold to rehearse A' }), HOLD_TO_FIRE_MS + 50)
-    expect(fire).toHaveBeenCalledWith({ projectId: 1, patchId: 7, trigger: 'output1', rehearse: true })
+    expect(fire).toHaveBeenCalledWith({ projectId: 1, patchId: 7, trigger: 'output1', rehearse: true, hold: true })
   })
 
   it('is read-only on a surface that cannot fire', () => {

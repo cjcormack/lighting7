@@ -4,7 +4,7 @@ import { formatError } from '@/lib/formatError'
 import { cartridgeOf } from '@/api/effectsApi'
 import { useCurrentProjectQuery } from '@/store/projects'
 import { useVisiblePatchListQuery } from '@/store/patches'
-import { useEffectsArm, useFireTriggerMutation, useSetCartridgeMutation } from '@/store/effects'
+import { useEffectsArm, useFireTriggerMutation, useReleaseFireMutation, useSetCartridgeMutation } from '@/store/effects'
 import { useVisSource } from '@/hooks/useVisSource'
 import type { TriggerAttributeDescriptor } from '@/store/fixtures'
 import { ArmButtons } from './ArmButtons'
@@ -16,7 +16,7 @@ import { TubeCell } from './TubeCell'
  * sheet, the Fixtures view.
  *
  * - **A cell per tube** ([TubeCell]): the cartridge switch, the tube's state and its hold-to-fire
- *   button. Machine-local: the physical cannon in this hall, from `effects.armed`.
+ *   button, which keeps the fire open for as long as it is held. Machine-local: the physical cannon in this hall, from `effects.armed`.
  * - **Arm / disarm** ([ArmButtons]) — desk-wide, so arming here arms every cannon and every window
  *   shows ARMED; **+60 s** extends it.
  *
@@ -41,6 +41,7 @@ export function CannonPanel({
   const { data: patches } = useVisiblePatchListQuery(projectId, { skip: project == null })
   const patch = patches?.find((p) => p.key === fixtureKey)
   const [fire] = useFireTriggerMutation()
+  const [releaseFire] = useReleaseFireMutation()
   const [setCartridge, { isLoading: switching }] = useSetCartridgeMutation()
 
   const rehearsing = arm.rehearsal || source === 'programmer'
@@ -49,9 +50,13 @@ export function CannonPanel({
   const fireTube = useCallback(
     (trigger: TriggerAttributeDescriptor) => {
       if (project == null || patch == null) return
-      fire({ projectId: project.id, patchId: patch.id, trigger: trigger.name, rehearse: source === 'programmer' })
+      return fire({ projectId: project.id, patchId: patch.id, trigger: trigger.name, rehearse: source === 'programmer', hold: true })
         .unwrap()
-        .catch((e: unknown) => toast.error(`${trigger.displayName}: ${formatError(e)}`))
+        .then((r) => r.holdId)
+        .catch((e: unknown) => {
+          toast.error(`${trigger.displayName}: ${formatError(e)}`)
+          return null
+        })
     },
     [fire, project, patch, source],
   )
@@ -77,6 +82,9 @@ export function CannonPanel({
             switching={switching}
             onSwitch={(fitted) => switchTube(t, fitted)}
             onFire={() => fireTube(t)}
+            onRelease={(holdId) => {
+              if (project != null) void releaseFire({ projectId: project.id, holdId })
+            }}
           />
         ))}
       </div>

@@ -146,7 +146,7 @@ except for the three policy switches:
   arming and firing over remote access*; stage-view plan session 9, P2, D16). A confetti cannon spends
   something physical in a room a remote caller cannot see. Refused (`REMOTE_EFFECTS_DISABLED`,
   `requireEffectsAccess`, the `requireScriptAccess` twin): `POST …/effects/arm`, `…/patches/{id}/fire`,
-  `…/effects/fire-loaded` and `PUT …/patches/{id}/cartridges`. They are REST precisely so this is the only door to refuse — the
+  `…/effects/fire-loaded`, `…/effects/release` and `PUT …/patches/{id}/cartridges`. They are REST precisely so this is the only door to refuse — the
   socket only *reports* the arm and fires (`effects.*`), and MCP offers no tool that arms or fires,
   so it is refused by construction whatever the setting. Authoring a cue's **events** stays open
   remotely: it is data, and an event fires only on a GO while someone at the desk has armed it.

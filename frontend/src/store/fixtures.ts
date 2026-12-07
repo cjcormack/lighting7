@@ -433,8 +433,8 @@ export type SettingAttributeDescriptor = {
  * A **one-shot trigger** (stage-view plan session 9, D15): a confetti cannon's tube. Not a control —
  * nothing sets it, and every view that draws controls from a fixture's properties skips it. It is
  * fired from the cannon's panel (`CannonPanel`), a cue's Events or a MIDI `FireTrigger`, only while
- * the desk is armed; [armChannel] follows the desk's arm. Listed so the panel can name its tubes and
- * the DMX sheet its channels.
+ * the desk is armed. [armChannel] is the master, raised only while a tube on it fires. Listed so the
+ * panel can name its tubes and the DMX sheet its channels.
  */
 export type TriggerAttributeDescriptor = {
   type: 'trigger'

@@ -1007,12 +1007,12 @@ re-attached to the new show on a switch.
 
 The desk's one-shot effects (stage-view plan session 9; `state/EffectsService.kt`). **There is no
 inbound message**, and that is the design (P2): arming, firing and setting a cartridge are REST
-(`POST …/effects/arm`, `POST …/patches/{id}/fire`, `POST …/effects/fire-loaded`, `PUT …/patches/{id}/cartridges`), so the socket gains no
+(`POST …/effects/arm`, `POST …/patches/{id}/fire`, `POST …/effects/fire-loaded`, `POST …/effects/release`, `PUT …/patches/{id}/cartridges`), so the socket gains no
 operation, `FU-AUTH-WS-PER-MESSAGE` stays unfired, and the public listener's refusal
 (`requireEffectsAccess`) has one door to guard.
 
 `effects.armed` is `StateFlow`-backed, so the subscription is the snapshot: the arm, whether the
-programmer is blind (every fire rehearsed, the cannons' arm channels held down), and every tube
+programmer is blind (every fire rehearsed, nothing reaching the cannons), and every tube
 holding a cartridge on this machine, with when it last fired (`effect_cartridges`, read when a show
 starts; a tube not listed is empty). `remainingMs` is how long the arm had
 left **when this frame was sent** — computed at send time, as `scenery.state`'s `elapsedMs` is — and

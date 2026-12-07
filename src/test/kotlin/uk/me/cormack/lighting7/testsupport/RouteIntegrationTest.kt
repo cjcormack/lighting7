@@ -10,7 +10,9 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.rules.Timeout
 import uk.me.cormack.lighting7.moduleWithState
+import uk.me.cormack.lighting7.state.EffectsService
 import uk.me.cormack.lighting7.state.State
+import java.time.Duration
 
 /** Matches the server's `ContentNegotiation { json() }` install; tolerant on decode. */
 val TestJson: Json = Json { ignoreUnknownKeys = true }
@@ -25,6 +27,17 @@ fun ApplicationTestBuilder.mountTestApp(state: State) {
     environment { config = testAppConfig() }
     application { moduleWithState(state) }
 }
+
+/**
+ * Cannon fires timed in tens of milliseconds, which every [RouteIntegrationTest] runs with, so a test
+ * that waits one out takes a fraction of a second rather than the desk's seconds.
+ */
+val SHORT_FIRES = EffectsService.FireTiming(
+    selectLead = Duration.ofMillis(40),
+    minimumFire = Duration.ofMillis(200),
+    releaseLag = Duration.ofMillis(40),
+    maxHold = Duration.ofSeconds(2),
+)
 
 /** Shared JSON-only client for pure-HTTP tests. WS-enabled tests build their own. */
 fun ApplicationTestBuilder.jsonClient(): HttpClient =
@@ -60,6 +73,7 @@ abstract class RouteIntegrationTest {
     fun setUpIntegrationTest() {
         IntegrationTestDb.reset()
         state = State(testAppConfig(*extraConfig.toTypedArray()), localSyncRepos = localSyncRepos)
+        state.effectsService.timing = SHORT_FIRES
         projectId = seedMinimalProject(state)
         state.initializeShow()
         state.show.start()
