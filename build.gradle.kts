@@ -1302,7 +1302,14 @@ tasks.test {
     val dmxBenchmarkFlag = System.getProperty("dmx.benchmark")
     if (fxBenchmarkFlag != null) systemProperty("fx.benchmark", fxBenchmarkFlag)
     if (dmxBenchmarkFlag != null) systemProperty("dmx.benchmark", dmxBenchmarkFlag)
-    if (fxBenchmarkFlag != null || dmxBenchmarkFlag != null) {
+    // `artnet.stress` gates ArtNetStressHarness: its arguments, and JVM flags for its fork.
+    val artNetStressFlag = System.getProperty("artnet.stress")
+    if (artNetStressFlag != null) {
+        systemProperty("artnet.stress", artNetStressFlag)
+        System.getProperty("artnet.stress.args")?.let { systemProperty("artnet.stress.args", it) }
+        System.getProperty("artnet.stress.jvmArgs")?.let { jvmArgs(it.trim().split(Regex("\\s+"))) }
+    }
+    if (fxBenchmarkFlag != null || dmxBenchmarkFlag != null || artNetStressFlag != null) {
         // Always rerun + stream stdout when a benchmark is requested, otherwise Gradle's
         // up-to-date check swallows the numbers and the test runner's default stdout policy
         // hides the println summary lines.
