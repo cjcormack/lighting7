@@ -107,10 +107,16 @@ The show day turns at 04:00 in the clock's zone, and a curtain time before 04:00
 date. A Stop closes the open phase, so an act resumed after a stop is two `ACT` marks around the `STOP`.
 
 **The open run is in memory**, written through only while it is recorded (D17): choosing a type part
-way writes it from its Start; choosing *Not recorded* on an open run deletes what was written, on an
-ended one keeps it (deleting a finished run is an admin's), and either way carries to the next Start
-on that show day, and the first Start of the next show day is recorded with the last recorded
-run's type. A new row is written whole; after that the recorder writes only its end and its marks, so
+way writes it from its Start with every mark so far; choosing *Not recorded* on an open run deletes
+what was written, on one that came down keeps it (deleting a finished run is an admin's), and either
+way carries to the next Start on that show day, and the first Start of the next show day is recorded
+with the last recorded run's type. Only a run ended by **Down** is finished: on it `PUT recording`
+only sets the next Start's choice and never touches the run, its type being `PATCH`'s. A run ended by
+a Stop is still the open run's case, since the next Start resumes it: a type chosen on a stopped run
+not recorded writes it and its marks, and *Not recorded* on a stopped recorded run deletes its rows
+and keeps it in memory. A Start resumes the show day's stopped run as the Start would record it,
+recorded or not, so a stopped run discarded by *Not recorded* resumes not recorded and one recorded
+while stopped resumes recorded. The frame's `cameDown` tells the panel which case it is in. A new row is written whole; after that the recorder writes only its end and its marks, so
 the panel's type, curtain and report are the panel's. `PATCH` tells the recorder, which re-reads the
 open run's type and curtain; `DELETE` on the live project goes through the recorder's loop, so no
 write of its can bring the run back, and a row deleted under it anyway stops it recording that run. A
@@ -118,7 +124,11 @@ same-project reload first drains the recorder (every queued event handled, every
 then carries its memory (`ShowCarry.showRun`), checked against the playhead when the next show's
 recorder starts; a recorder that stops still handles what was queued on it. A desk restart forgets
 a run not recorded, takes up a recorded run left open while the show's playhead is still set, and
-otherwise closes it as stopped at the last moment it recorded. A stored act that is its stack (D8)
+otherwise closes it as stopped at the last moment it recorded. With the playhead set and no open run
+(the run going was not recorded, or a project switch left the show running), the recorder still runs:
+it holds the show day's run that came down, else opens a fresh run not recorded so the GOs are
+timed, a type recording it from then; the next Start's choice is forgotten with it, so D17's rule
+decides that Start as though nothing was chosen. A stored act that is its stack (D8)
 keeps no bookmark uuid, so read back it is the running-order stack of its title, else the one holding
 its mark's cue number, else unmatched; the recorder's own memory and a same-desk resume keep each
 mark's act exactly. The map is rebuilt on the fixtures'
@@ -126,8 +136,9 @@ mark's act exactly. The map is rebuilt on the fixtures'
 
 ## The clock (D15)
 
-`ShowRunRecorder.state` is the source of `showTime.state` (`plugins/ShowTimeSocket.kt`): the phase,
-when it began, the act's and scene's titles, the countdown's target, the run's booked curtain and
+`ShowRunRecorder.state` is the source of `showTime.state` (`plugins/ShowTimeSocket.kt`): whether the
+show runs, the held run's uuid while it has a stored row, whether it is recorded and whether the next
+Start records, the phase (none while the show runs between phases), when it began, the act's and scene's titles, the countdown's target (running between phases, the act *Start act now* opens), the run's booked curtain and
 interval, and at Down the running time (the first act's start to Down, less the stops after it). The
 frame turns those into `elapsedMs` and `remainingMs` at send, which a client anchors on receipt.
 

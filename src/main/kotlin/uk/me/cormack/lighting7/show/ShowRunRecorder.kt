@@ -130,20 +130,28 @@ class ShowRunRecorder(
     /** The open run as the clock reads it; the source of `showTime.state`. */
     data class Snapshot(
         val projectId: Int,
+        /** Whether the show is running, a phase open or not. */
+        val running: Boolean = false,
+        /** The held run's uuid while it has a stored row. */
         val runUuid: UUID? = null,
+        /** Whether the held run is recorded; with none held, as [nextRecorded]. */
         val recorded: Boolean = true,
+        /** Whether the next run opened on this show day is recorded (D17). */
+        val nextRecorded: Boolean = true,
         val kind: ShowRunKind? = null,
-        /** Null while the show is stopped (P3). */
+        /** Null while the show is stopped (P3), and while it runs between phases. */
         val phase: ShowPhase? = null,
         val phaseStartedAt: Instant? = null,
         val actLabel: String? = null,
         val sceneLabel: String? = null,
-        /** The act a countdown counts down to. */
+        /** The act a countdown counts down to, or, running between phases, the act *Start act now* opens. */
         val targetLabel: String? = null,
         val curtainAt: Instant? = null,
         val intervalLength: Duration? = null,
         /** At Down: the running time, from the first act's start less any stops. */
         val total: Duration? = null,
+        /** Whether the held run ended at Down, running or not since: *Not recorded* is then the next Start's. */
+        val cameDown: Boolean = false,
     )
 
     /** What *Start act now* did. */
@@ -349,20 +357,29 @@ class ShowRunRecorder(
     }
 
     /**
-     * An open run left by the last desk: the show still running takes it up; a stopped show closes it
-     * as stopped at the last moment it recorded.
+     * What the last desk left. An open run: the show still running takes it up; a stopped show closes it
+     * as stopped at the last moment it recorded. A running show with no open run was running one not
+     * recorded, which a restart forgets: the show day's run that came down is held as it was, and
+     * otherwise a fresh run not recorded times the rest of the evening, which a type then records.
      */
     private fun load() {
         if (adopted) {
             onReconcile(now())
             return
         }
-        val (open, active) = transaction(database) {
+        val (latest, active) = transaction(database) {
             val project = DaoProject.findById(projectId) ?: return@transaction null to false
-            val latest = DaoShowRun.find { DaoShowRuns.project eq project.id }.maxByOrNull { it.startedAt }
-            latest?.takeIf { it.endedAt == null }?.toRun() to (project.activeStackId != null)
+            DaoShowRun.find { DaoShowRuns.project eq project.id }.maxByOrNull { it.startedAt }?.toRun() to (project.activeStackId != null)
         }
-        open ?: return
+        val open = latest?.takeIf { it.endedAt == null }
+        if (open == null) {
+            if (!active) return
+            val at = now()
+            running = true
+            val down = latest?.takeIf { it.endedBy == ShowRunEnd.DOWN && showDay(it.startedAt) == showDay(at) }
+            if (down != null) run = down else openRun(at, showDay(at), recorded = false)
+            return
+        }
         if (active) {
             run = open
             running = true
@@ -388,7 +405,13 @@ class ShowRunRecorder(
         if (running) onStop(at)
         running = true
         val today = showDay(at)
-        val last = run?.let { r -> if (r.recorded) reread(r) else r } ?: latestRecorded()
+        // Only a run recorded as this Start would record it resumes (D17).
+        val held = run
+        val last = if (notRecordedDay != today) {
+            held?.takeIf { it.recorded }?.let(::reread) ?: latestRecorded()
+        } else {
+            held?.takeIf { !it.recorded }
+        }
         if (!freshNextStart && last != null && last.endedBy == ShowRunEnd.STOPPED && last.endedAt != null && showDay(last.startedAt) == today) {
             if (last.endedAt!! < at) {
                 last.marks += Mark(UUID.randomUUID(), ShowRunMarkKind.STOP, null, null, null, null, null, null, last.endedAt!!, at)
@@ -403,13 +426,12 @@ class ShowRunRecorder(
         openRun(at, today)
     }
 
-    private fun openRun(at: Instant, today: LocalDate) {
+    private fun openRun(at: Instant, today: LocalDate, recorded: Boolean = notRecordedDay != today) {
         val (kind, curtainTime, interval) = transaction(database) {
             val project = DaoProject.findById(projectId)
             val lastKind = DaoShowRun.find { DaoShowRuns.project eq projectId }.maxByOrNull { it.startedAt }?.kind
             Triple(lastKind ?: DEFAULT_KIND, project?.curtainTime, project?.intervalLength)
         }
-        val recorded = notRecordedDay != today
         if (recorded) notRecordedDay = null
         val fresh = Run(
             uuid = UUID.randomUUID(),
@@ -505,11 +527,16 @@ class ShowRunRecorder(
     }
 
     /**
-     * Record the held run, or stop recording it. Only an open run is discarded; *Not recorded* on an
-     * ended run leaves it written and applies to the next Start, as it carries there anyway (D17).
+     * Record the held run, or stop recording it (D17). A run that came down is left as it is: the choice
+     * is the next Start's, and [kind] is ignored, a finished run's type being `PATCH show-runs`'. A
+     * stopped run is the open run's case, since the next Start resumes it.
      */
     private fun onSetRecording(at: Instant, recorded: Boolean, kind: ShowRunKind?): Boolean {
         val r = run ?: return false
+        if (r.endedBy == ShowRunEnd.DOWN) {
+            notRecordedDay = if (recorded) null else showDay(at)
+            return true
+        }
         if (recorded) {
             notRecordedDay = null
             val wasRecorded = r.recorded
@@ -518,7 +545,7 @@ class ShowRunRecorder(
             persist(r, kindChanged = wasRecorded && kind != null)
         } else {
             notRecordedDay = showDay(at)
-            if (r.recorded && r.endedAt == null) {
+            if (r.recorded) {
                 r.recorded = false
                 if (deleteRow(r.uuid)) fixtures.showRunsChanged(projectId)
                 r.unstore()
@@ -675,19 +702,23 @@ class ShowRunRecorder(
         val r = run
         carry = Carry(r?.copy(), running, notRecordedDay, freshNextStart)
         val phase = r?.takeIf { running }?.let { if (it.endedBy == ShowRunEnd.DOWN) it.marks.lastOrNull { m -> m.phase == ShowPhase.DOWN } else it.openPhase() }
-        val map = if (phase?.phase == ShowPhase.PRE_SHOW || phase?.phase == ShowPhase.INTERVAL) timingOrNull() else null
-        val target = when (phase?.phase) {
-            ShowPhase.PRE_SHOW -> map?.actAfter(null)
-            ShowPhase.INTERVAL -> map?.let { m ->
+        val between = r != null && running && r.endedAt == null && phase == null
+        val counting = phase?.phase == ShowPhase.PRE_SHOW || phase?.phase == ShowPhase.INTERVAL
+        val target = if (counting || between) {
+            timingOrNull()?.let { m ->
                 val last = r.marks.lastOrNull { it.phase == ShowPhase.ACT }?.section
-                m.actStarts.firstOrNull { it.act.key == last }?.act?.let(m::actAfter)
+                if (last == null) m.actAfter(null) else m.actStarts.firstOrNull { it.act.key == last }?.act?.let(m::actAfter)
             }
-            else -> null
+        } else {
+            null
         }
+        val nextRecorded = notRecordedDay != showDay(now())
         _state.value = Snapshot(
             projectId = projectId,
-            runUuid = r?.uuid,
-            recorded = r?.takeIf { it.endedAt == null }?.recorded ?: (notRecordedDay != showDay(now())),
+            running = running,
+            runUuid = r?.takeIf { it.recorded && it.stored }?.uuid,
+            recorded = r?.recorded ?: nextRecorded,
+            nextRecorded = nextRecorded,
             kind = r?.kind,
             phase = phase?.phase,
             phaseStartedAt = phase?.startedAt,
@@ -697,6 +728,7 @@ class ShowRunRecorder(
             curtainAt = r?.curtainAt,
             intervalLength = r?.intervalLength,
             total = if (phase?.phase == ShowPhase.DOWN) r.total() else null,
+            cameDown = r?.endedBy == ShowRunEnd.DOWN,
         )
     }
 

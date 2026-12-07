@@ -199,8 +199,8 @@ title*. Never merge a later session's PR before an earlier one.
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
 | 1 | Runs as records | merged | claude/epic-goldberg-7xdfgz | [#561](https://github.com/cjcormack/lighting7/pull/561) | bb7590b |
-| 2 | The recorder and the live clock | in review | claude/show-time-hqlmo4 | | |
-| 3 | The header chip and its panel | planned | | | |
+| 2 | The recorder and the live clock | merged | claude/show-time-hqlmo4 | [#562](https://github.com/cjcormack/lighting7/pull/562) | 8f86d66 |
+| 3 | The header chip and its panel | in review | claude/pensive-edison-t5oehl | | |
 | 4 | Runs and the run report | planned | | | |
 | 5 | Show time over MCP | planned | | | |
 
@@ -282,10 +282,12 @@ The tables, their sync and their REST, with nothing writing runs yet but the rou
   `label` and `bookmarkUuid`) and `down`. The wire's labels are the bookmarks' titles. A show's first
   run, with no run to take a type from, is a `TECH` run. A GO on an entry in no scene closes an open
   scene. `totalMs` is the first act's start to Down, less the stops after it. A desk restart takes up a
-  recorded run left open while the playhead is set, and otherwise closes it as stopped; a same-project
+  recorded run left open while the playhead is set, and otherwise closes it as stopped (a set playhead
+  with no open run left the recorder dormant until session 3); a same-project
   reload drains the recorder, then carries its memory (`ShowCarry.showRun`). `PUT recording` with no run
   in memory is 409 `SHOW_TIME_NO_RUN`; *Not recorded* on an ended run keeps it and applies to the next
-  Start. The recorder follows the playhead: one cleared by a stack delete, an undo or a sync pull stops
+  Start (as built here a type then rewrote the finished run, and a Start after it resumed the stopped
+  recorded run; session 3 fixed both). The recorder follows the playhead: one cleared by a stack delete, an undo or a sync pull stops
   it. A live project's run `DELETE` goes through the recorder. Down wins (operator's decision): Down's
   entry is never an act's start, so a one-cue final stack under D8 is Down rather than an act, and
   *Start act now* with only Down left is 409 `SHOW_TIME_NO_ACT`. A D8 act mark stores no bookmark, so
@@ -313,6 +315,34 @@ The tables, their sync and their REST, with nothing writing runs yet but the rou
 - **Docs:** `frontend/docs/ui-show.md` §"Show time" (new); `frontend/CLAUDE.md`'s pointer line for
   `ui-show.md` gains it. Mind the rule there: no container-query class written in prose or comments.
 - **Checks:** `npm run check:quick` in `frontend/`. No backend change.
+- **As built:** the act divider is drawn in the stack's Cards view; the Table and the Timeline draw
+  none yet. The panel's curtain field is the held run's curtain while the desk holds a run (written once
+  the recorded run has loaded, read-only from the frame while it loads or for a run not recorded),
+  and the show's `curtainTime`, which nothing else on screen sets, only with no run at all. A run not recorded has no rows over REST,
+  so its log is a line saying so. A pre-show or interval with nothing booked to count to (no curtain,
+  no interval length) counts its time up, in blue. *New run* asks first while the show runs, Down included, since the desk then opens the run at
+  once. The chip
+  reads `GET show-time`'s acts too, for *A1* and the act *Start act now…* names (the act after the
+  running one by title, or the countdown's target). The chip draws in a slot of its own between the header's
+  two fixed groups, sharing the leftover room with the breadcrumbs, and its rungs follow that slot
+  rather than the header, so it gives way before Start/Stop leaves the row; it is not drawn on a
+  venue. jsdom evaluates no container query, so the chip's rung tests apply its min-width classes to
+  decide what shows at each width.
+- **As built, the backend (operator's decision: session 2's recorder bugs are fixed here):**
+  `showTime.state` and `GET show-time`'s clock gain `running`, `nextRecorded` and `cameDown`, and the panel reads
+  `running`, not `phase != null`: a run open between phases (a fresh run before its first GO, a
+  resumed one before its next) draws *Show Running*, offers *Start act now…* (`targetLabel` then names
+  the act it opens) and confirms *New run*. `runId` is the held run's uuid whenever it has a stored
+  row and `recorded` whether the held run is recorded, so a finished run stays readable after *Not
+  recorded* and a deleted one drops its `runId`; `nextRecorded` is the next Start's choice. Only a run
+  ended by Down is finished, which the frame's `cameDown` says (running or stopped since): on it `PUT
+  recording` only sets that choice and ignores `kind`, so after Down the select shows the next Start's
+  choice, *Not recorded* only sets it, and a type is the finished run's `PATCH` plus a `PUT {recorded:
+  true}`. A run ended by a Stop is the open run's case: a type chosen on it while not recorded writes it
+  and every mark so far, *Not recorded* on it while recorded deletes its rows after the panel's confirm,
+  and the next same-day Start resumes it either way, recorded or not as the Start would record. A restart with
+  the playhead set and no open run holds the show day's run that came down, else opens a fresh run not
+  recorded, so GOs are timed (the forgotten next-Start choice falls back to D17's rule).
 
 ### Session 4 — Runs and the run report
 

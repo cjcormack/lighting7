@@ -622,16 +622,22 @@ operator gesture, so `FU-AUTH-WS-PER-MESSAGE` stays unfired. `GET/PUT
 
 | Message | Payload | Cast |
 |---|---|---|
-| `showTime.state` | `projectId: Int`, `runId?`, `recorded`, `kind?`, `phase?`, `actLabel?`, `sceneLabel?`, `targetLabel?`, `elapsedMs?`, `remainingMs?`, `totalMs?`, `curtainAt?`, `intervalLengthMs?` | Connect snapshot + broadcast |
+| `showTime.state` | `projectId: Int`, `running`, `runId?`, `recorded`, `nextRecorded`, `kind?`, `phase?`, `actLabel?`, `sceneLabel?`, `targetLabel?`, `elapsedMs?`, `remainingMs?`, `totalMs?`, `curtainAt?`, `intervalLengthMs?`, `cameDown` | Connect snapshot + broadcast |
 
 The live show's show time (show-time plan D15; `docs/show-time-engineering.md`). `phase` is
-`PRE_SHOW`, `ACT`, `INTERVAL` or `DOWN`, absent while the show is stopped. `elapsedMs` is the time
+`PRE_SHOW`, `ACT`, `INTERVAL` or `DOWN`, absent while the show is stopped and while it runs between
+phases (a fresh run before its first GO, a resumed one before its next); `running` says whether the
+show runs. `elapsedMs` is the time
 since the phase began and `remainingMs` a countdown's time left (pre-show to `curtainAt`, an interval
 to `intervalLengthMs`), negative once over, both **at send**: a client anchors them to its own clock on
 receipt and ticks locally, so a wrong clock still counts right. `totalMs` is the running time at Down.
-`actLabel`, `sceneLabel` and `targetLabel` (the act a countdown counts to) are the bookmarks' titles,
-or the stack's name for an act that is its stack. `runId` is the run's uuid, absent while the run is
-not `recorded`; once a run has ended, `recorded` says whether the next Start records. `StateFlow`-backed (`ShowRunRecorder.state`), subscribed through
+`actLabel`, `sceneLabel` and `targetLabel` (the act a countdown counts to, or, running between
+phases, the act *Start act now* opens) are the bookmarks' titles,
+or the stack's name for an act that is its stack. `runId` is the held run's uuid while it has a stored row, ended or
+not; `recorded` says whether the held run is recorded (with none held, as `nextRecorded`), and
+`nextRecorded` whether the next run this show day opens is (D17), which *Not recorded* on a run that
+came down sets. `cameDown` says the held run ended at Down, whether the show has stopped since or not:
+only then is the run finished, its type `PATCH`'s; a run ended by a Stop is still the open run's case. `StateFlow`-backed (`ShowRunRecorder.state`), subscribed through
 `SocketScope.subscribeShow`, because the recorder is the show's; republished on a change of phase,
 label, run or type, never for time alone. There is no inbound frame: writes are REST, so
 `TraceSampling.WS_MESSAGES` is unchanged and `FU-AUTH-WS-PER-MESSAGE` stays unfired.

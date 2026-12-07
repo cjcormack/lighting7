@@ -19,17 +19,23 @@ import java.time.Instant
 sealed class ShowTimeOutMessage : OutMessage()
 
 /**
- * The live show's show time. [phase] is null while the show is stopped. [elapsedMs] is the time
- * since the phase began; [remainingMs] a countdown's time left (pre-show to [curtainAt], an interval
- * to its booked length), negative once over; [totalMs] the running time at Down. [runId] is null while
- * the run is not [recorded]. Sent on connect and on every change of phase, never for time alone.
+ * The live show's show time. [running] says whether the show runs; [phase] is null while it is
+ * stopped, and while it runs between phases (a fresh run before its first GO). [elapsedMs] is the
+ * time since the phase began; [remainingMs] a countdown's time left (pre-show to [curtainAt], an
+ * interval to its booked length), negative once over; [totalMs] the running time at Down. [runId] is
+ * the held run's uuid while it has a stored row, [recorded] whether it is recorded, and
+ * [nextRecorded] whether the next run this show day opens is. [cameDown] says the held run ended at
+ * Down, so *Not recorded* is the next Start's choice and its type `PATCH show-runs`'; a stopped run
+ * is still the open run's case. Sent on connect and on every change of phase, never for time alone.
  */
 @Serializable
 @SerialName("showTime.state")
 data class ShowTimeStateOutMessage(
     val projectId: Int,
+    val running: Boolean,
     val runId: String? = null,
     val recorded: Boolean,
+    val nextRecorded: Boolean,
     val kind: ShowRunKind? = null,
     val phase: ShowPhase? = null,
     val actLabel: String? = null,
@@ -40,6 +46,7 @@ data class ShowTimeStateOutMessage(
     val totalMs: Long? = null,
     val curtainAt: String? = null,
     val intervalLengthMs: Long? = null,
+    val cameDown: Boolean = false,
 ) : ShowTimeOutMessage()
 
 /** [this] as the frame says it at [now]. */
@@ -52,8 +59,10 @@ internal fun ShowRunRecorder.Snapshot.toMessage(now: Instant): ShowTimeStateOutM
     }
     return ShowTimeStateOutMessage(
         projectId = projectId,
-        runId = runUuid?.takeIf { recorded }?.toString(),
+        running = running,
+        runId = runUuid?.toString(),
         recorded = recorded,
+        nextRecorded = nextRecorded,
         kind = kind,
         phase = phase,
         actLabel = actLabel,
@@ -64,6 +73,7 @@ internal fun ShowRunRecorder.Snapshot.toMessage(now: Instant): ShowTimeStateOutM
         totalMs = total?.toMillis(),
         curtainAt = curtainAt?.toIsoUtc(),
         intervalLengthMs = intervalLength?.toMillis(),
+        cameDown = cameDown,
     )
 }
 

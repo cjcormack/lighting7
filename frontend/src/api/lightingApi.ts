@@ -53,6 +53,7 @@ import {createLocateWsApi, LocateWsApi} from "./locateWsApi";
 import {createCheckWsApi, CheckWsApi} from "./checkWsApi";
 import {createStackFxAmountWsApi, StackFxAmountWsApi} from "./stackFxAmountApi";
 import {createMoveInDarkWsApi, MoveInDarkWsApi} from "./moveInDarkApi";
+import {createShowTimeWsApi, ShowTimeWsApi} from "./showTimeApi";
 import {createRigSafetyWsApi, RigSafetyWsApi} from "./rigSafetyApi";
 import {createStageRenderWsApi, StageRenderWsApi} from "./stageRenderApi";
 
@@ -105,6 +106,7 @@ interface LightingApi {
   check: CheckWsApi
   stackFxAmount: StackFxAmountWsApi
   moveInDark: MoveInDarkWsApi
+  showTime: ShowTimeWsApi
   rigSafety: RigSafetyWsApi
   stageRender: StageRenderWsApi
   cloudSync: CloudSyncWsApi
@@ -189,6 +191,7 @@ function createLightingApi(): LightingApi {
   const checkWsApi = createCheckWsApi(connection)
   const stackFxAmountWsApi = createStackFxAmountWsApi(connection)
   const moveInDarkWsApi = createMoveInDarkWsApi(connection)
+  const showTimeWsApi = createShowTimeWsApi(connection)
   const rigSafetyWsApi = createRigSafetyWsApi(connection)
   const stageRenderWsApi = createStageRenderWsApi(connection)
   const bootStatusWsApi = createBootStatusWsApi(connection)
@@ -244,6 +247,7 @@ function createLightingApi(): LightingApi {
     check: checkWsApi,
     stackFxAmount: stackFxAmountWsApi,
     moveInDark: moveInDarkWsApi,
+    showTime: showTimeWsApi,
     rigSafety: rigSafetyWsApi,
     stageRender: stageRenderWsApi,
     cloudSync: cloudSyncWsApi,
