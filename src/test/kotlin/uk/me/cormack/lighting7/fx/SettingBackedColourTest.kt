@@ -11,6 +11,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -50,12 +51,12 @@ class SettingBackedColourTest {
         assertTrue(assertNotNull(rev.fixtureAttribute("gelScroller")).settingBacked)
         assertTrue(assertNotNull(rev.fixtureAttribute("fbWheelPos")).settingBacked)
         assertFalse(assertNotNull(rev.fixtureAttribute("zoom")).settingBacked)
-        assertTrue(isSettingBacked(rev, "gelScroller"))
-        assertFalse(isSettingBacked(rev, "dimmer"))
-        assertFalse(isSettingBacked(rev, "noSuchAttribute"))
+        assertEquals(true, isSettingBacked(rev, "gelScroller"))
+        assertEquals(false, isSettingBacked(rev, "dimmer"))
+        assertNull(isSettingBacked(rev, "noSuchAttribute"))
 
         val hex = HexFixture(universe, "hex-1", "Hex 1", firstChannel = 1)
-        assertFalse(isSettingBacked(hex, "rgbColour"))
+        assertEquals(false, isSettingBacked(hex, "rgbColour"))
     }
 
     @Test

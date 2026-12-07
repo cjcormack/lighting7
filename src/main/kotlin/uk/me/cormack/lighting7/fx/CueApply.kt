@@ -364,11 +364,11 @@ internal fun fixtureCategoryFor(
 
 /**
  * Whether [attribute] on [fixture] is a slot channel ([Fixture.Property.settingBacked]), looked
- * up by its canonical name as [fixtureCategoryFor] does. What a COLOUR property's stored value means
+ * up by its canonical name as [fixtureCategoryFor] does; null when [fixture] has no such property. What a COLOUR property's stored value means
  * depends on it: a colour wheel's or gel scroller's row is a level.
  */
-internal fun isSettingBacked(fixture: GroupableFixture, attribute: String): Boolean =
-    FixtureAttributeCatalogue.of(fixture::class).byName[canonicalAttributeName(attribute)]?.settingBacked == true
+internal fun isSettingBacked(fixture: GroupableFixture, attribute: String): Boolean? =
+    FixtureAttributeCatalogue.of(fixture::class).byName[canonicalAttributeName(attribute)]?.settingBacked
 
 /**
  * [attribute]'s part in [fixture]'s `bundleWithColour` bundle — the role
@@ -498,15 +498,18 @@ internal fun buildCueAssignmentsForCue(
             continue
         }
 
-        // A literal: one parse against the reference fixture serves the whole target.
+        // A literal: the reference fixture gives the category; each head parses against its own
+        // backing, since a mixed group may hold a slider on one head and a setting on another.
         val (category, override) = fixtureCategoryFor(referenceFixture, canonical) ?: run {
             logger.warn("cue {}: property '{}' not found on '{}' — skipping", cueData.cueId, assignment.attribute, target.key)
             continue
         }
 
-        val parsed = CueAssignmentResolver.parseAssignmentValue(
-            category, canonical, assignment.value, settingBacked = isSettingBacked(referenceFixture, canonical),
-        ) ?: run {
+        fun parseFor(head: GroupableFixture) = CueAssignmentResolver.parseAssignmentValue(
+            category, canonical, assignment.value, settingBacked = isSettingBacked(head, canonical),
+        )
+
+        val parsed = parseFor(referenceFixture) ?: run {
             logger.warn("cue {}: invalid value '{}' for {}.{} — skipping", cueData.cueId, assignment.value, target.key, assignment.attribute)
             continue
         }
@@ -517,7 +520,10 @@ internal fun buildCueAssignmentsForCue(
             // Emit only per-member rows; the group-level key isn't a resolvable fixture at
             // publish time. Mark these as targetIsGroup=true so a direct fixture-level row
             // for the same member overrides via [CueAssignmentResolver.applySpecificity].
-            for (member in members) out.add(row(member.key, member, isGroup = true, category, override, parsed))
+            for (member in members) {
+                val value = parseFor(member) ?: continue
+                out.add(row(member.key, member, isGroup = true, category, override, value))
+            }
         }
     }
     return out
