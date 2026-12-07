@@ -131,6 +131,8 @@ internal fun performShowActivate(state: State, project: DaoProject): ShowMoveOut
         return ShowMoveOutcome.Refused(HttpStatusCode.BadRequest, e.message ?: "Failed to activate")
     }
     if (!result.alreadyActive && result.stackId != null) {
+        // Before the GO, so the run is open when the recorder reads it.
+        state.show.showRunRecorder.showStarted()
         try {
             state.show.cueStackManager.activateAtFirstCue(state, result.stackId)
         } catch (e: Exception) {
@@ -150,7 +152,10 @@ internal fun performShowStop(state: State, project: DaoProject): Boolean {
     // The stacks the playhead left stop with it, and with no playhead still answer to Stop.
     val manager = state.show.cueStackManager
     if (playhead == null && manager.heldUntilPlayheadGo().isEmpty()) return false
-    playhead?.let { manager.stopStack(state, it) }
+    playhead?.let {
+        manager.stopStack(state, it)
+        state.show.showRunRecorder.showStopped()
+    }
     manager.stopHeldUntilPlayheadGo(state)
     state.show.fixtures.showChanged(project.id.value, null, null)
     return true
@@ -270,6 +275,7 @@ internal fun performShowGoTo(
     } ?: return refusal!!
 
     val manager = state.show.cueStackManager
+    if (previous == null) state.show.showRunRecorder.showStarted()
     val landed = moved.copy(held = manager.holdUntilPlayheadGo(previous, stackId))
     val outcome = try {
         when (mode) {

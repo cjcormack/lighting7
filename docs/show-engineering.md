@@ -115,6 +115,13 @@ Every operator GO on the playhead's stack releases what is held — the client's
 2. Stop the playhead's stack, and any stack held by a go-to, via `CueStackManager.stopStack`.
 3. Broadcast `showChanged(projectId, null, null)`.
 
+### Show time
+
+Activate, a go-to onto a stopped show and Deactivate also tell the show's run recorder
+(`show/ShowRunRecorder.kt`) that the show started or stopped, and every landed GO reaches it through
+`CueStackManager.onGoLanded`, off the GO's path. It times the evening's phases and records the run:
+`docs/show-time-engineering.md` §"The timing map" and §"The recorder".
+
 ## WebSocket
 
 ### Messages

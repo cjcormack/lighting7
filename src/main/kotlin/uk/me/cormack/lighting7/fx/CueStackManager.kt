@@ -311,6 +311,15 @@ class CueStackManager(
      */
     private data class StackGo(val band: StackRanks.Band, val replaces: Boolean, val isPlayhead: Boolean)
 
+    /** A GO that landed, as [onGoLanded] hears it. */
+    data class LandedGo(val stackId: Int, val entryId: Int, val inRunningOrder: Boolean, val fireEvents: Boolean)
+
+    /**
+     * Told of every GO once it has landed: the show-time recorder. It must not block; whatever it
+     * throws is logged, and the GO's result stands.
+     */
+    @Volatile var onGoLanded: ((LandedGo) -> Unit)? = null
+
     private fun activate(
         state: State,
         stackId: Int,
@@ -359,6 +368,15 @@ class CueStackManager(
         // After the incoming cue is on, so a stack the playhead left never goes before it.
         if (operator) {
             if (stackGo.isPlayhead) releaseHeldForPlayheadGo(state, stackId, goFade, scope) else heldForPlayheadGo -= stackId
+        }
+        if (!result.released) {
+            onGoLanded?.let { listener ->
+                try {
+                    listener(LandedGo(stackId, entryId, stackGo.band == StackRanks.Band.SHOW, fireEvents))
+                } catch (e: Exception) {
+                    logger.warn("A GO's listener failed; the GO stands", e)
+                }
+            }
         }
         return result
     }

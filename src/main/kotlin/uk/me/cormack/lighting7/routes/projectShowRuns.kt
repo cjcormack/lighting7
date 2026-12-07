@@ -86,6 +86,7 @@ internal fun Route.routeApiRestProjectShowRuns(state: State) {
                 }
                 run.toDto()
             } ?: return@patch runNotFound()
+            if (state.isCurrentProject(project)) state.show.showRunRecorder.runEdited(UUID.fromString(run.uuid))
             state.show.fixtures.showRunsChanged(project.id.value)
             call.respond(run)
         }
@@ -94,11 +95,14 @@ internal fun Route.routeApiRestProjectShowRuns(state: State) {
     delete<ShowRunResource> { resource ->
         call.requireAdmin()
         withProject(state, resource.parent.projectId) { project ->
-            val deleted = transaction(state.database) {
+            // The live show's recorder deletes its own project's runs, so no write of its can bring one back.
+            val uuid = runCatching { UUID.fromString(resource.uuid) }.getOrNull() ?: return@delete runNotFound()
+            val byRecorder = if (state.isCurrentProject(project)) state.show.showRunRecorder.deleteRun(uuid) else null
+            val deleted = byRecorder ?: transaction(state.database) {
                 findRun(project, resource.uuid)?.deleteWithMarks() != null
             }
             if (!deleted) return@delete runNotFound()
-            state.show.fixtures.showRunsChanged(project.id.value)
+            if (byRecorder == null) state.show.fixtures.showRunsChanged(project.id.value)
             call.respond(HttpStatusCode.NoContent)
         }
     }

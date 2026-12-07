@@ -198,8 +198,8 @@ title*. Never merge a later session's PR before an earlier one.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | Runs as records | in review | claude/epic-goldberg-7xdfgz | | |
-| 2 | The recorder and the live clock | planned | | | |
+| 1 | Runs as records | merged | claude/epic-goldberg-7xdfgz | [#561](https://github.com/cjcormack/lighting7/pull/561) | bb7590b |
+| 2 | The recorder and the live clock | in review | claude/show-time-hqlmo4 | | |
 | 3 | The header chip and its panel | planned | | | |
 | 4 | Runs and the run report | planned | | | |
 | 5 | Show time over MCP | planned | | | |
@@ -276,6 +276,20 @@ The tables, their sync and their REST, with nothing writing runs yet but the rou
   a paragraph pointing at it; `docs/api-reference.md` for `show-time`.
 - **Checks:** `./gradlew compileTestKotlin`, then `./gradlew test --tests` for `show.*`, `fx.*`,
   `routes.*`, `ai.*` and `mcp.*`. No frontend change.
+- **As built:** the map is `ShowTiming.TimingMap` (`Map` would shadow Kotlin's). A go-to onto a
+  stopped show starts it, so `performShowGoTo` tells the recorder of a Start too. `GET show-time`
+  nests the frame under `clock` beside `acts` (each stack's first entry of each act, with `title`,
+  `label` and `bookmarkUuid`) and `down`. The wire's labels are the bookmarks' titles. A show's first
+  run, with no run to take a type from, is a `TECH` run. A GO on an entry in no scene closes an open
+  scene. `totalMs` is the first act's start to Down, less the stops after it. A desk restart takes up a
+  recorded run left open while the playhead is set, and otherwise closes it as stopped; a same-project
+  reload drains the recorder, then carries its memory (`ShowCarry.showRun`). `PUT recording` with no run
+  in memory is 409 `SHOW_TIME_NO_RUN`; *Not recorded* on an ended run keeps it and applies to the next
+  Start. The recorder follows the playhead: one cleared by a stack delete, an undo or a sync pull stops
+  it. A live project's run `DELETE` goes through the recorder. Down wins (operator's decision): Down's
+  entry is never an act's start, so a one-cue final stack under D8 is Down rather than an act, and
+  *Start act now* with only Down left is 409 `SHOW_TIME_NO_ACT`. A D8 act mark stores no bookmark, so
+  read back from the table it matches its stack by title, then by cue number.
 
 ### Session 3 — The header chip and its panel
 

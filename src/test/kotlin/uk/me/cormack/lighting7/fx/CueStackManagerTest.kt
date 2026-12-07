@@ -458,4 +458,22 @@ class CueStackManagerTest : RouteIntegrationTest() {
         }
         assertFailsWith<IllegalArgumentException> { manager.go(state, empty) }
     }
+
+    @Test
+    fun `a GO's listener that throws leaves the GO's result and what it put on stage unchanged`() = testApplication {
+        mountTestApp(state)
+        val rig = seed()
+        val heard = mutableListOf<CueStackManager.LandedGo>()
+        manager.onGoLanded = { go ->
+            heard += go
+            throw IllegalStateException("a recorder fault")
+        }
+
+        val result = manager.activateEntry(state, rig.stack, rig.s1)
+
+        assertEquals(CueStackManager.ActivateResult(rig.stack, rig.s1, rig.c1, "C1", 0), result)
+        assertEquals(rig.s1, manager.getActiveEntryId(rig.stack))
+        assertTrue(onStage(rig.c1))
+        assertEquals(listOf(CueStackManager.LandedGo(rig.stack, rig.s1, inRunningOrder = true, fireEvents = true)), heard)
+    }
 }
