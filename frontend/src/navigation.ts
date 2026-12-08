@@ -37,7 +37,7 @@ import {
   Lightbulb,
   Folders,
   Blinds,
- Moon, Sun } from "lucide-react"
+ Moon, Sun, Timer } from "lucide-react"
 import { useLocation } from "react-router"
 import type { LucideIcon } from "lucide-react"
 import { useAuthStatusQuery } from "./store/auth"
@@ -584,6 +584,23 @@ export const programmerTableNavItems: NavItem[] = PROGRAMMER_TABLE_NAV.map(({ ta
   pathMatch: "/programmer",
   section: "run" as const,
 }))
+
+/**
+ * The show's runs and their reports (show-time plan §4), ⌘K only — the sidebar's Show row lights on
+ * them, and tonight's panel links them. Stored records, so no `needsRig`.
+ */
+export const showRunsNavItems: NavItem[] = [
+  {
+    id: "show-runs",
+    label: "Show runs",
+    keywords: ["run report", "show report", "timings", "running time"],
+    icon: Timer,
+    path: (p: number) => `/projects/${p}/show/runs`,
+    pathMatch: "/show",
+    section: "run",
+    hiddenInVenue: true,
+  },
+]
 
 /**
  * Whether admin-only nav items should be offered.

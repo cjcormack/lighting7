@@ -232,6 +232,10 @@ silently miss heads. Omitting the mask, or naming all four families, means "ever
   Include holds a cue's list, which Update (Mode A) writes back. The holds run on stage at once over
   each master's live tempo, a GO moving only the live tempo underneath, and Blind stages them as it
   stages the rest of the programmer (`docs/fx-engineering.md` §"Live and held tempo").
+- **Bypass** — a bypassed FX (`FxDynamics.bypassed`) is recorded running at its own Amount: Bypass is
+  the programmer's alone, and a cue never starts an FX bypassed. The reply's `warnings` name each one,
+  as Record into a Look and Update's write-back do (`bypassedFxWarnings`). Bypass alone is no change
+  since Include, so Update writes nothing for it.
 
 **`record-look { mode: CREATE, asLayer: true, ... }`** is *Record → A new Look* and the Stack tab's
 *Make layer*, one call: the Look is written, then goes on top of the programmer's layer stack
@@ -437,10 +441,10 @@ about composing *across* cues.
 
 For each (fixture, attribute) pair:
 
-1. Collect all active cues contributing an assignment to this pair. A group-level cue assignment expands to its members. A fixture-level assignment wins over a group-level assignment for the same attribute (**specificity rule**).
+1. Collect all active cues contributing an assignment to this pair. A group-level cue assignment expands to its members. A fixture-level assignment wins over a group-level assignment for the same attribute in the same cue (**specificity rule**); across cues the two compose by the rule below like any other contributors.
 2. Read the attribute's composition rule (category default, or per-attribute override).
 3. Apply the rule:
-   - `LTP`: take the assignment from the highest-priority contributor, where priority is the stack's band and rank by latest GO, then the entry's position (§"Holds and the loose band"), and press order for loose cues.
+   - `LTP`: take the assignment from the highest-priority contributor, where priority is the stack's band and rank by latest GO, then the entry's position (§"Holds and the loose band"), and press order for loose cues. Mid-fade it blends from the next contributor still fading; with none, it stands whatever its weight — except a dimmerless head's colour mix (COLOUR, WHITE, AMBER on a head with no dimmer of its own or its parent's, `HeadIntensity.colourIsIntensity`), which is that head's level and so fades from and to black by its cue's weight, as an HTP level does. Crossing, it reads the winner × its weight plus the outgoing × the lesser of the outgoing's weight and the rest (1 − the winner's), so a crossfade is the plain blend and two contributors fading out together both go to black. A playback fader on such a head is therefore its colour at the fader's level over black, or crossfaded by the level from a stack's colour beneath. The row carries the flag (`Assignment.colourIsIntensity`), set where it is built.
    - `HTP`: take the `max` of all contributors' values, each scaled by its cue's current fade weight (see Crossfade below).
 4. Convert the resolved attribute value to channel values using the fixture's patch. Colour as hex, dimmer as 0–255 or 0–1, settings as enum string, pan/tilt as the native unit.
 

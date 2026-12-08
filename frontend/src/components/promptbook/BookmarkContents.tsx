@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
-import { ChevronDown, FileDown, ListPlus } from 'lucide-react'
+import { ChevronDown, FileDown, ListPlus, Timer } from 'lucide-react'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
@@ -176,6 +176,11 @@ export function BookmarkContents({
                   <span className={cn('min-w-0 flex-1 truncate', bookmark.kind === 'ACT' && 'font-semibold')}>
                     {bookmarkText(bookmark)}
                   </span>
+                  {bookmark.kind === 'ACT' && (
+                    <span data-times-show-time="" title="Times show time: an act counts up from its first cue's GO" className="shrink-0 self-center">
+                      <Timer className="size-3 text-violet-600 dark:text-violet-300" aria-label="Times show time" />
+                    </span>
+                  )}
                   <small className="shrink-0 text-[11px] text-muted-foreground">
                     {printedPageLabel(bookmark.page, coverPages)} · {cueRange(entryIds, labelByEntry)}
                   </small>

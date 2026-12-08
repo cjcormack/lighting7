@@ -12,11 +12,13 @@ import uk.me.cormack.lighting7.fx.ElementMode
 import uk.me.cormack.lighting7.fx.FxStart
 import uk.me.cormack.lighting7.fx.SpreadShape
 import uk.me.cormack.lighting7.fx.SpreadUnit
+import uk.me.cormack.lighting7.models.SHOW_REPORT_MAX
+import uk.me.cormack.lighting7.models.ShowRunKind
 
 /** What `get_current_state` can `include`; anything else is refused by name. */
 internal val CURRENT_STATE_PARTS: Set<String> = linkedSetOf(
     "active_fx", "bpm", "speed_masters", "fixtures", "groups", "looks", "palettes", "cues",
-    "cue_stacks", "cue_run", "cue_holds", "programmer", "selection", "windows", "parked",
+    "cue_stacks", "cue_run", "cue_holds", "programmer", "selection", "windows", "parked", "show_time",
 )
 
 // ─── Tool Schema Definitions ───────────────────────────────────────
@@ -697,7 +699,9 @@ internal val getCurrentStateTool = ToolDef(
             "reported for context — the tools on this surface take explicit targets; " +
             "`windows` lists the browser windows signed in to the desk, which is how a `selection.source` " +
             "id reads back to a screen name; " +
-            "`parked` lists the parked DMX channels (park_channel / unpark_channel), which hold their value above everything else.",
+            "`parked` lists the parked DMX channels (park_channel / unpark_channel), which hold their value above everything else; " +
+            "`show_time` is the show clock: the phase of the evening (PRE_SHOW, ACT, INTERVAL, DOWN, or none while stopped), " +
+            "the act and scene, and its numbers in milliseconds as of this call (get_show_runs has the runs it records).",
     inputSchema = buildJsonObject {
         put("type", "object")
         put("properties", buildJsonObject {
@@ -712,6 +716,59 @@ internal val getCurrentStateTool = ToolDef(
         })
     }
 )
+
+internal val getShowRunsTool = ToolDef(
+    name = "get_show_runs",
+    description = "Read the current show's runs: each time the show ran from Start to Down (or to a Stop), with its type " +
+            "(TECH, DRESS, PREVIEW, PERFORMANCE, OTHER), when it started and ended, its booked curtain and interval, and its " +
+            "show report. Without runId, lists the runs newest first, without their marks; `current` marks the run the " +
+            "show clock holds tonight. With runId, answers that run with its marks: each phase of the evening " +
+            "(PRE_SHOW, ACT, INTERVAL, DOWN), each scene inside an act, and each stop, with its act or scene title and " +
+            "label, the cue whose GO opened it, and lengthMs once it has ended. An act a stop interrupted has a mark " +
+            "either side of the stop, so its running time is their sum. A run that is not recorded has no rows and is " +
+            "never listed.",
+    inputSchema = buildJsonObject {
+        put("type", "object")
+        put("properties", buildJsonObject {
+            put("runId", buildJsonObject {
+                put("type", "string")
+                put("description", "A run's uuid, as the list gives it. Omit to list the runs.")
+            })
+            put("limit", buildJsonObject {
+                put("type", "integer")
+                put("description", "How many runs to list, newest first, 1–$SHOW_RUNS_LIST_MAX (default $SHOW_RUNS_LIST_DEFAULT).")
+            })
+        })
+    },
+)
+
+internal val setShowRunTool = ToolDef(
+    name = "set_show_run",
+    description = "Change a run of the current show: its type, its show report, or both. Without runId, the run the show " +
+            "clock holds tonight, until it comes down; after Down, or for another night's run, give runId. A run's times are the desk's own and cannot be changed here. A run that is not recorded " +
+            "has nothing to change: the operator turns recording on from the show clock's panel.",
+    inputSchema = buildJsonObject {
+        put("type", "object")
+        put("properties", buildJsonObject {
+            put("runId", buildJsonObject {
+                put("type", "string")
+                put("description", "The run's uuid (get_show_runs lists them). Omit for tonight's run while it has not come down.")
+            })
+            put("kind", buildJsonObject {
+                put("type", "string")
+                put("enum", buildJsonArray { ShowRunKind.entries.forEach { add(it.name) } })
+                put("description", "The run's type. Averages in the run report are over PREVIEW and PERFORMANCE runs.")
+            })
+            put("showReport", buildJsonObject {
+                put("type", "string")
+                put("description", "The run's show report, replacing the one it has; \"\" clears it. At most $SHOW_REPORT_MAX characters.")
+            })
+        })
+    },
+)
+
+internal const val SHOW_RUNS_LIST_DEFAULT = 20
+internal const val SHOW_RUNS_LIST_MAX = 200
 
 // `set_palette` stood here. It wrote the global positional colour list that effects indexed as
 // `P1` / `P2` — a single mutable list of unnamed slots. Its successor is `create_palette` below, and
@@ -988,6 +1045,15 @@ internal fun kotlinx.serialization.json.JsonObjectBuilder.putStackRunSettingsSch
         put("type", "boolean")
         put("description", "After the last cue, one more GO (or a follow off it) releases the stack, handing the stage back. Not with loop.")
     })
+    put("continueAtEnd", buildJsonObject {
+        put("type", "boolean")
+        put(
+            "description",
+            "After the last cue, while the stack is the show's playhead, one more GO (or a follow off it) crosses into the " +
+                "next stack in the running order and fires its first cue, as the Show view's GO does. Not with loop or " +
+                "releaseAtEnd, nor on a busk stack.",
+        )
+    })
     put("releaseTimeMs", buildJsonObject {
         put("type", "integer")
         put("description", "How long a stop or a release fades the stack's light, 0–60000 ms. Default 2000; 0 snaps.")
@@ -1034,7 +1100,7 @@ internal val deactivateCueStackTool = ToolDef(
 
 internal val advanceCueStackTool = ToolDef(
     name = "advance_cue_stack",
-    description = "Advance an active cue stack forward or backward to the next/previous cue. If at the end and looping is enabled, wraps around; with releaseAtEnd, FORWARD releases the stack (it stops, fading over its release time); otherwise it stays on the last cue.",
+    description = "Advance an active cue stack forward or backward to the next/previous cue. If at the end and looping is enabled, wraps around; with releaseAtEnd, FORWARD releases the stack (it stops, fading over its release time); with continueAtEnd on the show's playhead stack, FORWARD crosses into the next stack in the running order; otherwise it stays on the last cue.",
     inputSchema = buildJsonObject {
         put("type", "object")
         put("properties", buildJsonObject {
@@ -1097,8 +1163,9 @@ internal val goCueStackTool = ToolDef(
     name = "go_cue_stack",
     description = "Press GO on a cue stack — fire whatever is on deck. On a stopped stack that starts it, at the " +
             "armed standby if one is set and at its first cue otherwise; on a running stack it fires the armed " +
-            "standby, else the next cue in order; past the last cue of a stack with releaseAtEnd it releases " +
-            "the stack. Naming a cue (entryId or number) fires that cue instead. On a stack in the running order " +
+            "standby, else the next cue in order. Past the last cue, releaseAtEnd releases the stack, and " +
+            "continueAtEnd on the playhead's stack crosses into the next stack in the running order. Naming a cue " +
+            "(entryId or number) fires that cue instead. On a stack in the running order " +
             "that is not live and not the show's playhead, while the show runs, the GO moves the playhead there, as " +
             "the Show view does: mode FIRE (the default) fires at once, and mode STANDBY moves the playhead and arms the named cue " +
             "without firing — the stack that was live keeps the stage until the next GO, which lets it go as the new " +

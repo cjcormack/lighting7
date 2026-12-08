@@ -226,6 +226,11 @@ data object PromptBookChangedOutMessage : BroadcastOutMessage()
 @SerialName("projectDetailsChanged")
 data class ProjectDetailsChangedOutMessage(val projectId: Int) : BroadcastOutMessage()
 
+/** A run of [projectId]'s was written, changed or deleted (show-time plan §3): the client re-reads its runs. */
+@Serializable
+@SerialName("showRuns.changed")
+data class ShowRunsChangedOutMessage(val projectId: Int) : BroadcastOutMessage()
+
 // ─── Listener wiring ────────────────────────────────────────────────────
 
 /**
@@ -355,6 +360,7 @@ fun setupBroadcastSubscriptions(scope: SocketScope): () -> Unit {
 
         override fun promptBookChanged() = fire(PromptBookChangedOutMessage)
         override fun projectDetailsChanged(projectId: Int) = fire(ProjectDetailsChangedOutMessage(projectId))
+        override fun showRunsChanged(projectId: Int) = fire(ShowRunsChangedOutMessage(projectId))
     }
 
     var currentFixtures = state.show.fixtures

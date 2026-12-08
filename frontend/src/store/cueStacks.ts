@@ -607,12 +607,15 @@ export const cueStacksApi = restApi.injectEndpoints({
             if (cues.length === 0) return
             const currentIdx = cues.findIndex((c) => c.entryId === stack.activeEntryId)
             const delta = direction === 'FORWARD' ? 1 : -1
+            const pastEnd = delta === 1 && !stack.loop && currentIdx === cues.length - 1
             // Past the last cue of a Release stack the desk stops it.
-            if (delta === 1 && !stack.loop && stack.releaseAtEnd && currentIdx === cues.length - 1) {
+            if (pastEnd && stack.releaseAtEnd) {
               stack.activeCueId = null
               stack.activeEntryId = null
               return
             }
+            // A Continue stack hands over to the next stack, which the answer names.
+            if (pastEnd && stack.continueAtEnd) return
             let nextIdx = currentIdx + delta
             if (stack.loop) {
               nextIdx = ((nextIdx % cues.length) + cues.length) % cues.length
@@ -630,7 +633,9 @@ export const cueStacksApi = restApi.injectEndpoints({
           const { data } = await queryFulfilled
           dispatch(
             cueStacksApi.util.updateQueryData('projectCueStackList', projectId, (draft) => {
-              const stack = draft.find((s) => s.id === stackId)
+              // A Continue stack's GO past its end answers the next stack's GO; the stack it left
+              // goes as that cue lands, which the run-state frames report.
+              const stack = draft.find((s) => s.id === data.stackId)
               if (stack) {
                 const live = 'cueId' in data ? data : null
                 stack.activeCueId = live?.cueId ?? null

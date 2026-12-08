@@ -361,6 +361,31 @@ class RemoteSyncEngineTest {
         transaction(state.database) { assertFalse(DaoProject.findById(projectId)!!.inProduction) }
     }
 
+    /** The curtain time and interval length merge three-way like *In production*, each on its own. */
+    @Test
+    fun `an auto-merge keeps each show time only this desk changed`() {
+        val projectId = seedMinimalProject(state)
+        configureSync(projectId, bareRepo.toUri().toString())
+        runSync(projectId)
+
+        strangerCommit { dir ->
+            val path = dir.resolve("project.json")
+            val json = canonicalDecode(ProjectJson.serializer(), Files.readString(path))
+            Files.writeString(path, canonicalEncode(ProjectJson.serializer(), json.copy(curtainTime = "19:30")))
+        }
+        transaction(state.database) {
+            DaoProject.findById(projectId)!!.intervalLength = java.time.Duration.ofMinutes(20)
+        }
+        addLocalStack(projectId, "Local Stack")
+
+        assertEquals(SyncOutcome.MERGED, runSync(projectId).outcome)
+        transaction(state.database) {
+            val project = DaoProject.findById(projectId)!!
+            assertEquals("19:30", project.curtainTime)
+            assertEquals(java.time.Duration.ofMinutes(20), project.intervalLength)
+        }
+    }
+
     @Test
     fun `pull (RemoteAhead) replaces DB from working tree`() {
         // Seed and sync project A — bare repo now has the initial state at SHA-A.

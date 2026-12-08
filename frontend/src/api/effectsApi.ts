@@ -38,7 +38,7 @@ export interface EffectsArmState {
   armed: boolean
   /** On `performance.now()`'s timeline; null when disarmed. */
   armedUntilMs: number | null
-  /** The programmer is blind: every fire is rehearsed, and the cannons' arm channels are held down. */
+  /** The programmer is blind: every fire is rehearsed and nothing reaches the cannons. */
   rehearsal: boolean
   tubes: Cartridge[]
   projectId: number | null

@@ -509,6 +509,8 @@ internal fun performProgrammerRecordLook(
         Triple(written, writeHeldSceneryIntoLook(look, held, mode), fxRows)
     }
 
+    val bypassWarnings = if (mode == RecordMode.REMOVE) emptyList() else bypassedFxWarnings(bandFx)
+
     // Only once the rows are committed: removing them after a failed write would stop an effect
     // the operator still has. A layer applying this Look runs them from now on — the one `asLayer`
     // adds takes these very instances over; without it, only a layer already applying the Look does.
@@ -560,7 +562,7 @@ internal fun performProgrammerRecordLook(
             sceneryRemoved = sceneryOutcome.removed,
             layerId = layered?.layerId,
             keysReleased = layered?.keysReleased ?: 0,
-            warnings = layered?.warnings.orEmpty(),
+            warnings = bypassWarnings + layered?.warnings.orEmpty(),
         )
     )
 }
@@ -939,6 +941,8 @@ internal fun updateIncludedLook(
     val held = heldSceneryOf(state, project.id.value)
     // The Look's own effects as Include ran them, under the same mask as the values.
     val includedFx = if (includeFx) includedLookFxOf(state, lookId, mask) else emptyList()
+    // Before the write rebaselines them: the effects it writes back are the ones edited since Include.
+    val bypassWarnings = bypassedFxWarnings(includedFx.filter { it.lookFxSettings() != it.includedLookFx?.baseline })
 
     val (outcome, removal, scenery, fxWritten) = transaction(state.database) {
         val look = DaoLook.findById(lookId)!!
@@ -987,6 +991,6 @@ internal fun updateIncludedLook(
             cuesRepublished = republish.cuesRepublished,
         ),
         skipped = skips,
-        warnings = removal.warnings,
+        warnings = removal.warnings + bypassWarnings,
     )
 }

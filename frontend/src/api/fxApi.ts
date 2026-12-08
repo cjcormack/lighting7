@@ -85,6 +85,8 @@ export interface ActiveFxState {
   /** What `cycle` counts on a step FX (beat-timing plan D8): `STEP`, one of its steps; `CYCLE` or absent, the whole cycle. */
   cycleUnit?: CycleUnit | null
   start?: FxStart
+  /** Running on its clock and painting nothing. See `ActiveFx.bypassed`. */
+  bypassed?: boolean
   /** Where a later programmer value holds this programmer FX back. See `ActiveFx.heldBackHeads`. */
   heldBackHeads?: HeldBackHead[]
   // `speedMasterIndex` and `rateSpeedMasterIndex` — the 1-based display positions the server

@@ -94,8 +94,9 @@ internal fun markOnboardingPending(state: State) {
 
 /**
  * Delete project [projectId] when it is an empty standalone show no repo is attached to, answering
- * its name, else null. Empty means no description or stage size and an export holding no record but
- * the speed masters every project is made with — the `Default` placeholder as the desk booted it.
+ * its name, else null. Empty means no description, stage size or show settings and an export holding
+ * no record but the speed masters every project is made with — the `Default` placeholder as the desk
+ * booted it.
  */
 internal fun removeIfEmptyPlaceholder(state: State, projectId: Int): String? {
     val uuid = transaction(state.database) {
@@ -103,7 +104,8 @@ internal fun removeIfEmptyPlaceholder(state: State, projectId: Int): String? {
         val attached = DaoSyncConfig.find { DaoSyncConfigs.project eq project.id }
             .any { !it.repoUrl.isNullOrBlank() }
         val untouched = project.description.isNullOrBlank() &&
-            project.stageWidthM == null && project.stageDepthM == null && project.stageHeightM == null
+            project.stageWidthM == null && project.stageDepthM == null && project.stageHeightM == null &&
+            project.curtainTime == null && project.intervalLength == null
         project.uuid.toString().takeIf {
             !project.isCurrent && project.kind == ProjectKind.SHOW && project.venueUuid == null && !attached && untouched
         }

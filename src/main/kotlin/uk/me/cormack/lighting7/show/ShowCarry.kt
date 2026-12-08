@@ -66,6 +66,8 @@ class ShowCarry internal constructor(
      * script's. The instances themselves move to the successor's engine; their phase restarts.
      */
     val effects: List<FxInstance>,
+    /** The show-time recorder's open run, so a reload mid-show neither loses a run that is not recorded nor splits one that is. */
+    val showRun: ShowRunRecorder.Carry? = null,
 ) {
     companion object {
         fun capture(show: Show): ShowCarry = ShowCarry(
@@ -95,6 +97,7 @@ class ShowCarry internal constructor(
             effects = show.fxEngine.getActiveFx().filter {
                 it.cueId == null && it.cueStackId == null && it.programmerLayerFxKey == null && !it.leaving
             },
+            showRun = show.showRunRecorder.carry(),
         )
     }
 }

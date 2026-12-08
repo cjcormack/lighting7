@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import type { CueStack, CueStackCueEntry, CueStackCueRow, CueStackMarkerRow } from '@/api/cueStacksApi'
+import type { ShowTimeActBoundary } from '@/api/showTimeApi'
 
 /**
  * Characterisation suite written before session 2b (`desk-simplification-plan.md` §Session 2b,
@@ -52,10 +53,13 @@ vi.mock('./CueCardEditor', () => ({
   },
 }))
 vi.mock('./ShowMarkerRow', () => ({
-  ShowMarkerRow: (p: { id: number }) => (
-    <div data-entry-row={p.id} data-testid={`marker-${p.id}`} />
+  ShowMarkerRow: (p: { id: number; actStart?: boolean }) => (
+    <div data-entry-row={p.id} data-testid={`marker-${p.id}`} data-act-start={p.actStart ? 'yes' : 'no'} />
   ),
 }))
+// The desk's timing map: each act's first entry per stack (show-time plan §4).
+const showActs: { acts: ShowTimeActBoundary[] } = { acts: [] }
+vi.mock('@/store/showTime', () => ({ useShowActs: () => showActs.acts }))
 
 vi.mock('./StackTimeline', () => ({ StackTimeline: () => <div data-testid="timeline" /> }))
 vi.mock('./CueSheet', () => ({ CueSheet: () => <div data-testid="table" /> }))
@@ -133,6 +137,7 @@ function view(p: Props = {}) {
 beforeEach(() => {
   Element.prototype.scrollIntoView = scrollIntoView
   rowProps.clear()
+  showActs.acts = []
 })
 
 afterEach(() => {
@@ -147,6 +152,35 @@ describe('StackDetail', () => {
     expect(screen.getByTestId('cue-1')).toBeTruthy()
     // A marker row is keyed by its entry id — `2 + 100` in these fixtures.
     expect(screen.getByTestId('marker-102')).toBeTruthy()
+  })
+
+  describe('act dividers (show-time plan §4)', () => {
+    const act2 = { stackId: 10, firstActEntryId: 102, title: 'Act 2', label: null }
+
+    it('draws a divider before the act’s first entry, naming the act and what its next GO does', () => {
+      showActs.acts = [act2, { stackId: 11, firstActEntryId: 101, title: 'Elsewhere' }]
+      render(view())
+      const divider = document.querySelector('[data-act-divider="Act 2"]')!
+      expect(divider).toHaveTextContent('act starts — show time counts up from the next GO')
+      expect(divider.compareDocumentPosition(screen.getByTestId('cue-2')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(screen.getByTestId('cue-1').compareDocumentPosition(divider) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      // Another stack's act draws nothing here.
+      expect(document.querySelector('[data-act-divider="Elsewhere"]')).toBeNull()
+    })
+
+    it('folds into a stack marker of the same name just before it, so the stack draws one divider', () => {
+      showActs.acts = [{ ...act2, firstActEntryId: 103 }]
+      render(view({ stack: mkStack({ cues: [cue(1), cue(2, { cueType: 'MARKER', name: ' act  2 ' }), cue(3)] }) }))
+      expect(document.querySelector('[data-act-divider]')).toBeNull()
+      expect(screen.getByTestId('marker-102')).toHaveAttribute('data-act-start', 'yes')
+    })
+
+    it('keeps its own divider when the marker before the act says something else', () => {
+      showActs.acts = [{ ...act2, firstActEntryId: 103 }]
+      render(view({ stack: mkStack({ cues: [cue(1), cue(2, { cueType: 'MARKER', name: 'Beginners' }), cue(3)] }) }))
+      expect(document.querySelector('[data-act-divider="Act 2"]')).not.toBeNull()
+      expect(screen.getByTestId('marker-102')).toHaveAttribute('data-act-start', 'no')
+    })
   })
 
   /** The list 0..100 and every card 36 high, each at [cardTop]; a centred card's top lands at 32. */

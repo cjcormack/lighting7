@@ -103,10 +103,25 @@ internal fun Route.routeApiRestProjectShow(state: State) {
 
 /** What `POST /show/activate` and `/show/advance` did, the routes' and a surface's alike. */
 internal sealed interface ShowMoveOutcome {
-    /** The playhead is on [stackId], or on none when an already-active show's stack has vanished. */
-    data class Moved(val projectId: Int, val stackId: Int?, val stackName: String?, val alreadyActive: Boolean = false) : ShowMoveOutcome
+    /**
+     * The playhead is on [stackId], or on none when an already-active show's stack has vanished. [fired]
+     * is the GO an advance took there.
+     */
+    data class Moved(
+        val projectId: Int,
+        val stackId: Int?,
+        val stackName: String?,
+        val alreadyActive: Boolean = false,
+        val fired: CueStackManager.ActivateResult? = null,
+    ) : ShowMoveOutcome
 
-    data class Refused(val status: HttpStatusCode, val message: String, val code: String? = null) : ShowMoveOutcome
+    /** [cause] is the GO's own failure, when the move got as far as the GO. */
+    data class Refused(
+        val status: HttpStatusCode,
+        val message: String,
+        val code: String? = null,
+        val cause: Exception? = null,
+    ) : ShowMoveOutcome
 }
 
 /**
@@ -131,6 +146,8 @@ internal fun performShowActivate(state: State, project: DaoProject): ShowMoveOut
         return ShowMoveOutcome.Refused(HttpStatusCode.BadRequest, e.message ?: "Failed to activate")
     }
     if (!result.alreadyActive && result.stackId != null) {
+        // Before the GO, so the run is open when the recorder reads it.
+        state.show.showRunRecorder.showStarted()
         try {
             state.show.cueStackManager.activateAtFirstCue(state, result.stackId)
         } catch (e: Exception) {
@@ -150,7 +167,10 @@ internal fun performShowStop(state: State, project: DaoProject): Boolean {
     // The stacks the playhead left stop with it, and with no playhead still answer to Stop.
     val manager = state.show.cueStackManager
     if (playhead == null && manager.heldUntilPlayheadGo().isEmpty()) return false
-    playhead?.let { manager.stopStack(state, it) }
+    playhead?.let {
+        manager.stopStack(state, it)
+        state.show.showRunRecorder.showStopped()
+    }
     manager.stopHeldUntilPlayheadGo(state)
     state.show.fixtures.showChanged(project.id.value, null, null)
     return true
@@ -159,8 +179,16 @@ internal fun performShowStop(state: State, project: DaoProject): Boolean {
 /**
  * Move the playhead one stack [direction] (`FORWARD` or `BACKWARD`) in the running order and GO
  * its first cue. With [deactivatePrevious], the stack left is held on stage until that GO lands.
+ * A refused GO lets the held stack go and leaves the playhead moved, or, with [keepOnRefusal], puts
+ * the playhead back and leaves the stack left as it was.
  */
-internal fun performShowAdvance(state: State, project: DaoProject, direction: String, deactivatePrevious: Boolean): ShowMoveOutcome {
+internal fun performShowAdvance(
+    state: State,
+    project: DaoProject,
+    direction: String,
+    deactivatePrevious: Boolean,
+    keepOnRefusal: Boolean = false,
+): ShowMoveOutcome {
     val result = try {
         transaction(state.database) {
             val current = DaoProject.findById(project.id) ?: throw IllegalStateException("Project not found")
@@ -177,7 +205,7 @@ internal fun performShowAdvance(state: State, project: DaoProject, direction: St
             if (nextIndex !in stacks.indices) throw IllegalArgumentException("Cannot advance $direction — at boundary")
             val nextStack = stacks[nextIndex]
             current.activeStackId = nextStack.id.value
-            ShowAdvanceData(current.id.value, nextStack.id.value, nextStack.name, if (deactivatePrevious) currentStackId else null)
+            ShowAdvanceData(current.id.value, nextStack.id.value, nextStack.name, if (deactivatePrevious) currentStackId else null, currentStackId)
         }
     } catch (e: Exception) {
         return ShowMoveOutcome.Refused(HttpStatusCode.BadRequest, e.message ?: "Failed to advance")
@@ -191,19 +219,49 @@ internal fun performShowAdvance(state: State, project: DaoProject, direction: St
         manager.deactivateStack(previous, state)
     }
     val held = manager.holdUntilPlayheadGo(previous, result.cueStackId)
+    var fired: CueStackManager.ActivateResult? = null
     val failure = try {
-        manager.activateAtFirstCue(state, result.cueStackId)
+        fired = manager.activateAtFirstCue(state, result.cueStackId)
         null
     } catch (e: Exception) {
-        held?.let { manager.deactivateHeld(it, state) }
+        if (keepOnRefusal) {
+            transaction(state.database) {
+                DaoProject.findById(result.projectId)?.takeIf { it.activeStackId == result.cueStackId }?.activeStackId = result.fromStackId
+            }
+            manager.holdUntilPlayheadGo(null, result.fromStackId)
+        } else {
+            held?.let { manager.deactivateHeld(it, state) }
+        }
         e
     }
     // The playhead moved whatever the GO did: every session reads it.
-    state.show.fixtures.showChanged(result.projectId, result.cueStackId, result.cueStackName)
+    if (failure == null || !keepOnRefusal) state.show.fixtures.showChanged(result.projectId, result.cueStackId, result.cueStackName)
     return when (failure) {
-        null -> ShowMoveOutcome.Moved(result.projectId, result.cueStackId, result.cueStackName)
-        is CueStackLimitException -> ShowMoveOutcome.Refused(HttpStatusCode.Conflict, failure.message!!, CODE_CUE_STACK_LIMIT)
-        else -> ShowMoveOutcome.Refused(HttpStatusCode.BadRequest, failure.message ?: "Failed to advance")
+        null -> ShowMoveOutcome.Moved(result.projectId, result.cueStackId, result.cueStackName, fired = fired)
+        is CueStackLimitException -> ShowMoveOutcome.Refused(HttpStatusCode.Conflict, failure.message!!, CODE_CUE_STACK_LIMIT, failure)
+        else -> ShowMoveOutcome.Refused(HttpStatusCode.BadRequest, failure.message ?: "Failed to advance", cause = failure)
+    }
+}
+
+/**
+ * *After the last cue: Continue* ([CueStackManager.continueToNextStack]): the playhead's stack
+ * [fromStackId] has gone past its last cue, so the playhead crosses into the next stack in the running
+ * order as the boundary GO does, holding [fromStackId] on stage until that stack's first cue lands.
+ * Null, moving nothing, when [fromStackId] is no longer the playhead's or is the last in the running order.
+ * A GO the next stack refuses moves nothing and is thrown: [CueStackLimitException], or the GO's own.
+ */
+internal fun performShowContinue(state: State, project: DaoProject, fromStackId: Int): CueStackManager.ActivateResult? {
+    val hasNext = transaction(state.database) {
+        val current = DaoProject.findById(project.id) ?: return@transaction false
+        if (current.activeStackId != fromStackId) return@transaction false
+        val stacks = current.orderedStacks()
+        val i = stacks.indexOfFirst { it.id.value == fromStackId }
+        i >= 0 && i + 1 < stacks.size
+    }
+    if (!hasNext) return null
+    return when (val outcome = performShowAdvance(state, project, "FORWARD", deactivatePrevious = true, keepOnRefusal = true)) {
+        is ShowMoveOutcome.Moved -> outcome.fired
+        is ShowMoveOutcome.Refused -> throw outcome.cause ?: IllegalStateException(outcome.message)
     }
 }
 
@@ -270,6 +328,7 @@ internal fun performShowGoTo(
     } ?: return refusal!!
 
     val manager = state.show.cueStackManager
+    if (previous == null) state.show.showRunRecorder.showStarted()
     val landed = moved.copy(held = manager.holdUntilPlayheadGo(previous, stackId))
     val outcome = try {
         when (mode) {
@@ -362,6 +421,7 @@ private data class ShowAdvanceData(
     val cueStackId: Int,
     val cueStackName: String,
     val previousCueStackId: Int?,
+    val fromStackId: Int,
 )
 
 // ─── Entity helpers ────────────────────────────────────────────────────

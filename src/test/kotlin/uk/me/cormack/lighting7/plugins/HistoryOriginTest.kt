@@ -39,5 +39,13 @@ class HistoryOriginTest {
         assertEquals("Stop FX", restHistoryLabel("/api/rest/fx/12", HttpMethod.Delete))
         assertEquals("Delete look", restHistoryLabel("/api/rest/projects/1/looks/5", HttpMethod.Delete))
         assertEquals("Change FX", restHistoryLabel("/api/rest/fx/12", HttpMethod.Put))
+        assertEquals("Bypass FX", restHistoryLabel("/api/rest/fx/12/bypass"))
+        assertEquals("End FX bypass", restHistoryLabel("/api/rest/fx/12/bypass", HttpMethod.Delete))
+    }
+
+    @Test
+    fun `the bypass frames are named as their REST doors are`() {
+        assertEquals("Bypass FX", socketHistoryLabel(BypassFxInMessage(12)))
+        assertEquals("End FX bypass", socketHistoryLabel(EndBypassFxInMessage(12)))
     }
 }

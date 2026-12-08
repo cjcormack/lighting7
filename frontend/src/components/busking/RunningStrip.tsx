@@ -164,7 +164,7 @@ export function RunningCard({
   const run = useStackRun(stack)
   if (run == null) return null
   const position = stackRunPositionLabel(run.position)
-  const atEndGlyph = run.loop ? 'loop' : run.releaseAtEnd ? 'release at end' : 'stay at end'
+  const atEndGlyph = run.loop ? 'loop' : run.releaseAtEnd ? 'release at end' : run.continueAtEnd ? 'continue at end' : 'stay at end'
   return (
     <div
       data-running-stack={stack.id}
@@ -185,7 +185,13 @@ export function RunningCard({
         {position != null && <span className="text-muted-foreground"> · {position}</span>}
       </div>
       <div className="truncate font-mono text-[11px] leading-4 text-muted-foreground">
-        {run.next != null ? `→ ${stackPadCueLabel(run.next)}` : run.atEnd === 'RELEASE' ? '→ release' : 'last cue'}
+        {run.next != null
+          ? `→ ${stackPadCueLabel(run.next)}`
+          : run.atEnd === 'RELEASE'
+            ? '→ release'
+            : run.atEnd === 'CONTINUE' && playhead
+              ? '→ next stack'
+              : 'last cue'}
       </div>
       <div data-run-row className="grid h-3.5 shrink-0 grid-cols-[1fr_66px] items-center gap-2">
         <RunBar fade={run.fade} auto={run.auto} />

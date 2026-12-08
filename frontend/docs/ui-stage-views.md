@@ -274,7 +274,10 @@ the `ShowHeader` row (`components/effects/`; a tap disarms, nothing is drawn dis
 **`CannonPanel`**, which the fixture sheet (§The fixture sheet) draws above its rows for a fixture with triggers —
 a **`TubeCell`** per tube (its cartridge switch, *empty* / *cartridge* / *cartridge · fired 21:42*,
 amber while it holds one, and its **hold-to-fire** button: `HoldToFireButton`, 700 ms, a brush fires
-nothing, inert on an empty tube), arm/disarm with **+60 s** beside Disarm (arming again while armed
+nothing, inert on an empty tube; held past the fire it reads *Firing — release to end* and keeps the
+fire open — `hold: true`, then `POST …/effects/release {holdId}` on letting go, on unmount or on
+being disabled, sent when the fire's answer arrives if the release came first — for as long as it is
+held, the desk's 2 s minimum and 10 s cap either side), arm/disarm with **+60 s** beside Disarm (arming again while armed
 for what is left plus 60 s, at most the desk's 10 min, so the arm holds and never shortens), and a fire **rehearsed** while the programmer is blind or this window's
 vis source is the programmer (`rehearse: true`: drawn on every window, nothing sent); the
 **Pyro panel** (`PyroPanel`, an overview panel: `ui-shell.md`), every cannon at once — the loaded

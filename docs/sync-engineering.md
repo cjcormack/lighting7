@@ -60,7 +60,9 @@ project.json                   # v24+: `kind` (absent = SHOW), and a show's pin 
                                # `venueVersion`, `venueRepo` (a hint); see §"Version 24"; a
                                # standalone show's origin — `detachedFromVenueUuid`,
                                # `detachedFromVersion` — where it was detached from (no version);
-                               # `inProduction`, omitted while true (no version)
+                               # `inProduction`, omitted while true (no version);
+                               # v66: `curtainTime` (HH:mm) and `intervalLengthMs`, the show
+                               # settings, omitted when unset
 installs.json                  # populated with the local install's identity (Phase 2)
 showHides/{uuid}.json          # v24+: a show on a venue's hides of venue records (recordKind,
                                # recordUuid)
@@ -128,6 +130,7 @@ buskRig/{uuid}.json            # v12+: the busk rig — one document per row, ti
 parkedChannels/{uuid}.json     # (universe, channel, value) — the channel's parked output
 controlSurfaceBindings/{uuid}.json
 surfaceJobs/{uuid}.json        # v55+: a surface region's job — device type, region, bank, kind and items
+showRuns/{uuid}.json           # v66+: one run of the show, its marks embedded — a log, not content (D13)
 scripts/{uuid}.kts             # raw Kotlin script body for git-friendly diffs
 scripts/{uuid}.meta.json       # metadata sidecar (name, scriptType)
 promptBooks/{uuid}.json        # script reference by content hash (scriptHash)
@@ -270,7 +273,7 @@ their embedded child arrays by `(sortOrder, uuid)` so the canonical output is de
 ## Format versioning
 
 `formatVersion.json` at repo root carries `{ formatVersion, minReader }`.
-Current writer emits `formatVersion = 65`, `minReader = 65`. Rules for future
+Current writer emits `formatVersion = 67`, `minReader = 67`. Rules for future
 phases:
 
 * New optional field → no version bump (`ignoreUnknownKeys = true`).
@@ -457,6 +460,34 @@ and an explicit list now write distinct orders (one whose orders do not rise is 
 position); a tie survives only in a home written before, and in its copies and imports. A desk plays
 such a tie in id order, but an export lists it by uuid, so a clone or an import of a tied home may
 play it the other way round.
+
+### Version 67 — Continue
+
+A stack's *After the last cue: Continue* (`docs/cue-stacks-engineering.md` §"After the last cue"):
+`CueStackJson` gains `continueAtEnd` (default false). `SUPPORTED_FORMAT_VERSION = 67`;
+`MIN_SUPPORTED_FORMAT_VERSION` **stays 5**, and **`minReader` moves to 67**: a v66 reader would run the
+stack as one that stays at its end and push it back so. An older archive's stack does not continue.
+Imported as stored, but off on a busk stack and beside Loop or Release, which win, so a stored stack
+always satisfies the write boundary. `RichProjectFixture`'s `show-1` continues. A project with no stack
+set to Continue exports byte for byte as at v66 (only `formatVersion.json` says 67). The column is
+additive.
+
+### Version 66 — Show runs
+
+Show-time plan D12 (`docs/show-time-engineering.md`): a new folder, `showRuns/{uuid}.json`, one run of
+the show with its `marks` embedded (`ShowRunJson`, `ShowRunMarkJson`), and two `ProjectJson` fields,
+`curtainTime` (`HH:mm`) and `intervalLengthMs`. Every enumeration in a run is a string: the importer
+reads an unknown run type as `OTHER` and an unknown end as `STOPPED`, and drops a mark of an unknown kind
+or phase, each with a warning, so a later desk's new value never fails the archive. An invalid curtain
+time or interval length is dropped with a warning. Marks are written in the order they opened (ties by
+kind, then uuid). `RichProjectFixture` carries a `PERFORMANCE` run ended `DOWN` and a `TECH` run ended
+`STOPPED`, and both project fields. `SUPPORTED_FORMAT_VERSION = 66`; `MIN_SUPPORTED_FORMAT_VERSION`
+**stays 5**, and **`minReader` moves to 66**: a v65 reader would push its pull without the runs, and a
+peer would read that as each run deleted. Both tables are additive.
+
+Runs sync, but they are a log (D13), named once as `RecordFolders.LOGS`: the show history never journals
+them, a snapshot restore and an undo leave them as they stand (`replaceInTransaction(keepLogs = true)`,
+§"Restoring a snapshot"), and a clone carries none. A pull replaces them from the tree like any folder.
 
 ### Version 65 — Desk function pads
 
@@ -1267,6 +1298,10 @@ pin (`mergeProjectPin`): where only this desk changed it since the merge base th
 since a desk that turned it on for a performance must not lose the lock to another desk's older
 commit; otherwise the remote's stands. A clone keeps it, and an undo of the project's fields puts it
 back with them.
+
+**A show's settings merge the same way** (show-time plan D10): `project.json`'s `curtainTime` and
+`intervalLengthMs` each merge three-way in `mergeProjectPin`, so a time only this desk changed since the
+merge base survives a diverged sync.
 
 **What a loaded show does with a missing snapshot.** Every way in refuses one, and a venue a show
 pins refuses delete, so it takes a hand-edited database. Then `RigScope` still answers the show's own
@@ -2241,7 +2276,10 @@ now) and `CHANGED`, grouped by folder in the exporter's order and labelled by `R
 project record is not listed: the fields that differ are `project` (name, description, stage size,
 origin) and `venue` (the pin, `behind` at the restored pin, and `runAgainst`). Two of the project's
 fields never come back: *In production* stays as it is now, and so does the name when another project
-now holds the snapshot's (`project.nameKept`). The review's `token` is the SHA-256 of the target sha,
+now holds the snapshot's (`project.nameKept`). The show's runs and its show settings (curtain time,
+interval length) are a log and its panel's, not show content (D13): the restore's import is told
+`keepLogs`, so it neither deletes the project's runs nor reads the snapshot's `showRuns/`, the step-4
+write check ignores that folder, and `adjustProjectJson` keeps both settings as they are now. The review's `token` is the SHA-256 of the target sha,
 every listed record's `(folder, uuid, change)` and the `project`, `venue` and `addresses` fields — never
 the head, so a snapshot that changes nothing listed keeps it. `noChanges` is no record, no project field
 and the same pin.

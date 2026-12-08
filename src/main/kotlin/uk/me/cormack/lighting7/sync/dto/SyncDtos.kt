@@ -34,6 +34,12 @@ import uk.me.cormack.lighting7.scripts.ScriptType
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class FormatVersionJson(
+    // v67: `CueStackJson.continueAtEnd`. The writer and `minReader` move to **67**: a v66 reader would drop
+    // it on its next write.
+    // v66: a show's runs (show-time plan D12), a new folder `showRuns/`, one `ShowRunJson` per run with its
+    // marks embedded, and `ProjectJson`'s `curtainTime` and `intervalLengthMs`. The writer and `minReader`
+    // move to **66**: a v65 reader would skip the folder and push the drop. See `docs/sync-engineering.md`
+    // §"Version 66 — Show runs".
     // v65: desk-function pads (pyro plan D9). `BuskPadJson` gains `deskFunction`, `EFFECTS_ARM` for the arm
     // pad. The writer and `minReader` move to **65**: a v64 reader would drop the pad as naming no record,
     // and push its page back without it. See `docs/sync-engineering.md` §"Version 65 — Desk function pads".
@@ -439,9 +445,9 @@ data class FormatVersionJson(
     // the writer's version and never rejects a too-new repo. Forcing the value is what
     // makes a pre-v4 install actually refuse a v4 repo (and stop it wiping the PDFs).
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
-    val formatVersion: Int = 65,
+    val formatVersion: Int = 67,
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
-    val minReader: Int = 65,
+    val minReader: Int = 67,
 )
 
 /**
@@ -486,6 +492,10 @@ data class ProjectJson(
      * version of its own: true, every show before the setting, is the default and is omitted.
      */
     val inProduction: Boolean = true,
+    /** v66: curtain up, a local 24-hour `HH:mm` (show-time plan D10); omitted when unset. */
+    val curtainTime: String? = null,
+    /** v66: the interval's booked length (show-time plan D10); omitted when unset. */
+    val intervalLengthMs: Long? = null,
     /**
      * Which FX library a v37 archive's FX were written against ([LegacyNames.FX_LIBRARY]); absent is
      * 1, every archive written before the terminology plan's session 3. It tells the importer an FX
@@ -1095,6 +1105,8 @@ data class CueStackJson(
     val releaseTimeMs: Long = 2000,
     /** v51: *Over the show* (D7), `ADDS | REPLACES`; a stack without it adds. */
     val overShow: String = "ADDS",
+    /** v67: *After the last cue: Continue*, a running-order stack's; a stack without it does not. */
+    val continueAtEnd: Boolean = false,
     /** v59: the Timeline's rig columns (timeline-rig plan §3.1), in the operator's order. */
     val rigColumns: List<CueStackRigColumnJson> = emptyList(),
 )
@@ -1563,6 +1575,39 @@ data class PromptBookAnchorJson(
     val cueUuid: String? = null,
     val region: List<PromptBookRectDto>,
     val label: String? = null,
+)
+
+/**
+ * v66: one run of the show, `showRuns/{uuid}.json` (show-time plan §3, D12), its marks embedded in the
+ * order they opened. Instants are ISO-8601 UTC strings. `kind`, `endedBy` and each mark's `kind` and
+ * `phase` are carried as strings, so the importer can read a value it does not know rather than refuse
+ * the archive.
+ */
+@Serializable
+data class ShowRunJson(
+    val uuid: String,
+    val kind: String,
+    val startedAt: String,
+    val endedAt: String? = null,
+    val endedBy: String? = null,
+    val curtainAt: String? = null,
+    val intervalLengthMs: Long? = null,
+    val showReport: String? = null,
+    val marks: List<ShowRunMarkJson> = emptyList(),
+)
+
+/** v66: one mark of a run. `bookmarkUuid` names a bookmark, never an identity of the run's own. */
+@Serializable
+data class ShowRunMarkJson(
+    val uuid: String,
+    val kind: String,
+    val phase: String? = null,
+    val bookmarkUuid: String? = null,
+    val label: String? = null,
+    val title: String? = null,
+    val cueNumber: String? = null,
+    val startedAt: String,
+    val endedAt: String? = null,
 )
 
 /** A point on the script naming an act, scene or number (v58). `page` counts from 0, as a rect's. */

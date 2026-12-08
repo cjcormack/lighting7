@@ -122,12 +122,14 @@ internal class DefaultArtNetTransport private constructor(
                 socket.send(DatagramPacket(packet, HEADER_LENGTH + length, to, destinationPort))
                 if (failing) {
                     failing = false
-                    log.info("Art-Net output to {} resumed", address ?: "broadcast")
+                    ArtNetLogThread.log { log.info("Art-Net output to {} resumed", address ?: "broadcast") }
                 }
             } catch (e: IOException) {
                 if (!failing) {
                     failing = true
-                    log.warn("Art-Net output to {} failed; dropping frames until it recovers", address ?: "broadcast", e)
+                    ArtNetLogThread.log {
+                        log.warn("Art-Net output to {} failed; dropping frames until it recovers", address ?: "broadcast", e)
+                    }
                 }
             }
         }

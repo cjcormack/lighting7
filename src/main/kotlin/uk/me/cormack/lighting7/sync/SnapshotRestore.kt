@@ -335,7 +335,7 @@ class SnapshotRestore(private val state: State) {
             val projectKey = RecordKey(SyncDispositions.PROJECT_FOLDER, project.uuid)
             val now = if (withNow) exporter.exportRecords(projectId).images - projectKey else null
             adjustProjectJson(prepared, project)
-            importer.replaceInTransaction(projectId, prepared.scratch)
+            importer.replaceInTransaction(projectId, prepared.scratch, keepLogs = true)
             TransactionManager.current().flushCache()
             val then = exporter.exportRecords(projectId).images - projectKey
             TransactionManager.current().rollback()
@@ -588,15 +588,18 @@ class SnapshotRestore(private val state: State) {
                 val projectKey = RecordKey(SyncDispositions.PROJECT_FOLDER, project.uuid)
                 val now = exporter.exportRecords(projectId).images
                 if (mode is Mode.Restore) {
-                    val standingNow = now.filterKeys { it != projectKey }.mapValues { (key, image) -> committedHash(key, image) }
-                    if (standingNow != mode.standing.records || now[projectKey]?.json != mode.standing.projectJson) {
+                    // The show's runs are left as they stand (show-time plan D13), so one written since is no write here.
+                    val standingNow = now.filterKeys { it != projectKey && it.tableName !in RecordFolders.LOGS }
+                        .mapValues { (key, image) -> committedHash(key, image) }
+                    val standingThen = mode.standing.records.filterKeys { it.tableName !in RecordFolders.LOGS }
+                    if (standingNow != standingThen || now[projectKey]?.json != mode.standing.projectJson) {
                         throw WriteLanded()
                     }
                 }
                 val nowVenueId = project.venueUuid?.let { VenuePins.venueOf(it)?.id?.value }
                 val nameKept = adjustProjectJson(prepared, project)
 
-                importer.replaceInTransaction(projectId, prepared.scratch)
+                importer.replaceInTransaction(projectId, prepared.scratch, keepLogs = true)
                 TransactionManager.current().flushCache()
                 val then = exporter.exportRecords(projectId).images
                 val judgement = ShowBehind.judge(state, projectId)
@@ -673,9 +676,9 @@ class SnapshotRestore(private val state: State) {
     }
 
     /**
-     * The scratch `project.json` keeps the show's current *In production* (P5), and its current name
-     * where another project now holds the snapshot's (P6). Answers the snapshot's name when it kept it
-     * off. Inside the caller's transaction.
+     * Keep the show's current *In production* (P5), show settings (show-time D13) and, where another
+     * project holds the snapshot's name, its current name (P6) in the scratch `project.json`. Answers
+     * the snapshot's name when it kept it off. Inside the caller's transaction.
      */
     private fun adjustProjectJson(prepared: Prepared, project: DaoProject): String? {
         val original = prepared.projectJson ?: return null
@@ -685,6 +688,8 @@ class SnapshotRestore(private val state: State) {
             DaoProject.find { DaoProjects.name eq json.name }.any { it.id != project.id }
         val adjusted = json.copy(
             inProduction = project.inProduction,
+            curtainTime = project.curtainTime,
+            intervalLengthMs = project.intervalLength?.toMillis(),
             name = if (taken) project.name else json.name,
         )
         Files.writeString(path, if (adjusted == json) original else canonicalEncode(ProjectJson.serializer(), adjusted))

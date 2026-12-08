@@ -1,6 +1,7 @@
 import { vi } from "vitest"
 import type { BootStatus } from "@/api/bootStatusWsApi"
 import { DISARMED, type EffectsArmState } from "@/api/effectsApi"
+import { SHOW_STOPPED } from "@/api/showTimeApi"
 
 // Shared test helpers for driving the boot-status RTK Query endpoint under
 // vitest's jsdom environment. Not a test file (no `.test` suffix), so it isn't
@@ -264,6 +265,20 @@ export const selectionWs: {
   fire: (snapshot) => {
     selectionWs.last = snapshot
     selectionWs.callback?.(snapshot)
+  },
+}
+
+/** `showTime.state`, parsed: as [moveInDarkWs], for `store/showTime.ts`. */
+export const showTimeWs: {
+  callback: null | ((state: unknown) => void)
+  last: unknown
+  fire: (state: unknown) => void
+} = {
+  callback: null,
+  last: SHOW_STOPPED,
+  fire: (state) => {
+    showTimeWs.last = state
+    showTimeWs.callback?.(state)
   },
 }
 
@@ -666,6 +681,19 @@ export function lightingApiMock() {
             },
           }
         },
+      },
+      // Spelled out for `moveInDark`'s reason: `store/showTime.ts` seeds from `get()`.
+      showTime: {
+        get: () => showTimeWs.last,
+        subscribe: (fn: (state: unknown) => void) => {
+          showTimeWs.callback = fn
+          return {
+            unsubscribe: () => {
+              if (showTimeWs.callback === fn) showTimeWs.callback = null
+            },
+          }
+        },
+        subscribeRunsChanged: noopSub,
       },
       // Spelled out for the reason `status` is: `store/selection.ts`'s `queryFn` seeds its cache
       // entry from `getState()`, and the fallback Proxy would hand it back a Subscription — which

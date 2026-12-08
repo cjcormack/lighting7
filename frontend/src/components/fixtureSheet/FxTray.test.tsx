@@ -17,6 +17,7 @@ vi.mock('@/store/fixtureFx', () => ({
   useActiveFxQuery: () => ({ data: [] }),
   usePauseFxMutation: () => [vi.fn()],
   useResumeFxMutation: () => [vi.fn()],
+  useSetFxBypassMutation: () => [vi.fn()],
   useRemoveFxMutation: () => [vi.fn()],
 }))
 vi.mock('@/store/groups', () => ({

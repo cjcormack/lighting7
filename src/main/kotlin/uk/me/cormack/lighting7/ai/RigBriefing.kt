@@ -268,6 +268,7 @@ class RigBriefing(private val state: State) {
                                 (if (dyn.direction != FxDirection.FORWARD) ", direction=${dyn.direction}" else "") +
                                 (dyn.runs?.let { ", runs=$it" } ?: "") +
                                 (if (dyn.start != FxStart.FREE) ", start=${dyn.start}" else "") +
+                                (if (dyn.bypassed) ", bypassed" else "") +
                                 // D4's shape, likewise — but an FX that steps always says its spread
                                 // and unit, since one naming neither is written back one step behind (D7).
                                 (if (stepping(effect) || dyn.spread != 1.0) ", spread=${dyn.spread}" else "") +

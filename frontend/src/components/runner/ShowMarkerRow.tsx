@@ -4,6 +4,7 @@ import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { Input } from '@/components/ui/input'
 import { MarkerRow } from '@/components/runner/MarkerRow'
+import { ActStartCaption } from './ActDivider'
 
 interface ShowMarkerRowProps {
   id: number
@@ -12,6 +13,8 @@ interface ShowMarkerRowProps {
   onDelete: () => void
   /** Show-safe mode: no dragging, no renaming, no deleting. */
   locked?: boolean
+  /** The marker names the act that starts after it, so it carries the act's caption (show-time plan §4). */
+  actStart?: boolean
 }
 
 export function ShowMarkerRow({
@@ -20,6 +23,7 @@ export function ShowMarkerRow({
   onRename,
   onDelete,
   locked = false,
+  actStart = false,
 }: ShowMarkerRowProps) {
   const [localName, setLocalName] = useState(name)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -67,10 +71,13 @@ export function ShowMarkerRow({
         ref={setNodeRef}
         style={style}
         {...attributes}
-        className="flex items-center gap-2.5 py-2 px-4 hover:bg-muted/10 transition-colors"
+        className="py-2 px-4 hover:bg-muted/10 transition-colors"
       >
-        <div className="size-4 shrink-0" />
-        <MarkerRow name={name} className="min-w-0 flex-1 px-0 py-0" />
+        <div className="flex items-center gap-2.5">
+          <div className="size-4 shrink-0" />
+          <MarkerRow name={name} className="min-w-0 flex-1 px-0 py-0" />
+        </div>
+        {actStart && <ActStartCaption />}
       </div>
     )
   }
@@ -80,34 +87,37 @@ export function ShowMarkerRow({
       ref={setNodeRef}
       style={style}
       {...attributes}
-      className="flex items-center gap-2.5 py-2 px-4 hover:bg-muted/10 transition-colors"
+      className="py-2 px-4 hover:bg-muted/10 transition-colors"
     >
-      <div
-        {...listeners}
-        className="flex items-center justify-center text-muted-foreground hover:text-foreground cursor-grab"
-      >
-        <GripVertical className="size-4" />
+      <div className="flex items-center gap-2.5">
+        <div
+          {...listeners}
+          className="flex items-center justify-center text-muted-foreground hover:text-foreground cursor-grab"
+        >
+          <GripVertical className="size-4" />
+        </div>
+        <div className="flex-1 h-px bg-border" />
+        <Input
+          value={localName}
+          onChange={(e) => {
+            setLocalName(e.target.value)
+            debouncedRename(e.target.value)
+          }}
+          onClick={(e) => e.stopPropagation()}
+          className="h-7 w-auto min-w-[120px] max-w-[200px] text-center text-xs font-medium text-muted-foreground bg-card border-border"
+        />
+        <div className="flex-1 h-px bg-border" />
+        <button
+          className="size-5 flex items-center justify-center text-muted-foreground hover:text-destructive transition-colors"
+          onClick={(e) => {
+            e.stopPropagation()
+            onDelete()
+          }}
+        >
+          <X className="size-3.5" />
+        </button>
       </div>
-      <div className="flex-1 h-px bg-border" />
-      <Input
-        value={localName}
-        onChange={(e) => {
-          setLocalName(e.target.value)
-          debouncedRename(e.target.value)
-        }}
-        onClick={(e) => e.stopPropagation()}
-        className="h-7 w-auto min-w-[120px] max-w-[200px] text-center text-xs font-medium text-muted-foreground bg-card border-border"
-      />
-      <div className="flex-1 h-px bg-border" />
-      <button
-        className="size-5 flex items-center justify-center text-muted-foreground hover:text-destructive transition-colors"
-        onClick={(e) => {
-          e.stopPropagation()
-          onDelete()
-        }}
-      >
-        <X className="size-3.5" />
-      </button>
+      {actStart && <ActStartCaption />}
     </div>
   )
 }

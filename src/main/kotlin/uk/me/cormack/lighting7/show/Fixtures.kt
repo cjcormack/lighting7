@@ -120,6 +120,8 @@ interface FixturesChangeListener {
      * [projectId] because the REST edit can name any project, not only the current one.
      */
     fun projectDetailsChanged(projectId: Int) {}
+    /** A run of [projectId]'s was written, changed or deleted (show-time plan §3); any project's, as above. */
+    fun showRunsChanged(projectId: Int) {}
 }
 
 /**
@@ -635,6 +637,10 @@ class Fixtures(val mockOutput: Boolean = false) {
         changeListeners.forEach {
             it.projectDetailsChanged(projectId)
         }
+    }
+
+    fun showRunsChanged(projectId: Int) {
+        changeListeners.forEach { it.showRunsChanged(projectId) }
     }
 
     interface FixtureRegisterer {

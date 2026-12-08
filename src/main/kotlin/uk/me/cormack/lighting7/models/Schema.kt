@@ -73,4 +73,6 @@ val ALL_TABLES: List<Table> = listOf(
     DaoCloudLinkInvites, DaoCloudLinkEvents,
     // Machine-local: this desk's off-site backups (cloud-p3 plan D6).
     DaoBackupSettingsTable,
+    // A show's runs and their marks (show-time plan D12), after the projects.
+    DaoShowRuns, DaoShowRunMarks,
 )

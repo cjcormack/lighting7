@@ -32,6 +32,8 @@ import java.util.UUID
  *    ([ProjectImporter.import] forces both).
  *  * Cloud-sync state (`sync_configs`, `sync_state`, linked repo, session history) — the
  *    clone is a new project with no remote and no sync history.
+ *  * The show's runs ([RecordFolders.LOGS], show-time plan D13) — a log of the source's evenings,
+ *    which a new show has none of.
  *
  * What it *does* inherit beyond the portable graph: `machine_overrides`, notably the
  * per-universe controller IPs. Those are excluded from the export by design (they're
@@ -84,6 +86,7 @@ class ProjectCloner(private val state: State) {
         val staging = Files.createTempDirectory("project-clone-")
         try {
             ProjectExporter(state).export(sourceProjectId, staging)
+            RecordFolders.LOGS.forEach { staging.resolve(it).toFile().deleteRecursively() }
             val mapping = ExportUuidRemapper.remapToFreshUuids(staging)
             val imported = ProjectImporter(state).import(
                 sourceDir = staging,

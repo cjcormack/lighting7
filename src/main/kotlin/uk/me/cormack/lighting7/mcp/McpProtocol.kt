@@ -156,6 +156,7 @@ class McpProtocol(private val state: State) {
         appendLine("Call describe_rig before anything else: every other tool names fixtures, groups, looks, cues and speed masters by the keys and ids it lists.")
         appendLine("Prefer get_current_state to check what is running before changing it.")
         appendLine("The changes you make can be listed and taken back with list_history and undo_changes, and the operator sees them in History.")
+        appendLine("Show time follows the prompt book's act bookmarks (get_current_state's show_time), and get_show_runs with a runId answers questions like \"how long did Act 1 run\" (each mark's lengthMs).")
         appendLine()
         appendLine(SETUP_GUIDE)
         appendLine()
@@ -298,7 +299,7 @@ class McpProtocol(private val state: State) {
         val SUPPORTED_VERSIONS = listOf("2025-06-18", "2025-03-26", "2024-11-05")
 
         private val READ_ONLY_TOOLS = setOf(
-            DESCRIBE_RIG, "get_current_state", "get_cue", "get_busk_pads", "get_fx_script_guide", "get_fx_script", "preview_fx", "get_script_guide", "get_script",
+            DESCRIBE_RIG, "get_current_state", "get_show_runs", "get_cue", "get_busk_pads", "get_fx_script_guide", "get_fx_script", "preview_fx", "get_script_guide", "get_script",
             "list_surfaces", "get_surface_mapping",
         ) + readOnlySetupToolNames
 

@@ -39,6 +39,7 @@ object RecordFolders {
     const val SHOW_PARK_RELEASES = "showParkReleases"
     const val CONTROL_SURFACE_BINDINGS = "controlSurfaceBindings"
     const val SURFACE_JOBS = "surfaceJobs"
+    const val SHOW_RUNS = "showRuns"
 
     /** A cue's children, each its own folder, each naming its cue as `cueUuid`. */
     val CUE_CHILDREN: Set<String> = setOf(CUE_ATTRIBUTE_ASSIGNMENTS, CUE_LAYERS, CUE_AD_HOC_FX, CUE_TRIGGERS)
@@ -53,6 +54,13 @@ object RecordFolders {
 
     /** The parks: a change to either moves output. */
     val PARKS: Set<String> = setOf(PARKED_CHANNELS, SHOW_PARK_RELEASES)
+
+    /**
+     * The portable folders that are a log rather than show content (show-time plan D13): they sync and
+     * export, but the show history never journals them, an undo never restores them, a snapshot restore
+     * leaves them as they stand and a clone carries none.
+     */
+    val LOGS: Set<String> = setOf(SHOW_RUNS)
 
     /** What changes output when undone (undo plan §5): the rig and the parks. */
     val OUTPUT: Set<String> = RIG + PARKS

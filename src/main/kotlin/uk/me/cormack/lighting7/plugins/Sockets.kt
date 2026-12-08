@@ -197,6 +197,7 @@ private suspend fun DefaultWebSocketServerSession.serveApi(state: State, connect
         setupCheckSubscriptions(scope)
         setupStackFxAmountSubscriptions(scope)
         setupMoveInDarkSubscriptions(scope)
+        setupShowTimeSubscriptions(scope)
         setupSelectionSubscriptions(scope)
         setupBuskSubscriptions(scope)
         setupCloudSyncSubscriptions(scope)

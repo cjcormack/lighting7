@@ -158,18 +158,32 @@ The controller uses Kotlin coroutines with a channel-per-DMX-channel architectur
    - Independent fade tracking per channel
    - Non-blocking value updates
 
-   Every controller's changers and fade tickers run on one dedicated daemon pool (`ArtNet-changer-N`,
-   one thread per core, at least two), never `Dispatchers.Default`: callers block on a write from
-   `Default` workers, some while holding `CascadePublisher`'s publish lock that other workers wait
-   on, so a changer needing a `Default` worker to accept the write could deadlock the desk.
+   Every controller's changers run on one dedicated daemon pool (`ArtNet-changer-N`, one thread per
+   core, at least two), never `Dispatchers.Default`: callers block on a write from `Default`
+   workers, some while holding `CascadePublisher`'s publish lock that other workers wait on, so a
+   changer needing a `Default` worker to accept the write could deadlock the desk. It is a plain
+   pool, because a scheduled executor's single delay queue makes a write's fan-out to 512 changers
+   several times slower. The fade tickers' 10 ms steps are timed on a second pool of the same size
+   (`ArtNet-fade-timer-N`) that times its own `delay`s. Both stay at normal priority: their work
+   grows with every channel fading, and raised they could take every core from the FX pass.
 
-2. **Transmission Thread**: A single dedicated thread (`ArtNetThread-{subnet}-{universe}`) handles network I/O:
+2. **Transmission Thread**: A single dedicated thread (`ArtNetThread-{subnet}-{universe}`, at
+   `Thread.MAX_PRIORITY`) handles network I/O:
    - Transmits **continuously**: one frame every `refreshIntervalMs`, whether or not any
      channel changed
    - Interval is per-universe and machine-local (default 25ms = 40 Hz); see
      [§Refresh interval](#refresh-interval)
    - Runs on an absolute-deadline loop, so per-frame work doesn't accumulate into drift,
      and a long stall re-bases rather than firing a catch-up burst
+   - The `delay` to the next frame is timed by the transmit thread's own executor, so no other
+     thread has to wake it. The thread is built from a `ScheduledThreadPoolExecutor`
+     (`process/timedDispatcher`) because `newSingleThreadContext` hides its executor behind a
+     wrapper that is not a `ScheduledExecutorService`, and kotlinx then times every `delay` on its
+     one shared `DefaultExecutor` thread.
+   - On Windows, `MAX_PRIORITY` runs it at `THREAD_PRIORITY_HIGHEST`, ahead of other processes'
+     normal threads; macOS and Linux ignore it. A thread inherits its creator's priority, so the
+     output's logging, which can start Sentry's threads, and a failed loop's error are handed to
+     one normal-priority thread (`ArtNet-log`) rather than logged on the transmit thread.
 
 ### Channel Update Flow
 

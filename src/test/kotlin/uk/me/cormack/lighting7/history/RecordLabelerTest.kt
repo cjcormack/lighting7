@@ -1,13 +1,14 @@
 package uk.me.cormack.lighting7.history
 
 import org.junit.Test
+import uk.me.cormack.lighting7.sync.RecordFolders
 import uk.me.cormack.lighting7.sync.SyncDispositions
 import kotlin.test.assertEquals
 
 class RecordLabelerTest {
     @Test
-    fun `every record folder has a name in the History`() {
-        assertEquals(emptySet(), SyncDispositions.folders - RecordLabeler.namedFolders)
+    fun `every record folder the History can hold has a name in it`() {
+        assertEquals(emptySet(), SyncDispositions.folders - RecordFolders.LOGS - RecordLabeler.namedFolders)
     }
 }
 

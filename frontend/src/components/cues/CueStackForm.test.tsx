@@ -39,7 +39,7 @@ const STACK: CueStack = {
 }
 
 /** The run settings a stack in the running order, staying at its end, saves as. */
-const RUN = { inRunningOrder: true, releaseAtEnd: false, releaseTimeMs: 2000, overShow: 'ADDS' }
+const RUN = { inRunningOrder: true, releaseAtEnd: false, continueAtEnd: false, releaseTimeMs: 2000, overShow: 'ADDS' }
 
 const onSave = vi.fn(() => Promise.resolve())
 const onOpenChange = vi.fn()
@@ -193,6 +193,24 @@ describe('CueStackForm · the running order and Release', () => {
     fireEvent.click(save())
     await waitFor(() => expect(onSave).toHaveBeenCalled())
     expect(lastSave()).toMatchObject({ loop: true, releaseAtEnd: false })
+  })
+
+  it('Continue reads back a stored stack set to it, and saves with neither Loop nor Release', async () => {
+    draw({ ...STACK, continueAtEnd: true })
+    expect(screen.getByRole('radio', { name: 'Continue' })).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(save())
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+    expect(lastSave()).toMatchObject({ loop: false, releaseAtEnd: false, continueAtEnd: true })
+  })
+
+  it('a busk stack offers no Continue: taking a stack set to it out of the running order sets Release', async () => {
+    draw({ ...STACK, continueAtEnd: true })
+    fireEvent.click(screen.getByRole('switch', { name: 'In the running order' }))
+    expect(screen.queryByRole('radio', { name: 'Continue' })).toBeNull()
+    expect(screen.getByRole('radio', { name: 'Release' })).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(save())
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+    expect(lastSave()).toMatchObject({ inRunningOrder: false, releaseAtEnd: true, continueAtEnd: false })
   })
 
   it('Release time is in seconds, 0–60, and holds Save back outside it', async () => {

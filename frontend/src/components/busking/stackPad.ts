@@ -24,8 +24,11 @@ export interface StackPadView {
   live: StackPadCue | null
   /** Running: the cue the next tap fires. Stopped: the cue a tap starts on (*GO starts Q1 …*). */
   next: StackPadCue | null
-  /** Running on the last cue with nothing next: what the next tap does there. */
-  atEnd: 'RELEASE' | 'STAY' | null
+  /**
+   * Running on the last cue with nothing next: what the next tap does there. `CONTINUE` crosses into the
+   * next stack in the running order while the stack is the playhead's, and stays otherwise.
+   */
+  atEnd: 'RELEASE' | 'CONTINUE' | 'STAY' | null
   /** The fade of the live cue, for the bar under the face; null when it snaps. */
   liveFadeMs: number | null
   /** A tap does something: false for an empty stack, and on a Stay stack's last cue (D9's menu). */
@@ -41,6 +44,11 @@ export function stackPadCueLabel(cue: StackPadCue): string {
   return cue.number != null && cue.number !== '' ? `Q${cue.number} ${cue.name}` : cue.name
 }
 
+function atEndOf(stack: CueStack): 'RELEASE' | 'CONTINUE' | 'STAY' {
+  if (stack.releaseAtEnd) return 'RELEASE'
+  return stack.continueAtEnd && !isBuskStack(stack) ? 'CONTINUE' : 'STAY'
+}
+
 /** The face for [stack], or null while the list has not answered for it (or it has gone). */
 export function stackPadView(stack: CueStack | undefined): StackPadView | null {
   if (stack == null) return null
@@ -51,7 +59,7 @@ export function stackPadView(stack: CueStack | undefined): StackPadView | null {
   const running = stack.activeCueId != null
   const liveRow = running ? rowAt(stack.activeEntryId, stack.activeCueId) : undefined
   const nextRow = rowAt(stack.nextEntryId, stack.nextCueId) ?? (running ? undefined : rows[0])
-  const atEnd = running && nextRow == null ? (stack.releaseAtEnd ? 'RELEASE' : 'STAY') : null
+  const atEnd = running && nextRow == null ? atEndOf(stack) : null
   return {
     running,
     empty: rows.length === 0,
@@ -103,6 +111,6 @@ export function heldByLabel(held: StackHolding): string {
 /** The library row's detail: `4 cues · release`, its count and what it does after the last cue. */
 export function stackLibraryDetail(stack: CueStack): string {
   const count = stack.cues.filter(isCueRow).length
-  const atEnd = stack.loop ? 'loop' : stack.releaseAtEnd ? 'release' : 'stay'
+  const atEnd = stack.loop ? 'loop' : stack.releaseAtEnd ? 'release' : stack.continueAtEnd ? 'continue' : 'stay'
   return `${count} ${count === 1 ? 'cue' : 'cues'} · ${atEnd}`
 }

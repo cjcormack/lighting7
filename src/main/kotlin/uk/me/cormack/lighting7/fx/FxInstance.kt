@@ -595,7 +595,16 @@ data class FxDynamics(
 
     /** Where the FX is in its cycle when it is spawned (D13); see [FxStart] and [FxInstance.anchorTick]. */
     val start: FxStart = FxStart.FREE,
+
+    /**
+     * Bypass: the clock runs but the effect paints nothing, so what is underneath shows. Never stored
+     * or recorded (not in [lookFxSettings]), and a hand-back to a cue drops it.
+     */
+    val bypassed: Boolean = false,
 ) {
+    /** [amount] as it reaches the stage: none while [bypassed]. */
+    val stageAmount: Double get() = if (bypassed) 0.0 else amount
+
     /** The shape fields as one value, for the plan cache and [DistributionPlan.of]. Cold path. */
     val spreadShape: SpreadShape get() = SpreadShape(spread, wings, segments, parts, spreadUnit)
 
@@ -986,12 +995,12 @@ class FxInstance internal constructor(
         set(value) { updateEnvelope { FxEnvelope.constant(value) } }
 
     /**
-     * The weight P3 applies after the blend on this pass: [FxDynamics.amount] × [intensityMultiplier]
+     * The weight P3 applies after the blend on this pass: [FxDynamics.stageAmount] × [intensityMultiplier]
      * × [stackAmount] (its stack's FX amount, D10 — [StackFxAmounts.weightOf]), in `[0, 1]`.
      * Takes the caller's per-pass snapshot, like every other tick-path read.
      */
     fun weight(dynamics: FxDynamics, stackAmount: Double = 1.0): Double =
-        FxBlend.weight(dynamics.amount, intensityMultiplier, stackAmount)
+        FxBlend.weight(dynamics.stageAmount, intensityMultiplier, stackAmount)
 
     /**
      * Where the effect's count began, when it counts from its own start ([FxPhase.countsFromAnchor]):
@@ -1414,6 +1423,11 @@ class FxInstance internal constructor(
     fun resume() {
         pausedByFailure = false
         updateDynamics { it.copy(isRunning = true) }
+    }
+
+    /** Bypass the effect, or end its bypass ([FxDynamics.bypassed]). Same guarantees as [pause]. */
+    fun bypass(bypassed: Boolean) {
+        updateDynamics { it.copy(bypassed = bypassed) }
     }
 
     companion object {

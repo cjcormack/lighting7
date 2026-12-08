@@ -3,6 +3,7 @@ package uk.me.cormack.lighting7.fx
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import uk.me.cormack.lighting7.fixture.CompositionRule
 import uk.me.cormack.lighting7.midi.AttributeChannelResolver
 import uk.me.cormack.lighting7.midi.Heads
 import uk.me.cormack.lighting7.midi.Subject
@@ -17,11 +18,14 @@ import uk.me.cormack.lighting7.show.Fixtures
  * Each level is a Layer 4 contributor of its own, held the way a pad hold is: rows holding each head's
  * value at the level's share of its range, at a loose priority taken when the level rises from 0 — above
  * every stack, among the loose presses by press order, below the programmer. So a fader at half puts half
- * of each head's range on stage, an intensity composing HTP with the stacks under it. The share is in the
- * row values, at crossfade weight 1.0, because an LTP key ignores a lone contributor's weight.
- * Its ids sit in the pad holds' band ([PadHolds.isPadCueId]), so no reader keyed by cue id takes one for a
- * stored cue or a Move in dark contributor, but unlike a pad it keeps each key's own rule. Clear, Record
- * and Update read the programmer, so none of them sees a playback level. At 0 its rows go.
+ * of each head's range on stage. An LTP key ignores a lone contributor's weight, so its rows carry the
+ * share in their value; an intensity's rows, and a dimmerless head's colour mix ([HeadIntensity]), carry
+ * the full value at the level as each row's own weight instead, so an intensity composes HTP with the
+ * stacks under it and a dimmerless colour fades up from black, or from a colour a stack holds beneath
+ * (`CueAssignmentResolver.composeLtp`). Its ids sit in the pad holds' band ([PadHolds.isPadCueId]), so no
+ * reader keyed by cue id takes one for a stored cue or a Move in dark contributor, but unlike a pad it
+ * keeps each key's own rule. Clear, Record and Update read the programmer, so none of them sees a playback
+ * level. At 0 its rows go.
  *
  * Runtime only; a same-project reload carries the levels ([uk.me.cormack.lighting7.show.ShowCarry]).
  */
@@ -97,12 +101,16 @@ class PlaybackLevels internal constructor(
         }
         val priority = CueHolds.loosePriority(level.seq)
         return Heads.of(fixtures(), subject, key.attribute).mapNotNull { head ->
-            val value = AttributeChannelResolver.levelAttributeValue(head.fixture, key.attribute, level.weight) ?: return@mapNotNull null
             val (category, rule) = fixtureCategoryFor(head.fixture, key.attribute) ?: return@mapNotNull null
+            val colourIsIntensity = HeadIntensity.colourIsIntensity(head.fixture, canonicalAttributeName(key.attribute))
+            val byWeight = colourIsIntensity ||
+                (rule.takeUnless { it == CompositionRule.UNSET } ?: category.defaultComposition) == CompositionRule.HTP
+            val share = if (byWeight) 1.0 else level.weight
+            val value = AttributeChannelResolver.levelAttributeValue(head.fixture, key.attribute, share) ?: return@mapNotNull null
             CueAssignmentResolver.Assignment(
                 cueId = level.cueId,
                 priority = priority,
-                fadeWeight = 1.0,
+                fadeWeight = if (byWeight) level.weight else 1.0,
                 targetKey = head.fixture.targetKey,
                 targetIsGroup = head.sourceGroup != null,
                 attribute = canonicalAttributeName(key.attribute),
@@ -110,6 +118,7 @@ class PlaybackLevels internal constructor(
                 compositionOverride = rule,
                 value = value,
                 bundleRole = bundleRoleOf(head.fixture, key.attribute),
+                colourIsIntensity = colourIsIntensity,
             )
         }
     }

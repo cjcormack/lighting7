@@ -13,6 +13,7 @@ import uk.me.cormack.lighting7.routes.CODE_FX_UPDATE_REFUSED
 import uk.me.cormack.lighting7.routes.FxUpdateOutcome
 import uk.me.cormack.lighting7.routes.UpdateFxRequest
 import uk.me.cormack.lighting7.routes.applyFxUpdate
+import uk.me.cormack.lighting7.routes.notProgrammerBypassMessage
 import uk.me.cormack.lighting7.state.State
 
 // ─── Inbound ────────────────────────────────────────────────────────────
@@ -35,6 +36,20 @@ data class PauseFxInMessage(val fxId: Long) : FxInMessage()
 @Serializable
 @SerialName("resumeFx")
 data class ResumeFxInMessage(val fxId: Long) : FxInMessage()
+
+/**
+ * Bypass a programmer FX (`POST /fx/{id}/bypass` as a frame): answered `fxChanged(UPDATED)`, or
+ * `fxError` — `FX_NOT_FOUND`, or `FX_NOT_PROGRAMMER` for an FX the programmer does not hold. An
+ * operator gesture, gated as `pauseFx` is.
+ */
+@Serializable
+@SerialName("bypassFx")
+data class BypassFxInMessage(val fxId: Long) : FxInMessage()
+
+/** End an FX's bypass (`DELETE /fx/{id}/bypass` as a frame): `fxChanged(UPDATED)`, or `fxError` `FX_NOT_FOUND`. */
+@Serializable
+@SerialName("endBypassFx")
+data class EndBypassFxInMessage(val fxId: Long) : FxInMessage()
 
 @Serializable
 @SerialName("clearFx")
@@ -178,7 +193,7 @@ data class FxChangedOutMessage(
  * split of an effect that is not Local — `PUT /fx/{id}`'s 404, 400 and 409, keyed by the effect
  * so a client can replace one toast per effect rather than stack one per drag frame. A refused
  * `programmer.moveFx` is keyed by the FX it moved: `FX_NOT_FOUND` or `FX_MOVE_NOT_LOCAL`; a refused
- * `programmer.fxToFront` by its FX: `FX_NOT_FOUND` or `FX_NOT_PROGRAMMER`.
+ * `programmer.fxToFront` by its FX: `FX_NOT_FOUND` or `FX_NOT_PROGRAMMER`, as is a refused `bypassFx`.
  */
 @Serializable
 @SerialName("fxError")
@@ -206,6 +221,8 @@ suspend fun handleFx(scope: SocketScope, message: FxInMessage) {
             engine.resumeFx(message.fxId)
             scope.send(FxChangedOutMessage(FxChangeType.UPDATED, message.fxId))
         }
+        is BypassFxInMessage -> sendBypassOutcome(scope, message.fxId, engine.bypassFx(message.fxId, bypassed = true))
+        is EndBypassFxInMessage -> sendBypassOutcome(scope, message.fxId, engine.bypassFx(message.fxId, bypassed = false))
         is ClearFxInMessage -> {
             engine.clearAllFx()
             scope.send(FxChangedOutMessage(FxChangeType.CLEARED))
@@ -250,6 +267,16 @@ suspend fun handleFx(scope: SocketScope, message: FxInMessage) {
             )
         }
     }
+}
+
+private suspend fun sendBypassOutcome(scope: SocketScope, fxId: Long, outcome: FxEngine.BypassOutcome) {
+    scope.send(
+        when (outcome) {
+            FxEngine.BypassOutcome.DONE -> FxChangedOutMessage(FxChangeType.UPDATED, fxId)
+            FxEngine.BypassOutcome.NOT_FOUND -> FxErrorOutMessage(fxId, CODE_FX_NOT_FOUND, "FX $fxId is not running")
+            FxEngine.BypassOutcome.NOT_PROGRAMMER -> FxErrorOutMessage(fxId, CODE_FX_NOT_PROGRAMMER, notProgrammerBypassMessage(fxId))
+        },
+    )
 }
 
 // ─── Subscriptions ──────────────────────────────────────────────────────

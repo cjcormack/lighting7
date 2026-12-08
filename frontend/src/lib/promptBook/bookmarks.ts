@@ -94,7 +94,7 @@ export function crumbText(bookmark: BookmarkDto): string {
 }
 
 /** A row's words in Contents and ⌘K: the label before the title. */
-export function bookmarkText(bookmark: BookmarkDto): string {
+export function bookmarkText(bookmark: Pick<BookmarkDto, 'title' | 'label'>): string {
   return bookmark.label == null ? bookmark.title : `${bookmark.label} ${bookmark.title}`
 }
 
@@ -138,7 +138,7 @@ export function outlineBookmarks(outline: ScriptTextIndex['outline'], pageCount:
 export type BookRailRow = ShowRailRow | { type: 'bookmark'; bookmark: BookmarkDto; cueCount: number }
 
 /** Whether a stack marker says what [bookmark]'s heading already says: its title, or its label and title. */
-export function markerMatches(name: string, bookmark: BookmarkDto): boolean {
+export function markerMatches(name: string, bookmark: Pick<BookmarkDto, 'title' | 'label'>): boolean {
   const fold = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase()
   const n = fold(name)
   return n === fold(bookmark.title) || n === fold(bookmarkText(bookmark))

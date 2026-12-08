@@ -39,16 +39,20 @@ import uk.me.cormack.lighting7.state.VenueHoldService
  *
  * - `POST /projects/{id}/effects/arm` `{on, seconds?}` — arm the desk (for [seconds], default 60) or
  *   disarm it; answers the arm as `effects.armed` carries it.
- * - `POST /projects/{id}/patches/{pid}/fire` `{trigger, rehearse?}` — fire one tube now. 409
+ * - `POST /projects/{id}/patches/{pid}/fire` `{trigger, rehearse?, hold?}` — fire one tube now. 409
  *   `TRIGGER_NOT_ARMED` unarmed, 409 `TRIGGER_NO_CARTRIDGE` on an empty tube (nothing is sent), 409
- *   `TRIGGER_STILL_FIRING` inside the tube's last pulse, 400 `TRIGGER_UNKNOWN` for a trigger the
+ *   `TRIGGER_STILL_FIRING` inside the tube's last fire, 400 `TRIGGER_UNKNOWN` for a trigger the
  *   fixture does not have. `rehearse` — or a blind programmer — rehearses: announced, drawn, never
- *   sent, no arm or cartridge needed.
- * - `POST /projects/{id}/effects/fire-loaded` `{rehearse?}`, the body optional — fire every tube
- *   holding a cartridge, together; answers `{fired: [...]}`. 409 `TRIGGER_NOT_ARMED` unarmed, 409
- *   `TRIGGER_NO_CARTRIDGE` with none loaded (announced too), 409 `TRIGGER_STILL_FIRING` when every
- *   loaded tube is inside its pulse. Rehearsed, it draws every tube of every cannon; with no tube on
- *   the rig it is `TRIGGER_NO_CARTRIDGE` too.
+ *   sent, no arm or cartridge needed. `hold` keeps a real fire open until released, and answers its
+ *   `holdId`.
+ * - `POST /projects/{id}/effects/fire-loaded` `{rehearse?, hold?}`, the body optional — fire every
+ *   tube holding a cartridge, together; answers `{fired: [...], holdId?}`. 409 `TRIGGER_NOT_ARMED`
+ *   unarmed, 409 `TRIGGER_NO_CARTRIDGE` with none loaded (announced too), 409 `TRIGGER_STILL_FIRING`
+ *   when every loaded tube is inside its last fire. Rehearsed, it draws every tube of every cannon;
+ *   with no tube on the rig it is `TRIGGER_NO_CARTRIDGE` too.
+ * - `POST /projects/{id}/effects/release` `{holdId}` — end a held fire, never sooner than its minimum;
+ *   answers `{released}`, false for a hold already ended. Never refused for the project: ending a
+ *   fire is always allowed.
  * - `PUT /projects/{id}/patches/{pid}/cartridges` `{trigger?, fitted}` — switch the cartridge in one
  *   tube (or, with no trigger, every tube of the cannon) on or off; answers the arm and the tubes with
  *   a cartridge. 409 `CARTRIDGES_NOT_READ` before the desk has read them at start, or with no show.
@@ -78,8 +82,8 @@ internal fun Route.routeApiRestProjectEffects(state: State) {
             val request = call.receive<FireRequest>()
             val key = patchKeyOf(state, project.id.value, resource.parent.patchId)
                 ?: return@withCurrentProject call.respond(HttpStatusCode.NotFound, ErrorResponse("Patch not found"))
-            when (val outcome = state.effectsService.fire(key, request.trigger, EffectsService.Source.PANEL, rehearse = request.rehearse)) {
-                is EffectsService.FireOutcome.Done -> call.respond(FireResponse(outcome.fired.toDto()))
+            when (val outcome = state.effectsService.fire(key, request.trigger, EffectsService.Source.PANEL, rehearse = request.rehearse, hold = request.hold)) {
+                is EffectsService.FireOutcome.Done -> call.respond(FireResponse(outcome.fired.toDto(), outcome.holdId))
                 EffectsService.FireOutcome.Unarmed -> call.respond(
                     HttpStatusCode.Conflict,
                     ErrorResponse("The desk is not armed: arm it first, or rehearse the fire", "TRIGGER_NOT_ARMED"),
@@ -111,8 +115,8 @@ internal fun Route.routeApiRestProjectEffects(state: State) {
                     throw BadRequestException("Malformed fire-loaded body", e)
                 }
             } ?: FireLoadedRequest()
-            when (val outcome = state.effectsService.fireLoaded(EffectsService.Source.PANEL, rehearse = request.rehearse)) {
-                is EffectsService.FireLoadedOutcome.Done -> call.respond(FireLoadedResponse(outcome.fired.map { it.toDto() }))
+            when (val outcome = state.effectsService.fireLoaded(EffectsService.Source.PANEL, rehearse = request.rehearse, hold = request.hold)) {
+                is EffectsService.FireLoadedOutcome.Done -> call.respond(FireLoadedResponse(outcome.fired.map { it.toDto() }, outcome.holdId))
                 EffectsService.FireLoadedOutcome.Unarmed -> call.respond(
                     HttpStatusCode.Conflict,
                     ErrorResponse("The desk is not armed: arm it first, or rehearse the fire", "TRIGGER_NOT_ARMED"),
@@ -132,6 +136,12 @@ internal fun Route.routeApiRestProjectEffects(state: State) {
                 )
             }
         }
+    }
+
+    post<EffectsReleaseResource> {
+        call.requireEffectsAccess(state)
+        val request = call.receive<ReleaseRequest>()
+        call.respond(ReleaseResponse(state.effectsService.release(request.holdId)))
     }
 
     put<PatchCartridgesResource> { resource ->
@@ -195,6 +205,9 @@ internal data class EffectsArmResource(val parent: ProjectEffectsResource)
 @Resource("/fire-loaded")
 internal data class EffectsFireLoadedResource(val parent: ProjectEffectsResource)
 
+@Resource("/release")
+internal data class EffectsReleaseResource(val parent: ProjectEffectsResource)
+
 @Resource("/fire")
 internal data class PatchFireResource(val parent: ProjectPatchResource)
 
@@ -208,10 +221,16 @@ internal data class CueEventsResource(val parent: ProjectCuesResource, val cueId
 data class ArmRequest(val on: Boolean, val seconds: Long? = null)
 
 @Serializable
-data class FireRequest(val trigger: String, val rehearse: Boolean = false)
+data class FireRequest(val trigger: String, val rehearse: Boolean = false, val hold: Boolean = false)
 
 @Serializable
-data class FireLoadedRequest(val rehearse: Boolean = false)
+data class FireLoadedRequest(val rehearse: Boolean = false, val hold: Boolean = false)
+
+@Serializable
+data class ReleaseRequest(val holdId: Long)
+
+@Serializable
+data class ReleaseResponse(val released: Boolean)
 
 @Serializable
 data class CartridgeRequest(val trigger: String? = null, val fitted: Boolean)
@@ -227,10 +246,10 @@ data class FiredDto(
 )
 
 @Serializable
-data class FireResponse(val fired: FiredDto)
+data class FireResponse(val fired: FiredDto, val holdId: Long? = null)
 
 @Serializable
-data class FireLoadedResponse(val fired: List<FiredDto>)
+data class FireLoadedResponse(val fired: List<FiredDto>, val holdId: Long? = null)
 
 private fun EffectsService.Fired.toDto(): FiredDto =
     toMessage().let { FiredDto(it.fixture, it.fixtureName, it.trigger, it.label, it.at, it.rehearsed) }

@@ -18,7 +18,9 @@ import uk.me.cormack.lighting7.dmx.Universe
 import uk.me.cormack.lighting7.fx.*
 import uk.me.cormack.lighting7.midi.GlobalScalerState
 import uk.me.cormack.lighting7.models.*
+import uk.me.cormack.lighting7.process.timedDispatcher
 import uk.me.cormack.lighting7.routes.alignFx
+import uk.me.cormack.lighting7.routes.performShowContinue
 import uk.me.cormack.lighting7.routes.readAimPlacements
 import uk.me.cormack.lighting7.routes.registerUserFx
 import uk.me.cormack.lighting7.scripts.*
@@ -50,7 +52,7 @@ private const val SPEED_MASTER_WRITE_DEBOUNCE_MS = 750L
  */
 const val RESUME_FADE_MS = 2000L
 
-@OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
+@OptIn(DelicateCoroutinesApi::class)
 class Show(
     val state: State,
     val project: DaoProject,
@@ -280,7 +282,9 @@ class Show(
         holdsSink = state.cueHoldsFrame,
         onHoldsChanged = { fixtures.cueHoldsChanged() },
         fxAligner = FxAligner(::alignFx),
-    )
+    ).also {
+        it.continueToNextStack = { stackId -> performShowContinue(state, project, stackId) }
+    }
 
     /** The busk pads' palette and Look holds (hall-notes D6): playback above the stacks, below the programmer. */
     val padHolds = PadHolds(
@@ -318,6 +322,15 @@ class Show(
     }
 
     /**
+     * Show time (show-time plan §3): the run recorder, told of Start, Stop and every landed GO, and
+     * the source of `showTime.state`. Its timing map is rebuilt on the fixtures' list and book changes.
+     */
+    val showRunRecorder = ShowRunRecorder(project.id.value, state.database, fixtures, carried = carried?.showRun).also {
+        cueStackManager.onGoLanded = it::goLanded
+        fixtures.registerListener(it)
+    }
+
+    /**
      * Global transmit-time scalers (Blackout, Grand Master) — Phase 3 of
      * [docs/plans/completed/control-surface-plan.md]. Attached to every registered DMX controller on
      * show start so toggles take effect immediately without a show-wide restart.
@@ -331,10 +344,11 @@ class Show(
     private val scriptsLock = ReentrantLock()
     private val scriptingHost = BasicJvmScriptingHost(state.scriptingHostConfiguration)
 
-    // Closed in [close]. `newFixedThreadPoolContext` starts its thread eagerly and does not stop
-    // it when the context is collected, so a Show that is replaced (project switch) or discarded
-    // (one per test) leaks a live thread until the JVM exits.
-    private val runnerPool = newFixedThreadPoolContext(1, "lighting-running-pool")
+    // Closed in [close], or each replaced or discarded Show leaks its thread.
+    internal val runnerPool = timedDispatcher("lighting-running-pool")
+
+    /** Every script run's parent, cancelled in [close] so no script outlives the show. */
+    internal val runnerJob = SupervisorJob()
 
     /**
      * True once [start] has completed — i.e. fixtures are loaded and the FX engine is running, so
@@ -458,6 +472,7 @@ class Show(
         // lifecycle owner, this should move onto it too.
         fxEngine.start(GlobalScope)
         moveInDark.start(GlobalScope)
+        showRunRecorder.start()
 
         // Load user-created FX definitions from the database into the registry
         loadUserFxDefinitions()
@@ -675,12 +690,14 @@ class Show(
         // next show has already written its own (`CueHolds.close`).
         cueStackManager.holds.close()
         moveInDark.stop()
+        showRunRecorder.stop()
         fxEngine.stop()
         rigPlacements.close()
         // Stop transmitting last, after the FX engine has stopped writing. `State.shutdown()`
         // calls this directly rather than going through `Fixtures.register(removeUnused)`,
         // so without this the transmit threads and their sockets outlive the show.
         fixtures.closeControllers()
+        runnerJob.cancel()
         // After the controllers, so nothing is still dispatching onto it. See its declaration.
         runCatching { runnerPool.close() }
     }
@@ -915,7 +932,7 @@ class Show(
             val compiledResult = script.compiledResult
             val compiledScript = compiledResult.valueOrThrow()
 
-            job = CoroutineScope(show.runnerPool + LiveSentryContext()).launch {
+            job = CoroutineScope(show.runnerPool + show.runnerJob + LiveSentryContext()).launch {
                 when (script.scriptType) {
                     ScriptType.GENERAL -> {
                         val transaction = ControllerTransaction(show.fixtures.controllers)

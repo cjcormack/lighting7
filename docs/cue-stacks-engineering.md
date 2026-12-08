@@ -33,6 +33,7 @@ cue_stacks
 ├── loop (boolean, default false)
 ├── in_running_order (boolean, default true — off is a busk stack)
 ├── release_at_end (boolean, default false — After the last cue: Release)
+├── continue_at_end (boolean, default false — After the last cue: Continue)
 ├── release_time (Duration, default 2 s — a stop's fade; nanoseconds on disk)
 └── unique(project_id, name)
 
@@ -255,14 +256,16 @@ the tab strip and the stack list, each running one with a live dot and its live 
 off-playhead banner offers *Jump to live* but not *Make this stack live* for one. A drag in the stack
 list reorders within its side of the divider; which side a stack is on is its setting's.
 
-### After the last cue: Stay, Loop or Release
+### After the last cue: Stay, Loop, Release or Continue
 
 What a GO past the last cue entry does is one choice (D3): **Stay** on it (as before), **Loop** to the
-first, or **Release** the stack (`release_at_end`). Loop and Release together are 400
-`CUE_STACK_INVALID`, judged on the stored stack with the request laid over it, as is a release time
-outside 0–60 s; the `PUT`'s three run settings, like `moveInDark`, keep what is stored when absent. A
-`POST` or `PUT` that makes a busk stack and names no `releaseAtEnd` sets it unless the stack loops
-(`CueStackRunSettings.resolve`, which MCP's `create_cue_stack` and `build_cue_stack` share).
+first, **Release** the stack (`release_at_end`), or, on a stack in the running order, **Continue** into
+the next stack (`continue_at_end`). Any two of Loop, Release and Continue together, and Continue on a
+busk stack, are 400 `CUE_STACK_INVALID`, judged on the stored stack with the request laid over it, as is
+a release time outside 0–60 s; the `PUT`'s run settings, like `moveInDark`, keep what is stored when
+absent. A `POST` or `PUT` that makes a busk stack and names no `releaseAtEnd` sets it unless the stack
+loops, and one that names no `continueAtEnd` clears it (`CueStackRunSettings.resolve`, which MCP's
+`create_cue_stack` and `build_cue_stack` share).
 
 A busk stack also says how it sits **over the show** (D7, `over_show`): **Adds**, the default, composes
 its cues with the show's by the usual rules, in the busk band above every show stack; **Replaces**
@@ -279,6 +282,19 @@ follow's own job, after its last suspension, so the stop's cancel of that job is
 state carries `releasedAtEnd` (`CueRunState`, `cueRunStateChanged`, omitted when false) until the
 stack's next start, and `stacksWithRunState` includes such a stack, so a window that connects later
 learns it; the desk still names the first cue as next, which is what a start would fire.
+
+Continue at the end is `advanceStack` FORWARD from the last cue entry with nothing armed, on the show's
+playhead stack: the manager hands it to `continueToNextStack`, which the show sets to
+`performShowContinue` (`routes/projectShow.kt`), and that is the show's boundary GO,
+`performShowAdvance` FORWARD: the playhead moves to the next stack in the running order, its first cue
+(or its armed standby) fires, and the stack left is held on stage until that cue lands, then goes over
+its fade. The GO answers as that stack's GO. A follow off the last cue continues the same way, from
+inside the follow's own job, which is how a blackout followed by the next act's house cue runs with
+no GO. A stack set to Continue that is not the playhead's, or is the last stack in the running order,
+stays on its last cue. A next stack that cannot start (no cue entry, or `CUE_STACK_LIMIT`) refuses the
+GO, 400 or 409 at the advance route, and moves nothing: `performShowAdvance`'s `keepOnRefusal` puts the
+playhead back and takes the stack off hold, so it stays live on its last cue, and a follow logs the
+refusal.
 
 The Show view's GO reads two predicates (`lib/runningOrder.ts`): **GO releases** — the playhead stack
 is set to Release, live, with nothing armed — sends GO to the stack's own advance, which releases it;
@@ -629,7 +645,9 @@ On `cueStackManager.runState` (`CueRunStateTracker`):
    (§"Holds", P4). A side with FX and no rows fades all the same — the gate is rows *or*
    FX, so an FX-only cue fades. A first GO from a stopped stack fades the same way with nothing
    going out: an HTP key's one contributor reads value × weight, so it fades up from 0 (or from a
-   lower stack's level), and an LTP key with one contributor lands at once, as on a console. A 0 s
+   lower stack's level), and an LTP key with one contributor lands at once, as on a console — but for a
+   dimmerless head's colour mix, which is its level and so fades up from black (and a cue going out
+   with nothing to cross to takes it down to black over the fade; `Assignment.colourIsIntensity`). A 0 s
    (or null) fade, a re-fire and a reload's re-GO (`operator = false` on a stopped stack) snap, values
    and FX alike, so a reload never moves the rig.
 5. The **incoming** entry's follow schedules the auto-advance, even when it names the cue that was
@@ -824,7 +842,7 @@ stack's live priority + 500 — above the stack's live cue (`+1`), below its nex
 higher stack, the programmer, park and FX (D6, D12: two stacks on one head, the higher stack's
 contributor wins as LTP decides). Its priority follows the live entry's through a GO and through
 `CueHolds.restampEntries` when the list's order changes (`onEntriesRestamped`). Its rows are its own:
-the target's group origin (which specificity would drop beside any direct row) and its legacy row
+the target's group origin (which specificity would drop beside the contributor's own direct rows, all one cue id) and its legacy row
 flag are not copied. Provenance names its stack and no cue (`CueAssignmentLayer.cueIdOf`,
 `cueStackIdFor`), and the readers of `activeCueIds` that look cues up by id find nothing for it.
 **It is published head by head** (`CueAssignmentLayer.setContributorAssignments`, a `TransmitFade`

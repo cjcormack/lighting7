@@ -245,6 +245,93 @@ class CueAssignmentResolverTest {
     }
 
     @Test
+    fun `a lone LTP colour stands whatever its weight`() {
+        val result = resolver.resolve(listOf(colour(cueId = 1, priority = 1, fadeWeight = 0.25, red = 200, green = 100, blue = 0)))
+        val v = result[CueAssignmentResolver.Key.fixture("fx-1", "rgbColour")] as CueAssignmentResolver.AttributeValue.Colour
+        assertEquals(Color(200, 100, 0), v.value.color)
+    }
+
+    @Test
+    fun `a dimmerless head's lone colour fades from and to black with its weight`() {
+        val key = CueAssignmentResolver.Key.fixture("fx-1", "rgbColour")
+        fun at(weight: Double) = (resolver.resolve(listOf(
+            colour(cueId = 1, priority = 1, fadeWeight = weight, red = 200, green = 100, blue = 0).copy(colourIsIntensity = true),
+        ))[key] as CueAssignmentResolver.AttributeValue.Colour).value.color
+        assertEquals(Color(200, 100, 0), at(1.0))
+        assertEquals(Color(50, 25, 0), at(0.25))
+        assertEquals(Color(0, 0, 0), at(0.0))
+    }
+
+    @Test
+    fun `a dimmerless head's lone white fades with its weight`() {
+        val result = resolver.resolve(listOf(
+            slider(cueId = 1, priority = 1, fadeWeight = 0.5, attribute = "white", value = 200u, category = AttributeCategory.WHITE)
+                .copy(colourIsIntensity = true),
+        ))
+        assertEquals(CueAssignmentResolver.AttributeValue.Slider(100u), result[CueAssignmentResolver.Key.fixture("fx-1", "white")])
+    }
+
+    @Test
+    fun `a dimmerless head's colour still crosses from what it was`() {
+        val result = resolver.resolve(listOf(
+            colour(cueId = 1, priority = 1, fadeWeight = 0.4, red = 255, green = 0, blue = 0).copy(colourIsIntensity = true),
+            colour(cueId = 2, priority = 2, fadeWeight = 0.6, red = 0, green = 0, blue = 255).copy(colourIsIntensity = true),
+        ))
+        val v = result[CueAssignmentResolver.Key.fixture("fx-1", "rgbColour")] as CueAssignmentResolver.AttributeValue.Colour
+        assertEquals(Color(102, 0, 153), v.value.color)
+    }
+
+    private fun dimmerlessColourAt(vararg rows: CueAssignmentResolver.Assignment): Color =
+        (resolver.resolve(rows.map { it.copy(colourIsIntensity = true) })[CueAssignmentResolver.Key.fixture("fx-1", "rgbColour")]
+            as CueAssignmentResolver.AttributeValue.Colour).value.color
+
+    private fun assertNear(expected: Color, actual: Color, message: String = "") {
+        val off = maxOf(kotlin.math.abs(expected.red - actual.red), kotlin.math.abs(expected.green - actual.green), kotlin.math.abs(expected.blue - actual.blue))
+        assertTrue(off <= 1, "expected $expected, was $actual $message")
+    }
+
+    @Test
+    fun `a dimmerless head's colour crossfades without a dip`() {
+        for (p in listOf(0.25, 0.5, 0.75)) {
+            val v = dimmerlessColourAt(
+                colour(cueId = 1, priority = 1, fadeWeight = 1.0 - p, red = 200, green = 0, blue = 0),
+                colour(cueId = 2, priority = 2, fadeWeight = p, red = 0, green = 0, blue = 200),
+            )
+            assertNear(Color((200 * (1 - p)).toInt(), 0, (200 * p).toInt()), v, "at $p")
+        }
+    }
+
+    @Test
+    fun `a dimmerless head's two colours fading out together both go to black`() {
+        fun at(weight: Double) = dimmerlessColourAt(
+            colour(cueId = 1, priority = 1, fadeWeight = weight, red = 200, green = 0, blue = 0),
+            colour(cueId = 2, priority = 2, fadeWeight = weight, red = 0, green = 0, blue = 200),
+        )
+        assertNear(Color(50, 0, 50), at(0.25))
+        val last = at(0.01)
+        assertTrue(last.red <= 2 && last.blue <= 2, "the last frame is all but dark, not the lower stack's colour: $last")
+    }
+
+    @Test
+    fun `a second fader rising on a dimmerless head starts from the first's level`() {
+        val a = colour(cueId = 1, priority = 1, fadeWeight = 0.5, red = 200, green = 0, blue = 0)
+        val alone = dimmerlessColourAt(a)
+        val joined = dimmerlessColourAt(a, colour(cueId = 2, priority = 2, fadeWeight = 0.01, red = 0, green = 0, blue = 200))
+        assertNear(Color(100, 0, 0), alone)
+        assertTrue(kotlin.math.abs(joined.red - alone.red) <= 2 && joined.blue <= 2, "no jump to full red: $joined")
+    }
+
+    @Test
+    fun `a fader at half on a dimmerless head is its colour at half, or a crossfade from the stack beneath`() {
+        val fader = colour(cueId = 2, priority = 2, fadeWeight = 0.5, red = 200, green = 0, blue = 0)
+        assertNear(Color(100, 0, 0), dimmerlessColourAt(fader))
+        assertNear(
+            Color(100, 0, 100),
+            dimmerlessColourAt(colour(cueId = 1, priority = 1, fadeWeight = 1.0, red = 0, green = 0, blue = 200), fader),
+        )
+    }
+
+    @Test
     fun `LTP settings snap at 50 percent fade progress`() {
         // Progress < 0.5 → outgoing; progress >= 0.5 → incoming.
         val earlyIn = resolver.resolve(listOf(
@@ -287,6 +374,38 @@ class CueAssignmentResolverTest {
         ))
         val v = result[CueAssignmentResolver.Key.fixture("fx-1", "dimmer")] as CueAssignmentResolver.AttributeValue.Slider
         assertEquals(200u.toUByte(), v.value, "fixture-level contributor wins")
+    }
+
+    @Test
+    fun `specificity — another cue's fixture row does not drop a group row mid-crossfade`() {
+        val result = resolver.resolve(listOf(
+            slider(cueId = 1, priority = 1, fadeWeight = 0.5, value = 255u),
+            slider(cueId = 2, priority = 2, fadeWeight = 0.5, value = 128u).copy(targetIsGroup = true),
+        ))
+        val v = result[CueAssignmentResolver.Key.fixture("fx-1", "dimmer")] as CueAssignmentResolver.AttributeValue.Slider
+        assertEquals(191u.toUByte(), v.value, "255 × 0.5 + 128 × 0.5")
+    }
+
+    @Test
+    fun `specificity — drops only the cue's own group row when a later cue also has a group row`() {
+        val result = resolver.resolve(listOf(
+            slider(cueId = 1, priority = 1, fadeWeight = 1.0, value = 250u).copy(targetIsGroup = true),
+            slider(cueId = 1, priority = 1, fadeWeight = 1.0, value = 200u),
+            slider(cueId = 2, priority = 2, fadeWeight = 1.0, value = 220u).copy(targetIsGroup = true),
+        ))
+        val v = result[CueAssignmentResolver.Key.fixture("fx-1", "dimmer")] as CueAssignmentResolver.AttributeValue.Slider
+        assertEquals(220u.toUByte(), v.value, "cue 1's group row dropped, cue 2's kept")
+    }
+
+    @Test
+    fun `specificity — LTP colour blends from a fixture row to another cue's group row`() {
+        val result = resolver.resolve(listOf(
+            colour(cueId = 1, priority = 1, fadeWeight = 0.4, red = 255, green = 0, blue = 0),
+            colour(cueId = 2, priority = 2, fadeWeight = 0.6, red = 0, green = 0, blue = 255).copy(targetIsGroup = true),
+        ))
+        val v = result[CueAssignmentResolver.Key.fixture("fx-1", "rgbColour")] as CueAssignmentResolver.AttributeValue.Colour
+        assertEquals(102, v.value.color.red, "red")
+        assertEquals(153, v.value.color.blue, "blue")
     }
 
     @Test

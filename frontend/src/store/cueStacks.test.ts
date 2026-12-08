@@ -191,6 +191,75 @@ describe('reorderCueStackCues optimistic patch', () => {
   })
 })
 
+describe('advanceCueStack on a Continue stack', () => {
+  const cue = (id: number) => ({
+    id,
+    entryId: id + 100,
+    name: `cue-${id}`,
+    sortOrder: id,
+    layerCount: 0,
+    adHocFxCount: 0,
+    autoAdvance: false,
+    autoAdvanceDelayMs: null,
+    fadeDurationMs: null,
+    fadeCurve: 'LINEAR',
+    cueNumber: String(id),
+    cueNumberAuto: false,
+    notes: null,
+    cueType: 'STANDARD' as const,
+  })
+  const stack = (id: number, cues: number[], extra: object) => ({
+    id,
+    name: `Act ${id}`,
+    loop: false,
+    sortOrder: id,
+    type: 'STACK',
+    label: null,
+    activeCueId: null,
+    activeEntryId: null,
+    canEdit: true,
+    canDelete: true,
+    cues: cues.map(cue),
+    ...extra,
+  })
+
+  beforeEach(() => {
+    installRelativeUrlRequest()
+    installRecordingFetch({
+      'projects/1/cue-stacks/1/advance': { stackId: 2, entryId: 120, cueId: 20, cueName: 'cue-20', fxCount: 0 },
+      'projects/1/cue-stacks': [
+        stack(1, [10, 11], { continueAtEnd: true, activeCueId: 11, activeEntryId: 111 }),
+        stack(2, [20, 21], {}),
+      ],
+    })
+  })
+
+  afterEach(() => {
+    store.dispatch(restApi.util.resetApiState())
+    vi.unstubAllGlobals()
+  })
+
+  const live = (id: number) => {
+    const s = cueStacksApi.endpoints.projectCueStackList.select(1)(store.getState()).data?.find((x) => x.id === id)
+    return s ? [s.activeCueId, s.activeEntryId] : undefined
+  }
+
+  it('leaves the pressed stack on its last cue and puts the answer on the stack it crossed into', async () => {
+    await store.dispatch(cueStacksApi.endpoints.projectCueStackList.initiate(1))
+    await vi.waitFor(() => expect(live(1)).toEqual([11, 111]))
+
+    const promise = store.dispatch(
+      cueStacksApi.endpoints.advanceCueStack.initiate({ projectId: 1, stackId: 1, direction: 'FORWARD' }),
+    )
+    expect(live(1)).toEqual([11, 111])
+    expect(live(2)).toEqual([null, null])
+
+    await promise
+    expect(live(2)).toEqual([20, 120])
+    expect(live(1)).toEqual([11, 111])
+  })
+})
+
 /**
  * Run state is server-owned: a `cueRunStateChanged` frame has to move a session that never
  * pressed GO. Before this, standby and the fade animation lived only in the browser that fired

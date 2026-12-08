@@ -75,6 +75,18 @@ import uk.me.cormack.lighting7.models.DaoShowParkReleases
 import uk.me.cormack.lighting7.models.DaoShowHides
 import uk.me.cormack.lighting7.models.DaoShowOverride
 import uk.me.cormack.lighting7.models.DaoShowOverrides
+import uk.me.cormack.lighting7.models.DaoShowRun
+import uk.me.cormack.lighting7.models.DaoShowRunMark
+import uk.me.cormack.lighting7.models.DaoShowRunMarks
+import uk.me.cormack.lighting7.models.DaoShowRuns
+import uk.me.cormack.lighting7.models.ShowPhase
+import uk.me.cormack.lighting7.models.ShowRunEnd
+import uk.me.cormack.lighting7.models.ShowRunKind
+import uk.me.cormack.lighting7.models.ShowRunMarkKind
+import uk.me.cormack.lighting7.models.deleteShowRuns
+import uk.me.cormack.lighting7.models.isCurtainTime
+import uk.me.cormack.lighting7.models.isIntervalLength
+import uk.me.cormack.lighting7.sync.dto.ShowRunJson
 import uk.me.cormack.lighting7.models.PatchFacet
 import uk.me.cormack.lighting7.models.decodeFacet
 import uk.me.cormack.lighting7.models.encodeFacet
@@ -462,6 +474,13 @@ import uk.me.cormack.lighting7.fx.PaletteReferenceInvalidException
 // SUPPORTED moved because a v64 reader would drop the pad as naming nothing; MIN stays at 5, since an
 // older archive's pads all name a record.
 //
+// v66 adds the `showRuns/` folder and `project.json`'s `curtainTime` and `intervalLengthMs` (show-time
+// plan D12). SUPPORTED moved because a v65 reader would drop the folder and push the drop; MIN stays at 5,
+// since an older archive holds no runs and no show settings, which is a valid show.
+//
+// v67 adds `CueStackJson.continueAtEnd`. SUPPORTED moved because a v66 reader would push its drop; MIN
+// stays at 5, since an older archive's stacks have none.
+//
 // **These two constants are the real gate.** `FormatVersionJson.minReader` is *written* but never
 // read by the importer — `loadAndValidateArchive` compares against these — so bumping the DTO
 // alone leaves the gate wide open.
@@ -469,7 +488,7 @@ import uk.me.cormack.lighting7.fx.PaletteReferenceInvalidException
 // v4 added `promptScripts/{hash}.pdf` binary blobs to the repo; the writer emitting 4 was what
 // made a pre-v4 install refuse a v4 repo (it lacked the wipe-preserve logic and would delete the
 // PDFs, reverting them onto peers).
-internal const val SUPPORTED_FORMAT_VERSION = 65
+internal const val SUPPORTED_FORMAT_VERSION = 67
 internal const val MIN_SUPPORTED_FORMAT_VERSION = 5
 
 /**
@@ -644,6 +663,8 @@ class ProjectImporter(private val state: State) {
                 detachedFromVenueUuid = origin?.first
                 detachedFromVersion = origin?.second
                 inProduction = projectJson.inProduction
+                curtainTime = importedCurtainTime(projectJson)
+                intervalLength = importedIntervalLength(projectJson)
             }
 
             val clashes = populateProject(sourceDir, project, format.formatVersion, projectJson.fxLibrary)
@@ -699,9 +720,11 @@ class ProjectImporter(private val state: State) {
     /**
      * [replaceFromWorkingTree]'s import with neither its history clear nor the binding-cache
      * invalidate, in the caller's transaction when there is one: a snapshot restore's review runs it
-     * and rolls back, and its restore does both itself once the transaction commits.
+     * and rolls back, and its restore does both itself once the transaction commits. With [keepLogs]
+     * the project's [RecordFolders.LOGS] stay as they stand and the archive's are not read, which is
+     * how a snapshot restore leaves the show's runs alone (show-time plan D13).
      */
-    internal fun replaceInTransaction(projectId: Int, sourceDir: Path): Result {
+    internal fun replaceInTransaction(projectId: Int, sourceDir: Path, keepLogs: Boolean = false): Result {
         val (format, projectJson) = loadAndValidateArchive(sourceDir)
         val incomingUuid = UUID.fromString(projectJson.uuid)
 
@@ -796,6 +819,7 @@ class ProjectImporter(private val state: State) {
             DaoShowColours.deleteWhere { DaoShowColours.project eq project.id }
             DaoShowGroupOrders.deleteWhere { DaoShowGroupOrders.project eq project.id }
             DaoShowParkReleases.deleteWhere { DaoShowParkReleases.project eq project.id }
+            if (!keepLogs) deleteShowRuns(project)
 
             project.name = projectJson.name
             project.description = projectJson.description
@@ -811,8 +835,10 @@ class ProjectImporter(private val state: State) {
             project.detachedFromVenueUuid = origin?.first
             project.detachedFromVersion = origin?.second
             project.inProduction = projectJson.inProduction
+            project.curtainTime = importedCurtainTime(projectJson)
+            project.intervalLength = importedIntervalLength(projectJson)
 
-            val clashes = populateProject(sourceDir, project, format.formatVersion, projectJson.fxLibrary)
+            val clashes = populateProject(sourceDir, project, format.formatVersion, projectJson.fxLibrary, readLogs = !keepLogs)
 
             Result(
                 projectId = project.id.value,
@@ -1163,7 +1189,13 @@ class ProjectImporter(private val state: State) {
      * path; the topological order matters because parent rows must exist before children
      * dereference them through the maps returned by each step.
      */
-    private fun populateProject(sourceDir: Path, project: DaoProject, formatVersion: Int, fxLibrary: Int?): List<CueNumberClash> {
+    private fun populateProject(
+        sourceDir: Path,
+        project: DaoProject,
+        formatVersion: Int,
+        fxLibrary: Int?,
+        readLogs: Boolean = true,
+    ): List<CueNumberClash> {
         val run = Run(DirSource(sourceDir))
         // v24: a show on a venue links into the pinned snapshot's rows, which its archive does not
         // carry. Every map starts from them, and the archive's own rows are laid over the top — so a
@@ -1213,6 +1245,7 @@ class ProjectImporter(private val state: State) {
         importShowParkReleases(run, project)
         importControlSurfaceBindings(run, project)
         importSurfaceJobs(run, project)
+        if (readLogs) importShowRuns(run, project)
         // An archive written before jobs holds its channel strips as binding rows: the translate
         // database step 17 shares turns them into jobs (P4).
         SurfaceStripJobs.convert(project)
@@ -2046,6 +2079,7 @@ class ProjectImporter(private val state: State) {
                 releaseTime = java.time.Duration.ofMillis(s.releaseTimeMs.coerceIn(0, CueStackRelease.MAX_TIME_MS))
                 // Replaces is a busk stack's alone, as at the write boundary.
                 overShow = CueStackOverShow.parse(s.overShow)?.takeIf { !s.inRunningOrder } ?: CueStackOverShow.ADDS
+                continueAtEnd = s.continueAtEnd && s.inRunningOrder && !s.loop && !s.releaseAtEnd
             }
             importScenery(s.scenery, elementMap, "Cue stack ${s.uuid}") { element, change ->
                 DaoCueStackSceneryRow.new {
@@ -2963,6 +2997,74 @@ class ProjectImporter(private val state: State) {
                 this.uuid = uuid
             }
             uuid to Unit
+        }
+    }
+
+    /** `project.json`'s curtain time, or null with a warning when it is not a 24-hour `HH:mm`. */
+    private fun importedCurtainTime(json: ProjectJson): String? = json.curtainTime?.takeIf {
+        isCurtainTime(it) || run { logger.warn("Import: curtain time \"{}\" is not HH:mm; the show has none", it); false }
+    }
+
+    /** `project.json`'s interval length, or null with a warning when no show could book it. */
+    private fun importedIntervalLength(json: ProjectJson): java.time.Duration? =
+        json.intervalLengthMs?.let { java.time.Duration.ofMillis(it) }?.takeIf {
+            isIntervalLength(it) || run { logger.warn("Import: interval length {} ms is out of range; the show has none", it.toMillis()); false }
+        }
+
+    /**
+     * v66: a show's runs with their marks (show-time plan D12). A run's kind this desk does not know reads
+     * as `OTHER`, an end it does not know as `STOPPED`; a mark of a kind or phase it does not know is
+     * dropped, each with a warning, so a later desk's run still comes in. A run that does not parse is
+     * refused with the archive, as any record that does not.
+     */
+    private fun importShowRuns(run: Run, project: DaoProject) {
+        run.read(RecordFolders.SHOW_RUNS) { json ->
+            val r = canonicalDecode(ShowRunJson.serializer(), json)
+            val uuid = UUID.fromString(r.uuid)
+            fun instant(text: String, what: String): java.time.Instant = runCatching { java.time.Instant.parse(text) }
+                .getOrElse { throw ImportError.invalidArchive("Show run ${r.uuid}'s $what \"$text\" is not an instant") }
+            val kind = ShowRunKind.entries.firstOrNull { it.name == r.kind }
+                ?: ShowRunKind.OTHER.also { logger.warn("Import: show run {} has unknown type {}; it reads as OTHER", uuid, r.kind) }
+            val endedBy = r.endedBy?.let { name ->
+                ShowRunEnd.entries.firstOrNull { it.name == name }
+                    ?: ShowRunEnd.STOPPED.also { logger.warn("Import: show run {} ended by unknown {}; it reads as STOPPED", uuid, name) }
+            }
+            val dao = run.row(
+                DaoShowRun, RecordFolders.SHOW_RUNS, uuid,
+                find = { DaoShowRun.find { (DaoShowRuns.uuid eq uuid) and (DaoShowRuns.project eq project.id) }.firstOrNull() },
+                clear = { existing -> DaoShowRunMarks.deleteWhere { DaoShowRunMarks.run eq existing.id } },
+            ) {
+                this.project = project
+                this.kind = kind
+                startedAt = instant(r.startedAt, "start")
+                endedAt = r.endedAt?.let { instant(it, "end") }
+                this.endedBy = endedBy
+                curtainAt = r.curtainAt?.let { instant(it, "curtain") }
+                intervalLength = r.intervalLengthMs?.let { java.time.Duration.ofMillis(it) }
+                showReport = r.showReport
+                this.uuid = uuid
+            }
+            for (m in r.marks) {
+                val markKind = ShowRunMarkKind.entries.firstOrNull { it.name == m.kind }
+                val phase = m.phase?.let { name -> ShowPhase.entries.firstOrNull { it.name == name } }
+                if (markKind == null || (m.phase != null && phase == null)) {
+                    logger.warn("Import: dropped mark {} of show run {}: unknown kind {} or phase {}", m.uuid, uuid, m.kind, m.phase)
+                    continue
+                }
+                DaoShowRunMark.new {
+                    this.run = dao
+                    this.kind = markKind
+                    this.phase = phase
+                    bookmarkUuid = m.bookmarkUuid?.let { UUID.fromString(it) }
+                    label = m.label
+                    title = m.title
+                    cueNumber = m.cueNumber
+                    startedAt = instant(m.startedAt, "mark start")
+                    endedAt = m.endedAt?.let { instant(it, "mark end") }
+                    this.uuid = UUID.fromString(m.uuid)
+                }
+            }
+            uuid to dao
         }
     }
 

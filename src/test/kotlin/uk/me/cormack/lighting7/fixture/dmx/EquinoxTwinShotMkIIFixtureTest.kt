@@ -25,7 +25,7 @@ class EquinoxTwinShotMkIIFixtureTest {
         assertTrue(fixture.fixtureAttributes.isEmpty())
         // Listed for the panel as triggers, and named for the DMX sheet.
         assertEquals(listOf("output1", "output2"), fixture.generateAttributeDescriptors().filterIsInstance<TriggerAttributeDescriptor>().map { it.name })
-        assertEquals("Master enable (arm)", fixture.channelDescriptions()[102])
+        assertEquals("Master fire (arm)", fixture.channelDescriptions()[102])
         assertEquals("Tube A (trigger)", fixture.channelDescriptions()[100])
     }
 }

@@ -345,6 +345,93 @@ The fixture panel's *Commands* menu reads the restrike ledger too: a *Lamp on* (
 the descriptor) inside its restrike time says *Still cooling — restrike in 5:54* in the menu and the
 confirm, and is still offered.
 
+### Show time
+
+**The clock on the live views** (show-time plan session 3; lighting7 `docs/show-time-engineering.md`
+is the desk's half). The desk keeps the phase, the run and the timing map; this side draws them and
+re-derives none of it (P2).
+
+- **The frame.** `showTime.state` (`api/showTimeApi.ts`, form 3 in `store/showTime.ts`) carries
+  `running` (whether the show runs, which is not `phase != null`: a fresh run before its first GO runs
+  with no phase), the phase, its labels, the run and its type, `recorded` (the held run's) and
+  `nextRecorded` (the next Start's), `cameDown` (the held run ended at Down), and `elapsedMs` and `remainingMs` true at send, which
+  `parseShowTimeFrame` anchors to this browser's clock on receipt as `phaseStartedAtMs` and
+  `endsAtMs`, so a browser whose clock is wrong still counts right. `showRuns.changed` invalidates the
+  `ShowRun` tag (form 1); the show settings ride `Project`, which `projectDetailsChanged` invalidates;
+  `GET …/show-time`'s act boundaries ride the stacks', cues' and book's tags. `useShowTime(projectId)`
+  is stopped for a project that is not the live one.
+- **The chip** (`components/ShowTimeChip.tsx`), in `ShowHeader` after the view's `actions` and before
+  the expand glyph, on all four live views of a show (not a venue's Programmer: runs are a show's),
+  immersive and on the phone runner: current time on the left, show time on the right, 24-hour,
+  tabular digits, card fill on the amber wash. It draws in a slot of its own between the header's two
+  fixed groups, which shares the room left over with the breadcrumbs and is at most 320px, so the chip
+  gives way, down to nothing, before Start/Stop can be pushed off the row. Its rungs follow that
+  slot's width, the slot being the container: from 320px both readouts in words
+  (*TIME 20:14:22 · ACT 1 0:42:10*, a countdown naming its act, *Act 2 in 8:31*); from 272px a clock
+  and a stopwatch or hourglass glyph, the phase name kept (truncated when long) and a countdown a
+  minus; from 176px the clock without seconds, the glyph and the figure; under 176px stacked at 11px,
+  the clock over *A1 0:42:10* or *Int +2:14*, and the clock alone while stopped; under 96px the show
+  half alone; under 80px while counting, or 48px stopped, no chip. Green counts up, blue counts down, amber is over time, grey is Down and stopped. Running
+  between phases the show half reads *Show Running* (*Show On* stacked), not the stopped dashes. The show
+  half keeps a minimum width at each rung and shows dashes while stopped, so the chip holds its size
+  as the phase changes. A run not recorded adds a slashed
+  record glyph at every width and *not recorded* to the label. `lib/showTime.ts`'s
+  `showTimeReadout` is the whole reading, pure; every chip in the window reads `useSecondTick`
+  (`lib/secondTicker.ts`), one timer on the second however many views are mounted.
+- **The panel**, a press on the chip (`components/ShowTimePanel.tsx`): *Tonight* with the run type
+  select (*Not recorded* last, under a rule; on an open or stopped recorded run it asks *Discard this
+  run's times?*; a type on a run not recorded, open or stopped, records it from its Start; a type on a
+  recorded run is a `PATCH`; once a run has come down (the frame's `cameDown`) the select shows the next
+  Start's choice, *Not recorded* only sets it, and a type is the finished run's `PATCH` and turns the
+  next Start's recording back on, or, for a run with no row, the next run's type, held by the desk), the log read
+  whenever `runId` names a stored run, the big figure, a bar of the evening and the log (phase, start, end, length, against the
+  curtain or the booked interval, scenes under their act), *Curtain up · this performance* while the
+  desk holds a run (the run's, booked on its show day, editable once the recorded run has loaded and
+  read-only from the frame for a run not recorded), or *Curtain up · kept with the show* with no run
+  at all (the show's curtain time the next run books), and
+  *Interval length · kept with the show* (minutes, the show's), each written on blur or Enter,
+  *Copy show report* (`showReportText`, one line per phase, stop and scene, then the report),
+  *Start act now…* (confirm naming the act, `nextActTitle`, offered whenever the run is open and the
+  desk names a next act, between phases included) and *New run* (confirmed whenever `running`, Down included, when the desk opens the new run at once; stopped, it only makes the next Start
+  open one) and *All runs →* (§Runs, on tonight's report while the run is stored). The confirms belong to the chip, so they outlive the popover closing. A run not recorded has no rows to read, so its log is a line saying so.
+- **In the stack**, the Cards view draws `ActDivider` before each act's first entry: the act's name and
+  *act starts — show time counts up from the next GO*. A stack marker among those directly before that
+  entry that says the act's name takes the caption instead (`stackActDividers`, the rail's
+  `markerMatches`), so the stack draws one divider. The Table and the Timeline draw none yet.
+- **Contents**: an `ACT` row carries the stopwatch, its tooltip *Times show time*.
+
+### Runs
+
+**The show's runs and each run's report** (show-time plan session 4), `/projects/:id/show/runs` and
+`…/runs/:runUuid` (`ShowRunsPage` in `routes/ShowPage.tsx`, drawing `components/showRuns/`), reached
+from the panel's *All runs →* and ⌘K *Show runs* (`showRunsNavItems`, a ⌘K-only row on which the
+sidebar's Show row lights). The runs are stored records, so the page needs no rig, and a run not
+recorded has no row, so it is never listed. `lib/showRuns.ts` is the whole reading, pure.
+
+- **The list** (`GET …/show-runs`, newest first, the `ShowRun` tag that `showRuns.changed`
+  invalidates): filters *All*, *Performances* (previews too, the averaged types), *Rehearsals* (dress
+  runs) and *Tech*; each run's date, *Matinee* or *Evening* (its start before or from 17:00), type,
+  running time, and a bar of house, acts and stops. With no run in the path the newest listed is
+  shown.
+- **The report** (`RunReport`): the type select (a `PATCH`; *Not recorded* is not offered, since
+  discarding a stored run is deleting it), the title, four totals (running time from the first act
+  to Down less the stops after it, acting time, the intervals, curtain up against the booked
+  curtain), the evening's timeline with scene ticks and the booked curtain as a line, the table of
+  phases and stops with scenes under their act (cue, up, length, a bar with the average's tick, the
+  difference from the average), the show report (saved on blur), *Copy report* (`showReportText`)
+  and, for an admin, *Delete run* behind a confirm. *Export all runs (CSV)* in the header writes
+  every run, one row per run and phase, stop or scene (`runsCsv`).
+- **The averages** (`runAverages`) are over the previews and performances that came down (D11), the
+  run on screen left out, each phase and scene matched by its bookmark's uuid (D13), so a renamed
+  bookmark still matches; an act with no bookmark (D8) by its title, a pre-show or interval by its
+  place among its kind. An act split by a stop is two rows, as the desk keeps it, measured whole
+  against its average on the second.
+- **A run still open** counts its open marks to now on the shared second tick
+  (`useSecondTickWhile`, which runs no timer while every listed run has ended), and says *Live* when
+  it is the run `showTime.state` holds; each GO's write refetches it through `showRuns.changed`.
+- **On a phone** (the page under 600px wide) the list is a picker above the report, the totals sit
+  two by two, the table drops its bars and each act folds its scenes until pressed.
+
 ### Cues, Stacks & Triggers
 What a stack moves in the dark — the stack sheet's block, the Cue tab's section, the cue table's
 and the Timeline's *Dark* columns, the chips and the Stage view's marks — is §"Move in dark" above.

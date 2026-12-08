@@ -92,6 +92,9 @@ class WsConnectSnapshotTest : RouteIntegrationTest() {
         // Move in dark (move-in-dark plan session 2), a StateFlow following the live show: on a fresh
         // desk no head moves, and that empty frame is still what every Dark chip starts from.
         MoveInDarkStateOutMessage::class,
+        // Show time, a StateFlow following the live show: on a fresh desk the
+        // show is stopped, and that frame is still what every show-time chip starts from.
+        ShowTimeStateOutMessage::class,
         // The cue holds (cue model plan §3.4), a StateFlow hosted on State: on a fresh desk nothing
         // is held, and that empty frame is still what every cue pad's and cue slot's ring starts from.
         CueHoldsStateOutMessage::class,

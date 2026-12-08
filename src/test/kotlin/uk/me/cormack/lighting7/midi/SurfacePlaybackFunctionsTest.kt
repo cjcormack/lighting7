@@ -1,12 +1,14 @@
 package uk.me.cormack.lighting7.midi
 
 import io.ktor.server.testing.testApplication
+import java.awt.Color
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.Test
 import uk.me.cormack.lighting7.fx.CueAssignmentResolver
+import uk.me.cormack.lighting7.fx.ExtendedColour
 import uk.me.cormack.lighting7.fx.PlaybackLevels
 import uk.me.cormack.lighting7.fx.ProgrammerOwner
 import uk.me.cormack.lighting7.history.HistorySource
@@ -90,6 +92,20 @@ class SurfacePlaybackFunctionsTest : RouteIntegrationTest() {
         assertEquals(255, fan())
         fader(fanSpeed, 0)
         assertNull(fan())
+    }
+
+    @Test
+    fun `a dimmerless head's colour holds its full value weighted by the fader, so it fades up from black`() {
+        LocateTestSupport.seedFixture(state, projectId, "lightstrip-rgb", "strip", 40)
+        fader(Binding(Does.PlaybackLevel("rgbColour"), Subject.Fixture("strip")), 64)
+
+        val row = state.show.fxEngine.cueLayer.assignmentsExcludingCues(emptySet()).single { it.targetKey == "strip" }
+        assertTrue(row.colourIsIntensity)
+        assertEquals(64.0 / 127.0, row.fadeWeight, 1e-9)
+        assertEquals(CueAssignmentResolver.AttributeValue.Colour(ExtendedColour(Color(255, 255, 255))), row.value)
+        val staged = state.show.fxEngine.layerResolver.currentCueLayerState[CueAssignmentResolver.Key.fixture("strip", "rgbColour")]
+            as CueAssignmentResolver.AttributeValue.Colour
+        assertTrue(staged.value.color.red in 127..129, "half way up from black: ${staged.value.color.red}")
     }
 
     @Test

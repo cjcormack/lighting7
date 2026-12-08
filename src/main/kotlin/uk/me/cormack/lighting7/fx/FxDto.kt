@@ -146,6 +146,8 @@ data class FxDto(
      * changed since Include or the write that stamped it — what Update would write.
      */
     val editedSinceInclude: Boolean = false,
+    /** Running on its clock but painting nothing ([FxDynamics.bypassed]). Never part of [editedSinceInclude]. */
+    val bypassed: Boolean = false,
     /**
      * Where a later programmer value holds this programmer FX back (hall-notes D5): each head with
      * the attribute the FX lands on there, the engine's own answer from its last pass
@@ -249,7 +251,8 @@ internal fun FxInstance.toFxDto(
         editedSinceInclude = includedLookFx?.let { lookFxSettings() != it.baseline }
             ?: originBaseline?.takeIf { programmerOrigin != null }?.let { lookFxSettings() != it }
             ?: false,
-        // A paused FX paints nothing, so nothing holds it back; the pass may not run to say so.
-        heldBackHeads = if (FxEngine.isProgrammerFxPriority(priority) && isRunning) heldBackHeads else emptyList(),
+        bypassed = dyn.bypassed,
+        // A paused or bypassed FX paints nothing, so nothing holds it back; the pass may not run to say so.
+        heldBackHeads = if (FxEngine.isProgrammerFxPriority(priority) && isRunning && !dyn.bypassed) heldBackHeads else emptyList(),
     )
 }

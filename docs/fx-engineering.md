@@ -1357,6 +1357,21 @@ effects plan's P2); the editor only writes the three fields.
   At weight 0 nothing is written. An amount outside 0–1 is refused at every write boundary
   (`FxSpecCoercion.Strict.amountProblem`); a stored one is clamped with a warn. Amount stops at
   100 % (`FU-FX-AMPLITUDE`).
+- **Bypass** (`FxDynamics.bypassed`) is a look underneath without an edit: the clock runs and the
+  FX paints nothing, so turning it back on lands it in phase. It is a factor of the weight, not a
+  pause: `FxDynamics.stageAmount` is the Amount the weight reads, 0 while bypassed, so the stage,
+  the sampler's *Result* and the key stack's "weighted to nothing is not on stage" agree, and the
+  FX's coverage is unchanged, so the reset pass still hands its keys what is underneath. It lives in
+  the dynamics cell with the pause, so an `updateFx` swap, a split and a programmer undo carry it,
+  but it is the programmer's alone: not in `lookFxSettings`, so it is never `editedSinceInclude` and
+  never stored. A hand-back to a cue drops it (`returnAdoptedToCue`), and a cue takes no bypassed
+  instance over (`CueHolds.mayContinue`), so no cue runs an FX bypassed. Record, *Record → A new
+  Look* and Update write a bypassed FX running at its own Amount, and their `warnings` name each
+  (`bypassedFxWarnings`). Only a programmer-band FX is bypassed (`FxEngine.bypassFx`, 409
+  `FX_NOT_PROGRAMMER` otherwise), checked and set under the lock the hand-back takes, so Clear and
+  Release drop every bypass: the programmer's own FX go, and its adopted ones go back unbypassed.
+  `POST` / `DELETE /fx/{id}/bypass` and the `bypassFx` / `endBypassFx` frames; `FxDto.bypassed`
+  reports it. A layer's FX recooked as a fresh instance starts unbypassed.
 - **The envelope** is the runtime factor of the weight a fade moves (effects plan §3.5, session 4);
   a stack's FX amount (below) multiplies in beside it. It **does not scale the FX's raw output**:
   `FxOutput.scaled()` is gone, and with it the scaling that dropped an `OVERRIDE` FX to 0. It is
@@ -2815,6 +2830,7 @@ PUT    /api/rest/fx/{id}             ← UpdateFxRequest → FxDto | FxSplitResp
 DELETE /api/rest/fx/{id}             (remove FX)
 POST   /api/rest/fx/{id}/pause
 POST   /api/rest/fx/{id}/resume
+POST   /api/rest/fx/{id}/bypass      (bypass; DELETE ends it; 404 unknown, 409 not the programmer's)
 GET    /api/rest/fx/fixture/{key}    → { direct: [FxDto...], indirect: [IndirectFxDto...] }
 DELETE /api/rest/fx/fixture/{key}    (clear fixture FX)
 POST   /api/rest/fx/clear            (clear all FX)
@@ -3034,7 +3050,7 @@ set. Every client hits this: an indicator mounts before its master-1 lookup reso
 | Component | Thread | Notes |
 |-----------|--------|-------|
 | MasterClock (one per speed master) | `Dispatchers.Default` | Tick generation; each tick nudges the bank's conflated wake channel |
-| FxEngine wake sources | `Dispatchers.Default` | Two coroutines: one forwards the bank's wake, one is the 20 ms ticker; each sets its flag and wakes the pass |
+| FxEngine wake sources | `Dispatchers.Default`, `fx-timer` | Two coroutines: one forwards the bank's wake (`Default`), one is the 20 ms ticker (`fx-timer`, `FxEngine.tickerDispatcher`, a thread that times its own `delay`s rather than leaving them to kotlinx's shared `DefaultExecutor`); each sets its flag and wakes the pass |
 | FxEngine compose pass | `Dispatchers.Default` | One coroutine running one `composePass` per wake, at most every 5 ms, under `passLock` |
 | DMX output | Per-universe coroutine | ArtNet transmission |
 | REST handlers | Ktor I/O | Request handling |

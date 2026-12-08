@@ -8,7 +8,7 @@ import { CollapsiblePanel } from '@/components/CollapsiblePanel'
 import { useVisSource } from '@/hooks/useVisSource'
 import { useProjectCueListQuery } from '@/store/cues'
 import { useProjectCueStackListQuery } from '@/store/cueStacks'
-import { useEffectsArm, useFireLoadedMutation, useFireTriggerMutation, useSetCartridgeMutation } from '@/store/effects'
+import { useEffectsArm, useFireLoadedMutation, useFireTriggerMutation, useReleaseFireMutation, useSetCartridgeMutation } from '@/store/effects'
 import { useCurrentProjectQuery } from '@/store/projects'
 import { useIsDeskConnected } from '@/store/status'
 import { useVenueHold } from '@/store/venueHold'
@@ -58,6 +58,7 @@ export function PyroPanel({ canFire }: { canFire: boolean }) {
   const { data: stacks } = useProjectCueStackListQuery(projectId ?? 0, { skip: projectId == null })
   const { data: cues } = useProjectCueListQuery(projectId ?? 0, { skip: projectId == null })
   const [fireLoaded] = useFireLoadedMutation()
+  const [releaseFire] = useReleaseFireMutation()
   const lastSkip = useLastSkip()
 
   const rehearsing = arm.rehearsal || source === 'programmer'
@@ -69,11 +70,13 @@ export function PyroPanel({ canFire }: { canFire: boolean }) {
 
   const fireAll = () => {
     if (projectId == null) return
-    fireLoaded({ projectId, rehearse: source === 'programmer' })
+    return fireLoaded({ projectId, rehearse: source === 'programmer', hold: true })
       .unwrap()
+      .then((r) => r.holdId)
       .catch((e: unknown) => {
         // The desk announces an empty rig to every window, so a toast here would say it twice.
         if (errorCode(e) !== 'TRIGGER_NO_CARTRIDGE') toast.error(`Fire all loaded: ${formatError(e)}`)
+        return null
       })
   }
 
@@ -130,6 +133,9 @@ export function PyroPanel({ canFire }: { canFire: boolean }) {
         disabled={!ready || cannons.length === 0 || (!rehearsing && (loaded === 0 || !arm.armed))}
         armed={arm.armed && !rehearsing && loaded > 0}
         onFire={fireAll}
+        onRelease={(holdId) => {
+          if (projectId != null) void releaseFire({ projectId, holdId })
+        }}
       />
 
       {next != null && (
@@ -157,13 +163,17 @@ function CannonCard({
   const arm = useEffectsArm()
   const source = useVisSource()
   const [fire] = useFireTriggerMutation()
+  const [releaseFire] = useReleaseFireMutation()
   const [setCartridge, { isLoading: switching }] = useSetCartridgeMutation()
 
-  const fireTube = (trigger: TriggerAttributeDescriptor) => {
-    fire({ projectId, patchId: cannon.patchId, trigger: trigger.name, rehearse: source === 'programmer' })
+  const fireTube = (trigger: TriggerAttributeDescriptor) =>
+    fire({ projectId, patchId: cannon.patchId, trigger: trigger.name, rehearse: source === 'programmer', hold: true })
       .unwrap()
-      .catch((e: unknown) => toast.error(`${cannon.name} ${trigger.displayName}: ${formatError(e)}`))
-  }
+      .then((r) => r.holdId)
+      .catch((e: unknown) => {
+        toast.error(`${cannon.name} ${trigger.displayName}: ${formatError(e)}`)
+        return null
+      })
 
   const switchTube = (trigger: TriggerAttributeDescriptor, fitted: boolean) => {
     setCartridge({ projectId, patchId: cannon.patchId, trigger: trigger.name, fitted })
@@ -191,6 +201,7 @@ function CannonCard({
             switching={switching}
             onSwitch={(fitted) => switchTube(t, fitted)}
             onFire={() => fireTube(t)}
+            onRelease={(holdId) => void releaseFire({ projectId, holdId })}
           />
         ))}
       </div>

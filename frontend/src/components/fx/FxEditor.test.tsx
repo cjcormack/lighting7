@@ -54,6 +54,7 @@ vi.mock('@/api/lightingApi', async () => {
 
 const library = vi.hoisted(() => ({ entries: [] as FxLibraryEntry[] }))
 const pauseFx = vi.hoisted(() => vi.fn((_req: unknown) => ({ unwrap: () => Promise.resolve() })))
+const setFxBypass = vi.hoisted(() => vi.fn((_req: unknown) => ({ unwrap: () => Promise.resolve() })))
 const resetFx = vi.hoisted(() => vi.fn((_req: unknown) => ({ unwrap: () => Promise.resolve(arm.resetAnswer) })))
 const savePalette = vi.hoisted(() => vi.fn((_req: unknown) => ({ unwrap: () => Promise.resolve({}) })))
 /** What `useSpawningPalette` answers — null for an effect no pad spawned. */
@@ -62,6 +63,7 @@ vi.mock('@/store/fixtureFx', () => ({
   useFxLibraryQuery: () => ({ data: library.entries }),
   usePauseFxMutation: () => [pauseFx],
   useResumeFxMutation: () => [vi.fn()],
+  useSetFxBypassMutation: () => [setFxBypass],
   useResetFxToPaletteMutation: () => [resetFx, { isLoading: false }],
 }))
 vi.mock('@/store/palettes', () => ({ useSavePaletteMutation: () => [savePalette, { isLoading: false }] }))
@@ -420,6 +422,26 @@ describe('FxEditor', () => {
     render(<FxEditor effect={aroundCircle()} onDone={() => {}} onStop={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: 'Pause Circle' }))
     expect(pauseFx).toHaveBeenCalledWith({ id: 21, fixtureKey: 'spot-3' })
+  })
+
+  it('bypasses the effect from its header, and ends a bypass the desk reports', () => {
+    const { unmount } = render(<FxEditor effect={aroundCircle()} onDone={() => {}} onStop={() => {}} />)
+    const bypass = screen.getByRole('button', { name: 'Bypass Circle' })
+    expect(bypass).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(bypass)
+    expect(setFxBypass).toHaveBeenLastCalledWith({ id: 21, bypassed: true })
+    unmount()
+
+    render(<FxEditor effect={{ ...aroundCircle(), bypassed: true }} onDone={() => {}} onStop={() => {}} />)
+    const end = screen.getByRole('button', { name: 'End bypass of Circle' })
+    expect(end).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(end)
+    expect(setFxBypass).toHaveBeenLastCalledWith({ id: 21, bypassed: false })
+  })
+
+  it('offers no Bypass on an FX the programmer does not hold', () => {
+    render(<FxEditor effect={{ ...aroundCircle(), programmerOwned: false, cueId: 4 }} onDone={() => {}} onStop={() => {}} />)
+    expect(screen.queryByRole('button', { name: 'Bypass Circle' })).toBeNull()
   })
 
   it('types a cycle no chip names — a triplet’s, in whole ticks', () => {

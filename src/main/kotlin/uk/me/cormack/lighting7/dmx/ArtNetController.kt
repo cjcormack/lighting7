@@ -6,6 +6,7 @@ import kotlinx.coroutines.channels.ClosedSendChannelException
 import kotlinx.coroutines.selects.select
 import org.slf4j.LoggerFactory
 import uk.me.cormack.lighting7.perf.DeskMetrics
+import uk.me.cormack.lighting7.process.timedDispatcher
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -15,7 +16,7 @@ import java.util.concurrent.atomic.AtomicLongArray
 import kotlin.math.max
 import kotlin.time.Duration.Companion.nanoseconds
 
-@OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
+@OptIn(DelicateCoroutinesApi::class)
 class ArtNetController(
     override val universe: Universe,
     val address: String? = null,
@@ -61,17 +62,32 @@ class ArtNetController(
 
         private val log = LoggerFactory.getLogger(ArtNetController::class.java)
 
+        private val changerThreads = max(2, Runtime.getRuntime().availableProcessors())
+
         /**
-         * Where every controller's changers and fade tickers run. Not `Dispatchers.Default`: callers
-         * block on a write from `Default` workers, some while holding the publish lock others wait on,
-         * and a changer that needs one of those workers to accept the write would never run.
+         * Where every controller's changers run. Not `Dispatchers.Default`: callers block on a write
+         * from `Default` workers, some while holding the publish lock others wait on, and a changer
+         * that needs one of those workers to accept the write would never run. A plain pool rather
+         * than a scheduled one, whose single delay queue makes a write's fan-out to 512 changers
+         * several times slower.
+         *
+         * It and [fadeTimerDispatcher] stay at normal priority, unlike the transmit threads: their
+         * work grows with every channel fading, and raised they could take every core from the FX pass.
          */
-        internal val changerDispatcher: CoroutineDispatcher = run {
+        internal val changerDispatcher: ExecutorCoroutineDispatcher = run {
             val threads = AtomicInteger()
-            Executors.newFixedThreadPool(max(2, Runtime.getRuntime().availableProcessors())) { r ->
-                Thread(r, "ArtNet-changer-${threads.incrementAndGet()}").apply { isDaemon = true }
+            Executors.newFixedThreadPool(changerThreads) { r ->
+                Thread(r, "ArtNet-changer-${threads.incrementAndGet()}").apply {
+                    isDaemon = true
+                    // Not inherited from whichever thread, perhaps a transmit thread, grows the pool.
+                    priority = Thread.NORM_PRIORITY
+                }
             }.asCoroutineDispatcher()
         }
+
+        /** Where the fade tickers time their steps; each step then wakes its changer. */
+        internal val fadeTimerDispatcher: ExecutorCoroutineDispatcher =
+            timedDispatcher("ArtNet-fade-timer", threads = changerThreads)
     }
 
     internal val fadeTickMs = 10
@@ -137,8 +153,8 @@ class ArtNetController(
      * It used to be created inline at the `launch` site, which left no handle to close and
      * leaked a thread — plus a socket and 512 coroutines — on every controller rebuild.
      */
-    private val artNetDispatcher =
-        newSingleThreadContext("ArtNetThread-${universe.subnet}-${universe.universe}")
+    internal val artNetDispatcher =
+        timedDispatcher("ArtNetThread-${universe.subnet}-${universe.universe}", priority = Thread.MAX_PRIORITY)
 
     /**
      * Assigned synchronously below. If it were assigned from inside the launched coroutine,
@@ -176,7 +192,11 @@ class ArtNetController(
             if (channelNo in 1..512) currentValues[channelNo] = value
         }
 
-        transmissionJob = GlobalScope.launch(artNetDispatcher) { runTransmissionLoop() }
+        // A loop that bails out is logged, not left to the transmit thread's uncaught-exception handler.
+        val bailedOut = CoroutineExceptionHandler { _, e ->
+            ArtNetLogThread.log { log.error("ArtNet {}:{} stopped transmitting", universe.subnet, universe.universe, e) }
+        }
+        transmissionJob = GlobalScope.launch(artNetDispatcher + bailedOut) { runTransmissionLoop() }
 
         // Runs exactly once however the job ends — normal exit, error bail-out, or a cancel
         // that landed before the body ever started. That last case is why this is a
@@ -433,7 +453,8 @@ class ArtNetController(
 
                                 if (numberOfSteps > 1) {
                                     tickerState = TickerState(
-                                        this@ArtNetController, coroutineContext, channelNo, numberOfSteps, result, epoch, fineEpoch,
+                                        this@ArtNetController, coroutineContext + fadeTimerDispatcher, channelNo, numberOfSteps,
+                                        result, epoch, fineEpoch,
                                     )
                                     if (tickerState!!.setValue(0)) {
                                         tickerState = null

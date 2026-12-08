@@ -52,6 +52,12 @@ import org.junit.Test
 import uk.me.cormack.lighting7.models.DaoProject
 import uk.me.cormack.lighting7.models.DaoPromptBook
 import uk.me.cormack.lighting7.models.DaoPromptBookBookmark
+import uk.me.cormack.lighting7.models.DaoShowRun
+import uk.me.cormack.lighting7.models.DaoShowRuns
+import uk.me.cormack.lighting7.models.ShowRunEnd
+import uk.me.cormack.lighting7.models.ShowRunKind
+import uk.me.cormack.lighting7.sync.dto.ShowRunJson
+import uk.me.cormack.lighting7.testsupport.RICH_PROJECT_SCENE_BOOKMARK
 import uk.me.cormack.lighting7.testsupport.RICH_PROJECT_PULSE_RUN
 import uk.me.cormack.lighting7.models.DaoCues
 import uk.me.cormack.lighting7.models.DaoCue
@@ -177,7 +183,7 @@ class ProjectRoundTripTest {
             if (!path.endsWith(".json")) continue
             for (name in old) assertTrue(name !in text, "$path says $name")
         }
-        assertEquals(FormatVersionJson(formatVersion = 65, minReader = 65), canonicalDecode(FormatVersionJson.serializer(), files.getValue("formatVersion.json")))
+        assertEquals(FormatVersionJson(formatVersion = 67, minReader = 67), canonicalDecode(FormatVersionJson.serializer(), files.getValue("formatVersion.json")))
     }
 
     /**
@@ -305,6 +311,37 @@ class ProjectRoundTripTest {
         }
     }
 
+    /**
+     * v67: *After the last cue: Continue* exports and imports; a v66 reader refuses the repo, and an archive
+     * that sets it beside Loop or Release, or on a busk stack, imports it off.
+     */
+    @Test
+    fun `a stack set to Continue exports and imports, and Continue beside another end imports off`() {
+        val projectId = seedRichProject(state)
+        ProjectExporter(state).export(projectId, exportDirA)
+        val format = canonicalDecode(FormatVersionJson.serializer(), Files.readString(exportDirA.resolve("formatVersion.json")))
+        assertEquals(FormatVersionJson(formatVersion = 67, minReader = 67), format, "a v66 reader would run the stack as one that stays")
+        assertEquals(67, SUPPORTED_FORMAT_VERSION)
+        assertEquals(5, MIN_SUPPORTED_FORMAT_VERSION)
+
+        val dir = exportDirA.resolve("cueStacks")
+        val files = Files.list(dir).use { it.toList() }
+        val stacks = files.associateWith { canonicalDecode(CueStackJson.serializer(), Files.readString(it)) }
+        val (songFile, song) = stacks.entries.single { it.value.name == "song-1" }
+        val (loopFile, loop) = stacks.entries.single { it.value.name == "show-2" }
+        Files.writeString(songFile, canonicalEncode(CueStackJson.serializer(), song.copy(continueAtEnd = true)))
+        Files.writeString(loopFile, canonicalEncode(CueStackJson.serializer(), loop.copy(continueAtEnd = true)))
+
+        wipeDatabase()
+        val imported = ProjectImporter(state).import(exportDirA, nameOverride = null)
+        transaction(state.database) {
+            val byName = uk.me.cormack.lighting7.models.DaoCueStack.all().filter { it.project.id.value == imported.projectId }.associateBy { it.name }
+            assertEquals(true, byName.getValue("show-1").continueAtEnd)
+            assertEquals(false, byName.getValue("song-1").continueAtEnd, "a busk stack never continues")
+            assertEquals(false, byName.getValue("show-2").continueAtEnd, "Loop wins over Continue")
+        }
+    }
+
     @Test
     fun `a busk stack's run settings export and import`() {
         val projectId = seedRichProject(state)
@@ -323,6 +360,8 @@ class ProjectRoundTripTest {
         assertEquals(false, show.releaseAtEnd)
         assertEquals(2000, show.releaseTimeMs)
         assertEquals("ADDS", show.overShow)
+        assertEquals(true, show.continueAtEnd)
+        assertEquals(false, song.continueAtEnd)
 
         val format = canonicalDecode(
             uk.me.cormack.lighting7.sync.dto.FormatVersionJson.serializer(),
@@ -997,6 +1036,92 @@ class ProjectRoundTripTest {
         transaction(state.database) {
             assertTrue(DaoPromptBookBookmark.all().empty(), "an older archive holds no bookmarks")
             assertEquals(1, DaoPromptBook.all().count(), "and its book reads as before")
+        }
+    }
+
+    /**
+     * v66: a show's runs export one file each with their marks embedded in the order they opened, and the
+     * show settings in `project.json`; both come back. A v65 reader refuses the repo, and a v65 archive
+     * reads with no runs and no settings.
+     */
+    @Test
+    fun `show runs and show settings export and import, and a v65 archive reads with none`() {
+        val projectId = seedRichProject(state)
+        ProjectExporter(state).export(projectId, exportDirA)
+        val format = canonicalDecode(FormatVersionJson.serializer(), Files.readString(exportDirA.resolve("formatVersion.json")))
+        assertTrue(format.minReader >= 66, "a v65 reader would drop the runs and push the drop")
+        assertTrue(SUPPORTED_FORMAT_VERSION >= 66)
+        assertEquals(5, MIN_SUPPORTED_FORMAT_VERSION)
+
+        val project = canonicalDecode(ProjectJson.serializer(), Files.readString(exportDirA.resolve("project.json")))
+        assertEquals("19:30", project.curtainTime)
+        assertEquals(20 * 60_000L, project.intervalLengthMs)
+        val runs = Files.list(exportDirA.resolve("showRuns")).use { it.toList() }
+            .map { canonicalDecode(ShowRunJson.serializer(), Files.readString(it)) }
+            .associateBy { it.kind }
+        assertEquals(setOf("PERFORMANCE", "TECH"), runs.keys)
+        val performance = runs.getValue("PERFORMANCE")
+        assertEquals("2026-12-05T18:55:00.000Z", performance.startedAt)
+        assertEquals("DOWN", performance.endedBy)
+        assertEquals("2026-12-05T19:30:00.000Z", performance.curtainAt)
+        assertEquals(20 * 60_000L, performance.intervalLengthMs)
+        assertEquals("Act One ran long: the fly cue held.", performance.showReport)
+        assertEquals(listOf("PRE_SHOW", "ACT", null, "DOWN"), performance.marks.map { it.phase }, "in the order they opened, a phase before a scene at one GO")
+        assertEquals(RICH_PROJECT_SCENE_BOOKMARK.toString(), performance.marks[2].bookmarkUuid)
+        assertEquals(listOf("PHASE", "STOP"), runs.getValue("TECH").marks.map { it.kind })
+        assertEquals("STOPPED", runs.getValue("TECH").endedBy)
+
+        wipeDatabase()
+        val imported = ProjectImporter(state).import(exportDirA, nameOverride = null)
+        ProjectExporter(state).export(imported.projectId, exportDirB)
+        assertExportsEqual(exportDirA, exportDirB, installsShapeOnly = true)
+
+        Files.writeString(exportDirA.resolve("formatVersion.json"), """{"formatVersion":${SUPPORTED_FORMAT_VERSION + 1},"minReader":${SUPPORTED_FORMAT_VERSION + 1}}""")
+        wipeDatabase()
+        val newer = kotlin.runCatching { ProjectImporter(state).import(exportDirA, nameOverride = null) }.exceptionOrNull()
+        assertTrue(newer is ImportError, "a newer archive is refused: $newer")
+
+        exportDirA.resolve("showRuns").toFile().deleteRecursively()
+        Files.writeString(exportDirA.resolve("project.json"), canonicalEncode(ProjectJson.serializer(), project.copy(curtainTime = null, intervalLengthMs = null)))
+        Files.writeString(exportDirA.resolve("formatVersion.json"), """{"formatVersion":65,"minReader":65}""")
+        wipeDatabase()
+        val older = ProjectImporter(state).import(exportDirA, nameOverride = null)
+        transaction(state.database) {
+            assertTrue(DaoShowRun.all().empty(), "an older archive holds no runs")
+            val p = DaoProject[older.projectId]
+            assertNull(p.curtainTime)
+            assertNull(p.intervalLength)
+        }
+    }
+
+    /** A value this desk does not know reads as its fallback, or drops its mark, rather than refusing the archive. */
+    @Test
+    fun `a run's unknown type reads as other and a mark of an unknown kind is dropped`() {
+        val projectId = seedRichProject(state)
+        ProjectExporter(state).export(projectId, exportDirA)
+        val file = Files.list(exportDirA.resolve("showRuns")).use { stream ->
+            stream.toList().single { "PERFORMANCE" in Files.readString(it) }
+        }
+        val run = canonicalDecode(ShowRunJson.serializer(), Files.readString(file))
+        Files.writeString(
+            file,
+            canonicalEncode(
+                ShowRunJson.serializer(),
+                run.copy(kind = "FESTIVAL", endedBy = "FIRE_ALARM", marks = run.marks + run.marks.first().copy(uuid = UUID.randomUUID().toString(), kind = "NUMBER")),
+            ),
+        )
+        Files.writeString(
+            exportDirA.resolve("project.json"),
+            Files.readString(exportDirA.resolve("project.json")).replace("\"19:30\"", "\"7:30pm\""),
+        )
+        wipeDatabase()
+        ProjectImporter(state).import(exportDirA, nameOverride = null)
+        transaction(state.database) {
+            val back = DaoShowRun.find { DaoShowRuns.uuid eq UUID.fromString(run.uuid) }.single()
+            assertEquals(ShowRunKind.OTHER, back.kind)
+            assertEquals(ShowRunEnd.STOPPED, back.endedBy)
+            assertEquals(run.marks.size, back.marks.count().toInt(), "the unknown mark is dropped, the rest kept")
+            assertNull(DaoProject.all().single().curtainTime, "a curtain time that is not HH:mm is dropped")
         }
     }
 

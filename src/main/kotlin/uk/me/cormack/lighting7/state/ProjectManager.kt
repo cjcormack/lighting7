@@ -152,7 +152,9 @@ class ProjectManager(
         // Reloading the project that is already current — a sync pull, a venue Update, Detach,
         // Extract, a venue's Discard — rebuilds the show from the database but must not take the rig
         // through zero: the successor starts on this show's last frame and brings back what it was
-        // running ([ShowCarry], [Show.resume]). Captured before the teardown stops anything.
+        // running ([ShowCarry], [Show.resume]). Captured before the teardown stops anything but the
+        // show-time recorder, which first handles every event it was sent so its carry has them all.
+        _show?.showRunRecorder?.drain()
         val carry = _show?.takeIf { reload && previousProjectId == projectId }?.let { ShowCarry.capture(it) }
 
         // Shutdown current show

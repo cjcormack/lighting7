@@ -20,6 +20,7 @@ import {
   useUniverseNavItems,
   usePaletteFamilyNavItems,
   programmerTableNavItems,
+  showRunsNavItems,
   useWindowCommands,
   filterNavItems,
   useIsNavAdmin,
@@ -233,6 +234,7 @@ export default function CommandPalette({ onApplyFx, onParkChannelAtValue, onSetC
   )
   // The Programmer's Stack, FX and Scenery tables, by name; its own row lands on the window's table.
   const visibleProgrammerTableItems = filterNavItems(programmerTableNavItems, isViewingActiveProject, true, isVenue)
+  const visibleShowRunsItems = filterNavItems(showRunsNavItems, isViewingActiveProject, true, isVenue)
   // A universe item names the live rig's universes, so only the project on the rig is offered them.
   const visibleUniverseItems = isViewingActiveProject ? filterNavItems(universeNavItems, true) : []
   const visiblePaletteFamilyItems = filterNavItems(paletteFamilyNavItems, isViewingActiveProject, true, isVenue)
@@ -377,7 +379,7 @@ export default function CommandPalette({ onApplyFx, onParkChannelAtValue, onSetC
             {/* Navigation */}
             {viewedProject && (
               <Command.Group heading="Navigation" className={groupClassName}>
-                {[...visibleItems, ...visibleProgrammerTableItems, ...visibleUniverseItems, ...visiblePaletteFamilyItems].map((item) => (
+                {[...visibleItems, ...visibleProgrammerTableItems, ...visibleShowRunsItems, ...visibleUniverseItems, ...visiblePaletteFamilyItems].map((item) => (
                   <Command.Item
                     key={item.id}
                     // cmdk keys selection on `value`, so it must be unique: `commandLabel` names

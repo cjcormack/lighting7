@@ -24,6 +24,8 @@ import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -254,6 +256,37 @@ class FxSamplerParityTest {
         }
         val samples = assertParity(rig, listOf(circle))
         assertEquals(FxOutput.Position(100u, 150u), samples.attribute("position")!!.row("vary")!!.underneath)
+    }
+
+    @Test
+    fun `a bypassed Circle Around a programmer position leaves the head on it while its clock runs`() {
+        val rig = rig()
+        rig.store.put(ProgrammerOwner.WEB, "vary", "position", CueAssignmentResolver.AttributeValue.Position(100u, 150u))
+        val circle = fx("Path", PositionTarget("vary"), blend = BlendMode.ADDITIVE) {
+            priority = FxEngine.localFxPriority(0)
+        }
+        val id = rig.engine.addFx(circle)
+        assertEquals(FxEngine.BypassOutcome.DONE, rig.engine.bypassFx(id, bypassed = true))
+        assertEquals(FxEngine.BypassOutcome.NOT_FOUND, rig.engine.bypassFx(id + 1000, bypassed = true), "no such effect")
+
+        val passes = 48
+        val samples = rig.engine.sampler(::fresh).sampleAt(
+            listOf(circle), FxSampleRequest.Include.STACK, null, clock, DoubleArray(passes) { it * MS_PER_TICK }, MS_PER_TICK,
+        )
+        val row = samples.attribute("position")!!.row("vary")!!
+        val phases = HashSet<Double>()
+        for (s in 0 until passes) {
+            rig.engine.processBeatTick(tick(START + s))
+            assertEquals(listOf(100, 150), committed(rig.head("vary"), "position"), "the stage at sample $s")
+            assertEquals(listOf(100, 150), valueAt(row.result, s), "Result at sample $s")
+            phases += circle.lastPhase
+        }
+        assertTrue(phases.size > 1, "the clock ran")
+        assertTrue((0 until passes).map { valueAt(row.fx.single().output, it) }.toSet().size > 1, "its own output still moves")
+
+        rig.engine.bypassFx(id, bypassed = false)
+        rig.engine.processBeatTick(tick(START + passes))
+        assertNotEquals(listOf(100, 150), committed(rig.head("vary"), "position"), "back on stage at once")
     }
 
     @Test

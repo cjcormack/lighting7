@@ -253,6 +253,7 @@ still has no guaranteed order (§"Connection lifecycle"). `SocketScopeSubscribeT
 | Grand master | `GrandMasterSocket.kt` | 1 | 1 | `handleGrandMaster` | `setupGrandMasterSubscriptions` |
 | Stack FX amount | `StackFxAmountSocket.kt` | 1 | 1 | `handleStackFxAmount` | `setupStackFxAmountSubscriptions` |
 | Move in dark | `MoveInDarkSocket.kt` | — | 1 | — | `setupMoveInDarkSubscriptions` |
+| Show time | `ShowTimeSocket.kt` | — | 1 | — | `setupShowTimeSubscriptions` |
 | Hand | `HandSocket.kt` | 2 | 1 | `handleHand` | `setupHandSubscriptions` |
 | History | `HistorySocket.kt` | — | 1 | — | `setupHistorySubscriptions` |
 | Locate | `LocateSocket.kt` | — | 1 | — | `setupLocateSubscriptions` |
@@ -334,6 +335,7 @@ See `docs/fixtures-engineering.md` §"Venue parks".
 | `removeFx` | `fxId: Long` | Replies `fxChanged(REMOVED, id)` |
 | `pauseFx` | `fxId: Long` | Replies `fxChanged(UPDATED, id)` |
 | `resumeFx` | `fxId: Long` | Replies `fxChanged(UPDATED, id)` |
+| `bypassFx` / `endBypassFx` | `fxId: Long` | `POST` / `DELETE /fx/{id}/bypass` as frames. Replies `fxChanged(UPDATED, id)` \| `fxError` (`FX_NOT_FOUND`; `FX_NOT_PROGRAMMER` for a bypass of an FX the programmer does not hold) |
 | `clearFx` | — | Replies `fxChanged(CLEARED)` |
 | `programmer.moveFx` | `fxId: Long`, `above: Long?` | Replies `fxChanged(UPDATED, id)` per FX whose priority moved \| `fxError` |
 | `programmer.fxToFront` | `fxId: Long` | Replies `fxChanged(UPDATED, id)` \| `fxError` |
@@ -617,6 +619,30 @@ operator gesture, so `FU-AUTH-WS-PER-MESSAGE` stays unfired. `GET/PUT
 /projects/{id}/cue-stacks/{sid}/fx-amount` reads and sets the same value over REST, and a MIDI
 `stackFxAmount` binding moves it too.
 
+### Show time — `ShowTimeSocket.kt`
+
+| Message | Payload | Cast |
+|---|---|---|
+| `showTime.state` | `projectId: Int`, `running`, `runId?`, `recorded`, `nextRecorded`, `kind?`, `phase?`, `actLabel?`, `sceneLabel?`, `targetLabel?`, `elapsedMs?`, `remainingMs?`, `totalMs?`, `curtainAt?`, `intervalLengthMs?`, `cameDown` | Connect snapshot + broadcast |
+
+The live show's show time (show-time plan D15; `docs/show-time-engineering.md`). `phase` is
+`PRE_SHOW`, `ACT`, `INTERVAL` or `DOWN`, absent while the show is stopped and while it runs between
+phases (a fresh run before its first GO, a resumed one before its next); `running` says whether the
+show runs. `elapsedMs` is the time
+since the phase began and `remainingMs` a countdown's time left (pre-show to `curtainAt`, an interval
+to `intervalLengthMs`), negative once over, both **at send**: a client anchors them to its own clock on
+receipt and ticks locally, so a wrong clock still counts right. `totalMs` is the running time at Down.
+`actLabel`, `sceneLabel` and `targetLabel` (the act a countdown counts to, or, running between
+phases, the act *Start act now* opens) are the bookmarks' titles,
+or the stack's name for an act that is its stack. `runId` is the held run's uuid while it has a stored row, ended or
+not; `recorded` says whether the held run is recorded (with none held, as `nextRecorded`), and
+`nextRecorded` whether the next run this show day opens is (D17), which *Not recorded* on a run that
+came down sets. `cameDown` says the held run ended at Down, whether the show has stopped since or not:
+only then is the run finished, its type `PATCH`'s; a run ended by a Stop is still the open run's case. `StateFlow`-backed (`ShowRunRecorder.state`), subscribed through
+`SocketScope.subscribeShow`, because the recorder is the show's; republished on a change of phase,
+label, run or type, never for time alone. There is no inbound frame: writes are REST, so
+`TraceSampling.WS_MESSAGES` is unchanged and `FU-AUTH-WS-PER-MESSAGE` stays unfired.
+
 ### Speed masters — `SpeedMasterSocket.kt`
 
 The desk's only WS tempo surface. A master is addressed by uuid, and `masterUuid` null/omitted
@@ -774,7 +800,8 @@ payload-free, since one project has one rig).
 | `stageRegionListChanged` | — | Stage-region CRUD |
 | `stageElementListChanged` | — | Scene-element CRUD (stage-view plan session 2), through REST or the `set_scene` MCP tool. The client invalidates `StageElement` |
 | `stageViewpointListChanged` | — | Saved-viewpoint CRUD, through REST or `set_scene`. The client invalidates `StageViewpoint`; a window sitting on a view that changed lands on it again only when it is picked again |
-| `projectDetailsChanged` | `projectId` | A project's own row changed — name, description or stage box — through `PUT /projects/{id}` or the `set_stage` MCP tool; or a venue's versions moved — `POST /venues/{id}/publish` or `DELETE /venues/{id}/draft` (venue plan session 2). The client invalidates its `Project` / `ProjectList` caches, which is what redraws the Stage view's box and refetches a venue's History, draft count and Patch list markers (`store/venues.ts` provides `Project`) |
+| `projectDetailsChanged` | `projectId` | A project's own row changed — name, description or stage box — through `PUT /projects/{id}`, its show settings through `PUT …/show-settings`, or the `set_stage` MCP tool; or a venue's versions moved — `POST /venues/{id}/publish` or `DELETE /venues/{id}/draft` (venue plan session 2). The client invalidates its `Project` / `ProjectList` caches, which is what redraws the Stage view's box and refetches a venue's History, draft count and Patch list markers (`store/venues.ts` provides `Project`) |
+| `showRuns.changed` | `projectId` | A run of that show was written by the recorder, or changed or deleted through `PATCH` / `DELETE …/show-runs/{uuid}` (show-time plan sessions 1–2). The client refetches `GET …/show-runs` |
 | `speedMasters.listChanged` | — | Speed-master CRUD only; live BPM rides `speedMasters.changed` |
 | `scriptListChanged` | — | A script was created, renamed, edited or deleted |
 | `fxDefinitionListChanged` | — | A user-defined FX was created, edited or deleted |
@@ -1007,12 +1034,12 @@ re-attached to the new show on a switch.
 
 The desk's one-shot effects (stage-view plan session 9; `state/EffectsService.kt`). **There is no
 inbound message**, and that is the design (P2): arming, firing and setting a cartridge are REST
-(`POST …/effects/arm`, `POST …/patches/{id}/fire`, `POST …/effects/fire-loaded`, `PUT …/patches/{id}/cartridges`), so the socket gains no
+(`POST …/effects/arm`, `POST …/patches/{id}/fire`, `POST …/effects/fire-loaded`, `POST …/effects/release`, `PUT …/patches/{id}/cartridges`), so the socket gains no
 operation, `FU-AUTH-WS-PER-MESSAGE` stays unfired, and the public listener's refusal
 (`requireEffectsAccess`) has one door to guard.
 
 `effects.armed` is `StateFlow`-backed, so the subscription is the snapshot: the arm, whether the
-programmer is blind (every fire rehearsed, the cannons' arm channels held down), and every tube
+programmer is blind (every fire rehearsed, nothing reaching the cannons), and every tube
 holding a cartridge on this machine, with when it last fired (`effect_cartridges`, read when a show
 starts; a tube not listed is empty). `remainingMs` is how long the arm had
 left **when this frame was sent** — computed at send time, as `scenery.state`'s `elapsedMs` is — and
@@ -1601,6 +1628,7 @@ show-scoped goes after the gate. Then add the family to the tables above.
 | `plugins/RecentValuesSocket.kt` | The value editors' recent values: `recentValues.state` and `recentValues.record` |
 | `plugins/StackFxAmountSocket.kt` | Each stack's FX amount: `stackFxAmount.state` and `stackFxAmount.set` |
 | `plugins/MoveInDarkSocket.kt` | What the live show moves in the dark: `moveInDark.state` |
+| `plugins/ShowTimeSocket.kt` | The live show's show time: `showTime.state` |
 | `plugins/MachineSocket.kt` | Accounts, install row, update state, Lighting7 Cloud state, Art-Net controller reachability (machine-scoped band) |
 | `plugins/ParkSocket.kt` | Park state and park/unpark writes |
 | `plugins/ProgrammerSocket.kt` | Programmer values, layer stack, include target, provenance |

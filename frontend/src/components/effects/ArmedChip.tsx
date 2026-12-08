@@ -12,8 +12,8 @@ import { useArmCountdown } from './useArmCountdown'
  * view keeps — counting down to when the arm lapses. Tapping it disarms, desk-wide.
  *
  * Nothing while disarmed: the quiet state is the default, and a chip reading "disarmed" all night is
- * exactly the noise this exists to avoid. In Blind the arm still counts down but the cannons' master
- * channels are held down and every fire is rehearsed, which the title says.
+ * exactly the noise this exists to avoid. In Blind the arm still counts down but every fire is
+ * rehearsed and nothing reaches the cannons, which the title says.
  */
 export function ArmedChip({ className }: { className?: string }) {
   const arm = useEffectsArm()

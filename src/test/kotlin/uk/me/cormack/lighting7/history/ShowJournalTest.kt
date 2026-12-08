@@ -30,6 +30,13 @@ import uk.me.cormack.lighting7.auth.AuthenticatedUser
 import uk.me.cormack.lighting7.mcp.McpProtocol
 import uk.me.cormack.lighting7.models.DaoLook
 import uk.me.cormack.lighting7.models.DaoProject
+import uk.me.cormack.lighting7.models.DaoShowRun
+import uk.me.cormack.lighting7.models.DaoShowRunMark
+import uk.me.cormack.lighting7.models.ShowPhase
+import uk.me.cormack.lighting7.models.ShowRunKind
+import uk.me.cormack.lighting7.models.ShowRunMarkKind
+import uk.me.cormack.lighting7.models.deleteWithMarks
+import uk.me.cormack.lighting7.models.nowUtc
 import uk.me.cormack.lighting7.models.DaoSpeedMasters
 import uk.me.cormack.lighting7.models.UserRole
 import uk.me.cormack.lighting7.plugins.DESK_WINDOW_HEADER
@@ -102,6 +109,35 @@ class ShowJournalTest : RouteIntegrationTest() {
         assertTrue(answer.headers[HISTORY_ENTRY_HEADER]!! in entry.requestIds, "the answer's id is the entry's")
         assertEquals("Look “Warm wash” added", entry.label)
         assertEquals(HistoryEntry.Counts(added = 1, removed = 0, changed = 0), entry.counts())
+    }
+
+    /**
+     * Runs are a log (show-time plan D13): the recorder's untracked adds and deletes, the panel's edits
+     * and the show settings make no entry, and clear none, where any other record's untracked add would.
+     */
+    @Test
+    fun `a run's writes and the show settings leave the journal untouched`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+        client.send("POST", "/looks", """{"name":"Warm wash","rows":[]}""")
+        val before = entries().single()
+
+        val runUuid = transaction(state.database) {
+            val run = DaoShowRun.new { project = DaoProject[projectId]; kind = ShowRunKind.TECH; startedAt = nowUtc() }
+            DaoShowRunMark.new { this.run = run; kind = ShowRunMarkKind.PHASE; phase = ShowPhase.PRE_SHOW; startedAt = nowUtc() }
+            run.uuid
+        }
+        client.send("PATCH", "/show-runs/$runUuid", """{"kind":"DRESS","showReport":"Quiet house"}""")
+        client.send("PUT", "/show-settings", """{"curtainTime":"19:30","intervalLengthMs":1200000}""")
+        client.send("DELETE", "/show-runs/$runUuid")
+        transaction(state.database) {
+            DaoShowRun.new { project = DaoProject[projectId]; kind = ShowRunKind.OTHER; startedAt = nowUtc() }.deleteWithMarks()
+        }
+
+        val after = entries().single()
+        assertEquals(before.id, after.id, "no entry was added and the history was not cleared")
+        assertEquals(before.label, after.label)
+        assertTrue(history.recordsIn(projectId, setOf("showRuns")).isEmpty(), "the record cache holds no run")
     }
 
     @Test

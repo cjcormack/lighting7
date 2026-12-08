@@ -31,6 +31,7 @@ const mocks = vi.hoisted(() => ({
   detachLayer: vi.fn(),
   pickUp: vi.fn(),
   pauseFx: vi.fn(),
+  setFxBypass: vi.fn(),
   resumeFx: vi.fn(),
   removeFx: vi.fn(),
   removeGroupFx: vi.fn(),
@@ -116,6 +117,7 @@ vi.mock('@/store/fixtureFx', () => ({
   useFxLibraryQuery: () => ({ data: [] }),
   usePauseFxMutation: mutation(mocks.pauseFx),
   useResumeFxMutation: mutation(mocks.resumeFx),
+  useSetFxBypassMutation: mutation(mocks.setFxBypass),
   useRemoveFxMutation: mutation(mocks.removeFx),
   bringFxToFront: (...a: unknown[]) => mocks.toFront(...a),
 }))
@@ -348,7 +350,7 @@ beforeEach(() => {
   ]
   mocks.looks = [look(1, 'Storm'), look(2, 'Thunder')]
   mocks.templates = [template(5, 'Amber'), template(6, 'Flash 3x', { kind: 'fx', rows: [] })]
-  for (const spy of [mocks.selectHeads, mocks.removeLayer, mocks.moveLayer, mocks.patchLayer, mocks.detachLayer, mocks.pickUp, mocks.pauseFx, mocks.resumeFx, mocks.removeFx, mocks.removeGroupFx, mocks.openMakeLayer, mocks.setScenery, mocks.clearScenery]) spy.mockClear()
+  for (const spy of [mocks.selectHeads, mocks.removeLayer, mocks.moveLayer, mocks.patchLayer, mocks.detachLayer, mocks.pickUp, mocks.pauseFx, mocks.resumeFx, mocks.setFxBypass, mocks.removeFx, mocks.removeGroupFx, mocks.openMakeLayer, mocks.setScenery, mocks.clearScenery]) spy.mockClear()
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -438,6 +440,30 @@ describe('the FX table', () => {
     openMenu(within(rowOf('fx:4')).getByRole('button', { name: 'Actions for CandleFlicker' }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Resume' }))
     expect(mocks.resumeFx).toHaveBeenCalledWith({ id: 4, fixtureKey: 'par-4' })
+  })
+
+  it('bypasses an effect from its row', () => {
+    drawRoute('?table=fx')
+    openMenu(within(rowOf('fx:2')).getByRole('button', { name: 'Actions for Circle' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Bypass' }))
+    expect(mocks.setFxBypass).toHaveBeenCalledWith({ id: 2, bypassed: true })
+  })
+
+  it('offers Bypass only on the programmer\'s FX, and shows it beside the state', () => {
+    mocks.effects[1] = { ...mocks.effects[1], bypassed: true }
+    mocks.effects[3] = { ...mocks.effects[3], bypassed: true }
+    drawRoute('?table=fx')
+    expect(rowOf('fx:2')).toHaveTextContent('Bypassed')
+    expect(rowOf('fx:4')).toHaveTextContent('Paused')
+    expect(within(rowOf('fx:4')).getByRole('img', { name: 'Bypassed' })).toBeInTheDocument()
+    openMenu(within(rowOf('fx:4')).getByRole('button', { name: 'Actions for CandleFlicker' }))
+    expect(screen.getByRole('menuitem', { name: 'End bypass' })).toBeInTheDocument()
+  })
+
+  it('has no Bypass for an FX the programmer does not hold', () => {
+    drawRoute('?table=fx')
+    openMenu(within(rowOf('fx:4')).getByRole('button', { name: 'Actions for CandleFlicker' }))
+    expect(screen.queryByRole('menuitem', { name: 'Bypass' })).toBeNull()
   })
 
   it('presses a row with ⏎ as Edit… does, a group FX selecting its group', () => {

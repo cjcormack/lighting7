@@ -17,7 +17,8 @@ class CueAssignmentResolver {
     /**
      * A single contributor to Layer 4 from an active cue.
      *
-     * @property cueId id of the contributing cue — used for logging / stomp overlap.
+     * @property cueId id of the contributing cue — used for logging / stomp overlap, and scopes
+     *   [applySpecificity] (a direct row only drops group rows of the same cue).
      * @property priority cue-stack position or activation-order tie-break. Higher priority wins
      *   LTP, and — for HTP — priority matters only if values happen to tie.
      * @property fadeWeight crossfade progress in `[0, 1]`. 1 = fully in, 0 = fully out.
@@ -105,6 +106,13 @@ class CueAssignmentResolver {
          * A positive group is a stack's id; a negative one a single cue's ([ownReplaceGroup]).
          */
         val replaceGroup: Int? = null,
+        /**
+         * Whether this row is the colour mix (COLOUR, WHITE, AMBER) of a head with no dimmer, its own
+         * or its parent's ([HeadIntensity.colourIsIntensity]): its colour is its level, so with nothing
+         * to cross to [composeLtp] fades it from and to black with its cue's weight, as an HTP level
+         * fades. Resolved where the row is built, as [bundleRole] is; a hand-built row leaves it false.
+         */
+        val colourIsIntensity: Boolean = false,
     )
 
     /** See [Assignment.bundleRole]. */
@@ -381,8 +389,8 @@ class CueAssignmentResolver {
      * composition rule — everything [compose] can do before it knows the frame's weights.
      *
      * Specificity rule: when a cue asserts both a group assignment (expanded to member rows
-     * with `targetIsGroup = true`) and a direct fixture-level row for the same member, the
-     * fixture-level row wins. See [applySpecificity].
+     * with `targetIsGroup = true`) and a direct fixture-level row for the same member, that
+     * cue's fixture-level row wins. See [applySpecificity].
      */
     fun cook(assignments: List<Assignment>): Cook {
         if (assignments.isEmpty()) return EMPTY_COOK
@@ -398,7 +406,7 @@ class CueAssignmentResolver {
         for ((targetKey, attributes) in grouped) {
             val buckets = ArrayList<Bucket>(attributes.size)
             for ((attribute, contributors) in attributes) {
-                val effective = specificWithinGroups(contributors)
+                val effective = applySpecificity(contributors)
                 if (effective.isEmpty()) continue
                 // One property shares one override, so the first contributor's is every one's — but a
                 // pad hold's rows are LTP whatever the property's rule, and any of them makes it LTP.
@@ -700,27 +708,18 @@ class CueAssignmentResolver {
     }
 
     /**
-     * [applySpecificity] within each replace group, and among the rows that compose by the key's rule
-     * apart from them (busk-stack plan D7): a fixture row of a cue under a replacing stack must not drop
-     * that stack's group row, which is its own floor.
-     */
-    private fun specificWithinGroups(contributors: List<Assignment>): List<Assignment> {
-        if (contributors.none { it.replaceGroup != null }) return applySpecificity(contributors)
-        return contributors.groupBy { it.replaceGroup }.values.flatMap { applySpecificity(it) }
-    }
-
-    /**
-     * Within a (targetKey, attribute) bucket, drop group-expanded rows when any direct
-     * fixture-level row is present — the direct row wins. If all rows share the same origin
-     * (all direct, or all from group expansion), everything passes through.
+     * Within a (targetKey, attribute) bucket, drop a cue's group-expanded rows when **the same cue**
+     * has a direct fixture-level row there — the direct row wins. Another cue's fixture row never
+     * drops a group row: the two compose by the key's rule.
      *
      * The no-group-rows fast path is load-bearing: this runs per composed key per crossfade
      * frame, and all-direct buckets (the common case) must not pay a list copy each time.
      */
     private fun applySpecificity(contributors: List<Assignment>): List<Assignment> {
         if (contributors.none { it.targetIsGroup }) return contributors
-        val hasFixtureLevel = contributors.any { !it.targetIsGroup }
-        return if (hasFixtureLevel) contributors.filter { !it.targetIsGroup } else contributors
+        val directCues = contributors.mapNotNullTo(HashSet()) { a -> a.cueId.takeUnless { a.targetIsGroup } }
+        if (directCues.isEmpty()) return contributors
+        return contributors.filter { !it.targetIsGroup || it.cueId !in directCues }
     }
 
     /**
@@ -848,8 +847,12 @@ class CueAssignmentResolver {
      * - Position: linear pan/tilt. A head moved in the dark is already where the incoming cue
      *   puts it, held there by its stack's Move in dark contributor (`MoveInDarkService`).
      *
-     * When only one contributor is present, its value is returned unchanged regardless of
-     * fadeWeight — the incoming-cue fade-in is handled at the caller / cue-apply level, not here.
+     * With nothing to cross from, the winner's value stands whatever its weight, so an LTP key with
+     * one contributor lands at the start of its cue's fade and leaves at the end — except a
+     * dimmerless head's colour mix ([Assignment.colourIsIntensity]), which is the head's level and
+     * so fades from and to black by the weight. Crossing, such a key reads winner × its weight plus
+     * outgoing × the lesser of its own weight and the rest: a crossfade (outgoing at 1 − winner) is
+     * the plain blend, and an outgoing fading out too goes to black with it rather than snapping.
      */
     private fun composeLtp(
         contributors: List<Assignment>,
@@ -859,8 +862,22 @@ class CueAssignmentResolver {
         val winnerWeight = weights.of(winner)
         // No crossfade in flight — winner's value stands.
         if (winnerWeight >= 1.0) return winner.value
-        val outgoing = ltpOutgoing(contributors, weights, winner) ?: return winner.value
-        return interpolate(outgoing.value, winner.value, winnerWeight.coerceIn(0.0, 1.0))
+        val progress = winnerWeight.coerceIn(0.0, 1.0)
+        val outgoing = ltpOutgoing(contributors, weights, winner)
+            ?: return if (winner.colourIsIntensity) fromDark(winner.value, progress) else winner.value
+        val from = if (outgoing.colourIsIntensity) {
+            fromDark(outgoing.value, (weights.of(outgoing) / (1.0 - progress)).coerceIn(0.0, 1.0))
+        } else {
+            outgoing.value
+        }
+        return interpolate(from, winner.value, progress)
+    }
+
+    /** A colour or level [value] at [progress] of the way up from dark; any other value as it is. */
+    private fun fromDark(value: AttributeValue, progress: Double): AttributeValue = when (value) {
+        is AttributeValue.Colour -> interpolate(AttributeValue.Colour(ExtendedColour.BLACK), value, progress)
+        is AttributeValue.Slider -> interpolate(AttributeValue.Slider(0u), value, progress)
+        else -> value
     }
 
     /** [composeLtp]'s winner: the highest priority, ties to the highest fade weight (more recent). */
