@@ -69,7 +69,7 @@ internal fun Route.routeApiRestProjectCueStacks(state: State) {
             val runSettings = if (input.type == CueStackType.SEPARATOR.name) {
                 CueStackRunSettings()
             } else {
-                CueStackRunSettings.resolve(null, input.loop, input.inRunningOrder, input.releaseAtEnd, input.releaseTimeMs, input.overShow)
+                CueStackRunSettings.resolve(null, input.loop, input.inRunningOrder, input.releaseAtEnd, input.releaseTimeMs, input.overShow, input.continueAtEnd)
                     .getOrElse { return@withCurrentProject call.respondCueStackInvalid(it) }
             }
             val details = transaction(state.database) {
@@ -164,7 +164,7 @@ internal fun Route.routeApiRestProjectCueStacks(state: State) {
                         return@transaction Result.failure<CueStackDetails>(MoveInDarkInvalid(it))
                     }
                     val stored = stack.runSettings
-                    val runSettings = CueStackRunSettings.resolve(stored, input.loop, input.inRunningOrder, input.releaseAtEnd, input.releaseTimeMs, input.overShow)
+                    val runSettings = CueStackRunSettings.resolve(stored, input.loop, input.inRunningOrder, input.releaseAtEnd, input.releaseTimeMs, input.overShow, input.continueAtEnd)
                         .getOrElse { return@transaction Result.failure(it) }
                     if (stored.inRunningOrder && !runSettings.inRunningOrder && project.activeStackId == stack.id.value) {
                         return@transaction Result.failure(StackIsPlayhead(stack.name))
@@ -797,6 +797,11 @@ data class NewCueStack(
      * `PUT` that puts the stack back into the running order and names none sets `ADDS`.
      */
     val overShow: String? = null,
+    /**
+     * *After the last cue: Continue*, a stack in the running order's only: absent keeps what is stored,
+     * unless the write makes a busk stack.
+     */
+    val continueAtEnd: Boolean? = null,
 )
 
 @Serializable
@@ -844,6 +849,9 @@ data class CueStackDetails(
     /** *Over the show* (D7), `ADDS | REPLACES`. */
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
     val overShow: String = CueStackOverShow.ADDS.name,
+    /** *After the last cue: Continue*: past the last cue, the playhead crosses into the next stack. */
+    @EncodeDefault(EncodeDefault.Mode.ALWAYS)
+    val continueAtEnd: Boolean = false,
 )
 
 /**
@@ -1047,6 +1055,7 @@ private fun DaoCueStack.toCueStackDetails(
         releaseAtEnd = releaseAtEnd,
         releaseTimeMs = releaseTime.toMillis(),
         overShow = overShow.name,
+        continueAtEnd = continueAtEnd,
     )
 }
 

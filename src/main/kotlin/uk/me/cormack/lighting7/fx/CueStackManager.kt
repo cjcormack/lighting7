@@ -253,9 +253,13 @@ class CueStackManager(
 
     enum class AdvanceDirection { FORWARD, BACKWARD }
 
+    /** What a GO past the last cue entry does other than stay. */
+    private enum class AtEnd { RELEASE, CONTINUE }
+
     /**
      * What a GO did. [released] when it went past the last cue entry of a stack set to Release
-     * (busk-stack plan D3), stopping it: [entryId] and [cueId] are then where it stood.
+     * (busk-stack plan D3), stopping it: [entryId] and [cueId] are then where it stood. A GO past the
+     * last cue entry of a stack set to Continue answers the next stack's GO: [stackId] is that stack.
      */
     data class ActivateResult(
         val stackId: Int,
@@ -319,6 +323,13 @@ class CueStackManager(
      * throws is logged, and the GO's result stands.
      */
     @Volatile var onGoLanded: ((LandedGo) -> Unit)? = null
+
+    /**
+     * *After the last cue: Continue*: crosses the show's playhead from the stack named into the next
+     * stack in the running order, firing its first cue, and answers that GO; null when it moved nothing.
+     * A GO that stack refuses moves nothing and is thrown. The show sets it.
+     */
+    @Volatile var continueToNextStack: ((Int) -> ActivateResult?)? = null
 
     private fun activate(
         state: State,
@@ -524,8 +535,9 @@ class CueStackManager(
      *
      * Only cue entries are candidates — markers are skipped. Respects the stack's loop setting. If
      * at the end and not looping, stays on the current entry, or — FORWARD on a stack set to Release
-     * (busk-stack plan D3) — stops it as [stopStack] does, answering [ActivateResult.released]. BACKWARD
-     * fires no events (D15).
+     * (busk-stack plan D3) — stops it as [stopStack] does, answering [ActivateResult.released], or —
+     * FORWARD on the playhead's stack set to Continue — crosses into the next stack in the running order
+     * ([continueToNextStack]), answering that stack's GO. BACKWARD fires no events (D15).
      *
      * @return The result of activating the next entry, or null if the stack has no cue entries
      */
@@ -540,7 +552,7 @@ class CueStackManager(
         val currentState = activeStacks[stackId]
             ?: throw IllegalStateException("Stack $stackId is not active")
 
-        val (target, release, isPlayhead) = transaction(state.database) {
+        val (target, end, isPlayhead) = transaction(state.database) {
             val stack = DaoCueStack.findById(stackId)
                 ?: throw IllegalArgumentException("Cue stack not found: $stackId")
 
@@ -563,13 +575,22 @@ class CueStackManager(
                     runState.detachedIndex(stackId, currentState.detachedAt),
                 )
             }
-            val releases = found == null && direction == AdvanceDirection.FORWARD && stack.releaseAtEnd
-            Triple(found, releases, stack.project.activeStackId == stackId)
+            val isPlayhead = stack.project.activeStackId == stackId
+            val pastEnd = found == null && direction == AdvanceDirection.FORWARD
+            val end = when {
+                pastEnd && stack.releaseAtEnd -> AtEnd.RELEASE
+                pastEnd && stack.continueAtEnd && stack.inRunningOrder && isPlayhead -> AtEnd.CONTINUE
+                else -> null
+            }
+            Triple(found, end, isPlayhead)
         } ?: return null
         // A GO that lands no new cue on the playhead's stack is still the playhead's GO.
         val playheadGo = operator && direction == AdvanceDirection.FORWARD && isPlayhead
 
-        if (release) {
+        if (end == AtEnd.CONTINUE) {
+            continueToNextStack?.invoke(stackId)?.let { return it }
+        }
+        if (end == AtEnd.RELEASE) {
             val cueName = transaction(state.database) { DaoCue.findById(currentState.activeCueId)?.name ?: "Unknown" }
             stop(state, stackId, scope, atEnd = true)
             if (playheadGo) releaseHeldForPlayheadGo(state, stackId)
@@ -623,7 +644,9 @@ class CueStackManager(
      * button, and a second copy of "active ? advance : activate" is a show where they disagree.
      *
      * @return null only when the stack holds no cue entries — at the end of a non-looping stack
-     *   [advanceStack] stays on the live entry and returns it, or releases a stack set to Release.
+     *   [advanceStack] stays on the live entry and returns it, releases a stack set to Release, or, on
+     *   the playhead's stack set to Continue, answers the next stack's GO, whose [ActivateResult.stackId]
+     *   is that stack.
      * @throws IllegalArgumentException if a stopped stack has no cue entries to start at.
      */
     fun go(state: State, stackId: Int, scope: CoroutineScope = GlobalScope): ActivateResult? =

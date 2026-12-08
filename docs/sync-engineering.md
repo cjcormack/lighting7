@@ -273,7 +273,7 @@ their embedded child arrays by `(sortOrder, uuid)` so the canonical output is de
 ## Format versioning
 
 `formatVersion.json` at repo root carries `{ formatVersion, minReader }`.
-Current writer emits `formatVersion = 66`, `minReader = 66`. Rules for future
+Current writer emits `formatVersion = 67`, `minReader = 67`. Rules for future
 phases:
 
 * New optional field → no version bump (`ignoreUnknownKeys = true`).
@@ -460,6 +460,17 @@ and an explicit list now write distinct orders (one whose orders do not rise is 
 position); a tie survives only in a home written before, and in its copies and imports. A desk plays
 such a tie in id order, but an export lists it by uuid, so a clone or an import of a tied home may
 play it the other way round.
+
+### Version 67 — Continue
+
+A stack's *After the last cue: Continue* (`docs/cue-stacks-engineering.md` §"After the last cue"):
+`CueStackJson` gains `continueAtEnd` (default false). `SUPPORTED_FORMAT_VERSION = 67`;
+`MIN_SUPPORTED_FORMAT_VERSION` **stays 5**, and **`minReader` moves to 67**: a v66 reader would run the
+stack as one that stays at its end and push it back so. An older archive's stack does not continue.
+Imported as stored, but off on a busk stack and beside Loop or Release, which win, so a stored stack
+always satisfies the write boundary. `RichProjectFixture`'s `show-1` continues. A project with no stack
+set to Continue exports byte for byte as at v66 (only `formatVersion.json` says 67). The column is
+additive.
 
 ### Version 66 — Show runs
 

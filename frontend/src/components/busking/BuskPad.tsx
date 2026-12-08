@@ -163,7 +163,9 @@ function StackFace({
               ? `→ ${stackPadCueLabel(run.next)}`
               : run.atEnd === 'RELEASE'
                 ? '→ release'
-                : 'last cue'}
+                : run.atEnd === 'CONTINUE'
+                  ? '→ next stack'
+                  : 'last cue'}
           </span>
           <StackCountdown auto={run.auto} />
         </>

@@ -40,7 +40,8 @@ export function nextInRunningOrder<T extends StackKind & { id: number }>(
 /**
  * *Nothing on deck*: the playhead stack's GO has no cue of its own to fire, so the Show view's GO is
  * the boundary GO. Either no next cue, or the stack released at its end — the desk still names its
- * first cue as next then, which is what a restart would fire, not what the show does next.
+ * first cue as next then, which is what a restart would fire, not what the show does next. A Continue
+ * stack on its last cue is nothing on deck too: its own GO there makes the same crossing.
  */
 export function isNothingOnDeck(standbyCueId: number | null, releasedAtEnd: boolean): boolean {
   return standbyCueId == null || releasedAtEnd

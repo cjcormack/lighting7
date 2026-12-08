@@ -863,6 +863,8 @@ fun seedRichProject(state: State): Int = transaction(state.database) {
     val stack1 = DaoCueStack.new {
         this.project = project; name = "show-1"; loop = false
         type = CueStackType.STACK.name; sortOrder = 0
+        // After the last cue: Continue (v67).
+        continueAtEnd = true
     }
     val stack2 = DaoCueStack.new {
         this.project = project; name = "show-2"; loop = true

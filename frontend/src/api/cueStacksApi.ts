@@ -135,6 +135,11 @@ export interface CueStack {
   inRunningOrder?: boolean
   /** *After the last cue: Release* (D3): one more GO, or a follow off it, releases the stack. */
   releaseAtEnd?: boolean
+  /**
+   * *After the last cue: Continue*, a running-order stack's: one more GO, or a follow off it, on the
+   * show's playhead crosses into the next stack. Absent from an older desk, which reads as off.
+   */
+  continueAtEnd?: boolean
   /** How long a stop fades the stack's light (D6), in ms; 0 snaps. */
   releaseTimeMs?: number
   /** *Over the show* (D7), a busk stack's: its cues add to the show, or replace it. Absent reads as `ADDS`. */
@@ -203,6 +208,8 @@ export interface CueStackInput {
    */
   inRunningOrder?: boolean
   releaseAtEnd?: boolean
+  /** Not beside `loop` or `releaseAtEnd`, nor on a busk stack; making a busk stack without naming it clears it. */
+  continueAtEnd?: boolean
   releaseTimeMs?: number
   /** A busk stack's *Over the show*; putting a stack back into the running order without one sets `ADDS`. */
   overShow?: StackOverShow

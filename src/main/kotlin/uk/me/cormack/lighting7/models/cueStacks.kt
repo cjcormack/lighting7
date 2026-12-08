@@ -44,6 +44,11 @@ object DaoCueStacks : IntIdTable("cue_stacks") {
     val inRunningOrder = bool("in_running_order").default(true)
     /** *After the last cue: Release* (D3): a GO or follow past the last cue entry stops the stack. */
     val releaseAtEnd = bool("release_at_end").default(false)
+    /**
+     * *After the last cue: Continue*: a GO or follow past the last cue entry of the playhead's stack
+     * crosses into the next stack in the running order.
+     */
+    val continueAtEnd = bool("continue_at_end").default(false)
     /** How long a deliberate stop fades the stack's light (D6); zero snaps. */
     val releaseTime = duration("release_time").default(CueStackRelease.DEFAULT_TIME)
     /** *Over the show* (D7), [CueStackOverShow] as a string: a busk stack's cues add to the show or replace it. */
@@ -71,6 +76,7 @@ class DaoCueStack(id: EntityID<Int>) : IntEntity(id) {
     internal var moveInDarkFamilies by DaoCueStacks.moveInDarkFamilies
     var inRunningOrder by DaoCueStacks.inRunningOrder
     var releaseAtEnd by DaoCueStacks.releaseAtEnd
+    var continueAtEnd by DaoCueStacks.continueAtEnd
     var releaseTime by DaoCueStacks.releaseTime
     internal var overShowStored by DaoCueStacks.overShow
 
@@ -117,14 +123,16 @@ data class CueStackRunSettings(
     val releaseAtEnd: Boolean = false,
     val releaseTimeMs: Long = CueStackRelease.DEFAULT_TIME.toMillis(),
     val overShow: CueStackOverShow = CueStackOverShow.ADDS,
+    val continueAtEnd: Boolean = false,
 ) {
     companion object {
         /**
          * The request laid over [stored] (null on a create, which starts from the column defaults), or
-         * every problem with the result: Loop beside Release, a release time outside 0–60 s, Replaces on a
-         * stack in the running order. A write that makes a busk stack and names no [releaseAtEnd] sets it
-         * unless the result loops (D3); one that puts a stack back into the running order and names no
-         * [overShow] sets Adds.
+         * every problem with the result: two of Loop, Release and Continue, Continue on a busk stack, a
+         * release time outside 0–60 s, Replaces on a stack in the running order. A write that makes a busk
+         * stack and names no [releaseAtEnd] sets it unless the result loops (D3); one that puts a stack back
+         * into the running order and names no [overShow] sets Adds, and one that makes a busk stack and
+         * names no [continueAtEnd] clears it.
          */
         fun resolve(
             stored: CueStackRunSettings?,
@@ -133,21 +141,26 @@ data class CueStackRunSettings(
             releaseAtEnd: Boolean?,
             releaseTimeMs: Long?,
             overShow: String? = null,
+            continueAtEnd: Boolean? = null,
         ): Result<CueStackRunSettings> {
             val base = stored ?: CueStackRunSettings()
             val inOrder = inRunningOrder ?: base.inRunningOrder
             val leaves = !inOrder && base.inRunningOrder
             val rejoins = inOrder && !base.inRunningOrder
             val parsedOverShow = overShow?.let { CueStackOverShow.parse(it) }
+            val release = releaseAtEnd ?: if (leaves) !loop else base.releaseAtEnd
             val merged = CueStackRunSettings(
                 loop = loop,
                 inRunningOrder = inOrder,
-                releaseAtEnd = releaseAtEnd ?: if (leaves) !loop else base.releaseAtEnd,
+                releaseAtEnd = release,
                 releaseTimeMs = releaseTimeMs ?: base.releaseTimeMs,
                 overShow = parsedOverShow ?: if (rejoins) CueStackOverShow.ADDS else base.overShow,
+                continueAtEnd = continueAtEnd ?: (base.continueAtEnd && !leaves),
             )
             val problems = buildList {
                 if (merged.loop && merged.releaseAtEnd) add("loop and releaseAtEnd cannot both be on")
+                if (merged.continueAtEnd && (merged.loop || merged.releaseAtEnd)) add("continueAtEnd cannot be on with loop or releaseAtEnd")
+                if (merged.continueAtEnd && !merged.inRunningOrder) add("continueAtEnd is for a stack in the running order: turn inRunningOrder on")
                 if (merged.releaseTimeMs !in 0..CueStackRelease.MAX_TIME_MS) add("releaseTimeMs must be 0–${CueStackRelease.MAX_TIME_MS}")
                 if (overShow != null && parsedOverShow == null) add("overShow must be ADDS or REPLACES")
                 if (merged.inRunningOrder && merged.overShow == CueStackOverShow.REPLACES) add("overShow REPLACES is for a busk stack: turn inRunningOrder off")
@@ -159,11 +172,12 @@ data class CueStackRunSettings(
 
 /** The stack's run settings as stored. */
 var DaoCueStack.runSettings: CueStackRunSettings
-    get() = CueStackRunSettings(loop, inRunningOrder, releaseAtEnd, releaseTime.toMillis(), overShow)
+    get() = CueStackRunSettings(loop, inRunningOrder, releaseAtEnd, releaseTime.toMillis(), overShow, continueAtEnd)
     set(value) {
         loop = value.loop
         inRunningOrder = value.inRunningOrder
         releaseAtEnd = value.releaseAtEnd
         releaseTime = java.time.Duration.ofMillis(value.releaseTimeMs)
         overShow = value.overShow
+        continueAtEnd = value.continueAtEnd
     }

@@ -809,6 +809,7 @@ internal val buildCueStackTool = ToolDef(
         prop("loop", "boolean", "New stack only: wrap to the first cue after the last. Default false.")
         prop("inRunningOrder", "boolean", "New stack only: false makes a busk stack, run from its own GO or a pad and never reached by the show's advance; it then releases at its end unless loop is on. Default true.")
         prop("releaseAtEnd", "boolean", "New stack only: after the last cue, one more GO (or a follow off it) releases the stack. Not with loop.")
+        prop("continueAtEnd", "boolean", "New stack only: after the last cue, on the show's playhead, one more GO (or a follow off it) crosses into the next stack in the running order and fires its first cue. Not with loop or releaseAtEnd, nor on a busk stack.")
         prop("releaseTimeMs", "integer", "New stack only: how long a stop or a release fades, 0–60000 ms. Default 2000.")
         prop("overShow", "string", "New busk stack only (inRunningOrder false): ADDS (default) composes with the show; REPLACES makes every attribute its cues set win outright, dimmers included, holding the FX under it back until it releases.")
         put("moveInDark", JsonObject(moveInDarkSchema + ("description" to JsonPrimitive("New stack only. " + moveInDarkSchema["description"]!!.jsonPrimitive.content))))

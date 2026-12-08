@@ -810,6 +810,7 @@ class AiTools(private val state: State) {
                                     // Off is a busk stack, which the show's playhead never reaches.
                                     put("inRunningOrder", stack.inRunningOrder)
                                     put("releaseAtEnd", stack.releaseAtEnd)
+                                    if (stack.continueAtEnd) put("continueAtEnd", true)
                                     put("releaseTimeMs", stack.releaseTime.toMillis())
                                     if (!stack.inRunningOrder) put("overShow", stack.overShow.name)
                                     if (manager.runState.isReleasedAtEnd(stack.id.value)) put("releasedAtEnd", true)
@@ -1868,6 +1869,7 @@ class AiTools(private val state: State) {
             releaseAtEnd = input["releaseAtEnd"]?.jsonPrimitive?.booleanOrNull,
             releaseTimeMs = releaseTimeMs,
             overShow = input["overShow"]?.jsonPrimitive?.contentOrNull,
+            continueAtEnd = input["continueAtEnd"]?.jsonPrimitive?.booleanOrNull,
         ).getOrElse { return errorResult(it.message!!) }
 
         val project = state.projectManager.currentProject
@@ -1884,13 +1886,14 @@ class AiTools(private val state: State) {
         val stackId = stack.id.value
         return ToolExecutionResult(
             success = true,
-            description = "Created ${if (run.inRunningOrder) "cue stack" else "busk stack"} '$name' (id=$stackId, loop=${run.loop}, releaseAtEnd=${run.releaseAtEnd})",
+            description = "Created ${if (run.inRunningOrder) "cue stack" else "busk stack"} '$name' (id=$stackId, loop=${run.loop}, releaseAtEnd=${run.releaseAtEnd}, continueAtEnd=${run.continueAtEnd})",
             result = buildJsonObject {
                 put("stackId", stackId)
                 put("name", name)
                 put("loop", run.loop)
                 put("inRunningOrder", run.inRunningOrder)
                 put("releaseAtEnd", run.releaseAtEnd)
+                put("continueAtEnd", run.continueAtEnd)
                 put("releaseTimeMs", run.releaseTimeMs)
                 put("overShow", run.overShow.name)
             }.toString()
@@ -1958,7 +1961,13 @@ class AiTools(private val state: State) {
         }
 
         val manager = state.show.cueStackManager
-        val result = manager.advanceStack(state, stackId, direction)
+        val result = try {
+            manager.advanceStack(state, stackId, direction)
+        } catch (e: IllegalArgumentException) {
+            return errorResult(e.message ?: "Advance failed on stack $stackId")
+        } catch (e: IllegalStateException) {
+            return errorResult(e.message ?: "Advance failed on stack $stackId")
+        }
 
         // Not "reached the end": `advanceStack` returns null only for a stack with no STANDARD
         // cues, and it deactivates nothing — at a boundary it stays on the live cue.
@@ -1968,6 +1977,9 @@ class AiTools(private val state: State) {
             success = true,
             description = if (result.released) {
                 "Released stack $stackId: it went past its last cue and is stopping over its release time"
+            } else if (result.stackId != stackId) {
+                "Stack $stackId went past its last cue and crossed into stack ${result.stackId}, the next in the running " +
+                    "order, at cue '${result.cueName}' (${result.fxCount} FX)"
             } else {
                 "Advanced stack $stackId ${directionStr.lowercase()} to cue '${result.cueName}' (${result.fxCount} FX)"
             },
@@ -2078,6 +2090,8 @@ class AiTools(private val state: State) {
             return errorResult(e.message ?: "GO failed on stack $stackId")
         } catch (e: IllegalArgumentException) {
             return errorResult(e.message ?: "GO failed on stack $stackId")
+        } catch (e: IllegalStateException) {
+            return errorResult(e.message ?: "GO failed on stack $stackId")
         }
 
         // Null means the stack holds no STANDARD cues — see [CueStackManager.go]. It is not
@@ -2090,6 +2104,9 @@ class AiTools(private val state: State) {
             success = true,
             description = if (result.released) {
                 "GO on stack $stackId — released stack $stackId: it went past its last cue and is stopping over its release time"
+            } else if (result.stackId != stackId) {
+                "GO on stack $stackId — past its last cue it crossed into stack ${result.stackId}, the next in the " +
+                    "running order, at cue '${result.cueName}' (${result.fxCount} FX)"
             } else {
                 "GO on stack $stackId — " +
                     (if (wasActive) "fired" else "started at") +

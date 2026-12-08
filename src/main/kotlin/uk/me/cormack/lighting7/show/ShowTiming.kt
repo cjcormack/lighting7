@@ -28,8 +28,11 @@ object ShowTiming {
     /** A cue entry as the map reads it, in its stack's playback order. Markers are left out. */
     data class EntryIn(val id: Int, val cueNumber: String?)
 
-    /** A running-order stack, in show order, with its cue entries. */
-    data class StackIn(val id: Int, val name: String, val entries: List<EntryIn>)
+    /**
+     * A running-order stack, in show order, with its cue entries and the names of the markers above its
+     * first cue entry ([topMarkers]).
+     */
+    data class StackIn(val id: Int, val name: String, val entries: List<EntryIn>, val topMarkers: List<String> = emptyList())
 
     data class BookmarkIn(
         val id: Int,
@@ -121,31 +124,56 @@ object ShowTiming {
         }
     }
 
-    /** D3, D4, D7: an entry is in the act and scene whose sections hold its place. */
+    /**
+     * D3, D4, D7: an entry is in the act and scene whose sections hold its place. Before the stack's
+     * first entry in an act no earlier stack holds, an entry placed in an act an earlier stack holds is a
+     * house cue: the interval cue at the top of the next act's stack, placed just above that act. A
+     * marker above the stack's first cue that names the act or scene holding the first such entry keeps
+     * them in their act: the stack carries on that act.
+     */
     private fun byBook(input: Input): List<EntryTiming> {
         val marks = input.bookmarks.map { BookmarkSections.Mark(it.id, it.kind, it.page, it.y) }
         val byId = input.bookmarks.associateBy { it.id }
+        val heldActs = mutableSetOf<String>()
         return input.stacks.flatMap { stack ->
+            val under = stack.entries.map { e -> input.places[e.id]?.let { p -> BookmarkSections.under(marks, p.page, p.y) }.orEmpty() }
+            val placed = under.map { u ->
+                val act = u.firstOrNull { it.kind == PromptBookBookmarkKind.ACT }?.let { byId.getValue(it.id).section() }
+                val scene = u.firstOrNull { it.kind == PromptBookBookmarkKind.SCENE }?.let { byId.getValue(it.id).section() }
+                act?.let { Class.Act(it, scene) }
+            }
+            val ownStart = placed.indexOfFirst { it != null && it.act.key !in heldActs }
+            val firstHeld = placed.indexOfFirst { it != null && it.act.key in heldActs }
+            val carriesOn = firstHeld in 0 until ownStart && under[firstHeld].any { mark ->
+                stack.topMarkers.any { markerNames(it, byId.getValue(mark.id)) }
+            }
             var previous: Class? = null
-            stack.entries.map { e ->
-                val place = input.places[e.id]
-                val placed = place?.let { p ->
-                    val under = BookmarkSections.under(marks, p.page, p.y)
-                    val act = under.firstOrNull { it.kind == PromptBookBookmarkKind.ACT }?.let { byId.getValue(it.id).section() }
-                    val scene = under.firstOrNull { it.kind == PromptBookBookmarkKind.SCENE }?.let { byId.getValue(it.id).section() }
-                    act?.let { Class.Act(it, scene) }
-                }
+            val timed = stack.entries.mapIndexed { i, e ->
+                val inAct = placed[i]
                 // Before the stack's first act entry, an entry is a house cue; after it, one in no act
                 // or with no active anchor takes the class of the entry before it.
                 val cls = when {
-                    placed != null -> placed
+                    inAct != null && !carriesOn && i < ownStart && inAct.act.key in heldActs -> Class.House
+                    inAct != null -> inAct
                     previous is Class.Act -> previous
                     else -> Class.House
                 }
                 previous = cls
                 EntryTiming(stack.id, e.id, e.cueNumber, cls)
             }
+            timed.mapNotNullTo(heldActs) { (it.cls as? Class.Act)?.act?.key }
+            timed
         }
+    }
+
+    /**
+     * Whether a stack marker named [name] names [bookmark]: its title, or its label and title, ignoring
+     * case and spacing, as the Prompt Book's rail matches them. A marker keeps no link to its bookmark.
+     */
+    private fun markerNames(name: String, bookmark: BookmarkIn): Boolean {
+        fun fold(text: String) = text.replace(Regex("\\s+"), " ").trim().lowercase()
+        val n = fold(name)
+        return n == fold(bookmark.title) || (bookmark.label != null && n == fold("${bookmark.label} ${bookmark.title}"))
     }
 
     private fun BookmarkIn.section() = Section("bookmark:$uuid", uuid, title, label)
@@ -187,6 +215,7 @@ object ShowTiming {
                     stack.id.value,
                     stack.name,
                     entries.filter { !it.isMarker && it.cueId != null }.map { EntryIn(it.id.value, it.cueNumber) },
+                    entries.takeWhile { it.isMarker || it.cueId == null }.mapNotNull { e -> e.label?.takeIf { e.isMarker } },
                 )
             },
             places = places,

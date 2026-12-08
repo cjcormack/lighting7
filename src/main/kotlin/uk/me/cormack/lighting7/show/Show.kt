@@ -20,6 +20,7 @@ import uk.me.cormack.lighting7.midi.GlobalScalerState
 import uk.me.cormack.lighting7.models.*
 import uk.me.cormack.lighting7.process.timedDispatcher
 import uk.me.cormack.lighting7.routes.alignFx
+import uk.me.cormack.lighting7.routes.performShowContinue
 import uk.me.cormack.lighting7.routes.readAimPlacements
 import uk.me.cormack.lighting7.routes.registerUserFx
 import uk.me.cormack.lighting7.scripts.*
@@ -281,7 +282,9 @@ class Show(
         holdsSink = state.cueHoldsFrame,
         onHoldsChanged = { fixtures.cueHoldsChanged() },
         fxAligner = FxAligner(::alignFx),
-    )
+    ).also {
+        it.continueToNextStack = { stackId -> performShowContinue(state, project, stackId) }
+    }
 
     /** The busk pads' palette and Look holds (hall-notes D6): playback above the stacks, below the programmer. */
     val padHolds = PadHolds(

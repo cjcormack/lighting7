@@ -478,6 +478,9 @@ import uk.me.cormack.lighting7.fx.PaletteReferenceInvalidException
 // plan D12). SUPPORTED moved because a v65 reader would drop the folder and push the drop; MIN stays at 5,
 // since an older archive holds no runs and no show settings, which is a valid show.
 //
+// v67 adds `CueStackJson.continueAtEnd`. SUPPORTED moved because a v66 reader would push its drop; MIN
+// stays at 5, since an older archive's stacks have none.
+//
 // **These two constants are the real gate.** `FormatVersionJson.minReader` is *written* but never
 // read by the importer — `loadAndValidateArchive` compares against these — so bumping the DTO
 // alone leaves the gate wide open.
@@ -485,7 +488,7 @@ import uk.me.cormack.lighting7.fx.PaletteReferenceInvalidException
 // v4 added `promptScripts/{hash}.pdf` binary blobs to the repo; the writer emitting 4 was what
 // made a pre-v4 install refuse a v4 repo (it lacked the wipe-preserve logic and would delete the
 // PDFs, reverting them onto peers).
-internal const val SUPPORTED_FORMAT_VERSION = 66
+internal const val SUPPORTED_FORMAT_VERSION = 67
 internal const val MIN_SUPPORTED_FORMAT_VERSION = 5
 
 /**
@@ -2076,6 +2079,7 @@ class ProjectImporter(private val state: State) {
                 releaseTime = java.time.Duration.ofMillis(s.releaseTimeMs.coerceIn(0, CueStackRelease.MAX_TIME_MS))
                 // Replaces is a busk stack's alone, as at the write boundary.
                 overShow = CueStackOverShow.parse(s.overShow)?.takeIf { !s.inRunningOrder } ?: CueStackOverShow.ADDS
+                continueAtEnd = s.continueAtEnd && s.inRunningOrder && !s.loop && !s.releaseAtEnd
             }
             importScenery(s.scenery, elementMap, "Cue stack ${s.uuid}") { element, change ->
                 DaoCueStackSceneryRow.new {

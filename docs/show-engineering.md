@@ -98,6 +98,11 @@ If the show is empty (no STACK entries), activation completes without starting a
 3. Start the new stack — `CueStackManager.activateAtFirstCue`, its armed standby else its first cue entry. That is an operator GO on the playhead's stack, so it lets the held stack go once its cue is on: the act break is one GO, and a level both stacks hold stays where it is. If the new stack has no cue to start at, the held stack is let go at once (`deactivateHeld`) and the advance is refused.
 4. Broadcast `showChanged(projectId, activeStackId, activeStackName)`.
 
+A stack set to *After the last cue: Continue* runs this flow itself: a GO or a follow past its last cue
+entry, while it is the playhead's stack and not the last in the running order, is `performShowContinue`,
+an advance FORWARD with `deactivatePrevious` and `keepOnRefusal`: a refused GO puts the playhead back
+and leaves the stack live, rather than letting it go (`docs/cue-stacks-engineering.md` §"After the last cue").
+
 ### Go-To Flow (`performShowGoTo`)
 
 1. Check the stack (in the running order, not a separator) and the entry (in the stack, not a marker); nothing moves on a refusal.

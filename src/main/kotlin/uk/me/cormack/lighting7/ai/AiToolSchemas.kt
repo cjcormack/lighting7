@@ -1045,6 +1045,15 @@ internal fun kotlinx.serialization.json.JsonObjectBuilder.putStackRunSettingsSch
         put("type", "boolean")
         put("description", "After the last cue, one more GO (or a follow off it) releases the stack, handing the stage back. Not with loop.")
     })
+    put("continueAtEnd", buildJsonObject {
+        put("type", "boolean")
+        put(
+            "description",
+            "After the last cue, while the stack is the show's playhead, one more GO (or a follow off it) crosses into the " +
+                "next stack in the running order and fires its first cue, as the Show view's GO does. Not with loop or " +
+                "releaseAtEnd, nor on a busk stack.",
+        )
+    })
     put("releaseTimeMs", buildJsonObject {
         put("type", "integer")
         put("description", "How long a stop or a release fades the stack's light, 0–60000 ms. Default 2000; 0 snaps.")
@@ -1091,7 +1100,7 @@ internal val deactivateCueStackTool = ToolDef(
 
 internal val advanceCueStackTool = ToolDef(
     name = "advance_cue_stack",
-    description = "Advance an active cue stack forward or backward to the next/previous cue. If at the end and looping is enabled, wraps around; with releaseAtEnd, FORWARD releases the stack (it stops, fading over its release time); otherwise it stays on the last cue.",
+    description = "Advance an active cue stack forward or backward to the next/previous cue. If at the end and looping is enabled, wraps around; with releaseAtEnd, FORWARD releases the stack (it stops, fading over its release time); with continueAtEnd on the show's playhead stack, FORWARD crosses into the next stack in the running order; otherwise it stays on the last cue.",
     inputSchema = buildJsonObject {
         put("type", "object")
         put("properties", buildJsonObject {
@@ -1154,8 +1163,9 @@ internal val goCueStackTool = ToolDef(
     name = "go_cue_stack",
     description = "Press GO on a cue stack — fire whatever is on deck. On a stopped stack that starts it, at the " +
             "armed standby if one is set and at its first cue otherwise; on a running stack it fires the armed " +
-            "standby, else the next cue in order; past the last cue of a stack with releaseAtEnd it releases " +
-            "the stack. Naming a cue (entryId or number) fires that cue instead. On a stack in the running order " +
+            "standby, else the next cue in order. Past the last cue, releaseAtEnd releases the stack, and " +
+            "continueAtEnd on the playhead's stack crosses into the next stack in the running order. Naming a cue " +
+            "(entryId or number) fires that cue instead. On a stack in the running order " +
             "that is not live and not the show's playhead, while the show runs, the GO moves the playhead there, as " +
             "the Show view does: mode FIRE (the default) fires at once, and mode STANDBY moves the playhead and arms the named cue " +
             "without firing — the stack that was live keeps the stage until the next GO, which lets it go as the new " +
