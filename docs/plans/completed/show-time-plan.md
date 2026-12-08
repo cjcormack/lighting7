@@ -1,6 +1,6 @@
 # Show time: the clock on the show views, and a report for every run
 
-> **Document status: PLANNED, 2026-12-07.** Written from the design canvas Chris and Claude went
+> **Document status: DONE, 2026-12-08 — sessions 1–5 merged.** Planned 2026-12-07, written from the design canvas Chris and Claude went
 > through that day, with his answers to its questions. Five sessions, each one PR, each stacked on
 > the one before while that one is unmerged, each run by `/next-session` (§5). The record is
 > [`show-time-design/INDEX.md`](show-time-design/INDEX.md).
@@ -201,8 +201,8 @@ title*. Never merge a later session's PR before an earlier one.
 | 1 | Runs as records | merged | claude/epic-goldberg-7xdfgz | [#561](https://github.com/cjcormack/lighting7/pull/561) | bb7590b |
 | 2 | The recorder and the live clock | merged | claude/show-time-hqlmo4 | [#562](https://github.com/cjcormack/lighting7/pull/562) | 8f86d66 |
 | 3 | The header chip and its panel | merged | claude/pensive-edison-t5oehl | [#563](https://github.com/cjcormack/lighting7/pull/563) | b556bf9 |
-| 4 | Runs and the run report | in review | claude/show-time-g4nuzt | [#564](https://github.com/cjcormack/lighting7/pull/564) | a974e9e |
-| 5 | Show time over MCP | in review | claude/practical-sagan-d7le55 | | |
+| 4 | Runs and the run report | merged | claude/show-time-g4nuzt | [#564](https://github.com/cjcormack/lighting7/pull/564) | a974e9e |
+| 5 | Show time over MCP | merged | claude/practical-sagan-d7le55 | [#565](https://github.com/cjcormack/lighting7/pull/565) | a3ed64e |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts

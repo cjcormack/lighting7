@@ -1,7 +1,7 @@
 # Show time
 
 A show's timing, from Start through its acts and interval to Down, and the record of each evening it
-ran: the **runs**. The plan is [`plans/show-time-plan.md`](plans/show-time-plan.md); its D-numbers are
+ran: the **runs**. The plan is [`plans/completed/show-time-plan.md`](plans/completed/show-time-plan.md); its D-numbers are
 cited below. Session 1 landed the record, its sync and its REST; session 2 the timing map, the recorder
 that writes runs and the live clock.
 
