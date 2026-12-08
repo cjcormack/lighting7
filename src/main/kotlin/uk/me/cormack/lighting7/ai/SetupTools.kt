@@ -1822,6 +1822,7 @@ class SetupTools(
                 releaseAtEnd = input.boolean("releaseAtEnd"),
                 releaseTimeMs = releaseTimeMs,
                 overShow = (input["overShow"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull,
+                continueAtEnd = input.boolean("continueAtEnd"),
             ).getOrElse { problems += it.message!!; null }
         }
 

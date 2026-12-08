@@ -28,6 +28,7 @@ export interface StackRun extends StackPadView {
   completedCueIds: number[]
   loop: boolean
   releaseAtEnd: boolean
+  continueAtEnd: boolean
   overShow: StackOverShow
 }
 
@@ -60,6 +61,7 @@ export function useStackRun(stack: CueStack | null | undefined): StackRun | null
       completedCueIds: played.length > 0 ? played : NO_CUES,
       loop: stack.loop,
       releaseAtEnd: stack.releaseAtEnd ?? false,
+      continueAtEnd: stack.continueAtEnd ?? false,
       overShow: stack.overShow ?? 'ADDS',
     }
   }, [stack, fade, auto])

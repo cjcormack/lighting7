@@ -419,6 +419,7 @@ class ProjectExporter(private val state: State) {
                     releaseAtEnd = s.releaseAtEnd,
                     releaseTimeMs = s.releaseTime.toMillis(),
                     overShow = s.overShow.name,
+                    continueAtEnd = s.continueAtEnd,
                 ).withMoveInDark(s.moveInDarkSettings)
             },
 

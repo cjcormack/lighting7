@@ -78,6 +78,57 @@ class ShowTimingTest {
     }
 
     @Test
+    fun `an interval cue placed just above the next act, before its stack's first entry in that act, is a house cue`() {
+        val map = ShowTiming.compute(ShowTiming.Input(stacks, places + (20 to Place(4, 0.9)), book))
+        assertEquals(Class.House, map.cls(2, 20), "placed in Act 1, which the Act 1 stack already holds")
+        assertEquals(Class.House, map.cls(2, 21), "unanchored after a house cue")
+        assertEquals("Act 2", map.act(2, 22))
+        assertEquals(listOf(12, 22), map.actStarts.map { it.entryId })
+    }
+
+    @Test
+    fun `a stack that carries on an earlier stack's act keeps its entries in that act`() {
+        val split = listOf(
+            StackIn(1, "Act 1a", entries(10, 11, 12, 13)),
+            StackIn(2, "Act 1b", entries(14, 15)),
+        )
+        val map = ShowTiming.compute(ShowTiming.Input(split, places, book))
+        assertEquals("Act 1", map.act(2, 14), "no entry of its own act follows, so it is no house cue")
+        assertEquals("Scene 2", map.scene(2, 15))
+        assertEquals(listOf(12), map.actStarts.map { it.entryId })
+    }
+
+    private fun midAct(vararg markers: String) = listOf(
+        StackIn(1, "Act 1a", entries(10, 11, 12, 13)),
+        StackIn(2, "Act 1b and Act 2", entries(14, 15, 22, 23), markers.toList()),
+    )
+
+    @Test
+    fun `a stack that opens mid-act and goes on into the next act times its opening run as house cues`() {
+        val map = ShowTiming.compute(ShowTiming.Input(midAct(), places, book))
+        assertEquals(Class.House, map.cls(2, 14))
+        assertEquals(Class.House, map.cls(2, 15))
+        assertEquals("Act 2", map.act(2, 22))
+    }
+
+    @Test
+    fun `a marker at the top of the stack naming the held act's scene keeps its opening run in that act`() {
+        val map = ShowTiming.compute(ShowTiming.Input(midAct("  scene  2 "), places, book))
+        assertEquals("Act 1", map.act(2, 14))
+        assertEquals("Scene 2", map.scene(2, 14))
+        assertEquals("Scene 2", map.scene(2, 15))
+        assertEquals("Act 2", map.act(2, 22))
+        assertEquals(listOf(12, 22), map.actStarts.map { it.entryId })
+    }
+
+    @Test
+    fun `a marker at the top of the stack naming only the new act leaves its opening run as house cues`() {
+        val map = ShowTiming.compute(ShowTiming.Input(midAct("Act 2"), places, book))
+        assertEquals(Class.House, map.cls(2, 14))
+        assertEquals("Act 2", map.act(2, 22))
+    }
+
+    @Test
     fun `a follower's anchor is inactive, so it takes the class of the entry before it`() {
         val rect = { page: Int, y: Double -> listOf(PromptBookRectDto(page, 0.1, y, 0.5, 0.02), PromptBookRectDto(page + 1, 0.1, 0.0, 0.5, 0.02)) }
         val placed = ShowTiming.placed(

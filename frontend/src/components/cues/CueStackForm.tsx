@@ -35,12 +35,13 @@ import type { SceneryChange } from '@/api/sceneryApi'
 const EMPTY_SCENERY: SceneryChange[] = []
 
 /** *After the last cue* (busk-stack plan D3): one choice, so Loop and Release can never both be on. */
-type AtEnd = 'STAY' | 'LOOP' | 'RELEASE'
+type AtEnd = 'STAY' | 'LOOP' | 'RELEASE' | 'CONTINUE'
 
 const AT_END_OPTIONS: { value: AtEnd; label: string; hint: string }[] = [
   { value: 'STAY', label: 'Stay', hint: 'GO on the last cue does nothing' },
   { value: 'LOOP', label: 'Loop', hint: 'Wrap from the last cue to the first' },
   { value: 'RELEASE', label: 'Release', hint: 'One more GO, or a follow, lets the stack go' },
+  { value: 'CONTINUE', label: 'Continue', hint: 'One more GO, or a follow, crosses into the next stack in the running order' },
 ]
 
 /** *Over the show* (busk-stack plan D7), a busk stack's alone. */
@@ -70,6 +71,7 @@ const MAX_RELEASE_MS = 60_000
 
 function atEndOf(stack: CueStack | null): AtEnd {
   if (stack?.loop) return 'LOOP'
+  if (stack?.continueAtEnd) return 'CONTINUE'
   return stack?.releaseAtEnd ? 'RELEASE' : 'STAY'
 }
 
@@ -174,8 +176,9 @@ export function CueStackForm({
   // Taking a stack out of the running order sets Release unless it loops (D3).
   const changeRunningOrder = (on: boolean) => {
     setInRunningOrder(on)
-    if (!on && atEnd === 'STAY') setAtEnd('RELEASE')
+    if (!on && (atEnd === 'STAY' || atEnd === 'CONTINUE')) setAtEnd('RELEASE')
   }
+  const atEndOptions = inRunningOrder ? AT_END_OPTIONS : AT_END_OPTIONS.filter((o) => o.value !== 'CONTINUE')
 
   const darkResult = stackDraftResult(dark)
   const darkTouched = JSON.stringify(dark) !== JSON.stringify(darkOpened)
@@ -188,6 +191,7 @@ export function CueStackForm({
     if (runnable) {
       input.inRunningOrder = inRunningOrder
       input.releaseAtEnd = atEnd === 'RELEASE'
+      input.continueAtEnd = atEnd === 'CONTINUE'
       input.releaseTimeMs = releaseMs ?? DEFAULT_RELEASE_MS
       // Replaces is a busk stack's alone; back in the running order a stack adds.
       input.overShow = inRunningOrder ? 'ADDS' : overShow
@@ -305,7 +309,7 @@ export function CueStackForm({
                   onValueChange={(next) => next && setAtEnd(next as AtEnd)}
                   className="w-full justify-start"
                 >
-                  {AT_END_OPTIONS.map((o) => (
+                  {atEndOptions.map((o) => (
                     <ToggleGroupItem key={o.value} value={o.value} title={o.hint} className="flex-1">
                       {o.label}
                     </ToggleGroupItem>

@@ -34,6 +34,8 @@ import uk.me.cormack.lighting7.scripts.ScriptType
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class FormatVersionJson(
+    // v67: `CueStackJson.continueAtEnd`. The writer and `minReader` move to **67**: a v66 reader would drop
+    // it on its next write.
     // v66: a show's runs (show-time plan D12), a new folder `showRuns/`, one `ShowRunJson` per run with its
     // marks embedded, and `ProjectJson`'s `curtainTime` and `intervalLengthMs`. The writer and `minReader`
     // move to **66**: a v65 reader would skip the folder and push the drop. See `docs/sync-engineering.md`
@@ -443,9 +445,9 @@ data class FormatVersionJson(
     // the writer's version and never rejects a too-new repo. Forcing the value is what
     // makes a pre-v4 install actually refuse a v4 repo (and stop it wiping the PDFs).
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
-    val formatVersion: Int = 66,
+    val formatVersion: Int = 67,
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
-    val minReader: Int = 66,
+    val minReader: Int = 67,
 )
 
 /**
@@ -1103,6 +1105,8 @@ data class CueStackJson(
     val releaseTimeMs: Long = 2000,
     /** v51: *Over the show* (D7), `ADDS | REPLACES`; a stack without it adds. */
     val overShow: String = "ADDS",
+    /** v67: *After the last cue: Continue*, a running-order stack's; a stack without it does not. */
+    val continueAtEnd: Boolean = false,
     /** v59: the Timeline's rig columns (timeline-rig plan §3.1), in the operator's order. */
     val rigColumns: List<CueStackRigColumnJson> = emptyList(),
 )

@@ -451,6 +451,8 @@ class DefaultSurfaceActions(
             cueStackManager.go(state, ref.id, GlobalScope)
         } catch (e: IllegalArgumentException) {
             return ActionOutcome.Refused(ActionOutcome.GO_REFUSED, "${ref.name}: ${e.message}")
+        } catch (e: IllegalStateException) {
+            return ActionOutcome.Refused(ActionOutcome.GO_REFUSED, "${ref.name}: ${e.message}")
         }
         if (result == null) return ActionOutcome.Refused(ActionOutcome.STACK_EMPTY, "${ref.name} has no cue to GO to")
         state.show.fixtures.cueStackListChanged()

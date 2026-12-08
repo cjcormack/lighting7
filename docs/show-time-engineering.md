@@ -66,7 +66,16 @@ and their cue entries, each entry's place and the book's bookmarks; `read(projec
   has no place, nor does an unanchored entry.
 - **With act bookmarks**, an entry with a place is in the act, and the scene inside it, whose sections
   (`BookmarkSections.under`) hold it. An entry before its stack's first act entry is a **house** cue;
-  after it, one with no place, or a place in no act, takes the class of the entry before it.
+  after it, one with no place, or a place in no act, takes the class of the entry before it. So is one
+  placed in an act an earlier stack already holds, before the stack's first entry in an act no earlier
+  stack holds: the interval cue at the top of Act 2's stack, anchored just above the Act 2 bookmark, is
+  inside Act 1 by its place but opens the interval. A stack whose entries all sit in an earlier stack's
+  act (an act split over two stacks) has no such entry, and its entries stay in that act. A stack that
+  opens mid-act and goes on into the next keeps its opening run in the earlier act only when a marker
+  above its first cue names the act or scene holding the first of them (title, or label and title,
+  ignoring case and spacing, as the rail matches): *Add as stack marker* on that scene's bookmark puts
+  one there. A marker keeps no link to its bookmark, so the name is the link. A marker for the new act
+  (*Act Two* above the interval cue) names neither, and the interval cue stays a house cue.
 - **With none** (D8), each stack is an act named after it (no bookmark uuid), every entry an act
   entry; scenes still nest by place.
 - **Down** (D6) is the last cue entry of the last stack that holds an act entry. `actStarts` is each
@@ -75,7 +84,8 @@ and their cue entries, each entry's place and the book's bookmarks; `read(projec
   act, and draws no act boundary.
 
 `get_prompt_book`'s cues inside a bookmark are `placed` and `inside`, so the MCP tool and the clock
-cannot disagree about where a cue sits.
+cannot disagree about where a cue sits. The book lists an interval cue at the top of a stack under the
+act its place is in; the clock times it as a house cue.
 
 ## The recorder (D5–D9, D17)
 
