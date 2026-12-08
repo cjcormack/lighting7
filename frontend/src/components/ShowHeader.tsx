@@ -196,7 +196,7 @@ export function ShowHeader({
         />
       </div>
 
-      <div className="flex min-w-0 items-center gap-2 overflow-x-clip empty:hidden">
+      <div className="flex shrink-0 items-center gap-2 empty:hidden">
         {/* Offline, and only offline, and only while immersive (D10): with the app header drawn its
             connection pill says this already. First in the group for the save pill's reason. */}
         {/* ARMED, while immersive: the app header that carries it is not drawn, and the arm is the

@@ -125,6 +125,7 @@ class ShowRunRecorder(
         internal val running: Boolean,
         internal val notRecordedDay: LocalDate?,
         internal val freshNextStart: Boolean,
+        internal val nextKind: ShowRunKind? = null,
     )
 
     /** The open run as the clock reads it; the source of `showTime.state`. */
@@ -188,6 +189,8 @@ class ShowRunRecorder(
     private var running: Boolean = carried?.running ?: false
     private var notRecordedDay: LocalDate? = carried?.notRecordedDay
     private var freshNextStart: Boolean = carried?.freshNextStart ?: false
+    /** The type chosen for the next run after a run with no row came down; the next opened run takes it. */
+    private var nextKind: ShowRunKind? = carried?.nextKind
     private val adopted = carried != null
     @Volatile private var mapDirty = true
     private var map: ShowTiming.TimingMap = ShowTiming.TimingMap.EMPTY
@@ -316,19 +319,20 @@ class ShowRunRecorder(
         }
     }
 
+    /** A reply completes after [publish], so whoever awaits it reads the clock its event made. */
     private fun handle(event: Event) {
         try {
             when (event) {
                 is Started -> onStart(event.at)
                 is Stopped -> onStop(event.at)
                 is Go -> onGo(event.at, event.stackId, event.entryId)
-                is StartAct -> event.reply.complete(onStartAct(event.at))
-                is NewRun -> { onNewRun(event.at); event.reply.complete(Unit) }
-                is SetRecording -> event.reply.complete(onSetRecording(event.at, event.recorded, event.kind))
+                is StartAct -> onStartAct(event.at).let { publish(); event.reply.complete(it) }
+                is NewRun -> { onNewRun(event.at); publish(); event.reply.complete(Unit) }
+                is SetRecording -> onSetRecording(event.at, event.recorded, event.kind).let { publish(); event.reply.complete(it) }
                 is RunEdited -> onRunEdited(event.uuid)
-                is DeleteRun -> event.reply.complete(onDeleteRun(event.uuid))
+                is DeleteRun -> onDeleteRun(event.uuid).let { publish(); event.reply.complete(it) }
                 is Reconcile -> onReconcile(event.at)
-                is Flush -> event.reply.complete(Unit)
+                is Flush -> { publish(); event.reply.complete(Unit) }
             }
         } catch (e: Exception) {
             when (event) {
@@ -432,15 +436,16 @@ class ShowRunRecorder(
             val lastKind = DaoShowRun.find { DaoShowRuns.project eq projectId }.maxByOrNull { it.startedAt }?.kind
             Triple(lastKind ?: DEFAULT_KIND, project?.curtainTime, project?.intervalLength)
         }
-        if (recorded) notRecordedDay = null
+        notRecordedDay = if (recorded) null else today
         val fresh = Run(
             uuid = UUID.randomUUID(),
             recorded = recorded,
-            kind = kind,
+            kind = nextKind ?: kind,
             startedAt = at,
             curtainAt = curtainTime?.takeIf(::isCurtainTime)?.let { curtainOn(today, it) },
             intervalLength = interval,
         )
+        nextKind = null
         run = fresh
         persist(fresh)
     }
@@ -528,13 +533,17 @@ class ShowRunRecorder(
 
     /**
      * Record the held run, or stop recording it (D17). A run that came down is left as it is: the choice
-     * is the next Start's, and [kind] is ignored, a finished run's type being `PATCH show-runs`'. A
-     * stopped run is the open run's case, since the next Start resumes it.
+     * is the next Start's, as is [kind] when the run has no row to `PATCH`. A stopped run is the open
+     * run's case, since the next Start resumes it.
      */
     private fun onSetRecording(at: Instant, recorded: Boolean, kind: ShowRunKind?): Boolean {
         val r = run ?: return false
         if (r.endedBy == ShowRunEnd.DOWN) {
             notRecordedDay = if (recorded) null else showDay(at)
+            if (kind != null && !r.stored) {
+                nextKind = kind
+                r.kind = kind
+            }
             return true
         }
         if (recorded) {
@@ -700,7 +709,7 @@ class ShowRunRecorder(
 
     private fun publish() {
         val r = run
-        carry = Carry(r?.copy(), running, notRecordedDay, freshNextStart)
+        carry = Carry(r?.copy(), running, notRecordedDay, freshNextStart, nextKind)
         val phase = r?.takeIf { running }?.let { if (it.endedBy == ShowRunEnd.DOWN) it.marks.lastOrNull { m -> m.phase == ShowPhase.DOWN } else it.openPhase() }
         val between = r != null && running && r.endedAt == null && phase == null
         val counting = phase?.phase == ShowPhase.PRE_SHOW || phase?.phase == ShowPhase.INTERVAL

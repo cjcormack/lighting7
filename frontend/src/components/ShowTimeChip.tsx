@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router'
 import { CircleOff, Clock, Hourglass, Timer } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -14,6 +15,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { cn } from '@/lib/utils'
 import { useSecondTick } from '@/lib/secondTicker'
 import { TONE_CLASS, actTitles, formatClock, nextActTitle, showTimeReadout } from '@/lib/showTime'
+import { showRunsPath } from '@/lib/showRuns'
 import {
   useNewShowRunMutation,
   useSetShowRecordingMutation,
@@ -42,6 +44,7 @@ export function ShowTimeChip({ projectId, className }: { projectId: number; clas
   const nowMs = useSecondTick()
   const titles = useMemo(() => actTitles(acts), [acts])
   const r = showTimeReadout(state, nowMs, titles)
+  const navigate = useNavigate()
   const [open, setOpen] = useState(false)
   const [ask, setAsk] = useState<ShowTimeAsk | null>(null)
   const [startAct, startingAct] = useStartActNowMutation()
@@ -57,6 +60,10 @@ export function ShowTimeChip({ projectId, className }: { projectId: number; clas
   const Glyph = r.tone === 'down' || r.tone === 'over' ? Hourglass : Timer
   const nextAct = nextActTitle(state, acts)
 
+  const onAllRuns = () => {
+    setOpen(false)
+    navigate(showRunsPath(projectId, state.runId ?? undefined))
+  }
   const onAsk = (next: ShowTimeAsk) => {
     setOpen(false)
     setAsk(next)
@@ -126,7 +133,7 @@ export function ShowTimeChip({ projectId, className }: { projectId: number; clas
           </button>
         </PopoverTrigger>
         <PopoverContent align="end" className="w-[26rem] max-w-[calc(100vw-1rem)] p-0">
-          <ShowTimePanel projectId={projectId} state={state} readout={r} nowMs={nowMs} nextAct={nextAct} onAsk={onAsk} />
+          <ShowTimePanel projectId={projectId} state={state} readout={r} nowMs={nowMs} nextAct={nextAct} onAsk={onAsk} onAllRuns={onAllRuns} />
         </PopoverContent>
       </Popover>
 

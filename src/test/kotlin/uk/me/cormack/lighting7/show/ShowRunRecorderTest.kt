@@ -560,6 +560,55 @@ class ShowRunRecorderTest : RouteIntegrationTest() {
     }
 
     @Test
+    fun `a restart that opens a run not recorded keeps the day not recorded, so Stop then Start resumes it, not the day's stopped run`() {
+        start()
+        at("2026-12-05T19:32:00Z"); go("q10")
+        at("2026-12-05T20:00:00Z"); stop()
+        runBlocking { recorder.newRun() }
+        at("2026-12-05T20:10:00Z"); start()
+        runBlocking { recorder.setRecording(false, null) }
+        val stopped = runs().single()
+        at("2026-12-05T20:20:00Z")
+        val next = separateRecorder()
+        next.start()
+        runBlocking { next.flush() }
+        next.state.value.toMessage(clock.now).let {
+            assertFalse(it.recorded)
+            assertFalse(it.nextRecorded, "the run the restart opened is not recorded, and so is the day")
+        }
+        at("2026-12-05T20:30:00Z"); next.showStopped()
+        at("2026-12-05T20:40:00Z"); next.showStarted()
+        runBlocking { next.flush() }
+        assertFalse(next.state.value.toMessage(clock.now).recorded)
+        val (run, marks) = runs().single()
+        assertEquals(stopped.first.uuid, run.uuid)
+        assertEquals(ShowRunEnd.STOPPED, run.endedBy, "the day's stopped recorded run is not resumed")
+        assertEquals(stopped.second, marks)
+        next.stop()
+    }
+
+    @Test
+    fun `a type chosen after Down on a run not recorded is the next run's`() {
+        start()
+        runBlocking { recorder.setRecording(false, null) }
+        at("2026-12-05T19:32:00Z"); go("q10")
+        at("2026-12-05T21:40:00Z"); go("houseFull")
+        assertTrue(runs().isEmpty())
+        assertTrue(runBlocking { recorder.setRecording(true, ShowRunKind.PREVIEW) })
+        runBlocking { recorder.flush() }
+        frame().let {
+            assertTrue(it.cameDown)
+            assertTrue(it.nextRecorded)
+            assertEquals(ShowRunKind.PREVIEW, it.kind, "the select shows the next Start's choice")
+        }
+        at("2026-12-05T21:45:00Z"); stop()
+        at("2026-12-05T22:00:00Z"); start()
+        val (run, _) = runs().single()
+        assertEquals(ShowRunKind.PREVIEW, run.kind)
+        assertEquals(Instant.parse("2026-12-05T22:00:00Z"), run.startedAt)
+    }
+
+    @Test
     fun `deleting the held ended run takes its runId off the frame`() {
         start()
         at("2026-12-05T19:32:00Z"); go("q10")

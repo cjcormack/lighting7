@@ -180,6 +180,7 @@ export function showTimeReadout(state: ShowTimeState, nowMs: number, titles: rea
 export interface ShowLogRow {
   uuid: string
   kind: ShowRunMark['kind']
+  phase: ShowPhase | null
   name: string
   startedAtMs: number
   endedAtMs: number | null
@@ -215,7 +216,7 @@ export function showLogRows(run: ShowRun): ShowLogRow[] {
       const minutes = Math.round(run.intervalLengthMs / 60_000)
       against = `${minutes} min · ${signed(endedAtMs - startedAtMs - run.intervalLengthMs)}`
     }
-    return { uuid: mark.uuid, kind: mark.kind, name: markName(mark), startedAtMs, endedAtMs, against }
+    return { uuid: mark.uuid, kind: mark.kind, phase: mark.phase ?? null, name: markName(mark), startedAtMs, endedAtMs, against }
   })
 }
 
@@ -224,7 +225,7 @@ export function showReportText(run: ShowRun, nowMs: number): string {
   const started = Date.parse(run.startedAt)
   const lines = [`${runKindLabel(run.kind)} · ${new Date(started).toLocaleDateString()} · Start ${formatClock(started, false)}`]
   for (const row of showLogRows(run)) {
-    if (row.kind === 'PHASE' && row.name === 'Down') {
+    if (row.kind === 'PHASE' && row.phase === 'DOWN') {
       lines.push(`Down ${formatClock(row.startedAtMs, false)}`)
       continue
     }

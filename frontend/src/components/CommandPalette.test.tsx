@@ -28,6 +28,7 @@ vi.mock('@/navigation', () => ({
   useUniverseNavItems: () => [],
   usePaletteFamilyNavItems: () => [],
   programmerTableNavItems: [],
+  showRunsNavItems: [],
   useWindowCommands: () => [],
   filterNavItems: () => [],
   useIsNavAdmin: () => false,

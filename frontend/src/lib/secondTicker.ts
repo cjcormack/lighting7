@@ -43,3 +43,10 @@ export function runningTickers(): number {
 export function useSecondTick(): number {
   return useSyncExternalStore(subscribe, getSecond) * 1000
 }
+
+const subscribeNothing = () => () => {}
+
+/** [useSecondTick] while [active]; otherwise no timer runs for this reader and the time stands. */
+export function useSecondTickWhile(active: boolean): number {
+  return useSyncExternalStore(active ? subscribe : subscribeNothing, getSecond) * 1000
+}

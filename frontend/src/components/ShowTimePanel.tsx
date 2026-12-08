@@ -1,5 +1,5 @@
 import { useEffect, useState, type KeyboardEvent } from 'react'
-import { ClipboardCopy, Play, RotateCcw } from 'lucide-react'
+import { ArrowRight, ClipboardCopy, Play, RotateCcw } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -35,7 +35,7 @@ const MAX_INTERVAL_MINUTES = 240
 /**
  * **Tonight** (show-time plan §4, D9–D11, D16, D17): the run's type, the big figure, a bar of the
  * evening and its log, the run's curtain and the show's interval, *Copy show report*, *Start act
- * now…* and *New run*. Every write is an operator's. A run not recorded has no rows to read, so its
+ * now…*, *New run* and *All runs →*. Every write is an operator's. A run not recorded has no rows to read, so its
  * log is a line saying so; the clock still counts.
  */
 export function ShowTimePanel({
@@ -45,6 +45,7 @@ export function ShowTimePanel({
   nowMs,
   nextAct,
   onAsk,
+  onAllRuns,
 }: {
   projectId: number
   state: ShowTimeState
@@ -53,6 +54,7 @@ export function ShowTimePanel({
   /** The act *Start act now* would move to, null when none is left. */
   nextAct: string | null
   onAsk: (ask: ShowTimeAsk) => void
+  onAllRuns: () => void
 }) {
   const { currentData: run } = useShowRunQuery({ projectId, uuid: state.runId ?? '' }, { skip: state.runId == null })
   const { data: settings } = useShowSettingsQuery(projectId)
@@ -79,6 +81,11 @@ export function ShowTimePanel({
     }
     const kind = value as ShowRunKind
     if (live && (!state.recorded || state.runId == null)) {
+      void setRecording({ projectId, recorded: true, kind })
+      return
+    }
+    // A run with no row that came down: the type is the next Start's, held by the desk.
+    if (!live && state.runId == null) {
       void setRecording({ projectId, recorded: true, kind })
       return
     }
@@ -210,6 +217,11 @@ export function ShowTimePanel({
           <RotateCcw className="size-3.5" />
           New run
         </Button>
+        <div className="flex-1" />
+        <Button variant="ghost" size="sm" onClick={onAllRuns}>
+          All runs
+          <ArrowRight className="size-3.5" />
+        </Button>
       </div>
     </div>
   )
@@ -308,7 +320,7 @@ function ShowLog({ rows, nowMs }: { rows: ShowLogRow[]; nowMs: number }) {
         <tbody>
           {rows.map((row) => {
             const scene = row.kind === 'SCENE'
-            const isDown = row.kind === 'PHASE' && row.name === 'Down'
+            const isDown = row.kind === 'PHASE' && row.phase === 'DOWN'
             return (
               <tr key={row.uuid} data-log-row={row.kind} className={cn(scene && 'text-muted-foreground')}>
                 <td className={cn('py-0.5 pr-2', scene ? 'pl-3' : 'font-medium')}>{row.name}</td>

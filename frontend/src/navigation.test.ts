@@ -6,6 +6,7 @@ import { Box } from "lucide-react"
 import {
   navItems,
   programmerTableNavItems,
+  showRunsNavItems,
   paletteFamilyNavItems,
   filterNavItems,
   commandLabelOf,
@@ -489,6 +490,12 @@ describe("window commands", () => {
     }
     // A venue keeps them, as it keeps the Programmer.
     expect(filterNavItems(programmerTableNavItems, true, true, true)).toHaveLength(3)
+  })
+
+  it("offers ⌘K the show's runs, off the rig too and never on a venue (show-time plan §4)", () => {
+    expect(showRunsNavItems.map((i) => [i.label, i.path(42)])).toEqual([["Show runs", "/projects/42/show/runs"]])
+    expect(filterNavItems(showRunsNavItems, false, true, false)).toHaveLength(1)
+    expect(filterNavItems(showRunsNavItems, true, true, true)).toHaveLength(0)
   })
 
   it("marks exactly the window views whose nav row needs the rig", () => {

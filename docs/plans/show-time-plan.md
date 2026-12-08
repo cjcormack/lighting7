@@ -200,8 +200,8 @@ title*. Never merge a later session's PR before an earlier one.
 |---|---|---|---|---|---|
 | 1 | Runs as records | merged | claude/epic-goldberg-7xdfgz | [#561](https://github.com/cjcormack/lighting7/pull/561) | bb7590b |
 | 2 | The recorder and the live clock | merged | claude/show-time-hqlmo4 | [#562](https://github.com/cjcormack/lighting7/pull/562) | 8f86d66 |
-| 3 | The header chip and its panel | in review | claude/pensive-edison-t5oehl | | |
-| 4 | Runs and the run report | planned | | | |
+| 3 | The header chip and its panel | merged | claude/pensive-edison-t5oehl | [#563](https://github.com/cjcormack/lighting7/pull/563) | b556bf9 |
+| 4 | Runs and the run report | in review | claude/show-time-g4nuzt | | |
 | 5 | Show time over MCP | planned | | | |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
@@ -358,6 +358,25 @@ The tables, their sync and their REST, with nothing writing runs yet but the rou
 - **Docs:** `frontend/docs/ui-show.md` §"Runs"; the glossary rows flip to `screen` with their keys
   where the screen now says the word.
 - **Checks:** `npm run check:quick` in `frontend/`. No backend change.
+- **As built:** the page is `ShowRunsPage`, exported from `ShowPage.tsx` and drawing
+  `components/showRuns/`, under no `RigGate`: runs are stored, so it opens off the rig. ⌘K's row is
+  a ⌘K-only list (`showRunsNavItems`), as the Programmer's tables are. Two readings the plan left
+  open: *Performances* lists previews too (the averaged types), *Rehearsals* dress runs, and *Other*
+  runs only under *All*; a run's slot is *Matinee* before 17:00 and *Evening* from then. The
+  averages are over previews and performances that came down, the run on screen left out; a
+  pre-show or interval with no bookmark matches by its place among its kind, and an act split by a
+  stop is measured whole on its second row. The report's type select offers no *Not recorded*,
+  since discarding a stored run is deleting it. *All runs →* lands on tonight's report while the
+  run is stored. *Show time* stays `planned` in the glossary: no screen yet says those words, only
+  the chip's spoken label. Per-cue timings are filed as `FU-SHOW-TIME-PER-CUE` (§8).
+- **As built, session 3's bugs (operator's decision: fixed here, with the backend change that needs):**
+  `ShowHeader`'s chip group is `shrink-0` again, so ARMED and Offline are never clipped and the chip
+  alone gives way; a run a restart opens not recorded makes the show day not recorded
+  (`openRun`), so Stop then Start resumes it, not the day's stopped recorded run; after Down on a run
+  with no row, a type chosen in the panel is sent as `PUT recording`'s `kind` and the recorder holds
+  it as the next opened run's (`nextKind`), where before it was dropped; the log and *Copy show
+  report* know Down by its phase, so an act titled *Down* is an act. A recorder reply now completes after the clock
+  it made is published, so `PUT recording` answers that clock, not the one before.
 
 ### Session 5 — Show time over MCP
 

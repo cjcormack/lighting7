@@ -383,7 +383,7 @@ re-derives none of it (P2).
   run's times?*; a type on a run not recorded, open or stopped, records it from its Start; a type on a
   recorded run is a `PATCH`; once a run has come down (the frame's `cameDown`) the select shows the next
   Start's choice, *Not recorded* only sets it, and a type is the finished run's `PATCH` and turns the
-  next Start's recording back on), the log read
+  next Start's recording back on, or, for a run with no row, the next run's type, held by the desk), the log read
   whenever `runId` names a stored run, the big figure, a bar of the evening and the log (phase, start, end, length, against the
   curtain or the booked interval, scenes under their act), *Curtain up · this performance* while the
   desk holds a run (the run's, booked on its show day, editable once the recorded run has loaded and
@@ -393,13 +393,44 @@ re-derives none of it (P2).
   *Copy show report* (`showReportText`, one line per phase, stop and scene, then the report),
   *Start act now…* (confirm naming the act, `nextActTitle`, offered whenever the run is open and the
   desk names a next act, between phases included) and *New run* (confirmed whenever `running`, Down included, when the desk opens the new run at once; stopped, it only makes the next Start
-  open one). The confirms belong to the chip, so they outlive the popover closing. The panel draws no
-  *All runs →* yet: it lands with the run list. A run not recorded has no rows to read, so its log is a line saying so.
+  open one) and *All runs →* (§Runs, on tonight's report while the run is stored). The confirms belong to the chip, so they outlive the popover closing. A run not recorded has no rows to read, so its log is a line saying so.
 - **In the stack**, the Cards view draws `ActDivider` before each act's first entry: the act's name and
   *act starts — show time counts up from the next GO*. A stack marker among those directly before that
   entry that says the act's name takes the caption instead (`stackActDividers`, the rail's
   `markerMatches`), so the stack draws one divider. The Table and the Timeline draw none yet.
 - **Contents**: an `ACT` row carries the stopwatch, its tooltip *Times show time*.
+
+### Runs
+
+**The show's runs and each run's report** (show-time plan session 4), `/projects/:id/show/runs` and
+`…/runs/:runUuid` (`ShowRunsPage` in `routes/ShowPage.tsx`, drawing `components/showRuns/`), reached
+from the panel's *All runs →* and ⌘K *Show runs* (`showRunsNavItems`, a ⌘K-only row on which the
+sidebar's Show row lights). The runs are stored records, so the page needs no rig, and a run not
+recorded has no row, so it is never listed. `lib/showRuns.ts` is the whole reading, pure.
+
+- **The list** (`GET …/show-runs`, newest first, the `ShowRun` tag that `showRuns.changed`
+  invalidates): filters *All*, *Performances* (previews too, the averaged types), *Rehearsals* (dress
+  runs) and *Tech*; each run's date, *Matinee* or *Evening* (its start before or from 17:00), type,
+  running time, and a bar of house, acts and stops. With no run in the path the newest listed is
+  shown.
+- **The report** (`RunReport`): the type select (a `PATCH`; *Not recorded* is not offered, since
+  discarding a stored run is deleting it), the title, four totals (running time from the first act
+  to Down less the stops after it, acting time, the intervals, curtain up against the booked
+  curtain), the evening's timeline with scene ticks and the booked curtain as a line, the table of
+  phases and stops with scenes under their act (cue, up, length, a bar with the average's tick, the
+  difference from the average), the show report (saved on blur), *Copy report* (`showReportText`)
+  and, for an admin, *Delete run* behind a confirm. *Export all runs (CSV)* in the header writes
+  every run, one row per run and phase, stop or scene (`runsCsv`).
+- **The averages** (`runAverages`) are over the previews and performances that came down (D11), the
+  run on screen left out, each phase and scene matched by its bookmark's uuid (D13), so a renamed
+  bookmark still matches; an act with no bookmark (D8) by its title, a pre-show or interval by its
+  place among its kind. An act split by a stop is two rows, as the desk keeps it, measured whole
+  against its average on the second.
+- **A run still open** counts its open marks to now on the shared second tick
+  (`useSecondTickWhile`, which runs no timer while every listed run has ended), and says *Live* when
+  it is the run `showTime.state` holds; each GO's write refetches it through `showRuns.changed`.
+- **On a phone** (the page under 600px wide) the list is a picker above the report, the totals sit
+  two by two, the table drops its bars and each act folds its scenes until pressed.
 
 ### Cues, Stacks & Triggers
 What a stack moves in the dark — the stack sheet's block, the Cue tab's section, the cue table's

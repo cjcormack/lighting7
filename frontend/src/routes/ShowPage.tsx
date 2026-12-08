@@ -26,6 +26,7 @@ import { ShowView } from '../components/runner/ShowView'
 import { RecordSheet } from '../components/programmer/RecordSheet'
 import type { CueStack } from '../api/cueStacksApi'
 import { CurrentProjectRedirect } from '../components/CurrentProjectRedirect'
+import { ShowRunsView } from '../components/showRuns/ShowRunsView'
 import {
   SHOW_VIEW_KEY,
   setStoredCardsListView,
@@ -53,6 +54,17 @@ function isStackListRequest(state: unknown): boolean {
 
 export function ShowRedirect() {
   return <CurrentProjectRedirect to="show" />
+}
+
+/**
+ * The show's runs and a run's report, `/show/runs` and `/show/runs/:runUuid` (show-time plan §4).
+ * Read from stored runs, so it needs no rig.
+ */
+export function ShowRunsPage() {
+  const { projectId, runUuid } = useParams()
+  const projectIdNum = Number(projectId)
+  const { data: project } = useProjectQuery(projectIdNum)
+  return <ShowRunsView projectId={projectIdNum} projectName={project?.name ?? ''} runUuid={runUuid ?? null} />
 }
 
 /**
