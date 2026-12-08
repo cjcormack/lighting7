@@ -14,6 +14,7 @@ a row in [`followups.md`](followups.md)'s Completed table.
 | [`AP-CONTROLS-TIMELINE`](#ap-controls-timeline) | FE | the Controls column |
 | [`AP-CONTROLS-GROUP-MIXED`](#ap-controls-group-mixed) | FE | the Controls column |
 | [`AP-FOG-CATEGORY`](#ap-fog-category) | Fixtures | the Controls column |
+| [`AP-LOOKS-IN-CUES`](#ap-looks-in-cues) | Programmer, cues | programming the pantomime |
 
 The Controls column is the programmer grid's and the cue editor's column for the channels no other
 column covers (`frontend/docs/ui-programmer.md` §"The Controls column"). Its first version sets and
@@ -63,3 +64,14 @@ on write, as a marquee across fixture types already does.
 `ATMOSPHERE` category on both sides (backend `AttributeCategory`, frontend `AttributeCategory`, and the
 family map in `lib/attributeFamily.ts` with the backend's `family()`), file it with the controls, and let
 the Stage view and the Timeline recognise it.
+
+### `AP-LOOKS-IN-CUES`
+
+**How Looks layer into a cue in the programmer.** The intent was to build a set of Looks and compose
+cues from them (`docs/lighting-composition-model.md` §"Looks, palettes and layers"). Programming the
+pantomime, that is not how cues got made: getting a cue to look right means adjusting all of its Looks
+and its local values together, and with Looks that is a walk between several of them. Sometimes the
+change should stay in this cue and not reach the other cues using the Look, while other times the Look
+is shared on purpose. Looks still seem a useful idea; the workflow around them has not been. **Then**:
+revisit how a cue's Looks and local values are edited as one picture in the programmer, and how a cue
+changes a Look for itself alone while still sharing it elsewhere.
