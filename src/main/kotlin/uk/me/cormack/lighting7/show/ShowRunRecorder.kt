@@ -748,7 +748,8 @@ class ShowRunRecorder(
         null
     }
 
-    private fun showDay(at: Instant): LocalDate = LocalDateTime.ofInstant(at, clock.zone).minus(DAY_TURNS).toLocalDate()
+    /** The show day [at] falls on, turning at 04:00 desk time (D9). */
+    internal fun showDay(at: Instant): LocalDate = LocalDateTime.ofInstant(at, clock.zone).minus(DAY_TURNS).toLocalDate()
 
     private fun curtainOn(day: LocalDate, curtainTime: String): Instant {
         val time = LocalTime.parse(curtainTime)

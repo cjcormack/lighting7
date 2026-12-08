@@ -1,7 +1,7 @@
 # Show time
 
 A show's timing, from Start through its acts and interval to Down, and the record of each evening it
-ran: the **runs**. The plan is [`plans/show-time-plan.md`](plans/show-time-plan.md); its D-numbers are
+ran: the **runs**. The plan is [`plans/completed/show-time-plan.md`](plans/completed/show-time-plan.md); its D-numbers are
 cited below. Session 1 landed the record, its sync and its REST; session 2 the timing map, the recorder
 that writes runs and the live clock.
 
@@ -153,3 +153,11 @@ curtain) and deleted by uuid, the delete admin only (D16). Every run write sends
 the recorder's; a settings write sends `projectDetailsChanged`. `routes/projectShowTime.kt` is the
 clock's: `GET show-time` with the map's act boundaries and Down, and *Start act now*, *New run* and
 the recording switch, each answering the clock once its change has landed. There is no inbound frame.
+
+## MCP
+
+`get_current_state`'s `show_time` is the clock frame worked out at the call; `get_show_runs` reads the
+current show's runs, one with its marks and each closed mark's length; `set_show_run` changes a run's
+type and show report through the PATCH route's own write (`changeShowRun`). Without a `runId` it
+takes the held run only before Down and on today's show day, so a desk left up overnight never retags
+last night's run. A run not recorded is refused there, not recorded on Claude's say. `docs/mcp-engineering.md` §"Show time" has the shapes.

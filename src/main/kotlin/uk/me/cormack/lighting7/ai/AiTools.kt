@@ -45,6 +45,7 @@ class AiTools(private val state: State) {
     private val buskPads = BuskPadTools(state)
     private val buskLayout = BuskLayoutTools(state)
     private val surfaces = SurfaceTools(state)
+    private val showTime = ShowTimeTools(state)
 
     val toolDefs: List<ToolDef> = listOf(
         createLookTool,
@@ -59,6 +60,8 @@ class AiTools(private val state: State) {
         unparkChannelTool,
         aimFixturesTool,
         getCurrentStateTool,
+        getShowRunsTool,
+        setShowRunTool,
         createCueTool,
         getCueTool,
         applyCueTool,
@@ -113,6 +116,8 @@ class AiTools(private val state: State) {
                 "unpark_channel" -> executeUnparkChannel(input)
                 "aim_fixtures" -> executeAimFixtures(input)
                 "get_current_state" -> executeGetCurrentState(input)
+                "get_show_runs" -> showTime.getShowRuns(input)
+                "set_show_run" -> showTime.setShowRun(input)
                 "create_cue" -> executeCreateCue(input)
                 "get_cue" -> cueReading.getCue(input)
                 "apply_cue" -> executeApplyCue(input)
@@ -593,7 +598,7 @@ class AiTools(private val state: State) {
         )
     }
 
-    private fun executeGetCurrentState(input: JsonObject): ToolExecutionResult {
+    private suspend fun executeGetCurrentState(input: JsonObject): ToolExecutionResult {
         val include = input["include"]?.jsonArray?.map { it.jsonPrimitive.content }?.toSet()
             ?: CURRENT_STATE_PARTS
         val unknown = include - CURRENT_STATE_PARTS
@@ -1085,6 +1090,8 @@ class AiTools(private val state: State) {
                     })
                 }
             }
+
+            if ("show_time" in include) showTime.clock()?.let { put("showTime", it) }
         }
 
         return ToolExecutionResult(
