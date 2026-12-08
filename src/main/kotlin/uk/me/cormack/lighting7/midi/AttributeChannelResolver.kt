@@ -479,16 +479,33 @@ object AttributeChannelResolver {
         percent: Int,
     ): CueAssignmentResolver.AttributeValue? {
         val share = percent.coerceIn(0, 100)
-        return when (val raw = rawAttribute(head, attribute)) {
-            is DmxSlider -> CueAssignmentResolver.AttributeValue.Slider(
-                (raw.min.toInt() + ((raw.max.toInt() - raw.min.toInt()) * share + 50) / 100).toUByte(),
-            )
-            is DmxColour, is DmxWhiteMixColour -> {
-                val v = (255 * share + 50) / 100
-                CueAssignmentResolver.AttributeValue.Colour(ExtendedColour(Color(v, v, v)))
-            }
-            else -> null
+        return valueAtShare(head, attribute) { span -> (span * share + 50) / 100 }
+    }
+
+    /** [flashAttributeValue] at [share] (0–1) of the range rather than a whole percent: a fader's own resolution. */
+    fun levelAttributeValue(
+        head: GroupableFixture,
+        attribute: String,
+        share: Double,
+    ): CueAssignmentResolver.AttributeValue? {
+        val s = share.coerceIn(0.0, 1.0)
+        return valueAtShare(head, attribute) { span -> Math.round(span * s).toInt() }
+    }
+
+    /** The value [portion] picks out of a range spanning `span` DMX steps, for a slider or a grey colour. */
+    private inline fun valueAtShare(
+        head: GroupableFixture,
+        attribute: String,
+        portion: (span: Int) -> Int,
+    ): CueAssignmentResolver.AttributeValue? = when (val raw = rawAttribute(head, attribute)) {
+        is DmxSlider -> CueAssignmentResolver.AttributeValue.Slider(
+            (raw.min.toInt() + portion(raw.max.toInt() - raw.min.toInt())).toUByte(),
+        )
+        is DmxColour, is DmxWhiteMixColour -> {
+            val v = portion(255)
+            CueAssignmentResolver.AttributeValue.Colour(ExtendedColour(Color(v, v, v)))
         }
+        else -> null
     }
 
     /** Whether [attribute] on [head] is a colour; null when the head has no continuous [attribute] at all. */

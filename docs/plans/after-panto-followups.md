@@ -14,6 +14,7 @@ a row in [`followups.md`](followups.md)'s Completed table.
 | [`AP-CONTROLS-TIMELINE`](#ap-controls-timeline) | FE | the Controls column |
 | [`AP-CONTROLS-GROUP-MIXED`](#ap-controls-group-mixed) | FE | the Controls column |
 | [`AP-FOG-CATEGORY`](#ap-fog-category) | Fixtures | the Controls column |
+| [`AP-HTP-LOOSE-DIP`](#ap-htp-loose-dip) | Cues | surface playback levels |
 | [`AP-LOOKS-IN-CUES`](#ap-looks-in-cues) | Programmer, cues | programming the pantomime |
 
 The Controls column is the programmer grid's and the cue editor's column for the channels no other
@@ -64,6 +65,17 @@ on write, as a marquee across fixture types already does.
 `ATMOSPHERE` category on both sides (backend `AttributeCategory`, frontend `AttributeCategory`, and the
 family map in `lib/attributeFamily.ts` with the backend's `family()`), file it with the controls, and let
 the Stage view and the Timeline recognise it.
+
+### `AP-HTP-LOOSE-DIP`
+
+**A stack crossfade dips under a loose hold on the same head.** A loose Layer 4 contributor (a pad
+hold at `setAssignments`' default weight 1.0, `fx/CueHolds.kt`; a playback level at its fader's weight)
+pushes an HTP bucket's weights over 1 while a stack crossfades on that head (`fx/CueCrossfadeDriver.kt`
+gives the outgoing cue 1 − e and the incoming e), so `composeHtpScalar` (`fx/CueAssignmentResolver.kt`)
+leaves the linear blend for max(value × weight). A playback at 30% under a stack fading 80% → 80% shows
+about 40% mid-fade instead of 80%. **Then**: leave loose holds at full weight out of the crossfade pair's
+sum in `composeHtpScalar`, so the pair blends linearly and the hold takes part by HTP; check pad holds
+as well as playback levels.
 
 ### `AP-LOOKS-IN-CUES`
 
