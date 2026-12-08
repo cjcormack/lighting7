@@ -818,6 +818,36 @@ definition back is refused. `undo_changes` is a stored write for the venue guard
 (`VENUE_STORED_WRITE_TOOLS`). The undo makes no entry of its own: the restorer's transaction and what
 it sets off run under its `UNDO` origin, which marks the entries rather than adding one.
 
+### Show time
+
+Show time and the runs it records (`docs/show-time-engineering.md`) reach Claude through three doors
+(`ai/ShowTimeTools.kt`), and the `instructions` say in one line that show time follows the act
+bookmarks and that `get_show_runs` with a `runId` answers "how long did Act 1 run" (its marks' `lengthMs`):
+
+- **`get_current_state`'s `show_time`**: `showTime: {running, phase?, recorded, nextRecorded?, runId?,
+  kind?, act?, scene?, nextAct?, elapsedMs?, remainingMs?, totalMs?, curtainAt?, intervalLengthMs?,
+  cameDown?}`, the `showTime.state` frame of the live show worked out at the call, so the numbers are
+  the desk's clock's. `nextRecorded` appears only where it differs from `recorded`. `show_time` is in
+  the default `include`, so a bare `get_current_state` carries `showTime`; it is left out only for the
+  moment the clock is still another project's while the desk changes show.
+- **`get_show_runs`** `{runId?, limit?}` (read-only): without `runId`, `{runs: [...], more?}`, the
+  current project's runs newest first (`limit` 1–200, default 20), each `{runId, current?, kind,
+  startedAt, endedAt?, endedBy?, curtainAt?, intervalLengthMs?, showReport?}`, `current` on the run the
+  clock holds; with it, that run with `marks: [{kind, phase?, title?, label?, bookmarkUuid?,
+  cueNumber?, startedAt, endedAt?, lengthMs?}]`, `lengthMs` once a mark has ended, so Claude never
+  subtracts ISO times. An act a stop interrupted has a mark either side of it.
+- **`set_show_run`** `{runId?, kind?, showReport?}`: the PATCH route's write (`changeShowRun`), with
+  no curtain. Without `runId`, the run the clock holds, and only while it has not come down and
+  started on today's show day (the 04:00 turn): a desk left up overnight holds last night's run until
+  the next Start, so a held run that came down or is another day's is refused with a pointer to
+  `runId`. It also refuses a `runId` or `kind` that is not a string, a call naming neither field, an
+  unknown type, a report over the limit, and a run not recorded: turning recording on stays the
+  operator's, from the panel.
+
+All three read the recorder after `flush()`, so a GO that landed before the call is in the answer. A run is
+a log (D13): `set_show_run` makes no History entry, though it runs under Claude's write origin, since
+the journal never reads `showRuns/`. All three are the current project's; a venue has no runs.
+
 ### Tools on a live venue
 
 When the project a tool writes is a venue (venue plan session 2) — the live one, or the one a

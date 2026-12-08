@@ -45,12 +45,7 @@ import java.util.UUID
 internal fun Route.routeApiRestProjectShowRuns(state: State) {
     get<ShowRunsResource> { resource ->
         withProject(state, resource.projectId) { project ->
-            call.respond(transaction(state.database) {
-                DaoShowRun.find { DaoShowRuns.project eq project.id }
-                    .with(DaoShowRun::marks)
-                    .sortedWith(compareByDescending<DaoShowRun> { it.startedAt }.thenBy { it.uuid })
-                    .map { it.toDto() }
-            })
+            call.respond(transaction(state.database) { showRunsOf(project) })
         }
     }
 
@@ -75,19 +70,7 @@ internal fun Route.routeApiRestProjectShowRuns(state: State) {
                 if (raw.isEmpty()) Cleared else runCatching { CurtainAt(Instant.parse(raw)) }.getOrNull()
                     ?: return@patch refuse(SHOW_RUN_INVALID, "curtainAt is not an ISO-8601 instant")
             }
-            val run = transaction(state.database) {
-                val run = findRun(project, resource.uuid) ?: return@transaction null
-                request.kind?.let { run.kind = it }
-                if (report != null) run.showReport = report.ifEmpty { null }
-                when (curtain) {
-                    Cleared -> run.curtainAt = null
-                    is CurtainAt -> run.curtainAt = curtain.at.truncatedTo(java.time.temporal.ChronoUnit.MILLIS)
-                    null -> Unit
-                }
-                run.toDto()
-            } ?: return@patch runNotFound()
-            if (state.isCurrentProject(project)) state.show.showRunRecorder.runEdited(UUID.fromString(run.uuid))
-            state.show.fixtures.showRunsChanged(project.id.value)
+            val run = changeShowRun(state, project, resource.uuid, request.kind, report, curtain) ?: return@patch runNotFound()
             call.respond(run)
         }
     }
@@ -144,11 +127,48 @@ internal fun Route.routeApiRestProjectShowRuns(state: State) {
     }
 }
 
-private sealed interface CurtainChange
-private data object Cleared : CurtainChange
-private class CurtainAt(val at: Instant) : CurtainChange
+internal sealed interface CurtainChange
+internal data object Cleared : CurtainChange
+internal class CurtainAt(val at: Instant) : CurtainChange
 
-private fun findRun(project: DaoProject, uuidText: String): DaoShowRun? {
+/**
+ * Changes [project]'s run [uuidText]: its type, its show report (`""` clears it) and its curtain, each
+ * left alone when null. Tells the live recorder, announces it, and answers the run, or null when the
+ * project has no such run. The PATCH route's and `set_show_run`'s one write.
+ */
+internal fun changeShowRun(
+    state: State,
+    project: DaoProject,
+    uuidText: String,
+    kind: ShowRunKind?,
+    report: String?,
+    curtain: CurtainChange? = null,
+): ShowRunDto? {
+    val run = transaction(state.database) {
+        val run = findRun(project, uuidText) ?: return@transaction null
+        kind?.let { run.kind = it }
+        if (report != null) run.showReport = report.ifEmpty { null }
+        when (curtain) {
+            Cleared -> run.curtainAt = null
+            is CurtainAt -> run.curtainAt = curtain.at.truncatedTo(java.time.temporal.ChronoUnit.MILLIS)
+            null -> Unit
+        }
+        run.toDto()
+    } ?: return null
+    if (state.isCurrentProject(project)) state.show.showRunRecorder.runEdited(UUID.fromString(run.uuid))
+    state.show.fixtures.showRunsChanged(project.id.value)
+    return run
+}
+
+/** [project]'s runs, newest first, with their marks. Inside a transaction. */
+internal fun showRunsOf(project: DaoProject): List<ShowRunDto> =
+    DaoShowRun.find { DaoShowRuns.project eq project.id }
+        .with(DaoShowRun::marks)
+        .sortedWith(compareByDescending<DaoShowRun> { it.startedAt }.thenBy { it.uuid })
+        .map { it.toDto() }
+
+/** [project]'s run [uuidText], or null. Inside a transaction. */
+internal fun findRun(project: DaoProject, uuidText: String): DaoShowRun? {
     val uuid = runCatching { UUID.fromString(uuidText) }.getOrNull() ?: return null
     return DaoShowRun.find { (DaoShowRuns.uuid eq uuid) and (DaoShowRuns.project eq project.id) }.firstOrNull()
 }

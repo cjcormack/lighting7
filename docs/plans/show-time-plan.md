@@ -201,8 +201,8 @@ title*. Never merge a later session's PR before an earlier one.
 | 1 | Runs as records | merged | claude/epic-goldberg-7xdfgz | [#561](https://github.com/cjcormack/lighting7/pull/561) | bb7590b |
 | 2 | The recorder and the live clock | merged | claude/show-time-hqlmo4 | [#562](https://github.com/cjcormack/lighting7/pull/562) | 8f86d66 |
 | 3 | The header chip and its panel | merged | claude/pensive-edison-t5oehl | [#563](https://github.com/cjcormack/lighting7/pull/563) | b556bf9 |
-| 4 | Runs and the run report | in review | claude/show-time-g4nuzt | | |
-| 5 | Show time over MCP | planned | | | |
+| 4 | Runs and the run report | in review | claude/show-time-g4nuzt | [#564](https://github.com/cjcormack/lighting7/pull/564) | a974e9e |
+| 5 | Show time over MCP | in review | claude/practical-sagan-d7le55 | | |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
@@ -391,6 +391,20 @@ The tables, their sync and their REST, with nothing writing runs yet but the rou
   flip to `done`.
 - **Checks:** `./gradlew compileTestKotlin`, then `./gradlew test --tests` for `ai.*` and `mcp.*`. No
   frontend change.
+- **As built:** the tools' executors are `ai/ShowTimeTools.kt`, beside the schemas in
+  `AiToolSchemas.kt` and the dispatch in `AiTools.kt`. `get_current_state`'s part is `show_time`
+  (the other parts are snake case) and answers as `showTime`. `get_show_runs` lists without marks
+  and reads one run with them, each closed mark carrying `lengthMs`; `current` marks the run the
+  clock holds. `set_show_run` writes through the PATCH route's write, now `changeShowRun` in
+  `routes/projectShowRuns.kt`, and takes no curtain; without `runId` it is the held run only while
+  that has not come down and started on today's show day (a desk left up overnight holds last night's
+  run until the next Start), so after Down Claude names the run. On a run not recorded it refuses
+  rather than turning recording on, which stays the operator's in the panel. The instructions'
+  sentence points at `get_show_runs` with a `runId`, not the report, since only the one-run form
+  carries the marks' lengths: a departure from the plan's wording.
+  No test pinned the instructions' text, so `McpShowTimeTest` does. The manual-validation row is
+  `FU-MANUAL-SHOW-TIME`, the whole of §9 in one evening, since no earlier session filed one.
+  Every glossary row of the plan is `done`; *Show time* is keyed by the two docs that say it.
 
 ## 6. Migration
 

@@ -15,6 +15,7 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 
 | Item | What it proves | Origin |
 |---|---|---|
+| [`FU-MANUAL-SHOW-TIME`](#fu-manual-show-time) | a dress run of the show records its pre-show, both acts with their scenes, the interval and Down, and GO BACK changes nothing; the chip reads right at every width on the desk, a laptop and the phone runner; the run report shows Act 1's scenes against the performance average; a run synced to a second desk keeps its runs; a run not recorded leaves nothing; Claude answers how long Act 2 ran and tags tonight's run | [Show time](show-time-plan.md) S5, 2026-12-08 |
 | [`FU-MANUAL-TWINSHOT-FIRE`](#fu-manual-twinshot-fire) | a Twin Shot fires one tube, both tubes from *fire all loaded*, and a tube fired while its partner's fire is held, each with the tube's channel raised before the master; a cue event's 2 s fire sets off every tube; a held panel fire keeps the channels up until let go | Confetti fire sequence, 2026-12-07 |
 | [`FU-MANUAL-PYRO-ARM-PAD`](#fu-manual-pyro-arm-pad) | on the X-Touch, a button showing the *Arm pyro* pad lights on a press, goes out at the 60 s lapse and when a stack stops, stays lit in Blind, and a press under a venue hold toasts on the desk | [Pyro](completed/pyro-plan.md) S5, 2026-12-06 |
 | [`FU-MANUAL-CHECK-NUDGE`](#fu-manual-check-nudge) | a Robe 575 nudged from the stage onto a mark with Check's pad, *Fine* for the last of it, and stored with *Set locate from here*, comes up on that mark in the next check and on Locate | [Phone views](completed/phone-views-plan.md) S4, 2026-12-05 |
@@ -193,6 +194,39 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 | [`FU-MANUAL-FX-TEMPLATE-PADS`](#fu-manual-fx-template-pads) | a palette that holds an FX is authored, busked and tracked exactly as a value palette is | FX templates, 2026-09-02 |
 | [`FU-MANUAL-BUSK-LAYOUT`](#fu-manual-busk-layout) | the page the operator built runs a show: banks, solo across all three kinds, and pads placed from elsewhere | Busk layout, 2026-09-05 |
 | [`FU-MANUAL-TEMPLATE-EMITTERS`](#fu-manual-template-emitters) | an explicitly-set white / amber / UV reaches the light, and a colour palette that names one refuses as a whole | Template emitters, 2026-09-09 |
+
+---
+
+## `FU-MANUAL-SHOW-TIME`
+
+**What it proves**: show time and its runs work through a real evening, end to end: the recorder
+follows the GOs, the chip and the run report read what it wrote, the runs sync, and Claude can read
+and tag them. This is the show-time plan's §9 in one sitting.
+
+**Why it is here**: `ShowRunRecorderTest`, the chip's and the report's tests and `McpShowTimeTest`
+drive each part on a fixed clock with seeded stacks; only the show itself, with its prompt book, a
+real evening's GOs and the screens it is run from, shows that they add up.
+
+**Test**, on the desk with the current show, its prompt book's act and scene bookmarks, a curtain time
+and an interval length set:
+
+1. Start the show as a *Dress rehearsal* and run it through: pre-show counting down to curtain up,
+   Act 1 with its scenes, the interval counting down and turning amber past its length, Act 2, and
+   Down at house lights to full. GO BACK once during Act 2: the phase and the scene stay put.
+2. Watch the chip throughout on the desk, a laptop at a narrow window and the phone runner: it reads
+   right at every width, and Start and Stop sit in the same place.
+3. Open *All runs →*: the run is listed as a dress rehearsal, and a performance's report shows Act 1's
+   scenes against the performance average.
+4. Push, then pull on a second desk: the runs are there. A desk on a format before v66 refuses the
+   repo. Restore an older snapshot on the first desk: the runs stay.
+5. Start again with *Not recorded* chosen, GO a few cues and Stop: no run is listed, here or on the
+   second desk after a push.
+6. Ask Claude over the connector how long Act 2 ran last night, then to tag tonight's run as a
+   preview: its answer matches the report, and the panel shows *Preview*.
+
+Record anything that read wrong, with the step and the screen.
+
+An evening's show, plus 20 minutes.
 
 ---
 
