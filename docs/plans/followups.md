@@ -3421,7 +3421,7 @@ file's git history; durable mechanism notes belong in `docs/*-engineering.md`.
 - `FU-BUSK-AI-LAYOUT` — `set_busk_layout` lays pages, rows, columns and banks out over the whole-page write,
   and `set_busk_pads` inserts and moves pads (busk-surface-mcp plan).
 - `FU-SURFACE-PLAYBACK-LEVEL` — `playbackLevel` holds a group's or fixture's attribute as a Layer 4
-  contributor at the fader's weight, which Clear, Record and Update never see (busk-surface-mcp plan D14).
+  contributor at the fader's share of each head's range, which Clear, Record and Update never see (busk-surface-mcp plan D14).
 - `FU-SURFACE-ENCODER-FINE` — `fine` on an encoder's push moves that encoder a quarter step a detent
   from where it stood (busk-surface-mcp plan D15).
 - `FU-SURFACE-PROGRAMMER-ENCODERS` — `highlight`, `fxSize`, `fadeTime` and `cueScroll`, and

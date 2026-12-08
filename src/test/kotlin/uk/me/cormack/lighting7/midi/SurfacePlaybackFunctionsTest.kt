@@ -76,6 +76,23 @@ class SurfacePlaybackFunctionsTest : RouteIntegrationTest() {
     }
 
     @Test
+    fun `a playback level on an LTP attribute puts out the fader's share, not its full value`() {
+        LocateTestSupport.seedFixture(state, projectId, "hazer", "hazer", 30)
+        fun fan() = (state.show.fxEngine.layerResolver.currentCueLayerState[CueAssignmentResolver.Key.fixture("hazer", "fanSpeed")]
+            as? CueAssignmentResolver.AttributeValue.Slider)?.value?.toInt()
+        val fanSpeed = Binding(Does.PlaybackLevel("fanSpeed"), Subject.Fixture("hazer"))
+
+        fader(fanSpeed, 32)
+        assertEquals(64, fan(), "a quarter of the fader is a quarter of the range")
+        fader(fanSpeed, 64)
+        assertEquals(129, fan())
+        fader(fanSpeed, 127)
+        assertEquals(255, fan())
+        fader(fanSpeed, 0)
+        assertNull(fan())
+    }
+
+    @Test
     fun `a playback level on a target with no such head is refused, and a percent button sets it`() {
         seedHexes()
         val refused = assertIs<ActionOutcome.Refused>(fader(Binding(Does.PlaybackLevel("zoom"), Subject.Fixture("hex-1")), 100))
