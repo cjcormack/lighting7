@@ -345,7 +345,7 @@ internal class FxSampler(
         val aims = painting.map { AimMemory() }
         val contexts = painting.mapIndexed { i, (_, member) -> member.context.aimingFrom(aims[i]) }
         val weights = painting.mapIndexed { i, (effect, _) ->
-            FxBlend.weight(dynamics[i].amount, ENVELOPE, view.stackAmount(effect)) * view.replaced(effect, key, attribute)
+            FxBlend.weight(dynamics[i].stageAmount, ENVELOPE, view.stackAmount(effect)) * view.replaced(effect, key, attribute)
         }
         // An FX whose object cannot be built (its type no longer registered) holds, as one that throws.
         val stateful = painting.map { (effect, _) ->

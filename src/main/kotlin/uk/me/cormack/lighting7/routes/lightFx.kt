@@ -68,6 +68,14 @@ internal fun Route.routeApiRestFx(state: State) {
             call.respond(HttpStatusCode.OK)
         }
 
+        post<FxId.Bypass> {
+            respondBypass(state.show.fxEngine.bypassFx(it.parent.id, bypassed = true), it.parent.id)
+        }
+
+        delete<FxId.Bypass> {
+            respondBypass(state.show.fxEngine.bypassFx(it.parent.id, bypassed = false), it.parent.id)
+        }
+
         // Update a running effect — in place, or, with `targets` naming some of its heads, by
         // splitting those heads off (apply-model plan §3.4). The parsing is [applyFxUpdate]'s,
         // shared with the `updateFx` socket frame so the two doors cannot drift.
@@ -135,6 +143,9 @@ data class FxId(val id: Long) {
 
     @Resource("/resume")
     data class Resume(val parent: FxId)
+
+    @Resource("/bypass")
+    data class Bypass(val parent: FxId)
 
     @Resource("/reset")
     data class Reset(val parent: FxId)
@@ -265,11 +276,12 @@ data class IndirectFxDto(
     /** See [FxDto.ownBpm] and [FxDto.natural]. */
     val ownBpm: Double? = null,
     val natural: Boolean = false,
-    /** See [FxDto.amount], [FxDto.direction], [FxDto.runs] and [FxDto.spent]. */
+    /** See [FxDto.amount], [FxDto.direction], [FxDto.runs], [FxDto.spent] and [FxDto.bypassed]. */
     val amount: Double = 1.0,
     val direction: String = "FORWARD",
     val runs: Int? = null,
     val spent: Boolean = false,
+    val bypassed: Boolean = false,
     /** See [FxDto.spread] and its three siblings. */
     val spread: Double = 1.0,
     val wings: Int = 1,
@@ -401,8 +413,26 @@ internal const val CODE_FX_SPLIT_NOT_LOCAL = "FX_SPLIT_NOT_LOCAL"
 /** `programmer.moveFx` named an FX that is not Local, as the moved FX or as `above` (FX editor plan §3.5). */
 internal const val CODE_FX_MOVE_NOT_LOCAL = "FX_MOVE_NOT_LOCAL"
 
-/** `programmer.fxToFront` named an FX below the programmer band, which no programmer value dates against (hall-notes D5). */
+/**
+ * `programmer.fxToFront` named an FX below the programmer band, which no programmer value dates
+ * against (hall-notes D5), or a bypass did, which only the programmer's FX take.
+ */
 internal const val CODE_FX_NOT_PROGRAMMER = "FX_NOT_PROGRAMMER"
+
+/** The refusal of a bypass of [fxId] that is not the programmer's, for the REST reply and the `fxError` frame. */
+internal fun notProgrammerBypassMessage(fxId: Long) = "FX $fxId is not the programmer's — only a programmer FX is bypassed"
+
+private suspend fun RoutingContext.respondBypass(outcome: FxEngine.BypassOutcome, fxId: Long) {
+    when (outcome) {
+        FxEngine.BypassOutcome.DONE -> call.respond(HttpStatusCode.OK)
+        FxEngine.BypassOutcome.NOT_FOUND -> call.respond(
+            HttpStatusCode.NotFound, ErrorResponse("FX $fxId is not running", CODE_FX_NOT_FOUND),
+        )
+        FxEngine.BypassOutcome.NOT_PROGRAMMER -> call.respond(
+            HttpStatusCode.Conflict, ErrorResponse(notProgrammerBypassMessage(fxId), CODE_FX_NOT_PROGRAMMER),
+        )
+    }
+}
 
 /** What [applyFxUpdate] did. */
 internal sealed interface FxUpdateOutcome {
@@ -814,6 +844,7 @@ private fun FxInstance.toIndirectDto() = IndirectFxDto(
     cycleUnit = storedCycleUnit,
     start = dynamics.start.name,
     spent = spent,
+    bypassed = dynamics.bypassed,
 )
 
 /**

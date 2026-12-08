@@ -335,6 +335,7 @@ See `docs/fixtures-engineering.md` §"Venue parks".
 | `removeFx` | `fxId: Long` | Replies `fxChanged(REMOVED, id)` |
 | `pauseFx` | `fxId: Long` | Replies `fxChanged(UPDATED, id)` |
 | `resumeFx` | `fxId: Long` | Replies `fxChanged(UPDATED, id)` |
+| `bypassFx` / `endBypassFx` | `fxId: Long` | `POST` / `DELETE /fx/{id}/bypass` as frames. Replies `fxChanged(UPDATED, id)` \| `fxError` (`FX_NOT_FOUND`; `FX_NOT_PROGRAMMER` for a bypass of an FX the programmer does not hold) |
 | `clearFx` | — | Replies `fxChanged(CLEARED)` |
 | `programmer.moveFx` | `fxId: Long`, `above: Long?` | Replies `fxChanged(UPDATED, id)` per FX whose priority moved \| `fxError` |
 | `programmer.fxToFront` | `fxId: Long` | Replies `fxChanged(UPDATED, id)` \| `fxError` |

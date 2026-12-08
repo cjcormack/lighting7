@@ -684,6 +684,7 @@ class AiTools(private val state: State) {
                             if (dyn.start != FxStart.FREE) put("start", dyn.start.name)
                             put("blendMode", effect.blendMode.name)
                             put("isRunning", effect.isRunning)
+                            if (dyn.bypassed) put("bypassed", true)
                             if (effect.leaving) put("leaving", true)
                             effect.cueId?.let { put("cueId", it) }
                             effect.cueStackId?.let { put("cueStackId", it) }

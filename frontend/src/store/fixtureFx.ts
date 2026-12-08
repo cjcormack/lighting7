@@ -460,6 +460,11 @@ export interface ActiveFx {
   /** An included Look effect, or one standing for a cue child, changed since: what Update would write back. */
   editedSinceInclude?: boolean
   /**
+   * Bypassed: its clock runs but it paints nothing, so what is underneath shows. The programmer's
+   * alone — never stored or recorded, and never counted in `editedSinceInclude`.
+   */
+  bypassed?: boolean
+  /**
    * Where a programmer value written after this programmer FX holds it back (hall-notes D5): each
    * head with the attribute the FX lands on there (a wheel head's may differ from `attribute`), the
    * desk's own answer from its last pass, drawn and never worked out here. Absent or empty when it
@@ -560,6 +565,15 @@ export const fixtureFxApi = restApi.injectEndpoints({
       invalidatesTags: ['FixtureFx'],
     }),
 
+    /** Bypass an effect or end its bypass: `POST` / `DELETE /fx/{id}/bypass`, a fixture's or a group's alike. */
+    setFxBypass: build.mutation<void, { id: number; bypassed: boolean }>({
+      query: ({ id, bypassed }) => ({
+        url: `fx/${id}/bypass`,
+        method: bypassed ? 'POST' : 'DELETE',
+      }),
+      invalidatesTags: ['FixtureFx', 'GroupActiveFxList'],
+    }),
+
     resumeFx: build.mutation<void, { id: number; fixtureKey: string }>({
       query: ({ id }) => ({
         url: `fx/${id}/resume`,
@@ -583,6 +597,7 @@ export const {
   useRemoveFxMutation,
   usePauseFxMutation,
   useResumeFxMutation,
+  useSetFxBypassMutation,
   useResetFxToPaletteMutation,
 } = fixtureFxApi
 

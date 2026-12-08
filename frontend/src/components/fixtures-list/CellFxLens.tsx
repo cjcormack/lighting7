@@ -83,7 +83,7 @@ const liveDesk = (): LensDesk => ({
  * cannot see directly, so it is read off provenance: the desk names no effect on a key whose every
  * painter it skipped, so a running, weighted effect under a key provenance gives to a cue is one a
  * layer above has stomped. The weight's other factors are checked first, so an effect at no size,
- * an envelope at nothing, a leaving or spent one, or a stack at FX amount 0 is never called stomped.
+ * an envelope at nothing, a bypassed, leaving or spent one, or a stack at FX amount 0 is never called stomped.
  */
 export function lensHeldReason(effect: ActiveFx, heads: readonly string[], desk: LensDesk): { reason: LensHeldReason; on: number } | null {
   if (isHeldByBlind(effect, desk.blind)) return { reason: 'BLIND', on: heads.length }
@@ -95,7 +95,7 @@ export function lensHeldReason(effect: ActiveFx, heads: readonly string[], desk:
 }
 
 function couldPaint(effect: ActiveFx, desk: LensDesk): boolean {
-  if (!effect.isRunning || effect.spent === true || effect.leaving === true) return false
+  if (!effect.isRunning || effect.bypassed === true || effect.spent === true || effect.leaving === true) return false
   if ((effect.amount ?? 1) <= 0 || effect.intensityMultiplier <= 0) return false
   return effect.cueStackId == null || desk.stackFxAmount(effect.cueStackId) > 0
 }
@@ -230,13 +230,15 @@ export function CellFxLens({
       .map((k) => k.targetKey)
     return { effect, heads, held: lensHeldReason(effect, heads, desk) }
   })
-  // The chip names the effect on stage: the first in the desk's order that is not held back.
-  const shown = Math.max(0, lines.findIndex((line) => line.held == null))
+  // The chip names the effect on stage: the first in the desk's order that is neither held back nor
+  // bypassed, else the first, drawn as not on stage.
+  const shown = Math.max(0, lines.findIndex((line) => line.held == null && line.effect.bypassed !== true))
   const title = [
     ...lines.map(({ effect, heads, held }) =>
       [
         `${effect.fxType} · ${effect.attribute} · ${lensDivision(effect)}`,
         !effect.isRunning ? 'paused' : null,
+        effect.bypassed === true ? 'bypassed' : null,
         held == null ? null : `${LENS_REASON_WORDS[held.reason]}${heads.length > 1 ? ` on ${held.on} of ${heads.length}` : ''}`,
       ]
         .filter(Boolean)
@@ -278,6 +280,7 @@ const LensChip = memo(function LensChip({
   const held = reasons.split(',').map((reason) => (reason === '' ? null : (reason as LensHeldReason)))
   const effect = effects[shown]
   const reason = held[shown]
+  const bypassed = reason == null && effect.bypassed === true
   const more = effects.length - 1
 
   const chip = (
@@ -286,7 +289,8 @@ const LensChip = memo(function LensChip({
       type="button"
       data-fx-lens={effect.id}
       data-held-reason={reason ?? undefined}
-      aria-label={`${effect.fxType}${reason != null ? `, ${LENS_REASON_WORDS[reason]}` : ''} — edit`}
+      data-bypassed={bypassed || undefined}
+      aria-label={`${effect.fxType}${reason != null ? `, ${LENS_REASON_WORDS[reason]}` : bypassed ? ', bypassed' : ''} — edit`}
       title={title}
       // Its own gesture: neither the marquee's drag nor the cell's selection.
       onPointerDown={(e) => e.stopPropagation()}
@@ -300,7 +304,7 @@ const LensChip = memo(function LensChip({
         // the 18px gutter. Above an Output cell's jump overlay, and live where the cell is not.
         'pointer-events-auto absolute top-0 right-px z-10',
         LENS_CHIP_FACE,
-        lensChipTone(reason != null),
+        bypassed ? 'bg-background text-amber-600 ring-1 ring-amber-500/60 ring-inset dark:text-amber-400' : lensChipTone(reason != null),
       )}
     >
       <AudioWaveform className="size-2 shrink-0" aria-hidden />
@@ -332,7 +336,9 @@ const LensChip = memo(function LensChip({
                 }}
               >
                 <AudioWaveform className="size-3.5 text-violet-400" />
-                <span className={cn('flex-1', held[i] != null && 'line-through text-muted-foreground')}>{each.fxType}</span>
+                <span className={cn('flex-1', held[i] != null && 'line-through text-muted-foreground', held[i] == null && each.bypassed === true && 'text-muted-foreground')}>
+                  {each.fxType}
+                </span>
                 <span className="font-mono text-[10px] text-muted-foreground">{lensDivision(each)}</span>
               </DropdownMenuItem>
             ))}

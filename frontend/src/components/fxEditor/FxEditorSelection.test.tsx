@@ -218,6 +218,13 @@ describe('the list', () => {
     expect(card(20).querySelector('[data-fx-origin]')).toBeNull()
   })
 
+  it('marks a bypassed FX card, and only that one', () => {
+    mocks.effects = [fx(10, { bypassed: true }), fx(20)]
+    draw()
+    expect(within(card(10)).getByRole('img', { name: 'Bypassed' })).toBeInTheDocument()
+    expect(within(card(20)).queryByRole('img', { name: 'Bypassed' })).toBeNull()
+  })
+
   it('says what each lane sits on', () => {
     draw()
     expect(within(lane('INTENSITY')).getByText(/^Underneath/)).toHaveTextContent('Underneath · Q12 60 %')

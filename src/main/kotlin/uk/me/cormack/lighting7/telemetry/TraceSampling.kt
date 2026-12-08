@@ -82,7 +82,9 @@ object TraceSampling {
         )) put(type, WsKind.SNAPSHOT)
         for (type in listOf(
             "busk.setPage",
+            "bypassFx",
             "clearFx",
+            "endBypassFx",
             "hand.drop",
             "hand.pickUp",
             "parkChannel",

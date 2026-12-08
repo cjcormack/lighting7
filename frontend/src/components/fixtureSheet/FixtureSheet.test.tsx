@@ -40,6 +40,7 @@ vi.mock('@/store/fixtureFx', () => ({
   useActiveFxQuery: () => ({ data: wire.effects }),
   usePauseFxMutation: () => [vi.fn()],
   useResumeFxMutation: () => [vi.fn()],
+  useSetFxBypassMutation: () => [vi.fn()],
   useRemoveFxMutation: () => [vi.fn()],
 }))
 const removeGroupFx = vi.hoisted(() => vi.fn(() => ({ unwrap: () => Promise.resolve() })))

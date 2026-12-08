@@ -93,6 +93,7 @@ internal fun restHistoryLabel(path: String, method: HttpMethod = HttpMethod.Post
     if (method == HttpMethod.Delete) {
         return when (words.lastOrNull()) {
             "fx" -> "Stop FX"
+            "bypass" -> "End FX bypass"
             null -> "Delete"
             else -> "Delete " + words.last().removeSuffix("s").replace('-', ' ')
         }
@@ -100,6 +101,7 @@ internal fun restHistoryLabel(path: String, method: HttpMethod = HttpMethod.Post
     return when (words.lastOrNull()) {
         "fan" -> "Fan"
         "aim" -> "Aim"
+        "bypass" -> "Bypass FX"
         "focus" -> "Focus here"
         "fx" -> if (words.getOrNull(words.size - 2) == "programmer") "Add FX" else "Change FX"
         "toggle" -> when {
@@ -186,6 +188,8 @@ internal fun socketHistoryLabel(message: InMessage): String = when (message) {
     is RemoveFxInMessage -> "Stop FX"
     is PauseFxInMessage -> "Pause FX"
     is ResumeFxInMessage -> "Resume FX"
+    is BypassFxInMessage -> "Bypass FX"
+    is EndBypassFxInMessage -> "End FX bypass"
     is ClearFxInMessage -> "Stop all FX"
     is ProgrammerFxToFrontInMessage -> "Bring FX to front"
     else -> message::class.java.getAnnotation(kotlinx.serialization.SerialName::class.java)?.value

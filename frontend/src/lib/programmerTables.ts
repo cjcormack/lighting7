@@ -252,7 +252,10 @@ export function parseFxHome(raw: string | null): FxHome | null {
   return raw === 'yours' || raw === 'layer' || raw === 'cue' || raw === 'base' ? raw : null
 }
 
-/** What an effect is doing, as the desk reports it — the State column and its sort. */
+/**
+ * What an effect is doing, as the desk reports it — the State column and its sort. Bypass is not
+ * one of them: it rides beside any state (`bypassed`), so a paused or held FX still says so.
+ */
 export type FxState = 'running' | 'paused' | 'held' | 'spent' | 'leaving'
 
 export function fxStateOf(effect: Pick<ActiveFx, 'isRunning' | 'spent' | 'leaving'>, heldByBlind: boolean): FxState {

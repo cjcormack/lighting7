@@ -1,5 +1,5 @@
 import { useCallback } from 'react'
-import { usePauseFxMutation, useRemoveFxMutation, useResumeFxMutation } from '@/store/fixtureFx'
+import { usePauseFxMutation, useRemoveFxMutation, useResumeFxMutation, useSetFxBypassMutation } from '@/store/fixtureFx'
 import type { ActiveFx } from '@/store/fixtureFx'
 import { usePauseGroupFxMutation, useRemoveGroupFxMutation, useResumeGroupFxMutation } from '@/store/groups'
 
@@ -22,6 +22,17 @@ export function useToggleFxPause(): (effect: ActiveFx) => void {
       request.unwrap().catch(() => {})
     },
     [pauseFx, pauseGroupFx, resumeFx, resumeGroupFx],
+  )
+}
+
+/** Bypass one effect or end its bypass, flipping what the desk last reported. */
+export function useToggleFxBypass(): (effect: Pick<ActiveFx, 'id' | 'bypassed'>) => void {
+  const [setFxBypass] = useSetFxBypassMutation()
+  return useCallback(
+    (effect: Pick<ActiveFx, 'id' | 'bypassed'>) => {
+      setFxBypass({ id: effect.id, bypassed: effect.bypassed !== true }).unwrap().catch(() => {})
+    },
+    [setFxBypass],
   )
 }
 

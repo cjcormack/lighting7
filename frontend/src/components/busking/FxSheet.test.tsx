@@ -24,6 +24,7 @@ vi.mock('@/store/fixtureFx', () => ({
   useFxLibraryQuery: () => ({ data: [] }),
   usePauseFxMutation: () => [vi.fn()],
   useResumeFxMutation: () => [vi.fn()],
+  useSetFxBypassMutation: () => [vi.fn()],
   useRemoveFxMutation: () => [vi.fn()],
   useSplitFx: () => ({ splitFx, splitting: false }),
   isFxSplit: (answer: object) => 'splitFxId' in answer,

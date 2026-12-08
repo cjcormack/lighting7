@@ -305,6 +305,7 @@ function sameLensFields(a: ActiveFx, b: ActiveFx): boolean {
       a.timingSource === b.timingSource &&
       a.ownBpm === b.ownBpm &&
       a.isRunning === b.isRunning &&
+      a.bypassed === b.bypassed &&
       a.programmerOwned === b.programmerOwned &&
       a.spent === b.spent &&
       a.leaving === b.leaving &&

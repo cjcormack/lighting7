@@ -161,6 +161,8 @@ export interface GroupActiveFx {
   start?: FxStart
   /** A programmer layer's N-shot that has run its count, kept painting nothing until its layer goes. */
   spent?: boolean
+  /** Running on its clock and painting nothing. See `ActiveFx.bypassed`. */
+  bypassed?: boolean
 }
 
 // === Group Property Types ===
