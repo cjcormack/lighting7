@@ -218,6 +218,10 @@ internal fun performProgrammerRecord(
     }
     state.show.programmerStore.rebaseLayers(recordedLayerIds) { rowOfLayer[it.layerId] }
     stampWrittenFxOrigins(state, written.outcome, recording)
+    val bypassWarnings = if (mode == RecordMode.REMOVE) emptyList() else bypassedFxWarnings(
+        writtenAdHocInstances(state, recording, written.outcome) +
+            state.show.fxEngine.getActiveFx().filter { effect -> effect.programmerLayerId?.let { rowOfLayer[it] } != null },
+    )
     val recordedInto = IncludedTarget.cue(written.outcome.cueId, written.entry?.id?.value)
     refreshSourceKeys(state, recordedInto)
     state.show.programmerStore.recordedValues = baseline
@@ -240,7 +244,7 @@ internal fun performProgrammerRecord(
     }
 
     return RecordCoreResult.Ok(
-        outcome = written.outcome,
+        outcome = written.outcome.copy(warnings = written.outcome.warnings + bypassWarnings),
         details = written.details,
         stackId = written.entry?.stackId,
         republishedLive = republished,
@@ -280,6 +284,21 @@ private fun stampWrittenFxOrigins(
     }
     if (stamped) state.show.fxEngine.republishFxStates()
 }
+
+/** The live instances [outcome] wrote as cue children, each the one [recording] captured it from. */
+private fun writtenAdHocInstances(state: State, recording: ProgrammerRecording, outcome: CueWriteOutcome): List<FxInstance> =
+    recording.adHocSourceIds.zip(outcome.fxChildren).mapNotNull { (effectId, childUuid) ->
+        if (effectId == null || childUuid == null) null else state.show.fxEngine.getFx(effectId)
+    }
+
+/**
+ * A warning for each bypassed FX among [written]: Bypass is the programmer's alone and never
+ * stored, so the write recorded the FX running.
+ */
+internal fun bypassedFxWarnings(written: Collection<FxInstance>): List<String> =
+    written.distinct().filter { it.dynamics.bypassed }.map {
+        "${it.effect.name} on ${it.target.targetKey} recorded running: it was bypassed in the programmer"
+    }
 
 /** [this] with [scenery]'s write folded in, its warnings beside the lighting ones. */
 private fun CueWriteOutcome.withScenery(scenery: SceneryRecordOutcome) =
@@ -505,6 +524,7 @@ internal fun performProgrammerUpdate(
     // The cue rows the layers Update added were written as, so the stack can be keyed to them after.
     var addedLayerRows = emptyMap<Int, Int>()
     var writtenLayerIds = emptySet<Int>()
+    val bypassedWritten = LinkedHashSet<FxInstance>()
     for (cueId in cueIds) {
         val entries = plans[cueId].orEmpty()
         val recording = recordingForUpdate(state, entries, includeFx)
@@ -558,6 +578,7 @@ internal fun performProgrammerUpdate(
                 effect.programmerOrigin.let { it == null || it.cueId == cueId }
             }
         }
+        bypassedWritten += writtenAdHocInstances(state, recording, written)
         results += ProgrammerUpdateResult(
             cueId = cueId,
             cueStackId = stackId,
@@ -574,6 +595,11 @@ internal fun performProgrammerUpdate(
         if (modeLabel == "A" && written.scenery.warnings.isEmpty()) state.programmerScenery.rebaseline(project.id.value, written = true)
         if (modeLabel == "A") state.programmerTempo.rebaseline(project.id.value, written = true)
     }
+
+    if (results.isNotEmpty() && modeLabel == "A") {
+        bypassedWritten += state.show.fxEngine.getActiveFx().filter { it.programmerLayerId in writtenLayerIds }
+    }
+    warnings += bypassedFxWarnings(bypassedWritten)
 
     if (results.isNotEmpty()) {
         state.show.programmerStore.lastIncludedTarget?.takeIf { it.cueId in cueIds }?.let { refreshSourceKeys(state, it) }

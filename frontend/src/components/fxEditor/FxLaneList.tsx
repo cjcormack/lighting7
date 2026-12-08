@@ -1,5 +1,5 @@
 import { useState, type DragEvent, type KeyboardEvent } from 'react'
-import { ChevronDown, ChevronRight, GripVertical, Headphones, Pause, Play, Plus, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, EyeOff, GripVertical, Headphones, Pause, Play, Plus, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { ActiveFx, FxLibraryEntry } from '@/store/fixtureFx'
 import { moveLocalFx } from '@/store/fixtureFx'
@@ -211,6 +211,7 @@ function CardView({
   const direction = ownDirection !== newFxDirection(entry) ? ownDirection : null
   const coverage = coverageLabel(card)
   const heldByBlind = isHeldByBlind(effect, blind)
+  const bypassed = effect.bypassed === true
   const laterValue = laterValueHeads(effect, blind).length
   // The line below says the programmer's reason, with its count and its verb.
   const reasons = [...heldBack(effect.id)].filter((r) => (r !== 'BLIND' || !heldByBlind) && (r !== 'PROGRAMMER' || laterValue === 0))
@@ -256,7 +257,7 @@ function CardView({
         'group flex min-w-0 items-start gap-1 rounded-md border bg-background px-1.5 py-1 text-xs',
         picked && 'border-violet-500/70 bg-violet-500/[0.06]',
         droppable && 'border-dashed',
-        !effect.isRunning && 'opacity-70',
+        (!effect.isRunning || bypassed) && 'opacity-70',
       )}
     >
       {local ? (
@@ -277,6 +278,11 @@ function CardView({
         <span className="flex w-full min-w-0 items-center gap-1">
           <span className="truncate font-medium">{name}</span>
           {attribute != null && <span className="shrink-0 text-[10px] text-muted-foreground">{attribute}</span>}
+          {bypassed && (
+            <span role="img" aria-label="Bypassed" title="Bypassed" data-bypassed-mark className="shrink-0 text-amber-600 dark:text-amber-400">
+              <EyeOff className="size-3" />
+            </span>
+          )}
           {solo && (
             <span data-solo-mark className="shrink-0 rounded border border-sky-500/60 px-1 text-[9.5px] font-semibold text-sky-600 dark:text-sky-300">
               solo

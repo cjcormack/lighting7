@@ -2087,6 +2087,29 @@ class FxEngine(
         emitStateUpdate()
     }
 
+    /** What [bypassFx] did. */
+    enum class BypassOutcome { DONE, NOT_FOUND, NOT_PROGRAMMER }
+
+    /**
+     * Bypass an effect by ID, or end its bypass ([FxDynamics.bypassed]). Only a programmer-band
+     * effect is bypassed — a cue never runs one bypassed, and an adopted one sheds it in
+     * [returnAdoptedToCue], under the same lock — while ending a bypass is never refused. Coverage
+     * is unchanged, so no [fxListEpoch] bump: a bypassed effect's keys are still reset to the tier
+     * below each pass, which is what lets what is underneath show.
+     */
+    fun bypassFx(fxId: Long, bypassed: Boolean): BypassOutcome {
+        val effect = activeFx[fxId] ?: return BypassOutcome.NOT_FOUND
+        if (bypassed && !isProgrammerFxPriority(effect.priority)) return BypassOutcome.NOT_PROGRAMMER
+        if (effect.dynamics.bypassed != bypassed) touchLocal(listOf(effect))
+        synchronized(localRankLock) {
+            val current = activeFx[fxId] ?: return BypassOutcome.NOT_FOUND
+            if (bypassed && !isProgrammerFxPriority(current.priority)) return BypassOutcome.NOT_PROGRAMMER
+            current.bypass(bypassed)
+        }
+        emitStateUpdate()
+        return BypassOutcome.DONE
+    }
+
     /**
      * Remove all effects targeting a specific fixture.
      *
@@ -2262,7 +2285,7 @@ class FxEngine(
     /**
      * Give adopted instances back to the cues they came from (`CueHolds.handBackAdopted`): each takes
      * the tags, priority and running state its [AdoptedCueFx] names, and sheds everything the
-     * programmer gave it, its pause or resume included.
+     * programmer gave it, its pause or resume and its bypass included.
      */
     internal fun returnAdoptedToCue(returning: List<Pair<FxInstance, AdoptedCueFx>>) {
         if (returning.isEmpty()) return
@@ -2270,6 +2293,7 @@ class FxEngine(
         synchronized(localRankLock) {
             for ((effect, from) in returning) {
                 if (!from.running) effect.pause() else if (!effect.pausedByFailure) effect.resume()
+                effect.bypass(false)
                 effect.cueId = from.cueId
                 effect.cueStackId = from.cueStackId
                 effect.priority = from.priority

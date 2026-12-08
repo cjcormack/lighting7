@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
-import { ArrowUpToLine, Layers, LayoutGrid, ListOrdered, MoreHorizontal, Pause, Pencil, Play, Plus, Square } from 'lucide-react'
+import { ArrowUpToLine, EyeOff, Layers, LayoutGrid, ListOrdered, MoreHorizontal, Pause, Pencil, Play, Plus, Square } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -30,7 +30,7 @@ import { useCycleSeconds } from '@/components/fx/useCycleSeconds'
 import { parsePaletteRefUuid } from '@/components/fx/colourUtils'
 import { HeldBlindMark } from '@/components/fx/HeldBlindMark'
 import { BRING_TO_FRONT_TITLE, LaterValueMark, laterValueHeads, laterValueWords } from '@/components/fx/LaterValueMark'
-import { useStopFx, useToggleFxPause } from '@/components/fx/useFxControls'
+import { useStopFx, useToggleFxBypass, useToggleFxPause } from '@/components/fx/useFxControls'
 import { NewPaletteFromFxSheet } from '@/components/programmer/NewPaletteFromFxSheet'
 import { useCueLabel } from '@/components/fixtureSheet/fxLabels'
 import { homeOf, layerHomesOf, saveAsPaletteOffer } from './fxRows'
@@ -85,7 +85,7 @@ const SORT_KEYS: ReadonlySet<string> = new Set(['name', 'attribute', 'target', '
  * front* in the row's menu and on the bar.
  *
  * **A row's actions** — *Edit…*, *Save as palette…* behind `saveAsPaletteOffer`'s gate, *Stop* —
- * plus *Pause* / *Resume* (`useToggleFxPause`). *Edit…*, ⏎ and the name's double click are the
+ * plus *Pause* / *Resume* (`useToggleFxPause`) and *Bypass* / *End bypass* (`useToggleFxBypass`). *Edit…*, ⏎ and the name's double click are the
  * row's press, the host's [onOpenFx]: the FX tab selects its heads and opens it in the FX editor
  * (FX editor plan D1). The selected rows are published (`fxSelection.ts`): the Values grid rings
  * their cells.
@@ -115,8 +115,9 @@ export function AppliedFxTable({
   const { data: templates } = usePaletteListQuery({ projectId }, { skip: !Number.isFinite(projectId) })
   const blind = useProgrammerBlind()
   const togglePause = useToggleFxPause()
+  const toggleBypass = useToggleFxBypass()
   const stop = useStopFx()
-  const controls = useMemo(() => ({ togglePause, stop }), [stop, togglePause])
+  const controls = useMemo(() => ({ togglePause, toggleBypass, stop }), [stop, toggleBypass, togglePause])
   const coarse = useCoarsePointer()
   const cueLabel = useCueLabel()
 
@@ -180,6 +181,7 @@ export function AppliedFxTable({
           onOpen={() => openEditor(row)}
           onSave={() => setSaving(row.effect)}
           onTogglePause={() => controls.togglePause(row.effect)}
+          onToggleBypass={() => controls.toggleBypass(row.effect)}
           onStop={() => controls.stop(row.effect)}
         />
       ),
@@ -421,16 +423,26 @@ function fxColumns(band: AppliedBand): { columns: SheetColumn<FxSheetRow, FxColu
     label: 'State',
     width: '100px',
     value: () => undefined,
-    display: (row) =>
-      row.state === 'held' ? (
-        <span className="mx-1.5 flex min-w-0">
-          <HeldBlindMark />
+    display: (row) => {
+      const bypassed = row.effect.bypassed === true
+      if (bypassed && row.state === 'running') {
+        return <span className="mx-1.5 truncate text-xs text-amber-600 dark:text-amber-400">Bypassed</span>
+      }
+      return (
+        <span className="mx-1.5 flex min-w-0 items-center gap-1">
+          {row.state === 'held' ? (
+            <HeldBlindMark />
+          ) : (
+            <span className={cn('truncate text-xs', row.state !== 'running' && 'text-muted-foreground')}>{FX_STATE_LABELS[row.state]}</span>
+          )}
+          {bypassed && (
+            <span role="img" aria-label="Bypassed" title="Bypassed" className="shrink-0 text-amber-600 dark:text-amber-400">
+              <EyeOff className="size-3" />
+            </span>
+          )}
         </span>
-      ) : (
-        <span className={cn('mx-1.5 truncate text-xs', row.state !== 'running' && 'text-muted-foreground')}>
-          {FX_STATE_LABELS[row.state]}
-        </span>
-      ),
+      )
+    },
   }
 
   // Each set's floor — the name column and the tracks' minimums — fits its band: 0 within 1100, 1 within the iPad's 940.
@@ -520,6 +532,7 @@ function FxNameCell({
   onOpen,
   onSave,
   onTogglePause,
+  onToggleBypass,
   onStop,
 }: {
   row: FxSheetRow
@@ -532,6 +545,7 @@ function FxNameCell({
   onOpen: () => void
   onSave: () => void
   onTogglePause: () => void
+  onToggleBypass: () => void
   onStop: () => void
 }) {
   const { effect } = row
@@ -541,12 +555,12 @@ function FxNameCell({
       <span
         className={cn(
           'size-1.5 shrink-0 rounded-full',
-          row.heldByBlind ? 'bg-amber-500' : row.state === 'running' ? 'bg-violet-500' : 'bg-muted-foreground',
+          row.heldByBlind ? 'bg-amber-500' : row.state === 'running' && effect.bypassed !== true ? 'bg-violet-500' : 'bg-muted-foreground',
         )}
       />
       <span
-        className={cn('min-w-0 flex-1 truncate text-sm font-medium', !effect.isRunning && 'opacity-60')}
-        title={!effect.isRunning ? `${effect.fxType} — paused` : effect.fxType}
+        className={cn('min-w-0 flex-1 truncate text-sm font-medium', (!effect.isRunning || effect.bypassed === true) && 'opacity-60')}
+        title={[effect.fxType, !effect.isRunning && 'paused', effect.bypassed === true && 'bypassed'].filter(Boolean).join(' — ')}
         onDoubleClick={onOpen}
         onClick={
           openOnTap
@@ -563,6 +577,11 @@ function FxNameCell({
         <span className="shrink-0 font-mono text-[10px] text-muted-foreground">{effect.attribute}</span>
       )}
       {row.laterValue > 0 && <LaterValueMark count={row.laterValue} />}
+      {effect.bypassed === true && (
+        <Badge variant="outline" className="shrink-0 border-amber-500/50 px-1 py-0 text-[10px] text-amber-600 dark:text-amber-400" title="Running, painting nothing: what is underneath shows">
+          bypassed
+        </Badge>
+      )}
       {row.state === 'spent' && (
         <Badge variant="outline" className="shrink-0 border-dashed px-1 py-0 text-[10px] text-muted-foreground" title="Its runs are done">
           spent
@@ -585,6 +604,12 @@ function FxNameCell({
               {effect.isRunning ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
               {effect.isRunning ? 'Pause' : 'Resume'}
             </DropdownMenuItem>
+            {(effect.programmerOwned || effect.bypassed === true) && (
+              <DropdownMenuItem onClick={onToggleBypass}>
+                <EyeOff className="size-3.5" />
+                {effect.bypassed === true ? 'End bypass' : 'Bypass'}
+              </DropdownMenuItem>
+            )}
             {row.laterValue > 0 && (
               <DropdownMenuItem onClick={() => bringFxToFront(effect.id)} title={`${laterValueWords(row.laterValue)}. ${BRING_TO_FRONT_TITLE}`}>
                 <ArrowUpToLine className="size-3.5" />
@@ -620,7 +645,11 @@ function FxVerbs({
   palettes: Parameters<typeof saveAsPaletteOffer>[2]
   onEdit: (row: FxSheetRow) => void
   onSave: (row: FxSheetRow) => void
-  controls: { togglePause: (effect: ActiveFx) => void; stop: (effect: ActiveFx) => void }
+  controls: {
+    togglePause: (effect: ActiveFx) => void
+    toggleBypass: (effect: ActiveFx) => void
+    stop: (effect: ActiveFx) => void
+  }
 }) {
   const count = selected.length
   const first = selected[0]
@@ -628,6 +657,8 @@ function FxVerbs({
   const running = selected.filter((row) => row.effect.isRunning)
   const paused = selected.filter((row) => !row.effect.isRunning)
   const behind = selected.filter((row) => row.laterValue > 0)
+  const bypassed = selected.filter((row) => row.effect.bypassed === true)
+  const bypassable = selected.filter((row) => row.effect.programmerOwned && row.effect.bypassed !== true)
   return (
     <>
       <LibraryVerb
@@ -659,6 +690,21 @@ function FxVerbs({
           onClick={() => running.forEach((row) => controls.togglePause(row.effect))}
         />
       )}
+      {bypassable.length > 0 ? (
+        <LibraryVerb
+          icon={EyeOff}
+          label="Bypass"
+          title={`Bypass ${bypassable.length} FX: running, painting nothing`}
+          onClick={() => bypassable.forEach((row) => controls.toggleBypass(row.effect))}
+        />
+      ) : bypassed.length > 0 ? (
+        <LibraryVerb
+          icon={EyeOff}
+          label="End bypass"
+          title={`End the bypass of ${bypassed.length} FX`}
+          onClick={() => bypassed.forEach((row) => controls.toggleBypass(row.effect))}
+        />
+      ) : null}
       {behind.length > 0 && (
         <LibraryVerb
           icon={ArrowUpToLine}

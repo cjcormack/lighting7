@@ -892,10 +892,10 @@ class CueHolds internal constructor(
             fxEngine.speedMasters.master1Uuid().let { comparableFxSettings(it) == fresh.comparableFxSettings(it) }
 
     /**
-     * Whether another cue may take this instance over (P4): not a paused one — the
+     * Whether another cue may take this instance over (P4): not a paused or bypassed one — the
      * incoming cue's effect starts running — and not an N-shot, which is an accent each GO fires.
      */
-    private fun FxInstance.mayContinue(): Boolean = isRunning && dynamics.runs == null
+    private fun FxInstance.mayContinue(): Boolean = dynamics.let { it.isRunning && !it.bypassed && it.runs == null }
 
     /**
      * Whether this live instance runs the effect run [fresh] continues (stack-timeline plan D7): an

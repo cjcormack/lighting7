@@ -165,4 +165,11 @@ describe('the rows the tables show', () => {
     expect(fxStateOf({ isRunning: false }, false)).toBe('paused')
     expect(fxStateOf({ isRunning: true }, false)).toBe('running')
   })
+
+  it('leaves bypass out of the state: paused, held and running read the same bypassed or not', () => {
+    const bypassed = { bypassed: true }
+    expect(fxStateOf({ isRunning: false, ...bypassed }, false)).toBe('paused')
+    expect(fxStateOf({ isRunning: false, ...bypassed }, true)).toBe('held')
+    expect(fxStateOf({ isRunning: true, ...bypassed }, false)).toBe('running')
+  })
 })

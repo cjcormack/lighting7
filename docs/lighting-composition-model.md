@@ -232,6 +232,10 @@ silently miss heads. Omitting the mask, or naming all four families, means "ever
   Include holds a cue's list, which Update (Mode A) writes back. The holds run on stage at once over
   each master's live tempo, a GO moving only the live tempo underneath, and Blind stages them as it
   stages the rest of the programmer (`docs/fx-engineering.md` §"Live and held tempo").
+- **Bypass** — a bypassed FX (`FxDynamics.bypassed`) is recorded running at its own Amount: Bypass is
+  the programmer's alone, and a cue never starts an FX bypassed. The reply's `warnings` name each one,
+  as Record into a Look and Update's write-back do (`bypassedFxWarnings`). Bypass alone is no change
+  since Include, so Update writes nothing for it.
 
 **`record-look { mode: CREATE, asLayer: true, ... }`** is *Record → A new Look* and the Stack tab's
 *Make layer*, one call: the Look is written, then goes on top of the programmer's layer stack

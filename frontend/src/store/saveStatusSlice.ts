@@ -48,6 +48,7 @@ export const NON_SAVE_ENDPOINTS: ReadonlySet<string> = new Set([
   'removeFx',
   'pauseFx',
   'resumeFx',
+  'setFxBypass',
   'applyGroupFx',
   'removeGroupFx',
   'pauseGroupFx',

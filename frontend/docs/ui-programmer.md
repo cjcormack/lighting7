@@ -180,7 +180,10 @@ Release folds to its glyph and the scope line drops the fade.
   on its Own tempo gets `ownBpm` back, one on Natural `natural: true`, which is also how a wall-clock
   FX returns to unscaled, `FU-FX-RATE-MASTER-CLEAR`'s close); **Done** comes back
   to the list, landing any move the floor still held; **×** stops the FX, and pause / resume sit
-  beside it. A write the closed socket dropped is forgotten as sent, so the release resends it. The draft is the editor's own while it is open, so a
+  beside it with **Bypass** (`useToggleFxBypass`, `POST` / `DELETE fx/{id}/bypass`): the FX keeps its
+  clock and paints nothing, so the heads sit on what is underneath — the centres of an *Around*
+  movement, a fan's spread — without the Amount edit Update would write back. Pressed, it is amber
+  and says *Bypassed*; the desk reports it as `bypassed`, never stored. A write the closed socket dropped is forgotten as sent, so the release resends it. The draft is the editor's own while it is open, so a
   refetch never pulls a slider back under a finger; hosts key it on the FX's id *and* type, so
   the picker's swap opens a fresh one. **The fields ask four questions, then Advanced** (fx-settings
   plan D9), in this order in every host: *Speed*, the FX's own section, *Across the heads*, *Mix*.
@@ -1562,7 +1565,8 @@ popover and row C's Fan — and `AppliedTables.test.tsx` pins what the tables ca
   **FX** is two views, *Selection* (the FX editor, below) and *All* (`applied/AppliedFxTable.tsx`,
   Applied FX moved, unchanged columns, bands and verbs): `fx/active`, one row per instance in the
   desk's order; timing `Own 96`, *Natural* or the instance's master off the live bank, size, direction, runs
-  and *spent* the instance's fields, *held · Blind* `isHeldByBlind`; *Edit…*, *Pause* / *Resume*,
+  and *spent* the instance's fields, *held · Blind* `isHeldByBlind`, *Bypassed* and an amber *bypassed* mark
+  the desk's `bypassed`; *Edit…*, *Pause* / *Resume*, *Bypass* / *End bypass*,
   *Save as palette…* (`applied/fxRows.ts`' `saveAsPaletteOffer`), *Stop*. *Edit…*, ⏎ and the
   name's double click are the row's press, and under a finger (`useCoarsePointer`) a single tap on the
   name, since touch has no double click (hall-notes D17): it selects that FX's heads and opens it in *Selection*,
@@ -1668,7 +1672,7 @@ tab draw its graph strip, and the fixture sheet's tray opens it (session 7). Thi
   where a new Local FX lands. A card's family is the answer's, else its attribute's family on a
   head that carries it. A card names its attribute in words where the lane's family has several
   (`paletteAttributeFor`'s label — *UV*, *Zoom*), and its Direction only where it is not the FX
-  type's own (`newFxDirection`; Path's sweep presets bounce, by their own Direction). A layer's card has pause and no ×,
+  type's own (`newFxDirection`; Path's sweep presets bounce, by their own Direction). A bypassed FX's card dims like a paused one and carries the amber *Bypassed* eye beside its name. A layer's card has pause and no ×,
   as the busk FX tab's pad FX has none: stopping the instance alone, the layer respawns it on
   its next recook, so the layer is what lets it go.
 - **Nothing selected** (follow-ups D1, `fxEditorHead.ts`' `runningCards`): one line, then every
@@ -1918,7 +1922,7 @@ drives carries a violet chip — the wave and the Speed (`lensDivision`: `½ bea
 *a layer above stomps it*. A stomp the client cannot see directly, so it is read off provenance: the
 desk names no FX on a key whose every painter it skipped, so a running, weighted FX under a
 key provenance gives to a cue is stomped there — `lensHeldReason` checks the weight's other factors
-first (paused, spent, leaving, amount 0, envelope 0, its stack at FX amount 0), so none of those is ever
+first (paused, bypassed, spent, leaving, amount 0, envelope 0, its stack at FX amount 0), so none of those is ever
 called a stomp. A replacing busk stack fully in reads the same way there, so the lens words it as a
 stomp: `LENS_REASON_WORDS` has `REPLACED`'s *a replacing stack holds it back*, but nothing on this side
 can tell the two apart. A click opens `FxEditorPopover` on that FX, its split edit for the cell's batch;

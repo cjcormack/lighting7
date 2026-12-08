@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import { toast } from 'sonner'
-import { Pause, Play, X } from 'lucide-react'
+import { EyeOff, Pause, Play, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { isWallClock } from '@/lib/fxTiming'
@@ -17,7 +17,7 @@ import { useLivePush } from '../editor/useLivePush'
 import { findFxEntry } from '../busking/buskingTypes'
 import { FxFields, type FxTempoHost, type FxTypeSwap } from './FxFields'
 import { useSpawningPalette } from './useSpawningPalette'
-import { useToggleFxPause } from './useFxControls'
+import { useToggleFxBypass, useToggleFxPause } from './useFxControls'
 import {
   defaultParameters,
   differsFromPalette,
@@ -276,6 +276,12 @@ export function FxEditor({
     togglePauseFx(effect)
     for (const id of alsoIds ?? []) togglePauseFx({ ...effect, id })
   }
+  const toggleFxBypass = useToggleFxBypass()
+  const toggleBypass = () => {
+    toggleFxBypass(effect)
+    for (const id of alsoIds ?? []) toggleFxBypass({ ...effect, id })
+  }
+  const bypassed = effect.bypassed === true
 
   const set = (patch: Partial<FxDraft>, release = true) =>
     write(
@@ -355,6 +361,22 @@ export function FxEditor({
         >
           {effect.isRunning ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
         </button>
+        {(effect.programmerOwned || bypassed) && (
+          <button
+            type="button"
+            aria-label={bypassed ? `End bypass of ${name}` : `Bypass ${name}`}
+            aria-pressed={bypassed}
+            title={bypassed ? 'Bypassed: running, painting nothing' : 'Bypass'}
+            disabled={readOnly}
+            onClick={toggleBypass}
+            className={cn(
+              'grid size-6 shrink-0 place-items-center rounded-md hover:bg-accent hover:text-foreground disabled:opacity-50',
+              bypassed ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400' : 'text-muted-foreground',
+            )}
+          >
+            <EyeOff className="size-3.5" />
+          </button>
+        )}
         {onStop != null && (
           <button
             type="button"

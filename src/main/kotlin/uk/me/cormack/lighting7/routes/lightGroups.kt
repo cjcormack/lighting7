@@ -132,6 +132,7 @@ internal fun Route.routeApiRestGroups(state: State) {
                         cycleUnit = instance.storedCycleUnit,
                         start = instance.dynamics.start.name,
                         spent = instance.spent,
+                        bypassed = instance.dynamics.bypassed,
                     )
                 }
                 call.respond(dtos)
@@ -291,11 +292,12 @@ data class GroupFxDto(
     /** See [uk.me.cormack.lighting7.fx.FxDto.ownBpm] and [uk.me.cormack.lighting7.fx.FxDto.natural]. */
     val ownBpm: Double? = null,
     val natural: Boolean = false,
-    /** See [uk.me.cormack.lighting7.fx.FxDto.amount] and its three siblings. */
+    /** See [uk.me.cormack.lighting7.fx.FxDto.amount] and its four siblings. */
     val amount: Double = 1.0,
     val direction: String = "FORWARD",
     val runs: Int? = null,
     val spent: Boolean = false,
+    val bypassed: Boolean = false,
     /** See [uk.me.cormack.lighting7.fx.FxDto.spread] and its three siblings. */
     val spread: Double = 1.0,
     val wings: Int = 1,
