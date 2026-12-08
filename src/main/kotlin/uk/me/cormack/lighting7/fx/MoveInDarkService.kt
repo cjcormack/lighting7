@@ -730,7 +730,7 @@ class MoveInDarkService internal constructor(
         private fun effectiveRows(rows: List<CueAssignmentResolver.Assignment>): List<CueAssignmentResolver.Assignment> =
             rows.groupBy { it.targetKey to it.attribute }.values.map { same -> same.firstOrNull { !it.targetIsGroup } ?: same.first() }
 
-        /** A row of its own: the target's group origin, which specificity would drop beside any direct row, stays behind. */
+        /** A row of its own: the target's group origin stays behind, or specificity would drop it beside the contributor's own direct rows (one cueId). */
         private fun CueAssignmentResolver.Assignment.asContributorRow(id: Int, priority: Int) = copy(
             cueId = id, priority = priority, fadeWeight = 1.0, fadeDurationMs = null,
             targetIsGroup = false, layerWinner = null,

@@ -377,6 +377,38 @@ class CueAssignmentResolverTest {
     }
 
     @Test
+    fun `specificity — another cue's fixture row does not drop a group row mid-crossfade`() {
+        val result = resolver.resolve(listOf(
+            slider(cueId = 1, priority = 1, fadeWeight = 0.5, value = 255u),
+            slider(cueId = 2, priority = 2, fadeWeight = 0.5, value = 128u).copy(targetIsGroup = true),
+        ))
+        val v = result[CueAssignmentResolver.Key.fixture("fx-1", "dimmer")] as CueAssignmentResolver.AttributeValue.Slider
+        assertEquals(191u.toUByte(), v.value, "255 × 0.5 + 128 × 0.5")
+    }
+
+    @Test
+    fun `specificity — drops only the cue's own group row when a later cue also has a group row`() {
+        val result = resolver.resolve(listOf(
+            slider(cueId = 1, priority = 1, fadeWeight = 1.0, value = 250u).copy(targetIsGroup = true),
+            slider(cueId = 1, priority = 1, fadeWeight = 1.0, value = 200u),
+            slider(cueId = 2, priority = 2, fadeWeight = 1.0, value = 220u).copy(targetIsGroup = true),
+        ))
+        val v = result[CueAssignmentResolver.Key.fixture("fx-1", "dimmer")] as CueAssignmentResolver.AttributeValue.Slider
+        assertEquals(220u.toUByte(), v.value, "cue 1's group row dropped, cue 2's kept")
+    }
+
+    @Test
+    fun `specificity — LTP colour blends from a fixture row to another cue's group row`() {
+        val result = resolver.resolve(listOf(
+            colour(cueId = 1, priority = 1, fadeWeight = 0.4, red = 255, green = 0, blue = 0),
+            colour(cueId = 2, priority = 2, fadeWeight = 0.6, red = 0, green = 0, blue = 255).copy(targetIsGroup = true),
+        ))
+        val v = result[CueAssignmentResolver.Key.fixture("fx-1", "rgbColour")] as CueAssignmentResolver.AttributeValue.Colour
+        assertEquals(102, v.value.color.red, "red")
+        assertEquals(153, v.value.color.blue, "blue")
+    }
+
+    @Test
     fun `per-attribute composition override switches HTP to LTP`() {
         // Dimmer category is HTP by default; override to LTP → highest priority wins, not max.
         val result = resolver.resolve(listOf(

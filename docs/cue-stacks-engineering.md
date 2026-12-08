@@ -842,7 +842,7 @@ stack's live priority + 500 — above the stack's live cue (`+1`), below its nex
 higher stack, the programmer, park and FX (D6, D12: two stacks on one head, the higher stack's
 contributor wins as LTP decides). Its priority follows the live entry's through a GO and through
 `CueHolds.restampEntries` when the list's order changes (`onEntriesRestamped`). Its rows are its own:
-the target's group origin (which specificity would drop beside any direct row) and its legacy row
+the target's group origin (which specificity would drop beside the contributor's own direct rows, all one cue id) and its legacy row
 flag are not copied. Provenance names its stack and no cue (`CueAssignmentLayer.cueIdOf`,
 `cueStackIdFor`), and the readers of `activeCueIds` that look cues up by id find nothing for it.
 **It is published head by head** (`CueAssignmentLayer.setContributorAssignments`, a `TransmitFade`
