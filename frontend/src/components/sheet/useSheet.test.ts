@@ -774,7 +774,7 @@ describe('useSheet surface-owned keys', () => {
       }),
     )
     act(() => hook.result.current.tableProps.cellSelection.select([{ rowId: 'a', col: 'level' }, { rowId: 'b', col: 'level' }], 'replace'))
-    return { clear, onActivate, onClearCells }
+    return { hook, clear, onActivate, onClearCells }
   }
 
   it('hands ⏎ over a cell selection to the surface, and leaves a typed character unclaimed', () => {
@@ -797,5 +797,89 @@ describe('useSheet surface-owned keys', () => {
     fireEvent.keyDown(window, { key: 'Backspace' })
     expect(onClearCells).toHaveBeenCalledTimes(1)
     expect(clear).not.toHaveBeenCalled()
+  })
+
+  it('Set still opens the first selected cell’s editor', () => {
+    const { hook } = surface()
+    act(() => hook.result.current.toggleCellEditor())
+    expect(hook.result.current.tableProps.scrollToRowId).toBe('a')
+  })
+
+  describe('scoped to the surface’s own columns', () => {
+    function mixed(over: { nameClear?: boolean } = {}) {
+      const levelClear = vi.fn()
+      const nameClear = vi.fn()
+      const onActivate = vi.fn()
+      const onClearCells = vi.fn()
+      const columns: SheetColumn<Row, 'level' | 'name' | 'own'>[] = [
+        { key: 'name', label: 'Name', width: '64px', value: (row) => row.id, cell: () => null, ...(over.nameClear === false ? { clearRefusal: 'Named' } : { clear: nameClear }) },
+        { key: 'level', label: 'Level', width: '64px', value: (row) => row.level, cell: () => null, clear: levelClear },
+        { key: 'own', label: 'Own', width: '64px', value: (row) => row.level, cell: () => null },
+      ]
+      const hook = renderHook(() =>
+        useSheet<Row, 'level' | 'name' | 'own'>({
+          rows,
+          columns,
+          permission: { entry: true, clear: true },
+          copy: () => ({ setTitle: 'Set', clearTitle: 'Clear' }),
+          onActivate,
+          onClearCells,
+          surfaceColumn: (col) => col === 'own',
+        }),
+      )
+      const select = (cells: { rowId: string; col: 'level' | 'name' | 'own' }[]) =>
+        act(() => hook.result.current.tableProps.cellSelection.select(cells, 'replace'))
+      return { hook, select, levelClear, nameClear, onActivate, onClearCells }
+    }
+
+    it('hands ⏎ to the surface over its own cells alone, and opens an editor where the selection holds another', () => {
+      const { select, onActivate } = mixed()
+      select([{ rowId: 'a', col: 'own' }])
+      fireEvent.keyDown(window, { key: 'Enter' })
+      expect(onActivate).toHaveBeenCalledTimes(1)
+      select([{ rowId: 'a', col: 'level' }, { rowId: 'a', col: 'own' }])
+      const enter = new KeyboardEvent('keydown', { key: 'Enter', cancelable: true })
+      act(() => {
+        window.dispatchEvent(enter)
+      })
+      expect(enter.defaultPrevented).toBe(true)
+      expect(onActivate).toHaveBeenCalledTimes(1)
+    })
+
+    it('a typed character opens another column’s editor, and is left alone over the surface’s cells', () => {
+      const { select } = mixed()
+      select([{ rowId: 'a', col: 'own' }])
+      const left = new KeyboardEvent('keydown', { key: 'l', cancelable: true })
+      act(() => {
+        window.dispatchEvent(left)
+      })
+      expect(left.defaultPrevented).toBe(false)
+      select([{ rowId: 'a', col: 'level' }])
+      const typed = new KeyboardEvent('keydown', { key: '5', cancelable: true })
+      act(() => {
+        window.dispatchEvent(typed)
+      })
+      expect(typed.defaultPrevented).toBe(true)
+    })
+
+    it('⌫ clears the other columns by their own clear and leaves the surface’s cells, which it clears alone by one call', () => {
+      const { select, levelClear, onClearCells } = mixed()
+      select([{ rowId: 'a', col: 'level' }, { rowId: 'b', col: 'level' }, { rowId: 'a', col: 'own' }])
+      fireEvent.keyDown(window, { key: 'Backspace' })
+      expect(levelClear).toHaveBeenCalledWith(rows)
+      expect(onClearCells).not.toHaveBeenCalled()
+      select([{ rowId: 'a', col: 'own' }])
+      fireEvent.keyDown(window, { key: 'Backspace' })
+      expect(levelClear).toHaveBeenCalledTimes(1)
+      expect(onClearCells).toHaveBeenCalledTimes(1)
+    })
+
+    it('a column that refuses Clear refuses the whole ⌫, the surface’s cells with it', () => {
+      const { hook, select, onClearCells } = mixed({ nameClear: false })
+      select([{ rowId: 'a', col: 'name' }, { rowId: 'a', col: 'own' }])
+      fireEvent.keyDown(window, { key: 'Backspace' })
+      expect(onClearCells).not.toHaveBeenCalled()
+      expect(hook.result.current.copy.clearTitle).toBe('Named')
+    })
   })
 })
