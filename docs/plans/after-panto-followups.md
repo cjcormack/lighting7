@@ -16,6 +16,7 @@ a row in [`followups.md`](followups.md)'s Completed table.
 | [`AP-FOG-CATEGORY`](#ap-fog-category) | Fixtures | the Controls column |
 | [`AP-HTP-LOOSE-DIP`](#ap-htp-loose-dip) | Cues | surface playback levels |
 | [`AP-LOOKS-IN-CUES`](#ap-looks-in-cues) | Programmer, cues | programming the pantomime |
+| [`AP-XTOUCH-LAYER-B`](#ap-xtouch-layer-b) | Surfaces | debugging the surface at the desk |
 
 The Controls column is the programmer grid's and the cue editor's column for the channels no other
 column covers (`frontend/docs/ui-programmer.md` §"The Controls column"). Its first version sets and
@@ -87,3 +88,21 @@ change should stay in this cue and not reach the other cues using the Look, whil
 is shared on purpose. Looks still seem a useful idea; the workflow around them has not been. **Then**:
 revisit how a cue's Looks and local values are edited as one picture in the programmer, and how a cue
 changes a Look for itself alone while still sharing it elsewhere.
+
+### `AP-XTOUCH-LAYER-B`
+
+**The X-Touch Compact's Layer B.** The profile (`midi/devices/XTouchCompactStandard.kt`) maps only the
+hardware's Layer A MIDI: faders CC 1–9, touch CC 101–109, encoders CC 10–25, pushes notes 0–15,
+buttons notes 16–54. The device's own Layer B button switches it to a second map, so on B its faders
+fall to the device's stored Layer B positions (0), the desk's motor feedback on Layer A's CCs never
+reaches them (the Grand Master fader sits at 0 while the desk reads 100%), and B's bindings appear not
+to fire. This is the open step 7 of `FU-MANUAL-SURFACE-SETUP-S1` in
+[`manual-validation.md`](manual-validation.md). A layer change also races its resync: `setBank` lands
+at once (`SurfaceInputRouter`), while the motors' new positions come later off
+`ActiveBankState.changes` (`SurfaceFeedbackPublisher`), and in between a move is judged against what
+the fader showed on the old layer (`SoftTakeoverStateMachine.acceptInboundFader`). A fader unbound
+there shows nothing and so takes any move, a jump to 0 included. **Then**: capture what the device
+sends on Layer B (`receivemidi dev "X-TOUCH COMPACT"`; Behringer's factory map is believed to be
+faders CC 28–36, touch CC 111–119, encoders CC 37–52, pushes notes 55–70, buttons notes 71–109), give
+each control a per-layer address so input routes and feedback goes out on the active layer's numbers,
+and judge a move after a layer change against the new layer's readback rather than the old one's.

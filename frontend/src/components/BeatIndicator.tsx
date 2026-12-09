@@ -212,13 +212,21 @@ export function BeatIndicator({
 
   return (
     <div
+      data-beat={synced && beat ? '' : undefined}
       className={cn(
-        'size-3 rounded-full',
-        synced
-          ? cn('transition-colors duration-75', beat ? 'bg-primary' : 'bg-muted-foreground/25')
-          : 'border border-muted-foreground/40',
+        'relative size-3 rounded-full',
+        synced ? 'bg-muted-foreground/25' : 'border border-muted-foreground/40',
         className
       )}
-    />
+    >
+      {synced && (
+        <span
+          className={cn(
+            'absolute inset-0 rounded-full bg-primary transition-opacity duration-75 will-change-[opacity]',
+            beat ? 'opacity-100' : 'opacity-0'
+          )}
+        />
+      )}
+    </div>
   )
 }

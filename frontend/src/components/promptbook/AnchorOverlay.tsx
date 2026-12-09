@@ -141,36 +141,44 @@ export function CueMarginMarker({
         dragging && 'cursor-grabbing',
       )}
     >
-      <span
-        style={isLive ? { animation: 'r-live-pulse 1.6s ease-in-out infinite' } : undefined}
-        className={cn(
-          'mr-1 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-mono text-[11px] leading-none font-bold whitespace-nowrap shadow-sm',
-          hasWarning ? 'bg-red-500 text-white' : s.chip,
-          isLive && 'ring-2 ring-white/90',
+      <span className="relative mr-1 inline-flex">
+        {isLive && (
+          <span
+            aria-hidden
+            className="pointer-events-none absolute -inset-[3px] rounded-[calc(var(--radius-md)+3px)] bg-green-400/20"
+            style={{ animation: 'r-chip-pulse 1.6s ease-in-out infinite' }}
+          />
         )}
-      >
-        {isLive && <span className="size-1 rounded-full bg-white/90" />}
-        {label ?? `#${anchor.cueId}`}
-        {followers != null && (
-          <button
-            type="button"
-            data-follow-count={anchor.cueId}
-            title={`Follows on:\n${followers.summary}`}
-            aria-label={`${followerCount(followers.entryIds.length)} ${label ?? `cue ${anchor.cueId}`}: ${followers.summary.split('\n').join(', ')} — open its card`}
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={(e) => {
-              e.stopPropagation()
-              onFollowersClick?.()
-            }}
-            className={cn(
-              inert ? 'pointer-events-none' : 'pointer-events-auto',
-              '-my-0.5 cursor-pointer rounded px-0.5 py-0.5 font-medium opacity-90 hover:bg-white/20',
-            )}
-          >
-            +{followers.entryIds.length}
-          </button>
-        )}
-        {hasWarning && ' ▲'}
+        <span
+          className={cn(
+            'relative inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-mono text-[11px] leading-none font-bold whitespace-nowrap',
+            hasWarning ? 'bg-red-500 text-white' : s.chip,
+            !isLive && 'shadow-sm',
+          )}
+        >
+          {isLive && <span className="size-1 rounded-full bg-white/90" />}
+          {label ?? `#${anchor.cueId}`}
+          {followers != null && (
+            <button
+              type="button"
+              data-follow-count={anchor.cueId}
+              title={`Follows on:\n${followers.summary}`}
+              aria-label={`${followerCount(followers.entryIds.length)} ${label ?? `cue ${anchor.cueId}`}: ${followers.summary.split('\n').join(', ')} — open its card`}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation()
+                onFollowersClick?.()
+              }}
+              className={cn(
+                inert ? 'pointer-events-none' : 'pointer-events-auto',
+                '-my-0.5 cursor-pointer rounded px-0.5 py-0.5 font-medium opacity-90 hover:bg-white/20',
+              )}
+            >
+              +{followers.entryIds.length}
+            </button>
+          )}
+          {hasWarning && ' ▲'}
+        </span>
       </span>
       {scenery != null && (
         <button

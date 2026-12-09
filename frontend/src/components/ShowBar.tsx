@@ -195,11 +195,15 @@ export const ShowBar = memo(function ShowBar({
           {activeNumber || activeName ? (
             <>
               <div className="flex min-w-0 items-center gap-2">
-                <span
-                  className="hidden size-[22px] shrink-0 place-items-center rounded-full border border-green-900 bg-green-950 text-green-400 @[440px]:grid"
-                  style={{ animation: 'r-live-pulse 1.6s ease-in-out infinite' }}
-                >
-                  <Play className="size-2.5 fill-current" strokeWidth={0} />
+                <span className="relative hidden size-[22px] shrink-0 @[440px]:block">
+                  <span
+                    aria-hidden
+                    className="absolute inset-0 rounded-full bg-green-400/40"
+                    style={{ animation: 'r-live-pulse 1.6s ease-in-out infinite' }}
+                  />
+                  <span className="relative grid size-full place-items-center rounded-full border border-green-900 bg-green-950 text-green-400">
+                    <Play className="size-2.5 fill-current" strokeWidth={0} />
+                  </span>
                 </span>
                 {activeNumber && (
                   <span className="shrink-0 font-mono text-sm font-bold text-green-400">
