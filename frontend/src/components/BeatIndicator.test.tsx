@@ -27,6 +27,14 @@ vi.mock('../store/speedMasters', () => ({
 
 import { BeatIndicator } from './BeatIndicator'
 
+/** Whether the dot is mid-flash, checking that the visible flash layer agrees with `data-beat`. */
+function isFlashing(dot: HTMLElement): boolean {
+  const flashing = dot.hasAttribute('data-beat')
+  const lit = dot.firstElementChild?.classList.contains('opacity-100') ?? false
+  expect(lit).toBe(flashing)
+  return flashing
+}
+
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
@@ -74,7 +82,7 @@ describe('BeatIndicator', () => {
     // Gaining sync re-renders, but the subscription is keyed on the master alone — re-binding
     // would send a redundant requestBeat every time the dot recovers.
     expect(subscribeToSpeedMasterBeat).toHaveBeenCalledTimes(1)
-    expect((container.firstElementChild as HTMLElement).className).toContain('bg-primary')
+    expect(isFlashing(container.firstElementChild as HTMLElement)).toBe(true)
   })
 
   it('asks for a frame when the tab comes back, without resubscribing', () => {
@@ -104,7 +112,7 @@ describe('BeatIndicator', () => {
 
     // 60 BPM: nothing at 500 ms, a flash at 1000 ms.
     act(() => void vi.advanceTimersByTime(500))
-    expect(dot().className).not.toContain('bg-primary')
+    expect(isFlashing(dot())).toBe(false)
 
     // Now the master is retuned to 240 BPM. The server arms a corrective beat frame for the
     // *next* beat after a tempo move (`SpeedMasterSocket`), so the true-up is one beat away —
@@ -117,7 +125,7 @@ describe('BeatIndicator', () => {
     // Half of the old beat had been travelled, so half of a *new* 250 ms beat remains: the dot
     // beats at 625 ms rather than at the 1000 ms the old grid was heading for.
     act(() => void vi.advanceTimersByTime(150))
-    expect(dot().className).toContain('bg-primary')
+    expect(isFlashing(dot())).toBe(true)
   })
 
   it('keeps beating on the same grid while the tempo is dragged', () => {
@@ -137,7 +145,7 @@ describe('BeatIndicator', () => {
       liveBpm = bpm
       rerender(<BeatIndicator master={{ uuid: 'aaaa-2', index: 2 }} />)
       act(() => void vi.advanceTimersByTime(100))
-      sawFlash ||= (container.firstElementChild as HTMLElement).className.includes('bg-primary')
+      sawFlash ||= isFlashing(container.firstElementChild as HTMLElement)
     }
 
     expect(sawFlash).toBe(true)
@@ -159,7 +167,7 @@ describe('BeatIndicator', () => {
       liveBpm = bpm
       rerender(<BeatIndicator master={{ uuid: 'aaaa-2', index: 2 }} />)
       act(() => void vi.advanceTimersByTime(50))
-      sawFlash ||= (container.firstElementChild as HTMLElement).className.includes('bg-primary')
+      sawFlash ||= isFlashing(container.firstElementChild as HTMLElement)
     }
 
     expect(sawFlash).toBe(true)
@@ -171,6 +179,6 @@ describe('BeatIndicator', () => {
 
     // "Not synced" is shown rather than guessed at a tempo we have not been told yet.
     expect(dot.className).toContain('border')
-    expect(dot.className).not.toContain('bg-primary')
+    expect(isFlashing(dot)).toBe(false)
   })
 })

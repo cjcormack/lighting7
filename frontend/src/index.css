@@ -309,10 +309,16 @@ html.desk-shell body {
   75% { transform: rotate(1.5deg); }
 }
 
-/* Run view live-cue pulse — matches the green ring around the play indicator */
+/* Run view live-cue pulse: a ring that grows from behind the play indicator and fades */
 @keyframes r-live-pulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.4); }
-  50%      { box-shadow: 0 0 0 6px rgba(74, 222, 128, 0); }
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50%      { transform: scale(1.5455); opacity: 0; }
+}
+
+/* Prompt-book live-cue chip pulse: a halo behind the chip that throbs twice a cycle */
+@keyframes r-chip-pulse {
+  0%, 50%, 100% { opacity: 0; }
+  25%, 75%      { opacity: 1; }
 }
 
 /* Run view fade-pulse — amber dot shimmer on the FADING badge */
