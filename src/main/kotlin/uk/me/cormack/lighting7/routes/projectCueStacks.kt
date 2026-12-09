@@ -31,6 +31,8 @@ import uk.me.cormack.lighting7.fx.stackEntryPositions
 import uk.me.cormack.lighting7.fx.StackEntryPositions
 import uk.me.cormack.lighting7.fx.CueStackLimitException
 import uk.me.cormack.lighting7.fx.CODE_CUE_STACK_LIMIT
+import uk.me.cormack.lighting7.fx.CODE_GO_TOO_SOON
+import uk.me.cormack.lighting7.fx.GoTooSoonException
 import uk.me.cormack.lighting7.models.*
 import uk.me.cormack.lighting7.state.State
 
@@ -499,15 +501,18 @@ internal fun Route.routeApiRestProjectCueStacks(state: State) {
                     return@withCurrentProject
                 }
 
+                val stackId = resource.parent.stackId
                 val result = if (request.entryId != null) {
-                    manager.activateEntry(state, resource.parent.stackId, request.entryId)
+                    manager.activateEntry(state, stackId, request.entryId)
                 } else {
-                    manager.activateAtFirstCue(state, resource.parent.stackId)
+                    manager.goCooldown.press(stackId, { it.stackId }) { manager.activateAtFirstCue(state, stackId) }
                 }
                 state.show.fixtures.cueStackListChanged()
                 call.respond(result.toResponse())
             } catch (e: CueStackLimitException) {
                 call.respond(HttpStatusCode.Conflict, ErrorResponse(e.message!!, CODE_CUE_STACK_LIMIT))
+            } catch (e: GoTooSoonException) {
+                call.respond(HttpStatusCode.Conflict, ErrorResponse(e.message!!, CODE_GO_TOO_SOON))
             } catch (e: Exception) {
                 call.respond(HttpStatusCode.BadRequest, ErrorResponse(e.message ?: "Failed to activate stack"))
             }
@@ -542,7 +547,13 @@ internal fun Route.routeApiRestProjectCueStacks(state: State) {
             }
 
             try {
-                val result = state.show.cueStackManager.advanceStack(state, resource.parent.stackId, direction)
+                val manager = state.show.cueStackManager
+                val stackId = resource.parent.stackId
+                val result = if (direction == CueStackManager.AdvanceDirection.FORWARD) {
+                    manager.goCooldown.press(stackId, { it?.stackId }) { manager.advanceStack(state, stackId, direction) }
+                } else {
+                    manager.advanceStack(state, stackId, direction)
+                }
                 state.show.fixtures.cueStackListChanged()
                 // A Release at the end answers the stack as stopped, as the deactivate does.
                 if (result != null && !result.released) {
@@ -552,6 +563,8 @@ internal fun Route.routeApiRestProjectCueStacks(state: State) {
                 }
             } catch (e: CueStackLimitException) {
                 call.respond(HttpStatusCode.Conflict, ErrorResponse(e.message!!, CODE_CUE_STACK_LIMIT))
+            } catch (e: GoTooSoonException) {
+                call.respond(HttpStatusCode.Conflict, ErrorResponse(e.message!!, CODE_GO_TOO_SOON))
             } catch (e: Exception) {
                 call.respond(HttpStatusCode.BadRequest, ErrorResponse(e.message ?: "Failed to advance stack"))
             }

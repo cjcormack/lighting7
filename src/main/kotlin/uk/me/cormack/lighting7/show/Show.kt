@@ -282,6 +282,7 @@ class Show(
         holdsSink = state.cueHoldsFrame,
         onHoldsChanged = { fixtures.cueHoldsChanged() },
         fxAligner = FxAligner(::alignFx),
+        goCooldown = state.goCooldown,
     ).also {
         it.continueToNextStack = { stackId -> performShowContinue(state, project, stackId) }
     }

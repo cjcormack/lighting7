@@ -71,6 +71,23 @@ describe('useTransportKeys', () => {
     expect(onGo).not.toHaveBeenCalled()
   })
 
+  it('fires once for a held key, not once per repeat', () => {
+    const onGo = vi.fn()
+    const onBack = vi.fn()
+    const onToggleLock = vi.fn()
+    render(<Harness onGo={onGo} onBack={onBack} onToggleLock={onToggleLock} />)
+
+    for (const code of ['Space', 'Backspace', 'KeyL']) {
+      fireEvent.keyDown(window, { code })
+      // `fireEvent` answers false when the handler called preventDefault.
+      expect(fireEvent.keyDown(window, { code, repeat: true })).toBe(false)
+      expect(fireEvent.keyDown(window, { code, repeat: true })).toBe(false)
+    }
+    expect(onGo).toHaveBeenCalledTimes(1)
+    expect(onBack).toHaveBeenCalledTimes(1)
+    expect(onToggleLock).toHaveBeenCalledTimes(1)
+  })
+
   it('leaves modified keys to the browser', () => {
     const onGo = vi.fn()
     render(<Harness onGo={onGo} />)

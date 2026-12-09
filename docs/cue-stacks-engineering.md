@@ -592,6 +592,28 @@ they walk the same list by the same rules. Both walk **entries**, so a stack tha
 twice steps through both. The one difference is at a non-looping boundary: `positional` returns null
 there, which GO reads as "stay on the current entry" and "next" reads as "nothing on deck".
 
+### The GO cooldown
+
+An operator GO on a stack within `show.goCooldown` (`local.conf`, default 400 ms, `0` off) of the
+last GO that stack took is refused, so a bouncing surface button or a double-click fires one cue,
+not two. `fx/GoCooldown.kt` keeps one time per stack, on the `State` so a project switch keeps it;
+transient, never synced.
+
+The presses are the doors an operator uses for GO: `CueStackManager.go` (a surface GO, a stack pad,
+OSC `/stack/{s}/go`, MCP's `go_cue_stack`), `POST …/cue-stacks/{id}/activate` with no entry and
+`…/advance` FORWARD (the Show view's GO) and their MCP twins `activate_cue_stack` with no entry and
+`advance_cue_stack` FORWARD, and an operator's `/show/advance` FORWARD and the surface's
+boundary GO, which press the playhead's stack. A GO that lands on another stack (a boundary GO,
+Continue) starts that stack's window too, and so does `/show/activate`'s first GO. Auto-follow,
+Continue's own crossing, BACK, go-to and OSC `/stack/{s}/cue/{n}/go` never ask. A refused GO
+does not restart the window, and a GO refused for another reason, or one that fired nothing, leaves
+the last one standing; a boundary GO that moved the playhead keeps its window even when the next
+stack refuses its GO.
+
+The refusal is 409 `GO_TOO_SOON` on REST, `ActionOutcome.Refused` with that code on a surface or
+OSC (the address log), and an MCP error. The Show view puts back the cursors it moved before the
+desk answered (`runnerSlice.goRefused`); the toast says why.
+
 ### Key Methods
 
 | Method | Description |
@@ -599,7 +621,7 @@ there, which GO reads as "stay on the current entry" and "next" reads as "nothin
 | `activateEntry(state, stackId, entryId, scope, fireEvents)` | Make an entry the stack's live one (handles the crossfade and auto-advance) |
 | `advanceStack(state, stackId, direction, scope)` | Advance forward/backward respecting loop; BACKWARD fires no events |
 | `goToEntry(state, stackId, entryId, scope)` | Jump to a specific entry |
-| `go(state, stackId, scope)` / `activateAtFirstCue(...)` | GO a live stack, or start a stopped one on its effective next |
+| `go(state, stackId, scope)` / `activateAtFirstCue(...)` | GO a live stack, or start a stopped one on its effective next; `go` is an operator's press, through `goCooldown` |
 | `stopStack(state, stackId)` | The deliberate stop: reads stopped at once, its cues fading over the release time (§"A stop fades") |
 | `deactivateStack(stackId, state)` | Release the stack's hold at once, cancel its fade (a release included) and timers |
 | `getActiveEntryId(stackId)` / `getActiveCueId(stackId)` | The live entry, and the cue it names (or null) |

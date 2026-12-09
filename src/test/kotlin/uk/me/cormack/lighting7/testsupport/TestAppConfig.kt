@@ -24,6 +24,8 @@ fun testAppConfig(vararg extra: Pair<String, String>): MapApplicationConfig {
     pairs.add("sync.credentialStore" to "file")
     // No cloud, so nothing in the suite can reach the production one.
     pairs.add("cloud.baseUrl" to "")
+    // Tests press GO back to back; the ones about the cooldown turn it on.
+    pairs.add("show.goCooldown" to "0")
     pairs.addAll(extra)
     return MapApplicationConfig(*pairs.toTypedArray())
 }

@@ -5,7 +5,7 @@ import { act, renderHook } from '@testing-library/react'
 import { Provider } from 'react-redux'
 import type { ReactNode } from 'react'
 import type { CueStack, CueStackCueEntry, CueStackCueRow, CueStackMarkerRow } from '@/api/cueStacksApi'
-import { installRecordingFetch, installRelativeUrlRequest } from '@/test/backendMock'
+import { failWith, installRecordingFetch, installRelativeUrlRequest } from '@/test/backendMock'
 
 // lightingApi opens a real WebSocket at import; mock it before the store pulls it in.
 vi.mock('@/api/lightingApi', async () => (await import('@/test/backendMock')).lightingApiMock())
@@ -337,6 +337,67 @@ describe('useShowTransport', () => {
     expect(posts('cue-stacks/10/advance')).toHaveLength(1)
     expect(posts('cue-stacks/10/activate')).toHaveLength(0)
     expect(posts('show/advance')).toHaveLength(0)
+  })
+
+  it('puts the cursors back when the desk refuses the GO as too soon', async () => {
+    installRecordingFetch({ 'cue-stacks/10/advance': failWith(409, { message: 'GO ignored: too soon after the last GO', code: 'GO_TOO_SOON' }) })
+    const { result } = draw({
+      activeStackId: 10,
+      stacks: [mkStack({ activeCueId: 1, nextCueId: 2 })],
+    })
+    const before = runnerFor(10)
+    act(() => result.current.go())
+    expect(runnerFor(10).activeCueId).toBe(2)
+
+    await flush()
+    expect(runnerFor(10).activeCueId).toBe(before.activeCueId)
+    expect(runnerFor(10).standbyCueId).toBe(2)
+    expect(runnerFor(10).completedCueIds).toEqual(before.completedCueIds)
+  })
+
+  it('leaves a frame the desk sent while the refused GO was out alone', async () => {
+    installRecordingFetch({ 'cue-stacks/10/advance': failWith(409, { message: 'GO ignored: too soon after the last GO', code: 'GO_TOO_SOON' }) })
+    const { result } = draw({
+      activeStackId: 10,
+      stacks: [mkStack({ activeCueId: 1, nextCueId: 2 })],
+    })
+    act(() => {
+      result.current.go()
+      // Another door's GO on the same stack, heard before this one's refusal.
+      store.dispatch(runnerSlice.actions.applyServerRunState({
+        projectId: 1, stackId: 10, activeCueId: 2, nextCueId: 3, activeEntryId: 2, nextEntryId: 3,
+        standbyEntryId: null, nextIsArmed: false, transition: true, fadeDurationMs: null, fadeElapsedMs: null,
+        autoAdvance: false, autoAdvanceDelayMs: null, releasedAtEnd: false,
+      }))
+    })
+
+    await flush()
+    expect(runnerFor(10).activeCueId).toBe(2)
+    expect(runnerFor(10).standbyCueId).toBe(3)
+  })
+
+  it('keeps the running cue\'s animation when a crossing GO is refused as too soon', async () => {
+    const refusing = installRecordingFetch({ 'show/advance': failWith(409, { message: 'GO ignored: too soon after the last GO', code: 'GO_TOO_SOON' }) })
+    const a = mkStack({ id: 10, activeCueId: 3, nextCueId: null })
+    const b = mkStack({ id: 11, name: 'Act 2', sortOrder: 1 })
+    const { result } = draw({ activeStackId: 10, stacks: [a, b] })
+
+    act(() => result.current.go())
+    await flush()
+    expect(refusing.mock.calls.filter((c) => (c[0] as Request).url.includes('show/advance'))).toHaveLength(1)
+    expect(cancelAnimations).not.toHaveBeenCalled()
+  })
+
+  it('keeps the cursors it drew when the GO fails for another reason', async () => {
+    installRecordingFetch({ 'cue-stacks/10/advance': failWith(400, { message: 'Failed to advance stack' }) })
+    const { result } = draw({
+      activeStackId: 10,
+      stacks: [mkStack({ activeCueId: 1, nextCueId: 2 })],
+    })
+    act(() => result.current.go())
+
+    await flush()
+    expect(runnerFor(10).activeCueId).toBe(2)
   })
 
   it('activates rather than advances when the stack is stopped', async () => {

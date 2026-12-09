@@ -25,6 +25,8 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.slf4j.LoggerFactory
 import uk.me.cormack.lighting7.fx.CueAssignmentResolver
 import uk.me.cormack.lighting7.fx.CueStackManager
+import uk.me.cormack.lighting7.fx.CODE_GO_TOO_SOON
+import uk.me.cormack.lighting7.fx.GoTooSoonException
 import uk.me.cormack.lighting7.fx.FxEngine
 import uk.me.cormack.lighting7.fx.ProgrammerWriter
 import uk.me.cormack.lighting7.fx.ProgrammerOwner
@@ -449,6 +451,8 @@ class DefaultSurfaceActions(
         val ref = resolveStack(stack) ?: return stackNotFound(stack)
         val result = try {
             cueStackManager.go(state, ref.id, GlobalScope)
+        } catch (e: GoTooSoonException) {
+            return ActionOutcome.Refused(CODE_GO_TOO_SOON, "${ref.name}: ${e.message}")
         } catch (e: IllegalArgumentException) {
             return ActionOutcome.Refused(ActionOutcome.GO_REFUSED, "${ref.name}: ${e.message}")
         } catch (e: IllegalStateException) {
@@ -524,7 +528,7 @@ class DefaultSurfaceActions(
         val goReleases = releaseAtEnd && !loop && cueStackManager.getActiveCueId(playhead) != null && onDeck == null
         if (!goReleases && (onDeck == null || runState.isReleasedAtEnd(playhead))) {
             if (isLastInRunningOrder(project.id.value, playhead)) return ActionOutcome.Done("end of the running order")
-            return showMoved(performShowAdvance(state, project, "FORWARD", deactivatePrevious = true))
+            return showMoved(performShowAdvance(state, project, "FORWARD", deactivatePrevious = true, operatorGo = true))
         }
         return cueStackGo(uuid)
     }
@@ -555,7 +559,7 @@ class DefaultSurfaceActions(
 
     private fun showMoved(outcome: ShowMoveOutcome): ActionOutcome = when (outcome) {
         is ShowMoveOutcome.Moved -> ActionOutcome.DONE
-        is ShowMoveOutcome.Refused -> ActionOutcome.Refused(ActionOutcome.GO_REFUSED, outcome.message)
+        is ShowMoveOutcome.Refused -> ActionOutcome.Refused(outcome.code.takeIf { it == CODE_GO_TOO_SOON } ?: ActionOutcome.GO_REFUSED, outcome.message)
     }
 
     override fun looseCueSet(cue: UUID, on: Boolean): ActionOutcome {
@@ -820,7 +824,11 @@ class DefaultSurfaceActions(
             is BuskPressService.Outcome.Pressed ->
                 ActionOutcome.Done(outcome.action)
             is BuskPressService.Outcome.Conflict -> {
-                logger.warn("Surface pressPad dropped: {}", outcome.message)
+                if (outcome.code == CODE_GO_TOO_SOON) {
+                    logger.debug("Surface pressPad dropped: {}", outcome.message)
+                } else {
+                    logger.warn("Surface pressPad dropped: {}", outcome.message)
+                }
                 ActionOutcome.Refused(outcome.code ?: ActionOutcome.GO_REFUSED, outcome.message)
             }
             is BuskPressService.Outcome.Refused -> {

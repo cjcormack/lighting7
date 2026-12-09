@@ -22,6 +22,8 @@ import uk.me.cormack.lighting7.fx.takeLooseCue
 import uk.me.cormack.lighting7.midi.ActionOutcome
 import uk.me.cormack.lighting7.fx.CODE_CUE_STACK_LIMIT
 import uk.me.cormack.lighting7.fx.CueStackLimitException
+import uk.me.cormack.lighting7.fx.CODE_GO_TOO_SOON
+import uk.me.cormack.lighting7.fx.GoTooSoonException
 
 /**
  * **A busk pad press, decided once.** The busk view's `POST /busk/pads/{padId}/press` and a
@@ -401,6 +403,8 @@ internal object BuskPressService {
             manager.go(state, record.stackId)
         } catch (e: CueStackLimitException) {
             return Outcome.Conflict(e.message ?: "Too many live stacks", CODE_CUE_STACK_LIMIT)
+        } catch (e: GoTooSoonException) {
+            return Outcome.Conflict(e.message!!, CODE_GO_TOO_SOON)
         } catch (e: IllegalArgumentException) {
             // A stopped stack with no cue entries has nothing to start.
             if (!wasActive) return Outcome.Pressed(kind, "empty", 0, 0)

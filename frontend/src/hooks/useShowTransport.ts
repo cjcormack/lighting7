@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
-import { useDispatch, useSelector } from 'react-redux'
+import { useDispatch, useSelector, useStore } from 'react-redux'
 import { entryIdOfCue, type CueStack } from '../api/cueStacksApi'
 import {
   useAdvanceCueStackMutation,
@@ -9,16 +9,19 @@ import {
 } from '../store/cueStacks'
 import {
   go as goAction,
+  goRefused,
   back as backAction,
   resetStack,
   setStandby as setStandbyAction,
   selectStackRunner,
+  runnerGoMark,
   runnerSlice,
 } from '../store/runnerSlice'
-import type { RunnerAnimSpan } from '../store/runnerSlice'
+import type { RunnerAnimSpan, RunnerCursor, RunnerState } from '../store/runnerSlice'
 import { useRunnerAnimation } from './useRunnerAnimation'
 import { useAnimatedProgress } from './useAnimatedProgress'
 import { isGoReleases, isNothingOnDeck, nextInRunningOrder } from '../lib/runningOrder'
+import { errorCode } from '../lib/venueSyncRefusal'
 
 interface UseShowTransportArgs {
   projectId: number
@@ -141,6 +144,9 @@ export function useShowTransport({
   frameRateProgress = true,
 }: UseShowTransportArgs): ShowTransport {
   const dispatch = useDispatch()
+  const store = useStore<{ runner: RunnerState }>()
+  const activeStackIdRef = useRef(activeStackId)
+  activeStackIdRef.current = activeStackId
 
   const [advanceCueStack] = useAdvanceCueStackMutation()
   const [activateCueStack] = useActivateCueStackMutation()
@@ -263,12 +269,10 @@ export function useShowTransport({
   // armed cue, so `advance` FORWARD fires whatever is on deck. A stopped stack still needs
   // `activate`, which starts on the armed cue too.
   const fireGoServer = useCallback(() => {
-    if (activeStackId == null || !activeStack) return
-    if (activeStack.activeCueId == null) {
-      activateCueStack({ projectId, stackId: activeStackId })
-    } else {
-      advanceCueStack({ projectId, stackId: activeStackId, direction: 'FORWARD' })
-    }
+    if (activeStackId == null || !activeStack) return undefined
+    return activeStack.activeCueId == null
+      ? activateCueStack({ projectId, stackId: activeStackId }).unwrap()
+      : advanceCueStack({ projectId, stackId: activeStackId, direction: 'FORWARD' }).unwrap()
   }, [activeStackId, activeStack, activateCueStack, advanceCueStack, projectId])
 
   // The *display* of auto-advance completing. The backend runs its own auto-advance timer and
@@ -316,26 +320,53 @@ export function useShowTransport({
 
   const go = useCallback(() => {
     onBeforeGo?.()
+    // A release or a crossing draws nothing ahead of the desk; the running cue's fade stands down
+    // once the desk has taken the GO, and stays if it refused it as too soon.
+    const cancelOnceTaken = (request: { unwrap: () => Promise<unknown> }, stackId: number) => {
+      const cancel = () => {
+        if (activeStackIdRef.current === stackId) cancelAnimations()
+      }
+      request.unwrap().then(cancel, (e: unknown) => {
+        if (errorCode(e) !== 'GO_TOO_SOON') cancel()
+      })
+    }
     // GO past a Release stack's last cue releases it; the GO after that crosses.
     if (goReleases && activeStackId != null) {
-      advanceCueStack({ projectId, stackId: activeStackId, direction: 'FORWARD' })
-      cancelAnimations()
+      cancelOnceTaken(advanceCueStack({ projectId, stackId: activeStackId, direction: 'FORWARD' }), activeStackId)
       return
     }
     // Boundary GO: nothing on deck → advance to the next stack in the running order.
     if (nothingOnDeck) {
-      if (nextInRunningOrder(stacks, activeStackId)) {
-        advanceProgram({ projectId, direction: 'FORWARD' })
-        cancelAnimations()
+      if (activeStackId != null && nextInRunningOrder(stacks, activeStackId)) {
+        cancelOnceTaken(advanceProgram({ projectId, direction: 'FORWARD' }), activeStackId)
       }
       return
     }
     if (activeStackId == null || !activeStack) return
     // Optimistic go() sets runner.activeCueId → fade animates immediately; the server is told
     // in lock-step via fireGoServer.
-    dispatch(goAction({ stackId: activeStackId, cues: activeStack.cues, loop: activeStack.loop }))
-    fireGoServer()
-  }, [onBeforeGo, goReleases, nothingOnDeck, stacks, activeStackId, activeStack, advanceCueStack, advanceProgram, projectId, cancelAnimations, dispatch, fireGoServer])
+    const stackId = activeStackId
+    const runner = selectStackRunner(store.getState(), stackId)
+    const cursor: RunnerCursor = {
+      activeCueId: runner.activeCueId,
+      activeEntryId: runner.activeEntryId,
+      standbyCueId: runner.standbyCueId,
+      standbyEntryId: runner.standbyEntryId,
+      completedCueIds: runner.completedCueIds,
+      fade: runner.fade,
+      auto: runner.auto,
+    }
+    dispatch(goAction({ stackId, cues: activeStack.cues, loop: activeStack.loop }))
+    const mark = runnerGoMark(selectStackRunner(store.getState(), stackId))
+    // Any refusal is toasted by `errorToastMiddleware`; a GO the desk refused as too soon left the
+    // stack where it was, so the cursors go back there too.
+    fireGoServer()?.catch((e: unknown) => {
+      if (errorCode(e) !== 'GO_TOO_SOON') return
+      const { fade } = cursor
+      const fadeStartElapsedMs = fade && fade.cueId === cursor.activeCueId ? performance.now() - fade.startMs : 0
+      dispatch(goRefused({ stackId, cursor, mark, fadeStartElapsedMs }))
+    })
+  }, [onBeforeGo, goReleases, nothingOnDeck, stacks, activeStackId, activeStack, advanceCueStack, advanceProgram, projectId, cancelAnimations, dispatch, fireGoServer, store])
 
   const back = useCallback(() => {
     if (activeStackId == null || !activeStack) return
