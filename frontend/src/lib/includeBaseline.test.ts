@@ -39,6 +39,27 @@ describe('snapshotEntries', () => {
     expect([...result]).toEqual([['f:1|dimmer', '255']])
   })
 
+  it('tells a palette reference from the literal it resolves to, so pressing the palette un-greys Update', () => {
+    const literal: ProgrammerEntry = {
+      targetKey: 'f:1',
+      attribute: 'colour',
+      value: '#ff0000',
+      owner: 'web',
+      touched: true,
+      owners: ['web'],
+    }
+    const referenced: ProgrammerEntry = {
+      ...literal,
+      reference: { paletteId: 3, paletteUuid: 'uuid-red', name: 'Red' },
+    }
+    const before = snapshotEntries(new Map([['f:1|colour', literal]]))
+    const after = snapshotEntries(new Map([['f:1|colour', referenced]]))
+    expect(diffAgainstBaseline(before, after)).toBe(1)
+    expect(diffAgainstBaseline(after, before)).toBe(1)
+    const edited = snapshotEntries(new Map([['f:1|colour', { ...referenced, value: '#00ff00' }]]))
+    expect(diffAgainstBaseline(after, edited)).toBe(0)
+  })
+
   it('leaves out a value a layer holds, since Update writes the layer and not its values', () => {
     const held: ProgrammerEntry = {
       targetKey: 'f:1', attribute: 'dimmer', value: '200', owner: 'layers', touched: false, owners: ['layers'],
