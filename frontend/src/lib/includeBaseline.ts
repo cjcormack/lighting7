@@ -1,16 +1,22 @@
 import type { ProgrammerEntry } from '@/api/programmerWsApi'
 
-/** What the programmer held at one moment: `programmerKey` → canonical value string. */
+/** What the programmer held at one moment: `programmerKey` → the palette it references, else its value. */
 export type ValueSnapshot = ReadonlyMap<string, string>
 
 /**
  * Flatten the programmer's entry map down to just what a diff cares about. A value a layer holds
  * is left out: Update writes the layer, never its values as rows, so the layer is counted once, by
  * the desk ([withLayerChanges]).
+ *
+ * A palette reference stands for its entry whatever it resolves to, as the desk's Update compares
+ * (`RecordEntry.sameAs`): a palette pressed over the literal it resolves to is a change.
  */
 export function snapshotEntries(entries: ReadonlyMap<string, ProgrammerEntry>): ValueSnapshot {
   const out = new Map<string, string>()
-  for (const [key, entry] of entries) if (entry.owner !== 'layers') out.set(key, entry.value)
+  for (const [key, entry] of entries) {
+    if (entry.owner === 'layers') continue
+    out.set(key, entry.reference ? `palette:${entry.reference.paletteUuid}` : entry.value)
+  }
   return out
 }
 
