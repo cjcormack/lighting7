@@ -1066,8 +1066,10 @@ Timeline draws as the Table (`effectiveStackView`), the stored choice kept for w
   whenever both are filled; FX cells only on one shared `runUuid`, and never where either has a
   Runs count, which a GO fires afresh; scenery never.
 - **`StackTimeline`** (`components/runner/`) is the grid on `useSheet` / `SheetTable`, with the
-  Table's rows, row drag, lock, arming click and `CueEditorPane`: the sticky cue column (pip, number,
-  name, shared and *Edited* chips, the live row's fade bar), Fade and Follow, then 84 px columns (92
+  Table's rows, row drag, lock, arming click and `CueEditorPane`: the sticky row head (grip, pip, a read-only
+  cue number so a row stays named once the fields scroll away, and the live row's fade bar), then the Table's Cue #, Name, Fade and Follow cells (`useCueFieldColumns`,
+  `cueFieldColumns.tsx`, one definition for both views: the same editors, writes, Clear, Spread on Fade,
+  and a renumber over several Cue # cells, with *Renumber* on the bar too), then 84 px columns (92
   for FX and scenery) under the kit's header bands; a palette's cells and header carry its
   colour where it has one (`paletteRowsSwatch` over a generic palette's rows, the busk pad's rule). Markers are divider rows whose cells a run
   and a tracked line pass through. A cell selects through its `onBeginEdit`; editing is the next
@@ -1117,10 +1119,19 @@ Timeline draws as the Table (`effectiveStackView`), the stored choice kept for w
     palette cell on is `layerOn` with `settingsFrom` the nearest filled cell above in its column, else
     below (D6, `nearestFilled`), off is `layerOff` — and a scenery cell's second click opens
     `TimelineSceneryPopover` instead, through `EditorSurface`: `SceneryControl` (`commit="release"`, so one write per gesture),
-    the transition, and *Clear change*. ⏎ toggles the selection (all filled → off, else the empty ones
-    on, or the picker below where none can be filled from a neighbour) and ⌫ turns it off, through the kit's new `useSheet` options `onActivate` and `onClearCells`
-    (a surface-owned ⏎ and ⌫ — one request over every column rather than each column's `clear`; a
-    typed character is then left unclaimed, so the transport's `L` still works). ⌘D, ⌘C, ⌘X and
+    the transition, and *Clear change*. ⏎ over one cell does what its second click does (opens a rig,
+    scenery or filled FX cell's popover, else toggles it); over several it toggles the selection (all
+    filled → off, else the empty ones on, or the picker below where none can be filled from a
+    neighbour). ⌫ turns the selection off and hands its rig cells back (*Off* and *Clear own rows* in
+    one request). Both go through the kit's `useSheet` options `onActivate` and `onClearCells`, scoped
+    by `surfaceColumn` to the Timeline's own columns: a surface-owned ⏎ and ⌫ — one request over every
+    column rather than each column's `clear`; a typed character over them is left unclaimed, so the
+    transport's `L` still works. The cue fields edit as the Table's: ⏎, a typed character and *Set*
+    open the first selected field's editor (first whenever the selection holds one), and ⌫ runs each
+    field's `clear`, refused whole where a field has none (Name): a selection holding a field is the
+    fields' alone, so ⌫ leaves its Timeline cells be rather than send a second write its toast's *Undo*
+    would not cover. Locked, a field cell is inert, and a click on it selects its row. ⌘D (over Timeline
+    cells only), ⌘C, ⌘X and
     ⌘V (and Esc over this stack's cut) are `useTimelineCommandKeys`, standing aside for a key region
     (the pane), a guarded target, an open editor or a key already handled.
   - **An FX cell** (session 5, D7, D8). On is `fxOn`, a copy of the nearest filled cell's row (above,

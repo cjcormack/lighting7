@@ -1,0 +1,302 @@
+import { useCallback, useMemo, useRef, type ComponentProps, type ReactNode } from 'react'
+import { cn } from '@/lib/utils'
+import { usePatchProjectCueMutation } from '@/store/cues'
+import { usePatchCueStackEntryMutation } from '@/store/cueStacks'
+import { isCueRow, type CueEntryPatch, type CueStack, type CueStackCueEntry, type CueStackCueRow } from '@/api/cueStacksApi'
+import type { CuePlace } from '@/lib/cuePlaces'
+import { ignoreReportedError } from '@/store/errorToastMiddleware'
+import { formatFadeDuration, parseFadeDuration, parseFollowDelay } from '@/lib/cueUtils'
+import { formatMs } from '@/lib/formatMs'
+import { AUTO_CUE_NUMBER_CLASS, canonicalCueNumber, cueNumberColumnChars } from '@/lib/cueNumber'
+import { useCueNumberPlacement } from '@/components/cues/CueNumberPlacement'
+import { EditedSinceGoChip } from '@/components/cues/EditedSinceGo'
+import { TruncateStart } from '@/components/TruncateStart'
+import type { SpreadPlan } from '@/components/editor/SpreadPanel'
+import { TextCell } from '@/components/sheet/cells/TextCell'
+import type { SheetColumn, SheetRow } from '@/components/sheet/sheetModel'
+import { renumberStartOf, useRenumberCues } from './RenumberCuesButton'
+import { CueNumberCell, isRenumberCommit } from './CueNumberCell'
+import { SharedCueChip } from './SharedCueChip'
+
+/** A row of a stack's sheet: one entry, a cue or a marker drawn as a divider. */
+export interface CueEntrySheetRow extends SheetRow {
+  entry: CueStackCueEntry
+}
+
+export type CueFieldKey = 'cueNumber' | 'name' | 'fade' | 'follow'
+
+function cueOf(row: CueEntrySheetRow): CueStackCueRow {
+  if (!isCueRow(row.entry)) throw new Error(`marker row ${row.id} reached a cue column`)
+  return row.entry
+}
+
+/**
+ * The Cue # column for a widest number of `chars` characters (the `Q` included): the mono number
+ * (8.5px a character at text-sm) beside the cell's margins and marks gutter (36px), never narrower
+ * than 76px.
+ */
+function cueSheetNumberColumnWidth(chars: number): string {
+  return `${Math.max(76, Math.ceil(36 + chars * 8.5))}px`
+}
+
+/** A column's narrowest track in px: its width, or a `minmax(…)`'s floor; 96 for anything else. */
+export function trackFloor(width: string): number {
+  const m = /^(?:minmax\()?\s*(\d+)px/.exec(width)
+  return m ? Number(m[1]) : 96
+}
+
+/**
+ * A stack's cue fields as sheet columns — Cue #, Name, Fade and Follow — written the one way the
+ * Table and the Timeline both edit them: a cue PATCH for the name and the fade, an entry PATCH for
+ * the number and the follow. One Cue # cell is the number field, asking where an out-of-order
+ * number goes; several are one renumber of those cues in stack order. Each column declares its own
+ * `kind`, so a value typed over a marquee reaches only the columns of its origin's kind.
+ *
+ * `dialog` is the number placement's ask, for the host to mount. The live, next and shared marks
+ * are read as each row draws rather than built into the columns, so a GO rebuilds no column; the
+ * host redraws its rows whenever those props change.
+ */
+export function useCueFieldColumns<Row extends CueEntrySheetRow>({
+  stack,
+  projectId,
+  activeEntryId,
+  standbyEntryId,
+  placesByCue,
+  nameWidth,
+}: {
+  stack: CueStack
+  projectId: number
+  activeEntryId: number | null
+  standbyEntryId?: number | null
+  placesByCue?: ReadonlyMap<number, readonly CuePlace[]>
+  nameWidth: string
+}): { columns: Record<CueFieldKey, SheetColumn<Row, CueFieldKey>>; patch: (cueId: number, body: Record<string, unknown>) => void; dialog: ReactNode } {
+  const [patchCue] = usePatchProjectCueMutation()
+  const [patchEntryMutation] = usePatchCueStackEntryMutation()
+  const patch = useCallback(
+    (cueId: number, body: Record<string, unknown>) => {
+      patchCue({ projectId, cueId, ...body }).unwrap().catch(ignoreReportedError)
+    },
+    [patchCue, projectId],
+  )
+  /** The number and the follow are the entry's, written on the entry. */
+  const patchEntry = useCallback(
+    (row: CueStackCueRow, body: CueEntryPatch) => {
+      patchEntryMutation({ projectId, stackId: stack.id, entryId: row.entryId, cueId: row.id, ...body })
+        .unwrap()
+        .catch(ignoreReportedError)
+    },
+    [patchEntryMutation, projectId, stack.id],
+  )
+  const marks = useRef({ activeEntryId, standbyEntryId, placesByCue })
+  marks.current = { activeEntryId, standbyEntryId, placesByCue }
+  const { writeNumber, dialog } = useCueNumberPlacement()
+  const { renumber } = useRenumberCues(projectId, stack.id)
+  // Wide enough for the widest number, so a decimal is never clipped down to its tail ("….5"
+  // cannot be told from Q3.5).
+  const numberColumnWidth = useMemo(
+    () => cueSheetNumberColumnWidth(cueNumberColumnChars(stack.cues.filter(isCueRow).map((c) => c.cueNumber))),
+    [stack.cues],
+  )
+
+  const columns = useMemo<Record<CueFieldKey, SheetColumn<Row, CueFieldKey>>>(
+    () => ({
+      cueNumber: {
+        key: 'cueNumber',
+        label: 'Cue #',
+        kind: 'cueNumber',
+        width: numberColumnWidth,
+        // The entry's own number; an auto number is the position's, so there is nothing typed to edit.
+        value: (row) => (cueOf(row).cueNumberAuto ? '' : (cueOf(row).cueNumber ?? '')),
+        cell: (row, props) => {
+          const cue = cueOf(row)
+          return (
+            <CueNumberCell
+              {...(props as ComponentProps<typeof CueNumberCell>)}
+              defaultStart={(rows) => {
+                const first = rows[0] as CueEntrySheetRow | undefined
+                return renumberStartOf(first != null && isCueRow(first.entry) ? first.entry.cueNumber : null)
+              }}
+              face={
+                // `inline-block`: left inline, `TruncateStart`'s blocks made the line box 59px tall for a
+                // 20px number, and as the row's tallest min-content that became the track.
+                <span
+                  className={cn(
+                    'mx-1.5 inline-block min-w-0 max-w-full font-mono text-sm',
+                    cue.cueNumberAuto ? AUTO_CUE_NUMBER_CLASS : 'font-semibold',
+                  )}
+                  title={cue.cueNumberAuto ? 'Auto-numbered from position — edit to set an explicit cue number' : 'Cue number'}
+                >
+                  <TruncateStart text={cue.cueNumber ? `Q${cue.cueNumber}` : '—'} />
+                </span>
+              }
+            />
+          )
+        },
+        write: (batch, value) => {
+          if (isRenumberCommit(value)) {
+            void renumber(
+              batch.map((row) => row.entry.entryId),
+              value.renumber.start,
+              value.renumber.step,
+            )
+            return true
+          }
+          if (typeof value !== 'string' || batch.length !== 1) return false
+          const row = batch[0]
+          const cue = cueOf(row)
+          const blank = value.trim() === ''
+          const number = blank ? null : canonicalCueNumber(value)
+          if (!blank && number == null) return false
+          if (number === (cue.cueNumberAuto ? null : (cue.cueNumber ?? null))) return true
+          writeNumber((placement) =>
+            patchEntryMutation({
+              projectId,
+              stackId: stack.id,
+              entryId: row.entry.entryId,
+              cueId: cue.id,
+              cueNumber: number,
+              placement,
+            }).unwrap(),
+          )
+          return true
+        },
+        clear: (batch) => {
+          for (const row of batch) if (!cueOf(row).cueNumberAuto && cueOf(row).cueNumber != null) patchEntry(cueOf(row), { cueNumber: null })
+        },
+      },
+      name: {
+        key: 'name',
+        label: 'Name',
+        kind: 'name',
+        width: nameWidth,
+        value: (row) => cueOf(row).name,
+        cell: (row, props) => {
+          const { activeEntryId, standbyEntryId, placesByCue } = marks.current
+          const active = row.entry.entryId === activeEntryId
+          const standby = row.entry.entryId === standbyEntryId && !active
+          return (
+            <TextCell
+              {...(props as ComponentProps<typeof TextCell>)}
+              face={
+                <span className="mx-1.5 flex min-w-0 items-center gap-1.5">
+                  <span
+                    className={cn(
+                      'truncate text-sm',
+                      active ? 'font-semibold text-green-300' : standby ? 'font-semibold text-blue-300' : 'font-medium',
+                    )}
+                  >
+                    {cueOf(row).name}
+                  </span>
+                  <SharedCueChip places={placesByCue?.get(cueOf(row).id)} entryId={cueOf(row).entryId} interactive={false} />
+                  <EditedSinceGoChip projectId={projectId} cueId={cueOf(row).id} />
+                </span>
+              }
+            />
+          )
+        },
+        write: (batch, value) => {
+          if (typeof value !== 'string' || value.trim() === '') return false
+          for (const row of batch) if (value !== cueOf(row).name) patch(cueOf(row).id, { name: value })
+          return true
+        },
+        clearRefusal: 'A cue has a name — it cannot be blank',
+      },
+      fade: {
+        key: 'fade',
+        label: 'Fade',
+        kind: 'fade',
+        width: '88px',
+        value: (row) => formatFadeDuration(cueOf(row).fadeDurationMs),
+        cell: (row, props) => (
+          <TextCell
+            {...(props as ComponentProps<typeof TextCell>)}
+            mono
+            allowEmpty
+            placeholder="2s"
+            face={
+              <span className="mx-1.5 font-mono text-xs font-medium tabular-nums">
+                {formatFadeDuration(cueOf(row).fadeDurationMs) || 'SNAP'}
+              </span>
+            }
+            validate={(draft) =>
+              parseFadeDuration(draft) === undefined ? 'A fade is seconds, or a number with ms, s or m — or SNAP' : null
+            }
+          />
+        ),
+        write: (batch, value) => {
+          if (typeof value !== 'string') return false
+          const parsed = parseFadeDuration(value)
+          if (parsed === undefined) return false
+          for (const row of batch) if (parsed !== (cueOf(row).fadeDurationMs ?? null)) patch(cueOf(row).id, { fadeDurationMs: parsed })
+          return true
+        },
+        clear: (batch) => {
+          for (const row of batch) if (cueOf(row).fadeDurationMs != null) patch(cueOf(row).id, { fadeDurationMs: null })
+        },
+        spread: (batch): SpreadPlan | null =>
+          batch.length === 0
+            ? null
+            : {
+                kind: 'duration',
+                col: 'fade',
+                label: 'Fade',
+                count: batch.length,
+                names: batch.map((row) => `Q${cueOf(row).cueNumber ?? '—'}`),
+                apply: (ms) => {
+                  batch.forEach((row, i) => {
+                    const next = ms[i] > 0 ? ms[i] : null
+                    if (next !== (cueOf(row).fadeDurationMs ?? null)) patch(cueOf(row).id, { fadeDurationMs: next })
+                  })
+                },
+              },
+      },
+      follow: {
+        key: 'follow',
+        label: 'Follow',
+        kind: 'follow',
+        width: '96px',
+        value: (row) => (cueOf(row).autoAdvance ? formatMs(cueOf(row).autoAdvanceDelayMs ?? 0) : ''),
+        cell: (row, props) => (
+          <TextCell
+            {...(props as ComponentProps<typeof TextCell>)}
+            mono
+            allowEmpty
+            placeholder="2s"
+            face={
+              cueOf(row).autoAdvance ? (
+                <span className="mx-1.5 inline-flex items-center gap-1 text-xs">
+                  <span className="text-[9px] uppercase tracking-wide text-blue-500">auto</span>
+                  <span className="font-mono tabular-nums">{formatMs(cueOf(row).autoAdvanceDelayMs ?? 0)}</span>
+                </span>
+              ) : (
+                <span className="mx-1.5 text-xs text-muted-foreground/60">—</span>
+              )
+            }
+            validate={(draft) =>
+              parseFollowDelay(draft) === undefined ? 'A follow is a delay in seconds (0 fires at once), or blank for none' : null
+            }
+          />
+        ),
+        write: (batch, value) => {
+          if (typeof value !== 'string') return false
+          const parsed = parseFollowDelay(value)
+          if (parsed === undefined) return false
+          for (const row of batch) {
+            if (parsed === null) {
+              if (cueOf(row).autoAdvance) patchEntry(cueOf(row), { autoAdvance: false })
+            } else if (!cueOf(row).autoAdvance || parsed !== cueOf(row).autoAdvanceDelayMs) {
+              patchEntry(cueOf(row), { autoAdvance: true, autoAdvanceDelayMs: parsed })
+            }
+          }
+          return true
+        },
+        clear: (batch) => {
+          for (const row of batch) if (cueOf(row).autoAdvance) patchEntry(cueOf(row), { autoAdvance: false })
+        },
+      },
+    }),
+    [nameWidth, numberColumnWidth, patch, patchEntry, patchEntryMutation, projectId, renumber, stack.id, writeNumber],
+  )
+  return { columns, patch, dialog }
+}

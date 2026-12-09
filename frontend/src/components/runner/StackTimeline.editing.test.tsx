@@ -46,8 +46,14 @@ let RIG: TimelineRig | undefined
 /** When the rig read was last fetched, as RTK Query stamps it. */
 let RIG_READ_AT = 1
 let RIG_COLUMNS: TimelineRigColumns | undefined
+const patchCue = vi.fn((_arg: unknown) => ({ unwrap: () => Promise.resolve() }))
+const patchEntry = vi.fn((_arg: unknown) => ({ unwrap: () => Promise.resolve() }))
+const renumberEntries = vi.fn((_arg: unknown) => ({ unwrap: () => Promise.resolve() }))
+vi.mock('@/store/cues', () => ({ usePatchProjectCueMutation: () => [patchCue] }))
 vi.mock('@/store/cueStacks', () => ({
   useCueStackTimelineQuery: () => ({ data: TIMELINE }),
+  usePatchCueStackEntryMutation: () => [patchEntry],
+  useRenumberCueStackEntriesMutation: () => [renumberEntries, { isLoading: false }],
   useCueStackMoveInDarkQuery: () => ({ data: undefined }),
   useEditCueStackTimelineMutation: () => [edit, { isLoading: false }],
   useCheckCueStackTimelineEditMutation: () => [check],
@@ -521,6 +527,14 @@ describe('FX cells', () => {
     expect(requests[0].ops).toEqual([{ op: 'fxOff', cueId: 3, fxUuid: 'u3' }])
   })
 
+  it('⏎ over one filled cell opens its run, as its second click does, and writes nothing', () => {
+    mount()
+    fireEvent.click(cell(102, FX))
+    fireEvent.keyDown(window, { key: 'Enter' })
+    expect(document.querySelector('[data-timeline-run-list]')).toBeTruthy()
+    expect(edit).not.toHaveBeenCalled()
+  })
+
   it('a filled cell’s second click opens its run, cue by cue, and Break run is one request', async () => {
     mount()
     fireEvent.click(cell(102, FX))
@@ -596,6 +610,14 @@ it('a scenery cell’s second click opens its popover, whose Clear change is one
   fireEvent.click(screen.getByRole('button', { name: /Clear change/ }))
   await waitFor(() => expect(edit).toHaveBeenCalledTimes(2))
   expect(requests[1].ops).toEqual([{ op: 'sceneryClear', cueId: 1, elementUuid: 'tabs' }])
+})
+
+it('⏎ over one scenery cell opens its popover rather than clearing its change', () => {
+  mount()
+  fireEvent.click(cell(101, SCENERY))
+  fireEvent.keyDown(window, { key: 'Enter' })
+  expect(document.querySelector('[data-timeline-scenery]')).toBeTruthy()
+  expect(edit).not.toHaveBeenCalled()
 })
 
 it('+ Column adds an empty column for this window', () => {
@@ -884,6 +906,48 @@ describe('a rig cell’s popover', () => {
     }
     expect(toast).toHaveBeenCalledWith(expect.stringContaining('Hex 1 pressed'), expect.objectContaining({ action: expect.objectContaining({ label: 'Undo' }) }))
     expect(toast).toHaveBeenCalledWith(expect.stringContaining('Wave on'), expect.objectContaining({ action: expect.objectContaining({ label: 'Undo' }) }))
+  })
+
+  it('⏎ over one rig cell opens it, and ⌫ hands the target back: one stateClear', async () => {
+    mount()
+    fireEvent.click(cell(101, HEX_1))
+    fireEvent.keyDown(window, { key: 'Enter' })
+    expect(popover()).toBeTruthy()
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(popover()).toBeNull()
+    fireEvent.keyDown(window, { key: 'Backspace' })
+    await waitFor(() => expect(edit).toHaveBeenCalledTimes(1))
+    expect(requests[0].ops).toEqual([{ op: 'stateClear', cueId: 1, target: { type: 'fixture', key: 'hex-1' } }])
+  })
+
+  it('the bar’s ⏎ hint says edit over one rig cell only while ⏎ opens it', () => {
+    const hints = () => [...document.querySelectorAll('kbd')].find((k) => k.textContent === '⏎')?.parentElement?.textContent ?? ''
+    const { unmount } = mount()
+    fireEvent.click(cell(101, HEX_1))
+    expect(hints()).toContain('⏎ edit')
+    unmount()
+    RIG = { ...rigRead(), rigLoaded: false }
+    mount()
+    fireEvent.click(cell(101, HEX_1))
+    fireEvent.keyDown(window, { key: 'Enter' })
+    expect(popover()).toBeNull()
+    expect(hints()).toBe('')
+  })
+
+  it('the bar shows no ⏎ hint over rig cells ⏎ cannot open, and keeps ⌫', () => {
+    const entryHint = () => [...document.querySelectorAll('kbd')].some((k) => k.textContent === '⏎')
+    const clearHint = () => [...document.querySelectorAll('kbd')].some((k) => k.textContent === '⌫')
+    const { unmount } = mount()
+    fireEvent.click(cell(101, HEX_1))
+    fireEvent.click(cell(104, HEX_2), { metaKey: true, detail: 1 })
+    expect(entryHint()).toBe(false)
+    expect(clearHint()).toBe(true)
+    unmount()
+    RIG = { ...rigRead(), columns: rigRead().columns.map((c) => (c.id === 'c1' ? { ...c, hidden: true } : c)) }
+    mount()
+    fireEvent.click(cell(101, HEX_1))
+    expect(entryHint()).toBe(false)
+    expect(clearHint()).toBe(true)
   })
 
   it('Clear own rows hands the target back, one stateClear', async () => {
@@ -1320,6 +1384,135 @@ describe('Changes only and the densities', () => {
     mount()
     fireEvent.click(screen.getByRole('button', { name: 'Wide' }))
     expect(timelineFiltersStore.getSnapshot().density).toBe('wide')
-    expect(document.querySelector('[style*="min-width"]')?.getAttribute('style')).toContain(`${260 + 116 + 132 * 2}px`)
+    expect(document.querySelector('[style*="min-width"]')?.getAttribute('style')).toContain(`${116 + 76 + 180 + 88 + 96 + 132 * 2}px`)
+  })
+})
+
+describe('the cue fields', () => {
+  beforeEach(() => {
+    patchCue.mockClear()
+    patchEntry.mockClear()
+    renumberEntries.mockClear()
+  })
+
+  const field = (entryId: number, col: string) =>
+    document.querySelector<HTMLElement>(`[data-row-id="entry:${entryId}"] [data-cell="${col}"] button`)!
+
+  it('draws Cue #, Name, Fade and Follow as cells after the row head', () => {
+    mount()
+    expect(field(101, 'cueNumber').textContent).toContain('Q1')
+    expect(field(101, 'name').textContent).toContain('One')
+    expect(field(101, 'fade').textContent).toBe('1.0s')
+    expect(field(101, 'follow').textContent).toBe('—')
+  })
+
+  it('⏎ over a Fade cell opens its field, and its Enter writes the cue', async () => {
+    mount()
+    fireEvent.click(field(102, 'fade'))
+    fireEvent.keyDown(window, { key: 'Enter' })
+    const input = await screen.findByLabelText('Fade')
+    fireEvent.change(input, { target: { value: '2.5s' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(patchCue).toHaveBeenCalledWith({ projectId: 1, cueId: 2, fadeDurationMs: 2500 })
+    expect(edit).not.toHaveBeenCalled()
+  })
+
+  it('a character typed over a Name cell opens its field seeded with it', async () => {
+    mount()
+    fireEvent.click(field(101, 'name'))
+    await act(async () => {
+      fireEvent.keyDown(window, { key: 'n' })
+    })
+    const input = (await screen.findByLabelText('Name')) as HTMLInputElement
+    expect(input.value).toBe('n')
+    fireEvent.change(input, { target: { value: 'Opening' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(patchCue).toHaveBeenCalledWith({ projectId: 1, cueId: 1, name: 'Opening' })
+  })
+
+  it('one Cue # cell writes the number on the entry, asking where it goes', () => {
+    mount()
+    fireEvent.click(field(101, 'cueNumber'))
+    fireEvent.keyDown(window, { key: 'Enter' })
+    const input = screen.getByLabelText('Cue #') as HTMLInputElement
+    fireEvent.change(input, { target: { value: '12.5' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(patchEntry).toHaveBeenCalledWith({ projectId: 1, stackId: 10, entryId: 101, cueId: 1, cueNumber: '12.5', placement: 'ASK' })
+  })
+
+  it('several Cue # cells renumber those cues in stack order: one request', async () => {
+    mount()
+    fireEvent.click(field(101, 'cueNumber'))
+    fireEvent.click(field(104, 'cueNumber'), { shiftKey: true, detail: 1 })
+    expect(screen.getByText('4 cells')).toBeInTheDocument()
+    await act(async () => {
+      fireEvent.keyDown(window, { key: '2' })
+    })
+    fireEvent.change(screen.getByLabelText('First'), { target: { value: '20' } })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Renumber' }))
+    })
+    expect(renumberEntries).toHaveBeenCalledWith({ projectId: 1, stackId: 10, entryIds: [101, 102, 103, 104], start: 20, step: 1 })
+  })
+
+  it('⌫ over Follow and a palette cell clears the follow alone, leaving the layer: no timeline request for its Undo to miss', async () => {
+    mount({ stack: { ...STACK, cues: STACK.cues.map((c) => (c.id === 1 ? { ...c, autoAdvance: true, autoAdvanceDelayMs: 2000 } : c)) } })
+    fireEvent.click(field(101, 'follow'))
+    fireEvent.click(cell(101, PALETTE), { metaKey: true, detail: 1 })
+    fireEvent.keyDown(window, { key: 'Backspace' })
+    expect(patchEntry).toHaveBeenCalledWith({ projectId: 1, stackId: 10, entryId: 101, cueId: 1, autoAdvance: false })
+    await act(async () => {})
+    expect(edit).not.toHaveBeenCalled()
+    fireEvent.click(cell(101, PALETTE))
+    fireEvent.keyDown(window, { key: 'Backspace' })
+    await waitFor(() => expect(edit).toHaveBeenCalledTimes(1))
+    expect(requests[0].ops.map((op) => op.op)).toEqual(['layerOff'])
+  })
+
+  it('the row head keeps a read-only cue number, so a row is named once the fields scroll away', () => {
+    mount()
+    const lead = document.querySelector('[data-row-id="entry:101"] [data-first-column]')!
+    expect(lead.querySelector('[data-timeline-lead-number]')?.textContent).toBe('Q1')
+    expect(lead.querySelector('[data-timeline-lead-number]')?.getAttribute('title')).toBe('Q1 · One')
+  })
+
+  it('⌘D over field cells alone is not claimed', () => {
+    mount()
+    fireEvent.click(field(101, 'fade'))
+    fireEvent.click(field(102, 'fade'), { shiftKey: true, detail: 1 })
+    expect(screen.getByText('2 cells')).toBeInTheDocument()
+    const fill = new KeyboardEvent('keydown', { key: 'd', metaKey: true, cancelable: true })
+    act(() => {
+      window.dispatchEvent(fill)
+    })
+    expect(fill.defaultPrevented).toBe(false)
+    expect(edit).not.toHaveBeenCalled()
+  })
+
+  it('locked, a click on a field selects its row and edits nothing', () => {
+    mount({ locked: true, onRequestUnlock: vi.fn() })
+    fireEvent.click(document.querySelector('[data-row-id="entry:102"] [data-cell="name"] [data-locked-field]')!)
+    expect(document.querySelector('[data-row-id="entry:102"]')!.getAttribute('data-state')).toBe('selected')
+    expect(screen.queryByLabelText('Name')).toBeNull()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(patchCue).not.toHaveBeenCalled()
+  })
+
+  it('⌫ over a Name cell is refused: a cue has a name', () => {
+    mount()
+    fireEvent.click(field(101, 'name'))
+    fireEvent.keyDown(window, { key: 'Backspace' })
+    expect(patchCue).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Clear cells' })).toHaveAttribute('title', 'A cue has a name — it cannot be blank')
+  })
+
+  it('locked, a field is inert and ⏎ asks to unlock', () => {
+    mount({ locked: true, onRequestUnlock: vi.fn() })
+    expect(field(101, 'fade').closest('[data-cell]')!.className).toContain('pointer-events-none')
+    fireEvent.click(cell(101, PALETTE))
+    fireEvent.click(field(101, 'fade'), { metaKey: true, detail: 1 })
+    fireEvent.keyDown(window, { key: 'Enter' })
+    expect(screen.getByRole('alertdialog')).toBeTruthy()
+    expect(screen.queryByLabelText('Fade')).toBeNull()
   })
 })

@@ -13,7 +13,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
-import type { CueStack, CueStackCueEntry, CueStackCueRow } from '@/api/cueStacksApi'
+import type { CueStack, CueStackCueRow } from '@/api/cueStacksApi'
 import { isCueRow } from '@/api/cueStacksApi'
 import type { CueTarget } from '@/api/cuesApi'
 import type { SceneryState } from '@/api/sceneryApi'
@@ -36,11 +36,9 @@ import { paletteRowsSwatch } from '@/lib/paletteIntent'
 import { useStageElementListQuery } from '@/store/stageElements'
 import { useDeskSelection } from '@/store/selection'
 import { useCueAutoProgress, useCueFade, type FadeSource } from '@/hooks/useCueFade'
-import { formatFadeDuration } from '@/lib/cueUtils'
-import { formatMs } from '@/lib/formatMs'
 import { clockWords, shortSceneryWords } from '@/lib/scenery'
-import { AUTO_CUE_NUMBER_CLASS } from '@/lib/cueNumber'
 import { FAMILY_LABELS, type AttributeFamily } from '@/lib/attributeFamily'
+import { AUTO_CUE_NUMBER_CLASS } from '@/lib/cueNumber'
 import type { CuePlace } from '@/lib/cuePlaces'
 import {
   breakRunVerb,
@@ -122,14 +120,13 @@ import { timelineColumnOrderStore, timelineExtraColumnsStore, timelineFiltersSto
 import type { CueEditorTab } from '@/components/cues/editor/cueEditorTab'
 import { CueStatePip } from '@/components/cues/CueRowParts'
 import { useCueArmLabel } from './cueGoTo'
-import { EditedSinceGoChip } from '@/components/cues/EditedSinceGo'
 import { SheetTable } from '@/components/sheet/SheetTable'
 import { useSheet } from '@/components/sheet/useSheet'
 import { cellClickIntent } from '@/components/sheet/listSelectionModel'
 import { SelectionBar } from '@/components/sheet/SelectionBar'
 import { LegendSwatch, SheetPage } from '@/components/sheet/SheetPage'
 import { CHROME_ROW_CLASS } from '@/components/sheet/sheetFrame'
-import { dragGroupOf, type SheetColumn, type SheetRow } from '@/components/sheet/sheetModel'
+import { dragGroupOf, type SheetColumn } from '@/components/sheet/sheetModel'
 import { activeKeyRegion } from '@/components/sheet/keyRegion'
 import { keyTargetIsGuarded } from '@/components/sheet/cellEntry'
 import { editorIsOpen } from '@/components/editor/EditorSurface'
@@ -159,7 +156,10 @@ import {
   useTimelineEdits,
   type TimelineVerbState,
 } from './TimelineEditing'
-import { SharedCueChip } from './SharedCueChip'
+import { trackFloor, useCueFieldColumns, type CueEntrySheetRow, type CueFieldKey } from './cueFieldColumns'
+import { RenumberCuesButton } from './RenumberCuesButton'
+import { CellSelectionActions } from '@/components/sheet/CellSelectionActions'
+import { SpreadPanel } from '@/components/editor/SpreadPanel'
 import { entryRowId, useSheetFollow } from './useSheetFollow'
 
 /** The live and next rows' edges, as the Table draws them. */
@@ -212,9 +212,7 @@ const DARK_COLUMN_PX = 128
 const DARK_SPAN_CLASS =
   'border border-dashed border-indigo-400/60 bg-[repeating-linear-gradient(135deg,rgb(129_140_248/0.3)_0_3px,transparent_3px_7px)]'
 
-export interface TimelineRow extends SheetRow {
-  entry: CueStackCueEntry
-}
+export type TimelineRow = CueEntrySheetRow
 
 function cueOf(row: TimelineRow): CueStackCueRow {
   if (!isCueRow(row.entry)) throw new Error(`marker row ${row.id} reached a cue column`)
@@ -245,15 +243,19 @@ export interface StackTimelineProps {
  * (`GET …/cue-stacks/{id}/timeline`) by `lib/stackTimeline/`. A filled cell is that cue's own
  * layer, row or change; neighbouring cells draw as one bar, an effect's only on a shared run key.
  *
- * **Editing** (§4.4): a click selects a cell and a second click — or ⏎ — toggles it (a scenery
- * cell's second click opens its popover, as a filled FX cell's opens its run's), ⌫ turns the
- * selection off, a run's top or foot drags to fill or empty the cells it crosses — an FX cell filled
+ * **Editing** (§4.4): a click selects a cell and a second click — or ⏎ over it alone — toggles it
+ * (a scenery cell opens its popover, as a filled FX cell opens its run's and a rig cell its state);
+ * ⏎ over several toggles them, ⌫ turns the selection off and hands its rig cells back, a run's top or foot drags to fill or empty the cells it crosses — an FX cell filled
  * from a neighbour joins its run — and the bar's *On · Off · Fill ↓ · Replace with… · Settings…* act
  * on a range, as does a cell's context menu (timeline-rig plan D17). A rig cell's state copies (⌘C),
  * pastes (⌘V), drags from either edge and fills down as `stateCopy` ops the desk resolves (§3.3).
  * **Every gesture is one request** to `timeline/edit` (`useTimelineEdits`), nothing is sent to
  * the stage, and the desk makes it a History entry of its own, which the toast's *Undo* and the
  * desk's ⌘Z take back (D23). Locked, the cells read and every write asks to unlock.
+ *
+ * **Cue #, Name, Fade and Follow are the Table's cells** (`useCueFieldColumns`), edited as the
+ * Table edits them; the kit owns their keys, and the Timeline's ⏎ and ⌫ reach only its own columns
+ * (`surfaceColumn`), and only while the selection holds no field. Locked, a click on one selects its row.
  *
  * Headers carry a menu and drag within their kind (D20); Row B has *Changes only* and the density
  * (D21, D22), per window.
@@ -569,6 +571,17 @@ export function StackTimeline({
 
   const clipHere = useMemo(() => ({ projectId, stackId: stack.id }), [projectId, stack.id])
 
+  /** Cue #, Name, Fade and Follow: the Table's cells, edited as the Table edits them. */
+  const { columns: fields, dialog: numberDialog } = useCueFieldColumns<TimelineRow>({
+    stack,
+    projectId,
+    activeEntryId,
+    standbyEntryId,
+    placesByCue,
+    nameWidth: `${NAME_COLUMN_PX}px`,
+  })
+  const fixedPx = [fields.cueNumber, fields.name, fields.fade, fields.follow].reduce((n, c) => n + trackFloor(c.width), 0)
+
   /**
    * A cell's click. ⌘, ⇧ and ⌘⇧ (or a tap under the Add latch) select by `CellSelection.click`; a
    * plain click selects the cell, or — when it is already the one selected cell — toggles it.
@@ -577,6 +590,8 @@ export function StackTimeline({
     (row: TimelineRow, column: TimelineColumn, select: (e: React.MouseEvent) => void, e: React.MouseEvent) => void
   >(() => {})
   const startDragRef = useRef<(column: TimelineColumn, entryId: number, e: React.PointerEvent, edge: RunEdge) => void>(() => {})
+  /** A click on a locked cue field: its row's selection, set below where the sheet is. */
+  const selectRowRef = useRef<(id: string, e: React.MouseEvent) => void>(() => {})
   /** A tap on the *Dark* column: the cue its move is for, opened at its Cue tab's Move in dark. */
   const openDarkRef = useRef<(entryId: number) => void>(() => {})
 
@@ -635,32 +650,26 @@ export function StackTimeline({
   const columns = useMemo<SheetColumn<TimelineRow, string>[]>(() => {
     const groupCounts = new Map<TimelineKind, number>()
     for (const c of shown) groupCounts.set(c.kind, (groupCounts.get(c.kind) ?? 0) + 1)
-    const fixed: SheetColumn<TimelineRow, string>[] = [
-      {
-        key: '__fade',
-        label: 'Fade',
-        width: '52px',
-        value: () => undefined,
-        display: (row) => (
-          <span className="px-1.5 font-mono text-[11px] tabular-nums">{formatFadeDuration(cueOf(row).fadeDurationMs) || 'SNAP'}</span>
-        ),
-      },
-      {
-        key: '__follow',
-        label: 'Follow',
-        width: '64px',
-        value: () => undefined,
-        display: (row) =>
-          cueOf(row).autoAdvance ? (
-            <span className="inline-flex items-center gap-1 px-1.5 text-[11px]">
-              <span className="text-[9px] uppercase tracking-wide text-blue-500">auto</span>
-              <span className="font-mono tabular-nums">{formatMs(cueOf(row).autoAdvanceDelayMs ?? 0)}</span>
-            </span>
-          ) : (
-            <span className="px-1.5 text-xs text-muted-foreground/60">—</span>
-          ),
-      },
-    ]
+    const fixed = [fields.cueNumber, fields.name, fields.fade, fields.follow].map(
+      (field): SheetColumn<TimelineRow, string> =>
+        locked && field.cell != null
+          ? {
+              ...field,
+              // Disabled, the cell takes no pointer; this lets a click select its row, as the row head's does.
+              cell: (row, props) => (
+                <>
+                  {field.cell!(row, props)}
+                  <span
+                    aria-hidden
+                    data-locked-field
+                    className="pointer-events-auto absolute inset-0 cursor-pointer"
+                    onClick={(e) => selectRowRef.current(row.id, e)}
+                  />
+                </>
+              ),
+            }
+          : field,
+    )
     return [
       ...fixed,
       ...shown.map((column, index): SheetColumn<TimelineRow, string> => {
@@ -774,6 +783,7 @@ export function StackTimeline({
     drag?.columnId,
     entryLabel,
     dragGhosts,
+    fields,
     filters.density,
     filters.family,
     grid,
@@ -793,12 +803,15 @@ export function StackTimeline({
 
   const permission = useMemo(() => ({ entry: !locked, clear: !locked }), [locked])
   const copy = useCallback(
-    () =>
-      locked
-        ? { setTitle: LOCKED_REASON, clearTitle: LOCKED_REASON }
-        : { setTitle: 'Toggle the selected cells (Enter)', clearTitle: 'Take the selected cells off (Backspace)' },
+    (cellCount: number) => {
+      if (locked) return { setTitle: LOCKED_REASON, clearTitle: LOCKED_REASON }
+      const cells = `${cellCount} selected cell${cellCount === 1 ? '' : 's'}`
+      return { setTitle: `Set the ${cells} (Enter)`, clearTitle: `Clear the ${cells} (Backspace)` }
+    },
     [locked],
   )
+  const fieldDisabled = useCallback((_row: TimelineRow, col: string) => locked && isFieldKey(col), [locked])
+  const surfaceColumn = useCallback((col: string) => !isFieldKey(col), [])
   /**
    * Locked, ⏎ asks to unlock — Enter alone, as on the Table: while a show is locked
    * `useTransportKeys` owns Backspace (BACK) and a typed `l` (the lock toggle).
@@ -824,10 +837,13 @@ export function StackTimeline({
     onRefused: refuseKey,
     onActivate,
     onClearCells,
+    surfaceColumn,
+    cellDisabled: fieldDisabled,
     noun: 'cue',
     rowName: (row) => (cueOf(row).cueNumber ? `Q${cueOf(row).cueNumber}` : cueOf(row).name),
   })
   const { selectedRows, cellCount, setRows, scrollTo, cellSelection } = sheet
+  selectRowRef.current = sheet.tableProps.onRowClick
 
   // A filter that hides a column lets go of its selected cells, which would otherwise read as empty.
   const shownIds = useMemo(() => new Set(shown.map((c) => c.id)), [shown])
@@ -926,7 +942,35 @@ export function StackTimeline({
     if (column?.kind === 'scenery') setSceneryEdit(address)
     else if (column?.kind === 'fx') setFxPick(address)
   }
+  /** A cell's own edit — its popover, else its toggle: what a second click on it and ⏎ over it alone do. */
+  const editCell = (entryId: number, column: TimelineColumn) => {
+    if (column.kind === 'rig') {
+      if (column.rig != null && !column.rig.hidden && rigShown?.rigLoaded !== false) setRigEdit({ entryId, columnId: column.id })
+      return
+    }
+    if (!editsColumn(column)) return
+    if (locked) {
+      refuseVerb?.()
+      return
+    }
+    if (column.kind === 'scenery') {
+      setSceneryEdit({ entryId, columnId: column.id })
+      return
+    }
+    if (column.kind === 'fx' && cellAt(grid, entryId, column.id).filled != null) {
+      setFxEdit({ entryId, columnId: column.id })
+      return
+    }
+    const toggle = toggleOps(cueOrder, grid, column, entryId)
+    if (toggle.length === 0 && column.kind === 'fx') setFxPick({ entryId, columnId: column.id })
+    else gesture(toggle)
+  }
   activateRef.current = () => {
+    if (selectedCells.length === 1) {
+      const column = byId.get(selectedCells[0].columnId)
+      if (column != null) editCell(selectedCells[0].entryId, column)
+      return
+    }
     if (addresses.length === 0) return
     const allFilled = addresses.every((a) => cellAt(grid, a.entryId, a.columnId).filled != null)
     if (!allFilled && verbState.on.length === 0 && verbState.picker != null) {
@@ -936,7 +980,7 @@ export function StackTimeline({
     }
     gesture(allFilled ? verbState.off : verbState.on)
   }
-  clearRef.current = () => gesture(verbState.off)
+  clearRef.current = () => gesture([...verbState.off, ...verbState.clearOwn])
 
   const soleCell = cellCount === 1 ? `${cellSelection.cells[0].rowId}|${cellSelection.cells[0].col}` : null
   clickCellRef.current = (row, column, select, e) => {
@@ -951,26 +995,7 @@ export function StackTimeline({
       select(e)
       return
     }
-    if (column.kind === 'rig') {
-      if (column.rig != null && !column.rig.hidden && rigShown?.rigLoaded !== false) setRigEdit({ entryId: row.entry.entryId, columnId: column.id })
-      return
-    }
-    if (!editsColumn(column)) return
-    if (locked) {
-      refuseVerb?.()
-      return
-    }
-    if (column.kind === 'scenery') {
-      setSceneryEdit({ entryId: row.entry.entryId, columnId: column.id })
-      return
-    }
-    if (column.kind === 'fx' && cellAt(grid, row.entry.entryId, column.id).filled != null) {
-      setFxEdit({ entryId: row.entry.entryId, columnId: column.id })
-      return
-    }
-    const toggle = toggleOps(cueOrder, grid, column, row.entry.entryId)
-    if (toggle.length === 0 && column.kind === 'fx') setFxPick({ entryId: row.entry.entryId, columnId: column.id })
-    else gesture(toggle)
+    editCell(row.entry.entryId, column)
   }
 
   startDragRef.current = (column, entryId, e, edge) => {
@@ -1018,7 +1043,7 @@ export function StackTimeline({
   useTimelineCommandKeys({
     guarded: (e) => activeKeyRegion() != null || keyTargetIsGuarded(e.target) || editorIsOpen(),
     onFillDown: () => {
-      if (cellCount === 0) return false
+      if (addresses.length === 0 && rigSelected.length === 0) return false
       if (locked) refuseVerb?.()
       else gesture(verbState.fillDown)
       return true
@@ -1226,6 +1251,19 @@ export function StackTimeline({
   const standardCount = rows.filter((row) => row.divider == null).length
   const markerCount = rows.length - standardCount
   const rowNoun = selectedRows.length === 1 ? 'cue' : 'cues'
+  const fieldCellsSelected = cellSelection.cells.some((cell) => isFieldKey(cell.col))
+  const renumberRows = useMemo(
+    () => actionRows.flatMap((r) => (r.entryId != null ? [{ entryId: r.entryId, cueNumber: r.cueNumber }] : [])),
+    [actionRows],
+  )
+  /** ⏎ over one cell with a popover opens it; over anything else it toggles. */
+  const soleColumn = selectedCells.length === 1 ? byId.get(selectedCells[0].columnId) : undefined
+  const soleOpens =
+    soleColumn != null &&
+    ((soleColumn.kind === 'rig' && soleColumn.rig != null && !soleColumn.rig.hidden && rigShown?.rigLoaded !== false) ||
+      soleColumn.kind === 'scenery' ||
+      (soleColumn.kind === 'fx' && cellAt(grid, selectedCells[0].entryId, soleColumn.id).filled != null))
+  const keysAct = fieldCellsSelected || addresses.length > 0 || rigSelected.length > 0
 
   const elementsByUuid = useMemo(() => new Map((elements ?? []).map((e) => [e.uuid, e])), [elements])
   const sceneryColumn = sceneryEdit == null ? null : (byId.get(sceneryEdit.columnId) ?? null)
@@ -1314,6 +1352,7 @@ export function StackTimeline({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-stack-timeline>
+      {numberDialog}
       {/* Row B: the filters (§4.3), per window, and + Column. */}
       <div className={cn(CHROME_ROW_CLASS, 'overflow-x-auto')} data-timeline-filters>
         <span className="shrink-0 text-[11px] uppercase tracking-wider text-muted-foreground">Show</span>
@@ -1458,11 +1497,37 @@ export function StackTimeline({
           cellLabel={cellCount > 0 ? `${cellCount} cell${cellCount === 1 ? '' : 's'}` : null}
           cellTitle={`${cellCount} cell${cellCount === 1 ? '' : 's'}`}
           family={null}
-          hints={{ entry: addresses.length > 0 && !locked, clear: addresses.length > 0 && !locked }}
-          hintWords={{ entry: 'toggle', clear: 'off' }}
+          hints={{
+            entry: (fieldCellsSelected || addresses.length > 0 || soleOpens) && sheet.permission.entry,
+            clear: keysAct && sheet.permission.clear,
+          }}
+          hintWords={
+            fieldCellsSelected
+              ? undefined
+              : { entry: soleOpens ? 'edit' : 'toggle', clear: addresses.length > 0 ? 'off' : 'clear' }
+          }
           verbs={
             selectedRows.length > 0 ? (
               <>
+                {fieldCellsSelected && (
+                  <CellSelectionActions
+                    copy={sheet.copy}
+                    permission={sheet.permission}
+                    setRef={sheet.setButtonRef}
+                    onSet={sheet.toggleCellEditor}
+                    onClear={sheet.clearSelectedCells}
+                    onRefused={refuseVerb}
+                    spread={
+                      <SpreadPanel
+                        host="popover"
+                        plans={sheet.spreadPlans}
+                        disabledReason={locked ? LOCKED_REASON : null}
+                        onRefused={refuseVerb}
+                        drivableHint="fade"
+                      />
+                    }
+                  />
+                )}
                 {verbsShown && (
                   <TimelineVerbs
                     state={verbState}
@@ -1517,6 +1582,14 @@ export function StackTimeline({
                     Update stage…
                   </Button>
                 )}
+                {renumberRows.length > 0 && (
+                  <RenumberCuesButton
+                    projectId={projectId}
+                    stackId={stack.id}
+                    rows={renumberRows}
+                    disabledReason={locked ? LOCKED_REASON : null}
+                  />
+                )}
                 {actionRows.length > 0 && (
                   <CueActions
                     projectId={projectId}
@@ -1553,7 +1626,7 @@ export function StackTimeline({
                 }
               : undefined
           }
-          minWidth={`${260 + 116 + shown.reduce((n, c) => n + columnPx(c, filters.density), 0) + (darkShown ? DARK_COLUMN_PX : 0)}px`}
+          minWidth={`${LEAD_COLUMN_PX + fixedPx + shown.reduce((n, c) => n + columnPx(c, filters.density), 0) + (darkShown ? DARK_COLUMN_PX : 0)}px`}
           rowClass={(row) =>
             !isCueRow(row.entry)
               ? undefined
@@ -1565,17 +1638,15 @@ export function StackTimeline({
           }
           firstColumn={{
             label: 'Cue',
-            width: '260px',
+            width: `${LEAD_COLUMN_PX}px`,
             render: (row) => (
               <TimelineCueLead
                 cue={cueOf(row)}
                 stackId={stack.id}
-                projectId={projectId}
                 active={row.entry.entryId === activeEntryId}
                 standby={row.entry.entryId === standbyEntryId && row.entry.entryId !== activeEntryId}
                 fadeStackId={fadeStackId}
                 fadeSource={fadeSource}
-                places={placesByCue?.get(cueOf(row).id)}
                 onArm={onSetStandby ? () => onSetStandby(cueOf(row).id, row.entry.entryId) : undefined}
               />
             ),
@@ -1739,25 +1810,34 @@ export function StackTimeline({
 /** Why a cell is read-only while the show is locked. */
 const LOCKED_REASON = 'The show is locked — unlock to edit'
 
+/**
+ * The row head — the grip, the pip and a read-only cue number, so a row is still named once the
+ * fields have scrolled away — and the Name column after Cue #.
+ */
+const LEAD_COLUMN_PX = 116
+const NAME_COLUMN_PX = 180
+
+const FIELD_KEYS: ReadonlySet<string> = new Set<CueFieldKey>(['cueNumber', 'name', 'fade', 'follow'])
+/** A column of the cue's own fields, which the sheet kit edits, rather than one of the Timeline's. */
+function isFieldKey(col: string): boolean {
+  return FIELD_KEYS.has(col)
+}
+
 function TimelineCueLead({
   cue,
   stackId,
-  projectId,
   active,
   standby,
   fadeStackId,
   fadeSource,
-  places,
   onArm,
 }: {
   cue: CueStackCueRow
   stackId: number
-  projectId: number
   active: boolean
   standby: boolean
   fadeStackId?: number | null
   fadeSource?: FadeSource
-  places?: readonly CuePlace[]
   /** Arm this cue as the next GO — the pip's press. */
   onArm?: () => void
 }) {
@@ -1773,19 +1853,13 @@ function TimelineCueLead({
         onArm={onArm}
         label={armLabel(cue)}
       />
-      <span className={cn('w-11 shrink-0 truncate font-mono text-sm', cue.cueNumberAuto ? AUTO_CUE_NUMBER_CLASS : 'font-semibold')}>
+      <span
+        data-timeline-lead-number
+        className={cn('w-11 shrink-0 truncate font-mono text-sm', cue.cueNumberAuto ? AUTO_CUE_NUMBER_CLASS : 'font-semibold')}
+        title={cue.cueNumber ? `Q${cue.cueNumber} · ${cue.name}` : cue.name}
+      >
         {cue.cueNumber ? `Q${cue.cueNumber}` : '—'}
       </span>
-      <span
-        className={cn(
-          'min-w-0 truncate text-sm',
-          active ? 'font-semibold text-green-300' : standby ? 'font-semibold text-blue-300' : 'font-medium',
-        )}
-      >
-        {cue.name}
-      </span>
-      <SharedCueChip places={places} entryId={cue.entryId} interactive={false} />
-      <EditedSinceGoChip projectId={projectId} cueId={cue.id} />
       {fadeProgress != null && (
         <i
           aria-hidden

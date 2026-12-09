@@ -23,8 +23,14 @@ let DARK_PLAN: StackMoveInDarkPlan | undefined
 let RIG: TimelineRig | undefined
 let RIG_COLUMNS: TimelineRigColumns | undefined
 const setRig = vi.fn()
+const patchCue = vi.fn((_arg: unknown) => ({ unwrap: () => Promise.resolve() }))
+const patchEntry = vi.fn((_arg: unknown) => ({ unwrap: () => Promise.resolve() }))
+const renumberEntries = vi.fn((_arg: unknown) => ({ unwrap: () => Promise.resolve() }))
+vi.mock('@/store/cues', () => ({ usePatchProjectCueMutation: () => [patchCue] }))
 vi.mock('@/store/cueStacks', () => ({
   useCueStackTimelineQuery: () => ({ data: TIMELINE }),
+  usePatchCueStackEntryMutation: () => [patchEntry],
+  useRenumberCueStackEntriesMutation: () => [renumberEntries, { isLoading: false }],
   useCueStackMoveInDarkQuery: () => ({ data: DARK_PLAN }),
   useEditCueStackTimelineMutation: () => [edit, { isLoading: false }],
   useCheckCueStackTimelineEditMutation: () => [() => ({ unwrap: () => new Promise(() => {}) })],

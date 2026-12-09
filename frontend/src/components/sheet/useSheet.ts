@@ -119,6 +119,12 @@ export interface UseSheetOptions<Row extends SheetRow, C extends string> {
    * `clearRefusal` are not consulted.
    */
   onClearCells?: () => void
+  /**
+   * The columns [onActivate] and [onClearCells] answer for; absent, every column. The rest edit as
+   * any sheet's do, and come first: whenever the selection holds one of them, ⏎, a typed character
+   * and Set open its editor and ⌫ runs those columns' own `clear`, leaving the surface's cells be.
+   */
+  surfaceColumn?: (col: C) => boolean
 }
 
 /**
@@ -146,7 +152,12 @@ export function useSheet<Row extends SheetRow, C extends string>({
   cellFlow = 'grid',
   onActivate,
   onClearCells,
+  surfaceColumn,
 }: UseSheetOptions<Row, C>) {
+  const clearsItself = useCallback(
+    (col: C) => onClearCells != null && (surfaceColumn?.(col) ?? true),
+    [onClearCells, surfaceColumn],
+  )
   const selectableOrder = useMemo(
     () => rows.filter((row) => row.divider == null).map((row) => row.id),
     [rows],
@@ -225,20 +236,22 @@ export function useSheet<Row extends SheetRow, C extends string>({
     () => columnGroups.map(({ col }) => columnByKey.get(col)).filter((c): c is SheetColumn<Row, C> => c != null),
     [columnGroups, columnByKey],
   )
-  const clearRefusal = selectedColumns.find((c) => c.clear == null)?.clearRefusal
+  const clearRefusal = selectedColumns.find((c) => !clearsItself(c.key) && c.clear == null)?.clearRefusal
   const effective: CellKeyboardPermission = useMemo(
     () => ({
       entry: permission.entry,
       clear:
         permission.clear &&
-        (onClearCells != null || (selectedColumns.length > 0 && selectedColumns.every((c) => c.clear != null))),
+        (selectedColumns.length > 0
+          ? selectedColumns.every((c) => clearsItself(c.key) || c.clear != null)
+          : onClearCells != null && surfaceColumn == null),
     }),
-    [onClearCells, permission.entry, permission.clear, selectedColumns],
+    [clearsItself, onClearCells, permission.entry, permission.clear, selectedColumns, surfaceColumn],
   )
   const actionCopy: CellActionCopy = useMemo(() => {
     const base = copy(cellCount)
-    return permission.clear && clearRefusal && onClearCells == null ? { ...base, clearTitle: clearRefusal } : base
-  }, [cellCount, clearRefusal, copy, onClearCells, permission.clear])
+    return permission.clear && clearRefusal ? { ...base, clearTitle: clearRefusal } : base
+  }, [cellCount, clearRefusal, copy, permission.clear])
 
   // ── Commits ──
   const commitToCells = useCallback(
@@ -351,8 +364,13 @@ export function useSheet<Row extends SheetRow, C extends string>({
   const scrollTo = useCallback((rowId: RowId) => setScrollToRowId(rowId), [])
   const columnOrder = useMemo(() => columns.map((c) => c.key), [columns])
   const firstEditable = useCallback(
-    () => firstEditableCell(orderedSelectedCells(cellSelection.cells, selectableOrder, columnOrder), rows, columns),
-    [cellSelection.cells, columnOrder, columns, rows, selectableOrder],
+    () =>
+      firstEditableCell(
+        orderedSelectedCells(cellSelection.cells, selectableOrder, columnOrder).filter((cell) => !(surfaceColumn?.(cell.col) ?? false)),
+        rows,
+        columns,
+      ),
+    [cellSelection.cells, columnOrder, columns, rows, selectableOrder, surfaceColumn],
   )
   const requests = useCellEditorRequests<C>({ firstEditableCell: firstEditable, onScrollTo: setScrollToRowId })
   const { openCellEditor } = requests
@@ -368,7 +386,7 @@ export function useSheet<Row extends SheetRow, C extends string>({
   )
   const activateOrOpen = useCallback(
     (seed: string): boolean => {
-      if (onActivate == null) {
+      if (onActivate == null || (surfaceColumn != null && firstEditable() != null)) {
         openOrType(seed)
         return true
       }
@@ -376,22 +394,20 @@ export function useSheet<Row extends SheetRow, C extends string>({
       onActivate()
       return true
     },
-    [onActivate, openOrType],
+    [firstEditable, onActivate, openOrType, surfaceColumn],
   )
   const setButtonRef = useRef<HTMLButtonElement | null>(null)
 
   const clearSelectedCells = useCallback(() => {
     if (!effective.clear) return
-    if (onClearCells != null) {
-      onClearCells()
-      return
-    }
-    for (const { col, rows: group } of columnGroups) {
+    const own = columnGroups.filter(({ col }) => !clearsItself(col))
+    for (const { col, rows: group } of own) {
       const column = columnByKey.get(col)
       const taken = column ? group.filter((row) => takesValue(column, row)) : []
       if (taken.length > 0) column?.clear?.(taken)
     }
-  }, [columnByKey, columnGroups, effective.clear, onClearCells])
+    if (own.length === 0 && (columnGroups.length > 0 || surfaceColumn == null)) onClearCells?.()
+  }, [clearsItself, columnByKey, columnGroups, effective.clear, onClearCells, surfaceColumn])
 
   // ⏎ over one row opens its record. Read through the selected rows, so it names the row the
   // operator is looking at whichever way it was selected (a click, a name-column drag, ⌘A of one).
