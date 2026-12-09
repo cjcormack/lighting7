@@ -8,7 +8,10 @@ import { revealCellInScroller } from './revealCell'
  * scroller's viewport is 400×300 at the origin, the header 30 tall and its sticky first child 48
  * wide, and a cell's box is given in viewport coordinates.
  */
-function sheet(cellBox: { top: number; left: number; width?: number; height?: number }) {
+function sheet(
+  cellBox: { top: number; left: number; width?: number; height?: number },
+  { pinnedRight, cellPinned = false }: { pinnedRight?: number; cellPinned?: boolean } = {},
+) {
   const box = (top: number, left: number, width: number, height: number) => () =>
     ({ top, left, width, height, bottom: top + height, right: left + width, x: left, y: top, toJSON: () => ({}) }) as DOMRect
   const scroller = document.createElement('div')
@@ -21,11 +24,18 @@ function sheet(cellBox: { top: number; left: number; width?: number; height?: nu
   const sticky = document.createElement('div')
   sticky.getBoundingClientRect = box(0, 0, 48, 30)
   header.appendChild(sticky)
+  if (pinnedRight != null) {
+    const pinned = document.createElement('div')
+    pinned.setAttribute('data-pinned', '48')
+    pinned.getBoundingClientRect = box(0, 48, pinnedRight - 48, 30)
+    header.appendChild(pinned)
+  }
   // A row id with a quote and a colon in it — an operator-typed name — to pin the escaping.
   const row = document.createElement('div')
   row.setAttribute('data-row-id', 'group:Front "wash"')
   const cell = document.createElement('div')
   cell.setAttribute('data-cell', 'c3')
+  if (cellPinned) cell.setAttribute('data-pinned', '48')
   cell.getBoundingClientRect = box(cellBox.top, cellBox.left, cellBox.width ?? 64, cellBox.height ?? 44)
   row.appendChild(cell)
   scroller.append(header, row)
@@ -63,6 +73,20 @@ describe('revealCellInScroller', () => {
     const right = sheet({ top: 100, left: 380 })
     revealCellInScroller(right, target)
     expect(right.scrollLeft).toBe(44)
+  })
+
+  it('clears the pinned columns beside the first column, and never scrolls sideways for a pinned cell', () => {
+    // Under the pinned run (48–200), not just the first column, so it scrolls to show at 200.
+    const under = sheet({ top: 100, left: 120 }, { pinnedRight: 200 })
+    under.scrollLeft = 300
+    revealCellInScroller(under, target)
+    expect(under.scrollLeft).toBe(300 - 80)
+    const pinned = sheet({ top: 280, left: 60 }, { pinnedRight: 200, cellPinned: true })
+    pinned.scrollLeft = 300
+    pinned.scrollTop = 50
+    revealCellInScroller(pinned, target)
+    expect(pinned.scrollLeft).toBe(300)
+    expect(pinned.scrollTop).toBe(50 + 24)
   })
 
   it('answers false for a cell that is not rendered', () => {

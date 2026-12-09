@@ -41,8 +41,8 @@ but a cue's name, notes and fade are all one string, so each surface column name
 typed into Fade over a Fade→Follow marquee cannot switch auto-advance on. A read-out column hangs
 no `data-column-header`, so a marquee never selects it. `useSheet` is the container half — one selection in two shapes, the keyboard, the editor
 requests, the throttled commit, the batch count — and `SheetTable` the anatomy: 30px uppercase
-header, 36px rows (56 on the DMX sheet), a sticky first column with the 3px selection edge, the
-same DOM contract as `FixturesTable` (`data-grid-header`, `data-column-header`,
+header, 36px rows (56 on the DMX sheet), a sticky first column with the 3px selection edge, any
+**pinned** columns beside it, the same DOM contract as `FixturesTable` (`data-grid-header`, `data-column-header`,
 `data-grid-name-header`, `data-row-id`, `data-cell`). Five kit cells go through
 `EditorSurface`, so they get the three forms and the double click for free: `TextCell`
 (commit on ⏎, Escape reverts), `LevelCell` (the DMX value, live like `SliderCell`), `OptionCell`
@@ -290,12 +290,15 @@ marquee and a clear drop it too. With none stored, a selection's cursor is deriv
 its first cell in reading order as the anchor and its last as the head (`cursorOfSelection`) — so a
 marquee dragged either way is anchored at its top-left. A step asks the table to **reveal** the
 head (`revealCell` on `SheetTable` and `FixturesTable`, through `sheet/revealCell.ts`): the least
-scroll that shows the cell whole clear of the sticky header row and first column, and nothing at
+scroll that shows the cell whole clear of the sticky header row, the first column and any pinned
+columns, and nothing at
 all while it is already on screen, where a row key's `scrollToRowId` centres its row. A cell whose
 row is virtualised away is scrolled to by the virtualiser (`align: 'auto'`) and revealed once the
 row renders, asked again each frame for up to six (`REVEAL_FRAMES`) — the virtualiser renders from
 its own scroll listener, and one frame is not a promise. The sticky column is read as the header's
-first child, never `[data-grid-name-header]`, which only a sheet that selects rows hangs. **⌘A on a sheet with no row axis selects every cell** — the DMX sheet's whole universe; on
+first child, never `[data-grid-name-header]`, which only a sheet that selects rows hangs; the clearance
+runs on to the right edge of the last `data-pinned` header cell, and a pinned cell only ever scrolls
+up or down. **⌘A on a sheet with no row axis selects every cell** — the DMX sheet's whole universe; on
 every other sheet ⌘A is still the rows'. Enter, a typed character and ⌫ then act on whatever the
 arrows left selected, so *select, arrow, type, Enter* is the keyboard flow.
 
@@ -437,7 +440,8 @@ Three surface rules, each pinned by its test:
   `show.view`, the switcher on the `StackDetail` header. **The first column is the row head** — the
   kit's grip, the pip and the played mark, 64px — and a click there selects the row (locked, arms
   it). **Cue # · Name · Fade · Curve · Follow · Notes are cells** (show-view-fixes plan D7–D12). Cue
-  # is a column of its own kind, `cueNumber`, right after the row head and not sticky, its value the
+  # is a column of its own kind, `cueNumber`, right after the row head (not sticky on the Table;
+  pinned with Name on the Timeline, §Pinned columns), its value the
   entry's typed number (`''` when auto), so it selects with a click, a marquee or the arrows and no
   other column's commit reaches it. `runner/CueNumberCell.tsx` draws it: over **one** cell the number
   field, the entry `PATCH` with `placement: 'ASK'` through `useCueNumberPlacement`; over **several**
@@ -579,6 +583,25 @@ S2, `CARDS_LIST_DEFAULTS`): only an absent or unreadable value reads the default
 segment still writes `'cards'` before it navigates and carries `CARDS_LINK_STATE`, so it reaches the
 cards even where storage refuses the write (`routes/cardsListDefault.test.tsx` drives the round
 trip from a first visit).
+
+#### Pinned columns
+
+**`SheetColumn.pinned`** keeps a column in view beside the first column when the sheet scrolls
+sideways: the Timeline pins Cue # and Name, so a row stays named over its far columns; the Table
+pins nothing. Only a leading run pins, and each pinned column and the first column need a `px`
+width, since a column's sticky `left` is the widths before it (`pinnedOffsets` in `SheetTable.tsx`).
+A pinned cell is opaque, so it redraws what the row paints under it: the selection wash and hover,
+and the row's `rowClass` tint (the live and next rows) without its edge, all on a layer under the
+cell's content. On a divider row the first cell's label spans the pinned columns that draw no
+`dividerCell`, and on the header band row the first cell spans the pinned columns with no group, so
+neither leaves the pinned area empty or lets anything slide under it. Pinned header and row cells
+carry `data-pinned`, their `left` in px: a stuck cell's rect is not where its column lies, so the
+marquee (`useCellMarquee`) takes a pinned band from that value, reads a press over a pinned column
+as that column rather than the one scrolled under it, and draws the band where the column is stuck;
+a rectangle from a pinned column out to a scrolled one covers the columns scrolled out of sight
+between them, as a spreadsheet's frozen pane does. `revealCell` clears the pinned run (§Sheet kit).
+A sheet whose row head says nothing a column does not gives its first column an empty `label`, so
+the Table and the Timeline head no "Cue" over the grip and pip beside "Cue #".
 
 ### List shell
 

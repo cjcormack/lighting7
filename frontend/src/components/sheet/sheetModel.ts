@@ -191,6 +191,12 @@ export interface SheetColumn<Row extends SheetRow, C extends string = string, V 
   cellClass?: (row: Row) => string | undefined
   /** The wrapper's hover text. */
   cellTitle?: (row: Row) => string | undefined
+  /**
+   * Stay in view beside the first column when the sheet scrolls sideways — the Timeline's Cue #
+   * and Name, so a row is still named over its far columns. Only a leading run of pinned columns
+   * pins, and each needs a `px` width: a column's offset is the widths before it.
+   */
+  pinned?: boolean
   /** Right-align the content — numbers. */
   align?: 'left' | 'right'
   /**

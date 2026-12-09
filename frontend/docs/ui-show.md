@@ -1066,8 +1066,8 @@ Timeline draws as the Table (`effectiveStackView`), the stored choice kept for w
   whenever both are filled; FX cells only on one shared `runUuid`, and never where either has a
   Runs count, which a GO fires afresh; scenery never.
 - **`StackTimeline`** (`components/runner/`) is the grid on `useSheet` / `SheetTable`, with the
-  Table's rows, row drag, lock, arming click and `CueEditorPane`: the sticky row head (grip, pip, a read-only
-  cue number so a row stays named once the fields scroll away, and the live row's fade bar), then the Table's Cue #, Name, Fade and Follow cells (`useCueFieldColumns`,
+  Table's rows, row drag, lock, arming click and `CueEditorPane`: the sticky row head (grip, pip and the live row's fade bar),
+  then the Table's Cue #, Name, Fade and Follow cells, Cue # and Name pinned beside the head (`SheetColumn.pinned`) so a row stays named once the grid scrolls sideways (`useCueFieldColumns`,
   `cueFieldColumns.tsx`, one definition for both views: the same editors, writes, Clear, Spread on Fade,
   and a renumber over several Cue # cells, with *Renumber* on the bar too), then 84 px columns (92
   for FX and scenery) under the kit's header bands; a palette's cells and header carry its

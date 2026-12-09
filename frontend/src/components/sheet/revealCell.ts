@@ -5,8 +5,8 @@ import type { CellRef, RowId } from './cellSelectionModel'
 const REVEAL_FRAMES = 6
 
 /**
- * Scroll [scroller] the least distance that shows [cell] whole, clear of the sticky header row and
- * the sticky first column — the arrow keys' scroll, as a spreadsheet's is: nothing moves while the
+ * Scroll [scroller] the least distance that shows [cell] whole, clear of the sticky header row, the
+ * sticky first column and any pinned columns beside it — the arrow keys' scroll, as a spreadsheet's is: nothing moves while the
  * cell is already in view, and a step off an edge scrolls by about one cell.
  *
  * Answers false when the cell is not in the DOM (its row virtualised away), so the caller can ask
@@ -15,7 +15,9 @@ const REVEAL_FRAMES = 6
  * tables reveal a cell alike; a row id carries operator-typed names, hence `CSS.escape`, as
  * `useCellEditorRequests` does. The sticky column is the header's **first child**, not
  * `[data-grid-name-header]`: that mark is hung only where the sheet selects rows, and the DMX
- * sheet's 48px row head is sticky all the same.
+ * sheet's 48px row head is sticky all the same. Pinned columns (`SheetColumn.pinned`) mark their
+ * header cells `data-pinned`, and the clearance runs to the last one's right edge; a pinned cell is
+ * always in view sideways, so it only ever scrolls up or down.
  */
 export function revealCellInScroller(scroller: HTMLElement, cell: CellRef<string>): boolean {
   const element = scroller.querySelector(
@@ -24,13 +26,16 @@ export function revealCellInScroller(scroller: HTMLElement, cell: CellRef<string
   if (element == null) return false
   const box = scroller.getBoundingClientRect()
   const header = scroller.querySelector('[data-grid-header]')
-  const stickyWidth = header?.firstElementChild?.getBoundingClientRect().width ?? 0
+  let left = box.left + (header?.firstElementChild?.getBoundingClientRect().width ?? 0)
+  for (const pinned of header?.querySelectorAll('[data-pinned]') ?? []) {
+    left = Math.max(left, pinned.getBoundingClientRect().right)
+  }
   const rect = element.getBoundingClientRect()
   const { top, bottom } = rowBand(scroller)
-  const left = box.left + stickyWidth
   const right = box.left + scroller.clientWidth
   if (rect.top < top) scroller.scrollTop -= top - rect.top
   else if (rect.bottom > bottom) scroller.scrollTop += rect.bottom - bottom
+  if (element.hasAttribute('data-pinned')) return true
   if (rect.left < left) scroller.scrollLeft -= left - rect.left
   else if (rect.right > right) scroller.scrollLeft += rect.right - right
   return true

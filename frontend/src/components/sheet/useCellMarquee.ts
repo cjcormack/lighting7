@@ -146,6 +146,11 @@ export function useCellMarquee<C extends string, R extends MarqueeRow = MarqueeR
   const headerHeightRef = useRef(0)
   /** The name column's right edge in scroller-client space; 0 when the sheet has none. */
   const nameRightRef = useRef(0)
+  /**
+   * The right edge of the pinned columns beside the name column (`SheetColumn.pinned`), 0 when
+   * none. Pinned columns never move, so under it a client x is the same x in content space.
+   */
+  const pinnedRightRef = useRef(0)
   const unwatchScrollRef = useRef<(() => void) | null>(null)
   const autoScrollRef = useRef<number | null>(null)
   /** Last pointer position in scroller-client space, so the autoscroll loop can extend the drag. */
@@ -183,22 +188,50 @@ export function useCellMarquee<C extends string, R extends MarqueeRow = MarqueeR
    *
    * Measured rather than recomputed from `gridTemplateColumns`: that template carries a `min()` and
    * a `1fr` distribution, and a JS re-implementation would be a second source of truth. Cached per
-   * gesture and invalidated whenever the visible columns change.
+   * gesture and invalidated whenever the visible columns change. A pinned header's rect is where it
+   * is stuck, not where its column lies, so its band starts at the content-space left it carries in
+   * `data-pinned`.
    */
   const measureBands = useCallback((): ColumnBand<C>[] => {
     const scroller = scrollRef.current
     if (!scroller) return []
-    const cells = scroller.querySelectorAll('[data-column-header]')
     const origin = scroller.getBoundingClientRect().left - scroller.scrollLeft
+    let pinnedRight = 0
+    scroller.querySelectorAll('[data-grid-header] [data-pinned]').forEach((el) => {
+      pinnedRight = Math.max(pinnedRight, Number(el.getAttribute('data-pinned')) + el.getBoundingClientRect().width)
+    })
+    pinnedRightRef.current = pinnedRight
     const out: ColumnBand<C>[] = []
-    cells.forEach((el) => {
+    scroller.querySelectorAll('[data-column-header]').forEach((el) => {
       const col = el.getAttribute('data-column-header') as C | null
       if (!col) return
       const r = el.getBoundingClientRect()
-      out.push({ col, left: r.left - origin, right: r.right - origin })
+      const pinned = el.getAttribute('data-pinned')
+      const left = pinned == null ? r.left - origin : Number(pinned)
+      out.push({ col, left, right: left + r.width })
     })
     return out
   }, [scrollRef])
+
+  /**
+   * A cell press's x, scroller-client to content space: over a pinned column it is that column's
+   * own x; past them it is scrolled. So a rectangle from a pinned column out to a scrolled one also
+   * covers the columns scrolled out of sight between them, as a spreadsheet's frozen pane does.
+   */
+  const cellX = useCallback(
+    (x: number) => (x < pinnedRightRef.current ? x : x + (scrollRef.current?.scrollLeft ?? 0)),
+    [scrollRef],
+  )
+  /** [cellX]'s inverse, for drawing: a content x scrolled under the pinned columns shows at their edge. */
+  const drawX = useCallback(
+    (x: number) => {
+      const pinnedRight = pinnedRightRef.current
+      if (pinnedRight === 0) return x
+      const scrollLeft = scrollRef.current?.scrollLeft ?? 0
+      return x < pinnedRight ? x + scrollLeft : Math.max(x, pinnedRight + scrollLeft)
+    },
+    [scrollRef],
+  )
 
   useEffect(() => {
     bandsRef.current = null
@@ -229,8 +262,11 @@ export function useCellMarquee<C extends string, R extends MarqueeRow = MarqueeR
     const { x: px, y: py } = lastPosRef.current
     const x = toEdge(drag.mode === 'cells' ? Math.max(px, nameRightRef.current) : px, scroller.clientWidth)
     const y = toEdge(Math.max(py, headerHeightRef.current), scroller.clientHeight)
-    return rectFrom(drag.start, { x: x + scroller.scrollLeft, y: y + scroller.scrollTop })
-  }, [scrollRef])
+    return rectFrom(drag.start, {
+      x: drag.mode === 'cells' ? cellX(x) : x + scroller.scrollLeft,
+      y: y + scroller.scrollTop,
+    })
+  }, [cellX, scrollRef])
 
   /** The selectable rows the rectangle covers, in display order. */
   const rowsFor = useCallback(
@@ -271,10 +307,12 @@ export function useCellMarquee<C extends string, R extends MarqueeRow = MarqueeR
     if (!rect || !drag?.dragged) return
     // The band is drawn inside the ROWS wrapper, whose origin is content x 0 but below the sticky
     // header, so the header's height comes off or the band sits that far below its cells.
+    const left = drag.mode === 'cells' ? drawX(rect.left) : rect.left
+    const right = drag.mode === 'cells' ? drawX(rect.right) : rect.right
     setBand({
-      left: rect.left,
+      left,
       top: rect.top - headerHeightRef.current,
-      width: rect.right - rect.left,
+      width: right - left,
       height: rect.bottom - rect.top,
     })
     if (drag.mode === 'rows') {
@@ -305,7 +343,7 @@ export function useCellMarquee<C extends string, R extends MarqueeRow = MarqueeR
       return
     }
     selectionRef.current?.select(hitsFor(rect), drag.intent)
-  }, [currentRect, hitsFor, rowsFor])
+  }, [currentRect, drawX, hitsFor, rowsFor])
 
   // Read through a ref by the scroll listener and the hold, which are set up once and would
   // otherwise capture a stale callback.
@@ -375,8 +413,9 @@ export function useCellMarquee<C extends string, R extends MarqueeRow = MarqueeR
       // Select the cell under the finger now, before any move: the acknowledgement that the hold
       // took, and the start of the rectangle the finger is about to draw.
       const scroller = scrollRef.current
+      const scrolledStart = drag.mode === 'rows' || drag.start.x >= pinnedRightRef.current
       lastPosRef.current = {
-        x: drag.start.x - (scroller?.scrollLeft ?? 0),
+        x: drag.start.x - (scrolledStart ? (scroller?.scrollLeft ?? 0) : 0),
         y: drag.start.y - (scroller?.scrollTop ?? 0),
       }
       setChip({ x: drag.client.x, y: drag.client.y })
@@ -437,7 +476,7 @@ export function useCellMarquee<C extends string, R extends MarqueeRow = MarqueeR
       dragRef.current = {
         pointerId: e.pointerId,
         el: e.currentTarget as HTMLElement,
-        start: { x: x + scroller.scrollLeft, y: e.clientY - origin.top + scroller.scrollTop },
+        start: { x: mode === 'cells' ? cellX(x) : x + scroller.scrollLeft, y: e.clientY - origin.top + scroller.scrollTop },
         client: { x: e.clientX, y: e.clientY },
         intent: latchedIntent(listSelectionIntentFor(e), addLatchRef.current),
         hold: isHold,
@@ -447,7 +486,7 @@ export function useCellMarquee<C extends string, R extends MarqueeRow = MarqueeR
       }
       if (isHold) hold.onPointerDown(e)
     },
-    [hold, measureBands, scrollRef],
+    [cellX, hold, measureBands, scrollRef],
   )
 
   const onPointerMove = useCallback(
