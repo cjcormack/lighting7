@@ -38,7 +38,6 @@ import { useDeskSelection } from '@/store/selection'
 import { useCueAutoProgress, useCueFade, type FadeSource } from '@/hooks/useCueFade'
 import { clockWords, shortSceneryWords } from '@/lib/scenery'
 import { FAMILY_LABELS, type AttributeFamily } from '@/lib/attributeFamily'
-import { AUTO_CUE_NUMBER_CLASS } from '@/lib/cueNumber'
 import type { CuePlace } from '@/lib/cuePlaces'
 import {
   breakRunVerb,
@@ -650,7 +649,12 @@ export function StackTimeline({
   const columns = useMemo<SheetColumn<TimelineRow, string>[]>(() => {
     const groupCounts = new Map<TimelineKind, number>()
     for (const c of shown) groupCounts.set(c.kind, (groupCounts.get(c.kind) ?? 0) + 1)
-    const fixed = [fields.cueNumber, fields.name, fields.fade, fields.follow].map(
+    const fixed = [
+      { ...fields.cueNumber, pinned: true },
+      { ...fields.name, pinned: true },
+      fields.fade,
+      fields.follow,
+    ].map(
       (field): SheetColumn<TimelineRow, string> =>
         locked && field.cell != null
           ? {
@@ -1637,7 +1641,7 @@ export function StackTimeline({
                   : undefined
           }
           firstColumn={{
-            label: 'Cue',
+            label: '',
             width: `${LEAD_COLUMN_PX}px`,
             render: (row) => (
               <TimelineCueLead
@@ -1810,11 +1814,9 @@ export function StackTimeline({
 /** Why a cell is read-only while the show is locked. */
 const LOCKED_REASON = 'The show is locked — unlock to edit'
 
-/**
- * The row head — the grip, the pip and a read-only cue number, so a row is still named once the
- * fields have scrolled away — and the Name column after Cue #.
- */
-const LEAD_COLUMN_PX = 116
+/** The row head: the grip, the pip and the live row's fade bar. */
+const LEAD_COLUMN_PX = 64
+/** A px width, so Name can be pinned (`SheetColumn.pinned`). */
 const NAME_COLUMN_PX = 180
 
 const FIELD_KEYS: ReadonlySet<string> = new Set<CueFieldKey>(['cueNumber', 'name', 'fade', 'follow'])
@@ -1853,13 +1855,6 @@ function TimelineCueLead({
         onArm={onArm}
         label={armLabel(cue)}
       />
-      <span
-        data-timeline-lead-number
-        className={cn('w-11 shrink-0 truncate font-mono text-sm', cue.cueNumberAuto ? AUTO_CUE_NUMBER_CLASS : 'font-semibold')}
-        title={cue.cueNumber ? `Q${cue.cueNumber} · ${cue.name}` : cue.name}
-      >
-        {cue.cueNumber ? `Q${cue.cueNumber}` : '—'}
-      </span>
       {fadeProgress != null && (
         <i
           aria-hidden

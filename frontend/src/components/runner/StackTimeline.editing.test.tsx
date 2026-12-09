@@ -1384,7 +1384,7 @@ describe('Changes only and the densities', () => {
     mount()
     fireEvent.click(screen.getByRole('button', { name: 'Wide' }))
     expect(timelineFiltersStore.getSnapshot().density).toBe('wide')
-    expect(document.querySelector('[style*="min-width"]')?.getAttribute('style')).toContain(`${116 + 76 + 180 + 88 + 96 + 132 * 2}px`)
+    expect(document.querySelector('[style*="min-width"]')?.getAttribute('style')).toContain(`${64 + 76 + 180 + 88 + 96 + 132 * 2}px`)
   })
 })
 
@@ -1469,11 +1469,40 @@ describe('the cue fields', () => {
     expect(requests[0].ops.map((op) => op.op)).toEqual(['layerOff'])
   })
 
-  it('the row head keeps a read-only cue number, so a row is named once the fields scroll away', () => {
+  it('Cue # and Name stay pinned beside the row head, so a row is named once the grid scrolls', () => {
     mount()
-    const lead = document.querySelector('[data-row-id="entry:101"] [data-first-column]')!
-    expect(lead.querySelector('[data-timeline-lead-number]')?.textContent).toBe('Q1')
-    expect(lead.querySelector('[data-timeline-lead-number]')?.getAttribute('title')).toBe('Q1 · One')
+    const row = document.querySelector('[data-row-id="entry:101"]')!
+    const number = row.querySelector<HTMLElement>('[data-cell="cueNumber"]')!
+    const name = row.querySelector<HTMLElement>('[data-cell="name"]')!
+    expect(number.className).toContain('sticky')
+    expect(number.style.left).toBe('64px')
+    expect(name.className).toContain('sticky')
+    expect(name.style.left).toBe(`${64 + 76}px`)
+    expect(row.querySelector<HTMLElement>('[data-cell="fade"]')!.className).not.toContain('sticky')
+    expect(document.querySelector<HTMLElement>('[data-column-header="name"]')!.style.left).toBe(`${64 + 76}px`)
+    expect(row.querySelector('[data-first-column]')!.textContent).not.toContain('Q1')
+  })
+
+  it("a marker's label spans the pinned Cue # and Name, so its name stays readable", () => {
+    mount()
+    const divider = document.querySelector('[data-row-id="entry:150"]')!
+    const label = [...divider.children].find((el) => el.textContent?.includes('Scene 2')) as HTMLElement
+    expect(label.style.gridColumn).toBe('span 3')
+    expect(divider.querySelector('[data-divider-cell="cueNumber"]')).toBeNull()
+    expect(divider.querySelector('[data-divider-cell="name"]')).toBeNull()
+    expect(divider.querySelector('[data-divider-cell="fade"]')).not.toBeNull()
+  })
+
+  it('the live and next rows keep their tint over the pinned cells', () => {
+    mount({ activeEntryId: 101, standbyEntryId: 102 })
+    const tint = (entryId: number, col: string) =>
+      document.querySelector(`[data-row-id="entry:${entryId}"] [data-cell="${col}"] [data-pinned-tint]`)?.className ?? ''
+    expect(tint(101, 'cueNumber')).toContain('bg-green-500/[0.07]')
+    expect(tint(101, 'name')).toContain('bg-green-500/[0.07]')
+    expect(tint(101, 'name')).not.toContain('inset_3px')
+    expect(tint(102, 'name')).toContain('bg-blue-500/[0.05]')
+    expect(tint(103, 'name')).toBe('')
+    expect(document.querySelector('[data-row-id="entry:101"] [data-cell="fade"] [data-pinned-tint]')).toBeNull()
   })
 
   it('⌘D over field cells alone is not claimed', () => {

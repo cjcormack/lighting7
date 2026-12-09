@@ -248,9 +248,11 @@ export function SheetTable<Row extends SheetRow, C extends string>({
     () => `${firstColumn.width} ${columns.map((c) => c.width).join(' ')}`,
     [firstColumn.width, columns],
   )
+  const pinLeft = useMemo(() => pinnedOffsets(firstColumn.width, columns), [firstColumn.width, columns])
   const visibleColumns = useMemo(() => columns.map((c) => c.key), [columns])
   const bands = useMemo(() => headerBands(columns), [columns])
   const bandStarts = useMemo(() => new Set(bands.filter((band) => band.group != null).map((band) => band.first)), [bands])
+  const bandPinned = useMemo(() => leadingPinned(columns, pinLeft, (c) => c.group == null), [columns, pinLeft])
   const dividerCells = useMemo(() => columns.some((c) => c.dividerCell != null), [columns])
   const columnByKey = useMemo(() => new Map(columns.map((c) => [c.key, c])), [columns])
   const labelFor = useCallback((col: C) => columnByKey.get(col)?.label ?? col, [columnByKey])
@@ -387,10 +389,20 @@ export function SheetTable<Row extends SheetRow, C extends string>({
           >
             {bands.length > 0 && (
               <>
-                <div aria-hidden="true" className={cn(SHEET_STICKY_CELL_CLASS, 'h-[22px]')} />
-                {bands.map((band) =>
+                <div
+                  aria-hidden="true"
+                  className={cn(SHEET_STICKY_CELL_CLASS, 'h-[22px]')}
+                  style={bandPinned > 0 ? { gridColumn: `span ${1 + bandPinned}` } : undefined}
+                />
+                {bands.map((band, index) =>
                   band.group == null ? (
-                    <div key={`gap-${band.first}`} aria-hidden="true" style={{ gridColumn: `span ${band.span}` }} />
+                    index === 0 && band.span <= bandPinned ? null : (
+                      <div
+                        key={`gap-${band.first}`}
+                        aria-hidden="true"
+                        style={{ gridColumn: `span ${index === 0 ? band.span - bandPinned : band.span}` }}
+                      />
+                    )
                   ) : (
                     <div
                       key={`band-${band.first}`}
@@ -428,7 +440,9 @@ export function SheetTable<Row extends SheetRow, C extends string>({
                   column.align === 'right' && 'text-right',
                   column.header != null && 'min-w-0 normal-case tracking-normal',
                   bandStarts.has(column.key) && 'border-l border-border',
+                  pinLeft.has(column.key) && SHEET_PINNED_CELL_CLASS,
                 )}
+                {...pinProps(pinLeft, column.key)}
                 aria-sort={ariaSort(sort, column.key)}
               >
                 {column.header ?? <HeaderLabel label={column.label} sortKey={column.key} sort={sort} />}
@@ -490,6 +504,7 @@ export function SheetTable<Row extends SheetRow, C extends string>({
                   aboveRow={above ?? null}
                   belowRow={below ?? null}
                   bandStarts={bandStarts}
+                  pinLeft={pinLeft}
                   dividerCells={dividerCells}
                   autoOpenCol={autoOpenCell?.rowId === row.id ? autoOpenCell.col : null}
                   autoOpenSeed={autoOpenCell?.rowId === row.id ? autoOpenCell.seed : null}
@@ -842,6 +857,8 @@ interface SheetRowViewProps<Row extends SheetRow, C extends string> {
   belowRow: Row | null
   /** The columns that open a header band, which draw the band's rule down the sheet. */
   bandStarts: ReadonlySet<C>
+  /** Each pinned column's sticky offset in px (`pinnedOffsets`). */
+  pinLeft: ReadonlyMap<C, number>
   /** Some column draws on divider rows (`SheetColumn.dividerCell`): dividers are rows of cells. */
   dividerCells: boolean
   autoOpenCol: C | null
@@ -874,6 +891,7 @@ function SheetRowViewInner<Row extends SheetRow, C extends string>({
   aboveRow,
   belowRow,
   bandStarts,
+  pinLeft,
   dividerCells,
   autoOpenCol,
   autoOpenSeed,
@@ -885,6 +903,8 @@ function SheetRowViewInner<Row extends SheetRow, C extends string>({
   dragHandle,
 }: SheetRowViewProps<Row, C>) {
   if (row.divider != null && dividerCells) {
+    // The label spans the pinned columns that draw nothing of their own, so it stays readable.
+    const dividerPinned = leadingPinned(columns, pinLeft, (c) => c.dividerCell == null)
     return (
       <div
         className={cn(SHEET_ROW_CLASS, 'auto-rows-[minmax(0,1fr)] bg-muted/30')}
@@ -892,16 +912,24 @@ function SheetRowViewInner<Row extends SheetRow, C extends string>({
         data-row-id={row.id}
         data-divider
       >
-        <div className={cn(SHEET_STICKY_CELL_CLASS, 'flex h-full min-w-0 items-center gap-2 bg-muted px-2')}>
+        <div
+          className={cn(SHEET_STICKY_CELL_CLASS, 'flex h-full min-w-0 items-center gap-2 bg-muted px-2')}
+          style={dividerPinned > 0 ? { gridColumn: `span ${1 + dividerPinned}` } : undefined}
+        >
           {dragHandle && <RowGrip handle={dragHandle} />}
           <span className="truncate text-xs font-medium text-muted-foreground">{row.divider}</span>
           <span className="h-px min-w-3 flex-1 bg-border" />
         </div>
-        {columns.map((column) => (
+        {columns.slice(dividerPinned).map((column) => (
           <div
             key={column.key}
             data-divider-cell={column.key}
-            className={cn('relative h-full min-w-0', bandStarts.has(column.key) && 'border-l border-border')}
+            className={cn(
+              'relative h-full min-w-0',
+              bandStarts.has(column.key) && 'border-l border-border',
+              pinLeft.has(column.key) && cn(SHEET_PINNED_CELL_CLASS, 'bg-muted'),
+            )}
+            {...pinProps(pinLeft, column.key)}
           >
             {column.dividerCell?.(row)}
           </div>
@@ -991,9 +1019,12 @@ function SheetRowViewInner<Row extends SheetRow, C extends string>({
                 column.bleed ? 'relative' : 'overflow-hidden',
                 column.align === 'right' && 'justify-end',
                 bandStarts.has(column.key) && 'border-l border-border',
+                pinLeft.has(column.key) && pinnedRowCellClass(selected),
               )}
+              {...pinProps(pinLeft, column.key)}
               onClick={column.display == null ? onEmptyCellClick : undefined}
             >
+              {pinLeft.has(column.key) && <PinnedRowTint rowClass={rowClass} />}
               {column.display?.(row)}
             </div>
           )
@@ -1041,9 +1072,12 @@ function SheetRowViewInner<Row extends SheetRow, C extends string>({
               cellSelectionClass(selectedCell, column.gutter !== false, false, join),
               // Read-only for the pointer; the cell's trigger takes `disabled` for the keyboard.
               disabled && 'pointer-events-none',
+              pinLeft.has(column.key) && pinnedRowCellClass(selected),
             )}
+            {...pinProps(pinLeft, column.key)}
             title={column.cellTitle?.(row)}
           >
+            {pinLeft.has(column.key) && <PinnedRowTint rowClass={rowClass} />}
             {column.cell(row, props)}
           </div>
         )
@@ -1053,3 +1087,68 @@ function SheetRowViewInner<Row extends SheetRow, C extends string>({
 }
 
 const SheetRowView = React.memo(SheetRowViewInner) as typeof SheetRowViewInner
+
+/** A pinned column's cell: opaque over the columns scrolling under it. */
+const SHEET_PINNED_CELL_CLASS = 'sticky z-10 bg-background'
+
+/**
+ * A pinned row cell. Its opaque background hides the row's selection wash and hover, so it draws
+ * them again on a `-z-10` layer: inside the cell's own stacking context, under its content.
+ */
+function pinnedRowCellClass(selected: boolean): string {
+  return cn(
+    SHEET_PINNED_CELL_CLASS,
+    'before:pointer-events-none before:absolute before:inset-0 before:-z-10',
+    selected ? 'before:bg-foreground/[0.06]' : 'group-hover/row:before:bg-accent/30',
+  )
+}
+
+/** The row's own tint (`rowClass`) under a pinned cell's content, without its edge shadow. */
+function PinnedRowTint({ rowClass }: { rowClass: string | undefined }) {
+  if (!rowClass) return null
+  return <span aria-hidden data-pinned-tint className={cn('pointer-events-none absolute inset-0 -z-10', rowClass, 'shadow-none')} />
+}
+
+/** The sticky `left` of each column in the leading run of [SheetColumn.pinned] ones. */
+export function pinnedOffsets<C extends string>(
+  firstWidth: string,
+  columns: readonly { key: C; width: string; pinned?: boolean }[],
+): ReadonlyMap<C, number> {
+  const offsets = new Map<C, number>()
+  let left = pxOf(firstWidth)
+  for (const column of columns) {
+    if (!column.pinned || left == null) break
+    offsets.set(column.key, left)
+    const width = pxOf(column.width)
+    left = width == null ? null : left + width
+  }
+  return offsets
+}
+
+/** How many leading columns are pinned and pass [test]. */
+function leadingPinned<T extends { key: C }, C extends string>(
+  columns: readonly T[],
+  pinLeft: ReadonlyMap<C, number>,
+  test: (column: T) => boolean,
+): number {
+  let n = 0
+  while (n < columns.length && pinLeft.has(columns[n].key) && test(columns[n])) n += 1
+  return n
+}
+
+function pxOf(width: string): number | null {
+  const m = /^\s*(\d+(?:\.\d+)?)px\s*$/.exec(width)
+  return m ? Number(m[1]) : null
+}
+
+/**
+ * A pinned cell's `left`, and `data-pinned` carrying it in px: the content-space left the marquee
+ * and the reveal read (`useCellMarquee`, `revealCell`), since a stuck cell's rect is not.
+ */
+function pinProps<C extends string>(
+  pinLeft: ReadonlyMap<C, number>,
+  key: C,
+): { style?: React.CSSProperties; 'data-pinned'?: number } {
+  const left = pinLeft.get(key)
+  return left == null ? {} : { style: { left: `${left}px` }, 'data-pinned': left }
+}

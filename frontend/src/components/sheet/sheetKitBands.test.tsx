@@ -13,7 +13,7 @@ vi.mock('@tanstack/react-virtual', () => ({
 }))
 
 import { useSheet } from './useSheet'
-import { SheetTable } from './SheetTable'
+import { pinnedOffsets, SheetTable } from './SheetTable'
 import { cellSelectionClass } from './cellSelection'
 import type { SheetColumn, SheetRow } from './sheetModel'
 
@@ -156,5 +156,39 @@ describe('header bands', () => {
     // The band's rule runs down its first column, not its second.
     expect(cellEl('a', 'x').className).toContain('border-l')
     expect(cellEl('a', 'y').className).not.toContain('border-l')
+  })
+})
+
+describe('pinned columns', () => {
+  const col = (key: string, width: string, pinned = true) => ({ key, width, pinned })
+
+  it('offsets a leading run of pinned px columns by the widths before each', () => {
+    expect([...pinnedOffsets('64px', [col('a', '76px'), col('b', '180px'), col('c', '88px', false)])]).toEqual([
+      ['a', 64],
+      ['b', 140],
+    ])
+  })
+
+  it('stops at the first column that is not pinned', () => {
+    expect([...pinnedOffsets('64px', [col('a', '76px'), col('b', '88px', false), col('c', '96px')])]).toEqual([['a', 64]])
+    expect(pinnedOffsets('64px', [col('a', '76px', false), col('b', '88px')]).size).toBe(0)
+  })
+
+  it('stops after a column whose width is not px, and pins nothing after a first column that is not', () => {
+    expect([...pinnedOffsets('64px', [col('a', 'minmax(76px, 1fr)'), col('b', '88px')])]).toEqual([['a', 64]])
+    expect(pinnedOffsets('min(45vw, 260px)', [col('a', '76px')]).size).toBe(0)
+  })
+
+  it("keeps the header band row's pinned area sticky and opaque beside the first column", () => {
+    const looks = { key: 'looks', label: 'Looks · 1' }
+    render(<Harness columns={[column('x', { pinned: true }), column('y', { group: looks })]} />)
+    const bandRow = document.querySelector('[data-grid-header]')!.firstElementChild as HTMLElement
+    expect(bandRow.className).toContain('sticky')
+    expect(bandRow.className).toContain('bg-background')
+    expect(bandRow.style.gridColumn).toBe('span 2')
+    const band = document.querySelector<HTMLElement>('[data-header-band="looks"]')!
+    expect(band.previousElementSibling).toBe(bandRow)
+    expect(band.style.gridColumn).toBe('span 1')
+    expect(document.querySelector<HTMLElement>('[data-column-header="x"]')!.getAttribute('data-pinned')).toBe('100')
   })
 })

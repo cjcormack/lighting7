@@ -172,3 +172,74 @@ describe('useCellMarquee', () => {
     expect(cols()).toEqual(['colour'])
   })
 })
+
+describe('useCellMarquee over a pinned column', () => {
+  type PinCol = 'cue' | 'dimmer' | 'colour'
+  const PIN_COLS: PinCol[] = ['cue', 'dimmer', 'colour']
+
+  /** The name column at 0–100, `cue` pinned at 100–180, then `dimmer` and `colour` 100 wide each. */
+  function pinnedSetup() {
+    const { scroller, rowsEl } = buildScroller()
+    const header = scroller.querySelector('[data-grid-header]')!
+    header.querySelectorAll('[data-column-header]').forEach((el) => el.remove())
+    const cue = document.createElement('div')
+    cue.setAttribute('data-column-header', 'cue')
+    cue.setAttribute('data-pinned', String(NAME_WIDTH))
+    cue.getBoundingClientRect = () => rectAt(NAME_WIDTH, 0, 80, HEADER)
+    const scrolled = (['dimmer', 'colour'] as const).map((key, i) => {
+      const col = document.createElement('div')
+      col.setAttribute('data-column-header', key)
+      col.getBoundingClientRect = () => rectAt(NAME_WIDTH + 80 + i * 100 - scroller.scrollLeft, 0, 100, HEADER)
+      return col
+    })
+    header.append(cue, ...scrolled)
+    let selected: readonly CellRef<PinCol>[] = []
+    const cellSelection = {
+      select: (hits: readonly CellRef<PinCol>[]) => {
+        selected = hits
+      },
+    } as unknown as CellSelection<PinCol>
+    const { result } = renderHook(() =>
+      useCellMarquee<PinCol>({
+        scrollRef: { current: scroller },
+        rows: ROWS,
+        rowHeight: ROW,
+        visibleColumns: PIN_COLS,
+        cellSelection,
+        isRowSelected: () => false,
+      }),
+    )
+    return { scroller, rowsEl, result, cols: () => [...new Set(selected.map((c) => c.col))] }
+  }
+
+  it('selects the pinned column a press lands on, not the column scrolled under it', () => {
+    const { scroller, rowsEl, result, cols } = pinnedSetup()
+    scroller.scrollLeft = 150
+    act(() => result.current.onPointerDown(pointer(rowsEl, 120, rowY(1))))
+    act(() => result.current.onPointerMove(pointer(rowsEl, 160, rowY(2))))
+    expect(cols()).toEqual(['cue'])
+    // Drawn where the pinned column is stuck, not off-screen at its content position.
+    const band = result.current.band as { left: number; width: number }
+    expect(band.left).toBe(120 + 150)
+    expect(band.left + band.width).toBe(160 + 150)
+  })
+
+  it('counts the pointer under the name column as at the pinned column', () => {
+    const { scroller, rowsEl, result, cols } = pinnedSetup()
+    scroller.scrollLeft = 150
+    act(() => result.current.onPointerDown(pointer(rowsEl, 150, rowY(1))))
+    act(() => result.current.onPointerMove(pointer(rowsEl, 20, rowY(2))))
+    expect(cols()).toEqual(['cue'])
+  })
+
+  it('reaches from a scrolled column back to the pinned one across the columns scrolled out of sight', () => {
+    const { scroller, rowsEl, result, cols } = pinnedSetup()
+    scroller.scrollLeft = 150
+    // Client 200 is content 350, in colour (280–380); dimmer (180–280) is scrolled under the pin.
+    act(() => result.current.onPointerDown(pointer(rowsEl, 200, rowY(1))))
+    act(() => result.current.onPointerMove(pointer(rowsEl, 205, rowY(2))))
+    expect(cols()).toEqual(['colour'])
+    act(() => result.current.onPointerMove(pointer(rowsEl, 140, rowY(2))))
+    expect(cols()).toEqual(['cue', 'dimmer', 'colour'])
+  })
+})

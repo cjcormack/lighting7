@@ -168,7 +168,7 @@ keyed by its old id, `fx:<old id>`, whose `name:` is the new word.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | A show or a venue, as the desk stores it (D21) | Project | `ProjectKind` `SHOW` / `VENUE` / `VENUE_VERSION`. *Show* stays for a project of kind `SHOW` ("a show on a venue") and for the running show | | | screen, wire, code, docs | done | `src:navigation.ts` |
 | A stored state of the rig | Look | | | Look | screen, wire | done | `src:components/looks/LookSheet.tsx` |
-| One step of a show | Cue | | | Cue | screen, wire | done | `src:components/runner/CueSheet.tsx` |
+| One step of a show | Cue | | | Cue | screen, wire | done | `src:components/cues/editor/CueEditor.tsx` |
 | An ordered list of cues run with GO | Cue stack | | | Cue stack | screen, wire | done | `src:components/promptbook/CueStackPanel.tsx` |
 | A cue stack out of the running order, run from its own GO, a pad, a binding, MCP or OSC (busk-stack plan D1) | Busk stack | a stack with `inRunningOrder` false; column `cue_stacks.in_running_order` | | | screen, wire, docs | done | `doc:docs/cue-stacks-engineering.md` |
 | A busk pad naming a busk stack, whose tap is that stack's GO (busk-stack plan D9) | Stack pad | `BuskPadKind.CUE_STACK`; column `busk_pads.cue_stack_id`; archive `cueStackUuid` | | | screen, wire, docs | done | `doc:docs/lighting-composition-model.md` |

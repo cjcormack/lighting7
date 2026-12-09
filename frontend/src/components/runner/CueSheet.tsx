@@ -738,7 +738,7 @@ export function CueSheet({
                 : undefined
         }
         firstColumn={{
-          label: 'Cue',
+          label: '',
           width: ROW_HEAD_WIDTH,
           render: (row) => {
             const active = row.entry.entryId === activeEntryId
