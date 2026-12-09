@@ -62,19 +62,21 @@ export function useTransportKeys({
       // desk would be dead in exactly the state it is most often reached from.
       if (e.code === 'KeyL' && onToggleLock) {
         e.preventDefault()
-        onToggleLock()
+        if (!e.repeat) onToggleLock()
         return
       }
 
       if (target?.closest?.('button, a[href], [role="button"]')) return
       if (!enabled) return
+      // A held key repeats: one press is one GO or one BACK, and the repeats still don't scroll or
+      // navigate back.
       if (e.code === 'Space' && onGo) {
         e.preventDefault()
-        onGo()
+        if (!e.repeat) onGo()
       }
       if (e.code === 'Backspace' && onBack) {
         e.preventDefault()
-        onBack()
+        if (!e.repeat) onBack()
       }
     }
     window.addEventListener('keydown', onKey)

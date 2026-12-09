@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 import uk.me.cormack.lighting7.auth.AuthService
 import uk.me.cormack.lighting7.auth.DEFAULT_BCRYPT_COST
 import uk.me.cormack.lighting7.fx.CueTriggerManager
+import uk.me.cormack.lighting7.fx.GoCooldown
 import uk.me.cormack.lighting7.midi.ActiveBankState
 import uk.me.cormack.lighting7.midi.EncoderBankState
 import uk.me.cormack.lighting7.midi.SurfaceIncludeArm
@@ -340,6 +341,16 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
      * nodes. See `docs/dmx-engineering.md` §"Mock output".
      */
     val dmxMock: Boolean = config.optionalBoolean("dmx.mock", default = false)
+
+    /**
+     * `show.goCooldown` in `local.conf` (default 400 ms, `0` off): how soon after an operator GO a
+     * second GO on the same stack is refused. Outlives a project switch, as the stacks' ids are unique.
+     */
+    val goCooldown: GoCooldown = GoCooldown(
+        config.optionalString("show.goCooldown")?.let { raw ->
+            GoCooldown.parse(raw) ?: GoCooldown.DEFAULT.also { logger.warn("show.goCooldown '{}' is not a duration; using {}", raw, it) }
+        } ?: GoCooldown.DEFAULT,
+    )
 
     /**
      * Content-addressed on-disk location of a prompt-book script PDF:

@@ -11,6 +11,9 @@ import io.ktor.server.routing.*
 import kotlinx.serialization.Serializable
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import uk.me.cormack.lighting7.fx.CODE_CUE_STACK_LIMIT
+import uk.me.cormack.lighting7.fx.CODE_GO_TOO_SOON
+import uk.me.cormack.lighting7.fx.GoTooSoonException
+import uk.me.cormack.lighting7.fx.GoCooldown
 import uk.me.cormack.lighting7.fx.CueStackLimitException
 import uk.me.cormack.lighting7.fx.CueStackManager
 import uk.me.cormack.lighting7.models.*
@@ -74,7 +77,7 @@ internal fun Route.routeApiRestProjectShow(state: State) {
     post<ShowAdvanceResource> { resource ->
         withCurrentProject(state, resource.parent.projectId, "Cannot advance - not current project") { project ->
             val request = call.receive<AdvanceShowRequest>()
-            when (val outcome = performShowAdvance(state, project, request.direction, request.deactivatePrevious != false)) {
+            when (val outcome = performShowAdvance(state, project, request.direction, request.deactivatePrevious != false, operatorGo = true)) {
                 is ShowMoveOutcome.Moved -> call.respond(ShowActivateResponse(
                     projectId = outcome.projectId,
                     activeStackId = outcome.stackId,
@@ -153,6 +156,7 @@ internal fun performShowActivate(state: State, project: DaoProject): ShowMoveOut
         } catch (e: Exception) {
             return ShowMoveOutcome.Refused(HttpStatusCode.BadRequest, e.message ?: "Failed to activate")
         }
+        state.show.cueStackManager.goCooldown.landed(result.stackId)
         state.show.fixtures.showChanged(result.projectId, result.stackId, result.stackName)
     }
     return result
@@ -181,6 +185,10 @@ internal fun performShowStop(state: State, project: DaoProject): Boolean {
  * its first cue. With [deactivatePrevious], the stack left is held on stage until that GO lands.
  * A refused GO lets the held stack go and leaves the playhead moved, or, with [keepOnRefusal], puts
  * the playhead back and leaves the stack left as it was.
+ *
+ * An [operatorGo] FORWARD is a press of GO on the playhead's stack, so it is refused, moving
+ * nothing, inside [CueStackManager.goCooldown]'s window of that stack's last GO. Once it has moved
+ * the playhead the press counts, even if the next stack refuses its GO.
  */
 internal fun performShowAdvance(
     state: State,
@@ -188,7 +196,12 @@ internal fun performShowAdvance(
     direction: String,
     deactivatePrevious: Boolean,
     keepOnRefusal: Boolean = false,
+    operatorGo: Boolean = false,
 ): ShowMoveOutcome {
+    val cooldown = state.show.cueStackManager.goCooldown
+    val pressing = operatorGo && direction.equals("FORWARD", ignoreCase = true)
+    var admission: GoCooldown.Admission? = null
+    var admitted = false
     val result = try {
         transaction(state.database) {
             val current = DaoProject.findById(project.id) ?: throw IllegalStateException("Project not found")
@@ -203,11 +216,18 @@ internal fun performShowAdvance(
                 else -> throw IllegalArgumentException("Invalid direction: $direction")
             }
             if (nextIndex !in stacks.indices) throw IllegalArgumentException("Cannot advance $direction — at boundary")
+            if (pressing && !admitted) {
+                admission = cooldown.admit(currentStackId)
+                admitted = true
+            }
             val nextStack = stacks[nextIndex]
             current.activeStackId = nextStack.id.value
             ShowAdvanceData(current.id.value, nextStack.id.value, nextStack.name, if (deactivatePrevious) currentStackId else null, currentStackId)
         }
+    } catch (e: GoTooSoonException) {
+        return ShowMoveOutcome.Refused(HttpStatusCode.Conflict, e.message!!, CODE_GO_TOO_SOON)
     } catch (e: Exception) {
+        cooldown.rollback(admission)
         return ShowMoveOutcome.Refused(HttpStatusCode.BadRequest, e.message ?: "Failed to advance")
     }
 
@@ -234,6 +254,7 @@ internal fun performShowAdvance(
         }
         e
     }
+    if (failure == null) cooldown.landed(result.cueStackId) else if (keepOnRefusal) cooldown.rollback(admission)
     // The playhead moved whatever the GO did: every session reads it.
     if (failure == null || !keepOnRefusal) state.show.fixtures.showChanged(result.projectId, result.cueStackId, result.cueStackName)
     return when (failure) {

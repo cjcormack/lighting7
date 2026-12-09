@@ -55,6 +55,8 @@ class CueStackManager(
     onHoldsChanged: () -> Unit = {},
     /** How [CueHolds] edits an effect run it hands on in place — `routes.alignFx`. */
     fxAligner: FxAligner,
+    /** Refuses an operator GO too soon after the last on its stack — `State.goCooldown`. */
+    val goCooldown: GoCooldown = GoCooldown(),
 ) {
     private data class ActiveStackState(
         val stackId: Int,
@@ -648,12 +650,15 @@ class CueStackManager(
      *   the playhead's stack set to Continue, answers the next stack's GO, whose [ActivateResult.stackId]
      *   is that stack.
      * @throws IllegalArgumentException if a stopped stack has no cue entries to start at.
+     * @throws GoTooSoonException inside [goCooldown]'s window of the stack's last GO.
      */
     fun go(state: State, stackId: Int, scope: CoroutineScope = GlobalScope): ActivateResult? =
-        if (isStackActive(stackId)) {
-            advanceStack(state, stackId, AdvanceDirection.FORWARD, scope)
-        } else {
-            activateAtFirstCue(state, stackId, scope)
+        goCooldown.press(stackId, { it?.stackId }) {
+            if (isStackActive(stackId)) {
+                advanceStack(state, stackId, AdvanceDirection.FORWARD, scope)
+            } else {
+                activateAtFirstCue(state, stackId, scope)
+            }
         }
 
     /**

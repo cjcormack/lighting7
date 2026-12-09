@@ -1917,7 +1917,9 @@ class AiTools(private val state: State) {
             }
         } else {
             try {
-                manager.activateAtFirstCue(state, stackId)
+                manager.goCooldown.press(stackId, { it.stackId }) { manager.activateAtFirstCue(state, stackId) }
+            } catch (e: GoTooSoonException) {
+                return errorResult("Stack $stackId: ${e.message}")
             } catch (e: IllegalArgumentException) {
                 return errorResult(e.message ?: "Stack $stackId has no cues")
             }
@@ -1963,7 +1965,13 @@ class AiTools(private val state: State) {
 
         val manager = state.show.cueStackManager
         val result = try {
-            manager.advanceStack(state, stackId, direction)
+            if (direction == CueStackManager.AdvanceDirection.FORWARD) {
+                manager.goCooldown.press(stackId, { it?.stackId }) { manager.advanceStack(state, stackId, direction) }
+            } else {
+                manager.advanceStack(state, stackId, direction)
+            }
+        } catch (e: GoTooSoonException) {
+            return errorResult("Stack $stackId: ${e.message}")
         } catch (e: IllegalArgumentException) {
             return errorResult(e.message ?: "Advance failed on stack $stackId")
         } catch (e: IllegalStateException) {

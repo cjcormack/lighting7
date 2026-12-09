@@ -97,6 +97,36 @@ interface StackRunnerState {
   serverAuto: ServerAutoAnim | null
 }
 
+/** The fields `go` moves, as `goRefused` puts them back. */
+export type RunnerCursor = Pick<
+  StackRunnerState,
+  'activeCueId' | 'activeEntryId' | 'standbyCueId' | 'standbyEntryId' | 'completedCueIds' | 'fade' | 'auto'
+>
+
+/** What an optimistic `go` left, which `goRefused` checks is still there before it undoes it. */
+export type RunnerGoMark = Pick<
+  StackRunnerState,
+  | 'activeCueId'
+  | 'activeEntryId'
+  | 'standbyCueId'
+  | 'standbyEntryId'
+  | 'serverActiveCueId'
+  | 'serverTransition'
+  | 'releasedAtEnd'
+>
+
+export function runnerGoMark(s: StackRunnerState): RunnerGoMark {
+  return {
+    activeCueId: s.activeCueId,
+    activeEntryId: s.activeEntryId,
+    standbyCueId: s.standbyCueId,
+    standbyEntryId: s.standbyEntryId,
+    serverActiveCueId: s.serverActiveCueId,
+    serverTransition: s.serverTransition,
+    releasedAtEnd: s.releasedAtEnd,
+  }
+}
+
 export interface RunnerState {
   stacks: Record<number, StackRunnerState>
 }
@@ -210,6 +240,28 @@ export const runnerSlice = createSlice({
       const next = nextPlace(cues, idx, loop)
       s.standbyCueId = next?.cueId ?? null
       s.standbyEntryId = next?.entryId ?? null
+    },
+
+    /**
+     * The server refused a GO this session had already drawn (`GO_TOO_SOON`): put back the cursors
+     * `go` moved, unless anything has moved them since `mark` was taken (a frame from the desk, a
+     * reset), which is newer than both. `fadeStartElapsedMs` resumes the fade that was running from
+     * where it had got to.
+     */
+    goRefused(
+      state,
+      action: PayloadAction<{
+        stackId: number
+        cursor: RunnerCursor
+        mark: RunnerGoMark
+        fadeStartElapsedMs: number
+      }>,
+    ) {
+      const { stackId, cursor, mark, fadeStartElapsedMs } = action.payload
+      const s = getOrCreate(state, stackId)
+      const now = runnerGoMark(s)
+      if ((Object.keys(mark) as (keyof RunnerGoMark)[]).some((k) => now[k] !== mark[k])) return
+      Object.assign(s, cursor, { fadeStartElapsedMs })
     },
 
     back(state, action: PayloadAction<{ stackId: number; cues: CueStackCueEntry[] }>) {
@@ -469,6 +521,7 @@ function applyServerAnchor(s: StackRunnerState, e: CueRunStateEvent, receivedAtM
 
 export const {
   go,
+  goRefused,
   back,
   startFade,
   startAuto,
