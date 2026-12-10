@@ -170,8 +170,13 @@ legacy `beatSync` it used to fall back to is gone from both sides (backend D2). 
 master, or passing master 1 with a null uuid, resolves to master 1's **real row uuid** through
 `useMaster1Uuid` in `store/speedMasters.ts`: null means master 1 only on the tempo *write*
 messages, and an `''`-keyed subscriber matches no frame at all. Server frames are throttled
-(one per 16 beats), so the component free-runs a local timer in between — that interpolation
-is load-bearing, not decoration.
+(one per 16 beats), so a local timer free-runs in between — that interpolation is load-bearing,
+not decoration. **The timer is the master's, not the dot's**: `components/beatClock.ts` keeps one
+clock per master (one interval, one beat subscription) for every dot following it, and a dot
+writes its flash to the DOM rather than through React state, only while an `IntersectionObserver`
+says it is on screen. The speed-master block mounts every layout arm at once, so a hidden arm's dot
+must cost nothing per beat: on the desk PC, per-beat timers and renders are most of an idle Show
+view's CPU.
 
 ### The grand master
 
