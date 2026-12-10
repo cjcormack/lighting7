@@ -247,8 +247,8 @@ export function useMaster1Uuid(): string | null {
  * master in the live bank).
  *
  * For anything that has to *react* to a retune rather than merely display it — `BeatIndicator`
- * re-seeds its free-running timer off this, because server beat frames are throttled and a
- * tempo move makes the local timer wrong about the rate, not just drifted.
+ * re-spaces its master's beat clock (`beatClock.ts`) off this, because server beat frames are
+ * throttled and a tempo move makes the local timer wrong about the rate, not just drifted.
  *
  * `selectFromResult` like [useMaster1Uuid], so a dot re-renders only when its own master's
  * tempo moves rather than on every tap of every master.
@@ -284,7 +284,7 @@ export function scaleSpeedMaster(masterUuid: string | null, factor: 0.5 | 2) {
 
 /**
  * Subscribe to one master's beat boundaries (null uuid → master 1). Frames are throttled
- * server-side, so callers interpolate locally between them — see `BeatIndicator`.
+ * server-side, so callers interpolate locally between them — see `components/beatClock.ts`.
  */
 export function subscribeToSpeedMasterBeat(
   masterUuid: string | null,
@@ -295,7 +295,7 @@ export function subscribeToSpeedMasterBeat(
 
 /**
  * Ask for one immediate beat frame for a master already subscribed to. For recovering from a
- * stale local timer without re-subscribing — see `BeatIndicator`'s visibility handler.
+ * stale local timer without re-subscribing — see `components/beatClock.ts`.
  */
 export function requestSpeedMasterBeat(masterUuid: string | null) {
   lightingApi.speedMasters.requestBeat(masterUuid)

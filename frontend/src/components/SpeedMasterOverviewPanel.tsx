@@ -56,8 +56,8 @@ export function SpeedMasterOverviewPanel({ isVisible }: SpeedMasterOverviewPanel
 
 /**
  * Below the collapse boundary: `SpeedMasters` subscribes to the live bank and mounts a
- * `BeatIndicator` per master, each free-running a timer between server frames. A collapsed panel
- * has no use for any of it, and it would otherwise run on every route.
+ * `BeatIndicator` per master, whose shared clock (`beatClock.ts`) free-runs a timer between server
+ * frames. A collapsed panel has no use for any of it, and it would otherwise run on every route.
  */
 function SpeedMasterOverviewPanelBody() {
   return (

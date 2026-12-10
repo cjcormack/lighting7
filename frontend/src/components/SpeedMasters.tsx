@@ -208,9 +208,9 @@ const PENDING_MASTER_1: TileMaster = {
  *  - **narrowest** — `SpeedMastersChip`, a single readout that opens every master in a popover.
  *    Where those last two boundaries fall is `ARMS[room].rail`.
  *
- * Every arm that can render is in the DOM at once. That is deliberate and cheap: `BeatIndicator`
- * subscribables are shared per master, so the total is N however many arms are mounted, and an
- * unopened Radix popover mounts only its trigger.
+ * Every arm that can render is in the DOM at once. That is deliberate and cheap: a master's beat
+ * dots share one clock (`beatClock.ts`), a dot off screen does nothing per beat, and an unopened
+ * Radix popover mounts only its trigger.
  *
  * Memoized because its host may be the ShowBar, which re-renders ~10×/s while a cue fades to run
  * its FADING countdown — the masters have nothing to say about a fade, and this subtree is the

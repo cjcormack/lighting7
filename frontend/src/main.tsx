@@ -10,7 +10,7 @@ import { startPalettesBridge } from "./store/palettes"
 import { startProgrammerErrorBridge } from "./store/programmerErrors"
 import { windowName } from "./lib/windowIdentity"
 import { applyImmersiveLaunch } from "./lib/immersive"
-import { refreshTelemetry, startSentry } from "./lib/sentry"
+import { refreshTelemetry, setShowRunning, startSentry } from "./lib/sentry"
 import { lightingApi } from "./api/lightingApi"
 import { installPointerFocusTracking } from "./components/sheet/pointerFocus"
 
@@ -29,6 +29,7 @@ applyThemeClass(getInitialTheme())
 
 // The telemetry switch is an install setting, so turning it off on any screen stops this one too.
 lightingApi.install.subscribe(refreshTelemetry)
+lightingApi.showTime.subscribe((state) => setShowRunning(state.running))
 
 // Same reason, one slice along: store/looks is imported from the sidebar's nav registry and from
 // pickers that mount everywhere, so its WS bridge cannot run at module-eval time either.

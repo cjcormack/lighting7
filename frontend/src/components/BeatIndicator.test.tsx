@@ -173,6 +173,25 @@ describe('BeatIndicator', () => {
     expect(sawFlash).toBe(true)
   })
 
+  it('re-spaces from the live tempo when it regains sync', () => {
+    vi.useFakeTimers()
+    liveBpm = 60
+    const { container, rerender } = render(<BeatIndicator master={{ uuid: 'aaaa-2', index: 2 }} />)
+    const onBeat = subscribeToSpeedMasterBeat.mock.calls[0][1]
+    act(() => onBeat({ bpm: 60 }))
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+
+    // Retuned while unsynced, then a frame still carrying the old tempo arrives.
+    liveBpm = 240
+    rerender(<BeatIndicator master={{ uuid: 'aaaa-2', index: 2 }} />)
+    act(() => onBeat({ bpm: 60 }))
+    act(() => void vi.advanceTimersByTime(260))
+
+    expect(isFlashing(container.firstElementChild as HTMLElement)).toBe(true)
+  })
+
   it('renders an unsynced ring until the first frame arrives', () => {
     const { container } = render(<BeatIndicator master={{ uuid: 'aaaa-2', index: 2 }} />)
     const dot = container.firstElementChild as HTMLElement
@@ -180,5 +199,58 @@ describe('BeatIndicator', () => {
     // "Not synced" is shown rather than guessed at a tempo we have not been told yet.
     expect(dot.className).toContain('border')
     expect(isFlashing(dot)).toBe(false)
+  })
+
+  it('shares one subscription and one grid between dots on the same master', () => {
+    vi.useFakeTimers()
+    const { container } = render(
+      <>
+        <BeatIndicator master={{ uuid: 'aaaa-2', index: 2 }} />
+        <BeatIndicator master={{ uuid: 'aaaa-2', index: 2 }} />
+      </>,
+    )
+    expect(subscribeToSpeedMasterBeat).toHaveBeenCalledTimes(1)
+    const onBeat = subscribeToSpeedMasterBeat.mock.calls[0][1]
+    act(() => onBeat({ bpm: 120 }))
+    act(() => void vi.advanceTimersByTime(100))
+
+    // One grid: the next beat lights both dots together, and one timer per master is running.
+    act(() => void vi.advanceTimersByTime(400))
+    const dots = Array.from(container.children) as HTMLElement[]
+    expect(dots.map(isFlashing)).toEqual([true, true])
+    expect(vi.getTimerCount()).toBe(2)
+  })
+
+  it('does not flash a dot that is off screen', () => {
+    const observers: { fire(...isIntersecting: boolean[]): void }[] = []
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(private readonly callback: (entries: { isIntersecting: boolean }[]) => void) {
+          observers.push(this)
+        }
+        fire(...isIntersecting: boolean[]) {
+          this.callback(isIntersecting.map((entry) => ({ isIntersecting: entry })))
+        }
+        observe() {}
+        disconnect() {}
+      },
+    )
+    try {
+      const { container } = render(<BeatIndicator master={{ uuid: 'aaaa-2', index: 2 }} />)
+      const onBeat = subscribeToSpeedMasterBeat.mock.calls[0][1]
+      act(() => onBeat({ bpm: 120 }))
+      const dot = container.firstElementChild as HTMLElement
+
+      act(() => observers[0].fire(false))
+      act(() => onBeat({ bpm: 120 }))
+      expect(isFlashing(dot)).toBe(false)
+
+      // Back on screen, it shows the beat in progress. Entries arrive batched, oldest first.
+      act(() => observers[0].fire(false, true))
+      expect(isFlashing(dot)).toBe(true)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

@@ -498,6 +498,15 @@ started under. So turning the switch off stops replay without flushing (off with
 the buffer too), and turning it on again in the same page starts errors, feedback and fetch spans
 but no replay until the next load — as with route transactions.
 
+**Replay is off while the show runs.** It records every DOM mutation, and on the desk's own PC
+that is CPU the show needs. `main.tsx` hands each `showTime.state` frame's `running` to
+`setShowRunning`, and `lib/replayShowPause.ts` does the rest: while it is true a recording replay is
+stopped (a session's pending segment flushed, as `stop()` does) and its mode remembered, and when the
+show stops it resumes in that mode (`start()` or `startBuffering()`) — only once that stop has
+settled, since the SDK's stop clears the session when its flush returns. A chunk that lands mid-show
+is held and added when the show stops, to whichever client is running then, so a held replay
+survives a telemetry off→on. An error during the show therefore carries no replay.
+
 ### Feedback
 
 *Report a problem…* sits in the user menu, never as the SDK's floating button, which would sit

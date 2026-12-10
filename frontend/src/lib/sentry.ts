@@ -10,6 +10,7 @@
 import * as Sentry from '@sentry/react'
 import { reactRouterBrowserTracingIntegration } from '@sentry/react/react-router'
 import { toast } from 'sonner'
+import { ReplayShowPause } from './replayShowPause'
 import { setReportProblem } from './reportProblem'
 import { FEEDBACK_HOST_ID, isolateFeedbackKeys } from './sentryFeedbackKeys'
 import { sendBootReady, settleBootReady } from './sentryMetrics'
@@ -48,8 +49,8 @@ type Lazy = typeof import('./sentryLazy')
 type Replay = ReturnType<Lazy['replayIntegration']>
 type Feedback = ReturnType<Lazy['feedbackIntegration']>
 
-/** One per page: the SDK refuses a second, so after a stop replay stays off until the next load. */
-let replay: Replay | null = null
+/** One replay per page: the SDK refuses a second, so after a stop replay stays off until the next load. */
+const replay = new ReplayShowPause<Replay>((integration) => Sentry.addIntegration(integration))
 let feedback: Feedback | null = null
 type FeedbackForm = Awaited<ReturnType<Feedback['createForm']>>
 let feedbackForm: FeedbackForm | null = null
@@ -124,13 +125,14 @@ async function addLazyIntegrations(telemetry: Telemetry, started: number): Promi
     return
   }
   if (started !== generation) return
-  if (replay == null && wantsReplay(telemetry)) {
-    replay = lazy.replayIntegration({
-      maskAllText: false,
-      maskAllInputs: true,
-      beforeAddRecordingEvent: scrubRecordingEvent,
-    })
-    Sentry.addIntegration(replay)
+  if (wantsReplay(telemetry)) {
+    replay.enable(() =>
+      lazy.replayIntegration({
+        maskAllText: false,
+        maskAllInputs: true,
+        beforeAddRecordingEvent: scrubRecordingEvent,
+      })
+    )
   }
   const added = lazy.feedbackIntegration({
     id: FEEDBACK_HOST_ID,
@@ -186,9 +188,13 @@ function stop(): void {
   feedback = null
   // 11.7.0's remove() asks the shadow root for its parentElement, which is always null, so the host stays.
   document.getElementById(FEEDBACK_HOST_ID)?.remove()
-  // Off withdraws consent, so the buffer is dropped rather than flushed.
-  void replay?.stop({ flush: false })
+  replay.disable()
   void Sentry.close(2_000)
+}
+
+/** The show started or stopped: replay is held off while it runs (`replayShowPause.ts`). */
+export function setShowRunning(isRunning: boolean): void {
+  replay.setShowRunning(isRunning)
 }
 
 /**
