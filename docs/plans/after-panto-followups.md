@@ -25,6 +25,7 @@ a row in [`followups.md`](followups.md)'s Completed table.
 | [`AP-SHOW-GO-REFETCH`](#ap-show-go-refetch) | FE | the MIDI latency investigation |
 | [`AP-WAL-ON-QUIT`](#ap-wal-on-quit) | Database | the soak test of the WAL change |
 | [`AP-EDIT-HOLDS-WRITER`](#ap-edit-holds-writer) | Cues, database | the soak test of the WAL change |
+| [`AP-COLD-START-GO`](#ap-cold-start-go) | Cues, surfaces | the soak test of the WAL change |
 
 The MIDI latency investigation of 14 December (the write-up is the artifact
 `https://claude.ai/artifact/5w4MdUKwnTL3qjBHphc7D9`) traced a surface button from its MIDI byte to
@@ -196,7 +197,7 @@ Show view, the cue table and the Prompt Book still follow a GO from run state al
 
 The soak test of the WAL and GO changes on 14 December (the report is the artifact
 `https://claude.ai/artifact/DL8DrH2Zy6DVJA1ms9W1W2`) ran the Sleeping Beauty show under load on both
-builds and found the two items below. Neither loses data or stops a GO, so both wait for the run to end.
+builds and found the three items below. Neither loses data or stops a GO, so both wait for the run to end.
 
 ### `AP-WAL-ON-QUIT`
 
@@ -229,4 +230,24 @@ To reproduce: with Act 1 running, send `PATCH /api/rest/projects/24/cues/35 {"no
 
 **Then**: trace a PATCH with its knock-on work (a `cue.edit` span and `db.connection.acquire` after the
 response) to find what holds the writer, and move it off the writer or into the edit's own transaction.
+
+### `AP-COLD-START-GO`
+
+**The first few minutes after a desk starts are slow.** The first GO after each of four starts took
+121–207 ms to reach Art-Net, against about 30 ms once warm. In the first 30 s window the desk's own
+`midi.latency` for a surface button reached 183–305 ms and `midi.queue_wait` 107–217 ms, and windows
+stayed above 60 ms for about five minutes. From then on, over five shows, no window passed 68 ms and
+`midi.queue_wait` stayed under 11 ms. Both builds showed it, so it is not the WAL change's doing; a desk
+restarted between shows, or reinstalled during the run, meets it on the first cues of the next show.
+
+To reproduce: start the desk, start a show, GO through its first cues from the surface, and read
+`midi.latency` (`ingressButton`) and `midi.queue_wait` for the first windows against later ones, or time
+the first GOs to Art-Net.
+
+**Then**: find what the first GOs pay for. Likely suspects are JIT and class loading on the GO, cook and
+surface dispatch paths, first use of Exposed statements and the record cache, and show startup work still
+running in the background. Trace the first GOs after a start with `cue.go` spans, then warm what the
+operator's first press needs before the show is marked ready: a cue cook of each stack's first entries,
+one dry dispatch through the surface router, the GO's queries, or a class-data-sharing archive for the
+class loading. Until then, run a few cues before the house opens.
 
