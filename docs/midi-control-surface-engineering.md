@@ -385,6 +385,13 @@ A job hit is answered with the job's id, the slot's health and no takeover polic
 `invalidateHealth`, from what its roles derive; a live job's slots are always Ok. `jobBindingAt` answers what the
 job would derive on a part a binding of its own beats, which the map reads for `beats`.
 
+`State` re-judges health when a fixture, patch, cue, cue-stack, Look, palette, busk-layout or speed-master list
+changes, on a background worker rather than in the announcement (a busk press announces from the surface's input
+collector). The worker is a throttle: the first announcement of a burst waits 50 ms (`BINDING_HEALTH_THROTTLE_MS`)
+and one `invalidateHealth` then answers the whole burst, so health lags a list change by at least 50 ms, and a
+steady stream still refreshes every 50 ms rather than starving. Before the desk starts the worker, and after
+`shutdown`, the refresh runs inline. A GO, back, go-to or stop announces no list, so none of them costs a refresh.
+
 **Live jobs** follow state: `headStrips` and `pagedWheels` the selection's heads in rig order, `buskPage` the pads
 of the page showing. `SurfaceJobLive` (`State.surfaceJobLive`) holds them as a volatile snapshot `resolve` reads
 lock-free on every event, refreshed off the input path on the selection, the busk page, the rig, the layout, the

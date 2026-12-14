@@ -202,7 +202,8 @@ class MoveInDarkService internal constructor(
     /**
      * Every live stack re-plans: a stack's list, a cue's rows or the patch changed (D9). Marked, not
      * invalidated: a plan already being made is still applied and the stack plans once more after it,
-     * so the announcement every GO route makes does not throw away the plan the GO itself asked for.
+     * so an announcement arriving while a GO's own plan is being made does not throw that plan away. A GO
+     * re-plans through [beforeGo], [afterGo] and [onStackStopped], not through an announcement.
      */
     fun replanAll() {
         synchronized(lock) {

@@ -2107,8 +2107,6 @@ class AiTools(private val state: State) {
         // "reached the end", and nothing has been deactivated.
         if (result == null) return errorResult("Stack $stackId has no standard cues to fire")
 
-        state.show.fixtures.cueStackListChanged()
-
         return ToolExecutionResult(
             success = true,
             description = if (result.released) {

@@ -16,6 +16,8 @@ import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
 import org.slf4j.LoggerFactory
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.Job
@@ -1265,6 +1267,7 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
         attachSurfaceJobLiveTriggers()
         surfaceFeedbackPublisher.start(GlobalScope)
         surfaceInputRouter.start(GlobalScope)
+        startBindingHealthWorker()
         attachBindingHealthListener()
         programmerScenery.attach(runCatching { projectManager.currentProject.id.value }.getOrNull())
         programmerTempo.attach(runCatching { projectManager.currentProject.id.value }.getOrNull())
@@ -1375,6 +1378,8 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
         runCatching { surfaceMapService.stop() }
         surfaceMapJob?.cancel()
         surfaceJobLiveJob?.cancel()
+        bindingHealthJob?.cancel()
+        bindingHealthJob = null
         runCatching { deviceMatcher.stop() }
         runCatching { midiRegistry.close() }
 
@@ -1451,7 +1456,36 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
         bindingHealthFixtures = fixtures
     }
 
-    private fun refreshActiveProjectBindingHealth() {
+    private val bindingHealthDirty = Channel<Unit>(Channel.CONFLATED)
+    private var bindingHealthJob: Job? = null
+
+    /**
+     * Binding health is re-judged off the announcing thread: a busk press announces from the surface's
+     * input collector. The worker is a throttle, not a debounce: the first announcement of a burst
+     * waits [BINDING_HEALTH_THROTTLE_MS] and one refresh then answers every announcement made in the
+     * window, so health lags a list change by at least that long and a steady stream still refreshes.
+     * Inline until [initializeShow] starts the worker, and again once [shutdown] has stopped it.
+     */
+    @OptIn(DelicateCoroutinesApi::class)
+    private fun startBindingHealthWorker() {
+        if (bindingHealthJob != null) return
+        bindingHealthJob = GlobalScope.launch(Dispatchers.Default + CoroutineName("BindingHealth")) {
+            for (unit in bindingHealthDirty) {
+                delay(BINDING_HEALTH_THROTTLE_MS)
+                runCatching { refreshBindingHealthNow() }.onFailure { logger.warn("Binding health refresh failed", it) }
+            }
+        }
+    }
+
+    internal fun refreshActiveProjectBindingHealth() {
+        if (bindingHealthJob == null) refreshBindingHealthNow() else bindingHealthDirty.trySend(Unit)
+    }
+
+    /** How many times binding health has been re-judged; a test reads it to see the worker coalesce. */
+    internal val bindingHealthRefreshes = java.util.concurrent.atomic.AtomicLong()
+
+    private fun refreshBindingHealthNow() {
+        bindingHealthRefreshes.incrementAndGet()
         val projectId = try {
             projectManager.currentProject.id.value
         } catch (_: Exception) {
@@ -1795,3 +1829,6 @@ const val CONFIG_FILE_PROPERTY = "lighting7.configFile"
 
 /** How long a CoreMIDI notification burst is allowed to settle before one rescan answers it. */
 private const val COREMIDI_RESCAN_DEBOUNCE_MS = 250L
+
+/** How long the first list change of a burst waits before binding health is re-judged once for the whole burst. */
+private const val BINDING_HEALTH_THROTTLE_MS = 50L

@@ -134,6 +134,8 @@ class MetricsReporter(
         midi()?.let { tracker ->
             for (stage in MidiLatencyStage.entries) summary("midi.latency", tracker.bucket(stage), mapOf("stage" to stage.wireName))
         }
+        summary("midi.queue_wait", metrics.midiQueueWait)
+        count("midi.dropped", metrics.midiDropped.getAndSet(0), emptyMap())
         summary("db.connection.wait", metrics.dbConnectionWait)
         for (ms in metrics.cueGo.drain()) add(Metric(Metric.Kind.DISTRIBUTION, "cue.go.duration", ms, MetricsUnit.Duration.MILLISECOND))
         for (cache in DeskMetrics.BootCache.entries) {

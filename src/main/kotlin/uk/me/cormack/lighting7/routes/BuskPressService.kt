@@ -199,9 +199,9 @@ internal object BuskPressService {
          * Stop every running sibling stack over its release time (busk-stack plan D6, D10); returns how
          * many. Only an *on* press calls this.
          */
-        fun stopStackSiblings(announce: Boolean = true): Int = plan.stackSiblings.count { stackId ->
+        fun stopStackSiblings(): Int = plan.stackSiblings.count { stackId ->
             manager.isStackActive(stackId).also { running -> if (running) manager.stopStack(state, stackId) }
-        }.also { if (announce && it > 0) state.show.fixtures.cueStackListChanged() }
+        }
 
         return when (val record = plan.record) {
             is PressRecord.Layer -> {
@@ -265,9 +265,8 @@ internal object BuskPressService {
                     Outcome.Pressed(BuskPadKind.CUE.name, "removed", removed, 0)
                 }
             }
-            // The stack's own GO announces the list once, sibling stops included.
             is PressRecord.Stack -> pressStack(state, record) {
-                pads.release(plan.layerSiblings) + stopCueSiblings() + stopStackSiblings(announce = false)
+                pads.release(plan.layerSiblings) + stopCueSiblings() + stopStackSiblings()
             }
             is PressRecord.Function -> pressFunction(state, record)
         }
@@ -418,7 +417,6 @@ internal object BuskPressService {
             result.entryId == was -> Outcome.Pressed(kind, "stayed", 0, 0)
             else -> Outcome.Pressed(kind, "advanced", result.fxCount, 0)
         }
-        state.show.fixtures.cueStackListChanged()
         return outcome
     }
 

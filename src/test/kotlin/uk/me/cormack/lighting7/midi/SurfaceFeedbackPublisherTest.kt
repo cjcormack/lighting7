@@ -96,7 +96,7 @@ class SurfaceFeedbackPublisherTest {
         val feedback = CopyOnWriteArrayList<MidiFeedbackMessage>()
         val invalidations = CopyOnWriteArrayList<MidiControlKey>()
         val allInvalidations = AtomicInteger()
-        override val input = kotlinx.coroutines.flow.MutableSharedFlow<MidiInputEvent>()
+        override val input = kotlinx.coroutines.flow.MutableSharedFlow<ReceivedMidi>()
         override val inboundCcRate = uk.me.cormack.lighting7.dmx.PacketRateCounter()
         override val outboundCcRate = uk.me.cormack.lighting7.dmx.PacketRateCounter()
         override fun sendFeedback(message: MidiFeedbackMessage) { feedback += message }

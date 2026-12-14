@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import uk.me.cormack.lighting7.dmx.PacketRateCounter
 import uk.me.cormack.lighting7.process.timedDispatcher
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Transport implementation backed by an abstracted [MidiSendTarget] / [MidiInputSource]
@@ -56,12 +57,13 @@ class KtMidiController internal constructor(
         const val DEFAULT_TRANSMIT_INTERVAL_MS: Long = 17L
     }
 
-    private val _input = MutableSharedFlow<MidiInputEvent>(
+    private val _input = MutableSharedFlow<ReceivedMidi>(
         replay = 0,
         extraBufferCapacity = 256,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
-    override val input: SharedFlow<MidiInputEvent> = _input.asSharedFlow()
+    override val input: SharedFlow<ReceivedMidi> = _input.asSharedFlow()
+    private val inputSeq = AtomicLong()
 
     override val inboundCcRate: PacketRateCounter = PacketRateCounter()
     override val outboundCcRate: PacketRateCounter = PacketRateCounter()
@@ -82,7 +84,7 @@ class KtMidiController internal constructor(
             if (rawLogger.isDebugEnabled) rawLogger.debug("midi-raw in  {}: {}", handle.displayKey, hex(bytes, offset, length))
             parser.parse(bytes, offset, length) { event ->
                 if (event is MidiInputEvent.ControlChange) inboundCcRate.record()
-                _input.tryEmit(event)
+                _input.tryEmit(ReceivedMidi(event, inputSeq.getAndIncrement(), System.nanoTime()))
             }
         }
 

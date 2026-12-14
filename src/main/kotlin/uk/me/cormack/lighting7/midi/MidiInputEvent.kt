@@ -1,7 +1,7 @@
 package uk.me.cormack.lighting7.midi
 
 /**
- * Structured inbound MIDI events emitted by [MidiController.input].
+ * Structured inbound MIDI events emitted by [MidiController.input], each wrapped in a [ReceivedMidi].
  *
  * Channel indices are 0-based (0..15) to match the wire encoding.
  * Note and CC numbers are 0..127; velocities and CC values are 0..127 carried as [UByte].
@@ -22,6 +22,13 @@ sealed class MidiInputEvent {
         override fun hashCode(): Int = bytes.contentHashCode()
     }
 }
+
+/**
+ * A [MidiInputEvent] as it left the device's input thread. [seq] numbers every event the device's
+ * parser produced, so a collector that sees a gap knows how many the buffer dropped; [receivedAtNanos]
+ * is `System.nanoTime()` at that moment, the start of the event's queue wait.
+ */
+data class ReceivedMidi(val event: MidiInputEvent, val seq: Long, val receivedAtNanos: Long)
 
 /**
  * Stateful MIDI byte-stream parser. A single instance should handle bytes from one input port

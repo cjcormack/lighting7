@@ -9,6 +9,7 @@ import kotlinx.coroutines.launch
 import org.slf4j.LoggerFactory
 import uk.me.cormack.lighting7.models.AssignmentHealth
 import uk.me.cormack.lighting7.models.describeAssignmentHealth
+import uk.me.cormack.lighting7.perf.DeskMetrics
 import uk.me.cormack.lighting7.perf.MidiLatencyStage
 import uk.me.cormack.lighting7.perf.MidiLatencyTracker
 import java.util.Collections
@@ -62,6 +63,7 @@ class SurfaceInputRouter(
     private val identify: SurfaceIdentify? = null,
     /** Each encoder's last position and fine, shared with the feedback publisher. */
     modes: EncoderModes = EncoderModes(),
+    private val metrics: DeskMetrics = DeskMetrics.global,
 ) {
     companion object {
         private val logger = LoggerFactory.getLogger(SurfaceInputRouter::class.java)
@@ -136,7 +138,11 @@ class SurfaceInputRouter(
         val controller = controllerLookup(displayKey) ?: return
         val s = scope ?: return
         val job = s.launch(CoroutineName("SurfaceRouter-$displayKey")) {
-            controller.input.collect { event -> route(displayKey, deviceTypeKey, event) }
+            val meter = InputQueueMeter(metrics)
+            controller.input.collect { input ->
+                meter.taken(input)
+                route(displayKey, deviceTypeKey, input.event)
+            }
         }
         inputJobs[displayKey] = job
     }

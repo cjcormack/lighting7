@@ -18,6 +18,19 @@ a row in [`followups.md`](followups.md)'s Completed table.
 | [`AP-LOOKS-IN-CUES`](#ap-looks-in-cues) | Programmer, cues | programming the pantomime |
 | [`AP-XTOUCH-LAYER-B`](#ap-xtouch-layer-b) | Surfaces | debugging the surface at the desk |
 | [`AP-SYNC-SHOW-SAFE`](#ap-sync-show-safe) | Sync | a slow GO in the 13 December 12:30 show |
+| [`AP-GO-FROM-MEMORY`](#ap-go-from-memory) | Cues, surfaces | the MIDI latency investigation |
+| [`AP-SURFACE-INPUT-THREAD`](#ap-surface-input-thread) | Surfaces | the MIDI latency investigation |
+| [`AP-SNAP-WRITE-DIRECT`](#ap-snap-write-direct) | DMX | the MIDI latency investigation |
+| [`AP-MIDI-TRACING`](#ap-midi-tracing) | Observability | the MIDI latency investigation |
+| [`AP-SHOW-GO-REFETCH`](#ap-show-go-refetch) | FE | the MIDI latency investigation |
+
+The MIDI latency investigation of 14 December (the write-up is the artifact
+`https://claude.ai/artifact/5w4MdUKwnTL3qjBHphc7D9`) traced a surface button from its MIDI byte to
+the Art-Net frame and matched every slow press in the 13 December show with a database wait in the
+same 30 s window. Its two cheapest fixes went in during the run: a GO, back, go-to or stop no longer
+announces `cueStackListChanged`, and binding health is re-judged on a throttled worker; and
+`midi.queue_wait` and `midi.dropped` now measure the input queue. The five items the index credits to it
+are the rest.
 
 The Controls column is the programmer grid's and the cue editor's column for the channels no other
 column covers (`frontend/docs/ui-programmer.md` §"The Controls column"). Its first version sets and
@@ -126,3 +139,51 @@ it. For the run, `AutoSyncScheduler` holds every project's auto-sync while a cue
 
 Measure a real show's run with `db.connection.wait` and the `cue.go` spans, then remove the show-running
 hold. Decide at the same time whether a manual `Sync now` during a show should warn first.
+
+### `AP-GO-FROM-MEMORY`
+
+**A GO that opens one transaction, not six.** A surface show GO reads the playhead
+(`DaoProject.activeStackId`), the stack's row and `runState.effectiveNext` before `cueStackGo`, which
+resolves the stack's uuid and then runs `advanceStack` and `activate`, each in its own transaction on
+the writer. WAL took the screens' reads off that connection, so each costs a few milliseconds when
+nothing else writes, but any write in front of one still delays the light. **Then**: answer the
+playhead, the stack's run settings and the on-deck entry from the run state the desk already holds
+(`showChanged`, `CueRunStateTracker`), and cache uuid → id for stacks, cues and entries as
+`stackIdForUuid` does, invalidated on the list-change signals. Count the connection acquisitions per GO
+in a `RouteIntegrationTest` before and after (`DeskMetrics.global.dbConnectionWait.count`).
+
+### `AP-SURFACE-INPUT-THREAD`
+
+**One input thread per surface, faders coalesced, buttons never dropped.** Each device's events run
+one at a time on a `Dispatchers.Default` collector, so a slow press holds every later event, faders
+included, and a long stall can overflow the 256-event `DROP_OLDEST` buffer, which may drop a release
+and leave a flash on. `midi.dropped` now counts those drops. **Then**: give each surface a
+single-thread dispatcher as OSC has, conflate `Move` events per control so a backlog is one write per
+fader, and carry presses and releases on a queue that never drops. Changing how input is ordered is why
+this waited for the run to end.
+
+### `AP-SNAP-WRITE-DIRECT`
+
+**A snap write that skips the changer pool.** `ControllerTransaction.apply()` blocks on `runBlocking`,
+under the publish lock, until each channel's changer on the shared `ArtNet-changer` pool has taken the
+write, and during a big crossfade those changers are busy with 10 ms fade steps. Faders peaked at
+32 ms in the show, so this is unproven. **Then**: measure the wait inside `apply()` under a crossfade
+first; if it matters, let a write with `fadeMs = 0` go straight to `currentValues`.
+
+### `AP-MIDI-TRACING`
+
+**Trace a surface input as OSC's messages are.** MIDI has no transaction of its own, so a `cue.go`
+span cannot say which door it came through, and `midi.latency`'s `ingressButton` mixes the dispatch
+with every listener a GO fires (and times a button's release too). **Then**: a sampled
+`surface.input` transaction with child spans (as `osc.message` has), `ingressButton` split into
+dispatch and listeners, a count of database acquisitions per input, and `egressLed`/`egressMotor`
+timed from enqueue to the USB write rather than the enqueue alone (`docs/observability-engineering.md`).
+
+### `AP-SHOW-GO-REFETCH`
+
+**The Show view's own GO still refetches everything.** `activateProgram`, `advanceProgram` and
+`goToStack` (`frontend/src/store/cueStacks.ts`) invalidate `CueStackList` in the operator's browser,
+which refetches the stack list, the timeline, its rig, the move-in-dark plan, the prompt book and any
+open stage-element scenery after every GO, though the `cueRunStateChanged` and `showChanged` frames
+already patch what moved. **Then**: drop `CueStackList` from those three mutations' tags, and check the
+Show view, the cue table and the Prompt Book still follow a GO from run state alone.

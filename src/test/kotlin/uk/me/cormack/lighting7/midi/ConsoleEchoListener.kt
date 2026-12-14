@@ -42,7 +42,7 @@ fun main(): Unit = runBlocking {
                 println("Connected: ${event.handle.displayKey} (${event.handle.displayName})")
                 val controller = registry.controllerFor(event.handle.displayKey) ?: return@collect
                 subscriptions[event.handle.displayKey] = scope.launch {
-                    controller.input.collect { midiEvent ->
+                    controller.input.collect { (midiEvent) ->
                         println("[${event.handle.displayKey}] $midiEvent")
                         when (midiEvent) {
                             is MidiInputEvent.NoteOn -> controller.sendFeedback(

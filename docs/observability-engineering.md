@@ -298,6 +298,8 @@ Every flush reads and resets what it reports, and sends nothing for a window tha
 | `ws.clients` | gauge | sockets past the warm-up gate | — |
 | `ws.outbound.dropped` | count | frames a socket never sent, see below | `type` (the frame's `@SerialName`), `reason` (`conflated`, `closed`) |
 | `midi.latency` | histogram | `MidiLatencyTracker`, read and never reset | `stage` (`ingressButton`, …) |
+| `midi.queue_wait` | histogram | `SurfaceInputRouter`'s collector, through `InputQueueMeter`: from the device's input thread handing an event over to the collector starting on it | — |
+| `midi.dropped` | count | the same: a gap in an input's `MidiInput.seq`, events the device's full 256-event buffer dropped before the collector reached them | — |
 | `db.connection.wait` | histogram | Hikari's `recordConnectionAcquiredNanos`, through `DbConnectionMetrics`: the writer pool only | — |
 | `cue.go.duration` | event (ms) | `CueStackManager.activateEntry`, around the call whether or not its span is sampled | — |
 | `boot.duration` | event (s) | `module()`'s first line to the show being ready | `cache`: `cold` if the Kotlin compiler ran, else `warm` |
@@ -352,7 +354,7 @@ Counts and events cost nothing in a window without them.
 - Per-frame or per-tick values sent as they happen. Every hot path is aggregated first.
 - Inbound WS frame rates. Traces already sample the gestures.
 - `StateFlow` conflation (above), and the MIDI flows' own DROP_OLDEST buffers, which feed the
-  surfaces, not a socket.
+  surfaces, not a socket, apart from each device's input buffer (`midi.dropped`).
 
 The browser's three metrics are §"The browser"'s.
 
