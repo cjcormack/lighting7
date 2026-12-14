@@ -177,7 +177,7 @@ dependencies {
     // footprint for jlink runtimes. That turned out not to be true: 7.7.1 resolves the same
     // three transitives as 6.10.0 (JavaEWAH, slf4j-api, commons-codec), with only
     // commons-codec moving 1.17.0 -> 1.22.0. Pin lifted.
-    implementation("org.eclipse.jgit:org.eclipse.jgit:7.8.1.202611041320-r")
+    implementation("org.eclipse.jgit:org.eclipse.jgit:8.0.0.202612020050-r")
 
     // Cross-platform OS-keychain access for storing GitHub PATs (cloud-sync phase 4).
     // Wraps macOS Security framework, libsecret, and Windows Credential Manager via JNA.
