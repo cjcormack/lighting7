@@ -187,7 +187,11 @@ timed from enqueue to the USB write rather than the enqueue alone (`docs/observa
 `goToStack` (`frontend/src/store/cueStacks.ts`) invalidate `CueStackList` in the operator's browser,
 which refetches the stack list, the timeline, its rig, the move-in-dark plan, the prompt book and any
 open stage-element scenery after every GO, though the `cueRunStateChanged` and `showChanged` frames
-already patch what moved. **Then**: drop `CueStackList` from those three mutations' tags, and check the
+already patch what moved. The soak test of 14 December measured what the same refetch cost on the other
+screens before the GO stopped announcing the list: over 20 minutes of show load each socket got 525
+`cueStackListChanged` frames against 147, one per cue edit, and the screens read 30 times a second against
+20. Every other window then followed about 2,300 GOs from run state alone, the Act 1 to Act 2 crossing
+included. **Then**: drop `CueStackList` from those three mutations' tags, and check the
 Show view, the cue table and the Prompt Book still follow a GO from run state alone.
 
 The soak test of the WAL and GO changes on 14 December (the report is the artifact
