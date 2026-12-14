@@ -23,6 +23,8 @@ a row in [`followups.md`](followups.md)'s Completed table.
 | [`AP-SNAP-WRITE-DIRECT`](#ap-snap-write-direct) | DMX | the MIDI latency investigation |
 | [`AP-MIDI-TRACING`](#ap-midi-tracing) | Observability | the MIDI latency investigation |
 | [`AP-SHOW-GO-REFETCH`](#ap-show-go-refetch) | FE | the MIDI latency investigation |
+| [`AP-WAL-ON-QUIT`](#ap-wal-on-quit) | Database | the soak test of the WAL change |
+| [`AP-EDIT-HOLDS-WRITER`](#ap-edit-holds-writer) | Cues, database | the soak test of the WAL change |
 
 The MIDI latency investigation of 14 December (the write-up is the artifact
 `https://claude.ai/artifact/5w4MdUKwnTL3qjBHphc7D9`) traced a surface button from its MIDI byte to
@@ -187,3 +189,40 @@ which refetches the stack list, the timeline, its rig, the move-in-dark plan, th
 open stage-element scenery after every GO, though the `cueRunStateChanged` and `showChanged` frames
 already patch what moved. **Then**: drop `CueStackList` from those three mutations' tags, and check the
 Show view, the cue table and the Prompt Book still follow a GO from run state alone.
+
+The soak test of the WAL and GO changes on 14 December (the report is the artifact
+`https://claude.ai/artifact/DL8DrH2Zy6DVJA1ms9W1W2`) ran the Sleeping Beauty show under load on both
+builds and found the two items below. Neither loses data or stops a GO, so both wait for the run to end.
+
+### `AP-WAL-ON-QUIT`
+
+**The desk never folds its WAL in when it quits.** `docs/database-engineering.md` says closing the last
+connection folds the WAL back in, but nothing closes the pools on a real desk: `State.shutdown()`, which
+closes them, is only called by tests, and *Quit desk* ends in `exitProcess(0)`. Every quit leaves
+`lighting7.db-wal` and `lighting7.db-shm` beside the database holding the latest writes (107 KB, a
+minute of cue edits, in the test). SQLite replays them at the next start, so nothing is lost; a copy of
+`lighting7.db` on its own is missing them. In the soak the WAL also grew steadily, about 37 KB a minute,
+and reached 3.5 MB in 75 minutes without shrinking.
+
+To reproduce: start the desk, edit a cue, quit (SIGTERM or *Quit desk*), and list the data directory.
+The log has no Hikari `Shutdown initiated` line.
+
+**Then**: close the reader and writer pools on `ApplicationStopping` and before `exitDesk()`, or run
+`PRAGMA wal_checkpoint(TRUNCATE)` there, and check a quit leaves no `-wal`. Correct the doc whichever
+way it goes, and say there that the three files travel together. Confirm in a long run that SQLite's
+automatic checkpoint caps the WAL near 4 MB while the reader pool is busy.
+
+### `AP-EDIT-HOLDS-WRITER`
+
+**A cue edit still delays the next GO.** A `PATCH …/cues/{id}` answers in about 37 ms, but a GO sent
+100–150 ms later waited up to 247 ms with the WAL change (630 ms before it). Over 20 minutes of show
+load, GOs within 600 ms of an edit answered at p95 141 ms against 24.5 ms for the rest; GC pauses at
+those moments were under 7 ms. Something the edit sets off after it answers holds the writer: the
+history journal, recomposition or a list announcement's listeners.
+
+To reproduce: with Act 1 running, send `PATCH /api/rest/projects/24/cues/35 {"notes":"x"}`, then
+100–150 ms later `POST …/cue-stacks/5/advance {"direction":"FORWARD"}`, and time the GO's response.
+
+**Then**: trace a PATCH with its knock-on work (a `cue.edit` span and `db.connection.acquire` after the
+response) to find what holds the writer, and move it off the writer or into the edit's own transaction.
+
