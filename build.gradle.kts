@@ -40,10 +40,10 @@ plugins {
 group = "uk.me.cormack"
 version = "0.0.1"
 
-// Kotlin 2.4.10 supports JVM target 24. ktmidi-jvm-desktop (LibreMidiAccess) uses the Java 22+
-// Foreign Function & Memory API, so we need ≥ 22. Target 24 (= non-LTS) compiles and the app runs
-// happily on the LTS JDK 25.
-val jvmToolchainVersion = 24
+// ktmidi-jvm-desktop (LibreMidiAccess) uses the Java 22+ Foreign Function & Memory API, and JGit 8
+// ships Java 25 class files, so the floor is 25, the LTS. The launcher reads it from `extra`.
+val jvmToolchainVersion = 25
+extra["jvmToolchainVersion"] = jvmToolchainVersion
 
 kotlin {
     jvmToolchain(jvmToolchainVersion)
@@ -65,7 +65,7 @@ application {
     // dependencies rather than this code: sqlite-jdbc (and libremidi, JNA) loading their native
     // libraries (JEP 472), and Netty allocating off-heap memory through `sun.misc.Unsafe`
     // (JEP 498). Neither is blocked yet — the warnings only say they will be — so these keep a
-    // real warning from being lost in the noise. Both flags need JDK 23+, which toolchain 24 is.
+    // real warning from being lost in the noise. Both flags need JDK 23+, which toolchain 25 is.
     // The packaged app is spawned by the launcher with its own command line, not this one: there
     // the native-access opt-in is the fat jar's `Enable-Native-Access` manifest attribute (see
     // `tasks.shadowJar`) and the Unsafe one is the launcher's `BACKEND_JVM_ARGS`.
@@ -971,7 +971,16 @@ val buildRuntime = tasks.register<Exec>("buildRuntime") {
 
     // jlink refuses to write into an existing directory. doFirst runs only when the
     // task actually executes (not when up-to-date), so this doesn't defeat caching.
-    doFirst { runtimeOutputDir.get().asFile.deleteRecursively() }
+    doFirst {
+        val gradleJdk = Runtime.version().feature()
+        if (gradleJdk < jvmToolchainVersion) {
+            throw GradleException(
+                "buildRuntime jlinks Gradle's own JDK ($gradleJdk at $javaHome), which cannot run " +
+                    "the toolchain-$jvmToolchainVersion jars. Run Gradle on JDK $jvmToolchainVersion or later."
+            )
+        }
+        runtimeOutputDir.get().asFile.deleteRecursively()
+    }
 
     commandLine(
         jdkBin("jlink"),
@@ -1097,7 +1106,7 @@ fun registerJpackageTask(
             "--main-class", "uk.me.cormack.lighting7.launcher.LauncherMainKt",
             "--runtime-image", runtimeOutputDir.get().asFile.absolutePath,
             "--dest", installersDir.get().asFile.absolutePath,
-            // CVE-2026-114938: the bundled JDK 24 runtime is unpatched. The launcher's
+            // CVE-2026-114938: HotSpot's Base64 intrinsics. The launcher's
             // BASE64_INTRINSIC_OFF carries the same flags to the backend it spawns.
             "--java-options", "-XX:+UnlockDiagnosticVMOptions",
             "--java-options", "-XX:DisableIntrinsic=_base64_encodeBlock,_base64_decodeBlock",

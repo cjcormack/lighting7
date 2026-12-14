@@ -4,8 +4,11 @@ plugins {
     id("com.gradleup.shadow")
 }
 
+// The root's: the backend child runs on this module's runtime.
+val jvmToolchainVersion = rootProject.extra["jvmToolchainVersion"] as Int
+
 kotlin {
-    jvmToolchain(24)
+    jvmToolchain(jvmToolchainVersion)
 
     // As in the root build: a warning fails the build rather than accumulating.
     compilerOptions {

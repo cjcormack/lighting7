@@ -60,14 +60,17 @@ jobs:
 
       # Liberica ships `jmods/`, which Temurin's Windows distribution does not and `jlink`
       # needs. This used to install JDK 17 alongside, purely for the bundled
-      # kotlin-compiler-server fork's pinned daemon JVM; that fork is gone.
-      - name: Set up JDK 24 (Liberica)
+      # kotlin-compiler-server fork's pinned daemon JVM; that fork is gone. 24 is cloud-protocol's
+      # toolchain; 25, the last and so JAVA_HOME, is the desk's and the one jlink bundles.
+      - name: Set up JDK 24 and 25 (Liberica)
         uses: actions/setup-java@v6
         with:
           distribution: liberica
-          java-version: 24
+          java-version: |
+            24
+            25
 
-      - name: Verify jmods are present (JDK 24)
+      - name: Verify jmods are present (JDK 25)
         shell: pwsh
         run: |
           $jmodsPath = Join-Path $env:JAVA_HOME "jmods"
@@ -126,6 +129,7 @@ jobs:
             "-PbuildChannel=release" `
             "-PbuildCommitSha=$env:BUILD_COMMIT_SHA" `
             "-PbuildCommitTimestamp=$env:BUILD_COMMIT_TIMESTAMP" `
+            "-Porg.gradle.java.installations.fromEnv=JAVA_HOME_24_X64" `
             --no-daemon --stacktrace
 
       # `buildChannel=release` is passed explicitly above rather than inferred from the presence

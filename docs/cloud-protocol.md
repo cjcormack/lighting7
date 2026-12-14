@@ -26,7 +26,8 @@ alone from a sparse checkout of that directory and the repo's root files:
   switches (`org.gradle.warning.mode=fail`, `org.gradle.kotlin.dsl.allWarningsAsErrors=true`), the build
   cache and the code style. Without it a warning in `build.gradle.kts` passed, both standalone and from
   the desk. Source warnings fail through `compilerOptions.allWarningsAsErrors`, as in the desk.
-- **Toolchain 24**, the desk's, so a consumer runs on JVM 24 or later.
+- **Toolchain 24**, a step behind the desk's 25, so a consumer runs on JVM 24 or later and the cloud
+  need not move when the desk does.
 - **The desk** includes it with `includeBuild("cloud-protocol")` in the root `settings.gradle.kts` and
   depends on `uk.me.cormack.lighting7:cloud-protocol`, which Gradle substitutes with the included build.
   The root `check` depends on its `check`, so CI's `./gradlew check` runs its tests. To run them alone:

@@ -117,7 +117,7 @@ object LightingScriptConfiguration : ScriptCompilationConfiguration(
 
         jvm {
             dependenciesFromCurrentContext(wholeClasspath = true)
-            jvmTarget("24")
+            jvmTarget("25")
         }
         ide {
             acceptedLocations(ScriptAcceptedLocation.Everywhere)
