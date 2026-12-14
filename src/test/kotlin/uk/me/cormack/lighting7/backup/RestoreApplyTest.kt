@@ -204,4 +204,44 @@ class RestoreApplyTest {
         assertTrue(journalPath.exists(), "the next start tries again")
         transaction(desk.database) { assertTrue(DaoUsers.selectAll().any { it[DaoUsers.username] == "carol" }, "every other move was undone") }
     }
+
+    @Test
+    fun `the database's WAL is kept with it, and an undo drops the restored one's before putting it back`() {
+        runningDesk()
+        val sidecar = { db: Path, suffix: String -> db.resolveSibling("${db.name}$suffix") }
+        // Held open, so its frames stay in the WAL past the restore's read of the file.
+        val holder = DriverManager.getConnection("jdbc:sqlite:$database")
+        try {
+            holder.createStatement().use { s ->
+                s.execute("PRAGMA wal_autocheckpoint = 0")
+                s.execute("CREATE TABLE only_in_the_wal (x INTEGER)")
+                s.execute("INSERT INTO only_in_the_wal VALUES (7)")
+            }
+            val original = Files.readAllBytes(database)
+            val originalWal = Files.readAllBytes(sidecar(database, "-wal"))
+            stage { target -> Files.copy(database, target) }
+
+            checkNotNull(apply().begin())
+            val kept = Files.list(dir).use { s -> s.filter { it.name.startsWith("lighting7.db.pre-restore-") && it.name.endsWith(".db") }.toList() }.single()
+            assertTrue(originalWal.contentEquals(Files.readAllBytes(sidecar(kept, "-wal"))))
+            val originalShm = Files.readAllBytes(sidecar(kept, "-shm"))
+            assertFalse(sidecar(database, "-wal").exists(), "the restored database starts with no WAL")
+            // The restored database opened in WAL, then the desk died before the restore was committed.
+            Files.writeString(sidecar(database, "-wal"), "the restored wal")
+            Files.writeString(sidecar(database, "-shm"), "the restored shm")
+
+            apply().begin()
+            assertTrue(original.contentEquals(Files.readAllBytes(database)))
+            assertTrue(originalWal.contentEquals(Files.readAllBytes(sidecar(database, "-wal"))))
+            assertTrue(originalShm.contentEquals(Files.readAllBytes(sidecar(database, "-shm"))))
+            assertFalse(sidecar(database, "-journal").exists())
+            assertTrue(Files.list(dir).use { s -> s.noneMatch { it.name.contains(".pre-restore-") } }, "the kept files went back")
+            assertFalse(journalPath.exists())
+        } finally {
+            holder.close()
+        }
+        DriverManager.getConnection("jdbc:sqlite:$database").use { c ->
+            c.createStatement().use { s -> s.executeQuery("SELECT x FROM only_in_the_wal").use { rs -> assertTrue(rs.next()); assertEquals(7, rs.getInt(1)) } }
+        }
+    }
 }

@@ -3085,6 +3085,14 @@ Lifecycle:
   auto-syncing under an active conflict would either bounce a 409 off the engine or
   silently re-enter the diff against stale resolutions. The skip is logged as
   `AUTO_SYNC_SKIPPED` once, on entry, not once per tick.
+* **No project auto-syncs while a cue stack runs in this desk** (the live show's
+  `CueStackManager` has an active stack; a playhead saved by an earlier run, which survives a
+  restart, never holds). A run holds the one writer connection for seconds, and a GO waits behind
+  it. The held tick is idle, not blocked, so the loop keeps its interval and the first tick after
+  every stack stops syncs. The hold writes one `AUTO_SYNC_SKIPPED` info row per project per show,
+  which the Sync screen's activity shows. A manual `Sync now` still runs, and a run already under
+  way when a stack starts finishes. A stopgap for the pantomime run:
+  `AP-SYNC-SHOW-SAFE` in [`after-panto-followups.md`](plans/after-panto-followups.md).
 * `SyncException` from `engine.runSync` is caught (the engine has already written
   `RUN_FAILED`); unexpected `Throwable`s write a fresh `RUN_FAILED` and keep the loop
   alive. A single tick failure must never kill the project's auto-sync.

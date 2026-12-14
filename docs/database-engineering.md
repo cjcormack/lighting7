@@ -4,9 +4,25 @@ The embedded SQLite database: the pool, the schema migrations and one-shot data 
 
 ## Database
 
-Uses Exposed ORM over an embedded SQLite file (`org.sqlite.JDBC`, pooled by HikariCP
-with `maximumPoolSize = 1` — SQLite has a single writer and a larger pool produces
-`SQLITE_BUSY` under load). The DB path comes from `database.path` in `local.conf`,
+Uses Exposed ORM over an embedded SQLite file (`org.sqlite.JDBC`) in WAL mode, through two
+HikariCP pools behind one `Database` (`state/DbLanes.kt`):
+
+- **The writer**, `maximumPoolSize = 1`: SQLite has a single writer, and a second writing connection
+  produces `SQLITE_BUSY` under load. Everything runs here by default — a GO, the tick loops, every write.
+- **The screen reads**, four `PRAGMA query_only` connections. A transaction takes one when it runs on
+  the screen-read lane (`DbLane.screenRead()`), which the `GET`s in `SCREEN_READ_PATHS`
+  (`plugins/ScreenReadLane.kt`) do: the screens' polled reads that Sentry showed queuing for the
+  connection. In WAL a reader neither waits for the writer nor holds it up, so those reads never queue
+  in front of a GO.
+
+  It is a list, not every `GET`, because a write on the lane fails with `SQLITE_READONLY`, and some
+  `GET`s write: the venue update and attach reviews and the snapshot-restore review import and roll
+  back, and the first touch of a lazy `State` service can write as it starts (`CloudService` prunes
+  links). Before adding a path, check that its handler, and anything it is first to touch, only reads.
+
+WAL leaves `-wal` and `-shm` files beside the database while it is open; closing the last connection
+folds the WAL back in. A restore moves them with the database it keeps (`RestoreApply`). The DB path
+comes from `database.path` in `local.conf`,
 defaulting to `<appDataDir>/lighting7.db`. Tables auto-create on startup via
 `SchemaUtils.createMissingTablesAndColumns`.
 

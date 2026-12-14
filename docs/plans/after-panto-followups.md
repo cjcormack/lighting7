@@ -17,6 +17,7 @@ a row in [`followups.md`](followups.md)'s Completed table.
 | [`AP-HTP-LOOSE-DIP`](#ap-htp-loose-dip) | Cues | surface playback levels |
 | [`AP-LOOKS-IN-CUES`](#ap-looks-in-cues) | Programmer, cues | programming the pantomime |
 | [`AP-XTOUCH-LAYER-B`](#ap-xtouch-layer-b) | Surfaces | debugging the surface at the desk |
+| [`AP-SYNC-SHOW-SAFE`](#ap-sync-show-safe) | Sync | a slow GO in the 13 December 12:30 show |
 
 The Controls column is the programmer grid's and the cue editor's column for the channels no other
 column covers (`frontend/docs/ui-programmer.md` §"The Controls column"). Its first version sets and
@@ -106,3 +107,22 @@ sends on Layer B (`receivemidi dev "X-TOUCH COMPACT"`; Behringer's factory map i
 faders CC 28–36, touch CC 111–119, encoders CC 37–52, pushes notes 55–70, buttons notes 71–109), give
 each control a per-layer address so input routes and feedback goes out on the active layer's numbers,
 and judge a move after a layer change against the new layer's readback rather than the old one's.
+
+### `AP-SYNC-SHOW-SAFE`
+
+**Make a sync run safe beside a show, and let auto-sync run again during one.** In the 13 December
+12:30 show the desk's writer connection was held for 4.2 s by the 12:40 auto-sync run
+(`db.connection.wait`), and two GOs earlier in that show waited 227 ms and 261 ms for it. A run
+snapshots, diffs and imports in long transactions on the one writer connection (`maximumPoolSize = 1`,
+`docs/database-engineering.md`), so a GO, the FX tick's transactions and every other write queue behind
+it. For the run, `AutoSyncScheduler` holds every project's auto-sync while a cue stack runs in this desk
+(`showRunning()`, the live show's active stacks rather than a saved playhead), writing one
+`AUTO_SYNC_SKIPPED` activity row per show, and a manual `Sync now` still runs whenever it is pressed.
+
+**Then**: take the run's long work off the writer, so a GO never waits behind it:
+- export the snapshot on a reader connection, which in WAL needs no writer;
+- do the git and diff work outside any transaction;
+- import in short transactions, or as one transaction measured and shown to stay brief.
+
+Measure a real show's run with `db.connection.wait` and the `cue.go` spans, then remove the show-running
+hold. Decide at the same time whether a manual `Sync now` during a show should warn first.

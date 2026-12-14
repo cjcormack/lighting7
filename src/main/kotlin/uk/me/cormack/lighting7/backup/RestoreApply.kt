@@ -90,8 +90,11 @@ class RestoreApply(
         try {
             val keptDb = databasePath.resolveSibling("${databasePath.name}.pre-restore-$stamp.db")
             if (databasePath.exists()) move(databasePath, keptDb, KEPT)
-            val journalFile = databasePath.resolveSibling("${databasePath.name}-journal")
-            if (journalFile.exists()) move(journalFile, databasePath.resolveSibling("${keptDb.name}-journal"), KEPT)
+            // The file's journal goes with it: a WAL left beside the restored database would be read as its own.
+            for (suffix in SIDECARS) {
+                val sidecar = databasePath.resolveSibling("${databasePath.name}$suffix")
+                if (sidecar.exists()) move(sidecar, databasePath.resolveSibling("${keptDb.name}$suffix"), KEPT)
+            }
             Files.createDirectories(databasePath.parent)
             move(staging.ready.resolve(InstallBackup.DATABASE_ENTRY), databasePath, PLACED)
             for ((name, dir) in trees) {
@@ -187,9 +190,13 @@ class RestoreApply(
             val to = Paths.get(move.to)
             runCatching {
                 when (move.kind) {
-                    PLACED -> if (to.exists()) {
-                        to.toFile().deleteRecursively()
-                        check(!to.exists()) { "$to is still there" }
+                    PLACED -> {
+                        if (to.exists()) {
+                            to.toFile().deleteRecursively()
+                            check(!to.exists()) { "$to is still there" }
+                        }
+                        // The restored database's own WAL, which SQLite would replay onto the one put back.
+                        if (to == databasePath) for (suffix in SIDECARS) Files.deleteIfExists(to.resolveSibling("${to.name}$suffix"))
                     }
                     KEPT -> when {
                         to.exists() && !from.exists() -> moveTree(to, from)
@@ -224,6 +231,7 @@ class RestoreApply(
 
     companion object {
         const val KEPT_SUFFIX = ".pre-restore-"
+        private val SIDECARS = listOf("-journal", "-wal", "-shm")
         private const val KEPT = "KEPT"
         private const val PLACED = "PLACED"
 

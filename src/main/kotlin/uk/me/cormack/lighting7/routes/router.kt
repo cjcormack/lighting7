@@ -1,6 +1,7 @@
 package uk.me.cormack.lighting7.routes
 
 import uk.me.cormack.lighting7.plugins.installHistoryOrigin
+import uk.me.cormack.lighting7.plugins.installScreenReadLane
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
 import io.ktor.server.application.*
@@ -59,6 +60,7 @@ fun Application.configureRouting(state: State) {
                 route("/rest") {
                     // Every write below runs under its caller's origin (undo plan §3.2).
                     installHistoryOrigin(state)
+                    installScreenReadLane()
                     routeApiRestAuth(state)
                     // A remote session's own refresh and end (cloud-p1 plan D5), open to an unlinked one.
                     routeApiRestCloudSession(state)

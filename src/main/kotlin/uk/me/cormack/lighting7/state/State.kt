@@ -2,7 +2,6 @@ package uk.me.cormack.lighting7.state
 
 import uk.me.cormack.lighting7.models.DaoCues
 import uk.me.cormack.lighting7.models.DaoCue
-import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import io.ktor.server.config.*
 import java.nio.file.Path
@@ -88,9 +87,10 @@ private val logger = LoggerFactory.getLogger("State")
 
 /** [localSyncRepos]: a `file:` remote syncs with no credentials, as tests stand bare repos in for remotes; the desk never sets it. */
 class State(val config: ApplicationConfig, private val localSyncRepos: Boolean = false) {
-    // Exposed's `Database.connect()` doesn't surface the underlying datasource, so the
-    // reference is kept here for [shutdown] to drain the pool.
+    // Exposed's `Database.connect()` doesn't surface the underlying datasources, so the
+    // references are kept here for [shutdown] to drain the pools.
     private var dataSource: HikariDataSource? = null
+    private var readerDataSource: HikariDataSource? = null
 
     /** When [initDatabase] opened and reconciled the schema: the boot trace's first span, taken before Sentry starts. */
     var databaseInitWindow: Pair<java.time.Instant, java.time.Instant>? = null
@@ -1386,6 +1386,8 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
 
         runCatching { projectManager.show.close() }
 
+        runCatching { readerDataSource?.close() }
+        readerDataSource = null
         runCatching { ds.close() }
     }
 
@@ -1617,6 +1619,8 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
             }
         } catch (e: Exception) {
             logger.error("Restoring the backup failed; this desk starts on the database it had", e)
+            runCatching { readerDataSource?.close() }
+            readerDataSource = null
             runCatching { dataSource?.close() }
             dataSource = null
             applied.rollback(e)
@@ -1627,18 +1631,11 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
     private fun openDatabase(): Database {
         val startedAt = java.time.Instant.now()
         val dbPath = databasePath.toString()
-        val ds = HikariDataSource(HikariConfig().apply {
-            driverClassName = "org.sqlite.JDBC"
-            jdbcUrl = "jdbc:sqlite:$dbPath"
-            // SQLite has a single writer; a multi-connection pool produces SQLITE_BUSY under load.
-            maximumPoolSize = 1
-            isAutoCommit = false
-            transactionIsolation = "TRANSACTION_SERIALIZABLE"
-            metricsTrackerFactory = DbConnectionMetrics()
-            validate()
-        })
+        val ds = DbPools.writer(dbPath, DbConnectionMetrics())
         dataSource = ds
-        val database = Database.connect(DbTracing.dataSource(ds))
+        val readers = DbPools.reader(dbPath)
+        readerDataSource = readers
+        val database = Database.connect(DbTracing.dataSource(LanedDataSource(ds, readers)))
 
         // The cue model plan's startup migration (D5) — before the schema is reconciled, which is
         // the exception its KDoc explains. A no-op on a fresh or already-converted database.
