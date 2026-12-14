@@ -129,7 +129,7 @@ jobs:
             "-PbuildChannel=release" `
             "-PbuildCommitSha=$env:BUILD_COMMIT_SHA" `
             "-PbuildCommitTimestamp=$env:BUILD_COMMIT_TIMESTAMP" `
-            "-Porg.gradle.java.installations.fromEnv=JAVA_HOME_24_X64" `
+            "-Dorg.gradle.java.installations.fromEnv=JAVA_HOME_24_X64" `
             --no-daemon --stacktrace
 
       # `buildChannel=release` is passed explicitly above rather than inferred from the presence

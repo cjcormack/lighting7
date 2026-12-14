@@ -64,7 +64,7 @@ jobs:
       # which is not necessarily the one the Frontend job uses. With the build cache on
       # (gradle.properties), a task whose inputs match main's last run is restored, not re-run.
       - name: Build and test
-        run: ./gradlew check shadowJar --stacktrace -Porg.gradle.java.installations.fromEnv=JAVA_HOME_24_X64
+        run: ./gradlew check shadowJar --stacktrace -Dorg.gradle.java.installations.fromEnv=JAVA_HOME_24_X64
 
       - name: Upload test reports
         if: failure()
