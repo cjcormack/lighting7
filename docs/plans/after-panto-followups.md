@@ -26,6 +26,8 @@ a row in [`followups.md`](followups.md)'s Completed table.
 | [`AP-WAL-ON-QUIT`](#ap-wal-on-quit) | Database | the soak test of the WAL change |
 | [`AP-EDIT-HOLDS-WRITER`](#ap-edit-holds-writer) | Cues, database | the soak test of the WAL change |
 | [`AP-COLD-START-GO`](#ap-cold-start-go) | Cues, surfaces | the soak test of the WAL change |
+| [`AP-GO-HOLDS-SURFACE`](#ap-go-holds-surface) | Cues, surfaces | the soak test of the WAL change |
+| [`AP-SOAK-HARNESS`](#ap-soak-harness) | Testing | the soak test of the WAL change |
 
 The MIDI latency investigation of 14 December (the write-up is the artifact
 `https://claude.ai/artifact/5w4MdUKwnTL3qjBHphc7D9`) traced a surface button from its MIDI byte to
@@ -251,3 +253,49 @@ operator's first press needs before the show is marked ready: a cue cook of each
 one dry dispatch through the surface router, the GO's queries, or a class-data-sharing archive for the
 class loading. Until then, run a few cues before the house opens.
 
+### `AP-GO-HOLDS-SURFACE`
+
+**A surface GO keeps the input thread after the light has changed.** In the four-hour soak of the WAL
+change (20 shows, 1,978 surface GOs, warm desk), every GO reached Art-Net within 95 ms, but the desk's
+own `midi.latency` for buttons, which times the whole dispatch on the surface's input thread, reached
+103–149 ms in 6 of 398 30 s windows; every GO in those windows had reached Art-Net within 65 ms. Whatever
+runs after the cue is applied holds the thread, and a press made meanwhile waits behind it: the worst
+`midi.queue_wait` after warm-up was 58 ms. It costs nothing unless two presses come close together, such
+as a quick GO, GO or a GO then a fader.
+
+To reproduce: GO through a stack from the surface, and compare each window's `midi.latency`
+(`ingressButton`) with the GO's time to its first Art-Net change.
+
+**Then**: put a span on the post-apply part of a surface GO (history entry, run marks, the run-state and
+show publishes, feedback) to find what takes the time, then return from the input thread once the cue
+is applied and run the rest elsewhere, keeping its order. `AP-SURFACE-INPUT-THREAD` would stop a slow
+press holding faders, but not presses holding each other.
+
+### `AP-SOAK-HARNESS`
+
+**A soak harness in the repo, for the next change made during a run.** The WAL change was cleared for a
+mid-run install by a throwaway harness in a cloud session; none of it survives the session, so the next
+such change starts from nothing. **Then**: add `scripts/soak/`, written fresh and documented in
+`docs/testing-engineering.md`, with:
+
+- **Probe channels.** A script that patches a few spare generic dimmers into a copy of a show (one per
+  stack) and makes every cue set its stack's probe, alternating full and zero. A GO is timed to its
+  probe's first move, which no fade or effect already running can hide, so no cue has to be left out.
+- **Art-Net capture.** An `AF_PACKET` socket on loopback with `SO_TIMESTAMPNS`, keeping outgoing ArtDMX
+  only, so a frame is timed as it leaves the desk. Universes are pointed at `127.0.0.2`.
+- **A GO driver.** GOs over REST (`/cue-stacks/{id}/advance`, `/activate` when stopped) and OSC with
+  replies on, a warm-up show before measuring, no press during an automatic follow, simulated screens
+  re-reading the allowlisted GETs, cue edits during or between shows, and auto-sync on. Project and stacks
+  are arguments, not constants.
+- **Analysis.** p50 to max per run, per ten-minute window and per show; screen GETs; the desk log's
+  `SQLITE_BUSY`, `SQLITE_READONLY` and errors; sync activity; heap, threads, file handles and WAL size
+  over time. Two runs, `main` and a branch, on copies of one data folder, compared side by side.
+- **Optional diagnostics.** Java Flight Recorder on the desk, a CPU and run-queue sampler, and a copy of
+  Sentry's offline cache every 0.2 s, for explaining a slow GO.
+- **The surface path.** Two lines in `KtmidiAccessSource` that open libremidi's JACK API when an
+  environment variable is set, with a test, and a JACK client named as the X-Touch Compact sending its
+  notes and CCs. Its limits go in the doc: the dummy driver loses about 2% of messages, libremidi leaves
+  a JACK client and its port objects behind on every port poll (start `jackd` with `--port-max 4096`),
+  and the Windows `javax.sound.midi` layer is not exercised.
+
+Leave out anything tied to one show: pyro timings, house moments on particular pages, the report page.
