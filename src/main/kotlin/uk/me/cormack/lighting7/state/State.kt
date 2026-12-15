@@ -2,7 +2,6 @@ package uk.me.cormack.lighting7.state
 
 import uk.me.cormack.lighting7.models.DaoCues
 import uk.me.cormack.lighting7.models.DaoCue
-import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import io.ktor.server.config.*
 import java.nio.file.Path
@@ -17,6 +16,8 @@ import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
 import org.slf4j.LoggerFactory
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.Job
@@ -88,9 +89,10 @@ private val logger = LoggerFactory.getLogger("State")
 
 /** [localSyncRepos]: a `file:` remote syncs with no credentials, as tests stand bare repos in for remotes; the desk never sets it. */
 class State(val config: ApplicationConfig, private val localSyncRepos: Boolean = false) {
-    // Exposed's `Database.connect()` doesn't surface the underlying datasource, so the
-    // reference is kept here for [shutdown] to drain the pool.
+    // Exposed's `Database.connect()` doesn't surface the underlying datasources, so the
+    // references are kept here for [shutdown] to drain the pools.
     private var dataSource: HikariDataSource? = null
+    private var readerDataSource: HikariDataSource? = null
 
     /** When [initDatabase] opened and reconciled the schema: the boot trace's first span, taken before Sentry starts. */
     var databaseInitWindow: Pair<java.time.Instant, java.time.Instant>? = null
@@ -1265,6 +1267,7 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
         attachSurfaceJobLiveTriggers()
         surfaceFeedbackPublisher.start(GlobalScope)
         surfaceInputRouter.start(GlobalScope)
+        startBindingHealthWorker()
         attachBindingHealthListener()
         programmerScenery.attach(runCatching { projectManager.currentProject.id.value }.getOrNull())
         programmerTempo.attach(runCatching { projectManager.currentProject.id.value }.getOrNull())
@@ -1375,6 +1378,8 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
         runCatching { surfaceMapService.stop() }
         surfaceMapJob?.cancel()
         surfaceJobLiveJob?.cancel()
+        bindingHealthJob?.cancel()
+        bindingHealthJob = null
         runCatching { deviceMatcher.stop() }
         runCatching { midiRegistry.close() }
 
@@ -1386,6 +1391,8 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
 
         runCatching { projectManager.show.close() }
 
+        runCatching { readerDataSource?.close() }
+        readerDataSource = null
         runCatching { ds.close() }
     }
 
@@ -1449,7 +1456,36 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
         bindingHealthFixtures = fixtures
     }
 
-    private fun refreshActiveProjectBindingHealth() {
+    private val bindingHealthDirty = Channel<Unit>(Channel.CONFLATED)
+    private var bindingHealthJob: Job? = null
+
+    /**
+     * Binding health is re-judged off the announcing thread: a busk press announces from the surface's
+     * input collector. The worker is a throttle, not a debounce: the first announcement of a burst
+     * waits [BINDING_HEALTH_THROTTLE_MS] and one refresh then answers every announcement made in the
+     * window, so health lags a list change by at least that long and a steady stream still refreshes.
+     * Inline until [initializeShow] starts the worker, and again once [shutdown] has stopped it.
+     */
+    @OptIn(DelicateCoroutinesApi::class)
+    private fun startBindingHealthWorker() {
+        if (bindingHealthJob != null) return
+        bindingHealthJob = GlobalScope.launch(Dispatchers.Default + CoroutineName("BindingHealth")) {
+            for (unit in bindingHealthDirty) {
+                delay(BINDING_HEALTH_THROTTLE_MS)
+                runCatching { refreshBindingHealthNow() }.onFailure { logger.warn("Binding health refresh failed", it) }
+            }
+        }
+    }
+
+    internal fun refreshActiveProjectBindingHealth() {
+        if (bindingHealthJob == null) refreshBindingHealthNow() else bindingHealthDirty.trySend(Unit)
+    }
+
+    /** How many times binding health has been re-judged; a test reads it to see the worker coalesce. */
+    internal val bindingHealthRefreshes = java.util.concurrent.atomic.AtomicLong()
+
+    private fun refreshBindingHealthNow() {
+        bindingHealthRefreshes.incrementAndGet()
         val projectId = try {
             projectManager.currentProject.id.value
         } catch (_: Exception) {
@@ -1617,6 +1653,8 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
             }
         } catch (e: Exception) {
             logger.error("Restoring the backup failed; this desk starts on the database it had", e)
+            runCatching { readerDataSource?.close() }
+            readerDataSource = null
             runCatching { dataSource?.close() }
             dataSource = null
             applied.rollback(e)
@@ -1627,18 +1665,11 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
     private fun openDatabase(): Database {
         val startedAt = java.time.Instant.now()
         val dbPath = databasePath.toString()
-        val ds = HikariDataSource(HikariConfig().apply {
-            driverClassName = "org.sqlite.JDBC"
-            jdbcUrl = "jdbc:sqlite:$dbPath"
-            // SQLite has a single writer; a multi-connection pool produces SQLITE_BUSY under load.
-            maximumPoolSize = 1
-            isAutoCommit = false
-            transactionIsolation = "TRANSACTION_SERIALIZABLE"
-            metricsTrackerFactory = DbConnectionMetrics()
-            validate()
-        })
+        val ds = DbPools.writer(dbPath, DbConnectionMetrics())
         dataSource = ds
-        val database = Database.connect(DbTracing.dataSource(ds))
+        val readers = DbPools.reader(dbPath)
+        readerDataSource = readers
+        val database = Database.connect(DbTracing.dataSource(LanedDataSource(ds, readers)))
 
         // The cue model plan's startup migration (D5) — before the schema is reconciled, which is
         // the exception its KDoc explains. A no-op on a fresh or already-converted database.
@@ -1798,3 +1829,6 @@ const val CONFIG_FILE_PROPERTY = "lighting7.configFile"
 
 /** How long a CoreMIDI notification burst is allowed to settle before one rescan answers it. */
 private const val COREMIDI_RESCAN_DEBOUNCE_MS = 250L
+
+/** How long the first list change of a burst waits before binding health is re-judged once for the whole burst. */
+private const val BINDING_HEALTH_THROTTLE_MS = 50L

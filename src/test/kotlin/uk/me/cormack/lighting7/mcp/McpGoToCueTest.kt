@@ -13,6 +13,7 @@ import uk.me.cormack.lighting7.ai.AiTools
 import uk.me.cormack.lighting7.ai.SetupTools
 import uk.me.cormack.lighting7.ai.ToolExecutionResult
 import uk.me.cormack.lighting7.models.DaoProject
+import uk.me.cormack.lighting7.show.FixturesChangeListener
 import uk.me.cormack.lighting7.testsupport.RouteIntegrationTest
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -72,6 +73,23 @@ class McpGoToCueTest : RouteIntegrationTest() {
         assertEquals(act1, playhead(), "a show stack off the playhead moves it while the show runs")
         assertEquals(act1Cues.single(), fire["cueId"]!!.jsonPrimitive.int)
         assertNull(manager.getActiveCueId(act2))
+    }
+
+    @Test
+    fun `go_cue_stack moves run state and never announces the stack list`() {
+        val (act, _) = build("Act 1", "1", "2")
+        var announced = 0
+        val listener = object : FixturesChangeListener {
+            override fun cueStackListChanged() { announced++ }
+        }
+        state.show.fixtures.registerListener(listener)
+        try {
+            ok("go_cue_stack", """{"stackId":$act}""")
+            ok("go_cue_stack", """{"stackId":$act}""")
+        } finally {
+            state.show.fixtures.unregisterListener(listener)
+        }
+        assertEquals(0, announced)
     }
 
     @Test

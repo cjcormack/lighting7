@@ -8,6 +8,11 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import uk.me.cormack.lighting7.models.DaoInstall
+import uk.me.cormack.lighting7.models.CueStackType
+import uk.me.cormack.lighting7.models.DaoCue
+import uk.me.cormack.lighting7.models.DaoCueStack
+import uk.me.cormack.lighting7.models.DaoCueStackEntries
+import uk.me.cormack.lighting7.models.DaoCueStackEntry
 import uk.me.cormack.lighting7.models.DaoProject
 import uk.me.cormack.lighting7.models.DaoSyncConfig
 import uk.me.cormack.lighting7.models.DaoSyncConfigs
@@ -15,6 +20,7 @@ import uk.me.cormack.lighting7.models.DaoSyncSession
 import uk.me.cormack.lighting7.state.State
 import uk.me.cormack.lighting7.sync.auth.AuthResolver
 import uk.me.cormack.lighting7.testsupport.IntegrationTestDb
+import uk.me.cormack.lighting7.testsupport.inStack
 import uk.me.cormack.lighting7.testsupport.seedMinimalProject
 import uk.me.cormack.lighting7.testsupport.testAppConfig
 import java.nio.file.Files
@@ -209,6 +215,37 @@ class AutoSyncSchedulerTest {
         // it did when both cases shared one result.
         assertEquals(AutoSyncScheduler.TickResult.Idle, scheduler.runOneTick(projectId))
         assertTrue(syncLogger.list(projectId).none { it.event == SyncLogEvent.AUTO_SYNC_RECOVERED })
+    }
+
+    @Test
+    fun `no project syncs on its own while a cue stack runs in this desk, and syncs again once it stops`() = runBlocking {
+        val projectId = seedMinimalProject(state)
+        configureSync(projectId, autoSyncEnabled = true, intervalMs = 60_000)
+        val (stackId, entryId) = transaction(state.database) {
+            val project = DaoProject[projectId]
+            val stack = DaoCueStack.new { this.project = project; name = "Act One"; type = CueStackType.STACK.name; sortOrder = 0 }
+            DaoCue.new { this.project = project; name = "Q1" }.inStack(stack, cueNumber = "1")
+            stack.id.value to DaoCueStackEntry.find { DaoCueStackEntries.stack eq stack.id }.single().id.value
+        }
+        state.initializeShow()
+        state.show.cueStackManager.activateEntry(state, stackId, entryId)
+
+        assertEquals(AutoSyncScheduler.TickResult.Idle, scheduler.runOneTick(projectId))
+        assertEquals(AutoSyncScheduler.TickResult.Idle, scheduler.runOneTick(projectId))
+        val held = syncLogger.list(projectId)
+        assertEquals(listOf(SyncLogEvent.AUTO_SYNC_SKIPPED), held.map { it.event }, "the hold is shown once, and nothing ran")
+
+        state.show.cueStackManager.deactivateStack(stackId, state)
+        assertEquals(AutoSyncScheduler.TickResult.Ran, scheduler.runOneTick(projectId))
+    }
+
+    @Test
+    fun `a playhead saved by an earlier run holds nothing`() = runBlocking {
+        val projectId = seedMinimalProject(state)
+        configureSync(projectId, autoSyncEnabled = true, intervalMs = 60_000)
+        transaction(state.database) { DaoProject[projectId].activeStackId = 1 }
+
+        assertEquals(AutoSyncScheduler.TickResult.Ran, scheduler.runOneTick(projectId))
     }
 
     @Test

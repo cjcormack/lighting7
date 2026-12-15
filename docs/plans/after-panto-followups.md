@@ -17,6 +17,23 @@ a row in [`followups.md`](followups.md)'s Completed table.
 | [`AP-HTP-LOOSE-DIP`](#ap-htp-loose-dip) | Cues | surface playback levels |
 | [`AP-LOOKS-IN-CUES`](#ap-looks-in-cues) | Programmer, cues | programming the pantomime |
 | [`AP-XTOUCH-LAYER-B`](#ap-xtouch-layer-b) | Surfaces | debugging the surface at the desk |
+| [`AP-SYNC-SHOW-SAFE`](#ap-sync-show-safe) | Sync | a slow GO in the 13 December 12:30 show |
+| [`AP-GO-FROM-MEMORY`](#ap-go-from-memory) | Cues, surfaces | the MIDI latency investigation |
+| [`AP-SURFACE-INPUT-THREAD`](#ap-surface-input-thread) | Surfaces | the MIDI latency investigation |
+| [`AP-SNAP-WRITE-DIRECT`](#ap-snap-write-direct) | DMX | the MIDI latency investigation |
+| [`AP-MIDI-TRACING`](#ap-midi-tracing) | Observability | the MIDI latency investigation |
+| [`AP-SHOW-GO-REFETCH`](#ap-show-go-refetch) | FE | the MIDI latency investigation |
+| [`AP-WAL-ON-QUIT`](#ap-wal-on-quit) | Database | the soak test of the WAL change |
+| [`AP-EDIT-HOLDS-WRITER`](#ap-edit-holds-writer) | Cues, database | the soak test of the WAL change |
+| [`AP-COLD-START-GO`](#ap-cold-start-go) | Cues, surfaces | the soak test of the WAL change |
+
+The MIDI latency investigation of 14 December (the write-up is the artifact
+`https://claude.ai/artifact/5w4MdUKwnTL3qjBHphc7D9`) traced a surface button from its MIDI byte to
+the Art-Net frame and matched every slow press in the 13 December show with a database wait in the
+same 30 s window. Its two cheapest fixes went in during the run: a GO, back, go-to or stop no longer
+announces `cueStackListChanged`, and binding health is re-judged on a throttled worker; and
+`midi.queue_wait` and `midi.dropped` now measure the input queue. The five items the index credits to it
+are the rest.
 
 The Controls column is the programmer grid's and the cue editor's column for the channels no other
 column covers (`frontend/docs/ui-programmer.md` §"The Controls column"). Its first version sets and
@@ -106,3 +123,131 @@ sends on Layer B (`receivemidi dev "X-TOUCH COMPACT"`; Behringer's factory map i
 faders CC 28–36, touch CC 111–119, encoders CC 37–52, pushes notes 55–70, buttons notes 71–109), give
 each control a per-layer address so input routes and feedback goes out on the active layer's numbers,
 and judge a move after a layer change against the new layer's readback rather than the old one's.
+
+### `AP-SYNC-SHOW-SAFE`
+
+**Make a sync run safe beside a show, and let auto-sync run again during one.** In the 13 December
+12:30 show the desk's writer connection was held for 4.2 s by the 12:40 auto-sync run
+(`db.connection.wait`), and two GOs earlier in that show waited 227 ms and 261 ms for it. A run
+snapshots, diffs and imports in long transactions on the one writer connection (`maximumPoolSize = 1`,
+`docs/database-engineering.md`), so a GO, the FX tick's transactions and every other write queue behind
+it. For the run, `AutoSyncScheduler` holds every project's auto-sync while a cue stack runs in this desk
+(`showRunning()`, the live show's active stacks rather than a saved playhead), writing one
+`AUTO_SYNC_SKIPPED` activity row per show, and a manual `Sync now` still runs whenever it is pressed.
+
+**Then**: take the run's long work off the writer, so a GO never waits behind it:
+- export the snapshot on a reader connection, which in WAL needs no writer;
+- do the git and diff work outside any transaction;
+- import in short transactions, or as one transaction measured and shown to stay brief.
+
+Measure a real show's run with `db.connection.wait` and the `cue.go` spans, then remove the show-running
+hold. Decide at the same time whether a manual `Sync now` during a show should warn first.
+
+### `AP-GO-FROM-MEMORY`
+
+**A GO that opens one transaction, not six.** A surface show GO reads the playhead
+(`DaoProject.activeStackId`), the stack's row and `runState.effectiveNext` before `cueStackGo`, which
+resolves the stack's uuid and then runs `advanceStack` and `activate`, each in its own transaction on
+the writer. WAL took the screens' reads off that connection, so each costs a few milliseconds when
+nothing else writes, but any write in front of one still delays the light. **Then**: answer the
+playhead, the stack's run settings and the on-deck entry from the run state the desk already holds
+(`showChanged`, `CueRunStateTracker`), and cache uuid → id for stacks, cues and entries as
+`stackIdForUuid` does, invalidated on the list-change signals. Count the connection acquisitions per GO
+in a `RouteIntegrationTest` before and after (`DeskMetrics.global.dbConnectionWait.count`).
+
+### `AP-SURFACE-INPUT-THREAD`
+
+**One input thread per surface, faders coalesced, buttons never dropped.** Each device's events run
+one at a time on a `Dispatchers.Default` collector, so a slow press holds every later event, faders
+included, and a long stall can overflow the 256-event `DROP_OLDEST` buffer, which may drop a release
+and leave a flash on. `midi.dropped` now counts those drops. **Then**: give each surface a
+single-thread dispatcher as OSC has, conflate `Move` events per control so a backlog is one write per
+fader, and carry presses and releases on a queue that never drops. Changing how input is ordered is why
+this waited for the run to end.
+
+### `AP-SNAP-WRITE-DIRECT`
+
+**A snap write that skips the changer pool.** `ControllerTransaction.apply()` blocks on `runBlocking`,
+under the publish lock, until each channel's changer on the shared `ArtNet-changer` pool has taken the
+write, and during a big crossfade those changers are busy with 10 ms fade steps. Faders peaked at
+32 ms in the show, so this is unproven. **Then**: measure the wait inside `apply()` under a crossfade
+first; if it matters, let a write with `fadeMs = 0` go straight to `currentValues`.
+
+### `AP-MIDI-TRACING`
+
+**Trace a surface input as OSC's messages are.** MIDI has no transaction of its own, so a `cue.go`
+span cannot say which door it came through, and `midi.latency`'s `ingressButton` mixes the dispatch
+with every listener a GO fires (and times a button's release too). **Then**: a sampled
+`surface.input` transaction with child spans (as `osc.message` has), `ingressButton` split into
+dispatch and listeners, a count of database acquisitions per input, and `egressLed`/`egressMotor`
+timed from enqueue to the USB write rather than the enqueue alone (`docs/observability-engineering.md`).
+
+### `AP-SHOW-GO-REFETCH`
+
+**The Show view's own GO still refetches everything.** `activateProgram`, `advanceProgram` and
+`goToStack` (`frontend/src/store/cueStacks.ts`) invalidate `CueStackList` in the operator's browser,
+which refetches the stack list, the timeline, its rig, the move-in-dark plan, the prompt book and any
+open stage-element scenery after every GO, though the `cueRunStateChanged` and `showChanged` frames
+already patch what moved. The soak test of 14 December measured what the same refetch cost on the other
+screens before the GO stopped announcing the list: over 20 minutes of show load each socket got 525
+`cueStackListChanged` frames against 147, one per cue edit, and the screens read 30 times a second against
+20. Every other window then followed about 2,300 GOs from run state alone, the Act 1 to Act 2 crossing
+included. **Then**: drop `CueStackList` from those three mutations' tags, and check the
+Show view, the cue table and the Prompt Book still follow a GO from run state alone.
+
+The soak test of the WAL and GO changes on 14 December (the report is the artifact
+`https://claude.ai/artifact/DL8DrH2Zy6DVJA1ms9W1W2`) ran the Sleeping Beauty show under load on both
+builds and found the three items below. Neither loses data or stops a GO, so both wait for the run to end.
+
+### `AP-WAL-ON-QUIT`
+
+**The desk never folds its WAL in when it quits.** `docs/database-engineering.md` says closing the last
+connection folds the WAL back in, but nothing closes the pools on a real desk: `State.shutdown()`, which
+closes them, is only called by tests, and *Quit desk* ends in `exitProcess(0)`. Every quit leaves
+`lighting7.db-wal` and `lighting7.db-shm` beside the database holding the latest writes (107 KB, a
+minute of cue edits, in the test). SQLite replays them at the next start, so nothing is lost; a copy of
+`lighting7.db` on its own is missing them. In the soak the WAL also grew steadily, about 37 KB a minute,
+and reached 3.5 MB in 75 minutes without shrinking.
+
+To reproduce: start the desk, edit a cue, quit (SIGTERM or *Quit desk*), and list the data directory.
+The log has no Hikari `Shutdown initiated` line.
+
+**Then**: close the reader and writer pools on `ApplicationStopping` and before `exitDesk()`, or run
+`PRAGMA wal_checkpoint(TRUNCATE)` there, and check a quit leaves no `-wal`. Correct the doc whichever
+way it goes, and say there that the three files travel together. Confirm in a long run that SQLite's
+automatic checkpoint caps the WAL near 4 MB while the reader pool is busy.
+
+### `AP-EDIT-HOLDS-WRITER`
+
+**A cue edit still delays the next GO.** A `PATCH …/cues/{id}` answers in about 37 ms, but a GO sent
+100–150 ms later waited up to 247 ms with the WAL change (630 ms before it). Over 20 minutes of show
+load, GOs within 600 ms of an edit answered at p95 141 ms against 24.5 ms for the rest; GC pauses at
+those moments were under 7 ms. Something the edit sets off after it answers holds the writer: the
+history journal, recomposition or a list announcement's listeners.
+
+To reproduce: with Act 1 running, send `PATCH /api/rest/projects/24/cues/35 {"notes":"x"}`, then
+100–150 ms later `POST …/cue-stacks/5/advance {"direction":"FORWARD"}`, and time the GO's response.
+
+**Then**: trace a PATCH with its knock-on work (a `cue.edit` span and `db.connection.acquire` after the
+response) to find what holds the writer, and move it off the writer or into the edit's own transaction.
+
+### `AP-COLD-START-GO`
+
+**The first few minutes after a desk starts are slow.** The first GO after each of four starts took
+121–207 ms to reach Art-Net, against about 30 ms once warm. In the first 30 s window the desk's own
+`midi.latency` for a surface button reached 183–305 ms and `midi.queue_wait` 107–217 ms, and windows
+stayed above 60 ms for about five minutes. From then on, over five shows, no window passed 68 ms and
+`midi.queue_wait` stayed under 11 ms. Both builds showed it, so it is not the WAL change's doing; a desk
+restarted between shows, or reinstalled during the run, meets it on the first cues of the next show.
+
+To reproduce: start the desk, start a show, GO through its first cues from the surface, and read
+`midi.latency` (`ingressButton`) and `midi.queue_wait` for the first windows against later ones, or time
+the first GOs to Art-Net.
+
+**Then**: find what the first GOs pay for. Likely suspects are JIT and class loading on the GO, cook and
+surface dispatch paths, first use of Exposed statements and the record cache, and show startup work still
+running in the background. Trace the first GOs after a start with `cue.go` spans, then warm what the
+operator's first press needs before the show is marked ready: a cue cook of each stack's first entries,
+one dry dispatch through the surface router, the GO's queries, or a class-data-sharing archive for the
+class loading. Until then, run a few cues before the house opens.
+

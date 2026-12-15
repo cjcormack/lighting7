@@ -5,6 +5,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.Test
+import uk.me.cormack.lighting7.fx.CueRunState
 import uk.me.cormack.lighting7.history.HistorySource
 import uk.me.cormack.lighting7.models.CueStackType
 import uk.me.cormack.lighting7.models.DaoCue
@@ -12,6 +13,7 @@ import uk.me.cormack.lighting7.models.DaoCueAttributeAssignment
 import uk.me.cormack.lighting7.models.DaoCueStack
 import uk.me.cormack.lighting7.models.DaoCueStackEntry
 import uk.me.cormack.lighting7.models.DaoProject
+import uk.me.cormack.lighting7.show.FixturesChangeListener
 import uk.me.cormack.lighting7.testsupport.LocateTestSupport
 import uk.me.cormack.lighting7.testsupport.RouteIntegrationTest
 import uk.me.cormack.lighting7.testsupport.mountTestApp
@@ -92,5 +94,30 @@ class SurfaceStackStopTest : RouteIntegrationTest() {
 
         assertFalse(manager.isStackActive(song.stackId))
         assertFalse(cueLayer.hasAssignments(song.cueId), "off at once")
+    }
+
+    @Test
+    fun `a GO or a stop announces the stack's run state, not its list`() = testApplication {
+        mountTestApp(state)
+        val song = seed(releaseMs = 0)
+        var listChanged = 0
+        var runStates = 0
+        val listener = object : FixturesChangeListener {
+            override fun cueStackListChanged() { listChanged++ }
+            override fun cueRunStateChanged(runState: CueRunState) { runStates++ }
+        }
+        state.show.fixtures.registerListener(listener)
+        try {
+            val go = SurfaceDispatch(DefaultSurfaceActions(state), state.activeBankState, state.encoderBankState, state.surfaceHolds)
+                .dispatch(Binding(Does.Go, Subject.Record(RecordKind.STACK, song.stackUuid)), SurfaceDispatch.Input.Press, origin)
+            assertEquals(ActionOutcome.DONE, go)
+            assertTrue(manager.isStackActive(song.stackId))
+            stop(song.stackUuid)
+
+            assertEquals(0, listChanged, "a GO and a stop change no stack's place in the list")
+            assertTrue(runStates >= 2, "each told the screens what moved")
+        } finally {
+            state.show.fixtures.unregisterListener(listener)
+        }
     }
 }

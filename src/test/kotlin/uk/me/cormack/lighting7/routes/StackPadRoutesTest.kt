@@ -19,6 +19,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.Test
 import uk.me.cormack.lighting7.midi.DefaultSurfaceActions
+import uk.me.cormack.lighting7.show.FixturesChangeListener
 import uk.me.cormack.lighting7.models.CueAttributeAssignmentDto
 import uk.me.cormack.lighting7.models.CueTargetDto
 import uk.me.cormack.lighting7.models.DEFERRED_TARGET_TYPE
@@ -221,6 +222,32 @@ class StackPadRoutesTest : RouteIntegrationTest() {
 
         assertEquals("started", client.press(pad.id).action, "and the next tap starts it again")
         assertEquals(chorus, manager.getActiveCueId(song))
+    }
+
+    @Test
+    fun `a stack pad press moves run state and never announces the stack list`() = testApplication {
+        mountTestApp(state)
+        seedRig()
+        val client = jsonClient()
+        val song = client.createStack("Song 3")
+        val sibling = client.createStack("Song 4")
+        client.createCue("Chorus", song)
+        client.createCue("Verse", sibling)
+        val (pad, siblingPad) = client.bank(solo = false, stackPad(song), stackPad(sibling))
+
+        var announced = 0
+        val listener = object : FixturesChangeListener {
+            override fun cueStackListChanged() { announced++ }
+        }
+        state.show.fixtures.registerListener(listener)
+        try {
+            assertEquals("started", client.press(siblingPad.id).action)
+            assertEquals("started", client.press(pad.id).action)
+            assertEquals("released", client.press(pad.id).action)
+        } finally {
+            state.show.fixtures.unregisterListener(listener)
+        }
+        assertEquals(0, announced)
     }
 
     @Test

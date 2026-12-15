@@ -18,7 +18,7 @@ import uk.me.cormack.lighting7.dmx.PacketRateCounter
  */
 interface MidiController {
     val handle: MidiDeviceHandle
-    val input: SharedFlow<MidiInputEvent>
+    val input: SharedFlow<ReceivedMidi>
 
     /**
      * Per-port sliding-window counters for inbound / outbound Control Change traffic.

@@ -238,8 +238,8 @@ every list read once) and compares it with what it reached when last read, by th
 (`identityOf`: the kind and uuid, never the value a tempo carries; for an address naming no record,
 `/blackout` with or without its flag, its row, which nothing moves). One that now reaches another record, or none, is a line of a warning —
 `osc.state`'s `warnings: [{id, at, changes: [{address, was, now?, reason?}]}]`, the last 10, newest
-first — and the new answer becomes what it reached, so one change warns once. A GO fires
-`cueStackListChanged` too, which costs a re-read of the received addresses and warns nothing. The
+first — and the new answer becomes what it reached, so one change warns once. A GO no longer
+fires `cueStackListChanged`, so it costs no re-read of the received addresses. The
 warning is said after the change, with Undo to take it back, rather than asked before it: the eight
 changes are made in a dozen places, and only the desk knows what a renumber relabels.
 `components/osc/OscAddressAnnouncer.tsx`, mounted by `Layout`, toasts each warning newer than those

@@ -281,8 +281,8 @@ class ArtNetStallWatchdog(
     companion object {
         const val TICK_MS = 10L
 
-        /** Six frames at the default 25 ms. */
-        const val THRESHOLD_MS = 150L
+        /** Four frames at the default 25 ms. */
+        const val THRESHOLD_MS = 100L
 
         const val MIN_INTERVAL_MS = 60_000L
 

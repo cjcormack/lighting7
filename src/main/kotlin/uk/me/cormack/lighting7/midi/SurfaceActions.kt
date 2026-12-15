@@ -459,7 +459,6 @@ class DefaultSurfaceActions(
             return ActionOutcome.Refused(ActionOutcome.GO_REFUSED, "${ref.name}: ${e.message}")
         }
         if (result == null) return ActionOutcome.Refused(ActionOutcome.STACK_EMPTY, "${ref.name} has no cue to GO to")
-        state.show.fixtures.cueStackListChanged()
         return ActionOutcome.DONE
     }
 
@@ -472,7 +471,6 @@ class DefaultSurfaceActions(
             return ActionOutcome.Refused(ActionOutcome.GO_REFUSED, "${ref.name}: ${e.message}")
         }
         if (result == null) return ActionOutcome.Done("${ref.name} is not running")
-        state.show.fixtures.cueStackListChanged()
         return ActionOutcome.DONE
     }
 
@@ -495,7 +493,6 @@ class DefaultSurfaceActions(
         val (stack, entryId) = resolveEntry(entry).let { it.second ?: return it.first!! }
         if (cueStackManager.getActiveEntryId(stack.id) == entryId) return ActionOutcome.Done(ALREADY_LIVE)
         cueStackManager.goToEntry(state, stack.id, entryId, GlobalScope)
-        state.show.fixtures.cueStackListChanged()
         return ActionOutcome.DONE
     }
 
@@ -509,7 +506,6 @@ class DefaultSurfaceActions(
         val ref = resolveStack(stack) ?: return stackNotFound(stack)
         val running = cueStackManager.isStackActive(ref.id)
         cueStackManager.stopStack(state, ref.id)
-        state.show.fixtures.cueStackListChanged()
         return if (running) ActionOutcome.DONE else ActionOutcome.Done("was not running")
     }
 

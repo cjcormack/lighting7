@@ -507,7 +507,6 @@ internal fun Route.routeApiRestProjectCueStacks(state: State) {
                 } else {
                     manager.goCooldown.press(stackId, { it.stackId }) { manager.activateAtFirstCue(state, stackId) }
                 }
-                state.show.fixtures.cueStackListChanged()
                 call.respond(result.toResponse())
             } catch (e: CueStackLimitException) {
                 call.respond(HttpStatusCode.Conflict, ErrorResponse(e.message!!, CODE_CUE_STACK_LIMIT))
@@ -530,7 +529,6 @@ internal fun Route.routeApiRestProjectCueStacks(state: State) {
             } else {
                 manager.stopStack(state, resource.parent.stackId)
             }
-            state.show.fixtures.cueStackListChanged()
             call.respond(CueStackDeactivateResponse(stackId = resource.parent.stackId, removedCount = removedCount))
         }
     }
@@ -554,7 +552,6 @@ internal fun Route.routeApiRestProjectCueStacks(state: State) {
                 } else {
                     manager.advanceStack(state, stackId, direction)
                 }
-                state.show.fixtures.cueStackListChanged()
                 // A Release at the end answers the stack as stopped, as the deactivate does.
                 if (result != null && !result.released) {
                     call.respond(result.toResponse())
@@ -578,7 +575,6 @@ internal fun Route.routeApiRestProjectCueStacks(state: State) {
 
             try {
                 val result = state.show.cueStackManager.goToEntry(state, resource.parent.stackId, request.entryId)
-                state.show.fixtures.cueStackListChanged()
                 call.respond(result.toResponse())
             } catch (e: CueStackLimitException) {
                 call.respond(HttpStatusCode.Conflict, ErrorResponse(e.message!!, CODE_CUE_STACK_LIMIT))

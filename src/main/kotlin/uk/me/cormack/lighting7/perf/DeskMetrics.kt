@@ -169,6 +169,12 @@ class DeskMetrics {
     internal fun drainOsc(): Map<OscResult, Long> =
         OscResult.entries.associateWith { oscCounts.getAndSet(it.ordinal, 0) }.filterValues { it > 0 }
 
+    /** How long each MIDI input event waited between its device's input thread and the surface's collector. */
+    val midiQueueWait = LatencyHistogram()
+
+    /** MIDI input events a device's full buffer dropped before the surface's collector reached them. */
+    val midiDropped = AtomicLong()
+
     /** Each GO's duration, from the call to the cue being live. */
     val cueGo = EventSamples()
 
