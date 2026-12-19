@@ -15,7 +15,7 @@ A professional stage and event lighting control system built in Kotlin. Control 
 
 ## Requirements
 
-- JDK 21+ on `PATH` for Gradle (the project's Kotlin toolchain pins JVM 24 — Gradle's foojay resolver auto-downloads a matching JDK if your system JDK differs).
+- JDK 21+ on `PATH` for Gradle (the project's Kotlin toolchain pins JVM 25 — Gradle's foojay resolver auto-downloads a matching JDK if your system JDK differs).
 - Network access to ArtNet devices for DMX output.
 - The React frontend lives in [`frontend/`](frontend/). The Gradle build runs its `npm run build` (with a Node it downloads itself) and bakes the output into the JAR.
 
@@ -85,7 +85,7 @@ desk that may be running.
 
 ## Building Installers
 
-`./gradlew packageMac` / `./gradlew packageWindows` produce double-clickable installers that bundle a trimmed JRE — target machines need **no** JDK, no Postgres, no Docker, no Node.
+`./gradlew packageMac` / `./gradlew packageWindows` produce double-clickable installers that bundle a trimmed JRE — target machines need **no** JDK, no Postgres, no Docker, no Node. The bundled runtime is jlinked from the JDK Gradle runs on, which must be 25 or later.
 
 ### macOS
 
@@ -245,7 +245,7 @@ See the Swagger UI at `/openapi` for full API documentation.
 
 ## Tech Stack
 
-- **Kotlin 2.2** / JVM 24
+- **Kotlin 2.2** / JVM 25
 - **Ktor 3.3** - Web framework
 - **Exposed** - Database ORM
 - **SQLite** - Persistence (single-file, auto-created in app data dir)

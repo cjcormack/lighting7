@@ -17,7 +17,7 @@ val serializationVersion = deskProperties.get().getProperty("serialization_versi
     ?: error("../gradle.properties has no serialization_version")
 
 kotlin {
-    // The desk's toolchain, so a consumer runs on JVM 24 or later.
+    // JVM 24 or later: the cloud consumes this build and need not match the desk's toolchain.
     jvmToolchain(24)
 
     // As in the desk's build: a warning fails the build.
