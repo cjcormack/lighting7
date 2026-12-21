@@ -283,9 +283,10 @@ describe('the announce', () => {
     expect(windowsWs.announced[1]).toMatchObject({ view: '/projects/1/busk' })
     // On the busk view the same key carries the busk facts beside it.
     expect(Object.keys(windowsWs.announced[1] as object).sort()).toEqual(['follows', 'fullscreen', 'name', 'view', 'viewOptions', 'windowId'])
+    // jsdom's window is 1024×768, wide enough to dock the sheet, so it defaults to Speed.
     expect((windowsWs.announced[1] as { viewOptions: Record<string, string> }).viewOptions).toEqual({
       focus: 'split',
-      sheet: 'none',
+      sheet: 'speed',
       pageFollows: 'true',
       immersive: 'off',
     })
@@ -688,9 +689,9 @@ describe('the mounted bridge', () => {
 
   it('flips the sheet on {sheet: toggle} aimed at this row on the busk view, and re-announces', async () => {
     windowsWs.last = [row('s-1', 'w-1', 'Screen 1', '/projects/1/busk')]
-    // A desk window: jsdom has no matchMedia, which the busk surface reads as below `md` — and
-    // there the toggle unfolds onto Colour, since the overlay offers no Speed tab. The bridge is
-    // what this test is about, so it states the board.
+    // A desk window: below `md` the toggle unfolds onto Colour, since the overlay offers no Speed
+    // tab. The bridge is what this test is about, so it states the board rather than leaving it to
+    // jsdom's viewport.
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: query.startsWith('(min-width'),
       media: query,

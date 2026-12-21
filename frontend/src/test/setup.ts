@@ -16,6 +16,9 @@ import { afterEach, vi } from 'vitest'
  *    throws `not a function` from inside an effect, which reads as a component bug rather
  *    than as a missing browser API. A no-op is the right stub: scroll position is not
  *    something these tests can observe anyway.
+ *  • `setPointerCapture` and `releasePointerCapture` as no-ops. jsdom models one mouse, pointer 1,
+ *    and throws `NotFoundError` for any other id, so a drag a test fires with `pointerId: 2` would
+ *    throw where a browser, which has that pointer down, captures it. Capture is not observable here.
  *  • Every store a test builds, in either environment, batches its notifications to the end of
  *    the tick (RTK's `autoBatch: { type: 'tick' }`), not to an animation frame raced against a
  *    100 ms timer as the app's store does. RTK Query dispatches a batched action from a 500 ms
@@ -51,4 +54,6 @@ if (typeof document !== 'undefined') {
   const { resetPointerFocus } = await import('../components/sheet/pointerFocus')
   afterEach(resetPointerFocus)
   Element.prototype.scrollIntoView ??= () => {}
+  Element.prototype.setPointerCapture = () => {}
+  Element.prototype.releasePointerCapture = () => {}
 }

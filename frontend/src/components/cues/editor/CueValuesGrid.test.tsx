@@ -306,6 +306,8 @@ function selectCell(cueId: number, rowId: string, col: string) {
   fireEvent.click(within(cell(cueId, rowId, col)).getByRole('button'))
 }
 async function typeLevel(percent: string) {
+  // Radix dismisses an open popover on a synthetic outside click a microtask later.
+  await act(() => Promise.resolve())
   fireEvent.keyDown(window, { key: 'Enter' })
   fireEvent.change(await screen.findByRole('spinbutton', { name: 'Dimmer' }), { target: { value: percent } })
 }
