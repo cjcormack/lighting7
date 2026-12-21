@@ -261,8 +261,6 @@ The frontend's production dependencies and everything they pull in, from
 | `@napi-rs/canvas-win32-x64-msvc` | MIT |
 | `@napi-rs/wasm-runtime` | MIT |
 | `@oxc-project/types` | MIT |
-| `@radix-ui/number` | MIT |
-| `@radix-ui/primitive` | MIT |
 | `@radix-ui/react-alert-dialog` | MIT |
 | `@radix-ui/react-arrow` | MIT |
 | `@radix-ui/react-avatar` | MIT |
@@ -298,10 +296,9 @@ The frontend's production dependencies and everything they pull in, from
 | `@radix-ui/react-use-effect-event` | MIT |
 | `@radix-ui/react-use-is-hydrated` | MIT |
 | `@radix-ui/react-use-layout-effect` | MIT |
-| `@radix-ui/react-use-rect` | MIT |
 | `@radix-ui/react-use-size` | MIT |
 | `@radix-ui/react-visually-hidden` | MIT |
-| `@radix-ui/rect` | MIT |
+| `@radix-ui/utils` | MIT |
 | `@react-three/drei` | MIT |
 | `@react-three/fiber` | MIT |
 | `@reduxjs/toolkit` | MIT |
@@ -363,7 +360,6 @@ The frontend's production dependencies and everything they pull in, from
 | `@types/webxr` | MIT |
 | `@use-gesture/core` | MIT |
 | `@use-gesture/react` | MIT |
-| `aria-hidden` | MIT |
 | `base64-js` | MIT |
 | `bidi-js` | MIT |
 | `buffer` | MIT |
