@@ -926,7 +926,8 @@ does the show run exactly as before with the cloud down, hung or hostile? The ru
 `CloudOutageOutputTimingTest` is the rules' proof (NFR-SAFE-1): a fade's Art-Net frames, timed with no
 connector, then with the cloud connected, flooding the channel with `sync.changed`, stopping reading,
 dropping the connection and refusing every reconnect, with a full heartbeat every second, and with a backup made and uploaded mid-fade, each run held to the baseline's frame count, end,
-p99 and longest frame gap, each plus a margin.
+p99 and longest frame gap, each plus a margin, with the time the whole process stood still (a GC pause, say)
+taken out of both, crediting at most 300 ms more of dropped frames to it in the run than in the baseline.
 `LinkSidecarSafetyTest` holds the sidecar to the same (NFR-SAFE-2): the real one running, killed mid-fade
 and stopped with SIGSTOP mid-fade until its stdin queue fills, then a stand-in flooding its stdout and one
 flooding its stderr. `McpRelayLimitsTest` holds the MCP relay to the same: a fade with 200 calls sent
