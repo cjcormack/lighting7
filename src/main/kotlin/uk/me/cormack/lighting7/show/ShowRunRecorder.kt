@@ -192,6 +192,8 @@ class ShowRunRecorder(
     /** The type chosen for the next run after a run with no row came down; the next opened run takes it. */
     private var nextKind: ShowRunKind? = carried?.nextKind
     private val adopted = carried != null
+    /** [load] found the playhead set with no open run, and nothing has happened to the run it chose since. */
+    private var loadFoundRunning = false
     @Volatile private var mapDirty = true
     private var map: ShowTiming.TimingMap = ShowTiming.TimingMap.EMPTY
 
@@ -321,6 +323,7 @@ class ShowRunRecorder(
 
     /** A reply completes after [publish], so whoever awaits it reads the clock its event made. */
     private fun handle(event: Event) {
+        if (event !is Started && event !is Reconcile && event !is RunEdited && event !is Flush) loadFoundRunning = false
         try {
             when (event) {
                 is Started -> onStart(event.at)
@@ -364,7 +367,8 @@ class ShowRunRecorder(
      * What the last desk left. An open run: the show still running takes it up; a stopped show closes it
      * as stopped at the last moment it recorded. A running show with no open run was running one not
      * recorded, which a restart forgets: the show day's run that came down is held as it was, and
-     * otherwise a fresh run not recorded times the rest of the evening, which a type then records.
+     * otherwise a fresh run not recorded times the rest of the evening, which a type then records. A
+     * Start queued behind this was the one that set the playhead, and [onStart] undoes the guess.
      */
     private fun load() {
         if (adopted) {
@@ -380,6 +384,7 @@ class ShowRunRecorder(
             if (!active) return
             val at = now()
             running = true
+            loadFoundRunning = true
             val down = latest?.takeIf { it.endedBy == ShowRunEnd.DOWN && showDay(it.startedAt) == showDay(at) }
             if (down != null) run = down else openRun(at, showDay(at), recorded = false)
             return
@@ -405,6 +410,13 @@ class ShowRunRecorder(
     }
 
     private fun onStart(at: Instant) {
+        if (loadFoundRunning) {
+            // A Start is sent only as the playhead is set, so this one set the playhead load read.
+            loadFoundRunning = false
+            running = false
+            run = null
+            notRecordedDay = null
+        }
         // A Start while running means a Stop went unheard.
         if (running) onStop(at)
         running = true
@@ -451,6 +463,7 @@ class ShowRunRecorder(
     }
 
     private fun onStop(at: Instant) {
+        loadFoundRunning = false
         if (!running) return
         running = false
         val r = run ?: return

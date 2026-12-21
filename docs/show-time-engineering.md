@@ -140,7 +140,10 @@ otherwise closes it as stopped at the last moment it recorded. With the playhead
 (the run going was not recorded, or a project switch left the show running), the recorder still runs:
 it holds the show day's run that came down, else opens a fresh run not recorded so the GOs are
 timed, a type recording it from then. Opening it not recorded makes the day not recorded, as any run
-opened not recorded does, so a Stop and Start resume it rather than the day's stopped recorded run. A stored act that is its stack (D8)
+opened not recorded does, so a Stop and Start resume it rather than the day's stopped recorded run. A
+Start is sent only as the playhead is set, so one the recorder handles before anything else touches
+that run is the Start that set the playhead its load read (a QLab or surface GO while the show loads):
+the recorder drops the run its load chose and starts as any Start does. A stored act that is its stack (D8)
 keeps no bookmark uuid, so read back it is the running-order stack of its title, else the one holding
 its mark's cue number, else unmatched; the recorder's own memory and a same-desk resume keep each
 mark's act exactly. The map is rebuilt on the fixtures'

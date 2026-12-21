@@ -539,7 +539,10 @@ class RemoteSessionsTest : RouteIntegrationTest() {
 
     @Test
     fun `capabilities follow the switches`() {
-        val hello = fake.received.first { it.first == installId && it.second.body is Message.Hello }.second.body as Message.Hello
+        fun hello() = fake.received.firstOrNull { it.first == installId && it.second.body is Message.Hello }?.second?.body as Message.Hello?
+        // Online only means the desk has read the Welcome; the fake records the Hello once its read loop reaches it.
+        eventually("the Hello") { hello() != null }
+        val hello = hello()!!
         assertEquals(listOf(Capability.REMOTE_V1, Capability.MCP_V1, Capability.SYNC_V1, Capability.HEALTH_V2, Capability.BACKUP_V1, Capability.BACKUP_OFF, Capability.REMOTE_OFF, Capability.MCP_OFF, Capability.REMOTE_NO_SIDECAR), hello.capabilities)
         fun latest() = fake.received.lastOrNull { it.second.body is Message.Capabilities }?.second?.body as Message.Capabilities?
         eventually("capabilities without remote.off") { latest()?.list == listOf(Capability.REMOTE_V1, Capability.MCP_V1, Capability.SYNC_V1, Capability.HEALTH_V2, Capability.BACKUP_V1, Capability.BACKUP_OFF, Capability.MCP_OFF, Capability.REMOTE_NO_SIDECAR) }

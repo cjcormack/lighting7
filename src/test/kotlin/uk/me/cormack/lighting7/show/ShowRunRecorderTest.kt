@@ -560,6 +560,26 @@ class ShowRunRecorderTest : RouteIntegrationTest() {
     }
 
     @Test
+    fun `a Start sent before the recorder loads is a recorded run, not a show left running`() {
+        transaction(state.database) { DaoProject[projectId].activeStackId = act1Stack }
+        val next = separateRecorder()
+        next.showStarted()
+        next.start()
+        next.goLanded(CueStackManager.LandedGo(act1Stack, entryIds.getValue("preset"), inRunningOrder = true, fireEvents = true))
+        runBlocking { next.flush() }
+        next.state.value.toMessage(clock.now).let {
+            assertTrue(it.running)
+            assertTrue(it.recorded)
+            assertTrue(it.nextRecorded)
+        }
+        val (run, marks) = runs().single()
+        assertNull(run.endedAt)
+        assertEquals(Instant.parse("2026-12-05T19:00:00Z"), run.startedAt)
+        assertEquals(listOf(ShowPhase.PRE_SHOW), marks.map { it.phase })
+        next.stop()
+    }
+
+    @Test
     fun `a restart that opens a run not recorded keeps the day not recorded, so Stop then Start resumes it, not the day's stopped run`() {
         start()
         at("2026-12-05T19:32:00Z"); go("q10")
