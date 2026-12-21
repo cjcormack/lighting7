@@ -13,9 +13,9 @@
 #          current project. With none, the backend starts on an empty "Default" project.
 #
 # What it does, in order:
-#   1. Installs JDK 24 (Temurin, from GitHub) if no JDK 24 is present. The build pins
-#      toolchain 24 exactly, the image ships 21, apt only has 25, and the session's network
-#      policy blocks the foojay API Gradle would otherwise download one from.
+#   1. Installs JDKs 24 and 25 (Temurin, from GitHub), each only if absent. Toolchains match
+#      exactly: the desk's is 25 and cloud-protocol's 24. The image ships 21, and the session's
+#      network policy blocks the foojay API Gradle would otherwise download them from.
 #   2. With a repo named, asks the cloud for the org's repos (GET /v1/repos, the developer
 #      token as a bearer) before anything starts: a cloud the session cannot reach fails here,
 #      naming its host, and each name is resolved to its repo's URL and kind.
@@ -64,8 +64,8 @@ ADMIN_USER="${LIGHTING7_ADMIN_USER:-admin}"
 ADMIN_PASSWORD="${LIGHTING7_ADMIN_PASSWORD:-lighting7-dev}"
 BASE="http://localhost:8413/api/rest"
 JAR="$DATA_DIR/.cloud-session-cookies"
-JDK_URL="https://github.com/adoptium/temurin24-binaries/releases/download/jdk-24.0.2%2B12/OpenJDK24U-jdk_x64_linux_hotspot_24.0.2_12.tar.gz"
-JDK_DIR="/usr/lib/jvm/temurin-24"
+JDK24_URL="https://github.com/adoptium/temurin24-binaries/releases/download/jdk-24.0.2%2B12/OpenJDK24U-jdk_x64_linux_hotspot_24.0.2_12.tar.gz"
+JDK25_URL="https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5%2B8/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5_8.tar.gz"
 CLOUD_URL="${LIGHTING7_CLOUD_URL:-https://lighting7.net}"
 CLOUD_URL="${CLOUD_URL%/}"
 CLOUD_HOST="$(python3 -c 'import sys, urllib.parse; print(urllib.parse.urlsplit(sys.argv[1]).hostname or "")' "$CLOUD_URL")"
@@ -107,17 +107,19 @@ api() {
 # `json EXPR` — evaluate a Python expression over the JSON on stdin (bound to `d`).
 json() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
 
-ensure_jdk24() {
-  local j
+# `ensure_jdk VERSION URL` — install Temurin VERSION from URL under /usr/lib/jvm, where Gradle's
+# toolchain detection looks, unless a JDK of that version is already there.
+ensure_jdk() {
+  local version="$1" url="$2" dir="/usr/lib/jvm/temurin-$1" j
   for j in /usr/lib/jvm/*/bin/java; do
-    if "$j" -version 2>&1 | grep -q 'version "24'; then
-      log "JDK 24 present at ${j%/bin/java}"
+    if "$j" -version 2>&1 | grep -q "version \"$version"; then
+      log "JDK $version present at ${j%/bin/java}"
       return
     fi
   done
-  log "Installing Temurin JDK 24 into $JDK_DIR"
-  mkdir -p "$JDK_DIR"
-  curl -fsSL "$JDK_URL" | tar -xz -C "$JDK_DIR" --strip-components=1
+  log "Installing Temurin JDK $version into $dir"
+  mkdir -p "$dir"
+  curl -fsSL "$url" | tar -xz -C "$dir" --strip-components=1
 }
 
 write_conf() {
@@ -293,7 +295,8 @@ import_repo() {
 }
 
 main() {
-  ensure_jdk24
+  ensure_jdk 24 "$JDK24_URL"
+  ensure_jdk 25 "$JDK25_URL"
 
   # Venues before shows: a show's import resolves its links against its pinned venue version.
   # Every repo is classified before the desk starts, so an unreachable cloud fails first.

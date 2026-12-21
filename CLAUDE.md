@@ -10,7 +10,7 @@ Agent sessions use the words in [docs/glossary.md](docs/glossary.md). A `planned
 
 ## Tech Stack
 
-- **Kotlin 2.4.10** on JVM toolchain 24 (runs on the LTS JDK 25)
+- **Kotlin 2.4.10** on JVM toolchain 25 (the LTS)
 - **Ktor 3.5.1** (web server, WebSockets, REST API) — version comes from the
   `io.ktor.plugin` declaration in `build.gradle.kts`; the artifacts are versionless
   and resolved from its BOM
@@ -65,7 +65,8 @@ anything it didn't put there, so don't hand-place files in it.
 ### Cloud sessions
 
 In a Claude Code cloud container, `scripts/cloud-session.sh ["repo name" …]` does the whole
-stand-up: installs JDK 24 (the image has 21 and the network policy blocks foojay), resolves each
+stand-up: installs JDKs 24 and 25 (the desk's toolchain is 25 and `cloud-protocol/`'s 24; the image
+has 21 and the network policy blocks foojay), resolves each
 repo by its name on Lighting7 Cloud (`GET /v1/repos`), writes a pull-only `local.conf` into the
 data dir (`~/lighting7-data`) with `cloud.baseUrl` the cloud's, starts `./gradlew run` in the
 background with the developer token, creates an `admin` / `lighting7-dev` account, and imports each

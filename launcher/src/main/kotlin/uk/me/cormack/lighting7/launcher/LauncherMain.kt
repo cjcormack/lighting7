@@ -24,8 +24,8 @@ private val READINESS_TIMEOUT_MS: Long = run {
 
 /**
  * Turns off HotSpot's Base64 intrinsics, whose AVX-512 decoder overflows the heap on attacker-chosen
- * input (CVE-2026-114938). The bundled runtime is JDK 24, which will not be patched. Keep the same
- * list in `build.gradle.kts`'s jpackage `--java-options`, which covers the launcher's own JVM.
+ * input (CVE-2026-114938). Keep the same list in `build.gradle.kts`'s jpackage `--java-options`,
+ * which covers the launcher's own JVM.
  */
 internal val BASE64_INTRINSIC_OFF = listOf(
     "-XX:+UnlockDiagnosticVMOptions",
@@ -36,14 +36,14 @@ internal val BASE64_INTRINSIC_OFF = listOf(
  * JVM options for the backend child — the packaged counterpart of the root build's
  * `applicationDefaultJvmArgs`, which only `./gradlew run` sees.
  *
- * `--sun-misc-unsafe-memory-access=allow` silences JDK 24's JEP 498 warning about Netty allocating
+ * `--sun-misc-unsafe-memory-access=allow` silences JDK 24+'s JEP 498 warning about Netty allocating
  * off-heap memory through `sun.misc.Unsafe`. It has no manifest form, unlike the native-access
  * opt-in, which `lighting7.jar` carries as `Enable-Native-Access: ALL-UNNAMED`.
  *
  * Deliberately ungated: the flag is an unrecognised option on JDK < 23 and aborts JVM start, but
  * the child's `java` is always this launcher's own `java.home` (see [resolveJavaExecutable]) — the
  * bundled jlink runtime when packaged, the toolchain JDK under `:launcher:run` — and launcher.jar
- * is compiled for JVM 24, so no JVM that could reject the flag can be running this code.
+ * is compiled for JVM 25, so no JVM that could reject the flag can be running this code.
  * `BackendCommandLineTest` pins that class-file version.
  */
 internal val BACKEND_JVM_ARGS = listOf("--sun-misc-unsafe-memory-access=allow") + BASE64_INTRINSIC_OFF
