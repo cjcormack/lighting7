@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Cue transitions</title>
+<meta name="claude:search" content="Design proposal for a lighting desk: a transition view that shows how each part of a cue fades into the next, with draggable bars for start, time and curve. Includes a working mock-up with a small stage, what other consoles do, the engine rules, planned sessions and the decisions made.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f4f1,#111114);--card:light-dark(#fff,#19191e);--ink:light-dark(#1b1b1f,#f2f2f4);--mut:light-dark(#5d5d66,#a9a9b3);--line:light-dark(#d9d9d2,#2e2e37);--acc:light-dark(#a85d08,#f2b347);
+--d:#0d0d10;--dp:#15151a;--dr:#1f1f26;--dl:#2b2b34;--df:#ececf1;--dm:#a3a3ae;--sel:#f2b347;--live:#4ade80;--next:#4f8df7;
+--disp:"Archivo","Helvetica Neue",Arial,sans-serif;--body:"IBM Plex Sans",system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--body);overflow-x:clip}
+main{max-width:1240px;margin:0 auto;padding:36px max(16px,3vw) 72px;display:flex;flex-direction:column;gap:56px}
+section{display:flex;flex-direction:column;gap:16px}
+h1,h2,h3{font-family:var(--disp);line-height:1.08;margin:0;text-wrap:balance}h1{font-size:clamp(32px,5vw,48px);font-weight:800}h2{font-size:27px}h3{font-size:17px}
+p,ul,ol{margin:0;max-width:72ch}ul,ol{padding-left:20px;display:grid;gap:7px}
+.lede{font-size:18px;color:var(--mut)}.m{color:var(--mut)}a{color:var(--acc)}
+code{font:0.87em var(--mono);background:color-mix(in srgb,var(--line) 55%,transparent);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.scroll{overflow-x:auto}nav{display:flex;gap:18px;font-size:15px}nav a{flex:none;white-space:nowrap}
+table{border-collapse:collapse;width:100%;font-size:15px}th{text-align:left;font-weight:600;border-bottom:1.5px solid var(--ink);padding:8px 14px 8px 0}td{border-bottom:1px solid var(--line);padding:10px 14px 10px 0;vertical-align:top}td:first-child{font-weight:600}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:32px}.two>div{display:flex;flex-direction:column;gap:12px}
+/* desk */
+.desk{background:var(--d);color:var(--df);border-radius:12px;overflow:hidden;border:1px solid var(--line);font-size:14px;line-height:1.35;color-scheme:dark}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;background:var(--dp);border-bottom:1px solid var(--dl)}
+.bar b{font-weight:600}.sp{flex:1}
+.desk button,.desk select,.desk input{font:inherit;color:var(--df);background:var(--dr);border:1px solid var(--dl);border-radius:7px;height:34px;padding:0 11px}
+.desk button{cursor:pointer;white-space:nowrap}.desk button:hover{border-color:var(--sel)}.desk button[aria-pressed=true]{background:#38383f;border-color:#6c6c78;font-weight:600}
+.desk button.go{background:var(--live);color:#062b13;border-color:transparent;font-weight:600}.desk :disabled{opacity:.45;cursor:default}
+.desk :focus-visible{outline:2px solid var(--sel);outline-offset:1px}
+#stage{display:block;width:100%;height:clamp(170px,24vw,270px);background:#07070a}
+.lanes{position:relative;touch-action:pan-y}
+.row{display:grid;grid-template-columns:var(--lab) minmax(0,1fr);border-bottom:1px solid #212129;min-height:34px}
+.lanes{--lab:210px}
+.lab{display:flex;align-items:center;gap:7px;padding:0 10px;font-size:13.5px;background:var(--dp);border:0!important;border-radius:0!important;height:auto!important;text-align:left;overflow:hidden}
+.lab span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lab small{color:var(--dm);font-size:13px;white-space:nowrap;margin-left:auto}
+.fam .lab{font-weight:600}.kid .lab{padding-left:24px;color:#cfcfd8}
+.row.on .lab{box-shadow:inset 3px 0 0 var(--sel);background:#24222a}
+.tr{position:relative;height:34px}.fam .tr{background:#121217}
+.tr svg{position:absolute;inset:4px 0;width:100%;height:26px;display:block}
+.bx{position:absolute;top:3px;bottom:3px;border:1.5px dashed #6c6c78;border-radius:5px;cursor:grab;touch-action:none}
+.own .bx{border:1.5px solid #ececf1}.on .bx{border-color:var(--sel)}.ro .bx{cursor:default;border-style:dotted}
+.bx i{position:absolute;top:-3px;bottom:-3px;width:14px;cursor:ew-resize}.bx i:first-child{left:-7px}.bx i:last-child{right:-7px}
+.bx i::after{content:"";position:absolute;left:5px;top:9px;bottom:9px;width:4px;border-radius:2px;background:currentColor;opacity:0}.on .bx i{color:var(--sel)}.on .bx i::after{opacity:1}
+.tag{position:absolute;top:8px;font-size:13px;line-height:18px;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000;white-space:nowrap;pointer-events:none}
+.ax{height:26px;color:var(--dm);font:13px var(--mono);position:relative}.ax span{position:absolute;top:4px;transform:translateX(-50%)}.ax span:first-child{transform:none;padding-left:3px}
+.head{position:absolute;top:0;bottom:0;left:var(--lab);right:0;pointer-events:none}
+.ph{position:absolute;top:0;bottom:0;width:2px;background:var(--sel)}.fol{position:absolute;top:26px;bottom:0;border-left:2px dashed var(--next)}
+.insp{display:flex;flex-wrap:wrap;gap:10px 14px;padding:12px;background:var(--dp);align-items:end}.insp label{display:grid;gap:3px;font-size:13px;color:var(--dm)}.insp input{width:78px}.insp h3{flex:1 0 100%;font-size:15px;color:var(--df)}
+.note{padding:9px 12px;color:var(--dm);border-top:1px solid var(--dl);min-height:38px}.note b{color:var(--df)}
+#curve{width:64px;height:34px;background:var(--d);border:1px solid var(--dl);border-radius:6px}
+.tl{overflow-x:auto}.tl table{min-width:720px;font-size:13.5px}.tl td,.tl th{border-color:var(--dl);padding:7px 10px;vertical-align:middle;font-weight:400}.tl th{color:var(--dm)}.tl svg{display:block;width:120px;height:20px}
+.tl .p{display:inline-block;padding:3px 9px;border-radius:5px}
+.k{display:grid;gap:4px}.sw{height:34px;border-radius:6px}
+@media(max-width:640px){.lanes{--lab:118px}.lab{padding:0 7px;font-size:13px}.kid .lab{padding-left:12px}.lab small{display:none}table{font-size:13.5px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:block;border:0;padding:2px 0}}
+</style></head><body><main>
+
+<section>
+<h1>Cue transitions</h1>
+<p class="lede">Today a GO moves everything on one time and one curve. This proposes a Transition view where each part of the change has its own start, time and curve, drawn as a bar you can drag. A cue you never open it on plays exactly as it does now.</p>
+<div class="desk" id="mock">
+ <div class="bar"><b>Q12 Night garden → Q13 Dawn</b><span class="sp"></span>
+  <button id="mOwn" aria-pressed="true">With its own timing</button><button id="mNow" aria-pressed="false">As the desk fades now</button></div>
+ <svg id="stage" viewBox="0 0 1000 270" preserveAspectRatio="xMidYMid meet" role="img" aria-label="A small stage showing the transition at the playhead"></svg>
+ <div class="bar"><button class="go" id="play">Play</button><input id="scrub" type="range" min="0" max="10000" value="2600" aria-label="Playhead" style="flex:1 1 160px;padding:0;accent-color:#f2b347"><span id="clock" style="font-family:var(--mono)"></span>
+  <button id="undo" disabled>Undo</button></div>
+ <div class="lanes" id="lanes"></div>
+ <div class="insp" id="insp"></div>
+ <div class="bar" style="border-top:1px solid var(--dl)"><span class="m" style="color:var(--dm)">Start from</span><span id="presets" style="display:flex;flex-wrap:wrap;gap:8px"></span></div>
+ <div class="note" id="note" aria-live="polite"></div>
+</div>
+<p class="m">Sample cues. Drag a bar to move it, drag an end to change its start or time, press a lane's name to select it. A dashed bar follows the line above it; a solid one has its own timing.</p>
+<nav class="scroll"><a href="#summary">Summary</a><a href="#research">Other desks</a><a href="#design">Design</a><a href="#timeline">In the Timeline</a><a href="#engine">On stage</a><a href="#sessions">Sessions</a><a href="#questions">Decisions</a></nav>
+</section>
+
+<section id="summary"><h2>What changes</h2>
+<div class="two"><div><h3>For the operator</h3><ul>
+<li>A cue keeps its fade time and curve. They become the default for everything in it.</li>
+<li>Intensity up, intensity down, colour, position, beam and FX can each have their own start, time and curve.</li>
+<li>A group, or a single fixture, can differ from the rest of its family.</li>
+<li>Heads can start one after another, in the Orders the desk already has.</li>
+<li>Colour can go round the wheel in place of straight through grey.</li><li>Try it in the Stage view first, then on the rig.</li></ul></div>
+<div><h3>Found while reading the code</h3><ul>
+<li><b>Three of the curves do nothing.</b> The menu offers Ease In, Ease Out and Ease In/Out, and the desk has no curves of those names, so it plays them as Linear without saying so. Session 1 fixes this whatever we decide here.</li>
+<li><b>A GO during a fade jumps.</b> The desk finishes the running fade at once, then starts the next from there. Session 2 makes the next fade start from what the stage shows, for every cue.</li>
+<li><b>Blue to amber goes through grey.</b> Colours are mixed in straight RGB.</li></ul>
+<p class="m">All three come from reading the code. I haven't run them on a desk.</p></div></div></section>
+
+<section id="research"><h2>Every large console times parts of a cue. Vista draws it.</h2>
+<table class="stack"><thead><tr><th>Desk</th><th>What it offers</th><th>What I'd take</th></tr></thead><tbody>
+<tr><td>ETC Eos</td><td>Separate Up, Down, Focus, Colour and Beam times, then <a href="https://support.etcconnect.com/ETC/Consoles/Eos_Family/Software_and_Programming/How_Do_I_Check_Discrete_Timing_in_Eos%3F">discrete time and delay</a> per channel and parameter. <a href="https://etcconnect.com/webdocs/controls/eosfamilyonlinehelp/en-us/content/13_Cues_and_the_Cue_List/03_Assigning_Cue_Attributes/Curve.htm">Curves</a>, and <a href="https://www.etcconnect.com/WebDocs/Controls/EosFamilyOnlineHelp/en/Content/08_Manual_Control/02_Non-Intensity_Parameters/Color_Picker_[Tab_27]/Color_Path_[Tab_33].htm">colour paths</a>. Users say <a href="https://community.etcconnect.com/control_consoles/eos-family-consoles/f/eos-family/32164/discrete-timing-in-eos">discrete timing is hard to see</a>.</td><td>Up and Down apart; colour path; make exceptions visible</td></tr>
+<tr><td>grandMA3</td><td><a href="https://help.malighting.com/grandMA3/2.3/HTML/cue_timing.html">In and Out fade and delay</a>, times per feature group and per attribute, and <a href="https://help.malighting.com/grandMA3/2.3/HTML/matricks.html">times spread over a selection</a>.</td><td>Family times; spread</td></tr>
+<tr><td>Hog 4</td><td><a href="https://www.etcconnect.com/webdocs/Controls/HOG/HTML/en/sect-w_w_fade_timings.htm">Fade, delay and path</a> per parameter in a spreadsheet, and fanned times.</td><td>Start, time, curve as the three fields</td></tr>
+<tr><td>Avolites Titan</td><td><a href="https://manual.avolites.com/docs/cues/cue-timing">Delay and fade per attribute group</a>, with Use Global to go back; fixture overlap.</td><td>One press back to the cue's own time</td></tr>
+<tr><td>MagicQ</td><td><a href="https://docs.chamsys.co.uk/magicq/1.9.9.x/manual/cue_stacks.html">View Times</a>, Simple by attribute type and Advanced by head.</td><td>Families first, detail on request</td></tr>
+<tr><td>Vista</td><td><a href="https://jands.com/vista/timeline/">A timeline of bars</a>, one per feature per fixture, dragged to retime, with <a href="https://www.churchproduction.com/gear/review-chroma-q-vista-3-lighting-controller/">fades fanned across heads</a>.</td><td>The picture itself</td></tr>
+</tbody></table>
+<p class="m">This rests on search summaries of those pages; this session's network couldn't open the manuals themselves. What I'd add that I found on none of them: drawing the real colour and level inside each bar, and a stage picture beside the playhead.</p></section>
+
+<section id="design"><h2>The model: the cue's fade, then exceptions to it</h2>
+<div class="two"><div><h3>Three levels, the closest wins</h3><ol>
+<li>The cue's fade and curve, as now.</li><li>A family: Up, Down, Colour, Position, Beam, FX in, FX out.</li><li>A group or fixture within a family.</li></ol>
+<p>Times are in seconds and stay put when the cue's fade changes; <b>Stretch all</b> scales a whole transition. Each level sets only what it changes. A lane with its own start and nothing else still takes its time and curve from the line above. <b>Use the cue's</b> clears a lane.</p>
+<p>The timing belongs to the cue being gone <i>to</i>, as its fade does now, so it plays whichever cue you came from, GO BACK included.</p></div>
+<div><h3>What a lane can set</h3><ul>
+<li><b>Start</b>: how long after the GO it begins.</li><li><b>Time</b>: how long it takes. A gobo or colour wheel can't fade, so it changes at the bar's start, halfway (as now) or end.</li>
+<li><b>Curve</b>: the desk's twelve, picked from pictures.</li>
+<li><b>Each head later by</b>, with an <b>Order</b>: the same words FX use.</li><li><b>Colour path</b>: Straight (as now), Round the wheel, or The other way round.</li></ul></div></div>
+<h3>The same blue to amber, three ways</h3><div class="two" id="paths"></div>
+<h3>Other ways to hone a transition</h3><ul>
+<li><b>Ready-made shapes</b> (<i>Lead with position</i>, <i>Out then in</i>, <i>Colour last</i>, <i>Roll</i>): each writes ordinary lanes you then adjust.</li>
+<li><b>Scrub without touching the rig</b>: Show on stage follows the playhead, in this window only. Running FX aren't drawn there, as in the previews today.</li>
+<li><b>Play on the rig</b>: snaps to the cue above, then runs the real transition, as often as you press. It fires no events or follow, asks first when it would take another cue off, and is refused while the show is locked or a run is under way.</li>
+<li><b>Copy timing to…</b> other cues, for the act where every change should feel the same.</li>
+<li><b>Warnings where they happen</b>: a follow that fires before the last lane ends, a move while a head is lit.</li></ul></section>
+
+<section id="timeline"><h2>In the Timeline: rows stay cues, the Fade cell shows the shape</h2>
+<div class="desk tl"><table><thead><tr><th>Cue</th><th>Fade</th><th>Transition</th><th>Follow</th><th>Look</th><th>Front wash</th></tr></thead><tbody id="tl"></tbody></table></div>
+<ul><li>The Timeline keeps its columns, its edits and its History. The Fade cell gains a small picture of the lanes when a cue has its own timing, and reads the whole length: <code>5s · 7s in all</code>.</li>
+<li>Press the picture and the bottom pane opens on a new <b>Transition</b> tab, with the cue above as the one you are coming from. A menu picks a different one.</li>
+<li>The pane is the shared cue editor, so the tab is there from Cards and the Table too. A button gives it the full height.</li>
+<li>Each drag is one edit and one ⌘Z, through the Timeline's own edit route. It plays at the next GO. Loose presses and Update stage keep the cue's one fade.</li>
+<li>Scenery and Move in dark are drawn for reference. They keep the settings they have.</li></ul></section>
+
+<section id="engine"><h2>On stage</h2><ul>
+<li><b>Every head has one progress per family</b>, used by both cues: the old one goes out by exactly what the new one comes in. Two cues holding a head at 80% stay at 80%, with no dip, whatever the lanes say.</li>
+<li><b>Up or Down is decided per head at the GO</b>, by comparing its level in the two cues. A head going 80 to 30 is on the Down lane.</li>
+<li><b>A head the new cue doesn't use</b> holds its colour, position and gobo until the fade ends, as now.</li>
+<li><b>A head the old cue didn't use</b> takes its colour and position at the GO, as now.</li>
+<li><b>An FX belongs to the lane of the group or fixture it runs on</b>, so one group's FX can arrive later than another's.</li>
+<li><b>The fade ends when the last lane does.</b> Progress bars, Release and Move in dark all read that length. Follow still counts from the GO.</li>
+<li><b>No timing set means today's path through the code</b>, held by a test that compares frames. The fade benchmark is run before and after.</li></ul></section>
+
+<section id="sessions"><h2>Nine sessions, each one pull request</h2>
+<table class="stack"><thead><tr><th>Session</th><th>What lands</th><th>Seen by the operator</th></tr></thead><tbody>
+<tr><td>1. Curves and storage</td><td>The three curves fixed and unknown ones refused; curve pictures; lanes stored on the cue, with sync, clone and undo</td><td>Curves that work</td></tr>
+<tr><td>2. GO during a fade</td><td>The next fade starts from what the stage shows</td><td>No more jump</td></tr>
+<tr><td>3. Lanes on stage</td><td>Progress per head and family; Up and Down; the whole length</td><td>Nothing until a lane is set</td></tr>
+<tr><td>4. Transition tab, to look at</td><td>The desk works out the lanes; the tab draws them with playhead and follow; the Fade cell's picture</td><td>The view</td></tr>
+<tr><td>5. Editing</td><td>Drag, type, curve, Use the cue's, Stretch all, several lanes at once, History</td><td>The point of it all</td></tr>
+<tr><td>6. Order and colour path</td><td>Each head later by; round the wheel</td><td>Rolls and clean colour fades</td></tr>
+<tr><td>7. FX in and FX out</td><td>Lanes for a cue's arriving and leaving FX</td><td>FX that arrive late or leave early</td></tr>
+<tr><td>8. Time-savers</td><td>Ready-made shapes, copy timing, warnings, Claude's tools</td><td>Faster programming</td></tr>
+<tr><td>9. Trying it out</td><td>Scrub in the Stage view; Play on the rig</td><td>Rehearse one transition</td></tr>
+</tbody></table>
+<p class="m">1 to 5 are the core, in that order. 6, 7, 8 and 9 could be reordered or dropped.</p></section>
+
+<section id="questions"><h2>What you decided</h2>
+<table class="stack"><thead><tr><th>Question</th><th>Answer</th></tr></thead><tbody>
+<tr><td>How fine does timing go?</td><td>Family, group, fixture</td></tr>
+<tr><td>Where does the view live?</td><td>A tab in the bottom pane, with a full-height button</td></tr>
+<tr><td>Do lanes stretch with the cue's fade?</td><td>No, they stay in seconds; Stretch all when you want it</td></tr>
+<tr><td>GO during a fade?</td><td>Carries on from the stage, for every cue</td></tr>
+<tr><td>Which extras?</td><td>Order across heads, colour path, FX in and out. Not a drawn curve</td></tr>
+<tr><td>How do you try it?</td><td>Scrub in the Stage view, and play it on the rig</td></tr>
+<tr><td>Which time-savers?</td><td>Ready-made shapes, copy timing, Claude's tools. Not saved shapes of your own</td></tr>
+<tr><td>Loose presses and Update stage?</td><td>Keep the cue's one fade; lanes are for a GO</td></tr>
+</tbody></table>
+<h3>Left for later</h3><p>Timing for single attributes, a curve you draw, saving your own shapes, and lanes on loose presses and Update stage.</p></section>
+</main>
+<script>{
+const $=id=>document.getElementById(id),T=10000;
+const pw=(n,m)=>m=='i'?x=>x**n:m=='o'?x=>1-(1-x)**n:x=>x<.5?2**(n-1)*x**n:1-((2-2*x)**n)/2;
+const C={LINEAR:['Linear',x=>x],SINE_IN:['Sine in',x=>1-Math.cos(x*Math.PI/2)],SINE_OUT:['Sine out',x=>Math.sin(x*Math.PI/2)],SINE_IN_OUT:['Sine in/out',x=>(1-Math.cos(x*Math.PI))/2],QUAD_IN:['Quad in',pw(2,'i')],QUAD_OUT:['Quad out',pw(2,'o')],QUAD_IN_OUT:['Quad in/out',pw(2)],CUBIC_IN:['Cubic in',pw(3,'i')],CUBIC_OUT:['Cubic out',pw(3,'o')],CUBIC_IN_OUT:['Cubic in/out',pw(3)],STEP:['Step at the end',x=>x<1?0:1],STEP_HALF:['Step halfway',x=>x<.5?0:1]};
+const SNAP={0:'At its start','0.5':'Halfway',1:'At its end'},PATHS={rgb:'Straight',short:'Round the wheel',long:'The other way round'},ORD={NORMAL:'Normal',REVERSE:'Reverse',CENTRE_OUT:'Centre out',CENTRE_IN:'Centre in'};
+const hsl=([r,g,b])=>{const M=Math.max(r,g,b),m=Math.min(r,g,b),d=M-m,l=(M+m)/2;let h=0;if(d)h=M==r?((g-b)/d+6)%6:M==g?(b-r)/d+2:(r-g)/d+4;return[h*60,d?d/(1-Math.abs(2*l-1)):0,l]};
+const un=([h,s,l])=>{const f=n=>{const k=(n+h/30)%12;return l-s*Math.min(l,1-l)*Math.max(-1,Math.min(k-3,9-k,1))};return[f(0),f(8),f(4)]};
+const mix=(a,b,p,path)=>{if(path=='rgb')return a.map((v,i)=>v+(b[i]-v)*p);const A=hsl(a),B=hsl(b);let d=((B[0]-A[0]+540)%360)-180;if(path=='long')d-=Math.sign(d)*360;return un([(A[0]+d*p+360)%360,A[1]+(B[1]-A[1])*p,A[2]+(B[2]-A[2])*p])};
+const css=(c,a=1)=>`rgba(${c.map(v=>Math.round(v*255))},${a})`,hx=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);
+const G={fw:{n:'Front wash',l:[75,30],c:[hx('#2f56ff'),hx('#ffb03b')]},bw:{n:'Back wash',l:[0,85],c:[hx('#ff8a3c'),hx('#ff8a3c')]},sp:{n:'Spots',l:[40,100],c:[hx('#35d6ff'),hx('#ffd58a')],p:[-150,110]}};
+const L=[{id:'up',n:'Intensity up',t:'lvl'},{id:'up.bw',n:'Back wash',t:'lvl',g:'bw',s:'0 → 85'},{id:'up.sp',n:'Spots',t:'lvl',g:'sp',s:'40 → 100'},
+{id:'down',n:'Intensity down',t:'lvl',d:1},{id:'down.fw',n:'Front wash',t:'lvl',g:'fw',d:1,s:'75 → 30'},
+{id:'colour',n:'Colour',t:'col'},{id:'colour.fw',n:'Front wash',t:'col',g:'fw'},{id:'colour.sp',n:'Spots',t:'col',g:'sp'},
+{id:'position',n:'Position',t:'pos'},{id:'position.sp',n:'Spots',t:'pos',g:'sp',s:'SL → SR'},
+{id:'beam',n:'Beam',t:'beam'},{id:'beam.sp',n:'Spots gobo',t:'beam',g:'sp',s:'Open → Leaves'},
+{id:'fx',n:'FX in',t:'lvl',s:'Slow shimmer'},{id:'fxo',n:'FX out',t:'lvl',d:1,s:'Moon ripple'},{id:'scen',n:'Gauze flies out',t:'lvl',ro:1,s:'own time'}];
+const cue={start:0,dur:5000,curve:'SINE_IN_OUT',spread:0,order:'NORMAL',path:'rgb',snap:.5};
+const PRE={'This sample':{down:{dur:3500},up:{start:1500,dur:4500},colour:{dur:6000},'colour.fw':{path:'short'},'position.sp':{start:500,dur:5000,curve:'QUAD_IN_OUT',spread:400,order:'CENTRE_OUT'},beam:{start:2000,dur:2000},fx:{start:4000,dur:3000},fxo:{dur:2000}},
+'Lead with position':{position:{dur:2500,curve:'QUAD_IN_OUT'},up:{start:2000},colour:{start:1500},beam:{dur:2000,snap:0}},'Out then in':{down:{dur:2500,curve:'SINE_IN'},up:{start:2500,dur:3500,curve:'SINE_OUT'},fx:{start:4500,dur:2000},fxo:{dur:2500}},'Colour last':{colour:{start:4000,dur:4000,path:'short'}},'Roll across the heads':{up:{dur:2500,spread:700},down:{dur:2500,spread:700},colour:{dur:2500,spread:700},position:{dur:2500,spread:700}},'No timing of its own':{}};
+let own=structuredClone(PRE['This sample']),sel='position.sp',now=2600,flat=false,hist=[],timer=0;
+const eff=id=>{const f=id.split('.')[0];if(id=='scen')return{...cue,dur:6500,curve:'LINEAR'};const b={...cue};return flat?b:{...b,...own[f],...(f!=id?own[id]:{})}};
+const slot=(o,i)=>({NORMAL:i,REVERSE:3-i,CENTRE_OUT:i==1||i==2?0:1,CENTRE_IN:i==1||i==2?1:0})[o];
+const maxSlot=o=>o.startsWith('C')?1:3;
+const prog=(e,i,t)=>{const x=Math.max(0,Math.min(1,(t-e.start-e.spread*slot(e.order,i))/Math.max(1,e.dur)));return C[e.curve][1](x)};
+const chg=e=>e.start+e.dur*e.snap,end=l=>{const e=eff(l.id);return e.start+e.dur+e.spread*maxSlot(e.order)};
+const total=()=>Math.max(...L.filter(l=>!l.ro).map(end));
+const isOwn=id=>!flat&&!!own[id]&&Object.keys(own[id]).length>0;
+const s1=ms=>(ms/1000).toFixed(1).replace(/\.0$/,'')+'s';
+function art(l){const e=eff(l.id),n=l.g?4:1;let o='';if(l.t=='beam'){const c=chg(e)/T*100;return`<svg viewBox="0 0 100 26" preserveAspectRatio="none"><rect x="${c}" width="${100-c}" height="26" fill="#6a5a86"/><rect width="${c}" height="26" fill="#2a2633"/></svg>`};
+ for(let i=0;i<n;i++){const h=26/n,y=i*h;if(l.t=='col'&&l.g){const c=G[l.g].c;for(let k=0;k<50;k++)o+=`<rect x="${k*2}" y="${y}" width="2.1" height="${h+.6}" fill="${css(mix(c[0],c[1],prog(e,i,(k+.5)*T/50),e.path))}"/>`}
+ else{const a=l.g&&l.t=='lvl'?G[l.g].l.map(v=>v/100):l.d?[1,0]:[.08,1];if(l.id=='scen')a.splice(0,2,1,.05);let d='';for(let k=0;k<=80;k++){const v=a[0]+(a[1]-a[0])*prog(e,i,k*T/80);d+=`${k?'L':'M'}${k*1.25} ${(25-v*23).toFixed(1)}`}
+ const col=l.t=='pos'?'#6aa8ff':l.id=='fx'?'#b98cff':l.id=='scen'?'#e0b878':l.t=='col'?'#d98fb0':'#d9d9e2';o+=`<path d="${d}L100 26L0 26Z" fill="${col}" opacity="${n>1?.13:.3}"/><path d="${d}" fill="none" stroke="${col}" stroke-width="1.6" vector-effect="non-scaling-stroke"/>`}}
+ return`<svg viewBox="0 0 100 26" preserveAspectRatio="none">${o}</svg>`}
+function lanes(){let h=`<div class="row"><div class="lab"><small style="margin:0;display:inline">Seconds after GO</small></div><div class="ax">${[0,2,4,6,8].map(v=>`<span style="left:${v*10}%">${v}</span>`).join('')}</div></div>`;
+ for(const l of L){const e=eff(l.id),w=end(l)-e.start,k=l.id.includes('.');
+ h+=`<div class="row ${k?'kid':'fam'} ${isOwn(l.id)?'own':''} ${l.id==sel?'on':''} ${l.ro?'ro':''}" data-id="${l.id}"><button class="lab" ${l.ro?'disabled style="opacity:1"':''} aria-pressed="${l.id==sel}"><span>${l.n}</span><small>${l.s||''}</small></button><div class="tr">${art(l)}<div class="bx" style="left:${e.start/T*100}%;width:${w/T*100}%">${l.ro?'':'<i data-h="a"></i><i data-h="b"></i>'}</div></div></div>`}
+ $('lanes').innerHTML=h+`<div class="head"><div class="fol" style="left:80%"></div><div class="tag" style="left:80%;top:4px;padding-left:9px;color:#9dbdf9">Follow</div><div class="ph" id="ph"></div></div>`}
+function insp(){const l=L.find(x=>x.id==sel),e=eff(sel),o=(m,v)=>Object.entries(m).map(([k,n])=>`<option value="${k}" ${k==v?'selected':''}>${Array.isArray(n)?n[0]:n}</option>`).join(''),dis=flat?'disabled':'',par=sel.includes('.')?L.find(x=>x.id==sel.split('.')[0]).n:'the cue';
+ let d='';for(let k=0;k<=30;k++)d+=`${k?'L':'M'}${2+k*2} ${31-C[e.curve][1](k/30)*28}`;
+ $('insp').innerHTML=`<h3>${sel.includes('.')?par+' · ':''}${l.n}</h3><label>Start<input id="f_start" type="number" step=".1" min="0" max="10" value="${e.start/1000}" ${dis}></label><label>Time<input id="f_dur" type="number" step=".1" min=".1" max="10" value="${e.dur/1000}" ${dis}></label><label>Curve<select id="f_curve" ${dis}>${o(C,e.curve)}</select></label><svg id="curve" viewBox="0 0 64 34" role="img" aria-label="Curve shape"><path d="${d}" fill="none" stroke="#f2b347" stroke-width="2"/></svg><label>Each head later by<input id="f_spread" type="number" step=".1" min="0" max="2" value="${e.spread/1000}" ${dis}></label><label>Order<select id="f_order" ${dis}>${o(ORD,e.order)}</select></label>`+(l.t=='beam'?`<label>Gobos change<select id="f_snap" ${dis}>${o(SNAP,e.snap)}</select></label>`:'')+(l.t=='col'?`<label>Colour path<select id="f_path" ${dis}>${o(PATHS,e.path)}</select></label>`:'')+`<button id="clear" ${isOwn(sel)?'':'disabled'}>Use ${par=='the cue'?"the cue's":'the '+par.toLowerCase()+' line\'s'}</button>`}
+function lev(g,i,t){const [a,b]=G[g].l;return(a+(b-a)*prog(eff((b>a?'up.':'down.')+g),i,t))/100}
+function stage(){const t=now;let o='<defs><filter id="bl"><feGaussianBlur stdDeviation="9"/></filter></defs><rect width="1000" height="270" fill="#07070a"/><path d="M0 212H1000V270H0Z" fill="#121118"/>';
+ for(let i=0;i<4;i++){const x=170+i*220,v=lev('bw',i,t),fx=prog(eff('fx'),i,t),a=v*(1-fx*.35*(1+Math.sin(t/260+i*1.7))/2);o+=`<path d="M${x-8} 22L${x-120} 215H${x+120}L${x+8} 22Z" fill="${css(G.bw.c[1],a*.34)}"/><ellipse cx="${x}" cy="218" rx="122" ry="15" fill="${css(G.bw.c[1],a*.4)}"/>`}
+ for(let i=0;i<4;i++){const x=200+i*200,c=mix(...G.fw.c,prog(eff('colour.fw'),i,t),eff('colour.fw').path);o+=`<ellipse cx="${x}" cy="244" rx="135" ry="24" filter="url(#bl)" fill="${css(c,lev('fw',i,t)*.95)}"/>`}
+ for(let i=0;i<4;i++){const x=275+i*150,e=eff('colour.sp'),c=mix(...G.sp.c,prog(e,i,t),e.path),p=prog(eff('position.sp'),i,t),tx=x+G.sp.p[0]+(G.sp.p[1]-G.sp.p[0])*p,v=lev('sp',i,t),gob=t>=chg(eff('beam.sp'));
+ o+=`<path d="M${x-4} 32L${tx-30} 226H${tx+30}L${x+4} 32Z" fill="${css(c,v*.5)}"/><ellipse cx="${tx}" cy="228" rx="34" ry="10" fill="${css(c,v*.95)}"/>`;if(gob)for(let k=0;k<5;k++)o+=`<ellipse cx="${tx-22+k*11}" cy="${225+(k%2)*6}" rx="4.5" ry="2.4" fill="#0b0b10" opacity=".75"/>`}
+ o+='<path d="M60 14H940" stroke="#4a4a56" stroke-width="5"/>';for(let i=0;i<4;i++)o+=`<rect x="${158+i*220}" y="12" width="24" height="13" rx="3" fill="#6c6c78"/><rect x="${265+i*150}" y="14" width="20" height="20" rx="6" fill="#8a8a96"/>`;
+ $('stage').innerHTML=o;$('ph').style.left=now/T*100+'%';$('clock').textContent=s1(now).padStart(5);$('scrub').value=now}
+function note(){const e=total();$('note').innerHTML=flat?'<b>As now:</b> one time and one curve. The spots swing, change colour, swap gobo and rise together, and the front wash goes through grey.':`<b>${s1(e)} in all</b>, from a ${s1(cue.dur)} fade. ${e>8000?'<b style="color:#fca5a5">The follow at 8s fires before the last lane ends.</b>':'Everything lands before the follow at 8s.'}`}
+function draw(){lanes();insp();stage();note();$('undo').disabled=!hist.length;$('mOwn').ariaPressed=!flat;$('mNow').ariaPressed=flat}
+const push=()=>{hist.push(JSON.stringify(own));if(hist.length>50)hist.shift()},set=(id,p)=>{own[id]={...own[id],...p}},rnd=v=>Math.round(v/100)*100,cl=(v,a,b)=>Math.max(a,Math.min(b,v));
+$('lanes').addEventListener('pointerdown',ev=>{const r=ev.target.closest('[data-id]');if(!r||r.classList.contains('ro'))return;const id=r.dataset.id,bx=ev.target.closest('.bx');if(!bx||flat){if(ev.target.closest('.lab')||bx){sel=id;draw()}return}
+ ev.preventDefault();sel=id;const h=ev.target.dataset.h,e={...eff(id)},l=L.find(x=>x.id==id),x0=ev.clientX,W=r.querySelector('.tr').clientWidth;let moved=false;draw();
+ const mv=m=>{const d=(m.clientX-x0)/W*T;if(!moved){if(Math.abs(m.clientX-x0)<3)return;moved=true;push()}
+ if(h=='a'){const s=rnd(cl(e.start+d,0,e.start+e.dur-200));set(id,{start:s,dur:e.start+e.dur-s})}else if(h=='b')set(id,{dur:rnd(cl(e.dur+d,200,T-e.start))});else set(id,{start:rnd(cl(e.start+d,0,T-e.dur))});draw()},
+ up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);removeEventListener('pointercancel',up)};addEventListener('pointermove',mv);addEventListener('pointerup',up);addEventListener('pointercancel',up)});
+$('lanes').addEventListener('click',ev=>{const b=ev.target.closest('button.lab');if(b&&ev.detail==0){sel=b.parentNode.dataset.id;draw();document.querySelector(`[data-id="${sel}"] .lab`).focus()}});
+$('insp').addEventListener('change',ev=>{const k=ev.target.id.slice(2);let v=ev.target.value;if(['start','dur','spread'].includes(k)){v=parseFloat(v);if(!isFinite(v))return draw();v=cl(Math.round(v*1000),k=='dur'?100:0,k=='spread'?2000:T)}if(k=='snap')v=+v;push();set(sel,{[k]:v});draw()});
+$('insp').addEventListener('click',ev=>{if(ev.target.id=='clear'){push();delete own[sel];draw()}});
+$('undo').onclick=()=>{own=JSON.parse(hist.pop());draw()};
+$('mOwn').onclick=()=>{flat=false;draw()};$('mNow').onclick=()=>{flat=true;draw()};
+const stop=()=>{cancelAnimationFrame(timer);timer=0;$('play').textContent='Play'};
+$('scrub').oninput=e=>{stop();now=+e.target.value;stage()};
+$('play').onclick=()=>{if(timer)return stop();const t0=performance.now(),fin=Math.min(T,total()+600);$('play').textContent='Stop';const f=t=>{now=Math.min(fin,Math.max(0,t-t0));stage();now<fin?timer=requestAnimationFrame(f):stop()};timer=requestAnimationFrame(f)};
+$('presets').innerHTML=Object.keys(PRE).map(k=>`<button>${k}</button>`).join('');$('presets').onclick=e=>{if(e.target.tagName!='BUTTON')return;push();own=structuredClone(PRE[e.target.textContent]);flat=false;draw()};
+$('paths').innerHTML=Object.entries(PATHS).map(([k,n])=>`<div class="k"><div class="sw" style="background:linear-gradient(90deg,${Array.from({length:21},(_,i)=>css(mix(...G.fw.c,i/20,k)))})"></div><span>${n}${k=='rgb'?', as the desk does now':''}</span></div>`).join('');
+const mini=b=>`<svg viewBox="0 0 120 20" preserveAspectRatio="none">${b.map(([s,d,c],i)=>`<rect x="${s*12}" y="${1+i*4.6}" width="${d*12}" height="3.2" rx="1.2" fill="${c}"/>`).join('')}</svg>`;
+$('tl').innerHTML=[['Q11','Terrace','3s','','','Evening','#ffb03b'],['Q12','Night garden','4s','','','Night','#2f56ff','live'],['Q13','Dawn','5s · 7s in all',mini([[0,3.5,'#d9d9e2'],[1.5,4.5,'#d9d9e2'],[0,6,'#d98fb0'],[.5,5.4,'#6aa8ff']]),'8s','Morning','#ffb03b','next'],['Q14','Bell','SNAP','','','Morning','#ffd58a']].map(r=>`<tr><td style="box-shadow:inset 3px 0 0 ${r[7]?`var(--${r[7]})`:'transparent'}"><span style="font-family:var(--mono);color:var(--dm)">${r[0]}</span> ${r[1]}</td><td>${r[2]}</td><td>${r[3]||'<span style="color:var(--dm)">as the fade</span>'}</td><td>${r[4]||'—'}</td><td><span class="p" style="background:#17433e;color:#a8efe4">${r[5]}</span></td><td><span class="p" style="background:${r[6]}38;border:1px solid ${r[6]}">75</span></td></tr>`).join('');
+draw();
+}</script></body></html>
