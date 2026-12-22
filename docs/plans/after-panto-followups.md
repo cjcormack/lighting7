@@ -195,7 +195,8 @@ screens before the GO stopped announcing the list: over 20 minutes of show load 
 `cueStackListChanged` frames against 147, one per cue edit, and the screens read 30 times a second against
 20. Every other window then followed about 2,300 GOs from run state alone, the Act 1 to Act 2 crossing
 included. **Then**: drop `CueStackList` from those three mutations' tags, and check the
-Show view, the cue table and the Prompt Book still follow a GO from run state alone.
+Show view, the cue table and the Prompt Book still follow a GO from run state alone. Taken by
+[`ui-latency-plan.md`](ui-latency-plan.md) session 1.
 
 The soak test of the WAL and GO changes on 14 December (the report is the artifact
 `https://claude.ai/artifact/DL8DrH2Zy6DVJA1ms9W1W2`) ran the Sleeping Beauty show under load on both
@@ -232,6 +233,7 @@ To reproduce: with Act 1 running, send `PATCH /api/rest/projects/24/cues/35 {"no
 
 **Then**: trace a PATCH with its knock-on work (a `cue.edit` span and `db.connection.acquire` after the
 response) to find what holds the writer, and move it off the writer or into the edit's own transaction.
+[`ui-latency-plan.md`](ui-latency-plan.md) session 4 cuts the journal's share and re-measures this.
 
 ### `AP-COLD-START-GO`
 

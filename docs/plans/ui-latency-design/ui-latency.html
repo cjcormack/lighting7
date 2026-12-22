@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Browser latency design</title>
+<meta name="claude:search" content="Lighting7 browser performance: why edits lag, the draw-at-once design, sessions">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one reading column in the family of the other design pages; desk drawings are dark in both themes, as the desk is. */
+:root {
+  --bg: #f5f4f7; --card: #ffffff; --fg: #1b1a20; --muted: #5e5b68; --line: #dddae3;
+  --accent: #6a3dcb; --accent-soft: #efe8fd; --amber: #8f5500; --amber-soft: #fbefd9;
+  --go: #1f7a45; --go-soft: #dcf2e4; --bad: #b42318; --bad-soft: #fde7e5;
+  --desk-bg: #0c0b10; --desk-panel: #15141b; --desk-raise: #1f1d27; --desk-line: #2c2a35;
+  --desk-fg: #ecebf1; --desk-muted: #a3a0ae; --desk-faint: #6d6a78;
+  --desk-violet: #a78bfa; --desk-amber: #f5b14a; --desk-blue: #2f7cf6; --desk-red: #ef4444;
+  --s-write: #3987e5; --s-read: #d95926; --s-draw: #199e70;
+  --display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --body: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #111015; --card: #1a1920; --fg: #f2f1f5; --muted: #a6a3b0; --line: #2c2a33;
+  --accent: #b597ff; --accent-soft: #2b2140; --amber: #f5c56b; --amber-soft: #3a2c10;
+  --go: #86efac; --go-soft: #173825; --bad: #fca5a5; --bad-soft: #3b1414; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #111015; --card: #1a1920; --fg: #f2f1f5; --muted: #a6a3b0; --line: #2c2a33;
+  --accent: #b597ff; --accent-soft: #2b2140; --amber: #f5c56b; --amber-soft: #3a2c10;
+  --go: #86efac; --go-soft: #173825; --bad: #fca5a5; --bad-soft: #3b1414; color-scheme: dark; }
+body { background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15px; line-height: 1.6; margin: 0; }
+.wrap { max-width: 1080px; margin: 0 auto; padding-block: 40px 72px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 60px; }
+.read { max-width: 760px; display: flex; flex-direction: column; gap: 14px; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; letter-spacing: -0.01em; }
+h1 { font-size: clamp(32px, 5vw, 48px); font-weight: 800; line-height: 1.04; }
+h2 { font-size: 25px; font-weight: 700; }
+h3 { font-size: 16px; font-weight: 700; }
+p { margin: 0; }
+a { color: var(--accent); }
+.eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.lede { font-size: 18px; color: var(--muted); max-width: 66ch; }
+.read p, .read li { color: var(--muted); }
+.read b, td b, .lede b, .callout b { color: var(--fg); font-weight: 600; }
+code { font-family: var(--mono); font-size: 0.86em; background: color-mix(in srgb, var(--line) 60%, transparent); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+section { display: flex; flex-direction: column; gap: 20px; scroll-margin-top: 16px; }
+.head { display: flex; flex-direction: column; gap: 8px; }
+.tag { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px; font-size: 12px; font-weight: 600; font-family: var(--mono); background: var(--accent-soft); color: var(--accent); white-space: nowrap; }
+.tag.back { background: var(--amber-soft); color: var(--amber); }
+.tag.both { background: var(--go-soft); color: var(--go); }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; min-width: 640px; }
+th { text-align: left; font-family: var(--mono); font-size: 11.5px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); padding: 8px 12px 8px 0; border-bottom: 1px solid var(--fg); }
+td { padding: 10px 12px 10px 0; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--muted); }
+td:first-child { color: var(--fg); font-weight: 600; }
+td.num, th.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+ul, ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.callout { border-left: 3px solid var(--accent); background: var(--card); padding: 12px 16px; border-radius: 0 8px 8px 0; color: var(--muted); font-size: 14.5px; max-width: 760px; }
+.callout.q { border-left-color: var(--amber); }
+.callout .k { font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--amber); display: block; margin-bottom: 4px; }
+.callout.a .k { color: var(--go); }
+.callout.a { border-left-color: var(--go); }
+nav.toc { display: flex; flex-wrap: wrap; gap: 6px 8px; }
+nav.toc a { text-decoration: none; font-size: 13px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--fg); background: var(--card); }
+nav.toc a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Desk drawings */
+.board { border: 1px solid var(--line); border-radius: 12px; background: var(--desk-bg); color: var(--desk-fg); overflow: hidden; font-size: 13px; line-height: 1.4; }
+.board-cap { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; padding: 9px 14px; background: var(--card); color: var(--fg); border-bottom: 1px solid var(--line); }
+.board-cap h3 { font-size: 14px; margin-right: auto; }
+.board-cap span { font-size: 12.5px; color: var(--muted); }
+.board-body { padding: 14px; }
+.pane-label { font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--desk-muted); margin-bottom: 8px; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 20px; }
+.two > div { min-width: 0; }
+
+.ctl { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin-bottom: 16px; }
+.seg { display: inline-flex; border: 1px solid var(--desk-line); border-radius: 8px; overflow: hidden; }
+.seg button, .btn { font: 500 13px var(--body); color: var(--desk-muted); background: var(--desk-panel); border: 0; padding: 8px 12px; min-height: 36px; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--desk-violet); color: #14101f; }
+.ctl label { display: inline-flex; gap: 8px; align-items: center; color: var(--desk-fg); min-height: 36px; cursor: pointer; }
+.ctl input { width: 17px; height: 17px; accent-color: var(--desk-violet); margin: 0; }
+.seg button:focus-visible, .cell:focus-visible, .ctl input:focus-visible, .bar:focus-visible { outline: 2px solid var(--desk-violet); outline-offset: 2px; }
+.mini { display: grid; grid-template-columns: minmax(84px, 1.3fr) repeat(4, minmax(44px, 1fr)); border: 1px solid var(--desk-line); border-radius: 8px; overflow: hidden; }
+.mini > * { border-bottom: 1px solid var(--desk-line); border-right: 1px solid var(--desk-line); min-height: 40px; display: flex; align-items: center; padding: 0 8px; min-width: 0; }
+.mini > :nth-child(5n) { border-right: 0; }
+.mini > :nth-last-child(-n+5) { border-bottom: 0; }
+.mini .h { color: var(--desk-muted); font-size: 11.5px; min-height: 32px; background: var(--desk-panel); }
+.mini .q { font-size: 12.5px; background: var(--desk-panel); gap: 6px; }
+.mini .q b { font-family: var(--mono); font-weight: 500; }
+.cell { font: 500 11.5px var(--mono); color: var(--desk-fg); background: transparent; border-top: 0; border-left: 0; border-radius: 0; cursor: pointer; justify-content: center; }
+.cell:hover { background: var(--desk-raise); }
+.cell[data-on="1"] { background: color-mix(in srgb, var(--c) 30%, var(--desk-bg)); box-shadow: inset 4px 0 0 var(--c); }
+.log { font-family: var(--mono); font-size: 12px; color: var(--desk-muted); margin-top: 10px; min-height: 38px; }
+.log b { color: var(--desk-fg); font-weight: 500; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--desk-muted); font-size: 12.5px; margin-bottom: 12px; }
+.legend i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.wf { display: grid; grid-template-columns: minmax(104px, 170px) 1fr; column-gap: 12px; row-gap: 5px; align-items: center; }
+.wf .n { font-family: var(--mono); font-size: 11.5px; color: var(--desk-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wf .t { position: relative; height: 16px; background: repeating-linear-gradient(90deg, var(--desk-line) 0 1px, transparent 1px 14.2857%); }
+.bar { position: absolute; top: 2px; height: 12px; border-radius: 0 4px 4px 0; min-width: 3px; padding: 0; border: 0; }
+.bar::after { content: ""; position: absolute; inset: -4px 0; }
+.bar.w { background: var(--s-write); } .bar.r { background: var(--s-read); } .bar.d { background: var(--s-draw); }
+.wf .lbl { position: absolute; top: 0; font-size: 11.5px; line-height: 16px; color: var(--desk-fg); white-space: nowrap; padding-left: 7px; pointer-events: none; }
+.wf .ax { position: relative; height: 18px; font-family: var(--mono); font-size: 11px; color: var(--desk-muted); }
+.wf .ax span { position: absolute; transform: translateX(-50%); } .wf .ax span:first-child { transform: none; } .wf .ax span:last-child { transform: translateX(-100%); }
+#tip { position: fixed; z-index: 9; pointer-events: none; background: var(--desk-raise); color: var(--desk-fg); border: 1px solid var(--desk-line); border-radius: 6px; padding: 6px 9px; font-size: 12.5px; max-width: 260px; }
+#tip[hidden] { display: none; }
+details { color: var(--muted); font-size: 14px; } summary { cursor: pointer; color: var(--accent); min-height: 28px; }
+
+.flow { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; gap: 10px; align-items: center; }
+.flow .op { font-family: var(--mono); font-size: 18px; color: var(--desk-muted); text-align: center; }
+.tier { border: 1px solid var(--desk-line); background: var(--desk-panel); border-radius: 8px; padding: 10px 12px; align-self: stretch; }
+.tier b { display: block; margin-bottom: 3px; } .tier span { color: var(--desk-muted); }
+.tier.new { border-color: var(--desk-violet); }
+@media (max-width: 640px) { .flow { grid-template-columns: 1fr; } .flow .op { transform: rotate(0); } }
+.states { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 16px; }
+.st { height: 40px; border: 1px solid var(--desk-line); border-radius: 6px; display: flex; align-items: center; justify-content: center; font: 500 12px var(--mono); margin-bottom: 8px; }
+.st.on { background: color-mix(in srgb, #d946ef 30%, var(--desk-bg)); box-shadow: inset 4px 0 0 #d946ef; }
+.st.wait { border-style: dashed; border-color: var(--desk-muted); color: var(--desk-muted); }
+.st.late { outline: 1.5px dashed var(--desk-amber); outline-offset: -1.5px; }
+.toast.bad { border-color: var(--desk-red); }
+.states b { display: block; } .states span { color: var(--desk-muted); }
+.toast { display: inline-block; border: 1px solid var(--desk-line); background: var(--desk-raise); border-radius: 8px; padding: 7px 11px; margin-top: 8px; color: var(--desk-fg) !important; }
+table.slim { min-width: 0; }
+@media (max-width: 640px) { .wf { grid-template-columns: 92px 1fr; column-gap: 8px; } .wf .ax span:nth-child(even):not(:last-child), .wf .ax span:nth-child(7) { display: none; } table.slim th, table.slim td { padding-right: 8px; } table.slim td.num, table.slim th.num { white-space: normal; } }
+@media (prefers-reduced-motion: no-preference) { .cell { transition: background-color 60ms; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="read">
+  <span class="eyebrow">Design, agreed 22 December 2026</span>
+  <h1>Making edits draw at once</h1>
+  <p class="lede">A click on a Timeline cell takes about <b>350 ms</b> to show here, and about <b>860 ms</b> with the browser slowed four times. The screen draws nothing until the desk has saved the change and the browser has read the stack again. The proposal is to draw the change first and let the desk confirm it, then remove the re-reading, re-rendering and export work behind it. Chris approved this design on 22 December; the plan is <code>docs/plans/ui-latency-plan.md</code>.</p>
+  <nav class="toc" aria-label="Sections">
+    <a href="#feel">Try it</a><a href="#why">Why it is slow</a><a href="#elsewhere">Elsewhere</a><a href="#design">The design</a><a href="#stalled">When saves stall</a><a href="#budgets">Budgets</a><a href="#sessions">Sessions</a><a href="#questions">Questions</a><a href="#declined">Not proposed</a><a href="#method">How it was measured</a>
+  </nav>
+</header>
+
+<section>
+  <div class="head"><h2>At a glance</h2></div>
+  <div class="scroll"><table>
+    <thead><tr><th>Cause</th><th>Today</th><th>Proposed</th><th>Size</th></tr></thead>
+    <tbody>
+      <tr><td>The screen waits for the desk</td><td>A Timeline click draws after the save and a re-read. About 1 in 10 of the browser's 260 writes draws its result early.</td><td>The click draws at once. A refusal takes it back and says why.</td><td><span class="tag">frontend</span></td></tr>
+      <tr><td>Everything is read again</td><td>One toggle sends 11 requests. The desk says "cues changed" without saying which, so any window showing cues re-reads its lists.</td><td>The save's answer carries the result, and other windows are told which records changed.</td><td><span class="tag both">both</span></td></tr>
+      <tr><td>Some reads are far too big</td><td>The Show view loads the whole 1.7 MB cue list to pick a name for a new separator.</td><td>It reads names only, or uses the list it already has.</td><td><span class="tag">frontend</span></td></tr>
+      <tr><td>Each save exports every cue</td><td>The undo history re-exports the project's whole cue folder inside the commit. A real save takes 121 ms against 37 ms for the same edit rolled back.</td><td>It exports the records the commit touched.</td><td><span class="tag back">backend</span></td></tr>
+      <tr><td>Every cell redraws</td><td>Selecting one Timeline cell redraws all 598 on screen.</td><td>A row redraws only when its own data or selection changes, and columns off screen are not drawn.</td><td><span class="tag">frontend</span></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="feel">
+  <div class="head"><span class="eyebrow">Try it</span><h2>The same click, today and proposed</h2></div>
+  <div class="read"><p>Click any cell in either grid; both get the click. <b>Today</b> waits for the measured median. <b>Proposed</b> waits for the budget this page sets, which nothing has met yet.</p></div>
+  <div class="board">
+    <div class="board-cap"><h3>Act 1, Timeline</h3><span>a model of the delay, not the real grid</span></div>
+    <div class="board-body">
+      <div class="ctl">
+        <div class="seg" role="group" aria-label="Browser speed"><button type="button" data-speed="1" aria-pressed="true">This container</button><button type="button" data-speed="4" aria-pressed="false">4× slower browser</button></div>
+        <label><input type="checkbox" id="refuse"> The desk refuses the next click</label>
+      </div>
+      <div class="two">
+        <div><div class="pane-label" id="lt">Today · 348 ms</div><div class="mini" id="gt"></div><p class="log" id="ot" aria-live="polite">Click a cell.</p></div>
+        <div><div class="pane-label" id="lp">Proposed · 50 ms</div><div class="mini" id="gp"></div><p class="log" id="op" aria-live="polite">Click a cell.</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="why">
+  <div class="head"><span class="eyebrow">Research</span><h2>Why it is slow</h2></div>
+  <div class="read">
+    <p>This is one toggle on <i>Sleeping Beauty</i>, Act 1, at full speed. The cell changes 314 ms after the click, once the save and the timeline read are both back. The other reads then compete with whatever you click next.</p>
+  </div>
+  <div class="board">
+    <div class="board-cap"><h3>One click, in milliseconds</h3><span>one measured example; hover or tab to a bar for its figures</span></div>
+    <div class="board-body">
+      <div class="legend"><span><i style="background:var(--s-write)"></i>the save</span><span><i style="background:var(--s-read)"></i>reading again</span><span><i style="background:var(--s-draw)"></i>the cell changes</span></div>
+      <div class="pane-label">Today · measured</div>
+      <div class="wf" id="wf1"></div>
+      <div class="pane-label" style="margin-top:20px">Proposed · the target</div>
+      <div class="wf" id="wf2"></div>
+    </div>
+  </div>
+  <details><summary>The same figures as a table</summary><div class="scroll"><table class="slim"><thead><tr><th>Request</th><th class="num">Starts</th><th class="num">Takes</th></tr></thead><tbody id="wft"></tbody></table></div></details>
+
+  <div class="read">
+    <h3>The save itself</h3>
+    <p>The same batch of edits takes 37 ms (median) when the desk rolls it back and 121 ms when it commits. Profiling 140 saves put about a third of the desk's samples in the undo history's export, which rebuilds the JSON of every cue in the project to find the one that changed. It runs on the desk's single writer connection, so anything else that writes waits for it.</p>
+    <h3>Drawing</h3>
+    <p>Toggling a cell costs 188 to 298 ms of script in the browser, and selecting one costs 71 to 131 ms before anything is sent. With the browser slowed four times, the save does not leave until 310 ms after the click. Drawing first will not feel instant on a slow machine unless this comes down too.</p>
+  </div>
+  <div class="scroll"><table class="slim">
+    <thead><tr><th>In production, last 30 days</th><th class="num">Typical (p50)</th><th class="num">Slow (p95)</th></tr></thead>
+    <tbody>
+      <tr><td>Save a Timeline edit</td><td class="num">177 ms</td><td class="num">980 ms</td></tr>
+      <tr><td>Read the timeline</td><td class="num">211 ms</td><td class="num">1,417 ms</td></tr>
+      <tr><td>Read the timeline's rig cells</td><td class="num">334 ms</td><td class="num">1,697 ms</td></tr>
+      <tr><td>Read the full cue list</td><td class="num">549 ms</td><td class="num">1,184 ms</td></tr>
+      <tr><td>Read the stack list, the most-called route</td><td class="num">98 ms</td><td class="num">689 ms</td></tr>
+    </tbody>
+  </table></div>
+  <div class="callout">These come from Sentry and mostly predate 1.11.4, which moved the screens' reads off the writer connection. 1.11.4 has only a handful of samples, too few to say how much it helped. The local measurements on this page do include it.</div>
+</section>
+
+<section id="elsewhere">
+  <div class="head"><span class="eyebrow">Elsewhere</span><h2>The same problem in other views</h2></div>
+  <div class="read"><p>Changing one cue makes most other open windows read again. The table shows what one edit costs each window. Editing a cue's note costs the same as editing its lighting.</p></div>
+  <div class="scroll"><table class="slim">
+    <thead><tr><th>Open window</th><th class="num">Requests</th><th class="num">Data</th><th>After</th></tr></thead>
+    <tbody>
+      <tr><td>Show, Table</td><td class="num">7</td><td class="num">1,850 KB</td><td>The changed cue and its row</td></tr>
+      <tr><td>Show, overview</td><td class="num">5</td><td class="num">1,820 KB</td><td>The changed stack's row</td></tr>
+      <tr><td>Cues</td><td class="num">2</td><td class="num">1,819 KB</td><td>The changed cue</td></tr>
+      <tr><td>Programmer, Busk, Prompt Book</td><td class="num">3 each</td><td class="num">88 KB each</td><td>The changed stack's row</td></tr>
+      <tr><td>Palettes, Looks, Patch List</td><td class="num">0</td><td class="num">0</td><td>Unchanged</td></tr>
+    </tbody>
+  </table></div>
+  <div class="read"><ul>
+    <li><b>The cue table</b> shows the old name for 145 to 243 ms after Enter.</li>
+    <li><b>Every sheet</b> shares the Timeline's selection code, so the Programmer's grid and the patch and library lists also redraw every row on each selection.</li>
+    <li><b>GO</b> also re-reads the whole stack list, which the follow-up <code>AP-SHOW-GO-REFETCH</code> already records.</li>
+    <li><b>The cue editor</b> is fine. It already draws from a local draft and saves behind you. Docked under the Timeline it writes the same cues, so there its saves join the Timeline's order and pause with it.</li>
+  </ul></div>
+</section>
+
+<section id="design">
+  <div class="head"><span class="eyebrow">The design</span><h2>Draw now, confirm after</h2></div>
+  <div class="read"><h3>1. The Timeline draws your changes over the desk's</h3>
+    <p>The browser keeps a short list of changes the desk has not confirmed. What you see is the desk's last timeline with those changes applied. They go to the desk one at a time, in order, so a quick second click builds on what is on screen. Today it builds on the old grid.</p></div>
+  <div class="board"><div class="board-body"><div class="flow">
+    <div class="tier"><b>The desk's timeline</b><span>The last state the desk sent.</span></div><div class="op">+</div>
+    <div class="tier new"><b>Unconfirmed changes</b><span>Q2.5 warm wash on<br>Q3 blue wash off</span></div><div class="op">=</div>
+    <div class="tier"><b>What you see</b><span>Drawn again whenever either side changes.</span></div>
+  </div></div></div>
+  <div class="read"><p>A change leaves the list only when the desk's state includes it, so a late read cannot flick a cell back. The browser's rules for each kind of change are a copy of the desk's, and one shared set of test cases holds the two together.</p></div>
+  <div class="board">
+    <div class="board-cap"><h3>What a cell shows</h3></div>
+    <div class="board-body"><div class="states">
+      <div><div class="st on">1</div><b>Clicked</b><span>Drawn as final at once. No spinner.</span></div>
+      <div><div class="st on">1</div><b>Confirmed</b><span>Nothing moves. The toast offers Undo, as today.</span></div>
+      <div><div class="st"></div><b>Refused</b><span>The cell goes back, and so do later changes that depended on it.</span><br><span class="toast">Not saved: <i>the desk's reason</i></span></div>
+      <div><div class="st wait">working</div><b>Only the desk can say</b><span>Copying states and some rig cells need the desk's calculation. They show a waiting mark until the answer.</span></div>
+    </div></div>
+  </div>
+  <div class="read">
+    <h3>2. The answer carries the result</h3>
+    <p>Saving an edit returns the changed rows and what follows from them, rig cells and Move in dark included. They go straight into the browser's copy. The window that made the change reads nothing again.</p>
+    <h3>3. Other windows are told what changed</h3>
+    <p>The undo history already works out exactly which records each commit touched. The desk sends that list as one message, <code>records.changed</code>, and each window reads only those records. Because it comes from the commit, it covers edits from the screens, MCP and control surfaces without changing each of the 60 or so places that announce a change today. Sync imports, similar bulk changes and commits the history could not follow still say "everything". A write that changes none of the history's records, such as a palette press or a universe's address, keeps its own message.</p>
+    <h3>4. A cheaper commit</h3>
+    <p>The export first reads its folder in a few queries, where today it goes cue by cue. It then narrows to the records the commit touched, and falls back to the whole folder when it cannot tell. A test compares the narrow result with the full one, because a missed record would be a missed undo.</p>
+    <h3>5. Sheets redraw only what changed</h3>
+    <p>A row redraws when its own data or its own selection changes. The Timeline also skips columns that are scrolled out of view, as it already does for rows.</p>
+  </div>
+  <div class="callout"><b>The show's output is unaffected.</b> GO's own path and the light output do not change, and drawing a change early sends nothing to the stage. A saved edit reaches the stage when it does today: a cue edit at <i>Update stage</i> or the next GO, a Look or palette value as soon as it saves.</div>
+</section>
+
+<section id="stalled">
+  <div class="head"><span class="eyebrow">When it goes wrong</span><h2>Saves that fall behind, or stop</h2></div>
+  <div class="read">
+    <p>Drawing early makes this matter more, because a change on screen may not be on the desk yet. Today a save has no time limit in the browser: if the desk hangs, the Timeline waits and says nothing. If the connection drops, the header says so and the Timeline does not.</p>
+    <p>The rule is that <b>the screen never looks saved for long when it is not</b>. A healthy save shows nothing extra. Past one second the Timeline says so, and past five seconds with no answer it stops taking edits.</p>
+  </div>
+  <div class="board">
+    <div class="board-cap"><h3>What the Timeline shows</h3><span>starting figures, to be tuned on a real desk</span></div>
+    <div class="board-body"><div class="states">
+      <div><div class="st on">1</div><b>Saving normally</b><span>Under 1 second. Nothing extra is drawn.</span></div>
+      <div><div class="st on late">1</div><b>Falling behind</b><span>The oldest change is over 1 second old. Unsaved cells get a dashed edge, and you can keep editing.</span><br><span class="toast">Saving 3 changes</span></div>
+      <div><div class="st on late">1</div><b>Too far behind</b><span>20 changes are waiting and the desk still answers. Sending goes on. Editing pauses until the list shrinks.</span><br><span class="toast">Saving is behind: 20 changes waiting.</span></div>
+      <div><div class="st on late">1</div><b>Stopped</b><span>No answer for 5 seconds, or the connection dropped. Editing pauses. Reading, GO and the other controls carry on.</span><br><span class="toast bad">3 changes not saved. The desk is not answering.</span></div>
+      <div><div class="st on late">1</div><b>Back again</b><span>A stopped desk answers. The browser reads the desk's state first, then drops what did save. Within 10 seconds of the first unsaved change it sends the rest itself. After that it asks.</span><br><span class="toast">3 changes not saved: <u>Save now</u> · <u>Discard</u></span></div>
+    </div></div>
+  </div>
+  <div class="read"><ul>
+    <li><b>Why it asks after a long gap.</b> A Look or palette value reaches live cues as soon as it saves, so a minute-old one landing by itself could move light mid-scene. A late cue edit would change what the next GO or <i>Update stage</i> sends. The browser already drops live commands sent while it is disconnected, for the same reason.</li>
+    <li><b>No change is applied twice.</b> When an answer is lost, the browser cannot know whether the save happened. Each change carries its own id, so the desk recognises one it has already saved. A restart or a history clear (a sync import, a snapshot restore, a venue change) makes the desk forget. The browser then compares states, and asks where it cannot tell.</li>
+    <li><b>A change that no longer fits is refused.</b> Unsaved changes are checked against the desk's current state before they are sent, and a refusal names the change.</li>
+    <li><b>Leaving.</b> Moving to another view keeps the unsaved changes and their warning. Closing or reloading the window asks first, because they are held only in that window.</li>
+    <li><b>Undo</b> still takes back one gesture at a time, since a backlog is sent one change after another and neither the browser nor the desk merges it. Undo and ⌘Z take back the newest unsaved change first. If that change is already on its way to the desk, the undo waits for its save.</li>
+  </ul></div>
+</section>
+
+<section id="budgets">
+  <div class="head"><span class="eyebrow">Budgets</span><h2>What "fast" means here</h2></div>
+  <div class="scroll"><table>
+    <thead><tr><th>Measure</th><th class="num">Today</th><th class="num">Budget</th><th class="num">Met in session</th><th>Held by</th></tr></thead>
+    <tbody>
+      <tr><td>Timeline click to drawn</td><td class="num">348 ms</td><td class="num">50 ms</td><td class="num">3</td><td>A timing in Sentry from every desk</td></tr>
+      <tr><td>The same, browser slowed 4×</td><td class="num">863 ms</td><td class="num">100 ms</td><td class="num">3</td><td>Measured at the end of each session</td></tr>
+      <tr><td>Requests per toggle, this window</td><td class="num">11</td><td class="num">1</td><td class="num">5</td><td>A test that counts requests</td></tr>
+      <tr><td>One edit's cost to another Show window</td><td class="num">1.8 MB</td><td class="num">Named records only</td><td class="num">5</td><td>The same test</td></tr>
+      <tr><td>A hung save to a warning</td><td class="num">Never</td><td class="num">1 s</td><td class="num">2</td><td>Tests that delay, drop and lose the answer</td></tr>
+      <tr><td>A real save against its dry run</td><td class="num">3.3×</td><td class="num">1.5×</td><td class="num">4</td><td>A test that counts database queries</td></tr>
+    </tbody>
+  </table></div>
+  <div class="read"><p>The tests in CI count requests and queries, which come out the same on any machine. The request budget is met in session 5, once the desk's messages name records; session 2 stops the click waiting for any of them, and session 3 brings the drawing cost down to its budget. Timings vary too much between CI runs to fail a build on, so they go to Sentry.</p></div>
+</section>
+
+<section id="sessions">
+  <div class="head"><h2>Recommended sessions</h2></div>
+  <div class="read"><p>Seven sessions, each one PR and useful on its own. Session 2 stops the click waiting for the desk, which is the lag you reported. Session 3 brings the drawing cost down to the budget.</p></div>
+  <div class="scroll"><table>
+    <thead><tr><th>Session</th><th>What you would notice</th><th>Work</th><th>Size</th></tr></thead>
+    <tbody>
+      <tr><td>1. Measure, and stop the waste</td><td>An edit stops reloading the 1.7 MB cue list in the Show view, and GO stops re-reading the stack list.</td><td>The click-to-drawn timing, the request-counting tests, the oversized read, and <code>AP-SHOW-GO-REFETCH</code>.</td><td><span class="tag">frontend</span></td></tr>
+      <tr><td>2. The Timeline draws at once</td><td>A cell changes when you click it, and quick clicks work.</td><td>Unconfirmed changes, refusals, answers that carry the result, and the rules for saves that fall behind or stop.</td><td><span class="tag both">both</span></td></tr>
+      <tr><td>3. Sheets redraw only what changed</td><td>Selecting and dragging keep up on every sheet, above all on a slower machine.</td><td>Row-level selection, and skipping off-screen Timeline columns.</td><td><span class="tag">frontend</span></td></tr>
+      <tr><td>4. A cheaper commit</td><td>Saves finish sooner and hold up other writes for less time.</td><td>The history export and the stack list's queries.</td><td><span class="tag back">backend</span></td></tr>
+      <tr><td>5. Messages that name records</td><td>A second screen stops reloading each time you edit on the first.</td><td><code>records.changed</code>, and windows that read by record.</td><td><span class="tag both">both</span></td></tr>
+      <tr><td>6. Cue table and stack edits</td><td>Names, times, order and new cues draw at once.</td><td>The same rule on the cue table, the stack list and its entries.</td><td><span class="tag both">both</span></td></tr>
+      <tr><td>7. Library and patch lists</td><td>Palettes, Looks, groups and the patch behave the same way.</td><td>The rule on the remaining lists, and a doc that says how a new edit follows it.</td><td><span class="tag both">both</span></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="questions">
+  <div class="head"><h2>Questions, answered 22 December</h2></div>
+  <div class="callout a"><span class="k">Question 1</span><b>How far should this go?</b><br><b>The Timeline, the cue table and stack edits, then the library and patch lists.</b> Stopping at the Timeline, or at show editing, was declined.</div>
+  <div class="callout a"><span class="k">Question 2</span><b>How should a change look before the desk confirms it?</b><br><b>As final, at once.</b> A refusal takes it back and a toast says why. A faint "saving" mark, and waiting for the save, were declined.</div>
+  <div class="callout a"><span class="k">Question 3</span><b>How should other windows learn what changed?</b><br><b>From the undo history's list of touched records, sent as one message.</b> Naming records at each call site, and reloading less often, were declined.</div>
+  <div class="callout a"><span class="k">Question 4</span><b>How far should the commit's cost be cut?</b><br><b>To the records the save touched, falling back to the whole folder.</b> Fewer queries alone, and moving the history out of the commit, were declined.</div>
+  <div class="callout a"><span class="k">Question 5</span><b>What should the Timeline do when saves stop?</b><br><b>Pause editing after 5 seconds, and keep everything else working.</b> Editing on with a warning, and taking the unsaved changes back at once, were declined.</div>
+  <div class="callout a"><span class="k">Question 6</span><b>What happens to unsaved changes when the desk comes back?</b><br><b>A gap under 10 seconds sends them; a longer one asks.</b> Always asking, and always sending, were declined.</div>
+  <div class="callout a"><span class="k">Question 7</span><b>Which session order?</b><br><b>Timeline first.</b> Doing the desk's work first was declined.</div>
+  <div class="callout a"><span class="k">Question 8</span><b>Which speed targets?</b><br><b>50 ms, and 100 ms with the browser slowed four times.</b> Looser targets, and failing CI on timings, were declined.</div>
+</section>
+
+<section id="declined">
+  <div class="head"><h2>Not proposed</h2></div>
+  <div class="read"><ul>
+    <li><b>A different data library, or a local database in the browser.</b> The current one supports drawing early, and 26 or so writes already do it. Replacing it would touch every view and fix neither the commit nor the drawing cost.</li>
+    <li><b>Only making the desk faster.</b> A save with no history cost would still take about 37 ms, plus a re-read and a redraw, before anything showed.</li>
+    <li><b>Changes to GO, the surfaces or sync.</b> The post-panto follow-ups cover those. Session 4 re-measures <code>AP-EDIT-HOLDS-WRITER</code>, since the same export may be what delays a GO after an edit.</li>
+  </ul></div>
+</section>
+
+<section id="method">
+  <div class="head"><h2>How it was measured</h2></div>
+  <div class="read"><ul>
+    <li>A real desk built from <code>main</code> at <code>01f345f</code>, running <i>Sleeping Beauty</i> on a 4-core Linux container, with headless Chromium at 1600 × 1000. Your own desk and laptop will give different figures.</li>
+    <li>Click timings are medians of 8 toggles at each speed. The ranges were 252 to 527 ms at full speed and 793 to 1,208 ms slowed.</li>
+    <li>Save timings are medians for the same batch, run as a dry run and for real.</li>
+    <li>Production figures are from Sentry over 30 days, across all releases. Browser-side samples there are too few to use, which is why session 1 adds a timing.</li>
+    <li>The commit's share comes from a profiler that cuts off deep call stacks, so "about a third" is approximate. The dry-run comparison is the firmer figure.</li>
+  </ul></div>
+</section>
+</div>
+<div id="tip" hidden role="tooltip"></div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var cues = [['Q1', 'Pre-show'], ['Q2', 'Palace'], ['Q2.5', 'Entrance'], ['Q3', 'Spell']];
+  var cols = [['Warm', '#f5b14a'], ['Blue', '#2f7cf6'], ['Ring', '#d946ef'], ['Wave', '#a78bfa']];
+  var speed = 1, freeAt = 0, times = { 1: { t: 348, p: 50, ans: 190 }, 4: { t: 863, p: 100, ans: 480 } };
+  var init = { '0-2': 1, '1-0': 1, '1-2': 1, '2-1': 1, '3-1': 1, '3-3': 1 };
+  function build(host) {
+    var h = '<div class="h">Cue</div>' + cols.map(function (c) { return '<div class="h">' + c[0] + '</div>'; }).join('');
+    cues.forEach(function (q, r) {
+      h += '<div class="q"><b>' + q[0] + '</b></div>';
+      cols.forEach(function (c, i) {
+        var k = r + '-' + i, on = init[k] ? 1 : 0;
+        h += '<button type="button" class="cell" data-k="' + k + '" data-on="' + on + '" aria-pressed="' + !!on + '" aria-label="' + q[0] + ' ' + c[0] + '" style="--c:' + c[1] + '">' + (on ? '1' : '') + '</button>';
+      });
+    });
+    host.innerHTML = h;
+  }
+  function flip(host, k) {
+    var el = host.querySelector('[data-k="' + k + '"]'), on = el.dataset.on === '1' ? 0 : 1;
+    el.dataset.on = on; el.textContent = on ? '1' : ''; el.setAttribute('aria-pressed', String(!!on));
+  }
+  build($('gt')); build($('gp'));
+  function click(e) {
+    var b = e.target.closest('.cell'); if (!b) return;
+    var k = b.dataset.k, T = times[speed], no = $('refuse').checked; $('refuse').checked = false;
+    $('ot').textContent = 'Waiting for the desk.'; $('op').textContent = 'Drawing.';
+    setTimeout(function () {
+      if (no) { $('ot').innerHTML = '<b>Refused.</b> The cell never changed.'; return; }
+      flip($('gt'), k); $('ot').innerHTML = '<b>Drawn after ' + T.t + ' ms.</b>';
+    }, no ? T.ans : T.t);
+    setTimeout(function () {
+      flip($('gp'), k); $('op').innerHTML = '<b>Drawn after ' + T.p + ' ms.</b> The desk is saving.';
+      // Saves go one at a time, so each answer comes after the one before it.
+      var now = performance.now();
+      freeAt = Math.max(now, freeAt) + Math.max(T.ans, no ? 700 : 0);
+      setTimeout(function () {
+        if (no) { flip($('gp'), k); $('op').innerHTML = '<b>Not saved.</b> The cell went back when the desk refused.'; }
+        else $('op').innerHTML = '<b>Drawn after ' + T.p + ' ms.</b> Saved.';
+      }, freeAt - now);
+    }, T.p);
+  }
+  $('gt').addEventListener('click', click); $('gp').addEventListener('click', click);
+  document.querySelectorAll('[data-speed]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      speed = +b.dataset.speed;
+      document.querySelectorAll('[data-speed]').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+      $('lt').textContent = 'Today · ' + times[speed].t + ' ms'; $('lp').textContent = 'Proposed · ' + times[speed].p + ' ms';
+    });
+  });
+
+  var MAX = 700;
+  var today = [['save the edit', 94, 97, 'w'], ['timeline', 193, 108, 'r'], ['cell changes', 314, 0, 'd'], ['cue locations', 193, 105, 'r'], ['show time', 193, 105, 'r'], ['rig columns', 193, 106, 'r'], ['stack list', 193, 106, 'r'], ['the cue', 193, 172, 'r'], ['move in dark', 193, 185, 'r'], ['rig cells', 193, 186, 'r'], ['every cue', 193, 450, 'r'], ['cue as output', 193, 506, 'r']];
+  var next = [['cell changes', 50, 0, 'd'], ['save the edit', 60, 97, 'w']];
+  function wf(host, rows, target) {
+    var h = '';
+    rows.forEach(function (r) {
+      var l = r[1] / MAX * 100, w = r[2] / MAX * 100, tip = r[2] ? r[0] + ': starts at ' + r[1] + ' ms, takes ' + r[2] + ' ms' : r[0] + ': ' + r[1] + ' ms after the click';
+      if (target) tip += ' (target)';
+      h += '<div class="n">' + r[0] + '</div><div class="t"><div class="bar ' + r[3] + '" tabindex="0" role="img" aria-label="' + tip + '" data-tip="' + tip + '" style="left:' + l + '%;width:' + (r[2] ? w + '%' : '4px') + '"></div>' + (r[2] ? '' : '<span class="lbl" style="left:' + l + '%">' + r[1] + ' ms</span>') + '</div>';
+    });
+    h += '<div></div><div class="ax">' + [0, 100, 200, 300, 400, 500, 600, 700].map(function (v) { return '<span style="left:' + v / MAX * 100 + '%">' + v + '</span>'; }).join('') + '</div>';
+    host.innerHTML = h;
+  }
+  wf($('wf1'), today); wf($('wf2'), next, true);
+  $('wft').innerHTML = today.map(function (r) { return '<tr><td>' + r[0] + '</td><td class="num">' + r[1] + ' ms</td><td class="num">' + (r[2] ? r[2] + ' ms' : '') + '</td></tr>'; }).join('');
+  var tip = $('tip');
+  function show(e) {
+    var b = e.target.closest && e.target.closest('.bar'); if (!b) { tip.hidden = true; return; }
+    tip.textContent = b.dataset.tip; tip.hidden = false;
+    var r = b.getBoundingClientRect(), x = Math.min(Math.max(8, e.clientX || r.left), innerWidth - tip.offsetWidth - 8);
+    tip.style.left = x + 'px'; tip.style.top = Math.max(8, r.top - tip.offsetHeight - 6) + 'px';
+  }
+  document.addEventListener('pointermove', show); document.addEventListener('focusin', show);
+  document.addEventListener('scroll', function () { tip.hidden = true; }, { passive: true });
+})();
+</script>
+
+</body>
+</html>

@@ -1,0 +1,296 @@
+# UI latency: edits that draw at once, and the work behind them cut down
+
+> **Document status: PLANNED, 2026-12-22.** Written from the design page Chris and Claude went
+> through that day, with his answers to its eight questions (all as recommended).
+> Seven sessions, each one PR, each stacked on the one before while that one is unmerged, each run by
+> `/next-session` (§5). The page and the record are in
+> [`ui-latency-design/INDEX.md`](ui-latency-design/INDEX.md).
+>
+> This plan sets behaviour, budgets and order. How each session is built is that session's to decide.
+> Where this document and the page disagree, this plan wins on behaviour and the page on layout and
+> copy.
+
+## 1. Context
+
+Chris's report, 2026-12-22: a change made in the Timeline view takes long enough to apply that the UI
+feels sluggish, and other views probably share the problem. They do.
+
+Measured at `01f345f` on a real desk running *Sleeping Beauty* (Act 1, 63 entries) in a 4-core Linux
+container with headless Chromium. `F/` is `frontend/src`; `K/` is
+`src/main/kotlin/uk/me/cormack/lighting7`.
+
+| Measure | Today |
+|---|---|
+| Timeline click to the cell changing, median of 8 | 348 ms |
+| The same with the browser slowed four times | 863 ms |
+| Requests one toggle sends | 11 |
+| What one cue edit makes another open Show window reload | about 1.8 MB |
+| The same batch of edits as a dry run, and for real (p50) | 37 ms, 121 ms |
+| Script to select one Timeline cell, with 598 mounted | 71 to 131 ms |
+| Old name still shown in the cue table after Enter | 145 to 243 ms |
+
+In production over the last 30 days, a Timeline save took 177 ms at p50 and 980 ms at p95, and the
+timeline read after it 211 ms and 1,417 ms. Most of those samples predate 1.11.4, which moved the
+screens' reads onto their own connections; the table above includes that change.
+
+Five causes:
+
+1. **The screen waits for the desk.** Nothing is drawn until the save and a read have both returned.
+   About 1 in 10 of the browser's 260 mutations draws its result early.
+2. **Everything is read again.** The save's answer does not carry the new state
+   (`F/api/stackTimelineApi.ts`), and `cueListChanged` and `cueStackListChanged` name no record, so
+   every window showing cues reloads its lists.
+3. **Some reads are far too big.** `F/components/runner/ShowView.tsx` loads the full 1.7 MB cue list to
+   name a new separator.
+4. **Each save exports every cue.** The undo journal (`K/history/JournalInterceptor.kt`) re-exports the
+   touched folder whole, inside the commit, on the one writer connection.
+5. **Every cell redraws.** The sheet kit (`F/components/sheet/`) hands each row the whole selection, so
+   any selection redraws every mounted row. The Timeline mounts every column, on screen or not.
+
+## 2. Decisions
+
+| # | Decision |
+|---|---|
+| D1 | **An edit draws at once, as final.** The browser draws the change before the desk answers, with no mark on it. |
+| D2 | **A refusal takes it back.** The change and any later one that depended on it are undone on screen, and a toast gives the desk's reason. |
+| D3 | **What only the desk can work out waits.** Copied states and rig cells the desk must cook show a waiting mark until the answer. |
+| D4 | **The Timeline draws unconfirmed changes over the desk's state.** Changes go to the desk one at a time, in order, and a change leaves the list only when the desk's state includes it. A late read never flicks a cell back. |
+| D5 | **The answer carries the result.** The window that made an edit reads nothing again. |
+| D6 | **The desk says which records changed.** One `records.changed` message, taken from the undo history's diff of the commit, covers edits from the screens, MCP and surfaces. A bulk change, or a commit the history could not follow, says *everything*. A write that changes no record the history holds keeps its own message. |
+| D7 | **The commit exports what it touched.** Fewer queries first, then only the touched records, falling back to the whole folder when it cannot tell. |
+| D8 | **A sheet redraws what changed.** A row redraws for its own data or its own selection. The Timeline mounts only the columns in view. |
+| D9 | **Saves that fall behind say so.** Past 1 second, unsaved cells get a dashed edge and the view counts them. Editing continues until 20 changes are waiting, then pauses until the list shrinks. The browser keeps sending throughout. |
+| D10 | **Saves that stop pause editing.** No answer for 5 seconds, or a dropped connection, pauses edits in that view and says how many are not saved. Reading, GO and every other control carry on. |
+| D11 | **When the desk returns, a short gap saves and a longer one asks.** The browser reads the desk's state first. Within 10 seconds of the first unsaved change it sends the rest; after that it offers *Save now* and *Discard*. A desk that is behind but still answering never triggers this. |
+| D12 | **Scope and order:** the Timeline, then the cue table and stack edits, then the library and patch lists. |
+
+The plan adds six of its own:
+
+- **P1: The show's output is not touched.** GO's own path, the FX tick and Art-Net output do not
+  change. Drawing a change early sends nothing to the stage. A saved edit reaches the stage when it
+  does today: a cue edit at *Update stage* or the next GO, a Look or palette value as soon as it saves.
+- **P2: No change is applied twice.** Each change carries an id, and the desk recognises one it has
+  already saved. The ids are in memory with the history, so a restart or a history clear (a sync
+  import, a snapshot restore, a venue change) forgets them. The browser then compares states, and asks
+  where it cannot tell.
+- **P3: One gesture is still one undo step.** A backlog is sent change by change, never merged. The desk
+  joins one source's writes to the same record within 1.5 seconds, so a backlog's gestures must be kept
+  apart there too.
+- **P4: The browser's rules are the desk's.** Where the browser predicts an edit's result, one shared
+  set of cases tests both sides, as the prompt book's match rule does.
+- **P5: CI counts, Sentry times.** CI fails on extra requests or database queries, which are the same on
+  any machine. Timings go to Sentry and into each session's write-up.
+- **P6: A missed undo is worse than a slow save.** The narrowed export must equal the full one in a test
+  over every folder. When in doubt it exports the folder.
+
+## 3. The model
+
+### What a view draws (D1 to D5)
+
+What you see is the desk's last known state with this window's unconfirmed changes applied. The
+unconfirmed changes belong to the window, not to one component, so moving to another view keeps them.
+A single-field edit elsewhere follows the same rule in its simplest form: change the cached record, and
+put it back on a refusal.
+
+### Budgets
+
+| Measure | Today | Budget | Met in session |
+|---|---|---|---|
+| Timeline click to drawn | 348 ms | 50 ms | 3 |
+| The same, browser slowed four times | 863 ms | 100 ms | 3 |
+| Requests per toggle, in the window that made it | 11 | 1 | 5 |
+| Another Show window, per cue edit | about 1.8 MB | the named records | 5 |
+| A real save against its dry run | 3.3× | 1.5× | 4 |
+| A hung save to a warning | never | 1 s | 2 |
+
+Session 2 stops the click waiting for the desk, and session 3 brings the drawing cost down to the
+budget. The desk's own unnamed messages still make the window read again behind it until session 5.
+
+### How a save goes wrong (D9 to D11, P2)
+
+| State | When | What the view does |
+|---|---|---|
+| Saving | under 1 second | nothing extra |
+| Falling behind | the oldest change is over 1 second old | dashed edge, *Saving 3 changes*, editing continues |
+| Too far behind | 20 changes waiting, the desk still answering | *Saving is behind: 20 changes waiting.* Sending goes on; editing pauses until the list shrinks |
+| Stopped | no answer for 5 seconds, or connection dropped | *3 changes not saved. The desk is not answering.* Editing pauses |
+| Back | a stopped desk answers again | reads the desk's state, drops what did save, then sends or asks (D11) |
+
+The figures are starting points for tuning on a real desk. Unsaved changes are checked against the
+desk's current state before they are sent, and one that no longer fits is refused by name. Closing or
+reloading the window with unsaved changes asks first, because only that window holds them.
+
+*Undo* and ⌘Z take back the newest unsaved change first. If that change is already on its way to the
+desk, the undo waits for its save.
+
+## 4. UX
+
+On the page (`ui-latency-design/ui-latency.html`, §"Draw now, confirm after" and §"Saves that fall
+behind, or stop"):
+
+- A healthy edit looks finished the moment it is made. The toast and its *Undo* look as they do
+  now.
+- A refused edit goes back, with the desk's reason in a toast.
+- A slow or stopped desk is stated in the view itself, with a count of what is not saved.
+- Selecting and dragging in any sheet keep up with the pointer.
+
+## 5. Implementation: seven sessions
+
+Each session is one PR. Each is run by `/next-session`, which cuts the branch, stacks it on the
+previous session's branch while that PR is open (on `main` once merged), records the previous
+session's PR and head SHA in the table below, and hands the session to `/verified-ship`. A session
+ends with its checks green (§"Pre-commit checks" in the root `CLAUDE.md`), the docs it names written,
+and its row marked *in review* with its branch. A session's PR is titled *UI latency: session N —
+title*. Never merge a later session's PR before an earlier one.
+
+Every session measures the budgets it names before and after, on the same machine, and records both in
+its PR and its section here.
+
+## Sessions
+
+| Session | Title | Status | Branch | PR | Head SHA |
+|---|---|---|---|---|---|
+| 1 | Measure, and stop the waste | planned | | | |
+| 2 | The Timeline draws at once | planned | | | |
+| 3 | Sheets redraw only what changed | planned | | | |
+| 4 | A cheaper commit | planned | | | |
+| 5 | Messages that name records | planned | | | |
+| 6 | Cue table and stack edits | planned | | | |
+| 7 | Library and patch lists | planned | | | |
+
+*Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
+fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
+the next; whoever merges the last fills its own.
+
+### Session 1 — Measure, and stop the waste
+
+- **Measure (P5):** the time from a gesture to its result being drawn, sent to Sentry. A way to repeat
+  this plan's local measurements, kept in the repo for the later sessions.
+- **Pin the requests:** tests that count what one Timeline toggle, one cue-table edit and one GO make
+  the browser request, at today's numbers. Later sessions lower them.
+- **Stop the waste:** the Show view no longer loads the full cue list, and other views that need only
+  cue names or ids stop loading it where a smaller read will do.
+- **`AP-SHOW-GO-REFETCH`:** a GO follows from the run state, with no reload of the stack list.
+- **Tests:** the request counts; the Show view, cue table and Prompt Book follow a GO.
+- **Docs:** `docs/observability-engineering.md` for the metric; the follow-up closed.
+- **Checks:** `npm run check:quick`. If the metric needs the backend, its package tests.
+
+### Session 2 — The Timeline draws at once
+
+- **Drawing (D1 to D4, P4):** unconfirmed changes over the desk's timeline, sent in order, taken back on
+  a refusal, with a waiting mark for what only the desk can work out.
+- **The answer (D5):** a timeline edit's answer carries the entries it changed and what the window
+  derives from them, rig cells and Move in dark included.
+- **Falling behind and stopping (D9 to D11, P2, P3):** the states in §3, a time limit on a save, the id
+  on each change, and the question on closing the window. Built so sessions 6 and 7 can reuse it.
+- **The docked cue editor:** it writes the same cues, so its saves share the Timeline's order and pause.
+- **Undo (P3):** it takes back an unsaved change as §3 says.
+- **Tests:** the shared cases on both sides; quick clicks that build on each other; a refusal in the
+  middle of a run; an answer that is slow, dropped, lost after the save, or late behind a read; 20
+  changes waiting on a desk that still answers; a desk restart and a history clear; a gap either side
+  of 10 seconds; Undo and ⌘Z before, during and after a save; a cue-editor save between two Timeline
+  edits.
+- **Docs:** `frontend/CLAUDE.md` gets the rule in a line; the detail goes in a frontend engineering doc.
+  `docs/api-reference.md` for the answer.
+- **Checks:** `npm run check:quick`, and the timeline-edit and history package tests.
+
+### Session 3 — Sheets redraw only what changed
+
+- **Rows (D8):** a selection redraws the rows it touches, on every sheet that uses the kit, the
+  programmer's included.
+- **Columns (D8):** the Timeline mounts the columns in view, keeping its frozen columns, group headers,
+  keyboard moves and drag selection.
+- **Data:** a changed cell redraws its row, not the grid.
+- **Budget:** 50 ms and 100 ms from click to drawn.
+- **Tests:** render counts for a selection and a toggle; selection, keyboard and drag across columns that
+  are not mounted.
+- **Docs:** the sheet kit's section in the frontend docs.
+- **Checks:** `npm run check` in full, since every sheet shares the kit.
+
+### Session 4 — A cheaper commit
+
+- **The export (D7, P6):** fewer queries for a folder, then only the touched records, with the
+  whole-folder fallback.
+- **The stack list:** its read in a fixed number of queries, whatever the number of stacks.
+- **Re-measure `AP-EDIT-HOLDS-WRITER`:** the journal is the likely cause of a GO delayed by an edit, and
+  unproven. Close the item if the delay has gone; otherwise record what was found in it.
+- **Budget:** a real save within 1.5× of its dry run.
+- **Tests:** narrowed export equal to full, over every folder and every kind of write the rich project
+  fixture can make; undo and redo unchanged; query counts for a save and for the stack list.
+- **Docs:** `docs/undo-engineering.md`; `FU-HISTORY-RESTAGE-COST` closed.
+- **Checks:** the full `./gradlew test` locally, since every write goes through the journal.
+
+### Session 5 — Messages that name records
+
+- **The message (D6):** `records.changed` after each commit, with the records, the window that made the
+  change and the change's id. *Everything* for a sync import, a snapshot restore, a history clear or a
+  commit in a project with no history.
+- **The browser:** a window re-reads the named records and what is derived from them, and ignores the
+  echo of its own confirmed change. The old messages stay for what listens to them on the desk.
+- **Outside the history:** a write that changes no record the history holds, such as a palette press or a
+  universe's address, keeps its own message, and browsers still follow it.
+- **Budget:** one request per toggle in the window that made it; named records only in the others.
+- **Tests:** a commit from each door names its records; a bulk change says everything; a palette or patch
+  change still reaches the views derived from it; a palette press and a universe's address still reach
+  other windows; rig cells and Move in dark are right after a toggle that read nothing; the request
+  counts from session 1 at their budgets.
+- **Docs:** `docs/websocket-engineering.md` and `docs/api-reference.md`.
+- **Checks:** the full suites locally, since every view's freshness depends on this.
+
+### Session 6 — Cue table and stack edits
+
+- **Edits (D1, D2, D5):** names, numbers, times, notes, order, separators, new and deleted cues, and
+  stack settings draw at once and take their result from the answer.
+- **Stalling (D9 to D11):** session 2's states on these views.
+- **Undo (P3):** gestures made separately stay separate entries when a backlog is sent.
+- **Tests:** each edit draws before its answer; a refusal restores it; two edits to one cue, sent
+  together from a backlog, undo one at a time; request counts per edit.
+- **Docs:** the rule's doc from session 2 lists what now follows it.
+- **Checks:** `npm run check:quick`, and the cue and cue-stack package tests.
+
+### Session 7 — Library and patch lists
+
+- **Edits:** palettes, Looks, groups, the patch and the remaining sheets on the same rule. An edit whose
+  result the browser cannot predict, such as a patch address the desk validates, may wait and say so.
+- **Undo (P3):** as session 6.
+- **Make it the default:** the doc says how a new edit follows the rule, and which kinds of edit are
+  exempt and why.
+- **Tests:** as session 6, for these lists.
+- **Docs:** the rule's doc; every budget re-measured and recorded in this plan.
+- **Checks:** `npm run check:quick`, and the package tests of each route touched.
+
+## 6. Migration
+
+None. No stored data, sync format or schema changes. A change's id lives in memory with the history,
+and is forgotten with it (P2). An older browser tab keeps working through a desk upgrade, because the old
+messages stay.
+
+## 7. Explicitly out of scope
+
+- A different data library, or a local database in the browser.
+- GO's own path, the surfaces and sync: `AP-GO-FROM-MEMORY`, `AP-SURFACE-INPUT-THREAD` and
+  `AP-SYNC-SHOW-SAFE` keep their own items.
+- Moving the undo history out of the commit.
+- Editing with no desk. Unsaved changes are held to survive a stall, not to work offline.
+- The programmer's live values, which go over the WebSocket, and the cue editor's own drafting, which
+  already draws at once. Its saves under the Timeline are in session 2.
+
+## 8. Follow-ups
+
+- Session 1 takes `AP-SHOW-GO-REFETCH`. Session 4 takes `FU-HISTORY-RESTAGE-COST` and re-measures
+  `AP-EDIT-HOLDS-WRITER`. Each session closes its own.
+- The `AP-` items were held until the pantomime run is over. Merging a session changes no running desk;
+  Chris chooses the release that carries it.
+
+## 9. Verification
+
+- **Session 1:** the Show view opens and follows GOs without a full cue list in the network log.
+- **Session 2:** on Act 1's Timeline, five quick clicks draw as they are made and all save. With the
+  desk's process paused, the view warns and then stops taking edits; resumed, nothing is lost or
+  applied twice.
+- **Session 3:** dragging a selection across the Timeline keeps up on Chris's laptop.
+- **Session 4:** undo and redo of a cue, stack, palette and patch edit restore exactly what they did
+  before.
+- **Session 5:** an edit on one screen appears on a second, whose network log shows only that record.
+- **Session 6:** a cue rename, a reorder and a new cue draw at once in the cue table.
+- **Session 7:** the budgets table in §3, measured again, with every row met or its miss explained.
