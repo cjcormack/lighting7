@@ -728,9 +728,9 @@ the `PhaseSource` the compose pass hands them:
 
 ```kotlin
 private suspend fun runFade(outgoingCueId, incomingCueId, durationMs, easingCurve) {
-    val startTime = System.currentTimeMillis()
+    val startedAtMs = clock() // the driver's: CueStackManager.crossfadeClock, the system's on the desk
     while (true) {
-        val progress = (elapsed / durationMs).coerceIn(0.0, 1.0)
+        val progress = ((clock() - startedAtMs) / durationMs).coerceIn(0.0, 1.0)
         val eased = easingCurve.apply(progress)
         // Outgoing: 1→0, Incoming: 0→1 — one map, so the engine republishes once per tick
         fxEngine.cueLayer.updateFadeWeights(buildMap {

@@ -3,7 +3,9 @@ package uk.me.cormack.lighting7.fx
 import io.ktor.server.testing.testApplication
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import org.junit.After
 import org.junit.Test
 import uk.me.cormack.lighting7.models.CueStackType
 import uk.me.cormack.lighting7.models.DaoCue
@@ -16,6 +18,8 @@ import uk.me.cormack.lighting7.testsupport.RouteIntegrationTest
 import uk.me.cormack.lighting7.testsupport.WindowedSlider
 import uk.me.cormack.lighting7.testsupport.mountTestApp
 import java.time.Duration
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.abs
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -30,14 +34,23 @@ import kotlin.test.assertTrue
  * the release running beside its own fade.
  *
  * One stack, `S`: s1 → C1 (hex-1's dimmer, no fade), s2 → C2 (hex-2's dimmer, its own fade). Weights are
- * read off the cue layer directly, so a timing assertion is about the fade and not about the rig.
+ * read off the cue layer directly, so a timing assertion is about the fade and not about the rig. The
+ * fades run on [now], which only [step] moves, so a fade never gets ahead of the test and every weight is
+ * exact.
  */
 class CueStackManagerTest : RouteIntegrationTest() {
+
+    /** A fade's loop ends only when its clock reaches the fade's end, and closing the show does not stop it. */
+    @After
+    fun endEveryFade() = step(60_000)
 
     private data class Rig(val stack: Int, val c1: Int, val c2: Int, val s1: Int, val s2: Int)
 
     private val manager get() = state.show.cueStackManager
     private val cueLayer get() = state.show.fxEngine.cueLayer
+
+    /** The crossfade clock, in ms. */
+    private val now = AtomicLong(1_000_000)
 
     private fun seed(
         releaseMs: Long = 600,
@@ -46,6 +59,7 @@ class CueStackManagerTest : RouteIntegrationTest() {
         releaseAtEnd: Boolean = false,
         followMs: Long? = null,
     ): Rig {
+        manager.crossfadeClock = now::get
         LocateTestSupport.seedHex(state, projectId, "hex-1", 1)
         LocateTestSupport.seedHex(state, projectId, "hex-2", 21)
         return transaction(state.database) {
@@ -84,7 +98,29 @@ class CueStackManagerTest : RouteIntegrationTest() {
 
     private fun weight(cueId: Int) = cueLayer.fadeWeightOf(cueId)
 
-    private fun pause(ms: Long) = runBlocking { delay(ms) }
+    private fun step(ms: Long) {
+        now.addAndGet(ms)
+    }
+
+    private fun await(what: () -> String, condition: () -> Boolean) = runBlocking {
+        val met = withTimeoutOrNull(10_000) {
+            while (!condition()) delay(5)
+            true
+        }
+        assertTrue(met == true, what())
+    }
+
+    /** Wait for the fade's loop to bring [cueId] to [expected], the weight the held clock gives. */
+    private fun awaitWeight(cueId: Int, expected: Double) =
+        await({ "cue $cueId at $expected, stands at ${weight(cueId)}" }) { onStage(cueId) && abs(weight(cueId) - expected) < EPSILON }
+
+    private fun awaitOff(cueId: Int, why: String = "off stage") =
+        await({ "$why: cue $cueId stands at ${weight(cueId)}" }) { !onStage(cueId) }
+
+    private fun assertWeight(cueId: Int, expected: Double, why: String) = assertEquals(expected, weight(cueId), EPSILON, why)
+
+    /** Give a fade's loop time for several ticks, before asserting that it changed nothing. */
+    private fun letTick() = runBlocking { delay(100) }
 
     @Test
     fun `a stop reads stopped at once and fades its cue out over the release time`() = testApplication {
@@ -98,10 +134,10 @@ class CueStackManagerTest : RouteIntegrationTest() {
         assertNull(manager.runState.runStateFor(state, rig.stack).activeCueId)
         assertFalse(manager.holds.isHeld(rig.c1), "its hold is gone")
         assertTrue(onStage(rig.c1), "but its light is still fading")
-        pause(300)
-        assertTrue(weight(rig.c1) in 0.15..0.85, "half way through, at ${weight(rig.c1)}")
-        pause(600)
-        assertFalse(onStage(rig.c1), "and gone once the release ends")
+        step(300)
+        awaitWeight(rig.c1, 0.5)
+        step(300)
+        awaitOff(rig.c1, "gone once the release ends")
     }
 
     @Test
@@ -110,20 +146,20 @@ class CueStackManagerTest : RouteIntegrationTest() {
         val rig = seed(releaseMs = 800, c2FadeMs = 1_000)
         manager.activateEntry(state, rig.stack, rig.s1)
         manager.advanceStack(state, rig.stack, CueStackManager.AdvanceDirection.FORWARD)
-        pause(400)
-        val incoming = weight(rig.c2)
-        val outgoing = weight(rig.c1)
-        assertTrue(incoming in 0.2..0.7, "C2 part way in, at $incoming")
+        step(400)
+        awaitWeight(rig.c2, 0.4)
+        awaitWeight(rig.c1, 0.6)
 
         manager.stopStack(state, rig.stack)
 
-        assertTrue(weight(rig.c2) <= incoming + 0.05, "C2 starts its release where it stood, not at 1 (${weight(rig.c2)})")
-        assertTrue(weight(rig.c1) <= outgoing + 0.05, "and C1, still going out, keeps going out (${weight(rig.c1)})")
-        pause(200)
-        assertTrue(weight(rig.c2) < incoming, "both are falling")
-        pause(900)
-        assertFalse(onStage(rig.c2))
-        assertFalse(onStage(rig.c1))
+        assertWeight(rig.c2, 0.4, "C2 starts its release where it stood, not at 1")
+        assertWeight(rig.c1, 0.6, "and C1, still going out, goes on from where it stood")
+        step(200)
+        awaitWeight(rig.c2, 0.3)
+        awaitWeight(rig.c1, 0.45)
+        step(600)
+        awaitOff(rig.c2)
+        awaitOff(rig.c1)
     }
 
     @Test
@@ -136,7 +172,8 @@ class CueStackManagerTest : RouteIntegrationTest() {
         manager.stopStack(state, rig.stack)
 
         assertEquals(1.0, weight(rig.c1))
-        pause(600)
+        step(400)
+        letTick()
         assertTrue(onStage(rig.c1), "the press keeps it")
         assertEquals(1.0, weight(rig.c1))
     }
@@ -147,16 +184,16 @@ class CueStackManagerTest : RouteIntegrationTest() {
         val rig = seed(releaseMs = 600, c2FadeMs = 1_000)
         manager.activateEntry(state, rig.stack, rig.s1)
         manager.advanceStack(state, rig.stack, CueStackManager.AdvanceDirection.FORWARD)
-        pause(300)
+        step(300)
+        awaitWeight(rig.c1, 0.7)
         manager.holds.takeLooseCue(state, rig.c2)
-        val outgoing = weight(rig.c1)
 
         manager.stopStack(state, rig.stack)
 
         assertEquals(1.0, weight(rig.c2), "the press holds C2, so it is not left part-faded")
-        assertTrue(weight(rig.c1) <= outgoing + 0.05)
-        pause(900)
-        assertFalse(onStage(rig.c1), "C1 went out")
+        assertWeight(rig.c1, 0.7, "C1 goes on from where it stood")
+        step(600)
+        awaitOff(rig.c1, "C1 went out")
         assertEquals(1.0, weight(rig.c2))
     }
 
@@ -216,15 +253,16 @@ class CueStackManagerTest : RouteIntegrationTest() {
         val rig = seed(releaseMs = 800)
         manager.activateEntry(state, rig.stack, rig.s1)
         manager.stopStack(state, rig.stack)
-        pause(300)
-        val before = weight(rig.c1)
+        step(300)
+        awaitWeight(rig.c1, 0.625)
 
         assertEquals(0, manager.stopStack(state, rig.stack))
 
         assertTrue(onStage(rig.c1), "the release runs on")
-        assertTrue(weight(rig.c1) <= before + 0.02, "from where it was, not restarted")
-        pause(800)
-        assertFalse(onStage(rig.c1))
+        step(200)
+        awaitWeight(rig.c1, 0.375)
+        step(300)
+        awaitOff(rig.c1, "on its own time, not restarted")
     }
 
     @Test
@@ -263,8 +301,8 @@ class CueStackManagerTest : RouteIntegrationTest() {
         assertEquals(rig.c1, run.nextCueId, "a start would fire its first cue")
         assertTrue(rig.stack in manager.runState.stacksWithRunState(), "so a window connecting later is told")
         assertTrue(onStage(rig.c2), "fading, not snapped")
-        pause(800)
-        assertFalse(onStage(rig.c2))
+        step(500)
+        awaitOff(rig.c2)
 
         manager.go(state, rig.stack)
         assertFalse(manager.runState.runStateFor(state, rig.stack).releasedAtEnd, "until its next start")
@@ -285,11 +323,14 @@ class CueStackManagerTest : RouteIntegrationTest() {
         mountTestApp(state)
         val rig = seed(releaseMs = 300, releaseAtEnd = true, followMs = 100)
         manager.activateEntry(state, rig.stack, rig.s1)
-        pause(450)
-        assertFalse(manager.isStackActive(rig.stack), "s1 followed into s2, which followed into the release")
+        await({ "s1 followed into s2, which followed into the release" }) {
+            !manager.isStackActive(rig.stack) && manager.runState.isReleasedAtEnd(rig.stack)
+        }
         assertTrue(manager.runState.runStateFor(state, rig.stack).releasedAtEnd)
-        pause(500)
-        assertFalse(onStage(rig.c2))
+        // The follow runs on the real clock, and the release may not have started yet.
+        await({ "the release running" }) { manager.isReleasing(rig.stack) }
+        step(300)
+        awaitOff(rig.c2)
     }
 
     @Test
@@ -298,12 +339,14 @@ class CueStackManagerTest : RouteIntegrationTest() {
         val rig = seed(releaseMs = 600)
         manager.activateEntry(state, rig.stack, rig.s1)
         manager.stopStack(state, rig.stack)
-        pause(250)
+        step(250)
+        awaitWeight(rig.c1, 1 - 250.0 / 600)
 
         manager.go(state, rig.stack)
 
         assertEquals(1.0, weight(rig.c1), "a start snaps on")
-        pause(600)
+        step(350)
+        letTick()
         assertEquals(1.0, weight(rig.c1), "and the cancelled release does not take it down")
         assertTrue(onStage(rig.c1))
     }
@@ -314,21 +357,20 @@ class CueStackManagerTest : RouteIntegrationTest() {
         val rig = seed(releaseMs = 800, c2FadeMs = 800)
         manager.activateEntry(state, rig.stack, rig.s1)
         manager.stopStack(state, rig.stack)
-        pause(300)
-        val released = weight(rig.c1)
+        step(300)
+        awaitWeight(rig.c1, 0.625)
 
         manager.activateEntry(state, rig.stack, rig.s2)
 
         assertTrue(onStage(rig.c1), "C1 is not snapped off")
-        assertTrue(weight(rig.c1) <= released + 0.05, "and goes on from where it stood (${weight(rig.c1)})")
-        val arriving = weight(rig.c2)
-        assertTrue(arriving < 0.3, "C2 fades in from nothing, at $arriving")
-        pause(250)
-        assertTrue(weight(rig.c1) < released, "C1 still falling")
-        assertTrue(weight(rig.c2) > arriving, "C2 rising")
-        pause(800)
-        assertFalse(onStage(rig.c1), "C1 gone at its release's end")
-        assertEquals(1.0, weight(rig.c2))
+        assertWeight(rig.c1, 0.625, "and goes on from where it stood")
+        assertWeight(rig.c2, 0.0, "C2 fades in from nothing")
+        step(200)
+        awaitWeight(rig.c1, 0.375)
+        awaitWeight(rig.c2, 0.25)
+        step(600)
+        awaitOff(rig.c1, "C1 gone at its release's end")
+        awaitWeight(rig.c2, 1.0)
         assertTrue(manager.isStackActive(rig.stack))
     }
 
@@ -337,26 +379,21 @@ class CueStackManagerTest : RouteIntegrationTest() {
         mountTestApp(state)
         val rig = seed(releaseMs = 800, c2FadeMs = 400)
         manager.activateEntry(state, rig.stack, rig.s2)
-        pause(500)
+        step(400)
+        awaitWeight(rig.c2, 1.0)
         manager.stopStack(state, rig.stack)
-        pause(300)
-        val stood = weight(rig.c2)
-        assertTrue(stood in 0.2..0.9, "part way down, at $stood")
+        step(300)
+        awaitWeight(rig.c2, 0.625)
 
         manager.activateEntry(state, rig.stack, rig.s2)
 
-        var last = weight(rig.c2)
-        val started = System.currentTimeMillis()
-        while (System.currentTimeMillis() - started < 380) {
-            val now = weight(rig.c2)
-            assertTrue(now >= stood - 0.02, "never below where it stood ($stood): $now")
-            last = now
-            pause(20)
-        }
-        assertTrue(last > stood, "and rising, at $last")
-        pause(100)
-        assertEquals(1.0, weight(rig.c2), "full at the fade's end")
-        pause(500)
+        assertWeight(rig.c2, 0.625, "from where it stood")
+        step(200)
+        awaitWeight(rig.c2, 0.8125)
+        step(200)
+        awaitWeight(rig.c2, 1.0)
+        step(100)
+        letTick()
         assertTrue(onStage(rig.c2), "the release's end does not drop it")
         assertEquals(1.0, weight(rig.c2))
     }
@@ -366,28 +403,24 @@ class CueStackManagerTest : RouteIntegrationTest() {
         mountTestApp(state)
         val rig = seed(releaseMs = 2_000, c1FadeMs = 400, c2FadeMs = 100)
         manager.activateEntry(state, rig.stack, rig.s1)
-        pause(500)
+        step(400)
+        awaitWeight(rig.c1, 1.0)
         manager.stopStack(state, rig.stack)
-        pause(200)
+        step(200)
+        awaitWeight(rig.c1, 0.9)
         manager.activateEntry(state, rig.stack, rig.s2)
-        pause(300)
+        step(300)
+        awaitWeight(rig.c2, 1.0)
+        awaitWeight(rig.c1, 0.75)
         assertTrue(manager.isStackActive(rig.stack), "live on C2, C1's release detached")
-        val stood = weight(rig.c1)
-        assertTrue(stood in 0.3..0.95, "C1 part way down, at $stood")
 
         manager.activateEntry(state, rig.stack, rig.s1)
 
-        var last = weight(rig.c1)
-        val started = System.currentTimeMillis()
-        while (System.currentTimeMillis() - started < 350) {
-            val now = weight(rig.c1)
-            assertTrue(now >= stood - 0.05, "never below where it stood ($stood): $now")
-            last = now
-            pause(20)
-        }
-        assertTrue(last > stood, "and rising, at $last")
-        pause(200)
-        assertEquals(1.0, weight(rig.c1), "full at the fade's end")
+        assertWeight(rig.c1, 0.75, "from where it stood")
+        step(200)
+        awaitWeight(rig.c1, 0.875)
+        step(200)
+        awaitWeight(rig.c1, 1.0)
     }
 
     @Test
@@ -403,9 +436,9 @@ class CueStackManagerTest : RouteIntegrationTest() {
 
         assertTrue(onStage(rig.c1), "C1's release runs on")
         assertNotNull(manager.holds.ranks.placeOf(rig.stack), "so the stack keeps its rank")
-        pause(1_000)
-        assertFalse(onStage(rig.c1))
-        assertNull(manager.holds.ranks.placeOf(rig.stack), "and gives it up at the release's end")
+        step(800)
+        awaitOff(rig.c1)
+        await({ "and gives it up at the release's end" }) { manager.holds.ranks.placeOf(rig.stack) == null }
     }
 
     @Test
@@ -413,8 +446,8 @@ class CueStackManagerTest : RouteIntegrationTest() {
         mountTestApp(state)
         val rig = seed(c2FadeMs = 300)
         manager.activateEntry(state, rig.stack, rig.s2)
-        pause(400)
-        assertEquals(1.0, weight(rig.c2))
+        step(300)
+        awaitWeight(rig.c2, 1.0)
 
         runBlocking { state.projectManager.switchProject(projectId, reload = true) }
 
@@ -475,5 +508,10 @@ class CueStackManagerTest : RouteIntegrationTest() {
         assertEquals(rig.s1, manager.getActiveEntryId(rig.stack))
         assertTrue(onStage(rig.c1))
         assertEquals(listOf(CueStackManager.LandedGo(rig.stack, rig.s1, inRunningOrder = true, fireEvents = true)), heard)
+    }
+
+    private companion object {
+        /** For the rounding of a weight's arithmetic, not for time. */
+        const val EPSILON = 1e-9
     }
 }

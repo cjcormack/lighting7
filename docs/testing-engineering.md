@@ -174,6 +174,11 @@ leaves out the channel its Pulse drives; see [`plans/flaky-tests-plan.md`](plans
 The same goes for a running wall-clock effect's `accumulatedScaledMs`: every pass advances it, so
 `FxOwnTempoTimingTest` asserts it inside a band rather than exactly.
 
+A cue's crossfade or release moves between two reads as well. `CueStackManager.crossfadeClock` paces
+their weights: `CueStackManagerTest` holds it, steps it, and waits for the fade's loop to reach the exact
+weight, rather than sleeping through a real fade and asserting a band. A fade on a held clock never ends by
+itself, and closing the show does not stop its loop, so the class steps past every fade in its `@After`.
+
 `RouteIntegrationTest` puts a 60 s `Timeout` rule on every test so a hung one fails loudly
 instead of stalling the run until the worker idle timeout (~30 min). Note that JUnit 4's
 `Timeout` runs the test body on a *separate thread*, which changes thread confinement.

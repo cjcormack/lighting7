@@ -47,6 +47,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 internal class CueCrossfadeDriver(
     private val fxEngine: FxEngine,
+    private val clock: () -> Long,
 ) {
     /**
      * A stack's in-flight fade.
@@ -121,7 +122,7 @@ internal class CueCrossfadeDriver(
         incomingFrom: Double = 0.0,
     ) {
         val fade = Fade(stackId)
-        fade.startedAtMs = System.currentTimeMillis()
+        fade.startedAtMs = clock()
         fade.durationMs = durationMs
         fade.easingCurve = easingCurve
         // Recorded before the launch: the coroutine clears it on completion, and a fade short
@@ -162,6 +163,7 @@ internal class CueCrossfadeDriver(
         pacedBy: Int? = null,
     ) {
         val fade = Fade(stackId)
+        fade.startedAtMs = clock()
         fade.releasing.putAll(fromWeights)
         fade.durationMs = durationMs
         fade.easingCurve = easingCurve
@@ -175,10 +177,7 @@ internal class CueCrossfadeDriver(
             pacer.riders += fade
             true
         }
-        if (!paced) {
-            fade.startedAtMs = System.currentTimeMillis()
-            launchRelease(fade)
-        }
+        if (!paced) launchRelease(fade)
     }
 
     /** Run [fade]'s release on its own clock, from [Fade.startedAtMs]. */
@@ -380,7 +379,7 @@ internal class CueCrossfadeDriver(
     }
 
     private fun progressOf(fade: Fade): Double =
-        ((System.currentTimeMillis() - fade.startedAtMs).toDouble() / fade.durationMs).coerceIn(0.0, 1.0)
+        ((clock() - fade.startedAtMs).toDouble() / fade.durationMs).coerceIn(0.0, 1.0)
 
     companion object {
         /** Tick interval for crossfade envelope updates (≈60fps). */
