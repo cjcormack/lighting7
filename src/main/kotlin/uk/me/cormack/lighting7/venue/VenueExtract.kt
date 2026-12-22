@@ -352,6 +352,7 @@ class VenueExtract(private val state: State) {
             finishColour = element.finishColour
             finishPattern = element.finishPattern
             emissive = element.emissive
+            finishUvGlow = element.finishUvGlow
             params = element.params
             hidden = element.hidden
             sortOrder = element.sortOrder

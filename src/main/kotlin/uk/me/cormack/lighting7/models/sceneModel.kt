@@ -79,6 +79,8 @@ data class ModelPart(
     val colour: String? = null,
     val pattern: SurfacePattern? = null,
     val emissive: Boolean? = null,
+    /** What it glows under UV, `#rrggbb`; absent is the element's, `#000000` none. */
+    val uvGlow: String? = null,
     val texture: PartTexture? = null,
     /** False: drawn, but neither shadowing nor stopping a beam — a small detail not worth a collider. */
     val shadow: Boolean? = null,
@@ -273,11 +275,12 @@ private fun readPart(
     val colour = normaliseFinishColour(r.string("colour"), "$where.colour", problems)
     val pattern = r.enum<SurfacePattern>("pattern")
     val emissive = r.bool("emissive")
+    val uvGlow = normaliseFinishColour(r.string("uvGlow"), "$where.uvGlow", problems)
     val shadow = r.bool("shadow")
     val texture = r.obj("texture")?.let { readTexture(it, "$where.texture", problems, imageStored) }
     var part = ModelPart(
         shape = shape, name = name, x = x, y = y, z = z, yawDeg = yaw, pitchDeg = pitch, rollDeg = roll,
-        colour = colour, pattern = pattern, emissive = emissive, texture = texture, shadow = shadow,
+        colour = colour, pattern = pattern, emissive = emissive, uvGlow = uvGlow, texture = texture, shadow = shadow,
     )
     val size = 0.001
     part = when (shape) {

@@ -1991,7 +1991,8 @@ duplicate it. The design record is `docs/plans/completed/stage-view-design/INDEX
 | `position_x/y/z` | The origin (metres, the frame above): the centre of the footprint; for `SEATING`, the centre of the first row. **Z is the base**, except a **`PLATFORM`'s, which is its top surface** with the deck hanging below — as a region's `center_z` is. A hall floor under a raised stage is negative. |
 | `yaw_deg` | Rotation about Z at the origin, anticlockwise from above — the desk's yaw everywhere. |
 | `width_m` / `depth_m` / `height_m` | Size along the element's own axes; all three > 0 for every kind but `SEATING`, whose size comes from its rows and seats (all three 0). |
-| `finish_colour` / `finish_pattern` / `emissive` | `#rrggbb`, `PLAIN · PANELS · TILES · BOARDS`, and whether it glows (an exit sign). |
+| `finish_colour` / `finish_pattern` / `emissive` | `#rrggbb`, `PLAIN · PANELS · TILES · BOARDS`, and whether it is lit from within (an exit sign). |
+| `finish_uv_glow` | What it glows under UV, `#rrggbb`: a darker colour is a weaker glow; null or black is none. |
 | `params` | What only one kind means — a sealed `ElementParams` per kind, canonical JSON. |
 | `hidden`, `sort_order` | Stored but not drawn; display order. |
 
@@ -2001,7 +2002,7 @@ problem at once, unknown keys refused, enumerations read case-insensitively and 
 
 | Kind | Params |
 |---|---|
-| `ROOM` | `omit` (sides not drawn: `DOWNSTAGE · UPSTAGE · STAGE_LEFT · STAGE_RIGHT · FLOOR · CEILING`), `floor` and `ceiling` finishes. |
+| `ROOM` | `omit` (sides not drawn: `DOWNSTAGE · UPSTAGE · STAGE_LEFT · STAGE_RIGHT · FLOOR · CEILING`), `floor` and `ceiling` finishes (`colour`, `pattern`, `uvGlow`), each field else the room's; a `uvGlow` of `#000000` is none. |
 | `PROSCENIUM` | `openingWidthM`, `openingHeightM` (required), `openingSillM`, `surroundM` — the opening must fit the wall. |
 | `FLAT` | `openings[]` of `{kind: DOOR · WINDOW · FRENCH_WINDOW · ARCH, fromM, widthM, heightM, sillM}`, `fromM` from the stage-right end — each must fit the flat. `paint` (below). |
 | `DRAPE` | `role` (`LEG · BORDER · TABS · CYC · BACKCLOTH`, required), `operation` (`DEAD · DRAW · FLY`), `travelS` (a `DRAW` or `FLY` drape's), `drawFrom` (`STAGE_LEFT · STAGE_RIGHT`, a `DRAW` drape's: a one-way traveller stacking at that side, its local +X end being stage left; absent is a bi-parting pair meeting in the middle), `fabric` (`CANVAS · MUSLIN · SHARKSTOOTH · BOBBINET`; absent is velour), `paint` (below). |
@@ -2081,7 +2082,7 @@ heightM}`, a `SPHERE {widthM, depthM?, heightM?}` (an ellipsoid, the two default
 z]` pairs revolved about z, 3–96 sides, default 32). Every part takes `x`/`y`/`z` (a box, sphere or
 cylinder is centred there; an outline or profile is drawn about it), a turn — `rollDeg` about y, then
 `pitchDeg` about x, then `yawDeg` about z, `Rz · Rx · Ry` — and optionally `name`, `colour` (else the
-element's finish colour), `pattern`, `emissive`, `shadow: false` and a `texture {image, mode?, tileM?}`:
+element's finish colour), `pattern`, `emissive`, `uvGlow` (else the element's; `#000000` none), `shadow: false` and a `texture {image, mode?, tileM?}`:
 a scene image's hash, checked against the store as paint is, `STRETCH` (default) putting the whole image
 on each face and `TILE` repeating it every `tileM` (0.01–100, default 1) of the model's units. The parts
 are in the model's own frame and units (within ±100); **the model is fitted to the element's box** — its
@@ -2122,7 +2123,8 @@ fixed seat on a post, sized to the pitch; `BANQUET` is a stacking banquet chair 
 0.44 m across, its cushion 0.48 m up, a round-topped back to about 0.93 m — drawn narrower only
 where the pitch is tighter than that. The element's finish is the upholstery and `frameColour` the
 frame's colour; absent, a banquet chair's frame is gold and a theatre seat's post the finish's
-colour. A frame is always plain, and glows when the element does. Neither changes a
+colour. A frame is always plain, and is emissive when the element is; it takes the element's UV glow
+only with the element's colour. Neither changes a
 seat's place. The keys need no `formatVersion`: `params` travel verbatim through every importer and
 exporter, so an older desk keeps them, though it draws its own seat with no aisle.
 `SeatingParams.seat` in Kotlin and `lib/stageSeats.ts` in the frontend are the same maths, and

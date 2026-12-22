@@ -183,7 +183,7 @@ class ProjectRoundTripTest {
             if (!path.endsWith(".json")) continue
             for (name in old) assertTrue(name !in text, "$path says $name")
         }
-        assertEquals(FormatVersionJson(formatVersion = 67, minReader = 67), canonicalDecode(FormatVersionJson.serializer(), files.getValue("formatVersion.json")))
+        assertEquals(FormatVersionJson(formatVersion = 68, minReader = 68), canonicalDecode(FormatVersionJson.serializer(), files.getValue("formatVersion.json")))
     }
 
     /**
@@ -320,8 +320,8 @@ class ProjectRoundTripTest {
         val projectId = seedRichProject(state)
         ProjectExporter(state).export(projectId, exportDirA)
         val format = canonicalDecode(FormatVersionJson.serializer(), Files.readString(exportDirA.resolve("formatVersion.json")))
-        assertEquals(FormatVersionJson(formatVersion = 67, minReader = 67), format, "a v66 reader would run the stack as one that stays")
-        assertEquals(67, SUPPORTED_FORMAT_VERSION)
+        assertEquals(FormatVersionJson(formatVersion = 68, minReader = 68), format, "a v66 reader would run the stack as one that stays")
+        assertEquals(68, SUPPORTED_FORMAT_VERSION)
         assertEquals(5, MIN_SUPPORTED_FORMAT_VERSION)
 
         val dir = exportDirA.resolve("cueStacks")
@@ -1596,7 +1596,7 @@ class ProjectRoundTripTest {
         val elements = Files.list(exportDirA.resolve("stageElements")).use { stream ->
             stream.toList().map { canonicalDecode(StageElementJson.serializer(), Files.readString(it)) }
         }.associateBy { it.name }
-        assertEquals(setOf("Stalls", "Thrust deck", "House tabs", "Day/night cloth", "Cottage flat", "Garden arch"), elements.keys)
+        assertEquals(setOf("Stalls", "Thrust deck", "House tabs", "Day/night cloth", "Cottage flat", "Garden arch", "Sea cave"), elements.keys)
         // A MODEL object's parts travel inside its params, as every kind's params do: no version bump.
         val arch = elements.getValue("Garden arch").params!!
         assertEquals("MODEL", arch["shape"]!!.jsonPrimitive.content)
@@ -1630,6 +1630,44 @@ class ProjectRoundTripTest {
         assertEquals(stalls.uuid to "F5", seat.seatElementUuid to seat.seatId)
         assertEquals(null, seat.eyeX, "a seat view carries no eye of its own")
         assertEquals(1.25, views.getValue("Balcony desk").eyeX)
+    }
+
+    /**
+     * v68: a UV glow travels as a field of its element, and in the params of a model's part and a room's
+     * surface; an archive without the field imports with none.
+     */
+    @Test
+    fun `a UV glow exports and imports on an element, a model's part and a room's floor`() {
+        val projectId = seedRichProject(state)
+        ProjectExporter(state).export(projectId, exportDirA)
+        val files = Files.list(exportDirA.resolve("stageElements")).use { it.toList() }
+            .associateBy { canonicalDecode(StageElementJson.serializer(), Files.readString(it)).name }
+        fun exported(name: String) = canonicalDecode(StageElementJson.serializer(), Files.readString(files.getValue(name)))
+        assertEquals("#e4ff3a", exported("Day/night cloth").finishUvGlow)
+        assertTrue("finishUvGlow" !in Files.readString(files.getValue("House tabs")), "no glow is omitted")
+
+        fun glows(id: Int): List<String?> = transaction(state.database) {
+            val byName = uk.me.cormack.lighting7.models.DaoStageElement.all().filter { it.project.id.value == id }.associateBy { it.name }
+            val arch = uk.me.cormack.lighting7.models.storedParamsObject(byName.getValue("Garden arch").params)
+            val cave = uk.me.cormack.lighting7.models.storedParamsObject(byName.getValue("Sea cave").params)
+            listOf(
+                byName.getValue("Day/night cloth").finishUvGlow,
+                byName.getValue("House tabs").finishUvGlow,
+                arch["parts"]!!.jsonArray[3].jsonObject["uvGlow"]?.jsonPrimitive?.content,
+                cave["floor"]!!.jsonObject["uvGlow"]?.jsonPrimitive?.content,
+                cave["ceiling"]!!.jsonObject["uvGlow"]?.jsonPrimitive?.content,
+            )
+        }
+        val expected = listOf("#e4ff3a", null, "#39ff14", "#8ea0ff", null)
+        assertEquals(expected, glows(ProjectCloner(state).clone(projectId, "cloned-glow", description = null).projectId))
+
+        wipeDatabase()
+        assertEquals(expected, glows(ProjectImporter(state).import(exportDirA, nameOverride = null).projectId))
+
+        val older = exported("Day/night cloth").copy(finishUvGlow = null)
+        Files.writeString(files.getValue("Day/night cloth"), canonicalEncode(StageElementJson.serializer(), older))
+        wipeDatabase()
+        assertEquals(null, glows(ProjectImporter(state).import(exportDirA, nameOverride = null).projectId).first())
     }
 
     /**

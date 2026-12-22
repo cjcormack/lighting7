@@ -15,6 +15,7 @@ import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
@@ -107,6 +108,38 @@ class StageSceneRoutesTest : RouteIntegrationTest() {
         val sofa = """{"name":"Sofa","kind":"object","widthM":1.9,"depthM":0.85,"heightM":0.85}"""
         assertEquals(HttpStatusCode.Created, client.send("POST", "stage-elements", sofa).status)
         assertEquals(HttpStatusCode.Conflict, client.send("POST", "stage-elements", sofa).status)
+    }
+
+    @Test
+    fun `a UV glow is stored on an element, a model's part and a room's floor, and refused malformed`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+        val cloth = """{"name":"Reef","kind":"drape","widthM":8,"depthM":0.1,"heightM":4,"finishUvGlow":"#39FF14","params":{"role":"backcloth"}}"""
+        val created = client.send("POST", "stage-elements", cloth)
+        assertEquals(HttpStatusCode.Created, created.status, created.bodyAsText())
+        val dto = created.body<StageElementDto>()
+        assertEquals("#39ff14", dto.finishUvGlow)
+        val renamed = client.send("PUT", "stage-elements/${dto.id}", """{"name":"Reef cloth"}""").body<StageElementDto>()
+        assertEquals("#39ff14", renamed.finishUvGlow, "an untouched glow survives")
+        assertNull(client.send("PUT", "stage-elements/${dto.id}", """{"finishUvGlow":null}""").body<StageElementDto>().finishUvGlow)
+
+        val bad = client.send("PUT", "stage-elements/${dto.id}", """{"finishUvGlow":"green"}""")
+        assertEquals(HttpStatusCode.BadRequest, bad.status)
+        assertTrue("finishUvGlow must be a colour as #rrggbb" in bad.bodyAsText(), bad.bodyAsText())
+
+        val room = client.send(
+            "POST", "stage-elements",
+            """{"name":"Cave","kind":"room","widthM":6,"depthM":3,"heightM":3,"params":{"floor":{"uvGlow":"#8EA0FF"}}}""",
+        ).body<StageElementDto>()
+        assertEquals("#8ea0ff", room.params["floor"]!!.jsonObject["uvGlow"]!!.jsonPrimitive.content)
+
+        fun model(glow: String) = """{"name":"Fish","kind":"object","widthM":1,"depthM":1,"heightM":1,
+            "params":{"shape":"model","parts":[{"shape":"sphere","widthM":1,"uvGlow":"$glow"}]}}"""
+        val badPart = client.send("POST", "stage-elements", model("pink"))
+        assertEquals(HttpStatusCode.BadRequest, badPart.status)
+        assertTrue("params.parts[0].uvGlow must be a colour as #rrggbb" in badPart.bodyAsText(), badPart.bodyAsText())
+        val fish = client.send("POST", "stage-elements", model("#FF3FA4")).body<StageElementDto>()
+        assertEquals("#ff3fa4", fish.params["parts"]!!.jsonArray[0].jsonObject["uvGlow"]!!.jsonPrimitive.content)
     }
 
     @Test

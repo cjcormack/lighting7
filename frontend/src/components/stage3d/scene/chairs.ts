@@ -1,6 +1,7 @@
 import { BoxGeometry, BufferGeometry, CylinderGeometry, ExtrudeGeometry, Shape, TorusGeometry } from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import type { ChairStyle } from '../../../lib/stageSeats'
+import type { ChairStyle, SeatingParams } from '../../../lib/stageSeats'
+import { finishLobes, type PartFinish } from './sceneParts'
 
 /**
  * The chairs a seating's seats are drawn as, each in its own three.js frame: x across, y up, the
@@ -14,7 +15,23 @@ export interface ChairGeometry {
 }
 
 /** A banquet chair's frame when the seating names none: the gold of a hired stacking chair. */
-export const BANQUET_FRAME_COLOUR = '#c9a44c'
+const BANQUET_FRAME_COLOUR = '#c9a44c'
+
+/**
+ * A chair frame's finish beside its [pads]': plain, emissive with them, in the seating's
+ * `frameColour` or a banquet chair's gold. With neither it is the pads' colour and takes their UV
+ * glow too; a frame of its own colour is bare metal or paint and has none.
+ */
+export function frameFinish(params: Pick<SeatingParams, 'chair' | 'frameColour'> | null, pads: PartFinish): PartFinish {
+  const own = params?.frameColour ?? (params?.chair === 'BANQUET' ? BANQUET_FRAME_COLOUR : null)
+  return {
+    colour: own ?? pads.colour,
+    pattern: 'PLAIN',
+    emissive: pads.emissive,
+    lobes: finishLobes('SEATING', null, 'frame'),
+    ...(own == null && pads.uvGlow != null && { uvGlow: pads.uvGlow }),
+  }
+}
 
 /** A banquet chair across its frame: a real stacking chair's, kept unless the pitch is tighter. */
 const BANQUET_WIDTH_M = 0.44

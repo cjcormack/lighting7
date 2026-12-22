@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest"
-import { aimStatic, buildHarness, CLOTH_HARNESS_CHANNELS, clothScene, DRAPE_HARNESS_CHANNELS, FOCUS_HARNESS_HEADS, FOCUS_HARNESS_THROW_M, harnessMode, isHarnessActive, materialScene, UV_HARNESS_CHANNELS, withUvGlows } from "./profileHarness"
+import { aimStatic, buildHarness, CLOTH_HARNESS_CHANNELS, clothScene, DRAPE_HARNESS_CHANNELS, FOCUS_HARNESS_HEADS, FOCUS_HARNESS_THROW_M, harnessMode, isHarnessActive, materialScene, UV_HARNESS_CHANNELS } from "./profileHarness"
 import { buildElement } from "./scene/builders"
 import { sceneBuilds } from "./scene/stageSurfaces"
 import { partTransmit } from "./scene/sceneParts"
@@ -242,18 +242,16 @@ describe("the UV scene", () => {
   it("glows on its painted cloth and its props, and on nothing else", () => {
     const UV_SHAPES_IMAGE = "e".repeat(64)
     const data = buildHarness(10, 8, 6, "uv", { uvShapes: UV_SHAPES_IMAGE })
-    const plain = sceneBuilds(data.elements!, DEFAULT_SCENE_LAYERS)
-    expect(plain).toHaveLength(data.elements!.length)
-    const glowing = withUvGlows(plain, data.uvGlows).flatMap(({ element, build }) =>
+    const builds = sceneBuilds(data.elements!, DEFAULT_SCENE_LAYERS)
+    expect(builds).toHaveLength(data.elements!.length)
+    const glowing = builds.flatMap(({ element, build }) =>
       build.parts.filter((p) => p.finish.uvGlow != null).map((p) => `${element.name} ${p.key}`),
     )
     expect(glowing).toEqual([
       "UV cloth cloth",
       ...["Prop 5", "Prop 6"].flatMap((prop) => ["part1", "part2", "part3"].map((part) => `${prop} ${part}`)),
     ])
-    expect(plain.find((b) => b.element.name === "UV cloth")?.build.parts[0].finish.paint).toEqual({ front: UV_SHAPES_IMAGE })
-    // A scene with no glows, the project's own included, is passed through.
-    expect(withUvGlows(plain, undefined)).toBe(plain)
+    expect(builds.find((b) => b.element.name === "UV cloth")?.build.parts[0].finish.paint).toEqual({ front: UV_SHAPES_IMAGE })
   })
 })
 

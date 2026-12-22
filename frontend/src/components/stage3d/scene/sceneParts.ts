@@ -336,12 +336,17 @@ export function isFinishPattern(value: unknown): value is FinishPattern {
   return value === 'PLAIN' || value === 'PANELS' || value === 'TILES' || value === 'BOARDS'
 }
 
+/** A stored UV glow as a finish carries it: nothing for one that is absent or malformed. */
+function uvGlowOf(value: unknown): Pick<PartFinish, 'uvGlow'> {
+  return typeof value === 'string' && HEX.test(value) ? { uvGlow: value } : {}
+}
+
 /**
  * The element's own finish for [part], with its kind's colour where it names none and its kind's,
  * role's and part's lobes ([finishLobes]).
  */
 export function elementFinish(
-  element: Pick<StageElementDto, 'kind' | 'finishColour' | 'finishPattern' | 'emissive' | 'params'>,
+  element: Pick<StageElementDto, 'kind' | 'finishColour' | 'finishPattern' | 'emissive' | 'finishUvGlow' | 'params'>,
   part: FinishPart = 'body',
 ): PartFinish {
   const colour = element.finishColour != null && HEX.test(element.finishColour)
@@ -353,19 +358,27 @@ export function elementFinish(
     pattern: isFinishPattern(pattern) ? pattern : 'PLAIN',
     emissive: element.emissive === true,
     lobes: finishLobes(element.kind, paramEnum(element, 'role'), part, element.kind === 'DRAPE' ? paramEnum(element, 'fabric') : null),
+    ...uvGlowOf(element.finishUvGlow),
   }
 }
 
 /**
- * A sub-finish from `params` (a room's `floor` and `ceiling`) over [fallback]: its own colour and
- * pattern where it states them, the element's where it does not, and the fallback's lobes.
+ * A sub-finish from `params` (a room's `floor` and `ceiling`) over [fallback]: its own colour,
+ * pattern and UV glow where it states them, the element's where it does not, and the fallback's lobes.
  */
 export function paramsFinish(value: unknown, fallback: PartFinish): PartFinish {
   if (value == null || typeof value !== 'object') return fallback
   const f = value as Record<string, unknown>
   const colour = typeof f.colour === 'string' && HEX.test(f.colour) ? f.colour : fallback.colour
   const pattern = typeof f.pattern === 'string' ? f.pattern.toUpperCase() : null
-  return { colour, pattern: isFinishPattern(pattern) ? pattern : fallback.pattern, emissive: false, lobes: fallback.lobes }
+  return {
+    colour,
+    pattern: isFinishPattern(pattern) ? pattern : fallback.pattern,
+    emissive: false,
+    lobes: fallback.lobes,
+    ...uvGlowOf(fallback.uvGlow),
+    ...uvGlowOf(f.uvGlow),
+  }
 }
 
 /** A number from `params`, or [fallback] where it is missing or not a finite number. */

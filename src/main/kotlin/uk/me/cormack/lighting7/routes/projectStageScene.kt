@@ -271,6 +271,7 @@ internal fun DaoStageElement.toFields(): StageElementFields = StageElementFields
     finishColour = finishColour,
     finishPattern = enumOrNull<SurfacePattern>(finishPattern),
     emissive = emissive,
+    finishUvGlow = finishUvGlow,
     params = storedParamsObject(params),
     hidden = hidden,
 )
@@ -282,7 +283,7 @@ internal fun blankElementFields(name: String, kind: StageElementKind) = StageEle
     layer = StageElementLayer.VENUE,
     positionX = 0.0, positionY = 0.0, positionZ = 0.0, yawDeg = 0.0,
     widthM = 0.0, depthM = 0.0, heightM = 0.0,
-    finishColour = null, finishPattern = null, emissive = false,
+    finishColour = null, finishPattern = null, emissive = false, finishUvGlow = null,
     params = JsonObject(emptyMap()),
     hidden = false,
 )
@@ -302,6 +303,7 @@ internal fun DaoStageElement.store(fields: StageElementFields, params: ElementPa
     finishColour = fields.finishColour
     finishPattern = fields.finishPattern?.name
     emissive = fields.emissive
+    finishUvGlow = fields.finishUvGlow
     this.params = encodeElementParams(fields.kind, params)
     hidden = fields.hidden
 }
@@ -403,6 +405,7 @@ private fun writeStageElement(
     val layer = r.string("layer")?.let { enumOrNull<StageElementLayer>(it) ?: run { problems += "layer must be one of ${enumNames<StageElementLayer>()}"; null } }
     val pattern = r.string("finishPattern")?.let { enumOrNull<SurfacePattern>(it) ?: run { problems += "finishPattern must be one of ${enumNames<SurfacePattern>()}"; null } }
     val colour = normaliseFinishColour(r.string("finishColour"), "finishColour", problems)
+    val uvGlow = normaliseFinishColour(r.string("finishUvGlow"), "finishUvGlow", problems)
     val numbers = listOf("positionX", "positionY", "positionZ", "yawDeg", "widthM", "depthM", "heightM").associateWith { r.double(it) }
     val emissive = r.bool("emissive")
     val hidden = r.bool("hidden")
@@ -426,6 +429,7 @@ private fun writeStageElement(
         finishColour = if (r.has("finishColour")) colour else start.finishColour,
         finishPattern = if (r.has("finishPattern")) pattern else start.finishPattern,
         emissive = emissive ?: if (r.has("emissive")) false else start.emissive,
+        finishUvGlow = if (r.has("finishUvGlow")) uvGlow else start.finishUvGlow,
         params = if (r.has("params")) params ?: JsonObject(emptyMap()) else start.params,
         hidden = hidden ?: if (r.has("hidden")) false else start.hidden,
     )
@@ -630,6 +634,7 @@ data class StageElementDto(
     val finishColour: String? = null,
     val finishPattern: String? = null,
     val emissive: Boolean,
+    val finishUvGlow: String? = null,
     val params: JsonObject,
     val hidden: Boolean,
     val sortOrder: Int,
@@ -717,6 +722,7 @@ internal fun DaoStageElement.toDto(fullDetail: Boolean = false) = StageElementDt
     finishColour = finishColour,
     finishPattern = finishPattern,
     emissive = emissive,
+    finishUvGlow = finishUvGlow,
     params = storedParamsObject(params),
     hidden = hidden,
     sortOrder = sortOrder,

@@ -84,7 +84,12 @@ data class ScenePaint(val front: String? = null, val back: String? = null) {
 
 /** A surface's finish where an element has more than one surface (a room's floor and ceiling). */
 @Serializable
-data class SurfaceFinish(val colour: String? = null, val pattern: SurfacePattern? = null)
+data class SurfaceFinish(
+    val colour: String? = null,
+    val pattern: SurfacePattern? = null,
+    /** What it glows under UV, `#rrggbb`; absent is the element's, `#000000` none. */
+    val uvGlow: String? = null,
+)
 
 /**
  * The base values of an element's states — what it shows when nothing on the show says otherwise
@@ -418,8 +423,9 @@ private fun readFinish(r: ParamReader, name: String, where: String): SurfaceFini
     val inner = ParamReader(obj, "$where.$name", r.problems)
     val colour = normaliseFinishColour(inner.string("colour"), "$where.$name.colour", r.problems)
     val pattern = inner.enum<SurfacePattern>("pattern")
+    val uvGlow = normaliseFinishColour(inner.string("uvGlow"), "$where.$name.uvGlow", r.problems)
     inner.rejectUnknown()
-    return SurfaceFinish(colour, pattern)
+    return SurfaceFinish(colour, pattern, uvGlow)
 }
 
 /** A scene image's identity: the SHA-256 of its bytes, lower-case hex (scrim plan §3.1). */
@@ -663,6 +669,7 @@ data class StageElementFields(
     val finishColour: String?,
     val finishPattern: SurfacePattern?,
     val emissive: Boolean,
+    val finishUvGlow: String?,
     val params: JsonObject,
     val hidden: Boolean,
 )

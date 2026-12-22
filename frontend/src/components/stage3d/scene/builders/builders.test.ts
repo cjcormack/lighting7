@@ -49,6 +49,20 @@ describe('the element builders (stage-view plan session 3)', () => {
     expect(part(parts, 'downstage').finish.colour).toBe('#4a4540')
   })
 
+  it('gives an element’s UV glow to its parts, and a room’s floor or ceiling its own, black being none', () => {
+    const hall = (params: Record<string, unknown>, finishUvGlow: string | null = '#ffffff') =>
+      buildElement(element({ kind: 'ROOM', widthM: 8, depthM: 10, heightM: 5, finishUvGlow, params })).parts
+    const own = hall({ floor: { uvGlow: '#39ff14' }, ceiling: { uvGlow: '#000000' } })
+    expect(part(own, 'downstage').finish.uvGlow).toBe('#ffffff')
+    expect(part(own, 'floor').finish.uvGlow).toBe('#39ff14')
+    expect(part(own, 'ceiling').finish.uvGlow).toBe('#000000')
+    // A floor with a finish but no glow of its own takes the room's.
+    expect(part(hall({ floor: { colour: '#2b2724' } }), 'floor').finish.uvGlow).toBe('#ffffff')
+    // No glow, or a malformed one, leaves the finish without the key.
+    expect('uvGlow' in part(hall({}, null), 'floor').finish).toBe(false)
+    expect('uvGlow' in part(hall({ floor: { uvGlow: 'green' } }, 'green'), 'floor').finish).toBe(false)
+  })
+
   it('cuts a proscenium opening centred across the wall above its sill, with a surround that stops no beam', () => {
     const pros = element({
       kind: 'PROSCENIUM', positionY: 0.35, positionZ: -0.95, widthM: 8.6, depthM: 0.3, heightM: 5.55,

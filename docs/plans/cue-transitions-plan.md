@@ -46,9 +46,9 @@ What the code says, read at `cc82b79`. `K/` is `src/main/kotlin/uk/me/cormack/li
 - **A preview that sends nothing exists.** `K/routes/cuePreview.kt` composes a cue's settled Layer 4
   channels; *Show on stage* draws them in this window through the `edit` vis source
   (`F/hooks/useEditCuePreview.ts`).
-- **Sync** is at `SUPPORTED_FORMAT_VERSION = 67` (`K/sync/ProjectImporter.kt`), the database at step 23
-  (`SCHEMA_USER_VERSION`, `K/state/MigrationSupport.kt`). Another plan may move either first: take the
-  next free number, and correct this plan where it names one.
+- **Sync** is at `SUPPORTED_FORMAT_VERSION = 68` (`K/sync/ProjectImporter.kt`; 67 when this plan was
+  written), the database at step 23 (`SCHEMA_USER_VERSION`, `K/state/MigrationSupport.kt`). Another plan
+  may move either first: take the next free number, and correct this plan where it names one.
 
 ## 2. Decisions
 
@@ -185,12 +185,12 @@ the next; whoever merges the last fills its own.
   fixture or group, both ways it is visited); the Timeline's `restore` image. Not in `stageContent`: a
   lane edit does not mark a held cue *Edited since GO*, as a fade edit does not.
 - **Sync:** `CueJson.transition`, exporter, importer (a lane that breaks a rule is dropped with a
-  warning), `SUPPORTED_FORMAT_VERSION` and `minReader` 68, `RichProjectFixture` with a kind lane and a
-  group lane, every field non-default.
+  warning), `SUPPORTED_FORMAT_VERSION` and `minReader` to the next free version (69 at the time of
+  writing), `RichProjectFixture` with a kind lane and a group lane, every field non-default.
 - **Tests:** `routes.*` for the refusals and the round trip, `models.*` for the parse, `sync.*`, the data
   step's own test, `ai.*` for the key rewrite; Vitest for `easing.ts` and the menus.
 - **Docs:** `docs/cue-stacks-engineering.md` §"Easing Curves" and a new §"Transition lanes";
-  `docs/sync-engineering.md` §"Version 68"; `docs/database-engineering.md` step 24;
+  `docs/sync-engineering.md`'s section for that version; `docs/database-engineering.md` step 24;
   `docs/api-reference.md`; glossary rows for *Transition*, *Lane*, *Colour path* and the seven kinds.
 - **Checks:** a schema step and a `formatVersion` bump, so the full suites run locally: `./gradlew test`
   and `npm run check`.
@@ -370,8 +370,8 @@ the next; whoever merges the last fills its own.
 ## 6. Migration
 
 One additive column, created by `createMissingTablesAndColumns`, and data step 24, which rewrites
-`fade_curve` (session 1). A v67 archive reads with no lanes. `minReader` moves to 68, because an older desk
-would drop the lanes and push the loss.
+`fade_curve` (session 1). An older archive reads with no lanes. `minReader` moves with `formatVersion`,
+because an older desk would drop the lanes and push the loss.
 
 **Two things change on stage for an existing show.** A cue set to *Ease In*, *Ease Out* or *Ease In/Out* has
 played as Linear and will play the curve it names (session 1). A GO during a fade no longer jumps (session

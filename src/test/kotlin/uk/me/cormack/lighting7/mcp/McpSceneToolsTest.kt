@@ -21,6 +21,7 @@ import uk.me.cormack.lighting7.testsupport.RouteIntegrationTest
 import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -111,6 +112,23 @@ class McpSceneToolsTest : RouteIntegrationTest() {
             assertEquals(18.4, hallRow.depthM)
         }
         assertTrue("Sofa" in elementNames())
+    }
+
+    @Test
+    fun `a null finish clears the stored UV glow with the rest, and a row without one keeps it`() {
+        call("set_scene", """{"elements":[{"name":"Cloth","kind":"flat","widthM":6,"depthM":0.1,"heightM":4,"finish":{"colour":"#0a1020"}}]}""")
+            .also { assertTrue(it.success, it.result) }
+        fun cloth() = DaoStageElement.find { DaoStageElements.project eq projectId }.single { it.name == "Cloth" }
+        transaction(state.database) { cloth().finishUvGlow = "#39ff14" }
+
+        call("set_scene", """{"elements":[{"name":"Cloth","x":1}]}""").also { assertTrue(it.success, it.result) }
+        transaction(state.database) { assertEquals("#39ff14", cloth().finishUvGlow) }
+
+        call("set_scene", """{"elements":[{"name":"Cloth","finish":null}]}""").also { assertTrue(it.success, it.result) }
+        transaction(state.database) {
+            assertNull(cloth().finishUvGlow)
+            assertNull(cloth().finishColour)
+        }
     }
 
     @Test

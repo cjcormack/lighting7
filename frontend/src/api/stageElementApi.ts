@@ -32,6 +32,8 @@ export interface StageElementDto {
   finishColour: string | null
   finishPattern: string | null
   emissive: boolean
+  /** What the finish glows under UV, `#rrggbb`: darker is weaker; absent, null or black is no glow. */
+  finishUvGlow?: string | null
   params: Record<string, unknown>
   hidden: boolean
   sortOrder: number
@@ -58,6 +60,7 @@ export interface CreateStageElementRequest {
   finishColour?: string | null
   finishPattern?: string | null
   emissive?: boolean
+  finishUvGlow?: string | null
   params?: Record<string, unknown>
   hidden?: boolean
 }

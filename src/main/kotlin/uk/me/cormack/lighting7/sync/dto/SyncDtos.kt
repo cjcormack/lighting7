@@ -34,6 +34,8 @@ import uk.me.cormack.lighting7.scripts.ScriptType
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class FormatVersionJson(
+    // v68: `StageElementJson.finishUvGlow`. The writer and `minReader` move to **68**: a v67 reader would
+    // drop it on its next write. See `docs/sync-engineering.md` §"Version 68 — UV glow".
     // v67: `CueStackJson.continueAtEnd`. The writer and `minReader` move to **67**: a v66 reader would drop
     // it on its next write.
     // v66: a show's runs (show-time plan D12), a new folder `showRuns/`, one `ShowRunJson` per run with its
@@ -445,9 +447,9 @@ data class FormatVersionJson(
     // the writer's version and never rejects a too-new repo. Forcing the value is what
     // makes a pre-v4 install actually refuse a v4 repo (and stop it wiping the PDFs).
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
-    val formatVersion: Int = 67,
+    val formatVersion: Int = 68,
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
-    val minReader: Int = 67,
+    val minReader: Int = 68,
 )
 
 /**
@@ -1031,6 +1033,8 @@ data class StageElementJson(
     val finishColour: String? = null,
     val finishPattern: String? = null,
     val emissive: Boolean = false,
+    /** v68. What the finish glows under UV, `#rrggbb`; absent is no glow. */
+    val finishUvGlow: String? = null,
     val params: JsonObject? = null,
     val hidden: Boolean = false,
     val sortOrder: Int = 0,

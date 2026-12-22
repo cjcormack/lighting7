@@ -273,7 +273,7 @@ their embedded child arrays by `(sortOrder, uuid)` so the canonical output is de
 ## Format versioning
 
 `formatVersion.json` at repo root carries `{ formatVersion, minReader }`.
-Current writer emits `formatVersion = 67`, `minReader = 67`. Rules for future
+Current writer emits `formatVersion = 68`, `minReader = 68`. Rules for future
 phases:
 
 * New optional field → no version bump (`ignoreUnknownKeys = true`).
@@ -460,6 +460,17 @@ and an explicit list now write distinct orders (one whose orders do not rise is 
 position); a tie survives only in a home written before, and in its copies and imports. A desk plays
 such a tie in id order, but an export lists it by uuid, so a clone or an import of a tied home may
 play it the other way round.
+
+### Version 68 — UV glow
+
+What a scenery finish glows under UV (`docs/fixtures-engineering.md` §"The scene document"):
+`StageElementJson` gains `finishUvGlow`, `#rrggbb` or absent for none. A model part and a room's floor and
+ceiling carry their own as `uvGlow` inside `params`, which the sync has always copied whole.
+`SUPPORTED_FORMAT_VERSION = 68`; `MIN_SUPPORTED_FORMAT_VERSION` **stays 5**, and **`minReader` moves to 68**:
+a v67 reader would import each element without its glow and push it away for every peer. An older archive's
+scene glows nowhere. `RichProjectFixture` glows its day/night cloth, a part of its garden arch and its sea
+cave's floor. A project with no glow exports byte for byte as at v67 (only `formatVersion.json` says 68).
+The column is additive.
 
 ### Version 67 — Continue
 

@@ -39,6 +39,8 @@ object DaoStageElements : IntIdTable("stage_elements") {
     /** A [SurfacePattern] name, or null for plain. */
     val finishPattern = varchar("finish_pattern", 10).nullable()
     val emissive = bool("emissive").default(false)
+    /** What it glows under UV, `#rrggbb`: darker is weaker; null or black is no glow. */
+    val finishUvGlow = varchar("finish_uv_glow", 7).nullable()
     /** The kind's [ElementParams], as canonical JSON (keys sorted, defaults omitted). */
     val params = text("params").default("{}")
     val hidden = bool("hidden").default(false)
@@ -67,6 +69,7 @@ class DaoStageElement(id: EntityID<Int>) : IntEntity(id) {
     var finishColour by DaoStageElements.finishColour
     var finishPattern by DaoStageElements.finishPattern
     var emissive by DaoStageElements.emissive
+    var finishUvGlow by DaoStageElements.finishUvGlow
     var params by DaoStageElements.params
     var hidden by DaoStageElements.hidden
     var sortOrder by DaoStageElements.sortOrder

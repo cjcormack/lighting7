@@ -49,9 +49,8 @@ is `src/main/kotlin/uk/me/cormack/lighting7`.
   (`K/models/sceneModel.kt`). **Drawn**, it is the frontend's `PartFinish` (`S/scene/sceneParts.ts`,
   from `elementFinish` and `paramsFinish`), its lobes derived by `finishLobes`; `useSurfaceMaterial`
   compiles a material per finish with a define per feature.
-- **Sync** writes `formatVersion = 60`, `minReader = 60`; the real gate is the importer's
-  `SUPPORTED_FORMAT_VERSION = 60` (`K/sync/ProjectImporter.kt`). `docs/sync-engineering.md`
-  §"Format versioning" still says 59.
+- **Sync** writes `formatVersion = 67`, `minReader = 67` (60 when this plan was written); the real
+  gate is the importer's `SUPPORTED_FORMAT_VERSION` (`K/sync/ProjectImporter.kt`).
 - **`render_view`** mounts the Stage view's own `Stage3D` offscreen in a desk window, so it draws
   whatever the Stage view draws.
 
@@ -138,8 +137,7 @@ A pleat shades the glow with its folds. A scrim's threads glow from either side 
 | A room's floor, ceiling | params `SurfaceFinish.uvGlow` | the element's |
 
 Validated by `normaliseFinishColour`'s rule. The column is additive (`createMissingTablesAndColumns`).
-Until session 3 stores it, the harness lays its glows on the built parts with `withUvGlows`
-(`S/profileHarness.ts`); session 3 sets them on the scene's elements instead and removes it.
+The UV harness scene (`S/profileHarness.ts`) sets its glows on its elements, as a stored scene does.
 
 ## 4. UX
 
@@ -167,8 +165,8 @@ title*. Never merge a later session's PR before an earlier one.
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
 | 1 | UV in the light | merged | `claude/clever-shannon-b9wbku` | [#591](https://github.com/cjcormack/lighting7/pull/591) | 6899d1b |
-| 2 | Glow in the surface shader | in review | `claude/optimistic-cori-laqz75` | | |
-| 3 | Stored glow | planned | | | |
+| 2 | Glow in the surface shader | merged | `claude/optimistic-cori-laqz75` | [#596](https://github.com/cjcormack/lighting7/pull/596) | 5c234d9 |
+| 3 | Stored glow | in review | `claude/ecstatic-hawking-a2844p` | | |
 | 4 | Glow over MCP | planned | | | |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
@@ -222,18 +220,18 @@ is there whenever this session can run; the session builds on it.
   (`models/stageScene.kt`'s fields, the REST body and its check in `routes/projectStageScene.kt`,
   `venue/VenueExtract.kt`, `venue/SeatingPresets.kt`); `ProjectExporter` and `ProjectImporter`;
   `stage_elements` stays `Portable` in `sync/SyncDispositions.kt`.
-- **Sync, v61:** `formatVersion` and `SUPPORTED_FORMAT_VERSION` to 61, and `minReader` to 61 as
-  §"Version 60" moved it: a v60 desk would import each element without its glow and push it away for
-  every peer. `MIN_SUPPORTED_FORMAT_VERSION` stays 5. The comment block above the constants gains v61.
+- **Sync, v68:** `formatVersion` and `SUPPORTED_FORMAT_VERSION` to 68, and `minReader` to 68 as
+  §"Version 67" moved it: a v67 desk would import each element without its glow and push it away for
+  every peer. `MIN_SUPPORTED_FORMAT_VERSION` stays 5. The comment block above the constants gains v68.
 - **Frontend:** `StageElementDto`, `elementFinish`, `paramsFinish`, the model builder's parts; the
   form's *UV glow* field and presets, the floor and ceiling rows, *Lit from within* (D11);
   `elementDraft.ts` and `elementProblems.ts` mirror the check.
 - **Tests:** `RichProjectFixture.kt` sets a non-default glow on a drape, a model part and a room's
-  floor; `ProjectRoundTripTest` and the clone test carry them; the format guard at 61; the REST check
+  floor; `ProjectRoundTripTest` and the clone test carry them; the format guard at 68; the REST check
   refuses a malformed colour and accepts `uvGlow` on parts and room surfaces; `elementProblems.test.ts`
   and the form's test.
-- **Docs:** `docs/sync-engineering.md` §"Version 61 — UV glow", and §"Format versioning"'s stale
-  "emits 59" corrected to 61; `docs/api-reference.md` for the element body; a `docs/glossary.md` row
+- **Docs:** `docs/sync-engineering.md` §"Version 68 — UV glow", and §"Format versioning"'s
+  current writer to 68; `docs/api-reference.md` for the element body; a `docs/glossary.md` row
   for *UV glow*.
 - **Checks:** the full `./gradlew test` locally, since `formatVersion` moves; `npm run check:quick`
   in `frontend/`.
@@ -258,7 +256,7 @@ is there whenever this session can run; the session builds on it.
 ## 6. Migration
 
 One additive column, created by `createMissingTablesAndColumns`; no data step and no
-`SCHEMA_USER_VERSION` move. A v60 archive reads with no glow anywhere, which is a valid scene.
+`SCHEMA_USER_VERSION` move. A v67 archive reads with no glow anywhere, which is a valid scene.
 
 ## 7. Explicitly out of scope
 
@@ -284,6 +282,6 @@ for the glow image is filed only if session 2's harness shows the multiply readi
 - **Session 2:** the harness's painted cloth glows in its paint's colours under the flood and not
   under the white wash; the frame rate on the Hall model with one glowing cloth is within the budget.
 - **Session 3:** Chris sets a UV glow on the pantomime's backcloth in the element form, pushes, and a
-  second desk pulls it glowing; a v60 desk refuses the repo.
+  second desk pulls it glowing; a v67 desk refuses the repo.
 - **Session 4:** Claude sets a glow through `set_scene`, and `render_view` from the desk's seat matches
   a photo of the Hall's UV scene.

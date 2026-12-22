@@ -650,6 +650,7 @@ class ProjectExporter(private val state: State) {
                     finishColour = e.finishColour,
                     finishPattern = e.finishPattern,
                     emissive = e.emissive,
+                    finishUvGlow = e.finishUvGlow,
                     params = storedParamsObject(e.params).takeIf { it.isNotEmpty() },
                     hidden = e.hidden,
                     sortOrder = e.sortOrder,
