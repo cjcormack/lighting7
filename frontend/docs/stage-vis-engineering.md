@@ -1220,7 +1220,7 @@ z-fight it.
 
 A UV source puts out two things: a little visible violet, which lands and scatters like any light, and
 UV, which nothing shows except a finish that fluoresces. So a light carries a UV level beside its
-colour (UV light plan; `../../docs/plans/uv-light-plan.md`), and a finish with a UV glow turns that level
+colour (UV light plan; `../../docs/plans/completed/uv-light-plan.md`), and a finish with a UV glow turns that level
 into light. An element stores its glow as `finishUvGlow`, and a model's part and a room's floor and ceiling
 their own as `uvGlow` (lighting7 `docs/fixtures-engineering.md` §"The scene document").
 

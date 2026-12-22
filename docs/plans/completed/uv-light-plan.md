@@ -1,7 +1,8 @@
 # UV light: UV in the Stage view as UV, and finishes that glow under it
 
-> **Document status: PLANNED, 2026-12-02.** Written from the design page Chris and Claude went
-> through that day, with his answers to its eight questions (all as recommended).
+> **Document status: DONE, 2026-12-22 — sessions 1–4 merged.** Planned 2026-12-02. Written from the
+> design page Chris and Claude went through that day, with his answers to its eight questions (all as
+> recommended).
 > Four sessions, each one PR, each stacked on the one before while that one is unmerged, each run by
 > `/next-session` (§5). The page and the record are in
 > [`uv-light-design/INDEX.md`](uv-light-design/INDEX.md).
@@ -167,7 +168,7 @@ title*. Never merge a later session's PR before an earlier one.
 | 1 | UV in the light | merged | `claude/clever-shannon-b9wbku` | [#591](https://github.com/cjcormack/lighting7/pull/591) | 6899d1b |
 | 2 | Glow in the surface shader | merged | `claude/optimistic-cori-laqz75` | [#596](https://github.com/cjcormack/lighting7/pull/596) | 5c234d9 |
 | 3 | Stored glow | merged | `claude/ecstatic-hawking-a2844p` | [#598](https://github.com/cjcormack/lighting7/pull/598) | 2c3d7c1 |
-| 4 | Glow over MCP | in review | `claude/nifty-turing-gcjm3t` | | |
+| 4 | Glow over MCP | merged | `claude/nifty-turing-gcjm3t` | [#599](https://github.com/cjcormack/lighting7/pull/599) | 945ac57 |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
