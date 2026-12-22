@@ -387,15 +387,38 @@ describe('the light table', () => {
     set(3, 0.5)
     const floats = LIGHT_TEXELS * 4
     const out = new Float32Array(4 * floats)
-    expect(table.pack(64, out)).toBe(3)
+    const extra = new Float32Array(4 * 4)
+    expect(table.pack(64, out, extra)).toBe(3)
     expect(table.dirty).toBe(false)
     // Two under a budget of two: slots 1 and 3, the brightest, kept in slot order.
-    expect(table.pack(2, out)).toBe(2)
+    expect(table.pack(2, out, extra)).toBe(2)
     expect(out[8]).toBeCloseTo(0.9, 6)
     expect(out[floats + 8]).toBeCloseTo(0.5, 6)
     table.clear(1)
     expect(table.dirty).toBe(true)
     expect(table.litCount()).toBe(2)
+  })
+
+  it("packs each light's UV beside its row, and ranks a UV light by its UV", () => {
+    const table = new LightTable(4)
+    const set = (i: number, level: number, uv: number) =>
+      table.set(i, { ...makeLightRow(), cosBound: 0.9, r: level, g: level, b: level, uv })
+    set(0, 0.5, 0)
+    set(1, 0.06, 1)
+    set(2, 0.7, 0.2)
+    set(3, 0.3, 0)
+    const floats = LIGHT_TEXELS * 4
+    const out = new Float32Array(4 * floats)
+    const extra = new Float32Array(4 * 4)
+    const rows = (n: number) => Array.from({ length: n }, (_, k) => [out[k * floats + 8], extra[k * 4]])
+    expect(table.pack(64, out, extra)).toBe(4)
+    expect(rows(4)).toEqual([[0.5, 0], [0.06, 1], [0.7, 0.2], [0.3, 0]].map((r) => r.map(Math.fround)))
+    // A budget of two keeps the UV light, though its visible light is the dimmest of the four.
+    expect(table.pack(2, out, extra)).toBe(2)
+    expect(rows(2)).toEqual([[0.06, 1], [0.7, 0.2]].map((r) => r.map(Math.fround)))
+    // Lit by its UV alone.
+    set(3, 0, 0.4)
+    expect(table.litCount()).toBe(4)
   })
 
   it("carries no reach plane for a beam that reaches nothing, and the hit's plane for one that does", () => {

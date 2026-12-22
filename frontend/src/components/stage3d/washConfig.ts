@@ -2,6 +2,8 @@ import { GOBO_BLUR_LEVELS, GOBO_TILE_PX } from './goboAtlas'
 
 // Stage-3D atmosphere tuning. These are code-level knobs, not UI settings — tweak the values here.
 // Read by the beam volumes (`beamShaders.ts`, through `StageEmitters`) and the surface shader.
+// How much of a UV source shows, `UV_VISIBLE_SHARE`, is in `lib/colourMath.ts`: the 2D surfaces import
+// that module, and must not load three.js through this one.
 
 /** How dense the haze is: the prototype's haze slider at its default. 0 = surfaces only (no haze
  *  in the air); higher is a smokier room. Surface pools are unaffected. */

@@ -11,6 +11,13 @@
  * curve so low levels stay legible, matching what the eye sees on stage.
  */
 
+/** 0..255 channels. */
+interface Rgb {
+  r: number
+  g: number
+  b: number
+}
+
 /** Single tunable knob for the low-end boost. Higher = brighter dim colours. */
 export const PERCEPTUAL_GAMMA = 2.2
 
@@ -60,7 +67,23 @@ export function foldChannels(
   w: number | undefined,
   a: number | undefined,
   uv: number | undefined,
-): { r: number; g: number; b: number } {
+): Rgb {
+  const c = foldChannelsExact(r, g, b, w, a, uv)
+  return { r: Math.round(c.r), g: Math.round(c.g), b: Math.round(c.b) }
+}
+
+/**
+ * `foldChannels` before rounding, for a fold that is normalised afterwards: a dim one rounds to a
+ * handful of steps, and scaling those back up shifts its hue.
+ */
+export function foldChannelsExact(
+  r: number,
+  g: number,
+  b: number,
+  w: number | undefined,
+  a: number | undefined,
+  uv: number | undefined,
+): Rgb {
   let combinedR = r
   let combinedG = g
   let combinedB = b
@@ -81,11 +104,7 @@ export function foldChannels(
     combinedG = Math.min(255, combinedG * (1 - uvFactor * 0.3))
     combinedB = Math.min(255, combinedB + uvFactor * (255 - combinedB * 0.3))
   }
-  return {
-    r: Math.round(combinedR),
-    g: Math.round(combinedG),
-    b: Math.round(combinedB),
-  }
+  return { r: combinedR, g: combinedG, b: combinedB }
 }
 
 /**
@@ -122,7 +141,11 @@ export function computeNormalizedHue(
   a?: number,
   uv?: number,
 ): { r: number; g: number; b: number } {
-  const folded = foldChannels(r, g, b, w, a, uv)
+  return normaliseFold(foldChannels(r, g, b, w, a, uv))
+}
+
+/** A folded colour scaled so its brightest channel is 255, rounded. Black stays black. */
+export function normaliseFold(folded: Rgb): Rgb {
   const max = Math.max(folded.r, folded.g, folded.b)
   if (max <= 0) return { r: 0, g: 0, b: 0 }
   const s = 255 / max
@@ -130,6 +153,35 @@ export function computeNormalizedHue(
     r: Math.round(folded.r * s),
     g: Math.round(folded.g * s),
     b: Math.round(folded.b * s),
+  }
+}
+
+/**
+ * How much of a UV source's output is visible light, the violet tail of a 395 nm LED: what its beam
+ * shows in haze and lands on an ordinary surface. One value for every UV source.
+ */
+export const UV_VISIBLE_SHARE = 0.06
+
+/** A light's visible part, as a full-brightness hue and a linear 0..1 level, and its UV level beside it. */
+export interface UvSplit extends Rgb {
+  level: number
+  uv: number
+}
+
+/**
+ * Split a colour into the light it throws and its UV. The visible part folds UV in at
+ * [UV_VISIBLE_SHARE] only, so a blue head with its UV up throws blue. With no UV it is exactly
+ * `computeNormalizedHue` and `colourMagnitude`.
+ */
+export function splitUv(r: number, g: number, b: number, w?: number, a?: number, uv?: number): UvSplit {
+  if (uv === undefined || uv <= 0) {
+    return { ...computeNormalizedHue(r, g, b, w, a), level: colourMagnitude(r, g, b, w, a), uv: 0 }
+  }
+  const visibleUv = uv * UV_VISIBLE_SHARE
+  return {
+    ...normaliseFold(foldChannelsExact(r, g, b, w, a, visibleUv)),
+    level: colourMagnitude(r, g, b, w, a, visibleUv),
+    uv: clamp01(uv / 255),
   }
 }
 

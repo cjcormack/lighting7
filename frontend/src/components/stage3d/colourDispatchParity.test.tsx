@@ -6,6 +6,7 @@ import { ColourSync } from './FixtureModel'
 import {
   FixtureAppearanceSource,
   fixedFixtureColour,
+  isUvOnly,
   UV_FIXTURE_COLOUR,
   type FixtureAppearance,
 } from '../fixtures/fixtureAppearance'
@@ -28,6 +29,7 @@ import lanternsJson from '../../../../src/main/resources/lanterns/library.json'
 import { indexLanterns, type Lantern } from '../../lib/lanterns'
 import { unitLamp } from '../../lib/lamp'
 import { chan, colourProp, makeFixture, settingProp, sliderProp } from '../../test/fixtureFactories'
+import { UV_VISIBLE_SHARE } from '../../lib/colourMath'
 import { BAND_STEP_S, ColourBandClockContext, type ColourBandClock } from '../../lib/colourBands'
 import { createColourTicker, type ColourTicker } from './colourTicker'
 import { FLASH_S, SHIMMER_DEPTH, SHIMMER_LEVEL } from '../../lib/strobeBands'
@@ -66,10 +68,16 @@ vi.mock('@/hooks/useLanternIndex', async () => {
 
 // Cone opacity is the linear intensity times this fixed scale — see applyColour in FixtureModel.
 const CONE_SCALE = 1
+const POOL_SCALE = 40
 
 interface Resolved {
   colour: string
   intensity: number
+}
+
+/** The 3D answer: the lens, which is what the 2D surfaces show, and the beam it throws. */
+interface Resolved3D extends Resolved {
+  beam: { colour: string; level: number; pool: number; uv: number }
 }
 
 /**
@@ -120,7 +128,7 @@ function resolve2D(scenario: Scenario, timeS = 0): Resolved {
   return { colour: hex(captured.color), intensity: captured.intensity }
 }
 
-function resolve3D(scenario: Scenario, timeS = 0): Resolved {
+function resolve3D(scenario: Scenario, timeS = 0): Resolved3D {
   // The derivation FixtureModel performs before handing ColourSync its props. Duplicated here
   // rather than exported, because the seam under test is the *dispatch*, not the lookups.
   const { patch, fixture, fixtureType } = scenario
@@ -132,7 +140,11 @@ function resolve3D(scenario: Scenario, timeS = 0): Resolved {
     : unitLamp(patch, fixtureType?.acceptsLantern === true, resolveFixtureKind(patch.kindOverride, fixtureType?.kind), LANTERNS)
 
   const colorStateRef = {
-    current: { color: new Color('#000000'), coneOpacity: -1, poolOpacity: -1 },
+    current: { color: new Color('#000000'), coneOpacity: -1, poolOpacity: -1, uv: -1 },
+  }
+  let lens: Resolved | undefined
+  const paintLens = (_cell: number, hue: Color, level: number) => {
+    lens = { colour: `#${hue.getHexString()}`, intensity: level }
   }
   render(
     <ChannelSourceProvider source={sourceOf(scenario.values)}>
@@ -143,18 +155,21 @@ function resolve3D(scenario: Scenario, timeS = 0): Resolved {
         gel={gel}
         lamp={lamp}
         fixedHex={fixedFixtureColour(fixture)}
+        fixedUv={isUvOnly(fixture)}
         filters={colourFilters(attributes, colourSource)}
         dimmerProp={findDimmerAttribute(attributes)}
         strobes={findStrobeAttributes(attributes)}
-        lensRef={{ current: null }}
+        lensRef={{ current: paintLens }}
         colorStateRef={colorStateRef}
         ticker={tickerAt(timeS)}
       />
     </ChannelSourceProvider>,
   )
+  if (!lens) throw new Error('the lens was never painted')
+  const { color, coneOpacity, poolOpacity, uv } = colorStateRef.current
   return {
-    colour: `#${colorStateRef.current.color.getHexString()}`,
-    intensity: colorStateRef.current.coneOpacity / CONE_SCALE,
+    ...lens,
+    beam: { colour: `#${color.getHexString()}`, level: coneOpacity / CONE_SCALE, pool: poolOpacity / POOL_SCALE, uv },
   }
 }
 
@@ -197,6 +212,8 @@ const MODULE_WHEEL = {
   ]),
   media: 'GOBO_OR_GEL' as const,
 }
+const RGB_UV = colourProp('rgb', chan(2), chan(3), chan(4), { uvChannel: chan(5) })
+const HEX_UV = makeFixture('hex-uv', [DIMMER, RGB_UV], { capabilities: ['dimmer', 'colour', 'uv'] })
 // The `uv` type: one channel, its dimmer, which is also its `uv`.
 const UV_CANNON = makeFixture('uv-1', [DIMMER], { capabilities: ['dimmer', 'uv'] })
 const REVOLUTION = makeFixture('rev-1', [DIMMER, MEDIA_FRAME, SCROLLER, MODULE_WHEEL])
@@ -236,6 +253,26 @@ const ZONED_WASH = makeFixture('wash-1', [DIMMER], {
         greenChannel: zone.greenChannel,
         blueChannel: zone.blueChannel,
         whiteChannel: zone.whiteChannel,
+      })),
+    },
+  ],
+})
+
+// Two RGB+UV heads behind one lens.
+const UV_ZONES = [11, 15].map((first) => colourProp('rgbColour', chan(first), chan(first + 1), chan(first + 2), { uvChannel: chan(first + 3) }))
+const UV_ZONED_WASH = makeFixture('uv-wash', [DIMMER], {
+  elementGroupAttributes: [
+    {
+      type: 'colour',
+      name: 'rgbColour',
+      displayName: 'Colour',
+      category: 'colour',
+      memberColourChannels: UV_ZONES.map((zone, i) => ({
+        fixtureKey: `uv-wash.zone-${i + 1}`,
+        redChannel: zone.redChannel,
+        greenChannel: zone.greenChannel,
+        blueChannel: zone.blueChannel,
+        uvChannel: zone.uvChannel,
       })),
     },
   ],
@@ -303,11 +340,12 @@ const SCENARIOS: Array<{ name: string; scenario: Scenario }> = [
     }),
   },
   {
-    name: 'a UV cannon, its UV channel its dimmer',
-    scenario: scenario({
-      fixture: UV_CANNON,
-      values: { '0:1': 120 },
-    }),
+    name: 'an RGB+UV head with its UV down',
+    scenario: scenario({ fixture: HEX_UV, values: { '0:1': 200, '0:2': 90, '0:4': 255 } }),
+  },
+  {
+    name: 'a wash of RGB+UV zones with their UV down',
+    scenario: scenario({ fixture: UV_ZONED_WASH, values: { '0:1': 255, '0:11': 255, '0:17': 100 } }),
   },
   {
     name: 'an RGB fixture beating out its gel code',
@@ -407,6 +445,22 @@ const SCENARIOS: Array<{ name: string; scenario: Scenario }> = [
   },
 ]
 
+// The scenarios whose UV is up: the lens still matches the 2D surfaces, the beam does not.
+const UV_SCENARIOS: Array<{ name: string; scenario: Scenario }> = [
+  {
+    name: 'a UV cannon, its UV channel its dimmer',
+    scenario: scenario({ fixture: UV_CANNON, values: { '0:1': 120 } }),
+  },
+  {
+    name: 'an RGB+UV head at blue and UV, under a half dimmer',
+    scenario: scenario({ fixture: HEX_UV, values: { '0:1': 128, '0:4': 255, '0:5': 255 } }),
+  },
+  {
+    name: 'a wash with one zone red and one at UV',
+    scenario: scenario({ fixture: UV_ZONED_WASH, values: { '0:1': 255, '0:11': 255, '0:18': 255 } }),
+  },
+]
+
 describe('2D and 3D colour dispatch parity', () => {
   it('draws a zoned wash in its zones\' colour, not the default white', () => {
     const red = resolve3D(scenario({ fixture: ZONED_WASH, values: { '0:1': 255, '0:11': 255, '0:15': 255, '0:19': 255 } }))
@@ -425,6 +479,60 @@ describe('2D and 3D colour dispatch parity', () => {
     const threeD = resolve3D(s)
     expect(threeD.colour).toBe(twoD.colour)
     expect(threeD.intensity).toBeCloseTo(twoD.intensity, 10)
+    // No UV up: the beam is the lens's light.
+    expect(threeD.beam).toEqual({
+      colour: threeD.colour,
+      level: threeD.intensity,
+      pool: expect.closeTo(threeD.intensity, 10),
+      uv: 0,
+    })
+  })
+
+  it.each(UV_SCENARIOS)("draws $name on the lens as the 2D surfaces do", ({ scenario: s }) => {
+    const twoD = resolve2D(s)
+    const threeD = resolve3D(s)
+    expect(threeD.colour).toBe(twoD.colour)
+    expect(threeD.intensity).toBeCloseTo(twoD.intensity, 10)
+    expect(threeD.beam.uv).toBeGreaterThan(0)
+  })
+
+  it('throws a UV-only unit as a faint violet with its UV at the level', () => {
+    const { beam } = resolve3D(scenario({ fixture: UV_CANNON, values: { '0:1': 120 } }))
+    const level = 120 / 255
+    expect(beam.colour).toBe(UV_FIXTURE_COLOUR)
+    expect(beam.level).toBeCloseTo(level * UV_VISIBLE_SHARE, 10)
+    expect(beam.pool).toBeCloseTo(level * UV_VISIBLE_SHARE, 10)
+    expect(beam.uv).toBeCloseTo(level, 10)
+  })
+
+  it('carries no UV through a gel in place of a UV-only unit’s own colour', () => {
+    const s = scenario({
+      patch: { ...PATCH, gelCode: 'L106' } as FixturePatch,
+      fixture: UV_CANNON,
+      fixtureType: { typeKey: 't', acceptsGel: true } as FixtureTypeInfo,
+      values: { '0:1': 255 },
+    })
+    const threeD = resolve3D(s)
+    expect(threeD.beam).toMatchObject({ colour: threeD.colour, level: 1, uv: 0 })
+  })
+
+  it('throws a blue beam from a head at blue and UV, its lens still violet', () => {
+    const threeD = resolve3D(scenario({ fixture: HEX_UV, values: { '0:1': 128, '0:4': 255, '0:5': 255 } }))
+    expect(threeD.colour).toBe(UV_FIXTURE_COLOUR)
+    expect(threeD.beam.colour).toBe('#0800ff')
+    expect(threeD.beam.level).toBeCloseTo(128 / 255, 10)
+    expect(threeD.beam.uv).toBeCloseTo(128 / 255, 10)
+  })
+
+  it('mixes a wash’s zones with their UV split off', () => {
+    // One zone red, one at UV: the beam is all but red, and the UV blends as a level does.
+    const { beam } = resolve3D(scenario({ fixture: UV_ZONED_WASH, values: { '0:1': 255, '0:11': 255, '0:18': 255 } }))
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(beam.colour.slice(i, i + 2), 16))
+    expect(r).toBe(255)
+    expect(g).toBe(0)
+    expect(b).toBeLessThan(5)
+    expect(beam.level).toBeCloseTo(0.6, 10)
+    expect(beam.uv).toBeCloseTo(0.6, 10)
   })
 
   // An animated band at a given time: a scroll on a single wheel, and a scroll on the Robe's second
@@ -551,7 +659,7 @@ describe('the 3D dispatch asks for frames only while a band animates', () => {
   function mount(source: ChannelSource, ticker: ColourTicker) {
     const attributes = ROBE.attributes
     const colourSource = findColourSource(attributes)
-    const colorStateRef = { current: { color: new Color('#000000'), coneOpacity: -1, poolOpacity: -1 } }
+    const colorStateRef = { current: { color: new Color('#000000'), coneOpacity: -1, poolOpacity: -1, uv: 0 } }
     const view = render(
       <ChannelSourceProvider source={source}>
         <ColourSync
@@ -779,7 +887,7 @@ describe('the 3D dispatch asks for frames only while a strobe flashes', () => {
     const { source, set } = liveSource({ '0:1': 255, '0:5': 10, '0:12': 35 })
     const attributes = MAC.attributes
     const colourSource = findColourSource(attributes)
-    const colorStateRef = { current: { color: new Color('#000000'), coneOpacity: -1, poolOpacity: -1 } }
+    const colorStateRef = { current: { color: new Color('#000000'), coneOpacity: -1, poolOpacity: -1, uv: 0 } }
     const view = render(
       <ChannelSourceProvider source={source}>
         <ColourSync

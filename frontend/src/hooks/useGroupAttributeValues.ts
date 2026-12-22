@@ -2,7 +2,7 @@ import { useRef, useMemo, useSyncExternalStore, useCallback } from 'react'
 import { getChannelValue, subscribeToChannels } from './useAttributeValues'
 import { useChannelSource } from './useChannelSource'
 import { colourFactor } from './useNormalizedIntensity'
-import { foldChannels } from '../lib/colourMath'
+import { foldChannels, foldChannelsExact, normaliseFold, UV_VISIBLE_SHARE, type UvSplit } from '../lib/colourMath'
 import { aggregateCellValue } from '../components/fixtures-list/useRowValues'
 import { outputChannelSource, type ChannelSource } from '../api/channelSource'
 import type { CellResolution } from '../components/fixtures-list/columns'
@@ -189,16 +189,21 @@ export type GroupColourValueResult = {
   beamG: number
   beamB: number
   beamIntensity: number
+  // The same beam with its UV split off, for the 3D scene only (the 2D surfaces draw the fold
+  // above). Null while no member's UV is up.
+  beamUv: UvSplit | null
   // Individual member values
-  members: Array<{
-    fixtureKey: string
-    r: number
-    g: number
-    b: number
-    w?: number
-    a?: number
-    uv?: number
-  }>
+  members: ColourMember[]
+}
+
+interface ColourMember {
+  fixtureKey: string
+  r: number
+  g: number
+  b: number
+  w?: number
+  a?: number
+  uv?: number
 }
 
 const EMPTY_COLOUR_RESULT: GroupColourValueResult = {
@@ -212,7 +217,52 @@ const EMPTY_COLOUR_RESULT: GroupColourValueResult = {
   beamG: 0,
   beamB: 0,
   beamIntensity: 0,
+  beamUv: null,
   members: [],
+}
+
+/** The level one beam throws for its members' levels: their mean, but never far below the brightest. */
+function blendLevel(sum: number, peak: number, count: number): number {
+  return Math.max(sum / count, peak * 0.6)
+}
+
+/** The members' beam: their folded hues weighted by their levels (unrounded), and its level. */
+function blendMembers(
+  members: readonly ColourMember[],
+  fold: typeof foldChannels,
+  uvShare: number,
+): { r: number; g: number; b: number; level: number } {
+  let weight = 0
+  let peak = 0
+  let r = 0
+  let g = 0
+  let b = 0
+  for (const m of members) {
+    const uv = m.uv === undefined ? undefined : m.uv * uvShare
+    const ik = colourFactor(m.r, m.g, m.b, m.w, m.a, uv)
+    weight += ik
+    if (ik > peak) peak = ik
+    const f = fold(m.r, m.g, m.b, m.w, m.a, uv)
+    r += ik * f.r
+    g += ik * f.g
+    b += ik * f.b
+  }
+  if (weight <= 1e-4) return { r: 0, g: 0, b: 0, level: 0 }
+  return { r: r / weight, g: g / weight, b: b / weight, level: blendLevel(weight, peak, members.length) }
+}
+
+/** The members' beam with UV folded at its visible share, and their UV level blended as their light is. */
+function splitMembers(members: readonly ColourMember[]): UvSplit | null {
+  let sum = 0
+  let peak = 0
+  for (const m of members) {
+    const uv = (m.uv ?? 0) / 255
+    sum += uv
+    if (uv > peak) peak = uv
+  }
+  if (peak <= 0) return null
+  const visible = blendMembers(members, foldChannelsExact, UV_VISIBLE_SHARE)
+  return { ...normaliseFold(visible), level: visible.level, uv: blendLevel(sum, peak, members.length) }
 }
 
 /**
@@ -227,7 +277,7 @@ const EMPTY_COLOUR_RESULT: GroupColourValueResult = {
  * The swatch half (`avg*`, `isUniform`, `combinedCss`) is [aggregateCellValue]'s verdict, so
  * the group card and the fixtures table agree. **The beam half below is deliberately not** —
  * it is not an average at all, and unifying it with the swatch would change what the stage
- * paints. See the comment on the loop.
+ * paints. See the comment on it.
  */
 export function computeGroupColourValues(
   attribute: GroupColourAttributeDescriptor,
@@ -263,25 +313,7 @@ export function computeGroupColourValues(
   // beam answers "what does this bar throw", where a mean is the wrong shape in both terms —
   // it muddies a red+blue bar to grey and makes one bright pixel on a dark bar invisible. Two
   // questions, two derivations, deliberately.
-  let weight = 0
-  let peak = 0
-  let wr = 0
-  let wg = 0
-  let wb = 0
-  for (const m of members) {
-    const ik = colourFactor(m.r, m.g, m.b, m.w, m.a, m.uv)
-    weight += ik
-    if (ik > peak) peak = ik
-    const f = foldChannels(m.r, m.g, m.b, m.w, m.a, m.uv)
-    wr += ik * f.r
-    wg += ik * f.g
-    wb += ik * f.b
-  }
-  const lit = weight > 1e-4
-  const beamR = lit ? Math.round(wr / weight) : 0
-  const beamG = lit ? Math.round(wg / weight) : 0
-  const beamB = lit ? Math.round(wb / weight) : 0
-  const beamIntensity = lit ? Math.max(weight / members.length, peak * 0.6) : 0
+  const beam = blendMembers(members, foldChannels, 1)
 
   return {
     isUniform,
@@ -293,10 +325,11 @@ export function computeGroupColourValues(
     avgA,
     avgUv,
     combinedCss,
-    beamR,
-    beamG,
-    beamB,
-    beamIntensity,
+    beamR: Math.round(beam.r),
+    beamG: Math.round(beam.g),
+    beamB: Math.round(beam.b),
+    beamIntensity: beam.level,
+    beamUv: splitMembers(members),
     members,
   }
 }

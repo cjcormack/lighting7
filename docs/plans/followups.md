@@ -744,7 +744,8 @@ one gesture.
 The wheel-colour-chase plan's D9 asked the 3D view to draw a split wheel's pool in two halves. Session 3
 draws the beam, the lens and the pool as the two slots' mix by share (`lib/colourBands.ts`'s
 `settingSplitAt`), and the 2D chip in two halves. Two halves on a surface need a second colour and a
-split axis per light in the light table (`stage3d/scene/lightTable.ts`), whose six texels are full, and
+split axis per light in the light table (`stage3d/scene/lightTable.ts`), whose six texels are full (its
+side texture, `uLightExtra`, has `.yzw` free for the colour), and
 the surface shader and its JS twin changed together — work out of proportion to the session. The split
 axis is the wheel's rotation in the head's frame; the gobo frame already carries a basis to put it in.
 

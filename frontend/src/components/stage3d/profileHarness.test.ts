@@ -2,13 +2,14 @@
  * @vitest-environment jsdom
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest"
-import { aimStatic, buildHarness, CLOTH_HARNESS_CHANNELS, clothScene, DRAPE_HARNESS_CHANNELS, FOCUS_HARNESS_HEADS, FOCUS_HARNESS_THROW_M, harnessMode, isHarnessActive, materialScene } from "./profileHarness"
+import { aimStatic, buildHarness, CLOTH_HARNESS_CHANNELS, clothScene, DRAPE_HARNESS_CHANNELS, FOCUS_HARNESS_HEADS, FOCUS_HARNESS_THROW_M, harnessMode, isHarnessActive, materialScene, UV_HARNESS_CHANNELS } from "./profileHarness"
 import { buildElement } from "./scene/builders"
 import { partTransmit } from "./scene/sceneParts"
 import { SCRIM_THREAD_SHARE } from "./scene/scrimOpen"
 import { MUSLIN_TRANSMITTANCE, surfaceDrawOf } from "./scene/seeThrough"
 import { resolveDeclaredFocusDistance, resolveFocusParam } from "./beamOptics"
-import type { SliderAttributeDescriptor } from "../../store/fixtures"
+import { isUvOnly } from "../fixtures/fixtureAppearance"
+import { findColourSource, findDimmerAttribute, type SliderAttributeDescriptor } from "../../store/fixtures"
 import focusInverse from "../../../../src/test/resources/stage/focusInverse.fixture.json"
 
 describe("buildHarness", () => {
@@ -222,6 +223,22 @@ describe("the cloth scenes (scrim plan session 6)", () => {
   })
 })
 
+describe("the UV scene", () => {
+  it("hangs a UV-only flood and an RGB+UV head, each on channels of its own", () => {
+    const data = buildHarness(10, 8, 6, "uv")
+    const [flood, head] = data.patches.map((p) => data.fixtureFor?.get(p.key))
+    expect([flood, head].map(isUvOnly)).toEqual([true, false])
+    expect(findDimmerAttribute(flood?.attributes)?.channel.channelNo).toBe(UV_HARNESS_CHANNELS.flood)
+    expect(findColourSource(head?.attributes ?? [])).toMatchObject({
+      type: "colour",
+      attribute: { blueChannel: { channelNo: UV_HARNESS_CHANNELS.blue }, uvChannel: { channelNo: UV_HARNESS_CHANNELS.uv } },
+    })
+    expect(new Set(Object.values(UV_HARNESS_CHANNELS)).size).toBe(5)
+    // The bare stage, not the project's.
+    expect(data.elements).toEqual([])
+  })
+})
+
 describe("isHarnessActive", () => {
   const originalSearch = window.location.search
 
@@ -254,6 +271,11 @@ describe("isHarnessActive", () => {
   it("returns the drape scene for ?profileHarness=drape", () => {
     setSearch("?profileHarness=drape")
     expect(harnessMode()).toBe("drape")
+  })
+
+  it("returns the UV scene for ?profileHarness=uv", () => {
+    setSearch("?profileHarness=uv")
+    expect(harnessMode()).toBe("uv")
   })
 
   it("returns a material scene for ?profileHarness=rake, floor, cyc, shadow and gloss", () => {

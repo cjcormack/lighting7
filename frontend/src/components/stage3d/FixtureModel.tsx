@@ -62,10 +62,7 @@ import type { ChannelSource } from '../../api/channelSource'
 import type { GroupColourAttributeDescriptor } from '../../api/groupsApi'
 import { computeGroupColourValues } from '../../hooks/useGroupAttributeValues'
 import { colourFactor } from '../../hooks/useNormalizedIntensity'
-import {
-  computeNormalizedHue,
-  computeNormalizedHueCss,
-} from '../../lib/colourMath'
+import { computeNormalizedHueCss, splitUv, UV_VISIBLE_SHARE, type UvSplit } from '../../lib/colourMath'
 import { EMPTY_GELS, findGel, type GelIndex } from '../../lib/gels'
 import { colourFilters, fittedAttributes, filterColour } from '../../lib/fittedMedia'
 import { isAnimatedAt, settingColourAt, sourceBandColour, sourceBandLevel } from '../../lib/colourBands'
@@ -99,6 +96,7 @@ import {
 import {
   DEFAULT_FIXTURE_COLOUR,
   fixedFixtureColour,
+  isUvOnly,
   PLACEHOLDER_FIXTURE_COLOUR,
   PLACEHOLDER_FIXTURE_INTENSITY,
 } from '../fixtures/fixtureAppearance'
@@ -183,6 +181,7 @@ const SCRATCH_ATTACH = new Vector3()
 const SCRATCH_UP = new Vector3()
 const SCRATCH_MACRO_COLOR = new Color()
 const SCRATCH_RUN_COLOR = new Color()
+const SCRATCH_RUN: RunLight = { r: 0, g: 0, b: 0, uv: 0, lit: false }
 const SCRATCH_MOVE_MACRO: MacroMovement = { panDeg: 0, tiltDeg: 0 }
 const SCRATCH_LED_MACRO: MacroColour = { hueShift: 0, intensityScale: 1 }
 const SCRATCH_HSL = { h: 0, s: 0, l: 0 }
@@ -893,6 +892,7 @@ export function FixtureModel({
     color: new Color(DEFAULT_FIXTURE_COLOUR),
     coneOpacity: 0,
     poolOpacity: 0,
+    uv: 0,
   })
   const cellStateRef = useRef<CellState | null>(null)
   if (multiCell) {
@@ -1066,6 +1066,7 @@ export function FixtureModel({
           dimmerProp={dimmerProp}
           strobes={strobeProps}
           fallbackHex={gel?.color ?? fixedFixtureColour(fixture)}
+          fallbackUv={!gel && isUvOnly(fixture)}
           lensRef={lensRef}
           cellStateRef={cellStateRef}
           ticker={colourTicker}
@@ -1078,6 +1079,7 @@ export function FixtureModel({
           gel={gel}
           lamp={lamp}
           fixedHex={fixedFixtureColour(fixture)}
+          fixedUv={isUvOnly(fixture)}
           filters={filterProps}
           dimmerProp={dimmerProp}
           strobes={strobeProps}
@@ -1118,18 +1120,62 @@ export function FixtureModel({
 /** Paints a cell's lens: its full-brightness hue and its linear 0..1 level. */
 export type LensPainter = (cell: number, hue: Color, level: number) => void
 
+/** A fixture's light: its visible part, as a hue and its air and surface opacities, and its linear 0..1 UV. */
 interface ColorState {
   color: Color
   coneOpacity: number
   poolOpacity: number
+  uv: number
 }
 
-/** Each cell's colour (linear, full brightness) and its air and surface opacities. */
+/** Each cell's light, as [ColorState] holds a fixture's: colours linear at full brightness. */
 interface CellState {
   count: number
   colors: Float32Array
   cone: Float32Array
   pool: Float32Array
+  uv: Float32Array
+}
+
+/** Whether a light is up at all: by its visible pool or by its UV, whose visible share alone would cull it early. */
+export function isLit(poolOpacity: number, uv: number): boolean {
+  return Math.max(poolOpacity, POOL_SCALE * uv) >= LIGHT_OFF_OPACITY
+}
+
+/** The one light a run of cells lands: linear colour × level, UV in the same scale. */
+export interface RunLight {
+  r: number
+  g: number
+  b: number
+  uv: number
+  /** Whether any cell in it is up ([isLit]), the test its beams are culled by. */
+  lit: boolean
+}
+
+/**
+ * The light cells [from]..[to] land together. A fixture's light is shared across its cells, as its
+ * beam is: a run carries its cells' share of the whole, so three cells lit land what one would.
+ */
+export function runLight(cells: Omit<CellState, 'cone'>, from: number, to: number, out: RunLight): RunLight {
+  let r = 0
+  let g = 0
+  let b = 0
+  let uv = 0
+  let lit = false
+  for (let c = from; c < to; c++) {
+    const pool = cells.pool[c]
+    if (isLit(pool, cells.uv[c])) lit = true
+    r += cells.colors[c * 3] * pool
+    g += cells.colors[c * 3 + 1] * pool
+    b += cells.colors[c * 3 + 2] * pool
+    uv += cells.uv[c] * POOL_SCALE
+  }
+  out.r = r / cells.count
+  out.g = g / cells.count
+  out.b = b / cells.count
+  out.uv = uv / cells.count
+  out.lit = lit
+  return out
 }
 
 function makeCellState(count: number): CellState {
@@ -1138,6 +1184,7 @@ function makeCellState(count: number): CellState {
     colors: new Float32Array(count * 3),
     cone: new Float32Array(count),
     pool: new Float32Array(count),
+    uv: new Float32Array(count),
   }
 }
 
@@ -1805,9 +1852,9 @@ function useBeamDirector({
     // every lobe and light, so a prism split can't ghost after a blackout.
     let lit = false
     if (multi) {
-      for (let c = 0; c < cells.count; c++) if (cells.pool[c] >= LIGHT_OFF_OPACITY) lit = true
+      for (let c = 0; c < cells.count; c++) if (isLit(cells.pool[c], cells.uv[c])) lit = true
     } else {
-      lit = colorState.poolOpacity >= LIGHT_OFF_OPACITY
+      lit = isLit(colorState.poolOpacity, colorState.uv)
     }
     if (!lit) {
       emitters.hideSlot(slot)
@@ -1831,6 +1878,7 @@ function useBeamDirector({
     // the level's, so a dim lamp at a low level still draws.
     let poolOpacity = colorState.poolOpacity * output
     let coneOpacity = colorState.coneOpacity * output
+    let uvLevel = POOL_SCALE * colorState.uv * output
     if (ledMacro > 0) {
       evalLedMacro(ledMacro, elapsed, SCRATCH_LED_MACRO)
       SCRATCH_MACRO_COLOR.copy(colorState.color)
@@ -1850,6 +1898,7 @@ function useBeamDirector({
       beamColor = SCRATCH_MACRO_COLOR
       poolOpacity *= SCRATCH_LED_MACRO.intensityScale
       coneOpacity *= SCRATCH_LED_MACRO.intensityScale
+      uvLevel *= SCRATCH_LED_MACRO.intensityScale
     }
 
     // Zoom overrides the static field angle (`resolveBeamDeg`): a ZOOM slider's degMin/degMax, or a
@@ -1954,6 +2003,9 @@ function useBeamDirector({
     // layout is built (`emitterNeedsForSpec`), so this only bites on a frame where the two disagree,
     // and then the extra lobes are simply not drawn.
     const lobes = Math.min(multi ? cellCount : prismFacets > 0 ? prismFacets : 1, emitters.lobesFor(slot))
+    // A prism redistributes the beam's flux, it doesn't add any: each lobe carries 1/N (plus a
+    // little overlap compensation) so swinging the prism in reads as a split, not a jump.
+    const lobeShare = prismFacets > 0 ? PRISM_OVERLAP_GAIN / prismFacets : 1
     const splay = MathUtils.degToRad(beamDeg / 2) * PRISM_SPLAY
 
     const blades = multi
@@ -1991,14 +2043,12 @@ function useBeamDirector({
       if (multi) {
         opacity = cells.cone[lobe]
         beam.color.setRGB(cells.colors[lobe * 3], cells.colors[lobe * 3 + 1], cells.colors[lobe * 3 + 2])
-        if (cells.pool[lobe] < LIGHT_OFF_OPACITY) {
+        if (!isLit(cells.pool[lobe], cells.uv[lobe])) {
           emitters.hideLobes(slot, lobe)
           // hideLobes parks from here to the end; the cells after this one are rewritten below.
         }
       } else {
-        // A prism redistributes the beam's flux, it doesn't add any: each lobe carries 1/N (plus a
-        // little overlap compensation) so swinging the prism in reads as a split, not a jump.
-        opacity = prismFacets > 0 ? (coneOpacity / prismFacets) * PRISM_OVERLAP_GAIN : coneOpacity
+        opacity = coneOpacity * lobeShare
         beam.color.copy(beamColor)
       }
 
@@ -2068,12 +2118,11 @@ function useBeamDirector({
         beam.cullSin = geom.sinCull
       }
       beam.shadowMask = regionShadowMask(SCRATCH_APEX, lobeDir, length, beam.cullCos, beam.cullSin, regionGeometry)
-      if (!multi || cells.pool[lobe] >= LIGHT_OFF_OPACITY) emitters.writeBeam(slot, lobe, beam)
+      if (!multi || isLit(cells.pool[lobe], cells.uv[lobe])) emitters.writeBeam(slot, lobe, beam)
 
       if (!multi) {
         // A single cell: each lobe lands as its own light.
-        const pool = prismFacets > 0 ? (poolOpacity / prismFacets) * PRISM_OVERLAP_GAIN : poolOpacity
-        writeLightRow(SCRATCH_LIGHT, SCRATCH_APEX, lobeDir, SCRATCH_RIGHT, beamColor, pool, geom.cosHalfBeam, tanHalf, spread, edge, focusDist, dof, near, iris, aspect, landed.hit, edgeHit, blades[0], blades[1], surfaceGobos)
+        writeLightRow(SCRATCH_LIGHT, SCRATCH_APEX, lobeDir, SCRATCH_RIGHT, beamColor, poolOpacity * lobeShare, uvLevel * lobeShare, geom.cosHalfBeam, tanHalf, spread, edge, focusDist, dof, near, iris, aspect, landed.hit, edgeHit, blades[0], blades[1], surfaceGobos)
         emitters.writeLight(slot, lobe, SCRATCH_LIGHT)
       }
     }
@@ -2083,30 +2132,14 @@ function useBeamDirector({
       // aperture is the cells' span, its colour × level their mean.
       for (let r = 0; r < runs.length; r++) {
         const [from, to] = runs[r]
-        let red = 0
-        let green = 0
-        let blue = 0
-        // Off on the same test as the run's beams: no cell in it at a level the beam cull keeps.
-        let lit = false
-        for (let c = from; c < to; c++) {
-          const pool = cells.pool[c]
-          if (pool >= LIGHT_OFF_OPACITY) lit = true
-          red += cells.colors[c * 3] * pool
-          green += cells.colors[c * 3 + 1] * pool
-          blue += cells.colors[c * 3 + 2] * pool
-        }
+        const run = runLight(cells, from, to, SCRATCH_RUN)
         const n = to - from
-        // A fixture's light is shared across its cells, as its beam is: a run carries its cells'
-        // share of the whole, so three cells lit land what one would.
-        red /= cells.count
-        green /= cells.count
-        blue /= cells.count
-        const level = Math.max(red, green, blue)
-        if (!lit || level <= 0) {
+        const level = Math.max(run.r, run.g, run.b)
+        if (!run.lit || level <= 0) {
           emitters.clearLight(slot, r)
           continue
         }
-        SCRATCH_RUN_COLOR.setRGB(red / level, green / level, blue / level)
+        SCRATCH_RUN_COLOR.setRGB(run.r / level, run.g / level, run.b / level)
         const first = spec.cells[from]
         const last = spec.cells[to - 1]
         // The run's aperture: centred between its end cells, as wide as they span.
@@ -2123,7 +2156,7 @@ function useBeamDirector({
           ? edgeLanding(emitters, SCRATCH_APEX, dir, SCRATCH_BX, SCRATCH_BY, tanHalf, tanHalf * (aspect > 0 ? aspect : 1), aspect > 0, near, landed.hit)
           : null
         const focusDist = declaredFocusDist ?? resolveFocusDistance(focusParam, focusRangeM(landed.length))
-        writeLightRow(SCRATCH_LIGHT, SCRATCH_APEX, dir, SCRATCH_RIGHT, SCRATCH_RUN_COLOR, level, geom.cosHalfBeam, tanHalf, spread, edge, focusDist, dof, near, iris, aspect, landed.hit, edgeHit, 0, 0, 0)
+        writeLightRow(SCRATCH_LIGHT, SCRATCH_APEX, dir, SCRATCH_RIGHT, SCRATCH_RUN_COLOR, level, run.uv, geom.cosHalfBeam, tanHalf, spread, edge, focusDist, dof, near, iris, aspect, landed.hit, edgeHit, 0, 0, 0)
         emitters.writeLight(slot, r, SCRATCH_LIGHT)
       }
     } else if (lobes < litLobesRef.current) {
@@ -2147,6 +2180,7 @@ function writeLightRow(
   right: Vector3,
   color: Color,
   level: number,
+  uv: number,
   cosHalf: number,
   tanHalf: number,
   spread: number,
@@ -2173,6 +2207,7 @@ function writeLightRow(
   row.r = color.r * level
   row.g = color.g * level
   row.b = color.b * level
+  row.uv = uv
   row.edge = edge
   row.focusDist = focusDist
   row.dof = dof
@@ -2302,6 +2337,7 @@ export function ColourSync({
   gel,
   lamp = null,
   fixedHex = DEFAULT_FIXTURE_COLOUR,
+  fixedUv = false,
   ...refs
 }: ColourSyncBaseProps & {
   /** False for a patch whose fixture record hasn't resolved (or never will). */
@@ -2317,6 +2353,8 @@ export function ColourSync({
   lamp?: Lamp | null
   /** What a unit with no colour channel, lamp or gel draws (`fixedFixtureColour`). */
   fixedHex?: string
+  /** Whether [fixedHex] is a UV source's (`isUvOnly`). A gel in its place is not. */
+  fixedUv?: boolean
 }) {
   // First, and above the gel arm, exactly as FixtureAppearanceSource orders it: a patch with no
   // fixture record has no channels to read, and falling through to the warm-white default painted
@@ -2341,12 +2379,16 @@ export function ColourSync({
   if (lamp) {
     return <LampBeamSync lamp={lamp} gelHex={gel?.color ?? null} {...refs} />
   }
-  return <FixedColourBeamSync hex={gel?.color ?? fixedHex} {...refs} />
+  return <FixedColourBeamSync hex={gel?.color ?? fixedHex} uvOnly={!gel && fixedUv} {...refs} />
 }
 
 interface ColourApplyRefs {
   lensRef: React.RefObject<LensPainter | null>
   colorStateRef: React.RefObject<ColorState>
+}
+
+function rgbCss(c: { r: number; g: number; b: number }): string {
+  return `rgb(${c.r}, ${c.g}, ${c.b})`
 }
 
 const NO_FILTERS: readonly SettingAttributeDescriptor[] = []
@@ -2397,7 +2439,18 @@ function filterLevels(filters: readonly SettingAttributeDescriptor[], levelOf: L
   return filters.length === 0 ? NO_LEVELS : filters.map(levelOf)
 }
 
-function applyColour(hex: string, intensity: number, refs: ColourApplyRefs) {
+/** A beam whose UV is up: its visible hue and level, and its linear UV level. */
+interface UvBeam {
+  hex: string
+  level: number
+  uv: number
+}
+
+/**
+ * Paint the lens with [hex] at [intensity], and set the beam to the same light, or to [beam] where the
+ * unit's UV is up. The lens keeps the 2D swatch's folded colour, since it shows what the unit is set to.
+ */
+function applyColour(hex: string, intensity: number, refs: ColourApplyRefs, beam?: UvBeam) {
   COLOR_TMP.set(hex)
   // The lens is the lamp face (the colour indicator) and is never culled; `lensColour` puts the
   // level on its own curve. `hex` is already a full-brightness hue. At level 0 it is dark glass.
@@ -2406,9 +2459,11 @@ function applyColour(hex: string, intensity: number, refs: ColourApplyRefs) {
   // cull signal downstream, so curving them would resurrect near-off fixtures
   // into ghost beams.
   const state = refs.colorStateRef.current
-  state.color.copy(COLOR_TMP)
-  state.coneOpacity = CONE_SCALE * intensity
-  state.poolOpacity = POOL_SCALE * intensity
+  const level = beam ? beam.level : intensity
+  state.color.copy(beam ? COLOR_TMP.set(beam.hex) : COLOR_TMP)
+  state.coneOpacity = CONE_SCALE * level
+  state.poolOpacity = POOL_SCALE * level
+  state.uv = beam ? beam.uv : 0
 }
 
 // 0..1 dimmer factor from the given channel source; 1 when the fixture has no dimmer
@@ -2589,12 +2644,20 @@ function ColourBeamSync({
       // reads as dark rather than beaming at full. Hue is normalised to full so a
       // dimmerless fixture at r:20 shows dim orange (via the level) not near-black.
       const timeS = ticker.now()
-      const intensity =
-        liveDimmerFactor(dimmerProp, source) * colourFactor(r, g, b, w, a, uv) * liveStrobeFactor(strobes, source, timeS)
+      const dimmer = liveDimmerFactor(dimmerProp, source)
+      const strobe = liveStrobeFactor(strobes, source, timeS)
+      const split = uv ? splitUv(r, g, b, w, a, uv) : null
       applyColour(
         filteredHex(computeNormalizedHueCss(r, g, b, w, a, uv), filters, levels, timeS),
-        intensity,
+        dimmer * colourFactor(r, g, b, w, a, uv) * strobe,
         refs,
+        split
+          ? {
+              hex: filteredHex(rgbCss(split), filters, levels, timeS),
+              level: dimmer * split.level * strobe,
+              uv: dimmer * split.uv * strobe,
+            }
+          : undefined,
       )
       return filtersAnimate(filters, levels) || strobesAnimate(strobes, source) || travelState.moving
     },
@@ -2654,13 +2717,14 @@ function SettingColourBeamSync({
 
 function FixedColourBeamSync({
   hex,
+  uvOnly = false,
   dimmerProp,
   filters = NO_FILTERS,
   strobes = NO_STROBES,
   ticker = STILL_COLOUR_TICKER,
   travel,
   ...refs
-}: ColourSyncBaseProps & { hex: string }) {
+}: ColourSyncBaseProps & { hex: string; uvOnly?: boolean }) {
   // No colour channels (gel / dimmer-only), so colourFactor is implicitly 1 —
   // intensity is the dimmer alone. A gel/setting fixture with no dimmer beams
   // full by design (no brightness signal to gate on).
@@ -2680,11 +2744,9 @@ function FixedColourBeamSync({
       const levelOf = beginColourApply(travelState, travel, source, channels, inFrame ? ticker.now() : null)
       const levels = filterLevels(filters, levelOf)
       const timeS = ticker.now()
-      applyColour(
-        filteredHex(hex, filters, levels, timeS),
-        liveDimmerFactor(dimmerProp, source) * liveStrobeFactor(strobes, source, timeS),
-        refs,
-      )
+      const drawn = filteredHex(hex, filters, levels, timeS)
+      const level = liveDimmerFactor(dimmerProp, source) * liveStrobeFactor(strobes, source, timeS)
+      applyColour(drawn, level, refs, uvOnly ? { hex: drawn, level: level * UV_VISIBLE_SHARE, uv: level } : undefined)
       return filtersAnimate(filters, levels) || strobesAnimate(strobes, source) || travelState.moving
     },
     source,
@@ -2764,10 +2826,13 @@ function GroupColourBeamSync({
     () => {
       const group = computeGroupColourValues(groupColourProp, source)
       const timeS = ticker.now()
+      const gate = liveDimmerFactor(dimmerProp, source) * liveStrobeFactor(strobes, source, timeS)
+      const split = group.beamUv
       applyColour(
         computeNormalizedHueCss(group.beamR, group.beamG, group.beamB),
-        group.beamIntensity * liveDimmerFactor(dimmerProp, source) * liveStrobeFactor(strobes, source, timeS),
+        group.beamIntensity * gate,
         refs,
+        split ? { hex: rgbCss(split), level: split.level * gate, uv: split.uv * gate } : undefined,
       )
       return strobesAnimate(strobes, source)
     },
@@ -2803,7 +2868,27 @@ function PlaceholderBeamSync({ lensRef, colorStateRef }: ColourSyncBaseProps) {
 const WARM_WHITE = new Color('#ffb46b')
 const COLD_WHITE = new Color('#e4ecff')
 const NEUTRAL_WHITE = new Color('#ffffff')
-const CELL_COLOR = new Color()
+
+/** One cell's light: its lens's hue and level (UV folded in, as the 2D swatch folds it), and its beam's with the UV split off. */
+export interface CellLight {
+  lens: Color
+  lensLevel: number
+  beam: Color
+  beamLevel: number
+  uv: number
+}
+
+export function makeCellLight(): CellLight {
+  return { lens: new Color(), lensLevel: 0, beam: new Color(), beamLevel: 0, uv: 0 }
+}
+
+/** What a cell with no colour of its own draws: the fixture's colour, and whether that is a UV source's. */
+export interface CellFallback {
+  colour: Color
+  uvOnly: boolean
+}
+
+const CELL_LIGHT = makeCellLight()
 
 interface CellSource {
   colour: ColourAttributeDescriptor | undefined
@@ -2835,17 +2920,20 @@ function cellSourceOf(element: ElementDescriptor | undefined): CellSource {
 }
 
 /**
- * One cell's hue (into [out], full brightness) and its linear level, from its element — exported
+ * One cell's light into [out], hues at full brightness and levels linear, from its element — exported
  * for the test, which pins that the Liteobar's three cells take their own elements' colours.
  */
 export function resolveCellColour(
   src: CellSource,
-  fallback: Color,
+  fallback: CellFallback,
   source: ChannelSource,
-  out: Color,
+  out: CellLight,
   timeS = 0,
-): number {
+): CellLight {
+  const hue = out.lens
   let level = 1
+  let split: UvSplit | null = null
+  let uvOnly = false
   if (src.colour) {
     const c = src.colour
     const r = getChannelValue(c.redChannel, source)
@@ -2854,36 +2942,47 @@ export function resolveCellColour(
     const w = c.whiteChannel ? getChannelValue(c.whiteChannel, source) : undefined
     const a = c.amberChannel ? getChannelValue(c.amberChannel, source) : undefined
     const uv = c.uvChannel ? getChannelValue(c.uvChannel, source) : undefined
-    const hue = computeNormalizedHue(r, g, b, w, a, uv)
-    out.set(`rgb(${hue.r}, ${hue.g}, ${hue.b})`)
+    hue.set(computeNormalizedHueCss(r, g, b, w, a, uv))
     level = colourFactor(r, g, b, w, a, uv)
+    if (uv) split = splitUv(r, g, b, w, a, uv)
   } else if (src.setting) {
     // The fixture dispatch's band rule, per cell (`lib/colourBands.ts`).
     const colour = settingColourAt(src.setting.options, getChannelValue(src.setting.channel, source), timeS)
-    out.set(sourceBandColour(colour))
+    hue.set(sourceBandColour(colour))
     level = sourceBandLevel(colour)
   } else if (src.whites.length > 0) {
     // Mixed by level: each white adds its colour in proportion, and the cell is as bright as its
     // brightest white.
     let total = 0
     let peak = 0
-    out.setRGB(0, 0, 0)
+    hue.setRGB(0, 0, 0)
     for (const { slider, colour } of src.whites) {
       const v = getChannelValue(slider.channel, source) / 255
       total += v
       if (v > peak) peak = v
-      out.r += colour.r * v
-      out.g += colour.g * v
-      out.b += colour.b * v
+      hue.r += colour.r * v
+      hue.g += colour.g * v
+      hue.b += colour.b * v
     }
-    if (total > 0) out.multiplyScalar(1 / total)
-    else out.copy(NEUTRAL_WHITE)
+    if (total > 0) hue.multiplyScalar(1 / total)
+    else hue.copy(NEUTRAL_WHITE)
     level = peak
   } else {
-    out.copy(fallback)
+    hue.copy(fallback.colour)
+    uvOnly = fallback.uvOnly
   }
-  if (src.dimmer) level *= Math.max(0, Math.min(1, getChannelValue(src.dimmer.channel, source) / 255))
-  return Math.max(0, Math.min(1, level))
+  const dimmer = liveDimmerFactor(src.dimmer, source)
+  out.lensLevel = Math.max(0, Math.min(1, level * dimmer))
+  if (split) {
+    out.beam.set(rgbCss(split))
+    out.beamLevel = split.level * dimmer
+    out.uv = split.uv * dimmer
+  } else {
+    out.beam.copy(hue)
+    out.beamLevel = uvOnly ? out.lensLevel * UV_VISIBLE_SHARE : out.lensLevel
+    out.uv = uvOnly ? out.lensLevel : 0
+  }
+  return out
 }
 
 /** Exported for the unit test, as [ColourSync] is: it cannot be rendered inside `FixtureModel` there. */
@@ -2893,6 +2992,7 @@ export function CellColourSync({
   dimmerProp,
   strobes = NO_STROBES,
   fallbackHex,
+  fallbackUv = false,
   lensRef,
   cellStateRef,
   ticker = STILL_COLOUR_TICKER,
@@ -2903,6 +3003,8 @@ export function CellColourSync({
   /** The fixture's strobe channels: a master gate on every cell, as its dimmer is. */
   strobes?: readonly StrobeAttribute[]
   fallbackHex: string
+  /** Whether [fallbackHex] is a UV source's (`isUvOnly`). */
+  fallbackUv?: boolean
   lensRef: React.RefObject<LensPainter | null>
   cellStateRef: React.RefObject<CellState | null>
   ticker?: ColourTicker
@@ -2912,7 +3014,7 @@ export function CellColourSync({
     () => cells.map((cell) => cellSourceOf(cell.element != null ? elements?.[cell.element] : undefined)),
     [cells, elements],
   )
-  const fallback = useMemo(() => new Color(fallbackHex), [fallbackHex])
+  const fallback = useMemo(() => ({ colour: new Color(fallbackHex), uvOnly: fallbackUv }), [fallbackHex, fallbackUv])
   const channels = useMemo(() => {
     const cs: ChannelRef[] = []
     for (const src of sources) {
@@ -2941,15 +3043,16 @@ export function CellColourSync({
       for (let i = 0; i < sources.length; i++) {
         const setting = sources[i].setting
         if (setting && isAnimatedAt(setting.options, getChannelValue(setting.channel, source))) animated = true
-        const level = resolveCellColour(sources[i], fallback, source, CELL_COLOR, timeS) * master
-        lensRef.current?.(i, CELL_COLOR, level)
+        const { lens, lensLevel, beam, beamLevel, uv } = resolveCellColour(sources[i], fallback, source, CELL_LIGHT, timeS)
+        lensRef.current?.(i, lens, lensLevel * master)
         if (state && i < state.count) {
-          state.colors[i * 3] = CELL_COLOR.r
-          state.colors[i * 3 + 1] = CELL_COLOR.g
-          state.colors[i * 3 + 2] = CELL_COLOR.b
+          state.colors[i * 3] = beam.r
+          state.colors[i * 3 + 1] = beam.g
+          state.colors[i * 3 + 2] = beam.b
           // One beam per cell, each 1/√count of the fixture's, as the prototype weighs them.
-          state.cone[i] = (CONE_SCALE * level) / Math.sqrt(state.count)
-          state.pool[i] = POOL_SCALE * level
+          state.cone[i] = (CONE_SCALE * beamLevel * master) / Math.sqrt(state.count)
+          state.pool[i] = POOL_SCALE * (beamLevel * master)
+          state.uv[i] = uv * master
         }
       }
       return animated

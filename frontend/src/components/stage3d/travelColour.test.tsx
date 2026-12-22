@@ -93,7 +93,7 @@ function liveSource(values: Record<string, number>) {
 function mount(source: ChannelSource, filters: typeof MEDIA_FRAME[] = [], travel: ColourTravel | null = TRAVEL) {
   const invalidate = vi.fn()
   const ticker = createColourTicker(invalidate)
-  const colorStateRef = { current: { color: new Color('#000000'), coneOpacity: 0, poolOpacity: 0 } }
+  const colorStateRef = { current: { color: new Color('#000000'), coneOpacity: 0, poolOpacity: 0, uv: 0 } }
   const lensRef = { current: null }
   const tree = (s: ChannelSource) => (
     <ChannelSourceProvider source={s}>

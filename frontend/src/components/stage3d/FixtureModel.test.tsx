@@ -15,7 +15,10 @@ import {
   lensLocalMatrix,
   makeBladeScratch,
   pixelsPerMetre,
+  isLit,
+  makeCellLight,
   resolveCellColour,
+  runLight,
   staticHeadQuaternion,
   makeBeamLevels,
   readBeamLevels,
@@ -34,11 +37,13 @@ import {
   DEFAULT_FIXTURE_COLOUR,
   PLACEHOLDER_FIXTURE_COLOUR,
   PLACEHOLDER_FIXTURE_INTENSITY,
+  UV_FIXTURE_COLOUR,
 } from '../fixtures/fixtureAppearance'
 import { ChannelSourceProvider } from '../../hooks/useChannelSource'
 import type { ChannelSource } from '../../api/channelSource'
 import { chan, colourProp, revolutionShutterProps, sliderProp } from '../../test/fixtureFactories'
 import { findShutterAttributes, type ElementDescriptor } from '../../store/fixtures'
+import { UV_VISIBLE_SHARE } from '../../lib/colourMath'
 import type { Cell } from './bodies/archetype'
 import { createColourTicker } from './colourTicker'
 
@@ -79,7 +84,7 @@ function renderArm(
     },
   }
   const colorStateRef = {
-    current: { color: new Color('#000000'), coneOpacity: -1, poolOpacity: -1 },
+    current: { color: new Color('#000000'), coneOpacity: -1, poolOpacity: -1, uv: -1 },
   }
   render(
     <ChannelSourceProvider source={source}>
@@ -511,12 +516,25 @@ describe("a static lantern's yoke and head", () => {
   })
 })
 
+describe('the near-off cull', () => {
+  it('keeps every UV level the fold kept, and drops what it dropped', () => {
+    for (const dmx of [0, 1, 2, 3, 10, 255]) {
+      const level = dmx / 255
+      expect(isLit(POOL_SCALE * level * UV_VISIBLE_SHARE, level)).toBe(isLit(POOL_SCALE * level, 0))
+    }
+    expect(isLit(POOL_SCALE * (3 / 255) * UV_VISIBLE_SHARE, 3 / 255)).toBe(true)
+    expect(isLit(0, 0)).toBe(false)
+  })
+})
+
 describe('a cell of several takes its own element', () => {
   const source = (values: Record<string, number>): ChannelSource => ({
     get: (u, c) => values[`${u}:${c}`] ?? 0,
     getByKey: (k) => values[k] ?? 0,
     subscribeToChannel: () => ({ unsubscribe: () => {} }),
   })
+
+  const fallback = (hex: string, uvOnly = false) => ({ colour: new Color(hex), uvOnly })
 
   it("gives each of the Liteobar's three cells its element's colour", () => {
     const cells = [0, 1, 2].map((i) => ({
@@ -526,10 +544,9 @@ describe('a cell of several takes its own element', () => {
       whites: [],
     }))
     const values = { '0:3': 255, '0:7': 255, '0:11': 255, '0:10': 128 }
-    const out = new Color()
     const got = cells.map((c) => {
-      const level = resolveCellColour(c, new Color('#ffffff'), source(values), out)
-      return [`#${out.getHexString()}`, level] as const
+      const cell = resolveCellColour(c, fallback('#ffffff'), source(values), makeCellLight())
+      return [`#${cell.lens.getHexString()}`, cell.lensLevel] as const
     })
     expect(got[0][0]).toBe('#ff0000')
     expect(got[1][0]).toBe('#00ff00')
@@ -544,16 +561,68 @@ describe('a cell of several takes its own element', () => {
       { slider: sliderProp('coldWhite', 'white', chan(3), { displayName: 'Cold white' }), colour: new Color('#e4ecff') },
     ]
     const cell = { colour: undefined, setting: undefined, dimmer: undefined, whites }
-    const out = new Color()
-    expect(resolveCellColour(cell, new Color(), source({ '0:2': 255 }), out)).toBeCloseTo(1, 9)
-    expect(`#${out.getHexString()}`).toBe('#ffb46b')
-    expect(resolveCellColour(cell, new Color(), source({ '0:2': 64, '0:3': 128 }), out)).toBeCloseTo(128 / 255, 9)
-    expect(resolveCellColour(cell, new Color(), source({}), out)).toBe(0)
+    const at = (values: Record<string, number>) => resolveCellColour(cell, fallback('#ffffff'), source(values), makeCellLight())
+    expect(at({ '0:2': 255 }).lensLevel).toBeCloseTo(1, 9)
+    expect(`#${at({ '0:2': 255 }).lens.getHexString()}`).toBe('#ffb46b')
+    expect(at({ '0:2': 64, '0:3': 128 }).lensLevel).toBeCloseTo(128 / 255, 9)
+    expect(at({}).lensLevel).toBe(0)
   })
 
   it("scales by the element's own dimmer", () => {
     const cell = { colour: undefined, setting: undefined, dimmer: sliderProp('dimmer', 'dimmer', chan(9)), whites: [] }
-    expect(resolveCellColour(cell, new Color('#ff8800'), source({ '0:9': 51 }), new Color())).toBeCloseTo(0.2, 9)
+    expect(resolveCellColour(cell, fallback('#ff8800'), source({ '0:9': 51 }), makeCellLight()).lensLevel).toBeCloseTo(0.2, 9)
+  })
+
+  it('splits a cell’s UV from its light, on its own colour or a UV-only unit’s fallback, and none otherwise', () => {
+    const dimmer = sliderProp('dimmer', 'dimmer', chan(9))
+    const rgbUv = { colour: colourProp('rgb', chan(2), chan(3), chan(4), { uvChannel: chan(5) }), setting: undefined, dimmer, whites: [] }
+    const blueUv = resolveCellColour(rgbUv, fallback('#ffffff'), source({ '0:4': 255, '0:5': 255, '0:9': 51 }), makeCellLight())
+    expect(`#${blueUv.lens.getHexString()}`).toBe(UV_FIXTURE_COLOUR)
+    expect(`#${blueUv.beam.getHexString()}`).toBe('#0800ff')
+    expect([blueUv.lensLevel, blueUv.beamLevel, blueUv.uv].map((v) => v.toFixed(6))).toEqual(['0.200000', '0.200000', '0.200000'])
+
+    const plain = { colour: undefined, setting: undefined, dimmer, whites: [] }
+    const row = resolveCellColour(plain, fallback(UV_FIXTURE_COLOUR, true), source({ '0:9': 51 }), makeCellLight())
+    expect(`#${row.beam.getHexString()}`).toBe(UV_FIXTURE_COLOUR)
+    expect(row.beamLevel).toBeCloseTo(0.2 * UV_VISIBLE_SHARE, 9)
+    expect(row.uv).toBeCloseTo(0.2, 9)
+
+    const white = resolveCellColour(plain, fallback('#ffffff'), source({ '0:9': 51 }), makeCellLight())
+    expect(white.beam.equals(white.lens)).toBe(true)
+    expect([white.beamLevel, white.uv]).toEqual([white.lensLevel, 0])
+  })
+
+  it('lands a run of UV cells as their share of the fixture', () => {
+    const elements: ElementDescriptor[] = [0, 1, 2, 3].map((i) => ({
+      index: i,
+      key: `flood.row-${i + 1}`,
+      displayName: `Row ${i + 1}`,
+      attributes: [sliderProp('dimmer', 'dimmer', chan(5 + i))],
+    }))
+    const cells: Cell[] = [0, 1, 2, 3].map((i) => ({ x: i * 0.05, y: 0, z: 0, shape: 'segment', halfWidthM: 0.02, halfDepthM: 0.05, element: i }))
+    const state = {
+      count: 4, colors: new Float32Array(12), cone: new Float32Array(4), pool: new Float32Array(4), uv: new Float32Array(4),
+    }
+    const view = render(
+      <ChannelSourceProvider source={source({ '0:1': 255, '0:5': 255, '0:6': 255, '0:7': 0, '0:8': 3 })}>
+        <CellColourSync
+          elements={elements}
+          cells={cells}
+          dimmerProp={sliderProp('dimmer', 'dimmer', chan(1))}
+          fallbackHex={UV_FIXTURE_COLOUR}
+          fallbackUv
+          lensRef={{ current: null }}
+          cellStateRef={{ current: state }}
+        />
+      </ChannelSourceProvider>,
+    )
+    view.unmount()
+    const run = (from: number, to: number) => runLight(state, from, to, { r: 0, g: 0, b: 0, uv: 0, lit: false })
+    expect(run(0, 2).uv).toBeCloseTo(POOL_SCALE / 2, 4)
+    expect(run(0, 2).b).toBeCloseTo((POOL_SCALE * UV_VISIBLE_SHARE) / 2, 4)
+    expect(run(2, 3)).toEqual({ r: 0, g: 0, b: 0, uv: 0, lit: false })
+    // A row three DMX steps up is lit, though its visible share alone is under the cull.
+    expect(run(3, 4).lit).toBe(true)
   })
 
   // The Liteobar's strobe is the fixture's, not a cell's (fixture-optics plan D12): it gates every
@@ -577,7 +646,7 @@ describe('a cell of several takes its own element', () => {
       const ticker = createColourTicker(() => {})
       ticker.frame(timeS)
       const cellStateRef = {
-        current: { count: 3, colors: new Float32Array(9), cone: new Float32Array(3), pool: new Float32Array(3) },
+        current: { count: 3, colors: new Float32Array(9), cone: new Float32Array(3), pool: new Float32Array(3), uv: new Float32Array(3) },
       }
       const view = render(
         <ChannelSourceProvider source={source({ '0:2': strobeLevel, '0:3': 255, '0:7': 255, '0:11': 255 })}>

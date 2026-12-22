@@ -65,7 +65,7 @@ import { fillHazePlanes, HAZE_PLANES_GLSL, makeHazePlaneList } from './scene/haz
 import { HAZE_TWIN_EYE, hazeTwinCases, hazeTwinScene, hazeTwinShare } from './scene/hazeTwin'
 import { createSceneMaskCache } from './scene/sceneMasks'
 import { FINISH_LOBES } from './scene/sceneParts'
-import { makeLightTexture, makeOcclusionTextures, makeSurfaceMaterial, makeSurfaceUniforms } from './scene/surfaceShader'
+import { makeLightExtraTexture, makeLightTexture, makeOcclusionTextures, makeSurfaceMaterial, makeSurfaceUniforms } from './scene/surfaceShader'
 
 const params = new URLSearchParams(location.search)
 const width = Number(params.get('w') ?? 1024)
@@ -86,8 +86,9 @@ renderer.setSize(width, height, false)
 const gl = renderer.getContext()
 
 const { texture, data } = makeLightTexture()
+const extra = makeLightExtraTexture()
 const occlusion = makeOcclusionTextures()
-const uniforms = makeSurfaceUniforms(texture, occlusion)
+const uniforms = makeSurfaceUniforms(texture, occlusion, extra.texture)
 const material = (lobes: FinishLobes): ShaderMaterial =>
   makeSurfaceMaterial(uniforms, { colour: '#808080', pattern: 'PLAIN', emissive: false, lobes })
 const lambert = material(LAMBERT_LOBES)
@@ -114,7 +115,7 @@ for (let i = 0; i < lights; i++) {
   row.near = 0.2
   table.set(i, row)
 }
-const packed = table.pack(lights, data)
+const packed = table.pack(lights, data, extra.data)
 uniforms.uLightCount.value = packed
 texture.needsUpdate = true
 
