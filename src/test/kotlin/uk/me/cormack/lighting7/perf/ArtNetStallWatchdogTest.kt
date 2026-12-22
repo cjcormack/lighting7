@@ -273,23 +273,23 @@ class ArtNetStallWatchdogTest {
     fun `every stalled universe goes in one report, and the next waits out the interval`() {
         val metrics = DeskMetrics()
         val sink = RecordingSink()
-        var offset = 0L
-        val watchdog = ArtNetStallWatchdog(metrics, sink, clock = { System.nanoTime() + offset })
+        var now = 0L
+        val watchdog = ArtNetStallWatchdog(metrics, sink, clock = { now })
         val thread = Thread.currentThread()
-        val longAgo = System.nanoTime() - 1_000_000_000L
+        val longAgo = now - 1_000_000_000L
         val a = metrics.startTransmitBeat(Universe(0, 1), thread, longAgo)
         metrics.startTransmitBeat(Universe(0, 2), thread, longAgo)
 
         assertEquals(2, assertNotNull(watchdog.check()).stalls.size)
 
         // A new stall inside the interval waits it out, and is sent then if it is still going.
-        a.frameFinished(System.nanoTime() - 500_000_000L)
+        a.frameFinished(now - 500_000_000L)
         assertNull(watchdog.check())
-        offset = TimeUnit.MILLISECONDS.toNanos(ArtNetStallWatchdog.MIN_INTERVAL_MS + 1_000)
+        now = TimeUnit.MILLISECONDS.toNanos(ArtNetStallWatchdog.MIN_INTERVAL_MS + 1_000)
         assertEquals(listOf(Universe(0, 1)), assertNotNull(watchdog.check()).stalls.map { it.universe })
 
         // Once.
-        offset *= 2
+        now *= 2
         assertNull(watchdog.check())
         assertEquals(2, sink.reports.size)
     }
@@ -298,15 +298,15 @@ class ArtNetStallWatchdogTest {
     fun `a stall that ends inside the interval is not sent`() {
         val metrics = DeskMetrics()
         val sink = RecordingSink()
-        var offset = 0L
-        val watchdog = ArtNetStallWatchdog(metrics, sink, clock = { System.nanoTime() + offset })
-        val a = metrics.startTransmitBeat(Universe(0, 1), Thread.currentThread(), System.nanoTime() - 1_000_000_000L)
+        var now = 0L
+        val watchdog = ArtNetStallWatchdog(metrics, sink, clock = { now })
+        val a = metrics.startTransmitBeat(Universe(0, 1), Thread.currentThread(), now - 1_000_000_000L)
         assertNotNull(watchdog.check())
 
-        a.frameFinished(System.nanoTime() - 500_000_000L)
+        a.frameFinished(now - 500_000_000L)
         assertNull(watchdog.check())
-        offset = TimeUnit.MILLISECONDS.toNanos(ArtNetStallWatchdog.MIN_INTERVAL_MS + 1_000)
-        a.frameFinished(System.nanoTime() + offset)
+        now = TimeUnit.MILLISECONDS.toNanos(ArtNetStallWatchdog.MIN_INTERVAL_MS + 1_000)
+        a.frameFinished(now)
         assertNull(watchdog.check())
         assertEquals(1, sink.reports.size)
     }
@@ -315,18 +315,18 @@ class ArtNetStallWatchdogTest {
     fun `a frame that started late is a late wake-up until it has run longer than it was late`() {
         val metrics = DeskMetrics()
         val sink = RecordingSink()
-        var offset = 0L
-        val watchdog = ArtNetStallWatchdog(metrics, sink, minIntervalNanos = 0, clock = { System.nanoTime() + offset })
-        val due = System.nanoTime()
+        val due = 0L
+        var now = due
+        val watchdog = ArtNetStallWatchdog(metrics, sink, minIntervalNanos = 0, clock = { now })
         val beat = metrics.startTransmitBeat(Universe(0, 1), Thread.currentThread(), due)
         beat.frameStarted(due + 140_000_000L)
 
-        offset = 160_000_000L
+        now = due + 160_000_000L
         assertEquals(TransmitStall.Kind.LATE_WAKE_UP, assertNotNull(watchdog.check()).stalls.single().kind)
 
         beat.frameFinished(due + 10_000_000L)
         beat.frameStarted(due + 20_000_000L)
-        offset = 200_000_000L
+        now = due + 200_000_000L
         assertEquals(TransmitStall.Kind.IN_FRAME, assertNotNull(watchdog.check()).stalls.single().kind)
     }
 

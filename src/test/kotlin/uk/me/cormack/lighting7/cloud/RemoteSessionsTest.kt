@@ -519,10 +519,11 @@ class RemoteSessionsTest : RouteIntegrationTest() {
     @Test
     fun `revoking more accounts than the deny set holds revokes everything, so it stays bounded`() = testApplication {
         mountPublic()
-        val at = uk.me.cormack.lighting7.cloud.protocol.Timestamps.format(Instant.now())
-        repeat(RemoteSessions.MAX_DENIALS + 1) { sessions.revoke(Message.Revoke(at = at, accountId = "acct-flood-$it")) }
+        val at = Instant.now()
+        val stamp = uk.me.cormack.lighting7.cloud.protocol.Timestamps.format(at)
+        repeat(RemoteSessions.MAX_DENIALS + 1) { sessions.revoke(Message.Revoke(at = stamp, accountId = "acct-flood-$it")) }
         open(accountId = "acct-unrelated")
-        val minted = token(sub = "acct-unrelated", iat = Instant.now().epochSecond - 1)
+        val minted = token(sub = "acct-unrelated", iat = at.epochSecond - 1)
         assertRefused(jsonClient().projects(minted), HttpStatusCode.Unauthorized, ErrorCode.TOKEN_REVOKED)
     }
 
