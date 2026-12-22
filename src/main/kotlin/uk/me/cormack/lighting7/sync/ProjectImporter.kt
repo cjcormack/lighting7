@@ -481,6 +481,9 @@ import uk.me.cormack.lighting7.fx.PaletteReferenceInvalidException
 // v67 adds `CueStackJson.continueAtEnd`. SUPPORTED moved because a v66 reader would push its drop; MIN
 // stays at 5, since an older archive's stacks have none.
 //
+// v68 adds `StageElementJson.finishUvGlow`. SUPPORTED moved because a v67 reader would push its drop; MIN
+// stays at 5, since an older archive's scene glows nowhere.
+//
 // **These two constants are the real gate.** `FormatVersionJson.minReader` is *written* but never
 // read by the importer — `loadAndValidateArchive` compares against these — so bumping the DTO
 // alone leaves the gate wide open.
@@ -488,7 +491,7 @@ import uk.me.cormack.lighting7.fx.PaletteReferenceInvalidException
 // v4 added `promptScripts/{hash}.pdf` binary blobs to the repo; the writer emitting 4 was what
 // made a pre-v4 install refuse a v4 repo (it lacked the wipe-preserve logic and would delete the
 // PDFs, reverting them onto peers).
-internal const val SUPPORTED_FORMAT_VERSION = 67
+internal const val SUPPORTED_FORMAT_VERSION = 68
 internal const val MIN_SUPPORTED_FORMAT_VERSION = 5
 
 /**
@@ -1889,6 +1892,7 @@ class ProjectImporter(private val state: State) {
                 finishColour = e.finishColour
                 finishPattern = e.finishPattern
                 emissive = e.emissive
+                finishUvGlow = e.finishUvGlow
                 params = e.params?.let { storedParamsText(it) } ?: "{}"
                 hidden = e.hidden
                 sortOrder = e.sortOrder

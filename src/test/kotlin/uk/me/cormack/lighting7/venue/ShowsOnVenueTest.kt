@@ -137,7 +137,7 @@ class ShowsOnVenueTest : RouteIntegrationTest() {
             assertEquals(0, own.groups().count())
             assertEquals(0, own.stageViewpoints().count())
             val ownElements = own.stageElements().map { it.name }.toSet()
-            assertEquals(setOf("Thrust deck", "Day/night cloth", "Cottage flat", "Garden arch", "Cabaret tables"), ownElements)
+            assertEquals(setOf("Thrust deck", "Day/night cloth", "Cottage flat", "Garden arch", "Sea cave", "Cabaret tables"), ownElements)
             assertTrue(own.stageElements().all { it.layer == StageElementLayer.SET.name || it.kind == StageElementKind.SEATING.name })
 
             // The venue's draft holds what moved, and the Preset block's copy under the same uuid.
@@ -146,6 +146,7 @@ class ShowsOnVenueTest : RouteIntegrationTest() {
             assertEquals(setOf("Stalls", "House tabs", "Cabaret tables"), draft.stageElements().map { it.name }.toSet())
             val cabaret = DaoStageElement.find { DaoStageElements.name eq "Cabaret tables" }.map { it.uuid }.toSet()
             assertEquals(1, cabaret.size, "the copy keeps its uuid")
+            assertEquals("#ffffff", draft.stageElements(DaoStageElements.name eq "Cabaret tables").single().finishUvGlow, "and its UV glow")
 
             // Every show link into the rig points at v1 now, none at the draft.
             val snapshot = RigScope.of(showId).venue!!.snapshotId

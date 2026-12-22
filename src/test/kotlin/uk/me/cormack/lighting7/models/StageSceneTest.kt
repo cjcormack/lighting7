@@ -41,6 +41,18 @@ class StageSceneTest {
     }
 
     @Test
+    fun `a room's floor and ceiling take a UV glow, checked as a finish colour is`() {
+        val (params, problems) = parse(StageElementKind.ROOM, """{"floor":{"uvGlow":"#39FF14"},"ceiling":{"uvGlow":"#000000"}}""")
+        assertEquals(emptyList(), problems)
+        val room = assertIs<RoomParams>(params)
+        assertEquals("#39ff14" to "#000000", room.floor?.uvGlow to room.ceiling?.uvGlow)
+        assertEquals(
+            listOf("params.floor.uvGlow must be a colour as #rrggbb"),
+            parse(StageElementKind.ROOM, """{"floor":{"uvGlow":"green"}}""").second,
+        )
+    }
+
+    @Test
     fun `every problem in a params document is reported at once`() {
         val (params, problems) = parse(
             StageElementKind.FLAT,
@@ -99,7 +111,7 @@ class StageSceneTest {
             name = "Stalls", kind = StageElementKind.SEATING, layer = StageElementLayer.VENUE,
             positionX = 0.0, positionY = -2.4, positionZ = -0.95, yawDeg = 0.0,
             widthM = 8.0, depthM = 0.0, heightM = 0.0,
-            finishColour = null, finishPattern = null, emissive = false,
+            finishColour = null, finishPattern = null, emissive = false, finishUvGlow = null,
             params = obj("""{"rows":12,"seatsPerRow":12,"rowPitchM":0.95,"seatPitchM":0.52}"""),
             hidden = false,
         )
@@ -388,7 +400,7 @@ class StageSceneTest {
             name = "Forest", kind = StageElementKind.DRAPE, layer = StageElementLayer.SET,
             positionX = 0.0, positionY = 5.0, positionZ = 0.0, yawDeg = 0.0,
             widthM = 12.0, depthM = 0.05, heightM = 6.0,
-            finishColour = null, finishPattern = null, emissive = false,
+            finishColour = null, finishPattern = null, emissive = false, finishUvGlow = null,
             params = obj("""{"role":"BACKCLOTH","paint":{"front":"$front"}}"""), hidden = false,
         )
         val refused = mutableListOf<String>()

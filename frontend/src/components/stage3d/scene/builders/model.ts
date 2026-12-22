@@ -51,6 +51,7 @@ export interface ModelPart {
   colour: string | null
   pattern: string | null
   emissive: boolean
+  uvGlow: string | null
   texture: PartTexture | null
   shadow: boolean
 }
@@ -120,6 +121,7 @@ export function readModelPart(raw: unknown, index: number): ModelPart | null {
     colour: typeof r.colour === 'string' && HEX.test(r.colour) ? r.colour.toLowerCase() : null,
     pattern: isFinishPattern(pattern) ? pattern : null,
     emissive: r.emissive === true,
+    uvGlow: typeof r.uvGlow === 'string' && HEX.test(r.uvGlow) ? r.uvGlow.toLowerCase() : null,
     texture,
     shadow: r.shadow !== false,
   }
@@ -237,11 +239,13 @@ function partGeometryOf(p: ModelPart): PartGeometry {
 }
 
 function partFinish(p: ModelPart, body: PartFinish): PartFinish {
+  const uvGlow = p.uvGlow ?? body.uvGlow
   return {
     colour: p.colour ?? body.colour,
     pattern: (p.pattern as PartFinish['pattern'] | null) ?? body.pattern,
     emissive: p.emissive || body.emissive,
     lobes: body.lobes,
+    ...(uvGlow != null && { uvGlow }),
     ...(p.texture != null && { texture: p.texture }),
   }
 }

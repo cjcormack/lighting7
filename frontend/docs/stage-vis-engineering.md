@@ -1221,7 +1221,8 @@ z-fight it.
 A UV source puts out two things: a little visible violet, which lands and scatters like any light, and
 UV, which nothing shows except a finish that fluoresces. So a light carries a UV level beside its
 colour (UV light plan; `../../docs/plans/uv-light-plan.md`), and a finish with a UV glow turns that level
-into light. No stored finish has one yet: only the harness scene below glows.
+into light. An element stores its glow as `finishUvGlow`, and a model's part and a room's floor and ceiling
+their own as `uvGlow` (lighting7 `docs/fixtures-engineering.md` §"The scene document").
 
 - **The split.** `splitUv` (`lib/colourMath.ts`) folds UV in at `UV_VISIBLE_SHARE` (0.06, one value for
   every source) for the visible hue and level, and answers `uv / 255` beside them. A Hex at blue with
@@ -1248,7 +1249,8 @@ into light. No stored finish has one yet: only the harness scene below glows.
   row, `.x` the UV and `.yzw` free, packed by `LightTable.pack` in the same order as the six main texels.
   A seventh main texel would have cost every surface a fetch per light. The budget ranks a light by
   `max(r, g, b, uv)`, or it would drop a UV flood first.
-- **The glow** is `PartFinish.uvGlow`, one `#rrggbb`, darker for weaker; absent or black is none. A finish
+- **The glow** is `PartFinish.uvGlow`, one `#rrggbb`, darker for weaker; absent or black is none. A part, a floor or a ceiling
+  with none of its own takes the element's (`elementFinish`, `paramsFinish`), and black there is none. A finish
   that has one compiles with `GLOW`, the only code that fetches `uLightExtra`. The light loop sums each
   light’s UV times the share its pool lands by, so the mask, gobos, shadows and folds shape the glow as
   they shape the pool. After the loop `uUvGlow × glowBase × accUv × UV_GLOW_GAIN` joins the light before
@@ -1257,14 +1259,20 @@ into light. No stored finish has one yet: only the harness scene below glows.
     including while an image is loading. A white glow makes a cloth glow in its own colours.
   - A net's threads glow from either side, under the net's own `cover`. A muslin glows from front light
     only: the light through its weave leaves the loop before the sum.
+  - A seat's frame glows with its pads only while it takes their colour: one with a `frameColour`, or a
+    banquet chair's gold, has no glow (`frameFinish`, `scene/chairs.ts`).
   - An emissive finish and the catch floor never compile `GLOW`. Work lights carry no UV.
 - **The two tuned values** are `UV_GLOW_GAIN` (0.3, `washConfig.ts`) and `UV_VISIBLE_SHARE` (0.06). Under the
   harness's flood a white glow reads at 92% of a white wash's encoded level. Equal gain (1.0) bleached
   orange and pink paint towards white in the roll-off; at 0.3 they keep their hue.
 - **The scene to judge it in** is `?profileHarness=uv`, on the channels in `UV_HARNESS_CHANNELS`: a UV flood
   with a white wash hung beside it, over a cloth painted with a moon, fish and weed, a prop with glowing and
-  plain balls, a white cyc and black tabs, and an RGB+UV head over a second prop. The harness lays its glows
-  on the built parts (`withUvGlows`), since the elements cannot carry one yet.
+  plain balls, a white cyc and black tabs, and an RGB+UV head over a second prop. Its glows are
+  the elements' own.
+- **The field** (`components/stage/UvGlowField.tsx`, `uvGlow.ts`) is none, six presets and a strength. Only
+  the one colour is stored: the strength is its brightest channel's share of 255, and a preset is
+  recognised from any shade of it. A stored colour that is no preset's shade gets a swatch of its own. A
+  floor or ceiling adds *As the room*, and its *None* is `#000000`, since an absent glow is the room's.
 
 ### Painted cloths
 

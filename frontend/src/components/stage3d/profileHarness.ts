@@ -43,7 +43,6 @@ import type { StageElementDto } from '../../api/stageElementApi'
 import type { StageRegionDto } from '../../api/stageRegionApi'
 import type { Fixture, FixtureTypeInfo, AttributeDescriptor } from '../../store/fixtures'
 import type { HarnessImages } from './harnessImages'
-import type { SceneBuild } from './scene/StageSceneElements'
 
 const HARNESS_TYPE_KEY = '__profileHarness_type__'
 
@@ -86,22 +85,6 @@ export interface HarnessData {
   fixtureFor?: ReadonlyMap<string, Fixture>
   /** The scene the harness draws in place of the project's, where it has one (the drape scene). */
   elements?: StageElementDto[]
-  /** What those elements' parts glow under UV ([withUvGlows]); a stored finish has no glow yet. */
-  uvGlows?: UvGlows
-}
-
-/** UV glows as `#rrggbb`, by element uuid and then part key. */
-export type UvGlows = Readonly<Record<string, Readonly<Record<string, string>>>>
-
-/** [builds] with the harness's [glows] on the parts it names; the same list for a scene with none. */
-export function withUvGlows(builds: SceneBuild[], glows: UvGlows | undefined): SceneBuild[] {
-  if (glows == null) return builds
-  return builds.map(({ element, build }) => {
-    const byPart = glows[element.uuid]
-    if (byPart == null) return { element, build }
-    const parts = build.parts.map((p) => (byPart[p.key] != null ? { ...p, finish: { ...p.finish, uvGlow: byPart[p.key] } } : p))
-    return { element, build: { ...build, parts } }
-  })
 }
 
 // Stage is W (X right) × D (Y upstage) × H (Z up) in metres.
@@ -1093,22 +1076,25 @@ interface UvHead extends MaterialSpot {
 /** A dark plinth with a white, a green and a pink ball on it, and one white ball that does not glow. */
 const UV_PROP_PARTS = [
   { shape: 'BOX', widthM: 1.6, depthM: 0.4, heightM: 0.2, colour: '#1a1a1e' },
-  { shape: 'SPHERE', x: -0.6, z: 0.2, widthM: 0.35, colour: '#ffffff' },
-  { shape: 'SPHERE', x: -0.2, z: 0.2, widthM: 0.35, colour: '#39ff14' },
-  { shape: 'SPHERE', x: 0.2, z: 0.2, widthM: 0.35, colour: '#ff3fa4' },
+  { shape: 'SPHERE', x: -0.6, z: 0.2, widthM: 0.35, colour: '#ffffff', uvGlow: '#ffffff' },
+  { shape: 'SPHERE', x: -0.2, z: 0.2, widthM: 0.35, colour: '#39ff14', uvGlow: '#39ff14' },
+  { shape: 'SPHERE', x: 0.2, z: 0.2, widthM: 0.35, colour: '#ff3fa4', uvGlow: '#ff3fa4' },
   { shape: 'SPHERE', x: 0.6, z: 0.2, widthM: 0.35, colour: '#ffffff' },
 ]
-const UV_PROP_GLOWS = { part1: '#ffffff', part2: '#39ff14', part3: '#ff3fa4' }
 
-/** The UV scene's lanterns, its scenery and what glows in it. */
-export function uvScene(images: HarnessImages = {}): { heads: UvHead[]; elements: StageElementDto[]; uvGlows: UvGlows } {
+/** The UV scene's lanterns and its scenery. */
+export function uvScene(images: HarnessImages = {}): { heads: UvHead[]; elements: StageElementDto[] } {
   const ch = (channelNo: number) => ({ universe: 1, channelNo })
   const dimmer = (channelNo: number): AttributeDescriptor => ({
     type: 'slider', name: 'dimmer', displayName: 'Dimmer', category: 'dimmer', channel: ch(channelNo), min: 0, max: 255,
   })
   const flood = { from: { x: 0, y: 0.5, z: 5 }, at: { x: 0, y: 5, z: 1.6 }, beamDeg: 70 }
   const paint = images.uvShapes != null ? { paint: { front: images.uvShapes } } : {}
-  const cloth = clothDrape(1, 'UV cloth', 0, 5, 4, 3, { operation: 'DEAD', role: 'BACKCLOTH', fabric: 'CANVAS', ...paint }, { finishColour: '#0a1020' })
+  const cloth = clothDrape(
+    1, 'UV cloth', 0, 5, 4, 3,
+    { operation: 'DEAD', role: 'BACKCLOTH', fabric: 'CANVAS', ...paint },
+    { finishColour: '#0a1020', finishUvGlow: '#ffffff' },
+  )
   const prop = (id: number, x: number, y: number): StageElementDto => ({
     ...clothDrape(id, `Prop ${id}`, x, y, 1.6, 0.55, { shape: 'MODEL', parts: UV_PROP_PARTS }, { depthM: 0.4 }),
     kind: 'OBJECT',
@@ -1141,7 +1127,6 @@ export function uvScene(images: HarnessImages = {}): { heads: UvHead[]; elements
       clothDrape(4, 'Tab stage left', 3.2, 4.8, 1.8, 4, { operation: 'DEAD', role: 'LEG' }, { finishColour: BLACK_SERGE }),
       ...props,
     ],
-    uvGlows: { [cloth.uuid]: { cloth: '#ffffff' }, ...Object.fromEntries(props.map((p) => [p.uuid, UV_PROP_GLOWS])) },
   }
 }
 
@@ -1153,7 +1138,7 @@ export function uvScene(images: HarnessImages = {}): { heads: UvHead[]; elements
  * its lens beside its beam.
  */
 function buildUvHarness(images: HarnessImages): HarnessData {
-  const { heads, elements, uvGlows } = uvScene(images)
+  const { heads, elements } = uvScene(images)
   const syntheticType: FixtureTypeInfo = {
     typeKey: UV_TYPE_KEY,
     manufacturer: 'Harness',
@@ -1217,6 +1202,5 @@ function buildUvHarness(images: HarnessImages): HarnessData {
     syntheticType,
     fixtureFor,
     elements,
-    uvGlows,
   }
 }

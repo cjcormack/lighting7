@@ -22,6 +22,7 @@ export interface Draft {
   finishColour: string
   finishPattern: string
   emissive: boolean
+  finishUvGlow: string
   hidden: boolean
   params: Params
 }
@@ -40,6 +41,7 @@ export function draftOf(element: StageElementDto): Draft {
     finishColour: element.finishColour ?? '',
     finishPattern: element.finishPattern ?? '',
     emissive: element.emissive,
+    finishUvGlow: element.finishUvGlow ?? '',
     hidden: element.hidden,
     params: structuredClone(element.params ?? {}),
   }
@@ -121,6 +123,8 @@ export function elementUpdate(element: StageElementDto, draft: Draft): UpdateSta
   const pattern = draft.finishPattern || null
   if (pattern !== (element.finishPattern ?? null)) body.finishPattern = pattern
   if (draft.emissive !== element.emissive) body.emissive = draft.emissive
+  const uvGlow = draft.finishUvGlow || null
+  if (uvGlow !== (element.finishUvGlow ?? null)) body.finishUvGlow = uvGlow
   if (draft.hidden !== element.hidden) body.hidden = draft.hidden
   if (JSON.stringify(sorted(draft.params)) !== JSON.stringify(sorted(element.params ?? {}))) body.params = draft.params
   return body

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Box3, type BufferGeometry } from 'three'
-import { chairGeometry } from './chairs'
+import { chairGeometry, frameFinish } from './chairs'
+import { elementFinish } from './sceneParts'
 
 function bounds(...geometries: BufferGeometry[]): Box3 {
   const box = new Box3()
@@ -36,5 +37,29 @@ describe('chair geometry', () => {
     const wide = bounds(...Object.values(chairGeometry('THEATRE', 0.55)))
     expect(narrow.max.x - narrow.min.x).toBeCloseTo(0.36, 5)
     expect(wide.max.x - wide.min.x).toBeCloseTo(0.495, 5)
+  })
+})
+
+describe('a chair frame’s finish', () => {
+  const pads = elementFinish(
+    { kind: 'SEATING', finishColour: '#6a2733', finishPattern: null, emissive: false, finishUvGlow: '#39ff14', params: {} },
+    'seat',
+  )
+
+  it('is the pads’ colour and UV glow where it has no colour of its own', () => {
+    expect(frameFinish({ chair: 'THEATRE', frameColour: null }, pads)).toMatchObject({ colour: '#6a2733', uvGlow: '#39ff14' })
+    expect('uvGlow' in frameFinish({ chair: 'THEATRE', frameColour: null }, { ...pads, uvGlow: undefined })).toBe(false)
+  })
+
+  it('has no UV glow in the seating’s frame colour or a banquet chair’s gold', () => {
+    for (const [chair, frameColour, colour] of [
+      ['THEATRE', '#222222', '#222222'],
+      ['BANQUET', null, '#c9a44c'],
+      ['BANQUET', '#222222', '#222222'],
+    ] as const) {
+      const frame = frameFinish({ chair, frameColour }, pads)
+      expect(frame.colour).toBe(colour)
+      expect('uvGlow' in frame).toBe(false)
+    }
   })
 })

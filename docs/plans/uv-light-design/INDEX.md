@@ -13,7 +13,7 @@ behaviour and the page on layout and copy.
 
 | Question | Answer |
 | --- | --- |
-| Where is the glow stored? | **A fourth finish column, `finish_uv_glow`, at `formatVersion` 61.** A params key on every kind, with no bump, was declined. |
+| Where is the glow stored? | **A fourth finish column, `finish_uv_glow`, at a new `formatVersion` (68; 61 when this was asked).** A params key on every kind, with no bump, was declined. |
 | One colour, or a colour and a strength? | **One `#rrggbb`, darker for a weaker glow.** `{colour, strength}` was declined. |
 | How does a painted cloth glow? | **The glow times the paint at each pixel.** A flat glow over the cloth, and a glow image per side, were declined. |
 | Do 2D surfaces change? | **No; they keep the violet tint as an indicator.** Showing the beam's visible colour was declined. |
@@ -22,8 +22,8 @@ behaviour and the page on layout and copy.
 | One visible share for every UV source? | **One constant, tuned to the rig's 395 nm units.** A wavelength per type was declined. |
 | What is it called? | **UV glow (`uvGlow`), and the emissive check becomes *Lit from within*.** Keeping *Glows (emissive)*, and *Fluorescent*, were declined. |
 
-The page proposed `minReader` staying at 60; the plan moves it to 61, as §"Version 60" of
-`docs/sync-engineering.md` moved it for the same reason (an older desk would push the field away).
+The page proposed `minReader` staying where it was; the plan moves it with `formatVersion`, as
+§"Version 60" of `docs/sync-engineering.md` did for the same reason (an older desk would push the field away).
 
 ## Found while reading the code
 
@@ -34,4 +34,3 @@ The page proposed `minReader` staying at 60; the plan moves it to 61, as §"Vers
   the table.
 - A finish is stored as three columns on `stage_elements` plus params keys; `PartFinish` and its
   lobes are frontend-only and derived.
-- `docs/sync-engineering.md` §"Format versioning" says the writer emits 59; `SyncDtos.kt` writes 60.

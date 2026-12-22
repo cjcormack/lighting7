@@ -33,6 +33,8 @@ describe('elementProblems — the desk’s refusal, filed by field', () => {
     expect(problemPath("params.paint is a drape's or a flat's (a DRAPE or a FLAT); this OBJECT takes none")).toBe('params.paint')
     expect(problemPath("params: unknown field 'x' — fabric is a drape's")).toBe('params.fabric')
     expect(problemPath('positionX must be between -500.0 and 500.0 metres')).toBe('positionX')
+    expect(problemPath('finishUvGlow must be a colour as #rrggbb')).toBe('finishUvGlow')
+    expect(problemPath('params.floor.uvGlow must be a colour as #rrggbb')).toBe('params.floor.uvGlow')
   })
 
   it('draws a problem beside its field without its path, and the rest at the top', () => {
@@ -90,6 +92,15 @@ describe('elementUpdate — what a save sends', () => {
       finishColour: '#aabbcc',
       params: { ...flat.params, states: { visible: false } },
     })
+  })
+
+  it('sends a UV glow that moved, and null for one taken off', () => {
+    const draft = draftOf(flat)
+    draft.finishUvGlow = '#39ff14'
+    expect(elementUpdate(flat, draft)).toEqual({ finishUvGlow: '#39ff14' })
+    const glowing = { ...flat, finishUvGlow: '#39ff14' }
+    expect(elementUpdate(glowing, draftOf(glowing))).toEqual({})
+    expect(elementUpdate(glowing, { ...draftOf(glowing), finishUvGlow: '' })).toEqual({ finishUvGlow: null })
   })
 
   it('takes a state out again, and `states` with it when it is empty', () => {

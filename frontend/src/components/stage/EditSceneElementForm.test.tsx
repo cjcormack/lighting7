@@ -23,6 +23,12 @@ vi.mock('./OwnerEditor', () => ({
 vi.mock('@/store/stageRegions', () => ({
   useStageRegionListQuery: () => ({ data: [{ uuid: 'r-1', name: 'Main stage' }] }),
 }))
+class NoopResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+vi.stubGlobal('ResizeObserver', NoopResizeObserver)
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 const venue = { isVenue: false }
 vi.mock('@/store/venues', () => ({ useVenueMode: () => ({ isVenue: venue.isVenue, canEdit: venue.isVenue }) }))
@@ -570,3 +576,45 @@ describe('EditSceneElementForm — model objects', () => {
   })
 })
 
+describe('EditSceneElementForm — UV glow', () => {
+  it('stores a UV glow from a preset and its strength, and null for None', async () => {
+    update.mockReturnValue({ unwrap: () => Promise.resolve(element()) })
+    render(<EditSceneElementForm element={element()} projectId={3} onClose={() => {}} />)
+    const glow = within(screen.getByRole('group', { name: 'UV glow' }))
+    expect(glow.getByRole('button', { name: 'None' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.queryByRole('slider', { name: 'UV glow strength' })).toBeNull()
+    fireEvent.click(glow.getByRole('button', { name: 'UV green' }))
+    expect(glow.getByRole('button', { name: 'UV green' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'UV glow strength' }), { key: 'ArrowLeft' })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1))
+    expect(update.mock.calls[0][0].finishUvGlow).toBe('#49f274')
+    cleanup()
+
+    render(<EditSceneElementForm element={element({ finishUvGlow: '#400080' })} projectId={3} onClose={() => {}} />)
+    expect(screen.getByRole('button', { name: 'Custom #8000ff' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(within(screen.getByRole('group', { name: 'UV glow' })).getByRole('button', { name: 'None' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(2))
+    expect(update.mock.calls[1][0].finishUvGlow).toBeNull()
+  })
+
+  it('gives a room’s floor its own glow, none as black, or the room’s by leaving it out', async () => {
+    const room = element({ uuid: 'cave', name: 'Cave', kind: 'ROOM', widthM: 6, depthM: 3, heightM: 3, params: { floor: { colour: '#1b2a33' } } })
+    update.mockReturnValue(refuse(400, 'params.floor.uvGlow must be a colour as #rrggbb'))
+    render(<EditSceneElementForm element={room} projectId={3} onClose={() => {}} />)
+    const floor = within(screen.getByRole('group', { name: 'Floor UV glow' }))
+    const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(floor.getByRole('button', { name: 'As the room' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(floor.getByRole('button', { name: 'None' }))
+    save()
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1))
+    expect(update.mock.calls[0][0].params).toEqual({ floor: { colour: '#1b2a33', uvGlow: '#000000' } })
+    expect(await screen.findByText('Must be a colour as #rrggbb')).toBeTruthy()
+    fireEvent.click(floor.getByRole('button', { name: 'UV blue' }))
+    save()
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(2))
+    expect(update.mock.calls[1][0].params).toEqual({ floor: { colour: '#1b2a33', uvGlow: '#8ea0ff' } })
+    expect(floor.queryByRole('button', { name: 'As the room' })?.getAttribute('aria-pressed')).toBe('false')
+  })
+})

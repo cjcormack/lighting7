@@ -31,6 +31,7 @@ import uk.me.cormack.lighting7.models.DrapeOperation
 import uk.me.cormack.lighting7.models.FlatOpening
 import uk.me.cormack.lighting7.models.FlatParams
 import uk.me.cormack.lighting7.models.OpeningKind
+import uk.me.cormack.lighting7.models.RoomParams
 import uk.me.cormack.lighting7.models.ScenePaint
 import uk.me.cormack.lighting7.models.DrapeParams
 import uk.me.cormack.lighting7.models.DrapeRole
@@ -44,6 +45,7 @@ import uk.me.cormack.lighting7.models.StageElementKind
 import uk.me.cormack.lighting7.models.StageElementLayer
 import uk.me.cormack.lighting7.models.StageSide
 import uk.me.cormack.lighting7.models.StageViewpointKind
+import uk.me.cormack.lighting7.models.SurfaceFinish
 import uk.me.cormack.lighting7.models.SurfacePattern
 import uk.me.cormack.lighting7.models.ModelPart
 import uk.me.cormack.lighting7.models.ObjectParams
@@ -312,6 +314,7 @@ fun seedRichProject(state: State): Int = transaction(state.database) {
         layer = StageElementLayer.SET.name
         positionY = 6.5
         widthM = 9.6; depthM = 0.05; heightM = 4.8
+        finishUvGlow = "#e4ff3a"
         params = encodeElementParams(
             StageElementKind.DRAPE,
             DrapeParams(
@@ -360,11 +363,28 @@ fun seedRichProject(state: State): Int = transaction(state.database) {
                     ),
                     ModelPart(shape = PartShape.LATHE, x = -1.0, profile = listOf(listOf(0.15, 0.0), listOf(0.1, 2.4)), segments = 16, shadow = false),
                     ModelPart(shape = PartShape.CYLINDER, x = 1.0, z = 1.2, widthM = 0.3, topWidthM = 0.2, heightM = 2.4, emissive = true),
-                    ModelPart(shape = PartShape.SPHERE, x = 0.0, z = 3.0, widthM = 0.3, depthM = 0.2, heightM = 0.25),
+                    ModelPart(shape = PartShape.SPHERE, x = 0.0, z = 3.0, widthM = 0.3, depthM = 0.2, heightM = 0.25, uvGlow = "#39ff14"),
                 ),
             ),
         )
         sortOrder = 5
+    }
+    DaoStageElement.new {
+        this.project = project
+        name = "Sea cave"
+        kind = StageElementKind.ROOM.name
+        layer = StageElementLayer.SET.name
+        positionY = 5.0
+        widthM = 6.0; depthM = 3.0; heightM = 3.5
+        params = encodeElementParams(
+            StageElementKind.ROOM,
+            RoomParams(
+                omit = listOf(StageSide.DOWNSTAGE),
+                floor = SurfaceFinish(colour = "#1b2a33", pattern = SurfacePattern.BOARDS, uvGlow = "#8ea0ff"),
+                ceiling = SurfaceFinish(colour = "#0d1418"),
+            ),
+        )
+        sortOrder = 6
     }
     DaoStageViewpoint.new {
         this.project = project

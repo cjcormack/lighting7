@@ -211,6 +211,7 @@ keyed by its old id, `fx:<old id>`, whose `name:` is the new word.
 | The end of a run: the show is over (show-time plan D2, D9) | Down | `ShowPhase.DOWN`, `ShowRunEnd.DOWN` | | | screen, wire | done | `src:lib/showTime.ts` `src:lib/showRuns.ts` |
 | A gap in a run, from a stop until the show resumes (show-time plan D9) | Stop | `ShowRunMarkKind.STOP`, `ShowRunEnd.STOPPED` | | | screen, wire | done | `src:lib/showTime.ts` `src:lib/showRuns.ts` |
 | The stage manager's notes on one run (show-time plan D14) | Show report | `showReport`; column `show_runs.show_report` | | | screen, wire | done | `src:components/showRuns/RunReport.tsx` |
+| The colour a scenery finish gives off under UV, darker for a weaker glow (UV light plan D9, D11); not *Lit from within*, which needs no UV | UV glow | `finishUvGlow`, and `uvGlow` on a model part and a room's floor and ceiling; column `finish_uv_glow`; archive `finishUvGlow` | | | screen, wire, code, storage, archive | done | `src:components/stage/UvGlowField.tsx` |
 
 ## Phone views
 

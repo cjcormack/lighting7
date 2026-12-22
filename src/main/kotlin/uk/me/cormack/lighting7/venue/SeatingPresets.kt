@@ -232,6 +232,7 @@ object SeatingPresets {
             finishColour = preset.finishColour
             finishPattern = preset.finishPattern
             emissive = preset.emissive
+            finishUvGlow = preset.finishUvGlow
             this.params = storedParamsText(params)
             hidden = preset.hidden
             this.sortOrder = sortOrder

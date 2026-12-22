@@ -41,6 +41,14 @@ describe('a MODEL object (an OBJECT built from parts)', () => {
     }
   })
 
+  it('glows each part its own UV colour, else the element’s, a black part not at all', () => {
+    const ball = { shape: 'SPHERE', widthM: 1 }
+    const parts = [ball, { ...ball, uvGlow: '#39FF14' }, { ...ball, uvGlow: '#000000' }, { ...ball, uvGlow: 'green' }]
+    const glows = (fields: Partial<StageElementDto>) => buildElement(model(parts, fields)).parts.map((p) => p.finish.uvGlow)
+    expect(glows({ finishUvGlow: '#ff3fa4' })).toEqual(['#ff3fa4', '#39ff14', '#000000', '#ff3fa4'])
+    expect(glows({})).toEqual([undefined, '#39ff14', '#000000', undefined])
+  })
+
   it('fits its parts to the element’s box: the footprint centred on the origin, the lowest point on the base', () => {
     const element = model(
       [

@@ -24,6 +24,7 @@ const TOP_FIELDS = new Set([
   'finishColour',
   'finishPattern',
   'emissive',
+  'finishUvGlow',
   'hidden',
 ])
 

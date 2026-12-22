@@ -808,6 +808,7 @@ export function Stage() {
             finishColour: source.finishColour,
             finishPattern: source.finishPattern,
             emissive: source.emissive,
+            finishUvGlow: source.finishUvGlow,
             params: source.params,
             hidden: source.hidden,
           }).unwrap()

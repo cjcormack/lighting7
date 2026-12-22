@@ -22,7 +22,7 @@ import {
 import type { StageElementDto } from '../../../api/stageElementApi'
 import { toThree } from '../../../lib/stageCoords'
 import { seatingParams } from '../../../lib/stageSeats'
-import { BANQUET_FRAME_COLOUR, chairGeometry } from './chairs'
+import { chairGeometry, frameFinish } from './chairs'
 import { NO_RAYCAST } from '../raycast'
 import { useSurfaceMaterial } from './SurfaceLighting'
 import {
@@ -41,7 +41,6 @@ import { useStageInvalidate } from '../stageInvalidate'
 import {
   elementBaseZ,
   elementFinish,
-  finishLobes,
   type ElementBuild,
   type PartGeometry,
   type PartTexture,
@@ -455,9 +454,8 @@ const INSTANCED_RAYCAST = InstancedMesh.prototype.raycast
  * A seating block's seats, instanced: one draw call per chair part however many rows. Each instance
  * is a seat of `lib/stageSeats.ts`'s list at its base, turned with the block; the instance index is
  * the seat's place in that list, which is what a pick reads back. The pads are the element's finish;
- * the frame is plain, glows with the element, and is the seating's `frameColour` — absent, a banquet
- * chair's gold, or a theatre seat's own finish colour. Only the pads take the pointer: one mesh per
- * pick, so crossing from a chair's cushion to its frame is not an out and an over.
+ * the frame's is [frameFinish]. Only the pads take the pointer: one mesh per pick, so crossing from a
+ * chair's cushion to its frame is not an out and an over.
  */
 function SeatingMesh({
   element,
@@ -480,9 +478,8 @@ function SeatingMesh({
     [geometry],
   )
   const finish = elementFinish(element, 'seat')
-  const frameColour = params?.frameColour ?? (chair === 'BANQUET' ? BANQUET_FRAME_COLOUR : finish.colour)
   const padMaterial = useSurfaceMaterial(finish)
-  const frameMaterial = useSurfaceMaterial({ colour: frameColour, pattern: 'PLAIN', emissive: finish.emissive, lobes: finishLobes('SEATING', null, 'frame') })
+  const frameMaterial = useSurfaceMaterial(frameFinish(params, finish))
   const count = build.seats.length
   const [pads, setPads] = useState<InstancedMesh | null>(null)
   const [frame, setFrame] = useState<InstancedMesh | null>(null)

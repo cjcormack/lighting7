@@ -91,6 +91,7 @@ class SeatingPresetTest : RouteIntegrationTest() {
             val copy = seating.single { it.uuid == theatre }
             assertEquals(RigOwner.SHOW, rig.ownerOf(copy.project.id), "the show's own row")
             assertNull(storedParamsObject(copy.params)["block"], "a show's seating carries no block")
+            assertEquals("#ff3fa4", copy.finishUvGlow, "the copy glows as its preset does")
             assertFalse(seating.any { it.name == "Cabaret tables" }, "the other preset is not in the show's rig")
             assertTrue(seating.any { it.project.id == rig.venue!!.snapshotId }, "the Fixed balcony comes with the venue")
         }
@@ -263,6 +264,7 @@ class SeatingPresetTest : RouteIntegrationTest() {
                 kind = StageElementKind.SEATING.name
                 layer = StageElementLayer.VENUE.name
                 positionY = -7.0
+                finishUvGlow = "#ff3fa4"
                 params = encodeElementParams(
                     StageElementKind.SEATING,
                     SeatingParams(rows = rows, seatsPerRow = seatsPerRow, rowPitchM = 0.9, seatPitchM = 0.5),

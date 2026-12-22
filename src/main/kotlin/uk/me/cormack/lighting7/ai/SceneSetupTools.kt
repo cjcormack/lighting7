@@ -509,6 +509,7 @@ internal class SceneSetupTools(private val state: State) {
         var colour = start.finishColour
         var pattern = start.finishPattern
         var emissive = start.emissive
+        var uvGlow = start.finishUvGlow
         if (finish != null) {
             problems += unknownFields(finish, listOf("colour", "pattern", "emissive"), "$where.finish")
             problems += malformedBooleans(finish, listOf("emissive"), "$where.finish")
@@ -524,6 +525,7 @@ internal class SceneSetupTools(private val state: State) {
             colour = null
             pattern = null
             emissive = false
+            uvGlow = null
         }
         val params = when (val p = row["params"]) {
             null -> start.params
@@ -549,6 +551,7 @@ internal class SceneSetupTools(private val state: State) {
             finishColour = colour,
             finishPattern = pattern,
             emissive = emissive,
+            finishUvGlow = uvGlow,
             params = params,
             hidden = if ("hidden" in row) row.bool("hidden") ?: false else start.hidden,
         )

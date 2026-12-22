@@ -61,6 +61,7 @@ fun seedVenueReadyShow(state: State): Int {
             kind = StageElementKind.SEATING.name
             layer = StageElementLayer.VENUE.name
             positionY = -6.0
+            finishUvGlow = "#ffffff"
             // No block: a Preset.
             params = encodeElementParams(
                 StageElementKind.SEATING,

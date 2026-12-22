@@ -43,6 +43,7 @@ import {
 import { ModelPartsField } from './ModelPartsField'
 import { OwnerEditor } from './OwnerEditor'
 import { PaintField } from './PaintField'
+import { UvGlowField } from './UvGlowField'
 import { useSceneImageListQuery, useSetElementDisplayDetailMutation } from '@/store/sceneImages'
 import { paintOf, withPaintSide, type PaintSide, type SceneImageInfo } from '@/api/sceneImageApi'
 
@@ -180,7 +181,7 @@ export const EditSceneElementForm = forwardRef<EditSceneElementFormHandle, EditS
 
     // Every path a field below draws its own problems beside; the rest are the form's.
     const shown = useMemo(() => {
-      const paths = ['name', 'layer', 'positionX', 'positionY', 'positionZ', 'yawDeg', 'finishColour', 'finishPattern']
+      const paths = ['name', 'layer', 'positionX', 'positionY', 'positionZ', 'yawDeg', 'finishColour', 'finishPattern', 'finishUvGlow']
       if (kind !== 'SEATING') paths.push('widthM', 'depthM', 'heightM')
       const p = (keys: string[]) => keys.forEach((k) => paths.push(`params.${k}`))
       p(['states.visible'])
@@ -189,7 +190,7 @@ export const EditSceneElementForm = forwardRef<EditSceneElementFormHandle, EditS
       if (drawn || flies) p(['travelS'])
       switch (kind) {
         case 'ROOM':
-          p(['omit', 'floor.colour', 'floor.pattern', 'ceiling.colour', 'ceiling.pattern'])
+          p(['omit', ...['floor', 'ceiling'].flatMap((s) => [`${s}.colour`, `${s}.pattern`, `${s}.uvGlow`])])
           break
         case 'PROSCENIUM':
           p(['openingWidthM', 'openingHeightM', 'openingSillM', 'surroundM'])
@@ -426,6 +427,17 @@ export const EditSceneElementForm = forwardRef<EditSceneElementFormHandle, EditS
                           none="As the room"
                         />
                       </Field>
+                      <div className="col-span-2">
+                        <Field id={`element-${surface}-uv-glow`} label={`${words(surface)} UV glow`} errors={filed.at(`params.${surface}.uvGlow`)}>
+                          <UvGlowField
+                            id={`element-${surface}-uv-glow`}
+                            label={`${words(surface)} UV glow`}
+                            value={str(finish.uvGlow)}
+                            onChange={(v) => setFinish('uvGlow', v)}
+                            inherit="As the room"
+                          />
+                        </Field>
+                      </div>
                     </div>
                   )
                 })}
@@ -690,7 +702,10 @@ export const EditSceneElementForm = forwardRef<EditSceneElementFormHandle, EditS
                 />
               </Field>
             </div>
-            <Check id="element-emissive" label="Glows (emissive)" checked={draft.emissive} onChange={(v) => set('emissive', v)} />
+            <Field id="element-uv-glow" label="UV glow" errors={filed.at('finishUvGlow')}>
+              <UvGlowField id="element-uv-glow" value={draft.finishUvGlow} onChange={(v) => set('finishUvGlow', v)} />
+            </Field>
+            <Check id="element-emissive" label="Lit from within" checked={draft.emissive} onChange={(v) => set('emissive', v)} />
           </Section>
 
           <Section title="State when nothing moves it">
