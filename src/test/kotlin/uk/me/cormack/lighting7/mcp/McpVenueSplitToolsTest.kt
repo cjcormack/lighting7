@@ -158,6 +158,7 @@ class McpVenueSplitToolsTest : RouteIntegrationTest() {
         val cloth = ok("get_scene", """{"projectId":$sb}""")["elements"]!!.jsonArray.map { it.jsonObject }
             .single { it["name"]!!.jsonPrimitive.content == "Day/night cloth" }
         assertTrue("missing" !in cloth["paintImages"].toString(), "the cloth's images came with it: $cloth")
+        assertEquals("#e4ff3a", cloth["finish"]!!.jsonObject["uvGlow"]!!.jsonPrimitive.content, "and its UV glow")
 
         // A second copy is refused by name, all at once.
         val again = call("copy_to_project", "$copyArgs}")

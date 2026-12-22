@@ -400,11 +400,12 @@ internal class SceneSetupTools(private val state: State) {
                             put("depthM", e.depthM)
                             put("heightM", e.heightM)
                         }
-                        if (e.finishColour != null || e.finishPattern != null || e.emissive) {
+                        if (e.finishColour != null || e.finishPattern != null || e.emissive || e.finishUvGlow != null) {
                             putJsonObject("finish") {
                                 e.finishColour?.let { put("colour", it) }
                                 e.finishPattern?.let { put("pattern", it) }
                                 if (e.emissive) put("emissive", true)
+                                e.finishUvGlow?.let { put("uvGlow", it) }
                             }
                         }
                         val params = storedParamsObject(e.params)
@@ -511,9 +512,9 @@ internal class SceneSetupTools(private val state: State) {
         var emissive = start.emissive
         var uvGlow = start.finishUvGlow
         if (finish != null) {
-            problems += unknownFields(finish, listOf("colour", "pattern", "emissive"), "$where.finish")
+            problems += unknownFields(finish, listOf("colour", "pattern", "emissive", "uvGlow"), "$where.finish")
             problems += malformedBooleans(finish, listOf("emissive"), "$where.finish")
-            problems += malformedStrings(finish, listOf("colour", "pattern"), "$where.finish")
+            problems += malformedStrings(finish, listOf("colour", "pattern", "uvGlow"), "$where.finish")
             if ("colour" in finish) colour = normaliseFinishColour(finish.string("colour"), "$where.finish.colour", problems)
             if ("pattern" in finish) {
                 val raw = finish.string("pattern")
@@ -521,6 +522,7 @@ internal class SceneSetupTools(private val state: State) {
                 if (raw != null && pattern == null) problems += "$where.finish.pattern must be one of ${enumNames<SurfacePattern>()}"
             }
             if ("emissive" in finish) emissive = finish.bool("emissive") ?: false
+            if ("uvGlow" in finish) uvGlow = normaliseFinishColour(finish.string("uvGlow"), "$where.finish.uvGlow", problems)
         } else if (row["finish"] is JsonNull) {
             colour = null
             pattern = null
@@ -595,11 +597,13 @@ internal class SceneSetupTools(private val state: State) {
             if ("widthM" !in row) put("widthM", JsonPrimitive(source.widthM))
             if ("depthM" !in row) put("depthM", JsonPrimitive(source.depthM))
             if ("heightM" !in row) put("heightM", JsonPrimitive(source.heightM))
-            if ("finish" !in row && (source.finishColour != null || source.finishPattern != null || source.emissive)) {
+            val finished = source.finishColour != null || source.finishPattern != null || source.emissive || source.finishUvGlow != null
+            if ("finish" !in row && finished) {
                 put("finish", buildJsonObject {
                     source.finishColour?.let { put("colour", it) }
                     source.finishPattern?.let { put("pattern", it.name) }
                     if (source.emissive) put("emissive", true)
+                    source.finishUvGlow?.let { put("uvGlow", it) }
                 })
             }
         }
@@ -624,7 +628,7 @@ internal class SceneSetupTools(private val state: State) {
 
     /**
      * An explicit row over the template's row of the same name: field by field, and `finish` one
-     * level down too, since its colour, pattern and glow are independent — "the hall, panelled"
+     * level down too, since its fields are independent — "the hall, panelled"
      * keeps the template's colour. `params` is replaced whole, as it is on any upsert.
      */
     private fun overlay(template: JsonObject, row: JsonObject): JsonObject {

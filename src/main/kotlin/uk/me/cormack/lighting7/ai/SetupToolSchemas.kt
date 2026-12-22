@@ -488,13 +488,19 @@ private val sceneElementSchema = objectSchema(required = listOf("name")) {
     put("finish", objectSchema {
         prop("colour", "string", "#rrggbb.")
         enumProp("pattern", SurfacePattern.entries.map { it.name })
-        prop("emissive", "boolean", "Glows by itself (an exit sign, a lamp shade).")
+        prop("emissive", "boolean", "Lit from within (an exit sign, a lamp shade).")
+        prop(
+            "uvGlow", "string",
+            "#rrggbb: the colour it glows under UV light, for a UV-painted or fluorescent finish; darker is a weaker glow. " +
+                "A painted face or a textured part glows in its image's colours times this, so #ffffff glows in the paint's own. " +
+                "null clears it. An emissive finish ignores it.",
+        )
     })
     put("params", buildJsonObject {
         put("type", "object")
         put(
             "description",
-            "Per kind, replaced whole when sent. ROOM: {omit: [DOWNSTAGE|UPSTAGE|STAGE_LEFT|STAGE_RIGHT|FLOOR|CEILING], floor: {colour, pattern}, ceiling: {colour, pattern}}. " +
+            "Per kind, replaced whole when sent. ROOM: {omit: [DOWNSTAGE|UPSTAGE|STAGE_LEFT|STAGE_RIGHT|FLOOR|CEILING], floor: {colour, pattern, uvGlow}, ceiling: {colour, pattern, uvGlow}} (each field else the room's finish; uvGlow #000000 is none). " +
                 "PROSCENIUM: {openingWidthM, openingHeightM, openingSillM, surroundM}. " +
                 "FLAT: {openings: [{kind: DOOR|WINDOW|FRENCH_WINDOW|ARCH, fromM (from the stage-right end), widthM, heightM, sillM}]}. " +
                 "FLAT paint: {front, back} — each an image's hash from upload_scene_image, stretched over the flat's downstage (front) or upstage (back) face; the openings still cut through it. " +
@@ -521,12 +527,12 @@ private val sceneElementSchema = objectSchema(required = listOf("name")) {
  */
 private const val MODEL_PARTS_NOTE =
     "MODEL builds a shape from parts — set pieces a primitive cannot draw (an arch, a tree, a column, a cut-out, a statue, a fireplace): " +
-        "parts: [{shape, x, y, z, yawDeg, pitchDeg, rollDeg, name, colour, pattern, emissive, texture, shadow, …the shape's sizes}], 1–200 of them, in the model's own frame (x across towards stage left, y upstage, z up; metres recommended, within ±100). " +
+        "parts: [{shape, x, y, z, yawDeg, pitchDeg, rollDeg, name, colour, pattern, emissive, uvGlow, texture, shadow, …the shape's sizes}], 1–200 of them, in the model's own frame (x across towards stage left, y upstage, z up; metres recommended, within ±100). " +
         "BOX {widthM, depthM, heightM}, SPHERE {widthM, depthM?, heightM?} (an ellipsoid; depth and height default to width) and CYLINDER {widthM (base diameter), heightM, topWidthM? (0 a cone)} are centred on x/y/z; " +
         "EXTRUDE {outline: [[x, z], …] (≥3 points, a polygon in the part's x–z plane, relative to x/z), holes?: [[[x, z], …], …], depthM (thickness along y, centred on y)} is a cut-out or an arch; " +
         "LATHE {profile: [[radius, z], …] (≥2 points, relative to x/y/z), segments? (3–96, default 32)} revolves a profile about the part's z axis — a column, an urn, a lamp base, a bottle. " +
         "Turns apply about the part's point: roll (about y; + leans the top towards stage left), then pitch (about x; + leans it downstage), then yaw (about z; + anticlockwise from above). At most 4000 outline and profile points per model. " +
-        "colour (#rrggbb) defaults to the element's finish colour. texture: {image: a hash from upload_scene_image, mode: STRETCH (the default: the whole image on every face) | TILE, tileM (TILE: one repeat's size in the model's units, default 1)} — " +
+        "colour (#rrggbb) defaults to the element's finish colour, and uvGlow (#rrggbb, as finish's) to its uvGlow, #000000 for none. texture: {image: a hash from upload_scene_image, mode: STRETCH (the default: the whole image on every face) | TILE, tileM (TILE: one repeat's size in the model's units, default 1)} — " +
         "transparent pixels cut holes in the surface, but the part still casts a whole shadow. shadow: false draws a part without a shadow box — use it for small details, since every shadowing part is a box each light tests. " +
         "The whole model is fitted to the element's box: its footprint centred on the element's x/y and its lowest point at its z, scaled to widthM × depthM × heightM. " +
         "Every part's shadow is the box round it, so a model casts a blocky shadow. To place copies of a model, use modelFrom."
@@ -629,7 +635,7 @@ internal val renderViewTool = ToolDef(
         "Use it to check a model against the operator's photo or video frame and correct it with set_scene. " +
         "A signed-in desk window draws it offscreen (any window on the desk's own network, whatever view it is on; nothing on its screen changes), so it needs one open: with none it answers RENDER_NO_WINDOW, and asking the operator to open the desk in a browser is the fix. " +
         "It draws what a fresh Stage window shows on that viewpoint: every scene layer, haze on, and no labels. orbit and eye are the default views a fresh window opens on; plan, front and side are sections. " +
-        "By default it draws the room as lit, so a scene with nothing lit comes back nearly black; set workLights true to lift the dark and check the geometry — the venue, the set and the rig — with the pools left as they are. " +
+        "By default it draws the room as lit, so a scene with nothing lit comes back nearly black; set workLights true to lift the dark and check the geometry — the venue, the set and the rig — with the pools left as they are. A finish's UV glow shows best with the work lights off. " +
         "Read-only: it changes no DMX, no programmer value and no window's view. Errors are named: RENDER_NO_WINDOW, RENDER_BUSY, RENDER_TIMEOUT, RENDER_WINDOW_CLOSED, RENDER_UNKNOWN_VIEWPOINT, RENDER_UNKNOWN_SEAT, RENDER_FAILED, RENDER_INVALID_REQUEST.",
     inputSchema = buildJsonObject {
         put("type", "object")

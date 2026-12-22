@@ -15,6 +15,7 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 
 | Item | What it proves | Origin |
 |---|---|---|
+| [`FU-MANUAL-UV-GLOW`](#fu-manual-uv-glow) | the Hall's UV scene in `render_view`, its glows set through `set_scene`, matches a photo from the same seat: the UV flood's beam barely shows in haze, its pool is a dark violet, and only what is UV-painted glows, in the right colours and about as bright | [UV light](uv-light-plan.md) S4, 2026-12-22 |
 | [`FU-MANUAL-SHOW-TIME`](#fu-manual-show-time) | a dress run of the show records its pre-show, both acts with their scenes, the interval and Down, and GO BACK changes nothing; the chip reads right at every width on the desk, a laptop and the phone runner; the run report shows Act 1's scenes against the performance average; a run synced to a second desk keeps its runs; a run not recorded leaves nothing; Claude answers how long Act 2 ran and tags tonight's run | [Show time](completed/show-time-plan.md) S5, 2026-12-08 |
 | [`FU-MANUAL-TWINSHOT-FIRE`](#fu-manual-twinshot-fire) | a Twin Shot fires one tube, both tubes from *fire all loaded*, and a tube fired while its partner's fire is held, each with the tube's channel raised before the master; a cue event's 2 s fire sets off every tube; a held panel fire keeps the channels up until let go | Confetti fire sequence, 2026-12-07 |
 | [`FU-MANUAL-PYRO-ARM-PAD`](#fu-manual-pyro-arm-pad) | on the X-Touch, a button showing the *Arm pyro* pad lights on a press, goes out at the 60 s lapse and when a stack stops, stays lit in Blind, and a press under a venue hold toasts on the desk | [Pyro](completed/pyro-plan.md) S5, 2026-12-06 |
@@ -194,6 +195,30 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 | [`FU-MANUAL-FX-TEMPLATE-PADS`](#fu-manual-fx-template-pads) | a palette that holds an FX is authored, busked and tracked exactly as a value palette is | FX templates, 2026-09-02 |
 | [`FU-MANUAL-BUSK-LAYOUT`](#fu-manual-busk-layout) | the page the operator built runs a show: banks, solo across all three kinds, and pads placed from elsewhere | Busk layout, 2026-09-05 |
 | [`FU-MANUAL-TEMPLATE-EMITTERS`](#fu-manual-template-emitters) | an explicitly-set white / amber / UV reaches the light, and a colour palette that names one refuses as a whole | Template emitters, 2026-09-09 |
+
+---
+
+## `FU-MANUAL-UV-GLOW`
+
+**What it proves**: *UV looks in the Stage view as it looks in the Hall*, with the glow set by Claude.
+
+**Why it is here**: the two tuned values, `UV_GLOW_GAIN` (0.3) and `UV_VISIBLE_SHARE` (0.06), were set by
+eye in the profile harness, against a white wash and not against the rig.
+
+**Test**, in the Hall with a UV-painted cloth or prop on stage and a UV Power Flood on it:
+
+1. In the UV scene, with haze and no other light, take a photo from a seat the scene has (say `F6`),
+   with the exposure locked. Take a second at the same exposure with an open white wash instead.
+2. Ask Claude to give the painted pieces their glow. It should send `set_scene` a `finish` with `uvGlow`,
+   and `get_scene` should read it back.
+3. In each of the two states, ask for a `render_view` of that seat with the work lights off, and compare
+   it with its photo.
+
+Look at the flood's beam in the haze, the violet of its pool on plain surfaces, each glow's colour, and how
+bright a glow is beside the white wash. If the beam or pool is wrong, tune `UV_VISIBLE_SHARE`; if the glow
+is, `UV_GLOW_GAIN` (`frontend/docs/stage-vis-engineering.md` §"UV light").
+
+15 minutes.
 
 ---
 
