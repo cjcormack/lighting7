@@ -123,8 +123,11 @@ class CueStackManager(
             holds.onEntriesRestamped = { priorities -> value?.onEntriesRestamped(priorities) }
         }
 
+    /** The clock, in ms, that paces the Layer 4 crossfades and releases. A test holds and steps it. */
+    @Volatile internal var crossfadeClock: () -> Long = System::currentTimeMillis
+
     /** Layer 4 crossfade envelopes. Owns its own per-stack table — see [CueCrossfadeDriver]. */
-    private val crossfades = CueCrossfadeDriver(fxEngine).also { driver ->
+    private val crossfades = CueCrossfadeDriver(fxEngine, clock = { crossfadeClock() }).also { driver ->
         // A stopped stack keeps its rank while its release fades (busk-stack plan §3 "Priority").
         driver.onReleaseEnded = { stackId ->
             // Not while a GO is bringing the stack back: that GO has just taken its place.

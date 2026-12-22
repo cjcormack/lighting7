@@ -53,8 +53,6 @@ The plan's own rules:
 | `McpRenderViewTest` "an oversize or non-PNG upload is refused, and ends the render with the reason", `kotlinx.coroutines.test.UncaughtExceptionsBeforeTest` at `McpRenderViewTest.kt:396` | CI run 46510442285 on main (9e5c636, 2026-11-30, the merge of #490), 1 of 5478 tests; the whole `:test` passed locally on the same commit. | Not traced. As `BrowserTunnelTest`'s row: an exception an earlier test in the same fork leaked into `runTest`'s handler. The five rows of this kind name four different victims, so they are most likely one culprit. `tasks.test` now prints each leaked exception's stack trace into the log above the failure (`Leaked into …`), so the next CI occurrence names it without the report artifact. Session 8 fixed the one leak that has been named (`TelemetryTest`'s row in §4): an auto-sync tick that outlived its desk's pool. This row printed no leak, so whether it was the same culprit is unknown; if it fails again, `tasks.test`'s print names the leaker. | 8 |
 | `RemoteHardeningTest` "a desk with no accounts is closed remotely, so nobody can create the first admin", `kotlinx.coroutines.test.UncaughtExceptionsBeforeTest` at `RemoteHardeningTest.kt:81` | Seen locally on `claude/kind-lamport-x5penl` (pyro session 3, uncommitted on fcc37db, 2026-12-05, Linux cloud container), 1 of 1 runs of the `fx`, `routes`, `state`, `sync`, `ai`, `mcp` and `models` packages together; passed in a narrowed re-run on the same tree. | Not traced to a test. Unlike the rows above, the `Leaked into` print named the exception: Ktor's `NettyHttpResponsePipeline` flushing a large body after its event loop had terminated (`RejectedExecutionException: event executor terminated`, then `complete already` failing the promise), so an earlier test stopped a real Netty server while a response was still being written. | |
 | `SurfaceProgrammerFunctionsTest` "Record appends a new cue to the stack it names, holding every touched value", `TimeoutCancellationException` from `awaitLane`'s 5 s `withTimeout` at `SurfaceProgrammerFunctionsTest.kt:76` (which of the case's two waits, :86 or :89, was not recorded) | Seen locally on `claude/kind-lamport-x5penl` (pyro session 3, uncommitted on fcc37db, 2026-12-05, Linux cloud container), 1 of 5764 tests in 1 of 1 full `:test`; the class passed in a re-run on the same tree. | Not traced. Read rather than reproduced: the signature of the session-10 row in §4 for a sibling case, but that fix was a Record/Update baseline race, which this case (it waits only for `cuesIn(act1)` to reach 1, then 2) does not touch. That leaves the two causes session 10 read and did not reproduce: the JVM-wide serial lane (`onSerialLane` on `historyDispatcher`) held by an earlier test's lane work, or a Record press refused and only logged. Nothing in that session touched `midi/` or the Record path. | |
-| `CueStackManagerTest` "a stop 40 percent into a fade-in falls from where it stood, never from full" (the failing assertion was not recorded) | Seen locally on `claude/upbeat-shannon-xit68y` (moving-head FX session 7, uncommitted on 5449f94, 2026-11-29, Linux cloud container), 1 of 1 runs of the `mcp`, `routes`, `fx` and `ai` packages together; passed alone, and in a forced re-run of the four packages on the same tree. | Not traced. Read rather than reproduced: the case times a 1 s fade-in with real `pause(400)`/`pause(200)` waits and asserts the incoming weight inside 0.2..0.7 and then falling, so a scheduler stall under load can put the weight outside the band or leave the release unstarted at the next read. Nothing in that session touched cue stacks. | |
-| `CueStackManagerTest` "a GO mid-release onto the released cue fades it up from where it stands", "never below where it stood (0.64125): 0.62" at `CueStackManagerTest.kt:352` | Seen locally on `claude/sharp-einstein-g3eg0r` (beat-timing session 1, 2026-12-04, Linux cloud container, 4 cores), running the `fx`, `routes`, `plugins`, `midi`, `ai` and `show` packages together. On base ce84e37 it failed 1 of 3 such runs (the recorded assertion is from that run) and 0 of 2 runs of `fx` alone. On the session's uncommitted change it failed 3 of 5 such runs and 0 of 2 of `fx` alone, and passed alone. Seen again in a full `:test` beside `npm run check` on `claude/zen-planck-ldt4a8` (flaky-tests session 12, uncommitted on fec67b7, 2026-12-21, Linux cloud container), 1 of 1: "never below where it stood (0.64625): 0.619703125", 0.027 under against the same 0.02 tolerance. | Not traced. Read from the assertion: `stood` is read before the GO, and the release keeps stepping until the GO takes over, so a stall between the two leaves the GO starting below `stood`. The read was 0.021 under it, about 17 ms of the 800 ms release, against a 0.02 tolerance. Fails on base, so not that session's change, which touched no cue-stack code. | |
 | `RemoteSessionsTest` "revoking more accounts than the deny set holds revokes everything, so it stays bounded", `AssertionError` at `RemoteSessionsTest.kt:138` (`assertRefused`; the status and code were not recorded) | Seen locally on `claude/dazzling-archimedes-o2glgs` (busk-surface-mcp, uncommitted on ebe7aae, 2026-12-05, Linux cloud container), 1 of 1 full `./gradlew check shadowJar`; passed alone on the same tree. | Not traced. Read rather than reproduced: the case revokes `MAX_DENIALS + 1` accounts at one `Instant.now()` and then expects a token minted a second earlier to be refused, so the refusal turns on how the overflowed deny set compares that `iat` with the revocations' time. Nothing in that session touched `cloud/`. | |
 | `ArtNetStallWatchdogTest` "a frame that started late is a late wake-up until it has run longer than it was late", `AssertionError` at `ArtNetStallWatchdogTest.kt:204` | Seen locally on `claude/dazzling-archimedes-o2glgs` (busk-surface-mcp, uncommitted on ebe7aae, 2026-12-05, Linux cloud container), 1 of 1 full `./gradlew check shadowJar`; passed alone on the same tree. | Not traced. Read rather than reproduced: the watchdog's clock is the real `System.nanoTime()` plus an offset, and the case expects a frame 140 ms late to read as a late wake-up 20 ms into the frame. A stall of more than about 120 ms between taking `due` and the first `check()` makes the frame longer than it was late, so it reads as in-frame instead. Nothing in that session touched `perf/` or `dmx/`. | |
 
@@ -64,6 +62,8 @@ The plan's own rules:
 
 | Test | Fixed in | What it was |
 |---|---|---|
+| `CueStackManagerTest` "a GO mid-release onto the released cue fades it up from where it stands", "never below where it stood" | session 13 | Seen locally in the `fx`, `routes`, `plugins`, `midi`, `ai` and `show` packages together on `claude/sharp-einstein-g3eg0r` (2026-12-04; 1 of 3 such runs on its base ce84e37, 3 of 5 on its change) and in a full `:test` beside `npm run check` on `claude/zen-planck-ldt4a8` (2026-12-21), 1 of 1; 0.021 to 0.027 under, against a tolerance of 0.02. Traced, a test timing fault (D3): the case read the weight, then sent a GO, and the 800 ms release went on down while the GO read its cue from the database, so a GO that took more than a tick (16 ms) started lower than the reading. On main the class failed this way 3 of 5 runs under an 8-process CPU soak, and in 1 run with no load. The crossfades now run on a clock the class holds and steps, so the weight cannot move between the reading and the GO, and every weight is asserted exactly. |
+| `CueStackManagerTest` "a stop 40 percent into a fade-in falls from where it stood, never from full" (the failing assertion was not recorded) | session 13 | Seen locally on `claude/upbeat-shannon-xit68y` (moving-head FX session 7, uncommitted on 5449f94, 2026-11-29, Linux cloud container), 1 of 1 runs of the `mcp`, `routes`, `fx` and `ai` packages together. As the row above: a real 400 ms wait into a 1 s fade, with the weight asserted in 0.2..0.7. With 350 ms more injected before the read it failed at 0.738; it was not seen failing unforced. |
 | `OscFloodOutputTimingTest` "a fade runs as it does with no OSC while allowed and refused senders flood TCP", 115 frames against a baseline of 121 | session 12 | Seen locally on `claude/happy-heisenberg-vh2hqw` before its first commit (surface-setup session 2, 2026-11-09, Linux cloud container), 1 of 1 forced runs of five packages while `npm run check:quick` ran beside it; passed alone, and the `osc` package passed 2 of 2 forced runs. Traced, a test timing fault (D3): a G1 pause in the test's own JVM, not load from another process as the row and the draft suspected. In the full suite the fork carries about 200 MB live, and a G1 pause comes every few seconds of allocation and lasts 25 to 90 ms. The controller drops the frames a stall of more than about 50 ms costs, and a fade with nothing allocating beside it (the baseline) rarely meets a pause. In a full `:test` beside `npm run check`, every fade that lost frames or had a gap over 45 ms had a pause in it. `FadeTiming` now takes out of every fade the time a probe thread that only wakes every millisecond saw the whole process stand still; a stall only the output sees still fails (`FadeTimingTest`). The allowed flood allocates enough to bring a pause into most runs. CPU load from other processes barely moves a thread that sleeps 25 ms at a time, which is why the 2026-12-01 soak (10 of 10 runs under eight busy processes) and this session's bursty load (15 pairs, busy loops 2 s on and 3 s off) reproduced nothing. |
 | `OscFloodOutputTimingTest` "a fade runs as it does with no OSC while allowed and refused senders flood the listener", 110 frames against a baseline of 121 (the UDP case) | session 12 | Seen locally on `claude/beautiful-heisenberg-fvjsu7` before its first commit (surface-setup session 3, 2026-11-09, Linux cloud container), 1 of 1 runs of six packages while the full `npm run check` ran beside it; passed alone. As the TCP row: a G1 pause in the run, brought on by the flood's allocation. |
 | `LinkSidecarSafetyTest` "a fade runs as it does with no sidecar while the sidecar is killed, hangs and floods", 112 frames against a baseline of 121 at `LinkSidecarSafetyTest.kt:125` | session 12 | Seen locally on `claude/epic-keller-ch6t6k` (hall-notes session 5, uncommitted on 93e5e93, 2026-11-30, Linux cloud container), 1 of 1 full `:test`; passed alone on the same tree. As the `OscFloodOutputTimingTest` TCP row: a G1 pause in the run. The *sidecar running* case floods nothing, so the pause came from the adoption and the sidecar's start before it. |
@@ -117,7 +117,8 @@ A session's PR is titled *Flaky tests: session N — title*.
 | 9 | An Own tempo read while it runs | merged | `claude/sleepy-goldberg-gxtt4d` | [#499](https://github.com/cjcormack/lighting7/pull/499) | 3141826 |
 | 10 | A serial lane the whole JVM shares | merged | `claude/loving-sagan-ni8yh2` | [#502](https://github.com/cjcormack/lighting7/pull/502) | 44972e0 |
 | 11 | A close the handler cut short | merged | `claude/keen-lamport-2iwh0v` | [#503](https://github.com/cjcormack/lighting7/pull/503) | b20c1f6 |
-| 12 | One baseline for a busy machine | in review | `claude/zen-planck-ldt4a8` | | |
+| 12 | One baseline for a busy machine | merged | `claude/zen-planck-ldt4a8` | [#590](https://github.com/cjcormack/lighting7/pull/590) | 8e2f4d4 |
+| 13 | A fade the test has to outrun | in review | `claude/happy-clarke-g4rxba` | | |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
@@ -726,6 +727,58 @@ Rows: the two `OscFloodOutputTimingTest` rows, the `LinkSidecarSafetyTest` row a
   the 360 subject fades in those runs, 14 had the probe see over 300 ms of stall, and 2 used any of the
   budget (44 and 66 ms, both a flood of MCP calls); the worst sent 3 frames fewer than its baseline, so no
   pause that cost frames beyond the old margin landed in them.
+
+### Session 13 — A fade the test has to outrun
+
+Rows: the two `CueStackManagerTest` rows.
+
+- **What is there (read while drafting, not reproduced).** The class runs real fades of 300 ms to 2 s
+  and times them with `pause(ms)`, a real `delay`. `CueCrossfadeDriver` ramps each cue's weight from
+  `System.currentTimeMillis()` in a loop that ticks every 16 ms, so a test's reads hold only while the
+  test thread keeps pace with the fade. *a GO mid-release onto the released cue* reads `stood`, then
+  calls `activateEntry`, which reads the cue from the database before `CueHolds.acquire` takes it out of
+  the release (`forgetOutgoing`) and reads the weight it fades up from. The release steps on all that
+  time: at 800 ms from full, the 0.02 tolerance is 16 ms, one tick. Both recorded failures (0.021 and
+  0.027 under) are that size, so the GO's own work under load is enough. *a stop 40 percent into a
+  fade-in* pauses 400 ms of a 1 s fade and asserts the weight in 0.2..0.7, so 300 ms of delay
+  between the GO and the read fails it, and its other reads (0.05 tolerances, 50 ms at that fade) have
+  the same gap; which assertion failed was not recorded.
+- **Reproduce (D2).** A sleep injected in `CueStackManager`'s activation before the holds are taken
+  (30 ms) should fail the first with the recorded message every run; one of 350 ms between the fade-in's
+  GO and the read should fail the second. Then the class beside an 8-process CPU soak on main, for a
+  count of which cases fail unforced.
+- **Code or test (D3).** The test's, if the reproduction holds: the GO rises from where the cue stands
+  when it takes it, which is right on the rig; the test compares that with an earlier reading. The fix
+  is to stop racing the fade rather than to widen a band: give `CueCrossfadeDriver` a clock, as
+  `MoveInDarkService` and `GoCooldown` have, which the class holds still and steps, and wait for the
+  driver's loop to reach the weight that clock gives. The assertions can then be exact.
+- **Siblings.** Every other case in the class that reads a weight or waits out a fade with `pause` has
+  the same gap; move them with the two. The follow case times a follow, which the driver's clock does not
+  pace.
+- **Tests.** The class, and the `fx` package locally; the full suite is CI's.
+- **Recipe for D5.** The class 20 times under an 8-process CPU soak, with the sleep that forced the first
+  row still injected.
+- **Docs.** `testing-engineering.md` §"Tests that assert real elapsed time", if the class's rule belongs
+  there.
+- **Result (2026-12-22, Linux cloud container, 4 cores).** The reading held for the first row. With 30 ms
+  injected between the GO taking the release out of the stack's slot and taking its cue, *a GO
+  mid-release onto the released cue* failed 2 of 2 runs, 0.043 and 0.065 under; it also failed the one
+  run with nothing injected and no load (0.021), and 3 of 5 runs of the class on main under an 8-process
+  CPU soak, the only case to fail there. *a stop 40 percent into a fade-in* failed with 350 ms injected
+  before its read (0.738, over 0.7) and was never seen failing unforced, so its row's cause is the
+  reproduced one, not a traced occurrence. The fault is the test's (D3): the GO rises from the weight the cue has
+  when it takes it. `CueCrossfadeDriver` now takes a clock, which `CueStackManager.crossfadeClock` supplies:
+  the system's on the desk, one the class steps in the test. It paces the weights only; effects'
+  envelopes, follows and the reported fade time stay on the system clock. After each step a case waits
+  for the driver's own loop to bring the cue to the weight that clock gives, and asserts it to 1e-9, so
+  the bands and tolerances are gone from every case, not only these two. With the GO made to
+  fade up from 0 instead of from where the cue stands, both cases that cover it fail.
+  A fade on a held clock never ends by itself, and closing the show does not stop its loop: three cases
+  left a release running until the fork exited, so the class steps past every fade in its `@After`.
+  Found in passing and left alone: a release's tick can write its weight after a restart has snapped
+  the cue on, and leave it part-lit (`FU-CUE-RESTART-STALE-TICK` in [`followups.md`](followups.md)).
+- **D5.** With the 30 ms sleep still injected, the class 20 times under an 8-process CPU soak (load 7.9 to
+  12.4): 20 of 20 passed.
 
 ## 6. Adding a session
 
