@@ -20,6 +20,9 @@ class CapturedSentry {
 /**
  * Runs [block] with Sentry started in this process, its transport a no-op: nothing leaves the
  * machine. Every transaction is sampled, through the desk's own sampler, filters and scrubber.
+ *
+ * [block] runs on a fork of the root scopes, as the desk's transactions do: `Sentry.init` leaves the
+ * root current, and a transaction bound there is inherited by every thread that has no scopes yet.
  */
 fun <T> withTestSentry(block: (CapturedSentry) -> T): T {
     val captured = CapturedSentry()
@@ -38,7 +41,7 @@ fun <T> withTestSentry(block: (CapturedSentry) -> T): T {
         options.metrics.beforeSend = SentryOptions.Metrics.BeforeSendMetricCallback { metric, _ -> metric.also(captured.metrics::add) }
     }
     try {
-        return block(captured)
+        return Sentry.forkedRootScopes("test").makeCurrent().use { block(captured) }
     } finally {
         Sentry.close()
     }

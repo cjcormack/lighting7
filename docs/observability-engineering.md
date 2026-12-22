@@ -258,6 +258,10 @@ and the user-script runner take it alone.
   `TraceSampling.ALWAYS_KEEP` only if every one is worth the quota.
 - On a worker thread the caller's scope is not current on, take the parent first and use
   `Tracing.childOf(parent, …)`, as `FxFileLoader`'s parallel compile does.
+- A transaction is bound to a fork of the root scopes (`Sentry.forkedRootScopes`), never to the root,
+  which `Sentry.init` leaves current on its thread: a thread with no scopes yet forks the root the first
+  time it asks, and would run its own work under a transaction bound there. `Tracing` does this, and
+  `withTestSentry` runs its block on such a fork.
 - A name or description is a constant, a template or SQL with placeholders — never a path, a URL
   with credentials, a token or a script. `beforeSendTransaction` drops a name that needs scrubbing.
 - Never on a per-frame path.
