@@ -34,6 +34,7 @@ import uk.me.cormack.lighting7.testsupport.jsonClient
 import uk.me.cormack.lighting7.testsupport.mountTestApp
 import uk.me.cormack.lighting7.testsupport.withTestSentry
 import java.util.UUID
+import java.util.concurrent.Executors
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -189,6 +190,23 @@ class TracingTest : RouteIntegrationTest() {
             assertFalse("secret" in sql, sql)
         }
         assertEquals(0, queries[1].data!!["db.rows_affected"])
+    }
+
+    @Test
+    fun `a transaction bound in a test is not joined by another thread's database work`() {
+        val captured = withTestSentry { captured ->
+            val tx = Sentry.startTransaction("db test", "test", TransactionOptions().apply { isBindToScope = true })
+            Executors.newSingleThreadExecutor().use { other ->
+                other.submit {
+                    assertTrue(Sentry.isEnabled())
+                    transaction(state.database) { DaoProjects.selectAll().toList() }
+                }.get()
+            }
+            tx.finish()
+            captured
+        }
+        val tx = captured.transactions.single { it.transaction == "db test" }
+        assertEquals(emptyList(), tx.spans.map { it.op })
     }
 
     @Test

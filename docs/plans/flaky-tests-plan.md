@@ -46,7 +46,6 @@ The plan's own rules:
 
 | Test | Seen failing | Suspected cause | Session |
 |---|---|---|---|
-| `TracingTest` "a database transaction waits for its connection first, and its SQL carries no values", `IllegalArgumentException` from a `single { … }` at `TracingTest.kt:266` (an inlined line) | CI run 43236693946 on #429 (9ed9064, 2026-11-12), 1 of 5077 tests; the `telemetry` package passed 3 of 3 forced runs locally, and the whole `:test` 5077 of 5077 on the same commit. | Not traced: the CI reports could not be fetched from this session. Read rather than reproduced: `single` throws this when more than one element matches, so the bound `db test` transaction gathered a second `db.transaction` span, from a second connection taken under it (an Exposed retry, or another thread's transaction reaching the same scopes). Nothing in #429 touches tracing or `DbTracing`; it adds route tests whose desks run cloud channels beside the suite. | |
 | `BrowserTunnelTest`, `kotlinx.coroutines.test.UncaughtExceptionsBeforeTest` at `BrowserTunnelTest.kt:66` | Seen locally on `claude/cloud-p2-pjlf5a` (cloud-p2 session 6, uncommitted on 79c1e2f, 2026-11-13, Linux cloud container), 1 of 1 full `:test`; passed in narrowed re-runs and in the next full `./gradlew check shadowJar` on the same tree. | Not traced. The exception is one an earlier test in the same fork leaked into `runTest`'s handler, so the culprit is that earlier test, not this one; which one was not found. Session 8 fixed the one leak that has been named (`TelemetryTest`'s row in §4): an auto-sync tick that outlived its desk's pool. This row printed no leak, so whether it was the same culprit is unknown; if it fails again, `tasks.test`'s print names the leaker. | 8 |
 | `InstallCloudRoutesTest` "the backup settings change only on the desk's own listener, and Back up now needs an adopted desk", `kotlinx.coroutines.test.UncaughtExceptionsBeforeTest` | Seen locally on `claude/sharp-turing-53xue6` (moving-head FX session 1, uncommitted on 2cf43a9, 2026-11-28, Linux cloud container), 1 of 1 runs of the `mcp`, `ai`, `fx` and `routes` packages together; passed in a narrowed re-run on the same tree. | Not traced. As `BrowserTunnelTest`'s row: an exception an earlier test in the same fork leaked into `runTest`'s handler, so the culprit is that earlier test; nothing in that session touched cloud routes or backups. Session 8 fixed the one leak that has been named (`TelemetryTest`'s row in §4): an auto-sync tick that outlived its desk's pool. This row printed no leak, so whether it was the same culprit is unknown; if it fails again, `tasks.test`'s print names the leaker. | 8 |
 | `FixtureColoursTest` "the bulk path colours a marquee of patches in one request and names every bad colour at once", `kotlinx.coroutines.test.UncaughtExceptionsBeforeTest` | Seen locally on `claude/trusting-tesla-c2obg1` (timeline-rig session 2, uncommitted on 8e834e9, 2026-11-29, Linux cloud container), 1 of 1 runs of the `sync`, `venue`, `history`, `models`, `routes` and `fx` packages together; passed in a narrowed re-run on the same tree. | Not traced. As `BrowserTunnelTest`'s row: an exception an earlier test in the same fork leaked into `runTest`'s handler, so the culprit is that earlier test. Session 8 fixed the one leak that has been named (`TelemetryTest`'s row in §4): an auto-sync tick that outlived its desk's pool. This row printed no leak, so whether it was the same culprit is unknown; if it fails again, `tasks.test`'s print names the leaker. | 8 |
@@ -60,6 +59,7 @@ The plan's own rules:
 
 | Test | Fixed in | What it was |
 |---|---|---|
+| `TracingTest` "a database transaction waits for its connection first, and its SQL carries no values", `IllegalArgumentException` from a `single { … }` at `TracingTest.kt:266` (an inlined line) | session 15 | Seen on #429's CI run 43236693946 (9ed9064, 2026-11-12), 1 of 5077 tests; the `telemetry` package passed 3 of 3 forced runs locally, and the whole `:test` 5077 of 5077 on the same commit. Reproduced, a test fault (D3): the case bound its `db test` transaction to Sentry's root scopes, which `Sentry.init` leaves current on the test's thread, and any thread with no scopes of its own forks the root, transaction included. A connection taken on another thread before the case finished `db test` put a second `db.sql.transaction` span under it. A transaction on a new thread inside that window failed it with the row's exception; it was not seen failing unforced. With the window held open for 20 s, the case's own desk filled it unforced, mostly from the `BindingHealth` and `SurfaceMapService` coroutines it starts. `withTestSentry` now runs its block on a fork of the root, as the desk binds its own transactions. |
 | `RemoteSessionsTest` "revoking more accounts than the deny set holds revokes everything, so it stays bounded", `AssertionError` at `RemoteSessionsTest.kt:138` (`assertRefused`; the status and code were not recorded) | session 14 | Seen locally on `claude/dazzling-archimedes-o2glgs` (busk-surface-mcp, uncommitted on ebe7aae, 2026-12-05, Linux cloud container), 1 of 1 full `./gradlew check shadowJar`; passed alone on the same tree. Reproduced, a test timing fault (D3): the case stamped 4,097 revokes with one `at`, then expected a token dated one second before *now* to be refused. Once the revokes and the open run far enough past a second, that token was minted after the revoke and is rightly not covered. With 2 s injected after the revokes it failed 2 of 2 runs, answering 403 `CLOUD_ACCOUNT_NOT_LINKED`. The revokes alone take 436 to 611 ms idle and 662 to 908 ms under an 8-process CPU soak; it was not seen failing unforced. The token is now dated from the revoke's own `at`. |
 | `ArtNetStallWatchdogTest` "a frame that started late is a late wake-up until it has run longer than it was late", `AssertionError` at `ArtNetStallWatchdogTest.kt:204` | session 14 | Seen locally on `claude/dazzling-archimedes-o2glgs` (busk-surface-mcp, uncommitted on ebe7aae, 2026-12-05, Linux cloud container), 1 of 1 full `./gradlew check shadowJar`; passed alone on the same tree. Reproduced, a test timing fault (D3): the watchdog's clock was the real one plus an offset, so a stall of more than 120 ms before the first `check()` made the frame longer than it was late. With 150 ms injected there it failed 2 of 2 runs, `expected:<LATE_WAKE_UP> but was:<IN_FRAME>`; it was not seen failing unforced. The case now holds the clock and steps it, as do the two others that pass one: "a stall that ends inside the interval is not sent" had the same gap, and failed 2 of 2 runs with 150 ms injected before its last `check()`. |
 | `CueStackManagerTest` "a GO mid-release onto the released cue fades it up from where it stands", "never below where it stood" | session 13 | Seen locally in the `fx`, `routes`, `plugins`, `midi`, `ai` and `show` packages together on `claude/sharp-einstein-g3eg0r` (2026-12-04; 1 of 3 such runs on its base ce84e37, 3 of 5 on its change) and in a full `:test` beside `npm run check` on `claude/zen-planck-ldt4a8` (2026-12-21), 1 of 1; 0.021 to 0.027 under, against a tolerance of 0.02. Traced, a test timing fault (D3): the case read the weight, then sent a GO, and the 800 ms release went on down while the GO read its cue from the database, so a GO that took more than a tick (16 ms) started lower than the reading. On main the class failed this way 3 of 5 runs under an 8-process CPU soak, and in 1 run with no load. The crossfades now run on a clock the class holds and steps, so the weight cannot move between the reading and the GO, and every weight is asserted exactly. |
@@ -119,7 +119,8 @@ A session's PR is titled *Flaky tests: session N — title*.
 | 11 | A close the handler cut short | merged | `claude/keen-lamport-2iwh0v` | [#503](https://github.com/cjcormack/lighting7/pull/503) | b20c1f6 |
 | 12 | One baseline for a busy machine | merged | `claude/zen-planck-ldt4a8` | [#590](https://github.com/cjcormack/lighting7/pull/590) | 8e2f4d4 |
 | 13 | A fade the test has to outrun | merged | `claude/happy-clarke-g4rxba` | [#592](https://github.com/cjcormack/lighting7/pull/592) | 9cdda1e |
-| 14 | A clock that runs on while the test works | in review | `claude/busy-pasteur-0qoz7x` | | |
+| 14 | A clock that runs on while the test works | merged | `claude/busy-pasteur-0qoz7x` | [#594](https://github.com/cjcormack/lighting7/pull/594) | 17cba67 |
+| 15 | A span any thread can join | in review | `claude/nifty-mccarthy-prngml` | | |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
@@ -833,6 +834,60 @@ clock gives after some work, and hold only while that work is quick.
   margin, or wait up to 5 to 15 s for something to happen.
 - **D5.** With the two rows' sleeps and the sibling's still injected, the two classes 20 times under an
   8-process CPU soak (load 9.4 to 13.4): 20 of 20 passed.
+
+### Session 15 — A span any thread can join
+
+Rows: the `TracingTest` row.
+
+- **What is there (read while drafting, not reproduced).** `Sentry.init` makes its *root* scopes the
+  current ones on the thread that calls it (Sentry 8.69.0, `Sentry.java`), and `withTestSentry` calls it
+  on the test's thread. The case then starts `db test` with `isBindToScope`, so the transaction is bound
+  to the root scope itself. A thread with no scopes of its own, or with no-op ones from before the init,
+  takes a fork of the root the first time it asks (`Sentry.getCurrentScopes`), and a fork copies the
+  scope's transaction. So any other thread that takes a connection between the case's
+  `startTransaction` and its `finish` finds `db test` active, and `DbTracing`'s data source opens a
+  second `db.sql.transaction` span under it; `single` then throws. `RouteIntegrationTest` starts a whole
+  desk before the case, and an earlier test's desk may still have work in flight, so there are threads
+  to do it; which one did in the CI run is not known. An Exposed retry in the case's own transaction
+  would leave the same two spans, and is not ruled out by the row.
+- **Reproduce (D2).** Inside the window, run one `transaction(state.database)` on a new thread and join
+  it: with the reading right, the case fails every run with the row's `IllegalArgumentException`. A retry
+  can be told apart by its spans: it reuses the case's thread, and its first span is rolled back.
+- **Code or test (D3).** The test's, if the reproduction holds and the desk never binds a transaction to
+  the root: `Tracing.transaction`, `traceWsMessage` and `BootTrace` all bind to a fork of it. Check the
+  HTTP plugin's and the OSC handler's too; a product path that binds to the root is a code fault, and
+  every thread's spans would join it on the rig. The fix is for the case to bind to a fork, as the desk
+  does, and the place for it is probably `withTestSentry`, which can run its block on a fork of the root
+  made current, so no case can bind to the root. Filtering the second span out of the assertion is not
+  the fix.
+- **Siblings.** *an operation joins a traced request…* starts two transactions the same way, and asserts
+  the exact list of names. The other users of `withTestSentry` (`OscTracingTest`, `MetricsReporterTest`)
+  and `DiskCacheResendTest`, which calls `Sentry.init` itself, need reading for the same gap, and for
+  assertions that a background thread's own transaction would break.
+- **Tests.** A test that keeps the reproduction, with the other thread's transaction inside the window;
+  it must fail on main. Then the `telemetry`, `osc` and `perf` packages locally; the full suite is CI's.
+- **Recipe for D5.** `TracingTest` and the reproducing test 20 times under an 8-process CPU soak.
+- **Docs.** `docs/observability-engineering.md` or `testing-engineering.md`, if the rule about binding to
+  the root belongs in one.
+- **Result (2026-12-22, Linux cloud container, 4 cores).** The reading held. With one
+  `transaction(state.database)` on a new thread inside the window, a copy of the case failed with the
+  row's `IllegalArgumentException`: two `db.sql.transaction` spans, on two threads, neither rolled back.
+  With nothing forced and the window held open for 20 s, a freshly started desk put spans from its own
+  coroutines under `db test`, nearly all from two: `BindingHealth` (`State`) and `SurfaceMapService`
+  (`midi/SurfaceMap.kt`), both of which read the show as it starts. Either could be what CI met; the run's
+  spans were not kept, so which it was is not known. The fault is the test's (D3): every product path
+  (`Tracing.transaction` and its suspending form, which the OSC handler uses, `traceWsMessage`, the HTTP
+  plugin and `BootTrace`) binds to a fork of the root. `withTestSentry` now makes a fork current for its
+  block, so no case can bind to the root, and *a transaction bound in a test is not joined by another
+  thread's database work* holds that; with the helper as on main it fails.
+- **Siblings.** *an operation joins a traced request…* is covered by the helper. `OscTracingTest` and
+  `MetricsReporterTest` bind nothing to the root, and `DiskCacheResendTest` starts no transaction. Left
+  alone: the cases that assert every transaction captured (four in `TracingTest`, two in `OscTracingTest`)
+  would still see one a background thread starts for itself, such as an auto-sync run. The desk
+  started none in the 20 s window.
+- **D5.** `TracingTest`, with the new case, 20 times under an 8-process CPU soak (load 6.2 to 11.6),
+  each in a JVM of its own, since a pooled thread keeps the scopes an earlier case gave it: 20 of 20
+  passed.
 
 ## 6. Adding a session
 
