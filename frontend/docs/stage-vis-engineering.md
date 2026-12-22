@@ -269,7 +269,8 @@ because each medium curves them differently:
 
 - the DOM marker folds `perceptualBrightness` into a box-shadow and an opacity;
 - the 3D scene splits them — `level^0.6` on the lens (`lensColour`), **linear** on the cone and
-  pool, because those strengths double as the `LIGHT_OFF_OPACITY` beam cull.
+  pool, because those strengths double as the `LIGHT_OFF_OPACITY` beam cull. A unit with its UV up
+  throws a beam its lens does not match (§"UV light").
 
 This is why `useColourAppearance` is not the shared piece: it returns only a pre-baked CSS string and
 drops the level. It stays as it is for the swatch callers that only want the string.
@@ -1214,6 +1215,41 @@ measure) give way to it, and the beams in the air clip to the lowest room floor,
 upstage wall and the outermost side walls (`beamClipFor`). The stage floor stays; a room's faces
 sit 4 mm outside its box (`ROOM_FACE_INSET_M`) so a region's top at the room's floor does not
 z-fight it.
+
+### UV light
+
+A UV source puts out two things: a little visible violet, which lands and scatters like any light, and
+UV, which nothing shows except a finish that fluoresces. So a light carries a UV level beside its
+colour (UV light plan; `../../docs/plans/uv-light-plan.md`). The level reaches the surfaces; nothing
+reads it until a finish can glow.
+
+- **The split.** `splitUv` (`lib/colourMath.ts`) folds UV in at `UV_VISIBLE_SHARE` (0.06, one value for
+  every source) for the visible hue and level, and answers `uv / 255` beside them. A Hex at blue with
+  its UV up throws a blue beam. The visible fold is normalised before it is rounded (`normaliseFold`
+  over `foldChannelsExact`): a share of a low level is under one step of 255, and rounding it first
+  would turn the violet magenta. With no UV the answer is exactly `computeNormalizedHue` and
+  `colourMagnitude`, so such a head draws what it drew.
+- **The lens keeps the whole fold**, as the 2D surfaces do: both show what the unit is set to, so the
+  same Hex's lens and swatch are violet. `applyColour(hex, intensity, refs, beam?)` paints the lens
+  from the first two and `ColorState` from `beam`, which only a unit with its UV up passes.
+  `colourDispatchParity.test.tsx` compares 2D with the lens, and holds `ColorState` to the lens where no
+  UV is up.
+- **Where the UV comes from.** `ColourBeamSync` and a cell with its own colour split their channels. A
+  UV-only unit (`isUvOnly`), and a cell that falls back to one, throws `UV_FIXTURE_COLOUR` at the share
+  of its level with its UV at the level. A gel in that colour's place carries no UV. Several heads behind
+  one lens take `computeGroupColourValues`' `beamUv`, the members' mix split the same way, which the 2D
+  surfaces ignore. Lamps, wheels, gels and placeholders have a UV of 0.
+- **The cull** (`isLit`) is `max(poolOpacity, POOL_SCALE × uv)` against `LIGHT_OFF_OPACITY`. The visible
+  share alone would cull a UV unit below about 15%.
+- **The director** scales the UV with the pool: the lamp's output, an LED macro's `intensityScale` (its
+  hue shift leaves UV alone) and a prism's share per lobe. A run of cells lands its cells' UV as it lands
+  their colour (`runLight`). The haze draws the visible light only.
+- **The side texture.** `LightRow.uv`, in the colour's scale, goes to `uLightExtra`: one RGBA texel a
+  row, `.x` the UV and `.yzw` free, packed by `LightTable.pack` in the same order as the six main texels.
+  A seventh main texel would have cost every surface a fetch per light. The budget ranks a light by
+  `max(r, g, b, uv)`, or it would drop a UV flood first.
+- **The scene to judge it in** is `?profileHarness=uv`: a UV flood and an RGB+UV head over a bare stage,
+  on the channels in `UV_HARNESS_CHANNELS`.
 
 ### Painted cloths
 

@@ -62,6 +62,10 @@
  * reaches more colliders than its list holds (`occlusion.ts`), and are otherwise shadowed by the
  * colliders themselves. Neither cuts a light that reaches nothing.
  *
+ * **A light's UV rides a side texture**, `uLightExtra`: one RGBA texel a row, `.x` the UV level in the
+ * colour's scale and `.yzw` free, packed in the same pass and order as the rows above. A surface that
+ * does not glow never fetches it, so it costs the other surfaces nothing.
+ *
  * Pure and three.js-free, so the packing is pinned by a node test.
  */
 
@@ -69,6 +73,8 @@ import { packLanding, type LandingFace } from './landing'
 
 export const LIGHT_TEXELS = 6
 const FLOATS = LIGHT_TEXELS * 4
+/** Floats a row of the side texture holds: one RGBA texel. */
+const EXTRA_FLOATS = 4
 
 /** The texture's rows — the most any budget can ask for. */
 export const MAX_LIGHT_BUDGET = 256
@@ -95,6 +101,8 @@ export interface LightRow {
   r: number
   g: number
   b: number
+  /** UV level, in the colour's scale. */
+  uv: number
   edge: number
   focusDist: number
   /** The depth of field the blur is scaled by (`beamMask.ts`'s `focusBlur`). */
@@ -239,7 +247,7 @@ export const BEAM_FRAME_GLSL = /* glsl */ `
 /** A fresh row, for a caller's scratch. */
 export function makeLightRow(): LightRow {
   return {
-    ax: 0, ay: 0, az: 0, dx: 0, dy: -1, dz: 0, cosBound: 1, r: 0, g: 0, b: 0, edge: 0, focusDist: -1, dof: 0,
+    ax: 0, ay: 0, az: 0, dx: 0, dy: -1, dz: 0, cosBound: 1, r: 0, g: 0, b: 0, uv: 0, edge: 0, focusDist: -1, dof: 0,
     hit: null, edgeHit: null, rx: 1, ry: 0, rz: 0, tanHalf: 0, near: 0, iris: 1, aspect: 0, bladesA: 0, bladesB: 0,
     gobos: 0,
   }
@@ -249,7 +257,9 @@ export class LightTable {
   readonly capacity: number
   /** Every slot's row, in slot order. */
   readonly staged: Float32Array
-  /** Each slot's weight — its brightest channel — or 0 while it is dark or unwritten. */
+  /** Every slot's side texel, in slot order. */
+  readonly stagedExtra: Float32Array
+  /** Each slot's weight — its brightest channel, UV among them — or 0 while it is dark or unwritten. */
   readonly weight: Float32Array
   private readonly order: Int32Array
   /** Set by a write or a clear; [pack] runs only when it is. */
@@ -258,6 +268,7 @@ export class LightTable {
   constructor(capacity: number) {
     this.capacity = Math.max(0, Math.floor(capacity))
     this.staged = new Float32Array(this.capacity * FLOATS)
+    this.stagedExtra = new Float32Array(this.capacity * EXTRA_FLOATS)
     this.weight = new Float32Array(this.capacity)
     this.order = new Int32Array(this.capacity)
   }
@@ -287,7 +298,8 @@ export class LightTable {
     s[o + 21] = row.bladesA
     s[o + 22] = row.aspect
     s[o + 23] = row.bladesB
-    const w = Math.max(row.r, row.g, row.b)
+    this.stagedExtra[i * EXTRA_FLOATS] = row.uv
+    const w = Math.max(row.r, row.g, row.b, row.uv)
     this.weight[i] = w > DARK ? w : 0
     this.dirty = true
   }
@@ -300,11 +312,11 @@ export class LightTable {
   }
 
   /**
-   * Copy the lit slots into [out]'s rows — all of them while they fit the [budget], else the
+   * Copy the lit slots into [out]'s rows, and their side texels into [outExtra]'s — all of them while they fit the [budget], else the
    * [budget] brightest — and answer how many. Rows keep slot order among equals, so a light does not
    * hop rows while nothing about it changes.
    */
-  pack(budget: number, out: Float32Array): number {
+  pack(budget: number, out: Float32Array, outExtra: Float32Array): number {
     const cap = Math.min(Math.max(0, Math.floor(budget)), Math.floor(out.length / FLOATS))
     let lit = 0
     for (let i = 0; i < this.capacity; i++) if (this.weight[i] > 0) this.order[lit++] = i
@@ -320,6 +332,7 @@ export class LightTable {
     for (let k = 0; k < n; k++) {
       const from = this.order[k] * FLOATS
       out.set(this.staged.subarray(from, from + FLOATS), k * FLOATS)
+      outExtra[k * EXTRA_FLOATS] = this.stagedExtra[this.order[k] * EXTRA_FLOATS]
     }
     this.dirty = false
     return n

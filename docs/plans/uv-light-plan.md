@@ -60,7 +60,7 @@ is `src/main/kotlin/uk/me/cormack/lighting7`.
 | # | Decision |
 |---|---|
 | D1 | **A light carries UV as its own level.** `splitUv(r, g, b, w, a, uv)` in `F/lib/colourMath.ts` answers a visible hue and level (UV folded at `UV_VISIBLE_SHARE`) and a UV level (`uv / 255`). `ColorState` gains `uv`; its `color` and opacities become the visible light only. A UV-only unit's visible light is `UV_FIXTURE_COLOUR` at `level × UV_VISIBLE_SHARE`, its UV the level. |
-| D2 | **One visible share for every UV source** (Q7): `UV_VISIBLE_SHARE`, about 0.06 to start, tuned for the rig's 395 nm units. No wavelength per type. |
+| D2 | **One visible share for every UV source** (Q7): `UV_VISIBLE_SHARE`, 0.06 since session 1, tuned for the rig's 395 nm units. No wavelength per type. |
 | D3 | **The lens and the 2D surfaces keep today's fold** (Q4, Q5). They are indicators of what a unit is set to; a Hex at blue with UV up shows violet there. Only the beam, haze and pool split. |
 | D4 | **A Hex's beam shows its RGB.** Blue + UV throws a blue beam with a UV level of 1; the UV shows only on what glows. |
 | D5 | **Nothing is culled that is lit today.** The cull is `max(poolOpacity, POOL_SCALE × uv) ≥ LIGHT_OFF_OPACITY`, per cell likewise. |
@@ -79,8 +79,9 @@ The plan adds three of its own:
   scene with no UV up and no glow set draws what it drew, and the tests say so.
 - **P2 — The picture before the data.** Sessions 1 and 2 are frontend only and store nothing; the
   glow is exercised in the profile harness until session 3 stores it.
-- **P3 — Tuned in one place.** `UV_VISIBLE_SHARE` and `UV_GLOW_GAIN` live in `S/washConfig.ts` and
-  are tuned in `?profileHarness=uv`: black velour tabs, a white cyc, a cloth painted with three UV
+- **P3 — Tuned in one place.** `UV_GLOW_GAIN` lives in `S/washConfig.ts` and `UV_VISIBLE_SHARE` in
+  `F/lib/colourMath.ts` (`washConfig.ts` imports the gobo atlas, which would load three.js into the 2D
+  surfaces). Both are tuned in `?profileHarness=uv`: black velour tabs, a white cyc, a cloth painted with three UV
   shapes, a model part with a glow, a UV flood, a Hex at blue + UV, light haze. A full UV flood on a
   `#ffffff` glow reads about as bright as an open white wash on white.
 
@@ -100,10 +101,13 @@ The plan adds three of its own:
 `applyColour(lensHex, lensLevel, refs, beam?)`: an arm with no UV passes no `beam`, and `ColorState`
 takes the lens's numbers as today. `ColourBeamSync` splits its RGB+UV; the fixed arm splits for a
 UV-only unit; `GroupColourBeamSync` takes a 3D-only `beamUv` from `computeGroupColourValues`, leaving
-its 2D numbers alone; lamp, gel, wheel and placeholder arms carry `uv = 0`. `resolveCellColour`
-answers a cell's UV beside its level, and a UV-only unit's fallback cell is UV. A run's light sums its
-cells' UV as it sums their colour. A prism divides `uv` across its lobes as it divides the pool; an LED
-macro's `intensityScale` scales it and its hue shift leaves it alone.
+its 2D numbers alone; lamp, gel, wheel and placeholder arms carry `uv = 0`. It is a whole split (hue,
+level and UV), not a UV level: the visible mix cannot be recovered from the 2D fold. Its level and UV
+are each blended over the members, so D5 has one exception: a lens over some members at colour and
+others at UV, all within a step or two of off, can fall under the cull where the fold did not.
+`resolveCellColour` answers a cell's UV beside its level, and a UV-only unit's fallback cell is UV. A
+run's light sums its cells' UV as it sums their colour. A prism divides `uv` across its lobes as it
+divides the pool; an LED macro's `intensityScale` scales it and its hue shift leaves it alone.
 
 ### The glow (D7, D8)
 
@@ -157,7 +161,7 @@ title*. Never merge a later session's PR before an earlier one.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | UV in the light | planned | | | |
+| 1 | UV in the light | in review | `claude/clever-shannon-b9wbku` | | |
 | 2 | Glow in the surface shader | planned | | | |
 | 3 | Stored glow | planned | | | |
 | 4 | Glow over MCP | planned | | | |
@@ -171,8 +175,7 @@ the next; whoever merges the last fills its own.
 Tier 1 (`fixedFixtureColour`, `UV_FIXTURE_COLOUR`) reaches `main` in the same PR as this plan, so it
 is there whenever this session can run; the session builds on it.
 
-- **The split (D1, D2, P1):** `splitUv` and `UV_VISIBLE_SHARE` (in `S/washConfig.ts`, imported by
-  `colourMath.ts` or moved beside it if the import would cycle).
+- **The split (D1, D2, P1):** `splitUv` and `UV_VISIBLE_SHARE`, both in `F/lib/colourMath.ts` (P3).
 - **The state (D3, §3):** `ColorState.uv`, `applyColour`'s `beam`, the four arms, `CellState.uv`,
   `resolveCellColour`, `GroupColourBeamSync`'s `beamUv`.
 - **The director (D5):** the cull, prisms, LED macros, runs.
@@ -199,7 +202,7 @@ is there whenever this session can run; the session builds on it.
   left out.
 - **The twin:** `litByGlow` beside `litByFill`.
 - **Tuning (P3):** the harness gains the painted cloth and the glowing part; `UV_GLOW_GAIN` and
-  `UV_VISIBLE_SHARE` tuned together, their values and the reasoning in `washConfig.ts`. The frame cost
+  `UV_VISIBLE_SHARE` tuned together, their values and the reasoning beside each (P3). The frame cost
   of a `GLOW` material measured in the harness and recorded in `FU-STAGE-SURFACE-LOOP-COST`.
 - **Tests:** `stageLook.test.ts` beside `litByFill`'s (`litByGlow` sums and rolls off; no glow is an
   exact 0); a material without a glow compiles without `GLOW`; a painted face's glow follows the paint.

@@ -74,7 +74,7 @@ function packLights(
     table.set(i, row)
   })
   const out = new Float32Array(MAX_LIGHT_BUDGET * LIGHT_TEXELS * 4)
-  expect(table.pack(lights.length, out)).toBe(lights.length)
+  expect(table.pack(lights.length, out, new Float32Array(lights.length * 4))).toBe(lights.length)
   return out
 }
 

@@ -490,11 +490,12 @@ export function StageEmitters({
     }
     flushDirty(built, groups)
     if (built.lights.dirty) {
-      const packed = built.lights.pack(budgetRef.current, lighting.data)
+      const packed = built.lights.pack(budgetRef.current, lighting.data, lighting.extraData)
       const { set, lists, listData } = lighting.occlusion
       cullLightColliders(lighting.data, packed, set, MAX_THROW_M, listData, capRef.current)
       lighting.uniforms.uLightCount.value = packed
       lighting.uniforms.uLights.value.needsUpdate = true
+      lighting.uniforms.uLightExtra.value.needsUpdate = true
       // Only the rows packed, and only as far as each list runs; with none, nothing reads them. Ranges
       // a pack never uploaded (no surface drew) are dropped: this pack rewrote every row they named.
       lists.clearUpdateRanges()

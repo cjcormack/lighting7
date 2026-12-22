@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import type { ShaderMaterial } from 'three'
 import {
+  makeLightExtraTexture,
   makeLightTexture,
   makeOcclusionTextures,
   makeSurfaceMaterial,
@@ -24,6 +25,8 @@ export interface SurfaceLighting {
   uniforms: SurfaceUniforms
   /** The texture's backing array: `StageEmitters` packs into it and flags the texture. */
   data: Float32Array
+  /** The side texture's, packed with it (`lightTable.ts`). */
+  extraData: Float32Array
   /** The colliders and each light's list of them (`occlusion.ts`), which `StageEmitters` fills too. */
   occlusion: OcclusionTextures
 }
@@ -46,10 +49,11 @@ export function SurfaceLightingProvider({
   const [lighting] = useState<SurfaceLighting>(() => {
     const { texture, data } = makeLightTexture()
     const occlusion = makeOcclusionTextures()
-    const uniforms = makeSurfaceUniforms(texture, occlusion)
+    const extra = makeLightExtraTexture()
+    const uniforms = makeSurfaceUniforms(texture, occlusion, extra.texture)
     // Written before the first frame, so a canvas mounted with work lights on never draws one off.
     applyWorkLights(uniforms, levels)
-    return { uniforms, data, occlusion }
+    return { uniforms, data, extraData: extra.data, occlusion }
   })
   // A switch is a uniform write, not an R3F prop: nothing recompiles, and the demand canvas has to
   // be asked for the frame that shows it.
@@ -61,6 +65,7 @@ export function SurfaceLightingProvider({
   useEffect(
     () => () => {
       lighting.uniforms.uLights.value.dispose()
+      lighting.uniforms.uLightExtra.value.dispose()
       lighting.occlusion.colliders.dispose()
       lighting.occlusion.lists.dispose()
     },

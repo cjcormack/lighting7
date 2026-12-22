@@ -200,6 +200,8 @@ const FALLOFF_KNEE_M = 6
 /** The shared uniforms of one canvas's surfaces: the light table, how many rows are live, the room's fill. */
 export interface SurfaceUniforms {
   uLights: { value: DataTexture }
+  /** One RGBA texel per row of [uLights]: `.x` its UV, `.yzw` free (`lightTable.ts`). */
+  uLightExtra: { value: DataTexture }
   uLightCount: { value: number }
   uAmbient: { value: number }
   /** The work lights' lift on every material's directional fill (`workLights.ts`); 0 with them off. */
@@ -223,6 +225,12 @@ export interface SurfaceUniforms {
 export function makeLightTexture(): { texture: DataTexture; data: Float32Array } {
   const data = new Float32Array(MAX_LIGHT_BUDGET * LIGHT_TEXELS * 4)
   return { texture: fetchOnly(new DataTexture(data, LIGHT_TEXELS, MAX_LIGHT_BUDGET, RGBAFormat, FloatType)), data }
+}
+
+/** A canvas's side texture: one RGBA float texel beside each row of its light texture. */
+export function makeLightExtraTexture(): { texture: DataTexture; data: Float32Array } {
+  const data = new Float32Array(MAX_LIGHT_BUDGET * 4)
+  return { texture: fetchOnly(new DataTexture(data, 1, MAX_LIGHT_BUDGET, RGBAFormat, FloatType)), data }
 }
 
 /**
@@ -256,9 +264,14 @@ export function makeOcclusionTextures(): OcclusionTextures {
   return { colliders, set, lists, listData }
 }
 
-export function makeSurfaceUniforms(texture: DataTexture, occlusion: OcclusionTextures = makeOcclusionTextures()): SurfaceUniforms {
+export function makeSurfaceUniforms(
+  texture: DataTexture,
+  occlusion: OcclusionTextures = makeOcclusionTextures(),
+  extra: DataTexture = makeLightExtraTexture().texture,
+): SurfaceUniforms {
   return {
     uLights: { value: texture },
+    uLightExtra: { value: extra },
     uLightCount: { value: 0 },
     uAmbient: { value: SURFACE_AMBIENT },
     uLift: { value: 0 },

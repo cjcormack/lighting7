@@ -8,6 +8,8 @@ import {
   computeNormalizedHueCss,
   computeAppearanceCss,
   parseCssRgb,
+  splitUv,
+  UV_VISIBLE_SHARE,
 } from "./colourMath"
 
 describe("perceptualBrightness", () => {
@@ -191,5 +193,37 @@ describe("parseCssRgb", () => {
     expect(parseCssRgb("#zzzzzz")).toBeNull()
     expect(parseCssRgb("hotpink")).toBeNull()
     expect(parseCssRgb("")).toBeNull()
+  })
+})
+
+describe("splitUv", () => {
+  it("is today's hue and level exactly with no UV, for every emitter mix", () => {
+    const steps = [0, 7, 100, 255]
+    for (const r of steps) for (const g of steps) for (const b of steps) {
+      for (const w of [undefined, ...steps]) for (const a of [undefined, ...steps]) {
+        for (const uv of [undefined, 0]) {
+          expect(splitUv(r, g, b, w, a, uv)).toEqual({
+            ...computeNormalizedHue(r, g, b, w, a, uv),
+            level: colourMagnitude(r, g, b, w, a, uv),
+            uv: 0,
+          })
+        }
+      }
+    }
+  })
+
+  it("throws a head's own colour with its UV up, and the UV beside it", () => {
+    expect(splitUv(0, 0, 255, 0, 0, 255)).toEqual({ r: 8, g: 0, b: 255, level: 1, uv: 1 })
+    expect(splitUv(255, 0, 0, 0, 0, 255)).toEqual({ r: 255, g: 0, b: 15, level: 1, uv: 1 })
+    expect(splitUv(0, 0, 255, 0, 0, 0)).toEqual({ r: 0, g: 0, b: 255, level: 1, uv: 0 })
+  })
+
+  it("leaves a faint violet of UV alone, the same violet at every level", () => {
+    for (const uv of [1, 20, 255]) {
+      const split = splitUv(0, 0, 0, undefined, undefined, uv)
+      expect(split).toMatchObject({ r: 139, g: 0, b: 255 })
+      expect(split.level).toBeCloseTo((uv / 255) * UV_VISIBLE_SHARE, 12)
+      expect(split.uv).toBeCloseTo(uv / 255, 12)
+    }
   })
 })

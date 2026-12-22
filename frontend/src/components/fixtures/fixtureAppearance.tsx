@@ -75,13 +75,18 @@ export const DEFAULT_FIXTURE_COLOUR = '#fff8d5'
 /** The violet a UV-only unit draws: UV alone through `foldChannels`, the tint UV gives an RGB head. */
 export const UV_FIXTURE_COLOUR = '#8b00ff'
 
+/** Whether a unit's only light is UV: a UV cannon, whose UV channel is its dimmer. */
+export function isUvOnly(fixture: Fixture | undefined): boolean {
+  const caps = fixture?.capabilities
+  return caps != null && caps.includes('uv') && !caps.includes('colour')
+}
+
 /**
- * What a unit with no colour channel, lamp or gel draws: violet for a UV-only unit (a UV cannon,
- * whose UV channel is its dimmer), else [DEFAULT_FIXTURE_COLOUR]. Shared with the 3D scene.
+ * What a unit with no colour channel, lamp or gel draws: violet for a UV-only unit, else
+ * [DEFAULT_FIXTURE_COLOUR]. Shared with the 3D scene.
  */
 export function fixedFixtureColour(fixture: Fixture | undefined): string {
-  const caps = fixture?.capabilities
-  return caps?.includes('uv') && !caps.includes('colour') ? UV_FIXTURE_COLOUR : DEFAULT_FIXTURE_COLOUR
+  return isUvOnly(fixture) ? UV_FIXTURE_COLOUR : DEFAULT_FIXTURE_COLOUR
 }
 
 /** Grey and barely lit — how every surface draws a patch with no matching fixture, so it reads
