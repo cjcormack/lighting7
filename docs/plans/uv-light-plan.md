@@ -83,7 +83,10 @@ The plan adds three of its own:
   `F/lib/colourMath.ts` (`washConfig.ts` imports the gobo atlas, which would load three.js into the 2D
   surfaces). Both are tuned in `?profileHarness=uv`: black velour tabs, a white cyc, a cloth painted with three UV
   shapes, a model part with a glow, a UV flood, a Hex at blue + UV, light haze. A full UV flood on a
-  `#ffffff` glow reads about as bright as an open white wash on white.
+  `#ffffff` glow reads about as bright as an open white wash on white. Session 2 set `UV_GLOW_GAIN` to 0.3
+  and kept `UV_VISIBLE_SHARE` at 0.06: a white glow then reads at 92% of the wash's encoded level, and
+  from a gain of 0.4 up the roll-off bleached orange and pink paint. The multiply (Q3) read right, so no
+  follow-up is filed for a glow image.
 
 ## 3. The model
 
@@ -135,6 +138,8 @@ A pleat shades the glow with its folds. A scrim's threads glow from either side 
 | A room's floor, ceiling | params `SurfaceFinish.uvGlow` | the element's |
 
 Validated by `normaliseFinishColour`'s rule. The column is additive (`createMissingTablesAndColumns`).
+Until session 3 stores it, the harness lays its glows on the built parts with `withUvGlows`
+(`S/profileHarness.ts`); session 3 sets them on the scene's elements instead and removes it.
 
 ## 4. UX
 
@@ -161,8 +166,8 @@ title*. Never merge a later session's PR before an earlier one.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | UV in the light | in review | `claude/clever-shannon-b9wbku` | | |
-| 2 | Glow in the surface shader | planned | | | |
+| 1 | UV in the light | merged | `claude/clever-shannon-b9wbku` | [#591](https://github.com/cjcormack/lighting7/pull/591) | 6899d1b |
+| 2 | Glow in the surface shader | in review | `claude/optimistic-cori-laqz75` | | |
 | 3 | Stored glow | planned | | | |
 | 4 | Glow over MCP | planned | | | |
 

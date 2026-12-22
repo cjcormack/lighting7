@@ -6,6 +6,7 @@ import {
   HARNESS_IMAGE_SIZE,
   harnessImageKinds,
   harnessImagePixels,
+  UV_SHAPES,
   type HarnessPixels,
 } from './harnessImages'
 import { MASK_HOLE_BELOW } from './scene/sceneMasks'
@@ -31,13 +32,14 @@ function holeShare(img: HarnessPixels, y0: number, y1: number): number {
 
 describe('the cloth scenes’ paint (scrim plan session 6)', () => {
   it('draws each image at its cloth’s size, the same every time', () => {
-    for (const kind of ['foliage', 'dayFront', 'nightBack'] as const) {
+    for (const kind of ['foliage', 'dayFront', 'nightBack', 'uvShapes'] as const) {
       const img = harnessImagePixels(kind)
       expect([img.width, img.height]).toEqual([HARNESS_IMAGE_SIZE[kind].width, HARNESS_IMAGE_SIZE[kind].height])
       expect(checksum(img)).toBe(checksum(harnessImagePixels(kind)))
     }
     expect(harnessImageKinds('cutcloth')).toEqual(['foliage'])
     expect(harnessImageKinds('daynight')).toEqual(['dayFront', 'nightBack'])
+    expect(harnessImageKinds('uv')).toEqual(['uvShapes'])
     expect(harnessImageKinds('scrim')).toEqual([])
     expect(harnessImageKinds(null)).toEqual([])
   })
@@ -52,6 +54,14 @@ describe('the cloth scenes’ paint (scrim plan session 6)', () => {
     // Enough cloth and enough holes in the lower half for both a shadow and a shaft to read.
     expect(lower).toBeGreaterThan(0.25)
     expect(lower).toBeLessThan(0.9)
+  })
+
+  it('paints the UV cloth’s moon, fish and weed in their own colours on a dark sea', () => {
+    const img = harnessImagePixels('uvShapes')
+    for (const { colour, x, y } of Object.values(UV_SHAPES)) {
+      const n = Number.parseInt(colour.slice(1), 16)
+      expect(pixel(img, x, y)).toEqual([n >> 16, (n >> 8) & 255, n & 255, 255])
+    }
   })
 
   it('paints the day opaque, and the night black but for openings mirrored to the day’s windows and sun', () => {

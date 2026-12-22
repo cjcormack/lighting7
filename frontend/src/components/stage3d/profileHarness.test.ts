@@ -2,9 +2,11 @@
  * @vitest-environment jsdom
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest"
-import { aimStatic, buildHarness, CLOTH_HARNESS_CHANNELS, clothScene, DRAPE_HARNESS_CHANNELS, FOCUS_HARNESS_HEADS, FOCUS_HARNESS_THROW_M, harnessMode, isHarnessActive, materialScene, UV_HARNESS_CHANNELS } from "./profileHarness"
+import { aimStatic, buildHarness, CLOTH_HARNESS_CHANNELS, clothScene, DRAPE_HARNESS_CHANNELS, FOCUS_HARNESS_HEADS, FOCUS_HARNESS_THROW_M, harnessMode, isHarnessActive, materialScene, UV_HARNESS_CHANNELS, withUvGlows } from "./profileHarness"
 import { buildElement } from "./scene/builders"
+import { sceneBuilds } from "./scene/stageSurfaces"
 import { partTransmit } from "./scene/sceneParts"
+import { DEFAULT_SCENE_LAYERS } from "./scene/sceneView"
 import { SCRIM_THREAD_SHARE } from "./scene/scrimOpen"
 import { MUSLIN_TRANSMITTANCE, surfaceDrawOf } from "./scene/seeThrough"
 import { resolveDeclaredFocusDistance, resolveFocusParam } from "./beamOptics"
@@ -224,18 +226,34 @@ describe("the cloth scenes (scrim plan session 6)", () => {
 })
 
 describe("the UV scene", () => {
-  it("hangs a UV-only flood and an RGB+UV head, each on channels of its own", () => {
+  it("hangs a UV-only flood, an RGB+UV head and a white wash, each on channels of its own", () => {
     const data = buildHarness(10, 8, 6, "uv")
-    const [flood, head] = data.patches.map((p) => data.fixtureFor?.get(p.key))
-    expect([flood, head].map(isUvOnly)).toEqual([true, false])
+    const [flood, head, wash] = data.patches.map((p) => data.fixtureFor?.get(p.key))
+    expect([flood, head, wash].map(isUvOnly)).toEqual([true, false, false])
     expect(findDimmerAttribute(flood?.attributes)?.channel.channelNo).toBe(UV_HARNESS_CHANNELS.flood)
     expect(findColourSource(head?.attributes ?? [])).toMatchObject({
       type: "colour",
       attribute: { blueChannel: { channelNo: UV_HARNESS_CHANNELS.blue }, uvChannel: { channelNo: UV_HARNESS_CHANNELS.uv } },
     })
-    expect(new Set(Object.values(UV_HARNESS_CHANNELS)).size).toBe(5)
-    // The bare stage, not the project's.
-    expect(data.elements).toEqual([])
+    expect(new Set(Object.values(UV_HARNESS_CHANNELS)).size).toBe(6)
+    expect(findDimmerAttribute(wash?.attributes)?.channel.channelNo).toBe(UV_HARNESS_CHANNELS.wash)
+  })
+
+  it("glows on its painted cloth and its props, and on nothing else", () => {
+    const UV_SHAPES_IMAGE = "e".repeat(64)
+    const data = buildHarness(10, 8, 6, "uv", { uvShapes: UV_SHAPES_IMAGE })
+    const plain = sceneBuilds(data.elements!, DEFAULT_SCENE_LAYERS)
+    expect(plain).toHaveLength(data.elements!.length)
+    const glowing = withUvGlows(plain, data.uvGlows).flatMap(({ element, build }) =>
+      build.parts.filter((p) => p.finish.uvGlow != null).map((p) => `${element.name} ${p.key}`),
+    )
+    expect(glowing).toEqual([
+      "UV cloth cloth",
+      ...["Prop 5", "Prop 6"].flatMap((prop) => ["part1", "part2", "part3"].map((part) => `${prop} ${part}`)),
+    ])
+    expect(plain.find((b) => b.element.name === "UV cloth")?.build.parts[0].finish.paint).toEqual({ front: UV_SHAPES_IMAGE })
+    // A scene with no glows, the project's own included, is passed through.
+    expect(withUvGlows(plain, undefined)).toBe(plain)
   })
 })
 

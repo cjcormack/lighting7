@@ -16,6 +16,20 @@ import { WORK_LIGHT_LEVELS, type WorkLights } from './workLights'
 const FINISH: PartFinish = { colour: '#2a2a2d', pattern: 'PLAIN', emissive: false, lobes: LAMBERT_LOBES }
 
 describe('a surface behind', () => {
+  it('rebuilds a material when its finish’s UV glow changes', () => {
+    const { result, rerender } = renderHook(
+      ({ uvGlow }: { uvGlow?: string }) => useSurfaceMaterial({ ...FINISH, uvGlow }),
+      { wrapper: SurfaceLightingProvider, initialProps: {} },
+    )
+    const plain = result.current
+    expect(plain.defines).not.toHaveProperty('GLOW')
+    rerender({ uvGlow: '#39ff14' })
+    expect(result.current).not.toBe(plain)
+    expect(result.current.defines).toHaveProperty('GLOW')
+    rerender({})
+    expect(result.current.defines).not.toHaveProperty('GLOW')
+  })
+
   it('loses a depth tie to a coincident surface, and only when asked', () => {
     const behind = renderHook(() => useSurfaceMaterial(FINISH, { behind: true }), { wrapper: SurfaceLightingProvider })
     const plain = renderHook(() => useSurfaceMaterial(FINISH), { wrapper: SurfaceLightingProvider })

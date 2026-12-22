@@ -17,6 +17,7 @@ import { SectionEditLayer } from './edit/SectionEditLayer'
 import { createSectionViewStore } from './edit/sectionView'
 import { selectionIntentFor, selectionKey, type SelectIntent, type SelectionRef } from './useStageSelection'
 import { DEFAULT_VIEW_FLAGS, type StageViewFlags } from './useStageView'
+import { withUvGlows } from './profileHarness'
 import { useStageData } from './useStageData'
 import { MAX_BEAM_REGIONS, StageEmitters, computeRegionGeometry } from './StageEmitters'
 import { SurfaceLightingProvider, useSurfaceMaterial } from './scene/SurfaceLighting'
@@ -323,7 +324,7 @@ export function Stage3D({
   const stageW = project?.stageWidthM ?? 10
   const stageD = project?.stageDepthM ?? 8
   const stageH = project?.stageHeightM ?? 6
-  const { patches, regions, riggings, fixtureByKey, typeByKey, lanterns: lanternLibrary, gels, harnessElements } = useStageData(
+  const { patches, regions, riggings, fixtureByKey, typeByKey, lanterns: lanternLibrary, gels, harnessElements, harnessUvGlows } = useStageData(
     projectId,
     stageW,
     stageD,
@@ -376,8 +377,8 @@ export function Stage3D({
   // The scene document, built per kind (`scene/builders/`) for the layers this window draws.
   const [buildCache] = useState<SceneBuildCache>(() => new WeakMap())
   const builds = useMemo(
-    () => (showScene && sceneElements != null ? sceneBuilds(sceneElements, layers, buildCache) : []),
-    [showScene, sceneElements, layers, buildCache],
+    () => (showScene && sceneElements != null ? withUvGlows(sceneBuilds(sceneElements, layers, buildCache), harnessUvGlows) : []),
+    [showScene, sceneElements, layers, buildCache, harnessUvGlows],
   )
   // A drawn platform linked to a region (D5) is that region's deck, so the region draws no surface.
   const linkedRegionUuids = useMemo(() => {
