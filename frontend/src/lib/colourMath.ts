@@ -158,7 +158,10 @@ export function normaliseFold(folded: Rgb): Rgb {
 
 /**
  * How much of a UV source's output is visible light, the violet tail of a 395 nm LED: what its beam
- * shows in haze and lands on an ordinary surface. One value for every UV source.
+ * shows in haze and lands on an ordinary surface. One value for every UV source. Judged in
+ * `?profileHarness=uv` with `UV_GLOW_GAIN`: a flood at full is a hint in the haze and a violet on a white
+ * cyc well below any glow. No lower: at half this the beam, already faint,
+ * loses about half of what shows.
  */
 export const UV_VISIBLE_SHARE = 0.06
 

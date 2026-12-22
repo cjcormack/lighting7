@@ -2728,7 +2728,7 @@ frame — the inverse of `beamMask`'s blade line through the surface's plane.
 
 ### `FU-STAGE-SURFACE-LOOP-COST`
 
-**Unmeasured costs in the surface-light loop: three, session 7's fourth, fixture-optics session 4's measured fifth, and stage-light sessions 3's and 4's sixth and seventh** · Trigger ·
+**Unmeasured costs in the surface-light loop: three, session 7's fourth, fixture-optics session 4's measured fifth, stage-light sessions 3's and 4's sixth and seventh, and UV light session 2's eighth** · Trigger ·
 stage-view plan sessions 6–7, 2026-09-30
 
 Session 6's review left three notes it could not measure in a container: dark elements still raycast
@@ -2747,7 +2747,12 @@ pays six to seven times the Mac, and the View menu's *Box shadows* caps it per b
 session 4 adds a seventh: a finish's lobes (Oren–Nayar, a sheen, GGX), per light per lit pixel and
 compiled in only where a finish carries them — on the desk Mac's GPU about one skipped box entry for
 a two-lobe finish (`FU-MANUAL-STAGE-LIGHT-BUDGET` step 7 has the bench numbers and what the iPad
-owes). **Trigger**:
+owes). UV light session 2 adds an eighth, only on a finish with a UV glow (`GLOW`): one more texel
+fetch and a sum, per light per lit pixel. Measured on SwiftShader (not a GPU): on the occlusion bench
+(`?only=lobes`, its `glow` row) about +8 ms on a 203 ms frame under 12 lights, the mean of three runs that
+ranged from −7 to +17 ms, against about +37 ms for the sheen; in `?profileHarness=uv`, whose cloth and
+six balls glow, no difference from the same scene with no glow (about 300 ms a frame, runs 20–30 ms
+apart). Not measured on a real GPU, nor on the Hall model. **Trigger**:
 the Safari and iPad pass finds the budget short. **Then**: measure the three first — a housing could take a
 cheaper loop (it is lit, not a receiver of pools), a dark element could skip its reach, and `set` could
 compare before dirtying — before cutting steps from the march.

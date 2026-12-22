@@ -8,7 +8,7 @@ import type { RiggingDto } from '../../api/riggingApi'
 import type { StageElementDto } from '../../api/stageElementApi'
 import type { StageRegionDto } from '../../api/stageRegionApi'
 import type { Fixture, FixtureTypeInfo } from '../../store/fixtures'
-import { buildHarness, harnessMode } from './profileHarness'
+import { buildHarness, harnessMode, type UvGlows } from './profileHarness'
 import { useHarnessImages } from './harnessImages'
 import { useLanternIndex } from '../../hooks/useLanternIndex'
 import type { LanternIndex } from '../../lib/lanterns'
@@ -28,6 +28,8 @@ interface StageData {
   gels: GelIndex
   /** The harness's own scene, which replaces the project's stage elements; undefined otherwise. */
   harnessElements?: StageElementDto[]
+  /** What those elements' parts glow under UV. */
+  harnessUvGlows?: UvGlows
 }
 
 // Single source of truth for Stage 3D's input data. When the profiling
@@ -73,6 +75,7 @@ export function useStageData(
       lanterns,
       gels,
       harnessElements: harness.elements,
+      harnessUvGlows: harness.uvGlows,
     }
   }, [harness, patches, regions, riggings, fixtureByKey, typeByKey, lanterns, gels])
 }

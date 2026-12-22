@@ -1,8 +1,8 @@
 import { useEffect, useSyncExternalStore } from 'react'
 
 /**
- * **The cloth scenes' paint** (scrim plan session 6): the images the profile harness's `=cutcloth`
- * and `=daynight` scenes are dressed with, drawn here pixel by pixel and stored through the desk's
+ * **The cloth scenes' paint** (scrim plan session 6): the images the profile harness's `=cutcloth`,
+ * `=daynight` and `=uv` scenes are dressed with, drawn here pixel by pixel and stored through the desk's
  * own scene-image route, so the cloths they paint go through the real pipeline end to end — the
  * store, its derived 2048 px copy and 256 px mask, the texture and mask caches, the surface shader,
  * the occlusion atlas and the haze — rather than through a stand-in only the harness has.
@@ -15,6 +15,8 @@ import { useEffect, useSyncExternalStore } from 'react'
  *   is and a field of stars — **drawn as seen from behind**, mirrored, because the shader reads the
  *   back image at `1 − u` (`surfaceShader.ts`'s `paintBack`). Lit from behind, the cloth shows only
  *   those openings, each coloured by the front's dye there (D6).
+ * - `uvShapes` — the UV scene's cloth: a moon, two fish and some weed on a dark sea, the shapes in
+ *   the colours their paint fluoresces.
  *
  * The pixels are pure and deterministic (a seeded generator, no `Math.random`), so a test pins them
  * and the hash a desk answers is the same on every visit from one browser. The upload happens once
@@ -23,7 +25,7 @@ import { useEffect, useSyncExternalStore } from 'react'
  * element names is pruned by the desk after 7 days, so a harness visit leaves nothing behind for long.
  */
 
-export type HarnessImageKind = 'foliage' | 'dayFront' | 'nightBack'
+export type HarnessImageKind = 'foliage' | 'dayFront' | 'nightBack' | 'uvShapes'
 
 /** Each image's size in pixels: the aspect of the cloth it is stretched over (`profileHarness.ts`). */
 export const HARNESS_IMAGE_SIZE: Readonly<Record<HarnessImageKind, { width: number; height: number }>> = {
@@ -32,6 +34,8 @@ export const HARNESS_IMAGE_SIZE: Readonly<Record<HarnessImageKind, { width: numb
   // An 8 × 4.5 m cloth.
   dayFront: { width: 1024, height: 576 },
   nightBack: { width: 1024, height: 576 },
+  // A 4 × 3 m cloth.
+  uvShapes: { width: 1024, height: 768 },
 }
 
 /** The images a scene is painted with, by the hash the desk answered; a kind still uploading is absent. */
@@ -190,6 +194,35 @@ function nightBack(): HarnessPixels {
   return img
 }
 
+/** The UV scene's paints, and where each shape is solid, in image pixels. */
+export const UV_SHAPES = {
+  sea: { colour: '#0a1020', x: 512, y: 60 },
+  moon: { colour: '#f4f1c0', x: 220, y: 190 },
+  fish: { colour: '#ff6a1a', x: 640, y: 350 },
+  weed: { colour: '#39ff14', x: 180, y: 767 },
+} as const
+
+function uvShapes(): HarnessPixels {
+  const { width, height } = HARNESS_IMAGE_SIZE.uvShapes
+  const img = canvas(width, height)
+  rect(img, 0, 0, width, height, hex(UV_SHAPES.sea.colour))
+  ellipse(img, UV_SHAPES.moon.x, UV_SHAPES.moon.y, 95, 95, 0, hex(UV_SHAPES.moon.colour))
+  const orange = hex(UV_SHAPES.fish.colour)
+  for (const [x, y, size] of [[UV_SHAPES.fish.x, UV_SHAPES.fish.y, 1], [830, 200, 0.6]]) {
+    ellipse(img, x, y, 110 * size, 52 * size, 0, orange)
+    for (let d = 0; d < 80 * size; d++) rect(img, x + 90 * size + d, y - d * 0.8, x + 91 * size + d, y + d * 0.8 + 1, orange)
+  }
+  const green = hex(UV_SHAPES.weed.colour)
+  for (const [x, tall] of [[UV_SHAPES.weed.x, 260], [300, 180], [560, 220], [900, 300]]) {
+    for (let up = 0; up < tall; up++) {
+      const sway = 22 * Math.sin(up / 38)
+      const half = 16 * (1 - up / tall) + 3
+      rect(img, x + sway - half, height - 1 - up, x + sway + half, height - up, green)
+    }
+  }
+  return img
+}
+
 /** One image's pixels. */
 export function harnessImagePixels(kind: HarnessImageKind): HarnessPixels {
   switch (kind) {
@@ -199,6 +232,8 @@ export function harnessImagePixels(kind: HarnessImageKind): HarnessPixels {
       return dayFront()
     case 'nightBack':
       return nightBack()
+    case 'uvShapes':
+      return uvShapes()
   }
 }
 
@@ -206,6 +241,7 @@ export function harnessImagePixels(kind: HarnessImageKind): HarnessPixels {
 export function harnessImageKinds(mode: string | null): HarnessImageKind[] {
   if (mode === 'cutcloth') return ['foliage']
   if (mode === 'daynight') return ['dayFront', 'nightBack']
+  if (mode === 'uv') return ['uvShapes']
   return []
 }
 

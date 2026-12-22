@@ -18,7 +18,7 @@ import {
 import { BEAM_FOCUS_GLSL, BEAM_MASK_GLSL } from '../beamMask'
 import { getGoboTexture } from '../goboAtlas'
 import { GOBO_LAYERS_GLSL } from '../goboLayers'
-import { FOCUS_LOD_MAX, GOBO_BLUR_TEXELS } from '../washConfig'
+import { FOCUS_LOD_MAX, GOBO_BLUR_TEXELS, UV_GLOW_GAIN } from '../washConfig'
 import { LANDING_GLSL, REACH_EPS_M } from './landing'
 import { getMaskAtlasTexture } from './maskAtlas'
 import { lobeDefines, LOBES_GLSL, lobeUniformValues } from './lobes'
@@ -109,6 +109,13 @@ import type { WorkLightLevels } from './workLights'
  * lobes and no fold shadow. The occlusion test lets that light through the cloth's own box (the
  * fragment is within its skin of the face it leaves by), and a light beyond any other solid box is
  * still stopped. Velour and canvas carry neither define, so nothing behind them lights them.
+ *
+ * **UV glow** (UV light plan D7, D8, `GLOW`): a finish that fluoresces sums each light's UV
+ * (`uLightExtra`) through the factor its pool lands by, so the mask, gobos, shadows and folds shape
+ * the glow as they shape the light, and adds it in the glow's colour before the roll-off. A
+ * painted face glows in its paint's colours. It takes no lobes: a glow leaves evenly. A net's
+ * threads glow from either side; a muslin glows only on the face the light reaches first. Only
+ * lights carry UV, so the ambient, the fill and the work lights raise no glow.
  */
 
 /**
@@ -185,6 +192,24 @@ export function litByFill(
     albedo.g * k + Math.max(albedo.g, LIFT_ALBEDO_FLOOR) * lift,
     albedo.b * k + Math.max(albedo.b, LIFT_ALBEDO_FLOOR) * lift,
   )
+}
+
+/** One light's UV at a point: its level as the table holds it, and the share its pool lands there. */
+export interface UvAtPoint {
+  uv: number
+  k: number
+}
+
+/**
+ * The glow [lights] raise on a finish that glows [glow] (linear), as `GLOW` draws it with no other
+ * light on it. [paint] is the paint's colour at the point, linear; null for an unpainted face. A
+ * null glow is exactly black.
+ */
+export function litByGlow(glow: Color | null, lights: readonly UvAtPoint[], paint: Color | null = null): Color {
+  if (glow == null) return new Color(0, 0, 0)
+  const uv = lights.reduce((sum, l) => sum + l.uv * l.k, 0)
+  const k = uv * UV_GLOW_GAIN * SURFACE_LIGHT_GAIN
+  return rollOff(glow.r * (paint?.r ?? 1) * k, glow.g * (paint?.g ?? 1) * k, glow.b * (paint?.b ?? 1) * k)
 }
 
 /** What a catch surface reflects — the floor round a stage with no room — as a 25 % finish would. */
@@ -329,6 +354,7 @@ const SURFACE_FRAGMENT_SHADER = /* glsl */ `
   #define SPREAD_GAIN_MAX ${SPREAD_GAIN_MAX.toFixed(1)}
   #define FALLOFF_KNEE ${FALLOFF_KNEE_M.toFixed(1)}
   #define CATCH_REFLECTANCE ${CATCH_REFLECTANCE.toFixed(4)}
+  #define UV_GLOW_GAIN ${UV_GLOW_GAIN.toFixed(4)}
   uniform sampler2D uLights;
   uniform int uLightCount;
   uniform float uAmbient;
@@ -374,6 +400,11 @@ const SURFACE_FRAGMENT_SHADER = /* glsl */ `
   #ifdef SCRIM
   // The net: x its thread share, y the layers it is gathered into (1 hanging open).
   uniform vec2 uScrim;
+  #endif
+
+  #ifdef GLOW
+  uniform sampler2D uLightExtra;
+  uniform vec3 uUvGlow;
   #endif
 
   #ifdef TRANSLUCENT
@@ -448,6 +479,11 @@ const SURFACE_FRAGMENT_SHADER = /* glsl */ `
     albedo *= vTint;
     #endif
 
+    #ifdef GLOW
+    // What the glow is multiplied by: the paint at this pixel, white where there is none.
+    vec3 glowBase = vec3(1.0);
+    #endif
+
     #ifdef TRANSLUCENT
     // The other face's paint, which light from behind passes through before this face's: white
     // where it is unpainted, or its image has not loaded.
@@ -476,6 +512,9 @@ const SURFACE_FRAGMENT_SHADER = /* glsl */ `
       if ((uPaintOn.x > 0.5 && paintFront.a < 0.5) || (uPaintOn.y > 0.5 && paintBack.a < 0.5)) discard;
       if (paintFace > 0.0 && uPaintOn.x > 0.5) albedo = paintFront.rgb;
       if (paintFace < 0.0 && uPaintOn.y > 0.5) albedo = paintBack.rgb;
+      #ifdef GLOW
+      if (paintFace > 0.0 ? uPaintOn.x > 0.5 : uPaintOn.y > 0.5) glowBase = albedo;
+      #endif
       #ifdef TRANSLUCENT
       if (paintFace > 0.0 && uPaintOn.y > 0.5) otherSide = paintBack.rgb;
       if (paintFace < 0.0 && uPaintOn.x > 0.5) otherSide = paintFront.rgb;
@@ -509,6 +548,9 @@ const SURFACE_FRAGMENT_SHADER = /* glsl */ `
     #ifdef TRANSLUCENT
     // The light that reaches the cloth from behind the face drawn (times its tint below).
     vec3 accBehind = vec3(0.0);
+    #endif
+    #ifdef GLOW
+    float accUv = 0.0;
     #endif
     for (int i = 0; i < uLightCount; i++) {
       vec4 axis = texelFetch(uLights, ivec2(1, i), 0);
@@ -604,6 +646,9 @@ const SURFACE_FRAGMENT_SHADER = /* glsl */ `
         continue;
       }
       #endif
+      #ifdef GLOW
+      accUv += texelFetch(uLightExtra, ivec2(0, i), 0).x * m * incidence * shade * spread / (da * min(da, FALLOFF_KNEE) + 0.5);
+      #endif
       float diffuse = 1.0;
       #if defined(LOBE_OREN_NAYAR) || defined(LOBE_SHEEN) || defined(LOBE_GGX)
       // The lobes shape light on the eye's side only; a net's glow from behind is its threads' own.
@@ -647,6 +692,9 @@ const SURFACE_FRAGMENT_SHADER = /* glsl */ `
     vec3 light = albedo * (vec3((uAmbient + fill) * ao) + acc) + lift + gloss;
     #ifdef TRANSLUCENT
     light += translucentTint(uTranslucent, albedo, otherSide) * accBehind;
+    #endif
+    #ifdef GLOW
+    light += uUvGlow * glowBase * (accUv * UV_GLOW_GAIN);
     #endif
     vec3 lit = rollOff(light * uLightGain);
     // The finishes are sRGB hex, held linear by three's colour management: out through the
@@ -753,6 +801,13 @@ export interface SurfaceMaterialOptions {
   draw?: SurfaceDraw
 }
 
+/** A finish's glow as a linear colour, or null where it has none: absent, or black. */
+function uvGlowColour(uvGlow: string | undefined): Color | null {
+  if (uvGlow == null) return null
+  const colour = new Color(uvGlow)
+  return colour.r > 0 || colour.g > 0 || colour.b > 0 ? colour : null
+}
+
 /**
  * A receiver material for [finish], sharing [uniforms] with every other surface of its canvas. An
  * emissive finish is drawn at its colour and ignores the lights. The caller disposes it.
@@ -785,6 +840,8 @@ export function makeSurfaceMaterial(
   const scrim = draw === 'scrim'
   if (scrim) defines.SCRIM = ''
   if (draw === 'translucent' && !finish.emissive) defines.TRANSLUCENT = ''
+  const glow = finish.emissive || options.catchOnly ? null : uvGlowColour(finish.uvGlow)
+  if (glow != null) defines.GLOW = ''
   const opacity = options.opacity ?? 1
   const material = new ShaderMaterial({
     defines,
@@ -810,6 +867,7 @@ export function makeSurfaceMaterial(
         uPaintOn: { value: new Vector2(0, 0) },
       }),
       ...(scrim && { uScrim: { value: new Vector2(SCRIM_THREAD_SHARE.SHARKSTOOTH, 1) } }),
+      ...(glow != null && { uUvGlow: { value: glow } }),
       ...(defines.TRANSLUCENT != null && { uTranslucent: { value: MUSLIN_TRANSMITTANCE } }),
     },
     vertexShader: SURFACE_VERTEX_SHADER,

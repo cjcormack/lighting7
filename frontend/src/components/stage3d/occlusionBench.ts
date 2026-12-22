@@ -13,7 +13,8 @@
  * The **lobes** (session 4) are timed on the same wall with every list empty, so only the finish
  * changes: `lambert`, the whole BRDF before session 4; each lobe alone, `orenNayar`, `sheen` and
  * `ggx`; and the presets that carry two, `velour` and `paint`. `lobeCost` is each one's milliseconds
- * a frame over `lambert`, the number to set beside a list entry's.
+ * a frame over `lambert`, the number to set beside a list entry's. `glow` is `lambert` with a UV glow
+ * (UV light plan session 2): the side texture's fetch and its sum, per light per lit pixel.
  *
  * **Transmittance** (scrim plan session 3): with `?scrims=1` every collider is a bobbinet scrim
  * standing between the wall and the lights, so with `pass=1` every entry is tested *and crossed*,
@@ -89,8 +90,8 @@ const { texture, data } = makeLightTexture()
 const extra = makeLightExtraTexture()
 const occlusion = makeOcclusionTextures()
 const uniforms = makeSurfaceUniforms(texture, occlusion, extra.texture)
-const material = (lobes: FinishLobes): ShaderMaterial =>
-  makeSurfaceMaterial(uniforms, { colour: '#808080', pattern: 'PLAIN', emissive: false, lobes })
+const material = (lobes: FinishLobes, uvGlow?: string): ShaderMaterial =>
+  makeSurfaceMaterial(uniforms, { colour: '#808080', pattern: 'PLAIN', emissive: false, lobes, uvGlow })
 const lambert = material(LAMBERT_LOBES)
 const wall = new Mesh(new PlaneGeometry(20, 12.5), lambert)
 const scene = new Scene()
@@ -110,7 +111,7 @@ for (let i = 0; i < lights; i++) {
   row.dz = -row.az / len
   row.cosBound = Math.cos(Math.PI / 3)
   row.tanHalf = Math.tan(Math.PI / 3)
-  row.r = row.g = row.b = 0.3
+  row.r = row.g = row.b = row.uv = 0.3
   row.edge = 1
   row.near = 0.2
   table.set(i, row)
@@ -184,6 +185,7 @@ const lobeMaterials: [string, ShaderMaterial][] = [
   ['ggx', material(only({ specular: FINISH_LOBES.FLOOR.specular, roughness: FINISH_LOBES.FLOOR.roughness }))],
   ['velour', material(FINISH_LOBES.VELOUR)],
   ['paint', material(FINISH_LOBES.PAINT)],
+  ['glow', material(LAMBERT_LOBES, '#ffffff')],
 ]
 const lobes = twinOnly ? { lambert: 0 } : measure(
   lobeMaterials.map(([name, m]) => [

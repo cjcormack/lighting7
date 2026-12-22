@@ -32,9 +32,10 @@
 // ([CLOTH_HARNESS_CHANNELS]), so each scene is played as the trick is: write one,
 // then the other. See [clothScene].
 //
-// `?profileHarness=uv` is the **UV scene** (UV light plan): a UV flood and an RGB+UV
-// head side by side in the haze, over the bare stage, each on channels of its own
-// ([UV_HARNESS_CHANNELS]). See [buildUvHarness].
+// `?profileHarness=uv` is the **UV scene** (UV light plan): a painted cloth and a prop
+// that glow, beside a white cyc and black tabs that do not, under a UV flood, an RGB+UV
+// head and a white wash, each on channels of its own ([UV_HARNESS_CHANNELS]). See
+// [buildUvHarness].
 
 import type { FixturePatch } from '../../api/patchApi'
 import type { RiggingDto } from '../../api/riggingApi'
@@ -42,6 +43,7 @@ import type { StageElementDto } from '../../api/stageElementApi'
 import type { StageRegionDto } from '../../api/stageRegionApi'
 import type { Fixture, FixtureTypeInfo, AttributeDescriptor } from '../../store/fixtures'
 import type { HarnessImages } from './harnessImages'
+import type { SceneBuild } from './scene/StageSceneElements'
 
 const HARNESS_TYPE_KEY = '__profileHarness_type__'
 
@@ -84,6 +86,22 @@ export interface HarnessData {
   fixtureFor?: ReadonlyMap<string, Fixture>
   /** The scene the harness draws in place of the project's, where it has one (the drape scene). */
   elements?: StageElementDto[]
+  /** What those elements' parts glow under UV ([withUvGlows]); a stored finish has no glow yet. */
+  uvGlows?: UvGlows
+}
+
+/** UV glows as `#rrggbb`, by element uuid and then part key. */
+export type UvGlows = Readonly<Record<string, Readonly<Record<string, string>>>>
+
+/** [builds] with the harness's [glows] on the parts it names; the same list for a scene with none. */
+export function withUvGlows(builds: SceneBuild[], glows: UvGlows | undefined): SceneBuild[] {
+  if (glows == null) return builds
+  return builds.map(({ element, build }) => {
+    const byPart = glows[element.uuid]
+    if (byPart == null) return { element, build }
+    const parts = build.parts.map((p) => (byPart[p.key] != null ? { ...p, finish: { ...p.finish, uvGlow: byPart[p.key] } } : p))
+    return { element, build: { ...build, parts } }
+  })
 }
 
 // Stage is W (X right) × D (Y upstage) × H (Z up) in metres.
@@ -151,7 +169,7 @@ function makeBeamShapingAttributes(): AttributeDescriptor[] {
 }
 
 /**
- * The synthetic scene [mode] draws. [images] are the cloth scenes' paint, by the hashes the desk
+ * The synthetic scene [mode] draws. [images] are the painted scenes’ images, by the hashes the desk
  * stored them under (`harnessImages.ts`); a cloth whose image has not landed is drawn unpainted.
  */
 export function buildHarness(
@@ -163,7 +181,7 @@ export function buildHarness(
 ): HarnessData {
   if (mode === 'focus') return buildFocusHarness(stageD)
   if (mode === 'drape') return buildDrapeHarness()
-  if (mode === 'uv') return buildUvHarness()
+  if (mode === 'uv') return buildUvHarness(images)
   if (mode === 'scrim' || mode === 'cutcloth' || mode === 'daynight') return buildClothHarness(mode, images)
   if (mode === 'rake' || mode === 'floor' || mode === 'cyc' || mode === 'shadow' || mode === 'gloss') return buildMaterialHarness(mode)
   const riggings = makeRiggings(stageW, stageD, stageH)
@@ -1058,52 +1076,90 @@ function buildClothHarness(mode: ClothHarness, images: HarnessImages): HarnessDa
 const UV_TYPE_KEY = '__profileHarness_uv_type__'
 
 /**
- * The UV scene's channels on universe 1: the flood's one dimmer, and the RGB+UV head's emitters.
- * Nothing is lit until one is written: the flood at 255 for a UV unit alone, and [blue] at 255 with
- * [uv] at 0 and then 255 for a head whose beam must stay blue as its lens turns violet.
+ * The UV scene's channels on universe 1: the flood's one dimmer, the RGB+UV head's emitters and the
+ * white wash's dimmer. Nothing is lit until one is written: the flood at 255 for a UV unit alone,
+ * [blue] at 255 with [uv] at 0 and then 255 for a head whose beam must stay blue as its lens turns
+ * violet, and the wash against the flood, its twin in place and beam, for the glow's strength.
  */
-export const UV_HARNESS_CHANNELS = { flood: 51, red: 52, green: 53, blue: 54, uv: 55 } as const
+export const UV_HARNESS_CHANNELS = { flood: 51, red: 52, green: 53, blue: 54, uv: 55, wash: 56 } as const
+
+/** One of the UV scene's lanterns. */
+interface UvHead extends MaterialSpot {
+  name: string
+  capabilities: string[]
+  attribute: AttributeDescriptor
+}
+
+/** A dark plinth with a white, a green and a pink ball on it, and one white ball that does not glow. */
+const UV_PROP_PARTS = [
+  { shape: 'BOX', widthM: 1.6, depthM: 0.4, heightM: 0.2, colour: '#1a1a1e' },
+  { shape: 'SPHERE', x: -0.6, z: 0.2, widthM: 0.35, colour: '#ffffff' },
+  { shape: 'SPHERE', x: -0.2, z: 0.2, widthM: 0.35, colour: '#39ff14' },
+  { shape: 'SPHERE', x: 0.2, z: 0.2, widthM: 0.35, colour: '#ff3fa4' },
+  { shape: 'SPHERE', x: 0.6, z: 0.2, widthM: 0.35, colour: '#ffffff' },
+]
+const UV_PROP_GLOWS = { part1: '#ffffff', part2: '#39ff14', part3: '#ff3fa4' }
+
+/** The UV scene's lanterns, its scenery and what glows in it. */
+export function uvScene(images: HarnessImages = {}): { heads: UvHead[]; elements: StageElementDto[]; uvGlows: UvGlows } {
+  const ch = (channelNo: number) => ({ universe: 1, channelNo })
+  const dimmer = (channelNo: number): AttributeDescriptor => ({
+    type: 'slider', name: 'dimmer', displayName: 'Dimmer', category: 'dimmer', channel: ch(channelNo), min: 0, max: 255,
+  })
+  const flood = { from: { x: 0, y: 0.5, z: 5 }, at: { x: 0, y: 5, z: 1.6 }, beamDeg: 70 }
+  const paint = images.uvShapes != null ? { paint: { front: images.uvShapes } } : {}
+  const cloth = clothDrape(1, 'UV cloth', 0, 5, 4, 3, { operation: 'DEAD', role: 'BACKCLOTH', fabric: 'CANVAS', ...paint }, { finishColour: '#0a1020' })
+  const prop = (id: number, x: number, y: number): StageElementDto => ({
+    ...clothDrape(id, `Prop ${id}`, x, y, 1.6, 0.55, { shape: 'MODEL', parts: UV_PROP_PARTS }, { depthM: 0.4 }),
+    kind: 'OBJECT',
+  })
+  const props = [prop(5, 0, 3.8), prop(6, 3, 1)]
+  return {
+    heads: [
+      { key: 'uv-flood', name: 'UV flood', ...flood, capabilities: ['dimmer', 'uv'], attribute: dimmer(UV_HARNESS_CHANNELS.flood) },
+      {
+        key: 'uv-hex',
+        name: 'RGB+UV head',
+        from: { x: 3, y: 4, z: 4 },
+        at: { x: 3, y: 1, z: 0 },
+        beamDeg: 25,
+        capabilities: ['colour', 'uv'],
+        attribute: {
+          type: 'colour', name: 'rgbColour', displayName: 'Colour', category: 'colour',
+          redChannel: ch(UV_HARNESS_CHANNELS.red),
+          greenChannel: ch(UV_HARNESS_CHANNELS.green),
+          blueChannel: ch(UV_HARNESS_CHANNELS.blue),
+          uvChannel: ch(UV_HARNESS_CHANNELS.uv),
+        },
+      },
+      { key: 'uv-wash', name: 'White wash', ...flood, capabilities: ['dimmer'], attribute: dimmer(UV_HARNESS_CHANNELS.wash) },
+    ],
+    elements: [
+      cloth,
+      clothDrape(2, 'Cyc', 0, 6.5, 8, 4.5, { operation: 'DEAD', role: 'CYC', fabric: 'CANVAS' }, { finishColour: CYC_WHITE }),
+      clothDrape(3, 'Tab stage right', -3.2, 4.8, 1.8, 4, { operation: 'DEAD', role: 'LEG' }, { finishColour: BLACK_SERGE }),
+      clothDrape(4, 'Tab stage left', 3.2, 4.8, 1.8, 4, { operation: 'DEAD', role: 'LEG' }, { finishColour: BLACK_SERGE }),
+      ...props,
+    ],
+    uvGlows: { [cloth.uuid]: { cloth: '#ffffff' }, ...Object.fromEntries(props.map((p) => [p.uuid, UV_PROP_GLOWS])) },
+  }
+}
 
 /**
- * The UV scene (`?profileHarness=uv`, UV light plan P3), where `UV_VISIBLE_SHARE` is judged: a UV-only
- * flood stage right and a Hex-like RGB+UV head stage left, 4 m up and 3 m apart, each thrown down at
- * the floor 3 m downstage of it, so the house sees its lens beside its beam.
+ * The UV scene (`?profileHarness=uv`, UV light plan P3), where `UV_VISIBLE_SHARE` and `UV_GLOW_GAIN`
+ * are judged. A UV-only flood overhead and a white wash hung with it light a cloth painted with UV
+ * shapes, a prop with glowing parts, a white cyc and black tabs from the front; a Hex-like RGB+UV
+ * head stage left throws down at a second prop on the floor 3 m downstage of it, so the house sees
+ * its lens beside its beam.
  */
-function buildUvHarness(): HarnessData {
-  const ch = (channelNo: number) => ({ universe: 1, channelNo })
-  const heads: Array<{ key: string; name: string; x: number; beamDeg: number; capabilities: string[]; attribute: AttributeDescriptor }> = [
-    {
-      key: 'uv-flood',
-      name: 'UV flood',
-      x: -1.5,
-      beamDeg: 60,
-      capabilities: ['dimmer', 'uv'],
-      attribute: {
-        type: 'slider', name: 'dimmer', displayName: 'Dimmer', category: 'dimmer',
-        channel: ch(UV_HARNESS_CHANNELS.flood), min: 0, max: 255,
-      },
-    },
-    {
-      key: 'uv-hex',
-      name: 'RGB+UV head',
-      x: 1.5,
-      beamDeg: 25,
-      capabilities: ['colour', 'uv'],
-      attribute: {
-        type: 'colour', name: 'rgbColour', displayName: 'Colour', category: 'colour',
-        redChannel: ch(UV_HARNESS_CHANNELS.red),
-        greenChannel: ch(UV_HARNESS_CHANNELS.green),
-        blueChannel: ch(UV_HARNESS_CHANNELS.blue),
-        uvChannel: ch(UV_HARNESS_CHANNELS.uv),
-      },
-    },
-  ]
+function buildUvHarness(images: HarnessImages): HarnessData {
+  const { heads, elements, uvGlows } = uvScene(images)
   const syntheticType: FixtureTypeInfo = {
     typeKey: UV_TYPE_KEY,
     manufacturer: 'Harness',
     model: 'UV head',
     modeName: 'UV',
-    channelCount: 5,
+    channelCount: 6,
     isRegistered: true,
     capabilities: [],
     attributes: [],
@@ -1115,14 +1171,13 @@ function buildUvHarness(): HarnessData {
   }
   const fixtureFor = new Map<string, Fixture>()
   const patches: FixturePatch[] = heads.map((head, i) => {
-    const from = { x: head.x, y: 4, z: 4 }
     fixtureFor.set(head.key, {
       key: head.key,
       name: head.name,
       typeKey: UV_TYPE_KEY,
       universe: 1,
       firstChannel: UV_HARNESS_CHANNELS.flood,
-      channelCount: 5,
+      channelCount: 6,
       channels: [],
       attributes: [head.attribute],
       capabilities: head.capabilities,
@@ -1135,7 +1190,7 @@ function buildUvHarness(): HarnessData {
       displayName: head.name,
       fixtureTypeKey: UV_TYPE_KEY,
       startChannel: UV_HARNESS_CHANNELS.flood,
-      channelCount: 5,
+      channelCount: 6,
       manufacturer: 'Harness',
       model: 'UV head',
       modeName: 'UV',
@@ -1143,10 +1198,10 @@ function buildUvHarness(): HarnessData {
       subnet: 0,
       sortOrder: i + 1,
       groups: [],
-      stageX: from.x,
-      stageY: from.y,
-      stageZ: from.z,
-      ...aimStatic(from, { x: head.x, y: 1, z: 0 }),
+      stageX: head.from.x,
+      stageY: head.from.y,
+      stageZ: head.from.z,
+      ...aimStatic(head.from, head.at),
       riggingUuid: null,
       beamAngleDeg: head.beamDeg,
       gelCode: null,
@@ -1161,6 +1216,7 @@ function buildUvHarness(): HarnessData {
     syntheticFixture: fixtureFor.get('uv-flood')!,
     syntheticType,
     fixtureFor,
-    elements: [],
+    elements,
+    uvGlows,
   }
 }

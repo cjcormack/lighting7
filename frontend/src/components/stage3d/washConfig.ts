@@ -66,3 +66,14 @@ export const VOL_AXIAL_FADE = 0.55
  *  (dots/stars) shimmer or alias at long throw, or if march banding shows
  *  through the jitter. */
 export const VOL_LOD_BASE = 0.0
+
+// — UV glow ————————————————————————————————————————————————————————
+
+/**
+ * How brightly a finish that glows answers UV, against white light of the same level on white.
+ * Judged in `?profileHarness=uv` with `UV_VISIBLE_SHARE` at 0.06. Under a full flood 5 m away a white
+ * glow comes out at 92% of the wash's encoded white, and orange, pink and green paint keep their
+ * hue; from 0.4 up the roll-off bleaches them. The flood's own violet on a white cyc stays far darker
+ * than any glow.
+ */
+export const UV_GLOW_GAIN = 0.3

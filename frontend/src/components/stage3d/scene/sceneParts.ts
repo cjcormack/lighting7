@@ -62,6 +62,11 @@ export interface PartFinish {
   /** How light leaves it ([finishLobes]): one of [FINISH_LOBES], so a finish compares by identity. */
   lobes: FinishLobes
   /**
+   * What it glows under UV (UV light plan D9), `#rrggbb`: darker is weaker; absent or black is no
+   * glow. On a painted face it is multiplied by the paint.
+   */
+  uvGlow?: string
+  /**
    * The images painted on it (scrim plan D4), each a stored image's SHA-256: `front` on the
    * downstage face, `back` on the upstage one. A drape's and a flat's only (D14), and only with a
    * side set. Where on the image each part's faces land is the part's [ScenePart.uv].

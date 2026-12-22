@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { Color, SRGBColorSpace, Texture } from 'three'
 import { makeVolumeMaterial } from './beamShaders'
 import { getGoboTexture } from './goboAtlas'
-import { LIFT_ALBEDO_FLOOR, litByFill, LUMA, makeLightTexture, makeSurfaceMaterial, makeSurfaceUniforms, PAINT_FACE_ATTRIBUTE, ROLL_OFF_GLSL, rollOff, setPaintTextures, setPleatAmplitude, setPleatShift, SURFACE_AMBIENT, SURFACE_LIGHT_GAIN } from './scene/surfaceShader'
+import { LIFT_ALBEDO_FLOOR, litByFill, litByGlow, LUMA, makeLightTexture, makeSurfaceMaterial, makeSurfaceUniforms, PAINT_FACE_ATTRIBUTE, ROLL_OFF_GLSL, rollOff, setPaintTextures, setPleatAmplitude, setPleatShift, SURFACE_AMBIENT, SURFACE_LIGHT_GAIN } from './scene/surfaceShader'
+import { UV_GLOW_GAIN } from './washConfig'
 import { WORK_LIGHT_LEVELS } from './scene/workLights'
 import { LAMBERT_LOBES } from './scene/lobes'
 import { pleatShape } from './scene/pleat'
@@ -230,6 +231,87 @@ describe('the exposure (stage-light plan D6)', () => {
     expect(luminance(lifted)).toBeGreaterThan(luminance(ownAlbedo) * 3)
     // Still dark: under 2 % linear, a deep grey rather than a lit cloth.
     expect(luminance(lifted)).toBeLessThan(0.02)
+  })
+})
+
+describe('a UV glow (UV light plan D7–D9)', () => {
+  const finish = { colour: '#808080', pattern: 'PLAIN', emissive: false, lobes: LAMBERT_LOBES } as const
+  const glowing = (uvGlow: string | undefined, emissive = false, options: Parameters<typeof makeSurfaceMaterial>[2] = {}) =>
+    makeSurfaceMaterial(makeSurfaceUniforms(makeLightTexture().texture), { ...finish, emissive, uvGlow }, options)
+
+  it('sums each light’s UV through the share its pool lands by, and rolls the sum off once', () => {
+    const glow = new Color('#39ff14')
+    const k = (0.5 * 0.4 + 2 * 0.1) * UV_GLOW_GAIN * SURFACE_LIGHT_GAIN
+    const lit = litByGlow(glow, [{ uv: 0.5, k: 0.4 }, { uv: 2, k: 0.1 }])
+    const expected = rollOff(glow.r * k, glow.g * k, glow.b * k)
+    expect(lit.r).toBeCloseTo(expected.r, 12)
+    expect(lit.g).toBeCloseTo(expected.g, 12)
+    expect(lit.b).toBeCloseTo(expected.b, 12)
+  })
+
+  it('is an exact 0 with no glow, a black one, or no UV', () => {
+    const black = new Color(0, 0, 0)
+    expect(litByGlow(null, [{ uv: 40, k: 1 }]).equals(black)).toBe(true)
+    expect(litByGlow(black, [{ uv: 40, k: 1 }]).equals(black)).toBe(true)
+    expect(litByGlow(new Color('#ffffff'), [{ uv: 0, k: 1 }]).equals(black)).toBe(true)
+  })
+
+  it('compiles GLOW only for a finish that glows and is lit', () => {
+    const on = glowing('#39ff14')
+    expect(on.defines).toHaveProperty('GLOW')
+    expect((on.uniforms.uUvGlow.value as Color).equals(new Color('#39ff14'))).toBe(true)
+    for (const off of [glowing(undefined), glowing('#000000'), glowing('#39ff14', true), glowing('#39ff14', false, { catchOnly: true })]) {
+      expect(off.defines).not.toHaveProperty('GLOW')
+      expect(off.uniforms).not.toHaveProperty('uUvGlow')
+    }
+  })
+
+  it('reads the side texture nowhere but under GLOW', () => {
+    // Walk the nested conditionals: every line that names the glow is inside an #ifdef GLOW.
+    const open: string[] = []
+    const outside: string[] = []
+    for (const line of glowing(undefined).fragmentShader.split('\n').map((l) => l.trim())) {
+      if (/^#if/.test(line)) open.push(line)
+      else if (/^#endif/.test(line)) open.pop()
+      else if (/uLightExtra|uUvGlow|accUv|glowBase/.test(line) && !open.includes('#ifdef GLOW')) outside.push(line)
+    }
+    expect(outside).toEqual([])
+  })
+
+  it('takes a face’s paint: a painted face glows in its own colours, dark where the paint is dark', () => {
+    const white = new Color('#ffffff')
+    const orange = new Color('#ff6a1a')
+    const uv = [{ uv: 1, k: 0.2 }]
+    expect(litByGlow(white, uv, orange).equals(litByGlow(orange, uv))).toBe(true)
+    expect(litByGlow(white, uv, new Color('#000000')).equals(new Color(0, 0, 0))).toBe(true)
+    // The shader's base is the paint of the face drawn, once its image has loaded.
+    expect(glowing('#ffffff', false, { painted: true }).fragmentShader).toContain(
+      'if (paintFace > 0.0 ? uPaintOn.x > 0.5 : uPaintOn.y > 0.5) glowBase = albedo;',
+    )
+  })
+
+  it('leaves the light through a muslin’s weave out: the glow is summed after that branch has left the loop', () => {
+    const { fragmentShader } = glowing('#ffffff')
+    const behind = fragmentShader.indexOf('accBehind += irradiance;')
+    const sum = fragmentShader.indexOf('accUv += ')
+    expect(behind).toBeGreaterThan(0)
+    expect(fragmentShader.slice(behind, sum)).toContain('continue;')
+  })
+
+  it('shows a full flood on white about as bright as a white wash, and keeps a paint’s hue', () => {
+    // The harness's flood on its cloth: 5.6 m, square on.
+    const uv = [{ uv: 40, k: 1 / (5.6 * 5.6 + 0.5) }]
+    const encoded = (c: Color) => {
+      const s = c.getRGB(new Color(), SRGBColorSpace)
+      return s.r * LUMA[0] + s.g * LUMA[1] + s.b * LUMA[2]
+    }
+    const wash = 40 * uv[0].k * SURFACE_LIGHT_GAIN
+    expect(encoded(litByGlow(new Color('#ffffff'), uv)) / encoded(rollOff(wash, wash, wash))).toBeGreaterThan(0.85)
+    const paint = new Color('#ff6a1a')
+    const { h } = paint.getHSL({ h: 0, s: 0, l: 0 })
+    const lit = litByGlow(paint, uv).getHSL({ h: 0, s: 0, l: 0 })
+    expect(Math.abs(lit.h - h)).toBeLessThan(0.03)
+    expect(lit.s).toBeGreaterThan(0.9)
   })
 })
 
