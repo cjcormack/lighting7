@@ -53,8 +53,6 @@ The plan's own rules:
 | `McpRenderViewTest` "an oversize or non-PNG upload is refused, and ends the render with the reason", `kotlinx.coroutines.test.UncaughtExceptionsBeforeTest` at `McpRenderViewTest.kt:396` | CI run 46510442285 on main (9e5c636, 2026-11-30, the merge of #490), 1 of 5478 tests; the whole `:test` passed locally on the same commit. | Not traced. As `BrowserTunnelTest`'s row: an exception an earlier test in the same fork leaked into `runTest`'s handler. The five rows of this kind name four different victims, so they are most likely one culprit. `tasks.test` now prints each leaked exception's stack trace into the log above the failure (`Leaked into …`), so the next CI occurrence names it without the report artifact. Session 8 fixed the one leak that has been named (`TelemetryTest`'s row in §4): an auto-sync tick that outlived its desk's pool. This row printed no leak, so whether it was the same culprit is unknown; if it fails again, `tasks.test`'s print names the leaker. | 8 |
 | `RemoteHardeningTest` "a desk with no accounts is closed remotely, so nobody can create the first admin", `kotlinx.coroutines.test.UncaughtExceptionsBeforeTest` at `RemoteHardeningTest.kt:81` | Seen locally on `claude/kind-lamport-x5penl` (pyro session 3, uncommitted on fcc37db, 2026-12-05, Linux cloud container), 1 of 1 runs of the `fx`, `routes`, `state`, `sync`, `ai`, `mcp` and `models` packages together; passed in a narrowed re-run on the same tree. | Not traced to a test. Unlike the rows above, the `Leaked into` print named the exception: Ktor's `NettyHttpResponsePipeline` flushing a large body after its event loop had terminated (`RejectedExecutionException: event executor terminated`, then `complete already` failing the promise), so an earlier test stopped a real Netty server while a response was still being written. | |
 | `SurfaceProgrammerFunctionsTest` "Record appends a new cue to the stack it names, holding every touched value", `TimeoutCancellationException` from `awaitLane`'s 5 s `withTimeout` at `SurfaceProgrammerFunctionsTest.kt:76` (which of the case's two waits, :86 or :89, was not recorded) | Seen locally on `claude/kind-lamport-x5penl` (pyro session 3, uncommitted on fcc37db, 2026-12-05, Linux cloud container), 1 of 5764 tests in 1 of 1 full `:test`; the class passed in a re-run on the same tree. | Not traced. Read rather than reproduced: the signature of the session-10 row in §4 for a sibling case, but that fix was a Record/Update baseline race, which this case (it waits only for `cuesIn(act1)` to reach 1, then 2) does not touch. That leaves the two causes session 10 read and did not reproduce: the JVM-wide serial lane (`onSerialLane` on `historyDispatcher`) held by an earlier test's lane work, or a Record press refused and only logged. Nothing in that session touched `midi/` or the Record path. | |
-| `RemoteSessionsTest` "revoking more accounts than the deny set holds revokes everything, so it stays bounded", `AssertionError` at `RemoteSessionsTest.kt:138` (`assertRefused`; the status and code were not recorded) | Seen locally on `claude/dazzling-archimedes-o2glgs` (busk-surface-mcp, uncommitted on ebe7aae, 2026-12-05, Linux cloud container), 1 of 1 full `./gradlew check shadowJar`; passed alone on the same tree. | Not traced. Read rather than reproduced: the case revokes `MAX_DENIALS + 1` accounts at one `Instant.now()` and then expects a token minted a second earlier to be refused, so the refusal turns on how the overflowed deny set compares that `iat` with the revocations' time. Nothing in that session touched `cloud/`. | |
-| `ArtNetStallWatchdogTest` "a frame that started late is a late wake-up until it has run longer than it was late", `AssertionError` at `ArtNetStallWatchdogTest.kt:204` | Seen locally on `claude/dazzling-archimedes-o2glgs` (busk-surface-mcp, uncommitted on ebe7aae, 2026-12-05, Linux cloud container), 1 of 1 full `./gradlew check shadowJar`; passed alone on the same tree. | Not traced. Read rather than reproduced: the watchdog's clock is the real `System.nanoTime()` plus an offset, and the case expects a frame 140 ms late to read as a late wake-up 20 ms into the frame. A stall of more than about 120 ms between taking `due` and the first `check()` makes the frame longer than it was late, so it reads as in-frame instead. Nothing in that session touched `perf/` or `dmx/`. | |
 
 ## 4. Fixed
 
@@ -62,6 +60,8 @@ The plan's own rules:
 
 | Test | Fixed in | What it was |
 |---|---|---|
+| `RemoteSessionsTest` "revoking more accounts than the deny set holds revokes everything, so it stays bounded", `AssertionError` at `RemoteSessionsTest.kt:138` (`assertRefused`; the status and code were not recorded) | session 14 | Seen locally on `claude/dazzling-archimedes-o2glgs` (busk-surface-mcp, uncommitted on ebe7aae, 2026-12-05, Linux cloud container), 1 of 1 full `./gradlew check shadowJar`; passed alone on the same tree. Reproduced, a test timing fault (D3): the case stamped 4,097 revokes with one `at`, then expected a token dated one second before *now* to be refused. Once the revokes and the open run far enough past a second, that token was minted after the revoke and is rightly not covered. With 2 s injected after the revokes it failed 2 of 2 runs, answering 403 `CLOUD_ACCOUNT_NOT_LINKED`. The revokes alone take 436 to 611 ms idle and 662 to 908 ms under an 8-process CPU soak; it was not seen failing unforced. The token is now dated from the revoke's own `at`. |
+| `ArtNetStallWatchdogTest` "a frame that started late is a late wake-up until it has run longer than it was late", `AssertionError` at `ArtNetStallWatchdogTest.kt:204` | session 14 | Seen locally on `claude/dazzling-archimedes-o2glgs` (busk-surface-mcp, uncommitted on ebe7aae, 2026-12-05, Linux cloud container), 1 of 1 full `./gradlew check shadowJar`; passed alone on the same tree. Reproduced, a test timing fault (D3): the watchdog's clock was the real one plus an offset, so a stall of more than 120 ms before the first `check()` made the frame longer than it was late. With 150 ms injected there it failed 2 of 2 runs, `expected:<LATE_WAKE_UP> but was:<IN_FRAME>`; it was not seen failing unforced. The case now holds the clock and steps it, as do the two others that pass one: "a stall that ends inside the interval is not sent" had the same gap, and failed 2 of 2 runs with 150 ms injected before its last `check()`. |
 | `CueStackManagerTest` "a GO mid-release onto the released cue fades it up from where it stands", "never below where it stood" | session 13 | Seen locally in the `fx`, `routes`, `plugins`, `midi`, `ai` and `show` packages together on `claude/sharp-einstein-g3eg0r` (2026-12-04; 1 of 3 such runs on its base ce84e37, 3 of 5 on its change) and in a full `:test` beside `npm run check` on `claude/zen-planck-ldt4a8` (2026-12-21), 1 of 1; 0.021 to 0.027 under, against a tolerance of 0.02. Traced, a test timing fault (D3): the case read the weight, then sent a GO, and the 800 ms release went on down while the GO read its cue from the database, so a GO that took more than a tick (16 ms) started lower than the reading. On main the class failed this way 3 of 5 runs under an 8-process CPU soak, and in 1 run with no load. The crossfades now run on a clock the class holds and steps, so the weight cannot move between the reading and the GO, and every weight is asserted exactly. |
 | `CueStackManagerTest` "a stop 40 percent into a fade-in falls from where it stood, never from full" (the failing assertion was not recorded) | session 13 | Seen locally on `claude/upbeat-shannon-xit68y` (moving-head FX session 7, uncommitted on 5449f94, 2026-11-29, Linux cloud container), 1 of 1 runs of the `mcp`, `routes`, `fx` and `ai` packages together. As the row above: a real 400 ms wait into a 1 s fade, with the weight asserted in 0.2..0.7. With 350 ms more injected before the read it failed at 0.738; it was not seen failing unforced. |
 | `OscFloodOutputTimingTest` "a fade runs as it does with no OSC while allowed and refused senders flood TCP", 115 frames against a baseline of 121 | session 12 | Seen locally on `claude/happy-heisenberg-vh2hqw` before its first commit (surface-setup session 2, 2026-11-09, Linux cloud container), 1 of 1 forced runs of five packages while `npm run check:quick` ran beside it; passed alone, and the `osc` package passed 2 of 2 forced runs. Traced, a test timing fault (D3): a G1 pause in the test's own JVM, not load from another process as the row and the draft suspected. In the full suite the fork carries about 200 MB live, and a G1 pause comes every few seconds of allocation and lasts 25 to 90 ms. The controller drops the frames a stall of more than about 50 ms costs, and a fade with nothing allocating beside it (the baseline) rarely meets a pause. In a full `:test` beside `npm run check`, every fade that lost frames or had a gap over 45 ms had a pause in it. `FadeTiming` now takes out of every fade the time a probe thread that only wakes every millisecond saw the whole process stand still; a stall only the output sees still fails (`FadeTimingTest`). The allowed flood allocates enough to bring a pause into most runs. CPU load from other processes barely moves a thread that sleeps 25 ms at a time, which is why the 2026-12-01 soak (10 of 10 runs under eight busy processes) and this session's bursty load (15 pairs, busy loops 2 s on and 3 s off) reproduced nothing. |
@@ -118,7 +118,8 @@ A session's PR is titled *Flaky tests: session N — title*.
 | 10 | A serial lane the whole JVM shares | merged | `claude/loving-sagan-ni8yh2` | [#502](https://github.com/cjcormack/lighting7/pull/502) | 44972e0 |
 | 11 | A close the handler cut short | merged | `claude/keen-lamport-2iwh0v` | [#503](https://github.com/cjcormack/lighting7/pull/503) | b20c1f6 |
 | 12 | One baseline for a busy machine | merged | `claude/zen-planck-ldt4a8` | [#590](https://github.com/cjcormack/lighting7/pull/590) | 8e2f4d4 |
-| 13 | A fade the test has to outrun | in review | `claude/happy-clarke-g4rxba` | | |
+| 13 | A fade the test has to outrun | merged | `claude/happy-clarke-g4rxba` | [#592](https://github.com/cjcormack/lighting7/pull/592) | 9cdda1e |
+| 14 | A clock that runs on while the test works | in review | `claude/busy-pasteur-0qoz7x` | | |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
@@ -779,6 +780,59 @@ Rows: the two `CueStackManagerTest` rows.
   the cue on, and leave it part-lit (`FU-CUE-RESTART-STALE-TICK` in [`followups.md`](followups.md)).
 - **D5.** With the 30 ms sleep still injected, the class 20 times under an 8-process CPU soak (load 7.9 to
   12.4): 20 of 20 passed.
+
+### Session 14 — A clock that runs on while the test works
+
+Rows: the `RemoteSessionsTest` "revoking more accounts than the deny set holds…" row and the
+`ArtNetStallWatchdogTest` row. Both compare a time taken at the start of the case with one the real
+clock gives after some work, and hold only while that work is quick.
+
+- **What is there (read while drafting, not reproduced).** *revoking more accounts…* takes `at`, sends
+  `MAX_DENIALS + 1` (4,097) revokes stamped with it, and then mints a token with `iat` one second before
+  *now*. `RemoteSessions.Denial.covers` compares whole seconds (`iat <= atSecond`), so the token is
+  covered only if the revokes and the `open` took less than about 1 to 2 s, depending on where in its
+  second `at` fell. They are not cheap: every `revoke` calls `pruneDenials`, which visits every account
+  already held, so the loop makes about 8 million map updates. Past that the token was minted after the
+  revoke, is rightly not covered, and the unlinked session answers 403 `CLOUD_ACCOUNT_NOT_LINKED`, not
+  401 `TOKEN_REVOKED`. The row does not record which status it saw. *a frame that started late…* runs
+  the watchdog on `System.nanoTime() + offset`: at 160 ms the frame that started 140 ms late has run for
+  20 ms, and once it has run for 140 ms it reads as `IN_FRAME`, so 120 ms of stall between `due` and the
+  first `check()` fails it.
+- **Reproduce (D2).** A 2 s sleep after the revokes should fail the first every run with a 403; a 150 ms
+  sleep before the first `check()` should fail the second every run. Then each class beside an 8-process
+  CPU soak on main, for a count of unforced failures, and how long the revoke loop takes idle and soaked.
+- **Code or test (D3).** The test's in both, if the reproduction holds: a token minted after a revoke is
+  meant to be accepted (*a revoke covers a token by the cloud's time* asserts it), and a frame that has
+  run longer than it was late is meant to be blamed. The first should mint its token from the revoke's
+  own `at`; the second should hold the watchdog's clock, which its constructor already takes, and step it.
+- **Siblings.** *a stall that ends inside the interval is not sent* finishes a frame at the clock's *now*
+  and expects the next `check()` within the 100 ms threshold, so it has the same gap. Look for others in
+  the two classes.
+- **Tests.** The `cloud` and `perf` packages locally; the full suite is CI's.
+- **Recipe for D5.** The two classes 20 times under an 8-process CPU soak, with both sleeps that forced
+  the rows still injected.
+- **Docs.** `testing-engineering.md` §"Tests that assert real elapsed time", if the rule belongs there.
+- **Result (2026-12-22, Linux cloud container, 4 cores).** The reading held for both rows. With the sleeps
+  injected, each case failed 2 of 2 runs: the first with a 403 `CLOUD_ACCOUNT_NOT_LINKED`, the second
+  with `IN_FRAME`. The sibling failed 2 of 2 with 150 ms injected. Unforced, the two classes passed 10 of
+  10 runs on main under an 8-process CPU soak (load 7.5 to 12.8), so the rows' cause is the reproduced
+  one, not a traced occurrence. The 4,097 revokes took 436 and 611 ms idle and 662 to 908 ms soaked, and
+  the token is only accepted once the clock has crossed two second boundaries since `at`, which needs
+  more than 1 s. The faults are the tests' (D3) and no code under test changed: the token is dated
+  from the revoke's `at`, and the three watchdog cases that pass a clock hold it. The watchdog's other
+  cases use real threads and assert only lower bounds or waits of up to 10 s, so they stay on the real
+  clock.
+- **One gap left in `RemoteSessionsTest`.** *a token that runs out unrefreshed closes its socket* reads
+  `now` and mints a token the desk ends at the second `now + 2`, so the upgrade and the first frame have
+  1 to 2 s, less the application's startup when the upgrade is its first request. Past that it fails with
+  `ClosedReceiveChannelException` at `incoming.receive()`. Run alone, it passed 3 of 3; with a sleep
+  before the upgrade it failed 1 of 2 at 250 and at 500 ms, and 2 of 2 at 1, 2 and 3 s. It has not been
+  seen failing unforced. It was left: a session's deadline is its token's `exp` plus the skew, and only
+  a later token moves it, so a live socket cannot be expired from the test, and `State` gives the cloud
+  no clock to hold without a product change. The class's other real-clock cases have a minute or more of
+  margin, or wait up to 5 to 15 s for something to happen.
+- **D5.** With the two rows' sleeps and the sibling's still injected, the two classes 20 times under an
+  8-process CPU soak (load 9.4 to 13.4): 20 of 20 passed.
 
 ## 6. Adding a session
 

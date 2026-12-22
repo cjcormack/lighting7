@@ -179,6 +179,11 @@ their weights: `CueStackManagerTest` holds it, steps it, and waits for the fade'
 weight, rather than sleeping through a real fade and asserting a band. A fade on a held clock never ends by
 itself, and closing the show does not stop its loop, so the class steps past every fade in its `@After`.
 
+A case that sets two times against each other takes both from one reading, or from a clock it holds, and
+never reads the real clock again after some work: `RemoteSessionsTest` dates a token from the revoke it
+must come before, and `ArtNetStallWatchdogTest` holds the watchdog's clock in the cases that a late check
+would change.
+
 `RouteIntegrationTest` puts a 60 s `Timeout` rule on every test so a hung one fails loudly
 instead of stalling the run until the worker idle timeout (~30 min). Note that JUnit 4's
 `Timeout` runs the test body on a *separate thread*, which changes thread confinement.
