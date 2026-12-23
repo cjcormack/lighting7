@@ -27,6 +27,11 @@ a row in [`followups.md`](followups.md)'s Completed table.
 | [`AP-COLD-START-GO`](#ap-cold-start-go) | Cues, surfaces | the soak test of the WAL change |
 | [`AP-GO-HOLDS-SURFACE`](#ap-go-holds-surface) | Cues, surfaces | the soak test of the WAL change |
 | [`AP-SOAK-HARNESS`](#ap-soak-harness) | Testing | the soak test of the WAL change |
+| [`AP-BACK-MOVE-IN-DARK`](#ap-back-move-in-dark) | Cues | running the pantomime |
+| [`AP-STEPPED-CHANNELS`](#ap-stepped-channels) | Cues, fixtures | running the pantomime |
+| [`AP-LIT-MOVES`](#ap-lit-moves) | Cues, programmer | programming the pantomime |
+| [`AP-SHOW-SCHEDULE`](#ap-show-schedule) | Show time | running the pantomime |
+| [`AP-RUN-SLOT`](#ap-run-slot) | Show time, FE | running the pantomime |
 
 The MIDI latency investigation of 14 December (the write-up is the artifact
 `https://claude.ai/artifact/5w4MdUKwnTL3qjBHphc7D9`) traced a surface button from its MIDI byte to
@@ -286,3 +291,100 @@ such change starts from nothing. **Then**: add `scripts/soak/`, written fresh an
   and the Windows `javax.sound.midi` layer is not exercised.
 
 Leave out anything tied to one show: pyro timings, house moments on particular pages, the report page.
+
+The five items below are Chris's notes from programming and running the show, added on 23 December. What
+each says about the code was read, not reproduced.
+
+### `AP-BACK-MOVE-IN-DARK`
+
+**GO BACK swings a head to neutral and back again.** Pressing back, the FOH Revolutions (`Source4RevolutionFixture`
+heads) move noticeably to a neutral position, then return to the position they were already in, which an
+early *Move in dark* had set.
+
+A likely cause: Q12 lights a head that Move in dark placed during Q11. Once Q12's fade ends, the move's
+rows are let go and only Q12 holds the position (`MoveInDarkService.endHandOvers`). Going back to Q11,
+which keeps the head dark and sets no position, nothing holds it when the fade ends, so it goes to the
+baseline, pan and tilt 128 (`FxTarget.baselineFallback`). The head has only just gone dark, so the service
+waits its delay (1 s by default) and then moves it to Q12's position, where it began. A GO forward out of a
+lit cue into one that sets no position would swing by way of neutral too.
+
+**Then**: reproduce it first in `MoveInDarkServiceTest`, sampling pan and tilt from Q12 back to Q11. If the
+cause holds, keep a head where it is when a GO takes it dark and the plan has a move for it, until that
+move starts; one whose next position is where it stands then never moves. Decide whether a dark head
+with no move ahead should also stay put rather than go to neutral. Check a GO forward, a GO BACK during a
+fade, and *Late*.
+
+### `AP-STEPPED-CHANNELS`
+
+**Channels that must not fade.** Some channels a head needs in order to work at all are faded with
+everything else. The Orbits strobe on the way up and down, as their strobe channel runs between 0 and 97%.
+Iris and other beam channels do the same kind of thing.
+
+97% is DMX 248, the Orbit 70's *LEDs open* band, and 0 is its *LEDs off* band. Everything between is strobe,
+pulse and random flash (`fixture/dmx/Gear4MusicOrbit70Fixture.kt`). The desk already knows this, as the
+channel declares its `StrobeBand`s, but the channel is a slider, and `CueAssignmentResolver` blends every
+slider in a straight line. Only a `DmxFixtureSetting` changes in one step, half way. The Robe ColorSpot 575's
+iris likewise has pulse bands beside its proportional range (`activeMin` / `activeMax`).
+
+[`cue-transitions-plan.md`](cue-transitions-plan.md) does not cover this. Its *settings change at* (D6) is for
+stepped settings on Colour and Beam lanes, while a strobe channel is a slider in the Intensity family, so it
+would fade along the *Intensity up* and *Intensity down* lanes. Settle this before that plan's session 3, or
+as part of it.
+
+**Then**: blend within a proportional range and step between bands, using the bands the fixture declares.
+Decide when the step falls: a shutter should open before the level comes up and close after it has gone,
+which half way does not give. Decide also what a cue that sets no strobe means on a head whose 0 is closed.
+List every fixture type's banded sliders, and check every path that fades: a cue's crossfade, a release, a
+programmer fade, a playback fader's level, Move in dark's ramp and a fade under an FX.
+
+### `AP-LIT-MOVES`
+
+**Ugly moves while lit, between cues.** Movers often moved visibly on a GO: the Shehds would run a beam or
+movement FX through a song, then swing back to their natural wash position in the next cue. *Move in dark*
+cannot help a head lit on both sides, and a venue like TCH has too few fixtures to rest one while it moves.
+This needs design work first; what is wanted is tools to understand, see and mitigate these moves.
+
+What exists: the stack's static plan already names heads that will move lit into a cue, and why
+(`MoveInDarkPlanner.staticPlan`, `LIT_BEFORE` and the other reasons), but it compares the two cues' position
+rows only. A head swinging on a movement FX over the same stored position is not listed, which is the
+Shehds' case. The transitions plan adds a Position lane, a *Transition* tab and scrubbing on the Stage view.
+
+**Then**: explore these, starting from the pantomime's own worst GOs:
+
+- **Find them.** List a stack's lit moves, movement FX included, with how far and how fast each head swings.
+- **See them.** Draw a head's path through the GO on the Stage view and in the *Transition* tab.
+- **Mitigate them.** Dip a head out, move it and bring it back within the fade; delay or slow the move behind
+  another change; ease a movement FX to rest before the GO, or leave it at the nearest point; have other
+  heads cover the wash; or suggest which heads to use for an FX, given what the next cue needs of them.
+
+### `AP-SHOW-SCHEDULE`
+
+**Schedule and run a specific show, and reset one under way.** A test run of the stack looks like a real
+performance and has to be tidied up afterwards. There is also no way to start the show, step through a few
+cues to test the desk, and return to the pre-show state as though it had not happened.
+
+What exists: *Not recorded* and *New run* in the show time panel (`docs/show-time-engineering.md`), and an
+admin can delete a run. Each has to be remembered at the time. A new run takes the last run's type, so a test
+after a performance is recorded as a performance, and a Start on the same show day resumes a stopped run, so
+the real show can carry on from the test.
+
+**Then**: design two things:
+
+- **Scheduled shows**: a list of dates, curtain times and types. A Start is for the scheduled show the
+  operator picks or confirms, and anything else is a test, not recorded.
+- **Reset show**: stop the show, discard the run under way after a confirm, and leave the next Start to begin
+  afresh. Decide whether the pre-show state is a stopped show or the first cue standing, and what a reset
+  does about whatever else the test changed (armed standbys, tempos, playback levels, fired events).
+
+Decide whether the schedule syncs, as runs do.
+
+### `AP-RUN-SLOT`
+
+**Early evening shows are listed as matinees.** *Matinee* or *Evening* is worked out in the browser from when
+the run was started, against a fixed 17:00 (`runSlot`, `frontend/src/lib/showRuns.ts`). The show is started
+before curtain up, so a 17:00 curtain started at 16:30 reads as a matinee, and nothing can change it.
+
+**Then**: let the operator set a run's slot, as they do its type. Without one, judge by the booked curtain
+where there is one, and make the hour an evening begins a show setting or drop the guess. A stored slot is a
+portable field on the run, so it needs its sync work (`docs/sync-engineering.md`). If `AP-SHOW-SCHEDULE`
+comes first, the slot can come from the scheduled show.
