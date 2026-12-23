@@ -201,6 +201,9 @@ Known latent coupling, currently harmless but worth knowing when a test starts b
   `midi/FakeDatabase.kt` connects an in-memory SQLite from a lazy `object`, so test order
   decides that default. Only `routes/cueNumbering.kt` uses ambient transaction context, which is
   why it has not bitten yet.
+- `State.shutdown()` closes the connection pool, but a thread already waiting for the connection is not
+  woken: it waits out Hikari's 30 s. So a queue or lock on a companion object can be held by a test that
+  has ended. Give it to `State`, as `surfaceLane` is (`SurfaceLaneTest`).
 - No test currently seeds `controllerType = "ARTNET"`, and it should stay that way: that path
   builds a real `ArtNetController`, which binds UDP 6454 and spawns `GlobalScope` coroutines in
   its constructor, and sends real datagrams to the network. `seedMinimalProject`

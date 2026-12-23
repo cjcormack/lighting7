@@ -10,6 +10,7 @@ import uk.me.cormack.lighting7.models.DaoCue
 import uk.me.cormack.lighting7.models.DaoCueStack
 import uk.me.cormack.lighting7.models.DaoLook
 import uk.me.cormack.lighting7.models.DaoProject
+import uk.me.cormack.lighting7.testsupport.ConnectionHold
 import uk.me.cormack.lighting7.testsupport.LocateTestSupport
 import uk.me.cormack.lighting7.testsupport.RouteIntegrationTest
 import java.util.concurrent.CountDownLatch
@@ -58,7 +59,7 @@ class RecordBaselineRaceTest : RouteIntegrationTest() {
         level(100)
 
         var result: RecordCoreResult? = null
-        val connection = ConnectionHold().apply { take() }
+        val connection = ConnectionHold(state.database).apply { take() }
         var recorder: Thread? = null
         try {
             recorder = thread(name = "record") {
@@ -109,7 +110,7 @@ class RecordBaselineRaceTest : RouteIntegrationTest() {
             }
         }
         var result: RecordLookCoreResult? = null
-        val connection = ConnectionHold()
+        val connection = ConnectionHold(state.database)
         var recorder: Thread? = null
         try {
             assertTrue(patchHeld.await(10, TimeUnit.SECONDS), "the patch's lock is held")
@@ -147,29 +148,6 @@ class RecordBaselineRaceTest : RouteIntegrationTest() {
             performProgrammerUpdate(state, project, targets = null, mask = null, preview = false, includeFx = true),
         )
         assertEquals(moved, lookHex1(), "Update writes the level moved while the Record ran")
-    }
-
-    /** The pool's one connection, held on a thread of its own from [take] until [release]. */
-    private inner class ConnectionHold {
-        private val held = CountDownLatch(1)
-        private val released = CountDownLatch(1)
-        private var holder: Thread? = null
-
-        fun take() {
-            holder = thread(name = "hold-connection") {
-                transaction(state.database) {
-                    DaoProject.findById(projectId)
-                    held.countDown()
-                    released.await()
-                }
-            }
-            assertTrue(held.await(10, TimeUnit.SECONDS), "the connection is held")
-        }
-
-        fun release() {
-            released.countDown()
-            holder?.join(10_000)
-        }
     }
 
     private fun awaitBlockedInCollection(thread: Thread) = awaitStack(thread, "waits for the patch inside its collection") { frames ->

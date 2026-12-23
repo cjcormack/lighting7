@@ -38,6 +38,7 @@ import uk.me.cormack.lighting7.midi.ControlSurfaceRegistry
 import uk.me.cormack.lighting7.midi.DefaultSurfaceActions
 import uk.me.cormack.lighting7.midi.DeviceMatcher
 import uk.me.cormack.lighting7.midi.SurfaceHolds
+import uk.me.cormack.lighting7.midi.SurfaceLane
 import uk.me.cormack.lighting7.midi.SurfaceDispatch
 import uk.me.cormack.lighting7.midi.GlobalScalerStateHolder
 import uk.me.cormack.lighting7.midi.CoreMidiHotPlug
@@ -1014,6 +1015,9 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
      * it. One for the router's dispatch and the feedback publisher.
      */
     val surfaceHolds: SurfaceHolds by lazy { SurfaceHolds() }
+
+    /** The serial lane every [DefaultSurfaceActions] on this desk runs its queued presses on. */
+    val surfaceLane: SurfaceLane by lazy { SurfaceLane() }
 
     /** Each surface encoder's last position and fine: the router's dispatch and the publisher share it. */
     val encoderModes: uk.me.cormack.lighting7.midi.EncoderModes by lazy { uk.me.cormack.lighting7.midi.EncoderModes() }

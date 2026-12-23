@@ -50,7 +50,6 @@ The plan's own rules:
 | `InstallCloudRoutesTest` "the backup settings change only on the desk's own listener, and Back up now needs an adopted desk", `kotlinx.coroutines.test.UncaughtExceptionsBeforeTest` | Seen locally on `claude/sharp-turing-53xue6` (moving-head FX session 1, uncommitted on 2cf43a9, 2026-11-28, Linux cloud container), 1 of 1 runs of the `mcp`, `ai`, `fx` and `routes` packages together; passed in a narrowed re-run on the same tree. | Not traced. As `BrowserTunnelTest`'s row: an exception an earlier test in the same fork leaked into `runTest`'s handler, so the culprit is that earlier test; nothing in that session touched cloud routes or backups. Session 8 fixed the one leak that has been named (`TelemetryTest`'s row in §4): an auto-sync tick that outlived its desk's pool. Session 16 fixed a second, a `FakeCloud` channel that outlived its server. This row printed no leak, so whether it was either culprit is unknown; if it fails again, `tasks.test`'s print names the leaker. | 8 |
 | `FixtureColoursTest` "the bulk path colours a marquee of patches in one request and names every bad colour at once", `kotlinx.coroutines.test.UncaughtExceptionsBeforeTest` | Seen locally on `claude/trusting-tesla-c2obg1` (timeline-rig session 2, uncommitted on 8e834e9, 2026-11-29, Linux cloud container), 1 of 1 runs of the `sync`, `venue`, `history`, `models`, `routes` and `fx` packages together; passed in a narrowed re-run on the same tree. | Not traced. As `BrowserTunnelTest`'s row: an exception an earlier test in the same fork leaked into `runTest`'s handler, so the culprit is that earlier test. Session 8 fixed the one leak that has been named (`TelemetryTest`'s row in §4): an auto-sync tick that outlived its desk's pool. Session 16 fixed a second, a `FakeCloud` channel that outlived its server. This row printed no leak, so whether it was either culprit is unknown; if it fails again, `tasks.test`'s print names the leaker. | 8 |
 | `McpRenderViewTest` "an oversize or non-PNG upload is refused, and ends the render with the reason", `kotlinx.coroutines.test.UncaughtExceptionsBeforeTest` at `McpRenderViewTest.kt:396` | CI run 46510442285 on main (9e5c636, 2026-11-30, the merge of #490), 1 of 5478 tests; the whole `:test` passed locally on the same commit. | Not traced. As `BrowserTunnelTest`'s row: an exception an earlier test in the same fork leaked into `runTest`'s handler. The five rows of this kind name four different victims, so they are most likely one culprit. `tasks.test` now prints each leaked exception's stack trace into the log above the failure (`Leaked into …`), so the next CI occurrence names it without the report artifact. Session 8 fixed the one leak that has been named (`TelemetryTest`'s row in §4): an auto-sync tick that outlived its desk's pool. Session 16 fixed a second, a `FakeCloud` channel that outlived its server. This row printed no leak, so whether it was either culprit is unknown; if it fails again, `tasks.test`'s print names the leaker. | 8 |
-| `SurfaceProgrammerFunctionsTest` "Record appends a new cue to the stack it names, holding every touched value", `TimeoutCancellationException` from `awaitLane`'s 5 s `withTimeout` at `SurfaceProgrammerFunctionsTest.kt:76` (which of the case's two waits, :86 or :89, was not recorded) | Seen locally on `claude/kind-lamport-x5penl` (pyro session 3, uncommitted on fcc37db, 2026-12-05, Linux cloud container), 1 of 5764 tests in 1 of 1 full `:test`; the class passed in a re-run on the same tree. | Not traced. Read rather than reproduced: the signature of the session-10 row in §4 for a sibling case, but that fix was a Record/Update baseline race, which this case (it waits only for `cuesIn(act1)` to reach 1, then 2) does not touch. That leaves the two causes session 10 read and did not reproduce: the JVM-wide serial lane (`onSerialLane` on `historyDispatcher`) held by an earlier test's lane work, or a Record press refused and only logged. Nothing in that session touched `midi/` or the Record path. | |
 
 ## 4. Fixed
 
@@ -58,6 +57,7 @@ The plan's own rules:
 
 | Test | Fixed in | What it was |
 |---|---|---|
+| `SurfaceProgrammerFunctionsTest` "Record appends a new cue to the stack it names, holding every touched value", `TimeoutCancellationException` from `awaitLane`'s 5 s `withTimeout` at `SurfaceProgrammerFunctionsTest.kt:76` | session 17 | Seen locally on `claude/kind-lamport-x5penl` (pyro session 3, uncommitted on fcc37db, 2026-12-05, Linux cloud container), 1 of 5764 tests in 1 of 1 full `:test`; the class passed in a re-run on the same tree. Reproduced, a test fault (D3): every desk in the test JVM shared one serial lane, and closing a desk's pool does not wake a lane job already waiting for its connection, so an ended test's Update could hold the lane for Hikari's 30 s while this case's Record queued behind it. Forced, the lane was held for 30.0 s; unforced, 1 of 3,743 desks under a CPU soak held up the next desk's Record for 29,952 ms. Each desk now has its own lane (`State.surfaceLane`); `SurfaceLaneTest` closes a desk with a press waiting for its connection and records on the next |
 | `RemoteHardeningTest` "a desk with no accounts is closed remotely, so nobody can create the first admin", `kotlinx.coroutines.test.UncaughtExceptionsBeforeTest` at `RemoteHardeningTest.kt:81` | session 16 | Seen locally on `claude/kind-lamport-x5penl` (pyro session 3, uncommitted on fcc37db, 2026-12-05, Linux cloud container), 1 of 1 runs of the `fx`, `routes`, `state`, `sync`, `ai`, `mcp` and `models` packages together; passed in a narrowed re-run on the same tree. The `Leaked into` print named the exception, `RejectedExecutionException: event executor terminated` and then `complete already`, from Ktor's `NettyHttpResponsePipeline`. Reproduced, a fault in the test support (D3): `FakeCloud.close()` stopped its Netty server with a desk's WebSocket channel still open or closing. The coroutine that writes a channel runs on the channel's event loop, and one that ended in that loop's last pass threw out of its own failure handling into the global handler, which keeps it for the next `runTest` in the fork. Forced, 40 of 40 stops leaked it; with nothing forced, 5 of 8,200 stops with the clients closing at the same moment. Which earlier test leaked it in the sighting is not known: any with a desk on the fake could. `close()` now ends its channels, and waits until they have, before it stops the server. |
 | `TracingTest` "a database transaction waits for its connection first, and its SQL carries no values", `IllegalArgumentException` from a `single { … }` at `TracingTest.kt:266` (an inlined line) | session 15 | Seen on #429's CI run 43236693946 (9ed9064, 2026-11-12), 1 of 5077 tests; the `telemetry` package passed 3 of 3 forced runs locally, and the whole `:test` 5077 of 5077 on the same commit. Reproduced, a test fault (D3): the case bound its `db test` transaction to Sentry's root scopes, which `Sentry.init` leaves current on the test's thread, and any thread with no scopes of its own forks the root, transaction included. A connection taken on another thread before the case finished `db test` put a second `db.sql.transaction` span under it. A transaction on a new thread inside that window failed it with the row's exception; it was not seen failing unforced. With the window held open for 20 s, the case's own desk filled it unforced, mostly from the `BindingHealth` and `SurfaceMapService` coroutines it starts. `withTestSentry` now runs its block on a fork of the root, as the desk binds its own transactions. |
 | `RemoteSessionsTest` "revoking more accounts than the deny set holds revokes everything, so it stays bounded", `AssertionError` at `RemoteSessionsTest.kt:138` (`assertRefused`; the status and code were not recorded) | session 14 | Seen locally on `claude/dazzling-archimedes-o2glgs` (busk-surface-mcp, uncommitted on ebe7aae, 2026-12-05, Linux cloud container), 1 of 1 full `./gradlew check shadowJar`; passed alone on the same tree. Reproduced, a test timing fault (D3): the case stamped 4,097 revokes with one `at`, then expected a token dated one second before *now* to be refused. Once the revokes and the open run far enough past a second, that token was minted after the revoke and is rightly not covered. With 2 s injected after the revokes it failed 2 of 2 runs, answering 403 `CLOUD_ACCOUNT_NOT_LINKED`. The revokes alone take 436 to 611 ms idle and 662 to 908 ms under an 8-process CPU soak; it was not seen failing unforced. The token is now dated from the revoke's own `at`. |
@@ -121,7 +121,8 @@ A session's PR is titled *Flaky tests: session N — title*.
 | 13 | A fade the test has to outrun | merged | `claude/happy-clarke-g4rxba` | [#592](https://github.com/cjcormack/lighting7/pull/592) | 9cdda1e |
 | 14 | A clock that runs on while the test works | merged | `claude/busy-pasteur-0qoz7x` | [#594](https://github.com/cjcormack/lighting7/pull/594) | 17cba67 |
 | 15 | A span any thread can join | merged | `claude/nifty-mccarthy-prngml` | [#597](https://github.com/cjcormack/lighting7/pull/597) | fa61653 |
-| 16 | A channel still open when its server stops | in review | `claude/ecstatic-hypatia-qgqgz2` | | |
+| 16 | A channel still open when its server stops | merged | `claude/ecstatic-hypatia-qgqgz2` | [#601](https://github.com/cjcormack/lighting7/pull/601) | 69fa300 |
+| 17 | Lane work that outlives its test | in review | `claude/stoic-lovelace-bqpq4h` | | |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
@@ -942,6 +943,57 @@ Rows: the `RemoteHardeningTest` row. The four session-8 rows printed no leak, so
   not have been theirs. They stay open.
 - **D5.** The forced stop, 10 stops a run, with `FakeCloudTest`, 20 times under an 8-process CPU soak (load
   5.6 to 10.3), on the final code: 20 of 20 passed, with no leak in 200 stops.
+
+### Session 17 — Lane work that outlives its test
+
+Rows: the `SurfaceProgrammerFunctionsTest` "Record appends…" row.
+
+- **What is there (read while drafting, not reproduced).** Every `DefaultSurfaceActions` in the test JVM
+  shares one serial lane (session 10), and nothing waits for a lane job when its test ends. In JUnit's
+  method order *Update writes the programmer back…* runs first in the class, and *Record appends…* is the
+  next case to use the lane, six cases later. *Update writes…* ends when it reads the new value, which the
+  Update has committed but not finished with: `performProgrammerUpdate` goes on to the database again. If
+  `State.shutdown` closes the pool while that job waits for its one connection, the suspicion is that
+  Hikari never wakes it, so it waits out the 30 s `connectionTimeout` (nothing sets one) with the lane
+  held. *Record appends…* then queues behind it, and its first `awaitLane` gives up at 5 s.
+- **Also possible.** Record holds the pool's one connection while it reads the patch
+  (`toCueDetails` under `Fixtures.registerLock`), so a thread holding that lock and wanting the connection
+  would deadlock with it until the same 30 s. And `awaitLane`'s own `cuesIn` can wait for the connection:
+  `withTimeout` only acts at the `delay`, so a long wait there reads as the same timeout. A refused or
+  failed press is only logged, so it would look the same too.
+- **Reproduce (D2).** Hold the pool's connection as `RecordBaselineRaceTest` does until a lane job waits for
+  it, shut that desk down, and time how long the job keeps the lane. Then press Record on a second desk:
+  with the reading right, the case's first wait fails every time with the row's exception. If the job is
+  let go at once, look for the lock order above before anything else.
+- **Code or test (D3).** A desk has one `State` a process and its lane dies with it, so a lane held past
+  its desk is probably the tests' fault; say so if a product path can meet it. The fix is that a desk's
+  lane work has finished, or can no longer hold the lane, before the next test starts. A longer timeout is
+  not the fix. If it is the lock order, that is a code fault the rig could meet.
+- **Siblings.** Every test that presses undo, redo, Record or Update through a real `DefaultSurfaceActions`
+  (`SurfacePlaybackFunctionsTest` and `HistoryControlsTest` among them), as culprit or victim. The fix
+  should cover them without each having to remember it.
+- **Tests.** A test that keeps the reproduction and fails on main. Then the `midi`, `osc`, `history` and
+  `routes` packages locally; the full suite is CI's.
+- **Recipe for D5.** The class and the reproducing test 20 times under an 8-process CPU soak.
+- **Docs.** `testing-engineering.md`, if a rule about lane work outliving its test belongs there.
+- **Result (2026-12-23, Linux cloud container, 4 cores).** The reading held. With the pool's connection
+  held, a surface undo waiting for it and the desk shut down, the undo kept the lane for 30.0 s: closing a
+  Hikari pool does not wake a thread already waiting for a connection. With nothing forced, 3,743 desks
+  each pressed Record and Update as *Update writes…* does and shut down as soon as the new value could be
+  read, under an 8-process CPU soak. One of them held up the next desk's Record, for 29,952 ms. The fault is
+  the tests' (D3): the rig runs one desk a process, so no other desk's press can queue behind its lane.
+- **Fix.** The lane is now the desk's (`State.surfaceLane`, a `SurfaceLane`), where it was on
+  `DefaultSurfaceActions`' companion. Every `DefaultSurfaceActions` of a desk still shares one lane, so
+  presses run in the same order. A stuck job still waits out its 30 s, on its own desk's lane. The
+  alternative was to wait for the lane in `State.shutdown`, which would take those 30 s or need a bound that
+  leaves the gap. `SurfaceLaneTest` keeps the forced case; with one lane shared by the JVM, as on main, it
+  failed 3 of 3 runs.
+- **Siblings.** The change covers them: no test's lane work can reach another's desk.
+- **The lock order.** Read, not found: a patch rebuild reads the database before it takes
+  `Fixtures.registerLock`, and opens no transaction under it.
+- **D5.** `SurfaceProgrammerFunctionsTest`, `SurfaceLaneTest` and `RecordBaselineRaceTest`, whose
+  connection hold moved to `testsupport`, 20 times under an 8-process CPU soak (load 12.9 to 14.1): 20 of 20
+  passed.
 
 ## 6. Adding a session
 

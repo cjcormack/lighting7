@@ -513,13 +513,13 @@ that is not a database fact, so `SurfaceFeedbackPublisher` collects `WindowRegis
 name set) and re-runs `invalidateHealth` on every change. `FU-WINDOWS-NAME-ADDRESSED-BINDING` is the
 item for when duplicate names ever matter.
 
-**The serial lane** is `DefaultSurfaceActions`' one-at-a-time dispatcher and mutex: Undo, Redo, Record
-and Update run there in press order, off the input's thread, since each opens transactions or reloads,
-under the input's `WriteOrigin` so their writes are the surface's own in the history. A press queued
-behind a project switch is dropped when it reaches the head of the lane. A press of another function
-made while the lane is busy can land before a queued Record reads the programmer, which is accepted.
-Clear acts at once: it opens no transaction and reloads nothing, and queued it would wipe what was
-written after the press.
+**The serial lane** (`State.surfaceLane`, a `SurfaceLane`) is the desk's one-at-a-time dispatcher and
+mutex: Undo, Redo, Record and Update run there in press order, off the input's thread, since each opens
+transactions or reloads, under the input's `WriteOrigin` so their writes are the surface's own in the
+history. A press queued behind a project switch is dropped when it reaches the head of the lane. A press
+of another function made while the lane is busy can land before a queued Record reads the programmer,
+which is accepted. Clear acts at once: it opens no transaction and reloads nothing, and queued it would
+wipe what was written after the press.
 
 **Health** is the subject's — a fixture or group (with the attribute a level or flash writes on some
 head `Heads.of` reaches, elements included, each judged as cue authoring judges a cell), a fixture's
@@ -974,7 +974,7 @@ empty snapshot. `SurfaceSocket` sends the connect burst from the tracker's store
 | `ControlSurfaceBindingService` cache mutations | per-project `Mutex` via `lockFor(projectId)` | ConcurrentHashMap reads |
 | `ProgrammerStore` | any thread | lock-free `ConcurrentHashMap` slot stacks |
 | Cue stack dispatch | `GlobalScope` (fire-and-forget) | service's own coordination |
-| Undo, Redo, Record, Update | the serial lane: `Dispatchers.IO.limitedParallelism(1)` on `GlobalScope` | one `Mutex`, in press order |
+| Undo, Redo, Record, Update | the serial lane (`State.surfaceLane`): `Dispatchers.IO.limitedParallelism(1)` on `GlobalScope` | one `Mutex`, in press order |
 
 The router thread never blocks on show services. The one continuous target that does real work on it is `SelectionFan`: a turn runs the fan route's resolve synchronously under the fan's monitor, and reads the rig order — a database transaction — once per gesture, not once per detent, as a stage fan reads its placements. Programmer store mutations are lock-free (the engine's publish serialises on its own lock). Cue stack operations and fire-cue dispatches land on `GlobalScope` so the router keeps draining MIDI events even during slow cue transitions.
 
