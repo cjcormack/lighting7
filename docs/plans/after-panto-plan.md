@@ -20,7 +20,7 @@ twenty-three are in the sessions below.
 Two things outside this plan set part of its order:
 
 - [`cue-transitions-plan.md`](cue-transitions-plan.md) session 3 puts a strobe channel on a fading lane, so
-  it waits for session 2 here, which decides which channels must not fade.
+  it waits for [`stepped-channels-plan.md`](stepped-channels-plan.md), which session 2 here designs.
 - [`ui-latency-plan.md`](ui-latency-plan.md) session 4 re-measures how long a cue edit delays a GO, which
   session 6 here reads if it has landed.
 
@@ -68,6 +68,7 @@ is, it goes into `followups.md` as Rejected, with the reason.
 
 - **Cue transitions** works in the crossfade code that session 3 here fixes. Whichever lands second reads
   the other's change first.
+- **Stepped channels**, session 2's plan, changes the same crossfade code. The same rule applies.
 - **UI latency** redraws the sheets that sessions 7, 9 and 11 here add to, and those sessions follow the
   drawing and saving rules it has set by then.
 - Several plans move the sync format version and the database step. Take the next free number.
@@ -85,8 +86,8 @@ title*. Never merge a later session's PR before an earlier one.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | GO BACK without the swing | in review | `claude/friendly-lovelace-zdx2vs` | | |
-| 2 | Design: channels that must not fade | planned | | | |
+| 1 | GO BACK without the swing | merged | `claude/friendly-lovelace-zdx2vs` | [#605](https://github.com/cjcormack/lighting7/pull/605) | `fc7db7ebc` |
+| 2 | Design: channels that must not fade | in review | `claude/epic-noether-fhjwyc` | | |
 | 3 | Loose holds under a crossfade | planned | | | |
 | 4 | Design: show schedule, reset and a run's slot | planned | | | |
 | 5 | The WAL on quit | planned | | | |
@@ -302,7 +303,8 @@ against the cue transitions plan as it then stands: its Position lane, *Transiti
 
 **Settle:**
 
-- What counts as a lit move worth reporting, movement FX included, by distance, speed and brightness.
+- What counts as a lit move worth reporting, movement FX included, by distance, speed and brightness. A
+  beam channel counts too: a Revolution's iris was seen moving while lit.
 - Where a stack's lit moves are listed, and what the operator can do from the list.
 - How a head's path is drawn on the Stage view and in the *Transition* tab.
 - Which mitigations are in: dipping the head, delaying or slowing the move, easing an FX to rest, other heads
@@ -355,7 +357,7 @@ As recorded during and just after the run. *From* is where each came from.
 | [`AP-GO-HOLDS-SURFACE`](#ap-go-holds-surface) | 6 | Cues, surfaces | the soak test of the WAL change |
 | [`AP-SOAK-HARNESS`](#ap-soak-harness) | 6 | Testing | the soak test of the WAL change |
 | [`AP-BACK-MOVE-IN-DARK`](#ap-back-move-in-dark) | 1 | Cues | running the pantomime |
-| [`AP-STEPPED-CHANNELS`](#ap-stepped-channels) | 2 | Cues, fixtures | running the pantomime |
+| [`AP-STEPPED-CHANNELS`](#ap-stepped-channels) | 2, then [`stepped-channels-plan.md`](stepped-channels-plan.md) | Cues, fixtures | running the pantomime |
 | [`AP-LIT-MOVES`](#ap-lit-moves) | 12 | Cues, programmer | programming the pantomime |
 | [`AP-SHOW-SCHEDULE`](#ap-show-schedule) | 4 | Show time | running the pantomime |
 | [`AP-RUN-SLOT`](#ap-run-slot) | 4 | Show time, FE | running the pantomime |
@@ -640,24 +642,20 @@ fade, and *Late*.
 
 **Channels that must not fade.** Some channels a head needs in order to work at all are faded with
 everything else. The Orbits strobe on the way up and down, as their strobe channel runs between 0 and 97%.
-Iris and other beam channels do the same kind of thing.
+Two corrections from session 2. The MAC 250 and Robe 575 have a fault of the same cause: their shutters open
+late on a fade up and shut early on a fade down. The iris Chris saw was a Source Four Revolution's, moving
+while lit, which is a real fade and is now in [`AP-LIT-MOVES`](#ap-lit-moves).
 
-97% is DMX 248, the Orbit 70's *LEDs open* band, and 0 is its *LEDs off* band. Everything between is strobe,
-pulse and random flash (`fixture/dmx/Gear4MusicOrbit70Fixture.kt`). The desk already knows this, as the
+97% is DMX 248, the Orbit 70's *LEDs open* band, and 0 is its *LEDs off* band. Between are strobe, pulse
+and random flash, with narrow open bands among them (`fixture/dmx/Gear4MusicOrbit70Fixture.kt`). The desk already knows this, as the
 channel declares its `StrobeBand`s, but the channel is a slider, and `CueAssignmentResolver` blends every
 slider in a straight line. Only a `DmxFixtureSetting` changes in one step, half way. The Robe ColorSpot 575's
 iris likewise has pulse bands beside its proportional range (`activeMin` / `activeMax`).
 
-[`cue-transitions-plan.md`](cue-transitions-plan.md) does not cover this. Its *settings change at* (D6) is for
-stepped settings on Colour and Beam lanes, while a strobe channel is a slider in the Intensity family, so it
-would fade along the *Intensity up* and *Intensity down* lanes. Settle this before that plan's session 3, or
-as part of it.
-
-**Then**: blend within a proportional range and step between bands, using the bands the fixture declares.
-Decide when the step falls: a shutter should open before the level comes up and close after it has gone,
-which half way does not give. Decide also what a cue that sets no strobe means on a head whose 0 is closed.
-List every fixture type's banded sliders, and check every path that fades: a cue's crossfade, a release, a
-programmer fade, a playback fader's level, Move in dark's ramp and a fade under an FX.
+**Designed** in [`stepped-channels-plan.md`](stepped-channels-plan.md), which carries the work: the four types
+that are dark at 0 rest open, a fade between two strobe settings follows the lit side, two values inside one
+setting still fade, and iris, frost, speed and list-type sliders get rules of their own.
+[`cue-transitions-plan.md`](cue-transitions-plan.md) session 3 waits for it.
 
 ### `AP-LIT-MOVES`
 
@@ -667,9 +665,12 @@ cannot help a head lit on both sides, and a venue like TCH has too few fixtures 
 This needs design work first; what is wanted is tools to understand, see and mitigate these moves.
 
 What exists: the stack's static plan already names heads that will move lit into a cue, and why
-(`MoveInDarkPlanner.staticPlan`, `LIT_BEFORE` and the other reasons), but it compares the two cues' position
-rows only. A head swinging on a movement FX over the same stored position is not listed, which is the
-Shehds' case. The transitions plan adds a Position lane, a *Transition* tab and scrubbing on the Stage view.
+(`MoveInDarkPlanner.staticPlan`, `LIT_BEFORE` and the other reasons), but it compares the two cues' rows only,
+in the families the stack's Move in dark moves. A head swinging on a movement FX over the same stored position
+is not listed, which is the Shehds' case. The transitions plan adds a Position lane, a *Transition* tab and
+scrubbing on the Stage view.
+
+A Source Four Revolution's iris was also seen moving while lit (session 2), so beam channels count too.
 
 **Then**: explore these, starting from the pantomime's own worst GOs:
 
