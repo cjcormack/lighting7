@@ -311,6 +311,28 @@ class CueCrossfadeHtpTest {
     }
 
     @Test
+    fun `a paced release that joins its GO's fade late crosses from where it stands`() = runTest {
+        for ((late, cancelled) in listOf(16 to false, 300 to false, 300 to true)) {
+            val rig = Rig(this)
+            rig.cue(OUT, 102, LOW)
+            rig.cue(IN, 102, HIGH, weight = 0.0)
+            rig.start(this, STACK, null, IN)
+            advance(late)
+            rig.driver.startRelease(OTHER_STACK, mapOf(OUT to 1.0), FADE_MS.toLong(), EasingCurve.LINEAR, backgroundScope, pacedBy = STACK)
+            advance(200)
+            if (cancelled) {
+                val before = rig.engine.cueLayer.fadeWeightOf(OUT)
+                rig.driver.detach(STACK)
+                advance(16)
+                val after = rig.engine.cueLayer.fadeWeightOf(OUT)
+                assertTrue(after in before - 0.05..before, "the release goes on alone from $before, not $after")
+            } else {
+                assertEquals(setOf(102), levels(rig, FADE_MS).toSet(), "joined $late ms in")
+            }
+        }
+    }
+
+    @Test
     fun `a stack stopped as it crosses from another goes out from their blend`() = runTest {
         val rig = Rig(this)
         rig.cuePair(204, 204)

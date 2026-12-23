@@ -94,6 +94,15 @@ internal class CueCrossfadeDriver(
          * one is outgoing — dropped at the end, by [cancel], or taken out by [forgetOutgoing].
          */
         val releasing: MutableMap<Int, Double> = ConcurrentHashMap()
+
+        /** How much of the shared fade was left when this release joined its pacer: its cues go down over that. */
+        @Volatile var leftAtJoin: Double = 1.0
+
+        /** Each releasing cue's weight with [left] of the fade to go. */
+        fun releaseWeights(left: Double): Map<Int, Double> {
+            val kept = if (leftAtJoin <= 0.0) 0.0 else (left / leftAtJoin).coerceIn(0.0, 1.0)
+            return releasing.mapValues { (_, from) -> from * kept }
+        }
     }
 
     private val fades = ConcurrentHashMap<Int, Fade>()
@@ -151,7 +160,8 @@ internal class CueCrossfadeDriver(
      * which the caller has already [detach]ed.
      *
      * With [pacedBy], a stack whose GO fade is running over the same [durationMs] and [easingCurve], the
-     * release starts on that fade's clock and is ticked by its loop; otherwise it runs on its own from now.
+     * release joins that fade's clock and is ticked by its loop, going down from where it stands over what
+     * is left of it; otherwise it runs on its own from now.
      */
     fun startRelease(
         stackId: Int,
@@ -173,6 +183,7 @@ internal class CueCrossfadeDriver(
         val paced = pacer != null && synchronized(pacer) {
             if (pacer.ridersGone) return@synchronized false
             fade.startedAtMs = pacer.startedAtMs
+            fade.leftAtJoin = 1.0 - easingCurve.apply(progressOf(pacer))
             pacer.riders += fade
             true
         }
@@ -335,7 +346,7 @@ internal class CueCrossfadeDriver(
             val updates = buildMap {
                 if (outgoingCueId != null) put(outgoingCueId, 1.0 - easedProgress)
                 if (incomingCueId != null) put(incomingCueId, incomingWeight)
-                for (rider in riders) for ((cueId, from) in rider.releasing) put(cueId, from * (1.0 - easedProgress))
+                for (rider in riders) putAll(rider.releaseWeights(1.0 - easedProgress))
             }
             fade.incomingWeight = incomingWeight
             fxEngine.cueLayer.updateFadeWeights(updates, leaving = updates.keys - setOfNotNull(incomingCueId))
@@ -354,8 +365,7 @@ internal class CueCrossfadeDriver(
     private suspend fun runRelease(fade: Fade) {
         while (true) {
             val progress = progressOf(fade)
-            val remaining = 1.0 - fade.easingCurve.apply(progress)
-            val updates = fade.releasing.mapValues { (_, from) -> from * remaining }
+            val updates = fade.releaseWeights(1.0 - fade.easingCurve.apply(progress))
             if (updates.isNotEmpty()) fxEngine.cueLayer.updateFadeWeights(updates, leaving = updates.keys)
             if (progress >= 1.0) break
             delay(CROSSFADE_TICK_MS)
