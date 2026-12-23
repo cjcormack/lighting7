@@ -1350,7 +1350,9 @@ layerSource?}` per emitter, because that colour's bytes came from two contributo
 [`lighting-composition-model.md`](lighting-composition-model.md) §"A bundled emitter's own row
 beats the colour's copy"). A `CUE` key a stack's Move in dark holds carries `moveInDark`
 `{stackId, targetEntryId, targetCueId, label}` (omitted otherwise), the cue the head is moved for, and
-no `cueId`, so the fixture sheet's chip reads *Move in dark · Q12*.
+no `cueId`, so the fixture sheet's chip reads *Move in dark · Q12*. A position key on which a stack keeps a dark
+head where it stood, with no move for it, is a `CUE` entry with the stack as `cueStackId` and neither `cueId`
+nor `moveInDark`; the chip reads *Cue*.
 
 **`KeyStackLayerDto`** is one layer of an attribute's stack (`ProvenanceService.keyStack`), listed
 top first: `PARK` (its `parkedChannels`), `PROGRAMMER_FX` (an FX in the programmer band),

@@ -1771,6 +1771,11 @@ which would otherwise outrank it. Whether a head moves is its target cue's setti
 inside the resolver is gone (move-in-dark plan D13). See `docs/cue-stacks-engineering.md` §"Move in
 dark".
 
+A second contributor of the stack's holds each head a GO took dark at the position it had, so with nothing
+pointing it the head stays there instead of falling to neutral. Its rows compose only while no other row points
+the head, so no crossfade blends with them, save that of a cue of the stack's that flies the head in
+([cue-stacks-engineering.md](cue-stacks-engineering.md) §"Move in dark").
+
 For `HTP` categories across multiple contributors, each contributor's value is scaled by its own fade weight before being folded with `max`.
 
 ### Per-row fade time

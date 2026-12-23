@@ -15,6 +15,7 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 
 | Item | What it proves | Origin |
 |---|---|---|
+| [`FU-MANUAL-BACK-MOVE-IN-DARK`](#fu-manual-back-move-in-dark) | GO BACK from a cue lighting the FOH Revolutions leaves them still, a GO forward into a dark cue holds them until their move starts, and a cue that lights one with no position brings it up at neutral | [After panto](after-panto-plan.md) S1, 2026-12-23 |
 | [`FU-MANUAL-UV-GLOW`](#fu-manual-uv-glow) | the Hall's UV scene in `render_view`, its glows set through `set_scene`, matches a photo from the same seat: the UV flood's beam barely shows in haze, its pool is a dark violet, and only what is UV-painted glows, in the right colours and about as bright | [UV light](completed/uv-light-plan.md) S4, 2026-12-22 |
 | [`FU-MANUAL-SHOW-TIME`](#fu-manual-show-time) | a dress run of the show records its pre-show, both acts with their scenes, the interval and Down, and GO BACK changes nothing; the chip reads right at every width on the desk, a laptop and the phone runner; the run report shows Act 1's scenes against the performance average; a run synced to a second desk keeps its runs; a run not recorded leaves nothing; Claude answers how long Act 2 ran and tags tonight's run | [Show time](completed/show-time-plan.md) S5, 2026-12-08 |
 | [`FU-MANUAL-TWINSHOT-FIRE`](#fu-manual-twinshot-fire) | a Twin Shot fires one tube, both tubes from *fire all loaded*, and a tube fired while its partner's fire is held, each with the tube's channel raised before the master; a cue event's 2 s fire sets off every tube; a held panel fire keeps the channels up until let go | Confetti fire sequence, 2026-12-07 |
@@ -195,6 +196,25 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 | [`FU-MANUAL-FX-TEMPLATE-PADS`](#fu-manual-fx-template-pads) | a palette that holds an FX is authored, busked and tracked exactly as a value palette is | FX templates, 2026-09-02 |
 | [`FU-MANUAL-BUSK-LAYOUT`](#fu-manual-busk-layout) | the page the operator built runs a show: banks, solo across all three kinds, and pads placed from elsewhere | Busk layout, 2026-09-05 |
 | [`FU-MANUAL-TEMPLATE-EMITTERS`](#fu-manual-template-emitters) | an explicitly-set white / amber / UV reaches the light, and a colour palette that names one refuses as a whole | Template emitters, 2026-09-09 |
+
+---
+
+## `FU-MANUAL-BACK-MOVE-IN-DARK`
+
+**What it proves**: *a head a GO takes dark stays where it is* on a stack using Move in dark.
+
+**Why it is here**: the tests read DMX from a mock controller; only the units show that nothing travels.
+
+**Test**, on the FOH Balcony Revolutions, with a stack at Move in dark's defaults (Early, 1 s, 2 s): Q1 lights
+them at one position, Q2 takes them out and sets no position, Q3 lights them at another, Q4 takes them out,
+Q5 lights them with no position.
+
+1. **GO BACK.** GO to Q3, let the fade end, then BACK to Q2. The heads fade out and do not move, then or
+   after the delay. Do it again pressing BACK half way up Q3's fade.
+2. **GO forward.** From Q1, GO Q2: the heads stay at Q1's position for about a second after they go dark,
+   then move once, straight to Q3's.
+3. **No move planned.** GO Q3, then Q4: the heads stay at Q3's position. GO Q5: they travel to neutral as it
+   comes up.
 
 ---
 

@@ -495,6 +495,11 @@ class CueAssignmentLayer internal constructor(
         layerResolver.snapshotOf(rows, CueAssignmentResolver.FadeWeights(HashMap(cueFadeWeights), HashMap(handoverByCue)))
     }
 
+    /** Every published row but Move in dark's contributors'. */
+    internal fun cueRows(): List<CueAssignmentResolver.Assignment> = publisher.locked {
+        cueAssignments.filterKeys { MoveInDarkService.stackOfContributor(it) == null }.values.flatten()
+    }
+
     /** Whether [cueId] has Layer 4 rows published. */
     fun hasAssignments(cueId: Int): Boolean = publisher.locked { cueId in cueAssignments }
 
@@ -525,11 +530,14 @@ class CueAssignmentLayer internal constructor(
      * Rows carry their stored `fadeWeight` (always 1.0 — live crossfade progress lives in
      * `cueFadeWeights` and is applied at republish time), so the result describes the settled
      * look rather than a cue caught mid-crossfade.
+     *
+     * The places Move in dark holds dark heads in are left out: a cue that lights one without
+     * pointing it takes it to neutral.
      */
     fun assignmentsExcludingCues(cueIds: Set<Int>): List<CueAssignmentResolver.Assignment> =
         publisher.locked {
             cueAssignments.entries
-                .filter { it.key !in cueIds }
+                .filter { it.key !in cueIds && !MoveInDarkService.isPlaceContributor(it.key) }
                 .flatMap { it.value }
         }
 
@@ -567,6 +575,29 @@ class CueAssignmentLayer internal constructor(
     }
 
     /**
+     * The [places] that compose beside [rows]: a head's place stands in only while no other row points
+     * the head, so a cue lands and leaves over one as it does over neutral, with nothing to cross to.
+     * The exception is the cue that flies the head in ([CueAssignmentResolver.Assignment.flyInCueId]),
+     * which crosses from the place when it alone points the head, through the same attributes. Of two
+     * stacks' places on one head the higher stack's stands.
+     */
+    private fun standingPlaces(
+        places: List<CueAssignmentResolver.Assignment>,
+        rows: List<CueAssignmentResolver.Assignment>,
+    ): List<CueAssignmentResolver.Assignment> {
+        val pointing = rows.filter(MoveInDarkPlanner::points).groupBy { it.targetKey }
+        return places.groupBy { it.targetKey }.flatMap { (head, all) ->
+            val top = all.maxOf { it.priority }
+            val place = all.filter { it.priority == top }
+            val over = pointing[head] ?: return@flatMap place
+            val flyIn = place.first().flyInCueId
+            val sameAttributes = over.mapTo(HashSet()) { it.attribute } ==
+                place.filter(MoveInDarkPlanner::points).mapTo(HashSet()) { it.attribute }
+            if (over.all { it.cueId == flyIn } && sameAttributes) place else emptyList()
+        }
+    }
+
+    /**
      * Callers hold the publish lock. [weightsOnly] marks a crossfade weight tick: the
      * assignment set is unchanged since the last full republish, so neither the flat row list
      * nor the resolver's cook nor the winner maps are rebuilt — see
@@ -599,7 +630,9 @@ class CueAssignmentLayer internal constructor(
             layerResolver.reweightAssignments(weights)
         } else {
             val flat = ArrayList<CueAssignmentResolver.Assignment>()
-            for (list in cueAssignments.values) flat.addAll(list)
+            val places = ArrayList<CueAssignmentResolver.Assignment>()
+            for ((id, list) in cueAssignments) (if (MoveInDarkService.isPlaceContributor(id)) places else flat).addAll(list)
+            if (places.isNotEmpty()) flat.addAll(standingPlaces(places, flat))
             layerResolver.applyAssignments(flat, weights)
         }
         // `&& !weightsOnly` belongs here rather than to the callers: a weight tick is a republish

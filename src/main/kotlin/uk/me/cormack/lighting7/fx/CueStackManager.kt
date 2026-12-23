@@ -452,7 +452,7 @@ class CueStackManager(
 
         // Move in dark's contributor goes above the incoming cue before it arrives.
         val goPriority = stackPriority(holds.ranks.placeOf(stackId), cueData.sortOrder)
-        moveInDark?.beforeGo(stackId, entryId, goPriority, moveInDarkGo)
+        moveInDark?.beforeGo(stackId, entryId, cueData.cueId, goPriority, moveInDarkGo)
         // The incoming entry's hold first, then the outgoing's: a GO between two entries of one cue
         // then never lets it go, and nothing on stage moves.
         val incoming = holds.acquire(

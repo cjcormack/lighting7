@@ -1,5 +1,10 @@
 package uk.me.cormack.lighting7.fx
 
+import io.ktor.client.call.body
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.http.ContentType
+import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -14,15 +19,21 @@ import uk.me.cormack.lighting7.models.CueStackEntryKind
 import uk.me.cormack.lighting7.models.CueStackType
 import uk.me.cormack.lighting7.models.DaoCue
 import uk.me.cormack.lighting7.models.DaoCueAttributeAssignment
+import uk.me.cormack.lighting7.models.DaoCueLayer
 import uk.me.cormack.lighting7.models.DaoCueStack
 import uk.me.cormack.lighting7.models.DaoCueStackEntry
+import uk.me.cormack.lighting7.models.DaoLook
 import uk.me.cormack.lighting7.models.DaoProject
+import uk.me.cormack.lighting7.models.LookFxDto
 import uk.me.cormack.lighting7.models.MoveInDarkSettings
 import uk.me.cormack.lighting7.models.moveInDarkSettings
 import uk.me.cormack.lighting7.plugins.MoveInDarkPositionDto
 import uk.me.cormack.lighting7.plugins.toMessage
+import uk.me.cormack.lighting7.routes.CreateLookRequest
+import uk.me.cormack.lighting7.routes.LookDetails
 import uk.me.cormack.lighting7.testsupport.LocateTestSupport
 import uk.me.cormack.lighting7.testsupport.RouteIntegrationTest
+import uk.me.cormack.lighting7.testsupport.jsonClient
 import uk.me.cormack.lighting7.testsupport.mountTestApp
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
@@ -712,5 +723,473 @@ class MoveInDarkServiceTest : RouteIntegrationTest() {
             collector.cancel()
         }
     }
-}
 
+    // ─── A head a GO takes dark stays where it is ───────────────────────────────────────────
+
+    private val neutral = 128 to 128
+
+    /** One cue of [seedList]: its rows on the spot, null for none. */
+    private data class Q(val dimmer: Int, val position: String? = null, val fadeMs: Long = 200)
+
+    private fun newCue(name: String, q: Q): DaoCue = DaoCue.new {
+        project = DaoProject.findById(projectId)!!
+        this.name = name
+        fadeDuration = Duration.ofMillis(q.fadeMs)
+    }.also { cue ->
+        listOfNotNull("dimmer" to "${q.dimmer}", q.position?.let { "position" to it }).forEachIndexed { index, (attribute, value) ->
+            DaoCueAttributeAssignment.new {
+                this.cue = cue; targetType = "fixture"; targetKey = "spot"
+                this.attribute = attribute; this.value = value; sortOrder = index
+            }
+        }
+    }
+
+    /** A stack of [cues], waiting 200 ms and moving over 300: its id and its entries' ids. */
+    private fun seedList(
+        vararg cues: Q,
+        settings: MoveInDarkSettings.() -> MoveInDarkSettings = { this },
+        patch: Boolean = true,
+        name: String = "Act 1",
+    ): Pair<Int, List<Int>> {
+        if (patch) LocateTestSupport.seedFixture(state, projectId, "fusion-100-spot-mkii-15ch", "spot", 1)
+        return transaction(state.database) {
+            val stack = DaoCueStack.new {
+                project = DaoProject.findById(projectId)!!
+                this.name = name; loop = false; type = CueStackType.STACK.name; sortOrder = if (patch) 0 else 1
+                moveInDarkSettings = MoveInDarkSettings.NEW_STACK.copy(
+                    on = true, delay = Duration.ofMillis(200), time = Duration.ofMillis(300),
+                ).settings()
+            }
+            stack.id.value to cues.mapIndexed { index, q ->
+                DaoCueStackEntry.new {
+                    this.stack = stack; cue = newCue("$name $index", q); ordinal = index + 1.0; cueNumber = "${index + 1}"
+                }.id.value
+            }
+        }
+    }
+
+    /** GO [entry], which brings the spot up at [at], and wait for its fade and hand-over to end. */
+    private fun goLit(stackId: Int, entry: Int, at: Pair<Int, Int>) {
+        manager.activateEntry(state, stackId, entry)
+        awaitUntil("lit at $at") { value(dimmer) == 255 && place() == at && !contributorPublished(stackId) }
+    }
+
+    /** Each write to pan since [from], with its fade. */
+    private fun panWrites(from: Int) = changesTo(pan, from).map { it.newValue.toInt() to it.fadeMs }
+
+    private fun place() = value(pan) to value(tilt)
+
+    private fun places(samples: List<Triple<Int, Int, Int>>) = samples.map { it.first to it.second }.toSet()
+
+    @Test
+    fun `GO BACK from a cue lighting a moved head to the dark cue before it leaves the head still`() = testApplication {
+        mountTestApp(state)
+        val (stack, q) = seedList(Q(255, "10,10"), Q(0), Q(255, "200,100"))
+        goLit(stack, q[0], 10 to 10)
+        manager.activateEntry(state, stack, q[1])
+        awaitUntil("set for Q12") { place() == 200 to 100 }
+        goLit(stack, q[2], 200 to 100)
+
+        val from = changeCount()
+        manager.activateEntry(state, stack, q[1])
+        // The fade, the delay, the move and some more.
+        val samples = sample(1_200)
+        assertEquals(0, value(dimmer), "Q11 took it out")
+        assertEquals(setOf(200 to 100), places(samples), "it never left")
+        assertEquals(emptyList(), changesTo(pan, from) + changesTo(tilt, from), "nor was it sent anywhere")
+        assertEquals(MoveInDarkService.HeadState.SET, manager.moveInDark!!.statusOf(stack).getValue("spot").state)
+    }
+
+    @Test
+    fun `a GO BACK during the fade up leaves the head still`() = testApplication {
+        mountTestApp(state)
+        val (stack, q) = seedList(Q(255, "10,10"), Q(0), Q(255, "200,100", fadeMs = 1_000))
+        goLit(stack, q[0], 10 to 10)
+        manager.activateEntry(state, stack, q[1])
+        awaitUntil("set for Q12") { manager.moveInDark!!.statusOf(stack)["spot"]?.state == MoveInDarkService.HeadState.SET }
+        manager.activateEntry(state, stack, q[2])
+        awaitUntil("part way up") { value(dimmer) in 40..200 }
+
+        val from = changeCount()
+        manager.activateEntry(state, stack, q[1])
+        assertEquals(setOf(200 to 100), places(sample(1_200)))
+        assertEquals(emptyList(), changesTo(pan, from) + changesTo(tilt, from))
+        assertEquals(0, value(dimmer))
+    }
+
+    @Test
+    fun `a GO forward out of a lit cue holds the head until its planned move`() = testApplication {
+        mountTestApp(state)
+        val (stack, q) = seedList(Q(255, "10,10"), Q(0), Q(255, "200,100"))
+        goLit(stack, q[0], 10 to 10)
+
+        val from = changeCount()
+        manager.activateEntry(state, stack, q[1])
+        assertEquals(listOf(10 to 10, 200 to 100), sample(1_200).map { it.first to it.second }.distinct(), "from Q10's place to Q12's")
+        assertEquals(listOf(200 to 300L), panWrites(from), "one move, over the move time")
+    }
+
+    @Test
+    fun `under Late a head stays where a GO left it until the GO before its cue`() = testApplication {
+        mountTestApp(state)
+        val (stack, q) = seedList(
+            Q(255, "10,10"), Q(0), Q(0), Q(255, "200,100"),
+            settings = { copy(whenMode = uk.me.cormack.lighting7.models.MoveInDarkWhen.LATE) },
+        )
+        goLit(stack, q[0], 10 to 10)
+        manager.activateEntry(state, stack, q[1])
+        assertEquals(setOf(10 to 10), places(sample(1_000)), "not next yet")
+        manager.activateEntry(state, stack, q[2])
+        assertEquals(listOf(10 to 10, 200 to 100), sample(1_000).map { it.first to it.second }.distinct())
+    }
+
+    @Test
+    fun `a dark head no cue ahead lights stays where it is, through a snap and a second dark cue`() = testApplication {
+        mountTestApp(state)
+        val (stack, q) = seedList(Q(255, "10,10"), Q(0, fadeMs = 0), Q(0))
+        goLit(stack, q[0], 10 to 10)
+        val from = changeCount()
+        manager.activateEntry(state, stack, q[1])
+        assertEquals(setOf(10 to 10), places(sample(600)))
+        manager.activateEntry(state, stack, q[2])
+        assertEquals(setOf(10 to 10), places(sample(600)))
+        assertEquals(emptyList(), changesTo(pan, from), "not even for a frame")
+        assertNull(
+            state.show.fxEngine.cueLayer.cuesOnly().state[CueAssignmentResolver.Key.fixture("spot", "position")],
+            "no cue points it, so Record sees nothing",
+        )
+    }
+
+    @Test
+    fun `a cue that lights a held head with no position takes it to neutral at its GO, while it is dark`() = testApplication {
+        mountTestApp(state)
+        val (stack, q) = seedList(Q(255, "10,10"), Q(0), Q(255, fadeMs = 600))
+        goLit(stack, q[0], 10 to 10)
+        manager.activateEntry(state, stack, q[1])
+        assertEquals(setOf(10 to 10), places(sample(800)), "dark, with nothing to move it for")
+
+        val from = changeCount()
+        manager.activateEntry(state, stack, q[2])
+        val lit = sample(900).filter { it.third > 0 }
+        assertTrue(lit.isNotEmpty(), "it came up")
+        assertEquals(setOf(neutral), places(lit))
+        assertEquals(listOf(128 to 0L), panWrites(from))
+    }
+
+    @Test
+    fun `a cue set Off flies a held head in from where it stood`() = testApplication {
+        mountTestApp(state)
+        val (stack, q) = seedList(Q(255, "10,10"), Q(0), Q(255, "200,100", fadeMs = 600))
+        transaction(state.database) {
+            DaoCueStackEntry[q[2]].cue!!.moveInDarkSettings =
+                uk.me.cormack.lighting7.models.CueMoveInDarkSettings(uk.me.cormack.lighting7.models.CueMoveInDarkMode.OFF)
+        }
+        goLit(stack, q[0], 10 to 10)
+        manager.activateEntry(state, stack, q[1])
+        assertEquals(setOf(10 to 10), places(sample(800)))
+
+        manager.activateEntry(state, stack, q[2])
+        val pans = sample(900).map { it.first }
+        assertEquals(pans.sorted(), pans, "straight there, from 10 up")
+        assertTrue(pans.any { it in 20..100 }, "in the fade: $pans")
+        assertEquals(200 to 100, place())
+    }
+
+    @Test
+    fun `a target that no longer lights the head leaves it where it was moved when no cue points it`() = testApplication {
+        mountTestApp(state)
+        val (stack, q) = seedList(Q(255, "10,10"), Q(0), Q(255, "200,100"))
+        goLit(stack, q[0], 10 to 10)
+        manager.activateEntry(state, stack, q[1])
+        awaitUntil("set for Q12") { manager.moveInDark!!.statusOf(stack)["spot"]?.state == MoveInDarkService.HeadState.SET }
+        setRow(transaction(state.database) { DaoCueStackEntry[q[2]].cueId!! }, "dimmer", "0")
+        state.show.fixtures.cueListChanged()
+        awaitUntil("the move let go") { !contributorPublished(stack) }
+        assertEquals(setOf(200 to 100), places(sample(500)))
+    }
+
+    @Test
+    fun `a press that lights a held head with no position takes it to neutral over the move time`() = testApplication {
+        mountTestApp(state)
+        val (stack, q) = seedList(Q(255, "10,10"), Q(0))
+        val press = transaction(state.database) { newCue("Flash", Q(255, fadeMs = 0)).id.value }
+        goLit(stack, q[0], 10 to 10)
+        manager.activateEntry(state, stack, q[1])
+        assertEquals(setOf(10 to 10), places(sample(500)))
+
+        val from = changeCount()
+        manager.holds.takeLooseCue(state, press)
+        awaitUntil("neutral, lit") { place() == neutral && value(dimmer) == 255 }
+        assertEquals(listOf(128 to 300L), panWrites(from))
+    }
+
+    @Test
+    fun `a held head goes back to its place after a press that points it, and stays there when the programmer lights it`() = testApplication {
+        mountTestApp(state)
+        val (stack, q) = seedList(Q(255, "10,10"), Q(0))
+        val press = transaction(state.database) { newCue("Aim", Q(255, "90,140", fadeMs = 0)).id.value }
+        goLit(stack, q[0], 10 to 10)
+        manager.activateEntry(state, stack, q[1])
+        awaitUntil("dark") { value(dimmer) == 0 }
+        manager.holds.takeLooseCue(state, press)
+        awaitUntil("where the press points it") { place() == 90 to 140 }
+        assertEquals(setOf(90 to 140), places(sample(200)))
+        manager.holds.dropLoose(state, press)
+        assertEquals(10 to 10, place())
+
+        val from = changeCount()
+        state.show.fxEngine.programmer.writeAttribute(
+            ProgrammerOwner.WEB, state.show.fixtures.untypedFixture("spot"), "dimmer", CueAssignmentResolver.AttributeValue.Slider(200u),
+        )
+        awaitUntil("lit by the programmer") { value(dimmer) == 200 }
+        assertEquals(setOf(10 to 10), places(sample(500)))
+        assertEquals(emptyList(), panWrites(from))
+    }
+
+    @Test
+    fun `another stack that points a held head has it, over the place it was held in`() = testApplication {
+        mountTestApp(state)
+        val (lower, b) = seedList(Q(0), Q(255, "60,70", fadeMs = 0), settings = { copy(on = false) })
+        val (higher, q) = seedList(Q(255, "10,10"), Q(0), patch = false, name = "Act 2")
+        manager.activateEntry(state, lower, b[0])
+        goLit(higher, q[0], 10 to 10)
+        manager.activateEntry(state, higher, q[1])
+        assertEquals(setOf(10 to 10), places(sample(500)))
+
+        manager.activateEntry(state, lower, b[1])
+        val lit = sample(500).filter { it.third > 0 }
+        assertTrue(lit.isNotEmpty(), "the lower stack brought it up")
+        assertEquals(setOf(60 to 70), places(lit))
+    }
+
+    @Test
+    fun `a stack that is off, and one that does not move Position, let a dark head go to neutral`() = testApplication {
+        mountTestApp(state)
+        val (off, a) = seedList(Q(255, "10,10"), Q(0), settings = { copy(on = false) })
+        val (colour, b) = seedList(Q(255, "10,10"), Q(0), settings = { copy(families = setOf(AttributeFamily.COLOUR)) }, patch = false, name = "Act 2")
+        for ((stack, q) in listOf(off to a, colour to b)) {
+            goLit(stack, q[0], 10 to 10)
+            manager.activateEntry(state, stack, q[1])
+            awaitUntil("neutral once the fade ends") { value(dimmer) == 0 && place() == neutral }
+            manager.deactivateStack(stack, state)
+        }
+    }
+
+    @Test
+    fun `a stop, and turning the stack off, let a held head go`() = testApplication {
+        mountTestApp(state)
+        val (stack, q) = seedList(Q(255, "10,10"), Q(0))
+        fun hold() {
+            goLit(stack, q[0], 10 to 10)
+            manager.activateEntry(state, stack, q[1])
+            assertEquals(setOf(10 to 10), places(sample(500)))
+        }
+        hold()
+        manager.deactivateStack(stack, state)
+        assertEquals(neutral, place(), "stopped")
+
+        hold()
+        transaction(state.database) {
+            val dao = DaoCueStack.findById(stack)!!
+            dao.moveInDarkSettings = dao.moveInDarkSettings.copy(on = false)
+        }
+        state.show.moveInDark.onStackSettingsChanged(stack)
+        awaitUntil("turned off") { place() == neutral }
+    }
+
+    @Test
+    fun `a reload leaves a held head where it is`() = testApplication {
+        mountTestApp(state)
+        val (stack, q) = seedList(Q(255, "10,10"), Q(0))
+        goLit(stack, q[0], 10 to 10)
+        manager.activateEntry(state, stack, q[1])
+        assertEquals(setOf(10 to 10), places(sample(500)))
+        runBlocking { state.projectManager.switchProject(projectId, reload = true) }
+        assertEquals(setOf(Triple(10, 10, 0)), sample(800).toSet())
+    }
+
+    /** The spot lit at 200 by the programmer. */
+    private fun programmerLights() {
+        state.show.fxEngine.programmer.writeAttribute(
+            ProgrammerOwner.WEB, state.show.fixtures.untypedFixture("spot"), "dimmer", CueAssignmentResolver.AttributeValue.Slider(200u),
+        )
+        awaitUntil("lit by the programmer") { value(dimmer) == 200 }
+    }
+
+    /** [entry]'s cue pointing the spot by [attribute] alone, in place of its position. */
+    private fun pointBy(entry: Int, attribute: String, value: String) = transaction(state.database) {
+        val cueId = DaoCueStackEntry[entry].cueId!!
+        val row = DaoCueAttributeAssignment.all().first { it.cue.id.value == cueId && it.attribute == "position" }
+        row.attribute = attribute
+        row.value = value
+    }
+
+    private fun setOff(entry: Int) = transaction(state.database) {
+        DaoCueStackEntry[entry].cue!!.moveInDarkSettings =
+            uk.me.cormack.lighting7.models.CueMoveInDarkSettings(uk.me.cormack.lighting7.models.CueMoveInDarkMode.OFF)
+    }
+
+    @Test
+    fun `a head a replacing stack takes over never goes to the stack under it`() = testApplication {
+        mountTestApp(state)
+        val (show, s) = seedList(Q(0, "60,70", fadeMs = 0), settings = { copy(on = false) })
+        val (busk, q) = seedList(Q(255, "10,10", fadeMs = 0), Q(255, "200,100", fadeMs = 800), patch = false, name = "Busk")
+        transaction(state.database) {
+            val dao = DaoCueStack.findById(busk)!!
+            dao.inRunningOrder = false
+            dao.overShow = uk.me.cormack.lighting7.models.CueStackOverShow.REPLACES
+        }
+        manager.activateEntry(state, show, s[0])
+        manager.activateEntry(state, busk, q[0])
+        awaitUntil("lit at 10,10") { value(dimmer) == 255 && place() == 10 to 10 }
+
+        manager.activateEntry(state, busk, q[1])
+        val pans = sample(1_100).map { it.first }
+        assertEquals(pans.sorted(), pans, "straight from 10 to 200, never by way of 60")
+        assertTrue(pans.any { it in 11..40 }, "over the fade: ${pans.distinct()}")
+        assertEquals(200 to 100, place())
+    }
+
+    @Test
+    fun `a head an Intensity FX lit stays where a fading GO took it dark`() = testApplication {
+        mountTestApp(state)
+        val (stack, q) = seedList(Q(0, "10,10"), Q(0, fadeMs = 600))
+        val look = jsonClient().post("/api/rest/projects/$projectId/looks") {
+            contentType(ContentType.Application.Json)
+            setBody(
+                CreateLookRequest(
+                    name = "Pulse",
+                    fx = listOf(
+                        LookFxDto(
+                            targetType = "fixture", targetKey = "spot", fxType = "Wave", family = "intensity", attribute = "dimmer",
+                            cycle = 1.0, blendMode = "OVERRIDE", order = "NORMAL",
+                        ),
+                    ),
+                ),
+            )
+        }.body<LookDetails>()
+        transaction(state.database) {
+            DaoCueLayer.new {
+                cue = DaoCueStackEntry[q[0]].cue!!
+                this.look = DaoLook[look.id]
+                targets = emptyList()
+                sortOrder = 0
+            }
+        }
+        manager.activateEntry(state, stack, q[0])
+        awaitUntil("lit by the FX") { value(dimmer) > 0 && place() == 10 to 10 }
+        assertEquals(setOf(10 to 10), places(sample(400)))
+
+        val from = changeCount()
+        manager.activateEntry(state, stack, q[1])
+        assertEquals(setOf(10 to 10), places(sample(1_500)))
+        assertEquals(emptyList(), changesTo(pan, from) + changesTo(tilt, from))
+        assertEquals(0, value(dimmer), "the FX went with its cue")
+    }
+
+    @Test
+    fun `another stack's fading cue lands a held head at the start of its fade, and keeps it there until it is out`() = testApplication {
+        mountTestApp(state)
+        val (lower, b) = seedList(Q(0), Q(255, "200,100", fadeMs = 600), Q(0, fadeMs = 600), settings = { copy(on = false) })
+        val (higher, q) = seedList(Q(255, "10,10"), Q(0), patch = false, name = "Act 2")
+        manager.activateEntry(state, lower, b[0])
+        goLit(higher, q[0], 10 to 10)
+        manager.activateEntry(state, higher, q[1])
+        assertEquals(setOf(10 to 10), places(sample(500)))
+
+        manager.activateEntry(state, lower, b[1])
+        val coming = sample(900).filter { it.third > 0 }
+        assertTrue(coming.any { it.third in 1..200 }, "it faded up")
+        assertEquals(setOf(200 to 100), places(coming))
+
+        manager.activateEntry(state, lower, b[2])
+        val going = sample(900)
+        assertTrue(going.any { it.third in 1..200 }, "it faded out")
+        assertEquals(setOf(200 to 100), places(going.filter { it.third > 0 }))
+        assertEquals(10 to 10, place(), "back in its place once dark")
+    }
+
+    @Test
+    fun `a head another stack's release fades out stays where that stack pointed it`() = testApplication {
+        mountTestApp(state)
+        val (lower, b) = seedList(Q(255, "200,100", fadeMs = 600), settings = { copy(on = false) })
+        val (higher, q) = seedList(Q(255, "10,10"), Q(0), patch = false, name = "Act 2")
+        goLit(higher, q[0], 10 to 10)
+        manager.activateEntry(state, higher, q[1])
+        awaitUntil("dark") { value(dimmer) == 0 }
+        transaction(state.database) { DaoCueStack.findById(lower)!!.releaseTime = Duration.ofMillis(600) }
+        manager.activateEntry(state, lower, b[0])
+        awaitUntil("up") { value(dimmer) == 255 }
+
+        manager.stopStack(state, lower)
+        val going = sample(1_000)
+        assertTrue(going.any { it.third in 1..200 }, "it faded out: ${going.map { it.third }.distinct()}")
+        assertEquals(setOf(200 to 100), places(going.filter { it.third > 0 }))
+    }
+
+    @Test
+    fun `a cue on Stack in a stack that is off lands a held head at the start of its fade`() = testApplication {
+        mountTestApp(state)
+        val (stack, q) = seedList(Q(255, "10,10"), Q(0), Q(255, "200,100", fadeMs = 600), Q(255, "30,40"), settings = { copy(on = false) })
+        transaction(state.database) {
+            DaoCueStackEntry[q[3]].cue!!.moveInDarkSettings =
+                uk.me.cormack.lighting7.models.CueMoveInDarkSettings(uk.me.cormack.lighting7.models.CueMoveInDarkMode.EARLY)
+        }
+        goLit(stack, q[0], 10 to 10)
+        manager.activateEntry(state, stack, q[1])
+        assertEquals(setOf(10 to 10), places(sample(500)))
+        manager.activateEntry(state, stack, q[2])
+        val lit = sample(900).filter { it.third > 0 }
+        assertTrue(lit.any { it.third in 1..200 })
+        assertEquals(setOf(200 to 100), places(lit))
+    }
+
+    @Test
+    fun `a cue that points a held head by pan alone brings it up where it says, moved in the dark or not`() = testApplication {
+        mountTestApp(state)
+        val (early, a) = seedList(Q(255, "10,10"), Q(0), Q(255, "0,0", fadeMs = 600))
+        val (off, b) = seedList(Q(255, "10,10"), Q(0), Q(255, "0,0", fadeMs = 600), patch = false, name = "Act 2")
+        pointBy(a[2], "pan", "200")
+        pointBy(b[2], "pan", "200")
+        setOff(b[2])
+        for ((stack, q) in listOf(early to a, off to b)) {
+            goLit(stack, q[0], 10 to 10)
+            manager.activateEntry(state, stack, q[1])
+            sample(1_000)
+            manager.activateEntry(state, stack, q[2])
+            val lit = sample(1_200).filter { it.third > 0 }
+            assertTrue(lit.any { it.third in 1..200 })
+            assertEquals(setOf(200 to 128), places(lit), "stack $stack")
+            assertEquals(200 to 128, place())
+            manager.deactivateStack(stack, state)
+        }
+    }
+
+    @Test
+    fun `a reload leaves a held head the programmer lights where it is`() = testApplication {
+        mountTestApp(state)
+        val (stack, q) = seedList(Q(255, "10,10"), Q(0))
+        goLit(stack, q[0], 10 to 10)
+        manager.activateEntry(state, stack, q[1])
+        awaitUntil("dark") { value(dimmer) == 0 }
+        programmerLights()
+        runBlocking { state.projectManager.switchProject(projectId, reload = true) }
+        assertEquals(setOf(Triple(10, 10, 200)), sample(800).toSet())
+    }
+
+    @Test
+    fun `a held head the programmer lights goes to neutral over the move time when a cue lights it with no position`() = testApplication {
+        mountTestApp(state)
+        val (stack, q) = seedList(Q(255, "10,10"), Q(0), Q(255))
+        goLit(stack, q[0], 10 to 10)
+        manager.activateEntry(state, stack, q[1])
+        sample(500)
+        programmerLights()
+
+        val from = changeCount()
+        manager.activateEntry(state, stack, q[2])
+        awaitUntil("neutral") { place() == neutral }
+        sample(500)
+        assertEquals(listOf(128 to 300L), panWrites(from))
+    }
+}

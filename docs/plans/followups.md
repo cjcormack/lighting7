@@ -3481,6 +3481,8 @@ file's git history; durable mechanism notes belong in `docs/*-engineering.md`.
 
 ### 2026-12
 
+- `AP-BACK-MOVE-IN-DARK` — a head a GO takes dark stays where it is until its planned move, or a cue that
+  lights it without a position, on a stack using Move in dark (after-panto plan session 1).
 - `AP-SHOW-GO-REFETCH` — a Start, a GO into the next stack and a go-to follow from the run state, with no
   reload of the stack list (ui-latency plan session 1).
 - `FU-BUSK-AI-LAYOUT` — `set_busk_layout` lays pages, rows, columns and banks out over the whole-page write,

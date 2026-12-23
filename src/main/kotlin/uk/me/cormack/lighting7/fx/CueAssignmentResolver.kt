@@ -113,6 +113,12 @@ class CueAssignmentResolver {
          * fades. Resolved where the row is built, as [bundleRole] is; a hand-built row leaves it false.
          */
         val colourIsIntensity: Boolean = false,
+        /**
+         * On the place Move in dark keeps a dark head in, the one cue it may lie under: the cue that
+         * flies the head in from it. Null for a place no cue flies from, and for every other row.
+         * Read by [CueAssignmentLayer] alone.
+         */
+        val flyInCueId: Int? = null,
     )
 
     /** See [Assignment.bundleRole]. */
