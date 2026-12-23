@@ -132,6 +132,56 @@ class McpSceneToolsTest : RouteIntegrationTest() {
     }
 
     @Test
+    fun `a finish, a model part and a room's floor and ceiling take a UV glow, and get_scene reports it`() {
+        val set = call(
+            "set_scene",
+            """{"elements":[
+                {"name":"Cloth","kind":"flat","widthM":6,"depthM":0.1,"heightM":4,"finish":{"uvGlow":"#39FF14"}},
+                {"name":"Hall","kind":"room","widthM":9,"depthM":18,"heightM":5,"finish":{"colour":"#4a4540","uvGlow":"#102030"},
+                    "params":{"floor":{"uvGlow":"#000000"},"ceiling":{"uvGlow":"#ff6600"}}},
+                {"name":"Fish","kind":"object","params":{"shape":"MODEL","parts":[
+                    {"shape":"BOX","widthM":1,"depthM":0.1,"heightM":0.5,"uvGlow":"#ff2bd6"}]}}
+            ]}""",
+        )
+        assertTrue(set.success, set.result)
+        val scene = call("get_scene", "{}").json()["elements"]!!.jsonArray
+        val elements = scene.associate { it.jsonObject["name"]!!.jsonPrimitive.content to it.jsonObject }
+        fun JsonObject.glow() = this["uvGlow"]?.jsonPrimitive?.content
+        assertEquals("""{"uvGlow":"#39ff14"}""", elements.getValue("Cloth")["finish"].toString(), "a glow alone is a finish")
+        val hallRow = elements.getValue("Hall")
+        assertEquals("#102030", hallRow["finish"]!!.jsonObject.glow())
+        assertEquals("#000000", hallRow["params"]!!.jsonObject["floor"]!!.jsonObject.glow())
+        assertEquals("#ff6600", hallRow["params"]!!.jsonObject["ceiling"]!!.jsonObject.glow())
+        val part = elements.getValue("Fish")["params"]!!.jsonObject["parts"]!!.jsonArray.single().jsonObject
+        assertEquals("#ff2bd6", part.glow())
+
+        val resent = call("set_scene", """{"elements":$scene}""")
+        assertTrue(resent.success, resent.result)
+        assertEquals(scene, call("get_scene", "{}").json()["elements"], "a row read back is sent back as it stands")
+    }
+
+    @Test
+    fun `a UV glow is changed or cleared alone, and a malformed one is refused`() {
+        fun set(finish: String) =
+            call("set_scene", """{"elements":[{"name":"Cloth","kind":"flat","widthM":6,"depthM":0.1,"heightM":4,"finish":$finish}]}""")
+        fun finish() = call("get_scene", "{}").json()["elements"]!!.jsonArray.single().jsonObject["finish"].toString()
+        assertTrue(set("""{"colour":"#0a1020","uvGlow":"#39ff14"}""").success)
+        assertTrue(set("""{"colour":"#101010"}""").success)
+        assertEquals("""{"colour":"#101010","uvGlow":"#39ff14"}""", finish())
+
+        val malformed = set("""{"uvGlow":"green"}""")
+        assertFalse(malformed.success)
+        assertTrue(malformed.problems().any { it.endsWith("finish.uvGlow must be a colour as #rrggbb") }, malformed.result)
+        val notText = set("""{"uvGlow":7}""")
+        assertFalse(notText.success)
+        assertTrue(notText.problems().any { "uvGlow must be a string" in it }, notText.result)
+        assertEquals("""{"colour":"#101010","uvGlow":"#39ff14"}""", finish(), "a refused row writes nothing")
+
+        assertTrue(set("""{"uvGlow":null}""").success)
+        assertEquals("""{"colour":"#101010"}""", finish())
+    }
+
+    @Test
     fun `nothing is written when any row is wrong, and every problem is listed`() {
         val result = call(
             "set_scene",

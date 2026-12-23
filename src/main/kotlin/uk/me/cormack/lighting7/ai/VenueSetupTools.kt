@@ -574,6 +574,7 @@ internal class VenueSetupTools(private val state: State) {
                     finishColour = e.finishColour
                     finishPattern = e.finishPattern
                     emissive = e.emissive
+                    finishUvGlow = e.finishUvGlow
                     this.params = storedParamsText(params)
                     hidden = e.hidden
                     sortOrder = order++

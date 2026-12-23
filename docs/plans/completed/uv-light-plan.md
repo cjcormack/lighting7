@@ -1,7 +1,8 @@
 # UV light: UV in the Stage view as UV, and finishes that glow under it
 
-> **Document status: PLANNED, 2026-12-02.** Written from the design page Chris and Claude went
-> through that day, with his answers to its eight questions (all as recommended).
+> **Document status: DONE, 2026-12-22 — sessions 1–4 merged.** Planned 2026-12-02. Written from the
+> design page Chris and Claude went through that day, with his answers to its eight questions (all as
+> recommended).
 > Four sessions, each one PR, each stacked on the one before while that one is unmerged, each run by
 > `/next-session` (§5). The page and the record are in
 > [`uv-light-design/INDEX.md`](uv-light-design/INDEX.md).
@@ -166,8 +167,8 @@ title*. Never merge a later session's PR before an earlier one.
 |---|---|---|---|---|---|
 | 1 | UV in the light | merged | `claude/clever-shannon-b9wbku` | [#591](https://github.com/cjcormack/lighting7/pull/591) | 6899d1b |
 | 2 | Glow in the surface shader | merged | `claude/optimistic-cori-laqz75` | [#596](https://github.com/cjcormack/lighting7/pull/596) | 5c234d9 |
-| 3 | Stored glow | in review | `claude/ecstatic-hawking-a2844p` | | |
-| 4 | Glow over MCP | planned | | | |
+| 3 | Stored glow | merged | `claude/ecstatic-hawking-a2844p` | [#598](https://github.com/cjcormack/lighting7/pull/598) | 2c3d7c1 |
+| 4 | Glow over MCP | merged | `claude/nifty-turing-gcjm3t` | [#599](https://github.com/cjcormack/lighting7/pull/599) | 945ac57 |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
@@ -239,14 +240,16 @@ is there whenever this session can run; the session builds on it.
 ### Session 4 — Glow over MCP
 
 - **Tools (D12):** `set_scene`'s `finish` and the part and room-surface fields take `uvGlow`
-  (`ai/SceneSetupTools.kt`'s `ELEMENT_FIELDS` and `unknownFields` lists, `ai/SetupToolSchemas.kt`'s
-  schemas and strings); `get_scene` reports it; `modelFrom` copies it; `ai/VenueSetupTools.kt` where it
-  carries a finish.
+  (`ai/SceneSetupTools.kt`'s `unknownFields` list for `finish`, `ai/SetupToolSchemas.kt`'s schemas and
+  strings; `ELEMENT_FIELDS` names row-level keys only, so it is unchanged); `get_scene` reports it;
+  `modelFrom` copies it; `ai/VenueSetupTools.kt`'s `copy_to_project`, which copied an element without its
+  glow. The part and room-surface keys were already read and reported as `params`, since session 3's
+  validation is shared, so they needed only the schema's text.
 - **Instructions:** one sentence in `mcp/McpProtocol.kt`'s `instructions()`: a UV-painted cloth, prop
   or costume trim is a finish with `uvGlow`, its colour the colour it glows. `render_view`'s
   description notes that UV glow shows best with the work lights off.
 - **Tests:** `ai.*` and `mcp.*` for `set_scene` accepting and refusing `uvGlow`, `get_scene`
-  reporting it and `modelFrom` copying it; the instructions' text test if one pins it.
+  reporting it, `modelFrom` copying it and `copy_to_project` carrying it. No test pins the setup guide's text.
 - **Docs:** `docs/mcp-engineering.md` where it lists `set_scene`'s finish; a
   `docs/plans/manual-validation.md` row comparing `render_view` with a photo of the Hall's UV scene
   from the same seat.

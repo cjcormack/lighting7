@@ -85,7 +85,7 @@ class McpSceneModelToolTest : RouteIntegrationTest() {
         val made = call(
             "set_scene",
             """{"elements":[
-                {"name":"Tree 1","kind":"OBJECT","layer":"SET","x":-2,"y":4,"finish":{"colour":"#553311"},"params":{"shape":"MODEL","parts":$treeParts}},
+                {"name":"Tree 1","kind":"OBJECT","layer":"SET","x":-2,"y":4,"finish":{"colour":"#553311","uvGlow":"#39ff14"},"params":{"shape":"MODEL","parts":$treeParts}},
                 {"name":"Tree 2","x":0,"y":5,"modelFrom":"Tree 1"},
                 {"name":"Tree 3","x":2,"y":5,"heightM":4.5,"modelFrom":"Tree 1","params":{"flies":true,"states":{"trimM":6}}}
             ]}""",
@@ -97,11 +97,25 @@ class McpSceneModelToolTest : RouteIntegrationTest() {
         assertEquals(source["params"], copy["params"])
         assertEquals(source.number("heightM"), copy.number("heightM"), 1e-9)
         assertEquals("#553311", copy["finish"]!!.jsonObject["colour"]!!.jsonPrimitive.content)
+        assertEquals("#39ff14", copy["finish"]!!.jsonObject["uvGlow"]!!.jsonPrimitive.content)
         val flown = element("Tree 3")
         assertEquals(4.5, flown.number("heightM"), 1e-9)
         assertEquals(1.6, flown.number("widthM"), 1e-9)
         assertEquals(true, flown["params"]!!.jsonObject["flies"]!!.jsonPrimitive.content.toBoolean())
         assertEquals(source["params"]!!.jsonObject["parts"], flown["params"]!!.jsonObject["parts"])
+    }
+
+    @Test
+    fun `modelFrom copies a finish that is only a UV glow`() {
+        val made = call(
+            "set_scene",
+            """{"elements":[
+                {"name":"Tree 1","kind":"OBJECT","finish":{"uvGlow":"#39ff14"},"params":{"shape":"MODEL","parts":$treeParts}},
+                {"name":"Tree 2","x":2,"modelFrom":"Tree 1"}
+            ]}""",
+        )
+        assertTrue(made.success, made.result)
+        assertEquals("""{"uvGlow":"#39ff14"}""", element("Tree 2")["finish"].toString())
     }
 
     @Test
