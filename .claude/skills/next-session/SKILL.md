@@ -1,6 +1,6 @@
 ---
 name: next-session
-description: Implement the next session of an active plan in docs/plans/ through /verified-ship, on a branch stacked on the previous session's PR, ending with that session's PR opened. Use when asked to run, start or continue the next session of a plan.
+description: Run the next session of an active plan in docs/plans/ through /verified-ship, implementing it or, for a design session, agreeing a design with the user and writing its plan, on a branch stacked on the previous session's PR, ending with that session's PR opened. Use when asked to run, start or continue the next session of a plan.
 argument-hint: "[plan name, e.g. flaky-tests]"
 ---
 
@@ -10,7 +10,8 @@ Arguments: `$ARGUMENTS`, an optional plan: its name (`flaky-tests`), its file na
 (`flaky-tests-plan.md`) or its path (`docs/plans/flaky-tests-plan.md`). Empty means find it.
 
 Invoking this skill **is invoking `/verified-ship`** for one session. On a PASS gate it authorises
-exactly what that run does: one commit on this session's branch, a push of that branch, and one PR.
+exactly what that run does: one commit on this session's branch (after a merge of main where §3 needs
+one), a push of that branch, and one PR.
 Once that PR is open it also authorises §7: watching it, and committing and pushing fixes to its
 branch without asking; and, for a plan's last session, §8's closing commit on that branch. It does not authorise merging, auto-merge, force-pushing, approving any PR,
 or committing to any other session's branch. A BLOCKED gate ships nothing.
@@ -19,7 +20,8 @@ or committing to any other session's branch. A BLOCKED gate ships nothing.
 
 A plan this skill can run has a `## Sessions` table with the columns
 `Session | Title | Status | Branch | PR | Head SHA`, and one `### Session N — <title>` section per
-row. *Status* is `planned`, `in progress`, `in review` or `merged`.
+row. *Status* is `planned`, `in progress`, `in review` or `merged`. A section that opens with
+`**Kind:** design` is a design session, which §4a runs; any other implements.
 
 1. `git fetch origin main`. A plan has work when its Sessions table on main has a row that is not
    `merged` (step 3 may still find that row merged), or when it is a **standing plan with untaken
@@ -83,10 +85,10 @@ row. *Status* is `planned`, `in progress`, `in review` or `merged`.
    `in progress`, an earlier run stopped part way: look for its branch and any `REVIEW_STATE.md`,
    and if one exists, resume `/verified-ship` from it (empty arguments) instead of starting again.
 4. Read the whole plan **at the base §2 picks** (the previous session's branch when stacking: it may
-   have corrected the plan), its design record (the `*-design/INDEX.md` it links) and the root and
+   have corrected the plan), its design record (the `*-design/INDEX.md` it links, if any) and the root and
    `frontend/` `CLAUDE.md`s.
 5. **Check the session's Needs.** A session whose work waits on something outside its plan opens its
-   section with a `**Needs:**` line (`docs/plans/cloud-design/INDEX.md` R2). Check every item before
+   section with a `**Needs:**` line, after any `**Kind:**` line (`docs/plans/cloud-design/INDEX.md` R2). Check every item before
    going on:
    - `<owner/repo> <plan path> session N merged`: read that plan on that repo's `main` (the GitHub
      MCP's `get_file_contents`; in a cloud session, attach the repo for read with `add_repo` first)
@@ -135,6 +137,11 @@ GitHub MCP's `pull_request_read` (`get`, `get_check_runs`).
 - If that branch already exists with commits the base lacks, and they are not this session's own
   earlier work (§1.3), stop and ask.
 - `git checkout -B <branch> origin/<base>` (`origin/main` when the base is `main`).
+- §1.5 checks a Need on main, but a stacked base may predate it. When a Need names a session in this
+  repo and that session's merge is not an ancestor of the branch just cut (`git merge-base
+  --is-ancestor`), run `git merge origin/main` on this branch, never on the previous session's, and read
+  the plan again (§1.4): the needed session may have corrected it. Say so in the PR description. If the
+  merge conflicts over more than book-keeping, abort it, name the conflict and stop.
 
 ## 4. Book-keeping on the branch, before implementing
 
@@ -147,6 +154,53 @@ Edit the plan's Sessions table in the working tree; these edits go into this ses
 - This row: *Status* `in progress`, *Branch* the branch from §3.
 - A session drafted in §1a: its row, its section and the taken rows' *Session* column.
 
+## 4a. A design session
+
+Only for a section that opens with `**Kind:** design`. It settles a design with the operator and writes
+the plan that will implement it. It implements nothing itself. Do steps 1 to 4 in this conversation,
+before `/verified-ship`, whose agents cannot hold the design talk.
+
+1. **Read** the session's notes and the code they name. First look for a page an earlier run left: a link
+   from the operator, or step 2's title in the artifact list. If there is one, continue from it: keep its
+   answers and ask only what it lists as open. Reproduce or measure whatever the design leans
+   on, and mark the rest as read, not reproduced. Throwaway code stays out of the diff.
+2. **Publish a design page**: one HTML page, as a private artifact where the artifact tools are present,
+   else a file sent to the operator, titled `<plan's subject>: session <N> design`. It says what happens
+   today, the options with their costs, a recommendation, the answers so far, what is still open, and
+   mock-ups where there is something to see. Give the link before asking anything.
+3. **Ask** what the section says to settle, and whatever the reading turned up, with AskUserQuestion: a
+   few at a time, each standing on its own, the recommended option first. After each round, update the
+   page's answers and its open list: the page is all a later run has if this one stops.
+4. **Agree.** Ask, with AskUserQuestion, whether the design as the page now stands is agreed. If not,
+   change it and ask again. Without a yes, write no plan and ship nothing: report the page's link and
+   what is still open.
+5. **Hand to `/verified-ship`** with §5's repo context and this task in place of its first paragraph:
+
+> Write up the design agreed in **Session `<N>` — `<title>`** of `<plan path>`. The agreed page is
+> `<path or link>`; the questions and answers are: `<each question, the answer, what was declined>`.
+> Documentation only: implement nothing.
+> - `docs/plans/<name>-plan.md`, which `/next-session` can run: a document status, the decisions, a
+>   `## Sessions` table with the columns `Session | Title | Status | Branch | PR | Head SHA`, every row
+>   `planned`, and a `### Session N — <title>` section for each, one PR in size, with its scope, tests,
+>   docs and local checks.
+> - `docs/plans/<name>-design/`: `INDEX.md` with the questions asked and answered and what was found in
+>   the code, and the agreed page as HTML.
+> - What the section says to hand over, and the edits the design makes to other plans, follow-ups and
+>   this plan's own notes.
+>
+> **Review scope, for every reviewer, arbiter and verifier:** look only for high-level issues with the
+> plan: a contradiction, a missing decision, wrong scope or order, a session too big for one PR, a
+> departure from what was agreed, a false claim about the code that the design rests on, or a format
+> `/next-session` cannot run. Do not raise implementation details: the implementing sessions cover those.
+>
+> **Commands:** build and lint `git diff --check HEAD`; test and test_quick a throwaway script in scratch
+> that checks the relative links in the changed markdown; full_local no; serve none, UI n/a.
+
+If what was agreed is to change nothing, the task instead adds the item to `docs/plans/followups.md` as
+Rejected, with the reason, and writes no plan or design directory. If an existing plan is to carry the
+work, the task edits that plan in place of writing a new one. A design directory that plan already has is
+added to, never replaced: a dated section in its `INDEX.md`, and the page under a file name of its own.
+
 ## 5. Hand the session to `/verified-ship`
 
 Invoke `Skill(skill: "verified-ship", args: <task>)`. The task text is self-contained. Fill in every
@@ -154,7 +208,7 @@ Invoke `Skill(skill: "verified-ship", args: <task>)`. The task text is self-cont
 
 > Implement **Session `<N>` — `<title>`** of `<plan path>`, exactly as its `### Session <N>` section
 > says, under the plan's decisions (§2) and its own rules (P-items); the design record is
-> `<INDEX.md path>`. Out of scope: anything the plan gives to another session, and the plan's §7.
+> `<INDEX.md path>` (left out if the plan has none). Out of scope: anything the plan gives to another session, and the plan's §7.
 > Where the plan is wrong about the code, follow the code, and record the correction in the plan in
 > this commit.
 >
@@ -164,7 +218,8 @@ Invoke `Skill(skill: "verified-ship", args: <task>)`. The task text is self-cont
 > - PR route: `gh pr create` if `gh` is installed. Otherwise the GitHub MCP's `create_pull_request`
 >   (owner `<owner>`, repo `<repo>`, head `<branch>`, base `<base>`), loading its tools with ToolSearch.
 >   Checking for an existing PR uses `list_pull_requests` with `head` the same way.
-> - Tests: the session's section says whether the full suite runs locally; follow it.
+> - Tests: the session's section says whether the full suite runs locally; follow it. For a design
+>   session, §4a's commands instead.
 > - Before committing, redo `/next-session` §1.2's searches (open PRs, recently merged PRs, pushed
 >   branches, other Claude sessions) against a fresh `git fetch origin main`. If any now claims
 >   session `<N>` for another branch, the gate is BLOCKED: commit nothing and name what claims it.
@@ -181,7 +236,8 @@ commit, the push and the PR. §7 takes over once the PR is open.
 
 Report the PR link, its base, whether the gate passed or what blocked it, whether the full suite
 ran locally or is CI's to run, whether §7 is watching it, and, for a last session, that §8 closed
-the plan in the same PR. Nothing is merged. If the base is a previous session's branch, say
+the plan in the same PR. For a design session, also give the page's link and the plan that now
+carries the work, which `/next-session <name>` can run once this PR merges. Nothing is merged. If the base is a previous session's branch, say
 whether that PR's CI was still running when this one stacked on it, that its PR has to merge first, and that GitHub moves this PR's base to `main` when that branch is
 deleted on merge; otherwise its base needs changing by hand.
 

@@ -224,6 +224,11 @@ the next; whoever merges the last fills its own.
 
 ### Session 3 — Lanes on stage
 
+**Needs:** cjcormack/lighting7 docs/plans/after-panto-plan.md session 2 merged
+
+That session designs what a strobe, iris or other banded channel does in a fade, and corrects this plan to
+match.
+
 - **`fx/TransitionPlan.kt` (§3, P1, P2, P5, P6)** and the progress it feeds `FadeWeights`: `of(assignment)`
   reads the row's slot for a cue in a lane fade, else the cue's weight. `Handover.progress` becomes the
   key's own, so a stack released by the GO goes out on the same lanes as what replaces it; its FX and any
@@ -392,8 +397,9 @@ played as Linear and will play the curve it names (session 1). A GO during a fad
 
 - **`FU-CUE-ROW-TIMING`** (a fade on a cue's own row): lanes answer most of what it asks. Session 5 reads its
   body and either retires it or narrows its gate to a snap cue's rows.
-- **`AP-HTP-LOOSE-DIP`** (`after-panto-followups.md`): P1 keeps the pair summing to 1, so this plan neither
-  fixes it nor makes it worse. Sessions 2 and 3 say so in its body if they move the lines it cites.
+- **`AP-HTP-LOOSE-DIP`** ([`after-panto-plan.md`](after-panto-plan.md) session 3): P1 keeps the pair summing
+  to 1, so this plan neither fixes it nor makes it worse. Sessions 2 and 3 say so in its note if they move
+  the lines it cites.
 - Sessions 2, 3, 6 and 7 touch the compose path or the FX envelopes, so each checks `followups.md`'s gates on
   the FX tick.
 - File at the close, each with a trigger: the operator's own curve, saved shapes, lanes on a loose press.
