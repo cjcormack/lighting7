@@ -7,6 +7,8 @@ import type { TimelineEditOp, TimelineEditResponse, TimelineRigCell } from '@/ap
 import { CueRowStoreProvider, type CueTimelineSender } from '@/components/cues/editor/CueRowStore'
 import { CueValuesViewProvider } from '@/components/cues/editor/CueValuesView'
 import { CueValuesGrid } from '@/components/cues/editor/CueValuesGrid'
+import { useSaveState } from '@/hooks/useSaveState'
+import { saveWords } from '@/lib/saveQueue'
 import { useTimelineEditInProgrammer } from './useTimelineEditInProgrammer'
 import { RIG_FAMILIES, rigSourceWords, rigValueWords, type TimelineColumn } from '@/lib/stackTimeline'
 
@@ -54,7 +56,7 @@ export function TimelineRigPopover({
   onRefused?: () => void
   onClose: () => void
   /** One gesture's ops through the Timeline's write door; answers the desk's reply, or null when it did not land. */
-  onSend: (ops: TimelineEditOp[], label: string) => Promise<TimelineEditResponse | null>
+  onSend: (ops: TimelineEditOp[], label: string, options?: { held?: boolean }) => Promise<TimelineEditResponse | null>
   onOpenPane: () => void
 }) {
   const anchorRef = useRef<{ getBoundingClientRect(): DOMRect } | null>(null)
@@ -67,9 +69,14 @@ export function TimelineRigPopover({
   const sendRef = useRef(onSend)
   sendRef.current = onSend
   const timeline = useCallback<CueTimelineSender>(
-    (ops, gesture) => sendRef.current(ops, `${column.name} ${GESTURE_WORD[gesture]}`),
+    // A typed value's save comes after the typing, so it may meet a pause that began since.
+    (ops, gesture) => sendRef.current(ops, `${column.name} ${GESTURE_WORD[gesture]}`, { held: gesture === 'values' }),
     [column.name],
   )
+
+  // A pause closes the grid but not the store behind it, which still takes what was typed before it.
+  const saves = useSaveState()
+  const readOnlyReason = locked ? 'The show is locked — unlock to edit' : saves.paused ? saveWords(saves) : null
 
   const guarded = (action: () => void) => () => (locked ? onRefused?.() : action())
   const clearOwn = guarded(() => {
@@ -126,7 +133,7 @@ export function TimelineRigPopover({
         <div ref={regionRef} className="max-h-[22rem] overflow-auto rounded-md border" data-key-region data-timeline-rig-values>
           <CueRowStoreProvider projectId={projectId} cueId={cueId} entryId={entryId} readOnly={locked} timeline={timeline}>
             <CueValuesViewProvider focus={focus}>
-              <CueValuesGrid region={regionRef} readOnlyReason={locked ? 'The show is locked — unlock to edit' : null} onRequestUnlock={onRefused} compact />
+              <CueValuesGrid region={regionRef} readOnlyReason={readOnlyReason} onRequestUnlock={locked ? onRefused : undefined} compact />
             </CueValuesViewProvider>
           </CueRowStoreProvider>
         </div>

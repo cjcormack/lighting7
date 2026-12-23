@@ -242,7 +242,8 @@ change that saves one shortens the list.
 
 `scripts/ui-latency.mjs` measures times and bytes in headless Chromium against a running desk: click to
 drawn, the same with the browser slowed four times, requests per edit and per GO, what another Show
-window reloads, a real save against its dry run, and the script time to select a cell. It edits cues and
+window reloads, a real save against its dry run, a held save to the view's warning, and the script time
+to select a cell. It edits cues and
 fires GOs, so run it only on a desk that drives no rig (§"Cloud sessions" in the root `CLAUDE.md` stands
 one up). To compare two builds on one desk, build each and pass its `dist`:
 

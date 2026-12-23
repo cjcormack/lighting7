@@ -37,9 +37,12 @@ import CommandPalette from "./components/CommandPalette"
 import { ApplyPicker } from "./components/press/ApplyPicker"
 import type { PressPair } from "./hooks/usePress"
 import { useCurrentProjectQuery } from "./store/projects"
+// Joins the window's save queue to the desk.
+import "./store/saves"
 import { ChannelValueDialog } from "./components/ChannelValueDialog"
 import { SyncNotifications } from "./components/cloudSync/SyncNotifications"
 import { CloudSyncRefusalBanner } from "./components/cloudSync/CloudSyncRefusalBanner"
+import { WindowSaveBanner } from "./components/saves/SaveBanner"
 import { ReturnToFullscreenBanner } from "./components/screens/ReturnToFullscreenBanner"
 import { HandChip } from "./components/hand/HandChip"
 import { ArmedChip } from "./components/effects/ArmedChip"
@@ -370,6 +373,7 @@ export default function Layout() {
             >
               <CloudSyncRefusalBanner />
               <ReturnToFullscreenBanner />
+              <WindowSaveBanner />
               {/* Outside the Suspense, so a route chunk that never arrives is caught here rather
                   than unmounting the desk. Keyed by pathname so navigating away from a failed
                   route clears the boundary instead of pinning the error over every later page. */}

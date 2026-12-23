@@ -1,3 +1,4 @@
+import type { StackMoveInDarkPlan } from './cueStacksApi'
 import type { CueAdHocFx, CueTarget } from './cuesApi'
 import type { SceneryState } from './sceneryApi'
 
@@ -9,6 +10,8 @@ import type { SceneryState } from './sceneryApi'
  */
 export interface StackTimeline {
   stackId: number
+  /** The desk's saved revision the read holds at least (`X-Saved-Revision`); absent from an older desk. */
+  revision?: number
   entries: TimelineEntry[]
 }
 
@@ -216,6 +219,18 @@ export interface TimelineEditResponse {
   states?: TimelineStateOutcome[]
   /** Each `layerPress`'s arm, and a value palette's heads left out (palette-references plan D14). */
   presses?: { op: number; action: 'applied' | 'removed'; omitted?: string[]; notCovered?: string[] }[]
+  /** What the changed cues hold now; absent for a dry run, a batch that changed nothing, and where the desk could not read it back. */
+  after?: TimelineAfter | null
+}
+
+/**
+ * What the stack's three reads would answer now: the changed cues' entries (every entry where the
+ * batch moved scenery, which tracks down the stack), their rig cells, and the whole Move in dark plan.
+ */
+export interface TimelineAfter {
+  entries: TimelineEntry[]
+  rigEntries: TimelineRigEntry[]
+  moveInDark: StackMoveInDarkPlan
 }
 
 /**
@@ -258,6 +273,8 @@ export interface TimelineRig {
   columns: TimelineRigColumn[]
   /** Every cue entry in list order, markers left out. */
   entries: TimelineRigEntry[]
+  /** As [StackTimeline]'s. */
+  revision?: number
 }
 
 export interface TimelineRigColumn extends TimelineRigColumnRef {

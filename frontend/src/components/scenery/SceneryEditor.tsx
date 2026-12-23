@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { Plus, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -10,7 +10,10 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { useFieldAutosave } from '@/hooks/useFieldAutosave'
+import { useFieldDraft } from '@/hooks/useFieldDraft'
+import { useSentValue } from '@/hooks/useSentValue'
 import { formatError } from '@/lib/formatError'
+import { SaveDropped } from '@/lib/saveQueue'
 import { describeSceneryState, sceneryChoices, statesFor, shownSceneryState } from '@/lib/scenery'
 import type { SceneryKey } from '@/lib/scenery'
 import { useStageElementListQuery } from '@/store/stageElements'
@@ -33,14 +36,19 @@ interface DraftRow {
 
 export interface SceneryEditorProps {
   projectId: number
+  /** Whose list it is, by a name of its own (`cueField`): every editor of one shares what has been sent. */
+  owner: string
   /** The owner's list as the desk holds it. */
   scenery: readonly SceneryChange[]
+  /** How many of this window's writes the read of [scenery] holds, where it says. */
+  writesHeld?: number
   /** A cue's rows carry their own clock; a stack's set and a Look's scenery have none. */
   withTime: boolean
   /** `Add change` on a cue, `Add state` on a stack's set and a Look. */
   addLabel: string
-  /** The whole list, as the owner's `PUT …/scenery` takes it. Resolves on success, rejects on a refusal. */
-  onSave: (items: SceneryWriteItem[]) => Promise<unknown>
+  /** The whole list, as the owner's `PUT …/scenery` takes it. Answers with it as saved, where the desk said; rejects on a refusal. [field] names a time that saves as it is typed. */
+  onSave: (items: SceneryWriteItem[], field?: string) => Promise<readonly SceneryChange[] | null | void>
+  /** Takes no new edit; a time typed before it still saves. */
   disabled?: boolean
   /** A stable id prefix for the rows' fields. */
   idPrefix: string
@@ -70,11 +78,10 @@ function itemsOf(rows: readonly DraftRow[], withTime: boolean): SceneryWriteItem
  * checks each state against its element's kind; a refusal is drawn under the rows and the rows go
  * back to what the desk holds.
  *
- * The rows are a draft held here, so a refetch that lands while a save is in flight — or while a
- * time is being typed — cannot put an older list back under the operator's hands (the lesson of
- * `StageFocusPanel`). The draft adopts the desk's list again once nothing of its own is pending.
+ * A list on its way is drawn over the desk's (`useSentValue`), so a refetch that lands meanwhile
+ * cannot put an older one back under the operator's hands.
  */
-export function SceneryEditor({ projectId, scenery, withTime, addLabel, onSave, disabled = false, idPrefix }: SceneryEditorProps) {
+export function SceneryEditor({ projectId, owner, scenery, writesHeld, withTime, addLabel, onSave, disabled = false, idPrefix }: SceneryEditorProps) {
   const { data: elements } = useStageElementListQuery(projectId)
   const byUuid = useMemo(() => new Map((elements ?? []).map((e) => [e.uuid, e])), [elements])
   const ordered = useMemo(
@@ -82,34 +89,20 @@ export function SceneryEditor({ projectId, scenery, withTime, addLabel, onSave, 
     [elements],
   )
 
-  const [rows, setRows] = useState<DraftRow[]>(() => rowsOf(scenery))
+  const stored = useMemo(() => rowsOf(scenery), [scenery])
+  const { value: rows, last, sent } = useSentValue(owner, stored, writesHeld)
   const [error, setError] = useState<string | null>(null)
-  const pending = useRef(0)
-  const editingTime = useRef(false)
 
-  // Adopt the desk's list when it moves and nothing of ours is in flight or being typed.
-  useEffect(() => {
-    if (pending.current > 0 || editingTime.current) return
-    setRows(rowsOf(scenery))
-  }, [scenery])
-
-  const save = useCallback(
-    (next: DraftRow[]) => {
-      setRows(next)
-      setError(null)
-      pending.current++
-      onSave(itemsOf(next, withTime))
-        .catch((e: unknown) => {
-          setError(formatError(e))
-          // The desk refused the whole list: show what it holds.
-          setRows(rowsOf(scenery))
-        })
-        .finally(() => {
-          pending.current--
-        })
-    },
-    [onSave, scenery, withTime],
-  )
+  const save = (change: (now: readonly DraftRow[]) => DraftRow[], field?: string) => {
+    if (disabled && field == null) return
+    const next = change(last())
+    setError(null)
+    const saving = onSave(itemsOf(next, withTime), field)
+    sent(next, saving, (saved) => (saved == null ? undefined : rowsOf(saved)))
+    saving.catch((e: unknown) => {
+      if (!(e instanceof SaveDropped)) setError(formatError(e))
+    })
+  }
 
   const used = new Set(rows.map((r) => r.elementUuid))
   const firstFree = ordered.find((e) => !used.has(e.uuid))
@@ -117,13 +110,16 @@ export function SceneryEditor({ projectId, scenery, withTime, addLabel, onSave, 
   const add = () => {
     if (firstFree == null) return
     const choice = sceneryChoices(firstFree)[0]
-    save([...rows, { key: firstFree.uuid, elementUuid: firstFree.uuid, state: choice.state, transitionMs: null }])
+    save((now) => [...now, { key: firstFree.uuid, elementUuid: firstFree.uuid, state: choice.state, transitionMs: null }])
   }
 
-  const update = (key: string, patch: Partial<DraftRow>) =>
-    save(rows.map((r) => (r.key === key ? { ...r, ...patch } : r)))
+  const update = (key: string, patch: Partial<DraftRow>, field?: string) => {
+    // A row taken back while its time was typed is not put back by it.
+    if (!last().some((r) => r.key === key)) return
+    save((now) => now.map((r) => (r.key === key ? { ...r, ...patch } : r)), field)
+  }
 
-  const remove = (key: string) => save(rows.filter((r) => r.key !== key))
+  const remove = (key: string) => save((now) => now.filter((r) => r.key !== key))
 
   return (
     <div className="space-y-2">
@@ -156,10 +152,7 @@ export function SceneryEditor({ projectId, scenery, withTime, addLabel, onSave, 
                   delete rest[key]
                   update(row.key, { state: rest })
                 }}
-                onTime={(ms) => update(row.key, { transitionMs: ms })}
-                onTimeEditing={(editing) => {
-                  editingTime.current = editing
-                }}
+                onTime={(ms) => update(row.key, { transitionMs: ms }, `time ${row.key}`)}
                 onRemove={() => remove(row.key)}
               />
             )
@@ -206,7 +199,6 @@ function SceneryRow({
   onState,
   onUnstate,
   onTime,
-  onTimeEditing,
   onRemove,
 }: {
   id: string
@@ -220,7 +212,6 @@ function SceneryRow({
   onState: (patch: SceneryState) => void
   onUnstate: (key: SceneryKey) => void
   onTime: (ms: number | null) => void
-  onTimeEditing: (editing: boolean) => void
   onRemove: () => void
 }) {
   return (
@@ -249,7 +240,6 @@ function SceneryRow({
             valueMs={row.transitionMs}
             disabled={disabled}
             onCommit={onTime}
-            onEditing={onTimeEditing}
           />
         )}
         <Button
@@ -286,6 +276,13 @@ function SceneryRow({
   )
 }
 
+/** Blank is the cue's fade (null); undefined where [text] is no time. */
+function readTime(text: string): number | null | undefined {
+  if (text.trim() === '') return null
+  const ms = Math.round(Number(text.trim()))
+  return Number.isFinite(ms) && ms >= 0 ? ms : undefined
+}
+
 /**
  * A cue change's clock in milliseconds: blank moves with the cue's fade. Its text is its own until
  * it commits — on blur, Enter, or a pause in typing — so a keystroke never waits on a round trip and
@@ -296,51 +293,37 @@ function TimeField({
   valueMs,
   disabled,
   onCommit,
-  onEditing,
 }: {
   id: string
   valueMs: number | null
   disabled: boolean
   onCommit: (ms: number | null) => void
-  onEditing: (editing: boolean) => void
 }) {
-  const [text, setText] = useState(valueMs == null ? '' : String(valueMs))
-  const focused = useRef(false)
-  useEffect(() => {
-    if (!focused.current) setText(valueMs == null ? '' : String(valueMs))
-  }, [valueMs])
+  const ref = useRef<HTMLInputElement>(null)
+  const [text, setText] = useFieldDraft(valueMs == null ? '' : String(valueMs), ref, readTime)
 
   const commit = useCallback(() => {
-    const raw = text.trim()
-    const next = raw === '' ? null : Math.round(Number(raw))
-    if (next != null && (!Number.isFinite(next) || next < 0)) return
-    if (next === valueMs) return
-    onCommit(next)
+    const next = readTime(text)
+    if (next !== undefined && next !== valueMs) onCommit(next)
   }, [text, valueMs, onCommit])
   useFieldAutosave(text, commit)
 
   return (
     <Input
+      ref={ref}
       id={id}
       type="number"
       min="0"
       step="100"
       value={text}
-      disabled={disabled}
+      // Not `disabled`, which would drop the focus, and the keys being typed with it, to the show.
+      readOnly={disabled}
       placeholder="cue"
       title="Milliseconds. Blank moves with the cue's fade."
       aria-label="Time (ms)"
-      className="h-8 font-mono text-xs"
-      onFocus={() => {
-        focused.current = true
-        onEditing(true)
-      }}
+      className="h-8 font-mono text-xs read-only:opacity-50"
       onChange={(e) => setText(e.target.value)}
-      onBlur={() => {
-        focused.current = false
-        onEditing(false)
-        commit()
-      }}
+      onBlur={commit}
       onKeyDown={(e) => {
         if (e.key !== 'Enter') return
         e.preventDefault()

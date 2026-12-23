@@ -45,6 +45,16 @@ vi.mock('@reduxjs/toolkit', async (importOriginal) => {
   return { ...rtk, configureStore: configureStore as typeof rtk.configureStore }
 })
 
+// One queue and one ledger per stack for the window's life, so a test's changes would wait in the next one's.
+const { saveQueue } = await import('../lib/saveQueue')
+const { sentValues } = await import('../lib/saveQueue/sentValues')
+const { resetTimelineLedgers } = await import('../lib/stackTimeline/pendingEdits')
+afterEach(() => {
+  saveQueue.reset()
+  sentValues.reset()
+  resetTimelineLedgers()
+})
+
 if (typeof document !== 'undefined') {
   await import('@testing-library/jest-dom/vitest')
   const { cleanup } = await import('@testing-library/react')

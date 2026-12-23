@@ -25,6 +25,10 @@ import type { Cue, CuePatchInput, CueTarget } from '@/api/cuesApi'
 import { cueEditorTabStore, type CueEditorTab } from './cueEditorTab'
 import { CueTab } from './CueTab'
 import { CueRowStoreProvider, useCueRowSaveState } from './CueRowStore'
+import { savedCue, saveCueWrite } from './queuedCueSave'
+import { cueField, useSentValue, type SentValue } from '@/hooks/useSentValue'
+import { useSaveState } from '@/hooks/useSaveState'
+import { saveWords } from '@/lib/saveQueue'
 import { readTypedCueNumber, useCueNumberPlacement } from '@/components/cues/CueNumberPlacement'
 import { CueValuesGrid } from './CueValuesGrid'
 import { CueValuesViewProvider } from './CueValuesView'
@@ -76,6 +80,8 @@ const TAB_TRIGGER_CLASS = cn(
  *   inert, and Scenery, Events and Cue draw their read-outs. So does a cue the desk will not edit (`canEdit`
  *   false), with that reason. A header field half-typed when its host goes (a GO collapsing a live
  *   card) commits, and so does a pending Values edit.
+ * - **Its saves share the Timeline's order and pause** (`queuedCueSave.ts`, `docs/ui-saving.md`): while
+ *   the desk is not answering it takes no edit, and a value typed before that is kept and sent after.
  * - **It is a key region** (`data-key-region`, §4.5): a key pressed in it is never the cue sheet's.
  * - **A live cue edited in place says so** (D4): the header's *Edited since GO* chip and *Update
  *   stage…*, which asks to unlock while locked (§4.6).
@@ -113,8 +119,12 @@ export function CueEditor({
   const { cueData: cue, isFetching } = useExpandedCue(projectId, cueId, true, entryId)
   const { data: cooked } = useProjectCueCookedQuery({ projectId, cueId })
   // A cue the desk will not take a write for — another project's — reads as locked does.
-  const readOnlyReason = locked ? LOCKED_TITLE : cue?.canEdit === false ? NOT_CURRENT_TITLE : null
-  const readOnly = readOnlyReason != null
+  const lockReason = locked ? LOCKED_TITLE : cue?.canEdit === false ? NOT_CURRENT_TITLE : null
+  const readOnly = lockReason != null
+  // A pause closes the fields but not the store behind them, which still takes what was typed before it.
+  const saves = useSaveState()
+  const pausedReason = saves.paused ? saveWords(saves) : null
+  const readOnlyReason = lockReason ?? pausedReason
   // Ids for this editor alone: two editors of one cue can be open at once (a cue twice in a stack,
   // a card under the fixture sheet's).
   const idBase = useId()
@@ -189,17 +199,18 @@ export function CueEditor({
                   onRequestUnlock={locked ? onRequestUnlock : undefined}
                 />
               </TabsContent>
-              <TabsContent value="scenery" className="p-3">
-                <SceneryTab cue={cue} projectId={projectId} locked={readOnly} idBase={idBase} />
+              <TabsContent value="scenery" className="p-3" title={pausedReason ?? undefined}>
+                <SceneryTab cue={cue} projectId={projectId} locked={readOnly} paused={saves.paused} idBase={idBase} />
               </TabsContent>
-              <TabsContent value="events" className="p-3">
-                <EventsTab cue={cue} projectId={projectId} locked={readOnly} idBase={idBase} />
+              <TabsContent value="events" className="p-3" title={pausedReason ?? undefined}>
+                <EventsTab cue={cue} projectId={projectId} locked={readOnly} paused={saves.paused} idBase={idBase} />
               </TabsContent>
-              <TabsContent value="cue" className="p-3">
+              <TabsContent value="cue" className="p-3" title={pausedReason ?? undefined}>
                 <CueTab
                   cue={cue}
                   projectId={projectId}
                   locked={readOnly}
+                  pausedReason={pausedReason}
                   idBase={idBase}
                   sectionRequest={tabRequest?.tab === 'cue' && tabRequest.section != null ? tabRequest : null}
                 />
@@ -246,6 +257,7 @@ function CueEditorHeader({
   const [patchEntry] = usePatchCueStackEntryMutation()
   const stackId = cue.cueStackId
   const entryId = cue.entryId ?? null
+  const saved = savedCue(projectId, cue)
   const locked = readOnlyReason != null
   const loose = stackId == null && (cue.entries?.length ?? 0) === 0
   const entryReason = locked
@@ -262,45 +274,51 @@ function CueEditorHeader({
     [cue.entries],
   )
 
-  const writeEntry = (body: { cueNumber?: string | null; autoAdvance?: boolean; autoAdvanceDelayMs?: number | null }) => {
-    if (stackId == null || entryId == null) return
-    patchEntry({ projectId, stackId, entryId, cueId: cue.id, ...body })
-      .unwrap()
-      .catch(ignoreReportedError)
-  }
-  const writeCue = (body: CuePatchInput) => {
-    patchCue({ projectId, cueId: cue.id, ...body })
-      .unwrap()
-      .catch(ignoreReportedError)
+  // Shared with every other editor of the cue, and the entry's with every other of this place.
+  const cueNumber = useSentValue(`${projectId}|entry ${entryId}|number`, cue.cueNumber ?? null, cue.writesHeld)
+  const follow = useSentValue(`${projectId}|entry ${entryId}|follow`, cue.autoAdvance ? (cue.autoAdvanceDelayMs ?? 0) : null, cue.writesHeld)
+  const name = useSentValue(cueField(projectId, cue.id, 'name'), cue.name, cue.writesHeld)
+  const fade = useSentValue(cueField(projectId, cue.id, 'fade'), cue.fadeDurationMs ?? null, cue.writesHeld)
+  const curve = useSentValue(cueField(projectId, cue.id, 'curve'), cue.fadeCurve, cue.writesHeld)
+
+  const writeCue = <T,>(what: string, field: SentValue<T>, value: T, body: CuePatchInput, holds: (answer: Cue) => T) => {
+    if (value === field.last()) return
+    const saving = saveCueWrite(saved, what, (changeId) => patchCue({ projectId, cueId: cue.id, changeId, ...body }))
+    field.sent(value, saving, (answer) => (answer == null ? undefined : holds(answer)))
+    saving.catch(ignoreReportedError)
   }
 
   const { writeNumber, dialog: numberDialog } = useCueNumberPlacement()
   const commitNumber = (next: string) => {
     const number = readTypedCueNumber(next)
     if (number === undefined) return false
-    if (number === (cue.cueNumber ?? null) || stackId == null || entryId == null) return
-    writeNumber((placement) => patchEntry({ projectId, stackId, entryId, cueId: cue.id, cueNumber: number, placement }).unwrap())
+    if (number === cueNumber.last() || stackId == null || entryId == null) return
+    writeNumber((placement) => {
+      const saving = saveCueWrite(saved, 'number', (changeId) => patchEntry({ projectId, stackId, entryId, cueId: cue.id, changeId, cueNumber: number, placement }))
+      cueNumber.sent(number, saving, (answer) => (answer == null ? undefined : (answer.cueNumber ?? null)))
+      return saving
+    })
   }
   const commitFollow = (next: string) => {
     const parsed = parseFollowDelay(next)
     if (parsed === undefined) return false
-    if (parsed === null) {
-      if (cue.autoAdvance) writeEntry({ autoAdvance: false })
-    } else if (!cue.autoAdvance || parsed !== cue.autoAdvanceDelayMs) {
-      writeEntry({ autoAdvance: true, autoAdvanceDelayMs: parsed })
-    }
+    if (parsed === follow.last() || stackId == null || entryId == null) return
+    const body = parsed === null ? { autoAdvance: false } : { autoAdvance: true, autoAdvanceDelayMs: parsed }
+    const saving = saveCueWrite(saved, 'follow', (changeId) => patchEntry({ projectId, stackId, entryId, cueId: cue.id, changeId, ...body }))
+    follow.sent(parsed, saving, (answer) => (answer == null ? undefined : answer.autoAdvance ? (answer.autoAdvanceDelayMs ?? 0) : null))
+    saving.catch(ignoreReportedError)
   }
   const commitName = (next: string) => {
     const trimmed = next.trim()
     if (trimmed === '') return false
-    if (trimmed !== cue.name) writeCue({ name: trimmed })
+    writeCue('name', name, trimmed, { name: trimmed }, (answer) => answer.name)
   }
   const commitFade = (next: string) => {
     const parsed = parseFadeDuration(next)
     if (parsed === undefined) return false
-    if (parsed !== (cue.fadeDurationMs ?? null)) writeCue({ fadeDurationMs: parsed })
+    writeCue('fade', fade, parsed, { fadeDurationMs: parsed }, (answer) => answer.fadeDurationMs ?? null)
   }
-  const hasFade = (cue.fadeDurationMs ?? 0) > 0
+  const hasFade = (fade.value ?? 0) > 0
 
   return (
     <div className={cn(CHROME_ROW_CLASS, 'gap-2 overflow-hidden bg-muted/20 text-xs')} data-cue-editor-header>
@@ -318,7 +336,7 @@ function CueEditorHeader({
           </span>
         )}
         <InlineEditField
-          value={cue.cueNumber ?? ''}
+          value={cueNumber.value ?? ''}
           formatDisplay={(v) => <TruncateStart text={v ? `Q${v}` : '—'} />}
           onCommit={commitNumber}
           ariaLabel="entry cue number"
@@ -330,7 +348,7 @@ function CueEditorHeader({
         />
         <span className="text-muted-foreground">follow</span>
         <InlineEditField
-          value={cue.autoAdvance ? formatMs(cue.autoAdvanceDelayMs ?? 0) : ''}
+          value={follow.value == null ? '' : formatMs(follow.value)}
           formatDisplay={(v) => (v ? `auto ${v}` : '—')}
           onCommit={commitFollow}
           ariaLabel="entry follow"
@@ -345,7 +363,7 @@ function CueEditorHeader({
       <span aria-hidden className="h-5 w-px shrink-0 bg-border" />
       {/* ── The cue's ── */}
       <InlineEditField
-        value={cue.name}
+        value={name.value}
         onCommit={commitName}
         ariaLabel="cue name"
         commitOnUnmount
@@ -354,7 +372,7 @@ function CueEditorHeader({
         className="min-w-0 max-w-full truncate text-sm font-medium"
       />
       <InlineEditField
-        value={formatFadeDuration(cue.fadeDurationMs)}
+        value={formatFadeDuration(fade.value)}
         formatDisplay={(v) => v || 'SNAP'}
         onCommit={commitFade}
         ariaLabel="cue fade duration"
@@ -365,8 +383,8 @@ function CueEditorHeader({
         className="w-14 shrink-0 text-right font-mono"
       />
       <Select
-        value={cue.fadeCurve}
-        onValueChange={(curve) => curve !== cue.fadeCurve && writeCue({ fadeCurve: curve })}
+        value={curve.value}
+        onValueChange={(next) => writeCue('curve', curve, next, { fadeCurve: next }, (answer) => answer.fadeCurve)}
         disabled={locked || !hasFade}
       >
         <SelectTrigger
@@ -407,7 +425,17 @@ function CueEditorHeader({
   )
 }
 
-function SceneryTab({ cue, projectId, locked, idBase }: { cue: Cue; projectId: number; locked: boolean; idBase: string }) {
+interface EditorTabProps {
+  cue: Cue
+  projectId: number
+  /** The tab is a read-out. */
+  locked: boolean
+  /** Its controls are closed but stay, with what was typed in them before. */
+  paused: boolean
+  idBase: string
+}
+
+function SceneryTab({ cue, projectId, locked, paused, idBase }: EditorTabProps) {
   if (cue.cueType === 'MARKER') return null
   if (locked) {
     const scenery = cue.scenery ?? []
@@ -421,15 +449,17 @@ function SceneryTab({ cue, projectId, locked, idBase }: { cue: Cue; projectId: n
   return (
     <CueSceneryEditorBody
       projectId={projectId}
-      cue={{ id: cue.id, name: cue.name, cueNumber: cue.cueNumber, entryId: cue.entryId ?? undefined, scenery: cue.scenery }}
+      cue={{ id: cue.id, name: cue.name, cueNumber: cue.cueNumber, entryId: cue.entryId ?? undefined, scenery: cue.scenery, writesHeld: cue.writesHeld }}
       idPrefix={`${idBase}-scenery`}
+      saveWith={saveCueWrite}
+      disabled={paused}
     />
   )
 }
 
 const NO_EVENTS: NonNullable<Cue['events']> = []
 
-function EventsTab({ cue, projectId, locked, idBase }: { cue: Cue; projectId: number; locked: boolean; idBase: string }) {
+function EventsTab({ cue, projectId, locked, paused, idBase }: EditorTabProps) {
   const [setCueEvents] = useSetCueEventsMutation()
   const events = cue.events ?? NO_EVENTS
   if (cue.cueType === 'MARKER') return null
@@ -440,9 +470,19 @@ function EventsTab({ cue, projectId, locked, idBase }: { cue: Cue; projectId: nu
     <div className="space-y-2">
       <CueEventsEditor
         projectId={projectId}
+        cueId={cue.id}
         events={events}
+        writesHeld={cue.writesHeld}
         idPrefix={`${idBase}-events`}
-        onSave={(items) => setCueEvents({ projectId, cueId: cue.id, events: items }).unwrap()}
+        disabled={paused}
+        onSave={(items, field) =>
+          saveCueWrite(
+            savedCue(projectId, cue),
+            'events',
+            (changeId, gesture) => setCueEvents({ projectId, cueId: cue.id, changeId, gesture, events: items }),
+            field,
+          )
+        }
       />
       <p className="text-[11px] text-muted-foreground">
         Fires only while the desk is armed. Unarmed, the GO goes and the events are skipped and announced — never queued.

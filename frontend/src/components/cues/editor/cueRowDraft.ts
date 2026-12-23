@@ -67,6 +67,8 @@ export class CueRowDraft {
   private entries = new Map<string, CueRowDraftEntry>()
   /** When each entry's save resolved — the stamp a later cook read must beat to retire it. */
   private savedAt = new Map<string, number>()
+  /** What each save carried, oldest first, until a cook read after it: what a later one taken back leaves. */
+  private carried: { sent: ReadonlyMap<string, CueRowDraftEntry>; at: number }[] = []
   private listeners = new Map<string, Set<() => void>>()
   private wholeListeners = new Set<() => void>()
 
@@ -104,6 +106,7 @@ export class CueRowDraft {
 
   /** The entries [sent] carries are on their way: no flush sends them again unless this one fails. */
   markSending(sent: ReadonlyMap<string, CueRowDraftEntry>): void {
+    this.carried.push({ sent, at: Number.POSITIVE_INFINITY })
     for (const [key, entry] of sent) {
       if (this.entries.get(key) === entry) this.savedAt.set(key, Number.POSITIVE_INFINITY)
     }
@@ -111,6 +114,7 @@ export class CueRowDraft {
 
   /** The entries [sent] carried were saved at [at]: a cook read after it may retire them. */
   markSaved(sent: ReadonlyMap<string, CueRowDraftEntry>, at: number): void {
+    this.carried = this.carried.map((save) => (save.sent === sent ? { sent, at } : save))
     for (const [key, entry] of sent) {
       if (this.entries.get(key) === entry) this.savedAt.set(key, at)
     }
@@ -118,14 +122,15 @@ export class CueRowDraft {
 
   /** The save carrying [sent] failed: its entries are unsaved again, for the next flush. */
   markFailed(sent: ReadonlyMap<string, CueRowDraftEntry>): void {
+    this.carried = this.carried.filter((save) => save.sent !== sent)
     for (const [key, entry] of sent) {
       if (this.entries.get(key) === entry) this.savedAt.delete(key)
     }
   }
 
-  /** Whether this key's entry has been sent — in flight or saved — so the cue holds it, or will. */
+  /** Whether a save of this key has been sent, in flight or saved, so the cue holds it, or will. */
   isSent(key: string): boolean {
-    return this.entries.has(key) && this.savedAt.has(key)
+    return (this.entries.has(key) && this.savedAt.has(key)) || this.carried.some((save) => save.sent.has(key))
   }
 
   /** Forget these keys' entries — Undo putting their rows back. */
@@ -138,10 +143,30 @@ export class CueRowDraft {
   }
 
   /**
+   * Forget the entries [sent] carried, which the desk will not have: a value typed over one since stays,
+   * and one sent before it, which the cue will have, is the row's again.
+   */
+  drop(sent: ReadonlyMap<string, CueRowDraftEntry>): void {
+    this.carried = this.carried.filter((save) => save.sent !== sent)
+    for (const [key, entry] of sent) {
+      if (this.entries.get(key) !== entry) continue
+      const before = this.carried.findLast((save) => save.sent.has(key))
+      if (before == null) {
+        this.discard([key])
+        continue
+      }
+      this.entries.set(key, before.sent.get(key)!)
+      this.savedAt.set(key, before.at)
+      this.notify(key)
+    }
+  }
+
+  /**
    * Forget every entry whose save has landed, keeping the unsaved and the in-flight: an undo has put
    * the cue's records back from under them, so the server's rows are the answer now.
    */
   discardSaved(): void {
+    this.carried = this.carried.filter((save) => save.at === Number.POSITIVE_INFINITY)
     for (const [key, saved] of [...this.savedAt]) {
       if (saved === Number.POSITIVE_INFINITY) continue
       this.entries.delete(key)
@@ -155,21 +180,13 @@ export class CueRowDraft {
    * own row is gone — each only once [cookAt], the cook's fetch time, is after the entry's save.
    */
   reconcile(stored: readonly CueAttributeAssignment[], cookAt: number): void {
-    const byKey = new Map<string, string[]>()
-    for (const row of stored) {
-      const key = cueRowKey(row.targetType, row.targetKey, row.attribute)
-      const list = byKey.get(key)
-      if (list) list.push(row.value)
-      else byKey.set(key, [row.value])
-    }
+    this.carried = this.carried.filter((save) => cookAt < save.at)
+    const byKey = valuesByKey(stored)
     for (const [key, entry] of [...this.entries]) {
       const saved = this.savedAt.get(key)
       // Unsaved, or still in flight (`markSending`'s infinity), or read back by a stale cook.
       if (saved == null || cookAt < saved) continue
-      const values = byKey.get(key)
-      const agrees =
-        entry.kind === 'removed' ? values == null : values != null && values.every((v) => sameCueValue(v, entry.value))
-      if (!agrees) continue
+      if (!states(byKey.get(key), entry)) continue
       this.entries.delete(key)
       this.savedAt.delete(key)
       this.notify(key)
@@ -180,6 +197,7 @@ export class CueRowDraft {
     const keys = [...this.entries.keys()]
     this.entries.clear()
     this.savedAt.clear()
+    this.carried = []
     for (const key of keys) this.notify(key)
   }
 
@@ -221,6 +239,34 @@ export class CueRowDraft {
     this.listeners.get(key)?.forEach((listener) => listener())
     this.wholeListeners.forEach((listener) => listener())
   }
+}
+
+function valuesByKey(stored: readonly CueAttributeAssignment[]): Map<string, string[]> {
+  const byKey = new Map<string, string[]>()
+  for (const row of stored) {
+    const key = cueRowKey(row.targetType, row.targetKey, row.attribute)
+    const list = byKey.get(key)
+    if (list) list.push(row.value)
+    else byKey.set(key, [row.value])
+  }
+  return byKey
+}
+
+/** Whether a key's stored [values] are what [entry] would have made them. */
+function states(values: readonly string[] | undefined, entry: CueRowDraftEntry): boolean {
+  return entry.kind === 'removed' ? values == null : values != null && values.every((v) => sameCueValue(v, entry.value))
+}
+
+/** Whether a save of [entries], sent over [before], is in the cue's rows as [stored] now: unclear where a row is as neither left it. */
+export function compareCueRows(
+  before: readonly CueAttributeAssignment[],
+  stored: readonly CueAttributeAssignment[],
+  entries: ReadonlyMap<string, CueRowDraftEntry>,
+): 'saved' | 'unsaved' | 'unclear' {
+  const was = valuesByKey(before)
+  const now = valuesByKey(stored)
+  if ([...entries].every(([key, entry]) => states(now.get(key), entry))) return 'saved'
+  return [...entries.keys()].every((key) => JSON.stringify(was.get(key)) === JSON.stringify(now.get(key))) ? 'unsaved' : 'unclear'
 }
 
 /**

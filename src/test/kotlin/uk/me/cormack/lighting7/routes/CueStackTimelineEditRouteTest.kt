@@ -476,7 +476,9 @@ class CueStackTimelineEditRouteTest : RouteIntegrationTest() {
         ))
 
         assertEquals(HttpStatusCode.BadRequest, refused.status)
-        assertEquals(listOf(1, 2), refused.body<TimelineEditRefusal>().problems.map { it.op })
+        val problems = refused.body<TimelineEditRefusal>().problems
+        assertEquals(listOf(1, 2), problems.map { it.op })
+        assertEquals("Its cue has no entry in this stack", problems[0].message, "the window's toast names the cue, so its id would read as another")
         assertTrue(client.references(q1).isEmpty(), "the first op was rolled back")
     }
 
@@ -695,6 +697,7 @@ class CueStackTimelineEditRouteTest : RouteIntegrationTest() {
         assertTrue(k2 != null && k2 != k1)
         assertEquals(listOf(k2, k2), listOf(k3, k4), "the run below, past the marker")
         assertEquals(other.toString(), k5, "a run that only met this one is not part of it")
+        assertEquals(emptyList(), client.edit(act, fxOp("breakRun", q2, client.fx(q2).single().uuid!!)).changed, "it starts its run already")
 
         // Join at Q2: the key of Q1, for Q2 and the rest of its run below.
         client.edit(act, fxOp("joinRun", q2, client.fx(q2).single().uuid!!))
@@ -742,6 +745,117 @@ class CueStackTimelineEditRouteTest : RouteIntegrationTest() {
 
         val wrong = client.editRaw(act, listOf(fxOp("breakRun", x, row, entryId = client.details(y).entries.single().entryId)))
         assertEquals(HttpStatusCode.BadRequest, wrong.status, "an entry of another cue")
+    }
+
+    @Test
+    fun `a break at a cell between two places of one cue parts it from the place above, once`() = testApplication {
+        mountTestApp(state)
+        seedRig()
+        val client = jsonClient()
+        val act = client.stack("Act 1")
+        val x = client.cue(act, "X", effects = listOf(pulse()))
+        val y = client.cue(act, "Y", effects = listOf(pulse()))
+        client.post("$base/cue-stacks/$act/add-cue") {
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject { put("cueId", x) })
+        }.also { assertEquals(HttpStatusCode.OK, it.status, it.bodyAsText()) }
+        val run = UUID.randomUUID()
+        setKey(x, run); setKey(y, run)
+        val broken = fxOp("breakRun", y, client.fx(y).single().uuid!!)
+
+        assertEquals(listOf(y), client.edit(act, broken).changed)
+        val (above, cell) = client.keys(x, y)
+        assertEquals(run.toString(), above)
+        assertTrue(cell != null && cell != above)
+        assertEquals(emptyList(), client.edit(act, broken).changed)
+    }
+
+    /**
+     * What a window sends again when it cannot tell whether a restarted desk has it (ui-latency plan P2):
+     * every edit but a toggle and a copy from a cell the batch writes, which it does not send.
+     */
+    @Test
+    fun `an edit the desk has, sent again under another id, changes nothing and makes no entry`() = testApplication {
+        mountTestApp(state)
+        seedRig()
+        val client = jsonClient()
+        val shimmer = client.effectPalette("Shimmer")
+        val sparkle = client.effectPalette("Sparkle")
+        val half = client.palette("Half", "pct:50", attribute = "dimmer")
+        val warm = client.look("Warm")
+        val tabs = client.drape("House tabs")
+        val act = client.stack("Act 1")
+        val run = UUID.randomUUID()
+        val timed = pulse().copy(delayMs = 250, intervalMs = 40, randomWindowMs = 10)
+        val q1 = client.cue(
+            act, "Q1",
+            layers = listOf(CueLayerDto(paletteId = shimmer, targets = listOf(CueTargetDto("fixture", "hex-1")), attributeMask = "COLOUR", sortOrder = 0)),
+            effects = listOf(timed),
+            rows = listOf(
+                CueAttributeAssignmentDto("fixture", "hex-2", "dimmer", "80", sortOrder = 0),
+                CueAttributeAssignmentDto("fixture", "hex-1", "dimmer", "120", sortOrder = 1),
+            ),
+        )
+        val q2 = client.cue(
+            act, "Q2",
+            layers = listOf(CueLayerDto(lookId = warm, sortOrder = 0)),
+            effects = listOf(pulse(), pulse("hex-2", "Flicker")),
+            rows = listOf(
+                CueAttributeAssignmentDto("fixture", "hex-1", "dimmer", "40", sortOrder = 0),
+                CueAttributeAssignmentDto("fixture", "hex-2", "rgbColour", "#ff0000", sortOrder = 1),
+            ),
+        )
+        val q3 = client.cue(act, "Q3", effects = listOf(pulse()))
+        listOf(q1, q2, q3).forEach { cue -> transaction(state.database) { DaoCueAdHocFxEntity.find { DaoCueAdHocFx.cue eq cue }.first().runUuid = run } }
+        val snapshot = client.edit(
+            act,
+            buildJsonObject { put("op", "scenerySet"); put("cueId", q1); put("elementUuid", tabs); putJsonObject("state") { put("open", 0.0) } },
+            layerOff(q1, "PALETTE", shimmer, "hex-1"),
+        ).before.single()
+        suspend fun uuid(cueId: Int, type: String = "Wave") = client.fx(cueId).first { it.fxType == type }.uuid!!
+        fun state(cueId: Int, key: String, type: String = "fixture") = buildJsonObject { put("cueId", cueId); put("target", target(key, type)) }
+        fun stateCopy(from: JsonObject, to: JsonObject) = buildJsonObject { put("op", "stateCopy"); put("from", from); put("to", to) }
+        fun stateSet(cueId: Int, attribute: String, value: String?) = buildJsonObject {
+            put("op", "stateSet"); put("cueId", cueId); put("target", target("hex-1")); put("attribute", attribute); put("value", value)
+        }
+
+        val edits: List<Pair<String, suspend () -> List<JsonObject>>> = listOf(
+            "a break" to { listOf(fxOp("breakRun", q2, uuid(q2))) },
+            "a join" to { listOf(fxOp("joinRun", q2, uuid(q2))) },
+            "an effect copied over its like, its timing apart" to { listOf(fxOn(q2, uuid(q1))) },
+            "an effect copied" to { listOf(fxOn(q3, uuid(q2, "Flicker"))) },
+            "an effect copied to another fixture" to { listOf(JsonObject(fxOn(q3, uuid(q1)) + ("target" to target("hex-2")))) },
+            "an effect picked" to {
+                listOf(buildJsonObject { put("op", "fxOn"); put("cueId", q1); put("effect", Json.encodeToJsonElement(pulse("hex-2", "Flicker"))) })
+            },
+            "a state copied down" to { listOf(stateCopy(state(q1, "hex-1"), state(q2, "hex-1"))) },
+            "a state copied down, only its run apart" to {
+                setKey(q3, UUID.randomUUID())
+                listOf(stateCopy(state(q2, "hex-2"), state(q3, "hex-2")))
+            },
+            "a state copied along" to { listOf(stateCopy(state(q1, "hex-1"), state(q2, "hex-2"))) },
+            "a state copied to a group" to { listOf(stateCopy(state(q1, "wash", "group"), state(q3, "wash", "group"))) },
+            "an own row set" to { listOf(stateSet(q2, "dimmer", "200")) },
+            "an own row added" to { listOf(stateSet(q3, "rgbColour", "#00ff00")) },
+            "an own row taken away" to { listOf(stateSet(q3, "rgbColour", null)) },
+            "own rows cleared" to { listOf(buildJsonObject { put("op", "stateClear"); put("cueId", q2); put("target", target("hex-1")) }) },
+            "an effect palette on" to { listOf(layerOn(q3, "PALETTE", sparkle, "hex-1")) },
+            "a value palette on" to { listOf(layerOn(q3, "PALETTE", half, "hex-2")) },
+            "a Look off" to { listOf(layerOff(q2, "LOOK", warm, null)) },
+            "a cue restored" to { listOf(restoreOf(snapshot)) },
+        )
+        state.ensureHistory(projectId)
+        for ((name, opsOf) in edits) {
+            val ops = opsOf()
+            val first = client.editRaw(act, ops)
+            assertEquals(HttpStatusCode.OK, first.status, "$name: ${first.bodyAsText()}")
+            assertTrue(first.body<TimelineEditResponse>().changed.isNotEmpty(), "$name changes something the first time")
+            val entries = state.history.entries(projectId).size
+            val again = client.editRaw(act, ops)
+            assertEquals(HttpStatusCode.OK, again.status, "$name: ${again.bodyAsText()}")
+            assertEquals(emptyList(), again.body<TimelineEditResponse>().changed, name)
+            assertEquals(entries, state.history.entries(projectId).size, "$name: no entry of its own")
+        }
     }
 
     @Test

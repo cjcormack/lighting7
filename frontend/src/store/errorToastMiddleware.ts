@@ -264,9 +264,14 @@ function refusalCode(payload: unknown): string | undefined {
   return typeof data?.code === 'string' ? data.code : undefined
 }
 
+/** A save the window's queue sent (`lib/saveQueue`), which says itself what was refused or never answered. */
+function isQueuedSave(args: unknown): boolean {
+  return typeof args === 'object' && args != null && (args as { changeId?: unknown }).changeId != null
+}
+
 /** Shape of the `meta` RTK Query attaches to a rejected endpoint action. */
 interface RejectedMeta {
-  arg?: { type?: string; endpointName?: string }
+  arg?: { type?: string; endpointName?: string; originalArgs?: unknown }
   condition?: boolean
 }
 
@@ -293,7 +298,7 @@ export const errorToastMiddleware: Middleware = () => (next) => (action) => {
       meta?.arg?.type === 'mutation' && !meta.condition && endpointName !== undefined
 
     const code = refusalCode(action.payload)
-    if (isReportableMutation && !SILENT_ENDPOINTS.has(endpointName) && !(code && SILENT_CODES.has(code))) {
+    if (isReportableMutation && !isQueuedSave(meta?.arg?.originalArgs) && !SILENT_ENDPOINTS.has(endpointName) && !(code && SILENT_CODES.has(code))) {
       // A stable per-endpoint id makes sonner *replace* rather than stack, so a burst of failing
       // keystroke-driven saves (patchCue fires per edit) collapses into one toast, not ten.
       toast.error(formatError(action.payload), { id: `mutation-error:${endpointName}` })

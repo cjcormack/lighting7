@@ -244,6 +244,17 @@ describe('writes', () => {
     expect(group('House tabs preset')!.className).not.toContain('opacity-60')
   })
 
+  it('leaves a drag it was disabled in out of the next write', () => {
+    const { onWrite, rerender } = draw(TABS, undefined, { commit: 'release' })
+    const props = { element: TABS, state: shownSceneryState(TABS), onWrite, commit: 'release' as const }
+    fireEvent.change(slider(), { target: { value: '0.4' } })
+    rerender(<SceneryControl {...props} disabled />)
+    rerender(<SceneryControl {...props} />)
+    fireEvent.click(screen.getByRole('radio', { name: 'Hidden' }))
+    expect(onWrite).toHaveBeenCalledTimes(1)
+    expect(onWrite).toHaveBeenCalledWith({ visible: false })
+  })
+
   it('writes nothing when disabled', () => {
     const { onWrite } = draw(TABS, undefined, { disabled: true })
     fireEvent.click(screen.getByRole('radio', { name: 'Drawn' }))

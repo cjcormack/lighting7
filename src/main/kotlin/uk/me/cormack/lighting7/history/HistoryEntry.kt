@@ -48,6 +48,11 @@ class HistoryEntry internal constructor(
     var alone: Boolean = false
         internal set
 
+    /** The [WriteOrigin.gesture] it was made in, which a later write in it folds into. */
+    @Volatile
+    var gesture: String? = null
+        internal set
+
     /** The door's or the route's name for the entry, when either gave one. */
     @Volatile
     var givenLabel: String? = null

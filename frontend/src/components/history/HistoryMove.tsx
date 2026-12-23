@@ -23,12 +23,14 @@ import {
   useHistoryState,
   type HistoryMoveAnswer,
   type HistoryMoveArg,
+  type HistoryPage,
 } from '@/store/history'
 import type { HistoryState } from '@/api/historyApi'
 import type { store } from '@/store'
 import { isShowEntryId, movedMessage, runHistoryMove, type HistoryQuestion } from './undoFlow'
 import { useUndoKeys } from './undoKeys'
-import { notifyHistoryMoved, registerRequestsUndo } from './historyActions'
+import { isNoAnswer, NoAnswer, saveQueue } from '@/lib/saveQueue'
+import { notifyHistoryMoved, registerRequestsUndo, sayNotRun } from './historyActions'
 
 /**
  * The one question open at a time, module-level because the doors that ask (the keys, the header,
@@ -159,6 +161,13 @@ export interface HistoryMoveOptions {
   quiet?: boolean
 }
 
+const NOT_SENT = { undo: 'Not undone: the desk is not answering.', redo: 'Not redone: the desk is not answering.' }
+/** A move sent and not answered, which the desk may still make. */
+const NOT_ANSWERED = { undo: 'The desk has not answered the undo.', redo: 'The desk has not answered the redo.' }
+
+/** Whether [error] is no answer from the desk, rather than its refusal. */
+const unanswered = (error: unknown) => error instanceof NoAnswer || isNoAnswer(error)
+
 let lastToast: string | number | null = null
 let toastSeq = 0
 
@@ -213,13 +222,20 @@ export function useHistoryMove() {
         ...(options.entryId ? { entryId: options.entryId } : {}),
         ...(options.programmerOnly ? { programmerOnly: true } : {}),
       }
+      const moved = (projectId: number, answered: HistoryMoveAnswer) => {
+        if (answered.moved.some((m) => isShowEntryId(m.id))) notifyHistoryMoved(projectId)
+      }
       return runHistoryMove(
         {
           send: async (request) => {
+            let sent: Promise<HistoryMoveAnswer> | null = null
             try {
-              return { ok: true, answer: await trigger(request).unwrap() }
+              return { ok: true, answer: await saveQueue.request(() => (sent = trigger(request).unwrap())) }
             } catch (error) {
-              return { ok: false, refusal: historyRefusalOf(error) }
+              if (!unanswered(error)) return { ok: false, refusal: historyRefusalOf(error) }
+              // Not stopped, so one that lands late still reaches the editors it moves.
+              void (sent as Promise<HistoryMoveAnswer> | null)?.then((late) => moved(request.projectId, late), () => {})
+              return { ok: false, refusal: { kind: 'other', message: sent == null ? NOT_SENT[direction] : NOT_ANSWERED[direction] } }
             }
           },
           ask: askHistoryQuestion,
@@ -227,7 +243,7 @@ export function useHistoryMove() {
           locked: showEntry && projectId === now.history.projectId && now.lockedNow,
           unlock: () => dispatch(unlockRequested()),
           done: (request, answered) => {
-            if (answered.moved.some((m) => isShowEntryId(m.id))) notifyHistoryMoved(request.projectId)
+            moved(request.projectId, answered)
             if (!options.quiet) announce(request.projectId, direction, answered, options.message)
           },
           refused: (_request, refusal) => historyToast('error', refusal.message),
@@ -241,7 +257,7 @@ export function useHistoryMove() {
       const back = direction === 'undo' ? 'redo' : 'undo'
       historyToast('success', message ?? movedMessage(direction, answered), {
         label: back === 'redo' ? 'Redo' : 'Undo',
-        onClick: () => void moveBack(back, projectId, answered),
+        onClick: () => void behindSaves(back, () => moveBack(back, projectId, answered)),
       })
     }
 
@@ -287,11 +303,19 @@ export function useHistoryMove() {
      */
     const undoRequests = async (projectId: number, requestIds: readonly string[], message?: string): Promise<boolean> => {
       if (requestIds.length === 0) return false
-      const page = await dispatch(
-        historySlice.endpoints.historyPage.initiate({ projectId, limit: 200 }, { forceRefetch: true, subscribe: false }),
-      )
-        .unwrap()
-        .catch(() => null)
+      let page: HistoryPage | null = null
+      try {
+        page = await saveQueue.request(() =>
+          dispatch(
+            historySlice.endpoints.historyPage.initiate({ projectId, limit: 200 }, { forceRefetch: true, subscribe: false }),
+          ).unwrap(),
+        )
+      } catch (error) {
+        if (unanswered(error)) {
+          historyToast('error', NOT_SENT.undo)
+          return false
+        }
+      }
       const found = page ? entriesForRequests(page, requestIds) : []
       const entries = found.filter((row) => !row.undone)
       if (entries.length === 0) {
@@ -306,7 +330,17 @@ export function useHistoryMove() {
       )
     }
 
-    return { move, undo: () => move('undo'), redo: () => move('redo'), undoRequests }
+    /** Behind the changes this window has not saved: the desk's history has yet to hear of those. */
+    const behindSaves = async <T,>(direction: 'undo' | 'redo', task: () => Promise<T>): Promise<T | null> => {
+      const done = await saveQueue.after(async () => ({ answer: await task() }))
+      if (done === undefined) sayNotRun(direction)
+      return done?.answer ?? null
+    }
+    const queued = (direction: 'undo' | 'redo', options?: HistoryMoveOptions) => behindSaves(direction, () => move(direction, options))
+    /** The newest change not saved yet comes back first, with nothing asked of the desk. */
+    const undo = async () => (saveQueue.undoNewest() ? null : queued('undo'))
+
+    return { move: queued, undo, redo: () => queued('redo'), undoRequests }
   }, [trigger, dispatch])
 }
 

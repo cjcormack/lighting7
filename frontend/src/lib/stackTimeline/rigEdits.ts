@@ -151,7 +151,8 @@ export function describeStateCopies(
 ): string | null {
   const copies = ops.flatMap((op, index) => (op.op === 'stateCopy' ? [{ op, index }] : []))
   if (copies.length === 0) return null
-  const states = new Map((answer.states ?? []).map((s) => [s.op, s]))
+  const outcomes = answer.states
+  const states = new Map((outcomes ?? []).map((s) => [s.op, s]))
   const byTarget = new Map<string, { name: string; cueIds: number[]; written: number; removed: number }>()
   const kept = new Set<string>()
   const notCopied = new Set<string>()
@@ -159,7 +160,7 @@ export function describeStateCopies(
     const state = states.get(index)
     const key = `${op.to.target.type}:${op.to.target.key}`
     const group = byTarget.get(key) ?? { name: targetName(op.to.target), cueIds: [], written: 0, removed: 0 }
-    if (state != null && state.written + state.removed > 0) group.cueIds.push(op.to.cueId)
+    if (outcomes == null || (state != null && state.written + state.removed > 0)) group.cueIds.push(op.to.cueId)
     group.written += state?.written ?? 0
     group.removed += state?.removed ?? 0
     byTarget.set(key, group)
@@ -168,7 +169,7 @@ export function describeStateCopies(
   }
   const sentences = [...byTarget.values()]
     .filter((g) => g.cueIds.length > 0)
-    .map((g) => `${g.name} in ${cues(g.cueIds)}: ${countWords(g.written, g.removed)}.`)
+    .map((g) => `${g.name} in ${cues(g.cueIds)}${outcomes == null ? '' : `: ${countWords(g.written, g.removed)}`}.`)
   if (sentences.length === 0) sentences.push('Nothing changed.')
   if (kept.size > 0) sentences.push(`Still arriving: ${[...kept].join(', ')}.`)
   if (notCopied.size > 0) sentences.push(`Not copied: ${[...notCopied].join(', ')}.`)

@@ -24,6 +24,7 @@ import { openScreensSheet } from "@/components/screens/screensSheetState"
 import { openHistorySheet } from "@/components/history/historySheetState"
 import { useHistoryMove } from "@/components/history/HistoryMove"
 import { historyActionLabel } from "@/components/history/HeaderUndoRedo"
+import { useUndoTop } from "@/hooks/useSaveState"
 import { useHistoryState } from "@/store/history"
 import { useReportProblem } from "@/lib/reportProblem"
 import { useRigSafety } from "@/store/rigSafety"
@@ -55,6 +56,7 @@ export function UserMenu() {
   const windows = useDeskWindows()
   const history = useHistoryState()
   const move = useHistoryMove()
+  const undoTop = useUndoTop(history.undo)
   const { active: fullscreen } = useFullscreenState()
   const reportProblem = useReportProblem()
   const remote = isRemoteMode()
@@ -159,9 +161,9 @@ export function UserMenu() {
             </DropdownMenuItem>
           )}
           {/* The header's Undo and Redo, folded here on a phone (undo plan §4.1, §4.7). */}
-          <DropdownMenuItem className="sm:hidden" disabled={history.undo == null} onSelect={() => void move.undo()}>
+          <DropdownMenuItem className="sm:hidden" disabled={undoTop == null} onSelect={() => void move.undo()}>
             <Undo2 className="size-4" />
-            <span className="min-w-0 truncate">{historyActionLabel("undo", history.undo)}</span>
+            <span className="min-w-0 truncate">{historyActionLabel("undo", undoTop)}</span>
           </DropdownMenuItem>
           <DropdownMenuItem className="sm:hidden" disabled={history.redo == null} onSelect={() => void move.redo()}>
             <Redo2 className="size-4" />

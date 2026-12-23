@@ -273,9 +273,10 @@ private fun cellsOf(fixtures: Fixtures, key: String): List<String> =
 
 /**
  * [stack]'s rig read (§3.2). [show] is the running show when it runs [rig]'s project; without it every
- * column answers its stored target alone and no cue answers a cell. Inside a transaction.
+ * column answers its stored target alone and no cue answers a cell. [only] narrows the entries, and so
+ * the cooks, to those cues'. Inside a transaction.
  */
-internal fun stackRigRead(state: State, stack: DaoCueStack, rig: RigScope, show: Show?): TimelineRigDto {
+internal fun stackRigRead(state: State, stack: DaoCueStack, rig: RigScope, show: Show?, only: Set<Int>? = null): TimelineRigDto {
     val rigLoaded = show != null
     val stored = storedColumns(stack, rig)
     val fixtures = show?.fixtures
@@ -295,7 +296,7 @@ internal fun stackRigRead(state: State, stack: DaoCueStack, rig: RigScope, show:
             heads = heads.map { TimelineRigHeadDto(it.key, it.name, it.typeKey, it.typeKey?.let(::typeNameOf)) },
         )
     }
-    val entries = entriesOf(stack).filter { !it.isMarker && it.cueId != null }
+    val entries = entriesOf(stack).filter { !it.isMarker && it.cueId != null && (only == null || it.cueId in only) }
     if (show == null || fixtures == null || entries.isEmpty() || models.all { it.first.hidden }) {
         return TimelineRigDto(stack.id.value, rigLoaded, columns, entries.map { TimelineRigEntryDto(it.id.value, it.cueId!!, emptyList()) })
     }

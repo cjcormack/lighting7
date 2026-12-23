@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { Plus, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useFieldAutosave } from '@/hooks/useFieldAutosave'
+import { useFieldDraft } from '@/hooks/useFieldDraft'
+import { cueField, useSentValue } from '@/hooks/useSentValue'
 import { formatError } from '@/lib/formatError'
+import { SaveDropped } from '@/lib/saveQueue'
 import { useCannons } from './useCannons'
 import type { CueEvent, CueEventWriteItem, CueTubeEvent } from '@/api/cuesApi'
 
@@ -44,52 +47,45 @@ function itemsOf(rows: readonly DraftRow[]): CueEventWriteItem[] {
  * tube · offset from GO · remove — or *All cannons · All loaded tubes* (pyro plan D8), and an add
  * menu whose first choice is all loaded tubes. Built on the session-8 scenery editor's shape:
  * every gesture saves the **whole list** at once through [onSave], which is what `PUT cues/{id}/events`
- * takes; a refusal is drawn under the rows and the rows go back to what the desk holds; and the rows
- * are a draft held here, so a refetch landing while a save is in flight — or while an offset is being
- * typed — cannot put an older list back under the operator's hands.
+ * takes, and draws it until the desk has it; a refusal is drawn under the rows, and they go back.
  */
 export function CueEventsEditor({
   projectId,
+  cueId,
   events,
+  writesHeld,
   onSave,
   idPrefix,
   disabled = false,
 }: {
   projectId: number
+  cueId: number
   events: readonly CueEvent[]
-  onSave: (items: CueEventWriteItem[]) => Promise<unknown>
+  /** How many of this window's writes the read of [events] holds, where it says. */
+  writesHeld?: number
+  /** Answers with the list as saved, where the desk said it. [field] names an offset that saves as it is typed. */
+  onSave: (items: CueEventWriteItem[], field?: string) => Promise<readonly CueEvent[] | null | void>
   idPrefix: string
+  /** Takes no new edit; an offset typed before it still saves. */
   disabled?: boolean
 }) {
   const cannons = useCannons(projectId)
   const byPatch = useMemo(() => new Map(cannons.map((c) => [c.patchId, c])), [cannons])
 
-  const [rows, setRows] = useState<DraftRow[]>(() => rowsOf(events))
+  const stored = useMemo(() => rowsOf(events), [events])
+  const { value: rows, last, sent } = useSentValue(cueField(projectId, cueId, 'events'), stored, writesHeld)
   const [error, setError] = useState<string | null>(null)
-  const pending = useRef(0)
-  const editingTime = useRef(false)
 
-  useEffect(() => {
-    if (pending.current > 0 || editingTime.current) return
-    setRows(rowsOf(events))
-  }, [events])
-
-  const save = useCallback(
-    (next: DraftRow[]) => {
-      setRows(next)
-      setError(null)
-      pending.current++
-      onSave(itemsOf(next))
-        .catch((e: unknown) => {
-          setError(formatError(e))
-          setRows(rowsOf(events))
-        })
-        .finally(() => {
-          pending.current--
-        })
-    },
-    [onSave, events],
-  )
+  const save = (change: (now: readonly DraftRow[]) => DraftRow[], field?: string) => {
+    if (disabled && field == null) return
+    const next = change(last())
+    setError(null)
+    const saving = onSave(itemsOf(next), field)
+    sent(next, saving, (saved) => (saved == null ? undefined : rowsOf(saved)))
+    saving.catch((e: unknown) => {
+      if (!(e instanceof SaveDropped)) setError(formatError(e))
+    })
+  }
 
   const used = new Set(rows.map((r) => r.key))
   const firstFree = (() => {
@@ -104,26 +100,31 @@ export function CueEventsEditor({
 
   const addTube = () => {
     if (firstFree == null) return
-    save([...rows, { key: keyOf(firstFree.c.patchId, firstFree.t.name), patchId: firstFree.c.patchId, trigger: firstFree.t.name, offsetMs: lastOffset }])
+    save((now) => [...now, { key: keyOf(firstFree.c.patchId, firstFree.t.name), patchId: firstFree.c.patchId, trigger: firstFree.t.name, offsetMs: lastOffset }])
   }
 
   const addAll = () => {
     if (hasAll || cannons.length === 0) return
-    save([{ key: ALL_KEY, patchId: null, trigger: null, offsetMs: 0 }, ...rows])
+    save((now) => [{ key: ALL_KEY, patchId: null, trigger: null, offsetMs: 0 }, ...now])
   }
 
-  const update = (key: string, patch: { patchId?: number; trigger?: string; offsetMs?: number }) =>
+  const update = (key: string, patch: { patchId?: number; trigger?: string; offsetMs?: number }, field?: string) => {
+    // A row taken back while its offset was typed is not put back by it.
+    if (!last().some((r) => r.key === key)) return
     save(
-      rows.map((r): DraftRow => {
-        if (r.key !== key) return r
-        if (r.patchId == null) return { ...r, offsetMs: patch.offsetMs ?? r.offsetMs }
-        const patchId = patch.patchId ?? r.patchId
-        const trigger = patch.trigger ?? r.trigger
-        return { key: keyOf(patchId, trigger), patchId, trigger, offsetMs: patch.offsetMs ?? r.offsetMs }
-      }),
+      (now) =>
+        now.map((r): DraftRow => {
+          if (r.key !== key) return r
+          if (r.patchId == null) return { ...r, offsetMs: patch.offsetMs ?? r.offsetMs }
+          const patchId = patch.patchId ?? r.patchId
+          const trigger = patch.trigger ?? r.trigger
+          return { key: keyOf(patchId, trigger), patchId, trigger, offsetMs: patch.offsetMs ?? r.offsetMs }
+        }),
+      field,
     )
+  }
 
-  const remove = (key: string) => save(rows.filter((r) => r.key !== key))
+  const remove = (key: string) => save((now) => now.filter((r) => r.key !== key))
 
   return (
     <div className="space-y-2">
@@ -138,10 +139,7 @@ export function CueEventsEditor({
                     id={`${idPrefix}-${row.key}-offset`}
                     valueMs={row.offsetMs}
                     disabled={disabled}
-                    onCommit={(ms) => update(row.key, { offsetMs: ms })}
-                    onEditing={(editing) => {
-                      editingTime.current = editing
-                    }}
+                    onCommit={(ms) => update(row.key, { offsetMs: ms }, `offset ${row.key}`)}
                   />
                   <Button
                     type="button"
@@ -217,10 +215,7 @@ export function CueEventsEditor({
                   id={`${idPrefix}-${row.key}-offset`}
                   valueMs={row.offsetMs}
                   disabled={disabled}
-                  onCommit={(ms) => update(row.key, { offsetMs: ms })}
-                  onEditing={(editing) => {
-                    editingTime.current = editing
-                  }}
+                  onCommit={(ms) => update(row.key, { offsetMs: ms }, `offset ${row.key}`)}
                 />
                 <Button
                   type="button"
@@ -269,6 +264,12 @@ export function CueEventsEditor({
   )
 }
 
+/** The offset [text] comes to, or null where it is none. */
+function readOffset(text: string): number | null {
+  const ms = Math.round(Number(text.trim()))
+  return Number.isFinite(ms) && ms >= 0 ? ms : null
+}
+
 /**
  * An event's offset from GO in milliseconds. Its text is its own until it commits — on blur, Enter or
  * a pause in typing — so a keystroke never waits on a round trip and a refetch never overwrites
@@ -279,50 +280,36 @@ function OffsetField({
   valueMs,
   disabled,
   onCommit,
-  onEditing,
 }: {
   id: string
   valueMs: number
   disabled: boolean
   onCommit: (ms: number) => void
-  onEditing: (editing: boolean) => void
 }) {
-  const [text, setText] = useState(String(valueMs))
-  const focused = useRef(false)
-  useEffect(() => {
-    if (!focused.current) setText(String(valueMs))
-  }, [valueMs])
+  const ref = useRef<HTMLInputElement>(null)
+  const [text, setText] = useFieldDraft(String(valueMs), ref, readOffset)
 
   const commit = useCallback(() => {
-    const raw = text.trim()
-    const next = raw === '' ? 0 : Math.round(Number(raw))
-    if (!Number.isFinite(next) || next < 0) return
-    if (next === valueMs) return
-    onCommit(next)
+    const next = readOffset(text)
+    if (next != null && next !== valueMs) onCommit(next)
   }, [text, valueMs, onCommit])
   useFieldAutosave(text, commit)
 
   return (
     <Input
+      ref={ref}
       id={id}
       type="number"
       min="0"
       step="50"
       value={text}
-      disabled={disabled}
+      // Not `disabled`, which would drop the focus, and the keys being typed with it, to the show.
+      readOnly={disabled}
       title="Milliseconds after GO"
       aria-label="Offset after GO (ms)"
-      className="h-8 font-mono text-xs"
-      onFocus={() => {
-        focused.current = true
-        onEditing(true)
-      }}
+      className="h-8 font-mono text-xs read-only:opacity-50"
       onChange={(e) => setText(e.target.value)}
-      onBlur={() => {
-        focused.current = false
-        onEditing(false)
-        commit()
-      }}
+      onBlur={commit}
       onKeyDown={(e) => {
         if (e.key !== 'Enter') return
         e.preventDefault()

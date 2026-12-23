@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { ArrowDownToLine, CircleOff, ClipboardPaste, Copy, Eraser, Plus, Replace, Settings2, Sparkles, Trash2 } from 'lucide-react'
@@ -11,19 +11,21 @@ import type { CueTarget } from '@/api/cuesApi'
 import type { SceneryState } from '@/api/sceneryApi'
 import type { StageElementDto } from '@/api/stageElementApi'
 import type {
-  StackTimeline as StackTimelineData,
+  StackTimeline,
   TimelineCellRef,
   TimelineEditOp,
   TimelineEditRefusal,
   TimelineEditResponse,
   TimelineLayer,
   TimelineLayerFields,
-  TimelineRig,
 } from '@/api/stackTimelineApi'
 import type { TimelineEditAnswer } from '@/store/cueStacks'
-import { useCheckCueStackTimelineEditMutation, useEditCueStackTimelineMutation } from '@/store/cueStacks'
+import { readCueStackTimeline, useCheckCueStackTimelineEditMutation, useEditCueStackTimelineMutation } from '@/store/cueStacks'
+import { changeStateIn, isNoAnswer, saveQueue, saveWords, sendOutcome, type QueuedSave, type SaveTicket } from '@/lib/saveQueue'
+import { formatError } from '@/lib/formatError'
 import { useEditDrawn, type DrawnTest } from '@/hooks/useEditDrawn'
-import { entryUndoAction } from '@/components/history/historyActions'
+import { sayNotSaved, sayNotSentAgain, wentWith } from '@/components/saves/notSaved'
+import { entryUndoAction, sayNoEntry, sayNotRun, undoSavedRequests } from '@/components/history/historyActions'
 import { useLookListQuery } from '@/store/looks'
 import { usePaletteListQuery } from '@/store/palettes'
 import { useSpeedMasterListQuery } from '@/store/speedMasters'
@@ -32,7 +34,15 @@ import { attributeFamilyForFxFamily, parseAttributeMask, serializeAttributeMask 
 import { MaskToggles, maskIsEmpty, maskToWire, useMaskDraft, type MaskValue } from '@/components/programmer/maskPicker'
 import { shownSceneryState } from '@/lib/scenery'
 import { useCycleSeconds } from '@/components/fx/useCycleSeconds'
-import { cellTargetOf, fxCycleWords, type TimelineCellAddress, replacePlan, settingsChangeLabel, sharedValue, type FxRunCell, type FxRunVerb, type TimelineColumn } from '@/lib/stackTimeline'
+import {
+  timelineLedger,
+  type PendingEdit,
+  type TimelineLedger,
+  type TimelineReads,
+  type TimelineView,
+} from '@/lib/stackTimeline/pendingEdits'
+import type { PredictContext } from '@/lib/stackTimeline/predict'
+import { cellTargetOf, fxCycleWords, timelineClipboard, type TimelineCellAddress, type TimelineClip, replacePlan, settingsChangeLabel, sharedValue, type FxRunCell, type FxRunVerb, type TimelineColumn } from '@/lib/stackTimeline'
 import { fxDynamicsParts } from '@/lib/fxDynamics'
 import { runsWord } from '@/components/fx/fxEditorModel'
 import type { FxDirection } from '@/api/fxApi'
@@ -41,11 +51,8 @@ import { EditorLabel } from '@/components/editor/EditorLabel'
 import { SceneryControl } from '@/components/scenery/SceneryControl'
 import { TIMELINE_LAST_FOLD_CLASS } from './timelineFolds'
 
-/** The two reads the Timeline's cells are drawn from, as `edit.drawn` watches them. */
-export interface TimelineShown {
-  timeline: StackTimelineData | undefined
-  rig: TimelineRig | undefined
-}
+/** What the Timeline's cells are drawn from, as `edit.drawn` watches them. */
+export type TimelineShown = Pick<TimelineView, 'timeline' | 'rig'>
 
 /** Whether an edit's result is in the read its cells draw from: an entry of a cue it names has changed there. */
 export function timelineEditDrawn(ops: readonly TimelineEditOp[]): DrawnTest<TimelineShown> {
@@ -68,39 +75,191 @@ function entryChanged<E extends { cueId?: number | null }>(now: readonly E[] | u
   return now.some((entry) => entry.cueId != null && cueIds.has(entry.cueId) && !known.has(entry))
 }
 
-/**
- * The Timeline's one write door: each gesture as **one** request to `timeline/edit`, and a toast
- * naming what it did with *Undo* on it. The desk makes every request a History entry of its own
- * (timeline-rig plan D23), so the toast's *Undo* is the History's undo of that entry, found by the
- * request's id, through the History's own lock question and conflicts. A refusal is the desk's,
- * toasted by the error middleware. [shown] is what the cells draw from, for timing the gesture.
- */
-export function useTimelineEdits(projectId: number, stackId: number, shown: TimelineShown) {
-  const timed = useEditDrawn('timeline', shown)
-  const [edit, { isLoading }] = useEditCueStackTimelineMutation()
-  const toastId = `timeline-edit-${stackId}`
+/** What each stack's toast last spoke for, so an answer to an older gesture does not take its place. */
+const lastSaid = new Map<string, PendingEdit>()
 
-  const send = useCallback(
-    async (ops: TimelineEditOp[], words: (answer: TimelineEditResponse) => string): Promise<TimelineEditAnswer | null> => {
-      if (ops.length === 0) return null
-      const forget = timed(timelineEditDrawn(ops))
-      let answer: TimelineEditAnswer
-      try {
-        answer = await edit({ projectId, stackId, ops }).unwrap()
-      } catch {
-        forget()
-        return null
+/** One recovery's read of a stack, shared by every change of it held. */
+const rereads = new WeakMap<TimelineLedger, () => Promise<void>>()
+
+function rereadOf(ledger: TimelineLedger, projectId: number, stackId: number): () => Promise<void> {
+  let reread = rereads.get(ledger)
+  if (reread == null) {
+    // A stack that is gone is an answer: its edits are refused by name when they are sent.
+    reread = () =>
+      readCueStackTimeline(projectId, stackId).then(
+        (reads) => ledger.saw(reads),
+        (error: unknown) => (isNoAnswer(error) ? Promise.reject(error) : undefined),
+      )
+    rereads.set(ledger, reread)
+  }
+  return reread
+}
+
+/** Why the desk refused a batch: its problems' words, without the ops they number. */
+function editRefusal(error: unknown): string {
+  const problems = (error as { data?: Partial<TimelineEditRefusal> } | null)?.data?.problems
+  return problems?.length ? problems.map((p) => p.message).join('; ') : formatError(error)
+}
+
+/** What a stack's Timeline draws, and its one write door. */
+export interface TimelineEdits {
+  view: TimelineView
+  /** Moves whenever the view would, for a dry run to be asked again. */
+  version: number
+  /** Every change is saved, so the desk can be asked about what is drawn. */
+  settled: boolean
+  /** Ops with the desk's ids for rows made here; null where one is not saved yet. */
+  resolve: TimelineLedger['resolve']
+  /** Puts a copy on the clipboard: a row made here is on it under the desk's id once it has one, for other stacks and windows to paste. */
+  copy: (clip: TimelineClip) => void
+  /** Answers the desk's reply, or null where it was refused, taken back, or not taken at all. */
+  send: TimelineSend
+}
+
+/** [held] is an edit made before the desk fell behind, such as a value still being typed: a pause does not refuse it. */
+type TimelineSend = (
+  ops: TimelineEditOp[],
+  words: (answer: TimelineEditResponse) => string,
+  options?: { held?: boolean },
+) => Promise<TimelineEditAnswer | null>
+
+/**
+ * The Timeline's one write door (`docs/ui-saving.md`): each gesture is **one** request to
+ * `timeline/edit`, drawn as it is made by the desk's own rules ([TimelineLedger]) and sent in order
+ * through the window's save queue. Its toast names what it did with *Undo* on it, which takes it back
+ * from the queue while it waits there and afterwards undoes its History entry (timeline-rig plan D23),
+ * found by the request's id. [reads] are the desk's; [ctx] is what a prediction reads besides them.
+ */
+export function useTimelineEdits(projectId: number, stackId: number, reads: TimelineReads, ctx: PredictContext): TimelineEdits {
+  const ledger = timelineLedger(projectId, stackId)
+  const version = useSyncExternalStore(ledger.subscribe, ledger.getVersion)
+  const { timeline, rig, dark } = reads
+  // A stack just switched to is drawn from the last one's reads until its own arrive, which its ledger must not take for them.
+  const own = useMemo<TimelineReads>(() => {
+    const of = <R extends { stackId: number }>(read: R | undefined) => (read?.stackId === stackId ? read : undefined)
+    return { timeline: of(timeline), rig: of(rig), dark: of(dark) }
+  }, [dark, rig, stackId, timeline])
+  const view = useMemo<TimelineView>(() => {
+    void version
+    const drawn = ledger.view(own, ctx)
+    if (own.timeline === timeline && own.rig === rig && own.dark === dark) return drawn
+    return { ...drawn, timeline: drawn.timeline ?? timeline, rig: drawn.rig ?? rig, dark: drawn.dark ?? dark }
+  }, [ctx, dark, ledger, own, rig, timeline, version])
+  useLayoutEffect(() => ledger.saw(own, ctx), [ctx, ledger, own])
+
+  const timed = useEditDrawn('timeline', view)
+  const [edit] = useEditCueStackTimelineMutation()
+
+  const send = useCallback<TimelineSend>(
+    (ops, words, { held = false } = {}) => {
+      if (ops.length === 0) return Promise.resolve(null)
+      const { paused } = saveQueue.getSnapshot()
+      if (paused && !held) {
+        toast.error(saveWords(saveQueue.getSnapshot()), { id: 'saves-paused' })
+        return Promise.resolve(null)
       }
-      if (answer.changed.length === 0) forget()
-      const undo = answer.changed.length > 0 && answer.requestId != null ? entryUndoAction(projectId, [answer.requestId]) : undefined
-      toast(words(answer), { id: toastId, action: undo })
-      return answer
+      const forget = timed(timelineEditDrawn(ops))
+      const pending = ledger.add(ops)
+      const key = `${projectId}:${stackId}`
+      const toastId = `timeline-edit-${stackId}`
+      const predicted = pending.prediction?.answer
+      let said: string | null = null
+      let undo = () => void (ticket?.undo() === false && sayNotRun('undo'))
+      const say = (text: string, undoable: boolean) => {
+        if (text === said && undoable) return
+        said = text
+        toast(text, { id: toastId, action: undoable ? { label: 'Undo', onClick: () => undo() } : undefined })
+      }
+      /** Takes the edit out of what is drawn, and its toast with it. */
+      const takeBack = () => {
+        ledger.drop(pending)
+        forget()
+        if (lastSaid.get(key) === pending) toast.dismiss(toastId)
+      }
+
+      /** The edit by what was asked: no outcome is claimed for one not known to have happened. */
+      const asked = () => words({ before: [], edited: [], released: [], changed: [...pending.cues] })
+
+      let ticket: SaveTicket | null = null
+      const landed = new Promise<TimelineEditAnswer | null>((resolve) => {
+        const save: QueuedSave<TimelineEditAnswer> = {
+          send: async (id, signal) => {
+            const known = ledger.resolve(ops)
+            if (known == null) return { kind: 'refused', reason: 'What it was made on was not saved' }
+            ledger.sending(pending)
+            return sendOutcome(edit({ projectId, stackId, ops: known, changeId: id }), signal, editRefusal)
+          },
+          onSaved: (answer) => {
+            ledger.saved(pending, answer)
+            // Saved with no answer, or only the desk's state to say so: what was predicted speaks for it.
+            const unanswered = answer == null || answer.lost === true
+            const known: TimelineEditAnswer =
+              unanswered
+                ? { before: [], edited: [], released: [], changed: [...pending.cues], ...predicted, requestId: answer?.requestId ?? null }
+                : answer
+            const entry = known.requestId == null ? undefined : entryUndoAction(projectId, [known.requestId])
+            undo = entry == null ? () => void sayNoEntry() : () => entry.onClick()
+            if (known.changed.length === 0) forget()
+            if (lastSaid.get(key) === pending) {
+              say(unanswered && predicted == null ? 'Saved' : words(known), known.changed.length > 0 && known.requestId != null)
+            }
+            resolve(known)
+          },
+          onRefused: (reason, taken) => {
+            takeBack()
+            sayNotSaved(asked(), reason, ...wentWith(taken))
+            resolve(null)
+          },
+          onDropped: (reason, taken = 0) => {
+            takeBack()
+            if (reason === 'unsure') sayNotSentAgain(asked(), taken)
+            if (reason === 'undone') toast(said == null ? 'Undone' : `Undone · ${said}`, { id: `timeline-undone-${stackId}` })
+            resolve(null)
+          },
+          undoSaved: async (answer) => (answer?.requestId == null ? sayNoEntry() : undoSavedRequests(projectId, [answer.requestId])),
+          stateOf: changeStateIn(projectId),
+          dependsOn: (earlier) => {
+            const made = editOf.get(earlier)
+            return made != null && ledger.dependsOn(pending, made)
+          },
+          reread: rereadOf(ledger, projectId, stackId),
+          compare: () => ledger.compare(pending),
+          unfit: () => ledger.unfit(pending),
+          repeatable: () => pending.repeatable,
+        }
+        editOf.set(save as QueuedSave<unknown>, pending)
+        lastSaid.set(key, pending)
+        // Said before it is sent, so a refusal answered at once is not said first.
+        if (predicted != null && predicted.changed.length > 0) say(words({ before: [], edited: [], ...predicted }), true)
+        ticket = saveQueue.add(save, held)
+      })
+      return landed
     },
-    [edit, projectId, stackId, timed, toastId],
+    [edit, ledger, projectId, stackId, timed],
   )
 
-  return { send, busy: isLoading }
+  const copy = useCallback<TimelineEdits['copy']>(
+    (clip) => {
+      const known = ledger.resolve(clip)
+      timelineClipboard.set(known ?? clip)
+      if (known != null) return
+      const copied = timelineClipboard.getSnapshot()
+      const stop = ledger.subscribe(() => {
+        if (timelineClipboard.getSnapshot() !== copied) return stop()
+        const saved = ledger.resolve(clip)
+        if (saved == null) return
+        stop()
+        timelineClipboard.set(saved)
+      })
+    },
+    [ledger],
+  )
+
+  return { view, version, settled: !ledger.hasUnsaved, resolve: ledger.resolve, copy, send }
 }
+
+/** The edit each queued save is of, for one to know another it was built on. */
+const editOf = new WeakMap<QueuedSave<unknown>, PendingEdit>()
 
 /** A gesture's dry run (timeline-rig plan §3.3): what the desk would do, or why it would refuse. */
 export interface TimelineCheck {
@@ -114,10 +273,10 @@ export interface TimelineCheck {
 /**
  * [ops] run as a dry run whenever they change, and its answer — none while it is on its way, or
  * while [ops] is empty. Nothing is written and nothing is toasted: the caller draws the answer.
- * [version] stands for the stack's cues as last read: a check is a mutation, which no cue edit
- * invalidates, so a new version asks again.
+ * [version] stands for the stack's cues as last read or answered: a check is a mutation, which no cue
+ * edit invalidates, so a new version asks again.
  */
-export function useTimelineCheck(projectId: number, stackId: number, ops: readonly TimelineEditOp[], version?: number): TimelineCheck | null {
+export function useTimelineCheck(projectId: number, stackId: number, ops: readonly TimelineEditOp[], version?: number | string): TimelineCheck | null {
   const [check] = useCheckCueStackTimelineEditMutation()
   const key = useMemo(() => JSON.stringify([ops, version ?? null]), [ops, version])
   const [result, setResult] = useState<TimelineCheck | null>(null)
@@ -384,7 +543,7 @@ export function TimelineReplacePopover({
   projectId: number
   column: TimelineColumn
   cueIds: number[]
-  timeline: StackTimelineData
+  timeline: StackTimeline
   deskTargets: readonly CueTarget[]
   targetName: (target: CueTarget) => string
   cues: (cueIds: readonly number[]) => string

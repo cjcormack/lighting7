@@ -20,6 +20,7 @@ import { useHistoryPageQuery, useHistoryState, type HistoryRow } from '@/store/h
 import { useDeskWindows } from '@/store/windows'
 import { useVenueMode } from '@/store/venues'
 import { useHistoryMove } from './HistoryMove'
+import { useUndoTop } from '@/hooks/useSaveState'
 import { historyActionLabel } from './HeaderUndoRedo'
 import {
   HISTORY_FILTERS,
@@ -258,11 +259,12 @@ function Counts({ counts }: { counts: NonNullable<HistoryRow['counts']> }) {
 function SheetUndoRedo() {
   const history = useHistoryState()
   const { undo, redo } = useHistoryMove()
+  const undoTop = useUndoTop(history.undo)
   return (
     <div className="flex gap-2 pt-1">
-      <Button variant="outline" size="sm" className="min-w-0" disabled={history.undo == null} onClick={() => void undo()}>
+      <Button variant="outline" size="sm" className="min-w-0" disabled={undoTop == null} onClick={() => void undo()}>
         <Undo2 className="size-3.5" />
-        <span className="truncate">{historyActionLabel('undo', history.undo)}</span>
+        <span className="truncate">{historyActionLabel('undo', undoTop)}</span>
       </Button>
       <Button variant="outline" size="sm" className="min-w-0" disabled={history.redo == null} onClick={() => void redo()}>
         <Redo2 className="size-3.5" />

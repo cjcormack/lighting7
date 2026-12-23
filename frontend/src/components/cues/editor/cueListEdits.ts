@@ -9,6 +9,11 @@ interface Ordered {
   sortOrder?: number
 }
 
+/** [landed] as a save's promise: one that did not land rejects. */
+export async function landing(landed: Promise<boolean>): Promise<void> {
+  if (!(await landed)) throw new Error('not saved')
+}
+
 /** Every child's `sortOrder` its place in the list. */
 export function restated<T extends Ordered>(list: readonly T[]): T[] {
   return list.map((item, i) => (item.sortOrder === i ? item : { ...item, sortOrder: i }))

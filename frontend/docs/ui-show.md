@@ -561,8 +561,8 @@ the marquee, the double click, Set · Clear · Fan — under an
   list, and a layer the desk no longer holds is left alone), every `sortOrder` restated from its
   place, the whole list written (never `attributeAssignments`), so the desk pairs each layer with its
   stored one and keeps its uuid (§3.4). A disabled layer is stored. The tab draws each gesture at
-  once and keeps drawing it while any list write waits (`CueRowStore.listsBusy`), until the cue has
-  been read again — so a refetch between two writes never draws a removed layer back. *+ Look* and
+  once and keeps drawing the newest list sent (`useSentValue`, [ui-saving.md](ui-saving.md)) until the
+  cue has been read again — so a refetch between two writes never draws a removed layer back. *+ Look* and
   *+ Palette* open the one picker (`ApplyPicker`, apply-model plan session 8) on the Values selection,
   no mask, offering what its heads can take (`cueWriteTargets`, their `targetFamilies` and
   `targetEmitters`), and its presses write the cue through the desk's press route (`PressCue`) — a
@@ -588,7 +588,7 @@ the marquee, the double click, Set · Clear · Fan — under an
   the head filter), its `FxScope` from the FX's target through `useFxScope` — `FxEditor`'s
   derivation, lifted to be shared — with the cue's *Delay · Interval · Random* (`TimingFields`)
   under it. The editor opens once the FX library has (whether an FX is wall-clock, so on Natural, is read from
-  it), and its draft is its own, seeded on open and again after an Undo (`CueRowStore.undoSeq`). A
+  it), and its draft is its own, seeded on open and again once the cue read after an Undo is drawn. A
   drag's moves coalesce on the store's flush (400 ms, 2 s), a release, reorder or add saves at once,
   and every gesture finds its FX in the desk's list by `uuid` (`indexOfDrawn`), which the store
   strips before the PATCH. The sortable's attributes sit on the grip, never the row, so a click in
@@ -956,8 +956,8 @@ has no *Cue properties…*. Two cards can be open, each with its own editor.
   sets on every GO into it and every press of it — never a reload — each a row of master · BPM · ×
   under *+ Master*, which adds the lowest master the cue does not set at its stored tempo, a follower
   only when no other is free. Every gesture writes the **whole list** through the cue's own PATCH
-  (`speedMasters`), the rows a draft held over a refetch, settled on the list the last save answered
-  and put back on a refusal (which the middleware toasts) — the Events editor's shape. A BPM commits
+  (`speedMasters`), drawn and built on until the desk has it (`useCueTempos`, which the FX tab's Tap
+  shares; [ui-saving.md](ui-saving.md)), as the Scenery and Events editors write theirs. A BPM commits
   on Enter, blur or a pause in typing, never as typed, and one outside 20–300 is not sent. The master list is the project's stored bank (`useSpeedMasterListQuery`), so it reads
   on another project's cue too. A follower's row says *Follows M2 — skipped on GO* and a deleted
   master's *The master was deleted — skipped on GO* (the desk skips both); locked, the section is a
@@ -1108,7 +1108,8 @@ Timeline draws as the Table (`effectiveStackView`), the stored choice kept for w
   `SheetColumn.header` replaces the uppercase label where a column needs two lines.
 - **Editing** (§4.4, sessions 4 and 5; `TimelineEditing.tsx`, the pure op builders in
   `lib/stackTimeline/edits.ts` and `fxRuns.ts`). **Every gesture is one request** to `POST
-  …/timeline/edit` (`useEditCueStackTimelineMutation`), sent through `useTimelineEdits`: nothing
+  …/timeline/edit` (`useEditCueStackTimelineMutation`), sent through `useTimelineEdits`, which draws it
+  at once and saves it behind the screen ([ui-saving.md](ui-saving.md)): nothing
   reaches the stage, and **the desk makes each request a History entry of its own** (timeline-rig plan
   D23), never merged with another. The mutation reads the answer's `X-History-Entry` into `requestId`
   (per response, so two gestures in flight cannot take each other's), and the toast's *Undo* is

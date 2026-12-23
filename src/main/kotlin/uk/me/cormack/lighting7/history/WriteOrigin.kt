@@ -91,11 +91,22 @@ class WriteOrigin(
     var ownEntry: Boolean = false
 
     /**
+     * The gesture this write is part of, as the window that made it says: it folds into the newest entry
+     * where that is the same gesture's on the same records, [ownEntry] or not and however late it arrives.
+     */
+    @Volatile
+    var gesture: String? = null
+
+    /**
      * A continuous gesture's identity — the frame type, its targets and its attribute — so a fader
      * drag folds into one step while it repeats within a second ([ProgrammerHistory]).
      */
     @Volatile
     var coalesceKey: String? = null
+
+    /** The [HistoryService.nextSavedRevision] of this origin's last commit that wrote, or null before one. */
+    @Volatile
+    internal var savedRevision: Long? = null
 
     /** Whether this origin's request has its step, or folded into one ([ProgrammerHistory]). */
     @Volatile

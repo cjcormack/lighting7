@@ -1,4 +1,4 @@
-import { restApi } from './restApi'
+import { changeHeaders, restApi, withWritesHeld } from './restApi'
 import { lightingApi } from '../api/lightingApi'
 import { store } from './index'
 import type {
@@ -74,18 +74,24 @@ export const cuesApi = restApi.injectEndpoints({
       },
       providesTags: (_result, _error, { projectId, cueId }) => [
         { type: 'Cue', id: cueId },
+        { type: 'CueDetail', id: cueId },
         { type: 'CueList', id: projectId },
         'CueList',
       ],
     }),
 
-    /** `entryId` names the context entry — whose number, follow and stack the answer describes. */
+    /**
+     * `entryId` names the context entry — whose number, follow and stack the answer describes. Tagged
+     * `CueDetail` beside `Cue`, for a Timeline edit whose answer already holds the stack's reads: it
+     * re-reads the one cue and not them.
+     */
     projectCue: build.query<Cue, { projectId: number; cueId: number; entryId?: number | null }>({
       query: ({ projectId, cueId, entryId }) =>
         entryId == null
           ? `projects/${projectId}/cues/${cueId}`
           : { url: `projects/${projectId}/cues/${cueId}`, params: { entryId } },
-      providesTags: (_result, _error, { cueId }) => [{ type: 'Cue', id: cueId }],
+      transformResponse: withWritesHeld<Cue>,
+      providesTags: (_result, _error, { cueId }) => [{ type: 'Cue', id: cueId }, { type: 'CueDetail', id: cueId }],
     }),
 
     /**
@@ -125,7 +131,7 @@ export const cuesApi = restApi.injectEndpoints({
      */
     projectCueCooked: build.query<CueCookedResponse, { projectId: number; cueId: number }>({
       query: ({ projectId, cueId }) => `projects/${projectId}/cues/${cueId}/cooked`,
-      providesTags: (_result, _error, { cueId }) => [{ type: 'Cue', id: cueId }],
+      providesTags: (_result, _error, { cueId }) => [{ type: 'Cue', id: cueId }, { type: 'CueDetail', id: cueId }],
     }),
 
     createProjectCue: build.mutation<Cue, { projectId: number } & CueInput>({
@@ -146,12 +152,13 @@ export const cuesApi = restApi.injectEndpoints({
 
     patchProjectCue: build.mutation<
       Cue,
-      { projectId: number; cueId: number } & CuePatchInput
+      { projectId: number; cueId: number; changeId?: string; gesture?: string } & CuePatchInput
     >({
-      query: ({ projectId, cueId, ...body }) => ({
+      query: ({ projectId, cueId, changeId, gesture, ...body }) => ({
         url: `projects/${projectId}/cues/${cueId}`,
         method: 'PATCH',
         body,
+        headers: changeHeaders(changeId, gesture),
       }),
       // Don't invalidate the project-wide CueList on PATCH — that query carries every
       // cue's full children, and keystroke-driven edits would refetch the lot. The WS
@@ -302,11 +309,12 @@ export const cuesApi = restApi.injectEndpoints({
      * cue editor's `CueRowStore` sends it in its save chain and lands the answer's layers itself; the
      * `Cue` tag re-reads the cook, which a new layer changes.
      */
-    pressCueLayer: build.mutation<CueLayerPressResponse, { projectId: number; cueId: number } & CueLayerPressRequest>({
-      query: ({ projectId, cueId, ...body }) => ({
+    pressCueLayer: build.mutation<CueLayerPressResponse, { projectId: number; cueId: number; changeId?: string } & CueLayerPressRequest>({
+      query: ({ projectId, cueId, changeId, ...body }) => ({
         url: `projects/${projectId}/cues/${cueId}/layers/press`,
         method: 'POST',
         body,
+        headers: changeHeaders(changeId),
       }),
       invalidatesTags: (_result, _error, { projectId, cueId }) => [
         { type: 'Cue', id: cueId },
@@ -315,14 +323,16 @@ export const cuesApi = restApi.injectEndpoints({
     }),
 
     /** *Copy the values* on a cue (palette-references plan D9): its references, or the rows named, made literal per head. */
-    hardenCue: build.mutation<HardenResponse, { projectId: number; cueId: number } & HardenRequest>({
-      query: ({ projectId, cueId, ...body }) => ({
+    hardenCue: build.mutation<HardenResponse, { projectId: number; cueId: number; changeId?: string } & HardenRequest>({
+      query: ({ projectId, cueId, changeId, ...body }) => ({
         url: `projects/${projectId}/cues/${cueId}/harden`,
         method: 'POST',
         body,
+        headers: changeHeaders(changeId),
       }),
       invalidatesTags: (result, _error, { projectId, cueId }) =>
-        result == null || result.hardened === 0
+        // Null for a save the desk made but could not answer.
+        result === undefined || result?.hardened === 0
           ? []
           : [
               { type: 'Cue', id: cueId },

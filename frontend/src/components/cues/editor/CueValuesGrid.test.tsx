@@ -3,6 +3,7 @@ import { act, fireEvent, render as rtlRender, screen, waitFor, within } from '@t
 import { Provider } from 'react-redux'
 import { useRef, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { saveQueue, setChangeStateSource } from '@/lib/saveQueue'
 import type { Cue, CookedRow, CueAdHocFx, CueAttributeAssignment } from '@/api/cuesApi'
 import type { TimelineEditOp, TimelineEditResponse } from '@/api/stackTimelineApi'
 import type { ColourAttributeDescriptor, Fixture } from '@/store/fixtures'
@@ -52,6 +53,8 @@ const data = vi.hoisted(() => ({
   /** The cue as the desk holds it, where it has moved past the cache (another client's edit). */
   desk: new Map<number, Cue>(),
   failNext: false,
+  /** The next PATCH is never answered. */
+  hangNext: false,
   patches: [] as { cueId: number; attributeAssignments: CueAttributeAssignment[] }[],
   presses: [] as Record<string, unknown>[],
   /** The desk's answers to the next presses, in order. */
@@ -77,6 +80,10 @@ vi.mock('@/store/cues', async (importOriginal) => ({
         return { unwrap: () => Promise.reject(new Error('refused')) }
       }
       data.patches.push({ cueId: arg.cueId, attributeAssignments: arg.attributeAssignments })
+      if (data.hangNext) {
+        data.hangNext = false
+        return { unwrap: () => new Promise(() => {}) }
+      }
       return { unwrap: () => Promise.resolve({}) }
     },
   ],
@@ -244,6 +251,7 @@ function Editor({
   cueId,
   children,
   readOnly = false,
+  paused = false,
   onRequestUnlock,
   focus,
   timeline,
@@ -251,6 +259,8 @@ function Editor({
   cueId: number
   children?: ReactNode
   readOnly?: boolean
+  /** Saving has stopped: the grid is closed, and the store still takes what was typed. */
+  paused?: boolean
   onRequestUnlock?: () => void
   focus?: { type: 'fixture' | 'group'; key: string }
   timeline?: CueTimelineSender
@@ -260,7 +270,7 @@ function Editor({
     <CueRowStoreProvider projectId={1} cueId={cueId} readOnly={readOnly} timeline={timeline}>
       <CueValuesViewProvider focus={focus}>
         <div ref={ref} data-key-region data-testid={`editor-${cueId}`} style={{ height: 600 }}>
-          <CueValuesGrid region={ref} readOnlyReason={readOnly ? 'Locked' : null} onRequestUnlock={onRequestUnlock} />
+          <CueValuesGrid region={ref} readOnlyReason={readOnly ? 'Locked' : paused ? 'The desk is not answering.' : null} onRequestUnlock={onRequestUnlock} />
           {children}
         </div>
       </CueValuesViewProvider>
@@ -332,6 +342,7 @@ beforeEach(() => {
   data.cooked.clear()
   data.desk.clear()
   data.failNext = false
+  data.hangNext = false
   data.patches.length = 0
   data.presses.length = 0
   data.answers.length = 0
@@ -603,7 +614,7 @@ describe('CueValuesGrid', () => {
     expect(data.patches).toHaveLength(1)
   })
 
-  it("a save's Undo collects Timeline edits only through a host, so a grid edit landing mid-save is never its", async () => {
+  it("a save's Undo collects its own writes, so a Timeline edit landing mid-save is never its", async () => {
     data.cues.set(1, cue(1, []))
     data.cooked.set(1, [layerRow('orbit-sr', 'dimmer', '255')])
     render(<Editor cueId={1} />)
@@ -615,15 +626,112 @@ describe('CueValuesGrid', () => {
     expect(history.tracked[0]).not.toContain('editCueStackTimeline')
   })
 
-  it("through a host, a save's Undo collects the Timeline edit it went out as", async () => {
-    data.cues.set(2, cue(2, []))
-    data.cooked.set(2, [layerRow('orbit-sr', 'dimmer', '255')])
-    const { sent, host } = timelineHost()
-    render(<Editor cueId={2} timeline={host} />)
-    selectCell(2, 'fixture:orbit-sr', 'dimmer')
+  it('keeps a value typed as the desk stops, and sends it once it is back', async () => {
+    data.cues.set(1, cue(1, []))
+    data.cooked.set(1, [layerRow('orbit-sr', 'dimmer', '255')])
+    render(<Editor cueId={1} />)
+    selectCell(1, 'fixture:orbit-sr', 'dimmer')
     await typeLevel('80')
-    await waitFor(() => expect(sent).toHaveLength(1), { timeout: 3000 })
-    expect(history.tracked.at(-1)).toContain('editCueStackTimeline')
+    act(() => saveQueue.setOnline(false))
+    await waitFor(() => expect(saveQueue.getSnapshot()).toMatchObject({ phase: 'stopped', count: 1 }), { timeout: 3000 })
+    expect(data.patches).toHaveLength(0)
+    expect(cell(1, 'fixture:orbit-sr', 'dimmer').textContent).toContain('80')
+    setChangeStateSource(async () => 'UNSAVED')
+    act(() => saveQueue.setOnline(true))
+    expect(await saved(1)).toEqual([{ targetType: 'fixture', targetKey: 'orbit-sr', attribute: 'dimmer', value: '204', sortOrder: 0 }])
+  })
+
+  it('asks about a value saved and then changed elsewhere, where the desk no longer knows of the save', async () => {
+    const row = (value: string) => [{ targetType: 'fixture' as const, targetKey: 'orbit-sr', attribute: 'dimmer', value, sortOrder: 0 }]
+    data.cues.set(1, cue(1, row('255')))
+    data.cooked.set(1, [layerRow('orbit-sr', 'dimmer', '255')])
+    render(<Editor cueId={1} />)
+    selectCell(1, 'fixture:orbit-sr', 'dimmer')
+    data.hangNext = true
+    await typeLevel('80')
+    await saved(1)
+    setChangeStateSource(async () => 'UNKNOWN')
+    data.desk.set(1, cue(1, row('51')))
+    act(() => {
+      saveQueue.undoNewest()
+      saveQueue.setOnline(false)
+      saveQueue.setOnline(true)
+    })
+    await waitFor(() => expect(saveQueue.getSnapshot()).toMatchObject({ phase: 'ask', count: 1 }))
+    expect(data.patches).toHaveLength(1)
+    await act(async () => saveQueue.discard())
+  })
+
+  it.each([
+    ['the docked editor', false],
+    ['the rig popover', true],
+  ])('a pause closes a cell’s editor and opens none, and keeps what was typed in it, in %s', async (_where, hosted) => {
+    data.cues.set(1, cue(1, []))
+    data.cooked.set(1, [layerRow('orbit-sr', 'dimmer', '255')])
+    const { sent, host } = timelineHost()
+    const at = (paused: boolean) => (
+      <Provider store={store}>
+        <Editor cueId={1} paused={paused} timeline={hosted ? host : undefined} />
+      </Provider>
+    )
+    const { rerender } = rtlRender(at(false))
+    selectCell(1, 'fixture:orbit-sr', 'dimmer')
+    await typeLevel('60')
+    // The second within the throttle's window, so it is still to be written as the pause comes.
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Dimmer' }), { target: { value: '80' } })
+    rerender(at(true))
+    await waitFor(() => expect(screen.queryByRole('spinbutton', { name: 'Dimmer' })).toBeNull())
+    const trigger = within(cell(1, 'fixture:orbit-sr', 'dimmer')).getByRole('button')
+    expect(trigger).toBeDisabled()
+    fireEvent.doubleClick(trigger)
+    fireEvent.keyDown(window, { key: 'Enter' })
+    fireEvent.keyDown(window, { key: '5' })
+    await act(() => Promise.resolve())
+    expect(screen.queryByRole('spinbutton', { name: 'Dimmer' })).toBeNull()
+    await waitFor(() => expect(cell(1, 'fixture:orbit-sr', 'dimmer').textContent).toContain('80'))
+    if (hosted) await waitFor(() => expect(sent).toMatchObject([{ gesture: 'values', ops: [{ op: 'stateSet', value: '204' }] }]), { timeout: 3000 })
+    else expect(await saved(1)).toMatchObject([{ targetKey: 'orbit-sr', attribute: 'dimmer', value: '204' }])
+    rerender(at(false))
+    expect(within(cell(1, 'fixture:orbit-sr', 'dimmer')).getByRole('button')).toBeEnabled()
+  })
+
+  it('an undo takes back a value still waiting to be sent', async () => {
+    data.cues.set(1, cue(1, []))
+    data.cooked.set(1, [layerRow('orbit-sr', 'dimmer', '255')])
+    render(<Editor cueId={1} />)
+    let answer!: () => void
+    saveQueue.add<null>({
+      send: () => new Promise((resolve) => (answer = () => resolve({ kind: 'saved', answer: null }))),
+      onSaved: () => {},
+      onRefused: () => {},
+      onDropped: () => {},
+      undoSaved: async () => {},
+      stateOf: async () => 'UNSAVED',
+    })
+    selectCell(1, 'fixture:orbit-sr', 'dimmer')
+    await typeLevel('80')
+    await waitFor(() => expect(saveQueue.getSnapshot().count).toBe(2), { timeout: 3000 })
+    await act(async () => void saveQueue.undoNewest())
+    expect(cell(1, 'fixture:orbit-sr', 'dimmer').textContent).not.toContain('80')
+    await act(async () => answer())
+    expect(saveQueue.getSnapshot().count).toBe(0)
+    expect(data.patches).toHaveLength(0)
+  })
+
+  it('through a host, a value the Timeline does not take leaves the cell as the cue has it', async () => {
+    data.cues.set(1, cue(1, []))
+    data.cooked.set(1, [layerRow('orbit-sr', 'dimmer', '255')])
+    let refuse!: () => void
+    const host: CueTimelineSender = vi.fn(() => new Promise<null>((resolve) => (refuse = () => resolve(null))))
+    render(<Editor cueId={1} timeline={host} />)
+    selectCell(1, 'fixture:orbit-sr', 'dimmer')
+    await typeLevel('80')
+    await waitFor(() => expect(host).toHaveBeenCalledTimes(1), { timeout: 3000 })
+    const dimmer = () => cell(1, 'fixture:orbit-sr', 'dimmer').textContent
+    expect(dimmer()).toContain('80')
+    await act(async () => refuse())
+    expect(dimmer()).toContain('100')
+    expect(dimmer()).not.toContain('80')
   })
 
   it('spends its Undo when an undo elsewhere in the window may have put the cue back', async () => {
@@ -734,7 +842,7 @@ describe('CueValuesGrid', () => {
     data.answers.push({ action: 'applied', cue: layered(RED) })
     fireEvent.click(await chip(1))
     await waitFor(() => expect(data.presses).toHaveLength(1))
-    expect(data.presses[0]).toEqual({ projectId: 1, cueId: 1, paletteId: 1, targets: [{ type: 'fixture', key: 'orbit-sr' }], families: ['COLOUR'] })
+    expect(data.presses[0]).toEqual({ changeId: expect.any(String), projectId: 1, cueId: 1, paletteId: 1, targets: [{ type: 'fixture', key: 'orbit-sr' }], families: ['COLOUR'] })
 
     // The desk replaced Red with Blue on the pressed head; the chip rings where the cue layers it.
     data.answers.push({ action: 'applied', cue: layered(BLUE) })

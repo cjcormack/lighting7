@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { toast } from 'sonner'
+import { resetNotSaved } from '@/components/saves/notSaved'
+import { saveQueue } from '@/lib/saveQueue'
 import type { Cue } from '@/api/cuesApi'
 import type { CueStackCueRow } from '@/api/cueStacksApi'
 
@@ -50,11 +53,11 @@ vi.mock('./CueLooksTab', () => ({ CueLooksTab: () => <div data-testid="looks" />
 vi.mock('./CueFxTab', () => ({ CueFxTab: () => <div data-testid="fx" /> }))
 vi.mock('./CueValuesView', () => ({ CueValuesViewProvider: ({ children }: { children: React.ReactNode }) => <>{children}</> }))
 vi.mock('@/components/scenery/CueSceneryEditor', () => ({
-  CueSceneryEditorBody: () => <div data-testid="scenery-editor" />,
+  CueSceneryEditorBody: (props: { disabled?: boolean }) => <div data-testid="scenery-editor" data-disabled={props.disabled} />,
 }))
 vi.mock('@/components/scenery/SceneryReadout', () => ({ CueSceneryReadout: () => <div data-testid="scenery-readout" /> }))
 vi.mock('@/components/effects/CueEventsEditor', () => ({
-  CueEventsEditor: () => <div data-testid="events-editor" />,
+  CueEventsEditor: (props: { disabled?: boolean }) => <div data-testid="events-editor" data-disabled={props.disabled} />,
   CueEventsReadout: () => <div data-testid="events-readout" />,
 }))
 vi.mock('@/components/hand/HandLayerTargets', () => ({ HandCueLayerStrip: () => null }))
@@ -132,6 +135,26 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
+/** Holds every save made after it in the queue, unsent, until the answer it returns. */
+function blockSaves(): () => void {
+  let answer!: () => void
+  act(
+    () =>
+      void saveQueue.add<null>({
+        send: () => new Promise((resolve) => (answer = () => resolve({ kind: 'saved', answer: null }))),
+        onSaved: () => {},
+        onRefused: () => {},
+        onDropped: () => {},
+        undoSaved: async () => {},
+        stateOf: async () => 'UNSAVED',
+      }),
+  )
+  return () => answer()
+}
+
+/** Each save goes out under an id of its own (`docs/ui-saving.md`). */
+const SENT = expect.any(String)
+
 describe('CueEditor', () => {
   describe('Edited since GO (show-cue-editing plan D4)', () => {
     const openers = (): CueActionDialogOpeners => ({
@@ -177,47 +200,61 @@ describe('CueEditor', () => {
     })
   })
 
-  it('writes the number and the follow to the entry, by its id, and nothing to the cue', () => {
+  it('writes the number and the follow to the entry, by its id, and nothing to the cue', async () => {
     draw()
     edit('entry cue number', '14.5')
-    expect(patchEntry).toHaveBeenLastCalledWith({ projectId: 1, stackId: 7, entryId: 101, cueId: 1, cueNumber: '14.5', placement: 'ASK' })
+    await waitFor(() =>
+      expect(patchEntry).toHaveBeenLastCalledWith({ changeId: SENT, projectId: 1, stackId: 7, entryId: 101, cueId: 1, cueNumber: '14.5', placement: 'ASK' }),
+    )
     edit('entry follow', '3s')
-    expect(patchEntry).toHaveBeenLastCalledWith({
-      projectId: 1,
-      stackId: 7,
-      entryId: 101,
-      cueId: 1,
-      autoAdvance: true,
-      autoAdvanceDelayMs: 3000,
-    })
+    await waitFor(() =>
+      expect(patchEntry).toHaveBeenLastCalledWith({
+        changeId: SENT,
+        projectId: 1,
+        stackId: 7,
+        entryId: 101,
+        cueId: 1,
+        autoAdvance: true,
+        autoAdvanceDelayMs: 3000,
+      }),
+    )
     expect(patchCue).not.toHaveBeenCalled()
   })
 
-  it('writes the name and the fade to the cue, and nothing to the entry', () => {
+  it('writes the name and the fade to the cue, and nothing to the entry', async () => {
     draw()
     edit('cue name', 'Tabs in')
-    expect(patchCue).toHaveBeenLastCalledWith({ projectId: 1, cueId: 1, name: 'Tabs in' })
+    await waitFor(() =>
+      expect(patchCue).toHaveBeenLastCalledWith({ changeId: SENT, projectId: 1, cueId: 1, name: 'Tabs in' }),
+    )
     edit('cue fade duration', '4s')
-    expect(patchCue).toHaveBeenLastCalledWith({ projectId: 1, cueId: 1, fadeDurationMs: 4000 })
+    await waitFor(() =>
+      expect(patchCue).toHaveBeenLastCalledWith({ changeId: SENT, projectId: 1, cueId: 1, fadeDurationMs: 4000 }),
+    )
     expect(patchEntry).not.toHaveBeenCalled()
   })
 
-  it('a follow of 0 fires at once — it writes a 0 delay, not "no follow"', () => {
+  it('a follow of 0 fires at once — it writes a 0 delay, not "no follow"', async () => {
     draw()
     edit('entry follow', '0')
-    expect(patchEntry).toHaveBeenLastCalledWith({
-      projectId: 1,
-      stackId: 7,
-      entryId: 101,
-      cueId: 1,
-      autoAdvance: true,
-      autoAdvanceDelayMs: 0,
-    })
+    await waitFor(() =>
+      expect(patchEntry).toHaveBeenLastCalledWith({
+        changeId: SENT,
+        projectId: 1,
+        stackId: 7,
+        entryId: 101,
+        cueId: 1,
+        autoAdvance: true,
+        autoAdvanceDelayMs: 0,
+      }),
+    )
     current = makeCue({ autoAdvance: true, autoAdvanceDelayMs: 0 })
     cleanup()
     draw()
     edit('entry follow', '')
-    expect(patchEntry).toHaveBeenLastCalledWith({ projectId: 1, stackId: 7, entryId: 101, cueId: 1, autoAdvance: false })
+    await waitFor(() =>
+      expect(patchEntry).toHaveBeenLastCalledWith({ changeId: SENT, projectId: 1, stackId: 7, entryId: 101, cueId: 1, autoAdvance: false }),
+    )
   })
 
   it('commits a header field half-typed when its host goes — a GO collapsing a live card', () => {
@@ -226,7 +263,61 @@ describe('CueEditor', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'cue name' }), { target: { value: 'Tabs in' } })
     expect(patchCue).not.toHaveBeenCalled()
     view.unmount()
-    expect(patchCue).toHaveBeenCalledWith({ projectId: 1, cueId: 1, name: 'Tabs in' })
+    expect(patchCue).toHaveBeenCalledWith({ changeId: SENT, projectId: 1, cueId: 1, name: 'Tabs in' })
+  })
+
+  it('takes no edit while the desk is not answering, and says so where a field would', () => {
+    draw()
+    act(() => saveQueue.setOnline(false))
+    const name = () => document.querySelector('[data-cue-editor-header] [title="The desk is not answering."]')
+    expect(name()).not.toBeNull()
+    expect(screen.queryByRole('button', { name: /cue name/ })).toBeNull()
+    act(() => saveQueue.setOnline(true))
+    expect(name()).toBeNull()
+    expect(screen.getByRole('button', { name: /cue name/ })).toBeEnabled()
+  })
+
+  it('paused, closes the Scenery and Events tabs in place, so what they hold unsaved stays', () => {
+    cueEditorTabStore.set('scenery')
+    draw()
+    const scenery = screen.getByTestId('scenery-editor')
+    act(() => saveQueue.setOnline(false))
+    expect(screen.getByTestId('scenery-editor')).toBe(scenery)
+    expect(scenery.dataset.disabled).toBe('true')
+    expect(scenery.closest('[title="The desk is not answering."]')).not.toBeNull()
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /Events/ }))
+    expect(screen.getByTestId('events-editor').dataset.disabled).toBe('true')
+    act(() => saveQueue.setOnline(true))
+    expect(screen.getByTestId('events-editor').dataset.disabled).toBe('false')
+  })
+
+  it('paused, the Cue tab takes no new edit, and saves the note and the tempo typed before', () => {
+    vi.useFakeTimers()
+    try {
+      cueEditorTabStore.set('cue')
+      current = makeCue({
+        speedMasters: [{ speedMasterUuid: 'm2', bpm: 128 }],
+        triggers: [{ triggerType: 'ACTIVATION', scriptId: 3, scriptName: 'Reset', sortOrder: 0 } as Cue['triggers'][number]],
+      })
+      draw()
+      const notes = screen.getByLabelText<HTMLTextAreaElement>('Notes')
+      const bpm = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'M2 · Chase tempo' })
+      fireEvent.change(notes, { target: { value: 'Stand by LX' } })
+      fireEvent.change(bpm, { target: { value: '140' } })
+      act(() => saveQueue.setOnline(false))
+      expect(notes).toHaveAttribute('readonly')
+      expect(bpm).toHaveAttribute('readonly')
+      expect(screen.getByRole('button', { name: /Master/ })).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Remove M2 · Chase' })).toBeDisabled()
+      expect(screen.getByRole('button', { name: /Hook/ })).toBeDisabled()
+      expect(screen.getByText(/run "Reset"/).parentElement!.querySelector('button')).toBeNull()
+      act(() => void vi.advanceTimersByTime(1_000))
+      expect(saveQueue.getSnapshot().count).toBe(2)
+      fireEvent.blur(notes)
+      expect(saveQueue.getSnapshot().count).toBe(2)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('says why another project’s cue reads, rather than offering an unlock', () => {
@@ -322,7 +413,7 @@ describe('CueEditor', () => {
     expect(screen.queryByTestId('busk-append')).toBeNull()
   })
 
-  it.each(['card', 'pane', 'sheet'] as const)('the Cue tab adds a master, sets its BPM and removes a row in the %s host', (host) => {
+  it.each(['card', 'pane', 'sheet'] as const)('the Cue tab adds a master, sets its BPM and removes a row in the %s host', async (host) => {
     cueEditorTabStore.set('cue')
     current = makeCue({ speedMasters: [{ speedMasterUuid: 'm2', bpm: 128 }] })
     draw({ host })
@@ -331,14 +422,17 @@ describe('CueEditor', () => {
 
     // + Master adds the first master the cue does not set, at its stored tempo, and saves the whole list.
     fireEvent.click(within(section).getByRole('button', { name: /Master/ }))
-    expect(patchCue).toHaveBeenLastCalledWith({
-      projectId: 1,
-      cueId: 1,
-      speedMasters: [
-        { speedMasterUuid: 'm2', bpm: 128 },
-        { speedMasterUuid: 'm1', bpm: 120 },
-      ],
-    })
+    await waitFor(() =>
+      expect(patchCue).toHaveBeenLastCalledWith({
+        changeId: SENT,
+        projectId: 1,
+        cueId: 1,
+        speedMasters: [
+          { speedMasterUuid: 'm2', bpm: 128 },
+          { speedMasterUuid: 'm1', bpm: 120 },
+        ],
+      }),
+    )
 
     // A BPM commits on Enter; one outside 20–300 is never sent.
     const bpm = within(section).getByRole('spinbutton', { name: 'M2 · Chase tempo' })
@@ -348,17 +442,269 @@ describe('CueEditor', () => {
     expect(patchCue).toHaveBeenCalledTimes(1)
     fireEvent.change(bpm, { target: { value: '140' } })
     fireEvent.keyDown(bpm, { key: 'Enter' })
-    expect(patchCue).toHaveBeenLastCalledWith({
-      projectId: 1,
-      cueId: 1,
-      speedMasters: [
-        { speedMasterUuid: 'm2', bpm: 140 },
-        { speedMasterUuid: 'm1', bpm: 120 },
-      ],
-    })
+    await waitFor(() =>
+      expect(patchCue).toHaveBeenLastCalledWith({
+        changeId: SENT,
+        gesture: SENT,
+        projectId: 1,
+        cueId: 1,
+        speedMasters: [
+          { speedMasterUuid: 'm2', bpm: 140 },
+          { speedMasterUuid: 'm1', bpm: 120 },
+        ],
+      }),
+    )
+
+    // One edit saved once it is finished, not once more for the blur and again for the pause.
+    fireEvent.blur(bpm)
 
     fireEvent.click(within(section).getByRole('button', { name: 'Remove M1 · House' }))
-    expect(patchCue).toHaveBeenLastCalledWith({ projectId: 1, cueId: 1, speedMasters: [{ speedMasterUuid: 'm2', bpm: 140 }] })
+    await waitFor(() =>
+      expect(patchCue).toHaveBeenLastCalledWith({ changeId: SENT, projectId: 1, cueId: 1, speedMasters: [{ speedMasterUuid: 'm2', bpm: 140 }] }),
+    )
+  })
+
+  describe('Notes typed while the desk is slow', () => {
+    const field = () => screen.getByLabelText<HTMLTextAreaElement>('Notes')
+    const type = (value: string) => {
+      fireEvent.change(field(), { target: { value } })
+      act(() => void vi.advanceTimersByTime(1_600))
+    }
+    let answers: (() => void)[]
+    beforeEach(() => {
+      vi.useFakeTimers()
+      answers = []
+      patchCue.mockImplementation(() => ({ unwrap: () => new Promise<void>((resolve) => answers.push(resolve)) }))
+      cueEditorTabStore.set('cue')
+      current = makeCue({ notes: 'Stand by' })
+    })
+    afterEach(() => {
+      patchCue.mockImplementation(landed)
+      vi.useRealTimers()
+    })
+
+    it('are saved once however often the field commits them', async () => {
+      draw()
+      type('Stand by LX')
+      fireEvent.blur(field())
+      cleanup()
+      expect(saveQueue.getSnapshot().count).toBe(1)
+      expect(patchCue).toHaveBeenCalledTimes(1)
+    })
+
+    it('go back to what was sent before them when undone, and send nothing again', async () => {
+      const props = { projectId: 1, cueId: 1, entryId: 101, locked: false, host: 'card' } as const
+      const view = render(<CueEditor {...props} />)
+      type('Stand by LX')
+      type('Stand by LX 4')
+      expect(saveQueue.getSnapshot().count).toBe(2)
+      await act(async () => void saveQueue.undoNewest())
+      expect(field().value).toBe('Stand by LX')
+      act(() => void vi.advanceTimersByTime(1_000))
+      expect(saveQueue.getSnapshot().count).toBe(1)
+      answers[0]()
+      await act(() => vi.advanceTimersByTimeAsync(0))
+      current = makeCue({ notes: 'Stand by LX' })
+      view.rerender(<CueEditor {...props} />)
+      fireEvent.blur(field())
+      expect(saveQueue.getSnapshot().count).toBe(0)
+    })
+
+    it('go back to the cue’s own once every one is taken back, a trailing space and all', async () => {
+      draw()
+      blockSaves()
+      type('Stand by LX ')
+      type('Stand by LX 4 ')
+      await act(async () => {
+        saveQueue.undoNewest()
+        saveQueue.undoNewest()
+      })
+      expect(field().value).toBe('Stand by')
+      act(() => void vi.advanceTimersByTime(1_000))
+      expect(saveQueue.getSnapshot().count).toBe(1)
+    })
+
+    it('are drawn again, and not overwritten, by a tab opened while they are on their way', () => {
+      draw()
+      type('Stand by LX')
+      fireEvent.mouseDown(screen.getByRole('tab', { name: /Looks/ }))
+      fireEvent.mouseDown(screen.getByRole('tab', { name: /^Cue$/ }))
+      expect(field().value).toBe('Stand by LX')
+      fireEvent.blur(field())
+      expect(saveQueue.getSnapshot().count).toBe(1)
+    })
+
+    it('stay in the field when the desk refuses them', async () => {
+      let refuse!: (error: unknown) => void
+      patchCue.mockImplementation(() => ({ unwrap: () => new Promise<void>((_, reject) => (refuse = reject)) }))
+      draw()
+      type('Stand by LX')
+      await act(async () => refuse({ status: 400, data: { error: 'too long' } }))
+      expect(field().value).toBe('Stand by LX')
+    })
+
+    it.each([
+      ['notes', 'Notes', 'Stand by LX'],
+      ['tempo', 'M2 · Chase tempo', '140'],
+    ])('are sent once, %s, where the desk refuses them and the editor then closes', async (_, label, value) => {
+      current = makeCue({ notes: 'Stand by', speedMasters: [{ speedMasterUuid: 'm2', bpm: 128 }] } as Partial<Cue>)
+      patchCue.mockImplementation(() => ({ unwrap: () => Promise.reject({ status: 404, data: { error: 'Cue not found' } }) }) as never)
+      draw()
+      const input = screen.getByLabelText(label)
+      input.focus()
+      fireEvent.change(input, { target: { value } })
+      await act(() => vi.advanceTimersByTimeAsync(1_600))
+      fireEvent.blur(input)
+      cleanup()
+      await act(() => vi.advanceTimersByTimeAsync(1_600))
+      expect(patchCue).toHaveBeenCalledTimes(1)
+    })
+
+    it('are sent again once typed again after a refusal', async () => {
+      patchCue.mockImplementationOnce(() => ({ unwrap: () => Promise.reject({ status: 400, data: { error: 'too long' } }) }) as never)
+      draw()
+      type('Stand by LX')
+      await act(() => vi.advanceTimersByTimeAsync(0))
+      fireEvent.change(field(), { target: { value: 'Stand by LX 4' } })
+      type('Stand by LX')
+      expect(patchCue).toHaveBeenCalledTimes(2)
+    })
+  })
+
+  it('names each edit refused where the cue has been deleted', async () => {
+    const gone = () => ({ unwrap: () => Promise.reject({ status: 404, data: { error: 'Cue not found' } }) }) as never
+    patchCue.mockImplementation(gone)
+    patchEntry.mockImplementation(gone)
+    const said = vi.spyOn(toast, 'error')
+    resetNotSaved()
+    try {
+      draw()
+      const answer = blockSaves()
+      edit('cue name', 'Tabs in')
+      edit('entry follow', '3s')
+      cleanup()
+      await act(async () => answer())
+      await waitFor(() => expect(saveQueue.getSnapshot().count).toBe(0))
+      expect(said.mock.calls.map(([title, options]) => [title, options?.description])).toEqual([
+        ['Not saved: Q1 · name. Cue not found.', undefined],
+        ['2 changes not saved', 'Q1 · name. Cue not found.\nQ1 · follow. Cue not found.'],
+      ])
+    } finally {
+      said.mockRestore()
+      patchCue.mockImplementation(landed)
+      patchEntry.mockImplementation(landed)
+    }
+  })
+
+  describe('an edit taken back while the one before it is on its way', () => {
+    let answers: ((cue?: Cue) => void)[]
+    const editor = <CueEditor projectId={1} cueId={1} entryId={101} locked={false} host="card" />
+    const newest = () => act(async () => void saveQueue.undoNewest())
+    beforeEach(() => {
+      answers = []
+      patchCue.mockImplementation((() => ({ unwrap: () => new Promise((resolve) => answers.push(resolve)) })) as never)
+      patchEntry.mockImplementation((() => ({ unwrap: () => new Promise((resolve) => answers.push(resolve as never)) })) as never)
+    })
+    afterEach(() => {
+      patchCue.mockImplementation(landed)
+      patchEntry.mockImplementation(landed)
+    })
+
+    it.each([
+      ['cue name', 'Tabs in', 'Tabs half'],
+      ['cue fade duration', '4.5s', '5.5s'],
+      ['entry cue number', '14', '15'],
+      ['entry follow', '3.5s', '4.5s'],
+    ])('the %s goes back to that one', async (label, first, second) => {
+      draw()
+      const face = () => screen.getByRole('button', { name: new RegExp(`^${label}:`) }).getAttribute('aria-label')
+      edit(label, first)
+      edit(label, second)
+      expect(face()).toContain(second)
+      await newest()
+      expect(face()).toContain(`: ${first}.`)
+      // Opened and left alone, it has nothing to commit.
+      fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${label}:`) }))
+      fireEvent.blur(screen.getByRole('textbox', { name: label }))
+      expect(saveQueue.getSnapshot().count).toBe(1)
+    })
+
+    it('a name open as it was is not sent again when its save is taken back', async () => {
+      draw()
+      edit('cue fade duration', '4s')
+      edit('cue name', 'Tabs in')
+      fireEvent.click(screen.getByRole('button', { name: /^cue name:/ }))
+      await newest()
+      fireEvent.blur(screen.getByRole('textbox', { name: 'cue name' }))
+      expect(saveQueue.getSnapshot().count).toBe(1)
+      expect(screen.getByRole('button', { name: /^cue name: Tabs out/ })).toBeTruthy()
+    })
+
+    it('a name typed back to the stored one is sent, since another is on its way', async () => {
+      draw()
+      edit('cue name', 'Tabs in')
+      edit('cue name', 'Tabs out')
+      await act(async () => answers[0]())
+      expect(patchCue).toHaveBeenLastCalledWith({ changeId: SENT, projectId: 1, cueId: 1, name: 'Tabs out' })
+    })
+
+    it('Tempo on GO goes back to the list the desk has saved, and the next edit builds on that', async () => {
+      cueEditorTabStore.set('cue')
+      current = makeCue({ speedMasters: [] })
+      const view = render(editor)
+      const rows = () => [...document.querySelectorAll('[data-cue-speed-master-row]')].map((r) => r.getAttribute('data-cue-speed-master-row'))
+      const add = () => fireEvent.click(screen.getByRole('button', { name: /Master/ }))
+      add()
+      const unblock = blockSaves()
+      add()
+      expect(rows()).toEqual(['m1', 'm2'])
+      current = makeCue({ speedMasters: [{ speedMasterUuid: 'm1', bpm: 120 }] })
+      await act(async () => answers[0](current))
+      view.rerender(editor)
+      await newest()
+      expect(rows()).toEqual(['m1'])
+      add()
+      await act(async () => unblock())
+      expect(patchCue).toHaveBeenLastCalledWith(
+        expect.objectContaining({ speedMasters: [{ speedMasterUuid: 'm1', bpm: 120 }, { speedMasterUuid: 'm2', bpm: 96 }] }),
+      )
+    })
+
+    it('a tempo goes back in its field, still being in it, and is not sent again as it is left', async () => {
+      cueEditorTabStore.set('cue')
+      current = makeCue({ speedMasters: [{ speedMasterUuid: 'm2', bpm: 128 }] })
+      draw()
+      blockSaves()
+      const bpm = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'M2 · Chase tempo' })
+      act(() => bpm.focus())
+      fireEvent.change(bpm, { target: { value: '140' } })
+      fireEvent.keyDown(bpm, { key: 'Enter' })
+      await newest()
+      expect(bpm.value).toBe('128')
+      act(() => bpm.blur())
+      expect(saveQueue.getSnapshot().count).toBe(1)
+    })
+
+    it('a script hook goes back to the hooks sent before it, and the next builds on those', async () => {
+      cueEditorTabStore.set('cue')
+      const hook = (scriptName: string, scriptId: number) =>
+        ({ triggerType: 'ACTIVATION', scriptId, scriptName, sortOrder: 0 }) as Cue['triggers'][number]
+      current = makeCue({ triggers: [hook('Reset', 3), hook('Haze', 4), hook('Bell', 5)] })
+      draw()
+      const remove = (name: string) =>
+        fireEvent.click(screen.getByText(new RegExp(`run "${name}"`)).parentElement!.querySelector('button')!)
+      remove('Haze')
+      remove('Bell')
+      expect(screen.queryByText(/run "Haze"|run "Bell"/)).toBeNull()
+      await newest()
+      expect(screen.queryByText(/run "Haze"/)).toBeNull()
+      expect(screen.getByText(/run "Bell"/)).toBeTruthy()
+      remove('Reset')
+      await act(async () => answers[0]())
+      expect(patchCue).toHaveBeenLastCalledWith(
+        expect.objectContaining({ triggers: [{ triggerType: 'ACTIVATION', scriptId: 5, sortOrder: 0 }] }),
+      )
+    })
   })
 
   it('+ Master passes over a follower while another master is free', () => {

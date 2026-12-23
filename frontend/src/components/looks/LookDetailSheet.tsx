@@ -360,6 +360,7 @@ export function LookDetailSheet({
             ) : (
               <SceneryEditor
                 projectId={projectId}
+                owner={`${projectId}|look ${look.id}|scenery`}
                 scenery={detail.scenery ?? EMPTY_SCENERY}
                 withTime={false}
                 addLabel="Add state"

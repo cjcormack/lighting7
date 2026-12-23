@@ -250,3 +250,8 @@ export const {
   usePressLookMutation,
   useHardenLookMutation,
 } = looksApi
+
+/** A Look by id as the project's list was last read, asking nothing of the desk: undefined where no view has read it. */
+export function cachedLook(projectId: number, id: number): LookSummary | undefined {
+  return looksApi.endpoints.lookList.select({ projectId })(store.getState()).data?.find((look) => look.id === id)
+}

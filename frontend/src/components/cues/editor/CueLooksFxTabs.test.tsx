@@ -43,6 +43,8 @@ const data = vi.hoisted(() => ({
   cue: null as Cue | null,
   /** The cue as the desk holds it, where it has moved past the cache. */
   desk: null as Cue | null,
+  /** While set, the next read of the desk's cue waits for it. */
+  reading: null as Promise<void> | null,
   patches: [] as Record<string, unknown>[],
   presses: [] as Record<string, unknown>[],
   /** What the desk answers a press with: the cue as stored after it. */
@@ -51,6 +53,8 @@ const data = vi.hoisted(() => ({
   hold: null as Promise<void> | null,
   /** While set, the next PATCH is refused. */
   failNext: false,
+  /** While set, the next PATCH is never answered. */
+  hangNext: false,
   selection: [] as CueTarget[],
   library: [] as FxLibraryEntry[],
   addFx: vi.fn(),
@@ -59,13 +63,22 @@ vi.mock('@/store/cues', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/store/cues')>()),
   useProjectCueQuery: () => ({ data: data.cue ?? undefined, fulfilledTimeStamp: 1 }),
   useProjectCueCookedQuery: ({ cueId }: { cueId: number }) => ({ data: { cueId, rows: [] }, fulfilledTimeStamp: 1, isSuccess: true }),
-  fetchLatestCue: () => Promise.resolve(data.desk ?? data.cue!),
+  fetchLatestCue: async () => {
+    const { reading } = data
+    data.reading = null
+    await reading
+    return data.desk ?? data.cue!
+  },
   usePatchProjectCueMutation: () => [
     (arg: Record<string, unknown>) => {
       data.patches.push(arg)
       if (data.failNext) {
         data.failNext = false
         return { unwrap: () => Promise.reject(new Error('refused')) }
+      }
+      if (data.hangNext) {
+        data.hangNext = false
+        return { unwrap: () => new Promise(() => {}) }
       }
       const wait = data.patches.length > 1 ? data.hold : null
       return { unwrap: () => (wait ?? Promise.resolve()).then(() => ({})) }
@@ -188,14 +201,18 @@ vi.mock('@/store/restApi', async (importOriginal) => ({
     return { stop: () => [id] }
   },
 }))
+const notSaved = vi.hoisted(() => vi.fn())
 vi.mock('sonner', async (importOriginal) => {
   const actual = await importOriginal<typeof import('sonner')>()
-  const toast = Object.assign(() => {}, { ...actual.toast, dismiss: () => {}, error: () => {} })
+  const toast = Object.assign(() => {}, { ...actual.toast, dismiss: () => {}, error: notSaved })
   return { ...actual, toast }
 })
 
 import { chan, makeFixture, sliderProp } from '@/test/fixtureFactories'
 import { store } from '@/store'
+import { saveQueue, setChangeStateSource } from '@/lib/saveQueue'
+import { noteWriteAnswered, writesAnswered } from '@/lib/saveQueue/writeOrder'
+import { resetNotSaved } from '@/components/saves/notSaved'
 import { resetKeyRegion } from '@/components/sheet/keyRegion'
 import { CueRowStoreProvider, useCueRowSaveState, useCueRowStore, type CueRowStoreValue } from './CueRowStore'
 import { usePressCue, type PressCue } from '@/components/press/pressCue'
@@ -323,11 +340,13 @@ beforeEach(() => {
   rig.fixtures = [makeFixture('orbit-sr', [sliderProp('dimmer', 'dimmer', chan(1))], { name: 'Orbit SR' })]
   data.cue = null
   data.desk = null
+  data.reading = null
   data.patches.length = 0
   data.presses.length = 0
   data.pressed = null
   data.hold = null
   data.failNext = false
+  resetNotSaved()
   data.selection = []
   data.library = [PULSE, SINE]
   data.addFx.mockReset()
@@ -347,7 +366,8 @@ describe('the Looks tab', () => {
     render(<Editor tab="looks" />)
     act(() => stack.handlers!.onMove(0, 1))
     const body = await patched(1)
-    expect(Object.keys(body).sort()).toEqual(['cueId', 'layers', 'projectId'])
+    expect(Object.keys(body).sort()).toEqual(['changeId', 'cueId', 'gesture', 'layers', 'projectId'])
+    expect(body.gesture).toBeUndefined()
     expect(body.layers).toEqual([
       expect.objectContaining({ lookId: 5, sortOrder: 0, amount: 0.4 }),
       expect.objectContaining({ lookId: 4, sortOrder: 1 }),
@@ -438,7 +458,7 @@ describe('the Looks tab', () => {
     await waitFor(() => expect(data.presses).toHaveLength(1))
     // The desk applies the rule to the stored layers: the client sends the press, not a list, and
     // a Look's names no targets — it lands whole.
-    expect(data.presses[0]).toEqual({ projectId: 1, cueId: 1, lookId: 5 })
+    expect(data.presses[0]).toEqual({ changeId: expect.any(String), projectId: 1, cueId: 1, lookId: 5 })
     expect(data.patches).toHaveLength(1)
   })
 
@@ -474,6 +494,18 @@ describe('the Looks tab', () => {
     expect(layers[0]).toEqual(expect.objectContaining({ lookId: 4, delayMs: 1500, speedMasterUuid: 'm2' }))
   })
 
+  it('draws a press made before the last edit’s read', async () => {
+    const warm = { ...layer(WARM, 0), id: 1 }
+    data.cue = cueOf({ layers: [warm], writesHeld: writesAnswered() - 1 })
+    render(<Editor tab="looks" />)
+    act(() => stack.handlers!.onSetAmount!(0, 0.5))
+    await patched(1)
+    data.pressed = cueOf({ layers: [{ ...warm, amount: 0.5 }, { ...layer(COOL, 1), id: 2 }] })
+    fireEvent.click(screen.getByRole('button', { name: 'Look' }))
+    fireEvent.click(screen.getByRole('button', { name: 'press Cool' }))
+    await waitFor(() => expect(stack.props!.layers).toEqual(data.pressed!.layers))
+  })
+
   it('locked, writes nothing and a ⌫ in the editor asks to unlock — the transport never sees it', async () => {
     data.cue = cueOf({ layers: [layer(WARM, 0)] })
     const unlock = vi.fn()
@@ -499,7 +531,142 @@ describe('the Looks tab', () => {
   })
 })
 
+describe('a list’s edit taken back before it was sent', () => {
+  let unblock: () => void
+  beforeEach(() => {
+    saveQueue.add<null>({
+      send: () => new Promise((resolve) => (unblock = () => resolve({ kind: 'saved', answer: null }))),
+      onSaved: () => {},
+      onRefused: () => {},
+      onDropped: () => {},
+      undoSaved: async () => {},
+      stateOf: async () => 'UNSAVED',
+    })
+  })
+  const waiting = (count: number) => waitFor(() => expect(saveQueue.getSnapshot().count).toBe(count + 1), { timeout: 3000 })
+  const newest = () => act(async () => void saveQueue.undoNewest())
+
+  it('leaves the layer edit before it drawn, and that one is what is sent', async () => {
+    data.cue = cueOf({ layers: [{ ...layer(WARM, 0), id: 1 }, { ...layer(COOL, 1), id: 2 }] })
+    render(<Editor tab="looks" />)
+    const drawn = () => [...screen.getByTestId('stack').querySelectorAll('[data-layer]')].map((e) => [e.getAttribute('data-layer'), e.getAttribute('data-enabled')])
+    act(() => stack.handlers!.onSetEnabled(0, false))
+    await waiting(1)
+    act(() => stack.handlers!.onRemove(1))
+    await waiting(2)
+    await newest()
+    expect(drawn()).toEqual([['Warm', 'false'], ['Cool', 'true']])
+    await act(async () => unblock())
+    expect(((await patched(1)).layers as CueLayer[]).map((l) => [l.lookId, l.enabled])).toEqual([[4, false], [5, true]])
+  })
+
+  it('leaves the list as the cue has it, in the open FX row’s fields too', async () => {
+    data.cue = cueOf({ adHocFx: [pulse()] })
+    render(<Editor tab="fx" />)
+    fireEvent.click(screen.getByRole('button', { name: /Open Pulse/ }))
+    const high = () => screen.getByRole<HTMLInputElement>('spinbutton', { name: /^High/ })
+    const stored = high().value
+    fireEvent.change(high(), { target: { value: '50' } })
+    fireEvent.keyDown(high(), { key: 'Enter' })
+    await waiting(1)
+    expect(high().value).toBe('50')
+    await newest()
+    expect(high().value).toBe(stored)
+    await act(async () => unblock())
+    expect(data.patches).toHaveLength(0)
+  })
+
+  it('leaves the picker to add the effect again', async () => {
+    data.cue = cueOf()
+    data.selection = [{ type: 'fixture', key: 'orbit-sr' }]
+    render(<Editor tab="fx" />)
+    fireEvent.click(screen.getByRole('button', { name: /FX/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Pulse' }))
+    await waiting(1)
+    await newest()
+    await waiting(0)
+    fireEvent.click(screen.getByRole('button', { name: 'Pulse' }))
+    await waiting(1)
+    await act(async () => unblock())
+    expect((await patched(1)).adHocFx).toMatchObject([{ fxType: 'Pulse' }])
+  })
+})
+
+describe('a list’s edit whose answer was lost, on a desk that no longer knows of it', () => {
+  const layers = () => [{ ...layer(WARM, 0), id: 1 }, { ...layer(COOL, 1), id: 2 }]
+  /** Warm moved below Cool, its answer lost, and the cue as the desk then holds it. */
+  const lost = async (desk: Cue) => {
+    data.cue = cueOf({ layers: layers() })
+    data.hangNext = true
+    render(<Editor tab="looks" />)
+    act(() => stack.handlers!.onMove(0, 1))
+    await patched(1)
+    setChangeStateSource(async () => 'UNKNOWN')
+    data.desk = desk
+    act(() => {
+      saveQueue.setOnline(false)
+      saveQueue.setOnline(true)
+    })
+  }
+
+  it('is not made again over the list it made', async () => {
+    notSaved.mockClear()
+    await lost(cueOf({ layers: moveItem(layers(), 0, 1)! }))
+    await waitFor(() => expect(saveQueue.getSnapshot()).toMatchObject({ phase: 'ask', count: 1, unsure: true }))
+    await act(async () => saveQueue.saveNow())
+    expect(saveQueue.getSnapshot().count).toBe(0)
+    expect(data.patches).toHaveLength(1)
+    expect(notSaved).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^Not sent again: .* · looks\. The desk may have it already/), expect.anything())
+  })
+
+  it('is sent where the list has not moved', async () => {
+    await lost(cueOf({ layers: layers() }))
+    expect(((await patched(2)).layers as CueLayer[]).map((l) => l.lookId)).toEqual([5, 4])
+    await waitFor(() => expect(saveQueue.getSnapshot().count).toBe(0))
+  })
+})
+
 describe('the FX tab', () => {
+  it('an open row follows an undo of its saved edit once the cue read back has it, and its next edit is built on that', async () => {
+    const at = (max: string) => cueOf({ adHocFx: [pulse({ parameters: { min: '0', max } })], writesHeld: writesAnswered() })
+    data.cue = at('255')
+    const { rerender } = render(<Editor tab="fx" />)
+    const read = (cue: Cue) => {
+      data.cue = cue
+      rerender(
+        <Provider store={store}>
+          <MemoryRouter>
+            <Editor tab="fx" />
+          </MemoryRouter>
+        </Provider>,
+      )
+    }
+    fireEvent.click(screen.getByRole('button', { name: /Open Pulse/ }))
+    const field = (name: RegExp) => screen.getByRole<HTMLInputElement>('spinbutton', { name })
+    const high = () => field(/^High/)
+    const type = (into: HTMLInputElement, value: string) => {
+      fireEvent.change(into, { target: { value } })
+      fireEvent.keyDown(into, { key: 'Enter' })
+    }
+    const stored = high().value
+    type(high(), '50')
+    await patched(1)
+    noteWriteAnswered()
+    read(at('128'))
+    expect(high().value).toBe('50')
+
+    const older = at('128')
+    noteWriteAnswered()
+    act(() => history.moved.forEach((fn) => fn(1)))
+    read(older)
+    expect(high().value).toBe('50')
+    read(at('255'))
+    expect(high().value).toBe(stored)
+
+    type(field(/^Low/), '20')
+    expect((await patched(2)).adHocFx).toMatchObject([{ parameters: { min: '51', max: '255' } }])
+  })
+
   it('+ Effect adds in draft — no fx.add — and a second tap swaps it', async () => {
     data.cue = cueOf()
     data.selection = [{ type: 'fixture', key: 'orbit-sr' }]
@@ -686,6 +853,7 @@ it('a press after a save that failed leaves Save failed standing', async () => {
   await act(async () => void (await probe.cue!.pressLayer({ paletteId: 2, targets: [{ type: 'fixture', key: 'hex-1' }], families: null })))
   expect(data.presses).toHaveLength(1)
   expect(probe.state).toBe('error')
+  expect(notSaved).toHaveBeenCalledExactlyOnceWith('Not saved: Q1 · FX. refused.', expect.anything())
 })
 
 it('a read-only cue stores no picked effect', async () => {
@@ -721,10 +889,28 @@ it('one flush carries the rows and a list in one PATCH, and one Undo takes back 
     void probe.store!.editLayers((list) => list.map((l, i) => ({ ...l, enabled: i !== 0 })))
   })
   const body = await patched(1)
-  expect(Object.keys(body).sort()).toEqual(['attributeAssignments', 'cueId', 'layers', 'projectId'])
+  expect(Object.keys(body).sort()).toEqual(['attributeAssignments', 'changeId', 'cueId', 'gesture', 'layers', 'projectId'])
   const request = `h-${history.writes}`
   act(() => probe.store!.undo())
   await waitFor(() => expect(history.undo).toHaveBeenCalledWith(1, [request], 'Q1 · values and looks put back'))
+  expect(data.patches).toHaveLength(1)
+})
+
+it('sends nothing for a save given up on while it read the cue', async () => {
+  setChangeStateSource(async () => 'UNSAVED')
+  let read = () => {}
+  data.reading = new Promise((resolve) => (read = resolve))
+  data.cue = cueOf({ layers: [layer(WARM, 0), layer(COOL, 1)] })
+  render(<Editor tab="looks" />)
+  act(() => stack.handlers!.onMove(0, 1))
+  await act(async () => {})
+  expect(data.patches).toHaveLength(0)
+  act(() => {
+    saveQueue.setOnline(false)
+    saveQueue.setOnline(true)
+  })
+  await patched(1)
+  await act(async () => read())
   expect(data.patches).toHaveLength(1)
 })
 

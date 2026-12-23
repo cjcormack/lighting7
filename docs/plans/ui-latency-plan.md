@@ -150,8 +150,8 @@ its PR and its section here.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | Measure, and stop the waste | in review | `claude/dazzling-archimedes-7bmf54` | | |
-| 2 | The Timeline draws at once | planned | | | |
+| 1 | Measure, and stop the waste | merged | `claude/dazzling-archimedes-7bmf54` | [#600](https://github.com/cjcormack/lighting7/pull/600) | c7563ce7 |
+| 2 | The Timeline draws at once | in review | `claude/stoic-fermi-kg4hfn` | | |
 | 3 | Sheets redraw only what changed | planned | | | |
 | 4 | A cheaper commit | planned | | | |
 | 5 | Messages that name records | planned | | | |
@@ -223,6 +223,53 @@ timed rows are lower in both pairs, but by little more than that spread.
 - **Docs:** `frontend/CLAUDE.md` gets the rule in a line; the detail goes in a frontend engineering doc.
   `docs/api-reference.md` for the answer.
 - **Checks:** `npm run check:quick`, and the timeline-edit and history package tests.
+
+**Measured** with `node scripts/ui-latency.mjs`, which now times a hung save too, three times a side in
+one cloud container, *Sleeping Beauty* Act 1. The runs alternated before and after, each on a fresh desk
+after 60 s idle. *Before* is `c7c8506b`, browser and desk. Each column gives the three runs in order, and a
+timed figure is a run's median.
+
+| Measure | Before | After |
+|---|---|---|
+| A hung save to a warning | never | 1,090, 1,093, 1,095 ms |
+| Timeline click to drawn, median of 8 | 339, 394, 393 ms | 77, 72, 70 ms |
+| The same, browser slowed four times | 785, 1,079, 1,048 ms | 291, 265, 304 ms |
+| Requests per toggle | 10, 10, 17 | 10, 10, 10 |
+| The same batch as a dry run, and for real (p50) | 80 and 150, 59 and 173, 57 and 169 ms | 75 and 205, 49 and 195, 66 and 274 ms |
+| Requests per cue-table edit | 7, 7, 11 | 7, 7, 7 |
+
+A click draws far sooner but is still over budget: 70 to 77 ms against 50, and 265 to 304 ms slowed against
+100. Session 3 has both. **A real save got slower**, by 22 to 105 ms in the three pairs, because its answer
+now carries the reads the window would have made after it (D5); no click waits for it. It is 2.7 to 4.2×
+its dry run (1.9 to 3.0× before), where session 4's budget is 1.5×. The warning is drawn just after the
+1 second limit.
+
+On that desk five quick clicks drew as they were made and all saved. With its process paused, three
+changes drew, the view warned and then took no more. Resumed, they saved once each. Paused past
+10 seconds, the window dropped the one that had saved and asked about the other two.
+
+**Where the plan was wrong:**
+
+- Requests per toggle do not fall here. The window that made the edit reads nothing on its answer but the
+  cue open in the editor, and the desk's own frames still make it read the rest, until session 5.
+- The desk's state alone cannot always say whether a change saved. An FX added, a press or a changed
+  field looks the same made twice or by someone else, so after a restart or a history clear those ask.
+  So do edits a read does not show at all, such as an own row that lands nothing or an effect's delay:
+  nothing having moved does not mean they were not saved.
+- Asking is not enough for P2, because *Save now* on a change the desk already has could make it twice. A
+  `breakRun` on a cell that starts its run already now changes nothing, and the few edits that cannot be
+  repeated (a press, a cut, a block moved over itself, a list's edit) are named and not sent again.
+- The docked editor is not the only editor of a cue. The cue table, the Cards and the hand save as
+  before, outside the queue, until sessions 6 and 7.
+- "A late read never flicks a cell back" needs an order between reads and saves that REST did not have,
+  so every read of a project now carries a count of the saves it holds (`X-Saved-Revision`).
+  The docked editor's fields need the same order, and count this window's own answered writes for it.
+- An id the desk has not saved is not one it never will: after a pause it can answer the question before it
+  reads the change, which it then saved though the operator had discarded or undone it. So being asked
+  settles an id: one not saved is refused from then on, and is sent again under a new one.
+- A change id alone made each autosave flush of one drag or typed note its own undo, where they had
+  been folded within 1.5 s. The window now names the gesture as well (`X-Change-Gesture`).
+- Session 4's ratio has to say what it counts, since the real save now does the reads as well.
 
 ### Session 3 — Sheets redraw only what changed
 

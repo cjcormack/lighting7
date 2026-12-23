@@ -8,8 +8,8 @@ import type { HardenResponse } from '@/api/looksApi'
 import { PressCueContext, type PressCue } from '@/components/press/pressCue'
 import type { TimelineEditOp, TimelineEditResponse } from '@/api/stackTimelineApi'
 import { useFixtureLookup } from '@/hooks/useFixtureLookup'
+import { cueField } from '@/hooks/useSentValue'
 import { withoutInfrastructure } from '@/lib/infrastructure'
-import { ignoreReportedError } from '@/store/errorToastMiddleware'
 import { cueFxInput, cueLayerInput } from '@/lib/cueUtils'
 import type {
   CookedRow,
@@ -25,13 +25,16 @@ import {
   type CueRowDraftEntry,
   applyCueRowEntries,
   canonicalCueAttribute,
+  compareCueRows,
   cueRowKey,
   splitCueRowKey,
   type CueRowTargetType,
 } from './cueRowDraft'
 import { appendItem, replaceAt } from './cueListEdits'
 import { lastIndexOfDraft } from '@/components/fx/draftFx'
-import { trackHistoryWrites } from '@/store/restApi'
+import { SaveDropped, sendOutcome, type Comparison, type Sent } from '@/lib/saveQueue'
+import { sentValues } from '@/lib/saveQueue/sentValues'
+import { gestureOf, queueCueSave } from './queuedCueSave'
 import type { PaletteReference } from '@/api/paletteReference'
 import { onHistoryMoved, undoHistoryRequests } from '@/components/history/historyActions'
 
@@ -45,10 +48,17 @@ interface UndoStep {
   adHocFx?: true
 }
 
-/** The writes a save or a layer press sends, which its Undo takes back. */
-const CUE_SAVE_ENDPOINTS = ['patchProjectCue', 'pressCueLayer', 'hardenCue']
-/** A Timeline host's saves go out as Timeline edits, so its store also takes those back. */
-const TIMELINE_SAVE_ENDPOINTS = [...CUE_SAVE_ENDPOINTS, 'editCueStackTimeline']
+/** One save as built from the cue: a PATCH's body, or its own request. */
+interface BuiltSave<R> {
+  body?: CuePatchInput
+  send?: (changeId: string) => Sent<R>
+  undo: UndoStep
+}
+
+/** What a save came to; `dropped` was undone, discarded or never taken, and so is no failure. */
+type SaveResult<R> =
+  | { ok: true; undo: UndoStep; answer: R | null; requestIds: string[]; undone: boolean }
+  | { ok: false; dropped: boolean }
 
 interface HeldUndo {
   step: UndoStep
@@ -142,13 +152,6 @@ export interface CueRowStoreValue {
    */
   editLayers: (edit: CueListEdit<CueLayerDetail>, now?: boolean) => Promise<boolean>
   editFx: (edit: CueListEdit<CueAdHocFx>, now?: boolean) => Promise<boolean>
-  /**
-   * A layer or effect gesture is waiting for its flush or its PATCH: a tab drawing its gesture
-   * ahead of the desk keeps drawing it until this goes false and the cue is read again.
-   */
-  listsBusy: boolean
-  /** Bumped by every Undo, so an editor holding a draft of its own can start again from the cue. */
-  undoSeq: number
   undo: () => void
   canUndo: boolean
   /** Save whatever is pending now. */
@@ -254,13 +257,15 @@ export function CueRowStoreProvider({
   const timerRef = useRef<number | null>(null)
   const ceilingRef = useRef<number | null>(null)
   const writesRef = useRef(0)
-  /** Every save and Undo, one after another: each builds on the cue the one before it left. */
-  const chainRef = useRef<Promise<unknown>>(Promise.resolve())
+  /** When the edits waiting for a flush began, and the last was made. */
+  const editedRef = useRef<{ began: number; ended: number } | null>(null)
+  /** A host's FX picks, one after another: each reads the cue for the effect it replaces. */
+  const picksRef = useRef<Promise<unknown>>(Promise.resolve())
   /** What the last save changed, and the requests that wrote it, for its Undo. */
   const undoRef = useRef<HeldUndo | null>(null)
   /** The layer and effect gestures no flush has carried yet, each list's composed into one edit. */
   const listEditsRef = useRef<ListEdits>({ layers: null, adHocFx: null })
-  /** Those gestures' answers — what the flush that takes them settles, and counts back down. */
+  /** Those gestures' answers, which the flush that takes them settles. */
   const carriedRef = useRef<((landed: boolean) => void)[]>([])
   const cueLabel = cue ? cueLabelOf(cue) : 'Cue'
   const labelRef = useRef(cueLabel)
@@ -280,67 +285,71 @@ export function CueRowStoreProvider({
   }
 
   /**
-   * One write, queued behind the last: read the cue as the desk holds it now (the cache can be
-   * behind — `fetchLatestCue` says why), build the PATCH from it with [build] — any of the rows, the
-   * layers and the effects, each its whole list — and send it. The cached cue stands in only when the
-   * read fails, so a desk that cannot be read is still written. Answers whether it landed and what
-   * [build] said to keep for Undo; null when there was nothing to write.
+   * One write through the window's queue: once those made before it have settled, read the cue as the
+   * desk holds it now (the cache can be behind — `fetchLatestCue` says why), build the PATCH from it with
+   * [build] — any of the rows, the layers and the effects, each its whole list — and send it. The cached
+   * cue stands in only when the read fails. Answers whether it landed and what [build] said to keep for
+   * Undo; null when there was nothing to write.
    *
-   * [build] may name its own [send] in place of the PATCH — the layer press, whose answer rides back
-   * as `answer`. A refused press is the desk's word on a gesture, toasted already, not a save that
-   * failed, so it leaves the save state as it was — and neither outcome clears a failure before it.
+   * [build] may name its own `send` in place of the PATCH — the layer press, whose answer rides back
+   * as `answer`. A refused press is the desk's word on a gesture, not a save that failed, so it leaves
+   * the save state as it was — and neither outcome clears a failure before it.
    */
   const enqueue = useCallback(
-    <U, R = unknown>(build: (latest: Cue) => { body?: CuePatchInput; send?: () => Promise<R>; undo: U } | null) => {
+    async <R = unknown>(
+      build: (latest: Cue) => BuiltSave<R> | null,
+      options: { what: string; compare?: (cue: Cue, over: Cue) => Comparison; repeatable?: () => boolean; gesture?: boolean; partOf?: string },
+    ): Promise<SaveResult<R> | null> => {
       const writesAtStart = writesRef.current
-      const settle = () => setSaveState(writesRef.current === writesAtStart ? 'clean' : 'dirty')
-      const settleSend = () =>
-        setSaveState((state) => (state === 'error' ? state : writesRef.current === writesAtStart ? 'clean' : 'dirty'))
-      const run = async (): Promise<{ ok: boolean; undo?: U; answer?: R; requestIds?: string[] } | null> => {
-        const args = { ...argsRef.current, cueId: entry.cueId }
-        let latest: Cue | undefined
-        try {
-          latest = await fetchLatestCue(args)
-        } catch {
-          latest = entry.cue
-        }
-        if (!latest) {
-          setSaveState('error')
-          return { ok: false }
-        }
-        const built = build(latest)
-        if (built == null) {
-          settle()
-          return null
-        }
-        if (built.send) setSaveState((state) => (state === 'error' ? state : 'saving'))
-        else setSaveState('saving')
-        const writes = trackHistoryWrites(timelineRef.current != null ? TIMELINE_SAVE_ENDPOINTS : CUE_SAVE_ENDPOINTS)
-        try {
-          const answer = built.send
-            ? await built.send()
-            : ((await patchCue({ projectId: args.projectId, cueId: args.cueId, ...built.body }).unwrap()) as R)
-          if (built.send) settleSend()
-          else settle()
-          return { ok: true, undo: built.undo, answer, requestIds: writes.stop() }
-        } catch {
-          writes.stop()
-          if (built.send) settleSend()
-          else setSaveState('error')
-          ignoreReportedError()
-          return { ok: false }
-        }
+      const settled = (state: CueRowSaveState): CueRowSaveState => (writesRef.current === writesAtStart ? 'clean' : state === 'saving' ? 'dirty' : state)
+      const args = { ...argsRef.current, cueId: entry.cueId }
+      let built: BuiltSave<R> | null = null
+      /** The cue it was first sent over; null until it has been. */
+      let over: Cue | null = null
+      const gesture = options.gesture === true
+      try {
+        const saved = await queueCueSave<R>({ ...args, label: entry.cue ? cueLabelOf(entry.cue) : 'Cue' }, {
+          ...options,
+          compare: (latest) => {
+            if (over == null) return 'unsaved'
+            return options.compare?.(latest, over) ?? (sameContents(over, latest) ? 'unsaved' : 'unclear')
+          },
+          send: async (changeId, signal, landed) => {
+            // A lost answer is asked for with what was sent: the cue read now already has it.
+            if (!landed || built == null) {
+              const latest = await fetchLatestCue(args).catch(() => entry.cue)
+              // Given up on while it read: undone, discarded or sent again since, it is not this one's to make.
+              if (signal.aborted) return { kind: 'silent' }
+              if (latest == null) return { kind: 'refused', reason: 'The cue could not be read' }
+              over ??= latest
+              built = build(latest)
+            }
+            if (built == null) return { kind: 'saved', answer: null as R }
+            setSaveState((state) => (gesture && state === 'error' ? state : 'saving'))
+            const sent = built.send?.(changeId) ?? (patchCue({ projectId: args.projectId, cueId: args.cueId, changeId, gesture: options.partOf, ...built.body }) as unknown as Sent<R>)
+            return sendOutcome(sent, signal)
+          },
+        })
+        setSaveState((state) => (gesture && state === 'error' ? state : settled(state)))
+        if (built == null) return null
+        return { ok: true, undo: (built as BuiltSave<R>).undo, answer: saved.answer, requestIds: saved.requestIds, undone: saved.undone }
+      } catch (error) {
+        const dropped = error instanceof SaveDropped
+        if (gesture || dropped) setSaveState((state) => (state === 'error' ? state : settled(state)))
+        else setSaveState('error')
+        return { ok: false, dropped }
       }
-      const next = chainRef.current.then(run, run)
-      chainRef.current = next
-      return next
     },
     [entry, patchCue],
   )
 
-  /** Layer and effect gestures not yet carried by a write that has finished. */
-  const [listsInFlight, setListsInFlight] = useState(0)
-  const [undoSeq, setUndoSeq] = useState(0)
+  /** Holds a landed save for the editor's Undo; one undone on its way has nothing left to. */
+  const holdUndo = useCallback((saved: Extract<SaveResult<unknown>, { ok: true }>): boolean => {
+    if (saved.undone || saved.requestIds.length === 0) return false
+    undoRef.current = { step: saved.undo, requestIds: saved.requestIds }
+    setCanUndo(true)
+    return true
+  }, [])
 
   // An undo or redo from anywhere in this window — ⌘Z, the header, the History sheet — may have put
   // this cue back from under a save: its saved rows give way to the desk's, and its Undo is spent.
@@ -355,6 +364,15 @@ export function CueRowStoreProvider({
     [entry],
   )
 
+  /** A host's gesture on its way: the save state stands for it until its answer, or null where it was not taken. */
+  const viaHost = useCallback(async (sent: ReturnType<CueTimelineSender>) => {
+    const writesAtStart = writesRef.current
+    setSaveState('saving')
+    const answer = await sent
+    setSaveState(writesRef.current === writesAtStart ? 'clean' : 'dirty')
+    return answer
+  }, [])
+
   const undo = useCallback(() => {
     const held = undoRef.current
     if (held == null || readOnlyRef.current) return
@@ -365,14 +383,13 @@ export function CueRowStoreProvider({
     toast.dismiss(toastId)
     // Pending edits to the rows the save changed go with it; an edit to any other row still lands.
     if (held.step.rows) draft.discard(held.step.rows.keys)
-    setUndoSeq((n) => n + 1)
-    const message = `${labelRef.current} · ${wordsFor(held.step)} put back`
-    const run = () => undoHistoryRequests(argsRef.current.projectId, held.requestIds, message)
-    chainRef.current = chainRef.current.then(run, run)
+    void undoHistoryRequests(argsRef.current.projectId, held.requestIds, `${labelRef.current} · ${wordsFor(held.step)} put back`)
   }, [draft, toastId])
 
   const flush = useCallback(() => {
     clearTimers()
+    const { began, ended } = editedRef.current ?? {}
+    editedRef.current = null
     // Only what no save has carried yet: a sent entry is in the cue, or about to be, and sending it
     // again would re-assert it over a later edit of that row from elsewhere.
     const sent = draft.unsaved()
@@ -385,17 +402,16 @@ export function CueRowStoreProvider({
     const host = timelineRef.current
     if (host != null) {
       const ops = stateSetOps(entry.cueId, sent)
-      void enqueue<UndoStep, TimelineEditResponse>(() =>
-        ops.length === 0 ? null : { send: () => landedOn(host(ops, 'values')), undo: { rows: { keys: [...sent.keys()] } } },
-      ).then((result) => {
-        if (result?.ok) draft.markSaved(sent, Date.now())
-        else if (result != null) draft.markFailed(sent)
-      })
+      if (ops.length === 0) return
+      // Drawn, sent in its order and refused as the Timeline's own: one not taken goes from here too.
+      void viaHost(host(ops, 'values')).then((answer) => (answer == null ? draft.drop(sent) : draft.markSaved(sent, Date.now())))
       return
     }
     const keys = [...sent.keys()]
+    /** Whether it writes a whole list, built by its gestures over whatever the cue holds. */
+    let listed = false
     // One PATCH for everything pending, so one Undo puts back everything it changed.
-    void enqueue<UndoStep>((latest) => {
+    void enqueue((latest) => {
       const body: CuePatchInput = {}
       const step: UndoStep = {}
       if (sent.size > 0) {
@@ -412,26 +428,39 @@ export function CueRowStoreProvider({
         body.adHocFx = effects.map(cueFxInput)
         step.adHocFx = true
       }
+      listed = layers != null || effects != null
       return Object.keys(body).length === 0 ? null : { body, undo: step }
+    }, {
+      what: wordsFor({ rows: sent.size > 0 ? { keys } : undefined, layers: layerEdit == null ? undefined : true, adHocFx: fxEdit == null ? undefined : true }),
+      // A drag or a typed value, saved as it goes; a list's gestures are each its own.
+      partOf:
+        layerEdit == null && fxEdit == null
+          ? gestureOf({ projectId: argsRef.current.projectId, cueId: entry.cueId }, [...keys].sort().join(), began, ended)
+          : undefined,
+      compare: (latest, over) => {
+        const rows = sent.size === 0 ? null : compareCueRows(over.attributeAssignments, latest.attributeAssignments, sent)
+        // One PATCH, so any part of it missing is all of it missing; a list that moved may have been moved by another.
+        if (!listed || rows === 'unsaved') return rows ?? 'unclear'
+        return sameLists(over, latest) ? 'unsaved' : 'unclear'
+      },
+      repeatable: () => !listed,
     }).then((result) => {
-      if (carried.length > 0) setListsInFlight((n) => n - carried.length)
       for (const answer of carried) answer(result?.ok === true)
       if (result == null) return
       if (!result.ok) {
-        if (sent.size > 0) draft.markFailed(sent)
+        if (result.dropped) draft.drop(sent)
+        else draft.markFailed(sent)
         return
       }
       if (sent.size > 0) draft.markSaved(sent, Date.now())
       // Undo is set only by a save that landed, and names exactly what it changed.
-      const step = result.undo!
-      undoRef.current = { step, requestIds: result.requestIds ?? [] }
-      setCanUndo(true)
-      toast(`${labelRef.current} · ${wordsFor(step)} saved`, {
+      if (!holdUndo(result)) return
+      toast(`${labelRef.current} · ${wordsFor(result.undo)} saved`, {
         id: toastId,
         action: { label: 'Undo', onClick: () => undo() },
       })
     })
-  }, [draft, enqueue, entry, toastId, undo])
+  }, [draft, enqueue, entry, holdUndo, toastId, undo, viaHost])
 
   // Read through a ref by the timers and the teardown, so neither holds a stale `flush` — and, for
   // the teardown, so a new `flush` identity is not an unmount: an effect keyed on it would run its
@@ -440,6 +469,8 @@ export function CueRowStoreProvider({
   flushRef.current = flush
   const schedule = useCallback(() => {
     writesRef.current += 1
+    const now = Date.now()
+    editedRef.current = { began: editedRef.current?.began ?? now, ended: now }
     setSaveState('dirty')
     if (timerRef.current != null) window.clearTimeout(timerRef.current)
     timerRef.current = window.setTimeout(() => flushRef.current(), CUE_ROW_SAVE_DEBOUNCE_MS)
@@ -487,7 +518,6 @@ export function CueRowStoreProvider({
         }
       ;(listEditsRef.current as Record<CueChildList, CueListEdit<T> | null>)[kind] = composed
       const landed = new Promise<boolean>((resolve) => carriedRef.current.push(resolve))
-      setListsInFlight((n) => n + 1)
       schedule()
       if (now) flushRef.current()
       return landed
@@ -526,9 +556,9 @@ export function CueRowStoreProvider({
                 targets: source.targets.map((t) => ({ type: t.type, key: t.key })),
                 ...(source.families != null && source.families.length > 0 ? { families: [...source.families] } : {}),
               }
-        const result = await enqueue<UndoStep, TimelineEditResponse>(() => ({ send: () => landedOn(host([op], 'press')), undo: { layers: true } }))
-        if (result == null || !result.ok || result.answer == null) return null
-        const arm = result.answer.presses?.[0]
+        const landed = await viaHost(host([op], 'press'))
+        if (landed == null) return null
+        const arm = landed.presses?.[0]
         return { action: arm?.action ?? 'applied', omitted: arm?.omitted, notCovered: arm?.notCovered }
       }
       const pressed =
@@ -539,23 +569,27 @@ export function CueRowStoreProvider({
               targets: source.targets.map((t) => ({ type: t.type, key: t.key })),
               ...(source.families != null && source.families.length > 0 ? { families: [...source.families] } : {}),
             }
-      const result = await enqueue<UndoStep, CueLayerPressResponse>(() => ({
-        send: () => pressCueLayer({ projectId: args.projectId, cueId: args.cueId, ...pressed }).unwrap(),
-        undo: { layers: true },
-      }))
-      if (result == null || !result.ok || result.answer == null) return null
-      const answer = result.answer
+      const result = await enqueue<CueLayerPressResponse>(
+        () => ({
+          send: (changeId) => pressCueLayer({ projectId: args.projectId, cueId: args.cueId, changeId, ...pressed }),
+          undo: { layers: true },
+        }),
+        // A toggle, which sent again takes off what it put on.
+        { what: 'lookId' in source ? 'Look press' : 'palette press', gesture: true, repeatable: () => false },
+      )
+      if (result == null || !result.ok) return null
+      const { answer } = result
+      if (answer == null) return { action: 'applied' }
+      sentValues.landed(cueField(args.projectId, args.cueId, 'layers'), answer.cue.layers)
       dispatch(
         cuesApi.util.updateQueryData('projectCue', args, (draftCue) => {
           draftCue.layers = answer.cue.layers
         }),
       )
-      undoRef.current = { step: result.undo!, requestIds: result.requestIds ?? [] }
-      setCanUndo(true)
-      toast(`${labelRef.current} · looks saved`, { id: toastId, action: { label: 'Undo', onClick: () => undo() } })
+      if (holdUndo(result)) toast(`${labelRef.current} · looks saved`, { id: toastId, action: { label: 'Undo', onClick: () => undo() } })
       return answer
     },
-    [entry, enqueue, pressCueLayer, dispatch, toastId, undo],
+    [entry, enqueue, holdUndo, pressCueLayer, dispatch, toastId, undo, viaHost],
   )
 
   const hardenRows = useCallback<CueRowStoreValue['hardenRows']>(
@@ -563,18 +597,22 @@ export function CueRowStoreProvider({
       if (readOnlyRef.current) return null
       flushRef.current()
       const args = { ...argsRef.current, cueId: entry.cueId }
-      const result = await enqueue<UndoStep, HardenResponse>(() => ({
-        send: () => hardenCue({ projectId: args.projectId, cueId: args.cueId, ...(rowUuids ? { rowUuids } : {}) }).unwrap(),
-        undo: { rows: { keys: [] } },
-      }))
-      if (result == null || !result.ok || result.answer == null) return null
-      if (result.answer.hardened > 0) {
-        undoRef.current = { step: result.undo!, requestIds: result.requestIds ?? [] }
-        setCanUndo(true)
+      const result = await enqueue<HardenResponse>(
+        () => ({
+          send: (changeId) => hardenCue({ projectId: args.projectId, cueId: args.cueId, changeId, ...(rowUuids ? { rowUuids } : {}) }),
+          undo: { rows: { keys: [] } },
+        }),
+        { what: 'copied values', gesture: true },
+      )
+      if (result == null || !result.ok) return null
+      // Saved without its answer: what was asked for is the best word on what it made.
+      const answer = result.answer ?? {
+        hardened: rowUuids?.length ?? entry.cue?.attributeAssignments.filter((row) => row.reference != null).length ?? 0,
       }
-      return result.answer
+      if (answer.hardened > 0) holdUndo(result)
+      return answer
     },
-    [entry, enqueue, hardenCue],
+    [entry, enqueue, hardenCue, holdUndo],
   )
 
   /** *Apply as values* in the cue: each literal an own row, as a cell commit lands one. */
@@ -607,17 +645,22 @@ export function CueRowStoreProvider({
       }
       if (readOnlyRef.current) return Promise.resolve(false)
       flushRef.current()
-      const cueId = entry.cueId
-      return enqueue<UndoStep, TimelineEditResponse>((latest) => {
-        const at = replacing == null ? -1 : lastIndexOfDraft(latest.adHocFx, replacing)
-        const swapped = at < 0 ? null : latest.adHocFx[at]
+      const args = { ...argsRef.current, cueId: entry.cueId }
+      const { cueId } = args
+      const pick = async () => {
+        const stored = (await fetchLatestCue(args).catch(() => entry.cue))?.adHocFx ?? []
+        const at = replacing == null ? -1 : lastIndexOfDraft(stored, replacing)
+        const swapped = at < 0 ? null : stored[at]
         const ops: TimelineEditOp[] = []
         if (swapped?.uuid != null && lastIndexOfDraft([swapped], effect) < 0) ops.push({ op: 'fxOff', cueId, fxUuid: swapped.uuid })
         ops.push({ op: 'fxOn', cueId, effect: cueFxInput(effect) })
-        return { send: () => landedOn(host(ops, 'fx')), undo: { adHocFx: true } }
-      }).then((result) => result?.ok === true)
+        return (await viaHost(host(ops, 'fx'))) != null
+      }
+      const picked = picksRef.current.then(pick, pick)
+      picksRef.current = picked
+      return picked
     },
-    [editList, enqueue, entry],
+    [editList, entry, viaHost],
   )
 
   // Retire what the server now states, once a cook read after the save has landed.
@@ -630,9 +673,10 @@ export function CueRowStoreProvider({
   // folding, a page left — as the header's fields do with `commitOnUnmount`.
   useEffect(() => {
     const onLeave = () => flushRef.current()
-    window.addEventListener('beforeunload', onLeave)
+    // Before the window's own listener, which asks about whatever is not saved.
+    window.addEventListener('beforeunload', onLeave, { capture: true })
     return () => {
-      window.removeEventListener('beforeunload', onLeave)
+      window.removeEventListener('beforeunload', onLeave, { capture: true })
       flushRef.current()
     }
   }, [])
@@ -837,8 +881,6 @@ export function CueRowStoreProvider({
       ownTargets,
       editLayers,
       editFx,
-      listsBusy: listsInFlight > 0,
-      undoSeq,
       undo,
       canUndo,
       flush,
@@ -871,8 +913,6 @@ export function CueRowStoreProvider({
     removeValue,
     editLayers,
     editFx,
-    listsInFlight,
-    undoSeq,
     undo,
     canUndo,
     flush,
@@ -935,9 +975,14 @@ function stateSetOps(cueId: number, entries: ReadonlyMap<string, CueRowDraftEntr
   return ops
 }
 
-/** A host's answer as the save chain reads one: a refusal or a failure is a write that did not land. */
-function landedOn(sent: Promise<TimelineEditResponse | null>): Promise<TimelineEditResponse> {
-  return sent.then((answer) => answer ?? Promise.reject(new Error('not sent')))
+/** Whether two reads of a cue hold the same layers and effects. */
+function sameLists(a: Cue, b: Cue): boolean {
+  return JSON.stringify([a.layers, a.adHocFx]) === JSON.stringify([b.layers, b.adHocFx])
+}
+
+/** [sameLists], and the same own rows: all a press or a copy of palette values can move. */
+function sameContents(a: Cue, b: Cue): boolean {
+  return sameLists(a, b) && JSON.stringify(a.attributeAssignments) === JSON.stringify(b.attributeAssignments)
 }
 
 function cueLabelOf(cue: Cue): string {

@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef } from 'react'
 import { Plus, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { EditorLabel } from '@/components/editor/EditorLabel'
 import { useFieldAutosave } from '@/hooks/useFieldAutosave'
+import { useFieldDraft } from '@/hooks/useFieldDraft'
 import { useSpeedMasterListQuery } from '@/store/speedMasters'
 import type { SpeedMaster } from '@/api/speedMastersApi'
-import type { CueSpeedMaster } from '@/api/cuesApi'
+import type { Cue, CueSpeedMaster } from '@/api/cuesApi'
+import { useCueTempos } from './useCueTempos'
 
 const MIN_BPM = 20
 const MAX_BPM = 300
@@ -29,62 +31,41 @@ function skipReason(master: SpeedMaster | undefined, byUuid: Map<string, SpeedMa
 /**
  * The Cue tab's **Tempo on GO** (venue-visit plan S16, D20; fx-speed plan D7): the masters this cue sets on every GO
  * into it and every press of it, each a master and a BPM. Every gesture saves the **whole list**
- * through the cue's PATCH; the rows are a draft held here, so a refetch landing while a save is in
- * flight cannot put an older list back under the operator, and the last save's answer is what they
- * settle on. A refusal is toasted by the error middleware and the rows go back to what the desk
- * holds. Locked, the tab reads.
+ * through the cue's PATCH, and draws it until the desk has it; a refusal is toasted. Locked, the tab reads.
  */
 export function CueSpeedMasters({
   projectId,
-  speedMasters,
+  cue,
   locked,
+  paused,
   idBase,
-  onSave,
 }: {
   projectId: number
-  speedMasters: readonly CueSpeedMaster[]
+  cue: Cue
   locked: boolean
+  /** Takes no new edit; a tempo typed before it still saves. */
+  paused: boolean
   idBase: string
-  onSave: (next: CueSpeedMaster[]) => Promise<CueSpeedMaster[]>
 }) {
   const { data: masters } = useSpeedMasterListQuery({ projectId })
   const byUuid = useMemo(() => new Map((masters ?? []).map((m) => [m.uuid, m])), [masters])
   const sorted = useMemo(() => [...(masters ?? [])].sort((a, b) => a.masterIndex - b.masterIndex), [masters])
 
-  const [rows, setRows] = useState<CueSpeedMaster[]>(() => [...speedMasters])
-  const pending = useRef(0)
-  useEffect(() => {
-    if (pending.current > 0) return
-    setRows([...speedMasters])
-  }, [speedMasters])
-
-  const save = useCallback(
-    (next: CueSpeedMaster[]) => {
-      setRows(next)
-      pending.current++
-      onSave(next).then(
-        (saved) => {
-          pending.current--
-          if (pending.current === 0) setRows([...saved])
-        },
-        () => {
-          pending.current--
-          setRows([...speedMasters])
-        },
-      )
-    },
-    [onSave, speedMasters],
-  )
+  const { rows, save: saveRows } = useCueTempos(cue, projectId)
+  const save = (change: (rows: readonly CueSpeedMaster[]) => CueSpeedMaster[], field?: string) => {
+    if (paused && field == null) return
+    saveRows(change, field)
+  }
 
   if (locked) {
     return (
       <div className="space-y-1.5" data-cue-speed-masters="read">
         <EditorLabel>Tempo on GO</EditorLabel>
-        {speedMasters.length === 0 ? (
+        {rows.length === 0 ? (
           <p className="text-sm italic text-muted-foreground">None.</p>
         ) : (
           <ul className="space-y-0.5 text-sm">
-            {speedMasters.map((row) => (
+            {rows.map((row) => (
               <li key={row.speedMasterUuid} className="flex items-baseline gap-2">
                 <span className="min-w-0 truncate">{masterLabel(byUuid.get(row.speedMasterUuid))}</span>
                 <span className="shrink-0 font-mono text-xs text-muted-foreground">{formatBpm(row.bpm)} bpm</span>
@@ -102,11 +83,11 @@ export function CueSpeedMasters({
   const firstFree = free.find((m) => m.followNum == null) ?? free[0]
   const add = () => {
     if (firstFree == null) return
-    save([...rows, { speedMasterUuid: firstFree.uuid, bpm: clampBpm(Math.round(firstFree.bpm)) }])
+    save((now) => [...now, { speedMasterUuid: firstFree.uuid, bpm: clampBpm(Math.round(firstFree.bpm)) }])
   }
-  const update = (index: number, patch: Partial<CueSpeedMaster>) =>
-    save(rows.map((r, i) => (i === index ? { ...r, ...patch } : r)))
-  const remove = (index: number) => save(rows.filter((_, i) => i !== index))
+  const update = (uuid: string, patch: Partial<CueSpeedMaster>, field?: string) =>
+    save((now) => now.map((r) => (r.speedMasterUuid === uuid ? { ...r, ...patch } : r)), field)
+  const remove = (uuid: string) => save((now) => now.filter((r) => r.speedMasterUuid !== uuid))
 
   return (
     <div className="space-y-1.5" data-cue-speed-masters="edit">
@@ -116,7 +97,7 @@ export function CueSpeedMasters({
           variant="outline"
           size="sm"
           className="h-7 gap-1 text-xs"
-          disabled={firstFree == null}
+          disabled={paused || firstFree == null}
           title={firstFree == null ? 'This cue already sets every master.' : undefined}
           onClick={add}
         >
@@ -138,8 +119,9 @@ export function CueSpeedMasters({
                 <div className="grid grid-cols-[minmax(0,16rem)_5.5rem_1.75rem] items-center gap-1.5">
                   <Select
                     value={row.speedMasterUuid}
+                    disabled={paused}
                     onValueChange={(uuid) => {
-                      if (uuid !== row.speedMasterUuid) update(index, { speedMasterUuid: uuid })
+                      if (uuid !== row.speedMasterUuid) update(row.speedMasterUuid, { speedMasterUuid: uuid })
                     }}
                   >
                     <SelectTrigger id={`${idBase}-master-${index}`} size="sm" className="w-full text-xs" aria-label="Speed master">
@@ -162,7 +144,8 @@ export function CueSpeedMasters({
                     id={`${idBase}-bpm-${index}`}
                     bpm={row.bpm}
                     label={`${masterLabel(master)} tempo`}
-                    onCommit={(bpm) => update(index, { bpm })}
+                    readOnly={paused}
+                    onCommit={(bpm) => update(row.speedMasterUuid, { bpm }, `bpm ${row.speedMasterUuid}`)}
                   />
                   <Button
                     type="button"
@@ -170,7 +153,8 @@ export function CueSpeedMasters({
                     size="icon"
                     className="size-7"
                     aria-label={`Remove ${masterLabel(master)}`}
-                    onClick={() => remove(index)}
+                    disabled={paused}
+                    onClick={() => remove(row.speedMasterUuid)}
                   >
                     <X className="size-3.5" />
                   </Button>
@@ -193,6 +177,12 @@ function formatBpm(bpm: number): string {
   return Number.isInteger(bpm) ? String(bpm) : bpm.toFixed(1)
 }
 
+/** The tempo [text] comes to, or null outside 20–300. */
+function readBpm(text: string): number | null {
+  const bpm = Number(text.trim())
+  return text.trim() === '' || !Number.isFinite(bpm) || bpm < MIN_BPM || bpm > MAX_BPM ? null : Math.round(bpm * 10) / 10
+}
+
 /**
  * A row's tempo. Its text is its own until it commits — on blur, Enter or a pause in typing — so
  * `1` on the way to `128` is never sent; a number outside 20–300 is not committed and the field
@@ -202,45 +192,40 @@ function BpmField({
   id,
   bpm,
   label,
+  readOnly,
   onCommit,
 }: {
   id: string
   bpm: number
   label: string
+  readOnly: boolean
   onCommit: (bpm: number) => void
 }) {
-  const [text, setText] = useState(formatBpm(bpm))
-  const focused = useRef(false)
-  useEffect(() => {
-    if (!focused.current) setText(formatBpm(bpm))
-  }, [bpm])
+  const ref = useRef<HTMLInputElement>(null)
+  const [text, setText] = useFieldDraft(formatBpm(bpm), ref, readBpm)
 
   const commit = useCallback(() => {
-    const next = Number(text.trim())
-    if (text.trim() === '' || !Number.isFinite(next) || next < MIN_BPM || next > MAX_BPM) return
-    const rounded = Math.round(next * 10) / 10
-    if (rounded !== bpm) onCommit(rounded)
+    const next = readBpm(text)
+    if (next != null && next !== bpm) onCommit(next)
   }, [text, bpm, onCommit])
   useFieldAutosave(text, commit)
 
   return (
     <div className="relative">
       <Input
+        ref={ref}
         id={id}
         type="number"
         min={MIN_BPM}
         max={MAX_BPM}
         step="1"
         value={text}
+        readOnly={readOnly}
         aria-label={label}
         title="20–300 BPM"
-        className="h-8 pr-9 font-mono text-xs [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-        onFocus={() => {
-          focused.current = true
-        }}
+        className="h-8 pr-9 font-mono text-xs read-only:opacity-50 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
         onChange={(e) => setText(e.target.value)}
         onBlur={() => {
-          focused.current = false
           commit()
           setText(formatBpm(bpm))
         }}

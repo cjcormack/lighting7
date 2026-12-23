@@ -2,6 +2,7 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { HistoryMoveArg, HistoryPage } from '@/store/history'
+import { saveQueue, type QueuedSave } from '@/lib/saveQueue'
 
 /**
  * `useHistoryMove`'s toasts and their way back (undo plan §4.4, D11): a gesture's entries undone
@@ -14,6 +15,8 @@ const desk = vi.hoisted(() => ({
   running: false,
   lockRequested: false,
   inProduction: true,
+  /** Lands a move the desk is slow to answer, once set. */
+  slow: null as null | ((land: () => void) => void),
 }))
 const toasts = vi.hoisted(() => ({ last: null as null | { message: string; action?: { label: string; onClick: () => void } } }))
 
@@ -35,7 +38,9 @@ vi.mock('@/store/history', async (importOriginal) => ({
     (arg: HistoryMoveArg) => {
       desk.sent.push(arg)
       const id = arg.entryId ?? 'e-?'
-      return { unwrap: () => Promise.resolve({ moved: [{ id, label: `Change ${id}` }] }) }
+      const answer = { moved: [{ id, label: `Change ${id}` }] }
+      const { slow } = desk
+      return { unwrap: () => (slow == null ? Promise.resolve(answer) : new Promise((resolve) => slow(() => resolve(answer)))) }
     },
   ],
   historySlice: { endpoints: { historyPage: { initiate: () => 'page' } } },
@@ -52,6 +57,7 @@ vi.mock('@/store/projects', () => ({
 }))
 vi.mock('@/lib/programmerFade', () => ({ useProgrammerFade: () => '0' }))
 
+const { onHistoryMoved } = await import('./historyActions')
 const { useHistoryMove } = await import('./HistoryMove')
 const { parseHistoryPage } = await import('@/store/history')
 
@@ -60,6 +66,7 @@ afterEach(() => {
   desk.running = false
   desk.lockRequested = false
   desk.inProduction = true
+  desk.slow = null
   toasts.last = null
 })
 
@@ -129,5 +136,115 @@ describe('the show-editing lock', () => {
       await result.current.move('undo', { entryId: 'e-1' })
     })
     expect(moves()).toEqual(['undo e-1'])
+  })
+})
+
+describe('Undo with changes not saved', () => {
+  const change = (over: Partial<QueuedSave<unknown>> = {}): QueuedSave<unknown> => ({
+    send: () => new Promise(() => {}),
+    onSaved: vi.fn(),
+    onRefused: vi.fn(),
+    onDropped: vi.fn(),
+    undoSaved: vi.fn(async () => {}),
+    stateOf: async () => 'UNSAVED',
+    ...over,
+  })
+
+  it('takes the newest of them, and asks the history nothing', async () => {
+    const { result } = renderHook(() => useHistoryMove())
+    const waiting = change()
+    saveQueue.add(change())
+    saveQueue.add(waiting)
+    await act(async () => void (await result.current.undo()))
+    expect(waiting.onDropped).toHaveBeenCalledWith('undone')
+    expect(desk.sent).toEqual([])
+  })
+
+  it('goes to the history with none, and redoes behind those there are', async () => {
+    const { result } = renderHook(() => useHistoryMove())
+    await act(async () => void (await result.current.undo()))
+    expect(desk.sent.map((arg) => arg.direction)).toEqual(['undo'])
+
+    let answer!: () => void
+    saveQueue.add(change({ send: () => new Promise((resolve) => (answer = () => resolve({ kind: 'saved', answer: null }))) }))
+    let redone: Promise<unknown> | undefined
+    act(() => void (redone = result.current.redo()))
+    expect(desk.sent).toHaveLength(1)
+    await act(async () => {
+      answer()
+      await redone
+    })
+    expect(desk.sent.map((arg) => arg.direction)).toEqual(['undo', 'redo'])
+  })
+
+  it('says it did not run while the desk is not answering', async () => {
+    const { result } = renderHook(() => useHistoryMove())
+    saveQueue.setOnline(false)
+    await act(async () => void (await result.current.undo()))
+    expect(desk.sent).toEqual([])
+    expect(toasts.last?.message).toBe('Not undone: the desk is not answering.')
+  })
+
+  it('says why it did not run while the window asks about what it holds, redo as redo', async () => {
+    vi.useFakeTimers()
+    try {
+      const { result } = renderHook(() => useHistoryMove())
+      saveQueue.setOnline(false)
+      saveQueue.add(change(), true)
+      await act(() => vi.advanceTimersByTimeAsync(11_000))
+      await act(async () => void (await result.current.redo()))
+      expect(toasts.last?.message).toBe('Not redone: the desk is not answering.')
+      saveQueue.setOnline(true)
+      await act(() => vi.advanceTimersByTimeAsync(0))
+      expect(saveQueue.getSnapshot().phase).toBe('ask')
+      await act(async () => void (await result.current.redo()))
+      expect(toasts.last?.message).toBe('Not redone: choose Save now or Discard first.')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('says to answer the window’s question before undoing a change the desk may have', async () => {
+    vi.useFakeTimers()
+    try {
+      const { result } = renderHook(() => useHistoryMove())
+      const held = change({ stateOf: async () => 'UNKNOWN' })
+      saveQueue.add(held)
+      await act(() => vi.advanceTimersByTimeAsync(6_000))
+      expect(saveQueue.getSnapshot()).toMatchObject({ phase: 'ask', unsure: true })
+      await act(async () => void (await result.current.undo()))
+      expect(toasts.last?.message).toBe('Not undone: choose Save now or Discard first.')
+      expect(desk.sent).toEqual([])
+      expect(held.onDropped).not.toHaveBeenCalled()
+      expect(saveQueue.getSnapshot().count).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('waits five seconds for the desk to answer one, then lets the saves behind it go on', async () => {
+    vi.useFakeTimers()
+    const moved = vi.fn()
+    const stop = onHistoryMoved(moved)
+    try {
+      let land = () => {}
+      desk.slow = (answer) => (land = answer)
+      const { result } = renderHook(() => useHistoryMove())
+      act(() => void result.current.move('undo', { entryId: 'e-1' }))
+      act(() => void result.current.undo())
+      const behind = vi.fn(async () => ({ kind: 'saved' as const, answer: null }))
+      saveQueue.add(change({ send: behind }))
+      await act(() => vi.advanceTimersByTimeAsync(5_000))
+      expect(toasts.last?.message).toContain('has not answered the undo')
+      expect(behind).not.toHaveBeenCalled()
+      await act(() => vi.advanceTimersByTimeAsync(2_000))
+      expect(behind).toHaveBeenCalled()
+      expect(moved).not.toHaveBeenCalled()
+      await act(async () => land())
+      expect(moved).toHaveBeenCalledWith(1)
+    } finally {
+      stop()
+      vi.useRealTimers()
+    }
   })
 })
