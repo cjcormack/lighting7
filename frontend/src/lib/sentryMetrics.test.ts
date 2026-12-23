@@ -16,6 +16,7 @@ import {
   countWsReconnect,
   markBootReady,
   markSignInShown,
+  recordEditDrawn,
   resetSentryMetrics,
   sampleStageFps,
   sendBootReady,
@@ -75,6 +76,11 @@ describe('sentryMetrics', () => {
   it('counts ws.reconnect with its cause', () => {
     countWsReconnect('forced')
     expect(sdk.count).toHaveBeenCalledWith('ws.reconnect', 1, { attributes: { cause: 'forced' } })
+  })
+
+  it('sends edit.drawn in whole milliseconds with its view', () => {
+    recordEditDrawn('timeline', 347.6)
+    expect(sdk.distribution).toHaveBeenCalledWith('edit.drawn', 348, { unit: 'millisecond', attributes: { view: 'timeline' } })
   })
 
   it('samples stage.fps every 10 s while the page is visible and the canvas is drawing', () => {

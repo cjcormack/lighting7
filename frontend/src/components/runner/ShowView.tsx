@@ -1,5 +1,4 @@
 import { memo, useCallback, useMemo } from 'react'
-import { useProjectCueListQuery } from '@/store/cues'
 import {
   useCreateMarkerEntryMutation,
   useDeleteMarkerEntryMutation,
@@ -95,7 +94,6 @@ export const ShowView = memo(function ShowView({
   const [createMarker] = useCreateMarkerEntryMutation()
   const [renameMarker] = useRenameMarkerEntryMutation()
   const [deleteMarker] = useDeleteMarkerEntryMutation()
-  const { data: allCues } = useProjectCueListQuery(projectId)
 
   const drillStack = drillStackId != null ? stacks.find((s) => s.id === drillStackId) : null
   const onPlayhead = drillStackId != null && drillStackId === activeStackId
@@ -115,12 +113,9 @@ export const ShowView = memo(function ShowView({
     [goTo, drillStackId],
   )
 
-  // A new separator's name is fresh against the project's cues and the rows of the stack it joins
-  // — a marker is a row of one stack's list, not a cue, so the cue list alone no longer has them.
-  const existingCueNames = useMemo(
-    () => new Set([...(allCues ?? []).map((c) => c.name), ...(drillStack?.cues ?? []).map((c) => c.name)]),
-    [allCues, drillStack],
-  )
+  // The names on every stack's rows, which a new separator's must differ from. A cue in no stack is
+  // not among them and may share one.
+  const existingRowNames = useMemo(() => new Set(stacks.flatMap((s) => s.cues.map((c) => c.name))), [stacks])
 
   // In-stack separators are marker *entries* (lighting7 cue model plan D12): a labelled row of
   // the stack's list with no cue, made, renamed and removed on the stack.
@@ -130,12 +125,12 @@ export const ShowView = memo(function ShowView({
       await createMarker({
         projectId,
         stackId: drillStackId,
-        label: nextAvailableName('New Separator', existingCueNames),
+        label: nextAvailableName('New Separator', existingRowNames),
       }).unwrap()
     } catch {
       // Reported by errorToastMiddleware; caught here only to stop the unhandled rejection.
     }
-  }, [drillStackId, projectId, createMarker, existingCueNames])
+  }, [drillStackId, projectId, createMarker, existingRowNames])
 
   const handleMarkerRename = useCallback(
     (entryId: number, label: string) => {

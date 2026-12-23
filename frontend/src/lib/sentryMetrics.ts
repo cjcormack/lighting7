@@ -51,6 +51,14 @@ export function countWsReconnect(cause: ReconnectCause): void {
   metrics.count('ws.reconnect', 1, { attributes: { cause } })
 }
 
+/** Where an edit was made: a Timeline cell, or a cue's own fields (number, name, fade, follow, curve, notes) in a stack's sheet. */
+export type EditView = 'timeline' | 'cue_fields'
+
+/** One edit gesture, from its input event to the first frame that shows its result. */
+export function recordEditDrawn(view: EditView, ms: number): void {
+  metrics.distribution('edit.drawn', Math.round(ms), { unit: 'millisecond', attributes: { view } })
+}
+
 export const STAGE_FPS_INTERVAL_MS = 10_000
 
 /**

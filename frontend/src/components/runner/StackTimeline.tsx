@@ -486,7 +486,8 @@ export function StackTimeline({
   const askToUnlock = useCallback(() => setUnlockAsked(true), [])
   /** Locked, a write asks to unlock — where the lock is the operator's to lift. */
   const refuseVerb = locked && onRequestUnlock ? askToUnlock : undefined
-  const edits = useTimelineEdits(projectId, stack.id)
+  const drawnFrom = useMemo(() => ({ timeline, rig: rigRead }), [rigRead, timeline])
+  const edits = useTimelineEdits(projectId, stack.id, drawnFrom)
   /** The Timeline's clipboard, shared by the desk's windows on this machine (D16). */
   const clip = useSyncExternalStore(timelineClipboard.subscribe, timelineClipboard.getSnapshot, timelineClipboard.getServerSnapshot)
   /** Each FX row by its uuid, what an FX op names: this stack's, and a copied one from another stack by the clipboard. */

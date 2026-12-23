@@ -53,7 +53,6 @@ vi.mock('../store/cues', () => ({
   useCueDeletePreviewQuery: () => ({ data: undefined, isFetching: false, isError: false }),
   usePatchProjectCueMutation: () => mutation(),
   useProjectCueQuery: ({ cueId }: { cueId: number }) => ({ data: fullCue(cueId), isFetching: false }),
-  useProjectCueListQuery: () => ({ data: [] }),
 }))
 vi.mock('../store/promptBooks', () => ({
   useProjectCueLocationsQuery: () => ({ data: [] }),

@@ -69,7 +69,10 @@ vi.mock('@/store/venues', () => {
   }
 })
 vi.mock('@/store/venueHold', () => ({ useVenueHold: () => hold, useRunVenueAgainstMutation: () => [vi.fn(), { isLoading: false }] }))
-vi.mock('@/store/cues', () => ({ useProjectCueListQuery: () => ({ data: looseCueList }) }))
+vi.mock('@/store/cues', () => ({
+  useProjectCueCountQuery: () => ({ data: 40 }),
+  useProjectCueNameQuery: ({ cueId }: { cueId: number }) => ({ data: looseCueList.find((c) => c.id === cueId) ?? null }),
+}))
 vi.mock('@/store/cueHolds', () => ({ useCueHolds: () => looseHolds }))
 vi.mock('@/store/cueStacks', () => ({ useProjectCueStackListQuery: () => ({ data: stacks }) }))
 vi.mock('@/hooks/useProgrammerBlind', () => ({ useProgrammerBlind: () => blind }))

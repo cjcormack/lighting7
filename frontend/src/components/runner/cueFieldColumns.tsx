@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, type ComponentProps, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
+import { useEditDrawn, type DrawnTest } from '@/hooks/useEditDrawn'
 import { usePatchProjectCueMutation } from '@/store/cues'
 import { usePatchCueStackEntryMutation } from '@/store/cueStacks'
 import { isCueRow, type CueEntryPatch, type CueStack, type CueStackCueEntry, type CueStackCueRow } from '@/api/cueStacksApi'
@@ -45,6 +46,19 @@ export function trackFloor(width: string): number {
   return m ? Number(m[1]) : 96
 }
 
+/** Whether a write of [body] to the entries [written] names shows in the stack's rows: one of its fields has changed there. */
+export function fieldsDrawn(written: (entry: CueStackCueEntry) => boolean, body: object): DrawnTest<readonly CueStackCueEntry[]> {
+  const fields = Object.keys(body) as (keyof CueStackCueEntry)[]
+  // A number typed over the same auto number changes only whose it is.
+  if ('cueNumber' in body) fields.push('cueNumberAuto')
+  return (now, before) =>
+    now.some((entry) => {
+      if (!written(entry)) return false
+      const was = before.find((e) => e.entryId === entry.entryId)
+      return was != null && fields.some((field) => entry[field] !== was[field])
+    })
+}
+
 /**
  * A stack's cue fields as sheet columns — Cue #, Name, Fade and Follow — written the one way the
  * Table and the Timeline both edit them: a cue PATCH for the name and the fade, an entry PATCH for
@@ -71,22 +85,40 @@ export function useCueFieldColumns<Row extends CueEntrySheetRow>({
   placesByCue?: ReadonlyMap<number, readonly CuePlace[]>
   nameWidth: string
 }): { columns: Record<CueFieldKey, SheetColumn<Row, CueFieldKey>>; patch: (cueId: number, body: Record<string, unknown>) => void; dialog: ReactNode } {
+  const timed = useEditDrawn('cue_fields', stack.cues)
   const [patchCue] = usePatchProjectCueMutation()
   const [patchEntryMutation] = usePatchCueStackEntryMutation()
   const patch = useCallback(
     (cueId: number, body: Record<string, unknown>) => {
-      patchCue({ projectId, cueId, ...body }).unwrap().catch(ignoreReportedError)
-    },
-    [patchCue, projectId],
-  )
-  /** The number and the follow are the entry's, written on the entry. */
-  const patchEntry = useCallback(
-    (row: CueStackCueRow, body: CueEntryPatch) => {
-      patchEntryMutation({ projectId, stackId: stack.id, entryId: row.entryId, cueId: row.id, ...body })
+      const forget = timed(fieldsDrawn((entry) => entry.id === cueId, body))
+      patchCue({ projectId, cueId, ...body })
         .unwrap()
+        .catch((error: unknown) => {
+          forget()
+          throw error
+        })
         .catch(ignoreReportedError)
     },
-    [patchEntryMutation, projectId, stack.id],
+    [patchCue, projectId, timed],
+  )
+  /** The number and the follow are the entry's, written on the entry. */
+  const sendEntry = useCallback(
+    async (row: CueStackCueRow, body: CueEntryPatch) => {
+      const forget = timed(fieldsDrawn((entry) => entry.entryId === row.entryId, body))
+      try {
+        await patchEntryMutation({ projectId, stackId: stack.id, entryId: row.entryId, cueId: row.id, ...body }).unwrap()
+      } catch (error) {
+        forget()
+        throw error
+      }
+    },
+    [patchEntryMutation, projectId, stack.id, timed],
+  )
+  const patchEntry = useCallback(
+    (row: CueStackCueRow, body: CueEntryPatch) => {
+      sendEntry(row, body).catch(ignoreReportedError)
+    },
+    [sendEntry],
   )
   const marks = useRef({ activeEntryId, standbyEntryId, placesByCue })
   marks.current = { activeEntryId, standbyEntryId, placesByCue }
@@ -149,16 +181,7 @@ export function useCueFieldColumns<Row extends CueEntrySheetRow>({
           const number = blank ? null : canonicalCueNumber(value)
           if (!blank && number == null) return false
           if (number === (cue.cueNumberAuto ? null : (cue.cueNumber ?? null))) return true
-          writeNumber((placement) =>
-            patchEntryMutation({
-              projectId,
-              stackId: stack.id,
-              entryId: row.entry.entryId,
-              cueId: cue.id,
-              cueNumber: number,
-              placement,
-            }).unwrap(),
-          )
+          writeNumber((placement) => sendEntry(cue, { cueNumber: number, placement }))
           return true
         },
         clear: (batch) => {
@@ -296,7 +319,7 @@ export function useCueFieldColumns<Row extends CueEntrySheetRow>({
         },
       },
     }),
-    [nameWidth, numberColumnWidth, patch, patchEntry, patchEntryMutation, projectId, renumber, stack.id, writeNumber],
+    [nameWidth, numberColumnWidth, patch, patchEntry, projectId, renumber, sendEntry, writeNumber],
   )
   return { columns, patch, dialog }
 }

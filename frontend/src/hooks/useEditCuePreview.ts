@@ -4,7 +4,7 @@ import { createPushChannelSource, type PushChannelSource } from '../api/channelS
 import type { LiveScenery } from '../api/sceneryApi'
 import { previewScenery } from '../lib/scenery'
 import { useCurrentProjectQuery } from '../store/projects'
-import { useProjectCueListQuery } from '../store/cues'
+import { useProjectCueNameQuery } from '../store/cues'
 import { useProjectCueStackListQuery, usePreviewCueLookQuery, usePreviewLooseCueQuery } from '../store/cueStacks'
 import { useEditTarget, type EditTarget } from './useVisSource'
 
@@ -59,7 +59,8 @@ function useEditCueResolved(enabled: boolean, target: EditTarget | null): EditCu
   const project = useCurrentProjectQuery(undefined, { skip: !active })
   const projectId = project.data?.id ?? null
   const stacks = useProjectCueStackListQuery(projectId ?? 0, { skip: !active || projectId == null || target?.kind !== 'entry' })
-  const cues = useProjectCueListQuery(projectId ?? 0, { skip: !active || projectId == null || target?.kind !== 'cue' })
+  const cueId = target?.kind === 'cue' ? target.cueId : null
+  const cue = useProjectCueNameQuery({ projectId: projectId ?? 0, cueId: cueId ?? 0 }, { skip: !active || projectId == null || cueId == null })
 
   return useMemo(() => {
     if (!active || target == null) return NONE
@@ -81,11 +82,11 @@ function useEditCueResolved(enabled: boolean, target: EditTarget | null): EditCu
       }
       return { ...NONE, projectId, missing: true }
     }
-    if (cues.data == null) return { ...NONE, projectId, ...answered(cues), missing: false }
-    const cue = cues.data.find((c) => c.id === target.cueId)
-    if (cue == null) return { ...NONE, projectId, missing: true }
-    return { ...NONE, projectId, cueId: cue.id, label: cue.name }
-  }, [active, target, projectId, project, stacks, cues])
+    // `currentData`: another cue's answer must not name this one.
+    if (cue.currentData === undefined) return { ...NONE, projectId, settled: cue.isError, missing: false, failed: cue.isError }
+    if (cue.currentData === null) return { ...NONE, projectId, missing: true }
+    return { ...NONE, projectId, cueId: cue.currentData.id, label: cue.currentData.name }
+  }, [active, target, projectId, project, stacks, cue])
 }
 
 /** The preview of whichever kind the target is, and a way to ask it again. */

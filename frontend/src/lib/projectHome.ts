@@ -60,12 +60,10 @@ export function liveCuesOf(stacks: readonly CueStack[] | undefined): LiveCue[] {
 
 /**
  * The cues a press holds loose (a busk cue pad, a cue slot), live above every stack with no stack's
- * playhead on them, by name.
+ * playhead on them, by id.
  */
-export function looseCuesOf(holds: CueHoldsState, cues: readonly { id: number; name: string }[] | undefined): string[] {
-  return holds.cues
-    .filter((c) => c.holds.some((h) => h.kind === 'LOOSE'))
-    .map((c) => cues?.find((cue) => cue.id === c.cueId)?.name ?? 'a cue')
+export function looseCuesOf(holds: CueHoldsState): number[] {
+  return holds.cues.filter((c) => c.holds.some((h) => h.kind === 'LOOSE')).map((c) => c.cueId)
 }
 
 /**

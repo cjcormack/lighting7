@@ -360,7 +360,7 @@ Counts and events cost nothing in a window without them.
 - `StateFlow` conflation (above), and the MIDI flows' own DROP_OLDEST buffers, which feed the
   surfaces, not a socket, apart from each device's input buffer (`midi.dropped`).
 
-The browser's three metrics are §"The browser"'s.
+The browser's four metrics are §"The browser"'s.
 
 ## The Art-Net stall watchdog
 
@@ -460,7 +460,7 @@ those do nothing until a client exists.
 | Breadcrumbs | the SDK's (clicks, console, fetch, history); the socket's open, close with its code, and reconnects; and one per Redux action, carrying its type and RTK Query endpoint but never a payload — a query's is its whole response — and not RTK Query's per-frame bookkeeping (`queryResultPatched`, subscriptions, config) |
 | Replays | a page load that errors, from up to a minute before the error; a tenth of page loads whole outside `release` (§"Replay") |
 | Feedback | *Report a problem…* in the user menu, with an optional screenshot and the replay buffer (§"Feedback") |
-| Metrics | `ws.reconnect`, `boot.ready`, `stage.fps` (§"Metrics in the browser") |
+| Metrics | `ws.reconnect`, `boot.ready`, `stage.fps`, `edit.drawn` (§"Metrics in the browser") |
 
 Every event carries the tags `window` (this tab's name, following a rename) and `view`
 (`windowViewOf`'s id for the route, `other` elsewhere), and the Redux enhancer's `state` context:
@@ -545,6 +545,11 @@ running (the SDK flushes 5 s after the first sample of a batch):
 | `ws.reconnect` | count | `internalApi.ts`, on every socket open after the page's first | `cause`: `forced` (the app re-handshook after sign-in, sign-out or setup) or `dropped` (anything else: the socket closed under it, or the manual reconnect) |
 | `boot.ready` | distribution (ms) | `BootGate`, the first time the show is ready on this page load: `performance.now()`, so from navigation start, waiting for the desk's own boot included. Held until Sentry has started, since the show is often ready before the telemetry fetch settles. Not sent for a page load that showed the sign-in or setup screen (`AuthGate`), which would time the operator's typing | — |
 | `stage.fps` | distribution | the Stage route, every 10 s while the page is visible, from the canvas's own frame-rate probe. The canvas renders on demand, and an idle one (nothing drawn for a second) sends nothing, so this is the rate while it draws | — |
+| `edit.drawn` | distribution (ms) | `hooks/useEditDrawn.ts`: one edit gesture, from its input event's own time to the first paint that shows its result, however that arrives. A gesture that sends several writes is one sample, taken when the last is drawn. Nothing is sent for an edit the desk refused or that changed nothing, one not drawn within 30 s, or a hidden page | `view`: `timeline` (a Timeline cell) or `cue_fields` (a cue's number, name, fade, follow, curve or notes, edited in the Table or the Timeline) |
+
+`edit.drawn` compares what the view draws from before and after the edit. Two quick edits of one Timeline
+cue can both be answered by the read that shows the first, so a burst reads slightly fast. A renumber of
+several cues, a reorder and a new cue are not timed.
 
 ### The tunnel (`/api/sentry`)
 
@@ -621,4 +626,5 @@ Replay, feedback and metrics, measured on a test desk with 11.7.0 (2026-10-13):
   PNG, which `fitScreenshot` turns into a ~580 kB JPEG, so the envelope stays near 600 kB.
 - **Metrics**: one `boot.ready` per page load that did not sign in, one `ws.reconnect` per re-open,
   and one `stage.fps` every 10 s while a visible Stage view draws — at most 8,640 a day for a Stage
-  window left open and moving. Each batch is one envelope, sent 5 s after its first sample.
+  window left open and moving. One `edit.drawn` per timed edit gesture. Each batch is one envelope, sent
+  5 s after its first sample.

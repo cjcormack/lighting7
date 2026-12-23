@@ -3462,6 +3462,8 @@ file's git history; durable mechanism notes belong in `docs/*-engineering.md`.
 
 ### 2026-12
 
+- `AP-SHOW-GO-REFETCH` — a Start, a GO into the next stack and a go-to follow from the run state, with no
+  reload of the stack list (ui-latency plan session 1).
 - `FU-BUSK-AI-LAYOUT` — `set_busk_layout` lays pages, rows, columns and banks out over the whole-page write,
   and `set_busk_pads` inserts and moves pads (busk-surface-mcp plan).
 - `FU-SURFACE-PLAYBACK-LEVEL` — `playbackLevel` holds a group's or fixture's attribute as a Layer 4

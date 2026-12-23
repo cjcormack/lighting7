@@ -10,7 +10,7 @@ import { heldByVenue } from '@/lib/venueHold'
 import { useProgrammerBlind } from '@/hooks/useProgrammerBlind'
 import { useCueHolds } from '@/store/cueHolds'
 import { useProjectCueStackListQuery } from '@/store/cueStacks'
-import { useProjectCueListQuery } from '@/store/cues'
+import { useProjectCueNameQuery } from '@/store/cues'
 import { useVenueHold } from '@/store/venueHold'
 import { cn } from '@/lib/utils'
 import {
@@ -59,8 +59,7 @@ export function StatusRow({
  */
 export function LiveRow({ projectId }: { projectId: number }) {
   const { data: stacks } = useProjectCueStackListQuery(projectId)
-  const { data: cues } = useProjectCueListQuery(projectId)
-  const loose = looseCuesOf(useCueHolds(projectId), cues)
+  const loose = looseCuesOf(useCueHolds(projectId))
   const blind = useProgrammerBlind()
   const hold = useVenueHold()
   const held = heldByVenue(hold, projectId)
@@ -77,10 +76,8 @@ export function LiveRow({ projectId }: { projectId: number }) {
                 <span className="text-muted-foreground">{cue.stack}</span> {cue.cue}
               </span>
             ))}
-            {loose.map((name, i) => (
-              <span key={`loose-${i}`} data-loose-cue="">
-                <span className="text-muted-foreground">Loose</span> {name}
-              </span>
+            {loose.map((cueId) => (
+              <LooseCue key={cueId} projectId={projectId} cueId={cueId} />
             ))}
           </>
         )}
@@ -96,6 +93,15 @@ export function LiveRow({ projectId }: { projectId: number }) {
         )}
       </span>
     </StatusRow>
+  )
+}
+
+function LooseCue({ projectId, cueId }: { projectId: number; cueId: number }) {
+  const { data } = useProjectCueNameQuery({ projectId, cueId })
+  return (
+    <span data-loose-cue="">
+      <span className="text-muted-foreground">Loose</span> {data?.name ?? 'a cue'}
+    </span>
   )
 }
 

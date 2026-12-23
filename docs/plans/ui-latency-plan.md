@@ -150,7 +150,7 @@ its PR and its section here.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | Measure, and stop the waste | planned | | | |
+| 1 | Measure, and stop the waste | in review | `claude/dazzling-archimedes-7bmf54` | | |
 | 2 | The Timeline draws at once | planned | | | |
 | 3 | Sheets redraw only what changed | planned | | | |
 | 4 | A cheaper commit | planned | | | |
@@ -174,6 +174,36 @@ the next; whoever merges the last fills its own.
 - **Tests:** the request counts; the Show view, cue table and Prompt Book follow a GO.
 - **Docs:** `docs/observability-engineering.md` for the metric; the follow-up closed.
 - **Checks:** `npm run check:quick`. If the metric needs the backend, its package tests.
+
+**Measured** with `node scripts/ui-latency.mjs --dist <build>` (`docs/testing-engineering.md`
+§"Measuring the UI"), both builds on one desk in one 4-core container, *Sleeping Beauty* Act 1. That
+container is slower than §1's, so compare its columns with each other and not with §1. Two figures are
+two runs.
+
+| Measure | Before | After |
+|---|---|---|
+| The Show view reads the full cue list | yes | no |
+| Another Show window reloads, per cue edit | 1.93 MB | 0.16 MB |
+| Requests per toggle | 11 | 10 |
+| Requests per cue-table edit | 8 | 7 |
+| Requests per GO | 1 | 1 |
+| Requests per GO into the next stack | 7 | 3 |
+| Timeline click to drawn, median of 8 | 817, 786 ms | 615, 753 ms |
+| The same, browser slowed four times | 3,641, 3,209 ms | 2,875, 2,828 ms |
+| The same batch as a dry run, and for real (p50) | 118 and 305, 80 and 340 ms | 124 and 361, 149 and 388 ms |
+| Script to select one Timeline cell, 546 mounted | 168, 118 ms | 146, 156 ms |
+| Enter to the new name drawn in the cue table | 421, 538 ms | 568, 545 ms |
+
+This session changed nothing the last three rows measure, so their spread is the noise. The first two
+timed rows are lower in both pairs, but by little more than that spread.
+
+**Where the plan was wrong:**
+
+- A GO within a stack already asked for nothing but itself. The reload `AP-SHOW-GO-REFETCH` names came
+  with a Start, a GO into the next stack and a go-to, so the tests pin both kinds of GO.
+- The pinned lists are the numbers after this session's cuts, not before them.
+- The full cue list still loads where a view needs more than names: the Cues page, the cue picker,
+  *Copy from show*, the record options and the pyro panel, each only while open.
 
 ### Session 2 — The Timeline draws at once
 

@@ -1195,11 +1195,13 @@ sidebar's own rows for the same project less Desk, drawn as cards — never a ha
 new row reaches the home by being in the registry. A card is the row's icon and label and its
 `NavItem.homeCount`, read from `useHomeCounts` (`components/projectHome/`), every count from a query
 the frontend already made (P5). **Show counts its stacks, and the Cues card the project's cues once
-each** — *2 stacks* and *35*, the cue list's length — because a cue can sit in several stacks or in
+each** — *2 stacks* and *35* — because a cue can sit in several stacks or in
 none, so a count per stack would count a shared cue twice and miss a loose one (Chris's call,
 2026-10-16; the cues moved to their own row with the Cues table, cue model plan session 5). The cue
-list and not `ProjectDetail.cueCount`, because the list's tag is the one a cue write invalidates; the
-Cues row is Library, so the list is read on and off the rig, as the Looks' is. Off the rig the
+count is `ProjectDetail.cueCount` through its own query, `useProjectCueCountQuery`, not the cue list,
+which is far larger and whose rows the home never draws. The query carries the cue list's tags, because a
+cue write invalidates those and not the project's. The Cues row is Library, so the count is read on and
+off the rig, as the Looks' is. Off the rig the
 `needsRig` cards take D4's treatment — muted, `OffRigDot`, *Needs the project on the rig* — and their
 counts (Show's, fixtures, groups, universes, surface bindings) are not read. Patch List counts raw patches, infrastructure included,
 because the list shows them. A venue's home draws no Show or Library card, so it reads none of

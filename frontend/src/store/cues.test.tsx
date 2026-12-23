@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { Provider } from 'react-redux'
-import { cueHoldsWs, installRecordingFetch, installRelativeUrlRequest } from '@/test/backendMock'
+import { cueHoldsWs, cuesWs, failWith, installRecordingFetch, installRelativeUrlRequest } from '@/test/backendMock'
 
 // lightingApi opens a real WebSocket at import; mock it (also stubs the cues /
 // cueStacks WS subscriptions the store registers at module load).
@@ -12,6 +12,7 @@ vi.mock('@/api/lightingApi', async () => (await import('@/test/backendMock')).li
 import { store } from './index'
 import { restApi } from './restApi'
 import { useCueRings } from './cueHolds'
+import { cuesApi } from './cues'
 
 /**
  * FS-BUG-CUESLOT-LIVENESS, and the cue model plan's holds: "is this cue on stage?" comes from
@@ -105,5 +106,49 @@ describe('cue rings', () => {
     expect(rings.result.current.get(7)).toBe('stack')
     expect(rings.result.current.get(8)).toBe('loose')
     expect(rings.result.current.get(9)).toBeUndefined()
+  })
+})
+
+/** The reads for a view that wants one cue's name, or the number of cues, and not the whole list. */
+describe('the small cue reads', () => {
+  beforeEach(() => installRelativeUrlRequest())
+
+  afterEach(() => {
+    store.dispatch(restApi.util.resetApiState())
+    vi.unstubAllGlobals()
+  })
+
+  const nameOf = (cueId: number) => store.dispatch(cuesApi.endpoints.projectCueName.initiate({ projectId: 1, cueId }))
+
+  it('names one cue, and says null for one the project does not have', async () => {
+    installRecordingFetch({
+      'projects/1/cues/7': { id: 7, uuid: 'u7', name: 'Storm', notes: 'long' },
+      'projects/1/cues/8': failWith(404),
+      'projects/1/cues/9': failWith(500),
+    })
+    expect((await nameOf(7)).data).toEqual({ id: 7, uuid: 'u7', name: 'Storm' })
+    expect((await nameOf(8)).data).toBeNull()
+    const failed = await nameOf(9)
+    expect(failed.data).toBeUndefined()
+    expect(failed.isError).toBe(true)
+  })
+
+  it('reads both again when a cue changes', async () => {
+    const routes: Record<string, unknown> = { 'projects/1/cues/7': { id: 7, uuid: 'u7', name: 'Storm' }, 'projects/1': { id: 1, cueCount: 3 } }
+    installRecordingFetch(routes)
+    const name = nameOf(7)
+    const count = store.dispatch(cuesApi.endpoints.projectCueCount.initiate(1))
+    expect((await name).data?.name).toBe('Storm')
+    expect((await count).data).toBe(3)
+
+    routes['projects/1/cues/7'] = { id: 7, uuid: 'u7', name: 'Thunder' }
+    routes['projects/1'] = { id: 1, cueCount: 4 }
+    cuesWs.listChanged()
+    await vi.waitFor(() => {
+      expect(cuesApi.endpoints.projectCueName.select({ projectId: 1, cueId: 7 })(store.getState()).data?.name).toBe('Thunder')
+      expect(cuesApi.endpoints.projectCueCount.select(1)(store.getState()).data).toBe(4)
+    })
+    name.unsubscribe()
+    count.unsubscribe()
   })
 })
