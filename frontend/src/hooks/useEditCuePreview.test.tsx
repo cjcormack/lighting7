@@ -70,7 +70,8 @@ function routes() {
     'projects/1/cue-stacks/7/preview': { cueId: 17, channels: [{ universe: 0, channel: 1, value: 200 }], skipped: [] },
     'projects/1/cues/40/preview': { cueId: 40, channels: [{ universe: 0, channel: 2, value: 90 }], skipped: [] },
     'projects/1/cue-stacks': [stack],
-    'projects/1/cues': [{ id: 40, name: 'Thunder', entries: [] }],
+    'projects/1/cues/40': { id: 40, name: 'Thunder', entries: [] },
+    'projects/1/cues/99': failWith(404),
     'projects/current': { id: 1, name: 'Show', isCurrent: true },
     fixtures: [],
     'fixture-types': [],
@@ -149,6 +150,18 @@ describe('the cue in edit vis source', () => {
     expect(requests('/cue-stacks/7/preview')).toHaveLength(2)
     act(() => cuesWs.recomposedFor([17]))
     await waitFor(() => expect(requests('/cue-stacks/7/preview')).toHaveLength(3))
+  })
+
+  it('says a loose cue is gone only on the desk’s own answer, never on a failed read', async () => {
+    showCueOnStage({ kind: 'cue', cueId: 99 })
+    const gone = renderHook(() => useEditCueStatus(true), { wrapper })
+    await waitFor(() => expect(gone.result.current).toContain('isn’t in the show on the rig'))
+    gone.unmount()
+
+    fetchMock = installRecordingFetch({ ...routes(), 'projects/1/cues/98': failWith(500) })
+    showCueOnStage({ kind: 'cue', cueId: 98 })
+    const failed = renderHook(() => useEditCueStatus(true), { wrapper })
+    await waitFor(() => expect(failed.result.current).toContain('Preview unavailable'))
   })
 
   it('asks again once a slow preview settles, when an edit lands while it is in flight', async () => {

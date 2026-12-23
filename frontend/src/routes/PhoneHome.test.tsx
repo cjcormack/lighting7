@@ -66,7 +66,7 @@ vi.mock('@/store/cueStacks', () => ({
     return { data: opts?.skip ? undefined : stacks }
   },
 }))
-vi.mock('@/store/cues', () => ({ useProjectCueListQuery: () => ({ data: [] }) }))
+vi.mock('@/store/cues', () => ({ useProjectCueNameQuery: () => ({ data: null }) }))
 vi.mock('@/store/cueHolds', () => ({ useCueHolds: () => ({ projectId: null, cues: [] }) }))
 vi.mock('@/store/check', () => ({
   useCheck: () => check,

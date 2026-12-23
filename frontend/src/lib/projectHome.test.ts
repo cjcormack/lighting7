@@ -136,7 +136,7 @@ describe('the Sync line', () => {
 })
 
 describe('the loose cues', () => {
-  it('names each cue a press holds, and none a stack alone holds', () => {
+  it('lists each cue a press holds, and none a stack alone holds', () => {
     const holds = {
       projectId: 1,
       cues: [
@@ -145,7 +145,7 @@ describe('the loose cues', () => {
         { cueId: 9, priority: 3, holds: [{ kind: 'LOOSE' as const, seq: 2 }] },
       ],
     }
-    expect(looseCuesOf(holds, [{ id: 1, name: 'Opening' }, { id: 2, name: 'Storm' }])).toEqual(['Storm', 'a cue'])
+    expect(looseCuesOf(holds)).toEqual([2, 9])
   })
 })
 

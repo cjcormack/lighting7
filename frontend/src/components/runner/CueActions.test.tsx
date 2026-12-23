@@ -32,7 +32,7 @@ vi.mock('@/store/cues', () => ({
     isError: false,
   }),
   useUpdateCueStageMutation: () => [updateStage, { isLoading: false }],
-  useProjectCueListQuery: () => ({ data: [{ id: 1, uuid: 'cue-1', name: 'Opener' }] }),
+  useProjectCueNameQuery: () => ({ currentData: { id: 1, uuid: 'cue-1', name: 'Opener' } }),
 }))
 vi.mock('@/store/cueHolds', () => ({ useCueEdited: () => edited }))
 vi.mock('@/store/cueStacks', () => ({

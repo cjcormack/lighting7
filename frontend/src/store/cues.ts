@@ -18,6 +18,10 @@ import type {
   CueLayerPressResponse,
 } from '../api/cuesApi'
 import type { HardenRequest, HardenResponse } from '../api/looksApi'
+import type { ProjectDetail } from '../api/projectApi'
+
+/** What a view needs of a cue it only names. */
+export type CueName = Pick<Cue, 'id' | 'uuid' | 'name'>
 
 // Subscribe to WebSocket cue list changes - invalidate all cue caches
 lightingApi.cues.subscribe(function () {
@@ -39,6 +43,37 @@ export const cuesApi = restApi.injectEndpoints({
     projectCueList: build.query<Cue[], number>({
       query: (projectId) => `projects/${projectId}/cues`,
       providesTags: (_result, _error, projectId) => [
+        { type: 'CueList', id: projectId },
+        'CueList',
+      ],
+    }),
+
+    /**
+     * How many cues the project has, loose ones included. Tagged as the cue list is, so a cue write
+     * re-reads it.
+     */
+    projectCueCount: build.query<number, number>({
+      query: (projectId) => `projects/${projectId}`,
+      transformResponse: (project: ProjectDetail) => project.cueCount,
+      providesTags: (_result, _error, projectId) => [
+        { type: 'CueList', id: projectId },
+        'CueList',
+      ],
+    }),
+
+    /**
+     * One cue's name and uuid, or null when the project has no such cue: for a view that names a cue
+     * the stack list does not place.
+     */
+    projectCueName: build.query<CueName | null, { projectId: number; cueId: number }>({
+      queryFn: async ({ projectId, cueId }, _api, _extraOptions, baseQuery) => {
+        const answer = await baseQuery(`projects/${projectId}/cues/${cueId}`)
+        if (answer.error) return answer.error.status === 404 ? { data: null } : { error: answer.error }
+        const { id, uuid, name } = answer.data as Cue
+        return { data: { id, uuid, name } }
+      },
+      providesTags: (_result, _error, { projectId, cueId }) => [
+        { type: 'Cue', id: cueId },
         { type: 'CueList', id: projectId },
         'CueList',
       ],
@@ -305,6 +340,8 @@ export const cuesApi = restApi.injectEndpoints({
 
 export const {
   useProjectCueListQuery,
+  useProjectCueCountQuery,
+  useProjectCueNameQuery,
   useProjectCueQuery,
   useProjectCueCookedQuery,
   useLazyProjectCueQuery,

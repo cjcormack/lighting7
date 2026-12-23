@@ -12,9 +12,6 @@ import { runnerSlice } from '@/store/runnerSlice'
  * both sides of it — so the two rules it enforces today need pinning first.
  */
 
-vi.mock('@/store/cues', () => ({
-  useProjectCueListQuery: () => ({ data: [] }),
-}))
 // A separator is a marker entry, made on its stack (lighting7 cue model plan D12).
 vi.mock('@/store/cueStacks', () => ({
   useCreateMarkerEntryMutation: () => [vi.fn()],

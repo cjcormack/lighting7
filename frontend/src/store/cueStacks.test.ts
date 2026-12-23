@@ -361,6 +361,38 @@ describe('cueRunStateChanged', () => {
     })
   })
 
+  /** Asks for the stack list again, to be answered with the given live and next cues when the test says. */
+  async function readInFlight() {
+    await store.dispatch(cueStacksApi.endpoints.projectCueStackList.initiate(1))
+    let answer!: (response: Response) => void
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => (answer = resolve))))
+    const read = store.dispatch(cueStacksApi.endpoints.projectCueStackList.initiate(1, { forceRefetch: true }))
+    await vi.waitFor(() => expect(answer).toBeDefined())
+    return async (activeCueId: number | null, nextCueId: number) => {
+      const stacks = [{ ...stackFixture, name: 'Act One', activeCueId, nextCueId }]
+      answer(new Response(JSON.stringify(stacks), { headers: { 'Content-Type': 'application/json' } }))
+      await read
+    }
+  }
+
+  const cachedStack = () => cueStacksApi.endpoints.projectCueStackList.select(1)(store.getState()).data?.[0]
+
+  it('holds over a list the desk read before it that lands after it', async () => {
+    const answerWith = await readInFlight()
+    cueRunStateWs.callback!(frame({ activeCueId: 11, nextCueId: 12 }))
+    await answerWith(null, 10)
+
+    expect(cachedStack()).toMatchObject({ name: 'Act One', activeCueId: 11, nextCueId: 12 })
+  })
+
+  it('gives way to a list asked for after it', async () => {
+    cueRunStateWs.callback!(frame({ activeCueId: 11, nextCueId: 12 }))
+    const answerWith = await readInFlight()
+    await answerWith(null, 10)
+
+    expect(cachedStack()).toMatchObject({ name: 'Act One', activeCueId: null, nextCueId: 10 })
+  })
+
   it('setCueStackStandby POSTs the armed entry', async () => {
     await store.dispatch(
       cueStacksApi.endpoints.setCueStackStandby.initiate({ projectId: 1, stackId: 7, entryId: 112 }),

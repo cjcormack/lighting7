@@ -12,7 +12,7 @@ import { includedCueEntry } from '@/lib/includedTarget'
 import { useProgrammerSummaryQuery } from '@/store/programmer'
 import { useActiveFxQuery } from '@/store/fixtureFx'
 import { useProjectCueStackListQuery } from '@/store/cueStacks'
-import { useProjectCueListQuery } from '@/store/cues'
+import { useProjectCueNameQuery } from '@/store/cues'
 import { useVenueMode } from '@/store/venues'
 import { useLookListQuery } from '@/store/looks'
 import { useIncludeBaseline } from './useIncludeBaseline'
@@ -198,11 +198,13 @@ export function ProgrammerSourceStrip({
     isShowInclude(showInclude, projectId, target) && placed != null
       ? `/projects/${projectId}/show/stacks/${placed.stack.id}?cue=${showInclude.cueId}&entry=${showInclude.entryId}`
       : null
-  // A cue in no stack the list holds is loose or deleted; only the project's cue list, which holds
-  // loose cues too, can say which. Read only for that case.
-  const { data: projectCues } = useProjectCueListQuery(projectId, { skip: placed !== null })
+  // A cue in no stack the list holds is loose or deleted; only a read of the cue can say which.
+  const { currentData: unplacedCue } = useProjectCueNameQuery(
+    { projectId, cueId: cueId ?? 0 },
+    { skip: placed !== null || cueId == null },
+  )
   const cueLocation = useMemo(() => {
-    // `undefined` while a list is still in flight: an absent list is not evidence the cue was
+    // `undefined` while a read is still in flight: an absent answer is not evidence the cue was
     // deleted, and `resolveProgrammerSource` reads a `null` here as exactly that claim.
     if (placed != null) {
       return {
@@ -211,9 +213,9 @@ export function ProgrammerSourceStrip({
         number: placed.row.cueNumber,
       }
     }
-    if (placed === undefined || projectCues == null) return undefined
-    return projectCues.some((c) => c.id === cueId) ? {} : null
-  }, [placed, projectCues, cueId])
+    if (placed === undefined || unplacedCue === undefined) return undefined
+    return unplacedCue != null ? {} : null
+  }, [placed, unplacedCue])
 
   const lookFamilies = useMemo(() => {
     if (lookId == null) return undefined

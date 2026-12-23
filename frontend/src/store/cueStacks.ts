@@ -40,6 +40,22 @@ export type TimelineEditAnswer = TimelineEditResponse & { requestId: string | nu
 const rigColumnWrites = new Map<number, number>()
 let pendingRigColumns = 0
 
+/**
+ * The latest run state of each stack to arrive since a project's stack list was last asked for. The
+ * desk may have read that list before the frame, so the frame goes over the answer.
+ */
+const runStatesSinceRead = new Map<number, Map<number, CueRunStateEvent>>()
+
+function putRunState(stacks: CueStack[], event: CueRunStateEvent) {
+  const stack = stacks.find((s) => s.id === event.stackId)
+  if (!stack) return
+  stack.activeCueId = event.activeCueId
+  stack.nextCueId = event.nextCueId
+  stack.activeEntryId = event.activeEntryId
+  stack.nextEntryId = event.nextEntryId
+  stack.standbyEntryId = event.standbyEntryId
+}
+
 // Subscribe to WebSocket cue stack list changes - invalidate all cue stack caches
 lightingApi.cueStacks.subscribe(function () {
   store.dispatch(restApi.util.invalidateTags(['CueStackList']))
@@ -49,6 +65,13 @@ export const cueStacksApi = restApi.injectEndpoints({
   endpoints: (build) => ({
     projectCueStackList: build.query<CueStack[], number>({
       query: (projectId) => `projects/${projectId}/cue-stacks`,
+      onQueryStarted: (projectId) => {
+        runStatesSinceRead.set(projectId, new Map())
+      },
+      transformResponse: (stacks: CueStack[], _meta, projectId) => {
+        runStatesSinceRead.get(projectId)?.forEach((event) => putRunState(stacks, event))
+        return stacks
+      },
       providesTags: (_result, _error, projectId) => [
         { type: 'CueStackList', id: projectId },
         'CueStackList',
@@ -742,6 +765,8 @@ export const cueStacksApi = restApi.injectEndpoints({
     }),
 
     // ─── Program transport (project playhead over the ordered stacks) ─────────
+    // `activateProgram`, `advanceProgram` and `goToStack` leave the stack list alone: each stack they
+    // move sends its own `cueRunStateChanged`, which the bridge below patches into it.
 
     activateProgram: build.mutation<ProgramActivateResponse, { projectId: number }>({
       query: ({ projectId }) => ({ url: `projects/${projectId}/show/activate`, method: 'POST' }),
@@ -760,7 +785,6 @@ export const cueStacksApi = restApi.injectEndpoints({
       },
       invalidatesTags: (_result, _error, { projectId }) => [
         { type: 'ProgramState', id: projectId },
-        'CueStackList',
         'FixtureFx',
         'GroupActiveFxList',
       ],
@@ -811,7 +835,6 @@ export const cueStacksApi = restApi.injectEndpoints({
       },
       invalidatesTags: (_result, _error, { projectId }) => [
         { type: 'ProgramState', id: projectId },
-        'CueStackList',
         'FixtureFx',
         'GroupActiveFxList',
       ],
@@ -842,7 +865,6 @@ export const cueStacksApi = restApi.injectEndpoints({
       },
       invalidatesTags: (_result, _error, { projectId }) => [
         { type: 'ProgramState', id: projectId },
-        'CueStackList',
         'FixtureFx',
         'GroupActiveFxList',
       ],
@@ -863,19 +885,12 @@ lightingApi.cueStacks.subscribeToProgramState(function (event) {
 
 // Subscribe to per-stack run state (live cue, armed next, fade). Two jobs: keep the runner
 // slice — which drives the NEXT pill and the fade animation — following whichever surface moved
-// the show, and patch the cached stack so a later refetch doesn't flap back to a stale cue.
+// the show, and patch the cached stack, along with any read of the list still on its way.
 lightingApi.cueStacks.subscribeToRunState(function (event: CueRunStateEvent) {
   store.dispatch(applyServerRunState(event))
+  runStatesSinceRead.get(event.projectId)?.set(event.stackId, event)
   store.dispatch(
-    cueStacksApi.util.updateQueryData('projectCueStackList', event.projectId, (draft) => {
-      const stack = draft.find((s) => s.id === event.stackId)
-      if (!stack) return
-      stack.activeCueId = event.activeCueId
-      stack.nextCueId = event.nextCueId
-      stack.activeEntryId = event.activeEntryId
-      stack.nextEntryId = event.nextEntryId
-      stack.standbyEntryId = event.standbyEntryId
-    }),
+    cueStacksApi.util.updateQueryData('projectCueStackList', event.projectId, (draft) => putRunState(draft, event)),
   )
 })
 

@@ -1,7 +1,7 @@
 import type { ProjectDetail } from '@/api/projectApi'
 import type { HomeCounts } from '@/navigation'
 import { useProjectCueStackListQuery } from '@/store/cueStacks'
-import { useProjectCueListQuery } from '@/store/cues'
+import { useProjectCueCountQuery } from '@/store/cues'
 import { useVisibleFixtureListQuery } from '@/store/fixtures'
 import { useGroupListQuery } from '@/store/groups'
 import { useLookListQuery } from '@/store/looks'
@@ -37,8 +37,7 @@ export function useHomeCounts(project: ProjectDetail): HomeCounts {
   const { data: regions } = useStageRegionListQuery(id)
   const { data: riggings } = useRiggingListQuery(id)
   const { data: stacks } = useProjectCueStackListQuery(id, liveShow)
-  // The cue list rather than `ProjectDetail.cueCount`: the list's tag is the one cue writes invalidate.
-  const { data: cues } = useProjectCueListQuery(id, show)
+  const { data: cues } = useProjectCueCountQuery(id, show)
   const { data: looks } = useLookListQuery({ projectId: id }, show)
   const { data: palettes } = usePaletteListQuery({ projectId: id }, show)
   const { data: speedMasters } = useSpeedMasterListQuery({ projectId: id }, show)
@@ -52,7 +51,7 @@ export function useHomeCounts(project: ProjectDetail): HomeCounts {
     regions: regions?.length,
     riggings: riggings?.length,
     stacks: project.isCurrent ? stacks?.filter((s) => s.type !== 'SEPARATOR').length : undefined,
-    cues: cues?.length,
+    cues,
     looks: looks?.length,
     palettes: palettes?.length,
     speedMasters: speedMasters?.length,

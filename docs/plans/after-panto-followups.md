@@ -22,7 +22,6 @@ a row in [`followups.md`](followups.md)'s Completed table.
 | [`AP-SURFACE-INPUT-THREAD`](#ap-surface-input-thread) | Surfaces | the MIDI latency investigation |
 | [`AP-SNAP-WRITE-DIRECT`](#ap-snap-write-direct) | DMX | the MIDI latency investigation |
 | [`AP-MIDI-TRACING`](#ap-midi-tracing) | Observability | the MIDI latency investigation |
-| [`AP-SHOW-GO-REFETCH`](#ap-show-go-refetch) | FE | the MIDI latency investigation |
 | [`AP-WAL-ON-QUIT`](#ap-wal-on-quit) | Database | the soak test of the WAL change |
 | [`AP-EDIT-HOLDS-WRITER`](#ap-edit-holds-writer) | Cues, database | the soak test of the WAL change |
 | [`AP-COLD-START-GO`](#ap-cold-start-go) | Cues, surfaces | the soak test of the WAL change |
@@ -34,7 +33,7 @@ The MIDI latency investigation of 14 December (the write-up is the artifact
 the Art-Net frame and matched every slow press in the 13 December show with a database wait in the
 same 30 s window. Its two cheapest fixes went in during the run: a GO, back, go-to or stop no longer
 announces `cueStackListChanged`, and binding health is re-judged on a throttled worker; and
-`midi.queue_wait` and `midi.dropped` now measure the input queue. The five items the index credits to it
+`midi.queue_wait` and `midi.dropped` now measure the input queue. The four items the index credits to it
 are the rest.
 
 The Controls column is the programmer grid's and the cue editor's column for the channels no other
@@ -183,20 +182,6 @@ with every listener a GO fires (and times a button's release too). **Then**: a s
 `surface.input` transaction with child spans (as `osc.message` has), `ingressButton` split into
 dispatch and listeners, a count of database acquisitions per input, and `egressLed`/`egressMotor`
 timed from enqueue to the USB write rather than the enqueue alone (`docs/observability-engineering.md`).
-
-### `AP-SHOW-GO-REFETCH`
-
-**The Show view's own GO still refetches everything.** `activateProgram`, `advanceProgram` and
-`goToStack` (`frontend/src/store/cueStacks.ts`) invalidate `CueStackList` in the operator's browser,
-which refetches the stack list, the timeline, its rig, the move-in-dark plan, the prompt book and any
-open stage-element scenery after every GO, though the `cueRunStateChanged` and `showChanged` frames
-already patch what moved. The soak test of 14 December measured what the same refetch cost on the other
-screens before the GO stopped announcing the list: over 20 minutes of show load each socket got 525
-`cueStackListChanged` frames against 147, one per cue edit, and the screens read 30 times a second against
-20. Every other window then followed about 2,300 GOs from run state alone, the Act 1 to Act 2 crossing
-included. **Then**: drop `CueStackList` from those three mutations' tags, and check the
-Show view, the cue table and the Prompt Book still follow a GO from run state alone. Taken by
-[`ui-latency-plan.md`](ui-latency-plan.md) session 1.
 
 The soak test of the WAL and GO changes on 14 December (the report is the artifact
 `https://claude.ai/artifact/DL8DrH2Zy6DVJA1ms9W1W2`) ran the Sleeping Beauty show under load on both

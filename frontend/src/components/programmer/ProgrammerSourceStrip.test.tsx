@@ -8,8 +8,8 @@ let summary = { blind: false, entryCount: 0, lastIncluded: null as IncludedTarge
 let dirty: number | null = null
 let stacks: unknown[] = []
 let looks: unknown[] = []
-/** The project's cue list, loose cues included — what tells a loose cue from a deleted one. */
-let projectCues: { id: number }[] | undefined = []
+/** The project's cues, loose ones included — a read of one tells a loose cue from a deleted one. */
+let projectCues: { id: number }[] = []
 let activeFx: unknown[] = []
 
 vi.mock('@/store/programmer', () => ({
@@ -18,8 +18,8 @@ vi.mock('@/store/programmer', () => ({
 vi.mock('@/store/fixtureFx', () => ({ useActiveFxQuery: () => ({ data: activeFx }) }))
 vi.mock('@/store/cueStacks', () => ({ useProjectCueStackListQuery: () => ({ data: stacks }) }))
 vi.mock('@/store/cues', () => ({
-  useProjectCueListQuery: (_projectId: number, options?: { skip?: boolean }) => ({
-    data: options?.skip ? undefined : projectCues,
+  useProjectCueNameQuery: ({ cueId }: { cueId: number }, options?: { skip?: boolean }) => ({
+    currentData: options?.skip ? undefined : (projectCues.find((c) => c.id === cueId) ?? null),
   }),
 }))
 vi.mock('@/store/looks', () => ({ useLookListQuery: () => ({ data: looks }) }))

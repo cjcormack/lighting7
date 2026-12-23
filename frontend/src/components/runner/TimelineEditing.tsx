@@ -18,9 +18,11 @@ import type {
   TimelineEditResponse,
   TimelineLayer,
   TimelineLayerFields,
+  TimelineRig,
 } from '@/api/stackTimelineApi'
 import type { TimelineEditAnswer } from '@/store/cueStacks'
 import { useCheckCueStackTimelineEditMutation, useEditCueStackTimelineMutation } from '@/store/cueStacks'
+import { useEditDrawn, type DrawnTest } from '@/hooks/useEditDrawn'
 import { entryUndoAction } from '@/components/history/historyActions'
 import { useLookListQuery } from '@/store/looks'
 import { usePaletteListQuery } from '@/store/palettes'
@@ -39,31 +41,62 @@ import { EditorLabel } from '@/components/editor/EditorLabel'
 import { SceneryControl } from '@/components/scenery/SceneryControl'
 import { TIMELINE_LAST_FOLD_CLASS } from './timelineFolds'
 
+/** The two reads the Timeline's cells are drawn from, as `edit.drawn` watches them. */
+export interface TimelineShown {
+  timeline: StackTimelineData | undefined
+  rig: TimelineRig | undefined
+}
+
+/** Whether an edit's result is in the read its cells draw from: an entry of a cue it names has changed there. */
+export function timelineEditDrawn(ops: readonly TimelineEditOp[]): DrawnTest<TimelineShown> {
+  const rig = new Set<number>()
+  const layers = new Set<number>()
+  for (const op of ops) {
+    if (op.op === 'stateCopy') rig.add(op.to.cueId)
+    else if (op.op === 'stateSet' || op.op === 'stateClear') rig.add(op.cueId)
+    else if (op.op === 'replace') op.cueIds.forEach((id) => layers.add(id))
+    else layers.add(op.cueId)
+  }
+  return (now, before) =>
+    entryChanged(now.timeline?.entries, before.timeline?.entries, layers) || entryChanged(now.rig?.entries, before.rig?.entries, rig)
+}
+
+/** The store keeps the object of an entry a re-read brings back the same, so a new one has new content. */
+function entryChanged<E extends { cueId?: number | null }>(now: readonly E[] | undefined, before: readonly E[] | undefined, cueIds: ReadonlySet<number>): boolean {
+  if (now == null || before == null || now === before || cueIds.size === 0) return false
+  const known = new Set<E>(before)
+  return now.some((entry) => entry.cueId != null && cueIds.has(entry.cueId) && !known.has(entry))
+}
+
 /**
  * The Timeline's one write door: each gesture as **one** request to `timeline/edit`, and a toast
  * naming what it did with *Undo* on it. The desk makes every request a History entry of its own
  * (timeline-rig plan D23), so the toast's *Undo* is the History's undo of that entry, found by the
  * request's id, through the History's own lock question and conflicts. A refusal is the desk's,
- * toasted by the error middleware.
+ * toasted by the error middleware. [shown] is what the cells draw from, for timing the gesture.
  */
-export function useTimelineEdits(projectId: number, stackId: number) {
+export function useTimelineEdits(projectId: number, stackId: number, shown: TimelineShown) {
+  const timed = useEditDrawn('timeline', shown)
   const [edit, { isLoading }] = useEditCueStackTimelineMutation()
   const toastId = `timeline-edit-${stackId}`
 
   const send = useCallback(
     async (ops: TimelineEditOp[], words: (answer: TimelineEditResponse) => string): Promise<TimelineEditAnswer | null> => {
       if (ops.length === 0) return null
+      const forget = timed(timelineEditDrawn(ops))
       let answer: TimelineEditAnswer
       try {
         answer = await edit({ projectId, stackId, ops }).unwrap()
       } catch {
+        forget()
         return null
       }
+      if (answer.changed.length === 0) forget()
       const undo = answer.changed.length > 0 && answer.requestId != null ? entryUndoAction(projectId, [answer.requestId]) : undefined
       toast(words(answer), { id: toastId, action: undo })
       return answer
     },
-    [edit, projectId, stackId, toastId],
+    [edit, projectId, stackId, timed, toastId],
   )
 
   return { send, busy: isLoading }

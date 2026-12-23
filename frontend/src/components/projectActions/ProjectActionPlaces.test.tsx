@@ -19,7 +19,6 @@ import type { VenueHistory } from '@/api/venueApi'
 let projects: ProjectSummary[] = []
 let isAdmin = true
 const looseHolds = { projectId: null, cues: [] }
-const looseCueList: { id: number; name: string }[] = []
 let hold: VenueHoldState = { projectId: null, held: false, pinned: null, installed: null, runAgainst: false }
 let venueHistory: VenueHistory | undefined
 
@@ -80,7 +79,7 @@ vi.mock('@/store/fixtures', async (importOriginal) => ({
 vi.mock('@/store/groups', () => ({ useGroupListQuery: () => ({ data: [] }) }))
 vi.mock('@/store/park', () => ({ useGetParkStateListQuery: () => ({ data: [] }) }))
 vi.mock('@/store/channelMapping', () => ({ useGetChannelMappingListQuery: () => ({ data: {} }) }))
-vi.mock('@/store/cues', () => ({ useProjectCueListQuery: () => ({ data: looseCueList }) }))
+vi.mock('@/store/cues', () => ({ useProjectCueNameQuery: () => ({ data: null }) }))
 vi.mock('@/store/cueHolds', () => ({ useCueHolds: () => looseHolds }))
 vi.mock('@/store/cueStacks', () => ({ useProjectCueStackListQuery: () => ({ data: [] }) }))
 vi.mock('@/hooks/useProgrammerBlind', () => ({ useProgrammerBlind: () => false }))

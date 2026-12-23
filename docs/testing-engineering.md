@@ -232,6 +232,29 @@ when the second arrived first, the first wait read past it and the second waited
 never came. Waiting for both in one read loop fixed it. `WsTestHelpers.kt` describes the same
 hazard for `awaitEachOf`; suspect it first when a socket test times out only with forks.
 
+## Measuring the UI
+
+Two things hold how long an edit takes to show. CI counts requests, and never fails on a time:
+`frontend/src/routes/ShowPage.requests.test.tsx` mounts the Show view over the real store and WebSocket
+bridges, on a fake desk (`frontend/src/test/fakeDesk.ts`) that sends the frames the real one does, and
+lists exactly what one Timeline toggle, one cue-table edit and one GO ask for. An added read fails it; a
+change that saves one shortens the list.
+
+`scripts/ui-latency.mjs` measures times and bytes in headless Chromium against a running desk: click to
+drawn, the same with the browser slowed four times, requests per edit and per GO, what another Show
+window reloads, a real save against its dry run, and the script time to select a cell. It edits cues and
+fires GOs, so run it only on a desk that drives no rig (§"Cloud sessions" in the root `CLAUDE.md` stands
+one up). To compare two builds on one desk, build each and pass its `dist`:
+
+```bash
+(cd frontend && npx vite build --outDir /tmp/after)
+node scripts/ui-latency.mjs --dist /tmp/after
+```
+
+Times vary by a third between runs on a shared container, so compare runs made back to back and read the
+ranges it prints. Production times are the `edit.drawn` metric (`docs/observability-engineering.md`
+§"Metrics in the browser").
+
 ## Opt-in harnesses
 
 Skipped by default via `org.junit.Assume`; each needs its flag forwarded by `tasks.test`.
