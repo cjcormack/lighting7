@@ -5,19 +5,13 @@ import uk.me.cormack.lighting7.fx.takeLooseCue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.GlobalScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import uk.me.cormack.lighting7.history.refusal
 import uk.me.cormack.lighting7.history.HistoryMove
 import uk.me.cormack.lighting7.history.HistoryMoveResult
 import uk.me.cormack.lighting7.history.HistorySource
 import uk.me.cormack.lighting7.history.RecordRestorer
-import uk.me.cormack.lighting7.history.WriteOrigin
 import uk.me.cormack.lighting7.history.moveHistory
-import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.math.sign
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
@@ -358,13 +352,6 @@ class DefaultSurfaceActions(
 
     companion object {
         private val logger = LoggerFactory.getLogger(DefaultSurfaceActions::class.java)
-
-        /**
-         * The serial lane: every surface's undo, redo, Record and Update, one at a time in press
-         * order, off the input's thread, since each opens transactions or reloads.
-         */
-        private val historyDispatcher = Dispatchers.IO.limitedParallelism(1)
-        private val historyMutex = Mutex()
 
         /** D4's no-op answers: the state asked for already held. */
         const val ALREADY_LIVE = "already live"
@@ -1026,17 +1013,14 @@ class DefaultSurfaceActions(
      * Run [block] on the serial lane, under the input's origin so its writes are the surface's in the
      * history. A failure is logged: a button has no reply channel.
      */
-    @OptIn(DelicateCoroutinesApi::class)
     private fun onSerialLane(what: String, block: suspend () -> Unit): Job =
-        GlobalScope.launch(historyDispatcher + (WriteOrigin.current() ?: EmptyCoroutineContext)) {
-            historyMutex.withLock {
-                try {
-                    block()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    logger.warn("Surface {} failed: {}", what, e.toString())
-                }
+        state.surfaceLane.launch {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.warn("Surface {} failed: {}", what, e.toString())
             }
         }
 
@@ -1048,12 +1032,9 @@ class DefaultSurfaceActions(
      * Run one press off the input's thread, since putting records back reloads what they touch, and in
      * press order: each decides what it takes only once the one before has finished.
      */
-    @OptIn(DelicateCoroutinesApi::class)
     internal fun launchHistoryMove(source: HistorySource, move: HistoryMove): Job? {
         val projectId = currentProjectId() ?: return null
-        return GlobalScope.launch(historyDispatcher + (WriteOrigin.current() ?: EmptyCoroutineContext)) {
-            historyMutex.withLock { surfaceHistoryMove(projectId, source, move) }
-        }
+        return state.surfaceLane.launch { surfaceHistoryMove(projectId, source, move) }
     }
 
     /**
