@@ -3,8 +3,8 @@
 Dormant engineering work left behind by the completed plans in [`completed/`](completed/).
 Each item is self-contained so a cold session can pick one up. Operational rig checks live
 next door in [`manual-validation.md`](manual-validation.md).
-Work held back during the pantomime run, for the new year, is in
-[`after-panto-followups.md`](after-panto-followups.md).
+Work held back during the pantomime run is planned in
+[`after-panto-plan.md`](after-panto-plan.md).
 
 **Don't poll this file.** Read the index below when your change might fire a listed gate, or
 when you want a Ready item to pick up.
@@ -169,6 +169,7 @@ is nothing to pick up, and the reasoning is there so the idea isn't re-litigated
 | [`FU-CUE-BINDING-SWEEP`](#fu-cue-binding-sweep) | Trigger | Cues | an operator finds a dead `FireCue` binding, left by a forced cue delete, confusing |
 | [`FU-MOVE-IN-DARK-LOOSE`](#fu-move-in-dark-loose) | Trigger | Cues | an operator needs a loose cue fire to land its dark heads in place |
 | [`FU-CUE-RESTART-STALE-TICK`](#fu-cue-restart-stale-tick) | Ready | Cues | — |
+| [`AP-EDIT-HOLDS-WRITER`](#ap-edit-holds-writer) | Blocked | Cues, database | [`ui-latency-plan.md`](ui-latency-plan.md) session 4 |
 | [`FU-CUE-ROW-TIMING`](#fu-cue-row-timing) | Trigger | Cues | an operator needs a per-row fade set from the Show view |
 | [`FU-UPDATE-STAGE-TIMED`](#fu-update-stage-timed) | Trigger | Cues | an operator edits a live cue's timed FX or timed layer and expects *Update stage* to send it |
 | [`FU-UPDATE-STAGE-EFFECT-RAMP`](#fu-update-stage-effect-ramp) | Trigger | Cues | an operator sees the base under a running FX jump on *Update stage* rather than fade |
@@ -3395,6 +3396,24 @@ channels one type's heads have. **Trigger**: an operator asks to copy a colour f
 the Timeline. **Then**: a family-masked copy between types that writes each family's value as the
 destination type takes it — a colour as the destination's mix or nearest wheel slot, a level as a level
 — refusing a family the destination lacks, in `StateCopyPlanner` (`routes/cueStackTimelineState.kt`).
+
+### `AP-EDIT-HOLDS-WRITER`
+
+**A cue edit still delays the next GO** · Blocked · the soak test of the WAL change, 2026-12-14
+
+A `PATCH …/cues/{id}` answers in about 37 ms, but a GO sent 100–150 ms later waited up to
+247 ms with the WAL change (630 ms before it). Over 20 minutes of show load, GOs within 600 ms of an edit answered at p95 141 ms against 24.5 ms for the rest; GC pauses at
+those moments were under 7 ms (the report is the artifact
+`https://claude.ai/artifact/DL8DrH2Zy6DVJA1ms9W1W2`). Something the edit sets off after it answers holds the writer: the
+history journal, recomposition or a list announcement's listeners.
+
+To reproduce: with Act 1 running, send `PATCH /api/rest/projects/24/cues/35 {"notes":"x"}`, then
+100–150 ms later `POST …/cue-stacks/5/advance {"direction":"FORWARD"}`, and time the GO's response.
+
+**Then**: trace a PATCH with its knock-on work (a `cue.edit` span and `db.connection.acquire` after the
+response) to find what holds the writer, and move it off the writer or into the edit's own transaction.
+[`ui-latency-plan.md`](ui-latency-plan.md) session 4 cuts the journal's share and re-measures this.
+It closes this item if the delay has gone, and otherwise records here what it found.
 
 ## History
 

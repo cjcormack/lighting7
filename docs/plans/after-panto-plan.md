@@ -1,37 +1,364 @@
-# After the pantomime: follow-ups for the new year
+# After the pantomime: the work held back, in sessions
 
-Work deliberately left out of changes made during the pantomime run, to pick up once the run is over.
-Each item says why it waited and what doing it means. When one lands, delete its section and give it
-a row in [`followups.md`](followups.md)'s Completed table.
+> **Document status: PLANNED, 2026-12-23.** Work deliberately left out of changes made during the
+> pantomime run, now the run is over. Thirteen sessions, each one PR, each stacked on the one before
+> while that one is unmerged, each run by `/next-session` (§5). Seven implement; six design, and each of
+> those hands its work to a plan, new or existing (§3).
+>
+> The notes the sessions work from are in §6. Where a decision in §2 and a note disagree, the decision
+> wins.
 
-## Index
+## 1. Context
 
-| Slug | Area | From |
-|---|---|---|
-| [`AP-CONTROLS-SPREAD`](#ap-controls-spread) | FE | the Controls column |
-| [`AP-CONTROLS-TYPED`](#ap-controls-typed) | FE | the Controls column |
-| [`AP-CONTROLS-FX`](#ap-controls-fx) | FE | the Controls column |
-| [`AP-CONTROLS-TIMELINE`](#ap-controls-timeline) | FE | the Controls column |
-| [`AP-CONTROLS-GROUP-MIXED`](#ap-controls-group-mixed) | FE | the Controls column |
-| [`AP-FOG-CATEGORY`](#ap-fog-category) | Fixtures | the Controls column |
-| [`AP-HTP-LOOSE-DIP`](#ap-htp-loose-dip) | Cues | surface playback levels |
-| [`AP-LOOKS-IN-CUES`](#ap-looks-in-cues) | Programmer, cues | programming the pantomime |
-| [`AP-XTOUCH-LAYER-B`](#ap-xtouch-layer-b) | Surfaces | debugging the surface at the desk |
-| [`AP-SYNC-SHOW-SAFE`](#ap-sync-show-safe) | Sync | a slow GO in the 13 December 12:30 show |
-| [`AP-GO-FROM-MEMORY`](#ap-go-from-memory) | Cues, surfaces | the MIDI latency investigation |
-| [`AP-SURFACE-INPUT-THREAD`](#ap-surface-input-thread) | Surfaces | the MIDI latency investigation |
-| [`AP-SNAP-WRITE-DIRECT`](#ap-snap-write-direct) | DMX | the MIDI latency investigation |
-| [`AP-MIDI-TRACING`](#ap-midi-tracing) | Observability | the MIDI latency investigation |
-| [`AP-WAL-ON-QUIT`](#ap-wal-on-quit) | Database | the soak test of the WAL change |
-| [`AP-EDIT-HOLDS-WRITER`](#ap-edit-holds-writer) | Cues, database | the soak test of the WAL change |
-| [`AP-COLD-START-GO`](#ap-cold-start-go) | Cues, surfaces | the soak test of the WAL change |
-| [`AP-GO-HOLDS-SURFACE`](#ap-go-holds-surface) | Cues, surfaces | the soak test of the WAL change |
-| [`AP-SOAK-HARNESS`](#ap-soak-harness) | Testing | the soak test of the WAL change |
-| [`AP-BACK-MOVE-IN-DARK`](#ap-back-move-in-dark) | Cues | running the pantomime |
-| [`AP-STEPPED-CHANNELS`](#ap-stepped-channels) | Cues, fixtures | running the pantomime |
-| [`AP-LIT-MOVES`](#ap-lit-moves) | Cues, programmer | programming the pantomime |
-| [`AP-SHOW-SCHEDULE`](#ap-show-schedule) | Show time | running the pantomime |
-| [`AP-RUN-SLOT`](#ap-run-slot) | Show time, FE | running the pantomime |
+Twenty-four items were held back during the run, each with why it waited and what doing it means. They
+are of two kinds. Some say what to change and need one PR. Others need a choice from Chris, or several
+PRs, before anyone writes code. This plan implements the first kind and plans the second.
+
+One of the twenty-four, `AP-EDIT-HOLDS-WRITER`, is already part of another plan (§7). The other
+twenty-three are in the sessions below.
+
+Two things outside this plan set part of its order:
+
+- [`cue-transitions-plan.md`](cue-transitions-plan.md) session 3 puts a strobe channel on a fading lane, so
+  it waits for session 2 here, which decides which channels must not fade.
+- [`ui-latency-plan.md`](ui-latency-plan.md) session 4 re-measures how long a cue edit delays a GO, which
+  session 6 here reads if it has landed.
+
+## 2. Decisions
+
+Agreed with Chris, 2026-12-23.
+
+| # | Decision |
+|---|---|
+| D1 | **Work that needs design, or more than one PR, is designed first.** Its session here ends in an agreed page and a plan, and implements nothing (§3). |
+| D2 | **Stage faults first, designs early.** The GO BACK swing, then stepped channels, then the rest mixed. X-Touch Layer B is last, because an unmet *Needs* stops a run at that session. |
+| D3 | **GO and surface latency is one design.** Its seven items measure each other and share code. A session each, and building the measuring tools first, were declined. |
+| D4 | **A run's *Matinee* or *Evening* is designed with the show schedule**, so the stored run and the sync format change once. Fixing it first was declined. |
+| D5 | **A head a GO takes dark stays where it is**, on a stack using Move in dark: until its planned move starts, and for as long as it is dark when no move is planned. It goes to neutral only when a cue lights it without setting a position. |
+| D6 | **Fog is named in the Timeline's existing rig cells.** `ATMOSPHERE` is a new category within the Beam family. A column of its own for fog, which needs a new kind of stored column, was declined. |
+| D7 | **X-Touch Layer B is built from a capture of the real device**, not from the factory map. |
+
+This plan's own:
+
+- **P1. The notes stay in §6.** A session that lands an item adds its row to the Completed table in
+  [`followups.md`](followups.md) and leaves the note, corrected where the code showed it wrong.
+- **P2. A designed item is closed by the plan it went to.** The design session names that plan in the
+  *Session* column of §6's index, and the plan's own sessions add the Completed rows.
+- **P3. Reproduce before fixing.** Most causes in the notes were read, not reproduced. A session that
+  cannot reproduce its fault records what it tried and asks Chris before changing anything.
+
+## 3. How a design session ends
+
+`/next-session` §4a runs a session marked `**Kind:** design`. Chris has to be there to answer. It ends
+with four things:
+
+1. A design page, published and gone through with Chris.
+2. His answers to its questions, asked interactively with a recommendation each, the last being whether
+   the design is agreed.
+3. A plan `/next-session` can run, with the record and the agreed page in its design directory. That is a
+   new `docs/plans/<name>-plan.md` and `docs/plans/<name>-design/`, or an existing plan that takes the
+   work, whose design directory is added to.
+4. A PR holding those, reviewed for high-level faults only. The sessions that implement the plan cover its
+   detail.
+
+The work can start once that PR has merged, beside this plan. If the answer is to leave an item as it
+is, it goes into `followups.md` as Rejected, with the reason.
+
+## 4. Meeting other plans
+
+- **Cue transitions** works in the crossfade code that session 3 here fixes. Whichever lands second reads
+  the other's change first.
+- **UI latency** redraws the sheets that sessions 7, 9 and 11 here add to, and those sessions follow the
+  drawing and saving rules it has set by then.
+- Several plans move the sync format version and the database step. Take the next free number.
+
+## 5. Implementation: thirteen sessions
+
+Each session is one PR. Each is run by `/next-session`, which cuts the branch, stacks it on the
+previous session's branch while that PR is open (on `main` once merged), records the previous
+session's PR and head SHA in the table below, and hands the session to `/verified-ship`. A session
+ends with its checks green (§"Pre-commit checks" in the root `CLAUDE.md`), the docs it names written,
+and its row marked *in review* with its branch. A session's PR is titled *After panto: session N —
+title*. Never merge a later session's PR before an earlier one.
+
+## Sessions
+
+| Session | Title | Status | Branch | PR | Head SHA |
+|---|---|---|---|---|---|
+| 1 | GO BACK without the swing | planned | | | |
+| 2 | Design: channels that must not fade | planned | | | |
+| 3 | Loose holds under a crossfade | planned | | | |
+| 4 | Design: show schedule, reset and a run's slot | planned | | | |
+| 5 | The WAL on quit | planned | | | |
+| 6 | Design: GO and surface latency | planned | | | |
+| 7 | Controls column: Spread, typed values and FX | planned | | | |
+| 8 | Design: Looks inside a cue | planned | | | |
+| 9 | Fog by name | planned | | | |
+| 10 | Design: sync beside a show | planned | | | |
+| 11 | Group rows with mixed controls | planned | | | |
+| 12 | Design: moves while lit | planned | | | |
+| 13 | X-Touch Layer B | planned | | | |
+
+*Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
+fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
+the next; whoever merges the last fills its own.
+
+### Session 1 — GO BACK without the swing
+
+Takes [`AP-BACK-MOVE-IN-DARK`](#ap-back-move-in-dark).
+
+- **Reproduce first (P3):** in `MoveInDarkServiceTest`, sample pan and tilt from Q12 back to Q11 and show
+  the head going to neutral and back.
+- **The fix (D5):** the head holds its place from the moment the GO takes it dark. A planned move starts
+  from there, and one that ends where the head already stands does not move it.
+- **Unchanged:** a stack where nothing uses Move in dark, a dark head whose own cue sets a position, and a
+  stop, which releases the head as now.
+- **Tests:** GO BACK, GO forward into a cue that sets no position, a GO BACK during a fade, *Late*, no move
+  planned, and a later cue that lights the head with no position.
+- **Docs:** `docs/cue-stacks-engineering.md` §"Move in dark"; a `manual-validation.md` row for the FOH
+  Revolutions.
+- **Checks:** `fx.*` and `show.*`.
+
+### Session 2 — Design: channels that must not fade
+
+**Kind:** design
+
+Takes [`AP-STEPPED-CHANNELS`](#ap-stepped-channels). Early, because `cue-transitions-plan.md` session 3 waits
+on it.
+
+**Settle:**
+
+- When a step falls. A shutter should open before the level comes up and close after it has gone.
+- What a cue that sets no strobe means on a head whose 0 is closed.
+- What fades within a proportional range and what steps between bands, for each kind of channel.
+- Which fixture types it touches, from a list of every banded slider, and what a type that declares no bands
+  does.
+- Every path that fades: a cue's crossfade, a release, a programmer fade, a playback fader's level, Move in
+  dark's ramp, and a fade under an FX.
+
+**Hand over:** which plan carries the implementation, its own or cue transitions. Edit
+`cue-transitions-plan.md` to match, in this PR: its D6 and session 3, and session 3's *Needs* if the
+implementation has to land first.
+
+### Session 3 — Loose holds under a crossfade
+
+Takes [`AP-HTP-LOOSE-DIP`](#ap-htp-loose-dip).
+
+- **Reproduce first (P3):** a playback level at 30% under a stack fading 80% to 80% dips mid-fade. So
+  should a second running stack holding the head at 30%.
+- **The fix:** each crossfading pair blends linearly on its own, and every other contributor on the key joins
+  the result by highest-takes-precedence: a playback level, a cue pad's loose cue, or another running
+  stack's cue. `composeHandoverScalar` has the same weight rule as `composeHtpScalar`, so check both.
+- **Unchanged:** a crossfade with nothing else on the key gives the same levels as before. A pad hold (a
+  palette or Look pad) stays latest on top: it composes by latest-takes-precedence and does not dip.
+- **Tests:** a playback level, a cue pad's loose cue and a second stack's cue, each above and below the pair,
+  with the pair level, rising and falling, and across a stack taking over from another. One more pins the pad
+  hold's rule.
+- **Docs:** `docs/lighting-composition-model.md`; `cue-transitions-plan.md` §8, which names this item.
+- **Checks:** `fx.*`, and the `[crossfade]` benchmark before and after.
+
+### Session 4 — Design: show schedule, reset and a run's slot
+
+**Kind:** design
+
+Takes [`AP-SHOW-SCHEDULE`](#ap-show-schedule) and [`AP-RUN-SLOT`](#ap-run-slot) (D4).
+
+**Settle:**
+
+- How shows are listed (date, curtain, type), and where the operator picks or confirms one at a Start.
+- What a Start with no scheduled show is. The note proposes a test, not recorded.
+- What *Reset show* leaves: a stopped show, or the first cue standing. What it does about armed standbys,
+  tempos, playback levels and fired events.
+- When a stopped run is resumed and when a Start begins afresh.
+- How a run gets *Matinee* or *Evening*: from its scheduled curtain, set by hand, or both. What happens to a
+  run with neither, and to the runs already recorded.
+- Whether the schedule syncs, as runs do.
+
+**Hand over:** a plan with one sync format change for the schedule and the slot together.
+
+### Session 5 — The WAL on quit
+
+Takes [`AP-WAL-ON-QUIT`](#ap-wal-on-quit).
+
+- **Reproduce first (P3):** by the note's steps, with a mock-output desk.
+- **The fix:** *Quit desk* and a SIGTERM both leave no `-wal` file beside the database. Work still running at
+  the quit must not lose a write or hang the exit.
+- **Measure:** that the WAL stays near 4 MB over a long run with the reader pool busy, and record the figure
+  in this section.
+- **Tests:** a database closed by the quit path has no `-wal` and holds its last write; a quit with a query
+  still running ends in bounded time.
+- **Docs:** `docs/database-engineering.md`, corrected, saying that the three files travel together.
+- **Checks:** the package tests of what it touches (`state.*` at least), then a real desk quit both ways.
+
+### Session 6 — Design: GO and surface latency
+
+**Kind:** design
+
+Takes [`AP-SOAK-HARNESS`](#ap-soak-harness), [`AP-MIDI-TRACING`](#ap-midi-tracing),
+[`AP-GO-FROM-MEMORY`](#ap-go-from-memory), [`AP-GO-HOLDS-SURFACE`](#ap-go-holds-surface),
+[`AP-SURFACE-INPUT-THREAD`](#ap-surface-input-thread), [`AP-COLD-START-GO`](#ap-cold-start-go) and
+[`AP-SNAP-WRITE-DIRECT`](#ap-snap-write-direct) (D3).
+
+**Settle:**
+
+- Targets: how quickly a press should reach Art-Net, warm and just after a start, and how a second press
+  close behind the first should behave.
+- Which items are worth doing against those targets. The note on snap writes calls itself unproven, so it
+  needs a measurement or a condition for dropping it.
+- The order. Measuring comes before the changes it judges.
+- How far the soak harness goes: which parts of its note are in, and whether the surface path is.
+- What order surface input keeps once the work after a GO leaves the input thread.
+- What is left of `AP-EDIT-HOLDS-WRITER`, if UI latency session 4 has re-measured it.
+
+**Hand over:** a plan whose sessions each name the figure they move, and a harness the sync plan (session 10)
+can use.
+
+### Session 7 — Controls column: Spread, typed values and FX
+
+Takes [`AP-CONTROLS-SPREAD`](#ap-controls-spread), [`AP-CONTROLS-TYPED`](#ap-controls-typed) and
+[`AP-CONTROLS-FX`](#ap-controls-fx).
+
+- **Spread** asks which control, then spreads that one as raw bytes.
+- **Typing** over a marquee whose cells all share exactly one control seeds that control's field. Where they
+  share several, the line saying to type into one stays.
+- **FX:** the cell opens the FX picker on the Controls family, with Slot Steps on the control last touched.
+- **Both hosts:** the programmer grid and the cue editor.
+- **Tests:** Vitest for each, over one shared control, several and none.
+- **Docs:** `frontend/docs/ui-programmer.md` §"The Controls column".
+- **Checks:** `npm run check:quick`.
+
+### Session 8 — Design: Looks inside a cue
+
+**Kind:** design
+
+Takes [`AP-LOOKS-IN-CUES`](#ap-looks-in-cues). Start from cues Chris made for the pantomime, and how each
+one got to look right.
+
+**Settle:**
+
+- How a cue's Looks and local values are edited as one picture in the programmer.
+- Where an adjustment goes: into this cue alone, or into the Look and so every cue using it. How the operator
+  chooses, and how they see which happened.
+- How a cue changes a Look for itself alone and still shares the rest of it.
+- What a later edit to the shared Look does to a cue that has changed it.
+- Whether today's layers can carry this, or the cue model has to change.
+
+**Hand over:** a plan, with what happens to the cues in existing shows.
+
+### Session 9 — Fog by name
+
+Takes [`AP-FOG-CATEGORY`](#ap-fog-category) and [`AP-CONTROLS-TIMELINE`](#ap-controls-timeline).
+
+- **The category (D6):** `ATMOSPHERE` on the desk and in the browser, in the Beam family, filed with the
+  controls. The Fog Fury Jett's `fog` takes it and stays an attribute, not a trigger.
+- **The Timeline (D6):** a rig cell names the fog control and its level, so a rig column on the machine reads
+  its cues down the stack. Other controls that show there unnamed get their names too.
+- **Move in dark never carries it:** `ATMOSPHERE` joins `MoveInDarkPlanner`'s `NEVER_MOVES`. Otherwise a
+  stack that moves Beam in the dark could fire fog before its cue.
+- **The Stage view** recognises the category.
+- **Tests:** the two family maps agree; a rig cell for a fog cue; a Look that holds fog still reports Beam; the
+  planner leaves a fog row for its GO on a stack that moves Beam.
+- **Docs:** `docs/fixtures-engineering.md`, `docs/cue-stacks-engineering.md` §"Rig columns" and §"Move in
+  dark", `docs/api-reference.md`, `frontend/docs/ui-programmer.md`.
+- **Checks:** `fixture.*`, `fx.*` and `routes.*`; `npm run check:quick`.
+
+### Session 10 — Design: sync beside a show
+
+**Kind:** design
+
+Takes [`AP-SYNC-SHOW-SAFE`](#ap-sync-show-safe). After session 6, whose plan covers the harness that measures
+it.
+
+**Settle:**
+
+- How long a sync run may hold the writer while a show runs.
+- How the import is split or bounded, and what a half-finished import leaves if the desk stops.
+- What a run does when the show is edited while it works from a snapshot.
+- What proves it safe enough to lift the hold on auto-sync during a show, and who lifts it.
+- Whether a manual *Sync now* during a show warns first.
+
+**Hand over:** a plan that ends by removing the show-running hold, or says why it stays.
+
+### Session 11 — Group rows with mixed controls
+
+Takes [`AP-CONTROLS-GROUP-MIXED`](#ap-controls-group-mixed).
+
+- **Reading:** a group row lists every member's controls, each noting which members take it.
+- **Writing:** a control goes to the members that have it and skips the rest, in the programmer and in a
+  cue's own row for the group.
+- **Unchanged:** a group whose members all share the same controls.
+- **Tests:** a fog machine and a moving head in one group, in every scope: set, release, record into a cue,
+  play it back.
+- **Docs:** `frontend/docs/ui-programmer.md` §"The Controls column"; `docs/groups-engineering.md` if the
+  desk's side changes.
+- **Checks:** `npm run check:quick`, and the package tests of any route it touches.
+
+### Session 12 — Design: moves while lit
+
+**Kind:** design
+
+Takes [`AP-LIT-MOVES`](#ap-lit-moves). Start from the pantomime's worst GOs, which Chris names, and design
+against the cue transitions plan as it then stands: its Position lane, *Transition* tab and scrubbing.
+
+**Settle:**
+
+- What counts as a lit move worth reporting, movement FX included, by distance, speed and brightness.
+- Where a stack's lit moves are listed, and what the operator can do from the list.
+- How a head's path is drawn on the Stage view and in the *Transition* tab.
+- Which mitigations are in: dipping the head, delaying or slowing the move, easing an FX to rest, other heads
+  covering, suggesting heads for an FX.
+- Which of those the desk does by itself, and which it offers.
+
+**Hand over:** a plan that names the cue-transitions sessions it depends on in its *Needs* lines.
+
+### Session 13 — X-Touch Layer B
+
+**Needs:** operator: capture what the X-Touch Compact sends on Layer B and record it in this plan
+
+Takes [`AP-XTOUCH-LAYER-B`](#ap-xtouch-layer-b).
+
+**The capture (D7):** run `receivemidi dev "X-TOUCH COMPACT"`, press the device's Layer B button, then move every
+fader, touch each one, turn and push every encoder, and press every button. Put the numbers in this section.
+Until they are here, the need is not met.
+
+- **Two maps:** each control has its number on each layer. Input is read, and feedback sent, on the active
+  layer's numbers.
+- **After a layer change**, a move is judged against where the new layer's fader stands, and an unbound fader
+  there cannot jump a value.
+- **Tests:** each control on each layer; feedback after a change; a move that arrives before the motors do.
+- **Docs:** the surface docs that describe the profile; step 7 of `FU-MANUAL-SURFACE-SETUP-S1` in
+  [`manual-validation.md`](manual-validation.md).
+- **Checks:** `midi.*`, then Chris on the device.
+
+## 6. The notes
+
+As recorded during and just after the run. *From* is where each came from.
+
+| Slug | Session | Area | From |
+|---|---|---|---|
+| [`AP-CONTROLS-SPREAD`](#ap-controls-spread) | 7 | FE | the Controls column |
+| [`AP-CONTROLS-TYPED`](#ap-controls-typed) | 7 | FE | the Controls column |
+| [`AP-CONTROLS-FX`](#ap-controls-fx) | 7 | FE | the Controls column |
+| [`AP-CONTROLS-TIMELINE`](#ap-controls-timeline) | 9 | FE | the Controls column |
+| [`AP-CONTROLS-GROUP-MIXED`](#ap-controls-group-mixed) | 11 | FE | the Controls column |
+| [`AP-FOG-CATEGORY`](#ap-fog-category) | 9 | Fixtures | the Controls column |
+| [`AP-HTP-LOOSE-DIP`](#ap-htp-loose-dip) | 3 | Cues | surface playback levels |
+| [`AP-LOOKS-IN-CUES`](#ap-looks-in-cues) | 8 | Programmer, cues | programming the pantomime |
+| [`AP-XTOUCH-LAYER-B`](#ap-xtouch-layer-b) | 13 | Surfaces | debugging the surface at the desk |
+| [`AP-SYNC-SHOW-SAFE`](#ap-sync-show-safe) | 10 | Sync | a slow GO in the 13 December 12:30 show |
+| [`AP-GO-FROM-MEMORY`](#ap-go-from-memory) | 6 | Cues, surfaces | the MIDI latency investigation |
+| [`AP-SURFACE-INPUT-THREAD`](#ap-surface-input-thread) | 6 | Surfaces | the MIDI latency investigation |
+| [`AP-SNAP-WRITE-DIRECT`](#ap-snap-write-direct) | 6 | DMX | the MIDI latency investigation |
+| [`AP-MIDI-TRACING`](#ap-midi-tracing) | 6 | Observability | the MIDI latency investigation |
+| [`AP-WAL-ON-QUIT`](#ap-wal-on-quit) | 5 | Database | the soak test of the WAL change |
+| [`AP-COLD-START-GO`](#ap-cold-start-go) | 6 | Cues, surfaces | the soak test of the WAL change |
+| [`AP-GO-HOLDS-SURFACE`](#ap-go-holds-surface) | 6 | Cues, surfaces | the soak test of the WAL change |
+| [`AP-SOAK-HARNESS`](#ap-soak-harness) | 6 | Testing | the soak test of the WAL change |
+| [`AP-BACK-MOVE-IN-DARK`](#ap-back-move-in-dark) | 1 | Cues | running the pantomime |
+| [`AP-STEPPED-CHANNELS`](#ap-stepped-channels) | 2 | Cues, fixtures | running the pantomime |
+| [`AP-LIT-MOVES`](#ap-lit-moves) | 12 | Cues, programmer | programming the pantomime |
+| [`AP-SHOW-SCHEDULE`](#ap-show-schedule) | 4 | Show time | running the pantomime |
+| [`AP-RUN-SLOT`](#ap-run-slot) | 4 | Show time, FE | running the pantomime |
 
 The MIDI latency investigation of 14 December (the write-up is the artifact
 `https://claude.ai/artifact/5w4MdUKwnTL3qjBHphc7D9`) traced a surface button from its MIDI byte to
@@ -100,6 +427,11 @@ leaves the linear blend for max(value × weight). A playback at 30% under a stac
 about 40% mid-fade instead of 80%. **Then**: leave loose holds at full weight out of the crossfade pair's
 sum in `composeHtpScalar`, so the pair blends linearly and the hold takes part by HTP; check pad holds
 as well as playback levels.
+
+**Corrected 2026-12-23**, from reading the code: a pad hold does not dip. `CueAssignmentLayer.grouped` makes
+its rows LTP, so they never reach `composeHtpScalar`. The loose holds that do are playback levels and a cue
+pad's loose cue. The dip is wider than loose holds, since the sum takes in every contributor: a second
+running stack's cue on the head causes it too.
 
 ### `AP-LOOKS-IN-CUES`
 
@@ -190,7 +522,8 @@ timed from enqueue to the USB write rather than the enqueue alone (`docs/observa
 
 The soak test of the WAL and GO changes on 14 December (the report is the artifact
 `https://claude.ai/artifact/DL8DrH2Zy6DVJA1ms9W1W2`) ran the Sleeping Beauty show under load on both
-builds and found the three items below. Neither loses data or stops a GO, so both wait for the run to end.
+builds and found the items below, and `AP-EDIT-HOLDS-WRITER` (§7). None loses data or stops a GO, so they
+waited for the run to end.
 
 ### `AP-WAL-ON-QUIT`
 
@@ -209,21 +542,6 @@ The log has no Hikari `Shutdown initiated` line.
 `PRAGMA wal_checkpoint(TRUNCATE)` there, and check a quit leaves no `-wal`. Correct the doc whichever
 way it goes, and say there that the three files travel together. Confirm in a long run that SQLite's
 automatic checkpoint caps the WAL near 4 MB while the reader pool is busy.
-
-### `AP-EDIT-HOLDS-WRITER`
-
-**A cue edit still delays the next GO.** A `PATCH …/cues/{id}` answers in about 37 ms, but a GO sent
-100–150 ms later waited up to 247 ms with the WAL change (630 ms before it). Over 20 minutes of show
-load, GOs within 600 ms of an edit answered at p95 141 ms against 24.5 ms for the rest; GC pauses at
-those moments were under 7 ms. Something the edit sets off after it answers holds the writer: the
-history journal, recomposition or a list announcement's listeners.
-
-To reproduce: with Act 1 running, send `PATCH /api/rest/projects/24/cues/35 {"notes":"x"}`, then
-100–150 ms later `POST …/cue-stacks/5/advance {"direction":"FORWARD"}`, and time the GO's response.
-
-**Then**: trace a PATCH with its knock-on work (a `cue.edit` span and `db.connection.acquire` after the
-response) to find what holds the writer, and move it off the writer or into the edit's own transaction.
-[`ui-latency-plan.md`](ui-latency-plan.md) session 4 cuts the journal's share and re-measures this.
 
 ### `AP-COLD-START-GO`
 
@@ -388,3 +706,30 @@ before curtain up, so a 17:00 curtain started at 16:30 reads as a matinee, and n
 where there is one, and make the hour an evening begins a show setting or drop the guess. A stored slot is a
 portable field on the run, so it needs its sync work (`docs/sync-engineering.md`). If `AP-SHOW-SCHEDULE`
 comes first, the slot can come from the scheduled show.
+
+## 7. Explicitly out of scope
+
+- **A cue edit delaying the next GO.** `AP-EDIT-HOLDS-WRITER` is re-measured by
+  [`ui-latency-plan.md`](ui-latency-plan.md) session 4. Its note is in
+  [`followups.md`](followups.md#ap-edit-holds-writer).
+- **Implementing a design here.** A design session's work belongs to the plan it hands to.
+- **Transition lanes and the *Transition* tab**, which are the cue transitions plan's.
+
+## 8. Follow-ups
+
+- `docs/sync-engineering.md` cites `AP-SYNC-SHOW-SAFE` for the hold on auto-sync during a show. The plan
+  session 10 writes takes over that reference.
+- Merging a session changes no running desk; Chris chooses the release that carries it.
+
+## 9. Verification
+
+- **Session 1:** on the rig, GO BACK from a cue lighting the FOH Revolutions leaves them still.
+- **Session 3:** a wash crossfading between two cues at one level shows no dip under a lower playback level,
+  a lower cue fired from a pad, or a second stack holding it lower.
+- **Session 5:** after *Quit desk*, the data directory holds `lighting7.db` and no `-wal`.
+- **Session 7:** a marquee over several Fog Fury Jetts takes a typed level, a Spread and an FX.
+- **Session 9:** a rig column on the fog machine reads its cues down Act 1.
+- **Session 11:** a group of a fog machine and a moving head shows and sets the controls of both.
+- **Session 13:** the X-Touch's Layer B moves its motors to the desk's levels, and its buttons fire.
+- **Sessions 2, 4, 6, 8, 10 and 12:** once merged, `/next-session` with the name of the plan that took the
+  work finds that plan's next session. An item rejected instead is in `followups.md` with its reason.
