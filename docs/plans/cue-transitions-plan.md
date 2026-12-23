@@ -61,7 +61,7 @@ Agreed with Chris, 2026-12-22.
 | D3 | **The lanes belong to the cue being gone to**, wherever the stack came from, GO BACK included. A cue in several places has one set, as it has one fade. |
 | D4 | **A GO during a running fade starts from what the stage shows**, for every cue, with lanes or without. |
 | D5 | **Times are in seconds** and stay put when the cue's fade changes. *Stretch all* scales every lane and the fade together. |
-| D6 | **A lane sets** *Start* (after the GO), *Time*, *Curve*, *Each head later by* with an *Order*, on Colour a *Colour path*, and on Colour and Beam when a **stepped setting** (a gobo, a colour wheel) changes: at its start, halfway (the default, as now) or its end. |
+| D6 | **A lane sets** *Start* (after the GO), *Time*, *Curve*, *Each head later by* with an *Order*, on Colour a *Colour path*, and on Colour and Beam when a **stepped setting** (a gobo, a colour wheel, or a Beam slider that steps, such as an iris leaving its normal range) changes: at its start, halfway (the default, as now) or its end. A strobe is on the Up or Down lane and has no such choice: the lit side decides ([`stepped-channels-plan.md`](stepped-channels-plan.md) D2). |
 | D7 | **Colour path** is *Straight* (the default, as now), *Round the wheel* (the shorter way) or *The other way round*. |
 | D8 | **Lanes play on a GO only**: the button, a follow, a surface, OSC, Claude. A loose press and *Update stage* keep the cue's one fade. |
 | D9 | **The view is a *Transition* tab** in the shared cue editor, with time across and lanes down, from the cue above by default, any other by a menu. A button gives the pane its full height. The Timeline's and the Table's Fade cell shows a small picture of the lanes and opens the tab. |
@@ -80,11 +80,13 @@ This plan's own:
 - **P2. Up or Down is chosen per head at the GO**, by comparing its level in the outgoing and incoming
   sides (a side that sets none is 0). Lower is Down; equal or higher is Up. A dimmerless head's colour is
   on Up or Down when one side is dark or sets none, otherwise on Colour. A colour's bundled white and
-  amber go with the colour, and a position's fine channels with the position.
+  amber go with the colour, and a position's fine channels with the position. A strobe goes with its head's
+  level.
 - **P3. No lanes means today's path.** A GO whose incoming cue has no lanes compiles no lane plan and
   takes the same code as before. A test compares the two frame by frame.
 - **P4. An attribute only one side sets behaves as now**: it lands at the GO, or stands until the fade
-  ends. Its lane is drawn as a step there.
+  ends. Its lane is drawn as a step there. A strobe is the exception: the side that sets none counts as
+  what composes beneath it (another running stack's strobe, else resting), and the lit side decides.
 - **P5. The transition's length is its last used lane's end**: the largest start + head offset + time over
   what the two cues change. It replaces the cue's fade wherever a length is read (§1). A follow still
   counts from the GO. A lane nothing uses adds no length.
@@ -224,17 +226,21 @@ the next; whoever merges the last fills its own.
 
 ### Session 3 — Lanes on stage
 
-**Needs:** cjcormack/lighting7 docs/plans/after-panto-plan.md session 2 merged
+**Needs:** cjcormack/lighting7 docs/plans/stepped-channels-plan.md session 2 merged
 
-That session designs what a strobe, iris or other banded channel does in a fade, and corrects this plan to
-match.
+That plan makes a strobe, an iris out of its range and a list-type slider step in a fade. This session gives
+those steps the lanes' times.
 
 - **`fx/TransitionPlan.kt` (§3, P1, P2, P5, P6)** and the progress it feeds `FadeWeights`: `of(assignment)`
   reads the row's slot for a cue in a lane fade, else the cue's weight. `Handover.progress` becomes the
   key's own, so a stack released by the GO goes out on the same lanes as what replaces it; its FX and any
   key the incoming cue lacks go out on Down.
 - **The outgoing side** of the comparison in P2 is the outgoing cue's rows, or session 2's stage hold.
-- **`settingsAt` (D6)** in `interpolate`'s `Setting` arm: the change point is the slot's, not always half.
+- **`settingsAt` (D6)** wherever a Colour or Beam attribute steps, a setting or a slider: the change point is the
+  slot's, not always half.
+- **A strobe on the Up and Down lanes:** a head coming up from dark, or going down to it, keeps the lit side's
+  strobe for the whole lane. With both sides lit it changes half way along the lane. Two speeds in one setting
+  fade along it.
 - **The length (P5)** to `CueCrossfadeDriver`, `ActiveStackState`, the run state, `afterGo`, the static Move
   in dark plan and `GoFade`. The run state keeps the cue's own fade under its present name and adds the
   running length, so a client reads the right one for its progress bar; `useCueFade` and the runner slice
@@ -244,7 +250,8 @@ match.
 - **Loose presses and *Update stage*** ignore lanes (D8), pinned by a test each.
 - **Tests:** `TransitionPlanTest` (resolution field by field, two groups, elements, a snap cue, a lane
   nothing uses); `CueAssignmentResolverTest` (80 % held on both sides stays at 80 % under any lanes; Up and
-  Down apart; dimmerless; bundled emitters; 16-bit position; a replacing stack); a no-lanes GO equal frame
+  Down apart; dimmerless; bundled emitters; 16-bit position; a replacing stack; a strobe on a lane that
+  starts late, up, down and with both sides lit; an iris that steps at each `settingsAt`); a no-lanes GO equal frame
   by frame to one on `main` (P3); run state and Move in dark lengths; OSC, surface and follow GOs all play
   lanes.
 - **Docs:** `docs/cue-stacks-engineering.md` §"Transition lanes", `docs/lighting-composition-model.md`,

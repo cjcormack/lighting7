@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>After panto: session 2 design</title>
+<meta name="claude:search" content="Design page for a lighting desk: which DMX channels must not fade, such as a strobe or shutter channel, and when they step instead. Shows today's fade beside the proposed one as coloured strips for four moments, then the options, a recommendation, answers so far and open questions.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#17111f);--ink:light-dark(#1d1427,#f3edf8);--soft:light-dark(#f3ecf8,#241a30);--mute:light-dark(#625370,#b9a9c8);--lead:light-dark(#5a2a82,#c79bf0);--rule:light-dark(#d9cbe4,#43334f);--open:light-dark(#ffd23f,#ffd23f);--shut:light-dark(#2a2033,#050308);--flash:light-dark(#e0265f,#ff5c8d);--pulse:light-dark(#f08a24,#ff9f45)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Familjen Grotesk","Hanken Grotesk",system-ui,sans-serif;line-height:1.1;margin:0 0 .5em;text-wrap:balance}
+h1{font-size:clamp(32px,5vw,50px)}h2{font-size:clamp(24px,3vw,32px)}h3{font-size:19px}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}.band>*{max-width:1160px;margin-inline:auto}
+.soft{background:var(--soft)}p,li{max-width:70ch}a{color:var(--lead)}code{overflow-wrap:anywhere;font-size:.92em}
+.lede{font-size:18px}.scene{margin:26px auto 0;border-top:1px solid var(--rule);padding-top:16px}
+.scene p{margin:.2em 0 .8em;color:var(--mute)}
+.row{display:grid;grid-template-columns:84px minmax(0,1fr);gap:10px;align-items:center;margin:8px 0;font-size:14px}
+.strip{display:flex;height:34px;border-radius:4px;overflow:hidden;border:1px solid var(--rule)}
+.strip i{display:block}.lvl{height:44px;display:block;width:100%}
+.ax{display:flex;justify-content:space-between;color:var(--mute);font-size:13px;margin-left:94px}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;margin-top:18px}.key span::before{content:"";display:inline-block;width:14px;height:14px;border-radius:3px;margin-right:6px;vertical-align:-2px;background:var(--c);border:1px solid var(--rule)}
+.o{background:var(--open)}.c{background:var(--shut)}.s{background:repeating-linear-gradient(90deg,var(--flash) 0 5px,var(--bg) 5px 8px)}.p{background:repeating-linear-gradient(90deg,var(--pulse) 0 9px,var(--bg) 9px 13px)}
+table{border-collapse:collapse;width:100%;font-size:15px}td,th{text-align:left;vertical-align:top;padding:9px 12px 9px 0;border-bottom:1px solid var(--rule)}th{color:var(--mute);font-weight:600}
+.pick td:first-child{font-weight:700}.rec{color:var(--lead);font-weight:700}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:block;padding:10px 0;border-bottom:1px solid var(--rule)}.stack td{display:block;border:0;padding:2px 0}.stack td:first-child{font-weight:700}.row{grid-template-columns:64px minmax(0,1fr)}.ax{margin-left:74px}}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@600;700&family=Hanken+Grotesk:wght@400;600;700&display=swap">
+</head><body>
+<header class="band soft">
+<h1>Strobes and shutters should step, not fade</h1>
+<p class="lede">A strobe channel is a list of settings laid end to end on one fader. The desk fades it like a dimmer, so a head passes through every setting on the way. The proposal: heads rest with the shutter open, a fade never crosses from one setting to another, and when a step is needed the side of the fade that is lit decides.</p>
+<p><strong>Status:</strong> <span id="status">agreed with Chris, 23 December 2026. Nothing is implemented yet.</span></p>
+<div id="scenes"></div>
+<div class="key"><span style="--c:var(--open)">Open</span><span style="--c:var(--shut)">Closed, no light</span><span style="--c:var(--flash)">Strobe or random flash</span><span style="--c:var(--pulse)">Pulse</span></div>
+</header>
+
+<section class="band"><h2>What happens today</h2>
+<ul>
+<li><strong>Reproduced</strong> in a throwaway test of the desk's own resolver: an Orbit 70 going from a cue with no strobe to one at 248 is sent 0, 24, 62, 124, 186, 223, 243, 248. That is strobe, pulse and random flash in turn. A fade out does the same backwards.</li>
+<li><strong>A second fault, from the same cause.</strong> A MAC 250 or Robe 575 does not strobe, because its open setting (35) sits just above closed. Instead the shutter stays shut for the first 57% (MAC) or 91% (Robe) of a fade up, and shuts 43% or 9% into a fade down. The light pops on late and cuts off early.</li>
+<li><strong>Only four of the library's types are dark at 0:</strong> Orbit 70, MAC 250, Robe ColorSpot 575 and Fusion 100 Spot in 15-channel mode. Every other strobe channel is open at 0, so those heads only misbehave when a cue really strobes.</li>
+<li><strong>The iris is a smaller case.</strong> A cue that sets an iris alone already lands at once. Two cues that both set it fade between them, which is right unless one is in the Robe's pulse settings, above 179.</li>
+</ul>
+<h3>In Sleeping Beauty, as last synced on 19 December</h3>
+<ul>
+<li>Every stored strobe value on these heads is <em>open</em>. No cue or Look strobes one, and no cue lights one without also opening it.</li>
+<li>Five fading GOs in Act 1 cross a MAC or Robe that is lit on one side only: <em>Can't Stop Ends</em>, <em>Magical House Cleaning</em> and <em>Cradle Glow Red</em> coming up, <em>After warm glow</em> and <em>Blind date</em> going down.</li>
+<li>Six fading GOs in Act 2 sweep all four Orbits through their strobes. The stored dimmer is 0 on the side that opens them, so by the cues alone they should be dark.</li>
+<li>Read from each cue's own rows and its Looks. Palette layers, running FX and pad presses are not counted, so the true figures may be higher.</li>
+</ul></section>
+
+<section class="band soft"><h2>The proposal</h2>
+<table class="stack"><thead><tr><th>Part</th><th>Rule</th><th>Cost</th></tr></thead><tbody>
+<tr><td>1. Rest open</td><td>On the four types, the strobe channel sits at open when nothing sets it. A cue need not mention the shutter, and one that sets only a dimmer lights the head.</td><td>Small. Sliders already have a rest value, used by the UV flood. A stored cue with a dimmer up and no strobe is dark now and would light; Sleeping Beauty has none. The channel reads 248 or 35 in the DMX sheet when idle. Blackout still sends 0.</td></tr>
+<tr><td>2. The lit side decides</td><td>When a fade goes between two settings, the head keeps the strobe of whichever side is lit for the whole fade. A side is dark when its level is 0 or its shutter is closed. When both are lit, the change is at half way, as a gobo's is. A side that sets no strobe counts as resting.</td><td>The fade has to know each head's level on both sides. The cue transitions plan already needs that for its Up and Down lanes.</td></tr>
+<tr><td>3. Same setting, still fades</td><td>Two values inside one setting fade: a slow strobe speeds up to a fast one, an iris closes smoothly.</td><td>None beyond the declared ranges.</td></tr>
+<tr><td>4. Latest strobe wins</td><td>When two stacks both set a strobe, the latest GO wins, as with colour.</td><td>A change. Today the higher number wins, so open beats strobe on an Orbit and strobe beats open on a Hex.</td></tr>
+<tr><td>5. Other channels</td><td>Iris, frost and speed fade inside their declared range, and step at half way if either end is outside it. A fader that is really a list (control mode, pattern, macro, static colour) always steps. Anything else fades as now.</td><td>One test lists every slider in the library and which it is, so a new type has to say.</td></tr>
+</tbody></table>
+<h3 style="margin-top:28px">Every path that fades</h3>
+<table class="stack"><thead><tr><th>Path</th><th>With the proposal</th></tr></thead><tbody>
+<tr><td>Cue crossfade, GO BACK, follow</td><td>Rules 2 and 3.</td></tr>
+<tr><td>Stopping a stack</td><td>The strobe holds until the light has gone, then rests open.</td></tr>
+<tr><td>A stack replacing another</td><td>The same rules, between the stack and what is under it.</td></tr>
+<tr><td>Programmer fade, a Look's or row's own fade, <em>Update stage</em></td><td>These ramp one channel and cannot see the dimmer. A step lands at once, except a step to closed, which lands at the end.</td></tr>
+<tr><td>Playback fader on a dimmer</td><td>Never touches the strobe, which rests open under it. On a strobe itself, the fader still picks the raw value, as now.</td></tr>
+<tr><td>Move in dark</td><td>Already never moves a strobe. An iris it moves follows rule 5, unseen.</td></tr>
+<tr><td>An FX fading in or out</td><td>On a strobe, it takes over at half weight instead of blending, as an FX on a gobo does.</td></tr>
+</tbody></table></section>
+
+<section class="band"><h2>The options</h2>
+<table class="stack pick"><thead><tr><th>Question</th><th>Choices</th></tr></thead><tbody>
+<tr><td>A cue sets no strobe on a head that is dark at 0</td><td><span class="rec">Rest open.</span> Or leave it dark and make the desk warn. Or have Record always add an open strobe, which leaves hand-made cues dark.</td></tr>
+<tr><td>When a step falls</td><td><span class="rec">The lit side decides, half way when both are lit.</span> Or always at the start. Or only closed is special (open first, close last) and everything else goes at half way, which lets a strobe show in the second half of a fade to dark.</td></tr>
+<tr><td>Two strobe speeds</td><td><span class="rec">Fade the speed.</span> Or step.</td></tr>
+<tr><td>Two stacks strobe one head</td><td><span class="rec">Latest wins.</span> Or keep highest number.</td></tr>
+<tr><td>Who builds it</td><td><span class="rec">A plan of its own, two sessions,</span> which cue transitions session 3 waits for. Or put it inside cue transitions, where it waits for two other sessions first.</td></tr>
+</tbody></table></section>
+
+<section class="band"><h2>The plan it becomes</h2><ol>
+<li><strong>Shutters rest open, and a GO steps.</strong> The four types rest open, the latest strobe wins, and the lit side decides in a cue fade, a GO BACK, a stop and a stack taking over from another.</li>
+<li><strong>Every other channel and fade.</strong> Iris, frost, speed and the list-type faders; programmer fades, a Look's own fade and <em>Update stage</em>; an FX fading in or out.</li></ol>
+<p>Cue transitions session 3 waits for both. Its Up and Down lanes then time these steps: a head coming up keeps its strobe for the whole lane, and half way means half way along the lane. Its start, half way or end choice stays for Colour and Beam lanes, and covers an iris that steps.</p>
+<p><strong>One exception:</strong> the Wash 42 has its dimmer and strobe on one channel. It does not rest open, and where a cue sets no strobe the channel stays the dimmer's.</p></section>
+<section class="band soft"><h2>Answers so far</h2><div id="answers"><ul><li><strong>No strobe set:</strong> rest open. Declined: stay dark and warn; Record adding an open strobe.</li><li><strong>When it steps:</strong> the lit side decides, half way when both are lit. Declined: always at the start; only closed being special.</li><li><strong>Strobe speed:</strong> fades within one setting. Declined: a step.</li><li><strong>Two stacks:</strong> the latest GO wins. Declined: highest number, as now.</li><li><strong>Other channels:</strong> fade in range, else step; lists always step. Declined: strobe, iris and frost only; strobe only.</li><li><strong>What the iris did:</strong> a Revolution's iris was seen moving while lit. That is a real fade, not a step, so it goes to session 12, moves while lit.</li><li><strong>Other fades:</strong> a step lands at once, and a step to closed lands last. Declined: rebuilding them to see the whole head.</li><li><strong>Which plan:</strong> its own. Declined: inside cue transitions.</li><li><strong>Is the design agreed?</strong> Yes.</li></ul></div>
+<h2 style="margin-top:32px">Still open</h2><ul id="open"><li>Nothing.</li></ul></section>
+
+<script>{
+const orbit=[[7,'c'],[15,'o'],[131,'s'],[139,'o'],[181,'p'],[189,'o'],[231,'p'],[239,'o'],[247,'s'],[255,'o']],robe=[[31,'c'],[63,'o'],[95,'s'],[255,'o']];
+const S=[
+{t:'Orbit 70 coming up',d:'From a dark cue that sets no strobe, to full and open.',b:orbit,f:e=>248*e,l:e=>e,n:[['o',100]]},
+{t:'Orbit 70 going down',d:'From full and open, to a dark cue that sets no strobe.',b:orbit,f:e=>248*(1-e),l:e=>1-e,n:[['o',100]]},
+{t:'Robe 575 going down',d:'The shutter shuts 9% into the fade, while the lamp is nearly full.',b:robe,f:e=>35*(1-e),l:e=>1-e,n:[['o',100]]},
+{t:'Orbit 70, lit, from open to a slow strobe',d:'Both sides are lit, so the change is at half way.',b:orbit,f:e=>248+(60-248)*e,l:()=>1,n:[['o',50],['s',50]]}];
+const at=(b,v)=>b.find(x=>v<=x[0])[1];
+const strip=a=>'<div class="strip">'+a.map(([k,w])=>`<i class="${k}" style="width:${w}%"></i>`).join('')+'</div>';
+document.getElementById('scenes').innerHTML=S.map(s=>{const a=[];for(let i=0;i<200;i++){const k=at(s.b,Math.floor(s.f((i+.5)/200)));a.length&&a[a.length-1][0]===k?a[a.length-1][1]+=.5:a.push([k,.5])}
+return `<section class="scene"><h3>${s.t}</h3><p>${s.d}</p>
+<div class="row"><span>Dimmer</span><svg class="lvl" viewBox="0 0 100 44" preserveAspectRatio="none" role="img" aria-label="Dimmer level across the fade"><polygon points="0,44 0,${44-40*s.l(0)} 100,${44-40*s.l(1)} 100,44" fill="var(--lead)" opacity=".45"/></svg></div>
+<div class="row"><span>Today</span>${strip(a)}</div><div class="row"><span>Proposed</span>${strip(s.n)}</div><div class="ax"><span>GO</span><span>fade ends</span></div></section>`}).join('');
+}</script></body></html>
