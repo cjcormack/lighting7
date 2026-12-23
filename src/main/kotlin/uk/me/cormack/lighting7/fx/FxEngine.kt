@@ -354,21 +354,25 @@ class FxEngine(
         if (cached.fxListEpoch == epoch && cached.structureVersion == version) {
             return cached.covered
         }
-        val covered: Set<Pair<String, String>> = if (activeFx.isEmpty()) {
-            emptySet()
-        } else buildSet {
-            for (effect in activeFx.values) {
-                if (!effect.isRunning) continue
-                for (fixtureKey in resolveFxFixtureKeys(effect)) {
-                    add(fixtureKey to attributeAt(effect, fixtureKey))
-                    if (effect.target is PositionTarget) {
-                        heads.of(fixtureKey)?.let { head -> for (fine in PositionFine.namesOf(head)) add(fixtureKey to fine) }
-                    }
+        val covered = coverageOf(activeFx.values)
+        fxCoverageCache = FxCoverageSnapshot(covered, epoch, version)
+        return covered
+    }
+
+    /** [runningFxCoverage] without the effects fading out ([FxInstance.leaving]). */
+    fun stayingFxCoverage(): Set<Pair<String, String>> = coverageOf(activeFx.values.filter { !it.leaving })
+
+    /** The (fixtureKey, attribute) pairs the running ones of [effects] cover. */
+    private fun coverageOf(effects: Collection<FxInstance>): Set<Pair<String, String>> = buildSet {
+        for (effect in effects) {
+            if (!effect.isRunning) continue
+            for (fixtureKey in resolveFxFixtureKeys(effect)) {
+                add(fixtureKey to attributeAt(effect, fixtureKey))
+                if (effect.target is PositionTarget) {
+                    heads.of(fixtureKey)?.let { head -> for (fine in PositionFine.namesOf(head)) add(fixtureKey to fine) }
                 }
             }
         }
-        fxCoverageCache = FxCoverageSnapshot(covered, epoch, version)
-        return covered
     }
 
     /**

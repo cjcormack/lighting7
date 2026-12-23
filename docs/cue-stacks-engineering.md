@@ -858,7 +858,7 @@ cues say over the move time; a head not yet held simply takes its new move.
 back to the live cues' values over the move time, and once dark again it waits the delay and moves
 again. One that lights while waiting goes back to idle.
 
-**The contributor** is one entry per stack in `CueAssignmentLayer`, keyed `-stackId`
+**The contributor** of a stack's moves is one entry in `CueAssignmentLayer` (its places, below, are a second), keyed `-stackId`
 (`MoveInDarkService.contributorId`): cue ids are row ids and never negative. It composes at the
 stack's live priority + 500 — above the stack's live cue (`+1`), below its next entry (`+1 000`), a
 higher stack, the programmer, park and FX (D6, D12: two stacks on one head, the higher stack's
@@ -873,6 +873,34 @@ on its own fade — a join, a retarget and a release over the head's move time, 
 catch-up, a stop or a project switch at once. `publishCueLayerToControllers` writes only keys whose
 composed value changed, so a head already moving keeps its ramp. Record and Update read the cues
 alone (`cuesOnly`), since nothing about a move is recorded (D1).
+
+**A dark head stays where it is** (after-panto plan D5). With nothing pointing it a head would go to
+neutral, pan and tilt 128, when the GO that took it dark finished, and swing back when its move began. So on
+a stack that uses Move in dark (it is on, or a cue of its list sets *Early* or *Late*) and moves Position, each
+head the leaving cue points keeps that position as its **place**, from the GO, whether the cue faded or
+snapped. A place follows the head's moves: a move starts from it, one that ends where the head already
+stands writes nothing, and a head whose target goes away stays where it was moved. The places are a second
+contributor per stack, keyed `placeContributorId`, and **a place composes only while nothing else points its
+head** (`CueAssignmentLayer.standingPlaces`): any other row that sets the head's `position`, `pan` or `tilt`, in
+whichever stack or press and however faded, takes the place out whole. So a place stands in for neutral and no
+more: a cue that fades in lands the head at the start of its fade, while it is dark, one that fades out keeps
+the head until its rows go, and then the head is back in its place. Of two stacks' places on one head the higher
+stack's stands. The one exception is the stack's own GO onto a cue set *Off*, or that keeps the head live: the
+place lies under that cue alone, which flies the head in from it over its fade, when it sets the same attributes
+(a cue that sets `pan` alone after a `position` lands at once). A place goes:
+
+- when the stack's GO brings on a cue that lights the head and sets it no position: to neutral, at once while
+  the head is dark, over the stack's move time when something else is lighting it;
+- when another stack's cue or a press does the same: to neutral over the stack's move time, as *Lit early* does;
+- once the stack's own live cue lights and points the head and is fully in;
+- when the stack stops (at once), or no longer uses Move in dark or moves Position (over the move time).
+
+A head only the programmer's levels light stays put, so raising a dark head to look at it does not move it. An
+Intensity FX that is fading out lights nothing here (`FxEngine.stayingFxCoverage`), so a head its cue lit by one
+keeps its place. `position` shares its channels with `pan` and `tilt`: a publish that releases one of them writes
+the head's others again after it (`CascadePublisher`). Colour and Beam are not
+held: in the dark they fall to their base as they did. Record, Update and the cue previews leave a place out,
+and provenance names its stack and no cue.
 
 **At a GO** (D7): `CueStackManager.activate` calls `beforeGo` with the incoming hold's priority
 before the cue arrives. It ends a hand-over an earlier GO left running, notes every head dark at that
@@ -891,10 +919,11 @@ contributor and the same hand-over. The catch-up reads the **incoming** cue's se
 stack that is off, catches nothing up (P4), and a head the cue keeps live is skipped, so it flies in.
 
 **Stop, switch, reload.** `deactivateStack` and the show's close let every move go at once. A
-same-project reload carries nothing of the service: `Show.resume` calls `MoveInDarkService.resume`
+same-project reload carries only the places (`ShowCarry.darkPlaces`): `Show.resume` calls `MoveInDarkService.resume`
 with the carried frame after the GOs and standbys, which plans each live stack and starts set every
 head that frame shows dark whose planned rows it already shows on their channels, so nothing moves;
-any other head starts idle and moves as usual.
+any other head starts idle and moves as usual. Every place whose head is still patched is carried, a head the
+programmer lights included.
 
 **What it reports.** `MoveInDarkService.state` is the `moveInDark.state` frame's source
 (`docs/websocket-engineering.md` §"Move in dark"): every reported head with its state, target, label,

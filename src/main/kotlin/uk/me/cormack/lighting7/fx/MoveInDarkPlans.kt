@@ -65,6 +65,7 @@ internal fun planMoveInDark(
     return MoveInDarkPlanner.Plan(
         moves = MoveInDarkPlanner.plan(input).mapValues { (_, move) -> move.copy(label = loaded.labels[move.targetEntryId].orEmpty()) },
         litByLive = MoveInDarkPlanner.litHeads(input.content(liveCueId), heads),
+        keepsPlaces = AttributeFamily.POSITION in input.settings.families,
     )
 }
 

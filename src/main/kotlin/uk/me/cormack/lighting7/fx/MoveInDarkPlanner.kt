@@ -100,6 +100,8 @@ object MoveInDarkPlanner {
         val litByLive: Set<String>,
         /** Neither the stack nor any cue of its list moves a head: nothing to plan until one changes. */
         val off: Boolean = false,
+        /** The stack moves Position, so a dark head keeps its place until something moves it. */
+        val keepsPlaces: Boolean = false,
     )
 
     /** The heads [content] lights. */
@@ -285,6 +287,10 @@ object MoveInDarkPlanner {
     /** The family a move of [row] is in: a cue's synthetic `position` row is Position. */
     internal fun familyOf(row: CueAssignmentResolver.Assignment): AttributeFamily =
         if (row.attribute.equals("position", ignoreCase = true)) AttributeFamily.POSITION else row.category.family()
+
+    /** Whether [row] points its head: a position, not a fine axis alone. */
+    internal fun points(row: CueAssignmentResolver.Assignment): Boolean =
+        familyOf(row) == AttributeFamily.POSITION && row.category != AttributeCategory.PAN_FINE && row.category != AttributeCategory.TILT_FINE
 
     /** Whether a cue's [byHead] rows or [intensityFx] light [head]. */
     private fun lights(

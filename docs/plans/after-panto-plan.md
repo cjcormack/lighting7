@@ -85,7 +85,7 @@ title*. Never merge a later session's PR before an earlier one.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | GO BACK without the swing | planned | | | |
+| 1 | GO BACK without the swing | in review | `claude/friendly-lovelace-zdx2vs` | | |
 | 2 | Design: channels that must not fade | planned | | | |
 | 3 | Loose holds under a crossfade | planned | | | |
 | 4 | Design: show schedule, reset and a run's slot | planned | | | |
@@ -625,6 +625,10 @@ which keeps the head dark and sets no position, nothing holds it when the fade e
 baseline, pan and tilt 128 (`FxTarget.baselineFallback`). The head has only just gone dark, so the service
 waits its delay (1 s by default) and then moves it to Q12's position, where it began. A GO forward out of a
 lit cue into one that sets no position would swing by way of neutral too.
+
+Reproduced in session 1, and the cause holds: from Q12 back to Q11 the head read Q12's position, then 128, 128
+from the end of the fade, then Q12's position again after the delay. A GO forward, a snap, *Late* and a GO BACK
+during a fade did the same, as did a head whose target stopped lighting it.
 
 **Then**: reproduce it first in `MoveInDarkServiceTest`, sampling pan and tilt from Q12 back to Q11. If the
 cause holds, keep a head where it is when a GO takes it dark and the plan has a move for it, until that

@@ -49,6 +49,8 @@ class ShowCarry internal constructor(
     val padLayers: Map<Int, uk.me.cormack.lighting7.fx.ProgrammerLayer> = emptyMap(),
     /** Each playback level above 0 (busk-surface-mcp plan D14), set again after the loose holds. */
     val playbackLevels: Map<uk.me.cormack.lighting7.fx.PlaybackLevels.Key, Double> = emptyMap(),
+    /** Where Move in dark holds each stack's dark heads, by stack and head (`MoveInDarkService.heldPlaces`). */
+    val darkPlaces: Map<Int, Map<String, List<uk.me.cormack.lighting7.fx.CueAssignmentResolver.Assignment>>> = emptyMap(),
     /** The programmer itself — values, layers, sideband, Blind — handed over whole. */
     val programmerStore: ProgrammerStore,
     /**
@@ -89,6 +91,7 @@ class ShowCarry internal constructor(
             looseCues = show.cueStackManager.holds.looseCueIdsInPressOrder(),
             padLayers = show.padHolds.heldByCue(),
             playbackLevels = show.playbackLevels.snapshot(),
+            darkPlaces = show.moveInDark.heldPlaces(),
             programmerStore = show.programmerStore,
             locateManager = show.locateManager,
             checkManager = show.checkManager,

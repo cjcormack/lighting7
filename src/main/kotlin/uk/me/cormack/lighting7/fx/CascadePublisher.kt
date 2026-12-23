@@ -3,6 +3,7 @@ package uk.me.cormack.lighting7.fx
 import uk.me.cormack.lighting7.dmx.ControllerTransaction
 import uk.me.cormack.lighting7.dmx.EasingCurve
 import uk.me.cormack.lighting7.dmx.ParkManager
+import uk.me.cormack.lighting7.fixture.FixtureAttributeCatalogue
 import uk.me.cormack.lighting7.fixture.GroupableFixture
 import uk.me.cormack.lighting7.fixture.dmx.DmxColour
 import uk.me.cormack.lighting7.fixture.dmx.DmxWhiteMixColour
@@ -210,17 +211,36 @@ class CascadePublisher internal constructor(
                 publishKey(fixtureKey, attribute, beforeAttributes?.get(attribute), afterValue)
             }
         }
-        // Keys present before but released in this publish.
+        // Keys present before but released in this publish. `position` shares its channels with the
+        // head's own pan and tilt keys, so a release of either is followed by whichever still stand.
+        var repointed: LinkedHashSet<String>? = null
         for ((fixtureKey, beforeAttributes) in beforeIndex) {
             val afterAttributes = afterIndex[fixtureKey]
             for ((attribute, beforeValue) in beforeAttributes) {
                 if (afterAttributes?.containsKey(attribute) != true) {
                     publishKey(fixtureKey, attribute, beforeValue, null)
+                    if (!afterAttributes.isNullOrEmpty() && attribute in positionAttributes(fixtureKey)) {
+                        (repointed ?: LinkedHashSet<String>().also { repointed = it }) += fixtureKey
+                    }
                 }
+            }
+        }
+        for (fixtureKey in repointed.orEmpty()) {
+            val afterAttributes = afterIndex[fixtureKey] ?: continue
+            for (attribute in positionAttributes(fixtureKey)) {
+                publishKey(fixtureKey, attribute, null, afterAttributes[attribute])
             }
         }
 
         if (wrote) transaction.apply()
+    }
+
+    /** The attributes that write [fixtureKey]'s pan and tilt channels, `position` first; empty where it has no position. */
+    private fun positionAttributes(fixtureKey: String): Set<String> {
+        val fixture = runCatching { fixtures.untypedGroupableFixture(fixtureKey) }.getOrNull() as? WithPosition ?: return emptySet()
+        return FixtureAttributeCatalogue.of(fixture::class).all
+            .filter { it.category.family() == AttributeFamily.POSITION }
+            .mapTo(linkedSetOf("position")) { it.name }
     }
 
     /**

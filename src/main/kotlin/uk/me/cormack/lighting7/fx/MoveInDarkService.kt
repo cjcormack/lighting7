@@ -13,6 +13,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.slf4j.LoggerFactory
 import uk.me.cormack.lighting7.dmx.EasingCurve
 import uk.me.cormack.lighting7.dmx.Universe
+import uk.me.cormack.lighting7.models.CueMoveInDarkMode
 import uk.me.cormack.lighting7.models.CueMoveInDarkSettings
 import uk.me.cormack.lighting7.models.MoveInDarkSettings
 import uk.me.cormack.lighting7.show.Fixtures
@@ -60,7 +61,15 @@ private val logger = LoggerFactory.getLogger("MoveInDarkService")
  * progress ended, and holds them to the end of the fade. Then the stack re-plans from its new entry.
  * Nothing in the GO path waits on a plan.
  *
- * **A reload** ([resume]) carries nothing of the service: it re-plans, and a head dark on the carried
+ * **A dark head stays where it is** (after-panto plan D5). On a stack that moves Position, each head a
+ * GO takes off a cue keeps that cue's position, or its contributor's, as a **place**: a second
+ * contributor ([placeContributorId]), so it stands in for neutral. It composes only while nothing else
+ * points the head, so no cue crosses to or from it, save one that flies the head in: set *Off*, or
+ * keeping the head live. A place follows the head's moves, so a move starts from it and one that ends
+ * there writes nothing. It goes when a cue lights the head without pointing it: at its own stack's GO
+ * while the head is dark, else over the move time.
+ *
+ * **A reload** ([resume]) carries only the places: it re-plans, and a head dark on the carried
  * frame whose planned rows the frame already shows starts out set, so nothing moves.
  *
  * [state] is the `moveInDark.state` frame's source: every reported head, republished on a change of
@@ -71,6 +80,8 @@ class MoveInDarkService internal constructor(
     private val cueLayer: CueAssignmentLayer,
     /** `fixtureKey to attribute` for every running FX — `FxEngine.runningFxCoverage`. */
     private val runningFx: () -> Set<Pair<String, String>>,
+    /** [runningFx] without the effects a release is fading out — `FxEngine.stayingFxCoverage`. */
+    private val stayingFx: () -> Set<Pair<String, String>>,
     /** [stackId]'s plan from its live entry, or null when it is not live. */
     private val planFor: (stackId: Int, heads: Map<String, HeadIntensity>) -> MoveInDarkPlanner.Plan?,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -122,6 +133,18 @@ class MoveInDarkService internal constructor(
         val held: Boolean get() = handOverUntil != null || state == HeadState.MOVING || state == HeadState.SET
     }
 
+    /** Where a dark head stays: its position [rows]. */
+    private class Place(val rows: List<CueAssignmentResolver.Assignment>) {
+        /** Whether the head has read dark since the last GO. */
+        var seenDark = false
+        /** The last GO's cue, when it flies the head in from here. */
+        var flyInCueId: Int? = null
+
+        /** [rows] as published, unstamped. */
+        val published: List<CueAssignmentResolver.Assignment>
+            get() = if (flyInCueId == null) rows else rows.map { it.copy(flyInCueId = flyInCueId) }
+    }
+
     private class StackRun(val stackId: Int, var priority: Int, var liveEntryId: Int) {
         val heads = LinkedHashMap<String, HeadRun>()
         /** Each head's rows as last published, unstamped. */
@@ -145,6 +168,18 @@ class MoveInDarkService internal constructor(
         var settleAt = 0L
         /** The heads dark as the GO in progress began ([beforeGo]); read and cleared by [afterGo]. */
         var darkAtGo: Set<String> = emptySet()
+        /** Whether a dark head keeps its place: the stack uses Move in dark and moves Position (D5). */
+        var keepsPlaces = false
+        /** The stack's own move time, which a place let go in view ramps over. */
+        var moveTimeMs = 0L
+        val places = LinkedHashMap<String, Place>()
+        /** [places]' rows as last published, by head. */
+        val publishedPlaces = LinkedHashMap<String, List<CueAssignmentResolver.Assignment>>()
+        /** The live cue, and the one the last GO took off, which may still be fading out. */
+        var liveCueId: Int? = null
+        var leavingCueId: Int? = null
+        /** The fade the next publish lets a head's place go over, where not 0. */
+        val placeFades = HashMap<String, Long>()
 
         val published: Boolean get() = publishedByHead.isNotEmpty()
     }
@@ -184,7 +219,7 @@ class MoveInDarkService internal constructor(
         job?.cancel()
         job = null
         synchronized(lock) {
-            for (run in stacks.values) if (run.published) cueLayer.removeAssignments(contributorId(run.stackId))
+            for (run in stacks.values) removeContributors(run)
             stacks.clear()
         }
         _state.value = Snapshot.EMPTY
@@ -213,12 +248,12 @@ class MoveInDarkService internal constructor(
     }
 
     /**
-     * A GO on [stackId] is about to bring [entryId]'s cue on at [priority]: an earlier GO's hand-over
+     * A GO on [stackId] is about to bring [entryId]'s cue [cueId] on at [priority]: an earlier GO's hand-over
      * ends, the heads dark now are noted for [afterGo]'s catch-up, and the contributor is restamped
      * above the incoming cue — and above the outgoing one, which outranks it on a GO back — so neither
      * wins a held head back for a frame.
      */
-    fun beforeGo(stackId: Int, entryId: Int, priority: Int, go: Go) = guarded("before a GO on stack $stackId") {
+    fun beforeGo(stackId: Int, entryId: Int, cueId: Int, priority: Int, go: Go) = guarded("before a GO on stack $stackId") {
         synchronized(lock) {
             val run = stacks.getOrPut(stackId) { StackRun(stackId, priority, entryId) }
             val stamped = maxOf(run.priority, priority)
@@ -230,9 +265,15 @@ class MoveInDarkService internal constructor(
             run.catchUp = catchUp
             run.catchUpCue = go.cue
             run.off = !go.active
+            keepPlaces(run, go.active && AttributeFamily.POSITION in go.settings.families, go.settings.time.toMillis())
+            val heads = heads()
+            for ((key, place) in run.places) {
+                val fliesIn = go.cue.mode == CueMoveInDarkMode.OFF || go.cue.keepsLive(key, heads[key]?.parentKey)
+                place.flyInCueId = cueId.takeIf { fliesIn }
+            }
             run.heads.entries.removeIf { it.value.handOverUntil != null }
             // A GO that moves nothing still lets go of a head held for another cue that it lights.
-            run.darkAtGo = if (catchUp != null || run.heads.values.any { it.held }) darkHeads() else emptySet()
+            run.darkAtGo = if (catchUp != null || run.places.isNotEmpty() || run.heads.values.any { it.held }) darkHeads() else emptySet()
             restamp(run, stamped)
             publish(run)
         }
@@ -258,7 +299,18 @@ class MoveInDarkService internal constructor(
             run.catchUp = null
             run.catchUpCue = CueMoveInDarkSettings.DEFAULT
             run.darkAtGo = emptySet()
-            if (dark.isNotEmpty()) catchUp(run, entryId, cueId, label, settings, cueSetting, dark, until)
+            if (dark.isNotEmpty() || run.places.isNotEmpty()) {
+                val heads = heads()
+                val rows = effectiveRows(cueLayer.assignmentsOf(cueId))
+                val lit = litHeads(rows, heads)
+                for (key in run.places.keys.filter { key -> key in lit && rows.none { it.points(key) } }) {
+                    run.places.remove(key)
+                    if (key !in dark) run.placeFades[key] = run.moveTimeMs
+                }
+                if (dark.isNotEmpty()) catchUp(run, entryId, cueId, label, settings, cueSetting, dark, until, heads, rows, lit)
+            }
+            run.leavingCueId = run.liveCueId
+            run.liveCueId = cueId
             publish(run)
             run.generation++
             if (run.off) return@guarded
@@ -314,7 +366,7 @@ class MoveInDarkService internal constructor(
     /** [stackId] stopped: its moves go (D9). */
     fun onStackStopped(stackId: Int) = synchronized(lock) {
         val run = stacks.remove(stackId) ?: return@synchronized
-        if (run.published) cueLayer.removeAssignments(contributorId(stackId))
+        removeContributors(run)
         emitFrame(force = true)
     }
 
@@ -322,9 +374,10 @@ class MoveInDarkService internal constructor(
      * A same-project reload has brought the stacks back (`Show.resume`), the outgoing show's last frame
      * [carried]: each live stack is planned now, and a head that frame shows dark and already where its
      * plan would move it starts out [HeadState.SET], so nothing moves on the reload. Any other head
-     * starts idle and moves as usual.
+     * starts idle and moves as usual. Every head still patched keeps the place the outgoing show's
+     * service held it in ([places], its [heldPlaces]), lit or not.
      */
-    fun resume(carried: Map<Universe, Map<Int, UByte>>) {
+    fun resume(carried: Map<Universe, Map<Int, UByte>>, places: Map<Int, Map<String, List<CueAssignmentResolver.Assignment>>> = emptyMap()) {
         val heads = synchronized(lock) { heads() }
         val covered = runningFx()
         for (stackId in stacks.keys.toList()) {
@@ -332,11 +385,18 @@ class MoveInDarkService internal constructor(
             synchronized(lock) {
                 val run = stacks[stackId] ?: return@synchronized
                 apply(run, plan)
+                val held = if (!run.keepsPlaces) emptyMap() else places[stackId].orEmpty().filter { (key, rows) ->
+                    key in heads && rows.all { !channelsOf(it).isNullOrEmpty() }
+                }
+                held.mapValuesTo(run.places) { Place(it.value) }
                 val candidates = run.heads.filter { (key, head) ->
                     val intensity = heads[key] ?: return@filter false
                     head.handOverUntil == null && !head.held && intensity.darkIn(carried) && !intensity.hasIntensityFx(covered, heads)
                 }
-                if (candidates.isEmpty()) return@synchronized
+                if (candidates.isEmpty()) {
+                    publish(run)
+                    return@synchronized
+                }
                 for ((key, head) in candidates) {
                     head.state = HeadState.SET
                     run.pendingFade[key] = 0L
@@ -347,11 +407,18 @@ class MoveInDarkService internal constructor(
                 for ((key, head) in misplaced) {
                     head.state = null
                     run.pendingFade[key] = 0L
+                    val place = held[key]
+                    if (place == null) run.places.remove(key) else run.places[key] = Place(place)
                 }
                 publish(run)
             }
         }
         synchronized(lock) { emitFrame(force = true) }
+    }
+
+    /** Where each stack holds its dark heads, by stack and head: what a reload carries to [resume]. */
+    fun heldPlaces(): Map<Int, Map<String, List<CueAssignmentResolver.Assignment>>> = synchronized(lock) {
+        stacks.mapValues { (_, run) -> run.places.mapValues { it.value.rows } }.filterValues { it.isNotEmpty() }
     }
 
     /** Every reported head of [stackId], by key. */
@@ -378,7 +445,7 @@ class MoveInDarkService internal constructor(
 
     /** The move [targetKey]'s [attribute] is held for by [contributorCueId], or null. */
     fun holdingOf(contributorCueId: Int, targetKey: String, attribute: String): Holding? = synchronized(lock) {
-        val stackId = stackOfContributor(contributorCueId) ?: return@synchronized null
+        val stackId = stackOfContributor(contributorCueId)?.takeIf { !isPlaceContributor(contributorCueId) } ?: return@synchronized null
         val run = stacks[stackId] ?: return@synchronized null
         val head = run.heads.values.firstOrNull { head ->
             head.held && head.move.rows.any { it.targetKey == targetKey && it.attribute == attribute }
@@ -411,8 +478,9 @@ class MoveInDarkService internal constructor(
             val covered = runningFx()
             val now = clock()
             for (run in stacks.values) {
-                if (run.heads.isEmpty() && !run.published) continue
+                if (run.heads.isEmpty() && !run.published && run.places.isEmpty() && run.publishedPlaces.isEmpty()) continue
                 for ((key, head) in run.heads) watch(run, key, head, heads[key], heads, covered, now)
+                watchPlaces(run, heads, covered, now)
                 endHandOvers(run, now)
                 if (run.priority != run.livePriority && now >= run.settleAt) restamp(run, run.livePriority)
                 publish(run)
@@ -469,6 +537,11 @@ class MoveInDarkService internal constructor(
     private fun apply(run: StackRun, plan: MoveInDarkPlanner.Plan) {
         run.off = plan.off
         run.litByLive = plan.litByLive
+        if (!plan.keepsPlaces && run.places.isNotEmpty()) {
+            run.places.keys.associateWithTo(run.placeFades) { run.moveTimeMs }
+            run.places.clear()
+        }
+        run.keepsPlaces = plan.keepsPlaces
         val now = clock()
         val kept = LinkedHashMap<String, HeadRun>()
         for ((key, head) in run.heads) {
@@ -555,12 +628,11 @@ class MoveInDarkService internal constructor(
         cueSetting: CueMoveInDarkSettings,
         dark: Set<String>,
         until: Long,
+        heads: Map<String, HeadIntensity>,
+        /** The cue's rows ([effectiveRows]), and the heads it lights. */
+        rows: List<CueAssignmentResolver.Assignment>,
+        lit: Set<String>,
     ) {
-        val heads = heads()
-        val rows = effectiveRows(cueLayer.assignmentsOf(cueId))
-        val covered = runningFx()
-        val fxHeads = heads.filterValues { it.hasIntensityFx(covered, heads) }.keys
-        val lit = MoveInDarkPlanner.litHeads(MoveInDarkPlanner.CueContent(rows, fxHeads), heads)
         val byHead = rows.groupBy { it.targetKey }
         for (key in dark) {
             if (key !in lit) continue
@@ -612,15 +684,108 @@ class MoveInDarkService internal constructor(
     private fun restamp(run: StackRun, priority: Int) {
         if (priority == run.priority) return
         run.priority = priority
-        if (run.published) cueLayer.repriorityAssignments(mapOf(contributorId(run.stackId) to priority + PRIORITY_OFFSET))
+        val moved = buildMap {
+            if (run.published) put(contributorId(run.stackId), priority + PRIORITY_OFFSET)
+            if (run.publishedPlaces.isNotEmpty()) put(placeContributorId(run.stackId), priority + PLACE_OFFSET)
+        }
+        if (moved.isNotEmpty()) cueLayer.repriorityAssignments(moved)
+    }
+
+    private fun removeContributors(run: StackRun) {
+        if (run.publishedPlaces.isNotEmpty()) cueLayer.removeAssignments(placeContributorId(run.stackId))
+        if (run.published) cueLayer.removeAssignments(contributorId(run.stackId))
+    }
+
+    // ─── Places ──────────────────────────────────────────────────────────────────────────────
+
+    /** The heads [rows] light, or an Intensity FX does that is not fading out. */
+    private fun litHeads(rows: List<CueAssignmentResolver.Assignment>, heads: Map<String, HeadIntensity>): Set<String> {
+        val covered = stayingFx()
+        val fxHeads = heads.filterValues { it.hasIntensityFx(covered, heads) }.keys
+        return MoveInDarkPlanner.litHeads(MoveInDarkPlanner.CueContent(rows, fxHeads), heads)
+    }
+
+    /**
+     * A GO is about to take the live cue off: every head it points keeps that position, unless its
+     * move already gave it one ([publish]). [afterGo] lets go of those the incoming cue lights.
+     */
+    private fun keepPlaces(run: StackRun, keeps: Boolean, moveTimeMs: Long) {
+        run.keepsPlaces = keeps
+        run.moveTimeMs = moveTimeMs
+        if (!keeps) {
+            run.places.clear()
+            return
+        }
+        for (place in run.places.values) place.seenDark = false
+        val heads = heads()
+        val held = run.publishedByHead.filter { (key, rows) -> rows.any { it.points(key) } }.keys
+        val pointed = run.liveCueId?.let { effectiveRows(cueLayer.assignmentsOf(it)) }.orEmpty().filter { it.isPosition() }
+        for ((key, rows) in pointed.groupBy { it.targetKey }) {
+            // A head with no level channel never reads dark, so nothing would let its place go.
+            if (heads[key]?.levels.isNullOrEmpty() || key in held || rows.none { it.points(key) }) continue
+            run.places[key] = Place(rows)
+        }
+    }
+
+    /**
+     * Let go of each place whose head is up. While the last GO's fade runs a head it is taking out is
+     * still lit, so one that has not yet read dark waits for the outgoing cue to go. A cue that
+     * points the head stands over its place, which goes once that is the stack's own live cue, fully
+     * in; a head only the programmer's levels light stays where it is.
+     */
+    private fun watchPlaces(run: StackRun, heads: Map<String, HeadIntensity>, covered: Set<Pair<String, String>>, now: Long) {
+        if (run.places.isEmpty()) return
+        val faded = now >= run.settleAt && (now >= run.settleAt + HAND_OVER_GRACE_MS || !leaving(run))
+        val up = run.places.filter { (key, place) ->
+            val head = heads[key] ?: return@filter true
+            val dark = head.isDark(fixtures.controllerOrNull(head.dmxUniverse)) && !head.hasIntensityFx(covered, heads)
+            if (dark) place.seenDark = true
+            !dark && (place.seenDark || faded)
+        }
+        if (up.isEmpty()) return
+        val rows = cueLayer.cueRows()
+        val lit = litHeads(rows, heads)
+        for (key in up.keys) {
+            if (key in heads && key !in lit) continue
+            val pointing = rows.filter { it.points(key) }
+            if (pointing.isNotEmpty() && pointing.none { it.cueId == run.liveCueId && cueLayer.fadeWeightOf(it.cueId) >= 1.0 }) continue
+            run.places.remove(key)
+            if (pointing.isEmpty()) run.placeFades[key] = run.moveTimeMs
+        }
+    }
+
+    /** Whether the cue the last GO took off is still fading out. */
+    private fun leaving(run: StackRun): Boolean {
+        val cueId = run.leavingCueId ?: return false
+        return cueId != run.liveCueId && cueLayer.hasAssignments(cueId) && cueLayer.fadeWeightOf(cueId) < 1.0
+    }
+
+    /** Bring [run]'s place contributor to [rows], what changes ramping over [fadeMs]. */
+    private fun publishPlaces(run: StackRun, rows: Map<String, List<CueAssignmentResolver.Assignment>>, fadeMs: Long) {
+        val id = placeContributorId(run.stackId)
+        val lost = run.publishedPlaces.isNotEmpty() && !cueLayer.hasAssignments(id)
+        if (rows == run.publishedPlaces && !lost) return
+        val stamped = run.priority + PLACE_OFFSET
+        val flat = rows.values.flatMap { head -> head.map { it.asContributorRow(id, stamped).copy(replaceGroup = null) } }
+        cueLayer.setContributorAssignments(id, flat, TransmitFade(fadeMs, EasingCurve.LINEAR))
+        run.publishedPlaces.clear()
+        run.publishedPlaces.putAll(rows)
     }
 
     /**
      * Bring [run]'s contributor to its held heads' rows, one fade at a time: each head whose rows
      * changed takes its [StackRun.pendingFade], else its move time for a join or a retarget and 0 for
      * a release. Then the keys a catch-up named are written afresh.
+     *
+     * A place that goes does so first, so a move let go with it ramps once, straight to what is under
+     * both; one that follows a move is published after it, so the move keeps its ramp.
      */
     private fun publish(run: StackRun) {
+        val going = run.publishedPlaces.keys.filter { it !in run.places }
+        for ((fade, keys) in going.groupBy { run.placeFades[it] ?: 0L }.toSortedMap()) {
+            publishPlaces(run, run.publishedPlaces - keys.toSet(), fade)
+        }
+        run.placeFades.clear()
         val id = contributorId(run.stackId)
         val desired = LinkedHashMap<String, List<CueAssignmentResolver.Assignment>>()
         for ((key, head) in run.heads) if (head.held && head.move.rows.isNotEmpty()) desired[key] = head.move.rows
@@ -645,6 +810,13 @@ class MoveInDarkService internal constructor(
             run.publishedByHead.clear()
             run.publishedByHead.putAll(desired)
         }
+        if (run.keepsPlaces) {
+            for ((key, rows) in run.publishedByHead) {
+                val position = rows.filter { it.isPosition() }
+                if (position.any { it.points(key) } && run.places[key]?.rows != position) run.places[key] = Place(position)
+            }
+        }
+        publishPlaces(run, run.places.mapValues { it.value.published }, 0L)
         run.pendingFade.keys.retainAll(run.heads.keys + run.publishedByHead.keys)
         if (run.snapKeys.isNotEmpty()) {
             val keys = HashSet(run.snapKeys)
@@ -694,12 +866,15 @@ class MoveInDarkService internal constructor(
 
     /** Whether every channel [rows] write reads in [carried] what the controllers hold now. */
     private fun shownIn(rows: List<CueAssignmentResolver.Assignment>, carried: Map<Universe, Map<Int, UByte>>): Boolean = rows.all { row ->
-        val fixture = runCatching { fixtures.untypedGroupableFixture(row.targetKey) }.getOrNull() ?: return@all false
-        AttributeChannelWriter.channelsFor(fixture, row.attribute).all { write ->
+        channelsOf(row)?.all { write ->
             val controller = fixtures.controllerOrNull(write.universe) ?: return@all false
             carried[write.universe]?.get(write.channel) == controller.currentValues[write.channel]
-        }
+        } ?: false
     }
+
+    /** The channels [row] writes, or null when its head is not patched. */
+    private fun channelsOf(row: CueAssignmentResolver.Assignment) =
+        runCatching { fixtures.untypedGroupableFixture(row.targetKey) }.getOrNull()?.let { AttributeChannelWriter.channelsFor(it, row.attribute) }
 
     companion object {
         /** How often planned heads are watched. */
@@ -714,11 +889,31 @@ class MoveInDarkService internal constructor(
         /** Above the live cue (`+1`), below the next entry's (`+1 000`). */
         const val PRIORITY_OFFSET = 500
 
+        /** Takes any stack's priority (below 2 000 000 000) under every cue's, which a fly-in crosses from it, the stacks' order kept. */
+        private const val PLACE_OFFSET = -2_100_000_000
+
+        /** Above every stack id, so [placeContributorId] and [contributorId] never meet; above the pad holds' band. */
+        private const val PLACE_ID_BASE = 500_000_000
+
         /** [stackId]'s contributor in [CueAssignmentLayer]: negative, so never a cue's id. */
         fun contributorId(stackId: Int): Int = -stackId
 
-        /** The stack whose contributor [cueId] is, or null for a cue or a pad hold's cue ([PadHolds.isPadCueId]). */
-        fun stackOfContributor(cueId: Int): Int? = if (cueId < 0 && !PadHolds.isPadCueId(cueId)) -cueId else null
+        /** The contributor holding [stackId]'s dark heads where they are. */
+        fun placeContributorId(stackId: Int): Int = -PLACE_ID_BASE - stackId
+
+        fun isPlaceContributor(cueId: Int): Boolean = cueId < -PLACE_ID_BASE && !PadHolds.isPadCueId(cueId)
+
+        /** The stack whose contributor (its moves' or its places') [cueId] is, or null for a cue or a pad hold's cue ([PadHolds.isPadCueId]). */
+        fun stackOfContributor(cueId: Int): Int? = when {
+            cueId >= 0 || PadHolds.isPadCueId(cueId) -> null
+            isPlaceContributor(cueId) -> -cueId - PLACE_ID_BASE
+            else -> -cueId
+        }
+
+        private fun CueAssignmentResolver.Assignment.isPosition(): Boolean = MoveInDarkPlanner.familyOf(this) == AttributeFamily.POSITION
+
+        /** Whether this row points [head]. */
+        private fun CueAssignmentResolver.Assignment.points(head: String): Boolean = targetKey == head && MoveInDarkPlanner.points(this)
 
         /** Whether [a] and [b] set the same values on the same keys, whoever's rows they are. */
         private fun sameValues(a: List<CueAssignmentResolver.Assignment>, b: List<CueAssignmentResolver.Assignment>): Boolean =
