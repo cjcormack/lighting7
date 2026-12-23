@@ -171,7 +171,7 @@ class FxEnginePublishCueLayerTest {
             weight = 0.0,
             honourRowFades = true,
         )
-        rig.engine.cueLayer.updateFadeWeights(mapOf(10 to 0.5, 11 to 0.5))
+        rig.engine.cueLayer.updateFadeWeights(mapOf(10 to 0.5, 11 to 0.5), leaving = setOf(10))
         assertTrue(
             rig.controller.changesTo(1).all { it.fadeMs == 0L },
             "a ramp restarted every crossfade frame never arrives: ${rig.controller.changesTo(1)}",
@@ -546,11 +546,11 @@ class FxEnginePublishCueLayerTest {
     fun `weight ticks reuse the winner maps and a cue mutation recomputes them`() {
         val rig = newRig(firstChannel = 1)
         rig.engine.cueLayer.setAssignments(10, listOf(slider(cueId = 10, priority = 1, value = 200u)))
-        rig.engine.cueLayer.setAssignments(11, listOf(slider(cueId = 11, priority = 2, value = 90u)))
+        rig.engine.cueLayer.setAssignments(11, listOf(slider(cueId = 11, priority = 2, value = 90u)), weight = 0.0)
         val winners = rig.engine.layerResolver.current.winners
         assertEquals(11, winners[CueAssignmentResolver.Key.fixture("hex-a", "dimmer")])
 
-        rig.engine.cueLayer.updateFadeWeights(mapOf(10 to 0.7, 11 to 0.3))
+        rig.engine.cueLayer.updateFadeWeights(mapOf(10 to 0.7, 11 to 0.3), leaving = setOf(10))
         kotlin.test.assertSame(
             winners, rig.engine.layerResolver.current.winners,
             "a weight-only republish must carry the winner maps forward, not re-resolve them",
@@ -569,8 +569,8 @@ class FxEnginePublishCueLayerTest {
     fun `a weight reaching 1_0 re-resolves the winner maps`() {
         val rig = newRig(firstChannel = 1)
         rig.engine.cueLayer.setAssignments(10, listOf(slider(cueId = 10, priority = 1, value = 200u)))
-        rig.engine.cueLayer.setAssignments(11, listOf(slider(cueId = 11, priority = 1, value = 90u)))
-        rig.engine.cueLayer.updateFadeWeights(mapOf(10 to 0.9, 11 to 0.1))
+        rig.engine.cueLayer.setAssignments(11, listOf(slider(cueId = 11, priority = 1, value = 90u)), weight = 0.0)
+        rig.engine.cueLayer.updateFadeWeights(mapOf(10 to 0.9, 11 to 0.1), leaving = setOf(10))
         val pinned = rig.engine.layerResolver.current.winners
 
         // End the fade the way CueStackManager does when the outgoing cue contributed no
@@ -592,9 +592,9 @@ class FxEnginePublishCueLayerTest {
     fun `an effect added mid-crossfade is respected by the next weight tick`() {
         val rig = newRig(firstChannel = 1)
         rig.engine.cueLayer.setAssignments(10, listOf(slider(cueId = 10, priority = 1, value = 200u)))
-        rig.engine.cueLayer.setAssignments(11, listOf(slider(cueId = 11, priority = 2, value = 90u)))
+        rig.engine.cueLayer.setAssignments(11, listOf(slider(cueId = 11, priority = 2, value = 90u)), weight = 0.0)
 
-        rig.engine.cueLayer.updateFadeWeights(mapOf(10 to 0.9, 11 to 0.1))
+        rig.engine.cueLayer.updateFadeWeights(mapOf(10 to 0.9, 11 to 0.1), leaving = setOf(10))
         // LTP blend 200 + (90 - 200) * 0.1 = 189.
         assertEquals(189u.toUByte(), rig.controller.currentValues[1])
 
@@ -609,7 +609,7 @@ class FxEnginePublishCueLayerTest {
             ),
         )
 
-        rig.engine.cueLayer.updateFadeWeights(mapOf(10 to 0.5, 11 to 0.5))
+        rig.engine.cueLayer.updateFadeWeights(mapOf(10 to 0.5, 11 to 0.5), leaving = setOf(10))
         assertEquals(
             189u.toUByte(), rig.controller.currentValues[1],
             "a weight tick must skip keys a running effect covers",

@@ -445,7 +445,7 @@ For each (fixture, attribute) pair:
 2. Read the attribute's composition rule (category default, or per-attribute override).
 3. Apply the rule:
    - `LTP`: take the assignment from the highest-priority contributor, where priority is the stack's band and rank by latest GO, then the entry's position (§"Holds and the loose band"), and press order for loose cues. Mid-fade it blends from the next contributor still fading; with none, it stands whatever its weight — except a dimmerless head's colour mix (COLOUR, WHITE, AMBER on a head with no dimmer of its own or its parent's, `HeadIntensity.colourIsIntensity`), which is that head's level and so fades from and to black by its cue's weight, as an HTP level does. Crossing, it reads the winner × its weight plus the outgoing × the lesser of the outgoing's weight and the rest (1 − the winner's), so a crossfade is the plain blend and two contributors fading out together both go to black. A playback fader on such a head is therefore its colour at the fader's level over black, or crossfaded by the level from a stack's colour beneath. The row carries the flag (`Assignment.colourIsIntensity`), set where it is built.
-   - `HTP`: take the `max` of all contributors' values, each scaled by its cue's current fade weight (see Crossfade below).
+   - `HTP`: take the `max` of all contributors' values, each scaled by its cue's current fade weight, cues that cross counting together at their blended level (see Crossfade below).
 4. Convert the resolved attribute value to channel values using the fixture's patch. Colour as hex, dimmer as 0–255 or 0–1, settings as enum string, pan/tilt as the native unit.
 
 #### What ties used to do, and why the record needs correcting
@@ -483,7 +483,7 @@ draws and edits it on the group's row from this. The write is a stored PATCH of 
 
 ### Fade weight
 
-Each active cue has a fade weight in `[0, 1]` tracking its crossfade progress. During a cue transition, outgoing cues fade `1 → 0` and incoming cues fade `0 → 1` over the cue fade time. The weight feeds both the crossfade interpolation for `LTP` categories and the scaled `max` for `HTP` categories.
+Each active cue has a fade weight in `[0, 1]` tracking its crossfade progress. During a cue transition, outgoing cues fade `1 → 0` and incoming cues fade `0 → 1` over the cue fade time. The weight feeds the crossfade interpolation for `LTP` categories, and for `HTP` ones the blend of a cue coming in with what goes out, and the scaled `max` with everything else (§"Crossfade behaviour").
 
 Fade weights are per **cue**, so a cue two holds keep live is one contributor at one weight (D3):
 a GO onto a cue another stack already holds does not fade it in again, and a stack moving off a
@@ -1776,7 +1776,29 @@ pointing it the head stays there instead of falling to neutral. Its rows compose
 the head, so no crossfade blends with them, save that of a cue of the stack's that flies the head in
 ([cue-stacks-engineering.md](cue-stacks-engineering.md) §"Move in dark").
 
-For `HTP` categories across multiple contributors, each contributor's value is scaled by its own fade weight before being folded with `max`.
+For `HTP` categories the highest contributor wins, and cues that cross count together, decided key by key
+(`CueAssignmentResolver.crossedLevel`):
+
+- **A cue coming in crosses with each cue going out.** Each has a share of the head against the other, never more
+  than 1 between them, and their levels are added at those shares. The one coming in takes its share up to 1;
+  the other's falls with its weight, or as fast as the first arrives if that is sooner. In a plain GO the
+  shares are the two weights, so a level both hold stays steady. It makes no difference whether the two
+  belong to one GO, to a stack the GO takes out with it, or to two unrelated stacks. The highest result stands.
+- **Two cues that have only gone out, or only come in, never add up.** Two stacks released together fade at
+  the higher level.
+- **A stop or a GO part way through moves nothing as it lands**: every share carries on from where it stands. A
+  stack stopped part way through its GO goes out from its blend, both cues together, and a GO back onto either
+  rises from there. A GO during its own stack's GO fade is the exception: it takes the outgoing cue off and the
+  incoming one to full.
+- **Everything else** joins at its own value × weight: a cue in no fade, a loose cue, another stack's cue, a
+  playback level at its fader. None of them changes how a crossfade blends. A playback level at 30 % under a
+  stack crossing 80 % to 80 % leaves it at 80 %, and two playback levels give the higher, not their sum.
+
+`CueCrossfadeDriver` says which cues are going out, and `CueCrossings` keeps the shares. A cue already part way up
+when another begins to go starts with no share against it, since until then the higher of the two stood.
+
+A palette or Look pad's hold makes its key `LTP` (§"The busk layout"), so it stands over a crossfade whether
+above or below it.
 
 ### Per-row fade time
 

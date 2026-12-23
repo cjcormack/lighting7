@@ -279,45 +279,36 @@ class CueAssignmentResolver {
      * Only cues mid-fade have an entry; a missing one means 1.0, and an empty map is the
      * steady state, which short-circuits to the row's own weight.
      */
-    class FadeWeights(
+    class FadeWeights internal constructor(
         private val byCue: Map<Int, Double>,
-        /** Each cue a [Handover] composes, by cue id. */
-        private val handovers: Map<Int, Handover> = emptyMap(),
+        /** Which cues cross, for HTP ([composeHtpScalar]). Null, or a cue not in it, composes on its own. */
+        private val crossings: CueCrossings?,
+        private val crossingScale: Double = 1.0,
     ) {
+        constructor(byCue: Map<Int, Double>) : this(byCue, crossings = null)
+
         /** [assignment]'s effective weight for this frame. */
         fun of(assignment: Assignment): Double =
             if (byCue.isEmpty()) assignment.fadeWeight
-            else assignment.fadeWeight * (byCue[assignment.cueId] ?: 1.0)
+            else assignment.fadeWeight * ofCue(assignment.cueId)
 
-        /** The handover [cueId] is going out or coming in on, or null. */
-        fun handoverOf(cueId: Int): Handover? = if (handovers.isEmpty()) null else handovers[cueId]
+        /** [cueId]'s crossfade weight alone, 1.0 when it is not fading. */
+        fun ofCue(cueId: Int): Double = byCue[cueId] ?: 1.0
 
-        /** Whether any of [contributors] is in a [Handover]. */
-        fun handsOver(contributors: List<Assignment>): Boolean =
-            handovers.isNotEmpty() && contributors.any { it.cueId in handovers }
+        /** Whether [cueId] crosses with another cue. */
+        fun crosses(cueId: Int): Boolean = crossings != null && crossings.crosses(cueId)
+
+        /** [cueId]'s share against [other], null when the two do not cross ([CueCrossings]). */
+        fun share(cueId: Int, other: Int): Double? = crossings?.share(cueId, other)?.let { it * crossingScale }
+
+        /** [cueIds] alone, each at its weight × [scale]. */
+        fun scaled(cueIds: Iterable<Int>, scale: Double) =
+            FadeWeights(cueIds.associateWith { ofCue(it) * scale }, crossings, crossingScale * scale)
 
         companion object {
             /** No crossfade in flight — every row composes at its own weight. */
             val NONE = FadeWeights(emptyMap())
         }
-    }
-
-    /**
-     * A GO fade that takes other cues out with it: what was on stage, [outgoingFrom]'s cues and the part
-     * of [incomingCueId] already up ([incomingFrom]), goes out as one side over [progress] while
-     * [incomingCueId] comes in. Their HTP levels compose among themselves as they stood, then crossfade
-     * as one, so a level held on both sides stays steady however many cues go out. The cues' own
-     * weights in [FadeWeights] still say where each stands, for everything but the HTP blend.
-     */
-    class Handover(
-        /** The GO fade's eased progress, 0 to 1. */
-        val progress: Double,
-        val incomingCueId: Int?,
-        val incomingFrom: Double,
-        /** Each cue going out, with the weight it goes out from. */
-        val outgoingFrom: Map<Int, Double>,
-    ) {
-        val cueIds: Set<Int> get() = outgoingFrom.keys + listOfNotNull(incomingCueId)
     }
 
     /**
@@ -568,7 +559,7 @@ class CueAssignmentResolver {
                 else -> {
                     // Its rows' own blend, at weights scaled to one: the fade is [weight]'s alone.
                     val scale = if (sum < 1.0) 1.0 / sum else 1.0
-                    val own = composeByRule(rule, rows.map { it.copy(fadeWeight = weights.of(it) * scale) }, FadeWeights.NONE)
+                    val own = composeByRule(rule, rows, weights.scaled(rows.map { it.cueId }, scale))
                     blendTowards(below, own, weight)
                 }
             }
@@ -660,7 +651,7 @@ class CueAssignmentResolver {
      * [Assignment.fadeDurationMs] straight off the winner map. [winners] is LTP-shaped — highest
      * (priority, fadeWeight), which [composeLtp] follows exactly — and under
      * [CompositionRule.HTP] with more than one contributor [composeHtp] ignores priority
-     * altogether and takes a weight-scaled `max` or sum. The winner is then an *attribution*
+     * altogether and takes the highest, a crossfade's cues blended. The winner is then an *attribution*
      * approximation, which is fine for provenance and not fine for timing: cue A's 3 s fade
      * would time a value cue B supplied. So a genuinely blended HTP bucket snaps.
      *
@@ -729,15 +720,9 @@ class CueAssignmentResolver {
     }
 
     /**
-     * HTP: combines contributors so two independent cues at full weight take the highest
-     * value (classic HTP), while contributors whose weights look like a crossfade pair
-     * interpolate linearly. For [AttributeValue.Slider] / [AttributeValue.Setting]:
-     *
-     * - `Σ fadeWeight ≤ 1.0 + ε` → treated as a crossfade partition, composed as
-     *   `Σ value × fadeWeight` (linear blend, no V-dip).
-     * - `Σ fadeWeight > 1.0` → classical HTP max: `max(value × fadeWeight)` per contributor.
-     *
-     * A [Handover]'s cues count as one contributor among the rest ([composeHandoverScalar]).
+     * HTP: the highest contributor wins, each at value × weight. For [AttributeValue.Slider] and
+     * [AttributeValue.Setting] cues that cross count together ([crossedLevel]), so a level both sides
+     * of a crossfade hold stays steady.
      *
      * [AttributeValue.Colour] maxes each R/G/B/W/A/UV independently. [AttributeValue.Position]
      * falls through to LTP — HTP isn't meaningful on axis values.
@@ -745,12 +730,8 @@ class CueAssignmentResolver {
     private fun composeHtp(contributors: List<Assignment>, weights: FadeWeights): AttributeValue {
         val first = contributors.first().value
         return when (first) {
-            is AttributeValue.Slider -> AttributeValue.Slider(
-                composeHtpScalar(contributors, weights) { (it.value as AttributeValue.Slider).value.toInt() }
-            )
-            is AttributeValue.Setting -> AttributeValue.Setting(
-                composeHtpScalar(contributors, weights) { (it.value as AttributeValue.Setting).channelValue.toInt() }
-            )
+            is AttributeValue.Slider -> AttributeValue.Slider(composeHtpScalar(contributors, weights))
+            is AttributeValue.Setting -> AttributeValue.Setting(composeHtpScalar(contributors, weights))
             is AttributeValue.Colour -> {
                 var r = 0; var g = 0; var b = 0
                 var w = 0; var amber = 0; var uv = 0
@@ -771,75 +752,51 @@ class CueAssignmentResolver {
     }
 
     /** HTP scalar composition shared by Slider and Setting — see [composeHtp]. */
-    private inline fun composeHtpScalar(
-        contributors: List<Assignment>,
-        weights: FadeWeights,
-        extract: (Assignment) -> Int,
-    ): UByte {
-        if (weights.handsOver(contributors)) {
-            return composeHandoverScalar(contributors, weights, IntArray(contributors.size) { extract(contributors[it]) })
+    private fun composeHtpScalar(contributors: List<Assignment>, weights: FadeWeights): UByte {
+        var top = 0.0
+        var crossing = 0
+        for (a in contributors) {
+            top = maxOf(top, scalarOf(a) * weights.of(a))
+            if (weights.crosses(a.cueId)) crossing++
         }
-        // Epsilon tolerates floating-point sums like `0.5 + 0.5 = 1.0000000000000002`.
-        var weightSum = 0.0
-        for (a in contributors) weightSum += weights.of(a)
-        val value = if (weightSum <= 1.0 + 1e-9) {
-            var acc = 0.0
-            for (a in contributors) acc += extract(a) * weights.of(a)
-            // A crossfade between two cues at one level sums to a hair under it (102 × 0.7 + 102 × 0.3 = 101.99…).
-            (acc + 1e-6).toInt().coerceIn(0, 255)
-        } else {
-            var maxVal = 0
-            for (a in contributors) {
-                val scaled = (extract(a) * weights.of(a)).toInt().coerceIn(0, 255)
-                if (scaled > maxVal) maxVal = scaled
-            }
-            maxVal
-        }
-        return value.toUByte()
+        if (crossing > 1) top = maxOf(top, crossedLevel(contributors, weights, IntArray(contributors.size), 0))
+        // A crossfade between two cues at one level sums to a hair under it (102 × 0.7 + 102 × 0.3 = 101.99…).
+        return (top + 1e-6).toInt().coerceIn(0, 255).toUByte()
+    }
+
+    private fun scalarOf(a: Assignment): Int = when (val value = a.value) {
+        is AttributeValue.Slider -> value.value.toInt()
+        is AttributeValue.Setting -> value.channelValue.toInt()
+        else -> error("${a.attribute} on ${a.targetKey} mixes a level with $value")
     }
 
     /**
-     * [composeHtpScalar] with a [Handover] among [contributors] ([values] their levels): each handover's
-     * cues compose as one contributor, its going-out side the highest level as it stood, then the rule
-     * of [composeHtp] applies to that and the rest.
+     * The highest level any set of [contributors] makes that all cross with one another. [chosen]'s first
+     * [count] are the set so far, in ascending order.
      */
-    private fun composeHandoverScalar(contributors: List<Assignment>, weights: FadeWeights, values: IntArray): UByte {
-        var weightSum = 0.0
-        var scaledSum = 0.0
-        var maxScaled = 0.0
-        // Per handover: the going-out side's level and weight, and the incoming cue's level and presence.
-        val sides = HashMap<Handover, DoubleArray>(2)
-        for (i in contributors.indices) {
-            val a = contributors[i]
-            val v = values[i].toDouble()
-            val handover = weights.handoverOf(a.cueId)
-            if (handover == null) {
-                val w = weights.of(a)
-                weightSum += w
-                scaledSum += v * w
-                maxScaled = maxOf(maxScaled, v * w)
-                continue
-            }
-            val side = sides.getOrPut(handover) { DoubleArray(4) }
-            val from = if (a.cueId == handover.incomingCueId) {
-                side[2] = maxOf(side[2], v * a.fadeWeight)
-                side[3] = maxOf(side[3], a.fadeWeight)
-                handover.incomingFrom
-            } else {
-                handover.outgoingFrom[a.cueId] ?: 1.0
-            } * a.fadeWeight
-            side[0] = maxOf(side[0], v * from)
-            side[1] = maxOf(side[1], from)
+    private fun crossedLevel(contributors: List<Assignment>, weights: FadeWeights, chosen: IntArray, count: Int): Double {
+        var top = if (count > 1) blendOf(contributors, weights, chosen, count) else 0.0
+        for (i in (if (count == 0) 0 else chosen[count - 1] + 1) until contributors.size) {
+            val cueId = contributors[i].cueId
+            if ((0 until count).any { weights.share(cueId, contributors[chosen[it]].cueId) == null }) continue
+            chosen[count] = i
+            top = maxOf(top, crossedLevel(contributors, weights, chosen, count + 1))
         }
-        for ((handover, side) in sides) {
-            val e = handover.progress
-            val scaled = (1.0 - e) * side[0] + e * side[2]
-            weightSum += (1.0 - e) * side[1] + e * side[3]
-            scaledSum += scaled
-            maxScaled = maxOf(maxScaled, scaled)
+        return top
+    }
+
+    /** [chosen]'s levels, each at its least share against the others: averaged, should those come to more than 1. */
+    private fun blendOf(contributors: List<Assignment>, weights: FadeWeights, chosen: IntArray, count: Int): Double {
+        var level = 0.0
+        var shares = 0.0
+        for (i in 0 until count) {
+            val a = contributors[chosen[i]]
+            var share = 1.0
+            for (j in 0 until count) if (j != i) share = minOf(share, weights.share(a.cueId, contributors[chosen[j]].cueId) ?: 0.0)
+            level += scalarOf(a) * a.fadeWeight * share
+            shares += share
         }
-        val value = if (weightSum <= 1.0 + 1e-9) scaledSum + 1e-6 else maxScaled
-        return value.toInt().coerceIn(0, 255).toUByte()
+        return level / maxOf(1.0, shares)
     }
 
     /**
