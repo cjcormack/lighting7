@@ -26,7 +26,13 @@ import io.ktor.websocket.Frame
 import io.ktor.websocket.close
 import io.ktor.websocket.readText
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.KSerializer
@@ -172,6 +178,16 @@ class FakeCloud : Closeable {
 
     private val sessions = ConcurrentHashMap<String, DefaultWebSocketServerSession>()
 
+    /**
+     * The job Ktor serves each channel on, which [close] cancels. It outlives [channel]: Ktor closes the socket
+     * on it afterwards, and can wait there forever when the desk went away mid-write.
+     */
+    private val channels: MutableSet<Job> = ConcurrentHashMap.newKeySet()
+
+    /** The channel requests still being answered. A channel's ends once its last write is queued on its event loop. */
+    private val channelCalls = MutableStateFlow(0)
+    @Volatile private var closing = false
+
     val org = CloudOrg("org-1", "Test Org")
     val account = CloudAccount("acct-1", "admin@example.com", "Test Admin")
 
@@ -208,13 +224,21 @@ class FakeCloud : Closeable {
             intercept(ApplicationCallPipeline.Plugins) {
                 if (context.request.path() != CloudPaths.DESK_CHANNEL) return@intercept
                 channelAttempts.incrementAndGet()
-                val redirect = redirectChannelTo
-                if (redirect != null) {
-                    context.respondRedirect(redirect + CloudPaths.DESK_CHANNEL, permanent = false)
-                    finish()
-                } else if (refuseChannel) {
-                    context.respond(HttpStatusCode.ServiceUnavailable)
-                    finish()
+                // Counted before [closing] is read, so [close] sees every call it could still admit.
+                channelCalls.update { it + 1 }
+                try {
+                    val redirect = redirectChannelTo
+                    if (redirect != null) {
+                        context.respondRedirect(redirect + CloudPaths.DESK_CHANNEL, permanent = false)
+                        finish()
+                    } else if (refuseChannel || closing) {
+                        context.respond(HttpStatusCode.ServiceUnavailable)
+                        finish()
+                    } else {
+                        proceed()
+                    }
+                } finally {
+                    channelCalls.update { it - 1 }
                 }
             }
             routing {
@@ -432,7 +456,14 @@ class FakeCloud : Closeable {
     fun offer(installId: String, sid: String, accountId: String = account.id, sdp: String = "v=0 offer for $sid"): String =
         send(installId, Message.RtcOffer(sid, accountId, "$accountId@example.com", "Someone", sdp, listOf(IceServer(listOf("stun:stun.example:3478")))))
 
-    private suspend fun channel(session: DefaultWebSocketServerSession): Unit = with(session) {
+    private suspend fun channel(session: DefaultWebSocketServerSession) {
+        val job = currentCoroutineContext().job
+        channels += job
+        job.invokeOnCompletion { channels -= job }
+        if (closing) job.cancel() else serve(session)
+    }
+
+    private suspend fun serve(session: DefaultWebSocketServerSession): Unit = with(session) {
         if (channelStall) channelReleased.await()
         val nonce = UUID.randomUUID().toString()
         send(Frame.Text(Envelope(UUID.randomUUID().toString(), Message.Challenge(nonce, Timestamps.format(now()))).encode()))
@@ -497,9 +528,20 @@ class FakeCloud : Closeable {
     private suspend fun ApplicationCall.error(status: HttpStatusCode, code: String) =
         respondText(CloudJson.encodeToString(ApiError.serializer(), ApiError(code, "fake cloud: $code")), ContentType.Application.Json, status)
 
+    /**
+     * Ends the channels, then stops the server. Ktor writes a channel on its Netty event loop, and one that
+     * ends as that loop stops throws into the global coroutine handler, failing the fork's next `runTest`.
+     */
     override fun close() {
+        closing = true
         released.complete(Unit)
         channelReleased.complete(Unit)
-        server.stop(0, 500)
+        try {
+            channels.forEach { it.cancel() }
+            runBlocking { withTimeoutOrNull(10.seconds) { channelCalls.first { it == 0 } } }
+                ?: error("${channelCalls.value} of the fake cloud's channels did not end")
+        } finally {
+            server.stop(0, 500)
+        }
     }
 }
