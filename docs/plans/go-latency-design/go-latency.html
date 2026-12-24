@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>After panto: session 6 design</title>
+<meta name="claude:search" content="Design page for a lighting desk: how fast a GO pressed on a control surface reaches the light, warm, just after a start and close behind a cue edit. Shows measurements of one GO step by step, a prototype's before and after, the options, targets, a recommended order of work, answers so far and open questions.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#191919);--ink:light-dark(#191919,#efefef);--soft:light-dark(#f4f6f8,#101010);--mute:light-dark(#5c5c5c,#a6a6a6);--rule:light-dark(#dedede,#383838);--s1:light-dark(#257de0,#338ced);--s2:light-dark(#f47230,#e76624);--n:light-dark(#c2c2c2,#5a5a5a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Familjen Grotesk","Hanken Grotesk",system-ui,sans-serif;line-height:1.12;margin:0 0 .5em;text-wrap:balance}
+h1{font-size:clamp(30px,4.6vw,46px)}h2{font-size:clamp(23px,3vw,30px)}h3{font-size:19px;margin-top:1.6em}
+.band{padding:clamp(28px,4vw,52px) max(5vw,16px)}.band>*{max-width:1040px;margin-inline:auto}.soft{background:var(--soft)}
+.band>p>span,li{display:block;max-width:70ch}li{display:list-item}.lede{font-size:18px}code{overflow-wrap:anywhere;font-size:.92em}
+.note{font-size:14px;color:var(--mute)}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;margin:12px auto}.key span::before{content:"";display:inline-block;width:14px;height:14px;border-radius:3px;margin-right:6px;vertical-align:-2px;background:var(--c)}
+.g{display:grid;grid-template-columns:minmax(0,230px) minmax(0,1fr) 70px;gap:4px 14px;align-items:center;font-size:14px;margin:9px auto}
+.t{position:relative;height:16px;border-bottom:1px solid var(--rule)}.t i{position:absolute;top:2px;height:12px;border-radius:0 4px 4px 0;min-width:3px}
+.t b{position:absolute;top:-6px;bottom:-6px;width:2px;background:var(--ink)}.v{font-variant-numeric:tabular-nums}
+.r{margin:16px auto;font-size:14px}.r h4{margin:0 0 4px;font-size:15px}.r .g{margin:3px 0;grid-template-columns:78px minmax(0,1fr) 120px}
+table{border-collapse:collapse;width:100%;font-size:15px}td,th{text-align:left;vertical-align:top;padding:9px 14px 9px 0;border-bottom:1px solid var(--rule)}th{color:var(--mute);font-weight:600}td:first-child{font-weight:700}
+@media(max-width:640px){.g{grid-template-columns:minmax(0,1fr) 60px}.g .t{grid-column:1/-1;grid-row:2}.r .g{grid-template-columns:1fr auto}thead{display:none}tr{display:block;padding:10px 0;border-bottom:1px solid var(--rule)}td{display:block;border:0;padding:2px 0}}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@600;700&family=Hanken+Grotesk:wght@400;600;700&display=swap">
+</head><body>
+<header class="band soft">
+<h1>A GO is quick, except when it waits for someone else’s reading</h1>
+<p class="lede"><span>A warm GO from the X-Touch is on the wire in about 35 ms, and that is fine. The slow ones come from three queues: loading the undo history on the first press after a start, waiting behind other work for the database’s single write connection, and finishing the paperwork before listening to the next press.</span></p>
+<p><span><strong>Status:</strong> <span id="status">agreed with Chris, 24 December 2026. Nothing is implemented yet.</span></span></p>
+</header>
+
+<section class="band"><h2>What happens today</h2>
+<p><span>Measured on Sleeping Beauty in a cloud container, with its own X-Touch bindings, a pretend X-Touch and a timer on every step.</span></p>
+<h3>One warm GO, step by step</h3>
+<div id="gantt"></div>
+<div class="key"><span style="--c:var(--s1)">Working</span><span style="--c:var(--s2)">Waiting for the write connection</span><span style="--c:var(--ink)">Cue applied, 13 ms</span></div>
+<p class="note">Milliseconds from the press. The next press or fader on that X-Touch is not looked at until the last bar ends.</p>
+<ul>
+<li><strong>The light comes first, then the queue.</strong> Once the cue is applied, the thread that heard the button redraws the X-Touch’s lights. For that it asks the database where the show is, and waits 12 to 29 ms behind <em>move in dark</em>, which is planning the next move on the same connection.</li>
+<li><strong>A surface GO asks for that connection ten times</strong>, six of them before the light. Nothing it does there is a write.</li>
+<li><strong>The first press after a start loads the show’s whole undo history</strong> before doing anything else: 488 and 624 ms in two starts. No note had this. Any first press does it, a fader included. The rest of a cold GO is about 140 ms of code running for the first time.</li>
+<li><strong>A GO just behind a cue edit</strong> waits for the edit, and then for everything that re-reads the show because of it: move in dark, scenery, the run recorder, the bindings check.</li>
+<li><strong>Snap writes are not a problem.</strong> Across 6,400 writes, during crossfades and fader sweeps, the wait was 3 ms at the 99th percentile and 9 ms at worst.</li>
+<li><strong>Two GOs in a row never queue.</strong> A second GO on the same stack within 400 ms is refused already. What can wait is a GO then a fader, a flash or another stack’s button.</li>
+</ul></section>
+
+<section class="band soft"><h2>A prototype</h2>
+<p><span>The desk already has a second set of connections, for screens to read on, that never wait for a write. I moved the reads of a GO, and of the work that follows one, onto such connections, and loaded the history and every cue once before the desk reports ready. This is throwaway code, to see what it buys.</span></p>
+<div id="cmp"></div>
+<div class="key"><span style="--c:var(--n)">Now</span><span style="--c:var(--s1)">Prototype</span></div>
+<p class="note">Solid to the typical time, faint on to the worst. 12 presses each, 24 beside an edit. Light is the first Art-Net frame that changes; a frame goes out every 25 ms, so up to 25 ms of any figure is waiting for the next one.</p>
+<p><span><strong>The first GO after a start went from 654 ms to 96 ms</strong>, for 1.5 s more starting up. A warm GO barely changes: its time is its own work and the wait for the next frame.</span></p></section>
+
+<section class="band"><h2>Targets</h2>
+<table><thead><tr><th>Press to changed Art-Net</th><th>Now</th><th>Target</th></tr></thead><tbody id="targets"></tbody></table>
+<p class="note">Read on the harness in the cloud container, with no overlap from an automatic follow. The hall PC is checked once, by hand.</p>
+<h2 style="margin-top:44px">Which items are worth doing</h2>
+<table><thead><tr><th>Item</th><th>Recommendation</th><th>The alternative</th></tr></thead><tbody id="items"></tbody></table></section>
+
+<section class="band soft"><h2>The order</h2>
+<table><thead><tr><th>Session</th><th>What it does</th><th>The figure it moves</th></tr></thead><tbody id="order"></tbody></table>
+<h3>Rules the work keeps</h3>
+<ul>
+<li>A GO’s reads get connections of their own, not the four the screens use, so a wall of tablets reloading cannot stand in front of a GO.</li>
+<li>Anything that reads and then writes on what it read stays on the write connection.</li>
+<li>Crossing from one act’s stack to the next, and starting the show, do write. They can still wait behind a long write, which is for the sync design (session 10) to shorten.</li>
+</ul></section>
+
+<section class="band"><h2>Answers so far</h2><div id="answers"><ul>
+<li><strong>Targets:</strong> as in the table above. Making a warm GO faster too, and fixing only the two worst cases, were declined.</li>
+<li><strong>A GO’s reads:</strong> read connections of their own. Answering from memory, now or as a planned follow-up, was declined.</li>
+<li><strong>Harness:</strong> trimmed, with the pretend X-Touch. The full note, and leaving the X-Touch out, were declined.</li>
+<li><strong>Starting up:</strong> warm before the desk says ready, 1 to 2 s longer. Warming just after ready was declined.</li>
+<li><strong>Order:</strong> presses and faders act strictly in the order made; the work that follows a GO runs in a queue of its own, also in order. Letting faders overtake, and leaving the work on the button, were declined.</li>
+<li><strong>Input queue:</strong> a press or release is never dropped, and waiting moves of one fader merge into the latest. A thread per device, and doing nothing, were declined.</li>
+<li><strong>Snap writes:</strong> dropped, unless the harness ever shows a wait over 20 ms.</li>
+<li><strong>Sessions:</strong> five, in the order above. Warm start second, and tracing last, were declined.</li></ul></div>
+<h2 style="margin-top:36px">Still open</h2><div id="open"><p>Nothing. The design is agreed.</p></div>
+<p class="note"><strong>Not measured:</strong> a real X-Touch, Windows, the hall PC, or a sync running beside a GO. <code>AP-EDIT-HOLDS-WRITER</code> stays with UI latency session 4, which makes the edit itself shorter; here a GO stops waiting for it.</p></section>
+
+<script>{
+const $=i=>document.getElementById(i);
+const G=[["Read the show and the cue",0.5,10.4,0],["Apply the cue",10.4,13.4,0],["Work out what is next",13.4,14.8,0],["Redraw the X-Touch: wait",14.9,28.6,1],["Redraw, scenery, run record",28.6,31.4,0]];
+$('gantt').innerHTML=G.map(([n,a,b,w])=>`<div class="g" title="${n}: ${a} to ${b} ms"><span>${n}</span><div class="t"><i style="left:${a/34*100}%;width:${(b-a)/34*100}%;background:var(${w?'--s2':'--s1'})"></i><b style="left:${13.4/34*100}%"></b></div><span class="v">${(b-a).toFixed(1)} ms</span></div>`).join('');
+const C=[["Warm GO to light",[37,56],[32,52]],["GO beside a cue edit, to light",[52,142],[24,50]],["Button’s thread busy, warm GO",[40,61],[20,26]],["A fader moved straight after a GO, until it acts",[27,59],[14,25]]];
+const bar=(l,[p,m],c)=>`<div class="g" title="${l}: typical ${p} ms, worst ${m} ms"><span>${l}</span><div class="t"><i style="left:0;width:${m/150*100}%;background:var(${c});opacity:.35"></i><i style="left:0;width:${p/150*100}%;background:var(${c})"></i></div><span class="v">${p}, worst ${m} ms</span></div>`;
+$('cmp').innerHTML=C.map(([n,a,b])=>`<div class="r"><h4>${n}</h4>${bar('Now',a,'--n')}${bar('Prototype',b,'--s1')}</div>`).join('');
+const row=r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`;
+$('targets').innerHTML=[["Warm GO","95% within 56 ms","95% within 55 ms, none over 75"],["First GO after a start","654 ms","Within 120 ms"],["GO beside a cue edit","Worst 142 ms","The same as warm"],["The next press or fader behind a GO, until it acts","Worst 59 ms","95% within 20 ms, none over 40"]].map(row).join('');
+$('items').innerHTML=[
+["Soak harness","<strong>Do, trimmed.</strong> One script that runs two builds on copies of one show, a minute per scenario or hours as a soak, over the web, OSC and a pretend X-Touch built into the desk behind a start-up switch. Probe channels, edits, screens and sync are in.","The full note: JACK for the X-Touch (Linux only, loses 2% of messages), Java Flight Recorder, a CPU sampler and Sentry captures. Or no surface path."],
+["Tracing a surface press","<strong>Do.</strong> The hall’s own figures then show where a slow press went, and split the light from the paperwork.","Rely on the harness, which never sees the hall."],
+["GO from memory","<strong>Do as reader connections</strong>, with the reads before the light gathered into one. The waiting goes, and nothing can be out of date.","Keep the answers in memory. Perhaps 5 to 8 ms quicker when warm, but every edit, undo and sync must refresh the copy, and a miss fires the wrong cue."],
+["GO holds the surface","<strong>Do.</strong> After the light, hand the follow-on work to one queue and listen for the next press.","Stop at reader connections, which already halve it."],
+["Input thread per surface","<strong>Do the small part.</strong> A press or release is never dropped, and only waiting fader moves are merged. In 400 fast fader moves with GOs among them, nothing overflowed.","A thread and three queues per device, as noted."],
+["Cold start","<strong>Do.</strong> Load the history and rehearse each cue’s reading before the desk reports ready.","Do it just after ready, so starting up is no longer but the first presses may be slow."],
+["Snap writes","<strong>Drop.</strong> 9 ms at worst.","Return to it if the harness ever shows a wait over 20 ms."]].map(row).join('');
+$('order').innerHTML=[["1. The harness","Script, probe channels, pretend X-Touch, and a baseline recorded in the docs.","None: it sets them. Session 10’s sync design can use it at once."],["2. Tracing","A trace per surface press, light and paperwork timed apart, and connections counted per press.","None: the hall’s view of the same figures."],["3. Reads off the write connection","A GO’s reads and its followers’ reads, on connections of their own.","GO beside an edit"],["4. A warm start","History and cues ready before the desk is.","First GO after a start"],["5. Listen sooner","Follow-on work leaves the button’s thread, in order. Presses never dropped.","The next press behind a GO"]].map(row).join('');
+}</script>
+</body></html>

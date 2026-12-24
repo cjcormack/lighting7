@@ -322,6 +322,8 @@ those down is session 8's, with [`FU-TIMELINE-CLICK-SLOWED`](followups.md#fu-tim
 - **The stack list:** its read in a fixed number of queries, whatever the number of stacks.
 - **Re-measure `AP-EDIT-HOLDS-WRITER`:** the journal is the likely cause of a GO delayed by an edit, and
   unproven. Close the item if the delay has gone; otherwise record what was found in it.
+  [`go-latency-plan.md`](go-latency-plan.md) session 3 takes a GO's reads off the writer, so if it has landed, time the edit's hold on
+  the writer as well as the GO.
 - **Budget:** a real save within 1.5× of its dry run.
 - **Tests:** narrowed export equal to full, over every folder and every kind of write the rich project
   fixture can make; undo and redo unchanged; query counts for a save and for the stack list.
@@ -395,8 +397,7 @@ messages stay.
 ## 7. Explicitly out of scope
 
 - A different data library, or a local database in the browser.
-- GO's own path, the surfaces and sync: `AP-GO-FROM-MEMORY`, `AP-SURFACE-INPUT-THREAD` and
-  `AP-SYNC-SHOW-SAFE` keep their own items.
+- GO's own path and the surfaces, which are [`go-latency-plan.md`](go-latency-plan.md)'s, and sync, `AP-SYNC-SHOW-SAFE`.
 - Moving the undo history out of the commit.
 - Editing with no desk. Unsaved changes are held to survive a stall, not to work offline.
 - The programmer's live values, which go over the WebSocket, and the cue editor's own drafting, which

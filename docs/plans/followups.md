@@ -170,6 +170,7 @@ is nothing to pick up, and the reasoning is there so the idea isn't re-litigated
 | [`FU-MOVE-IN-DARK-LOOSE`](#fu-move-in-dark-loose) | Trigger | Cues | an operator needs a loose cue fire to land its dark heads in place |
 | [`FU-CUE-RESTART-STALE-TICK`](#fu-cue-restart-stale-tick) | Ready | Cues | — |
 | [`AP-EDIT-HOLDS-WRITER`](#ap-edit-holds-writer) | Blocked | Cues, database | [`ui-latency-plan.md`](ui-latency-plan.md) session 4 |
+| [`AP-SNAP-WRITE-DIRECT`](#ap-snap-write-direct) | Rejected | DMX | decision record: reopen only if the soak harness shows a snap write waiting over 20 ms |
 | [`FU-CUE-ROW-TIMING`](#fu-cue-row-timing) | Trigger | Cues | an operator needs a per-row fade set from the Show view |
 | [`FU-UPDATE-STAGE-TIMED`](#fu-update-stage-timed) | Trigger | Cues | an operator edits a live cue's timed FX or timed layer and expects *Update stage* to send it |
 | [`FU-UPDATE-STAGE-EFFECT-RAMP`](#fu-update-stage-effect-ramp) | Trigger | Cues | an operator sees the base under a running FX jump on *Update stage* rather than fade |
@@ -3438,6 +3439,23 @@ To reproduce: with Act 1 running, send `PATCH /api/rest/projects/24/cues/35 {"no
 response) to find what holds the writer, and move it off the writer or into the edit's own transaction.
 [`ui-latency-plan.md`](ui-latency-plan.md) session 4 cuts the journal's share and re-measures this.
 It closes this item if the delay has gone, and otherwise records here what it found.
+
+**Seen on 2026-12-24**, in the [GO latency design](go-latency-design/INDEX.md): behind the edit's own commit, work that only reads
+queues on the writer in front of the GO. It is move in dark's plan, scenery, the run recorder's check, the bindings' health, and the palette and Look snapshots. A GO
+beside an edit took up to 142 ms to Art-Net. [`go-latency-plan.md`](go-latency-plan.md) session 3 moves that work, and the GO's own
+reads, to read-only connections. The edit's own hold on the writer is what is left here.
+
+### `AP-SNAP-WRITE-DIRECT`
+
+**A snap write that skips the changer pool** · **Rejected** · the MIDI latency investigation, decided 2026-12-24 in the
+[GO latency design](go-latency-design/INDEX.md)
+
+The idea: `ControllerTransaction.apply()` blocks until each channel's changer has taken the write, and in a big crossfade the
+changers are busy with fade steps, so a write with no fade could go straight to `currentValues`.
+
+Measured on *Sleeping Beauty*, in crossfades and fader sweeps, skipping the pool would gain nothing. Over 2,335 calls the 99th percentile
+was 3.2 ms and the worst 8.9 ms. The FX pass's 4,116 were quicker, 6.5 ms at worst. Reopen it only if the soak harness
+([`go-latency-plan.md`](go-latency-plan.md) session 1) shows a wait over 20 ms: its report gives the wait inside `apply()`.
 
 ## History
 
