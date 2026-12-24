@@ -14,15 +14,15 @@ Twenty-four items were held back during the run, each with why it waited and wha
 are of two kinds. Some say what to change and need one PR. Others need a choice from Chris, or several
 PRs, before anyone writes code. This plan implements the first kind and plans the second.
 
-One of the twenty-four, `AP-EDIT-HOLDS-WRITER`, is already part of another plan (§7). The other
+One of the twenty-four, `AP-EDIT-HOLDS-WRITER`, has no session of its own (§7). The other
 twenty-three are in the sessions below.
 
 Two things outside this plan set part of its order:
 
 - [`cue-transitions-plan.md`](cue-transitions-plan.md) session 3 puts a strobe channel on a fading lane, so
   it waits for [`stepped-channels-plan.md`](stepped-channels-plan.md), which session 2 here designs.
-- [`ui-latency-plan.md`](ui-latency-plan.md) session 4 re-measures how long a cue edit delays a GO, which
-  session 6 here reads if it has landed.
+- [`ui-latency-plan.md`](ui-latency-plan.md) session 4 re-measured how long a cue edit delays a GO, which
+  session 6 here reads.
 
 ## 2. Decisions
 
@@ -218,7 +218,7 @@ Takes [`AP-SOAK-HARNESS`](#ap-soak-harness), [`AP-MIDI-TRACING`](#ap-midi-tracin
 - The order. Measuring comes before the changes it judges.
 - How far the soak harness goes: which parts of its note are in, and whether the surface path is.
 - What order surface input keeps once the work after a GO leaves the input thread.
-- What is left of `AP-EDIT-HOLDS-WRITER`, if UI latency session 4 has re-measured it.
+- What is left of `AP-EDIT-HOLDS-WRITER`: UI latency session 4 found the reads that hold the writer after an edit.
 
 **Hand over:** a plan whose sessions each name the figure they move, and a harness the sync plan (session 10)
 can use.
@@ -759,8 +759,8 @@ operator can change. The booked curtain is no guide on its own. Two of the panto
 
 ## 7. Explicitly out of scope
 
-- **A cue edit delaying the next GO.** `AP-EDIT-HOLDS-WRITER` is re-measured by
-  [`ui-latency-plan.md`](ui-latency-plan.md) session 4. Its note is in
+- **A cue edit delaying the next GO.** `AP-EDIT-HOLDS-WRITER` was re-measured by
+  [`ui-latency-plan.md`](ui-latency-plan.md) session 4, which left it open. Its note is in
   [`followups.md`](followups.md#ap-edit-holds-writer).
 - **Implementing a design here.** A design session's work belongs to the plan it hands to.
 - **Transition lanes and the *Transition* tab**, which are the cue transitions plan's.

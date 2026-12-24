@@ -17,6 +17,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import org.jetbrains.exposed.v1.core.Column
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
@@ -24,7 +25,10 @@ import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
+import org.jetbrains.exposed.v1.core.count
 import org.jetbrains.exposed.v1.core.dao.id.EntityID
+import org.jetbrains.exposed.v1.core.dao.id.IdTable
+import org.jetbrains.exposed.v1.dao.with
 import uk.me.cormack.lighting7.fx.CueStackManager
 import uk.me.cormack.lighting7.fx.CueEntryRef
 import uk.me.cormack.lighting7.fx.stackEntryPositions
@@ -48,9 +52,11 @@ internal fun Route.routeApiRestProjectCueStacks(state: State) {
             val isCurrentProject = state.isCurrentProject(project)
             val manager = state.show.cueStackManager
             val stacks = transaction(state.database) {
-                DaoCueStack.find { DaoCueStacks.project eq project.id }
+                val listed = DaoCueStack.find { DaoCueStacks.project eq project.id }
                     .orderBy(DaoCueStacks.sortOrder to SortOrder.ASC, DaoCueStacks.name to SortOrder.ASC)
-                    .map { it.toCueStackDetails(isCurrentProject, manager) }
+                    .toList()
+                val content = StackListContent(listed)
+                listed.map { it.toCueStackDetails(isCurrentProject, manager, content) }
             }
             call.respond(stacks)
         }
@@ -1026,16 +1032,49 @@ data class SortByNumberResponse(
 
 // ─── Entity helpers ────────────────────────────────────────────────────
 
+/**
+ * What the details of [stacks] are drawn from, read for all of them in a fixed number of queries. Must
+ * be made, and read, inside one transaction.
+ */
+private class StackListContent(stacks: List<DaoCueStack>) {
+    private val entriesByStack = if (stacks.isEmpty()) emptyMap() else {
+        DaoCueStackEntry.find { DaoCueStackEntries.stack inList stacks.map { it.id } }.groupBy { it.stackId }
+    }
+    private val cueIds = entriesByStack.values.flatten().mapNotNullTo(LinkedHashSet()) { it.cueId }.map { EntityID(it, DaoCues) }
+
+    val cuesById = if (cueIds.isEmpty()) emptyMap() else DaoCue.find { DaoCues.id inList cueIds }.associateBy { it.id.value }
+    val sceneryByCue = cueSceneryByCue(cueIds).also { it.values.flatten().with(DaoCueSceneryRow::element) }
+    private val sceneryByStack = if (stacks.isEmpty()) emptyMap() else {
+        DaoCueStackSceneryRow.find { DaoCueStackScenery.stack inList stacks.map { it.id } }
+            .with(DaoCueStackSceneryRow::element)
+            .sortedWith(compareBy({ it.sortOrder }, { it.id.value }))
+            .groupBy { it.readValues[DaoCueStackScenery.stack].value }
+    }
+    val layerCounts = countByCue(DaoCueLayers, DaoCueLayers.cue)
+    val fxCounts = countByCue(DaoCueAdHocFx, DaoCueAdHocFx.cue)
+
+    fun entriesOf(stack: DaoCueStack): List<DaoCueStackEntry> = entriesByStack[stack.id.value].orEmpty().sortedWith(ENTRY_ORDER)
+
+    fun sceneryOf(stack: DaoCueStack): List<DaoCueStackSceneryRow> = sceneryByStack[stack.id.value].orEmpty()
+
+    private fun countByCue(table: IdTable<Int>, cue: Column<EntityID<Int>>): Map<Int, Int> {
+        if (cueIds.isEmpty()) return emptyMap()
+        val count = table.id.count()
+        return table.select(cue, count).where { cue inList cueIds }.groupBy(cue).associate { it[cue].value to it[count].toInt() }
+    }
+}
+
 private fun DaoCueStack.toCueStackDetails(
     isCurrentProject: Boolean,
     manager: CueStackManager,
+    content: StackListContent = StackListContent(listOf(this)),
 ): CueStackDetails {
-    val entries = entriesOf(this)
-    val cueIds = entries.mapNotNull { it.cueId }
-    val sceneryByCue = cueSceneryByCue(cueIds.map { EntityID(it, DaoCues) })
-    val cuesById = if (cueIds.isEmpty()) emptyMap() else DaoCue.find { DaoCues.id inList cueIds }.associateBy { it.id.value }
-    val orderedCues = entries.mapIndexed { position, entry ->
-        entry.toCueStackCueEntry(sceneryByCue, position, entry.cueId?.let(cuesById::get))
+    val orderedCues = content.entriesOf(this).mapIndexed { position, entry ->
+        val cueId = entry.cueId
+        entry.toCueStackCueEntry(
+            content.sceneryByCue, position, cueId?.let(content.cuesById::get),
+            layerCount = content.layerCounts[cueId] ?: 0, adHocFxCount = content.fxCounts[cueId] ?: 0,
+        )
     }
     val ordered = orderedCues.mapNotNull { row -> row.id?.let { CueEntryRef(row.entryId, it) } }
     // The list overload: the entries are already loaded here, and the rules stay in the tracker
@@ -1058,7 +1097,7 @@ private fun DaoCueStack.toCueStackDetails(
         nextEntryId = next?.entryId,
         canEdit = isCurrentProject,
         canDelete = isCurrentProject,
-        scenery = stackSceneryOf(id).map { it.toDto() },
+        scenery = content.sceneryOf(this).map { it.toDto() },
         moveInDark = moveInDarkSettings.toDto(),
         inRunningOrder = inRunningOrder,
         releaseAtEnd = releaseAtEnd,
@@ -1103,12 +1142,15 @@ private suspend fun io.ktor.server.application.ApplicationCall.respondMoveInDark
 
 /**
  * One entry as a row of its stack's list. [position] is its index in the list, read once by the
- * caller rather than per row; [cue] likewise, when the caller has loaded the stack's cues at once.
+ * caller rather than per row; [cue] and its counts likewise, when the caller has loaded the stack's
+ * cues at once.
  */
 internal fun DaoCueStackEntry.toCueStackCueEntry(
     sceneryByCue: Map<Int, List<DaoCueSceneryRow>>,
     position: Int = entriesOfStack(stack.id).indexOfFirst { it.id == id }.coerceAtLeast(0),
     cue: DaoCue? = this.cue,
+    layerCount: Int = cue?.layers?.count()?.toInt() ?: 0,
+    adHocFxCount: Int = cue?.adHocFx?.count()?.toInt() ?: 0,
 ): CueStackCueEntry {
     if (isMarker || cue == null) {
         return CueStackCueEntry(
@@ -1129,8 +1171,8 @@ internal fun DaoCueStackEntry.toCueStackCueEntry(
         cueUuid = cue.uuid.toString(),
         name = cue.name,
         sortOrder = position,
-        layerCount = cue.layers.count().toInt(),
-        adHocFxCount = cue.adHocFx.count().toInt(),
+        layerCount = layerCount,
+        adHocFxCount = adHocFxCount,
         autoAdvance = autoAdvance,
         autoAdvanceDelayMs = autoAdvanceDelay?.toMillis(),
         fadeDurationMs = cue.fadeDuration?.toMillis(),

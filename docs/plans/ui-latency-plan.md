@@ -100,7 +100,7 @@ put it back on a refusal.
 | The same, browser slowed four times | 863 ms | 100 ms | missed in 3 (151 to 201 ms); 8 |
 | Requests per toggle, in the window that made it | 11 | 1 | 5 |
 | Another Show window, per cue edit | about 1.8 MB | the named records | 5 |
-| A real save against its dry run | 3.3× | 1.5× | 4 |
+| A real save against its dry run | 3.3× | 1.5× | 4 for the save (1.0×); 2.0× with the reads its answer carries; 8 |
 | A hung save to a warning | never | 1 s | 2 |
 
 Session 2 stops the click waiting for the desk, and session 3 brings the drawing cost down to about the
@@ -152,8 +152,8 @@ its PR and its section here.
 |---|---|---|---|---|---|
 | 1 | Measure, and stop the waste | merged | `claude/dazzling-archimedes-7bmf54` | [#600](https://github.com/cjcormack/lighting7/pull/600) | c7563ce7 |
 | 2 | The Timeline draws at once | merged | `claude/stoic-fermi-kg4hfn` | [#607](https://github.com/cjcormack/lighting7/pull/607) | aaf8a15a |
-| 3 | Sheets redraw only what changed | in review | `claude/nifty-carson-99oof6` | | |
-| 4 | A cheaper commit | planned | | | |
+| 3 | Sheets redraw only what changed | merged | `claude/nifty-carson-99oof6` | [#610](https://github.com/cjcormack/lighting7/pull/610) | 5a2238e5 |
+| 4 | A cheaper commit | in review | `claude/youthful-brown-r5ok3v` | | |
 | 5 | Messages that name records | planned | | | |
 | 6 | Cue table and stack edits | planned | | | |
 | 7 | Library and patch lists | planned | | | |
@@ -328,6 +328,39 @@ those down is session 8's, with [`FU-TIMELINE-CLICK-SLOWED`](followups.md#fu-tim
 - **Docs:** `docs/undo-engineering.md`; `FU-HISTORY-RESTAGE-COST` closed.
 - **Checks:** the full `./gradlew test` locally, since every write goes through the journal.
 
+**Measured** on one cloud container, *Sleeping Beauty* Act 1, a fresh desk for each run, three runs a side.
+*Before* is `9252f89f`. Each edit is one palette put on or taken off one cell, dry and real in turn, 60 of each a
+run. The columns give each run's median.
+
+| Measure | Before | After |
+|---|---|---|
+| The batch as a dry run | 57, 53, 50 ms | 55, 61, 57 ms |
+| The same for real, with the reads its answer carries | 196, 199, 186 ms | 112, 131, 112 ms |
+| The two as a ratio | 3.5, 3.8, 3.7× | 2.0, 2.1, 2.0× |
+| A cue's notes saved | 65, 66, 64 ms | 33, 40, 36 ms |
+| The stack list | 32, 31, 28 ms | 11, 15, 12 ms |
+| A GO 100 to 150 ms after a cue edit, two runs of 100 | 23, 23 ms | 22, 24 ms |
+| A GO with no edit before it | 16, 16 ms | 15, 16 ms |
+
+**The save meets the budget; the request does not.** Timed inside the desk, the batch and its commit take 45 ms
+against 44 ms for the dry run, and the journal 1.6 ms of that. The rest of the request is the three reads
+session 2 put in the answer: 15 ms for the entries, 11 ms for the rig cells and 22 ms for Move in dark. They run
+after the commit, on the screens' connections, so nothing queues behind them. Session 8 has them.
+
+**`AP-EDIT-HOLDS-WRITER` stays open.** An edit adds about 7 ms to the next GO, the same before and after, so the
+journal was not the cause: it runs inside the commit, before the edit answers. Neither build showed the
+item's 141 ms at p95. For about 200 ms after the answer the desk's own listeners to the cue list read on the
+writer's connection; the item names them.
+
+**Where the plan was wrong:**
+
+- Knowing the touched rows takes more than the statements: a deleted or moved embedded row no longer says
+  whose it was. SQLite triggers on the desk's own connection note it as each row changes.
+- Deleting a record changes what others write, where they name it. Such a commit exports every folder it
+  touched whole.
+- A record's row id can change with nothing else, when it is deleted and written again as it was. The history's cache
+  now follows it, or a later delete would be missed.
+
 ### Session 5 — Messages that name records
 
 - **The message (D6):** `records.changed` after each commit, with the records, the window that made the
@@ -380,6 +413,8 @@ those down is session 8's, with [`FU-TIMELINE-CLICK-SLOWED`](followups.md#fu-tim
   changing what is recorded.
 - **What sessions 4 to 7 leave:** each adds a line here for any budget it misses or slow path it finds and
   does not fix.
+  - Session 4: a timeline edit's answer spends about 48 ms on its three reads, 22 of them planning Move in
+    dark for the whole stack. With them a real save is 2.0× its dry run, against 1.5×.
 - **Budget:** 100 ms from click to drawn with the browser slowed four times, and still 50 ms at full speed.
 - **Tests:** redraw counts for whatever is fixed.
 - **Docs:** `frontend/docs/ui-kit.md` if a rule changes; `docs/observability-engineering.md` if replay does;
@@ -404,8 +439,9 @@ messages stay.
 
 ## 8. Follow-ups
 
-- Session 1 takes `AP-SHOW-GO-REFETCH`. Session 4 takes `FU-HISTORY-RESTAGE-COST` and re-measures
-  `AP-EDIT-HOLDS-WRITER`. Each session closes its own.
+- Session 1 takes `AP-SHOW-GO-REFETCH`. Session 4 takes `FU-HISTORY-RESTAGE-COST`. Each session
+  closes its own. Session 4 re-measured
+  [`AP-EDIT-HOLDS-WRITER`](followups.md#ap-edit-holds-writer), found its cause outside the journal, and left it open.
 - Session 3 missed the 100 ms budget with the browser slowed four times (151 to 201 ms).
   Session 8 takes the rest, as [`FU-TIMELINE-CLICK-SLOWED`](followups.md#fu-timeline-click-slowed).
 - The `AP-` items were held until the pantomime run is over. Merging a session changes no running desk;

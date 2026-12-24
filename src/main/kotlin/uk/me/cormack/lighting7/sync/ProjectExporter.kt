@@ -43,13 +43,7 @@ import uk.me.cormack.lighting7.sync.dto.ShowOverrideJson
 import uk.me.cormack.lighting7.venue.VenuePins
 import uk.me.cormack.lighting7.routes.typedNumber
 import org.jetbrains.exposed.v1.core.eq
-import uk.me.cormack.lighting7.models.cueSceneryOf
-import uk.me.cormack.lighting7.models.cueEventsOf
 import uk.me.cormack.lighting7.models.DaoCueEvent
-import uk.me.cormack.lighting7.models.lookSceneryOf
-import uk.me.cormack.lighting7.models.stackSceneryOf
-import uk.me.cormack.lighting7.models.rigColumnsOf
-import uk.me.cormack.lighting7.models.extraPlacementsOf
 import uk.me.cormack.lighting7.models.storedParamsObject
 import uk.me.cormack.lighting7.models.warnMalformedBuskPad
 import uk.me.cormack.lighting7.models.warnMalformedBuskRigTile
@@ -110,7 +104,95 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
 import uk.me.cormack.lighting7.models.CueStackEntryKind
-import uk.me.cormack.lighting7.models.entriesOf
+import org.jetbrains.exposed.v1.core.Column
+import org.jetbrains.exposed.v1.core.and
+import org.jetbrains.exposed.v1.core.dao.id.EntityID
+import org.jetbrains.exposed.v1.core.inList
+import org.jetbrains.exposed.v1.core.innerJoin
+import org.jetbrains.exposed.v1.dao.IntEntityClass
+import org.jetbrains.exposed.v1.jdbc.select
+import uk.me.cormack.lighting7.models.DaoBuskBank
+import uk.me.cormack.lighting7.models.DaoBuskBanks
+import uk.me.cormack.lighting7.models.DaoBuskColumn
+import uk.me.cormack.lighting7.models.DaoBuskColumns
+import uk.me.cormack.lighting7.models.DaoBuskPad
+import uk.me.cormack.lighting7.models.DaoBuskPads
+import uk.me.cormack.lighting7.models.DaoBuskPage
+import uk.me.cormack.lighting7.models.DaoBuskPages
+import uk.me.cormack.lighting7.models.DaoBuskRigRow
+import uk.me.cormack.lighting7.models.DaoBuskRigRows
+import uk.me.cormack.lighting7.models.DaoBuskRigTile
+import uk.me.cormack.lighting7.models.DaoBuskRigTiles
+import uk.me.cormack.lighting7.models.DaoControlSurfaceBinding
+import uk.me.cormack.lighting7.models.DaoControlSurfaceBindings
+import uk.me.cormack.lighting7.models.DaoCueAdHocFx
+import uk.me.cormack.lighting7.models.DaoCueAdHocFxEntity
+import uk.me.cormack.lighting7.models.DaoCueAttributeAssignment
+import uk.me.cormack.lighting7.models.DaoCueAttributeAssignments
+import uk.me.cormack.lighting7.models.DaoCueEvents
+import uk.me.cormack.lighting7.models.DaoCueLayer
+import uk.me.cormack.lighting7.models.DaoCueLayers
+import uk.me.cormack.lighting7.models.DaoCueSlot
+import uk.me.cormack.lighting7.models.DaoCueSlots
+import uk.me.cormack.lighting7.models.DaoCueStack
+import uk.me.cormack.lighting7.models.DaoCueStackEntries
+import uk.me.cormack.lighting7.models.DaoCueStackEntry
+import uk.me.cormack.lighting7.models.DaoCueStackRigColumn
+import uk.me.cormack.lighting7.models.DaoCueStackRigColumns
+import uk.me.cormack.lighting7.models.DaoCueStackScenery
+import uk.me.cormack.lighting7.models.DaoCueStacks
+import uk.me.cormack.lighting7.models.DaoCueTrigger
+import uk.me.cormack.lighting7.models.DaoCueTriggers
+import uk.me.cormack.lighting7.models.DaoCues
+import uk.me.cormack.lighting7.models.DaoFixtureGroup
+import uk.me.cormack.lighting7.models.DaoFixtureGroupMember
+import uk.me.cormack.lighting7.models.DaoFixtureGroupMembers
+import uk.me.cormack.lighting7.models.DaoFixtureGroups
+import uk.me.cormack.lighting7.models.DaoFixturePatch
+import uk.me.cormack.lighting7.models.DaoFixturePatchPlacement
+import uk.me.cormack.lighting7.models.DaoFixturePatches
+import uk.me.cormack.lighting7.models.DaoFxDefinition
+import uk.me.cormack.lighting7.models.DaoFxDefinitions
+import uk.me.cormack.lighting7.models.DaoLook
+import uk.me.cormack.lighting7.models.DaoLookFx
+import uk.me.cormack.lighting7.models.DaoLookFxEntity
+import uk.me.cormack.lighting7.models.DaoLookRow
+import uk.me.cormack.lighting7.models.DaoLookRows
+import uk.me.cormack.lighting7.models.DaoLookScenery
+import uk.me.cormack.lighting7.models.DaoLooks
+import uk.me.cormack.lighting7.models.DaoPalette
+import uk.me.cormack.lighting7.models.DaoPaletteFx
+import uk.me.cormack.lighting7.models.DaoPaletteFxEntity
+import uk.me.cormack.lighting7.models.DaoPaletteRow
+import uk.me.cormack.lighting7.models.DaoPaletteRows
+import uk.me.cormack.lighting7.models.DaoPalettes
+import uk.me.cormack.lighting7.models.DaoParkedChannel
+import uk.me.cormack.lighting7.models.DaoParkedChannels
+import uk.me.cormack.lighting7.models.DaoPromptBookAnchor
+import uk.me.cormack.lighting7.models.DaoPromptBookAnchors
+import uk.me.cormack.lighting7.models.DaoPromptBookAnnotation
+import uk.me.cormack.lighting7.models.DaoPromptBookAnnotations
+import uk.me.cormack.lighting7.models.DaoPromptBookBookmark
+import uk.me.cormack.lighting7.models.DaoPromptBookBookmarks
+import uk.me.cormack.lighting7.models.DaoRigging
+import uk.me.cormack.lighting7.models.DaoRiggings
+import uk.me.cormack.lighting7.models.DaoScript
+import uk.me.cormack.lighting7.models.DaoScripts
+import uk.me.cormack.lighting7.models.DaoSpeedMaster
+import uk.me.cormack.lighting7.models.DaoSpeedMasters
+import uk.me.cormack.lighting7.models.DaoStageElement
+import uk.me.cormack.lighting7.models.DaoStageElements
+import uk.me.cormack.lighting7.models.DaoStageRegion
+import uk.me.cormack.lighting7.models.DaoStageRegions
+import uk.me.cormack.lighting7.models.DaoStageViewpoint
+import uk.me.cormack.lighting7.models.DaoStageViewpoints
+import uk.me.cormack.lighting7.models.DaoSurfaceJob
+import uk.me.cormack.lighting7.models.DaoSurfaceJobs
+import uk.me.cormack.lighting7.models.DaoUniverseConfig
+import uk.me.cormack.lighting7.models.DaoUniverseConfigs
+import uk.me.cormack.lighting7.models.cueSceneryByCue
+import uk.me.cormack.lighting7.models.drawable
+import uk.me.cormack.lighting7.models.extraPlacementsByPatch
 
 /**
  * Exports a project's portable graph as canonical JSON: to a folder of files ([export]), or any of
@@ -217,7 +299,7 @@ class ProjectExporter(private val state: State) {
                 InstallsJson(installs = installs),
             )
 
-            KINDS.forEach { it.write(project, sink) }
+            KINDS.forEach { it.write(project, null, sink) }
 
             // Capture the referenced script-PDF hashes; the actual (up-to-100MB) copy
             // happens AFTER the transaction commits so it never holds the DB write lock.
@@ -241,13 +323,21 @@ class ProjectExporter(private val state: State) {
      * Write [projectId]'s records of [folders] — each a [RecordKind.folder] — to [sink], in one
      * transaction (the caller's, when there is one). [export] is every folder into a [DirSink].
      */
-    fun exportKinds(projectId: Int, folders: Set<String>, sink: RecordSink) {
-        val unknown = folders - FOLDERS
+    fun exportKinds(projectId: Int, folders: Set<String>, sink: RecordSink) =
+        exportRows(projectId, folders.associateWith { null }, sink)
+
+    /**
+     * Write [projectId]'s records of the folders [rows] names to [sink], as [exportKinds] does, but only
+     * those read from the row ids given for their folder: null is the whole folder. An id that is no
+     * record of the project's writes nothing.
+     */
+    fun exportRows(projectId: Int, rows: Map<String, Set<Int>?>, sink: RecordSink) {
+        val unknown = rows.keys - FOLDERS
         require(unknown.isEmpty()) { "No record kind for folder(s) $unknown" }
         transaction(state.database) {
             val project = DaoProject.findById(projectId)
                 ?: throw IllegalArgumentException("Project not found: $projectId")
-            KINDS.filter { it.folder in folders }.forEach { it.write(project, sink) }
+            KINDS.filter { it.folder in rows }.forEach { it.write(project, rows[it.folder], sink) }
         }
     }
 
@@ -282,43 +372,85 @@ class ProjectExporter(private val state: State) {
 
     /**
      * One record folder of the export: [folder], and how [write] puts a project's records of it to a
-     * sink. [tables] are the tables its records are made of, from [SyncDispositions].
+     * sink, all of them or only those of the row ids it is given. [tables] are the tables its records
+     * are made of, from [SyncDispositions].
+     *
+     * A kind reads in a fixed number of queries, however many records it writes: what a record embeds
+     * or names is loaded for all of them at once ([childrenOf], `with`), never record by record.
      */
-    class RecordKind(val folder: String, val write: (DaoProject, RecordSink) -> Unit) {
+    class RecordKind(val folder: String, val write: (DaoProject, Set<Int>?, RecordSink) -> Unit) {
         val tables: Set<Table> get() = SyncDispositions.tablesOf(folder)
     }
 
     companion object {
         private val logger = LoggerFactory.getLogger(ProjectExporter::class.java)
 
+        /** The rows of a table that belong to a project: all of them, or those of the ids given. */
+        private fun <E : IntEntity> rowsOf(entities: IntEntityClass<E>, project: Column<EntityID<Int>>): (DaoProject, Set<Int>?) -> List<E> =
+            { owner, ids -> entities.owned(project, owner.id, ids) }
+
+        /** As [rowsOf], for the prompt book's children: a project has at most one book. */
+        private fun <E : IntEntity> bookRowsOf(entities: IntEntityClass<E>, book: Column<EntityID<Int>>): (DaoProject, Set<Int>?) -> List<E> =
+            { project, ids -> project.promptBook?.let { entities.owned(book, it.id, ids) }.orEmpty() }
+
+        private fun <E : IntEntity> IntEntityClass<E>.owned(column: Column<EntityID<Int>>, owner: EntityID<Int>, ids: Set<Int>?): List<E> =
+            find { if (ids == null) column eq owner else (column eq owner) and (table.id inList ids) }.toList()
+
+        /** The rows of a child table under [owners], by owner id, in no order. */
+        private fun <E : IntEntity> childrenOf(owners: Collection<IntEntity>, entities: IntEntityClass<E>, owner: Column<EntityID<Int>>): Map<Int, List<E>> =
+            if (owners.isEmpty()) emptyMap()
+            else entities.find { owner inList owners.map { it.id } }.groupBy { it.readValues[owner].value }
+
         /** A kind writing one record per entity [entities] lists, each through [mapper]. */
         private fun <E : IntEntity, J> kind(
             folder: String,
             serializer: KSerializer<J>,
-            entities: (DaoProject) -> List<E>,
+            entities: (DaoProject, Set<Int>?) -> List<E>,
             uuidOf: (E) -> UUID,
             mapper: (E) -> J,
-        ) = RecordKind(folder) { project, sink ->
-            entities(project).forEach { e -> sink.record(folder, uuidOf(e), e.id.value, serializer, mapper(e)) }
+        ) = kind(folder, serializer, entities, uuidOf, {}) { e, _ -> mapper(e) }
+
+        /** A kind whose records need rows of other tables, which [load] reads for all of them at once. */
+        private fun <E : IntEntity, L, J> kind(
+            folder: String,
+            serializer: KSerializer<J>,
+            entities: (DaoProject, Set<Int>?) -> List<E>,
+            uuidOf: (E) -> UUID,
+            load: (List<E>) -> L,
+            mapper: (E, L) -> J,
+        ) = RecordKind(folder) { project, ids, sink ->
+            val rows = entities(project, ids)
+            val loaded = load(rows)
+            rows.forEach { e -> sink.record(folder, uuidOf(e), e.id.value, serializer, mapper(e, loaded)) }
         }
 
-        /** A kind writing each cue's children [children] lists, each through [mapper] with its cue's uuid. */
+        /** A kind writing the rows [children] keeps for a project's cues, each through [mapper] with its cue's uuid. */
         private fun <E : IntEntity, J> cueChildKind(
             folder: String,
             serializer: KSerializer<J>,
-            children: (DaoCue) -> Iterable<E>,
+            children: IntEntityClass<E>,
+            cue: Column<EntityID<Int>>,
             uuidOf: (E) -> UUID,
+            load: (List<E>) -> Unit = {},
             mapper: (E, String) -> J,
-        ) = RecordKind(folder) { project, sink ->
-            project.cues.forEach { c ->
-                val cueUuid = c.uuid.toString()
-                children(c).forEach { e -> sink.record(folder, uuidOf(e), e.id.value, serializer, mapper(e, cueUuid)) }
+        ) = RecordKind(folder) { project, ids, sink ->
+            val inProject = DaoCues.project eq project.id
+            val rows = children.wrapRows(
+                children.table.innerJoin(DaoCues, { cue }, { DaoCues.id }).select(children.table.columns)
+                    .where { if (ids == null) inProject else inProject and (children.table.id inList ids) },
+            ).toList()
+            load(rows)
+            val cueUuids = if (rows.isEmpty()) emptyMap() else {
+                val cueIds = rows.mapTo(HashSet()) { it.readValues[cue] }
+                DaoCues.select(DaoCues.id, DaoCues.uuid).where { DaoCues.id inList cueIds }.associate { it[DaoCues.id] to it[DaoCues.uuid].toString() }
             }
+            rows.forEach { e -> sink.record(folder, uuidOf(e), e.id.value, serializer, mapper(e, cueUuids.getValue(e.readValues[cue]))) }
         }
 
         /** Every record folder, in the order [export] writes them. */
         val KINDS: List<RecordKind> = listOf(
-            RecordKind(SyncDispositions.PROJECT_FOLDER) { project, sink ->
+            RecordKind(SyncDispositions.PROJECT_FOLDER) { project, ids, sink ->
+                if (ids != null && project.id.value !in ids) return@RecordKind
                 val origin = project.detachedFrom()
                 sink.record(
                     SyncDispositions.PROJECT_FOLDER, project.uuid, project.id.value, ProjectJson.serializer(),
@@ -354,7 +486,7 @@ class ProjectExporter(private val state: State) {
             // rig); the hides are what it subtracts from the venue's.
             kind(
                 "showHides", ShowHideJson.serializer(),
-                { project -> DaoShowHide.find { DaoShowHides.project eq project.id }.toList() }, { it.uuid },
+                rowsOf(DaoShowHide, DaoShowHides.project), { it.uuid },
             ) { h ->
                 ShowHideJson(uuid = h.uuid.toString(), recordKind = h.recordKind, recordUuid = h.recordUuid.toString())
             },
@@ -364,8 +496,8 @@ class ProjectExporter(private val state: State) {
             // as something another desk would refuse.
             kind(
                 "showOverrides", ShowOverrideJson.serializer(),
-                { project ->
-                    DaoShowOverride.find { DaoShowOverrides.project eq project.id }.toList()
+                { project, ids ->
+                    DaoShowOverride.owned(DaoShowOverrides.project, project.id, ids)
                         .filter { o ->
                             (decodeFacet(o.facet, o.value) != null && decodeFacet(o.facet, o.base) != null).also { ok ->
                                 if (!ok) logger.warn("Export: override {} ({} of {}) does not parse as its facet; leaving it out", o.uuid, o.facet, o.recordUuid)
@@ -386,7 +518,7 @@ class ProjectExporter(private val state: State) {
             // v36: a show's recolours of venue patches and groups, as stored.
             kind(
                 "showColours", ShowColourJson.serializer(),
-                { project -> DaoShowColour.find { DaoShowColours.project eq project.id }.toList() }, { it.uuid },
+                rowsOf(DaoShowColour, DaoShowColours.project), { it.uuid },
             ) { c ->
                 ShowColourJson(uuid = c.uuid.toString(), recordUuid = c.recordUuid.toString(), colour = c.colour)
             },
@@ -394,7 +526,7 @@ class ProjectExporter(private val state: State) {
             // v44: a show's orders of venue groups, as stored.
             kind(
                 "showGroupOrders", ShowGroupOrderJson.serializer(),
-                { project -> DaoShowGroupOrder.find { DaoShowGroupOrders.project eq project.id }.toList() }, { it.uuid },
+                rowsOf(DaoShowGroupOrder, DaoShowGroupOrders.project), { it.uuid },
             ) { o ->
                 ShowGroupOrderJson(
                     uuid = o.uuid.toString(),
@@ -403,7 +535,7 @@ class ProjectExporter(private val state: State) {
                 )
             },
 
-            kind("cueStacks", CueStackJson.serializer(), { project -> project.cueStacks.toList() }, { it.uuid }) { s ->
+            kind("cueStacks", CueStackJson.serializer(), rowsOf(DaoCueStack, DaoCueStacks.project), { it.uuid }, ::StackChildren) { s, children ->
                 CueStackJson(
                     uuid = s.uuid.toString(),
                     name = s.name,
@@ -411,8 +543,8 @@ class ProjectExporter(private val state: State) {
                     sortOrder = s.sortOrder,
                     type = s.type,
                     label = s.label,
-                    scenery = stackSceneryOf(s.id).map { it.toJson() },
-                    rigColumns = rigColumnsOf(s.id).map {
+                    scenery = children.scenery[s.id.value].orEmpty().map { it.toJson() },
+                    rigColumns = children.rigColumns[s.id.value].orEmpty().map {
                         CueStackRigColumnJson(it.uuid.toString(), it.patchRow?.uuid?.toString(), it.groupRow?.uuid?.toString(), it.showHeads)
                     },
                     inRunningOrder = s.inRunningOrder,
@@ -424,7 +556,7 @@ class ProjectExporter(private val state: State) {
             },
 
             // v32: a cue is what a state is, never where it sits (cue model plan D2, §3.9).
-            kind("cues", CueJson.serializer(), { project -> project.cues.toList() }, { it.uuid }) { c ->
+            kind("cues", CueJson.serializer(), rowsOf(DaoCue, DaoCues.project), { it.uuid }, ::CueChildren) { c, children ->
                 CueJson(
                     uuid = c.uuid.toString(),
                     name = c.name,
@@ -432,8 +564,8 @@ class ProjectExporter(private val state: State) {
                     fadeCurve = c.fadeCurve,
                     notes = c.notes,
                     stomp = c.stomp,
-                    scenery = cueSceneryOf(c.id).map { it.toJson() },
-                    events = cueEventsOf(c.id).map { it.toJson() },
+                    scenery = children.scenery[c.id.value].orEmpty().map { it.toJson() },
+                    events = children.events[c.id.value].orEmpty().map { it.toJson() },
                     speedMasters = c.speedMasters.map { CueSpeedMasterJson(it.speedMasterUuid, it.bpm) },
                 ).withMoveInDark(c.moveInDarkSettings)
             },
@@ -441,8 +573,13 @@ class ProjectExporter(private val state: State) {
             // v32: each place in a stack's list is its own record, written from the entry itself, so a
             // shared or loose cue travels as it is. The number only when typed: a reader derives every
             // auto number from position (v54).
-            RecordKind("cueStackEntries") { project, sink ->
-                project.cueStacks.flatMap { entriesOf(it) }.forEach { e ->
+            RecordKind("cueStackEntries") { project, ids, sink ->
+                val inProject = DaoCueStacks.project eq project.id
+                val entries = DaoCueStackEntry.wrapRows(
+                    DaoCueStackEntries.innerJoin(DaoCueStacks, { stack }, { DaoCueStacks.id }).select(DaoCueStackEntries.columns)
+                        .where { if (ids == null) inProject else inProject and (DaoCueStackEntries.id inList ids) },
+                ).toList().with(DaoCueStackEntry::stack, DaoCueStackEntry::cue)
+                entries.forEach { e ->
                     val json = CueStackEntryJson(
                         uuid = e.uuid.toString(),
                         cueStackUuid = e.stack.uuid.toString(),
@@ -461,7 +598,7 @@ class ProjectExporter(private val state: State) {
             // A cue's children, each its own folder.
             cueChildKind(
                 "cueAttributeAssignments", CueAttributeAssignmentJson.serializer(),
-                { it.attributeAssignments }, { it.uuid },
+                DaoCueAttributeAssignment, DaoCueAttributeAssignments.cue, { it.uuid },
             ) { a, cueUuid ->
                 CueAttributeAssignmentJson(
                     uuid = a.uuid.toString(),
@@ -475,7 +612,10 @@ class ProjectExporter(private val state: State) {
                 )
             },
 
-            cueChildKind("cueLayers", CueLayerJson.serializer(), { it.layers }, { it.uuid }) { l, cueUuid ->
+            cueChildKind(
+                "cueLayers", CueLayerJson.serializer(), DaoCueLayer, DaoCueLayers.cue, { it.uuid },
+                { it.with(DaoCueLayer::look, DaoCueLayer::palette) },
+            ) { l, cueUuid ->
                 CueLayerJson(
                     uuid = l.uuid.toString(),
                     cueUuid = cueUuid,
@@ -496,7 +636,7 @@ class ProjectExporter(private val state: State) {
                 )
             },
 
-            cueChildKind("cueAdHocFx", CueAdHocFxJson.serializer(), { it.adHocFx }, { it.uuid }) { e, cueUuid ->
+            cueChildKind("cueAdHocFx", CueAdHocFxJson.serializer(), DaoCueAdHocFxEntity, DaoCueAdHocFx.cue, { it.uuid }) { e, cueUuid ->
                 CueAdHocFxJson(
                     uuid = e.uuid.toString(),
                     cueUuid = cueUuid,
@@ -534,7 +674,10 @@ class ProjectExporter(private val state: State) {
                 )
             },
 
-            cueChildKind("cueTriggers", CueTriggerJson.serializer(), { it.triggers }, { it.uuid }) { t, cueUuid ->
+            cueChildKind(
+                "cueTriggers", CueTriggerJson.serializer(), DaoCueTrigger, DaoCueTriggers.cue, { it.uuid },
+                { it.with(DaoCueTrigger::script) },
+            ) { t, cueUuid ->
                 CueTriggerJson(
                     uuid = t.uuid.toString(),
                     cueUuid = cueUuid,
@@ -548,7 +691,7 @@ class ProjectExporter(private val state: State) {
             },
 
             // A project has at most one prompt book.
-            kind("promptBooks", PromptBookJson.serializer(), { project -> listOfNotNull(project.promptBook) }, { it.uuid }) { b ->
+            kind("promptBooks", PromptBookJson.serializer(), { project, ids -> listOfNotNull(project.promptBook?.takeIf { ids == null || it.id.value in ids }) }, { it.uuid }) { b ->
                 PromptBookJson(
                     uuid = b.uuid.toString(),
                     scriptHash = b.scriptHash,
@@ -559,8 +702,9 @@ class ProjectExporter(private val state: State) {
             },
             kind(
                 "promptBookAnchors", PromptBookAnchorJson.serializer(),
-                { project -> project.promptBook?.anchors?.toList().orEmpty() }, { it.uuid },
-            ) { a ->
+                bookRowsOf(DaoPromptBookAnchor, DaoPromptBookAnchors.promptBook), { it.uuid },
+                { it.with(DaoPromptBookAnchor::entry) },
+            ) { a, _ ->
                 PromptBookAnchorJson(
                     uuid = a.uuid.toString(),
                     // v32: the entry it marks (cue model plan D4).
@@ -571,7 +715,7 @@ class ProjectExporter(private val state: State) {
             },
             kind(
                 "promptBookAnnotations", PromptBookAnnotationJson.serializer(),
-                { project -> project.promptBook?.annotations?.toList().orEmpty() }, { it.uuid },
+                bookRowsOf(DaoPromptBookAnnotation, DaoPromptBookAnnotations.promptBook), { it.uuid },
             ) { n ->
                 PromptBookAnnotationJson(
                     uuid = n.uuid.toString(),
@@ -584,7 +728,7 @@ class ProjectExporter(private val state: State) {
             },
             kind(
                 "promptBookBookmarks", PromptBookBookmarkJson.serializer(),
-                { project -> project.promptBook?.bookmarks?.toList().orEmpty() }, { it.uuid },
+                bookRowsOf(DaoPromptBookBookmark, DaoPromptBookBookmarks.promptBook), { it.uuid },
             ) { b ->
                 PromptBookBookmarkJson(
                     uuid = b.uuid.toString(),
@@ -596,12 +740,12 @@ class ProjectExporter(private val state: State) {
                 )
             },
 
-            kind("universeConfigs", UniverseConfigJson.serializer(), { project -> project.universeConfigs.toList() }, { it.uuid }) { u ->
+            kind("universeConfigs", UniverseConfigJson.serializer(), rowsOf(DaoUniverseConfig, DaoUniverseConfigs.project), { it.uuid }) { u ->
                 // `address` deliberately omitted — machine-local per cloud-sync design.
                 UniverseConfigJson(u.uuid.toString(), u.subnet, u.universe, u.controllerType)
             },
 
-            kind("riggings", RiggingJson.serializer(), { project -> project.riggings.toList() }, { it.uuid }) { r ->
+            kind("riggings", RiggingJson.serializer(), rowsOf(DaoRigging, DaoRiggings.project), { it.uuid }) { r ->
                 RiggingJson(
                     uuid = r.uuid.toString(),
                     name = r.name,
@@ -617,7 +761,7 @@ class ProjectExporter(private val state: State) {
                 )
             },
 
-            kind("stageRegions", StageRegionJson.serializer(), { project -> project.stageRegions.toList() }, { it.uuid }) { s ->
+            kind("stageRegions", StageRegionJson.serializer(), rowsOf(DaoStageRegion, DaoStageRegions.project), { it.uuid }) { s ->
                 StageRegionJson(
                     uuid = s.uuid.toString(),
                     name = s.name,
@@ -634,7 +778,7 @@ class ProjectExporter(private val state: State) {
 
             // v18: the scene document. Params travel as a nested object, so the canonical encoder
             // sorts them and the clone remapper reaches a platform's `regionUuid`.
-            kind("stageElements", StageElementJson.serializer(), { project -> project.stageElements.toList() }, { it.uuid }) { e ->
+            kind("stageElements", StageElementJson.serializer(), rowsOf(DaoStageElement, DaoStageElements.project), { it.uuid }) { e ->
                 StageElementJson(
                     uuid = e.uuid.toString(),
                     name = e.name,
@@ -657,7 +801,7 @@ class ProjectExporter(private val state: State) {
                 )
             },
 
-            kind("stageViewpoints", StageViewpointJson.serializer(), { project -> project.stageViewpoints.toList() }, { it.uuid }) { v ->
+            kind("stageViewpoints", StageViewpointJson.serializer(), rowsOf(DaoStageViewpoint, DaoStageViewpoints.project), { it.uuid }) { v ->
                 StageViewpointJson(
                     uuid = v.uuid.toString(),
                     name = v.name,
@@ -675,7 +819,10 @@ class ProjectExporter(private val state: State) {
                 )
             },
 
-            kind("fixturePatches", FixturePatchJson.serializer(), { project -> project.fixturePatches.toList() }, { it.uuid }) { p ->
+            kind("fixturePatches", FixturePatchJson.serializer(), rowsOf(DaoFixturePatch, DaoFixturePatches.project), { it.uuid }, { patches ->
+                patches.with(DaoFixturePatch::universeConfig, DaoFixturePatch::rigging)
+                extraPlacementsByPatch(patches.map { it.id }).also { it.values.flatten().with(DaoFixturePatchPlacement::rigging) }
+            }) { p, placements ->
                 FixturePatchJson(
                     uuid = p.uuid.toString(),
                     universeConfigUuid = p.universeConfig.uuid.toString(),
@@ -710,7 +857,7 @@ class ProjectExporter(private val state: State) {
                     locate = p.storedLocate,
                     media = p.fittedMedia,
                     colour = p.colour,
-                    extraPlacements = extraPlacementsOf(p).map { pl ->
+                    extraPlacements = placements[p.id.value].orEmpty().map { pl ->
                         PatchPlacementJson(
                             uuid = pl.uuid.toString(),
                             label = pl.label,
@@ -735,8 +882,10 @@ class ProjectExporter(private val state: State) {
                 )
             },
 
-            kind("fixtureGroups", FixtureGroupJson.serializer(), { project -> project.fixtureGroups.toList() }, { it.uuid }) { g ->
-                val members = g.members
+            kind("fixtureGroups", FixtureGroupJson.serializer(), rowsOf(DaoFixtureGroup, DaoFixtureGroups.project), { it.uuid }, { groups ->
+                childrenOf(groups, DaoFixtureGroupMember, DaoFixtureGroupMembers.group).also { it.values.flatten().with(DaoFixtureGroupMember::fixturePatch) }
+            }) { g, membersOf ->
+                val members = membersOf[g.id.value].orEmpty()
                     .sortedWith(compareBy({ it.sortOrder }, { it.uuid }))
                     .map { m ->
                         FixtureGroupMemberJson(
@@ -750,14 +899,16 @@ class ProjectExporter(private val state: State) {
                 FixtureGroupJson(g.uuid.toString(), g.name, members, g.colour)
             },
 
-            kind("buskRig", BuskRigRowJson.serializer(), { project -> project.buskRigRows.toList() }, { it.uuid }) { row ->
+            kind("buskRig", BuskRigRowJson.serializer(), rowsOf(DaoBuskRigRow, DaoBuskRigRows.project), { it.uuid }, { rows ->
+                childrenOf(rows, DaoBuskRigTile, DaoBuskRigTiles.row).also { it.values.flatten().with(DaoBuskRigTile::group, DaoBuskRigTile::patch) }
+            }) { row, tiles ->
                 BuskRigRowJson(
                     uuid = row.uuid.toString(),
                     name = row.name,
                     sortOrder = row.sortOrder,
                     flow = row.flow,
                     width = row.width,
-                    tiles = row.tiles
+                    tiles = tiles[row.id.value].orEmpty()
                         .sortedWith(compareBy({ it.sortOrder }, { it.uuid }))
                         // A malformed tile is absent everywhere else it is read; exporting it would
                         // only hand the next importer the same row to drop.
@@ -781,8 +932,8 @@ class ProjectExporter(private val state: State) {
             // and the startup migration converts any local rows. Writing either alongside `looks/`
             // would put two representations of one entity in the repo, and an import would
             // materialise both.
-            kind("looks", LookJson.serializer(), { project -> project.looks.toList() }, { it.uuid }) { l ->
-                val rows = l.rows
+            kind("looks", LookJson.serializer(), rowsOf(DaoLook, DaoLooks.project), { it.uuid }, ::LookChildren) { l, children ->
+                val rows = children.rows[l.id.value].orEmpty()
                     .sortedWith(compareBy({ it.sortOrder }, { it.uuid }))
                     .map { r ->
                         LookRowJson(
@@ -796,7 +947,7 @@ class ProjectExporter(private val state: State) {
                             sortOrder = r.sortOrder,
                         )
                     }
-                val effects = l.effects
+                val effects = children.effects[l.id.value].orEmpty()
                     .sortedWith(compareBy({ it.sortOrder }, { it.uuid }))
                     .map { e ->
                         LookFxJson(
@@ -836,17 +987,17 @@ class ProjectExporter(private val state: State) {
                     notes = l.notes,
                     rows = rows,
                     fx = effects,
-                    scenery = lookSceneryOf(l.id).map { it.toJson() },
+                    scenery = children.scenery[l.id.value].orEmpty().map { it.toJson() },
                 )
             },
 
-            kind("palettes", PaletteJson.serializer(), { project -> project.palettes.toList() }, { it.uuid }) { t ->
+            kind("palettes", PaletteJson.serializer(), rowsOf(DaoPalette, DaoPalettes.project), { it.uuid }, ::PaletteChildren) { t, children ->
                 PaletteJson(
                     uuid = t.uuid.toString(),
                     name = t.name,
                     notes = t.notes,
                     fadeDurationMs = t.fadeDuration?.toMillis(),
-                    rows = t.rows
+                    rows = children.rows[t.id.value].orEmpty()
                         .sortedWith(compareBy({ it.sortOrder }, { it.uuid }))
                         .map { r ->
                             PaletteRowJson(
@@ -859,7 +1010,7 @@ class ProjectExporter(private val state: State) {
                             )
                         },
                     // At most one (D2), so no `sortedWith` — there is no order to stabilise.
-                    fx = t.effect?.let { e ->
+                    fx = children.effects[t.id.value]?.firstOrNull()?.let { e ->
                         PaletteFxJson(
                             uuid = e.uuid.toString(),
                             fxType = e.fxType,
@@ -891,7 +1042,7 @@ class ProjectExporter(private val state: State) {
                 )
             },
 
-            kind("speedMasters", SpeedMasterJson.serializer(), { project -> project.speedMasters.toList() }, { it.uuid }) { m ->
+            kind("speedMasters", SpeedMasterJson.serializer(), rowsOf(DaoSpeedMaster, DaoSpeedMasters.project), { it.uuid }) { m ->
                 SpeedMasterJson(
                     uuid = m.uuid.toString(),
                     masterIndex = m.masterIndex,
@@ -910,7 +1061,7 @@ class ProjectExporter(private val state: State) {
                 )
             },
 
-            kind("fxDefinitions", FxDefinitionJson.serializer(), { project -> project.fxDefinitions.toList() }, { it.uuid }) { d ->
+            kind("fxDefinitions", FxDefinitionJson.serializer(), rowsOf(DaoFxDefinition, DaoFxDefinitions.project), { it.uuid }) { d ->
                 // Encode ParameterInfo through the canonical JSON instance so nested defaults/nulls
                 // follow the same omission rules as the parent document.
                 val parametersJson = canonicalJson.encodeToJsonElement(
@@ -932,7 +1083,7 @@ class ProjectExporter(private val state: State) {
                 )
             },
 
-            kind("cueSlots", CueSlotJson.serializer(), { project -> project.cueSlots.toList() }, { it.uuid }) { s ->
+            kind("cueSlots", CueSlotJson.serializer(), rowsOf(DaoCueSlot, DaoCueSlots.project), { it.uuid }, { it.with(DaoCueSlot::cue, DaoCueSlot::look) }) { s, _ ->
                 CueSlotJson(
                     uuid = s.uuid.toString(),
                     page = s.page,
@@ -942,12 +1093,12 @@ class ProjectExporter(private val state: State) {
                 )
             },
 
-            kind("buskPages", BuskPageJson.serializer(), { project -> project.buskPages.toList() }, { it.uuid }) { page ->
+            kind("buskPages", BuskPageJson.serializer(), rowsOf(DaoBuskPage, DaoBuskPages.project), { it.uuid }, ::PageChildren) { page, children ->
                 BuskPageJson(
                     uuid = page.uuid.toString(),
                     name = page.name,
                     sortOrder = page.sortOrder,
-                    columns = page.columns
+                    columns = children.columns[page.id.value].orEmpty()
                         .sortedWith(compareBy({ it.row }, { it.sortOrder }, { it.uuid }))
                         .map { column ->
                             BuskColumnJson(
@@ -955,7 +1106,7 @@ class ProjectExporter(private val state: State) {
                                 row = column.row,
                                 sortOrder = column.sortOrder,
                                 width = column.width,
-                                banks = column.banks
+                                banks = children.banks[column.id.value].orEmpty()
                                     .sortedWith(compareBy({ it.sortOrder }, { it.uuid }))
                                     .map { bank ->
                                         BuskBankJson(
@@ -966,7 +1117,7 @@ class ProjectExporter(private val state: State) {
                                             flow = bank.flow,
                                             kind = bank.kind,
                                             offPageOnly = bank.offPageOnly,
-                                            pads = bank.pads
+                                            pads = children.pads[bank.id.value].orEmpty()
                                                 .sortedWith(compareBy({ it.sortOrder }, { it.uuid }))
                                                 // A malformed pad is absent everywhere else it is read;
                                                 // exporting it would only hand the next importer the
@@ -992,7 +1143,7 @@ class ProjectExporter(private val state: State) {
                 )
             },
 
-            kind("parkedChannels", ParkedChannelJson.serializer(), { project -> project.parkedChannels.toList() }, { it.uuid }) { p ->
+            kind("parkedChannels", ParkedChannelJson.serializer(), rowsOf(DaoParkedChannel, DaoParkedChannels.project), { it.uuid }) { p ->
                 ParkedChannelJson(
                     uuid = p.uuid.toString(),
                     universe = p.universe,
@@ -1004,14 +1155,14 @@ class ProjectExporter(private val state: State) {
             // v27: a show's releases of its venue's parks, by channel.
             kind(
                 "showParkReleases", ShowParkReleaseJson.serializer(),
-                { project -> DaoShowParkRelease.find { DaoShowParkReleases.project eq project.id }.toList() }, { it.uuid },
+                rowsOf(DaoShowParkRelease, DaoShowParkReleases.project), { it.uuid },
             ) { r ->
                 ShowParkReleaseJson(uuid = r.uuid.toString(), universe = r.universe, channel = r.channel)
             },
 
             kind(
                 "controlSurfaceBindings", ControlSurfaceBindingJson.serializer(),
-                { project -> project.controlSurfaceBindings.toList() }, { it.uuid },
+                rowsOf(DaoControlSurfaceBinding, DaoControlSurfaceBindings.project), { it.uuid },
             ) { b ->
                 ControlSurfaceBindingJson(
                     uuid = b.uuid.toString(),
@@ -1029,7 +1180,7 @@ class ProjectExporter(private val state: State) {
             // v55: each region's job on a control surface.
             kind(
                 "surfaceJobs", SurfaceJobJson.serializer(),
-                { project -> project.surfaceJobs.toList() }, { it.uuid },
+                rowsOf(DaoSurfaceJob, DaoSurfaceJobs.project), { it.uuid },
             ) { j ->
                 SurfaceJobJson(uuid = j.uuid.toString(), deviceTypeKey = j.deviceTypeKey, region = j.region, bank = j.bank, kind = j.kind, items = j.items)
             },
@@ -1037,7 +1188,7 @@ class ProjectExporter(private val state: State) {
             // v66: a show's runs, each with its marks in the order they opened (show-time plan D12).
             kind(
                 RecordFolders.SHOW_RUNS, ShowRunJson.serializer(),
-                { project -> DaoShowRun.find { DaoShowRuns.project eq project.id }.with(DaoShowRun::marks).toList() }, { it.uuid },
+                { project, ids -> DaoShowRun.owned(DaoShowRuns.project, project.id, ids).with(DaoShowRun::marks) }, { it.uuid },
             ) { r ->
                 ShowRunJson(
                     uuid = r.uuid.toString(),
@@ -1064,12 +1215,50 @@ class ProjectExporter(private val state: State) {
                 )
             },
 
-            RecordKind("scripts") { project, sink ->
-                project.scripts.forEach { s ->
+            RecordKind("scripts") { project, ids, sink ->
+                DaoScript.owned(DaoScripts.project, project.id, ids).forEach { s ->
                     sink.script(s.uuid, s.id.value, ScriptMetaJson(s.uuid.toString(), s.name, s.scriptType.name), s.script)
                 }
             },
         )
+
+        /** What each of [stacks] embeds, by stack id, each list in its stored order. */
+        private class StackChildren(stacks: List<DaoCueStack>) {
+            val scenery = childrenOf(stacks, DaoCueStackSceneryRow, DaoCueStackScenery.stack)
+                .also { it.values.flatten().with(DaoCueStackSceneryRow::element) }
+                .mapValues { (_, rows) -> rows.sortedWith(compareBy({ it.sortOrder }, { it.id.value })) }
+            val rigColumns = childrenOf(stacks, DaoCueStackRigColumn, DaoCueStackRigColumns.stack)
+                .also { it.values.flatten().with(DaoCueStackRigColumn::patch, DaoCueStackRigColumn::group) }
+                .mapValues { (_, columns) -> columns.drawable() }
+        }
+
+        /** What each of [cues] embeds, as [StackChildren]. */
+        private class CueChildren(cues: List<DaoCue>) {
+            val scenery = cueSceneryByCue(cues.map { it.id }).also { it.values.flatten().with(DaoCueSceneryRow::element) }
+            val events = childrenOf(cues, DaoCueEvent, DaoCueEvents.cue)
+                .also { it.values.flatten().with(DaoCueEvent::patch) }
+                .mapValues { (_, events) -> events.sortedWith(compareBy({ it.sortOrder }, { it.id.value })) }
+        }
+
+        private class LookChildren(looks: List<DaoLook>) {
+            val rows = childrenOf(looks, DaoLookRow, DaoLookRows.look)
+            val effects = childrenOf(looks, DaoLookFxEntity, DaoLookFx.look)
+            val scenery = childrenOf(looks, DaoLookSceneryRow, DaoLookScenery.look)
+                .also { it.values.flatten().with(DaoLookSceneryRow::element) }
+                .mapValues { (_, rows) -> rows.sortedWith(compareBy({ it.sortOrder }, { it.id.value })) }
+        }
+
+        private class PaletteChildren(palettes: List<DaoPalette>) {
+            val rows = childrenOf(palettes, DaoPaletteRow, DaoPaletteRows.palette)
+            val effects = childrenOf(palettes, DaoPaletteFxEntity, DaoPaletteFx.palette)
+        }
+
+        private class PageChildren(pages: List<DaoBuskPage>) {
+            val columns = childrenOf(pages, DaoBuskColumn, DaoBuskColumns.page)
+            val banks = childrenOf(columns.values.flatten(), DaoBuskBank, DaoBuskBanks.column)
+            val pads = childrenOf(banks.values.flatten(), DaoBuskPad, DaoBuskPads.bank)
+                .also { it.values.flatten().with(DaoBuskPad::palette, DaoBuskPad::look, DaoBuskPad::cue, DaoBuskPad::cueStack) }
+        }
 
         val FOLDERS: Set<String> = KINDS.mapTo(linkedSetOf()) { it.folder }
     }

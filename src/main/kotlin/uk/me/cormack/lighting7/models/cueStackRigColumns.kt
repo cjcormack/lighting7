@@ -68,8 +68,11 @@ class DaoCueStackRigColumn(id: EntityID<Int>) : IntEntity(id) {
 
 /** [stackId]'s columns in order, malformed rows and rows naming a record that is gone left out. */
 fun rigColumnsOf(stackId: EntityID<Int>): List<DaoCueStackRigColumn> =
-    DaoCueStackRigColumn.find { DaoCueStackRigColumns.stack eq stackId }
-        .filter { it.kind != null && (it.patchRow != null || it.groupRow != null) }
+    DaoCueStackRigColumn.find { DaoCueStackRigColumns.stack eq stackId }.toList().drawable()
+
+/** These columns of one stack as [rigColumnsOf] lists them. */
+internal fun List<DaoCueStackRigColumn>.drawable(): List<DaoCueStackRigColumn> =
+    filter { it.kind != null && (it.patchRow != null || it.groupRow != null) }
         .sortedWith(compareBy({ it.sortOrder }, { it.id.value }))
 
 /** Every column naming [patchId] or [groupId] (exactly one), in any stack; answers how many went. */

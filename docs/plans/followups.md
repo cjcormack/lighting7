@@ -169,7 +169,7 @@ is nothing to pick up, and the reasoning is there so the idea isn't re-litigated
 | [`FU-CUE-BINDING-SWEEP`](#fu-cue-binding-sweep) | Trigger | Cues | an operator finds a dead `FireCue` binding, left by a forced cue delete, confusing |
 | [`FU-MOVE-IN-DARK-LOOSE`](#fu-move-in-dark-loose) | Trigger | Cues | an operator needs a loose cue fire to land its dark heads in place |
 | [`FU-CUE-RESTART-STALE-TICK`](#fu-cue-restart-stale-tick) | Ready | Cues | — |
-| [`AP-EDIT-HOLDS-WRITER`](#ap-edit-holds-writer) | Blocked | Cues, database | [`ui-latency-plan.md`](ui-latency-plan.md) session 4 |
+| [`AP-EDIT-HOLDS-WRITER`](#ap-edit-holds-writer) | Ready | Cues, database | — |
 | [`FU-CUE-ROW-TIMING`](#fu-cue-row-timing) | Trigger | Cues | an operator needs a per-row fade set from the Show view |
 | [`FU-UPDATE-STAGE-TIMED`](#fu-update-stage-timed) | Trigger | Cues | an operator edits a live cue's timed FX or timed layer and expects *Update stage* to send it |
 | [`FU-UPDATE-STAGE-EFFECT-RAMP`](#fu-update-stage-effect-ramp) | Trigger | Cues | an operator sees the base under a running FX jump on *Update stage* rather than fade |
@@ -185,7 +185,6 @@ is nothing to pick up, and the reasoning is there so the idea isn't re-litigated
 | [`FU-CLOUD-LINK-SIGNING`](#fu-cloud-link-signing) | Blocked | Dist | the installers are code-signed |
 | [`FU-CLOUD-MCP-CHUNKING`](#fu-cloud-mcp-chunking) | Trigger | AI | Claude through the cloud needs an image over about 5 MB, or a result over 8 MiB |
 | [`FU-TIMELINE-CLICK-SLOWED`](#fu-timeline-click-slowed) | Ready | Perf | owned by [`ui-latency-plan.md`](ui-latency-plan.md) session 8; don't pick it up separately |
-| [`FU-HISTORY-RESTAGE-COST`](#fu-history-restage-cost) | Ready | Perf | owned by [`ui-latency-plan.md`](ui-latency-plan.md) session 4; don't pick it up separately |
 | [`FU-HISTORY-EMBEDDED-CHILD-IDS`](#fu-history-embedded-child-ids) | Trigger | History | something names an embedded child (a busk pad, a rig tile, a scenery row) by its integer id across an undo |
 | [`FU-HISTORY-MACHINE-LOCAL`](#fu-history-machine-local) | Trigger | History | a desk night asks for an undo of a machine-local setting (a universe's address) |
 | [`FU-PROMPT-BOOK-OCR`](#fu-prompt-book-ocr) | Trigger | Prompt Book | a show arrives with a scanned script that needs searching |
@@ -199,26 +198,6 @@ rather than in a new doc, but for work held back until after the pantomime run.
 ---
 
 ## Performance
-
-### `FU-HISTORY-RESTAGE-COST`
-
-**Re-export only what a commit can have changed** · Ready, owned by
-[`ui-latency-plan.md`](ui-latency-plan.md) session 4: don't pick it up separately · found in undo plan session 3's review, 2026-11-02
-
-The journal (`history/JournalInterceptor.kt`, `docs/undo-engineering.md`) re-exports the folders a
-commit touched for every project with a record cache, inside the commit, on the pool's one
-connection, as undo plan §3.4 prescribes. A project keeps its cache from the first door that names it
-until a clear point, so after an evening across several shows each write pays once per show. And a
-touched table is a touched folder whatever columns moved: a palette press stamps
-`palettes.last_pressed_at`, which no export writes, and re-exports every journaled project's palettes.
-
-Kept as planned (Chris, 2026-11-02): usually one project has a cache, and the cost is a folder's
-export. If it bites, two shapes: drop a non-current project's cache on a switch (its entries stay; a
-door rebuilds it before the next write), or skip an `UPDATE` whose columns no export reads.
-
-The cost shows with one project's cache, short of the old trigger (several projects): on *Sleeping
-Beauty* a timeline edit takes 121 ms against 37 ms for its dry run, measured 2026-12-22. The plan's
-session exports only the records a commit touched.
 
 ### `FU-TIMELINE-CLICK-SLOWED`
 
@@ -3423,21 +3402,33 @@ destination type takes it — a colour as the destination's mix or nearest wheel
 
 ### `AP-EDIT-HOLDS-WRITER`
 
-**A cue edit still delays the next GO** · Blocked · the soak test of the WAL change, 2026-12-14
+**A cue edit still delays the next GO** · Ready · the soak test of the WAL change, 2026-12-14
 
-A `PATCH …/cues/{id}` answers in about 37 ms, but a GO sent 100–150 ms later waited up to
-247 ms with the WAL change (630 ms before it). Over 20 minutes of show load, GOs within 600 ms of an edit answered at p95 141 ms against 24.5 ms for the rest; GC pauses at
-those moments were under 7 ms (the report is the artifact
-`https://claude.ai/artifact/DL8DrH2Zy6DVJA1ms9W1W2`). Something the edit sets off after it answers holds the writer: the
-history journal, recomposition or a list announcement's listeners.
+A GO sent 100–150 ms after a `PATCH …/cues/{id}` waited up to 247 ms with the WAL change (630 ms before
+it). Over 20 minutes of show load, GOs within 600 ms of an edit answered at p95 141 ms against 24.5 ms for
+the rest; GC pauses at those moments were under 7 ms (the report is the artifact
+`https://claude.ai/artifact/DL8DrH2Zy6DVJA1ms9W1W2`).
+
+**The history journal is not the cause.** [`ui-latency-plan.md`](ui-latency-plan.md) session 4 cut it from
+most of a save to under 2 ms, and a GO after an edit did not change: a median of 23 ms against 16 for a GO on its own,
+p95 46 ms before and 39 to 42 after (100 GOs a run, no browser open, a cloud container, 2026-12-24). The soak's 141 ms did not
+appear there on either build, so it still needs its load.
+
+**What holds the writer** is the desk's own listeners to `cueListChanged` and `cueStackListChanged`. In a
+trace of the SQL after an edit answered, these read on the writer's connection for about 200 ms, in
+bursts of 5 to 50 ms, and a GO took turns with them:
+
+- the edited cue read again, when it is live;
+- `SceneryService.recompute`;
+- the project's cues, Looks, palettes and busk pages, four times over for one edit, twice with the rig as
+  well. These look like the surfaces' map and labels, which `State.refreshActiveProjectBindingHealth`
+  has rebuilt; the trace names threads and SQL, not callers.
 
 To reproduce: with Act 1 running, send `PATCH /api/rest/projects/24/cues/35 {"notes":"x"}`, then
 100–150 ms later `POST …/cue-stacks/5/advance {"direction":"FORWARD"}`, and time the GO's response.
 
-**Then**: trace a PATCH with its knock-on work (a `cue.edit` span and `db.connection.acquire` after the
-response) to find what holds the writer, and move it off the writer or into the edit's own transaction.
-[`ui-latency-plan.md`](ui-latency-plan.md) session 4 cuts the journal's share and re-measures this.
-It closes this item if the delay has gone, and otherwise records here what it found.
+**Then**: run those reads on the screens' connections (`state/DbLanes.kt`), and rebuild the surfaces'
+map once for one edit. Measure under the soak's load.
 
 ## History
 
@@ -3505,6 +3496,8 @@ file's git history; durable mechanism notes belong in `docs/*-engineering.md`.
 
 ### 2026-12
 
+- `FU-HISTORY-RESTAGE-COST` — a commit exports only the records it touched, and each folder in a fixed number of
+  queries (UI latency plan session 4).
 - `AP-WAL-ON-QUIT` — *Quit desk* and a SIGTERM write what is pending and close the database, so
   `lighting7.db` is left whole with no `-wal` beside it (after-panto plan session 5).
 - `AP-HTP-LOOSE-DIP` — a cue coming in crosses with each cue going out on its own, and every other hold on
