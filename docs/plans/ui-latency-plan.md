@@ -2,7 +2,7 @@
 
 > **Document status: PLANNED, 2026-12-22.** Written from the design page Chris and Claude went
 > through that day, with his answers to its eight questions (all as recommended).
-> Seven sessions, each one PR, each stacked on the one before while that one is unmerged, each run by
+> Eight sessions (the eighth added 2026-12-24, after session 3 missed a budget), each one PR, each stacked on the one before while that one is unmerged, each run by
 > `/next-session` (§5). The page and the record are in
 > [`ui-latency-design/INDEX.md`](ui-latency-design/INDEX.md).
 >
@@ -97,14 +97,14 @@ put it back on a refusal.
 | Measure | Today | Budget | Met in session |
 |---|---|---|---|
 | Timeline click to drawn | 348 ms | 50 ms | 3 |
-| The same, browser slowed four times | 863 ms | 100 ms | 3 |
+| The same, browser slowed four times | 863 ms | 100 ms | missed in 3 (151 to 201 ms); 8 |
 | Requests per toggle, in the window that made it | 11 | 1 | 5 |
 | Another Show window, per cue edit | about 1.8 MB | the named records | 5 |
 | A real save against its dry run | 3.3× | 1.5× | 4 |
 | A hung save to a warning | never | 1 s | 2 |
 
-Session 2 stops the click waiting for the desk, and session 3 brings the drawing cost down to the
-budget. The desk's own unnamed messages still make the window read again behind it until session 5.
+Session 2 stops the click waiting for the desk, and session 3 brings the drawing cost down to about the
+full-speed budget. Session 8 takes the slowed one. The desk's own unnamed messages still make the window read again behind it until session 5.
 
 ### How a save goes wrong (D9 to D11, P2)
 
@@ -134,7 +134,7 @@ behind, or stop"):
 - A slow or stopped desk is stated in the view itself, with a count of what is not saved.
 - Selecting and dragging in any sheet keep up with the pointer.
 
-## 5. Implementation: seven sessions
+## 5. Implementation: eight sessions
 
 Each session is one PR. Each is run by `/next-session`, which cuts the branch, stacks it on the
 previous session's branch while that PR is open (on `main` once merged), records the previous
@@ -157,6 +157,7 @@ its PR and its section here.
 | 5 | Messages that name records | planned | | | |
 | 6 | Cue table and stack edits | planned | | | |
 | 7 | Library and patch lists | planned | | | |
+| 8 | What the other sessions left slow | planned | | | |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
@@ -301,8 +302,7 @@ to 201 ms. The grid is no longer the cost: in a profiled toggle one row redrew f
 more for the run through it, 14 cells each. What is left, slowed, is about 70 ms of React (some 26 ms of it
 the Timeline working out its columns, cells and runs, the rest its bars, the docked editor and the app bar),
 about 30 ms of layout and painting, and 17 to 25 ms of Sentry's session replay recording the change. Taking
-those down is in no session of this plan: [`FU-TIMELINE-CLICK-SLOWED`](followups.md#fu-timeline-click-slowed)
-owns it.
+those down is session 8's, with [`FU-TIMELINE-CLICK-SLOWED`](followups.md#fu-timeline-click-slowed).
 
 **Where the plan was wrong:**
 
@@ -367,6 +367,25 @@ owns it.
 - **Docs:** the rule's doc; every budget re-measured and recorded in this plan.
 - **Checks:** `npm run check:quick`, and the package tests of each route touched.
 
+### Session 8 — What the other sessions left slow
+
+- **Measure first:** the `edit.drawn` times in Sentry for a release that carries sessions 2 to 7, a real slow
+  device if Chris has one, and `scripts/ui-latency.mjs`. An item whose real times are already within budget
+  is closed with those figures and no code.
+- **The Timeline click (`FU-TIMELINE-CLICK-SLOWED`):** a toggle works out again only what the changed cue
+  touches, and the bars, the docked editor and the app bar redraw only for their own changes.
+- **Page redraws:** on the FX, Scripts and Speed masters pages an inline open callback redraws every row when
+  the page itself redraws. Found by reading in session 3.
+- **Session replay:** 17 to 25 ms of a slowed click is Sentry recording it. Measure it, and ask Chris before
+  changing what is recorded.
+- **What sessions 4 to 7 leave:** each adds a line here for any budget it misses or slow path it finds and
+  does not fix.
+- **Budget:** 100 ms from click to drawn with the browser slowed four times, and still 50 ms at full speed.
+- **Tests:** redraw counts for whatever is fixed.
+- **Docs:** `frontend/docs/ui-kit.md` if a rule changes; `docs/observability-engineering.md` if replay does;
+  the follow-up closed.
+- **Checks:** `npm run check:quick`, or `npm run check` in full if the sheet kit changes.
+
 ## 6. Migration
 
 None. No stored data, sync format or schema changes. A change's id lives in memory with the history,
@@ -388,7 +407,7 @@ messages stay.
 - Session 1 takes `AP-SHOW-GO-REFETCH`. Session 4 takes `FU-HISTORY-RESTAGE-COST` and re-measures
   `AP-EDIT-HOLDS-WRITER`. Each session closes its own.
 - Session 3 missed the 100 ms budget with the browser slowed four times (151 to 201 ms).
-  [`FU-TIMELINE-CLICK-SLOWED`](followups.md#fu-timeline-click-slowed) owns the rest.
+  Session 8 takes the rest, as [`FU-TIMELINE-CLICK-SLOWED`](followups.md#fu-timeline-click-slowed).
 - The `AP-` items were held until the pantomime run is over. Merging a session changes no running desk;
   Chris chooses the release that carries it.
 
@@ -404,3 +423,4 @@ messages stay.
 - **Session 5:** an edit on one screen appears on a second, whose network log shows only that record.
 - **Session 6:** a cue rename, a reorder and a new cue draw at once in the cue table.
 - **Session 7:** the budgets table in §3, measured again, with every row met or its miss explained.
+- **Session 8:** the slowed click is within 100 ms, or real devices are shown not to need it.
