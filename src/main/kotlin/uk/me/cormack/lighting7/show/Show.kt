@@ -704,10 +704,18 @@ class Show(
         runCatching { runnerPool.close() }
     }
 
+    /** Write what the show still holds in memory: a tempo inside its debounce, and the show-time events queued. */
+    internal suspend fun finishWrites() {
+        flushSpeedMasterWrites()
+        showRunRecorder.drain()
+    }
+
     private val pendingSpeedMasterWrites = java.util.concurrent.ConcurrentHashMap<java.util.UUID, SpeedMasterBank.Change>()
     private val speedMasterFlushSignal = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
     private var speedMasterFlushJob: Job? = null
 
+    /** Synchronized, so a flush called while another is writing returns only once those rows are in. */
+    @Synchronized
     private fun flushSpeedMasterWrites() {
         if (pendingSpeedMasterWrites.isEmpty()) return
         val writes = pendingSpeedMasterWrites.keys.toList()

@@ -82,6 +82,8 @@ fun Application.module() {
     val startedAt = Instant.now()
     val state = State(environment.config)
     val stateBuiltAt = Instant.now()
+    // Quit desk and a SIGTERM both reach this through Ktor's shutdown hook, after the last request.
+    monitor.subscribe(ApplicationStopped) { state.closeDatabase() }
     // Here and nowhere else, so tests never meet Sentry. After State, which opens the database
     // that holds this install's consent.
     startSentry(state)

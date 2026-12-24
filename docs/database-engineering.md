@@ -20,11 +20,34 @@ HikariCP pools behind one `Database` (`state/DbLanes.kt`):
   back, and the first touch of a lazy `State` service can write as it starts (`CloudService` prunes
   links). Before adding a path, check that its handler, and anything it is first to touch, only reads.
 
-WAL leaves `-wal` and `-shm` files beside the database while it is open; closing the last connection
-folds the WAL back in. A restore moves them with the database it keeps (`RestoreApply`). The DB path
-comes from `database.path` in `local.conf`,
+The DB path comes from `database.path` in `local.conf`,
 defaulting to `<appDataDir>/lighting7.db`. Tables auto-create on startup via
 `SchemaUtils.createMissingTablesAndColumns`.
+
+### The WAL and a quit
+
+While the desk runs, its database is three files: `lighting7.db`, `lighting7.db-wal` with the latest
+writes, and `lighting7.db-shm`, the WAL's index. **They travel together**: the `.db` copied alone lacks
+whatever is still in the WAL, which on a new desk can be every table. A restore moves all three
+(`RestoreApply`), and a backup's `VACUUM INTO` reads through the WAL.
+
+SQLite folds the WAL into the `.db` and deletes the other two when the last connection closes. *Quit desk*
+and a SIGTERM both reach `State.closeDatabase` from Ktor's `ApplicationStopped`, after the last request:
+
+1. The writes still held in memory go in: the grand master, a tempo inside its debounce, and the show-time
+   recorder's queue.
+2. New connections are refused, and the ones in use or already asked for are waited for. Closing a Hikari
+   pool under a running transaction strands its connection, and the WAL with it.
+3. The readers close, then the writer.
+
+It waits at most 5 s. Work that runs longer keeps its connection and ends with the process: an unfinished
+transaction rolls back, and the WAL stays beside the database for the next start to replay. So it does after
+a crash, a `kill -9`, the Windows launcher's tray *Quit* and its updates (Windows ends a child process
+without its shutdown hooks), a backend the Mac launcher kills for taking over 5 s to stop, and a quit during a backup's `VACUUM INTO`, which has a connection of its own.
+
+While the desk runs, SQLite's automatic checkpoint copies the WAL back every 1,000 pages and then reuses the
+file from its start, so it levels off near 4 MB rather than shrinking. Measured over 43 minutes with nine cue
+edits a second and eight clients reading the screens' `GET`s: 4,124,152 bytes after 75 s, and the same at the end.
 
 SQLite is the only supported backend. `StateMigrations.kt` is gone;
 `state/InstallBootstrap.kt` holds only the install-identity row, and explains what

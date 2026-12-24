@@ -89,8 +89,8 @@ title*. Never merge a later session's PR before an earlier one.
 | 1 | GO BACK without the swing | merged | `claude/friendly-lovelace-zdx2vs` | [#605](https://github.com/cjcormack/lighting7/pull/605) | `fc7db7ebc` |
 | 2 | Design: channels that must not fade | merged | `claude/epic-noether-fhjwyc` | [#606](https://github.com/cjcormack/lighting7/pull/606) | `c4194acf9` |
 | 3 | Loose holds under a crossfade | merged | `claude/zen-hypatia-ibfw1x` | [#608](https://github.com/cjcormack/lighting7/pull/608) | `f740894c1` |
-| 4 | Design: show schedule, reset and a run's slot | in review | `claude/happy-pascal-bux28o` | | |
-| 5 | The WAL on quit | planned | | | |
+| 4 | Design: show schedule, reset and a run's slot | merged | `claude/happy-pascal-bux28o` | [#609](https://github.com/cjcormack/lighting7/pull/609) | `46b7a71d1` |
+| 5 | The WAL on quit | in review | `claude/vibrant-franklin-oufzrc` | | |
 | 6 | Design: GO and surface latency | planned | | | |
 | 7 | Controls column: Spread, typed values and FX | planned | | | |
 | 8 | Design: Looks inside a cue | planned | | | |
@@ -194,6 +194,11 @@ Takes [`AP-WAL-ON-QUIT`](#ap-wal-on-quit).
   still running ends in bounded time.
 - **Docs:** `docs/database-engineering.md`, corrected, saying that the three files travel together.
 - **Checks:** the package tests of what it touches (`state.*` at least), then a real desk quit both ways.
+- **Corrected in the session:** the pools close on `ApplicationStopped`, not `ApplicationStopping`, and wait for work
+  under way (see the note in §6).
+- **Measured**, 2026-12-24, in a cloud container: over 43 minutes the WAL reached 4,124,152 bytes after 75 s and
+  never grew again, through 24,026 cue edits (about nine a second) and 948,000 reads from eight clients on the
+  reader pool. A SIGTERM with that load still running ended in 3.4 s, left no `-wal`, and kept the last edits.
 
 ### Session 6 — Design: GO and surface latency
 
@@ -566,6 +571,14 @@ The log has no Hikari `Shutdown initiated` line.
 `PRAGMA wal_checkpoint(TRUNCATE)` there, and check a quit leaves no `-wal`. Correct the doc whichever
 way it goes, and say there that the three files travel together. Confirm in a long run that SQLite's
 automatic checkpoint caps the WAL near 4 MB while the reader pool is busy.
+
+**Reproduced in session 5**, and worse than noted on a new desk: after a SIGTERM the `.db` was one 4 KB page and
+all 803 KB of the database was in the WAL, so the `.db` copied alone held nothing. Closing the pools on
+`ApplicationStopping`, as suggested, would strand a transaction still running: `HikariDataSource.close()` drops a
+connection in use, and SQLite's driver ignores the abort. So the desk closes them on `ApplicationStopped`, after
+the last request, and waits up to 5 s for work under way. *Quit desk* needs nothing of its own, as its
+`exitProcess` runs the same shutdown hook. The Windows launcher's tray *Quit* and its updates still leave the
+WAL, because Windows ends the backend without its hooks.
 
 ### `AP-COLD-START-GO`
 
