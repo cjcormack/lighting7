@@ -71,6 +71,8 @@ is, it goes into `followups.md` as Rejected, with the reason.
 - **Stepped channels**, session 2's plan, changes the same crossfade code. The same rule applies.
 - **UI latency** redraws the sheets that sessions 7, 9 and 11 here add to, and those sessions follow the
   drawing and saving rules it has set by then.
+- **Looks in cues**, session 8's plan, makes the programmer's opening view one editable grid. Sessions 9 and 11
+  change the Controls column and group rows in that grid, so whichever lands second keeps the other's.
 - Several plans move the sync format version and the database step. Take the next free number.
 
 ## 5. Implementation: thirteen sessions
@@ -92,8 +94,8 @@ title*. Never merge a later session's PR before an earlier one.
 | 4 | Design: show schedule, reset and a run's slot | merged | `claude/happy-pascal-bux28o` | [#609](https://github.com/cjcormack/lighting7/pull/609) | `46b7a71d1` |
 | 5 | The WAL on quit | merged | `claude/vibrant-franklin-oufzrc` | [#611](https://github.com/cjcormack/lighting7/pull/611) | `65313bf02` |
 | 6 | Design: GO and surface latency | merged | `claude/happy-cannon-rayclx` | [#612](https://github.com/cjcormack/lighting7/pull/612) | `2e0ebc968` |
-| 7 | Controls column: Spread, typed values and FX | in review | `claude/gracious-darwin-kunh6o` | | |
-| 8 | Design: Looks inside a cue | planned | | | |
+| 7 | Controls column: Spread, typed values and FX | merged | `claude/gracious-darwin-kunh6o` | [#614](https://github.com/cjcormack/lighting7/pull/614) | `bc4699299` |
+| 8 | Design: Looks inside a cue | in review | `claude/magical-lamport-8xekp0` | | |
 | 9 | Fog by name | planned | | | |
 | 10 | Design: sync beside a show | planned | | | |
 | 11 | Group rows with mixed controls | planned | | | |
@@ -356,7 +358,7 @@ As recorded during and just after the run. *From* is where each came from.
 | [`AP-CONTROLS-GROUP-MIXED`](#ap-controls-group-mixed) | 11 | FE | the Controls column |
 | [`AP-FOG-CATEGORY`](#ap-fog-category) | 9 | Fixtures | the Controls column |
 | [`AP-HTP-LOOSE-DIP`](#ap-htp-loose-dip) | 3 | Cues | surface playback levels |
-| [`AP-LOOKS-IN-CUES`](#ap-looks-in-cues) | 8 | Programmer, cues | programming the pantomime |
+| [`AP-LOOKS-IN-CUES`](#ap-looks-in-cues) | 8, then [`looks-in-cues-plan.md`](looks-in-cues-plan.md) | Programmer, cues | programming the pantomime |
 | [`AP-XTOUCH-LAYER-B`](#ap-xtouch-layer-b) | 13 | Surfaces | debugging the surface at the desk |
 | [`AP-SYNC-SHOW-SAFE`](#ap-sync-show-safe) | 10 | Sync | a slow GO in the 13 December 12:30 show |
 | [`AP-GO-FROM-MEMORY`](#ap-go-from-memory) | 6, then [`go-latency-plan.md`](go-latency-plan.md) | Cues, surfaces | the MIDI latency investigation |
@@ -476,6 +478,14 @@ change should stay in this cue and not reach the other cues using the Look, whil
 is shared on purpose. Looks still seem a useful idea; the workflow around them has not been. **Then**:
 revisit how a cue's Looks and local values are edited as one picture in the programmer, and how a cue
 changes a Look for itself alone while still sharing it elsewhere.
+
+**Corrected 2026-12-24**, in session 8. Looks were how the cues got made until 8 December, when the 98 Look
+layers in Acts 1 and 2 were flattened into their 61 cues. A cue could already change a Look for itself alone, since its own value
+beats the Look's. The programmer never showed that, or the whole cue in one editable grid.
+
+**Designed** in [`looks-in-cues-plan.md`](looks-in-cues-plan.md), which carries the work: one editable grid; an edit stays
+in the cue until *Put into the Look…* shares it; each Look gets a level in the cue; a cue can change or leave out one of a
+Look's FX; and Update offers the same change to other cues.
 
 ### `AP-XTOUCH-LAYER-B`
 

@@ -2634,6 +2634,9 @@ necessary. Recorded rather than absorbed because 2b was already the larger half.
 **Needs first**: a usage count at the point of edit. §6 of the plan already flags that — *"if that is
 not already cheap to ask for, log it rather than fetching a Look's full detail per keystroke"*.
 
+**Taken by** session 2 of [`looks-in-cues-plan.md`](looks-in-cues-plan.md), with *Keep it in this cue* as the
+first choice in place of *Duplicate for this cue*. The count is already on the Look's answer (`usedByCueIds`).
+
 ### `FU-FE-CUEGRID-PER-CELL-LAYER`
 
 **A cue row fed by two layers shows no layer at all** · Trigger · desk-simplification session 2a,

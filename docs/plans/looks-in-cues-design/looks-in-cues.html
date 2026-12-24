@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>After panto: session 8 design</title>
+<meta name="claude:search" content="Design page for a lighting desk: how the shared Looks inside a cue and the cue's own values are edited as one picture. Shows what happened to Looks while a show was programmed, a working mock-up of one grid where every edit stays in the cue unless put into the Look, the options with their costs, answers so far and open questions.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#17151c);--ink:light-dark(#1b1723,#efedf3);--soft:light-dark(#f3f0f8,#211d29);--mute:light-dark(#625b6e,#aaa3b6);--rule:light-dark(#dcd6e5,#3b3546);--look:light-dark(#8a3ffc,#b48cff);--own:light-dark(#0b6fd6,#5aaeff);--hot:light-dark(#d9480f,#ff8a4c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Familjen Grotesk","Hanken Grotesk",system-ui,sans-serif;line-height:1.1;margin:0 0 .5em;text-wrap:balance}
+h1{font-size:clamp(30px,4.6vw,46px)}h2{font-size:clamp(23px,3vw,30px)}h3{font-size:19px;margin-top:1.6em}
+.band{padding:clamp(28px,4vw,52px) max(5vw,16px)}.band>*{max-width:1040px;margin-inline:auto}.soft{background:var(--soft)}
+.band>p>span{display:block;max-width:70ch}li{max-width:70ch;margin:.35em 0}.lede{font-size:18px}
+.note{font-size:14px;color:var(--mute)}
+.bars{display:grid;grid-template-columns:minmax(0,130px) minmax(0,1fr) 40px;gap:6px 12px;align-items:center;font-size:14px;margin-block:16px}
+.bars i{display:block;height:16px;border-radius:0 4px 4px 0;background:var(--look);min-width:3px}.bars i.end{background:var(--hot)}.bars b{font-variant-numeric:tabular-nums}
+table{border-collapse:collapse;width:100%;font-size:15px}td,th{text-align:left;vertical-align:top;padding:9px 14px 9px 0;border-bottom:1px solid var(--rule)}th{color:var(--mute);font-weight:600}
+#opts td:first-child{font-weight:700;width:24%}#opts td:last-child{width:36%}
+.rec{color:var(--look);font-weight:700}
+#desk{background:#15131a;color:#eeeaf5;border-radius:12px;padding:14px;color-scheme:dark;--look:#b48cff;--own:#5aaeff;--rule:#383243;--mute:#a59db3;margin-block:18px}
+#desk .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px;font-size:14px}
+#desk button{font:inherit;font-size:14px;min-height:44px;padding:0 12px;border-radius:8px;border:1px solid var(--rule);background:#231f2c;color:inherit;cursor:pointer}
+#desk button[aria-pressed=true]{background:#3a3349;border-color:#6d6187}#desk button:disabled{opacity:.45;cursor:default}
+#desk button:focus-visible,#desk input:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.lk{border:1px solid var(--rule);border-radius:10px;padding:6px 10px;flex:1 1 220px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 8px;align-items:center}
+.lk small{grid-column:1/-1;color:var(--mute);font-size:13px}.lk input{width:100%;height:30px;accent-color:var(--look);grid-column:1/-1}
+#grid{display:grid;grid-template-columns:minmax(92px,1.5fr) repeat(3,minmax(0,1fr));gap:4px;font-size:14px}
+#grid>span{padding:10px 6px;align-self:center}#grid .h{color:var(--mute);padding-block:2px}
+#grid button{border-radius:5px;padding:0 6px;text-align:left;border-width:1px 1px 1px 4px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden}
+#grid button.look{border-left-color:var(--look)}#grid button.own{border-left-color:var(--own);background:#1b2a3d}#grid button.none{opacity:.45}
+#grid button.over{background:linear-gradient(225deg,var(--look) 9px,transparent 9.5px),#1b2a3d}#grid button[aria-pressed=true]{outline:2px solid #fff}
+#bar{border-top:1px solid var(--rule);padding-top:12px;margin-top:12px;font-size:15px;min-height:128px}#bar p{margin:0 0 10px}
+#desk input[type=number]{font:inherit;width:84px;height:44px;border-radius:8px;border:1px solid var(--rule);background:#231f2c;color:inherit;padding:0 8px}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px}.key span::before{content:"";display:inline-block;width:5px;height:15px;margin-right:6px;vertical-align:-3px;background:var(--c)}
+@media(max-width:640px){.stack thead{display:none}.stack tr{display:block;padding:10px 0;border-bottom:1px solid var(--rule)}.stack td,#opts td:first-child,#opts td:last-child{display:block;width:auto;border:0;padding:2px 0}}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@600;700&family=Hanken+Grotesk:wght@400;600;700&display=swap">
+</head><body>
+<header class="band soft">
+<h1>Change it in the cue first, and share it only when you say so</h1>
+<p class="lede"><span>One grid shows everything a cue does, its Looks’ values and its own together, and every cell can be edited. What you type stays in this cue. A second, named step puts it into the Look, and says which other cues will change.</span></p>
+<p><span><strong>Status:</strong> <span id="status">agreed with Chris, 24 December 2026. Nothing is implemented yet.</span></span></p>
+</header>
+
+<section class="band"><h2>What happened to Looks in Sleeping Beauty</h2>
+<p><span>Read from the show’s synced history. The bars count the Look layers in all its cues.</span></p>
+<div class="bars" id="bars"></div>
+<ul>
+<li><strong>They were in use until 8 December.</strong> That lunchtime every Look in Acts 1 and 2 was flattened into its cue: 61 cues, 98 layers, about 3,100 values before and 4,400 after.</li>
+<li><strong>Most changes were to a level.</strong> At least 27 of the 61 cues had their own value over one of their Looks’, 145 values in all, and 99 of those were dimmers.</li>
+<li><strong>Whole Stage shows it best.</strong> It is four front lights at 75%. It was in 41 cues, and 25 of them set those lights to something else. In 17 of the 25, all four went to one new level.</li>
+<li><strong>A layer’s own settings were never used.</strong> Not one of the 98 had its Amount, blend or mask changed. Amount would not have helped with most Looks: it fades colour as well as level.</li>
+<li><strong>Sharing did earn its keep at times.</strong> Whole Stage was changed once for 20 cues, and Fairy Snooze once for 8.</li>
+<li><strong>Without Looks, the same edit was made many times over.</strong> After the flattening one snapshot has the same change in 10 cues, and another in 9. Of the 76 larger cues in Acts 1 and 2, 11 are now exact copies of an earlier one.</li>
+</ul></section>
+
+<section class="band soft"><h2>Why it was a walk</h2>
+<ul>
+<li><strong>No programmer view both shows a whole cue and edits it.</strong> <em>Output</em> shows everything but is read-only. <em>Local</em> edits, but shows a dash for every value a Look gives. A single Look can be opened, with the rest of the cue out of sight.</li>
+<li><strong>Editing an opened Look changes every cue using it, straight away, and nothing says so.</strong> A warning was planned in August and never built.</li>
+<li><strong>Keeping a change in one cue already works.</strong> A value typed in <em>Local</em> over a Look’s is saved with the cue and wins there. The programmer does not show that this is what happened, or what the Look had.</li>
+<li><strong>The cue editor on the Show view is closer.</strong> It draws one grid with a blue edge for the cue’s own values and violet for a Look’s, but it never touches the stage, so it is no use for getting a cue right by eye.</li>
+<li><strong>A Look’s FX cannot be changed for one cue</strong> without detaching the whole Look from it.</li>
+</ul></section>
+
+<section class="band"><h2>How it would work</h2>
+<p><span>Try it: pick a cell, type a value, then put it into the Look or take it back. Drag a Look’s level. The values are samples.</span></p>
+<div id="desk">
+<div class="row"><strong>Q9 Cradle Glow</strong><span style="flex:1"></span><button id="v-all" aria-pressed="true">All</button><button id="v-own" aria-pressed="false">Yours</button></div>
+<div class="row" id="looks"></div>
+<div id="grid"></div>
+<div id="bar" aria-live="polite"></div>
+</div>
+<div class="key"><span style="--c:var(--look)">From a Look</span><span style="--c:var(--own)">This cue’s own</span><span style="--c:linear-gradient(225deg,var(--look) 50%,var(--own) 50%)">Own, over a Look’s value</span></div>
+<ol>
+<li><strong>One grid, all of it editable.</strong> <em>All</em> replaces <em>Local</em> as what the programmer opens on: exactly what Record would take. <em>Yours</em> narrows it to the cue’s own values. <em>Output</em> stays, read-only, for the whole stage.</li>
+<li><strong>Typing always stays in this cue.</strong> The cell turns blue with a violet corner, and names the Look and the value underneath. <em>Back to the Look</em> takes yours off.</li>
+<li><strong><em>Put into the Look…</em> shares it.</strong> It names the cues that will change and those that keep a value of their own. Nothing moves in the cue you are in.</li>
+<li><strong>Each Look has a level in this cue.</strong> It scales that Look’s intensity only, never its colour or position. A value of your own is not scaled.</li>
+<li><strong>A Look’s FX can be changed here.</strong> The cue keeps a copy of its own and leaves the Look’s out. The rest of the Look stays shared.</li>
+<li><strong>Opening a Look to edit it stays</strong>, and now says at the first edit how many cues it reaches, with <em>Keep it in this cue</em> as the first choice.</li>
+</ol></section>
+
+<section class="band soft"><h2>The choices</h2>
+<table class="stack" id="opts"><thead><tr><th>Question</th><th>Options</th><th>Why, and what it costs</th></tr></thead><tbody>
+<tr><td>How is the cue shown?</td><td><span class="rec">One editable grid, All.</span> Or make Output editable. Or keep the three views and add a violet hint in Local.</td><td>Output holds other running cues too, so an edit there could take in something that is not this cue’s. A hint alone leaves the Look’s values unseen.</td></tr>
+<tr><td>Where does an edit go?</td><td><span class="rec">This cue, then Put into the Look.</span> Or a switch, <em>Writing to: this cue / Whole Stage</em>. Or ask at Update, Look by Look.</td><td>A switch left on the wrong side changes other cues silently. Asking at Update comes long after the edit, but could be added later.</td></tr>
+<tr><td>How is a Look dimmed in one cue?</td><td><span class="rec">A level on each Look.</span> Or own values only.</td><td>One drag would have covered 17 of Whole Stage’s 25 overriding cues. It needs a new field on the cue’s layer.</td></tr>
+<tr><td>And its FX?</td><td><span class="rec">Changed or left out per cue.</span> Or detach the whole Look, as now.</td><td>Only Tragedy and one XMAS Look had FX inside a cue, so the need is small. It needs the other new field.</td></tr>
+<tr><td>What does a later Look edit do to a cue that changed it?</td><td><span class="rec">Its own values stay; the rest follows.</span> Or ask cue by cue.</td><td>This is today’s rule. What is new is that the edit says which cues keep their own.</td></tr>
+<tr><td>What about cues without Looks, like Sleeping Beauty’s now?</td><td><span class="rec">Update offers the other cues holding the same values.</span> Or make a Look from what several cues share. Or nothing.</td><td>The offer works on every existing show and stores nothing. Making a Look afterwards needs a rule for cues that nearly match.</td></tr>
+</tbody></table></section>
+
+<section class="band"><h2>What would be stored</h2>
+<p><span>Today’s layers can carry this, so the cue model does not change shape. A cue’s own value over a Look’s is already the exception. A layer gains two things: its <strong>level</strong>, and the <strong>FX left out</strong> in this cue. Both go in one sync version.</span></p>
+<h3>Existing shows</h3>
+<p><span>Nothing is converted. Cues with Looks open in the new grid as they are, every level at 100%. Flattened cues stay flattened, and the pantomime’s old layers are not put back.</span></p></section>
+
+<section class="band"><h2>Details agreed with it</h2><ul>
+<li><strong><em>Put into the Look</em> reaches the stage.</strong> A running cue that uses the Look changes at once, as when a Look is edited today, so the count says if one is running.</li>
+<li><strong>A Look’s level goes from 0 to 100%.</strong> To go brighter than the Look, set values of your own. On a head with no dimmer it dims the colour, since that is its only intensity.</li>
+<li><strong>If several Looks set the same value</strong>, the top one is named, and is the one <em>Put into</em> writes to. A value no Look in the cue sets can be added to any Look in the cue.</li>
+<li><strong>The offer at Update</strong> lists other cues that hold the same old values on the same heads as their own values. None is ticked to begin with, and one ⌘Z takes back the lot.</li>
+<li><strong>The cue editor on the Show view gets the same things</strong>: the violet corner, <em>Back to the Look</em>, <em>Put into the Look</em> and the levels. So does Claude.</li>
+</ul>
+<h3>Five sessions, in order</h3><ol>
+<li><strong>One editable grid.</strong> <em>All</em> and <em>Yours</em>, with the Look and its value named under your own.</li>
+<li><strong>Put into the Look</strong>, and the warning when a shared Look is opened and edited.</li>
+<li><strong>A level on each Look</strong>, with both new stored fields in one sync version.</li>
+<li><strong>A Look’s FX, changed or left out in one cue.</strong></li>
+<li><strong>The same change in other cues</strong>, offered at Update.</li>
+</ol></section>
+
+<section class="band soft"><h2>Answers so far</h2><div id="answers"><ul><li><strong>What made the Looks not worth keeping on 8 December?</strong> Three things: the cue could not be seen whole, edits reached other cues (or might), and it was work to find which Look held a value. Not that the levels differed anyway.</li><li><strong>How is the cue shown?</strong> One editable grid, <em>All</em>. Making Output editable, and hints in Local, were declined.</li><li><strong>Where does an edit go?</strong> This cue, then <em>Put into the Look…</em>. A switch, and asking at Update, were declined.</li><li><strong>A level on each Look?</strong> Yes, scaling its intensity only. Own values only was declined.</li><li><strong>A Look’s FX, changed per cue?</strong> Yes, changed or left out. Detaching as now was declined.</li><li><strong>What happens to a cue that changed a Look when the Look changes later?</strong> Its own values stay and the rest follows. Asking cue by cue was declined.</li><li><strong>The same change across cues that share no Look?</strong> Update offers it. Making a Look from several cues, both, and neither were declined.</li><li><strong>Is the design agreed?</strong> Yes, with the details and the order above.</li></ul></div>
+
+<p class="note">Not measured: how long any cue took to get right. The history has snapshots about every 15 minutes, so edits made and undone between two are not in it. An own value on a group or a single cell over a Look’s is not counted, so 27 and 145 are the least they can be.</p></section>
+
+<script>{
+const $=i=>document.getElementById(i);
+$('bars').innerHTML=[['5 November',62],['9 November',72],['28 November',73],['5 December',91],['6 December',99],['8 Dec, 12:15',35],['8 Dec, 12:30',1],['19 December',2]].map(([d,n])=>`<span>${d}</span><i class="${n<40?'end':''}" style="width:${n}%"></i><b>${n}</b>`).join('');
+const looks={ws:{n:'Whole Stage',cues:41,keep:25,level:100},pw:{n:'Palace Wash',cues:24,keep:6,level:100}};
+const heads=['Front centre','Front SR','LX1 fresnel','LX1 wash SL','Cradle spot'],cols=['Level','Colour','Position'];
+const base={'0-0':['ws',191],'1-0':['ws',191],'2-0':['ws',191],'3-0':['pw',255],'3-1':['pw','Amber'],'3-2':['pw','Palace']};
+const own={'0-0':140,'4-0':200,'4-1':'Pink','4-2':'Cradle'};
+let sel='2-0',only=false,msg='';
+const under=k=>{const b=base[k];return b?(typeof b[1]=='number'?Math.round(b[1]*looks[b[0]].level/100):b[1]):null};
+const other={Amber:'Blue',Blue:'Pink',Pink:'Amber',Palace:'Cradle',Cradle:'Palace'};
+function draw(){
+ $('looks').innerHTML=Object.entries(looks).map(([i,l])=>`<label class="lk"><strong>${l.n}</strong><span id="n-${i}">${l.level}%</span><input id="l-${i}" type="range" min="0" max="100" value="${l.level}"><small>in ${l.cues} cues · level in this cue only</small></label>`).join('');
+ for(const i in looks)$('l-'+i).oninput=e=>{looks[i].level=+e.target.value;$('n-'+i).textContent=e.target.value+'%';msg='';grid();bar()};
+ grid();bar()}
+function grid(){
+ let h='<span class="h">Head</span>'+cols.map(c=>`<span class="h">${c}</span>`).join('');
+ heads.forEach((n,r)=>{h+=`<span>${n}</span>`;cols.forEach((c,i)=>{const k=r+'-'+i,o=own[k],u=under(k),v=o??(only?null:u);
+  h+=`<button data-k="${k}" aria-label="${n} ${c}" aria-pressed="${k==sel}" class="${v==null?'none':o!=null?(u!=null?'own over':'own'):'look'}">${v??'–'}</button>`})});
+ $('grid').innerHTML=h;for(const b of $('grid').querySelectorAll('button'))b.onclick=()=>{sel=b.dataset.k;msg='';grid();bar()}}
+function bar(){
+ const [r,i]=sel.split('-').map(Number),o=own[sel],u=under(sel),b=base[sel],l=b&&looks[b[0]],v=o??u;
+ let t=msg||(v==null?'Nothing here. What you set is this cue’s own.':o==null?`${v}, from ${l.n}.`:u==null?`${o}, this cue’s own. No Look sets it.`:`${o} here. ${l.n} has ${u}.`);
+ $('bar').innerHTML=`<p><strong>${heads[r]}, ${cols[i].toLowerCase()}.</strong> ${t}</p><div class="row">${i==0?`<input id="val" type="number" min="0" max="255" aria-label="Level" value="${v??0}"><button id="set">Set</button>`:`<button id="set" ${v==null?'disabled':''}>Change it</button>`}<button id="back" ${o!=null&&u!=null?'':'disabled'}>Back to the Look</button><button id="put" ${o!=null&&u!=null?'':'disabled'}>Put into ${l?l.n:'a Look'}…</button></div>`;
+ $('set').onclick=()=>{own[sel]=i==0?Math.max(0,Math.min(255,+$('val').value||0)):other[v];msg='';grid();bar()};
+ $('back').onclick=()=>{delete own[sel];msg='';grid();bar()};
+ $('put').onclick=()=>{const ch=l.cues-l.keep;if(typeof o=='number'){const n=l.level?Math.round(o*100/l.level):256;if(n>255){msg=`${l.n} is at ${l.level}% here, so it cannot reach ${o}. Raise its level first.`;bar();return}b[1]=n}else b[1]=o;delete own[sel];msg=`Now in ${l.n}. Nothing moved here. ${ch-1} other cues change, and ${l.keep} keep values of their own.`;grid();bar()}}
+for(const [i,f] of [['v-all',false],['v-own',true]])$(i).onclick=()=>{only=f;$('v-all').setAttribute('aria-pressed',!f);$('v-own').setAttribute('aria-pressed',f);grid()};
+draw();
+}</script>
+</body></html>
