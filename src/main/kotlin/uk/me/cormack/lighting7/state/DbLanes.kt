@@ -6,6 +6,8 @@ import com.zaxxer.hikari.metrics.MetricsTrackerFactory
 import kotlinx.coroutines.asContextElement
 import org.sqlite.SQLiteConfig
 import java.sql.Connection
+import java.sql.SQLException
+import java.util.concurrent.atomic.AtomicInteger
 import javax.sql.DataSource
 import kotlin.coroutines.CoroutineContext
 
@@ -30,14 +32,53 @@ object DbLane {
 
 /** Each connection from [writer], or from [reader] on the screen-read lane. */
 internal class LanedDataSource(
-    private val writer: DataSource,
-    private val reader: DataSource,
+    private val writer: HikariDataSource,
+    private val reader: HikariDataSource,
 ) : DataSource by writer {
-    override fun getConnection(): Connection = pick().connection
+    /** Callers between asking for a connection and having one; read with [closing] by [closeWhenIdle]. */
+    private val waiting = AtomicInteger()
 
-    override fun getConnection(username: String?, password: String?): Connection = pick().getConnection(username, password)
+    @Volatile private var closing = false
 
-    private fun pick(): DataSource = if (DbLane.isScreenRead) reader else writer
+    override fun getConnection(): Connection = admit { it.connection }
+
+    override fun getConnection(username: String?, password: String?): Connection = admit { it.getConnection(username, password) }
+
+    private inline fun admit(connect: (DataSource) -> Connection): Connection {
+        waiting.incrementAndGet()
+        try {
+            if (closing) throw SQLException("The database is closing")
+            return connect(if (DbLane.isScreenRead) reader else writer)
+        } finally {
+            waiting.decrementAndGet()
+        }
+    }
+
+    /**
+     * Refuse new connections, wait for every one given out or already asked for to come back, then close
+     * both pools. Waits as long as that takes, since closing a Hikari pool strands a connection in use
+     * and SQLite folds the WAL in only when the last one closes.
+     */
+    fun closeWhenIdle() {
+        closing = true
+        while (waiting.get() > 0 || writer.inUse || reader.inUse) Thread.sleep(IDLE_POLL_MS)
+        closeNow()
+    }
+
+    /** Close both pools without waiting for the connections in use. */
+    fun closeNow() {
+        closing = true
+        runCatching { reader.close() }
+        runCatching { writer.close() }
+    }
+
+    /** False once closed, when the pool has no bean to ask. */
+    private val HikariDataSource.inUse: Boolean
+        get() = !isClosed && (hikariPoolMXBean?.activeConnections ?: 0) > 0
+
+    private companion object {
+        const val IDLE_POLL_MS = 10L
+    }
 }
 
 internal object DbPools {

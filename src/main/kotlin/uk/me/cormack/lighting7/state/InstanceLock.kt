@@ -32,10 +32,11 @@ private val logger = LoggerFactory.getLogger("InstanceLock")
  * [State] directly and never call `main`, so they are unaffected.
  */
 object InstanceLock {
-    // Held for the process lifetime: if the channel were closed (e.g. GC'd) the OS would
-    // release the lock. exitProcess on failure and the shutdown hook are the only exits.
+    // Held for the process lifetime: if the channel were closed (e.g. GC'd) the OS would release
+    // the lock. Never released by hand: other shutdown hooks still write to the data directory.
     @Suppress("unused")
     private var channel: FileChannel? = null
+    @Suppress("unused")
     private var lock: FileLock? = null
 
     /**
@@ -90,12 +91,6 @@ object InstanceLock {
 
         channel = ch
         lock = fl
-        Runtime.getRuntime().addShutdownHook(Thread(::release, "instance-lock-release"))
         logger.info("Acquired single-instance lock at {}", lockFile)
-    }
-
-    private fun release() {
-        runCatching { lock?.release() }
-        runCatching { channel?.close() }
     }
 }

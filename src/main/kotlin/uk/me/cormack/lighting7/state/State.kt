@@ -2,7 +2,6 @@ package uk.me.cormack.lighting7.state
 
 import uk.me.cormack.lighting7.models.DaoCues
 import uk.me.cormack.lighting7.models.DaoCue
-import com.zaxxer.hikari.HikariDataSource
 import io.ktor.server.config.*
 import java.nio.file.Path
 import java.nio.file.Paths
@@ -17,12 +16,16 @@ import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
 import org.slf4j.LoggerFactory
 import kotlinx.coroutines.channels.Channel
+import kotlin.concurrent.thread
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import uk.me.cormack.lighting7.auth.AuthService
 import uk.me.cormack.lighting7.auth.DEFAULT_BCRYPT_COST
 import uk.me.cormack.lighting7.fx.CueTriggerManager
@@ -88,12 +91,14 @@ import uk.me.cormack.lighting7.telemetry.DbTracing
 
 private val logger = LoggerFactory.getLogger("State")
 
+/** The most a quit waits for the database: longer than a GO or a cue edit, shorter than a stuck query. */
+private val CLOSE_DATABASE_LIMIT = 5.seconds
+
 /** [localSyncRepos]: a `file:` remote syncs with no credentials, as tests stand bare repos in for remotes; the desk never sets it. */
 class State(val config: ApplicationConfig, private val localSyncRepos: Boolean = false) {
-    // Exposed's `Database.connect()` doesn't surface the underlying datasources, so the
-    // references are kept here for [shutdown] to drain the pools.
-    private var dataSource: HikariDataSource? = null
-    private var readerDataSource: HikariDataSource? = null
+    // Exposed's `Database.connect()` doesn't surface the underlying datasource, so the
+    // reference is kept here for [closeDatabase] and [shutdown] to close the pools.
+    private var dataSource: LanedDataSource? = null
 
     /** When [initDatabase] opened and reconciled the schema: the boot trace's first span, taken before Sentry starts. */
     var databaseInitWindow: Pair<java.time.Instant, java.time.Instant>? = null
@@ -1046,7 +1051,7 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
     }
     private val scalerWrites by scalerWritesLazy
 
-    /** Write every pending scaler change now: at shutdown, and in tests, which read the row back. */
+    /** Write every pending scaler change now: before *Quit desk*'s backup, and in tests, which read the row back. */
     internal fun flushScalerWrites() {
         if (scalerWritesLazy.isInitialized()) scalerWritesLazy.value.flush()
     }
@@ -1060,7 +1065,6 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
             backups.startQuitBackup()
         },
         exit = {
-            runCatching { flushScalerWrites() }
             logger.info("Quit desk: exiting")
             exitDesk()
         },
@@ -1068,8 +1072,8 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
 
     /**
      * *Quit desk* (venue-visit plan S6, D13): back up first when the desk backs up on quit, waiting at
-     * most 15 minutes, then, once the request's answer has had time to leave, write what the scaler
-     * writer still holds and exit 0. The JVM's shutdown hooks stop the server; the Windows launcher exits
+     * most 15 minutes, then, once the request's answer has had time to leave, exit 0. The JVM's
+     * shutdown hooks stop the server, then close the database ([closeDatabase]); the Windows launcher exits
      * with its backend rather than restarting it, and `./gradlew run` ends. Nothing waits or exits until
      * [QuitStart.proceed]. A second call only ends the wait for the backup when [skipBackup]; it starts
      * nothing.
@@ -1395,9 +1399,31 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
 
         runCatching { projectManager.show.close() }
 
-        runCatching { readerDataSource?.close() }
-        readerDataSource = null
-        runCatching { ds.close() }
+        ds.closeNow()
+    }
+
+    /**
+     * Write what is still pending and close the database as the desk quits, so SQLite folds the WAL into
+     * the one file. Only the database: the show keeps its output until the process ends.
+     *
+     * Waits at most [limit]. Work that runs past it keeps its connection and ends with the process, which
+     * leaves the `-wal` beside the database for the next start to replay. Answers whether it closed.
+     */
+    internal fun closeDatabase(limit: Duration = CLOSE_DATABASE_LIMIT): Boolean {
+        val ds = dataSource ?: return true
+        // On a thread of its own, because each write can wait 30 s for the connection.
+        val closer = thread(isDaemon = true, name = "database-close") {
+            runCatching { if (scalerWritesLazy.isInitialized()) scalerWritesLazy.value.close() }
+            showOrNull?.let { show -> runCatching { runBlocking { show.finishWrites() } } }
+            ds.closeWhenIdle()
+        }
+        closer.join(limit.inWholeMilliseconds)
+        if (closer.isAlive) {
+            logger.warn("The database is still in use after {}; quitting without closing it", limit)
+            return false
+        }
+        logger.info("Database closed")
+        return true
     }
 
     /**
@@ -1657,9 +1683,7 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
             }
         } catch (e: Exception) {
             logger.error("Restoring the backup failed; this desk starts on the database it had", e)
-            runCatching { readerDataSource?.close() }
-            readerDataSource = null
-            runCatching { dataSource?.close() }
+            dataSource?.closeNow()
             dataSource = null
             applied.rollback(e)
             openDatabase()
@@ -1670,10 +1694,10 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
         val startedAt = java.time.Instant.now()
         val dbPath = databasePath.toString()
         val ds = DbPools.writer(dbPath, DbConnectionMetrics())
-        dataSource = ds
-        val readers = DbPools.reader(dbPath)
-        readerDataSource = readers
-        val database = Database.connect(DbTracing.dataSource(LanedDataSource(ds, readers)))
+        val readers = runCatching { DbPools.reader(dbPath) }.onFailure { ds.close() }.getOrThrow()
+        val lanes = LanedDataSource(ds, readers)
+        dataSource = lanes
+        val database = Database.connect(DbTracing.dataSource(lanes))
 
         // The cue model plan's startup migration (D5) — before the schema is reconciled, which is
         // the exception its KDoc explains. A no-op on a fresh or already-converted database.

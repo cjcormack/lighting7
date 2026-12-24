@@ -173,7 +173,7 @@ is nothing to pick up, and the reasoning is there so the idea isn't re-litigated
 | [`FU-CUE-ROW-TIMING`](#fu-cue-row-timing) | Trigger | Cues | an operator needs a per-row fade set from the Show view |
 | [`FU-UPDATE-STAGE-TIMED`](#fu-update-stage-timed) | Trigger | Cues | an operator edits a live cue's timed FX or timed layer and expects *Update stage* to send it |
 | [`FU-UPDATE-STAGE-EFFECT-RAMP`](#fu-update-stage-effect-ramp) | Trigger | Cues | an operator sees the base under a running FX jump on *Update stage* rather than fade |
-| [`FU-SCALER-FLUSH-ON-STOP`](#fu-scaler-flush-on-stop) | Trigger | State | a grand-master level or blackout moved just before the desk stopped comes back as it was before |
+| [`FU-SCALER-FLUSH-ON-STOP`](#fu-scaler-flush-on-stop) | Trigger | State | a grand-master level or blackout moved just before a stop without shutdown hooks (the Windows tray *Quit*, an update, a backend killed after 5 s) comes back as it was before |
 | [`FU-TIMELINE-MCP`](#fu-timeline-mcp) | Trigger | AI | an operator asks Claude to make an FX continue across cues |
 | [`FU-TIMELINE-BAND-COLLAPSE`](#fu-timeline-band-collapse) | Trigger | FE | a stack whose Timeline is wider than two screens |
 | [`FU-TIMELINE-INLINE-TIMING`](#fu-timeline-inline-timing) | Trigger | FE | an operator leaves the Timeline for the Table to change a fade |
@@ -3251,15 +3251,16 @@ heat is this room's), read at show start like `effect_tube_state`.
 
 ### `FU-SCALER-FLUSH-ON-STOP`
 
-**A stop other than Quit loses the scaler writer's last 250 ms** · Trigger · Venue visit S6,
+**A stop without shutdown hooks loses the scaler writer's last 250 ms** · Trigger · Venue visit S6,
 2026-10-15
 
-`State.flushScalerWrites` says it runs "at shutdown", but only `State.shutdown()` (tests) and *Quit
-desk* call it; Ctrl-C, the launcher's tray Quit and an update's stop exit through the JVM's hooks
-without it, so a grand-master level or the persisted blackout set in the last
-`LatestWinsWriter` interval is not written. **Trigger**: a level or blackout moved just before a stop
-comes back as it was before. **Then**: flush from an `ApplicationStopping` subscription in
-`Application.module()`, before the pool closes.
+Every stop that runs the JVM's shutdown hooks writes the pending grand-master level and blackout as it
+closes the database (`State.closeDatabase`). The Windows launcher's tray *Quit* and its updates end the
+backend without them, as does a backend the Mac launcher kills for taking over 5 s to stop, so a change
+made in the last `LatestWinsWriter` interval is not written
+([`database-engineering.md`](../database-engineering.md) §"The WAL and a quit"). **Trigger**: a level or
+blackout moved just before such a stop comes back as it was before. **Then**: have the Windows launcher
+ask the backend to quit and wait for it, before it ends the process.
 
 ## Cues
 
@@ -3481,6 +3482,8 @@ file's git history; durable mechanism notes belong in `docs/*-engineering.md`.
 
 ### 2026-12
 
+- `AP-WAL-ON-QUIT` — *Quit desk* and a SIGTERM write what is pending and close the database, so
+  `lighting7.db` is left whole with no `-wal` beside it (after-panto plan session 5).
 - `AP-HTP-LOOSE-DIP` — a cue coming in crosses with each cue going out on its own, and every other hold on
   the head joins by highest-takes-precedence, so a playback level, a loose cue or a second stack no longer
   dips it (after-panto plan session 3).

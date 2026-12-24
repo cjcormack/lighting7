@@ -1037,8 +1037,9 @@ desk-owned, attached to each show as it starts, like the effects service — and
   public listener whatever the role (`QUIT_LOCAL_ONLY`), and `RIG_NOT_SAFE` unless the rig is ready,
   made safe and cooling, or the caller sends `force`. It answers 202, backs up first when the desk backs
   up on quit, for at most 15 minutes (`backingUp`, `docs/cloud-engineering.md` §"Backups"; `skipBackup`
-  ends the wait), writes the scaler writer's pending rows and exits 0 half a second later (2.5 s after a
-  backup); the JVM's shutdown hooks stop the server. The Windows launcher exits with a backend that
+  ends the wait) and exits 0 half a second later (2.5 s after a
+  backup); the JVM's shutdown hooks stop the server and close the database, pending writes first
+  (`docs/database-engineering.md` §"The WAL and a quit"). The Windows launcher exits with a backend that
   exits — 0 for 0 — and never restarts it (`launcherExitCode`). Under `./gradlew run` the build ends `BUILD SUCCESSFUL`: the launcher's own `run` runs only as `./gradlew :launcher:run`,
   so a bare `run` no longer goes on to start a second desk after the first quits.
 
