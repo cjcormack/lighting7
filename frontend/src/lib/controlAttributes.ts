@@ -16,6 +16,7 @@ const CONTROL_CATEGORIES: ReadonlySet<string> = new Set([
   'movement_macro',
   'ring',
   'ring_speed',
+  'atmosphere',
 ])
 
 export function isControlAttribute(attribute: AttributeDescriptor): boolean {

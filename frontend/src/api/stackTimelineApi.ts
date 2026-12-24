@@ -323,7 +323,9 @@ export interface TimelineRigFamily {
   levelMax?: number | null
   /** Colour: each distinct head colour, `#rrggbb`. */
   colours: string[]
-  /** A wheel slot's name, a position's palette name or `set`, the beam attributes set. */
+  /** A wheel slot's name, a position's palette name or `set`, the beam attributes set, by name. */
   label?: string | null
   attributes: string[]
+  /** Beam: each control the cue sets with its value in words (*Fog*, *100%*), a fog machine's output first. */
+  controls?: { attribute: string; name: string; value: string }[]
 }

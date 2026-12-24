@@ -1,0 +1,33 @@
+{
+  "categories": [
+    {"category": "dimmer", "family": "INTENSITY", "control": false},
+    {"category": "colour", "family": "COLOUR", "control": false},
+    {"category": "pan", "family": "POSITION", "control": false},
+    {"category": "tilt", "family": "POSITION", "control": false},
+    {"category": "pan_fine", "family": "POSITION", "control": false},
+    {"category": "tilt_fine", "family": "POSITION", "control": false},
+    {"category": "uv", "family": "COLOUR", "control": false},
+    {"category": "strobe", "family": "INTENSITY", "control": false},
+    {"category": "amber", "family": "COLOUR", "control": false},
+    {"category": "white", "family": "COLOUR", "control": false},
+    {"category": "speed", "family": "BEAM", "control": true},
+    {"category": "gobo", "family": "BEAM", "control": false},
+    {"category": "gobo_rotation", "family": "BEAM", "control": false},
+    {"category": "gobo_rotation_mode", "family": "BEAM", "control": false},
+    {"category": "prism", "family": "BEAM", "control": false},
+    {"category": "prism_rotation", "family": "BEAM", "control": false},
+    {"category": "focus", "family": "BEAM", "control": false},
+    {"category": "zoom", "family": "BEAM", "control": false},
+    {"category": "iris", "family": "BEAM", "control": false},
+    {"category": "frost", "family": "BEAM", "control": false},
+    {"category": "shutter", "family": "BEAM", "control": false},
+    {"category": "shutter_rotation", "family": "BEAM", "control": false},
+    {"category": "led_macro", "family": "BEAM", "control": true},
+    {"category": "movement_macro", "family": "BEAM", "control": true},
+    {"category": "ring", "family": "BEAM", "control": true},
+    {"category": "ring_speed", "family": "BEAM", "control": true},
+    {"category": "atmosphere", "family": "BEAM", "control": true},
+    {"category": "setting", "family": "BEAM", "control": true},
+    {"category": "other", "family": "BEAM", "control": true}
+  ]
+}

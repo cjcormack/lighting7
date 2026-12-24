@@ -11,6 +11,8 @@ import kotlinx.serialization.Serializable
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import uk.me.cormack.lighting7.fixture.AttributeCategory
+import uk.me.cormack.lighting7.fixture.Fixture
+import uk.me.cormack.lighting7.fixture.FixtureAttributeCatalogue
 import uk.me.cormack.lighting7.fixture.GroupableFixture
 import uk.me.cormack.lighting7.fixture.dmx.DmxFixtureColourSettingValue
 import uk.me.cormack.lighting7.fixture.dmx.DmxFixtureSetting
@@ -25,6 +27,7 @@ import uk.me.cormack.lighting7.fx.buildCombinedCueLayerCook
 import uk.me.cormack.lighting7.fx.buildCueApplyDataForCues
 import uk.me.cormack.lighting7.fx.canonicalAttributeName
 import uk.me.cormack.lighting7.fx.family
+import uk.me.cormack.lighting7.fx.isControl
 import uk.me.cormack.lighting7.fx.toHexString
 import uk.me.cormack.lighting7.models.*
 import uk.me.cormack.lighting7.fx.toFxSpec
@@ -33,6 +36,7 @@ import uk.me.cormack.lighting7.show.Fixtures
 import uk.me.cormack.lighting7.show.Show
 import uk.me.cormack.lighting7.state.State
 import java.util.UUID
+import kotlin.math.roundToInt
 
 /**
  * A stack's Timeline **rig columns** (timeline-rig plan §3.1, §3.2, D4–D10): the fixtures and groups
@@ -436,10 +440,11 @@ private class RigCellReader(
         val levels = if (family == AttributeFamily.INTENSITY) per.mapNotNull { (head, rows) -> levelOf(head, rows) } else emptyList()
         val colours = if (family == AttributeFamily.COLOUR) per.mapNotNull { (head, rows) -> colourOf(head, rows) } else emptyList()
         val attributes = all.map { it.row.attribute }.distinct().sorted()
+        val controls = if (family == AttributeFamily.BEAM) controlsOf(all) else emptyList()
         val label = when (family) {
             AttributeFamily.COLOUR -> colours.mapNotNull { it.second }.distinct().singleOrNull()
             AttributeFamily.POSITION -> reference ?: "set"
-            AttributeFamily.BEAM -> attributes.joinToString(", ")
+            AttributeFamily.BEAM -> beamLabel(all, controls)
             AttributeFamily.INTENSITY -> null
         }
         return TimelineRigFamilyDto(
@@ -454,7 +459,50 @@ private class RigCellReader(
             colours = colours.map { it.first }.distinct().take(MAX_COLOURS),
             label = label,
             attributes = attributes,
+            controls = controls,
         )
+    }
+
+    /** [placed]'s declared attribute on its own head; null for a name the head no longer has. */
+    private fun declaredOf(placed: Placed): Fixture.Attribute? {
+        val fixture = runCatching { fixtures.untypedGroupableFixture(placed.row.targetKey) }.getOrNull() ?: return null
+        return FixtureAttributeCatalogue.of(fixture::class).byName[canonicalAttributeName(placed.row.attribute)]
+    }
+
+    /** The controls [rows] set, each once by name with its value over the heads: fog first, then by name. */
+    private fun controlsOf(rows: List<Placed>): List<TimelineRigControlDto> = rows
+        .mapNotNull { placed -> declaredOf(placed)?.takeIf { it.isControl() }?.let { it to placed } }
+        .groupBy { (declared, _) -> declared.name to declared.displayName }
+        .entries
+        .sortedWith(compareBy({ it.value.first().first.category != AttributeCategory.ATMOSPHERE }, { it.key.second }))
+        .map { (key, set) -> TimelineRigControlDto(key.first, key.second, controlValue(set.map { it.second })) }
+
+    /** A level as a percentage, a range where the heads differ; a step by its option's name, else *Mixed*. */
+    private fun controlValue(rows: List<Placed>): String {
+        val options = rows.map(::optionOf).distinct()
+        if (options.any { it != null }) return options.singleOrNull() ?: "Mixed"
+        val percents = rows.mapNotNull { (it.row.value as? AttributeValue.Slider)?.value ?: (it.row.value as? AttributeValue.Setting)?.channelValue }
+            .map { (it.toInt() * 100 / 255.0).roundToInt() }
+        val low = percents.minOrNull() ?: return "set"
+        val high = percents.max()
+        return if (low == high) "$low%" else "$low–$high%"
+    }
+
+    /** The name of the option whose band, running from its level to the next option's, holds the row's level. */
+    private fun optionOf(placed: Placed): String? {
+        val level = (placed.row.value as? AttributeValue.Setting)?.channelValue ?: return null
+        val fixture = runCatching { fixtures.untypedGroupableFixture(placed.row.targetKey) }.getOrNull() ?: return null
+        val setting = AttributeChannelWriter.resolveAttribute(fixture, canonicalAttributeName(placed.row.attribute))?.value as? DmxFixtureSetting<*> ?: return null
+        return (setting.sortedValues.lastOrNull { it.level <= level } ?: setting.sortedValues.first()).displayName
+    }
+
+    /** What a Beam cell sets: each control by name and value, then the other attributes by name. */
+    private fun beamLabel(rows: List<Placed>, controls: List<TimelineRigControlDto>): String {
+        val others = rows.mapNotNull { placed ->
+            val declared = declaredOf(placed)
+            if (declared?.isControl() == true) null else declared?.displayName ?: placed.row.attribute
+        }
+        return (controls.map { "${it.name} ${it.value}" } + others.distinct().sorted()).joinToString(", ")
     }
 
     /**
@@ -610,10 +658,16 @@ internal data class TimelineRigFamilyDto(
     val levelMax: Int? = null,
     /** Colour: each distinct head colour as `#rrggbb`, at most four. */
     val colours: List<String> = emptyList(),
-    /** A wheel slot's name, a position's palette name or `set`, the beam attributes set. */
+    /** A wheel slot's name, a position's palette name or `set`, the beam attributes set, by name. */
     val label: String? = null,
     val attributes: List<String> = emptyList(),
+    /** Beam: each control the cue sets, a fog machine's output first. */
+    val controls: List<TimelineRigControlDto> = emptyList(),
 )
+
+/** One control a cue sets: `fog`, *Fog*, *100%* — a level or its range over the heads, or a step's option. */
+@Serializable
+internal data class TimelineRigControlDto(val attribute: String, val name: String, val value: String)
 
 /** `OWN`, `GROUP` (another group's row), `MEMBER` (a member's own row, on a group), `LOOK` or `PALETTE` (a layer), named. */
 @Serializable

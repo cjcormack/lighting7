@@ -30,7 +30,7 @@ import type { MoveInDarkPlanEntry } from '@/api/cueStacksApi'
 import { darkCellOf, darkCellSentence, darkCellShows } from '@/lib/moveInDark'
 import { DarkCellFace } from '@/components/cues/moveInDarkMarks'
 import { useCueEdited } from '@/store/cueHolds'
-import type { TimelineEditOp, TimelineRigCell, TimelineRigColumnRef, TimelineRigColumnWrite } from '@/api/stackTimelineApi'
+import type { TimelineEditOp, TimelineRigCell, TimelineRigColumnRef, TimelineRigColumnWrite, TimelineRigFamily } from '@/api/stackTimelineApi'
 import { useVisibleFixtureListQuery } from '@/store/fixtures'
 import { useGroupListQuery } from '@/store/groups'
 import { usePaletteListQuery } from '@/store/palettes'
@@ -86,9 +86,11 @@ import {
   rigCells as deriveRigCells,
   rigColumns as deriveRigColumns,
   rigFace,
+  rigControls,
   rigLevelWords,
   rigRuns,
   rigSourceWords,
+  rigSetsBeam,
   rigValueWords,
   rigTargetsOf,
   setRigShowHeads,
@@ -813,6 +815,7 @@ export function StackTimeline({
           return column.kind === 'rig' ? (
             <TimelineRigCellView
               {...own}
+              width={columnPx(column, filters.density)}
               cell={draw.rigCell}
               family={filters.family}
               mark={draw.rigMark}
@@ -2273,8 +2276,9 @@ function TimelineCellFace({
 }
 
 /**
- * One rig cell (D7–D9): the colour with the level as its fill, the level, and marks for position, beam
- * and FX — solid where the cue holds rows for exactly this target, outlined where its state arrives
+ * One rig cell (D7–D9): the colour with the level as its fill, the level, and marks for position, any
+ * beam attribute that is no control and FX; under them, on a dark cell too, the controls it sets
+ * ([RigControls]). Solid where the cue holds rows for exactly this target, outlined where its state arrives
  * from a Look, a palette or its group, a dash where it is dark. Equal neighbours join and ◆ marks a
  * change; an opened column draws a narrow cell per head; *Changes only* dims one equal to the cue above's. A click selects it. A cell on the clipboard
  * is drawn dashed; one a drag would change draws its ghost; a cell with a state carries a handle on
@@ -2282,6 +2286,7 @@ function TimelineCellFace({
  */
 function TimelineRigCellView({
   column,
+  width,
   cell,
   family,
   mark,
@@ -2294,6 +2299,8 @@ function TimelineRigCellView({
   onHandle,
 }: CellSaveMarksProps & {
   column: TimelineColumn
+  /** The column's, in px: a *Wide* one has room for a second control. */
+  width: number
   cell: TimelineRigCell | undefined
   family: string | null
   mark: RigRunMark
@@ -2340,6 +2347,10 @@ function TimelineRigCellView({
   const dark = cell.dark && (family == null || family === 'INTENSITY')
   const heads = family == null && column.rig?.showHeads && cell.heads.length > 1 ? cell.heads : null
   const level = rigLevelWords(intensity)
+  const controls = rigControls(face)
+  const position = face.families.some((f) => f.family === 'POSITION')
+  const beam = rigSetsBeam(face)
+  const stateLine = dark || heads != null || colour != null || intensity != null || position || beam || face.fx.length > 0
   return (
     <div className="group/cell absolute inset-0" onClick={onClick} data-timeline-unchanged={unchanged || undefined}>
       <span
@@ -2350,29 +2361,36 @@ function TimelineRigCellView({
         <span
           className={runSegmentClass('rig', mark, own ? undefined : 'border border-sky-300/60 bg-transparent before:hidden')}
         >
-          {dark ? (
-            <i className="not-italic text-muted-foreground" data-rig-dark>
-              —
-            </i>
-          ) : heads != null ? (
-            <span className="flex min-w-0 flex-1 items-center gap-px" data-rig-heads>
-              {heads.map((head) => (
-                <RigSwatch key={head.key} colours={head.colour ? [head.colour] : []} level={head.level} dark={head.dark} />
-              ))}
-            </span>
-          ) : (
-            <>
-              {(colour != null || intensity != null) && (
-                <RigSwatch colours={colour?.colours ?? []} level={intensity?.levelMax ?? intensity?.level ?? null} dark={false} />
+          <span className="flex min-w-0 flex-1 flex-col justify-center">
+            {stateLine && (
+              <span className="flex min-h-[12px] min-w-0 items-center gap-1 leading-[12px]" data-rig-state>
+              {dark ? (
+                <i className="not-italic text-muted-foreground" data-rig-dark>
+                  —
+                </i>
+              ) : heads != null ? (
+                <span className="flex min-w-0 flex-1 items-center gap-px" data-rig-heads>
+                  {heads.map((head) => (
+                    <RigSwatch key={head.key} colours={head.colour ? [head.colour] : []} level={head.level} dark={head.dark} />
+                  ))}
+                </span>
+              ) : (
+                <>
+                  {(colour != null || intensity != null) && (
+                    <RigSwatch colours={colour?.colours ?? []} level={intensity?.levelMax ?? intensity?.level ?? null} dark={false} />
+                  )}
+                  {level != null && <i className="font-mono text-[10px] not-italic tabular-nums text-foreground/80">{level}</i>}
+                  {colour?.label && intensity == null && <i className="truncate text-[9.5px] not-italic text-foreground/80">{colour.label}</i>}
+                </>
               )}
-              {level != null && <i className="font-mono text-[10px] not-italic tabular-nums text-foreground/80">{level}</i>}
-              {colour?.label && intensity == null && <i className="truncate text-[9.5px] not-italic text-foreground/80">{colour.label}</i>}
-            </>
-          )}
-          <span className="ml-auto flex shrink-0 items-center gap-0.5 text-[9.5px] text-muted-foreground">
-            {face.families.some((f) => f.family === 'POSITION') && <i className="not-italic" data-rig-mark="position">P</i>}
-            {face.families.some((f) => f.family === 'BEAM') && <i className="not-italic" data-rig-mark="beam">B</i>}
-            {face.fx.length > 0 && <i className="not-italic text-violet-300" data-rig-mark="fx">∿</i>}
+              <span className="ml-auto flex shrink-0 items-center gap-0.5 text-[9.5px] text-muted-foreground">
+                {position && <i className="not-italic" data-rig-mark="position">P</i>}
+                {beam && <i className="not-italic" data-rig-mark="beam">B</i>}
+                {face.fx.length > 0 && <i className="not-italic text-violet-300" data-rig-mark="fx">∿</i>}
+              </span>
+              </span>
+            )}
+            {controls.length > 0 && <RigControls controls={controls} shown={width >= WIDE_PX ? 2 : 1} alone={!stateLine} />}
           </span>
         </span>
         {mark.changed && (
@@ -2383,6 +2401,36 @@ function TimelineRigCellView({
       {handle('top')}
       {handle('bottom')}
     </div>
+  )
+}
+
+/**
+ * A rig cell's controls, on a line of their own so a level reads down a *Compact* column: the first
+ * [shown] by name and value (*Fog 100%*), then how many more. A name gives way before a level does.
+ * With no state line above ([alone]), one option in words takes that line for its name.
+ */
+function RigControls({
+  controls,
+  shown,
+  alone,
+}: {
+  controls: NonNullable<TimelineRigFamily['controls']>
+  shown: number
+  alone: boolean
+}) {
+  const more = controls.length - shown
+  const isLevel = (value: string) => value.endsWith('%')
+  const stacked = alone && controls.length === 1 && !isLevel(controls[0].value)
+  return (
+    <span className="-mr-1 flex min-w-0 items-center gap-1 text-[9.5px] leading-[12px] tracking-tighter text-foreground/80" data-rig-controls>
+      {controls.slice(0, shown).map((control) => (
+        <span key={control.attribute} className={cn('flex min-w-0', stacked ? 'flex-col' : 'gap-[2px]')}>
+          <span className="min-w-[1.5em] truncate">{control.name}</span>{' '}
+          <span className={cn('text-foreground', isLevel(control.value) ? 'shrink-0' : 'truncate')}>{control.value}</span>
+        </span>
+      ))}
+      {more > 0 && <span className="shrink-0 text-muted-foreground">+{more}</span>}
+    </span>
   )
 }
 

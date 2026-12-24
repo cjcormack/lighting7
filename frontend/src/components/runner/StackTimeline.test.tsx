@@ -677,6 +677,59 @@ describe('StackTimeline rig columns', () => {
     expect(cell(102, WASH).querySelector('[data-timeline-cell]')?.getAttribute('data-timeline-cell')).toBe('empty')
   })
 
+  it("names a fog machine's fog and its level, on a dark cell too", () => {
+    const beam = (value: string): TimelineRigCell['families'][number] => ({
+      family: 'BEAM',
+      signature: value,
+      uniform: true,
+      own: true,
+      source: { kind: 'OWN' },
+      colours: [],
+      label: `Fog ${value}`,
+      attributes: ['fog'],
+      controls: [{ attribute: 'fog', name: 'Fog', value }],
+    })
+    const read = rigRead()
+    const dark = rigCell('c1', 'A', 0)
+    read.entries[0].cells = [{ ...dark, families: [...dark.families, beam('100%')] }]
+    read.entries[1].cells = [{ ...rigCell('c1', 'B', 0), dark: false, families: [beam('0%')] }]
+    RIG = read
+    render(<StackTimeline stack={STACK} projectId={1} activeEntryId={null} />)
+    expect(cell(101, HEX).querySelector('[data-rig-dark]')).not.toBeNull()
+    expect(cell(101, HEX).querySelector('[data-rig-controls]')?.textContent).toBe('Fog 100%')
+    expect(cell(102, HEX).querySelector('[data-rig-controls]')?.textContent).toBe('Fog 0%')
+    expect(cell(101, HEX).querySelector('[data-rig-mark="beam"]')).toBeNull()
+  })
+
+  it("names a Compact cell's first control and counts the rest, apart from an opened column's heads", () => {
+    const read = rigRead()
+    const lit = rigCell('c1', 'A', 255)
+    const controls = [
+      { attribute: 'fog', name: 'Fog', value: '0–100%' },
+      { attribute: 'mode', name: 'Mode', value: 'Auto Run' },
+    ]
+    read.columns[0] = { ...read.columns[0], showHeads: true, heads: [{ key: 'a', name: 'A' }, { key: 'b', name: 'B' }] }
+    read.entries[0].cells = [
+      {
+        ...lit,
+        heads: ['a', 'b'].map((key) => ({ key, level: 255, colour: '#ff0000', dark: false, signature: key })),
+        families: [
+          ...lit.families,
+          { family: 'BEAM', signature: '', uniform: false, own: true, source: { kind: 'OWN' }, colours: [], attributes: ['fog', 'mode'], controls },
+        ],
+      },
+    ]
+    RIG = read
+    render(<StackTimeline stack={STACK} projectId={1} activeEntryId={null} />)
+    const named = () => cell(101, HEX).querySelector('[data-rig-controls]')
+    expect(named()?.textContent).toBe('Fog 0–100%+1')
+    const state = cell(101, HEX).querySelector('[data-rig-state]')
+    expect(state?.querySelector('[data-rig-heads]')).not.toBeNull()
+    expect(state?.contains(named())).toBe(false)
+    act(() => timelineFiltersStore.set({ ...timelineFiltersStore.getSnapshot(), density: 'wide' }))
+    expect(named()?.textContent).toBe('Fog 0–100%Mode Auto Run')
+  })
+
   it('narrows its cells to the family segment', () => {
     timelineFiltersStore.set({ ...timelineFiltersStore.getSnapshot(), family: 'POSITION' })
     render(<StackTimeline stack={STACK} projectId={1} activeEntryId={null} />)

@@ -556,8 +556,11 @@ function: `INDEX`, `ROTATE_FWD`, `ROTATE_REV` bands), `PRISM`, `PRISM_ROTATION`,
 `MOVEMENT_MACRO`, which the view draws as canned animations; `RING` and `RING_SPEED`, an LED ring
 round the lens — its effect setting and the rate of its chases — which the view draws on the body
 beside the beam (the Show-Sound LEDBEAMRING's; `frontend/docs/stage-vis-engineering.md` §"A ring
-round the lens"); and `SETTING` / `OTHER`, which it never
-reads. The LED and movement *programs* most heads carry are still `SETTING` — drawing a guessed
+round the lens"); `ATMOSPHERE`, what a machine puts in the air — the Fog Fury Jett's `fog`, a level held
+for as long as fog is wanted and never a trigger — which the view knows and draws nothing for; and
+`SETTING` / `OTHER`, which it never reads. A new category is filed under its family and as a control or
+not in `fx/AttributeMask.kt` and in the browser's `lib/attributeFamily.ts` and `lib/controlAttributes.ts`;
+`src/test/resources/fx/attributeFamilies.fixture.json` holds the two sides together. The LED and movement *programs* most heads carry are still `SETTING` — drawing a guessed
 program would be worse than drawing none (`FU-STAGE-PROGRAM-MACROS`).
 
 **On a setting's options** — each an interface the option's enum implements, declared per position

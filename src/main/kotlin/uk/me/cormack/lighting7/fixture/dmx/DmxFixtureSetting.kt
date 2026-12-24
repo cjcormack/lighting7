@@ -10,6 +10,11 @@ import uk.me.cormack.lighting7.fixture.StrobeKind
 interface DmxFixtureSettingValue: FixtureSettingValue {
     val level: UByte
 
+    /** What an operator reads for this option: its name in words. */
+    val displayName: String
+        get() = name.replace("_", " ").lowercase().split(" ")
+            .joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } }
+
     /**
      * On a loadable setting (`@FixtureAttribute(media =)`), whether this option is a slot something
      * can be loaded into. An open hole in a wheel, or a media frame's out position, is not: nothing

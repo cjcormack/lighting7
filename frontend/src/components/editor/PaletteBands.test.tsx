@@ -358,7 +358,7 @@ describe('the Palettes band', () => {
 })
 
 describe('a Controls cell’s FX band', () => {
-  const FOG_CONTROL = sliderProp('fog', 'other', chan(7), { displayName: 'Fog' })
+  const FOG_CONTROL = sliderProp('fog', 'atmosphere', chan(7), { displayName: 'Fog' })
   const MACRO = settingProp('macro', 'led_macro', chan(8), [
     { name: 'off', level: 0, displayName: 'Off' },
     { name: 'auto', level: 100, displayName: 'Auto' },

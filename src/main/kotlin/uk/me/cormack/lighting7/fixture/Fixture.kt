@@ -66,6 +66,11 @@ sealed class Fixture(val key: String, val fixtureName: String) : GroupableFixtur
          */
         val settingBacked: Boolean = false,
     ) {
+        /** What an operator reads: the declared description, else the property's name in words. */
+        val displayName: String get() = description.ifEmpty {
+            name.replace(Regex("([a-z])([A-Z])"), "$1 $2").replaceFirstChar { it.uppercase() }
+        }
+
         companion object {
             /**
              * Build a [Attribute] from a [@FixtureAttribute] annotation. The single caller is

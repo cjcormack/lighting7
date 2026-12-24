@@ -954,7 +954,7 @@ describe('CueValuesGrid', () => {
   })
 
   it('shows a fog machine\'s fog in the Controls column, edits it as an own row, and ⌫ takes it away', async () => {
-    rig.fixtures = [makeFixture('jett-1', [sliderProp('fog', 'other', chan(40), { displayName: 'Fog' }), sliderProp('dimmer', 'dimmer', chan(41))], { name: 'Jett' })]
+    rig.fixtures = [makeFixture('jett-1', [sliderProp('fog', 'atmosphere', chan(40), { displayName: 'Fog' }), sliderProp('dimmer', 'dimmer', chan(41))], { name: 'Jett' })]
     data.cues.set(1, cue(1, [{ targetType: 'fixture', targetKey: 'jett-1', attribute: 'fog', value: '255', sortOrder: 0 }]))
     data.cooked.set(1, [
       { targetType: 'fixture', targetKey: 'jett-1', attribute: 'fog', value: '255', sourceTargetType: 'fixture', sourceTargetKey: 'jett-1' },
@@ -975,7 +975,7 @@ describe('CueValuesGrid', () => {
   })
 
   it('a character typed at a Controls cell lands in its one control, and the editor offers FX', async () => {
-    rig.fixtures = [makeFixture('jett-1', [sliderProp('fog', 'other', chan(40), { displayName: 'Fog' }), sliderProp('dimmer', 'dimmer', chan(41))], { name: 'Jett' })]
+    rig.fixtures = [makeFixture('jett-1', [sliderProp('fog', 'atmosphere', chan(40), { displayName: 'Fog' }), sliderProp('dimmer', 'dimmer', chan(41))], { name: 'Jett' })]
     data.cues.set(1, cue(1, [{ targetType: 'fixture', targetKey: 'jett-1', attribute: 'fog', value: '255', sortOrder: 0 }]))
     render(<Editor cueId={1} />)
     selectCell(1, 'fixture:jett-1', 'controls')
@@ -988,7 +988,7 @@ describe('CueValuesGrid', () => {
   })
 
   it('fans one control across cue rows', async () => {
-    rig.fixtures = ['jett-1', 'jett-2'].map((key, i) => makeFixture(key, [sliderProp('fog', 'other', chan(40 + i), { displayName: 'Fog' })], { name: key }))
+    rig.fixtures = ['jett-1', 'jett-2'].map((key, i) => makeFixture(key, [sliderProp('fog', 'atmosphere', chan(40 + i), { displayName: 'Fog' })], { name: key }))
     data.cues.set(1, cue(1, []))
     const probe: { plans?: ReturnType<typeof useMarqueeSpreadPlans> } = {}
     function Probe() {
@@ -1018,7 +1018,7 @@ describe('CueValuesGrid', () => {
       { name: 'auto', level: 100, displayName: 'Auto' },
     ])
     rig.fixtures = [
-      makeFixture('jett-1', [sliderProp('fog', 'other', chan(50), { displayName: 'Fog' })], { name: 'Jett', groups: ['Haze'] }),
+      makeFixture('jett-1', [sliderProp('fog', 'atmosphere', chan(50), { displayName: 'Fog' })], { name: 'Jett', groups: ['Haze'] }),
       makeFixture('wash-1', [macro], { name: 'Wash', groups: ['Haze'] }),
     ]
     rig.groups = [{ name: 'Haze', memberCount: 2, capabilities: [], symmetricMode: 'NONE', defaultOrder: 'NORMAL', memberKeys: ['jett-1', 'wash-1'] }]

@@ -815,7 +815,7 @@ would cook (`buildCombinedCueLayerCook`: Looks, palettes, own rows, groups expan
 `fx/MoveInDarkPlans.kt`, which loads only the live cue and the entries the walk can reach. What moves
 is only what the target sets on the head, in the stack's families. Nothing that lights a head moves:
 DIMMER, STROBE, UV, an LED ring or macro, a colour carrying UV, Colour on a head whose colour is its
-intensity.
+intensity. Nor does ATMOSPHERE, a fog machine's output: moved with Beam, it would come out before its cue.
 
 **Instant rows** (venue-rig-fixes plan D22–D23). A row is instant when nothing in the head travels to
 make it, judged by its value and attribute (`MoveInDarkPlanner.isInstant`, over what
@@ -1176,7 +1176,10 @@ column; `LOOK` or `PALETTE`, a layer, named), the palette every value is a `pal:
 `0..255` (the lowest head's, and the highest where they differ: a head's own dimmer, else its parent's
 or cells' highest, and on a dimmerless head its colour mix's highest emitter), each head's colour (a
 mixed colour, or a wheel slot's preview and name) and a label (the slot, a position's palette or `set`,
-the beam attributes). The cell adds `own` (the cue holds a row for exactly this target, a fixture's
+the beam attributes by name). Beam also lists its `controls`, the channels `AttributeCategory.isControl`
+or a timing role says are no part of a look: each by its name with its value in words — a percentage, a
+range where the heads differ, a step's option or *Mixed* — fog first, so a column on a fog machine reads
+*Fog 100%*, *Fog 0%* down the stack. The cell adds `own` (the cue holds a row for exactly this target, a fixture's
 cells counted as the fixture), `dark` (a level is set and every head's is 0), every FX reaching a head,
 marked exact-target or not with its settings as the FX column compares them (`comparableFxSettingsOf`),
 a `signature` over all of it, and with `show_heads` a cell per head. Two cells are equal exactly when

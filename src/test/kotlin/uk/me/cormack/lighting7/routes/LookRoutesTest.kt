@@ -376,6 +376,19 @@ class LookRoutesTest : RouteIntegrationTest() {
     }
 
     @Test
+    fun `a Look that holds fog reports Beam`() = testApplication {
+        mountTestApp(state)
+        LocateTestSupport.seedFixture(state, projectId, "adj-fog-fury-jett-7ch", "jett-1", 1)
+        state.show.fixtures.patchListChanged()
+        val client = jsonClient()
+        val look = client.post(base()) {
+            contentType(ContentType.Application.Json)
+            setBody(CreateLookRequest(name = "Fog", rows = listOf(LookRowDto("fixture", "jett-1", "fog", "255"))))
+        }.body<LookDetails>()
+        assertEquals(listOf("BEAM"), look.families)
+    }
+
+    @Test
     fun `families are derived from the rows, not stored`() = testApplication {
         mountTestApp(state)
         LocateTestSupport.seedHex(state, projectId, "hex-1", 1)
