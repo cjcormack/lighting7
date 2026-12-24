@@ -88,8 +88,8 @@ title*. Never merge a later session's PR before an earlier one.
 |---|---|---|---|---|---|
 | 1 | GO BACK without the swing | merged | `claude/friendly-lovelace-zdx2vs` | [#605](https://github.com/cjcormack/lighting7/pull/605) | `fc7db7ebc` |
 | 2 | Design: channels that must not fade | merged | `claude/epic-noether-fhjwyc` | [#606](https://github.com/cjcormack/lighting7/pull/606) | `c4194acf9` |
-| 3 | Loose holds under a crossfade | in review | `claude/zen-hypatia-ibfw1x` | | |
-| 4 | Design: show schedule, reset and a run's slot | planned | | | |
+| 3 | Loose holds under a crossfade | merged | `claude/zen-hypatia-ibfw1x` | [#608](https://github.com/cjcormack/lighting7/pull/608) | `f740894c1` |
+| 4 | Design: show schedule, reset and a run's slot | in review | `claude/happy-pascal-bux28o` | | |
 | 5 | The WAL on quit | planned | | | |
 | 6 | Design: GO and surface latency | planned | | | |
 | 7 | Controls column: Spread, typed values and FX | planned | | | |
@@ -363,8 +363,8 @@ As recorded during and just after the run. *From* is where each came from.
 | [`AP-BACK-MOVE-IN-DARK`](#ap-back-move-in-dark) | 1 | Cues | running the pantomime |
 | [`AP-STEPPED-CHANNELS`](#ap-stepped-channels) | 2, then [`stepped-channels-plan.md`](stepped-channels-plan.md) | Cues, fixtures | running the pantomime |
 | [`AP-LIT-MOVES`](#ap-lit-moves) | 12 | Cues, programmer | programming the pantomime |
-| [`AP-SHOW-SCHEDULE`](#ap-show-schedule) | 4 | Show time | running the pantomime |
-| [`AP-RUN-SLOT`](#ap-run-slot) | 4 | Show time, FE | running the pantomime |
+| [`AP-SHOW-SCHEDULE`](#ap-show-schedule) | 4, then [`show-schedule-plan.md`](show-schedule-plan.md) | Show time | running the pantomime |
+| [`AP-RUN-SLOT`](#ap-run-slot) | 4, then [`show-schedule-plan.md`](show-schedule-plan.md) | Show time, FE | running the pantomime |
 
 The MIDI latency investigation of 14 December (the write-up is the artifact
 `https://claude.ai/artifact/5w4MdUKwnTL3qjBHphc7D9`) traced a surface button from its MIDI byte to
@@ -723,6 +723,12 @@ the real show can carry on from the test.
 
 Decide whether the schedule syncs, as runs do.
 
+**Designed** in [`show-schedule-plan.md`](show-schedule-plan.md), which carries the work: shows are scheduled,
+Start asks which one it is for or whether it is a test, and offers to continue a stopped run, picked first for 30
+minutes after the Stop once an act had begun.
+There is no *Reset show*. The one Stop asks whether to keep or discard the run and disarms every standby; tempos,
+playback levels and the rest of what a test changed stay.
+
 ### `AP-RUN-SLOT`
 
 **Early evening shows are listed as matinees.** *Matinee* or *Evening* is worked out in the browser from when
@@ -733,6 +739,10 @@ before curtain up, so a 17:00 curtain started at 16:30 reads as a matinee, and n
 where there is one, and make the hour an evening begins a show setting or drop the guess. A stored slot is a
 portable field on the run, so it needs its sync work (`docs/sync-engineering.md`). If `AP-SHOW-SCHEDULE`
 comes first, the slot can come from the scheduled show.
+
+**Designed** in [`show-schedule-plan.md`](show-schedule-plan.md): a run takes its scheduled show's slot, which the
+operator can change. The booked curtain is no guide on its own. Two of the pantomime's matinees booked the evening's
+17:30, so a run with no show goes by when Act 1 began, still against 17:00.
 
 ## 7. Explicitly out of scope
 
