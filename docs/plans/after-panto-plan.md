@@ -90,8 +90,8 @@ title*. Never merge a later session's PR before an earlier one.
 | 2 | Design: channels that must not fade | merged | `claude/epic-noether-fhjwyc` | [#606](https://github.com/cjcormack/lighting7/pull/606) | `c4194acf9` |
 | 3 | Loose holds under a crossfade | merged | `claude/zen-hypatia-ibfw1x` | [#608](https://github.com/cjcormack/lighting7/pull/608) | `f740894c1` |
 | 4 | Design: show schedule, reset and a run's slot | merged | `claude/happy-pascal-bux28o` | [#609](https://github.com/cjcormack/lighting7/pull/609) | `46b7a71d1` |
-| 5 | The WAL on quit | in review | `claude/vibrant-franklin-oufzrc` | | |
-| 6 | Design: GO and surface latency | planned | | | |
+| 5 | The WAL on quit | merged | `claude/vibrant-franklin-oufzrc` | [#611](https://github.com/cjcormack/lighting7/pull/611) | `65313bf02` |
+| 6 | Design: GO and surface latency | in review | `claude/happy-cannon-rayclx` | | |
 | 7 | Controls column: Spread, typed values and FX | planned | | | |
 | 8 | Design: Looks inside a cue | planned | | | |
 | 9 | Fog by name | planned | | | |
@@ -276,8 +276,10 @@ Takes [`AP-FOG-CATEGORY`](#ap-fog-category) and [`AP-CONTROLS-TIMELINE`](#ap-con
 
 **Kind:** design
 
-Takes [`AP-SYNC-SHOW-SAFE`](#ap-sync-show-safe). After session 6, whose plan covers the harness that measures
-it.
+Takes [`AP-SYNC-SHOW-SAFE`](#ap-sync-show-safe), after session 6. [`go-latency-plan.md`](go-latency-plan.md) session 1
+builds the harness that measures it, with a scenario for a sync run beside GOs, and its session 3 takes a GO's reads off the
+writer. What a long sync can still hold up is an edit, a GO that crosses stacks, starting or
+stopping the show, and the show's go-to.
 
 **Settle:**
 
@@ -357,14 +359,14 @@ As recorded during and just after the run. *From* is where each came from.
 | [`AP-LOOKS-IN-CUES`](#ap-looks-in-cues) | 8 | Programmer, cues | programming the pantomime |
 | [`AP-XTOUCH-LAYER-B`](#ap-xtouch-layer-b) | 13 | Surfaces | debugging the surface at the desk |
 | [`AP-SYNC-SHOW-SAFE`](#ap-sync-show-safe) | 10 | Sync | a slow GO in the 13 December 12:30 show |
-| [`AP-GO-FROM-MEMORY`](#ap-go-from-memory) | 6 | Cues, surfaces | the MIDI latency investigation |
-| [`AP-SURFACE-INPUT-THREAD`](#ap-surface-input-thread) | 6 | Surfaces | the MIDI latency investigation |
-| [`AP-SNAP-WRITE-DIRECT`](#ap-snap-write-direct) | 6 | DMX | the MIDI latency investigation |
-| [`AP-MIDI-TRACING`](#ap-midi-tracing) | 6 | Observability | the MIDI latency investigation |
+| [`AP-GO-FROM-MEMORY`](#ap-go-from-memory) | 6, then [`go-latency-plan.md`](go-latency-plan.md) | Cues, surfaces | the MIDI latency investigation |
+| [`AP-SURFACE-INPUT-THREAD`](#ap-surface-input-thread) | 6, then [`go-latency-plan.md`](go-latency-plan.md) | Surfaces | the MIDI latency investigation |
+| [`AP-SNAP-WRITE-DIRECT`](#ap-snap-write-direct) | 6, [rejected](followups.md#ap-snap-write-direct) | DMX | the MIDI latency investigation |
+| [`AP-MIDI-TRACING`](#ap-midi-tracing) | 6, then [`go-latency-plan.md`](go-latency-plan.md) | Observability | the MIDI latency investigation |
 | [`AP-WAL-ON-QUIT`](#ap-wal-on-quit) | 5 | Database | the soak test of the WAL change |
-| [`AP-COLD-START-GO`](#ap-cold-start-go) | 6 | Cues, surfaces | the soak test of the WAL change |
-| [`AP-GO-HOLDS-SURFACE`](#ap-go-holds-surface) | 6 | Cues, surfaces | the soak test of the WAL change |
-| [`AP-SOAK-HARNESS`](#ap-soak-harness) | 6 | Testing | the soak test of the WAL change |
+| [`AP-COLD-START-GO`](#ap-cold-start-go) | 6, then [`go-latency-plan.md`](go-latency-plan.md) | Cues, surfaces | the soak test of the WAL change |
+| [`AP-GO-HOLDS-SURFACE`](#ap-go-holds-surface) | 6, then [`go-latency-plan.md`](go-latency-plan.md) | Cues, surfaces | the soak test of the WAL change |
+| [`AP-SOAK-HARNESS`](#ap-soak-harness) | 6, then [`go-latency-plan.md`](go-latency-plan.md) | Testing | the soak test of the WAL change |
 | [`AP-BACK-MOVE-IN-DARK`](#ap-back-move-in-dark) | 1 | Cues | running the pantomime |
 | [`AP-STEPPED-CHANNELS`](#ap-stepped-channels) | 2, then [`stepped-channels-plan.md`](stepped-channels-plan.md) | Cues, fixtures | running the pantomime |
 | [`AP-LIT-MOVES`](#ap-lit-moves) | 12 | Cues, programmer | programming the pantomime |
@@ -522,6 +524,11 @@ playhead, the stack's run settings and the on-deck entry from the run state the 
 `stackIdForUuid` does, invalidated on the list-change signals. Count the connection acquisitions per GO
 in a `RouteIntegrationTest` before and after (`DeskMetrics.global.dbConnectionWait.count`).
 
+**Designed** in [`go-latency-plan.md`](go-latency-plan.md) session 3, which keeps the aim and not the method. The six reads before the light move to
+read-only connections that never wait for a write, gathered into one. Answering them from memory was declined, because a
+missed refresh would fire the wrong cue. Measured in session 6: a surface GO takes the writer about ten times, six of them
+before the light, and none of the six writes.
+
 ### `AP-SURFACE-INPUT-THREAD`
 
 **One input thread per surface, faders coalesced, buttons never dropped.** Each device's events run
@@ -532,6 +539,10 @@ single-thread dispatcher as OSC has, conflate `Move` events per control so a bac
 fader, and carry presses and releases on a queue that never drops. Changing how input is ordered is why
 this waited for the run to end.
 
+**Designed** in [`go-latency-plan.md`](go-latency-plan.md) session 5: presses and releases are never dropped, and waiting moves of one fader merge. A
+thread for each device was declined. In session 6, 400 fader moves 15 ms apart with GOs among them never backed up the
+queue.
+
 ### `AP-SNAP-WRITE-DIRECT`
 
 **A snap write that skips the changer pool.** `ControllerTransaction.apply()` blocks on `runBlocking`,
@@ -539,6 +550,9 @@ under the publish lock, until each channel's changer on the shared `ArtNet-chang
 write, and during a big crossfade those changers are busy with 10 ms fade steps. Faders peaked at
 32 ms in the show, so this is unproven. **Then**: measure the wait inside `apply()` under a crossfade
 first; if it matters, let a write with `fadeMs = 0` go straight to `currentValues`.
+
+**Rejected**, with the reason in [`followups.md`](followups.md#ap-snap-write-direct). Measured in session 6: of 2,335 calls
+to `apply()`, in crossfades and fader sweeps, the longest waited 9 ms.
 
 ### `AP-MIDI-TRACING`
 
@@ -548,6 +562,8 @@ with every listener a GO fires (and times a button's release too). **Then**: a s
 `surface.input` transaction with child spans (as `osc.message` has), `ingressButton` split into
 dispatch and listeners, a count of database acquisitions per input, and `egressLed`/`egressMotor`
 timed from enqueue to the USB write rather than the enqueue alone (`docs/observability-engineering.md`).
+
+**Designed** in [`go-latency-plan.md`](go-latency-plan.md) session 2.
 
 The soak test of the WAL and GO changes on 14 December (the report is the artifact
 `https://claude.ai/artifact/DL8DrH2Zy6DVJA1ms9W1W2`) ran the Sleeping Beauty show under load on both
@@ -600,6 +616,11 @@ operator's first press needs before the show is marked ready: a cue cook of each
 one dry dispatch through the surface router, the GO's queries, or a class-data-sharing archive for the
 class loading. Until then, run a few cues before the house opens.
 
+**Designed** in [`go-latency-plan.md`](go-latency-plan.md) session 4. Session 6 found the main cause, which is none of the suspects above: the first input after a start
+loads the show's undo history on the input thread (`HistoryService.ensure`), 488 and 624 ms in two starts. A first GO took 654 ms
+to Art-Net. First use of code and queries is the rest, about 140 ms. The soak's 121 to 207 ms did not show the history load,
+perhaps because something had already written.
+
 ### `AP-GO-HOLDS-SURFACE`
 
 **A surface GO keeps the input thread after the light has changed.** In the four-hour soak of the WAL
@@ -617,6 +638,11 @@ To reproduce: GO through a stack from the surface, and compare each window's `mi
 show publishes, feedback) to find what takes the time, then return from the input thread once the cue
 is applied and run the rest elsewhere, keeping its order. `AP-SURFACE-INPUT-THREAD` would stop a slow
 press holding faders, but not presses holding each other.
+
+**Designed** in [`go-latency-plan.md`](go-latency-plan.md) session 5. Session 6 found what holds the thread: redrawing the surface reads the playhead, and waits 12 to
+29 ms for the writer while move in dark plans its next move on it. Session 3 of that plan takes both off the writer, and session 5
+moves what follows the light off the input thread. A second GO on one stack within 400 ms is refused, so what waits is a
+fader, a flash or another stack's GO.
 
 ### `AP-SOAK-HARNESS`
 
@@ -646,6 +672,10 @@ such change starts from nothing. **Then**: add `scripts/soak/`, written fresh an
   and the Windows `javax.sound.midi` layer is not exercised.
 
 Leave out anything tied to one show: pyro timings, house moments on particular pages, the report page.
+
+**Designed** in [`go-latency-plan.md`](go-latency-plan.md) session 1, trimmed: the X-Touch is a pretend device inside the desk, behind a start-up switch, in place of
+JACK, and a loopback receiver times the frames. The optional diagnostics are left out. A sync beside GOs is in, for session
+10.
 
 The five items below are Chris's notes from programming and running the show, added on 23 December. What
 each says about the code was read, not reproduced.
@@ -761,7 +791,8 @@ operator can change. The booked curtain is no guide on its own. Two of the panto
 
 - **A cue edit delaying the next GO.** `AP-EDIT-HOLDS-WRITER` is re-measured by
   [`ui-latency-plan.md`](ui-latency-plan.md) session 4. Its note is in
-  [`followups.md`](followups.md#ap-edit-holds-writer).
+  [`followups.md`](followups.md#ap-edit-holds-writer). [`go-latency-plan.md`](go-latency-plan.md) session 3 stops a GO waiting for
+  the edit.
 - **Implementing a design here.** A design session's work belongs to the plan it hands to.
 - **Transition lanes and the *Transition* tab**, which are the cue transitions plan's.
 
