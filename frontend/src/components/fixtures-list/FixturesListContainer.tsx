@@ -919,14 +919,13 @@ export function FixturesListContainer({
 
   // ── A scope switch closes an open cell editor ────────────────────────────────────────────────
   //
-  // An editor is open *for* a selection, and `selectionEmpty` closes it when that selection goes
-  // away. A scope switch is the case that rule cannot see: the selection still exists — the
+  // An editor is open *for* a selection, and `selectionEmpty` closes it when its row leaves that
+  // selection. A scope switch is the case that rule cannot see: the selection still exists — the
   // marquee above just converted it to its rows — but the grid is pointed at something else now,
   // and in Output or on a focused template layer that something else is **read-only**.
   //
-  // It used to be closed by accident. Under a marquee the row selection was empty, so the old
-  // `clearCells()` took `selectionEmpty` across its false→true edge and `useEditorOpen` shut
-  // the panel. Converting to rows keeps that flag false, so the edge never comes — and an open
+  // Converting the marquee to its rows keeps the editor's row in the selection, so
+  // `selectionEmpty` stays false and `useEditorOpen` never sees the edge it closes on. An open
   // popover is not inert in a read-only scope: `disabled` reaches the cell's *trigger*, never the
   // fields inside an already-open panel, and `useCellWriters` has no Output or template arm, so a
   // commit from one falls through to a live write and puts literals in Local. Same hole the Spread
@@ -1905,11 +1904,6 @@ export function FixturesListContainer({
           revealCell={revealCell}
           onRevealedCell={onRevealedCell}
           showOwnership={showOwnership}
-          // An open cell editor belongs to whatever is selected — the marquee it sits in, or the
-          // row selection its own click created. Deselect while one is open and it stays on
-          // screen still writing, to something narrower than its own "Applying to N" line just
-          // claimed. Both selections, because either is enough to keep an editor honest.
-          selectionEmpty={selection.count === 0 && cellCount === 0}
           cellSelection={tableCellSelection}
           // A drag from the name column selects rows, on every list this table serves: it is what
           // the checkbox column was for, and a list with no way to accumulate a selection by

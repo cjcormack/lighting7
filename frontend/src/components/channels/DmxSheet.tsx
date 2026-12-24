@@ -751,15 +751,7 @@ export function DmxSheet({
         {...sheet.tableProps}
         rowHeight={DMX_ROW_HEIGHT}
         minWidth={`${ROW_HEAD_WIDTH + MIN_CELL_WIDTH * columnCount}px`}
-        firstColumn={{
-          label: '',
-          width: `${ROW_HEAD_WIDTH}px`,
-          render: (row) => (
-            <span className="relative font-mono text-[11px] tabular-nums text-muted-foreground">
-              {formatAddress(row.base)}
-            </span>
-          ),
-        }}
+        firstColumn={FIRST_COLUMN}
       />
       {/* The shell's footer, with the programmer's own swatches (CLAUDE.md §List shell): each is
           styled by the real `ownershipCellClass`, so retuning a ring moves this key with it — the
@@ -787,6 +779,16 @@ export function DmxSheet({
       </SheetPage.Footer>
     </div>
   )
+}
+
+const FIRST_COLUMN = {
+  label: '',
+  width: `${ROW_HEAD_WIDTH}px`,
+  render: (row: DmxRow) => (
+    <span className="relative font-mono text-[11px] tabular-nums text-muted-foreground">
+      {formatAddress(row.base)}
+    </span>
+  ),
 }
 
 /**

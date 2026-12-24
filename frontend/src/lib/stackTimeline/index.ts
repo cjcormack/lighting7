@@ -22,7 +22,16 @@ export {
 } from './columns'
 export { unchangedCells } from './changes'
 export { cells, cellAt, layerGlyphs, type TimelineCells } from './cells'
-export { runs, joins, runMarkAt, markerMarkAt, sameSettings, type TimelineRuns } from './runs'
+export { runs, joins, runMarkAt, sameSettings, type TimelineRuns } from './runs'
+export {
+  cellDrawAt,
+  cueRowDraws,
+  darkRowDraw,
+  markerRowMarks,
+  type TimelineCellDraw,
+  type TimelineDarkDraw,
+  type TimelineRowDraws,
+} from './rowDraws'
 export { filter, kindCounts, type TimelineFilter } from './filter'
 export { darkColumn, darkSpanStartWords, NO_DARK_COLUMN, type DarkColumn, type DarkSpan, type DarkSpanMark } from './darkSpans'
 export {

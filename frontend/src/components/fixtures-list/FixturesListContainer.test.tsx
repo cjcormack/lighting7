@@ -995,12 +995,10 @@ describe('FixturesListContainer across a programmer scope switch', () => {
 /**
  * The other half of a scope switch: an editor that was already open when it happened.
  *
- * This used to be closed by accident. Under a marquee the row selection is empty, so the old
- * `clearCells()` took `selectionEmpty` (`selection.count === 0 && cellCount === 0`) across its
- * false→true edge and `useEditorOpen` shut the panel. Converting the marquee to rows keeps
- * that flag false, so the edge never comes — and an open panel is *not* inert in a read-only
- * scope: `disabled` reaches the cell's trigger, never the fields inside an open popover, and
- * `useCellWriters` has no Output or template arm, so a commit falls through to a live write into
+ * `selectionEmpty` (this row is outside the selection) closes an editor on its false→true edge.
+ * Converting the marquee to rows keeps the editor's row selected, so the edge never comes — and an
+ * open panel is *not* inert in a read-only scope: `disabled` reaches the cell's trigger, never the
+ * fields inside an open popover, and `useCellWriters` has no Output or template arm, so a commit falls through to a live write into
  * Local. The close has to be said rather than fall out of the selection going away.
  */
 describe('FixturesListContainer closes an open cell editor on a scope switch', () => {

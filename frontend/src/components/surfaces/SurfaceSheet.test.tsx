@@ -18,22 +18,31 @@ vi.mock('@tanstack/react-virtual', () => ({
 }))
 vi.mock('@/store/surfaces', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/store/surfaces')>()
+  const answer = vi.fn(() => ({ unwrap: () => (refusal == null ? Promise.resolve({}) : Promise.reject(refusal)) }))
+  return { ...actual, useWriteSurfaceSlotMutation: () => [answer, {}], useClearSurfaceSlotMutation: () => [answer, {}] }
+})
+vi.mock('./recordOptions', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./recordOptions')>()
+  return { ...actual, useRecordOptions: () => actual.EMPTY_RECORD_OPTIONS }
+})
+vi.mock('@/store/fixtures', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/store/fixtures')>()),
+  useVisibleFixtureListQuery: () => ({ data: undefined }),
+}))
+vi.mock('@/store/groups', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/store/groups')>()),
+  useGroupListQuery: () => ({ data: undefined }),
+}))
+/** The title of each editor as it draws: a control's name for its *Does* cell. */
+const drawn = vi.hoisted((): string[] => [])
+vi.mock('@/components/editor/EditorSurface', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/editor/EditorSurface')>()
   return {
     ...actual,
-    useWriteSurfaceSlotMutation: () => [
-      vi.fn(() => ({ unwrap: () => (refusal == null ? Promise.resolve({}) : Promise.reject(refusal)) })),
-      {},
-    ],
-    useClearSurfaceSlotMutation: () => [vi.fn(() => ({ unwrap: () => (refusal == null ? Promise.resolve() : Promise.reject(refusal)) })), {}],
-  }
-})
-vi.mock('./useBindingChoices', async () => {
-  const { EMPTY_RECORD_OPTIONS } = await import('./recordOptions')
-  return {
-    useBindingChoices: () => ({
-      subjects: { groups: [], fixtures: [], records: EMPTY_RECORD_OPTIONS },
-      attributesFor: () => [],
-    }),
+    EditorSurface: (props: React.ComponentProps<typeof actual.EditorSurface>) => {
+      drawn.push(String(props.title))
+      return <actual.EditorSurface {...props} />
+    },
   }
 })
 
@@ -44,6 +53,7 @@ import { CATALOGUE, FIXTURE_PROFILE, MAP_FRAME } from './surfaceFixtures'
 
 beforeEach(() => {
   refusal = null
+  drawn.length = 0
   toasts.error.mockClear()
 })
 afterEach(cleanup)
@@ -116,6 +126,17 @@ describe('SurfaceSheet', () => {
     render(<SurfaceSheet projectId={1} profile={FIXTURE_PROFILE} frame={MAP_FRAME} catalogue={CATALOGUE} viewedLayer="layer-a" connected />)
     fireEvent.click(screen.getByRole('button', { name: 'Dead first' }))
     expect(screen.getByText('Dead')).toBeInTheDocument()
+  })
+})
+
+describe('a selection', () => {
+  it('redraws only the control it reaches', () => {
+    render(<SurfaceSheet projectId={1} profile={FIXTURE_PROFILE} frame={MAP_FRAME} catalogue={CATALOGUE} viewedLayer="layer-a" connected />)
+    const controls = () => [...new Set(drawn.filter((title) => /^(Button|Encoder|Fader) /.test(title)))]
+    expect(controls().length).toBeGreaterThan(5)
+    drawn.length = 0
+    fireEvent.click(document.querySelector('[data-row-id="btn-3:MAIN"] [data-cell="does"] button') as HTMLElement)
+    expect(controls()).toEqual(['Button 3'])
   })
 })
 

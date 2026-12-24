@@ -197,6 +197,12 @@ export interface SheetColumn<Row extends SheetRow, C extends string = string, V 
    * pins, and each needs a `px` width: a column's offset is the widths before it.
    */
   pinned?: boolean
+  /**
+   * Draw this column's cells only near the view as the sheet scrolls sideways (`useColumnWindow`),
+   * where every column's width is a `px` one. Its selection, its keys and a drag over it are the same
+   * either way. Not for a column with a kit editor, which goes with its cell.
+   */
+  windowed?: boolean
   /** Right-align the content — numbers. */
   align?: 'left' | 'right'
   /**

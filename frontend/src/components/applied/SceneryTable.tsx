@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { SlidersHorizontal, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { EditorSurface } from '@/components/editor/EditorSurface'
@@ -37,6 +37,9 @@ interface ElementRow extends SheetRow {
 }
 
 const NO_SORT: ReadonlySet<string> = new Set()
+
+/** The scope as it is now, for the open element editor alone: as a prop it would redraw every row. */
+const SceneryScopeContext = createContext<SceneryScope | null>(null)
 
 /**
  * A held piece's row: a primary tint, laid as an inset shadow so it sits over the selection's own
@@ -103,6 +106,8 @@ export function SceneryTable({
   // Complete: `sceneryCells` reads only the scope's `arm` and `ready`, which `armKey` and `ready` say.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const cells = useMemo(() => sceneryCells(scopeRef.current), [armKey, scope.ready])
+  const writable = scope.arm.kind !== 'readOnly' && scope.ready
+  const lookName = scope.arm.kind === 'look' ? scope.arm.name : null
   const firstColumnFor = useCallback(
     (band: AppliedBand) => ({
       label: 'Element',
@@ -113,49 +118,56 @@ export function SceneryTable({
             element={row.element}
             row={row}
             selected={selected}
-            scope={scope}
+            writable={writable}
+            lookName={lookName}
+            onRelease={() => scopeRef.current.release(row.element!.uuid)}
             editing={editing === row.element.uuid}
             onEditingChange={(open) => setEditing(open ? row.element!.uuid : null)}
           />
         ),
     }),
-    [editing, scope],
+    [editing, lookName, writable],
   )
+
+  const openRow = useCallback((row: ElementRow) => {
+    if (row.element != null) setEditing(row.element.uuid)
+  }, [])
 
   const total = (elements ?? []).length
   const held = heldKeys.size
-  const lookName = scope.arm.kind === 'look' ? scope.arm.name : null
 
   return (
-    <AppliedTableShell<ElementRow, SceneryColumnKey>
-      table="scenery"
-      rows={rows}
-      total={total}
-      columnsFor={columnsFor}
-      firstColumnFor={firstColumnFor}
-      sortKeys={NO_SORT}
-      firstSortKey="name"
-      view={view}
-      onViewChange={onViewChange}
-      filterLabel="Filter by element or kind"
-      chips={<SceneryFilterChips filters={filters} onChange={setFilter} />}
-      noun="element"
-      rowName={(row) => row.element?.name ?? 'element'}
-      onOpenRow={(row) => row.element != null && setEditing(row.element.uuid)}
-      pencil={false}
-      rowClass={(row) => (row.held ? HELD_TINT : undefined)}
-      verbs={(selected) => <SceneryVerbs selected={selected} scope={scope} />}
-      cells={cells}
-      emptyNote={NO_SCENERY_YET}
-      loading={elements == null}
-      footer={
-        <span className="tabular-nums">
-          {total} element{total === 1 ? '' : 's'} ·{' '}
-          {lookName != null ? `${held} in ${lookName}` : `${held} held · top wins`}
-          {scope.arm.kind === 'readOnly' ? ` · ${scope.arm.reason}` : ''}
-        </span>
-      }
-    />
+    <SceneryScopeContext.Provider value={scope}>
+      <AppliedTableShell<ElementRow, SceneryColumnKey>
+        table="scenery"
+        rows={rows}
+        total={total}
+        columnsFor={columnsFor}
+        firstColumnFor={firstColumnFor}
+        sortKeys={NO_SORT}
+        firstSortKey="name"
+        view={view}
+        onViewChange={onViewChange}
+        filterLabel="Filter by element or kind"
+        chips={<SceneryFilterChips filters={filters} onChange={setFilter} />}
+        noun="element"
+        rowName={(row) => row.element?.name ?? 'element'}
+        onOpenRow={openRow}
+        pencil={false}
+        rowClass={(row) => (row.held ? HELD_TINT : undefined)}
+        verbs={(selected) => <SceneryVerbs selected={selected} scope={scope} />}
+        cells={cells}
+        emptyNote={NO_SCENERY_YET}
+        loading={elements == null}
+        footer={
+          <span className="tabular-nums">
+            {total} element{total === 1 ? '' : 's'} ·{' '}
+            {lookName != null ? `${held} in ${lookName}` : `${held} held · top wins`}
+            {scope.arm.kind === 'readOnly' ? ` · ${scope.arm.reason}` : ''}
+          </span>
+        }
+      />
+    </SceneryScopeContext.Provider>
   )
 }
 
@@ -298,18 +310,22 @@ function ElementNameCell({
   element,
   row,
   selected,
-  scope,
+  writable,
+  lookName,
+  onRelease,
   editing,
   onEditingChange,
 }: {
   element: StageElementDto
   row: ElementRow
   selected: boolean
-  scope: SceneryScope
+  writable: boolean
+  /** The focused Look, where the scope is one. */
+  lookName: string | null
+  onRelease: () => void
   editing: boolean
   onEditingChange: (open: boolean) => void
 }) {
-  const writable = scope.arm.kind !== 'readOnly' && scope.ready
   return (
     <>
       {row.held && (
@@ -335,7 +351,7 @@ function ElementNameCell({
             </Button>
           }
         >
-          <SceneryElementRow element={element} scope={scope} />
+          <ElementEditor element={element} />
         </EditorSurface>
         {row.held && writable && (
           <Button
@@ -343,8 +359,8 @@ function ElementNameCell({
             size="icon"
             className="size-6"
             aria-label={`Release ${element.name}`}
-            title={scope.arm.kind === 'look' ? `Take ${element.name} out of ${scope.arm.name}` : `Release ${element.name}`}
-            onClick={() => scope.release(element.uuid)}
+            title={lookName != null ? `Take ${element.name} out of ${lookName}` : `Release ${element.name}`}
+            onClick={onRelease}
           >
             <X className="size-3.5" />
           </Button>
@@ -352,6 +368,11 @@ function ElementNameCell({
       </span>
     </>
   )
+}
+
+function ElementEditor({ element }: { element: StageElementDto }) {
+  const scope = useContext(SceneryScopeContext)
+  return scope == null ? null : <SceneryElementRow element={element} scope={scope} />
 }
 
 /** *All · Set · Venue · Moving only · Changed*: four independent filters, and *All* their unfiltered state. */

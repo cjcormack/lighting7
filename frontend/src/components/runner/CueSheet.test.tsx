@@ -47,20 +47,24 @@ vi.mock('@/components/scenery/CueSceneryEditor', () => ({
   CueSceneryEditor: ({ cue }: { cue: { id: number } | null }) =>
     cue == null ? null : <div data-testid="scenery-editor">editing {cue.id}</div>,
 }))
-// The pane's editor — `CueEditor.test.tsx`'s; here it says which cue and entry it was opened on.
+// The pane's editor — `CueEditor.test.tsx`'s; here it says which cue and entry it was opened on, and counts its draws.
+let editorDraws = 0
 vi.mock('@/components/cues/editor/CueEditor', () => ({
-  CueEditor: (props: { cueId: number; entryId: number; host: string; locked: boolean; tabRequest?: { tab: string; section?: string } | null }) => (
-    <div
-      data-cue-editor={props.cueId}
-      data-cue-editor-host={props.host}
-      data-entry={props.entryId}
-      data-locked={String(props.locked)}
-      data-tab={props.tabRequest?.tab ?? ''}
-      data-section={props.tabRequest?.section ?? ''}
-    >
-      <button type="button" data-testid="pane-control">a control in the editor</button>
-    </div>
-  ),
+  CueEditor: (props: { cueId: number; entryId: number; host: string; locked: boolean; tabRequest?: { tab: string; section?: string } | null }) => {
+    editorDraws += 1
+    return (
+      <div
+        data-cue-editor={props.cueId}
+        data-cue-editor-host={props.host}
+        data-entry={props.entryId}
+        data-locked={String(props.locked)}
+        data-tab={props.tabRequest?.tab ?? ''}
+        data-section={props.tabRequest?.section ?? ''}
+      >
+        <button type="button" data-testid="pane-control">a control in the editor</button>
+      </div>
+    )
+  },
 }))
 // The row drag's handlers, as the sheet hands them to dnd-kit — a jsdom row has no geometry for a
 // sensor to drag across, so a test plays the drag's events into the sheet's own handlers.
@@ -975,6 +979,16 @@ describe('CueSheet — the bottom pane', () => {
     expect(blank()).toHaveTextContent('2 cues selected')
     expect(blank()).toHaveTextContent('The editor shows one cue at a time. The bar above acts on both.')
     expect(document.querySelector('[data-cue-pane-handle]')).not.toBeNull()
+  })
+
+  it('leaves the editor undrawn while the same cue stays selected', () => {
+    draw()
+    fireEvent.click(row(2).firstElementChild as HTMLElement)
+    editorDraws = 0
+    fireEvent.click(numberCell(2))
+    expect(pane()).toHaveAttribute('data-cue-pane', '102')
+    expect(numberCell(2).closest('[data-cell]')!.className).toContain('after:ring')
+    expect(editorDraws).toBe(0)
   })
 
   it('a marquee from one row to three keeps the pane’s height, holding the cue until release', () => {

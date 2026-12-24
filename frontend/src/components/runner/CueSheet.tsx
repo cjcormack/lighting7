@@ -8,6 +8,8 @@ import type { CueEditorTab } from '@/components/cues/editor/cueEditorTab'
 import { CueActions, type CueActionRow } from './CueActions'
 import { entryRowId, useSheetFollow } from './useSheetFollow'
 import { cn } from '@/lib/utils'
+import { useReused } from '@/hooks/useReused'
+import { useStableCallback } from '@/hooks/useStableCallback'
 import type { CuePlace } from '@/lib/cuePlaces'
 import { CUE_CURVE_OPTIONS } from '@/lib/cueUtils'
 import { cueSceneryLines } from '@/lib/scenery'
@@ -15,7 +17,7 @@ import { useStageElementListQuery } from '@/store/stageElements'
 import { CueSceneryEditor } from '@/components/scenery/CueSceneryEditor'
 import { TRACKED_HATCH_CLASS } from '@/components/scenery/trackedHatch'
 import { RenumberCuesButton } from './RenumberCuesButton'
-import { trackFloor, useCueFieldColumns } from './cueFieldColumns'
+import { cueRowState, trackFloor, useCueFieldColumns, type CueEntrySheetRow } from './cueFieldColumns'
 import { CueStatePip } from '@/components/cues/CueRowParts'
 import { useCueArmLabel } from './cueGoTo'
 import { CellSelectionActions } from '@/components/sheet/CellSelectionActions'
@@ -41,8 +43,8 @@ import type { SheetKeyRefusal } from '@/components/sheet/useSheetKeyboard'
 import { OptionCell, type SheetOption } from '@/components/sheet/cells/OptionCell'
 import { TextCell } from '@/components/sheet/cells/TextCell'
 import { PHONE_FOLDED_CLASS, WORD_CLASS } from '@/components/sheet/toolbarFolds'
-import { dragGroupOf, listNames, type SheetColumn, type SheetRow } from '@/components/sheet/sheetModel'
-import { isCueRow, type CueStack, type CueStackCueEntry, type CueStackCueRow } from '@/api/cueStacksApi'
+import { dragGroupOf, listNames, type SheetColumn } from '@/components/sheet/sheetModel'
+import { isCueRow, type CueStack, type CueStackCueRow } from '@/api/cueStacksApi'
 
 export type CueColumnKey = 'cueNumber' | 'name' | 'fade' | 'curve' | 'follow' | 'dark' | 'book' | 'layers' | 'fx' | 'scenery' | 'notes'
 
@@ -50,8 +52,9 @@ export type CueColumnKey = 'cueNumber' | 'name' | 'fade' | 'curve' | 'follow' | 
  * One row of the stack's list — an **entry**: a cue, or a marker drawn as a divider. Keyed by the
  * entry id, since a marker has no cue id and the two id spaces overlap.
  */
-export interface CueSheetRow extends SheetRow {
-  entry: CueStackCueEntry
+export interface CueSheetRow extends CueEntrySheetRow {
+  /** Run already, this show. */
+  played?: boolean
 }
 
 /**
@@ -235,23 +238,27 @@ export function CueSheet({
 
   // The plan reaches the rows only through the filter, so a refetch of it re-mints none otherwise.
   const darkFilter = darkOnly && darkFilterReady ? darkByEntry : null
+  const completedSet = useMemo(() => new Set(completedCueIds), [completedCueIds])
   const rows = useMemo<CueSheetRow[]>(
     () =>
       stack.cues.flatMap((entry): CueSheetRow[] => {
         if (!isCueRow(entry)) return darkFilter ? [] : [{ id: entryRowId(entry.entryId), entry, divider: entry.name }]
         if (darkFilter && !darkCellShows(darkCellOf(darkFilter.get(entry.entryId)))) return []
-        return [{ id: entryRowId(entry.entryId), entry }]
+        return [
+          {
+            id: entryRowId(entry.entryId),
+            entry,
+            ...cueRowState(entry, activeEntryId, standbyEntryId, placesByCue),
+            played: completedSet.has(entry.id),
+          },
+        ]
       }),
-    [darkFilter, stack.cues],
+    [activeEntryId, completedSet, darkFilter, placesByCue, stack.cues, standbyEntryId],
   )
-  const completedSet = useMemo(() => new Set(completedCueIds), [completedCueIds])
 
   const { columns: fields, patch, dialog: numberDialog } = useCueFieldColumns<CueSheetRow>({
     stack,
     projectId,
-    activeEntryId,
-    standbyEntryId,
-    placesByCue,
     nameWidth: 'minmax(200px, 1fr)',
   })
 
@@ -291,7 +298,7 @@ export function CueSheet({
         value: () => undefined,
         display: (row) => {
           const cell = darkCellOf(darkByEntry.get(row.entry.entryId))
-          const live = row.entry.entryId === activeEntryId && darkNow.moving + darkNow.litEarly > 0
+          const live = row.state === 'live' && darkNow.moving + darkNow.litEarly > 0
           if (!live && !darkCellShows(cell)) return null
           const said = live
             ? `${darkNow.moving} moving${darkNow.label ? ` for ${darkNow.label}` : ''}${darkNow.litEarly > 0 ? `, ${darkNow.litEarly} lit early` : ''}`
@@ -442,7 +449,7 @@ export function CueSheet({
         },
       },
     ],
-    [activeEntryId, darkByEntry, darkNow, elementsByUuid, fields, locationByCue, locked, onOpenBook, onRequestUnlock, patch, tracksScenery],
+    [darkByEntry, darkNow, elementsByUuid, fields, locationByCue, locked, onOpenBook, onRequestUnlock, patch, tracksScenery],
   )
 
   const copy = useCallback(
@@ -507,7 +514,7 @@ export function CueSheet({
     setTabRequest((prev) => ({ entryId: row.entry.entryId, tab, section, seq: (prev?.seq ?? 0) + 1 }))
   }
   const paneOpen = useCuePaneOpen()
-  const paneContent = useHeldPaneContent(paneContentOf(selectedRows), sheet.marqueeDragging)
+  const paneContent = useReused(useHeldPaneContent(paneContentOf(selectedRows), sheet.marqueeDragging))
   const paneEntryId = paneOpen && paneContent.kind === 'cue' ? paneContent.entryId : null
   const paneRowId = paneOpen && paneContent.kind === 'cue' ? paneContent.rowId : null
   // A read-out's tab is asked for once: when the pane moves off its row, blanks or is switched off, it is spent.
@@ -660,6 +667,27 @@ export function CueSheet({
       </div>
     ) : null
 
+  const canArm = onSetStandby != null
+  const arm = useStableCallback(onSetStandby)
+  const firstColumn = useMemo(
+    () => ({
+      label: '',
+      width: ROW_HEAD_WIDTH,
+      render: (row: CueSheetRow) => (
+        <span className="relative flex min-w-0 items-center gap-2" data-cue-row={cueOf(row).id} data-entry-row={row.entry.entryId}>
+          <CueStatePip
+            isActive={row.state === 'live'}
+            isStandby={row.state === 'next'}
+            onArm={canArm ? () => arm(cueOf(row).id, row.entry.entryId) : undefined}
+            label={armLabel(cueOf(row))}
+          />
+          {row.played && row.state !== 'live' && <span className="sr-only">Played</span>}
+        </span>
+      ),
+    }),
+    [arm, armLabel, canArm],
+  )
+
   const rowNoun = selectedRows.length === 1 ? 'cue' : 'cues'
   const standardCount = rows.filter((row) => row.divider == null).length
   const markerCount = rows.length - standardCount
@@ -728,40 +756,8 @@ export function CueSheet({
         }
         minWidth={`${trackFloor(ROW_HEAD_WIDTH) + columns.reduce((n, c) => n + trackFloor(c.width), 0)}px`}
         // Asked of every row, dividers included — a marker is never live or next.
-        rowClass={(row) =>
-          !isCueRow(row.entry)
-            ? undefined
-            : row.entry.entryId === activeEntryId
-              ? LIVE_ROW_CLASS
-              : row.entry.entryId === standbyEntryId
-                ? STANDBY_ROW_CLASS
-                : undefined
-        }
-        firstColumn={{
-          label: '',
-          width: ROW_HEAD_WIDTH,
-          render: (row) => {
-            const active = row.entry.entryId === activeEntryId
-            const standby = row.entry.entryId === standbyEntryId && !active
-            return (
-              <span
-                className="relative flex min-w-0 items-center gap-2"
-                data-cue-row={cueOf(row).id}
-                data-entry-row={row.entry.entryId}
-              >
-                <CueStatePip
-                  isActive={active}
-                  isStandby={standby}
-                  onArm={onSetStandby ? () => onSetStandby(cueOf(row).id, row.entry.entryId) : undefined}
-                  label={armLabel(cueOf(row))}
-                />
-                {completedSet.has(cueOf(row).id) && !active && (
-                  <span className="sr-only">Played</span>
-                )}
-              </span>
-            )
-          },
-        }}
+        rowClass={(row) => (row.state === 'live' ? LIVE_ROW_CLASS : row.state === 'next' ? STANDBY_ROW_CLASS : undefined)}
+        firstColumn={firstColumn}
       />
       </div>
       {paneOpen && (

@@ -527,7 +527,6 @@ function CueValuesGridBody({
             onScrolledToRow={() => setScrollToRowId(null)}
             revealCell={revealCell}
             onRevealedCell={() => setRevealCell(null)}
-            selectionEmpty={!hasSelection}
             cellSelection={tableCellSelection}
             onRowMarquee={setRows}
             keyboardOpen={keyboardOpen}

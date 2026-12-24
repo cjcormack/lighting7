@@ -1033,12 +1033,64 @@ export function PatchSheet({
     rows,
     columns,
     permission: { entry: !readOnly, clear: !readOnly },
-    cellDisabled: readOnly ? () => true : undefined,
+    cellDisabled: readOnly ? everyCell : undefined,
     copy,
     noun: 'fixture',
     rowName: patchRowName,
     onOpenRow: readOnly ? undefined : openRow,
   })
+  const firstColumn = useMemo(
+    () => ({
+      label: 'Fixture',
+      width: '220px',
+      render: (row: PatchSheetRow, selected: boolean) => readOnly ? (
+        <>
+          <PatchTagMark patch={row.patch} />
+          <span className={cn('mx-1 min-w-0 flex-1 truncate text-sm', selected ? 'font-semibold' : 'font-medium')}>
+            {row.patch.displayName}
+          </span>
+          <PatchVisibilityIcon patch={row.patch} />
+        </>
+      ) : (
+        <>
+          <PatchTagMark patch={row.patch} />
+          {/* **A double click renames the head — in the same popover every value cell opens.**
+              A single click on this column is the row selection and a press on it starts the
+              row marquee, so the rename is the second gesture, the split the value cells make
+              (CLAUDE.md §The cell editor's three forms); the trigger's click bubbles to the
+              sticky cell's `onRowClick`, and the marquee arms on `pointerdown` regardless of
+              what it lands on. The pencil beside it — the kit's, `firstColumn.onOpen` — still
+              opens the full patch editor, and so does ⏎ with this one row selected. */}
+          <span className="relative min-w-0 flex-1">
+            <TextCell
+              {...firstColumnCellProps<string>({
+                noun: 'fixture',
+                value: row.patch.displayName,
+                label: 'Fixture name',
+                onCommit: (next) => {
+                  if (next !== row.patch.displayName) void rename(row.patch, next)
+                },
+              })}
+              allowEmpty={isVenueOwned(row.patch)}
+              placeholder={isVenueOwned(row.patch) ? "Blank takes the venue's name" : undefined}
+              face={
+                <span
+                  className={cn('mx-1 truncate text-sm', selected ? 'font-semibold' : 'font-medium')}
+                  title={isVenueOwned(row.patch) ? "Double-click to rename for this show" : 'Double-click to rename'}
+                >
+                  {row.patch.displayName}
+                </span>
+              }
+            />
+          </span>
+          <PatchVisibilityIcon patch={row.patch} />
+        </>
+      ),
+      onOpen: readOnly ? undefined : openRow,
+      openLabel: (row: PatchSheetRow) => `Edit ${row.patch.displayName}`,
+    }),
+    [openRow, readOnly, rename],
+  )
   const { selectedRows, cellCount, cellSelection } = sheet
   const selectedCount = selectedRows.length
   useEffect(() => {
@@ -1220,55 +1272,7 @@ export function PatchSheet({
         {...sheet.tableProps}
         rowClass={patchRowClass}
         minWidth={`${220 + columns.reduce((n, c) => n + trackFloor(c.width), 0)}px`}
-        firstColumn={{
-          label: 'Fixture',
-          width: '220px',
-          render: (row, selected) => readOnly ? (
-            <>
-              <PatchTagMark patch={row.patch} />
-              <span className={cn('mx-1 min-w-0 flex-1 truncate text-sm', selected ? 'font-semibold' : 'font-medium')}>
-                {row.patch.displayName}
-              </span>
-              <PatchVisibilityIcon patch={row.patch} />
-            </>
-          ) : (
-            <>
-              <PatchTagMark patch={row.patch} />
-              {/* **A double click renames the head — in the same popover every value cell opens.**
-                  A single click on this column is the row selection and a press on it starts the
-                  row marquee, so the rename is the second gesture, the split the value cells make
-                  (CLAUDE.md §The cell editor's three forms); the trigger's click bubbles to the
-                  sticky cell's `onRowClick`, and the marquee arms on `pointerdown` regardless of
-                  what it lands on. The pencil beside it — the kit's, `firstColumn.onOpen` — still
-                  opens the full patch editor, and so does ⏎ with this one row selected. */}
-              <span className="relative min-w-0 flex-1">
-                <TextCell
-                  {...firstColumnCellProps<string>({
-                    noun: 'fixture',
-                    value: row.patch.displayName,
-                    label: 'Fixture name',
-                    onCommit: (next) => {
-                      if (next !== row.patch.displayName) void rename(row.patch, next)
-                    },
-                  })}
-                  allowEmpty={isVenueOwned(row.patch)}
-                  placeholder={isVenueOwned(row.patch) ? "Blank takes the venue's name" : undefined}
-                  face={
-                    <span
-                      className={cn('mx-1 truncate text-sm', selected ? 'font-semibold' : 'font-medium')}
-                      title={isVenueOwned(row.patch) ? "Double-click to rename for this show" : 'Double-click to rename'}
-                    >
-                      {row.patch.displayName}
-                    </span>
-                  }
-                />
-              </span>
-              <PatchVisibilityIcon patch={row.patch} />
-            </>
-          ),
-          onOpen: readOnly ? undefined : openRow,
-          openLabel: (row) => `Edit ${row.patch.displayName}`,
-        }}
+        firstColumn={firstColumn}
       />
       {overlaps.size > 0 && (
         <p className="flex items-center gap-2 border-t px-3 py-1 text-[10.5px] text-muted-foreground">
@@ -1289,6 +1293,8 @@ export function PatchSheet({
     </div>
   )
 }
+
+const everyCell = () => true
 
 /** A head's colour on its row: `--tag` and the name cell's wash. */
 function patchRowClass(row: PatchSheetRow): string | undefined {

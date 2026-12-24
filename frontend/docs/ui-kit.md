@@ -292,7 +292,8 @@ marquee dragged either way is anchored at its top-left. A step asks the table to
 head (`revealCell` on `SheetTable` and `FixturesTable`, through `sheet/revealCell.ts`): the least
 scroll that shows the cell whole clear of the sticky header row, the first column and any pinned
 columns, and nothing at
-all while it is already on screen, where a row key's `scrollToRowId` centres its row. A cell whose
+all while it is already on screen, where a row key's `scrollToRowId` centres its row. A column that is
+not mounted (§What a sheet redraws) is scrolled to by its header. A cell whose
 row is virtualised away is scrolled to by the virtualiser (`align: 'auto'`) and revealed once the
 row renders, asked again each frame for up to six (`REVEAL_FRAMES`) — the virtualiser renders from
 its own scroll listener, and one frame is not a promise. The sticky column is read as the header's
@@ -583,6 +584,39 @@ S2, `CARDS_LIST_DEFAULTS`): only an absent or unreadable value reads the default
 segment still writes `'cards'` before it navigates and carries `CARDS_LINK_STATE`, so it reaches the
 cards even where storage refuses the write (`routes/cardsListDefault.test.tsx` drives the round
 trip from a first visit).
+
+#### What a sheet redraws
+
+**A row redraws for its own data or its own selection, and for nothing else.** The rows of `SheetTable`
+and `FixturesTable` are memoised, and four things keep the memo true:
+
+- **Data.** `useSheet` (and `FixturesTable`) swaps each row for the object it was when it holds the same
+  data (`useReusedById`, comparing with `lib/sameValue.ts`), so a host may rebuild its row list as often as
+  it likes. A row's data must then be *on* the row: a cell that reads a ref or a map from outside goes
+  stale. So a cue row carries `state` (live or next) and `places`, and a Timeline row carries what each of
+  its cells draws (`lib/stackTimeline/rowDraws.ts`), dark spans included.
+- **Selection.** Only a row holding a selected cell, or selected itself, is handed the selection, as one
+  object that is new each time it moves; every other row gets null.
+- **Props.** The table holds the callbacks it is given behind stable ones (`useStableCallback`). `columns`,
+  `firstColumn` and `cellDisabled` redraw every row when they change, because what a cell draws may come from
+  them, so a host memoises them and builds them from what a column is, never from what a cell holds.
+  `rowClass` needs no memo: the table calls it and hands each row its class, so only a row whose class
+  changed redraws.
+- **Time.** A cell that shows an age or a countdown reads its own tick (`lib/secondTicker.ts`, as the palette
+  sheet's *Pressed* does), never `Date.now()` as it draws.
+
+**`SheetColumn.windowed`** mounts a column's cells only near the view (`useColumnWindow`: 160px past each
+edge, worked out again every 160px of scroll). The Timeline sets it on its Look, palette, FX, scenery and rig
+columns; Cue #, Name, Fade, Follow and Dark stay mounted. Each mounted cell names its own grid track. Every
+**header** and band stays mounted, since the marquee and the reveal measure columns from them, and the
+selection is held by key, so a drag, the arrows and Clear reach columns that are not mounted. All columns
+are drawn where a width is not a `px` one or the scroller has no width (jsdom). Two rules: a column with a
+kit editor is never windowed, because its editor would go with its cell, and a host names a column that
+must stay (`keepColumns`: the one a popover is anchored in, or a run drag began in).
+
+`sheetRedraw.test.tsx`, `StackTimeline.editing.test.tsx`, `FixturesTable.test.tsx`,
+`SurfaceSheet.test.tsx` and `AppliedTables.test.tsx` count the rows a selection, a toggle, a changed cell
+or a host's own redraw draws.
 
 #### Pinned columns
 
@@ -1488,7 +1522,7 @@ panel landed nowhere near the hand that pressed Set. Three rules in it:
   anchor from an effect, and effects run after the refs of the same commit.
 
 **An editor closes when the selection it was opened for goes away** (`selectionEmpty`, threaded to
-`useEditorOpen`). An editor is open *for* a selection, so a Deselect used to leave one on screen still
+`useEditorOpen`: true while its row is outside the selection). An editor is open *for* a selection, so a Deselect used to leave one on screen still
 writing — to something narrower than the batch its label line had just named. It is
 **edge-triggered**, on the false→true crossing and not on the state, or a grid with no selection at
 all could never open one: the close would land in the effect immediately after the click that

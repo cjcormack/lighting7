@@ -24,8 +24,11 @@ import { describeCellScope, type CellClickEvent, type CellRef, type RowId } from
 import { useCellMarquee } from './useCellMarquee'
 import type { CellSelection } from './useCellSelection'
 import { useRevealCell } from './revealCell'
+import { pxOf, useColumnWindow } from './useColumnWindow'
 import type { CellOpenRequest } from './useCellEditorRequests'
 import { batchLabelOf, moveRows, takesValue, type SheetCellProps, type SheetColumn, type SheetColumnGroup, type SheetRow } from './sheetModel'
+
+const POINTER_SENSOR_OPTIONS = { activationConstraint: { distance: 5 } }
 
 /** Every row of every sheet is 36px, the DMX sheet's 56 — see `rowHeight`. */
 export const SHEET_ROW_HEIGHT = 36
@@ -140,7 +143,11 @@ export interface SheetTableProps<Row extends SheetRow, C extends string> {
   onBackgroundClick?: (event?: CellClickEvent) => void
   /** The selection bar's *Add* latch (touch): a held drag accumulates as a ⌘-drag does. */
   addLatch?: boolean
-  selectionEmpty?: boolean
+  /**
+   * Columns to keep mounted while they are out of view (`SheetColumn.windowed`): one an open popover
+   * is anchored in, or a drag began in.
+   */
+  keepColumns?: ReadonlySet<C>
   scrollToRowId?: RowId | null
   onScrolledToRow?: () => void
   /**
@@ -208,7 +215,7 @@ export function SheetTable<Row extends SheetRow, C extends string>({
   onMarqueeDragChange,
   onBackgroundClick,
   addLatch,
-  selectionEmpty,
+  keepColumns,
   scrollToRowId,
   onScrolledToRow,
   revealCell,
@@ -252,7 +259,6 @@ export function SheetTable<Row extends SheetRow, C extends string>({
   const visibleColumns = useMemo(() => columns.map((c) => c.key), [columns])
   const bands = useMemo(() => headerBands(columns), [columns])
   const bandStarts = useMemo(() => new Set(bands.filter((band) => band.group != null).map((band) => band.first)), [bands])
-  const bandPinned = useMemo(() => leadingPinned(columns, pinLeft, (c) => c.group == null), [columns, pinLeft])
   const dividerCells = useMemo(() => columns.some((c) => c.dividerCell != null), [columns])
   const columnByKey = useMemo(() => new Map(columns.map((c) => [c.key, c])), [columns])
   const labelFor = useCallback((col: C) => columnByKey.get(col)?.label ?? col, [columnByKey])
@@ -274,7 +280,19 @@ export function SheetTable<Row extends SheetRow, C extends string>({
     if (closeEditorCell) setCloseCell({ ...closeEditorCell })
   }, [closeEditorCell])
 
+  // A row redraws for its own data or its own selection, so what it calls keeps one identity, and only
+  // a row the selection touches is handed the selection.
   const onEmptyCellClick = useStableCallback(onBackgroundClick)
+  const onRowPress = useStableCallback(onRowClick)
+  const onCellPress = useStableCallback(onBeginCellEdit)
+  const onCommit = useStableCallback(onCellCommit)
+  const batchRowsOf = useStableCallback(batchRowsFor) as typeof batchRowsFor
+  const selection = useMemo<SheetSelectionView<Row, C>>(
+    () => ({ isCellSelected: cellSelection.isSelected, cells: cellSelection.cells, batchCountFor, skippedFor }),
+    [batchCountFor, cellSelection.cells, cellSelection.isSelected, skippedFor],
+  )
+  const cellRowIds = useMemo(() => new Set(cellSelection.cells.map((cell) => cell.rowId)), [cellSelection.cells])
+  const mounted = useColumnWindow(scrollRef, firstColumn.width, columns, keepColumns)
 
   const marquee = useCellMarquee<C, Row>({
     scrollRef,
@@ -296,7 +314,7 @@ export function SheetTable<Row extends SheetRow, C extends string>({
   // A distance constraint, not a delay: the grip is its own target, so a press on it is never
   // ambiguous — but a click that moves a pixel should still be a click.
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(PointerSensor, POINTER_SENSOR_OPTIONS),
     useSensor(KeyboardSensor),
   )
   const rowIds = useMemo(() => rows.map((row) => row.id), [rows])
@@ -382,73 +400,16 @@ export function SheetTable<Row extends SheetRow, C extends string>({
         }}
       >
         <div style={{ minWidth }}>
-          <div
-            data-grid-header
-            className={SHEET_HEADER_ROW_CLASS}
-            style={{ gridTemplateColumns }}
-          >
-            {bands.length > 0 && (
-              <>
-                <div
-                  aria-hidden="true"
-                  className={cn(SHEET_STICKY_CELL_CLASS, 'h-[22px]')}
-                  style={bandPinned > 0 ? { gridColumn: `span ${1 + bandPinned}` } : undefined}
-                />
-                {bands.map((band, index) =>
-                  band.group == null ? (
-                    index === 0 && band.span <= bandPinned ? null : (
-                      <div
-                        key={`gap-${band.first}`}
-                        aria-hidden="true"
-                        style={{ gridColumn: `span ${index === 0 ? band.span - bandPinned : band.span}` }}
-                      />
-                    )
-                  ) : (
-                    <div
-                      key={`band-${band.first}`}
-                      data-header-band={band.group.key}
-                      className="flex h-[22px] min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap border-l border-border px-2 text-[11px] text-muted-foreground"
-                      style={{ gridColumn: `span ${band.span}` }}
-                    >
-                      {band.group.label}
-                    </div>
-                  ),
-                )}
-              </>
-            )}
-            <div
-              // The marquee measures the first column from this — see `useCellMarquee`. A sheet
-              // whose first column selects no rows hangs no name header, and every press is a cell
-              // press.
-              {...(selectsRows ? { 'data-grid-name-header': true } : {})}
-              // `px-2` *after* the header class — `cn` is tailwind-merge and the header class carries
-              // `px-1.5`, so this order is what keeps the label on the row cells' 8px inset.
-              className={cn(SHEET_STICKY_CELL_CLASS, SHEET_HEADER_CELL_CLASS, 'px-2')}
-              aria-sort={ariaSort(sort, sort?.firstKey)}
-            >
-              <HeaderLabel label={firstColumn.label} sortKey={sort?.firstKey} sort={sort} />
-            </div>
-            {columns.map((column) => (
-              <div
-                key={column.key}
-                // The marquee measures its bands from this mark — see `useCellMarquee` — so a
-                // read-out column hangs none: a rectangle over Book or Type selects nothing there,
-                // rather than cells with no editor that inflate the count and refuse Clear.
-                {...(column.cell != null ? { 'data-column-header': column.key } : {})}
-                className={cn(
-                  SHEET_HEADER_CELL_CLASS,
-                  column.align === 'right' && 'text-right',
-                  column.header != null && 'min-w-0 normal-case tracking-normal',
-                  bandStarts.has(column.key) && 'border-l border-border',
-                  pinLeft.has(column.key) && SHEET_PINNED_CELL_CLASS,
-                )}
-                {...pinProps(pinLeft, column.key)}
-                aria-sort={ariaSort(sort, column.key)}
-              >
-                {column.header ?? <HeaderLabel label={column.label} sortKey={column.key} sort={sort} />}
-              </div>
-            ))}
-          </div>
+          <SheetHeader
+            columns={columns}
+            firstLabel={firstColumn.label}
+            selectsRows={selectsRows}
+            gridTemplateColumns={gridTemplateColumns}
+            pinLeft={pinLeft}
+            bands={bands}
+            bandStarts={bandStarts}
+            sort={sort}
+          />
 
           <SheetRowsDnd
             enabled={rowDrag != null}
@@ -483,6 +444,8 @@ export function SheetTable<Row extends SheetRow, C extends string>({
               const row = rows[virtualRow.index]
               const above = rows[virtualRow.index - 1]
               const below = rows[virtualRow.index + 1]
+              const rowSelected = row.divider == null && isSelected(row.id)
+              const touched = rowSelected || cellRowIds.has(row.id)
               const view = (dragHandle?: SheetDragHandle) => (
                 <SheetRowView
                   row={row}
@@ -490,19 +453,18 @@ export function SheetTable<Row extends SheetRow, C extends string>({
                   firstColumn={firstColumn}
                   selectsRows={selectsRows}
                   gridTemplateColumns={gridTemplateColumns}
-                  selected={row.divider == null && isSelected(row.id)}
+                  mounted={mounted}
+                  selected={rowSelected}
                   rowClass={rowClass?.(row)}
-                  onRowClick={onRowClick}
-                  onBeginCellEdit={onBeginCellEdit}
-                  onCellCommit={onCellCommit}
-                  batchCountFor={batchCountFor}
+                  onRowClick={onRowPress}
+                  onBeginCellEdit={onCellPress}
+                  onCellCommit={onCommit}
                   batchNoun={batchNoun}
-                  batchRowsFor={batchRowsFor}
-                  skippedFor={skippedFor}
+                  batchRowsFor={batchRowsOf}
                   cellDisabled={cellDisabled}
-                  cellSelection={cellSelection}
-                  aboveRow={above ?? null}
-                  belowRow={below ?? null}
+                  selection={touched ? selection : null}
+                  aboveRow={touched ? (above ?? null) : null}
+                  belowRow={touched ? (below ?? null) : null}
                   bandStarts={bandStarts}
                   pinLeft={pinLeft}
                   dividerCells={dividerCells}
@@ -510,7 +472,6 @@ export function SheetTable<Row extends SheetRow, C extends string>({
                   autoOpenSeed={autoOpenCell?.rowId === row.id ? autoOpenCell.seed : null}
                   autoOpenAtButton={autoOpenCell?.rowId === row.id && autoOpenCell.atButton}
                   autoCloseCol={closeCell?.rowId === row.id ? closeCell.col : null}
-                  selectionEmpty={selectionEmpty}
                   editorAnchorRef={editorAnchorRef}
                   onEmptyCellClick={onEmptyCellClick}
                   dragHandle={dragHandle}
@@ -585,6 +546,105 @@ export function SheetTable<Row extends SheetRow, C extends string>({
     </div>
   )
 }
+
+interface SheetHeaderProps<Row extends SheetRow, C extends string> {
+  columns: readonly SheetColumn<Row, C>[]
+  firstLabel: string
+  selectsRows: boolean
+  gridTemplateColumns: string
+  pinLeft: ReadonlyMap<C, number>
+  bands: readonly HeaderBand<C>[]
+  bandStarts: ReadonlySet<C>
+  sort?: SheetSort
+}
+
+/**
+ * The header row and its bands. Every column's header is mounted, a windowed one's too: the marquee
+ * and the reveal measure columns from them.
+ */
+function SheetHeaderInner<Row extends SheetRow, C extends string>({
+  columns,
+  firstLabel,
+  selectsRows,
+  gridTemplateColumns,
+  pinLeft,
+  bands,
+  bandStarts,
+  sort,
+}: SheetHeaderProps<Row, C>) {
+  const bandPinned = leadingPinned(columns, pinLeft, (c) => c.group == null)
+  return (
+    <div
+      data-grid-header
+      className={SHEET_HEADER_ROW_CLASS}
+      style={{ gridTemplateColumns }}
+    >
+      {bands.length > 0 && (
+        <>
+          <div
+            aria-hidden="true"
+            className={cn(SHEET_STICKY_CELL_CLASS, 'h-[22px]')}
+            style={bandPinned > 0 ? { gridColumn: `span ${1 + bandPinned}` } : undefined}
+          />
+          {bands.map((band, index) =>
+            band.group == null ? (
+              index === 0 && band.span <= bandPinned ? null : (
+                <div
+                  key={`gap-${band.first}`}
+                  aria-hidden="true"
+                  style={{ gridColumn: `span ${index === 0 ? band.span - bandPinned : band.span}` }}
+                />
+              )
+            ) : (
+              <div
+                key={`band-${band.first}`}
+                data-header-band={band.group.key}
+                className="flex h-[22px] min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap border-l border-border px-2 text-[11px] text-muted-foreground"
+                style={{ gridColumn: `span ${band.span}` }}
+              >
+                {band.group.label}
+              </div>
+            ),
+          )}
+        </>
+      )}
+      <div
+        // The marquee measures the first column from this — see `useCellMarquee`. A sheet
+        // whose first column selects no rows hangs no name header, and every press is a cell
+        // press.
+        {...(selectsRows ? { 'data-grid-name-header': true } : {})}
+        // `px-2` *after* the header class — `cn` is tailwind-merge and the header class carries
+        // `px-1.5`, so this order is what keeps the label on the row cells' 8px inset.
+        className={cn(SHEET_STICKY_CELL_CLASS, SHEET_HEADER_CELL_CLASS, 'px-2')}
+        aria-sort={ariaSort(sort, sort?.firstKey)}
+      >
+        <HeaderLabel label={firstLabel} sortKey={sort?.firstKey} sort={sort} />
+      </div>
+      {columns.map((column) => (
+        <div
+          key={column.key}
+          // The marquee measures its bands from this mark — see `useCellMarquee` — so a
+          // read-out column hangs none: a rectangle over Book or Type selects nothing there,
+          // rather than cells with no editor that inflate the count and refuse Clear.
+          {...(column.cell != null ? { 'data-column-header': column.key } : {})}
+          className={cn(
+            SHEET_HEADER_CELL_CLASS,
+            column.align === 'right' && 'text-right',
+            column.header != null && 'min-w-0 normal-case tracking-normal',
+            bandStarts.has(column.key) && 'border-l border-border',
+            pinLeft.has(column.key) && SHEET_PINNED_CELL_CLASS,
+          )}
+          {...pinProps(pinLeft, column.key)}
+          aria-sort={ariaSort(sort, column.key)}
+        >
+          {column.header ?? <HeaderLabel label={column.label} sortKey={column.key} sort={sort} />}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+const SheetHeader = React.memo(SheetHeaderInner) as typeof SheetHeaderInner
 
 /** A drag of several rows (`rowDrag.group`): who is dragged, who travels with it, where it is over. */
 interface GroupDrag {
@@ -714,6 +774,19 @@ function SortableVirtualRow({
 }) {
   const { setNodeRef, setActivatorNodeRef, listeners, attributes, transform, transition, isDragging } =
     useSortable({ id, disabled: { draggable: disabled || pinned, droppable: disabled || pinned } })
+  const handle = useMemo<SheetDragHandle | undefined>(
+    () =>
+      disabled || pinned
+        ? undefined
+        : {
+            ref: setActivatorNodeRef,
+            listeners: (listeners ?? {}) as Record<string, unknown>,
+            attributes: attributes as unknown as Record<string, unknown>,
+            isDragging,
+            carrying,
+          },
+    [attributes, carrying, disabled, isDragging, listeners, pinned, setActivatorNodeRef],
+  )
   return (
     <div
       ref={setNodeRef}
@@ -737,17 +810,7 @@ function SortableVirtualRow({
       {/* No handle while the drag is off: a grip that cannot be dragged is worse than no grip, and
           `disabled` on the sortable is what makes the drag genuinely impossible rather than merely
           unadvertised — both halves are needed, as `StackDetail` found. */}
-      {render(
-        disabled || pinned
-          ? undefined
-          : {
-              ref: setActivatorNodeRef,
-              listeners: (listeners ?? {}) as Record<string, unknown>,
-              attributes: attributes as unknown as Record<string, unknown>,
-              isDragging,
-              carrying,
-            },
-      )}
+      {render(handle)}
       {dropEdge && (
         <div
           aria-hidden="true"
@@ -831,23 +894,33 @@ function RowOpenButton({ label, selected, onOpen }: { label: string; selected: b
   )
 }
 
+/** The selection as a row it touches draws it. A new one each time the selection moves. */
+interface SheetSelectionView<Row extends SheetRow, C extends string> {
+  isCellSelected: (rowId: RowId, col: C) => boolean
+  /** Not read by a row: `isCellSelected` keeps one identity, so this is what makes the view a new one. */
+  cells: readonly CellRef<C>[]
+  batchCountFor: (row: Row, col: C) => number
+  skippedFor?: (row: Row, col: C) => string | null
+}
+
 interface SheetRowViewProps<Row extends SheetRow, C extends string> {
   row: Row
   columns: readonly SheetColumn<Row, C>[]
   firstColumn: SheetTableProps<Row, C>['firstColumn']
   selectsRows: boolean
   gridTemplateColumns: string
+  /** The columns to draw, by index, or null for every one (`useColumnWindow`). */
+  mounted: readonly number[] | null
   selected: boolean
   rowClass?: string
   onRowClick: (id: RowId, e: React.MouseEvent) => void
   onBeginCellEdit: (row: Row, col: C, event?: CellClickEvent) => void
   onCellCommit: (row: Row, col: C, value: unknown) => void
-  batchCountFor: (row: Row, col: C) => number
   batchRowsFor: (row: Row, col: C) => readonly Row[]
-  skippedFor?: (row: Row, col: C) => string | null
   batchNoun: string
   cellDisabled?: (row: Row, col: C) => boolean
-  cellSelection: CellSelection<C>
+  /** The selection, where it holds this row or a cell of it, else null. */
+  selection: SheetSelectionView<Row, C> | null
   /**
    * The rows directly above and below — what a selected cell joins its outline to, where the
    * neighbour draws a selected cell there too (`CellSelectionJoin`). A divider, or a blank cell the
@@ -865,7 +938,6 @@ interface SheetRowViewProps<Row extends SheetRow, C extends string> {
   autoOpenSeed: string | null
   autoOpenAtButton: boolean
   autoCloseCol: C | null
-  selectionEmpty?: boolean
   editorAnchorRef?: React.RefObject<HTMLElement | null>
   onEmptyCellClick: (event?: CellClickEvent) => void
   dragHandle?: SheetDragHandle
@@ -877,17 +949,16 @@ function SheetRowViewInner<Row extends SheetRow, C extends string>({
   firstColumn,
   selectsRows,
   gridTemplateColumns,
+  mounted,
   selected,
   rowClass,
   onRowClick,
   onBeginCellEdit,
   onCellCommit,
-  batchCountFor,
   batchRowsFor,
-  skippedFor,
   batchNoun,
   cellDisabled,
-  cellSelection,
+  selection,
   aboveRow,
   belowRow,
   bandStarts,
@@ -897,11 +968,11 @@ function SheetRowViewInner<Row extends SheetRow, C extends string>({
   autoOpenSeed,
   autoOpenAtButton,
   autoCloseCol,
-  selectionEmpty,
   editorAnchorRef,
   onEmptyCellClick,
   dragHandle,
 }: SheetRowViewProps<Row, C>) {
+  const indices = mounted ?? columns.map((_, index) => index)
   if (row.divider != null && dividerCells) {
     // The label spans the pinned columns that draw nothing of their own, so it stays readable.
     const dividerPinned = leadingPinned(columns, pinLeft, (c) => c.dividerCell == null)
@@ -920,20 +991,24 @@ function SheetRowViewInner<Row extends SheetRow, C extends string>({
           <span className="truncate text-xs font-medium text-muted-foreground">{row.divider}</span>
           <span className="h-px min-w-3 flex-1 bg-border" />
         </div>
-        {columns.slice(dividerPinned).map((column) => (
-          <div
-            key={column.key}
-            data-divider-cell={column.key}
-            className={cn(
-              'relative h-full min-w-0',
-              bandStarts.has(column.key) && 'border-l border-border',
-              pinLeft.has(column.key) && cn(SHEET_PINNED_CELL_CLASS, 'bg-muted'),
-            )}
-            {...pinProps(pinLeft, column.key)}
-          >
-            {column.dividerCell?.(row)}
-          </div>
-        ))}
+        {indices.map((index) => {
+          if (index < dividerPinned) return null
+          const column = columns[index]
+          return (
+            <div
+              key={column.key}
+              data-divider-cell={column.key}
+              className={cn(
+                'relative h-full min-w-0',
+                bandStarts.has(column.key) && 'border-l border-border',
+                pinLeft.has(column.key) && cn(SHEET_PINNED_CELL_CLASS, 'bg-muted'),
+              )}
+              {...placeProps(pinLeft, column.key, mounted == null ? null : index)}
+            >
+              {column.dividerCell?.(row)}
+            </div>
+          )
+        })}
       </div>
     )
   }
@@ -1002,7 +1077,9 @@ function SheetRowViewInner<Row extends SheetRow, C extends string>({
         )}
       </div>
 
-      {columns.map((column) => {
+      {indices.map((index) => {
+        const column = columns[index]
+        const place = placeProps(pinLeft, column.key, mounted == null ? null : index)
         const value = column.value(row)
         if (value === undefined || column.cell == null) {
           // A read-out, or nothing here to set. A blank cell clears the selection the way the
@@ -1021,7 +1098,7 @@ function SheetRowViewInner<Row extends SheetRow, C extends string>({
                 bandStarts.has(column.key) && 'border-l border-border',
                 pinLeft.has(column.key) && pinnedRowCellClass(selected),
               )}
-              {...pinProps(pinLeft, column.key)}
+              {...place}
               onClick={column.display == null ? onEmptyCellClick : undefined}
             >
               {pinLeft.has(column.key) && <PinnedRowTint rowClass={rowClass} />}
@@ -1029,13 +1106,14 @@ function SheetRowViewInner<Row extends SheetRow, C extends string>({
             </div>
           )
         }
-        const selectedCell = cellSelection.isSelected(row.id, column.key)
+        const selectedCell = selection?.isCellSelected(row.id, column.key) ?? false
         const disabled = cellDisabled?.(row, column.key) ?? false
-        const batchCount = batchCountFor(row, column.key)
-        // Only a selected cell has a batch to skip from; the rest are a batch of themselves.
-        const skipped = selectedCell || selected ? (skippedFor?.(row, column.key) ?? null) : null
+        // Only a selected cell has a batch, and rows to skip from it; the rest are a batch of themselves.
+        const inBatch = selectedCell || selected
+        const batchCount = inBatch ? (selection?.batchCountFor(row, column.key) ?? 1) : 1
+        const skipped = inBatch ? (selection?.skippedFor?.(row, column.key) ?? null) : null
         const drawsSelected = (neighbour: Row | null) =>
-          neighbour != null && takesValue(column, neighbour) && cellSelection.isSelected(neighbour.id, column.key)
+          neighbour != null && takesValue(column, neighbour) && selection?.isCellSelected(neighbour.id, column.key) === true
         const join: CellSelectionJoin | undefined = selectedCell
           ? { above: drawsSelected(aboveRow), below: drawsSelected(belowRow) }
           : undefined
@@ -1051,7 +1129,7 @@ function SheetRowViewInner<Row extends SheetRow, C extends string>({
           autoClose: autoCloseCol === column.key,
           anchorAtButton: autoOpenCol === column.key && autoOpenAtButton,
           keyboardSeed: autoOpenCol === column.key ? autoOpenSeed : null,
-          selectionEmpty,
+          selectionEmpty: selection == null,
           editorAnchorRef,
           onBeginEdit: (event) => onBeginCellEdit(row, column.key, event),
           onCommit: (next) => onCellCommit(row, column.key, next),
@@ -1074,7 +1152,7 @@ function SheetRowViewInner<Row extends SheetRow, C extends string>({
               disabled && 'pointer-events-none',
               pinLeft.has(column.key) && pinnedRowCellClass(selected),
             )}
-            {...pinProps(pinLeft, column.key)}
+            {...place}
             title={column.cellTitle?.(row)}
           >
             {pinLeft.has(column.key) && <PinnedRowTint rowClass={rowClass} />}
@@ -1136,11 +1214,6 @@ function leadingPinned<T extends { key: C }, C extends string>(
   return n
 }
 
-function pxOf(width: string): number | null {
-  const m = /^\s*(\d+(?:\.\d+)?)px\s*$/.exec(width)
-  return m ? Number(m[1]) : null
-}
-
 /**
  * A pinned cell's `left`, and `data-pinned` carrying it in px: the content-space left the marquee
  * and the reveal read (`useCellMarquee`, `revealCell`), since a stuck cell's rect is not.
@@ -1151,4 +1224,14 @@ function pinProps<C extends string>(
 ): { style?: React.CSSProperties; 'data-pinned'?: number } {
   const left = pinLeft.get(key)
   return left == null ? {} : { style: { left: `${left}px` }, 'data-pinned': left }
+}
+
+/** [pinProps], with the cell put in its own track when some of the columns before it are not mounted. */
+function placeProps<C extends string>(
+  pinLeft: ReadonlyMap<C, number>,
+  key: C,
+  index: number | null,
+): { style?: React.CSSProperties; 'data-pinned'?: number } {
+  const pin = pinProps(pinLeft, key)
+  return index == null ? pin : { ...pin, style: { ...pin.style, gridColumn: index + 2, gridRow: 1 } }
 }

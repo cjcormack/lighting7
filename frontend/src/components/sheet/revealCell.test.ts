@@ -94,4 +94,15 @@ describe('revealCellInScroller', () => {
     expect(revealCellInScroller(scroller, { rowId: 'row:9', col: 'c3' })).toBe(false)
     expect(revealCellInScroller(scroller, { rowId: target.rowId, col: 'c4' })).toBe(false)
   })
+
+  it('scrolls to a column that is not mounted by its header, once the row is drawn', () => {
+    const scroller = sheet({ top: 100, left: 100 })
+    const header = document.createElement('div')
+    header.setAttribute('data-column-header', 'c9')
+    header.getBoundingClientRect = () => ({ top: 0, left: 900, width: 64, height: 30, bottom: 30, right: 964, x: 900, y: 0, toJSON: () => ({}) }) as DOMRect
+    scroller.querySelector('[data-grid-header]')!.appendChild(header)
+    expect(revealCellInScroller(scroller, { ...target, col: 'c9' })).toBe(true)
+    expect(scroller.scrollLeft).toBe(964 - 400)
+    expect(revealCellInScroller(scroller, { rowId: 'away', col: 'c9' })).toBe(false)
+  })
 })

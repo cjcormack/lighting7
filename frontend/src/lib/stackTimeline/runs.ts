@@ -47,14 +47,9 @@ export interface TimelineRuns {
 }
 
 const NO_MARK: TimelineRunMark = { start: false, end: false, restart: false, changed: false, trackedLine: false }
-const NO_MARKER_MARK: TimelineMarkerMark = { through: false, trackedLine: false }
 
 export function runMarkAt(runs: TimelineRuns, entryId: number, columnId: string): TimelineRunMark {
   return runs.cue.get(entryId)?.get(columnId) ?? NO_MARK
-}
-
-export function markerMarkAt(runs: TimelineRuns, entryId: number, columnId: string): TimelineMarkerMark {
-  return runs.marker.get(entryId)?.get(columnId) ?? NO_MARKER_MARK
 }
 
 /**

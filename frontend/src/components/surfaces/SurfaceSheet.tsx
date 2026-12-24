@@ -413,19 +413,21 @@ export function SurfaceSheet({ projectId, profile, frame, catalogue, viewedLayer
       <SheetTable<PartRow, Col>
         {...sheet.tableProps}
         minWidth="880px"
-        firstColumn={{
-          label: "Control",
-          width: "150px",
-          render: (row) => (
-            <span className="flex min-w-0 items-baseline gap-1.5 truncate text-xs">
-              {row.name}
-              {row.sub && <span className="text-[10px] text-muted-foreground">{row.sub}</span>}
-            </span>
-          ),
-        }}
+        firstColumn={FIRST_COLUMN}
       />
     </div>
   )
+}
+
+const FIRST_COLUMN = {
+  label: "Control",
+  width: "150px",
+  render: (row: PartRow) => (
+    <span className="flex min-w-0 items-baseline gap-1.5 truncate text-xs">
+      {row.name}
+      {row.sub && <span className="text-[10px] text-muted-foreground">{row.sub}</span>}
+    </span>
+  ),
 }
 
 function SubjectFace({ part }: { part: ResolvedPart }) {

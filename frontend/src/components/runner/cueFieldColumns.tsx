@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, type ComponentProps, type ReactNode } from 'react'
+import { useCallback, useMemo, type ComponentProps, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { useEditDrawn, type DrawnTest } from '@/hooks/useEditDrawn'
 import { usePatchProjectCueMutation } from '@/store/cues'
@@ -22,6 +22,23 @@ import { SharedCueChip } from './SharedCueChip'
 /** A row of a stack's sheet: one entry, a cue or a marker drawn as a divider. */
 export interface CueEntrySheetRow extends SheetRow {
   entry: CueStackCueEntry
+  /** On stage, or the next GO. */
+  state?: 'live' | 'next'
+  /** Where else the cue is, for the shared-cue chip. */
+  places?: readonly CuePlace[]
+}
+
+/** The part of a cue's row that the show and the other stacks say rather than its entry. */
+export function cueRowState(
+  entry: CueStackCueRow,
+  activeEntryId: number | null,
+  standbyEntryId: number | null | undefined,
+  placesByCue: ReadonlyMap<number, readonly CuePlace[]> | undefined,
+): Pick<CueEntrySheetRow, 'state' | 'places'> {
+  return {
+    state: entry.entryId === activeEntryId ? 'live' : entry.entryId === standbyEntryId ? 'next' : undefined,
+    places: placesByCue?.get(entry.id),
+  }
 }
 
 export type CueFieldKey = 'cueNumber' | 'name' | 'fade' | 'follow'
@@ -67,22 +84,16 @@ export function fieldsDrawn(written: (entry: CueStackCueEntry) => boolean, body:
  * `kind`, so a value typed over a marquee reaches only the columns of its origin's kind.
  *
  * `dialog` is the number placement's ask, for the host to mount. The live, next and shared marks
- * are read as each row draws rather than built into the columns, so a GO rebuilds no column; the
- * host redraws its rows whenever those props change.
+ * are the row's own ([cueRowState]), so a GO rebuilds no column and redraws only the rows it moves
+ * between.
  */
 export function useCueFieldColumns<Row extends CueEntrySheetRow>({
   stack,
   projectId,
-  activeEntryId,
-  standbyEntryId,
-  placesByCue,
   nameWidth,
 }: {
   stack: CueStack
   projectId: number
-  activeEntryId: number | null
-  standbyEntryId?: number | null
-  placesByCue?: ReadonlyMap<number, readonly CuePlace[]>
   nameWidth: string
 }): { columns: Record<CueFieldKey, SheetColumn<Row, CueFieldKey>>; patch: (cueId: number, body: Record<string, unknown>) => void; dialog: ReactNode } {
   const timed = useEditDrawn('cue_fields', stack.cues)
@@ -120,8 +131,6 @@ export function useCueFieldColumns<Row extends CueEntrySheetRow>({
     },
     [sendEntry],
   )
-  const marks = useRef({ activeEntryId, standbyEntryId, placesByCue })
-  marks.current = { activeEntryId, standbyEntryId, placesByCue }
   const { writeNumber, dialog } = useCueNumberPlacement()
   const { renumber } = useRenumberCues(projectId, stack.id)
   // Wide enough for the widest number, so a decimal is never clipped down to its tail ("….5"
@@ -194,30 +203,25 @@ export function useCueFieldColumns<Row extends CueEntrySheetRow>({
         kind: 'name',
         width: nameWidth,
         value: (row) => cueOf(row).name,
-        cell: (row, props) => {
-          const { activeEntryId, standbyEntryId, placesByCue } = marks.current
-          const active = row.entry.entryId === activeEntryId
-          const standby = row.entry.entryId === standbyEntryId && !active
-          return (
-            <TextCell
-              {...(props as ComponentProps<typeof TextCell>)}
-              face={
-                <span className="mx-1.5 flex min-w-0 items-center gap-1.5">
-                  <span
-                    className={cn(
-                      'truncate text-sm',
-                      active ? 'font-semibold text-green-300' : standby ? 'font-semibold text-blue-300' : 'font-medium',
-                    )}
-                  >
-                    {cueOf(row).name}
-                  </span>
-                  <SharedCueChip places={placesByCue?.get(cueOf(row).id)} entryId={cueOf(row).entryId} interactive={false} />
-                  <EditedSinceGoChip projectId={projectId} cueId={cueOf(row).id} />
+        cell: (row, props) => (
+          <TextCell
+            {...(props as ComponentProps<typeof TextCell>)}
+            face={
+              <span className="mx-1.5 flex min-w-0 items-center gap-1.5">
+                <span
+                  className={cn(
+                    'truncate text-sm',
+                    row.state === 'live' ? 'font-semibold text-green-300' : row.state === 'next' ? 'font-semibold text-blue-300' : 'font-medium',
+                  )}
+                >
+                  {cueOf(row).name}
                 </span>
-              }
-            />
-          )
-        },
+                <SharedCueChip places={row.places} entryId={cueOf(row).entryId} interactive={false} />
+                <EditedSinceGoChip projectId={projectId} cueId={cueOf(row).id} />
+              </span>
+            }
+          />
+        ),
         write: (batch, value) => {
           if (typeof value !== 'string' || value.trim() === '') return false
           for (const row of batch) if (value !== cueOf(row).name) patch(cueOf(row).id, { name: value })
