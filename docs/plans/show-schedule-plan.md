@@ -96,7 +96,7 @@ drop. Both database changes are additive, so neither needs a migration step.
 
 - **[Cue transitions](cue-transitions-plan.md) session 1** also moves the sync version. Whichever lands second takes
   the number after.
-- **After-panto session 6** designs GO latency. Session 3 here adds no work to a GO: a Start's choice goes to the
+- **[GO latency](go-latency-plan.md)** makes a GO quicker. Session 3 here adds no work to a GO: a Start's choice goes to the
   recorder as today's Start does.
 
 ## 5. Implementation: four sessions

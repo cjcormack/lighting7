@@ -1,0 +1,286 @@
+# GO latency: a press never waits for work that is not its own
+
+> **Document status: PLANNED, 2026-12-24.** Written from the design page Chris and Claude went through
+> that day, agreed at its last question. Five sessions, each one PR, each stacked on the one before while
+> that one is unmerged, each run by `/next-session` (§5). The page and the record are in
+> [`go-latency-design/INDEX.md`](go-latency-design/INDEX.md).
+>
+> This document is the engineering half. Where it and the page disagree, this plan wins.
+
+## 1. Context
+
+A warm GO from a surface reaches Art-Net in about 35 ms. Some take far longer, and a press or fader made
+just after a GO waits for it to finish. The seven items on this are in
+[`after-panto-plan.md`](after-panto-plan.md) §6, whose session 6 designed this plan: `AP-SOAK-HARNESS`,
+`AP-MIDI-TRACING`, `AP-GO-FROM-MEMORY`, `AP-COLD-START-GO`, `AP-GO-HOLDS-SURFACE` and
+`AP-SURFACE-INPUT-THREAD` are taken here. `AP-SNAP-WRITE-DIRECT` was measured and rejected (D7).
+
+What happens, measured at `9252f89` on *Sleeping Beauty* with its own X-Touch bindings, in a 4-core cloud
+container with a pretend X-Touch. `K/` is `src/main/kotlin/uk/me/cormack/lighting7`.
+
+- **The first press after a start loads the show's undo history on the input thread**
+  (`HistoryService.ensure`, called by `SurfaceInputRouter`): 488 and 624 ms in two starts. The rest of a
+  first GO, about 140 ms, is code and queries running for the first time.
+- **A GO makes about ten trips to the writer**, the one connection that every write uses. Six come before
+  the light, and none of the six writes.
+- **After the light, the input thread redraws the surface.** For that it reads the playhead, and waits 12
+  to 29 ms behind `planMoveInDark` (`K/fx/MoveInDarkPlans.kt`), which holds the writer to plan the next move.
+- **After a cue edit, work that only reads queues on the writer in front of a GO**: move in dark, scenery,
+  the run recorder, the bindings' health check, and the palette and Look snapshots.
+
+A prototype moved those reads to reader connections, and loaded the history and every cue before the desk
+said it was ready. It was throwaway code, and none of it is kept.
+
+| Press to the first changed Art-Net frame, typical / worst | Now | Prototype |
+|---|---|---|
+| First GO after a start (one start each) | 654 ms | 96 ms |
+| Warm GO | 37 / 56 ms | 32 / 52 ms |
+| GO beside a cue edit | 52 / 142 ms | 24 / 50 ms |
+
+| Behind a warm GO, typical / worst | Now | Prototype |
+|---|---|---|
+| Input thread held | 40 / 61 ms | 20 / 26 ms |
+| A fader moved 4 ms after the press, until it is handled | 27 / 59 ms | 14 / 25 ms |
+
+A frame leaves every 25 ms or so, so up to 25 ms of a light figure is the wait for the next one. The samples are
+small: 12 GOs a scenario, 24 beside an edit. Session 1 replaces them with a baseline.
+
+## 2. Decisions
+
+Agreed with Chris, 2026-12-24.
+
+| # | Decision |
+|---|---|
+| D1 | **Four targets**, read on the harness in the cloud container (§3). The hall PC is checked once, by hand. |
+| D2 | **A GO reads on connections of its own**, which never wait for a write, and its reads before the light become one. Answering from memory was declined: a missed refresh would fire the wrong cue. |
+| D3 | **Those connections are not the four the screens use**, so tablets reloading cannot stand in front of a GO. |
+| D4 | **What reads and then writes on what it read stays on the writer.** Crossing stacks, starting or stopping the show, and the show's go-to (even to the stack the playhead is on) write the playhead, so they can still wait behind a long write, as an edit does. Shortening those is after-panto session 10's. |
+| D5 | **The harness is trimmed**: GOs over the web, OSC and a pretend X-Touch, with cue edits, screens and a sync beside them. JACK, Java Flight Recorder, the CPU sampler and Sentry captures are left out. |
+| D6 | **The desk warms up before it says it is ready**, and may take 1 to 2 s longer to start. |
+| D7 | **Snap writes stay as they are.** The longest wait in 6,451 writes was 9 ms. It reopens only if the harness shows one over 20 ms, a figure session 1 adds to its report. |
+| D8 | **Presses and faders act strictly in the order made.** What follows a GO's light runs in one queue of its own, also in order. A fader never overtakes a GO. |
+| D9 | **A press or release is never dropped.** When input backs up, waiting moves of one fader merge into the latest. A thread per device was declined. |
+
+This plan's own, settled in writing it and not asked:
+
+- **P1. Every door gains.** The reads and the queue belong to the GO, not to the surface, so a GO over REST, OSC,
+  Claude or an automatic follow takes the same path.
+- **P2. The light is never in the queue.** Everything that changes the stage stays on the GO: the cue's rows,
+  the crossfade, the stacks a GO releases, move in dark's hold. The queue takes the announcements to screens, the
+  surface's lights and scenery. The run record stays on the GO: the recorder stamps the time when it is told, and already
+  hands the work to a loop of its own.
+- **P3. One queue for every action.** Follow-on work of those kinds goes through the same queue whatever caused it: a GO,
+  a Stop, a Start, a go-to, a change of standby, a loose hold taken or let go. Otherwise a Stop just behind a GO would clear
+  the scenery first, and the GO's late piece would put it back.
+- **P4. A read inside a transaction already open on the writer stays there**, so nothing misses its own
+  uncommitted write.
+- **P5. A merged fader never crosses a press.** Waiting moves of one fader merge into the latest, past other controls'
+  moves. A press, release, touch or layer change on that device is a barrier, so a fader moved before a GO still lands
+  before it. An encoder's moves are not merged, nor a driven fader's with no finger on it, because the jump rule would
+  refuse the merged step as a jump.
+- **P6. A full buffer grows.** Past today's 256 waiting inputs it drops nothing, and counts and logs the backlog.
+- **P7. A failed warm-up never stops a start.** It is logged, and the desk goes on to ready.
+- **P8. A switch or a reload warms afterwards.** The desk warms on a background thread once the show is running. A reload
+  of the same project (a pull, a restore, a venue change) holds the rig frozen until the show has resumed, so nothing is
+  warmed before then.
+- **P9. No press or GO waits for the undo history to load.** After anything clears it, or a load fails, it is rebuilt in the
+  background, once any reload is done. A press acts at once meanwhile. What it writes before the rebuild is not in the history, so ⌘Z cannot take
+  it back. The rebuild holds the writer, half a second or so on *Sleeping Beauty*, so what D4 lists can wait that
+  long. Record, Update and edits from a screen or Claude still wait for the history, so they can be undone.
+- **P10. The harness never touches a real rig or repo.** It runs on copies of a data folder, with every universe
+  on loopback, and syncs only with a repo it makes.
+- **P11. A target missed is not worked round.** The session records the figure here, and asks Chris before
+  going further than its scope.
+
+## 3. The targets
+
+| Figure | Now | Target | Session |
+|---|---|---|---|
+| Warm GO, to changed Art-Net | worst of 12, 56 ms | 95% within 55 ms, none over 75 | held by all |
+| First GO after a start, to changed Art-Net | 654 ms | within 120 ms | 4 |
+| GO beside a cue edit, to changed Art-Net | worst 142 ms | as a warm GO | 3 |
+| The next press or fader behind a GO, until it acts | worst 59 ms | 95% within 20 ms, none over 40 | 5 |
+
+Each is judged on the GOs of three runs together, and the first on five starts, each within the target. *Beside an
+edit* is a GO 10 to 120 ms after a cue is saved. A GO that writes the playhead (D4) is reported apart, since it can still wait
+on another write.
+
+## 4. Meeting other plans
+
+- **After-panto session 10** designs sync beside a show, and measures it with session 1's harness. D4 is its problem
+  to finish: once a GO reads apart from the writer, a sync can still hold up every action D4 lists, and every edit.
+- **[UI latency](ui-latency-plan.md) session 4** makes a cue edit's commit shorter and re-measures
+  `AP-EDIT-HOLDS-WRITER`. Session 3 here stops a GO waiting for that commit. Whichever lands second measures with
+  both in.
+- **[Show schedule](show-schedule-plan.md) session 3** changes what a surface's GO does on a stopped show. That GO
+  writes, so it stays on the writer.
+- **[Cue transitions](cue-transitions-plan.md)** and [stepped channels](stepped-channels-plan.md) change what a GO
+  reads and applies. Whatever they add to a GO reads as D2 says.
+
+## 5. Implementation: five sessions
+
+Each session is one PR. Each is run by `/next-session`, which cuts the branch, stacks it on the previous
+session's branch while that PR is open (on `main` once merged), records the previous session's PR and head
+SHA in the table below, and hands the session to `/verified-ship`. A session ends with its checks green
+(§"Pre-commit checks" in the root `CLAUDE.md`), the docs it names written, and its row marked *in review* with
+its branch. A session's PR is titled *GO latency: session N — title*. Never merge a later session's PR
+before an earlier one.
+
+Measuring comes first. From session 2 each one runs the harness on its base and on its branch, and records both
+under its section here. The base is the previous session's branch while stacked on it, and `main` once that is merged. Session 1
+compares nothing, since a build without it has no pretend X-Touch.
+
+## Sessions
+
+| Session | Title | Status | Branch | PR | Head SHA |
+|---|---|---|---|---|---|
+| 1 | The harness | planned | | | |
+| 2 | Tracing a surface press | planned | | | |
+| 3 | A GO's reads off the writer | planned | | | |
+| 4 | A warm start | planned | | | |
+| 5 | Listening sooner | planned | | | |
+
+*Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
+fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
+the next; whoever merges the last fills its own.
+
+### Session 1 — The harness
+
+**Moves:** no figure. It sets the baseline for all four.
+
+- **`scripts/soak/`** starts the desk on a copy of a data folder, drives a show and reports. The project, stacks, doors
+  and length are arguments. Given two builds, it runs both on copies of one folder and sets the results side by side.
+- **Probe channels:** it patches one spare dimmer per stack into the copy and makes every cue set it, alternating full
+  and zero, so a GO is timed to a move that no fade or running effect can hide.
+- **Capture:** a receiver on loopback times each Art-Net frame, as `ArtNetStressHarness` does. It needs no root.
+- **The doors (D5):** REST, OSC with replies on, and a pretend X-Touch Compact. That one is a second
+  `MidiAccessSource` in the desk, fed over loopback and there only when a start-up switch is set. Its presses and faders go
+  through the show's own bindings, and it hears what the desk sends back. A normal start never opens it.
+- **The scenarios**, about a minute each: the first GO after a start; warm GOs; a GO beside a cue edit; a fader, a
+  flash and another stack's GO right behind a GO; a fader sweep through a crossfade; screens re-reading beside GOs; a
+  sync beside GOs. Any mix can run for hours as a soak.
+- **The sync scenario, for after-panto session 10:** a manual sync, since auto-sync holds off while a show runs, against a
+  repo the harness makes (P10), once with nothing new and once with a change to import. It records each
+  run's length by phase, how long the writer was held or waited for, and the GOs, edits and stack crossings made
+  during it against those made outside it. The desk's sync tests already use a `file://` remote. If a running desk
+  refuses one, the session brings in a stand-in for the cloud.
+- **The snap-write wait (D7):** the desk times the wait inside `ControllerTransaction.apply()` as a metric of its own.
+- **The report:** p50, p95 and worst per scenario and per ten minutes of a soak; the desk's own metrics, with the p99 and
+  worst snap-write wait; errors and
+  `SQLITE_BUSY` in its log; heap, threads and WAL size over a soak.
+- **Warm-up is excluded** from every scenario but the first, and no GO is pressed during an automatic follow or inside
+  the 400 ms in which a second GO is refused.
+- **Baseline:** three runs of each scenario on *Sleeping Beauty*, written into §3's *Now* column. If a target
+  is already met or looks out of reach on the fuller figures, say so to Chris.
+- **Tests:** the pretend X-Touch is absent without its switch, and with it a press and a fader reach a binding; the
+  probe patch on a small show; the analysis on a recorded capture.
+- **Docs:** `docs/testing-engineering.md`, a section on the harness, its limits and how to add a scenario; `docs/observability-engineering.md` for the new metric. The limits: no real
+  USB MIDI, no Windows MIDI layer, and a container's times compare only with each other. The Completed row for
+  `AP-SOAK-HARNESS` in [`followups.md`](followups.md).
+- **Checks:** `midi.*`, `dmx.*`, `telemetry.*` and `state.*`; the script's own tests; one full run of the harness.
+
+### Session 2 — Tracing a surface press
+
+**Moves:** no figure. It lets the hall's desk show the same ones.
+
+- **A trace per surface press:** a sampled `surface.input` transaction with child spans, under a budget, as
+  `osc.message` has. A `cue.go` inside it then says which door it came through.
+- **The light and the rest apart:** `midi.latency`'s button stage times presses only, split into the time until the
+  cue is applied and the time after it.
+- **Connections per press:** how many times an input took the writer, so session 3 has a count to bring down.
+- **The way out:** the lights and motors are timed from queued to sent, where today only the queueing is.
+- **Nothing new on the GO path but the timers**: the harness's warm GO is unchanged.
+- **Tests:** a press, a release and a fader each traced or counted as they should be; the budget holding under a fader
+  sweep; no show content in a trace.
+- **Docs:** `docs/observability-engineering.md`; the Completed row for `AP-MIDI-TRACING` in
+  [`followups.md`](followups.md).
+- **Checks:** `midi.*`, `telemetry.*`, `osc.*` and `fx.*`; the harness's warm scenario on both builds.
+
+### Session 3 — A GO's reads off the writer
+
+**Moves:** the GO beside a cue edit, to a warm GO's figures. It also brings down the wait behind a GO.
+
+- **Reproduce first:** hold the writer in a test and GO within a stack. Today the GO waits for it.
+- **Show reads (D2, D3):** a small pool of read-only connections beside the screens' one, for a GO and what follows
+  it. As on the screens' lane, a write there fails.
+- **The GO:** the playhead, the stack, what is next and the cue are read in one transaction there, so they
+  agree with each other. A GO within a stack takes the writer not at all before its light.
+- **What follows a GO or an edit** and only reads moves too: the run state, the surface's playhead,
+  move in dark's plan, scenery, the run recorder's checks, the bindings' health, and the palette and Look snapshots. Each is checked for a hidden
+  write first (D4).
+- **Unchanged:** which cue a GO fires, on every kind of stack and at every end; and what D4 lists, which stays on the writer.
+- **Tests:** a GO, GO BACK and the stack's own go-to while the writer is held (the show's go-to writes, D4); a GO straight after an edit
+  commits firing the edited cue; an edit still uncommitted leaving the GO on the old one; the count of writer trips per GO;
+  every screen connection busy and the GO still landing; a write on the new lane refused; the pool closed on quit, with no
+  `-wal` left.
+- **Docs:** `docs/database-engineering.md` (three pools), `docs/cue-stacks-engineering.md`; the Completed row for
+  `AP-GO-FROM-MEMORY`; what was measured added to
+  [`AP-EDIT-HOLDS-WRITER`](followups.md#ap-edit-holds-writer).
+- **Checks:** the full `./gradlew test` locally, since the lane reaches across packages; the harness's warm,
+  edit and behind-a-GO scenarios on both builds.
+
+### Session 4 — A warm start
+
+**Moves:** the first GO after a start, from about 650 ms to within 120.
+
+- **Reproduce first:** the harness's first-GO scenario, five starts.
+- **Before ready (D6, P7):** load the show's undo history, then rehearse what a GO reads for each cue of each stack,
+  with nothing applied, announced or recorded.
+- **After a clear, a switch or a reload (P8, P9):** the history is rebuilt and the cues rehearsed in the background, after
+  the show has resumed. Surface and OSC input stop loading the history themselves, and so does a GO from any other door.
+- **A budget:** 2 s added to a start on *Sleeping Beauty*. Past it, the rehearsal stops where it is, running order first,
+  and the desk says it is ready.
+- **The boot screen** names the step, as it names the others.
+- **If 120 ms is still missed**, look next at a dry run through the surface router, then at class loading, and
+  apply P11.
+- **Tests:** the history loaded at ready; a rehearsal that changes no output, sends no message and writes nothing; a
+  cue that fails to read, and a history that fails to load, still reaching ready; an empty project; the budget; a
+  project switch; a press after a pull, acting while the history is still loading; a reload lifting its freeze before any
+  warming; an edit from a screen after a pull, which ⌘Z takes back.
+- **Docs:** `docs/undo-engineering.md` (when the cache is built, and what a press writes before it is), `docs/show-scripts-engineering.md` (the boot
+  phases); the Completed row for `AP-COLD-START-GO`.
+- **Checks:** `show.*`, `history.*`, `state.*`, `fx.*`, `midi.*`, `osc.*`, `plugins.*`, `mcp.*`, `sync.*` and `venue.*`; `npm run check:quick` if the boot screen changes; the harness's
+  first-GO scenario on both builds, with the time to ready.
+
+### Session 5 — Listening sooner
+
+**Moves:** the next press or fader behind a GO, to 95% within 20 ms and none over 40.
+
+- **Reproduce first:** the harness's behind-a-GO scenario, and a test that overflows an input buffer and loses a
+  flash's release.
+- **The queue (D8, P1, P2, P3):** once the cue is applied, a GO hands the rest to one queue for the desk and returns. Every
+  other action hands over the same kinds of work, and the queue runs in order. A run state older than one already announced is not announced after it, as
+  the sockets already ensure.
+- **Input (D9, P5, P6):** presses and releases never dropped, waiting fader moves merged. Order within a device is kept.
+- **A quit or a project switch** drops what is queued. A reload of the same project finishes it first, so what the show
+  carries over is up to date. The run record is not in the queue, and is finished as now.
+- **A slow or failing piece of follow-on work** holds up only the queue, is logged, and the next piece runs.
+- **Session 2's split** still times the light and the rest, with the rest now timed in the queue.
+- **Tests:** GO then a fader, a flash, a bank change and another stack's GO, each acting in order; GO then Stop at once, with
+  the scenery left stopped and the run record in order; two stacks' GOs announced in
+  order; the queue blocked and presses still acting; a flood of fader moves with a press and a release inside it, none
+  lost and the last fader value landing; two faders moved together, each merged; a fast encoder turn during a hold-up,
+  taken whole; fader, GO, fader on one device landing in that order; a quit with work
+  queued.
+- **Docs:** `docs/cue-stacks-engineering.md` and `docs/midi-control-surface-engineering.md` (what a GO does before and after its light),
+  `docs/observability-engineering.md` (`midi.dropped` and the backlog); the Completed rows for `AP-GO-HOLDS-SURFACE` and
+  `AP-SURFACE-INPUT-THREAD`; a `manual-validation.md` row for the hall PC (§6).
+- **Checks:** `midi.*`, `fx.*`, `show.*`, `osc.*`, `routes.*` and `plugins.*`; every harness scenario on both builds, and an hour's soak. It is
+  the plan's last session: after its PR, `/next-session` §8 closes the plan.
+
+## 6. Verification
+
+- **Session 1:** two runs of one build agree on each p95 to within 10 ms.
+- **Session 2:** after an evening in the hall, a slow press in Sentry names what it waited for.
+- **Session 3:** GOs pressed while a cue is being edited land as they do otherwise.
+- **Session 4:** restart the desk, start the show and GO at once: the light follows the press.
+- **Session 5**, on the hall PC with the real X-Touch, once: GO through Act 1 with a fader moved behind each GO, then
+  read `midi.latency` and `midi.queue_wait`. They are recorded beside §3's figures.
+
+## 7. Explicitly out of scope
+
+- **A faster warm GO.** At 95% within 40 ms it would need answers from memory (D2).
+- **Snap writes** (D7), in [`followups.md`](followups.md#ap-snap-write-direct).
+- **A shorter sync or a shorter edit**, which belong to after-panto session 10 and UI latency session 4.
+- **The 400 ms in which a second GO on one stack is refused.**
+- **Running the harness in CI.** Its times mean nothing on a shared runner.

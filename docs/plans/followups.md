@@ -169,7 +169,8 @@ is nothing to pick up, and the reasoning is there so the idea isn't re-litigated
 | [`FU-CUE-BINDING-SWEEP`](#fu-cue-binding-sweep) | Trigger | Cues | an operator finds a dead `FireCue` binding, left by a forced cue delete, confusing |
 | [`FU-MOVE-IN-DARK-LOOSE`](#fu-move-in-dark-loose) | Trigger | Cues | an operator needs a loose cue fire to land its dark heads in place |
 | [`FU-CUE-RESTART-STALE-TICK`](#fu-cue-restart-stale-tick) | Ready | Cues | — |
-| [`AP-EDIT-HOLDS-WRITER`](#ap-edit-holds-writer) | Ready | Cues, database | — |
+| [`AP-EDIT-HOLDS-WRITER`](#ap-edit-holds-writer) | Blocked | Cues, database | [`go-latency-plan.md`](go-latency-plan.md) session 3 |
+| [`AP-SNAP-WRITE-DIRECT`](#ap-snap-write-direct) | Rejected | DMX | decision record: reopen only if the soak harness shows a snap write waiting over 20 ms |
 | [`FU-CUE-ROW-TIMING`](#fu-cue-row-timing) | Trigger | Cues | an operator needs a per-row fade set from the Show view |
 | [`FU-UPDATE-STAGE-TIMED`](#fu-update-stage-timed) | Trigger | Cues | an operator edits a live cue's timed FX or timed layer and expects *Update stage* to send it |
 | [`FU-UPDATE-STAGE-EFFECT-RAMP`](#fu-update-stage-effect-ramp) | Trigger | Cues | an operator sees the base under a running FX jump on *Update stage* rather than fade |
@@ -3402,7 +3403,7 @@ destination type takes it — a colour as the destination's mix or nearest wheel
 
 ### `AP-EDIT-HOLDS-WRITER`
 
-**A cue edit still delays the next GO** · Ready · the soak test of the WAL change, 2026-12-14
+**A cue edit still delays the next GO** · Blocked · the soak test of the WAL change, 2026-12-14
 
 A GO sent 100–150 ms after a `PATCH …/cues/{id}` waited up to 247 ms with the WAL change (630 ms before
 it). Over 20 minutes of show load, GOs within 600 ms of an edit answered at p95 141 ms against 24.5 ms for
@@ -3427,8 +3428,25 @@ bursts of 5 to 50 ms, and a GO took turns with them:
 To reproduce: with Act 1 running, send `PATCH /api/rest/projects/24/cues/35 {"notes":"x"}`, then
 100–150 ms later `POST …/cue-stacks/5/advance {"direction":"FORWARD"}`, and time the GO's response.
 
-**Then**: run those reads on the screens' connections (`state/DbLanes.kt`), and rebuild the surfaces'
-map once for one edit. Measure under the soak's load.
+**Seen on 2026-12-24**, in the [GO latency design](go-latency-design/INDEX.md): behind the edit's own commit, work that only reads
+queues on the writer in front of the GO. It is move in dark's plan, scenery, the run recorder's check, the bindings' health, and the palette and Look snapshots. A GO
+beside an edit took up to 142 ms to Art-Net. [`go-latency-plan.md`](go-latency-plan.md) session 3 moves that work, and the GO's own
+reads, to read-only connections.
+
+**Then**: once that session has landed, measure again under the soak's load. What it leaves is the edit's own commit, which
+[`ui-latency-plan.md`](ui-latency-plan.md) session 4 cut, and rebuilding the surfaces' map once for one edit rather than several times.
+
+### `AP-SNAP-WRITE-DIRECT`
+
+**A snap write that skips the changer pool** · **Rejected** · the MIDI latency investigation, decided 2026-12-24 in the
+[GO latency design](go-latency-design/INDEX.md)
+
+The idea: `ControllerTransaction.apply()` blocks until each channel's changer has taken the write, and in a big crossfade the
+changers are busy with fade steps, so a write with no fade could go straight to `currentValues`.
+
+Measured on *Sleeping Beauty*, in crossfades and fader sweeps, skipping the pool would gain nothing. Over 2,335 calls the 99th percentile
+was 3.2 ms and the worst 8.9 ms. The FX pass's 4,116 were quicker, 6.5 ms at worst. Reopen it only if the soak harness
+([`go-latency-plan.md`](go-latency-plan.md) session 1) shows a wait over 20 ms: its report gives the wait inside `apply()`.
 
 ## History
 
