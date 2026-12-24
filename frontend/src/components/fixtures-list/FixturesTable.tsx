@@ -52,6 +52,7 @@ import {
 } from './ownership'
 import { LookLayerPill, ReferencePill } from './CellMarkPill'
 import { usePaletteNameByUuid } from '../fixtureSheet/fxLabels'
+import { useReusedById } from '@/hooks/useReused'
 import { cellSelectionClass } from '../sheet/cellSelection'
 import { useCellMarquee } from '../sheet/useCellMarquee'
 import { describeCellScope, type CellClickEvent, type CellRef } from '../sheet/cellSelectionModel'
@@ -142,15 +143,6 @@ export interface FixturesTableProps {
    */
   showOwnership?: boolean
   /**
-   * Neither a row nor a cell is selected any more. Any open cell editor closes on the crossing
-   * into this — see `useEditorOpen`, which owns the rule and the reason.
-   *
-   * Passed as a plain boolean rather than as a one-shot the way `autoOpenCell` is: it changes only
-   * on the 0 ↔ non-0 boundary, so the rows' memo holds through every ordinary selection change,
-   * and nothing has to consume it.
-   */
-  selectionEmpty?: boolean
-  /**
    * Drag-select across cells — and with it the whole cell vocabulary: a single click selects one,
    * a double click opens its editor, and the container's keyboard and Set · Clear · Spread act on
    * the rectangle.
@@ -235,7 +227,7 @@ export interface FixturesTableProps {
  * useRowValues; cells are dumb value + onCommit components.
  */
 export function FixturesTable({
-  rows,
+  rows: givenRows,
   visibleColumns,
   isSelected,
   onRowClick,
@@ -253,7 +245,6 @@ export function FixturesTable({
   revealCell,
   onRevealedCell,
   showOwnership = false,
-  selectionEmpty,
   cellSelection,
   onRowMarquee,
   editorAnchorRef,
@@ -264,6 +255,7 @@ export function FixturesTable({
   addLatch,
   selectionDimmed = false,
 }: FixturesTableProps) {
+  const rows = useReusedById(givenRows)
   // A reference whose frame names only a uuid (a cue's, in Output) is named from the library — read
   // once here rather than subscribed per row.
   const paletteName = usePaletteNameByUuid()
@@ -364,6 +356,17 @@ export function FixturesTable({
    * it straight down would re-render every visible row at pointer rate.
    */
   const onEmptyCellClick = useStableCallback(onBackgroundClick)
+  // The row's other callbacks for the same reason, and the selection goes only to the rows it touches.
+  const onRowPress = useStableCallback(onRowClick)
+  const onToggle = useStableCallback(onToggleExpand)
+  const onCellPress = useStableCallback(onBeginCellEdit)
+  const onCommit = useStableCallback(onCellCommit)
+  const batchOf = useStableCallback(batchFor) as typeof batchFor
+  const selection = useMemo<TableSelectionView>(
+    () => ({ isCellSelected: cellSelection.isSelected, cells: cellSelection.cells, batchFor }),
+    [batchFor, cellSelection.cells, cellSelection.isSelected],
+  )
+  const cellRowIds = useMemo(() => new Set(cellSelection.cells.map((cell) => cell.rowId)), [cellSelection.cells])
 
   const marquee = useCellMarquee<ColumnKey, Row>({
     scrollRef,
@@ -512,6 +515,7 @@ export function FixturesTable({
             )}
             {virtualizer.getVirtualItems().map((virtualRow) => {
               const row = rows[virtualRow.index]
+              const selected = row.kind !== 'divider' && isSelected(row.id)
               return (
                 <div
                   key={row.id}
@@ -523,26 +527,25 @@ export function FixturesTable({
                     paletteName={paletteName}
                     visibleColumns={visibleColumns}
                     gridTemplateColumns={gridTemplateColumns}
-                    selected={row.kind !== 'divider' && isSelected(row.id)}
+                    selected={selected}
                     tag={rowColour(row, fixtureColours)}
-                    onRowClick={onRowClick}
-                    onToggleExpand={onToggleExpand}
-                    onBeginCellEdit={onBeginCellEdit}
-                    onCellCommit={onCellCommit}
-                    batchFor={batchFor}
+                    onRowClick={onRowPress}
+                    onToggleExpand={onToggle}
+                    onBeginCellEdit={onCellPress}
+                    onCellCommit={onCommit}
+                    batchFor={batchOf}
                     scopeLabel={scopeLabel}
                     projectId={projectId}
                     onSpread={onSpread}
                     onShowInfo={onShowInfo}
                     showOwnership={showOwnership}
-                    cellSelection={cellSelection}
+                    selection={selected || cellRowIds.has(row.id) ? selection : null}
                     deskConnected={deskConnected}
                     heldBackReach={heldBackReach}
                     autoOpenCol={autoOpenCell?.rowId === row.id ? autoOpenCell.col : null}
                     autoOpenSeed={autoOpenCell?.rowId === row.id ? autoOpenCell.seed : null}
                     autoOpenAtButton={autoOpenCell?.rowId === row.id && autoOpenCell.atButton}
                     autoCloseCol={closeCell?.rowId === row.id ? closeCell.col : null}
-                    selectionEmpty={selectionEmpty}
                     editorAnchorRef={editorAnchorRef}
                     onEmptyCellClick={onEmptyCellClick}
                     selectionDimmed={selectionDimmed}
@@ -613,6 +616,14 @@ export function FixturesTable({
   )
 }
 
+/** The selection as a row it touches draws it. A new one each time the selection moves. */
+interface TableSelectionView {
+  isCellSelected: (rowId: RowId, col: ColumnKey) => boolean
+  /** Neither this nor [batchFor] is read by a row: a new one is what tells it to ask again. */
+  cells: readonly FixtureCellRef[]
+  batchFor: (row: Row, col: ColumnKey) => CellBatch
+}
+
 interface RowViewProps {
   row: Row
   /** A palette's name by uuid, for a reference's pill and hover (palette-references plan D18). */
@@ -646,8 +657,8 @@ interface RowViewProps {
   onSpread?: (from: { r: number; g: number; b: number }) => void
   onShowInfo: (row: InfoRow) => void
   showOwnership: boolean
-  /** Required, like the table's own — `RowView` has one caller and it always passes it. */
-  cellSelection: CellSelection<ColumnKey>
+  /** The selection, where it holds this row or a cell of it, else null. */
+  selection: TableSelectionView | null
   /**
    * The desk is reachable. A cell edit in the `live` editor context is a `programmer.*`
    * WebSocket write, so with the socket down it goes nowhere — and because the grid reads its
@@ -677,8 +688,6 @@ interface RowViewProps {
    * time — and null on every other row, so the memo holds for the rest of the grid.
    */
   autoCloseCol: ColumnKey | null
-  /** Nothing is selected — any open cell editor in this row must go. See `useEditorOpen`. */
-  selectionEmpty?: boolean
   /** Where a requested editor opens. See `FixturesTableProps`. */
   editorAnchorRef?: React.RefObject<HTMLElement | null>
   /**
@@ -742,14 +751,13 @@ const RowView = React.memo(function RowView({
   onSpread,
   onShowInfo,
   showOwnership,
-  cellSelection,
+  selection,
   deskConnected,
   heldBackReach,
   autoOpenCol,
   autoOpenSeed,
   autoOpenAtButton,
   autoCloseCol,
-  selectionEmpty,
   editorAnchorRef,
   onEmptyCellClick,
   selectionDimmed,
@@ -1013,7 +1021,7 @@ const RowView = React.memo(function RowView({
           cellHoldsBack(cell.keys, heldBackReach, programmerHolds, lightingApi.programmer.isBlind())
         // Layered OVER whatever ownership produced, as a fill rather than a seventh ring colour —
         // see `cellSelection.ts`.
-        const selectedCell = cellSelection.isSelected(row.id, col)
+        const selectedCell = selection?.isCellSelected(row.id, col) ?? false
         return (
           <div
             key={col}
@@ -1148,7 +1156,7 @@ const RowView = React.memo(function RowView({
                   autoClose={autoCloseCol === col}
                   anchorAtButton={autoOpenCol === col && autoOpenAtButton}
                   keyboardSeed={autoOpenCol === col ? autoOpenSeed : null}
-                  selectionEmpty={selectionEmpty}
+                  selectionEmpty={selection == null}
                   // A **single** click on a value cell selects it; a **double** click opens its
                   // editor — which is also opened by the selection bar's Set, by ⏎ and by typing. So
                   // the drag, the click and the keys all say *what* to edit and one gesture says
@@ -1338,7 +1346,7 @@ function AttributeCell({
    * with — see `useEditorKeyboard`. `''` for a bare Enter or Set; null for a click.
    */
   keyboardSeed: string | null
-  /** Nothing is selected, so an open editor here has lost what it was editing for. */
+  /** This row is outside the selection, so an open editor here has lost what it was editing for. */
   selectionEmpty?: boolean
   onBeginEdit: (event?: CellClickEvent) => void
   onCommit: (commit: CellCommit) => void

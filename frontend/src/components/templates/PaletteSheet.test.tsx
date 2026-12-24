@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PaletteFx, PaletteSummary } from '@/api/palettesApi'
 import type { SpeedMaster } from '@/api/speedMastersApi'
@@ -656,5 +656,29 @@ describe('pressedAgo', () => {
     expect(pressedAgo('2026-09-24T11:00:00Z', now)).toBe('1h ago')
     expect(pressedAgo('2026-09-22T12:00:00Z', now)).toBe('2d ago')
     expect(pressedAgo('garbage', now)).toBeNull()
+  })
+})
+
+describe('PaletteSheet — Pressed', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it('ages every pressed palette, not only the one just pressed', () => {
+    vi.useFakeTimers({ now: Date.parse('2026-09-24T12:00:00Z') })
+    const rowsOf = (halfPressedAt: string | null): PaletteSheetRow[] =>
+      [{ ...FULL, lastPressedAt: '2026-09-24T12:00:00Z' }, { ...HALF, lastPressedAt: halfPressedAt }].map((palette) => ({
+        id: paletteRowId(palette.id),
+        palette,
+      }))
+    const sheet = (rows: PaletteSheetRow[]) => (
+      <PaletteSheet projectId={1} rows={rows} library={LIBRARY} masters={MASTERS} isCurrentProject projectName="Hamlet" onOpenPalette={vi.fn()} />
+    )
+    const pressed = (id: number) => [...row(id).querySelectorAll('span')].at(-1)?.textContent
+
+    const { rerender } = render(sheet(rowsOf(null)))
+    expect([pressed(1), pressed(2)]).toEqual(['0s ago', '—'])
+    act(() => vi.advanceTimersByTime(600_000))
+    expect([pressed(1), pressed(2)]).toEqual(['10m ago', '—'])
+    rerender(sheet(rowsOf('2026-09-24T12:10:00Z')))
+    expect([pressed(1), pressed(2)]).toEqual(['10m ago', '0s ago'])
   })
 })

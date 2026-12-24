@@ -77,6 +77,15 @@ vi.mock('@/store/programmer', () => ({
   programmerClearScenery: (...a: unknown[]) => mocks.clearScenery(...a),
 }))
 vi.mock('@/store/stageElements', () => ({ useStageElementListQuery: () => ({ data: mocks.elements }) }))
+/** The elements whose rows have drawn, one entry a draw. */
+const elementDraws: (string | undefined)[] = []
+vi.mock('@/components/scenery/SceneryReadout', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/scenery/SceneryReadout')>()),
+  ElementIcon: ({ element }: { element: { uuid: string } | undefined }) => {
+    elementDraws.push(element?.uuid)
+    return null
+  },
+}))
 vi.mock('@/store/scenery', () => ({
   useLiveScenery: () => mocks.liveScenery,
   useSetLookSceneryMutation: () => [vi.fn()],
@@ -705,6 +714,15 @@ describe('the Scenery table', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Changed' }))
     expect(tableRows().map((r) => r.dataset.rowId)).toEqual(['divider:VENUE', 'e-cloth'])
     expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('redraws no row whose scenery has not changed when the table does', () => {
+    drawRoute('?table=scenery')
+    expect(elementDraws).toContain('e-sofa')
+    elementDraws.length = 0
+    fireEvent.click(screen.getByRole('button', { name: 'Venue' }))
+    expect(tableRows().map((r) => r.dataset.rowId)).toEqual(['divider:SET', 'e-sofa'])
+    expect(elementDraws).toEqual([])
   })
 
   it('keeps a held piece whatever the filters say, and releases it through the programmer', () => {

@@ -66,5 +66,5 @@ export function useBindingChoices(projectId: number): {
     [byFixture, memberKeys, rig],
   )
 
-  return { subjects, attributesFor }
+  return useMemo(() => ({ subjects, attributesFor }), [subjects, attributesFor])
 }

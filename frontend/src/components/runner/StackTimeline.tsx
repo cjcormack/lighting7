@@ -13,6 +13,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
+import { useReused, useReusedById } from '@/hooks/useReused'
+import { useStableCallback } from '@/hooks/useStableCallback'
 import type { CueStack, CueStackCueRow } from '@/api/cueStacksApi'
 import { isCueRow } from '@/api/cueStacksApi'
 import type { CueTarget } from '@/api/cuesApi'
@@ -42,10 +44,13 @@ import type { CuePlace } from '@/lib/cuePlaces'
 import {
   breakRunVerb,
   cellAt,
+  cellDrawAt,
   cells as deriveCells,
   columns as deriveColumns,
   cueRangeWords,
+  cueRowDraws,
   darkColumn,
+  darkRowDraw,
   darkSpanStartWords,
   dragOps,
   dragPlan,
@@ -62,13 +67,12 @@ import {
   fxRunAt,
   joinRunVerb,
   kindCounts,
-  markerMarkAt,
+  markerRowMarks,
   moveColumn,
   offOps,
   onOps,
   recordColumnId,
   extraColumnId,
-  runMarkAt,
   runs as deriveRuns,
   sceneryColumnId,
   selectedLayers,
@@ -83,14 +87,12 @@ import {
   rigColumns as deriveRigColumns,
   rigFace,
   rigLevelWords,
-  rigRunMarkAt,
   rigRuns,
   rigSourceWords,
   rigValueWords,
   rigTargetsOf,
   setRigShowHeads,
   describeStateCopies,
-  clipHolds,
   rigAddresses,
   rigClearOps,
   rigDragCrossed,
@@ -103,15 +105,17 @@ import {
   type TimelinePasteGrid,
   type RigRunMark,
   type TimelineRigCells,
-  type DarkColumn,
   type DarkSpanMark,
   type TimelineCellAddress,
   type TimelineCueRef,
   type TimelineCell,
   type TimelineCells,
   type TimelineColumn,
+  type TimelineDarkDraw,
   type TimelineKind,
+  type TimelineMarkerMark,
   type TimelineNames,
+  type TimelineRowDraws,
   type TimelineRunMark,
   type TimelineRuns,
 } from '@/lib/stackTimeline'
@@ -135,7 +139,6 @@ import { paneContentOf, useHeldPaneContent } from './cuePaneContent'
 import { SaveBanner } from '@/components/saves/SaveBanner'
 import { useSaveState } from '@/hooks/useSaveState'
 import { cachedLook } from '@/store/looks'
-import { timelineCellKey } from '@/lib/stackTimeline/pendingEdits'
 import type { PredictContext } from '@/lib/stackTimeline/predict'
 import { UnlockShowDialog } from './UnlockShowDialog'
 import { TimelineRigPopover } from './TimelineRigPopover'
@@ -160,7 +163,7 @@ import {
   useTimelineEdits,
   type TimelineVerbState,
 } from './TimelineEditing'
-import { trackFloor, useCueFieldColumns, type CueEntrySheetRow, type CueFieldKey } from './cueFieldColumns'
+import { cueRowState, trackFloor, useCueFieldColumns, type CueEntrySheetRow, type CueFieldKey } from './cueFieldColumns'
 import { RenumberCuesButton } from './RenumberCuesButton'
 import { CellSelectionActions } from '@/components/sheet/CellSelectionActions'
 import { SpreadPanel } from '@/components/editor/SpreadPanel'
@@ -216,7 +219,14 @@ const DARK_COLUMN_PX = 128
 const DARK_SPAN_CLASS =
   'border border-dashed border-indigo-400/60 bg-[repeating-linear-gradient(135deg,rgb(129_140_248/0.3)_0_3px,transparent_3px_7px)]'
 
-export type TimelineRow = CueEntrySheetRow
+/** A row with what its cells draw on it, so it redraws for its own cells' changes only (`rowDraws.ts`). */
+export interface TimelineRow extends CueEntrySheetRow {
+  /** A cue's cells, by column id. */
+  draws?: TimelineRowDraws
+  /** The columns a run or a tracked line passes a marker through, by column id. */
+  through?: ReadonlyMap<string, TimelineMarkerMark>
+  dark?: TimelineDarkDraw
+}
 
 function cueOf(row: TimelineRow): CueStackCueRow {
   if (!isCueRow(row.entry)) throw new Error(`marker row ${row.id} reached a cue column`)
@@ -424,7 +434,8 @@ export function StackTimeline({
     const hidden = new Set(hiddenHere)
     return hidden.size === 0 ? allColumns : allColumns.filter((c) => !hidden.has(c.id))
   }, [allColumns, hiddenHere])
-  const shown = useMemo(() => filterColumns(visibleColumns, { kinds, ...facet }), [visibleColumns, facet, kinds])
+  const filtered = useMemo(() => filterColumns(visibleColumns, { kinds, ...facet }), [visibleColumns, facet, kinds])
+  const shown = useReusedById(filtered)
   const counts = useMemo(() => kindCounts(visibleColumns, facet), [visibleColumns, facet])
   const grid = useMemo<TimelineCells>(() => (timeline == null ? new Map() : deriveCells(timeline, shown)), [shown, timeline])
   /** Each cue entry's cue entry above it, markers skipped: what an effect cell's ◆ names the change against. */
@@ -471,14 +482,6 @@ export function StackTimeline({
         ? unchangedCells(stack.cues.filter(isCueRow).map((c) => c.entryId), shown, grid, rigGrid, filters.family)
         : null,
     [filters.changesOnly, filters.family, grid, rigGrid, shown, stack.cues],
-  )
-
-  const rows = useMemo<TimelineRow[]>(
-    () =>
-      stack.cues.map((entry) =>
-        isCueRow(entry) ? { id: entryRowId(entry.entryId), entry } : { id: entryRowId(entry.entryId), entry, divider: entry.name },
-      ),
-    [stack.cues],
   )
 
   const dark = useMemo(() => darkColumn(darkPlan, stack.cues.map((e) => e.entryId)), [darkPlan, stack.cues])
@@ -578,6 +581,7 @@ export function StackTimeline({
   const dragFrom = drag?.fromEntryId ?? null
   const dragTo = drag?.toEntryId ?? null
   const dragEdge = drag?.edge ?? 'bottom'
+  const dragColumnId = drag?.columnId ?? null
   const dragGhosts = useMemo(
     () =>
       dragFrom == null || dragTo == null || dragColumn == null || dragColumn.kind === 'rig'
@@ -607,13 +611,60 @@ export function StackTimeline({
 
   const clipHere = useMemo(() => ({ projectId, stackId: stack.id }), [projectId, stack.id])
 
+  const rows = useMemo<TimelineRow[]>(() => {
+    const rigGhostCells = rigDragGhosts == null ? null : new Map([...rigDragGhosts].map((id) => [id, 'fill' as const]))
+    const ghostCells = dragGhosts ?? rigGhostCells
+    const sources = {
+      shown,
+      grid,
+      marks,
+      rigGrid,
+      rigMarks: rigMarks.byColumn,
+      waiting,
+      unsaved,
+      unchanged,
+      clip,
+      here: clipHere,
+      ghosts: dragColumnId == null || ghostCells == null ? null : { columnId: dragColumnId, cells: ghostCells },
+    }
+    return stack.cues.map((entry): TimelineRow => {
+      const { entryId } = entry
+      const base = { id: entryRowId(entryId), entry, dark: darkRowDraw(entryId, dark, darkByEntry.get(entryId), entryLabel) }
+      if (!isCueRow(entry)) return { ...base, divider: entry.name, through: markerRowMarks(entryId, marks, rigMarks.through) }
+      return {
+        ...base,
+        ...cueRowState(entry, activeEntryId, standbyEntryId, placesByCue),
+        draws: cueRowDraws(entryId, entry.id, previousEntry.get(entryId) ?? null, sources),
+      }
+    })
+  }, [
+    activeEntryId,
+    clip,
+    clipHere,
+    dark,
+    darkByEntry,
+    dragColumnId,
+    dragGhosts,
+    entryLabel,
+    grid,
+    marks,
+    placesByCue,
+    previousEntry,
+    rigDragGhosts,
+    rigGrid,
+    rigMarks,
+    shown,
+    stack.cues,
+    standbyEntryId,
+    unchanged,
+    unsaved,
+    waiting,
+  ])
+
   /** Cue #, Name, Fade and Follow: the Table's cells, edited as the Table edits them. */
   const { columns: fields, dialog: numberDialog } = useCueFieldColumns<TimelineRow>({
     stack,
     projectId,
-    activeEntryId,
-    standbyEntryId,
-    placesByCue,
     nameWidth: `${NAME_COLUMN_PX}px`,
   })
   const fixedPx = [fields.cueNumber, fields.name, fields.fade, fields.follow].reduce((n, c) => n + trackFloor(c.width), 0)
@@ -683,6 +734,7 @@ export function StackTimeline({
   /** The header being dragged, so a header of another kind refuses the drop. */
   const headerDragRef = useRef<TimelineColumn | null>(null)
 
+  const rigLoaded = rigShown?.rigLoaded !== false
   const columns = useMemo<SheetColumn<TimelineRow, string>[]>(() => {
     const groupCounts = new Map<TimelineKind, number>()
     for (const c of shown) groupCounts.set(c.kind, (groupCounts.get(c.kind) ?? 0) + 1)
@@ -715,12 +767,12 @@ export function StackTimeline({
       ...fixed,
       ...shown.map((column, index): SheetColumn<TimelineRow, string> => {
         const swatch = column.kind === 'palette' && column.sourceId != null ? (swatches.get(column.sourceId) ?? null) : null
-        const dragging = drag?.columnId === column.id
         return {
         key: column.id,
         label: `${column.name} · ${column.sub}`,
         width: `${columnPx(column, filters.density)}px`,
         gutter: false,
+        windowed: true,
         group: {
           key: column.kind,
           label: (
@@ -747,53 +799,47 @@ export function StackTimeline({
         ),
         // Every cue row has the cell, filled or not: an empty one selects too, and opens its cue.
         value: (row) => (isCueRow(row.entry) ? row.entry.entryId : undefined),
-        cell: (row, props) =>
-          column.kind === 'rig' ? (
+        cell: (row, props) => {
+          const draw = cellDrawAt(row.draws, column.id)
+          const { waiting, unsaved, unchanged, copied } = draw
+          const own = {
+            column,
+            waiting,
+            unsaved,
+            unchanged,
+            copied,
+            onClick: (e: React.MouseEvent) => clickCellRef.current(row, column, props.onBeginEdit, e),
+          }
+          return column.kind === 'rig' ? (
             <TimelineRigCellView
-              onClick={(e) => clickCellRef.current(row, column, props.onBeginEdit, e)}
-              waiting={waiting.has(timelineCellKey(cueOf(row).id, column.id))}
-              unsaved={unsaved?.has(timelineCellKey(cueOf(row).id, column.id)) ?? false}
-              unchanged={unchanged?.has(`${row.entry.entryId}|${column.id}`) ?? false}
-              column={column}
-              cell={rigGrid.get(row.entry.entryId)?.get(column.id)}
+              {...own}
+              cell={draw.rigCell}
               family={filters.family}
-              mark={rigRunMarkAt(rigMarks.byColumn.get(column.id), row.entry.entryId)}
-              copied={clipHolds(clip, clipHere, cueOf(row).id, column.id, column.rig?.target)}
-              ghost={dragging && (rigDragGhosts?.has(row.entry.entryId) ?? false)}
+              mark={draw.rigMark}
+              ghost={draw.ghost != null}
               onHandle={!locked && column.rig?.hidden !== true ? (e) => startDragRef.current(column, row.entry.entryId, e, 'bottom') : undefined}
             />
           ) : (
-          <TimelineCellView
-            onClick={(e) => clickCellRef.current(row, column, props.onBeginEdit, e)}
-            waiting={waiting.has(timelineCellKey(cueOf(row).id, column.id))}
-            unsaved={unsaved?.has(timelineCellKey(cueOf(row).id, column.id)) ?? false}
-            unchanged={unchanged?.has(`${row.entry.entryId}|${column.id}`) ?? false}
-            swatch={swatch}
-            column={column}
-            cell={cellAt(grid, row.entry.entryId, column.id)}
-            mark={runMarkAt(marks, row.entry.entryId, column.id)}
-            previous={previousEntry.has(row.entry.entryId) ? cellAt(grid, previousEntry.get(row.entry.entryId)!, column.id) : null}
-            ghost={dragging ? (dragGhosts?.get(row.entry.entryId) ?? null) : null}
-            copied={clipHolds(clip, clipHere, cueOf(row).id, column.id)}
-            onHandle={
-              !locked && column.kind !== 'scenery'
-                ? (e, edge) => startDragRef.current(column, row.entry.entryId, e, edge)
-                : undefined
-            }
-          />
-          ),
-        dividerCell: (row) =>
-          column.kind === 'rig' ? (
-            rigMarks.through.get(column.id)?.has(row.entry.entryId) ? (
-              <span aria-hidden data-timeline-through className={runSegmentClass('rig', { start: false, end: false })} />
-            ) : null
-          ) : (
-            <TimelineMarkerCell column={column} entryId={row.entry.entryId} marks={marks} />
-          ),
-        cellTitle: (row) =>
-          column.kind === 'rig'
-            ? rigCellTitle(column, rigGrid.get(row.entry.entryId)?.get(column.id), cueOf(row), filters.family, rigShown?.rigLoaded !== false)
-            : cellTitle(column, cellAt(grid, row.entry.entryId, column.id), cueOf(row)),
+            <TimelineCellView
+              {...own}
+              swatch={swatch}
+              cell={draw.cell}
+              mark={draw.mark}
+              previous={draw.previous}
+              ghost={draw.ghost}
+              onHandle={
+                !locked && column.kind !== 'scenery' ? (e, edge) => startDragRef.current(column, row.entry.entryId, e, edge) : undefined
+              }
+            />
+          )
+        },
+        dividerCell: (row) => <TimelineMarkerCell column={column} mark={row.through?.get(column.id)} />,
+        cellTitle: (row) => {
+          const { cell, rigCell } = cellDrawAt(row.draws, column.id)
+          return column.kind === 'rig'
+            ? rigCellTitle(column, rigCell, cueOf(row), filters.family, rigLoaded)
+            : cellTitle(column, cell, cueOf(row))
+        },
         }
       }),
       ...(darkShown
@@ -806,47 +852,14 @@ export function StackTimeline({
               bleed: true,
               value: () => undefined,
               display: (row: TimelineRow) => (
-                <TimelineDarkCell
-                  row={row}
-                  dark={dark}
-                  entry={darkByEntry.get(row.entry.entryId)}
-                  entryLabel={entryLabel}
-                  onOpen={(entryId) => openDarkRef.current(entryId)}
-                />
+                <TimelineDarkCell entryId={row.entry.entryId} dark={row.dark} onOpen={(entryId) => openDarkRef.current(entryId)} />
               ),
-              dividerCell: (row: TimelineRow) => <TimelineDarkSegments marks={dark.byEntry.get(row.entry.entryId)} lanes={dark.lanes} />,
+              dividerCell: (row: TimelineRow) => <TimelineDarkSegments marks={row.dark?.marks} lanes={row.dark?.lanes ?? 0} />,
             } satisfies SheetColumn<TimelineRow, string>,
           ]
         : []),
     ]
-  }, [
-    clip,
-    clipHere,
-    dark,
-    darkByEntry,
-    darkShown,
-    drag?.columnId,
-    entryLabel,
-    dragGhosts,
-    fields,
-    filters.density,
-    filters.family,
-    grid,
-    locked,
-    marks,
-    previousEntry,
-    rigDragGhosts,
-    rigGrid,
-    rigHeader,
-    rigMarks,
-    rigShown?.rigLoaded,
-    rigWritable,
-    shown,
-    swatches,
-    unchanged,
-    unsaved,
-    waiting,
-  ])
+  }, [darkShown, fields, filters.density, filters.family, locked, rigHeader, rigLoaded, rigWritable, shown, swatches])
 
   const permission = useMemo(() => ({ entry: !locked, clear: !locked }), [locked])
   const copy = useCallback(
@@ -994,7 +1007,7 @@ export function StackTimeline({
   /** A cell's own edit — its popover, else its toggle: what a second click on it and ⏎ over it alone do. */
   const editCell = (entryId: number, column: TimelineColumn) => {
     if (column.kind === 'rig') {
-      if (column.rig != null && !column.rig.hidden && rigShown?.rigLoaded !== false) setRigEdit({ entryId, columnId: column.id })
+      if (column.rig != null && !column.rig.hidden && rigLoaded) setRigEdit({ entryId, columnId: column.id })
       return
     }
     if (!editsColumn(column)) return
@@ -1110,7 +1123,7 @@ export function StackTimeline({
   // ── The pane (C2): one selected cue shows in it, at the selected cell's column's tab. ──
   const sheetRef = useRef<HTMLDivElement>(null)
   const paneOpen = useCuePaneOpen()
-  const paneContent = useHeldPaneContent(paneContentOf(selectedRows), sheet.marqueeDragging)
+  const paneContent = useReused(useHeldPaneContent(paneContentOf(selectedRows), sheet.marqueeDragging))
   const singleCell = cellCount === 1 ? cellSelection.cells[0] : null
   const cellKind = singleCell == null ? null : (shown.find((c) => c.id === singleCell.col)?.kind ?? null)
   const [tabRequest, setTabRequest] = useState<{ key: string; tab: CueEditorTab; section?: 'moveInDark'; seq: number } | null>(null)
@@ -1297,6 +1310,38 @@ export function StackTimeline({
     writeRigRef.current((stored) => addRigColumns(stored, targets))
   }
 
+  const canArm = onSetStandby != null
+  const arm = useStableCallback(onSetStandby)
+  const firstColumn = useMemo(
+    () => ({
+      label: '',
+      width: `${LEAD_COLUMN_PX}px`,
+      render: (row: TimelineRow) => (
+        <TimelineCueLead
+          cue={cueOf(row)}
+          stackId={stack.id}
+          active={row.state === 'live'}
+          standby={row.state === 'next'}
+          fadeStackId={fadeStackId}
+          fadeSource={fadeSource}
+          onArm={canArm ? () => arm(cueOf(row).id, row.entry.entryId) : undefined}
+        />
+      ),
+    }),
+    [arm, canArm, fadeSource, fadeStackId, stack.id],
+  )
+
+  /** The cell a popover is open on: brought into view as it opens, and kept mounted while it is open. */
+  const popoverCell = sceneryEdit ?? fxEdit ?? rigEdit ?? fxPick
+  const { revealCell } = sheet
+  useEffect(() => {
+    if (popoverCell != null) revealCell({ rowId: entryRowId(popoverCell.entryId), col: popoverCell.columnId })
+  }, [popoverCell, revealCell])
+  const keepColumns = useMemo(
+    () => new Set([popoverCell?.columnId, dragColumnId].filter((id) => id != null)),
+    [dragColumnId, popoverCell?.columnId],
+  )
+
   const standardCount = rows.filter((row) => row.divider == null).length
   const markerCount = rows.length - standardCount
   const rowNoun = selectedRows.length === 1 ? 'cue' : 'cues'
@@ -1309,7 +1354,7 @@ export function StackTimeline({
   const soleColumn = selectedCells.length === 1 ? byId.get(selectedCells[0].columnId) : undefined
   const soleOpens =
     soleColumn != null &&
-    ((soleColumn.kind === 'rig' && soleColumn.rig != null && !soleColumn.rig.hidden && rigShown?.rigLoaded !== false) ||
+    ((soleColumn.kind === 'rig' && soleColumn.rig != null && !soleColumn.rig.hidden && rigLoaded) ||
       soleColumn.kind === 'scenery' ||
       (soleColumn.kind === 'fx' && cellAt(grid, selectedCells[0].entryId, soleColumn.id).filled != null))
   const keysAct = fieldCellsSelected || addresses.length > 0 || rigSelected.length > 0
@@ -1677,30 +1722,9 @@ export function StackTimeline({
               : undefined
           }
           minWidth={`${LEAD_COLUMN_PX + fixedPx + shown.reduce((n, c) => n + columnPx(c, filters.density), 0) + (darkShown ? DARK_COLUMN_PX : 0)}px`}
-          rowClass={(row) =>
-            !isCueRow(row.entry)
-              ? undefined
-              : row.entry.entryId === activeEntryId
-                ? LIVE_ROW_CLASS
-                : row.entry.entryId === standbyEntryId
-                  ? NEXT_ROW_CLASS
-                  : undefined
-          }
-          firstColumn={{
-            label: '',
-            width: `${LEAD_COLUMN_PX}px`,
-            render: (row) => (
-              <TimelineCueLead
-                cue={cueOf(row)}
-                stackId={stack.id}
-                active={row.entry.entryId === activeEntryId}
-                standby={row.entry.entryId === standbyEntryId && row.entry.entryId !== activeEntryId}
-                fadeStackId={fadeStackId}
-                fadeSource={fadeSource}
-                onArm={onSetStandby ? () => onSetStandby(cueOf(row).id, row.entry.entryId) : undefined}
-              />
-            ),
-          }}
+          rowClass={(row) => (row.state === 'live' ? LIVE_ROW_CLASS : row.state === 'next' ? NEXT_ROW_CLASS : undefined)}
+          firstColumn={firstColumn}
+          keepColumns={keepColumns}
         />
       </div>
       {paneOpen && (
@@ -2395,8 +2419,8 @@ function PaletteSwatch({ colour }: { colour: string }) {
   return <i aria-hidden data-swatch className="size-[9px] shrink-0 rounded-[2px]" style={{ background: colour }} />
 }
 
-function TimelineMarkerCell({ column, entryId, marks }: { column: TimelineColumn; entryId: number; marks: TimelineRuns }) {
-  const mark = markerMarkAt(marks, entryId, column.id)
+function TimelineMarkerCell({ column, mark }: { column: TimelineColumn; mark: TimelineMarkerMark | undefined }) {
+  if (mark == null) return null
   if (column.kind === 'scenery') return mark.trackedLine ? <i aria-hidden className={TRACK_LINE_CLASS} data-timeline-through /> : null
   if (!mark.through) return null
   return <span aria-hidden data-timeline-through className={runSegmentClass(column.kind, { start: false, end: false })} />
@@ -2408,39 +2432,37 @@ function TimelineMarkerCell({ column, entryId, marks }: { column: TimelineColumn
  * where a move starts. Read-only: a tap opens the cue the move is for at its Move in dark.
  */
 function TimelineDarkCell({
-  row,
+  entryId,
   dark,
-  entry,
-  entryLabel,
   onOpen,
 }: {
-  row: TimelineRow
-  dark: DarkColumn
-  entry: MoveInDarkPlanEntry | undefined
-  entryLabel: (entryId: number) => string
+  entryId: number
+  dark: TimelineDarkDraw | undefined
   onOpen: (entryId: number) => void
 }) {
-  const marks = dark.byEntry.get(row.entry.entryId)
-  const cell = darkCellOf(entry)
+  if (dark == null) return null
+  const { marks } = dark
+  const entryLabel = (id: number) => dark.labels.get(id) ?? `entry ${id}`
+  const cell = darkCellOf(dark.entry)
   const face = darkCellShows(cell)
-  const starts = (marks ?? []).filter((m) => m.start)
-  if (!face && (marks == null || marks.length === 0)) return null
+  const starts = marks.filter((m) => m.start)
+  if (!face && marks.length === 0) return null
   // Where moves land here, this cue; else the move starting here, else the one passing through.
-  const opens = face ? row.entry.entryId : (starts[0] ?? marks![0]).span.toEntryId
+  const opens = face ? entryId : (starts[0] ?? marks[0]).span.toEntryId
   const words = [
     face ? darkCellSentence(cell) : null,
     ...starts.map((m) => `${m.span.heads} head${m.span.heads === 1 ? '' : 's'} moved in the dark here for ${entryLabel(m.span.toEntryId)}`),
   ].filter((w) => w != null)
   const said = words.length > 0 ? words.join('; ') : `Moving in the dark for ${entryLabel(opens)}`
   return (
-    <span className="relative block h-full w-full" data-timeline-dark={row.entry.entryId}>
+    <span className="relative block h-full w-full" data-timeline-dark={entryId}>
       <TimelineDarkSegments marks={marks} lanes={dark.lanes} />
       <button
         type="button"
         className="absolute inset-0 z-[2] flex items-center gap-1 overflow-hidden whitespace-nowrap px-2 text-[10px] text-indigo-700 dark:text-indigo-200"
         onClick={() => onOpen(opens)}
         title={`${said} — open ${entryLabel(opens)}'s Move in dark`}
-        aria-label={`Move in dark at ${entryLabel(row.entry.entryId)}: ${said}`}
+        aria-label={`Move in dark at ${entryLabel(entryId)}: ${said}`}
       >
         {face ? (
           <DarkCellFace cell={cell} />

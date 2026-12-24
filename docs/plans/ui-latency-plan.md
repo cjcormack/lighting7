@@ -151,8 +151,8 @@ its PR and its section here.
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
 | 1 | Measure, and stop the waste | merged | `claude/dazzling-archimedes-7bmf54` | [#600](https://github.com/cjcormack/lighting7/pull/600) | c7563ce7 |
-| 2 | The Timeline draws at once | in review | `claude/stoic-fermi-kg4hfn` | | |
-| 3 | Sheets redraw only what changed | planned | | | |
+| 2 | The Timeline draws at once | merged | `claude/stoic-fermi-kg4hfn` | [#607](https://github.com/cjcormack/lighting7/pull/607) | aaf8a15a |
+| 3 | Sheets redraw only what changed | in review | `claude/nifty-carson-99oof6` | | |
 | 4 | A cheaper commit | planned | | | |
 | 5 | Messages that name records | planned | | | |
 | 6 | Cue table and stack edits | planned | | | |
@@ -284,6 +284,37 @@ changes drew, the view warned and then took no more. Resumed, they saved once ea
 - **Docs:** the sheet kit's section in the frontend docs.
 - **Checks:** `npm run check` in full, since every sheet shares the kit.
 
+**Measured** with `node scripts/ui-latency.mjs --dist <build>`, both builds on one desk in one cloud
+container, *Sleeping Beauty* Act 1, the runs alternating before and after. *Before* is `main` with session 2
+in it. Each column gives the three runs in order, and each figure is a run's median.
+
+| Measure | Before | After |
+|---|---|---|
+| Timeline cells mounted | 546 | 182 |
+| Timeline click to drawn, median of 8 | 51, 58, 71 ms | 36, 54, 51 ms |
+| The same, browser slowed four times | 219, 252, 262 ms | 151, 201, 170 ms |
+| Script to select one Timeline cell | 51, 73, 68 ms | 43, 51, 42 ms |
+| Requests per toggle | 10, 10, 10 | 10, 10, 10 |
+
+**The 100 ms budget is not met.** At full speed a click is about at its 50 ms; slowed four times it takes 151
+to 201 ms. The grid is no longer the cost: in a profiled toggle one row redrew for its own change and at most three
+more for the run through it, 14 cells each. What is left, slowed, is about 70 ms of React (some 26 ms of it
+the Timeline working out its columns, cells and runs, the rest its bars, the docked editor and the app bar),
+about 30 ms of layout and painting, and 17 to 25 ms of Sentry's session replay recording the change. Taking
+those down is in no session of this plan: [`FU-TIMELINE-CLICK-SLOWED`](followups.md#fu-timeline-click-slowed)
+owns it.
+
+**Where the plan was wrong:**
+
+- The row memo was there already. A selection broke it through the props every row shared, and a toggle
+  because the Timeline rebuilt every column with the new cells inside it. So a row now carries what its cells
+  draw, and its columns say only what a column is.
+- The programmer's grid is not on the kit: `FixturesTable` is its own table, and has the same rule.
+- Not every column can be mounted by view. A kit editor lives in its cell and would close as it scrolled away,
+  so Cue #, Name, Fade and Follow stay mounted, and so does every header, which the drag selection measures.
+- An open editor closed only when nothing was selected any more. It now closes when its own row leaves the
+  selection, because no other row hears of the change.
+
 ### Session 4 — A cheaper commit
 
 - **The export (D7, P6):** fewer queries for a folder, then only the touched records, with the
@@ -356,6 +387,8 @@ messages stay.
 
 - Session 1 takes `AP-SHOW-GO-REFETCH`. Session 4 takes `FU-HISTORY-RESTAGE-COST` and re-measures
   `AP-EDIT-HOLDS-WRITER`. Each session closes its own.
+- Session 3 missed the 100 ms budget with the browser slowed four times (151 to 201 ms).
+  [`FU-TIMELINE-CLICK-SLOWED`](followups.md#fu-timeline-click-slowed) owns the rest.
 - The `AP-` items were held until the pantomime run is over. Merging a session changes no running desk;
   Chris chooses the release that carries it.
 

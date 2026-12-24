@@ -184,6 +184,7 @@ is nothing to pick up, and the reasoning is there so the idea isn't re-litigated
 | [`FU-CLOUD-DS-PRIMITIVES-ENTRY`](#fu-cloud-ds-primitives-entry) | Trigger | FE | the cloud's portal needs a desk primitive its alias cannot reach, or the alias breaks on a `desk.ref` move |
 | [`FU-CLOUD-LINK-SIGNING`](#fu-cloud-link-signing) | Blocked | Dist | the installers are code-signed |
 | [`FU-CLOUD-MCP-CHUNKING`](#fu-cloud-mcp-chunking) | Trigger | AI | Claude through the cloud needs an image over about 5 MB, or a result over 8 MiB |
+| [`FU-TIMELINE-CLICK-SLOWED`](#fu-timeline-click-slowed) | Ready | Perf | — |
 | [`FU-HISTORY-RESTAGE-COST`](#fu-history-restage-cost) | Ready | Perf | owned by [`ui-latency-plan.md`](ui-latency-plan.md) session 4; don't pick it up separately |
 | [`FU-HISTORY-EMBEDDED-CHILD-IDS`](#fu-history-embedded-child-ids) | Trigger | History | something names an embedded child (a busk pad, a rig tile, a scenery row) by its integer id across an undo |
 | [`FU-HISTORY-MACHINE-LOCAL`](#fu-history-machine-local) | Trigger | History | a desk night asks for an undo of a machine-local setting (a universe's address) |
@@ -218,6 +219,28 @@ door rebuilds it before the next write), or skip an `UPDATE` whose columns no ex
 The cost shows with one project's cache, short of the old trigger (several projects): on *Sleeping
 Beauty* a timeline edit takes 121 ms against 37 ms for its dry run, measured 2026-12-22. The plan's
 session exports only the records a commit touched.
+
+### `FU-TIMELINE-CLICK-SLOWED`
+
+**Bring a Timeline click to 100 ms on a browser slowed four times** · Ready · UI latency plan session 3, 2026-12-24
+
+[`ui-latency-plan.md`](ui-latency-plan.md) §3 budgets 100 ms from click to drawn with the browser slowed four
+times. Session 3 took it from 219, 252 and 262 ms to 151, 201 and 170 ms (medians of 8 clicks, three runs, on
+*Sleeping Beauty* Act 1 in a cloud container), so **the budget is missed**. At full speed the click takes 36 to
+54 ms against its 50 ms.
+
+The grid is no longer the cost: a toggle redraws its own row and at most three more. What is left, slowed:
+
+- about 70 ms of React: some 26 ms of it the Timeline working out its columns, cells and runs, the rest its
+  bars, the docked editor and the app bar;
+- about 30 ms of layout and painting;
+- 17 to 25 ms of Sentry's session replay recording the change.
+
+**Then**: start with the React share, since the other two together fit the budget: rework only the cue a toggle
+changed in the Timeline's derivation (`StackTimeline.tsx`, `lib/stackTimeline/`), and find why the bars and the
+app bar redraw on a toggle. Session 3 rejected deferring the pane's or toolbar's draw, which would still have
+missed 100 ms. Measure before and after with `node scripts/ui-latency.mjs --dist <build>`
+([`docs/testing-engineering.md`](../testing-engineering.md) §"Measuring the UI"), alternating on one machine.
 
 ### `FU-TMPL-REWARM-BOUND`
 

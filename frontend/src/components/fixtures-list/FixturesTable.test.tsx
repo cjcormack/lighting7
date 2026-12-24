@@ -1430,6 +1430,47 @@ describe('FixturesTable — the FX lens', () => {
   })
 })
 
+describe('FixturesTable — what a selection draws again', () => {
+  const noop = () => {}
+  const isSelected = () => false
+  const batchFor = () => ({ count: 1, skipped: 0, resolutions: [] })
+  const columns: ColumnKey[] = ['dimmer']
+  const rowIds = new Set(ROWS.map((r) => r.id))
+  let selection: ReturnType<typeof useCellSelection<ColumnKey>> | null = null
+
+  /** A host that builds its rows and callbacks afresh each draw. */
+  function Host() {
+    const cellSelection = useCellSelection<ColumnKey>(rowIds)
+    selection = cellSelection
+    return (
+      <FixturesTable
+        rows={ROWS.map((row) => ({ ...row }))}
+        visibleColumns={columns}
+        isSelected={isSelected}
+        onRowClick={() => {}}
+        onToggleExpand={() => {}}
+        onBeginCellEdit={() => {}}
+        onCellCommit={() => {}}
+        batchFor={batchFor}
+        scopeLabel="Local"
+        onShowInfo={noop}
+        cellSelection={cellSelection}
+      />
+    )
+  }
+
+  it('redraws the rows it reaches and leaves, the first selection included', () => {
+    render(<Host />)
+    const drawnBy = (cells: { rowId: string; col: ColumnKey }[]) => {
+      rowRenders.count = 0
+      act(() => selection!.select(cells, 'replace'))
+      return rowRenders.count
+    }
+    expect(drawnBy([{ rowId: ROWS[0].id, col: 'dimmer' }])).toBe(1)
+    expect(drawnBy([{ rowId: ROWS[1].id, col: 'dimmer' }])).toBe(2)
+  })
+})
+
 describe('FixturesTable name mark (tables-colours plan D8)', () => {
   // Stable props, so a re-render of the table re-renders only the rows whose own props moved.
   const noop = () => {}

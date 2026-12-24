@@ -8,7 +8,7 @@ import {
   filter,
   kindCounts,
   layerGlyphs,
-  markerMarkAt,
+  markerRowMarks,
   moveColumn,
   recordColumnId,
   extraColumnId,
@@ -167,22 +167,23 @@ describe('runs', () => {
   const cols = columns(t, names)
   const grid = cells(t, cols)
   const marks = runs(t, cols, grid)
+  const markerMarks = markerRowMarks(3, marks, new Map())
 
   it('joins layer cells across a marker, which the run passes through', () => {
     const col = 'palette:7:fixture:hex-1'
     expect(runMarkAt(marks, 1, col)).toMatchObject({ start: true, end: false })
     expect(runMarkAt(marks, 2, col)).toMatchObject({ start: false, end: false })
-    expect(markerMarkAt(marks, 3, col).through).toBe(true)
+    expect(markerMarks.get(col)?.through).toBe(true)
     expect(runMarkAt(marks, 4, col)).toMatchObject({ start: false, end: true })
     // Hex 2's Lavender is only in Q1: nothing passes the marker there.
-    expect(markerMarkAt(marks, 3, 'palette:7:fixture:hex-2').through).toBe(false)
+    expect(markerMarks.has('palette:7:fixture:hex-2')).toBe(false)
   })
 
   it('joins effect cells on one run key, marks a change in place ◆ and a restart ↺', () => {
     const col = 'fx:Pulse:dimmer:group:wash'
     expect(runMarkAt(marks, 1, col)).toMatchObject({ start: true, restart: false, changed: false })
     expect(runMarkAt(marks, 2, col)).toMatchObject({ start: false, changed: false })
-    expect(markerMarkAt(marks, 3, col).through).toBe(true)
+    expect(markerMarks.get(col)?.through).toBe(true)
     // Q4's beat division differs inside run-a: an edit in place, not a break.
     expect(runMarkAt(marks, 4, col)).toMatchObject({ start: false, end: true, changed: true, restart: false })
     // run-b meets run-a at Q5: two keys meet.
@@ -195,7 +196,7 @@ describe('runs', () => {
     const col = 'scenery:tabs'
     expect(runMarkAt(marks, 1, col)).toMatchObject({ start: true, end: true, trackedLine: false })
     expect(runMarkAt(marks, 2, col)).toMatchObject({ start: false, trackedLine: true })
-    expect(markerMarkAt(marks, 3, col).trackedLine).toBe(true)
+    expect(markerMarks.get(col)?.trackedLine).toBe(true)
     expect(runMarkAt(marks, 4, col).trackedLine).toBe(true)
     // Q5's own change sits on the line that reaches it, and its state is tracked on into Q6.
     expect(runMarkAt(marks, 5, col)).toMatchObject({ start: true, trackedLine: true })

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
+import { memo, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { cn } from '@/lib/utils'
 import { createSyncStore, windowStorageArea } from '@/lib/syncStore'
 import { useHeightGrip } from '@/hooks/useHeightGrip'
@@ -29,6 +29,8 @@ import { paneBlankText, type CuePaneContent } from './cuePaneContent'
  *
  * The grip and the editor are **key regions** (`data-key-region`): a key pressed in them is never
  * the sheet's. A blank state is not one, so a press on it leaves the keys with the sheet.
+ *
+ * Memoised: an edit in the grid above redraws the editor only once the editor's own cue has changed.
  */
 
 /** The least the pane draws. */
@@ -67,7 +69,7 @@ export function stepPaneHeight(current: number, half: number, max: number, direc
   return stepRigHeight(current, [PANE_MIN_PX, clampRigHeight(half, PANE_MIN_PX, max), max], direction, PANE_MIN_PX, max)
 }
 
-export function CueEditorPane({
+export const CueEditorPane = memo(function CueEditorPane({
   projectId,
   content,
   locked,
@@ -200,7 +202,7 @@ export function CueEditorPane({
       </div>
     </div>
   )
-}
+})
 
 function PaneBlank({ content }: { content: Exclude<CuePaneContent, { kind: 'cue' }> }) {
   const { title, detail } = paneBlankText(content)

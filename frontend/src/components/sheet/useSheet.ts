@@ -7,6 +7,7 @@ import { useCellEditorRequests } from './useCellEditorRequests'
 import { blankClickKeepsSelection, useAddLatch } from './useAddLatch'
 import { useLocalListSelection } from './useLocalListSelection'
 import { useSheetKeyboard, type SheetCellKeys, type SheetKeyRefusal, type SheetRowKeys } from './useSheetKeyboard'
+import { useReusedById } from '@/hooks/useReused'
 import { useLivePush } from '../editor/useLivePush'
 import {
   commitToSelectedCells,
@@ -139,7 +140,7 @@ export interface UseSheetOptions<Row extends SheetRow, C extends string> {
  * Enforced at the doors, not by an effect.
  */
 export function useSheet<Row extends SheetRow, C extends string>({
-  rows,
+  rows: givenRows,
   columns,
   permission,
   copy,
@@ -154,6 +155,7 @@ export function useSheet<Row extends SheetRow, C extends string>({
   onClearCells,
   surfaceColumn,
 }: UseSheetOptions<Row, C>) {
+  const rows = useReusedById(givenRows)
   const clearsItself = useCallback(
     (col: C) => onClearCells != null && (surfaceColumn?.(col) ?? true),
     [onClearCells, surfaceColumn],
@@ -567,7 +569,6 @@ export function useSheet<Row extends SheetRow, C extends string>({
     onMarqueeDragChange: setMarqueeDragging,
     onBackgroundClick: backgroundClick,
     addLatch: addLatch.on,
-    selectionEmpty: rowSelection.count === 0 && cellCount === 0,
     scrollToRowId,
     onScrolledToRow: () => setScrollToRowId(null),
     revealCell,
@@ -598,6 +599,8 @@ export function useSheet<Row extends SheetRow, C extends string>({
     selectRow,
     setRows,
     scrollTo,
+    /** Bring one cell into view by the least move, its column too. */
+    revealCell: setRevealCell,
     marqueeDragging,
     tableProps,
   }

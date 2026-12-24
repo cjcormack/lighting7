@@ -63,13 +63,13 @@ vi.mock('@/store/cueStacks', () => ({
 }))
 vi.mock('@/store/fixtures', () => ({ useVisibleFixtureListQuery: () => ({ data: [{ key: 'hex-1', name: 'Hex 1' }] }) }))
 vi.mock('@/store/groups', () => ({ useGroupListQuery: () => ({ data: [] }) }))
+/** One array, as the store hands the same list out until it is read again. */
+const PALETTES = [
+  { id: 7, name: 'Lavender', isGeneric: true, family: 'COLOUR', rows: [] },
+  { id: 8, name: 'Amber', isGeneric: true, family: 'COLOUR', rows: [] },
+]
 vi.mock('@/store/palettes', () => ({
-  usePaletteListQuery: () => ({
-    data: [
-      { id: 7, name: 'Lavender', isGeneric: true, family: 'COLOUR', rows: [] },
-      { id: 8, name: 'Amber', isGeneric: true, family: 'COLOUR', rows: [] },
-    ],
-  }),
+  usePaletteListQuery: () => ({ data: PALETTES }),
 }))
 vi.mock('@/store/fixtureFx', () => ({ useFxLibraryQuery: () => ({ data: [{ name: 'Wave', family: 'intensity' }] }) }))
 vi.mock('@/store/looks', () => ({ useLookListQuery: () => ({ data: [{ id: 4, name: 'Warm', families: ['INTENSITY'] }] }) }))
@@ -127,8 +127,13 @@ vi.mock('@/components/cues/editor/CueValuesView', async (original) => ({
 vi.mock('@/components/cues/editor/CueValuesGrid', () => ({ CueValuesGrid: (props: { readOnlyReason: string | null }) => <div data-values-grid={props.readOnlyReason ?? ''} /> }))
 let EDITED = false
 vi.mock('@/store/cueHolds', () => ({ useCueEdited: () => EDITED }))
+/** The cue of each row drawn: the row head reads its fade as it draws. */
+const rowDraws = vi.hoisted(() => ({ cueIds: [] as number[] }))
 vi.mock('@/hooks/useCueFade', () => ({
-  useCueFade: () => ({ fadeProgress: null, fadeRemainMs: null }),
+  useCueFade: (_stackId: unknown, cueId: number) => {
+    rowDraws.cueIds.push(cueId)
+    return { fadeProgress: null, fadeRemainMs: null }
+  },
   useCueAutoProgress: () => null,
   useCueAutoSpan: () => null,
 }))
@@ -282,6 +287,38 @@ afterEach(() => {
 function mount(props: Partial<React.ComponentProps<typeof StackTimeline>> = {}) {
   return render(<StackTimeline stack={STACK} projectId={1} activeEntryId={null} {...props} />)
 }
+
+describe('what is drawn again', () => {
+  const drawnBy = (gesture: () => void) => {
+    rowDraws.cueIds = []
+    gesture()
+    return [...new Set(rowDraws.cueIds)].sort()
+  }
+
+  it('a selection redraws the rows it reaches and leaves', () => {
+    mount()
+    expect(drawnBy(() => fireEvent.click(cell(102, PALETTE)))).toEqual([2])
+    expect(drawnBy(() => fireEvent.click(cell(104, PALETTE), { detail: 1 }))).toEqual([2, 4])
+  })
+
+  it('a toggle redraws its row and the rows its run joins', () => {
+    mount()
+    fireEvent.click(cell(104, PALETTE))
+    expect(drawnBy(() => fireEvent.click(cell(104, PALETTE)))).toEqual([3, 4])
+    expect(cell(104, PALETTE).querySelector('[data-timeline-cell]')?.getAttribute('data-timeline-cell')).toBe('filled')
+  })
+
+  it('a read that says the same redraws nothing', () => {
+    const { rerender } = mount()
+    TIMELINE = structuredClone(TIMELINE)
+    expect(drawnBy(() => rerender(<StackTimeline stack={STACK} projectId={1} activeEntryId={null} />))).toEqual([])
+  })
+
+  it('a GO redraws the rows it moves between', () => {
+    const { rerender } = mount({ activeEntryId: 101 })
+    expect(drawnBy(() => rerender(<StackTimeline stack={STACK} projectId={1} activeEntryId={102} />))).toEqual([1, 2])
+  })
+})
 
 describe('one cell', () => {
   it('a click selects, and a second click toggles: one request', async () => {

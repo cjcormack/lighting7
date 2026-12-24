@@ -1315,7 +1315,7 @@ Things that will bite:
   the bridge already gives a mask another window made. **Never publish an empty selection the
   operator did not make.** Two things ride on that conversion. It **closes any open cell editor**,
   in a second effect and explicitly — the old clear did it by accident, by taking `selectionEmpty`
-  across its false→true edge, and rows that survive keep that flag false; an open popover's fields
+  across its false→true edge, and rows that stay selected keep that flag false; an open popover's fields
   are not disabled by a read-only scope (only the cell's trigger is) and `useCellWriters` has no
   Output arm, so a commit from a stale panel lands literals in Local. And the **conversion effect
   must stay declared above `useDeskSelectionBridge`**: effects run in hook order, and that is what

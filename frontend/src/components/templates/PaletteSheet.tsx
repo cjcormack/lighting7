@@ -28,6 +28,7 @@ import type { PaletteFx, PaletteInput, PaletteSummary } from '@/api/palettesApi'
 import type { SpeedMaster } from '@/api/speedMastersApi'
 import { OWN_BPM_DEFAULT, clampOwnBpm, followsNoMaster } from '@/lib/fxTiming'
 import { ownTempoLabel } from '@/lib/fxSpeed'
+import { useSecondTickWhile } from '@/lib/secondTicker'
 import { usePaletteDelete } from './usePaletteDelete'
 import { PaletteValue } from './PaletteValue'
 import { PaletteValueCell, type PaletteValueDraft, type PaletteValueLanding } from './PaletteValueCell'
@@ -800,7 +801,7 @@ function centreValue(template: PaletteSummary, library: readonly FxLibraryEntry[
 }
 
 /** When a template was last pressed on this desk — `12s ago`, `3m ago`, `1h ago`, `2d ago`; `—` never. */
-export function pressedAgo(at: string | null | undefined, now: number = Date.now()): string | null {
+export function pressedAgo(at: string | null | undefined, now: number): string | null {
   if (at == null) return null
   // Parsed, never compared as text: `Instant.toString()` drops the fraction on an exact second.
   const then = Date.parse(at)
@@ -814,8 +815,9 @@ export function pressedAgo(at: string | null | undefined, now: number = Date.now
   return `${Math.floor(h / 24)}d ago`
 }
 
+/** Keeps its own time: a sheet's row redraws only for its own data or selection. */
 function PressedAgo({ at }: { at: string | null | undefined }) {
-  const text = pressedAgo(at)
+  const text = pressedAgo(at, useSecondTickWhile(at != null))
   if (text == null) return <span className="mx-2 text-xs text-muted-foreground/45">—</span>
   return (
     <span className="mx-2 whitespace-nowrap text-[11.5px] text-muted-foreground" title={at ?? undefined}>

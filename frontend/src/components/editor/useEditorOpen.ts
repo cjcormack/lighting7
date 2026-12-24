@@ -79,7 +79,7 @@ export function useEditorOpen({
   /** State a click's `onOpenChange(true)` resets, that an auto-open must reset too. */
   onOpen?: () => void
   /**
-   * Nothing at all is selected — neither a marquee nor a row. Undefined where the question does
+   * The selection holds neither this cell's row nor any cell of it. Undefined where the question does
    * not arise (`CueValueGrid` mounts these cells with no selection above them).
    *
    * An open editor is open *for* a selection — on the programmer's grid every one of them is

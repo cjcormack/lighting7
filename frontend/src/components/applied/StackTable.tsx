@@ -199,6 +199,15 @@ export function StackTable({
     [navigate, projectId],
   )
 
+  const rowClass = useCallback(
+    (row: StackSheetRow) =>
+      row.kind === 'LOCAL'
+        ? 'bg-primary/[0.06]'
+        : row.entry.layer.layerId === focusedLayer
+          ? 'bg-teal-500/10 shadow-[inset_3px_0_0_var(--color-teal-500)]'
+          : undefined,
+    [focusedLayer],
+  )
   const columnsFor = useCallback((band: AppliedBand) => stackColumns(band, makeLayer), [makeLayer])
   const firstColumnFor = useCallback(
     (band: AppliedBand) => ({
@@ -271,13 +280,7 @@ export function StackTable({
         onOpenRow={focusInGrid}
         pencil={false}
         rowDrag={rowDrag}
-        rowClass={(row) =>
-          row.kind === 'LOCAL'
-            ? 'bg-primary/[0.06]'
-            : row.entry.layer.layerId === focusedLayer
-              ? 'bg-teal-500/10 shadow-[inset_3px_0_0_var(--color-teal-500)]'
-              : undefined
-        }
+        rowClass={rowClass}
         verbs={(selected) => (
           <StackVerbs
             selected={selected}
