@@ -15,7 +15,7 @@ import { paletteAttributeFor } from '@/lib/paletteIntent'
 import { recentFirst } from '@/lib/paletteRecents'
 import { cn } from '@/lib/utils'
 import { usePaletteReach } from '@/components/press/usePaletteReach'
-import { isCueFx } from '@/components/fx/fxEditorModel'
+import { isCueFx, type PickerFamily } from '@/components/fx/fxEditorModel'
 import { fxReaches, storedFxReaches } from '@/components/fx/fxSplit'
 import { useCueBandProject, usePressCue } from '@/components/press/pressCue'
 import { pressPresence } from '@/components/press/pressPresence'
@@ -66,6 +66,8 @@ export function PaletteBands({
   onSave,
   tools,
   palettes = true,
+  fxAttributes,
+  pickerFamily,
   children,
 }: {
   projectId?: number
@@ -83,6 +85,10 @@ export function PaletteBands({
    * cannot carry a slotted role, so its popup is the Effects band alone (§4.3, §11 question 11).
    */
   palettes?: boolean
+  /** Every attribute the FX band lists FX on, where the cell holds more than [attribute] ([FxBand]). */
+  fxAttributes?: readonly string[]
+  /** The segment the FX picker opens on, where it is not [family]'s own ([FxBand]). */
+  pickerFamily?: PickerFamily
   children: ReactNode
 }) {
   const pressTargets = useMemo(() => paletteTargetsOf(targets), [targets])
@@ -105,7 +111,15 @@ export function PaletteBands({
         />
       )}
       {children}
-      <FxBand projectId={bandProject} family={family} attribute={attribute} targets={pressTargets} families={families} />
+      <FxBand
+        projectId={bandProject}
+        family={family}
+        attribute={attribute}
+        attributes={fxAttributes}
+        targets={pressTargets}
+        families={families}
+        pickerFamily={pickerFamily}
+      />
       {carries && projectId != null && <PaletteFooter projectId={projectId} canSave={targets.length > 0} onSave={onSave} tools={tools} />}
     </>
   )
@@ -421,20 +435,30 @@ export function FxBand({
   projectId,
   family,
   attribute,
+  attributes,
   targets,
   families,
   scope,
+  pickerFamily,
   className,
 }: {
   projectId: number
   family: AttributeFamily
+  /** The attribute *FX…* starts on. */
   attribute: string
+  /** The attributes whose FX the band lists; absent, [attribute] alone. */
+  attributes?: readonly string[]
   /** Where a press lands — fixtures by key, a cell by its element key. */
   targets: readonly PaletteTarget[]
   /** The press's mask. */
   families: readonly AttributeFamily[] | null
   /** `usePress`'s scope — the busk tabs pass `'programmer'`. */
   scope?: 'window' | 'programmer'
+  /**
+   * The segment *FX…* opens the picker on; absent, [family]'s. A Controls cell's is Controls, while
+   * its press is still masked as Beam, the family the desk files a control under.
+   */
+  pickerFamily?: PickerFamily
   className?: string
 }) {
   const { data: templates } = usePaletteListQuery({ projectId })
@@ -454,29 +478,34 @@ export function FxBand({
   )
   const fit = useMemo<PaletteFit>(() => ({ families: [family], emitters: null, attribute }), [family, attribute])
   const context = useMemo<FxFitContext>(() => ({ library, palettes: templates }), [library, templates])
+  const listed = useMemo(() => attributes ?? [attribute], [attributes, attribute])
   const offered = useMemo(
-    () => recentFirst((templates ?? []).filter((t) => t.kind === 'fx' && paletteFits(t, fit, context))),
-    [templates, fit, context],
+    () =>
+      recentFirst(
+        (templates ?? []).filter((t) => t.kind === 'fx' && listed.some((name) => paletteFits(t, { ...fit, attribute: name }, context))),
+      ),
+    [templates, fit, listed, context],
   )
   const running = useMemo(
     () =>
       cue != null
         ? []
         : (active ?? []).filter(
-            (e) => !e.leaving && sameAttribute(e.attribute, attribute) && fxReaches(e, targets, fixtures ?? []),
+            (e) => !e.leaving && listed.some((name) => sameAttribute(e.attribute, name)) && fxReaches(e, targets, fixtures ?? []),
           ),
-    [cue, active, attribute, targets, fixtures],
+    [cue, active, listed, targets, fixtures],
   )
   // An effect stored with no property of its own is the desk's to resolve per head, so it is listed
   // under its family — on any of the family's cells it reaches — rather than guessed at here.
   const stored = useMemo(() => {
     if (cue == null) return []
-    return cue.effects.filter((e) =>
-      e.attribute != null
-        ? sameAttribute(e.attribute, attribute) && storedFxReaches(e, targets, fixtures ?? [])
-        : attributeFamilyForFxFamily(e.family) === family && storedFxReaches({ ...e, attribute: attribute }, targets, fixtures ?? []),
+    return cue.effects.filter(({ attribute: own, ...e }) =>
+      own != null
+        ? listed.some((name) => sameAttribute(own, name)) && storedFxReaches({ ...e, attribute: own }, targets, fixtures ?? [])
+        : attributeFamilyForFxFamily(e.family) === family &&
+          listed.some((name) => storedFxReaches({ ...e, attribute: name }, targets, fixtures ?? [])),
     )
-  }, [cue, family, attribute, targets, fixtures])
+  }, [cue, family, listed, targets, fixtures])
 
   const [editingId, setEditingId] = useState<number | null>(null)
   const editAnchor = useRef<HTMLElement | null>(null)
@@ -626,6 +655,7 @@ export function FxBand({
           library="fx"
           family={family}
           attribute={attribute}
+          pickerFamily={pickerFamily}
           pair={pair}
           fit={fit}
           offerNew={false}

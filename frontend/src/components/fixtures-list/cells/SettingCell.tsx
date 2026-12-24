@@ -77,7 +77,8 @@ type SettingCellProps = SettingCellOwnProps & CellClickBehaviour
 /**
  * Below this many options the filter is not drawn: there is nothing to narrow, and a search box
  * over a two-row list is a control asking to be read for no gain. Arrow keys and Enter go with it,
- * which is no loss — a list this short is one tap or one Tab away.
+ * which is no loss — a list this short is one tap or one Tab away. A list opened by a typed
+ * character draws it whatever its length, since that character needs somewhere to go.
  */
 const FILTER_FROM_OPTIONS = 3
 
@@ -164,7 +165,7 @@ export const SettingCell = memo(function SettingCell({
     [first],
   )
 
-  const showFilter = options.length >= FILTER_FROM_OPTIONS
+  const showFilter = options.length >= FILTER_FROM_OPTIONS || Boolean(keyboardOpen)
   const matches = useMemo(() => {
     const needle = query.trim().toLowerCase()
     if (!showFilter || needle === '') return options
@@ -293,6 +294,7 @@ export const SettingCell = memo(function SettingCell({
             aria-controls={listId}
             aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
             aria-label={`Filter ${label} options`}
+            data-seeded={keyboardOpen ? '' : undefined}
             placeholder="Type to filter"
             spellCheck={false}
             autoComplete="off"

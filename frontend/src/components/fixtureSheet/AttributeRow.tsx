@@ -228,6 +228,7 @@ export function LevelControl({
   lowest,
   recentKey,
   showRecents = false,
+  seed,
 }: {
   label: string
   /** The value — over a pick of heads (D13), the highest, where the thumb sits. */
@@ -249,6 +250,8 @@ export function LevelControl({
   recentKey?: string | null
   /** Draw the Recent band under the control: the row is the one last engaged. */
   showRecents?: boolean
+  /** The character typed at the grid that opened the editor, for the percent field (`SheetField`). */
+  seed?: string | null
 }) {
   const mixed = lowest != null && lowest !== value
   const span = Math.max(1, max - min)
@@ -303,6 +306,7 @@ export function LevelControl({
         min={0}
         max={100}
         disabled={readOnly}
+        seed={seed}
         onEnter={(pct) => typed(Math.max(min, Math.min(max, fromPct(Math.max(0, Math.min(100, pct))))))}
       />
     </>

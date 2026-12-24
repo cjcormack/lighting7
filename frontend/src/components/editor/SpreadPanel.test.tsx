@@ -421,6 +421,25 @@ describe('Live', () => {
     expect(lastBody()).toMatchObject({ to: 'pct:50' })
   })
 
+  it('drops a pending write when the chosen control changes, rather than sending it to the new one', () => {
+    vi.useFakeTimers()
+    const fog = vi.fn()
+    const macro = vi.fn()
+    const raw = (col: string, label: string, apply: RawSpreadPlan['apply']): RawSpreadPlan => ({ kind: 'raw', col, label, count: 2, cellCount: 0, apply })
+    const { rerender } = render(<SpreadPanel host="docked" plans={[raw('control:fog', 'Fog', fog)]} />)
+    fireEvent.click(screen.getByRole('switch', { name: 'Live — apply as I adjust' }))
+    const to = () => screen.getByRole('spinbutton', { name: 'To, 0–255' })
+    fireEvent.change(to(), { target: { value: '80' } })
+    fireEvent.change(to(), { target: { value: '70' } })
+    expect(fog).toHaveBeenCalledTimes(1)
+    rerender(<SpreadPanel host="docked" plans={[raw('control:macro', 'Macro', macro)]} />)
+    act(() => {
+      vi.advanceTimersByTime(100)
+    })
+    fireEvent.pointerUp(window)
+    expect(macro).not.toHaveBeenCalled()
+  })
+
   it('reads Send again while Live is on, and that press is the one un-deduped resend', () => {
     render(<SpreadPanel host="docked" plans={[intentPlan({ initial: { family: 'INTENSITY' } })]} />)
     fireEvent.click(screen.getByRole('switch', { name: 'Live — apply as I adjust' }))

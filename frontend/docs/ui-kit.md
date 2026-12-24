@@ -78,10 +78,10 @@ programmer's rows are heads the desk knows better than the browser does — a gr
 each head's range, which elements a fixture has, what a colour means on a head with amber). The ends
 are intents — a percent, a colour + policy or a `pal:` reference, a centre-relative position — so a fan from 0 to
 full is *0% → 100%* on every head whatever its range, which the byte form never was, and the old
-position exclusion went with the byte lerp it objected to. **`raw`** — bytes on a column outside
-the vocabulary, Speed alone (D15; `rawValues` in `editor/spreadPlans.ts` is `fanValues` renamed and
-kept for that one column, under the same Curve · Order · Runs · Over, with `spreadFractions`
-mirroring `fx/FanPlan.kt`; if Speed ever stops offering Fan the kind goes with it).
+position exclusion went with the byte lerp it objected to. **`raw`** — bytes on an attribute outside
+the vocabulary, Speed or one control of the Controls column (D15; `rawValues` in
+`editor/spreadPlans.ts`, under the same Curve · Order · Runs · Over, with `spreadFractions`
+mirroring `fx/FanPlan.kt`).
 **`address`** — From · Step in visible order, the patch list's walk (`walkAddresses`, which
 `lib/patchAddress.ts` shares with the consecutive Set). **`duration`** — From · To with the curve
 row where the one-option select was, the cue sheet's fade times (`spreadDurations`;

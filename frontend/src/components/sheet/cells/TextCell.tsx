@@ -173,6 +173,7 @@ export const TextCell = memo(function TextCell({
           <Input
             type="text"
             aria-label={label}
+            data-seeded={keyboardOpen ? '' : undefined}
             placeholder={placeholder}
             spellCheck={false}
             autoComplete="off"

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SpreadRequest, SpreadResponse } from '@/store/programmerOps'
 
@@ -54,9 +54,10 @@ const spread = vi.fn((_request: SpreadRequest) => ({
 vi.mock('../../store/programmerOps', () => ({ useSpreadMutation: () => [spread] }))
 vi.mock('../../lib/programmerFade', () => ({ getProgrammerFadeMs: () => 0 }))
 
-import { SpreadPopover, isIntentString, spreadColumnsForTargets, type SpreadColumn } from './SpreadPopover'
+import { SpreadPopover, isIntentString, spreadColumnsForTargets, useMarqueeSpreadPlans, type SpreadColumn } from './SpreadPopover'
 import { buildRows, expandSelectionToTargets, spreadTargetsFor, wholeGroupOf, type Row } from './rowModel'
-import { chan, colourProp, groupSummary, makeFixture, makePixelBar, positionProp, sliderProp } from '@/test/fixtureFactories'
+import { chan, colourProp, groupSummary, makeFixture, makePixelBar, positionProp, settingProp, sliderProp } from '@/test/fixtureFactories'
+import type { RawSpreadPlan } from '../editor/SpreadPanel'
 import { resetSpreadOverStore } from '@/lib/spreadOver'
 import { resetSpreadFanStore } from '@/lib/spreadFan'
 
@@ -361,6 +362,57 @@ describe('the plan kinds', () => {
     expect(writers.writeSlider).toHaveBeenNthCalledWith(2, 'bar', 'speed', { universe: 0, channelNo: 41 }, 100)
   })
 
+  describe('the Controls column', () => {
+    const fog = (n: number) => sliderProp('fog', 'other', chan(n), { displayName: 'Fog' })
+    const macro = (n: number) =>
+      settingProp('macro', 'led_macro', chan(n), [
+        { name: 'off', level: 0, displayName: 'Off' },
+        { name: 'auto', level: 100, displayName: 'Auto' },
+      ])
+    const JETT_1 = makeFixture('jett-1', [fog(60)])
+    const JETT_2 = makeFixture('jett-2', [fog(70)])
+    const WASH_1 = makeFixture('wash-1', [fog(80), macro(81)])
+    const WASH_2 = makeFixture('wash-2', [macro(91)])
+    const controls = (...targets: SpreadColumn['targets']): SpreadColumn => ({ col: 'controls', targets })
+
+    it('one shared control: names it, and spreads it as raw bytes', () => {
+      draw([controls(JETT_1, JETT_2)])
+      open()
+      expect(screen.queryByRole('combobox', { name: 'Column to fan' })).toBeNull()
+      expect(document.querySelector('[data-spread-panel]')).toHaveTextContent('Fog marquee')
+      fireEvent.change(screen.getByRole('spinbutton', { name: 'To, 0–255' }), { target: { value: '100' } })
+      apply()
+      expect(spread).not.toHaveBeenCalled()
+      expect(writers.writeSlider.mock.calls).toEqual([
+        ['jett-1', 'fog', { universe: 0, channelNo: 60 }, 0],
+        ['jett-2', 'fog', { universe: 0, channelNo: 70 }, 100],
+      ])
+    })
+
+    it('several: asks which, and skips the heads without the one chosen', () => {
+      const { result } = renderHook(() => useMarqueeSpreadPlans({ columns: [controls(JETT_1, WASH_1, WASH_2)], projectId: 6 }))
+      const plans = result.current.plans.filter((p): p is RawSpreadPlan => p.kind === 'raw')
+      expect(plans.map((p) => [p.col, p.label, p.count])).toEqual([
+        ['control:fog', 'Fog', 2],
+        ['control:macro', 'macro', 2],
+      ])
+      draw([controls(JETT_1, WASH_1, WASH_2)])
+      open()
+      expect(screen.getByRole('combobox', { name: 'Column to fan' })).toBeInTheDocument()
+      plans[1].apply([0, 100], 'HEADS')
+      const written = [...writers.writeSlider.mock.calls, ...writers.writeSetting.mock.calls]
+      expect(written.map((call) => [call[0], call[1], call.at(-1)])).toEqual([
+        ['wash-1', 'macro', 0],
+        ['wash-2', 'macro', 100],
+      ])
+    })
+
+    it('none held by two heads: no plan', () => {
+      draw([controls(JETT_1, WASH_2)])
+      expect(screen.getByRole('button', { name: 'Fan' })).toBeDisabled()
+    })
+  })
+
   it('Gobo and Prism build no plan, and the button says which columns can', () => {
     draw([column('gobo', ['fixture:mover'])])
     const button = screen.getByRole('button', { name: 'Fan' })
@@ -378,7 +430,7 @@ describe('the plan kinds', () => {
 
   it('the plain lists’ row arm offers every spreadable column over the whole selection', () => {
     const targets = expandSelectionToTargets(rowsOf(), new Set(['group:Front wash']))
-    expect(spreadColumnsForTargets(targets).map((c) => c.col)).toEqual(['dimmer', 'colour', 'position', 'zoom', 'focus', 'iris', 'strobe', 'speed'])
+    expect(spreadColumnsForTargets(targets).map((c) => c.col)).toEqual(['dimmer', 'colour', 'position', 'zoom', 'focus', 'iris', 'strobe', 'speed', 'controls'])
   })
 
   it('a Dimmer + Speed marquee draws a chooser between the desk-resolved plan and the raw one', () => {

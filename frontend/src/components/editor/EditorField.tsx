@@ -108,6 +108,7 @@ export function EditorField({
           step={step}
           disabled={disabled}
           aria-label={label}
+          data-seeded={seed ? '' : undefined}
           placeholder={mixed}
           className={cn(
             'h-7 min-w-0 px-2 text-xs tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none',

@@ -28,7 +28,7 @@ import { pressPresence } from './pressPresence'
 import { selectionKeyOf, storedFxOf } from '@/components/fx/draftFx'
 import { FxEditor } from '@/components/fx/FxEditor'
 import { FxPicker, type AuditionedFx } from '@/components/fx/FxPicker'
-import { pickerFamilyForSheet } from '@/components/fx/fxEditorModel'
+import { pickerFamilyForSheet, type PickerFamily } from '@/components/fx/fxEditorModel'
 import { useReplaceStack } from '@/components/fx/useReplaceStack'
 import { useAuditionedFx } from '@/components/fx/useAuditionedFx'
 import { useProgrammerScope } from '@/components/programmer/ProgrammerScope'
@@ -102,6 +102,7 @@ export function ApplyPicker({
   offerNew = true,
   scope,
   attribute,
+  pickerFamily,
   editOnStart = false,
   onOpenInEditor,
   lead,
@@ -134,6 +135,8 @@ export function ApplyPicker({
   scope?: 'window' | 'programmer'
   /** The effects library's property — a cell's — which `FxPicker` prefers and opens the family of. */
   attribute?: string
+  /** The segment `FxPicker` opens on, where it is not [family]'s own — a Controls cell's. */
+  pickerFamily?: PickerFamily
   /**
    * The FX arm turns into the live editor once a tap has started an FX (D9): *‹ Swap* goes back to the
    * list, whose taps swap it, and the editor's Done closes the picker.
@@ -450,6 +453,7 @@ export function ApplyPicker({
         fit={paletteFit}
         family={family}
         attribute={attribute}
+        pickerFamily={pickerFamily}
         scope={scope}
         onBack={library === 'fx' ? undefined : () => setFxView(false)}
         editOnStart={editOnStart}
@@ -734,6 +738,7 @@ function EffectsArm({
   fit,
   family,
   attribute,
+  pickerFamily,
   scope,
   onBack,
   editOnStart,
@@ -746,6 +751,7 @@ function EffectsArm({
   fit: PaletteFit
   family: AttributeFamily | null
   attribute?: string
+  pickerFamily?: PickerFamily
   scope?: 'window' | 'programmer'
   /** Back to the palettes — absent where the door opened the effects. */
   onBack?: () => void
@@ -868,7 +874,7 @@ function EffectsArm({
           <div className="pt-1">
             <FxPicker
               target={target}
-              initialFamily={pickerFamilyForSheet(family)}
+              initialFamily={pickerFamily ?? pickerFamilyForSheet(family)}
               preferredAttribute={attribute ?? fit.attribute}
               draft={{
                 current: swapping == null ? null : { fxType: swapping.fxType, attribute: swapping.attribute ?? '' },
@@ -931,7 +937,7 @@ function EffectsArm({
             <div className="pt-1" hidden={editing && live != null}>
               <FxPicker
                 target={target}
-                initialFamily={pickerFamilyForSheet(family)}
+                initialFamily={pickerFamily ?? pickerFamilyForSheet(family)}
                 preferredAttribute={attribute ?? fit.attribute}
                 current={current}
                 onCurrent={onCurrent}

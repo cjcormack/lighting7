@@ -15,6 +15,7 @@ import {
   offeredFx,
   resolveFxAttribute,
   settingAttributesFor,
+  FX_ATTRIBUTE_SENTINELS,
   SETTING_SENTINEL,
   SLIDER_SENTINEL,
   type FxAttributeTarget,
@@ -51,6 +52,7 @@ import type { Fixture } from '@/store/fixtures'
 import type { GroupSummary } from '@/api/groupsApi'
 import type { CueTarget } from '@/api/cuesApi'
 import { fxFamilyOnAttribute, type AttributeFamily } from '@/lib/attributeFamily'
+import { isControlAttribute } from '@/lib/controlAttributes'
 import { EditorLabel } from '../editor/EditorLabel'
 import { EditorReadout } from '../editor/EditorReadout'
 import { normalizeFxName } from '../busking/buskingTypes'
@@ -256,6 +258,8 @@ export function FxPicker({
     const has = (name: string) => targetNames.has(name) || (name === 'rgbColour' && (targetNames.has('colour') || wheelReach))
     return new Map(paletteStepsOffers(templates ?? [], has, preferredAttribute).map((o): [PickerFamily, PaletteStepsOffer] => [o.family, o]))
   }, [paletteStepsEntry, templates, targetNames, preferredAttribute, wheelReach])
+  const settingProps = settingAttributesFor([attributeTarget])
+  const hasStepControl = settingProps.some(isControlAttribute)
   // Each type under the family it drives, then its presets the target can take, each under the family
   // its attribute gives — Wave's *Zoom Wave* under Beam (fx-settings plan D4, D5).
   const byFamily = useMemo(() => {
@@ -270,6 +274,8 @@ export function FxPicker({
       for (const name of entry.compatibleAttributes) {
         if (!offered(entry, name)) continue
         const family = pickerFamilyOf(fxFamilyOnAttribute(entry.family, name))
+        // Slot Steps is listed under Controls only where the target has a step control to land on.
+        if (family === 'CONTROLS' && name === SETTING_SENTINEL && !hasStepControl) continue
         if (family !== home && (!elsewhere.has(family) || name === preferredAttribute)) elsewhere.set(family, name)
       }
       for (const [family, attribute] of elsewhere) add(family, { entry, attribute })
@@ -283,17 +289,17 @@ export function FxPicker({
       }
     }
     return grouped
-  }, [compatible, paletteStepsEntry, stepOffers, preferredAttribute, offered])
+  }, [compatible, paletteStepsEntry, stepOffers, preferredAttribute, offered, hasStepControl])
 
-  const settingProps = settingAttributesFor([attributeTarget])
   const isSettingRow = preferredAttribute != null && settingProps.some((p) => p.name === preferredAttribute)
   const firstFamily = PICKER_FAMILIES.find((f) => (byFamily.get(f)?.length ?? 0) > 0) ?? 'INTENSITY'
   // A Beam row opens on Beam where a beam effect drives its property — a beam built-in's own, Slot
   // Steps' on a setting, Palette Steps' over that property's palettes — and otherwise (prism without
-  // slots or palettes) on Controls, where the effects that can take it are.
+  // slots or palettes) on Controls, where that lists anything.
   const openingFamily =
     initialFamily === 'BEAM' &&
     preferredAttribute != null &&
+    (byFamily.get('CONTROLS')?.length ?? 0) > 0 &&
     !(byFamily.get('BEAM') ?? []).some(({ entry: e, preset }) =>
       preset != null
         ? preset.attribute === preferredAttribute
@@ -305,8 +311,12 @@ export function FxPicker({
       ? 'CONTROLS'
       : initialFamily
   const [chosenFamily, setChosenFamily] = useState<PickerFamily | null>(null)
+  // Opened on a control with nothing to run on it, it stays on the empty Controls: another family's FX
+  // would land on an attribute that is not the control's.
+  const staysOnControls = initialFamily === 'CONTROLS'
   const family =
-    chosenFamily ?? (openingFamily != null && (byFamily.get(openingFamily)?.length ?? 0) > 0 ? openingFamily : firstFamily)
+    chosenFamily ??
+    (openingFamily != null && (staysOnControls || (byFamily.get(openingFamily)?.length ?? 0) > 0) ? openingFamily : firstFamily)
 
   // The auditioned effect is only a swap target while it is still running — stopped elsewhere, the
   // next tap starts afresh. One this session has just started counts as running until the effect
@@ -348,7 +358,11 @@ export function FxPicker({
 
   const attributeFor = (entry: FxLibraryEntry, pick = chosen, preset?: FxPreset, landing?: string): string | null => {
     if (preset != null) return offered(entry, preset.attribute) ? preset.attribute : null
-    if (landing != null) return landing
+    if (landing === SETTING_SENTINEL) {
+      const steps = settingProps.filter(isControlAttribute)
+      return (steps.find((p) => p.name === pick.setting) ?? steps.find((p) => p.name === preferredAttribute) ?? steps[0])?.name ?? null
+    }
+    if (landing != null && !FX_ATTRIBUTE_SENTINELS.has(landing)) return landing
     if (isPaletteSteps(entry.name)) return stepOffers.get(family)?.attribute ?? null
     if (
       preferredAttribute != null &&
@@ -582,7 +596,9 @@ export function FxPicker({
       {library == null ? (
         <EditorReadout>Reading the FX library…</EditorReadout>
       ) : effects.length === 0 ? (
-        <EditorReadout>Nothing in the library fits this {target.type}.</EditorReadout>
+        <EditorReadout>
+          {staysOnControls && family === 'CONTROLS' ? 'No FX in the library runs on this control.' : `Nothing in the library fits this ${target.type}.`}
+        </EditorReadout>
       ) : (
         <ul className="flex flex-col gap-0.5" aria-label={`${PICKER_FAMILY_LABELS[family]} FX`}>
           {effects.map((item) => {
@@ -593,7 +609,9 @@ export function FxPicker({
               shown != null &&
               currentEntry.name === entry.name &&
               (preset?.name ?? null) === pickedPreset &&
-              pickerFamilyOf(fxFamilyOnAttribute(drivenCategoryOf(entry), shown.attribute)) === family
+              // Slot Steps on a control is lit under Controls too, though the desk runs it in Beam.
+              ((item.attribute === SETTING_SENTINEL && settingProps.some((p) => p.name === shown.attribute && isControlAttribute(p))) ||
+                pickerFamilyOf(fxFamilyOnAttribute(drivenCategoryOf(entry), shown.attribute)) === family)
             const label = preset?.name ?? entry.name
             return (
               <li key={preset != null ? `${entry.name}:${preset.name}` : `${entry.name}:${item.attribute ?? ''}`}>

@@ -484,8 +484,8 @@ export function spreadTargetsOf(targets: readonly WriteTarget[]): LocateTarget[]
 /**
  * The template property a grid column spreads as — the column → `PaletteAttribute` map of
  * editor-kit plan D4. Null for a column outside the vocabulary: Speed spreads as **raw** bytes
- * (D15), and Gobo, Prism and Controls do not spread at all (a wheel slot is per-model; a prism is a
- * switch; a Controls cell is several properties).
+ * (D15), Controls as raw bytes on the one control chosen, and Gobo and Prism do not spread at all
+ * (a wheel slot is per-model; a prism is a switch).
  */
 export function spreadAttributeForColumn(col: ColumnKey): PaletteAttribute | null {
   switch (col) {
