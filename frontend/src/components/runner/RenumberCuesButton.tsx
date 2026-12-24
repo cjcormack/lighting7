@@ -82,12 +82,15 @@ export function useRenumberCues(projectId: number, stackId: number) {
 export function RenumberForm({
   count,
   initialStart,
+  seeded = false,
   busy = false,
   onSubmit,
   onCancel,
 }: {
   count: number
   initialStart: string
+  /** [initialStart] is the character typed at the grid (`useEditorKeyboard`). */
+  seeded?: boolean
   busy?: boolean
   onSubmit: (start: number, step: number) => void
   /** Draws *Cancel* beside *Renumber*. */
@@ -119,6 +122,7 @@ export function RenumberForm({
             type="text"
             inputMode="numeric"
             autoComplete="off"
+            data-seeded={seeded ? '' : undefined}
             value={start}
             onChange={(e) => setStart(e.target.value)}
           />

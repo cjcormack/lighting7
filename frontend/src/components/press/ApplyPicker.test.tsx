@@ -604,6 +604,13 @@ describe('ApplyPicker — effects', () => {
     expect(sectionPads('effect-palettes')).toEqual(['Amber Breathe'])
   })
 
+  it('opens FxPicker on the segment the door names over its family’s own', () => {
+    render(picker({ library: 'fx', pair: { targets: HEX_1, families: ['BEAM'] }, family: 'BEAM', attribute: 'macro', pickerFamily: 'CONTROLS' }))
+    expect(fxPicker).toHaveBeenLastCalledWith(
+      expect.objectContaining({ press: { projectId: 1, families: ['BEAM'] }, initialFamily: 'CONTROLS', preferredAttribute: 'macro' }),
+    )
+  })
+
   it('sizes the effects to their list, where the palettes hold their height', () => {
     render(picker({ library: 'fx', pair: MASKED }))
     expect(panel().className).not.toContain('h-[540px]')

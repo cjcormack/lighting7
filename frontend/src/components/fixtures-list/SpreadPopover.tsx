@@ -17,21 +17,24 @@ import { usePressFamilies } from '../../store/selection'
 import { useSpreadMutation } from '../../store/programmerOps'
 import { usePaletteListQuery } from '../../store/palettes'
 import { isSpreadColourPalette } from '../fx/FxColourPalettes'
-import { COLUMN_DEFS, cellFamilies, columnFamily, resolveCell } from './columns'
+import { COLUMN_DEFS, cellFamilies, columnFamily } from './columns'
 import {
   clampCommitToResolution,
   commitMatchesResolution,
+  resolveTargetCells,
   spreadCellCount,
   spreadAttributesOffered,
   spreadAttributeForColumn,
   spreadTargetsOf,
   targetFamilies,
+  type CellCommit,
   type PlannedWrite,
   type WriteTarget,
 } from './rowModel'
-import { applyInOneStep, lookPositionOf, useCellWriters } from './useCellWriters'
+import { applyInOneStep, lookPositionOf, useCellWriters, type CellWriters } from './useCellWriters'
 import type { ColumnKey } from './columns'
 import type { AttributeFamily } from '../../lib/attributeFamily'
+import type { ControlAttributeDescriptor } from '../../lib/controlAttributes'
 import type { LocateTarget } from '../../store/locate'
 import type { SpreadBase } from '../../store/programmerOps'
 
@@ -43,11 +46,11 @@ function fanBasesFrom(heads: readonly LocateTarget[], valueOf: (key: string) => 
   })
 }
 
-/** Columns a spread can drive: the template vocabulary's, plus Speed as raw bytes (D15). Gobo and Prism build no plan. */
-const SPREAD_COLUMNS: ColumnKey[] = ['dimmer', 'colour', 'position', 'zoom', 'focus', 'iris', 'strobe', 'speed']
+/** Columns a spread can drive: the template vocabulary's, plus Speed and Controls as raw bytes (D15). Gobo and Prism build no plan. */
+const SPREAD_COLUMNS: ColumnKey[] = ['dimmer', 'colour', 'position', 'zoom', 'focus', 'iris', 'strobe', 'speed', 'controls']
 
 /** The title's list of them, in the words the button has always used. */
-const DRIVABLE_HINT = 'dimmer, colour, position, zoom, focus, iris, strobe or speed'
+const DRIVABLE_HINT = 'dimmer, colour, position, zoom, focus, iris, strobe, speed or a control'
 
 const INTENT_TOAST = 'spread-popover-intent-answer'
 
@@ -64,7 +67,7 @@ export function isIntentString(value: string): boolean {
 
 /**
  * One selected column and the heads its cells stand for, in **visible row order**. That order is
- * what the **raw** arm walks (Speed); a desk-resolved spread is re-sorted by the desk into **rig
+ * what the **raw** arm walks (Speed, a control); a desk-resolved spread is re-sorted by the desk into **rig
  * order** (`state/BuskRigOrder.kt` — the rig's rows and tiles, a group in member order, cells in
  * element order), which is the order every spread on the busk tab already runs in, and *Order:
  * Reverse* covers the other direction on both. A column that is one whole group (`group`) is sent
@@ -114,6 +117,46 @@ interface SpreadPopoverProps {
   className?: string
   /** The trigger word's fold, where the host's row has its own ladder. */
   wordClass?: string
+}
+
+/** Every control the targets' Controls cells hold, once each by property name, in row order. */
+function controlsAmong(targets: readonly WriteTarget[]): ControlAttributeDescriptor[] {
+  const byName = new Map<string, ControlAttributeDescriptor>()
+  for (const target of targets) {
+    for (const { resolution } of resolveTargetCells(target, 'controls')) {
+      if (resolution.kind !== 'controls') continue
+      for (const attribute of resolution.attributes) if (!byName.has(attribute.name)) byName.set(attribute.name, attribute)
+    }
+  }
+  return [...byName.values()]
+}
+
+/** A client-walked byte spread on [column]: one step per target [commitOf] fits, its cells as its steps over Cells. */
+function rawSpreadPlan(
+  column: SpreadColumn,
+  key: string,
+  label: string,
+  commitOf: (value: number) => CellCommit,
+  writers: CellWriters,
+): RawSpreadPlan {
+  const heads = column.targets
+    .map((target) => resolveTargetCells(target, column.col).filter(({ resolution }) => commitMatchesResolution(commitOf(0), resolution)))
+    .filter((cells) => cells.length > 0)
+  const cellCount = heads.some((cells) => cells.length > 1) ? heads.reduce((n, cells) => n + cells.length, 0) : 0
+  return {
+    kind: 'raw',
+    col: key,
+    label,
+    count: heads.length,
+    cellCount,
+    apply: (values, over) => {
+      const steps = over === 'CELLS' && cellCount > 0 ? heads.flat().map((cell) => [cell]) : heads
+      const planned: PlannedWrite[] = steps.flatMap((cells, i) =>
+        cells.map((cell) => ({ ...cell, commit: clampCommitToResolution(commitOf(values[i] ?? values[values.length - 1]), cell.resolution) })),
+      )
+      applyInOneStep(writers, planned)
+    },
+  }
 }
 
 /** What `useMarqueeSpreadPlans` is asked, and answers. */
@@ -258,47 +301,33 @@ export function useMarqueeSpreadPlans({ columns, projectId, desk = false, scopeL
 
     const speed = columns.find(({ col }) => col === 'speed')
     if (speed != null) {
-      // The raw arm: one head per target that resolves the column, its cells as its steps over Cells.
-      const probe = { kind: 'slider' as const, value: 0 }
-      const headsOfWrites = speed.targets
-        .map((outer) => {
-          const own = resolveCell(outer.attributes, 'speed')
-          if (own && commitMatchesResolution(probe, own)) return [{ target: outer, resolution: own }]
-          return (outer.elements ?? []).flatMap((element) => {
-            const resolution = resolveCell(element.attributes, 'speed')
-            return resolution && commitMatchesResolution(probe, resolution) ? [{ target: element, resolution }] : []
-          })
-        })
-        .filter((cells) => cells.length > 0)
-      if (headsOfWrites.length > 0) {
-        const cellCount = headsOfWrites.some((cells) => cells.length > 1) ? headsOfWrites.reduce((n, cells) => n + cells.length, 0) : 0
-        const plan: RawSpreadPlan = {
-          kind: 'raw',
-          col: 'speed',
-          label: labels.get('speed') ?? 'Speed',
-          count: headsOfWrites.length,
-          cellCount,
-          apply: (values, over) => {
-            const planned: PlannedWrite[] = []
-            const write = (cell: { target: WriteTarget; resolution: NonNullable<ReturnType<typeof resolveCell>> }, value: number) =>
-              planned.push({ ...cell, commit: clampCommitToResolution({ kind: 'slider', value }, cell.resolution) })
-            if (over === 'CELLS' && cellCount > 0) {
-              headsOfWrites.flat().forEach((cell, i) => write(cell, values[i] ?? values[values.length - 1]))
-            } else {
-              headsOfWrites.forEach((cells, i) => cells.forEach((cell) => write(cell, values[i] ?? values[values.length - 1])))
-            }
-            applyInOneStep(writers, planned)
-          },
-        }
-        out.push(plan)
+      const plan = rawSpreadPlan(speed, 'speed', labels.get('speed') ?? 'Speed', (value) => ({ kind: 'slider', value }), writers)
+      if (plan.count > 0) out.push(plan)
+    }
+    const controls = columns.find(({ col }) => col === 'controls')
+    if (controls != null) {
+      for (const attribute of controlsAmong(controls.targets)) {
+        const plan = rawSpreadPlan(
+          controls,
+          `control:${attribute.name}`,
+          attribute.displayName,
+          (level) => ({ kind: 'control', attribute: attribute.name, level }),
+          writers,
+        )
+        // One head's control is a value to set, not a choice to offer.
+        if (plan.count >= 2 || plan.cellCount >= 2) out.push(plan)
       }
     }
     return out
   }, [columns, intentColumns, marqueeFamilies, mask, projectId, colourPalettes, spread, setLookValue, landInLayer, layerStore, cueStore, landInCue, writers])
 
   const intent = plans.find((plan): plan is IntentSpreadPlan => plan.kind === 'intent')
+  // A lone raw plan draws no chooser, so the line says what is fanned.
+  const only = plans.length === 1 ? plans[0] : null
   const labelLine: ReactNode =
-    intent == null ? null : lookName != null ? (
+    intent == null ? (
+      only == null ? null : <EditorLabelLine subject={headsLine(only.count, scopeLabel)} column={`${only.label} marquee`} />
+    ) : lookName != null ? (
       <EditorLabelLine
         subject={`into ${lookName} · ${intent.count} ${intent.count === 1 ? 'head' : 'heads'}`}
         column={`${intent.label} marquee`}
@@ -334,7 +363,9 @@ export function useMarqueeSpreadPlans({ columns, projectId, desk = false, scopeL
  * **The desk resolves** every column in the template vocabulary (D3): the request goes through
  * `useSpreadMutation` and one literal per head lands in Local. Speed is outside the vocabulary and
  * keeps a client byte walk as a `raw` plan (D15), built through `resolveTargetCells` so a bar's
- * cells are its steps over Cells; Gobo and Prism build no plan, as they never did.
+ * cells are its steps over Cells. A Controls cell is several properties, so the column builds one
+ * raw plan for each control two or more heads have, and the panel's chooser asks which; heads
+ * without that control are skipped. Gobo and Prism build no plan.
  *
  * **The scope arm is one flag on the route** (D6). Local sends no `write` key. A focused **Look**
  * layer sends `write: false`: the desk resolves exactly as it does for Local and answers without

@@ -91,6 +91,7 @@ export function GelPicker({
         onKeyDown={onSearchKeyDown}
         placeholder="Search gels (e.g. L201, blue, amber)…"
         aria-label="Search gels"
+        data-seeded={initialQuery ? '' : undefined}
         spellCheck={false}
         autoComplete="off"
         className="rounded-none border-0 border-b border-border focus-visible:border-border focus-visible:ring-0"

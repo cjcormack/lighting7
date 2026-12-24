@@ -1455,6 +1455,7 @@ function AttributeCell({
           label={label}
           batch={batch}
           scopeLabel={scopeLabel}
+          projectId={projectId}
           placeholder={placeholder}
           disabled={disabled}
           autoOpen={autoOpen}

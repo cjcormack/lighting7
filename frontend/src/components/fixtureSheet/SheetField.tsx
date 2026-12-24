@@ -25,6 +25,7 @@ export function SheetField({
   max,
   step,
   disabled,
+  seed,
   onEnter,
   className,
 }: {
@@ -37,6 +38,8 @@ export function SheetField({
   max: number
   step?: number
   disabled: boolean
+  /** The character that opened the editor, typed into the field but not committed (`EditorField`). */
+  seed?: string | null
   onEnter: (n: number) => void
   /** Replaces the 76px width. */
   className?: string
@@ -64,6 +67,7 @@ export function SheetField({
         max={max}
         step={step}
         disabled={disabled}
+        seed={seed}
         fieldClassName={finger ? FINGER_FIELD_CLASS : undefined}
         onCommit={(n) => {
           pending.current = n

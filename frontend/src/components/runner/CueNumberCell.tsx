@@ -103,6 +103,7 @@ function RenumberCell({
           <RenumberForm
             count={batchCount}
             initialStart={numericSeed(keyboardOpen) ?? defaultStart(batchRows())}
+            seeded={numericSeed(keyboardOpen) != null}
             onCancel={() => setOpen(false)}
             onSubmit={(start, step) => {
               onCommit({ renumber: { start, step } })

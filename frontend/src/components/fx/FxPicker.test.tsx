@@ -637,7 +637,7 @@ describe('the step effects (effects plan session 7, §4.4)', () => {
     preferredAttribute,
     fixture = MOVER,
   }: {
-    initialFamily: 'POSITION' | 'BEAM' | 'INTENSITY'
+    initialFamily: 'POSITION' | 'BEAM' | 'INTENSITY' | 'CONTROLS'
     preferredAttribute?: string
     fixture?: typeof MOVER
   }) {
@@ -709,6 +709,76 @@ describe('the step effects (effects plan session 7, §4.4)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'SlotSteps' }))
     await waitFor(() => expect(addFixtureFx).toHaveBeenCalledTimes(1))
     expect(addFixtureFx.mock.calls[0][0]).toMatchObject({ fxType: 'SlotSteps', attribute: 'gobo', parameters: { slots: 'GOBO_1,GOBO_2' } })
+  })
+
+  describe('opened on Controls, from a Controls cell', () => {
+    const macros = (name: string, n: number) =>
+      settingProp(name, 'led_macro', chan(n), [
+        { name: 'OFF', level: 0, displayName: 'Off' },
+        { name: 'AUTO', level: 100, displayName: 'Auto' },
+        { name: 'SOUND', level: 200, displayName: 'Sound' },
+      ])
+    const WASH = makeFixture('wash-1', [WHEEL_FIRST.attributes[2], macros('macro', 6), macros('mode', 7)])
+    const FOG = makeFixture('jett-1', [sliderProp('fog', 'other', chan(1)), sliderProp('dimmer', 'dimmer', chan(2))])
+
+    it('starts Slot Steps on the control last touched, and lights it there', async () => {
+      render(<StepHarness initialFamily="CONTROLS" preferredAttribute="mode" fixture={WASH} />)
+      expect(screen.getByRole('radio', { name: 'Controls' }).getAttribute('aria-checked')).toBe('true')
+      fireEvent.click(screen.getByRole('button', { name: 'SlotSteps' }))
+      await waitFor(() => expect(addFixtureFx).toHaveBeenCalledTimes(1))
+      expect(addFixtureFx.mock.calls[0][0]).toMatchObject({ fxType: 'SlotSteps', attribute: 'mode' })
+      await waitFor(() => expect(screen.getByRole('button', { name: 'SlotSteps' })).toHaveAttribute('aria-pressed', 'true'))
+    })
+
+    it('starts Slot Steps on the first control, not the gobo, where the one touched is a level', async () => {
+      render(<StepHarness initialFamily="CONTROLS" preferredAttribute="fog" fixture={WASH} />)
+      fireEvent.click(screen.getByRole('button', { name: 'SlotSteps' }))
+      await waitFor(() => expect(addFixtureFx).toHaveBeenCalledTimes(1))
+      expect(addFixtureFx.mock.calls[0][0]).toMatchObject({ attribute: 'macro' })
+    })
+
+    it.each([
+      ['the programmer’s masked press', { press: { projectId: 1, families: ['BEAM' as const] }, current: null, onCurrent: () => {} }],
+      ['the cue editor’s draft', { draft: { current: null, onPick: () => {} } }],
+      ['a focused Look, with no press', { current: null, onCurrent: () => {} }],
+    ])('stays on Controls and says nothing runs on a lone level: %s', (_, arm) => {
+      render(<FxPicker target={{ type: 'fixture', fixture: FOG }} initialFamily="CONTROLS" preferredAttribute="fog" {...arm} />)
+      expect(screen.getByRole('radio', { name: 'Controls' }).getAttribute('aria-checked')).toBe('true')
+      expect(screen.getByText('No FX in the library runs on this control.')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Pulse' })).toBeNull()
+    })
+
+    it('lists no Slot Steps under Controls where the head has a gobo and only level controls', () => {
+      const SPOT = makeFixture('spot-1', [WHEEL_FIRST.attributes[2], sliderProp('panTiltSpeed', 'speed', chan(1))])
+      render(<StepHarness initialFamily="CONTROLS" preferredAttribute="panTiltSpeed" fixture={SPOT} />)
+      expect(screen.getByText('No FX in the library runs on this control.')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('radio', { name: 'Beam' }))
+      expect(screen.getByRole('button', { name: 'SlotSteps' })).toBeInTheDocument()
+    })
+
+    it('starts Slot Steps on a control when switched to Controls from a gobo cell', async () => {
+      render(<StepHarness initialFamily="BEAM" preferredAttribute="gobo" fixture={WASH} />)
+      fireEvent.click(screen.getByRole('radio', { name: 'Controls' }))
+      fireEvent.click(screen.getByRole('button', { name: 'SlotSteps' }))
+      await waitFor(() => expect(addFixtureFx).toHaveBeenCalledTimes(1))
+      expect(addFixtureFx.mock.calls[0][0]).toMatchObject({ attribute: 'macro' })
+    })
+
+    it('keeps a Beam row nothing drives on Beam where Controls lists nothing', () => {
+      const PRISM = makeFixture('spot-2', [sliderProp('dimmer', 'dimmer', chan(2)), WHEEL_FIRST.attributes[2], sliderProp('prism', 'prism', chan(1))])
+      render(
+        <FxPicker
+          target={{ type: 'fixture', fixture: PRISM }}
+          initialFamily="BEAM"
+          preferredAttribute="prism"
+          press={{ projectId: 1, families: ['BEAM'] }}
+          current={null}
+          onCurrent={() => {}}
+        />,
+      )
+      expect(screen.getByRole('radio', { name: 'Beam' }).getAttribute('aria-checked')).toBe('true')
+      expect(screen.getByRole('button', { name: 'SlotSteps' })).toBeInTheDocument()
+    })
   })
 
   /** A host asking `stackOn` of every fresh start, on [fixture], as the FX arm does. */
