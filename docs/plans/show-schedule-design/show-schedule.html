@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>After panto: session 4 design</title>
+<meta name="claude:search" content="Design page for a lighting desk: a schedule of shows, starting the desk for a chosen show or an unrecorded test, resetting a show under way, and naming a run matinee or evening. Shows ten past performances as timeline bars, mock-ups of the start, reset and shows screens, the options, a recommendation, answers so far and open questions.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#101821);--ink:light-dark(#14202c,#eaf0f5);--soft:light-dark(#fbeee6,#1b2530);--mute:light-dark(#5b6670,#a3b0bc);--lead:light-dark(#b3321a,#ff8f70);--rule:light-dark(#dfd3cb,#33414f);--pre:light-dark(#f2b8a0,#8a4a37);--act:light-dark(#c8401f,#ff7a55);--card:light-dark(#fff,#0d141b);--btn:light-dark(#14202c,#eaf0f5);--btnt:light-dark(#fff,#101821)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Familjen Grotesk","Hanken Grotesk",system-ui,sans-serif;line-height:1.1;margin:0 0 .5em;text-wrap:balance}
+h1{font-size:clamp(32px,5vw,50px)}h2{font-size:clamp(24px,3vw,32px)}h3{font-size:19px;margin-top:1.4em}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}.band>*{max-width:1160px;margin-inline:auto}
+.soft{background:var(--soft)}p,li{max-width:70ch}code{overflow-wrap:anywhere;font-size:.92em}
+.band>p{max-width:1160px}.band>p>span{display:block;max-width:70ch}
+.lede{font-size:18px}
+.r{display:grid;grid-template-columns:62px minmax(0,1fr) 172px;gap:12px;align-items:center;margin:7px 0;font-size:14px}
+.t{position:relative;height:24px;background:light-dark(#fff,#0d141b);border-radius:3px}
+.t i{position:absolute;top:0;bottom:0;border-radius:2px}.t .p{background:var(--pre)}.t .a{background:var(--act)}
+.t b{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--ink)}
+.w{color:var(--lead);font-weight:700}.ax{position:relative;height:20px;font-size:13px;color:var(--mute)}.ax span{position:absolute;transform:translateX(-50%)}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;margin-top:10px}.key span::before{content:"";display:inline-block;width:14px;height:14px;border-radius:3px;margin-right:6px;vertical-align:-2px;background:var(--c)}
+table{border-collapse:collapse;width:100%;font-size:15px}td,th{text-align:left;vertical-align:top;padding:9px 12px 9px 0;border-bottom:1px solid var(--rule)}th{color:var(--mute);font-weight:600}td:first-child{font-weight:700}
+.mock{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:22px;margin-top:20px}
+figure{margin:0}figcaption{font-size:14px;color:var(--mute);margin-top:8px}
+.d{background:var(--card);border:1px solid var(--rule);border-radius:10px;padding:16px;font-size:14px;box-shadow:0 8px 24px #0002}
+.d h4{margin:0 0 6px;font-size:16px}.d p{margin:0 0 12px;color:var(--mute)}
+.o{border:1px solid var(--rule);border-radius:7px;padding:10px 12px;margin:7px 0;display:flex;justify-content:space-between;gap:10px}.o.on{background:var(--btn);color:var(--btnt);border-color:var(--btn);font-weight:700}
+.bs{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:14px}.bs span{border:1px solid var(--rule);border-radius:7px;padding:6px 12px}.bs .on{background:var(--btn);color:var(--btnt)}.bs .x{background:#b3261e;color:#fff;border-color:#b3261e}
+.l{display:grid;grid-template-columns:92px 46px minmax(0,1fr);gap:8px;padding:7px 0;border-bottom:1px solid var(--rule)}.l.h{color:var(--mute);font-weight:700;display:block}
+@media(max-width:640px){.ax span:nth-child(even){display:none}.r{grid-template-columns:46px minmax(0,1fr) 88px;gap:8px;font-size:13px}.stack thead{display:none}.stack tr{display:block;padding:10px 0;border-bottom:1px solid var(--rule)}.stack td{display:block;border:0;padding:2px 0}}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@600;700&family=Hanken+Grotesk:wght@400;600;700&display=swap">
+</head><body>
+<header class="band soft">
+<h1>Say which show it is, and half the tidying goes away</h1>
+<p class="lede"><span>A run should belong to a show on a schedule: its date, curtain, type, and matinee or evening. Anything else is a test, which keeps no record. Start asks which it is, and Stop asks whether to keep the run.</span></p>
+<p><span><strong>Status:</strong> <span id="status">agreed with Chris, 24 December 2026. Nothing is implemented yet.</span></span></p>
+<div id="bars"></div>
+<div class="key"><span style="--c:var(--pre)">Started, before Act 1</span><span style="--c:var(--act)">Act 1 to Down</span><span style="--c:var(--ink)">Curtain the run booked</span></div>
+<p style="font-size:14px;color:var(--mute)">The pantomime’s ten performances, from its synced copy of 19 December.</p>
+</header>
+
+<section class="band"><h2>What happens today</h2>
+<ul>
+<li><strong>Five of the seven evening shows are listed as matinees.</strong> The label comes from when the run was started, against 17:00, and you start between 45 minutes and two and a half hours before curtain up.</li>
+<li><strong>Two matinees booked a 17:30 curtain</strong>, on 13 and 19 December, so their pre-show countdown was five hours out. A show has one curtain time, and it still held the evening’s.</li>
+<li><strong>When Act 1 really began gets all ten right.</strong> The booked curtain would get those two matinees wrong.</li>
+<li><strong>Two evenings open with a stop of a few seconds</strong>, on 16 and 19 December: a Start, a Stop and a Start again, all kept as one run.</li>
+<li><strong>Read in the code:</strong> a Start resumes any run stopped that day, whatever it was for. A new run copies the last run’s type, so a test after a performance is a performance.</li>
+</ul>
+<h3>What a Stop leaves behind</h3>
+<div id="left"><p><strong>Reproduced</strong> on a throwaway desk running the pantomime: start, change things, stop.</p><ul>
+<li>A standby armed on Act 2 is still armed, so the real show’s Act 2 would open at that cue.</li>
+<li>Busk stacks started during the test keep running, such as the XMAS chases.</li>
+<li>A stack’s FX amount pulled down to 40% stays at 40%.</li>
+<li>A cue that sets a tempo changes the speed master’s <em>stored</em> tempo as well: Master 1 went from 139 to 120 for good.</li>
+<li>The test was recorded as a Performance, and the next Start carried it on.</li></ul>
+<p><strong>Read, not reproduced:</strong> playback faders, pads and cues held from pads also stay as they are.</p></div>
+</section>
+
+<section class="band soft"><h2>The proposal</h2>
+<div class="mock">
+<figure><div class="d"><h4>Start the show</h4><p>Saturday 19 December</p><div class="o on"><span>17:30 · Evening</span><span>Performance</span></div><div class="o"><span>Test</span><span>Not recorded</span></div><div class="bs"><span>Cancel</span></div></div><figcaption>The usual Start. The show due is picked, so it is Start then Enter. A surface’s GO never asks.</figcaption></figure>
+<figure><div class="d"><h4>Start the show</h4><p>Saturday 19 December</p><div class="o on"><span>Continue previous run</span><span>17:30 · stopped 18:02 in Act 1</span></div><div class="o"><span>17:30 · Evening</span><span>New run</span></div><div class="o"><span>Test</span><span>Not recorded</span></div><div class="bs"><span>Cancel</span></div></div><figcaption>The same dialog within 30 minutes of a Stop in Act 1. Later, the show due is picked.</figcaption></figure>
+<figure><div class="d"><h4>Stop the show?</h4><p>17:30 · Evening · Performance, running for 1 hour 32 minutes.</p><div class="o on"><span>Keep this run</span></div><div class="o"><span>Discard this run</span></div><div class="bs"><span>Cancel</span><span class="x">Stop show</span></div></div><figcaption>One Stop. Keep is always picked first. A test, or a run that has come down, has nothing to ask, so it is the plain Stop of today.</figcaption></figure>
+<figure><div class="d"><h4>Shows</h4><div class="l h">Coming up</div><div class="l"><span>Sat 19 Dec</span><span>17:30</span><span>Evening · Performance</span></div><div class="bs" style="justify-content:flex-start"><span>Add a show</span></div><div class="l h">Runs</div><div class="l"><span>Sat 19 Dec</span><span>12:30</span><span>Matinee · Performance</span></div><div class="l"><span>Fri 18 Dec</span><span>19:00</span><span>Evening · Performance</span></div></div><figcaption>The schedule sits above the runs, on the page that lists them now.</figcaption></figure>
+</div>
+<h3 style="margin-top:32px">The rules</h3>
+<table class="stack"><thead><tr><th>Part</th><th>Rule</th></tr></thead><tbody id="rules"></tbody></table>
+</section>
+
+<section class="band"><h2>The options</h2>
+<table class="stack"><thead><tr><th>Question</th><th>Recommended</th><th>Instead</th></tr></thead><tbody id="opts"></tbody></table>
+</section>
+
+<section class="band soft"><h2>Answers so far</h2><div id="ans"><ul><li><strong>Start asks</strong>, with the show due already picked. A surface’s GO takes what is picked.</li><li><strong>Matinee or Evening comes from the show</strong>, and can be changed on the run. A run with no show goes by when Act 1 began.</li><li><strong>A Start on a day with no show is a test</strong>, once the project has a schedule. A project that never had one works as today.</li><li><strong>The schedule syncs</strong>, as runs do.</li><li><strong>There is one Stop</strong>, which asks whether to discard the run. No separate reset.</li><li><strong>Start offers <em>Continue previous run</em></strong> when there is one.</li><li><strong>Every Stop also disarms standbys.</strong> Busk stacks, FX amounts, tempos and playback levels stay as now.</li><li><strong>Continue is picked first</strong> for 30 minutes after the Stop, once an act has begun; otherwise the show due is.</li><li><strong>Claude can read and change the schedule.</strong></li></ul></div><h2 style="margin-top:36px">Still open</h2><div id="open"><p>Nothing. The design is agreed.</p></div></section>
+
+<script>{
+const D=[["Fri 11","17:51","19:04","21:19","19:00",0],["Sat 12","11:27","12:34","14:44","12:30",0],["Sat 12","16:09","17:31","19:44","17:30",1],["Sun 13","11:46","12:32","14:43","17:30",0],["Sun 13","16:18","17:31","19:39","17:30",1],["Wed 16","17:06","19:04","21:16","19:00",0],["Thu 17","16:29","19:01","21:23","19:00",1],["Fri 18","16:32","19:04","21:18","19:00",1],["Sat 19","10:44","12:35","14:51","17:30",0],["Sat 19","16:28","17:31","19:50","17:30",1]];
+const x=t=>{const[h,m]=t.split(":");return(+h+m/60-10)/12*100};
+bars.innerHTML=D.map(([d,s,a,e,c,w])=>`<div class="r"><span>${d}</span><div class="t"><i class="p" style="left:${x(s)}%;width:${x(a)-x(s)}%"></i><i class="a" style="left:${x(a)}%;width:${x(e)-x(a)}%"></i><b style="left:${x(c)}%"></b></div><span class="${w?'w':''}">${w?'“Matinee”, wrong':x(a)<58?(c=="17:30"?'<span class="w">Wrong curtain</span>':'Matinee'):'Evening'}</span></div>`).join('')+`<div class="r"><span></span><div class="ax">${[12,14,16,18,20].map(h=>`<span style="left:${(h-10)/12*100}%">${h}:00</span>`).join('')}</div><span></span></div>`;
+const R=[
+["The schedule","Each entry is a date, a curtain time, a type, and Matinee or Evening, filled in from the curtain and changeable. Any operator can add, change or remove one."],
+["Which show is offered","The one on today’s show day that has not come down and whose curtain is nearest. The day turns at 04:00, as now. A run stopped in the last 30 minutes may come first: see Continuing a run."],
+["A test","Timed by the clock, kept nowhere. Picking a show or a type part way records it from its Start, as choosing a type does now."],
+["No schedule","A project with nothing scheduled, ever, starts and records as it does today, and Start asks only when there is a run to continue. Once it has a schedule, a Start with no show due and no run picked to continue is a test; a type chosen in the panel records it."],
+["Continuing a run","When today has a stopped run, Start offers <em>Continue previous run</em>. Once an act had begun, it is picked first for 30 minutes after the Stop, whatever show is due. After that, or if no act had begun, the show due is picked first, as a new run, even if it is the stopped run’s own show. Starting anew leaves the stopped run in the list. A test is never offered, nor is a run that came down, so a Start soon after the matinee’s last cue is the evening show."],
+["A GO from a surface","It takes what the dialog would have picked first."],
+["What a run books","The curtain, type and slot of its show, copied at Start, so a later edit of the schedule never rewrites a run."],
+["Matinee or Evening","Set by hand on the run’s report, else its show’s, else worked out from when Act 1 began, before or from 17:00. The runs already recorded need no change and read right."],
+["Stopping","One Stop, which also disarms every standby, on every stack. It acts on the stage the same way whichever you choose. Discarding deletes the run’s record, and any operator may do it. A run that came down is always kept; an admin can delete it from its report."],
+["New run","Its button goes from the show time panel, since Start now asks. The type list stays, with Not recorded."],
+["Claude","Can list, add, change and remove scheduled shows."],
+["Sync","The schedule and the slot sync, in one format change. An old snapshot, an undo and a clone leave the schedule alone, as they do runs."]];
+rules.innerHTML=R.map(([a,b])=>`<tr><td>${a}</td><td>${b}</td></tr>`).join('');
+const O=[
+["Choosing the show at a Start","Start on a screen asks. A surface’s GO takes what is picked first.","Never ask, with a <em>Next Start is for</em> choice kept beside Start: a press fewer, but a forgotten Test setting loses a performance’s record. Or ask only when it is unclear, such as two shows left today."],
+["Discarding a test","A choice in the Stop dialog.","A separate <em>Reset show</em>, putting back what changed since Start. Declined: two kinds of stop are confusing."],
+["What Stop clears","Every armed standby too, so a test never moves where the next show opens an act. The rest stays as now.","Leave all of it as now. Or also stop busk stacks and set FX amounts to 100%."],
+["How a run gets its slot","From its show, else from Act 1, and changeable by hand.","From its show only, with no hand setting. Or by hand only, blank until set."],
+["When a Start carries on a stopped run","You choose, in the Start dialog.","The desk decides, as now."],
+["Claude and the schedule","Claude can list, add, change and remove scheduled shows. ","Screens only."],
+["Does the schedule sync?","Yes, as runs do, so a second desk or a restore has it.","No: it stays on the desk it was typed into."]];
+opts.innerHTML=O.map(([a,b,c])=>`<tr><td>${a}</td><td>${b}</td><td>${c}</td></tr>`).join('');
+}</script>
+</body></html>
