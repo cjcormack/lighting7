@@ -30,6 +30,8 @@ const FIELD_SELECTOR =
  *    `PD-POPUP-AFTER-DRAG`, until the bar gained Set). Done in `onOpenAutoFocus` rather than in
  *    an effect, because Radix's own auto-focus is a *parent* effect and parent effects run after a
  *    child's — a focus set from inside the content would be taken straight back off it.
+ *    A field holding the character that opened the editor (`data-seeded`) is focused but **not**
+ *    selected, so the next key follows that character rather than replacing it.
  *  - **Enter in any field applies and closes.** Every field on this desk writes as it is typed
  *    (`useNumberFieldDraft`), so there is nothing left to flush: Enter is the operator saying
  *    "that's the value", which is the editor's job done.
@@ -50,6 +52,7 @@ const FIELD_SELECTOR =
  */
 export function useEditorKeyboard({
   autoFocus = true,
+  startAt,
   onDone,
 }: {
   /**
@@ -62,6 +65,8 @@ export function useEditorKeyboard({
    * bar's Set or a keystroke makes no difference to focus, only to [seeding][numericSeed].
    */
   autoFocus?: boolean
+  /** The field focused on open, where it is not simply the first — the Controls cell's shared control. */
+  startAt?: (field: HTMLInputElement) => boolean
   /** Enter: the operator is finished. Every caller closes; nothing else has to happen. */
   onDone: () => void
 }): {
@@ -87,14 +92,18 @@ export function useEditorKeyboard({
   const focusable = autoFocus && form === 'popover'
   const focusableRef = useRef(focusable)
   focusableRef.current = focusable
+  const startAtRef = useRef(startAt)
+  startAtRef.current = startAt
 
   const onOpenAutoFocus = useCallback(
     (event: Event) => {
       if (!focusableRef.current) return
-      const first = fields()[0]
+      const all = fields()
+      const first = (startAtRef.current && all.find(startAtRef.current)) ?? all[0]
       if (!first) return
       event.preventDefault()
       first.focus()
+      if (first.dataset.seeded != null) return
       // `select()` is a no-op on a number input in some engines and throws in none of them —
       // `setSelectionRange` is the one that throws there, which is why it is not used.
       first.select()

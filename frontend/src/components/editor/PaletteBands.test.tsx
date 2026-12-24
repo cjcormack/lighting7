@@ -69,6 +69,8 @@ vi.mock('@/hooks/useFixtureLookup', () => ({
       attributes: [
         { type: 'slider', name: 'dimmer' },
         { type: 'slider', name: 'zoom' },
+        { type: 'setting', name: 'mode' },
+        { type: 'setting', name: 'gobo' },
       ],
     })),
     fixtureTypes: [],
@@ -99,6 +101,7 @@ vi.mock('@/components/programmer/NewPaletteFromSelectionSheet', () => ({
 
 const { SliderCell } = await import('@/components/fixtures-list/cells/SliderCell')
 const { PositionCell } = await import('@/components/fixtures-list/cells/PositionCell')
+const { ControlsCell } = await import('@/components/fixtures-list/cells/ControlsCell')
 const { SettingCell } = await import('@/components/fixtures-list/cells/SettingCell')
 const { paletteCarries } = await import('./PaletteBands')
 const { PressCueContext } = await import('@/components/press/pressCue')
@@ -351,6 +354,73 @@ describe('the Palettes band', () => {
     gobo()
     expect(screen.getByRole('option', { name: 'Open' })).toBeInTheDocument()
     expect(document.querySelector('[data-palette-band]')).toBeNull()
+  })
+})
+
+describe('a Controls cell’s FX band', () => {
+  const FOG_CONTROL = sliderProp('fog', 'other', chan(7), { displayName: 'Fog' })
+  const MACRO = settingProp('macro', 'led_macro', chan(8), [
+    { name: 'off', level: 0, displayName: 'Off' },
+    { name: 'auto', level: 100, displayName: 'Auto' },
+  ])
+  const MODE = { ...MACRO, name: 'mode', displayName: 'Mode', channel: chan(9) }
+  const element = (over: Partial<React.ComponentProps<typeof ControlsCell>> = {}) => {
+    const resolution = { kind: 'controls' as const, attributes: [FOG_CONTROL, MACRO, MODE] }
+    return (
+      <ControlsCell
+        value={{ kind: 'controls', isUniform: true, controls: resolution.attributes.map((attribute) => ({ attribute })) }}
+        resolutions={[resolution]}
+        batch={{ count: 2, skipped: 0, resolutions: [resolution], targets: HEADS }}
+        projectId={1}
+        autoOpen
+        keyboardSeed={null}
+        onCommit={() => {}}
+        onBeginEdit={() => {}}
+        {...over}
+      />
+    )
+  }
+  const cell = (over?: Partial<React.ComponentProps<typeof ControlsCell>>) => render(element(over))
+  const openFx = () => fireEvent.click(screen.getByRole('button', { name: /^FX/ }))
+
+  it('opens the picker on Controls, masked as Beam, on the first step control until one is touched', () => {
+    cell()
+    openFx()
+    expect(picker).toHaveBeenLastCalledWith(
+      expect.objectContaining({ library: 'fx', open: true, family: 'BEAM', pickerFamily: 'CONTROLS', attribute: 'macro' }),
+    )
+  })
+
+  it('follows the control last touched', () => {
+    cell()
+    fireEvent.pointerDown(document.querySelector('[data-control="mode"]')!)
+    openFx()
+    expect(picker).toHaveBeenLastCalledWith(expect.objectContaining({ open: true, attribute: 'mode' }))
+  })
+
+  it('lists the FX running on any of its controls, whichever was last touched', () => {
+    fx.active = [
+      makeActiveFx({ id: 4, fxType: 'SlotSteps', targetKey: 'hex-1', attribute: 'mode' }),
+      makeActiveFx({ id: 5, fxType: 'SlotSteps', targetKey: 'hex-1', attribute: 'gobo' }),
+    ]
+    cell()
+    const running = () => [...document.querySelectorAll('[data-band-effect]')].map((chip) => chip.getAttribute('data-band-effect'))
+    expect(running()).toEqual(['4'])
+    fireEvent.pointerDown(document.querySelector('[data-control="fog"]')!)
+    expect(running()).toEqual(['4'])
+  })
+
+  it('lists the FX the cue stores on any of its controls', () => {
+    const onMode = { targetType: 'fixture', targetKey: 'hex-1', fxType: 'SlotSteps', family: 'beam', attribute: 'mode', parameters: {} }
+    const cue = { projectId: 1, cueId: 3, cueLabel: 'Q2', readOnly: false, layered: new Set<string>(), effects: [onMode] }
+    render(<PressCueContext.Provider value={cue as never}>{element({ projectId: undefined })}</PressCueContext.Provider>)
+    expect(document.querySelectorAll('[data-band-stored-effect]')).toHaveLength(1)
+  })
+
+  it('draws no band where there is no press door', () => {
+    cell({ projectId: undefined })
+    expect(document.querySelector('[data-effects-band]')).toBeNull()
+    expect(document.querySelector('[data-control="fog"]')).not.toBeNull()
   })
 })
 

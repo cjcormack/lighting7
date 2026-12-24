@@ -143,8 +143,10 @@ Release folds to its glyph and the scope line drops the fade.
   `lib/stepFx.ts`, which never resolves — the desk does, per head): Palette Steps on that
   family's palettes, in name order, its master by the family; Slot Steps on the row's
   setting — from any other row the gobo wheel where the head has one, else its first setting — on
-  its first two slots past its open one. Neither can be forked (the FX Library says why), and *Save
-  as palette…* banks one by its palettes' family or as Beam on its setting (`stepFxPaletteShape`). The editor edits their lists with
+  its first two slots past its open one. It is listed under Controls too where a head has a step
+  control, and there lands only on one: the row's own, else the first. Opened from a control, the
+  picker stays on Controls even where nothing is listed. Neither can be forked (the FX Library says
+  why), and *Save as palette…* banks one by its palettes' family or as Beam on its setting (`stepFxPaletteShape`). The editor edits their lists with
   `FxStepListPickers.tsx` — `paletteList` (palettes by reference, one family once one is chosen)
   and `slotList` (the setting's options, a name the head lacks dashed; on an FX palette every
   patched head's options of the setting it names, `rigSettingUnion`, with typed names besides). **A tap is the start**: the FX runs at once with its
@@ -856,8 +858,10 @@ editor** — there is nowhere to step to, and a type-ahead may want the characte
 **The panel behaves the same however it was opened** — the selection bar's Set, a keystroke, or a
 double click on the cell. The first field is focused in all of them, and that is
 not a nicety: *drag three dimmer cells, Enter, type `128`, Enter* is the ordinary desk gesture, and
-it only works if the open leaves the field focused. A first cut focused the field only for a
-keystroke, on the reasoning that a tap must not summon the on-screen keyboard, and quietly broke
+it only works if the open leaves the field focused. Its value is selected, for the next key to
+replace, except where a typed character opened the editor and is already in the field
+(`data-seeded`): then the next key follows it, so *7*, *5*, *Enter* is 75. A first cut focused the
+field only for a keystroke, on the reasoning that a tap must not summon the on-screen keyboard, and quietly broke
 exactly that. Refuse any change that makes focus a function of the gesture again.
 
 **A released drag opens nothing, and neither does a single click.** The drag half went first
@@ -890,8 +894,8 @@ though it had been typed there — every field on this desk writes as it is type
 simply ignores one (`numericSeed`). `#` and `,` went with the grammar — there is no hex to start,
 and comma now means something inside an editor.
 
-**`SettingCell` is a type-ahead** above three options (below that there is nothing to narrow): the
-filter matches on display name, ↑/↓ move the highlight, and Enter takes the highlighted option —
+**`SettingCell` is a type-ahead** from three options (below that there is nothing to narrow), or at
+any length where a typed character opened it: the filter matches on display name, ↑/↓ move the highlight, and Enter takes the highlighted option —
 the top match by default. An Enter that matches nothing is swallowed rather than closing, because
 closing would throw away a search halfway through being fixed. It answers Enter and the arrows
 itself and says so with `preventDefault()`, which is how the shared wrapper knows to stand aside.
@@ -1250,8 +1254,8 @@ a selection's editor now that a drag opens nothing.
 cell editors. The column comes from the selection — `SpreadPopover` takes one `SpreadColumn` per
 selected column, targets in visible row order, from the same `columnTargets` expansion
 `commitToCells`, Backspace and the batch count use — and answers the panel's family from it; a
-chooser is drawn only when the selection spans a desk-resolved plan and the raw Speed one. Focus
-follows: with one column the first question is From and it is focused on open; with several it is
+chooser is drawn only where the selection gives several plans: the desk-resolved one, the raw Speed
+one, and a raw one for each control of the Controls column. Focus follows: with one plan the first question is From and it is focused on open; with several it is
 still *which*, so nothing is. Enter still *applies*, since Fan is the one panel here that does
 not write as it is edited until Live is on. Every list *also* offers the whole-selection row Fan
 (`spreadColumnsForTargets`), drawn in the toolbar's `actions` slot with nothing selected but rows
@@ -1495,9 +1499,20 @@ one control reads it at 0 too, muted.
   every cell, so it lands in Local, in a focused Look's rows and in a cue's own rows alike, and a head in
   the batch without that control is skipped. The commit throttle keys a control commit by its control
   (`commitKeySuffix`), so two controls set inside one window both land.
-- **⌫ releases every control in the cell**; a typed character opens the editor with a line saying to
-  type into one control, since the cell has no one number. The column does not spread, and it is
-  filed under Beam for a layer's mask, where the desk files every control category.
+- **A typed character lands where the marquee's heads share exactly one control**, a row of fog machines:
+  it starts that control's percent field, or a step control's type-ahead. The level is written on Enter,
+  not as it is typed, and Enter then closes the editor. Where the heads share several, or none, the
+  editor opens with a line saying so and seeds nothing.
+- **Fan asks which control** (`useMarqueeSpreadPlans`): one raw plan for each control two or more heads or
+  elements in the marquee have, chosen in the panel's *Column to fan*, or named in its label line where
+  there is only one. It writes raw bytes, as Speed does, and skips the heads without that control. A step
+  control fans as bytes too, each landing on the option whose range holds it.
+- **FX… opens the picker on Controls** (`PaletteBands`' `pickerFamily`), and Slot Steps starts on the
+  control last touched in the editor, or the first step control before any is. The press stays masked to
+  Beam, where the desk files every control category, as it does for a layer's mask. No FX in the library
+  runs on a level such as fog, and the picker says so. The band lists the FX running or stored on any
+  control in the cell.
+- **⌫ releases every control in the cell.**
 - **The cue editor's Values tab shows it wherever a row has a control**, as it shows every column a
   row takes. A group row draws, reads and writes only the controls every member with controls has, each
   written against the first member with it; ⌫ there releases every control row the group holds,

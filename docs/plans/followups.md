@@ -3523,6 +3523,12 @@ file's git history; durable mechanism notes belong in `docs/*-engineering.md`.
 
 ### 2026-12
 
+- `AP-CONTROLS-SPREAD` — Fan over a Controls marquee asks which control, then fans that one as raw bytes
+  (after-panto plan session 7).
+- `AP-CONTROLS-TYPED` — a character typed at Controls cells that share exactly one control starts that
+  control's field (after-panto plan session 7).
+- `AP-CONTROLS-FX` — a Controls cell's editor opens the FX picker on Controls, Slot Steps on the control
+  last touched (after-panto plan session 7).
 - `AP-WAL-ON-QUIT` — *Quit desk* and a SIGTERM write what is pending and close the database, so
   `lighting7.db` is left whole with no `-wal` beside it (after-panto plan session 5).
 - `AP-HTP-LOOSE-DIP` — a cue coming in crosses with each cue going out on its own, and every other hold on

@@ -175,6 +175,7 @@ export const OptionCell = memo(function OptionCell({
             aria-controls={listId}
             aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
             aria-label={`Filter ${label} options`}
+            data-seeded={keyboardOpen ? '' : undefined}
             placeholder="Type to filter"
             spellCheck={false}
             autoComplete="off"

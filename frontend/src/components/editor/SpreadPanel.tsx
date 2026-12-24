@@ -59,8 +59,8 @@ import { getPositionPadMode, setPositionPadMode, usePositionPadMode, type Positi
  *   interpolates an intent** — only the desk knows a group's member order, each head's range, which
  *   cells a fixture has and what a colour means on a head with amber — and `spreadIntent.test.ts`
  *   pins that this file reaches `spreadPlans.ts` only for the raw arm below.
- * - **`raw`** — bytes on a column outside that vocabulary, Speed today (D15): the client's own walk,
- *   under the same Curve · Order · Runs · Over controls.
+ * - **`raw`** — bytes on a column outside that vocabulary, Speed (D15) or one of the Controls column's
+ *   controls: the client's own walk, under the same Curve · Order · Runs · Over controls.
  * - **`address`** — From · Step in visible order, the patch list's walk and its landing line.
  * - **`duration`** — From · To with the curve row, the cue sheet's fade times.
  *
@@ -724,7 +724,7 @@ export function SpreadPanel({
   const selectionKey = useMemo(
     () =>
       intentPlan == null
-        ? `${activePlan?.kind ?? ''}:${activePlan?.count ?? 0}`
+        ? `${activePlan?.kind ?? ''}:${activePlan?.col ?? ''}:${activePlan?.count ?? 0}`
         : `${intentPlan.fanScope ?? 'local'}#${intentPlan.targets.map((t) => `${t.type}:${t.key}`).join('|')}`,
     [intentPlan, activePlan],
   )
@@ -1146,7 +1146,7 @@ export function SpreadPanel({
           said which column, and a select with one option is a control that cannot be used. */}
       {spreadable.length > 1 && (
         <Select value={activePlan?.col ?? ''} onValueChange={(v) => setColumn(v)}>
-          <SelectTrigger size="sm" className="w-32" aria-label="Column to fan">
+          <SelectTrigger size="sm" className="max-w-full min-w-32" aria-label="Column to fan">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

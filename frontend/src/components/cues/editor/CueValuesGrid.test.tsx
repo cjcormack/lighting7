@@ -970,9 +970,46 @@ describe('CueValuesGrid', () => {
     expect(await saved(1)).toEqual([{ targetType: 'fixture', targetKey: 'jett-1', attribute: 'fog', value: '128', sortOrder: 0 }])
 
     data.cues.set(1, cue(1, [{ targetType: 'fixture', targetKey: 'jett-1', attribute: 'fog', value: '128', sortOrder: 0 }]))
-    fireEvent.keyDown(window, { key: 'Escape' })
     fireEvent.keyDown(window, { key: 'Backspace' })
     expect(await saved(2)).toEqual([])
+  })
+
+  it('a character typed at a Controls cell lands in its one control, and the editor offers FX', async () => {
+    rig.fixtures = [makeFixture('jett-1', [sliderProp('fog', 'other', chan(40), { displayName: 'Fog' }), sliderProp('dimmer', 'dimmer', chan(41))], { name: 'Jett' })]
+    data.cues.set(1, cue(1, [{ targetType: 'fixture', targetKey: 'jett-1', attribute: 'fog', value: '255', sortOrder: 0 }]))
+    render(<Editor cueId={1} />)
+    selectCell(1, 'fixture:jett-1', 'controls')
+    fireEvent.keyDown(window, { key: '5' })
+    const field = await screen.findByRole('spinbutton', { name: 'Fog percent' })
+    expect(field).toHaveValue(5)
+    expect(document.querySelector('[data-effects-band="BEAM"]')).not.toBeNull()
+    fireEvent.keyDown(field, { key: 'Enter' })
+    expect(await saved(1)).toEqual([{ targetType: 'fixture', targetKey: 'jett-1', attribute: 'fog', value: '13', sortOrder: 0 }])
+  })
+
+  it('fans one control across cue rows', async () => {
+    rig.fixtures = ['jett-1', 'jett-2'].map((key, i) => makeFixture(key, [sliderProp('fog', 'other', chan(40 + i), { displayName: 'Fog' })], { name: key }))
+    data.cues.set(1, cue(1, []))
+    const probe: { plans?: ReturnType<typeof useMarqueeSpreadPlans> } = {}
+    function Probe() {
+      probe.plans = useMarqueeSpreadPlans({ columns: [{ col: 'controls', targets: rig.fixtures as never }], projectId: 1 })
+      return null
+    }
+    render(
+      <Editor cueId={1}>
+        <EditorContextProvider value={{ kind: 'cue', cueId: 1 }}>
+          <Probe />
+        </EditorContextProvider>
+      </Editor>,
+    )
+    const plan = probe.plans!.plans[0]
+    act(() => {
+      if (plan.kind === 'raw') plan.apply([10, 200], 'HEADS')
+    })
+    expect(await saved(1)).toEqual([
+      { targetType: 'fixture', targetKey: 'jett-1', attribute: 'fog', value: '10', sortOrder: 0 },
+      { targetType: 'fixture', targetKey: 'jett-2', attribute: 'fog', value: '200', sortOrder: expect.any(Number) },
+    ])
   })
 
   it('draws a group\'s Controls cell only for the controls its members share, and ⌫ there releases every member\'s', async () => {

@@ -10,9 +10,8 @@ import type { SpreadCurve, SpreadOrder } from '@/store/programmerOps'
  *
  * - **addresses** — the patch list's From · Step ([walkAddresses]);
  * - **fade times** — the cue sheet's From · To over a curve ([spreadDurations]);
- * - **raw bytes** on a column outside the vocabulary — Speed today, and only Speed ([rawValues],
- *   D15: `fanValues` renamed and kept for that one column; if Speed ever stops offering Spread this
- *   goes with it).
+ * - **raw bytes** on an attribute outside the vocabulary — Speed, or one control of the Controls column
+ *   ([rawValues], D15).
  *
  * `fanColours` is deleted: a colour spread is desk-resolved, in Lab, per head. What was
  * `sheet/fanMath.ts` is this file.

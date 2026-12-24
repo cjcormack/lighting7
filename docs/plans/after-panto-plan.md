@@ -91,8 +91,8 @@ title*. Never merge a later session's PR before an earlier one.
 | 3 | Loose holds under a crossfade | merged | `claude/zen-hypatia-ibfw1x` | [#608](https://github.com/cjcormack/lighting7/pull/608) | `f740894c1` |
 | 4 | Design: show schedule, reset and a run's slot | merged | `claude/happy-pascal-bux28o` | [#609](https://github.com/cjcormack/lighting7/pull/609) | `46b7a71d1` |
 | 5 | The WAL on quit | merged | `claude/vibrant-franklin-oufzrc` | [#611](https://github.com/cjcormack/lighting7/pull/611) | `65313bf02` |
-| 6 | Design: GO and surface latency | in review | `claude/happy-cannon-rayclx` | | |
-| 7 | Controls column: Spread, typed values and FX | planned | | | |
+| 6 | Design: GO and surface latency | merged | `claude/happy-cannon-rayclx` | [#612](https://github.com/cjcormack/lighting7/pull/612) | `2e0ebc968` |
+| 7 | Controls column: Spread, typed values and FX | in review | `claude/gracious-darwin-kunh6o` | | |
 | 8 | Design: Looks inside a cue | planned | | | |
 | 9 | Fog by name | planned | | | |
 | 10 | Design: sync beside a show | planned | | | |
@@ -388,8 +388,9 @@ releases controls one at a time; these are what it left out.
 ### `AP-CONTROLS-SPREAD`
 
 **Spread across the Controls column.** A marquee over Controls cells offers no Spread
-(`spreadAttributeForColumn` answers null, and `SpreadPopover`'s `SPREAD_COLUMNS` leaves it out),
-because a Controls cell is several properties and Spread spreads one. **Then**: let Spread ask which
+(`spreadAttributeForColumn` answers null and `useMarqueeSpreadPlans` builds a raw plan for Speed alone;
+`SPREAD_COLUMNS` is only the plain lists' row selection), because a Controls cell is several properties
+and Spread spreads one. **Then**: let Spread ask which
 control first, and spread that one as raw bytes, as the Speed column does (editor-kit plan D15).
 
 ### `AP-CONTROLS-TYPED`
@@ -404,7 +405,8 @@ several.
 
 **Starting an FX from the Controls column.** The column has no FX lens or picker of its own, and a
 controls cell's FX are started from the fixture sheet's tray. **Then**: open `FxPicker` on the Controls
-family from the cell, its Slot Steps on the control the editor last touched.
+family from the cell, its Slot Steps on the control the editor last touched. Slot Steps is filed under
+Beam and listed under Controls by the `setting` sentinel, which the picker has to resolve to that control.
 
 ### `AP-CONTROLS-TIMELINE`
 
