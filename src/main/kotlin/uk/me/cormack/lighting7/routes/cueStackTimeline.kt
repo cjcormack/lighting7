@@ -57,15 +57,16 @@ internal fun Route.routeApiRestCueStackTimeline(state: State) {
  * [stack]'s timeline, from one read per child table across all of its cues. [fixtures] is the live
  * patch when [project] is current, else null: `heads` and the families read off a fixture are the
  * live rig's, so a project that is not running answers its targets unexpanded and its families from
- * effect categories alone. Must run inside a transaction.
+ * effect categories alone. [only] narrows the entries to those cues'. Must run inside a transaction.
  */
 internal fun cueStackTimeline(
     stack: DaoCueStack,
     project: DaoProject,
     fixtures: Fixtures?,
     registry: FxRegistry,
+    only: Set<Int>? = null,
 ): CueStackTimelineDto {
-    val entries = entriesOf(stack)
+    val entries = entriesOf(stack).filter { only == null || it.cueId in only }
     val cueIds = entries.mapNotNull { it.cueId }.distinct()
     val cueRefs = cueIds.map { EntityID(it, DaoCues) }
     val layersByCue = if (cueIds.isEmpty()) emptyMap() else {

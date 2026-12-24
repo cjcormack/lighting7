@@ -47,6 +47,32 @@ A transaction with no origin is **untracked** (D14): the debounced tempo flush
 `WriteOrigin.Kind.UNTRACKED`, which `ProjectManager.switchProject` runs under so that a switch a
 request sets off is no one's gesture.
 
+### Change ids
+
+A window that hears nothing back about a save cannot know whether it landed. So it names each change
+with an `X-Change-Id`, and `history/SavedChanges.kt` remembers, per project, the last 64 ids that saved,
+each with its answer. The REST door claims the id before the handler runs:
+
+- a new id runs, outside the reach of the browser's cancellation, and is remembered if it saved;
+- an id already saved gets the first answer again, its `X-History-Entry` and `X-Saved-Revision` included;
+- an id still running waits for that run's answer;
+- a refused one is forgotten, so sending it again tries it again;
+- a dropped one (below) is refused, 409 `CHANGE_DROPPED`.
+
+The ids are runtime memory with the history: a restart or a clear point drops the answers. `stateOf`
+(`GET …/history/changes/{id}?ageMs=`) then answers `UNKNOWN` for any change sent before that, and the
+window compares the desk's state with the change instead ([ui-saving.md](../frontend/docs/ui-saving.md)).
+
+**Asking settles an id.** After a pause the question can be read before the request it asks about, and
+the operator may have discarded or undone the change by the time that request is read. So an id answered
+`UNSAVED` or `UNKNOWN` is dropped under the same lock as the claim, with the answer it was given. A clear
+point keeps the dropped ids and adds those it forgets the answers of, so none is applied a second time.
+The last 1,024 are kept for each project. A window sends the change again under a new id.
+
+`HistoryService` counts the saves the journal sees, from a start taken from the clock so that a
+restarted desk counts above the one before it. A read answers the count from before its handler ran as
+`X-Saved-Revision`, so the count is never more than the read holds.
+
 ## The record cache
 
 `HistoryService` (`history/HistoryService.kt`, `State.history`) holds, per project, every record the
@@ -94,8 +120,13 @@ first write and after its last — the source, the window, the request id and th
   entry's records, within 1.5 s of its last write, folds into it: a dragged pad, a nudged park, the cue
   editor's flushes, a create and the rename that follows it.
   A request that calls `historyOwnEntry()` (`WriteOrigin.ownEntry`) is never merged: its commit folds
-  into no entry, and its entry (`HistoryEntry.alone`) takes no later request's. `timeline/edit` is the
-  one caller, since each Timeline gesture is one Undo (timeline-rig plan D23).
+  into no entry, and its entry (`HistoryEntry.alone`) takes no later request's. `timeline/edit` calls it,
+  since each Timeline gesture is one Undo (timeline-rig plan D23), and so does any write with a change
+  id (below), since changes held through a stall arrive together and are still one gesture each.
+- **One gesture saved as it goes.** A write whose `X-Change-Gesture` is the newest entry's
+  (`HistoryEntry.gesture`), from the same source and touching the same records, folds into it however
+  late it arrives. The window times the gesture as the edits are made: a drag's or a typed note's saves
+  name one gesture while each follows the last within 1.5 s.
 - A record that ends as it began drops out of its entry; an entry left with none is removed.
 - **Redo branches (D10).** A new entry from a source drops that source's undone entries.
 - **Caps (D5).** 500 entries or 32 MB of images per project; the oldest go first.

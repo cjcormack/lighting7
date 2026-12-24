@@ -180,6 +180,8 @@ export interface StackMoveInDarkPlan {
   rigLoaded: boolean
   entries: MoveInDarkPlanEntry[]
   summary: { heads: number; cues: number; live: number; off: number }
+  /** The desk's saved revision the read holds at least; absent from an older desk. */
+  revision?: number
 }
 
 export interface MoveInDarkPlanEntry {

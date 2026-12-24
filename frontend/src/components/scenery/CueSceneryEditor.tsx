@@ -1,7 +1,9 @@
+import type { saveCueWrite } from '@/components/cues/editor/queuedCueSave'
 import { useMemo, type RefObject } from 'react'
 import { EditorSurface } from '@/components/editor/EditorSurface'
 import { SceneryEditor } from '@/components/scenery/SceneryEditor'
 import { summariseSceneryState } from '@/lib/scenery'
+import { cueField } from '@/hooks/useSentValue'
 import { useProjectCueQuery } from '@/store/cues'
 import { useSetCueSceneryMutation } from '@/store/scenery'
 import { useStageElementListQuery } from '@/store/stageElements'
@@ -19,6 +21,8 @@ export interface CueSceneryEditorCue {
   entryId?: number
   /** The cue's own changes, off the stack list — what the editor edits. */
   scenery?: SceneryChange[]
+  /** What [scenery]'s read holds of this window's writes, off a read of the cue (`Cue.writesHeld`). */
+  writesHeld?: number
 }
 
 /**
@@ -68,11 +72,16 @@ export function CueSceneryEditorBody({
   projectId,
   cue,
   idPrefix = `cue-${cue.id}-scenery-surface`,
+  saveWith,
+  disabled,
 }: {
   projectId: number
   cue: CueSceneryEditorCue
   /** Its fields' ids — a host with several editors of one cue open gives each its own. */
   idPrefix?: string
+  /** Sends a save the host's way — the cue editor's goes through the window's queue. */
+  saveWith?: typeof saveCueWrite
+  disabled?: boolean
 }) {
   const { currentData: details } = useProjectCueQuery({ projectId, cueId: cue.id, entryId: cue.entryId })
   const { data: elements } = useStageElementListQuery(projectId)
@@ -94,11 +103,18 @@ export function CueSceneryEditorBody({
       {tracked && <p className="text-[11px] text-muted-foreground">Tracked into it: {tracked}</p>}
       <SceneryEditor
         projectId={projectId}
+        owner={cueField(projectId, cue.id, 'scenery')}
         scenery={cue.scenery ?? EMPTY_SCENERY}
+        writesHeld={cue.writesHeld}
         withTime
         addLabel="Add change"
         idPrefix={idPrefix}
-        onSave={(scenery) => setCueScenery({ projectId, cueId: cue.id, scenery }).unwrap()}
+        disabled={disabled}
+        onSave={(scenery, field) =>
+          saveWith == null
+            ? setCueScenery({ projectId, cueId: cue.id, scenery }).unwrap()
+            : saveWith({ projectId, cueId: cue.id, entryId: cue.entryId, label: cueLabel(cue) }, 'scenery', (changeId, gesture) => setCueScenery({ projectId, cueId: cue.id, changeId, gesture, scenery }), field)
+        }
       />
       <p className="text-[11px] text-muted-foreground">
         Saves as you go. A blank time moves with the cue&apos;s fade.

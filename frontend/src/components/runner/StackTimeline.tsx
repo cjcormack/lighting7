@@ -132,6 +132,11 @@ import { editorIsOpen } from '@/components/editor/EditorSurface'
 import type { SheetKeyRefusal } from '@/components/sheet/useSheetKeyboard'
 import { CueEditorPane, cuePaneOpenStore, useCuePaneOpen } from './CueEditorPane'
 import { paneContentOf, useHeldPaneContent } from './cuePaneContent'
+import { SaveBanner } from '@/components/saves/SaveBanner'
+import { useSaveState } from '@/hooks/useSaveState'
+import { cachedLook } from '@/store/looks'
+import { timelineCellKey } from '@/lib/stackTimeline/pendingEdits'
+import type { PredictContext } from '@/lib/stackTimeline/predict'
 import { UnlockShowDialog } from './UnlockShowDialog'
 import { TimelineRigPopover } from './TimelineRigPopover'
 import { TimelineFxPickPopover } from './TimelineFxPickPopover'
@@ -248,7 +253,8 @@ export interface StackTimelineProps {
  * from a neighbour joins its run — and the bar's *On · Off · Fill ↓ · Replace with… · Settings…* act
  * on a range, as does a cell's context menu (timeline-rig plan D17). A rig cell's state copies (⌘C),
  * pastes (⌘V), drags from either edge and fills down as `stateCopy` ops the desk resolves (§3.3).
- * **Every gesture is one request** to `timeline/edit` (`useTimelineEdits`), nothing is sent to
+ * **Every gesture is one request** to `timeline/edit` (`useTimelineEdits`), drawn as it is made and
+ * marked only where the desk is behind or alone can say (`docs/ui-saving.md`); nothing is sent to
  * the stage, and the desk makes it a History entry of its own, which the toast's *Undo* and the
  * desk's ⌘Z take back (D23). Locked, the cells read and every write asks to unlock.
  *
@@ -278,15 +284,13 @@ export function StackTimeline({
   placesByCue,
 }: StackTimelineProps) {
   const navigate = useNavigate()
-  const { data: timeline, fulfilledTimeStamp: timelineRead } = useCueStackTimelineQuery({ projectId, stackId: stack.id })
+  const { data: timelineReadData, fulfilledTimeStamp: timelineRead } = useCueStackTimelineQuery({ projectId, stackId: stack.id })
   /** The stack's rig columns (timeline-rig plan §3.1) and each cue's cell in them (§3.2). */
-  const { data: rigRead, fulfilledTimeStamp: rigReadAt } = useCueStackTimelineRigQuery({ projectId, stackId: stack.id })
-  /** When the stack's cues were last read: a dry run over older ones is asked again. */
-  const readVersion = Math.max(timelineRead ?? 0, rigReadAt ?? 0)
+  const { data: rigReadData, fulfilledTimeStamp: rigReadAt } = useCueStackTimelineRigQuery({ projectId, stackId: stack.id })
   const { data: storedRig } = useCueStackRigColumnsQuery({ projectId, stackId: stack.id })
   const [setRigColumns] = useSetCueStackRigColumnsMutation()
   /** The stack's Move in dark plan — the *Dark* column's spans and each target's read-out. */
-  const { data: darkPlan } = useCueStackMoveInDarkQuery({ projectId, stackId: stack.id })
+  const { data: darkReadData } = useCueStackMoveInDarkQuery({ projectId, stackId: stack.id })
   const { data: fixtures } = useVisibleFixtureListQuery()
   const { data: groups } = useGroupListQuery()
   const { data: elements } = useStageElementListQuery(projectId)
@@ -316,6 +320,34 @@ export function StackTimeline({
     const members = new Map((groups ?? []).map((g) => [g.name, g.memberKeys ?? []]))
     return { parentByCell, cellsOf, members }
   }, [fixtures, groups])
+
+  /** What a gesture's result is worked out from in this window, besides the stack. */
+  const predictFrom = useMemo<PredictContext>(() => {
+    const byId = new Map((palettes ?? []).map((p) => [p.id, { ...p, rows: p.rows ?? [] }]))
+    return {
+      rig: {
+        members: (group) => rig.members.get(group),
+        cellsOf: (fixture) => rig.cellsOf.get(fixture),
+        parentOf: (key) => rig.parentByCell.get(key),
+      },
+      palette: (id) => byId.get(id),
+      look: (id) =>
+        timelineReadData?.entries.flatMap((e) => e.layers).find((l) => l.source.kind === 'LOOK' && l.source.id === id)?.source ??
+        cachedLook(projectId, id),
+      fxNamed: (uuid) => {
+        const copied = timelineClipboard.getSnapshot()?.cells.find((c) => c.column.kind === 'fx' && c.column.fxUuid === uuid)?.column
+        return copied?.kind === 'fx' ? copied : undefined
+      },
+    }
+  }, [palettes, projectId, rig, timelineReadData])
+  const reads = useMemo(() => ({ timeline: timelineReadData, rig: rigReadData, dark: darkReadData }), [darkReadData, rigReadData, timelineReadData])
+  const edits = useTimelineEdits(projectId, stack.id, reads, predictFrom)
+  const { timeline, rig: rigRead, dark: darkPlan, waiting } = edits.view
+  /** When the stack's cues were last read or answered: a dry run over older ones is asked again. */
+  const readVersion = `${timelineRead ?? 0}|${rigReadAt ?? 0}|${edits.version}`
+  /** The cells to mark as not saved: none while saves keep up. */
+  const { phase } = useSaveState()
+  const unsaved = phase === 'idle' || phase === 'saving' ? null : edits.view.unsaved
 
   const names = useMemo<TimelineNames>(() => {
     const fixtureNames = new Map((fixtures ?? []).map((f) => [f.key, f.name]))
@@ -486,8 +518,6 @@ export function StackTimeline({
   const askToUnlock = useCallback(() => setUnlockAsked(true), [])
   /** Locked, a write asks to unlock — where the lock is the operator's to lift. */
   const refuseVerb = locked && onRequestUnlock ? askToUnlock : undefined
-  const drawnFrom = useMemo(() => ({ timeline, rig: rigRead }), [rigRead, timeline])
-  const edits = useTimelineEdits(projectId, stack.id, drawnFrom)
   /** The Timeline's clipboard, shared by the desk's windows on this machine (D16). */
   const clip = useSyncExternalStore(timelineClipboard.subscribe, timelineClipboard.getSnapshot, timelineClipboard.getServerSnapshot)
   /** Each FX row by its uuid, what an FX op names: this stack's, and a copied one from another stack by the clipboard. */
@@ -520,16 +550,20 @@ export function StackTimeline({
     },
     [byId, fxByUuid, names],
   )
-  const { send } = edits
+  const { send, settled, resolve, copy: putOnClipboard } = edits
   /** One gesture as one request, its toast naming what it did; answers the desk's reply, or null when it refused. */
   const sendGesture = useCallback(
-    (ops: TimelineEditOp[], label?: string) =>
-      send(ops, (answer) => {
-        const copies = describeStateCopies(ops, answer, rigTargetName, cuesWords)
-        const rest = ops.filter((op) => op.op !== 'stateCopy')
-        if (copies == null) return describeEdit(ops, answer, columnOfOp, cuesWords, label)
-        return rest.length === 0 ? copies : `${describeEdit(rest, answer, columnOfOp, cuesWords, label)} ${copies}`
-      }),
+    (ops: TimelineEditOp[], label?: string, options?: { held?: boolean }) =>
+      send(
+        ops,
+        (answer) => {
+          const copies = describeStateCopies(ops, answer, rigTargetName, cuesWords)
+          const rest = ops.filter((op) => op.op !== 'stateCopy')
+          if (copies == null) return describeEdit(ops, answer, columnOfOp, cuesWords, label)
+          return rest.length === 0 ? copies : `${describeEdit(rest, answer, columnOfOp, cuesWords, label)} ${copies}`
+        },
+        options,
+      ),
     [columnOfOp, cuesWords, rigTargetName, send],
   )
   const gesture = useCallback((ops: TimelineEditOp[], label?: string) => void sendGesture(ops, label), [sendGesture])
@@ -562,7 +596,9 @@ export function StackTimeline({
         : rigDragOps(cueOrder, dragColumn, dragFrom, dragTo, filters.family),
     [cueOrder, dragColumn, dragFrom, dragTo, filters.family],
   )
-  const rigDragCheck = useTimelineCheck(projectId, stack.id, rigDrag, readVersion)
+  // A change not saved is not on the desk, so a dry run waits for it.
+  const checkable = (ops: TimelineEditOp[]) => (settled ? (resolve(ops) ?? []) : [])
+  const rigDragCheck = useTimelineCheck(projectId, stack.id, checkable(rigDrag), readVersion)
   const rigDragGhosts = useMemo(() => {
     if (dragFrom == null || dragTo == null || rigDrag.length === 0) return null
     const changed = rigGhosts(rigDrag, rigDragCheck?.answer ?? null)
@@ -715,6 +751,8 @@ export function StackTimeline({
           column.kind === 'rig' ? (
             <TimelineRigCellView
               onClick={(e) => clickCellRef.current(row, column, props.onBeginEdit, e)}
+              waiting={waiting.has(timelineCellKey(cueOf(row).id, column.id))}
+              unsaved={unsaved?.has(timelineCellKey(cueOf(row).id, column.id)) ?? false}
               unchanged={unchanged?.has(`${row.entry.entryId}|${column.id}`) ?? false}
               column={column}
               cell={rigGrid.get(row.entry.entryId)?.get(column.id)}
@@ -727,6 +765,8 @@ export function StackTimeline({
           ) : (
           <TimelineCellView
             onClick={(e) => clickCellRef.current(row, column, props.onBeginEdit, e)}
+            waiting={waiting.has(timelineCellKey(cueOf(row).id, column.id))}
+            unsaved={unsaved?.has(timelineCellKey(cueOf(row).id, column.id)) ?? false}
             unchanged={unchanged?.has(`${row.entry.entryId}|${column.id}`) ?? false}
             swatch={swatch}
             column={column}
@@ -804,6 +844,8 @@ export function StackTimeline({
     shown,
     swatches,
     unchanged,
+    unsaved,
+    waiting,
   ])
 
   const permission = useMemo(() => ({ entry: !locked, clear: !locked }), [locked])
@@ -878,7 +920,7 @@ export function StackTimeline({
   )
   const paste = useMemo(() => timelinePasteOps(clip, pasteGrid, selectedCells), [clip, pasteGrid, selectedCells])
   const pasteOps = paste.ops
-  const pasteCheck = useTimelineCheck(projectId, stack.id, locked ? [] : pasteOps, readVersion)
+  const pasteCheck = useTimelineCheck(projectId, stack.id, locked ? [] : checkable(pasteOps), readVersion)
   const copyable = useMemo(() => timelineCopy(pasteGrid, selectedCells, filters.family) != null, [filters.family, pasteGrid, selectedCells])
   const verbState = useMemo<TimelineVerbState>(() => {
     const layerColumns = new Set(addresses.map((a) => a.columnId).filter((id) => {
@@ -920,7 +962,7 @@ export function StackTimeline({
       refuseVerb?.()
       return true
     }
-    timelineClipboard.set(copied)
+    putOnClipboard(copied)
     const count = `${copied.cells.length} cell${copied.cells.length === 1 ? '' : 's'}`
     toast(cut ? `Cut ${count}: paste to move ${copied.cells.length === 1 ? 'it' : 'them'}, Esc to cancel` : `Copied ${count}`, {
       id: `timeline-copy-${stack.id}`,
@@ -935,8 +977,10 @@ export function StackTimeline({
       return true
     }
     const cut = clip?.cut === true ? clip : null
+    if (cut != null) timelineClipboard.set(null)
     void sendGesture(pasteOps, cut ? 'Moved' : 'Pasted').then((answer) => {
-      if (answer != null && cut != null && timelineClipboard.getSnapshot() === cut) timelineClipboard.set(null)
+      // Not moved after all, so the cut still waits.
+      if (answer == null && cut != null && timelineClipboard.getSnapshot() == null) putOnClipboard(cut)
     })
     return true
   }
@@ -985,7 +1029,7 @@ export function StackTimeline({
     }
     gesture(allFilled ? verbState.off : verbState.on)
   }
-  clearRef.current = () => gesture([...verbState.off, ...verbState.clearOwn])
+  clearRef.current = () => gesture([...verbState.off, ...verbState.clearOwn], 'Clear own rows')
 
   const soleCell = cellCount === 1 ? `${cellSelection.cells[0].rowId}|${cellSelection.cells[0].col}` : null
   clickCellRef.current = (row, column, select, e) => {
@@ -1357,6 +1401,7 @@ export function StackTimeline({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-stack-timeline>
+      <SaveBanner />
       {numberDialog}
       {/* Row B: the filters (§4.3), per window, and + Column. */}
       <div className={cn(CHROME_ROW_CLASS, 'overflow-x-auto')} data-timeline-filters>
@@ -2047,6 +2092,26 @@ function runSegmentClass(kind: TimelineKind, mark: Pick<TimelineRunMark, 'start'
   )
 }
 
+interface CellSaveMarksProps {
+  /** Only the desk can say what it holds now, and it has not yet. */
+  waiting: boolean
+  /** A change to it is not saved, and the desk is behind or has stopped. */
+  unsaved: boolean
+}
+
+function CellSaveMarks({ waiting, unsaved }: CellSaveMarksProps) {
+  return (
+    <>
+      {unsaved && (
+        <span aria-hidden data-timeline-unsaved className="pointer-events-none absolute inset-x-1 inset-y-0.5 z-[3] rounded-md border border-dashed border-amber-400" />
+      )}
+      {waiting && (
+        <span aria-hidden data-timeline-waiting className="pointer-events-none absolute right-1 top-1 z-[3] size-1.5 animate-pulse rounded-full bg-amber-300" />
+      )}
+    </>
+  )
+}
+
 /**
  * One cell, drawn from its run mark. A click selects it — the kit's cells select through
  * `onBeginEdit` — or, on the one selected cell, toggles it ([onClick] decides). A run's first and
@@ -2061,10 +2126,12 @@ function TimelineCellView({
   swatch,
   ghost,
   copied,
+  waiting,
+  unsaved,
   unchanged,
   onClick,
   onHandle,
-}: {
+}: CellSaveMarksProps & {
   column: TimelineColumn
   cell: TimelineCell
   mark: TimelineRunMark
@@ -2104,6 +2171,7 @@ function TimelineCellView({
         <span aria-hidden data-timeline-ghost="empty" className="absolute inset-x-2 inset-y-1 z-[2] rounded-md border border-dashed border-destructive/70 bg-background/60" />
       )}
       {copied && <span aria-hidden data-timeline-copied className="pointer-events-none absolute inset-x-1 inset-y-0.5 z-[3] rounded-md border border-dashed border-foreground/60" />}
+      <CellSaveMarks waiting={waiting} unsaved={unsaved} />
       {runCell && mark.start && handle('top')}
       {runCell && mark.end && handle('bottom')}
     </div>
@@ -2195,10 +2263,12 @@ function TimelineRigCellView({
   mark,
   copied,
   ghost,
+  waiting,
+  unsaved,
   unchanged,
   onClick,
   onHandle,
-}: {
+}: CellSaveMarksProps & {
   column: TimelineColumn
   cell: TimelineRigCell | undefined
   family: string | null
@@ -2216,6 +2286,7 @@ function TimelineRigCellView({
       {ghost && (
         <span aria-hidden data-timeline-ghost="fill" className={cn('pointer-events-none absolute inset-x-2 inset-y-1 z-[2] rounded-md border border-dashed', RUN_CLASS.rig, 'opacity-60')} />
       )}
+      <CellSaveMarks waiting={waiting} unsaved={unsaved} />
     </>
   )
   if (face == null || cell == null) {

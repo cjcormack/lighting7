@@ -30,12 +30,13 @@ import { createContext, useContext, useMemo, type ReactNode } from 'react'
  * own rows and sends nothing to the stage (P2) — a live cue lands the edit on its next first hold.
  * `useCellWriters` has **no live fallback** on this arm: a write with no store goes nowhere. `entryId`
  * names the place the editor was opened from; the Values grid reads nothing of it yet, and it is in
- * the memo keys so a host that does is told when it moves.
+ * the memo keys so a host that does is told when it moves. `readOnly` closes the cells to edits while
+ * the store behind them still takes what was typed before: a pause in saving, where the lock closes both.
  */
 export type EditorContextValue =
   | { kind: 'live' }
   | { kind: 'lookLayer'; layerId: number; lookId: number }
-  | { kind: 'cue'; cueId: number; entryId?: number | null }
+  | { kind: 'cue'; cueId: number; entryId?: number | null; readOnly?: boolean }
 
 const defaultValue: EditorContextValue = { kind: 'live' }
 
@@ -55,10 +56,11 @@ export function EditorContextProvider({
   const layerId = value.kind === 'lookLayer' ? value.layerId : null
   const cueId = value.kind === 'cue' ? value.cueId : null
   const entryId = value.kind === 'cue' ? (value.entryId ?? null) : null
+  const readOnly = value.kind === 'cue' && value.readOnly === true
   // `value` is deliberately not a dependency: depending on it is exactly the
   // per-render rebroadcast this memo exists to absorb. The keys are every field of every arm.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const stable = useMemo(() => value, [kind, lookId, layerId, cueId, entryId])
+  const stable = useMemo(() => value, [kind, lookId, layerId, cueId, entryId, readOnly])
   return <EditorContext.Provider value={stable}>{children}</EditorContext.Provider>
 }
 

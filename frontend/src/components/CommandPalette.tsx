@@ -49,6 +49,7 @@ import { SelectByColourItems } from "@/components/fixtureColours/SelectByColour"
 import { useHistoryState } from "@/store/history"
 import { useHistoryMove } from "@/components/history/HistoryMove"
 import { historyActionLabel } from "@/components/history/HeaderUndoRedo"
+import { useUndoTop } from "@/hooks/useSaveState"
 import { undoShortcutLabel } from "@/components/history/undoKeys"
 import { openHistorySheet } from "@/components/history/historySheetState"
 
@@ -287,6 +288,7 @@ export default function CommandPalette({ onApplyFx, onParkChannelAtValue, onSetC
 
   const history = useHistoryState()
   const historyMove = useHistoryMove()
+  const undoTop = useUndoTop(history.undo)
 
   const runAction = (fn: () => void) => {
     handleOpenChange(false)
@@ -571,13 +573,13 @@ export default function CommandPalette({ onApplyFx, onParkChannelAtValue, onSetC
             <Command.Group heading="History" className={groupClassName}>
               <Command.Item
                 value="Undo"
-                keywords={["undo", "take back", ...(history.undo ? [history.undo.label] : [])]}
-                disabled={history.undo == null}
+                keywords={["undo", "take back", ...(undoTop ? [undoTop.label] : [])]}
+                disabled={undoTop == null}
                 onSelect={() => runAction(() => void historyMove.undo())}
                 className={itemClassName}
               >
                 <Undo2 className="size-4 text-muted-foreground" />
-                <span className="flex-1 truncate">{historyActionLabel("undo", history.undo)}</span>
+                <span className="flex-1 truncate">{historyActionLabel("undo", undoTop)}</span>
                 <kbd className="rounded border bg-muted px-1 py-0.5 font-mono text-[10px] text-muted-foreground">{undoShortcutLabel("undo")}</kbd>
               </Command.Item>
               <Command.Item

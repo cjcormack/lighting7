@@ -23,7 +23,7 @@ import {
   ScriptCompileDialog,
   ScriptRunDialog,
 } from '@/components/scripts/ScriptResultDialogs'
-import type { CueTrigger, CueTriggerDetail, TriggerType } from '@/api/cuesApi'
+import type { CueTriggerDetail, TriggerType } from '@/api/cuesApi'
 
 const INLINE_TEMPLATE = `// FX Application script
 // Available: show, fxEngine, scriptName, step, settings
@@ -37,7 +37,9 @@ interface CueTriggerEditorProps {
    * because there is no Dialog ancestor when this editor is embedded in a non-sheet surface.
    */
   mode?: 'sheet' | 'inline'
-  onConfirm: (trigger: CueTrigger) => void
+  /** Why the hook cannot be saved or deleted just now, or null; what is typed stays. */
+  refusedReason?: string | null
+  onConfirm: (trigger: CueTriggerDetail) => void
   onCancel: () => void
   onRemove?: () => void
 }
@@ -51,6 +53,7 @@ export function CueTriggerEditor({
   projectId,
   trigger,
   mode = 'sheet',
+  refusedReason = null,
   onConfirm,
   onCancel,
   onRemove,
@@ -110,12 +113,13 @@ export function CueTriggerEditor({
     return true
   })()
 
-  const buildTrigger = (resolvedScriptId: number): CueTrigger => ({
+  const buildTrigger = (resolvedScriptId: number, scriptName: string | null | undefined): CueTriggerDetail => ({
     triggerType,
     delayMs: delayMs ? Number(delayMs) : null,
     intervalMs: intervalMs ? Number(intervalMs) : null,
     randomWindowMs: randomWindowMs ? Number(randomWindowMs) : null,
     scriptId: resolvedScriptId,
+    scriptName,
     sortOrder: trigger?.sortOrder ?? 0,
   })
 
@@ -124,7 +128,7 @@ export function CueTriggerEditor({
 
     if (scriptMode === 'existing') {
       if (scriptId == null) return
-      onConfirm(buildTrigger(scriptId))
+      onConfirm(buildTrigger(scriptId, scripts?.find((s) => s.id === scriptId)?.name))
     } else {
       // Create the inline script first, then confirm with the new ID
       setIsCreating(true)
@@ -135,7 +139,7 @@ export function CueTriggerEditor({
           script: inlineCode,
           scriptType: 'FX_APPLICATION',
         }).unwrap()
-        onConfirm(buildTrigger(result.id))
+        onConfirm(buildTrigger(result.id, inlineName.trim()))
       } catch {
         // Creation failed — stay on the editor so the user can retry
         setIsCreating(false)
@@ -323,9 +327,9 @@ export function CueTriggerEditor({
       </SheetBody>
 
       {/* Footer (sub-view pattern) */}
-      <div className="border-t p-4 flex items-center gap-2">
+      <div className="border-t p-4 flex items-center gap-2" title={refusedReason ?? undefined}>
         {isEditing && onRemove && (
-          <Button variant="destructive" size="sm" onClick={onRemove}>
+          <Button variant="destructive" size="sm" onClick={onRemove} disabled={refusedReason != null}>
             <Trash2 className="size-3.5 mr-1" />
             Delete
           </Button>
@@ -334,7 +338,7 @@ export function CueTriggerEditor({
         {dismiss(
           <Button variant="outline" onClick={mode === 'sheet' ? undefined : onCancel}>Cancel</Button>
         )}
-        <Button onClick={handleConfirm} disabled={!isValid || isCreating}>
+        <Button onClick={handleConfirm} disabled={!isValid || isCreating || refusedReason != null}>
           {isCreating && <Loader2 className="size-4 mr-2 animate-spin" />}
           {scriptMode === 'inline' && !isEditing ? 'Create & Add' : isEditing ? 'Save' : 'Add'}
         </Button>

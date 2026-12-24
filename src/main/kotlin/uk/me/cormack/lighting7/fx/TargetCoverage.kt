@@ -56,8 +56,9 @@ class TargetCoverage(private val fixtures: () -> Fixtures?) {
      * Read by [LayerPress] (the press and its arm, for the programmer's stack and a stored cue's),
      * [LayerPressRules.paletteHeads], [narrow], the desk selection, the cook's layer filter (`CueComposer.LayerTargets.covers`), and the record path's scope tests
      * (`collectProgrammerEntries`, `targetInScope`, `lookRowInRemit`); `appliedState` reads the same
-     * fact through [cells] and [parentOf]. Nothing else, which is the point: the client keeps
-     * reading the desk's resolved applied state rather than carrying a copy of this.
+     * fact through [cells] and [parentOf]. The web client reads the desk's resolved applied state, bar
+     * the Timeline's drawing of an edit not saved yet: its copy (`frontend/src/lib/stackTimeline/coverage.ts`)
+     * is held to this by the cases in `stackTimeline/edits.fixture.json`.
      */
     fun covers(held: Set<CueTargetDto>, pressed: CueTargetDto): Boolean {
         if (pressed in held) return true

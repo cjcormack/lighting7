@@ -5,6 +5,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
+import { useUndoTop } from "@/hooks/useSaveState"
 import { useHistoryState } from "@/store/history"
 import type { HistoryTop } from "@/api/historyApi"
 import { useHistoryMove } from "./HistoryMove"
@@ -22,12 +23,13 @@ export function historyActionLabel(
 /**
  * The header's Undo and Redo (undo plan §4.1): one joined pair, white on the header's blue, taking
  * what ⌘Z and ⇧⌘Z take — the newer of the programmer's top step and your newest show change (D1,
- * D2). The tooltip names it and its key; a programmer step's is violet-tinted. Both dim with
+ * D2), and a change not saved yet before either. The tooltip names it and its key; a programmer step's is violet-tinted. Both dim with
  * nothing to take.
  */
 export function HeaderUndoRedo({ className }: { className?: string }) {
   const history = useHistoryState()
   const { undo, redo } = useHistoryMove()
+  const undoTop = useUndoTop(history.undo)
   return (
     <div
       className={cn(
@@ -39,7 +41,7 @@ export function HeaderUndoRedo({ className }: { className?: string }) {
     >
       <HeaderMoveButton
         direction="undo"
-        top={history.undo}
+        top={undoTop}
         onPress={() => void undo()}
       />
       <HeaderMoveButton

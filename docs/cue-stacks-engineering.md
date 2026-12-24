@@ -1073,7 +1073,11 @@ from the entry's position — see [cues-engineering.md](cues-engineering.md) §P
 request. Under `withCurrentProject` (409 off it), and 404 for another project's stack. The batch is
 **one transaction, all or nothing**: its ops run in order, each over the state the one before it left
 (a copy's source excepted, read as the batch found it), and every cue an op names must have an entry
-in this stack. **Nothing is sent to the stage.**
+in this stack. **Nothing is sent to the stage.** The answer's `after` is what the stack's three reads say of
+the changed cues once the batch is saved, and the window that sent it draws from that rather than
+reading again. The frontend predicts the ops' effect to draw them at once
+([ui-saving.md](../frontend/docs/ui-saving.md)); `stackTimeline/edits.fixture.json` holds the cases both
+sides must answer alike, so a changed rule here needs a case there.
 
 | Op | Does |
 |---|---|
@@ -1084,7 +1088,7 @@ in this stack. **Nothing is sent to the stage.**
 | `replace {cueIds, from, to, keepSettings}` | In each cue holding `from` (a palette's layer naming its target, or none for its own heads; any layer of a Look, which names no target — one naming any is refused, `LOOK_LAYER_TARGETED`): where the cue lacks `to`, `from` comes off and `to` goes on with `from`'s settings **where `from` was** (`keepSettings`; a palette's mask is its family), else on top with a press's defaults; where the cue already has `to`, `from` comes off. Still the press, so a palette arriving takes its family's others off its heads |
 | `fxOn {cueId, fromFxUuid \| effect, target?, newRun?}` | `effect` in place of `fromFxUuid` is a fresh effect, as the FX picker stores one (the rig popover's pick): on top of the cue's FX in no run, or over the row already in its column (same target, property and type), which keeps its place, uuid and run key. Otherwise copies an ad-hoc FX row of any cue of the project (timeline-rig P5) into the cue, on top of its FX, with a uuid of its own (D6). The copy takes the source's run key; a source in this stack with none is given a fresh one and the copy shares it, so the two are one run (D7); a keyless source outside the stack gives the copy a fresh key and is not written. `target` puts the copy on another fixture, group or selection and `newRun` keeps it on its own target, each on a fresh key — a paste into a cue that is not the source's neighbour — and a target where no head has the FX's attribute is refused. A source in this stack is copied as the batch found it, so one an earlier op wrote over or deleted still lends what was copied. Only the copy is checked and written, so a stale FX the cue already holds cannot refuse it. Onto a cue already filling the column — an FX of the same `CueFxKey` — the source's settings are written over that row, which keeps its place, uuid and run key |
 | `fxOff {cueId, fxUuid}` | Deletes that FX row of the cue |
-| `breakRun {cueId, fxUuid, entryId?}` | A fresh run key for the cell and the cells of its run below it: down the stack's cue entries from the place `entryId` names (else the cue's first), markers passed over, while the column's cell (the cue's first FX of that `CueFxKey`) still carries the old key. A cell in no run has nothing to break |
+| `breakRun {cueId, fxUuid, entryId?}` | A fresh run key for the cell and the cells of its run below it: down the stack's cue entries from the place `entryId` names (else the cue's first), markers passed over, while the column's cell (the cue's first FX of that `CueFxKey`) still carries the old key. A cell in no run, or already first in its run, is left alone, so a break sent twice breaks once. Where the cue above is placed again below, its key stays |
 | `joinRun {cueId, fxUuid, entryId?}` | The key of the cell directly above in the column — the cue entry above that place, markers passed over — for the cell and the rest of its run below; where that cell has no key it is given a fresh one, which is how an FX stored before run keys joins (C5). Refused when that cell is empty: a run joins neighbours only, so a key taken across a gap would join nothing |
 | `scenerySet {cueId, elementUuid, state \| from, transitionMs?}` / `sceneryClear {cueId, elementUuid}` | One element's change, checked by `parseSceneryList` with the rest of the cue's list and written by `replaceCueScenery`; a clear hands the cue back to tracking. `from: {cueId, elementUuid}` copies a stored change of any cue of the project, its state and (unless the op gives one) its transition, refused onto an element of another kind |
 | `stateCopy {from: {cueId, target}, to: {cueId, target}, families?}` | A rig cell's state pasted (timeline-rig plan §3.3, D11–D13): what `from` lands its fixture, head or group in made what `to` lands its target in, onto the same fixture type, with the fewest own rows. `from`'s cue may be any cue of the project (P5). See §"Copying a state" |
@@ -1110,7 +1114,8 @@ back, marking and announcing nothing. Every problem is named at once: 400 `TIMEL
 `{error, code, problems: [{op, message}]}`, `op` the op's index — an unknown record or op, a cue
 with no entry in the stack, a refused press (a generic palette with no target), a bad field, an FX
 row not in the cue, a scenery state its element refuses, a run key two of one cue's FX would share —
-and the batch rolls back.
+and the batch rolls back. A message gives no cue or layer id: the Timeline's toast puts it after the
+cue's own name.
 
 **A run key names one FX in a cue** (P3): after each op, every cue it wrote is checked, and an op
 that would leave two of a cue's FX sharing a key is a problem, `restore` included. That is what lets

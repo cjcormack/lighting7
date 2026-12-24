@@ -1017,7 +1017,8 @@ registered once by `HistoryHost` in `Layout`, and stand aside in a text field, a
 open dialog or alert dialog — **but not a sheet** (`[data-slot="sheet-content"]`), so the History sheet
 and an editor in a sheet take the key — and for a key another handler has `preventDefault()`ed. Outside a text field the key is `preventDefault()`ed at once, a held key's repeats and a key with a dialog open included, or Safari also runs its own ⌘Z and reopens the last closed tab; so a handler that wants ⌘Z tests `undoKeyTaken(event)`, not `defaultPrevented`, and takes it with `preventDefault()`. They
 take what `history.state`'s `undo` / `redo` name: the newer of the live programmer's top step and this
-window's source's newest show entry. The cue editor's own ⌘Z is gone.
+window's source's newest show entry. The cue editor's own ⌘Z is gone. **A change not saved yet comes first**:
+Undo takes the newest of those back, and any other move waits behind them ([ui-saving.md](ui-saving.md)).
 
 **Every door goes through `useHistoryMove`** (`HistoryMove.tsx`): the header's joined pair after
 `ProgrammerIndicator` (`HeaderUndoRedo`, its tooltip naming what it takes and its key, violet for a
@@ -1031,7 +1032,9 @@ changes and resends with `backToHere` (*Undo n changes*; a redo has no back-to-h
 `HISTORY_CONFIRM` names what moves and resends with `confirm` (*Undo on stage*, amber). Anything else is
 one error toast in the desk's words. A move that lands toasts what came back (*Undone · Delete cue
 Q12*) with the way back (Redo, or Undo after a redo). A programmer step goes back through the deepest
-of the moved steps on the other stack; entries one at a time.
+of the moved steps on the other stack; entries one at a time. Every move, a toast's way back included,
+runs behind the window's unsaved changes; where the desk is not answering, or the window is asking
+about what it holds, it does not run and says so (*Not undone: …*, *Not redone: …*).
 
 **A toast's Undo names its change by request** (D11). The base query hands every answer's
 `X-History-Entry` to the trackers listening for that endpoint (`trackHistoryWrites([endpoints])`,
@@ -1041,7 +1044,7 @@ action — it reads the history page, finds the entries listing those request id
 and undoes them newest first through the mounted host (`undoHistoryRequests` in `historyActions.ts`,
 which needs no hooks, so a store module can call it), announced as one toast whose Redo brings them
 all back. It so undoes the right change whatever happened since; an entry
-another write folded into within 1.5 s (D8) comes back with it. The toasts carrying it: a library
+another write folded into within 1.5 s (D8), or one of the same gesture, comes back with it. The toasts carrying it: a library
 batch delete (`useBatchDelete`'s `history`: Looks, palettes, scripts, speed masters — one toast once the
 batch is done, both passes in it), the cue delete, Record, Record look and Update (`announceWrite`'s
 action), and the hand's bank, cue-slot and cue-layer places (`HandPlacement.history`). Clear's stays the programmer step's. The cue

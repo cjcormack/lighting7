@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useMemo, useState, type RefObject } from 'react'
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
@@ -15,7 +15,7 @@ import { fxSpeedLabel } from '@/lib/fxSpeed'
 import { cueFxDraftOf, fxSwapOptions, runsWord, swappedDraft, withCueFxDraft, type FxDraft } from '@/components/fx/fxEditorModel'
 import { useFxScope } from '@/components/fx/useFxScope'
 import { fxTargetOf } from '@/components/fx/selectionFxTarget'
-import { findFxEntry } from '@/components/busking/buskingTypes'
+import { findFxEntry, normalizeFxName } from '@/components/busking/buskingTypes'
 import { FxGraphStrip } from '@/components/fxEditor/FxGraphStrip'
 import { previewDraftOf, storedFxAttribute } from '@/components/fxEditor/fxStripDraft'
 import { useFxPreview } from '@/components/fxEditor/useFxPreview'
@@ -29,12 +29,15 @@ import { usePaletteListQuery } from '@/store/palettes'
 import { useFxLibraryQuery, type FxLibraryEntry } from '@/store/fixtureFx'
 import { useGroupListQuery } from '@/store/groups'
 import { useSpeedMasterDisplay } from '@/store/speedMasters'
-import { usePatchProjectCueMutation } from '@/store/cues'
-import type { Cue, CueAdHocFx, CueSpeedMaster, CueTarget } from '@/api/cuesApi'
+import { cueField, useSentValue } from '@/hooks/useSentValue'
+import { writesAnswered } from '@/lib/saveQueue/writeOrder'
+import { onHistoryMoved } from '@/components/history/historyActions'
+import type { Cue, CueAdHocFx, CueTarget } from '@/api/cuesApi'
 import { useCueRowStore } from './CueRowStore'
+import { useCueTempos } from './useCueTempos'
 import { useCueValuesView } from './CueValuesView'
 import { CueEditorIsolation, useRefusedEditKeys } from './editorIsolation'
-import { appendItem, changeDrawn, withTempoRow, fxId, indexOfDrawn, moveDrawn, removeDrawn, replaceAt } from './cueListEdits'
+import { appendItem, changeDrawn, withTempoRow, fxId, indexOfDrawn, landing, moveDrawn, removeDrawn, replaceAt } from './cueListEdits'
 import { NO_VALUES_SELECTION } from './CueLooksTab'
 
 const NO_SELECTION: readonly CueTarget[] = []
@@ -92,9 +95,17 @@ function FxBody({
   const unlock = useRefusedEditKeys({ region, readOnly, onRequestUnlock })
 
   // Drawn ahead of the desk while any list write waits, as the Looks tab's layers are.
-  const [pending, setPending] = useState<{ base: CueAdHocFx[]; list: CueAdHocFx[] } | null>(null)
-  const busy = store?.listsBusy === true
-  const effects = pending != null && (busy || pending.base === cue.adHocFx) ? pending.list : cue.adHocFx
+  const { value: effects, last, sent } = useSentValue(cueField(projectId, cue.id, 'adHocFx'), cue.adHocFx, cue.writesHeld)
+  /** Bumped by a write that did not land, and by an undo or redo once drawn, so the open row's editor starts again from what is drawn. */
+  const [takenBack, setTakenBack] = useState(0)
+  /** An undo or redo not drawn yet: the writes a read of the cue holds once it has what was put back (`writeOrder.ts`). */
+  const [movedAt, setMovedAt] = useState<number | null>(null)
+  useEffect(() => onHistoryMoved((moved) => moved === projectId && setMovedAt(writesAnswered())), [projectId])
+  useEffect(() => {
+    if (movedAt == null || (cue.writesHeld != null && cue.writesHeld < movedAt)) return
+    setMovedAt(null)
+    setTakenBack((n) => n + 1)
+  }, [cue.writesHeld, movedAt])
   const [open, setOpen] = useState<number | null>(null)
   const [adding, setAdding] = useState(false)
   /**
@@ -110,18 +121,22 @@ function FxBody({
   const edit = useCallback(
     (apply: (list: readonly CueAdHocFx[], drawn: readonly CueAdHocFx[]) => CueAdHocFx[] | null, now: boolean) => {
       if (readOnly || store == null) return
-      const drawn = effects
+      const drawn = last()
       const shown = apply(drawn, drawn)
       if (shown == null) return
-      setPending({ base: cue.adHocFx, list: shown })
-      void store.editFx((stored) => apply(stored, drawn), now)
+      const saving = landing(store.editFx((stored) => apply(stored, drawn), now))
+      sent(shown, saving)
+      saving.catch(() => setTakenBack((n) => n + 1))
     },
-    [readOnly, store, effects, cue.adHocFx],
+    [readOnly, store, last, sent],
   )
   /** One effect changed, on the desk's own copy of it. */
   const editOne = useCallback(
-    (index: number, change: (effect: CueAdHocFx) => CueAdHocFx, now: boolean) =>
-      edit((list, drawn) => changeDrawn(list, drawn, index, fxId, change), now),
+    (index: number, change: (effect: CueAdHocFx) => CueAdHocFx, now: boolean) => {
+      // The open row holds this now, and it may be a drag still going.
+      setMovedAt(null)
+      edit((list, drawn) => changeDrawn(list, drawn, index, fxId, change), now)
+    },
     [edit],
   )
 
@@ -141,12 +156,14 @@ function FxBody({
   const addRefusal = readOnlyReason ?? (target == null ? NO_VALUES_SELECTION : null)
 
   const over = selectionKeyOf(selection)
-  const swapping = picked != null && picked.over === over ? picked : null
+  // Not one since undone, which a tap adds again.
+  const inCue = picked != null && normalizeFxName(effects[picked.index]?.fxType ?? '') === normalizeFxName(picked.fxType)
+  const swapping = inCue && picked.over === over ? picked : null
   const onPick = (pick: DraftFxPick) => {
     if (target == null) return
     const effect = storedFxOf(pick, target)
     const next = { fxType: pick.fxType, attribute: pick.attribute, over }
-    if (swapping != null && swapping.index < effects.length) {
+    if (swapping != null) {
       const index = swapping.index
       edit((list, drawn) => {
         const at = indexOfDrawn(list, drawn[index], index, fxId)
@@ -268,8 +285,7 @@ function FxBody({
                   {open === index && library == null && <EditorReadout className="border-t p-2.5">Reading the FX library…</EditorReadout>}
                   {open === index && library != null && (
                     <CueFxEditor
-                      // Keyed by every Undo too: what it put back is the draft to start from.
-                      key={`${index}:${effect.fxType}:${store?.undoSeq ?? 0}`}
+                      key={`${index}:${effect.fxType}:${takenBack}`}
                       effect={effect}
                       entry={findFxEntry(library, effect.fxType)}
                       libraryLoaded={library != null}
@@ -296,20 +312,12 @@ function FxBody({
  * is sent live: the tempo is the cue's, played on its GO.
  */
 function useCueTempoHost(cue: Cue, projectId: number): FxTempoHost {
-  const [patchCue] = usePatchProjectCueMutation()
-  const rows = cue.speedMasters ?? NO_TEMPOS
+  const { rows, save } = useCueTempos(cue, projectId)
   return useMemo(
-    () => ({
-      kind: 'cue',
-      rows,
-      setRow: (speedMasterUuid: string, bpm: number) =>
-        patchCue({ projectId, cueId: cue.id, speedMasters: withTempoRow(rows, speedMasterUuid, bpm) }),
-    }),
-    [rows, patchCue, projectId, cue.id],
+    () => ({ kind: 'cue', rows, setRow: (speedMasterUuid: string, bpm: number) => save((now) => withTempoRow(now, speedMasterUuid, bpm)) }),
+    [rows, save],
   )
 }
-
-const NO_TEMPOS: readonly CueSpeedMaster[] = []
 
 /** A row's type swap: the FX it can become, and the swap over the heads the row runs on. */
 interface CueFxSwap {

@@ -62,6 +62,20 @@ class HistoryService(
     /** Moves with every change to any project's history; `history.state` and the sheet refetch on it. */
     val revision: StateFlow<Long> = _revision.asStateFlow()
 
+    /** The changes windows have saved, by id: forgotten wherever the history is. */
+    val savedChanges = SavedChanges(clock)
+
+    /**
+     * Counts commits that wrote: a read says the count it began at and a save the count it made, so a
+     * window can tell a read that includes its save from one that began before it. From the clock, so a
+     * restarted desk's counts are above the ones it gave before.
+     */
+    private val savedRevision = AtomicLong(System.currentTimeMillis())
+
+    fun currentSavedRevision(): Long = savedRevision.get()
+
+    internal fun nextSavedRevision(): Long = savedRevision.incrementAndGet()
+
     /** Whether any project has a record cache, so a commit has something to diff against. */
     internal val isJournaling: Boolean get() = projects.values.any { it.records != null }
 
@@ -180,8 +194,9 @@ class HistoryService(
         val top = history.entries.lastOrNull()
         val entry = history.entries.lastOrNull { origin.requestId in it.requestIds }
             ?: top?.takeIf {
-                !origin.ownEntry && !it.alone && !it.undone && it.source.key == origin.source.key && it.changes.keys == keys &&
-                    now - it.lastAt < MERGE_MS
+                val sameGesture = origin.gesture != null && it.gesture == origin.gesture
+                !it.undone && it.source.key == origin.source.key && it.changes.keys == keys &&
+                    (sameGesture || (!origin.ownEntry && !it.alone && now - it.lastAt < MERGE_MS))
             }
         val target = entry ?: run {
             // A new entry from a source drops that source's undone entries (D10).
@@ -196,6 +211,7 @@ class HistoryService(
                 changes = LinkedHashMap(),
             ).also {
                 it.alone = origin.ownEntry
+                it.gesture = origin.gesture
                 history.entries.addLast(it)
             }
         }
@@ -303,6 +319,7 @@ class HistoryService(
         while (history.clears.size > MAX_CLEARS) history.clears.removeFirst()
         history.entries.clear()
         history.records = null
+        savedChanges.forget(projectId)
         log.debug("History of project {} cleared: {}", projectId, reason)
     }
 
@@ -316,6 +333,7 @@ class HistoryService(
 
     private fun forgetLocked(projectId: Int) {
         projects.remove(projectId)
+        savedChanges.forget(projectId)
     }
 
     /** [projectId]'s entries, newest first, as copies no later commit changes. */

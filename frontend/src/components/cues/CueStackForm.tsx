@@ -382,6 +382,7 @@ export function CueStackForm({
               </p>
               <SceneryEditor
                 projectId={projectId}
+                owner={`${projectId}|stack ${stack.id}|scenery`}
                 scenery={scenery ?? EMPTY_SCENERY}
                 withTime={false}
                 addLabel="Add state"

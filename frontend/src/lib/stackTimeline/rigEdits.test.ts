@@ -170,6 +170,10 @@ describe('the toast', () => {
     ).toBe('SPOT-1 in Q2, Q3: 3 rows written, 1 removed. Still arriving: Colour from Tint. Not copied: Wave over wash, Chase from Warm.')
   })
 
+  it('names what a copy the desk has not answered was of, and claims nothing of it', () => {
+    expect(words([copy(1, 'spot-1', 2, 'spot-2'), copy(1, 'spot-1', 3, 'spot-2')], {})).toBe('SPOT-2 in Q2, Q3.')
+  })
+
   it('says a paste that changed nothing did, and has nothing to say without a copy', () => {
     expect(words([copy(1, 'spot-1', 2, 'spot-1')], { states: [{ op: 0, written: 0, removed: 0, kept: [], notCopied: [] }] })).toBe('Nothing changed.')
     expect(words([{ op: 'fxOff', cueId: 1, fxUuid: 'x' }], {})).toBeNull()

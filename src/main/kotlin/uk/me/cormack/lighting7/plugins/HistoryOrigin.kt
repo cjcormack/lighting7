@@ -1,17 +1,29 @@
 package uk.me.cormack.lighting7.plugins
 
+import io.ktor.http.ContentType
 import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.OutgoingContent
+import io.ktor.http.isSuccess
 import io.ktor.server.application.*
 import io.ktor.server.request.*
+import io.ktor.server.response.ApplicationSendPipeline
 import io.ktor.server.response.header
+import io.ktor.server.response.respond
+import io.ktor.server.response.respondBytes
 import io.ktor.server.routing.*
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import uk.me.cormack.lighting7.auth.AuthenticatedUser
 import uk.me.cormack.lighting7.auth.authenticatedUserOrNull
 import uk.me.cormack.lighting7.cloud.McpRelay
 import uk.me.cormack.lighting7.history.HistorySource
+import uk.me.cormack.lighting7.history.HistoryService
 import uk.me.cormack.lighting7.history.ProgrammerHistory
+import uk.me.cormack.lighting7.history.SavedAnswer
+import uk.me.cormack.lighting7.history.SavedChanges
 import uk.me.cormack.lighting7.history.WriteOrigin
+import uk.me.cormack.lighting7.routes.ErrorResponse
 import uk.me.cormack.lighting7.state.State
 
 /**
@@ -45,6 +57,30 @@ const val HISTORY_ENTRY_HEADER = "X-History-Entry"
  */
 const val HISTORY_STEP_HEADER = "X-History-Step"
 
+/**
+ * The request header naming a change a window makes, unique to it, on any REST write under
+ * `/projects/{id}`. The write is a show entry of its own, or its gesture's ([CHANGE_GESTURE_HEADER]), and
+ * the same id again is answered as the first time and applied no second time ([uk.me.cormack.lighting7.history.SavedChanges]).
+ */
+const val CHANGE_ID_HEADER = "X-Change-Id"
+
+/** A change that arrived after its window asked about it and was told it was not saved: the window has moved on. */
+internal const val CODE_CHANGE_DROPPED = "CHANGE_DROPPED"
+
+/**
+ * The request header naming the gesture a change is part of, where a window saves one more than once: a
+ * drag or a typed note, saved as it goes. Changes naming one gesture are one show entry.
+ */
+const val CHANGE_GESTURE_HEADER = "X-Change-Gesture"
+
+/**
+ * The response header ordering reads against saves: on a read under `/projects/{id}`, every save up to
+ * this count is in it; on a write carrying a [CHANGE_ID_HEADER], the count its save made.
+ */
+const val SAVED_REVISION_HEADER = "X-Saved-Revision"
+
+private val CHANGE_ID = Regex("[A-Za-z0-9_-]{8,64}")
+
 private val PROJECT_PATH = Regex("^/api/rest/projects/(\\d+)(/|$)")
 
 /** The project a REST path names, if it is under `/projects/{id}`. */
@@ -55,7 +91,9 @@ internal fun projectIdOfPath(path: String): Int? = PROJECT_PATH.find(path)?.grou
  * [DESK_WINDOW_HEADER] names, labelled from its path for the programmer's history; a route that knows
  * better names its show entry with [historyLabel]. The answer carries the request's id as
  * [HISTORY_ENTRY_HEADER] whether or not it writes anything, and the project the path names — else the
- * current one — has a record cache before the handler runs, so its writes are journaled (§3.2).
+ * current one — has a record cache before the handler runs, so its writes are journaled (§3.2). A write
+ * naming a change ([CHANGE_ID_HEADER]) is applied once however often it is sent, and never once its
+ * window has been told it was not saved.
  */
 // Route.intercept is deprecated in favour of route-scoped plugins, whose `onCall` cannot wrap the rest
 // of the pipeline in a coroutine context — the same trade-off as `installProjectWriteGuard`.
@@ -63,8 +101,13 @@ internal fun projectIdOfPath(path: String): Int? = PROJECT_PATH.find(path)?.grou
 internal fun Route.installHistoryOrigin(state: State) {
     intercept(ApplicationCallPipeline.Plugins) {
         val method = call.request.httpMethod
-        if (method == HttpMethod.Get || method == HttpMethod.Head || method == HttpMethod.Options) return@intercept
         val path = call.request.path()
+        val projectId = projectIdOfPath(path)
+        if (method == HttpMethod.Get || method == HttpMethod.Head || method == HttpMethod.Options) {
+            // Before the handler reads: a save after this may or may not be in what it reads.
+            if (projectId != null) call.response.header(SAVED_REVISION_HEADER, state.history.currentSavedRevision())
+            return@intercept
+        }
         val window = call.request.headers[DESK_WINDOW_HEADER]?.takeIf { it.isNotBlank() && it.length <= MAX_WINDOW_ID }
         val origin = WriteOrigin(historySourceOf(call.authenticatedUserOrNull), window = window)
         origin.label = restHistoryLabel(path, method)
@@ -72,11 +115,75 @@ internal fun Route.installHistoryOrigin(state: State) {
             origin.coalesceKey = key
             origin.label = label
         }
-        call.response.header(HISTORY_ENTRY_HEADER, origin.requestId)
         state.ensureHistory()
-        projectIdOfPath(path)?.let { state.ensureHistory(it) }
-        withContext(origin) { proceed() }
+        projectId?.let { state.ensureHistory(it) }
+        val changeId = call.request.headers[CHANGE_ID_HEADER]?.takeIf { CHANGE_ID.matches(it) }
+        if (changeId == null || projectId == null) {
+            call.response.header(HISTORY_ENTRY_HEADER, origin.requestId)
+            withContext(origin) { proceed() }
+            return@intercept
+        }
+        origin.ownEntry = true
+        origin.gesture = call.request.headers[CHANGE_GESTURE_HEADER]?.takeIf { CHANGE_ID.matches(it) }
+        while (true) {
+            when (val claim = state.history.savedChanges.claim(projectId, changeId)) {
+                is SavedChanges.Claim.Repeat -> {
+                    val answer = claim.answer.await() ?: continue
+                    call.respondAgain(answer)
+                    finish()
+                    return@intercept
+                }
+                SavedChanges.Claim.Dropped -> {
+                    call.respond(HttpStatusCode.Conflict, ErrorResponse("This change came too late and was not saved", CODE_CHANGE_DROPPED))
+                    finish()
+                    return@intercept
+                }
+                is SavedChanges.Claim.Run -> {
+                    call.response.header(HISTORY_ENTRY_HEADER, origin.requestId)
+                    val answer = call.captureAnswer(origin, state.history)
+                    try {
+                        // A window that stops waiting must not stop the save half way, before it is remembered.
+                        withContext(origin + NonCancellable) { proceed() }
+                    } finally {
+                        // Written, though the answer failed: a repeat is still told it is saved.
+                        claim.ticket.finish(
+                            answer() ?: origin.savedRevision?.let { SavedAnswer(HttpStatusCode.NoContent.value, null, null, origin.requestId, it) },
+                        )
+                    }
+                    return@intercept
+                }
+            }
+        }
     }
+}
+
+/**
+ * Stamps the call's answer with the save's count as it is sent, and keeps it: what the result returns is
+ * the answer to give again, null for a refusal.
+ */
+private fun PipelineCall.captureAnswer(origin: WriteOrigin, history: HistoryService): () -> SavedAnswer? {
+    var captured: SavedAnswer? = null
+    response.pipeline.intercept(ApplicationSendPipeline.Render) { subject ->
+        val content = subject as? OutgoingContent ?: return@intercept
+        val status = content.status ?: context.response.status() ?: HttpStatusCode.OK
+        if (!status.isSuccess()) return@intercept
+        val revision = origin.savedRevision ?: history.currentSavedRevision()
+        context.response.header(SAVED_REVISION_HEADER, revision)
+        captured = SavedAnswer(
+            status = status.value,
+            contentType = content.contentType?.toString(),
+            body = (content as? OutgoingContent.ByteArrayContent)?.bytes(),
+            requestId = origin.requestId,
+            revision = revision,
+        )
+    }
+    return { captured }
+}
+
+private suspend fun ApplicationCall.respondAgain(answer: SavedAnswer) {
+    response.header(HISTORY_ENTRY_HEADER, answer.requestId)
+    response.header(SAVED_REVISION_HEADER, answer.revision)
+    respondBytes(answer.body ?: ByteArray(0), answer.contentType?.let(ContentType::parse), HttpStatusCode.fromValue(answer.status))
 }
 
 private const val MAX_WINDOW_ID = 64

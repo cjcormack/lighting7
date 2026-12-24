@@ -4,7 +4,9 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { EditorLabel } from '@/components/editor/EditorLabel'
 import { useNow } from '@/components/rigSafety/useNow'
 import { DarkChip } from '@/components/cues/moveInDarkMarks'
+import { useFieldDraft } from '@/hooks/useFieldDraft'
 import { useFixtureLookup } from '@/hooks/useFixtureLookup'
+import { cueField, useSentValue, type SentValue } from '@/hooks/useSentValue'
 import { headName } from '@/lib/headName'
 import {
   CUE_MOVE_IN_DARK_DEFAULT,
@@ -20,6 +22,7 @@ import { cn } from '@/lib/utils'
 import { useCueStackMoveInDarkQuery, useProjectCueStackListQuery } from '@/store/cueStacks'
 import { useMoveInDarkHeads } from '@/store/moveInDark'
 import { usePatchProjectCueMutation } from '@/store/cues'
+import { savedCue, saveCueWrite } from './queuedCueSave'
 import { ignoreReportedError } from '@/store/errorToastMiddleware'
 import { isCueRow, type MoveInDarkLiveReason, type StackMoveInDark } from '@/api/cueStacksApi'
 import type { Cue, CueMoveInDark } from '@/api/cuesApi'
@@ -39,20 +42,31 @@ export function CueMoveInDarkSection({
   cue,
   projectId,
   locked,
+  paused = false,
   idBase,
   scrollRequest,
 }: {
   cue: Cue
   projectId: number
   locked: boolean
+  /** Takes no new edit; a delay or move time typed before it still saves. */
+  paused?: boolean
   idBase: string
   /** Bring the section into view, once per `seq` — the cue sheet's *Dark* cell asks. */
   scrollRequest?: { seq: number } | null
 }) {
   const [patchCue] = usePatchProjectCueMutation()
   const setting = cue.moveInDark ?? CUE_MOVE_IN_DARK_DEFAULT
-  const write = (moveInDark: Partial<Omit<CueMoveInDark, 'unknownLive'>>) =>
-    patchCue({ projectId, cueId: cue.id, moveInDark }).unwrap().catch(ignoreReportedError)
+  const mode = useSentValue<Mode>(cueField(projectId, cue.id, 'moveInDark mode'), setting.mode, cue.writesHeld)
+  const delayMs = useSentValue(cueField(projectId, cue.id, 'moveInDark delay'), setting.delayMs ?? null, cue.writesHeld)
+  const timeMs = useSentValue(cueField(projectId, cue.id, 'moveInDark time'), setting.timeMs ?? null, cue.writesHeld)
+  // Each toggle writes the whole list, so it builds on the one before it.
+  const liveKeys = useSentValue<string[]>(cueField(projectId, cue.id, 'moveInDark live'), setting.live, cue.writesHeld)
+  const write = <T,>(field: SentValue<T>, value: T, moveInDark: Partial<Omit<CueMoveInDark, 'unknownLive'>>, holds: (saved: CueMoveInDark) => T) => {
+    const saving = saveCueWrite(savedCue(projectId, cue), 'Move in dark', (changeId) => patchCue({ projectId, cueId: cue.id, changeId, moveInDark }))
+    field.sent(value, saving, (saved) => (saved?.moveInDark == null ? undefined : holds(saved.moveInDark)))
+    saving.catch(ignoreReportedError)
+  }
 
   // The stack it was opened from, else the cue's first place: a shared cue's heads are moved by each
   // stack it is in, and this reads one of them.
@@ -96,34 +110,19 @@ export function CueMoveInDarkSection({
     if (seq != null) sectionRef.current?.scrollIntoView?.({ block: 'nearest' })
   }, [seq])
 
-  // The list as last written, until the cue read back says it (or the write fails): each toggle
-  // writes the whole list, so one made before the last one's refetch must build on it.
-  const [pendingLive, setPendingLive] = useState<string[] | null>(null)
-  const storedLive = setting.live
-  useEffect(() => {
-    if (pendingLive != null && sameKeys(pendingLive, storedLive)) setPendingLive(null)
-  }, [pendingLive, storedLive])
-  const liveKeys = pendingLive ?? storedLive
-
   /** A head is live through its own key, or its fixture's, which keeps every element of it live. */
   const parentOf = (key: string) => fixtures?.find((f) => f.elements?.some((e) => e.key === key))
-  const isLive = (key: string) => liveKeys.includes(key) || (parentOf(key) != null && liveKeys.includes(parentOf(key)!.key))
-  const writeLive = (next: string[]) => {
-    setPendingLive(next)
-    patchCue({ projectId, cueId: cue.id, moveInDark: { live: next } })
-      .unwrap()
-      .catch(() => {
-        setPendingLive(null)
-        ignoreReportedError()
-      })
-  }
+  const liveIn = (keys: readonly string[], key: string) => keys.includes(key) || (parentOf(key) != null && keys.includes(parentOf(key)!.key))
+  const isLive = (key: string) => liveIn(liveKeys.value, key)
   const setLive = (key: string, live: boolean) => {
+    const now = liveKeys.last()
+    const writeLive = (next: string[]) => write(liveKeys, next, { live: next }, (saved) => saved.live)
     if (live) {
-      if (!isLive(key)) writeLive([...liveKeys, key])
+      if (!liveIn(now, key)) writeLive([...now, key])
       return
     }
     const parent = parentOf(key)
-    let next = liveKeys.filter((k) => k !== key)
+    let next = now.filter((k) => k !== key)
     // Kept live with its whole fixture: the fixture's other heads stay live, this one goes dark.
     if (parent != null && next.includes(parent.key)) {
       next = [...next.filter((k) => k !== parent.key), ...(parent.elements ?? []).map((e) => e.key).filter((k) => k !== key)]
@@ -131,7 +130,7 @@ export function CueMoveInDarkSection({
     writeLive(next)
   }
 
-  const effectiveTimeMs = setting.timeMs ?? stackSetting.timeMs
+  const effectiveTimeMs = timeMs.value ?? stackSetting.timeMs
   const moving = planEntry?.heads ?? []
   const lit = planEntry?.live ?? []
 
@@ -140,8 +139,8 @@ export function CueMoveInDarkSection({
       <EditorLabel>Move in dark</EditorLabel>
       {locked ? (
         <p className="text-xs text-muted-foreground">
-          {modeLabel(setting.mode, stackSetting)} · delay {timeLabel(setting.delayMs, stackSetting.delayMs)} · move{' '}
-          {timeLabel(setting.timeMs, stackSetting.timeMs)}
+          {modeLabel(mode.value, stackSetting)} · delay {timeLabel(delayMs.value, stackSetting.delayMs)} · move{' '}
+          {timeLabel(timeMs.value, stackSetting.timeMs)}
         </p>
       ) : (
         <div className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-2">
@@ -149,8 +148,9 @@ export function CueMoveInDarkSection({
             type="single"
             size="sm"
             aria-label="Move in dark"
-            value={setting.mode}
-            onValueChange={(next) => next && next !== setting.mode && write({ mode: next as Mode })}
+            value={mode.value}
+            disabled={paused}
+            onValueChange={(next) => next && next !== mode.last() && write(mode, next as Mode, { mode: next as Mode }, (saved) => saved.mode)}
             className="col-span-2 justify-self-start"
           >
             <ToggleGroupItem value="STACK" title="Follow the stack's setting">
@@ -171,9 +171,10 @@ export function CueMoveInDarkSection({
           </label>
           <OverrideField
             id={`${idBase}-mid-delay`}
-            value={setting.delayMs ?? null}
+            value={delayMs.value}
             stackMs={stackSetting.delayMs}
-            onCommit={(delayMs) => write({ delayMs })}
+            onCommit={(ms) => write(delayMs, ms, { delayMs: ms }, (saved) => saved.delayMs ?? null)}
+            readOnly={paused}
             noun="delay"
           />
           <label htmlFor={`${idBase}-mid-time`} className="text-xs text-muted-foreground">
@@ -181,9 +182,10 @@ export function CueMoveInDarkSection({
           </label>
           <OverrideField
             id={`${idBase}-mid-time`}
-            value={setting.timeMs ?? null}
+            value={timeMs.value}
             stackMs={stackSetting.timeMs}
-            onCommit={(timeMs) => write({ timeMs })}
+            onCommit={(ms) => write(timeMs, ms, { timeMs: ms }, (saved) => saved.timeMs ?? null)}
+            readOnly={paused}
             noun="move time"
           />
         </div>
@@ -222,7 +224,7 @@ export function CueMoveInDarkSection({
                   </td>
                   {!locked && (
                     <td className="py-1 text-right">
-                      <LiveToggle live={false} name={nameOf(h.target)} onChange={(live) => setLive(h.target, live)} />
+                      <LiveToggle live={isLive(h.target)} name={nameOf(h.target)} disabled={paused} onChange={(live) => setLive(h.target, live)} />
                     </td>
                   )}
                 </tr>
@@ -249,6 +251,7 @@ export function CueMoveInDarkSection({
                         <LiveToggle
                           live={isLive(h.target)}
                           name={nameOf(h.target)}
+                          disabled={paused}
                           onChange={(live) => setLive(h.target, live)}
                         />
                       )}
@@ -271,10 +274,6 @@ export function CueMoveInDarkSection({
   )
 }
 
-function sameKeys(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === b.length && a.every((k) => b.includes(k))
-}
-
 function modeLabel(mode: Mode, stack: StackMoveInDark): string {
   switch (mode) {
     case 'STACK':
@@ -292,54 +291,38 @@ function timeLabel(own: number | null | undefined, stackMs: number): string {
   return own == null ? `Stack · ${formatSeconds(stackMs)}` : formatSeconds(own)
 }
 
+/** Blank is the stack's (null); undefined where it is no time. */
+function readOverride(text: string): number | null | undefined {
+  return text.trim() === '' ? null : parseSeconds(text)
+}
+
 /** A delay or a move time: blank shows the stack's, typed over is the cue's own; blank again gives it back. */
 function OverrideField({
   id,
   value,
   stackMs,
   onCommit,
+  readOnly,
   noun,
 }: {
   id: string
   value: number | null
   stackMs: number
   onCommit: (ms: number | null) => void
+  readOnly: boolean
   noun: string
 }) {
   const shown = value == null ? '' : formatSeconds(value)
-  const [draft, setDraft] = useState(shown)
   const [problem, setProblem] = useState<string | null>(null)
   const ref = useRef<HTMLInputElement>(null)
-  // The draft last sent, until the cue reads back or the field is typed in: a blur before then sends nothing again.
-  const sent = useRef<string | null>(null)
-  useEffect(() => {
-    sent.current = null
-    if (document.activeElement !== ref.current) setDraft(shown)
-  }, [shown])
+  const [draft, setDraft] = useFieldDraft(shown, ref, readOverride)
   const commit = () => {
-    // Untouched: the field shows tenths, and writing them back would round a stored 1.25 s.
-    if (draft === shown || draft === sent.current) {
-      setProblem(null)
-      return
-    }
-    if (draft.trim() === '') {
-      setProblem(null)
-      if (value != null) {
-        sent.current = draft
-        onCommit(null)
-      }
-      return
-    }
-    const ms = parseSeconds(draft)
-    if (ms === undefined) {
-      setProblem(`A ${noun} is 0 to 30 seconds, or blank for the stack's`)
-      return
-    }
     setProblem(null)
-    if (ms !== value) {
-      sent.current = draft
-      onCommit(ms)
-    }
+    // Untouched: the field shows tenths, and writing them back would round a stored 1.25 s.
+    if (draft === shown) return
+    const ms = readOverride(draft)
+    if (ms === undefined) setProblem(`A ${noun} is 0 to 30 seconds, or blank for the stack's`)
+    else if (ms !== value) onCommit(ms)
   }
   return (
     <div className="space-y-1">
@@ -347,11 +330,9 @@ function OverrideField({
         ref={ref}
         id={id}
         value={draft}
+        readOnly={readOnly}
         placeholder={`Stack · ${formatSeconds(stackMs)}`}
-        onChange={(e) => {
-          sent.current = null
-          setDraft(e.target.value)
-        }}
+        onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}
         // Enter leaves the field, which commits once, on its blur.
         onKeyDown={(e) => {
@@ -359,20 +340,21 @@ function OverrideField({
         }}
         aria-invalid={problem != null}
         inputMode="decimal"
-        className="h-8 w-28 font-mono text-xs"
+        className="h-8 w-28 font-mono text-xs read-only:opacity-50"
       />
       {problem && <p className="text-xs text-destructive">{problem}</p>}
     </div>
   )
 }
 
-function LiveToggle({ live, name, onChange }: { live: boolean; name: string; onChange: (live: boolean) => void }) {
+function LiveToggle({ live, name, disabled, onChange }: { live: boolean; name: string; disabled: boolean; onChange: (live: boolean) => void }) {
   return (
     <ToggleGroup
       type="single"
       size="sm"
       aria-label={`${name}: in dark or live`}
       value={live ? 'live' : 'dark'}
+      disabled={disabled}
       onValueChange={(next) => next && onChange(next === 'live')}
       className="h-7"
     >

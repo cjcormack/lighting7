@@ -1,5 +1,6 @@
 import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react"
-import type { BaseQueryFn, FetchArgs, FetchBaseQueryError } from "@reduxjs/toolkit/query/react"
+import type { BaseQueryFn, FetchArgs, FetchBaseQueryError, FetchBaseQueryMeta } from "@reduxjs/toolkit/query/react"
+import { noteWriteAnswered, writesAnswered } from '@/lib/saveQueue/writeOrder'
 
 // Same-origin is fetch's default, but the session cookie is the whole auth mechanism
 // here, so state it rather than leaving it to a default someone could change.
@@ -52,6 +53,39 @@ const NOT_A_SESSION_LOSS: ReadonlySet<string> = new Set([
  */
 export const HISTORY_ENTRY_HEADER = 'X-History-Entry'
 
+/** A save's id (`lib/saveQueue`): the desk applies one it has seen before no second time, and answers as it did. */
+export const CHANGE_ID_HEADER = 'X-Change-Id'
+
+/** The gesture a save is part of (`lib/saveQueue`): the desk folds one gesture's saves into one history entry. */
+const CHANGE_GESTURE_HEADER = 'X-Change-Gesture'
+
+/** On a read, the desk's count of the saves it holds at least; on a save sent with an id, the count that save made. */
+const SAVED_REVISION_HEADER = 'X-Saved-Revision'
+
+/** The headers of a save sent under [changeId], as part of [gesture] where it is one of several, or none. */
+export function changeHeaders(changeId: string | undefined, gesture?: string): Record<string, string> | undefined {
+  if (changeId == null) return undefined
+  return { [CHANGE_ID_HEADER]: changeId, ...(gesture == null ? {} : { [CHANGE_GESTURE_HEADER]: gesture }) }
+}
+
+/** The [SAVED_REVISION_HEADER] an answer came with, from its `transformResponse` meta. */
+export function savedRevisionOf(meta: FetchBaseQueryMeta | undefined): number | undefined {
+  const revision = Number(meta?.response?.headers.get(SAVED_REVISION_HEADER) ?? NaN)
+  return Number.isFinite(revision) ? revision : undefined
+}
+
+/** [answer] with the revision it was read at, where the desk said one. */
+export function withRevision<T extends object>(answer: T, meta: unknown): T & { revision?: number } {
+  const revision = savedRevisionOf(meta as FetchBaseQueryMeta | undefined)
+  return revision == null ? answer : { ...answer, revision }
+}
+
+/** [answer] with how many of this window's writes it holds at least, for `useSentValue` to order the two by. */
+export function withWritesHeld<T extends object>(answer: T, meta: unknown): T & { writesHeld?: number } {
+  const { writesHeld } = (meta ?? {}) as { writesHeld?: number }
+  return writesHeld == null ? answer : { ...answer, writesHeld }
+}
+
 const historyTrackers = new Set<{ endpoints: ReadonlySet<string>; seen: string[] }>()
 
 /**
@@ -72,7 +106,8 @@ export function trackHistoryWrites(endpoints: readonly string[]): { stop(): stri
 
 /**
  * Wraps the base query so that a 401 anywhere flips the app back to the login screen, and hands each
- * answer's `X-History-Entry` to the trackers listening for its endpoint.
+ * answer's `X-History-Entry` to the trackers listening for its endpoint. Counts the writes answered, and
+ * notes on each answer's meta how many had been when it was asked for ([withWritesHeld]).
  *
  * This is the entire logout mechanism: invalidating `Auth` refetches
  * `GET /auth/status`, which now answers `authenticated: false`, and `AuthGate` swaps
@@ -84,13 +119,15 @@ export function trackHistoryWrites(endpoints: readonly string[]): { stop(): stri
  */
 const baseQueryWithAuthCheck: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> =
   async (args, api, extraOptions) => {
+    const writesHeld = writesAnswered()
     const result = await rawBaseQuery(args, api, extraOptions)
+    if (api.type === 'mutation' && result.error == null) noteWriteAnswered()
     const requestId = result.meta?.response?.headers.get(HISTORY_ENTRY_HEADER)
     if (requestId) for (const tracker of historyTrackers) if (tracker.endpoints.has(api.endpoint)) tracker.seen.push(requestId)
     if (result.error?.status === 401 && !NOT_A_SESSION_LOSS.has(api.endpoint)) {
       api.dispatch(restApi.util.invalidateTags(['Auth']))
     }
-    return result
+    return { ...result, meta: { ...result.meta, writesHeld } }
   }
 
 /**
@@ -101,7 +138,7 @@ const baseQueryWithAuthCheck: BaseQueryFn<string | FetchArgs, unknown, FetchBase
  * these, leaving twenty tags — `ProgramState` and `Patch` among them — with no path back to the
  * server after a laptop sleep or a lighting7 restart.
  */
-export const REST_TAG_TYPES = ['Channel', 'Fixture', 'Script', 'Project', 'ProjectList', 'GroupList', 'GroupActiveFxList', 'FixtureFx', 'FxLibrary', 'Look', 'LookList', 'PaletteList', 'SpeedMaster', 'SpeedMasterList', 'Cue', 'CueList', 'CueStackList', 'CueStackTimeline', 'CueSlotList', 'BuskPage', 'BuskRig', 'Patch', 'UniverseConfig', 'ProgramState', 'ControlSurfaceType', 'SurfaceBinding', 'PerfMidi', 'Install', 'Telemetry', 'CloudSyncConfig', 'CloudSyncStatus', 'CloudSyncLog', 'CloudSyncActivity', 'CloudSyncConflicts', 'CloudRepos', 'CloudMove', 'Rigging', 'StageRegion', 'StageElement', 'SceneImage', 'StageViewpoint', 'PromptBook', 'BootStatus', 'Locate', 'Auth', 'AuthSessions', 'UserList', 'User', 'ResetToken', 'ResetTokenList', 'DeviceLogin', 'Update', 'OscSettings', 'Cloud', 'CloudRemoteAccess', 'CloudRemoteSessions', 'CloudRestore', 'CloudLink', 'Venue', 'VenueUpdate', 'History', 'FixtureNotes', 'ShowRun'] as const
+export const REST_TAG_TYPES = ['Channel', 'Fixture', 'Script', 'Project', 'ProjectList', 'GroupList', 'GroupActiveFxList', 'FixtureFx', 'FxLibrary', 'Look', 'LookList', 'PaletteList', 'SpeedMaster', 'SpeedMasterList', 'Cue', 'CueDetail', 'CueList', 'CueStackList', 'CueStackTimeline', 'CueSlotList', 'BuskPage', 'BuskRig', 'Patch', 'UniverseConfig', 'ProgramState', 'ControlSurfaceType', 'SurfaceBinding', 'PerfMidi', 'Install', 'Telemetry', 'CloudSyncConfig', 'CloudSyncStatus', 'CloudSyncLog', 'CloudSyncActivity', 'CloudSyncConflicts', 'CloudRepos', 'CloudMove', 'Rigging', 'StageRegion', 'StageElement', 'SceneImage', 'StageViewpoint', 'PromptBook', 'BootStatus', 'Locate', 'Auth', 'AuthSessions', 'UserList', 'User', 'ResetToken', 'ResetTokenList', 'DeviceLogin', 'Update', 'OscSettings', 'Cloud', 'CloudRemoteAccess', 'CloudRemoteSessions', 'CloudRestore', 'CloudLink', 'Venue', 'VenueUpdate', 'History', 'FixtureNotes', 'ShowRun'] as const
 
 export type RestTagType = (typeof REST_TAG_TYPES)[number]
 

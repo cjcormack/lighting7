@@ -1,0 +1,963 @@
+{
+  "about": "Timeline edits as the desk writes them (routes/cueStackTimelineEdit.kt) and as the window draws them ahead of it (frontend/src/lib/stackTimeline/predict.ts). Each step is one batch of ops over what the steps before it left; `after` is the stack it leaves. Ops are the wire's, with names for ids: `Q1/2` is Q1's layer of rank 2, or its FX at index 2. A layer's `#a` is its stored id, lettered as first seen.",
+  "fixtures": [
+    {"key": "hex-1", "type": "hex"},
+    {"key": "hex-2", "type": "hex"},
+    {"key": "hex-3", "type": "hex"},
+    {"key": "bar-1", "type": "kam-liteobar-252-11ch", "cells": ["bar-1.cell-1", "bar-1.cell-2", "bar-1.cell-3"]}
+  ],
+  "groups": [{"name": "wash", "members": ["hex-1", "hex-2"]}],
+  "palettes": [
+    {"name": "Lavender", "family": "COLOUR", "rows": [{"attribute": "rgbColour", "value": "#8f7bff"}]},
+    {"name": "Amber", "family": "COLOUR", "rows": [{"attribute": "rgbColour", "value": "#ffb000"}]},
+    {"name": "Half", "family": "INTENSITY", "rows": [{"attribute": "dimmer", "value": "pct:50"}]},
+    {
+      "name": "Spots",
+      "family": "COLOUR",
+      "rows": [{"on": "fixture:hex-1", "attribute": "rgbColour", "value": "#ff0000"}, {"on": "fixture:hex-3", "attribute": "rgbColour", "value": "#0000ff"}]
+    },
+    {"name": "Pulse", "family": "COLOUR", "fx": {"fxType": "ColourCycle", "family": "colour", "attribute": "rgbColour"}},
+    {"name": "Shimmer", "family": "COLOUR", "fx": {"fxType": "ColourCycle", "family": "colour", "attribute": "rgbColour"}},
+    {"name": "Throb", "family": "INTENSITY", "fx": {"fxType": "Wave", "family": "intensity", "attribute": "dimmer"}}
+  ],
+  "looks": ["Warm", "Cool"],
+  "elements": ["Tabs"],
+  "cases": [
+    {
+      "name": "a Look goes on whole and comes off whole",
+      "cues": [{"name": "Q1"}, {"name": "Q2"}, {"name": "Q3"}],
+      "steps": [
+        {"ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "LOOK", "id": "Warm"}}], "changed": ["Q1"], "after": {"Q1": ["1 Warm #a"]}},
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "LOOK", "id": "Cool"}}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Warm #a", "2 Cool #b"]}
+        },
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "LOOK", "id": "Warm"}}],
+          "changed": [],
+          "after": {"Q1": ["1 Warm #a", "2 Cool #b"]}
+        },
+        {"ops": [{"op": "layerOff", "cueId": "Q1", "source": {"kind": "LOOK", "id": "Warm"}}], "changed": ["Q1"], "after": {"Q1": ["1 Cool #b"]}},
+        {
+          "ops": [{"op": "layerPress", "cueId": "Q1", "source": {"kind": "LOOK", "id": "Warm"}, "targets": []}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Cool #b", "2 Warm #c"]}
+        },
+        {
+          "ops": [{"op": "layerPress", "cueId": "Q1", "source": {"kind": "LOOK", "id": "Warm"}, "targets": []}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Cool #b"]}
+        }
+      ]
+    },
+    {
+      "name": "an FX palette widens its own top layer, and a press it covers narrows it",
+      "cues": [{"name": "Q1"}, {"name": "Q2"}, {"name": "Q3"}],
+      "steps": [
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Pulse"}, "target": "fixture:hex-1"}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Pulse #a on fixture:hex-1 (hex-1), COLOUR"]}
+        },
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Pulse"}, "target": "fixture:hex-3"}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Pulse #a on fixture:hex-1 fixture:hex-3 (hex-1 hex-3), COLOUR"]}
+        },
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Pulse"}, "target": "fixture:hex-1"}],
+          "changed": [],
+          "after": {"Q1": ["1 Pulse #a on fixture:hex-1 fixture:hex-3 (hex-1 hex-3), COLOUR"]}
+        },
+        {
+          "ops": [{"op": "layerOff", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Pulse"}, "target": "fixture:hex-1"}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Pulse #a on fixture:hex-3 (hex-3), COLOUR"]}
+        },
+        {
+          "ops": [{"op": "layerOff", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Pulse"}, "target": "fixture:hex-3"}],
+          "changed": ["Q1"],
+          "after": {}
+        }
+      ]
+    },
+    {
+      "name": "an FX palette under another layer is not widened",
+      "cues": [{"name": "Q1"}, {"name": "Q2"}, {"name": "Q3"}],
+      "steps": [
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Pulse"}, "target": "fixture:hex-1"}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Pulse #a on fixture:hex-1 (hex-1), COLOUR"]}
+        },
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "LOOK", "id": "Warm"}}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Pulse #a on fixture:hex-1 (hex-1), COLOUR", "2 Warm #b"]}
+        },
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Pulse"}, "target": "fixture:hex-3"}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Pulse #a on fixture:hex-1 (hex-1), COLOUR", "2 Warm #b", "3 Pulse #c on fixture:hex-3 (hex-3), COLOUR"]}
+        },
+        {
+          "ops": [{"op": "layerOff", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Pulse"}, "target": "fixture:hex-1"}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Warm #b", "2 Pulse #a on fixture:hex-3 (hex-3), COLOUR"]}
+        }
+      ]
+    },
+    {
+      "name": "a group holds its members, and is rewritten as those a press leaves",
+      "cues": [{"name": "Q1"}, {"name": "Q2"}, {"name": "Q3"}],
+      "steps": [
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Pulse"}, "target": "group:wash"}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Pulse #a on group:wash (hex-1 hex-2), COLOUR"]}
+        },
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Pulse"}, "target": "fixture:hex-1"}],
+          "changed": [],
+          "after": {"Q1": ["1 Pulse #a on group:wash (hex-1 hex-2), COLOUR"]}
+        },
+        {
+          "ops": [{"op": "layerOff", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Pulse"}, "target": "fixture:hex-1"}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Pulse #a on fixture:hex-2 (hex-2), COLOUR"]}
+        },
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Pulse"}, "target": "group:wash"}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Pulse #a on group:wash (hex-1 hex-2), COLOUR"]}
+        },
+        {
+          "ops": [{"op": "layerOff", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Pulse"}, "target": "group:wash"}],
+          "changed": ["Q1"],
+          "after": {}
+        }
+      ]
+    },
+    {
+      "name": "a fixture holds its cells, and its cells do not hold it",
+      "cues": [{"name": "Q1"}, {"name": "Q2"}, {"name": "Q3"}],
+      "steps": [
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Pulse"}, "target": "fixture:bar-1"}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Pulse #a on fixture:bar-1 (bar-1), COLOUR"]}
+        },
+        {
+          "ops": [{"op": "layerOff", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Pulse"}, "target": "fixture:bar-1.cell-1"}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Pulse #a on fixture:bar-1.cell-2 fixture:bar-1.cell-3 (bar-1.cell-2 bar-1.cell-3), COLOUR"]}
+        },
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Pulse"}, "target": "fixture:bar-1"}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Pulse #a on fixture:bar-1 (bar-1), COLOUR"]}
+        },
+        {
+          "ops": [{"op": "layerOff", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Pulse"}, "target": "fixture:bar-1"}],
+          "changed": ["Q1"],
+          "after": {}
+        },
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Pulse"}, "target": "fixture:bar-1.cell-1"}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Pulse #b on fixture:bar-1.cell-1 (bar-1.cell-1), COLOUR"]}
+        },
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Pulse"}, "target": "fixture:bar-1"}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Pulse #b on fixture:bar-1 (bar-1), COLOUR"]}
+        }
+      ]
+    },
+    {
+      "name": "an FX palette takes its family's other FX off its heads, not another family's or a value palette",
+      "cues": [{"name": "Q1"}, {"name": "Q2"}, {"name": "Q3"}],
+      "steps": [
+        {
+          "ops": [
+            {"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Pulse"}, "target": "group:wash"},
+            {"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Throb"}, "target": "group:wash"},
+            {"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Lavender"}, "target": "group:wash"}
+          ],
+          "changed": ["Q1"],
+          "after": {
+            "Q1": [
+              "1 Pulse #a on group:wash (hex-1 hex-2), COLOUR",
+              "2 Throb #b on group:wash (hex-1 hex-2), INTENSITY",
+              "3 Lavender rows on group:wash (hex-1 hex-2), COLOUR"
+            ]
+          }
+        },
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Shimmer"}, "target": "fixture:hex-1"}],
+          "changed": ["Q1"],
+          "released": ["Pulse in Q1"],
+          "after": {
+            "Q1": [
+              "1 Pulse #a on fixture:hex-2 (hex-2), COLOUR",
+              "2 Throb #b on group:wash (hex-1 hex-2), INTENSITY",
+              "3 Shimmer #c on fixture:hex-1 (hex-1), COLOUR",
+              "4 Lavender rows on group:wash (hex-1 hex-2), COLOUR"
+            ]
+          }
+        },
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Shimmer"}, "target": "group:wash"}],
+          "changed": ["Q1"],
+          "released": ["Pulse in Q1"],
+          "after": {
+            "Q1": [
+              "1 Throb #b on group:wash (hex-1 hex-2), INTENSITY",
+              "2 Shimmer #c on group:wash (hex-1 hex-2), COLOUR",
+              "3 Lavender rows on group:wash (hex-1 hex-2), COLOUR"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a value palette is rows, one place per palette",
+      "cues": [{"name": "Q1"}, {"name": "Q2"}, {"name": "Q3"}],
+      "steps": [
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Lavender"}, "target": "fixture:hex-1"}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Lavender rows on fixture:hex-1 (hex-1), COLOUR"]}
+        },
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Lavender"}, "target": "fixture:hex-3"}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Lavender rows on fixture:hex-1 fixture:hex-3 (hex-1 hex-3), COLOUR"]}
+        },
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Lavender"}, "target": "fixture:hex-1"}],
+          "changed": [],
+          "after": {"Q1": ["1 Lavender rows on fixture:hex-1 fixture:hex-3 (hex-1 hex-3), COLOUR"]}
+        },
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "LOOK", "id": "Warm"}}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Warm #a", "2 Lavender rows on fixture:hex-1 fixture:hex-3 (hex-1 hex-3), COLOUR"]}
+        },
+        {
+          "ops": [{"op": "layerOff", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Lavender"}, "target": "fixture:hex-1"}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Warm #a", "2 Lavender rows on fixture:hex-3 (hex-3), COLOUR"]}
+        },
+        {
+          "ops": [{"op": "layerOff", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Lavender"}, "target": "fixture:hex-3"}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Warm #a"]}
+        }
+      ]
+    },
+    {
+      "name": "a value palette's group row stays when one member is pressed off",
+      "cues": [{"name": "Q1"}, {"name": "Q2"}, {"name": "Q3"}],
+      "steps": [
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Lavender"}, "target": "group:wash"}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Lavender rows on group:wash (hex-1 hex-2), COLOUR"]}
+        },
+        {
+          "ops": [{"op": "layerOff", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Lavender"}, "target": "fixture:hex-1"}],
+          "changed": [],
+          "after": {"Q1": ["1 Lavender rows on group:wash (hex-1 hex-2), COLOUR"]}
+        },
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Lavender"}, "target": "fixture:hex-1"}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Lavender rows on group:wash fixture:hex-1 (hex-1 hex-2), COLOUR"]}
+        },
+        {
+          "ops": [{"op": "layerOff", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Lavender"}, "target": "group:wash"}],
+          "changed": ["Q1"],
+          "after": {}
+        }
+      ]
+    },
+    {
+      "name": "a value palette takes its family's others off the heads it lands on",
+      "cues": [{"name": "Q1"}, {"name": "Q2"}, {"name": "Q3"}],
+      "steps": [
+        {
+          "ops": [
+            {"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Lavender"}, "target": "fixture:hex-1"},
+            {"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Lavender"}, "target": "fixture:hex-2"},
+            {"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Half"}, "target": "fixture:hex-1"}
+          ],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Lavender rows on fixture:hex-1 fixture:hex-2 (hex-1 hex-2), COLOUR", "2 Half rows on fixture:hex-1 (hex-1), INTENSITY"]}
+        },
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Amber"}, "target": "fixture:hex-1"}],
+          "changed": ["Q1"],
+          "released": ["Lavender in Q1"],
+          "after": {
+            "Q1": [
+              "1 Amber rows on fixture:hex-1 (hex-1), COLOUR",
+              "2 Lavender rows on fixture:hex-2 (hex-2), COLOUR",
+              "3 Half rows on fixture:hex-1 (hex-1), INTENSITY"
+            ]
+          }
+        },
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Amber"}, "target": "group:wash"}],
+          "changed": ["Q1"],
+          "released": ["Lavender in Q1"],
+          "after": {"Q1": ["1 Half rows on fixture:hex-1 (hex-1), INTENSITY", "2 Amber rows on group:wash (hex-1 hex-2), COLOUR"]}
+        },
+        {
+          "ops": [{"op": "layerPress", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Lavender"}, "targets": ["fixture:hex-1"]}],
+          "changed": ["Q1"],
+          "after": {
+            "Q1": [
+              "1 Half rows on fixture:hex-1 (hex-1), INTENSITY",
+              "2 Amber rows on group:wash (hex-1 hex-2), COLOUR",
+              "3 Lavender rows on fixture:hex-1 (hex-1), COLOUR"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a value palette over part of a group's row leaves the row",
+      "cues": [{"name": "Q1"}, {"name": "Q2"}, {"name": "Q3"}],
+      "steps": [
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Lavender"}, "target": "group:wash"}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Lavender rows on group:wash (hex-1 hex-2), COLOUR"]}
+        },
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Amber"}, "target": "fixture:hex-1"}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Lavender rows on group:wash (hex-1 hex-2), COLOUR", "2 Amber rows on fixture:hex-1 (hex-1), COLOUR"]}
+        },
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Lavender"}, "target": "fixture:hex-2"}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Lavender rows on group:wash fixture:hex-2 (hex-1 hex-2), COLOUR", "2 Amber rows on fixture:hex-1 (hex-1), COLOUR"]}
+        }
+      ]
+    },
+    {
+      "name": "a per-fixture palette lands on its own fixtures",
+      "cues": [{"name": "Q1"}, {"name": "Q2"}, {"name": "Q3"}],
+      "steps": [
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Spots"}}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Spots rows on its own (hex-1 hex-3), COLOUR"]}
+        },
+        {"ops": [{"op": "layerOff", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Spots"}}], "changed": ["Q1"], "after": {}},
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Spots"}, "target": "fixture:hex-1"}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Spots rows on its own (hex-1), COLOUR"]}
+        },
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Spots"}, "target": "group:wash"}],
+          "changed": [],
+          "after": {"Q1": ["1 Spots rows on its own (hex-1), COLOUR"]}
+        },
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Lavender"}, "target": "fixture:hex-1"}],
+          "changed": ["Q1"],
+          "released": ["Spots in Q1"],
+          "after": {"Q1": ["1 Lavender rows on fixture:hex-1 (hex-1), COLOUR"]}
+        },
+        {
+          "ops": [{"op": "layerOff", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Spots"}}],
+          "changed": [],
+          "after": {"Q1": ["1 Lavender rows on fixture:hex-1 (hex-1), COLOUR"]}
+        }
+      ]
+    },
+    {
+      "name": "a cell turned on takes the settings of the layer it copies",
+      "cues": [
+        {
+          "name": "Q1",
+          "layers": [
+            {"palette": "Pulse", "on": ["fixture:hex-1"], "amount": 0.6, "blendMode": "ADDITIVE", "attributeMask": "COLOUR"},
+            {"look": "Cool", "amount": 0.4, "delayMs": 500}
+          ]
+        },
+        {"name": "Q2"},
+        {"name": "Q3"}
+      ],
+      "steps": [
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q2", "source": {"kind": "PALETTE", "id": "Pulse"}, "target": "fixture:hex-1", "settingsFrom": "Q1/1"}],
+          "changed": ["Q2"],
+          "after": {
+            "Q1": ["1 Pulse #a on fixture:hex-1 (hex-1), 0.6, ADDITIVE, COLOUR", "2 Cool #b, 0.4, timed 500"],
+            "Q2": ["1 Pulse #c on fixture:hex-1 (hex-1), 0.6, ADDITIVE, COLOUR"]
+          }
+        },
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q2", "source": {"kind": "PALETTE", "id": "Pulse"}, "target": "fixture:hex-3", "settingsFrom": "Q1/1"}],
+          "changed": ["Q2"],
+          "after": {
+            "Q1": ["1 Pulse #a on fixture:hex-1 (hex-1), 0.6, ADDITIVE, COLOUR", "2 Cool #b, 0.4, timed 500"],
+            "Q2": ["1 Pulse #c on fixture:hex-1 fixture:hex-3 (hex-1 hex-3), 0.6, ADDITIVE, COLOUR"]
+          }
+        },
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q2", "source": {"kind": "PALETTE", "id": "Pulse"}, "target": "fixture:hex-2"}],
+          "changed": ["Q2"],
+          "after": {
+            "Q1": ["1 Pulse #a on fixture:hex-1 (hex-1), 0.6, ADDITIVE, COLOUR", "2 Cool #b, 0.4, timed 500"],
+            "Q2": ["1 Pulse #c on fixture:hex-1 fixture:hex-3 (hex-1 hex-3), 0.6, ADDITIVE, COLOUR", "2 Pulse #d on fixture:hex-2 (hex-2), COLOUR"]
+          }
+        },
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q3", "source": {"kind": "LOOK", "id": "Cool"}, "settingsFrom": "Q1/2"}],
+          "changed": ["Q3"],
+          "after": {
+            "Q1": ["1 Pulse #a on fixture:hex-1 (hex-1), 0.6, ADDITIVE, COLOUR", "2 Cool #b, 0.4, timed 500"],
+            "Q2": ["1 Pulse #c on fixture:hex-1 fixture:hex-3 (hex-1 hex-3), 0.6, ADDITIVE, COLOUR", "2 Pulse #d on fixture:hex-2 (hex-2), COLOUR"],
+            "Q3": ["1 Cool #e, 0.4, timed 500"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a layer's settings are written by its id, by its cell, and from another layer",
+      "cues": [
+        {"name": "Q1", "layers": [{"look": "Warm"}, {"palette": "Pulse", "on": ["fixture:hex-1"], "attributeMask": "COLOUR"}]},
+        {"name": "Q2", "layers": [{"look": "Warm"}]},
+        {"name": "Q3"}
+      ],
+      "steps": [
+        {
+          "ops": [{"op": "layerSettings", "cueId": "Q1", "layerId": "Q1/1", "fields": {"amount": 0.5, "stomp": true}}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Warm #a, 0.5, stomp", "2 Pulse #b on fixture:hex-1 (hex-1), COLOUR"], "Q2": ["1 Warm #c"]}
+        },
+        {
+          "ops": [
+            {
+              "op": "layerSettings",
+              "cueId": "Q1",
+              "cell": {"source": {"kind": "PALETTE", "id": "Pulse"}, "target": "fixture:hex-1"},
+              "fields": {"blendMode": "ADDITIVE", "enabled": false}
+            }
+          ],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Warm #a, 0.5, stomp", "2 Pulse #b on fixture:hex-1 (hex-1), ADDITIVE, COLOUR, off"], "Q2": ["1 Warm #c"]}
+        },
+        {
+          "ops": [{"op": "layerSettings", "cueId": "Q2", "cell": {"source": {"kind": "LOOK", "id": "Warm"}}, "settingsFrom": "Q1/2"}],
+          "changed": ["Q2"],
+          "after": {"Q1": ["1 Warm #a, 0.5, stomp", "2 Pulse #b on fixture:hex-1 (hex-1), ADDITIVE, COLOUR, off"], "Q2": ["1 Warm #c, ADDITIVE, COLOUR"]}
+        },
+        {
+          "ops": [
+            {"op": "layerOn", "cueId": "Q3", "source": {"kind": "PALETTE", "id": "Pulse"}, "target": "fixture:hex-1"},
+            {
+              "op": "layerSettings",
+              "cueId": "Q3",
+              "cell": {"source": {"kind": "PALETTE", "id": "Pulse"}, "target": "fixture:hex-1"},
+              "settingsFrom": "Q1/2",
+              "fields": {"amount": 0.25}
+            }
+          ],
+          "changed": ["Q3"],
+          "after": {
+            "Q1": ["1 Warm #a, 0.5, stomp", "2 Pulse #b on fixture:hex-1 (hex-1), ADDITIVE, COLOUR, off"],
+            "Q2": ["1 Warm #c, ADDITIVE, COLOUR"],
+            "Q3": ["1 Pulse #d on fixture:hex-1 (hex-1), 0.25, ADDITIVE, COLOUR"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a record's layers keep their ids in order, whichever of them stays",
+      "cues": [
+        {
+          "name": "Q1",
+          "layers": [
+            {"palette": "Pulse", "on": ["fixture:hex-1"], "amount": 0.6, "attributeMask": "COLOUR"},
+            {"palette": "Pulse", "on": ["fixture:hex-3"], "attributeMask": "COLOUR"}
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "ops": [{"op": "layerOff", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Pulse"}, "target": "fixture:hex-1"}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Pulse #a on fixture:hex-3 (hex-3), COLOUR"]}
+        },
+        {
+          "ops": [{"op": "layerSettings", "cueId": "Q1", "layerId": "Q1/1", "fields": {"amount": 0.3}}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Pulse #a on fixture:hex-3 (hex-3), 0.3, COLOUR"]}
+        },
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Pulse"}, "target": "fixture:hex-1"}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Pulse #a on fixture:hex-3 (hex-3), 0.3, COLOUR", "2 Pulse #c on fixture:hex-1 (hex-1), COLOUR"]}
+        }
+      ]
+    },
+    {
+      "name": "a replacement keeps the place and the settings of what it replaces",
+      "cues": [
+        {
+          "name": "Q1",
+          "layers": [
+            {"look": "Warm", "amount": 0.5},
+            {"palette": "Pulse", "on": ["fixture:hex-1"], "amount": 0.7, "attributeMask": "COLOUR"},
+            {"palette": "Throb", "on": ["fixture:hex-1"], "attributeMask": "INTENSITY"}
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "ops": [
+            {
+              "op": "replace",
+              "cueIds": ["Q1"],
+              "from": {"source": {"kind": "LOOK", "id": "Warm"}},
+              "to": {"source": {"kind": "LOOK", "id": "Cool"}},
+              "keepSettings": true
+            }
+          ],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Cool #d, 0.5", "2 Pulse #b on fixture:hex-1 (hex-1), 0.7, COLOUR", "3 Throb #c on fixture:hex-1 (hex-1), INTENSITY"]}
+        },
+        {
+          "ops": [
+            {
+              "op": "replace",
+              "cueIds": ["Q1"],
+              "from": {"source": {"kind": "PALETTE", "id": "Pulse"}, "target": "fixture:hex-1"},
+              "to": {"source": {"kind": "PALETTE", "id": "Shimmer"}, "target": "fixture:hex-1"},
+              "keepSettings": true
+            }
+          ],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Cool #d, 0.5", "2 Shimmer #e on fixture:hex-1 (hex-1), 0.7, COLOUR", "3 Throb #c on fixture:hex-1 (hex-1), INTENSITY"]}
+        },
+        {
+          "ops": [
+            {
+              "op": "replace",
+              "cueIds": ["Q1"],
+              "from": {"source": {"kind": "LOOK", "id": "Cool"}},
+              "to": {"source": {"kind": "PALETTE", "id": "Pulse"}, "target": "fixture:hex-3"},
+              "keepSettings": true
+            }
+          ],
+          "changed": ["Q1"],
+          "after": {
+            "Q1": [
+              "1 Pulse #f on fixture:hex-3 (hex-3), 0.5, COLOUR",
+              "2 Shimmer #e on fixture:hex-1 (hex-1), 0.7, COLOUR",
+              "3 Throb #c on fixture:hex-1 (hex-1), INTENSITY"
+            ]
+          }
+        },
+        {
+          "ops": [
+            {
+              "op": "replace",
+              "cueIds": ["Q1"],
+              "from": {"source": {"kind": "PALETTE", "id": "Pulse"}, "target": "fixture:hex-3"},
+              "to": {"source": {"kind": "LOOK", "id": "Warm"}},
+              "keepSettings": false
+            }
+          ],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Shimmer #e on fixture:hex-1 (hex-1), 0.7, COLOUR", "2 Throb #c on fixture:hex-1 (hex-1), INTENSITY", "3 Warm #g"]}
+        },
+        {
+          "ops": [
+            {
+              "op": "replace",
+              "cueIds": ["Q1"],
+              "from": {"source": {"kind": "PALETTE", "id": "Shimmer"}, "target": "fixture:hex-1"},
+              "to": {"source": {"kind": "PALETTE", "id": "Lavender"}, "target": "fixture:hex-1"},
+              "keepSettings": true
+            }
+          ],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Throb #c on fixture:hex-1 (hex-1), INTENSITY", "2 Warm #g", "3 Lavender rows on fixture:hex-1 (hex-1), COLOUR"]}
+        }
+      ]
+    },
+    {
+      "name": "a replacement the cue holds already only takes the first off, and a cue without the first is left",
+      "cues": [
+        {"name": "Q1", "layers": [{"look": "Warm"}, {"look": "Cool"}]},
+        {"name": "Q2", "layers": [{"look": "Warm"}]},
+        {"name": "Q3", "layers": [{"look": "Cool"}]}
+      ],
+      "steps": [
+        {
+          "ops": [
+            {
+              "op": "replace",
+              "cueIds": ["Q1", "Q2", "Q3"],
+              "from": {"source": {"kind": "LOOK", "id": "Warm"}},
+              "to": {"source": {"kind": "LOOK", "id": "Cool"}},
+              "keepSettings": true
+            }
+          ],
+          "changed": ["Q1", "Q2"],
+          "after": {"Q1": ["1 Cool #b"], "Q2": ["1 Cool #e"], "Q3": ["1 Cool #d"]}
+        }
+      ]
+    },
+    {
+      "name": "a value palette replaced by another is rows for rows",
+      "cues": [{"name": "Q1"}, {"name": "Q2"}, {"name": "Q3"}],
+      "steps": [
+        {
+          "ops": [
+            {"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Lavender"}, "target": "fixture:hex-1"},
+            {"op": "layerOn", "cueId": "Q2", "source": {"kind": "PALETTE", "id": "Lavender"}, "target": "fixture:hex-1"}
+          ],
+          "changed": ["Q1", "Q2"],
+          "after": {"Q1": ["1 Lavender rows on fixture:hex-1 (hex-1), COLOUR"], "Q2": ["1 Lavender rows on fixture:hex-1 (hex-1), COLOUR"]}
+        },
+        {
+          "ops": [
+            {
+              "op": "replace",
+              "cueIds": ["Q1", "Q2"],
+              "from": {"source": {"kind": "PALETTE", "id": "Lavender"}, "target": "fixture:hex-1"},
+              "to": {"source": {"kind": "PALETTE", "id": "Amber"}, "target": "fixture:hex-1"},
+              "keepSettings": true
+            }
+          ],
+          "changed": ["Q1", "Q2"],
+          "after": {"Q1": ["1 Amber rows on fixture:hex-1 (hex-1), COLOUR"], "Q2": ["1 Amber rows on fixture:hex-1 (hex-1), COLOUR"]}
+        },
+        {
+          "ops": [
+            {
+              "op": "replace",
+              "cueIds": ["Q1"],
+              "from": {"source": {"kind": "PALETTE", "id": "Amber"}, "target": "fixture:hex-1"},
+              "to": {"source": {"kind": "LOOK", "id": "Warm"}},
+              "keepSettings": true
+            }
+          ],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Warm #a"], "Q2": ["1 Amber rows on fixture:hex-1 (hex-1), COLOUR"]}
+        }
+      ]
+    },
+    {
+      "name": "an FX copied down joins its run, whose source had none",
+      "cues": [
+        {"name": "Q1", "fx": [{"on": "fixture:hex-1", "fxType": "Wave", "attribute": "dimmer", "family": "intensity", "cycle": 1}]},
+        {"name": "Q2", "fx": []},
+        {"name": "Q3", "fx": []}
+      ],
+      "steps": [
+        {
+          "ops": [{"op": "fxOn", "cueId": "Q2", "fromFxUuid": "Q1/0"}],
+          "changed": ["Q1", "Q2"],
+          "after": {"Q1": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run a"], "Q2": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run a"]}
+        },
+        {
+          "ops": [{"op": "fxOn", "cueId": "Q3", "fromFxUuid": "Q2/0"}],
+          "changed": ["Q3"],
+          "after": {
+            "Q1": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run a"],
+            "Q2": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run a"],
+            "Q3": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run a"]
+          }
+        },
+        {
+          "ops": [{"op": "fxOn", "cueId": "Q3", "fromFxUuid": "Q1/0"}],
+          "changed": [],
+          "after": {
+            "Q1": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run a"],
+            "Q2": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run a"],
+            "Q3": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run a"]
+          }
+        },
+        {
+          "ops": [{"op": "fxOff", "cueId": "Q2", "fxUuid": "Q2/0"}],
+          "changed": ["Q2"],
+          "after": {"Q1": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run a"], "Q3": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run a"]}
+        }
+      ]
+    },
+    {
+      "name": "an FX copied over another takes its settings and keeps its run",
+      "cues": [
+        {"name": "Q1", "fx": [{"on": "fixture:hex-1", "fxType": "Wave", "attribute": "dimmer", "family": "intensity", "cycle": 2}]},
+        {"name": "Q2", "fx": [{"on": "fixture:hex-1", "fxType": "Wave", "attribute": "dimmer", "family": "intensity", "cycle": 4}]}
+      ],
+      "steps": [
+        {
+          "ops": [{"op": "fxOn", "cueId": "Q2", "fromFxUuid": "Q1/0"}],
+          "changed": ["Q2"],
+          "after": {"Q1": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 2, run none"], "Q2": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 2, run none"]}
+        }
+      ]
+    },
+    {
+      "name": "an FX copied onto another target, or as a run of its own, has a fresh run",
+      "cues": [
+        {"name": "Q1", "fx": [{"on": "fixture:hex-1", "fxType": "Wave", "attribute": "dimmer", "family": "intensity", "cycle": 1}]},
+        {"name": "Q2", "fx": []},
+        {"name": "Q3", "fx": []}
+      ],
+      "steps": [
+        {
+          "ops": [{"op": "fxOn", "cueId": "Q2", "fromFxUuid": "Q1/0", "target": "fixture:hex-3"}],
+          "changed": ["Q2"],
+          "after": {"Q1": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run none"], "Q2": ["Wave dimmer on fixture:hex-3 (hex-3), cycle 1, run a"]}
+        },
+        {
+          "ops": [{"op": "fxOn", "cueId": "Q3", "fromFxUuid": "Q1/0", "newRun": true}],
+          "changed": ["Q3"],
+          "after": {
+            "Q1": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run none"],
+            "Q2": ["Wave dimmer on fixture:hex-3 (hex-3), cycle 1, run a"],
+            "Q3": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run b"]
+          }
+        },
+        {
+          "ops": [{"op": "fxOn", "cueId": "Q2", "fromFxUuid": "Q1/0", "target": "group:wash"}],
+          "changed": ["Q2"],
+          "after": {
+            "Q1": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run none"],
+            "Q2": ["Wave dimmer on fixture:hex-3 (hex-3), cycle 1, run a", "Wave dimmer on group:wash (hex-1 hex-2), cycle 1, run b"],
+            "Q3": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run c"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a run breaks at a cell and joins the one above, with the cells below",
+      "cues": [
+        {"name": "Q1", "fx": [{"on": "fixture:hex-1", "fxType": "Wave", "attribute": "dimmer", "family": "intensity", "cycle": 1}]},
+        {"name": "Q2", "fx": []},
+        {"name": "Q3", "fx": []},
+        {"name": "Q4", "fx": []}
+      ],
+      "steps": [
+        {
+          "ops": [
+            {"op": "fxOn", "cueId": "Q2", "fromFxUuid": "Q1/0"},
+            {"op": "fxOn", "cueId": "Q3", "fromFxUuid": "Q1/0"},
+            {"op": "fxOn", "cueId": "Q4", "fromFxUuid": "Q1/0"}
+          ],
+          "changed": ["Q1", "Q2", "Q3", "Q4"],
+          "after": {
+            "Q1": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run a"],
+            "Q2": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run a"],
+            "Q3": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run a"],
+            "Q4": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run a"]
+          }
+        },
+        {
+          "ops": [{"op": "breakRun", "cueId": "Q3", "fxUuid": "Q3/0"}],
+          "changed": ["Q3", "Q4"],
+          "after": {
+            "Q1": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run a"],
+            "Q2": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run a"],
+            "Q3": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run b"],
+            "Q4": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run b"]
+          }
+        },
+        {
+          "ops": [{"op": "breakRun", "cueId": "Q3", "fxUuid": "Q3/0"}],
+          "changed": [],
+          "after": {
+            "Q1": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run a"],
+            "Q2": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run a"],
+            "Q3": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run b"],
+            "Q4": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run b"]
+          }
+        },
+        {
+          "ops": [{"op": "breakRun", "cueId": "Q2", "fxUuid": "Q2/0"}],
+          "changed": ["Q2"],
+          "after": {
+            "Q1": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run a"],
+            "Q2": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run b"],
+            "Q3": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run c"],
+            "Q4": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run c"]
+          }
+        },
+        {
+          "ops": [{"op": "joinRun", "cueId": "Q3", "fxUuid": "Q3/0"}],
+          "changed": ["Q3", "Q4"],
+          "after": {
+            "Q1": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run a"],
+            "Q2": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run b"],
+            "Q3": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run b"],
+            "Q4": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run b"]
+          }
+        },
+        {
+          "ops": [{"op": "joinRun", "cueId": "Q2", "fxUuid": "Q2/0"}],
+          "changed": ["Q2", "Q3", "Q4"],
+          "after": {
+            "Q1": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run a"],
+            "Q2": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run a"],
+            "Q3": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run a"],
+            "Q4": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run a"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a cell in no run joins the one above, giving it a run",
+      "cues": [
+        {"name": "Q1", "fx": [{"on": "fixture:hex-1", "fxType": "Wave", "attribute": "dimmer", "family": "intensity", "cycle": 1}]},
+        {"name": "Q2", "fx": [{"on": "fixture:hex-1", "fxType": "Wave", "attribute": "dimmer", "family": "intensity", "cycle": 1}]},
+        {"name": "Q3", "fx": [{"on": "fixture:hex-1", "fxType": "Wave", "attribute": "dimmer", "family": "intensity", "cycle": 1}]}
+      ],
+      "steps": [
+        {
+          "ops": [{"op": "breakRun", "cueId": "Q1", "fxUuid": "Q1/0"}],
+          "changed": [],
+          "after": {
+            "Q1": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run none"],
+            "Q2": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run none"],
+            "Q3": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run none"]
+          }
+        },
+        {
+          "ops": [{"op": "joinRun", "cueId": "Q2", "fxUuid": "Q2/0"}],
+          "changed": ["Q1", "Q2"],
+          "after": {
+            "Q1": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run a"],
+            "Q2": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run a"],
+            "Q3": ["Wave dimmer on fixture:hex-1 (hex-1), cycle 1, run none"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a scenery change tracks until the next",
+      "cues": [{"name": "Q1"}, {"name": "Q2"}, {"name": "Q3"}],
+      "steps": [
+        {
+          "ops": [{"op": "scenerySet", "cueId": "Q1", "elementUuid": "Tabs", "state": {"open": 0.0}}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["Tabs to open 0"], "Q2": ["Tabs still open 0 from Q1"], "Q3": ["Tabs still open 0 from Q1"]}
+        },
+        {
+          "ops": [{"op": "scenerySet", "cueId": "Q3", "elementUuid": "Tabs", "state": {"open": 1.0}, "transitionMs": 2000}],
+          "changed": ["Q3"],
+          "after": {"Q1": ["Tabs to open 0"], "Q2": ["Tabs still open 0 from Q1"], "Q3": ["Tabs to open 1 in 2000"]}
+        },
+        {
+          "ops": [{"op": "scenerySet", "cueId": "Q2", "elementUuid": "Tabs", "state": {"open": 0.5}}],
+          "changed": ["Q2"],
+          "after": {"Q1": ["Tabs to open 0"], "Q2": ["Tabs to open 0.5"], "Q3": ["Tabs to open 1 in 2000"]}
+        },
+        {
+          "ops": [{"op": "scenerySet", "cueId": "Q3", "elementUuid": "Tabs", "from": {"cueId": "Q2", "elementUuid": "Tabs"}}],
+          "changed": ["Q3"],
+          "after": {"Q1": ["Tabs to open 0"], "Q2": ["Tabs to open 0.5"], "Q3": ["Tabs to open 0.5"]}
+        },
+        {
+          "ops": [{"op": "sceneryClear", "cueId": "Q2", "elementUuid": "Tabs"}],
+          "changed": ["Q2"],
+          "after": {"Q1": ["Tabs to open 0"], "Q2": ["Tabs still open 0 from Q1"], "Q3": ["Tabs to open 0.5"]}
+        },
+        {
+          "ops": [{"op": "sceneryClear", "cueId": "Q2", "elementUuid": "Tabs"}],
+          "changed": [],
+          "after": {"Q1": ["Tabs to open 0"], "Q2": ["Tabs still open 0 from Q1"], "Q3": ["Tabs to open 0.5"]}
+        }
+      ]
+    },
+    {
+      "name": "each op of a batch works on what the one before it left, and copies what the batch found",
+      "cues": [{"name": "Q1", "layers": [{"palette": "Pulse", "on": ["fixture:hex-1"], "amount": 0.6, "attributeMask": "COLOUR"}]}, {"name": "Q2"}],
+      "steps": [
+        {
+          "ops": [
+            {
+              "op": "layerSettings",
+              "cueId": "Q1",
+              "cell": {"source": {"kind": "PALETTE", "id": "Pulse"}, "target": "fixture:hex-1"},
+              "fields": {"amount": 0.2}
+            },
+            {"op": "layerOn", "cueId": "Q2", "source": {"kind": "PALETTE", "id": "Pulse"}, "target": "fixture:hex-1", "settingsFrom": "Q1/1"},
+            {"op": "layerOn", "cueId": "Q2", "source": {"kind": "PALETTE", "id": "Pulse"}, "target": "fixture:hex-3", "settingsFrom": "Q1/1"},
+            {"op": "layerOff", "cueId": "Q2", "source": {"kind": "PALETTE", "id": "Pulse"}, "target": "fixture:hex-1"}
+          ],
+          "changed": ["Q1", "Q2"],
+          "after": {"Q1": ["1 Pulse #a on fixture:hex-1 (hex-1), 0.2, COLOUR"], "Q2": ["1 Pulse #b on fixture:hex-3 (hex-3), 0.6, COLOUR"]}
+        }
+      ]
+    },
+    {
+      "name": "quick clicks up and down a column, each over the last",
+      "cues": [{"name": "Q1"}, {"name": "Q2"}, {"name": "Q3"}],
+      "steps": [
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Pulse"}, "target": "fixture:hex-1"}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Pulse #a on fixture:hex-1 (hex-1), COLOUR"]}
+        },
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q2", "source": {"kind": "PALETTE", "id": "Pulse"}, "target": "fixture:hex-1", "settingsFrom": "Q1/1"}],
+          "changed": ["Q2"],
+          "after": {"Q1": ["1 Pulse #a on fixture:hex-1 (hex-1), COLOUR"], "Q2": ["1 Pulse #b on fixture:hex-1 (hex-1), COLOUR"]}
+        },
+        {
+          "ops": [{"op": "layerOff", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Pulse"}, "target": "fixture:hex-1"}],
+          "changed": ["Q1"],
+          "after": {"Q2": ["1 Pulse #b on fixture:hex-1 (hex-1), COLOUR"]}
+        },
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q3", "source": {"kind": "PALETTE", "id": "Pulse"}, "target": "fixture:hex-1", "settingsFrom": "Q2/1"}],
+          "changed": ["Q3"],
+          "after": {"Q2": ["1 Pulse #b on fixture:hex-1 (hex-1), COLOUR"], "Q3": ["1 Pulse #c on fixture:hex-1 (hex-1), COLOUR"]}
+        },
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Pulse"}, "target": "fixture:hex-1", "settingsFrom": "Q2/1"}],
+          "changed": ["Q1"],
+          "after": {
+            "Q1": ["1 Pulse #d on fixture:hex-1 (hex-1), COLOUR"],
+            "Q2": ["1 Pulse #b on fixture:hex-1 (hex-1), COLOUR"],
+            "Q3": ["1 Pulse #c on fixture:hex-1 (hex-1), COLOUR"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a value palette stored as a layer is one with its rows",
+      "cues": [{"name": "Q1", "layers": [{"look": "Warm"}, {"palette": "Lavender", "on": ["fixture:hex-1", "fixture:hex-3"], "attributeMask": "COLOUR"}]}],
+      "steps": [
+        {
+          "ops": [{"op": "layerOff", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Lavender"}, "target": "fixture:hex-1"}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Warm #a", "2 Lavender #b on fixture:hex-3 (hex-3), COLOUR"]}
+        },
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Amber"}, "target": "fixture:hex-3"}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Warm #a", "2 Amber rows on fixture:hex-3 (hex-3), COLOUR"]}
+        },
+        {
+          "ops": [{"op": "layerOn", "cueId": "Q1", "source": {"kind": "PALETTE", "id": "Lavender"}, "target": "fixture:hex-1"}],
+          "changed": ["Q1"],
+          "after": {"Q1": ["1 Warm #a", "2 Amber rows on fixture:hex-3 (hex-3), COLOUR", "3 Lavender rows on fixture:hex-1 (hex-1), COLOUR"]}
+        }
+      ]
+    }
+  ]
+}

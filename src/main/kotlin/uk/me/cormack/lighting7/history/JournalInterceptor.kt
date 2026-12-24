@@ -45,12 +45,14 @@ class JournalInterceptor : GlobalStatementInterceptor {
         transaction.flushCache()
         @Suppress("UNCHECKED_CAST") // TOUCHED's own value, put by [beforeExecution].
         val touched = transaction.removeUserData(TOUCHED) as? Set<Table> ?: return
-        if (touched.isEmpty() || !service.isJournaling) return
+        if (touched.isEmpty()) return
+        val pending = Pending(service).also { staged.put(transaction, it) }
+        if (!service.isJournaling) return
         val folders = foldersOf(touched)
         if (folders.isEmpty()) return
         transaction.putUserData(EXPORTING, true)
         try {
-            service.stage(folders, WriteOrigin.current())?.let { staged.put(transaction, Pending(service, it)) }
+            pending.diff = service.stage(folders, WriteOrigin.current())
         } catch (e: Exception) {
             log.warn("History could not read the records a commit changed; clearing the history it would have joined", e)
             service.journaledProjects().forEach { service.clear(it, HistoryService.BACKGROUND_REASON) }
@@ -61,8 +63,10 @@ class JournalInterceptor : GlobalStatementInterceptor {
 
     override fun afterCommit(transaction: Transaction) {
         val pending = staged.remove(transaction) ?: return
+        val revision = pending.service.nextSavedRevision()
+        WriteOrigin.current()?.savedRevision = revision
         try {
-            pending.service.commit(pending.staged)
+            pending.diff?.let(pending.service::commit)
         } catch (e: Exception) {
             log.warn("History could not record a commit", e)
         }
@@ -73,7 +77,8 @@ class JournalInterceptor : GlobalStatementInterceptor {
         transaction.removeUserData(TOUCHED)
     }
 
-    private class Pending(val service: HistoryService, val staged: HistoryService.Staged)
+    /** A commit that wrote, and what it changed in the journaled records, if anything. */
+    private class Pending(val service: HistoryService, var diff: HistoryService.Staged? = null)
 
     companion object {
         private val log = LoggerFactory.getLogger(JournalInterceptor::class.java)

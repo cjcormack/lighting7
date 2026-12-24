@@ -1,5 +1,6 @@
 import type { FetchBaseQueryMeta } from '@reduxjs/toolkit/query'
-import { HISTORY_ENTRY_HEADER, restApi } from './restApi'
+import { editedCues } from '../lib/stackTimeline/edits'
+import { changeHeaders, HISTORY_ENTRY_HEADER, restApi, savedRevisionOf, withRevision } from './restApi'
 import { lightingApi } from '../api/lightingApi'
 import { store } from './index'
 import { applyServerRunState } from './runnerSlice'
@@ -33,8 +34,16 @@ import { PENDING_RIG_COLUMN } from '../lib/stackTimeline/rig'
 export type { CueStack, CueStackCueEntry } from '../api/cueStacksApi'
 export type { CueType, StackType } from '../api/cueStacksApi'
 
-/** A `timeline/edit` answer with the request's id, which names the History entry its writes made; null where none came back. */
-export type TimelineEditAnswer = TimelineEditResponse & { requestId: string | null }
+/**
+ * A `timeline/edit` answer with the request's id, which names the History entry its writes made (null
+ * where none came back), and the desk's count of saves once it was in.
+ */
+export type TimelineEditAnswer = TimelineEditResponse & {
+  requestId: string | null
+  revision?: number
+  /** The desk saved the edit but could not send its answer again: `changed` is the cues it named, and the rest is empty. */
+  lost?: true
+}
 
 /** Each stack's latest rig column write: only its answer lands in the cache, not an earlier one's. */
 const rigColumnWrites = new Map<number, number>()
@@ -86,6 +95,7 @@ export const cueStacksApi = restApi.injectEndpoints({
      */
     cueStackTimeline: build.query<StackTimeline, { projectId: number; stackId: number }>({
       query: ({ projectId, stackId }) => `projects/${projectId}/cue-stacks/${stackId}/timeline`,
+      transformResponse: withRevision<StackTimeline>,
       providesTags: (result, _error, { projectId, stackId }) => [
         { type: 'CueStackTimeline', id: stackId },
         'CueStackTimeline',
@@ -168,6 +178,7 @@ export const cueStacksApi = restApi.injectEndpoints({
      */
     cueStackTimelineRig: build.query<TimelineRig, { projectId: number; stackId: number }>({
       query: ({ projectId, stackId }) => `projects/${projectId}/cue-stacks/${stackId}/timeline/rig`,
+      transformResponse: withRevision<TimelineRig>,
       providesTags: (result, _error, { projectId, stackId }) => [
         { type: 'CueStackTimeline', id: stackId },
         'CueStackTimeline',
@@ -194,6 +205,7 @@ export const cueStacksApi = restApi.injectEndpoints({
      */
     cueStackMoveInDark: build.query<StackMoveInDarkPlan, { projectId: number; stackId: number }>({
       query: ({ projectId, stackId }) => `projects/${projectId}/cue-stacks/${stackId}/move-in-dark`,
+      transformResponse: withRevision<StackMoveInDarkPlan>,
       providesTags: (result, _error, { projectId }) => [
         { type: 'CueStackList', id: projectId },
         'CueStackList',
@@ -213,26 +225,37 @@ export const cueStacksApi = restApi.injectEndpoints({
     /**
      * One Timeline gesture (stack-timeline plan §3.6, C3): a batch of ops, one transaction, nothing
      * sent to the stage. The desk makes it a History entry of its own, and its answer carries the
-     * request's `X-History-Entry`, which the gesture's Undo names it by (timeline-rig plan D23).
+     * request's `X-History-Entry`, which the gesture's Undo names it by (timeline-rig plan D23). An
+     * answer with `after` holds what the stack's reads would, so only one without it reads them again.
      */
-    editCueStackTimeline: build.mutation<TimelineEditAnswer, { projectId: number; stackId: number; ops: TimelineEditOp[]; dryRun?: boolean }>({
-      query: ({ projectId, stackId, ops, dryRun }) => ({
+    editCueStackTimeline: build.mutation<
+      TimelineEditAnswer,
+      { projectId: number; stackId: number; ops: TimelineEditOp[]; changeId?: string }
+    >({
+      query: ({ projectId, stackId, ops, changeId }) => ({
         url: `projects/${projectId}/cue-stacks/${stackId}/timeline/edit`,
         method: 'POST',
-        body: dryRun ? { ops, dryRun } : { ops },
+        body: { ops },
+        headers: changeHeaders(changeId),
       }),
-      transformResponse: (response: TimelineEditResponse, meta) => ({
-        ...response,
-        requestId: (meta as FetchBaseQueryMeta | undefined)?.response?.headers.get(HISTORY_ENTRY_HEADER) ?? null,
-      }),
-      invalidatesTags: (result, _error, { projectId, stackId, dryRun }) =>
-        dryRun || result == null || result.changed.length === 0
-          ? []
-          : [
-              { type: 'CueStackTimeline', id: stackId },
-              { type: 'CueStackList', id: projectId },
-              ...result.changed.map((id) => ({ type: 'Cue' as const, id })),
-            ],
+      transformResponse: (response: TimelineEditResponse | null, meta, { ops }) => {
+        const { response: http } = (meta as FetchBaseQueryMeta | undefined) ?? {}
+        const revision = savedRevisionOf(meta as FetchBaseQueryMeta | undefined)
+        return {
+          ...(response ?? { changed: [...editedCues(ops)], released: [], before: [], edited: [], lost: true as const }),
+          requestId: http?.headers.get(HISTORY_ENTRY_HEADER) ?? null,
+          ...(revision == null ? {} : { revision }),
+        }
+      },
+      invalidatesTags: (result, error, { projectId, stackId }) => {
+        if (error != null || result == null || result.changed.length === 0) return []
+        if (result.after != null) return result.changed.map((id) => ({ type: 'CueDetail' as const, id }))
+        return [
+          { type: 'CueStackTimeline', id: stackId },
+          { type: 'CueStackList', id: projectId },
+          ...result.changed.map((id) => ({ type: 'Cue' as const, id })),
+        ]
+      },
     }),
 
     /**
@@ -520,12 +543,13 @@ export const cueStacksApi = restApi.injectEndpoints({
      */
     patchCueStackEntry: build.mutation<
       CueStackCueEntry,
-      { projectId: number; stackId: number; entryId: number; cueId: number } & CueEntryPatch
+      { projectId: number; stackId: number; entryId: number; cueId: number; changeId?: string } & CueEntryPatch
     >({
-      query: ({ projectId, stackId, entryId, cueId: _cueId, ...body }) => ({
+      query: ({ projectId, stackId, entryId, cueId: _cueId, changeId, ...body }) => ({
         url: `projects/${projectId}/cue-stacks/${stackId}/entries/${entryId}`,
         method: 'PATCH',
         body,
+        headers: changeHeaders(changeId),
       }),
       invalidatesTags: (_result, _error, { projectId, cueId }) => [
         { type: 'Cue', id: cueId },
@@ -929,3 +953,16 @@ export const {
   useAdvanceProgramMutation,
   useGoToStackMutation,
 } = cueStacksApi
+
+/** A stack's three Timeline reads as the desk holds them now, past the cache; each lands in the entry the view draws from. */
+export async function readCueStackTimeline(projectId: number, stackId: number): Promise<{ timeline: StackTimeline; rig: TimelineRig; dark: StackMoveInDarkPlan }> {
+  const args = { projectId, stackId }
+  const now = { forceRefetch: true, subscribe: false }
+  const { cueStackTimeline, cueStackTimelineRig, cueStackMoveInDark } = cueStacksApi.endpoints
+  const [timeline, rig, dark] = await Promise.all([
+    store.dispatch(cueStackTimeline.initiate(args, now)).unwrap(),
+    store.dispatch(cueStackTimelineRig.initiate(args, now)).unwrap(),
+    store.dispatch(cueStackMoveInDark.initiate(args, now)).unwrap(),
+  ])
+  return { timeline, rig, dark }
+}

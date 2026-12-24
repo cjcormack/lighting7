@@ -138,6 +138,10 @@ export function SceneryControl({
   // The gesture's own writes, merged — so a preset pressed while a drag's last move is still held by
   // the floor carries that move too, rather than the release dropping it (`flush` clears the timer).
   const gesture = useRef<SceneryState>({})
+  // A drag cut short never ends, so the next write would carry it.
+  useEffect(() => {
+    if (disabled) gesture.current = {}
+  }, [disabled])
   const live = useLivePush<SceneryState>((patch) => onWrite(patch), { floorMs: SCENERY_PUSH_MS, equals: sameState })
 
   const hold = useCallback((patch: SceneryState) => {

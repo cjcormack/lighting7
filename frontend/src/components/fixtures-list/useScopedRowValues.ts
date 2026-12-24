@@ -50,7 +50,7 @@ export function useScopedRowValues(
   const editor = useEditorContext()
   const cueStore = useCueRowStore()
   const inCue = editor.kind === 'cue' && cueStore != null
-  const cue = useCueRowValues(inCue ? cells : EMPTY_CELLS, inCue ? cueStore : null, group)
+  const cue = useCueRowValues(inCue ? cells : EMPTY_CELLS, inCue ? cueStore : null, group, editor.kind === 'cue' && editor.readOnly === true)
 
   // **`null` is not `output`.** No scope at all means the plain `/fixtures` and `/groups` lists,
   // which have no scope concept and must behave exactly as they did before this existed: live
@@ -311,6 +311,7 @@ function useCueRowValues(
   cells: readonly RowCell[],
   store: CueRowStoreValue | null,
   group: string | undefined,
+  readOnly: boolean,
 ): RowCellStates {
   const draft = store?.draft
   const versionRef = useRef(0)
@@ -342,12 +343,12 @@ function useCueRowValues(
       }
       const parts = cell.resolutions.map((res, i) => stagedPartFor(res, cell.targetKeys[i], lookup))
       const value = cellValueFromParts(cell.resolutions, parts)
-      const state: CellState = { value, editable: !store.readOnly }
+      const state: CellState = { value, editable: !store.readOnly && !readOnly }
       if (value) state.source = cueSourceOf(sources, cell.targetKeys)
       states[cell.col] = state
     }
     return states
-  }, [cells, store, group, draftVersion])
+  }, [cells, store, group, readOnly, draftVersion])
 }
 
 /**

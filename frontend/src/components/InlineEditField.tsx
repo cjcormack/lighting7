@@ -89,6 +89,8 @@ export function InlineEditField({
   const [invalid, setInvalid] = useState(false)
   const [pending, setPending] = useState<string | null>(null)
   const inputRef = useRef<HTMLInputElement | HTMLTextAreaElement>(null)
+  /** What the field held as it opened: left as it was, there is nothing to commit, whatever [value] has done since. */
+  const opened = useRef(value)
   const pendingTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // The committed value moved (our own save landed, or another client changed it) — the
@@ -104,10 +106,10 @@ export function InlineEditField({
     }
   }, [])
 
-  // What an unmount would commit, read at teardown: the open draft, against the value it edits.
+  // What an unmount would commit, read at teardown: the open draft, against what it opened with.
   const unmountCommit = useRef<(() => void) | null>(null)
   unmountCommit.current =
-    commitOnUnmount && editing && draft !== value
+    commitOnUnmount && editing && draft !== opened.current
       ? () => {
           onCommit(draft)
         }
@@ -124,7 +126,8 @@ export function InlineEditField({
 
   const open = () => {
     if (disabled) return
-    setDraft(pending ?? value)
+    opened.current = pending ?? value
+    setDraft(opened.current)
     setInvalid(false)
     setEditing(true)
   }
@@ -136,7 +139,7 @@ export function InlineEditField({
   }
 
   const commit = (via: 'enter' | 'blur') => {
-    if (draft === (pending ?? value)) {
+    if (draft === opened.current) {
       setEditing(false)
       return
     }

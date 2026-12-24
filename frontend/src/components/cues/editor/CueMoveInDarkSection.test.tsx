@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Cue } from '@/api/cuesApi'
 import type { CueStack, StackMoveInDarkPlan } from '@/api/cueStacksApi'
@@ -30,6 +30,7 @@ vi.mock('@/hooks/useFixtureLookup', () => ({
   }),
 }))
 
+import { saveQueue } from '@/lib/saveQueue'
 import { CueMoveInDarkSection } from './CueMoveInDarkSection'
 
 const STACK: CueStack = {
@@ -106,12 +107,28 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
+/** Each save goes out under an id of its own (`docs/ui-saving.md`). */
+const SENT = expect.any(String)
+
 describe('CueMoveInDarkSection', () => {
+  it('paused, takes no new choice, and saves the delay typed before', () => {
+    const c = cue()
+    const { rerender } = draw(c)
+    const delay = screen.getByLabelText<HTMLInputElement>('Delay')
+    fireEvent.change(delay, { target: { value: '2' } })
+    rerender(<CueMoveInDarkSection cue={c} projectId={1} locked={false} paused idBase="t" />)
+    expect(delay).toHaveAttribute('readonly')
+    expect(screen.getByLabelText('Move time')).toHaveAttribute('readonly')
+    for (const choice of screen.getAllByRole('radio')) expect(choice).toBeDisabled()
+    fireEvent.blur(delay)
+    expect(patchCue).toHaveBeenCalledWith({ changeId: SENT, projectId: 1, cueId: 12, moveInDark: { delayMs: 2000 } })
+  })
+
   it('the segment’s first option reads the stack’s setting, and a pick writes the mode alone', () => {
     draw()
     expect(screen.getByRole('radio', { name: 'Stack · Early' })).toHaveAttribute('data-state', 'on')
     fireEvent.click(screen.getByRole('radio', { name: 'Off' }))
-    expect(patchCue).toHaveBeenCalledWith({ projectId: 1, cueId: 12, moveInDark: { mode: 'OFF' } })
+    expect(patchCue).toHaveBeenCalledWith({ changeId: SENT, projectId: 1, cueId: 12, moveInDark: { mode: 'OFF' } })
   })
 
   it('reads Stack · Off on a stack that is off', () => {
@@ -120,7 +137,7 @@ describe('CueMoveInDarkSection', () => {
     expect(screen.getByRole('radio', { name: 'Stack · Off' })).toBeInTheDocument()
   })
 
-  it('shows the stack’s times until typed over, and blank gives them back', () => {
+  it('shows the stack’s times until typed over, and blank gives them back', async () => {
     draw(cue({ moveInDark: { mode: 'STACK', delayMs: 1250, timeMs: null, live: [] } }))
     const delay = screen.getByLabelText('Delay')
     const time = screen.getByLabelText('Move time')
@@ -132,7 +149,9 @@ describe('CueMoveInDarkSection', () => {
     time.focus()
     fireEvent.change(time, { target: { value: '4' } })
     fireEvent.keyDown(time, { key: 'Enter' })
-    expect(patchCue).toHaveBeenLastCalledWith({ projectId: 1, cueId: 12, moveInDark: { timeMs: 4000 } })
+    await waitFor(() =>
+      expect(patchCue).toHaveBeenLastCalledWith({ changeId: SENT, projectId: 1, cueId: 12, moveInDark: { timeMs: 4000 } }),
+    )
     // Enter commits by leaving the field; back in and out again before the cue reads back sends nothing more.
     expect(patchCue).toHaveBeenCalledTimes(1)
     time.focus()
@@ -140,7 +159,9 @@ describe('CueMoveInDarkSection', () => {
     expect(patchCue).toHaveBeenCalledTimes(1)
     fireEvent.change(delay, { target: { value: '' } })
     fireEvent.blur(delay)
-    expect(patchCue).toHaveBeenLastCalledWith({ projectId: 1, cueId: 12, moveInDark: { delayMs: null } })
+    await waitFor(() =>
+      expect(patchCue).toHaveBeenLastCalledWith({ changeId: SENT, projectId: 1, cueId: 12, moveInDark: { delayMs: null } }),
+    )
     fireEvent.change(delay, { target: { value: '99' } })
     fireEvent.blur(delay)
     expect(screen.getByText(/A delay is 0 to 30 seconds/)).toBeInTheDocument()
@@ -170,13 +191,17 @@ describe('CueMoveInDarkSection', () => {
     expect(screen.getByText(/^From: the cue the move happens in\./)).toBeInTheDocument()
   })
 
-  it('Live keeps one head lit; In dark again takes it back, and a head live with its fixture leaves the rest live', () => {
+  it('Live keeps one head lit; In dark again takes it back, and a head live with its fixture leaves the rest live', async () => {
     const { rerender } = draw()
     fireEvent.click(within(headRow('spot-1')).getByRole('radio', { name: 'Live' }))
-    expect(patchCue).toHaveBeenLastCalledWith({ projectId: 1, cueId: 12, moveInDark: { live: ['spot-1'] } })
+    await waitFor(() =>
+      expect(patchCue).toHaveBeenLastCalledWith({ changeId: SENT, projectId: 1, cueId: 12, moveInDark: { live: ['spot-1'] } }),
+    )
     // A second toggle before the cue reads back builds on the first.
     fireEvent.click(within(headRow('bar.head-1')).getByRole('radio', { name: 'Live' }))
-    expect(patchCue).toHaveBeenLastCalledWith({ projectId: 1, cueId: 12, moveInDark: { live: ['spot-1', 'bar.head-1'] } })
+    await waitFor(() =>
+      expect(patchCue).toHaveBeenLastCalledWith({ changeId: SENT, projectId: 1, cueId: 12, moveInDark: { live: ['spot-1', 'bar.head-1'] } }),
+    )
     rerender(<CueMoveInDarkSection cue={cue({ moveInDark: { mode: 'STACK', live: ['spot-1', 'bar.head-1'] } })} projectId={1} locked={false} idBase="t" />)
     world.plan!.entries[0].live.push({ target: 'bar.head-1', reason: 'KEPT_LIVE' })
     world.plan!.entries[0].heads = world.plan!.entries[0].heads.filter((h) => h.target !== 'bar.head-1')
@@ -184,7 +209,87 @@ describe('CueMoveInDarkSection', () => {
     const bar = within(headRow('bar.head-1'))
     expect(bar.getByRole('radio', { name: 'Live' })).toHaveAttribute('data-state', 'on')
     fireEvent.click(bar.getByRole('radio', { name: 'In dark' }))
-    expect(patchCue).toHaveBeenLastCalledWith({ projectId: 1, cueId: 12, moveInDark: { live: ['bar.head-2'] } })
+    await waitFor(() =>
+      expect(patchCue).toHaveBeenLastCalledWith({ changeId: SENT, projectId: 1, cueId: 12, moveInDark: { live: ['bar.head-2'] } }),
+    )
+  })
+
+  describe('a change taken back before it was sent', () => {
+    let answers: (() => void)[]
+    beforeEach(() => {
+      answers = []
+      patchCue.mockImplementation(() => ({ unwrap: () => new Promise<void>((resolve) => answers.push(resolve)) }))
+    })
+    afterEach(() => {
+      patchCue.mockImplementation(() => ({ unwrap: () => Promise.resolve() }))
+    })
+    const toggle = (head: string, to: 'Live' | 'In dark') => within(headRow(head)).getByRole('radio', { name: to })
+    const sentLive = () => patchCue.mock.calls.map(([arg]) => (arg.moveInDark as { live: string[] }).live)
+
+    it('leaves the Live toggle before it on, and the next toggle builds on that one', async () => {
+      draw()
+      fireEvent.click(toggle('spot-1', 'Live'))
+      fireEvent.click(toggle('bar.head-1', 'Live'))
+      await act(async () => void saveQueue.undoNewest())
+      expect(toggle('spot-1', 'Live')).toHaveAttribute('data-state', 'on')
+      expect(toggle('bar.head-1', 'Live')).toHaveAttribute('data-state', 'off')
+      fireEvent.click(toggle('bar.head-1', 'Live'))
+      await act(async () => answers[0]())
+      expect(sentLive()).toEqual([['spot-1'], ['spot-1', 'bar.head-1']])
+    })
+
+    it('keeps a Live toggle on its way through the section being drawn again', async () => {
+      const { unmount } = draw()
+      fireEvent.click(toggle('spot-1', 'Live'))
+      unmount()
+      draw()
+      expect(toggle('spot-1', 'Live')).toHaveAttribute('data-state', 'on')
+      fireEvent.click(toggle('bar.head-1', 'Live'))
+      await act(async () => answers[0]())
+      expect(sentLive()).toEqual([['spot-1'], ['spot-1', 'bar.head-1']])
+    })
+
+    it('takes a Delay back out of its field, which can be typed again', async () => {
+      draw()
+      fireEvent.click(screen.getByRole('radio', { name: 'Off' }))
+      const delay = screen.getByLabelText<HTMLInputElement>('Delay')
+      const type = (value: string) => {
+        act(() => delay.focus())
+        fireEvent.change(delay, { target: { value } })
+        fireEvent.keyDown(delay, { key: 'Enter' })
+      }
+      type('4')
+      expect(delay).toHaveValue('4s')
+      expect(saveQueue.getSnapshot().count).toBe(2)
+      await act(async () => void saveQueue.undoNewest())
+      expect(delay).toHaveValue('')
+      type('4')
+      expect(saveQueue.getSnapshot().count).toBe(2)
+    })
+
+    it('goes back to the time sent before it, and a time typed back to the stored one is sent', async () => {
+      draw()
+      const time = screen.getByLabelText<HTMLInputElement>('Move time')
+      const type = (value: string) => {
+        fireEvent.change(time, { target: { value } })
+        fireEvent.blur(time)
+      }
+      type('4')
+      type('5')
+      await act(async () => void saveQueue.undoNewest())
+      expect(time).toHaveValue('4s')
+      type('')
+      await act(async () => answers[0]())
+      expect(patchCue).toHaveBeenLastCalledWith(expect.objectContaining({ moveInDark: { timeMs: null } }))
+    })
+
+    it('draws the mode picked before it', async () => {
+      draw()
+      fireEvent.click(screen.getByRole('radio', { name: 'Off' }))
+      fireEvent.click(screen.getByRole('radio', { name: 'Late' }))
+      await act(async () => void saveQueue.undoNewest())
+      expect(screen.getByRole('radio', { name: 'Off' })).toHaveAttribute('data-state', 'on')
+    })
   })
 
   it('locked, the controls go and the list stays', () => {

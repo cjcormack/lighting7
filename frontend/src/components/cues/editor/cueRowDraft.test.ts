@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 // `parseProgrammerValue` reaches colourUtils, which reaches the api barrel.
 vi.mock('@/api/lightingApi', async () => (await import('@/test/backendMock')).lightingApiMock())
 
-import { CueRowDraft, applyCueRowEntries, cueRowKey, sameCueValue } from './cueRowDraft'
+import { CueRowDraft, applyCueRowEntries, compareCueRows, cueRowKey, sameCueValue } from './cueRowDraft'
 import type { CueAttributeAssignment } from '@/api/cuesApi'
 
 const STORED: CueAttributeAssignment[] = [
@@ -11,6 +11,34 @@ const STORED: CueAttributeAssignment[] = [
   { targetType: 'group', targetKey: 'Front', attribute: 'dimmer', value: '100', sortOrder: 0 },
   { targetType: 'fixture', targetKey: 'a', attribute: 'position', value: '10,20', sortOrder: 5, health: { type: 'ok' } },
 ]
+
+describe('compareCueRows', () => {
+  const rows = (dimmer: string | null, pan = '10,20'): CueAttributeAssignment[] => [
+    ...(dimmer == null ? [] : [{ targetType: 'fixture' as const, targetKey: 'a', attribute: 'dimmer', value: dimmer, sortOrder: 0 }]),
+    { targetType: 'fixture', targetKey: 'a', attribute: 'position', value: pan, sortOrder: 1 },
+  ]
+  const draft = new CueRowDraft()
+  draft.set('fixture', 'a', 'dimmer', '204')
+  draft.set('fixture', 'a', 'position', '30,40')
+  const both = draft.snapshot()
+
+  it.each([
+    ['saved where every row is as it was sent', rows('204', '30,40'), 'saved'],
+    ['not saved where every row is as it was, whatever the rest of the cue does', [...rows('100'), STORED[1]], 'unsaved'],
+    ['unclear where a row has moved on since', rows('90', '30,40'), 'unclear'],
+    ['unclear where a row has gone', rows(null), 'unclear'],
+  ])('is %s', (_, now, found) => {
+    expect(compareCueRows(rows('100'), now, both)).toBe(found)
+  })
+
+  it('tells a row taken away by its going', () => {
+    const gone = new CueRowDraft()
+    gone.remove('fixture', 'a', 'dimmer')
+    expect(compareCueRows(rows('100'), rows(null), gone.snapshot())).toBe('saved')
+    expect(compareCueRows(rows('100'), rows('100'), gone.snapshot())).toBe('unsaved')
+    expect(compareCueRows(rows('100'), rows('90'), gone.snapshot())).toBe('unclear')
+  })
+})
 
 describe('applyCueRowEntries', () => {
   it('rewrites a row in place, keeping its fade and order, and drops read-only fields', () => {
@@ -85,5 +113,52 @@ describe('discardSaved', () => {
     expect(draft.get('fixture', 'a', 'dimmer')).toBeUndefined()
     expect(draft.get('fixture', 'b', 'dimmer')).toEqual({ kind: 'set', value: '2' })
     expect(draft.get('fixture', 'c', 'dimmer')).toEqual({ kind: 'set', value: '3' })
+  })
+})
+
+describe('drop', () => {
+  const KEY = cueRowKey('fixture', 'a', 'dimmer')
+  const send = (draft: CueRowDraft, value: string) => {
+    draft.set('fixture', 'a', 'dimmer', value)
+    const sent = draft.unsaved()
+    draft.markSending(sent)
+    return sent
+  }
+
+  it('leaves the value sent before it, which the cue will have, until a cook has read that', () => {
+    const draft = new CueRowDraft()
+    const first = send(draft, '10')
+    draft.drop(send(draft, '20'))
+    expect(draft.get('fixture', 'a', 'dimmer')).toEqual({ kind: 'set', value: '10' })
+    expect(draft.unsaved().size).toBe(0)
+    draft.markSaved(first, 50)
+    // Saved, and not read back yet: a later one taken back still leaves it.
+    draft.drop(send(draft, '30'))
+    expect(draft.get('fixture', 'a', 'dimmer')).toEqual({ kind: 'set', value: '10' })
+    draft.reconcile([{ targetType: 'fixture', targetKey: 'a', attribute: 'dimmer', value: '10' }], 60)
+    draft.drop(send(draft, '40'))
+    expect(draft.get('fixture', 'a', 'dimmer')).toBeUndefined()
+  })
+
+  it('leaves nothing where none was sent before it, or that one was refused or undone', () => {
+    const draft = new CueRowDraft()
+    draft.drop(send(draft, '10'))
+    expect(draft.size).toBe(0)
+    const refused = send(draft, '10')
+    const later = send(draft, '20')
+    draft.markFailed(refused)
+    draft.drop(later)
+    expect(draft.size).toBe(0)
+    draft.markSaved(send(draft, '10'), 50)
+    draft.discardSaved()
+    draft.drop(send(draft, '20'))
+    expect(draft.size).toBe(0)
+  })
+
+  it('says a value typed over one on its way was sent, so taking the row away is written', () => {
+    const draft = new CueRowDraft()
+    send(draft, '10')
+    draft.set('fixture', 'a', 'dimmer', '20')
+    expect(draft.isSent(KEY)).toBe(true)
   })
 })

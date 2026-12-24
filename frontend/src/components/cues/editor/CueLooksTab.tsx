@@ -8,6 +8,7 @@ import type { PressPair } from '@/hooks/usePress'
 import type { PaletteFit } from '@/lib/paletteOffer'
 import { targetEmitters, targetFamilies, type WriteTarget } from '@/components/fixtures-list/rowModel'
 import { useFixtureLookup } from '@/hooks/useFixtureLookup'
+import { cueField, useSentValue } from '@/hooks/useSentValue'
 import type { Fixture } from '@/store/fixtures'
 import { HandCueLayerStrip, type HandCueLayerHost } from '@/components/hand/HandLayerTargets'
 import { useLookListQuery } from '@/store/looks'
@@ -16,7 +17,7 @@ import type { Cue, CueLayer, CueLayerDetail, CueTarget } from '@/api/cuesApi'
 import { useCueRowStore } from './CueRowStore'
 import { useCueValuesView } from './CueValuesView'
 import { CueEditorIsolation, useRefusedEditKeys } from './editorIsolation'
-import { changeDrawn, layerId, moveDrawn, removeDrawn } from './cueListEdits'
+import { changeDrawn, landing, layerId, moveDrawn, removeDrawn } from './cueListEdits'
 
 const NO_SELECTION: readonly CueTarget[] = []
 
@@ -82,12 +83,9 @@ function LooksBody({
   const unlock = useRefusedEditKeys({ region, readOnly, onRequestUnlock })
   const [adding, setAdding] = useState<'look' | 'palette' | null>(null)
 
-  // What the tab draws while a write is on its way: each gesture applied to the list it last drew,
-  // kept while any is still waiting for its flush or its PATCH, and given up once none is and the
-  // cue has been read again — so a refetch between two writes never draws a removed layer back.
-  const [pending, setPending] = useState<{ base: CueLayerDetail[]; list: CueLayerDetail[] } | null>(null)
-  const busy = store?.listsBusy === true
-  const layers = pending != null && (busy || pending.base === cue.layers) ? pending.list : cue.layers
+  // What the tab draws while a write is on its way: each gesture applied to the list it last drew, so
+  // a refetch between two writes never draws a removed layer back.
+  const { value: layers, last, sent } = useSentValue(cueField(projectId, cue.id, 'layers'), cue.layers, cue.writesHeld)
 
   const selection = view?.selectionTargets ?? NO_SELECTION
   /**
@@ -98,13 +96,14 @@ function LooksBody({
   const edit = useCallback(
     (apply: (list: readonly CueLayerDetail[], drawn: readonly CueLayerDetail[]) => CueLayerDetail[] | null, now = true) => {
       if (readOnly || store == null) return Promise.resolve(false)
-      const drawn = layers
+      const drawn = last()
       const shown = apply(drawn, drawn)
       if (shown == null) return Promise.resolve(false)
-      setPending({ base: cue.layers, list: shown })
-      return store.editLayers((stored) => apply(stored, drawn), now)
+      const landed = store.editLayers((stored) => apply(stored, drawn), now)
+      sent(shown, landing(landed))
+      return landed
     },
-    [readOnly, store, layers, cue.layers],
+    [readOnly, store, last, sent],
   )
 
   const handlers = useMemo<LayerHandlers>(() => {

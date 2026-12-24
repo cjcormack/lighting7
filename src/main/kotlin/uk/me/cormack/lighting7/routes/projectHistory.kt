@@ -69,6 +69,12 @@ internal fun Route.routeApiRestProjectHistory(state: State) {
             call.respond(historyPage(state, project.id.value, source, limit, resource.before))
         }
     }
+    get<HistoryChangeResource> { resource ->
+        withProject(state, resource.projectId) { project ->
+            val state = state.history.savedChanges.stateOf(project.id.value, resource.changeId, (resource.ageMs ?: 0).coerceAtLeast(0))
+            call.respond(HistoryChangeDto(state.name))
+        }
+    }
     post<HistoryUndoResource> { resource ->
         withProject(state, resource.projectId) { project -> call.historyMove(state, project, call.receive(), undo = true) }
     }
@@ -132,6 +138,14 @@ private fun historyFrameFor(state: State, projectId: Int, caller: HistorySource)
 
 @Resource("/{projectId}/history")
 internal data class HistoryResource(val projectId: String, val limit: Int? = null, val before: String? = null)
+
+/** One change by the id its window gave it, first sent [ageMs] ago: whether it saved. One that had not is refused if it arrives later. */
+@Resource("/{projectId}/history/changes/{changeId}")
+internal data class HistoryChangeResource(val projectId: String, val changeId: String, val ageMs: Long? = null)
+
+/** `SAVED`, `UNSAVED`, or `UNKNOWN` where the desk has forgotten since ([uk.me.cormack.lighting7.history.ChangeState]). */
+@Serializable
+internal data class HistoryChangeDto(val state: String)
 
 @Resource("/{projectId}/history/undo")
 internal data class HistoryUndoResource(val projectId: String)

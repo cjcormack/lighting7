@@ -73,7 +73,7 @@ const ALL_COLUMNS: readonly ColumnKey[] = COLUMN_DEFS.map((d) => d.key)
  * - **Keys are the region's** (§4.5): the editor root is a key region, and this grid's listener
  *   hears a key only while that region holds focus or took the last press. A grid that is not the
  *   region draws its selection dimmed.
- * - **Read-only** — locked, or another project's cue — the cells are inert and Set · Clear · Spread
+ * - **Read-only** — locked, another project's cue, or saving paused — the cells are inert and Set · Clear · Spread
  *   say why; the marquee still selects, as the cue sheet's does.
  */
 export function CueValuesGrid({
@@ -98,7 +98,7 @@ export function CueValuesGrid({
   // (P2): `CueEditorIsolation` clears them.
   return (
     <CueEditorIsolation>
-      <EditorContextProvider value={{ kind: 'cue', cueId: store.cueId }}>
+      <EditorContextProvider value={{ kind: 'cue', cueId: store.cueId, readOnly: readOnlyReason != null }}>
         <CueValuesGridBody
           store={store}
           view={view}
@@ -169,10 +169,12 @@ function CueValuesGridBody({
   const groupWriters = useMemo(() => cueCellWriters(store, 'group'), [store])
   const readOnly = readOnlyReason != null
 
-  /** One commit over these rows in one column: a group row writes the group's own row, every other row its heads. */
+  /**
+   * One commit over these rows in one column: a group row writes the group's own row, every other row its
+   * heads. One a pause overtook is still written, and held with the rest; locked, the store takes none.
+   */
   const writeRows = useCallback(
     (targetRows: readonly Row[], col: ColumnKey, commit: CellCommit) => {
-      if (readOnly) return
       const plain = new Set<RowId>()
       for (const row of targetRows) {
         if (row.kind === 'group') writeGroupRow(groupWriters, row, col, commit)
@@ -183,7 +185,7 @@ function CueValuesGridBody({
         applyPlannedWrite(writers, planned)
       }
     },
-    [readOnly, groupWriters, rows, writers],
+    [groupWriters, rows, writers],
   )
 
   const marqueeByColumn = useMemo(
@@ -260,10 +262,14 @@ function CueValuesGridBody({
     })
   }, [cellSelection.cells, rows, rowById, visibleColumns])
   const [scrollToRowId, setScrollToRowId] = useState<RowId | null>(null)
-  const { keyboardOpen, closeEditorCell, openCellEditor, toggleCellEditor } = useCellEditorRequests<ColumnKey>({
+  const { keyboardOpen, closeEditorCell, openCellEditor, toggleCellEditor, closeCellEditor } = useCellEditorRequests<ColumnKey>({
     firstEditableCell,
     onScrollTo: setScrollToRowId,
   })
+  // An editor open as the grid closes to edits would go on offering its slider.
+  useEffect(() => {
+    if (readOnly) closeCellEditor()
+  }, [readOnly, closeCellEditor])
   const [revealCell, setRevealCell] = useState<CueCellRef | null>(null)
   const cellGrid = useMemo(() => {
     const byRow = new Map<RowId, ReadonlySet<ColumnKey>>()

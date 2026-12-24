@@ -165,6 +165,7 @@ have. **A citation of `CLAUDE.md §<heading>` that is not a heading here is a he
 - [docs/ui-show.md](docs/ui-show.md): Cues, Stacks & Triggers; Speed Masters; A stack's FX amount; Move in dark; The grand master; Make rig safe and Quit desk; Show time; Runs; The Prompt Book's find, pages and Back; The Prompt Book's bookmarks and Contents; The Prompt Book's rail headings, the strip and the keys
 - [docs/ui-stage-views.md](docs/ui-stage-views.md): Stage views
 - [docs/ui-shell.md](docs/ui-shell.md): Scripts; Scenes & Chases; Fixtures; Channels; The MIDI surface view; Windows, full screen and the hand; Desk accounts; Cloud sync — a project on GitHub; In-app updates; Remote access; Lighting7 Cloud; Sentry; Navigation Registry; The app bar and the switcher; A project's home; Phones
+- [docs/ui-saving.md](docs/ui-saving.md): The save queue: edits drawn at once and saved behind the screen, what a slow or stopped desk shows, change ids, Undo of an unsaved change, and how to add a view
 - [docs/ui-phone.md](docs/ui-phone.md): Phone home; The phone shell; Check; Notes; Control; The Check chip; Keep awake
 
 ## API Communication
@@ -226,8 +227,8 @@ not stylistic:
    own per-key subscription through `useSyncExternalStore` instead — `useChannelValue` and its
    neighbours in `hooks/useAttributeValues.ts`.
 
-The census as of this writing, so a new slice can see which company it is in: **35 module-scope
-sites across 25 slices** (`grep -n '^lightingApi\.' src/store/*.ts`), and **three deferred**, all
+The census as of this writing, so a new slice can see which company it is in: **36 module-scope
+sites across 26 slices** (`grep -n '^lightingApi\.' src/store/*.ts`), and **three deferred**, all
 started from `main.tsx` — `looks`, `palettes`, `programmerErrors`. The imbalance is
 the rule working, not drift: form 1 is the default and form 2 is the exception, and the three are
 exactly the slices the sidebar and the first paint reach. `store/windows.ts` is on the sidebar's
@@ -260,6 +261,7 @@ would be a *write* that replaces the desk's selection and makes a reconnecting t
 - Use RTK Query hooks (`useXxxQuery`, `useXxxMutation`) for all API interactions
 - Queries auto-subscribe to WebSocket updates where relevant
 - Avoid local state for data that should be synchronized with the backend
+- An edit drawn before the desk answers goes through the window's one `saveQueue`, never a cache patch of its own ([docs/ui-saving.md](docs/ui-saving.md))
 
 ### Components
 - Route components in `src/routes/`

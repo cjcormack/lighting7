@@ -1,4 +1,4 @@
-import { restApi } from './restApi'
+import { changeHeaders, restApi } from './restApi'
 import { lightingApi } from '../api/lightingApi'
 import { DISARMED, type EffectsArmState } from '../api/effectsApi'
 import type { CueEvent, CueEventWriteItem } from '../api/cuesApi'
@@ -87,11 +87,12 @@ const effectsApiSlice = restApi.injectEndpoints({
         body: trigger != null ? { trigger, fitted } : { fitted },
       }),
     }),
-    setCueEvents: build.mutation<CueEvent[], { projectId: number; cueId: number; events: CueEventWriteItem[] }>({
-      query: ({ projectId, cueId, events }) => ({
+    setCueEvents: build.mutation<CueEvent[], { projectId: number; cueId: number; events: CueEventWriteItem[]; changeId?: string; gesture?: string }>({
+      query: ({ projectId, cueId, events, changeId, gesture }) => ({
         url: `projects/${projectId}/cues/${cueId}/events`,
         method: 'PUT',
         body: { events },
+        headers: changeHeaders(changeId, gesture),
       }),
       invalidatesTags: (_result, error, { projectId }) => (error ? [] : ['Cue', { type: 'CueList', id: projectId }]),
     }),

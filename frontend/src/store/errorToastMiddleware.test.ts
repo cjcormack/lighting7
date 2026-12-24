@@ -13,6 +13,7 @@ function rejection(opts: {
   type?: 'query' | 'mutation'
   payload?: unknown
   condition?: boolean
+  originalArgs?: unknown
 }) {
   return {
     type: `${'restApi'}/executeQuery/rejected`,
@@ -20,7 +21,7 @@ function rejection(opts: {
     error: { message: 'Rejected' },
     meta: {
       rejectedWithValue: true,
-      arg: { type: opts.type ?? 'mutation', endpointName: opts.endpointName },
+      arg: { type: opts.type ?? 'mutation', endpointName: opts.endpointName, originalArgs: opts.originalArgs },
       condition: opts.condition,
       requestId: 'abc',
       requestStatus: 'rejected',
@@ -57,6 +58,13 @@ describe('errorToastMiddleware', () => {
     // Queries retry and refetch on focus; toasting each attempt would spam a flaky connection.
     run(rejection({ endpointName: 'projectCueList', type: 'query' }))
     expect(toastError).not.toHaveBeenCalled()
+  })
+
+  it('leaves a save the queue sent to the queue, and toasts the same endpoint sent on its own', () => {
+    run(rejection({ endpointName: 'patchProjectCue', originalArgs: { cueId: 1, changeId: 'abcdefgh' } }))
+    expect(toastError).not.toHaveBeenCalled()
+    run(rejection({ endpointName: 'patchProjectCue', originalArgs: { cueId: 1 } }))
+    expect(toastError).toHaveBeenCalledTimes(1)
   })
 
   it('stays silent for an endpoint whose call site reports its own errors', () => {

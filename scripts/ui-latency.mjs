@@ -111,6 +111,11 @@ try {
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 })
   report('Requests per toggle', `${perToggle.length}: ${perToggle.join(', ')}`)
 
+  report('A hung save to a warning', await hungSave(context, page, cell, stack))
+  await pause(SETTLE_MS)
+  await toggle()
+  await pause(SETTLE_MS)
+
   await cdp.send('Performance.enable')
   const scriptMs = async () => (await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'ScriptDuration').value * 1000
   const others = await emptyCells(page, SELECTIONS)
@@ -308,6 +313,27 @@ async function timed(page, cell, read) {
   )
   await cell.click()
   return page.evaluate(() => window.__drawn)
+}
+
+/** Holds one toggle's save back and answers the ms from the click to the view saying so, then lets it go. */
+async function hungSave(context, page, cell, stack) {
+  const saves = (url) => url.pathname.endsWith(`/cue-stacks/${stack.id}/timeline/edit`)
+  let release
+  const held = new Promise((done) => (release = done))
+  await context.route(saves, async (route) => {
+    await held
+    await route.continue()
+  })
+  try {
+    return await timed(page, cell, () => document.querySelector('[data-save-state]') != null).then(
+      (ms) => `${Math.round(ms)} ms`,
+      () => 'never',
+    )
+  } finally {
+    release()
+    await pause(SETTLE_MS)
+    await context.unroute(saves)
+  }
 }
 
 /** Types [value] over a name cell and answers the ms from Enter to the paint that shows it; [ready] runs just before Enter. */

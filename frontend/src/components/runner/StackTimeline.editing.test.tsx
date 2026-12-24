@@ -124,7 +124,7 @@ vi.mock('@/components/cues/editor/CueValuesView', async (original) => ({
   ...(await original<typeof import('@/components/cues/editor/CueValuesView')>()),
   CueValuesViewProvider: (props: { focus?: { key: string } | null; children: React.ReactNode }) => <div data-values-focus={props.focus?.key}>{props.children}</div>,
 }))
-vi.mock('@/components/cues/editor/CueValuesGrid', () => ({ CueValuesGrid: () => <div data-values-grid /> }))
+vi.mock('@/components/cues/editor/CueValuesGrid', () => ({ CueValuesGrid: (props: { readOnlyReason: string | null }) => <div data-values-grid={props.readOnlyReason ?? ''} /> }))
 let EDITED = false
 vi.mock('@/store/cueHolds', () => ({ useCueEdited: () => EDITED }))
 vi.mock('@/hooks/useCueFade', () => ({
@@ -160,7 +160,8 @@ vi.mock('./TimelineFxPickPopover', () => ({
   ),
 }))
 const toast = vi.fn()
-vi.mock('sonner', () => ({ toast: (...args: unknown[]) => toast(...args) }))
+const notSaved = vi.hoisted(() => vi.fn())
+vi.mock('sonner', () => ({ toast: Object.assign((...args: unknown[]) => toast(...args), { error: notSaved, dismiss: () => {} }) }))
 const navigate = vi.fn()
 vi.mock('react-router', async (original) => ({ ...(await original<typeof import('react-router')>()), useNavigate: () => navigate }))
 const openUpdateStage = vi.fn()
@@ -175,6 +176,8 @@ vi.mock('@tanstack/react-virtual', () => ({
 }))
 
 import { StackTimeline } from './StackTimeline'
+import { saveQueue } from '@/lib/saveQueue'
+import { resetNotSaved } from '@/components/saves/notSaved'
 import { timelineColumnOrderStore, timelineExtraColumnsStore, timelineFiltersStore } from '@/lib/stackTimeline/columnOrder'
 import { cuePaneOpenStore } from './CueEditorPane'
 
@@ -244,6 +247,8 @@ beforeEach(() => {
   check.mockClear()
   edit.mockClear()
   toast.mockClear()
+  notSaved.mockClear()
+  resetNotSaved()
   openUpdateStage.mockClear()
   undoRequests.mockClear()
   timelineFiltersStore.reset()
@@ -362,13 +367,33 @@ describe('one cell', () => {
     mount()
     fireEvent.click(cell(102, PALETTE))
     fireEvent.click(cell(102, PALETTE))
-    await pressAnswered()
-    expect((toast.mock.calls[0] as [string, { action?: unknown }])[1].action).toBeUndefined()
+    await waitFor(() => expect(toast).toHaveBeenLastCalledWith('Nothing changed', { id: 'timeline-edit-10', action: undefined }))
     ANSWER = { changed: [2], released: [], before: [], edited: [], requestId: null }
     fireEvent.click(cell(104, PALETTE))
     fireEvent.click(cell(104, PALETTE))
-    await waitFor(() => expect(toast).toHaveBeenCalledTimes(2))
-    expect((toast.mock.calls[1] as [string, { action?: unknown }])[1].action).toBeUndefined()
+    await waitFor(() => expect(edit).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect((toast.mock.lastCall as unknown as [string, { action?: unknown }])[1].action).toBeUndefined())
+  })
+})
+
+describe('a desk that has not answered yet', () => {
+  it('draws the gesture at once, marks the rig cell only the desk can work out, and dashes it once the desk is behind', async () => {
+    RIG = rigRead()
+    edit.mockReturnValueOnce({ unwrap: () => new Promise(() => {}) } as never)
+    mount()
+    const filled = () => cell(102, PALETTE).closest('[data-cell]')!.querySelector('[data-timeline-run]') ?? cell(102, PALETTE)
+    const before = filled().outerHTML
+    fireEvent.click(cell(102, PALETTE))
+    fireEvent.click(cell(102, PALETTE))
+    await waitFor(() => expect(edit).toHaveBeenCalledTimes(1))
+    expect(filled().outerHTML).not.toBe(before)
+    expect(toast).toHaveBeenLastCalledWith('Lavender on Hex 1 in Q2.', expect.objectContaining({ action: expect.objectContaining({ label: 'Undo' }) }))
+    expect(document.querySelectorAll('[data-timeline-waiting]').length).toBeGreaterThan(0)
+    expect(document.querySelector('[data-timeline-unsaved]')).toBeNull()
+    expect(document.querySelector('[data-save-state]')).toBeNull()
+
+    await waitFor(() => expect(document.querySelector('[data-save-state="behind"]')).toHaveTextContent('Saving 1 change'), { timeout: 2000 })
+    expect(document.querySelectorAll('[data-row-id="entry:102"] [data-timeline-unsaved]')).toHaveLength(1)
   })
 })
 
@@ -743,6 +768,30 @@ describe('rig cells', () => {
     await waitFor(() => expect(toast).toHaveBeenCalledWith('Hex 2 in Q4: 2 rows written, 1 removed. Not copied: Wave over wash.', expect.anything()))
   })
 
+  it('a refusal names the edit and its cue: a cell, a paste and own rows cleared, listed together', async () => {
+    const refused = () => ({ unwrap: () => Promise.reject({ status: 404, data: { error: 'Cue stack not found' } }) }) as never
+    edit.mockImplementationOnce(refused).mockImplementationOnce(refused).mockImplementationOnce(refused)
+    mount()
+    fireEvent.click(cell(102, PALETTE))
+    fireEvent.click(cell(102, PALETTE))
+    await waitFor(() => expect(notSaved).toHaveBeenLastCalledWith('Not saved: Lavender on Hex 1 in Q2. Cue stack not found.', expect.anything()))
+
+    fireEvent.click(cell(101, HEX_1))
+    fireEvent.keyDown(window, { key: 'c', metaKey: true })
+    fireEvent.click(cell(104, HEX_2))
+    fireEvent.keyDown(window, { key: 'v', metaKey: true })
+    await waitFor(() => expect(notSaved).toHaveBeenCalledTimes(2))
+    fireEvent.click(cell(101, HEX_1))
+    fireEvent.keyDown(window, { key: 'Backspace' })
+    await waitFor(() => expect(notSaved).toHaveBeenCalledTimes(3))
+    expect(notSaved).toHaveBeenLastCalledWith(
+      '3 changes not saved',
+      expect.objectContaining({
+        description: ['Lavender on Hex 1 in Q2.', 'Hex 2 in Q4.', 'Clear own rows in Q1.'].map((what) => `${what} Cue stack not found.`).join('\n'),
+      }),
+    )
+  })
+
   it('a copy made in another window pastes here, and Paste waits on the desk’s dry run', async () => {
     mount()
     const clip = { projectId: 1, stackId: 99, family: 'COLOUR', cells: [{ cueId: 42, row: 0, col: 0, column: { kind: 'rig', target: { type: 'fixture', key: 'hex-1' } } }] }
@@ -990,6 +1039,21 @@ describe('a rig cell’s popover', () => {
     fireEvent.click(popover()!.querySelector('[data-timeline-rig-clear]')!)
     expect(screen.getByRole('alertdialog')).toBeTruthy()
     expect(edit).not.toHaveBeenCalled()
+  })
+
+  it('paused, its rows take no new edit and say why, and a value typed before still saves', async () => {
+    mount()
+    fireEvent.click(cell(101, HEX_1))
+    fireEvent.click(cell(101, HEX_1))
+    const grid = () => popover()!.querySelector('[data-values-grid]')!.getAttribute('data-values-grid')
+    expect(grid()).toBe('')
+    act(() => saveQueue.setOnline(false))
+    expect(grid()).toBe('The desk is not answering.')
+    expect(popover()!.querySelector('[data-row-store]')?.hasAttribute('data-read-only')).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Send values' }))
+    expect(saveQueue.getSnapshot().count).toBe(1)
+    act(() => saveQueue.reset())
+    expect(grid()).toBe('')
   })
 
   it('one selected rig cell turns the pane to its cue’s Values, narrowed to the target', () => {

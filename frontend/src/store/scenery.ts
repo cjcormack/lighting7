@@ -1,4 +1,4 @@
-import { restApi } from './restApi'
+import { changeHeaders, restApi } from './restApi'
 import { lightingApi } from '../api/lightingApi'
 import { NO_SCENERY, type LiveScenery, type SceneryChange, type SceneryWriteItem } from '../api/sceneryApi'
 
@@ -16,11 +16,12 @@ import { NO_SCENERY, type LiveScenery, type SceneryChange, type SceneryWriteItem
  */
 const sceneryApiSlice = restApi.injectEndpoints({
   endpoints: (build) => ({
-    setCueScenery: build.mutation<SceneryChange[], { projectId: number; cueId: number; scenery: SceneryWriteItem[] }>({
-      query: ({ projectId, cueId, scenery }) => ({
+    setCueScenery: build.mutation<SceneryChange[], { projectId: number; cueId: number; scenery: SceneryWriteItem[]; changeId?: string; gesture?: string }>({
+      query: ({ projectId, cueId, scenery, changeId, gesture }) => ({
         url: `projects/${projectId}/cues/${cueId}/scenery`,
         method: 'PUT',
         body: { scenery },
+        headers: changeHeaders(changeId, gesture),
       }),
       // The stack list too: it carries every cue's own changes (`CueStackCueEntry.scenery`), which
       // the cue table's Scenery column and the Prompt Book read (scenery-programmer plan D13, D14).

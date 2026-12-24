@@ -511,3 +511,24 @@ describe('cueStacks Timeline rig columns', () => {
     })
   })
 })
+
+describe('a Timeline edit answered again', () => {
+  afterEach(() => {
+    store.dispatch(restApi.util.resetApiState())
+    vi.unstubAllGlobals()
+  })
+
+  it('without its answer, names the cues it wrote and still says how to undo it', async () => {
+    installRelativeUrlRequest()
+    vi.stubGlobal('fetch', async () => new Response(null, { status: 204, headers: { 'X-History-Entry': 'h-4', 'X-Saved-Revision': '12' } }))
+    const { data } = await store.dispatch(
+      cueStacksApi.endpoints.editCueStackTimeline.initiate({
+        projectId: 1,
+        stackId: 5,
+        changeId: 'change-1',
+        ops: [{ op: 'layerOff', cueId: 10, source: { kind: 'LOOK', id: 3 }, target: null }],
+      }),
+    )
+    expect(data).toEqual({ changed: [10], released: [], before: [], edited: [], lost: true, requestId: 'h-4', revision: 12 })
+  })
+})

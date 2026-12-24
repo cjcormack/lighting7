@@ -6,6 +6,7 @@ import io.ktor.server.request.receive
 import io.ktor.server.resources.post
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -20,6 +21,7 @@ import kotlinx.serialization.json.longOrNull
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import org.slf4j.LoggerFactory
 import uk.me.cormack.lighting7.fixture.CommandIndex
 import uk.me.cormack.lighting7.fixture.FixtureAttributeCatalogue
 import uk.me.cormack.lighting7.fixture.GroupableFixture
@@ -43,6 +45,7 @@ import uk.me.cormack.lighting7.fx.toAttributeMask
 import uk.me.cormack.lighting7.history.historyOwnEntry
 import uk.me.cormack.lighting7.models.*
 import uk.me.cormack.lighting7.show.Fixtures
+import uk.me.cormack.lighting7.state.DbLane
 import uk.me.cormack.lighting7.state.State
 import java.util.UUID
 
@@ -68,7 +71,8 @@ import java.util.UUID
  * - `fxOn` copies an effect row of this stack into a cue, taking its run key — or a fresh one given
  *   to both when it has none — so the copy joins the source's run (D6, D7); onto a cue that already
  *   fills the column it writes the source's settings over that row. `fxOff` deletes a row.
- * - `breakRun` gives a cell and the cells of its run below it a fresh run key; `joinRun` gives them
+ * - `breakRun` gives a cell and the cells of its run below it a fresh run key, where the cell above is in
+ *   that run: asked for twice it breaks once. `joinRun` gives them
  *   the key of the cell directly above in the column. Neither changes what is on stage, so neither
  *   marks a held cue edited (P4) — but a held cue's running FX take the key they now have, since
  *   that is what its next GO hands a run on by.
@@ -83,7 +87,8 @@ import java.util.UUID
  *   cue; `stateClear` takes its own rows away by family (timeline-rig plan §3.4).
  *
  * The answer names the cues that changed, what each press released, each changed cue as the batch
- * found it (`before`, which a `restore` puts back) and the held cues it marked edited. Each request is
+ * found it (`before`, which a `restore` puts back), the held cues it marked edited, and what the stack's
+ * reads answer now ([TimelineAfterDto]). Each request is
  * a show-history entry of its own, never merged with another (timeline-rig plan D23): the Timeline's
  * Undo is the History's undo of that entry, found by the answer's `X-History-Entry`. `dryRun` runs the
  * batch and rolls it back. Every problem is named at once: 400 `TIMELINE_EDIT_INVALID`. 409 off the
@@ -124,12 +129,48 @@ internal fun Route.routeApiRestCueStackTimelineEdit(state: State) {
                             state.show.fixtures.cueStackListChanged()
                         }
                     }
-                    call.respond(response)
+                    call.respond(if (request.dryRun) response else response.copy(after = timelineAfter(state, project, stackResource.stackId, request, response.changed)))
                 }
             }
         }
     }
 }
+
+/** The ops whose change can show in the cues below it: a scenery state tracks down the stack. */
+private val TRACKING_OPS = setOf("scenerySet", "sceneryClear", "restore")
+
+/**
+ * What the stack's three reads answer now for the cues the batch [changed], read on the screen-read lane
+ * so a GO never waits behind it. Null where nothing changed, and where it cannot be read: the batch has
+ * saved, so the window reads the stack again instead of hearing a failure.
+ */
+private suspend fun timelineAfter(
+    state: State,
+    project: DaoProject,
+    stackId: Int,
+    request: TimelineEditRequest,
+    changed: List<Int>,
+): TimelineAfterDto? {
+    if (changed.isEmpty()) return null
+    val cues = changed.toSet()
+    val tracks = request.ops.any { (it["op"] as? JsonPrimitive)?.contentOrNull in TRACKING_OPS }
+    return try {
+        // One transaction each, as the reads have: a Look's rows loaded by one cannot be read in order by the next.
+        fun <T> read(block: (DaoCueStack) -> T): T = transaction(state.database) { block(DaoCueStack[stackId]) }
+        withContext(DbLane.screenRead()) {
+            TimelineAfterDto(
+                entries = read { cueStackTimeline(it, project, state.show.fixtures, state.show.fxRegistry, only = cues.takeUnless { tracks }).entries },
+                rigEntries = read { stackRigRead(state, it, RigScope.of(project), state.show, only = cues).entries },
+                moveInDark = read { stackMoveInDarkPlan(state, it, rigLoaded = true) },
+            )
+        }
+    } catch (e: Exception) {
+        log.warn("A timeline edit saved, but what it left could not be read", e)
+        null
+    }
+}
+
+private val log = LoggerFactory.getLogger("uk.me.cormack.lighting7.routes.cueStackTimelineEdit")
 
 /**
  * Each held cue among [cueIds] has its running ad-hoc FX take their rows' run keys as stored. A GO
@@ -351,13 +392,13 @@ private class TimelineBatch(
         if (op.fields == null && op.settingsFrom == null) return problem("give fields or settingsFrom")
         val layers = layersOf(cue)
         val at = if (op.layerId != null) {
-            layers.indexOfFirst { it.id == op.layerId }.also { if (it < 0) return problem("layer ${op.layerId} is not a layer of cue ${op.cueId}") }
+            layers.indexOfFirst { it.id == op.layerId }.also { if (it < 0) return problem("Its cue no longer has that layer") }
         } else {
             val cell = op.cell!!
             val record = recordOf(cell.source, problem) ?: return
             val target = cellTargetOf(record, cell.target, problem) ?: if (cell.target != null) return else null
             if (paletteOf(record) != null) return problem("${record.source.name} is a value palette: its cell is rows, with no settings to write")
-            layers.indexOfLast { it.fills(record, target) }.also { if (it < 0) return problem("cue ${op.cueId} has no ${record.source.name} layer there") }
+            layers.indexOfLast { it.fills(record, target) }.also { if (it < 0) return problem("Its cue has no ${record.source.name} layer there") }
         }
         val found = mutableListOf<String>()
         var layer = layers[at]
@@ -545,13 +586,19 @@ private class TimelineBatch(
         row.delete()
     }
 
-    /** A fresh key for the cell and the cells of its run below it. A cell in no run has none to break. */
+    /**
+     * A fresh key for the cell and the cells of its run below it. A cell in no run, or already first in
+     * its run, is left alone, so a break sent twice breaks once. The cell above is the nearest that is
+     * another cue's: a cue cannot part from itself.
+     */
     private fun breakRun(op: FxCellOp, problem: (String) -> Unit) {
         val cue = cueOf(op.cueId, problem) ?: return
         val row = fxRowOf(cue, op.fxUuid, problem) ?: return
         val at = placeOf(cue, op.entryId, problem) ?: return
         val old = row.runUuid ?: return
-        rekeyRun(cue, row, at, from = old, to = UUID.randomUUID())
+        val above = (at - 1 downTo 0).asSequence().map { columnRowOf(cueOrder[it], row.fxKey) }.firstOrNull { it?.id != row.id }
+        if (above?.runUuid != old) return
+        rekeyRun(cue, row, at, from = old, to = UUID.randomUUID(), keep = above)
     }
 
     /**
@@ -565,7 +612,7 @@ private class TimelineBatch(
         val row = fxRowOf(cue, op.fxUuid, problem) ?: return
         val at = placeOf(cue, op.entryId, problem) ?: return
         val above = (if (at > 0) columnRowOf(cueOrder[at - 1], row.fxKey) else null)
-            ?: return problem("cue ${op.cueId} has no filled cell directly above it in its column to join")
+            ?: return problem("Its cue has no filled cell directly above it in its column to join")
         val key = above.runUuid ?: UUID.randomUUID().also { key ->
             touch(above.cue)
             above.runUuid = key
@@ -584,9 +631,10 @@ private class TimelineBatch(
     /**
      * [row], at place [at], and the cells of its run below it — down the stack, markers passed over,
      * while the column's cell carries [from] — re-keyed to [to]. A later place of the same cue is the
-     * same row, already re-keyed, and the walk goes on past it.
+     * same row, already re-keyed, and the walk goes on past it. [keep]'s own row ends it: the cell above a
+     * break, whose cue may be placed below it too.
      */
-    private fun rekeyRun(cue: DaoCue, row: DaoCueAdHocFxEntity, at: Int, from: UUID, to: UUID) {
+    private fun rekeyRun(cue: DaoCue, row: DaoCueAdHocFxEntity, at: Int, from: UUID, to: UUID, keep: DaoCueAdHocFxEntity? = null) {
         touch(cue)
         row.runUuid = to
         val fxKey = row.fxKey
@@ -594,6 +642,7 @@ private class TimelineBatch(
             val below = columnRowOf(cueId, fxKey) ?: break
             when {
                 below.id == row.id -> continue
+                below.id == keep?.id -> break
                 below.runUuid == from -> {
                     touch(below.cue)
                     below.runUuid = to
@@ -610,7 +659,7 @@ private class TimelineBatch(
     private fun placeOf(cue: DaoCue, entryId: Int?, problem: (String) -> Unit): Int? {
         if (entryId == null) return cueOrder.indexOf(cue.id.value)
         val at = places.indexOfFirst { (entry, cueId) -> entry == entryId && cueId == cue.id.value }
-        return at.takeIf { it >= 0 } ?: null.also { problem("entryId $entryId is not a place of cue ${cue.id.value} in this stack") }
+        return at.takeIf { it >= 0 } ?: null.also { problem("entryId is not a place of its cue in this stack") }
     }
 
     /**
@@ -628,7 +677,7 @@ private class TimelineBatch(
             val sourceCue = projectCueOf(op.from.cueId, problem) ?: return
             val sourceUuid = elementUuidOf(op.from.elementUuid, problem) ?: return
             val change = (before[sourceCue.id.value]?.scenery ?: cueSceneryOf(sourceCue.id).map { it.toDto() }).firstOrNull { it.elementUuid == sourceUuid.toString() }
-                ?: return problem("source cue ${op.from.cueId} has no change of that element to copy")
+                ?: return problem("The source cue has no change of that element to copy")
             val (from, to) = elements.getValue(sourceUuid) to elements.getValue(uuid)
             if (from.kind != to.kind) return problem("${from.name} and ${to.name} are not the same kind of element: a scenery change pastes onto its own kind")
             state = change.state
@@ -872,8 +921,8 @@ private class TimelineBatch(
 
     /** A cue of this project, in this stack or not: what a copy's source may be (P5). */
     private fun projectCueOf(cueId: Int, problem: (String) -> Unit): DaoCue? {
-        val cue = DaoCue.findById(cueId) ?: return null.also { problem("source cue $cueId has gone") }
-        return cue.takeIf { it.project.id == project.id } ?: null.also { problem("source cue $cueId is not a cue of this project") }
+        val cue = DaoCue.findById(cueId) ?: return null.also { problem("The source cue has gone") }
+        return cue.takeIf { it.project.id == project.id } ?: null.also { problem("The source cue is not a cue of this project") }
     }
 
     // ── The press ─────────────────────────────────────────────────────────────────────────────────
@@ -969,8 +1018,8 @@ private class TimelineBatch(
     // ── Reads and writes ──────────────────────────────────────────────────────────────────────────
 
     private fun cueOf(cueId: Int, problem: (String) -> Unit): DaoCue? {
-        if (cueId !in cueIds) return null.also { problem("cue $cueId has no entry in this stack") }
-        return DaoCue.findById(cueId) ?: null.also { problem("cue $cueId not found") }
+        if (cueId !in cueIds) return null.also { problem("Its cue has no entry in this stack") }
+        return DaoCue.findById(cueId) ?: null.also { problem("Its cue has gone") }
     }
 
     private fun recordOf(source: TimelineSourceRef, problem: (String) -> Unit): PressedRecord.Found? {
@@ -1005,7 +1054,7 @@ private class TimelineBatch(
     private fun fxRowOf(cue: DaoCue, raw: String, problem: (String) -> Unit): DaoCueAdHocFxEntity? {
         val uuid = uuidOf(raw, "fxUuid", problem) ?: return null
         return cue.adHocFxInOrder().firstOrNull { it.uuid == uuid }
-            ?: null.also { problem("fxUuid names no effect of cue ${cue.id.value}") }
+            ?: null.also { problem("fxUuid names no effect of its cue") }
     }
 
     /** The row a cue's cell in an effect column shows: its first effect with that signature. */
@@ -1278,6 +1327,20 @@ internal data class TimelineEditResponse(
     val states: List<TimelineStateDto> = emptyList(),
     /** Each `layerPress`'s arm, in op order. */
     val presses: List<TimelinePressDto> = emptyList(),
+    /** What the changed cues hold now; null for a dry run and a batch that changed nothing. */
+    val after: TimelineAfterDto? = null,
+)
+
+/**
+ * What the stack's reads answer once a batch has saved, so the window that made it reads nothing again:
+ * the timeline's entries for the changed cues — every entry where the batch moved scenery, which tracks
+ * down the stack — the rig cells of the changed cues, and the stack's whole Move in dark plan.
+ */
+@Serializable
+internal data class TimelineAfterDto(
+    val entries: List<TimelineEntryDto>,
+    val rigEntries: List<TimelineRigEntryDto>,
+    val moveInDark: StackMoveInDarkPlanDto,
 )
 
 /** Which arm a `layerPress` took — `applied` or `removed` — and, for a value palette, what it left out (palette-references plan D14). */
