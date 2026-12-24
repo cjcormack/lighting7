@@ -13,6 +13,15 @@ class CueAssignmentResolverTest {
 
     private val resolver = CueAssignmentResolver()
 
+    /** [rows] resolved as a crossfade from the first's cue to the last's, at the weights they carry. */
+    private fun crossfade(rows: List<CueAssignmentResolver.Assignment>): Map<CueAssignmentResolver.Key, CueAssignmentResolver.AttributeValue> =
+        CueAssignmentResolver.flattenIndexed(
+            resolver.compose(
+                resolver.cook(rows.map { it.copy(fadeWeight = 1.0) }),
+                crossfadeWeights(rows.associate { it.cueId to it.fadeWeight }, rows.first().cueId, rows.last().cueId),
+            ),
+        )
+
     private fun slider(
         cueId: Int,
         priority: Int,
@@ -96,12 +105,21 @@ class CueAssignmentResolverTest {
         assertEquals(180u.toUByte(), v.value)
     }
 
-    // HTP switches to linear blend (Σ v×w) when Σ weights ≤ 1 — otherwise the naive
-    // max(v × w) rule dips below the outgoing value midway through a crossfade.
+    // A crossfade's cues blend linearly (Σ v×w) — the naive max(v × w)
+    // rule dips below the outgoing value midway through.
+
+    @Test
+    fun `HTP two part-faded cues with no crossfade between them take the higher, whatever their weights sum to`() {
+        val v = resolver.resolve(listOf(
+            slider(cueId = 1, priority = 1, fadeWeight = 0.3, value = 255u),
+            slider(cueId = 2, priority = 2, fadeWeight = 0.4, value = 255u),
+        ))[CueAssignmentResolver.Key.fixture("fx-1", "dimmer")] as CueAssignmentResolver.AttributeValue.Slider
+        assertEquals(102u.toUByte(), v.value)
+    }
 
     @Test
     fun `HTP crossfade start — outgoing at 1_0 incoming at 0_0 reads outgoing value`() {
-        val v = resolver.resolve(listOf(
+        val v = crossfade(listOf(
             slider(cueId = 1, priority = 1, fadeWeight = 1.0, value = 50u),
             slider(cueId = 2, priority = 2, fadeWeight = 0.0, value = 200u),
         ))[CueAssignmentResolver.Key.fixture("fx-1", "dimmer")] as CueAssignmentResolver.AttributeValue.Slider
@@ -110,7 +128,7 @@ class CueAssignmentResolverTest {
 
     @Test
     fun `HTP crossfade mid — half-half blends linearly`() {
-        val v = resolver.resolve(listOf(
+        val v = crossfade(listOf(
             slider(cueId = 1, priority = 1, fadeWeight = 0.5, value = 50u),
             slider(cueId = 2, priority = 2, fadeWeight = 0.5, value = 200u),
         ))[CueAssignmentResolver.Key.fixture("fx-1", "dimmer")] as CueAssignmentResolver.AttributeValue.Slider
@@ -119,7 +137,7 @@ class CueAssignmentResolverTest {
 
     @Test
     fun `HTP crossfade end — outgoing at 0_0 incoming at 1_0 reads incoming value`() {
-        val v = resolver.resolve(listOf(
+        val v = crossfade(listOf(
             slider(cueId = 1, priority = 1, fadeWeight = 0.0, value = 50u),
             slider(cueId = 2, priority = 2, fadeWeight = 1.0, value = 200u),
         ))[CueAssignmentResolver.Key.fixture("fx-1", "dimmer")] as CueAssignmentResolver.AttributeValue.Slider
@@ -136,9 +154,8 @@ class CueAssignmentResolverTest {
     }
 
     @Test
-    fun `HTP floating-point sum near 1 still takes the blend path`() {
-        // `0.5 + 0.5` = `1.0000000000000002` — without the epsilon this tips into max.
-        val v = resolver.resolve(listOf(
+    fun `HTP crossfade half way is not a level short of the exact blend`() {
+        val v = crossfade(listOf(
             slider(cueId = 1, priority = 1, fadeWeight = 0.5, value = 50u),
             slider(cueId = 2, priority = 2, fadeWeight = 0.5, value = 200u),
         ))[CueAssignmentResolver.Key.fixture("fx-1", "dimmer")] as CueAssignmentResolver.AttributeValue.Slider
@@ -158,7 +175,7 @@ class CueAssignmentResolverTest {
             cueId = 2, priority = 2,
             value = CueAssignmentResolver.AttributeValue.Setting(200u),
         )
-        val v = resolver.resolve(listOf(assignment1, assignment2))[
+        val v = crossfade(listOf(assignment1, assignment2))[
             CueAssignmentResolver.Key.fixture("fx-1", "mode")
         ] as CueAssignmentResolver.AttributeValue.Setting
         assertEquals(130u.toUByte(), v.channelValue)
@@ -378,7 +395,7 @@ class CueAssignmentResolverTest {
 
     @Test
     fun `specificity — another cue's fixture row does not drop a group row mid-crossfade`() {
-        val result = resolver.resolve(listOf(
+        val result = crossfade(listOf(
             slider(cueId = 1, priority = 1, fadeWeight = 0.5, value = 255u),
             slider(cueId = 2, priority = 2, fadeWeight = 0.5, value = 128u).copy(targetIsGroup = true),
         ))

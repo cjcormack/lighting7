@@ -618,7 +618,7 @@ class FxEngineBenchmark {
         val outgoing = rowsFor(OUTGOING_CUE, priority = 1, level = 200u, colour = Color(255, 40, 0))
         val incoming = rowsFor(INCOMING_CUE, priority = 2, level = 90u, colour = Color(0, 60, 255))
         engine.cueLayer.setAssignments(OUTGOING_CUE, outgoing)
-        engine.cueLayer.setAssignments(INCOMING_CUE, incoming)
+        engine.cueLayer.setAssignments(INCOMING_CUE, incoming, weight = 0.0)
 
         for (f in fixtures.fixtures) {
             engine.addFx(
@@ -666,9 +666,10 @@ class FxEngineBenchmark {
                 "frames=$CROSSFADE_FRAMES",
         )
 
+        val leaving = setOf(OUTGOING_CUE)
         for (i in 0 until WARMUP_FRAMES) {
             val t = fadeWeight(i, WARMUP_FRAMES)
-            rig.engine.cueLayer.updateFadeWeights(mapOf(OUTGOING_CUE to 1.0 - t, INCOMING_CUE to t))
+            rig.engine.cueLayer.updateFadeWeights(mapOf(OUTGOING_CUE to 1.0 - t, INCOMING_CUE to t), leaving)
         }
 
         val timings = LongArray(CROSSFADE_FRAMES)
@@ -676,7 +677,7 @@ class FxEngineBenchmark {
         for (i in 0 until CROSSFADE_FRAMES) {
             val t = fadeWeight(i, CROSSFADE_FRAMES)
             timings[i] = measureNanoTime {
-                rig.engine.cueLayer.updateFadeWeights(mapOf(OUTGOING_CUE to 1.0 - t, INCOMING_CUE to t))
+                rig.engine.cueLayer.updateFadeWeights(mapOf(OUTGOING_CUE to 1.0 - t, INCOMING_CUE to t), leaving)
             }
         }
         val alloc = allocatedBytes().takeIf { it >= 0 && allocBefore >= 0 }

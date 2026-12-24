@@ -335,11 +335,10 @@ GO fade off the stack without moving its weights (`detach`), and lets its hold g
   on the playhead's stack (`holdUntilPlayheadGo`), the "already on this entry" GO and a Release at the
   end included. That GO lets it go after its own cue is on, over its own fade time and curve rather
   than the held stack's release time, the release paced by the GO's fade (`startRelease`'s `pacedBy`)
-  so both ramps land in one weight update a tick. The held stack's cues go out as one side with the
-  GO's outgoing cue and whatever of the incoming cue was already up (`CueAssignmentResolver.Handover`):
-  their HTP levels compose as they stood, then crossfade as one, so a level held on both sides stays
-  steady however many cues go out; once a cut or a GO takes the last of them out, the fade composes
-  by its weights alone. A GO that snaps, or lands nothing new, lets it go at once. A
+  so both ramps land in one weight update a tick. The incoming cue's HTP levels cross with the held stack's
+  cues as with the GO's own outgoing cue, so a level held on both sides stays steady however many cues go
+  out ([lighting-composition-model.md](lighting-composition-model.md) §"Crossfade behaviour").
+  A GO that snaps, or lands nothing new, lets it go at once. A
   follow on either stack does not release it; an operator's GO on the held stack itself takes it out
   of the hold. The hold is carried across a same-project reload (`ShowCarry.heldForPlayheadGo`), and
   the show's Stop, or anything that clears the playhead (a stack delete, an undo), stops the held

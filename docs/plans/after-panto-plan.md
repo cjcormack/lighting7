@@ -87,8 +87,8 @@ title*. Never merge a later session's PR before an earlier one.
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
 | 1 | GO BACK without the swing | merged | `claude/friendly-lovelace-zdx2vs` | [#605](https://github.com/cjcormack/lighting7/pull/605) | `fc7db7ebc` |
-| 2 | Design: channels that must not fade | in review | `claude/epic-noether-fhjwyc` | | |
-| 3 | Loose holds under a crossfade | planned | | | |
+| 2 | Design: channels that must not fade | merged | `claude/epic-noether-fhjwyc` | [#606](https://github.com/cjcormack/lighting7/pull/606) | `c4194acf9` |
+| 3 | Loose holds under a crossfade | in review | `claude/zen-hypatia-ibfw1x` | | |
 | 4 | Design: show schedule, reset and a run's slot | planned | | | |
 | 5 | The WAL on quit | planned | | | |
 | 6 | Design: GO and surface latency | planned | | | |
@@ -157,6 +157,10 @@ Takes [`AP-HTP-LOOSE-DIP`](#ap-htp-loose-dip).
   hold's rule.
 - **Docs:** `docs/lighting-composition-model.md`; `cue-transitions-plan.md` §8, which names this item.
 - **Checks:** `fx.*`, and the `[crossfade]` benchmark before and after.
+- **Corrected in the session:** both functions had the fault, and one rule replaced them. `composeHandoverScalar`
+  and the `Handover` it read are gone; `crossedLevel` does both jobs (see the note in §6).
+- **Measured**, 2026-12-23, in a cloud container, eight runs each in alternating blocks of four: before p50
+  median 1241 µs (980 to 1466), after 1340 µs (1180 to 1480), about 810 and 830 kB a frame. The ranges overlap.
 
 ### Session 4 — Design: show schedule, reset and a run's slot
 
@@ -434,6 +438,24 @@ as well as playback levels.
 its rows LTP, so they never reach `composeHtpScalar`. The loose holds that do are playback levels and a cue
 pad's loose cue. The dip is wider than loose holds, since the sum takes in every contributor: a second
 running stack's cue on the head causes it too.
+
+**Reproduced in session 3**, through to DMX: a playback level at 76 of 255 under a pair crossing 204 to 204 read
+204, 184, 164, 145, 122, 102, 120 and back up, a tenth of the fade apart. The same rule had three more faults.
+With only one of the two cues setting the head, the hold was added to it until the weights passed 1, and then
+the level dropped: 213, then 160. A stopping stack was added to a playback level under it, and jumped the
+other way. Two playback faders on one head added up while their levels came to 100 % or less.
+
+The resolver used to guess a crossfade from weights adding up to 1. The driver now says which cues are going
+out, `CueCrossings` keeps a share for each pair of cues that have crossed, and on each head those cues'
+levels count together at their shares, whichever stacks they are in. Stopping one stack while starting another crosses as before, and does so
+now with something else on the head too. Two stacks stopped together used to jump up half way, once their weights
+came to 1 or less, and two started together jumped down. Both now read the higher level throughout.
+
+A GO back onto a stack that is stopping dipped, onto either cue when the stop came part way through a
+crossfade: 163, up to 198, then 154. The shares carry on through a stop and a GO, so it now rises from 163 to
+204. A GO during its own stack's GO fade still jumps, and is left to `cue-transitions-plan.md` D4.
+`CueCrossfadeHtpTest` plays random runs of GOs and stops over three stacks and checks that none moves a head as
+it lands.
 
 ### `AP-LOOKS-IN-CUES`
 

@@ -3481,6 +3481,9 @@ file's git history; durable mechanism notes belong in `docs/*-engineering.md`.
 
 ### 2026-12
 
+- `AP-HTP-LOOSE-DIP` — a cue coming in crosses with each cue going out on its own, and every other hold on
+  the head joins by highest-takes-precedence, so a playback level, a loose cue or a second stack no longer
+  dips it (after-panto plan session 3).
 - `AP-BACK-MOVE-IN-DARK` — a head a GO takes dark stays where it is until its planned move, or a cue that
   lights it without a position, on a stack using Move in dark (after-panto plan session 1).
 - `AP-SHOW-GO-REFETCH` — a Start, a GO into the next stack and a go-to follow from the run state, with no

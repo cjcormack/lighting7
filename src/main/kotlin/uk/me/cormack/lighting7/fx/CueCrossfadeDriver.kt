@@ -39,11 +39,13 @@ import java.util.concurrent.ConcurrentHashMap
  * it runs on to its end beside the GO's fade, still the stack's for [fadingCuesOf], [isReleasing],
  * [forgetOutgoing] and a [cancel] that does not keep releases.
  *
+ * Each tick also says which cues are going out, so an incoming cue's HTP levels cross with whatever goes
+ * out as it comes in, from this stack or another ([CueCrossings]).
+ *
  * A release can be paced by another stack's GO fade over the same time and curve ([startRelease]'s
- * `pacedBy`): that fade's loop ticks the release's cues in the same update as its own, as one going-out
- * side with its outgoing cue ([CueAssignmentResolver.Handover]), so a level held on both sides of the
- * GO stays steady. Should the GO fade be cancelled or detached first, the release goes on alone from
- * the same clock.
+ * `pacedBy`): that fade's loop ticks the release's cues in the same update as its own, so the two ramps
+ * never read the clock apart. Should the GO fade be cancelled or detached first, the release goes on
+ * alone from the same clock.
  */
 internal class CueCrossfadeDriver(
     private val fxEngine: FxEngine,
@@ -84,9 +86,6 @@ internal class CueCrossfadeDriver(
         /** Set, under the fade's monitor, once it has ended or let its riders go on alone. */
         var ridersGone: Boolean = false
 
-        /** Whether this fade's last tick published a [CueAssignmentResolver.Handover]. Its loop's own. */
-        var handingOver: Boolean = false
-
         /** Where a release launches its own loop, should its pacer let it go. */
         var scope: CoroutineScope? = null
 
@@ -95,6 +94,15 @@ internal class CueCrossfadeDriver(
          * one is outgoing — dropped at the end, by [cancel], or taken out by [forgetOutgoing].
          */
         val releasing: MutableMap<Int, Double> = ConcurrentHashMap()
+
+        /** How much of the shared fade was left when this release joined its pacer: its cues go down over that. */
+        @Volatile var leftAtJoin: Double = 1.0
+
+        /** Each releasing cue's weight with [left] of the fade to go. */
+        fun releaseWeights(left: Double): Map<Int, Double> {
+            val kept = if (leftAtJoin <= 0.0) 0.0 else (left / leftAtJoin).coerceIn(0.0, 1.0)
+            return releasing.mapValues { (_, from) -> from * kept }
+        }
     }
 
     private val fades = ConcurrentHashMap<Int, Fade>()
@@ -152,7 +160,8 @@ internal class CueCrossfadeDriver(
      * which the caller has already [detach]ed.
      *
      * With [pacedBy], a stack whose GO fade is running over the same [durationMs] and [easingCurve], the
-     * release starts on that fade's clock and is ticked by its loop; otherwise it runs on its own from now.
+     * release joins that fade's clock and is ticked by its loop, going down from where it stands over what
+     * is left of it; otherwise it runs on its own from now.
      */
     fun startRelease(
         stackId: Int,
@@ -174,6 +183,7 @@ internal class CueCrossfadeDriver(
         val paced = pacer != null && synchronized(pacer) {
             if (pacer.ridersGone) return@synchronized false
             fade.startedAtMs = pacer.startedAtMs
+            fade.leftAtJoin = 1.0 - easingCurve.apply(progressOf(pacer))
             pacer.riders += fade
             true
         }
@@ -202,14 +212,10 @@ internal class CueCrossfadeDriver(
      * [pacer] stops ticking its riders: each goes on alone from the clock it shared, or, when [pacer]
      * has just run to its end, ends with it. Null when the riders have already gone.
      */
-    private fun letRidersGo(pacer: Fade): List<Fade>? {
-        val riders = synchronized(pacer) {
-            if (pacer.ridersGone) return null
-            pacer.ridersGone = true
-            pacer.riders.toList().also { pacer.riders.clear() }
-        }
-        if (riders.isNotEmpty()) fxEngine.cueLayer.endHandover(pacer.stackId)
-        return riders
+    private fun letRidersGo(pacer: Fade): List<Fade>? = synchronized(pacer) {
+        if (pacer.ridersGone) return@synchronized null
+        pacer.ridersGone = true
+        pacer.riders.toList().also { pacer.riders.clear() }
     }
 
     /** A release of [stackId]'s has ended: tell [onReleaseEnded] once none is left running. */
@@ -336,25 +342,14 @@ internal class CueCrossfadeDriver(
             val outgoingCueId = fade.outgoingCueId
             val incomingCueId = fade.incomingCueId
             val incomingWeight = fade.incomingFrom + (1.0 - fade.incomingFrom) * easedProgress
-            val riding = synchronized(fade) { fade.riders.flatMap { it.releasing.entries }.associate { it.key to it.value } }
+            val riders = synchronized(fade) { fade.riders.toList() }
             val updates = buildMap {
                 if (outgoingCueId != null) put(outgoingCueId, 1.0 - easedProgress)
                 if (incomingCueId != null) put(incomingCueId, incomingWeight)
-                for ((cueId, from) in riding) put(cueId, from * (1.0 - easedProgress))
+                for (rider in riders) putAll(rider.releaseWeights(1.0 - easedProgress))
             }
             fade.incomingWeight = incomingWeight
-            if (riding.isEmpty() && !fade.handingOver) {
-                fxEngine.cueLayer.updateFadeWeights(updates)
-            } else {
-                // The cues it takes out go as one side with its own outgoing cue, so their weights
-                // need not sum to 1 for a level both sides hold to stay steady. Once a cut or a GO
-                // has taken them all out, the handover ends and the fade goes on by its weights.
-                val outgoingFrom = if (outgoingCueId != null) riding + (outgoingCueId to 1.0) else riding
-                val handover = if (riding.isEmpty()) null
-                else CueAssignmentResolver.Handover(easedProgress, incomingCueId, fade.incomingFrom, outgoingFrom)
-                fxEngine.cueLayer.updateHandover(fade.stackId, updates, handover)
-                fade.handingOver = handover != null
-            }
+            fxEngine.cueLayer.updateFadeWeights(updates, leaving = updates.keys - setOfNotNull(incomingCueId))
 
             if (progress >= 1.0) break
             delay(CROSSFADE_TICK_MS)
@@ -370,9 +365,8 @@ internal class CueCrossfadeDriver(
     private suspend fun runRelease(fade: Fade) {
         while (true) {
             val progress = progressOf(fade)
-            val remaining = 1.0 - fade.easingCurve.apply(progress)
-            val updates = fade.releasing.mapValues { (_, from) -> from * remaining }
-            if (updates.isNotEmpty()) fxEngine.cueLayer.updateFadeWeights(updates)
+            val updates = fade.releaseWeights(1.0 - fade.easingCurve.apply(progress))
+            if (updates.isNotEmpty()) fxEngine.cueLayer.updateFadeWeights(updates, leaving = updates.keys)
             if (progress >= 1.0) break
             delay(CROSSFADE_TICK_MS)
         }

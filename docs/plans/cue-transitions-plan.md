@@ -23,8 +23,10 @@ What the code says, read at `cc82b79`. `K/` is `src/main/kotlin/uk/me/cormack/li
   1 − e and the incoming e through `cueLayer.updateFadeWeights`. The resolver reads them in one place,
   `FadeWeights.of(assignment)` (`K/fx/CueAssignmentResolver.kt`), and the cook does not depend on them
   (`LayerResolver.reweightAssignments`).
-- **HTP finds a crossfade by its weights.** `composeHtpScalar` blends linearly while the weights sum to
-  at most 1, and otherwise takes the highest of value × weight.
+- **HTP crosses a cue coming in with each one going out** (after-panto session 3). The driver says which cues
+  are going out, `CueCrossings` keeps each such pair's shares of a head as their weights move, and
+  `crossedLevel` counts their levels together at those shares. Whatever else holds the head joins by the
+  highest.
 - **LTP crosses only between two contributors** (`composeLtp`). One alone lands at the start of its
   cue's fade and leaves at the end, except a dimmerless head's colour (`colourIsIntensity`), which is
   its level. Settings change at half way; colours cross in straight RGB (`interpolate`).
@@ -75,8 +77,8 @@ Agreed with Chris, 2026-12-22.
 This plan's own:
 
 - **P1. One progress per head and family, used by both cues.** For every (head, family) the outgoing
-  weight is 1 − p and the incoming p. The weights still sum to 1, so `composeHtpScalar`'s crossfade rule
-  holds, and a level both cues share stays steady whatever the lanes say.
+  weight is 1 − p and the incoming p. The two still sum to 1, which are then their shares (`CueCrossings`),
+  so a level both cues share stays steady whatever the lanes say.
 - **P2. Up or Down is chosen per head at the GO**, by comparing its level in the outgoing and incoming
   sides (a side that sets none is 0). Lower is Down; equal or higher is Up. A dimmerless head's colour is
   on Up or Down when one side is dark or sets none, otherwise on Colour. A colour's bundled white and
@@ -232,9 +234,9 @@ That plan makes a strobe, an iris out of its range and a list-type slider step i
 those steps the lanes' times.
 
 - **`fx/TransitionPlan.kt` (§3, P1, P2, P5, P6)** and the progress it feeds `FadeWeights`: `of(assignment)`
-  reads the row's slot for a cue in a lane fade, else the cue's weight. `Handover.progress` becomes the
-  key's own, so a stack released by the GO goes out on the same lanes as what replaces it; its FX and any
-  key the incoming cue lacks go out on Down.
+  reads the row's slot for a cue in a lane fade, else the cue's weight. `CueCrossings`
+  keeps a pair's shares by its cues' weights, so it needs them per slot too: a stack released by the GO then
+  goes out on the same lanes as what replaces it; its FX and any key the incoming cue lacks go out on Down.
 - **The outgoing side** of the comparison in P2 is the outgoing cue's rows, or session 2's stage hold.
 - **`settingsAt` (D6)** wherever a Colour or Beam attribute steps, a setting or a slider: the change point is the
   slot's, not always half.
@@ -404,9 +406,9 @@ played as Linear and will play the curve it names (session 1). A GO during a fad
 
 - **`FU-CUE-ROW-TIMING`** (a fade on a cue's own row): lanes answer most of what it asks. Session 5 reads its
   body and either retires it or narrows its gate to a snap cue's rows.
-- **`AP-HTP-LOOSE-DIP`** ([`after-panto-plan.md`](after-panto-plan.md) session 3): P1 keeps the pair summing
-  to 1, so this plan neither fixes it nor makes it worse. Sessions 2 and 3 say so in its note if they move
-  the lines it cites.
+- **`AP-HTP-LOOSE-DIP`** ([`after-panto-plan.md`](after-panto-plan.md) session 3): fixed there. P1
+  keeps the pair summing to 1, which its blend needs. A GO back onto a stack that is stopping no longer dips or
+  jumps either, onto whichever cue; a GO during its own stack's GO fade still jumps, and is D4's (session 2).
 - Sessions 2, 3, 6 and 7 touch the compose path or the FX envelopes, so each checks `followups.md`'s gates on
   the FX tick.
 - File at the close, each with a trigger: the operator's own curve, saved shapes, lanes on a loose press.
