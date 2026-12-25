@@ -287,6 +287,8 @@ export interface Cue {
   canDelete: boolean
   /** Not the desk's: how many of this window's writes this read of the cue holds (`useSentValue`). */
   writesHeld?: number
+  /** Nor is this: the `X-Saved-Revision` it was read at. */
+  revision?: number
   /**
    * What this cue moves on GO (stage-view plan session 8), each change on its own clock. Edited
    * through `PUT cues/{id}/scenery`, never through the cue's own PUT/PATCH. Optional: the desk
@@ -564,4 +566,6 @@ export interface CookedRow {
 export interface CueCookedResponse {
   cueId: number
   rows: CookedRow[]
+  /** As [Cue]'s. */
+  revision?: number
 }

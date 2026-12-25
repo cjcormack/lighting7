@@ -20,6 +20,7 @@ import uk.me.cormack.lighting7.sync.RecordFolders
 import uk.me.cormack.lighting7.sync.RecordHasher
 import uk.me.cormack.lighting7.sync.RecordImage
 import uk.me.cormack.lighting7.sync.RecordKey
+import uk.me.cormack.lighting7.sync.SyncDispositions
 import uk.me.cormack.lighting7.sync.canonicalEncode
 import uk.me.cormack.lighting7.sync.jsonObjectOrNull
 import java.util.concurrent.ConcurrentHashMap
@@ -79,6 +80,9 @@ class HistoryService(
 
     internal fun nextSavedRevision(): Long = savedRevision.incrementAndGet()
 
+    /** Says what each commit changed, for the open windows. */
+    val announcements = RecordAnnouncements()
+
     /** Whether any project has a record cache, so a commit has something to diff against. */
     internal val isJournaling: Boolean get() = projects.values.any { it.records != null }
 
@@ -115,12 +119,16 @@ class HistoryService(
     }
 
     /**
-     * The diff a commit made to each journaled project's records of [rows]' folders, each read from the
-     * row ids given or, for null, whole ([TouchedRows.take]). Read inside that commit by the
-     * [JournalInterceptor]. Null when it changed no record.
+     * The diff a commit made to each journaled project's records, read again where it [touched] them.
+     * Read inside that commit by the [JournalInterceptor]. Null when it changed no record.
      */
-    internal fun stage(rows: Map<String, Set<Int>?>, origin: WriteOrigin?): Staged? {
+    internal fun stage(touched: TouchedRows.Touched, origin: WriteOrigin?): Staged? {
+        val rows = touched.rows
         if (rows.isEmpty()) return null
+        val placed = HashMap<String, HashSet<Int>>()
+        fun place(folder: String, row: Int) {
+            if (touched.ids[folder]?.contains(row) == true) placed.getOrPut(folder, ::HashSet) += row
+        }
         val diffs = mutableMapOf<Int, List<Change>>()
         val rewritten = mutableMapOf<Int, Map<RecordKey, RecordImage>>()
         for (projectId in journaledProjects()) {
@@ -137,9 +145,11 @@ class HistoryService(
             val moved = mutableMapOf<RecordKey, RecordImage>()
             val keys = LinkedHashSet<RecordKey>()
             for ((key, image) in cached) {
+                place(key.tableName, image.rowId)
                 if (key.tableName in rows && rows[key.tableName]?.contains(image.rowId) != false) keys += key
             }
             keys.addAll(sink.images.keys)
+            for ((key, image) in sink.images) place(key.tableName, image.rowId)
             for (key in keys) {
                 val before = cached[key]
                 val after = sink.images[key]
@@ -152,19 +162,23 @@ class HistoryService(
             if (changes.isNotEmpty()) diffs[projectId] = changes
             if (moved.isNotEmpty()) rewritten[projectId] = moved
         }
-        if (diffs.isEmpty() && rewritten.isEmpty()) return null
-        return Staged(origin, diffs, rewritten)
+        val elsewhere = touched.unread ||
+            touched.ids.any { (folder, ids) -> folder !in TOLD_BY_THEIR_OWN && ids.any { placed[folder]?.contains(it) != true } }
+        if (diffs.isEmpty() && rewritten.isEmpty() && !elsewhere) return null
+        return Staged(origin, diffs, rewritten, elsewhere)
     }
 
     /**
      * What one commit changed, per project, staged before the commit and applied after it. [rewritten]
      * are the records written again as they were in a new row: no change, but the cache finds a record a
-     * later commit takes away by its row id.
+     * later commit takes away by its row id. [elsewhere] says it also touched a record of a project with no
+     * cache.
      */
     internal class Staged(
         val origin: WriteOrigin?,
         val diffs: Map<Int, List<Change>>,
         val rewritten: Map<Int, Map<RecordKey, RecordImage>>,
+        val elsewhere: Boolean = false,
     )
 
     /**
@@ -173,6 +187,7 @@ class HistoryService(
      */
     internal fun commit(staged: Staged) {
         val origin = staged.origin
+        val told = mutableListOf<RecordsChanged>()
         synchronized(lock) {
             for ((projectId, images) in staged.rewritten) projects[projectId]?.records?.putAll(images)
             // Only a change a reader could see moves the revision: an untracked write to a project
@@ -184,9 +199,11 @@ class HistoryService(
                 if (changes.isEmpty()) {
                     // The project was deleted in this transaction.
                     forgetLocked(projectId)
+                    told += RecordsChanged(projectId, everything = true)
                     moved = true
                     continue
                 }
+                told += RecordAnnouncements.of(projectId, changes, records)
                 for (change in changes) {
                     val after = change.after
                     if (after == null) records.remove(change.key) else records[change.key] = after
@@ -208,6 +225,8 @@ class HistoryService(
             }
             if (moved) bump()
         }
+        if (staged.elsewhere) told += RecordsChanged(null, everything = true)
+        for (changed in told) announcements.say(changed, origin)
     }
 
     private fun append(projectId: Int, history: ProjectHistory, origin: WriteOrigin, changes: List<Change>) {
@@ -319,9 +338,16 @@ class HistoryService(
 
     /**
      * A clear point (D5): [projectId]'s show history and its record cache dropped, the moment recorded
-     * as [reason]. The next door to name the project builds its cache again.
+     * as [reason]. The next door to name the project builds its cache again. What moved is not known, so
+     * every window is told everything did.
      */
     fun clear(projectId: Int, reason: String) {
+        drop(projectId, reason)
+        announcements.say(RecordsChanged(projectId, everything = true), WriteOrigin.current())
+    }
+
+    /** [clear] before its commit, which must be told only once it lands. */
+    internal fun drop(projectId: Int, reason: String) {
         synchronized(lock) {
             val history = projects[projectId] ?: return
             clearLocked(projectId, history, reason)
@@ -591,6 +617,9 @@ class HistoryService(
         private const val MAX_CLEARS = 20
 
         const val BACKGROUND_REASON = "Changed outside the history"
+
+        /** Folders whose own messages every writer sends, some at the pace of a tapped tempo or a GO. */
+        internal val TOLD_BY_THEIR_OWN = setOf(RecordFolders.SPEED_MASTERS, SyncDispositions.PROJECT_FOLDER)
 
         /** Every record folder but the logs (show-time plan D13), which no entry ever holds. */
         internal val JOURNALED_FOLDERS: Set<String> by lazy { ProjectExporter.FOLDERS - RecordFolders.LOGS }

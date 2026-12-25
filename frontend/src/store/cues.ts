@@ -1,5 +1,4 @@
-import { changeHeaders, restApi, withWritesHeld } from './restApi'
-import { lightingApi } from '../api/lightingApi'
+import { changeHeaders, restApi, withRevision, withWritesHeld } from './restApi'
 import { store } from './index'
 import type {
   Cue,
@@ -23,21 +22,6 @@ import type { ProjectDetail } from '../api/projectApi'
 /** What a view needs of a cue it only names. */
 export type CueName = Pick<Cue, 'id' | 'uuid' | 'name'>
 
-// Subscribe to WebSocket cue list changes - invalidate all cue caches
-lightingApi.cues.subscribe(function () {
-  store.dispatch(restApi.util.invalidateTags(['CueList']))
-})
-
-// A Look or template contents edit elsewhere changed what these cues compose to. Keyed, so this
-// re-reads the named cues rather than dropping every cue cache — see `projectCueCooked` below for
-// what this closes, and `cuesWsApi` for why the CRUD signals cannot carry it.
-lightingApi.cues.subscribeRecomposed(function (cueIds) {
-  if (cueIds.length === 0) return
-  store.dispatch(
-    restApi.util.invalidateTags(cueIds.map((id) => ({ type: 'Cue' as const, id }))),
-  )
-})
-
 export const cuesApi = restApi.injectEndpoints({
   endpoints: (build) => ({
     projectCueList: build.query<Cue[], number>({
@@ -45,6 +29,7 @@ export const cuesApi = restApi.injectEndpoints({
       providesTags: (_result, _error, projectId) => [
         { type: 'CueList', id: projectId },
         'CueList',
+        'CueRows',
       ],
     }),
 
@@ -58,6 +43,7 @@ export const cuesApi = restApi.injectEndpoints({
       providesTags: (_result, _error, projectId) => [
         { type: 'CueList', id: projectId },
         'CueList',
+        'CueRows',
       ],
     }),
 
@@ -77,6 +63,7 @@ export const cuesApi = restApi.injectEndpoints({
         { type: 'CueDetail', id: cueId },
         { type: 'CueList', id: projectId },
         'CueList',
+        'CueRows',
       ],
     }),
 
@@ -90,7 +77,7 @@ export const cuesApi = restApi.injectEndpoints({
         entryId == null
           ? `projects/${projectId}/cues/${cueId}`
           : { url: `projects/${projectId}/cues/${cueId}`, params: { entryId } },
-      transformResponse: withWritesHeld<Cue>,
+      transformResponse: (cue: Cue, meta) => withRevision(withWritesHeld(cue, meta), meta),
       providesTags: (_result, _error, { cueId }) => [{ type: 'Cue', id: cueId }, { type: 'CueDetail', id: cueId }],
     }),
 
@@ -110,15 +97,10 @@ export const cuesApi = restApi.injectEndpoints({
      *
      * - **This client's own writes** — a PATCH or PUT to the cue, `recordProgrammer`, and
      *   `recordLook` (which invalidates each id in the response's `cuesRepublished`).
-     * - **Another client's Look or template CRUD** — `lookListChanged` / `paletteListChanged`
-     *   carry `Cue` through the two bridges in `looks.ts` / `palettes.ts`. Load-bearing on the
-     *   delete path in particular: deleting a Look changes what every cue layering it composes to,
-     *   and a delete that took no cue layers fires only the list signal. One that took some also
-     *   republishes and fires `cuesRecomposed`, `cueListChanged` and `cueStackListChanged`.
+     * - **A stored change made elsewhere** — `records.changed`, through `store/records.ts`: the cue's
+     *   own records, or a Look or palette renamed or deleted.
      * - **Another client's Look or template *retune*** — the `cuesRecomposed` frame, which names
-     *   the affected cue ids. The CRUD signals deliberately don't fire for a contents edit (they
-     *   drop every cached expansion, and a colour retune would be a storm), so this is its own
-     *   keyed frame; the bridge is at the top of this file.
+     *   the affected cue ids.
      * - **Reconnect** — `Cue` is in `RECONNECT_RESYNC_TAGS`, and in the first wave.
      *
      * That is the whole set, and it is deliberately exhaustive: before the `cuesRecomposed` frame
@@ -131,6 +113,7 @@ export const cuesApi = restApi.injectEndpoints({
      */
     projectCueCooked: build.query<CueCookedResponse, { projectId: number; cueId: number }>({
       query: ({ projectId, cueId }) => `projects/${projectId}/cues/${cueId}/cooked`,
+      transformResponse: withRevision<CueCookedResponse>,
       providesTags: (_result, _error, { cueId }) => [{ type: 'Cue', id: cueId }, { type: 'CueDetail', id: cueId }],
     }),
 
@@ -160,19 +143,8 @@ export const cuesApi = restApi.injectEndpoints({
         body,
         headers: changeHeaders(changeId, gesture),
       }),
-      // Don't invalidate the project-wide CueList on PATCH — that query carries every
-      // cue's full children, and keystroke-driven edits would refetch the lot. The WS
-      // `cues.subscribe` invalidates CueList for changes that affect list-level fields.
-      //
-      // CueStackList is different: it's the lightweight entries list that the Program
-      // table and Prompt Book rail render name/cue#/fade from, so it has to reflect an
-      // inline edit at once. Invalidating on our own response (rather than waiting for
-      // the WS echo) also guarantees the refetch sees the committed write — the echo
-      // races the commit and lands a refresh one event behind.
-      invalidatesTags: (_result, _error, { projectId, cueId }) => [
-        { type: 'Cue', id: cueId },
-        { type: 'CueStackList', id: projectId },
-      ],
+      // Only the cue: what is derived from it follows the desk's `records.changed` (`store/records.ts`).
+      invalidatesTags: (_result, _error, { cueId }) => [{ type: 'CueDetail', id: cueId }],
     }),
 
     deleteProjectCue: build.mutation<void, { projectId: number; cueId: number }>({
@@ -307,7 +279,7 @@ export const cuesApi = restApi.injectEndpoints({
      * A palette or a Look pressed into the stored cue (apply-model plan §3.6): the desk applies the
      * programmer's press rule to the cue's layers and writes them, sending nothing to the stage. The
      * cue editor's `CueRowStore` sends it in its save chain and lands the answer's layers itself; the
-     * `Cue` tag re-reads the cook, which a new layer changes.
+     * `CueDetail` tag re-reads the cook, which a new layer changes.
      */
     pressCueLayer: build.mutation<CueLayerPressResponse, { projectId: number; cueId: number; changeId?: string } & CueLayerPressRequest>({
       query: ({ projectId, cueId, changeId, ...body }) => ({
@@ -316,10 +288,7 @@ export const cuesApi = restApi.injectEndpoints({
         body,
         headers: changeHeaders(changeId),
       }),
-      invalidatesTags: (_result, _error, { projectId, cueId }) => [
-        { type: 'Cue', id: cueId },
-        { type: 'CueStackList', id: projectId },
-      ],
+      invalidatesTags: (_result, _error, { cueId }) => [{ type: 'CueDetail', id: cueId }],
     }),
 
     /** *Copy the values* on a cue (palette-references plan D9): its references, or the rows named, made literal per head. */
@@ -330,14 +299,9 @@ export const cuesApi = restApi.injectEndpoints({
         body,
         headers: changeHeaders(changeId),
       }),
-      invalidatesTags: (result, _error, { projectId, cueId }) =>
+      invalidatesTags: (result, _error, { cueId }) =>
         // Null for a save the desk made but could not answer.
-        result === undefined || result?.hardened === 0
-          ? []
-          : [
-              { type: 'Cue', id: cueId },
-              { type: 'CueStackList', id: projectId },
-            ],
+        result === undefined || result?.hardened === 0 ? [] : [{ type: 'CueDetail', id: cueId }],
     }),
 
     // `snapshotCueFromLive` lived here until Session 3. Capturing the stage is now
@@ -372,9 +336,8 @@ export const {
 /**
  * The cue as the desk holds it **now**, read past the cache — what a whole-list write builds on.
  *
- * `cueListChanged`, the frame a cue PATCH from another client or an MCP tool fires, invalidates
- * only `CueList`, so a cached `projectCue` can hold a list someone else has since rewritten; a
- * PATCH built on it would put their rows back as this client last saw them. The cue editor's
+ * A cached `projectCue` can hold a list someone else has rewritten since, until the desk's message of it
+ * lands; a PATCH built on it would put their rows back as this client last saw them. The cue editor's
  * `CueRowStore` reads through this at every flush and Undo instead. A plain function over the store,
  * not a lazy hook, because a flush also runs as the editor unmounts. The fresh answer lands in the
  * cache entry the editor already holds.

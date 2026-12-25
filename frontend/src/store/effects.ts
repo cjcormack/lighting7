@@ -94,7 +94,7 @@ const effectsApiSlice = restApi.injectEndpoints({
         body: { events },
         headers: changeHeaders(changeId, gesture),
       }),
-      invalidatesTags: (_result, error, { projectId }) => (error ? [] : ['Cue', { type: 'CueList', id: projectId }]),
+      invalidatesTags: (_result, error, { cueId }) => (error ? [] : [{ type: 'CueDetail', id: cueId }]),
     }),
     effectsArm: build.query<EffectsArmState, void>({
       queryFn: () => ({ data: lightingApi.effects.getArmed() }),

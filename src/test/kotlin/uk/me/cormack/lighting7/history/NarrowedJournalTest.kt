@@ -186,7 +186,7 @@ class NarrowedJournalTest : RouteIntegrationTest() {
             transaction(state.database) {
                 if (watch) touched.watch(this, tables.toList())
                 write()
-                touched.take(this, tables.toSet()).also { rollback(); touched.forget() }
+                touched.take(this, tables.toSet()).rows.also { rollback(); touched.forget() }
             }
 
         val cue = transaction(state.database) { DaoCues.select(DaoCues.id).where { DaoCues.project eq project }.first()[DaoCues.id] }

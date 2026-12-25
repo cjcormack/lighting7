@@ -17,14 +17,15 @@ export interface FakeDesk {
   settled(): Promise<void>
 }
 
-/** Answers a request with a body, or `undefined` for a path the desk does not know (a 404). */
-export type DeskAnswer = (method: string, path: string, body: unknown) => unknown
+/** Answers a request with a body, a promise of one for an answer that is slow, or `undefined` for a path the desk does not know (a 404). */
+export type DeskAnswer = (method: string, path: string, body: unknown, request: { query: URLSearchParams; headers: Headers }) => unknown
 
 /** Turns of the event loop, not elapsed time: a slow render must not pass for the page being quiet. */
 const QUIET_TURNS = 20
 const TURN_MS = 20
 
-export function installFakeDesk(answer: DeskAnswer): FakeDesk {
+/** [headers] go on every answer, read as [answer] returns. */
+export function installFakeDesk(answer: DeskAnswer, headers: () => Record<string, string> = () => ({})): FakeDesk {
   installRelativeUrlRequest()
   const sockets: FakeSocket[] = []
   class FakeSocket {
@@ -61,13 +62,15 @@ export function installFakeDesk(answer: DeskAnswer): FakeDesk {
       inFlight++
       try {
         const text = await input.clone().text()
-        const body = answer(input.method, path, text === '' ? undefined : JSON.parse(text))
+        const answered = answer(input.method, path, text === '' ? undefined : JSON.parse(text), { query: url.searchParams, headers: input.headers })
+        const sent = { 'Content-Type': 'application/json', ...headers() }
+        const body = await answered
         // Off the microtask queue: an answer that beats RTK Query's abort handling loops under StrictMode.
         await new Promise((done) => setTimeout(done, 1))
         if (input.signal.aborted) throw new DOMException('Aborted', 'AbortError')
         return new Response(JSON.stringify(body ?? { error: `No ${path} here` }), {
           status: body === undefined ? 404 : 200,
-          headers: { 'Content-Type': 'application/json' },
+          headers: sent,
         })
       } finally {
         inFlight--

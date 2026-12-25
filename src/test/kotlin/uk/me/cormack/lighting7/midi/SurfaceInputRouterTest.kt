@@ -4,6 +4,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
+import uk.me.cormack.lighting7.history.ChangedRecord
+import uk.me.cormack.lighting7.history.RecordAnnouncements
+import uk.me.cormack.lighting7.history.RecordsChanged
+import uk.me.cormack.lighting7.history.WriteOrigin
 import uk.me.cormack.lighting7.models.AssignmentHealth
 import uk.me.cormack.lighting7.models.BindingTakeoverPolicy
 import uk.me.cormack.lighting7.models.CueTargetDto
@@ -51,6 +55,7 @@ class SurfaceInputRouterTest {
         selectHoldMs: Long = SurfaceDispatch.SELECT_HOLD_MS,
         jobs: List<ControlSurfaceBindingService.StoredJob> = emptyList(),
         live: () -> JobLive = { JobLive.EMPTY },
+        announcements: RecordAnnouncements = RecordAnnouncements(),
     ): SurfaceInputRouter {
         val bindingService = ControlSurfaceBindingService(FakeDatabase.instance, jobLive = live)
         bindingService.seedCacheForTest(projectId, bindings, jobs)
@@ -69,6 +74,7 @@ class SurfaceInputRouterTest {
             actions = actions,
             latencyTracker = latencyTracker,
             selectHoldMs = selectHoldMs,
+            announcements = announcements,
         ).also { router -> scope?.let { router.start(it) } }
     }
 
@@ -127,6 +133,22 @@ class SurfaceInputRouterTest {
         val router = buildRouter(actions, listOf(binding(1, "fader-2", Binding(Does.Level("dimmer"), wash))))
         router.offerInputForTest(deviceTypeKey, MidiInputEvent.ControlChange(0, cc = 2, value = 64u))
         assertEquals(listOf<RecordedCall>(RecordedCall.WriteLevel(wash, "dimmer", 64u)), actions.calls.toList())
+    }
+
+    @Test
+    fun `what a press writes is told once it is done`() {
+        val told = mutableListOf<RecordsChanged>()
+        val announcements = RecordAnnouncements().apply { listen { told += it } }
+        val change = RecordsChanged(projectId, everything = false, listOf(ChangedRecord("cues", 1, stack, ChangedRecord.Kind.CHANGED)))
+        val actions = RecordingSurfaceActions()
+        actions.outcome = {
+            announcements.say(change, WriteOrigin.current())
+            assertTrue(told.isEmpty())
+            ActionOutcome.DONE
+        }
+        val router = buildRouter(actions, listOf(binding(1, "btn-1", Binding(Does.Go, Subject.Record(RecordKind.STACK, stack)))), announcements = announcements)
+        router.offerInputForTest(deviceTypeKey, MidiInputEvent.NoteOn(0, note = 16, velocity = 127u))
+        assertEquals(listOf(change), told)
     }
 
     @Test

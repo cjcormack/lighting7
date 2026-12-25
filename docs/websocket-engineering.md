@@ -765,7 +765,7 @@ the window that waited, and teardown cancels its wait. No frame switches a devic
 layer in the app switches nothing (D13), so the desk changes layer on its own key or a *Switch layer*
 binding.
 
-## Server → Client (107)
+## Server → Client (108)
 
 ### Boot — `BootSocket.kt`
 
@@ -779,13 +779,15 @@ Outbound-only, and the only frame a client sees before the show-scoped families 
 ### Broadcast — `BroadcastSocket.kt`
 
 Fired from the per-project `FixturesChangeListener` — bar `cueHolds.state`, a `StateFlow`
-subscription. Everything here except `showChanged`, `cueRunStateChanged`, `cueHolds.state`,
+subscription, and `records.changed`, which follows the history. Everything here except
+`records.changed`, `showChanged`, `cueRunStateChanged`, `cueHolds.state`,
 `cuesRecomposed`, `palettePressed` and `busk.layoutChanged` is a **payload-free cache
 invalidation**: the client refetches over REST (`busk.rigChanged` is dotted for the naming rule but
 payload-free, since one project has one rig).
 
 | Message | Payload | Meaning |
 |---|---|---|
+| `records.changed` | `projectId?`, `everything`, `records: [{folder, id, uuid, change, fields, cueId?, stackId?}]`, `window?`, `changeId?` | What a commit changed, by record (§"Changed records" below) |
 | `lookListChanged` | — | A Look was created, renamed or deleted (**not** contents — that pushes `provenanceState`) |
 | `paletteListChanged` | — | A palette was created, renamed or deleted (**not** contents — that pushes `cuesRecomposed`) |
 | `palettePressed` | `paletteId`, `lastPressedAt` | A palette was pressed from any door; the client patches the stamp into its cached list rather than refetching. The two palette frames were `templateListChanged` / `templatePressed` until venue-visit plan D2 and have no alias |
@@ -811,11 +813,34 @@ payload-free, since one project has one rig).
 | `cueRunStateChanged` | `projectId`, `stackId`, `activeCueId?`, `nextCueId?`, `activeEntryId?`, `nextEntryId?`, `standbyEntryId?`, `nextIsArmed`, `transition`, `fadeDurationMs?`, `fadeElapsedMs?`, `autoAdvance`, `autoAdvanceDelayMs?`, `releasedAtEnd?` | One frame per transition, and one per stack-list write that can move an active stack's next (a cue entry placed, moved or removed, the list reordered or sorted, or a stack PUT, whose loop decides what follows the last entry); the client animates the fade locally. The entry ids are which **entry** the stack is on, arms and fires next (cue model plan P2) — a stack naming one cue twice is on one of the two. `releasedAtEnd` (omitted when false) says the stack stopped by going past its last cue with *Release* set, until its next start or an armed standby (busk-stack plan D3) |
 | `cueHolds.state` | `projectId`, `cues: [{cueId, priority, stackId?, holds: [{kind: STACK, stackId, entryId} \| {kind: LOOSE, seq}], edited?}]` | What holds every live cue, and whether each is edited since GO (§"Cue holds" below). `StateFlow`-backed, so the subscription is the snapshot |
 
+**Changed records.** `records.changed` names what a change wrote to a project's stored show, so a window
+reads again only what it drew from that (`history/RecordsChanged.kt`). The names come from the history's
+journal, which compares each commit with what was there before, so a commit that wrote nothing new says
+nothing.
+
+- **A record** is its `folder` in the export (`cues`, `cueLayers`, `cueStackEntries`, `looks`…), its row's
+  `id`, its `uuid` and a `change`: `added`, `removed` or `changed`. A changed one lists the export `fields` that
+  moved. `cueId` is the cue a layer, effect, Values row, trigger or entry is on, and `stackId` the stack an entry is in.
+- **When.** A door is a request, a frame, a tool call, a surface input or an OSC message. What it commits is
+  told once, as its REST answer leaves or when it ends, with each record once however many commits wrote
+  it. The rig, the Looks and the palettes the desk keeps in memory are brought up to date after the commit, and a window told
+  sooner would read them as they were. A commit made after its door ended, or by no door, is told at once.
+- **`window` and `changeId`** are the `windows.state` id of the window that made it and its `X-Change-Id`. The
+  message can reach that window before the answer does.
+- **`everything`**, with no records: a sync import, a snapshot restore, a history clear, more than 200
+  records, or a commit in a project whose history is not built. That last has no `projectId`, since nothing
+  can say whose it was.
+- **What it leaves out.** A write that changes no record of the history is told by its own message alone: a
+  palette press (`palettePressed`), a universe's address (`patchListChanged`), a tempo, a GO.
+
+The frames below are all still sent. The desk's own listeners use them, and so does a browser tab opened
+before an upgrade. Our browser follows `records.changed` for cues and their rows, stacks and entries, Looks,
+palettes and slots, and the frames below for the rest (`frontend/src/store/records.ts`).
+
 **`busk.layoutChanged` also has to refresh the library rows' `buskPageCount`,** and where that
 happens is not obvious. The backend deliberately does **not** fire `paletteListChanged` /
-`lookListChanged` alongside it: those are payload-free, so firing them would refetch the whole
-library on every edit-mode gesture — and that cost is real rather than theoretical, because
-`LibraryPalette` is mounted and subscribed to both lists for the whole of busk edit mode.
+`lookListChanged` alongside it: those are payload-free, so whatever follows them would read the whole
+library again on every edit-mode gesture, and neither list has changed.
 
 So the client splits it by who caused the change:
 
@@ -829,9 +854,10 @@ So the client splits it by who caused the change:
 
 `cuesRecomposed` is the one broadcast that is keyed rather than payload-free, and the reason is the
 rule its two neighbours state: `lookListChanged` / `paletteListChanged` are deliberately **not**
-fired for a contents edit, because a client treats them as "drop every cached expansion" and a
-retune would be an invalidation storm. A retune does still change what the cues layering that record
-compose to, so it gets its own frame naming them — a handful of ids, at save cadence, refreshing
+fired for a contents edit, because they name nothing and a retune would make whatever follows them
+read everything again. `records.changed` names the Look or palette a retune wrote, and not the cues it
+changed: what the cues layering that record compose to moves with none of their own records written, so
+it gets its own frame naming them — a handful of ids, at save cadence, refreshing
 exactly those reads.
 
 A forced Look delete fires it too, naming every cue whose layer the delete took (`republishForLookDelete`,

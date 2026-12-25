@@ -4,8 +4,6 @@ import type { CueRunStateEvent, ProgramStateChangedEvent } from './cueStacksApi'
 import { createWsSubscribable } from './wsSubscriptionFactory'
 
 export interface CueStacksWsApi {
-  /** The stack collection changed (create/rename/delete/reorder/separator/order). */
-  subscribe(fn: () => void): Subscription
   /** The project playhead moved (activate/deactivate/advance/go-to). */
   subscribeToProgramState(fn: (event: ProgramStateChangedEvent) => void): Subscription
   /**
@@ -17,12 +15,10 @@ export interface CueStacksWsApi {
 }
 
 type CueStackInMessage =
-  | { type: 'cueStackListChanged' }
   | { type: 'showChanged'; projectId: number; activeStackId: number | null; activeStackName: string | null }
   | ({ type: 'cueRunStateChanged' } & CueRunStateEvent)
 
 export function createCueStacksWsApi(conn: InternalApiConnection): CueStacksWsApi {
-  const cueStacksChanged = createWsSubscribable<void>()
   const programStateChanged = createWsSubscribable<ProgramStateChangedEvent>()
   const runStateChanged = createWsSubscribable<CueRunStateEvent>()
 
@@ -30,9 +26,7 @@ export function createCueStacksWsApi(conn: InternalApiConnection): CueStacksWsAp
     if (evType === 'message') {
       const message = frame as CueStackInMessage | null
       if (message == null) return
-      if (message.type === 'cueStackListChanged') {
-        cueStacksChanged.notify()
-      } else if (message.type === 'showChanged') {
+      if (message.type === 'showChanged') {
         programStateChanged.notify({
           projectId: message.projectId,
           activeStackId: message.activeStackId,
@@ -46,7 +40,6 @@ export function createCueStacksWsApi(conn: InternalApiConnection): CueStacksWsAp
   })
 
   return {
-    subscribe: cueStacksChanged.api.subscribe,
     subscribeToProgramState: programStateChanged.api.subscribe,
     subscribeToRunState: runStateChanged.api.subscribe,
   }

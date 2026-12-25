@@ -36,6 +36,7 @@ export { filter, kindCounts, type TimelineFilter } from './filter'
 export { darkColumn, darkSpanStartWords, NO_DARK_COLUMN, type DarkColumn, type DarkSpan, type DarkSpanMark } from './darkSpans'
 export {
   cellTargetOf,
+  movesScenery,
   cueRangeWords,
   dragOps,
   dragPlan,

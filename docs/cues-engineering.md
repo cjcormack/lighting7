@@ -610,7 +610,9 @@ When cues are created, updated, or deleted, a `cueListChanged` message is broadc
 {"type": "cueListChanged"}
 ```
 
-The frontend subscribes to this message and invalidates the `CueList` RTK Query tag, triggering a re-fetch of the cue list.
+It names no cue. The frontend's caches follow `records.changed` instead, which does
+([websocket-engineering.md](websocket-engineering.md) §"Changed records"); `cueListChanged` stays for the
+desk's own listeners and the edit-cue preview.
 
 The `fxState` WebSocket message now includes `cueId` on each FX in `activeFx`, enabling the frontend to track which cues are running.
 

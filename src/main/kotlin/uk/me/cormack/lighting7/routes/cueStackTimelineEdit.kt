@@ -88,7 +88,7 @@ import java.util.UUID
  *
  * The answer names the cues that changed, what each press released, each changed cue as the batch
  * found it (`before`, which a `restore` puts back), the held cues it marked edited, and what the stack's
- * reads answer now ([TimelineAfterDto]). Each request is
+ * reads answer now ([StackCuesDto]). Each request is
  * a show-history entry of its own, never merged with another (timeline-rig plan D23): the Timeline's
  * Undo is the History's undo of that entry, found by the answer's `X-History-Entry`. `dryRun` runs the
  * batch and rolls it back. Every problem is named at once: 400 `TIMELINE_EDIT_INVALID`. 409 off the
@@ -140,9 +140,9 @@ internal fun Route.routeApiRestCueStackTimelineEdit(state: State) {
 private val TRACKING_OPS = setOf("scenerySet", "sceneryClear", "restore")
 
 /**
- * What the stack's three reads answer now for the cues the batch [changed], read on the screen-read lane
- * so a GO never waits behind it. Null where nothing changed, and where it cannot be read: the batch has
- * saved, so the window reads the stack again instead of hearing a failure.
+ * What the window that made the batch would read again, on the screen-read lane so a GO never waits behind
+ * it. Null where nothing changed, and where it cannot be read: the batch has saved, so the window reads the
+ * stack again instead of hearing a failure.
  */
 private suspend fun timelineAfter(
     state: State,
@@ -150,20 +150,11 @@ private suspend fun timelineAfter(
     stackId: Int,
     request: TimelineEditRequest,
     changed: List<Int>,
-): TimelineAfterDto? {
+): StackCuesDto? {
     if (changed.isEmpty()) return null
-    val cues = changed.toSet()
     val tracks = request.ops.any { (it["op"] as? JsonPrimitive)?.contentOrNull in TRACKING_OPS }
     return try {
-        // One transaction each, as the reads have: a Look's rows loaded by one cannot be read in order by the next.
-        fun <T> read(block: (DaoCueStack) -> T): T = transaction(state.database) { block(DaoCueStack[stackId]) }
-        withContext(DbLane.screenRead()) {
-            TimelineAfterDto(
-                entries = read { cueStackTimeline(it, project, state.show.fixtures, state.show.fxRegistry, only = cues.takeUnless { tracks }).entries },
-                rigEntries = read { stackRigRead(state, it, RigScope.of(project), state.show, only = cues).entries },
-                moveInDark = read { stackMoveInDarkPlan(state, it, rigLoaded = true) },
-            )
-        }
+        withContext(DbLane.screenRead()) { readStackCues(state, project, stackId, changed.toSet(), request.open.toSet(), tracks) }
     } catch (e: Exception) {
         log.warn("A timeline edit saved, but what it left could not be read", e)
         null
@@ -1222,7 +1213,12 @@ private val OP_JSON = Json {
 internal data class CueStackTimelineEditResource(val parent: CueStackTimelineResource)
 
 @Serializable
-internal data class TimelineEditRequest(val ops: List<JsonObject>, val dryRun: Boolean = false)
+internal data class TimelineEditRequest(
+    val ops: List<JsonObject>,
+    val dryRun: Boolean = false,
+    /** The cues the window has open, which the answer holds whole where the batch changed them. */
+    val open: List<Int> = emptyList(),
+)
 
 /** A Look or a palette, as the Timeline names one: `LOOK` or `PALETTE`, and its id. */
 @Serializable
@@ -1328,19 +1324,7 @@ internal data class TimelineEditResponse(
     /** Each `layerPress`'s arm, in op order. */
     val presses: List<TimelinePressDto> = emptyList(),
     /** What the changed cues hold now; null for a dry run and a batch that changed nothing. */
-    val after: TimelineAfterDto? = null,
-)
-
-/**
- * What the stack's reads answer once a batch has saved, so the window that made it reads nothing again:
- * the timeline's entries for the changed cues — every entry where the batch moved scenery, which tracks
- * down the stack — the rig cells of the changed cues, and the stack's whole Move in dark plan.
- */
-@Serializable
-internal data class TimelineAfterDto(
-    val entries: List<TimelineEntryDto>,
-    val rigEntries: List<TimelineRigEntryDto>,
-    val moveInDark: StackMoveInDarkPlanDto,
+    val after: StackCuesDto? = null,
 )
 
 /** Which arm a `layerPress` took — `applied` or `removed` — and, for a value palette, what it left out (palette-references plan D14). */

@@ -5,7 +5,7 @@ import App from './App';
 import { Provider } from "react-redux"
 import { store } from "./store"
 import { applyThemeClass, getInitialTheme } from "./lib/theme"
-import { startLooksBridge } from "./store/looks"
+import { startRecordsBridge } from "./store/records"
 import { startPalettesBridge } from "./store/palettes"
 import { startProgrammerErrorBridge } from "./store/programmerErrors"
 import { windowName } from "./lib/windowIdentity"
@@ -31,9 +31,9 @@ applyThemeClass(getInitialTheme())
 lightingApi.install.subscribe(refreshTelemetry)
 lightingApi.showTime.subscribe((state) => setShowRunning(state.running))
 
-// Same reason, one slice along: store/looks is imported from the sidebar's nav registry and from
-// pickers that mount everywhere, so its WS bridge cannot run at module-eval time either.
-startLooksBridge()
+// The slices these reach are imported from the sidebar's nav registry and from pickers that mount
+// everywhere, so their WS bridges cannot run at module-eval time.
+startRecordsBridge()
 startPalettesBridge()
 
 // The programmer's WS write path reports its refusals on `programmer.error` and nothing else —

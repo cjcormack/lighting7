@@ -8,6 +8,11 @@ export function editedCues(ops: readonly TimelineEditOp[]): Set<number> {
   return new Set(ops.flatMap((op) => (op.op === 'replace' ? op.cueIds : [op.op === 'stateCopy' ? op.to.cueId : op.cueId])))
 }
 
+/** Whether [ops] may move scenery, which tracks down the stack: the desk's `TRACKING_OPS`. */
+export function movesScenery(ops: readonly TimelineEditOp[]): boolean {
+  return ops.some((op) => op.op === 'scenerySet' || op.op === 'sceneryClear' || op.op === 'restore')
+}
+
 /**
  * The Timeline's gestures as op lists (stack-timeline plan §3.6, §4.4): pure, one list per gesture,
  * which the grid sends as **one** request. A Look or palette cell turned on is the press with the

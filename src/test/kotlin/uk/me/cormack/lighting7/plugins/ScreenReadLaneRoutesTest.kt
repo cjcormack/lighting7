@@ -50,7 +50,7 @@ class ScreenReadLaneRoutesTest {
             regex.pattern.removePrefix("^").removeSuffix("/?$")
                 .replaceFirst("projects/\\d+", "projects/$projectId")
                 .replaceFirst("cue-stacks/\\d+", "cue-stacks/$stackId")
-                .replaceFirst("cues/\\d+", "cues/$cueId")
+                .replaceFirst("cues/\\d+", "cues/$cueId") + if (regex.pattern.contains("timeline/cues")) "?ids=$cueId" else ""
         }
         for (path in paths) {
             val response = client.get(path)

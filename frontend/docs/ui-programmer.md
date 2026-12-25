@@ -694,8 +694,8 @@ pressed first in a popup band. lighting7 stamps `last_pressed_at_ms` on every pr
 not a press, and neither is an *Apply as values* that reached no head. It arrives as the keyed frame
 `palettePressed { paletteId, lastPressedAt }`, which `startPalettesBridge` **patches** into every
 cached `paletteList` entry (all `family` args — the filter is a query argument, so the programmer's
-unfiltered list and `/palettes?family=` are two entries of one endpoint). It must not be folded
-into `paletteListChanged`: that bridge invalidates `PaletteList`, `Cue` and `CueList`, and a press
+unfiltered list and `/palettes?family=` are two entries of one endpoint). It must not become
+a named record in `records.changed`: a window reads the palette list again for one of those, and a press
 happens at busking rate. `lib/paletteRecents.ts` is the one place that orders them, and it orders
 by **parsing** the stamps: `Instant.toString()` omits the fraction on an exact second, so `…:34Z`
 compares *after* `…:34.500Z` as text.

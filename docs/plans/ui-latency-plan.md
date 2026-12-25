@@ -98,13 +98,13 @@ put it back on a refusal.
 |---|---|---|---|
 | Timeline click to drawn | 348 ms | 50 ms | 3 |
 | The same, browser slowed four times | 863 ms | 100 ms | missed in 3 (151 to 201 ms); 8 |
-| Requests per toggle, in the window that made it | 11 | 1 | 5 |
-| Another Show window, per cue edit | about 1.8 MB | the named records | 5 |
+| Requests per toggle, in the window that made it | 11 | 1 | 5 (1) |
+| Another Show window, per cue edit | about 1.8 MB | the named records | 5 (one request, 0.03 MB) |
 | A real save against its dry run | 3.3× | 1.5× | 4 for the save (1.0×); 2.0× with the reads its answer carries; 8 |
 | A hung save to a warning | never | 1 s | 2 |
 
 Session 2 stops the click waiting for the desk, and session 3 brings the drawing cost down to about the
-full-speed budget. Session 8 takes the slowed one. The desk's own unnamed messages still make the window read again behind it until session 5.
+full-speed budget. Session 8 takes the slowed one. Session 5 ends the reads that followed each edit.
 
 ### How a save goes wrong (D9 to D11, P2)
 
@@ -153,8 +153,8 @@ its PR and its section here.
 | 1 | Measure, and stop the waste | merged | `claude/dazzling-archimedes-7bmf54` | [#600](https://github.com/cjcormack/lighting7/pull/600) | c7563ce7 |
 | 2 | The Timeline draws at once | merged | `claude/stoic-fermi-kg4hfn` | [#607](https://github.com/cjcormack/lighting7/pull/607) | aaf8a15a |
 | 3 | Sheets redraw only what changed | merged | `claude/nifty-carson-99oof6` | [#610](https://github.com/cjcormack/lighting7/pull/610) | 5a2238e5 |
-| 4 | A cheaper commit | in review | `claude/youthful-brown-r5ok3v` | | |
-| 5 | Messages that name records | planned | | | |
+| 4 | A cheaper commit | in review | `claude/youthful-brown-r5ok3v` | [#613](https://github.com/cjcormack/lighting7/pull/613) | cb17c13b |
+| 5 | Messages that name records | in review | `claude/funny-shannon-0juqog` | | |
 | 6 | Cue table and stack edits | planned | | | |
 | 7 | Library and patch lists | planned | | | |
 | 8 | What the other sessions left slow | planned | | | |
@@ -380,6 +380,40 @@ writer's connection; the item names them.
 - **Docs:** `docs/websocket-engineering.md` and `docs/api-reference.md`.
 - **Checks:** the full suites locally, since every view's freshness depends on this.
 
+**Measured** with `node scripts/ui-latency.mjs --dist <build>` in one cloud container, *Sleeping Beauty* Act 1,
+each build on its own desk, the runs alternating before and after. *Before* is `cb17c13b`. Each column gives the
+three runs in order, and each time is a run's median.
+
+| Measure | Before | After |
+|---|---|---|
+| Requests per toggle | 10, 10, 10 | 1, 1, 1 |
+| Requests per cue-table edit | 7, 11, 7 | 4, 4, 4 |
+| Another Show window reloads, per cue edit | 0.16 MB in 6 requests | 0.03 MB in 1 |
+| Timeline click to drawn | 35, 44, 39 ms | 47, 40, 39 ms |
+| The same, browser slowed four times | 197, 185, 172 ms | 193, 207, 193 ms |
+| One edit for real | 84, 89, 80 ms | 114, 90, 82 ms |
+| Cue table: Enter to the new name drawn | 164, 150, 144 ms | 169, 182, 177 ms |
+
+**Both budgets are met.** The click takes what it did, since it was already drawn before any request. A
+cue-table edit draws its new name about 25 ms later: it waits for one read that answers for the whole stack's
+views, where the stack list alone used to bring it. Session 6 draws it before the desk answers.
+
+**Where the plan was wrong:**
+
+- The message goes out when the request, frame, tool call, surface input or OSC message is done, and not
+  after each commit. The desk brings its rig, Looks and palettes in memory up to date after the commit, so a window
+  told at the commit could read them as they were. One gesture's commits are one message.
+- An answer with only the three reads left a toggle at five requests: the cue open in an editor and its cooked
+  values, and the stack list's row. The edit now names its open cues and the answer has those too.
+- Naming a cue is not enough for a window to read only that cue, because the stack's reads answer for the whole
+  stack. `GET …/timeline/cues` answers for some of its cues, with the same body as an edit's own answer.
+- A tempo is stored with the show, and so is a stack's place while it runs. In a project whose history is not
+  built those would have said *everything* all evening, so they say nothing there and keep their own messages.
+- Browsers follow the names for cues and their rows, stacks and entries, Looks, palettes and slots. The patch,
+  groups, scene, Prompt Book, busk pages, scripts, speed masters and surfaces are named too, but their views still
+  follow the older messages, which only they send.
+- A stack renamed or reordered, or its Timeline columns changed, still reads the stack list whole.
+
 ### Session 6 — Cue table and stack edits
 
 - **Edits (D1, D2, D5):** names, numbers, times, notes, order, separators, new and deleted cues, and
@@ -417,6 +451,8 @@ writer's connection; the item names them.
   does not fix.
   - Session 4: a timeline edit's answer spends about 48 ms on its three reads, 22 of them planning Move in
     dark for the whole stack. With them a real save is 2.0× its dry run, against 1.5×.
+  - Session 5: another window's read after a cue edit does the same work, Move in dark for the whole stack
+    included.
 - **Budget:** 100 ms from click to drawn with the browser slowed four times, and still 50 ms at full speed.
 - **Tests:** redraw counts for whatever is fixed.
 - **Docs:** `frontend/docs/ui-kit.md` if a rule changes; `docs/observability-engineering.md` if replay does;

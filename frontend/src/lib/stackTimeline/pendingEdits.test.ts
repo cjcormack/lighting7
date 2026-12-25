@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StackMoveInDarkPlan } from '@/api/cueStacksApi'
-import type { StackTimeline, TimelineAfter, TimelineEditOp, TimelineEntry, TimelineFx, TimelineLayer, TimelineRig, TimelineRigCell } from '@/api/stackTimelineApi'
+import type { StackTimeline, StackCues, TimelineEditOp, TimelineEntry, TimelineFx, TimelineLayer, TimelineRig, TimelineRigCell } from '@/api/stackTimelineApi'
 import { NO_ANSWER_AFTER_MS, SaveQueue } from '@/lib/saveQueue'
 import { TimelineLedger, timelineCellKey } from './pendingEdits'
 import type { PredictContext } from './predict'
@@ -54,7 +54,8 @@ function reads(revision: number, layers: Record<number, TimelineLayer[]> = { 1: 
   const rig = { stackId: 1, rigLoaded: true, columns: [HEX_COLUMN], entries: cues.map((id) => ({ entryId: 100 + id, cueId: id, cells: [] })), revision } as TimelineRig
   return { timeline, rig, dark: dark(revision) }
 }
-const after = (cueId: number, layers: TimelineLayer[]): TimelineAfter => ({
+const after = (cueId: number, layers: TimelineLayer[]): StackCues => ({
+  rows: [],
   entries: [entry(cueId, layers)],
   rigEntries: [{ entryId: 100 + cueId, cueId, cells: [] }],
   moveInDark: dark(0, 9),
@@ -145,6 +146,19 @@ describe('an answer, and the reads that come after it', () => {
     expect(ledger.view().dark!.summary.live).toBe(9)
     ledger.saw(now)
     expect(ledger.view().dark!.summary.live).toBe(0)
+  })
+
+  it('gives way to what the desk says of a change made elsewhere since, whichever lands first', () => {
+    const edit = ledger.add(on(2))
+    ledger.saved(edit, { changed: [2], after: after(2, [layer(42)]), revision: 5 })
+    ledger.landed(after(2, []), 7)
+    expect(held()).toEqual([1])
+    ledger.landed(after(2, [layer(41)]), 6)
+    expect(held()).toEqual([1])
+    ledger.landed(after(3, [layer(43)]), 8)
+    expect(held()).toEqual([1, 3])
+    ledger.saw(reads(7))
+    expect(held()).toEqual([1, 3])
   })
 
   it('draws a save answered without what it left as predicted, until a read has it', () => {

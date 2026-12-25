@@ -1,6 +1,4 @@
 import { restApi } from './restApi'
-import { lightingApi } from '../api/lightingApi'
-import { store } from './index'
 
 // ─── Types ──────────────────────────────────────────────────────────────
 
@@ -28,13 +26,6 @@ export interface SwapCueSlotsRequest {
   toPage: number
   toSlotIndex: number
 }
-
-// ─── WebSocket subscription ─────────────────────────────────────────────
-
-// The cue list counts each cue's slots (`usedBy`), so a slot change refreshes it too.
-lightingApi.cueSlots.subscribe(function () {
-  store.dispatch(restApi.util.invalidateTags(['CueSlotList', 'CueList']))
-})
 
 // ─── RTK Query endpoints ────────────────────────────────────────────────
 

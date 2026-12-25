@@ -46,13 +46,16 @@ class JournalInterceptor : GlobalStatementInterceptor {
         val touched = transaction.removeUserData(TOUCHED) as? Set<Table> ?: return
         if (touched.isEmpty()) return
         val pending = Pending(service).also { staged.put(transaction, it) }
-        if (!service.isJournaling) return
+        if (!service.isJournaling) {
+            pending.unfollowed = if (touched.any(TouchedRows::isTold)) listOf(null) else emptyList()
+            return
+        }
         transaction.putUserData(EXPORTING, true)
         try {
             pending.diff = service.stage(service.touchedRows.take(transaction, touched), WriteOrigin.current())
         } catch (e: Exception) {
             log.warn("History could not read the records a commit changed; clearing the history it would have joined", e)
-            service.journaledProjects().forEach { service.clear(it, HistoryService.BACKGROUND_REASON) }
+            pending.unfollowed = service.journaledProjects().onEach { service.drop(it, HistoryService.BACKGROUND_REASON) }
         } finally {
             transaction.removeUserData(EXPORTING)
         }
@@ -67,6 +70,9 @@ class JournalInterceptor : GlobalStatementInterceptor {
         } catch (e: Exception) {
             log.warn("History could not record a commit", e)
         }
+        for (projectId in pending.unfollowed) {
+            pending.service.announcements.say(RecordsChanged(projectId, everything = true), WriteOrigin.current())
+        }
     }
 
     override fun afterRollback(transaction: Transaction) {
@@ -75,8 +81,11 @@ class JournalInterceptor : GlobalStatementInterceptor {
         services[transaction.db]?.touchedRows?.forget()
     }
 
-    /** A commit that wrote, and what it changed in the journaled records, if anything. */
-    private class Pending(val service: HistoryService, var diff: HistoryService.Staged? = null)
+    /**
+     * A commit that wrote, and what it changed in the journaled records, if anything. [unfollowed] are the
+     * projects whose records it may have changed unseen, null where which is not known.
+     */
+    private class Pending(val service: HistoryService, var diff: HistoryService.Staged? = null, var unfollowed: List<Int?> = emptyList())
 
     companion object {
         private val log = LoggerFactory.getLogger(JournalInterceptor::class.java)

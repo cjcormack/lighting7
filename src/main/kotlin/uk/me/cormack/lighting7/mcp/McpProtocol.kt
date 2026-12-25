@@ -220,12 +220,12 @@ class McpProtocol(private val state: State) {
         val origin = WriteOrigin(historySourceOf(user)).apply { label = "Claude: $name" }
         state.ensureHistory()
         namedProjectOf(name, arguments)?.let { state.ensureHistory(it) }
-        val outcome = withContext(origin) {
+        val outcome = state.history.announcements.whileOpen(origin) { withContext(origin) {
             if (setupTools.handles(name)) setupTools.executeTool(name, arguments, caller = user.displayName, user = user)
             else if (fxScripts.handles(name)) fxScripts.executeTool(name, arguments)
             else if (projectScripts.handles(name)) projectScripts.executeTool(name, arguments)
             else tools.executeTool(name, arguments)
-        }
+        } }
         return toolResult(outcome.result, isError = !outcome.success, images = outcome.images)
     }
 

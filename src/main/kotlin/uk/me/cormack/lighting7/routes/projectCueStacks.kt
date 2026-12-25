@@ -42,6 +42,7 @@ import uk.me.cormack.lighting7.state.State
 
 internal fun Route.routeApiRestProjectCueStacks(state: State) {
     routeApiRestCueStackTimeline(state)
+    routeApiRestCueStackTimelineCues(state)
     routeApiRestCueStackTimelineEdit(state)
     routeApiRestCueStackTimelineRig(state)
     routeApiRestCueStackMoveInDark(state)
@@ -1057,6 +1058,14 @@ private class StackListContent(stacks: List<DaoCueStack>) {
 
     fun sceneryOf(stack: DaoCueStack): List<DaoCueStackSceneryRow> = sceneryByStack[stack.id.value].orEmpty()
 
+    fun rowsOf(stack: DaoCueStack): List<CueStackCueEntry> = entriesOf(stack).mapIndexed { position, entry ->
+        val cueId = entry.cueId
+        entry.toCueStackCueEntry(
+            sceneryByCue, position, cueId?.let(cuesById::get),
+            layerCount = layerCounts[cueId] ?: 0, adHocFxCount = fxCounts[cueId] ?: 0,
+        )
+    }
+
     private fun countByCue(table: IdTable<Int>, cue: Column<EntityID<Int>>): Map<Int, Int> {
         if (cueIds.isEmpty()) return emptyMap()
         val count = table.id.count()
@@ -1064,18 +1073,16 @@ private class StackListContent(stacks: List<DaoCueStack>) {
     }
 }
 
+/** [stack]'s rows of [cues], as its details list them. Inside a transaction. */
+internal fun stackRowsOf(stack: DaoCueStack, cues: Set<Int>): List<CueStackCueEntry> =
+    StackListContent(listOf(stack)).rowsOf(stack).filter { it.id in cues }
+
 private fun DaoCueStack.toCueStackDetails(
     isCurrentProject: Boolean,
     manager: CueStackManager,
     content: StackListContent = StackListContent(listOf(this)),
 ): CueStackDetails {
-    val orderedCues = content.entriesOf(this).mapIndexed { position, entry ->
-        val cueId = entry.cueId
-        entry.toCueStackCueEntry(
-            content.sceneryByCue, position, cueId?.let(content.cuesById::get),
-            layerCount = content.layerCounts[cueId] ?: 0, adHocFxCount = content.fxCounts[cueId] ?: 0,
-        )
-    }
+    val orderedCues = content.rowsOf(this)
     val ordered = orderedCues.mapNotNull { row -> row.id?.let { CueEntryRef(row.entryId, it) } }
     // The list overload: the entries are already loaded here, and the rules stay in the tracker
     // rather than being re-derived from `orderedCues` by the client.

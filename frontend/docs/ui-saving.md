@@ -109,8 +109,8 @@ yet, then each unsaved edit in order. A refused edit is taken out by leaving it 
 - **Waiting.** Copied states, and rig cells the desk must cook, are not predicted. Their cells keep
   what they last held, with a small pulsing dot (`data-timeline-waiting`), until the answer.
 - **The answer** carries what the stack's three reads would say of the changed cues (`after`), so the
-  window that made the edit does not read them again. It still reads the cue open in an editor (the
-  `CueDetail` tag).
+  window that made the edit does not read them again. The edit names the changed cues the window has
+  open, and the answer has those whole too: a toggle is one request.
 - **Late reads.** Every read under a project carries `X-Saved-Revision`, and so does every saved
   change's answer. An answer stands over a read until the read's count has reached it, so one asked for
   before the save cannot flick a cell back.
@@ -123,6 +123,34 @@ yet, then each unsaved edit in order. A refused edit is taken out by leaving it 
 
 `useTimelineEdits` (`components/runner/TimelineEditing.tsx`) is the hook over both. Its toast is said from the
 prediction, as the edit is made, and again from the answer only where the words differ.
+
+## What another window reads
+
+The desk names what each change wrote (`records.changed`, lighting7 `docs/websocket-engineering.md`
+§"Changed records"), and a window reads again only what it drew from that.
+
+- **`store/records.ts`** turns a message into tags and cues (`toRead`). A cue, and any row of one, is read
+  through one request a stack, `GET …/timeline/cues`; a Look, palette, slot, entry or stack is a tag. A record
+  of any other kind is left to that kind's own frame. *Everything* invalidates `SHOW_RECORD_TAGS`.
+- **`store/stackCues.ts`** makes that request and puts the answer in the reads the window has. An edit's
+  own answer has the same body and lands the same way. Past 100 cues or 4 stacks, or where the request
+  fails, it reads them whole.
+- **`lib/saveQueue/ownChanges.ts`** knows this window's own changes by their id. The message can come
+  before the answer, so it is held until the answer says what changed, and then dropped. Where the answer
+  could not say, the message is read as any other window's.
+- **A cue in several stacks.** A Timeline edit's answer has its own stack alone, so the window that made it
+  reads the changed cues in any other stack through the same request.
+- **A typed number** names one entry, and the auto numbers after it move too: the stack list is read whole.
+- **A name elsewhere.** A read that shows a record's name or number needs that record's tag too: *Moves with*
+  names cues (`ElementScenery`), and the cue list names stacks (`CueRows`).
+- **Another project's Look or palette.** An undo names the cues its contents reach (`cuesRecomposed`) only in the
+  project the desk has open. In any other, a window reads that project's cues again.
+- **Late reads.** Each answer has its `X-Saved-Revision`. One older than what a cue last landed from, or than
+  the read it would go into, is dropped. A read already on its way when an answer lands is asked again, and so
+  is a stack's first read when a change is named during it.
+
+A list patched with an answer keeps every entry that did not change as the same object
+(`replaceIn`). Put a new list in instead and every row draws again.
 
 ## The cue editor
 
@@ -172,6 +200,8 @@ to `useTimelineEdits`. A pause makes its grid read-only in the same way.
    and `repeatable` where made twice is not the same as made once.
 4. Say a refusal with `sayNotSaved`, naming the change and its record as they were when it was made.
 5. Draw `<SaveBanner />` at the top of the view.
+6. Where the answer says everything the save changed, call `ownChanges.awaits` as it is sent and `settled`
+   when it ends. Otherwise leave it out, and the desk's message brings the rest.
 
 Tests: `saveQueue.test.ts` for the states and their timing, `pendingEdits.test.ts` for the view,
 `TimelineEditing.saves.test.tsx` for both against a slow, silent, restarted or refusing desk.

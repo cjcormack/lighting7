@@ -987,7 +987,8 @@ All endpoints under `/api/rest/projects/{projectId}/cue-stacks`.
 | PUT / DELETE | `/{stackId}/markers/{entryId}` | Rename (`{ label }`) or remove a marker; 404 for a cue's entry |
 | GET | `/{stackId}/preview?entryId=` | Compose an entry's cue without firing it (absent → the effective next). See below |
 | GET | `/{stackId}/timeline` | The stack's Timeline read: every entry with its cue's stored layers, ad-hoc FX, scenery and tracked scenery. See below |
-| POST | `/{stackId}/timeline/edit` | One Timeline gesture: `{ ops, dryRun? }`, a batch over the stack's stored cues in one transaction, nothing sent to the stage. See §"Timeline" |
+| GET | `/{stackId}/timeline/cues?ids=&open=&scenery=` | Some of the stack's cues, as every read of the stack answers them now: what a window asks for once `records.changed` names them, and the `after` of a timeline edit (`routes/cueStackTimelineCues.kt`) |
+| POST | `/{stackId}/timeline/edit` | One Timeline gesture: `{ ops, dryRun?, open? }`, a batch over the stack's stored cues in one transaction, nothing sent to the stage. See §"Timeline" |
 | POST | `/{stackId}/sort-by-cue-number` | *Fix Order*: sort the numbered cues by number |
 
 ### `timeline`
@@ -1067,7 +1068,7 @@ from the entry's position — see [cues-engineering.md](cues-engineering.md) §P
 
 ## Timeline
 
-`POST /{stackId}/timeline/edit` `{ops, dryRun?}` (stack-timeline plan §3.6, C3, P5;
+`POST /{stackId}/timeline/edit` `{ops, dryRun?, open?}` (stack-timeline plan §3.6, C3, P5;
 `routes/cueStackTimelineEdit.kt`) is every write the Show view's Timeline makes: one gesture, one
 request. Under `withCurrentProject` (409 off it), and 404 for another project's stack. The batch is
 **one transaction, all or nothing**: its ops run in order, each over the state the one before it left
@@ -1108,7 +1109,7 @@ finds by the answer's `X-History-Entry`, and ⌘Z is the History's; the client s
 entry undo that moves a held cue's stage content marks it edited since GO, as any cue write does, and
 never clears the mark: an edit made and undone while its cue is held leaves the cue edited until *Update
 stage* or its next GO. `CueStackTimelineHistoryTest` holds both.
-`cueListChanged` and `cueStackListChanged` fire once per batch. `dryRun` runs the batch and rolls it
+`cueListChanged` and `cueStackListChanged` fire once per batch, and `records.changed` names what it wrote. `dryRun` runs the batch and rolls it
 back, marking and announcing nothing. Every problem is named at once: 400 `TIMELINE_EDIT_INVALID`
 `{error, code, problems: [{op, message}]}`, `op` the op's index — an unknown record or op, a cue
 with no entry in the stack, a refused press (a generic palette with no target), a bad field, an FX
@@ -1482,7 +1483,8 @@ into the cue, only while the desk is armed (stage-view plan session 9; `cues-eng
 {"type": "cueStackListChanged"}
 ```
 
-Broadcast on stack CRUD operations. Frontend subscribes and invalidates `CueStackList` RTK Query tag.
+Broadcast on stack CRUD operations, for the desk's own listeners. The frontend's caches follow
+`records.changed` ([websocket-engineering.md](websocket-engineering.md) §"Changed records").
 
 ```json
 {"type": "cueRunStateChanged", "projectId": 1, "stackId": 4, "activeCueId": 12,
@@ -1565,7 +1567,7 @@ The `fxState` WebSocket message includes `cueStackId` on each FX in `activeFx`:
 
 ### API Layer
 - `src/api/cueStacksApi.ts` — Type definitions for CueStack, CueStackInput, CueStackCueEntry, etc. A `CueStackCueEntry` is a union keyed by `cueType`: a `CueStackCueRow` (`id` the cue's) or a `CueStackMarkerRow` (`id: null`), both carrying `entryId`; rows are keyed, sorted, reordered, armed and gone to by `entryId`, and `isCueRow` / `cueRowById` narrow to cue rows
-- `src/api/cueStacksWsApi.ts` — WebSocket subscription for `cueStackListChanged`
+- `src/api/cueStacksWsApi.ts` — WebSocket subscriptions for `showChanged` and `cueRunStateChanged`
 - `src/api/lightingApi.ts` — Registers `cueStacks` WS API
 - `src/api/fxApi.ts` — `ActiveFxState` includes `cueStackId`
 - `src/api/cuesApi.ts` — `Cue` interface includes `cueStackId`, `cueStackName`, `entryId`, `sortOrder` (the context entry's), `entries` (every place) and, on the project list only, `usedBy`

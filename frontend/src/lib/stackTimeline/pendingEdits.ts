@@ -1,6 +1,6 @@
 import type { StackMoveInDarkPlan } from '@/api/cueStacksApi'
 import type { CueTarget } from '@/api/cuesApi'
-import type { StackTimeline, TimelineAfter, TimelineEditOp, TimelineEntry, TimelineFx, TimelineLayer, TimelineRig, TimelineRigEntry, TimelineSourceRef } from '@/api/stackTimelineApi'
+import type { StackCues, StackTimeline, TimelineEditOp, TimelineEntry, TimelineFx, TimelineLayer, TimelineRig, TimelineRigEntry, TimelineSourceRef } from '@/api/stackTimelineApi'
 import { fxColumnId, layerColumnId, layerTargets, recordColumnId, sceneryColumnId } from './columns'
 import { Coverage, targetKeyOf } from './coverage'
 import { editedCues } from './edits'
@@ -49,10 +49,11 @@ export interface PendingEdit {
   prediction: Prediction | null
 }
 
-/** What an answer said of the stack, until each read has caught up with it. */
-interface Answered extends TimelineAfter {
-  revision: number
-}
+/** What an answer says of the stack; [moveInDark] is null where it says nothing newer. */
+type StackSaid = Pick<StackCues, 'entries' | 'rigEntries'> & { moveInDark: StackMoveInDarkPlan | null }
+
+/** That, until each read has caught up with it. */
+type Answered = StackSaid & { revision: number }
 
 const NOTHING: ReadonlySet<string> = new Set()
 
@@ -174,7 +175,7 @@ export class TimelineLedger {
   }
 
   /** The desk saved an edit: what it answered stands in for the prediction until its reads say so themselves. */
-  saved(edit: PendingEdit, answer: { changed: readonly number[]; after?: TimelineAfter | null; revision?: number } | null): void {
+  saved(edit: PendingEdit, answer: { changed: readonly number[]; after?: StackSaid | null; revision?: number } | null): void {
     const { after, revision } = answer ?? {}
     if (revision == null || (after == null && answer!.changed.length === 0)) {
       // Known by the state just read, which has the rows it made.
@@ -187,7 +188,31 @@ export class TimelineLedger {
     }
     this.learnIds(edit, after.entries)
     this.edits = this.edits.filter((e) => e !== edit)
-    this.answers = [...this.answers, { ...after, revision }]
+    this.landed(after, revision)
+  }
+
+  /** The desk said this of the stack, for an edit here or a change made elsewhere. */
+  landed(said: StackSaid, revision: number): void {
+    const { entries, rigEntries, moveInDark } = said
+    // Each entry, and the plan, from its newest answer alone, so what is held never outgrows the stack.
+    const without = <E extends { entryId: number }>(held: E[], newer: readonly E[]) => {
+      const ids = new Set(newer.map((e) => e.entryId))
+      return held.filter((e) => !ids.has(e.entryId))
+    }
+    const [older, newer] = [this.answers.filter((a) => a.revision <= revision), this.answers.filter((a) => a.revision > revision)]
+    const next: Answered = {
+      revision,
+      entries: without(entries, newer.flatMap((a) => a.entries)),
+      rigEntries: without(rigEntries, newer.flatMap((a) => a.rigEntries)),
+      moveInDark: newer.some((a) => a.moveInDark != null) ? null : moveInDark,
+    }
+    const kept = older.map((a) => ({
+      ...a,
+      entries: without(a.entries, entries),
+      rigEntries: without(a.rigEntries, rigEntries),
+      moveInDark: moveInDark == null ? a.moveInDark : null,
+    }))
+    this.answers = [...kept, next, ...newer].filter((a) => a.entries.length + a.rigEntries.length > 0 || a.moveInDark != null)
     this.changed()
     this.saw(this.reads)
   }
@@ -318,7 +343,7 @@ export class TimelineLedger {
     for (const answer of this.answers) {
       if (timeline != null && !has(timeline, answer.revision)) timeline = withEntries(timeline, answer.entries)
       if (rig != null && !has(rig, answer.revision)) rig = withEntries(rig, answer.rigEntries)
-      if (dark != null && !has(reads.dark, answer.revision)) dark = answer.moveInDark
+      if (dark != null && answer.moveInDark != null && !has(reads.dark, answer.revision)) dark = answer.moveInDark
     }
     return { timeline, rig, dark }
   }

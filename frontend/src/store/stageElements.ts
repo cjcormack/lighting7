@@ -29,16 +29,16 @@ export const stageElementsApi = restApi.injectEndpoints({
 
     /**
      * What moves one element (scenery-programmer plan D11) — its *Moves with*. Read from the three
-     * owner tables, so it is stale the moment a cue, a stack's set or a Look changes: the project's
-     * cue and stack lists and the Look list are what those writes and their WS bridges invalidate
-     * (`cueListChanged`, `cueStackListChanged`, `lookListChanged`), and the element list for the
-     * element itself going.
+     * owner tables, and stale once any of them changes. `ElementScenery` follows a cue's scenery, name
+     * and number, and a cue or a Look made or deleted; the stack and Look lists follow a stack's set, an
+     * entry's place and every other change to a Look; the element list, the element itself.
      */
     stageElementScenery: build.query<ElementScenery, { projectId: number; elementId: number }>({
       query: ({ projectId, elementId }) => `projects/${projectId}/stage-elements/${elementId}/scenery`,
       transformResponse: (raw: unknown) => parseElementScenery(raw),
       providesTags: (_result, _error, { projectId }) => [
         'StageElement',
+        'ElementScenery',
         'LookList',
         { type: 'CueList', id: projectId },
         { type: 'CueStackList', id: projectId },

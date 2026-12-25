@@ -39,6 +39,10 @@ const LAVENDER = { type: 'fixture', key: 'hex-1' }
 let stacks: CueStack[] = []
 let layered: Set<number> = new Set()
 let activeStackId: number | null = null
+let names: Record<number, string> = {}
+/** The desk's count of its saves, and this window's row in its list. */
+let revision = 100
+const WINDOW = 'w-1'
 
 function stack(id: number, name: string, cueIds: number[]): CueStack {
   return {
@@ -49,7 +53,7 @@ function stack(id: number, name: string, cueIds: number[]): CueStack {
     type: 'STACK',
     label: null,
     inRunningOrder: true,
-    cues: cueIds.map((cueId, i) => cueRow(cueId, { name: `Cue ${cueId}`, sortOrder: i })),
+    cues: cueIds.map((cueId, i) => cueRow(cueId, { sortOrder: i })),
     activeCueId: null,
     nextCueId: null,
     activeEntryId: null,
@@ -83,6 +87,34 @@ function timelineEntry(cueId: number): TimelineEntry {
   return { entryId: cueId + 100, kind: 'CUE', cueId, layers, fx: [], scenery: [], trackedScenery: [] } as unknown as TimelineEntry
 }
 
+const rigEntry = (cueId: number) => ({
+  entryId: cueId + 100,
+  cueId,
+  cells: layered.has(cueId) ? [{ columnId: 'rig-hex', colour: '#b57edc' }] : [],
+})
+const dark = () => ({ stackId: 10, rigLoaded: true, entries: [], summary: { heads: 0, cues: 0, live: layered.size, off: 0 } })
+const cueRead = (cueId: number) => ({ id: cueId, name: names[cueId] ?? `Cue ${cueId}`, layers: timelineEntry(cueId).layers, adHocFx: [], attributeAssignments: [], triggers: [] })
+const listed = () => stacks.map((s) => ({ ...s, cues: s.cues.map((c) => ({ ...c, name: names[c.id!] ?? c.name, layerCount: layered.has(c.id!) ? 1 : 0 })) }))
+
+/** What `GET …/timeline/cues` and a Timeline edit's answer both say of [cueIds]. */
+const stackCues = (cueIds: number[], open: number[], stackId = 10) => ({
+  rows: listed().find((s) => s.id === stackId)!.cues.filter((c) => cueIds.includes(c.id!)),
+  entries: cueIds.map(timelineEntry),
+  rigEntries: cueIds.map(rigEntry),
+  moveInDark: dark(),
+  cues: open.map((id) => ({ cue: cueRead(id), cooked: { rows: [] } })),
+})
+
+/** Tells every window of a change to [records], and sends the older frames the desk still sends for what listens on it. */
+function changed(records: object[], from: Headers | null = null) {
+  revision++
+  desk.frame({ type: 'cueListChanged' })
+  desk.frame({ type: 'cueStackListChanged' })
+  desk.frame({ type: 'records.changed', projectId: 1, records, window: from == null ? 'w-2' : WINDOW, changeId: from?.get('X-Change-Id') ?? undefined })
+}
+const layerAdded = (cueId: number) => ({ folder: 'cueLayers', id: cueId * 10, uuid: `l${cueId}`, change: 'added', cueId })
+const renamed = (cueId: number) => ({ folder: 'cues', id: cueId, uuid: `c${cueId}`, change: 'changed', fields: ['name'] })
+
 /** Moves [stackId]'s playhead to [cueId], with the frame the desk sends for it. */
 function runState(stackId: number, cueId: number | null) {
   const of = stacks.find((s) => s.id === stackId)!
@@ -109,23 +141,21 @@ function runState(stackId: number, cueId: number | null) {
   })
 }
 
-const desk = installFakeDesk((method, path, body) => {
+const desk = installFakeDesk((method, path, body, { query, headers }) => {
   if (method === 'POST' && path === '/projects/1/cue-stacks/10/timeline/edit') {
-    const { ops, dryRun } = body as { ops: TimelineEditOp[]; dryRun?: boolean }
-    const changed = ops.map((op) => (op as { cueId: number }).cueId)
+    const { ops, open = [], dryRun } = body as { ops: TimelineEditOp[]; open?: number[]; dryRun?: boolean }
+    const cueIds = ops.map((op) => (op as { cueId: number }).cueId)
     if (!dryRun) {
       for (const op of ops) if (op.op === 'layerOn') layered.add(op.cueId)
-      desk.frame({ type: 'cueListChanged' })
-      desk.frame({ type: 'cueStackListChanged' })
+      changed(cueIds.map(layerAdded), headers)
     }
-    return { changed, released: [], before: [], edited: [] }
+    return { changed: cueIds, released: [], before: [], edited: [], ...(dryRun ? {} : { after: stackCues(cueIds, open) }) }
   }
   if (method === 'PATCH' && path.startsWith('/projects/1/cues/')) {
     const cueId = Number(path.split('/').pop())
-    stacks = stacks.map((s) => ({ ...s, cues: s.cues.map((c) => (c.id === cueId ? { ...c, ...(body as object) } : c)) }))
-    desk.frame({ type: 'cueListChanged' })
-    desk.frame({ type: 'cueStackListChanged' })
-    return { id: cueId, ...(body as object) }
+    names[cueId] = (body as { name: string }).name
+    changed([renamed(cueId)], headers)
+    return cueRead(cueId)
   }
   if (method === 'POST' && path === '/projects/1/cue-stacks/10/advance') {
     runState(10, 2)
@@ -148,15 +178,20 @@ const desk = installFakeDesk((method, path, body) => {
     case '/projects/1/show':
       return { activeStackId, activeStackName: null, canEdit: true }
     case '/projects/1/cue-stacks':
-      return stacks
+      return listed()
+    case '/projects/1/cue-stacks/10/timeline/cues':
+    case '/projects/1/cue-stacks/20/timeline/cues': {
+      const ids = (key: string) => (query.get(key) ?? '').split(',').filter(Boolean).map(Number)
+      return stackCues(ids('ids'), ids('open'), Number(path.split('/')[4]))
+    }
     case '/projects/1/cue-stacks/10/timeline':
       return { stackId: 10, entries: [1, 2, 3].map(timelineEntry) }
     case '/projects/1/cue-stacks/10/timeline/rig':
-      return { stackId: 10, rigLoaded: true, columns: [], entries: [1, 2, 3].map((cueId) => ({ entryId: cueId + 100, cueId, cells: [] })) }
+      return { stackId: 10, rigLoaded: true, columns: [], entries: [1, 2, 3].map(rigEntry) }
     case '/projects/1/cue-stacks/10/timeline/rig-columns':
       return { stackId: 10, columns: [] }
     case '/projects/1/cue-stacks/10/move-in-dark':
-      return { stackId: 10, entries: [] }
+      return dark()
     case '/projects/1/prompt-book':
       return { id: 1, scriptHash: 'h', scriptName: 'Script', pageCount: 8, coverPages: 0, anchors: [], annotations: [], bookmarks: [], canEdit: true }
     case '/projects/1/cue-locations':
@@ -164,10 +199,13 @@ const desk = installFakeDesk((method, path, body) => {
       return []
   }
   return undefined
-})
+}, () => ({ 'X-Saved-Revision': String(revision) }))
 
 const { store } = await import('@/store')
 const { restApi } = await import('@/store/restApi')
+const { cueStacksApi } = await import('@/store/cueStacks')
+const { startRecordsBridge } = await import('@/store/records')
+startRecordsBridge()
 const { ShowPage } = await import('./ShowPage')
 const { PromptBookViewerPage } = await import('./PromptBookPage')
 // Loaded on demand by the page, so its import would otherwise land in a test's waiting time.
@@ -191,6 +229,7 @@ beforeEach(() => {
   stacks = [stack(10, 'Act 1', [1, 2, 3]), stack(20, 'Act 2', [4, 5])]
   layered = new Set([1])
   activeStackId = null
+  names = {}
   // The Show view goes back to the view of a stack last used.
   localStorage.clear()
   sessionStorage.clear()
@@ -218,41 +257,44 @@ const go = () => screen.getByRole('button', { name: 'GO' })
 
 const requested = () => desk.requests().sort()
 
-/** What the frames for a changed cue list and stack list make a Show view read again. */
-const LIST_READS = [
-  'GET /projects/1/cue-locations',
-  'GET /projects/1/cue-stacks',
-  'GET /projects/1/cue-stacks/10/move-in-dark',
-  'GET /projects/1/show-time',
-]
+const cell = (cueId: number) => document.querySelector(`[data-row-id="entry:${cueId + 100}"] [data-cell="palette:7:fixture:hex-1"]`)!
+const isOn = (cueId: number) => cell(cueId).querySelector('[data-timeline-cell="empty"]') == null
+const args = { projectId: 1, stackId: 10 }
+const cachedRig = () => cueStacksApi.endpoints.cueStackTimelineRig.select(args)(store.getState()).data
+const cachedDark = () => cueStacksApi.endpoints.cueStackMoveInDark.select(args)(store.getState()).data
+const cachedRow = (cueId: number) =>
+  cueStacksApi.endpoints.projectCueStackList.select(1)(store.getState()).data?.[0].cues.find((c) => c.id === cueId)
 
 describe('what the desk is asked for', () => {
-  it('one Timeline toggle: the edit, and nine reads after it', async () => {
+  it('one Timeline toggle: the edit alone, with the rig cells and Move in dark right after it', async () => {
     await open(<ShowPage stackView="timeline" />)
-    const cell = () => document.querySelector('[data-row-id="entry:102"] [data-cell="palette:7:fixture:hex-1"]')!
-    fireEvent.click(cell().firstElementChild!)
+    fireEvent.click(cell(2).firstElementChild!)
     await desk.settled()
-    expect(cell().querySelector('[data-timeline-cell="empty"]')).not.toBeNull()
+    expect(isOn(2)).toBe(false)
     desk.clear()
-    fireEvent.click(cell().firstElementChild!)
+    fireEvent.click(cell(2).firstElementChild!)
     await desk.settled()
-    expect(cell().querySelector('[data-timeline-cell="empty"]')).toBeNull()
+    expect(isOn(2)).toBe(true)
     await vi.waitFor(() => expect(recordEditDrawn.mock.calls).toEqual([['timeline', expect.any(Number)]]))
-    expect(requested()).toEqual(
-      [
-        'POST /projects/1/cue-stacks/10/timeline/edit',
-        'GET /projects/1/cue-stacks/10/timeline',
-        'GET /projects/1/cue-stacks/10/timeline/rig',
-        'GET /projects/1/cue-stacks/10/timeline/rig-columns',
-        // The selected cue, open in the editor pane.
-        'GET /projects/1/cues/2?entryId=102',
-        'GET /projects/1/cues/2/cooked',
-        ...LIST_READS,
-      ].sort(),
-    )
+    expect(requested()).toEqual(['POST /projects/1/cue-stacks/10/timeline/edit'])
+    expect(cachedRig()?.entries.find((e) => e.cueId === 2)).toEqual(rigEntry(2))
+    expect(cachedDark()?.summary.live).toBe(2)
+    expect(cachedRow(2)?.layerCount).toBe(1)
   })
 
-  it('one cue-table edit: the edit, and six reads after it', async () => {
+  it('one Timeline toggle of a cue in two stacks: the edit, and the cue in the other', async () => {
+    stacks = [stack(10, 'Act 1', [1, 2, 3]), stack(20, 'Act 2', [2, 4])]
+    await open(<ShowPage stackView="timeline" />)
+    fireEvent.click(cell(2).firstElementChild!)
+    await desk.settled()
+    desk.clear()
+    fireEvent.click(cell(2).firstElementChild!)
+    await desk.settled()
+    expect(requested()).toEqual(['GET /projects/1/cue-stacks/20/timeline/cues?ids=2', 'POST /projects/1/cue-stacks/10/timeline/edit'])
+    expect(cueStacksApi.endpoints.projectCueStackList.select(1)(store.getState()).data?.[1].cues[0].layerCount).toBe(1)
+  })
+
+  it('one cue-table edit: the edit, the cue it edits, and one read of what is drawn from it', async () => {
     await open(<ShowPage stackView="list" />)
     const cell = () => document.querySelector('[data-row-id="entry:102"] [data-cell="name"]')!
     fireEvent.click(cell().querySelector('button')!)
@@ -266,7 +308,12 @@ describe('what the desk is asked for', () => {
     expect(cell().textContent).toContain('Storm')
     await vi.waitFor(() => expect(recordEditDrawn.mock.calls).toEqual([['cue_fields', expect.any(Number)]]))
     expect(requested()).toEqual(
-      ['PATCH /projects/1/cues/2', 'GET /projects/1/cues/2?entryId=102', 'GET /projects/1/cues/2/cooked', ...LIST_READS].sort(),
+      [
+        'PATCH /projects/1/cues/2',
+        'GET /projects/1/cues/2?entryId=102',
+        'GET /projects/1/cues/2/cooked',
+        'GET /projects/1/cue-stacks/10/timeline/cues?ids=2&open=2',
+      ].sort(),
     )
   })
 
@@ -295,6 +342,57 @@ describe('what the desk is asked for', () => {
     }
     expect(desk.requests()).toContain('GET /projects/1/cue-stacks')
     expect(desk.requests()).not.toContain('GET /projects/1/cues')
+  })
+})
+
+describe('a change made elsewhere', () => {
+  it.each([
+    ['the Timeline', 'timeline'],
+    ['the cue table', 'list'],
+    ['the cards', 'cards'],
+  ] as const)('to one cue makes %s read that cue alone', async (_name, view) => {
+    await open(<ShowPage stackView={view} />)
+    desk.clear()
+    layered.add(3)
+    act(() => changed([layerAdded(3)]))
+    await desk.settled()
+    expect(requested()).toEqual(['GET /projects/1/cue-stacks/10/timeline/cues?ids=3'])
+    expect(cachedRow(3)?.layerCount).toBe(1)
+    if (view === 'timeline') {
+      expect(isOn(3)).toBe(true)
+      expect(cachedDark()?.summary.live).toBe(2)
+    }
+  })
+
+  it('to a cue this window has just changed is drawn over its own', async () => {
+    await open(<ShowPage stackView="timeline" />)
+    fireEvent.click(cell(2).firstElementChild!)
+    await desk.settled()
+    fireEvent.click(cell(2).firstElementChild!)
+    await desk.settled()
+    expect(isOn(2)).toBe(true)
+    layered.delete(2)
+    act(() => changed([{ ...layerAdded(2), change: 'removed' }]))
+    await desk.settled()
+    expect(isOn(2)).toBe(false)
+  })
+
+  it('and too large to name makes it read everything it draws', async () => {
+    await open(<ShowPage stackView="timeline" />)
+    desk.clear()
+    act(() => desk.frame({ type: 'records.changed', projectId: 1, everything: true }))
+    await desk.settled()
+    expect(desk.requests()).toEqual(
+      expect.arrayContaining(['', '/10/timeline', '/10/timeline/rig', '/10/move-in-dark'].map((read) => `GET /projects/1/cue-stacks${read}`)),
+    )
+  })
+
+  it('to the patch still makes the Timeline read the rig its heads come from', async () => {
+    await open(<ShowPage stackView="timeline" />)
+    desk.clear()
+    act(() => desk.frame({ type: 'patchListChanged' }))
+    await desk.settled()
+    expect(desk.requests()).toContain('GET /projects/1/cue-stacks/10/timeline')
   })
 })
 

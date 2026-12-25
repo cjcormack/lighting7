@@ -132,6 +132,15 @@ A record whose JSON reads a table outside its own folder is refreshed only when 
 written; the one known case is `project.json`'s `venueRepo` hint, which reads the machine-local sync
 tables.
 
+### What a commit tells the windows
+
+`JournalInterceptor` hands the changes it found to `RecordAnnouncements` (`history/RecordsChanged.kt`), which
+sends them as `records.changed`: [websocket-engineering.md](websocket-engineering.md) §"Changed records".
+The origin holds them (`WriteOrigin.held`) until its door is done, so a new door runs its work inside
+`announcements.whileOpen(origin)`. An undo's restore is told the same way. `HistoryService.clear` says
+*everything*, and so does a commit in a project with no record cache, unless all it wrote was speed masters or the
+project's own row (`TOLD_BY_THEIR_OWN`): the tempo flush and a running stack write those all evening.
+
 ### Entries
 
 `HistoryEntry` (`history/HistoryEntry.kt`) holds one `Change` per record — its image before the entry's

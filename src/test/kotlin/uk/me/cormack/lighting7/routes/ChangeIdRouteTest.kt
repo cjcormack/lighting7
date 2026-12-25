@@ -57,11 +57,11 @@ class ChangeIdRouteTest : RouteIntegrationTest() {
         setBody(NewCue(name = name, cueStackId = stackId))
     }.body<CueDetails>().id
 
-    private suspend fun HttpClient.edit(stackId: Int, op: JsonObject, changeId: String?): HttpResponse =
+    private suspend fun HttpClient.edit(stackId: Int, op: JsonObject, changeId: String?, open: Int? = null): HttpResponse =
         post("$base/cue-stacks/$stackId/timeline/edit") {
             contentType(ContentType.Application.Json)
             changeId?.let { header(CHANGE_ID_HEADER, it) }
-            setBody(buildJsonObject { putJsonArray("ops") { add(op) } })
+            setBody(buildJsonObject { putJsonArray("ops") { add(op) }; open?.let { putJsonArray("open") { add(it) } } })
         }
 
     /** A toggle, so a change applied twice shows. */
@@ -259,7 +259,7 @@ class ChangeIdRouteTest : RouteIntegrationTest() {
             setBody(TimelineRigColumnsRequest(listOf(TimelineRigColumnWriteDto(targetType = "fixture", targetKey = "hex-1"))))
         }.also { assertEquals(HttpStatusCode.OK, it.status, it.bodyAsText()) }
 
-        val after = assertNotNull(client.edit(act, press(q1, warm), "change-0001").body<TimelineEditResponse>().after)
+        val after = assertNotNull(client.edit(act, press(q1, warm), "change-0001", open = q1).body<TimelineEditResponse>().after)
 
         val timeline = client.get("$base/cue-stacks/$act/timeline").body<CueStackTimelineDto>()
         val rig = client.get("$base/cue-stacks/$act/timeline/rig").body<TimelineRigDto>()
@@ -268,6 +268,18 @@ class ChangeIdRouteTest : RouteIntegrationTest() {
         assertTrue(after.rigEntries.single().cells.isNotEmpty())
         assertEquals(client.get("$base/cue-stacks/$act/move-in-dark").body<StackMoveInDarkPlanDto>(), after.moveInDark)
         assertTrue(timeline.entries.any { it.cueId == q2 })
+        val stack = client.get("$base/cue-stacks/$act").body<CueStackDetails>()
+        assertEquals(stack.cues.filter { it.id == q1 }, after.rows)
+        assertEquals(1, after.rows.single().layerCount)
+        assertEquals(
+            listOf(OpenCueDto(client.get("$base/cues/$q1").body(), client.get("$base/cues/$q1/cooked").body())),
+            after.cues, "the cue the window has open, whole",
+        )
+
+        assertEquals(after, client.get("$base/cue-stacks/$act/timeline/cues?ids=$q1&open=$q1").body<StackCuesDto>(), "as any other window reads it")
+        assertEquals(timeline.entries, client.get("$base/cue-stacks/$act/timeline/cues?ids=$q1&scenery=true").body<StackCuesDto>().entries)
+        assertEquals(HttpStatusCode.BadRequest, client.get("$base/cue-stacks/$act/timeline/cues?ids=x").status)
+        assertEquals(HttpStatusCode.NotFound, client.get("$base/cue-stacks/99999/timeline/cues?ids=$q1").status)
 
         val dry = client.post("$base/cue-stacks/$act/timeline/edit") {
             contentType(ContentType.Application.Json)

@@ -8,6 +8,7 @@ import uk.me.cormack.lighting7.dmx.Universe
 import uk.me.cormack.lighting7.fx.CueHold
 import uk.me.cormack.lighting7.fx.CueHolds
 import uk.me.cormack.lighting7.fx.CueRunState
+import uk.me.cormack.lighting7.history.RecordsChanged
 import uk.me.cormack.lighting7.show.FixturesChangeListener
 
 // ─── Outbound (listener-driven; no inbound) ─────────────────────────────
@@ -231,6 +232,42 @@ data class ProjectDetailsChangedOutMessage(val projectId: Int) : BroadcastOutMes
 @SerialName("showRuns.changed")
 data class ShowRunsChangedOutMessage(val projectId: Int) : BroadcastOutMessage()
 
+/**
+ * What a commit changed, by record ([RecordsChanged]): a window reads again what it drew from those and
+ * leaves the rest. `everything` where they are too many to name or the history could not follow them, in
+ * [projectId] or, where that is null, in some project. [window] is the `windows.state` id of the window that
+ * made the change, and [changeId] the id it gave it, so that window can tell its own.
+ */
+@Serializable
+@SerialName("records.changed")
+data class RecordsChangedOutMessage(
+    val projectId: Int?,
+    val everything: Boolean = false,
+    val records: List<ChangedRecordDto> = emptyList(),
+    val window: String? = null,
+    val changeId: String? = null,
+) : BroadcastOutMessage()
+
+/** One record: its [folder] in the export, its row's [id] and [change], `added`, `removed` or `changed` with the [fields] that moved. */
+@Serializable
+data class ChangedRecordDto(
+    val folder: String,
+    val id: Int,
+    val uuid: String,
+    val change: String,
+    val fields: List<String> = emptyList(),
+    val cueId: Int? = null,
+    val stackId: Int? = null,
+)
+
+internal fun RecordsChanged.toMessage() = RecordsChangedOutMessage(
+    projectId, everything,
+    records.map {
+        ChangedRecordDto(it.folder, it.id, it.uuid.toString(), it.kind.name.lowercase(), it.fields.toList(), it.cueId, it.stackId)
+    },
+    window, changeId,
+)
+
 // ─── Listener wiring ────────────────────────────────────────────────────
 
 /**
@@ -363,6 +400,12 @@ fun setupBroadcastSubscriptions(scope: SocketScope): () -> Unit {
         override fun showRunsChanged(projectId: Int) = fire(ShowRunsChangedOutMessage(projectId))
     }
 
+    // The desk's history outlives a project switch, so one subscription does for the socket's life.
+    val stopRecords = state.history.announcements.listen { changed ->
+        val message = changed.toMessage()
+        session.launch { scope.send(message) }
+    }
+
     var currentFixtures = state.show.fixtures
     currentFixtures.registerListener(listener)
 
@@ -411,5 +454,8 @@ fun setupBroadcastSubscriptions(scope: SocketScope): () -> Unit {
     // and every show publishes into it.
     scope.subscribe(state.cueHoldsFrame) { scope.send(CueHoldsStateOutMessage.of(it)) }
 
-    return { currentFixtures.unregisterListener(listener) }
+    return {
+        stopRecords()
+        currentFixtures.unregisterListener(listener)
+    }
 }

@@ -827,8 +827,8 @@ those being the one door that cannot say so with a status code, since it answers
 `written = 0` and a skip per head.
 
 The frame is **`palettePressed { paletteId, lastPressedAt }`**, and it is keyed rather than a
-reuse of `paletteListChanged` for `cuesRecomposed`'s reason: that signal's client bridge drops the
-`PaletteList`, `Cue` and `CueList` caches, and a press happens at busking rate. This one carries
+reuse of `paletteListChanged` for `cuesRecomposed`'s reason: that signal carries nothing, so what follows
+it could only read the whole list again, and a press happens at busking rate. This one carries
 the whole of what moved, so a client patches its cached list and makes no request at all. It is
 fired to **every** socket including the acting one, which is what makes the server's stamp the value
 every client ends up holding — two clients reading their own clocks would order a burst of presses

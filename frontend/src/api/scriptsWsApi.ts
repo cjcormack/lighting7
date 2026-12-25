@@ -10,7 +10,7 @@ export interface ScriptsWsApi {
  * Script **CRUD** notifications — created, renamed, edited, deleted, copied into this project.
  *
  * Its own frame rather than a reuse of `fxDefinitionListChanged`, mirroring the backend's two
- * signals and for the same reason `looksWsApi` gives: the two invalidate different caches, so one
+ * signals: the two invalidate different caches, so one
  * message would make every effect-library edit re-read the script list and vice versa.
  *
  * Fired for a script's *contents* as well as its name, unlike the Look and template frames. A

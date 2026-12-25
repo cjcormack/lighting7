@@ -10,6 +10,7 @@ class ScreenReadLaneTest {
     fun `a listed GET reads on the lane`() {
         assertTrue(isScreenRead(HttpMethod.Get, "/api/rest/projects/3/show-time"))
         assertTrue(isScreenRead(HttpMethod.Get, "/api/rest/projects/3/cue-stacks/12/timeline/rig"))
+        assertTrue(isScreenRead(HttpMethod.Get, "/api/rest/projects/3/cue-stacks/12/timeline/cues"))
         assertTrue(isScreenRead(HttpMethod.Head, "/api/rest/groups"))
     }
 

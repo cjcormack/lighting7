@@ -68,6 +68,17 @@ class WriteOrigin(
     /** [UNTRACKED] marks code that must take no step whoever set it off — a project switch or reload. */
     enum class Kind { TRACKED, UNDO, REDO, UNTRACKED }
 
+    /** The origin this one was made under: a door that sets off code with an origin of its own is still the door. */
+    internal val outer: WriteOrigin? = current()
+
+    /** The id a window gave the change this door is making, where it gave one. */
+    @Volatile
+    var changeId: String? = null
+
+    /** What this door's commits changed, until it is done ([RecordAnnouncements]); null for no door. */
+    @Volatile
+    internal var held: RecordAnnouncements.Held? = null
+
     /** The show entries an [Kind.UNDO] or [Kind.REDO] write puts back, which its commit marks. */
     @Volatile
     var entryIds: List<String> = emptyList()

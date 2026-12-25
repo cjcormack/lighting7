@@ -15,9 +15,11 @@ import uk.me.cormack.lighting7.state.DbLane
 internal val SCREEN_READ_PATHS: List<Regex> = listOf(
     "projects/\\d+/show-time",
     "projects/\\d+/cue-stacks",
+    "projects/\\d+/cue-stacks/\\d+",
     "projects/\\d+/cue-stacks/\\d+/move-in-dark",
     "projects/\\d+/cue-stacks/\\d+/timeline",
     "projects/\\d+/cue-stacks/\\d+/timeline/rig",
+    "projects/\\d+/cue-stacks/\\d+/timeline/cues",
     "projects/\\d+/cue-stacks/\\d+/timeline/rig-columns",
     "projects/\\d+/cue-locations",
     "projects/\\d+/cues/\\d+",

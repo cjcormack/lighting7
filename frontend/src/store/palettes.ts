@@ -17,21 +17,16 @@ import type {
 } from '../api/palettesApi'
 
 /**
- * Bridge `paletteListChanged` into cache invalidation.
+ * Bridge `palettePressed` into the cached lists. A palette's own changes come with the desk's stored
+ * records (`store/records.ts`).
  *
- * Called from `main.tsx`, **not** on import — the same trap `startLooksBridge` documents: this slice
- * is imported from the earliest render path (the nav registry, and the programmer's row C),
- * so touching `lightingApi` in the module body is a runtime import cycle that throws a TDZ
- * `ReferenceError` and takes every export with it, while `tsc`, `vite build` and the unit tests all
- * pass.
- *
- * No `Fixture` / `GroupList`: compatibility is capability-only (D6), and a client answers it from a
- * fixture's own `capabilities`, so creating a palette moves nothing on those two lists.
+ * Called from `main.tsx`, not on import: this slice is imported from the earliest render path (the nav
+ * registry, and the programmer's row C), so touching `lightingApi` in the module body is a runtime
+ * import cycle that throws a TDZ `ReferenceError` in the browser alone.
  */
 export function startPalettesBridge() {
   // `palettePressed` — a press somewhere on this desk. Patched, never invalidated: the frame
-  // carries the whole of what changed, a press happens at busking rate, and the sibling signal
-  // below drops three caches. Zero network, which is the point of the frame being keyed at all.
+  // carries the whole of what changed, and a press happens at busking rate.
   //
   // It fires for **this** tab's own presses too, and that is wanted rather than tolerated: it is
   // what makes the server's stamp the one every client ends up holding, so the row cannot order
@@ -39,16 +34,8 @@ export function startPalettesBridge() {
   lightingApi.palettes.subscribePressed(function (event) {
     applyPalettePressed(store.dispatch, store.getState, event.paletteId, event.lastPressedAt)
   })
-
-  lightingApi.palettes.subscribe(function () {
-    // `Cue` rides along for the reason the looks bridge gives: a template created, copied or
-    // deleted elsewhere changes what the cues layering it compose to, and this signal is the only
-    // announcement of a delete. A template *retune* rides `cuesRecomposed` instead. `CueList` is
-    // the same pairing the looks bridge and every cue-affecting mutation here use — the list's
-    // entries carry `layers[].source.name`, so a rename shows through it.
-    store.dispatch(restApi.util.invalidateTags(['PaletteList', 'Cue', 'CueList']))
-  })
 }
+
 
 /**
  * Write `lastPressedAt` into every cached `paletteList` entry holding this template.
@@ -95,6 +82,7 @@ export const palettesApi = restApi.injectEndpoints({
       providesTags: (_result, _error, { projectId }) => [
         { type: 'PaletteList', id: projectId },
         'PaletteList',
+        'PaletteRows',
       ],
     }),
 
@@ -155,8 +143,7 @@ export const palettesApi = restApi.injectEndpoints({
      *
      * The copy lands in the **target** project's library, so only that list is invalidated. Unlike
      * `copyLook` there is no `Fixture` / `GroupList` beside it: those carry Look compatibility, and a
-     * template has none (capability-only, D6). The server also fires `paletteListChanged`, which
-     * the bridge turns into the same invalidation for every other window.
+     * template has none (capability-only, D6).
      */
     copyPalette: build.mutation<CopyPaletteResponse, { projectId: number; paletteId: number } & CopyPaletteRequest>({
       query: ({ projectId, paletteId, ...body }) => ({

@@ -1,5 +1,6 @@
 import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react"
 import type { BaseQueryFn, FetchArgs, FetchBaseQueryError, FetchBaseQueryMeta } from "@reduxjs/toolkit/query/react"
+import { ownChanges } from '@/lib/saveQueue/ownChanges'
 import { noteWriteAnswered, writesAnswered } from '@/lib/saveQueue/writeOrder'
 
 // Same-origin is fetch's default, but the session cookie is the whole auth mechanism
@@ -65,6 +66,7 @@ const SAVED_REVISION_HEADER = 'X-Saved-Revision'
 /** The headers of a save sent under [changeId], as part of [gesture] where it is one of several, or none. */
 export function changeHeaders(changeId: string | undefined, gesture?: string): Record<string, string> | undefined {
   if (changeId == null) return undefined
+  ownChanges.sent(changeId)
   return { [CHANGE_ID_HEADER]: changeId, ...(gesture == null ? {} : { [CHANGE_GESTURE_HEADER]: gesture }) }
 }
 
@@ -138,7 +140,7 @@ const baseQueryWithAuthCheck: BaseQueryFn<string | FetchArgs, unknown, FetchBase
  * these, leaving twenty tags — `ProgramState` and `Patch` among them — with no path back to the
  * server after a laptop sleep or a lighting7 restart.
  */
-export const REST_TAG_TYPES = ['Channel', 'Fixture', 'Script', 'Project', 'ProjectList', 'GroupList', 'GroupActiveFxList', 'FixtureFx', 'FxLibrary', 'Look', 'LookList', 'PaletteList', 'SpeedMaster', 'SpeedMasterList', 'Cue', 'CueDetail', 'CueList', 'CueStackList', 'CueStackTimeline', 'CueSlotList', 'BuskPage', 'BuskRig', 'Patch', 'UniverseConfig', 'ProgramState', 'ControlSurfaceType', 'SurfaceBinding', 'PerfMidi', 'Install', 'Telemetry', 'CloudSyncConfig', 'CloudSyncStatus', 'CloudSyncLog', 'CloudSyncActivity', 'CloudSyncConflicts', 'CloudRepos', 'CloudMove', 'Rigging', 'StageRegion', 'StageElement', 'SceneImage', 'StageViewpoint', 'PromptBook', 'BootStatus', 'Locate', 'Auth', 'AuthSessions', 'UserList', 'User', 'ResetToken', 'ResetTokenList', 'DeviceLogin', 'Update', 'OscSettings', 'Cloud', 'CloudRemoteAccess', 'CloudRemoteSessions', 'CloudRestore', 'CloudLink', 'Venue', 'VenueUpdate', 'History', 'FixtureNotes', 'ShowRun'] as const
+export const REST_TAG_TYPES = ['Channel', 'Fixture', 'Script', 'Project', 'ProjectList', 'GroupList', 'GroupActiveFxList', 'FixtureFx', 'FxLibrary', 'Look', 'LookList', 'PaletteList', 'SpeedMaster', 'SpeedMasterList', 'Cue', 'CueDetail', 'CueList', 'CueStackList', 'CueStackTimeline', 'CueStackRows', 'CueRows', 'CuePlaces', 'MoveInDark', 'ElementScenery', 'LookRows', 'PaletteRows', 'CueSlotList', 'BuskPage', 'BuskRig', 'Patch', 'UniverseConfig', 'ProgramState', 'ControlSurfaceType', 'SurfaceBinding', 'PerfMidi', 'Install', 'Telemetry', 'CloudSyncConfig', 'CloudSyncStatus', 'CloudSyncLog', 'CloudSyncActivity', 'CloudSyncConflicts', 'CloudRepos', 'CloudMove', 'Rigging', 'StageRegion', 'StageElement', 'SceneImage', 'StageViewpoint', 'PromptBook', 'BootStatus', 'Locate', 'Auth', 'AuthSessions', 'UserList', 'User', 'ResetToken', 'ResetTokenList', 'DeviceLogin', 'Update', 'OscSettings', 'Cloud', 'CloudRemoteAccess', 'CloudRemoteSessions', 'CloudRestore', 'CloudLink', 'Venue', 'VenueUpdate', 'History', 'FixtureNotes', 'ShowRun'] as const
 
 export type RestTagType = (typeof REST_TAG_TYPES)[number]
 
