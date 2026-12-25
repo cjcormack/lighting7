@@ -96,8 +96,8 @@ title*. Never merge a later session's PR before an earlier one.
 | 6 | Design: GO and surface latency | merged | `claude/happy-cannon-rayclx` | [#612](https://github.com/cjcormack/lighting7/pull/612) | `2e0ebc968` |
 | 7 | Controls column: Spread, typed values and FX | merged | `claude/gracious-darwin-kunh6o` | [#614](https://github.com/cjcormack/lighting7/pull/614) | `bc4699299` |
 | 8 | Design: Looks inside a cue | in review | `claude/magical-lamport-8xekp0` | [#615](https://github.com/cjcormack/lighting7/pull/615) | `da3b1a67c` |
-| 9 | Fog by name | in review | `claude/sleepy-darwin-8vi92p` | | |
-| 10 | Design: sync beside a show | planned | | | |
+| 9 | Fog by name | in review | `claude/sleepy-darwin-8vi92p` | [#616](https://github.com/cjcormack/lighting7/pull/616) | `9fb889f35` |
+| 10 | Design: sync beside a show | in review | `claude/optimistic-volta-k37nyu` | | |
 | 11 | Group rows with mixed controls | planned | | | |
 | 12 | Design: moves while lit | planned | | | |
 | 13 | X-Touch Layer B | planned | | | |
@@ -365,7 +365,7 @@ As recorded during and just after the run. *From* is where each came from.
 | [`AP-HTP-LOOSE-DIP`](#ap-htp-loose-dip) | 3 | Cues | surface playback levels |
 | [`AP-LOOKS-IN-CUES`](#ap-looks-in-cues) | 8, then [`looks-in-cues-plan.md`](looks-in-cues-plan.md) | Programmer, cues | programming the pantomime |
 | [`AP-XTOUCH-LAYER-B`](#ap-xtouch-layer-b) | 13 | Surfaces | debugging the surface at the desk |
-| [`AP-SYNC-SHOW-SAFE`](#ap-sync-show-safe) | 10 | Sync | a slow GO in the 13 December 12:30 show |
+| [`AP-SYNC-SHOW-SAFE`](#ap-sync-show-safe) | 10, then [`sync-beside-show-plan.md`](sync-beside-show-plan.md) | Sync | a slow GO in the 13 December 12:30 show |
 | [`AP-GO-FROM-MEMORY`](#ap-go-from-memory) | 6, then [`go-latency-plan.md`](go-latency-plan.md) | Cues, surfaces | the MIDI latency investigation |
 | [`AP-SURFACE-INPUT-THREAD`](#ap-surface-input-thread) | 6, then [`go-latency-plan.md`](go-latency-plan.md) | Surfaces | the MIDI latency investigation |
 | [`AP-SNAP-WRITE-DIRECT`](#ap-snap-write-direct) | 6, [rejected](followups.md#ap-snap-write-direct) | DMX | the MIDI latency investigation |
@@ -530,6 +530,13 @@ it. For the run, `AutoSyncScheduler` holds every project's auto-sync while a cue
 
 Measure a real show's run with `db.connection.wait` and the `cue.go` spans, then remove the show-running
 hold. Decide at the same time whether a manual `Sync now` during a show should warn first.
+
+**Designed** in [`sync-beside-show-plan.md`](sync-beside-show-plan.md), whose last session lifts the hold. Measuring in session 10 found two
+faults worse than the wait, both there today with *Sync now*: a pull into a running show stops every stack, and an edit saved while a
+pull runs is lost. The export moves to a read-only connection, as above. The git and diff work was outside any
+transaction already. The import stays one transaction and puts in only what changed, since split up it could leave half a pull.
+`sync_state`, rewritten whole after each push or pull, held the writer as long as the export and was not in this note. Another desk's changes wait until someone presses Stop, or
+for 30 minutes with nothing running, and *Sync now* asks first only when some are waiting.
 
 ### `AP-GO-FROM-MEMORY`
 
@@ -817,8 +824,8 @@ operator can change. The booked curtain is no guide on its own. Two of the panto
 
 ## 8. Follow-ups
 
-- `docs/sync-engineering.md` cites `AP-SYNC-SHOW-SAFE` for the hold on auto-sync during a show. The plan
-  session 10 writes takes over that reference.
+- `docs/sync-engineering.md` cites [`sync-beside-show-plan.md`](sync-beside-show-plan.md) for the hold on auto-sync during a
+  show, which its session 7 lifts.
 - Merging a session changes no running desk; Chris chooses the release that carries it.
 
 ## 9. Verification

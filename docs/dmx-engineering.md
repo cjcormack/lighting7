@@ -692,7 +692,11 @@ a frame at zero** unless zero is where the next show puts it.
   channel the rebuild moved from its carried value to its new one over `RESUME_FADE_MS` (2 s). A
   universe the reloaded project no longer has is left dark. Each resume step is guarded on its own, so
   one that fails is logged and the rest still run, and the freeze is always lifted. FX restart
-  their phase; cues applied outside a stack (`apply_cue`) are not brought back. The desk selection, encoder bank, busk page, hand
+  their phase; cues applied outside a stack (`apply_cue`) are not brought back. **After a sync pull
+  the stacks do not come back either**: it replaces the show's records under new row ids, and the carry names stacks, entries,
+  standbys and loose cues by the old ones, so they are logged as not found and fade out. A snapshot restore uses the same import, so the
+  same is expected of it, but it has not been tried. Session 1 of
+  [`sync-beside-show-plan.md`](plans/sync-beside-show-plan.md) fixes it. The desk selection, encoder bank, busk page, hand
   and the programmer's scenery stay (`State`'s project collector skips their clears on
   `ProjectChangedEvent.reload`), each pruned of what the reload removed.
 

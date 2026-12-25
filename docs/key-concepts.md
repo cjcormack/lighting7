@@ -202,7 +202,8 @@ Lighting scripts use embedded Kotlin via `LightingScript` base class:
   true)`, passed only by a sync pull, a venue Update, Detach, Extract, Attach and a venue's Discard — carries
   the running show across (`show/ShowCarry.kt`, `Show.resume`: the frame, live cues and standbys, the
   programmer and Locate, hand-run FX) and crossfades what changed over `RESUME_FADE_MS`; every
-  other same-id switch is a clean restart. Parks are per project and channel-level. See
+  other same-id switch is a clean restart. A sync pull is the exception today: its import gives every record a new row id, so
+  the running stacks are not found and fade out (session 1 of [`sync-beside-show-plan.md`](plans/sync-beside-show-plan.md) fixes it). Parks are per project and channel-level. See
   `docs/dmx-engineering.md` §"Handing the rig from one show to the next"
 
 ### FX System

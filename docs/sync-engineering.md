@@ -2323,7 +2323,7 @@ restored universe left with no address on this desk — its rows went in an Atta
 5. **Snapshot** `Restored {shortSha} from {yyyy-MM-dd HH:mm} UTC[: note]` with a
    `Restored-From: {full sha}` trailer after a blank line, which `CommitInfo.restoredFrom` reads (only
    as a line of its own). The activity log gets one `RESTORED` row with the counts.
-6. **Reload** the live show with carry; when the review said `runAgainst` — the restored pin is behind
+6. **Reload** the live show with carry, which should lose its running stacks as a pull does (§"Remote sync", step 10): the same import, read but not tried; when the review said `runAgainst` — the restored pin is behind
    its venue on output and the show is not held now — `VenueHoldService.runAgainstOnLoad` first, so the
    running show is never held by its own restore.
 7. **Push**, when the first sync reached the remote and the desk pushes: the engine's run again, merging
@@ -2420,10 +2420,16 @@ serialise:
 10. **Hot-reload show** if the just-pulled project happens to be the active
     one — `ProjectManager.switchProject(currentId, reload = true)` tears down +
     rebuilds the show so fixtures, cues, etc. reflect the new DB state
-    immediately, **carrying the running show across**: the rig holds its levels,
-    each live cue is GO'd again, the programmer and hand-run FX come back
+    immediately. The programmer and hand-run FX come back
     (FX restart their phase), and whatever the pull changed crossfades in —
     `docs/dmx-engineering.md` §"Handing the rig from one show to the next".
+    **The running stacks do not come back**: the import gives every record a new row
+    id and clears the playhead, and the carry looks for each live cue by its old id. Their light fades out
+    over 2 s, and the next GO starts the stack from the top.
+
+**An edit saved while a pull or merge runs can be lost.** The import replaces the show with a tree worked out
+from the step-3 snapshot, so a write that lands after it is overwritten, and the run still succeeds. Sessions 1
+and 2 of [`sync-beside-show-plan.md`](plans/sync-beside-show-plan.md) fix both faults.
 
 ### Pull-only installs
 
@@ -3102,8 +3108,8 @@ Lifecycle:
   it. The held tick is idle, not blocked, so the loop keeps its interval and the first tick after
   every stack stops syncs. The hold writes one `AUTO_SYNC_SKIPPED` info row per project per show,
   which the Sync screen's activity shows. A manual `Sync now` still runs, and a run already under
-  way when a stack starts finishes. A stopgap for the pantomime run:
-  `AP-SYNC-SHOW-SAFE` in [`after-panto-plan.md`](plans/after-panto-plan.md).
+  way when a stack starts finishes. A stopgap for the pantomime run, which session 7 of
+  [`sync-beside-show-plan.md`](plans/sync-beside-show-plan.md) lifts.
 * `SyncException` from `engine.runSync` is caught (the engine has already written
   `RUN_FAILED`); unexpected `Throwable`s write a fresh `RUN_FAILED` and keep the loop
   alive. A single tick failure must never kill the project's auto-sync.
