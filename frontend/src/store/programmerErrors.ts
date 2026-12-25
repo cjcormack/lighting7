@@ -28,8 +28,8 @@ export const PROGRAMMER_ERROR_TOAST_ID = 'programmer-error'
  * (`SocketScope.send`, from the `programmer.*` handler) rather than broadcasting — a second tab
  * never toasts for someone else's mistake.
  *
- * Called from `main.tsx` rather than on import, for the reason `startLooksBridge` documents at
- * length: touching `lightingApi` at module-eval time from anything on the early render path is a
+ * Called from `main.tsx` rather than on import, for the reason `startPalettesBridge` gives:
+ * touching `lightingApi` at module-eval time from anything on the early render path is a
  * runtime import cycle that every static check passes. This module has no such importer today, and
  * starting it beside its siblings keeps it that way.
  */

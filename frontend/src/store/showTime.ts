@@ -50,6 +50,7 @@ const showTimeSlice = restApi.injectEndpoints({
         { type: 'CueStackList', id: projectId },
         'CueStackList',
         'CueList',
+        'CuePlaces',
         'PromptBook',
       ],
     }),

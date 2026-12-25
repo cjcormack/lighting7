@@ -52,13 +52,12 @@ internal class TouchedRows {
     fun forget() = watched.clear()
 
     /**
-     * The records [transaction]'s writes to [tables] have touched, as row ids by journaled folder, null for
-     * a folder to read whole; a folder no row of changed is left out. Clears the notes.
+     * The records [transaction]'s writes to [tables] have touched. Clears the notes.
      */
     @Synchronized
-    fun take(transaction: Transaction, tables: Set<Table>): Map<String, Set<Int>?> {
+    fun take(transaction: Transaction, tables: Set<Table>): Touched {
         val journaled = tables.filter { it in JOURNALED }
-        if (journaled.isEmpty()) return emptyMap()
+        if (journaled.isEmpty()) return Touched.NOTHING
         val jdbc = (transaction as JdbcTransaction).jdbc
         return try {
             jdbc.createStatement().use { statement ->
@@ -78,14 +77,26 @@ internal class TouchedRows {
                     }
                 }
                 statement.execute("DELETE FROM $NOTES")
-                (ids.keys + whole).associateWith { folder ->
+                val rows = (ids.keys + whole).associateWith { folder ->
                     ids[folder]?.takeUnless { linkGone || folder in whole || folder in ALWAYS_WHOLE || it.size > MOST_ROWS }
                 }
+                Touched(rows, ids, unread = unwatched.isNotEmpty())
             }
         } catch (e: Exception) {
             log.warn("Could not read which rows a commit changed; exporting its folders whole", e)
             watched.clear()
-            journaled.associate { folderOf(it) to null }
+            Touched(journaled.associate { folderOf(it) to null }, emptyMap(), unread = true)
+        }
+    }
+
+    /**
+     * The records a transaction touched: [rows] are the row ids to read in each journaled folder, null for a
+     * folder to read whole, with no folder nothing in changed; [ids] every one noted, whole or not. [unread]
+     * where a table's writes were not all noted.
+     */
+    class Touched(val rows: Map<String, Set<Int>?>, val ids: Map<String, Set<Int>>, val unread: Boolean) {
+        companion object {
+            val NOTHING = Touched(emptyMap(), emptyMap(), unread = false)
         }
     }
 
@@ -112,6 +123,9 @@ internal class TouchedRows {
          */
         internal val JOURNALED: Set<Table> =
             (SyncDispositions.folders - RecordFolders.LOGS).flatMapTo(mutableSetOf(), SyncDispositions::tablesOf)
+
+        /** Whether a write to [table] can change a record the windows learn of through [RecordAnnouncements]. */
+        internal fun isTold(table: Table): Boolean = table in JOURNALED && folderOf(table) !in HistoryService.TOLD_BY_THEIR_OWN
 
         private fun folderOf(table: Table): String = SyncDispositions.folderOf(table)!!
 

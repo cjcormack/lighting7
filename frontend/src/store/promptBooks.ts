@@ -49,7 +49,7 @@ export const promptBooksApi = restApi.injectEndpoints({
     // because a follower reads at the head of its sequence, which a follow or a reorder moves.
     projectCueLocations: build.query<CueLocationDto[], number>({
       query: (projectId) => `projects/${projectId}/cue-locations`,
-      providesTags: (_result, _error, projectId) => ['PromptBook', { type: 'CueStackList', id: projectId }],
+      providesTags: (_result, _error, projectId) => ['PromptBook', { type: 'CueStackList', id: projectId }, 'CuePlaces'],
     }),
 
     /**

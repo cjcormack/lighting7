@@ -65,6 +65,9 @@ vi.mock('@/components/history/historyActions', () => ({
   sayNotRun: notRun,
   entryUndoAction: (_projectId: number, ids: string[]) => ({ label: 'Undo', onClick: () => undone.entries.push(...ids) }),
 }))
+// What an answer does to the store's reads is `store/records.test.ts`'s.
+const landStackCues = vi.hoisted(() => vi.fn())
+vi.mock('@/store/stackCues', () => ({ landStackCues, openCuesOf: () => [] }))
 vi.mock('@/store/cueStacks', () => ({
   useCheckCueStackTimelineEditMutation: () => [vi.fn()],
   readCueStackTimeline: async () => desk.reads(),
@@ -124,7 +127,7 @@ function editTimeline({ ops, changeId }: { ops: TimelineEditOp[]; changeId: stri
       if (op.op === 'layerOff') desk.held.delete(op.cueId)
       desk.log.push(`${op.op} ${'cueId' in op ? op.cueId : op.op === 'stateCopy' ? op.to.cueId : ''}`)
     }
-    const after = { entries: cueIds.map(entry), rigEntries: [], moveInDark: plan() }
+    const after = { rows: [], entries: cueIds.map(entry), rigEntries: [], moveInDark: plan() }
     return { changed: cueIds, released: [], before: [], edited: [], after, requestId: `h-${changeId}`, revision: ++desk.revision }
   })
 }
@@ -184,6 +187,18 @@ describe('a desk that keeps up', () => {
     expect(desk.log).toEqual(['layerOn 2', 'layerOn 3', 'layerOn 4', 'layerOff 3', 'layerOn 5'])
     expect(drawn()).toEqual([2, 4, 5])
     expect(saveQueue.getSnapshot()).toEqual({ phase: 'idle', count: 0, paused: false })
+  })
+
+  it('says of each answer which cues it changed, and whether their scenery', async () => {
+    const { click } = mount()
+    landStackCues.mockClear()
+    click(on(2))
+    click([{ op: 'sceneryClear', cueId: 3, elementUuid: 'e1' }])
+    await pass(50)
+    expect(landStackCues.mock.calls.map((call) => call[3])).toEqual([
+      { changed: [2], scenery: false },
+      { changed: [3], scenery: true },
+    ])
   })
 
   it('takes back a refused change in the middle of a run, with the one built on it, and says why', async () => {

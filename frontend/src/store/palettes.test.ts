@@ -14,9 +14,9 @@ import type { PaletteSummary } from '@/api/palettesApi'
  * The press log's client half: `palettePressed` **patches** the cached library rather than
  * invalidating it.
  *
- * That distinction is the whole reason the frame is keyed. A press happens at busking rate, and the
- * sibling `paletteListChanged` bridge drops three caches — so reusing it would mean a refetch of
- * the whole library per chip press, behind an open picker.
+ * That distinction is the whole reason the frame is keyed. A press happens at busking rate, and naming the
+ * palette as a changed record would mean a refetch of the whole library per chip press, behind an open
+ * picker.
  */
 function row(over: Partial<PaletteSummary> = {}): PaletteSummary {
   return {
@@ -58,7 +58,6 @@ describe('the palettePressed bridge', () => {
     store.dispatch(restApi.util.resetApiState())
     vi.unstubAllGlobals()
     palettesWs.pressed = null
-    palettesWs.changed = null
   })
 
   function countRequestsTo(fragment: string): number {

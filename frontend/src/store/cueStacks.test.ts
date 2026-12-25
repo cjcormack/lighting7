@@ -529,6 +529,6 @@ describe('a Timeline edit answered again', () => {
         ops: [{ op: 'layerOff', cueId: 10, source: { kind: 'LOOK', id: 3 }, target: null }],
       }),
     )
-    expect(data).toEqual({ changed: [10], released: [], before: [], edited: [], lost: true, requestId: 'h-4', revision: 12 })
+    expect(data).toEqual({ changed: [10], released: [], before: [], edited: [], lost: true, requestId: 'h-4', revision: 12, writesHeld: expect.any(Number) })
   })
 })

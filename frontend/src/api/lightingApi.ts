@@ -10,13 +10,12 @@ import {createUniversesApi, UniversesApi} from "./universesApi";
 import {createFixtureApi, FixturesApi} from "./fixturesApi";
 import {createProjectApi, ProjectApi} from "./projectApi";
 import {createFxApi, FxApi} from "./fxApi";
-import {createLooksWsApi, LooksWsApi} from "./looksWsApi";
 import {createScriptsWsApi, ScriptsWsApi} from "./scriptsWsApi";
 import {createFxDefinitionsWsApi, FxDefinitionsWsApi} from "./fxDefinitionsWsApi";
 import {createPalettesWsApi, PalettesWsApi} from "./palettesWsApi";
 import {createCuesWsApi, CuesWsApi} from "./cuesWsApi";
+import {createRecordsWsApi, RecordsWsApi} from "./recordsWsApi";
 import {createCueStacksWsApi, CueStacksWsApi} from "./cueStacksWsApi";
-import {createCueSlotsWsApi, CueSlotsWsApi} from "./cueSlotsWsApi";
 import {createBuskWsApi, BuskWsApi} from "./buskWsApi";
 import {createPatchApi, PatchApi} from "./patchApi";
 import {createRiggingApi, RiggingApi} from "./riggingApi";
@@ -76,12 +75,11 @@ interface LightingApi {
   fx: FxApi
   fxDefinitions: FxDefinitionsWsApi
   scripts: ScriptsWsApi
-  looks: LooksWsApi
   palettes: PalettesWsApi
   speedMasters: SpeedMastersWsApi
   cues: CuesWsApi
+  records: RecordsWsApi
   cueStacks: CueStacksWsApi
-  cueSlots: CueSlotsWsApi
   busk: BuskWsApi
   patches: PatchApi
   riggings: RiggingApi
@@ -161,11 +159,10 @@ function createLightingApi(): LightingApi {
   const fxApi = createFxApi(connection)
   const fxDefinitionsWsApi = createFxDefinitionsWsApi(connection)
   const scriptsWsApi = createScriptsWsApi(connection)
-  const looksWsApi = createLooksWsApi(connection)
   const palettesWsApi = createPalettesWsApi(connection)
   const cuesWsApi = createCuesWsApi(connection)
+  const recordsWsApi = createRecordsWsApi(connection)
   const cueStacksWsApi = createCueStacksWsApi(connection)
-  const cueSlotsWsApi = createCueSlotsWsApi(connection)
   const buskWsApi = createBuskWsApi(connection)
   const patchApi = createPatchApi(connection)
   const riggingApi = createRiggingApi(connection)
@@ -217,12 +214,11 @@ function createLightingApi(): LightingApi {
     fx: fxApi,
     fxDefinitions: fxDefinitionsWsApi,
     scripts: scriptsWsApi,
-    looks: looksWsApi,
     palettes: palettesWsApi,
     speedMasters: speedMastersWsApi,
     cues: cuesWsApi,
+    records: recordsWsApi,
     cueStacks: cueStacksWsApi,
-    cueSlots: cueSlotsWsApi,
     busk: buskWsApi,
     patches: patchApi,
     riggings: riggingApi,

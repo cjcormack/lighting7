@@ -3,6 +3,7 @@ package uk.me.cormack.lighting7.osc
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import uk.me.cormack.lighting7.history.HistorySource
+import uk.me.cormack.lighting7.history.RecordAnnouncements
 import uk.me.cormack.lighting7.history.WriteOrigin
 import uk.me.cormack.lighting7.midi.ActionOutcome
 import uk.me.cormack.lighting7.midi.SurfaceDispatch
@@ -41,6 +42,7 @@ class OscHandler(
     private val currentProjectId: () -> Int,
     private val dispatch: SurfaceDispatch,
     private val ensureHistory: (Int) -> Unit = {},
+    private val announcements: RecordAnnouncements = RecordAnnouncements(),
     private val lookupFor: (Int) -> OscLookup = ::DbOscLookup,
 ) {
     /** The start of the second [tracesThisSecond] counts, in nanos; touched only by the collector. */
@@ -115,7 +117,7 @@ class OscHandler(
                 label = "${inbound.sender.name} ${message.address}"
             }
             runCatching { ensureHistory(projectId) }
-            val (reached, done) = Tracing.span("osc.dispatch") { WriteOrigin.with(origin) {
+            val (reached, done) = Tracing.span("osc.dispatch") { announcements.whileOpen(origin) { WriteOrigin.with(origin) {
                 when (resolution) {
                     is OscResolution.Press -> resolution.reached to
                         dispatch.dispatch(resolution.binding, SurfaceDispatch.Input.Press, SurfaceDispatch.Origin(DEVICE_TYPE, origin.source))
@@ -123,7 +125,7 @@ class OscHandler(
                         dispatch.dispatch(resolution.binding, SurfaceDispatch.Input.Set(resolution.value), SurfaceDispatch.Origin(DEVICE_TYPE, origin.source))
                     else -> error("resolved above")
                 }
-            } }
+            } } }
             val reach = when (resolution) {
                 is OscResolution.Press -> OscReach.To(OscAddresses.identityOf(message.address, resolution.record), reached)
                 is OscResolution.Level -> OscReach.To(OscAddresses.identityOf(message.address, resolution.record), reached)

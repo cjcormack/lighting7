@@ -219,7 +219,10 @@ private suspend fun DefaultWebSocketServerSession.serveApi(state: State, connect
             try {
                 when (val message = converter?.deserialize<InMessage>(frame)) {
                     null -> System.err.println("WS /api: undeserializable frame ignored")
-                    else -> scope.traceMessage(message) { withContext(scope.writeOrigin(message)) { dispatch(scope, message) } }
+                    else -> scope.traceMessage(message) {
+                        val origin = scope.writeOrigin(message)
+                        state.history.announcements.whileOpen(origin) { withContext(origin) { dispatch(scope, message) } }
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e

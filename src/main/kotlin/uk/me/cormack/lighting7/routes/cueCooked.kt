@@ -9,6 +9,7 @@ import kotlinx.serialization.Serializable
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import uk.me.cormack.lighting7.models.LayerSourceDto
 import uk.me.cormack.lighting7.models.DaoCue
+import uk.me.cormack.lighting7.models.DaoProject
 import uk.me.cormack.lighting7.models.TargetRef
 import uk.me.cormack.lighting7.state.State
 import uk.me.cormack.lighting7.fx.CueApplyData
@@ -81,39 +82,39 @@ data class CueCookedResponse(
 internal fun Route.routeApiRestCueCooked(state: State) {
     get<CueCookedResource> { resource ->
         withCurrentProject(state, resource.projectId) { project ->
-            val applyData = transaction(state.database) {
-                DaoCue.findById(resource.cueId)
-                    ?.takeIf { it.project.id == project.id }
-                    // Content only: what the cue composes to, wherever it plays.
-                    ?.let { buildCueApplyData(it, null) }
-            }
-            if (applyData == null) {
-                call.respond(HttpStatusCode.NotFound, ErrorResponse("Cue not found"))
-                return@withCurrentProject
-            }
-
-            // The same builder the GO path runs, so a cue cannot look one way here and compose
-            // another way on stage.
-            val cooked = buildCombinedCueLayerRows(state, resource.cueId, applyData)
-            call.respond(
-                CueCookedResponse(
-                    cueId = resource.cueId,
-                    rows = cooked.rows.map { row ->
-                        CookedRowDto(
-                            targetType = if (row.targetIsGroup) TargetRef.Group.TYPE
-                            else TargetRef.Fixture.TYPE,
-                            targetKey = row.targetKey,
-                            attribute = row.attribute,
-                            value = row.value.serialize(),
-                            layerId = row.layerWinner?.layerId,
-                            layerSource = row.layerWinner?.source?.toDto(),
-                            sourceTargetType = row.sourceTarget?.discriminator,
-                            sourceTargetKey = row.sourceTarget?.key,
-                            reference = row.reference?.toString(),
-                        )
-                    },
-                ),
-            )
+            val cooked = cookedCue(state, project, resource.cueId)
+            if (cooked == null) call.respond(HttpStatusCode.NotFound, ErrorResponse("Cue not found"))
+            else call.respond(cooked)
         }
     }
+}
+
+/** What cue [cueId] composes to, or null where the running [project] has no such cue. */
+internal fun cookedCue(state: State, project: DaoProject, cueId: Int): CueCookedResponse? {
+    val applyData = transaction(state.database) {
+        DaoCue.findById(cueId)
+            ?.takeIf { it.project.id == project.id }
+            // Content only: what the cue composes to, wherever it plays.
+            ?.let { buildCueApplyData(it, null) }
+    } ?: return null
+
+    // The same builder the GO path runs, so a cue cannot look one way here and compose
+    // another way on stage.
+    val cooked = buildCombinedCueLayerRows(state, cueId, applyData)
+    return CueCookedResponse(
+        cueId = cueId,
+        rows = cooked.rows.map { row ->
+            CookedRowDto(
+                targetType = if (row.targetIsGroup) TargetRef.Group.TYPE else TargetRef.Fixture.TYPE,
+                targetKey = row.targetKey,
+                attribute = row.attribute,
+                value = row.value.serialize(),
+                layerId = row.layerWinner?.layerId,
+                layerSource = row.layerWinner?.source?.toDto(),
+                sourceTargetType = row.sourceTarget?.discriminator,
+                sourceTargetKey = row.sourceTarget?.key,
+                reference = row.reference?.toString(),
+            )
+        },
+    )
 }

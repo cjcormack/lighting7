@@ -466,8 +466,8 @@ the marquee, the double click, Set · Clear · Fan — under an
   or a page left still lands a pending edit. Every editor mounts its own store, so two editors of one
   cue keep their own drafts, selections and Undo.
 - **A save builds on the cue as the desk holds it**, read past the cache at every flush
-  (`fetchLatestCue` in `store/cues.ts`): another client's cue PATCH fires `cueListChanged`, which
-  invalidates only `CueList`, so a cached cue can hold a list someone has since rewritten. A flush
+  (`fetchLatestCue` in `store/cues.ts`): until another window's change has been told
+  (`records.changed`) and read again, a cached cue can hold a list someone has since rewritten. A flush
   sends only the entries no save has carried yet, and saves and Undos run one after another.
 - **Undo is one step**: the last save that landed, taken back from the history by the save's own
   entry (§Undo) — from the *Q1 · values saved* toast; ⌘Z is the global key, which takes your newest

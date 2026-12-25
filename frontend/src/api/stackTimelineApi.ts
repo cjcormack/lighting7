@@ -1,5 +1,5 @@
-import type { StackMoveInDarkPlan } from './cueStacksApi'
-import type { CueAdHocFx, CueTarget } from './cuesApi'
+import type { CueStackCueEntry, StackMoveInDarkPlan } from './cueStacksApi'
+import type { Cue, CueAdHocFx, CueCookedResponse, CueTarget } from './cuesApi'
 import type { SceneryState } from './sceneryApi'
 
 /**
@@ -220,17 +220,24 @@ export interface TimelineEditResponse {
   /** Each `layerPress`'s arm, and a value palette's heads left out (palette-references plan D14). */
   presses?: { op: number; action: 'applied' | 'removed'; omitted?: string[]; notCovered?: string[] }[]
   /** What the changed cues hold now; absent for a dry run, a batch that changed nothing, and where the desk could not read it back. */
-  after?: TimelineAfter | null
+  after?: StackCues | null
 }
 
 /**
- * What the stack's three reads would answer now: the changed cues' entries (every entry where the
- * batch moved scenery, which tracks down the stack), their rig cells, and the whole Move in dark plan.
+ * What the reads a stack is drawn from would answer now for some of its cues, as `timeline/edit` and
+ * `GET …/timeline/cues` both send it. [entries] is every entry where scenery moved, which tracks down
+ * the stack.
  */
-export interface TimelineAfter {
+export interface StackCues {
+  /** The stack list's rows of the cues. */
+  rows: CueStackCueEntry[]
   entries: TimelineEntry[]
+  /** Their rig cells. */
   rigEntries: TimelineRigEntry[]
+  /** The whole Move in dark plan. */
   moveInDark: StackMoveInDarkPlan
+  /** Those of the cues asked for whole, by no one place of theirs. */
+  cues?: { cue: Cue; cooked?: CueCookedResponse | null }[]
 }
 
 /**

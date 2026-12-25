@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { failWith, installRecordingFetch, installRelativeUrlRequest } from '@/test/backendMock'
 
-// lightingApi opens a real WebSocket at import; mock it. Note this slice's WS bridge is *not*
-// started on import (see `startLooksBridge`), so nothing here needs the subscription stub — but the
-// module graph still reaches lightingApi through `store/index`.
+// lightingApi opens a real WebSocket at import; mock it. This slice subscribes to
+// nothing, but the module graph still reaches lightingApi through `store/index`.
 vi.mock('@/api/lightingApi', async () => (await import('@/test/backendMock')).lightingApiMock())
 
 import { store } from './index'

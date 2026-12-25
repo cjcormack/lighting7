@@ -1213,6 +1213,7 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
                 currentProjectId = { projectManager.currentProject.id.value },
                 dispatch = SurfaceDispatch(DefaultSurfaceActions(this), activeBankState, encoderBankState),
                 ensureHistory = { history.ensure(it) },
+                announcements = history.announcements,
             ),
         )
     }
@@ -1248,6 +1249,7 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
             feedbackHooks = surfaceFeedbackPublisher,
             latencyTracker = midiLatencyTracker,
             ensureHistory = { history.ensure(it) },
+            announcements = history.announcements,
             identify = surfaceIdentify,
             modes = encoderModes,
         )

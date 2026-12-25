@@ -214,9 +214,10 @@ API Layer          Type definitions + WebSocket subscription factories
 | File | Purpose |
 |------|---------|
 | `src/api/cueStacksApi.ts` | Cue stack + cue-entry types AND program-transport types (`ProgramState`, `AdvanceProgramRequest`, `GoToStackRequest`, ...) |
-| `src/api/cueStacksWsApi.ts` | WebSocket: `cueStackListChanged` + `showChanged` (program playhead) |
+| `src/api/cueStacksWsApi.ts` | WebSocket: `showChanged` (program playhead) + `cueRunStateChanged` |
 | `src/api/cuesApi.ts` | Full cue types, input types, trigger types |
-| `src/api/cuesWsApi.ts` | WebSocket: `cueListChanged` |
+| `src/api/cuesWsApi.ts` | WebSocket: `cueListChanged` (the edit-cue preview) + `cuesRecomposed` |
+| `src/api/recordsWsApi.ts` | WebSocket: `records.changed`, read by `store/records.ts` |
 | `src/api/lightingApi.ts` | Central API hub -- composes all sub-APIs into a single `lightingApi` object |
 
 (The old `showApi.ts` / `showWsApi.ts` were removed — the show is just the ordered stacks, and the project-level playhead lives in `cueStacksApi`/`cueStacksWsApi`.)
@@ -758,8 +759,7 @@ All messages are JSON with a `type` field, received on the shared WebSocket conn
 |-------------|---------|--------|
 | `showEntriesChanged` | (none) | Invalidates `ShowEntries` RTK Query tag. Fired on entry CRUD operations (add, remove, reorder, update). |
 | `showChanged` | `projectId`, `activeStackId`, `activeStackName` | Fired on any playhead change — activate, deactivate, advance, go-to. When deactivating, `activeStackId`/`activeStackName` are `null`. |
-| `cueStackListChanged` | (none) | Invalidates `CueStackList` RTK Query tag — fired by stack CRUD and also by a cue scenery write or an element delete that swept scenery, since the list carries each cue's own changes |
-| `cueListChanged` | (none) | Invalidates `CueList` RTK Query tag |
+| `records.changed` | the changed records by name | Reads again only what those records are drawn in (`store/records.ts`; [`ui-saving.md`](ui-saving.md) §"What another window reads"). `cueStackListChanged` and `cueListChanged` are still sent; no cache follows them |
 
 ### Subscription Pattern
 Each WS API module exposes subscribe methods returning a `{ unsubscribe }` handle. The store layer subscribes globally to invalidate RTK Query tags (e.g. `show.subscribeToEntriesChanged` → invalidate `ShowEntries`). Components subscribe locally for real-time state updates (e.g., `RunPage` subscribes to `show.subscribeToChanged` to track `activeEntryId`).
@@ -769,8 +769,8 @@ Each WS API module exposes subscribe methods returning a `{ unsubscribe }` handl
 ### RTK Query Cache
 All CRUD operations go through RTK Query with tag-based cache invalidation:
 - `ShowEntries` -- invalidated by any show mutation or WS `showEntriesChanged`
-- `CueStackList` -- invalidated by stack mutations, cue scenery writes (`setCueScenery`, a Record or Update that wrote scenery) or WS `cueStackListChanged`
-- `CueList` -- invalidated by cue mutations or WS `cueListChanged`
+- `CueStackList` -- invalidated by stack mutations, a Record or Update that wrote scenery, or a named stack in `records.changed`
+- `CueList` -- invalidated by cue mutations or a named cue, Look or palette in `records.changed`
 - `FixtureFx`, `GroupActiveFxList` -- invalidated by playback mutations (activate, advance, deactivate)
 
 ### Optimistic Updates

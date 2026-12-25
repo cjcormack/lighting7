@@ -195,6 +195,12 @@ operator-visible caches first; a drop mid-sequence abandons the rest. The waves 
 detail only — `src/store/status.test.ts` pins that they concatenate to exactly the resync set, so
 a tag can never fall out by landing in no wave.
 
+**A stored record's change comes by name.** `store/records.ts` follows the desk's `records.changed` for
+cues and their rows, stacks and entries, Looks, palettes and slots, and says which tags and which cues
+each moves (`toRead`). A new read of one of those needs its tag there, not a bridge of its own; every
+other kind still has its own frame and bridge. `docs/ui-saving.md` §"What another window reads" has the
+rules.
+
 ### Where a WS bridge subscribes
 
 A "bridge" is a store slice's standing `lightingApi.<x>.subscribe(…)` that turns a pushed frame
@@ -213,7 +219,7 @@ not stylistic:
    closure reaches back to the slice, the slice's body can run while `lightingApi` is still
    mid-initialisation, and touching it there throws a TDZ `ReferenceError` that takes *every export
    of the slice* with it. `tsc`, `vite build` and the unit tests all pass anyway — the symptom is a
-   blank-looking app in the browser. `store/looks.ts`'s doc comment is the long version.
+   blank-looking app in the browser.
 3. **Per cache entry, inside `onCacheEntryAdded`** — not a bridge at all, but the right answer for
    a *stream* rather than a notification: the value itself arrives over WS and there is nothing to
    refetch. Subscribe when the entry is created, `updateCachedData` on each frame, unsubscribe on
@@ -227,9 +233,9 @@ not stylistic:
    own per-key subscription through `useSyncExternalStore` instead — `useChannelValue` and its
    neighbours in `hooks/useAttributeValues.ts`.
 
-The census as of this writing, so a new slice can see which company it is in: **36 module-scope
-sites across 26 slices** (`grep -n '^lightingApi\.' src/store/*.ts`), and **three deferred**, all
-started from `main.tsx` — `looks`, `palettes`, `programmerErrors`. The imbalance is
+The census as of this writing, so a new slice can see which company it is in: **32 module-scope
+sites across 24 slices** (`grep -n '^lightingApi\.' src/store/*.ts`), and **three deferred**, all
+started from `main.tsx` — `records`, `palettes`, `programmerErrors`. The imbalance is
 the rule working, not drift: form 1 is the default and form 2 is the exception, and the three are
 exactly the slices the sidebar and the first paint reach. `store/windows.ts` is on the sidebar's
 path too (`UserMenu` reads the window count) and is **neither**: its only subscription is form 3, a

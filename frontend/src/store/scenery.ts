@@ -23,10 +23,8 @@ const sceneryApiSlice = restApi.injectEndpoints({
         body: { scenery },
         headers: changeHeaders(changeId, gesture),
       }),
-      // The stack list too: it carries every cue's own changes (`CueStackCueEntry.scenery`), which
-      // the cue table's Scenery column and the Prompt Book read (scenery-programmer plan D13, D14).
-      invalidatesTags: (_result, error, { projectId }) =>
-        error ? [] : ['Cue', { type: 'CueList', id: projectId }, { type: 'CueStackList', id: projectId }],
+      // Only the cues' own reads: the stack's follow the desk's `records.changed` (`store/records.ts`).
+      invalidatesTags: (_result, error) => (error ? [] : ['CueDetail']),
     }),
     setStackScenery: build.mutation<SceneryChange[], { projectId: number; stackId: number; scenery: SceneryWriteItem[] }>({
       query: ({ projectId, stackId, scenery }) => ({

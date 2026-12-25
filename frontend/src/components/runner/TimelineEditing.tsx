@@ -22,6 +22,8 @@ import type {
 import type { TimelineEditAnswer } from '@/store/cueStacks'
 import { readCueStackTimeline, useCheckCueStackTimelineEditMutation, useEditCueStackTimelineMutation } from '@/store/cueStacks'
 import { changeStateIn, isNoAnswer, saveQueue, saveWords, sendOutcome, type QueuedSave, type SaveTicket } from '@/lib/saveQueue'
+import { ownChanges } from '@/lib/saveQueue/ownChanges'
+import { landStackCues, openCuesOf } from '@/store/stackCues'
 import { formatError } from '@/lib/formatError'
 import { useEditDrawn, type DrawnTest } from '@/hooks/useEditDrawn'
 import { sayNotSaved, sayNotSentAgain, wentWith } from '@/components/saves/notSaved'
@@ -42,7 +44,7 @@ import {
   type TimelineView,
 } from '@/lib/stackTimeline/pendingEdits'
 import type { PredictContext } from '@/lib/stackTimeline/predict'
-import { cellTargetOf, fxCycleWords, timelineClipboard, type TimelineCellAddress, type TimelineClip, replacePlan, settingsChangeLabel, sharedValue, type FxRunCell, type FxRunVerb, type TimelineColumn } from '@/lib/stackTimeline'
+import { cellTargetOf, fxCycleWords, movesScenery, timelineClipboard, type TimelineCellAddress, type TimelineClip, replacePlan, settingsChangeLabel, sharedValue, type FxRunCell, type FxRunVerb, type TimelineColumn } from '@/lib/stackTimeline'
 import { fxDynamicsParts } from '@/lib/fxDynamics'
 import { runsWord } from '@/components/fx/fxEditorModel'
 import type { FxDirection } from '@/api/fxApi'
@@ -172,6 +174,7 @@ export function useTimelineEdits(projectId: number, stackId: number, reads: Time
       }
       /** Takes the edit out of what is drawn, and its toast with it. */
       const takeBack = () => {
+        if (changeId != null) ownChanges.settled(changeId, false)
         ledger.drop(pending)
         forget()
         if (lastSaid.get(key) === pending) toast.dismiss(toastId)
@@ -181,16 +184,24 @@ export function useTimelineEdits(projectId: number, stackId: number, reads: Time
       const asked = () => words({ before: [], edited: [], released: [], changed: [...pending.cues] })
 
       let ticket: SaveTicket | null = null
+      let changeId: string | null = null
       const landed = new Promise<TimelineEditAnswer | null>((resolve) => {
         const save: QueuedSave<TimelineEditAnswer> = {
           send: async (id, signal) => {
             const known = ledger.resolve(ops)
             if (known == null) return { kind: 'refused', reason: 'What it was made on was not saved' }
             ledger.sending(pending)
-            return sendOutcome(edit({ projectId, stackId, ops: known, changeId: id }), signal, editRefusal)
+            changeId = id
+            ownChanges.awaits(id)
+            return sendOutcome(edit({ projectId, stackId, ops: known, open: openCuesOf(pending.cues), changeId: id }), signal, editRefusal)
           },
           onSaved: (answer) => {
             ledger.saved(pending, answer)
+            if (answer?.after != null) {
+              const { after, revision, writesHeld, changed } = answer
+              landStackCues(projectId, stackId, { ...after, revision, writesHeld }, { scenery: movesScenery(ops), changed })
+            }
+            if (changeId != null) ownChanges.settled(changeId, answer?.after != null)
             // Saved with no answer, or only the desk's state to say so: what was predicted speaks for it.
             const unanswered = answer == null || answer.lost === true
             const known: TimelineEditAnswer =

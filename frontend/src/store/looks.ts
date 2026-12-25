@@ -1,5 +1,4 @@
 import { restApi } from './restApi'
-import { lightingApi } from '../api/lightingApi'
 import { store } from './index'
 import type { AttributeFamily } from '@/lib/attributeFamily'
 import type {
@@ -17,34 +16,6 @@ import type {
   ToggleLookRequest,
   ToggleLookResponse,
 } from '../api/looksApi'
-
-/**
- * Bridge `lookListChanged` into cache invalidation.
- *
- * Called from `main.tsx`, **not** on import, and that is load-bearing rather than stylistic: this
- * slice is imported from the earliest render path (the nav registry, and pickers that mount all
- * over), so touching `lightingApi` in the module body would be a runtime import cycle. It throws a
- * TDZ `ReferenceError` that takes every export with it, and `tsc`, `vite build` and the unit tests
- * (which mock the module) all pass anyway — it shows up solely as a broken app in the browser.
- */
-export function startLooksBridge() {
-  lightingApi.looks.subscribe(function () {
-    // `Cue` because creating, copying or deleting a Look changes what every cue
-    // layering it composes to, and `projectCueCooked` — the read behind the read-only cue grid —
-    // is tagged `Cue`. Affordable because `lookListChanged` is CRUD-only — a contents edit does not
-    // fire it (see `looksWsApi`) — and load-bearing on the delete
-    // path, which fires only this signal unless it took cue layers (then `cuesRecomposed` too).
-    // A Look *retune* is the other half and does not come through here: it rides the keyed
-    // `cuesRecomposed` frame instead.
-    //
-    // `CueList` alongside it, the pairing every cue-affecting write in this repo uses: a cue's
-    // entry in that list carries `layers[].source.name`, so a Look renamed elsewhere leaves the
-    // old name in the cached list otherwise.
-    store.dispatch(
-      restApi.util.invalidateTags(['Look', 'LookList', 'Cue', 'CueList']),
-    )
-  })
-}
 
 /**
  * Three endpoints were deleted here in session 3, each because its only caller went:
@@ -74,6 +45,7 @@ export const looksApi = restApi.injectEndpoints({
       providesTags: (_result, _error, { projectId }) => [
         { type: 'LookList', id: projectId },
         'LookList',
+        'LookRows',
       ],
       // No `upsertQueryData` fan-out into the detail cache, unlike the preset list this replaces:
       // that list returned whole presets, so seeding the detail query from it was free. A

@@ -429,14 +429,12 @@ export const buskPadHoldsWs: {
 }
 
 /**
- * The palette library's two frames: `paletteListChanged` (payload-free, invalidates) and
- * `palettePressed` (keyed, patched in place). Spelled out rather than left to the fallback Proxy
- * because a test has to *fire* the pressed one — the Proxy can only make subscribing safe.
+ * The palette library's frame, `palettePressed` (keyed, patched in place). Spelled out rather than left to the fallback Proxy
+ * because a test has to *fire* it — the Proxy can only make subscribing safe.
  */
 export const palettesWs: {
-  changed: null | (() => void)
   pressed: null | ((event: { paletteId: number; lastPressedAt: string }) => void)
-} = { changed: null, pressed: null }
+} = { pressed: null }
 
 /**
  * `render_view`'s requests to this window (`stageRender.request`): a test fires one at whatever
@@ -545,14 +543,6 @@ export function lightingApiMock() {
         },
       },
       palettes: {
-        subscribe: (fn: () => void) => {
-          palettesWs.changed = fn
-          return {
-            unsubscribe: () => {
-              palettesWs.changed = null
-            },
-          }
-        },
         subscribePressed: (fn: (event: { paletteId: number; lastPressedAt: string }) => void) => {
           palettesWs.pressed = fn
           return {
@@ -854,7 +844,6 @@ export function lightingApiMock() {
         },
       },
       cueStacks: {
-        subscribe: noopSub,
         subscribeToProgramState: (fn: (e: unknown) => void) => {
           programStateWs.callback = fn
           return {

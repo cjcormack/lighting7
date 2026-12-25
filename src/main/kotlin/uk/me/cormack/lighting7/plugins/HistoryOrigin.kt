@@ -120,10 +120,12 @@ internal fun Route.installHistoryOrigin(state: State) {
         val changeId = call.request.headers[CHANGE_ID_HEADER]?.takeIf { CHANGE_ID.matches(it) }
         if (changeId == null || projectId == null) {
             call.response.header(HISTORY_ENTRY_HEADER, origin.requestId)
-            withContext(origin) { proceed() }
+            call.announceOnAnswer(origin, state.history)
+            state.history.announcements.whileOpen(origin) { withContext(origin) { proceed() } }
             return@intercept
         }
         origin.ownEntry = true
+        origin.changeId = changeId
         origin.gesture = call.request.headers[CHANGE_GESTURE_HEADER]?.takeIf { CHANGE_ID.matches(it) }
         while (true) {
             when (val claim = state.history.savedChanges.claim(projectId, changeId)) {
@@ -141,9 +143,10 @@ internal fun Route.installHistoryOrigin(state: State) {
                 is SavedChanges.Claim.Run -> {
                     call.response.header(HISTORY_ENTRY_HEADER, origin.requestId)
                     val answer = call.captureAnswer(origin, state.history)
+                    call.announceOnAnswer(origin, state.history)
                     try {
                         // A window that stops waiting must not stop the save half way, before it is remembered.
-                        withContext(origin + NonCancellable) { proceed() }
+                        state.history.announcements.whileOpen(origin) { withContext(origin + NonCancellable) { proceed() } }
                     } finally {
                         // Written, though the answer failed: a repeat is still told it is saved.
                         claim.ticket.finish(
@@ -155,6 +158,11 @@ internal fun Route.installHistoryOrigin(state: State) {
             }
         }
     }
+}
+
+/** Tells the windows what the call changed as its answer goes out, when a handler has done all it does. */
+private fun PipelineCall.announceOnAnswer(origin: WriteOrigin, history: HistoryService) {
+    response.pipeline.intercept(ApplicationSendPipeline.Before) { history.announcements.answering(origin) }
 }
 
 /**

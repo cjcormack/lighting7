@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { Provider } from 'react-redux'
-import { cueHoldsWs, cuesWs, failWith, installRecordingFetch, installRelativeUrlRequest } from '@/test/backendMock'
+import { cueHoldsWs, failWith, installRecordingFetch, installRelativeUrlRequest } from '@/test/backendMock'
 
 // lightingApi opens a real WebSocket at import; mock it (also stubs the cues /
 // cueStacks WS subscriptions the store registers at module load).
@@ -13,6 +13,8 @@ import { store } from './index'
 import { restApi } from './restApi'
 import { useCueRings } from './cueHolds'
 import { cuesApi } from './cues'
+import { toRead } from './records'
+import type { ChangedRecord } from '@/api/recordsWsApi'
 
 /**
  * FS-BUG-CUESLOT-LIVENESS, and the cue model plan's holds: "is this cue on stage?" comes from
@@ -143,7 +145,8 @@ describe('the small cue reads', () => {
 
     routes['projects/1/cues/7'] = { id: 7, uuid: 'u7', name: 'Thunder' }
     routes['projects/1'] = { id: 1, cueCount: 4 }
-    cuesWs.listChanged()
+    const renamed: ChangedRecord = { folder: 'cues', id: 7, uuid: 'u7', change: 'changed', fields: ['name'], cueId: null, stackId: null }
+    store.dispatch(restApi.util.invalidateTags(toRead([renamed]).tags))
     await vi.waitFor(() => {
       expect(cuesApi.endpoints.projectCueName.select({ projectId: 1, cueId: 7 })(store.getState()).data?.name).toBe('Thunder')
       expect(cuesApi.endpoints.projectCueCount.select(1)(store.getState()).data).toBe(4)

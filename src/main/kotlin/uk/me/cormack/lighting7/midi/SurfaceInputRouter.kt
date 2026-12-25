@@ -1,6 +1,7 @@
 package uk.me.cormack.lighting7.midi
 
 import uk.me.cormack.lighting7.history.HistorySource
+import uk.me.cormack.lighting7.history.RecordAnnouncements
 import uk.me.cormack.lighting7.history.WriteOrigin
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
@@ -59,6 +60,8 @@ class SurfaceInputRouter(
     selectHoldMs: Long = SurfaceDispatch.SELECT_HOLD_MS,
     /** Gives the project a record cache before an input writes to it, so the write is journaled (undo plan §3.2). */
     private val ensureHistory: (Int) -> Unit = {},
+    /** Tells the windows what an input's writes changed. */
+    private val announcements: RecordAnnouncements = RecordAnnouncements(),
     /** Identify mode, which takes a touch before dispatch sees it. */
     private val identify: SurfaceIdentify? = null,
     /** Each encoder's last position and fine, shared with the feedback publisher. */
@@ -180,7 +183,7 @@ class SurfaceInputRouter(
         // Per event (`FU-MIDI-SHOW-GUARD`): a throw — `state.show` mid-switch among them — must not
         // end the device's collector.
         SurfaceDispatch.guarded("Surface input on $displayKey") {
-            WriteOrigin.with(origin) { routeMatched(deviceTypeKey, displayKey, input) }
+            announcements.whileOpen(origin) { WriteOrigin.with(origin) { routeMatched(deviceTypeKey, displayKey, input) } }
             ActionOutcome.DONE
         }
     }
