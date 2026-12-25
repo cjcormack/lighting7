@@ -1,5 +1,6 @@
 package uk.me.cormack.lighting7.fx
 
+import uk.me.cormack.lighting7.fixture.Fixture
 import uk.me.cormack.lighting7.fixture.FixtureAttributeCatalogue
 import uk.me.cormack.lighting7.fixture.GroupableFixture
 import uk.me.cormack.lighting7.fixture.AttributeCategory
@@ -66,11 +67,24 @@ fun AttributeCategory.family(): AttributeFamily = when (this) {
     AttributeCategory.MOVEMENT_MACRO,
     AttributeCategory.RING,
     AttributeCategory.RING_SPEED,
+    AttributeCategory.ATMOSPHERE,
     AttributeCategory.SPEED,
     AttributeCategory.SETTING,
     AttributeCategory.OTHER,
     -> AttributeFamily.BEAM
 }
+
+private val CONTROL_CATEGORIES = setOf(
+    AttributeCategory.SETTING, AttributeCategory.OTHER, AttributeCategory.SPEED,
+    AttributeCategory.LED_MACRO, AttributeCategory.MOVEMENT_MACRO,
+    AttributeCategory.RING, AttributeCategory.RING_SPEED, AttributeCategory.ATMOSPHERE,
+)
+
+/** Whether a channel of this category is a **control**, not part of a look: a macro, a mode, a speed, fog. */
+fun AttributeCategory.isControl(): Boolean = this in CONTROL_CATEGORIES
+
+/** [AttributeCategory.isControl], and any timing channel. The browser's `isControlAttribute` is its twin. */
+fun Fixture.Attribute.isControl(): Boolean = fineOf == null && (timing != null || category.isControl())
 
 /**
  * The mask group for one property on one fixture, or null when the property does not resolve

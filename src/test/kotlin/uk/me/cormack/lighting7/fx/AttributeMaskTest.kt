@@ -1,5 +1,7 @@
 package uk.me.cormack.lighting7.fx
 
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import uk.me.cormack.lighting7.dmx.Universe
 import uk.me.cormack.lighting7.fixture.AttributeCategory
 import uk.me.cormack.lighting7.fixture.dmx.HexFixture
@@ -14,7 +16,8 @@ import kotlin.test.assertTrue
  *
  * [AttributeCategory.family] is an exhaustive `when`, so *coverage* is already a compile-time
  * guarantee; what these tests pin are the judgement calls inside it — the ones a future
- * refactor could plausibly flip without noticing.
+ * refactor could plausibly flip without noticing — and that the browser's map is the same one
+ * (`src/test/resources/fx/attributeFamilies.fixture.json`, which `attributeFamily.test.ts` reads).
  */
 class AttributeMaskTest {
 
@@ -60,6 +63,21 @@ class AttributeMaskTest {
         assertEquals(AttributeFamily.BEAM, AttributeCategory.SETTING.family())
         assertEquals(AttributeFamily.BEAM, AttributeCategory.OTHER.family())
         assertEquals(AttributeFamily.BEAM, AttributeCategory.SPEED.family())
+        assertEquals(AttributeFamily.BEAM, AttributeCategory.ATMOSPHERE.family())
+    }
+
+    @Serializable
+    private data class FiledCategory(val category: String, val family: String, val control: Boolean)
+
+    @Serializable
+    private data class FiledCategories(val categories: List<FiledCategory>)
+
+    @Test
+    fun `every category's family, and whether it is a control, match the browser's`() {
+        val filed = Json.decodeFromString<FiledCategories>(
+            checkNotNull(javaClass.getResource("/fx/attributeFamilies.fixture.json")) { "the shared vector is missing" }.readText(),
+        ).categories
+        assertEquals(filed, AttributeCategory.entries.map { FiledCategory(it.name.lowercase(), it.family().name, it.isControl()) })
     }
 
     @Test

@@ -95,8 +95,8 @@ title*. Never merge a later session's PR before an earlier one.
 | 5 | The WAL on quit | merged | `claude/vibrant-franklin-oufzrc` | [#611](https://github.com/cjcormack/lighting7/pull/611) | `65313bf02` |
 | 6 | Design: GO and surface latency | merged | `claude/happy-cannon-rayclx` | [#612](https://github.com/cjcormack/lighting7/pull/612) | `2e0ebc968` |
 | 7 | Controls column: Spread, typed values and FX | merged | `claude/gracious-darwin-kunh6o` | [#614](https://github.com/cjcormack/lighting7/pull/614) | `bc4699299` |
-| 8 | Design: Looks inside a cue | in review | `claude/magical-lamport-8xekp0` | | |
-| 9 | Fog by name | planned | | | |
+| 8 | Design: Looks inside a cue | in review | `claude/magical-lamport-8xekp0` | [#615](https://github.com/cjcormack/lighting7/pull/615) | `da3b1a67c` |
+| 9 | Fog by name | in review | `claude/sleepy-darwin-8vi92p` | | |
 | 10 | Design: sync beside a show | planned | | | |
 | 11 | Group rows with mixed controls | planned | | | |
 | 12 | Design: moves while lit | planned | | | |
@@ -273,6 +273,11 @@ Takes [`AP-FOG-CATEGORY`](#ap-fog-category) and [`AP-CONTROLS-TIMELINE`](#ap-con
 - **Docs:** `docs/fixtures-engineering.md`, `docs/cue-stacks-engineering.md` §"Rig columns" and §"Move in
   dark", `docs/api-reference.md`, `frontend/docs/ui-programmer.md`.
 - **Checks:** `fixture.*`, `fx.*` and `routes.*`; `npm run check:quick`.
+- **Corrected in the session:** the Stage view reads a category only to draw it, and there is no fog to draw,
+  so recognising `ATMOSPHERE` is the browser's category list and its family map (see the note in §6). The cell
+  names its controls on a dark cell too: a fog machine with its LEDs out read only *—*. They
+  take a line of their own under the colour and level, since a *Compact* cell's one line cut the fog's level
+  off; a cell with more controls than fit counts the rest (*+1*) and names them in its title.
 
 ### Session 10 — Design: sync beside a show
 
@@ -415,7 +420,7 @@ Beam and listed under Controls by the `setting` sentinel, which the picker has t
 **The Timeline's rig columns.** The stack Timeline's rig cells compare a cue's state per family
 (`docs/cue-stacks-engineering.md` §"Rig columns"), and controls fall in Beam there, unnamed. **Then**:
 decide whether a control (fog above all) earns a rig column of its own, so a stack's fog cues read down
-one column.
+one column. D6 decided against that column: the existing cell names each control it sets.
 
 ### `AP-CONTROLS-GROUP-MIXED`
 
@@ -432,7 +437,9 @@ on write, as a marquee across fixture types already does.
 (a level held for as long as fog is wanted, LTP), never a one-shot `@FixtureTrigger`. **Then**: add an
 `ATMOSPHERE` category on both sides (backend `AttributeCategory`, frontend `AttributeCategory`, and the
 family map in `lib/attributeFamily.ts` with the backend's `family()`), file it with the controls, and let
-the Stage view and the Timeline recognise it.
+the Stage view and the Timeline recognise it. The Stage view knows the category and draws nothing for it:
+haze that follows a machine's output is [`FU-STAGE-HAZE-FOLLOWS-HAZER`](followups.md#fu-stage-haze-follows-hazer),
+which waits for a hazer a rig can name. The `hazer` type's pump keeps `OTHER`.
 
 ### `AP-HTP-LOOSE-DIP`
 

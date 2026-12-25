@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   ATTRIBUTE_FAMILIES,
   PALETTE_FX_FAMILIES,
+  FAMILY_BY_CATEGORY,
   familyForCategory,
   attributeFamilyForFxFamily,
   BEAM_FX_ATTRIBUTES,
@@ -13,6 +14,9 @@ import {
   parseAttributeMask,
   serializeAttributeMask,
 } from './attributeFamily'
+import vector from '../../../src/test/resources/fx/attributeFamilies.fixture.json'
+import { isControlAttribute } from './controlAttributes'
+import { sliderProp } from '@/test/fixtureFactories'
 import { PALETTE_ATTRIBUTES } from './paletteIntent'
 import { SPEED_MASTER_FAMILIES } from './speedMasterModel'
 
@@ -31,6 +35,15 @@ describe('attribute family slugs', () => {
 })
 
 describe('familyForCategory', () => {
+  // The desk's `AttributeMaskTest` holds `family()` and `isControl()` to the same file.
+  it("files every category, and says which are controls, as the desk's own map does", () => {
+    expect(FAMILY_BY_CATEGORY).toEqual(Object.fromEntries(vector.categories.map((c) => [c.category, c.family])))
+    for (const { category, control } of vector.categories) {
+      const slider = sliderProp('x', category as Parameters<typeof sliderProp>[1], { universe: 0, channelNo: 1 })
+      expect(isControlAttribute(slider), category).toBe(control)
+    }
+  })
+
   it('mirrors the backend mask groups on the two non-obvious families', () => {
     // Strobe with the intensities, and every extra emitter with colour — the backend records
     // "the colour" including amber/white/UV, and splitting them out would record half a look.

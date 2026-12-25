@@ -27,7 +27,8 @@ import java.time.Duration
  *
  * What moves is only what the target cue's rows set on the head, in the families the stack moves.
  * Nothing that lights a head moves: DIMMER, STROBE, UV, an LED ring or macro, a colour carrying UV, and
- * Colour on a head whose colour is its intensity ([HeadIntensity.colourIsIntensity]). A head whose target sets nothing that
+ * Colour on a head whose colour is its intensity ([HeadIntensity.colourIsIntensity]). Nor does fog, which
+ * would come out before its cue. A head whose target sets nothing that
  * may move is not in the plan.
  *
  * A head whose moving rows are all [isInstant] — nothing in it travels to make them, a blinder's warmth
@@ -358,9 +359,10 @@ object MoveInDarkPlanner {
     fun allInstant(rows: List<CueAssignmentResolver.Assignment>, head: HeadIntensity): Boolean =
         rows.isNotEmpty() && rows.all { isInstant(it, head) }
 
-    /** What lights a head, and so never moves: its dimmer, strobe, UV, an LED ring or macro. */
+    /** What the audience would see in the dark: what lights a head — its dimmer, strobe, UV, an LED ring or macro — and fog. */
     private val NEVER_MOVES = setOf(
         AttributeCategory.DIMMER, AttributeCategory.STROBE, AttributeCategory.UV,
         AttributeCategory.RING, AttributeCategory.RING_SPEED, AttributeCategory.LED_MACRO,
+        AttributeCategory.ATMOSPHERE,
     )
 }

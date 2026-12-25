@@ -140,6 +140,16 @@ export function rigValueWords(family: TimelineRigFamily): string {
   return family.label ?? 'set'
 }
 
+/** The controls a face sets, by name and value, in the desk's order: a fog machine's output first. */
+export function rigControls(face: RigFace): NonNullable<TimelineRigFamily['controls']> {
+  return face.families.flatMap((f) => f.controls ?? [])
+}
+
+/** Whether a face sets a beam attribute that is no control, which [rigControls] leaves unnamed. */
+export function rigSetsBeam(face: RigFace): boolean {
+  return face.families.some((f) => f.family === 'BEAM' && f.attributes.some((a) => !f.controls?.some((c) => c.attribute === a)))
+}
+
 /** Where a family's value comes from, as a cell's title says it. */
 export function rigSourceWords(family: TimelineRigFamily): string {
   const name = family.source.name ?? ''

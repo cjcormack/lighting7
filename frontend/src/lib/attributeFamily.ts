@@ -63,7 +63,7 @@ export function formatFamilyList(
  * `position` is the synthetic pan/tilt pair, which has no category of its own; it is handled by
  * the `pan`/`tilt` arms via the descriptors it was built from.
  */
-const FAMILY_BY_CATEGORY: Record<AttributeCategory, AttributeFamily> = {
+export const FAMILY_BY_CATEGORY: Record<AttributeCategory, AttributeFamily> = {
   dimmer: 'INTENSITY',
   strobe: 'INTENSITY',
   pan: 'POSITION',
@@ -89,6 +89,7 @@ const FAMILY_BY_CATEGORY: Record<AttributeCategory, AttributeFamily> = {
   movement_macro: 'BEAM',
   ring: 'BEAM',
   ring_speed: 'BEAM',
+  atmosphere: 'BEAM',
   speed: 'BEAM',
   setting: 'BEAM',
   other: 'BEAM',

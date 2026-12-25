@@ -233,6 +233,8 @@ export type AttributeCategory =
   // `ringColour` / `ringChase`, and the rate of its chases. See stage3d's RingSync.
   | 'ring'
   | 'ring_speed'
+  // What a machine puts in the air: a fog machine's output. A control, and nothing the Stage view draws.
+  | 'atmosphere'
   | 'setting'
   | 'other'
 

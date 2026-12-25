@@ -3,6 +3,8 @@ package uk.me.cormack.lighting7.fx
 import uk.me.cormack.lighting7.dmx.MockDmxController
 import uk.me.cormack.lighting7.dmx.Universe
 import uk.me.cormack.lighting7.fixture.AttributeCategory
+import uk.me.cormack.lighting7.fixture.FixtureAttributeCatalogue
+import uk.me.cormack.lighting7.fixture.dmx.AdjFogFuryJettFixture
 import uk.me.cormack.lighting7.fixture.dmx.China2CellLedBlinderFixture
 import uk.me.cormack.lighting7.fixture.dmx.Gear4MusicOrbit70Fixture
 import uk.me.cormack.lighting7.fixture.dmx.HexFixture
@@ -146,6 +148,24 @@ class MoveInDarkPlannerTest {
         val uvColour = row("hex", "rgbColour", AttributeCategory.COLOUR, AttributeValue.Colour(ExtendedColour(Color.RED, uv = 200u)))
         val cues = mapOf(2 to content(dimmer("hex", 255), position("hex", 5, 6), ring, macro, uvColour))
         assertEquals(listOf("position"), plan(cues).getValue("hex").rows.map { it.attribute })
+    }
+
+    @Test
+    fun `fog waits for its GO on a stack that moves Beam`() {
+        val fixtures = Fixtures()
+        val universe = Universe(0, 0)
+        fixtures.register(removeUnused = true) {
+            addController(MockDmxController(universe))
+            addFixture(AdjFogFuryJettFixture.Mode7Ch(universe, "jett", "Jett", firstChannel = 1))
+        }
+        val jett = HeadIntensity.classify(fixtures)
+        val fogCategory = FixtureAttributeCatalogue.of(AdjFogFuryJettFixture.Mode7Ch::class).byName.getValue("fog").category
+        val fog = row("jett", "fog", fogCategory, AttributeValue.Slider(255u))
+        assertTrue(AttributeFamily.BEAM in MoveInDarkSettings.NEW_STACK.families)
+
+        assertNull(plan(mapOf(2 to content(dimmer("jett", 255), fog)), heads = jett)["jett"])
+        val coloured = mapOf(2 to content(dimmer("jett", 255), fog, colour("jett", Color.RED)))
+        assertEquals(listOf("rgbColour"), plan(coloured, heads = jett).getValue("jett").rows.map { it.attribute })
     }
 
     @Test

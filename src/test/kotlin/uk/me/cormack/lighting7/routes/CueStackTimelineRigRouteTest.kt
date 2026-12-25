@@ -284,6 +284,38 @@ class CueStackTimelineRigRouteTest : RouteIntegrationTest() {
     }
 
     @Test
+    fun `a fog machine's column reads its fog down the stack, and other controls by name`() = testApplication {
+        mountTestApp(state)
+        LocateTestSupport.seedFixture(state, projectId, "adj-fog-fury-jett-7ch", "jett-1", 1)
+        LocateTestSupport.seedFixture(state, projectId, "adj-fog-fury-jett-7ch", "jett-2", 11)
+        LocateTestSupport.seedFixture(state, projectId, "fusion-100-spot-mkii-15ch", "spot-1", 21)
+        LocateTestSupport.seedGroup(state, projectId, "jetts", "jett-1", "jett-2")
+        state.show.fixtures.patchListChanged()
+        val client = jsonClient()
+        val act = client.stack("Act 1")
+        val q1 = client.cue(act, "Q1", rows = listOf(row("group", "jetts", "fog", "255"), row("fixture", "jett-1", "dimmer", "0")))
+        val q2 = client.cue(act, "Q2", rows = listOf(row("group", "jetts", "fog", "0"), row("fixture", "jett-2", "fog", "51")))
+        val q3 = client.cue(act, "Q3", rows = listOf(row("fixture", "spot-1", "panTiltMacro", "241"), row("fixture", "spot-1", "goboRotation", "0")))
+        val q4 = client.cue(act, "Q4", rows = listOf(row("fixture", "spot-1", "panTiltMacro", "100")))
+        val q5 = client.cue(act, "Q5", rows = listOf(row("fixture", "spot-1", "panTiltMacro", "250")))
+        client.putColumns(act, fixture("jett-1"), group("jetts"), fixture("spot-1")).also { assertEquals(HttpStatusCode.OK, it.status, it.bodyAsText()) }
+
+        val rig = client.rig(act)
+        val on = rig.cell(q1, "jett-1").family("BEAM")
+        assertEquals(listOf(TimelineRigControlDto("fog", "Fog", "100%")), on.controls)
+        assertEquals("Fog 100%", on.label)
+        assertTrue(rig.cell(q1, "jett-1").dark, "its LEDs are out, and its fog still named")
+        assertEquals("Fog 0%", rig.cell(q2, "jett-1").family("BEAM").label, "the cue that stops it")
+        assertEquals("Fog 0–20%", rig.cell(q2, "jetts").family("BEAM").label, "a range where the heads differ")
+
+        val spot = rig.cell(q3, "spot-1").family("BEAM")
+        assertEquals(TimelineRigControlDto("panTiltMacro", "Pan/tilt macro", "Sound Active"), spot.controls.single())
+        assertEquals("Pan/tilt macro Sound Active, Gobo rotation", spot.label, "a step by its option, then the rest by name")
+        assertEquals("Pan Tilt Macro 2", rig.cell(q4, "spot-1").family("BEAM").controls.single().value, "a level inside a band is that band's option")
+        assertEquals("Sound Active", rig.cell(q5, "spot-1").family("BEAM").controls.single().value, "and so is one inside the last band")
+    }
+
+    @Test
     fun `one FX at two speeds in consecutive cues is a change`() = testApplication {
         mountTestApp(state)
         seedRig()

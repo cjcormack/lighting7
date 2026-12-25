@@ -363,7 +363,7 @@ describe('the plan kinds', () => {
   })
 
   describe('the Controls column', () => {
-    const fog = (n: number) => sliderProp('fog', 'other', chan(n), { displayName: 'Fog' })
+    const fog = (n: number) => sliderProp('fog', 'atmosphere', chan(n), { displayName: 'Fog' })
     const macro = (n: number) =>
       settingProp('macro', 'led_macro', chan(n), [
         { name: 'off', level: 0, displayName: 'Off' },

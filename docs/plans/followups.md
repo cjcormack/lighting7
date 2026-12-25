@@ -3526,6 +3526,10 @@ file's git history; durable mechanism notes belong in `docs/*-engineering.md`.
 
 ### 2026-12
 
+- `AP-FOG-CATEGORY` — the Fog Fury Jett's `fog` is `ATMOSPHERE`, a control in the Beam family that Move in
+  dark never carries (after-panto plan session 9).
+- `AP-CONTROLS-TIMELINE` — a Timeline rig cell names each control it sets with its value, fog first, so a
+  column on a fog machine reads its cues down the stack (after-panto plan session 9).
 - `AP-CONTROLS-SPREAD` — Fan over a Controls marquee asks which control, then fans that one as raw bytes
   (after-panto plan session 7).
 - `AP-CONTROLS-TYPED` — a character typed at Controls cells that share exactly one control starts that

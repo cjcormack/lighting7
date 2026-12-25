@@ -1219,7 +1219,9 @@ Timeline draws as the Table (`effectiveStackView`), the stored choice kept for w
   differs from a filled cell above carries ◆, markers passed over), and a header change into the whole
   list a write sends (`addRigColumns`, `removeRigColumn`, `moveRigColumn`, `setRigShowHeads`). A cell
   draws its colour with the level as its fill, the level as a percentage (a range where heads differ,
-  a striped swatch where their colours do), then **P**, **B** and **∿** for position, beam and FX;
+  a striped swatch where their colours do), then **P**, **B** and **∿** for position, a beam attribute
+  that is no control and FX; under those, on a dark cell too, a line of the controls it sets by name and
+  value (*Fog 100%*): one at *Compact*, two at *Wide*, then *+N*, the name shortening before a level does;
   **solid** where the cue holds rows for exactly the target, **outlined** where its state arrives
   from a Look, a palette or its group, **—** where it is dark. Its title names each family's value and
   source. A multi-head fixture's header carries ▸, which opens it to a narrow cell per head (stored
