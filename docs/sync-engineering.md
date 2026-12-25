@@ -171,7 +171,8 @@ uuid, a script its body and meta together. A kind writes to a `RecordSink` — `
 above, or `MapSink`, each record's canonical JSON, row id and sync hash in memory (`RecordImage`).
 `export` runs every kind into a `DirSink`; `exportKinds(projectId, folders, sink)` runs some, inside
 the caller's transaction when there is one, and is how `VenueDiff` reads a project's records without
-a temp folder. Which tables make up a folder is `SyncDispositions` (§"How to add a new table").
+a temp folder. `exportRows` narrows a folder to the row ids it is given, for the undo journal
+(`docs/undo-engineering.md` §"The journal"). Which tables make up a folder is `SyncDispositions` (§"How to add a new table").
 
 A future phase may re-nest cue children under their parent stack folder
 (`cueStacks/{stackUuid}/cues/{cueUuid}/...`) so `git diff` scopes to the

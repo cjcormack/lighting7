@@ -9,18 +9,16 @@ import org.jetbrains.exposed.v1.core.statements.StatementType
 import org.jetbrains.exposed.v1.dao.flushCache
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.slf4j.LoggerFactory
-import uk.me.cormack.lighting7.sync.RecordFolders
-import uk.me.cormack.lighting7.sync.SyncDispositions
 import java.util.Collections
 import java.util.IdentityHashMap
 import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The journal's capture (undo plan §3.4), registered beside `DbTracing.StatementSpans` through
- * `META-INF/services`. Every write statement adds its tables to its transaction; before the commit the
- * folders those tables' records live in are exported again, inside the transaction, for every project
- * the [HistoryService] journals, and diffed against its cache; after the commit the diff becomes an
- * entry under the thread's [WriteOrigin]. A rollback drops it.
+ * `META-INF/services`. Every write statement adds its tables to its transaction, and [TouchedRows] notes
+ * the rows it changes; before the commit the records those rows are written into are exported again,
+ * inside the transaction, for every project the [HistoryService] journals, and diffed against its cache;
+ * after the commit the diff becomes an entry under the thread's [WriteOrigin]. A rollback drops it.
  *
  * Global because Exposed's interceptors are, so each [Database] registers the history it feeds. A
  * failure here never fails the write: the project's history is cleared instead, since its cache can no
@@ -31,9 +29,10 @@ class JournalInterceptor : GlobalStatementInterceptor {
     override fun beforeExecution(transaction: Transaction, context: StatementContext) {
         if (transaction.getUserData(EXPORTING) == true) return
         if (context.statement.type !in WRITES) return
-        if (services[transaction.db] == null) return
+        val service = services[transaction.db] ?: return
         val touched = transaction.getUserData(TOUCHED) ?: mutableSetOf<Table>().also { transaction.putUserData(TOUCHED, it) }
         touched.addAll(context.statement.targets)
+        if (service.isJournaling) service.touchedRows.watch(transaction, context.statement.targets)
     }
 
     override fun beforeCommit(transaction: Transaction) {
@@ -48,11 +47,9 @@ class JournalInterceptor : GlobalStatementInterceptor {
         if (touched.isEmpty()) return
         val pending = Pending(service).also { staged.put(transaction, it) }
         if (!service.isJournaling) return
-        val folders = foldersOf(touched)
-        if (folders.isEmpty()) return
         transaction.putUserData(EXPORTING, true)
         try {
-            pending.diff = service.stage(folders, WriteOrigin.current())
+            pending.diff = service.stage(service.touchedRows.take(transaction, touched), WriteOrigin.current())
         } catch (e: Exception) {
             log.warn("History could not read the records a commit changed; clearing the history it would have joined", e)
             service.journaledProjects().forEach { service.clear(it, HistoryService.BACKGROUND_REASON) }
@@ -75,6 +72,7 @@ class JournalInterceptor : GlobalStatementInterceptor {
     override fun afterRollback(transaction: Transaction) {
         staged.remove(transaction)
         transaction.removeUserData(TOUCHED)
+        services[transaction.db]?.touchedRows?.forget()
     }
 
     /** A commit that wrote, and what it changed in the journaled records, if anything. */
@@ -100,13 +98,5 @@ class JournalInterceptor : GlobalStatementInterceptor {
         fun unregister(database: Database) {
             services.remove(database)
         }
-
-        /**
-         * The journaled record folders a write to [tables] can change: every one but the logs, which the
-         * history never sees (show-time plan D13). Every row a write changes is its own statement's: the
-         * desk runs with SQLite's foreign keys off, so no delete cascades.
-         */
-        internal fun foldersOf(tables: Set<Table>): Set<String> =
-            tables.mapNotNullTo(mutableSetOf()) { SyncDispositions.folderOf(it) } - RecordFolders.LOGS
     }
 }

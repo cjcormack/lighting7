@@ -815,8 +815,8 @@ operator can change. The booked curtain is no guide on its own. Two of the panto
 
 ## 7. Explicitly out of scope
 
-- **A cue edit delaying the next GO.** `AP-EDIT-HOLDS-WRITER` is re-measured by
-  [`ui-latency-plan.md`](ui-latency-plan.md) session 4. Its note is in
+- **A cue edit delaying the next GO.** `AP-EDIT-HOLDS-WRITER` was re-measured by
+  [`ui-latency-plan.md`](ui-latency-plan.md) session 4, which left it open. Its note is in
   [`followups.md`](followups.md#ap-edit-holds-writer). [`go-latency-plan.md`](go-latency-plan.md) session 3 stops a GO waiting for
   the edit.
 - **Implementing a design here.** A design session's work belongs to the plan it hands to.

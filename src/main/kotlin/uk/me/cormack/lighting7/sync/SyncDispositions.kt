@@ -234,6 +234,19 @@ object SyncDispositions {
     /** Every record folder: each portable table's, and [PROJECT_FOLDER]. */
     val folders: Set<String> = byTable.keys.mapNotNullTo(sortedSetOf()) { folderOf(it) }
 
+    /**
+     * The folders whose records other folders' name by row, so that taking one away can change what those
+     * write. Every link is a foreign key; a uuid held as a value is the holder's own.
+     */
+    val linkedFolders: Set<String> = byTable.keys.flatMapTo(mutableSetOf()) { table ->
+        table.columns.mapNotNull { column -> column.referee?.table?.let(::folderOf)?.takeIf { it != folderOf(table) } }
+    }
+
+    /** The table whose rows are [folder]'s records, each embedding its rows of the folder's others. */
+    fun recordTableOf(folder: String): Table? = tablesOf(folder).singleOrNull { table ->
+        (byTable[table] as? SyncDisposition.Portable)?.embeddedField == null
+    }
+
     /** The tables whose rows make up [folder]'s records. */
     fun tablesOf(folder: String): Set<Table> = byTable.keys.filterTo(mutableSetOf()) { folderOf(it) == folder }
 }

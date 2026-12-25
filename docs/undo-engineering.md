@@ -89,13 +89,12 @@ it is kept up to date by every commit the journal sees, tracked or not.
 `Database` registers the `HistoryService` it feeds (`State.history`'s initialiser).
 
 - **`beforeExecution`** adds an `INSERT`, `UPDATE`, `DELETE` or `MERGE` statement's target tables to the
-  transaction's user data.
+  transaction's user data, and has `TouchedRows` watch them (below).
 - **`beforeCommit`** first flushes the DAO's entity cache — pending entity writes reach the database
   here, not in the DAO's own interceptor, which may run after this one in `ServiceLoader` order. A
   failed flush fails the commit, as it did before: the DAO drops a table's pending inserts before it
-  runs them, so swallowing the failure would commit without those rows. It maps
-  the touched tables to record folders through `SyncDispositions`, less the logs (no delete cascades: the desk runs
-  with SQLite's foreign keys off, so every row a write changes is its own statement's), re-exports those folders for every project with a cache, **inside the committing
+  runs them, so swallowing the failure would commit without those rows. It
+  re-exports the records the transaction touched, for every project with a cache, **inside the committing
   transaction**, which reads its own writes, and diffs them by hash against the cache. The diff is
   staged against the transaction. Reads it makes are skipped by the interceptor.
 - **`afterCommit`** hands the staged diff to `HistoryService.commit`; **`afterRollback`** drops it.
@@ -104,8 +103,32 @@ Exposed clears a transaction's user data on commit, which is why the staged diff
 by the transaction rather than in its user data. A failure in the hook never fails the write: the
 history of every journaled project is cleared instead, since its cache can no longer be trusted.
 
-A commit re-exports only the folders it touched: a cue edit re-exports the cue folders, not the patch.
-A record whose JSON reads a table outside its own folder is refreshed only when its folder is next
+**Only the records a commit touched are exported.** `TouchedRows` (`history/TouchedRows.kt`) puts
+`TEMP` triggers on the writer's connection, on each journaled table before the first write to it. For
+every row inserted, updated or deleted they note the row id of the record it is written into: its own id,
+or its owner's for an embedded row (a busk pad's page), and both owners when an update moves it. The
+owner is worked out from `SyncDispositions` and the foreign keys, so a new portable table needs nothing
+here. SQLite runs the triggers for raw SQL and bulk statements too, and a rollback takes the notes back.
+`ProjectExporter.exportRows` then writes those row ids alone.
+
+A folder is exported whole where the notes leave a doubt, since a missed undo is worse than a slow save:
+
+- a trigger is missing at the commit, as after the pool replaces its connection part-way;
+- an embedded row's owner is already gone, or the schema does not say which it is;
+- a record was deleted that another folder's records can name (`SyncDispositions.linkedFolders`), which
+  sends every touched folder back whole: a cue layer's JSON names its palette;
+- more than 500 rows of the folder were touched;
+- the folder is `project.json`, which is one record.
+
+`NarrowedJournalTest` changes, deletes and inserts rows of every journaled table and holds the cache to a
+whole export after each commit, row ids included. A record deleted and written again as it was gets a new
+row id and no entry; the cache takes the new id, because a later delete is found by it.
+
+Every record kind reads in a fixed number of queries however many records it writes: load what records
+embed or name for all of them at once, never per record. `SaveQueryCountTest` counts the queries of a cue's save,
+a whole export and the stack list on a small show and a grown one.
+
+A record whose JSON reads a table outside its own folder is refreshed only when it is next
 written; the one known case is `project.json`'s `venueRepo` hint, which reads the machine-local sync
 tables.
 

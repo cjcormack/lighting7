@@ -235,6 +235,12 @@ when the second arrived first, the first wait read past it and the second waited
 never came. Waiting for both in one read loop fixed it. `WsTestHelpers.kt` describes the same
 hazard for `awaitEachOf`; suspect it first when a socket test times out only with forks.
 
+## Counting queries
+
+`statementsOf { … }` (`testsupport/StatementCount.kt`) returns the SQL a block runs on its own thread, or on a
+route's. CI holds a read to a number of queries, never to a time: run it on a small show and a grown one, and
+compare the statements with their values taken out (`SaveQueryCountTest`).
+
 ## Measuring the UI
 
 Two things hold how long an edit takes to show. CI counts requests, and never fails on a time:

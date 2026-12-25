@@ -57,6 +57,9 @@ class HistoryService(
     private val lock = Any()
     private val ids = AtomicLong()
     private var undoSeq = 0L
+    /** The rows each transaction changes, so a commit re-reads their records alone. */
+    internal val touchedRows = TouchedRows()
+
     private val _revision = MutableStateFlow(0L)
 
     /** Moves with every change to any project's history; `history.state` and the sheet refetch on it. */
@@ -79,7 +82,7 @@ class HistoryService(
     /** Whether any project has a record cache, so a commit has something to diff against. */
     internal val isJournaling: Boolean get() = projects.values.any { it.records != null }
 
-    /** The projects with a record cache, which every journaled commit re-exports its folders for. */
+    /** The projects with a record cache, which every journaled commit diffs. */
     internal fun journaledProjects(): List<Int> = projects.entries.filter { it.value.records != null }.map { it.key }
 
     /**
@@ -112,11 +115,14 @@ class HistoryService(
     }
 
     /**
-     * The diff a commit that touched [folders] made to each journaled project, read inside that commit
-     * by the [JournalInterceptor]. Null when it changed no record.
+     * The diff a commit made to each journaled project's records of [rows]' folders, each read from the
+     * row ids given or, for null, whole ([TouchedRows.take]). Read inside that commit by the
+     * [JournalInterceptor]. Null when it changed no record.
      */
-    internal fun stage(folders: Set<String>, origin: WriteOrigin?): Staged? {
+    internal fun stage(rows: Map<String, Set<Int>?>, origin: WriteOrigin?): Staged? {
+        if (rows.isEmpty()) return null
         val diffs = mutableMapOf<Int, List<Change>>()
+        val rewritten = mutableMapOf<Int, Map<RecordKey, RecordImage>>()
         for (projectId in journaledProjects()) {
             // Read without a copy: only [commit] changes a cache, and it runs after this on the same connection.
             val cached = synchronized(lock) { projects[projectId]?.records } ?: continue
@@ -126,25 +132,40 @@ class HistoryService(
                 diffs[projectId] = emptyList()
                 continue
             }
-            exporter.exportKinds(projectId, folders, sink)
+            exporter.exportRows(projectId, rows, sink)
             val changes = mutableListOf<Change>()
+            val moved = mutableMapOf<RecordKey, RecordImage>()
             val keys = LinkedHashSet<RecordKey>()
-            cached.keys.filterTo(keys) { it.tableName in folders }
+            for ((key, image) in cached) {
+                if (key.tableName in rows && rows[key.tableName]?.contains(image.rowId) != false) keys += key
+            }
             keys.addAll(sink.images.keys)
             for (key in keys) {
                 val before = cached[key]
                 val after = sink.images[key]
-                if (before?.hash == after?.hash) continue
+                if (before?.hash == after?.hash) {
+                    if (after != null && after.rowId != before?.rowId) moved[key] = after
+                    continue
+                }
                 changes += Change(key, (after ?: before)!!.rowId, before, after)
             }
             if (changes.isNotEmpty()) diffs[projectId] = changes
+            if (moved.isNotEmpty()) rewritten[projectId] = moved
         }
-        if (diffs.isEmpty()) return null
-        return Staged(origin, diffs)
+        if (diffs.isEmpty() && rewritten.isEmpty()) return null
+        return Staged(origin, diffs, rewritten)
     }
 
-    /** What one commit changed, per project, staged before the commit and applied after it. */
-    internal class Staged(val origin: WriteOrigin?, val diffs: Map<Int, List<Change>>)
+    /**
+     * What one commit changed, per project, staged before the commit and applied after it. [rewritten]
+     * are the records written again as they were in a new row: no change, but the cache finds a record a
+     * later commit takes away by its row id.
+     */
+    internal class Staged(
+        val origin: WriteOrigin?,
+        val diffs: Map<Int, List<Change>>,
+        val rewritten: Map<Int, Map<RecordKey, RecordImage>>,
+    )
 
     /**
      * Apply a committed [staged] diff: the cache takes it, and it becomes an entry (a tracked origin),
@@ -153,6 +174,7 @@ class HistoryService(
     internal fun commit(staged: Staged) {
         val origin = staged.origin
         synchronized(lock) {
+            for ((projectId, images) in staged.rewritten) projects[projectId]?.records?.putAll(images)
             // Only a change a reader could see moves the revision: an untracked write to a project
             // with no entries — the tempo flush, mostly — sends no frame.
             var moved = false
