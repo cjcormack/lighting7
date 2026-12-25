@@ -28,6 +28,7 @@ const GESTURE_WORD = { values: 'set', press: 'pressed', fx: 'FX picked' } as con
 export function TimelineRigPopover({
   anchor,
   projectId,
+  stackId,
   cueId,
   entryId,
   cueName,
@@ -44,6 +45,7 @@ export function TimelineRigPopover({
 }: {
   anchor: () => Element | null
   projectId: number
+  stackId: number
   cueId: number
   entryId: number
   cueName: string
@@ -85,7 +87,7 @@ export function TimelineRigPopover({
   })
 
   const editInProgrammer = guarded(() => {
-    void editCue({ cueId, entryId, name: cueName, cueNumber }, target, column.name).then((done) => done && onClose())
+    void editCue({ stackId, cueId, entryId, name: cueName, cueNumber }, target, column.name).then((done) => done && onClose())
   })
 
   const families = RIG_FAMILIES.flatMap((name) => cell?.families.filter((f) => f.family === name) ?? [])

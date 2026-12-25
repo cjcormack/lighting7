@@ -10,8 +10,6 @@ import type {
   CueStackInput,
   CueStackCueEntry,
   ReorderCuesRequest,
-  MarkerEntryRequest,
-  ReorderCueStacksRequest,
   ActivateCueStackRequest,
   AdvanceCueStackRequest,
   CueRunStateEvent,
@@ -23,10 +21,7 @@ import type {
   AdvanceProgramRequest,
   GoToStackRequest,
   ProgramActivateResponse,
-  SortByCueNumberResponse,
   CueEntryPatch,
-  RenumberEntriesRequest,
-  DeleteCueStackResponse,
   StackMoveInDarkPlan,
 } from '../api/cueStacksApi'
 import type { StackTimeline, TimelineEditOp, TimelineEditResponse, TimelineRig, TimelineRigColumns, TimelineRigColumnWrite } from '../api/stackTimelineApi'
@@ -59,7 +54,28 @@ const runStatesSinceRead = new Map<number, Map<number, CueRunStateEvent>>()
 
 /** Each project's stack list's `X-Saved-Revision`: a list has no field to carry its own, as the other reads do. */
 const stackListRevisions = new Map<number, number | undefined>()
-export const stackListRevision = (projectId: number): number | undefined => stackListRevisions.get(projectId)
+
+/** What a stack list on its way is to have over it: edits the desk may have saved after it read the list. */
+interface LandedOnList {
+  revision: number | undefined
+  change: (stacks: readonly CueStack[]) => readonly CueStack[]
+}
+const landedSinceRead = new Map<number, LandedOnList[]>()
+
+/** The stack list as this window has it, without this window's own edits. */
+export const stackListOf = (projectId: number): CueStack[] | undefined => cueStacksApi.endpoints.projectCueStackList.select(projectId)(store.getState()).data
+
+/**
+ * Puts what an answer of [revision] says into the stack list, unless that was read later, and into one
+ * still on its way, which may have been read before it.
+ */
+export function landOnStackList(projectId: number, revision: number | undefined, change: LandedOnList['change']): void {
+  landedSinceRead.get(projectId)?.push({ revision, change })
+  const stacks = stackListOf(projectId)
+  if (stacks == null || (revision != null && (stackListRevisions.get(projectId) ?? 0) > revision)) return
+  const next = change(stacks)
+  if (next !== stacks) store.dispatch(cueStacksApi.util.updateQueryData('projectCueStackList', projectId, () => next as CueStack[]))
+}
 
 function putRunState(stacks: CueStack[], event: CueRunStateEvent) {
   const stack = stacks.find((s) => s.id === event.stackId)
@@ -77,9 +93,16 @@ export const cueStacksApi = restApi.injectEndpoints({
       query: (projectId) => `projects/${projectId}/cue-stacks`,
       onQueryStarted: (projectId) => {
         runStatesSinceRead.set(projectId, new Map())
+        landedSinceRead.set(projectId, [])
       },
-      transformResponse: (stacks: CueStack[], meta, projectId) => {
-        stackListRevisions.set(projectId, savedRevisionOf(meta as FetchBaseQueryMeta | undefined))
+      transformResponse: (read: CueStack[], meta, projectId) => {
+        const revision = savedRevisionOf(meta as FetchBaseQueryMeta | undefined)
+        stackListRevisions.set(projectId, revision)
+        const stacks = (landedSinceRead.get(projectId) ?? []).reduce<readonly CueStack[]>(
+          (held, landed) => (revision != null && landed.revision != null && revision >= landed.revision ? held : landed.change(held)),
+          read,
+        ).map((stack) => ({ ...stack }))
+        landedSinceRead.delete(projectId)
         runStatesSinceRead.get(projectId)?.forEach((event) => putRunState(stacks, event))
         return stacks
       },
@@ -298,77 +321,6 @@ export const cueStacksApi = restApi.injectEndpoints({
       ],
     }),
 
-    saveProjectCueStack: build.mutation<
-      CueStack,
-      // `force` puts a busk stack with pads back into the running order, taking its pads off (D11).
-      { projectId: number; stackId: number; force?: boolean } & CueStackInput
-    >({
-      query: ({ projectId, stackId, force, ...body }) => ({
-        url: `projects/${projectId}/cue-stacks/${stackId}${force ? '?force=true' : ''}`,
-        method: 'PUT',
-        body,
-      }),
-      invalidatesTags: (_result, _error, { projectId }) => [
-        { type: 'CueStackList', id: projectId },
-        'CueStackList',
-      ],
-    }),
-
-    /**
-     * Deleting a stack deletes its entries and never its cues: those it was the last place of are
-     * left loose, unless `deleteLooseCues` deletes them too (everything naming them with them).
-     */
-    deleteProjectCueStack: build.mutation<
-      DeleteCueStackResponse,
-      { projectId: number; stackId: number; deleteLooseCues?: boolean }
-    >({
-      query: ({ projectId, stackId, deleteLooseCues }) => ({
-        url: `projects/${projectId}/cue-stacks/${stackId}${deleteLooseCues ? '?deleteLooseCues=true' : ''}`,
-        method: 'DELETE',
-      }),
-      invalidatesTags: (_result, _error, { projectId, deleteLooseCues }) => [
-        { type: 'CueStackList', id: projectId },
-        'CueStackList',
-        { type: 'CueList', id: projectId },
-        'CueList',
-        'PromptBook',
-        ...(deleteLooseCues ? (['BuskPage', 'CueSlotList'] as const) : []),
-      ],
-    }),
-
-    // Reorder the project's stacks + separators (the show order).
-    reorderCueStacks: build.mutation<
-      void,
-      { projectId: number } & ReorderCueStacksRequest
-    >({
-      query: ({ projectId, ...body }) => ({
-        url: `projects/${projectId}/cue-stacks/reorder`,
-        method: 'POST',
-        body,
-      }),
-      // Optimistically rewrite sortOrder so the list doesn't snap back mid-drag.
-      async onQueryStarted({ projectId, stackIds }, { dispatch, queryFulfilled }) {
-        const patchResult = dispatch(
-          cueStacksApi.util.updateQueryData('projectCueStackList', projectId, (draft) => {
-            for (const stack of draft) {
-              const newIndex = stackIds.indexOf(stack.id)
-              if (newIndex !== -1) stack.sortOrder = newIndex
-            }
-            draft.sort((a, b) => a.sortOrder - b.sortOrder)
-          }),
-        )
-        try {
-          await queryFulfilled
-        } catch {
-          patchResult.undo()
-        }
-      },
-      invalidatesTags: (_result, _error, { projectId }) => [
-        { type: 'CueStackList', id: projectId },
-        'CueStackList',
-      ],
-    }),
-
     reorderCueStackCues: build.mutation<
       CueStackCueEntry[],
       { projectId: number; stackId: number } & ReorderCuesRequest
@@ -381,10 +333,8 @@ export const cueStacksApi = restApi.injectEndpoints({
       // Optimistically reorder the stack's cues so the dragged row stays where it was
       // dropped instead of springing back until the refetch lands.
       //
-      // This has to patch `projectCueStackList` — that's the query the Program table renders
-      // from (`StackDetail` reads `stack.cues`). An earlier version patched
-      // `cuesApi.projectCueList`, which nothing in Program reads, so the drag had no optimism
-      // at all. Mirrors `reorderCueStacks` above.
+      // `projectCueStackList` is what the Prompt Book, its one caller, draws the stack from; the Show
+      // view's reorder is a `showEdit`.
       async onQueryStarted({ projectId, stackId, entryIds }, { dispatch, queryFulfilled }) {
         const patchResult = dispatch(
           cueStacksApi.util.updateQueryData('projectCueStackList', projectId, (draft) => {
@@ -418,126 +368,6 @@ export const cueStacksApi = restApi.injectEndpoints({
         'CueStackList',
         { type: 'CueList', id: projectId },
         'CueList',
-      ],
-    }),
-
-    /**
-     * A marker entry — a labelled divider in a stack's list, not a cue (lighting7 cue model plan
-     * D12). Created, renamed and removed on the stack, never through the cue routes.
-     */
-    createMarkerEntry: build.mutation<
-      CueStackCueEntry,
-      { projectId: number; stackId: number } & MarkerEntryRequest
-    >({
-      query: ({ projectId, stackId, ...body }) => ({
-        url: `projects/${projectId}/cue-stacks/${stackId}/markers`,
-        method: 'POST',
-        body,
-      }),
-      invalidatesTags: (_result, _error, { projectId }) => [
-        { type: 'CueStackList', id: projectId },
-        'CueStackList',
-      ],
-    }),
-
-    renameMarkerEntry: build.mutation<
-      CueStackCueEntry,
-      { projectId: number; stackId: number; entryId: number; label: string }
-    >({
-      query: ({ projectId, stackId, entryId, label }) => ({
-        url: `projects/${projectId}/cue-stacks/${stackId}/markers/${entryId}`,
-        method: 'PUT',
-        body: { label },
-      }),
-      invalidatesTags: (_result, _error, { projectId }) => [
-        { type: 'CueStackList', id: projectId },
-        'CueStackList',
-      ],
-    }),
-
-    deleteMarkerEntry: build.mutation<void, { projectId: number; stackId: number; entryId: number }>({
-      query: ({ projectId, stackId, entryId }) => ({
-        url: `projects/${projectId}/cue-stacks/${stackId}/markers/${entryId}`,
-        method: 'DELETE',
-      }),
-      invalidatesTags: (_result, _error, { projectId }) => [
-        { type: 'CueStackList', id: projectId },
-        'CueStackList',
-        { type: 'PromptBook', id: projectId },
-      ],
-    }),
-
-    /**
-     * *Add to stack…*: a new entry naming the cue, appended and auto-numbered. The cue's other
-     * entries are untouched — it is shared, not moved.
-     */
-    addCueToStack: build.mutation<CueStack, { projectId: number; stackId: number; cueId: number }>({
-      query: ({ projectId, stackId, cueId }) => ({
-        url: `projects/${projectId}/cue-stacks/${stackId}/add-cue`,
-        method: 'POST',
-        body: { cueId },
-      }),
-      invalidatesTags: (_result, _error, { projectId, cueId }) => [
-        { type: 'CueStackList', id: projectId },
-        'CueStackList',
-        { type: 'CueList', id: projectId },
-        { type: 'Cue', id: cueId },
-      ],
-    }),
-
-    /**
-     * *Move to stack…*: the entry moves whole to the end of `toStackId` — its number, follow and
-     * prompt-book anchor go with it — rather than being added there and removed here.
-     */
-    moveCueStackEntry: build.mutation<
-      { stackId: number; entryId: number },
-      { projectId: number; stackId: number; entryId: number; cueId: number; toStackId: number }
-    >({
-      query: ({ projectId, stackId, entryId, toStackId }) => ({
-        url: `projects/${projectId}/cue-stacks/${stackId}/entries/${entryId}/move`,
-        method: 'POST',
-        body: { toStackId },
-      }),
-      invalidatesTags: (_result, _error, { projectId, cueId }) => [
-        { type: 'CueStackList', id: projectId },
-        'CueStackList',
-        { type: 'CueList', id: projectId },
-        { type: 'Cue', id: cueId },
-        'PromptBook',
-      ],
-    }),
-
-    /**
-     * *Remove from stack*: deletes the entry, never the cue — a cue whose last entry this was is
-     * left loose. The entry's anchor goes with it. `cueId` only keys the cue's caches.
-     */
-    removeCueStackEntry: build.mutation<
-      void,
-      { projectId: number; stackId: number; entryId: number; cueId: number }
-    >({
-      query: ({ projectId, stackId, entryId }) => ({
-        url: `projects/${projectId}/cue-stacks/${stackId}/entries/${entryId}`,
-        method: 'DELETE',
-      }),
-      async onQueryStarted({ projectId, stackId, entryId }, { dispatch, queryFulfilled }) {
-        const patchResult = dispatch(
-          cueStacksApi.util.updateQueryData('projectCueStackList', projectId, (draft) => {
-            const stack = draft.find((s) => s.id === stackId)
-            if (stack) stack.cues = stack.cues.filter((c) => c.entryId !== entryId)
-          }),
-        )
-        try {
-          await queryFulfilled
-        } catch {
-          patchResult.undo()
-        }
-      },
-      invalidatesTags: (_result, _error, { projectId, cueId }) => [
-        { type: 'CueStackList', id: projectId },
-        'CueStackList',
-        { type: 'CueList', id: projectId },
-        { type: 'Cue', id: cueId },
-        'PromptBook',
       ],
     }),
 
@@ -757,38 +587,6 @@ export const cueStacksApi = restApi.injectEndpoints({
       query: ({ projectId, cueId }) => ({ url: `projects/${projectId}/cues/${cueId}/preview` }),
     }),
 
-    sortCueStackByCueNumber: build.mutation<
-      SortByCueNumberResponse,
-      { projectId: number; stackId: number }
-    >({
-      query: ({ projectId, stackId }) => ({
-        url: `projects/${projectId}/cue-stacks/${stackId}/sort-by-cue-number`,
-        method: 'POST',
-      }),
-      invalidatesTags: (_result, _error, { projectId }) => [
-        { type: 'CueStackList', id: projectId },
-        'CueStackList',
-        { type: 'CueList', id: projectId },
-        'CueList',
-      ],
-    }),
-
-    /** Number the named entries `start`, `start + step`, … in stack order, as explicit whole numbers. */
-    renumberCueStackEntries: build.mutation<CueStack, { projectId: number; stackId: number } & RenumberEntriesRequest>({
-      query: ({ projectId, stackId, ...body }) => ({
-        url: `projects/${projectId}/cue-stacks/${stackId}/renumber`,
-        method: 'POST',
-        body,
-      }),
-      invalidatesTags: (_result, _error, { projectId }) => [
-        { type: 'CueStackList', id: projectId },
-        'CueStackList',
-        { type: 'CueList', id: projectId },
-        'CueList',
-        'Cue',
-      ],
-    }),
-
     // ─── Program transport (project playhead over the ordered stacks) ─────────
     // `activateProgram`, `advanceProgram` and `goToStack` leave the stack list alone: each stack they
     // move sends its own `cueRunStateChanged`, which the bridge below patches into it.
@@ -923,21 +721,12 @@ export const {
   useProjectCueStackListQuery,
   useProjectProgramStateQuery,
   useCreateProjectCueStackMutation,
-  useSaveProjectCueStackMutation,
-  useDeleteProjectCueStackMutation,
-  useReorderCueStacksMutation,
   useReorderCueStackCuesMutation,
   useActivateCueStackMutation,
   useDeactivateCueStackMutation,
   useAdvanceCueStackMutation,
   useSetCueStackStandbyMutation,
-  useCreateMarkerEntryMutation,
-  useRenameMarkerEntryMutation,
-  useAddCueToStackMutation,
-  useRemoveCueStackEntryMutation,
-  useMoveCueStackEntryMutation,
   usePatchCueStackEntryMutation,
-  useDeleteMarkerEntryMutation,
   usePreviewCueLookQuery,
   useCueStackTimelineQuery,
   useCueStackRigColumnsQuery,
@@ -947,13 +736,16 @@ export const {
   useEditCueStackTimelineMutation,
   useCheckCueStackTimelineEditMutation,
   usePreviewLooseCueQuery,
-  useSortCueStackByCueNumberMutation,
-  useRenumberCueStackEntriesMutation,
   useActivateProgramMutation,
   useDeactivateProgramMutation,
   useAdvanceProgramMutation,
   useGoToStackMutation,
 } = cueStacksApi
+
+/** The stack list as the desk holds it now, past the cache, which it lands in. */
+export function readStackList(projectId: number): Promise<CueStack[]> {
+  return store.dispatch(cueStacksApi.endpoints.projectCueStackList.initiate(projectId, { subscribe: false, forceRefetch: true })).unwrap()
+}
 
 /** A stack's three Timeline reads as the desk holds them now, past the cache; each lands in the entry the view draws from. */
 export async function readCueStackTimeline(projectId: number, stackId: number): Promise<{ timeline: StackTimeline; rig: TimelineRig; dark: StackMoveInDarkPlan }> {

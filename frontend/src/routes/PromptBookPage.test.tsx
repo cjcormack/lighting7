@@ -30,6 +30,8 @@ const stack: CueStack = {
   activeEntryId: null,
   nextEntryId: null,
 } as unknown as CueStack
+const actTwo = { ...stack, id: 2, name: 'Act 2', sortOrder: 1, cues: [cueRow(4)] } as CueStack
+let stacks = [stack]
 const regionOf = (page: number): Region => [{ page, x: 0.1, y: 0.2, w: 0.6, h: 0.02 }]
 const book: PromptBookDetails = {
   scriptHash: 'a'.repeat(64),
@@ -43,6 +45,7 @@ const book: PromptBookDetails = {
 }
 
 const transport = { activeEntryId: 101 as number | null }
+const setStandby = vi.fn()
 const project = { inProduction: false }
 /** The desk's reading of the script: "lamp" on pages 2 and 5, as the book numbers them. */
 const line = (text: string, y: number) => ({ text, x: 0.1, y, w: 0.5, h: 0.02, cx: Array.from({ length: text.length + 1 }, (_, i) => 0.1 + i * 0.01) })
@@ -92,7 +95,7 @@ vi.mock('../components/programmer/useProgrammerContent', () => ({
 }))
 vi.mock('../store/cueStacks', () => ({
   useProjectProgramStateQuery: () => ({ data: { activeStackId: 1, canEdit: true } }),
-  useProjectCueStackListQuery: () => ({ data: [stack] }),
+  useProjectCueStackListQuery: () => ({ data: stacks }),
   useActivateProgramMutation: () => mutation(),
   useDeactivateProgramMutation: () => mutation(),
   usePatchCueStackEntryMutation: () => mutation(),
@@ -120,7 +123,7 @@ vi.mock('../hooks/useShowBarProps', () => ({
       goDisabled: false,
       go: vi.fn(),
       back: vi.fn(),
-      setStandby: vi.fn(),
+      setStandby,
     },
     showBarProps: {},
   }),
@@ -242,6 +245,8 @@ vi.mock('../components/promptbook/ToolPalette', () => ({ ToolPalette: () => null
 const rail = {
   cueClick: undefined as ((cue: { entryId: number }) => void) | undefined,
   rows: [] as { type: string; bookmark?: BookmarkDto; cueCount?: number; cue?: { entryId: number }; name?: string }[],
+  nextEntryId: null as number | null,
+  setNext: undefined as ((entryId: number) => void) | undefined,
   bookmarkClick: undefined as ((bookmark: BookmarkDto) => void) | undefined,
 }
 vi.mock('../components/promptbook/CueStackPanel', () => ({
@@ -249,7 +254,11 @@ vi.mock('../components/promptbook/CueStackPanel', () => ({
     onCueClick: (cue: { entryId: number }) => void
     rows: typeof rail.rows
     onBookmarkClick?: (bookmark: BookmarkDto) => void
+    nextEntryId: number | null
+    onSetStandby: (entryId: number) => void
   }) => {
+    rail.nextEntryId = props.nextEntryId
+    rail.setNext = props.onSetStandby
     rail.cueClick = props.onCueClick
     rail.rows = props.rows
     rail.bookmarkClick = props.onBookmarkClick
@@ -261,6 +270,7 @@ vi.mock('@/components/ImmersiveEscape', () => ({ ImmersiveEscape: () => null }))
 
 import { store } from '../store'
 import { PromptBookViewerPage } from './PromptBookPage'
+import { resetShowLedgers, showLedger, type PendingShowEdit } from '../lib/showEdits/ledger'
 
 const page = () => (
   <Provider store={store}>
@@ -353,6 +363,48 @@ describe('PromptBookPage follow scroll', () => {
 })
 
 /** Find, Go to page and Back (prompt-book navigation plan D2, D7, D9, D10). */
+describe('PromptBookPage with an edit of the show not saved yet', () => {
+  beforeEach(() => {
+    stacks = [stack, actTwo]
+  })
+  afterEach(() => {
+    stacks = [stack]
+    resetShowLedgers()
+  })
+  const railEntries = () => rail.rows.flatMap((row) => (row.type === 'cue' ? [row.cue!.entryId] : []))
+
+  it('takes a cue out of the rail at once, and puts it back where the desk refuses', () => {
+    render(page())
+    expect(railEntries()).toEqual([101, 102, 103, 104])
+    let removal!: PendingShowEdit
+    act(() => {
+      removal = showLedger(1).add({ op: 'removeEntry', stackId: 1, entryId: 102, cueId: 2 })
+    })
+    expect(railEntries()).toEqual([101, 103, 104])
+    // The transport's side is still the desk's: the next GO fires what it holds.
+    expect(rail.nextEntryId).toBe(102)
+    act(() => showLedger(1).drop(removal))
+    expect(railEntries()).toEqual([101, 102, 103, 104])
+  })
+
+  it('arms nothing in a stack the desk has not moved it to', () => {
+    setStandby.mockClear()
+    render(page())
+    act(() => rail.setNext!(103))
+    expect(setStandby).toHaveBeenCalledExactlyOnceWith(3, 103)
+    act(() => void showLedger(1).add({ op: 'moveEntry', stackId: 1, entryId: 103, cueId: 3, toStackId: 2 }))
+    expect(railEntries()).toEqual([101, 102, 104, 103])
+    act(() => rail.setNext!(103))
+    expect(setStandby).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves out a copy until the desk has given it an id', () => {
+    render(page())
+    act(() => void showLedger(1).add({ op: 'duplicateCue', stackId: 1, entryId: 102, cueId: 2 }))
+    expect(railEntries()).toEqual([101, 102, 103, 104])
+  })
+})
+
 describe('PromptBookPage navigation', () => {
   const findField = () => screen.getByRole('textbox', { name: 'Find in script' })
   const pageField = () => screen.getByRole('textbox', { name: 'Go to page' })

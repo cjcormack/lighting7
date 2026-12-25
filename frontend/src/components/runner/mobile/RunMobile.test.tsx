@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { CueStack, CueStackCueRow } from '@/api/cueStacksApi'
 
 /**
@@ -27,10 +27,18 @@ vi.mock('@/hooks/useCueFade', () => ({
 }))
 vi.mock('../../SpeedMasters', () => ({ SpeedMastersChip: () => null }))
 vi.mock('../StackPickerSheet', () => ({ StackPickerSheet: () => null }))
-vi.mock('../MobileCueListSheet', () => ({ MobileCueListSheet: () => null }))
+const list = { entryIds: [] as number[], pick: undefined as ((cueId: number, entryId: number) => void) | undefined }
+vi.mock('../MobileCueListSheet', () => ({
+  MobileCueListSheet: (p: { cues: { entryId: number }[]; onSelectCue: (cueId: number, entryId: number) => void }) => {
+    list.entryIds = p.cues.map((c) => c.entryId)
+    list.pick = p.onSelectCue
+    return null
+  },
+}))
 vi.mock('../StackFxAmountControl', () => ({ MobileStackFxAmount: () => null }))
 
 import { RunMobile, type RunnerDisplayState } from './RunMobile'
+import { resetShowLedgers, showLedger } from '@/lib/showEdits/ledger'
 
 function entry(id: number, cueNumber: string): CueStackCueRow {
   return {
@@ -66,6 +74,8 @@ const stack = {
   canDelete: true,
 } as CueStack
 
+const onRequeueCue = vi.fn()
+
 function draw(display: Partial<RunnerDisplayState> = {}) {
   return render(
     <RunMobile
@@ -77,7 +87,7 @@ function draw(display: Partial<RunnerDisplayState> = {}) {
       onGo={vi.fn()}
       onBack={vi.fn()}
       onSelectStack={vi.fn()}
-      onRequeueCue={vi.fn()}
+      onRequeueCue={onRequeueCue}
       projectId={1}
       fadeStackId={10}
       activeLocation={null}
@@ -108,6 +118,27 @@ describe('RunMobile cards (venue-visit S3)', () => {
     expect(screen.getAllByTestId('details')).toHaveLength(1)
     fireEvent.click(next)
     expect(screen.queryByTestId('details')).toBeNull()
+  })
+})
+
+describe('RunMobile with an edit of the show not saved yet', () => {
+  afterEach(resetShowLedgers)
+
+  it('takes a cue out of the list at once, and leaves the cards and GO the desk’s', () => {
+    draw()
+    expect(list.entryIds).toEqual([101, 102])
+    act(() => void showLedger(1).add({ op: 'removeEntry', stackId: 10, entryId: 102, cueId: 2 }))
+    expect(list.entryIds).toEqual([101])
+    expect(screen.getAllByRole('button', { name: 'Details' })).toHaveLength(2)
+    expect(screen.getByText('1 / 2')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'GO' })).toBeEnabled()
+  })
+
+  it('arms only a cue the desk has in the stack', () => {
+    draw()
+    list.pick!(2, 102)
+    list.pick!(3, 999)
+    expect(onRequeueCue).toHaveBeenCalledExactlyOnceWith(2, 102)
   })
 })
 

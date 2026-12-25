@@ -27,6 +27,7 @@ import { CueTab } from './CueTab'
 import { CueRowStoreProvider, useCueRowSaveState } from './CueRowStore'
 import { savedCue, saveCueWrite } from './queuedCueSave'
 import { cueField, useSentValue, type SentValue } from '@/hooks/useSentValue'
+import { entryField } from '@/lib/saveQueue/sentValues'
 import { useSaveState } from '@/hooks/useSaveState'
 import { saveWords } from '@/lib/saveQueue'
 import { readTypedCueNumber, useCueNumberPlacement } from '@/components/cues/CueNumberPlacement'
@@ -275,8 +276,8 @@ function CueEditorHeader({
   )
 
   // Shared with every other editor of the cue, and the entry's with every other of this place.
-  const cueNumber = useSentValue(`${projectId}|entry ${entryId}|number`, cue.cueNumber ?? null, cue.writesHeld)
-  const follow = useSentValue(`${projectId}|entry ${entryId}|follow`, cue.autoAdvance ? (cue.autoAdvanceDelayMs ?? 0) : null, cue.writesHeld)
+  const cueNumber = useSentValue(entryField(projectId, entryId, 'number'), cue.cueNumber ?? null, cue.writesHeld)
+  const follow = useSentValue(entryField(projectId, entryId, 'follow'), cue.autoAdvance ? (cue.autoAdvanceDelayMs ?? 0) : null, cue.writesHeld)
   const name = useSentValue(cueField(projectId, cue.id, 'name'), cue.name, cue.writesHeld)
   const fade = useSentValue(cueField(projectId, cue.id, 'fade'), cue.fadeDurationMs ?? null, cue.writesHeld)
   const curve = useSentValue(cueField(projectId, cue.id, 'curve'), cue.fadeCurve, cue.writesHeld)

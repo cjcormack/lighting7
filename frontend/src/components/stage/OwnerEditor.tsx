@@ -7,9 +7,11 @@ import { LookDetailSheet } from '@/components/looks/LookDetailSheet'
 import { duplicateName } from '@/lib/duplicateName'
 import { formatError } from '@/lib/formatError'
 import type { MovesWithEntry } from '@/lib/scenery'
-import { useProjectCueStackListQuery, useSaveProjectCueStackMutation } from '@/store/cueStacks'
+import { useProjectCueStackListQuery } from '@/store/cueStacks'
+import { useStackSave } from '@/components/runner/useStackSave'
+import { useShowStacks } from '@/hooks/useShowStacks'
 import { useCopyLookMutation, useLookListQuery } from '@/store/looks'
-import type { CueStackInput } from '@/api/cueStacksApi'
+import type { CueStack, CueStackInput } from '@/api/cueStacksApi'
 import type { LookSummary } from '@/api/looksApi'
 
 /**
@@ -93,6 +95,8 @@ export function CueEditorSheet({
   )
 }
 
+const NO_STACKS: CueStack[] = []
+
 function StackEditor({
   projectId,
   stackId,
@@ -104,15 +108,15 @@ function StackEditor({
   onOpenChange: (open: boolean) => void
   onShowDarkCues?: (stackId: number) => void
 }) {
-  const { data: stacks } = useProjectCueStackListQuery(projectId, { skip: stackId == null })
-  const [saveStack, { isLoading }] = useSaveProjectCueStackMutation()
-  const stack = stackId == null ? null : ((stacks ?? []).find((s) => s.id === stackId) ?? null)
+  const { data: read } = useProjectCueStackListQuery(projectId, { skip: stackId == null })
+  const { stacks } = useShowStacks(projectId, read ?? NO_STACKS)
+  const { save, isSaving } = useStackSave(projectId)
+  const stack = stackId == null ? null : (stacks.find((s) => s.id === stackId) ?? null)
   const onSave = useCallback(
     async (input: CueStackInput, options?: { force?: boolean }) => {
-      if (stackId == null) return
-      await saveStack({ projectId, stackId, ...input, force: options?.force }).unwrap()
+      if (stack != null) await save(stack, input, options)
     },
-    [projectId, saveStack, stackId],
+    [save, stack],
   )
   return (
     <CueStackForm
@@ -123,7 +127,7 @@ function StackEditor({
       // The set from the live list, as `ShowOverview` hands it: it saves itself.
       scenery={stack?.scenery}
       onSave={onSave}
-      isSaving={isLoading}
+      isSaving={isSaving}
       onShowDarkCues={onShowDarkCues}
     />
   )

@@ -17,8 +17,7 @@ import { addRigColumns } from '@/lib/stackTimeline'
 
 /**
  * Wiring tests for the program-transport endpoints that replaced the old show API. They prove the
- * URL/method contract with the backend (`/show/activate`, `/show/reorder`→`/cue-stacks/reorder`,
- * GET `/show`) and the optimistic playhead patch.
+ * URL/method contract with the backend (`/show/activate`, GET `/show`) and the optimistic playhead patch.
  */
 describe('cueStacks program transport', () => {
   let fetchMock: ReturnType<typeof installRecordingFetch>
@@ -29,7 +28,6 @@ describe('cueStacks program transport', () => {
     fetchMock = installRecordingFetch({
       'projects/1/show/activate': { projectId: 1, activeStackId: 5, activatedStackName: 'Act 1' },
       'projects/1/show': { projectId: 1, activeStackId: null, canEdit: true },
-      'projects/1/cue-stacks/reorder': {},
     })
   })
 
@@ -67,17 +65,6 @@ describe('cueStacks program transport', () => {
       const state = cueStacksApi.endpoints.projectProgramState.select(1)(store.getState())
       expect(state.data?.activeStackId).toBe(5)
     })
-  })
-
-  it('reorderCueStacks POSTs /cue-stacks/reorder with the stack ids', async () => {
-    await store.dispatch(
-      cueStacksApi.endpoints.reorderCueStacks.initiate({ projectId: 1, stackIds: [3, 1, 2] }),
-    )
-    const req = lastRequestTo('cue-stacks/reorder')
-    expect(req).toBeDefined()
-    expect(req!.method).toBe('POST')
-    const body = await req!.clone().text()
-    expect(JSON.parse(body)).toEqual({ stackIds: [3, 1, 2] })
   })
 })
 
@@ -424,8 +411,6 @@ describe('stack entries', () => {
     installRelativeUrlRequest()
     fetchMock = installRecordingFetch({
       'projects/1/cue-stacks/7/entries/110': { entryId: 110 },
-      'projects/1/cue-stacks/8/add-cue': { id: 8, cues: [] },
-      'projects/1/cue-stacks/7': { looseCueIds: [], deletedCueIds: [10] },
     })
   })
 
@@ -444,34 +429,6 @@ describe('stack entries', () => {
     expect(req.url).toMatch(/\/projects\/1\/cue-stacks\/7\/entries\/110$/)
     expect(req.method).toBe('PATCH')
     expect(JSON.parse(await req.clone().text())).toEqual({ cueNumber: '4.5' })
-  })
-
-  it('removes an entry from its stack with a DELETE on the entry', async () => {
-    await store.dispatch(
-      cueStacksApi.endpoints.removeCueStackEntry.initiate({ projectId: 1, stackId: 7, entryId: 110, cueId: 10 }),
-    )
-    const req = lastRequest()
-    expect(req.url).toMatch(/\/projects\/1\/cue-stacks\/7\/entries\/110$/)
-    expect(req.method).toBe('DELETE')
-  })
-
-  it('adds a cue to another stack by naming the cue', async () => {
-    await store.dispatch(cueStacksApi.endpoints.addCueToStack.initiate({ projectId: 1, stackId: 8, cueId: 10 }))
-    const req = lastRequest()
-    expect(req.url).toMatch(/\/projects\/1\/cue-stacks\/8\/add-cue$/)
-    expect(req.method).toBe('POST')
-    expect(JSON.parse(await req.clone().text())).toEqual({ cueId: 10 })
-  })
-
-  it('deletes a stack keeping its cues, unless asked to take the loose ones too', async () => {
-    await store.dispatch(cueStacksApi.endpoints.deleteProjectCueStack.initiate({ projectId: 1, stackId: 7 }))
-    expect(lastRequest().url).toMatch(/\/projects\/1\/cue-stacks\/7$/)
-    const result = await store.dispatch(
-      cueStacksApi.endpoints.deleteProjectCueStack.initiate({ projectId: 1, stackId: 7, deleteLooseCues: true }),
-    )
-    expect(lastRequest().url).toMatch(/\/projects\/1\/cue-stacks\/7\?deleteLooseCues=true$/)
-    expect(lastRequest().method).toBe('DELETE')
-    expect('data' in result ? result.data : null).toEqual({ looseCueIds: [], deletedCueIds: [10] })
   })
 })
 

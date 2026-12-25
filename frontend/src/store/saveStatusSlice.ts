@@ -127,14 +127,15 @@ function savingEndpoint(action: AnyAction): boolean {
 /**
  * The cue a save belongs to, read off the arguments the trigger was called with.
  *
- * Every cue-scoped endpoint takes `{ projectId, cueId, ... }`, so this needs no per-endpoint
- * knowledge; a mutation that names no cue (creating one, reordering a stack) simply reports to
+ * Every cue-scoped endpoint takes `{ projectId, cueId, ... }`, or for `showEdit` has it in its `edit`,
+ * so this needs no per-endpoint knowledge; a mutation that names no cue (creating one, reordering a stack) simply reports to
  * the show-wide counters only.
  */
 function cueIdOf(action: AnyAction): number | undefined {
   const args = (action as { meta?: EndpointMeta }).meta?.arg?.originalArgs
   if (args === null || typeof args !== 'object') return undefined
-  const id = (args as { cueId?: unknown }).cueId
+  const { cueId, edit } = args as { cueId?: unknown; edit?: { cueId?: unknown } }
+  const id = cueId ?? edit?.cueId
   return typeof id === 'number' ? id : undefined
 }
 

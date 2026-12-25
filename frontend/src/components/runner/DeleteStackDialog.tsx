@@ -9,12 +9,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { useDeleteProjectCueStackMutation } from '@/store/cueStacks'
 import { useCueDeletePreviewQuery } from '@/store/cues'
 import { ignoreReportedError } from '@/store/errorToastMiddleware'
 import { isCueRow, type CueStack } from '@/api/cueStacksApi'
 import type { CueUses } from '@/api/cuesApi'
 import { cuePlacesByCue } from '@/lib/cuePlaces'
+import { isUnsavedId } from '@/lib/showEdits/showEdits'
+import { sendShowEdit } from './sendShowEdit'
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
@@ -46,7 +47,6 @@ export function DeleteStackDialog({
   stacks: readonly CueStack[]
   onClose: () => void
 }) {
-  const [deleteStack, { isLoading: deleting }] = useDeleteProjectCueStackMutation()
   const [alsoCues, setAlsoCues] = useState(false)
   const close = () => {
     setAlsoCues(false)
@@ -58,17 +58,18 @@ export function DeleteStackDialog({
     [stack],
   )
   const looseIds = useMemo(() => (stack == null ? [] : cuesOnlyIn(stack, stacks)), [stack, stacks])
+  // Nothing can name a cue the desk does not have yet.
+  const savedIds = useMemo(() => looseIds.filter((id) => !isUnsavedId(id)), [looseIds])
   const { data: preview, isFetching: previewing } = useCueDeletePreviewQuery(
-    { projectId, cueIds: looseIds },
-    { skip: !alsoCues || looseIds.length === 0 },
+    { projectId, cueIds: savedIds },
+    { skip: !alsoCues || savedIds.length === 0 },
   )
 
   const confirm = () => {
     if (stack == null) return
     const deleteLooseCues = alsoCues && looseIds.length > 0
-    deleteStack({ projectId, stackId: stack.id, deleteLooseCues })
-      .unwrap()
-      .then((result) => {
+    sendShowEdit(projectId, { op: 'deleteStack', stackId: stack.id, ...(deleteLooseCues ? { deleteLooseCues } : {}) })
+      .then(({ answer: result }) => {
         const loose = result?.looseCueIds?.length ?? 0
         const deleted = result?.deletedCueIds?.length ?? 0
         if (deleted > 0) toast.success(`Deleted “${stack.name}” and ${plural(deleted, 'cue')}`)
@@ -105,7 +106,7 @@ export function DeleteStackDialog({
           <Button variant="outline" onClick={close}>
             Cancel
           </Button>
-          <Button variant="destructive" onClick={confirm} disabled={deleting || (alsoCues && previewing)}>
+          <Button variant="destructive" onClick={confirm} disabled={alsoCues && previewing}>
             Delete
           </Button>
         </DialogFooter>

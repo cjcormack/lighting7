@@ -1,19 +1,21 @@
 import { memo, useCallback, useMemo } from 'react'
-import {
-  useCreateMarkerEntryMutation,
-  useDeleteMarkerEntryMutation,
-  useRenameMarkerEntryMutation,
-} from '@/store/cueStacks'
+import { useMarkedUnsaved, useShowStacks } from '@/hooks/useShowStacks'
+import { isUnsavedId } from '@/lib/showEdits/showEdits'
+import { ignoreReportedError } from '@/store/errorToastMiddleware'
+import { sayNotSavedYet } from '@/components/saves/notSaved'
+import { sendShowEdit } from './sendShowEdit'
 import type { CueStack } from '@/api/cueStacksApi'
 import { StackDetail } from './StackDetail'
 import { ShowOverview } from './ShowOverview'
 import type { CardsListView } from '@/components/ViewSwitcher'
 import { nextAvailableName } from '@/lib/cueUtils'
 import { useCueGoToContext } from './cueGoTo'
+import { refuseUnsavedPlace } from './deskPlace'
 import { useStackRun } from '@/hooks/useStackRun'
 
 interface ShowViewProps {
   projectId: number
+  /** As the desk has them: this draws the window's own edits over them. */
   stacks: CueStack[]
   drillStackId: number | null
   onDrillStack: (id: number | null) => void
@@ -68,7 +70,7 @@ interface ShowViewProps {
 // `useCueFade`.
 export const ShowView = memo(function ShowView({
   projectId,
-  stacks,
+  stacks: savedStacks,
   drillStackId,
   onDrillStack,
   activeStackId,
@@ -81,7 +83,7 @@ export const ShowView = memo(function ShowView({
   locked,
   unlockedWarning,
   isExpanded,
-  onToggleExpanded,
+  onToggleExpanded: toggleExpanded,
   openedEntryId,
   onRecordIntoStack,
   view,
@@ -91,9 +93,8 @@ export const ShowView = memo(function ShowView({
   darkOnly,
   onShowAllCues,
 }: ShowViewProps) {
-  const [createMarker] = useCreateMarkerEntryMutation()
-  const [renameMarker] = useRenameMarkerEntryMutation()
-  const [deleteMarker] = useDeleteMarkerEntryMutation()
+  const { stacks } = useShowStacks(projectId, savedStacks)
+  const { unsavedEntries, unsavedStacks } = useMarkedUnsaved(projectId, savedStacks)
 
   const drillStack = drillStackId != null ? stacks.find((s) => s.id === drillStackId) : null
   const onPlayhead = drillStackId != null && drillStackId === activeStackId
@@ -113,39 +114,43 @@ export const ShowView = memo(function ShowView({
     [goTo, drillStackId],
   )
 
+  // The open card is addressed in the stack as the desk has it.
+  const savedDrillStack = savedStacks.find((s) => s.id === drillStackId)
+  const onToggleExpanded = useCallback(
+    (entryId: number) => {
+      if (!refuseUnsavedPlace(savedDrillStack, entryId)) toggleExpanded(entryId)
+    },
+    [savedDrillStack, toggleExpanded],
+  )
+  const drill = useCallback((id: number) => (isUnsavedId(id) ? sayNotSavedYet() : onDrillStack(id)), [onDrillStack])
+
   // The names on every stack's rows, which a new separator's must differ from. A cue in no stack is
   // not among them and may share one.
   const existingRowNames = useMemo(() => new Set(stacks.flatMap((s) => s.cues.map((c) => c.name))), [stacks])
 
   // In-stack separators are marker *entries* (lighting7 cue model plan D12): a labelled row of
   // the stack's list with no cue, made, renamed and removed on the stack.
-  const handleAddMarker = useCallback(async () => {
+  const handleAddMarker = useCallback(() => {
     if (drillStackId == null) return
-    try {
-      await createMarker({
-        projectId,
-        stackId: drillStackId,
-        label: nextAvailableName('New Separator', existingRowNames),
-      }).unwrap()
-    } catch {
-      // Reported by errorToastMiddleware; caught here only to stop the unhandled rejection.
-    }
-  }, [drillStackId, projectId, createMarker, existingRowNames])
+    const label = nextAvailableName('New Separator', existingRowNames)
+    sendShowEdit(projectId, { op: 'addMarker', stackId: drillStackId, label }).catch(ignoreReportedError)
+  }, [drillStackId, projectId, existingRowNames])
 
   const handleMarkerRename = useCallback(
-    (entryId: number, label: string) => {
+    (entryId: number, label: string, gesture: string) => {
       if (drillStackId == null) return
-      renameMarker({ projectId, stackId: drillStackId, entryId, label })
+      // Typed before any pause, so none refuses it.
+      sendShowEdit(projectId, { op: 'renameMarker', stackId: drillStackId, entryId, label }, { held: true, gesture }).catch(ignoreReportedError)
     },
-    [projectId, drillStackId, renameMarker],
+    [projectId, drillStackId],
   )
 
   const handleMarkerDelete = useCallback(
     (entryId: number) => {
       if (drillStackId == null) return
-      deleteMarker({ projectId, stackId: drillStackId, entryId })
+      sendShowEdit(projectId, { op: 'removeMarker', stackId: drillStackId, entryId }).catch(ignoreReportedError)
     },
-    [projectId, drillStackId, deleteMarker],
+    [projectId, drillStackId],
   )
 
   if (drillStack) {
@@ -181,6 +186,7 @@ export const ShowView = memo(function ShowView({
         onShowDarkCues={onShowDarkCues}
         darkOnly={darkOnly}
         onShowAllCues={onShowAllCues}
+        unsavedEntries={unsavedEntries}
       />
     )
   }
@@ -191,10 +197,11 @@ export const ShowView = memo(function ShowView({
       projectId={projectId}
       stacks={stacks}
       activeStackId={activeStackId}
-      onDrillStack={(id) => onDrillStack(id)}
+      onDrillStack={drill}
       locked={locked}
       unlockedWarning={unlockedWarning}
       onShowDarkCues={onShowDarkCues}
+      unsavedStacks={unsavedStacks}
     />
   )
 })

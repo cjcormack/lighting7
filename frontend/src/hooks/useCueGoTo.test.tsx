@@ -9,6 +9,9 @@ vi.mock('../store/cueStacks', () => ({
   useGoToStackMutation: () => [goToStack],
 }))
 
+const toast = vi.hoisted(() => vi.fn())
+vi.mock('sonner', () => ({ toast }))
+
 import { useCueGoTo } from './useCueGoTo'
 
 const mkStack = (over: Partial<CueStack> = {}): CueStack => ({
@@ -88,6 +91,16 @@ describe('useCueGoTo', () => {
     render(<Host stacks={[{ ...act2, activeCueId: 5 }, mkStack({ activeCueId: 1 }), act3]} activeStackId={13} />)
     act(() => probe.goTo!.next(11, 80))
     expect(screen.getByText(/Act 1 stays on stage/)).toBeTruthy()
+  })
+
+  it('goes nowhere to a place the desk does not have there yet, though its cue is there already', () => {
+    render(<Host stacks={[mkStack({ activeCueId: 1 }), act2]} activeStackId={10} />)
+    act(() => probe.goTo!.next(11, 81))
+    act(() => probe.goTo!.goNow(11, 81))
+    expect(toast).toHaveBeenCalledTimes(2)
+    expect(toast).toHaveBeenLastCalledWith('Not saved yet', { id: 'not-saved-yet' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(goToStack).not.toHaveBeenCalled()
   })
 
   it('Cancel sends nothing', () => {

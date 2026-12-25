@@ -1,9 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import type { CueStack } from '@/api/cueStacksApi'
+import type { CueStack, CueStackInput } from '@/api/cueStacksApi'
+import type { ShowEdit } from '@/lib/showEdits/showEdits'
 
-const reorderStacks = vi.fn()
+const sendEdit = vi.fn((_edit: ShowEdit) => Promise.resolve<{ answer: unknown; requestIds: string[] }>({ answer: null, requestIds: [] }))
+vi.mock('./sendShowEdit', () => ({
+  sendShowEdit: (_projectId: number, edit: ShowEdit) => sendEdit(edit),
+  sendShowEdits: (_projectId: number, edits: ShowEdit[]) => Promise.all(edits.map((edit) => sendEdit(edit))),
+}))
 // The list's drag ends here; the test calls it as dnd-kit would.
 let dragEnd: ((event: { active: { id: number }; over: { id: number } | null }) => void) | undefined
 vi.mock('@dnd-kit/core', async (importOriginal) => {
@@ -17,18 +22,19 @@ vi.mock('@dnd-kit/core', async (importOriginal) => {
   }
 })
 
-vi.mock('@/store/cueStacks', () => ({
-  useCreateProjectCueStackMutation: () => [vi.fn(), { isLoading: false }],
-  useSaveProjectCueStackMutation: () => [vi.fn(), { isLoading: false }],
-  useDeleteProjectCueStackMutation: () => [vi.fn()],
-  useReorderCueStacksMutation: () => [reorderStacks],
-  useSortCueStackByCueNumberMutation: () => [vi.fn()],
+// The stack form saves here; the test calls it as the form would.
+let form: { open: boolean; onSave: (input: CueStackInput) => Promise<void> }
+vi.mock('@/components/cues/CueStackForm', () => ({
+  CueStackForm: (props: typeof form) => {
+    form = props
+    return null
+  },
 }))
-vi.mock('@/components/cues/CueStackForm', () => ({ CueStackForm: () => null }))
 vi.mock('./DeleteStackDialog', () => ({ DeleteStackDialog: () => null }))
 vi.mock('./StackFxAmountControl', () => ({ StackFxAmountControl: () => null }))
 vi.mock('@/components/cues/StackMovingChip', () => ({ StackMovingChip: () => null }))
 
+import { SaveDropped, saveQueue } from '@/lib/saveQueue'
 import { ShowOverview } from './ShowOverview'
 import { assignTargetNow, closeAssignToSurface } from '@/components/surfaces/AssignToSurface'
 
@@ -52,7 +58,7 @@ const mkStack = (over: Partial<CueStack>): CueStack => ({
 
 afterEach(() => {
   cleanup()
-  reorderStacks.mockClear()
+  sendEdit.mockClear()
   dragEnd = undefined
 })
 
@@ -121,14 +127,62 @@ describe('ShowOverview', () => {
     render(<ShowOverview projectId={1} stacks={stacks} activeStackId={null} onDrillStack={vi.fn()} />)
 
     act(() => dragEnd!({ active: { id: 4 }, over: { id: 2 } }))
-    expect(reorderStacks).toHaveBeenCalledWith({ projectId: 1, stackIds: [4, 2, 1, 3] })
+    expect(sendEdit).toHaveBeenCalledWith({ op: 'orderStacks', stackIds: [4, 2, 1, 3] })
 
-    reorderStacks.mockClear()
+    sendEdit.mockClear()
     act(() => dragEnd!({ active: { id: 3 }, over: { id: 1 } }))
-    expect(reorderStacks).toHaveBeenCalledWith({ projectId: 1, stackIds: [2, 4, 3, 1] })
+    expect(sendEdit).toHaveBeenCalledWith({ op: 'orderStacks', stackIds: [2, 4, 3, 1] })
 
-    reorderStacks.mockClear()
+    sendEdit.mockClear()
     act(() => dragEnd!({ active: { id: 1 }, over: { id: 2 } }))
-    expect(reorderStacks).not.toHaveBeenCalled()
+    expect(sendEdit).not.toHaveBeenCalled()
+  })
+
+  describe('the stack form', () => {
+    const input: CueStackInput = { name: 'Act 9', loop: false }
+    const create = () => fireEvent.click(screen.getByRole('button', { name: 'Create stack' }))
+    /** Saves a new stack, and answers with what the desk's word of it does. */
+    async function saveNew() {
+      let land = () => {}
+      sendEdit.mockReturnValueOnce(new Promise((resolve) => (land = () => resolve({ answer: { id: 77 }, requestIds: [] }))))
+      create()
+      await act(() => form.onSave(input))
+      return () => act(async () => land())
+    }
+
+    it.each(['a new stack', 'a stack’s settings'])('stays open on %s typed while saves are paused', async (what) => {
+      render(<ShowOverview projectId={1} stacks={[mkStack({ id: 2 })]} activeStackId={null} onDrillStack={vi.fn()} />)
+      if (what === 'a new stack') create()
+      else {
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Stack actions' }), { key: 'Enter' })
+        fireEvent.click(await screen.findByRole('menuitem', { name: 'Stack settings' }))
+      }
+      act(() => saveQueue.setOnline(false))
+      sendEdit.mockReturnValueOnce(Promise.reject(new SaveDropped('paused')))
+      await act(() => expect(form.onSave(input)).rejects.toBeInstanceOf(SaveDropped))
+      act(() => saveQueue.setOnline(true))
+      await act(() => expect(form.onSave(input)).resolves.toBeUndefined())
+    })
+
+    it('opens a new stack once the desk has it', async () => {
+      const onDrill = vi.fn()
+      render(<ShowOverview projectId={1} stacks={[]} activeStackId={null} onDrillStack={onDrill} />)
+      const land = await saveNew()
+      expect(onDrill).not.toHaveBeenCalled()
+      await land()
+      expect(onDrill).toHaveBeenCalledExactlyOnceWith(77)
+    })
+
+    it('opens no new stack over another view or form opened since', async () => {
+      const onDrill = vi.fn()
+      const view = render(<ShowOverview projectId={1} stacks={[]} activeStackId={null} onDrillStack={onDrill} />)
+      const landUnderForm = await saveNew()
+      create()
+      await landUnderForm()
+      const landAfterLeaving = await saveNew()
+      view.unmount()
+      await landAfterLeaving()
+      expect(onDrill).not.toHaveBeenCalled()
+    })
   })
 })

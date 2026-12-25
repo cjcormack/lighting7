@@ -8,8 +8,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { useCueDeletePreviewQuery, useDeleteCuesMutation } from '@/store/cues'
-import { trackHistoryWrites } from '@/store/restApi'
+import { useCueDeletePreviewQuery } from '@/store/cues'
+import { sendShowEdit } from '@/components/runner/sendShowEdit'
 import { entryUndoAction } from '@/components/history/historyActions'
 import { ignoreReportedError } from '@/store/errorToastMiddleware'
 import type { CueUses } from '@/api/cuesApi'
@@ -49,22 +49,18 @@ export function CueDeleteDialog({
     { projectId, cueIds },
     { skip: cues == null || cueIds.length === 0 },
   )
-  const [deleteCues, { isLoading: deleting }] = useDeleteCuesMutation()
 
   const confirm = () => {
     if (cues == null || cues.length === 0) return
     const ids = [...cueIds]
-    const writes = trackHistoryWrites(['deleteCues'])
-    deleteCues({ projectId, cueIds: ids })
-      .unwrap()
-      .then(() => {
+    sendShowEdit(projectId, { op: 'deleteCues', cueIds: ids })
+      .then(({ requestIds }) => {
         toast.success(cues.length === 1 ? `Deleted “${cues[0].name}”` : `Deleted ${plural(cues.length, 'cue')}`, {
-          action: entryUndoAction(projectId, writes.stop()),
+          action: entryUndoAction(projectId, requestIds),
         })
         onDeleted?.(ids)
       })
       .catch(ignoreReportedError)
-      .finally(() => writes.stop())
     onClose()
   }
 
@@ -106,7 +102,7 @@ export function CueDeleteDialog({
           <Button
             variant="destructive"
             onClick={confirm}
-            disabled={deleting || previewing || isError || preview == null}
+            disabled={previewing || isError || preview == null}
           >
             Delete
           </Button>

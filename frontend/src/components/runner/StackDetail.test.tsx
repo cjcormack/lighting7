@@ -15,11 +15,6 @@ import type { ShowTimeActBoundary } from '@/api/showTimeApi'
 
 const scrollIntoView = vi.fn()
 
-vi.mock('@/store/cueStacks', () => ({
-  useReorderCueStackCuesMutation: () => [vi.fn()],
-  useSortCueStackByCueNumberMutation: () => [vi.fn()],
-}))
-
 // Rows must carry `data-entry-row` — that attribute is the selector both scroll effects query, so
 // a probe without it would make them silently no-ops and every assertion here vacuous. Rows are
 // entries, so the probe is keyed by entry id.
@@ -61,7 +56,13 @@ vi.mock('./ShowMarkerRow', () => ({
 const showActs: { acts: ShowTimeActBoundary[] } = { acts: [] }
 vi.mock('@/store/showTime', () => ({ useShowActs: () => showActs.acts }))
 
-vi.mock('./StackTimeline', () => ({ StackTimeline: () => <div data-testid="timeline" /> }))
+const timelineProps: { unsavedEntries?: ReadonlySet<number> } = {}
+vi.mock('./StackTimeline', () => ({
+  StackTimeline: (p: { unsavedEntries?: ReadonlySet<number> }) => {
+    timelineProps.unsavedEntries = p.unsavedEntries
+    return <div data-testid="timeline" />
+  },
+}))
 vi.mock('./CueSheet', () => ({ CueSheet: () => <div data-testid="table" /> }))
 
 import { StackDetail } from './StackDetail'
@@ -107,6 +108,7 @@ interface Props {
   locked?: boolean
   unlockedWarning?: boolean
   view?: 'cards' | 'list' | 'timeline'
+  unsavedEntries?: ReadonlySet<number>
 }
 
 function view(p: Props = {}) {
@@ -129,6 +131,7 @@ function view(p: Props = {}) {
       onMarkerRename={vi.fn()}
       onMarkerDelete={vi.fn()}
       view={p.view}
+      unsavedEntries={p.unsavedEntries}
     />
     </MemoryRouter>
   )
@@ -147,6 +150,13 @@ afterEach(() => {
 })
 
 describe('StackDetail', () => {
+  it('hands the Timeline the entries not saved yet, as it does the Table and the cards', () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 1400 } as DOMRect)
+    const unsavedEntries = new Set([102])
+    render(view({ view: 'timeline', unsavedEntries }))
+    expect(timelineProps.unsavedEntries).toBe(unsavedEntries)
+  })
+
   it('renders standard cues as rows and markers as dividers', () => {
     render(view({ stack: mkStack({ cues: [cue(1), cue(2, { cueType: 'MARKER' })] }) }))
     expect(screen.getByTestId('cue-1')).toBeTruthy()

@@ -153,9 +153,9 @@ its PR and its section here.
 | 1 | Measure, and stop the waste | merged | `claude/dazzling-archimedes-7bmf54` | [#600](https://github.com/cjcormack/lighting7/pull/600) | c7563ce7 |
 | 2 | The Timeline draws at once | merged | `claude/stoic-fermi-kg4hfn` | [#607](https://github.com/cjcormack/lighting7/pull/607) | aaf8a15a |
 | 3 | Sheets redraw only what changed | merged | `claude/nifty-carson-99oof6` | [#610](https://github.com/cjcormack/lighting7/pull/610) | 5a2238e5 |
-| 4 | A cheaper commit | in review | `claude/youthful-brown-r5ok3v` | [#613](https://github.com/cjcormack/lighting7/pull/613) | cb17c13b |
-| 5 | Messages that name records | in review | `claude/funny-shannon-0juqog` | | |
-| 6 | Cue table and stack edits | planned | | | |
+| 4 | A cheaper commit | merged | `claude/youthful-brown-r5ok3v` | [#613](https://github.com/cjcormack/lighting7/pull/613) | 8ba0cfc2 |
+| 5 | Messages that name records | in review | `claude/funny-shannon-0juqog` | [#617](https://github.com/cjcormack/lighting7/pull/617) | 31dc2667 |
+| 6 | Cue table and stack edits | in review | `claude/bold-fermi-12li6o` | | |
 | 7 | Library and patch lists | planned | | | |
 | 8 | What the other sessions left slow | planned | | | |
 
@@ -425,6 +425,43 @@ views, where the stack list alone used to bring it. Session 6 draws it before th
 - **Docs:** the rule's doc from session 2 lists what now follows it.
 - **Checks:** `npm run check:quick`, and the cue and cue-stack package tests.
 
+**Measured** with `node scripts/ui-latency.mjs --dist <build>`, both builds on one desk (this session's) in one
+cloud container, *Sleeping Beauty* Act 1, the runs alternating before and after. *Before* is session 5, as
+it was before it was replayed onto `main` (`31dc2667`). Each column gives the three runs in order, and each time is a run's median.
+
+| Measure | Before | After |
+|---|---|---|
+| Cue table: Enter to the new name drawn | 220, 185, 203 ms | 32, 44, 37 ms |
+| Requests per cue-table edit | 4, 4, 4 | 1, 1, 1 |
+| Another Show window reloads, per cue edit | 0.03 MB in 1 request | 0.03 MB in 1 |
+| Timeline click to drawn | 34, 40, 37 ms | 40, 39, 41 ms |
+| The same, browser slowed four times | 150, 175, 204 ms | 206, 191, 182 ms |
+
+This session did not set out to change the last two rows. The slowed click was higher in two of the three pairs
+and lower in the third. The runs were repeated after the review's fixes, in the same order: the name drawn went from
+189, 153, 196 ms to 44, 41, 36 ms, and the slowed click from 191, 141, 188 ms to 174, 199, 177 ms, so its spread is
+the noise. In a browser with every save held back 1.5 seconds, a rename, a duplicate and a
+reorder were each drawn at the first look, 120 ms after the edit, and a refused rename went back with the desk's reason.
+
+**Where the plan was wrong:**
+
+- One request per edit holds for a cue's own fields. An edit that moves cues, or adds or renames a separator, also
+  reads where cues are in the script and where the acts start: both follow from the prompt book's anchors, and
+  a separator above a stack's first cue can name its act. An open Timeline reads its stack again too. Nothing drawn
+  in the table waits for them.
+- Not every new cue can draw first. One recorded from the programmer, a copy left in no stack and a cue added
+  from no stack wait for the desk (D3), and so does a busk stack put back in the running order.
+- A move or a deleted cue reaches several stacks, so these edits have one ledger a project, where the Timeline
+  has one a stack.
+- The GO bar and the phone's Current and Next cards draw the same list. They read it as the desk has it, because
+  an unsaved edit must not reach them (P1). So *Remove from stack* on one of those cards, which used to change
+  the card before the desk answered, now waits. The stack tabs, the Prompt Book's rail and the phone's cue list
+  draw it at once, less anything the desk has no id for.
+- For the same reason a cue moved to another stack cannot be armed, gone to or put in the programmer there until
+  the desk has moved it (*Not saved yet*). It can still be edited.
+- Moving several cues to another stack no longer stops at the first the desk refuses. Each is its own save, so the
+  rest go and the refused one is named.
+
 ### Session 7 — Library and patch lists
 
 - **Edits:** palettes, Looks, groups, the patch and the remaining sheets on the same rule. An edit whose
@@ -453,6 +490,8 @@ views, where the stack list alone used to bring it. Session 6 draws it before th
     dark for the whole stack. With them a real save is 2.0× its dry run, against 1.5×.
   - Session 5: another window's read after a cue edit does the same work, Move in dark for the whole stack
     included.
+  - Session 6: an edit that moves cues, or adds or renames a separator, still reads the script places and the show
+    time map after its answer.
 - **Budget:** 100 ms from click to drawn with the browser slowed four times, and still 50 ms at full speed.
 - **Tests:** redraw counts for whatever is fixed.
 - **Docs:** `frontend/docs/ui-kit.md` if a rule changes; `docs/observability-engineering.md` if replay does;

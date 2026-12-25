@@ -1,0 +1,39 @@
+{
+  "about": "Edits of a stack's list as the desk writes them (routes/projectCueStacks.kt, routes/cueNumbering.kt) and as the window draws them ahead of it (frontend/src/lib/showEdits/showEdits.ts). A row is a cue's name and number: `A 2` typed, `A (2)` auto, `A` none; `-- Interval` is a separator. What a case starts from gives no auto numbers, as those follow from the rest. `asks` is what a number placed ASK is refused with: its neighbours it reads out of order against.",
+  "cases": [
+    {"name": "a typed number moves the auto numbers after it", "stacks": {"Act 1": ["A", "B", "C"]}, "edit": {"op": "number", "cue": "B", "number": "4.5"}, "leaves": {"Act 1": ["A (1)", "B 4.5", "C (5)"]}},
+    {"name": "a number in order is typed where the cue is", "stacks": {"Act 1": ["A 1", "B 2", "C"]}, "edit": {"op": "number", "cue": "C", "number": "2.5", "placement": "ASK"}, "leaves": {"Act 1": ["A 1", "B 2", "C 2.5"]}},
+    {"name": "a number out of order asks, and writes nothing", "stacks": {"Act 1": ["A 1", "B 2", "C 3"]}, "edit": {"op": "number", "cue": "C", "number": "1.5", "placement": "ASK"}, "asks": {"previous": "2", "next": null}, "leaves": {"Act 1": ["A 1", "B 2", "C 3"]}},
+    {"name": "the auto numbers give way to a typed one, so it does not ask", "stacks": {"Act 1": ["A", "B", "C"]}, "edit": {"op": "number", "cue": "A", "number": "9.5", "placement": "ASK"}, "leaves": {"Act 1": ["A 9.5", "B (10)", "C (11)"]}},
+    {"name": "a number out of order can be kept where the cue is", "stacks": {"Act 1": ["A 1", "B 2", "C 3", "D"]}, "edit": {"op": "number", "cue": "C", "number": "1.5", "placement": "HERE"}, "leaves": {"Act 1": ["A 1", "B 2", "C 1.5", "D (4)"]}},
+    {"name": "a number moves its cue after the last below it", "stacks": {"Act 1": ["A 1", "-- Interval", "B 2", "C 3"]}, "edit": {"op": "number", "cue": "C", "number": "1.5", "placement": "BY_NUMBER"}, "leaves": {"Act 1": ["A 1", "C 1.5", "-- Interval", "B 2"]}},
+    {"name": "a number below every other moves its cue before the first", "stacks": {"Act 1": ["A 5", "B 6"]}, "edit": {"op": "number", "cue": "B", "number": "2", "placement": "BY_NUMBER"}, "leaves": {"Act 1": ["B 2", "A 5"]}},
+    {"name": "a number an auto cue shows is taken from it", "stacks": {"Act 1": ["A", "B", "C", "D"]}, "edit": {"op": "number", "cue": "D", "number": "2", "placement": "BY_NUMBER"}, "leaves": {"Act 1": ["A (1)", "D 2", "B (3)", "C (4)"]}},
+    {"name": "a number handed back is given by place", "stacks": {"Act 1": ["A 1", "B 7", "C"]}, "edit": {"op": "number", "cue": "B", "number": null}, "leaves": {"Act 1": ["A 1", "B (2)", "C (3)"]}},
+    {"name": "a cue between two numbers takes a decimal", "stacks": {"Act 1": ["A 1", "B 2", "C"]}, "edit": {"op": "order", "entries": ["A", "C", "B"]}, "leaves": {"Act 1": ["A 1", "C (1.5)", "B 2"]}},
+    {"name": "two cues between two numbers share the gap", "stacks": {"Act 1": ["A 1", "B 2", "C", "D"]}, "edit": {"op": "order", "entries": ["A", "C", "D", "B"]}, "leaves": {"Act 1": ["A 1", "C (1.3)", "D (1.7)", "B 2"]}},
+    {"name": "a cue before the first number counts from 0", "stacks": {"Act 1": ["A 1", "B 5", "C"]}, "edit": {"op": "order", "entries": ["C", "A", "B"]}, "leaves": {"Act 1": ["C (0)", "A 1", "B 5"]}},
+    {"name": "separators take a place and no number", "stacks": {"Act 1": ["A", "-- Interval", "B", "C"]}, "edit": {"op": "order", "entries": ["C", "A", "Interval", "B"]}, "leaves": {"Act 1": ["C (1)", "A (2)", "-- Interval", "B (3)"]}},
+    {"name": "an order that leaves some out puts them after", "stacks": {"Act 1": ["A", "B", "C"]}, "edit": {"op": "order", "entries": ["C"]}, "leaves": {"Act 1": ["C (1)", "A (2)", "B (3)"]}},
+    {"name": "Fix Order sorts the cues around the separators", "stacks": {"Act 1": ["A 3", "-- Interval", "B 1", "C 2"]}, "edit": {"op": "sort"}, "leaves": {"Act 1": ["B 1", "-- Interval", "C 2", "A 3"]}},
+    {"name": "Fix Order sorts by the auto numbers too", "stacks": {"Act 1": ["A 3", "B", "C 1"]}, "edit": {"op": "sort"}, "leaves": {"Act 1": ["C 1", "A 3", "B (4)"]}},
+    {"name": "Renumber types whole numbers down the cues named", "stacks": {"Act 1": ["A", "B", "-- Interval", "C", "D"]}, "edit": {"op": "renumber", "entries": ["B", "C"], "start": 10, "step": 5}, "leaves": {"Act 1": ["A (1)", "B 10", "-- Interval", "C 15", "D (16)"]}},
+    {"name": "a cue taken out closes the numbers up", "stacks": {"Act 1": ["A", "B", "C"]}, "edit": {"op": "remove", "entry": "B"}, "leaves": {"Act 1": ["A (1)", "C (2)"]}},
+    {"name": "a deleted cue goes from every stack", "stacks": {"Act 1": ["A", "B", "C"], "Act 2": ["D"]}, "edit": {"op": "delete", "cues": ["A", "D"]}, "leaves": {"Act 1": ["B (1)", "C (2)"], "Act 2": []}},
+    {"name": "a new separator goes last", "stacks": {"Act 1": ["A", "B"]}, "edit": {"op": "addMarker", "label": "Interval"}, "leaves": {"Act 1": ["A (1)", "B (2)", "-- Interval"]}},
+    {"name": "a separator with no label is called one", "stacks": {"Act 1": ["A"]}, "edit": {"op": "addMarker", "label": "  "}, "leaves": {"Act 1": ["A (1)", "-- Separator"]}},
+    {"name": "a separator is renamed", "stacks": {"Act 1": ["-- Interval", "A"]}, "edit": {"op": "renameMarker", "entry": "Interval", "label": "Act break"}, "leaves": {"Act 1": ["-- Act break", "A (1)"]}},
+    {"name": "a separator is deleted", "stacks": {"Act 1": ["-- Interval", "A"]}, "edit": {"op": "removeMarker", "entry": "Interval"}, "leaves": {"Act 1": ["A (1)"]}},
+    {"name": "a copy goes last with an auto number", "stacks": {"Act 1": ["A 1", "B 2"]}, "edit": {"op": "duplicate", "cue": "A"}, "leaves": {"Act 1": ["A 1", "B 2", "A (copy) (3)"]}},
+    {"name": "a cue added to another stack is in both", "stacks": {"Act 1": ["A 7"], "Act 2": ["B"]}, "edit": {"op": "add", "cue": "A", "to": "Act 2"}, "leaves": {"Act 1": ["A 7"], "Act 2": ["B (1)", "A (2)"]}},
+    {"name": "a cue moved takes its typed number", "stacks": {"Act 1": ["A", "B 7", "C"], "Act 2": ["D"]}, "edit": {"op": "move", "entry": "B", "to": "Act 2"}, "leaves": {"Act 1": ["A (1)", "C (2)"], "Act 2": ["D (1)", "B 7"]}},
+    {"name": "a cue moved with an auto number takes the next there", "stacks": {"Act 1": ["A", "B"], "Act 2": ["C"]}, "edit": {"op": "move", "entry": "A", "to": "Act 2"}, "leaves": {"Act 1": ["B (1)"], "Act 2": ["C (1)", "A (2)"]}}
+  ],
+  "settings": [
+    {"name": "a new stack takes the defaults", "saves": [{"name": "Act 1", "loop": false}], "leaves": {"name": "Act 1", "loop": false, "inRunningOrder": true, "releaseAtEnd": false, "continueAtEnd": false, "releaseTimeMs": 2000, "overShow": "ADDS"}},
+    {"name": "a rename keeps the run settings", "saves": [{"name": "Act 1", "loop": false, "continueAtEnd": true, "releaseTimeMs": 500}, {"name": "Act one", "loop": false}], "leaves": {"name": "Act one", "loop": false, "inRunningOrder": true, "releaseAtEnd": false, "continueAtEnd": true, "releaseTimeMs": 500, "overShow": "ADDS"}},
+    {"name": "a stack leaving the running order releases at its end", "saves": [{"name": "Act 1", "loop": false, "continueAtEnd": true}, {"name": "Act 1", "loop": false, "inRunningOrder": false}], "leaves": {"name": "Act 1", "loop": false, "inRunningOrder": false, "releaseAtEnd": true, "continueAtEnd": false, "releaseTimeMs": 2000, "overShow": "ADDS"}},
+    {"name": "one that loops does not", "saves": [{"name": "Act 1", "loop": true}, {"name": "Act 1", "loop": true, "inRunningOrder": false}], "leaves": {"name": "Act 1", "loop": true, "inRunningOrder": false, "releaseAtEnd": false, "continueAtEnd": false, "releaseTimeMs": 2000, "overShow": "ADDS"}},
+    {"name": "a busk stack back in the running order adds to the show", "saves": [{"name": "Chase", "loop": true, "inRunningOrder": false, "overShow": "REPLACES"}, {"name": "Chase", "loop": true, "inRunningOrder": true}], "leaves": {"name": "Chase", "loop": true, "inRunningOrder": true, "releaseAtEnd": false, "continueAtEnd": false, "releaseTimeMs": 2000, "overShow": "ADDS"}}
+  ]
+}

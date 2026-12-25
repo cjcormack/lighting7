@@ -1,11 +1,20 @@
 import { useCallback, useMemo } from 'react'
 import type { CueStack } from '@/api/cueStacksApi'
+import { drawnId, savedId } from '@/lib/showEdits/ledger'
 import { useFollowShow } from './useFollowShow'
 import { useLandCopies } from './useLandCopies'
 
-/** A sheet row's id for a stack entry. */
+const ROW_ID = 'entry:'
+
+/** A sheet row's id for a stack entry: one made here keeps its first, so its row is not drawn again as another once the desk saves it. */
 export function entryRowId(entryId: number): string {
-  return `entry:${entryId}`
+  return `${ROW_ID}${drawnId('entry', entryId)}`
+}
+
+/** The entry [entryRowId] gave [rowId] for, or null for any other row. */
+export function entryOfRow(rowId: string): number | null {
+  const id = rowId.startsWith(ROW_ID) ? Number(rowId.slice(ROW_ID.length)) : NaN
+  return Number.isFinite(id) ? savedId(id) : null
 }
 
 /** A sheet's scroller under [root]: `SheetTable` marks it. */

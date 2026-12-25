@@ -3,7 +3,7 @@ import type { StackCues } from '../api/stackTimelineApi'
 import { timelineLedger } from '../lib/stackTimeline/pendingEdits'
 import { store } from './index'
 import { cuesApi } from './cues'
-import { cueStacksApi, stackListRevision } from './cueStacks'
+import { cueStacksApi, landOnStackList } from './cueStacks'
 import { restApi, withRevision, withWritesHeld } from './restApi'
 
 /**
@@ -46,17 +46,17 @@ interface CachedRead {
   data?: unknown
 }
 
-function cachedReads(): CachedRead[] {
+export function cachedReads(): CachedRead[] {
   return Object.values(store.getState().api.queries).flatMap((read) => (read == null ? [] : [read as CachedRead]))
 }
 
 const CUE_DETAILS = new Set(['projectCue', 'projectCueCooked'])
 const STACK_READS = new Set(['cueStackTimeline', 'cueStackTimelineRig', 'cueStackMoveInDark'])
 
-/** Those of [cueIds] this window has read whole: open in an editor, or just closed. */
-export function openCuesOf(cueIds: Iterable<number>): number[] {
+/** Those of [cueIds] this window has read whole: open in an editor, or just closed. [pending], those with a read on its way. */
+export function openCuesOf(cueIds: Iterable<number>, pending = false): number[] {
   const read = new Set(
-    cachedReads().flatMap((r) => (CUE_DETAILS.has(r.endpointName ?? '') ? [(r.originalArgs as { cueId: number }).cueId] : [])),
+    cachedReads().flatMap((r) => (CUE_DETAILS.has(r.endpointName ?? '') && (!pending || r.status === 'pending') ? [(r.originalArgs as { cueId: number }).cueId] : [])),
   )
   return [...cueIds].filter((id) => read.has(id))
 }
@@ -102,6 +102,17 @@ const PLACE = ['cueStackId', 'cueStackName', 'entryId', 'sortOrder', 'autoAdvanc
 /** The newest save each cue, and each stack's dark plan, has landed from: an answer read before it is older. */
 const landed = new Map<string, number>()
 
+/** The newest save each stack's whole list has landed from (`store/showEdits.ts`). */
+const stacksLanded = new Map<number, number>()
+
+export function noteStackLanded(stackId: number, revision: number | undefined): void {
+  if (revision != null) stacksLanded.set(stackId, revision)
+}
+
+/** Whether a cue of [cueIds] has landed in [stackId]'s rows from a save after [revision]. */
+export const cuesLandedPast = (stackId: number, cueIds: Iterable<number>, revision: number | undefined): boolean =>
+  revision != null && [...cueIds].some((id) => (landed.get(`${stackId}|${id}`) ?? -1) > revision)
+
 function newest(key: string, revision: number | undefined): boolean {
   if (revision == null) return true
   if ((landed.get(key) ?? -1) > revision) return false
@@ -110,7 +121,7 @@ function newest(key: string, revision: number | undefined): boolean {
 }
 
 /** Whether [read] was made after every save an answer of [revision] holds, so has more in it. */
-function isPast(read: { revision?: number } | undefined, revision: number | undefined): boolean {
+export function isPast(read: { revision?: number } | undefined, revision: number | undefined): boolean {
   return revision != null && (read?.revision ?? 0) > revision
 }
 
@@ -141,12 +152,13 @@ export function landStackCues(projectId: number, stackId: number, answer: StackC
   if (asking('cueStackTimeline', ofStack) || asking('cueStackTimelineRig', ofStack)) again.push({ type: 'CueStackTimeline', id: stackId })
   if (asking('cueStackMoveInDark', ofStack)) again.push({ type: 'MoveInDark', id: stackId })
 
+  if (!isPast({ revision: stacksLanded.get(stackId) }, revision)) {
+    const byEntry = new Map(rows.map((row) => [row.entryId, row]))
+    landOnStackList(projectId, revision, (stacks) =>
+      rows.length === 0 ? stacks : stacks.map((s) => (s.id === stackId ? { ...s, cues: s.cues.map((row) => byEntry.get(row.entryId) ?? row) } : s)),
+    )
+  }
   const patches = [
-    cueStacksApi.util.updateQueryData('projectCueStackList', projectId, (stacks) => {
-      if (isPast({ revision: stackListRevision(projectId) }, revision)) return
-      const stack = stacks.find((s) => s.id === stackId)
-      if (stack != null) replaceIn(stack.cues, rows)
-    }),
     cueStacksApi.util.updateQueryData('cueStackTimeline', { projectId, stackId }, (read) => {
       if (!isPast(read, revision)) replaceIn(read.entries, entries)
     }),

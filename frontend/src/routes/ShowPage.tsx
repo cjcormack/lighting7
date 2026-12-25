@@ -17,6 +17,7 @@ import { RunMobile } from '../components/runner/mobile/RunMobile'
 import { useCueLocationLabels, useRunnerDisplay } from '../hooks/useRunnerDisplay'
 import { useMakeStackLive } from '../hooks/useMakeStackLive'
 import { useCueGoTo } from '../hooks/useCueGoTo'
+import { useListedStacks } from '../hooks/useShowStacks'
 import { CueGoToContext, stackOnStage } from '../components/runner/cueGoTo'
 import { NotInProductionLabel, ShowLockControl } from '../components/runner/ShowLockControl'
 import { ShowHeader } from '../components/ShowHeader'
@@ -90,6 +91,8 @@ export function ShowPage({ stackView = 'cards' }: { stackView?: CardsListView } 
   const { data: project, isLoading: projectLoading } = useProjectQuery(projectIdNum)
   const { data: stacks, isLoading: stacksLoading, isFetching: stacksFetching } =
     useProjectCueStackListQuery(projectIdNum)
+  // The tabs only open a stack, so they draw this window's own edits; what runs the show does not.
+  const listedStacks = useListedStacks(projectIdNum, stacks)
   const { data: programState } = useProjectProgramStateQuery(projectIdNum)
 
   const isShowActive = programState?.activeStackId != null
@@ -581,7 +584,7 @@ export function ShowPage({ stackView = 'cards' }: { stackView?: CardsListView } 
                 switcher, so neither has anything to say there. */}
             {drillStackId != null && (
               <StackTabStrip
-                stacks={stacks ?? []}
+                stacks={listedStacks}
                 selectedStackId={drillStackId}
                 liveStackId={activeStackId}
                 runnableStackCount={runnableStackCount}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useDispatch, useSelector, useStore } from 'react-redux'
 import { entryIdOfCue, type CueStack } from '../api/cueStacksApi'
+import { refuseUnsavedPlace } from '../components/runner/deskPlace'
 import {
   useAdvanceCueStackMutation,
   useActivateCueStackMutation,
@@ -380,9 +381,10 @@ export function useShowTransport({
   const setStandby = useCallback(
     (cueId: number, named?: number) => {
       if (activeStackId == null) return
-      // The desk arms an *entry* (lighting7 cue model plan P2): the one named when it is in this
-      // stack, else the first row in this stack that places the cue. The live entry is never
+      // The desk arms an *entry* (lighting7 cue model plan P2): the one named, and never another place
+      // of its cue, else the first row in this stack that places the cue. The live entry is never
       // armed; the same cue's other entry may be.
+      if (named != null && refuseUnsavedPlace(activeStack, named)) return
       const entryId = entryIdOfCue(activeStack, cueId, named)
       if (entryId == null || entryId === activeEntryId) return
       // Local dispatch for an instant highlight; the POST is what makes the desk, the tablet and

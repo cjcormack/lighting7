@@ -5,11 +5,15 @@ import type { CueTarget } from '@/api/cuesApi'
 import { useInclude } from '@/components/programmer/useInclude'
 import { publishIncludeSelection } from '@/store/includeSelection'
 import { replaceDeskSelectionTargets } from '@/store/selection'
+import { useProjectCueStackListQuery } from '@/store/cueStacks'
 import { useProgrammerElsewhere } from '@/store/windows'
 import { setShowInclude } from '@/lib/showInclude'
 import { PROGRAMMER_ELSEWHERE_TOAST_ID } from './CueActions'
+import { refuseUnsavedPlace } from './deskPlace'
 
 export interface TimelineEditCue {
+  /** The stack the cell is drawn in. */
+  stackId: number
   cueId: number
   entryId: number
   name: string
@@ -26,10 +30,12 @@ export function useTimelineEditInProgrammer(projectId: number) {
   const navigate = useNavigate()
   const { includeCue } = useInclude(projectId)
   const elsewhere = useProgrammerElsewhere(projectId)
+  const { data: stacks } = useProjectCueStackListQuery(projectId)
   return {
     elsewhere,
     edit: useCallback(
       async (cue: TimelineEditCue, target: CueTarget | null, targetName?: string) => {
+        if (stacks != null && refuseUnsavedPlace(stacks.find((s) => s.id === cue.stackId), cue.entryId)) return false
         const there = elsewhere
         const response = await includeCue(cue.cueId, cue.entryId)
         if (response == null) return false
@@ -55,7 +61,7 @@ export function useTimelineEditInProgrammer(projectId: number) {
         })
         return true
       },
-      [elsewhere, includeCue, navigate, projectId],
+      [elsewhere, includeCue, navigate, projectId, stacks],
     ),
   }
 }

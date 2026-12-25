@@ -1,5 +1,6 @@
 import { useRef } from 'react'
 import { isCueRow, type CueStackCueEntry } from '@/api/cueStacksApi'
+import { isUnsavedId } from '@/lib/showEdits/showEdits'
 
 /**
  * What the cue sheet's and the Timeline's bottom pane shows for a selection (show-view-fixes plan
@@ -11,6 +12,8 @@ import { isCueRow, type CueStackCueEntry } from '@/api/cueStacksApi'
 export type CuePaneContent =
   | { kind: 'cue'; rowId: string; cueId: number; entryId: number }
   | { kind: 'none' }
+  /** One cue, made here and not saved yet. */
+  | { kind: 'saving' }
   | { kind: 'several'; count: number }
   | { kind: 'markers'; count: number }
 
@@ -19,6 +22,8 @@ export function paneContentOf(rows: readonly { id: string; entry: CueStackCueEnt
   const cues = rows.filter((row) => isCueRow(row.entry))
   if (cues.length > 1) return { kind: 'several', count: cues.length }
   const [cue] = cues
+  // The desk has no cue to edit until it has saved one made here.
+  if (cue != null && isUnsavedId(cue.entry.id)) return { kind: 'saving' }
   if (cue != null && isCueRow(cue.entry)) return { kind: 'cue', rowId: cue.id, cueId: cue.entry.id, entryId: cue.entry.entryId }
   return rows.length > 0 ? { kind: 'markers', count: rows.length } : { kind: 'none' }
 }
@@ -41,6 +46,8 @@ export function paneBlankText(content: Exclude<CuePaneContent, { kind: 'cue' }>)
   switch (content.kind) {
     case 'none':
       return { title: 'No cue selected', detail: 'Select a cue to edit it here.' }
+    case 'saving':
+      return { title: 'Saving the cue', detail: 'It can be edited here once the desk has it.' }
     case 'several': {
       const all = content.count === 2 ? 'both' : `all ${COUNT_WORDS[content.count] ?? content.count}`
       return { title: `${content.count} cues selected`, detail: `The editor shows one cue at a time. The bar above acts on ${all}.` }

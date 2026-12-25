@@ -1,6 +1,11 @@
 import { SaveDropped } from './saveQueue'
 import { writesAnswered } from './writeOrder'
 
+/** A cue's number or follow in one place, by name. */
+export function entryField(projectId: number, entryId: number | null | undefined, field: 'number' | 'follow'): string {
+  return `${projectId}|entry ${entryId}|${field}`
+}
+
 /** One value sent, and still on its way or saved since the desk's own word of it. */
 export interface SentEntry {
   value: unknown

@@ -187,7 +187,7 @@ The **Program view** is the single surface for authoring *and* assembling cues: 
 - Timing: fade duration, fade curve, auto-advance delay
 - Metadata: cue number (Q1, Q2.5), notes
 
-**A stack's rows are its entries** (cue model plan session 1): each is either a cue's place in the stack (`cueType: 'STANDARD'`, a `CueStackCueRow`) or a **marker** (`cueType: 'MARKER'`, a `CueStackMarkerRow`) — a labelled visual separator *within* a stack, distinct from a SEPARATOR *stack* between stacks. A marker is an entry, not a cue: it has no cue id, is made, renamed and removed through `/cue-stacks/{sid}/markers` (`createMarkerEntry` / `renameMarkerEntry` / `deleteMarkerEntry`), and can be neither armed nor gone to. Every row carries `entryId`, which is what reorder, standby and go-to name and what the lists key on.
+**A stack's rows are its entries** (cue model plan session 1): each is either a cue's place in the stack (`cueType: 'STANDARD'`, a `CueStackCueRow`) or a **marker** (`cueType: 'MARKER'`, a `CueStackMarkerRow`) — a labelled visual separator *within* a stack, distinct from a SEPARATOR *stack* between stacks. A marker is an entry, not a cue: it has no cue id, is made, renamed and removed through `/cue-stacks/{sid}/markers` (`sendShowEdit`'s `addMarker` / `renameMarker` / `removeMarker`), and can be neither armed nor gone to. Every row carries `entryId`, which is what reorder, standby and go-to name and what the lists key on.
 
 ## Show URLs
 

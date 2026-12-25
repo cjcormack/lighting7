@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/dialog'
 import type { CueStack } from '../api/cueStacksApi'
 import { stackOnStage, type CueGoTo } from '../components/runner/cueGoTo'
+import { refuseUnsavedPlace } from '../components/runner/deskPlace'
 import { isInRunningOrder } from '../lib/runningOrder'
 import { useMakeStackLive } from './useMakeStackLive'
 import type { ShowBarState } from './useShowBarProps'
@@ -59,7 +60,7 @@ export function useCueGoTo({
   const ask = useCallback(
     (mode: Pending['mode'], stackId: number, entryId: number) => {
       const stack = stacks?.find((s) => s.id === stackId)
-      if (stack == null || !reaches(stackId)) return
+      if (stack == null || !reaches(stackId) || refuseUnsavedPlace(stack, entryId)) return
       const live = stackOnStage(stacks, activeStackId, stackId)
       if (live == null) {
         makeLive(stack, { entryId, mode })

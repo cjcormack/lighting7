@@ -1,4 +1,4 @@
-import type { CueStackCueRow, CueStackMarkerRow } from '@/api/cueStacksApi'
+import type { CueStack, CueStackCueRow, CueStackMarkerRow } from '@/api/cueStacksApi'
 
 // Rows of a stack's list for tests. Type-only imports, so this never touches the store.
 
@@ -43,6 +43,27 @@ export function markerRow(entryId: number, name = 'Marker', over: Partial<CueSta
     cueNumberAuto: false,
     notes: null,
     cueType: 'MARKER',
+    ...over,
+  }
+}
+
+/** A stack with nothing running. */
+export function stackRow(over: Partial<CueStack> = {}): CueStack {
+  return {
+    id: 10,
+    name: 'Act 1',
+    loop: false,
+    sortOrder: 0,
+    type: 'STACK',
+    label: null,
+    cues: [],
+    activeCueId: null,
+    nextCueId: null,
+    activeEntryId: null,
+    nextEntryId: null,
+    standbyEntryId: null,
+    canEdit: true,
+    canDelete: true,
     ...over,
   }
 }

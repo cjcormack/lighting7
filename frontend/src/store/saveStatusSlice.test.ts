@@ -135,6 +135,13 @@ describe('per-cue tracking', () => {
     expect(state.byCue[7]).toEqual({ pending: 0, savedTick: 1 })
   })
 
+  it('credits a stack edit to the cue it is of', () => {
+    const edit = lifecycle('fulfilled', { endpointName: 'showEdit' })
+    const originalArgs = { projectId: 1, edit: { op: 'cue', cueId: 7 } }
+    const state = run({ ...edit, meta: { ...edit.meta, arg: { ...edit.meta.arg, originalArgs } } })
+    expect(state.byCue[7]).toEqual({ pending: 0, savedTick: 1 })
+  })
+
   it('keeps one cue’s saves off another cue’s card', () => {
     // The whole point of the per-cue counters: editing Q1 must not make Q2's card say "Saved".
     const state = run(

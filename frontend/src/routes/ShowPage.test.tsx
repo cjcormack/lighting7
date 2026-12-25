@@ -56,15 +56,17 @@ vi.mock('../hooks/useContainerBand', () => ({
   useNarrowContainer: () => [vi.fn(), narrow.value],
   useContainerBand: () => [vi.fn(), 0],
 }))
-const stripProbe: { onSelectStack?: (s: CueStack) => void } = {}
+const stripProbe: { stacks?: number[]; onSelectStack?: (s: CueStack) => void } = {}
 vi.mock('../components/runner/StackTabStrip', () => ({
   StackTabStrip: (p: {
+    stacks: CueStack[]
     selectedStackId: number | null
     liveStackId: number | null
     onSelectStack: (s: CueStack) => void
     unlockedWarning?: boolean
   }) => {
     stripProbe.onSelectStack = p.onSelectStack
+    stripProbe.stacks = p.stacks.map((s) => s.id)
     return (
       <div
         data-testid="tab-strip"
@@ -231,6 +233,7 @@ vi.mock('../components/runner/ShowView', () => ({
 import { store } from '../store'
 import { lockRequested } from '../store/editLockSlice'
 import { ShowPage } from './ShowPage'
+import { resetShowLedgers, showLedger } from '../lib/showEdits/ledger'
 
 const mkStack = (over: Partial<CueStack> = {}): CueStack => ({
   id: 10,
@@ -288,6 +291,20 @@ function tree(entries: string[]) {
 function draw(entries: string[]) {
   return render(tree(entries))
 }
+
+describe('the tabs with an edit of the show not saved yet', () => {
+  it('are in the order just given them, and leave out a stack the desk has no id for', () => {
+    stacksState.data = [mkStack(), mkStack({ id: 11, name: 'Act 2', sortOrder: 1 })]
+    draw(['/projects/1/show/stacks/10'])
+    expect(stripProbe.stacks).toEqual([10, 11])
+    act(() => {
+      showLedger(1).add({ op: 'orderStacks', stackIds: [11, 10] })
+      showLedger(1).add({ op: 'createStack', input: { name: 'Act 3', loop: false } })
+    })
+    expect(stripProbe.stacks).toEqual([11, 10])
+    resetShowLedgers()
+  })
+})
 
 beforeEach(() => {
   stacksState.data = [mkStack(), mkStack({ id: 11, name: 'Act 2', sortOrder: 1 })]

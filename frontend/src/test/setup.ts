@@ -49,10 +49,12 @@ vi.mock('@reduxjs/toolkit', async (importOriginal) => {
 const { saveQueue } = await import('../lib/saveQueue')
 const { sentValues } = await import('../lib/saveQueue/sentValues')
 const { resetTimelineLedgers } = await import('../lib/stackTimeline/pendingEdits')
+const { resetShowLedgers } = await import('../lib/showEdits/ledger')
 afterEach(() => {
   saveQueue.reset()
   sentValues.reset()
   resetTimelineLedgers()
+  resetShowLedgers()
 })
 
 if (typeof document !== 'undefined') {
