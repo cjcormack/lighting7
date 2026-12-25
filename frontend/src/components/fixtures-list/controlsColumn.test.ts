@@ -4,8 +4,8 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('@/api/lightingApi', async () => (await import('@/test/backendMock')).lightingApiMock())
 
 import { COLUMN_DEFS, resolveCell, resolutionAttributeNames, resolutionChannels } from './columns'
-import { clampCommitToResolution, commitKeySuffix, planBatchWrites, type PlannedWrite } from './rowModel'
-import { aggregateCellValue } from './useRowValues'
+import { clampCommitToResolution, commitKeySuffix, planBatchWrites, type GroupRow, type PlannedWrite } from './rowModel'
+import { aggregateCellValue, buildCueRowCells, buildRowCells, controlTakers } from './useRowValues'
 import { cellValueFromParts, stagedPartFor } from './scopedCellValue'
 import { applyStagedValue } from './ownership'
 import { applyInOneStep, applyPlannedWrite, type CellWriters } from './useCellWriters'
@@ -13,6 +13,7 @@ import { buildSheetRows } from '../fixtureSheet/sheetRows'
 import { currentHistoryStep, type HistoryStep } from '../../lib/historyStep'
 import { chan, makeFixture, settingProp, sliderProp } from '@/test/fixtureFactories'
 import type { StagedValue } from './useRowOwnership'
+import type { Fixture } from '../../store/fixtures'
 
 /**
  * The Controls column: the channels no other column covers — the Fog Fury Jett's fog among them —
@@ -20,6 +21,7 @@ import type { StagedValue } from './useRowOwnership'
  */
 
 const fog = sliderProp('fog', 'atmosphere', chan(1), { displayName: 'Fog' })
+const fog2 = sliderProp('fog', 'atmosphere', chan(7), { displayName: 'Fog' })
 const macro = settingProp('macro', 'led_macro', chan(2), [
   { name: 'off', level: 0, displayName: 'Off' },
   { name: 'auto', level: 100, displayName: 'Auto' },
@@ -151,20 +153,31 @@ describe('the Controls column', () => {
       expect(stagedPartFor(res, 'wash-1', () => undefined)).toBeUndefined()
     })
 
-    it('lists only the controls every head shares, and is mixed where they differ', () => {
+    it('lists every head\'s controls, each settled by the heads that have it', () => {
       const a = resolveCell(fogJett.attributes, 'controls')!
-      const b = resolveCell([fog, macro], 'controls')!
-      const levels = new Map([[1, 255]])
+      const b = resolveCell([fog2, macro], 'controls')!
+      const levels = new Map([[1, 255], [2, 100]])
       const value = aggregateCellValue([a, b], (ref) => levels.get(ref.channelNo) ?? 0)
-      expect(value).toMatchObject({ kind: 'controls', controls: [{ attribute: fog }] })
+      expect(value).toMatchObject({
+        kind: 'controls',
+        isUniform: false,
+        controls: [
+          { attribute: fog, level: { min: 0, max: 255, isUniform: false } },
+          { attribute: macro, level: { min: 100, isUniform: true, option: macro.options[1] } },
+        ],
+      })
       const scoped = cellValueFromParts([a, b], [{ controls: new Map([['fog', 255]]), complete: true }, undefined])
       expect(scoped).toMatchObject({ kind: 'controls', isUniform: false })
     })
 
-    it('in a scope, shows nothing for a group whose only set control its members do not share', () => {
+    it('in a scope, reads a control only one head has as settled, and nothing where none is set', () => {
       const a = resolveCell(fogJett.attributes, 'controls')!
       const b = resolveCell(wash.attributes, 'controls')!
-      expect(cellValueFromParts([a, b], [undefined, { controls: new Map([['macro', 100]]), complete: true }])).toBeUndefined()
+      expect(cellValueFromParts([a, b], [undefined, { controls: new Map([['macro', 100]]), complete: true }])).toMatchObject({
+        isUniform: true,
+        controls: [{ attribute: fog }, { attribute: macro, level: { min: 100, isUniform: true } }, { attribute: timing }],
+      })
+      expect(cellValueFromParts([a, b], [undefined, undefined])).toBeUndefined()
     })
 
     it('shows a blind-staged level on a cell with one control', () => {
@@ -173,6 +186,59 @@ describe('the Controls column', () => {
       expect(applyStagedValue(live, { kind: 'level', value: 200 }, [res])).toMatchObject({
         controls: [{ attribute: fog, level: { min: 200, max: 200 } }],
       })
+    })
+  })
+
+  describe('a group whose members\' controls differ', () => {
+    const group = (...members: Fixture[]): GroupRow => ({ kind: 'group', id: 'group:Haze', name: 'Haze', members, isExpanded: false })
+    const controlsCell = (row: GroupRow, build = buildRowCells) => build(row, ['controls'])[0]
+    const mixed = group(fogJett, wash)
+
+    it('names the members that take a control not all of them have', () => {
+      expect(controlTakers(mixed, controlsCell(mixed))).toEqual(
+        new Map([['fog', ['jett-1']], ['macro', ['wash-1']], ['focusTiming', ['wash-1']]]),
+      )
+      const plain = group(fogJett, makeFixture('par-1', [dimmer]))
+      expect(controlTakers(plain, controlsCell(plain))).toEqual(new Map([['fog', ['jett-1']]]))
+    })
+
+    it('names nobody where every member shares the controls', () => {
+      const same = group(fogJett, makeFixture('jett-2', [fog2]))
+      expect(controlTakers(same, controlsCell(same))).toBeUndefined()
+    })
+
+    it('counts a control on a member\'s cells as that member\'s, and leaves it out of a cue\'s group row', () => {
+      const bar = makeFixture('bar-1', [dimmer], {
+        elements: [{ index: 0, key: 'bar-1.head-0', displayName: 'Head 1', attributes: [macro] }] as Fixture['elements'],
+      })
+      const row = group(fogJett, bar)
+      expect(controlTakers(row, controlsCell(row))).toEqual(new Map([['fog', ['jett-1']], ['macro', ['bar-1']]]))
+      expect(controlsCell(row, buildCueRowCells)).toMatchObject({
+        targetKeys: ['jett-1'],
+        keys: [{ targetKey: 'jett-1', attribute: 'fog' }],
+      })
+    })
+
+    it('names, for a cue\'s group row, a member whose control another column shows', () => {
+      const revolution = makeFixture('rev-1', [sliderProp('fanSpeed', 'other', chan(20))])
+      const hazer = makeFixture('hazer-1', [sliderProp('fanSpeed', 'speed', chan(30))])
+      const row = group(fogJett, revolution, hazer)
+      expect(controlTakers(row, controlsCell(row))?.get('fanSpeed')).toEqual(['rev-1'])
+      expect(controlTakers(row, controlsCell(row, buildCueRowCells), true)?.get('fanSpeed')).toEqual(['rev-1', 'hazer-1'])
+      const both = group(revolution, hazer)
+      expect(controlTakers(both, controlsCell(both, buildCueRowCells), true)).toBeUndefined()
+    })
+
+    it('writes each control to the members that have it, and releases every one', () => {
+      const written = (attribute: string, level: number) =>
+        planBatchWrites(mixed.members, 'controls', { kind: 'control', attribute, level }).map((p) => p.target.key)
+      expect(written('fog', 10)).toEqual(['jett-1'])
+      expect(written('macro', 100)).toEqual(['wash-1'])
+      expect(controlsCell(mixed).keys).toEqual([
+        { targetKey: 'jett-1', attribute: 'fog' },
+        { targetKey: 'wash-1', attribute: 'macro' },
+        { targetKey: 'wash-1', attribute: 'focusTiming' },
+      ])
     })
   })
 })

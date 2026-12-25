@@ -23,7 +23,6 @@ import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.slf4j.LoggerFactory
 import uk.me.cormack.lighting7.fixture.CommandIndex
-import uk.me.cormack.lighting7.fixture.FixtureAttributeCatalogue
 import uk.me.cormack.lighting7.fixture.GroupableFixture
 import uk.me.cormack.lighting7.fixture.TriggerIndex
 import uk.me.cormack.lighting7.fx.AttributeFamily
@@ -38,13 +37,13 @@ import uk.me.cormack.lighting7.fx.PaletteSnapshot
 import uk.me.cormack.lighting7.fx.TargetCoverage
 import uk.me.cormack.lighting7.fx.buildCueApplyData
 import uk.me.cormack.lighting7.fx.canonicalAttributeName
-import uk.me.cormack.lighting7.fx.fixtureCategoryFor
 import uk.me.cormack.lighting7.fx.maskAllows
 import uk.me.cormack.lighting7.fx.parseFamilies
 import uk.me.cormack.lighting7.fx.toAttributeMask
 import uk.me.cormack.lighting7.history.historyOwnEntry
 import uk.me.cormack.lighting7.models.*
 import uk.me.cormack.lighting7.show.Fixtures
+import uk.me.cormack.lighting7.show.takesAttribute
 import uk.me.cormack.lighting7.state.DbLane
 import uk.me.cormack.lighting7.state.State
 import java.util.UUID
@@ -847,7 +846,7 @@ private class TimelineBatch(
         val attribute = canonicalAttributeName(op.attribute.trim())
         if (attribute.isEmpty()) return problem("attribute is required")
         val heads = headsOf(target) ?: return problem("this rig has no ${target.discriminator} '${target.key}'")
-        if (heads.none { it.has(attribute) }) {
+        if (heads.none { it.takesAttribute(attribute) }) {
             return problem("${target.key} has no '$attribute' to set")
         }
         val value = op.value?.trim()
@@ -903,16 +902,9 @@ private class TimelineBatch(
         if (attribute == null) return null
         for (item in targets.items) {
             val heads = headsOf(item) ?: return "this rig has no ${item.discriminator} '${item.key}'"
-            if (heads.none { it.has(attribute) }) return "${item.key} has no '$attribute' for the effect to run on"
+            if (heads.none { it.takesAttribute(attribute) }) return "${item.key} has no '$attribute' for the effect to run on"
         }
         return null
-    }
-
-    /** Whether this head has [attribute]: `position` only where it has a pan or a tilt. */
-    private fun GroupableFixture.has(attribute: String): Boolean {
-        if (!canonicalAttributeName(attribute).equals("position", ignoreCase = true)) return fixtureCategoryFor(this, attribute) != null
-        val byName = FixtureAttributeCatalogue.of(this::class).byName
-        return "pan" in byName || "tilt" in byName
     }
 
     /** A layer of any cue of this project, as the batch found it where the stack holds it: what `settingsFrom` names. */

@@ -1494,12 +1494,16 @@ channel twice. A head can have several, so the cell is one resolution holding th
 level control is set when it is off 0 and a step control when its level selects an option; a head with
 one control reads it at 0 too, muted.
 
-- **Its editor lists the controls every head in the cell shares** (`ControlsCell`, `sharedControls`): a
+- **Its editor lists every control the cell's heads have between them** (`ControlsCell`, `controlsAcross`): a
   level is the sheet's `LevelControl`, a step the grid's `SettingCell`. Each commits that control alone,
   a `CellCommit` of kind `control` naming it, through the same `planBatchWrites` → `CellWriters` path as
   every cell, so it lands in Local, in a focused Look's rows and in a cue's own rows alike, and a head in
   the batch without that control is skipped. The commit throttle keys a control commit by its control
   (`commitKeySuffix`), so two controls set inside one window both land.
+- **A group whose members differ says who takes what** (`controlTakers`): a control that some members lack
+  reads *Only Jett 1, Jett 2* under its name, and a value set there goes to those members alone. Nothing is
+  added where every member shares the controls. A control's level is judged over the heads that have it, so a
+  fog machine's fog at 60 % beside a moving head reads as settled.
 - **A typed character lands where the marquee's heads share exactly one control**, a row of fog machines:
   it starts that control's percent field, or a step control's type-ahead. The level is written on Enter,
   not as it is typed, and Enter then closes the editor. Where the heads share several, or none, the
@@ -1515,9 +1519,11 @@ one control reads it at 0 too, muted.
   control in the cell.
 - **⌫ releases every control in the cell.**
 - **The cue editor's Values tab shows it wherever a row has a control**, as it shows every column a
-  row takes. A group row draws, reads and writes only the controls every member with controls has, each
-  written against the first member with it; ⌫ there releases every control row the group holds,
-  whichever member it was written against.
+  row takes. A group row lists every member's own controls, and one set there is one row on the group,
+  which the desk plays on every member that has the attribute, so *Only …* there also names a member that
+  shows it in another column (a hazer's fan speed). It leaves out a control its members have only on their
+  elements, which a group's own row cannot reach (`buildCueRowCells`). ⌫ there releases every control row
+  the group holds.
 
 ### The programmer's tables
 

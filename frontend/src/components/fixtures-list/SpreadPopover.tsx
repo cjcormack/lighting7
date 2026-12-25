@@ -35,6 +35,7 @@ import { applyInOneStep, lookPositionOf, useCellWriters, type CellWriters } from
 import type { ColumnKey } from './columns'
 import type { AttributeFamily } from '../../lib/attributeFamily'
 import type { ControlAttributeDescriptor } from '../../lib/controlAttributes'
+import { controlsAcross } from './useRowValues'
 import type { LocateTarget } from '../../store/locate'
 import type { SpreadBase } from '../../store/programmerOps'
 
@@ -121,14 +122,7 @@ interface SpreadPopoverProps {
 
 /** Every control the targets' Controls cells hold, once each by property name, in row order. */
 function controlsAmong(targets: readonly WriteTarget[]): ControlAttributeDescriptor[] {
-  const byName = new Map<string, ControlAttributeDescriptor>()
-  for (const target of targets) {
-    for (const { resolution } of resolveTargetCells(target, 'controls')) {
-      if (resolution.kind !== 'controls') continue
-      for (const attribute of resolution.attributes) if (!byName.has(attribute.name)) byName.set(attribute.name, attribute)
-    }
-  }
-  return [...byName.values()]
+  return controlsAcross(targets.flatMap((target) => resolveTargetCells(target, 'controls').map(({ resolution }) => resolution)))
 }
 
 /** A client-walked byte spread on [column]: one step per target [commitOf] fits, its cells as its steps over Cells. */

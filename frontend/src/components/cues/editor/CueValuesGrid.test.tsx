@@ -187,11 +187,11 @@ vi.mock('@tanstack/react-virtual', () => ({
 import { chan, colourProp, makeFixture, makePixelBar, positionProp, settingProp, sliderProp } from '@/test/fixtureFactories'
 import { store } from '@/store'
 import { lightingApi } from '@/api/lightingApi'
-import { CueRowStoreProvider, type CueTimelineSender } from './CueRowStore'
+import { CueRowStoreProvider, useCueRowStore, type CueTimelineSender } from './CueRowStore'
 import { usePressCue, type PressCue } from '@/components/press/pressCue'
 import { CueValuesGrid } from './CueValuesGrid'
 import { CueValuesViewProvider } from './CueValuesView'
-import { useCellWriters } from '@/components/fixtures-list/useCellWriters'
+import { cueCellWriters, useCellWriters } from '@/components/fixtures-list/useCellWriters'
 import { useMarqueeSpreadPlans } from '@/components/fixtures-list/SpreadPopover'
 import { EditorContextProvider } from '@/components/programmer/EditorContext'
 import { useSheetKeyboard } from '@/components/sheet/useSheetKeyboard'
@@ -750,6 +750,26 @@ describe('CueValuesGrid', () => {
     expect(history.undo).not.toHaveBeenCalled()
   })
 
+  it('takes a group\'s other axis from a member that has a position, not one that takes none of the row', async () => {
+    rig.fixtures = [
+      makeFixture('jett-1', [sliderProp('fog', 'atmosphere', chan(50))], { name: 'Jett', groups: ['Front'] }),
+      orbit('orbit-sr', 1),
+    ]
+    rig.groups = [{ name: 'Front', memberCount: 2, capabilities: [], symmetricMode: 'NONE', defaultOrder: 'NORMAL', memberKeys: ['jett-1', 'orbit-sr'] }]
+    data.cues.set(1, cue(1, []))
+    data.cooked.set(1, [{ ...layerRow('orbit-sr', 'position', '100,150'), targetType: 'group', sourceTargetType: 'group', sourceTargetKey: 'Front' }])
+    const probe: { store?: ReturnType<typeof useCueRowStore> } = {}
+    function Probe() {
+      probe.store = useCueRowStore()
+      return null
+    }
+    render(<Editor cueId={1}><Probe /></Editor>)
+    act(() => cueCellWriters(probe.store!, 'group').writePosition('Front', chan(5), chan(6), 40, undefined))
+    expect(await saved(1)).toEqual([
+      { targetType: 'group', targetKey: 'Front', attribute: 'position', value: '40,150', sortOrder: expect.any(Number) },
+    ])
+  })
+
   it('sends no programmer, channel or effect frame over a full editing pass (P2)', async () => {
     data.cues.set(1, cue(1, [{ targetType: 'fixture', targetKey: 'orbit-sr', attribute: 'dimmer', value: '10', sortOrder: 0 }]))
     data.cooked.set(1, [
@@ -1012,7 +1032,7 @@ describe('CueValuesGrid', () => {
     ])
   })
 
-  it('draws a group\'s Controls cell only for the controls its members share, and ⌫ there releases every member\'s', async () => {
+  it('draws a group\'s Controls cell with every member\'s controls, writes one as the group\'s row, and ⌫ releases them', async () => {
     const macro = settingProp('macro', 'led_macro', chan(51), [
       { name: 'off', level: 0, displayName: 'Off' },
       { name: 'auto', level: 100, displayName: 'Auto' },
@@ -1027,11 +1047,42 @@ describe('CueValuesGrid', () => {
       { targetType: 'group', targetKey: 'wash-1', attribute: 'macro', value: '100', sourceTargetType: 'group', sourceTargetKey: 'Haze' },
     ])
     render(<Editor cueId={1} />)
-    expect(cell(1, 'group:Haze', 'controls')).toHaveTextContent('—')
+    expect(cell(1, 'group:Haze', 'controls')).toHaveTextContent('macro Auto')
 
+    // The first member has no macro, and the last no fog: each is still one row on the group.
+    selectCell(1, 'group:Haze', 'controls')
+    fireEvent.keyDown(window, { key: 'Enter' })
+    const field = await screen.findByRole('spinbutton', { name: 'Fog percent' })
+    expect(document.querySelector('[data-control="fog"] [data-control-takers]')).toHaveTextContent('Only Jett')
+    expect(document.querySelector('[data-control="macro"] [data-control-takers]')).toHaveTextContent('Only Wash')
+    fireEvent.change(field, { target: { value: '50' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    const both: CueAttributeAssignment[] = [
+      { targetType: 'group', targetKey: 'Haze', attribute: 'macro', value: '100', sortOrder: 0 },
+      { targetType: 'group', targetKey: 'Haze', attribute: 'fog', value: '128', sortOrder: expect.any(Number) },
+    ]
+    expect(await saved(1)).toEqual(both)
+
+    data.cues.set(1, cue(1, [{ ...both[0], sortOrder: 0 }, { ...both[1], sortOrder: 1 }]))
+    fireEvent.keyDown(window, { key: 'Escape' })
     selectCell(1, 'group:Haze', 'controls')
     fireEvent.keyDown(window, { key: 'Backspace' })
-    expect(await saved(1)).toEqual([])
+    expect(await saved(2)).toEqual([])
+  })
+
+  it('names every member a group\'s control row plays on, one that shows it in another column too', async () => {
+    rig.fixtures = [
+      makeFixture('jett-1', [sliderProp('fog', 'atmosphere', chan(50), { displayName: 'Fog' })], { name: 'Jett', groups: ['Haze'] }),
+      makeFixture('rev-1', [sliderProp('fanSpeed', 'other', chan(60), { displayName: 'Fan' })], { name: 'Revolution', groups: ['Haze'] }),
+      makeFixture('hazer-1', [sliderProp('fanSpeed', 'speed', chan(70), { displayName: 'Fan' })], { name: 'Hazer', groups: ['Haze'] }),
+    ]
+    rig.groups = [{ name: 'Haze', memberCount: 3, capabilities: [], symmetricMode: 'NONE', defaultOrder: 'NORMAL', memberKeys: ['jett-1', 'rev-1', 'hazer-1'] }]
+    data.cues.set(1, cue(1, [{ targetType: 'group', targetKey: 'Haze', attribute: 'fanSpeed', value: '100', sortOrder: 0 }]))
+    render(<Editor cueId={1} />)
+    selectCell(1, 'group:Haze', 'controls')
+    fireEvent.keyDown(window, { key: 'Enter' })
+    await screen.findByRole('spinbutton', { name: 'Fan percent' })
+    expect(document.querySelector('[data-control="fanSpeed"] [data-control-takers]')).toHaveTextContent('Only Revolution, Hazer')
   })
 
   it('writes nothing for ⌫ over a cell the cue holds no own row on', async () => {

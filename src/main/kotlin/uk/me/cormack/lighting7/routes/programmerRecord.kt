@@ -175,7 +175,7 @@ internal fun writeRecordingIntoCue(
     mode: RecordMode,
     mask: Set<AttributeFamily>?,
     /**
-     * Fixture scope, as [targetInScope] reads it. Only [RecordMode.UPDATE_EXISTING] needs it
+     * Fixture scope, as [rowInScope] reads it. Only [RecordMode.UPDATE_EXISTING] needs it
      * explicitly: it is the one mode that deletes rows the recording does *not* name, so without
      * a scope guard "re-record these two heads" would clear the other ten. MERGE and REMOVE act
      * only on `recording.rows`, which the capture already filtered.
@@ -184,6 +184,8 @@ internal fun writeRecordingIntoCue(
 ): CueWriteOutcome {
     require(mode != RecordMode.CREATE) { "CREATE is handled by createCueFromRecording" }
 
+    val fixtures = state.show.fixtures
+    var rows = recording.rows
     val warnings = ArrayList<String>()
     // Timed children of either kind are never touched by Record; counted so the response can say
     // so rather than leaving the operator to wonder why a delayed layer survived a REMOVE.
@@ -201,8 +203,9 @@ internal fun writeRecordingIntoCue(
         RecordMode.CREATE -> error("unreachable")
 
         RecordMode.MERGE -> {
+            rows = fitMixedGroupRows(rows, storedValues(cue.attributeAssignments), fixtures)
             val existing = cue.attributeAssignments.associateBy { it.matchKey() }
-            for (row in recording.rows) {
+            for (row in rows) {
                 val match = existing[row.matchKey()]
                 if (match != null) {
                     match.value = row.value
@@ -223,12 +226,13 @@ internal fun writeRecordingIntoCue(
         }
 
         RecordMode.REMOVE -> {
+            rows = fitMixedGroupRows(rows, storedValues(cue.attributeAssignments), fixtures)
             for (layer in recording.layers) {
                 cue.layers.toList()
                     .filter { !it.isTimed && it.isSameLayerAs(layer) }
                     .forEach { it.delete() }
             }
-            val doomed = recording.rows.map { it.matchKey() }.toSet()
+            val doomed = rows.map { it.matchKey() }.toSet()
             for (row in cue.attributeAssignments.toList()) {
                 if (row.matchKey() in doomed) {
                     row.delete()
@@ -248,7 +252,7 @@ internal fun writeRecordingIntoCue(
                 } catch (_: Exception) {
                     continue
                 }
-                val shadowed = recording.rows.filter {
+                val shadowed = rows.filter {
                     it.targetType == TargetRef.Fixture.TYPE &&
                         canonicalAttributeName(it.attribute) == attribute &&
                         it.targetKey in members
@@ -264,12 +268,14 @@ internal fun writeRecordingIntoCue(
 
         RecordMode.UPDATE_EXISTING -> {
             val replaced = ArrayList<DaoCueAttributeAssignment>()
+            val kept = ArrayList<DaoCueAttributeAssignment>()
             for (row in cue.attributeAssignmentsInOrder()) {
                 // Scope first, and checked before the mask so the count the operator sees names
-                // the narrowing they chose. A group row survives unless *every* member is in the
-                // selection — replacing one would rewrite the value for heads outside it.
-                if (!targetInScope(state.show.fixtures, row.toDto().target, scope)) {
+                // the narrowing they chose. A group row survives unless every member it plays on
+                // is in the selection — replacing one would rewrite the value for heads outside it.
+                if (!rowInScope(fixtures, row.toDto().target, row.attribute, row.value, scope)) {
                     outOfScope++
+                    kept += row
                     continue
                 }
                 val group = familyForRow(state.show.fixtures, row.toDto())
@@ -278,13 +284,15 @@ internal fun writeRecordingIntoCue(
                 // turn a scoped re-record into a delete of rows it can't classify.
                 if (mask != null && !maskAllows(mask, group)) {
                     outOfMask++
+                    kept += row
                     continue
                 }
                 replaced += row
             }
             // A replaced row recorded again is written over, keeping its uuid; it ends as a fresh
             // insert would. The rest of the replaced rows go, and every one counts as removed.
-            val pairing = pairByKey(replaced, recording.rows, { it.rowKey }, { it.rowKey })
+            rows = fitMixedGroupRows(rows, storedValues(kept), fixtures)
+            val pairing = pairByKey(replaced, rows, { it.rowKey }, { it.rowKey })
             pairing.unmatched.forEach { it.delete() }
             removed += replaced.size
             for ((row, stored) in pairing.pairs) {
@@ -315,7 +323,7 @@ internal fun writeRecordingIntoCue(
         created = false,
         assignmentsWritten = written,
         assignmentsRemoved = removed,
-        groupRowsEmitted = recording.rows.count { it.targetType == TargetRef.Group.TYPE },
+        groupRowsEmitted = rows.count { it.targetType == TargetRef.Group.TYPE },
         fxWritten = fxWrite.fx,
         layersWritten = fxWrite.layers,
         preserved = ProgrammerPreservedCounts(
@@ -329,6 +337,10 @@ internal fun writeRecordingIntoCue(
         fxChildren = fxWrite.children,
     )
 }
+
+/** [assignments]' values as [fitMixedGroupRows] reads what a cue holds. */
+private fun storedValues(assignments: Iterable<DaoCueAttributeAssignment>): Map<Pair<TargetRef, String>, String> =
+    assignments.associate { (TargetRef.of(it.targetType, it.targetKey) to canonicalAttributeName(it.attribute)) to it.value }
 
 /** How many layers and how many FX a write wrote, and [CueWriteOutcome.fxChildren]. */
 private data class FxChildrenWrite(val layers: Int, val fx: Int, val children: List<String?>)
@@ -667,7 +679,7 @@ private fun shadowingCoverage(
 
 private fun familyForAdHocChild(state: State, effect: DaoCueAdHocFxEntity): AttributeFamily? {
     val attribute = effect.attribute ?: return null
-    val fixture = state.show.fixtures.referenceFixtureFor(effect.target) ?: return null
+    val fixture = state.show.fixtures.referenceFixtureFor(effect.target, attribute) ?: return null
     return uk.me.cormack.lighting7.fx.familyForFxAttribute(fixture, attribute)
 }
 

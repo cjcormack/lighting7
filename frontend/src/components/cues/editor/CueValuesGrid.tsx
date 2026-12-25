@@ -24,7 +24,7 @@ import {
   type Row,
   type RowId,
 } from '@/components/fixtures-list/rowModel'
-import { buildCueRowCells, sharedControls } from '@/components/fixtures-list/useRowValues'
+import { buildCueRowCells } from '@/components/fixtures-list/useRowValues'
 import { applyPlannedWrite, cueCellWriters, useCellWriters } from '@/components/fixtures-list/useCellWriters'
 import { EditorContextProvider } from '@/components/programmer/EditorContext'
 import { SelectionBar } from '@/components/sheet/SelectionBar'
@@ -648,11 +648,10 @@ function expandRows(rows: readonly Row[]) {
  * `w 255` over a mixed group would black out its RGB heads. The RGBW heads take the fold as an
  * RGB white, the live arm's answer for a mixed group too.
  *
- * A control is written only where every member with controls has it: the group's cell draws no
- * other.
+ * A control some members lack is still one row: the desk plays a group row on the members that have
+ * its attribute and skips the rest.
  */
 function writeGroupRow(writers: ReturnType<typeof cueCellWriters>, row: GroupRow, col: ColumnKey, commit: CellCommit) {
-  if (commit.kind === 'control' && !groupControls(row, col).some((control) => control.name === commit.attribute)) return
   const foldsWhite = (member: GroupRow['members'][number]) => {
     const resolution = resolveCell(member.attributes, col)
     return resolution?.kind === 'colour' && !resolution.attribute.whiteChannel
@@ -671,13 +670,6 @@ function writeGroupRow(writers: ReturnType<typeof cueCellWriters>, row: GroupRow
     })
     return
   }
-}
-
-/** The controls a group row's Controls cell draws: those every member with controls has. */
-function groupControls(row: GroupRow, col: ColumnKey) {
-  return sharedControls(
-    row.members.map((member) => resolveCell(member.attributes, col)).filter((res) => res?.kind === 'controls'),
-  )
 }
 
 /**

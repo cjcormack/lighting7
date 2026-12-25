@@ -1205,12 +1205,12 @@ lands exactly what the cell drew. For the families named (all by default):
    its members' and their cells' rows, or a fixture's and its cells' — are dropped, and the destination
    cooked without them.
 2. Each head and attribute where that differs from the source gets an own row: the source's `pal:`
-   reference where its value is one (on a group's row too), else the literal. A literal the
-   destination already lands writes nothing, so two cues layering one Look paste to no rows. A group
-   destination whose members all want one value gets one row on the group; cells always get a row
-   each. The result is cooked again, and any head it does not land gets a row of its own, a literal on
-   the second pass (a reference resolving to another property per head, a group row another group's
-   beats).
+   reference where its value is one (on a group's row too), else the literal. A literal the destination
+   already lands writes nothing, so two cues layering one Look paste to no rows. A group destination
+   gets one row on the group where the members that have the attribute all want one value (for a
+   reference, every member); cells always get a row each. The result is cooked again, and any head it
+   does not land gets a row of its own, a literal on the second pass (a reference resolving to another
+   property per head, a group row another group's beats).
 3. A head **dark** in the source — a level of 0 as `HeadIntensity` reads a head (its dimmers, else its
    parent's, else a dimmerless head's colour mix), a level nothing sets counting as 0 in a cue composed
    alone — and lit in the destination is written dark: its dimmers at 0, else each lit emitter at

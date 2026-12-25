@@ -1,5 +1,6 @@
 package uk.me.cormack.lighting7.routes
 
+import uk.me.cormack.lighting7.fx.PaletteReferences
 import uk.me.cormack.lighting7.models.timingOf
 import uk.me.cormack.lighting7.models.storedTiming
 import uk.me.cormack.lighting7.fixture.TriggerIndex
@@ -62,6 +63,8 @@ import uk.me.cormack.lighting7.models.LookRowDto
 import uk.me.cormack.lighting7.models.FxTargetsRef
 import uk.me.cormack.lighting7.models.TargetRef
 import uk.me.cormack.lighting7.show.Fixtures
+import uk.me.cormack.lighting7.show.membersTaking
+import uk.me.cormack.lighting7.show.referenceFixtureFor
 import uk.me.cormack.lighting7.state.State
 import java.util.UUID
 import java.time.Duration
@@ -517,14 +520,22 @@ internal fun DaoLook.layerSource(): LayerSource = LayerSource.look(id.value, uui
 /**
  * The targets this Look names itself — every row's and every effect's, distinct, in row order —
  * keeping only those that resolve in the live patch: the fixtures and groups a press of it lands
- * on. A row on a fixture that is no longer patched contributes nothing rather than failing, the
+ * on. A literal group row names the members with its attribute, the ones it lands on. A row on a fixture that is no longer patched contributes nothing rather than failing, the
  * `PaletteResolver` rule (an unsupported head contributes nothing, never a default). With no live
  * patch ([fixtures] null, a project that is not running) every named target is kept. Must be called
  * inside a transaction.
  */
 internal fun DaoLook.ownTargets(fixtures: Fixtures?): List<CueTargetDto> {
     val named = LinkedHashSet<CueTargetDto>()
-    rows.forEach { row -> if (row.target != null) named.add(CueTargetDto(row.targetType, row.targetKey)) }
+    rows.forEach { row ->
+        val group = row.target as? TargetRef.Group
+        val takers = if (group == null || fixtures == null || PaletteReferences.isReference(row.value)) emptyList()
+            else fixtures.membersTaking(group.key, row.attribute)
+        when {
+            takers.isNotEmpty() -> takers.mapTo(named) { CueTargetDto(TargetRef.Fixture.TYPE, it.key) }
+            row.target != null -> named.add(CueTargetDto(row.targetType, row.targetKey))
+        }
+    }
     effects.forEach { effect -> effect.target?.items?.mapTo(named) { CueTargetDto(it) } }
     if (fixtures == null) return named.toList()
     return named.filter { target ->
@@ -1110,8 +1121,7 @@ internal fun DaoLook.derivedFamilyGroups(fixtures: Fixtures): Set<AttributeFamil
             is TargetRef.Fixture -> runCatching {
                 fixtures.untypedGroupableFixture(elementKey ?: target.key)
             }.getOrNull()
-            is TargetRef.Group -> runCatching { fixtures.untypedGroup(target.key) }.getOrNull()
-                ?.fixtures?.filterIsInstance<uk.me.cormack.lighting7.fixture.Fixture>()?.firstOrNull()
+            is TargetRef.Group -> fixtures.referenceFixtureFor(target, canonical)
             // A row with no target contributes no family. It cannot happen for data this version
             // wrote — a Look row is always bound — and a row left by an older database has nothing
             // to classify it against now that the editor hint is gone.

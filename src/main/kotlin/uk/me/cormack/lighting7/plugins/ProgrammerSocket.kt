@@ -52,6 +52,7 @@ import uk.me.cormack.lighting7.routes.heldOutsideSource
 import uk.me.cormack.lighting7.routes.resolveLayerSource
 import uk.me.cormack.lighting7.models.sceneryStateObject
 import kotlinx.coroutines.flow.transform
+import uk.me.cormack.lighting7.show.referenceFixtureFor
 import uk.me.cormack.lighting7.state.ProgrammerTempo
 import uk.me.cormack.lighting7.state.ProgrammerScenery
 import uk.me.cormack.lighting7.state.State
@@ -1694,11 +1695,7 @@ object ProgrammerHandler {
             } catch (_: Exception) {
                 return null
             }
-            is TargetRef.Group -> try {
-                state.show.fixtures.untypedGroup(target.key).fixtures.firstOrNull() as? Fixture
-            } catch (_: Exception) {
-                return null
-            } ?: return null
+            is TargetRef.Group -> state.show.fixtures.referenceFixtureFor(target, attribute) ?: return null
         }
         val resolved = AttributeChannelWriter.resolveAttribute(fixture, attribute) ?: return null
         return CueAssignmentResolver.parseAssignmentValue(

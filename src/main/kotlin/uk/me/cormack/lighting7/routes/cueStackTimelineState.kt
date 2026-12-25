@@ -24,6 +24,8 @@ import uk.me.cormack.lighting7.models.CueTargetDto
 import uk.me.cormack.lighting7.models.FxTargetsRef
 import uk.me.cormack.lighting7.models.TargetRef
 import uk.me.cormack.lighting7.show.Fixtures
+import uk.me.cormack.lighting7.show.referenceFixtureFor
+import uk.me.cormack.lighting7.show.takesAttribute
 import java.awt.Color
 import java.util.UUID
 
@@ -147,7 +149,7 @@ private fun RigCueCook.at(key: String, attribute: String): Assignment? = rows[ke
 /**
  * Plans §3.3's steps 1–3 for one copy: the destination's own rows for [families] dropped, the
  * destination cooked again, and a row written for each head and attribute where it then differs from
- * the source — one on the target where every head it reaches wants the same, a `pal:` reference kept
+ * the source — one on the target where every head it lands on wants the same, a `pal:` reference kept
  * as one. A head dark in the source and lit here is written dark. Each plan is cooked and checked,
  * and a head the rows do not land is given a literal row of its own.
  */
@@ -179,15 +181,17 @@ internal class StateCopyPlanner(
         fun add(type: String, key: String, attribute: String, value: String) {
             added[cueRowKey(type, key, attribute)] = CueAttributeAssignmentDto(type, key, attribute, value)
         }
-        val directSet = map.direct.toSet()
         for (attribute in desired.keys.map { it.second }.distinct()) {
-            val wants = map.direct.map { desired[it to attribute] }
-            val oneRow = map.to is TargetRef.Group && wants.all { it != null } && wants.distinct().size == 1
-            if (oneRow && map.direct.any { !desired.getValue(it to attribute).sameAs(base.at(it, attribute)) }) {
+            // A group's literal lands on the members with the attribute; a reference can land on any under another.
+            val reached = if (map.direct.any { desired[it to attribute]?.reference != null }) map.direct
+                else map.direct.filter { headTakes(it, attribute) }
+            val wants = reached.map { desired[it to attribute] }
+            val oneRow = map.to is TargetRef.Group && wants.isNotEmpty() && wants.all { it != null } && wants.distinct().size == 1
+            if (oneRow && reached.any { !desired.getValue(it to attribute).sameAs(base.at(it, attribute)) }) {
                 add(map.to.discriminator, map.to.key, attribute, wants.first()!!.stored)
             }
             for (pair in map.pairs) {
-                if (oneRow && pair.to in directSet) continue
+                if (oneRow && pair.to in reached) continue
                 val want = desired[pair.to to attribute] ?: continue
                 if (!want.sameAs(base.at(pair.to, attribute))) add(TargetRef.Fixture.TYPE, pair.to, attribute, want.stored)
             }
@@ -236,7 +240,7 @@ internal class StateCopyPlanner(
         val destKeys = map.pairs.mapTo(HashSet()) { it.to }
         val notCopied = sourceCook.fx
             .filter { reach -> reach.heads.any(sourceKeys::contains) && !(reach.via == null && reach.targets == FxTargetsRef.Single(map.from)) }
-            .filter { reach -> inMask(fxFamilyOf(reach.attribute, reach.heads.first(sourceKeys::contains))) }
+            .filter { reach -> inMask(reach.heads.filter(sourceKeys::contains).firstNotNullOfOrNull { fxFamilyOf(reach.attribute, it) }) }
             .filter { reach ->
                 landed.fx.none { it.fxType == reach.fxType && it.attribute == reach.attribute && it.via == reach.via && it.heads.any(destKeys::contains) }
             }
@@ -254,6 +258,9 @@ internal class StateCopyPlanner(
         )
     }
 
+    private fun headTakes(headKey: String, attribute: String): Boolean =
+        runCatching { fixtures.untypedGroupableFixture(headKey).takesAttribute(attribute) }.getOrDefault(false)
+
     /** An FX's family on [headKey], by its attribute; null where the rig cannot say. */
     fun fxFamilyOf(attribute: String?, headKey: String?): AttributeFamily? {
         if (attribute == null || headKey == null) return null
@@ -262,23 +269,20 @@ internal class StateCopyPlanner(
         return fixtureCategoryFor(head, attribute)?.first?.family()
     }
 
-    /** A stored effect's family, by its attribute on its target's first head, else by the family it names. */
+    /** A stored effect's family, by its attribute on its target's first head with it, else by the family it names. */
     fun fxFamilyOf(effect: CueAdHocFxDto): AttributeFamily? {
         val headKey = when (effect.targetType) {
-            TargetRef.Group.TYPE -> runCatching { fixtures.untypedGroup(effect.targetKey).fixtures.firstOrNull()?.targetKey }.getOrNull()
+            TargetRef.Group.TYPE -> effect.attribute?.let { fixtures.referenceFixtureFor(TargetRef.Group(effect.targetKey), it) }?.targetKey
             else -> effect.targetKey
         }
         return fxFamilyOf(effect.attribute, headKey)
             ?: AttributeFamily.entries.firstOrNull { it.name.equals(effect.family, ignoreCase = true) }
     }
 
-    /** A stored row's family, read off its target's first head; null where the rig cannot say. */
+    /** A stored row's family, read off its target's first head with the attribute; null where the rig cannot say. */
     fun rowFamily(row: CueAttributeAssignmentDto): AttributeFamily? {
         if (canonicalAttributeName(row.attribute).equals("position", ignoreCase = true)) return AttributeFamily.POSITION
-        val head = when (row.targetType) {
-            TargetRef.Group.TYPE -> runCatching { fixtures.untypedGroup(row.targetKey).fixtures.firstOrNull() }.getOrNull()
-            else -> runCatching { fixtures.untypedGroupableFixture(row.targetKey) }.getOrNull()
-        } ?: return null
+        val head = fixtures.referenceFixtureFor(row.target, row.attribute) ?: return null
         return fixtureCategoryFor(head, row.attribute)?.first?.family()
     }
 

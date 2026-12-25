@@ -136,12 +136,50 @@ export function buildRowCells(row: Row, visibleColumns: readonly ColumnKey[]): R
  * The cells a row draws in the cue editor's Values grid: [buildRowCells]'s, less a group row's
  * columns that its members take only on their cells. A group row there edits the group's **own**
  * row, written against a member's own properties (`writeGroupRow`), so a column reached only
- * through the members' elements would draw a cell whose commit lands nowhere.
+ * through the members' elements would draw a cell whose commit lands nowhere. Its Controls cell, which
+ * lists every member's controls, drops the elements' for the same reason.
  */
 export function buildCueRowCells(row: Row, visibleColumns: readonly ColumnKey[]): RowCell[] {
   const cells = buildRowCells(row, visibleColumns)
   if (row.kind !== 'group') return cells
-  return cells.filter((cell) => row.members.some((member) => resolveCell(member.attributes, cell.col) != null))
+  const memberKeys = new Set(row.members.map((member) => member.key))
+  return cells
+    .filter((cell) => row.members.some((member) => resolveCell(member.attributes, cell.col) != null))
+    .map((cell) => {
+      if (cell.col !== 'controls' || cell.targetKeys.every((key) => memberKeys.has(key))) return cell
+      return {
+        col: cell.col,
+        resolutions: cell.resolutions.filter((_, i) => memberKeys.has(cell.targetKeys[i])),
+        targetKeys: cell.targetKeys.filter((key) => memberKeys.has(key)),
+        keys: cell.keys.filter((key) => memberKeys.has(key.targetKey)),
+      }
+    })
+}
+
+/**
+ * Which members of a group take each control in its Controls cell, by property name, for the
+ * controls that not every member takes. Undefined where they all share the same controls.
+ *
+ * [asGroupRow] is the cue editor's group row, which the desk plays on every member whose own
+ * attributes have the name, even one where another column shows it (a hazer's `fanSpeed`, in Speed).
+ */
+export function controlTakers(row: Row, cell: RowCell, asGroupRow = false): ReadonlyMap<string, readonly string[]> | undefined {
+  if (row.kind !== 'group' || cell.col !== 'controls') return undefined
+  const takes = row.members.map((member) => {
+    if (asGroupRow) return { member: member.name, names: new Set((member.attributes ?? []).map((a) => a.name)) }
+    const heads = new Set([member.key, ...(member.elements ?? []).map((element) => element.key)])
+    const names = new Set<string>()
+    cell.resolutions.forEach((resolution, i) => {
+      if (heads.has(cell.targetKeys[i])) for (const name of resolutionAttributeNames(resolution)) names.add(name)
+    })
+    return { member: member.name, names }
+  })
+  const out = new Map<string, readonly string[]>()
+  for (const { name } of controlsAcross(cell.resolutions)) {
+    const takers = takes.filter(({ names }) => names.has(name))
+    if (takers.length < takes.length) out.set(name, takers.map(({ member }) => member))
+  }
+  return out.size > 0 ? out : undefined
 }
 
 /**
@@ -280,15 +318,16 @@ export function aggregateCellValue(
     }
     case 'controls': {
       const heads = resolutions.filter((r) => r.kind === 'controls')
-      const controls = sharedControls(heads).map((attribute): ControlValue => {
-        const channels = heads.map((head) => head.attributes.find((a) => a.name === attribute.name)!.channel)
+      const controls = controlsAcross(heads).map((attribute): ControlValue => {
+        // A head without the control has no opinion on it, as with an emitter.
+        const channels = heads.flatMap((head) => head.attributes.filter((a) => a.name === attribute.name).map((a) => a.channel))
         const levels = (holds ? channels.filter((ref) => holds(ref)) : channels).map((ref) => readChannel(ref))
         if (levels.length === 0 || (!holds && levels.every((level) => level === 0) && !namesOption(attribute, 0))) {
           return { attribute }
         }
         const min = Math.min(...levels)
         const max = Math.max(...levels)
-        const isUniform = min === max && levels.length === heads.length
+        const isUniform = min === max && levels.length === channels.length
         const option = attribute.type === 'setting' && isUniform ? resolveSettingOption(attribute.options, min) : undefined
         return { attribute, level: { min, max, isUniform, option } }
       })
@@ -302,10 +341,19 @@ function namesOption(attribute: ControlAttributeDescriptor, level: number): bool
   return attribute.type === 'setting' && attribute.options.some((option) => option.level <= level)
 }
 
+/** Every control [heads] have between them, once each by property name, in head order: what a Controls cell lists. */
+export function controlsAcross(heads: readonly NonNullable<CellResolution>[]): ControlAttributeDescriptor[] {
+  const byName = new Map<string, ControlAttributeDescriptor>()
+  for (const head of heads) {
+    if (head.kind !== 'controls') continue
+    for (const attribute of head.attributes) if (!byName.has(attribute.name)) byName.set(attribute.name, attribute)
+  }
+  return [...byName.values()]
+}
+
 /**
- * The controls every one of [heads] has, by property name, in the first head's order — what a
- * Controls cell lists and its editor offers. A group row whose members differ lists only what they
- * share.
+ * The controls every one of [heads] has, by property name, in the first head's order: where a typed
+ * character may land.
  */
 export function sharedControls(
   heads: readonly Extract<NonNullable<CellResolution>, { kind: 'controls' }>[],

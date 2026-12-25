@@ -1,6 +1,8 @@
 package uk.me.cormack.lighting7.fx
 
 import uk.me.cormack.lighting7.dmx.Universe
+import uk.me.cormack.lighting7.fixture.Fixture
+import uk.me.cormack.lighting7.fixture.dmx.AdjFogFuryJettFixture
 import uk.me.cormack.lighting7.fixture.dmx.HexFixture
 import uk.me.cormack.lighting7.fixture.dmx.LedLightbar12PixelFixture
 import uk.me.cormack.lighting7.models.TargetRef
@@ -267,5 +269,24 @@ class PersistedFixtureReferenceValidatorTest {
             "slender-beam-bar-quad-14ch", "nonsense", elementKey = "head-0",
         )
         assertIs<AssignmentHealth.MissingAttribute>(health)
+    }
+
+    /** A hex, then a fog machine: `fog` is on the second alone and `uv` on the first. */
+    private fun mixedGroup(): Fixtures = Fixtures().apply {
+        register {
+            val hex = addFixture(HexFixture(universe, "hex-1", "Hex 1", firstChannel = 1))
+            val jett = addFixture(AdjFogFuryJettFixture.Mode7Ch(universe, "jett-1", "Jett 1", firstChannel = 13))
+            createGroup<Fixture>("haze") { addSpread(listOf(hex, jett)) }
+        }
+    }
+
+    @Test
+    fun `a group is Ok for an attribute any member has`() {
+        val fixtures = mixedGroup()
+        fun health(attribute: String) =
+            PersistedFixtureReferenceValidator.validateTargetedReference(fixtures, TargetRef.Group("haze"), attribute)
+        assertEquals(AssignmentHealth.Ok, health("fog"))
+        assertEquals(AssignmentHealth.Ok, health("uv"))
+        assertIs<AssignmentHealth.MissingAttribute>(health("nonsense"))
     }
 }

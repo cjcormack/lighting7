@@ -1,6 +1,8 @@
 package uk.me.cormack.lighting7.fx
 
 import uk.me.cormack.lighting7.dmx.Universe
+import uk.me.cormack.lighting7.fixture.Fixture
+import uk.me.cormack.lighting7.fixture.dmx.AdjFogFuryJettFixture
 import uk.me.cormack.lighting7.fixture.dmx.HexFixture
 import uk.me.cormack.lighting7.models.CueAttributeAssignmentDto
 import uk.me.cormack.lighting7.show.Fixtures
@@ -198,5 +200,26 @@ class BuildCueAssignmentsForCueTest {
             uk.me.cormack.lighting7.fx.FxEngine.TargetAttribute("hex-1", "rgbColour"),
             uk.me.cormack.lighting7.fx.FxEngine.TargetAttribute("hex-2", "rgbColour"),
         ), overlap)
+    }
+
+    /** A hex, then a fog machine: `fog` is on the second alone and `uv` on the first. */
+    private fun mixedGroup(): Fixtures = Fixtures().apply {
+        register {
+            val hex = addFixture(HexFixture(universe, "hex-1", "Hex 1", firstChannel = 1))
+            val jett = addFixture(AdjFogFuryJettFixture.Mode7Ch(universe, "jett-1", "Jett 1", firstChannel = 13))
+            createGroup<Fixture>("haze") { addSpread(listOf(hex, jett)) }
+        }
+    }
+
+    @Test
+    fun `a group row lands on the members that have its attribute and skips the rest`() {
+        fun landed(attribute: String, value: String) = buildCueAssignmentsForCue(
+            mixedGroup(),
+            cueData(CueAttributeAssignmentDto(targetType = "group", targetKey = "haze", attribute = attribute, value = value)),
+        ).map { it.targetKey }
+        assertEquals(listOf("jett-1"), landed("fog", "180"), "the first member lacks it")
+        assertEquals(listOf("hex-1"), landed("uv", "40"), "the last member lacks it")
+        assertEquals(listOf("hex-1", "jett-1"), landed("dimmer", "90"))
+        assertEquals(emptyList(), landed("nonsense", "1"))
     }
 }

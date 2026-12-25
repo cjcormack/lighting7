@@ -90,6 +90,21 @@ describe('ControlsCell', () => {
     expect(await screen.findByRole('spinbutton', { name: 'Fog percent' })).toHaveValue(100)
   })
 
+  it('lists what any head has, naming the members that take a control not all do', async () => {
+    const TIMER: NonNullable<CellResolution> = { kind: 'controls', attributes: [macro] }
+    const { onCommit, unmount } = draw(
+      { kind: 'controls', isUniform: true, controls: [{ attribute: fog }, { attribute: macro }] },
+      { resolutions: [JETT, TIMER], takenBy: new Map([['fog', ['Jett']]]) },
+    )
+    const field = await screen.findByRole('spinbutton', { name: 'Fog percent' })
+    expect(document.querySelector('[data-control="fog"] [data-control-takers]')).toHaveTextContent('Only Jett')
+    expect(document.querySelector('[data-control="macro"] [data-control-takers]')).toBeNull()
+    fireEvent.change(field, { target: { value: '50' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    expect(onCommit).toHaveBeenLastCalledWith({ kind: 'control', attribute: 'fog', level: 128 })
+    unmount()
+  })
+
   describe('a typed character', () => {
     const both: ControlsValue = { kind: 'controls', isUniform: true, controls: [{ attribute: fog }, { attribute: macro }] }
     const batchOf = (...resolutions: NonNullable<CellResolution>[]) => ({ count: resolutions.length, skipped: 0, resolutions })

@@ -15,6 +15,7 @@ import uk.me.cormack.lighting7.fixture.GroupableFixture
 import uk.me.cormack.lighting7.fixture.AttributeCategory
 import uk.me.cormack.lighting7.models.*
 import uk.me.cormack.lighting7.show.Fixtures
+import uk.me.cormack.lighting7.show.takesAttribute
 import uk.me.cormack.lighting7.state.State
 import kotlin.reflect.KProperty1
 
@@ -395,7 +396,8 @@ internal fun bundleRoleOf(fixture: GroupableFixture, attribute: String): CueAssi
  * Assignments whose fixture, group, or property cannot be resolved are logged at warn and
  * skipped — missing data must not break cue apply.
  *
- * A literal row is parsed once against the reference fixture, which serves the whole target. A
+ * A literal row takes its category from the reference fixture: a group's first member with the
+ * attribute. A literal group row lands on the members that have it and skips the rest. A
  * palette reference (`pal:{uuid}`) resolves **per head**, each on the property it lands on there, so
  * a mixed group's members can land on different properties ([PaletteReferences]).
  */
@@ -435,7 +437,7 @@ internal fun buildCueAssignmentsForCue(
                     logger.warn("cue {}: group '{}' has no Fixture members — skipping assignment", cueData.cueId, target.key)
                     continue
                 }
-                referenceFixture = members.first()
+                referenceFixture = members.firstOrNull { it.takesAttribute(canonical) } ?: members.first()
             }
             is TargetRef.Fixture -> {
                 // `untypedGroupableFixture`: a fixture-typed row whose key is an element key is a
@@ -499,9 +501,11 @@ internal fun buildCueAssignmentsForCue(
             continue
         }
 
-        // A literal: the reference fixture gives the category; each head parses against its own
+        // A literal: the reference fixture, a group's first member with the attribute, gives the
+        // category, and a member without it takes nothing. Each head parses against its own
         // backing, since a mixed group may hold a slider on one head and a setting on another.
-        val (category, override) = fixtureCategoryFor(referenceFixture, canonical) ?: run {
+        val playable = members.isEmpty() || referenceFixture.takesAttribute(canonical)
+        val (category, override) = fixtureCategoryFor(referenceFixture, canonical)?.takeIf { playable } ?: run {
             logger.warn("cue {}: property '{}' not found on '{}' — skipping", cueData.cueId, assignment.attribute, target.key)
             continue
         }
@@ -522,6 +526,7 @@ internal fun buildCueAssignmentsForCue(
             // publish time. Mark these as targetIsGroup=true so a direct fixture-level row
             // for the same member overrides via [CueAssignmentResolver.applySpecificity].
             for (member in members) {
+                if (!member.takesAttribute(canonical)) continue
                 val value = parseFor(member) ?: continue
                 out.add(row(member.key, member, isGroup = true, category, override, value))
             }

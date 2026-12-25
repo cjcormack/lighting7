@@ -10,6 +10,7 @@ import uk.me.cormack.lighting7.fx.familyOf
 import uk.me.cormack.lighting7.models.CueAttributeAssignmentDto
 import uk.me.cormack.lighting7.models.CueTargetDto
 import uk.me.cormack.lighting7.models.TargetRef
+import uk.me.cormack.lighting7.show.membersTaking
 import java.util.UUID
 
 /**
@@ -32,6 +33,8 @@ internal class CueReferencePress(
     private val coverage: TargetCoverage,
     private val landsOn: (TargetRef, String, String) -> Boolean,
     private val familyOfPalette: (UUID) -> AttributeFamily?,
+    /** The keys of a group's members with an attribute: the heads a literal row on the group plays on. */
+    private val takersOf: (groupKey: String, attribute: String) -> List<String>,
 ) {
     data class Result(
         val applied: Boolean,
@@ -72,7 +75,12 @@ internal class CueReferencePress(
         val notCovered = coverage.expand(pressTargets).filterNot { coverage.covers(landedHeads, it) }.map { it.key }.distinct()
         val omitted = if (requested.isEmpty()) emptyList() else rules.omittedHeads(uuid, pressTargets)
 
-        fun headsOf(row: CueAttributeAssignmentDto) = coverage.expand(listOf(CueTargetDto(row.targetType, row.targetKey)))
+        fun headsOf(row: CueAttributeAssignmentDto): List<CueTargetDto> {
+            val takers = if (row.targetType != TargetRef.Group.TYPE || PaletteReferences.isReference(row.value)) emptyList()
+                else takersOf(row.targetKey, row.attribute)
+            return takers.map { CueTargetDto(TargetRef.Fixture.TYPE, it) }
+                .ifEmpty { coverage.expand(listOf(CueTargetDto(row.targetType, row.targetKey))) }
+        }
         fun within(row: CueAttributeAssignmentDto, heads: Set<CueTargetDto>) = headsOf(row).all { coverage.covers(heads, it) }
 
         val on = desired.isNotEmpty() && desired.all { (target, attribute) ->
@@ -114,6 +122,7 @@ internal class CueReferencePress(
             coverage = coverage,
             landsOn = { target, attribute, value -> state.show.paletteReferences.landsOn(state.show.fixtures, target, attribute, value) },
             familyOfPalette = { uuid -> state.show.paletteRegistry.snapshot(uuid)?.takeIf { it.effect == null }?.familyOf() },
+            takersOf = { group, attribute -> state.show.fixtures.membersTaking(group, attribute).map { it.key } },
         )
     }
 }

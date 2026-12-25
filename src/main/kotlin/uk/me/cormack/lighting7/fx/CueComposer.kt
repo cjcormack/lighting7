@@ -13,6 +13,7 @@ import kotlin.math.floor
 import java.util.UUID
 import uk.me.cormack.lighting7.models.LayerSource
 import uk.me.cormack.lighting7.models.LayerSourceKind
+import uk.me.cormack.lighting7.show.takesAttribute
 
 private val logger = LoggerFactory.getLogger("CueComposer")
 
@@ -727,7 +728,11 @@ internal object CueComposer {
                 val rowFixtures = rowExpansions.getOrPut(rowTarget) {
                     expandTargets(fixtures, cueId, layer, listOf(rowTarget))
                 }
-                for (e in rowFixtures) {
+                // A literal group row lands on the members with its attribute, as a cue's own does.
+                val literalGroup = rowTarget is TargetRef.Group && intent == null && row.byHead == null
+                val landing = if (!literalGroup) rowFixtures
+                    else rowFixtures.filter { it.fixture.takesAttribute(row.attribute) }.ifEmpty { rowFixtures }
+                for (e in landing) {
                     // `covers`, not key membership: a bound row spelled as a cell target lands under a
                     // layer on its parent exactly as an `elementKey` row does.
                     if (layerFixtures != null && !layerTargets.covers(e.fixture.targetKey)) continue

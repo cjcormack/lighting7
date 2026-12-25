@@ -825,7 +825,9 @@ export function CueRowStoreProvider({
       const pending = draft.get(targetType, targetKey, attribute)
       if (pending?.kind === 'set') return pending.value
       if (targetType === 'group') {
-        const member = (fixtures ?? []).find((f) => f.groups.includes(targetKey))
+        // A member without the attribute takes nothing of a group's row, so one with it answers.
+        const members = (fixtures ?? []).filter((f) => f.groups.includes(targetKey))
+        const member = members.find((f) => f.attributes?.some((a) => canonicalCueAttribute(a.name) === attribute)) ?? members[0]
         const stored = storedRows.get(cueRowKey('group', targetKey, attribute))
         if (stored != null) return member ? storedValueOn(stored, member.key) : stored.reference == null ? stored.value : undefined
         return member ? cookedByKey.get(lookRowKey(member.key, attribute))?.value : undefined

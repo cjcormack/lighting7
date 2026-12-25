@@ -21,7 +21,7 @@ import { COLUMN_DEFS, columnFamily, columnLabel } from './columns'
 import { rowColour, rowLocateTarget, paletteTargetsOf } from './rowModel'
 import { tagClass, type FixtureColour } from '../../lib/fixtureColours'
 import { TagMark } from '../fixtureColours/ColourSwatches'
-import { buildCueRowCells, buildRowCells, useRowValues } from './useRowValues'
+import { buildCueRowCells, buildRowCells, controlTakers, useRowValues } from './useRowValues'
 import { useScopedRowValues } from './useScopedRowValues'
 import { parseAttributeMask } from '../../lib/attributeFamily'
 import { AddToTargetsButton } from '../programmer/AddToTargetsButton'
@@ -804,6 +804,8 @@ const RowView = React.memo(function RowView({
       ? null
       : fxSpeedLabel(paletteFx.cycle, paletteFx.timingSource, paletteFx.ownBpm, paletteFx.cycleUnit ?? null, paletteFx.timing ?? null)
   const cellByCol = useMemo(() => new Map(cells.map((cell) => [cell.col, cell])), [cells])
+  const controlsCell = cellByCol.get('controls')
+  const controlsTakenBy = useMemo(() => controlsCell && controlTakers(row, controlsCell, inCue), [row, controlsCell, inCue])
   // Every fixture this row covers — a group row's members, a fixture row's own key. The same
   // expansion the cells were resolved through, so "is this row in the layer's targets?" and "what
   // would an edit here write?" cannot disagree.
@@ -1171,6 +1173,7 @@ const RowView = React.memo(function RowView({
                   // scope on the programmer; Output's cells take no edit, and a focused Look layer's
                   // draft has no stack (§8).
                   sourceKeys={owned != null ? cell.keys : undefined}
+                  controlsTakenBy={controlsTakenBy}
                 />
               </div>
               {pillReference != null && <ReferencePill reference={pillReference} nameOf={paletteName} />}
@@ -1285,8 +1288,11 @@ function AttributeCell({
   onBeginEdit,
   onCommit,
   sourceKeys,
+  controlsTakenBy,
 }: {
   cell: RowCell
+  /** The members taking each control of a group's Controls cell that not all of them have. */
+  controlsTakenBy?: ReturnType<typeof controlTakers>
   /**
    * The column's display name. Only the *sheet* form of a cell editor shows it — a popover has no
    * header — but it is threaded from here rather than derived in the cells, because a cell is
@@ -1468,6 +1474,7 @@ function AttributeCell({
           onCommit={onCommit}
           onBeginEdit={onBeginEdit}
           sourceKeys={sourceKeys}
+          takenBy={controlsTakenBy}
         />
       )
   }

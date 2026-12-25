@@ -199,7 +199,8 @@ silently miss heads. Omitting the mask, or naming all four families, means "ever
   *New from selection* records a cell into a palette as a head like any other — in the generic row
   when the heads agree, else a per-fixture row naming its element key.
 - **Group shape** — a `sourceGroup` hint only *nominates* a group row. It is emitted iff every
-  member of the named group holds an entry for that attribute with an identical value. A stale or
+  member of the named group that has the attribute holds an entry for it with an identical value. A
+  palette reference asks every member, since it can land on another attribute per head. A stale or
   missing hint therefore degrades to per-fixture rows — verbose, never wrong.
 - **Mode** — `CREATE` makes a cue in a stack; `MERGE` upserts; `REMOVE` deletes the rows the
   recording names; `UPDATE_EXISTING` replaces the cue's in-mask content. **Triggers and timed
