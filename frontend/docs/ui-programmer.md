@@ -1484,10 +1484,11 @@ table has to be mounted for).
 #### The Controls column
 
 **One column for every channel no other column covers** (`controls`, *Columns ▸ Controls*, hidden by
-default): a macro, a mode, a timing channel, a fog machine's output. What counts is
-`lib/controlAttributes.ts`'s rule, the one the fixture sheet's Controls group reads, less any channel
-another column resolves: a speed the Speed column takes stays there, so a marquee over both never
-writes one channel twice. A head can have several, so the cell is one resolution holding them all
+default): a macro, a mode, a timing channel, a fog machine's output. Fog is a category of its own,
+`atmosphere`, filed under Beam with the rest. What counts is `lib/controlAttributes.ts`'s rule, the one
+the fixture sheet's Controls group reads and the desk's `isControl` mirrors, less any channel another
+column resolves: a speed the Speed column takes stays there, so a marquee over both never writes one
+channel twice. A head can have several, so the cell is one resolution holding them all
 (`CellResolution` `controls`) and reads as a summary: the one control set, by name and value
 (*Fog 100%*), else *3 set*, its hover naming each. On the wire, where every channel has a value, a
 level control is set when it is off 0 and a step control when its level selects an option; a head with

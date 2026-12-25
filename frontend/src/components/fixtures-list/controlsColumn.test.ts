@@ -19,7 +19,7 @@ import type { StagedValue } from './useRowOwnership'
  * held in one cell, each set by a commit that names it.
  */
 
-const fog = sliderProp('fog', 'other', chan(1), { displayName: 'Fog trigger' })
+const fog = sliderProp('fog', 'atmosphere', chan(1), { displayName: 'Fog' })
 const macro = settingProp('macro', 'led_macro', chan(2), [
   { name: 'off', level: 0, displayName: 'Off' },
   { name: 'auto', level: 100, displayName: 'Auto' },
@@ -71,7 +71,7 @@ describe('the Controls column', () => {
   })
 
   it('plans a control commit onto the heads that have that control, clamped to its range', () => {
-    const narrow = makeFixture('jett-2', [sliderProp('fog', 'other', chan(9), { min: 10, max: 200 })])
+    const narrow = makeFixture('jett-2', [sliderProp('fog', 'atmosphere', chan(9), { min: 10, max: 200 })])
     const planned = planBatchWrites([fogJett, narrow, wash], 'controls', { kind: 'control', attribute: 'fog', level: 255 })
     expect(planned.map((p) => [p.target.key, p.commit])).toEqual([
       ['jett-1', { kind: 'control', attribute: 'fog', level: 255 }],

@@ -1,0 +1,332 @@
+# Sync beside a show: a run never darkens the stage, loses an edit or holds up a GO
+
+> **Document status: PLANNED, 2026-12-25.** Written from the design page Chris and Claude went through
+> that day, agreed at its last question. Seven sessions, each one PR, each stacked on the one before while
+> that one is unmerged, each run by `/next-session` (§5). The page and the record are in
+> [`sync-beside-show-design/INDEX.md`](sync-beside-show-design/INDEX.md). The page has six sessions in the same order. Its fifth is
+> two here, 5 and 6, since it was too much for one PR.
+>
+> This document is the engineering half. Where it and the page disagree, this plan wins.
+
+## 1. Context
+
+Auto-sync holds off while a show runs, because a run held the database's one write connection for 4.2 s in the
+13 December 12:30 show. This plan takes `AP-SYNC-SHOW-SAFE` from
+[`after-panto-plan.md`](after-panto-plan.md#ap-sync-show-safe) §6, whose session 10 designed it, and ends by
+lifting that hold.
+
+Measuring found two faults worse than the wait. Both happen today with *Sync now*. Measured at `9fb889f3` on
+*Sleeping Beauty* in a 4-core cloud container, Act 1 running, with a second desk's commits in a local repo.
+`K/` is `src/main/kotlin/uk/me/cormack/lighting7`.
+
+- **A pull takes the stage dark**, three times of three. The import (`ProjectImporter.replaceInTransaction`) deletes
+  the show's records and inserts them again, so every one gets a new row id, and clears the playhead. The reload that
+  follows carries the live cues by row id (`K/show/ShowCarry.kt`), so it finds none: `Cue stack not found: 5`. The levels
+  fade out over 2 s, and the next GO starts Act 1 from its first cue. `ProjectReloadCarryTest` misses it because it
+  reloads without an import.
+- **A pull loses edits**: 56 of 102 new stacks saved while one ran were gone afterwards, and the run reported success.
+  The import replaces the show with a tree worked out from a snapshot taken before them.
+- **Each phase holds the writer**, and everything that writes waits behind it:
+
+| Phase | When | Writer held |
+|---|---|---|
+| Export for the snapshot | every run, even with nothing new | 196 to 385 ms |
+| Import | a pull or merge | 480 to 665 ms |
+| `sync_state` rewritten, about 9,000 rows | after a push, pull or merge | 183 to 428 ms |
+| `sync_state` and tombstones read | every run | 18 to 48 ms each |
+
+Two things already in the desk do better. The same export on a read-only connection took 200 to 350 ms and never held the
+writer. Undo's upsert (`K/history/RecordRestorer.kt`) put changed cues into the running show in one transaction: 24 to
+42 ms for one, 30 to 45 for ten, 81 for a hundred, with no reload and Act 1 still on its cue.
+
+## 2. Decisions
+
+Agreed with Chris, 2026-12-25.
+
+| # | Decision |
+|---|---|
+| D1 | **Another desk's changes wait for the end of the show**, with a count on screen. This desk's own changes still go out. Taking them in as they arrive, and never auto-syncing in a show, were declined. |
+| D2 | **Sync now sends at once, and asks only if changes are waiting.** It names them and what would move on stage, and offers *Take them now* or *After the show*. Always warning, and never asking, were declined. |
+| D3 | **An edit saved during a sync is kept.** The run notices it and works the merge out again. The same record changed on both desks is a conflict, as now. Locking editing was declined. |
+| D4 | **While a show runs, a sync holds the writer for at most 50 ms**, or 100 ms for changes taken by hand. Read in the cloud container. 20 ms, and no figure, were declined. |
+| D5 | **Changes that reload the fixtures never come in by themselves during a show.** *Take them now* allows them, and names the fixtures. Making them always wait was declined. |
+| D6 | **The last session lifts the hold on auto-sync**, once the GO latency harness shows GOs beside a sync as quick as GOs without one. A setting, and a hall check first, were declined. |
+| D7 | **A pull is all or nothing**: one transaction, so a desk that stops part way has the show as it was. Splitting the import was rejected, since it could leave half a pull. |
+| D8 | **The show ends when someone presses Stop on it**, or after 30 minutes with no stack running if nobody does. A restart or a gap between acts does not end it. A long interval with nothing running could. Only Stop, and a minute with nothing running, were declined. |
+
+This plan's own, settled in writing it and not asked:
+
+- **P1. A show is on from the first cue stack that starts until D8 ends it**, and that is what *while a show runs* means
+  here. `AutoSyncScheduler.showRunning()` sees only stacks running now, so it is not the test. The desk saves that a
+  show is on, on this machine only, so a restart keeps it, and the 30 minutes then start again. Stop ends it even if a
+  stack started outside the show still runs. Waiting changes come in at the end with auto-sync off too, since *After the
+  show* promised it.
+- **P2. While a show runs, incoming changes wait for every project on the desk**, not only the one on stage, because all
+  share the writer.
+- **P3. A conflict stops this desk's changes going out.** It opens a conflict session as now, and
+  nothing is sent until it is resolved. Applying the resolution during a show is taking changes by hand, so it says the
+  same things first and has the same limit.
+- **P4. Sending without taking merges aside.** The run commits the merge and pushes it, and leaves this desk's branch
+  and database where they were. The next run sees the remote ahead and works the waiting changes out again, so nothing
+  new is stored. `sync_state` moves on for the records this desk sent and not for those waiting. Otherwise a second edit
+  to a sent record would read as a conflict with this desk's own push. The import is what stops a broken merge being
+  pushed today, and here it has not run, so the merged tree is checked by the import's rules first, without holding the
+  writer: in a scratch database, for one. A merge that would not import is not pushed, and the run fails as it does now.
+- **P5. Some pulls cannot go in record by record**: an older format's tree, a new venue pin, a venue's version, a record
+  the upsert refuses. They use the whole import and a reload, which session 1 makes safe. During a show they count as
+  D5's: they wait, and *Take them now* says the whole show will reload and that a GO may wait behind it. This is the one
+  exception to D4's 100 ms.
+- **P6. A large set taken by hand may pass 100 ms**, since the time grows with the number of records. Session 6 finds
+  the size where it does, and the dialog says above it that a GO may wait.
+- **P7. A run that keeps finding new edits gives up cleanly** after three tries. A try that meets an edit leaves the
+  database and git's HEAD where they were before it. The run says the show is being edited, and leaves the changes
+  waiting for the next run.
+- **P8. A pull is not an undo step, and no longer clears the history** when it goes in record by record.
+- **P9. Sync reads on a connection of its own**, neither the screens' four nor a GO's, so it stands in front of neither.
+- **P10. A restored snapshot stays as it is**: an admin's own act with its own review. It gains session 1's
+  fix, and the sync it runs first is a sync by hand.
+- **P11. Run records are neither counted nor listed** among waiting changes. They come in with the rest.
+- **P12. A venue's new versions wait as records do**, and are counted as one change each. Publishing during a show still
+  sends. It reads from the repo's tags whether its number is taken, since the version that took it may be waiting, and
+  says so. Making its own version holds the writer as it does today, being an act by hand.
+
+## 3. The targets
+
+| Figure, while a show runs | Now | Target | Session |
+|---|---|---|---|
+| Live stacks and playhead after a pull | none, 3 of 3 | as before it | 1 |
+| Edits lost in a pull | 56 of 102 | none | 2 |
+| Longest writer hold, nothing new or a push | 428 ms | 50 ms | 3 |
+| Longest writer hold, changes taken by hand | 665 ms | 100 ms (P5, P6) | 4 |
+| Changes auto-sync brings in | all of them | none until the show ends (D8) | 5, 6 |
+| GOs beside a sync | worst 662 ms | each p95 within 10 ms of GOs without one | 7 |
+
+Sessions 1 to 6 read theirs with tests and a run on a copy of *Sleeping Beauty*, and need no harness. Session 7 reads the last on
+the harness, over three runs, and the hold figures again. The 10 ms is what the harness itself is held to between two
+runs of one build.
+
+## 4. Meeting other plans
+
+- **[GO latency](go-latency-plan.md)** session 1 builds the harness, with a sync scenario; its session 3 takes a GO's
+  reads off the writer. Session 7 here needs both, and adds to the sync scenario. What its D4 leaves waiting on the
+  writer (crossing stacks, starting and stopping, the show's go-to, any edit) waits at most 50 ms for a sync once this
+  plan is done.
+- **Read connections:** its session 3 and session 3 here each add a small pool beside the screens'. Whichever lands second
+  uses the first's way of making one.
+- **Reloads:** its P8 and P9 warm the desk and rebuild the undo history after a reload. A pull that
+  reloads nothing and keeps the history (session 4) needs neither.
+- **[UI latency](ui-latency-plan.md) session 4** shortens an edit's own commit. It does not touch sync.
+- **Plans that add a synced table or field** add it to the exporter, importer and undo's restore, as they do now, and a
+  pull then carries it.
+
+## 5. Implementation: seven sessions
+
+Each session is one PR. Each is run by `/next-session`, which cuts the branch, stacks it on the previous
+session's branch while that PR is open (on `main` once merged), records the previous session's PR and head
+SHA in the table below, and hands the session to `/verified-ship`. A session ends with its checks green
+(§"Pre-commit checks" in the root `CLAUDE.md`), the docs it names written, and its row marked *in review* with
+its branch. A session's PR is titled *Sync beside a show: session N — title*. Never merge a later session's PR
+before an earlier one.
+
+The hold on auto-sync stays until session 7. No session syncs with a real show's repo: each uses a local one it makes.
+A session that misses its target records the figure here and asks Chris before going further than its scope.
+
+## Sessions
+
+| Session | Title | Status | Branch | PR | Head SHA |
+|---|---|---|---|---|---|
+| 1 | A reload finds what was running | planned | | | |
+| 2 | An edit during a sync is kept | planned | | | |
+| 3 | Reading off the write connection | planned | | | |
+| 4 | Pull only what changed | planned | | | |
+| 5 | Sending without taking | planned | | | |
+| 6 | Changes that wait | planned | | | |
+| 7 | Auto-sync during a show | planned | | | |
+
+*Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
+fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
+the next; whoever merges the last fills its own.
+
+### Session 1 — A reload finds what was running
+
+**Moves:** the live stacks after a pull. Useful alone: *Sync now* during a show stops darkening the stage.
+
+- **Reproduce first:** a test that pulls a change into a running show through the engine and finds no live stack.
+- **A replaced record keeps its row id.** The import looks each record up by its uuid and gives it the id it had, as undo
+  does; only a new record takes a new one. Everything that names a record by row id then still finds it: the live
+  cues, the standbys, loose holds, playback levels, the programmer's layers and the selection.
+- **The playhead stays** where it was when its stack survives, and clears when the pull deletes that stack.
+- **Every caller gains:** a pull, a merge, an applied conflict, a restored snapshot and a venue's Discard share the
+  import. An applied conflict and a restore are expected to go dark today but were not tried, so each is tested here.
+- **Tests:** each caller with a running stack, a standby, a loose hold and a playback level, all there afterwards at the
+  same levels with no frame at zero; a pull that deletes the live cue, and one that deletes its stack; the import's
+  existing round trips; a first import and a clone still taking new ids.
+- **Docs:** `docs/dmx-engineering.md` §"Handing the rig from one show to the next" and `docs/sync-engineering.md`
+  §"Remote sync" and §"Restoring a snapshot", whose notes of this fault go; `docs/key-concepts.md` §"DMX Control", the same.
+- **Checks:** `sync.*`, `state.*`, `show.*`, `venue.*` and `history.*`.
+
+### Session 2 — An edit during a sync is kept
+
+**Moves:** edits lost in a pull, to none.
+
+- **Reproduce first:** a write between the snapshot and the import, on each path, lost today.
+- **The import checks for writes since the run's snapshot**, inside its own transaction, and stops before changing
+  anything if there are any. A snapshot restore already does this (`WriteLanded` in `K/sync/SnapshotRestore.kt`), by
+  exporting the show again. The session looks for a cheaper check, since that export is on the writer.
+- **Then the run starts again** from a new snapshot, up to three tries (P7). The edit is then this desk's own change: it
+  merges, or it is a conflict (D3).
+- **Every path that imports:** a fast-forward, a merge, a merge retried after a rejected push, and an applied conflict.
+  A venue's draft replaced by a pull is included.
+- **Git moves after the import, on every path.** A fast-forward imports from a scratch copy and then moves HEAD. A
+  merge, its retry and an applied conflict move HEAD to the other desk's commit first, so a run that then stopped would
+  leave the old show on top of it, and the next snapshot would send that back as this desk's work. They import from a
+  scratch copy too.
+- **An applied conflict** checks for edits since its session opened, and starts again if it finds one. A resolution
+  stands while its record is as it was then on both desks. A record edited since is asked about again, whichever side
+  was chosen.
+- **A run record written by a GO is not an edit.** `show_runs` syncs, and a recorded show marks it as cues go, so
+  counting it would use up the three tries. The check leaves out `RecordFolders.LOGS`, as a snapshot restore's does, and
+  the import keeps a run record this desk has changed since the snapshot. If the pull changes that one too, the run
+  starts again, as for an edit.
+- **A write the desk makes itself** (the debounced tempo) counts as an edit. The playhead and other state that is not
+  synced does not, or a GO would restart every run.
+- **Tests:** an edit, an add and a delete landing during each path, each kept; the same record on both desks opening a
+  conflict; edits on every try giving up, and the next sync sending no revert, on each path; a desk stopped between
+  import and HEAD; an edit to a record already resolved as the other desk's; GOs in a recorded show during a run,
+  neither restarting it nor losing a mark.
+- **Docs:** `docs/sync-engineering.md` §"Remote sync", the run's steps, a merge's and an applied conflict's, and the new
+  refusal; `docs/api-reference.md` if it has a code.
+- **Checks:** `sync.*`, `venue.*` and `routes.*`.
+
+### Session 3 — Reading off the write connection
+
+**Moves:** the longest hold of a run with nothing to take, to 50 ms.
+
+- **The export, the tombstones and `sync_state` are read on a read-only connection** (P9), the export in one transaction
+  there so the snapshot is of one moment. Each is checked for a hidden write first.
+- **`sync_state` is written as what changed.** A run writes only the rows whose hash, tombstone or sync commit differs in
+  a way a later diff reads. A first sync still writes them all.
+- **Rows left alone keep the commit they were last synced at**, and `readSyncStateMeta` reads old formats by that commit. The
+  session checks that a row kept from an older format still diffs as unchanged.
+- **Session 2's check still holds** with the snapshot read elsewhere: a write that commits after the read is seen.
+- **The hold, reported:** a `sync.run` trace gains the longest time each phase held the writer, which session 7 and the
+  hall both read.
+- **Tests:** a snapshot while the writer is held; the writer never held over the limit by a run with nothing new, counted
+  as connection use rather than time; a `sync_state` after each outcome equal to what the full rewrite would leave; the
+  pool closed on quit with no `-wal` left.
+- **Docs:** `docs/database-engineering.md` (the pools), `docs/sync-engineering.md` (what holds the writer),
+  `docs/observability-engineering.md` (the trace).
+- **Checks:** the full `./gradlew test` locally, since the lane reaches across packages.
+
+### Session 4 — Pull only what changed
+
+**Moves:** the hold of changes taken by hand, to 100 ms. A pull stops reloading the show.
+
+- **A pull or merge puts in only the records that differ**, adds and deletes included, through undo's restore
+  (`ProjectImporter.restore` and `KindEffects`), in one transaction. No show is rebuilt, unless a rig record needs the
+  fixtures rebuilt as its own edit would.
+- **What undo's path lacks today:** run records (`SHOW_RUNS`), which it does not restore; the cue number clashes a pull
+  resolves; PDFs and scene images, which are fetched as now.
+- **The undo history stays** (P8). A pull is an untracked write, and today one that adds or deletes a record
+  clears the history, so the rebase learns to take a pull's.
+- **A cue that is live and changed by the pull** behaves as one changed by undo or by hand: it is marked edited since its GO.
+- **What cannot go in this way** takes the whole import and a reload (P5).
+- **Session 2's check narrows** to the records the pull touches, so an edit elsewhere in the show no longer restarts a run.
+  Such an edit is still in the database, and goes out with the next snapshot.
+- **Tests:** for every synced folder, a pull that adds, changes and deletes a record leaves the same project as the
+  whole import would; the show not rebuilt, the playhead and levels unmoved; a changed address rebuilding the fixtures;
+  a refused record falling back; ⌘Z after a pull taking back the operator's last edit and never the pull; a failure part
+  way leaving everything as it was.
+- **Docs:** `docs/sync-engineering.md` §"Remote sync"; `docs/undo-engineering.md` §"Untracked writes" and §"Clear points";
+  `docs/dmx-engineering.md`, which lists what reloads.
+- **Checks:** the full `./gradlew test` locally; the hold for 1, 10 and 100 changed cues on *Sleeping Beauty*, recorded
+  here.
+
+### Session 5 — Sending without taking
+
+**Moves:** what another desk's changes do to a running show, to nothing. Useful alone: *Sync now* during a show sends this desk's
+work and leaves the rest for a sync after it.
+
+- **Whether a show is on** (D8, P1): the rule, and what the desk saves of it, with one place that answers.
+- **A run while a show is on sends and does not take** (D1, P2, P4). With both sides changed it merges aside, checks the
+  merge would import, and pushes. A conflict opens its session (P3).
+- **The merge's PDFs and images** come from the merged tree's own records, not from this desk's database, which does not
+  yet have the other desk's (P4).
+- **A venue's repo the same** (P12): `VenueRepoSync.exchangeIn` imports every new version before it pushes this desk's,
+  and publishing runs it too. While a show is on, both push and leave the new versions waiting.
+- **The server decides, not the screen.** A run asked for by any door sends without taking, and its answer says what is
+  waiting. Taking during a show needs its own explicit request, which has no button until session 6.
+- **Tests:** a run with changes each side while a stack runs, sent and not taken, then the same record edited again and
+  sent with no conflict; two runs in a row; a third desk pulling the merge; a Look deleted here while the other desk
+  adds a layer using it, which is not pushed; the other desk's new prompt-book PDF and scene image still in the pushed
+  tree; a venue version waiting while this desk's goes out, and a publish refused for a number that is waiting; a show
+  still on between two stacks, after a restart and at 29 quiet minutes, and over at Stop and at 30.
+- **Docs:** `docs/sync-engineering.md` (a section on changes that wait, and the venue exchange), `docs/api-reference.md`.
+- **Checks:** `sync.*`, `venue.*`, `show.*`, `state.*` and `routes.*`.
+
+### Session 6 — Changes that wait
+
+**Moves:** what waits, onto the screen and into the show at its end.
+
+- **The count:** *3 changes waiting from Office desk*, on the Sync tab and the show's home, with *They come in when the
+  show stops. Your own changes are still being sent.* It is counted again after each run and after a restart. Until
+  session 7, only *Sync now* finds changes while a stack runs.
+- **The end of the show** (D8): the waiting changes come in as an ordinary run, put off if a stack starts first. Venues
+  go before shows, so a new pin finds its version.
+- **Sync now** (D2, D5): sends, then opens the dialog if changes are waiting. It lists each record and what it is, what
+  would move on stage and the fixtures that would reload. *Take them now* re-checks what is waiting, and asks again if
+  it has changed.
+- **What would move** starts from `RecordRestorer.movesFor`, as undo's confirm does. That names fixture reloads, parks,
+  and Looks and palettes in use. It does not name a deletion, so this session adds a running stack that would stop and a
+  held cue that would go.
+- **Applying a conflict** during a show says the same things first (P3).
+- **Tests:** the changes arriving at Stop and after 30 quiet minutes, with auto-sync on and off, and not between two
+  stacks or after a restart; a restart with changes waiting; the dialog with and without moves and fixtures; a pull that
+  deletes the running stack, and one that deletes a held cue, each named; a venue version taken by hand; a set that
+  changed while the dialog was open.
+- **Docs:** `docs/sync-engineering.md`, `docs/api-reference.md`, `frontend/docs/ui-shell.md`; a `manual-validation.md`
+  row for two desks.
+- **Checks:** `sync.*`, `history.*`, `routes.*` and `plugins.*`; `npm run check:quick`; the dialog and the count looked
+  at in a browser, at desk and phone widths.
+
+### Session 7 — Auto-sync during a show
+
+**Needs:** cjcormack/lighting7 docs/plans/go-latency-plan.md session 1 merged
+**Needs:** cjcormack/lighting7 docs/plans/go-latency-plan.md session 3 merged
+
+**Moves:** GOs beside a sync, to those without one.
+
+- **Extend the harness first.** Its sync scenario makes a manual sync with nothing new and one with a change to import,
+  which no longer imports during a show. This session gives it a push, changes waiting on the other side, changes taken
+  by hand through session 5's request, auto-sync at its shortest interval, and a venue's repo.
+- **Then measure** each on this session's base. GOs, crossings between stacks and edits are read inside and outside each run.
+- **Then auto-sync** the same way, in a build with the hold off.
+- **If every figure in §3 is met, remove the hold** (D6): `showRunning()` no longer refuses a tick, and the
+  `AUTO_SYNC_SKIPPED` row it wrote goes. A run then sends and does not take, by session 5.
+- **If one is missed, the hold stays.** The figure is recorded here, and Chris decides what follows.
+- **A venue's sync** has not been measured before. If only that misses, venues alone stay held, and this plan says so.
+- **Tests:** a tick during a show sends an edit and takes nothing; a nudge from the cloud the same; the cloud down or
+  hung during a show leaving GOs untouched, by the show-safety rules in `docs/cloud-engineering.md`; the new scenarios
+  on a small show.
+- **Docs:** `docs/sync-engineering.md` §"Auto-sync (Phase 8)", whose pointer to this plan goes;
+  `docs/testing-engineering.md`, the harness's new scenarios; the Completed row for `AP-SYNC-SHOW-SAFE` in
+  [`followups.md`](followups.md); a `manual-validation.md` row for the hall PC (§6).
+- **Checks:** `sync.*`, `state.*` and `cloud.*`; the harness's sync and warm scenarios. It is the plan's last session:
+  after its PR, `/next-session` §8 closes the plan.
+
+## 6. Verification
+
+- **Session 1:** with a cue up, *Sync now* pulls another desk's change and the stage holds.
+- **Session 2:** edits made on one desk while it pulls are all there afterwards, and reach the other.
+- **Session 4:** a pulled cue change shows in the cue list with nothing on stage moving.
+- **Sessions 5 and 6:** two desks edit through an act and an interval. Each sends, the one running the show counts the
+  other's changes, and they arrive when Stop is pressed.
+- **Session 7**, on the hall PC with the cloud, once: a run-through with auto-sync on at one minute, then the longest hold in
+  `sync.run` and the slowest GO in `cue.go`, recorded beside §3's figures.
+
+## 7. Explicitly out of scope
+
+- **Taking other desks' changes in during a show by themselves** (D1).
+- **A shorter cue edit**, which is UI latency session 4's.
+- **Holds that are not sync's**: move in dark's plan and the undo history's rebuild, which are GO latency's.
+- **Making the whole import faster.** It stays for a first import, a restore and P5's cases.

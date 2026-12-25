@@ -54,7 +54,7 @@ Agreed with Chris, 2026-12-24.
 | D1 | **Four targets**, read on the harness in the cloud container (§3). The hall PC is checked once, by hand. |
 | D2 | **A GO reads on connections of its own**, which never wait for a write, and its reads before the light become one. Answering from memory was declined: a missed refresh would fire the wrong cue. |
 | D3 | **Those connections are not the four the screens use**, so tablets reloading cannot stand in front of a GO. |
-| D4 | **What reads and then writes on what it read stays on the writer.** Crossing stacks, starting or stopping the show, and the show's go-to (even to the stack the playhead is on) write the playhead, so they can still wait behind a long write, as an edit does. Shortening those is after-panto session 10's. |
+| D4 | **What reads and then writes on what it read stays on the writer.** Crossing stacks, starting or stopping the show, and the show's go-to (even to the stack the playhead is on) write the playhead, so they can still wait behind a long write, as an edit does. Shortening those is [sync beside a show](sync-beside-show-plan.md)'s. |
 | D5 | **The harness is trimmed**: GOs over the web, OSC and a pretend X-Touch, with cue edits, screens and a sync beside them. JACK, Java Flight Recorder, the CPU sampler and Sentry captures are left out. |
 | D6 | **The desk warms up before it says it is ready**, and may take 1 to 2 s longer to start. |
 | D7 | **Snap writes stay as they are.** The longest wait in 6,451 writes was 9 ms. It reopens only if the harness shows one over 20 ms, a figure session 1 adds to its report. |
@@ -107,8 +107,9 @@ on another write.
 
 ## 4. Meeting other plans
 
-- **After-panto session 10** designs sync beside a show, and measures it with session 1's harness. D4 is its problem
-  to finish: once a GO reads apart from the writer, a sync can still hold up every action D4 lists, and every edit.
+- **[Sync beside a show](sync-beside-show-plan.md)** lets auto-sync run during one. Its session 7 needs sessions 1 and 3 here, and
+  adds to the harness's sync scenario to measure with it. D4 is its problem to finish: once a GO reads apart from the writer, a sync can still hold up
+  every action D4 lists, and every edit. It limits that to 50 ms.
 - **[UI latency](ui-latency-plan.md) session 4** makes a cue edit's commit shorter and re-measures
   `AP-EDIT-HOLDS-WRITER`. Session 3 here stops a GO waiting for that commit. Whichever lands second measures with
   both in.
@@ -159,8 +160,9 @@ the next; whoever merges the last fills its own.
 - **The scenarios**, about a minute each: the first GO after a start; warm GOs; a GO beside a cue edit; a fader, a
   flash and another stack's GO right behind a GO; a fader sweep through a crossfade; screens re-reading beside GOs; a
   sync beside GOs. Any mix can run for hours as a soak.
-- **The sync scenario, for after-panto session 10:** a manual sync, since auto-sync holds off while a show runs, against a
-  repo the harness makes (P10), once with nothing new and once with a change to import. It records each
+- **The sync scenario, for [sync beside a show](sync-beside-show-plan.md) session 7:** a manual sync, since auto-sync holds off while a show runs, against a
+  repo the harness makes (P10), once with nothing new and once with a change to import. That session adds the rest:
+  a push, changes waiting or taken by hand, and auto-sync. It records each
   run's length by phase, how long the writer was held or waited for, and the GOs, edits and stack crossings made
   during it against those made outside it. The desk's sync tests already use a `file://` remote. If a running desk
   refuses one, the session brings in a stand-in for the cloud.
@@ -281,6 +283,6 @@ the next; whoever merges the last fills its own.
 
 - **A faster warm GO.** At 95% within 40 ms it would need answers from memory (D2).
 - **Snap writes** (D7), in [`followups.md`](followups.md#ap-snap-write-direct).
-- **A shorter sync or a shorter edit**, which belong to after-panto session 10 and UI latency session 4.
+- **A shorter sync or a shorter edit**, which belong to [sync beside a show](sync-beside-show-plan.md) and UI latency session 4.
 - **The 400 ms in which a second GO on one stack is refused.**
 - **Running the harness in CI.** Its times mean nothing on a shared runner.

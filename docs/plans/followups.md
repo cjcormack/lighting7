@@ -2613,6 +2613,9 @@ necessary. Recorded rather than absorbed because 2b was already the larger half.
 **Needs first**: a usage count at the point of edit. §6 of the plan already flags that — *"if that is
 not already cheap to ask for, log it rather than fetching a Look's full detail per keystroke"*.
 
+**Taken by** session 2 of [`looks-in-cues-plan.md`](looks-in-cues-plan.md), with *Keep it in this cue* as the
+first choice in place of *Duplicate for this cue*. The count is already on the Look's answer (`usedByCueIds`).
+
 ### `FU-FE-CUEGRID-PER-CELL-LAYER`
 
 **A cue row fed by two layers shows no layer at all** · Trigger · desk-simplification session 2a,
@@ -3514,8 +3517,10 @@ file's git history; durable mechanism notes belong in `docs/*-engineering.md`.
 
 ### 2026-12
 
-- `FU-HISTORY-RESTAGE-COST` — a commit exports only the records it touched, and each folder in a fixed number of
-  queries (UI latency plan session 4).
+- `AP-FOG-CATEGORY` — the Fog Fury Jett's `fog` is `ATMOSPHERE`, a control in the Beam family that Move in
+  dark never carries (after-panto plan session 9).
+- `AP-CONTROLS-TIMELINE` — a Timeline rig cell names each control it sets with its value, fog first, so a
+  column on a fog machine reads its cues down the stack (after-panto plan session 9).
 - `AP-CONTROLS-SPREAD` — Fan over a Controls marquee asks which control, then fans that one as raw bytes
   (after-panto plan session 7).
 - `AP-CONTROLS-TYPED` — a character typed at Controls cells that share exactly one control starts that
@@ -3524,6 +3529,8 @@ file's git history; durable mechanism notes belong in `docs/*-engineering.md`.
   last touched (after-panto plan session 7).
 - `AP-WAL-ON-QUIT` — *Quit desk* and a SIGTERM write what is pending and close the database, so
   `lighting7.db` is left whole with no `-wal` beside it (after-panto plan session 5).
+- `FU-HISTORY-RESTAGE-COST` — a commit exports only the records it touched, and each folder in a fixed number of
+  queries (UI latency plan session 4).
 - `AP-HTP-LOOSE-DIP` — a cue coming in crosses with each cue going out on its own, and every other hold on
   the head joins by highest-takes-precedence, so a playback level, a loose cue or a second stack no longer
   dips it (after-panto plan session 3).

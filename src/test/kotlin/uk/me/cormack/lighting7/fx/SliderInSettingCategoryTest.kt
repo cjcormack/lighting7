@@ -17,7 +17,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-/** A plain slider filed under a wheel-like category (the Fog Fury Jett's `fog` is OTHER) reaches DMX from a cue. */
+/** A plain slider that is a control (the Fog Fury Jett's `fog`), or filed under a wheel-like category, reaches DMX from a cue. */
 class SliderInSettingCategoryTest {
 
     private val universe = Universe(0, 0)

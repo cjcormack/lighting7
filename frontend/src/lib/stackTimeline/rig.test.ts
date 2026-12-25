@@ -8,7 +8,9 @@ import {
   rigCells,
   rigColumns,
   rigFace,
+  rigControls,
   rigLevelWords,
+  rigSetsBeam,
   rigRuns,
   rigTargetsOf,
   setRigShowHeads,
@@ -119,6 +121,20 @@ describe('rig columns', () => {
     expect(moveRigColumn(three, 'c', -1, ['a', 'c']).map((c) => c.id)).toEqual(['c', 'b', 'a'])
     expect(moveRigColumn(three, 'c', 1, ['a', 'c']).map((c) => c.id)).toEqual(['a', 'b', 'c'])
     expect(setRigShowHeads(REFS, 'b', true)[1].showHeads).toBe(true)
+  })
+
+  it('list each control a cell sets, and mark only the beam attributes left unnamed', () => {
+    const beam = (attributes: string[], controls: { attribute: string; name: string; value: string }[]) => ({
+      families: [{ family: 'BEAM' as const, signature: '', uniform: true, own: true, source: { kind: 'OWN' as const }, colours: [], attributes, controls }],
+      fx: [],
+      signature: '',
+    })
+    const fog = { attribute: 'fog', name: 'Fog', value: '100%' }
+    const mode = { attribute: 'mode', name: 'Mode', value: 'Auto Run' }
+    expect(rigControls(beam(['fog', 'mode'], [fog, mode]))).toEqual([fog, mode])
+    expect(rigControls(beam(['gobo'], []))).toEqual([])
+    expect(rigSetsBeam(beam(['fog'], [fog]))).toBe(false)
+    expect(rigSetsBeam(beam(['fog', 'gobo'], [fog]))).toBe(true)
   })
 
   it('turn on in a window whose kinds filter was stored before the Rig kind, and stay off once turned off', () => {

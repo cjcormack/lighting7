@@ -70,6 +70,8 @@ enum class AttributeCategory(val defaultComposition: CompositionRule) {
     // its chases.
     RING(CompositionRule.LTP),
     RING_SPEED(CompositionRule.LTP),
+    // What a machine puts in the air rather than the light: a fog machine's output, held as a level.
+    ATMOSPHERE(CompositionRule.LTP),
 
     SETTING(CompositionRule.LTP),
     OTHER(CompositionRule.LTP),

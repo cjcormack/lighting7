@@ -2,8 +2,10 @@ package uk.me.cormack.lighting7.fixture.dmx
 
 import uk.me.cormack.lighting7.dmx.Universe
 import uk.me.cormack.lighting7.fixture.createTestTransaction
+import uk.me.cormack.lighting7.routes.SliderAttributeDescriptor
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 
 class AdjFogFuryJettFixtureTest {
 
@@ -32,6 +34,14 @@ class AdjFogFuryJettFixtureTest {
         assertEquals(130u.toUByte(), controller.getValue(14))
         assertEquals(0u.toUByte(), controller.getValue(15))
         assertEquals(255u.toUByte(), controller.getValue(16))
+    }
+
+    @Test
+    fun `fog is a level in the atmosphere category, named for what it does`() {
+        val fog = AdjFogFuryJettFixture.Mode7Ch(universe, "fog-1", "Fog 1", 1).generateAttributeDescriptors().single { it.name == "fog" }
+        assertIs<SliderAttributeDescriptor>(fog)
+        assertEquals("atmosphere", fog.category)
+        assertEquals("Fog", fog.displayName)
     }
 
     @Test

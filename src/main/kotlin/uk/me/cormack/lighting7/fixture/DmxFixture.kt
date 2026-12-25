@@ -109,7 +109,7 @@ abstract class DmxFixture(
 
         for (prop in fixtureAttributes) {
             val value = prop.classProperty.call(this) ?: continue
-            val displayName = prop.description.ifEmpty { prop.name.formatAttributeName() }
+            val displayName = prop.displayName
 
             when (value) {
                 is DmxColour -> {
@@ -331,7 +331,7 @@ abstract class DmxFixture(
             @Suppress("UNCHECKED_CAST")
             val propTyped = prop.classProperty as kotlin.reflect.KProperty1<Any, *>
             val value = propTyped.call(element) ?: continue
-            val displayName = prop.description.ifEmpty { prop.name.formatAttributeName() }
+            val displayName = prop.displayName
 
             when (value) {
                 is DmxColour -> {
@@ -423,7 +423,7 @@ abstract class DmxFixture(
             SettingOption(
                 name = settingValue.name,
                 level = settingValue.level.toInt(),
-                displayName = settingValue.name.formatSettingName(),
+                displayName = settingValue.displayName,
                 colourPreview = (settingValue as? DmxFixtureColourSettingValue)?.colourPreview,
                 gobo = (settingValue as? DmxFixtureGoboSettingValue)?.gobo?.serialized(),
                 prismFacets = (settingValue as? DmxFixturePrismSettingValue)?.prismFacets,
@@ -485,16 +485,4 @@ abstract class DmxFixture(
         speedFastest = prop.speedFastest,
         speedSlowest = prop.speedSlowest,
     )
-
-    private fun String.formatAttributeName(): String {
-        return this.replace(Regex("([a-z])([A-Z])"), "$1 $2")
-            .replaceFirstChar { it.uppercase() }
-    }
-
-    private fun String.formatSettingName(): String {
-        return this.replace("_", " ")
-            .lowercase()
-            .split(" ")
-            .joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } }
-    }
 }

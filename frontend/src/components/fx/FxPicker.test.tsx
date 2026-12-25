@@ -719,7 +719,7 @@ describe('the step effects (effects plan session 7, §4.4)', () => {
         { name: 'SOUND', level: 200, displayName: 'Sound' },
       ])
     const WASH = makeFixture('wash-1', [WHEEL_FIRST.attributes[2], macros('macro', 6), macros('mode', 7)])
-    const FOG = makeFixture('jett-1', [sliderProp('fog', 'other', chan(1)), sliderProp('dimmer', 'dimmer', chan(2))])
+    const FOG = makeFixture('jett-1', [sliderProp('fog', 'atmosphere', chan(1)), sliderProp('dimmer', 'dimmer', chan(2))])
 
     it('starts Slot Steps on the control last touched, and lights it there', async () => {
       render(<StepHarness initialFamily="CONTROLS" preferredAttribute="mode" fixture={WASH} />)

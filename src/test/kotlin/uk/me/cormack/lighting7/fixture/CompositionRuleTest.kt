@@ -24,6 +24,7 @@ class CompositionRuleTest {
         assertEquals(CompositionRule.LTP, AttributeCategory.SPEED.defaultComposition)
         assertEquals(CompositionRule.LTP, AttributeCategory.SETTING.defaultComposition)
         assertEquals(CompositionRule.LTP, AttributeCategory.OTHER.defaultComposition)
+        assertEquals(CompositionRule.LTP, AttributeCategory.ATMOSPHERE.defaultComposition)
     }
 
     @Test

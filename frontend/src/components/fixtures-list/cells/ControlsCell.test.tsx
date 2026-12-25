@@ -20,7 +20,7 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-const fog = sliderProp('fog', 'other', chan(1), { displayName: 'Fog' })
+const fog = sliderProp('fog', 'atmosphere', chan(1), { displayName: 'Fog' })
 const macro = settingProp('macro', 'led_macro', chan(2), [
   { name: 'off', level: 0, displayName: 'Off' },
   { name: 'auto', level: 100, displayName: 'Auto' },

@@ -43,7 +43,7 @@ sealed class AdjFogFuryJettFixture(
     /**
      * 7-channel mode — full feature set.
      *
-     * - Ch 1: Fog trigger (0–31 off, 32–255 max fog).
+     * - Ch 1: Fog (0–31 off, 32–255 max fog).
      * - Ch 2: Red.
      * - Ch 3: Green.
      * - Ch 4: Blue.
@@ -71,7 +71,7 @@ sealed class AdjFogFuryJettFixture(
         override fun withTransaction(transaction: ControllerTransaction): Mode7Ch =
             Mode7Ch(this, transaction)
 
-        @FixtureAttribute("Fog trigger (0–31 off, 32–255 max fog)", category = AttributeCategory.OTHER)
+        @FixtureAttribute(category = AttributeCategory.ATMOSPHERE)
         val fog: Slider = DmxSlider(transaction, universe, firstChannel)
 
         @FixtureAttribute(category = AttributeCategory.COLOUR)

@@ -428,7 +428,7 @@ Each attribute's composition rule is declared by its category. Categories are de
 | `DIMMER`, `UV`, `STROBE` | `HTP` (max) | Intensity-like. Stacking two cues should brighten the output, matching operator expectation across every surveyed pro console. |
 | `COLOUR`, `AMBER`, `WHITE` | `LTP` | Blending colour between stacked cues produces mud. Last-applied-wins matches industry convention for non-intensity. |
 | `PAN`, `TILT`, `PAN_FINE`, `TILT_FINE` | `LTP` | Two positions don't meaningfully combine. |
-| `SPEED`, `SETTING`, `OTHER` | `LTP` | Discrete or control parameters. |
+| `SPEED`, `SETTING`, `OTHER`, `ATMOSPHERE` | `LTP` | Discrete or control parameters. |
 
 Fixture authors can override the category default per-attribute via `@FixtureAttribute(composition = CompositionRule.LTP)` (or `HTP`). Rare but supported — for example, a fixture whose DIMMER-classed channel is really a shutter enum would override to LTP.
 
