@@ -397,7 +397,7 @@ messages stay.
 ## 7. Explicitly out of scope
 
 - A different data library, or a local database in the browser.
-- GO's own path and the surfaces, which are [`go-latency-plan.md`](go-latency-plan.md)'s, and sync, `AP-SYNC-SHOW-SAFE`.
+- GO's own path and the surfaces, which are [`go-latency-plan.md`](go-latency-plan.md)'s, and sync, which is [`sync-beside-show-plan.md`](sync-beside-show-plan.md)'s.
 - Moving the undo history out of the commit.
 - Editing with no desk. Unsaved changes are held to survive a stall, not to work offline.
 - The programmer's live values, which go over the WebSocket, and the cue editor's own drafting, which
