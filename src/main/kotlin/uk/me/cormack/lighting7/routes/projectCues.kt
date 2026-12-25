@@ -353,7 +353,7 @@ internal fun Route.routeApiRestProjectCues(state: State) {
                 if (stageChanged) state.show.cueStackManager.holds.markEdited(resource.cueId)
                 state.show.fixtures.cueListChanged()
                 state.show.fixtures.cueStackListChanged()
-                call.respond(cueDetails)
+                call.respondShowEdit(state, project, cueDetails, emptyList(), cueId = resource.cueId)
             } else {
                 call.respond(HttpStatusCode.NotFound, ErrorResponse("Cue not found"))
             }
@@ -403,7 +403,7 @@ internal fun Route.routeApiRestProjectCues(state: State) {
                 is DeleteCuesOutcome.NotFound -> call.respond(HttpStatusCode.NotFound, ErrorResponse("Cue not found"))
                 is DeleteCuesOutcome.Done -> {
                     afterCuesDeleted(state, outcome.deletion)
-                    call.respond(outcome.response)
+                    call.respondShowEdit(state, project, outcome.response, outcome.deletion.removal.stackIds)
                 }
             }
         }
@@ -466,7 +466,7 @@ internal fun Route.routeApiRestProjectCues(state: State) {
                 state.show.fixtures.cueListChanged()
                 state.show.fixtures.cueStackListChanged()
             }
-            call.respond(HttpStatusCode.Created, response)
+            call.respondShowEdit(state, project, response, listOfNotNull(response.stackId), status = HttpStatusCode.Created)
         }
     }
 

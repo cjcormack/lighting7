@@ -8,6 +8,7 @@ import { TruncateStart } from '@/components/TruncateStart'
 import { cueNumberCellWidth } from '@/lib/cueNumber'
 import { formatFollowDelay, type FollowLink } from '@/lib/promptBook/followers'
 import { CueCardBody, type CueCardKind, type ExpansionMode } from '@/components/runner/mobile/CueCardBody'
+import { UNSAVED_EDGE_CLASS } from '@/hooks/useShowStacks'
 import { useCueFade } from '@/hooks/useCueFade'
 import { CueSceneryEditor } from '@/components/scenery/CueSceneryEditor'
 import { CueActions } from '@/components/runner/CueActions'
@@ -30,6 +31,8 @@ interface PromptBookCueCardProps {
   projectId: number
   warnings: DesyncWarning[]
   locked: boolean
+  /** An edit of it is not saved yet, and saves have fallen behind. */
+  unsaved?: boolean
   /** This cue is armed for click-to-place on the script. */
   placing: boolean
   expanded: boolean
@@ -105,6 +108,7 @@ export const PromptBookCueCard = memo(function PromptBookCueCard({
   projectId,
   warnings,
   locked,
+  unsaved = false,
   placing,
   expanded,
   mode,
@@ -245,7 +249,7 @@ export const PromptBookCueCard = memo(function PromptBookCueCard({
 
   if (expanded) {
     return (
-      <div className="my-1" data-rail-entry={cue.entryId}>
+      <div className={cn('my-1', unsaved && UNSAVED_EDGE_CLASS)} data-rail-entry={cue.entryId}>
         <CueCardBody
           kind={STATUS_KIND[status]}
           cue={cueEntry ?? null}
@@ -389,6 +393,7 @@ export const PromptBookCueCard = memo(function PromptBookCueCard({
             ? 'border-sky-600/60 bg-sky-950/30'
             : 'border-transparent hover:bg-muted/40',
         placing && 'border-dashed border-amber-500 bg-amber-400/5',
+        unsaved && UNSAVED_EDGE_CLASS,
       )}
     >
       {isLive ? (

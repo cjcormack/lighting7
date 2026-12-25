@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { CueStackCueRow } from '@/api/cueStacksApi'
+import type { ShowEdit } from '@/lib/showEdits/showEdits'
 
 /**
  * The cue row serves a show being *run* and a show being *edited*, and which of those it is doing
@@ -24,8 +25,11 @@ vi.mock('@dnd-kit/sortable', () => ({
 }))
 const sortableArgs: { disabled?: boolean } = {}
 vi.mock('@dnd-kit/utilities', () => ({ CSS: { Transform: { toString: () => undefined } } }))
-const patchCue = vi.fn()
-const patchEntry = vi.fn()
+const sendEdit = vi.fn((_edit: ShowEdit) => Promise.resolve<{ answer: unknown; requestIds: string[] }>({ answer: null, requestIds: [] }))
+vi.mock('./sendShowEdit', () => ({
+  sendShowEdit: (_projectId: number, edit: ShowEdit) => sendEdit(edit),
+  sendShowEdits: (_projectId: number, edits: ShowEdit[]) => Promise.all(edits.map((edit) => sendEdit(edit))),
+}))
 /** What the card hands its action set — the actions themselves are `CueActions.test.tsx`'s. */
 const actionProps: { last?: Record<string, unknown> } = {}
 vi.mock('./CueActions', () => ({
@@ -35,12 +39,7 @@ vi.mock('./CueActions', () => ({
   },
 }))
 /** A mutation trigger's result: `unwrap` resolves, as a landed request does. */
-const landed = (value: unknown = undefined) => ({ unwrap: () => Promise.resolve(value) })
-vi.mock('@/store/cues', () => ({
-  usePatchProjectCueMutation: () => [patchCue],
-}))
 vi.mock('@/store/cueStacks', () => ({
-  usePatchCueStackEntryMutation: () => [patchEntry],
   // The Move in dark plan: none here (its cells are `CueSheet.test.tsx`'s).
   useCueStackMoveInDarkQuery: (_arg: unknown, opts?: { selectFromResult?: (r: { data: undefined }) => unknown }) =>
     opts?.selectFromResult ? opts.selectFromResult({ data: undefined }) : { data: undefined },
@@ -244,14 +243,14 @@ describe('CueCardEditor', () => {
   })
 
   it('writes a number edit to the entry, not the cue', () => {
-    patchEntry.mockReturnValue(landed())
+    sendEdit.mockClear()
     draw()
     fireEvent.click(screen.getByRole('button', { name: /^cue number:/ }))
     const input = screen.getByRole('textbox', { name: 'cue number' })
     fireEvent.change(input, { target: { value: '14.50' } })
     fireEvent.keyDown(input, { key: 'Enter' })
-    expect(patchEntry).toHaveBeenCalledWith({ projectId: 1, stackId: 7, entryId: 101, cueId: 1, cueNumber: '14.5', placement: 'ASK' })
-    expect(patchCue).not.toHaveBeenCalled()
+    expect(sendEdit).toHaveBeenCalledWith({ op: 'entry', stackId: 7, entryId: 101, cueId: 1, patch: { cueNumber: '14.5', placement: 'ASK' } })
+    expect(sendEdit).toHaveBeenCalledTimes(1)
   })
 
   it('marks a cue in two stacks and names the other place', () => {

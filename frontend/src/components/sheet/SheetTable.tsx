@@ -110,7 +110,7 @@ export interface SheetTableProps<Row extends SheetRow, C extends string> {
   batchNoun?: string
   /** The surface has made this cell inert — a locked show, an offline desk. */
   cellDisabled?: (row: Row, col: C) => boolean
-  /** Classes on the whole row — the cue sheet's live green and next blue, a fixture's colour (`tagClass`). */
+  /** Classes on the whole row, a divider's too — the cue sheet's live green and next blue, a fixture's colour (`tagClass`). */
   rowClass?: (row: Row) => string | undefined
   /**
    * Reorder rows by dragging a grip in the first column. Present makes this sheet sortable; the
@@ -978,7 +978,7 @@ function SheetRowViewInner<Row extends SheetRow, C extends string>({
     const dividerPinned = leadingPinned(columns, pinLeft, (c) => c.dividerCell == null)
     return (
       <div
-        className={cn(SHEET_ROW_CLASS, 'auto-rows-[minmax(0,1fr)] bg-muted/30')}
+        className={cn(SHEET_ROW_CLASS, 'auto-rows-[minmax(0,1fr)] bg-muted/30', rowClass)}
         style={{ gridTemplateColumns }}
         data-row-id={row.id}
         data-divider
@@ -1017,7 +1017,7 @@ function SheetRowViewInner<Row extends SheetRow, C extends string>({
       // `data-row-id` here too: a divider is a row of the sheet, not empty space — a tap on it must
       // not drop the selection.
       <div
-        className={cn(SHEET_DIVIDER_CLASS, 'gap-3 px-3')}
+        className={cn(SHEET_DIVIDER_CLASS, 'gap-3 px-3', rowClass)}
         data-row-id={row.id}
       >
         {dragHandle && <RowGrip handle={dragHandle} />}

@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router'
 import type { CueUses } from '@/api/cuesApi'
+import type { ShowEdit } from '@/lib/showEdits/showEdits'
+import { cueRow } from '@/test/cueEntries'
 
 /**
  * The cue action set on its own (show-cue-editing plan §5): what each action sends, the rule over
@@ -11,11 +13,11 @@ import type { CueUses } from '@/api/cuesApi'
  */
 
 const landed = (value: unknown = undefined) => ({ unwrap: () => Promise.resolve(value) })
-const duplicateCue = vi.fn()
-const deleteCues = vi.fn()
-const removeEntry = vi.fn()
-const addToStack = vi.fn()
-const moveEntry = vi.fn()
+const sendEdit = vi.fn((_edit: ShowEdit) => Promise.resolve<{ answer: unknown; requestIds: string[] }>({ answer: null, requestIds: [] }))
+vi.mock('./sendShowEdit', () => ({
+  sendShowEdit: (_projectId: number, edit: ShowEdit) => sendEdit(edit),
+  sendShowEdits: (_projectId: number, edits: ShowEdit[]) => Promise.all(edits.map((edit) => sendEdit(edit))),
+}))
 const include = vi.fn()
 const blindOn = vi.fn()
 let preview: { uses: CueUses[] } | undefined
@@ -24,8 +26,6 @@ let edited = false
 const updateStage = vi.fn()
 
 vi.mock('@/store/cues', () => ({
-  useDuplicateCueMutation: () => [duplicateCue],
-  useDeleteCuesMutation: () => [deleteCues, { isLoading: false }],
   useCueDeletePreviewQuery: (_arg: unknown, opts?: { skip?: boolean }) => ({
     data: opts?.skip ? undefined : preview,
     isFetching: false,
@@ -36,13 +36,10 @@ vi.mock('@/store/cues', () => ({
 }))
 vi.mock('@/store/cueHolds', () => ({ useCueEdited: () => edited }))
 vi.mock('@/store/cueStacks', () => ({
-  useAddCueToStackMutation: () => [addToStack],
-  useMoveCueStackEntryMutation: () => [moveEntry],
-  useRemoveCueStackEntryMutation: () => [removeEntry],
   useProjectProgramStateQuery: () => ({ data: { activeStackId: running ? 7 : null, canEdit: true } }),
   useProjectCueStackListQuery: () => ({
     data: [
-      { id: 7, name: 'Act 1', type: 'STACK', cues: [] },
+      { id: 7, name: 'Act 1', type: 'STACK', cues: [cueRow(1), cueRow(2)] },
       { id: 8, name: 'Act 2', type: 'STACK', cues: [] },
       { id: 9, name: '—', type: 'SEPARATOR', cues: [] },
     ],
@@ -108,13 +105,12 @@ beforeEach(() => {
   edited = false
   updateStage.mockReturnValue(landed({ rows: 3, fx: { edited: 1, stopped: 1, started: 0 }, fadeMs: 2000, curve: 'LINEAR' }))
   preview = undefined
-  duplicateCue.mockImplementation(({ cueId, stackId }) =>
-    landed({ cueId: cueId + 50, name: 'copy', stackId, entryId: cueId + 150 }),
+  sendEdit.mockImplementation((edit) =>
+    Promise.resolve({
+      answer: edit.op === 'duplicateCue' ? { cueId: edit.cueId + 50, name: 'copy', stackId: edit.stackId, entryId: edit.cueId + 150 } : null,
+      requestIds: [],
+    }),
   )
-  deleteCues.mockReturnValue(landed({ deleted: [], uses: [] }))
-  removeEntry.mockReturnValue(landed())
-  addToStack.mockReturnValue(landed())
-  moveEntry.mockReturnValue(landed())
   include.mockResolvedValue({ fixtureKeys: [], groupKeys: [], warnings: [] })
   blindOn.mockResolvedValue(true)
 })
@@ -141,18 +137,18 @@ describe('CueActions', () => {
   it('duplicates each row in row order, to the end of its stack, naming the entry it came from', async () => {
     draw({ host: 'bar', rows: ROWS })
     fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }))
-    await waitFor(() => expect(duplicateCue).toHaveBeenCalledTimes(2))
-    expect(duplicateCue.mock.calls.map(([arg]) => arg)).toEqual([
-      { projectId: 1, cueId: 1, stackId: 7, entryId: 101 },
-      { projectId: 1, cueId: 2, stackId: 7, entryId: 102 },
+    await waitFor(() => expect(sendEdit).toHaveBeenCalledTimes(2))
+    expect(sendEdit.mock.calls.map(([arg]) => arg)).toEqual([
+      { op: 'duplicateCue', cueId: 1, stackId: 7, entryId: 101 },
+      { op: 'duplicateCue', cueId: 2, stackId: 7, entryId: 102 },
     ])
   })
 
   it('duplicates a cue with no single place with no entry', async () => {
     draw({ host: 'table', rows: [{ cueId: 3, name: 'Shared', cueNumber: null, entryId: null, stackId: null, placeCount: 2 }] })
     fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }))
-    await waitFor(() => expect(duplicateCue).toHaveBeenCalledTimes(1))
-    expect(duplicateCue.mock.calls[0][0]).toEqual({ projectId: 1, cueId: 3, stackId: null, entryId: null })
+    await waitFor(() => expect(sendEdit).toHaveBeenCalledTimes(1))
+    expect(sendEdit.mock.calls[0][0]).toEqual({ op: 'duplicateCue', cueId: 3, stackId: null, entryId: null })
   })
 
   it('opens one copy on the stack’s sticky view from outside the Show view', async () => {
@@ -189,7 +185,7 @@ describe('CueActions', () => {
   })
 
   it('says a loose copy in the Show view landed in no stack, and hands the host nothing', async () => {
-    duplicateCue.mockImplementation(({ cueId }) => landed({ cueId: cueId + 50, name: 'copy', stackId: null, entryId: null }))
+    sendEdit.mockResolvedValue({ answer: { cueId: 51, name: 'copy', stackId: null, entryId: null }, requestIds: [] })
     const onDuplicated = vi.fn()
     render(
       <MemoryRouter>
@@ -204,11 +200,10 @@ describe('CueActions', () => {
   it('removes each entry from its stack — never the cue — and asks nothing', () => {
     draw({ host: 'bar', rows: ROWS })
     fireEvent.click(screen.getByRole('button', { name: 'Remove from stack' }))
-    expect(removeEntry.mock.calls.map(([arg]) => arg)).toEqual([
-      { projectId: 1, stackId: 7, entryId: 101, cueId: 1 },
-      { projectId: 1, stackId: 7, entryId: 102, cueId: 2 },
+    expect(sendEdit.mock.calls.map(([arg]) => arg)).toEqual([
+      { op: 'removeEntry', stackId: 7, entryId: 101, cueId: 1 },
+      { op: 'removeEntry', stackId: 7, entryId: 102, cueId: 2 },
     ])
-    expect(deleteCues).not.toHaveBeenCalled()
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
@@ -245,7 +240,7 @@ describe('CueActions', () => {
     expect(within(dialog).getByText('Nothing else names it.')).toBeTruthy()
     expect(dialog.querySelector('[data-binding-note]')?.textContent).toMatch(/report a missing cue/)
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
-    expect(deleteCues).toHaveBeenCalledWith({ projectId: 1, cueIds: [1, 2] })
+    expect(sendEdit).toHaveBeenCalledWith({ op: 'deleteCues', cueIds: [1, 2] })
   })
 
   it('moves an entry whole through the move route — not add then remove', async () => {
@@ -257,10 +252,9 @@ describe('CueActions', () => {
     expect(screen.queryByRole('menuitem', { name: 'Act 1' })).toBeNull()
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Act 2' }))
     await waitFor(() =>
-      expect(moveEntry).toHaveBeenCalledWith({ projectId: 1, stackId: 7, entryId: 101, cueId: 1, toStackId: 8 }),
+      expect(sendEdit).toHaveBeenCalledWith({ op: 'moveEntry', stackId: 7, entryId: 101, cueId: 1, toStackId: 8 }),
     )
-    expect(addToStack).not.toHaveBeenCalled()
-    expect(removeEntry).not.toHaveBeenCalled()
+    expect(sendEdit).toHaveBeenCalledTimes(1)
   })
 
   it('offers Go to this cue now for a cue off the playhead, locked or not', async () => {
@@ -275,6 +269,34 @@ describe('CueActions', () => {
     openMenu(screen.getByRole('button', { name: 'More cue actions' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: /Go to this cue now/ }))
     expect(goTo.goNow).toHaveBeenCalledWith(7, 101)
+  })
+
+  it.each([
+    ['drawn in a stack the desk has not moved it to', { ...ROWS[0], stackId: 8 }],
+    ['made here', { ...ROWS[0], cueId: -2, entryId: -3 }],
+  ])('plays nothing of a cue %s, and says why', async (_what, row) => {
+    const goTo: CueGoTo = { reaches: () => true, nextLabel: () => '', next: vi.fn(), goNow: vi.fn() }
+    render(
+      <MemoryRouter>
+        <CueGoToContext.Provider value={goTo}>
+          <CueActions projectId={1} host="strip" rows={[row]} locked={false} />
+        </CueGoToContext.Provider>
+      </MemoryRouter>,
+    )
+    for (const name of ['Edit in programmer', 'More ways to edit', 'Load into programmer']) {
+      expect(screen.getByRole('button', { name })).toBeDisabled()
+      expect(screen.getByRole('button', { name })).toHaveAttribute('title', 'Not saved yet')
+    }
+    openMenu(screen.getByRole('button', { name: 'More cue actions' }))
+    const goNow = await screen.findByRole('menuitem', { name: /Go to this cue now/ })
+    expect(goNow).toHaveAttribute('title', 'Not saved yet')
+    fireEvent.click(goNow)
+    expect(goTo.goNow).not.toHaveBeenCalled()
+  })
+
+  it('still edits a cue the desk has not moved yet', () => {
+    draw({ rows: [{ ...ROWS[0], stackId: 8 }] })
+    for (const name of ['Duplicate', 'Remove from stack', 'Delete…']) expect(screen.getByRole('button', { name })).toBeEnabled()
   })
 
   it('offers no Go to this cue now on the playhead’s stack', async () => {
@@ -370,7 +392,7 @@ describe('CueActions', () => {
       view.rerender(drawCard(false))
       const dialog = screen.getByRole('dialog')
       fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
-      expect(deleteCues).toHaveBeenCalledWith({ projectId: 1, cueIds: [1] })
+      expect(sendEdit).toHaveBeenCalledWith({ op: 'deleteCues', cueIds: [1] })
     })
   })
 

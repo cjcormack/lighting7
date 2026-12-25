@@ -6,7 +6,11 @@ import { CueEditorPane, cuePaneOpenStore, useCuePaneOpen } from './CueEditorPane
 import { paneContentOf, useHeldPaneContent } from './cuePaneContent'
 import type { CueEditorTab } from '@/components/cues/editor/cueEditorTab'
 import { CueActions, type CueActionRow } from './CueActions'
-import { entryRowId, useSheetFollow } from './useSheetFollow'
+import { entryOfRow, entryRowId, useSheetFollow } from './useSheetFollow'
+import { SaveBanner } from '@/components/saves/SaveBanner'
+import { useSaveState } from '@/hooks/useSaveState'
+import { UNSAVED_EDGE_CLASS } from '@/hooks/useShowStacks'
+import { saveWords } from '@/lib/saveQueue'
 import { cn } from '@/lib/utils'
 import { useReused } from '@/hooks/useReused'
 import { useStableCallback } from '@/hooks/useStableCallback'
@@ -117,6 +121,8 @@ export interface CueSheetProps {
    */
   darkOnly?: boolean
   onShowAll?: () => void
+  /** The entries a change not saved yet is on, where saves have fallen behind. */
+  unsavedEntries?: ReadonlySet<number>
 }
 
 /**
@@ -184,6 +190,7 @@ export function CueSheet({
   placesByCue,
   darkOnly = false,
   onShowAll,
+  unsavedEntries,
 }: CueSheetProps) {
   const armLabel = useCueArmLabel(stack.id)
   const { data: elements } = useStageElementListQuery(projectId)
@@ -213,6 +220,9 @@ export function CueSheet({
   }, [locked])
 
   const [unlockAsked, setUnlockAsked] = useState(false)
+  const saves = useSaveState()
+  const readOnlyReason = locked ? LOCKED_REASON : saves.paused ? saveWords(saves) : null
+  const readOnly = readOnlyReason != null
 
   /**
    * A read-out's ask for the pane: select its row and show that tab. Keyed by the entry, so a later
@@ -285,7 +295,7 @@ export function CueSheet({
         skipNote: (skipped) => `${listNames(skipped.map(cueRowName), 'cue')} ${skipped.length === 1 ? 'snaps' : 'snap'} · skipped`,
         write: (batch, value) => {
           if (typeof value !== 'string' || !CURVE_OPTIONS.some((o) => o.value === value)) return false
-          for (const row of batch) if (value !== cueOf(row).fadeCurve) patch(cueOf(row).id, { fadeCurve: value })
+          patch(batch.filter((row) => value !== cueOf(row).fadeCurve), { fadeCurve: value })
           return true
         },
         clearRefusal: 'A fade has a curve — pick one',
@@ -441,11 +451,11 @@ export function CueSheet({
         write: (batch, value) => {
           if (typeof value !== 'string') return false
           const next = value.trim() === '' ? null : value
-          for (const row of batch) if (next !== (cueOf(row).notes ?? null)) patch(cueOf(row).id, { notes: next })
+          patch(batch.filter((row) => next !== (cueOf(row).notes ?? null)), { notes: next }, true)
           return true
         },
         clear: (batch) => {
-          for (const row of batch) if (cueOf(row).notes) patch(cueOf(row).id, { notes: null })
+          patch(batch.filter((row) => cueOf(row).notes), { notes: null })
         },
       },
     ],
@@ -454,14 +464,14 @@ export function CueSheet({
 
   const copy = useCallback(
     (cellCount: number) => {
-      if (locked) return { setTitle: LOCKED_REASON, clearTitle: LOCKED_REASON }
+      if (readOnlyReason != null) return { setTitle: readOnlyReason, clearTitle: readOnlyReason }
       const cells = `${cellCount} selected cell${cellCount === 1 ? '' : 's'}`
       return { setTitle: `Set the ${cells} (Enter)`, clearTitle: `Clear the ${cells} (Backspace)` }
     },
-    [locked],
+    [readOnlyReason],
   )
-  const permission = useMemo(() => ({ entry: !locked, clear: !locked }), [locked])
-  const cellDisabled = useCallback(() => locked, [locked])
+  const permission = useMemo(() => ({ entry: !readOnly, clear: !readOnly }), [readOnly])
+  const cellDisabled = useCallback(() => readOnly, [readOnly])
 
   /**
    * **A refused edit asks to unlock rather than doing nothing.** Locked, Set · Clear · Spread were
@@ -617,7 +627,7 @@ export function CueSheet({
               <SpreadPanel
                 host="popover"
                 plans={sheet.spreadPlans}
-                disabledReason={locked ? LOCKED_REASON : null}
+                disabledReason={readOnlyReason}
                 onRefused={refuseVerb}
                 drivableHint="fade"
                 className={PHONE_FOLDED_CLASS}
@@ -642,7 +652,7 @@ export function CueSheet({
             projectId={projectId}
             stackId={stack.id}
             rows={renumberRows}
-            disabledReason={locked ? LOCKED_REASON : null}
+            disabledReason={readOnlyReason}
           />
         )}
         {/* The cue action set, after Set · Clear · Spread and before Deselect (show-cue-editing
@@ -694,6 +704,7 @@ export function CueSheet({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-cue-sheet-column>
+      <SaveBanner />
       {numberDialog}
       <div className="@container">
         <SelectionBar
@@ -747,16 +758,18 @@ export function CueSheet({
           onReorder
             ? {
                 // A drag over the filtered rows would name only them, and the desk puts the rest after.
-                enabled: !locked && darkFilter == null,
+                enabled: !readOnly && darkFilter == null,
                 onReorder: (ids) =>
-                  onReorder(ids.map((id) => Number(id.slice('entry:'.length))).filter(Number.isFinite)),
+                  onReorder(ids.flatMap((id) => entryOfRow(id) ?? [])),
                 group: (id) => dragGroupOf(selectedRows, id),
               }
             : undefined
         }
         minWidth={`${trackFloor(ROW_HEAD_WIDTH) + columns.reduce((n, c) => n + trackFloor(c.width), 0)}px`}
         // Asked of every row, dividers included — a marker is never live or next.
-        rowClass={(row) => (row.state === 'live' ? LIVE_ROW_CLASS : row.state === 'next' ? STANDBY_ROW_CLASS : undefined)}
+        rowClass={(row) =>
+          cn(row.state === 'live' ? LIVE_ROW_CLASS : row.state === 'next' ? STANDBY_ROW_CLASS : undefined, unsavedEntries?.has(row.entry.entryId) && UNSAVED_EDGE_CLASS)
+        }
         firstColumn={firstColumn}
       />
       </div>

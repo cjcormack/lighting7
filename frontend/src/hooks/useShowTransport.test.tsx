@@ -17,6 +17,9 @@ vi.mock('@/hooks/useRunnerAnimation', () => ({
   useRunnerAnimation: () => ({ cancelAnimations }),
 }))
 
+const toast = vi.hoisted(() => Object.assign(vi.fn(), { error: vi.fn() }))
+vi.mock('sonner', () => ({ toast }))
+
 import { store } from '../store'
 import { restApi } from '../store/restApi'
 import { runnerSlice, selectStackRunner } from '../store/runnerSlice'
@@ -595,6 +598,17 @@ describe('useShowTransport', () => {
 
     // The live place itself is never armed.
     act(() => result.current.setStandby(2, 102))
+    await flush()
+    expect(posts('cue-stacks/10/standby')).toHaveLength(1)
+  })
+
+  it('arms no other place of a cue named at one the desk does not have here yet', async () => {
+    // Cue 2 is here at 102, and drawn here at 202 by a move not saved yet.
+    const { result } = draw({ activeStackId: 10, stacks: [mkStack({ cues: [cue(1), cue(2), cue(3)], activeCueId: 1 })] })
+    act(() => result.current.setStandby(3, 103))
+    act(() => result.current.setStandby(2, 202))
+    expect(result.current.standbyEntryId).toBe(103)
+    expect(toast).toHaveBeenCalledExactlyOnceWith('Not saved yet', { id: 'not-saved-yet' })
     await flush()
     expect(posts('cue-stacks/10/standby')).toHaveLength(1)
   })

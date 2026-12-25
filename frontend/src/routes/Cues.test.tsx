@@ -6,6 +6,7 @@ import { configureStore } from '@reduxjs/toolkit'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Cue, CueEntryPlace, CueUses } from '@/api/cuesApi'
 import { editLockSlice } from '@/store/editLockSlice'
+import type { ShowEdit } from '@/lib/showEdits/showEdits'
 
 /**
  * The Cues table (cue model plan §3.7, session 5): every cue once with its places and what else
@@ -13,9 +14,11 @@ import { editLockSlice } from '@/store/editLockSlice'
  * Add to stack…, Delete… through the D8 confirm — and the show-editing lock while the show runs.
  */
 const landed = (value: unknown = undefined) => ({ unwrap: () => Promise.resolve(value) })
-const duplicateCue = vi.fn()
-const deleteCues = vi.fn()
-const addToStack = vi.fn()
+const sendEdit = vi.fn((_edit: ShowEdit) => Promise.resolve<{ answer: unknown; requestIds: string[] }>({ answer: null, requestIds: [] }))
+vi.mock('@/components/runner/sendShowEdit', () => ({
+  sendShowEdit: (_projectId: number, edit: ShowEdit) => sendEdit(edit),
+  sendShowEdits: (_projectId: number, edits: ShowEdit[]) => Promise.all(edits.map((edit) => sendEdit(edit))),
+}))
 const patchCue = vi.fn()
 let cues: Cue[] = []
 let preview: { uses: CueUses[] } | undefined
@@ -29,8 +32,6 @@ vi.mock('@/store/projects', () => ({
 vi.mock('@/store/cues', () => ({
   useProjectCueListQuery: () => ({ data: cues, isLoading: false }),
   usePatchProjectCueMutation: () => [patchCue],
-  useDuplicateCueMutation: () => [duplicateCue],
-  useDeleteCuesMutation: () => [deleteCues, { isLoading: false }],
   useCueDeletePreviewQuery: (_arg: unknown, opts?: { skip?: boolean }) => ({
     data: opts?.skip ? undefined : preview,
     isFetching: false,
@@ -38,9 +39,6 @@ vi.mock('@/store/cues', () => ({
   }),
 }))
 vi.mock('@/store/cueStacks', () => ({
-  useAddCueToStackMutation: () => [addToStack],
-  useMoveCueStackEntryMutation: () => [vi.fn()],
-  useRemoveCueStackEntryMutation: () => [vi.fn()],
   useProjectProgramStateQuery: () => ({ data: { activeStackId: running ? 7 : null, canEdit: true } }),
   useProjectCueStackListQuery: () => ({
     data: [
@@ -159,9 +157,9 @@ beforeEach(() => {
       usedBy: { pads: [{ padId: 1, pageId: 1, pageName: 'Colours' }], slots: [{ slotId: 2, label: 'Page 1, slot 3' }] },
     }),
   ]
-  duplicateCue.mockImplementation(({ cueId, stackId }) => landed({ cueId: cueId + 50, name: 'copy', stackId, entryId: null }))
-  deleteCues.mockReturnValue(landed({ deleted: [], uses: [] }))
-  addToStack.mockReturnValue(landed())
+  sendEdit.mockImplementation((edit) =>
+    Promise.resolve({ answer: edit.op === 'duplicateCue' ? { cueId: edit.cueId + 50, name: 'copy', stackId: edit.stackId, entryId: null } : null, requestIds: [] }),
+  )
   patchCue.mockReturnValue(landed())
   vi.stubGlobal(
     'ResizeObserver',
@@ -240,11 +238,11 @@ describe('the cue action set over several rows', () => {
     renderAt('/projects/1/cues')
     selectRows(1, 2, 3)
     fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }))
-    await waitFor(() => expect(duplicateCue).toHaveBeenCalledTimes(3))
-    expect(duplicateCue.mock.calls.map(([arg]) => arg)).toEqual([
-      { projectId: 1, cueId: 1, stackId: 7, entryId: 101 },
-      { projectId: 1, cueId: 2, stackId: null, entryId: null },
-      { projectId: 1, cueId: 3, stackId: null, entryId: null },
+    await waitFor(() => expect(sendEdit).toHaveBeenCalledTimes(3))
+    expect(sendEdit.mock.calls.map(([arg]) => arg)).toEqual([
+      { op: 'duplicateCue', cueId: 1, stackId: 7, entryId: 101 },
+      { op: 'duplicateCue', cueId: 2, stackId: null, entryId: null },
+      { op: 'duplicateCue', cueId: 3, stackId: null, entryId: null },
     ])
     // The table lists the copies itself.
     expect(where()).toBe('/projects/1/cues')
@@ -257,10 +255,10 @@ describe('the cue action set over several rows', () => {
     const sub = await screen.findByRole('menuitem', { name: /Add to stack/ })
     fireEvent.keyDown(sub, { key: 'ArrowRight' })
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Act 2' }))
-    await waitFor(() => expect(addToStack).toHaveBeenCalledTimes(2))
-    expect(addToStack.mock.calls.map(([arg]) => arg)).toEqual([
-      { projectId: 1, stackId: 8, cueId: 1 },
-      { projectId: 1, stackId: 8, cueId: 3 },
+    await waitFor(() => expect(sendEdit).toHaveBeenCalledTimes(2))
+    expect(sendEdit.mock.calls.map(([arg]) => arg)).toEqual([
+      { op: 'addCue', stackId: 8, cueId: 1 },
+      { op: 'addCue', stackId: 8, cueId: 3 },
     ])
   })
 
@@ -308,7 +306,7 @@ describe('the cue action set over several rows', () => {
     const lines = [...dialog.querySelectorAll('[data-cue-use]')].map((el) => el.textContent)
     expect(lines).toEqual(['In Act 1 as Q7 · Act 2 as Q14', 'A busk pad on Colours'])
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
-    expect(deleteCues).toHaveBeenCalledWith({ projectId: 1, cueIds: [2, 3] })
+    expect(sendEdit).toHaveBeenCalledWith({ op: 'deleteCues', cueIds: [2, 3] })
   })
 })
 
@@ -321,12 +319,12 @@ describe('the show-editing lock while the show runs', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }))
     const ask = await screen.findByRole('alertdialog')
     expect(within(ask).getByText('Unlock the show to edit?')).toBeTruthy()
-    expect(duplicateCue).not.toHaveBeenCalled()
+    expect(sendEdit).not.toHaveBeenCalled()
 
     fireEvent.click(within(ask).getByRole('button', { name: /Unlock/ }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Lock the show' })).toBeInTheDocument())
     fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }))
-    await waitFor(() => expect(duplicateCue).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(sendEdit).toHaveBeenCalledTimes(2))
   })
 
   it('asks to unlock before Copy from another show…, then opens it', async () => {

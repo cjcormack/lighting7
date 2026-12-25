@@ -1,11 +1,15 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import type { ShowEdit } from '@/lib/showEdits/showEdits'
 
 afterEach(cleanup)
 
-const renumber = vi.fn(() => ({ unwrap: () => Promise.resolve() }))
-vi.mock('@/store/cueStacks', () => ({ useRenumberCueStackEntriesMutation: () => [renumber, { isLoading: false }] }))
+const sendEdit = vi.fn((_edit: ShowEdit) => Promise.resolve<{ answer: unknown; requestIds: string[] }>({ answer: null, requestIds: [] }))
+vi.mock('./sendShowEdit', () => ({
+  sendShowEdit: (_projectId: number, edit: ShowEdit) => sendEdit(edit),
+  sendShowEdits: (_projectId: number, edits: ShowEdit[]) => Promise.all(edits.map((edit) => sendEdit(edit))),
+}))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 import { RenumberCuesButton, renumberPreview, renumberProblem } from './RenumberCuesButton'
@@ -50,7 +54,7 @@ describe('RenumberCuesButton', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Renumber' }))
     })
-    expect(renumber).toHaveBeenCalledWith({ projectId: 1, stackId: 7, entryIds: [102, 103], start: 20, step: 5 })
+    expect(sendEdit).toHaveBeenCalledWith({ op: 'renumber', stackId: 7, entryIds: [102, 103], start: 20, step: 5 })
   })
 
   it('is disabled with the lock’s reason', () => {

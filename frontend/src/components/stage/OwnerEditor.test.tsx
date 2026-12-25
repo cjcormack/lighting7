@@ -18,7 +18,6 @@ vi.mock('@/components/cues/CueStackForm', () => ({ CueStackForm: () => null }))
 vi.mock('@/components/looks/LookDetailSheet', () => ({ LookDetailSheet: () => null }))
 vi.mock('@/store/cueStacks', () => ({
   useProjectCueStackListQuery: () => ({ data: [] }),
-  useSaveProjectCueStackMutation: () => [vi.fn(), { isLoading: false }],
 }))
 vi.mock('@/store/looks', () => ({
   useLookListQuery: () => ({ data: [] }),

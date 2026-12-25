@@ -7,8 +7,7 @@ import { Label } from '@/components/ui/label'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { WORD_CLASS } from '@/components/sheet/toolbarFolds'
 import { cueNumberValue } from '@/lib/cueNumber'
-import { useRenumberCueStackEntriesMutation } from '@/store/cueStacks'
-import { ignoreReportedError } from '@/store/errorToastMiddleware'
+import { sendShowEdit } from './sendShowEdit'
 
 /** The highest cue number's whole part: a renumber writes whole numbers only. */
 const MAX_WHOLE = 9999
@@ -57,20 +56,21 @@ export function renumberStartOf(cueNumber: string | null | undefined): string {
  * editor. Answers whether the desk took it.
  */
 export function useRenumberCues(projectId: number, stackId: number) {
-  const [mutate, { isLoading }] = useRenumberCueStackEntriesMutation()
+  const [isLoading, setLoading] = useState(false)
   const renumber = useCallback(
-    (entryIds: readonly number[], start: number, step: number): Promise<boolean> =>
-      mutate({ projectId, stackId, entryIds: [...entryIds], start, step })
-        .unwrap()
-        .then(() => {
-          toast.success(`Renumbered ${entryIds.length} ${entryIds.length === 1 ? 'cue' : 'cues'} from Q${start}`)
-          return true
-        })
-        .catch(() => {
-          ignoreReportedError()
-          return false
-        }),
-    [mutate, projectId, stackId],
+    async (entryIds: readonly number[], start: number, step: number): Promise<boolean> => {
+      setLoading(true)
+      try {
+        await sendShowEdit(projectId, { op: 'renumber', stackId, entryIds: [...entryIds], start, step })
+        toast.success(`Renumbered ${entryIds.length} ${entryIds.length === 1 ? 'cue' : 'cues'} from Q${start}`)
+        return true
+      } catch {
+        return false
+      } finally {
+        setLoading(false)
+      }
+    },
+    [projectId, stackId],
   )
   return { renumber, isLoading }
 }

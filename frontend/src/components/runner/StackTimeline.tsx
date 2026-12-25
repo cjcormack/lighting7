@@ -140,6 +140,8 @@ import { CueEditorPane, cuePaneOpenStore, useCuePaneOpen } from './CueEditorPane
 import { paneContentOf, useHeldPaneContent } from './cuePaneContent'
 import { SaveBanner } from '@/components/saves/SaveBanner'
 import { useSaveState } from '@/hooks/useSaveState'
+import { UNSAVED_EDGE_CLASS } from '@/hooks/useShowStacks'
+import { saveWords } from '@/lib/saveQueue'
 import { cachedLook } from '@/store/looks'
 import type { PredictContext } from '@/lib/stackTimeline/predict'
 import { UnlockShowDialog } from './UnlockShowDialog'
@@ -169,7 +171,7 @@ import { cueRowState, trackFloor, useCueFieldColumns, type CueEntrySheetRow, typ
 import { RenumberCuesButton } from './RenumberCuesButton'
 import { CellSelectionActions } from '@/components/sheet/CellSelectionActions'
 import { SpreadPanel } from '@/components/editor/SpreadPanel'
-import { entryRowId, useSheetFollow } from './useSheetFollow'
+import { entryOfRow, entryRowId, useSheetFollow } from './useSheetFollow'
 
 /** The live and next rows' edges, as the Table draws them. */
 const LIVE_ROW_CLASS = 'bg-green-500/[0.07] shadow-[inset_3px_0_0_rgb(34,197,94)]'
@@ -250,6 +252,8 @@ export interface StackTimelineProps {
   onRequestUnlock?: () => void
   onReorder?: (entryIds: number[]) => void
   placesByCue?: ReadonlyMap<number, readonly CuePlace[]>
+  /** The entries an edit of the show not saved yet is on; the cells' own marks are the Timeline's edits. */
+  unsavedEntries?: ReadonlySet<number>
 }
 
 /**
@@ -294,6 +298,7 @@ export function StackTimeline({
   onRequestUnlock,
   onReorder,
   placesByCue,
+  unsavedEntries,
 }: StackTimelineProps) {
   const navigate = useNavigate()
   const { data: timelineReadData, fulfilledTimeStamp: timelineRead } = useCueStackTimelineQuery({ projectId, stackId: stack.id })
@@ -358,7 +363,9 @@ export function StackTimeline({
   /** When the stack's cues were last read or answered: a dry run over older ones is asked again. */
   const readVersion = `${timelineRead ?? 0}|${rigReadAt ?? 0}|${edits.version}`
   /** The cells to mark as not saved: none while saves keep up. */
-  const { phase } = useSaveState()
+  const saves = useSaveState()
+  const { phase, paused } = saves
+  const readOnlyReason = locked ? LOCKED_REASON : paused ? saveWords(saves) : null
   const unsaved = phase === 'idle' || phase === 'saving' ? null : edits.view.unsaved
 
   const names = useMemo<TimelineNames>(() => {
@@ -873,7 +880,7 @@ export function StackTimeline({
     },
     [locked],
   )
-  const fieldDisabled = useCallback((_row: TimelineRow, col: string) => locked && isFieldKey(col), [locked])
+  const fieldDisabled = useCallback((_row: TimelineRow, col: string) => readOnlyReason != null && isFieldKey(col), [readOnlyReason])
   const surfaceColumn = useCallback((col: string) => !isFieldKey(col), [])
   /**
    * Locked, ⏎ asks to unlock — Enter alone, as on the Table: while a show is locked
@@ -921,8 +928,8 @@ export function StackTimeline({
   const selectedCells = useMemo<TimelineCellAddress[]>(
     () =>
       cellSelection.cells.flatMap((cell) => {
-        const entryId = Number(String(cell.rowId).slice('entry:'.length))
-        return Number.isFinite(entryId) && byId.has(cell.col) ? [{ entryId, columnId: cell.col }] : []
+        const entryId = entryOfRow(String(cell.rowId))
+        return entryId != null && byId.has(cell.col) ? [{ entryId, columnId: cell.col }] : []
       }),
     [byId, cellSelection.cells],
   )
@@ -1085,7 +1092,7 @@ export function StackTimeline({
     if (!dragging) return
     const onMove = (e: PointerEvent) => {
       const row = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-row-id]')?.getAttribute('data-row-id') ?? null
-      const entryId = row?.startsWith('entry:') ? Number(row.slice('entry:'.length)) : null
+      const entryId = row == null ? null : entryOfRow(row)
       setDrag((d) =>
         d == null ? d : { ...d, x: e.clientX, y: e.clientY, toEntryId: entryId != null && cueOrder.some((c) => c.entryId === entryId) ? entryId : d.toEntryId },
       )
@@ -1265,8 +1272,9 @@ export function StackTimeline({
     const cellEl = target?.closest('[data-cell]')
     const rowId = cellEl?.closest('[data-row-id]')?.getAttribute('data-row-id')
     const col = cellEl?.getAttribute('data-cell')
-    if (cellEl == null || rowId == null || col == null || !rowId.startsWith('entry:') || !byId.has(col)) return
-    const entryId = Number(rowId.slice('entry:'.length))
+    if (cellEl == null || rowId == null || col == null || !byId.has(col)) return
+    const entryId = entryOfRow(rowId)
+    if (entryId == null) return
     if (!cueOrder.some((c) => c.entryId === entryId)) return
     e.preventDefault()
     if (!cellSelection.cells.some((c) => c.rowId === rowId && c.col === col)) {
@@ -1437,7 +1445,7 @@ export function StackTimeline({
       }
     }
     const programmer = {
-      cue: { cueId: menuCue.id, entryId, name: menuCue.name, cueNumber: menuCue.cueNumber ?? null },
+      cue: { stackId: stack.id, cueId: menuCue.id, entryId, name: menuCue.name, cueNumber: menuCue.cueNumber ?? null },
       cueLabel: entryLabel(entryId),
       target: menuColumn.kind === 'rig' ? (menuColumn.rig?.target ?? null) : null,
       targetName: menuColumn.name,
@@ -1619,7 +1627,7 @@ export function StackTimeline({
                       <SpreadPanel
                         host="popover"
                         plans={sheet.spreadPlans}
-                        disabledReason={locked ? LOCKED_REASON : null}
+                        disabledReason={readOnlyReason}
                         onRefused={refuseVerb}
                         drivableHint="fade"
                       />
@@ -1685,7 +1693,7 @@ export function StackTimeline({
                     projectId={projectId}
                     stackId={stack.id}
                     rows={renumberRows}
-                    disabledReason={locked ? LOCKED_REASON : null}
+                    disabledReason={readOnlyReason}
                   />
                 )}
                 {actionRows.length > 0 && (
@@ -1718,14 +1726,16 @@ export function StackTimeline({
           rowDrag={
             onReorder
               ? {
-                  enabled: !locked,
-                  onReorder: (ids) => onReorder(ids.map((id) => Number(id.slice('entry:'.length))).filter(Number.isFinite)),
+                  enabled: readOnlyReason == null,
+                  onReorder: (ids) => onReorder(ids.flatMap((id) => entryOfRow(id) ?? [])),
                   group: (id) => dragGroupOf(selectedRows, id),
                 }
               : undefined
           }
           minWidth={`${LEAD_COLUMN_PX + fixedPx + shown.reduce((n, c) => n + columnPx(c, filters.density), 0) + (darkShown ? DARK_COLUMN_PX : 0)}px`}
-          rowClass={(row) => (row.state === 'live' ? LIVE_ROW_CLASS : row.state === 'next' ? NEXT_ROW_CLASS : undefined)}
+          rowClass={(row) =>
+            cn(row.state === 'live' ? LIVE_ROW_CLASS : row.state === 'next' ? NEXT_ROW_CLASS : undefined, unsavedEntries?.has(row.entry.entryId) && UNSAVED_EDGE_CLASS)
+          }
           firstColumn={firstColumn}
           keepColumns={keepColumns}
         />
@@ -1799,6 +1809,7 @@ export function StackTimeline({
             sheetRef.current?.querySelector(`[data-row-id="${entryRowId(rigEdit.entryId)}"] [data-cell="${CSS.escape(rigEdit.columnId)}"]`) ?? null
           }
           projectId={projectId}
+          stackId={stack.id}
           cueId={rigEditCue.id}
           entryId={rigEdit.entryId}
           cueName={rigEditCue.name}

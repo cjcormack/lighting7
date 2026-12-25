@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { Provider } from 'react-redux'
 import type { CueStack, CueStackCueRow } from '@/api/cueStacksApi'
 import type { Cue } from '@/api/cuesApi'
+import type { ShowEdit } from '@/lib/showEdits/showEdits'
 
 vi.mock('@/api/lightingApi', async () => (await import('@/test/backendMock')).lightingApiMock())
 
@@ -31,27 +32,17 @@ vi.mock('../store/cueStacks', () => ({
   useProjectProgramStateQuery: () => programState,
   useGoToStackMutation: () => mutation(),
   useDeactivateCueStackMutation: () => mutation(),
-  useReorderCueStackCuesMutation: () => mutation(),
-  useSortCueStackByCueNumberMutation: () => mutation(),
-  useCreateMarkerEntryMutation: () => mutation(),
-  useRenameMarkerEntryMutation: () => mutation(),
-  useDeleteMarkerEntryMutation: () => mutation(),
-  usePatchCueStackEntryMutation: () => mutation(),
-  useRemoveCueStackEntryMutation: () => mutation(),
-  useAddCueToStackMutation: () => mutation(),
-  useMoveCueStackEntryMutation: () => mutation(),
   // The Move in dark plan: none here (its cells are `CueSheet.test.tsx`'s).
   useCueStackMoveInDarkQuery: (_arg: unknown, opts?: { selectFromResult?: (r: { data: undefined }) => unknown }) =>
     opts?.selectFromResult ? opts.selectFromResult({ data: undefined }) : { data: undefined },
 }))
-const duplicateCue = vi.fn((_arg: Record<string, unknown>) => ({
-  unwrap: () => Promise.resolve({ cueId: 77, name: 'Q2 (copy)', stackId: 10, entryId: 177 }),
+const sendEdit = vi.fn((_edit: ShowEdit) => Promise.resolve<{ answer: unknown; requestIds: string[] }>({ answer: { cueId: 77, name: 'Q2 (copy)', stackId: 10, entryId: 177 }, requestIds: [] }))
+vi.mock('@/components/runner/sendShowEdit', () => ({
+  sendShowEdit: (_projectId: number, edit: ShowEdit) => sendEdit(edit),
+  sendShowEdits: (_projectId: number, edits: ShowEdit[]) => Promise.all(edits.map((edit) => sendEdit(edit))),
 }))
 vi.mock('../store/cues', () => ({
-  useDuplicateCueMutation: () => [duplicateCue],
-  useDeleteCuesMutation: () => mutation(),
   useCueDeletePreviewQuery: () => ({ data: undefined, isFetching: false, isError: false }),
-  usePatchProjectCueMutation: () => mutation(),
   useProjectCueQuery: ({ cueId }: { cueId: number }) => ({ data: fullCue(cueId), isFetching: false }),
 }))
 vi.mock('../store/promptBooks', () => ({
@@ -300,7 +291,7 @@ describe('the cue card’s actions (S3, show-cue-editing plan session 3)', () =>
     draw(['/projects/1/show/stacks/10?cue=42'])
     fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }))
     // The desk's route: the copy goes to the end of the source's stack, with its entry's follow.
-    await waitFor(() => expect(duplicateCue).toHaveBeenCalledWith({ projectId: 1, cueId: 42, stackId: 10, entryId: 142 }))
+    await waitFor(() => expect(sendEdit).toHaveBeenCalledWith({ op: 'duplicateCue', cueId: 42, stackId: 10, entryId: 142 }))
     await act(async () => {})
     expect(where()).toBe('/projects/1/show/stacks/10?cue=42')
   })
@@ -358,7 +349,7 @@ describe('the cue card’s actions (S3, show-cue-editing plan session 3)', () =>
       fireEvent.click(screen.getByRole('button', { name: 'Stay locked' }))
       await waitFor(() => expect(screen.queryByText('Unlock the show to edit?')).toBeNull())
     }
-    expect(duplicateCue).not.toHaveBeenCalled()
+    expect(sendEdit).not.toHaveBeenCalled()
     expect(include).not.toHaveBeenCalled()
     expect(blindOn).not.toHaveBeenCalled()
   })

@@ -31,15 +31,12 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
-import { useDuplicateCueMutation } from '@/store/cues'
 import { useCueEdited } from '@/store/cueHolds'
-import {
-  useAddCueToStackMutation,
-  useMoveCueStackEntryMutation,
-  useProjectCueStackListQuery,
-  useProjectProgramStateQuery,
-  useRemoveCueStackEntryMutation,
-} from '@/store/cueStacks'
+import { useProjectCueStackListQuery, useProjectProgramStateQuery } from '@/store/cueStacks'
+import { useSaveState } from '@/hooks/useSaveState'
+import { saveWords } from '@/lib/saveQueue'
+import { isUnsavedId, type ShowEdit } from '@/lib/showEdits/showEdits'
+import { sendShowEdit, sendShowEdits } from './sendShowEdit'
 import { programmerBlindOn } from '@/store/programmer'
 import { useProgrammerBlind } from '@/hooks/useProgrammerBlind'
 import { ignoreReportedError } from '@/store/errorToastMiddleware'
@@ -55,6 +52,7 @@ import { isRemoteMode } from '@/lib/remoteMode'
 import { CopyOscAddressMenu } from '@/components/osc/CopyOscAddressMenu'
 import { AssignCueToSurfaceItem } from '@/components/surfaces/AssignCueToSurface'
 import { useCueGoToContext } from './cueGoTo'
+import { deskHolds } from './deskPlace'
 
 /** One row the actions act on: a cue, and the entry it was opened from (null for a loose cue). */
 export interface CueActionRow {
@@ -200,10 +198,7 @@ export function CueActions({
   const runnable = (stacks ?? []).filter((s) => s.type === 'STACK')
   const { includeCue, isLoading: including } = useInclude(projectId)
   const elsewhere = useProgrammerElsewhere(projectId)
-  const [duplicateCue] = useDuplicateCueMutation()
-  const [removeEntry] = useRemoveCueStackEntryMutation()
-  const [addToStack] = useAddCueToStackMutation()
-  const [moveEntry] = useMoveCueStackEntryMutation()
+  const saves = useSaveState()
 
   // The Record sheet, the delete confirm and the unlock question live above the views, so a host
   // that goes — a live card collapsing on a GO from elsewhere — cannot take one with it.
@@ -279,15 +274,13 @@ export function CueActions({
   const duplicate = async () => {
     if (duplicating) return
     setDuplicating(true)
-    const copies = []
-    for (const row of rows) {
-      try {
-        copies.push(await duplicateCue({ projectId, cueId: row.cueId, stackId: row.stackId, entryId: row.entryId }).unwrap())
-      } catch {
-        // Reported by errorToastMiddleware; the rest of the batch stops here.
-        break
-      }
-    }
+    const sent = await Promise.allSettled(
+      rows.map((row) =>
+        sendShowEdit(projectId, { op: 'duplicateCue', cueId: row.cueId, stackId: row.stackId, entryId: row.entryId }, { held: true }),
+      ),
+    )
+    // A refusal is said as it comes.
+    const copies = sent.flatMap((s) => (s.status === 'fulfilled' && s.value.answer != null ? [s.value.answer] : []))
     setDuplicating(false)
     const copy = copies[0]
     // The table lists the copy itself, so it stays where it is.
@@ -311,12 +304,12 @@ export function CueActions({
     }
   }
 
+  const send = (edits: ShowEdit[]) => {
+    sendShowEdits(projectId, edits).catch(ignoreReportedError)
+  }
+
   const removeFromStack = () => {
-    for (const row of placed) {
-      removeEntry({ projectId, stackId: row.stackId!, entryId: row.entryId!, cueId: row.cueId })
-        .unwrap()
-        .catch(ignoreReportedError)
-    }
+    send(placed.map((row) => ({ op: 'removeEntry', stackId: row.stackId!, entryId: row.entryId!, cueId: row.cueId })))
   }
 
   const askDelete = () => {
@@ -331,22 +324,16 @@ export function CueActions({
   }
 
   const addTo = (stackId: number) => {
-    for (const row of rows) {
-      addToStack({ projectId, stackId, cueId: row.cueId }).unwrap().catch(ignoreReportedError)
-    }
+    send(rows.map((row) => ({ op: 'addCue', stackId, cueId: row.cueId })))
   }
 
-  // Sequential, so a number clash in the target stops the rest rather than leaving a scattered half.
-  const moveTo = async (toStackId: number) => {
-    for (const row of placed) {
-      if (row.stackId === toStackId) continue
-      try {
-        await moveEntry({ projectId, stackId: row.stackId!, entryId: row.entryId!, cueId: row.cueId, toStackId }).unwrap()
-      } catch {
-        // Reported by errorToastMiddleware — a number the target already holds, say.
-        return
-      }
-    }
+  // One the desk refuses — a number the target already holds — goes back alone, and is named.
+  const moveTo = (toStackId: number) => {
+    send(
+      placed
+        .filter((row) => row.stackId !== toStackId)
+        .map((row) => ({ op: 'moveEntry', stackId: row.stackId!, entryId: row.entryId!, cueId: row.cueId, toStackId })),
+    )
   }
 
   const copyLink = () => {
@@ -366,23 +353,30 @@ export function CueActions({
   const moveChoices = one?.stackId != null ? runnable.filter((s) => s.id !== one.stackId) : runnable
 
   // ── Why each action is off, or null when it is on ──
-  const lockReason = lockedOut ? lockedReason : null
+  const unsavedReason = rows.some((r) => isUnsavedId(r.cueId) || isUnsavedId(r.entryId)) ? 'Not saved yet' : null
+  const lockReason = lockedOut ? lockedReason : unsavedReason
+  // A row drawn in a stack the desk has not put it in yet can be edited, and not played.
+  const placeReason =
+    unsavedReason ??
+    (stacks != null && placed.some((r) => !deskHolds(stacks.find((s) => s.id === r.stackId), r.entryId!)) ? 'Not saved yet' : null)
+  const playReason = lockReason ?? placeReason
+  const editReason = lockReason ?? (saves.paused ? saveWords(saves) : null)
   const oneReason = rows.length > 1 ? ONE_CUE_REASON : null
   // A cue drawn whole (the Cues table) in several places names no entry to remove or move.
   const severalPlaces = rows.some((r) => r.entryId == null && (r.placeCount ?? 0) > 1)
   const severalReason = 'In several places — open it in the stack to change one'
   const unplacedReason = severalPlaces ? severalReason : 'Not in a stack'
   const reasons = {
-    edit: lockReason ?? oneReason,
-    blind: oneReason,
-    load: lockReason ?? oneReason,
+    edit: playReason ?? oneReason,
+    blind: placeReason ?? oneReason,
+    load: playReason ?? oneReason,
     record: lockReason ?? oneReason,
-    duplicate: lockReason ?? (duplicating ? 'Duplicating…' : null),
-    remove: lockReason ?? (severalPlaces ? severalReason : placed.length === 0 ? unplacedReason : null),
-    delete: lockReason,
-    add: lockReason ?? (runnable.length === 0 ? 'No stack to add it to' : null),
+    duplicate: editReason ?? (duplicating ? 'Duplicating…' : null),
+    remove: editReason ?? (severalPlaces ? severalReason : placed.length === 0 ? unplacedReason : null),
+    delete: editReason,
+    add: editReason ?? (runnable.length === 0 ? 'No stack to add it to' : null),
     move:
-      lockReason ??
+      editReason ??
       (severalPlaces ? severalReason : placed.length === 0 ? unplacedReason : moveChoices.length === 0 ? 'No other stack' : null),
     link: lockReason ?? oneReason ?? (one?.entryId == null ? unplacedReason : null),
   }
@@ -443,7 +437,7 @@ export function CueActions({
             onSelect: guarded(() =>
               dialogs.openUpdateStage({ projectId, cueId: one.cueId, name: one.cueNumber ? `Q${one.cueNumber} ${one.name}` : one.name }),
             ),
-            reason: lockReason,
+            reason: playReason,
           },
         ]
       : []),
@@ -486,7 +480,8 @@ export function CueActions({
       {goNow != null && (
         <>
           <DropdownMenuItem
-            title="Move the playhead here and fire this cue now"
+            disabled={placeReason != null}
+            title={placeReason ?? 'Move the playhead here and fire this cue now'}
             onSelect={() => goTo?.goNow(goNow.stackId, goNow.entryId)}
           >
             <Play className="size-3.5" />
@@ -517,21 +512,21 @@ export function CueActions({
         <DropdownMenuSubContent>
           <DropdownMenuLabel className="text-xs">Move {rows.length > 1 ? 'these entries' : 'this entry'} to the end of</DropdownMenuLabel>
           {moveChoices.map((s) => (
-            <DropdownMenuItem key={s.id} onSelect={guarded(() => void moveTo(s.id))}>
+            <DropdownMenuItem key={s.id} onSelect={guarded(() => moveTo(s.id))}>
               {s.name}
             </DropdownMenuItem>
           ))}
         </DropdownMenuSubContent>
       </DropdownMenuSub>
       {/* The addresses QLab sends to reach this place and this cue (lighting7 OSC plan §4). */}
-      {one != null && (
+      {one != null && unsavedReason == null && (
         <CopyOscAddressMenu
           projectId={projectId}
           records={[...(one.entryId != null ? [{ kind: 'ENTRY' as const, id: one.entryId }] : []), { kind: 'CUE', id: one.cueId }]}
           menu="dropdown"
         />
       )}
-      {one != null && (
+      {one != null && unsavedReason == null && (
         <AssignCueToSurfaceItem projectId={projectId} cueId={one.cueId} entryId={one.entryId} name={one.cueNumber != null ? `Q${one.cueNumber} · ${one.name}` : one.name} menu="dropdown" />
       )}
       {/* A link names this origin, which only the cloud's shell can open in remote mode. */}

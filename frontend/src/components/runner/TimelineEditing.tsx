@@ -23,6 +23,7 @@ import type { TimelineEditAnswer } from '@/store/cueStacks'
 import { readCueStackTimeline, useCheckCueStackTimelineEditMutation, useEditCueStackTimelineMutation } from '@/store/cueStacks'
 import { changeStateIn, isNoAnswer, saveQueue, saveWords, sendOutcome, type QueuedSave, type SaveTicket } from '@/lib/saveQueue'
 import { ownChanges } from '@/lib/saveQueue/ownChanges'
+import { isUnsavedId } from '@/lib/showEdits/showEdits'
 import { landStackCues, openCuesOf } from '@/store/stackCues'
 import { formatError } from '@/lib/formatError'
 import { useEditDrawn, type DrawnTest } from '@/hooks/useEditDrawn'
@@ -75,6 +76,17 @@ function entryChanged<E extends { cueId?: number | null }>(now: readonly E[] | u
   if (now == null || before == null || now === before || cueIds.size === 0) return false
   const known = new Set<E>(before)
   return now.some((entry) => entry.cueId != null && cueIds.has(entry.cueId) && !known.has(entry))
+}
+
+/** Whether [ops] name a cue made here that the desk has not saved, which it has no cells for. */
+function onUnsavedCue(ops: readonly TimelineEditOp[]): boolean {
+  let found = false
+  JSON.stringify(ops, (key, value: unknown) => {
+    if (key === 'cueId' && typeof value === 'number') found ||= isUnsavedId(value)
+    if (key === 'cueIds' && Array.isArray(value)) found ||= value.some(isUnsavedId)
+    return value
+  })
+  return found
 }
 
 /** What each stack's toast last spoke for, so an answer to an older gesture does not take its place. */
@@ -158,6 +170,10 @@ export function useTimelineEdits(projectId: number, stackId: number, reads: Time
       const { paused } = saveQueue.getSnapshot()
       if (paused && !held) {
         toast.error(saveWords(saveQueue.getSnapshot()), { id: 'saves-paused' })
+        return Promise.resolve(null)
+      }
+      if (onUnsavedCue(ops)) {
+        toast.error('The cue is not saved yet', { id: 'not-saved-yet' })
         return Promise.resolve(null)
       }
       const forget = timed(timelineEditDrawn(ops))

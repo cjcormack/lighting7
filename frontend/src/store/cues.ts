@@ -9,7 +9,6 @@ import type {
   CueCookedResponse,
   DeleteCuesRequest,
   DeleteCuesResponse,
-  DuplicateCueResponse,
   CopyCuesFromRequest,
   CopyCuesFromResponse,
   UpdateStageResponse,
@@ -172,47 +171,6 @@ export const cuesApi = restApi.injectEndpoints({
     }),
 
     /**
-     * Delete cues after the confirm has listed every use (lighting7 cue model plan D8): `force`, so
-     * the entries, pads, slots and anchors go with them. A `FireCue` binding is left reporting its
-     * cue missing (`FU-CUE-BINDING-SWEEP`).
-     */
-    deleteCues: build.mutation<DeleteCuesResponse, { projectId: number; cueIds: number[] }>({
-      query: ({ projectId, cueIds }) => ({
-        url: `projects/${projectId}/cues/delete`,
-        method: 'POST',
-        body: { cueIds, force: true } satisfies DeleteCuesRequest,
-      }),
-      invalidatesTags: (_result, _error, { projectId, cueIds }) => [
-        { type: 'CueList', id: projectId },
-        'CueList',
-        { type: 'CueStackList', id: projectId },
-        ...cueIds.map((id) => ({ type: 'Cue' as const, id })),
-        'PromptBook',
-      ],
-    }),
-
-    /**
-     * *Duplicate*: a full copy of the cue — its rows, layers, effects, hooks, scenery and events —
-     * appended to the end of `stackId`'s list with `entryId`'s follow, or loose without one
-     * (show-cue-editing plan D12, show-view-fixes plan D1). `entryId` is the place duplicated from.
-     */
-    duplicateCue: build.mutation<
-      DuplicateCueResponse,
-      { projectId: number; cueId: number; stackId: number | null; entryId: number | null }
-    >({
-      query: ({ projectId, cueId, stackId, entryId }) => ({
-        url: `projects/${projectId}/cues/${cueId}/duplicate`,
-        method: 'POST',
-        body: stackId == null ? {} : { stackId, entryId },
-      }),
-      invalidatesTags: (_result, _error, { projectId }) => [
-        { type: 'CueList', id: projectId },
-        'CueList',
-        { type: 'CueStackList', id: projectId },
-      ],
-    }),
-
-    /**
      * *Copy from another show…*: cues of `fromProjectId` copied into this project, each loose or a
      * new entry at the end of `stackId`. A dry run writes nothing and invalidates nothing.
      */
@@ -323,8 +281,6 @@ export const {
   usePatchProjectCueMutation,
   useDeleteProjectCueMutation,
   useCueDeletePreviewQuery,
-  useDeleteCuesMutation,
-  useDuplicateCueMutation,
   useCopyCuesFromMutation,
   useApplyCueMutation,
   useStopCueMutation,

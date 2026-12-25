@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render as rtlRender, screen } from '@testing-library/react'
+import { act, cleanup, render as rtlRender, screen } from '@testing-library/react'
 import { Provider } from 'react-redux'
 import { configureStore } from '@reduxjs/toolkit'
 import type { CueStack } from '@/api/cueStacksApi'
@@ -11,13 +11,6 @@ import { runnerSlice } from '@/store/runnerSlice'
  * phase 0). `ShowView` is the switch between the stack list and one stack's cues, and 2b changes
  * both sides of it — so the two rules it enforces today need pinning first.
  */
-
-// A separator is a marker entry, made on its stack (lighting7 cue model plan D12).
-vi.mock('@/store/cueStacks', () => ({
-  useCreateMarkerEntryMutation: () => [vi.fn()],
-  useRenameMarkerEntryMutation: () => [vi.fn()],
-  useDeleteMarkerEntryMutation: () => [vi.fn()],
-}))
 
 const detail: { props?: Record<string, unknown> } = {}
 vi.mock('./StackDetail', () => ({
@@ -30,6 +23,11 @@ vi.mock('./ShowOverview', () => ({
   ShowOverview: () => <div data-testid="show-overview" />,
 }))
 
+const toast = vi.hoisted(() => vi.fn())
+vi.mock('sonner', () => ({ toast }))
+
+import { showLedger } from '@/lib/showEdits/ledger'
+import { cueRow } from '@/test/cueEntries'
 import { ShowView } from './ShowView'
 import { CueGoToContext, type CueGoTo } from './cueGoTo'
 
@@ -129,7 +127,22 @@ describe('ShowView', () => {
   it('passes the arming callback through in the live stack', () => {
     const onSetStandby = vi.fn()
     draw({ drillStackId: 10, activeStackId: 10, onSetStandby })
-    expect(detail.props!.onSetStandby).toBe(onSetStandby)
+    const arm = detail.props!.onSetStandby as (cueId: number, entryId: number) => void
+    arm(7, 70)
+    expect(onSetStandby).toHaveBeenCalledExactlyOnceWith(7, 70)
+  })
+
+  it('opens no card in a stack the desk has not moved its cue to, though the cue is there already', () => {
+    const onToggleExpanded = vi.fn()
+    const stacks = [mkStack({ cues: [cueRow(1), cueRow(2)] }), mkStack({ id: 11, name: 'Act 2', sortOrder: 1, cues: [cueRow(2, { entryId: 202 })] })]
+    act(() => void showLedger(1).add({ op: 'moveEntry', stackId: 10, entryId: 102, cueId: 2, toStackId: 11 }))
+    draw({ stacks, drillStackId: 11, onToggleExpanded })
+    expect((detail.props!.stack as CueStack).cues.map((c) => c.entryId)).toEqual([202, 102])
+    const toggle = detail.props!.onToggleExpanded as (entryId: number) => void
+    toggle(102)
+    expect(toast).toHaveBeenCalledExactlyOnceWith('Not saved yet', { id: 'not-saved-yet' })
+    toggle(202)
+    expect(onToggleExpanded).toHaveBeenCalledExactlyOnceWith(202)
   })
 
   it('withholds the armed cue in a stack that is not live', () => {
@@ -214,8 +227,11 @@ describe('ShowView', () => {
 
     it('the live stack keeps the transport’s own arming', () => {
       const onSetStandby = vi.fn()
-      drawWith(goTo([11]), { drillStackId: 10, onSetStandby })
-      expect(detail.props!.onSetStandby).toBe(onSetStandby)
+      const value = goTo([11])
+      drawWith(value, { drillStackId: 10, onSetStandby })
+      ;(detail.props!.onSetStandby as (cueId: number, entryId: number) => void)(7, 70)
+      expect(onSetStandby).toHaveBeenCalledWith(7, 70)
+      expect(value.next).not.toHaveBeenCalled()
     })
   })
 })

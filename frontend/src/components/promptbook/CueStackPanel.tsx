@@ -49,6 +49,8 @@ interface CueStackPanelProps {
   followByEntry: Map<number, FollowLink>
   /** Full stack entries by entry id — feeds each expanded card's palette/notes/auto. */
   entryRowByEntry: Map<number, CueStackCueRow>
+  /** The entries a change not saved yet is on, where saves have fallen behind. */
+  unsavedEntries?: ReadonlySet<number>
   statusOf: (entryId: number) => CueRunStatus
   warningsByEntry: Map<number, DesyncWarning[]>
   warnings: DesyncWarning[]
@@ -119,6 +121,7 @@ export function CueStackPanel({
   anchorHintByEntry,
   followByEntry,
   entryRowByEntry,
+  unsavedEntries,
   statusOf,
   warningsByEntry,
   warnings,
@@ -308,6 +311,7 @@ export function CueStackPanel({
               projectId={projectId}
               warnings={warningsByEntry.get(entryId) ?? NO_WARNINGS}
               locked={locked}
+              unsaved={unsavedEntries?.has(entryId)}
               placing={placingEntryId === entryId}
               expanded={isExpanded(entryId)}
               mode={modeOf(entryId, status)}

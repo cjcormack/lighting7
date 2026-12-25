@@ -3,12 +3,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { cueRow } from '@/test/cueEntries'
 import type { CueStack, CueStackCueEntry } from '@/api/cueStacksApi'
+import type { ShowEdit } from '@/lib/showEdits/showEdits'
 
-const deleteStack = vi.fn((_args: Record<string, unknown>) => ({
-  unwrap: () => Promise.resolve({ looseCueIds: [], deletedCueIds: [] }),
-}))
-vi.mock('@/store/cueStacks', () => ({
-  useDeleteProjectCueStackMutation: () => [deleteStack, { isLoading: false }],
+const sendEdit = vi.fn((_edit: ShowEdit) => Promise.resolve<{ answer: unknown; requestIds: string[] }>({ answer: null, requestIds: [] }))
+vi.mock('./sendShowEdit', () => ({
+  sendShowEdit: (_projectId: number, edit: ShowEdit) => sendEdit(edit),
+  sendShowEdits: (_projectId: number, edits: ShowEdit[]) => Promise.all(edits.map((edit) => sendEdit(edit))),
 }))
 const previewArgs = vi.fn()
 vi.mock('@/store/cues', () => ({
@@ -78,10 +78,16 @@ describe('DeleteStackDialog', () => {
     expect(previewArgs).toHaveBeenLastCalledWith({ projectId: 1, cueIds: [2, 3] }, { skip: true })
   })
 
+  it('asks nothing of a cue the desk does not have yet, and still counts it', () => {
+    draw({ ...ACT1, cues: [...ACT1.cues, cueRow(-9)] })
+    fireEvent.click(screen.getByRole('checkbox', { name: /Also delete the 3 cues no other stack uses/ }))
+    expect(previewArgs).toHaveBeenLastCalledWith({ projectId: 1, cueIds: [2, 3] }, { skip: false })
+  })
+
   it('deletes the stack alone by default', () => {
     draw()
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
-    expect(deleteStack).toHaveBeenCalledWith({ projectId: 1, stackId: 1, deleteLooseCues: false })
+    expect(sendEdit).toHaveBeenCalledWith({ op: 'deleteStack', stackId: 1 })
   })
 
   it('ticked, lists what goes with the cues and deletes them too', () => {
@@ -91,7 +97,7 @@ describe('DeleteStackDialog', () => {
     expect(screen.getByText('Moon rise: a pad on Main · slot A1')).toBeInTheDocument()
     expect(screen.getByText('This deletes “Act 1” and its list. The 1 cue other stacks use stays.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
-    expect(deleteStack).toHaveBeenCalledWith({ projectId: 1, stackId: 1, deleteLooseCues: true })
+    expect(sendEdit).toHaveBeenCalledWith({ op: 'deleteStack', stackId: 1, deleteLooseCues: true })
   })
 
   it('offers no checkbox when every cue is in another stack too', () => {

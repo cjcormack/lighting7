@@ -97,9 +97,13 @@ import { useBookJumps, type JumpOptions } from '../lib/promptBook/useBookJumps'
 import { FindField } from '../components/promptbook/FindField'
 import { PageField } from '../components/promptbook/PageField'
 import type { AnnotationDto, BookmarkDto, Region } from '../api/promptBooksApi'
+import type { CueStack } from '../api/cueStacksApi'
+import { refuseUnsavedPlace } from '../components/runner/deskPlace'
+import { useListedStacks, useMarkedUnsaved } from '../hooks/useShowStacks'
 import { CurrentProjectRedirect } from '../components/CurrentProjectRedirect'
 import { useCueNumberPlacement } from '@/components/cues/CueNumberPlacement'
 
+const NO_STACKS: CueStack[] = []
 const NO_ANNOTATIONS: AnnotationDto[] = []
 const NO_BOOKMARKS: BookmarkDto[] = []
 /** How long the book must sit still after a step's scroll before the next step measures the viewport again. */
@@ -171,7 +175,6 @@ export function PromptBookViewerPage() {
   // ── Upstream running state — subscribed, never owned. ──
   const {
     cueOrder,
-    railRows,
     cueOrderIndex,
     labelByEntry,
     followByEntry,
@@ -182,6 +185,10 @@ export function PromptBookViewerPage() {
     cueNotesByCue,
     defaultStackId,
   } = useCueIndex(stacks, activeStackId)
+  // The rail alone draws this window's own edits (`docs/ui-saving.md`): GO, what is next, *Go to this cue*
+  // and the script read the stacks as the desk has them.
+  const drawn = useCueIndex(useListedStacks(projectIdNum, stacks), activeStackId)
+  const { unsavedEntries } = useMarkedUnsaved(projectIdNum, stacks ?? NO_STACKS)
 
   const {
     anchors,
@@ -432,7 +439,7 @@ export function PromptBookViewerPage() {
   const bookRailRows = useMemo(
     () =>
       withBookmarkHeadings(
-        railRows,
+        drawn.railRows,
         bookmarks,
         (entryId) => {
           const region = resolveScrollRegion(entryId)
@@ -440,7 +447,7 @@ export function PromptBookViewerPage() {
         },
         (entryId) => anchorByEntry.has(entryId),
       ),
-    [railRows, bookmarks, resolveScrollRegion, anchorByEntry],
+    [drawn.railRows, bookmarks, resolveScrollRegion, anchorByEntry],
   )
   const stripCues: StripCue[] = useMemo(
     () => anchors.map((a) => ({ entryId: a.entryId, place: scriptPosition(a.region) })),
@@ -731,8 +738,8 @@ export function PromptBookViewerPage() {
    * since the glyph is already at the cue. Stable for the memoized viewer.
    */
   const railEntryIds = useMemo(
-    () => new Set(railRows.flatMap((row) => (row.type === 'cue' ? [row.cue.entryId] : []))),
-    [railRows],
+    () => new Set(drawn.railRows.flatMap((row) => (row.type === 'cue' ? [row.cue.entryId] : []))),
+    [drawn.railRows],
   )
   const [openedCard, setOpenedCard] = useState<{ entryId: number } | null>(null)
   const openCueCard = useStableCallback((entryId: number) => {
@@ -750,13 +757,13 @@ export function PromptBookViewerPage() {
   // stack is made next there, which moves the playhead.
   const handleSetStandby = useCallback(
     (entryId: number) => {
-      const flat = cueOrder[cueOrderIndex.get(entryId) ?? -1]
-      if (flat == null) return
+      const flat = drawn.cueOrder[drawn.cueOrderIndex.get(entryId) ?? -1]
+      if (flat == null || refuseUnsavedPlace(stacks?.find((s) => s.id === flat.stackId), entryId)) return
       if (flat.stackId !== activeStackId) goTo.next(flat.stackId, entryId)
       else transport.setStandby(flat.cueId, entryId)
       setDrawerOpen(false)
     },
-    [transport, cueOrder, cueOrderIndex, activeStackId, goTo],
+    [transport, stacks, drawn.cueOrder, drawn.cueOrderIndex, activeStackId, goTo],
   )
 
   // Jump to the cue's editor in Program, deep-linking to the exact cue (mirrors Run's
@@ -913,8 +920,9 @@ export function PromptBookViewerPage() {
     onBookmarkClick: goToPlace,
     anchorByEntry,
     anchorHintByEntry,
-    followByEntry,
-    entryRowByEntry,
+    followByEntry: drawn.followByEntry,
+    entryRowByEntry: drawn.entryRowByEntry,
+    unsavedEntries,
     statusOf,
     warningsByEntry,
     warnings,

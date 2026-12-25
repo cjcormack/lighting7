@@ -45,6 +45,9 @@ export function wentWith(taken: number): string[] {
   return taken === 0 ? [] : [`${taken} later change${taken === 1 ? '' : 's'} went with it`]
 }
 
+/** What something made or moved here says to being armed or opened before the desk has it so. */
+export const sayNotSavedYet = (): void => void toast('Not saved yet', { id: 'not-saved-yet' })
+
 /** For tests, whose mocked toasts never close. */
 export function resetNotSaved(): void {
   shown = null

@@ -35,7 +35,6 @@ const masters: Array<Record<string, unknown>> = [
   { id: 3, uuid: 'm3', masterIndex: 3, name: 'Half', bpm: 48, source: 'MANUAL', referenceCount: 0, followNum: 1, followDen: 2, followTargetUuid: 'm2' },
 ]
 vi.mock('@/store/speedMasters', () => ({ useSpeedMasterListQuery: () => ({ data: masters }) }))
-vi.mock('@/store/errorToastMiddleware', () => ({ ignoreReportedError: () => {} }))
 vi.mock('@/components/cues/CueRowParts', () => ({
   CueStatePip: () => <div data-testid="pip" />,
   cueArmLabel: () => '',

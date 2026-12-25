@@ -4,6 +4,8 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CueStack, CueStackCueEntry, CueStackCueRow, CueStackMarkerRow, StackMoveInDarkPlan } from '@/api/cueStacksApi'
 import type { MoveInDarkHead } from '@/api/moveInDarkApi'
+import { saveWords, type SaveState } from '@/lib/saveQueue'
+import type { ShowEdit } from '@/lib/showEdits/showEdits'
 
 /**
  * The cue sheet's own rules on the kit (CLAUDE.md §Sheet kit), and above all **the lock as the
@@ -13,20 +15,21 @@ import type { MoveInDarkHead } from '@/api/moveInDarkApi'
  * still works and a click on the row head arms the cue as next. Unlocked, a cell writes one
  * PATCH per cue, and Spread on Fade spreads first→last.
  */
-const patchCue = vi.fn(() => ({ unwrap: () => Promise.resolve() }))
+const sendEdit = vi.fn((_edit: ShowEdit) => Promise.resolve<{ answer: unknown; requestIds: string[] }>({ answer: null, requestIds: [] }))
+vi.mock('./sendShowEdit', () => ({
+  sendShowEdit: (_projectId: number, edit: ShowEdit) => sendEdit(edit),
+  sendShowEdits: (_projectId: number, edits: ShowEdit[]) => Promise.all(edits.map((edit) => sendEdit(edit))),
+}))
+const PAUSED = { phase: 'full', count: 20, paused: true } as const
+const saves: { state: SaveState } = { state: { phase: 'idle', count: 0, paused: false } }
+vi.mock('@/hooks/useSaveState', () => ({ useSaveState: () => saves.state }))
 vi.mock('@/store/cueHolds', () => ({ useCueEdited: () => false }))
-vi.mock('@/store/cues', () => ({ usePatchProjectCueMutation: () => [patchCue] }))
-const patchEntry = vi.fn(() => ({ unwrap: () => Promise.resolve() }))
-const renumberEntries = vi.fn(() => ({ unwrap: () => Promise.resolve() }))
 // The stack's Move in dark plan and what it is moving now — the *Dark* column's two sources.
 const dark: { plan: StackMoveInDarkPlan | undefined; heads: MoveInDarkHead[] } = { plan: undefined, heads: [] }
 vi.mock('@/store/cueStacks', () => ({
-  usePatchCueStackEntryMutation: () => [patchEntry],
-  useRenumberCueStackEntriesMutation: () => [renumberEntries, { isLoading: false }],
   useCueStackMoveInDarkQuery: () => ({ data: dark.plan }),
 }))
 vi.mock('@/store/moveInDark', () => ({ useMoveInDarkHeads: () => dark.heads }))
-vi.mock('@/store/errorToastMiddleware', () => ({ ignoreReportedError: () => {} }))
 vi.mock('@/hooks/useMediaQuery', () => ({ useMediaQuery: () => false }))
 /** What the bar hands the cue action set — the actions themselves are `CueActions.test.tsx`'s. */
 const cueActions: { last?: Record<string, unknown> } = {}
@@ -209,10 +212,9 @@ afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
-  patchCue.mockClear()
+  sendEdit.mockClear()
+  saves.state = { phase: 'idle', count: 0, paused: false }
   virtual.scrollToIndex.mockClear()
-  patchEntry.mockClear()
-  renumberEntries.mockClear()
 })
 
 describe('CueSheet', () => {
@@ -371,9 +373,9 @@ describe('CueSheet', () => {
     const field = await screen.findByLabelText('Fade')
     fireEvent.change(field, { target: { value: '2.5s' } })
     fireEvent.keyDown(field, { key: 'Enter' })
-    expect(patchCue).toHaveBeenCalledWith({ projectId: 1, cueId: 1, fadeDurationMs: 2500 })
-    expect(patchCue).toHaveBeenCalledWith({ projectId: 1, cueId: 2, fadeDurationMs: 2500 })
-    expect(patchCue).toHaveBeenCalledTimes(2)
+    expect(sendEdit).toHaveBeenCalledWith({ op: 'cue', stackId: 10, cueId: 1, patch: { fadeDurationMs: 2500 } })
+    expect(sendEdit).toHaveBeenCalledWith({ op: 'cue', stackId: 10, cueId: 2, patch: { fadeDurationMs: 2500 } })
+    expect(sendEdit).toHaveBeenCalledTimes(2)
   })
 
   it('unlocked: a commit reaches only the columns of its own kind — a fade never becomes a follow or a note', async () => {
@@ -392,13 +394,14 @@ describe('CueSheet', () => {
     const field = await screen.findByLabelText('Fade')
     fireEvent.change(field, { target: { value: '3s' } })
     fireEvent.keyDown(field, { key: 'Enter' })
-    expect(patchCue).toHaveBeenCalledWith({ projectId: 1, cueId: 1, fadeDurationMs: 3000 })
-    expect(patchCue).toHaveBeenCalledWith({ projectId: 1, cueId: 2, fadeDurationMs: 3000 })
-    expect(patchCue).toHaveBeenCalledTimes(2)
-    for (const call of patchCue.mock.calls as unknown as Record<string, unknown>[][]) {
-      expect(call[0]).not.toHaveProperty('autoAdvance')
-      expect(call[0]).not.toHaveProperty('notes')
-      expect(call[0]).not.toHaveProperty('fadeCurve')
+    expect(sendEdit).toHaveBeenCalledWith({ op: 'cue', stackId: 10, cueId: 1, patch: { fadeDurationMs: 3000 } })
+    expect(sendEdit).toHaveBeenCalledWith({ op: 'cue', stackId: 10, cueId: 2, patch: { fadeDurationMs: 3000 } })
+    expect(sendEdit).toHaveBeenCalledTimes(2)
+    for (const [sent] of sendEdit.mock.calls) {
+      const { patch } = sent as Extract<ShowEdit, { op: 'cue' }>
+      expect(patch).not.toHaveProperty('autoAdvance')
+      expect(patch).not.toHaveProperty('notes')
+      expect(patch).not.toHaveProperty('fadeCurve')
     }
   })
 
@@ -418,8 +421,8 @@ describe('CueSheet', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Set' }))
     expect(await screen.findByText('Q2 snaps · skipped')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('option', { name: 'Ease In' }))
-    expect(patchCue).toHaveBeenCalledTimes(1)
-    expect(patchCue).toHaveBeenCalledWith({ projectId: 1, cueId: 1, fadeCurve: 'EASE_IN' })
+    expect(sendEdit).toHaveBeenCalledTimes(1)
+    expect(sendEdit).toHaveBeenCalledWith({ op: 'cue', stackId: 10, cueId: 1, patch: { fadeCurve: 'EASE_IN' } })
   })
 
   it('selects and scrolls to the cue the URL names — the ?cue= contract holds on the sheet', () => {
@@ -467,10 +470,10 @@ describe('CueSheet', () => {
     expect(screen.getByText(/Q1 1.0s · Q2 2.0s · Q4 3.0s · Q5 4.0s/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
     // Q1 is already at 1s, so three of the four move.
-    expect(patchCue).toHaveBeenCalledWith({ projectId: 1, cueId: 2, fadeDurationMs: 2000 })
-    expect(patchCue).toHaveBeenCalledWith({ projectId: 1, cueId: 4, fadeDurationMs: 3000 })
-    expect(patchCue).toHaveBeenCalledWith({ projectId: 1, cueId: 5, fadeDurationMs: 4000 })
-    expect(patchCue).toHaveBeenCalledTimes(3)
+    expect(sendEdit).toHaveBeenCalledWith({ op: 'cue', stackId: 10, cueId: 2, patch: { fadeDurationMs: 2000 } })
+    expect(sendEdit).toHaveBeenCalledWith({ op: 'cue', stackId: 10, cueId: 4, patch: { fadeDurationMs: 3000 } })
+    expect(sendEdit).toHaveBeenCalledWith({ op: 'cue', stackId: 10, cueId: 5, patch: { fadeDurationMs: 4000 } })
+    expect(sendEdit).toHaveBeenCalledTimes(3)
   })
 
   it('locked: every value cell is inert in all four places, and the marquee still works', async () => {
@@ -495,8 +498,32 @@ describe('CueSheet', () => {
       fireEvent.keyDown(window, { key: '2' })
       fireEvent.keyDown(window, { key: 'Backspace' })
     })
-    expect(patchCue).not.toHaveBeenCalled()
+    expect(sendEdit).not.toHaveBeenCalled()
     expect(screen.queryByLabelText('Fade')).toBeNull()
+  })
+
+  it('while saves are behind: cells and verbs are read-only and say why', async () => {
+    saves.state = PAUSED
+    draw({ activeEntryId: 101 })
+    expect(fadeCell(1)).toBeDisabled()
+    dragFade(0, 1)
+    for (const name of ['Set', 'Clear cells', 'Fan']) expect(screen.getByRole('button', { name })).toHaveAttribute('title', expect.stringContaining(saveWords(PAUSED)!))
+    await act(async () => {
+      fireEvent.keyDown(window, { key: '2' })
+      fireEvent.keyDown(window, { key: 'Backspace' })
+    })
+    expect(sendEdit).not.toHaveBeenCalled()
+  })
+
+  it('dashes the rows a change not saved yet is on', () => {
+    draw({ unsavedEntries: new Set([102]) })
+    expect(row(2).className).toContain('outline-dashed')
+    expect(row(1).className).not.toContain('outline-dashed')
+  })
+
+  it('dashes a separator not saved yet', () => {
+    draw({ stack: { ...STACK, cues: [...STACK.cues, markerRow(150, 'Scene 2')] }, unsavedEntries: new Set([150]) })
+    expect(document.querySelector('[data-row-id="entry:150"]')).toHaveClass('outline-dashed')
   })
 
   it('locked: a click on the row head arms the cue as next', () => {
@@ -604,9 +631,8 @@ describe('CueSheet · Cue # (show-view-fixes plan D7–D12)', () => {
     expect(field.value).toBe('1')
     fireEvent.change(field, { target: { value: '12.5' } })
     fireEvent.keyDown(field, { key: 'Enter' })
-    expect(patchEntry).toHaveBeenCalledWith({ projectId: 1, stackId: 10, entryId: 101, cueId: 1, cueNumber: '12.5', placement: 'ASK' })
-    expect(patchCue).not.toHaveBeenCalled()
-    expect(renumberEntries).not.toHaveBeenCalled()
+    expect(sendEdit).toHaveBeenCalledWith({ op: 'entry', stackId: 10, entryId: 101, cueId: 1, patch: { cueNumber: '12.5', placement: 'ASK' } })
+    expect(sendEdit).toHaveBeenCalledTimes(1)
   })
 
   it('an auto number opens empty: there is no typed number to edit', () => {
@@ -632,9 +658,8 @@ describe('CueSheet · Cue # (show-view-fixes plan D7–D12)', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Renumber' }))
     })
-    expect(renumberEntries).toHaveBeenCalledTimes(1)
-    expect(renumberEntries).toHaveBeenCalledWith({ projectId: 1, stackId: 10, entryIds: [101, 102, 104, 105], start: 20, step: 1 })
-    expect(patchEntry).not.toHaveBeenCalled()
+    expect(sendEdit).toHaveBeenCalledTimes(1)
+    expect(sendEdit).toHaveBeenCalledWith({ op: 'renumber', stackId: 10, entryIds: [101, 102, 104, 105], start: 20, step: 1 })
     expect(screen.queryByText('Renumber 4 cues')).toBeNull()
   })
 
@@ -653,8 +678,8 @@ describe('CueSheet · Cue # (show-view-fixes plan D7–D12)', () => {
     await act(async () => {
       fireEvent.keyDown(step, { key: 'Enter' })
     })
-    expect(renumberEntries).toHaveBeenCalledTimes(1)
-    expect(renumberEntries).toHaveBeenCalledWith({ projectId: 1, stackId: 10, entryIds: [101, 102], start: 30, step: 10 })
+    expect(sendEdit).toHaveBeenCalledTimes(1)
+    expect(sendEdit).toHaveBeenCalledWith({ op: 'renumber', stackId: 10, entryIds: [101, 102], start: 30, step: 10 })
   })
 
   it('a letter typed at the grid does not seed First', async () => {
@@ -682,7 +707,7 @@ describe('CueSheet · Cue # (show-view-fixes plan D7–D12)', () => {
     expect(screen.getByText('The first number is a whole number, 0 or more')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Renumber' })).toBeDisabled()
     fireEvent.submit(screen.getByLabelText('First').closest('form')!)
-    expect(renumberEntries).not.toHaveBeenCalled()
+    expect(sendEdit).not.toHaveBeenCalled()
   })
 
   it('Clear returns each typed number to auto, one PATCH per entry, and leaves an auto number alone', () => {
@@ -690,9 +715,9 @@ describe('CueSheet · Cue # (show-view-fixes plan D7–D12)', () => {
     render(<CueSheet stack={stack} projectId={1} activeEntryId={null} />)
     dragNumbers(0, 3)
     fireEvent.click(screen.getByRole('button', { name: 'Clear cells' }))
-    expect(patchEntry).toHaveBeenCalledWith({ projectId: 1, stackId: 10, entryId: 101, cueId: 1, cueNumber: null })
-    expect(patchEntry).toHaveBeenCalledWith({ projectId: 1, stackId: 10, entryId: 104, cueId: 4, cueNumber: null })
-    expect(patchEntry).toHaveBeenCalledTimes(2)
+    expect(sendEdit).toHaveBeenCalledWith({ op: 'entry', stackId: 10, entryId: 101, cueId: 1, patch: { cueNumber: null } })
+    expect(sendEdit).toHaveBeenCalledWith({ op: 'entry', stackId: 10, entryId: 104, cueId: 4, patch: { cueNumber: null } })
+    expect(sendEdit).toHaveBeenCalledTimes(2)
   })
 
   it('offers no Spread on the column', () => {
@@ -713,10 +738,9 @@ describe('CueSheet · Cue # (show-view-fixes plan D7–D12)', () => {
     const field = await screen.findByLabelText('Fade')
     fireEvent.change(field, { target: { value: '3s' } })
     fireEvent.keyDown(field, { key: 'Enter' })
-    expect(patchCue).toHaveBeenCalledWith({ projectId: 1, cueId: 1, fadeDurationMs: 3000 })
-    expect(patchCue).toHaveBeenCalledWith({ projectId: 1, cueId: 2, fadeDurationMs: 3000 })
-    expect(patchEntry).not.toHaveBeenCalled()
-    expect(renumberEntries).not.toHaveBeenCalled()
+    expect(sendEdit).toHaveBeenCalledWith({ op: 'cue', stackId: 10, cueId: 1, patch: { fadeDurationMs: 3000 } })
+    expect(sendEdit).toHaveBeenCalledWith({ op: 'cue', stackId: 10, cueId: 2, patch: { fadeDurationMs: 3000 } })
+    expect(sendEdit).toHaveBeenCalledTimes(2)
   })
 
   it('locked, a Cue # cell is inert like every value cell', () => {
@@ -1170,12 +1194,12 @@ describe('CueSheet — the bottom pane', () => {
     const control = screen.getByTestId('pane-control')
     control.focus()
     fireEvent.keyDown(control, { key: 'Backspace' })
-    expect(patchCue).not.toHaveBeenCalled()
+    expect(sendEdit).not.toHaveBeenCalled()
     fireEvent.keyDown(control, { key: 'Escape' })
     expect(pane()).not.toBeNull()
     const grip = document.querySelector<HTMLElement>('[data-cue-pane-handle]')!
     fireEvent.keyDown(grip, { key: 'Delete' })
-    expect(patchCue).not.toHaveBeenCalled()
+    expect(sendEdit).not.toHaveBeenCalled()
     expect(screen.getByText('1 cell')).toBeInTheDocument()
   })
 

@@ -14,6 +14,7 @@ import type {
   TimelineRigCell,
   TimelineRigColumns,
 } from '@/api/stackTimelineApi'
+import type { ShowEdit } from '@/lib/showEdits/showEdits'
 
 /**
  * Editing the Timeline (stack-timeline plan §4.4): every gesture — a second click, ⏎, ⌫, a drag of
@@ -46,14 +47,16 @@ let RIG: TimelineRig | undefined
 /** When the rig read was last fetched, as RTK Query stamps it. */
 let RIG_READ_AT = 1
 let RIG_COLUMNS: TimelineRigColumns | undefined
-const patchCue = vi.fn((_arg: unknown) => ({ unwrap: () => Promise.resolve() }))
-const patchEntry = vi.fn((_arg: unknown) => ({ unwrap: () => Promise.resolve() }))
-const renumberEntries = vi.fn((_arg: unknown) => ({ unwrap: () => Promise.resolve() }))
-vi.mock('@/store/cues', () => ({ usePatchProjectCueMutation: () => [patchCue] }))
+const sendEdit = vi.fn((_edit: ShowEdit) => Promise.resolve<{ answer: unknown; requestIds: string[] }>({ answer: null, requestIds: [] }))
+vi.mock('./sendShowEdit', () => ({
+  sendShowEdit: (_projectId: number, edit: ShowEdit) => sendEdit(edit),
+  sendShowEdits: (_projectId: number, edits: ShowEdit[]) => Promise.all(edits.map((edit) => sendEdit(edit))),
+}))
+/** The list as the desk has it; null draws the stack as it is. */
+let DESK_STACKS: CueStack[] | null = null
 vi.mock('@/store/cueStacks', () => ({
+  useProjectCueStackListQuery: () => ({ data: DESK_STACKS ?? [STACK] }),
   useCueStackTimelineQuery: () => ({ data: TIMELINE }),
-  usePatchCueStackEntryMutation: () => [patchEntry],
-  useRenumberCueStackEntriesMutation: () => [renumberEntries, { isLoading: false }],
   useCueStackMoveInDarkQuery: () => ({ data: undefined }),
   useEditCueStackTimelineMutation: () => [edit, { isLoading: false }],
   useCheckCueStackTimelineEditMutation: () => [check],
@@ -181,6 +184,7 @@ vi.mock('@tanstack/react-virtual', () => ({
 }))
 
 import { StackTimeline } from './StackTimeline'
+import { ShowLedger } from '@/lib/showEdits/ledger'
 import { saveQueue } from '@/lib/saveQueue'
 import { resetNotSaved } from '@/components/saves/notSaved'
 import { timelineColumnOrderStore, timelineExtraColumnsStore, timelineFiltersStore } from '@/lib/stackTimeline/columnOrder'
@@ -264,6 +268,7 @@ beforeEach(() => {
   replaceDeskSelectionTargets.mockClear()
   publishIncludeSelection.mockClear()
   includeCue.mockClear()
+  DESK_STACKS = null
   navigate.mockClear()
   cuePaneOpenStore.reset()
   ANSWER = { changed: [2], released: [], before: [{ cueId: 2, layers: [], adHocFx: [], scenery: [] }], edited: [], requestId: 'h-1' }
@@ -410,6 +415,48 @@ describe('one cell', () => {
     fireEvent.click(cell(104, PALETTE))
     await waitFor(() => expect(edit).toHaveBeenCalledTimes(2))
     await waitFor(() => expect((toast.mock.lastCall as unknown as [string, { action?: unknown }])[1].action).toBeUndefined())
+  })
+})
+
+describe('an edit of the show not saved yet', () => {
+  const dashed = () =>
+    [...document.querySelectorAll('[data-row-id]')].filter((row) => row.classList.contains('outline-dashed')).map((row) => row.getAttribute('data-row-id'))
+  const drawnWith = (edit: ShowEdit) => {
+    const ledger = new ShowLedger()
+    const { ids } = ledger.add(edit)
+    const { stacks, unsavedEntries } = ledger.view([{ ...STACK, cues: STACK.cues.map((e, sortOrder) => ({ ...e, sortOrder })) }, OTHER])
+    return { made: `entry:${ids.entry}`, element: <StackTimeline stack={stacks[0]} projectId={1} activeEntryId={null} unsavedEntries={unsavedEntries} /> }
+  }
+  const OTHER: CueStack = { ...STACK, id: 11, name: 'Act 2', cues: [cueRow(9, { name: 'Nine' })] }
+  const at = { stackId: 10, entryId: 102, cueId: 2 }
+
+  it.each<[string, ShowEdit, string[]]>([
+    ['a name or a fade', { op: 'cue', stackId: 10, cueId: 2, patch: { name: 'Second' } }, ['entry:102']],
+    ['a number', { op: 'entry', ...at, patch: { cueNumber: '2.5', placement: 'HERE' } }, ['entry:102']],
+    ['a follow', { op: 'entry', ...at, patch: { autoAdvance: true, autoAdvanceDelayMs: 0 } }, ['entry:102']],
+    ['a row drag', { op: 'orderEntries', stackId: 10, entryIds: [102, 101, 150, 103, 104] }, ['entry:102', 'entry:101']],
+    ['Renumber', { op: 'renumber', stackId: 10, entryIds: [103, 104], start: 20, step: 1 }, ['entry:103', 'entry:104']],
+    ['a separator renamed', { op: 'renameMarker', stackId: 10, entryId: 150, label: 'Scene 3' }, ['entry:150']],
+    ['a separator added', { op: 'addMarker', stackId: 10, label: 'Scene 3' }, ['made']],
+    ['a duplicate', { op: 'duplicateCue', ...at }, ['made']],
+    ['a cue added', { op: 'addCue', stackId: 10, cueId: 9 }, ['made']],
+    ['a cue moved in', { op: 'moveEntry', stackId: 11, entryId: 109, cueId: 9, toStackId: 10 }, ['entry:109']],
+  ])('dashes the rows of %s', (_name, edit, rows) => {
+    const { made, element } = drawnWith(edit)
+    render(element)
+    expect(dashed()).toEqual(rows.map((row) => (row === 'made' ? made : row)))
+  })
+
+  it('redraws only its own row', () => {
+    const at102 = <StackTimeline stack={STACK} projectId={1} activeEntryId={null} unsavedEntries={new Set([102])} />
+    const { rerender } = mount()
+    rowDraws.cueIds = []
+    rerender(at102)
+    expect([...new Set(rowDraws.cueIds)]).toEqual([2])
+    expect(dashed()).toEqual(['entry:102'])
+    rowDraws.cueIds = []
+    rerender(<StackTimeline stack={STACK} projectId={1} activeEntryId={null} unsavedEntries={new Set([102])} />)
+    expect(rowDraws.cueIds).toEqual([])
   })
 })
 
@@ -1247,6 +1294,15 @@ describe('the context menu', () => {
     ])
   })
 
+  it('puts nothing in the programmer from a stack the desk has not moved the cue to', () => {
+    DESK_STACKS = [{ ...STACK, cues: STACK.cues.filter((c) => c.entryId !== 101) }]
+    mount()
+    fireEvent.contextMenu(cell(101, HEX_1))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit in programmer' }))
+    expect(toast).toHaveBeenCalledWith('Not saved yet', { id: 'not-saved-yet' })
+    expect(includeCue).not.toHaveBeenCalled()
+  })
+
   it('carries an FX cell’s Break and Join, and Edit in programmer for the cell’s cue', async () => {
     TIMELINE!.entries[1].fx = [{ ...TIMELINE!.entries[3].fx[0], id: 2, uuid: 'u2', runUuid: 'run-a' }]
     mount()
@@ -1491,9 +1547,7 @@ describe('Changes only and the densities', () => {
 
 describe('the cue fields', () => {
   beforeEach(() => {
-    patchCue.mockClear()
-    patchEntry.mockClear()
-    renumberEntries.mockClear()
+    sendEdit.mockClear()
   })
 
   const field = (entryId: number, col: string) =>
@@ -1514,7 +1568,7 @@ describe('the cue fields', () => {
     const input = await screen.findByLabelText('Fade')
     fireEvent.change(input, { target: { value: '2.5s' } })
     fireEvent.keyDown(input, { key: 'Enter' })
-    expect(patchCue).toHaveBeenCalledWith({ projectId: 1, cueId: 2, fadeDurationMs: 2500 })
+    expect(sendEdit).toHaveBeenCalledWith({ op: 'cue', stackId: 10, cueId: 2, patch: { fadeDurationMs: 2500 } })
     expect(edit).not.toHaveBeenCalled()
   })
 
@@ -1528,7 +1582,7 @@ describe('the cue fields', () => {
     expect(input.value).toBe('n')
     fireEvent.change(input, { target: { value: 'Opening' } })
     fireEvent.keyDown(input, { key: 'Enter' })
-    expect(patchCue).toHaveBeenCalledWith({ projectId: 1, cueId: 1, name: 'Opening' })
+    expect(sendEdit).toHaveBeenCalledWith({ op: 'cue', stackId: 10, cueId: 1, patch: { name: 'Opening' } })
   })
 
   it('one Cue # cell writes the number on the entry, asking where it goes', () => {
@@ -1538,7 +1592,7 @@ describe('the cue fields', () => {
     const input = screen.getByLabelText('Cue #') as HTMLInputElement
     fireEvent.change(input, { target: { value: '12.5' } })
     fireEvent.keyDown(input, { key: 'Enter' })
-    expect(patchEntry).toHaveBeenCalledWith({ projectId: 1, stackId: 10, entryId: 101, cueId: 1, cueNumber: '12.5', placement: 'ASK' })
+    expect(sendEdit).toHaveBeenCalledWith({ op: 'entry', stackId: 10, entryId: 101, cueId: 1, patch: { cueNumber: '12.5', placement: 'ASK' } })
   })
 
   it('several Cue # cells renumber those cues in stack order: one request', async () => {
@@ -1553,7 +1607,20 @@ describe('the cue fields', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Renumber' }))
     })
-    expect(renumberEntries).toHaveBeenCalledWith({ projectId: 1, stackId: 10, entryIds: [101, 102, 103, 104], start: 20, step: 1 })
+    expect(sendEdit).toHaveBeenCalledWith({ op: 'renumber', stackId: 10, entryIds: [101, 102, 103, 104], start: 20, step: 1 })
+  })
+
+  it('offers no Renumber while saves are paused, and says why', () => {
+    mount()
+    fireEvent.click(field(101, 'cueNumber'))
+    fireEvent.click(field(104, 'cueNumber'), { shiftKey: true, detail: 1 })
+    const renumber = () => screen.getByRole('button', { name: /^Renumber/ })
+    expect(renumber()).toBeEnabled()
+    act(() => saveQueue.setOnline(false))
+    expect(renumber()).toBeDisabled()
+    expect(renumber()).toHaveAttribute('title', 'The desk is not answering.')
+    act(() => saveQueue.reset())
+    expect(renumber()).toBeEnabled()
   })
 
   it('⌫ over Follow and a palette cell clears the follow alone, leaving the layer: no timeline request for its Undo to miss', async () => {
@@ -1561,7 +1628,7 @@ describe('the cue fields', () => {
     fireEvent.click(field(101, 'follow'))
     fireEvent.click(cell(101, PALETTE), { metaKey: true, detail: 1 })
     fireEvent.keyDown(window, { key: 'Backspace' })
-    expect(patchEntry).toHaveBeenCalledWith({ projectId: 1, stackId: 10, entryId: 101, cueId: 1, autoAdvance: false })
+    expect(sendEdit).toHaveBeenCalledWith({ op: 'entry', stackId: 10, entryId: 101, cueId: 1, patch: { autoAdvance: false } })
     await act(async () => {})
     expect(edit).not.toHaveBeenCalled()
     fireEvent.click(cell(101, PALETTE))
@@ -1625,14 +1692,14 @@ describe('the cue fields', () => {
     expect(document.querySelector('[data-row-id="entry:102"]')!.getAttribute('data-state')).toBe('selected')
     expect(screen.queryByLabelText('Name')).toBeNull()
     expect(screen.queryByRole('alertdialog')).toBeNull()
-    expect(patchCue).not.toHaveBeenCalled()
+    expect(sendEdit).not.toHaveBeenCalled()
   })
 
   it('⌫ over a Name cell is refused: a cue has a name', () => {
     mount()
     fireEvent.click(field(101, 'name'))
     fireEvent.keyDown(window, { key: 'Backspace' })
-    expect(patchCue).not.toHaveBeenCalled()
+    expect(sendEdit).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: 'Clear cells' })).toHaveAttribute('title', 'A cue has a name — it cannot be blank')
   })
 

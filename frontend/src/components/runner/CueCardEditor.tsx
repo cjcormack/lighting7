@@ -4,8 +4,10 @@ import { CSS } from '@dnd-kit/utilities'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import { targetKey } from '@/lib/targetKey'
-import { usePatchProjectCueMutation } from '@/store/cues'
-import { usePatchCueStackEntryMutation } from '@/store/cueStacks'
+import { ignoreReportedError } from '@/store/errorToastMiddleware'
+import { UNSAVED_EDGE_CLASS } from '@/hooks/useShowStacks'
+import { isUnsavedId, type CueRowPatch } from '@/lib/showEdits/showEdits'
+import { sendShowEdit } from './sendShowEdit'
 import type { CuePlace } from '@/lib/cuePlaces'
 import { SharedCueChip } from './SharedCueChip'
 import { CueDarkGlyph } from '@/components/cues/CueDarkGlyph'
@@ -72,6 +74,10 @@ interface CueCardEditorProps {
   onRequestUnlock?: () => void
   /** Duplicate's copies, by entry: the list brings the first into view. */
   onDuplicated?: (entryIds: number[]) => void
+  /** Why nothing can be edited just now, though the show is unlocked: the desk has fallen behind. */
+  pausedReason?: string | null
+  /** A change to it is not saved yet, and saves have fallen behind. */
+  unsaved?: boolean
 }
 
 /**
@@ -97,11 +103,14 @@ export function CueCardEditor({
   locked = false,
   onRequestUnlock,
   onDuplicated,
+  pausedReason = null,
+  unsaved = false,
 }: CueCardEditorProps) {
+  const readOnly = locked || pausedReason != null
   // Sorted by entry id, as the list's `SortableContext` is: rows are entries.
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: cue.entryId,
-    disabled: locked,
+    disabled: readOnly,
   })
 
   const sortableStyle = {
@@ -111,10 +120,12 @@ export function CueCardEditor({
     opacity: isDragging ? 0.5 : undefined,
   }
 
-  const { cueData, targets } = useExpandedCue(projectId, cue.id, expanded, cue.entryId)
+  const { cueData, targets } = useExpandedCue(projectId, cue.id, expanded && !isUnsavedId(cue.id), cue.entryId)
   const armLabel = useCueArmLabel(stackId)
-  const [patchCue] = usePatchProjectCueMutation()
-  const [patchEntry] = usePatchCueStackEntryMutation()
+  // An open field was typed in before any pause, so none refuses it.
+  const patchCue = (patch: CueRowPatch) => {
+    sendShowEdit(projectId, { op: 'cue', stackId, cueId: cue.id, patch }, { held: true }).catch(ignoreReportedError)
+  }
 
   const targetCount = targets.length
 
@@ -123,7 +134,7 @@ export function CueCardEditor({
   const commitName = (next: string) => {
     const trimmed = next.trim()
     if (trimmed === '') return false
-    if (trimmed !== cue.name) patchCue({ projectId, cueId: cue.id, name: trimmed })
+    if (trimmed !== cue.name) patchCue({ name: trimmed })
   }
 
   const { writeNumber, dialog: numberDialog } = useCueNumberPlacement()
@@ -132,7 +143,11 @@ export function CueCardEditor({
     if (number === undefined) return false
     if (number !== (cue.cueNumber ?? null)) {
       writeNumber((placement) =>
-        patchEntry({ projectId, stackId, entryId: cue.entryId, cueId: cue.id, cueNumber: number, placement }).unwrap(),
+        sendShowEdit(
+          projectId,
+          { op: 'entry', stackId, entryId: cue.entryId, cueId: cue.id, patch: { cueNumber: number, placement } },
+          { held: true },
+        ),
       )
     }
   }
@@ -141,7 +156,7 @@ export function CueCardEditor({
     const parsed = parseFadeDuration(next)
     if (parsed === undefined) return false
     if (parsed !== (cue.fadeDurationMs ?? null)) {
-      patchCue({ projectId, cueId: cue.id, fadeDurationMs: parsed })
+      patchCue({ fadeDurationMs: parsed })
     }
   }
 
@@ -184,6 +199,7 @@ export function CueCardEditor({
           isActive && 'border-green-500/70 shadow-[0_0_0_1px_rgba(34,197,94,0.3)]',
           isStandby && !isActive && 'border-blue-500/60',
           expanded && !isActive && !isStandby && 'border-primary/40',
+          unsaved && UNSAVED_EDGE_CLASS,
         )}
       >
         <div
@@ -245,10 +261,12 @@ export function CueCardEditor({
               formatDisplay={(v) => <TruncateStart text={v ? `Q${v}` : '—'} />}
               onCommit={commitCueNumber}
               ariaLabel="cue number"
-              disabled={locked}
+              disabled={readOnly}
               placeholder="14.5"
               title={
-                cue.cueNumberAuto
+                pausedReason != null
+                  ? pausedReason
+                  : cue.cueNumberAuto
                   ? 'Auto-numbered from position — click to set an explicit cue number'
                   : 'Click to edit the cue number'
               }
@@ -266,8 +284,8 @@ export function CueCardEditor({
               value={cue.name}
               onCommit={commitName}
               ariaLabel="cue name"
-              disabled={locked}
-              title="Click to rename"
+              disabled={readOnly}
+              title={pausedReason ?? 'Click to rename'}
               // The width of the name it holds: stretched over the column, a click on the empty
               // space beside a short cue name opened the editor instead of expanding the cue.
               className={cn(
@@ -324,7 +342,7 @@ export function CueCardEditor({
                 placeholder="2s"
                 title="Fade duration — e.g. 2s, 500ms (a bare number is seconds)"
                 className="w-14 text-right"
-                disabled={locked}
+                disabled={readOnly}
               />
               {fadeCurveLabel && (
                 <span className="text-muted-foreground">{fadeCurveLabel}</span>

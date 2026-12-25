@@ -23,7 +23,7 @@ describe("a toast's entry, from the X-History-Entry header", () => {
       })
     })
     const writes = trackHistoryWrites(['historyMove'])
-    const other = trackHistoryWrites(['deleteCues'])
+    const other = trackHistoryWrites(['deleteProjectCue'])
     await store.dispatch(historySlice.endpoints.historyMove.initiate({ projectId: 1, direction: 'undo' }))
     await store.dispatch(historySlice.endpoints.historyPage.initiate({ projectId: 1 }, { forceRefetch: true }))
     await store.dispatch(historySlice.endpoints.historyMove.initiate({ projectId: 1, direction: 'redo' }))

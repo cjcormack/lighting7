@@ -1573,7 +1573,8 @@ The `fxState` WebSocket message includes `cueStackId` on each FX in `activeFx`:
 - `src/api/cuesApi.ts` — `Cue` interface includes `cueStackId`, `cueStackName`, `entryId`, `sortOrder` (the context entry's), `entries` (every place) and, on the project list only, `usedBy`
 
 ### State Management
-- `src/store/cueStacks.ts` — RTK Query endpoints with `CueStackList` tag, all CRUD + control mutations, and the marker mutations (`createMarkerEntry`, `renameMarkerEntry`, `deleteMarkerEntry`)
+- `src/store/cueStacks.ts` — RTK Query endpoints with `CueStackList` tag, the control mutations and the Prompt Book's reorder
+- `src/store/showEdits.ts` — the one `showEdit` mutation behind every edit of a stack, its entries and its markers, sent through `sendShowEdit` (`frontend/docs/ui-saving.md`)
 - `src/store/cues.ts` — `useActiveCueStackIds()` hook derives active stack IDs from FxState
 - `src/store/restApi.ts` — `CueStackList` added to tag types
 

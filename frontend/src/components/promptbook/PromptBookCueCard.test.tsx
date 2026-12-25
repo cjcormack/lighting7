@@ -60,6 +60,15 @@ describe('PromptBookCueCard · scenery', () => {
   })
 })
 
+describe('PromptBookCueCard · an edit not saved yet', () => {
+  it.each([true, false])('dashes the card, open %s', (expanded) => {
+    const { container, rerender } = render(<PromptBookCueCard {...props({ expanded, unsaved: true })} />)
+    expect(container.querySelector('[data-rail-entry]')).toHaveClass('outline-dashed')
+    rerender(<PromptBookCueCard {...props({ expanded })} />)
+    expect(container.querySelector('[data-rail-entry]')).not.toHaveClass('outline-dashed')
+  })
+})
+
 describe('PromptBookCueCard · a follower', () => {
   const follow = { headEntryId: 101, afterLabel: 'Q1', delayMs: 3000 }
 

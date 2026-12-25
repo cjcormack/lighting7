@@ -1,11 +1,8 @@
 import { useCallback, useMemo, type ComponentProps, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { useEditDrawn, type DrawnTest } from '@/hooks/useEditDrawn'
-import { usePatchProjectCueMutation } from '@/store/cues'
-import { usePatchCueStackEntryMutation } from '@/store/cueStacks'
 import { isCueRow, type CueEntryPatch, type CueStack, type CueStackCueEntry, type CueStackCueRow } from '@/api/cueStacksApi'
 import type { CuePlace } from '@/lib/cuePlaces'
-import { ignoreReportedError } from '@/store/errorToastMiddleware'
 import { formatFadeDuration, parseFadeDuration, parseFollowDelay } from '@/lib/cueUtils'
 import { formatMs } from '@/lib/formatMs'
 import { AUTO_CUE_NUMBER_CLASS, canonicalCueNumber, cueNumberColumnChars } from '@/lib/cueNumber'
@@ -15,6 +12,8 @@ import { TruncateStart } from '@/components/TruncateStart'
 import type { SpreadPlan } from '@/components/editor/SpreadPanel'
 import { TextCell } from '@/components/sheet/cells/TextCell'
 import type { SheetColumn, SheetRow } from '@/components/sheet/sheetModel'
+import type { CueRowPatch, ShowEdit } from '@/lib/showEdits/showEdits'
+import { sendShowEdit, sendShowEdits } from './sendShowEdit'
 import { renumberStartOf, useRenumberCues } from './RenumberCuesButton'
 import { CueNumberCell, isRenumberCommit } from './CueNumberCell'
 import { SharedCueChip } from './SharedCueChip'
@@ -63,6 +62,9 @@ export function trackFloor(width: string): number {
   return m ? Number(m[1]) : 96
 }
 
+/** One gesture's write of a cue's own fields over several rows; [body] may differ by row, and [typed] is a value typed before any pause. */
+export type CuePatch<Row> = (rows: readonly Row[], body: CueRowPatch | ((index: number) => CueRowPatch), typed?: boolean) => void
+
 /** Whether a write of [body] to the entries [written] names shows in the stack's rows: one of its fields has changed there. */
 export function fieldsDrawn(written: (entry: CueStackCueEntry) => boolean, body: object): DrawnTest<readonly CueStackCueEntry[]> {
   const fields = Object.keys(body) as (keyof CueStackCueEntry)[]
@@ -79,7 +81,7 @@ export function fieldsDrawn(written: (entry: CueStackCueEntry) => boolean, body:
 /**
  * A stack's cue fields as sheet columns — Cue #, Name, Fade and Follow — written the one way the
  * Table and the Timeline both edit them: a cue PATCH for the name and the fade, an entry PATCH for
- * the number and the follow. One Cue # cell is the number field, asking where an out-of-order
+ * the number and the follow, each drawn at once by whoever hands in [stack] (`useShowStacks`). One Cue # cell is the number field, asking where an out-of-order
  * number goes; several are one renumber of those cues in stack order. Each column declares its own
  * `kind`, so a value typed over a marquee reaches only the columns of its origin's kind.
  *
@@ -95,41 +97,46 @@ export function useCueFieldColumns<Row extends CueEntrySheetRow>({
   stack: CueStack
   projectId: number
   nameWidth: string
-}): { columns: Record<CueFieldKey, SheetColumn<Row, CueFieldKey>>; patch: (cueId: number, body: Record<string, unknown>) => void; dialog: ReactNode } {
+}): { columns: Record<CueFieldKey, SheetColumn<Row, CueFieldKey>>; patch: CuePatch<Row>; dialog: ReactNode } {
   const timed = useEditDrawn('cue_fields', stack.cues)
-  const [patchCue] = usePatchProjectCueMutation()
-  const [patchEntryMutation] = usePatchCueStackEntryMutation()
-  const patch = useCallback(
-    (cueId: number, body: Record<string, unknown>) => {
-      const forget = timed(fieldsDrawn((entry) => entry.id === cueId, body))
-      patchCue({ projectId, cueId, ...body })
-        .unwrap()
-        .catch((error: unknown) => {
-          forget()
-          throw error
-        })
-        .catch(ignoreReportedError)
+  /** One gesture over [rows]; [typed] was typed before any pause, which does not refuse it. */
+  const send = useCallback(
+    <E extends Extract<ShowEdit, { op: 'cue' | 'entry' }>>(edits: readonly E[], typed: boolean) => {
+      const forget = edits.map((edit) =>
+        timed(fieldsDrawn((entry) => (edit.op === 'cue' ? entry.id === edit.cueId : entry.entryId === edit.entryId), edit.patch)),
+      )
+      sendShowEdits(projectId, edits, { held: typed }).catch(() => forget.forEach((f) => f()))
     },
-    [patchCue, projectId, timed],
+    [projectId, timed],
+  )
+  const patch = useCallback<CuePatch<Row>>(
+    (rows, body, typed = false) =>
+      send(
+        rows.map((row, i) => ({ op: 'cue', stackId: stack.id, cueId: cueOf(row).id, patch: typeof body === 'function' ? body(i) : body })),
+        typed,
+      ),
+    [send, stack.id],
   )
   /** The number and the follow are the entry's, written on the entry. */
-  const sendEntry = useCallback(
-    async (row: CueStackCueRow, body: CueEntryPatch) => {
-      const forget = timed(fieldsDrawn((entry) => entry.entryId === row.entryId, body))
+  const patchEntries = useCallback(
+    (rows: readonly Row[], body: CueEntryPatch, typed = false) =>
+      send(
+        rows.map((row) => ({ op: 'entry', stackId: stack.id, entryId: row.entry.entryId, cueId: cueOf(row).id, patch: body })),
+        typed,
+      ),
+    [send, stack.id],
+  )
+  const sendNumber = useCallback(
+    async (cue: CueStackCueRow, body: CueEntryPatch) => {
+      const forget = timed(fieldsDrawn((entry) => entry.entryId === cue.entryId, body))
       try {
-        await patchEntryMutation({ projectId, stackId: stack.id, entryId: row.entryId, cueId: row.id, ...body }).unwrap()
+        await sendShowEdit(projectId, { op: 'entry', stackId: stack.id, entryId: cue.entryId, cueId: cue.id, patch: body }, { held: true })
       } catch (error) {
         forget()
         throw error
       }
     },
-    [patchEntryMutation, projectId, stack.id, timed],
-  )
-  const patchEntry = useCallback(
-    (row: CueStackCueRow, body: CueEntryPatch) => {
-      sendEntry(row, body).catch(ignoreReportedError)
-    },
-    [sendEntry],
+    [projectId, stack.id, timed],
   )
   const { writeNumber, dialog } = useCueNumberPlacement()
   const { renumber } = useRenumberCues(projectId, stack.id)
@@ -190,11 +197,11 @@ export function useCueFieldColumns<Row extends CueEntrySheetRow>({
           const number = blank ? null : canonicalCueNumber(value)
           if (!blank && number == null) return false
           if (number === (cue.cueNumberAuto ? null : (cue.cueNumber ?? null))) return true
-          writeNumber((placement) => sendEntry(cue, { cueNumber: number, placement }))
+          writeNumber((placement) => sendNumber(cue, { cueNumber: number, placement }))
           return true
         },
         clear: (batch) => {
-          for (const row of batch) if (!cueOf(row).cueNumberAuto && cueOf(row).cueNumber != null) patchEntry(cueOf(row), { cueNumber: null })
+          patchEntries(batch.filter((row) => !cueOf(row).cueNumberAuto && cueOf(row).cueNumber != null), { cueNumber: null })
         },
       },
       name: {
@@ -224,7 +231,7 @@ export function useCueFieldColumns<Row extends CueEntrySheetRow>({
         ),
         write: (batch, value) => {
           if (typeof value !== 'string' || value.trim() === '') return false
-          for (const row of batch) if (value !== cueOf(row).name) patch(cueOf(row).id, { name: value })
+          patch(batch.filter((row) => value !== cueOf(row).name), { name: value }, true)
           return true
         },
         clearRefusal: 'A cue has a name — it cannot be blank',
@@ -255,11 +262,11 @@ export function useCueFieldColumns<Row extends CueEntrySheetRow>({
           if (typeof value !== 'string') return false
           const parsed = parseFadeDuration(value)
           if (parsed === undefined) return false
-          for (const row of batch) if (parsed !== (cueOf(row).fadeDurationMs ?? null)) patch(cueOf(row).id, { fadeDurationMs: parsed })
+          patch(batch.filter((row) => parsed !== (cueOf(row).fadeDurationMs ?? null)), { fadeDurationMs: parsed }, true)
           return true
         },
         clear: (batch) => {
-          for (const row of batch) if (cueOf(row).fadeDurationMs != null) patch(cueOf(row).id, { fadeDurationMs: null })
+          patch(batch.filter((row) => cueOf(row).fadeDurationMs != null), { fadeDurationMs: null })
         },
         spread: (batch): SpreadPlan | null =>
           batch.length === 0
@@ -271,10 +278,13 @@ export function useCueFieldColumns<Row extends CueEntrySheetRow>({
                 count: batch.length,
                 names: batch.map((row) => `Q${cueOf(row).cueNumber ?? '—'}`),
                 apply: (ms) => {
-                  batch.forEach((row, i) => {
-                    const next = ms[i] > 0 ? ms[i] : null
-                    if (next !== (cueOf(row).fadeDurationMs ?? null)) patch(cueOf(row).id, { fadeDurationMs: next })
-                  })
+                  const spread = batch
+                    .map((row, i) => ({ row, fadeDurationMs: ms[i] > 0 ? ms[i] : null }))
+                    .filter(({ row, fadeDurationMs }) => fadeDurationMs !== (cueOf(row).fadeDurationMs ?? null))
+                  patch(
+                    spread.map(({ row }) => row),
+                    (i) => ({ fadeDurationMs: spread[i].fadeDurationMs }),
+                  )
                 },
               },
       },
@@ -309,21 +319,22 @@ export function useCueFieldColumns<Row extends CueEntrySheetRow>({
           if (typeof value !== 'string') return false
           const parsed = parseFollowDelay(value)
           if (parsed === undefined) return false
-          for (const row of batch) {
-            if (parsed === null) {
-              if (cueOf(row).autoAdvance) patchEntry(cueOf(row), { autoAdvance: false })
-            } else if (!cueOf(row).autoAdvance || parsed !== cueOf(row).autoAdvanceDelayMs) {
-              patchEntry(cueOf(row), { autoAdvance: true, autoAdvanceDelayMs: parsed })
-            }
+          if (parsed === null) patchEntries(batch.filter((row) => cueOf(row).autoAdvance), { autoAdvance: false }, true)
+          else {
+            patchEntries(
+              batch.filter((row) => !cueOf(row).autoAdvance || parsed !== cueOf(row).autoAdvanceDelayMs),
+              { autoAdvance: true, autoAdvanceDelayMs: parsed },
+              true,
+            )
           }
           return true
         },
         clear: (batch) => {
-          for (const row of batch) if (cueOf(row).autoAdvance) patchEntry(cueOf(row), { autoAdvance: false })
+          patchEntries(batch.filter((row) => cueOf(row).autoAdvance), { autoAdvance: false })
         },
       },
     }),
-    [nameWidth, numberColumnWidth, patch, patchEntry, projectId, renumber, sendEntry, writeNumber],
+    [nameWidth, numberColumnWidth, patch, patchEntries, projectId, renumber, sendNumber, writeNumber],
   )
   return { columns, patch, dialog }
 }

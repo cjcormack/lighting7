@@ -8,6 +8,7 @@ import type { CueStack } from '@/api/cueStacksApi'
 import type { TimelineEditOp, TimelineEntry } from '@/api/stackTimelineApi'
 import { cueRow } from '@/test/cueEntries'
 import { installFakeDesk } from '@/test/fakeDesk'
+import { applyShowEdit, type ShowEdit } from '@/lib/showEdits/showEdits'
 
 /**
  * What one edit and one GO make this window ask the desk for, over the real store and WebSocket
@@ -40,6 +41,8 @@ let stacks: CueStack[] = []
 let layered: Set<number> = new Set()
 let activeStackId: number | null = null
 let names: Record<number, string> = {}
+/** The edits of the stack list on their way, for the desk to make as the window drew them. */
+let edits: ShowEdit[] = []
 /** The desk's count of its saves, and this window's row in its list. */
 let revision = 100
 const WINDOW = 'w-1'
@@ -155,7 +158,22 @@ const desk = installFakeDesk((method, path, body, { query, headers }) => {
     const cueId = Number(path.split('/').pop())
     names[cueId] = (body as { name: string }).name
     changed([renamed(cueId)], headers)
-    return cueRead(cueId)
+    const open = (query.get('open') ?? '').split(',').filter(Boolean).map(Number)
+    return { answer: cueRead(cueId), cues: stackCues([cueId], open, Number(query.get('stack'))) }
+  }
+  if (query.get('after') === 'stacks') {
+    const edit = edits.shift()!
+    const before = stacks
+    stacks = [...applyShowEdit(stacks, edit, { stack: 30, entry: 900, cue: 90 })]
+    changed([{ folder: 'cueStackEntries', id: 900, uuid: 'e900', change: 'changed', fields: ['sortOrder'], cueId: null }], headers)
+    return {
+      answer: edit.op === 'duplicateCue' ? { cueId: 90, entryId: 900, name: 'copy', stackId: 10 } : edit.op === 'addMarker' ? { entryId: 900 } : edit.op === 'createStack' ? { id: 30 } : null,
+      stacks: {
+        changed: listed().filter((s) => stacks.some((now) => now.id === s.id && !before.includes(now))),
+        order: stacks.map(({ id, sortOrder }) => ({ id, sortOrder })),
+        moveInDark: (query.get('dark') ?? '').split(',').filter(Boolean).map(() => dark()),
+      },
+    }
   }
   if (method === 'POST' && path === '/projects/1/cue-stacks/10/advance') {
     runState(10, 2)
@@ -206,6 +224,7 @@ const { restApi } = await import('@/store/restApi')
 const { cueStacksApi } = await import('@/store/cueStacks')
 const { startRecordsBridge } = await import('@/store/records')
 startRecordsBridge()
+const { sendShowEdit } = await import('@/components/runner/sendShowEdit')
 const { ShowPage } = await import('./ShowPage')
 const { PromptBookViewerPage } = await import('./PromptBookPage')
 // Loaded on demand by the page, so its import would otherwise land in a test's waiting time.
@@ -230,6 +249,7 @@ beforeEach(() => {
   layered = new Set([1])
   activeStackId = null
   names = {}
+  edits = []
   // The Show view goes back to the view of a stack last used.
   localStorage.clear()
   sessionStorage.clear()
@@ -294,7 +314,7 @@ describe('what the desk is asked for', () => {
     expect(cueStacksApi.endpoints.projectCueStackList.select(1)(store.getState()).data?.[1].cues[0].layerCount).toBe(1)
   })
 
-  it('one cue-table edit: the edit, the cue it edits, and one read of what is drawn from it', async () => {
+  it('one cue-table edit: the edit alone, with the cue open beside it', async () => {
     await open(<ShowPage stackView="list" />)
     const cell = () => document.querySelector('[data-row-id="entry:102"] [data-cell="name"]')!
     fireEvent.click(cell().querySelector('button')!)
@@ -307,14 +327,31 @@ describe('what the desk is asked for', () => {
     await desk.settled()
     expect(cell().textContent).toContain('Storm')
     await vi.waitFor(() => expect(recordEditDrawn.mock.calls).toEqual([['cue_fields', expect.any(Number)]]))
-    expect(requested()).toEqual(
-      [
-        'PATCH /projects/1/cues/2',
-        'GET /projects/1/cues/2?entryId=102',
-        'GET /projects/1/cues/2/cooked',
-        'GET /projects/1/cue-stacks/10/timeline/cues?ids=2&open=2',
-      ].sort(),
-    )
+    expect(requested()).toEqual(['PATCH /projects/1/cues/2?after=cues&stack=10&open=2'])
+  })
+
+  const ROWS = '/projects/1/cue-stacks/10'
+  it.each<[string, ShowEdit, string, string[]]>([
+    ['a reorder', { op: 'orderEntries', stackId: 10, entryIds: [103, 101, 102] }, `POST ${ROWS}/reorder`, ['103', '101', '102']],
+    ['a new separator', { op: 'addMarker', stackId: 10, label: 'Interval' }, `POST ${ROWS}/markers`, ['101', '102', '103', 'new']],
+    ['a new cue', { op: 'duplicateCue', stackId: 10, entryId: 102, cueId: 2 }, 'POST /projects/1/cues/2/duplicate', ['101', '102', '103', 'new']],
+    ['a cue taken out', { op: 'removeEntry', stackId: 10, entryId: 102, cueId: 2 }, `DELETE ${ROWS}/entries/102`, ['101', '103']],
+    ['a deleted cue', { op: 'deleteCues', cueIds: [2] }, 'POST /projects/1/cues/delete', ['101', '103']],
+    ['a renumber', { op: 'renumber', stackId: 10, entryIds: [102, 103], start: 20, step: 5 }, `POST ${ROWS}/renumber`, ['101', '102', '103']],
+    ['a stack’s settings', { op: 'saveStack', stackId: 10, input: { name: 'Act one', loop: false } }, `PUT ${ROWS}`, ['101', '102', '103']],
+  ])('%s: the edit and what follows from the script, drawn in the cue table before it is answered', async (_name, edit, request, rows) => {
+    await open(<ShowPage stackView="list" />)
+    const drawn = () => {
+      const ids = [...document.querySelectorAll('[data-row-id^="entry:"]')].map((row) => row.getAttribute('data-row-id')!.slice('entry:'.length))
+      return [...new Set(ids)].map((id) => (Number(id) < 0 ? 'new' : id))
+    }
+    desk.clear()
+    edits.push(edit)
+    act(() => void sendShowEdit(1, edit))
+    expect(drawn()).toEqual(rows)
+    await desk.settled()
+    expect(drawn()).toEqual(rows)
+    expect(requested()).toEqual(['GET /projects/1/cue-locations', 'GET /projects/1/show-time', `${request}?after=stacks&dark=10`].sort())
   })
 
   it('one GO: the GO alone', async () => {

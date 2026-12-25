@@ -1,16 +1,27 @@
 # Saving behind the screen
 
 An edit is drawn the moment it is made, and saved behind the screen. A healthy desk shows nothing of
-the saving; a slow or stopped one is named in the view, with a count. The Timeline and the cue editor
-work this way (lighting7 `docs/plans/ui-latency-plan.md`, decisions D1 to D5 and D9 to D11). The Show
-output is not part of it: a GO is never drawn before the desk's word (P1).
+the saving; a slow or stopped one is named in the view, with a count (lighting7
+`docs/plans/ui-latency-plan.md`, decisions D1 to D5 and D9 to D11). The Show output is not part of it: a GO
+is never drawn before the desk's word (P1).
+
+What follows the rule:
+
+- **The Timeline**: every cell and run edit.
+- **The cue editor**: every save it makes.
+- **The cue table, the cards and the show's list of stacks**: a cue's name, fade, curve and notes; an entry's
+  number and follow; order, *Fix Order* and *Renumber*; separators; cues duplicated, added, moved, taken out
+  or deleted; stacks created, renamed, reordered, deleted, and their settings.
+
+These wait for the desk: a cue recorded from the programmer, a copy left in no stack, a cue added
+from no stack, a stack's set, and a busk stack put back in the running order, whose pads the desk may ask about.
 
 Three pieces, one on top of the other:
 
 | Piece | Where | Holds |
 |---|---|---|
 | The queue | `lib/saveQueue/` (`saveQueue`, one per window) | every change not confirmed, in the order made |
-| The ledger | `lib/stackTimeline/pendingEdits.ts` (one per stack) | what those changes do to a Timeline, over the desk's reads |
+| The ledger | `lib/stackTimeline/pendingEdits.ts` (one per stack), `lib/showEdits/ledger.ts` (one per project) | what those changes do to a Timeline, or to the list of stacks, over the desk's reads |
 | The banner | `components/saves/SaveBanner.tsx` | what a view says when saves fall behind |
 
 Neither of the first two belongs to a component, so moving to another view loses nothing: the
@@ -71,7 +82,8 @@ The new id is what makes *Discard* and Undo true. The first request may still be
 which refuses an id it has said was not saved, so it changes nothing when it is read. Never send an id
 again once the desk has been asked about it and did not say `SAVED`.
 
-Held changes that no longer fit the state (`unfit`: a cue that left the stack, a layer that has gone)
+Held changes that no longer fit the state (`unfit`: a cue that left the stack, a layer that has gone; for
+the show's ledger, the state with the held edits before it made)
 are refused by name, before they are sent. A cue editor's save of a deleted cue is refused by the desk
 when it is sent, and named the same way.
 
@@ -93,7 +105,8 @@ or the list goes back to what was sent before it, and no error is drawn. A note 
 its field, and is sent again only once it is typed in again.
 
 **A value typed before a pause is kept.** `add(save, held = true)` takes it and it waits with the rest;
-a new gesture is refused with the phase's words.
+a new gesture is refused with the phase's words. A stack's form stays open, on what was typed,
+where its Save comes in a pause.
 
 ## The Timeline's ledger
 
@@ -123,6 +136,47 @@ yet, then each unsaved edit in order. A refused edit is taken out by leaving it 
 
 `useTimelineEdits` (`components/runner/TimelineEditing.tsx`) is the hook over both. Its toast is said from the
 prediction, as the edit is made, and again from the answer only where the words differ.
+
+## The show's ledger
+
+`sendShowEdit` (`components/runner/sendShowEdit.ts`) is the one door for an edit of the stack list, and
+`useShowStacks` draws the list with those edits over it. One ledger holds a project's, because a move, a deleted
+cue and the order of the stacks each reach more than one stack.
+
+- **Who draws it.** Everything that lists the show. The Show view, its Timeline included, draws all of it
+  (`useShowStacks`). The stack tabs, the Prompt Book's rail and the phone's cue list and stack picker stand beside
+  the transport, so theirs leaves out what has no id yet (`useListedStacks`).
+- **Who does not.** What runs the show reads the list as the desk has it (P1): the GO bar, *Next* and *Go to this
+  cue*, the phone's Current and Next cards, and the Prompt Book's script. So a cue taken out of its stack
+  leaves the rail at once, and its card and the GO bar once the desk has answered. A cue drawn where the desk has
+  not put it yet, moved or new, cannot be armed, opened, gone to or put in the programmer: *Not saved yet*.
+- **The one check** is `refuseUnsavedPlace` (`components/runner/deskPlace.ts`): whether the desk's own list has that
+  entry in that stack. `setStandby` and `useCueGoTo` make it themselves, so whatever arms or goes to a cue through
+  them needs none of its own; a cue already in the stack is never armed in place of the one named. What
+  puts a cue in the programmer makes it too. Edits do not, since the queue sends them after the move.
+- **Its marks.** Once saves fall behind, a row with an edit not saved has the dashed edge in every one of the Show
+  view's layouts and in the rail (`useMarkedUnsaved`). In the Timeline that is the whole row; a cell's own mark
+  is a Timeline edit's.
+- **Predicting.** `showEdits.ts` and `cueNumbering.ts` follow the desk's rules, auto numbers included. The
+  shared cases are `src/test/resources/cueStack/edits.fixture.json` (`showEdits.test.ts` and
+  `CueStackEditSharedCasesTest.kt`). A number out of order asks where it goes with no request, since the
+  window can tell.
+- **Ids.** A cue, separator or stack made here has a negative id until its answer. Until then it can be
+  edited, but not opened, drilled into, or given a cue action (`isUnsavedId`). It keeps that first id as its
+  row's key afterwards (`drawnId`), so the row is not drawn again as another. The desk counts a stack's, an
+  entry's and a cue's ids apart, so `drawnId` takes which. A new stack opens once it has its id, unless the
+  operator has opened something else by then.
+- **The answer.** A write asks for what it left: `?after=cues` for one cue's fields, `?after=stacks` for
+  anything that moves a list. `store/showEdits.ts` lands it over the reads the window has, and reads again only
+  what the answer cannot say: where cues read in the script, the scenery they track, a deleted cue's slots, and
+  an open Timeline of a stack whose list changed.
+- **An open cue.** Its number is what its row draws: a place whose number an edit moves, an auto number's included,
+  is noted as sent (`noteSentNumbers`), taken back on a refusal, and is the desk's own once saved. The answer's
+  numbers and follows replace what was last sent of the other places (`sentValues.landed`). An open cue or a Move in dark plan whose
+  read was on its way as the answer landed is read again.
+- **The playhead.** An answer's run state is dropped where a GO moved it after the edit was sent.
+- **Several cues at once** are one save each and one undo each. `sendShowEdits` takes the gesture whole, so
+  its own length does not pause it halfway, and one refused does not stop the rest.
 
 ## What another window reads
 
@@ -204,5 +258,5 @@ to `useTimelineEdits`. A pause makes its grid read-only in the same way.
    when it ends. Otherwise leave it out, and the desk's message brings the rest.
 
 Tests: `saveQueue.test.ts` for the states and their timing, `pendingEdits.test.ts` for the view,
-`TimelineEditing.saves.test.tsx` for both against a slow, silent, restarted or refusing desk.
+`TimelineEditing.saves.test.tsx` and `sendShowEdit.test.ts` for both against a slow, silent, restarted or refusing desk.
 `test/setup.ts` empties the queue, what the fields have sent and the ledgers after each test.

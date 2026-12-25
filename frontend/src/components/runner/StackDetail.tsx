@@ -15,10 +15,12 @@ import {
   verticalListSortingStrategy,
   arrayMove,
 } from '@dnd-kit/sortable'
-import {
-  useReorderCueStackCuesMutation,
-  useSortCueStackByCueNumberMutation,
-} from '@/store/cueStacks'
+import { sendShowEdit } from './sendShowEdit'
+import { drawnId } from '@/lib/showEdits/ledger'
+import { saveWords } from '@/lib/saveQueue'
+import { ignoreReportedError } from '@/store/errorToastMiddleware'
+import { SaveBanner } from '@/components/saves/SaveBanner'
+import { useSaveState } from '@/hooks/useSaveState'
 import { cn } from '@/lib/utils'
 import { SheetPage } from '@/components/sheet/SheetPage'
 import type { CueStack } from '@/api/cueStacksApi'
@@ -48,6 +50,7 @@ const TIMELINE_WIDTH_FLOORS = [TIMELINE_MIN_WIDTH, 0] as const
 const UNMEASURED = -1
 
 interface StackDetailProps {
+  /** With this window's edits drawn in it (`useShowStacks`), as [stacks] is. */
   stack: CueStack
   /** The project's stacks, for the shared chip. */
   stacks?: CueStack[]
@@ -96,7 +99,7 @@ interface StackDetailProps {
   onRecordIntoStack?: (stackId: number) => void
   onAddMarker: () => void
   /** A marker is an entry, so both name the marker's entry id. */
-  onMarkerRename: (entryId: number, name: string) => void
+  onMarkerRename: (entryId: number, name: string, gesture: string) => void
   onMarkerDelete: (entryId: number) => void
   /**
    * Cards (the inline-expanding cue cards, draggable while unlocked), the cue sheet (`CueSheet`,
@@ -114,6 +117,8 @@ interface StackDetailProps {
   /** The cue table shows only those cues (`CueSheet.darkOnly`); [onShowAllCues] lifts it. */
   darkOnly?: boolean
   onShowAllCues?: () => void
+  /** The entries a change not saved yet is on, where saves have fallen behind. */
+  unsavedEntries?: ReadonlySet<number>
 }
 
 export function StackDetail({
@@ -143,8 +148,10 @@ export function StackDetail({
   onShowDarkCues,
   darkOnly = false,
   onShowAllCues,
+  unsavedEntries,
 }: StackDetailProps) {
-  const [reorderCues] = useReorderCueStackCuesMutation()
+  const saves = useSaveState()
+  const pausedReason = saves.paused ? saveWords(saves) : null
   // Band 0 is room for the Timeline. Until the stack is measured neither view of a remembered
   // Timeline is drawn, so a narrow desk never mounts the grid (and its read) it is about to drop.
   const [widthRef, widthBand] = useContainerBand(TIMELINE_WIDTH_FLOORS, UNMEASURED)
@@ -157,7 +164,6 @@ export function StackDetail({
   useEffect(() => {
     if (locked) setSettingsOpen(false)
   }, [locked])
-  const [sortByCueNumber] = useSortCueStackByCueNumberMutation()
   const paneOpen = useCuePaneOpen()
 
   // Offer to fix the order when a cue-number group descends against itself. Dismissal is scoped
@@ -238,6 +244,12 @@ export function StackDetail({
     useSensor(KeyboardSensor),
   )
 
+  /** One reorder for the cards' drag and the sheets'. */
+  const reorder = useCallback(
+    (entryIds: number[]) => void sendShowEdit(projectId, { op: 'orderEntries', stackId: stack.id, entryIds }).catch(ignoreReportedError),
+    [projectId, stack.id],
+  )
+
   const handleDragEnd = useCallback(
     (event: DragEndEvent) => {
       const { active, over } = event
@@ -250,19 +262,9 @@ export function StackDetail({
       if (oldIndex === -1 || newIndex === -1) return
 
       const reordered = arrayMove(stack.cues, oldIndex, newIndex)
-      reorderCues({
-        projectId,
-        stackId: stack.id,
-        entryIds: reordered.map((c) => c.entryId),
-      })
+      reorder(reordered.map((c) => c.entryId))
     },
-    [stack, projectId, reorderCues],
-  )
-
-  /** The cue sheet's drag, on the cards view's own mutation — one reorder, two surfaces. */
-  const handleSheetReorder = useCallback(
-    (entryIds: number[]) => reorderCues({ projectId, stackId: stack.id, entryIds }),
-    [projectId, reorderCues, stack.id],
+    [reorder, stack],
   )
 
   return (
@@ -332,7 +334,14 @@ export function StackDetail({
               <Zap className="size-3.5" />
               <span className="ml-1.5 hidden @[600px]:inline">Record into {stack.name}</span>
             </Button>
-            <Button variant="outline" size="sm" onClick={onAddMarker} aria-label="Add separator">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={onAddMarker}
+              disabled={pausedReason != null}
+              title={pausedReason ?? undefined}
+              aria-label="Add separator"
+            >
               <SeparatorHorizontal className="size-3.5" />
               <span className="ml-1.5 hidden @[600px]:inline">Separator</span>
             </Button>
@@ -355,7 +364,7 @@ export function StackDetail({
 
       {showOutOfOrder && !locked && (
         <OutOfOrderBanner
-          onFixOrder={() => sortByCueNumber({ projectId, stackId: stack.id })}
+          onFixOrder={() => void sendShowEdit(projectId, { op: 'sortEntries', stackId: stack.id }).catch(ignoreReportedError)}
           onDismiss={() => setDismissedFor(stack.id)}
         />
       )}
@@ -374,7 +383,8 @@ export function StackDetail({
           openedEntryId={openedEntryId}
           placesByCue={placesByCue}
           onRequestUnlock={onRequestUnlock}
-          onReorder={handleSheetReorder}
+          onReorder={reorder}
+          unsavedEntries={unsavedEntries}
         />
       ) : shownView === 'list' ? (
         <CueSheet
@@ -390,12 +400,15 @@ export function StackDetail({
           placesByCue={placesByCue}
           onOpenBook={onOpenBook}
           onRequestUnlock={onRequestUnlock}
-          onReorder={handleSheetReorder}
+          onReorder={reorder}
           darkOnly={darkOnly}
           onShowAll={onShowAllCues}
+          unsavedEntries={unsavedEntries}
         />
       ) : (
-      /* Cue list — scrolls within the recessed Row 4 surface set on the root above; `relative` clips the cards' `sr-only` copies. */
+      <>
+      <SaveBanner />
+      {/* Cue list — scrolls within the recessed Row 4 surface set on the root above; `relative` clips the cards' `sr-only` copies. */}
       <div
         ref={listRef}
         className="relative flex-1 overflow-y-auto overscroll-contain py-1"
@@ -414,19 +427,21 @@ export function StackDetail({
               if (cue.cueType === 'MARKER') {
                 return (
                   <ShowMarkerRow
-                    key={`entry-${cue.entryId}`}
+                    key={`entry-${drawnId('entry', cue.entryId)}`}
                     id={cue.entryId}
                     name={cue.name}
-                    onRename={(name) => onMarkerRename(cue.entryId, name)}
+                    onRename={(name, gesture) => onMarkerRename(cue.entryId, name, gesture)}
                     onDelete={() => onMarkerDelete(cue.entryId)}
                     locked={locked}
                     actStart={actDividers.folded.has(cue.entryId)}
+                    pausedReason={pausedReason}
+                    unsaved={unsavedEntries?.has(cue.entryId)}
                   />
                 )
               }
               const actStart = actDividers.before.get(cue.entryId)
               return (
-                <Fragment key={`entry-${cue.entryId}`}>
+                <Fragment key={`entry-${drawnId('entry', cue.entryId)}`}>
                   {actStart != null && <ActDivider title={actStart.title} />}
                   <CueCardEditor
                     cue={cue}
@@ -445,6 +460,8 @@ export function StackDetail({
                     locked={locked}
                     onRequestUnlock={onRequestUnlock}
                     onDuplicated={onDuplicated}
+                    pausedReason={pausedReason}
+                    unsaved={unsavedEntries?.has(cue.entryId)}
                   />
                 </Fragment>
               )
@@ -452,6 +469,7 @@ export function StackDetail({
           </SortableContext>
         </DndContext>
       </div>
+      </>
       )}
       {/* Mounted only while open: the stack form reads the store, and a closed one is nothing. */}
       {settingsOpen && !locked && (

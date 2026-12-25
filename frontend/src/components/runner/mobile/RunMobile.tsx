@@ -8,6 +8,8 @@ import { StackMovingChip } from '@/components/cues/StackMovingChip'
 import { RunMobileCueCard, type MobileExpansion } from './RunMobileCueCard'
 import { CueActions } from '../CueActions'
 import { MobileStackFxAmount } from '../StackFxAmountControl'
+import { useListedStacks } from '@/hooks/useShowStacks'
+import { refuseUnsavedPlace } from '@/components/runner/deskPlace'
 import type { CueStack, CueStackCueEntry, CueStackCueRow } from '@/api/cueStacksApi'
 
 /**
@@ -64,6 +66,8 @@ interface RunMobileProps {
   cueActions?: { locked: boolean; onRequestUnlock?: () => void; lockedReason?: string; fromShowView?: boolean }
 }
 
+const NO_CUES: CueStackCueEntry[] = []
+
 /** The stack holding [entryId], for a card's actions — the cards follow the playhead, not the stack shown. */
 function stackOfEntry(stacks: readonly CueStack[], entryId: number | null): number | null {
   if (entryId == null) return null
@@ -101,6 +105,9 @@ export function RunMobile({
   cueActions,
 }: RunMobileProps) {
   const cues = useMemo<CueStackCueEntry[]>(() => stack?.cues ?? [], [stack?.cues])
+  // The two lists draw this window's own edits; the cards, the counter and GO are the desk's word.
+  const listed = useListedStacks(projectId, stacks)
+  const listedCues = listed.find((s) => s.id === stack?.id)?.cues ?? NO_CUES
   const [stackPickerOpen, setStackPickerOpen] = useState(false)
   const [cueListOpen, setCueListOpen] = useState(false)
   // Both cards open collapsed, in both hosts. The phone opened Current in Stage until venue-visit
@@ -142,10 +149,11 @@ export function RunMobile({
 
   const handleSelectCueFromList = useCallback(
     (cueId: number, entryId: number) => {
+      if (refuseUnsavedPlace(stack, entryId)) return
       onRequeueCue(cueId, entryId)
       setCueListOpen(false)
     },
-    [onRequeueCue],
+    [stack, onRequeueCue],
   )
 
   // A Release stack's last GO releases it; with nothing on deck GO is the boundary GO or the END.
@@ -276,7 +284,7 @@ export function RunMobile({
         <StackPickerSheet
           open={stackPickerOpen}
           onOpenChange={setStackPickerOpen}
-          stacks={stacks}
+          stacks={listed}
           selectedStackId={selectedStackId}
           onSelectStack={onSelectStack}
         />
@@ -285,7 +293,7 @@ export function RunMobile({
         open={cueListOpen}
         onOpenChange={setCueListOpen}
         stackName={stack?.name ?? ''}
-        cues={cues}
+        cues={listedCues}
         activeEntryId={display.activeEntryId}
         standbyEntryId={display.standbyEntryId}
         completedCueIds={display.completedCueIds}

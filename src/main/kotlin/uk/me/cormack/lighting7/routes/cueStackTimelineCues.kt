@@ -54,7 +54,7 @@ internal fun Route.routeApiRestCueStackTimelineCues(state: State) {
     }
 }
 
-private fun idsIn(list: String?): Set<Int>? =
+internal fun idsIn(list: String?): Set<Int>? =
     list.orEmpty().split(',').filter { it.isNotBlank() }.map { it.trim().toIntOrNull() ?: return null }.toSet()
 
 /** [cues] of a stack, [open] of them whole; [tracks] where their scenery may have moved. */

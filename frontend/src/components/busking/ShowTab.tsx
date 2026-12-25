@@ -82,7 +82,7 @@ export function ShowTab({ projectId, show }: { projectId: number; show: ShowTabS
 
   // `setStandby` rather than `transport`: the transport is a fresh object literal every render.
   const { setStandby } = transport
-  const requeue = useCallback((cueId: number) => setStandby(cueId), [setStandby])
+  const requeue = useCallback((cueId: number, entryId?: number) => setStandby(cueId, entryId), [setStandby])
   const selectStack = useCallback((target: CueStack) => {
     if (target.type === 'STACK') setBrowsedStackId(target.id)
   }, [])

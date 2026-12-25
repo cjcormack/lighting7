@@ -62,14 +62,14 @@ vi.mock('@/components/runner/OffPlayheadBanner', () => ({
 // The runner as a probe: its props are what the tab is responsible for.
 const runnerProps = vi.fn()
 vi.mock('@/components/runner/mobile/RunMobile', () => ({
-  RunMobile: (props: Record<string, unknown> & { strip?: React.ReactNode; onGo: () => void; onSelectStack: (s: CueStack) => void; onRequeueCue: (id: number) => void }) => {
+  RunMobile: (props: Record<string, unknown> & { strip?: React.ReactNode; onGo: () => void; onSelectStack: (s: CueStack) => void; onRequeueCue: (id: number, entryId?: number) => void }) => {
     runnerProps(props)
     return (
       <div data-testid="runner">
         <div data-testid="strip">{props.strip}</div>
         <button type="button" onClick={props.onGo}>GO</button>
         <button type="button" onClick={() => props.onSelectStack(stacks[1])}>Browse Encore</button>
-        <button type="button" onClick={() => props.onRequeueCue(13)}>Requeue 13</button>
+        <button type="button" onClick={() => props.onRequeueCue(13, 113)}>Requeue 13</button>
       </div>
     )
   },
@@ -119,9 +119,9 @@ describe('ShowTab', () => {
     // GO is the runner's footer, wired to the one transport.
     fireEvent.click(screen.getByRole('button', { name: 'GO' }))
     expect(show.transport.go).toHaveBeenCalledTimes(1)
-    // A tap in the cue list arms through the transport.
+    // A tap in the cue list arms the place tapped, through the transport.
     fireEvent.click(screen.getByRole('button', { name: 'Requeue 13' }))
-    expect(show.transport.setStandby).toHaveBeenCalledWith(13)
+    expect(show.transport.setStandby).toHaveBeenCalledWith(13, 113)
     expect(screen.queryByTestId('off-playhead')).toBeNull()
   })
 

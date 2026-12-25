@@ -56,8 +56,7 @@ internal fun Route.routeApiRestProjectCueStacks(state: State) {
                 val listed = DaoCueStack.find { DaoCueStacks.project eq project.id }
                     .orderBy(DaoCueStacks.sortOrder to SortOrder.ASC, DaoCueStacks.name to SortOrder.ASC)
                     .toList()
-                val content = StackListContent(listed)
-                listed.map { it.toCueStackDetails(isCurrentProject, manager, content) }
+                cueStackDetailsOf(listed, isCurrentProject, manager)
             }
             call.respond(stacks)
         }
@@ -105,7 +104,7 @@ internal fun Route.routeApiRestProjectCueStacks(state: State) {
                 stack.toCueStackDetails(isCurrentProject = true, manager)
             }
             state.show.fixtures.cueStackListChanged()
-            call.respond(HttpStatusCode.Created, details)
+            call.respondShowEdit(state, project, details, listOf(details.id), status = HttpStatusCode.Created)
         }
     }
 
@@ -122,7 +121,7 @@ internal fun Route.routeApiRestProjectCueStacks(state: State) {
                 }
             }
             state.show.fixtures.cueStackListChanged()
-            call.respond(HttpStatusCode.OK)
+            call.respondShowEdit<Unit>(state, project, null, emptyList())
         }
     }
 
@@ -210,7 +209,7 @@ internal fun Route.routeApiRestProjectCueStacks(state: State) {
                 state.show.moveInDark.onStackSettingsChanged(resource.stackId)
                 state.show.fixtures.cueStackListChanged()
                 if (padPages.isNotEmpty()) state.show.fixtures.buskLayoutChanged(padPages.toList())
-                call.respond(details)
+                call.respondShowEdit(state, project, details, listOf(resource.stackId))
             } else {
                 call.respond(HttpStatusCode.NotFound, ErrorResponse("Cue stack not found"))
             }
@@ -234,7 +233,7 @@ internal fun Route.routeApiRestProjectCueStacks(state: State) {
 
             if (result != null) {
                 announceCueStacksDeleted(state, result)
-                call.respond(DeleteCueStackResponse(result.looseCueIds, result.deletion.cueIds.sorted()))
+                call.respondShowEdit(state, project, DeleteCueStackResponse(result.looseCueIds, result.deletion.cueIds.sorted()), emptyList())
             } else {
                 call.respond(HttpStatusCode.NotFound, ErrorResponse("Cue stack not found"))
             }
@@ -261,7 +260,7 @@ internal fun Route.routeApiRestProjectCueStacks(state: State) {
                 stackEntryPositions(stack)
             }
             if (priorities != null) announceEntriesPlaced(state, resource.parent.stackId, priorities)
-            call.respond(HttpStatusCode.OK)
+            call.respondShowEdit<Unit>(state, project, null, listOf(resource.parent.stackId))
         }
     }
 
@@ -305,7 +304,7 @@ internal fun Route.routeApiRestProjectCueStacks(state: State) {
                 call.respond(HttpStatusCode.BadRequest, ErrorResponse(error))
             } else {
                 announceEntriesPlaced(state, resource.parent.stackId, priorities ?: emptyMap())
-                call.respond(details!!)
+                call.respondShowEdit(state, project, details!!, listOf(resource.parent.stackId))
             }
         }
     }
@@ -323,7 +322,7 @@ internal fun Route.routeApiRestProjectCueStacks(state: State) {
                 call.respond(HttpStatusCode.NotFound, ErrorResponse("Entry not found"))
             } else {
                 announceEntriesRemoved(state, removal, resource.parent.parent.stackId)
-                call.respond(HttpStatusCode.NoContent)
+                call.respondShowEdit<Unit>(state, project, null, listOf(resource.parent.parent.stackId), status = HttpStatusCode.NoContent)
             }
         }
     }
@@ -381,7 +380,7 @@ internal fun Route.routeApiRestProjectCueStacks(state: State) {
                         // A renumber moves the auto numbers after it too, which other cues' pads show.
                         if (renumbered != null) announceCuePadsChanged(state, cueIdsOfStack(state, stackId))
                     }
-                    call.respond(row)
+                    call.respondShowEdit(state, project, row, listOf(stackId), cueId = row.id)
                 }
                 refusal != null -> call.respondNumberRefusal(refusal)
                 error == "Entry not found" -> call.respond(HttpStatusCode.NotFound, ErrorResponse(error))
@@ -405,7 +404,8 @@ internal fun Route.routeApiRestProjectCueStacks(state: State) {
                 is EntryMoveOutcome.Refused -> call.respond(outcome.status, ErrorResponse(outcome.message))
                 is EntryMoveOutcome.Moved -> {
                     announceEntryMoved(state, outcome.move)
-                    call.respond(MoveEntryResponse(stackId = outcome.move.toStackId, entryId = outcome.move.entryId))
+                    val moved = MoveEntryResponse(stackId = outcome.move.toStackId, entryId = outcome.move.entryId)
+                    call.respondShowEdit(state, project, moved, listOf(outcome.move.fromStackId, outcome.move.toStackId))
                 }
             }
         }
@@ -438,7 +438,7 @@ internal fun Route.routeApiRestProjectCueStacks(state: State) {
             } else {
                 state.show.cueStackManager.holds.restampEntries(priorities ?: emptyMap())
                 state.show.fixtures.cueStackListChanged()
-                call.respond(HttpStatusCode.Created, entry)
+                call.respondShowEdit(state, project, entry, listOf(resource.parent.stackId), status = HttpStatusCode.Created)
             }
         }
     }
@@ -456,7 +456,7 @@ internal fun Route.routeApiRestProjectCueStacks(state: State) {
                 call.respond(HttpStatusCode.NotFound, ErrorResponse("Marker not found"))
             } else {
                 state.show.fixtures.cueStackListChanged()
-                call.respond(entry)
+                call.respondShowEdit(state, project, entry, listOf(resource.parent.parent.stackId))
             }
         }
     }
@@ -479,7 +479,7 @@ internal fun Route.routeApiRestProjectCueStacks(state: State) {
                 state.show.cueStackManager.holds.restampEntries(priorities)
                 state.show.fixtures.cueStackListChanged()
                 if (removedAnchors > 0) state.show.fixtures.promptBookChanged()
-                call.respond(HttpStatusCode.NoContent)
+                call.respondShowEdit<Unit>(state, project, null, listOf(resource.parent.parent.stackId), status = HttpStatusCode.NoContent)
             }
         }
     }
@@ -663,7 +663,7 @@ internal fun Route.routeApiRestProjectCueStacks(state: State) {
                     state.show.fixtures.cueStackListChanged()
                     state.show.fixtures.cueListChanged()
                     announceCuePadsChanged(state, cueIdsOfStack(state, stackId))
-                    call.respond(details)
+                    call.respondShowEdit(state, project, details, listOf(stackId))
                 }
             }
         }
@@ -708,7 +708,7 @@ internal fun Route.routeApiRestProjectCueStacks(state: State) {
             } else {
                 val (response, priorities) = result
                 announceEntriesPlaced(state, resource.parent.stackId, priorities)
-                call.respond(response)
+                call.respondShowEdit(state, project, response, listOf(resource.parent.stackId))
             }
         }
     }
@@ -1071,6 +1071,12 @@ private class StackListContent(stacks: List<DaoCueStack>) {
         val count = table.id.count()
         return table.select(cue, count).where { cue inList cueIds }.groupBy(cue).associate { it[cue].value to it[count].toInt() }
     }
+}
+
+/** [stacks] as their list answers them, their entries and cues read at once. Inside a transaction. */
+internal fun cueStackDetailsOf(stacks: List<DaoCueStack>, isCurrentProject: Boolean, manager: CueStackManager): List<CueStackDetails> {
+    val content = StackListContent(stacks)
+    return stacks.map { it.toCueStackDetails(isCurrentProject, manager, content) }
 }
 
 /** [stack]'s rows of [cues], as its details list them. Inside a transaction. */

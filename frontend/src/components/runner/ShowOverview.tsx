@@ -1,4 +1,4 @@
-import { Fragment, useState, useRef, useEffect, useCallback, useMemo } from 'react'
+import { Fragment, useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import type { SceneryChange } from '@/api/sceneryApi'
 import {
   ArrowRight,
@@ -40,13 +40,15 @@ import {
   useSortable,
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import {
-  useCreateProjectCueStackMutation,
-  useSaveProjectCueStackMutation,
-  useDeleteProjectCueStackMutation,
-  useReorderCueStacksMutation,
-  useSortCueStackByCueNumberMutation,
-} from '@/store/cueStacks'
+import { useSaveState } from '@/hooks/useSaveState'
+import { UNSAVED_EDGE_CLASS } from '@/hooks/useShowStacks'
+import { saveQueue, saveWords } from '@/lib/saveQueue'
+import { drawnId } from '@/lib/showEdits/ledger'
+import { ignoreReportedError } from '@/store/errorToastMiddleware'
+import { SaveBanner } from '@/components/saves/SaveBanner'
+import { sendShowEdit } from './sendShowEdit'
+import { useStackSave } from './useStackSave'
+import { useTypedName } from './useTypedName'
 import { CueStackForm } from '@/components/cues/CueStackForm'
 import { DeleteStackDialog } from './DeleteStackDialog'
 import { StackFxAmountControl } from './StackFxAmountControl'
@@ -54,6 +56,7 @@ import { StackMovingChip } from '@/components/cues/StackMovingChip'
 import { InlineEditField } from '@/components/InlineEditField'
 import { UNLOCKED_WARNING_CLASS } from '@/lib/lockChrome'
 import { isCueRow, type CueStack, type CueStackInput } from '@/api/cueStacksApi'
+import { isUnsavedId } from '@/lib/showEdits/showEdits'
 import { CopyOscAddressMenu } from '@/components/osc/CopyOscAddressMenu'
 import { AssignToSurfaceMenuItem, type AssignTarget } from '@/components/surfaces/AssignToSurface'
 import { BoundOnChip } from '@/components/surfaces/BoundOnChip'
@@ -77,6 +80,10 @@ interface SortableStackEntryProps {
   onSort: (stackId: number) => void
   onRemove: (stack: CueStack) => void
   locked: boolean
+  /** Why nothing can be edited just now, though the show is unlocked: the desk has fallen behind. */
+  pausedReason: string | null
+  /** A change to it is not saved yet, and saves have fallen behind. */
+  unsaved: boolean
 }
 
 function SortableStackEntry({
@@ -91,10 +98,12 @@ function SortableStackEntry({
   onSort,
   onRemove,
   locked,
+  pausedReason,
+  unsaved,
 }: SortableStackEntryProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: stack.id,
-    disabled: locked,
+    disabled: locked || pausedReason != null,
   })
 
   const style = {
@@ -116,6 +125,7 @@ function SortableStackEntry({
       className={cn(
         'flex items-center w-full gap-3 px-4 py-2.5 bg-muted border rounded border-l-[3px] border-l-transparent transition-colors hover:bg-muted/70 hover:border-muted-foreground/20 text-left cursor-pointer',
         isActive && 'border-l-green-500 bg-green-500/[0.08]',
+        unsaved && UNSAVED_EDGE_CLASS,
       )}
       onClick={() => onDrill(stack.id)}
     >
@@ -145,8 +155,8 @@ function SortableStackEntry({
             onRename(stack, trimmed)
           }}
           ariaLabel="stack name"
-          disabled={locked || !stack.canEdit}
-          title={!locked && stack.canEdit ? 'Click to rename' : undefined}
+          disabled={locked || pausedReason != null || !stack.canEdit}
+          title={!locked && stack.canEdit ? (pausedReason ?? 'Click to rename') : undefined}
           className={cn(
             'min-w-0 max-w-full truncate text-sm font-medium text-foreground',
             isActive && 'text-green-300 font-semibold',
@@ -176,11 +186,13 @@ function SortableStackEntry({
           className="hidden @[640px]:inline-flex shrink-0"
         />
       )}
-      <StackFxAmountControl
-        stackId={stack.id}
-        stackName={stack.name}
-        className="hidden @[480px]:flex shrink-0"
-      />
+      {!isUnsavedId(stack.id) && (
+        <StackFxAmountControl
+          stackId={stack.id}
+          stackName={stack.name}
+          className="hidden @[480px]:flex shrink-0"
+        />
+      )}
       {stack.loop && (
         <Badge variant="outline" className="hidden @[560px]:inline-flex text-xs px-1.5 py-0 gap-1">
           <RotateCcw className="size-2.5" />
@@ -195,6 +207,8 @@ function SortableStackEntry({
             size="icon"
             className="size-6 text-muted-foreground shrink-0"
             aria-label="Stack actions"
+            disabled={pausedReason != null || isUnsavedId(stack.id)}
+            title={pausedReason ?? undefined}
             onClick={(e) => e.stopPropagation()}
           >
             <MoreVertical className="size-3.5" />
@@ -230,6 +244,9 @@ interface SortableSeparatorEntryProps {
   projectId: number
   onRemove: (stack: CueStack) => void
   locked: boolean
+  /** As [SortableStackEntryProps] has them. */
+  pausedReason: string | null
+  unsaved: boolean
 }
 
 function SortableSeparatorEntry({
@@ -237,42 +254,21 @@ function SortableSeparatorEntry({
   projectId,
   onRemove,
   locked,
+  pausedReason,
+  unsaved,
 }: SortableSeparatorEntryProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: stack.id,
-    disabled: locked,
+    disabled: locked || pausedReason != null,
   })
-  const [saveStack] = useSaveProjectCueStackMutation()
-
-  const [localLabel, setLocalLabel] = useState(stack.label ?? stack.name)
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  useEffect(() => {
-    setLocalLabel(stack.label ?? stack.name)
-  }, [stack.label, stack.name])
-
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current)
-    }
-  }, [])
-
-  const handleChange = (value: string) => {
-    setLocalLabel(value)
-    if (timerRef.current) clearTimeout(timerRef.current)
-    timerRef.current = setTimeout(() => {
-      if (value.trim()) {
-        saveStack({
-          projectId,
-          stackId: stack.id,
-          name: value.trim(),
-          loop: false,
-          type: 'SEPARATOR',
-          label: value.trim(),
-        })
-      }
-    }, 400)
-  }
+  const { text, change, forget } = useTypedName(stack.label ?? stack.name, (label, gesture) => {
+    // Typed before any pause, so none refuses it.
+    sendShowEdit(
+      projectId,
+      { op: 'saveStack', stackId: stack.id, input: { name: label, loop: false, type: 'SEPARATOR', label } },
+      { held: true, gesture },
+    ).catch(ignoreReportedError)
+  })
 
   const style = {
     transform: CSS.Transform.toString(transform),
@@ -295,7 +291,7 @@ function SortableSeparatorEntry({
         className="flex items-center gap-2.5 py-1.5 px-4"
       >
         <div className="size-4 shrink-0" />
-        <MarkerRow name={localLabel} className="min-w-0 flex-1 px-0 py-0" />
+        <MarkerRow name={text} className="min-w-0 flex-1 px-0 py-0" />
       </div>
     )
   }
@@ -305,7 +301,7 @@ function SortableSeparatorEntry({
       ref={setNodeRef}
       style={style}
       {...attributes}
-      className="flex items-center gap-2.5 py-1.5 px-4"
+      className={cn('flex items-center gap-2.5 py-1.5 px-4', unsaved && UNSAVED_EDGE_CLASS)}
     >
       <div
         {...listeners}
@@ -315,8 +311,10 @@ function SortableSeparatorEntry({
       </div>
       <div className="flex-1 h-px bg-border" />
       <Input
-        value={localLabel}
-        onChange={(e) => handleChange(e.target.value)}
+        value={text}
+        onChange={(e) => change(e.target.value)}
+        readOnly={pausedReason != null}
+        title={pausedReason ?? undefined}
         onClick={(e) => e.stopPropagation()}
         className="h-7 w-auto min-w-[120px] max-w-[200px] text-center text-xs font-medium text-muted-foreground bg-card border-border"
       />
@@ -325,7 +323,12 @@ function SortableSeparatorEntry({
         variant="ghost"
         size="icon"
         className="size-5 text-muted-foreground hover:text-destructive shrink-0"
-        onClick={() => onRemove(stack)}
+        disabled={pausedReason != null}
+        title={pausedReason ?? undefined}
+        onClick={() => {
+          forget()
+          onRemove(stack)
+        }}
       >
         <X className="size-3.5" />
       </Button>
@@ -356,6 +359,8 @@ interface ShowOverviewProps {
   unlockedWarning?: boolean
   /** Open a stack's cue table on the cues its Move in dark read-out counts. */
   onShowDarkCues?: (stackId: number) => void
+  /** The stacks a change not saved yet is on, where saves have fallen behind. */
+  unsavedStacks?: ReadonlySet<number>
 }
 
 /** Where the running order ends and the busk stacks start. */
@@ -376,7 +381,10 @@ export function ShowOverview({
   locked = false,
   unlockedWarning = false,
   onShowDarkCues,
+  unsavedStacks,
 }: ShowOverviewProps) {
+  const saves = useSaveState()
+  const pausedReason = saves.paused ? saveWords(saves) : null
   const stackRows = stacks.filter((s) => s.type === 'STACK')
   // The running order and its separators, then the busk stacks past a divider (busk-stack plan D4).
   const { show, busk } = useMemo(() => splitBuskStacks(stacks), [stacks])
@@ -384,11 +392,7 @@ export function ShowOverview({
   // Distinct cues: a cue shared by two stacks is one cue in two places.
   const totalCues = new Set(stackRows.flatMap((s) => s.cues.filter(isCueRow).map((c) => c.id))).size
 
-  const [createStack, { isLoading: creating }] = useCreateProjectCueStackMutation()
-  const [saveStack, { isLoading: saving }] = useSaveProjectCueStackMutation()
-  const [deleteStack] = useDeleteProjectCueStackMutation()
-  const [reorderStacks] = useReorderCueStacksMutation()
-  const [sortByCueNumber] = useSortCueStackByCueNumberMutation()
+  const { save: saveStack, isSaving } = useStackSave(projectId)
 
   // Create / edit stack sheet
   const [formOpen, setFormOpen] = useState(false)
@@ -397,26 +401,41 @@ export function ShowOverview({
   // Delete confirmation
   const [pendingDelete, setPendingDelete] = useState<CueStack | null>(null)
 
+  // Counts what the operator has gone to since: a new stack opens only where that is nothing.
+  const wentElsewhere = useRef(0)
+  useEffect(
+    () => () => {
+      wentElsewhere.current += 1
+    },
+    [projectId],
+  )
+
   const handleCreateStack = useCallback(() => {
+    wentElsewhere.current += 1
     setEditingStack(null)
     setFormOpen(true)
   }, [])
 
   const handleEditStack = useCallback((stack: CueStack) => {
+    wentElsewhere.current += 1
     setEditingStack(stack)
     setFormOpen(true)
   }, [])
 
   const handleSaveStack = useCallback(
     async (input: CueStackInput, options?: { force?: boolean }) => {
-      if (editingStack) {
-        await saveStack({ projectId, stackId: editingStack.id, ...input, force: options?.force }).unwrap()
-      } else {
-        const created = await createStack({ projectId, ...input }).unwrap()
-        onDrillStack(created.id) // jump straight into the new stack
-      }
+      if (editingStack) return saveStack(editingStack, input, options)
+      const { paused } = saveQueue.getSnapshot()
+      const at = wentElsewhere.current
+      // Jump straight into the new stack, once the desk has it to open.
+      const creating = sendShowEdit(projectId, { op: 'createStack', input }).then(({ answer }) => {
+        if (answer != null && wentElsewhere.current === at) onDrillStack(answer.id)
+      })
+      // Not taken: the form stays open on what was typed.
+      if (paused) return creating
+      creating.catch(ignoreReportedError)
     },
-    [editingStack, projectId, saveStack, createStack, onDrillStack],
+    [editingStack, projectId, saveStack, onDrillStack],
   )
 
   // Inline rename from the table row. PUT is the only stack write route, so echo back the
@@ -424,28 +443,26 @@ export function ShowOverview({
   const handleRenameStack = useCallback(
     (stack: CueStack, name: string) => {
       if (name === stack.name) return
-      saveStack({
-        projectId,
-        stackId: stack.id,
-        name,
-        loop: stack.loop,
-      })
+      // Typed before any pause, so none refuses it.
+      sendShowEdit(projectId, { op: 'saveStack', stackId: stack.id, input: { name, loop: stack.loop } }, { held: true }).catch(ignoreReportedError)
     },
-    [saveStack, projectId],
+    [projectId],
   )
 
   const handleAddSeparator = useCallback(() => {
-    createStack({ projectId, name: 'New Separator', loop: false, type: 'SEPARATOR', label: 'New Separator' })
-  }, [createStack, projectId])
+    const input: CueStackInput = { name: 'New Separator', loop: false, type: 'SEPARATOR', label: 'New Separator' }
+    sendShowEdit(projectId, { op: 'createStack', input }).catch(ignoreReportedError)
+  }, [projectId])
 
   const handleRemove = useCallback((stack: CueStack) => {
     if (stack.type === 'SEPARATOR') {
       // Separators carry no cues — delete without a confirmation prompt.
-      deleteStack({ projectId, stackId: stack.id })
+      sendShowEdit(projectId, { op: 'deleteStack', stackId: stack.id }).catch(ignoreReportedError)
     } else {
+      wentElsewhere.current += 1
       setPendingDelete(stack)
     }
-  }, [deleteStack, projectId])
+  }, [projectId])
 
 
   // dnd-kit
@@ -460,9 +477,9 @@ export function ShowOverview({
       if (!over || active.id === over.id) return
 
       const reordered = reorderWithinGroup(ordered, Number(active.id), Number(over.id))
-      if (reordered) reorderStacks({ projectId, stackIds: reordered.map((s) => s.id) })
+      if (reordered) sendShowEdit(projectId, { op: 'orderStacks', stackIds: reordered.map((s) => s.id) }).catch(ignoreReportedError)
     },
-    [ordered, projectId, reorderStacks],
+    [ordered, projectId],
   )
 
 
@@ -487,12 +504,14 @@ export function ShowOverview({
               variant="outline"
               size="sm"
               onClick={handleAddSeparator}
+              disabled={pausedReason != null}
+              title={pausedReason ?? undefined}
               aria-label="Add separator"
             >
               <SeparatorHorizontal className="size-3.5" />
               <span className="ml-1.5 hidden @[600px]:inline">Add Separator</span>
             </Button>
-            <Button size="sm" onClick={handleCreateStack} aria-label="Create stack">
+            <Button size="sm" onClick={handleCreateStack} disabled={pausedReason != null} title={pausedReason ?? undefined} aria-label="Create stack">
               <Plus className="size-3.5" />
               <span className="ml-1.5 hidden @[600px]:inline">Create Stack</span>
             </Button>
@@ -500,6 +519,7 @@ export function ShowOverview({
         )}
       </div>
 
+      <SaveBanner />
       <div className="flex-1 overflow-y-auto p-4 space-y-1.5">
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
           <SortableContext items={ordered.map((s) => s.id)} strategy={verticalListSortingStrategy}>
@@ -507,16 +527,18 @@ export function ShowOverview({
               if (stack.type === 'SEPARATOR') {
                 return (
                   <SortableSeparatorEntry
-                    key={stack.id}
+                    key={drawnId('stack', stack.id)}
                     stack={stack}
                     projectId={projectId}
                     onRemove={handleRemove}
                     locked={locked}
+                    pausedReason={pausedReason}
+                    unsaved={unsavedStacks?.has(stack.id) ?? false}
                   />
                 )
               }
               return (
-                <Fragment key={stack.id}>
+                <Fragment key={drawnId('stack', stack.id)}>
                   {idx === show.length && <BuskDivider />}
                   <SortableStackEntry
                     stack={stack}
@@ -528,9 +550,11 @@ export function ShowOverview({
                     onDrill={onDrillStack}
                     onEdit={handleEditStack}
                     onRename={handleRenameStack}
-                    onSort={(stackId) => sortByCueNumber({ projectId, stackId })}
+                    onSort={(stackId) => void sendShowEdit(projectId, { op: 'sortEntries', stackId }).catch(ignoreReportedError)}
                     onRemove={handleRemove}
                     locked={locked}
+                    pausedReason={pausedReason}
+                    unsaved={unsavedStacks?.has(stack.id) ?? false}
                   />
                 </Fragment>
               )
@@ -558,7 +582,7 @@ export function ShowOverview({
         // re-seeding the form from a fresh `stack` would throw away a name being typed.
         scenery={editingStack == null ? undefined : (stacks.find((s) => s.id === editingStack.id)?.scenery ?? NO_SCENERY)}
         onSave={handleSaveStack}
-        isSaving={creating || saving}
+        isSaving={isSaving}
         onShowDarkCues={onShowDarkCues}
       />
 
