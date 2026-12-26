@@ -2372,7 +2372,8 @@ The target's records are the review's, read from its import rolled back, so they
 format. They go back through undo's upsert (`RecordRestorer.bringBack` over `ProjectImporter.restore`),
 with **fresh row ids** — an image read from git has no row of its own (`keepRowIds = false`) — under
 the request's write origin, named *Brought back from {shortSha}*, so the journal makes them one show
-entry that ⌘Z takes back, and `KindEffects` runs what their writes would. It is refused as an undo is,
+entry that ⌘Z takes back, and `KindEffects` runs what their writes would. It is refused as an undo is
+(but for a cue row's place, which only an undo or redo checks: a row can come back beside one standing there),
 409 `HISTORY_UNDO_BLOCKED` with nothing written: a name taken since, a key the venue holds on a show on
 one, a record that would not land exactly — a stack's entries are checked with it, so a renumber that
 would move one refuses. A script or FX definition is held to remote scripts. Once written, the
