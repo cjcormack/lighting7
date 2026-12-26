@@ -2,7 +2,7 @@
 
 An edit is drawn the moment it is made, and saved behind the screen. A healthy desk shows nothing of
 the saving; a slow or stopped one is named in the view, with a count (lighting7
-`docs/plans/ui-latency-plan.md`, decisions D1 to D5 and D9 to D11). The Show output is not part of it: a GO
+`docs/plans/completed/ui-latency-plan.md`, decisions D1 to D5 and D9 to D11). The Show output is not part of it: a GO
 is never drawn before the desk's word (P1).
 
 What follows the rule:
@@ -45,6 +45,11 @@ connection's state, what became of a change, and the question on closing the win
 | `ask` | the desk is back over 10 s after the oldest unsaved change was made, or may have one of them and cannot say | *3 changes not saved: Save now · Discard*, or *3 changes may not be saved* where it may have one (`unsure`) | no |
 
 The four figures are constants at the top of `saveQueue.ts`.
+
+A view reads the one answer it draws from, never the whole state, which is a new object for every edit made and saved:
+`useSavesPaused()` says why nothing may be edited, `useSavesKeepUp()` whether unsaved cells go unmarked, and
+`useAnyUnsaved()` whether Undo has a change to take back first (`hooks/useSaveState.ts`). Only the banner
+reads `useSaveState()`.
 
 **A refusal** takes back the change and the later ones built on it (`dependsOn`), and says
 *Not saved:* with what the change was, its cue and the desk's reason (`sayNotSaved`,
@@ -115,6 +120,9 @@ where its Save comes in a pause.
 The view is worked out, never patched: the desk's last read, then each answer that read does not hold
 yet, then each unsaved edit in order. A refused edit is taken out by leaving it out.
 
+- **Sending.** A change is on its way from the moment the queue takes it up, but the request itself starts once the
+  edit has been painted (`lib/afterPaint.ts`), since starting it costs a slow browser part of that frame. A hidden window,
+  which paints nothing, sends at once, as does one hidden while it waits.
 - **Predicting.** `predict.ts`, `layerPress.ts` and `coverage.ts` follow the desk's rules for what a
   batch does. One file of cases, `src/test/resources/stackTimeline/edits.fixture.json`, runs against
   both sides (`predict.test.ts` and `CueStackTimelineSharedCasesTest.kt`). Change a rule on the desk and

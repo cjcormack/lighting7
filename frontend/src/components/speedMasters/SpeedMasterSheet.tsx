@@ -1,4 +1,5 @@
 import { useCallback, useMemo } from 'react'
+import { useStableCallback } from '@/hooks/useStableCallback'
 import { toast } from 'sonner'
 import { Trash2, X } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
@@ -535,7 +536,7 @@ export function SpeedMasterSheet({ projectId, masters, bank, isCurrentProject, o
     const cells = `${cellCount} selected cell${cellCount === 1 ? '' : 's'}`
     return { setTitle: `Set the ${cells} (Enter)`, clearTitle: `Clear the ${cells} (Backspace)` }
   }, [])
-  const openRow = useCallback((row: SpeedMasterSheetRow) => onOpenMaster(row.master), [onOpenMaster])
+  const openRow = useStableCallback((row: SpeedMasterSheetRow) => onOpenMaster(row.master))
   const sheet = useSheet<SpeedMasterSheetRow, SpeedMasterColumnKey>({
     rows,
     columns,

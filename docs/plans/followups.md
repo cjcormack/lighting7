@@ -185,7 +185,7 @@ is nothing to pick up, and the reasoning is there so the idea isn't re-litigated
 | [`FU-CLOUD-DS-PRIMITIVES-ENTRY`](#fu-cloud-ds-primitives-entry) | Trigger | FE | the cloud's portal needs a desk primitive its alias cannot reach, or the alias breaks on a `desk.ref` move |
 | [`FU-CLOUD-LINK-SIGNING`](#fu-cloud-link-signing) | Blocked | Dist | the installers are code-signed |
 | [`FU-CLOUD-MCP-CHUNKING`](#fu-cloud-mcp-chunking) | Trigger | AI | Claude through the cloud needs an image over about 5 MB, or a result over 8 MiB |
-| [`FU-TIMELINE-CLICK-SLOWED`](#fu-timeline-click-slowed) | Ready | Perf | owned by [`ui-latency-plan.md`](ui-latency-plan.md) session 8; don't pick it up separately |
+| [`FU-EDIT-ANSWER-DARK-PLAN`](#fu-edit-answer-dark-plan) | Trigger | Perf | an operator sees *Saving … changes* on a healthy desk while editing the Timeline, or a stack passes about 150 cues |
 | [`FU-HISTORY-ONE-GESTURE-ONE-UNDO`](#fu-history-one-gesture-one-undo) | Ready | History | — |
 | [`FU-HISTORY-EMBEDDED-CHILD-IDS`](#fu-history-embedded-child-ids) | Trigger | History | something names an embedded child (a busk pad, a rig tile, a scenery row) by its integer id across an undo |
 | [`FU-HISTORY-MACHINE-LOCAL`](#fu-history-machine-local) | Trigger | History | a desk night asks for an undo of a machine-local setting (a universe's address) |
@@ -201,27 +201,19 @@ rather than in a new doc, but for work held back until after the pantomime run.
 
 ## Performance
 
-### `FU-TIMELINE-CLICK-SLOWED`
+### `FU-EDIT-ANSWER-DARK-PLAN`
 
-**Bring a Timeline click to 100 ms on a browser slowed four times** · Ready · owned by [`ui-latency-plan.md`](ui-latency-plan.md) session 8 · found in its session 3, 2026-12-24
+**Plan Move in dark for only what a cue edit reaches** · Trigger · found in [`ui-latency-plan.md`](completed/ui-latency-plan.md) sessions 4 and 5, left by session 8, 2026-12-26
 
-[`ui-latency-plan.md`](ui-latency-plan.md) §3 budgets 100 ms from click to drawn with the browser slowed four
-times. Session 3 took it from 219, 252 and 262 ms to 151, 201 and 170 ms (medians of 8 clicks, three runs, on
-*Sleeping Beauty* Act 1 in a cloud container), so **the budget is missed**. At full speed the click takes 36 to
-54 ms against its 50 ms.
+A Timeline edit's answer, and another window's read after a cue edit, carry the stack's whole Move in dark plan
+(`readStackCues`, `routes/cueStackTimelineCues.kt`). It is the slowest of their reads, now that they run side by side: about 20 ms for
+*Sleeping Beauty* Act 1's 63 entries, since `stackMoveInDarkPlan` loads and cooks every cue of the stack. With it a real
+save is 1.8 to 2.1× its dry run, against the plan's 1.5×. The edit is already on screen by then, so nobody waits for it; what it
+delays is the next change in the queue.
 
-The grid is no longer the cost: a toggle redraws its own row and at most three more. What is left, slowed:
-
-- about 70 ms of React: some 26 ms of it the Timeline working out its columns, cells and runs, the rest its
-  bars, the docked editor and the app bar;
-- about 30 ms of layout and painting;
-- 17 to 25 ms of Sentry's session replay recording the change.
-
-**Then**: start with the React share, since the other two together fit the budget: rework only the cue a toggle
-changed in the Timeline's derivation (`StackTimeline.tsx`, `lib/stackTimeline/`), and find why the bars and the
-app bar redraw on a toggle. Session 3 rejected deferring the pane's or toolbar's draw, which would still have
-missed 100 ms. Measure before and after with `node scripts/ui-latency.mjs --dist <build>`
-([`docs/testing-engineering.md`](../testing-engineering.md) §"Measuring the UI"), alternating on one machine.
+**Then**: keep each cue's cooked content between answers and cook only the cues an edit changed. It has to be dropped
+whenever a Look, a palette, a group or the rig changes, since each can move what any cue lights, and a stale plan would name the
+wrong heads: a test must hold the kept plan equal to a fresh one after each of those.
 
 ### `FU-TMPL-REWARM-BOUND`
 
@@ -3414,7 +3406,7 @@ it). Over 20 minutes of show load, GOs within 600 ms of an edit answered at p95 
 the rest; GC pauses at those moments were under 7 ms (the report is the artifact
 `https://claude.ai/artifact/DL8DrH2Zy6DVJA1ms9W1W2`).
 
-**The history journal is not the cause.** [`ui-latency-plan.md`](ui-latency-plan.md) session 4 cut it from
+**The history journal is not the cause.** [`ui-latency-plan.md`](completed/ui-latency-plan.md) session 4 cut it from
 most of a save to under 2 ms, and a GO after an edit did not change: a median of 23 ms against 16 for a GO on its own,
 p95 46 ms before and 39 to 42 after (100 GOs a run, no browser open, a cloud container, 2026-12-24). The soak's 141 ms did not
 appear there on either build, so it still needs its load.
@@ -3438,7 +3430,7 @@ beside an edit took up to 142 ms to Art-Net. [`go-latency-plan.md`](go-latency-p
 reads, to read-only connections.
 
 **Then**: once that session has landed, measure again under the soak's load. What it leaves is the edit's own commit, which
-[`ui-latency-plan.md`](ui-latency-plan.md) session 4 cut, and rebuilding the surfaces' map once for one edit rather than several times.
+[`ui-latency-plan.md`](completed/ui-latency-plan.md) session 4 cut, and rebuilding the surfaces' map once for one edit rather than several times.
 
 ### `AP-SNAP-WRITE-DIRECT`
 
@@ -3480,7 +3472,7 @@ senders that have none. Check these on the way:
 - an undo made while some of the gesture's saves are still waiting must take back the saved ones too;
 - one record refused must leave the rest as one undo;
 - several key changes undone together must restore in an order that never leaves two fixtures with one key;
-- two gestures made separately and sent together from a backlog stay two undos (`ui-latency-plan.md` P3).
+- two gestures made separately and sent together from a backlog stay two undos ([`ui-latency-plan.md`](completed/ui-latency-plan.md) P3).
 
 Test each of the cases above through its route, undo and redo, and correct
 [`docs/undo-engineering.md`](../undo-engineering.md) §"Entries" and `frontend/docs/ui-saving.md`, which both state today's
@@ -3550,6 +3542,8 @@ file's git history; durable mechanism notes belong in `docs/*-engineering.md`.
 
 ### 2026-12
 
+- `FU-TIMELINE-CLICK-SLOWED` — a toggle works out and draws only the cells it changes, and its request starts once it is
+  painted, so a click slowed four times takes 79 to 99 ms (UI latency plan session 8).
 - `AP-CONTROLS-GROUP-MIXED` — a group row lists every member's controls and names who takes the ones some
   lack, and a stored group row plays on the members that have its attribute (after-panto plan session 11).
 - `AP-FOG-CATEGORY` — the Fog Fury Jett's `fog` is `ATMOSPHERE`, a control in the Beam family that Move in

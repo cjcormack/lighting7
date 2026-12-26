@@ -8,9 +8,8 @@ import type { CueEditorTab } from '@/components/cues/editor/cueEditorTab'
 import { CueActions, type CueActionRow } from './CueActions'
 import { entryOfRow, entryRowId, useSheetFollow } from './useSheetFollow'
 import { SaveBanner } from '@/components/saves/SaveBanner'
-import { useSaveState } from '@/hooks/useSaveState'
+import { useSavesPaused } from '@/hooks/useSaveState'
 import { UNSAVED_EDGE_CLASS } from '@/hooks/useShowStacks'
-import { saveWords } from '@/lib/saveQueue'
 import { cn } from '@/lib/utils'
 import { useReused } from '@/hooks/useReused'
 import { useStableCallback } from '@/hooks/useStableCallback'
@@ -220,8 +219,8 @@ export function CueSheet({
   }, [locked])
 
   const [unlockAsked, setUnlockAsked] = useState(false)
-  const saves = useSaveState()
-  const readOnlyReason = locked ? LOCKED_REASON : saves.paused ? saveWords(saves) : null
+  const pausedReason = useSavesPaused()
+  const readOnlyReason = locked ? LOCKED_REASON : pausedReason
   const readOnly = readOnlyReason != null
 
   /**

@@ -22,6 +22,7 @@ import type {
 import type { TimelineEditAnswer } from '@/store/cueStacks'
 import { readCueStackTimeline, useCheckCueStackTimelineEditMutation, useEditCueStackTimelineMutation } from '@/store/cueStacks'
 import { changeStateIn, isNoAnswer, saveQueue, saveWords, sendOutcome, type QueuedSave, type SaveTicket } from '@/lib/saveQueue'
+import { afterPaint } from '@/lib/afterPaint'
 import { ownChanges } from '@/lib/saveQueue/ownChanges'
 import { isUnsavedId } from '@/lib/showEdits/showEdits'
 import { landStackCues, openCuesOf } from '@/store/stackCues'
@@ -204,6 +205,9 @@ export function useTimelineEdits(projectId: number, stackId: number, reads: Time
       const landed = new Promise<TimelineEditAnswer | null>((resolve) => {
         const save: QueuedSave<TimelineEditAnswer> = {
           send: async (id, signal) => {
+            // The desk is asked once the edit is on screen: starting a request costs a slow browser part of that frame.
+            await afterPaint()
+            if (signal.aborted) return { kind: 'silent' }
             const known = ledger.resolve(ops)
             if (known == null) return { kind: 'refused', reason: 'What it was made on was not saved' }
             ledger.sending(pending)
@@ -424,6 +428,18 @@ export interface TimelineVerbHandlers {
   onPicker: (address: TimelineCellAddress) => void
 }
 
+/** One element each, so a verb that changes does not redraw its glyph. */
+const VERB_ICONS = {
+  arrowDownToLine: <ArrowDownToLine className="size-3.5" />,
+  circleOff: <CircleOff className="size-3.5" />,
+  clipboardPaste: <ClipboardPaste className="size-3.5" />,
+  copy: <Copy className="size-3.5" />,
+  eraser: <Eraser className="size-3.5" />,
+  replace: <Replace className="size-3.5" />,
+  settings2: <Settings2 className="size-3.5" />,
+  sparkles: <Sparkles className="size-3.5" />,
+}
+
 /**
  * *Copy · Paste · On · Off · Fill ↓ · Clear own rows · Replace with… · Settings…* (§4.4, timeline-rig
  * plan §4), each **disabled when it would change nothing**. Locked, a press asks to unlock
@@ -463,17 +479,17 @@ export function timelineVerbItems(state: TimelineVerbState, h: TimelineVerbHandl
       ? {
           key: 'On',
           label: 'On',
-          icon: <Sparkles className="size-3.5" />,
+          icon: VERB_ICONS.sparkles,
           disabled: refused,
           title: refused ? h.lockedReason : 'Nothing above or below to copy: pick what this cell starts with',
           run: guard(() => h.onPicker(picker)),
         }
-      : ops('On', 'On', <Sparkles className="size-3.5" />, state.on, 'Fill each empty cell from its nearest filled cell', '⏎')
+      : ops('On', 'On', VERB_ICONS.sparkles, state.on, 'Fill each empty cell from its nearest filled cell', '⏎')
   return [
     {
       key: 'Copy',
       label: 'Copy',
-      icon: <Copy className="size-3.5" />,
+      icon: VERB_ICONS.copy,
       disabled: !state.copy,
       title: state.copy ? 'Copy the selected cells (⌘C) — ⌘X cuts them' : 'Select filled cells, or rig cells, to copy',
       run: h.onCopy,
@@ -481,19 +497,19 @@ export function timelineVerbItems(state: TimelineVerbState, h: TimelineVerbHandl
     {
       key: 'Paste',
       label: 'Paste',
-      icon: <ClipboardPaste className="size-3.5" />,
+      icon: VERB_ICONS.clipboardPaste,
       disabled: refused || state.paste.length === 0 || pasteRefused || pasteIdle,
       title: pasteTitle,
       run: guard(h.onPaste),
     },
     on,
-    ops('Off', 'Off', <CircleOff className="size-3.5" />, state.off, 'Take the selected cells off', '⌫'),
-    ops('Fill ↓', 'Fill ↓', <ArrowDownToLine className="size-3.5" />, state.fillDown, "Copy each column's top row down", '⌘D'),
-    ops('Clear own rows', 'Clear own rows', <Eraser className="size-3.5" />, state.clearOwn, "Hand each rig cell back to its group and the cue's Looks"),
+    ops('Off', 'Off', VERB_ICONS.circleOff, state.off, 'Take the selected cells off', '⌫'),
+    ops('Fill ↓', 'Fill ↓', VERB_ICONS.arrowDownToLine, state.fillDown, "Copy each column's top row down", '⌘D'),
+    ops('Clear own rows', 'Clear own rows', VERB_ICONS.eraser, state.clearOwn, "Hand each rig cell back to its group and the cue's Looks"),
     {
       key: 'Replace',
       label: 'Replace with…',
-      icon: <Replace className="size-3.5" />,
+      icon: VERB_ICONS.replace,
       disabled: refused || state.replace == null,
       title: refused ? h.lockedReason : state.replace == null ? 'Select filled cells in one Look or palette column' : 'Replace this record over the selected cues',
       popover: 'replace',
@@ -501,7 +517,7 @@ export function timelineVerbItems(state: TimelineVerbState, h: TimelineVerbHandl
     {
       key: 'Settings',
       label: 'Settings…',
-      icon: <Settings2 className="size-3.5" />,
+      icon: VERB_ICONS.settings2,
       disabled: refused || state.layers.length === 0,
       title: refused ? h.lockedReason : state.layers.length === 0 ? 'Select a filled Look or palette cell' : "The selected layers' settings",
       popover: 'settings',
@@ -594,6 +610,15 @@ export function TimelineReplacePopover({
   const [record, setRecord] = useState<string>('')
   const [targetKey, setTargetKey] = useState<string | null>(null)
   const [keepSettings, setKeepSettings] = useState(true)
+  // The host keeps this mounted between uses, so each opening, and each column, starts afresh.
+  const subject = open ? column.id : null
+  const [chosenFor, setChosenFor] = useState(subject)
+  if (subject !== chosenFor) {
+    setChosenFor(subject)
+    setRecord('')
+    setTargetKey(null)
+    setKeepSettings(true)
+  }
   const targets = useMemo(() => {
     const out = new Map<string, CueTarget | null>([['*', null]])
     if (column.target) out.set(`${column.target.type}:${column.target.key}`, column.target)

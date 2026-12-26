@@ -114,7 +114,7 @@ A GO reads them with the layer and FX rows it already reads, so it makes no more
 
 ## 4. Meeting other plans
 
-- **UI latency** ([`ui-latency-plan.md`](ui-latency-plan.md)) redraws the sheets and sets the save rules. The
+- **UI latency** ([`ui-latency-plan.md`](completed/ui-latency-plan.md)) redraws the sheets and sets the save rules. The
   grid and the cue editor here follow what has landed by then: an edit drawn at once, a refusal taken back,
   and only the cells that changed redrawn. Its session 6 edits the cue table and session 7 the Looks, so
   whichever is second reads the other's change.

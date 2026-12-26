@@ -1,4 +1,4 @@
-import { useCallback, useId, useState } from 'react'
+import { memo, useCallback, useId, useState } from 'react'
 import { ListOrdered } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -163,7 +163,7 @@ export function RenumberForm({
  * whole number, by a whole step (`POST cue-stacks/{id}/renumber`). Nothing moves; a number that then
  * reads out of order is the banner's *Fix Order* to settle.
  */
-export function RenumberCuesButton({
+export const RenumberCuesButton = memo(function RenumberCuesButton({
   projectId,
   stackId,
   rows,
@@ -217,4 +217,4 @@ export function RenumberCuesButton({
       </PopoverContent>
     </Popover>
   )
-}
+})

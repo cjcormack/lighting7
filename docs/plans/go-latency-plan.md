@@ -110,7 +110,7 @@ on another write.
 - **[Sync beside a show](sync-beside-show-plan.md)** lets auto-sync run during one. Its session 7 needs sessions 1 and 3 here, and
   adds to the harness's sync scenario to measure with it. D4 is its problem to finish: once a GO reads apart from the writer, a sync can still hold up
   every action D4 lists, and every edit. It limits that to 50 ms.
-- **[UI latency](ui-latency-plan.md) session 4** makes a cue edit's commit shorter and re-measures
+- **[UI latency](completed/ui-latency-plan.md) session 4** makes a cue edit's commit shorter and re-measures
   `AP-EDIT-HOLDS-WRITER`. Session 3 here stops a GO waiting for that commit. Whichever lands second measures with
   both in.
 - **[Show schedule](show-schedule-plan.md) session 3** changes what a surface's GO does on a stopped show. That GO

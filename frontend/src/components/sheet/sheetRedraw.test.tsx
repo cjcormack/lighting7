@@ -105,6 +105,44 @@ describe('a row redraws for its own change', () => {
   })
 })
 
+describe('a cell whose column says what it draws of its row', () => {
+  it('redraws for its own value alone, and writes to the row as it is now', () => {
+    interface Pair extends SheetRow {
+      left: number
+      right: number
+    }
+    const cells: string[] = []
+    const wrote: Pair[] = []
+    const column = (key: 'left' | 'right'): SheetColumn<Pair, string> => ({
+      key,
+      label: key,
+      width: '100px',
+      value: (row) => row[key],
+      sameRow: (before, now) => before[key] === now[key],
+      cell: (row, props) => {
+        cells.push(`${row.id}.${key}`)
+        return <button type="button" onClick={() => props.onCommit(row[key] + 1)}>{`${row.id} ${key}`}</button>
+      },
+      write: (rows) => {
+        wrote.push(...rows)
+        return true
+      },
+    })
+    const columns = [column('left'), column('right')]
+    const first = { label: 'Row', width: '100px', render: (row: Pair) => row.id }
+    function Pairs({ rows }: { rows: Pair[] }) {
+      const sheet = useSheet<Pair, string>({ rows, columns, permission: { entry: true, clear: true }, copy: () => ({ setTitle: '', clearTitle: '' }) })
+      return <SheetTable<Pair, string> {...sheet.tableProps} firstColumn={first} />
+    }
+    const { rerender, getByText } = render(<Pairs rows={[{ id: 'a', left: 0, right: 0 }, { id: 'b', left: 0, right: 0 }]} />)
+    cells.length = 0
+    rerender(<Pairs rows={[{ id: 'a', left: 0, right: 5 }, { id: 'b', left: 0, right: 0 }]} />)
+    expect(cells).toEqual(['a.right'])
+    fireEvent.click(getByText('a left'))
+    expect(wrote).toEqual([{ id: 'a', left: 0, right: 5 }])
+  })
+})
+
 describe('columnsInView', () => {
   const columns = [
     { key: 'pin', width: '100px' },

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -69,32 +69,35 @@ export function useCueNumberPlacement(): { writeNumber: (send: CueNumberSend) =>
     })
   }, [])
 
-  const choose = (placement: CueNumberPlacement) => {
-    setOpen(false)
-    pending?.send(placement).catch(ignoreReportedError)
-  }
+  // One element while nothing about the ask changes, so a host's redraw does not redraw it.
+  const dialog = useMemo(() => {
+    const choose = (placement: CueNumberPlacement) => {
+      setOpen(false)
+      pending?.send(placement).catch(ignoreReportedError)
+    }
 
-  const where = pending ? outOfOrderWhere(pending.ask) : ''
-  const dialog = (
-    <AlertDialog open={open} onOpenChange={setOpen}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Q{pending?.ask.number} is out of order here</AlertDialogTitle>
-          <AlertDialogDescription>
-            {where ? `Where it is, it would come ${where}. ` : ''}
-            Move the cue to its place in the stack, or keep it where it is?
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <Button variant="outline" onClick={() => choose('HERE')}>
-            Keep it here
-          </Button>
-          <AlertDialogAction onClick={() => choose('BY_NUMBER')}>Move to its place</AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  )
+    const where = pending ? outOfOrderWhere(pending.ask) : ''
+    return (
+      <AlertDialog open={open} onOpenChange={setOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Q{pending?.ask.number} is out of order here</AlertDialogTitle>
+            <AlertDialogDescription>
+              {where ? `Where it is, it would come ${where}. ` : ''}
+              Move the cue to its place in the stack, or keep it where it is?
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <Button variant="outline" onClick={() => choose('HERE')}>
+              Keep it here
+            </Button>
+            <AlertDialogAction onClick={() => choose('BY_NUMBER')}>Move to its place</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    )
+  }, [open, pending])
 
   return { writeNumber, dialog }
 }

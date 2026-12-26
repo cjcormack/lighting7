@@ -7,8 +7,7 @@ import type { TimelineEditOp, TimelineEditResponse, TimelineRigCell } from '@/ap
 import { CueRowStoreProvider, type CueTimelineSender } from '@/components/cues/editor/CueRowStore'
 import { CueValuesViewProvider } from '@/components/cues/editor/CueValuesView'
 import { CueValuesGrid } from '@/components/cues/editor/CueValuesGrid'
-import { useSaveState } from '@/hooks/useSaveState'
-import { saveWords } from '@/lib/saveQueue'
+import { useSavesPaused } from '@/hooks/useSaveState'
 import { useTimelineEditInProgrammer } from './useTimelineEditInProgrammer'
 import { RIG_FAMILIES, rigSourceWords, rigValueWords, type TimelineColumn } from '@/lib/stackTimeline'
 
@@ -77,8 +76,8 @@ export function TimelineRigPopover({
   )
 
   // A pause closes the grid but not the store behind it, which still takes what was typed before it.
-  const saves = useSaveState()
-  const readOnlyReason = locked ? 'The show is locked — unlock to edit' : saves.paused ? saveWords(saves) : null
+  const pausedReason = useSavesPaused()
+  const readOnlyReason = locked ? 'The show is locked — unlock to edit' : pausedReason
 
   const guarded = (action: () => void) => () => (locked ? onRefused?.() : action())
   const clearOwn = guarded(() => {

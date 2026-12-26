@@ -54,6 +54,26 @@ export function entryUndoAction(projectId: number, requestIds: readonly string[]
     : { label: 'Undo', onClick: () => void undoHistoryRequests(projectId, requestIds) }
 }
 
+export interface HistoryKeys {
+  undo: () => Promise<unknown>
+  redo: () => Promise<unknown>
+}
+
+let keys: HistoryKeys | null = null
+
+/** Registers what ⌘Z and ⇧⌘Z do; answers the unregister. */
+export function registerHistoryKeys(next: HistoryKeys): () => void {
+  keys = next
+  return () => {
+    if (keys === next) keys = null
+  }
+}
+
+/** What ⌘Z or ⇧⌘Z does, for a button: through the mounted host, so the button follows none of what the move reads. */
+export function pressHistoryKey(direction: 'undo' | 'redo'): void {
+  void keys?.[direction]()
+}
+
 const movedListeners = new Set<(projectId: number) => void>()
 
 /** Hear every show entry an undo or redo from this window moves — a store whose draft it may have overtaken. */

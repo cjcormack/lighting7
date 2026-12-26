@@ -189,6 +189,23 @@ describe('a desk that keeps up', () => {
     expect(saveQueue.getSnapshot()).toEqual({ phase: 'idle', count: 0, paused: false })
   })
 
+  it('asks the desk only once the edit has been painted, and in a hidden window all the same', async () => {
+    const frames: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (frame: FrameRequestCallback) => frames.push(frame))
+    const { click, drawn } = mount()
+    click(on(2))
+    await pass(50)
+    expect(drawn()).toEqual([2])
+    expect(desk.log).toEqual([])
+    frames.shift()!(0)
+    await pass(1)
+    expect(desk.log).toEqual(['layerOn 2'])
+    click(on(3))
+    await pass(150)
+    expect(desk.log).toEqual(['layerOn 2', 'layerOn 3'])
+    vi.unstubAllGlobals()
+  })
+
   it('says of each answer which cues it changed, and whether their scenery', async () => {
     const { click } = mount()
     landStackCues.mockClear()
@@ -221,7 +238,7 @@ describe('a desk that keeps up', () => {
     const { click, drawn, readLands } = mount()
     const early = reads()
     click(on(2))
-    await pass(10)
+    await pass(50)
     readLands(early)
     expect(drawn()).toEqual([2])
     // Another window has taken it off since.
@@ -501,7 +518,7 @@ describe('Undo', () => {
   it('on a saved change’s toast undoes its entry in the history', async () => {
     const { click } = mount()
     click(on(2))
-    await pass(10)
+    await pass(50)
     act(() => said()[1].action!.onClick())
     expect(undone.entries).toHaveLength(1)
     expect(undone.saved).toEqual([])
