@@ -3,6 +3,7 @@ import { editedCues } from '../lib/stackTimeline/edits'
 import { changeHeaders, HISTORY_ENTRY_HEADER, restApi, savedRevisionOf, withRevision, withWritesHeld } from './restApi'
 import { lightingApi } from '../api/lightingApi'
 import { store } from './index'
+import { LandingReads } from './landingReads'
 import { applyServerRunState } from './runnerSlice'
 import { isCueRow } from '../api/cueStacksApi'
 import type {
@@ -52,15 +53,7 @@ let pendingRigColumns = 0
  */
 const runStatesSinceRead = new Map<number, Map<number, CueRunStateEvent>>()
 
-/** Each project's stack list's `X-Saved-Revision`: a list has no field to carry its own, as the other reads do. */
-const stackListRevisions = new Map<number, number | undefined>()
-
-/** What a stack list on its way is to have over it: edits the desk may have saved after it read the list. */
-interface LandedOnList {
-  revision: number | undefined
-  change: (stacks: readonly CueStack[]) => readonly CueStack[]
-}
-const landedSinceRead = new Map<number, LandedOnList[]>()
+const stackListReads = new LandingReads<readonly CueStack[]>()
 
 /** The stack list as this window has it, without this window's own edits. */
 export const stackListOf = (projectId: number): CueStack[] | undefined => cueStacksApi.endpoints.projectCueStackList.select(projectId)(store.getState()).data
@@ -69,11 +62,9 @@ export const stackListOf = (projectId: number): CueStack[] | undefined => cueSta
  * Puts what an answer of [revision] says into the stack list, unless that was read later, and into one
  * still on its way, which may have been read before it.
  */
-export function landOnStackList(projectId: number, revision: number | undefined, change: LandedOnList['change']): void {
-  landedSinceRead.get(projectId)?.push({ revision, change })
+export function landOnStackList(projectId: number, revision: number | undefined, change: (stacks: readonly CueStack[]) => readonly CueStack[]): void {
   const stacks = stackListOf(projectId)
-  if (stacks == null || (revision != null && (stackListRevisions.get(projectId) ?? 0) > revision)) return
-  const next = change(stacks)
+  const next = stackListReads.land(projectId, stacks, revision, change)
   if (next !== stacks) store.dispatch(cueStacksApi.util.updateQueryData('projectCueStackList', projectId, () => next as CueStack[]))
 }
 
@@ -93,16 +84,10 @@ export const cueStacksApi = restApi.injectEndpoints({
       query: (projectId) => `projects/${projectId}/cue-stacks`,
       onQueryStarted: (projectId) => {
         runStatesSinceRead.set(projectId, new Map())
-        landedSinceRead.set(projectId, [])
+        stackListReads.asked(projectId)
       },
       transformResponse: (read: CueStack[], meta, projectId) => {
-        const revision = savedRevisionOf(meta as FetchBaseQueryMeta | undefined)
-        stackListRevisions.set(projectId, revision)
-        const stacks = (landedSinceRead.get(projectId) ?? []).reduce<readonly CueStack[]>(
-          (held, landed) => (revision != null && landed.revision != null && revision >= landed.revision ? held : landed.change(held)),
-          read,
-        ).map((stack) => ({ ...stack }))
-        landedSinceRead.delete(projectId)
+        const stacks = stackListReads.read(read, meta, projectId).map((stack) => ({ ...stack }))
         runStatesSinceRead.get(projectId)?.forEach((event) => putRunState(stacks, event))
         return stacks
       },
@@ -137,6 +122,7 @@ export const cueStacksApi = restApi.injectEndpoints({
         'Fixture',
         'GroupList',
         'Patch',
+        'PatchDerived',
       ],
     }),
 
@@ -152,6 +138,7 @@ export const cueStacksApi = restApi.injectEndpoints({
         'Fixture',
         'GroupList',
         'Patch',
+        'PatchDerived',
       ],
     }),
 
@@ -219,6 +206,7 @@ export const cueStacksApi = restApi.injectEndpoints({
         'Fixture',
         'GroupList',
         'Patch',
+        'PatchDerived',
       ],
     }),
 
@@ -245,6 +233,7 @@ export const cueStacksApi = restApi.injectEndpoints({
         'Fixture',
         'GroupList',
         'Patch',
+        'PatchDerived',
       ],
     }),
 

@@ -3,7 +3,9 @@ import { Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { commandsOf, findColourSource, findDimmerAttribute, findWhiteMixAttribute, triggersOf, useFixtureTypeListQuery, type Fixture } from '@/store/fixtures'
 import { useActiveFxQuery } from '@/store/fixtureFx'
+import { useRecord } from '@/hooks/useRecords'
 import { useGroupQuery } from '@/store/groups'
+import { useCurrentProjectQuery } from '@/store/projects'
 import { useIsDeskConnected } from '@/store/status'
 import { useProgrammerBlind } from '@/hooks/useProgrammerBlind'
 import { useGelIndex } from '@/hooks/useGelIndex'
@@ -14,7 +16,6 @@ import { findGel } from '@/lib/gels'
 import type { GroupSummary } from '@/api/groupsApi'
 import type { ActiveFx } from '@/store/fixtureFx'
 import type { ChannelRef } from '@/store/fixtures'
-import { useCurrentProjectQuery } from '@/store/projects'
 import { usePatchListQuery } from '@/store/patches'
 import { FixtureNotesBadge } from '@/components/notes/FixtureNotesBadge'
 import { useFixtureColourIndex } from '@/hooks/useFixtureColourIndex'
@@ -375,7 +376,9 @@ function FixtureValues({
 
 function GroupSheet({ group, host, titleComponent, onOpenMember }: SheetProps & { group: GroupSummary }) {
   const [view, setView] = useState<SheetView>('values')
-  const { data: detail, isLoading } = useGroupQuery(group.name)
+  const { data: stored, isLoading } = useGroupQuery(group.name)
+  const { data: project } = useCurrentProjectQuery()
+  const detail = useRecord(project?.id ?? 0, 'liveGroupDetails', stored)
   const visible = useVisibleGroupMembers(detail?.members)
   const { fixtures } = useFixtureLookup()
   const members = useMemo(() => groupSheetMembers(visible ?? [], fixtures ?? []), [visible, fixtures])

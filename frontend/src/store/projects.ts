@@ -1,6 +1,8 @@
 import { restApi } from "./restApi"
 import { lightingApi } from "../api/lightingApi"
+import { ownChanges } from "../lib/saveQueue/ownChanges"
 import { store } from "./index"
+import { recordReads } from "./landingReads"
 import { lockRequested } from "./editLockSlice"
 import {
   ProjectSummary,
@@ -59,9 +61,11 @@ lightingApi.projects.subscribeToDetails(function () {
 // the same pairing the script mutations below invalidate. The backend fires the two frames from
 // different routes, so a definition edited through `/fx/definitions` arrives on
 // `fxDefinitionListChanged` instead, bridged in `store/fixtureFx.ts` beside its library query.
-lightingApi.scripts.subscribe(function () {
-  store.dispatch(restApi.util.invalidateTags(['Script', 'FxLibrary']))
-})
+lightingApi.scripts.subscribe((changeId) =>
+  ownChanges.hear(changeId, () => {
+    store.dispatch(restApi.util.invalidateTags(['Script', 'FxLibrary']))
+  }),
+)
 
 export const projectsApi = restApi.injectEndpoints({
   endpoints: (build) => {
@@ -156,6 +160,8 @@ export const projectsApi = restApi.injectEndpoints({
       // subscribed to that cache, so the whole warming loop ran per list fetch for no reader.)
       projectScripts: build.query<ProjectScriptDetail[], number>({
         query: (projectId) => `projects/${projectId}/scripts`,
+        onQueryStarted: recordReads.scripts.asked,
+        transformResponse: recordReads.scripts.read,
         providesTags: ['Script'],
       }),
 
@@ -220,16 +226,6 @@ export const projectsApi = restApi.injectEndpoints({
         invalidatesTags: ['FxLibrary'],
       }),
 
-      // Save script
-      saveProjectScript: build.mutation<Script, { projectId: number; scriptId: number } & Partial<ScriptInput>>({
-        query: ({ projectId, scriptId, ...request }) => ({
-          url: `projects/${projectId}/scripts/${scriptId}`,
-          method: 'PUT',
-          body: request,
-        }),
-        invalidatesTags: ['Script', 'FxLibrary'],
-      }),
-
       // Delete script
       deleteProjectScript: build.mutation<void, { projectId: number; scriptId: number }>({
         query: ({ projectId, scriptId }) => ({
@@ -268,7 +264,6 @@ export const {
   useCopyScriptMutation,
   useCompileProjectScriptMutation,
   useRunProjectScriptMutation,
-  useSaveProjectScriptMutation,
   useDeleteProjectScriptMutation,
   useCreateProjectScriptMutation,
 } = projectsApi

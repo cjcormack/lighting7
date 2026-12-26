@@ -65,7 +65,7 @@ export interface SpeedMastersWsApi {
    * Deliberately never fired per tempo change (that would be an invalidation storm behind
    * a tap button); live BPM arrives via [subscribe] instead.
    */
-  subscribeList(fn: () => void): Subscription
+  subscribeList(fn: (changeId: string | null) => void): Subscription
   /** Live bank pushes — the full masters array after every state frame or tempo change. */
   subscribe(fn: (masters: SpeedMasterLiveState[]) => void): Subscription
   /** Refused tempo writes — see {@link SpeedMasterError}. Unicast, so only this tab's own. */
@@ -110,10 +110,10 @@ type SpeedMasterInMessage =
     }
   | ({ type: 'speedMasters.beat' } & SpeedMasterBeat)
   | ({ type: 'speedMasters.error' } & SpeedMasterError)
-  | { type: 'speedMasters.listChanged' }
+  | { type: 'speedMasters.listChanged'; changeId?: string | null }
 
 export function createSpeedMastersWsApi(conn: InternalApiConnection): SpeedMastersWsApi {
-  const listChanged = createWsSubscribable<void>()
+  const listChanged = createWsSubscribable<string | null>()
   const stateChanged = createWsSubscribable<SpeedMasterLiveState[]>()
   const errors = createWsSubscribable<SpeedMasterError>()
 
@@ -181,7 +181,7 @@ export function createSpeedMastersWsApi(conn: InternalApiConnection): SpeedMaste
         // Membership changed — re-request the live bank alongside the REST invalidation,
         // since the server does not push a state frame on CRUD.
         conn.send(JSON.stringify({ type: 'speedMasters.state' }))
-        listChanged.notify()
+        listChanged.notify(message.changeId ?? null)
       }
     }
   })

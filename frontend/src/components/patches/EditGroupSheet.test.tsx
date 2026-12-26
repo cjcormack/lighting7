@@ -4,12 +4,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PatchGroupDetail } from '@/api/patchApi'
 
 const detail = vi.hoisted(() => ({ current: null as PatchGroupDetail | null }))
-const updateGroup = vi.fn((_args: unknown) => ({ unwrap: () => Promise.resolve() }))
+const updateGroup = vi.fn((_args: unknown) => {})
+vi.mock('@/components/saves/sendRecordEdit', async () => {
+  const { sendRecordEditMock, sentEdit } = await import('@/test/recordEditMock')
+  return sendRecordEditMock((projectId, edit) => updateGroup(sentEdit(projectId, edit, 'groupId')))
+})
 vi.mock('@/store/patches', () => ({
   usePatchGroupDetailQuery: () => ({ data: detail.current }),
-  useUpdatePatchGroupMutation: () => [updateGroup, { isLoading: false }],
-  useDeletePatchGroupMutation: () => [vi.fn(), { isLoading: false }],
-  useUpdatePatchMutation: () => [vi.fn()],
 }))
 
 import { EditGroupSheet } from './EditGroupSheet'

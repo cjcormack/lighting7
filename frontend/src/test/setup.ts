@@ -50,11 +50,13 @@ const { saveQueue } = await import('../lib/saveQueue')
 const { sentValues } = await import('../lib/saveQueue/sentValues')
 const { resetTimelineLedgers } = await import('../lib/stackTimeline/pendingEdits')
 const { resetShowLedgers } = await import('../lib/showEdits/ledger')
+const { resetRecordLedgers } = await import('../lib/recordEdits/ledger')
 afterEach(() => {
   saveQueue.reset()
   sentValues.reset()
   resetTimelineLedgers()
   resetShowLedgers()
+  resetRecordLedgers()
 })
 
 if (typeof document !== 'undefined') {

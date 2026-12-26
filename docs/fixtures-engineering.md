@@ -1485,7 +1485,7 @@ loader never reads it, so a write never rebuilds the rig.
   iterated to a fixpoint, because refusing one entry leaves its head on its old number, which a
   sibling may have been moving onto. Every batch entry sharing a number is refused; a head outside
   the batch keeps its own. It is the one key on that route with a uniqueness rule, and it is why the
-  patch list's *Set* over several heads is one request rather than the ordered PUT loop the Key
+  patch list's *Set* over several heads is one request rather than the ordered PUTs the Key
   column needs.
 - **Sync**: `FixturePatchJson.headNumber` (formatVersion 16 — `docs/sync-engineering.md`
   §"Version 16 — head numbers"). Imported as stored; the patch list rings a shared number rather than

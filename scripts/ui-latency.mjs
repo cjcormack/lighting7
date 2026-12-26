@@ -9,7 +9,7 @@
 // it the desk's own is used. `--project` and `--stack` default to the live project and its longest stack.
 //
 // It edits the show and fires cues, so never point it at a desk that drives a rig: it toggles one
-// Timeline cell and renames one cue an even number of times, then runs the show for two GOs, which
+// Timeline cell and renames one cue, one palette and one fixture an even number of times, then runs the show for two GOs, which
 // its run log may keep. It refuses while the show is running, and leaves the cues as it found them.
 // Needs `playwright`.
 
@@ -178,6 +178,47 @@ try {
   report('Another Show window reloads, per cue edit', `${(reloaded.bytes / 1e6).toFixed(2)} MB: ${reloaded.requests.join(', ')}`)
   await other.close()
 
+  // The library and the patch: a rename in each sheet.
+  for (const [title, path, row, name] of [
+    ['Palette sheet', 'palettes', 'pal', 'name'],
+    ['Patch sheet', 'patches', 'patch', 'displayName'],
+  ]) {
+    await page.goto(`${args.url}/projects/${project.id}/${path}`)
+    await page.locator(`[data-row-id^="${row}:"]`).first().waitFor()
+    await pause(SETTLE_MS)
+    // The first row that is the show's own, scrolled to: a venue fixture's name put back would stay the show's.
+    const own = new Map((await api('GET', `${at}/${path}`)).filter((r) => r.owner !== 'VENUE').map((r) => [`${row}:${r.id}`, r[name]]))
+    const drawn = () => page.locator(`[data-row-id^="${row}:"]`).evaluateAll((els) => els.map((el) => el.getAttribute('data-row-id')))
+    let id
+    for (let i = 0; i < 40 && id == null; i++) {
+      id = (await drawn()).find((each) => own.has(each))
+      if (id != null) break
+      await page.mouse.move(800, 600)
+      await page.mouse.wheel(0, 500)
+      await pause(200)
+    }
+    if (id == null) {
+      report(title, "none of the show's own")
+      continue
+    }
+    const was = own.get(id)
+    const cell = page.locator(`[data-row-id="${id}"] [data-first-column]`)
+    const times = []
+    let requests = null
+    try {
+      for (let i = 0; i < RENAMES; i++) {
+        const opening = () => cell.getByText(i % 2 ? 'Timed rename' : was, { exact: true }).dblclick()
+        times.push(await rename(page, cell, ['Timed rename', was][i % 2], () => traffic.clear(), opening))
+        await pause(SETTLE_MS)
+        requests ??= traffic.requests()
+      }
+    } finally {
+      await api('PUT', `${at}/${path}/${id.split(':')[1]}`, { [name]: was })
+    }
+    report(`${title}: Enter to the new name drawn`, range(times))
+    report(`Requests per ${title.toLowerCase()} edit`, `${requests.length}: ${requests.join(', ')}`)
+  }
+
   // A GO, pressed on the running show: within the stack, and off its end into the next one.
   await page.goto(show)
   await pause(SETTLE_MS * 2)
@@ -337,12 +378,9 @@ async function hungSave(context, page, cell, stack) {
 }
 
 /** Types [value] over a name cell and answers the ms from Enter to the paint that shows it; [ready] runs just before Enter. */
-async function rename(page, cell, value, ready) {
-  // The first click only selects the cell; Enter then opens its editor.
-  await cell.click({ position: { x: 4, y: 4 } })
-  await pause(500)
+async function rename(page, cell, value, ready, open = selectAndOpen) {
   const field = page.locator('[data-slot="popover-content"] input')
-  if (!(await field.isVisible())) await page.keyboard.press('Enter')
+  await open(page, cell, field)
   await field.fill(value)
   const element = await cell.elementHandle()
   await page.evaluate(
@@ -370,6 +408,13 @@ async function rename(page, cell, value, ready) {
   ready()
   await page.keyboard.press('Enter')
   return page.evaluate(() => window.__drawn)
+}
+
+/** Opens a value cell's editor: the first click only selects it. */
+async function selectAndOpen(page, cell, field) {
+  await cell.click({ position: { x: 4, y: 4 } })
+  await pause(500)
+  if (!(await field.isVisible())) await page.keyboard.press('Enter')
 }
 
 async function cueOfRow(cell, stack) {

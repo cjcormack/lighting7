@@ -27,8 +27,11 @@ vi.mock('@tanstack/react-virtual', () => ({
     scrollToIndex: () => {},
   }),
 }))
+vi.mock('@/components/saves/sendRecordEdit', async () => {
+  const { sendRecordEditMock, sentEdit } = await import('@/test/recordEditMock')
+  return sendRecordEditMock((projectId, edit) => savePalette(sentEdit(projectId, edit, 'paletteId')))
+})
 vi.mock('@/store/palettes', () => ({
-  useSavePaletteMutation: () => [(args: unknown) => ({ unwrap: () => savePalette(args) })],
   useCopyPaletteMutation: () => [(args: unknown) => ({ unwrap: () => copyPalette(args) })],
   useDeletePaletteMutation: () => [(args: unknown) => ({ unwrap: () => deletePalette(args) })],
 }))

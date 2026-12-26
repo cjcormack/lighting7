@@ -12,6 +12,10 @@ export const NO_ANSWER_AFTER_MS = 5_000
 export const RESUME_WITHIN_MS = 10_000
 /** With this many waiting, no more are taken until the list shrinks. */
 export const MOST_WAITING = 20
+/** Why a task [SaveQueue.after] did not run was not done. */
+export const NOT_ANSWERING = 'The desk is not answering'
+/** Why one it ran and got no answer to may not be done. */
+export const NOT_ANSWERED = 'The desk has not answered, and may still do it'
 /** Between two attempts to reach a desk that has stopped answering. */
 export const RETRY_EVERY_MS = 1_000
 

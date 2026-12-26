@@ -7,7 +7,7 @@ import { CountReadOut, ReadOnlyNote } from '@/components/sheet/LibraryReadOuts'
 import { LibraryVerb, oneRecordReason } from '@/components/sheet/LibraryVerb'
 import { libraryNameColumn } from '@/components/sheet/LibraryNameColumn'
 import { libraryPermission } from '@/components/sheet/libraryScope'
-import { reportSheetWriteFailure } from '@/components/sheet/reportSheetWriteFailure'
+import { makeRecordEdit } from '@/components/saves/sendRecordEdit'
 import { SelectionBar } from '@/components/sheet/SelectionBar'
 import { SheetTable } from '@/components/sheet/SheetTable'
 import { TextCell } from '@/components/sheet/cells/TextCell'
@@ -20,7 +20,9 @@ import { summariseSceneryState } from '@/lib/scenery'
 import type { StageElementDto } from '@/api/stageElementApi'
 import { useStageElementListQuery } from '@/store/stageElements'
 import { handPickUp } from '@/store/hand'
-import { useCopyLookMutation, useSaveLookMutation } from '@/store/looks'
+import { useUnsavedEdge } from '@/hooks/useRecords'
+import { lookEdit } from '@/lib/recordEdits/edits'
+import { useCopyLookMutation } from '@/store/looks'
 import type { LookSummary } from '@/api/looksApi'
 import { LookPreviewStrip } from './lookValueChips'
 import { useLookDelete } from './useLookDelete'
@@ -68,7 +70,7 @@ export interface LookSheetProps {
  * the detail sheet edits the name and notes, which the scope refuses.
  */
 export function LookSheet({ projectId, looks, library, isCurrentProject, projectName, onOpenLook }: LookSheetProps) {
-  const [saveLook] = useSaveLookMutation()
+  const unsavedEdge = useUnsavedEdge(projectId, 'looks')
   const [copyLook] = useCopyLookMutation()
   const { include, isLoading: isIncluding } = useInclude(projectId)
   // Only for the Scenery read-out's *in* / *out* words: a trim reads as metres until it lands.
@@ -78,16 +80,10 @@ export function LookSheet({ projectId, looks, library, isCurrentProject, project
 
   const rows = useMemo<LookSheetRow[]>(() => looks.map((look) => ({ id: lookRowId(look.id), look })), [looks])
 
-  /** One metadata PUT, its refusal toasted by code under the column's key (D14). */
+  /** One edit, drawn at once (`frontend/docs/ui-saving.md`). */
   const put = useCallback(
-    (look: LookSummary, column: string, body: { name?: string; notes?: string | null }) => {
-      saveLook({ projectId, lookId: look.id, ...body })
-        .unwrap()
-        // The desk's own sentence names a clash (`A look named '…' already exists`), so no
-        // per-code phrasing is needed — only the key, so a batch's refusals replace.
-        .catch((err: unknown) => reportSheetWriteFailure(err, { key: `looks:${column}` }))
-    },
-    [projectId, saveLook],
+    (look: LookSummary, body: { name?: string; notes?: string | null }) => makeRecordEdit(projectId, lookEdit(look, body)),
+    [projectId],
   )
 
   const columns = useMemo<SheetColumn<LookSheetRow, LookColumnKey>[]>(
@@ -177,11 +173,11 @@ export function LookSheet({ projectId, looks, library, isCurrentProject, project
         write: (batch, value) => {
           if (typeof value !== 'string') return false
           const next = value.trim() === '' ? null : value.trim()
-          for (const row of batch) if (next !== (row.look.notes ?? null)) put(row.look, 'notes', { notes: next })
+          for (const row of batch) if (next !== (row.look.notes ?? null)) put(row.look, { notes: next })
           return true
         },
         clear: (batch) => {
-          for (const row of batch) if (row.look.notes) put(row.look, 'notes', { notes: null })
+          for (const row of batch) if (row.look.notes) put(row.look, { notes: null })
         },
       },
       {
@@ -314,7 +310,7 @@ export function LookSheet({ projectId, looks, library, isCurrentProject, project
         width: `${NAME_WIDTH}px`,
         noun: 'look',
         name: (row) => row.look.name,
-        rename: (row, next) => put(row.look, 'name', { name: next }),
+        rename: (row, next) => put(row.look, { name: next }),
         renameDisabled: scope.readOnly ? () => true : undefined,
         onOpen: isCurrentProject ? openRow : undefined,
         openLabel: (row) => `Open ${row.look.name}`,
@@ -342,6 +338,7 @@ export function LookSheet({ projectId, looks, library, isCurrentProject, project
         {...sheet.tableProps}
         minWidth={`${NAME_WIDTH + MIN_TRACKS}px`}
         firstColumn={firstColumn}
+        rowClass={(row) => unsavedEdge(row.look.id)}
       />
       {deleteDialog}
       <CopyToProjectSheet<LookSummary>

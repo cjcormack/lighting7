@@ -16,19 +16,31 @@ import type { FixturePatch } from '@/api/patchApi'
  *
  * Everything store-connected is mocked away; the point is the gesture and the write it produces.
  */
-const updatePatch = vi.fn(() => ({ unwrap: () => Promise.resolve() }))
-const setHeadNumbers = vi.fn(() => ({ unwrap: () => Promise.resolve() }))
-const setPatchHidden = vi.fn(() => ({ unwrap: () => Promise.resolve() }))
-const setPatchColours = vi.fn((_args: unknown) => ({ unwrap: () => Promise.resolve() }))
-const setPatchFacet = vi.fn((_args: unknown) => ({ unwrap: () => Promise.resolve() }))
-vi.mock('@/store/patches', () => ({
-  useUpdatePatchMutation: () => [updatePatch],
-  useSetHeadNumbersMutation: () => [setHeadNumbers],
-  useSetPatchColoursMutation: () => [setPatchColours],
-  useSetPatchFacetMutation: () => [setPatchFacet],
-  useSetPatchHiddenMutation: () => [setPatchHidden],
-  useDeletePatchMutation: () => [vi.fn(() => ({ unwrap: () => Promise.resolve() }))],
-}))
+const updatePatches = vi.fn((_args: unknown): Promise<unknown> => Promise.resolve())
+const deletePatch = vi.fn((_args: unknown): Promise<unknown> => Promise.resolve())
+const updatePatch = vi.fn((_args: unknown): Promise<unknown> => Promise.resolve())
+const setHeadNumbers = vi.fn((_args: unknown): Promise<unknown> => Promise.resolve())
+const setPatchHidden = vi.fn((_args: unknown): Promise<unknown> => Promise.resolve())
+const setPatchColours = vi.fn((_args: unknown): Promise<unknown> => Promise.resolve())
+const setPatchFacet = vi.fn((_args: unknown): Promise<unknown> => Promise.resolve())
+/** The desk's side, one spy per kind of write, named as the route takes it. */
+vi.mock('@/components/saves/sendRecordEdit', async () => {
+  const { sendRecordEditMock } = await import('@/test/recordEditMock')
+  return sendRecordEditMock((projectId, { request: { url, method, body } }) => {
+    const sent = (body ?? {}) as Record<string, unknown>
+    if (url === 'patches/placements') {
+      const updates = sent.updates as Record<string, unknown>[]
+      if (updates.some((u) => 'colour' in u)) return setPatchColours({ projectId, colours: updates })
+      if (updates.some((u) => 'headNumber' in u)) return setHeadNumbers({ projectId, numbers: updates })
+      return updatePatches({ projectId, updates })
+    }
+    const patchId = Number(url.split('/')[1])
+    if (method === 'DELETE') return deletePatch({ projectId, patchId })
+    if (url.endsWith('/hidden')) return setPatchHidden({ projectId, patchId, ...sent })
+    if (url.endsWith('/facets/NAME')) return setPatchFacet({ projectId, patchId, facet: 'NAME', ...sent })
+    return updatePatch({ projectId, patchId, ...sent })
+  })
+})
 vi.mock('@/store/fixtures', () => ({ useFixtureListQuery: () => ({ data: [] }) }))
 // The served gel library, read from the resource the desk serves it from (`GET /gels`).
 vi.mock('@/hooks/useGelIndex', async () => {
@@ -156,12 +168,14 @@ afterEach(() => {
   // `mockClear` keeps the implementation, and one test swaps in a PUT that never resolves — so the
   // default has to be put back, or every later test in this file inherits the hang.
   updatePatch.mockClear()
+  updatePatches.mockClear()
+  deletePatch.mockClear()
   setPatchFacet.mockClear()
-  updatePatch.mockImplementation(() => ({ unwrap: () => Promise.resolve() }))
+  updatePatch.mockImplementation(() => Promise.resolve())
   setHeadNumbers.mockClear()
   setPatchHidden.mockClear()
   setPatchColours.mockClear()
-  setPatchColours.mockImplementation(() => ({ unwrap: () => Promise.resolve() }))
+  setPatchColours.mockImplementation(() => Promise.resolve())
 })
 
 /**
@@ -534,7 +548,6 @@ describe('PatchSheet', () => {
     // One head to a line, not a `·`-joined sentence.
     expect(screen.getByText('PAR 1 → foh-3')).toBeInTheDocument()
     expect(screen.getByText('PAR 2 → foh-4')).toBeInTheDocument()
-    // Awaited: the PUTs go out one at a time, because each one checks key uniqueness on its own.
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
     })
@@ -576,34 +589,18 @@ describe('PatchSheet', () => {
     ])
   })
 
-  it('refuses a second re-key while one batch is still going out', async () => {
-    // `write` answers synchronously and the editor closes on top of the detached PUT loop, so two
-    // overlapping batches would each plan against an `allPatches` the other has not landed in.
-    let release: (() => void) | undefined
-    updatePatch.mockImplementation(() => ({
-      unwrap: () => new Promise<void>((resolve) => { release = () => resolve() }),
-    }))
+  it('takes a second re-key while the first is still going out, in the order they were made', async () => {
+    updatePatch.mockImplementation(() => new Promise(() => {}))
     draw()
-    dragKeys(0, 1)
-    fireEvent.click(screen.getByRole('button', { name: 'Set' }))
-    fireEvent.change(await screen.findByLabelText('Key'), { target: { value: 'foh-3' } })
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
-    })
-    expect(updatePatch).toHaveBeenCalledTimes(1) // the first PUT is in flight, the second waits
-
-    // A second batch, before the first has drained.
-    dragKeys(2, 3)
-    fireEvent.click(screen.getByRole('button', { name: 'Set' }))
-    fireEvent.change(await screen.findByLabelText('Key'), { target: { value: 'spot-1' } })
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
-    })
-    expect(updatePatch).toHaveBeenCalledTimes(1) // refused: nothing new went out
-
-    await act(async () => {
-      release?.()
-    })
+    for (const [from, to, key] of [[0, 1, 'foh-3'], [2, 3, 'spot-1']] as const) {
+      dragKeys(from, to)
+      fireEvent.click(screen.getByRole('button', { name: 'Set' }))
+      fireEvent.change(await screen.findByLabelText('Key'), { target: { value: key } })
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+      })
+    }
+    expect(updatePatch.mock.calls.map(([sent]) => (sent as { key: string }).key)).toEqual(['foh-3', 'foh-4', 'spot-1', 'spot-2'])
   })
 
   it('renames a head from a double click on its name — the same popover as every value cell — and a single click still selects the row', async () => {
@@ -719,25 +716,6 @@ describe('PatchSheet', () => {
       await waitFor(() => expect(setPatchColours).toHaveBeenCalledWith({ projectId: 1, colours: [{ patchId: 1, colour: 'cyan' }] }))
     })
 
-    it('toasts a refused colour by its code (COLOUR_UNKNOWN), once per column', async () => {
-      const error = vi.spyOn(toast, 'error')
-      setPatchColours.mockImplementationOnce(() => ({
-        unwrap: () =>
-          Promise.reject({
-            status: 400,
-            data: { error: "patch 2: 'blue' is reserved (the desk draws your values in it)", code: 'COLOUR_UNKNOWN' },
-          }),
-      }))
-      drawColours()
-      fireEvent.click(colourCell('PAR 2'))
-      fireEvent.keyDown(window, { key: '2' })
-      await act(async () => {})
-      expect(error).toHaveBeenCalledWith(
-        expect.stringMatching(/^The desk refused the colour: .*reserved/),
-        { id: 'sheet-write:patches:colour' },
-      )
-    })
-
     it('copies a group colour onto the selected heads with none, and onto all of them with ⌥ (D9)', async () => {
       const info = vi.spyOn(toast, 'info')
       drawColours()
@@ -761,19 +739,15 @@ describe('PatchSheet', () => {
       ])
     })
 
-    it('says nothing of a copy the desk refused — the refusal is the sheet\'s own toast', async () => {
+    it('says nothing of a copy the desk refused — its refusal is the queue\'s to say', async () => {
       const info = vi.spyOn(toast, 'info')
-      const error = vi.spyOn(toast, 'error')
-      setPatchColours.mockImplementationOnce(() => ({
-        unwrap: () => Promise.reject({ status: 400, data: { error: 'At most 500 placements per request' } }),
-      }))
+      setPatchColours.mockImplementationOnce(() => Promise.reject({ status: 400, data: { error: 'At most 500 placements per request' } }))
       drawColours()
       fireEvent.click(row('PAR 2').querySelector('[data-first-column]')!)
       fireEvent.click(row('PAR 3').querySelector('[data-first-column]')!, { metaKey: true })
       fireEvent.click(screen.getByRole('button', { name: /Colour from group/ }))
       await act(async () => {})
       expect(setPatchColours).toHaveBeenCalledTimes(1)
-      expect(error).toHaveBeenCalledWith('At most 500 placements per request', { id: 'sheet-write:patches:colour' })
       expect(info).not.toHaveBeenCalled()
     })
 

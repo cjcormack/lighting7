@@ -8,7 +8,7 @@ import { CountReadOut, ReadOnlyNote } from '@/components/sheet/LibraryReadOuts'
 import { LibraryVerb, oneRecordReason } from '@/components/sheet/LibraryVerb'
 import { libraryNameColumn } from '@/components/sheet/LibraryNameColumn'
 import { libraryPermission } from '@/components/sheet/libraryScope'
-import { reportSheetWriteFailure } from '@/components/sheet/reportSheetWriteFailure'
+import { makeRecordEdit } from '@/components/saves/sendRecordEdit'
 import { SelectionBar } from '@/components/sheet/SelectionBar'
 import { SheetTable } from '@/components/sheet/SheetTable'
 import { NumberCell } from '@/components/sheet/cells/NumberCell'
@@ -23,11 +23,13 @@ import { hasCentre, storedCentreMode, withCentreMode, type CentreMode } from '@/
 import { findFxEntry } from '@/components/busking/buskingTypes'
 import type { FxLibraryEntry } from '@/store/fixtureFx'
 import { handPickUp } from '@/store/hand'
-import { useCopyPaletteMutation, useSavePaletteMutation } from '@/store/palettes'
+import { useCopyPaletteMutation } from '@/store/palettes'
 import type { PaletteFx, PaletteInput, PaletteSummary } from '@/api/palettesApi'
 import type { SpeedMaster } from '@/api/speedMastersApi'
 import { OWN_BPM_DEFAULT, clampOwnBpm, followsNoMaster } from '@/lib/fxTiming'
 import { ownTempoLabel } from '@/lib/fxSpeed'
+import { useUnsavedEdge } from '@/hooks/useRecords'
+import { paletteEdit } from '@/lib/recordEdits/edits'
 import { useSecondTickWhile } from '@/lib/secondTicker'
 import { usePaletteDelete } from './usePaletteDelete'
 import { PaletteValue } from './PaletteValue'
@@ -121,7 +123,7 @@ export function PaletteSheet({
   projectName,
   onOpenPalette,
 }: PaletteSheetProps) {
-  const [savePalette] = useSavePaletteMutation()
+  const unsavedEdge = useUnsavedEdge(projectId, 'palettes')
   const [copyPalette] = useCopyPaletteMutation()
   const scope = useMemo(() => libraryPermission(isCurrentProject, projectName), [isCurrentProject, projectName])
 
@@ -137,14 +139,10 @@ export function PaletteSheet({
     [beatOptions],
   )
 
-  /** One PUT, its refusal toasted by code under the column's key (D14). */
+  /** One edit, drawn at once (`frontend/docs/ui-saving.md`). */
   const put = useCallback(
-    (template: PaletteSummary, column: string, body: PaletteInput) => {
-      savePalette({ projectId, paletteId: template.id, ...body })
-        .unwrap()
-        .catch((err: unknown) => reportSheetWriteFailure(err, { key: `templates:${column}` }))
-    },
-    [projectId, savePalette],
+    (template: PaletteSummary, body: PaletteInput) => makeRecordEdit(projectId, paletteEdit(template, body)),
+    [projectId],
   )
 
   /**
@@ -275,7 +273,7 @@ export function PaletteSheet({
               }
               const entry = findFxEntry(fxLibrary, effect.fxType)
               if (storedCentreMode(effect, entry) === value || centreValue(row.palette, fxLibrary) == null) continue
-              put(row.palette, 'value', { fx: { ...effect, ...withCentreMode(effect, value) } })
+              put(row.palette, { fx: { ...effect, ...withCentreMode(effect, value) } })
             }
             if (values.length > 0) {
               toast.info(`${listNames(values, 'palette')} ${values.length === 1 ? 'holds a value' : 'hold values'} — no centre to set · skipped`, {
@@ -306,7 +304,7 @@ export function PaletteSheet({
             // Compared through the builder on both sides, so a stored row that parses to the same
             // intent — a lower-case hex, an older row order — is no change.
             if (paletteRowsKey(next) !== paletteRowsKey(paletteRowsFromValues(family, own))) {
-              put(row.palette, 'value', { rows: next })
+              put(row.palette, { rows: next })
             }
           }
           if (emptied.length > 0) {
@@ -365,14 +363,14 @@ export function PaletteSheet({
             // changes nothing — and the editor opens a null fade at 0, so Enter on it untouched
             // must not turn *default (none)* into an explicit 0s.
             if ((row.palette.fadeDurationMs ?? 0) !== ms) {
-              put(row.palette, 'fade', { fadeDurationMs: ms, fadeDurationMsPresent: true })
+              put(row.palette, { fadeDurationMs: ms, fadeDurationMsPresent: true })
             }
           }
           return true
         },
         clear: (batch) => {
           for (const row of batch as MemberRow[]) {
-            if (row.palette.fadeDurationMs != null) put(row.palette, 'fade', { fadeDurationMs: null, fadeDurationMsPresent: true })
+            if (row.palette.fadeDurationMs != null) put(row.palette, { fadeDurationMs: null, fadeDurationMsPresent: true })
           }
         },
         skipNote: (skipped) =>
@@ -390,7 +388,7 @@ export function PaletteSheet({
                   ;(batch as MemberRow[]).forEach((row, i) => {
                     const next = Math.max(0, Math.round(ms[i]))
                     if (next !== (row.palette.fadeDurationMs ?? 0)) {
-                      put(row.palette, 'fade', { fadeDurationMs: next, fadeDurationMsPresent: true })
+                      put(row.palette, { fadeDurationMs: next, fadeDurationMsPresent: true })
                     }
                   })
                 },
@@ -441,7 +439,7 @@ export function PaletteSheet({
             // The whole effect with the one field changed: the PUT replaces the effect half, so a
             // body carrying only the master would be refused, and every other field is the
             // template's own. It recreates the effect — a running instance restarts.
-            put(row.palette, 'master', { fx: next })
+            put(row.palette, { fx: next })
           }
           if (refused.length > 0) {
             toast.info(
@@ -457,7 +455,7 @@ export function PaletteSheet({
             if (effect == null) continue
             // Each kind's default: master 1 for a beat effect, Natural for a wall-clock one.
             const next = fxWithMaster(effect, effect.timingSource === 'WALL_CLOCK' ? FREE_TIMING : MASTER_1)
-            if (next != null && next !== 'same') put(row.palette, 'master', { fx: next })
+            if (next != null && next !== 'same') put(row.palette, { fx: next })
           }
         },
         cellTitle: (row) =>
@@ -494,13 +492,13 @@ export function PaletteSheet({
           if (typeof value !== 'string') return false
           const next = value.trim() === '' ? null : value.trim()
           for (const row of batch as MemberRow[]) {
-            if (next !== (row.palette.notes ?? null)) put(row.palette, 'notes', { notes: next, notesPresent: true })
+            if (next !== (row.palette.notes ?? null)) put(row.palette, { notes: next, notesPresent: true })
           }
           return true
         },
         clear: (batch) => {
           for (const row of batch as MemberRow[]) {
-            if (row.palette.notes) put(row.palette, 'notes', { notes: null, notesPresent: true })
+            if (row.palette.notes) put(row.palette, { notes: null, notesPresent: true })
           }
         },
       },
@@ -657,7 +655,7 @@ export function PaletteSheet({
         noun: 'palette',
         name: (row) => row.palette?.name ?? '',
         rename: (row, next) => {
-          if (row.palette) put(row.palette, 'name', { name: next })
+          if (row.palette) put(row.palette, { name: next })
         },
         renameDisabled: scope.readOnly ? () => true : undefined,
         onOpen: isCurrentProject ? openRow : undefined,
@@ -686,6 +684,7 @@ export function PaletteSheet({
         {...sheet.tableProps}
         minWidth={`${NAME_WIDTH + MIN_TRACKS}px`}
         firstColumn={firstColumn}
+        rowClass={(row) => unsavedEdge(row.palette?.id)}
       />
       {deleteDialog}
       <CopyToProjectSheet<PaletteSummary>
@@ -736,7 +735,7 @@ function formatSeconds(seconds: number): string {
 /**
  * A generic value template's Value — its family and its draft, parsed by `seedValues` — or
  * undefined for a per-fixture or effect template, which read out. Cached per template object, so a
- * row's cell sees one identity until the list refetches.
+ * row's cell sees one identity until the template changes.
  */
 function paletteValueDraft(template: PaletteSummary): PaletteValueDraft | undefined {
   // A null family is a template whose rows name no known property: there is no control to mount.

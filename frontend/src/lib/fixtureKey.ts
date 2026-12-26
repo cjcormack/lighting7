@@ -10,7 +10,7 @@
  *
  * The ordering half exists because the backend enforces key uniqueness **per PUT**
  * (`projectPatches.kt`: "Key '…' already exists"), unlike the address PUT, which checks nothing.
- * So a batch cannot be fired off in parallel the way a re-address is: `par-1 … par-4` re-keyed
+ * So a batch cannot go out in just any order, as a re-address can: `par-1 … par-4` re-keyed
  * from `par-2` walks onto keys its own members are still holding. [planKeyWrites] is the order
  * that never does.
  */
@@ -142,7 +142,7 @@ export function checkKeyLanding(
  * N independent requests so there is no transaction to lean on. A refusal the operator reads
  * before Apply costs them one extra step; the other costs them a fixture nobody can find.
  *
- * Pure, so `fixtureKey.test.ts` can state the order; the caller does the awaiting.
+ * Pure, so `fixtureKey.test.ts` can state the order; the caller builds each save on the one before it.
  */
 export function planKeyWrites(
   batch: readonly KeyedHead[],

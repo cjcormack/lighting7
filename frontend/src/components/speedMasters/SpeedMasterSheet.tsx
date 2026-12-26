@@ -8,7 +8,9 @@ import { BeatIndicator } from '@/components/BeatIndicator'
 import { CellSelectionActions } from '@/components/sheet/CellSelectionActions'
 import { libraryNameColumn } from '@/components/sheet/LibraryNameColumn'
 import { ReadOutButton } from '@/components/sheet/ReadOutButton'
-import { reportSheetWriteFailure } from '@/components/sheet/reportSheetWriteFailure'
+import { makeRecordEdit } from '@/components/saves/sendRecordEdit'
+import { useUnsavedEdge } from '@/hooks/useRecords'
+import { speedMasterEdit } from '@/lib/recordEdits/edits'
 import { SelectionBar } from '@/components/sheet/SelectionBar'
 import { SheetTable } from '@/components/sheet/SheetTable'
 import { NumberCell } from '@/components/sheet/cells/NumberCell'
@@ -35,7 +37,6 @@ import {
   resyncSpeedMaster,
   setSpeedMasterBpm,
   tapSpeedMaster,
-  useSaveSpeedMasterMutation,
   useSpeedMasterLiveQuery,
 } from '../../store/speedMasters'
 import type { SpeedMaster, UpdateSpeedMasterRequest } from '../../api/speedMastersApi'
@@ -140,11 +141,10 @@ export interface SpeedMasterSheetProps {
  * that may not follow it — itself, or one of its own followers (the desk's
  * `SPEED_MASTER_FOLLOW_CYCLE`) — and says so.
  *
- * **Refusals are this sheet's to say** (D14): `saveSpeedMaster` stays in `SILENT_ENDPOINTS`, and
- * a refused write is toasted by code, keyed per column, so a batch replaces rather than stacks.
+ * A stored cell is drawn at once and goes back with the desk's reason on a refusal (`docs/ui-saving.md`).
  */
 export function SpeedMasterSheet({ projectId, masters, bank, isCurrentProject, onOpenMaster }: SpeedMasterSheetProps) {
-  const [saveMaster] = useSaveSpeedMasterMutation()
+  const unsavedEdge = useUnsavedEdge(projectId, 'speedMasters')
   const { data: live } = useSpeedMasterLiveQuery(undefined, { skip: !isCurrentProject })
 
   const rows = useMemo<SpeedMasterSheetRow[]>(() => {
@@ -179,14 +179,10 @@ export function SpeedMasterSheet({ projectId, masters, bank, isCurrentProject, o
     [bank, eligibleByUuid],
   )
 
-  /** One PUT per master, its refusal toasted by code under the column's key (D14). */
+  /** One edit per master, drawn at once (`frontend/docs/ui-saving.md`). */
   const put = useCallback(
-    (master: SpeedMaster, column: string, body: UpdateSpeedMasterRequest) => {
-      saveMaster({ projectId, masterId: master.id, ...body })
-        .unwrap()
-        .catch((err: unknown) => reportSheetWriteFailure(err, { key: `speed-masters:${column}` }))
-    },
-    [projectId, saveMaster],
+    (master: SpeedMaster, body: UpdateSpeedMasterRequest) => makeRecordEdit(projectId, speedMasterEdit(master, body)),
+    [projectId],
   )
 
   /** *M2 and M4 follow M1* — the one reason a tempo cell skips on the running project. */
@@ -348,7 +344,7 @@ export function SpeedMasterSheet({ projectId, masters, bank, isCurrentProject, o
         ),
         write: (batch, value) => {
           if (typeof value !== 'number' || value < MIN_BPM || value > MAX_BPM) return false
-          for (const row of batch) if (row.master.bpm !== value) put(row.master, 'start', { bpm: value })
+          for (const row of batch) if (row.master.bpm !== value) put(row.master, { bpm: value })
           return true
         },
         clearRefusal: 'A master always boots at a tempo — type one instead',
@@ -388,7 +384,7 @@ export function SpeedMasterSheet({ projectId, masters, bank, isCurrentProject, o
           if (typeof value !== 'string') return false
           if (value === MANUAL) {
             for (const row of batch) {
-              if (followRatioOf(row.master) != null) put(row.master, 'follows', { followNum: null, followDen: null, followTargetUuid: null })
+              if (followRatioOf(row.master) != null) put(row.master, { followNum: null, followDen: null, followTargetUuid: null })
             }
             return true
           }
@@ -407,7 +403,7 @@ export function SpeedMasterSheet({ projectId, masters, bank, isCurrentProject, o
             const next = ratio ?? DEFAULT_FOLLOW_RATIO
             // Both halves of the pair with the target, never `bpm` beside them — the busk rail's
             // and the detail sheet's rule. A fresh link starts at the default ratio.
-            put(row.master, 'follows', { followTargetUuid: canonical(value), followNum: next.num, followDen: next.den })
+            put(row.master, { followTargetUuid: canonical(value), followNum: next.num, followDen: next.den })
           }
           if (refused.length > 0) {
             const leader = bank.find((m) => m.uuid === value)
@@ -420,7 +416,7 @@ export function SpeedMasterSheet({ projectId, masters, bank, isCurrentProject, o
         },
         clear: (batch) => {
           for (const row of batch) {
-            if (followRatioOf(row.master) != null) put(row.master, 'follows', { followNum: null, followDen: null, followTargetUuid: null })
+            if (followRatioOf(row.master) != null) put(row.master, { followNum: null, followDen: null, followTargetUuid: null })
           }
         },
         skipNote: (skipped) =>
@@ -454,7 +450,7 @@ export function SpeedMasterSheet({ projectId, masters, bank, isCurrentProject, o
             const ratio = followRatioOf(row.master)
             // Both halves, no target, no bpm: a ratio-only patch carries the stored leader forward
             // server-side — the busk rail's chips' rule.
-            if (ratio != null && (ratio.num !== num || ratio.den !== den)) put(row.master, 'ratio', { followNum: num, followDen: den })
+            if (ratio != null && (ratio.num !== num || ratio.den !== den)) put(row.master, { followNum: num, followDen: den })
           }
           return true
         },
@@ -480,11 +476,11 @@ export function SpeedMasterSheet({ projectId, masters, bank, isCurrentProject, o
             return false
           }
           const next = value === FAMILY_NONE ? null : value
-          for (const row of batch) if ((row.master.family ?? null) !== next) put(row.master, 'family', { family: next })
+          for (const row of batch) if ((row.master.family ?? null) !== next) put(row.master, { family: next })
           return true
         },
         clear: (batch) => {
-          for (const row of batch) if (row.master.family != null) put(row.master, 'family', { family: null })
+          for (const row of batch) if (row.master.family != null) put(row.master, { family: null })
         },
       },
       {
@@ -524,11 +520,11 @@ export function SpeedMasterSheet({ projectId, masters, bank, isCurrentProject, o
         write: (batch, value) => {
           if (typeof value !== 'string') return false
           const next = value.trim() === '' ? null : value.trim()
-          for (const row of batch) if (next !== (row.master.notes ?? null)) put(row.master, 'notes', { notes: next })
+          for (const row of batch) if (next !== (row.master.notes ?? null)) put(row.master, { notes: next })
           return true
         },
         clear: (batch) => {
-          for (const row of batch) if (row.master.notes) put(row.master, 'notes', { notes: null })
+          for (const row of batch) if (row.master.notes) put(row.master, { notes: null })
         },
       },
     ],
@@ -601,7 +597,7 @@ export function SpeedMasterSheet({ projectId, masters, bank, isCurrentProject, o
         width: `${NAME_WIDTH}px`,
         noun: 'master',
         name: (row) => row.master.name,
-        rename: (row, next) => put(row.master, 'name', { name: next }),
+        rename: (row, next) => put(row.master, { name: next }),
         prefix: (row) => masterShort(row.master),
         badges: (row) =>
           row.master.masterIndex === 1 ? (
@@ -633,6 +629,7 @@ export function SpeedMasterSheet({ projectId, masters, bank, isCurrentProject, o
         {...sheet.tableProps}
         minWidth={`${NAME_WIDTH + columns.reduce((n, c) => n + trackFloor(c.width), 0)}px`}
         firstColumn={firstColumn}
+        rowClass={(row) => unsavedEdge(row.master.id)}
       />
       {deleteDialog}
     </div>

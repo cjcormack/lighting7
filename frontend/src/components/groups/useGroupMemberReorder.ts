@@ -1,10 +1,11 @@
 import { useCallback, useMemo } from 'react'
 import { isVenueOwned } from '@/api/patchApi'
-import { useReorderGroupMembersMutation, useTakeVenueGroupOrderMutation } from '@/store/groups'
+import { makeRecordEdit } from '@/components/saves/sendRecordEdit'
+import { useRecord, useRecords } from '@/hooks/useRecords'
+import { groupEdit } from '@/lib/recordEdits/edits'
 import { usePatchGroupDetailQuery, usePatchGroupListQuery } from '@/store/patches'
 import { useCurrentProjectQuery } from '@/store/projects'
 import { useVenueMode } from '@/store/venues'
-import { ignoreReportedError } from '@/store/errorToastMiddleware'
 
 /**
  * Whether the group sheet may reorder a group's members, and the write that does (venue-visit plan
@@ -33,16 +34,16 @@ export const VENUE_ADMIN_ORDER_REASON = 'Only an admin changes a venue’s rig.'
 export function useGroupMemberReorder(groupName: string): GroupMemberReorder {
   const { data: project } = useCurrentProjectQuery()
   const projectId = project?.id
-  const { data: patchGroups } = usePatchGroupListQuery(projectId ?? 0, { skip: projectId == null })
+  const { data: storedGroups } = usePatchGroupListQuery(projectId ?? 0, { skip: projectId == null })
+  const patchGroups = useRecords(projectId ?? 0, 'patchGroups', storedGroups)
   const patchGroup = patchGroups?.find((g) => g.name === groupName)
   const venueOwned = patchGroup != null && isVenueOwned(patchGroup)
-  const { data: detail } = usePatchGroupDetailQuery(
+  const { data: storedDetail } = usePatchGroupDetailQuery(
     { projectId: projectId ?? 0, groupId: patchGroup?.id ?? 0 },
     { skip: projectId == null || patchGroup == null },
   )
   const { isVenue, canEdit } = useVenueMode(projectId)
-  const [reorder] = useReorderGroupMembersMutation()
-  const [takeVenueOrder] = useTakeVenueGroupOrderMutation()
+  const detail = useRecord(projectId ?? 0, 'patchGroupDetails', storedDetail)
 
   const patchIdOf = useMemo(() => new Map((detail?.members ?? []).map((m) => [m.fixtureKey, m.patchId])), [detail])
   const groupId = detail?.id
@@ -52,11 +53,9 @@ export function useGroupMemberReorder(groupName: string): GroupMemberReorder {
       const memberOrder = keys.map((key) => patchIdOf.get(key))
       // A key the stored group does not hold (a reload in flight) — send nothing rather than a guess.
       if (memberOrder.some((id) => id === undefined)) return
-      reorder({ projectId, groupId, groupName, memberOrder: memberOrder as number[], keys })
-        .unwrap()
-        .catch(ignoreReportedError)
+      makeRecordEdit(projectId, groupEdit({ id: groupId, name: groupName }, { memberOrder: memberOrder as number[] }, keys))
     },
-    [projectId, groupId, groupName, patchIdOf, reorder],
+    [projectId, groupId, groupName, patchIdOf],
   )
   const yours = venueOwned && (detail?.orderOwner ?? patchGroup?.orderOwner) === 'SHOW'
   const venueOrder = useMemo<VenueGroupOrder | null>(
@@ -66,11 +65,11 @@ export function useGroupMemberReorder(groupName: string): GroupMemberReorder {
             yours,
             takeVenues: () => {
               if (projectId == null || groupId == null) return
-              takeVenueOrder({ projectId, groupId }).unwrap().catch(ignoreReportedError)
+              makeRecordEdit(projectId, groupEdit({ id: groupId, name: groupName }, { memberOrder: null }))
             },
           }
         : null,
-    [venueOwned, yours, projectId, groupId, takeVenueOrder],
+    [venueOwned, yours, projectId, groupId, groupName],
   )
 
   if (isVenue && !canEdit) return { kind: 'readOnly', reason: VENUE_ADMIN_ORDER_REASON }

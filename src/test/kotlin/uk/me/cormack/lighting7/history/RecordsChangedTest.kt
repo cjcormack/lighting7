@@ -49,6 +49,8 @@ import uk.me.cormack.lighting7.plugins.InMessage
 import uk.me.cormack.lighting7.plugins.ParkChannelInMessage
 import uk.me.cormack.lighting7.plugins.PatchListChangedOutMessage
 import uk.me.cormack.lighting7.plugins.RecordsChangedOutMessage
+import uk.me.cormack.lighting7.plugins.ScriptListChangedOutMessage
+import uk.me.cormack.lighting7.plugins.SpeedMasterListChangedOutMessage
 import uk.me.cormack.lighting7.sync.ProjectExporter
 import uk.me.cormack.lighting7.sync.ProjectImporter
 import uk.me.cormack.lighting7.sync.RecordFolders
@@ -292,6 +294,26 @@ class RecordsChangedTest : RouteIntegrationTest() {
             assertTrue(collectUntilOfType<PatchListChangedOutMessage>().none { it is RecordsChangedOutMessage })
         }
         assertEquals(emptyList(), taken())
+    }
+
+    @Test
+    fun `the patch's, speed masters' and scripts' own messages carry the id a change was sent under`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+        val master = client.send("POST", "/speed-masters", """{"name":"Chases"}""").id()
+        val script = client.send("POST", "/scripts", """{"name":"Sweep","script":"","scriptType":"GENERAL"}""").id()
+        val universe = Json.parseToJsonElement(client.send("GET", "/universe-configs").bodyAsText()).jsonArray.first().jsonObject["id"]!!.jsonPrimitive.int
+        createWsClient().webSocket("/api") {
+            awaitOfType<HistoryStateOutMessage>()
+            client.send("PUT", "/universe-configs/$universe", """{"address":"10.0.0.9"}""", CHANGE_ID_HEADER to "change-0001")
+            assertEquals("change-0001", awaitOfType<PatchListChangedOutMessage>().changeId)
+            client.send("PUT", "/speed-masters/$master", """{"name":"Slow"}""", CHANGE_ID_HEADER to "change-0002")
+            assertEquals("change-0002", awaitOfType<SpeedMasterListChangedOutMessage>().changeId)
+            client.send("PUT", "/scripts/$script", """{"name":"Sweeps","script":"","scriptType":"GENERAL"}""", CHANGE_ID_HEADER to "change-0003")
+            assertEquals("change-0003", awaitOfType<ScriptListChangedOutMessage>().changeId)
+            client.send("PUT", "/speed-masters/$master", """{"name":"Slower"}""")
+            assertNull(awaitOfType<SpeedMasterListChangedOutMessage>().changeId, "sent by a client that gave none")
+        }
     }
 
     @Test

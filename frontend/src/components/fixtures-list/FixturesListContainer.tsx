@@ -8,6 +8,7 @@ import { filterTerms, hasColourTerm } from '@/lib/fixtureSearch'
 import { useFixtureColourIndex } from '@/hooks/useFixtureColourIndex'
 import { Lightbulb, Search } from 'lucide-react'
 import { useVisibleFixtureListQuery } from '../../store/fixtures'
+import { useRecords } from '../../hooks/useRecords'
 import { useGroupListQuery } from '../../store/groups'
 import { usePersistentState } from '../../hooks/usePersistentState'
 import { stepCellSelection, useCellSelection, type CellSelection } from '../sheet/useCellSelection'
@@ -330,7 +331,9 @@ export function FixturesListContainer({
 }: FixturesListContainerProps) {
   const rootRef = useRef<HTMLDivElement>(null)
   const { data: maybeFixtures, isLoading: fixturesLoading } = useVisibleFixtureListQuery()
-  const { data: maybeGroups, isLoading: groupsLoading } = useGroupListQuery()
+  const { data: storedGroups, isLoading: groupsLoading } = useGroupListQuery()
+  const { data: currentProject } = useCurrentProjectQuery()
+  const maybeGroups = useRecords(currentProject?.id ?? 0, 'liveGroups', storedGroups)
 
   // Module-level constants keep the fallback identity stable across renders.
   const fixtures = maybeFixtures ?? EMPTY_FIXTURES
@@ -346,7 +349,6 @@ export function FixturesListContainer({
   // Per window, per list, per project (D9): what was open is open again on the way back. The rig
   // lists are the desk's current project's, so they judge a stored name stale only while that is
   // the route's: across a switch the route can still name the project being left.
-  const { data: currentProject } = useCurrentProjectQuery()
   const rigIsRoutes = currentProject?.id === projectId
   const knownRig = useMemo<KnownRig | null>(
     () =>

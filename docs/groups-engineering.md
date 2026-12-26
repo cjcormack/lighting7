@@ -229,7 +229,7 @@ member rows in that order with their place. `GET /groups/{name}` adds `orderStep
 Order's step per member by `index` (`SpreadOrder.stepsBySize`; `steps` is a member's place
 in the sequence the Order brings members round in, 1 first, shared offsets sharing a step). It is a
 function of the group's size alone, so the group sheet shows it without mirroring a formula, and
-moves with an optimistic reorder. `RANDOM` is seed 0, the seed a group FX gets by name. The
+moves as soon as the order is dragged, before the desk has it. `RANDOM` is seed 0, the seed a group FX gets by name. The
 group sheet's *Members* view is where a group is reordered from the Groups views. It is a numbered
 list in that order, dragged, with each member's step under the Order *Runs as* picks (the group's
 own Order first). On a venue's group in a show the drag writes the show's order of it, marked *Your

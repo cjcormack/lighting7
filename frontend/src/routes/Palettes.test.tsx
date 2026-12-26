@@ -18,7 +18,6 @@ let templates: PaletteSummary[] = []
 vi.mock('@/store/palettes', () => ({
   usePaletteListQuery: () => ({ data: templates, isLoading: false }),
   useCreatePaletteMutation: () => [vi.fn(), { isLoading: false }],
-  useSavePaletteMutation: () => [vi.fn(), { isLoading: false }],
   useDeletePaletteMutation: () => [vi.fn()],
   useCopyPaletteMutation: () => [vi.fn()],
 }))

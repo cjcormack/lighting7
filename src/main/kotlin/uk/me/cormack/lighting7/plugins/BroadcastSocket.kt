@@ -9,6 +9,7 @@ import uk.me.cormack.lighting7.fx.CueHold
 import uk.me.cormack.lighting7.fx.CueHolds
 import uk.me.cormack.lighting7.fx.CueRunState
 import uk.me.cormack.lighting7.history.RecordsChanged
+import uk.me.cormack.lighting7.history.WriteOrigin
 import uk.me.cormack.lighting7.show.FixturesChangeListener
 
 // ─── Outbound (listener-driven; no inbound) ─────────────────────────────
@@ -110,9 +111,10 @@ data class BuskLayoutChangedOutMessage(val pageIds: List<Int>) : BroadcastOutMes
 @SerialName("busk.rigChanged")
 data object BuskRigChangedOutMessage : BroadcastOutMessage()
 
+/** [changeId] is the id a window sent the change under, so that it can tell its own (as [RecordsChangedOutMessage]'s). */
 @Serializable
 @SerialName("patchListChanged")
-data object PatchListChangedOutMessage : BroadcastOutMessage()
+data class PatchListChangedOutMessage(val changeId: String? = null) : BroadcastOutMessage()
 
 @Serializable
 @SerialName("riggingListChanged")
@@ -143,12 +145,12 @@ data object StageViewpointListChangedOutMessage : BroadcastOutMessage()
  */
 @Serializable
 @SerialName("speedMasters.listChanged")
-data object SpeedMasterListChangedOutMessage : BroadcastOutMessage()
+data class SpeedMasterListChangedOutMessage(val changeId: String? = null) : BroadcastOutMessage()
 
 /** A script was created, renamed, edited or deleted. */
 @Serializable
 @SerialName("scriptListChanged")
-data object ScriptListChangedOutMessage : BroadcastOutMessage()
+data class ScriptListChangedOutMessage(val changeId: String? = null) : BroadcastOutMessage()
 
 /** An FX definition (user-created effect) was created, edited or deleted. */
 @Serializable
@@ -374,13 +376,13 @@ fun setupBroadcastSubscriptions(scope: SocketScope): () -> Unit {
         override fun cueSlotListChanged() = fire(CueSlotListChangedOutMessage)
         override fun buskLayoutChanged(pageIds: List<Int>) = fire(BuskLayoutChangedOutMessage(pageIds))
         override fun buskRigChanged() = fire(BuskRigChangedOutMessage)
-        override fun patchListChanged() = fire(PatchListChangedOutMessage)
+        override fun patchListChanged() = fire(PatchListChangedOutMessage(WriteOrigin.current()?.changeId))
         override fun riggingListChanged() = fire(RiggingListChangedOutMessage)
         override fun stageRegionListChanged() = fire(StageRegionListChangedOutMessage)
         override fun stageElementListChanged() = fire(StageElementListChangedOutMessage)
         override fun stageViewpointListChanged() = fire(StageViewpointListChangedOutMessage)
-        override fun speedMasterListChanged() = fire(SpeedMasterListChangedOutMessage)
-        override fun scriptListChanged() = fire(ScriptListChangedOutMessage)
+        override fun speedMasterListChanged() = fire(SpeedMasterListChangedOutMessage(WriteOrigin.current()?.changeId))
+        override fun scriptListChanged() = fire(ScriptListChangedOutMessage(WriteOrigin.current()?.changeId))
         override fun fxDefinitionListChanged() = fire(FxDefinitionListChangedOutMessage)
 
         override fun showChanged(

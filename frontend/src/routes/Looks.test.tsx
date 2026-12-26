@@ -16,7 +16,6 @@ let project: { id: number; name: string; isCurrent: boolean } | undefined = { id
 vi.mock('@/store/looks', () => ({
   useLookListQuery: () => ({ data: looks, isLoading: false }),
   useCopyLookMutation: () => [vi.fn()],
-  useSaveLookMutation: () => [vi.fn()],
   useDeleteLookMutation: () => [vi.fn()],
 }))
 vi.mock('@/store/projects', () => ({

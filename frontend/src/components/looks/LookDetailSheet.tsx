@@ -22,7 +22,9 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { formatError } from '@/lib/formatError'
 import { FAMILY_LABELS } from '@/lib/attributeFamily'
-import { useHardenLookMutation, useLookQuery, useSaveLookMutation } from '@/store/looks'
+import { useRecordForm } from '@/components/saves/useRecordForm'
+import { lookEdit } from '@/lib/recordEdits/edits'
+import { useHardenLookMutation, useLookQuery } from '@/store/looks'
 import { useCurrentProjectQuery } from '@/store/projects'
 import { useFxLibraryQuery } from '@/store/fixtureFx'
 import { FxSummary } from '@/components/fx/FxSummary'
@@ -87,7 +89,7 @@ export function LookDetailSheet({
     { projectId, lookId },
     { skip: !open || lookId === 0 },
   )
-  const [saveLook, { isLoading: isSaving, error: saveError }] = useSaveLookMutation()
+  const { saving: isSaving, error: saveError, save: saveLook } = useRecordForm(projectId, open ? (look?.id ?? null) : null)
   const [setLookScenery] = useSetLookSceneryMutation()
   // The sheet's batch delete over one Look (library-sheets plan D13): the same question, in the same
   // dialog, as a Delete over a selection — and it reports its own refusals.
@@ -170,16 +172,7 @@ export function LookDetailSheet({
     // Only the metadata keys. Omitting `rows` and `fx` is what tells the backend to leave the
     // contents alone — sending `[]` would clear them, and clear them out from under every cue
     // resolving through this Look.
-    await saveLook({
-      projectId,
-      lookId: look.id,
-      name: name.trim(),
-      notes: notes.trim() === '' ? null : notes.trim(),
-    })
-      .unwrap()
-      .catch(() => {
-        // Rendered inline below.
-      })
+    await saveLook(lookEdit(look, { name: name.trim(), notes: notes.trim() === '' ? null : notes.trim() }))
   }
 
   return (

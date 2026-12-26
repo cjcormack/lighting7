@@ -22,8 +22,11 @@ vi.mock('@tanstack/react-virtual', () => ({
     scrollToIndex: () => {},
   }),
 }))
+vi.mock('@/components/saves/sendRecordEdit', async () => {
+  const { sendRecordEditMock, sentEdit } = await import('@/test/recordEditMock')
+  return sendRecordEditMock((projectId, edit) => saveLook(sentEdit(projectId, edit, 'lookId')))
+})
 vi.mock('@/store/looks', () => ({
-  useSaveLookMutation: () => [(args: unknown) => ({ unwrap: () => saveLook(args) })],
   useCopyLookMutation: () => [(args: unknown) => ({ unwrap: () => copyLook(args) })],
   useDeleteLookMutation: () => [(args: unknown) => ({ unwrap: () => deleteLook(args) })],
 }))

@@ -29,13 +29,13 @@ const bank = vi.hoisted(() => [
 
 vi.mock('@/store/status', () => ({ useIsDeskConnected: () => true }))
 
+vi.mock('@/components/saves/sendRecordEdit', async () => {
+  const { sendRecordEditMock, sentEdit } = await import('@/test/recordEditMock')
+  return sendRecordEditMock((projectId, edit) => saveMaster(sentEdit(projectId, edit, 'masterId')))
+})
 vi.mock('../../store/speedMasters', () => ({
   scaleSpeedMaster: (...args: unknown[]) => scaleSpeedMaster(...args),
   useSpeedMasterListQuery: () => ({ data: bank }),
-  useSaveSpeedMasterMutation: () => [
-    (args: unknown) => ({ unwrap: () => saveMaster(args) }),
-    { isLoading: false, error: undefined },
-  ],
   useDeleteSpeedMasterMutation: () => [
     (args: unknown) => ({ unwrap: () => deleteMaster(args) }),
     { isLoading: false },

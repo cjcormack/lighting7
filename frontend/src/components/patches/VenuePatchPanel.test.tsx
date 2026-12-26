@@ -10,7 +10,6 @@ const setFacet = vi.fn(() => ({ unwrap: () => Promise.resolve({ patch: {}, chang
 vi.mock('@/store/patches', () => ({
   useSetPatchFacetMutation: () => [setFacet, { isLoading: false }],
   useKeepPatchFacetMutation: () => [vi.fn(), { isLoading: false }],
-  useSetPatchHiddenMutation: () => [vi.fn(), { isLoading: false }],
   useUniverseConfigListQuery: () => ({ data: [] }),
 }))
 vi.mock('@/store/projects', () => ({ useProjectQuery: () => ({ data: { venue: { id: 3, name: 'Commemoration Hall', version: 2 } } }) }))

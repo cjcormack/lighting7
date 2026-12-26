@@ -4,6 +4,7 @@ import { ArrowRight, Circle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useCurrentProjectQuery, useProjectQuery } from '../store/projects'
 import { useEditParam } from '../hooks/useEditParam'
+import { useRecords } from '../hooks/useRecords'
 import { useCopyLookMutation, useLookListQuery } from '../store/looks'
 import { LookDetailSheet } from '../components/looks/LookDetailSheet'
 import { LookSheet } from '../components/looks/LookSheet'
@@ -44,7 +45,8 @@ export function ProjectLooks() {
   const projectIdNum = Number(projectId)
   const { data: currentProject, isLoading: currentLoading } = useCurrentProjectQuery()
   const { data: project, isLoading: projectLoading } = useProjectQuery(projectIdNum)
-  const { data: looks, isLoading: looksLoading } = useLookListQuery({ projectId: projectIdNum })
+  const { data: storedLooks, isLoading: looksLoading } = useLookListQuery({ projectId: projectIdNum })
+  const looks = useRecords(projectIdNum, 'looks', storedLooks)
   const [copyLook] = useCopyLookMutation()
 
   const [searchParams, setSearchParams] = useSearchParams()

@@ -34,6 +34,10 @@ vi.mock('../components/scripts/ScriptForm', () => ({
     open ? <div data-testid="form">{script?.name ?? 'new'}</div> : null,
 }))
 vi.mock('../components/scripts/ScriptResultDialogs', () => ({ ScriptRunDialog: () => null }))
+vi.mock('@/components/saves/sendRecordEdit', async () => {
+  const { sendRecordEditMock, sentEdit } = await import('@/test/recordEditMock')
+  return sendRecordEditMock((projectId, edit) => saveScript(sentEdit(projectId, edit, 'scriptId')))
+})
 vi.mock('../store/projects', () => ({
   useCurrentProjectQuery: () => ({ data: { id: isCurrent ? 6 : 1, name: 'Experiment' }, isLoading: false }),
   useProjectQuery: () => ({ data: { id: 6, name: 'Experiment', isCurrent }, isLoading: false }),
@@ -49,7 +53,6 @@ vi.mock('../store/projects', () => ({
     (body: unknown) => runScript(body),
     { data: undefined, isUninitialized: true, isLoading: false, reset: () => {} },
   ],
-  useSaveProjectScriptMutation: () => [(body: unknown) => ({ unwrap: () => saveScript(body) })],
   useCopyScriptMutation: () => [(body: unknown) => ({ unwrap: () => copyScript(body) })],
   useDeleteProjectScriptMutation: () => [(body: unknown) => ({ unwrap: () => deleteScript(body) })],
 }))

@@ -27,6 +27,7 @@ import { resolveFixtureKind, useFixtureTypeListQuery, type FixtureTypeInfo } fro
 import { useLanternIndex } from "../hooks/useLanternIndex"
 import { EMPTY_LANTERNS, effectiveLantern, lanternListLabel, type LanternIndex } from "../lib/lanterns"
 import { usePersistentState } from "../hooks/usePersistentState"
+import { useRecords } from "@/hooks/useRecords"
 import { AddFixtureSheet } from "@/components/patches/AddFixtureSheet"
 import { EditPatchSheet } from "@/components/patches/EditPatchSheet"
 import { EditGroupSheet } from "@/components/patches/EditGroupSheet"
@@ -180,7 +181,8 @@ function PatchListContent({
     }
   }, [searchParams, setSearchParams])
 
-  const { data: patches, isLoading: patchesLoading } = usePatchListQuery(projectId)
+  const { data: storedPatches, isLoading: patchesLoading } = usePatchListQuery(projectId)
+  const patches = useRecords(projectId, 'patches', storedPatches)
   // A show on a venue (venue plan session 3): whose each head is, filtered by a URL parameter like
   // the draft filter, and the venue's heads this show hides, offered back.
   const onVenue = venue != null
@@ -212,7 +214,8 @@ function PatchListContent({
       { replace: true },
     )
   const { data: universeConfigs } = useUniverseConfigListQuery(projectId)
-  const { data: patchGroups } = usePatchGroupListQuery(projectId)
+  const { data: storedGroups } = usePatchGroupListQuery(projectId)
+  const patchGroups = useRecords(projectId, 'patchGroups', storedGroups)
   const { data: riggings } = useRiggingListQuery(projectId)
   const { data: fixtureTypes } = useFixtureTypeListQuery()
   const lanterns = useLanternIndex()

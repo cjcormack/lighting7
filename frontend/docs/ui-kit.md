@@ -311,8 +311,8 @@ Three surface rules, each pinned by its test:
   overlap is a destructive ring on the Address cell with the other head on its title and a legend
   line under the sheet; the address editor **names the collision before Apply and refuses it**.
   That refusal is the only overlap check there is — **the patch PUT has none today** (only the
-  POST checks), and there is no bulk atomic route, so a batch is N PUTs that can half-apply on a
-  network failure; both are lighting7 work and Chris's call. Clear is refused on Address, Fixture,
+  POST checks), and the desk's bulk route takes no address, so each head is a save of its own and one
+  refused leaves the others moved; both are lighting7 work and Chris's call. Clear is refused on Address, Fixture,
   Key and Stage; offered on Mount, Lantern, Angle and Gel. It is a routed page again (§List shell); row B is
   universe toggle · filter · spacer · Groups · Columns · + Patch, and the universe chips carry a
   fill bar on a 40px chrome row of their own. **Colour is the first value column** (§Fixture
@@ -330,20 +330,20 @@ Three surface rules, each pinned by its test:
   key already carries — the vocabulary `AddFixtureSheet` mints keys in, read back off what was typed
   rather than imposed. Two refusals are named before Apply: a key another head holds, and a set that
   cannot be *ordered*. The ordering exists because this PUT, unlike the address one, checks
-  uniqueness on **every call** — so `par-1 … par-4` re-keyed from `par-2` walks *down*, and the
-  writes go out one at a time and stop on the first failure, saying how far they got. A true swap
+  uniqueness on **every call** — so `par-1 … par-4` re-keyed from `par-2` walks *down*. Every step
+  draws at once and goes out in that order through the save queue, each built on the one before it: a
+  refusal takes back that step and those after it, and leaves the ones before it saved
+  ([ui-saving.md](ui-saving.md) §"The records' ledger"). A second batch can be made while the first is
+  still going out, since it is planned against the keys drawn. A true swap
   (the visible order is not the key order) is refused rather than broken open by parking a head on a
   synthetic key: a PUT failing after a park leaves a fixture called `par-2-tmp1` on a live rig with
-  nothing to put it back. **One batch at a time**, too: `write` has to answer synchronously, so the
-  loop runs detached and the editor closes over it — a second batch planned in that window would be
-  planned against an `allPatches` the first has not landed in, and two plans each assuming they are
-  the only writer is how one walks onto a key the other is mid-way through vacating. **`key` is also outside `METADATA_ONLY_PUT_KEYS`**, so each of those PUTs
+  nothing to put it back. **`key` is also outside `METADATA_ONLY_PUT_KEYS`**, so each of those PUTs
   rebuilds the fixture registry and broadcasts — the same cost the address batch has always had, and
   the same answer: a bulk route is lighting7 work and Chris's call.
   **The Head column is the operator's head number** — a ChamSys head number carried across a
   migration (lighting7 `docs/fixtures-engineering.md` §"Head numbers"), unique in the project,
   optional. **Set over N counts up from the typed number** in visible-row order, and — unlike Key —
-  goes out as **one atomic request** on the bulk placement route (`useSetHeadNumbersMutation`), which
+  goes out as **one atomic request** on the bulk placement route (`patchesEdit`), which
   the desk judges against the batch's *final* state, so a renumber that swaps two heads needs no write
   ordering and cannot half-apply. A number held by a head outside the batch is named before Apply
   (`lib/headNumber.ts`); a number two heads share anyway (a sync merge imports as it stands) is ringed
@@ -736,10 +736,10 @@ cue action set — §"The Cues table"):
   asked about **once**; *Delete anyway* forces only those, *Keep them* leaves them selected.
   Records that may never be deleted (master 1, built-in FX) are skipped by name before
   anything is sent.
-- **The sheets report their own failures** (D14). Their write endpoints stay in
-  `SILENT_ENDPOINTS` (the dialogs they replaced rendered refusals inline), so a refused cell write is
-  toasted by the sheet **by code, keyed per column** — a batch replaces rather than stacks — and
-  the middleware does not say it a second time, generically.
+- **The sheets report their own failures** (D14). A refused cell write goes back and is toasted by the
+  save queue's sender (`sayNotSaved`, [ui-saving.md](ui-saving.md) §"The records' ledger"). Deletes and copies are toasted by
+  `useBatchDelete` and `useDuplicateBatch`, whose endpoints are in `SILENT_ENDPOINTS` so that the middleware does not say
+  them a second time.
 
 **What the kit gained**, each generic:
 
@@ -790,7 +790,6 @@ cue action set — §"The Cues table"):
   invalidates the list.
 - **`libraryScope.ts`** — `libraryPermission(isCurrentProject, projectName)`: the permission, the
   bar's words and the reason.
-- **`reportSheetWriteFailure.ts`** — D14's toast, `rigWriteFailureMessage`'s pattern.
 - **`LibraryVerb.tsx`** (session 2) — a row verb on the bar, its disabled title the *reason*, and
   `oneRecordReason` for Include and Pick up over several rows. Its word folds below **1100px of
   bar** (`ROW_VERB_WORD_CLASS` in `toolbarFolds.ts`), ungated by a strip and earlier than Set and
@@ -936,7 +935,7 @@ Palettes sheet's Value column. What it is and what it learned:
   raw, so a stored lower-case hex or an older row order is the same intent. An empty draft is refused
   in the editor (the write boundary 400s a value palette with no rows); Clear is refused on the
   column and there is no Fan (plan §7). The draft is cached per palette object
-  (`paletteValueDraft`), so a row's cell sees one identity until the list refetches, and the
+  (`paletteValueDraft`), so a row's cell sees one identity until the palette changes, and the
   editor reads the batch's landing once, on the open.
 - **Measured in the app on 2026-09-24**: the popover is **288** for Intensity, Position and Beam and
   **320** for Colour (the 160px picker, a gap and the hex column need 296 inside the padding). Its

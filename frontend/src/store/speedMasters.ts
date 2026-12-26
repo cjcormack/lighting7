@@ -2,7 +2,9 @@ import { useMemo } from 'react'
 import { toast } from 'sonner'
 import { restApi } from './restApi'
 import { lightingApi } from '../api/lightingApi'
+import { ownChanges } from '../lib/saveQueue/ownChanges'
 import { store } from './index'
+import { recordReads } from './landingReads'
 import { resolveSpeedMasterForFamily, type RoutableMaster } from '../lib/speedMasterModel'
 import type { SpeedMasterBeat, SpeedMasterLiveState } from '../api/speedMastersWsApi'
 import type {
@@ -14,9 +16,11 @@ import type {
 // Master CRUD happens on other tabs and other surfaces too, so the WS notification is the
 // invalidation signal rather than relying on this tab having made the change itself.
 // (Live BPM deliberately does NOT go through invalidation — see speedMasterLive below.)
-lightingApi.speedMasters.subscribeList(function () {
-  store.dispatch(restApi.util.invalidateTags(['SpeedMaster', 'SpeedMasterList']))
-})
+lightingApi.speedMasters.subscribeList((changeId) =>
+  ownChanges.hear(changeId, () => {
+    store.dispatch(restApi.util.invalidateTags(['SpeedMaster', 'SpeedMasterList']))
+  }),
+)
 
 /**
  * Shared sonner id for every refused tempo write, per master.
@@ -53,6 +57,8 @@ export const speedMastersApi = restApi.injectEndpoints({
   endpoints: (build) => ({
     speedMasterList: build.query<SpeedMaster[], { projectId: number }>({
       query: ({ projectId }) => `projects/${projectId}/speed-masters`,
+      onQueryStarted: recordReads.speedMasters.asked,
+      transformResponse: recordReads.speedMasters.read,
       providesTags: (_result, _error, { projectId }) => [
         { type: 'SpeedMasterList', id: projectId },
         'SpeedMasterList',

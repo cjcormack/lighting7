@@ -267,7 +267,7 @@ would be a *write* that replaces the desk's selection and makes a reconnecting t
 - Use RTK Query hooks (`useXxxQuery`, `useXxxMutation`) for all API interactions
 - Queries auto-subscribe to WebSocket updates where relevant
 - Avoid local state for data that should be synchronized with the backend
-- An edit drawn before the desk answers goes through the window's one `saveQueue`, never a cache patch of its own ([docs/ui-saving.md](docs/ui-saving.md))
+- An edit of stored show data draws at once and saves through the window's one `saveQueue`, never a cache patch or an invalidation of its own; one that waits for the desk needs its reason in [docs/ui-saving.md](docs/ui-saving.md) §"What is exempt", and §"Adding an edit" is how to add one
 
 ### Components
 - Route components in `src/routes/`

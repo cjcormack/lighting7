@@ -6,8 +6,8 @@
  * infrastructure head out, a show cannot see a venue patch it hides — and send just that. A key
  * that is not a member, and a repeat, are ignored.
  *
- * The client's copy exists for the optimistic update alone; the PUT's answer and the reload after
- * it are the authority.
+ * The client's copy draws a reorder before the desk has it; the PUT's answer and the reload after it
+ * are the authority.
  */
 export function placeInOrder<T>(all: readonly T[], ordered: readonly string[], keyOf: (item: T) => string): T[] {
   const byKey = new Map(all.map((item) => [keyOf(item), item]))

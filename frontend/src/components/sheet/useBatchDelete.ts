@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { formatError } from '@/lib/formatError'
+import { NoAnswer, NOT_ANSWERED, NOT_ANSWERING, saveQueue } from '@/lib/saveQueue'
 import { trackHistoryWrites } from '@/store/restApi'
 import { entryUndoAction } from '@/components/history/historyActions'
 import { nounPlural } from './sheetModel'
@@ -144,7 +145,7 @@ export function useBatchDelete<Item, S>({
       const writes = track()
       try {
         for (const item of sending) {
-          const outcome = await settle(remove(item, false))
+          const outcome = await settle(() => remove(item, false))
           if (outcome.kind === 'ok') deleted.push(item)
           else if (outcome.kind === 'inUse') inUse.push({ item, summary: outcome.summary })
           else refused.push({ item, reason: outcome.reason })
@@ -180,7 +181,7 @@ export function useBatchDelete<Item, S>({
     const writes = track()
     try {
       for (const { item, summary } of state.inUse) {
-        const outcome = await settle(remove(item, true, summary))
+        const outcome = await settle(() => remove(item, true, summary))
         if (outcome.kind === 'ok') deleted.push(item)
         else if (outcome.kind === 'inUse') again.push({ item, summary: outcome.summary })
         else refused.push({ item, reason: outcome.reason })
@@ -209,11 +210,15 @@ export function useBatchDelete<Item, S>({
   return { run, force, keep, state, busy }
 }
 
-/** A delete that threw rather than answering is a refusal like any other, never an uncaught error. */
-async function settle<S>(pending: Promise<DeleteOutcome<S>>): Promise<DeleteOutcome<S>> {
+/**
+ * One delete, behind the edits this window has not saved and under a save's time limit, since those made
+ * after it wait. One that threw rather than answering is a
+ * refusal like any other, never an uncaught error.
+ */
+async function settle<S>(remove: () => Promise<DeleteOutcome<S>>): Promise<DeleteOutcome<S>> {
   try {
-    return await pending
+    return (await saveQueue.after(() => saveQueue.request(remove))) ?? { kind: 'refused', reason: NOT_ANSWERING }
   } catch (err) {
-    return { kind: 'refused', reason: formatError(err) }
+    return { kind: 'refused', reason: err instanceof NoAnswer ? NOT_ANSWERED : formatError(err) }
   }
 }

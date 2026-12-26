@@ -1,4 +1,5 @@
 import { restApi } from './restApi'
+import { recordReads } from './landingReads'
 import { store } from './index'
 import type { AttributeFamily } from '@/lib/attributeFamily'
 import type {
@@ -42,6 +43,8 @@ export const looksApi = restApi.injectEndpoints({
         family
           ? `projects/${projectId}/looks?family=${family}`
           : `projects/${projectId}/looks`,
+      onQueryStarted: recordReads.looks.asked,
+      transformResponse: recordReads.looks.read,
       providesTags: (_result, _error, { projectId }) => [
         { type: 'LookList', id: projectId },
         'LookList',
@@ -56,6 +59,8 @@ export const looksApi = restApi.injectEndpoints({
 
     look: build.query<LookDetails, { projectId: number; lookId: number }>({
       query: ({ projectId, lookId }) => `projects/${projectId}/looks/${lookId}`,
+      onQueryStarted: recordReads.lookDetails.asked,
+      transformResponse: recordReads.lookDetails.read,
       providesTags: (_result, _error, { lookId }) => [{ type: 'Look', id: lookId }],
     }),
 

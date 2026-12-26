@@ -23,6 +23,8 @@ vi.mock('@/store/restApi', async (importOriginal) => ({
 vi.mock('@/hooks/useMediaQuery', () => ({ useMediaQuery: () => false }))
 
 import { useBatchDelete, type DeleteOutcome } from './useBatchDelete'
+import { useDuplicateBatch } from './useDuplicateBatch'
+import { NO_ANSWER_AFTER_MS, NOT_ANSWERED, saveQueue } from '@/lib/saveQueue'
 import { BatchDeleteDialog } from './BatchDeleteDialog'
 import { PartitionChips, LibraryRow } from './LibraryRow'
 import { NumberCell } from './cells/NumberCell'
@@ -164,6 +166,41 @@ describe('useBatchDelete (library-sheets plan D13)', () => {
     expect(dialog).toHaveTextContent('Delete 3 masters?')
     expect(dialog).toHaveTextContent('Colour was deleted. One is in use — forcing unlinks them:')
     expect(dialog).toHaveTextContent('Movement6 references · followed by Chase')
+  })
+})
+
+describe('a delete or a duplicate the desk never answers', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+  const never = () => new Promise<never>(() => {})
+
+  /** Runs [work], lets a save's time limit pass, and answers whether what was made after it had its turn. */
+  async function letsGoAfter(work: () => Promise<void>): Promise<boolean> {
+    let next = false
+    act(() => {
+      void work()
+      void saveQueue.after(async () => {
+        next = true
+      })
+    })
+    await act(() => vi.advanceTimersByTimeAsync(NO_ANSWER_AFTER_MS - 100))
+    expect(next).toBe(false)
+    await act(() => vi.advanceTimersByTimeAsync(200))
+    return next
+  }
+
+  it('is given up on after a save’s time limit, and said', async () => {
+    const deleting = renderHook(() => useBatchDelete<Item, string>({ remove: never, name: (i) => i.name, noun: 'master', toastKey: 'test' }))
+    expect(await letsGoAfter(() => deleting.result.current.run([B]))).toBe(true)
+    expect(toastError).toHaveBeenCalledWith(`Colour was not deleted: ${NOT_ANSWERED}`, expect.anything())
+
+    const copying = renderHook(() => useDuplicateBatch<Item>({ library: [B], name: (i) => i.name, copy: never, toastKey: 'test' }))
+    expect(await letsGoAfter(() => copying.result.current.duplicate([B]))).toBe(true)
+    expect(toastError).toHaveBeenLastCalledWith(`Not duplicated — Colour: ${NOT_ANSWERED}`, expect.anything())
   })
 })
 

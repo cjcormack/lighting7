@@ -1,10 +1,7 @@
 import { InternalApiConnection } from './internalApi'
-import { Subscription } from './subscription'
-import { createChangeSignalApi } from './wsSubscriptionFactory'
+import { createOwnedChangeSignalApi, type WsSubscribable } from './wsSubscriptionFactory'
 
-export interface ScriptsWsApi {
-  subscribe(fn: () => void): Subscription
-}
+export type ScriptsWsApi = WsSubscribable<string | null>
 
 /**
  * Script **CRUD** notifications — created, renamed, edited, deleted, copied into this project.
@@ -18,5 +15,5 @@ export interface ScriptsWsApi {
  * `usedByAttributes` and `canDelete`, both of which move when the source does.
  */
 export function createScriptsWsApi(conn: InternalApiConnection): ScriptsWsApi {
-  return createChangeSignalApi(conn, 'scriptListChanged')
+  return createOwnedChangeSignalApi(conn, 'scriptListChanged')
 }

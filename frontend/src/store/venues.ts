@@ -25,6 +25,7 @@ const VENUE_DRAFT_TAGS: readonly RestTagType[] = [
   'Venue',
   'Project',
   'Patch',
+  'PatchDerived',
   'UniverseConfig',
   'Rigging',
   'StageRegion',
