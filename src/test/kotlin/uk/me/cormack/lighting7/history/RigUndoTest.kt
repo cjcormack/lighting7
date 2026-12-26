@@ -242,6 +242,54 @@ class RigUndoTest : RouteIntegrationTest() {
     }
 
     @Test
+    fun `back to here over a prompt book added and deleted leaves the next book's note standing`() {
+        state.ensureHistory(projectId)
+        val chris = account("Chris")
+        val sam = account("Sam")
+        fun book(hash: String) = DaoPromptBook.new { project = DaoProject[projectId]; scriptHash = hash.repeat(64); pageCount = 2; coverPages = 0 }
+        write(chris) { book("a") }
+        val first = state.history.entries(projectId).first().id
+        write(sam) { DaoCue.new { project = DaoProject[projectId]; name = "Q1" } } // Keeps Chris's two entries from merging.
+        write(chris) { DaoProject[projectId].promptBook!!.delete() }
+        write(sam) { book("b") }
+        write(sam) {
+            DaoPromptBookAnnotation.new {
+                promptBook = DaoProject[projectId].promptBook!!; kind = "NOTE"; text = "Check the gauze"
+                region = listOf(PromptBookRectDto(page = 0, x = 0.2, y = 0.2, w = 0.3, h = 0.05))
+            }
+        }
+        val before = ProjectExporter(state).exportRecords(projectId).images
+
+        val outcome = runBlocking { RecordRestorer(state).undo(projectId, first, chris, null, backToHere = true, confirm = false) }
+        val done = assertIs<RecordRestorer.Outcome.Done>(outcome, "$outcome")
+        assertEquals(listOf("Chris", "Chris"), done.entries.map { it.source.name })
+        assertEquals(before, ProjectExporter(state).exportRecords(projectId).images)
+    }
+
+    @Test
+    fun `back to here over a patch added and deleted asks nothing and rebuilds nothing`() {
+        LocateTestSupport.seedHex(state, projectId, "hex-1", 1)
+        val cueId = transaction(state.database) { DaoCue.new { project = DaoProject[projectId]; name = "Q1" }.id.value }
+        state.ensureHistory(projectId)
+        state.show.cueStackManager.holds.takeLooseCue(state, cueId)
+        val chris = account("Chris")
+        val hex1 = transaction(state.database) { DaoFixturePatch.find { DaoFixturePatches.key eq "hex-1" }.single().id.value }
+        write(chris) { LocateTestSupport.seedHex(state, projectId, "hex-9", 100) }
+        val first = state.history.entries(projectId).first().id
+        write(account("Sam")) { DaoCue.new { project = DaoProject[projectId]; name = "Q2" } } // Keeps Chris's two entries from merging.
+        write(chris) { DaoFixturePatch.find { DaoFixturePatches.key eq "hex-9" }.single().delete() }
+        state.show.fixtures.patchListChanged()
+        val fixture = state.show.fixtures.untypedFixture("hex-1")
+
+        val outcome = runBlocking { RecordRestorer(state).undo(projectId, first, chris, null, backToHere = true, confirm = false) }
+        val done = assertIs<RecordRestorer.Outcome.Done>(outcome, "$outcome")
+        assertEquals(2, done.entries.size)
+        assertTrue(state.history.entries(projectId).filter { it.source.key == chris.key }.all { it.undone })
+        assertTrue(state.show.fixtures.untypedFixture("hex-1") === fixture, "the fixture was not rebuilt")
+        assertEquals(hex1, transaction(state.database) { DaoFixturePatch.all().single().id.value })
+    }
+
+    @Test
     fun `the scene images a journaled cloth paints with are kept from the prune`() {
         val rich = seedRichProject(state)
         state.history.ensure(rich)

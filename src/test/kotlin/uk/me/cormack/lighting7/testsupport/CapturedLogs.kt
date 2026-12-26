@@ -12,7 +12,7 @@ fun <T> captureLogs(loggerName: String, block: () -> T): Pair<T, List<String>> {
     logger.addAppender(appender)
     try {
         val result = block()
-        return result to synchronized(appender.list) { appender.list.map { it.formattedMessage } }
+        return result to synchronized(appender) { appender.list.map { it.formattedMessage } }
     } finally {
         logger.detachAppender(appender)
         appender.stop()
