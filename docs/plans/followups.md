@@ -3517,6 +3517,8 @@ file's git history; durable mechanism notes belong in `docs/*-engineering.md`.
 
 ### 2026-12
 
+- `AP-CONTROLS-GROUP-MIXED` — a group row lists every member's controls and names who takes the ones some
+  lack, and a stored group row plays on the members that have its attribute (after-panto plan session 11).
 - `AP-FOG-CATEGORY` — the Fog Fury Jett's `fog` is `ATMOSPHERE`, a control in the Beam family that Move in
   dark never carries (after-panto plan session 9).
 - `AP-CONTROLS-TIMELINE` — a Timeline rig cell names each control it sets with its value, fog first, so a

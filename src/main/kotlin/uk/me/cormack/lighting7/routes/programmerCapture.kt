@@ -40,6 +40,7 @@ import uk.me.cormack.lighting7.state.State
 import java.util.UUID
 import java.awt.Color
 import kotlin.reflect.KProperty1
+import uk.me.cormack.lighting7.show.membersTaking
 import uk.me.cormack.lighting7.show.referenceFixtureFor
 
 private val logger = LoggerFactory.getLogger("uk.me.cormack.lighting7.routes.programmerCapture")
@@ -464,8 +465,9 @@ internal fun ProgrammerLayer.toCueLayerDto() = CueLayerDto(
  * predicate, read once as "may I capture this" and once as "may I overwrite this".
  *
  * The TOUCHED/ALL path gets this for free rather than through this function:
- * [collapseRecordingToAssignments] only emits a group row when every member has an entry, and a
- * partly-scoped group has already lost some.
+ * [collapseRecordingToAssignments] only emits a group row when every member with the attribute has
+ * an entry, and a selection leaving one of those out has already lost it. A stored or captured
+ * group row is read the same way, by [rowInScope].
  */
 internal fun targetInScope(fixtures: Fixtures, target: TargetRef, scope: Set<String>?): Boolean {
     if (scope == null) return true
@@ -484,6 +486,24 @@ internal fun targetInScope(fixtures: Fixtures, target: TargetRef, scope: Set<Str
             members.isNotEmpty() && members.all { it.key in scope }
         }
     }
+}
+
+/**
+ * [targetInScope] for a value row. A literal group row writes only the members that have
+ * [attribute], so they alone must be in [scope]; a palette reference can land on any of them.
+ */
+internal fun rowInScope(
+    fixtures: Fixtures,
+    target: TargetRef,
+    attribute: String,
+    value: String,
+    scope: Set<String>?,
+): Boolean {
+    if (scope != null && target is TargetRef.Group && !PaletteReferences.isReference(value)) {
+        val takers = fixtures.membersTaking(target.key, attribute)
+        if (takers.isNotEmpty()) return takers.all { it.key in scope }
+    }
+    return targetInScope(fixtures, target, scope)
 }
 
 /** [targetInScope] for an effect's target: a selection is in scope when every item it names is. */
@@ -523,7 +543,7 @@ internal fun collectProgrammerRecording(
         for (row in captured.attributeAssignments) {
             // Scope before mask: an operator who narrowed by fixture should see the reason they
             // chose, not an attribute reason that happens to also apply.
-            if (!targetInScope(fixtures, row.target, scope)) {
+            if (!rowInScope(fixtures, row.target, row.attribute, row.value, scope)) {
                 skipped += RecordSkip(
                     row.targetKey, row.attribute, reason = RecordSkipReason.OUT_OF_SCOPE,
                 )
@@ -592,22 +612,22 @@ internal fun collectProgrammerRecording(
     )
 }
 
-private fun renumber(rows: List<CueAttributeAssignmentDto>): List<CueAttributeAssignmentDto> =
+internal fun renumber(rows: List<CueAttributeAssignmentDto>): List<CueAttributeAssignmentDto> =
     rows.mapIndexed { index, row -> if (row.sortOrder == index) row else row.copy(sortOrder = index) }
 
 /**
  * The mask group of a stored cue assignment row, resolved against its reference fixture (the
- * first member for group rows). Null when nothing resolves — the caller decides what that
+ * first member with the attribute for group rows). Null when nothing resolves — the caller decides what that
  * means, and for the destructive `UPDATE_EXISTING` pass it deliberately means "leave alone".
  */
 internal fun familyForRow(fixtures: Fixtures, row: CueAttributeAssignmentDto): AttributeFamily? {
-    val fixture = fixtures.referenceFixtureFor(row.target) ?: return null
+    val fixture = fixtures.referenceFixtureFor(row.target, row.attribute) ?: return null
     return familyForAttribute(fixture, row.attribute)
 }
 
 private fun familyForAdHoc(fixtures: Fixtures, effect: CueAdHocFxDto): AttributeFamily? {
     val attribute = effect.attribute ?: return null
-    val fixture = fixtures.referenceFixtureFor(effect.target) ?: return null
+    val fixture = fixtures.referenceFixtureFor(effect.target, attribute) ?: return null
     return familyForFxAttribute(fixture, attribute)
 }
 
@@ -653,7 +673,7 @@ internal fun fxInstancesToCueChildren(
         // An FX is masked by the property it drives, so "record only the colours" doesn't drag
         // a position wave along with them.
         if (mask != null) {
-            val fixture = fixtures.referenceFixtureFor(target)
+            val fixture = fixtures.referenceFixtureFor(target, effect.target.attribute)
             val group = fixture?.let { familyForAttribute(it, effect.target.on(it).attribute) }
             if (!maskAllows(mask, group)) continue
         }

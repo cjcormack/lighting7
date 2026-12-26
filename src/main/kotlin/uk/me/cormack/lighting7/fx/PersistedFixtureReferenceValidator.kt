@@ -21,7 +21,8 @@ object PersistedFixtureReferenceValidator {
      * Validate a cue or binding reference against the currently-loaded patch. Returns
      * [AssignmentHealth.Ok] iff the target exists and exposes [attribute] as a known
      * annotated property (including the synthetic `"position"` compound and
-     * `"colour"` / `"color"` → `rgbColour` aliases).
+     * `"colour"` / `"color"` → `rgbColour` aliases). A group exposes what any member does, since a
+     * group row lands on the members that have its attribute.
      *
      * [allowElements] lets a fixture-typed [target] name a **cell** — an element key of a
      * multi-head fixture, validated against the head's own properties. A cue row may (a cell-target
@@ -35,23 +36,23 @@ object PersistedFixtureReferenceValidator {
         allowElements: Boolean = false,
     ): AssignmentHealth {
         val canonical = canonicalAttributeName(attribute)
-        val referenceFixture: GroupableFixture = when (target) {
+        val heads: List<GroupableFixture> = when (target) {
             is TargetRef.Group -> {
                 val group = try {
                     fixtures.untypedGroup(target.key)
                 } catch (_: IllegalStateException) {
                     return AssignmentHealth.MissingGroup(target.key)
                 }
-                group.fixtures.filterIsInstance<Fixture>().firstOrNull()
-                    ?: return AssignmentHealth.MissingGroup(target.key)
+                group.fixtures.filterIsInstance<Fixture>()
+                    .ifEmpty { return AssignmentHealth.MissingGroup(target.key) }
             }
             is TargetRef.Fixture -> try {
-                if (allowElements) fixtures.untypedGroupableFixture(target.key) else fixtures.untypedFixture(target.key)
+                listOf(if (allowElements) fixtures.untypedGroupableFixture(target.key) else fixtures.untypedFixture(target.key))
             } catch (_: IllegalStateException) {
                 return AssignmentHealth.MissingFixture(target.key)
             }
         }
-        if (!fixtureSupportsAttribute(referenceFixture, canonical)) {
+        if (heads.none { fixtureSupportsAttribute(it, canonical) }) {
             return AssignmentHealth.MissingAttribute(target.key, attribute)
         }
         return AssignmentHealth.Ok

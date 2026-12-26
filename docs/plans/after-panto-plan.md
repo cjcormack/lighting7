@@ -97,8 +97,8 @@ title*. Never merge a later session's PR before an earlier one.
 | 7 | Controls column: Spread, typed values and FX | merged | `claude/gracious-darwin-kunh6o` | [#614](https://github.com/cjcormack/lighting7/pull/614) | `bc4699299` |
 | 8 | Design: Looks inside a cue | in review | `claude/magical-lamport-8xekp0` | [#615](https://github.com/cjcormack/lighting7/pull/615) | `da3b1a67c` |
 | 9 | Fog by name | in review | `claude/sleepy-darwin-8vi92p` | [#616](https://github.com/cjcormack/lighting7/pull/616) | `9fb889f35` |
-| 10 | Design: sync beside a show | in review | `claude/optimistic-volta-k37nyu` | | |
-| 11 | Group rows with mixed controls | planned | | | |
+| 10 | Design: sync beside a show | in review | `claude/optimistic-volta-k37nyu` | [#618](https://github.com/cjcormack/lighting7/pull/618) | `f940a26cd` |
+| 11 | Group rows with mixed controls | in review | `claude/funny-goodall-dgorhd` | | |
 | 12 | Design: moves while lit | planned | | | |
 | 13 | X-Touch Layer B | planned | | | |
 
@@ -429,6 +429,12 @@ every member shares (`sharedControls`), in every scope, and a cue's group own ro
 a control they share. A group of a fog machine and a moving head therefore shows nothing of either's own
 controls. **Then**: list every member's controls, each noting which members take it, and skip the rest
 on write, as a marquee across fixture types already does.
+
+**Corrected 2026-12-25**, from reproducing it: the desk had the fault too. `buildCueAssignmentsForCue` read a
+cue's group row through the group's first member, so a fog row on a group whose first member is a moving head
+was skipped at playback, and its health read as a missing attribute. Masks filed such a row by the first
+member as well. The desk now reads a group row through the first member that has its attribute, and plays it
+on every member that does.
 
 ### `AP-FOG-CATEGORY`
 

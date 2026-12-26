@@ -1,9 +1,13 @@
 package uk.me.cormack.lighting7.routes
 
 import uk.me.cormack.lighting7.fixture.Fixture
+import uk.me.cormack.lighting7.fx.PaletteReferences
+import uk.me.cormack.lighting7.fx.canonicalAttributeName
 import uk.me.cormack.lighting7.models.CueAttributeAssignmentDto
 import uk.me.cormack.lighting7.models.TargetRef
 import uk.me.cormack.lighting7.show.Fixtures
+import uk.me.cormack.lighting7.show.membersTaking
+import uk.me.cormack.lighting7.show.takesAttribute
 
 /** The result of collapsing a recording into cue assignment rows. */
 data class CollapsedAssignments(
@@ -25,7 +29,9 @@ data class CollapsedAssignments(
  * that weren't part of the look.
  *
  * So a hint only nominates a candidate. The row is emitted group-shaped iff **every** member
- * of the named group holds an entry for that property **and** they all carry the same value.
+ * of the named group that has the property holds an entry for it **and** they all carry the same
+ * value. A member without it takes nothing of a group row, so it has no say. A palette reference
+ * asks every member, since it can land on one under another property.
  * A missing or stale hint therefore degrades to per-fixture rows: more verbose, never wrong.
  *
  * This is the same uniformity test [captureCueAssignmentsFromSnapshot] applies to the stage
@@ -59,20 +65,24 @@ internal fun collapseRecordingToAssignments(
         } catch (_: IllegalStateException) {
             continue
         }
-        if (members.isEmpty()) continue
+        val holdsReference = members.any { member ->
+            byKey[member.key to attribute]?.let { PaletteReferences.isReference(it.storedValue()) } == true
+        }
+        val takers = if (holdsReference) members else members.filter { it.takesAttribute(attribute) }
+        if (takers.isEmpty()) continue
 
         // Overlapping groups: if an earlier hint already spoke for these members, a second
         // group row would assert the same values twice. Harmless at compose time (the
         // specificity rule sorts it out) but it makes the cue card read as if two different
         // group decisions were made.
-        if (members.all { (it.key to attribute) in covered }) continue
+        if (takers.all { (it.key to attribute) in covered }) continue
 
-        val first = byKey[members.first().key to attribute] ?: continue
+        val first = byKey[takers.first().key to attribute] ?: continue
         // Value equality is the whole test now. It used to also compare palette identity, because
         // two members resolving to the same colour from *different* palettes were not uniform and
         // collapsing them would emit one group row referencing one of the two, silently rebinding
         // half the members. With the `ref:` grammar gone a row carries no identity beyond its value.
-        val uniform = members.all { member ->
+        val uniform = takers.all { member ->
             byKey[member.key to attribute]?.storedValue() == first.storedValue()
         }
         if (!uniform) continue
@@ -87,7 +97,7 @@ internal fun collapseRecordingToAssignments(
             )
         )
         groupRows++
-        for (member in members) covered.add(member.key to attribute)
+        for (member in takers) covered.add(member.key to attribute)
     }
 
     for (entry in entries.sortedWith(compareBy({ it.fixtureKey }, { it.attribute }))) {
@@ -105,6 +115,39 @@ internal fun collapseRecordingToAssignments(
 
     return CollapsedAssignments(emitted, groupRows, emptyList())
 }
+
+/**
+ * [rows] as they go into a cue or Look already holding [stored], a value by target and canonical
+ * attribute. A group row on a mixed group would sit beside what [stored] says for the members taking
+ * it, so where they have rows of their own those are written instead, and where the stored group row
+ * is a palette reference the members taking the literal get rows of their own beside it: the
+ * reference may land on the others under another attribute. A group whose members all have the
+ * attribute keeps its group row whatever is stored.
+ */
+internal fun fitMixedGroupRows(
+    rows: List<CueAttributeAssignmentDto>,
+    stored: Map<Pair<TargetRef, String>, String>,
+    fixtures: Fixtures,
+): List<CueAttributeAssignmentDto> = renumber(
+    rows.flatMap { row ->
+        val group = row.target as? TargetRef.Group ?: return@flatMap listOf(row)
+        val takers = fixtures.membersTaking(group.key, row.attribute)
+        val mixed = takers.isNotEmpty() && takers.size < fixtures.untypedGroup(group.key).fixtures.filterIsInstance<Fixture>().size
+        if (!mixed || PaletteReferences.isReference(row.value)) return@flatMap listOf(row)
+
+        val attribute = canonicalAttributeName(row.attribute)
+        val storedGroup = stored[group to attribute]
+        val own = takers.filter { (TargetRef.Fixture(it.key) to attribute) in stored }
+        fun rowsOf(members: List<Fixture>) =
+            members.map { row.copy(targetType = TargetRef.Fixture.TYPE, targetKey = it.key) }
+        when {
+            storedGroup != null && PaletteReferences.isReference(storedGroup) -> rowsOf(takers)
+            storedGroup != null -> listOf(row) + rowsOf(own)
+            own.isNotEmpty() -> rowsOf(takers)
+            else -> listOf(row)
+        }
+    }.distinctBy { it.target to canonicalAttributeName(it.attribute) },
+)
 
 // A recorded row stores the serialized literal, or the palette reference the programmer holds
 // (palette-references plan D16): members referencing one palette collapse to one group row however

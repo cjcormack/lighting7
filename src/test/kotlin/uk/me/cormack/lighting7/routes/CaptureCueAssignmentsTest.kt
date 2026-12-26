@@ -1,6 +1,8 @@
 package uk.me.cormack.lighting7.routes
 
 import uk.me.cormack.lighting7.dmx.Universe
+import uk.me.cormack.lighting7.fixture.Fixture
+import uk.me.cormack.lighting7.fixture.dmx.AdjFogFuryJettFixture
 import uk.me.cormack.lighting7.fixture.dmx.HexFixture
 import uk.me.cormack.lighting7.fx.CueAssignmentResolver
 import uk.me.cormack.lighting7.show.Fixtures
@@ -156,5 +158,22 @@ class CaptureCueAssignmentsTest {
         val hints = setOf("front-wash" to "dimmer")
         val out = captureCueAssignmentsFromSnapshot(snapshot, hints, fixtures)
         assertEquals(listOf(0, 1), out.map { it.sortOrder })
+    }
+
+    /** A hex, then a fog machine: `fog` is on the second alone and `uv` on the first. */
+    private fun mixedGroup(): Fixtures = Fixtures().apply {
+        register {
+            val hex = addFixture(HexFixture(universe, "hex-1", "Hex 1", firstChannel = 1))
+            val jett = addFixture(AdjFogFuryJettFixture.Mode7Ch(universe, "jett-1", "Jett 1", firstChannel = 13))
+            createGroup<Fixture>("haze") { addSpread(listOf(hex, jett)) }
+        }
+    }
+
+    @Test
+    fun `a group hint survives a member without the attribute`() {
+        val out = captureCueAssignmentsFromSnapshot(
+            mapOf(CueAssignmentResolver.Key.fixture("jett-1", "fog") to slider(150u)), setOf("haze" to "fog"), mixedGroup(),
+        )
+        assertEquals("group" to "haze", out.single().let { it.targetType to it.targetKey })
     }
 }

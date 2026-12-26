@@ -285,6 +285,37 @@ class CueStackTimelineStateCopyTest : RouteIntegrationTest() {
     }
 
     @Test
+    fun `a group row on an attribute only some members have is pasted as one, a reference as each member's own`() = testApplication {
+        mountTestApp(state)
+        LocateTestSupport.seedFixture(state, projectId, "fusion-100-spot-mkii-15ch", "spot-1", 1)
+        LocateTestSupport.seedFixture(state, projectId, "adj-fog-fury-jett-7ch", "jett-1", 40)
+        LocateTestSupport.seedGroup(state, projectId, "haze", "spot-1", "jett-1")
+        state.show.fixtures.patchListChanged()
+        val client = jsonClient()
+        val centre: PaletteDto = client.post("$base/palettes") {
+            contentType(ContentType.Application.Json)
+            setBody(PaletteInput(name = "Centre", rows = listOf(PaletteRowDto(DEFERRED_TARGET_TYPE, "", "position", "pos:50,50"))))
+        }.body()
+        val act = client.stack("Act 1")
+        val q1 = client.cue(act, "Q1", rows = listOf(
+            row("group", "haze", "position", "100,50"), row("group", "haze", "prism", "0"),
+            row("group", "haze", "fog", "90"), row("group", "haze", "dimmer", "200"),
+        ))
+        val referenced = client.cue(act, "Q2", rows = listOf(row("group", "haze", "position", "pal:${centre.uuid}")))
+        val q3 = client.cue(act, "Q3", rows = listOf(fixture("jett-1", "fog", "10")))
+        val q4 = client.cue(act, "Q4")
+
+        client.edit(act, copy(q1, "haze", q3, "haze", type = "group"))
+        assertEquals(client.rows(q1), client.rows(q3))
+        assertEquals(4, client.rows(q3).size)
+        val again = client.edit(act, copy(q1, "haze", q3, "haze", type = "group"))
+        assertTrue(again.changed.isEmpty(), "a second paste changes nothing")
+
+        client.edit(act, copy(referenced, "haze", q4, "haze", type = "group"))
+        assertEquals(listOf("fixture:spot-1 position=pal:${centre.uuid}"), client.rows(q4))
+    }
+
+    @Test
     fun `a state pastes onto the same fixture type only, and everything else is refused by name`() = testApplication {
         mountTestApp(state)
         seedRig()

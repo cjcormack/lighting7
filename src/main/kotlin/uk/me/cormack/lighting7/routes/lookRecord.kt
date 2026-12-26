@@ -12,7 +12,6 @@ import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.slf4j.LoggerFactory
 import uk.me.cormack.lighting7.fixture.Fixture
-import uk.me.cormack.lighting7.fixture.GroupableFixture
 import uk.me.cormack.lighting7.fixture.group.FixtureElement
 import uk.me.cormack.lighting7.fx.FxEngine
 import uk.me.cormack.lighting7.fx.FxInstance
@@ -21,6 +20,7 @@ import uk.me.cormack.lighting7.fx.IncludedTarget
 import uk.me.cormack.lighting7.fx.LookFxSettings
 import uk.me.cormack.lighting7.fx.lookFxSettings
 import uk.me.cormack.lighting7.fx.AttributeFamily
+import uk.me.cormack.lighting7.fx.PaletteReferences
 import uk.me.cormack.lighting7.fx.TargetCoverage
 import uk.me.cormack.lighting7.fx.canonicalAttributeName
 import uk.me.cormack.lighting7.fx.maskAllows
@@ -37,6 +37,8 @@ import uk.me.cormack.lighting7.models.LayerSource
 import uk.me.cormack.lighting7.models.TargetRef
 import uk.me.cormack.lighting7.plugins.ProgrammerHandler
 import uk.me.cormack.lighting7.show.Fixtures
+import uk.me.cormack.lighting7.show.membersTaking
+import uk.me.cormack.lighting7.show.referenceFixtureFor
 import uk.me.cormack.lighting7.state.State
 import uk.me.cormack.lighting7.state.lookSceneryOf
 import java.util.UUID
@@ -69,7 +71,7 @@ private val logger = LoggerFactory.getLogger("lookRecord")
  * A Look takes the **cue** rule, because the palette rule is unsafe once the mask is explicit. Under
  * replace-outright, "re-record this Look's colour for the front bar" — a mask of COLOUR and a scope
  * of one group — would delete every position row in the Look and every colour row for heads outside
- * the selection, none of which the operator named. [targetInScope]'s "wholly inside" reading is the
+ * the selection, none of which the operator named. [rowInScope]'s "wholly inside" reading is the
  * same predicate Record already uses in the other direction, so a partly-selected group row is
  * preserved rather than half-overwritten.
  */
@@ -78,6 +80,8 @@ internal data class LookRecordOutcome(
     val lookUuid: UUID,
     val written: Int,
     val removed: Int,
+    /** How many of the rows written came out group-shaped. */
+    val groupRows: Int = 0,
 )
 
 /**
@@ -107,6 +111,7 @@ internal fun writeRecordingIntoLook(
     look: DaoLook,
     collapsed: CollapsedAssignments,
     mode: RecordMode,
+    fixtures: Fixtures,
     inRemit: (DaoLookRow) -> Boolean,
     elementParents: Map<String, String> = emptyMap(),
 ): LookRecordOutcome {
@@ -124,6 +129,15 @@ internal fun writeRecordingIntoLook(
 
     val existing = look.rowsInOrder()
     val existingByKey = existing.associateBy { it.rowKey }
+
+    /** The recorded rows as they sit beside [beside], the stored rows this write does not replace. */
+    fun fitted(beside: List<DaoLookRow>): List<CueAttributeAssignmentDto> = fitMixedGroupRows(
+        collapsed.rows,
+        beside.filter { it.elementKey == null }
+            .mapNotNull { stored -> stored.target?.let { (it to canonicalAttributeName(stored.attribute)) to stored.value } }
+            .toMap(),
+        fixtures,
+    )
 
     /** Everything a recorded row sets but its key, whether written over a stored row or inserted. */
     fun DaoLookRow.take(row: CueAttributeAssignmentDto, sortOrder: Int) {
@@ -149,11 +163,13 @@ internal fun writeRecordingIntoLook(
         return lookRowKey(row.targetType, parentKey, cellKey, row.attribute)
     }
 
+    val rows: List<CueAttributeAssignmentDto>
     when (mode) {
         RecordMode.CREATE, RecordMode.UPDATE_EXISTING -> {
             // An in-remit row recorded again is written over, keeping its uuid.
             val (remit, kept) = existing.partition(inRemit)
-            val pairing = pairByKey(remit, collapsed.rows, { it.rowKey }, ::keyOf)
+            rows = fitted(kept)
+            val pairing = pairByKey(remit, rows, { it.rowKey }, ::keyOf)
             pairing.unmatched.forEach { it.delete() }
             removed = remit.size
             var nextSort = kept.maxOfOrNull { it.sortOrder }?.plus(1) ?: 0
@@ -164,8 +180,9 @@ internal fun writeRecordingIntoLook(
         }
 
         RecordMode.MERGE -> {
+            rows = fitted(existing)
             var nextSort = (existing.maxOfOrNull { it.sortOrder } ?: -1) + 1
-            for (row in collapsed.rows) {
+            for (row in rows) {
                 val hit = existingByKey[keyOf(row)]
                 if (hit != null) {
                     hit.value = row.value
@@ -177,7 +194,8 @@ internal fun writeRecordingIntoLook(
         }
 
         RecordMode.REMOVE -> {
-            for (row in collapsed.rows) {
+            rows = fitted(existing)
+            for (row in rows) {
                 existingByKey[keyOf(row)]?.let {
                     it.delete()
                     removed++
@@ -186,7 +204,10 @@ internal fun writeRecordingIntoLook(
         }
     }
 
-    return LookRecordOutcome(look.id.value, look.uuid, written, removed)
+    return LookRecordOutcome(
+        look.id.value, look.uuid, written, removed,
+        groupRows = rows.count { it.targetType == TargetRef.Group.TYPE },
+    )
 }
 
 /**
@@ -221,6 +242,7 @@ internal fun removeClearedFromLook(
             StoredValueRow(
                 it, it.targetType, it.elementKey ?: it.targetKey, it.attribute,
                 referenceLanding(fixtures, references, it.attribute, it.value),
+                rowTakes(fixtures, it.attribute, it.value),
             )
         },
         cleared,
@@ -276,22 +298,13 @@ internal fun lookRowInRemit(
                 coverage.covers(scopeTargets, CueTargetDto(TargetRef.Fixture.TYPE, elementKey))
             val element = runCatching { fixtures.untypedGroupableFixture(elementKey) }.getOrNull()
             inScope && element != null && maskAllows(mask, familyForAttribute(element, row.attribute))
-        } else if (!targetInScope(fixtures, target, scope)) {
+        } else if (!rowInScope(fixtures, target, row.attribute, row.value, scope)) {
             false
         } else {
-            val fixture = referenceFixtureOf(fixtures, target)
+            val fixture = fixtures.referenceFixtureFor(target, row.attribute)
             fixture != null && maskAllows(mask, familyForAttribute(fixture, row.attribute))
         }
     }
-}
-
-private fun referenceFixtureOf(fixtures: Fixtures, target: TargetRef): GroupableFixture? = try {
-    when (target) {
-        is TargetRef.Group -> fixtures.untypedGroup(target.key).fixtures.firstOrNull()
-        is TargetRef.Fixture -> fixtures.untypedGroupableFixture(target.key)
-    }
-} catch (_: Exception) {
-    null
 }
 
 // ─── POST /programmer/record-look ───────────────────────────────────────
@@ -504,7 +517,7 @@ internal fun performProgrammerRecordLook(
             this.name = name!!.trim()
             this.notes = notes?.trim()?.takeIf { it.isNotEmpty() }
         }
-        val written = writeRecordingIntoLook(look, collapsed, mode, inRemit, elementParents)
+        val written = writeRecordingIntoLook(look, collapsed, mode, state.show.fixtures, inRemit, elementParents)
         val fxRows = writeLookFx(look, bandFx, mode)
         Triple(written, writeHeldSceneryIntoLook(look, held, mode), fxRows)
     }
@@ -544,7 +557,7 @@ internal fun performProgrammerRecordLook(
     }
     logger.info(
         "record-look {} '{}': {} written, {} removed, {} group row(s), {} effect(s)",
-        mode, details.name, outcome.written, outcome.removed, collapsed.groupRows,
+        mode, details.name, outcome.written, outcome.removed, outcome.groupRows,
         bandFx.size,
     )
     return RecordLookCoreResult.Ok(
@@ -553,7 +566,7 @@ internal fun performProgrammerRecordLook(
             created = existing == null,
             rowsWritten = outcome.written,
             rowsRemoved = outcome.removed,
-            groupRowsEmitted = collapsed.groupRows,
+            groupRowsEmitted = outcome.groupRows,
             skipped = skips.map { it.toDto() },
             fxWritten = bandFx.size,
             programmerKeysRefreshed = republish.programmerKeysRefreshed,
@@ -574,7 +587,7 @@ private data class TakenAsLayer(val layerId: Int, val keysReleased: Int, val war
  * `asLayer`'s half after the write: the new Look on top of the programmer's layer stack, taking over
  * [adopt]'s running effects, then every key its rows name released from Local and the held scenery
  * it took handed over — in that order, so each key shows the layer's value, which is the one it was
- * showing, the moment Local lets it go. A group row names its members, as the cook expands it.
+ * showing, the moment Local lets it go. A group row names the members it lands on, as the cook expands it.
  *
  * The released keys then leave Include's baseline as the include target needs: an included Look
  * keeps its rows for them (Update would otherwise read them as cleared and delete rows a Look cannot
@@ -597,7 +610,9 @@ private fun takeAsLayer(
     val fixtures = state.show.fixtures
     val keys = collapsed.rows.flatMap { row ->
         val heads = when (row.targetType) {
-            TargetRef.Group.TYPE -> runCatching { fixtures.untypedGroup(row.targetKey).fixtures.filterIsInstance<Fixture>() }.getOrDefault(emptyList())
+            TargetRef.Group.TYPE ->
+                if (!PaletteReferences.isReference(row.value)) fixtures.membersTaking(row.targetKey, row.attribute)
+                else runCatching { fixtures.untypedGroup(row.targetKey).fixtures.filterIsInstance<Fixture>() }.getOrDefault(emptyList())
             else -> listOfNotNull(runCatching { fixtures.untypedGroupableFixture(row.targetKey) }.getOrNull())
         }
         heads.map { it to canonicalAttributeName(row.attribute) }
@@ -949,7 +964,7 @@ internal fun updateIncludedLook(
         // MERGE never consults the remit predicate; passing "nothing is in remit" states that
         // rather than leaving a live predicate a later edit could start reading.
         LookUpdateWrites(
-            writeRecordingIntoLook(look, collapsed, RecordMode.MERGE, { false }, elementParents),
+            writeRecordingIntoLook(look, collapsed, RecordMode.MERGE, state.show.fixtures, { false }, elementParents),
             removeClearedFromLook(look, cleared, state.show.fixtures, state.show.paletteReferences),
             writeHeldSceneryIntoLook(look, held, RecordMode.MERGE),
             writeIncludedFxBack(look, includedFx),

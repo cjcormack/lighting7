@@ -21,6 +21,7 @@ import uk.me.cormack.lighting7.show.Fixtures
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import uk.me.cormack.lighting7.models.AssignmentHealth
+import uk.me.cormack.lighting7.show.takesAttribute
 
 /**
  * One stored Look row. Always bound: a Look row names its own fixture or group, and the deferred
@@ -273,7 +274,7 @@ class LookRegistry(
 
         /**
          * Flatten a snapshot's rows against the live patch. Group rows first, then fixture rows,
-         * so a fixture row wins. Unknown and empty groups contribute nothing — a Look that outlived
+         * so a fixture row wins. A literal group row lands on the members with its attribute. Unknown and empty groups contribute nothing — a Look that outlived
          * a group simply drops those members' rows, with no [AssignmentHealth] diagnosis: a Look
          * row cannot hold a reference, so there is nothing left to report as unresolved.
          *
@@ -300,7 +301,7 @@ class LookRegistry(
                     ?.fixtures
                     ?.filterIsInstance<Fixture>()
                     ?: continue
-                for (member in members) {
+                for (member in members.landing(entry)) {
                     entry.forHead(member.key)?.let { (attribute, value) -> put(member.key, attribute, value, entry.reference) }
                 }
             }
@@ -311,6 +312,13 @@ class LookRegistry(
 
             return ExpandedLook(resolved, byFixture, referenceBy)
         }
+
+        /**
+         * The members [entry], a group row, lands on: for a literal those with its attribute, or every
+         * member where none has it, so Include still reports the row. A reference answers per member.
+         */
+        private fun List<Fixture>.landing(entry: LookRowEntry): List<Fixture> =
+            if (entry.byHead != null) this else filter { it.takesAttribute(entry.attribute) }.ifEmpty { this }
 
         /**
          * [snapshot] with each palette-reference row resolved per head (palette-references plan D2),

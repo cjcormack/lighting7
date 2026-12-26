@@ -3,7 +3,7 @@ import { cn } from '@/lib/utils'
 import { resolveSettingOption, useChannelValue } from '@/hooks/useAttributeValues'
 import type { CellResolution } from '../columns'
 import type { CellBatch, CellCommit } from '../rowModel'
-import { sharedControls, type CellValue, type ControlValue } from '../useRowValues'
+import { controlsAcross, sharedControls, type CellValue, type ControlValue } from '../useRowValues'
 import { EditorSurface, type CellClickBehaviour } from '../../editor/EditorSurface'
 import { EditorLabelLine } from '../../editor/EditorLabelLine'
 import { EditorReadout } from '../../editor/EditorReadout'
@@ -40,14 +40,17 @@ interface ControlsCellProps extends CellClickBehaviour {
   onCommit: (commit: CellCommit) => void
   onBeginEdit: (event?: CellClickEvent) => void
   sourceKeys?: readonly CellKey[]
+  /** For a group whose members' controls differ: the members taking each control that not all of them have. */
+  takenBy?: ReadonlyMap<string, readonly string[]>
 }
 
 /**
  * The Controls column's cell: the channels no other column covers — a macro, a mode, a timing
  * channel, a fog machine's output — which a head can have several of. It reads the one control set here by name and
- * value, else how many are set; its editor lists every control the cell's heads share, a slider and
+ * value, else how many are set; its editor lists every control the cell's heads have between them, a slider and
  * percent field for a level and the setting cell's list for a step, each committing that control
- * alone (`CellCommit` `control`).
+ * alone (`CellCommit` `control`) to the heads that have it. In a group whose members differ, a control
+ * only some take names them.
  *
  * A typed character lands in the one control every cell of the batch shares, and Enter there closes
  * the editor, as a level cell's does. Where they share several, or none, the cell has no one number
@@ -75,6 +78,7 @@ export const ControlsCell = memo(function ControlsCell({
   onCommit,
   onBeginEdit,
   sourceKeys,
+  takenBy,
 }: ControlsCellProps) {
   const { isOpen, setOpen, keyboardOpen, atButton } = useEditorOpen({
     autoOpen,
@@ -84,11 +88,7 @@ export const ControlsCell = memo(function ControlsCell({
     disabled,
     selectionEmpty,
   })
-  const controls = useMemo(
-    () => sharedControls(resolutions.filter((r) => r.kind === 'controls')),
-    [resolutions],
-  )
-  const firstHead = resolutions[0]?.kind === 'controls' ? resolutions[0] : null
+  const controls = useMemo(() => controlsAcross(resolutions), [resolutions])
   const summary = controlsSummary(value)
   const heads = batch ?? { count: resolutions.length, skipped: 0, resolutions }
   const skipped = skippedLine(heads.skipped, 'controls')
@@ -158,7 +158,7 @@ export const ControlsCell = memo(function ControlsCell({
             <ControlRow
               key={attribute.name}
               attribute={attribute}
-              headAttribute={firstHead?.attributes.find((a) => a.name === attribute.name) ?? attribute}
+              takers={takenBy?.get(attribute.name)}
               held={value.controls.find((c) => c.attribute.name === attribute.name)}
               placeholder={placeholder === true}
               disabled={disabled}
@@ -186,13 +186,14 @@ const NO_TARGETS: NonNullable<CellBatch['targets']> = []
 
 /**
  * One control in the editor. It opens at the scope's value where the scope holds one, else at the
- * first head's live level — where a level starts from, as every cell editor does. [seed] is the
+ * first live level of a head with it — where a level starts from, as every cell editor does. [seed] is the
  * character typed at the grid, for the percent field or the setting's type-ahead; [onDone] closes the
  * editor once a value typed here has landed, given only to the control the whole batch shares.
+ * [takers] names the group's members that take it, where some do not.
  */
 function ControlRow({
   attribute,
-  headAttribute,
+  takers,
   held,
   placeholder,
   disabled,
@@ -202,7 +203,7 @@ function ControlRow({
   onCommit,
 }: {
   attribute: ControlAttributeDescriptor
-  headAttribute: ControlAttributeDescriptor
+  takers: readonly string[] | undefined
   held: ControlValue | undefined
   placeholder: boolean
   disabled: boolean
@@ -211,7 +212,7 @@ function ControlRow({
   onTouch: (attribute: string) => void
   onCommit: (commit: CellCommit) => void
 }) {
-  const live = useChannelValue(headAttribute.channel)
+  const live = useChannelValue(attribute.channel)
   const level = !placeholder && held?.level ? held.level : undefined
   const current = level?.max ?? live
   const commitLevel = useCallback(
@@ -234,6 +235,11 @@ function ControlRow({
       <div title={attribute.displayName} className="truncate text-[12px] font-medium">
         {attribute.displayName}
       </div>
+      {takers && (
+        <div data-control-takers title={takers.join(', ')} className="truncate text-[11px] text-muted-foreground">
+          Only {takers.join(', ')}
+        </div>
+      )}
       <div className="flex min-w-0 items-center gap-2">
         {attribute.type === 'slider' ? (
           <LevelControl

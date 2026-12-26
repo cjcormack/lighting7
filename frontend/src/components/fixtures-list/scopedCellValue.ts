@@ -231,8 +231,9 @@ export function cellValueFromParts(
   }
   if (setResolutions.length === 0) return undefined
 
-  // A Controls cell lists only the controls every head shares, set here or not, so it aggregates
-  // over every head and asks the scope which ones hold a value.
+  // A Controls cell lists every head's controls, set here or not, so it aggregates over every head and
+  // asks the scope which ones hold a value. Each control judges its own heads, so one that some heads
+  // lack still reads as settled.
   const isControls = resolutions[0].kind === 'controls'
   const value = aggregateCellValue(
     isControls ? resolutions : setResolutions,
@@ -241,6 +242,6 @@ export function cellValueFromParts(
   )
   if (!value) return undefined
   if (value.kind === 'controls' && value.controls.every((control) => control.level == null)) return undefined
-  const partial = anyIncomplete || setResolutions.length !== resolutions.length
+  const partial = !isControls && (anyIncomplete || setResolutions.length !== resolutions.length)
   return partial && value.isUniform ? { ...value, isUniform: false } : value
 }

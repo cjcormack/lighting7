@@ -237,6 +237,29 @@ order* with *Take venue's* beside it (`memberOrder: null`); Patches' *Edit Group
 its name and members still the venue's. A venue's rig for an operator is read-only in both and says why
 (lighting7 `frontend/CLAUDE.md` §"The fixture sheet").
 
+## A group row on a mixed group
+
+Members of a group can have different attributes: a fog machine beside a moving head. A stored group row
+lands on the members that have its attribute and skips the rest, whichever member comes first.
+
+- **Playback**: `buildCueAssignmentsForCue` emits a literal row only for the members with the attribute,
+  and warns and skips it only where none has it. A Look's group row lands the same way in the cook
+  (`CueComposer`), in Include (`LookRegistry.expand`) and as the heads the Look reaches (`ownTargets`). A palette
+  reference resolves per head, as it always does.
+- **Reading a row's or a group FX's family** goes through `Fixtures.referenceFixtureFor(target, attribute)`,
+  the first member that has the attribute, so a mask files it correctly. The validator answers `Ok` where any
+  member has it. Reading the first member alone misjudges a mixed group.
+- **Record** keeps the group row where every member that has the attribute agrees
+  ([lighting-composition-model.md](lighting-composition-model.md), *Group shape* under Record), and **Update**, splitting
+  a group row around a cleared member, writes no row on a member without the attribute.
+- **A selection covers a group row** when it holds every member with the attribute (`rowInScope`), so a
+  Record of the fog machine alone replaces the group's fog row, as a palette pressed on it alone does
+  (`CueReferencePress`). A palette reference row asks every member.
+- **Merge, Update and Remove** write or delete the taking members' own rows where the cue or Look already
+  holds one (`fitMixedGroupRows`), since a member's row beats the group's at playback. They leave a stored
+  palette reference on the group alone, which may land on the other members. A group whose members all have
+  the attribute keeps its group row whatever is stored.
+
 ## Group FX Extensions
 
 Extension functions provide type-safe FX application. Each function creates a **single group-level FxInstance** that the engine expands to group members at processing time:

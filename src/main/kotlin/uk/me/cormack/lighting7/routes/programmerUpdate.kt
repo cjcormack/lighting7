@@ -27,6 +27,7 @@ import uk.me.cormack.lighting7.models.DaoCueLayer
 import uk.me.cormack.lighting7.models.DaoLook
 import uk.me.cormack.lighting7.models.layerTargets
 import uk.me.cormack.lighting7.show.Fixtures
+import uk.me.cormack.lighting7.show.takesAttribute
 import uk.me.cormack.lighting7.state.State
 import uk.me.cormack.lighting7.models.entryInStack
 import uk.me.cormack.lighting7.models.DaoCueStackEntry
@@ -248,6 +249,8 @@ internal class StoredValueRow<R>(
     val attribute: String,
     /** The attribute the row lands on at a head, where that is not its own: a reference row's (palette-references plan D16). */
     val landsAs: (headKey: String) -> String? = { null },
+    /** Whether the row plays on a head at all: a group row plays nothing on a member without its attribute. */
+    val takes: (headKey: String) -> Boolean = { true },
 )
 
 /**
@@ -315,7 +318,7 @@ internal fun <R> planClearedRemoval(
                 delete += stored.row
                 handled += hit
                 for ((member, key) in members.zip(keys)) {
-                    if (key in clearedKeys || key in direct || !splitKeys.add(key)) continue
+                    if (key in clearedKeys || key in direct || !stored.takes(member) || !splitKeys.add(key)) continue
                     split += stored.row to member
                 }
             }
@@ -328,6 +331,12 @@ internal fun <R> planClearedRemoval(
 /** A group's member keys, for [planClearedRemoval]; null for a group the patch no longer has. */
 internal fun groupMembersIn(fixtures: Fixtures): (String) -> List<String>? = { groupKey ->
     runCatching { fixtures.untypedGroup(groupKey).fixtures.filterIsInstance<Fixture>().map { it.key } }.getOrNull()
+}
+
+/** A stored row's [StoredValueRow.takes]. A reference may land on another attribute or a head's cells, so it always says yes. */
+internal fun rowTakes(fixtures: Fixtures, attribute: String, value: String): (String) -> Boolean = { headKey ->
+    PaletteReferences.isReference(value) ||
+        runCatching { fixtures.untypedGroupableFixture(headKey).takesAttribute(attribute) }.getOrDefault(true)
 }
 
 /** The warning for a cleared key Update could not delete: something other than a row of its own sets it. */
@@ -348,7 +357,11 @@ internal fun removeClearedFromCue(
     val assignments = cue.attributeAssignmentsInOrder()
     val plan = planClearedRemoval(
         assignments.map {
-            StoredValueRow(it, it.targetType, it.targetKey, it.attribute, referenceLanding(fixtures, references, it.attribute, it.value))
+            StoredValueRow(
+                it, it.targetType, it.targetKey, it.attribute,
+                referenceLanding(fixtures, references, it.attribute, it.value),
+                rowTakes(fixtures, it.attribute, it.value),
+            )
         },
         cleared,
         groupMembersIn(fixtures),

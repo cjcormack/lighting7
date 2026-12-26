@@ -298,9 +298,9 @@ private fun planIncludedFx(
         origin: ProgrammerFxOrigin,
     ) {
         if (mask != null) {
-            val reference = state.show.fixtures.referenceFixtureFor(target)
             val attribute = fxSpec.attribute
-            val group = if (reference != null && attribute != null) {
+            val reference = attribute?.let { state.show.fixtures.referenceFixtureFor(target, it) }
+            val group = if (reference != null) {
                 familyForFxAttribute(reference, attribute)
             } else null
             if (!maskAllows(mask, group)) return

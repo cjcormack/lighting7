@@ -1,6 +1,10 @@
 package uk.me.cormack.lighting7.routes
 
+import uk.me.cormack.lighting7.models.TargetRef
+import uk.me.cormack.lighting7.models.CueAttributeAssignmentDto
 import uk.me.cormack.lighting7.dmx.Universe
+import uk.me.cormack.lighting7.fixture.Fixture
+import uk.me.cormack.lighting7.fixture.dmx.AdjFogFuryJettFixture
 import uk.me.cormack.lighting7.fixture.dmx.HexFixture
 import uk.me.cormack.lighting7.fx.CueAssignmentResolver
 import uk.me.cormack.lighting7.fx.AttributeFamily
@@ -170,5 +174,50 @@ class ProgrammerRecordShapeTest {
         // always a literal and value equality is the whole uniformity test.
         val out = collapseRecordingToAssignments(listOf(entry("hex-1", value = 100)), fixtures())
         assertEquals("100", out.rows.single().value)
+    }
+
+    /** A hex, then a fog machine: `fog` is on the second alone and `uv` on the first. */
+    private fun mixedGroup(): Fixtures = Fixtures().apply {
+        register {
+            val hex = addFixture(HexFixture(universe, "hex-1", "Hex 1", firstChannel = 1))
+            val jett = addFixture(AdjFogFuryJettFixture.Mode7Ch(universe, "jett-1", "Jett 1", firstChannel = 13))
+            createGroup<Fixture>("haze") { addSpread(listOf(hex, jett)) }
+        }
+    }
+
+    @Test
+    fun `a member without the attribute has no say in the group row`() {
+        val out = collapseRecordingToAssignments(listOf(entry("jett-1", attribute = "fog", group = "haze")), mixedGroup())
+        assertEquals(1, out.groupRows)
+        assertEquals("haze" to "fog", out.rows.single().let { it.targetKey to it.attribute })
+        val half = collapseRecordingToAssignments(listOf(entry("jett-1", group = "haze")), mixedGroup())
+        assertEquals(0, half.groupRows, "the hex has a dimmer and holds none")
+    }
+
+    @Test
+    fun `a mixed group's row fits what the cue already holds`() {
+        val fixtures = Fixtures().apply {
+            register {
+                val hex = addFixture(HexFixture(universe, "hex-1", "Hex 1", firstChannel = 1))
+                val jetts = (1..2).map { addFixture(AdjFogFuryJettFixture.Mode7Ch(universe, "jett-$it", "Jett $it", firstChannel = 6 + 7 * it)) }
+                createGroup<Fixture>("haze") { addSpread(listOf(hex) + jetts) }
+                createGroup<Fixture>("jetts") { addSpread(jetts) }
+            }
+        }
+        val pal = "pal:00000000-0000-0000-0000-000000000001"
+        fun fit(group: String, vararg stored: Pair<TargetRef, String>) = fitMixedGroupRows(
+            listOf(CueAttributeAssignmentDto("group", group, "fog", "90")),
+            stored.associate { (target, value) -> (target to "fog") to value },
+            fixtures,
+        ).also { rows -> assertEquals(rows.indices.toList(), rows.map { it.sortOrder }) }.map { it.targetKey }
+
+        val haze = TargetRef.Group("haze")
+        val jett = TargetRef.Fixture("jett-1")
+        assertEquals(listOf("haze"), fit("haze"))
+        assertEquals(listOf("haze"), fit("haze", haze to "10"))
+        assertEquals(listOf("jett-1", "jett-2"), fit("haze", jett to "10"))
+        assertEquals(listOf("haze", "jett-1"), fit("haze", haze to "10", jett to "10"))
+        assertEquals(listOf("jett-1", "jett-2"), fit("haze", haze to pal), "the reference may land on the hex")
+        assertEquals(listOf("jetts"), fit("jetts", jett to "10"), "every member has it, so the row stands")
     }
 }

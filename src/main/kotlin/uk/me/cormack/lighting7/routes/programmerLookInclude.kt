@@ -143,7 +143,7 @@ private fun spawnIncludedLookFx(
         } ?: continue
 
         if (mask != null) {
-            val reference = state.show.fixtures.referenceFixtureFor(target.fxTarget)
+            val reference = state.show.fixtures.referenceFixtureFor(target.fxTarget, fxTarget.attribute)
             val group = reference?.let { familyForFxAttribute(it, fxTarget.attribute) }
             if (!maskAllows(mask, group)) continue
         }

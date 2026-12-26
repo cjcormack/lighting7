@@ -23,6 +23,7 @@ import uk.me.cormack.lighting7.fixture.group.FixtureElement
 import uk.me.cormack.lighting7.fixture.group.MultiElementFixture
 import uk.me.cormack.lighting7.fx.*
 import uk.me.cormack.lighting7.models.*
+import uk.me.cormack.lighting7.show.membersTaking
 import uk.me.cormack.lighting7.state.State
 import java.time.Duration
 import java.util.Collections
@@ -157,7 +158,8 @@ internal fun captureCurrentState(state: State): CapturedState {
  * Layer 4 snapshot for `snapshot-from-live` / `/current-state`. Values come from the resolver
  * ([uk.me.cormack.lighting7.fx.LayerResolver.currentCueLayerState]) so HTP / LTP / crossfade
  * composition is authoritative. Each active cue's DB rows contribute `(groupKey, attribute)`
- * hints: a hint collapses to a single group row iff every member's composed value matches;
+ * hints: a hint collapses to a single group row iff the composed value matches on every member that
+ * has the attribute;
  * otherwise members fall through to per-fixture emission. Preserves operator-authored group
  * shape after surface edits (Phase 6 group-scoped `DefaultSurfaceActions.writeGroupAttribute`).
  */
@@ -255,9 +257,7 @@ internal fun captureCueAssignmentsFromSnapshot(
     val covered = HashSet<Pair<String, String>>() // (fixtureKey, attribute)
 
     for ((groupKey, attribute) in groupHints) {
-        val members = try {
-            fixtures.untypedGroup(groupKey).fixtures.filterIsInstance<Fixture>()
-        } catch (_: IllegalStateException) { emptyList() }
+        val members = fixtures.membersTaking(groupKey, attribute)
         if (members.isEmpty()) continue
 
         val firstMember = members.first()
