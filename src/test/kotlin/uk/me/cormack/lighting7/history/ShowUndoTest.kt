@@ -450,6 +450,26 @@ class ShowUndoTest : RouteIntegrationTest() {
     }
 
     @Test
+    fun `a back to here the database refuses names the record as it would have gone back`() = testApplication {
+        mountTestApp(state)
+        seedUser(state, "chris")
+        seedUser(state, "sam")
+        val look = transaction(state.database) { DaoLook.new { project = DaoProject[projectId]; name = "Warm wash" }.id.value }
+        val client = jsonClient()
+        val chris = client.loginCookieHeader("chris")
+        val sam = client.loginCookieHeader("sam")
+        val first = client.ok("PUT", "/looks/$look", """{"name":"Warmer"}""", chris)
+        client.ok("POST", "/looks", """{"name":"Warm wash","rows":[]}""", sam)
+        client.ok("PUT", "/looks/$look", """{"name":"Hottest"}""", chris)
+
+        val refused = client.undo("""{"entryId":"${entryOf(first).id}","backToHere":true}""", chris)
+        assertEquals(HttpStatusCode.Conflict, refused.status, refused.bodyAsText())
+        val body = refused.json()
+        assertEquals("HISTORY_UNDO_BLOCKED", body["code"]!!.jsonPrimitive.content)
+        assertEquals("Look “Warm wash”", body["record"]!!.jsonPrimitive.content)
+    }
+
+    @Test
     fun `what an undo sets off in the programmer takes no step of its own`() = testApplication {
         mountTestApp(state)
         LocateTestSupport.seedHex(state, projectId, "hex-1", 1)

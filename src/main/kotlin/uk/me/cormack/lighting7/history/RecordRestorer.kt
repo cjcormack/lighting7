@@ -181,6 +181,7 @@ internal class RecordRestorer(private val state: State) {
         val current = state.projectManager.currentProjectOrNull?.id?.value == projectId
         val origin = WriteOrigin(caller, window, kind = kind)
         var applied: Applied? = null
+        var attempted: Map<RecordKey, RecordImage?> = emptyMap()
         var playheadCleared = false
         // Each restored stack's running-order setting, which moves a live one to that band's top (D5).
         val bands = HashMap<Int, Boolean>()
@@ -197,6 +198,7 @@ internal class RecordRestorer(private val state: State) {
                         is HistoryService.Plan.InUse -> return@transaction Outcome.Blocked(p.record, "${p.by} uses it")
                         is HistoryService.Plan.Ready -> p
                     }
+                    attempted = ready.targets
                     // Putting a script or an FX definition back authors code, which the remote gate holds as its own routes do.
                     if (!scriptsAllowed && ready.targets.keys.any { it.tableName in SCRIPT_FOLDERS }) return@transaction Outcome.ScriptsRefused
                     if (current && !confirm) {
@@ -226,7 +228,7 @@ internal class RecordRestorer(private val state: State) {
                 }
             }
         } catch (e: Exception) {
-            refused(projectId, e) { pendingTargets(origin) }
+            refused(projectId, e) { attempted }
         }
         val done = applied
         if (outcome is Outcome.Done) announceStacks(projectId, current, playheadCleared, bands)
@@ -276,10 +278,6 @@ internal class RecordRestorer(private val state: State) {
         val removal: EntryRemoval,
         val stageChanged: Set<Int>,
     )
-
-    /** The targets of the entries [origin] was putting back, read again from the history to name a refusal. */
-    private fun pendingTargets(origin: WriteOrigin): Map<RecordKey, RecordImage?> =
-        state.history.entriesById(origin.entryIds).flatMap { e -> e.records.map { it.key to it.before } }.toMap()
 
     /**
      * What *Update stage* would send of each held cue [targets] touch — its own record or a child's —

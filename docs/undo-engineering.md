@@ -239,7 +239,9 @@ will write, after a first statement has taken the pool's one connection, so no c
   (`RecordFolders.PROMPT_BOOK_CHILDREN`). With collisions the answer is
   409 `HISTORY_CONFLICT` naming them newest first (`later`); `backToHere` takes them too, and on the
   caller's own entry also every later entry of its source. Each record goes back to the oldest taken
-  entry's `before`, and must stand as the newest left it, checked by hash; a record moved by something
+  entry's `before`, so one made and then deleted among them stays gone (it is not a record the undo takes
+  away: it draws in no link to it and asks no confirm), and must stand as the newest left
+  it, checked by hash; a record moved by something
   the history does not hold is a conflict with no `later`. A record the undo would take away that a
   standing record still links to (one written before the history began) is 409 `HISTORY_UNDO_BLOCKED`
   naming both.

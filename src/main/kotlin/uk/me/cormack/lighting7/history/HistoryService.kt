@@ -421,7 +421,7 @@ class HistoryService(
         /** It would take away [record] while [by], which no entry it takes holds, still names it. */
         data class InUse(val record: String, val by: String) : Plan
 
-        /** [entries], newest first, and the image each record goes back to — null for one that goes. */
+        /** [entries], newest first, and the image each record it moves goes back to — null for one that goes. */
         data class Ready(val entries: List<HistoryEntry>, val targets: Map<RecordKey, RecordImage?>) : Plan
     }
 
@@ -449,13 +449,14 @@ class HistoryService(
         // Every later entry that collides with what is taken, until none does.
         do {
             val targets = undoTargets(taken, entries)
-            val grown = later.filter { it !in taken && collides(it, targets) }
+            val grown = later.filter { it !in taken && collides(it, targets, records) }
             taken += grown
         } while (grown.isNotEmpty())
         val colliding = later.filter { it in taken }
         if (colliding.isNotEmpty() && !backToHere) return Plan.Conflict(entry, colliding.asReversed())
         val newestFirst = taken.sortedByDescending { entries.indexOf(it) }
-        val targets = undoTargets(taken, entries)
+        // A record made and deleted again among the taken entries is already gone, so the undo does not move it.
+        val targets = undoTargets(taken, entries).filter { (key, image) -> image != null || key in records }
         // Each record must stand as the newest taken entry left it.
         val standing = HashMap<RecordKey, RecordImage?>()
         for (e in newestFirst.asReversed()) for (change in e.changes.values) standing[change.key] = change.after
@@ -467,18 +468,21 @@ class HistoryService(
     /** Where [taken]'s records go back to: each to the oldest taken entry's `before`. */
     private fun undoTargets(taken: Set<HistoryEntry>, entries: List<HistoryEntry>): LinkedHashMap<RecordKey, RecordImage?> {
         val targets = LinkedHashMap<RecordKey, RecordImage?>()
-        for (e in taken.sortedBy { entries.indexOf(it) }) for (change in e.changes.values) targets.putIfAbsent(change.key, change.before)
+        for (e in taken.sortedBy { entries.indexOf(it) }) for (change in e.changes.values) {
+            // Not putIfAbsent: it would overwrite a target of null, a record that goes.
+            if (change.key !in targets) targets[change.key] = change.before
+        }
         return targets
     }
 
     /**
      * Whether [later] collides with an undo putting [targets] back: it touches one of their records, a
      * record it wrote links to one the undo takes away, or it took away a record one the undo puts back
-     * links to ([links]).
+     * links to ([links]). One already gone from [records] is not taken away.
      */
-    private fun collides(later: HistoryEntry, targets: Map<RecordKey, RecordImage?>): Boolean {
+    private fun collides(later: HistoryEntry, targets: Map<RecordKey, RecordImage?>, records: Map<RecordKey, RecordImage>): Boolean {
         if (later.changes.keys.any(targets::containsKey)) return true
-        val leaving = targets.filterValues { it == null }.keys.map(::Linked)
+        val leaving = targets.filter { (key, image) -> image == null && key in records }.keys.map(::Linked)
         val back = targets.mapNotNull { (key, image) -> image?.let { key to it } }
         return later.changes.values.any { change ->
             val after = change.after

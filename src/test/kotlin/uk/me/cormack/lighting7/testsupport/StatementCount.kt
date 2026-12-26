@@ -19,7 +19,7 @@ fun <T> statementsOf(reading: String? = null, block: () -> T): Pair<T, List<Stri
     logger.level = Level.DEBUG
     try {
         val result = block()
-        val run = synchronized(appender.list) { appender.list.map { it.threadName to it.formattedMessage } }
+        val run = synchronized(appender) { appender.list.map { it.threadName to it.formattedMessage } }
         val thread = if (reading == null) Thread.currentThread().name else run.first { reading in it.second }.first
         return result to run.filter { it.first == thread }.map { it.second }
     } finally {
