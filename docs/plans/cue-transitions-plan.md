@@ -409,6 +409,9 @@ played as Linear and will play the curve it names (session 1). A GO during a fad
 - **`AP-HTP-LOOSE-DIP`** ([`after-panto-plan.md`](after-panto-plan.md) session 3): fixed there. P1
   keeps the pair summing to 1, which its blend needs. A GO back onto a stack that is stopping no longer dips or
   jumps either, onto whichever cue; a GO during its own stack's GO fade still jumps, and is D4's (session 2).
+- **[Lit moves](lit-moves-plan.md)** sessions 4 to 7 wait for sessions 4, 5, 7 and 9 here. They put each head's distance and
+  speed on the Position lane, write a lane's time to slow a move or ease an FX, and draw the beam's path while scrubbing.
+  They add one field to a lane: a dip on `POSITION`, which takes the head out while it moves.
 - Sessions 2, 3, 6 and 7 touch the compose path or the FX envelopes, so each checks `followups.md`'s gates on
   the FX tick.
 - File at the close, each with a trigger: the operator's own curve, saved shapes, lanes on a loose press.
