@@ -95,11 +95,11 @@ title*. Never merge a later session's PR before an earlier one.
 | 5 | The WAL on quit | merged | `claude/vibrant-franklin-oufzrc` | [#611](https://github.com/cjcormack/lighting7/pull/611) | `65313bf02` |
 | 6 | Design: GO and surface latency | merged | `claude/happy-cannon-rayclx` | [#612](https://github.com/cjcormack/lighting7/pull/612) | `2e0ebc968` |
 | 7 | Controls column: Spread, typed values and FX | merged | `claude/gracious-darwin-kunh6o` | [#614](https://github.com/cjcormack/lighting7/pull/614) | `bc4699299` |
-| 8 | Design: Looks inside a cue | in review | `claude/magical-lamport-8xekp0` | [#615](https://github.com/cjcormack/lighting7/pull/615) | `da3b1a67c` |
-| 9 | Fog by name | in review | `claude/sleepy-darwin-8vi92p` | [#616](https://github.com/cjcormack/lighting7/pull/616) | `9fb889f35` |
-| 10 | Design: sync beside a show | in review | `claude/optimistic-volta-k37nyu` | [#618](https://github.com/cjcormack/lighting7/pull/618) | `f940a26cd` |
-| 11 | Group rows with mixed controls | in review | `claude/funny-goodall-dgorhd` | | |
-| 12 | Design: moves while lit | planned | | | |
+| 8 | Design: Looks inside a cue | merged | `claude/magical-lamport-8xekp0` | [#615](https://github.com/cjcormack/lighting7/pull/615) | `da3b1a67c` |
+| 9 | Fog by name | merged | `claude/sleepy-darwin-8vi92p` | [#616](https://github.com/cjcormack/lighting7/pull/616) | `9fb889f35` |
+| 10 | Design: sync beside a show | merged | `claude/optimistic-volta-k37nyu` | [#618](https://github.com/cjcormack/lighting7/pull/618) | `f940a26cd` |
+| 11 | Group rows with mixed controls | merged | `claude/funny-goodall-dgorhd` | [#622](https://github.com/cjcormack/lighting7/pull/622) | `878479c2e` |
+| 12 | Design: moves while lit | in review | `claude/brave-cori-x8ghrd` | | |
 | 13 | X-Touch Layer B | planned | | | |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
@@ -376,7 +376,7 @@ As recorded during and just after the run. *From* is where each came from.
 | [`AP-SOAK-HARNESS`](#ap-soak-harness) | 6, then [`go-latency-plan.md`](go-latency-plan.md) | Testing | the soak test of the WAL change |
 | [`AP-BACK-MOVE-IN-DARK`](#ap-back-move-in-dark) | 1 | Cues | running the pantomime |
 | [`AP-STEPPED-CHANNELS`](#ap-stepped-channels) | 2, then [`stepped-channels-plan.md`](stepped-channels-plan.md) | Cues, fixtures | running the pantomime |
-| [`AP-LIT-MOVES`](#ap-lit-moves) | 12 | Cues, programmer | programming the pantomime |
+| [`AP-LIT-MOVES`](#ap-lit-moves) | 12, then [`lit-moves-plan.md`](lit-moves-plan.md) | Cues, programmer | programming the pantomime |
 | [`AP-SHOW-SCHEDULE`](#ap-show-schedule) | 4, then [`show-schedule-plan.md`](show-schedule-plan.md) | Show time | running the pantomime |
 | [`AP-RUN-SLOT`](#ap-run-slot) | 4, then [`show-schedule-plan.md`](show-schedule-plan.md) | Show time, FE | running the pantomime |
 
@@ -776,6 +776,11 @@ A Source Four Revolution's iris was also seen moving while lit (session 2), so b
 - **Mitigate them.** Dip a head out, move it and bring it back within the fade; delay or slow the move behind
   another change; ease a movement FX to rest before the GO, or leave it at the nearest point; have other
   heads cover the wash; or suggest which heads to use for an FX, given what the next cue needs of them.
+
+**Designed** in [`lit-moves-plan.md`](lit-moves-plan.md), which carries the work. Measuring in session 12 found nine lit
+swings over 100°, all of them heads turning over to an aim they could have reached by a shorter way. The desk counts the
+moves that matter, lists them, and lets one be marked as meant. It offers three fixes: going the short way, slowing down
+and dipping the head. Its last four sessions wait for cue transitions.
 
 ### `AP-SHOW-SCHEDULE`
 
