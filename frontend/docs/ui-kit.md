@@ -969,8 +969,9 @@ of one file; the sheet and the three sheets it opens — `FxDetailSheet`, `EditF
   the **script's** id for the other — and that was the plan's §1 bug: the old page fetched
   `fx/definitions/<scriptId>` for a script's FX. **What a row opens follows the source**: a
   custom row its definition's editor, a script's FX **its script** (`/scripts/:scriptId`, the
-  Scripts route's deep link), a built-in its read-only detail. A custom row is named by its
-  definition (`entryName`); everything else by its registry id as words.
+  Scripts route's deep link, which it turns into `?edit=` because a path change remounts the
+  page), a built-in its read-only detail. A custom row is named by its definition (`entryName`);
+  everything else by its registry id as words.
 - **The library is the running show's, whatever the URL's project.** `GET fx/library` and
   `GET fx/definitions` carry no project and `/fx/definitions` always writes to the running show,
   and there is no copy route — so off the running project the sheet is the read-only scope with

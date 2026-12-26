@@ -1,6 +1,7 @@
+import { useEditParam } from '../hooks/useEditParam'
 import { useRecords } from '../hooks/useRecords'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { Navigate, useLocation, useParams } from 'react-router'
 import { Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Breadcrumbs } from '@/components/Breadcrumbs'
@@ -55,6 +56,20 @@ function scriptTypeSlug(type: ScriptType): string {
 }
 
 /**
+ * The Scripts route. `/scripts/:scriptId` — the FX Library's and the History sheet's way into a
+ * script — becomes `?edit=` before anything opens: `Layout` remounts the page when the path
+ * changes, so a form opened under one path would be lost with it.
+ */
+export default function ProjectScripts() {
+  const { projectId, scriptId } = useParams()
+  const { search } = useLocation()
+  if (scriptId == null) return <ScriptsPage />
+  const params = new URLSearchParams(search)
+  params.set('edit', scriptId)
+  return <Navigate to={`/projects/${projectId}/scripts?${params.toString()}`} replace />
+}
+
+/**
  * The Scripts library as a **sheet** (library-sheets plan §3.2, session 4): the list shell's
  * header, the library row (filter · type chips · *New script*), the selection bar, `ScriptSheet`
  * and the footer. It replaced a type sidebar (a bottom sheet on a phone) beside a list of buttons;
@@ -70,14 +85,17 @@ function scriptTypeSlug(type: ScriptType): string {
  * carries the text it compiled, so an edit makes the script read *not checked* again without this
  * route having to notice (`checkFor`).
  */
-export default function ProjectScripts() {
-  const { projectId, scriptId } = useParams()
-  const navigate = useNavigate()
+function ScriptsPage() {
+  const { projectId } = useParams()
 
   const projectIdNum = Number(projectId)
   const { data: currentProject, isLoading: currentLoading } = useCurrentProjectQuery()
   const { data: project, isLoading: projectLoading } = useProjectQuery(projectIdNum)
-  const { data: storedScripts, isLoading: scriptsLoading } = useProjectScriptsQuery(projectIdNum)
+  const {
+    data: storedScripts,
+    isLoading: scriptsLoading,
+    isFetching: scriptsFetching,
+  } = useProjectScriptsQuery(projectIdNum)
   const scriptList = useRecords(projectIdNum, 'scripts', storedScripts)
   // Used by: the running show's library, read against its definitions (the FX Library's rule).
   const { data: fxLibrary } = useFxLibraryQuery()
@@ -117,18 +135,12 @@ export default function ProjectScripts() {
     }
   }, [editingId, scriptList, editingScript])
 
-  // Deep link: `/scripts/:scriptId` opens that script — the FX Library's way into the script that
-  // registers an effect — then drops the id from the URL.
-  useEffect(() => {
-    if (scriptId && scriptList && scriptList.length > 0) {
-      const script = scriptList.find((s) => s.id === Number(scriptId))
-      if (script) {
-        setEditingId(script.id)
-        setFormOpen(true)
-        navigate(`/projects/${projectId}/scripts`, { replace: true })
-      }
-    }
-  }, [scriptId, scriptList, navigate, projectId])
+  // `?edit=` opens a script in any project: off the running one the form is read-only, as from a row.
+  // A list being refetched may not hold a just-created script yet, so the param waits for it.
+  useEditParam(scriptList, !scriptsFetching, true, (id) => {
+    setEditingId(id)
+    setFormOpen(true)
+  })
 
   // ── Check (D8) ──
   const [checks, setChecks] = useState<ReadonlyMap<number, ScriptCheck>>(() => new Map())
