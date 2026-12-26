@@ -203,6 +203,12 @@ export interface SheetColumn<Row extends SheetRow, C extends string = string, V 
    * either way. Not for a column with a kit editor, which goes with its cell.
    */
   windowed?: boolean
+  /**
+   * Whether this column draws the same for both: one row before and after a change.
+   * For a row whose cells hold most of it (the Timeline's), so one cell's change draws that cell alone.
+   * Absent, any change to the row redraws the cell.
+   */
+  sameRow?: (before: Row, now: Row) => boolean
   /** Right-align the content — numbers. */
   align?: 'left' | 'right'
   /**

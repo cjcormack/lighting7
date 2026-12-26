@@ -1,20 +1,19 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
-import { ChevronDown, ChevronRight, Crosshair, MoreHorizontal, Plus, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, MoreHorizontal, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
-  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
 import { useReused, useReusedById } from '@/hooks/useReused'
 import { useStableCallback } from '@/hooks/useStableCallback'
+import { sameValue } from '@/lib/sameValue'
 import type { CueStack, CueStackCueRow } from '@/api/cueStacksApi'
 import { isCueRow } from '@/api/cueStacksApi'
 import type { CueTarget } from '@/api/cuesApi'
@@ -39,7 +38,6 @@ import { useStageElementListQuery } from '@/store/stageElements'
 import { useDeskSelection } from '@/store/selection'
 import { useCueAutoProgress, useCueFade, type FadeSource } from '@/hooks/useCueFade'
 import { clockWords, shortSceneryWords } from '@/lib/scenery'
-import { FAMILY_LABELS, type AttributeFamily } from '@/lib/attributeFamily'
 import type { CuePlace } from '@/lib/cuePlaces'
 import {
   breakRunVerb,
@@ -49,6 +47,7 @@ import {
   columns as deriveColumns,
   cueRangeWords,
   cueRowDraws,
+  cuesOfCells,
   darkColumn,
   darkRowDraw,
   darkSpanStartWords,
@@ -77,7 +76,6 @@ import {
   sceneryColumnId,
   selectedLayers,
   settingsChangeLabel,
-  TIMELINE_KINDS,
   toggleOps,
   withExtraColumns,
   addRigColumns,
@@ -130,7 +128,6 @@ import { useSheet } from '@/components/sheet/useSheet'
 import { cellClickIntent } from '@/components/sheet/listSelectionModel'
 import { SelectionBar } from '@/components/sheet/SelectionBar'
 import { LegendSwatch, SheetPage } from '@/components/sheet/SheetPage'
-import { CHROME_ROW_CLASS } from '@/components/sheet/sheetFrame'
 import { dragGroupOf, type SheetColumn } from '@/components/sheet/sheetModel'
 import { activeKeyRegion } from '@/components/sheet/keyRegion'
 import { keyTargetIsGuarded } from '@/components/sheet/cellEntry'
@@ -139,9 +136,8 @@ import type { SheetKeyRefusal } from '@/components/sheet/useSheetKeyboard'
 import { CueEditorPane, cuePaneOpenStore, useCuePaneOpen } from './CueEditorPane'
 import { paneContentOf, useHeldPaneContent } from './cuePaneContent'
 import { SaveBanner } from '@/components/saves/SaveBanner'
-import { useSaveState } from '@/hooks/useSaveState'
+import { useSavesKeepUp, useSavesPaused } from '@/hooks/useSaveState'
 import { UNSAVED_EDGE_CLASS } from '@/hooks/useShowStacks'
-import { saveWords } from '@/lib/saveQueue'
 import { cachedLook } from '@/store/looks'
 import type { PredictContext } from '@/lib/stackTimeline/predict'
 import { UnlockShowDialog } from './UnlockShowDialog'
@@ -154,7 +150,6 @@ import { CueActions, type CueActionRow } from './CueActions'
 import { useSharedCueActionDialogs } from './cueActionDialogsContext'
 import {
   describeEdit,
-  TimelineAddColumn,
   TimelineFxRunPopover,
   TimelineReplacePopover,
   TimelineSceneryPopover,
@@ -168,6 +163,8 @@ import {
   type TimelineVerbState,
 } from './TimelineEditing'
 import { cueRowState, trackFloor, useCueFieldColumns, type CueEntrySheetRow, type CueFieldKey } from './cueFieldColumns'
+import { TimelineFilterBar } from './TimelineFilterBar'
+import { KIND_LABEL, KIND_SWATCH } from './timelineKinds'
 import { RenumberCuesButton } from './RenumberCuesButton'
 import { CellSelectionActions } from '@/components/sheet/CellSelectionActions'
 import { SpreadPanel } from '@/components/editor/SpreadPanel'
@@ -185,14 +182,6 @@ const RUN_CLASS: Record<TimelineKind, string> = {
   scenery: 'bg-amber-300/25',
   rig: 'bg-sky-400/20 before:bg-sky-300',
 }
-const KIND_SWATCH: Record<TimelineKind, string> = {
-  look: 'bg-teal-300',
-  palette: 'bg-zinc-300',
-  fx: 'bg-violet-300',
-  scenery: 'bg-amber-300',
-  rig: 'bg-sky-300',
-}
-const KIND_LABEL: Record<TimelineKind, string> = { look: 'Looks', palette: 'Palettes', fx: 'FX', scenery: 'Scenery', rig: 'Rig' }
 /** The tracked state's line down a scenery column. */
 const TRACK_LINE_CLASS = 'pointer-events-none absolute inset-y-[-1px] left-1/2 -ml-px w-0.5 bg-amber-300/40'
 
@@ -214,7 +203,6 @@ function columnPx(column: TimelineColumn, density: TimelineDensity = 'compact'):
 /** A cell equal to the cue above's, under *Changes only* (D22). */
 const UNCHANGED_CLASS = 'opacity-30'
 
-const FAMILY_ORDER: readonly AttributeFamily[] = ['INTENSITY', 'COLOUR', 'POSITION', 'BEAM']
 
 /** The *Dark* column (move-in-dark plan D11): after the kinds, read-only. */
 const DARK_COLUMN = '__dark'
@@ -363,10 +351,10 @@ export function StackTimeline({
   /** When the stack's cues were last read or answered: a dry run over older ones is asked again. */
   const readVersion = `${timelineRead ?? 0}|${rigReadAt ?? 0}|${edits.version}`
   /** The cells to mark as not saved: none while saves keep up. */
-  const saves = useSaveState()
-  const { phase, paused } = saves
-  const readOnlyReason = locked ? LOCKED_REASON : paused ? saveWords(saves) : null
-  const unsaved = phase === 'idle' || phase === 'saving' ? null : edits.view.unsaved
+  const pausedReason = useSavesPaused()
+  const savesKeepUp = useSavesKeepUp()
+  const readOnlyReason = locked ? LOCKED_REASON : pausedReason
+  const unsaved = savesKeepUp ? null : edits.view.unsaved
 
   const names = useMemo<TimelineNames>(() => {
     const fixtureNames = new Map((fixtures ?? []).map((f) => [f.key, f.name]))
@@ -417,10 +405,12 @@ export function StackTimeline({
     return same ? read : undefined
   }, [rigRead, stack.id, storedRigColumns])
   const rigColumnList = useMemo(() => deriveRigColumns(rigShown, storedRigColumns), [rigShown, storedRigColumns])
-  const allColumns = useMemo(
+  const listedColumns = useMemo(
     () => [...withExtraColumns(derivedColumns, extras, names, order), ...rigColumnList],
     [derivedColumns, extras, names, order, rigColumnList],
   )
+  // Most edits change cells and no column, so what follows from the columns alone stands.
+  const allColumns = useReusedById(listedColumns)
   // An added column the stack now fills is derived like any other: the window lets go of it.
   useEffect(() => {
     if (extras.length === 0 || timeline == null || timeline.stackId !== stack.id) return
@@ -443,8 +433,7 @@ export function StackTimeline({
     const hidden = new Set(hiddenHere)
     return hidden.size === 0 ? allColumns : allColumns.filter((c) => !hidden.has(c.id))
   }, [allColumns, hiddenHere])
-  const filtered = useMemo(() => filterColumns(visibleColumns, { kinds, ...facet }), [visibleColumns, facet, kinds])
-  const shown = useReusedById(filtered)
+  const shown = useReusedById(useMemo(() => filterColumns(visibleColumns, { kinds, ...facet }), [visibleColumns, facet, kinds]))
   const counts = useMemo(() => kindCounts(visibleColumns, facet), [visibleColumns, facet])
   const grid = useMemo<TimelineCells>(() => (timeline == null ? new Map() : deriveCells(timeline, shown)), [shown, timeline])
   /** Each cue entry's cue entry above it, markers skipped: what an effect cell's ◆ names the change against. */
@@ -528,6 +517,7 @@ export function StackTimeline({
   )
   const [unlockAsked, setUnlockAsked] = useState(false)
   const askToUnlock = useCallback(() => setUnlockAsked(true), [])
+  const requestUnlock = useStableCallback(onRequestUnlock)
   /** Locked, a write asks to unlock — where the lock is the operator's to lift. */
   const refuseVerb = locked && onRequestUnlock ? askToUnlock : undefined
   /** The Timeline's clipboard, shared by the desk's windows on this machine (D16). */
@@ -620,6 +610,11 @@ export function StackTimeline({
 
   const clipHere = useMemo(() => ({ projectId, stackId: stack.id }), [projectId, stack.id])
 
+  const darkDraws = useMemo(
+    () => new Map(stack.cues.map(({ entryId }) => [entryId, darkRowDraw(entryId, dark, darkByEntry.get(entryId), entryLabel)])),
+    [dark, darkByEntry, entryLabel, stack.cues],
+  )
+
   const rows = useMemo<TimelineRow[]>(() => {
     const rigGhostCells = rigDragGhosts == null ? null : new Map([...rigDragGhosts].map((id) => [id, 'fill' as const]))
     const ghostCells = dragGhosts ?? rigGhostCells
@@ -631,6 +626,7 @@ export function StackTimeline({
       rigMarks: rigMarks.byColumn,
       waiting,
       unsaved,
+      flagged: cuesOfCells(waiting, unsaved),
       unchanged,
       clip,
       here: clipHere,
@@ -638,7 +634,7 @@ export function StackTimeline({
     }
     return stack.cues.map((entry): TimelineRow => {
       const { entryId } = entry
-      const base = { id: entryRowId(entryId), entry, dark: darkRowDraw(entryId, dark, darkByEntry.get(entryId), entryLabel) }
+      const base = { id: entryRowId(entryId), entry, dark: darkDraws.get(entryId) }
       if (!isCueRow(entry)) return { ...base, divider: entry.name, through: markerRowMarks(entryId, marks, rigMarks.through) }
       return {
         ...base,
@@ -650,11 +646,9 @@ export function StackTimeline({
     activeEntryId,
     clip,
     clipHere,
-    dark,
-    darkByEntry,
+    darkDraws,
     dragColumnId,
     dragGhosts,
-    entryLabel,
     grid,
     marks,
     placesByCue,
@@ -690,6 +684,7 @@ export function StackTimeline({
   const selectRowRef = useRef<(id: string, e: React.MouseEvent) => void>(() => {})
   /** A tap on the *Dark* column: the cue its move is for, opened at its Cue tab's Move in dark. */
   const openDarkRef = useRef<(entryId: number) => void>(() => {})
+  const openDark = useCallback((entryId: number) => openDarkRef.current(entryId), [])
 
   const move = useCallback(
     (id: string, direction: -1 | 1) => orderStore.set(moveColumn(allColumns, id, direction, shown)),
@@ -757,6 +752,7 @@ export function StackTimeline({
         locked && field.cell != null
           ? {
               ...field,
+              sameRow: sameFieldRow,
               // Disabled, the cell takes no pointer; this lets a click select its row, as the row head's does.
               cell: (row, props) => (
                 <>
@@ -770,7 +766,7 @@ export function StackTimeline({
                 </>
               ),
             }
-          : field,
+          : { ...field, sameRow: sameFieldRow },
     )
     return [
       ...fixed,
@@ -782,6 +778,7 @@ export function StackTimeline({
         width: `${columnPx(column, filters.density)}px`,
         gutter: false,
         windowed: true,
+        sameRow: (a, b) => sameValue(a.entry, b.entry) && sameValue(cellDrawAt(a.draws, column.id), cellDrawAt(b.draws, column.id)),
         group: {
           key: column.kind,
           label: (
@@ -862,14 +859,14 @@ export function StackTimeline({
               bleed: true,
               value: () => undefined,
               display: (row: TimelineRow) => (
-                <TimelineDarkCell entryId={row.entry.entryId} dark={row.dark} onOpen={(entryId) => openDarkRef.current(entryId)} />
+                <TimelineDarkCell entryId={row.entry.entryId} dark={row.dark} onOpen={openDark} />
               ),
               dividerCell: (row: TimelineRow) => <TimelineDarkSegments marks={row.dark?.marks} lanes={row.dark?.lanes ?? 0} />,
             } satisfies SheetColumn<TimelineRow, string>,
           ]
         : []),
     ]
-  }, [darkShown, fields, filters.density, filters.family, locked, rigHeader, rigLoaded, rigWritable, shown, swatches])
+  }, [darkShown, fields, filters.density, filters.family, locked, openDark, rigHeader, rigLoaded, rigWritable, shown, swatches])
 
   const permission = useMemo(() => ({ entry: !locked, clear: !locked }), [locked])
   const copy = useCallback(
@@ -1212,7 +1209,7 @@ export function StackTimeline({
   const liveCue = liveRow == null ? null : cueOf(liveRow)
   const liveEdited = useCueEdited(projectId, liveCue?.id ?? -1)
   /** The selected cue rows, in row order — what the cue action set acts on; a marker is no cue. */
-  const actionRows = useMemo<CueActionRow[]>(
+  const selectedCues = useMemo<CueActionRow[]>(
     () =>
       selectedRows.filter((row) => isCueRow(row.entry)).map((row) => ({
         cueId: cueOf(row).id,
@@ -1223,10 +1220,9 @@ export function StackTimeline({
       })),
     [selectedRows, stack.id],
   )
+  const actionRows = useReused(selectedCues)
 
   const setFilters = (patch: Partial<typeof filters>) => timelineFiltersStore.set({ ...filters, ...patch })
-  const toggleKind = (kind: TimelineKind) =>
-    setFilters({ kinds: filters.kinds.includes(kind) ? filters.kinds.filter((k) => k !== kind) : [...filters.kinds, kind] })
 
   headerActionsRef.current = {
     move: (column, direction) => (column.kind === 'rig' ? rigHeader.move(column, direction) : move(column.id, direction)),
@@ -1260,6 +1256,10 @@ export function StackTimeline({
   // ── The context menu (D17): a right-click or a long press on a cell, carrying the bar's verbs. ──
   const [menu, setMenu] = useState<{ x: number; y: number; address: TimelineCellAddress } | null>(null)
   const [verbPopover, setVerbPopover] = useState<'replace' | 'settings' | null>(null)
+  // Held while a toggle empties the cells, so *Replace with…* keeps its button rather than mounting another.
+  const lastReplace = useRef(verbState.replace)
+  if (verbState.replace != null) lastReplace.current = verbState.replace
+  const replaced = lastReplace.current
   const verbsShown = selectedRows.length > 0 && (addresses.length > 0 || rigSelected.length > 0)
   const verbPopoverHasSubject =
     verbPopover == null ||
@@ -1315,11 +1315,11 @@ export function StackTimeline({
   )
 
   /** Adds rig columns, turning the Rig chip on so they show. */
-  const addRig = (targets: CueTarget[]) => {
+  const addRig = useStableCallback((targets: CueTarget[]) => {
     if (!rigWritable) return
     if (!locked && !filters.kinds.includes('rig')) setFilters({ kinds: [...filters.kinds, 'rig'] })
     writeRigRef.current((stored) => addRigColumns(stored, targets))
-  }
+  })
 
   const canArm = onSetStandby != null
   const arm = useStableCallback(onSetStandby)
@@ -1459,144 +1459,21 @@ export function StackTimeline({
     <div className="flex min-h-0 flex-1 flex-col" data-stack-timeline>
       <SaveBanner />
       {numberDialog}
-      {/* Row B: the filters (§4.3), per window, and + Column. */}
-      <div className={cn(CHROME_ROW_CLASS, 'overflow-x-auto')} data-timeline-filters>
-        <span className="shrink-0 text-[11px] uppercase tracking-wider text-muted-foreground">Show</span>
-        {TIMELINE_KINDS.map((kind) => {
-          const chip = (
-            <Button
-              key={kind}
-              variant="outline"
-              size="sm"
-              aria-pressed={filters.kinds.includes(kind)}
-              className={cn(
-                'h-7 shrink-0 gap-1.5 px-2 text-xs',
-                !filters.kinds.includes(kind) && 'text-muted-foreground opacity-60',
-                kind === 'scenery' && 'rounded-r-none',
-              )}
-              onClick={() => toggleKind(kind)}
-            >
-              <i aria-hidden className={cn('size-2 rounded-[2px]', KIND_SWATCH[kind])} />
-              {KIND_LABEL[kind]}
-              <span className="font-mono tabular-nums text-muted-foreground">
-                {kind === 'scenery' && counts.scenery < sceneryColumns.length ? `${counts.scenery}/${sceneryColumns.length}` : counts[kind]}
-              </span>
-            </Button>
-          )
-          if (kind !== 'scenery') return chip
-          return (
-            <div key={kind} className="inline-flex shrink-0" data-timeline-scenery-filter>
-              {chip}
-              <TimelineSceneryPick
-                columns={sceneryColumns}
-                hidden={hiddenScenery}
-                onChange={(next) => setFilters({ hiddenScenery: next })}
-              />
-            </div>
-          )
-        })}
-        {hiddenHere.length > 0 && (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-7 shrink-0 px-2 text-xs text-muted-foreground"
-            title={`Show the ${hiddenHere.length} column${hiddenHere.length === 1 ? '' : 's'} hidden from their header`}
-            onClick={() =>
-              setFilters({ hiddenColumns: Object.fromEntries(Object.entries(filters.hiddenColumns).filter(([id]) => id !== String(stack.id))) })
-            }
-            data-timeline-unhide
-          >
-            {hiddenHere.length} hidden · Show
-          </Button>
-        )}
-        <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-border" />
-        <div role="group" aria-label="Family" className="inline-flex shrink-0 items-center gap-0.5 rounded-md border bg-card p-0.5">
-          {[null, ...FAMILY_ORDER].map((family) => (
-            <button
-              key={family ?? 'all'}
-              type="button"
-              aria-pressed={filters.family === family}
-              onClick={() => setFilters({ family })}
-              className={cn(
-                'rounded px-2 py-0.5 text-xs',
-                filters.family === family ? 'bg-muted font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              {family == null ? 'All' : FAMILY_LABELS[family].singular}
-            </button>
-          ))}
-        </div>
-        <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-border" />
-        <Button
-          variant="outline"
-          size="sm"
-          aria-pressed={filters.selectionOnly}
-          disabled={selectionHeads.size === 0 && !filters.selectionOnly}
-          className={cn('h-7 shrink-0 gap-1.5 px-2 text-xs', filters.selectionOnly && 'border-primary text-foreground')}
-          onClick={() => setFilters({ selectionOnly: !filters.selectionOnly })}
-          title={selectionHeads.size === 0 ? 'Nothing is selected on the desk' : 'Only the columns that reach the desk selection'}
-        >
-          <Crosshair className="size-3.5" />
-          Selection only
-        </Button>
-        <span className="shrink-0 truncate text-[11px] text-muted-foreground">
-          {selectionHeads.size === 0 ? 'no desk selection' : `desk selection: ${selectionHeads.size} head${selectionHeads.size === 1 ? '' : 's'}`}
-        </span>
-        <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-border" />
-        <Button
-          variant="outline"
-          size="sm"
-          aria-pressed={filters.changesOnly}
-          className={cn('h-7 shrink-0 px-2 text-xs', filters.changesOnly && 'border-primary text-foreground')}
-          onClick={() => setFilters({ changesOnly: !filters.changesOnly })}
-          title="Dim every cell that is the same as the cue above, so each row reads as what its GO changes"
-          data-timeline-changes-only
-        >
-          Changes only
-        </Button>
-        <div role="group" aria-label="Density" className="inline-flex shrink-0 items-center gap-0.5 rounded-md border bg-card p-0.5">
-          {(['compact', 'wide'] as const).map((density) => (
-            <button
-              key={density}
-              type="button"
-              aria-pressed={filters.density === density}
-              onClick={() => setFilters({ density })}
-              className={cn(
-                'rounded px-2 py-0.5 text-xs',
-                filters.density === density ? 'bg-muted font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              {density === 'compact' ? 'Compact' : 'Wide'}
-            </button>
-          ))}
-        </div>
-        <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-border" />
-        <TimelineAddColumn
-          projectId={projectId}
-          deskTargets={deskSelection}
-          targetName={names.target}
-          onAdd={(column) => extraStore.set([...extras.filter((e) => extraColumnId(e) !== extraColumnId(column)), column])}
-          rigTargets={rigTargets}
-          rigTaken={rigTaken}
-          onAddRig={rigWritable ? (target) => addRig([target]) : undefined}
-        />
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-7 shrink-0 gap-1.5 px-2 text-xs"
-          disabled={selectionTargets.length === 0 || !rigWritable}
-          title={
-            selectionTargets.length === 0
-              ? 'Every fixture and group on the desk selection is a column already'
-              : `Add ${selectionTargets.map(names.target).join(', ')} as rig columns`
-          }
-          onClick={() => addRig(selectionTargets)}
-          data-timeline-add-selection
-        >
-          <Plus className="size-3.5" />
-          Selection
-        </Button>
-      </div>
+      <TimelineFilterBar
+        projectId={projectId}
+        stackId={stack.id}
+        counts={counts}
+        sceneryColumns={sceneryColumns}
+        hiddenHere={hiddenHere}
+        selectionHeads={selectionHeads.size}
+        deskSelection={deskSelection}
+        targetName={names.target}
+        rigTargets={rigTargets}
+        rigTaken={rigTaken}
+        selectionTargets={selectionTargets}
+        rigWritable={rigWritable}
+        onAddRig={addRig}
+      />
       <div className="@container">
         <SelectionBar
           rowLabel={selectedRows.length > 0 ? `${selectedRows.length} ${rowNoun}` : null}
@@ -1639,20 +1516,20 @@ export function StackTimeline({
                     state={verbState}
                     handlers={verbHandlers}
                     replacePopover={(trigger) =>
-                      verbState.replace == null || timeline == null ? (
+                      replaced == null || timeline == null ? (
                         trigger
                       ) : (
                         <TimelineReplacePopover
                           trigger={trigger}
                           projectId={projectId}
-                          column={verbState.replace.column}
-                          cueIds={verbState.replace.cueIds}
+                          column={replaced.column}
+                          cueIds={replaced.cueIds}
                           timeline={timeline}
                           deskTargets={deskSelection}
                           targetName={names.target}
                           cues={cuesWords}
                           onReplace={(op, label) => gesture([op], label)}
-                          open={verbPopover === 'replace'}
+                          open={verbPopover === 'replace' && verbState.replace != null}
                           onOpenChange={(open) => setVerbPopover(open ? 'replace' : null)}
                         />
                       )
@@ -1890,13 +1767,16 @@ export function StackTimeline({
           {dragScope}
         </div>
       )}
-      <UnlockShowDialog open={unlockAsked} onOpenChange={setUnlockAsked} onUnlock={() => onRequestUnlock?.()} />
+      <UnlockShowDialog open={unlockAsked} onOpenChange={setUnlockAsked} onUnlock={requestUnlock} />
     </div>
   )
 }
 
 /** Why a cell is read-only while the show is locked. */
 const LOCKED_REASON = 'The show is locked — unlock to edit'
+
+/** Whether a row draws the same cue fields: its cue, its state and where else the cue is. */
+const sameFieldRow = (a: TimelineRow, b: TimelineRow) => a.state === b.state && sameValue(a.entry, b.entry) && sameValue(a.places, b.places)
 
 /** The row head: the grip, the pip and the live row's fade bar. */
 const LEAD_COLUMN_PX = 64
@@ -2478,19 +2358,19 @@ function PaletteSwatch({ colour }: { colour: string }) {
   return <i aria-hidden data-swatch className="size-[9px] shrink-0 rounded-[2px]" style={{ background: colour }} />
 }
 
-function TimelineMarkerCell({ column, mark }: { column: TimelineColumn; mark: TimelineMarkerMark | undefined }) {
+const TimelineMarkerCell = memo(function TimelineMarkerCell({ column, mark }: { column: TimelineColumn; mark: TimelineMarkerMark | undefined }) {
   if (mark == null) return null
   if (column.kind === 'scenery') return mark.trackedLine ? <i aria-hidden className={TRACK_LINE_CLASS} data-timeline-through /> : null
   if (!mark.through) return null
   return <span aria-hidden data-timeline-through className={runSegmentClass(column.kind, { start: false, end: false })} />
-}
+}, sameValue)
 
 /**
  * One row of the *Dark* column (design §5.6): each move crossing it as a hatched segment in its
  * lane, the cue's own read-out where moves land (`☾ 6 · ▲ 1`, *Off · 4 live*), else `☾ 4 → Q12`
  * where a move starts. Read-only: a tap opens the cue the move is for at its Move in dark.
  */
-function TimelineDarkCell({
+const TimelineDarkCell = memo(function TimelineDarkCell({
   entryId,
   dark,
   onOpen,
@@ -2531,10 +2411,10 @@ function TimelineDarkCell({
       </button>
     </span>
   )
-}
+}, sameValue)
 
 /** The hatched segments of the moves crossing one row, a marker's included, each in its lane. */
-function TimelineDarkSegments({ marks, lanes }: { marks: readonly DarkSpanMark[] | undefined; lanes: number }) {
+const TimelineDarkSegments = memo(function TimelineDarkSegments({ marks, lanes }: { marks: readonly DarkSpanMark[] | undefined; lanes: number }) {
   if (marks == null || marks.length === 0 || lanes === 0) return null
   return (
     <>
@@ -2559,7 +2439,7 @@ function TimelineDarkSegments({ marks, lanes }: { marks: readonly DarkSpanMark[]
       ))}
     </>
   )
-}
+}, sameValue)
 
 function sceneryWords(state: SceneryState, transitionMs: number | null): string {
   const words = shortSceneryWords(undefined, state) || 'no state'
@@ -2581,75 +2461,7 @@ function cellTitle(column: TimelineColumn, cell: TimelineCell, cue: CueStackCueR
   return `${column.name} in ${at} — ${sceneryWords(filled.state, filled.transitionMs)}`
 }
 
-/**
- * The Scenery chip's menu: which of the stack's scenery elements this window shows. It writes the
- * hidden uuids, keeping those of elements this stack does not move, so another stack's pick stands.
- */
-function TimelineSceneryPick({
-  columns,
-  hidden,
-  onChange,
-}: {
-  columns: readonly TimelineColumn[]
-  hidden: ReadonlySet<string>
-  onChange: (hidden: string[]) => void
-}) {
-  const uuids = columns.flatMap((c) => (c.elementUuid == null ? [] : [c.elementUuid]))
-  const hiddenHere = uuids.filter((u) => hidden.has(u)).length
-  const set = (uuid: string, shown: boolean) =>
-    onChange(shown ? [...hidden].filter((u) => u !== uuid) : [...hidden, uuid])
-  const others = [...hidden].filter((u) => !uuids.includes(u))
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-7 w-6 shrink-0 rounded-l-none border-l-0 px-0"
-          aria-label="Choose the scenery shown"
-          disabled={uuids.length === 0}
-          title={
-            uuids.length === 0
-              ? 'This stack moves no scenery'
-              : hiddenHere === 0
-                ? 'Choose the scenery shown'
-                : `${hiddenHere} of ${uuids.length} scenery hidden`
-          }
-        >
-          <ChevronDown className="size-3.5" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="max-h-80 overflow-y-auto">
-        <DropdownMenuLabel className="text-xs">Scenery shown</DropdownMenuLabel>
-        {columns.map((column) =>
-          column.elementUuid == null ? null : (
-            <DropdownMenuCheckboxItem
-              key={column.id}
-              checked={!hidden.has(column.elementUuid)}
-              onCheckedChange={(checked) => set(column.elementUuid!, checked === true)}
-              onSelect={(e) => e.preventDefault()}
-            >
-              <span className="truncate">{column.name}</span>
-              <span className="ml-auto pl-3 text-xs text-muted-foreground">{column.sub}</span>
-            </DropdownMenuCheckboxItem>
-          ),
-        )}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem disabled={hiddenHere === 0} onSelect={(e) => (e.preventDefault(), onChange(others))}>
-          Show all
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          disabled={hiddenHere === uuids.length}
-          onSelect={(e) => (e.preventDefault(), onChange([...others, ...uuids]))}
-        >
-          Hide all
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  )
-}
-
-function TimelineLegend({ cues, markers, columns, dark }: { cues: number; markers: number; columns: number; dark: boolean }) {
+const TimelineLegend = memo(function TimelineLegend({ cues, markers, columns, dark }: { cues: number; markers: number; columns: number; dark: boolean }) {
   return (
     <SheetPage.Footer>
       <span>
@@ -2687,4 +2499,4 @@ function TimelineLegend({ cues, markers, columns, dark }: { cues: number; marker
       )}
     </SheetPage.Footer>
   )
-}
+})

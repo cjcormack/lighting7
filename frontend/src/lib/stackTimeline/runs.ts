@@ -1,5 +1,6 @@
 import type { StackTimeline } from '@/api/stackTimelineApi'
-import { cellAt, type TimelineCells } from './cells'
+import type { TimelineCells } from './cells'
+import { kept } from './kept'
 import type { TimelineCell, TimelineColumn, TimelineMarkerMark, TimelineRunMark } from './model'
 
 /**
@@ -56,56 +57,77 @@ export function runMarkAt(runs: TimelineRuns, entryId: number, columnId: string)
  * How every cell draws against its neighbours (§3.7): where a run starts and ends, a restart (↺)
  * where two run keys meet, a change in place (◆) where a run's settings move, and the tracked line
  * of a scenery element. Neighbours are the cues above and below, **across markers**: a marker is a
- * divider row the run passes through, never a break in it.
+ * divider row the run passes through, never a break in it. A cue's marks are the same object while its
+ * cells and its neighbours' are.
  */
 export function runs(timeline: StackTimeline, columns: readonly TimelineColumn[], cells: TimelineCells): TimelineRuns {
+  const rowOf = (entryId: number | undefined) => (entryId == null ? null : (cells.get(entryId) ?? NO_CELLS))
   const cueIds = timeline.entries.filter((e) => e.kind === 'CUE').map((e) => e.entryId)
   const out: TimelineRuns = { cue: new Map(), marker: new Map() }
 
   cueIds.forEach((entryId, i) => {
-    const marks = new Map<string, TimelineRunMark>()
-    for (const column of columns) {
-      const cell = cellAt(cells, entryId, column.id)
-      const above = i > 0 ? cellAt(cells, cueIds[i - 1], column.id) : null
-      const below = i < cueIds.length - 1 ? cellAt(cells, cueIds[i + 1], column.id) : null
-      if (column.kind === 'scenery') {
-        const trackedLine = cell.tracked != null || (cell.filled != null && above != null && carries(above))
-        if (cell.filled != null || trackedLine) marks.set(column.id, { ...NO_MARK, start: cell.filled != null, end: cell.filled != null, trackedLine })
-        continue
-      }
-      if (cell.filled == null) continue
-      const joinedAbove = above != null && joins(column, above, cell)
-      const joinedBelow = below != null && joins(column, cell, below)
-      const effect = cell.filled.kind === 'fx' ? cell.filled.effect : null
-      const aboveFx = above?.filled?.kind === 'fx' ? above.filled.effect : null
-      marks.set(column.id, {
-        start: !joinedAbove,
-        end: !joinedBelow,
-        restart: effect != null && aboveFx != null && !joinedAbove,
-        changed: effect != null && aboveFx != null && joinedAbove && !sameSettings(aboveFx.settings, effect.settings),
-        trackedLine: false,
-      })
-    }
-    out.cue.set(entryId, marks)
+    const [above, here, below] = [rowOf(cueIds[i - 1]), rowOf(entryId)!, rowOf(cueIds[i + 1])]
+    const make = () => cueMarks(columns, above, here, below)
+    // Two entries with no cells share one row, so only a row of its own can hold its marks.
+    out.cue.set(entryId, here === NO_CELLS ? make() : marksOfRow(here, [columns, above, below], make))
   })
 
+  let before: number | undefined
   timeline.entries.forEach((entry, index) => {
-    if (entry.kind !== 'MARKER') return
-    const before = [...timeline.entries.slice(0, index)].reverse().find((e) => e.kind === 'CUE')
-    const after = timeline.entries.slice(index + 1).find((e) => e.kind === 'CUE')
-    const marks = new Map<string, TimelineMarkerMark>()
-    for (const column of columns) {
-      const above = before ? cellAt(cells, before.entryId, column.id) : null
-      const below = after ? cellAt(cells, after.entryId, column.id) : null
-      if (column.kind === 'scenery') {
-        // From the cue above, or — with none above — from the stack's set, which the cue below tracks.
-        const trackedLine = above != null ? carries(above) : below?.tracked != null
-        if (trackedLine) marks.set(column.id, { through: false, trackedLine })
-      } else if (above != null && below != null && joins(column, above, below)) {
-        marks.set(column.id, { through: true, trackedLine: false })
-      }
+    if (entry.kind === 'CUE') {
+      before = entry.entryId
+      return
     }
-    out.marker.set(entry.entryId, marks)
+    const after = timeline.entries.slice(index + 1).find((e) => e.kind === 'CUE')?.entryId
+    out.marker.set(entry.entryId, markerMarks(columns, rowOf(before), rowOf(after)))
   })
   return out
+}
+
+type CellRow = ReadonlyMap<string, TimelineCell>
+const NO_CELLS: CellRow = new Map()
+const NO_CELL: TimelineCell = { filled: null, tracked: null }
+const marksOfRow = kept<CellRow, Map<string, TimelineRunMark>>()
+
+function cueMarks(columns: readonly TimelineColumn[], aboveRow: CellRow | null, row: CellRow, belowRow: CellRow | null): Map<string, TimelineRunMark> {
+  const marks = new Map<string, TimelineRunMark>()
+  for (const column of columns) {
+    const cell = row.get(column.id) ?? NO_CELL
+    const above = aboveRow && (aboveRow.get(column.id) ?? NO_CELL)
+    const below = belowRow && (belowRow.get(column.id) ?? NO_CELL)
+    if (column.kind === 'scenery') {
+      const trackedLine = cell.tracked != null || (cell.filled != null && above != null && carries(above))
+      if (cell.filled != null || trackedLine) marks.set(column.id, { ...NO_MARK, start: cell.filled != null, end: cell.filled != null, trackedLine })
+      continue
+    }
+    if (cell.filled == null) continue
+    const joinedAbove = above != null && joins(column, above, cell)
+    const joinedBelow = below != null && joins(column, cell, below)
+    const effect = cell.filled.kind === 'fx' ? cell.filled.effect : null
+    const aboveFx = above?.filled?.kind === 'fx' ? above.filled.effect : null
+    marks.set(column.id, {
+      start: !joinedAbove,
+      end: !joinedBelow,
+      restart: effect != null && aboveFx != null && !joinedAbove,
+      changed: effect != null && aboveFx != null && joinedAbove && !sameSettings(aboveFx.settings, effect.settings),
+      trackedLine: false,
+    })
+  }
+  return marks
+}
+
+function markerMarks(columns: readonly TimelineColumn[], aboveRow: CellRow | null, belowRow: CellRow | null): Map<string, TimelineMarkerMark> {
+  const marks = new Map<string, TimelineMarkerMark>()
+  for (const column of columns) {
+    const above = aboveRow && (aboveRow.get(column.id) ?? NO_CELL)
+    const below = belowRow && (belowRow.get(column.id) ?? NO_CELL)
+    if (column.kind === 'scenery') {
+      // From the cue above, or — with none above — from the stack's set, which the cue below tracks.
+      const trackedLine = above != null ? carries(above) : below?.tracked != null
+      if (trackedLine) marks.set(column.id, { through: false, trackedLine })
+    } else if (above != null && below != null && joins(column, above, below)) {
+      marks.set(column.id, { through: true, trackedLine: false })
+    }
+  }
+  return marks
 }

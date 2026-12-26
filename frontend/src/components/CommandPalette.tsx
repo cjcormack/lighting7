@@ -47,7 +47,7 @@ import CreateProjectDialog from "@/CreateProjectDialog"
 import ImportProjectDialog from "@/ImportProjectDialog"
 import { SelectByColourItems } from "@/components/fixtureColours/SelectByColour"
 import { useHistoryState } from "@/store/history"
-import { useHistoryMove } from "@/components/history/HistoryMove"
+import { pressHistoryKey } from "@/components/history/historyActions"
 import { historyActionLabel } from "@/components/history/HeaderUndoRedo"
 import { useUndoTop } from "@/hooks/useSaveState"
 import { undoShortcutLabel } from "@/components/history/undoKeys"
@@ -154,6 +154,38 @@ function GroupItem({ group, onSelect }: { group: GroupSummary; onSelect: () => v
         {group.memberCount} fixture{group.memberCount !== 1 ? "s" : ""}
       </span>
     </Command.Item>
+  )
+}
+
+/** Undo and Redo on their own, so a closed palette does not follow every edit. */
+function HistoryCommands({ run, className }: { run: (action: () => void) => void; className: string }) {
+  const history = useHistoryState()
+  const undoTop = useUndoTop(history.undo)
+  return (
+    <>
+      <Command.Item
+        value="Undo"
+        keywords={["undo", "take back", ...(undoTop ? [undoTop.label] : [])]}
+        disabled={undoTop == null}
+        onSelect={() => run(() => pressHistoryKey("undo"))}
+        className={className}
+      >
+        <Undo2 className="size-4 text-muted-foreground" />
+        <span className="flex-1 truncate">{historyActionLabel("undo", undoTop)}</span>
+        <kbd className="rounded border bg-muted px-1 py-0.5 font-mono text-[10px] text-muted-foreground">{undoShortcutLabel("undo")}</kbd>
+      </Command.Item>
+      <Command.Item
+        value="Redo"
+        keywords={["redo", ...(history.redo ? [history.redo.label] : [])]}
+        disabled={history.redo == null}
+        onSelect={() => run(() => pressHistoryKey("redo"))}
+        className={className}
+      >
+        <Redo2 className="size-4 text-muted-foreground" />
+        <span className="flex-1 truncate">{historyActionLabel("redo", history.redo)}</span>
+        <kbd className="rounded border bg-muted px-1 py-0.5 font-mono text-[10px] text-muted-foreground">{undoShortcutLabel("redo")}</kbd>
+      </Command.Item>
+    </>
   )
 }
 
@@ -285,10 +317,6 @@ export default function CommandPalette({ onApplyFx, onParkChannelAtValue, onSetC
     document.addEventListener("keydown", handler)
     return () => document.removeEventListener("keydown", handler)
   }, [handleOpenChange])
-
-  const history = useHistoryState()
-  const historyMove = useHistoryMove()
-  const undoTop = useUndoTop(history.undo)
 
   const runAction = (fn: () => void) => {
     handleOpenChange(false)
@@ -571,28 +599,7 @@ export default function CommandPalette({ onApplyFx, onParkChannelAtValue, onSetC
 
             {/* Undo, Redo and the History sheet (undo plan §4.6): what ⌘Z and ⇧⌘Z take, named. */}
             <Command.Group heading="History" className={groupClassName}>
-              <Command.Item
-                value="Undo"
-                keywords={["undo", "take back", ...(undoTop ? [undoTop.label] : [])]}
-                disabled={undoTop == null}
-                onSelect={() => runAction(() => void historyMove.undo())}
-                className={itemClassName}
-              >
-                <Undo2 className="size-4 text-muted-foreground" />
-                <span className="flex-1 truncate">{historyActionLabel("undo", undoTop)}</span>
-                <kbd className="rounded border bg-muted px-1 py-0.5 font-mono text-[10px] text-muted-foreground">{undoShortcutLabel("undo")}</kbd>
-              </Command.Item>
-              <Command.Item
-                value="Redo"
-                keywords={["redo", ...(history.redo ? [history.redo.label] : [])]}
-                disabled={history.redo == null}
-                onSelect={() => runAction(() => void historyMove.redo())}
-                className={itemClassName}
-              >
-                <Redo2 className="size-4 text-muted-foreground" />
-                <span className="flex-1 truncate">{historyActionLabel("redo", history.redo)}</span>
-                <kbd className="rounded border bg-muted px-1 py-0.5 font-mono text-[10px] text-muted-foreground">{undoShortcutLabel("redo")}</kbd>
-              </Command.Item>
+              <HistoryCommands run={runAction} className={itemClassName} />
               <Command.Item
                 value="Show history"
                 keywords={["history", "undo", "changes", "activity"]}

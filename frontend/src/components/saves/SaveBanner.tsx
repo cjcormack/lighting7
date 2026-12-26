@@ -1,7 +1,7 @@
 import { useLayoutEffect, useSyncExternalStore } from 'react'
 import { CircleAlert, LoaderCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { useSaveState } from '@/hooks/useSaveState'
+import { useAnyUnsaved, useSaveState } from '@/hooks/useSaveState'
 import { saveQueue, saveWords } from '@/lib/saveQueue'
 import { cn } from '@/lib/utils'
 
@@ -41,9 +41,9 @@ export function SaveBanner() {
 
 /** The same, for any other view of a window with changes not saved: moving there keeps them, and their warning. */
 export function WindowSaveBanner() {
-  const { count } = useSaveState()
+  const unsaved = useAnyUnsaved()
   const said = useSaidInView()
-  return said || count === 0 ? null : <SaveBannerBody />
+  return said || !unsaved ? null : <SaveBannerBody />
 }
 
 function SaveBannerBody() {

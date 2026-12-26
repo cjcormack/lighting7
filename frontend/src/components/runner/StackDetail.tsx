@@ -17,10 +17,10 @@ import {
 } from '@dnd-kit/sortable'
 import { sendShowEdit } from './sendShowEdit'
 import { drawnId } from '@/lib/showEdits/ledger'
-import { saveWords } from '@/lib/saveQueue'
 import { ignoreReportedError } from '@/store/errorToastMiddleware'
 import { SaveBanner } from '@/components/saves/SaveBanner'
-import { useSaveState } from '@/hooks/useSaveState'
+import { useReused } from '@/hooks/useReused'
+import { useSavesPaused } from '@/hooks/useSaveState'
 import { cn } from '@/lib/utils'
 import { SheetPage } from '@/components/sheet/SheetPage'
 import type { CueStack } from '@/api/cueStacksApi'
@@ -150,8 +150,7 @@ export function StackDetail({
   onShowAllCues,
   unsavedEntries,
 }: StackDetailProps) {
-  const saves = useSaveState()
-  const pausedReason = saves.paused ? saveWords(saves) : null
+  const pausedReason = useSavesPaused()
   // Band 0 is room for the Timeline. Until the stack is measured neither view of a remembered
   // Timeline is drawn, so a narrow desk never mounts the grid (and its read) it is about to drop.
   const [widthRef, widthBand] = useContainerBand(TIMELINE_WIDTH_FLOORS, UNMEASURED)
@@ -211,7 +210,7 @@ export function StackDetail({
     }
   }, [openedEntryId])
 
-  const placesByCue = useMemo(() => cuePlacesByCue(stacks ?? [stack]), [stacks, stack])
+  const placesByCue = useReused(useMemo(() => cuePlacesByCue(stacks ?? [stack]), [stacks, stack]))
   // Where each act starts in this stack (show-time plan §4), from the desk's timing map.
   const acts = useShowActs(projectId)
   const actDividers = useMemo(() => stackActDividers(stack.id, stack.cues, acts), [stack.id, stack.cues, acts])

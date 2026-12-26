@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react'
+import { useStableCallback } from '@/hooks/useStableCallback'
 import { AlertCircle, ArrowRight, Check, Clock, Hammer, Loader2, Play, Trash2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { CopyToProjectSheet } from '@/components/sheet/CopyToProjectSheet'
@@ -145,9 +146,9 @@ export function ScriptSheet({
     [checks, registeredBy],
   )
 
-  const openRow = useCallback((row: ScriptSheetRow) => {
+  const openRow = useStableCallback((row: ScriptSheetRow) => {
     if (row.script) onOpenScript(row.script)
-  }, [onOpenScript])
+  })
 
   const sheet = useSheet<ScriptSheetRow, ScriptColumnKey>({
     rows,

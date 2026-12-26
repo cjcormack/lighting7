@@ -6,6 +6,7 @@ import io.ktor.server.request.receive
 import io.ktor.server.resources.post
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -154,6 +155,8 @@ private suspend fun timelineAfter(
     val tracks = request.ops.any { (it["op"] as? JsonPrimitive)?.contentOrNull in TRACKING_OPS }
     return try {
         withContext(DbLane.screenRead()) { readStackCues(state, project, stackId, changed.toSet(), request.open.toSet(), tracks) }
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         log.warn("A timeline edit saved, but what it left could not be read", e)
         null

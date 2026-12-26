@@ -21,7 +21,7 @@ Two things outside this plan set part of its order:
 
 - [`cue-transitions-plan.md`](cue-transitions-plan.md) session 3 puts a strobe channel on a fading lane, so
   it waits for [`stepped-channels-plan.md`](stepped-channels-plan.md), which session 2 here designs.
-- [`ui-latency-plan.md`](ui-latency-plan.md) session 4 re-measures how long a cue edit delays a GO, which
+- [`ui-latency-plan.md`](completed/ui-latency-plan.md) session 4 re-measures how long a cue edit delays a GO, which
   session 6 here reads if it has landed.
 
 ## 2. Decisions
@@ -827,7 +827,7 @@ operator can change. The booked curtain is no guide on its own. Two of the panto
 ## 7. Explicitly out of scope
 
 - **A cue edit delaying the next GO.** `AP-EDIT-HOLDS-WRITER` was re-measured by
-  [`ui-latency-plan.md`](ui-latency-plan.md) session 4, which left it open. Its note is in
+  [`ui-latency-plan.md`](completed/ui-latency-plan.md) session 4, which left it open. Its note is in
   [`followups.md`](followups.md#ap-edit-holds-writer). [`go-latency-plan.md`](go-latency-plan.md) session 3 stops a GO waiting for
   the edit.
 - **Implementing a design here.** A design session's work belongs to the plan it hands to.

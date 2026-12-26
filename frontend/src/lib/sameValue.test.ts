@@ -33,4 +33,13 @@ describe('reuseById', () => {
     expect(after[1]).toEqual({ id: 'b', n: 2 })
     expect(reuseById(before, [{ id: 'b', n: 1 }, { id: 'a', n: 1 }])).toEqual([before[1], before[0]])
   })
+
+  it('takes an item given again as it was kept, though the kept one is another object', () => {
+    const kept = [{ id: 'a', parts: [1] }]
+    const parts = [1]
+    const given = [{ id: 'a', parts }]
+    expect(reuseById(kept, [{ id: 'a', parts }], given)[0]).toBe(kept[0])
+    expect(reuseById(kept, [{ id: 'a', parts: [2] }], given)[0]).toEqual({ id: 'a', parts: [2] })
+    expect(reuseById(kept, given, given)).toBe(kept)
+  })
 })

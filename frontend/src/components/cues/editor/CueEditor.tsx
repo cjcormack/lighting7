@@ -28,8 +28,7 @@ import { CueRowStoreProvider, useCueRowSaveState } from './CueRowStore'
 import { savedCue, saveCueWrite } from './queuedCueSave'
 import { cueField, useSentValue, type SentValue } from '@/hooks/useSentValue'
 import { entryField } from '@/lib/saveQueue/sentValues'
-import { useSaveState } from '@/hooks/useSaveState'
-import { saveWords } from '@/lib/saveQueue'
+import { useSavesPaused } from '@/hooks/useSaveState'
 import { readTypedCueNumber, useCueNumberPlacement } from '@/components/cues/CueNumberPlacement'
 import { CueValuesGrid } from './CueValuesGrid'
 import { CueValuesViewProvider } from './CueValuesView'
@@ -123,8 +122,7 @@ export function CueEditor({
   const lockReason = locked ? LOCKED_TITLE : cue?.canEdit === false ? NOT_CURRENT_TITLE : null
   const readOnly = lockReason != null
   // A pause closes the fields but not the store behind them, which still takes what was typed before it.
-  const saves = useSaveState()
-  const pausedReason = saves.paused ? saveWords(saves) : null
+  const pausedReason = useSavesPaused()
   const readOnlyReason = lockReason ?? pausedReason
   // Ids for this editor alone: two editors of one cue can be open at once (a cue twice in a stack,
   // a card under the fixture sheet's).
@@ -201,10 +199,10 @@ export function CueEditor({
                 />
               </TabsContent>
               <TabsContent value="scenery" className="p-3" title={pausedReason ?? undefined}>
-                <SceneryTab cue={cue} projectId={projectId} locked={readOnly} paused={saves.paused} idBase={idBase} />
+                <SceneryTab cue={cue} projectId={projectId} locked={readOnly} paused={pausedReason != null} idBase={idBase} />
               </TabsContent>
               <TabsContent value="events" className="p-3" title={pausedReason ?? undefined}>
-                <EventsTab cue={cue} projectId={projectId} locked={readOnly} paused={saves.paused} idBase={idBase} />
+                <EventsTab cue={cue} projectId={projectId} locked={readOnly} paused={pausedReason != null} idBase={idBase} />
               </TabsContent>
               <TabsContent value="cue" className="p-3" title={pausedReason ?? undefined}>
                 <CueTab

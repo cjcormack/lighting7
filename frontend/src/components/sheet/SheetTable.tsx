@@ -18,8 +18,9 @@ import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { useScrollEdges } from '@/hooks/useScrollEdges'
+import { useReused } from '@/hooks/useReused'
 import { useStableCallback } from '@/hooks/useStableCallback'
-import { cellSelectionClass, type CellSelectionJoin } from './cellSelection'
+import { cellSelectionClass } from './cellSelection'
 import { describeCellScope, type CellClickEvent, type CellRef, type RowId } from './cellSelectionModel'
 import { useCellMarquee } from './useCellMarquee'
 import type { CellSelection } from './useCellSelection'
@@ -284,9 +285,11 @@ export function SheetTable<Row extends SheetRow, C extends string>({
   // a row the selection touches is handed the selection.
   const onEmptyCellClick = useStableCallback(onBackgroundClick)
   const onRowPress = useStableCallback(onRowClick)
-  const onCellPress = useStableCallback(onBeginCellEdit)
-  const onCommit = useStableCallback(onCellCommit)
-  const batchRowsOf = useStableCallback(batchRowsFor) as typeof batchRowsFor
+  // A cell its row's change left alone (`SheetColumn.sameRow`) still holds the row it drew.
+  const rowNow = (row: Row) => rows.find((r) => r.id === row.id) ?? row
+  const onCellPress = useStableCallback((row: Row, col: C, event?: CellClickEvent) => onBeginCellEdit(rowNow(row), col, event))
+  const onCommit = useStableCallback((row: Row, col: C, value: unknown) => onCellCommit(rowNow(row), col, value))
+  const batchRowsOf = useStableCallback((row: Row, col: C) => batchRowsFor(rowNow(row), col)) as typeof batchRowsFor
   const selection = useMemo<SheetSelectionView<Row, C>>(
     () => ({ isCellSelected: cellSelection.isSelected, cells: cellSelection.cells, batchCountFor, skippedFor }),
     [batchCountFor, cellSelection.cells, cellSelection.isSelected, skippedFor],
@@ -317,7 +320,8 @@ export function SheetTable<Row extends SheetRow, C extends string>({
     useSensor(PointerSensor, POINTER_SENSOR_OPTIONS),
     useSensor(KeyboardSensor),
   )
-  const rowIds = useMemo(() => rows.map((row) => row.id), [rows])
+  // A new list redraws every sortable row, so it is new only when the rows or their order are.
+  const rowIds = useReused(useMemo(() => rows.map((row) => row.id), [rows]))
   const scrollToIndexAuto = useCallback(
     (index: number) => virtualizer.scrollToIndex(index, { align: 'auto' }),
     [virtualizer],
@@ -446,63 +450,59 @@ export function SheetTable<Row extends SheetRow, C extends string>({
               const below = rows[virtualRow.index + 1]
               const rowSelected = row.divider == null && isSelected(row.id)
               const touched = rowSelected || cellRowIds.has(row.id)
-              const view = (dragHandle?: SheetDragHandle) => (
-                <SheetRowView
-                  row={row}
-                  columns={columns}
-                  firstColumn={firstColumn}
-                  selectsRows={selectsRows}
-                  gridTemplateColumns={gridTemplateColumns}
-                  mounted={mounted}
-                  selected={rowSelected}
-                  rowClass={rowClass?.(row)}
-                  onRowClick={onRowPress}
-                  onBeginCellEdit={onCellPress}
-                  onCellCommit={onCommit}
-                  batchNoun={batchNoun}
-                  batchRowsFor={batchRowsOf}
-                  cellDisabled={cellDisabled}
-                  selection={touched ? selection : null}
-                  aboveRow={touched ? (above ?? null) : null}
-                  belowRow={touched ? (below ?? null) : null}
-                  bandStarts={bandStarts}
-                  pinLeft={pinLeft}
-                  dividerCells={dividerCells}
-                  autoOpenCol={autoOpenCell?.rowId === row.id ? autoOpenCell.col : null}
-                  autoOpenSeed={autoOpenCell?.rowId === row.id ? autoOpenCell.seed : null}
-                  autoOpenAtButton={autoOpenCell?.rowId === row.id && autoOpenCell.atButton}
-                  autoCloseCol={closeCell?.rowId === row.id ? closeCell.col : null}
-                  editorAnchorRef={editorAnchorRef}
-                  onEmptyCellClick={onEmptyCellClick}
-                  dragHandle={dragHandle}
-                />
-              )
+              const view: SheetRowViewProps<Row, C> = {
+                row,
+                columns,
+                firstColumn,
+                selectsRows,
+                gridTemplateColumns,
+                mounted,
+                selected: rowSelected,
+                rowClass: rowClass?.(row),
+                onRowClick: onRowPress,
+                onBeginCellEdit: onCellPress,
+                onCellCommit: onCommit,
+                batchNoun,
+                batchRowsFor: batchRowsOf,
+                cellDisabled,
+                selection: touched ? selection : null,
+                aboveRow: touched ? (above ?? null) : null,
+                belowRow: touched ? (below ?? null) : null,
+                bandStarts,
+                pinLeft,
+                dividerCells,
+                autoOpenCol: autoOpenCell?.rowId === row.id ? autoOpenCell.col : null,
+                autoOpenSeed: autoOpenCell?.rowId === row.id ? autoOpenCell.seed : null,
+                autoOpenAtButton: autoOpenCell?.rowId === row.id && autoOpenCell.atButton === true,
+                autoCloseCol: closeCell?.rowId === row.id ? closeCell.col : null,
+                editorAnchorRef,
+                onEmptyCellClick,
+              }
               // The branch is the *sheet's*, not the row's — `rowDrag` is either given for the life
-              // of this table or never — so the hooks inside `SortableVirtualRow` keep a stable
+              // of this table or never — so the hooks inside `SortableSheetRow` keep a stable
               // order across every render and every row.
               return rowDrag ? (
-                <SortableVirtualRow
+                <SortableSheetRow
                   key={row.id}
-                  id={row.id}
+                  {...view}
                   start={virtualRow.start}
                   height={rowHeight}
-                  disabled={!rowDrag.enabled}
-                  pinned={rowDrag.canDrag?.(row) === false}
+                  dragOff={!rowDrag.enabled}
+                  held={rowDrag.canDrag?.(row) === false}
                   carrying={groupDrag?.activeId === row.id ? groupDrag.group.size - 1 : 0}
                   dimmed={groupDrag != null && groupDrag.activeId !== row.id && groupDrag.group.has(row.id)}
                   dropEdge={dropEdgeOf(row.id)}
-                  render={view}
                 />
               ) : (
                 <div
                   key={row.id}
                   className="absolute inset-x-0"
                   // The virtualiser's own recommendation, and untouched: a sheet with no row drag
-                  // has nothing else competing for `transform`. See `SortableVirtualRow` for why the
+                  // has nothing else competing for `transform`. See `SortableSheetRow` for why the
                   // sortable branch cannot use it.
                   style={{ height: `${rowHeight}px`, transform: `translateY(${virtualRow.start}px)` }}
                 >
-                  {view()}
+                  <SheetRowView {...view} />
                 </div>
               )
             })}
@@ -751,32 +751,32 @@ function SheetRowsDnd({
  * dnd-kit measures, and that is the positioned wrapper. Order matters: the virtualiser's offset is
  * where the row lives, the sortable transform is where the drag has taken it from there.
  */
-function SortableVirtualRow({
-  id,
+function SortableSheetRowInner<Row extends SheetRow, C extends string>({
   start,
   height,
-  disabled,
-  pinned,
+  dragOff,
+  held,
   carrying,
   dimmed,
   dropEdge,
-  render,
-}: {
-  id: RowId
+  ...view
+}: SheetRowViewProps<Row, C> & {
   start: number
   height: number
-  disabled: boolean
-  pinned: boolean
+  /** The sheet's drag is off for now. */
+  dragOff: boolean
+  /** This row never drags (`rowDrag.canDrag`). */
+  held: boolean
   carrying: number
   dimmed: boolean
   dropEdge: 'top' | 'bottom' | null
-  render: (handle?: SheetDragHandle) => React.ReactNode
 }) {
+  const fixed = dragOff || held
   const { setNodeRef, setActivatorNodeRef, listeners, attributes, transform, transition, isDragging } =
-    useSortable({ id, disabled: { draggable: disabled || pinned, droppable: disabled || pinned } })
+    useSortable({ id: view.row.id, disabled: { draggable: fixed, droppable: fixed } })
   const handle = useMemo<SheetDragHandle | undefined>(
     () =>
-      disabled || pinned
+      fixed
         ? undefined
         : {
             ref: setActivatorNodeRef,
@@ -785,7 +785,7 @@ function SortableVirtualRow({
             isDragging,
             carrying,
           },
-    [attributes, carrying, disabled, isDragging, listeners, pinned, setActivatorNodeRef],
+    [attributes, carrying, fixed, isDragging, listeners, setActivatorNodeRef],
   )
   return (
     <div
@@ -810,7 +810,7 @@ function SortableVirtualRow({
       {/* No handle while the drag is off: a grip that cannot be dragged is worse than no grip, and
           `disabled` on the sortable is what makes the drag genuinely impossible rather than merely
           unadvertised — both halves are needed, as `StackDetail` found. */}
-      {render(handle)}
+      <SheetRowView {...view} dragHandle={handle} />
       {dropEdge && (
         <div
           aria-hidden="true"
@@ -821,6 +821,8 @@ function SortableVirtualRow({
     </div>
   )
 }
+
+const SortableSheetRow = React.memo(SortableSheetRowInner) as typeof SortableSheetRowInner
 
 /**
  * The grip. Only where the surface armed the drag — a disabled sortable renders none at all, since
@@ -1114,50 +1116,35 @@ function SheetRowViewInner<Row extends SheetRow, C extends string>({
         const skipped = inBatch ? (selection?.skippedFor?.(row, column.key) ?? null) : null
         const drawsSelected = (neighbour: Row | null) =>
           neighbour != null && takesValue(column, neighbour) && selection?.isCellSelected(neighbour.id, column.key) === true
-        const join: CellSelectionJoin | undefined = selectedCell
-          ? { above: drawsSelected(aboveRow), below: drawsSelected(belowRow) }
-          : undefined
-        const props: SheetCellProps<unknown> = {
-          value,
-          label: column.label,
-          batchCount,
-          batchLabel: batchLabelOf(batchCount, batchNoun),
-          batchRows: () => batchRowsFor(row, column.key),
-          skipped,
-          disabled,
-          autoOpen: autoOpenCol === column.key,
-          autoClose: autoCloseCol === column.key,
-          anchorAtButton: autoOpenCol === column.key && autoOpenAtButton,
-          keyboardSeed: autoOpenCol === column.key ? autoOpenSeed : null,
-          selectionEmpty: selection == null,
-          editorAnchorRef,
-          onBeginEdit: (event) => onBeginCellEdit(row, column.key, event),
-          onCommit: (next) => onCellCommit(row, column.key, next),
-        }
+        const pinned = pinLeft.has(column.key)
         return (
-          <div
+          <SheetCellView
             key={column.key}
-            data-cell={column.key}
-            className={cn(
-              // The marks gutter: 18px on the right for the corner glyphs, the same number the
-              // programmer's cells reserve — see `FixturesTable`. A column that draws no glyph
-              // asks for none and is padded evenly instead, so its own border and the selection
-              // overlay are one box — see `SheetColumn.gutter`.
-              'relative h-full min-w-0',
-              column.gutter === false ? 'p-0.5' : 'py-0.5 pr-[18px]',
-              column.cellClass?.(row),
-              bandStarts.has(column.key) && 'border-l border-border',
-              cellSelectionClass(selectedCell, column.gutter !== false, false, join),
-              // Read-only for the pointer; the cell's trigger takes `disabled` for the keyboard.
-              disabled && 'pointer-events-none',
-              pinLeft.has(column.key) && pinnedRowCellClass(selected),
-            )}
-            {...place}
-            title={column.cellTitle?.(row)}
-          >
-            {pinLeft.has(column.key) && <PinnedRowTint rowClass={rowClass} />}
-            {column.cell(row, props)}
-          </div>
+            row={row}
+            column={column}
+            value={value}
+            index={mounted == null ? null : index}
+            pinLeft={pinLeft}
+            bandStart={bandStarts.has(column.key)}
+            selected={selectedCell}
+            joinAbove={selectedCell && drawsSelected(aboveRow)}
+            joinBelow={selectedCell && drawsSelected(belowRow)}
+            rowSelected={pinned && selected}
+            rowClass={pinned ? rowClass : undefined}
+            batchCount={batchCount}
+            batchNoun={batchNoun}
+            skipped={skipped}
+            disabled={disabled}
+            selectionEmpty={selection == null}
+            autoOpen={autoOpenCol === column.key}
+            autoClose={autoCloseCol === column.key}
+            anchorAtButton={autoOpenCol === column.key && autoOpenAtButton}
+            keyboardSeed={autoOpenCol === column.key ? autoOpenSeed : null}
+            editorAnchorRef={editorAnchorRef}
+            onBeginCellEdit={onBeginCellEdit}
+            onCellCommit={onCellCommit}
+            batchRowsFor={batchRowsFor}
+          />
         )
       })}
     </div>
@@ -1165,6 +1152,105 @@ function SheetRowViewInner<Row extends SheetRow, C extends string>({
 }
 
 const SheetRowView = React.memo(SheetRowViewInner) as typeof SheetRowViewInner
+
+interface SheetCellViewProps<Row extends SheetRow, C extends string>
+  extends Pick<SheetCellProps<unknown>, 'batchCount' | 'disabled' | 'autoOpen' | 'autoClose' | 'anchorAtButton' | 'keyboardSeed' | 'selectionEmpty' | 'editorAnchorRef'>,
+    Pick<SheetRowViewProps<Row, C>, 'row' | 'rowClass' | 'pinLeft' | 'batchNoun' | 'batchRowsFor' | 'onBeginCellEdit' | 'onCellCommit'> {
+  column: SheetColumn<Row, C>
+  value: unknown
+  /** The column's index where only some are mounted, else null (`placeProps`). */
+  index: number | null
+  bandStart: boolean
+  selected: boolean
+  joinAbove: boolean
+  joinBelow: boolean
+  /** Whether its row is selected, which a pinned cell draws for itself. */
+  rowSelected: boolean
+  skipped: string | null
+}
+
+function SheetCellViewInner<Row extends SheetRow, C extends string>({
+  row,
+  column,
+  value,
+  index,
+  pinLeft,
+  bandStart,
+  selected,
+  joinAbove,
+  joinBelow,
+  rowSelected,
+  rowClass,
+  batchCount,
+  batchNoun,
+  skipped,
+  disabled,
+  selectionEmpty,
+  autoOpen,
+  autoClose,
+  anchorAtButton,
+  keyboardSeed,
+  editorAnchorRef,
+  onBeginCellEdit,
+  onCellCommit,
+  batchRowsFor,
+}: SheetCellViewProps<Row, C>) {
+  const pinned = pinLeft.has(column.key)
+  return (
+    <div
+      data-cell={column.key}
+      className={cn(
+        // The marks gutter: 18px on the right for the corner glyphs, the same number the
+        // programmer's cells reserve — see `FixturesTable`. A column that draws no glyph
+        // asks for none and is padded evenly instead, so its own border and the selection
+        // overlay are one box — see `SheetColumn.gutter`.
+        'relative h-full min-w-0',
+        column.gutter === false ? 'p-0.5' : 'py-0.5 pr-[18px]',
+        column.cellClass?.(row),
+        bandStart && 'border-l border-border',
+        cellSelectionClass(selected, column.gutter !== false, false, selected ? { above: joinAbove, below: joinBelow } : undefined),
+        // Read-only for the pointer; the cell's trigger takes `disabled` for the keyboard.
+        disabled && 'pointer-events-none',
+        pinned && pinnedRowCellClass(rowSelected),
+      )}
+      {...placeProps(pinLeft, column.key, index)}
+      title={column.cellTitle?.(row)}
+    >
+      {pinned && <PinnedRowTint rowClass={rowClass} />}
+      {column.cell?.(row, {
+        value,
+        label: column.label,
+        batchCount,
+        batchLabel: batchLabelOf(batchCount, batchNoun),
+        batchRows: () => batchRowsFor(row, column.key),
+        skipped,
+        disabled,
+        autoOpen,
+        autoClose,
+        anchorAtButton,
+        keyboardSeed,
+        selectionEmpty,
+        editorAnchorRef,
+        onBeginEdit: (event) => onBeginCellEdit(row, column.key, event),
+        onCommit: (next) => onCellCommit(row, column.key, next),
+      })}
+    </div>
+  )
+}
+
+/** Every prop the same, a row that draws the same in this column counting as one ([SheetColumn.sameRow]). */
+function sameCellProps<Row extends SheetRow, C extends string>(
+  before: Readonly<SheetCellViewProps<Row, C>>,
+  now: Readonly<SheetCellViewProps<Row, C>>,
+): boolean {
+  return (Object.keys(now) as (keyof typeof now)[]).every(
+    (key) =>
+      Object.is(before[key], now[key]) ||
+      (key === 'row' && before.column === now.column && now.column.sameRow?.(before.row, now.row) === true),
+  )
+}
+
+const SheetCellView = React.memo(SheetCellViewInner, sameCellProps) as typeof SheetCellViewInner
 
 /** A pinned column's cell: opaque over the columns scrolling under it. */
 const SHEET_PINNED_CELL_CLASS = 'sticky z-10 bg-background'

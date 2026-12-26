@@ -26,6 +26,7 @@ export { runs, joins, runMarkAt, sameSettings, type TimelineRuns } from './runs'
 export {
   cellDrawAt,
   cueRowDraws,
+  cuesOfCells,
   darkRowDraw,
   markerRowMarks,
   type TimelineCellDraw,

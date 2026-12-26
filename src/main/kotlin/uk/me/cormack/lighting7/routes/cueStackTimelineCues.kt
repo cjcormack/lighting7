@@ -5,9 +5,15 @@ import io.ktor.resources.Resource
 import io.ktor.server.resources.get
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.Serializable
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import uk.me.cormack.lighting7.models.*
+import uk.me.cormack.lighting7.show.Show
 import uk.me.cormack.lighting7.state.State
 
 /**
@@ -57,25 +63,37 @@ internal fun Route.routeApiRestCueStackTimelineCues(state: State) {
 internal fun idsIn(list: String?): Set<Int>? =
     list.orEmpty().split(',').filter { it.isNotBlank() }.map { it.trim().toIntOrNull() ?: return null }.toSet()
 
-/** [cues] of a stack, [open] of them whole; [tracks] where their scenery may have moved. */
-internal fun readStackCues(state: State, project: DaoProject, stackId: Int, cues: Set<Int>, open: Set<Int>, tracks: Boolean): StackCuesDto {
+/**
+ * [cues] of a stack, [open] of them whole; [tracks] where their scenery may have moved. The reads run side
+ * by side, so on the screen-read lane an answer takes about as long as its slowest one.
+ */
+internal suspend fun readStackCues(
+    state: State,
+    project: DaoProject,
+    stackId: Int,
+    cues: Set<Int>,
+    open: Set<Int>,
+    tracks: Boolean,
+): StackCuesDto = coroutineScope {
     val show = state.show.takeIf { state.isCurrentProject(project) }
 
     // One transaction each, as the reads have: a Look's rows loaded by one cannot be read in order by the next.
-    fun <T> read(block: (DaoCueStack) -> T): T = transaction(state.database) { block(DaoCueStack[stackId]) }
-    return StackCuesDto(
-        rows = read { stackRowsOf(it, cues) },
-        entries = read { cueStackTimeline(it, project, show?.fixtures, state.show.fxRegistry, only = cues.takeUnless { tracks }).entries },
-        rigEntries = read { stackRigRead(state, it, RigScope.of(project), show, only = cues).entries },
-        moveInDark = read { stackMoveInDarkPlan(state, it, rigLoaded = show != null) },
-        cues = open.intersect(cues).mapNotNull { cueId ->
-            val details = transaction(state.database) {
-                DaoCue.findById(cueId)?.takeIf { it.project.id == project.id }
-                    ?.toCueDetails(show != null, state.show.fixtures, references = state.show.paletteReferences)
-            }
-            details?.let { OpenCueDto(it, if (show == null) null else cookedCue(state, project, cueId)) }
-        },
-    )
+    fun <T> read(block: (DaoCueStack) -> T): Deferred<T> =
+        async(Dispatchers.IO) { transaction(state.database) { block(DaoCueStack[stackId]) } }
+    val moveInDark = read { stackMoveInDarkPlan(state, it, rigLoaded = show != null) }
+    val rows = read { stackRowsOf(it, cues) }
+    val entries = read { cueStackTimeline(it, project, show?.fixtures, state.show.fxRegistry, only = cues.takeUnless { tracks }).entries }
+    val rigEntries = read { stackRigRead(state, it, RigScope.of(project), show, only = cues).entries }
+    val whole = open.intersect(cues).map { cueId -> async(Dispatchers.IO) { openCue(state, project, cueId, show) } }
+    StackCuesDto(rows.await(), entries.await(), rigEntries.await(), moveInDark.await(), whole.awaitAll().filterNotNull())
+}
+
+private fun openCue(state: State, project: DaoProject, cueId: Int, show: Show?): OpenCueDto? {
+    val details = transaction(state.database) {
+        DaoCue.findById(cueId)?.takeIf { it.project.id == project.id }
+            ?.toCueDetails(show != null, state.show.fixtures, references = state.show.paletteReferences)
+    } ?: return null
+    return OpenCueDto(details, if (show == null) null else cookedCue(state, project, cueId))
 }
 
 @Resource("/cues")

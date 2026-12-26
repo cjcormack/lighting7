@@ -1,5 +1,6 @@
-import type { StackTimeline, TimelineLayer } from '@/api/stackTimelineApi'
+import type { StackTimeline, TimelineEntry, TimelineLayer } from '@/api/stackTimelineApi'
 import { fxColumnId, layerColumnId, layerTargets, sceneryColumnId } from './columns'
+import { kept } from './kept'
 import type { TimelineCell, TimelineColumn } from './model'
 
 /** A mask family as one letter: `C` a Colour-only layer, `IP` Intensity and Position. */
@@ -46,35 +47,41 @@ export function cellAt(cells: TimelineCells, entryId: number, columnId: string):
  * two cells, one rank), an ad-hoc effect its signature's, a scenery change its element's, and a
  * state tracked into the cue marks the element's cell even where the cue changes nothing. Where one
  * cue layers a record twice on one target, the upper layer is the one drawn. Only [columns] are
- * filled, so a filtered list costs nothing for what it hides.
+ * filled, so a filtered list costs nothing for what it hides. An entry's cells are the same object while
+ * it and [columns] are.
  */
 export function cells(timeline: StackTimeline, columns: readonly TimelineColumn[]): TimelineCells {
   const wanted = new Set(columns.map((c) => c.id))
   const out: TimelineCells = new Map()
   for (const entry of timeline.entries) {
-    if (entry.kind !== 'CUE') continue
-    const row = new Map<string, TimelineCell>()
-    entry.layers.forEach((layer, index) => {
-      for (const target of layerTargets(layer)) {
-        const id = layerColumnId(layer, target)
-        if (!wanted.has(id)) continue
-        row.set(id, { filled: { kind: 'layer', layer, rank: layer.rank ?? index + 1, glyphs: layerGlyphs(layer) }, tracked: null })
-      }
-    })
-    for (const effect of entry.fx) {
-      const id = fxColumnId(effect)
-      if (wanted.has(id) && !row.has(id)) row.set(id, { filled: { kind: 'fx', effect }, tracked: null })
-    }
-    for (const change of entry.scenery) {
-      const id = sceneryColumnId(change.elementUuid)
-      if (wanted.has(id)) row.set(id, { filled: { kind: 'scenery', state: change.state, transitionMs: change.transitionMs }, tracked: null })
-    }
-    for (const tracked of entry.trackedScenery) {
-      const id = sceneryColumnId(tracked.elementUuid)
-      if (!wanted.has(id)) continue
-      row.set(id, { filled: row.get(id)?.filled ?? null, tracked: tracked.state })
-    }
-    out.set(entry.entryId, row)
+    if (entry.kind === 'CUE') out.set(entry.entryId, cellsOfEntry(entry, [columns], () => cueCells(entry, wanted)))
   }
   return out
+}
+
+const cellsOfEntry = kept<TimelineEntry, Map<string, TimelineCell>>()
+
+function cueCells(entry: TimelineEntry, wanted: ReadonlySet<string>): Map<string, TimelineCell> {
+  const row = new Map<string, TimelineCell>()
+  entry.layers.forEach((layer, index) => {
+    for (const target of layerTargets(layer)) {
+      const id = layerColumnId(layer, target)
+      if (!wanted.has(id)) continue
+      row.set(id, { filled: { kind: 'layer', layer, rank: layer.rank ?? index + 1, glyphs: layerGlyphs(layer) }, tracked: null })
+    }
+  })
+  for (const effect of entry.fx) {
+    const id = fxColumnId(effect)
+    if (wanted.has(id) && !row.has(id)) row.set(id, { filled: { kind: 'fx', effect }, tracked: null })
+  }
+  for (const change of entry.scenery) {
+    const id = sceneryColumnId(change.elementUuid)
+    if (wanted.has(id)) row.set(id, { filled: { kind: 'scenery', state: change.state, transitionMs: change.transitionMs }, tracked: null })
+  }
+  for (const tracked of entry.trackedScenery) {
+    const id = sceneryColumnId(tracked.elementUuid)
+    if (!wanted.has(id)) continue
+    row.set(id, { filled: row.get(id)?.filled ?? null, tracked: tracked.state })
+  }
+  return row
 }

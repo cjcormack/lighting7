@@ -4,6 +4,7 @@ import type { StackCues, StackTimeline, TimelineEditOp, TimelineEntry, TimelineF
 import { fxColumnId, layerColumnId, layerTargets, recordColumnId, sceneryColumnId } from './columns'
 import { Coverage, targetKeyOf } from './coverage'
 import { editedCues } from './edits'
+import { kept } from './kept'
 import { isLayerOf } from './layerPress'
 import { predictEdit, type PredictContext, type PredictIds, type Prediction } from './predict'
 import { rigColumnId } from './rig'
@@ -65,6 +66,14 @@ const WINDOW = Math.floor(Math.random() * 2 ** 31)
 let lastId = 0
 /** The desk's ids for rows this window's edits have made, on whichever stack. */
 const made = new Map<number | string, number | string>()
+/** Moves with [made]. */
+let knownIds = 0
+
+function madeRow(id: number | string, real: number | string) {
+  if (made.get(id) === real) return
+  made.set(id, real)
+  knownIds++
+}
 
 /** The ids of the rows an edit makes, the same ones however often it is worked out. */
 class EditIds implements PredictIds {
@@ -115,6 +124,11 @@ export class TimelineLedger {
   private readonly listeners = new Set<() => void>()
   private version = 0
   private drawn: TimelineView | null = null
+  /** [drawn]'s timeline before its entries were swapped for those last drawn: what the next edit is worked out over. */
+  private edited: StackTimeline | undefined
+  private readonly predictions = kept<EditIds, Prediction>()
+  /** What [base] last answered, and for which reads and answers. */
+  private basis: { reads: TimelineReads; answers: Answered[]; value: TimelineReads } | null = null
 
   readonly subscribe = (fn: () => void): (() => void) => {
     this.listeners.add(fn)
@@ -147,7 +161,8 @@ export class TimelineLedger {
 
   /** Adds an edit over what is drawn. */
   add(ops: readonly TimelineEditOp[]): PendingEdit {
-    const { timeline, rig } = this.view()
+    const { rig } = this.view()
+    const timeline = this.edited
     const cues = editedCues(ops)
     const ids = new EditIds()
     const named = new Set(ops.flatMap((op) => cellsOf(op, timeline, rig)))
@@ -155,7 +170,7 @@ export class TimelineLedger {
       layer.heads
         .flatMap((head) => [head, ...(this.ctx?.rig.cellsOf(head) ?? [])])
         .map((head) => `${cueId}|${layer.source.kind}:${layer.source.id}|${head}`)
-    const left = timeline == null || this.ctx == null ? timeline : predictEdit(timeline, this.withKnownIds(ops).value, this.ctx, ids).timeline
+    const left = timeline == null || this.ctx == null ? timeline : this.predict(ops, ids, timeline, this.ctx).timeline
     const cells = new Set([...named, ...layersMoved(cues, timeline, left, layerCells)])
     const heads = new Set(layersMoved(cues, timeline, left, layerHeads))
     const pressed = new Set(layersMoved(cues, timeline, left, layerHeads, ops.flatMap(pressedBy)))
@@ -242,7 +257,7 @@ export class TimelineLedger {
   sending(edit: PendingEdit): void {
     if (edit.sentOver != null) return
     const { timeline, rig } = this.base()
-    const after = timeline == null || this.ctx == null ? null : predictEdit(timeline, this.withKnownIds(edit.ops).value, this.ctx, edit.ids)
+    const after = timeline == null || this.ctx == null ? null : this.predict(edit.ops, edit.ids, timeline, this.ctx)
     const held = contentOf(edit.cues, withJoins(timeline?.entries))
     const left = after?.answer == null ? null : contentOf(edit.cues, withJoins(after.timeline.entries))
     edit.sentOver = { timeline: held, rig: contentOf(edit.cues, rig?.entries), left: left === held ? null : left }
@@ -306,7 +321,7 @@ export class TimelineLedger {
       if (edit.savedAt != null && has(reads.timeline, edit.savedAt)) continue
       if (edit.savedAt == null) for (const cell of edit.cells) unsaved.add(cell)
       if (timeline == null || ctx == null) continue
-      const prediction = predictEdit(timeline, this.withKnownIds(edit.ops).value, ctx, edit.ids)
+      const prediction = this.predict(edit.ops, edit.ids, timeline, ctx)
       edit.prediction = prediction
       timeline = prediction.timeline
       for (const { cueId, columnId } of prediction.waiting) waiting.add(timelineCellKey(cueId, columnId))
@@ -317,6 +332,7 @@ export class TimelineLedger {
         }
       }
     }
+    this.edited = timeline
     const last = this.drawn
     const next: TimelineView = {
       timeline: timeline && sameEntries(last?.timeline, timeline),
@@ -332,6 +348,11 @@ export class TimelineLedger {
 
   // ──────────────────────────────────────────────────────────────────────────────────────────────
 
+  /** What an edit leaves of [timeline], worked out once however often it is asked. */
+  private predict(ops: readonly TimelineEditOp[], ids: EditIds, timeline: StackTimeline, ctx: PredictContext): Prediction {
+    return this.predictions(ids, [timeline, ctx, knownIds], () => predictEdit(timeline, this.withKnownIds(ops).value, ctx, ids))
+  }
+
   private changed(): void {
     this.version++
     for (const fn of [...this.listeners]) fn()
@@ -339,24 +360,28 @@ export class TimelineLedger {
 
   /** The reads, with every answer each has not caught up with. */
   private base(reads: TimelineReads = this.reads): TimelineReads {
+    const held = this.basis
+    if (held != null && held.answers === this.answers && (['timeline', 'rig', 'dark'] as const).every((k) => held.reads[k] === reads[k])) return held.value
     let { timeline, rig, dark } = reads
     for (const answer of this.answers) {
       if (timeline != null && !has(timeline, answer.revision)) timeline = withEntries(timeline, answer.entries)
       if (rig != null && !has(rig, answer.revision)) rig = withEntries(rig, answer.rigEntries)
       if (dark != null && answer.moveInDark != null && !has(reads.dark, answer.revision)) dark = answer.moveInDark
     }
-    return { timeline, rig, dark }
+    const value = { timeline, rig, dark }
+    this.basis = { reads, answers: this.answers, value }
+    return value
   }
 
   private learnIds(edit: PendingEdit, entries: readonly TimelineEntry[]): void {
     const cue = new Map(entries.map((e) => [e.cueId, e]))
     for (const [id, { cueId, kind, sourceId, nth }] of edit.ids.layers) {
       const layer = cue.get(cueId)?.layers.filter((l) => l.reference !== true && l.source.kind === kind && l.source.id === sourceId)[nth]
-      if (layer != null) made.set(id, layer.id)
+      if (layer != null) madeRow(id, layer.id)
     }
     for (const [id, { cueId, columnId }] of edit.ids.effects) {
       const effect = cue.get(cueId)?.fx.find((fx) => fxColumnId(fx) === columnId)
-      if (effect != null) made.set(id, effect.uuid)
+      if (effect != null) madeRow(id, effect.uuid)
     }
   }
 }
@@ -587,4 +612,5 @@ export function timelineLedger(projectId: number, stackId: number): TimelineLedg
 export function resetTimelineLedgers(): void {
   ledgers.clear()
   made.clear()
+  knownIds++
 }

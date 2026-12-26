@@ -1,6 +1,6 @@
 # UI latency: edits that draw at once, and the work behind them cut down
 
-> **Document status: PLANNED, 2026-12-22.** Written from the design page Chris and Claude went
+> **Document status: DONE, 2026-12-26 — sessions 1–8 merged.** Planned 2026-12-22. Written from the design page Chris and Claude went
 > through that day, with his answers to its eight questions (all as recommended).
 > Eight sessions (the eighth added 2026-12-24, after session 3 missed a budget), each one PR, each stacked on the one before while that one is unmerged, each run by
 > `/next-session` (§5). The page and the record are in
@@ -96,18 +96,18 @@ put it back on a refusal.
 
 | Measure | Today | Budget | Met in session |
 |---|---|---|---|
-| Timeline click to drawn | 348 ms | 50 ms | 3 (34 to 47 ms up to 6); 54 to 64 ms in 7, on a slower container |
-| The same, browser slowed four times | 863 ms | 100 ms | missed in 3 (151 to 201 ms) and in 7 (276 to 338 ms, slower container); 8 |
-| Requests per toggle, in the window that made it | 11 | 1 | 5 (1); 1 in 7 |
-| Another Show window, per cue edit | about 1.8 MB | the named records | 5 (one request, 0.03 MB); the same in 7 |
-| A real save against its dry run | 3.3× | 1.5× | 4 for the save (1.0×); 2.0× with the reads its answer carries, 2.0 to 2.3× in 7; 8 |
-| A hung save to a warning | never | 1 s | 2; 1.04 to 1.07 s in 7, which is the 1 s and a redraw |
+| Timeline click to drawn | 348 ms | 50 ms | 3 (34 to 47 ms up to 6); 54 to 64 ms in 7, on a slower container; 18 to 19 ms in 8 |
+| The same, browser slowed four times | 863 ms | 100 ms | missed in 3 (151 to 201 ms) and in 7 (276 to 338 ms, slower container); met in 8 (79 to 99 ms) |
+| Requests per toggle, in the window that made it | 11 | 1 | 5 (1); 1 in 7 and 8 |
+| Another Show window, per cue edit | about 1.8 MB | the named records | 5 (one request, 0.03 MB); the same in 7 and 8 |
+| A real save against its dry run | 3.3× | 1.5× | 4 for the save (1.0×); 2.0× with the reads its answer carries, 2.0 to 2.3× in 7. Missed in 8 (1.8 to 2.1×): [`FU-EDIT-ANSWER-DARK-PLAN`](../followups.md#fu-edit-answer-dark-plan) |
+| A hung save to a warning | never | 1 s | 2; 1.04 to 1.07 s in 7, which is the 1 s and a redraw; the same in 8 |
 
 Session 7 measured every row again. It touches neither the Timeline nor the edit route, and the build before it gave the
 same times in the same container (55 to 60 ms, and 250 to 292 ms slowed), so the times over earlier sessions' are the container's.
 
 Session 2 stops the click waiting for the desk, and session 3 brings the drawing cost down to about the
-full-speed budget. Session 8 takes the slowed one. Session 5 ends the reads that followed each edit.
+full-speed budget. Session 8 brings the slowed one within its own. Session 5 ends the reads that followed each edit.
 
 ### How a save goes wrong (D9 to D11, P2)
 
@@ -159,8 +159,8 @@ its PR and its section here.
 | 4 | A cheaper commit | merged | `claude/youthful-brown-r5ok3v` | [#613](https://github.com/cjcormack/lighting7/pull/613) | 8ba0cfc2 |
 | 5 | Messages that name records | merged | `claude/funny-shannon-0juqog` | [#617](https://github.com/cjcormack/lighting7/pull/617) | 31dc2667 |
 | 6 | Cue table and stack edits | merged | `claude/bold-fermi-12li6o` | [#621](https://github.com/cjcormack/lighting7/pull/621) | d05f97dd |
-| 7 | Library and patch lists | in review | `claude/festive-newton-od3ha5` | | |
-| 8 | What the other sessions left slow | planned | | | |
+| 7 | Library and patch lists | merged | `claude/festive-newton-od3ha5` | [#623](https://github.com/cjcormack/lighting7/pull/623) | 5ac72dc0 |
+| 8 | What the other sessions left slow | merged | `claude/eloquent-hypatia-rwgn8q` | [#626](https://github.com/cjcormack/lighting7/pull/626) | 17a2be05 |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
@@ -305,7 +305,7 @@ to 201 ms. The grid is no longer the cost: in a profiled toggle one row redrew f
 more for the run through it, 14 cells each. What is left, slowed, is about 70 ms of React (some 26 ms of it
 the Timeline working out its columns, cells and runs, the rest its bars, the docked editor and the app bar),
 about 30 ms of layout and painting, and 17 to 25 ms of Sentry's session replay recording the change. Taking
-those down is session 8's, with [`FU-TIMELINE-CLICK-SLOWED`](followups.md#fu-timeline-click-slowed).
+those down is session 8's, with `FU-TIMELINE-CLICK-SLOWED`.
 
 **Where the plan was wrong:**
 
@@ -325,7 +325,7 @@ those down is session 8's, with [`FU-TIMELINE-CLICK-SLOWED`](followups.md#fu-tim
 - **The stack list:** its read in a fixed number of queries, whatever the number of stacks.
 - **Re-measure `AP-EDIT-HOLDS-WRITER`:** the journal is the likely cause of a GO delayed by an edit, and
   unproven. Close the item if the delay has gone; otherwise record what was found in it.
-  [`go-latency-plan.md`](go-latency-plan.md) session 3 takes a GO's reads off the writer, so if it has landed, time the edit's hold on
+  [`go-latency-plan.md`](../go-latency-plan.md) session 3 takes a GO's reads off the writer, so if it has landed, time the edit's hold on
   the writer as well as the GO.
 - **Budget:** a real save within 1.5× of its dry run.
 - **Tests:** narrowed export equal to full, over every folder and every kind of write the rich project
@@ -542,6 +542,52 @@ the desk's reason, and a fixture's rename was drawn at once, marked unsaved afte
   the follow-up closed.
 - **Checks:** `npm run check:quick`, or `npm run check` in full if the sheet kit changes.
 
+**Measured** with `node scripts/ui-latency.mjs --dist <build>`, in one cloud container with 4 cores, *Sleeping Beauty* Act 1. *Before* is
+`main` at `c5de4839`, and the two builds alternated on one desk running this session's code. Each column gives the three runs in
+order, and each time is a run's median.
+
+| Measure | Before | After |
+|---|---|---|
+| Timeline click to drawn | 35, 46, 35 ms | 18, 19, 19 ms |
+| The same, browser slowed four times | 154, 146, 144 ms | 87, 79, 99 ms |
+| Requests per toggle | 1, 1, 1 | 1, 1, 1 |
+| A hung save to a warning | 1031, 1029, 1031 ms | 1021, 1021, 1030 ms |
+| Script to select one Timeline cell | 38, 50, 32 ms | 33, 27, 38 ms |
+| One edit as a dry run, and for real | 45 and 83, 44 and 85, 44 and 85 ms | 44 and 92, 43 and 84, 45 and 83 ms |
+| Cue table: Enter to the new name drawn | 33, 33, 34 ms | 30, 33, 33 ms |
+| Palette sheet: Enter to the new name drawn | 25, 30, 29 ms | 26, 20, 20 ms |
+| Patch sheet: Enter to the new name drawn | 37, 39, 39 ms | 45, 39, 44 ms |
+| Another Show window reloads, per cue edit | 0.03 MB in 1 request | 0.03 MB in 1 |
+
+A toggle draws 139 components again where it drew 839, and the React work of a slowed click fell from 86 to 31 ms. The desk's
+half is in both columns: with `main`'s desk, the same edits took 105 and 101 ms for real, against 46 and 43 dry.
+
+**Each item:**
+
+- **Real times:** none could close anything. The newest release, 1.11.4, is older than session 1, and Sentry holds no `edit.drawn`
+  sample. No real slow device was tried: "slowed" is Chromium's own throttle.
+- **The Timeline click:** fixed. Columns, cells, runs and predictions are kept against the cue they came from, a cell redraws only for its
+  own part of the row (`SheetColumn.sameRow`), and the filters, the cue's verbs and the app bar no longer follow every
+  save. The request starts once the edit is painted, which took the last 20 ms or so.
+- **Page redraws:** fixed in the three sheets, so a page may pass any callback.
+- **Session replay:** 13 to 19 ms of a slowed click (90 and 84 ms with it, 71 and 71 without). The budget is met with it on, and
+  it already stops while a show runs, so what is recorded is unchanged.
+- **Session 4's and 5's reads:** partly fixed. They run side by side, so another window's read takes 19 to 33 ms where it took 44 to 46.
+  Move in dark is still planned for the whole stack, so the 1.5× is missed. The edit is on screen by then.
+- **Session 6's reads:** closed with figures. After an edit that moves cues, the script places take 4 to 5 ms (6.5 KB) and
+  the show time map 3 to 5 ms (0.6 KB). Both do depend on the order, so they are right to be read.
+- **Session 7's reads:** closed with figures. The fixtures take 4 to 15 ms (431 KB) and their types 2 to 6 ms (349 KB), after the edit is
+  drawn. The desk does rebuild the rig for a name, a key or an address. A patch rename draws in 39 to 45 ms, within
+  the 50 ms of a Timeline click.
+
+**Where the plan was wrong:**
+
+- "A toggle works out again only what the changed cue touches" was the smaller part. Most of the redraws came from views reading the
+  whole save state, which is a new object at each edit made and saved.
+- Drawing less was not enough on its own: at 139 redraws the slowed click still took 100 to 104 ms. Starting the request in the click's own
+  frame was the rest.
+- The slow patch sheet of session 7 was that container. Here it draws in 37 to 45 ms on either build.
+
 ## 6. Migration
 
 None. No stored data, sync format or schema changes. A change's id lives in memory with the history,
@@ -551,7 +597,7 @@ messages stay.
 ## 7. Explicitly out of scope
 
 - A different data library, or a local database in the browser.
-- GO's own path and the surfaces, which are [`go-latency-plan.md`](go-latency-plan.md)'s, and sync, which is [`sync-beside-show-plan.md`](sync-beside-show-plan.md)'s.
+- GO's own path and the surfaces, which are [`go-latency-plan.md`](../go-latency-plan.md)'s, and sync, which is [`sync-beside-show-plan.md`](../sync-beside-show-plan.md)'s.
 - Moving the undo history out of the commit.
 - Editing with no desk. Unsaved changes are held to survive a stall, not to work offline.
 - The programmer's live values, which go over the WebSocket, and the cue editor's own drafting, which
@@ -561,10 +607,12 @@ messages stay.
 
 - Session 1 takes `AP-SHOW-GO-REFETCH`. Session 4 takes `FU-HISTORY-RESTAGE-COST`. Each session
   closes its own. Session 4 re-measured
-  [`AP-EDIT-HOLDS-WRITER`](followups.md#ap-edit-holds-writer), found its cause outside the journal, and left it open.
-  [`go-latency-plan.md`](go-latency-plan.md) session 3 has it.
+  [`AP-EDIT-HOLDS-WRITER`](../followups.md#ap-edit-holds-writer), found its cause outside the journal, and left it open.
+  [`go-latency-plan.md`](../go-latency-plan.md) session 3 has it.
 - Session 3 missed the 100 ms budget with the browser slowed four times (151 to 201 ms).
-  Session 8 takes the rest, as [`FU-TIMELINE-CLICK-SLOWED`](followups.md#fu-timeline-click-slowed).
+  Session 8 took the rest and closed `FU-TIMELINE-CLICK-SLOWED`.
+- Session 8 leaves [`FU-EDIT-ANSWER-DARK-PLAN`](../followups.md#fu-edit-answer-dark-plan): a real save is still 1.8 to 2.1×
+  its dry run, most of the difference being Move in dark planned for the whole stack.
 - The `AP-` items were held until the pantomime run is over. Merging a session changes no running desk;
   Chris chooses the release that carries it.
 

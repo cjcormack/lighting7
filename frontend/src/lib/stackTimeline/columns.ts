@@ -1,5 +1,6 @@
 import type { CueTarget } from '@/api/cuesApi'
-import type { StackTimeline, TimelineFx, TimelineLayer } from '@/api/stackTimelineApi'
+import type { StackTimeline, TimelineEntry, TimelineFx, TimelineLayer } from '@/api/stackTimelineApi'
+import { kept } from './kept'
 import { TIMELINE_KINDS, type TimelineColumn, type TimelineKind } from './model'
 import type { StoredExtraColumn } from './columnOrder'
 import { placeInList } from './placeInList'
@@ -80,71 +81,75 @@ function fxSub(effect: TimelineFx, names: TimelineNames): string {
  * A scenery element only a stack's set or an earlier stack moves is a column too: it tracks.
  */
 export function columns(timeline: StackTimeline, names: TimelineNames, order: readonly string[] | null = null): TimelineColumn[] {
-  const byId = new Map<string, TimelineColumn>()
-  const seen = new Map<TimelineKind, TimelineColumn[]>(TIMELINE_KINDS.map((k) => [k, []]))
-  const add = (column: Omit<TimelineColumn, 'heads' | 'families'>, heads: readonly string[], families: readonly string[]) => {
-    let existing = byId.get(column.id)
-    if (existing == null) {
-      existing = { ...column, heads: [], families: [] }
-      byId.set(column.id, existing)
-      seen.get(column.kind)!.push(existing)
-    }
-    for (const head of heads) if (!existing.heads.includes(head)) existing.heads.push(head)
-    for (const family of families) if (!existing.families.includes(family)) existing.families.push(family)
-  }
-
+  const byId = new Map<string, { column: ColumnUse['column']; heads: Set<string>; families: Set<string> }>()
   for (const entry of timeline.entries) {
     if (entry.kind !== 'CUE') continue
-    for (const layer of entry.layers) {
-      const kind: TimelineKind = layer.source.kind === 'LOOK' ? 'look' : 'palette'
-      for (const target of layerTargets(layer)) {
-        add(
-          {
-            id: layerColumnId(layer, target),
-            kind,
-            name: layer.source.name,
-            sub: kind === 'look' ? 'Look' : target == null ? 'own heads' : names.target(target),
-            sourceId: layer.source.id,
-            target,
-          },
-          targetHeads(layer, target, names),
-          layer.source.families,
-        )
-      }
-    }
-    for (const effect of entry.fx) {
-      add(
-        {
-          id: fxColumnId(effect),
-          kind: 'fx',
-          name: fxLabel(effect),
-          sub: fxSub(effect, names),
-          sourceId: null,
-          target: null,
-          effect: { fxType: effect.fxType, attribute: effect.attribute, targetType: effect.targetType, targetKey: effect.targetKey },
-        },
-        effect.heads,
-        effect.family ? [effect.family] : [],
-      )
-    }
-    for (const change of [...entry.scenery, ...entry.trackedScenery]) {
-      const element = names.element(change.elementUuid)
-      add(
-        {
-          id: sceneryColumnId(change.elementUuid),
-          kind: 'scenery',
-          name: element?.name ?? 'Scenery',
-          sub: element?.kind ?? '',
-          sourceId: null,
-          target: null,
-          elementUuid: change.elementUuid,
-        },
-        [],
-        [],
-      )
+    for (const { column, heads, families } of usesOfEntry(entry, [names], () => columnUses(entry, names))) {
+      let existing = byId.get(column.id)
+      if (existing == null) byId.set(column.id, (existing = { column, heads: new Set(), families: new Set() }))
+      for (const head of heads) existing.heads.add(head)
+      for (const family of families) existing.families.add(family)
     }
   }
-  return TIMELINE_KINDS.flatMap((kind) => applyColumnOrder(seen.get(kind)!, order))
+  const all = [...byId.values()].map(({ column, heads, families }): TimelineColumn => ({ ...column, heads: [...heads], families: [...families] }))
+  return TIMELINE_KINDS.flatMap((kind) => applyColumnOrder(all.filter((c) => c.kind === kind), order))
+}
+
+/** One place a cue uses a column: the column, less what every use adds to it. */
+interface ColumnUse {
+  column: Omit<TimelineColumn, 'heads' | 'families'>
+  heads: readonly string[]
+  families: readonly string[]
+}
+
+const usesOfEntry = kept<TimelineEntry, ColumnUse[]>()
+
+function columnUses(entry: TimelineEntry, names: TimelineNames): ColumnUse[] {
+  const layers = entry.layers.flatMap((layer) => {
+    const kind: TimelineKind = layer.source.kind === 'LOOK' ? 'look' : 'palette'
+    return layerTargets(layer).map((target): ColumnUse => ({
+      column: {
+        id: layerColumnId(layer, target),
+        kind,
+        name: layer.source.name,
+        sub: kind === 'look' ? 'Look' : target == null ? 'own heads' : names.target(target),
+        sourceId: layer.source.id,
+        target,
+      },
+      heads: targetHeads(layer, target, names),
+      families: layer.source.families,
+    }))
+  })
+  const effects = entry.fx.map((effect): ColumnUse => ({
+    column: {
+      id: fxColumnId(effect),
+      kind: 'fx',
+      name: fxLabel(effect),
+      sub: fxSub(effect, names),
+      sourceId: null,
+      target: null,
+      effect: { fxType: effect.fxType, attribute: effect.attribute, targetType: effect.targetType, targetKey: effect.targetKey },
+    },
+    heads: effect.heads,
+    families: effect.family ? [effect.family] : [],
+  }))
+  const scenery = [...entry.scenery, ...entry.trackedScenery].map((change): ColumnUse => {
+    const element = names.element(change.elementUuid)
+    return {
+      column: {
+        id: sceneryColumnId(change.elementUuid),
+        kind: 'scenery',
+        name: element?.name ?? 'Scenery',
+        sub: element?.kind ?? '',
+        sourceId: null,
+        target: null,
+        elementUuid: change.elementUuid,
+      },
+      heads: [],
+      families: [],
+    }
+  })
+  return [...layers, ...effects, ...scenery]
 }
 
 /**

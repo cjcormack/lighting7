@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -14,7 +15,7 @@ import {
  * cue sheet's refused cell verbs and every cue action but *Blind edit* open it, and *Unlock* lifts
  * the lock through [onUnlock].
  */
-export function UnlockShowDialog({
+export const UnlockShowDialog = memo(function UnlockShowDialog({
   open,
   onOpenChange,
   onUnlock,
@@ -47,4 +48,4 @@ export function UnlockShowDialog({
       </AlertDialogContent>
     </AlertDialog>
   )
-}
+})

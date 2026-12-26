@@ -2,6 +2,7 @@ import type { MoveInDarkPlanEntry } from '@/api/cueStacksApi'
 import type { TimelineRigCell } from '@/api/stackTimelineApi'
 import { cellAt, type TimelineCells } from './cells'
 import type { TimelineClip } from './clipboard'
+import { kept } from './kept'
 import type { DarkColumn, DarkSpanMark } from './darkSpans'
 import type { TimelineCell, TimelineColumn, TimelineMarkerMark, TimelineRunMark } from './model'
 import { clipHolds } from './paste'
@@ -60,6 +61,13 @@ export function cellDrawAt(draws: TimelineRowDraws | undefined, columnId: string
   return draws?.get(columnId) ?? EMPTY_DRAW
 }
 
+/** The cues with a cell in [sets], each a set of [timelineCellKey]s. */
+export function cuesOfCells(...sets: (ReadonlySet<string> | null)[]): ReadonlySet<number> {
+  const out = new Set<number>()
+  for (const set of sets) for (const key of set ?? []) out.add(Number.parseInt(key, 10))
+  return out
+}
+
 export interface TimelineDrawSources {
   shown: readonly TimelineColumn[]
   grid: TimelineCells
@@ -68,6 +76,8 @@ export interface TimelineDrawSources {
   rigMarks: ReadonlyMap<string, ReadonlyMap<number, RigRunMark>>
   waiting: ReadonlySet<string>
   unsaved: ReadonlySet<string> | null
+  /** The cues with a cell in either (`cuesOfCells`). */
+  flagged: ReadonlySet<number>
   /** `entryId|columnId` (`unchangedCells`). */
   unchanged: ReadonlySet<string> | null
   clip: TimelineClip | null
@@ -76,14 +86,25 @@ export interface TimelineDrawSources {
   ghosts: { columnId: string; cells: ReadonlyMap<number, 'fill' | 'empty'> } | null
 }
 
-/** The cells one cue draws; [previousEntryId] is the cue entry above it, or null for the first. */
+const drawsOfRow = kept<ReadonlyMap<string, TimelineCell>, TimelineRowDraws>()
+
+/** The cells one cue draws, the same object while nothing they are drawn from has changed; [previousEntryId] is the cue entry above it, or null for the first. */
 export function cueRowDraws(entryId: number, cueId: number, previousEntryId: number | null, from: TimelineDrawSources): TimelineRowDraws {
+  const make = () => makeRowDraws(entryId, cueId, previousEntryId, from)
+  const cells = from.grid.get(entryId)
+  if (cells == null || from.flagged.has(cueId) || from.ghosts?.cells.has(entryId)) return make()
+  const above = previousEntryId == null ? undefined : from.grid.get(previousEntryId)
+  const { shown, rigMarks, unchanged, clip, here } = from
+  return drawsOfRow(cells, [above, from.marks.cue.get(entryId), from.rigGrid.get(entryId), shown, rigMarks, unchanged, clip, here], make)
+}
+
+function makeRowDraws(entryId: number, cueId: number, previousEntryId: number | null, from: TimelineDrawSources): TimelineRowDraws {
   const out = new Map<string, TimelineCellDraw>()
   const filled = from.grid.get(entryId)
   const marked = from.marks.cue.get(entryId)
   const rig = from.rigGrid.get(entryId)
   const ghost = from.ghosts?.cells.get(entryId) ?? null
-  const flagged = from.waiting.size > 0 || (from.unsaved?.size ?? 0) > 0
+  const flagged = from.flagged.has(cueId)
   for (const column of from.shown) {
     const { id } = column
     const key = flagged ? timelineCellKey(cueId, id) : ''

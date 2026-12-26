@@ -115,7 +115,7 @@ runs of one build.
   uses the first's way of making one.
 - **Reloads:** its P8 and P9 warm the desk and rebuild the undo history after a reload. A pull that
   reloads nothing and keeps the history (session 4) needs neither.
-- **[UI latency](ui-latency-plan.md) session 4** shortens an edit's own commit. It does not touch sync.
+- **[UI latency](completed/ui-latency-plan.md) session 4** shortens an edit's own commit. It does not touch sync.
 - **Plans that add a synced table or field** add it to the exporter, importer and undo's restore, as they do now, and a
   pull then carries it.
 

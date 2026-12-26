@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cueRow, markerRow } from '@/test/cueEntries'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { memo, type ComponentProps } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CueStack } from '@/api/cueStacksApi'
 import type {
@@ -64,9 +65,11 @@ vi.mock('@/store/cueStacks', () => ({
   useCueStackRigColumnsQuery: () => ({ data: RIG_COLUMNS }),
   useSetCueStackRigColumnsMutation: () => [vi.fn()],
 }))
-vi.mock('@/store/fixtures', () => ({ useVisibleFixtureListQuery: () => ({ data: [{ key: 'hex-1', name: 'Hex 1' }] }) }))
-vi.mock('@/store/groups', () => ({ useGroupListQuery: () => ({ data: [] }) }))
-/** One array, as the store hands the same list out until it is read again. */
+/** One array each, as the store hands the same list out until it is read again. */
+const FIXTURES = [{ key: 'hex-1', name: 'Hex 1' }]
+const NONE: never[] = []
+vi.mock('@/store/fixtures', () => ({ useVisibleFixtureListQuery: () => ({ data: FIXTURES }) }))
+vi.mock('@/store/groups', () => ({ useGroupListQuery: () => ({ data: NONE }) }))
 const PALETTES = [
   { id: 7, name: 'Lavender', isGeneric: true, family: 'COLOUR', rows: [] },
   { id: 8, name: 'Amber', isGeneric: true, family: 'COLOUR', rows: [] },
@@ -81,13 +84,10 @@ vi.mock('@/store/speedMasters', () => ({
   useSpeedMasterLiveQuery: (_arg?: unknown, options?: { selectFromResult?: (r: { data: unknown[] }) => unknown }) =>
     options?.selectFromResult ? options.selectFromResult({ data: [] }) : { data: [] },
 }))
-vi.mock('@/store/stageElements', () => ({
-  useStageElementListQuery: () => ({
-    data: [{ uuid: 'tabs', name: 'House tabs', kind: 'DRAPE', positionZ: 0, params: { operation: 'DRAW', states: { open: 1 } } }],
-  }),
-}))
+const ELEMENTS = [{ uuid: 'tabs', name: 'House tabs', kind: 'DRAPE', positionZ: 0, params: { operation: 'DRAW', states: { open: 1 } } }]
+vi.mock('@/store/stageElements', () => ({ useStageElementListQuery: () => ({ data: ELEMENTS }) }))
 const replaceDeskSelectionTargets = vi.fn()
-vi.mock('@/store/selection', () => ({ useDeskSelection: () => [], replaceDeskSelectionTargets: (...a: unknown[]) => replaceDeskSelectionTargets(...a) }))
+vi.mock('@/store/selection', () => ({ useDeskSelection: () => NONE, replaceDeskSelectionTargets: (...a: unknown[]) => replaceDeskSelectionTargets(...a) }))
 let ELSEWHERE: { id: string; name: string; view: string } | null = null
 vi.mock('@/store/windows', async (original) => ({ ...(await original<typeof import('@/store/windows')>()), useProgrammerElsewhere: () => ELSEWHERE }))
 const publishIncludeSelection = vi.fn()
@@ -174,7 +174,34 @@ const navigate = vi.fn()
 vi.mock('react-router', async (original) => ({ ...(await original<typeof import('react-router')>()), useNavigate: () => navigate }))
 const openUpdateStage = vi.fn()
 vi.mock('./cueActionDialogsContext', () => ({ useSharedCueActionDialogs: () => ({ openUpdateStage }) }))
-vi.mock('./CueActions', () => ({ CueActions: () => <div data-testid="cue-actions" />, PROGRAMMER_ELSEWHERE_TOAST_ID: 'programmer-elsewhere' }))
+/** Draws of the parts around the sheet, each behind the memo it has, and of the sheet's cells. */
+const partDraws = vi.hoisted(() => ({ filters: 0, actions: 0, cells: 0 }))
+vi.mock('./TimelineFilterBar', async (original) => {
+  const { TimelineFilterBar } = await original<typeof import('./TimelineFilterBar')>()
+  return {
+    TimelineFilterBar: memo(function CountedFilterBar(props: ComponentProps<typeof TimelineFilterBar>) {
+      partDraws.filters++
+      return <TimelineFilterBar {...props} />
+    }),
+  }
+})
+vi.mock('@/components/sheet/cellSelection', async (original) => {
+  const actual = await original<typeof import('@/components/sheet/cellSelection')>()
+  return {
+    ...actual,
+    cellSelectionClass: (...args: Parameters<typeof actual.cellSelectionClass>) => {
+      partDraws.cells++
+      return actual.cellSelectionClass(...args)
+    },
+  }
+})
+vi.mock('./CueActions', () => ({
+  CueActions: memo(function CountedCueActions() {
+    partDraws.actions++
+    return <div data-testid="cue-actions" />
+  }),
+  PROGRAMMER_ELSEWHERE_TOAST_ID: 'programmer-elsewhere',
+}))
 vi.mock('@tanstack/react-virtual', () => ({
   useVirtualizer: ({ count, estimateSize }: { count: number; estimateSize: () => number }) => ({
     getTotalSize: () => count * estimateSize(),
@@ -313,6 +340,14 @@ describe('what is drawn again', () => {
     expect(cell(104, PALETTE).querySelector('[data-timeline-cell]')?.getAttribute('data-timeline-cell')).toBe('filled')
   })
 
+  it('a toggle draws the cells it changes, not their rows, nor the filters or the cue’s verbs', () => {
+    mount()
+    fireEvent.click(cell(104, PALETTE))
+    Object.assign(partDraws, { filters: 0, actions: 0, cells: 0 })
+    fireEvent.click(cell(104, PALETTE))
+    expect(partDraws).toEqual({ filters: 0, actions: 0, cells: 2 })
+  })
+
   it('a read that says the same redraws nothing', () => {
     const { rerender } = mount()
     TIMELINE = structuredClone(TIMELINE)
@@ -387,6 +422,8 @@ describe('one cell', () => {
     await waitFor(() => expect(toast).toHaveBeenCalled())
     const [message, options] = toast.mock.calls[0] as [string, { action: { onClick: () => void } }]
     expect(message).toBe('Amber on Hex 1 in Q3. Lavender released there.')
+    await waitFor(() => expect(edit).toHaveBeenCalledTimes(1))
+    await act(async () => {})
     act(() => options.action.onClick())
     expect(undoRequests).toHaveBeenCalledWith(1, ['h-7'])
     expect(edit).toHaveBeenCalledTimes(1)
@@ -541,6 +578,41 @@ describe('a range', () => {
         cueIds: [1, 3],
         from: { source: { kind: 'PALETTE', id: 7 }, target: { type: 'fixture', key: 'hex-1' } },
         to: { source: { kind: 'PALETTE', id: 8 }, target: { type: 'fixture', key: 'hex-1' } },
+        keepSettings: true,
+      },
+    ])
+  })
+
+  it('Replace with… opens afresh each time, on the column it is opened for', async () => {
+    TIMELINE!.entries[4] = entry(104, {
+      layers: [lavender(14, { source: { kind: 'PALETTE', id: 8, uuid: 'p8', name: 'Amber', families: ['COLOUR'] }, targets: [{ type: 'fixture', key: 'hex-2' }], heads: ['hex-2'] })],
+    })
+    const openReplace = () => fireEvent.click(document.querySelector('[data-timeline-verb="Replace"]')!)
+    const keep = () => screen.getByRole('checkbox', { name: /Keep each layer/ }) as HTMLInputElement
+    mount()
+    // Q3 keeps its Lavender, so the column and the bar stay.
+    fireEvent.click(cell(101, PALETTE))
+    openReplace()
+    fireEvent.change(screen.getByLabelText('Replacement'), { target: { value: 'PALETTE:8' } })
+    fireEvent.change(screen.getByLabelText('Target'), { target: { value: 'fixture:hex-1' } })
+    fireEvent.click(keep())
+    fireEvent.click(screen.getByRole('button', { name: /^Replace 1/ }))
+    await waitFor(() => expect(edit).toHaveBeenCalledTimes(1))
+
+    fireEvent.click(cell(104, 'palette:8:fixture:hex-2'))
+    openReplace()
+    expect((screen.getByLabelText('Replacement') as HTMLSelectElement).value).toBe('')
+    expect((screen.getByLabelText('Target') as HTMLSelectElement).value).toBe('fixture:hex-2')
+    expect(keep().checked).toBe(true)
+    fireEvent.change(screen.getByLabelText('Replacement'), { target: { value: 'PALETTE:7' } })
+    fireEvent.click(screen.getByRole('button', { name: /^Replace 1/ }))
+    await waitFor(() => expect(edit).toHaveBeenCalledTimes(2))
+    expect(requests[1].ops).toEqual([
+      {
+        op: 'replace',
+        cueIds: [4],
+        from: { source: { kind: 'PALETTE', id: 8 }, target: { type: 'fixture', key: 'hex-2' } },
+        to: { source: { kind: 'PALETTE', id: 7 }, target: { type: 'fixture', key: 'hex-2' } },
         keepSettings: true,
       },
     ])

@@ -30,7 +30,7 @@ import type { store } from '@/store'
 import { isShowEntryId, movedMessage, runHistoryMove, type HistoryQuestion } from './undoFlow'
 import { useUndoKeys } from './undoKeys'
 import { isNoAnswer, NoAnswer, saveQueue } from '@/lib/saveQueue'
-import { notifyHistoryMoved, registerRequestsUndo, sayNotRun } from './historyActions'
+import { notifyHistoryMoved, registerHistoryKeys, registerRequestsUndo, sayNotRun } from './historyActions'
 
 /**
  * The one question open at a time, module-level because the doors that ask (the keys, the header,
@@ -348,6 +348,7 @@ export function useHistoryMove() {
 export function HistoryHost() {
   const { undo, redo, undoRequests } = useHistoryMove()
   useEffect(() => registerRequestsUndo(undoRequests), [undoRequests])
+  useEffect(() => registerHistoryKeys({ undo, redo }), [redo, undo])
   useUndoKeys(
     () => void undo(),
     () => void redo(),
