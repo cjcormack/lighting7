@@ -232,7 +232,8 @@ will write, after a first statement has taken the pool's one connection, so no c
 - **Undo** needs every record the entry holds to stand as it left it, nothing to have come to link to a
   record it takes away, and nothing it puts back to link to a record gone since. A later entry, not
   undone, collides when it touches one of the records, when a record it wrote carries the uuid of one the
-  undo takes away, or when it took away a record one the undo puts back carries the uuid of — and so does
+  undo takes away, when it took away a record one the undo puts back carries the uuid of, or when it wrote
+  a cue's local row in the **place** of one the undo puts back — and so does
   any later entry that collides with a collider, until none does. Every restorable folder's records
   count as links but a binding's, whose payload tolerates a record gone (sync v11); a prompt book's
   anchors, notes and bookmarks name no book, since a project has one, so each links to it
@@ -245,9 +246,24 @@ will write, after a first statement has taken the pool's one connection, so no c
   the history does not hold is a conflict with no `later`. A record the undo would take away that a
   standing record still links to (one written before the history began) is 409 `HISTORY_UNDO_BLOCKED`
   naming both.
+- **A cue's local row has a place** no other row may fill: its cue, target type, target key and attribute
+  (`CueRowPlace`, over `cueRowKey`). A Timeline cell turned off deletes its row and turned on again writes
+  one with a new uuid, so neither entry holds the other's record, and the database has no unique index to
+  refuse the second. A later row counts even when it has gone again, so every edit of the cell since is
+  taken together. A row standing in the place that no such entry holds is 409 `HISTORY_UNDO_BLOCKED`
+  (*Something else has taken its place since*). A row that already stands where the undo leaves it is never
+  refused and makes no later edit of the other a collision. Rows that go back together may share a place
+  only if they shared it before: each change of a row notes the others that stood in its place
+  (`Change.beside`). So an old cue holding two rows of one place is put back whole, while two rows that
+  held the cell in turn, one of them by a redo, are refused as above. Layers, ad-hoc FX
+  and script hooks have no place: a cue may hold two of one key (a Look layered twice at two delays, two
+  FX of one type stacked on one head), so one goes back beside a later one like it.
 - **Redo** takes the source's most recently undone entry (`undoneSeq`), or the one named, and needs
   every record as the entry found it; otherwise 409 `HISTORY_CONFLICT` names the later entries still
-  standing and the earlier ones still undone that touch them. It is held to the same links.
+  standing and the earlier ones still undone that touch them. It is held to the same links and places: a
+  row standing in the place of one it writes is a conflict naming the entries that hold it, or
+  `HISTORY_UNDO_BLOCKED` where none does. One that stood there when the entry was made is neither: the
+  redo puts back the pair the entry left.
 
 With no `entryId`, undo takes whichever of the programmer's top step and the caller's show entry was
 written last, and redo whichever was undone last (`HistoryEntry.undoneAt`, `StepInfo.undoneAt`); the
@@ -272,8 +288,9 @@ fresh row ids, renumbered, held to the venue's namespace and checked by export a
 they stood with the records laid over them (hashes only, the ids being new). Its commit is a
 **tracked** write under the request's origin, so it is an entry of its own — *Brought back from
 3f2a91c* — which an undo takes back like any other; what it sets off runs under an `UNDO` origin, as
-an undo's does, so it takes no programmer step. It refuses as an undo does, but asks no confirm: its
-dry run lists the same moves (`movesFor`) for the operator to read before they press *Bring back*.
+an undo's does, so it takes no programmer step. It refuses as an undo does, except that it has no rule
+of place: a cue's row can come back beside one standing in its place. It asks no confirm: its dry run
+lists the same moves (`movesFor`) for the operator to read before they press *Bring back*.
 
 **Confirm (D6).** On the live project, while any cue is held, an undo that moves the stage answers 409
 `HISTORY_CONFIRM` with `moves` until it is resent with `confirm`: a change to the rig that rebuilds the

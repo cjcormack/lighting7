@@ -195,7 +195,7 @@ internal class RecordRestorer(private val state: State) {
                         is HistoryService.Plan.Empty -> return@transaction Outcome.Empty(p.already)
                         HistoryService.Plan.Unknown -> return@transaction Outcome.Unknown
                         is HistoryService.Plan.Conflict -> return@transaction Outcome.Conflict(p.entry, p.later)
-                        is HistoryService.Plan.InUse -> return@transaction Outcome.Blocked(p.record, "${p.by} uses it")
+                        is HistoryService.Plan.Blocked -> return@transaction Outcome.Blocked(p.record, p.reason)
                         is HistoryService.Plan.Ready -> p
                     }
                     attempted = ready.targets

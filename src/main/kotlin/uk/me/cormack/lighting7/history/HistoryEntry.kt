@@ -15,6 +15,12 @@ class Change(val key: RecordKey, var rowId: Int, var before: RecordImage?, var a
     /** True when the record ends as it began: an entry drops such a change. */
     val isNoOp: Boolean get() = before?.hash == after?.hash
 
+    /**
+     * For a cue's local row, the other rows that stood in its place before or after the write: an old cue
+     * may hold two of one, and an undo or redo may put back together only rows that stood together.
+     */
+    internal var beside: Set<RecordKey> = emptySet()
+
     enum class Kind { ADDED, REMOVED, CHANGED }
 }
 
@@ -93,7 +99,7 @@ class HistoryEntry internal constructor(
     /** A copy no later commit changes, for a reader outside the history's lock. */
     internal fun detached(): HistoryEntry = HistoryEntry(
         id, projectId, source, window, requestIds.first(), at,
-        changes.mapValuesTo(LinkedHashMap()) { (_, c) -> Change(c.key, c.rowId, c.before, c.after) },
+        changes.mapValuesTo(LinkedHashMap()) { (_, c) -> Change(c.key, c.rowId, c.before, c.after).also { it.beside = c.beside } },
     ).also { copy ->
         copy.requestIds.addAll(requestIds)
         copy.lastAt = lastAt
