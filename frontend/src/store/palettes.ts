@@ -1,6 +1,7 @@
 import { restApi } from './restApi'
 import { lightingApi } from '../api/lightingApi'
 import { store } from './index'
+import { recordReads } from './landingReads'
 import type { AttributeFamily } from '@/lib/attributeFamily'
 import type {
   ApplyPaletteRequest,
@@ -79,6 +80,8 @@ export const palettesApi = restApi.injectEndpoints({
         family
           ? `projects/${projectId}/palettes?family=${family}`
           : `projects/${projectId}/palettes`,
+      onQueryStarted: recordReads.palettes.asked,
+      transformResponse: recordReads.palettes.read,
       providesTags: (_result, _error, { projectId }) => [
         { type: 'PaletteList', id: projectId },
         'PaletteList',

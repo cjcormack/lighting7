@@ -12,16 +12,18 @@ What follows the rule:
 - **The cue table, the cards and the show's list of stacks**: a cue's name, fade, curve and notes; an entry's
   number and follow; order, *Fix Order* and *Renumber*; separators; cues duplicated, added, moved, taken out
   or deleted; stacks created, renamed, reordered, deleted, and their settings.
+- **The library sheets and their forms**: a palette, a Look's name and notes, a speed master, a script.
+- **The patch and its groups**: every cell of the patch sheet, unpatching, hiding a venue's fixture, a
+  fixture's form; a group's name, colour, members and order, and its deletion.
 
-These wait for the desk: a cue recorded from the programmer, a copy left in no stack, a cue added
-from no stack, a stack's set, and a busk stack put back in the running order, whose pads the desk may ask about.
+**Any other edit of stored show data follows it too**, unless §"What is exempt" says why not. §"Adding an edit" is how.
 
 Three pieces, one on top of the other:
 
 | Piece | Where | Holds |
 |---|---|---|
 | The queue | `lib/saveQueue/` (`saveQueue`, one per window) | every change not confirmed, in the order made |
-| The ledger | `lib/stackTimeline/pendingEdits.ts` (one per stack), `lib/showEdits/ledger.ts` (one per project) | what those changes do to a Timeline, or to the list of stacks, over the desk's reads |
+| The ledger | `lib/stackTimeline/pendingEdits.ts` (one per stack), `lib/showEdits/ledger.ts` and `lib/recordEdits/ledger.ts` (one each per project) | what those changes do to a Timeline, to the list of stacks, or to the library, the patch and the groups, over the desk's reads |
 | The banner | `components/saves/SaveBanner.tsx` | what a view says when saves fall behind |
 
 Neither of the first two belongs to a component, so moving to another view loses nothing: the
@@ -178,6 +180,57 @@ cue and the order of the stacks each reach more than one stack.
 - **Several cues at once** are one save each and one undo each. `sendShowEdits` takes the gesture whole, so
   its own length does not pause it halfway, and one refused does not stop the rest.
 
+## The records' ledger
+
+A palette, a Look, a speed master, a script, a patch and a group are each a record in a list, so one ledger holds
+a project's edits of them all. `lib/recordEdits/edits.ts` has a builder for each edit: what it draws in which
+lists, the request, what its answer says, and what else it moves.
+
+- **Sending.** `makeRecordEdit(projectId, edit)` for a cell or a button. Calls made in one go, as a sheet's `write`
+  over its marquee, are one gesture: taken or refused whole by a pause, and taken back whole by ⌘Z while they wait. Once
+  saved, each request is a step of its own to undo, since the desk joins a gesture's saves only on the same
+  records. `sendRecordEdit` is the same with a promise.
+  `useRecordForm` is a form's Save: the list draws at once, and the form stays open until the desk has it, so
+  a refusal is shown beside what was typed. It is toasted only where the form has closed or moved to another record since.
+- **Drawing.** `useRecords(projectId, list, records)` over what the query read, and `useUnsavedEdge` for the
+  row's dashed edge once saves fall behind. The sheets, forms and group views draw through them. What runs the show
+  (the programmer, busk pads, the Stage view, pickers) reads the list as the desk has it (P1).
+- **Several fixtures at once.** `patchesEdit` is one request, taken or refused whole, for the fields the desk's bulk
+  route has. An address and a key rebuild the rig, and a role has the desk
+  announce the fixtures again. That route does neither, so each head is a save of its own.
+- **Built on.** A batch of new keys is sent in the order that frees each key before it is taken. Each step names the
+  one before it (`builtOn`), so one refused takes the rest of its batch with it.
+- **What waits.** A venue's own colour or order, given back, and a group made by typing a new name: the desk has the value.
+- **The answer** is the record as saved, landed in every read the window has of it (`store/recordEdits.ts`), so nothing
+  is read again. `alsoMoves` names the tags of what the answer cannot say, such as the cues that show a
+  palette's name: only a view that is open reads them. An answer is never put into a read that already has the save,
+  since a group's member count is changed by one. A list has nowhere to carry its `X-Saved-Revision`, so
+  `LandingReads` keeps it, and puts an answer into a read that was already on its way.
+- **Gone meanwhile.** `needs` names the records the request is of. A held edit is refused only where one of those has gone,
+  so a group is still renamed after one of its fixtures has been unpatched.
+- **A change that rebuilds the rig** still brings `fixturesChanged`, and the running rig's own lists are read again.
+
+## What is exempt
+
+| Edit | Why |
+|---|---|
+| Creating, duplicating or copying a library record or a patch; recording a cue or palette from the programmer; a copy left in no stack, or a cue added from no stack | The desk gives the id, and values the window does not have |
+| Deleting a palette, a Look, a speed master or a script | The desk may ask first, naming what uses it. It runs behind the queue (`saveQueue.after`), under a save's 5 s (`saveQueue.request`), since later edits wait for it. So does a duplicate |
+| A stack's set, and a busk stack put back in the running order | As a delete: the desk may ask about its pads |
+| A venue fixture's facets, *Show in this show* | The value under it is the venue's, which the desk has |
+| An FX definition, a fixture's notes | Not under `/projects/{id}`, so the desk keeps no change id: a lost answer could not be told from a refusal |
+| A universe's address | Set on a form that waits, for this machine alone |
+| The Stage view's drags and focus | They draw their own drag, and save once at its end |
+| Riggings, stage regions, scene elements and saved viewpoints, in their forms | Each is set up one at a time on a form that waits, and no list is edited cell by cell |
+| Show settings, a run's kind, a project's name and stage size | One choice at a time, away from the cue list |
+| Busk pages, pads and the busk rig; cue slots; the Prompt Book's cover pages, marks and bookmarks; a Timeline's rig columns; a Look's set | They have their own drawing, older than the queue: most draw at once and go back on a refusal. One the desk does not answer is not held or sent again |
+| Publishing, updating, extracting, attaching or detaching a venue | One operation over the whole rig, whose result the desk works out |
+| A Look's contents from the programmer; *Copy the values*; *Update* | What is saved is what the rig shows |
+| The programmer, a live tempo, a follower's ratio on the busk speed rail, a press, a GO | They are the show's output, never drawn before the desk's word (P1) |
+| MIDI surface bindings | Out of the plan's scope |
+
+A form or a button that waits says so: it is disabled, or shows a spinner.
+
 ## What another window reads
 
 The desk names what each change wrote (`records.changed`, lighting7 `docs/websocket-engineering.md`
@@ -189,7 +242,8 @@ The desk names what each change wrote (`records.changed`, lighting7 `docs/websoc
 - **`store/stackCues.ts`** makes that request and puts the answer in the reads the window has. An edit's
   own answer has the same body and lands the same way. Past 100 cues or 4 stacks, or where the request
   fails, it reads them whole.
-- **`lib/saveQueue/ownChanges.ts`** knows this window's own changes by their id. The message can come
+- **`lib/saveQueue/ownChanges.ts`** knows this window's own changes by their id, which `patchListChanged`,
+  `speedMasters.listChanged` and `scriptListChanged` carry as `records.changed` does. The message can come
   before the answer, so it is held until the answer says what changed, and then dropped. Where the answer
   could not say, the message is read as any other window's.
 - **A cue in several stacks.** A Timeline edit's answer has its own stack alone, so the window that made it
@@ -243,7 +297,26 @@ press, is known not saved where the cue has not moved, and asks where it has. A 
 The Timeline's rig popover hosts the same store, but its writes are Timeline edits: they go straight
 to `useTimelineEdits`. A pause makes its grid read-only in the same way.
 
+## Adding an edit
+
+An edit of a record in one of `RecordLists` (`lib/recordEdits/recordEdits.ts`):
+
+1. Write its builder in `edits.ts`. Predict only what the window can work out from what it has, and name in `alsoMoves`
+   whatever else the desk changes with it.
+2. Send it with `makeRecordEdit`, or `useRecordForm` in a form that stays open for a refusal.
+3. Draw it: `useRecords` where the list is read, and `useUnsavedEdge` on its rows.
+4. Add it to the table of edits in `sendRecordEdit.test.tsx`, which checks that it draws before its answer, comes back
+   on a refusal, and makes one request.
+
+A new list of records needs its entry in `RecordLists`, its read in `store/recordEdits.ts` (`ENDPOINTS`),
+`recordReads` on its endpoint, and its frame through `ownChanges.hear`.
+
+Never patch the read cache for an edit, or invalidate its list after one. An edit that cannot follow the rule goes in
+§"What is exempt" with its reason.
+
 ## Adding a view
+
+For a view whose edits need a ledger of their own:
 
 1. Predict what the view draws from the change, and share the cases with the desk if its rules decide it.
 2. Wrap the mutation: a `changeId` argument sent with `changeHeaders`, and `sendOutcome` around the call.
@@ -258,5 +331,5 @@ to `useTimelineEdits`. A pause makes its grid read-only in the same way.
    when it ends. Otherwise leave it out, and the desk's message brings the rest.
 
 Tests: `saveQueue.test.ts` for the states and their timing, `pendingEdits.test.ts` for the view,
-`TimelineEditing.saves.test.tsx` and `sendShowEdit.test.ts` for both against a slow, silent, restarted or refusing desk.
+`TimelineEditing.saves.test.tsx`, `sendShowEdit.test.ts` and `sendRecordEdit.test.tsx` for both against a slow, silent, restarted or refusing desk.
 `test/setup.ts` empties the queue, what the fields have sent and the ledgers after each test.

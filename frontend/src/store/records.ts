@@ -128,10 +128,7 @@ function read(message: RecordsChanged): void {
  * `main.tsx`, not on import: the slices it reaches are imported from the earliest render path.
  */
 export function startRecordsBridge(): void {
-  lightingApi.records.subscribe((message) => {
-    if (message.changeId == null) read(message)
-    else ownChanges.hear(message.changeId, () => read(message))
-  })
+  lightingApi.records.subscribe((message) => ownChanges.hear(message.changeId, () => read(message)))
   // A Look or palette's contents moved what these cues compose to, and none of their own records.
   lightingApi.cues.subscribeRecomposed((cueIds) => refreshCues(cueIds, { rows: false }))
 }

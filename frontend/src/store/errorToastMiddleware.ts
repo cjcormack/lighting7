@@ -43,8 +43,6 @@ export const SILENT_ENDPOINTS: ReadonlySet<string> = new Set([
   // The rig's commit queue reports its own refusal **by code** (`rigWriteFailureMessage`) after
   // restoring the last confirmed rig; a second, generic toast from here would say less, twice.
   'saveBuskRig', // src/store/busk.ts, useBuskRigCommit
-  // A refused colour (COLOUR_UNKNOWN from a desk that knows other keys) is toasted by the sheet by code.
-  'setPatchColours', // src/components/patches/PatchSheet.tsx
   // The FX editor asks on every change it hears; one asked between an FX stopping and the list
   // dropping it is refused (an FX not running), and the next ask answers.
   'previewFx', // src/components/fxEditor/useFxPreview.ts
@@ -82,21 +80,19 @@ export const SILENT_ENDPOINTS: ReadonlySet<string> = new Set([
   // step: every *other* failure is toasted by `useBatchDelete`, or a delete that quietly did
   // nothing would look like a success. A second caller must report its own.
   'deleteLook', // src/components/looks/useLookDelete.tsx — LookSheet and LookDetailSheet
-  // LookDetailSheet renders a clash inline; the Look sheet's name and Notes cells toast by column
-  // (`reportSheetWriteFailure`, D14); LookRowStore's layer-scope write reports its own.
-  'saveLook', // components/looks/LookDetailSheet.tsx, components/looks/LookSheet.tsx, programmer/LookRowStore.tsx
+  // LookRowStore's layer-scope write reports its own.
+  'saveLook', // programmer/LookRowStore.tsx
   // `createLook` stood here. It went with the endpoint in session 3: a Look is recorded now, never
   // hand-authored, so no client sends `POST /looks`. `errorToastMiddleware.test.ts` is what caught
   // the stale name — it asserts every entry names an endpoint that exists.
   //
-  // The template trio, for exactly the reasons above one entity along. `PALETTE_IN_USE` opens the
+  // The template endpoints, for exactly the reasons above one entity along. `PALETTE_IN_USE` opens the
   // same "delete anyway" guard; a duplicate name and each of the four write-boundary rules (one
   // family, closed vocabulary, right intent shape, no group rows) are 400s the editor renders beside
   // the field. `usePaletteDelete` — the sheet's batch and the editor's Delete — toasts anything
-  // else on delete (D13), and the template sheet's cells toast a refused write by column (D14).
+  // else on delete (D13).
   'deletePalette', // src/components/templates/usePaletteDelete.tsx — PaletteSheet and routes/Palettes.tsx (PaletteEditor)
   'createPalette', // src/components/templates/PaletteEditor.tsx — inline alert
-  'savePalette', // ...same editor (via routes/Palettes.tsx), and components/templates/PaletteSheet.tsx
   // Silent too: its sheet stays open on failure and renders the error inline (Record ▾'s *A new palette*
   // opens it), so a toast beside that alert would say the same thing twice.
   'createPaletteFromProgrammer', // src/components/programmer/NewPaletteFromSelectionSheet.tsx
@@ -113,10 +109,6 @@ export const SILENT_ENDPOINTS: ReadonlySet<string> = new Set([
   // Delete (`ScriptForm`, `EditFxDefinitionSheet`), so a third caller must report its own.
   'deleteProjectScript', // src/components/scripts/useScriptDelete.tsx — ScriptSheet and routes/ProjectScripts.tsx (ScriptForm)
   'deleteFxDefinition', // src/components/fxLibrary/useFxDefinitionDelete.ts — FxLibrarySheet and routes/FxLibrary.tsx (EditFxDefinitionSheet)
-  // Two call sites, both reporting their own refusals: the detail sheet renders a duplicate name
-  // (409) inline, and the Speed Masters sheet's cells toast every refused write by code, keyed per
-  // column (`reportSheetWriteFailure`, library-sheets plan D14). A third caller must do one or the other.
-  'saveSpeedMaster', // src/components/speedMasters/SpeedMasterDetailSheet.tsx, SpeedMasterSheet.tsx
   // These three take a password or a name the user typed and render failures inline in
   // their own sheet/page, not as a toast.
   // A refused scene image (SCENE_IMAGE_INVALID, 413 over 25 MB) is said beside the paint it was

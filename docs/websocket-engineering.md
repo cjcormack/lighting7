@@ -797,15 +797,15 @@ payload-free, since one project has one rig).
 | `cueSlotListChanged` | — | Cue-slot CRUD; also fired when a cue or Look delete swept its slots |
 | `busk.layoutChanged` | `pageIds` | The busk layout of these pages changed: page CRUD or reorder, a whole-page layout write, a pad appended to a bank, a palette / Look / cue / cue-stack delete that took pads off them, or a stack-list write that moved the places or numbers of the cues their pads name (`announceCuePadsChanged`). **Also refreshes the library lists client-side** — see below |
 | `busk.rigChanged` | — | The busk **rig** changed: a whole-document write, or a group / patch delete that took tiles off it. Payload-free because there is one rig per project (busk-further plan D1); the client re-reads `GET /busk/rig` |
-| `patchListChanged` | — | Patch CRUD |
+| `patchListChanged` | `changeId?` | Patch CRUD, a patch group's and a universe's. `changeId` is the `X-Change-Id` of the write that set it off, null where there was none: the window that sent it has the answer already, and reads nothing for it (`frontend/docs/ui-saving.md`) |
 | `riggingListChanged` | — | Rigging CRUD |
 | `stageRegionListChanged` | — | Stage-region CRUD |
 | `stageElementListChanged` | — | Scene-element CRUD (stage-view plan session 2), through REST or the `set_scene` MCP tool. The client invalidates `StageElement` |
 | `stageViewpointListChanged` | — | Saved-viewpoint CRUD, through REST or `set_scene`. The client invalidates `StageViewpoint`; a window sitting on a view that changed lands on it again only when it is picked again |
 | `projectDetailsChanged` | `projectId` | A project's own row changed — name, description or stage box — through `PUT /projects/{id}`, its show settings through `PUT …/show-settings`, or the `set_stage` MCP tool; or a venue's versions moved — `POST /venues/{id}/publish` or `DELETE /venues/{id}/draft` (venue plan session 2). The client invalidates its `Project` / `ProjectList` caches, which is what redraws the Stage view's box and refetches a venue's History, draft count and Patch list markers (`store/venues.ts` provides `Project`) |
 | `showRuns.changed` | `projectId` | A run of that show was written by the recorder, or changed or deleted through `PATCH` / `DELETE …/show-runs/{uuid}` (show-time plan sessions 1–2). The client refetches `GET …/show-runs` |
-| `speedMasters.listChanged` | — | Speed-master CRUD only; live BPM rides `speedMasters.changed` |
-| `scriptListChanged` | — | A script was created, renamed, edited or deleted |
+| `speedMasters.listChanged` | `changeId?` | Speed-master CRUD only; live BPM rides `speedMasters.changed`. `changeId` as `patchListChanged`'s |
+| `scriptListChanged` | `changeId?` | A script was created, renamed, edited or deleted; `changeId` as `patchListChanged`'s |
 | `fxDefinitionListChanged` | — | A user-defined FX was created, edited or deleted |
 | `fixturesChanged` | — | Fixtures re-registered; `channelMappingState` follows immediately |
 | `promptBookChanged` | — | Prompt-book content changed |

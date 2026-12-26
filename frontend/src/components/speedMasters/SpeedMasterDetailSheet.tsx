@@ -1,3 +1,5 @@
+import { useRecordForm } from '@/components/saves/useRecordForm'
+import { speedMasterEdit } from '@/lib/recordEdits/edits'
 import { useEffect, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import {
@@ -26,7 +28,6 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import type { SpeedMaster } from '../../api/speedMastersApi'
 import { MASTER_1_DELETE_REFUSAL, useSpeedMasterDelete } from './useSpeedMasterDelete'
 import {
-  useSaveSpeedMasterMutation,
   useSpeedMasterListQuery,
   useSpeedMasterLiveQuery,
 } from '../../store/speedMasters'
@@ -82,7 +83,7 @@ export function SpeedMasterDetailSheet({
   projectId: number
   master: SpeedMaster | null
 }) {
-  const [saveMaster, { isLoading: isSaving, error: saveError }] = useSaveSpeedMasterMutation()
+  const { saving: isSaving, error: saveError, save: saveMaster } = useRecordForm(projectId, open ? (master?.id ?? null) : null)
   // The delete is the sheet's batch delete over one master (library-sheets plan D13): one dialog,
   // naming what uses it — its followers included — instead of an inline alert of its own.
   const {
@@ -211,9 +212,7 @@ export function SpeedMasterDetailSheet({
 
   const save = async () => {
     if (!canSave) return
-    await saveMaster({
-      projectId,
-      masterId: master.id,
+    const saved = await saveMaster(speedMasterEdit(master, {
       name: name.trim(),
       // Only send the tempo when it was actually edited. The field is seeded once per
       // master and the PUT *retunes the running clock*, so resending the seed on a
@@ -236,13 +235,8 @@ export function SpeedMasterDetailSheet({
           }
         : {}),
       notes: notes.trim() === '' ? null : notes.trim(),
-    })
-      .unwrap()
-      .then(() => onOpenChange(false))
-      .catch(() => {
-        // Rendered inline below — a duplicate name, or a family another master already claims,
-        // is a 409 and nothing moved.
-      })
+    }))
+    if (saved) onOpenChange(false)
   }
 
   return (

@@ -29,16 +29,13 @@ import {
   sortableKeyboardCoordinates,
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import {
-  usePatchGroupDetailQuery,
-  useUpdatePatchGroupMutation,
-  useDeletePatchGroupMutation,
-  useUpdatePatchMutation,
-} from '@/store/patches'
-import type { ColourOwner, FixturePatch, PatchGroupMember, RigOwner } from '@/api/patchApi'
+import { makeRecordEdit, sendRecordEdit } from '@/components/saves/sendRecordEdit'
+import { useRecord } from '@/hooks/useRecords'
+import { deleteGroupEdit, groupEdit, memberEdit } from '@/lib/recordEdits/edits'
+import { usePatchGroupDetailQuery } from '@/store/patches'
+import type { ColourOwner, FixturePatch, PatchGroupMember, RigOwner, UpdatePatchGroupRequest } from '@/api/patchApi'
 import { ColourSwatchGrid } from '@/components/fixtureColours/ColourSwatches'
 import { readColour, type FixtureColour } from '@/lib/fixtureColours'
-import { ignoreReportedError } from '@/store/errorToastMiddleware'
 import { VENUE_ADMIN_ORDER_REASON } from '@/components/groups/useGroupMemberReorder'
 
 interface EditGroupSheetProps {
@@ -61,13 +58,12 @@ interface EditGroupSheetProps {
 const VENUE_GROUP_REASON = 'The venue’s group: its name and members are set in the venue. Drag to reorder it for this show.'
 
 export function EditGroupSheet({ open, onOpenChange, groupId, groupName: initialName, projectId, patches, readOnly = false, owner }: EditGroupSheetProps) {
-  const { data: groupDetail } = usePatchGroupDetailQuery(
+  const { data: storedGroup } = usePatchGroupDetailQuery(
     { projectId, groupId: groupId ?? 0 },
     { skip: !groupId },
   )
-  const [updateGroup, { isLoading: isUpdating }] = useUpdatePatchGroupMutation()
-  const [deleteGroup, { isLoading: isDeleting }] = useDeletePatchGroupMutation()
-  const [updatePatch] = useUpdatePatchMutation()
+  const groupDetail = useRecord(projectId, 'patchGroupDetails', storedGroup)
+  const [isUpdating, setUpdating] = useState(false)
 
   // The drafts are overlays on the stored group, so a refetch (a recolour, a member renamed) shows
   // through them and never throws an unsaved rename or reorder away; each opening starts clean.
@@ -99,6 +95,7 @@ export function EditGroupSheet({ open, onOpenChange, groupId, groupName: initial
   }
 
   if (!groupId) return null
+  const group = { id: groupId, name: groupDetail?.name ?? initialName, members: groupDetail?.members }
 
   // Locked, with the reason (venue-visit plan S7): a venue's group seen from a show, whose order alone
   // is the show's to change (group-order plan D14), and a venue's rig for an operator, where nothing
@@ -124,15 +121,18 @@ export function EditGroupSheet({ open, onOpenChange, groupId, groupName: initial
   const isValid = name.trim().length > 0
 
   const handleSave = async () => {
-    const body: Record<string, unknown> = {}
+    const body: UpdatePatchGroupRequest = {}
     if (nameChanged) body.name = name.trim()
     if (orderChanged) body.memberOrder = currentOrder
-    // Reported by errorToastMiddleware; keep the sheet open on a save that didn't land, or the
-    // operator loses their edits with the toast as the only trace.
+    // The sheet stays open until it is saved: closed over a refusal, which the send toasts, it would
+    // lose what was typed.
+    setUpdating(true)
     try {
-      await updateGroup({ projectId, groupId, ...body }).unwrap()
+      await sendRecordEdit(projectId, groupEdit(group, body))
     } catch {
       return
+    } finally {
+      setUpdating(false)
     }
     onOpenChange(false)
   }
@@ -144,20 +144,16 @@ export function EditGroupSheet({ open, onOpenChange, groupId, groupName: initial
   // the show's own.
   const setColour = (colour: FixtureColour | null) => {
     if (colour === readColour(groupDetail?.colour)) return
-    void updateGroup({ projectId, groupId, colour }).unwrap().catch(ignoreReportedError)
+    makeRecordEdit(projectId, groupEdit(group, { colour }))
   }
 
   const takeVenueOrder = () => {
     setOrderDraft(null)
-    void updateGroup({ projectId, groupId, memberOrder: null }).unwrap().catch(ignoreReportedError)
+    makeRecordEdit(projectId, groupEdit(group, { memberOrder: null }))
   }
 
-  const handleDelete = async () => {
-    try {
-      await deleteGroup({ projectId, groupId }).unwrap()
-    } catch {
-      return
-    }
+  const handleDelete = () => {
+    makeRecordEdit(projectId, deleteGroupEdit(group))
     onOpenChange(false)
   }
 
@@ -223,10 +219,9 @@ export function EditGroupSheet({ open, onOpenChange, groupId, groupName: initial
                     member={member}
                     position={index + 1}
                     locked={orderLocked}
-                    onRemove={groupId && !locked ? async () => {
-                      await updatePatch({ projectId, patchId: member.patchId, removeFromGroupId: groupId })
-                        .unwrap()
-                        .catch(ignoreReportedError)
+                    onRemove={groupId && !locked ? () => {
+                      const patch = patches.find((p) => p.id === member.patchId)
+                      if (patch != null) makeRecordEdit(projectId, memberEdit(patch, group, false))
                     } : undefined}
                   />
                 ))}
@@ -243,11 +238,7 @@ export function EditGroupSheet({ open, onOpenChange, groupId, groupName: initial
           {!locked && <AddFixturesToGroup
             members={members}
             patches={patches}
-            onAdd={async (patchId) => {
-              await updatePatch({ projectId, patchId, addToGroup: groupDetail?.name ?? initialName })
-                .unwrap()
-                .catch(ignoreReportedError)
-            }}
+            onAdd={(patch) => makeRecordEdit(projectId, memberEdit(patch, group, true))}
           />}
 
         </SheetBody>
@@ -257,10 +248,9 @@ export function EditGroupSheet({ open, onOpenChange, groupId, groupName: initial
             variant="destructive"
             size="sm"
             onClick={handleDelete}
-            disabled={isDeleting}
           >
             <Trash2 className="size-3.5 mr-1.5" />
-            {isDeleting ? 'Deleting...' : 'Delete'}
+            Delete
           </Button>}
           <div className="flex gap-2">
             <Button variant="outline" onClick={() => onOpenChange(false)} disabled={isUpdating}>
@@ -334,7 +324,7 @@ function AddFixturesToGroup({
 }: {
   members: PatchGroupMember[]
   patches: FixturePatch[]
-  onAdd: (patchId: number) => Promise<void>
+  onAdd: (patch: FixturePatch) => void
 }) {
   const [search, setSearch] = useState('')
   const memberPatchIds = new Set(members.map(m => m.patchId))
@@ -361,7 +351,7 @@ function AddFixturesToGroup({
             <button
               key={p.id}
               type="button"
-              onClick={() => onAdd(p.id)}
+              onClick={() => onAdd(p)}
               className="flex items-center gap-2 w-full px-2 py-1.5 rounded text-left text-xs hover:bg-accent transition-colors"
             >
               <Plus className="size-3 text-muted-foreground shrink-0" />

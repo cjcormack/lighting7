@@ -1,6 +1,6 @@
 /**
  * The changes this window has sent by id, and whether each one's answer already told it everything the
- * desk's `records.changed` would: that message can come before the answer does, and is then held for it.
+ * desk's messages about it would: those can come before the answer does, and are then held for it.
  */
 type State = 'sent' | 'waiting' | 'told' | 'untold'
 
@@ -8,7 +8,7 @@ type State = 'sent' | 'waiting' | 'told' | 'untold'
 const REMEMBERED = 500
 
 const changes = new Map<string, State>()
-const held = new Map<string, () => void>()
+const held = new Map<string, (() => void)[]>()
 
 function note(id: string, state: State): void {
   changes.delete(id)
@@ -34,18 +34,18 @@ export const ownChanges = {
   settled(id: string, told: boolean): void {
     if (changes.get(id) !== 'waiting') return
     note(id, told ? 'told' : 'untold')
-    const message = held.get(id)
+    const messages = held.get(id) ?? []
     held.delete(id)
-    if (!told) message?.()
+    if (!told) for (const message of messages) message()
   },
 
   /** Whether [id]'s endpoint reads its own cue again. */
   readsItsCue: (id: string): boolean => changes.get(id) === 'sent',
 
-  /** Runs [message], which the desk sent for [id], unless the answer tells it all: at once, or when that is known. */
-  hear(id: string, message: () => void): void {
-    const state = changes.get(id)
-    if (state === 'waiting') held.set(id, message)
+  /** Runs [message], which the desk sent for [id] or for no window's change, unless the answer tells it all: at once, or when that is known. */
+  hear(id: string | null, message: () => void): void {
+    const state = id == null ? undefined : changes.get(id)
+    if (id != null && state === 'waiting') held.set(id, [...(held.get(id) ?? []), message])
     else if (state !== 'told') message()
   },
 

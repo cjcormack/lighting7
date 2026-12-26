@@ -1,3 +1,5 @@
+import { sendRecordEdit } from '@/components/saves/sendRecordEdit'
+import { scriptEdit } from '@/lib/recordEdits/edits'
 import { useCallback, useEffect, useState } from 'react'
 import { Wrench, Play, ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -41,7 +43,6 @@ import {
   useCreateProjectScriptMutation,
   useCompileProjectScriptMutation,
   useRunProjectScriptMutation,
-  useSaveProjectScriptMutation,
 } from '@/store/projects'
 import CopyScriptDialog from '@/CopyScriptDialog'
 
@@ -75,7 +76,7 @@ export function ScriptForm({
 
   // Mutations
   const [runCreate, { isLoading: isCreating }] = useCreateProjectScriptMutation()
-  const [runSave, { isLoading: isSaving }] = useSaveProjectScriptMutation()
+  const [isSaving, setSaving] = useState(false)
   const [
     runCompile,
     { data: compileResult, isUninitialized: hasNotCompiled, isLoading: isCompiling, reset: resetCompile },
@@ -168,18 +169,14 @@ export function ScriptForm({
 
   const handleSave = async () => {
     if (!script) return
+    setSaving(true)
     try {
-      await runSave({
-        projectId,
-        scriptId: script.id,
-        name: editName,
-        script: editCode,
-        scriptType,
-      }).unwrap()
+      await sendRecordEdit(projectId, scriptEdit(script, { name: editName, script: editCode, scriptType }))
       setHasEdited(false)
     } catch {
-      // Reported by errorToastMiddleware; keep `hasEdited` set so the unsaved changes are
-      // still flagged as dirty.
+      // Toasted by the send; `hasEdited` stays set, so the unsaved changes are still flagged.
+    } finally {
+      setSaving(false)
     }
   }
 

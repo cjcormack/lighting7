@@ -4,7 +4,12 @@ import { Button } from '@/components/ui/button'
 import { Plus } from 'lucide-react'
 import { useCurrentProjectQuery, useProjectQuery } from '../store/projects'
 import { useEditParam } from '../hooks/useEditParam'
-import { useCreatePaletteMutation, useSavePaletteMutation, usePaletteListQuery } from '../store/palettes'
+import { useRecords } from '../hooks/useRecords'
+import { sendRecordEdit } from '../components/saves/sendRecordEdit'
+import { useStillOpen } from '../components/saves/useRecordForm'
+import { paletteEdit } from '../lib/recordEdits/edits'
+import { SaveDropped } from '../lib/saveQueue'
+import { useCreatePaletteMutation, usePaletteListQuery } from '../store/palettes'
 import { useSpeedMasterListQuery } from '../store/speedMasters'
 import { useFxLibraryQuery } from '../store/fixtureFx'
 import { PaletteEditor } from '../components/templates/PaletteEditor'
@@ -54,12 +59,13 @@ export function ProjectPalettes() {
   const { data: project, isLoading: projectLoading } = useProjectQuery(projectIdNum)
   // Unfiltered: the filter runs in the browser so switching families is instant and *All* needs
   // them all anyway.
-  const { data: templates, isLoading: palettesLoading } = usePaletteListQuery({ projectId: projectIdNum })
+  const { data: storedPalettes, isLoading: palettesLoading } = usePaletteListQuery({ projectId: projectIdNum })
+  const templates = useRecords(projectIdNum, 'palettes', storedPalettes)
   // The Master column's options — this project's bank, as stored; a template names masters by uuid.
   const { data: masters } = useSpeedMasterListQuery({ projectId: projectIdNum })
   const { data: fxLibrary } = useFxLibraryQuery()
   const [createPalette, { isLoading: isCreating }] = useCreatePaletteMutation()
-  const [savePalette, { isLoading: isSaving }] = useSavePaletteMutation()
+  const [isSaving, setSaving] = useState(false)
 
   const [searchParams, setSearchParams] = useSearchParams()
   const [family, setFamily] = useState<LookFamilyFilter>(() => getStoredLookFamily())
@@ -70,6 +76,8 @@ export function ProjectPalettes() {
    * does not measure `dirty` against the pre-save value.
    */
   const [editingId, setEditingId] = useState<number | null>(null)
+
+  const stillOpen = useStillOpen(editorOpen ? editingId : null)
 
   const isCurrentProject = currentProject?.id === projectIdNum
 
@@ -168,8 +176,16 @@ export function ProjectPalettes() {
   })
 
   const handleSave = async (input: PaletteInput) => {
-    if (editingId != null) {
-      await savePalette({ projectId: projectIdNum, paletteId: editingId, ...input }).unwrap()
+    if (editing != null) {
+      setSaving(true)
+      try {
+        // The editor stays open on a refusal and says it, so nothing typed is lost.
+        await sendRecordEdit(projectIdNum, paletteEdit(editing, input), { quiet: () => stillOpen(editing.id) })
+      } catch (error) {
+        throw error instanceof SaveDropped ? new Error('Not saved') : error
+      } finally {
+        setSaving(false)
+      }
     } else {
       await createPalette({ projectId: projectIdNum, ...input }).unwrap()
     }

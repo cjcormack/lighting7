@@ -10,7 +10,10 @@ import { SelectionBar } from '@/components/sheet/SelectionBar'
 import { SheetTable } from '@/components/sheet/SheetTable'
 import type { SheetColumn, SheetRow } from '@/components/sheet/sheetModel'
 import { useSheet } from '@/components/sheet/useSheet'
-import { useCopyScriptMutation, useSaveProjectScriptMutation } from '@/store/projects'
+import { makeRecordEdit } from '@/components/saves/sendRecordEdit'
+import { useUnsavedEdge } from '@/hooks/useRecords'
+import { scriptEdit } from '@/lib/recordEdits/edits'
+import { useCopyScriptMutation } from '@/store/projects'
 import type { ProjectScriptDetail } from '@/api/projectApi'
 import { SCRIPT_TYPE_LABELS } from './scriptUtils'
 import { checkFor, lineCount, type ScriptCheck } from './scriptCheck'
@@ -89,7 +92,7 @@ export function ScriptSheet({
   registeredBy,
   onOpenScript,
 }: ScriptSheetProps) {
-  const [saveScript] = useSaveProjectScriptMutation()
+  const unsavedEdge = useUnsavedEdge(projectId, 'scripts')
   const [copyScript] = useCopyScriptMutation()
   const scope = useMemo(() => libraryPermission(isCurrentProject, projectName), [isCurrentProject, projectName])
 
@@ -171,13 +174,9 @@ export function ScriptSheet({
       const name = next.trim()
       if (script == null || name === '' || name === script.name) return
       // The whole row, from the list's copy: the PUT replaces all three and defaults the type.
-      // A refusal reaches the operator through the middleware (`saveProjectScript` is not silent,
-      // and `ScriptForm` relies on that too), so only the rejection itself is swallowed here.
-      saveScript({ projectId, scriptId: script.id, name, script: script.script, scriptType: script.scriptType })
-        .unwrap()
-        .catch(() => {})
+      makeRecordEdit(projectId, scriptEdit(script, { name, script: script.script, scriptType: script.scriptType }))
     },
-    [projectId, saveScript],
+    [projectId],
   )
 
   const [copyOpen, setCopyOpen] = useState(false)
@@ -260,6 +259,7 @@ export function ScriptSheet({
         {...sheet.tableProps}
         minWidth={`${NAME_WIDTH + MIN_TRACKS}px`}
         firstColumn={firstColumn}
+        rowClass={(row) => unsavedEdge(row.script?.id)}
       />
       {deleteDialog}
       <CopyToProjectSheet<ProjectScriptDetail>

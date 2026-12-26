@@ -14,7 +14,6 @@ const DETAIL = vi.hoisted(() => ({ current: null as LookDetails | null }))
 
 vi.mock('@/store/looks', () => ({
   useLookQuery: () => ({ currentData: DETAIL.current, isFetching: false }),
-  useSaveLookMutation: () => [vi.fn(), { isLoading: false, error: undefined }],
   useHardenLookMutation: () => [
     (args: unknown) => {
       harden(args)

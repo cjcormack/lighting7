@@ -108,3 +108,16 @@ export function createChangeSignalApi(
 
   return changed.api
 }
+
+/** [createChangeSignalApi] for a frame that names the change behind it: the id its window sent it under, or null. */
+export function createOwnedChangeSignalApi(conn: InternalApiConnection, messageType: string): WsSubscribable<string | null> {
+  const changed = createWsSubscribable<string | null>()
+
+  conn.subscribe((evType, _ev, frame) => {
+    if (evType !== InternalEventType.message) return
+    const message = frame as { type?: string; changeId?: string | null } | null
+    if (message?.type === messageType) changed.notify(message.changeId ?? null)
+  })
+
+  return changed.api
+}

@@ -438,13 +438,13 @@ Release folds to its glyph and the scope line drops the fade.
   order"): the sheet's *Members* view lists the members **numbered in the group's order**, the order
   its FX and a fan over it run in. It is dragged to reorder, and each member's **step** under
   the Order *Runs as* picks is shown (the desk's `orderSteps`, never a client formula; the
-  group's own Order first). A drop writes at once through `useReorderGroupMembersMutation`,
-  sending only the members shown. The desk keeps every other member in its place, and so does the
-  optimistic move (`lib/memberOrder.ts`'s `placeInOrder`), rolled back on a refusal.
-  `useGroupMemberReorder` joins the runtime group to its patch group by name, for the id, the owner and
+  group's own Order first). A drop draws at once and saves through the save queue (`groupEdit`,
+  [ui-saving.md](ui-saving.md)), sending only the members shown. The desk keeps every other member in
+  its place, and so does the order drawn (`lib/memberOrder.ts`'s `placeInOrder`), which goes back on a
+  refusal. `useGroupMemberReorder` joins the runtime group to its patch group by name, for the id, the owner and
   the patch ids. On a venue's group in a show the drag is the show's order of it (group-order plan
   D14): a body naming only `memberOrder`, which the desk stores as an overlay, drawn *Your order* with
-  *Take venue's* (`useTakeVenueGroupOrderMutation`, `memberOrder: null`) beside it while
+  *Take venue's* (`memberOrder: null`, which draws once the desk has answered) beside it while
   `orderOwner` is `SHOW`. Patches' *Edit Group* sheet drags it too, keeping its name, members and
   delete locked. A venue's rig for an operator is read-only with the reason, here and there. The
   Update review lists the venue's reorders of a group the show orders beside facet drift, kept unless
@@ -2018,9 +2018,9 @@ who owns a value, and a red name must not look like a red value.
 - **Setting a patch's colour is the patch list's Colour column** — `FixtureColourCell` and its ten
   swatches in the cell editor's three forms. Over a selection of its cells, **1–9 and 0** pick the
   ten in order without opening it and ⌫ is Clear; inside the popover the same keys pick and close.
-  Every write is **one** atomic request on the bulk route (`setPatchColours`), entries of
-  `{patchId, colour}` alone, only where the colour moves; a refusal (`COLOUR_UNKNOWN`) is toasted by
-  the sheet by code, so the endpoint is silent to the middleware.
+  Every write is **one** atomic request on the bulk route (`patchesEdit`), entries of
+  `{patchId, colour}` alone, only where the colour moves. It draws at once, and a refusal
+  (`COLOUR_UNKNOWN`) puts every colour back and is toasted ([ui-saving.md](ui-saving.md)).
 - **No inheritance** (D9). A group's colour marks the group. *Colour from group* (row C, and the
   popover's *From group · name*) copies each head's coloured group's colour onto the selected heads
   that have none, onto all of them with ⌥ (`lib/colourFromGroup.ts`); a head whose coloured groups

@@ -5,12 +5,13 @@ import { Button } from '@/components/ui/button'
 import { SheetBody, SheetFooter, SheetHeader } from '@/components/ui/sheet'
 import { EditorLabel } from '@/components/editor/EditorLabel'
 import { useProjectQuery } from '@/store/projects'
-import { useSetPatchHiddenMutation, useUniverseConfigListQuery } from '@/store/patches'
+import { useUniverseConfigListQuery } from '@/store/patches'
 import { useFixtureTypeListQuery } from '@/store/fixtures'
 import { useRiggingListQuery } from '@/store/riggings'
 import { useLanternIndex } from '@/hooks/useLanternIndex'
 import { useGelIndex } from '@/hooks/useGelIndex'
-import { ignoreReportedError } from '@/store/errorToastMiddleware'
+import { makeRecordEdit } from '@/components/saves/sendRecordEdit'
+import { hidePatchEdit } from '@/lib/recordEdits/edits'
 import { PATCH_FACETS, type FixturePatch } from '@/api/patchApi'
 import { VenueFacetCard, type FacetCardContext } from './VenueFacetCard'
 import { LocateBox } from './LocateBox'
@@ -58,14 +59,10 @@ export function VenuePatchPanel({
     }),
     [projectId, fixtureTypes, patch.fixtureTypeKey, universes, riggings, lanterns, gels],
   )
-  const [setHidden, { isLoading }] = useSetPatchHiddenMutation()
   const type = [patch.manufacturer, patch.model].filter(Boolean).join(' ') || patch.fixtureTypeKey
   const hide = () => {
-    // A refusal (`VENUE_HIDE_IN_USE`: a cue fires its tube) is toasted; the sheet stays open.
-    setHidden({ projectId, patchId: patch.id, hidden: true })
-      .unwrap()
-      .then(onClose)
-      .catch(ignoreReportedError)
+    makeRecordEdit(projectId, hidePatchEdit(patch))
+    onClose()
   }
 
   return (
@@ -110,7 +107,7 @@ export function VenuePatchPanel({
         <LocateBox patch={patch} projectId={projectId} />
       </SheetBody>
       <SheetFooter className="flex-row justify-between">
-        <Button variant="outline" onClick={hide} disabled={isLoading} title="Leave this fixture out of this show's rig — Hidden brings it back">
+        <Button variant="outline" onClick={hide} title="Leave this fixture out of this show's rig — Hidden brings it back">
           <EyeOff className="mr-1.5 size-3.5" />
           Hide in this show
         </Button>

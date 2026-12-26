@@ -1,3 +1,4 @@
+import { useRecords } from '../hooks/useRecords'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { Plus } from 'lucide-react'
@@ -76,7 +77,8 @@ export default function ProjectScripts() {
   const projectIdNum = Number(projectId)
   const { data: currentProject, isLoading: currentLoading } = useCurrentProjectQuery()
   const { data: project, isLoading: projectLoading } = useProjectQuery(projectIdNum)
-  const { data: scriptList, isLoading: scriptsLoading } = useProjectScriptsQuery(projectIdNum)
+  const { data: storedScripts, isLoading: scriptsLoading } = useProjectScriptsQuery(projectIdNum)
+  const scriptList = useRecords(projectIdNum, 'scripts', storedScripts)
   // Used by: the running show's library, read against its definitions (the FX Library's rule).
   const { data: fxLibrary } = useFxLibraryQuery()
   const { data: fxDefinitions } = useFxDefinitionListQuery()

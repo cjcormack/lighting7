@@ -11,7 +11,6 @@ const wire = vi.hoisted(() => ({
   detail: undefined as PatchGroupDetail | undefined,
   venue: { isVenue: false, canEdit: false },
   reorder: vi.fn(),
-  takeVenues: vi.fn(),
 }))
 
 vi.mock('@/store/projects', () => ({ useCurrentProjectQuery: () => ({ data: { id: 7 } }) }))
@@ -20,10 +19,10 @@ vi.mock('@/store/patches', () => ({
   usePatchGroupDetailQuery: (_arg: unknown, opts: { skip?: boolean }) => ({ data: opts.skip ? undefined : wire.detail }),
 }))
 vi.mock('@/store/venues', () => ({ useVenueMode: () => wire.venue }))
-vi.mock('@/store/groups', () => ({
-  useReorderGroupMembersMutation: () => [(arg: unknown) => ({ unwrap: () => Promise.resolve(wire.reorder(arg)) })],
-  useTakeVenueGroupOrderMutation: () => [(arg: unknown) => ({ unwrap: () => Promise.resolve(wire.takeVenues(arg)) })],
-}))
+vi.mock('@/components/saves/sendRecordEdit', async () => {
+  const { sendRecordEditMock, sentEdit } = await import('@/test/recordEditMock')
+  return sendRecordEditMock((projectId, edit) => wire.reorder(sentEdit(projectId, edit, 'groupId')))
+})
 vi.mock('@/store/fixtures', () => ({ useFixtureListQuery: () => ({ data: [] }) }))
 vi.mock('./useVisibleGroupMembers', () => ({ useVisibleGroupMembers: (m: unknown) => m }))
 vi.mock('./CompactFixtureCard', () => ({
@@ -69,7 +68,6 @@ beforeEach(() => {
   }
   wire.venue = { isVenue: false, canEdit: false }
   wire.reorder.mockReset()
-  wire.takeVenues.mockReset()
 })
 
 /** The group as a venue's in a show, its order the show's when `yours`. */
@@ -106,7 +104,7 @@ describe('the group sheet’s member list (venue-visit plan S7)', () => {
     renderList()
     expect(screen.getByText('Your order')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Take venue’s order' }))
-    expect(wire.takeVenues).toHaveBeenCalledWith({ projectId: 7, groupId: 3 })
+    expect(wire.reorder).toHaveBeenCalledWith({ projectId: 7, groupId: 3, memberOrder: null })
   })
 
   it('is read-only for an operator in a venue', () => {
@@ -118,11 +116,11 @@ describe('the group sheet’s member list (venue-visit plan S7)', () => {
 })
 
 describe('useGroupMemberReorder', () => {
-  it('writes the keys as patch ids, with the keys for the optimistic move', () => {
+  it('writes the keys as patch ids', () => {
     const { result } = renderHook(() => useGroupMemberReorder('wash'))
     if (result.current.kind !== 'editable') throw new Error(`expected editable, got ${result.current.kind}`)
     result.current.write(['d', 'a', 'b', 'c'])
-    expect(wire.reorder).toHaveBeenCalledWith({ projectId: 7, groupId: 3, groupName: 'wash', memberOrder: [13, 10, 11, 12], keys: ['d', 'a', 'b', 'c'] })
+    expect(wire.reorder).toHaveBeenCalledWith({ projectId: 7, groupId: 3, memberOrder: [13, 10, 11, 12] })
   })
 
   it('writes a venue’s group in a show the same way, the desk making it the show’s order', () => {
@@ -131,7 +129,7 @@ describe('useGroupMemberReorder', () => {
     if (result.current.kind !== 'editable') throw new Error(`expected editable, got ${result.current.kind}`)
     expect(result.current.venueOrder?.yours).toBe(false)
     result.current.write(['b', 'a'])
-    expect(wire.reorder).toHaveBeenCalledWith({ projectId: 7, groupId: 3, groupName: 'wash', memberOrder: [11, 10], keys: ['b', 'a'] })
+    expect(wire.reorder).toHaveBeenCalledWith({ projectId: 7, groupId: 3, memberOrder: [11, 10] })
   })
 
   it('has no venue order on a show’s own group', () => {

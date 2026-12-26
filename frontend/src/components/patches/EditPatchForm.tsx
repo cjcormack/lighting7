@@ -6,7 +6,10 @@ import { Label } from '@/components/ui/label'
 import { headNumberFieldError, parseHeadNumberDraft } from '@/lib/headNumber'
 import { SheetHeader, SheetBody, SheetFooter } from '@/components/ui/sheet'
 import { Trash2, X } from 'lucide-react'
-import { useUpdatePatchMutation, useDeletePatchMutation, usePatchGroupListQuery } from '@/store/patches'
+import { makeRecordEdit, sendRecordEdit } from '@/components/saves/sendRecordEdit'
+import { useRecord, useRecords } from '@/hooks/useRecords'
+import { memberEdit, newGroupEdit, patchEdit, unpatchEdit } from '@/lib/recordEdits/edits'
+import { usePatchGroupListQuery } from '@/store/patches'
 import { resolveFixtureKind, useFixtureTypeListQuery } from '@/store/fixtures'
 import { useLanternIndex } from '@/hooks/useLanternIndex'
 import { effectiveLantern, focusFields, FOCUS_KEYS, LANTERN_FAMILY_KIND, type LanternFocus } from '@/lib/lanterns'
@@ -25,7 +28,6 @@ import { FixtureLengthField, fixtureLengthValid } from './FixtureLengthField'
 import { acceptsLength as typeAcceptsLength } from '@/lib/fixtureLength'
 import type { FixturePatch, PatchPlacementInput } from '@/api/patchApi'
 import { focusEqual, placementListsEqual, toPlacementInput } from '@/lib/extraPlacements'
-import { ignoreReportedError } from '@/store/errorToastMiddleware'
 
 export interface EditPatchFormHandle {
   setPlacement: (next: PatchPlacementValue) => void
@@ -89,9 +91,11 @@ export const EditPatchForm = forwardRef<EditPatchFormHandle, EditPatchFormProps>
   const [extraPlacements, setExtraPlacements] = useState<PatchPlacementInput[]>(storedPlacements)
   const extraPlacementsChanged = !placementListsEqual(extraPlacements, storedPlacements)
 
-  const [updatePatch, { isLoading: isUpdating }] = useUpdatePatchMutation()
-  const [deletePatch, { isLoading: isDeleting }] = useDeletePatchMutation()
-  const { data: patchGroups } = usePatchGroupListQuery(projectId)
+  const [isUpdating, setUpdating] = useState(false)
+  const { data: storedGroups } = usePatchGroupListQuery(projectId)
+  const patchGroups = useRecords(projectId, 'patchGroups', storedGroups)
+  // The Stage view passes the patch as the desk has it.
+  const { groups } = useRecord(projectId, 'patches', patch) ?? patch
   const { data: fixtureTypes } = useFixtureTypeListQuery()
   const lanterns = useLanternIndex()
   const gels = useGelIndex()
@@ -199,42 +203,33 @@ export const EditPatchForm = forwardRef<EditPatchFormHandle, EditPatchFormProps>
     }
     if (mediaChanged) body.media = media
     if (extraPlacementsChanged) body.extraPlacements = extraPlacements
-    // Errors are reported by errorToastMiddleware; don't close over a save that failed, or the
-    // operator loses their edits with no indication the form still holds unsaved changes.
+    // The list draws the change at once, but the form stays open until it is saved: closed over a
+    // refusal, which the send toasts, it would lose what was typed.
+    setUpdating(true)
     try {
-      await updatePatch({ projectId, patchId: patch.id, ...body }).unwrap()
+      await sendRecordEdit(projectId, patchEdit(patch, body))
     } catch {
       return
+    } finally {
+      setUpdating(false)
     }
     onClose()
   }
 
-  const handleAddToGroup = async (name: string) => {
-    if (!name) return
-    await updatePatch({ projectId, patchId: patch.id, addToGroup: name })
-      .unwrap()
-      .catch(ignoreReportedError)
+  const handleAddToGroup = (name: string) => {
+    const group = patchGroups?.find((g) => g.name === name)
+    makeRecordEdit(projectId, group == null ? newGroupEdit(patch, name) : memberEdit(patch, group, true))
   }
 
-  const handleRemoveFromGroup = async (groupId: number) => {
-    await updatePatch({ projectId, patchId: patch.id, removeFromGroupId: groupId })
-      .unwrap()
-      .catch(ignoreReportedError)
-  }
-
-  const handleDelete = async () => {
-    try {
-      await deletePatch({ projectId, patchId: patch.id }).unwrap()
-    } catch {
-      return
-    }
+  const handleDelete = () => {
+    makeRecordEdit(projectId, unpatchEdit(patch))
     onClose()
   }
 
   const typeLabel = [patch.manufacturer, patch.model, patch.modeName ? `(${patch.modeName})` : null]
     .filter(Boolean).join(' ')
 
-  const currentGroupNames = new Set(patch.groups.map(g => g.name))
+  const currentGroupNames = new Set(groups.map(g => g.name))
   const availableGroups = (patchGroups ?? []).filter(g => !currentGroupNames.has(g.name))
 
   return (
@@ -443,14 +438,14 @@ export const EditPatchForm = forwardRef<EditPatchFormHandle, EditPatchFormProps>
 
         <div className="space-y-1.5">
           <Label>Groups</Label>
-          {patch.groups.length > 0 && (
+          {groups.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
-              {patch.groups.map((g) => (
+              {groups.map((g) => (
                 <Badge key={g.id} variant="secondary" className="text-xs pl-2 pr-1 py-0.5 gap-1">
                   {g.name}
                   <button
                     type="button"
-                    onClick={() => handleRemoveFromGroup(g.id)}
+                    onClick={() => makeRecordEdit(projectId, memberEdit(patch, g, false))}
                     className="text-muted-foreground hover:text-foreground ml-0.5"
                   >
                     <X className="size-3" />
@@ -477,10 +472,9 @@ export const EditPatchForm = forwardRef<EditPatchFormHandle, EditPatchFormProps>
           variant="destructive"
           size="sm"
           onClick={handleDelete}
-          disabled={isDeleting}
         >
           <Trash2 className="size-3.5 mr-1.5" />
-          {isDeleting ? 'Deleting...' : 'Delete'}
+          Delete
         </Button>
         <div className="flex gap-2">
           <Button variant="outline" onClick={onClose} disabled={isUpdating}>

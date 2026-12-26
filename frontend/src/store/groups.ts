@@ -1,8 +1,7 @@
 import { restApi } from "./restApi"
 import { lightingApi } from "../api/lightingApi"
 import { store } from "./index"
-import { placeInOrder } from "../lib/memberOrder"
-import type { PatchGroupDetail } from "../api/patchApi"
+import { recordReads } from "./landingReads"
 import {
   GroupSummary,
   GroupDetail,
@@ -30,12 +29,16 @@ export const groupsApi = restApi.injectEndpoints({
     // List all groups
     groupList: build.query<GroupSummary[], void>({
       query: () => 'groups',
+      onQueryStarted: recordReads.liveGroups.asked,
+      transformResponse: recordReads.liveGroups.read,
       providesTags: ['GroupList'],
     }),
 
     // Get single group with members
     group: build.query<GroupDetail, string>({
       query: (name) => `groups/${encodeURIComponent(name)}`,
+      onQueryStarted: recordReads.liveGroupDetails.asked,
+      transformResponse: recordReads.liveGroupDetails.read,
       providesTags: (_result, _error, name) => [{ type: 'GroupList', id: name }],
     }),
 
@@ -48,58 +51,6 @@ export const groupsApi = restApi.injectEndpoints({
     // The distribution-strategy vocabulary is not fetched: `SpreadOrder` is a closed
     // union in `api/groupsApi.ts` and the pickers render it directly, so the route's list would
     // only be a second spelling of the same set.
-
-    /**
-     * Reorder a group's members from the Groups views (venue-visit plan S7): the patch-group PUT's
-     * `memberOrder`, sending only the members the view shows — the desk keeps every other member in
-     * its place, and so does the optimistic update here ([placeInOrder]), which moves the runtime
-     * group's members (renumbering `index`, which `orderSteps` is read by) and the list's
-     * `memberKeys` so a drop does not snap back. A failure rolls both back; the errorToastMiddleware
-     * reports it. The PUT reloads the rig before it answers, so the tags it invalidates refetch the
-     * desk's own order.
-     */
-    reorderGroupMembers: build.mutation<
-      PatchGroupDetail,
-      { projectId: number; groupId: number; groupName: string; memberOrder: number[]; keys: string[] }
-    >({
-      query: ({ projectId, groupId, memberOrder }) => ({
-        url: `projects/${projectId}/patch-groups/${groupId}`,
-        method: 'PUT',
-        body: { memberOrder },
-      }),
-      async onQueryStarted({ groupName, keys }, { dispatch, queryFulfilled }) {
-        const detail = dispatch(
-          groupsApi.util.updateQueryData('group', groupName, (draft) => {
-            const moved = placeInOrder(draft.members, keys, (m) => m.fixtureKey)
-            const last = moved.length - 1
-            draft.members = moved.map((m, i) => ({ ...m, index: i, normalizedPosition: last > 0 ? i / last : 0.5 }))
-          }),
-        )
-        const list = dispatch(
-          groupsApi.util.updateQueryData('groupList', undefined, (draft) => {
-            const group = draft.find((g) => g.name === groupName)
-            if (group?.memberKeys) group.memberKeys = placeInOrder(group.memberKeys, keys, (k) => k)
-          }),
-        )
-        try {
-          await queryFulfilled
-        } catch {
-          detail.undo()
-          list.undo()
-        }
-      },
-      invalidatesTags: ['Patch', 'Fixture', 'GroupList'],
-    }),
-
-    // *Take venue's* on a show's order of a venue group (group-order plan D5)
-    takeVenueGroupOrder: build.mutation<PatchGroupDetail, { projectId: number; groupId: number }>({
-      query: ({ projectId, groupId }) => ({
-        url: `projects/${projectId}/patch-groups/${groupId}`,
-        method: 'PUT',
-        body: { memberOrder: null },
-      }),
-      invalidatesTags: ['Patch', 'Fixture', 'GroupList'],
-    }),
 
     // Get active effects for a group
     groupActiveFx: build.query<GroupActiveFx[], string>({
@@ -177,6 +128,4 @@ export const {
   usePauseGroupFxMutation,
   useResumeGroupFxMutation,
   useRemoveGroupFxMutation,
-  useReorderGroupMembersMutation,
-  useTakeVenueGroupOrderMutation,
 } = groupsApi

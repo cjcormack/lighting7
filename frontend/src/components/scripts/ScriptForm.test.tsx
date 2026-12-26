@@ -25,14 +25,12 @@ const idleMutation = { data: undefined, isUninitialized: true, isLoading: false,
 // effect that depends on `resetCompile`/`resetRun`, and a fresh function per render would re-seed
 // on every render and wipe whatever had been typed.
 const runCreate = vi.fn()
-const runSave = vi.fn()
 const runDelete = vi.fn()
 const runCompile = vi.fn()
 const runRun = vi.fn()
 
 vi.mock('@/store/projects', () => ({
   useCreateProjectScriptMutation: () => [runCreate, { isLoading: false }],
-  useSaveProjectScriptMutation: () => [runSave, { isLoading: false }],
   useDeleteProjectScriptMutation: () => [runDelete, { isLoading: false }],
   useCompileProjectScriptMutation: () => [runCompile, idleMutation],
   useRunProjectScriptMutation: () => [runRun, idleMutation],

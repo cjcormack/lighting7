@@ -15,7 +15,6 @@ vi.mock('@tanstack/react-virtual', () => ({
 import { commitToSelectedCells, listNames, skippedNote, splitBatch, takesValue, type SheetColumn, type SheetRow } from './sheetModel'
 import { groupRows } from './groupRows'
 import { libraryPermission } from './libraryScope'
-import { sheetWriteFailureMessage } from './reportSheetWriteFailure'
 import { useSheet } from './useSheet'
 import { SheetTable } from './SheetTable'
 import { libraryNameColumn } from './LibraryNameColumn'
@@ -326,16 +325,5 @@ describe('libraryPermission — another project’s library is read-only (D12)',
     expect(scope.readOnly).toBe(true)
     expect(scope.reason).toBe('Rehearsal Room’s library — copy it here to edit')
     expect(scope.copy(3)).toEqual({ setTitle: scope.reason, clearTitle: scope.reason })
-  })
-})
-
-describe('reportSheetWriteFailure (D14)', () => {
-  it('phrases a refusal by its code, and falls back to the desk’s own message', () => {
-    const err = { status: 409, data: { error: 'Colour is taken by M3', code: 'SPEED_MASTER_FAMILY_TAKEN' } }
-    expect(sheetWriteFailureMessage(err, { SPEED_MASTER_FAMILY_TAKEN: (m) => `Family refused: ${m}` })).toBe(
-      'Family refused: Colour is taken by M3',
-    )
-    expect(sheetWriteFailureMessage(err)).toBe('Colour is taken by M3')
-    expect(sheetWriteFailureMessage({ status: 400, data: { error: 'nope' } }, {})).toBe('nope')
   })
 })

@@ -1,3 +1,4 @@
+import { useRecords } from '../hooks/useRecords'
 import { useMemo, useState } from 'react'
 import { useParams } from 'react-router'
 import { Button } from '@/components/ui/button'
@@ -39,7 +40,8 @@ export function ProjectSpeedMasters() {
   const { projectId } = useParams<{ projectId: string }>()
   const projectIdNum = Number(projectId)
   const { data: project, isLoading: projectLoading } = useProjectQuery(projectIdNum)
-  const { data: masters, isLoading } = useSpeedMasterListQuery({ projectId: projectIdNum })
+  const { data: storedMasters, isLoading } = useSpeedMasterListQuery({ projectId: projectIdNum })
+  const masters = useRecords(projectIdNum, 'speedMasters', storedMasters)
   const [createMaster, { isLoading: isCreating }] = useCreateSpeedMasterMutation()
   const [openMasterId, setOpenMasterId] = useState<number | null>(null)
   const [filter, setFilter] = useState('')

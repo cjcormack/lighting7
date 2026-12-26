@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 import { Crosshair, EyeOff, Flashlight, Info, Landmark, PaintBucket, Plug, Ticket, Trash2, X } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -22,14 +22,10 @@ import {
   type NumberedHead,
 } from '@/lib/headNumber'
 import { toast } from 'sonner'
-import {
-  useDeletePatchMutation,
-  useSetHeadNumbersMutation,
-  useSetPatchColoursMutation,
-  useSetPatchFacetMutation,
-  useSetPatchHiddenMutation,
-  useUpdatePatchMutation,
-} from '@/store/patches'
+import { makeRecordEdit, sendRecordEdit } from '@/components/saves/sendRecordEdit'
+import { useUnsavedEdge } from '@/hooks/useRecords'
+import { hidePatchEdit, patchEdit, patchesEdit, unpatchEdit, venueNameEdit } from '@/lib/recordEdits/edits'
+import { valueOf } from '@/lib/recordEdits/recordEdits'
 import { useFixtureListQuery, type Fixture } from '@/store/fixtures'
 import { useLocateStateQuery, useToggleLocateMutation, type LocateTarget } from '@/store/locate'
 import { ignoreReportedError } from '@/store/errorToastMiddleware'
@@ -49,7 +45,6 @@ import { OptionCell, type SheetOption } from '@/components/sheet/cells/OptionCel
 import { TextCell } from '@/components/sheet/cells/TextCell'
 import { FixtureColourCell, type ColourClear, type ColourFromGroup } from '@/components/sheet/cells/FixtureColourCell'
 import { TagMark } from '@/components/fixtureColours/ColourSwatches'
-import { reportSheetWriteFailure } from '@/components/sheet/reportSheetWriteFailure'
 import { colourForDigit, readColour, tagClass, type FixtureColour } from '@/lib/fixtureColours'
 import {
   colourFromGroupLabel,
@@ -233,9 +228,9 @@ const ROLE_OPTIONS: SheetOption[] = [
  *
  *  - **Set over N addresses lands them consecutively by footprint from the typed one**, and Spread on
  *    the Address column is From + Step in visible-row order (blank step = footprint). The
- *    arithmetic is `lib/patchAddress.ts`, pinned there; the write is N PUTs, one per head whose
- *    channel moved. There is no bulk route (a new lighting7 route is a restart, and Chris's call),
- *    so a batch can half-apply if a PUT fails mid-way — the editor refuses a landing that would
+ *    arithmetic is `lib/patchAddress.ts`, pinned there; the write is one save per head whose
+ *    channel moved. An address rebuilds the rig, which the bulk route does not do,
+ *    so one refused leaves the others moved — the editor refuses a landing that would
  *    collide *before* Apply, which is the only overlap check there is: the patch PUT has none.
  *  - **The overlap is on the cell**: a destructive ring on the Address cell with the other head on
  *    its title, and a legend line in the footer — found here, not later in a sheet.
@@ -291,18 +286,14 @@ export function PatchSheet({
    */
   readOnly?: boolean
 }) {
-  const [updatePatch] = useUpdatePatchMutation()
-  const [setPatchFacet] = useSetPatchFacetMutation()
-  const [setHeadNumbers] = useSetHeadNumbersMutation()
-  const [setPatchColours] = useSetPatchColoursMutation()
-  const [deletePatch] = useDeletePatchMutation()
+  const unsavedEdge = useUnsavedEdge(projectId, 'patches')
+  const rowClass = useCallback((row: PatchSheetRow) => cn(patchRowClass(row), unsavedEdge(row.patch.id)) || undefined, [unsavedEdge])
   const { data: fixtures } = useFixtureListQuery()
   const { data: locateState } = useLocateStateQuery()
   const [toggleLocate] = useToggleLocateMutation()
 
   const allHeads = useMemo(() => allPatches.map(headOf), [allPatches])
   const hasVenueRows = useMemo(() => allPatches.some(isVenueOwned), [allPatches])
-  const [setPatchHidden] = useSetPatchHiddenMutation()
   const overlaps = useMemo(() => findOverlaps(allHeads), [allHeads])
   const allNumbered = useMemo(() => allPatches.map(numberedHead), [allPatches])
   const headClashes = useMemo(() => findHeadNumberClashes(allNumbered), [allNumbered])
@@ -322,9 +313,9 @@ export function PatchSheet({
   const renumber = useCallback(
     (numbers: { patchId: number; headNumber: number | null }[]) => {
       if (numbers.length === 0) return
-      void setHeadNumbers({ projectId, numbers }).unwrap().catch(ignoreReportedError)
+      makeRecordEdit(projectId, patchesEdit(numbers, 'the head numbers'))
     },
-    [projectId, setHeadNumbers],
+    [projectId],
   )
 
   /** What a typed start would do to these rows, checked against every head on the project. */
@@ -350,22 +341,12 @@ export function PatchSheet({
   const writeColours = useCallback(
     (colours: { patchId: number; colour: FixtureColour | null }[]): Promise<boolean> => {
       if (colours.length === 0) return Promise.resolve(true)
-      return setPatchColours({ projectId, colours })
-        .unwrap()
-        .then(
-          () => true,
-          (err: unknown) => {
-            reportSheetWriteFailure(err, {
-              key: 'patches:colour',
-              messages: {
-                COLOUR_UNKNOWN: (message) => `The desk refused the colour: ${message}`,
-              },
-            })
-            return false
-          },
-        )
+      return sendRecordEdit(projectId, patchesEdit(colours, 'the colour')).then(
+        () => true,
+        () => false,
+      )
     },
-    [projectId, setPatchColours],
+    [projectId],
   )
   /** [colour] onto [batch], or its clear with null: a venue head's own colour is not the show's to clear. */
   const colourBatch = useCallback(
@@ -410,10 +391,16 @@ export function PatchSheet({
     [colourFromGroup, groupColours],
   )
 
-  const put = useCallback(
-    (patchId: number, body: Record<string, unknown>) =>
-      updatePatch({ projectId, patchId, ...body }).unwrap().catch(ignoreReportedError),
-    [projectId, updatePatch],
+  /** One value on one fixture, drawn at once (`frontend/docs/ui-saving.md`). */
+  const put = useCallback((patch: FixturePatch, body: Partial<FixturePatch>) => makeRecordEdit(projectId, patchEdit(patch, body)), [projectId])
+
+  /** One value over a marquee, for the fields the desk's bulk route takes: one request, whole or not at all. */
+  const putAll = useCallback(
+    (patches: readonly FixturePatch[], body: Partial<FixturePatch>, label: string) => {
+      if (patches.length === 1) put(patches[0], body)
+      else if (patches.length > 1) makeRecordEdit(projectId, patchesEdit(patches.map((p) => ({ patchId: p.id, ...body })), `the ${label} of ${patches.length} fixtures`))
+    },
+    [projectId, put],
   )
 
   /**
@@ -422,70 +409,28 @@ export function PatchSheet({
    */
   const rename = useCallback(
     (patch: FixturePatch, displayName: string) => {
-      if (!isVenueOwned(patch)) return put(patch.id, { displayName })
-      const name = displayName.trim()
-      return setPatchFacet({ projectId, patchId: patch.id, facet: 'NAME', value: name === '' ? null : { displayName: name } })
-        .unwrap()
-        .catch(ignoreReportedError)
+      if (isVenueOwned(patch)) makeRecordEdit(projectId, venueNameEdit(patch, displayName.trim() || null))
+      else put(patch, { displayName })
     },
-    [projectId, put, setPatchFacet],
+    [projectId, put],
   )
 
   /**
-   * One key PUT, reporting whether it landed. The batch re-key has to know: the backend refuses a
-   * duplicate key per PUT, so `planKeyWrites`' order only holds while every step succeeds — the
-   * step after a failure would walk onto a key the failed one was supposed to have vacated. The
-   * error itself is already on screen (the toast middleware reports it).
-   */
-  const putKey = useCallback(
-    (patchId: number, key: string) =>
-      updatePatch({ projectId, patchId, key })
-        .unwrap()
-        .then(
-          () => true,
-          () => false,
-        ),
-    [projectId, updatePatch],
-  )
-
-  /**
-   * The batch's PUTs, **one at a time and stopped on the first failure**. Sequential because each
-   * PUT checks key uniqueness on its own, so `planKeyWrites`' order only holds while every step
-   * lands: the step after a failure would walk onto a key the failed one was supposed to have
-   * vacated. A failure leaves the batch half-applied — the same caveat the Address column carries,
-   * there being no bulk route — so it says how far it got rather than stopping silently.
+   * The batch's keys, in `planKeyWrites`' order: the desk refuses a duplicate key per PUT, so each is
+   * built on the one before, which vacates the key it takes, and goes with it where that is refused.
    */
   const applyKeyWrites = useCallback(
-    async (steps: readonly { id: number; key: string }[]) => {
-      keyBatchInFlight.current = true
-      try {
-        for (let i = 0; i < steps.length; i++) {
-          if (await putKey(steps[i].id, steps[i].key)) continue
-          // The failure itself is already on screen (the toast middleware reports it); what only
-          // this loop knows is that the rest of the batch never went out.
-          if (i > 0) {
-            toast.warning(`Re-keyed ${i} of ${steps.length} fixtures`, {
-              description: 'The rest were left as they were — fix the one that failed and try again.',
-            })
-          }
-          return
-        }
-      } finally {
-        keyBatchInFlight.current = false
+    (steps: readonly { id: number; key: string }[]) => {
+      let before: string[] = []
+      for (const { id, key } of steps) {
+        const patch = allPatches.find((p) => p.id === id)
+        if (patch == null) continue
+        makeRecordEdit(projectId, patchEdit(patch, { key }, before))
+        before = [valueOf('patches', id, 'key')]
       }
     },
-    [putKey],
+    [allPatches, projectId],
   )
-
-  /**
-   * **One re-key batch at a time.** `write` has to answer synchronously, so the loop above runs
-   * detached and the editor closes on top of it — which leaves a window in which a second batch
-   * could be planned against an `allPatches` the first batch's PUTs have not landed in yet. Two
-   * plans each assuming they are the only writer is how a batch walks onto a key the other one is
-   * mid-way through vacating: the server refuses the duplicate, and both are left half-applied.
-   * A wait-your-turn refusal is a second of patience against a rig nobody can re-key by hand.
-   */
-  const keyBatchInFlight = useRef(false)
 
   /** What a typed key would do to these rows, checked against every patch on the project. */
   const keyLanding = useCallback(
@@ -635,7 +580,7 @@ export function PatchSheet({
           if (checkLanding(allHeads, plan).error) return false
           for (const row of batch) {
             const next = plan.get(row.patch.id)
-            if (next != null && next !== row.patch.startChannel) void put(row.patch.id, { startChannel: next })
+            if (next != null && next !== row.patch.startChannel) put(row.patch, { startChannel: next })
           }
           return true
         },
@@ -657,7 +602,7 @@ export function PatchSheet({
             },
             apply: (channels) => {
               batch.forEach((row, i) => {
-                if (channels[i] !== row.patch.startChannel) void put(row.patch.id, { startChannel: channels[i] })
+                if (channels[i] !== row.patch.startChannel) put(row.patch, { startChannel: channels[i] })
               })
             },
           }
@@ -718,21 +663,15 @@ export function PatchSheet({
         // **A typed key spreads over the selection**, the way a typed address does: one head takes it
         // as it is, several count up from it in visible-row order, continuing the number, the
         // separator and the zero padding the typed key already carries (`lib/fixtureKey.ts`). The
-        // landing is refused before Apply where it would take a key another head holds — and the
-        // writes are **sequential, ordered and stopped on the first failure**, because unlike the
-        // address PUT this one enforces uniqueness on every call.
+        // landing is refused before Apply where it would take a key another head holds.
         write: (batch, value) => {
           if (typeof value !== 'string') return false
-          if (keyBatchInFlight.current) {
-            toast.warning('Still re-keying', { description: 'Wait for the last batch to land, then try again.' })
-            return false
-          }
           const typed = value.trim()
           const heads = keyedHeads(batch)
           // The landing carries the writes it had to plan to answer, so this does not re-plan them.
           const { error, writes } = checkKeyLanding(heads, spreadKeys(typed, heads.length), allPatches)
           if (error || !writes) return false
-          void applyKeyWrites(writes)
+          applyKeyWrites(writes)
           return true
         },
         clearRefusal: 'A key cannot be empty',
@@ -774,12 +713,10 @@ export function PatchSheet({
         write: (batch, value) => {
           if (typeof value !== 'string') return false
           const uuid = value === NO_MOUNT ? null : value
-          for (const row of batch) if (uuid !== row.patch.riggingUuid) void put(row.patch.id, { riggingUuid: uuid })
+          putAll(patchesOf(batch, (p) => uuid !== p.riggingUuid), { riggingUuid: uuid }, 'mount')
           return true
         },
-        clear: (batch) => {
-          for (const row of batch) if (row.patch.riggingUuid != null) void put(row.patch.id, { riggingUuid: null })
-        },
+        clear: (batch) => putAll(patchesOf(batch, (p) => p.riggingUuid != null), { riggingUuid: null }, 'mount'),
       },
       {
         key: 'lantern',
@@ -810,14 +747,10 @@ export function PatchSheet({
         write: (batch, value) => {
           if (typeof value !== 'string') return false
           const id = value === DEFAULT_LANTERN ? null : value
-          for (const row of batch) {
-            if (id !== (row.patch.lanternType ?? null)) void put(row.patch.id, { lanternType: id })
-          }
+          putAll(patchesOf(batch, (p) => id !== (p.lanternType ?? null)), { lanternType: id }, 'lantern')
           return true
         },
-        clear: (batch) => {
-          for (const row of batch) if (row.patch.lanternType != null) void put(row.patch.id, { lanternType: null })
-        },
+        clear: (batch) => putAll(patchesOf(batch, (p) => p.lanternType != null), { lanternType: null }, 'lantern'),
       },
       {
         key: 'angle',
@@ -850,12 +783,10 @@ export function PatchSheet({
           if (typeof value !== 'string') return false
           const next = value.trim() === '' ? null : Number(value)
           if (next != null && !Number.isInteger(next)) return false
-          for (const row of batch) if (row.acceptsBeamAngle && next !== row.patch.beamAngleDeg) void put(row.patch.id, { beamAngleDeg: next })
+          putAll(patchesOf(batch.filter((row) => row.acceptsBeamAngle), (p) => next !== p.beamAngleDeg), { beamAngleDeg: next }, 'angle')
           return true
         },
-        clear: (batch) => {
-          for (const row of batch) if (row.patch.beamAngleDeg != null) void put(row.patch.id, { beamAngleDeg: null })
-        },
+        clear: (batch) => putAll(patchesOf(batch, (p) => p.beamAngleDeg != null), { beamAngleDeg: null }, 'angle'),
       },
       {
         key: 'gel',
@@ -870,12 +801,10 @@ export function PatchSheet({
           if (typeof value !== 'string') return false
           // `GelCell` commits a library code as it stands, or `''` for open white.
           const code = value || null
-          for (const row of batch) if (row.acceptsGel && code !== row.patch.gelCode) void put(row.patch.id, { gelCode: code })
+          putAll(patchesOf(batch.filter((row) => row.acceptsGel), (p) => code !== p.gelCode), { gelCode: code }, 'gel')
           return true
         },
-        clear: (batch) => {
-          for (const row of batch) if (row.patch.gelCode != null) void put(row.patch.id, { gelCode: null })
-        },
+        clear: (batch) => putAll(patchesOf(batch, (p) => p.gelCode != null), { gelCode: null }, 'gel'),
       },
       {
         key: 'groups',
@@ -917,7 +846,7 @@ export function PatchSheet({
         write: (batch, value) => {
           if (value !== 'shown' && value !== 'hidden') return false
           const hidden = value === 'hidden'
-          for (const row of batch) if (hidden !== row.patch.stageHidden) void put(row.patch.id, { stageHidden: hidden })
+          putAll(patchesOf(batch, (p) => hidden !== p.stageHidden), { stageHidden: hidden }, 'stage setting')
           return true
         },
         clearRefusal: 'A head is either shown on the stage or hidden — pick one',
@@ -935,7 +864,7 @@ export function PatchSheet({
           if (value !== 'lighting' && value !== 'infrastructure') return false
           const infrastructure = value === 'infrastructure'
           for (const row of batch) {
-            if (infrastructure !== (row.patch.infrastructure ?? false)) void put(row.patch.id, { infrastructure })
+            if (infrastructure !== (row.patch.infrastructure ?? false)) put(row.patch, { infrastructure })
           }
           return true
         },
@@ -1016,6 +945,7 @@ export function PatchSheet({
     onEditGroup,
     overlaps,
     put,
+    putAll,
     readOnly,
     renumber,
     visibleColumns,
@@ -1068,7 +998,7 @@ export function PatchSheet({
                 value: row.patch.displayName,
                 label: 'Fixture name',
                 onCommit: (next) => {
-                  if (next !== row.patch.displayName) void rename(row.patch, next)
+                  if (next !== row.patch.displayName) rename(row.patch, next)
                 },
               })}
               allowEmpty={isVenueOwned(row.patch)}
@@ -1115,7 +1045,6 @@ export function PatchSheet({
     [fixtureByKey, selectedRows],
   )
   const highlight = useHighlight(highlightTargets)
-  const [unpatching, setUnpatching] = useState(false)
   // A venue's head is hidden in a show, never unpatched (venue plan session 3): Unpatch takes the
   // show's own heads alone and says why when the selection holds the venue's.
   const venueSelected = selectedRows.filter((row) => isVenueOwned(row.patch))
@@ -1124,27 +1053,13 @@ export function PatchSheet({
     const n = ownSelected.length
     if (n === 0 || venueSelected.length > 0) return
     if (!confirm(`Unpatch ${n} fixture${n === 1 ? '' : 's'}? This removes them from the rig.`)) return
-    setUnpatching(true)
-    Promise.all(
-      ownSelected.map((row) => deletePatch({ projectId, patchId: row.patch.id }).unwrap().catch(ignoreReportedError)),
-    ).finally(() => setUnpatching(false))
+    for (const row of ownSelected) makeRecordEdit(projectId, unpatchEdit(row.patch))
     sheet.clearByLadder()
   }
-  const [hiding, setHiding] = useState(false)
   const hideSelection = () => {
     if (venueSelected.length === 0) return
-    setHiding(true)
-    // One at a time: a hide the desk refuses (`VENUE_HIDE_IN_USE` — the cannon fires on a cue) is
-    // toasted by the middleware, and the rest still go.
-    void venueSelected
-      .reduce<Promise<unknown>>(
-        (chain, row) =>
-          chain.then(() =>
-            setPatchHidden({ projectId, patchId: row.patch.id, hidden: true }).unwrap().catch(ignoreReportedError),
-          ),
-        Promise.resolve(),
-      )
-      .finally(() => setHiding(false))
+    // A hide the desk refuses (`VENUE_HIDE_IN_USE`: the cannon fires on a cue) comes back, and the rest still go.
+    for (const row of venueSelected) makeRecordEdit(projectId, hidePatchEdit(row.patch))
     sheet.clearByLadder()
   }
 
@@ -1219,7 +1134,6 @@ export function PatchSheet({
           <Button
             variant="outline"
             size="sm"
-            disabled={hiding}
             onClick={hideSelection}
             title={`Hide the ${venueSelected.length} venue fixture${venueSelected.length === 1 ? '' : 's'} in this show — Hidden brings them back`}
           >
@@ -1232,7 +1146,7 @@ export function PatchSheet({
             variant="outline"
             size="sm"
             className="text-destructive hover:text-destructive"
-            disabled={unpatching || ownSelected.length === 0 || venueSelected.length > 0}
+            disabled={ownSelected.length === 0 || venueSelected.length > 0}
             onClick={unpatchSelection}
             title={
               venueSelected.length > 0
@@ -1270,7 +1184,7 @@ export function PatchSheet({
       </div>
       <SheetTable<PatchSheetRow, PatchColumnKey>
         {...sheet.tableProps}
-        rowClass={patchRowClass}
+        rowClass={rowClass}
         minWidth={`${220 + columns.reduce((n, c) => n + trackFloor(c.width), 0)}px`}
         firstColumn={firstColumn}
       />
@@ -1308,6 +1222,9 @@ function PatchTagMark({ patch }: { patch: FixturePatch }) {
 }
 
 const NO_GROUPS: readonly PatchGroup[] = []
+
+const patchesOf = (batch: readonly PatchSheetRow[], changes: (patch: FixturePatch) => boolean): FixturePatch[] =>
+  batch.map((row) => row.patch).filter(changes)
 
 /** A head's name in a skip read-out — an Angle over a head with no beam angle, say. */
 function patchRowName(row: PatchSheetRow): string {

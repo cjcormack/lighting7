@@ -157,8 +157,8 @@ const ORDER_VALUES = new Set<string>(ORDER_OPTION_ENTRIES.map((o) => o.value))
  * The group sheet's member list (venue-visit plan S7): every shown member in the group's order,
  * numbered by its place in the whole group (an infrastructure head is still counted, so a number
  * can skip), with its **step** under the strategy *Runs as* names — the desk's
- * `orderSteps`, so shared steps (a `CENTRE_OUT` pair) read alike. A drag writes the new
- * order at once, optimistically, rolled back if the desk refuses it. On a venue's group in a show
+ * `orderSteps`, so shared steps (a `CENTRE_OUT` pair) read alike. A drag draws the new
+ * order at once, and it goes back if the desk refuses it (`docs/ui-saving.md`). On a venue's group in a show
  * the drag is the show's order of it (group-order plan D14), marked *Your order* with *Take venue's*
  * beside it; a venue's rig for an operator is read-only and says why.
  *

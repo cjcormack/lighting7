@@ -1,7 +1,9 @@
 import { restApi } from "./restApi"
 import { useWithoutInfrastructure } from "@/lib/infrastructure"
 import { lightingApi } from "../api/lightingApi"
+import { ownChanges } from "@/lib/saveQueue/ownChanges"
 import { store } from "./index"
+import { recordReads } from "./landingReads"
 import type {
   FixturePatch,
   UniverseConfig,
@@ -9,7 +11,6 @@ import type {
   UpdatePatchRequest,
   PatchGroup,
   PatchGroupDetail,
-  UpdatePatchGroupRequest,
   FacetValue,
   FacetWriteResponse,
   PatchFacet,
@@ -81,19 +82,23 @@ export function suspendPatchInvalidation(): () => boolean {
 }
 
 // Subscribe to WebSocket patch changes
-lightingApi.patches.subscribe(() => {
-  if (invalidationSuspended > 0) {
-    invalidationPending = true
-    return
-  }
-  invalidatePatchTags()
-})
+lightingApi.patches.subscribe((changeId) =>
+  ownChanges.hear(changeId, () => {
+    if (invalidationSuspended > 0) {
+      invalidationPending = true
+      return
+    }
+    invalidatePatchTags()
+  }),
+)
 
 export const patchesApi = restApi.injectEndpoints({
   endpoints: (build) => ({
     // List patches for a project
     patchList: build.query<FixturePatch[], number>({
       query: (projectId) => `projects/${projectId}/patches`,
+      onQueryStarted: recordReads.patches.asked,
+      transformResponse: recordReads.patches.read,
       providesTags: ['Patch'],
     }),
 
@@ -138,59 +143,13 @@ export const patchesApi = restApi.injectEndpoints({
       }),
     }),
 
-    // Renumber heads — the bulk route again, but **not** a placement: `headNumber` is the one key
-    // on it with a uniqueness rule, which the desk judges against the batch's final state
-    // (`headNumberClashes` in projectPatches.kt). That is what makes numbering a selection one
-    // atomic request, a swap included, where a PUT per head would refuse the second of two heads
-    // trading numbers. Atomic: a clash anywhere writes nothing and answers 400 naming it.
-    //
-    // Unlike `bulkPlacements` it invalidates like `updatePatch` does, since there is no batch
-    // helper to own a single refetch — one gesture, one request.
-    setHeadNumbers: build.mutation<
-      BulkPlacementResponse,
-      { projectId: number; numbers: ReadonlyArray<{ patchId: number; headNumber: number | null }> }
-    >({
-      query: ({ projectId, numbers }) => ({
-        url: `projects/${projectId}/patches/placements`,
-        method: 'PUT',
-        body: { updates: numbers, atomic: true },
-      }),
-      invalidatesTags: ['Patch'],
-    }),
-
-    // Colour a marquee of patches (tables-colours plan D7) — the bulk route once more, one atomic
-    // request: every entry is `{patchId, colour}` alone, which on a venue patch in a show is the
-    // show's recolour (D10) rather than `VENUE_OWNED`. `null` clears, and on a venue patch takes the
-    // venue's colour back. A colour never rebuilds the rig, so only the patch list is stale after it.
-    // The sheet toasts a refusal itself, by code (`COLOUR_UNKNOWN`), so it is a silent endpoint.
-    setPatchColours: build.mutation<
-      BulkPlacementResponse,
-      { projectId: number; colours: ReadonlyArray<{ patchId: number; colour: string | null }> }
-    >({
-      query: ({ projectId, colours }) => ({
-        url: `projects/${projectId}/patches/placements`,
-        method: 'PUT',
-        body: { updates: colours, atomic: true },
-      }),
-      invalidatesTags: ['Patch'],
-    }),
-
-    // Delete a patch
-    deletePatch: build.mutation<void, { projectId: number; patchId: number }>({
-      query: ({ projectId, patchId }) => ({
-        url: `projects/${projectId}/patches/${patchId}`,
-        method: 'DELETE',
-      }),
-      invalidatesTags: ['Patch', 'Fixture'],
-    }),
-
     /**
      * The venue patches this show hides (venue plan session 3), as Patch list rows (`owner: VENUE`).
      * Empty for a standalone show.
      */
     hiddenPatchList: build.query<FixturePatch[], number>({
       query: (projectId) => `projects/${projectId}/patches/hidden`,
-      providesTags: ['Patch'],
+      providesTags: ['Patch', 'PatchHidden'],
     }),
 
     /** Hide a venue patch in this show, or bring it back (`PUT …/patches/{pid}/hidden`). */
@@ -244,33 +203,19 @@ export const patchesApi = restApi.injectEndpoints({
     // List patch groups for a project
     patchGroupList: build.query<PatchGroup[], number>({
       query: (projectId) => `projects/${projectId}/patch-groups`,
+      onQueryStarted: recordReads.patchGroups.asked,
+      transformResponse: recordReads.patchGroups.read,
       providesTags: ['Patch'],
     }),
 
     // Get patch group detail (with ordered members)
     patchGroupDetail: build.query<PatchGroupDetail, { projectId: number; groupId: number }>({
       query: ({ projectId, groupId }) => `projects/${projectId}/patch-groups/${groupId}`,
-      providesTags: ['Patch'],
+      onQueryStarted: recordReads.patchGroupDetails.asked,
+      transformResponse: recordReads.patchGroupDetails.read,
+      providesTags: ['Patch', 'PatchGroupMembers'],
     }),
 
-    // Update patch group (rename, reorder)
-    updatePatchGroup: build.mutation<PatchGroupDetail, { projectId: number; groupId: number } & UpdatePatchGroupRequest>({
-      query: ({ projectId, groupId, ...body }) => ({
-        url: `projects/${projectId}/patch-groups/${groupId}`,
-        method: 'PUT',
-        body,
-      }),
-      invalidatesTags: ['Patch', 'Fixture'],
-    }),
-
-    // Delete patch group
-    deletePatchGroup: build.mutation<void, { projectId: number; groupId: number }>({
-      query: ({ projectId, groupId }) => ({
-        url: `projects/${projectId}/patch-groups/${groupId}`,
-        method: 'DELETE',
-      }),
-      invalidatesTags: ['Patch', 'Fixture'],
-    }),
   }),
   overrideExisting: false,
 })
@@ -279,9 +224,6 @@ export const {
   usePatchListQuery,
   useCreatePatchMutation,
   useUpdatePatchMutation,
-  useSetHeadNumbersMutation,
-  useSetPatchColoursMutation,
-  useDeletePatchMutation,
   useHiddenPatchListQuery,
   useSetPatchHiddenMutation,
   useSetPatchFacetMutation,
@@ -290,8 +232,6 @@ export const {
   useUpdateUniverseConfigMutation,
   usePatchGroupListQuery,
   usePatchGroupDetailQuery,
-  useUpdatePatchGroupMutation,
-  useDeletePatchGroupMutation,
 } = patchesApi
 
 /**

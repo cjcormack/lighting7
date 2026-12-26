@@ -42,8 +42,11 @@ const LIVE = vi.hoisted(() => ({
   ],
 }))
 
+vi.mock('@/components/saves/sendRecordEdit', async () => {
+  const { sendRecordEditMock, sentEdit } = await import('@/test/recordEditMock')
+  return sendRecordEditMock((projectId, edit) => saveMaster(sentEdit(projectId, edit, 'masterId')))
+})
 vi.mock('../../store/speedMasters', () => ({
-  useSaveSpeedMasterMutation: () => [(args: unknown) => ({ unwrap: () => saveMaster(args) })],
   useDeleteSpeedMasterMutation: () => [(args: unknown) => ({ unwrap: () => deleteMaster(args) })],
   useSpeedMasterLiveQuery: (_arg: unknown, opts?: { skip?: boolean }) => (opts?.skip ? { data: undefined } : LIVE),
   setSpeedMasterBpm: (uuid: string | null, bpm: number) => setBpm(uuid, bpm),
@@ -273,7 +276,7 @@ describe('SpeedMasterSheet', () => {
     expect(saveMaster.mock.calls).toEqual([[{ projectId: 1, masterId: 2, followNum: 1, followDen: 3 }]])
   })
 
-  it('Family over two rows is refused before anything is sent; over one, the desk’s refusal is toasted by code', async () => {
+  it('Family over two rows is refused before anything is sent; over one, it is sent', async () => {
     draw()
     drag('family', 3, 5)
     fireEvent.click(screen.getByRole('button', { name: 'Set' }))
@@ -284,17 +287,11 @@ describe('SpeedMasterSheet', () => {
     })
     cleanup()
 
-    saveMaster.mockImplementationOnce(() =>
-      Promise.reject({ status: 409, data: { error: 'Colour is already M2’s', code: 'SPEED_MASTER_FAMILY_TAKEN' } }),
-    )
     draw()
     drag('family', 5, 5)
     fireEvent.click(screen.getByRole('button', { name: 'Set' }))
     fireEvent.click(await screen.findByRole('option', { name: 'Colour' }))
     expect(saveMaster).toHaveBeenCalledWith({ projectId: 1, masterId: 5, family: 'colour' })
-    await waitFor(() =>
-      expect(toastError).toHaveBeenCalledWith('Colour is already M2’s', { id: 'sheet-write:speed-masters:family' }),
-    )
   })
 
   it('⏎ over one row opens its detail sheet; the pencil does too', () => {

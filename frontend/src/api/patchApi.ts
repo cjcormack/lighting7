@@ -1,5 +1,5 @@
 import { InternalApiConnection } from "./internalApi";
-import { Subscription } from "./subscription";
+import { createOwnedChangeSignalApi, type WsSubscribable } from "./wsSubscriptionFactory";
 import type { LanternFocus } from "../lib/lanterns";
 import type { FittedMedia } from "../lib/fittedMedia";
 
@@ -421,36 +421,9 @@ export interface UpdatePatchGroupRequest {
   colour?: string | null;
 }
 
-export interface PatchApi {
-  subscribe(fn: () => void): Subscription;
-}
+/** `patchListChanged`, with the id of the change behind it. */
+export type PatchApi = WsSubscribable<string | null>
 
 export function createPatchApi(conn: InternalApiConnection): PatchApi {
-  let nextSubscriptionId = 1;
-  const subscriptions = new Map<number, () => void>();
-
-  const notifyChange = () => {
-    subscriptions.forEach((fn) => fn());
-  };
-
-  conn.subscribe((evType, _ev, frame) => {
-    if (evType === 'message') {
-      const message = frame as { type?: string } | null;
-      if (message?.type === 'patchListChanged') {
-        notifyChange();
-      }
-    }
-  });
-
-  return {
-    subscribe(fn: () => void): Subscription {
-      const thisId = nextSubscriptionId++;
-      subscriptions.set(thisId, fn);
-      return {
-        unsubscribe: () => {
-          subscriptions.delete(thisId);
-        },
-      };
-    },
-  };
+  return createOwnedChangeSignalApi(conn, 'patchListChanged')
 }

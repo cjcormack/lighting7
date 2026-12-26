@@ -96,12 +96,15 @@ put it back on a refusal.
 
 | Measure | Today | Budget | Met in session |
 |---|---|---|---|
-| Timeline click to drawn | 348 ms | 50 ms | 3 |
-| The same, browser slowed four times | 863 ms | 100 ms | missed in 3 (151 to 201 ms); 8 |
-| Requests per toggle, in the window that made it | 11 | 1 | 5 (1) |
-| Another Show window, per cue edit | about 1.8 MB | the named records | 5 (one request, 0.03 MB) |
-| A real save against its dry run | 3.3× | 1.5× | 4 for the save (1.0×); 2.0× with the reads its answer carries; 8 |
-| A hung save to a warning | never | 1 s | 2 |
+| Timeline click to drawn | 348 ms | 50 ms | 3 (34 to 47 ms up to 6); 54 to 64 ms in 7, on a slower container |
+| The same, browser slowed four times | 863 ms | 100 ms | missed in 3 (151 to 201 ms) and in 7 (276 to 338 ms, slower container); 8 |
+| Requests per toggle, in the window that made it | 11 | 1 | 5 (1); 1 in 7 |
+| Another Show window, per cue edit | about 1.8 MB | the named records | 5 (one request, 0.03 MB); the same in 7 |
+| A real save against its dry run | 3.3× | 1.5× | 4 for the save (1.0×); 2.0× with the reads its answer carries, 2.0 to 2.3× in 7; 8 |
+| A hung save to a warning | never | 1 s | 2; 1.04 to 1.07 s in 7, which is the 1 s and a redraw |
+
+Session 7 measured every row again. It touches neither the Timeline nor the edit route, and the build before it gave the
+same times in the same container (55 to 60 ms, and 250 to 292 ms slowed), so the times over earlier sessions' are the container's.
 
 Session 2 stops the click waiting for the desk, and session 3 brings the drawing cost down to about the
 full-speed budget. Session 8 takes the slowed one. Session 5 ends the reads that followed each edit.
@@ -154,9 +157,9 @@ its PR and its section here.
 | 2 | The Timeline draws at once | merged | `claude/stoic-fermi-kg4hfn` | [#607](https://github.com/cjcormack/lighting7/pull/607) | aaf8a15a |
 | 3 | Sheets redraw only what changed | merged | `claude/nifty-carson-99oof6` | [#610](https://github.com/cjcormack/lighting7/pull/610) | 5a2238e5 |
 | 4 | A cheaper commit | merged | `claude/youthful-brown-r5ok3v` | [#613](https://github.com/cjcormack/lighting7/pull/613) | 8ba0cfc2 |
-| 5 | Messages that name records | in review | `claude/funny-shannon-0juqog` | [#617](https://github.com/cjcormack/lighting7/pull/617) | 31dc2667 |
-| 6 | Cue table and stack edits | in review | `claude/bold-fermi-12li6o` | | |
-| 7 | Library and patch lists | planned | | | |
+| 5 | Messages that name records | merged | `claude/funny-shannon-0juqog` | [#617](https://github.com/cjcormack/lighting7/pull/617) | 31dc2667 |
+| 6 | Cue table and stack edits | merged | `claude/bold-fermi-12li6o` | [#621](https://github.com/cjcormack/lighting7/pull/621) | d05f97dd |
+| 7 | Library and patch lists | in review | `claude/festive-newton-od3ha5` | | |
 | 8 | What the other sessions left slow | planned | | | |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
@@ -473,6 +476,45 @@ reorder were each drawn at the first look, 120 ms after the edit, and a refused 
 - **Docs:** the rule's doc; every budget re-measured and recorded in this plan.
 - **Checks:** `npm run check:quick`, and the package tests of each route touched.
 
+**Measured** with `node scripts/ui-latency.mjs --dist <build>`, which now also renames a palette and a fixture in
+their sheets. Both builds ran on one desk (this session's) in one cloud container, *Sleeping Beauty* Act 1, alternating before
+and after. *Before* is `main` at `e22ee887`. Each column gives the three runs in order, and each time is a run's median.
+
+| Measure | Before | After |
+|---|---|---|
+| Palette sheet: Enter to the new name drawn | 110, 126, 126 ms | 34, 34, 38 ms |
+| Requests per palette edit | 2, 2, 2 | 1, 1, 1 |
+| Patch sheet: Enter to the new name drawn | 266, 235, 230 ms | 69, 66, 60 ms |
+| Requests per patch edit | 7, 7, 7 | 3, 3, 3 |
+| Timeline click to drawn | 55, 60, 56 ms | 55, 64, 54 ms |
+| The same, browser slowed four times | 269, 292, 250 ms | 338, 276, 294 ms |
+| Requests per toggle | 1, 1, 1 | 1, 1, 1 |
+| A hung save to a warning | 1048, 1046, 1040 ms | 1068, 1047, 1044 ms |
+| One edit as a dry run, and for real | 69 and 152, 74 and 152, 71 and 155 ms | 70 and 152, 70 and 159, 75 and 150 ms |
+| Cue table: Enter to the new name drawn | 46, 55, 44 ms | 58, 51, 45 ms |
+| Another Show window reloads, per cue edit | 0.03 MB in 1 request | 0.03 MB in 1 |
+
+A fixture's rename still makes two more requests, for the running rig's fixtures and their types, because the desk
+rebuilds the rig for it. In a browser with saves held back 1.5 seconds, a palette given another's name was drawn at once and went back with
+the desk's reason, and a fixture's rename was drawn at once, marked unsaved after a second, and undone with ⌘Z.
+
+**Where the plan was wrong:**
+
+- The desk does not validate a patch address in this edit. The window works out overlaps itself, so an
+  address draws at once like the rest.
+- `records.changed` names a patch, speed master or script, but their views follow the older messages, which did not say whose
+  change they told of. `patchListChanged`, `speedMasters.listChanged` and `scriptListChanged` now carry the change's id, so the
+  window that made it reads nothing again.
+- "The remaining sheets" are not all the same kind of edit. An FX definition and a fixture's notes are not part of a
+  project's routes, so the desk keeps no id for their changes, and they wait. So does anything the desk may ask about first,
+  such as deleting a palette in use. The rig's and stage's forms, the busk pages, the cue slots and the Prompt Book are no
+  session's, and stay as they were. `frontend/docs/ui-saving.md` §"What is exempt" lists each with its reason.
+- A mount, lantern, angle or gel set over several fixtures was one request and one undo each. It is now one undo, and one
+  request, since the desk's bulk route takes those fields. An address, a key or a role is still a
+  request and an undo a fixture once saved, since the desk joins a gesture's saves only on the same records.
+- The FX editor's *Update* and the busk speed rail's ratio said nothing when the desk refused them, because
+  the sheets' own handling had silenced the shared toast. They now say so.
+
 ### Session 8 — What the other sessions left slow
 
 - **Measure first:** the `edit.drawn` times in Sentry for a release that carries sessions 2 to 7, a real slow
@@ -492,6 +534,8 @@ reorder were each drawn at the first look, 120 ms after the edit, and a refused 
     included.
   - Session 6: an edit that moves cues, or adds or renames a separator, still reads the script places and the show
     time map after its answer.
+  - Session 7: a fixture's name, key or address rebuilds the rig, a role changes who is listed, and every window then reads the fixtures and their
+    types again. The patch sheet draws a rename in 60 to 69 ms in a container where the palette sheet takes 34 to 38.
 - **Budget:** 100 ms from click to drawn with the browser slowed four times, and still 50 ms at full speed.
 - **Tests:** redraw counts for whatever is fixed.
 - **Docs:** `frontend/docs/ui-kit.md` if a rule changes; `docs/observability-engineering.md` if replay does;
