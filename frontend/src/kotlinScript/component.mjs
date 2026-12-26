@@ -55,6 +55,28 @@ function normalizeAttribute(name) {
     return upper2dash(attr);
 }
 
+/**
+ * Makes a destroyed `ExecutableFragment` ignore the work it still has queued.
+ *
+ * Its `destroy()` nulls `state` but cancels neither its 500 ms debounces nor its requests in
+ * flight, and both then read `state` or draw. Nothing exposes those timers, and `codemirror.off`
+ * does not stop one already running.
+ */
+function silence(instance) {
+    const ignore = () => {};
+    instance.state = {};
+    instance.update = ignore;
+    instance.removeStyles = ignore;
+    instance.showDiagnostics = ignore;
+
+    const { codemirror } = instance;
+    if (!codemirror) return;
+    // Closing also drops a completion still waiting for its answer, which would open its popup
+    // over whatever replaced the editor.
+    codemirror.closeHint();
+    codemirror.showHint = ignore;
+}
+
 class ReactKotlinPlayground extends Component {
     constructor(props, ...args) {
         super(props, ...args);
@@ -211,7 +233,8 @@ class ReactKotlinPlayground extends Component {
         // `unmounted` is what carries a teardown across to `onPlaygroundCreated` in that case.
         if (!executable) return;
 
-        const codemirror = this.instance && this.instance.codemirror;
+        const instance = this.instance;
+        const codemirror = instance && instance.codemirror;
         this.executable = null;
         this.instance = null;
         this.writtenCode = null;
@@ -219,12 +242,18 @@ class ReactKotlinPlayground extends Component {
         if (codemirror) codemirror.off("change", this.handleCodemirrorChange);
         if (this.props.getEditor) this.props.getEditor(null);
 
+        // The widget pools a destroyed fragment and hands the same object to the next mount, which
+        // would then come up blank: `silence` has stubbed its `update`.
+        if (instance) instance.noCache = true;
+
         try {
             executable.destroy();
         } catch {
             // A widget that failed part-way through construction can throw from here. There is
             // nothing useful to do about it, and it must not take the unmount down with it.
         }
+
+        if (instance) silence(instance);
     }
 
     componentDidMount() {

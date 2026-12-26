@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EditorScriptType } from '@/store/scripts'
 import {
+  DEBOUNCE_TIME,
   fakePlayground,
   mounts,
   probe,
@@ -42,6 +43,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.restoreAllMocks()
 })
 
@@ -305,6 +307,34 @@ describe('lifecycle', () => {
     expect(executable.destroyed).toBe(true)
   })
 
+  it('keeps a keystroke made just before unmount, and the widget stays quiet after it', async () => {
+    const onScriptChange = vi.fn()
+    const { unmount } = render(
+      <ScriptEditor script={{ name: 'S', script: 'val x = 1' }} onScriptChange={onScriptChange} />,
+    )
+    const { fragment } = await onlyMount()
+
+    vi.useFakeTimers()
+    act(() => fragment!.codemirror.type('!'))
+    unmount()
+
+    expect(onScriptChange).toHaveBeenCalledExactlyOnceWith('val x = 1!')
+    expect(() => vi.advanceTimersByTime(DEBOUNCE_TIME)).not.toThrow()
+  })
+
+  it('ignores highlight and completion answers that arrive after unmount', async () => {
+    const { unmount } = render(<ScriptEditor script={{ name: 'S', script: 'val x = 1' }} />)
+    const { fragment } = await onlyMount()
+    fragment!.codemirror.showHint()
+
+    unmount()
+    expect(fragment!.codemirror.completing).toBe(false)
+
+    fragment!.codemirror.showHint()
+    expect(fragment!.codemirror.completing).toBe(false)
+    expect(() => fragment!.showDiagnostics()).not.toThrow()
+  })
+
   it('destroys the previous widget when the editor is remounted', async () => {
     const { rerender } = render(<ScriptEditor script={{ name: 'S', script: 'val x = 1' }} id={1} />)
     await onlyMount()
@@ -314,6 +344,16 @@ describe('lifecycle', () => {
     await waitFor(() => expect(mounts).toHaveLength(2))
     expect(mounts[0].executable.destroyed).toBe(true)
     expect(mounts[1].executable.destroyed).toBe(false)
+  })
+
+  it('shows its text in an editor mounted after another was destroyed', async () => {
+    const { rerender } = render(<ScriptEditor script={{ name: 'S', script: 'val x = 1' }} id={1} />)
+    await onlyMount()
+
+    rerender(<ScriptEditor script={{ name: 'T', script: 'val y = 2' }} id={2} />)
+
+    await waitFor(() => expect(mounts).toHaveLength(2))
+    expect(mounts[1].fragment!.codemirror.shownText()).toBe('val y = 2')
   })
 
   // StrictMode rehearses an unmount and a remount on the same class instance in development, so
