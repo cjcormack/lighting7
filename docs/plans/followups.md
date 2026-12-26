@@ -186,6 +186,7 @@ is nothing to pick up, and the reasoning is there so the idea isn't re-litigated
 | [`FU-CLOUD-LINK-SIGNING`](#fu-cloud-link-signing) | Blocked | Dist | the installers are code-signed |
 | [`FU-CLOUD-MCP-CHUNKING`](#fu-cloud-mcp-chunking) | Trigger | AI | Claude through the cloud needs an image over about 5 MB, or a result over 8 MiB |
 | [`FU-TIMELINE-CLICK-SLOWED`](#fu-timeline-click-slowed) | Ready | Perf | owned by [`ui-latency-plan.md`](ui-latency-plan.md) session 8; don't pick it up separately |
+| [`FU-HISTORY-ONE-GESTURE-ONE-UNDO`](#fu-history-one-gesture-one-undo) | Ready | History | — |
 | [`FU-HISTORY-EMBEDDED-CHILD-IDS`](#fu-history-embedded-child-ids) | Trigger | History | something names an embedded child (a busk pad, a rig tile, a scenery row) by its integer id across an undo |
 | [`FU-HISTORY-MACHINE-LOCAL`](#fu-history-machine-local) | Trigger | History | a desk night asks for an undo of a machine-local setting (a universe's address) |
 | [`FU-PROMPT-BOOK-OCR`](#fu-prompt-book-ocr) | Trigger | Prompt Book | a show arrives with a scanned script that needs searching |
@@ -3452,6 +3453,38 @@ was 3.2 ms and the worst 8.9 ms. The FX pass's 4,116 were quicker, 6.5 ms at wor
 ([`go-latency-plan.md`](go-latency-plan.md) session 1) shows a wait over 20 ms: its report gives the wait inside `apply()`.
 
 ## History
+
+### `FU-HISTORY-ONE-GESTURE-ONE-UNDO`
+
+**One undo for a change made to several records at once** · Ready · UI latency plan session 7, 2026-12-26
+
+Chris wants setting several things at once to be one undo. It is one today only where one request carries the whole
+change, as a mount, lantern, angle or gel over several fixtures does. These send a save a record, so once saved ⌘Z
+takes them back one record at a time:
+
+- an address, a key or a role set over several fixtures, and any other sheet cell set over several records whose
+  edit goes out a record at a time, such as a palette's or a speed master's (`makeRecordEdit`);
+- a cue field set over several cues, and several cues moved to another stack (`sendShowEdits`);
+- several library records deleted or duplicated together, though the toast's *Undo* takes back all of a delete
+  (`useBatchDelete`, `useDuplicateBatch`).
+
+The cause is in `HistoryService.append`: a write that names the newest entry's gesture (`X-Change-Gesture`) joins that
+entry only when it touches the same records. `makeRecordEdit` already sends one gesture id for the whole commit.
+`sendShowEdits`, the deletes and the duplicates send none. This was read in the code, not run.
+
+**Then**: let a write join the newest entry when it names the same gesture from the same source, whatever records it
+touches, and keep the same-records rule for the 1.5 s merge, which has no gesture to go by. Send one gesture id from the
+senders that have none. Check these on the way:
+
+- a gesture's saves can have another source's entry land between them, and only the newest entry is looked at now;
+- an undo made while some of the gesture's saves are still waiting must take back the saved ones too;
+- one record refused must leave the rest as one undo;
+- several key changes undone together must restore in an order that never leaves two fixtures with one key;
+- two gestures made separately and sent together from a backlog stay two undos (`ui-latency-plan.md` P3).
+
+Test each of the cases above through its route, undo and redo, and correct
+[`docs/undo-engineering.md`](../undo-engineering.md) §"Entries" and `frontend/docs/ui-saving.md`, which both state today's
+rule.
 
 ### `FU-HISTORY-EMBEDDED-CHILD-IDS`
 
