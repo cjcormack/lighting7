@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { Fragment } from 'react'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ProjectScriptDetail } from '../api/projectApi'
 import type { CompileResult } from '../store/scripts'
@@ -17,6 +18,7 @@ const copyScript = vi.fn((_body: unknown): Promise<unknown> => Promise.resolve({
 const deleteScript = vi.fn((_body: unknown): Promise<unknown> => Promise.resolve(undefined))
 let isCurrent = true
 let scripts: ProjectScriptDetail[] = []
+let scriptsFetching = false
 
 vi.mock('sonner', () => ({ toast: { error: () => {}, info: () => {}, success: () => {} } }))
 vi.mock('@/hooks/useMediaQuery', () => ({ useMediaQuery: () => false }))
@@ -30,8 +32,21 @@ vi.mock('@tanstack/react-virtual', () => ({
 }))
 vi.mock('@/components/Breadcrumbs', () => ({ Breadcrumbs: () => <div /> }))
 vi.mock('../components/scripts/ScriptForm', () => ({
-  ScriptForm: ({ open, script }: { open: boolean; script: ProjectScriptDetail | null }) =>
-    open ? <div data-testid="form">{script?.name ?? 'new'}</div> : null,
+  ScriptForm: ({
+    open,
+    script,
+    onOpenChange,
+  }: {
+    open: boolean
+    script: ProjectScriptDetail | null
+    onOpenChange: (open: boolean) => void
+  }) =>
+    open ? (
+      <div data-testid="form">
+        {script?.name ?? 'new'}
+        <button onClick={() => onOpenChange(false)}>Close form</button>
+      </div>
+    ) : null,
 }))
 vi.mock('../components/scripts/ScriptResultDialogs', () => ({ ScriptRunDialog: () => null }))
 vi.mock('@/components/saves/sendRecordEdit', async () => {
@@ -41,7 +56,7 @@ vi.mock('@/components/saves/sendRecordEdit', async () => {
 vi.mock('../store/projects', () => ({
   useCurrentProjectQuery: () => ({ data: { id: isCurrent ? 6 : 1, name: 'Experiment' }, isLoading: false }),
   useProjectQuery: () => ({ data: { id: 6, name: 'Experiment', isCurrent }, isLoading: false }),
-  useProjectScriptsQuery: () => ({ data: scripts, isLoading: false }),
+  useProjectScriptsQuery: () => ({ data: scripts, isLoading: false, isFetching: scriptsFetching }),
   useProjectListQuery: () => ({
     data: [
       { id: 6, name: 'Experiment', isCurrent },
@@ -94,11 +109,24 @@ const SCRIPTS = [
   script(4, 'Test Pattern'),
 ]
 
-const tree = () => (
-  <MemoryRouter initialEntries={['/projects/6/scripts']}>
-    <Routes>
-      <Route path="/projects/:projectId/scripts" element={<ProjectScripts />} />
-    </Routes>
+/** The page as `Layout` mounts it: keyed on the path, so a path change remounts it. */
+function KeyedPage() {
+  const { pathname, search } = useLocation()
+  return (
+    <>
+      <div data-testid="where">{pathname + search}</div>
+      <Fragment key={pathname}>
+        <Routes>
+          <Route path="/projects/:projectId/scripts/:scriptId?" element={<ProjectScripts />} />
+        </Routes>
+      </Fragment>
+    </>
+  )
+}
+
+const tree = (at = '/projects/6/scripts') => (
+  <MemoryRouter initialEntries={[at]}>
+    <KeyedPage />
   </MemoryRouter>
 )
 
@@ -129,6 +157,7 @@ async function answer(result: CompileResult) {
 beforeEach(() => {
   isCurrent = true
   scripts = SCRIPTS
+  scriptsFetching = false
   localStorage.clear()
   vi.stubGlobal(
     'ResizeObserver',
@@ -257,6 +286,41 @@ describe('Scripts sheet', () => {
     expect(row(1)).toBeNull()
     expect(row(2)).not.toBeNull()
     expect(localStorage.getItem('scripts.type')).toBe('fx-application')
+  })
+
+  it('a script’s URL opens its sheet, leaves the bare path, and stays closed once closed', async () => {
+    render(tree('/projects/6/scripts/3'))
+    expect(await screen.findByTestId('form')).toHaveTextContent('Warm Flicker')
+    expect(screen.getByTestId('where').textContent).toBe('/projects/6/scripts')
+    fireEvent.click(screen.getByRole('button', { name: 'Close form' }))
+    expect(screen.queryByTestId('form')).toBeNull()
+    expect(screen.getByTestId('where').textContent).toBe('/projects/6/scripts')
+  })
+
+  it('a script’s URL keeps its other params, and opens another project’s script too', async () => {
+    isCurrent = false
+    render(tree('/projects/6/scripts/3?type=fx-definition'))
+    expect(await screen.findByTestId('form')).toHaveTextContent('Warm Flicker')
+    expect(screen.getByTestId('where').textContent).toBe('/projects/6/scripts?type=fx-definition')
+  })
+
+  it('a URL naming a just-created script waits for the list being refetched, then opens it', async () => {
+    scriptsFetching = true
+    const { rerender } = render(tree('/projects/6/scripts/5'))
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/projects/6/scripts?edit=5'))
+    expect(screen.queryByTestId('form')).toBeNull()
+
+    scripts = [...SCRIPTS, script(5, 'Blackout Sweep')]
+    scriptsFetching = false
+    rerender(tree('/projects/6/scripts/5'))
+    expect(await screen.findByTestId('form')).toHaveTextContent('Blackout Sweep')
+    expect(screen.getByTestId('where').textContent).toBe('/projects/6/scripts')
+  })
+
+  it('a URL naming no script of the project opens nothing', async () => {
+    render(tree('/projects/6/scripts/99'))
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/projects/6/scripts'))
+    expect(screen.queryByTestId('form')).toBeNull()
   })
 
   it('another project’s scripts are read-only, with Copy to… the one live verb', async () => {
