@@ -2,7 +2,7 @@
 
 An edit is drawn the moment it is made, and saved behind the screen. A healthy desk shows nothing of
 the saving; a slow or stopped one is named in the view, with a count (lighting7
-`docs/plans/ui-latency-plan.md`, decisions D1 to D5 and D9 to D11). The Show output is not part of it: a GO
+`docs/plans/completed/ui-latency-plan.md`, decisions D1 to D5 and D9 to D11). The Show output is not part of it: a GO
 is never drawn before the desk's word (P1).
 
 What follows the rule:

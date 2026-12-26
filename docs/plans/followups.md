@@ -202,7 +202,7 @@ rather than in a new doc, but for work held back until after the pantomime run.
 
 ### `FU-EDIT-ANSWER-DARK-PLAN`
 
-**Plan Move in dark for only what a cue edit reaches** · Trigger · found in [`ui-latency-plan.md`](ui-latency-plan.md) sessions 4 and 5, left by session 8, 2026-12-26
+**Plan Move in dark for only what a cue edit reaches** · Trigger · found in [`ui-latency-plan.md`](completed/ui-latency-plan.md) sessions 4 and 5, left by session 8, 2026-12-26
 
 A Timeline edit's answer, and another window's read after a cue edit, carry the stack's whole Move in dark plan
 (`readStackCues`, `routes/cueStackTimelineCues.kt`). It is the slowest of their reads, now that they run side by side: about 20 ms for
@@ -3405,7 +3405,7 @@ it). Over 20 minutes of show load, GOs within 600 ms of an edit answered at p95 
 the rest; GC pauses at those moments were under 7 ms (the report is the artifact
 `https://claude.ai/artifact/DL8DrH2Zy6DVJA1ms9W1W2`).
 
-**The history journal is not the cause.** [`ui-latency-plan.md`](ui-latency-plan.md) session 4 cut it from
+**The history journal is not the cause.** [`ui-latency-plan.md`](completed/ui-latency-plan.md) session 4 cut it from
 most of a save to under 2 ms, and a GO after an edit did not change: a median of 23 ms against 16 for a GO on its own,
 p95 46 ms before and 39 to 42 after (100 GOs a run, no browser open, a cloud container, 2026-12-24). The soak's 141 ms did not
 appear there on either build, so it still needs its load.
@@ -3429,7 +3429,7 @@ beside an edit took up to 142 ms to Art-Net. [`go-latency-plan.md`](go-latency-p
 reads, to read-only connections.
 
 **Then**: once that session has landed, measure again under the soak's load. What it leaves is the edit's own commit, which
-[`ui-latency-plan.md`](ui-latency-plan.md) session 4 cut, and rebuilding the surfaces' map once for one edit rather than several times.
+[`ui-latency-plan.md`](completed/ui-latency-plan.md) session 4 cut, and rebuilding the surfaces' map once for one edit rather than several times.
 
 ### `AP-SNAP-WRITE-DIRECT`
 

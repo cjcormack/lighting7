@@ -1,6 +1,6 @@
 # UI latency: edits that draw at once, and the work behind them cut down
 
-> **Document status: PLANNED, 2026-12-22.** Written from the design page Chris and Claude went
+> **Document status: DONE, 2026-12-26 — sessions 1–8 merged.** Planned 2026-12-22. Written from the design page Chris and Claude went
 > through that day, with his answers to its eight questions (all as recommended).
 > Eight sessions (the eighth added 2026-12-24, after session 3 missed a budget), each one PR, each stacked on the one before while that one is unmerged, each run by
 > `/next-session` (§5). The page and the record are in
@@ -100,7 +100,7 @@ put it back on a refusal.
 | The same, browser slowed four times | 863 ms | 100 ms | missed in 3 (151 to 201 ms) and in 7 (276 to 338 ms, slower container); met in 8 (79 to 99 ms) |
 | Requests per toggle, in the window that made it | 11 | 1 | 5 (1); 1 in 7 and 8 |
 | Another Show window, per cue edit | about 1.8 MB | the named records | 5 (one request, 0.03 MB); the same in 7 and 8 |
-| A real save against its dry run | 3.3× | 1.5× | 4 for the save (1.0×); 2.0× with the reads its answer carries, 2.0 to 2.3× in 7. Missed in 8 (1.8 to 2.1×): [`FU-EDIT-ANSWER-DARK-PLAN`](followups.md#fu-edit-answer-dark-plan) |
+| A real save against its dry run | 3.3× | 1.5× | 4 for the save (1.0×); 2.0× with the reads its answer carries, 2.0 to 2.3× in 7. Missed in 8 (1.8 to 2.1×): [`FU-EDIT-ANSWER-DARK-PLAN`](../followups.md#fu-edit-answer-dark-plan) |
 | A hung save to a warning | never | 1 s | 2; 1.04 to 1.07 s in 7, which is the 1 s and a redraw; the same in 8 |
 
 Session 7 measured every row again. It touches neither the Timeline nor the edit route, and the build before it gave the
@@ -160,7 +160,7 @@ its PR and its section here.
 | 5 | Messages that name records | merged | `claude/funny-shannon-0juqog` | [#617](https://github.com/cjcormack/lighting7/pull/617) | 31dc2667 |
 | 6 | Cue table and stack edits | merged | `claude/bold-fermi-12li6o` | [#621](https://github.com/cjcormack/lighting7/pull/621) | d05f97dd |
 | 7 | Library and patch lists | merged | `claude/festive-newton-od3ha5` | [#623](https://github.com/cjcormack/lighting7/pull/623) | 5ac72dc0 |
-| 8 | What the other sessions left slow | in review | `claude/eloquent-hypatia-rwgn8q` | | |
+| 8 | What the other sessions left slow | merged | `claude/eloquent-hypatia-rwgn8q` | [#626](https://github.com/cjcormack/lighting7/pull/626) | 17a2be05 |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
@@ -325,7 +325,7 @@ those down is session 8's, with `FU-TIMELINE-CLICK-SLOWED`.
 - **The stack list:** its read in a fixed number of queries, whatever the number of stacks.
 - **Re-measure `AP-EDIT-HOLDS-WRITER`:** the journal is the likely cause of a GO delayed by an edit, and
   unproven. Close the item if the delay has gone; otherwise record what was found in it.
-  [`go-latency-plan.md`](go-latency-plan.md) session 3 takes a GO's reads off the writer, so if it has landed, time the edit's hold on
+  [`go-latency-plan.md`](../go-latency-plan.md) session 3 takes a GO's reads off the writer, so if it has landed, time the edit's hold on
   the writer as well as the GO.
 - **Budget:** a real save within 1.5× of its dry run.
 - **Tests:** narrowed export equal to full, over every folder and every kind of write the rich project
@@ -597,7 +597,7 @@ messages stay.
 ## 7. Explicitly out of scope
 
 - A different data library, or a local database in the browser.
-- GO's own path and the surfaces, which are [`go-latency-plan.md`](go-latency-plan.md)'s, and sync, which is [`sync-beside-show-plan.md`](sync-beside-show-plan.md)'s.
+- GO's own path and the surfaces, which are [`go-latency-plan.md`](../go-latency-plan.md)'s, and sync, which is [`sync-beside-show-plan.md`](../sync-beside-show-plan.md)'s.
 - Moving the undo history out of the commit.
 - Editing with no desk. Unsaved changes are held to survive a stall, not to work offline.
 - The programmer's live values, which go over the WebSocket, and the cue editor's own drafting, which
@@ -607,11 +607,11 @@ messages stay.
 
 - Session 1 takes `AP-SHOW-GO-REFETCH`. Session 4 takes `FU-HISTORY-RESTAGE-COST`. Each session
   closes its own. Session 4 re-measured
-  [`AP-EDIT-HOLDS-WRITER`](followups.md#ap-edit-holds-writer), found its cause outside the journal, and left it open.
-  [`go-latency-plan.md`](go-latency-plan.md) session 3 has it.
+  [`AP-EDIT-HOLDS-WRITER`](../followups.md#ap-edit-holds-writer), found its cause outside the journal, and left it open.
+  [`go-latency-plan.md`](../go-latency-plan.md) session 3 has it.
 - Session 3 missed the 100 ms budget with the browser slowed four times (151 to 201 ms).
   Session 8 took the rest and closed `FU-TIMELINE-CLICK-SLOWED`.
-- Session 8 leaves [`FU-EDIT-ANSWER-DARK-PLAN`](followups.md#fu-edit-answer-dark-plan): a real save is still 1.8 to 2.1×
+- Session 8 leaves [`FU-EDIT-ANSWER-DARK-PLAN`](../followups.md#fu-edit-answer-dark-plan): a real save is still 1.8 to 2.1×
   its dry run, most of the difference being Move in dark planned for the whole stack.
 - The `AP-` items were held until the pantomime run is over. Merging a session changes no running desk;
   Chris chooses the release that carries it.
