@@ -1074,8 +1074,8 @@ request. Under `withCurrentProject` (409 off it), and 404 for another project's 
 **one transaction, all or nothing**: its ops run in order, each over the state the one before it left
 (a copy's source excepted, read as the batch found it), and every cue an op names must have an entry
 in this stack. **Nothing is sent to the stage.** The answer's `after` is what the stack's three reads say of
-the changed cues once the batch is saved, and the window that sent it draws from that rather than
-reading again. The frontend predicts the ops' effect to draw them at once
+the changed cues once the batch is saved, read side by side (`readStackCues`), and the window that sent it draws from
+that rather than reading again. The frontend predicts the ops' effect to draw them at once
 ([ui-saving.md](../frontend/docs/ui-saving.md)); `stackTimeline/edits.fixture.json` holds the cases both
 sides must answer alike, so a changed rule here needs a case there.
 

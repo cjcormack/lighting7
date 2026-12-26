@@ -25,13 +25,26 @@ function isPlainData(value: object): value is Record<string, unknown> {
   return (proto === Object.prototype || proto === null) && !('$$typeof' in value)
 }
 
-/** [next] with each item that holds what [previous]'s item of the same id does swapped for that one, or [previous] itself. */
-export function reuseById<T extends { readonly id: string }>(previous: readonly T[], next: readonly T[]): readonly T[] {
-  if (previous === next) return previous
+/** Whether two items are made of the same objects: [sameValue] one level down. */
+function sameParts(a: object, b: object): boolean {
+  const keys = Object.keys(a)
+  return keys.length === Object.keys(b).length && keys.every((key) => Object.is((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]))
+}
+
+/**
+ * [next] with each item that holds what [previous]'s item of the same id does swapped for that one, or
+ * [previous] itself. [given] is the list [previous] was made from, whose items need no second look at
+ * what is in them.
+ */
+export function reuseById<T extends { readonly id: string }>(previous: readonly T[], next: readonly T[], given: readonly T[] = previous): readonly T[] {
+  if (previous === next || given === next) return previous
   const byId = new Map(previous.map((item) => [item.id, item]))
+  const givenById = given === previous ? byId : new Map(given.map((item) => [item.id, item]))
   const out = next.map((item) => {
     const before = byId.get(item.id)
-    return before !== undefined && sameValue(before, item) ? before : item
+    if (before === undefined) return item
+    const last = givenById.get(item.id)
+    return (last !== undefined && sameParts(last, item)) || sameValue(before, item) ? before : item
   })
   return out.length === previous.length && out.every((item, i) => item === previous[i]) ? previous : out
 }

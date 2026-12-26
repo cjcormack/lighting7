@@ -1,6 +1,6 @@
 import { useMemo, useSyncExternalStore } from 'react'
 import { UNSAVED_EDGE_CLASS } from './useShowStacks'
-import { useSaveState } from './useSaveState'
+import { useSavesKeepUp } from './useSaveState'
 import { recordLedger } from '@/lib/recordEdits/ledger'
 import type { RecordId, RecordList, RecordLists } from '@/lib/recordEdits/recordEdits'
 
@@ -28,10 +28,9 @@ const NONE: ReadonlySet<RecordId> = new Set()
 
 /** The edge of a record's row while an edit of it is not saved; none while saves keep up. */
 export function useUnsavedEdge(projectId: number, list: RecordList): (id: RecordId | undefined) => string | undefined {
-  const { phase } = useSaveState()
+  const quiet = useSavesKeepUp()
   const ledger = recordLedger(projectId)
   const version = useSyncExternalStore(ledger.subscribe, ledger.getVersion)
-  const quiet = phase === 'idle' || phase === 'saving'
   return useMemo(() => {
     void version
     const unsaved = quiet ? NONE : ledger.unsaved(list)

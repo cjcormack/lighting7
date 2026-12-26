@@ -22,7 +22,7 @@ import { useWindowName } from "@/lib/windowIdentity"
 import { useDeskWindows } from "@/store/windows"
 import { openScreensSheet } from "@/components/screens/screensSheetState"
 import { openHistorySheet } from "@/components/history/historySheetState"
-import { useHistoryMove } from "@/components/history/HistoryMove"
+import { pressHistoryKey } from "@/components/history/historyActions"
 import { historyActionLabel } from "@/components/history/HeaderUndoRedo"
 import { useUndoTop } from "@/hooks/useSaveState"
 import { useHistoryState } from "@/store/history"
@@ -45,6 +45,24 @@ function initials(displayName: string): string {
   return (words[0][0] + words[words.length - 1][0]).toUpperCase()
 }
 
+/** On its own, so the menu's button does not follow every edit. */
+function HistoryMenuItems() {
+  const history = useHistoryState()
+  const undoTop = useUndoTop(history.undo)
+  return (
+    <>
+      <DropdownMenuItem className="sm:hidden" disabled={undoTop == null} onSelect={() => pressHistoryKey("undo")}>
+        <Undo2 className="size-4" />
+        <span className="min-w-0 truncate">{historyActionLabel("undo", undoTop)}</span>
+      </DropdownMenuItem>
+      <DropdownMenuItem className="sm:hidden" disabled={history.redo == null} onSelect={() => pressHistoryKey("redo")}>
+        <Redo2 className="size-4" />
+        <span className="min-w-0 truncate">{historyActionLabel("redo", history.redo)}</span>
+      </DropdownMenuItem>
+    </>
+  )
+}
+
 export function UserMenu() {
   const { data } = useAuthStatusQuery()
   const [logout] = useLogoutMutation()
@@ -54,9 +72,6 @@ export function UserMenu() {
   const { quitAllowed } = useRigSafety()
   const windowName = useWindowName()
   const windows = useDeskWindows()
-  const history = useHistoryState()
-  const move = useHistoryMove()
-  const undoTop = useUndoTop(history.undo)
   const { active: fullscreen } = useFullscreenState()
   const reportProblem = useReportProblem()
   const remote = isRemoteMode()
@@ -161,14 +176,7 @@ export function UserMenu() {
             </DropdownMenuItem>
           )}
           {/* The header's Undo and Redo, folded here on a phone (undo plan §4.1, §4.7). */}
-          <DropdownMenuItem className="sm:hidden" disabled={undoTop == null} onSelect={() => void move.undo()}>
-            <Undo2 className="size-4" />
-            <span className="min-w-0 truncate">{historyActionLabel("undo", undoTop)}</span>
-          </DropdownMenuItem>
-          <DropdownMenuItem className="sm:hidden" disabled={history.redo == null} onSelect={() => void move.redo()}>
-            <Redo2 className="size-4" />
-            <span className="min-w-0 truncate">{historyActionLabel("redo", history.redo)}</span>
-          </DropdownMenuItem>
+          <HistoryMenuItems />
           <DropdownMenuItem onSelect={openHistorySheet}>
             <History className="size-4" />
             History…

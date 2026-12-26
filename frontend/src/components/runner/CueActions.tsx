@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { memo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import {
@@ -33,8 +33,7 @@ import {
 import { cn } from '@/lib/utils'
 import { useCueEdited } from '@/store/cueHolds'
 import { useProjectCueStackListQuery, useProjectProgramStateQuery } from '@/store/cueStacks'
-import { useSaveState } from '@/hooks/useSaveState'
-import { saveWords } from '@/lib/saveQueue'
+import { useSavesPaused } from '@/hooks/useSaveState'
 import { isUnsavedId, type ShowEdit } from '@/lib/showEdits/showEdits'
 import { sendShowEdit, sendShowEdits } from './sendShowEdit'
 import { programmerBlindOn } from '@/store/programmer'
@@ -178,7 +177,7 @@ interface CueActionsProps {
  * The run state comes off the playhead query and the stacks off the stack list, both cached, so a
  * host hands in only the rows and the lock.
  */
-export function CueActions({
+export const CueActions = memo(function CueActions({
   projectId,
   rows,
   host,
@@ -198,7 +197,7 @@ export function CueActions({
   const runnable = (stacks ?? []).filter((s) => s.type === 'STACK')
   const { includeCue, isLoading: including } = useInclude(projectId)
   const elsewhere = useProgrammerElsewhere(projectId)
-  const saves = useSaveState()
+  const pausedReason = useSavesPaused()
 
   // The Record sheet, the delete confirm and the unlock question live above the views, so a host
   // that goes — a live card collapsing on a GO from elsewhere — cannot take one with it.
@@ -360,7 +359,7 @@ export function CueActions({
     unsavedReason ??
     (stacks != null && placed.some((r) => !deskHolds(stacks.find((s) => s.id === r.stackId), r.entryId!)) ? 'Not saved yet' : null)
   const playReason = lockReason ?? placeReason
-  const editReason = lockReason ?? (saves.paused ? saveWords(saves) : null)
+  const editReason = lockReason ?? pausedReason
   const oneReason = rows.length > 1 ? ONE_CUE_REASON : null
   // A cue drawn whole (the Cues table) in several places names no entry to remove or move.
   const severalPlaces = rows.some((r) => r.entryId == null && (r.placeCount ?? 0) > 1)
@@ -648,7 +647,7 @@ export function CueActions({
       {dialogs.local}
     </div>
   )
-}
+})
 
 interface Action {
   key: string

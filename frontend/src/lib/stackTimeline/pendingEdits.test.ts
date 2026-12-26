@@ -120,6 +120,31 @@ describe('drawing changes not saved yet', () => {
   })
 })
 
+describe('working an edit out', () => {
+  it('is done once, however many edits follow it and however often it is drawn or sent', () => {
+    const palette = vi.fn(CTX.palette)
+    ledger.saw(reads(1), { ...CTX, palette })
+    const first = ledger.add(on(2))
+    const once = palette.mock.calls.length
+    expect(once).toBeGreaterThan(0)
+    ledger.view()
+    ledger.sending(first)
+    expect(palette).toHaveBeenCalledTimes(once)
+    ledger.add(on(3))
+    ledger.view()
+    expect(palette).toHaveBeenCalledTimes(2 * once)
+  })
+
+  it('is done again once an edit under it is gone', () => {
+    const first = ledger.add(on(2))
+    const made = layersOf(2)[0].id
+    ledger.add([{ op: 'layerSettings', cueId: 2, layerId: made, fields: { amount: 0.5 } }])
+    ledger.add(on(3))
+    ledger.drop(first)
+    expect(held()).toEqual([1, 3])
+  })
+})
+
 describe('an answer, and the reads that come after it', () => {
   it('stands until each read holds it, so a late read never flicks a cell back', () => {
     const edit = ledger.add(on(2))

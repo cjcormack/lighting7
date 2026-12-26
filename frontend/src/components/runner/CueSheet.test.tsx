@@ -22,7 +22,10 @@ vi.mock('./sendShowEdit', () => ({
 }))
 const PAUSED = { phase: 'full', count: 20, paused: true } as const
 const saves: { state: SaveState } = { state: { phase: 'idle', count: 0, paused: false } }
-vi.mock('@/hooks/useSaveState', () => ({ useSaveState: () => saves.state }))
+vi.mock('@/hooks/useSaveState', () => ({
+  useSaveState: () => saves.state,
+  useSavesPaused: () => (saves.state.paused ? saveWords(saves.state) : null),
+}))
 vi.mock('@/store/cueHolds', () => ({ useCueEdited: () => false }))
 // The stack's Move in dark plan and what it is moving now — the *Dark* column's two sources.
 const dark: { plan: StackMoveInDarkPlan | undefined; heads: MoveInDarkHead[] } = { plan: undefined, heads: [] }

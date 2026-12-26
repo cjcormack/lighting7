@@ -2,7 +2,7 @@ import { useMemo, useSyncExternalStore } from 'react'
 import type { CueStack } from '@/api/cueStacksApi'
 import { showLedger, type ShowEditsView } from '@/lib/showEdits/ledger'
 import { isUnsavedId } from '@/lib/showEdits/showEdits'
-import { useSaveState } from './useSaveState'
+import { useSavesKeepUp } from './useSaveState'
 
 /**
  * A project's stack list with this window's edits drawn over it (`docs/ui-saving.md`). For what lists
@@ -35,9 +35,8 @@ const NONE: ReadonlySet<number> = new Set()
 
 /** The entries and stacks to draw as not saved: none while saves keep up. */
 export function useMarkedUnsaved(projectId: number, stacks: readonly CueStack[]): Pick<ShowEditsView, 'unsavedEntries' | 'unsavedStacks'> {
-  const { phase } = useSaveState()
+  const quiet = useSavesKeepUp()
   const { unsavedEntries, unsavedStacks } = useShowStacks(projectId, stacks)
-  const quiet = phase === 'idle' || phase === 'saving'
   return useMemo(
     () => (quiet ? { unsavedEntries: NONE, unsavedStacks: NONE } : { unsavedEntries, unsavedStacks }),
     [quiet, unsavedEntries, unsavedStacks],

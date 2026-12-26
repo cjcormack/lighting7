@@ -40,9 +40,9 @@ import {
   useSortable,
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { useSaveState } from '@/hooks/useSaveState'
+import { useSavesPaused } from '@/hooks/useSaveState'
 import { UNSAVED_EDGE_CLASS } from '@/hooks/useShowStacks'
-import { saveQueue, saveWords } from '@/lib/saveQueue'
+import { saveQueue } from '@/lib/saveQueue'
 import { drawnId } from '@/lib/showEdits/ledger'
 import { ignoreReportedError } from '@/store/errorToastMiddleware'
 import { SaveBanner } from '@/components/saves/SaveBanner'
@@ -383,8 +383,7 @@ export function ShowOverview({
   onShowDarkCues,
   unsavedStacks,
 }: ShowOverviewProps) {
-  const saves = useSaveState()
-  const pausedReason = saves.paused ? saveWords(saves) : null
+  const pausedReason = useSavesPaused()
   const stackRows = stacks.filter((s) => s.type === 'STACK')
   // The running order and its separators, then the busk stacks past a divider (busk-stack plan D4).
   const { show, busk } = useMemo(() => splitBuskStacks(stacks), [stacks])

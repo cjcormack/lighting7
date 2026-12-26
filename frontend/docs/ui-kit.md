@@ -588,7 +588,7 @@ trip from a first visit).
 #### What a sheet redraws
 
 **A row redraws for its own data or its own selection, and for nothing else.** The rows of `SheetTable`
-and `FixturesTable` are memoised, and four things keep the memo true:
+and `FixturesTable` are memoised, and five things keep the memo true:
 
 - **Data.** `useSheet` (and `FixturesTable`) swaps each row for the object it was when it holds the same
   data (`useReusedById`, comparing with `lib/sameValue.ts`), so a host may rebuild its row list as often as
@@ -599,9 +599,14 @@ and `FixturesTable` are memoised, and four things keep the memo true:
   object that is new each time it moves; every other row gets null.
 - **Props.** The table holds the callbacks it is given behind stable ones (`useStableCallback`). `columns`,
   `firstColumn` and `cellDisabled` redraw every row when they change, because what a cell draws may come from
-  them, so a host memoises them and builds them from what a column is, never from what a cell holds.
+  them, so a host memoises them and builds them from what a column is, never from what a cell holds. A callback its
+  page passes in goes through `useStableCallback` first (`onOpen` on the library sheets), since a page may write it inline.
   `rowClass` needs no memo: the table calls it and hands each row its class, so only a row whose class
   changed redraws.
+- **Cells.** Each cell is memoised too. A column that gives **`sameRow(before, now)`**, whether it draws the same for
+  both, keeps its cell while the rest of its row changes: the Timeline's columns do, so a toggle draws the cells it
+  changes and not their rows. Without it a changed row redraws all its cells. A cell kept this way still holds the row it was
+  drawn with, so `SheetTable` looks the row up again before a press or a commit reaches the host.
 - **Time.** A cell that shows an age or a countdown reads its own tick (`lib/secondTicker.ts`, as the palette
   sheet's *Pressed* does), never `Date.now()` as it draws.
 
@@ -616,7 +621,13 @@ must stay (`keepColumns`: the one a popover is anchored in, or a run drag began 
 
 `sheetRedraw.test.tsx`, `StackTimeline.editing.test.tsx`, `FixturesTable.test.tsx`,
 `SurfaceSheet.test.tsx` and `AppliedTables.test.tsx` count the rows a selection, a toggle, a changed cell
-or a host's own redraw draws.
+or a host's own redraw draws, and `librarySheetsRedraw.test.tsx` holds the library sheets' columns through a page's.
+
+**Around the sheet**, what an edit does not change is memoised apart from it: the Timeline's filter row
+(`TimelineFilterBar`), the cue's verbs (`CueActions`) and the *Unlock* question. The app bar's Undo and Redo press
+through the mounted `HistoryHost` (`pressHistoryKey`), so they read only what is next. What the Timeline works out
+per cue (`lib/stackTimeline/`: its cells, its runs, its draws, an edit's prediction) is kept against the entry it came
+from (`kept.ts`), so an edit costs its own cue's work. That holds only while those objects are never changed in place.
 
 #### Pinned columns
 

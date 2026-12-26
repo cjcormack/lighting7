@@ -1,4 +1,5 @@
 import { useCallback, useMemo } from 'react'
+import { useStableCallback } from '@/hooks/useStableCallback'
 import { AudioWaveform, Braces, Clock, GitFork, Lock, Trash2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { CountReadOut, ReadOnlyNote } from '@/components/sheet/LibraryReadOuts'
@@ -158,9 +159,9 @@ export function FxLibrarySheet({ rows, isCurrentProject, projectName, onOpen, on
     [],
   )
 
-  const openRow = useCallback((row: FxSheetRow) => {
+  const openRow = useStableCallback((row: FxSheetRow) => {
     if (isMember(row)) onOpen(row)
-  }, [onOpen])
+  })
 
   const sheet = useSheet<FxSheetRow, FxColumnKey>({
     rows,
