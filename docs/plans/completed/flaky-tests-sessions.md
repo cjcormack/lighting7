@@ -1,0 +1,820 @@
+# Flaky tests: finished sessions
+
+The sections of merged sessions from [`../flaky-tests-plan.md`](../flaky-tests-plan.md), which holds the
+register, the decisions and the table of sessions with their PRs. A § or D number here is that plan's.
+
+### Session 1 — The jsdom teardown frame
+
+Rows: `StageRenderJob.test.tsx`, `BuskingView.test.tsx`, `store/cues.test.tsx`. All three have one
+signature: `ReferenceError: cancelAnimationFrame is not defined` after a file's tests pass, or the
+closing frame wait timing out.
+
+- **What is there.** `frontend/src/test/setup.ts`'s `afterAll` waits one animation frame before a
+  jsdom file's environment goes, so that RTK's auto-batch (a `requestAnimationFrame` raced against a
+  100 ms timer) settles first. Its module comment gives the reasoning. That wait is not enough:
+  either a dispatch lands after it, or the frame never comes under load and the hook times out
+  (10 s).
+- **Reproduce (D2).** Find the dispatch that queues the late notification, by logging the store's
+  last dispatch per file or by delaying jsdom's frame in a copy of the setup. A test that forces it
+  should fail on `main`.
+- **Fix in one place, not per file.** Candidates to weigh, not a prescription: giving every test
+  store an auto-batch that needs no frame (RTK's `autoBatchEnhancer({ type: 'tick' })` or
+  `'timer'`); keeping a reference to `cancelAnimationFrame` past teardown; or waiting in `afterAll`
+  for the store to be idle rather than for one frame. Whichever you pick must not change the app's
+  production store. If it touches how the store batches, check that no test relies on frame timing.
+- **Recipe for D5.** `npm run check` while `./gradlew test` runs beside it, 20 times, with none of
+  the three files failing. If that is too slow, run the three files in a loop under the same load.
+- **Docs.** Update `setup.ts`'s module comment to describe what the fix does now.
+- **Result (2026-10-26, Linux cloud container, 4 cores).** The late dispatch is RTK Query's
+  `subscriptionsUpdated`, from a 500 ms timer `resetApiState` does not cancel, seen queued after
+  setup's frame wait by logging RTK's 100 ms timers. The hook timeout is not load: under fake
+  timers the auto-batch's frame starts jsdom's frame interval on the fake clock, and after
+  `useRealTimers` no frame comes. The plan's first candidate is the fix: `setup.ts` wraps
+  `configureStore` so every store a test builds batches with `{ type: 'tick' }`, and the frame
+  wait is gone. `storeBatching.test.tsx` forces both signatures on the app store and on a store a
+  test builds: 4 of 4 cases fail on main, the last with `Hook timed out in 10000ms`, and with
+  batching off the end-of-tick case fails. The full frontend suite passed with the fix (522 files,
+  6281 tests), so no test relied on frame timing.
+- **D5.** The three files in a loop under an 8-process CPU soak (load 10 to 21): on main 1 of 20
+  runs failed (`StageRenderJob`'s hook timeout); with the fix, plus `storeBatching.test.tsx`, 0 of
+  20 failed (load 6 to 17). `./gradlew test` was not run beside it; the soak stood in for it.
+
+### Session 2 — Rig safety's timing
+
+Rows: both `RigSafetyRoutesTest` rows.
+
+- **"cannot turn every lamp off".** The test makes mac2 busy with a 2 s hold and relies on wall time
+  for the rig-safe POST to land inside it. Hold mac2 deterministically instead: a hold that ends
+  only when the test lets it go, through a seam on `CommandOutput` if none exists. Then mac2 is busy
+  whatever the runner's speed. Check the class's other `holdMsFor = { 2_000 }` cases (the bulk run
+  refused per unit, undo refused in flight) for the same pattern, and fix them the same way.
+- **"undo strikes the lamps".** Trace `state/RigSafetyService.kt`: can a `rigSafety.state` with
+  `run.finished` be published before `undo` is filled in? If so, this is D3's code case. A client
+  would see the same torn snapshot, so the service publishes both in one update. If not, find what
+  empties `undo` and record it.
+- **Recipe for D5.** The class 20 times under a full `./gradlew test` or a CPU soak, plus whatever
+  forcing test the trace yields.
+- **Docs.** `docs/fixtures-engineering.md` §"Bulk commands and Make rig safe", if the service's
+  publish order changes.
+- **Result (2026-10-26, Linux cloud container, 4 cores).** Both rows are fixed, and the second is
+  D3's code case. `BulkCommandRun.execute()`'s `finally` publishes the run with `finished` set, and
+  only then does `RigSafetyService.begin` run its end: the blackout, *Undo*'s lamps, `notOff`. So a
+  `rigSafety.state` with the run finished and those empty reached every window, and the frontend
+  re-enabled *Undo* and *Release* while the server still refused them `COMMAND_RUN_BUSY`.
+  `RigSafetyService.publish` now reports a run finished only once `active` no longer names it, which
+  `begin` clears after the end has been acted on. The torn snapshot fails the first row as well: its
+  first assertion is the blackout. Its 2 s hold was the plan's suspicion too. The class's three
+  2 s holds (that row's, the per-unit refusal's, and undo refused in flight) are now held until
+  teardown, which ends them. `holdMsFor` was seam enough, so `CommandOutput` gained none. The new
+  "a run is not finished until its end has been acted on" reads the published snapshot from inside the
+  window, through an Unconfined collector on `safeBlackout`. On main it failed 5 of 5 runs
+  (`finished=true`, `undo=[]`, `blackout=false`). *Cancel* now follows the same rule: a run the frame
+  still shows in flight answers 204 rather than 409 `COMMAND_NO_RUN`, and stops nothing once its
+  last hold has ended.
+- **D5.** The class, including the new test, 20 times under an 8-process CPU soak (load 2 to 11):
+  20 of 20 passed. A full `./gradlew test` was not run beside it; the soak stood in for it.
+
+### Session 3 — The sheet's commit floor
+
+Rows: `PatchSheet.test.tsx` and `AppliedTables.test.tsx`. Both pass alone and fail after a sibling
+case.
+
+- **Reproduce.** Run each failing case alone, then after each earlier case in its `describe` (`-t`
+  with a pattern matching both), to name the case that breaks it. Then find what that case leaves
+  behind: an open Radix popover portal, a stub's call history, a module-level store, focus. Setup's
+  `afterEach(cleanup)` unmounts renders, and `resetPointerFocus` resets one module's record. Check
+  what neither reaches.
+- **Fix the leak where it lives.** If it is a component holding state past unmount, that is D3's
+  code case. If the tests share a stub or a store between cases, reset it per case. If the leak can
+  bite any jsdom file, fix it in `setup.ts`.
+- **Why CI passes PatchSheet** is worth one look (Linux and macOS jsdom timing, or the shard's
+  ordering), but not a blocker.
+- **Recipe for D5.** Each file 20 times on macOS and on Linux, or in whichever environments the
+  session has.
+- **Result (2026-10-26, Linux cloud container, 4 cores).** The plan's reading was wrong: nothing a
+  case leaves behind reaches the next. Neither row reproduced here as found, on Node 22, 24 or 26,
+  on this branch, on 500dc85 or on b6964df. A Vitest setup file that froze `Date.now` made both fail
+  with their recorded assertions, AppliedTables' case run alone as well as in its file, and the Gel
+  case's second half with them, though it was never seen failing. Why the swatch case passed alone
+  on the Mac and failed after the Gel case is not shown; a cold first case taking longer than 33 ms
+  between its commits would explain it. Logging that clock's callers led to `useSheet`'s commit
+  path: every commit from a cell's editor (not a key typed over the marquee) goes through
+  `useLivePush` at `COMMIT_INTERVAL_MS` (33 ms), and a commit inside the floor of the last send, for
+  the same cell or another, waits on a timer and lands when it lifts, as `useSheet.test.ts` pins.
+  Each case made two commits and checked the second at once, so it passed only where 33 ms went by
+  between them. On the rig the write lands 33 ms late at most, so D3 puts the fault in the tests,
+  and each now asserts its second write through `waitFor`. The forcing recipe is a setup file that
+  freezes `Date.now` only when `useLivePush` is on the stack: on the base each file failed 5 of 5
+  runs, and the whole frontend suite under it (522 files, 6281 tests) failed only these three cases.
+  Frontend `CLAUDE.md`'s note on the sheet's throttle says to assert a second commit through
+  `waitFor`. Why CI passed is inferred, not measured: its shared runner, like this container, takes
+  longer than 33 ms between the two commits.
+- **D5.** With `useLivePush`'s clock frozen, each file passed 20 of 20 runs; without it, each passed
+  20 of 20.
+
+### Session 4 — Timeouts under load
+
+Rows: `ProjectActionPlaces.test.tsx` and `errorToastMiddleware.test.ts`.
+
+- **Measure first.** Time each test alone and beside `./gradlew test` to find where the time goes:
+  transform and import, render, or waiting.
+- **`errorToastMiddleware`** imports about 35 store modules cold. That is D4's fixed, large work, so
+  a raised timeout at the site, with its measurement, is acceptable. Cutting the imports (only the
+  endpoints the test names, or the endpoint list read without loading each slice) is better if it
+  keeps what the test proves.
+- **`ProjectActionPlaces`** renders three menus in one case. Split it, or find the render that is
+  slow under load. A raised timeout is not the fix here (D4).
+- **Recipe for D5.** `npm run check` beside `./gradlew test`, 20 times, or the two files in a loop
+  under the same load.
+- **Result (2026-10-26, Linux cloud container, 4 cores).** Both rows are fixed, by cutting the work;
+  no timeout was raised. Under an 8-process CPU soak (load around 12) the whole frontend suite passed
+  once, with `errorToastMiddleware`'s test at 1.7 s and `ProjectActionPlaces`' first two cases at
+  2.7 s and 1.6 s, so the recipe below pins the load instead: the two files run on one core beside
+  busy loops pinned to it. Beside four loops `ProjectActionPlaces` timed out 2 of 2; beside six both
+  timed out 5 of 5. The plan was wrong about `errorToastMiddleware` in one respect: its time was not
+  the 33 modules' transform but two graphs they pull in, the navigation tree through `oauthGithub` and
+  the app store through `cues`, so cutting the imports was possible without weakening the test. A
+  scan of `src/store/*.ts` for `name: build.query|mutation` declarations matched `restApi.endpoints`
+  with every store module loaded, 315 names each, so the test now reads the source; a renamed entry
+  still fails it. `ProjectActionPlaces` was render time, not waiting: every case is synchronous. The
+  case that timed out under the recipe was the file's first, which pays the cold first render of
+  each surface; the row's *behind its venue* case is the second, on the same three renders. Each case
+  is now three tests, one render each, against the set that place must offer, written out as the two
+  venue cases already were. The slowest test in the file alone is now 0.37 s, the first.
+  `saveStatusSlice.test.ts`'s "only names endpoints that actually exist" imports the same way and
+  took 1.6 s under the soak; it has not been seen failing, so it is left as it is (§7), and the same
+  source read would fix it.
+- **D5.** The two files pinned to one core beside six busy loops: on main both timed out in 5 of 5
+  runs; with the fix, 20 of 20 passed. The slowest test in `errorToastMiddleware.test.ts` took 28 to
+  54 ms. In `ProjectActionPlaces.test.tsx` the slowest was always the first, at 3.2 to 4.4 s (3.7 s
+  on average), against 7.5 to 8.5 s for the old first case. Under this load the file's cold first
+  render, which every jsdom file pays, is most of the 5 s, and splitting cannot cut it. `./gradlew
+  test` was not run beside it; the pinned loops stood in for it.
+
+### Session 5 — The ledger after the clock moves
+
+Rows: the `RigSafetyRoutesTest` cool-down row. It is one test; "each lamp still says when its mains
+can be cut" is its assertion message, not a second case.
+
+- **What is there (read, not reproduced).** `CommandOutput.finish` completes a hold's `done` and
+  only then calls `onEnded`, the hook through which `RigSafetyService.commandEnded` writes a
+  lamp-off into the restrike ledger (`lampOffs`) at `clock()`. The bulk run waits on `done`, so
+  *Make rig safe*'s end, which sets `coolUntilMs` from `now + coolDownMs`, can run before the
+  ledger has a lamp's row, and the test's `awaitSnapshot("cooling")` can return then. The test then
+  moves the clock to `t0 + 240_000`. A ledger write after that records `offAtMs = t0 + 240_000`, so
+  that lamp's `coolRemainingMs` is 600 000 rather than 360 000, and the case's last
+  `again.lampsOff.all { it.offAtMs == t0 }` would fail the same way. `makeSafe` already allows for
+  the lag ("This run's lamp-offs may end before the ledger hears of them"); the test does not.
+- **Reproduce (D2).** A delay between `done.complete` and `onEnded`, injected while diagnosing,
+  should fail the case on every run. If it does not, the trace is wrong: record what was tried in
+  the row and look again. Then write a forcing test that holds the ledger write back through a seam,
+  as session 2's test did with `safeBlackout`, and check that it fails on `main`.
+- **Code or test (D3).** Decide whether a window can meet the gap. `rigSafety.state` can carry a
+  finished, cooling *Make rig safe* with a lamp missing from `lampsOff`, and the Rig safety panel's
+  per-lamp countdown reads `lampsOff`. If that frame reaches a client, this is D3's code case, as
+  session 2's was. One fix is for the ledger to hear of a hold's end before `done` completes; only
+  `Show` wires `onEnded`, but check what else awaits `done`. Another is for the run's end to wait for
+  the ledger. If only a test can see the gap, because only a test jumps the clock, fix the test: wait
+  until the ledger holds both lamps before moving `rig.clock`. Either way, check the class's other
+  cases that move `rig.clock` after an await ("made safe, the rig is cooling…", "undo strikes the
+  lamps…", "a strike inside a lamp's restrike time…") for the same gap.
+- **Tests.** The class and the `routes` package locally; the full suite is CI's.
+- **Recipe for D5.** The class 20 times under an 8-process CPU soak, plus the forcing test, and the
+  `routes` package run that failed it if the time allows.
+- **Docs.** `docs/fixtures-engineering.md` §"Bulk commands and Make rig safe", if the ledger's order
+  changes.
+- **Result (2026-10-27, Linux cloud container, 4 cores).** The trace held, and it is D3's code case.
+  A 300 ms sleep between `done.complete` and `onEnded` failed 4 of the class's 15 cases on main. This
+  row's case was one of them. With both ledger writes late, `lampsOff` was still empty when "each
+  lamp still says…" ran, so that check passed vacuously and the case failed on the next assertion,
+  "the lamps were already off and cooling" (`t0 + 840 000` for `t0 + 600 000`). The row's failure,
+  at "each lamp still says…", needs one write late and one in time. Of the three cases the section
+  guessed, only "a strike inside a lamp's restrike time waits…" failed; "made safe, the rig is
+  cooling…" and "undo strikes the lamps…" did not. Two it did not guess failed too: "make rig safe
+  lamps off every lamped unit…" (`lampsOff` empty) and "a selection's run is ready when the lamps
+  outside it are already off…". That case and the strike case each waited out their 5 s, since the
+  ledger did not yet hold the lamps the run reads. A client meets the same gap: a `rigSafety.state` with *Make rig safe*
+  finished could miss a lamp from `lampsOff`, and the single command's answer could come back before
+  the ledger knew of it. `CommandOutput` now calls `onEnded` before it completes `done`, on all three
+  ways a hold ends, so anything that awaits a hold sees the ledger that follows it. `makeSafe` still
+  counts this run's lamps from its end as well, and its comment now says that this covers a lamp the
+  ledger missed. "a run is not finished until the restrike ledger holds its lamps" forces the gap by
+  slowing the ledger's clock read while `commandEnded` is on the stack, and fails 5 of 5 runs on
+  main.
+- **D5.** The class, including the new test, 20 times under an 8-process CPU soak (load 4 to 11):
+  20 of 20 passed. The `routes` package run that first failed it was not repeated under load; the
+  soak stood in for it.
+
+### Session 6 — A socket's own broadcast
+
+Rows: the `WindowsSocketTest` viewOptions row.
+
+- **What is there (read, not reproduced).** `setupWindowsSubscriptions` subscribes to two flows:
+  the registry's `windows` `StateFlow`, which is the connect snapshot, and its `commands`, a
+  replay-0 `SharedFlow`. `SocketScope.subscribe` starts each collector with `launchIn(session)`,
+  which only schedules it. In the failing case, screen 2 sends `windows.viewOptions` as soon as its
+  snapshot arrives, then waits for the echo of its own command. If its `commands` collector has not
+  subscribed by the time the command is broadcast, nothing is replayed, and the wait runs into the
+  60 s rule. The class's other command cases first wait for their announce to come back, which
+  gives the collector time to start.
+- **Reproduce (D2).** Delay the `commands` collector's start while diagnosing, and expect the case
+  to time out at the 60 s rule. Then write a forcing test that emits on a replay-0 flow as soon as
+  `subscribe` returns, and check that it fails on `main`.
+- **Code or test (D3).** A client meets the same gap: a window that has just connected can miss a
+  command aimed at it or its own echo. So can any replay-0 broadcast a socket subscribes to
+  (`effects.fired`, a session revocation). So this is the code's to fix, in `subscribe`, not in the
+  test.
+- **Tests.** The class, the forcing test and, since `subscribe` carries every socket family, the
+  full backend suite locally.
+- **Recipe for D5.** The class and the forcing test 20 times under an 8-process CPU soak.
+- **Docs.** `docs/websocket-engineering.md`, beside the rule for `subscribeShow`.
+- **Result (2026-11-07, Linux cloud container, 4 cores).** The trace held, and it is D3's code case.
+  With the `commands` collector's start delayed 500 ms, the row's case timed out at the 60 s rule, as
+  on CI. So did "show, rename, fullscreen and follow are rebroadcast…" and "a follow aimed at a
+  disconnected window…": their announce round trip is shorter than the delay. `subscribe` now
+  launches its collector with `CoroutineStart.UNDISPATCHED`, so the collector runs in `subscribe`
+  up to its first suspension, which for a hot flow is after it has subscribed. That covers every
+  replay-0 family subscribed through `subscribe` at once. A `StateFlow`'s current value is now sent
+  from setup itself. `subscribeShow` keeps its gap, because its buffer starts the upstream in a
+  coroutine of its own. A socket that sets a tempo straight after connecting could still miss its
+  own `speedMasters.changed`. Nothing has been seen failing that way, so it is left as it is. The
+  forcing test, `SocketScopeSubscribeTest`, gives the scope a dispatcher that runs nothing until
+  the test drains it, so a dispatched start cannot win by luck. It then counts the flow's
+  subscribers as soon as `subscribe` returns, and emits once. With main's start it failed 5 of 5
+  runs (`subscribers 0, received nothing`). The full backend suite passed with the fix
+  (4626 tests).
+- **D5.** The class and the forcing test, 20 times under an 8-process CPU soak (load 6 to 14):
+  20 of 20 passed. The old code was not run under the soak; the forcing test stands in for it.
+
+### Session 7 — A placement read before the hang
+
+Rows: the `McpFxHeadAimTest` re-hang row.
+
+- **What is there (read, not reproduced).** Line 127 is the first `assertNotNull(head.aimAt(…))`,
+  before the re-hang. `FxHead.aimAt` answers null when `HeadAimer` finds no rig, no placement, or a
+  placement with no `world`. `RigPlacements` reads every placement again on its `rig-placements`
+  worker whenever the register changes, and `seed()` reloads the register four times:
+  after each `seedFixture`, after `seedGroup` and after the hang. A read queued by an early reload
+  can run before `place()` commits and store a placement for `spot-fine` with `world = null`.
+  `seed()`'s `awaitPlaced("spot-fine") { it != null }` accepts that placement, so it hardly waits,
+  and the case aims before the read after the hang has landed. The same holds for the other case;
+  which of the two loses depends on when the early read runs.
+- **Reproduce (D2).** Inject a sleep between the worker's read and its store, so that a read taken
+  before the hang is stored late. If the trace is right, a case fails at `aimAt`.
+- **Code or test (D3).** On the rig the worker lags a patch change by one read, and an FX tick a
+  moment later aims from the new placements, so the code does what it says. The test is wrong to
+  accept a placement read before the hang: fix `seed()`'s wait.
+- **Tests.** The class and the `mcp` package locally; the full suite is CI's.
+- **Recipe for D5.** The class 20 times under an 8-process CPU soak.
+- **Result (2026-11-30, Linux cloud container, 4 cores).** The trace held, and the fault is the
+  test's. With a 300 ms sleep injected between the worker's read and its store, "aimAt lands the
+  bytes aim_fixtures writes" failed 3 of 3 runs at `assertNotNull(…, "spot-fine")`; the re-hang
+  case passed under that delay, so which case loses depends on when the early read runs. `seed()`
+  now waits until both heads' placements have a `world`. One run straight after the edit, with the
+  sleep still in, failed the same way; it was not explained, and no second race was found (a stale
+  build is the likeliest reading).
+- **D5.** With the sleep in, the class 20 consecutive times under an 8-process CPU soak (load 4.6
+  to 10.5): 20 of 20 passed. With the sleep removed, the class 20 times under the same soak (load 9
+  to 11.5): 20 of 20 passed.
+
+### Session 8 — A sync tick after its desk has gone
+
+Rows: the five `kotlinx.coroutines.test.UncaughtExceptionsBeforeTest` rows (`BrowserTunnelTest`,
+`InstallCloudRoutesTest`, `FixtureColoursTest`, `TelemetryTest`, `McpRenderViewTest`). Each victim
+is the next `runTest` in its fork after an earlier test leaked an exception into the global
+coroutine handler, so the five are one culprit until shown otherwise.
+
+- **What is there.** `TelemetryTest`'s third sighting printed the leak (`tasks.test`'s `Leaked into
+  …`, from #491): an `ExposedSQLException`, *HikariDataSource (HikariPool-1124) has been closed*,
+  thrown by `SyncLogger.write` from `AutoSyncScheduler.classifyTick`'s `catch (t: Throwable)`, in
+  the coroutine `launchLoopFor` starts. Read from that trace and the code, not reproduced:
+  `State.shutdown` calls `autoSyncScheduler.stop()`, which only cancels the scheduler's scope, and
+  closes the pool at its end. A tick blocked in JDBC or JGit on `Dispatchers.IO` does not see the
+  cancel, so it runs on, fails against the closed pool, and its catch-all then calls
+  `syncLogger.error`, which throws out of the catch. The scope is a bare `SupervisorJob` with no
+  handler, so the exception reaches the global handler, where `kotlinx-coroutines-test` keeps it
+  for the next `runTest`. A loop's first tick waits a full interval (at least `MIN_INTERVAL_MS`,
+  60 s) unless a cloud's `sync.changed` nudges it, so the desks most likely to tick under test are
+  route-test desks with a cloud channel and an imported or moved project (`CloudSyncImporter`,
+  `CloudMove` and the `cloudSync` routes call `reschedule`). Which test it was is not known.
+  A tick that runs past `stop()` is also what a desk quitting from its menu can meet, so this is
+  probably a code race (D3), not only the tests'.
+- **Reproduce (D2).** Hold a tick inside `engine.runSync` (a fake engine or a latch), call
+  `State.shutdown()`, then release it: with the trace right, the loop's exception reaches the
+  global handler (`Thread.setDefaultUncaughtExceptionHandler`, or a `runTest` straight after, which
+  fails with `UncaughtExceptionsBeforeTest`). That test should fail on `main`.
+- **Code or test (D3).** If the reproduction holds, fix the code: no tick may outlive `stop()` into
+  a closed pool (for example, `stop()` waits a bounded time for in-flight ticks before `shutdown`
+  goes on to close the pool), and a failure of the loop's own logging must not escape the loop.
+  Choosing between those, or both, is the session's; a wall-clock wait in a test is not the fix.
+- **Tests.** The `sync` package, and the `cloud`, `routes` and `telemetry` packages that call into
+  it or were victims; the full suite is CI's.
+- **Recipe for D5.** The reproducing test 20 times under an 8-process CPU soak. The five victims
+  never failed often enough to loop on their own; if the session finds another leaker on the way,
+  it says so here and leaves the rows open (D2).
+- **Result (2026-11-30, Linux cloud container, 4 cores).** The trace held, and the race is the
+  code's. `AutoSyncScheduler` takes two defaulted constructor seams, its `scope` and the tick's
+  `runSync`, so `AutoSyncSchedulerShutdownTest` can hold a tick inside a blocking call, call
+  `stop()` and then `State.shutdown()` in `State`'s own order, release it, and catch whatever leaks
+  with its scope's handler. With the loop as on main it failed 5 of 5 runs, each with *HikariDataSource
+  … has been closed* from the catch-all's `syncLogger.error`. The loop now ends quietly on whatever
+  its last tick throws once it has been stopped, and its own activity rows (the catch-all's
+  `RUN_FAILED`, the blocked transition's row and `AUTO_SYNC_RECOVERED`) are written so that a failed
+  write is logged rather than thrown, so a running loop outlives a row it cannot write; anything else
+  a running loop throws still escapes as before. The second case of the same test holds that with a
+  trigger refusing every activity row, and fails without it. The tests
+  that most likely leaked it, read rather than reproduced: `CloudRepoSyncTest`'s nudge case calls
+  `scheduler.nudge` twice after spacing its clock, and each wakes its show's loop into a real sync,
+  which `stop()` in its `finally` cannot end before `@After` shuts the desk down. `stop()` does not
+  wait for a tick in flight: a tick can be a network push to a hung cloud, and shutdown must not
+  wait on the cloud. Only `TelemetryTest`'s row moved to §4: the other four printed no leak, so they
+  stay open with that said. Found on the way and left for a followup: a tick whose blocking
+  call fails after its loop was cancelled can still write a false `RUN_FAILED` row from the catch-all, and a failure
+  that is not a `SyncException` writes two (`RemoteSyncEngine.withProjectLock`'s and the
+  catch-all's, whose comment that nothing else writes one is stale).
+- **D5.** With the fix, the new test 20 consecutive times under a CPU soak of 16 busy loops (load
+  6.1 to 9.7): 20 of 20 passed. On main's loop it fails every run, unloaded, so the soak only shows
+  the fix holds under load.
+
+### Session 9 — An Own tempo read while it runs
+
+Rows: the `FxOwnTempoTimingTest` row.
+
+- **What is there (traced while drafting).** The case adds a Wave on Own tempo 100, sets the running
+  instance's `accumulatedScaledMs` to 1234.5, sends a REST update to Own tempo 132 and asserts the
+  accumulator is still 1234.5. The FX engine runs in route tests (`Show` starts it): its wall-clock
+  ticker wakes a pass every 20 ms (`WALL_CLOCK_INTERVAL_MS`), and while any wall-clock effect is
+  running each pass calls `advanceWallClock`, adding the time since the last pass at the effect's
+  `ownTempoScale` (`FxEngine.kt`, the `wallClockRunning` loop). So the case holds only while the
+  update's round trip fits inside one pass, which the in-process `testApplication` client usually
+  manages. With `Thread.sleep(200)` injected after the write, the case failed its first run:
+  `expected:<1234.5> but was:<1574.4999999999995>`.
+- **Reproduce (D2).** That injected sleep, while diagnosing: the case fails every run.
+- **Code or test (D3).** The test's. A running effect's accumulator is meant to advance between the
+  write and the read, on the rig as here. What the case proves is that a new Own tempo neither
+  resets the accumulator, rescales it nor swaps the instance, so it can assert exactly that,
+  independent of how many passes ran. Two ways: hold the engine's passes across the write and the
+  read, if a seam exists or is cheap to add, or set the accumulator far from anything a reset or a
+  rescale by 132/100 or 100/132 could produce and assert it lies at or above the written value and
+  well below the rescaled one. A wall-clock wait is not the fix.
+- **Siblings.** The other tests that set `accumulatedScaledMs` (`FxAmountDirectionRunsTest`,
+  `FxStartTest`, `FxSpeedPhaseTest`, `FxSplitTest`) were not read for the same gap. Check whether
+  any of them sets it on an effect in a running engine and then reads it back.
+- **Tests.** The class, and the `routes` and `fx` packages locally; the full suite is CI's.
+- **Recipe for D5.** The class 20 times under an 8-process CPU soak, and the case 20 times with the
+  200 ms sleep injected.
+- **Docs.** `testing-engineering.md` §"Tests that assert real elapsed time", whose paragraph on FX
+  running on the live clock names `ProgrammerDetachTest`, if this case's lesson belongs beside it.
+- **Result (2026-12-01, Linux cloud container, 4 cores).** The trace held, and the fault is the
+  test's. The engine has no seam to hold its passes, and adding one to production code for a test
+  was not worth it; pausing the effect would stop the advance only because it was the one wall-clock
+  effect running, and would exercise the update on a paused effect. So the case writes 1 000 000 and
+  asserts the accumulator lies at or above it and below 1 100 000. The write races a pass's
+  non-atomic `accumulatedScaledMs += …`: a pass that read the old value stores over it, so the case
+  rewrites it until a read shows a pass has advanced it, after which, passes being serial under
+  `passLock`, no stale store is pending. Then the band: a reset, or a rescale by 132/100
+  (1 320 000) or 100/132 (about 757 600), falls outside, and reaching the top would take about 45 s
+  of advance at the new tempo, inside a class whose rule is 60 s. `assertSame` still proves the
+  update did not swap the instance. The four siblings build their own `FxEngine` and never start it,
+  so nothing advances their accumulators behind them; none changed. `FxLiveEditRoutesTest` runs the
+  engine and asserts `accumulatedScaledMs` exactly, but on beat-timed Waves: a pass advances only
+  wall-clock effects' accumulators (`FxEngine.kt`'s `advanceWallClock` loop), so it is safe and
+  unchanged. `testing-engineering.md` names
+  the case beside `ProgrammerDetachTest`.
+- **D5.** With the 200 ms sleep injected after the rewrite loop, the case 20 times: 20 of 20 passed.
+  The class 20 times under an 8-process CPU soak (load 6.6 to 10.8): 20 of 20 passed.
+
+### Session 10 — A serial lane the whole JVM shares
+
+Rows: the `SurfaceProgrammerFunctionsTest` row.
+
+- **What is there (read while drafting, not reproduced).** `DefaultSurfaceActions.record` and
+  `update` (`midi/SurfaceActions.kt`) each launch their work on `GlobalScope` through
+  `onSerialLane`, on `historyDispatcher` (`Dispatchers.IO.limitedParallelism(1)`) under
+  `historyMutex`. Both are on the companion object, so every `DefaultSurfaceActions` in the test JVM
+  shares one lane: the surface's undo and redo (`launchHistoryMove`), Record and Update, from every
+  test class that builds one (`HistoryControlsTest`, the `Surface*Test`s in `midi`, `OscActionsTest`,
+  `OscMastersTest`, `OscAddressWarningTest`, `PalettePressLogTest`, `IncludeFromPadRouteTest` among
+  them). Nothing joins or cancels a lane job when its test ends, so a job an earlier test queued can
+  still be running, or blocked, when this case presses. The case waits for each press with
+  `awaitLane`, a 5 s `withTimeout` polling every 10 ms: first for `lastIncludedTarget` to name a cue
+  after Record, then for the recorded hex-1 value to change after Update. The report did not say
+  which wait timed out. A second way to time out was also read: `onSerialLane` catches and logs
+  (`Surface record failed`, `Surface update failed`) any exception the block throws, and a
+  `RecordCoreResult` or `UpdateCoreResult` refusal is only logged too, so a press that fails under
+  load never reaches either wait's condition and the case reports a timeout rather than the reason.
+  Which of the two it was is unknown; CI's log of that run (46517720725), if it still holds the
+  test's stdout, would show a `Surface …` warning for the second.
+- **Reproduce (D2).** Hold the lane before the case presses: queue a lane job (an undo, or a job
+  through an `internal` seam if one is cheap) that blocks longer than 5 s, and the case should time
+  out at the first or second `awaitLane`. Separately, a delay or an injected throw inside
+  `performProgrammerRecord`/`performProgrammerUpdate` while diagnosing shows how the second way
+  reports. Then measure the class beside a package that leaves lane work behind (`history` or `osc`)
+  under the CPU soak the earlier sessions used.
+- **Code or test (D3).** Decide from what reproduces. If another test's leftover lane work is the
+  cause, the fault is the tests' sharing a JVM-wide lane, and the fix is that a test's lane work is
+  finished before the next test starts (join the jobs `onSerialLane` and `launchHistoryMove` return,
+  or wait for the lane to drain in teardown), not a longer timeout. If the lane being JVM-wide is
+  itself wrong for a desk (one `State` per process on the rig, so probably not), say so. If a press
+  failed, make the test fail with the press's reason rather than a timeout. A wall-clock wait is not
+  the fix (D3).
+- **Siblings.** The other classes above that wait on lane work with a fixed timeout may share the
+  gap; read them and fix any that do in the same way.
+- **Tests.** The class, and the `midi`, `osc` and `history` packages locally; the full suite is
+  CI's.
+- **Recipe for D5.** The class 20 times under an 8-process CPU soak, and the reproduction 20 times
+  with the fix.
+- **Docs.** `testing-engineering.md`, if a rule about lane work outliving its test belongs there.
+- **Result (2026-12-01, Linux cloud container, 4 cores).** The lane was not the cause; a race in
+  `performProgrammerRecord` (`routes/programmerSurface.kt`) was (D3). It set `lastIncludedTarget` and
+  then stamped Update's baseline (`recordedValues`) by reading the programmer again. The case's first
+  wait ends on the target and moves hex-1 to 30 straight after, so a lane thread descheduled between
+  the two lines stamped 30 as recorded; Mode A Update found nothing changed and the second wait
+  timed out. With a 200 ms sleep injected between the two lines the case failed 3 of 3 runs with the
+  CI signature. On the rig, a fader moved while a Record ran was taken as recorded and the next
+  Update skipped it. Now Record, and Record into a Look (`performProgrammerRecordLook`, which stamped
+  the same way), read one `ProgrammerSnapshot` (`routes/programmerCapture.kt`) and derive both the
+  baseline and what they write from it, so the two always agree; a stage-snapshot Record writes from
+  the stage, as before. `RecordBaselineRaceTest` holds the pool's one connection to stop each Record
+  at its write after collecting (the Look one is first held in its collection by the patch's lock,
+  since it reads the database before collecting), moves the fader, and asserts Update writes the
+  moved value; with the baseline stamped late again, both cases fail. Nothing reproduced showed the
+  JVM-wide lane holding this case up, so it is unchanged, and no other test waits on
+  `lastIncludedTarget` before writing. No doc changed: the lesson is the code's.
+- **D5.** With the fix and the 200 ms sleep injected after the target is set, the class and
+  `RecordBaselineRaceTest` 20 times under an 8-process CPU soak (load 9.9 to 13.6): 20 of 20 passed.
+
+### Session 11 — A close the handler cut short
+
+Rows: the `RemoteSessionsTest` row.
+
+- **What is there (read while drafting, not reproduced).** `closedOn` (`cloud/RemoteSessionsTest.kt`)
+  opens session `SID`, mints `stillInDate`, opens a socket on the public listener, calls
+  `fake.revoke(installId, accountId = …)`, and waits 5 s for the socket's close. Then it asserts the
+  close was 4401, the session is gone, `stillInDate` is refused `401 TOKEN_REVOKED`, and `SID` cannot
+  open again. The row's candidate is already handled: `stillInDate` is minted before the revoke, and
+  `Denial.covers` (`cloud/RemoteSessions.kt`) takes `iat <= atSecond`, so a revoke stamped by the
+  cloud's clock after it covers it in any second. That guard came with fbcc3a0, before the failing
+  commit. What is left is narrower than the row says. JUnit 4's `assertEquals` on two strings
+  throws `ComparisonFailure`, not a bare `AssertionError`, so a wrong error *code* is ruled out.
+  The bare `AssertionError` at `Assert.java:89` is `fail()`, reached from one of four places: the
+  close not 4401 (or null), the session still found, the status not 401, or `SID` opening again.
+  The revoke reaches the desk only over the control channel: `FakeCloud.send` writes to whatever
+  `sessions[installId]` holds, and this class runs the channel with a 1 s heartbeat and a 2 s
+  handshake timeout. A channel that drops and reconnects under load could take the frame on the old
+  connection and lose it, so the desk never hears the revoke. Whether a lost revoke surfaces as this
+  `AssertionError` or as `withTimeout`'s `TimeoutCancellationException` out of `webSocket { }` is
+  unknown; settle it first. The siblings `a revoke naming the session` and `a revoke of everything`
+  go through the same channel, and have not been seen failing.
+- **Reproduce (D2).** Two candidates, cheapest first. (a) Lose the revoke: drop the channel
+  (`fake.dropChannel()`) just before `end()` in a copy of the case, and see which assertion fails and
+  with what; if it is not a bare `AssertionError`, this is not the row. (b) Delay the desk's handling
+  of the `revoke` (a sleep injected in `RemoteSessions.revoke` while diagnosing) past the 5 s wait,
+  and see the same. If neither gives the CI signature, measure the class 20 times under the 8-process
+  CPU soak the earlier sessions used, and record what each assertion saw.
+- **Code or test (D3).** If the cloud's `revoke` can be lost on a reconnect, decide from the
+  protocol whether that is the desk's bug (the cloud re-sends revokes it has not seen acknowledged,
+  or the desk asks for them at `hello`; `docs/cloud-protocol.md` says which) or only `FakeCloud`'s
+  (it writes to a connection it knows is closing). Fix the side that is wrong, and if it is the
+  test's, have `closedOn` send the revoke only on a connection that is online. A longer wait is not
+  the fix.
+- **Tests.** The class, and the `cloud` package locally; the full suite is CI's.
+- **Recipe for D5.** The reproduction 20 times with the fix, and the class 20 times under an
+  8-process CPU soak.
+- **Docs.** `docs/cloud-engineering.md` or `docs/cloud-protocol.md` if a revoke's delivery changes;
+  `testing-engineering.md` only if a rule about `FakeCloud`'s channel belongs there.
+- **Result (2026-12-01, Linux cloud container, 4 cores).** Neither candidate was it. A revoke lost to a
+  dropped channel, and one sent after 6 s, each fail with `TimeoutCancellationException` from the 5 s
+  wait, not an `AssertionError`. The draft was also wrong that a bad code was ruled out: a null
+  `code()` against a string is a bare `AssertionError` too. CI's log (the reports could not be fetched)
+  shows the error wrapped in another, coroutine stack recovery's copy, so it came from inside
+  `testApplication`. A loop of revokes on fresh linked accounts, each socket revoked straight after
+  its first frame, under an 8-process CPU soak, found it. Four runs on main (one of 150 revokes, then
+  three of 300, the last two with the handler instrumented) closed **1006** in 5 of 1,050 revokes,
+  and `assertEquals(4401, 1006)` is the CI signature. The cause is a race in `plugins/Sockets.kt` (D3).
+  The remote-session subscriber's `close(4401)` makes Ktor's outgoing processor write the close and
+  then cancel the session's outgoing channel. A send the `/api` handler itself is making at that moment
+  then throws `CancellationException: Channel was cancelled`. In the trace it was the first warm-up
+  `bootProgressState` frame, and a reply to an inbound frame would do the same. Ktor treats a handler
+  that throws as failed and drops the raw connection, sometimes before the close frame is written.
+  Instrumented, about 1 revoke in 9 had the handler throw, and both 1006s in those runs were among them. On the rig a
+  remote client would read an abnormal close, not *session ended*; so would a desk socket closed 4401
+  by a revocation. The route body is now `serveApi`, and `webSocket("/api")` returns instead of
+  rethrowing a `CancellationException` while its own coroutine is still active and the session's
+  `closeReason` is complete, so Ktor's `joinSession` waits for the close to be written. Ktor 3.6.2
+  completes `closeReason` in `sendCloseSequence` before its outgoing processor cancels the channel,
+  so the check holds in this race. A cancellation of the handler itself (the server stopping), or one
+  with no close begun, still propagates. In passing, `serveApi` now runs everything after its
+  `SocketScope` exists inside one `try`/`finally`: before, a setup call that threw leaked the
+  connection and its broadcast listener, and the FAILED-boot return left the pre-warm-up
+  subscriptions running. No forcing test: nothing holds Ktor's raw writer between the close being
+  queued and written without a hook in production code, and a loop that loses about 1 close in 200 is a
+  weak guard, so the loop stays out of the suite. `websocket-engineering.md` says why the handler never
+  ends by throwing; the channel and `FakeCloud` are unchanged.
+- **D5.** With the fix, 20 runs under an 8-process CPU soak (load 7.8 to 14.9), each the class's 31 cases
+  and the 300-revoke loop: 20 of 20 passed, and all 6,000 revokes closed 4401.
+
+### Session 12 — One baseline for a busy machine
+
+The cause the drafting bullets suspect, load between the baseline and a run, was wrong: it was a GC pause
+in the test's own JVM (*Result*).
+
+Rows: the two `OscFloodOutputTimingTest` rows, the `LinkSidecarSafetyTest` row and the
+`ArtNetPollerOutputTimingTest` row.
+
+- **What is there (read while drafting, not reproduced).** All four go through
+  `testsupport/FadeTiming.kt`. A test takes one `fade()` (or `fadeThrough`) as its baseline, then runs
+  the same 3 s fade with its subject running and calls `assertLike(baseline, run, …)`: the run's
+  frame count within 5 of the baseline's (`FRAME_MARGIN`), its end within 500 ms, its p99 gap within
+  50 ms and its longest gap within 100 ms. `ArtNetController` drops the frames a stall costs rather
+  than bursting them, so a stall shows as lost frames, and 5 frames is about 125 ms of stall over the
+  whole fade. The three recorded failures are all the frame count (115, 110 and 112 against 121; the
+  `ArtNetPollerOutputTimingTest` failure's numbers were not recorded) and all came from runs with
+  something else loading the machine: `npm` beside the packages, or the full suite's other fork.
+  `CloudOutageOutputTimingTest` and `McpRelayLimitsTest` use the same helper and have not been seen
+  failing. The suspected cause is the comparison, not any subject: the baseline is taken once, at the
+  start, and load that arrives *between* the baseline and a run costs that run frames on its own. A
+  steady load costs the baseline as much as the run, which would explain why the 8-process soak of
+  2026-12-01 (the TCP row's *Suspected cause*) never reproduced it; the `LinkSidecarSafetyTest` failure
+  was on the *sidecar running* case, which floods nothing, so there the subject cannot have cost the
+  frames. Unknown: whether a bursty load of the size the full suite's other fork makes is enough to
+  cost 6 to 11 frames, and whether any subject (the allowed OSC flood, which took 3.2 to 3.5 s of CPU
+  in the 2026-12-01 measurements, is the heaviest) costs frames by itself on a 4-core machine.
+- **Reproduce (D2).** A load that changes between the baseline and the run. Cheapest first: (a) run
+  each class beside a bursty load, busy loops on every core switched on for a few seconds and off for a
+  few seconds, out of phase with the 3 s fades, and record each assertion's numbers; (b) pin the class
+  and the busy loops to the same two cores (`taskset`) to make it worse; (c) as a forcing check while
+  diagnosing, start the busy loops in a run's `midway` hook only, which should fail every case. A
+  failure under (a) or (b) on the *sidecar running* case, or with the refused senders, shows the
+  comparison is at fault; record how often each case fails.
+- **Code or test (D3).** If the subject is innocent, the test is wrong about timing: fix
+  `FadeTiming`, so all five classes get it, not each test. The fix must measure the machine at the time
+  of the run rather than at the start, without retrying (D1) and without widening a margin to swallow
+  the load (`testing-engineering.md` §"Tests that assert real elapsed time" forbids tightening them;
+  widening one hides the subject's stalls too). One option is to bracket each run with baselines and
+  compare it with the worse of the two; another is to measure what the subject cost directly (the
+  controller's own late or dropped ticks while the subject runs against those while it does not).
+  Whatever is chosen must still fail when the subject does stall the output: a run with a stall
+  injected in `midway` (a `Thread.sleep` on the controller's path, or the (c) load pinned to the
+  controller's core) must fail `assertLike`. If instead a subject is found to cost frames on its own,
+  that is a show-safety bug (NFR-SAFE-1, -2) and the code is what gets fixed.
+- **Tests.** The five `FadeTiming` classes (`osc`, `link`, `dmx`, `cloud` packages' timing tests)
+  locally; the full suite is CI's. `LinkSidecarSafetyTest` needs the host's sidecar, which the Gradle
+  `test` task builds and passes as `-Dlighting7.link`.
+- **Recipe for D5.** Neither (a) nor (b) failed, so the reproduction is a full GC forced in the run's
+  `midway` over a large ballast (*Result*): 40 baseline-and-run pairs with the fix. Then the five classes
+  and `FadeTimingTest` 20 times beside a looping `npm run check`, the output-only stall failing the
+  comparison every time.
+- **Docs.** `testing-engineering.md` §"Tests that assert real elapsed time": its
+  `CloudOutageOutputTimingTest` row describes the one-baseline comparison, and the rows after it say
+  "the same fade and margins", so update them with whatever `FadeTiming` now compares.
+- **Result (2026-12-21, Linux cloud container, 4 cores).** The draft's cause was wrong: no load from
+  another process reproduced it. Fifteen baseline-and-run pairs beside eight busy loops switched 2 s on
+  and 3 s off lost no frame (120 or 121 each, longest gap 32 ms), nor did 40 pairs beside the whole
+  suite's other fork. The transmit loop sleeps on its own thread, and the scheduler wakes a thread like
+  that promptly however busy the machine is. A full `:test` beside `npm run check`, with `FadeTiming`
+  printing each fade and the JVM's GC time, found it: of 26 fades in the five classes, every one that
+  lost frames (118 and 119 against 121) or had a gap over 45 ms had a G1 pause in it (60 to 99 ms of
+  GC; the GC log shows young and mixed pauses of 25 to 87 ms and a 55 ms remark, with about 200 MB
+  live). Of the eight baselines, which have nothing allocating beside them, one had a pause, of 29 ms,
+  and lost nothing. The allowed OSC floods
+  allocate enough to bring a pause into most runs; the *sidecar running* case has the adoption and the
+  sidecar's start just before it. Reproduced with a full GC forced in the run's `midway` over a 4 million
+  object ballast: the pauses lasted 64 to 170 ms, and the old comparison failed 10 of 40 pairs, all
+  with pauses of 141 to 170 ms (115 frames against 121). The fix is the test's (D3): on the rig a GC pause is the JVM's, not
+  any subject's, and these tests hold the subject to what it costs the output. `FadeTiming` runs a
+  probe thread through each fade that parks for 1 ms at a time and records every wake-up more than 5 ms
+  late as a span the whole process stood still. Each frame gap loses the stalled time inside it and is
+  credited the frames that time would have held, never more than the run is short of one frame a
+  period. A gap is credited only the frames the controller drops, which it does once it is more than a
+  period behind (a gap of more than three periods), so a stall it caught up on is credited nothing. The
+  fade is placed by the wall clock, so only stalled time in the last gap is taken off the end. Baseline
+  and run are both measured this way and the margins are unchanged. The excuse is bounded: a run may be
+  excused at most 300 ms more than its baseline (`STALL_BUDGET_MS`), counting only the stalled time in
+  gaps the controller dropped frames in, so a subject that pauses the JVM through its own allocation, or
+  starves every thread of CPU, for longer still fails. The probe is also late when the machine is only
+  busy: beside `npm run check` it saw up to 657 ms of stall in fades that lost no frame, and a budget on
+  all of it failed 1 of 3 runs of the six classes (an allowed OSC flood, 351 ms against 13, all 121
+  frames sent). Stalled time in a gap the controller did not drop frames in changes no count, so it is
+  not counted. A stall only the output sees is
+  not taken out: `FadeTimingTest` holds the transmit thread for 300 ms and the comparison fails, and
+  stops the whole JVM with `SIGSTOP` for 200 ms, costing at least 6 frames, and it passes.
+- **D5.** Against the final `FadeTiming`, beside a looping `npm run check`: the forced-GC reproduction
+  passed 40 of 40 pairs, with full GCs of 77 to 237 ms, each excused within 12 ms of the JVM's GC time;
+  the old comparison failed 15 of the 40. The five classes and `FadeTimingTest` together passed 20 of 20
+  runs (load 4.9 to 17.3), `FadeTimingTest`'s output-only stall failing the comparison in every one. Of
+  the 360 subject fades in those runs, 14 had the probe see over 300 ms of stall, and 2 used any of the
+  budget (44 and 66 ms, both a flood of MCP calls); the worst sent 3 frames fewer than its baseline, so no
+  pause that cost frames beyond the old margin landed in them.
+
+### Session 13 — A fade the test has to outrun
+
+Rows: the two `CueStackManagerTest` rows.
+
+- **What is there (read while drafting, not reproduced).** The class runs real fades of 300 ms to 2 s
+  and times them with `pause(ms)`, a real `delay`. `CueCrossfadeDriver` ramps each cue's weight from
+  `System.currentTimeMillis()` in a loop that ticks every 16 ms, so a test's reads hold only while the
+  test thread keeps pace with the fade. *a GO mid-release onto the released cue* reads `stood`, then
+  calls `activateEntry`, which reads the cue from the database before `CueHolds.acquire` takes it out of
+  the release (`forgetOutgoing`) and reads the weight it fades up from. The release steps on all that
+  time: at 800 ms from full, the 0.02 tolerance is 16 ms, one tick. Both recorded failures (0.021 and
+  0.027 under) are that size, so the GO's own work under load is enough. *a stop 40 percent into a
+  fade-in* pauses 400 ms of a 1 s fade and asserts the weight in 0.2..0.7, so 300 ms of delay
+  between the GO and the read fails it, and its other reads (0.05 tolerances, 50 ms at that fade) have
+  the same gap; which assertion failed was not recorded.
+- **Reproduce (D2).** A sleep injected in `CueStackManager`'s activation before the holds are taken
+  (30 ms) should fail the first with the recorded message every run; one of 350 ms between the fade-in's
+  GO and the read should fail the second. Then the class beside an 8-process CPU soak on main, for a
+  count of which cases fail unforced.
+- **Code or test (D3).** The test's, if the reproduction holds: the GO rises from where the cue stands
+  when it takes it, which is right on the rig; the test compares that with an earlier reading. The fix
+  is to stop racing the fade rather than to widen a band: give `CueCrossfadeDriver` a clock, as
+  `MoveInDarkService` and `GoCooldown` have, which the class holds still and steps, and wait for the
+  driver's loop to reach the weight that clock gives. The assertions can then be exact.
+- **Siblings.** Every other case in the class that reads a weight or waits out a fade with `pause` has
+  the same gap; move them with the two. The follow case times a follow, which the driver's clock does not
+  pace.
+- **Tests.** The class, and the `fx` package locally; the full suite is CI's.
+- **Recipe for D5.** The class 20 times under an 8-process CPU soak, with the sleep that forced the first
+  row still injected.
+- **Docs.** `testing-engineering.md` §"Tests that assert real elapsed time", if the class's rule belongs
+  there.
+- **Result (2026-12-22, Linux cloud container, 4 cores).** The reading held for the first row. With 30 ms
+  injected between the GO taking the release out of the stack's slot and taking its cue, *a GO
+  mid-release onto the released cue* failed 2 of 2 runs, 0.043 and 0.065 under; it also failed the one
+  run with nothing injected and no load (0.021), and 3 of 5 runs of the class on main under an 8-process
+  CPU soak, the only case to fail there. *a stop 40 percent into a fade-in* failed with 350 ms injected
+  before its read (0.738, over 0.7) and was never seen failing unforced, so its row's cause is the
+  reproduced one, not a traced occurrence. The fault is the test's (D3): the GO rises from the weight the cue has
+  when it takes it. `CueCrossfadeDriver` now takes a clock, which `CueStackManager.crossfadeClock` supplies:
+  the system's on the desk, one the class steps in the test. It paces the weights only; effects'
+  envelopes, follows and the reported fade time stay on the system clock. After each step a case waits
+  for the driver's own loop to bring the cue to the weight that clock gives, and asserts it to 1e-9, so
+  the bands and tolerances are gone from every case, not only these two. With the GO made to
+  fade up from 0 instead of from where the cue stands, both cases that cover it fail.
+  A fade on a held clock never ends by itself, and closing the show does not stop its loop: three cases
+  left a release running until the fork exited, so the class steps past every fade in its `@After`.
+  Found in passing and left alone: a release's tick can write its weight after a restart has snapped
+  the cue on, and leave it part-lit (`FU-CUE-RESTART-STALE-TICK` in [`followups.md`](../followups.md)).
+- **D5.** With the 30 ms sleep still injected, the class 20 times under an 8-process CPU soak (load 7.9 to
+  12.4): 20 of 20 passed.
+
+### Session 14 — A clock that runs on while the test works
+
+Rows: the `RemoteSessionsTest` "revoking more accounts than the deny set holds…" row and the
+`ArtNetStallWatchdogTest` row. Both compare a time taken at the start of the case with one the real
+clock gives after some work, and hold only while that work is quick.
+
+- **What is there (read while drafting, not reproduced).** *revoking more accounts…* takes `at`, sends
+  `MAX_DENIALS + 1` (4,097) revokes stamped with it, and then mints a token with `iat` one second before
+  *now*. `RemoteSessions.Denial.covers` compares whole seconds (`iat <= atSecond`), so the token is
+  covered only if the revokes and the `open` took less than about 1 to 2 s, depending on where in its
+  second `at` fell. They are not cheap: every `revoke` calls `pruneDenials`, which visits every account
+  already held, so the loop makes about 8 million map updates. Past that the token was minted after the
+  revoke, is rightly not covered, and the unlinked session answers 403 `CLOUD_ACCOUNT_NOT_LINKED`, not
+  401 `TOKEN_REVOKED`. The row does not record which status it saw. *a frame that started late…* runs
+  the watchdog on `System.nanoTime() + offset`: at 160 ms the frame that started 140 ms late has run for
+  20 ms, and once it has run for 140 ms it reads as `IN_FRAME`, so 120 ms of stall between `due` and the
+  first `check()` fails it.
+- **Reproduce (D2).** A 2 s sleep after the revokes should fail the first every run with a 403; a 150 ms
+  sleep before the first `check()` should fail the second every run. Then each class beside an 8-process
+  CPU soak on main, for a count of unforced failures, and how long the revoke loop takes idle and soaked.
+- **Code or test (D3).** The test's in both, if the reproduction holds: a token minted after a revoke is
+  meant to be accepted (*a revoke covers a token by the cloud's time* asserts it), and a frame that has
+  run longer than it was late is meant to be blamed. The first should mint its token from the revoke's
+  own `at`; the second should hold the watchdog's clock, which its constructor already takes, and step it.
+- **Siblings.** *a stall that ends inside the interval is not sent* finishes a frame at the clock's *now*
+  and expects the next `check()` within the 100 ms threshold, so it has the same gap. Look for others in
+  the two classes.
+- **Tests.** The `cloud` and `perf` packages locally; the full suite is CI's.
+- **Recipe for D5.** The two classes 20 times under an 8-process CPU soak, with both sleeps that forced
+  the rows still injected.
+- **Docs.** `testing-engineering.md` §"Tests that assert real elapsed time", if the rule belongs there.
+- **Result (2026-12-22, Linux cloud container, 4 cores).** The reading held for both rows. With the sleeps
+  injected, each case failed 2 of 2 runs: the first with a 403 `CLOUD_ACCOUNT_NOT_LINKED`, the second
+  with `IN_FRAME`. The sibling failed 2 of 2 with 150 ms injected. Unforced, the two classes passed 10 of
+  10 runs on main under an 8-process CPU soak (load 7.5 to 12.8), so the rows' cause is the reproduced
+  one, not a traced occurrence. The 4,097 revokes took 436 and 611 ms idle and 662 to 908 ms soaked, and
+  the token is only accepted once the clock has crossed two second boundaries since `at`, which needs
+  more than 1 s. The faults are the tests' (D3) and no code under test changed: the token is dated
+  from the revoke's `at`, and the three watchdog cases that pass a clock hold it. The watchdog's other
+  cases use real threads and assert only lower bounds or waits of up to 10 s, so they stay on the real
+  clock.
+- **One gap left in `RemoteSessionsTest`.** *a token that runs out unrefreshed closes its socket* reads
+  `now` and mints a token the desk ends at the second `now + 2`, so the upgrade and the first frame have
+  1 to 2 s, less the application's startup when the upgrade is its first request. Past that it fails with
+  `ClosedReceiveChannelException` at `incoming.receive()`. Run alone, it passed 3 of 3; with a sleep
+  before the upgrade it failed 1 of 2 at 250 and at 500 ms, and 2 of 2 at 1, 2 and 3 s. It has not been
+  seen failing unforced. It was left: a session's deadline is its token's `exp` plus the skew, and only
+  a later token moves it, so a live socket cannot be expired from the test, and `State` gives the cloud
+  no clock to hold without a product change. The class's other real-clock cases have a minute or more of
+  margin, or wait up to 5 to 15 s for something to happen.
+- **D5.** With the two rows' sleeps and the sibling's still injected, the two classes 20 times under an
+  8-process CPU soak (load 9.4 to 13.4): 20 of 20 passed.
+
+### Session 15 — A span any thread can join
+
+Rows: the `TracingTest` row.
+
+- **What is there (read while drafting, not reproduced).** `Sentry.init` makes its *root* scopes the
+  current ones on the thread that calls it (Sentry 8.69.0, `Sentry.java`), and `withTestSentry` calls it
+  on the test's thread. The case then starts `db test` with `isBindToScope`, so the transaction is bound
+  to the root scope itself. A thread with no scopes of its own, or with no-op ones from before the init,
+  takes a fork of the root the first time it asks (`Sentry.getCurrentScopes`), and a fork copies the
+  scope's transaction. So any other thread that takes a connection between the case's
+  `startTransaction` and its `finish` finds `db test` active, and `DbTracing`'s data source opens a
+  second `db.sql.transaction` span under it; `single` then throws. `RouteIntegrationTest` starts a whole
+  desk before the case, and an earlier test's desk may still have work in flight, so there are threads
+  to do it; which one did in the CI run is not known. An Exposed retry in the case's own transaction
+  would leave the same two spans, and is not ruled out by the row.
+- **Reproduce (D2).** Inside the window, run one `transaction(state.database)` on a new thread and join
+  it: with the reading right, the case fails every run with the row's `IllegalArgumentException`. A retry
+  can be told apart by its spans: it reuses the case's thread, and its first span is rolled back.
+- **Code or test (D3).** The test's, if the reproduction holds and the desk never binds a transaction to
+  the root: `Tracing.transaction`, `traceWsMessage` and `BootTrace` all bind to a fork of it. Check the
+  HTTP plugin's and the OSC handler's too; a product path that binds to the root is a code fault, and
+  every thread's spans would join it on the rig. The fix is for the case to bind to a fork, as the desk
+  does, and the place for it is probably `withTestSentry`, which can run its block on a fork of the root
+  made current, so no case can bind to the root. Filtering the second span out of the assertion is not
+  the fix.
+- **Siblings.** *an operation joins a traced request…* starts two transactions the same way, and asserts
+  the exact list of names. The other users of `withTestSentry` (`OscTracingTest`, `MetricsReporterTest`)
+  and `DiskCacheResendTest`, which calls `Sentry.init` itself, need reading for the same gap, and for
+  assertions that a background thread's own transaction would break.
+- **Tests.** A test that keeps the reproduction, with the other thread's transaction inside the window;
+  it must fail on main. Then the `telemetry`, `osc` and `perf` packages locally; the full suite is CI's.
+- **Recipe for D5.** `TracingTest` and the reproducing test 20 times under an 8-process CPU soak.
+- **Docs.** `docs/observability-engineering.md` or `testing-engineering.md`, if the rule about binding to
+  the root belongs in one.
+- **Result (2026-12-22, Linux cloud container, 4 cores).** The reading held. With one
+  `transaction(state.database)` on a new thread inside the window, a copy of the case failed with the
+  row's `IllegalArgumentException`: two `db.sql.transaction` spans, on two threads, neither rolled back.
+  With nothing forced and the window held open for 20 s, a freshly started desk put spans from its own
+  coroutines under `db test`, nearly all from two: `BindingHealth` (`State`) and `SurfaceMapService`
+  (`midi/SurfaceMap.kt`), both of which read the show as it starts. Either could be what CI met; the run's
+  spans were not kept, so which it was is not known. The fault is the test's (D3): every product path
+  (`Tracing.transaction` and its suspending form, which the OSC handler uses, `traceWsMessage`, the HTTP
+  plugin and `BootTrace`) binds to a fork of the root. `withTestSentry` now makes a fork current for its
+  block, so no case can bind to the root, and *a transaction bound in a test is not joined by another
+  thread's database work* holds that; with the helper as on main it fails.
+- **Siblings.** *an operation joins a traced request…* is covered by the helper. `OscTracingTest` and
+  `MetricsReporterTest` bind nothing to the root, and `DiskCacheResendTest` starts no transaction. Left
+  alone: the cases that assert every transaction captured (four in `TracingTest`, two in `OscTracingTest`)
+  would still see one a background thread starts for itself, such as an auto-sync run. The desk
+  started none in the 20 s window.
+- **D5.** `TracingTest`, with the new case, 20 times under an 8-process CPU soak (load 6.2 to 11.6),
+  each in a JVM of its own, since a pooled thread keeps the scopes an earlier case gave it: 20 of 20
+  passed.
+
+### Session 16 — A channel still open when its server stops
+
+Rows: the `RemoteHardeningTest` row. The four session-8 rows printed no leak, so they stay open; the
+`SurfaceProgrammerFunctionsTest` row is a different fault and is left for a session of its own.
+
+- **What is there (read while drafting).** `FakeCloud` is the only real Netty server a test in those
+  packages starts, and its `close()` calls `server.stop(0, 500)` with desks still on its WebSocket
+  channel. The "large body" the row names is that channel: Ktor 3.6.3 sends an upgraded response through
+  `respondWithBigBody`, on a coroutine that lives as long as the socket and runs on the socket's event
+  loop. HTTP/1 answers from bytes, whatever their size, go out whole and never start one. When the socket's
+  writer closes, the coroutine marks the call finished and then posts a flush to the loop. In the loop's
+  last pass, after it has stopped taking tasks, the post throws *event executor terminated*; the
+  coroutine's catch then fails the promise it has just completed, and *complete already* escapes into the
+  global handler. The next `runTest` in the fork fails with it.
+- **Reproduce (D2).** On main, stopping the fake while 10 to 200 raw clients close their sockets leaked the
+  row's exception in 5 of 8,200 stops, so that rate cannot judge a fix. Forced: a Netty shutdown hook on
+  the channel's loop, kept to the pass before the loop stops taking tasks, ends the socket's writer and
+  holds the loop for 100 ms. That leaked in 10 of 10 stops, with the row's stack (`scheduleFlush` under
+  `respondWithBigBody`, from the last `confirmShutdown`). It reaches into Ktor's engine by reflection and
+  takes more than a second a stop, so it is a diagnosis, not a test to keep.
+- **Code or test (D3).** The test support's. No product server is stopped except as the desk exits, where
+  the public listener has a one-second quiet period. `FakeCloud.close()` should take no more channels, end
+  the ones it has and wait for their calls to finish before it stops the server: a finished call has
+  queued its last write while the loop still takes tasks. A longer quiet period would only make the race
+  rarer, and would cost every test that starts a fake.
+- **Tests.** A test of `FakeCloud` that fails on main. With a channel open, main's `close()` makes Netty log
+  *Failed to submit a listener notification task* in nearly every stop (300 of 300 with 1 channel), from
+  the same late end of the session, so its absence is a check that needs no forcing. Then the `cloud`,
+  `mcp`, `sync`, `backup`, `link` and `routes` packages, whose tests use the fake; the full suite is CI's.
+- **Recipe for D5.** The forced stop, 10 stops a run, 20 runs under an 8-process CPU soak.
+- **Docs.** None expected.
+- **Result (2026-12-23, Linux cloud container, 4 cores).** The reading held, against Ktor 3.6.3's sources,
+  the version the build runs. On main the forced stop leaked the row's exception in 40 of 40 stops over four
+  runs. The fault is the test support's (D3) and no product code changed. `FakeCloud.close()` now refuses
+  new channels, cancels the open ones and waits until no request to the channel's path is still being
+  answered, then stops the server. It waits on the request because Ktor finishes an upgraded one only once
+  the socket's job has ended and its write side is closed, so the last write is queued while the loop still
+  takes tasks. `FakeCloudTest` holds it: with a channel open at the close, Netty must log no refused work.
+  With `close()` as on main it failed 3 of 3 runs.
+- **A stall found in review.** The first version cancelled a channel's session, and forgot it once the
+  fake's handler returned. Ktor still has the socket to close then, and could hang there: `close()` had
+  nothing left to cancel, waited its 10 s and threw. A real Ktor client stopped within 1.5 ms of its
+  `welcome` hung the call in 10 of 22,500 stops, and `close()` threw in each. The fake now cancels the job
+  Ktor serves the channel on, until that job ends. Ktor hung as often (10 of 22,500), but each of those
+  closes took 4 to 12 ms, none threw and Netty logged no refused work. Observed: a flush that is never
+  answered, under Ktor's own `close()`. Read from the source, not observed: how it is lost.
+  `WebSocketWriter.drainQueueAndSerialize` holds the flush request in a local when a write throws, so
+  nothing completes it.
+- **What this does not show.** The four session-8 rows have no printed exception, so this leak may or may
+  not have been theirs. They stay open.
+- **D5.** The forced stop, 10 stops a run, with `FakeCloudTest`, 20 times under an 8-process CPU soak (load
+  5.6 to 10.3), on the final code: 20 of 20 passed, with no leak in 200 stops.

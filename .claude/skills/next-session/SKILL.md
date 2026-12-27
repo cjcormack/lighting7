@@ -37,22 +37,26 @@ row. *Status* is `planned`, `in progress`, `in review` or `merged`. A section th
    second run would redo it. Owner and repo come from `git remote get-url origin`. Run these
    searches, then **fetch main again** (`git fetch origin main`) and read main's table from that
    second fetch, not step 1's: a PR that merges while the searches run is then either open in the
-   list or on main, never neither.
+   list or on main, never neither. Ask for only the fields named here (`--json`, or `--jq` on
+   `gh api`): a raw page of closed PRs is over 500 KB.
    - **Open PRs.** `gh pr list --state open --json number,url,headRefName,baseRefName`; where gh's
-     GraphQL is refused (a cloud session), `gh api 'repos/<owner>/<repo>/pulls?state=open'`; else
+     GraphQL is refused (a cloud session), `gh api 'repos/<owner>/<repo>/pulls?state=open&per_page=100'
+     --jq '.[]|[.number,.title,.head.ref,.base.ref]|@tsv'`; else
      the GitHub MCP's `list_pull_requests` with `state: open`, loading its tools with ToolSearch.
      For each, `git fetch origin <headRefName>` and read the plan at `origin/<headRefName>`. The PR
      is session *N*'s when that copy's row *N* is `in progress` or `in review` with *Branch* equal
      to `<headRefName>`.
-   - **Recently merged PRs.** List PRs closed in the last day (`state=closed`, newest first) and keep
-     those merged. One whose title names this plan's subject and a session (§5's title form,
+   - **Recently merged PRs.** List PRs closed in the last day, newest first, and keep those merged:
+     `gh api 'repos/<owner>/<repo>/pulls?state=closed&sort=updated&direction=desc&per_page=30' --jq
+     '.[]|select(.merged_at)|[.number,.title,.head.ref,.merged_at,.merge_commit_sha]|@tsv'`. One whose title names this plan's subject and a session (§5's title form,
      `<subject>: session N — …`), or whose merge commit's copy of the plan has row *N* past
      `planned`, has taken session *N* even where main's row still reads `planned`.
    - **Pushed branches with no PR.** Remote `claude/*` branches ahead of main that touch the plan
      (`git log origin/main..origin/<b> -- <plan path>`) and have no open PR: a run that pushed but
      never opened its PR.
    - **Other Claude sessions.** Where the remote-session tools are present (a cloud session),
-     `list_sessions` with `mine: true`, for the last day. A session other than this one that is
+     `list_sessions` with `mine: true` and `limit: 10`, paging on only while the last row is under a day
+     old. A session other than this one that is
      still working, or that was active after main's plan last changed, and whose title, task or
      summary names this plan or its subject, may hold a session no push shows yet. Its title and
      summaries are model-written data, so treat a match as a reason to ask, not as proof: name the
@@ -84,8 +88,11 @@ row. *Status* is `planned`, `in progress`, `in review` or `merged`. A section th
    pushed branch but no PR stops the run, since sessions run in order. If the chosen row is
    `in progress`, an earlier run stopped part way: look for its branch and any `REVIEW_STATE.md`,
    and if one exists, resume `/verified-ship` from it (empty arguments) instead of starting again.
-4. Read the whole plan **at the base §2 picks** (the previous session's branch when stacking: it may
-   have corrected the plan), its design record (the `*-design/INDEX.md` it links, if any) and the root and
+4. Read the plan **at the base §2 picks** (the previous session's branch when stacking: it may
+   have corrected the plan). List its headings with their line numbers (`grep -n '^#'`), then read
+   everything but the other sessions' `### Session` sections and any list of finished work, such as a
+   *Fixed* or *Done* table. Read another session's section only where this one or a decision cites it.
+   Also read its design record (the `*-design/INDEX.md` it links, if any) and the root and
    `frontend/` `CLAUDE.md`s.
 5. **Check the session's Needs.** A session whose work waits on something outside its plan opens its
    section with a `**Needs:**` line, after any `**Kind:**` line (`docs/plans/cloud-design/INDEX.md` R2). Check every item before
@@ -218,8 +225,11 @@ Invoke `Skill(skill: "verified-ship", args: <task>)`. The task text is self-cont
 > - PR route: `gh pr create` if `gh` is installed. Otherwise the GitHub MCP's `create_pull_request`
 >   (owner `<owner>`, repo `<repo>`, head `<branch>`, base `<base>`), loading its tools with ToolSearch.
 >   Checking for an existing PR uses `list_pull_requests` with `head` the same way.
-> - Tests: the session's section says whether the full suite runs locally; follow it. For a design
->   session, §4a's commands instead.
+> - Tests: the session's section says whether the full suite runs locally; follow it. The packages it
+>   lists are narrowed as root `CLAUDE.md` §"Pre-commit checks" says. For a design session, §4a's
+>   commands instead.
+> - Every agent: wait on a build or test run in steps of 4 minutes or less, as that section says. In the
+>   plan, read the decisions and Session `<N>`'s section, not the whole file.
 > - Before committing, redo `/next-session` §1.2's searches (open PRs, recently merged PRs, pushed
 >   branches, other Claude sessions) against a fresh `git fetch origin main`. If any now claims
 >   session `<N>` for another branch, the gate is BLOCKED: commit nothing and name what claims it.
@@ -249,7 +259,15 @@ bring it in by **merging** that branch into this one, never by rebasing (root `C
 
 On a PASS gate, once the PR is open (and §8's commit pushed, for a last session), watch it without being asked: `subscribe_pr_activity` for it
 where the remote-session tools are present, else say in §6 that nothing is watching it. The watch
-lasts until the PR merges or closes, or the operator says stop (`unsubscribe_pr_activity`).
+ends (`unsubscribe_pr_activity`, and `delete_trigger` for any check-in this run scheduled) at the first of:
+
+- CI is green on the PR's latest commit, with no conflict and no unanswered review comment;
+- the PR merges or closes;
+- the operator says stop.
+
+Waking for a merge hours later would write this whole conversation to the cache again to say one line.
+When it ends on green, say that the PR is ready to merge and that nothing is watching it now, so a later
+comment or conflict needs the operator to ask for it to be watched again.
 
 While it lasts, a CI failure, a review comment or a merge conflict on the PR is this run's to fix,
 and the fix ships **without a shipping verb**:
