@@ -52,8 +52,9 @@ export function HistorySheet() {
         <SheetBody>{open && project && <HistorySheetBody projectId={project.id} />}</SheetBody>
         <SheetFooter className="flex-col items-stretch gap-2 sm:flex-col">
           <p className="text-xs text-muted-foreground">
-            Keeps the last 50 programmer steps and 500 show changes while the desk runs. A sync pull, a
-            snapshot restore, a venue update, attach, detach, extract or discard, and a restart clear it.
+            Keeps the last 50 programmer steps and 500 show changes while the desk runs. A sync pull
+            that reloads the whole show, a snapshot restore, a venue update, attach, detach, extract or
+            discard, and a restart clear it.
           </p>
           <div className="flex justify-end">
             <SheetClose asChild>

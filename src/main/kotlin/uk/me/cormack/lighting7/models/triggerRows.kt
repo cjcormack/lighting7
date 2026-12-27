@@ -3,6 +3,10 @@ package uk.me.cormack.lighting7.models
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
 import uk.me.cormack.lighting7.fixture.TriggerIndex
+import java.util.UUID
+
+/** The Looks, palettes and cues whose rows an import has written, by uuid. */
+class RowOwners(val looks: Set<UUID>, val palettes: Set<UUID>, val cues: Set<UUID>)
 
 /**
  * Delete every stored row of [project] that names a one-shot trigger or its arm (stage-view plan
@@ -17,13 +21,14 @@ import uk.me.cormack.lighting7.fixture.TriggerIndex
  * Must run inside a transaction.
  *
  * Every sync import runs it, so an archive written before v21 cannot bring a raised trigger back.
+ * [only] judges the rows of those records and no others.
  */
-fun stripTriggerRows(project: DaoProject): Int {
+fun stripTriggerRows(project: DaoProject, only: RowOwners? = null): Int {
     val index = TriggerIndex.of(project)
     fun refused(type: String?, key: String?, attribute: String?) = index.refusal(type, key, attribute, "") != null
 
     var stripped = 0
-    val looks = DaoLook.find { DaoLooks.project eq project.id }.map { it.id }
+    val looks = DaoLook.find { DaoLooks.project eq project.id }.filter { only == null || it.uuid in only.looks }.map { it.id }
     if (looks.isNotEmpty()) {
         DaoLookRow.find { DaoLookRows.look inList looks }
             .filter { refused(it.targetType, it.elementKey?.let { e -> "${it.targetKey}.$e" } ?: it.targetKey, it.attribute) }
@@ -32,7 +37,7 @@ fun stripTriggerRows(project: DaoProject): Int {
             .filter { refused(it.targetType, it.targetKey, it.attribute) }
             .forEach { it.delete(); stripped++ }
     }
-    val templates = DaoPalette.find { DaoPalettes.project eq project.id }.map { it.id }
+    val templates = DaoPalette.find { DaoPalettes.project eq project.id }.filter { only == null || it.uuid in only.palettes }.map { it.id }
     if (templates.isNotEmpty()) {
         DaoPaletteRow.find { DaoPaletteRows.palette inList templates }
             .filter { refused(it.targetType, it.targetKey, it.attribute) }
@@ -41,7 +46,7 @@ fun stripTriggerRows(project: DaoProject): Int {
             .filter { refused(null, null, it.attribute) }
             .forEach { it.delete(); stripped++ }
     }
-    val cues = DaoCue.find { DaoCues.project eq project.id }.map { it.id }
+    val cues = DaoCue.find { DaoCues.project eq project.id }.filter { only == null || it.uuid in only.cues }.map { it.id }
     if (cues.isNotEmpty()) {
         DaoCueAttributeAssignment.find { DaoCueAttributeAssignments.cue inList cues }
             .filter { refused(it.targetType, it.targetKey, it.attribute) }

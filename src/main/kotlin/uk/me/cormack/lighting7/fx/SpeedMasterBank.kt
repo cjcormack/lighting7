@@ -846,6 +846,18 @@ class SpeedMasterBank(
         }
 
     /**
+     * The live tempo and its [source] as the row now stores them, so the write-through changes nothing.
+     * A hold keeps running, as for [setLiveBpm].
+     */
+    fun adoptStoredBpm(uuid: UUID, bpm: Double, source: SpeedMasterSource): TempoWriteOutcome =
+        tempoWrite(uuid) { entry ->
+            entry.source = source
+            val value = bpm.coerceIn(MasterClock.MIN_BPM, MasterClock.MAX_BPM)
+            if (entry.hold == null) entry.clock.setBpm(value) else entry.live = value
+            false
+        }
+
+    /**
      * Change the programmer's holds on the masters named, each to its tempo or, with null, released
      * to its live tempo; a master not named is left as it is, so a hold the bank has just moved on
      * its own is never put back. Answers the masters it would not hold — unknown here, or following

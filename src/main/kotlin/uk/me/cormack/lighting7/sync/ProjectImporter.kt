@@ -84,6 +84,8 @@ import uk.me.cormack.lighting7.models.ShowRunEnd
 import uk.me.cormack.lighting7.models.ShowRunKind
 import uk.me.cormack.lighting7.models.ShowRunMarkKind
 import uk.me.cormack.lighting7.models.deleteShowRuns
+import uk.me.cormack.lighting7.models.deleteWithMarks
+import uk.me.cormack.lighting7.models.RowOwners
 import uk.me.cormack.lighting7.models.isCurtainTime
 import uk.me.cormack.lighting7.models.isIntervalLength
 import uk.me.cormack.lighting7.sync.dto.ShowRunJson
@@ -512,8 +514,11 @@ private val RESTORE_ORDER = with(RecordFolders) {
     )
 }
 
-/** The folders [ProjectImporter.restore] can put back: every portable one, and `project.json` (undo plan §5). */
+/** The folders an undo can put back: every portable one but the logs, and `project.json` (undo plan §5). */
 internal val RESTORABLE_FOLDERS: Set<String> = RESTORE_ORDER.toSet()
+
+/** The folders [ProjectImporter.restore] can put records into, as a pull does: the undo's, and the logs. */
+internal val PULLABLE_FOLDERS: Set<String> = RESTORABLE_FOLDERS + RecordFolders.LOGS
 
 private const val CUE_STACK_ENTRIES = RecordFolders.CUE_STACK_ENTRIES
 private const val PROMPT_BOOK_ANCHORS = RecordFolders.PROMPT_BOOK_ANCHORS
@@ -882,24 +887,24 @@ class ProjectImporter(private val state: State) {
      * in the importer's order — found by uuid and updated in place, its embedded children replaced, or
      * inserted with the row id its image keeps. What a restored record names resolves against the
      * project's rows as they then stand, the venue's under them for a show on one. Only the folders in
-     * [RESTORABLE_FOLDERS]. Without [keepRowIds] a record not found takes a fresh row id: an image read
-     * from git, whose row id is no row's.
+     * [PULLABLE_FOLDERS]. Without [keepRowIds] a record not found takes a fresh row id: an image read
+     * from git, whose row id is no row's. Answers the cue numbers two of the entries put back both held.
      */
-    internal fun restore(project: DaoProject, targets: Map<RecordKey, RecordImage?>, keepRowIds: Boolean = true) {
-        val unknown = targets.keys.mapTo(HashSet()) { it.tableName } - RESTORABLE_FOLDERS
+    internal fun restore(project: DaoProject, targets: Map<RecordKey, RecordImage?>, keepRowIds: Boolean = true): List<CueNumberClash> {
+        val unknown = targets.keys.mapTo(HashSet()) { it.tableName } - PULLABLE_FOLDERS
         require(unknown.isEmpty()) { "No restore for folder(s) $unknown" }
 
         val leaving = targets.filterValues { it == null }.keys
         val shrunk = leaving.filter { it.tableName == CUE_STACK_ENTRIES }
             .mapNotNull { findEntry(project, it.uuid)?.stack }
             .distinctBy { it.id.value }
-        for (folder in RESTORE_ORDER.asReversed()) {
+        for (folder in RecordFolders.LOGS + RESTORE_ORDER.asReversed()) {
             leaving.filter { it.tableName == folder }.forEach { deleteRecord(project, it) }
         }
         shrunk.forEach { renumberAutoEntries(it) }
 
         val images = targets.mapNotNull { (key, image) -> image?.let { key to it } }.toMap()
-        if (images.isEmpty()) return
+        if (images.isEmpty()) return emptyList()
         freeSwappedUniques(project, images)
         val run = Run(ImageSource(images), upsert = true, rowIds = if (keepRowIds) images.mapValues { it.value.rowId } else emptyMap())
         val folders = images.keys.mapTo(HashSet()) { it.tableName }
@@ -952,7 +957,8 @@ class ProjectImporter(private val state: State) {
             emptyMap()
         }
         val cueMap by lazy { project.cues.associateBy { it.uuid } + cues }
-        val entries = if (has(CUE_STACK_ENTRIES)) importCueStackEntries(run, cueStackMap, cueMap, emptyList()).first else emptyMap()
+        val (entries, numberClashes) =
+            if (has(CUE_STACK_ENTRIES)) importCueStackEntries(run, cueStackMap, cueMap, emptyList()) else emptyMap<UUID, DaoCueStackEntry>() to emptyList()
         if (has(RecordFolders.CUE_ATTRIBUTE_ASSIGNMENTS)) importCueAttributeAssignments(run, cueMap)
         if (has(RecordFolders.CUE_LAYERS)) importCueLayers(run, cueMap, lookMap, paletteMap)
         if (has(RecordFolders.CUE_AD_HOC_FX)) importCueAdHocFx(run, cueMap, legacy)
@@ -975,7 +981,40 @@ class ProjectImporter(private val state: State) {
         }
         if (has(RecordFolders.CONTROL_SURFACE_BINDINGS)) importControlSurfaceBindings(run, project)
         if (has(RecordFolders.SURFACE_JOBS)) importSurfaceJobs(run, project)
+        if (has(RecordFolders.SHOW_RUNS)) importShowRuns(run, project)
         images[RecordKey(SyncDispositions.PROJECT_FOLDER, project.uuid)]?.let { restoreProjectRow(project, it) }
+        return numberClashes
+    }
+
+    /**
+     * Whether the passes [populateProject] ends with would change or refuse anything now that [written] is
+     * in, read only over the records it wrote and, with [rigMoved], every row the rig judges. Inside the
+     * caller's transaction, which rolls back on true: the passes write as they judge.
+     */
+    internal fun needsImportPasses(project: DaoProject, written: Map<RecordKey, RecordImage?>, rigMoved: Boolean): Boolean {
+        val images = written.mapNotNull { (key, image) -> image?.let { key to it } }
+        fun owners(folder: String, vararg children: String): Set<UUID> = images.mapNotNullTo(HashSet()) { (key, image) ->
+            when (key.tableName) {
+                folder -> key.uuid
+                in children -> (image.jsonObjectOrNull()?.get("cueUuid") as? JsonPrimitive)?.content?.let(UUID::fromString)
+                else -> null
+            }
+        }
+        val owners = RowOwners(
+            looks = owners(RecordFolders.LOOKS),
+            palettes = owners(RecordFolders.PALETTES),
+            cues = owners(RecordFolders.CUES, *RecordFolders.CUE_CHILDREN.toTypedArray()),
+        )
+        if (images.any { (key, _) -> key.tableName == RecordFolders.CONTROL_SURFACE_BINDINGS } && SurfaceStripJobs.convert(project).removed.isNotEmpty()) return true
+        if (rigMoved || owners.looks.isNotEmpty() || owners.palettes.isNotEmpty() || owners.cues.isNotEmpty()) {
+            val only = owners.takeUnless { rigMoved }
+            if (stripTriggerRows(project, only) + stripCommandRows(project, only) > 0) return true
+        }
+        checkPaletteReferenceRows(project, owners)
+        if (images.none { (_, image) -> "\"fxType\"" in image.json }) return false
+        val transaction = TransactionManager.current()
+        return with(CycleUnitConversion) { transaction.plan(setOf(project.id.value)) }.isNotEmpty() ||
+            with(LegacyColourConversion) { transaction.plan(setOf(project.id.value)) }.any { it.moves }
     }
 
     /**
@@ -1039,6 +1078,8 @@ class ProjectImporter(private val state: State) {
         project.stageDepthM = json.stageDepthM
         project.stageHeightM = json.stageHeightM
         project.inProduction = json.inProduction
+        project.curtainTime = importedCurtainTime(json)
+        project.intervalLength = importedIntervalLength(json)
     }
 
     private fun findEntry(project: DaoProject, uuid: UUID): DaoCueStackEntry? =
@@ -1112,7 +1153,9 @@ class ProjectImporter(private val state: State) {
                 .firstOrNull()?.delete()
             RecordFolders.SHOW_GROUP_ORDERS -> DaoShowGroupOrder.find { (DaoShowGroupOrders.uuid eq uuid) and (DaoShowGroupOrders.project eq project.id) }
                 .firstOrNull()?.delete()
-            else -> error("An undo never deletes a ${key.tableName} record")
+            RecordFolders.SHOW_RUNS -> DaoShowRun.find { (DaoShowRuns.uuid eq uuid) and (DaoShowRuns.project eq project.id) }
+                .firstOrNull()?.deleteWithMarks()
+            else -> error("No delete for a ${key.tableName} record")
         }
     }
 
@@ -1352,17 +1395,17 @@ class ProjectImporter(private val state: State) {
      * now holds, else the import is refused naming each row (palette-references plan D7) — a desk
      * never stores a reference that cannot resolve.
      */
-    private fun checkPaletteReferenceRows(project: DaoProject) {
+    private fun checkPaletteReferenceRows(project: DaoProject, only: RowOwners? = null) {
         TransactionManager.current().flushCache()
         val held = DaoPalette.find { DaoPalettes.project eq project.id }.mapTo(HashSet()) { it.uuid }
         val problems = ArrayList<String>()
-        for (cue in project.cues) {
+        for (cue in project.cues.filter { only == null || it.uuid in only.cues }) {
             for (row in cue.attributeAssignments) {
                 val uuid = row.paletteUuid ?: continue
                 if (uuid !in held) problems += "cue '${cue.name}' row ${row.uuid} (${row.targetKey} ${row.attribute}) names palette $uuid, which the archive does not hold"
             }
         }
-        for (look in DaoLook.find { DaoLooks.project eq project.id }) {
+        for (look in DaoLook.find { DaoLooks.project eq project.id }.filter { only == null || it.uuid in only.looks }) {
             for (row in look.rows) {
                 val uuid = row.paletteUuid ?: continue
                 if (uuid !in held) problems += "Look '${look.name}' row ${row.uuid} (${row.targetKey} ${row.attribute}) names palette $uuid, which the archive does not hold"

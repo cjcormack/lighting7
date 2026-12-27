@@ -11,7 +11,9 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import uk.me.cormack.lighting7.models.CueStackEntryKind
 import uk.me.cormack.lighting7.models.DaoCueStack
+import uk.me.cormack.lighting7.models.DaoCueStackEntry
 import uk.me.cormack.lighting7.models.DaoInstall
 import uk.me.cormack.lighting7.models.DaoProject
 import uk.me.cormack.lighting7.models.DaoShowRun
@@ -26,6 +28,7 @@ import uk.me.cormack.lighting7.models.ShowRunKind
 import uk.me.cormack.lighting7.models.ShowRunMarkKind
 import uk.me.cormack.lighting7.state.State
 import uk.me.cormack.lighting7.sync.auth.AuthResolver
+import uk.me.cormack.lighting7.sync.dto.TombstoneJson
 import uk.me.cormack.lighting7.testsupport.seedMinimalProject
 import uk.me.cormack.lighting7.testsupport.testAppConfig
 import java.nio.file.Files
@@ -130,6 +133,12 @@ class EditDuringSyncTest {
         Files.writeString(file, Files.readString(file).replace("\"$from\"", "\"$to\""))
     }
 
+    /** Another desk one format behind, whose pushes replace the show whole. */
+    private fun peerDowngrade() = peer { tree ->
+        val file = tree.resolve("formatVersion.json")
+        Files.writeString(file, Files.readString(file).replace("$SUPPORTED_FORMAT_VERSION", "${SUPPORTED_FORMAT_VERSION - 1}"))
+    }
+
     private fun peer(edit: (Path) -> Unit) {
         val clone = Files.createTempDirectory(tmp, "peer-")
         Git.cloneRepository().setURI(bare.toUri().toString()).setDirectory(clone.toFile()).setBranch("main").call().use { git ->
@@ -153,10 +162,14 @@ class EditDuringSyncTest {
 
     // ── A run on each route ─────────────────────────────────────────────────
 
-    /** Leave the two desks so the next [run] imports by [route], the peer's *Shared* renamed *Theirs*. */
-    private fun arrange(route: Route) {
+    /**
+     * Leave the two desks so the next [run] imports by [route], the peer's *Shared* renamed *Theirs*, and
+     * with [whole] in a format whose tree must be imported whole.
+     */
+    private fun arrange(route: Route, whole: Boolean = false) {
         sync()
         peerRename("Shared", "Theirs")
+        if (whole) peerDowngrade()
         when (route) {
             Route.FAST_FORWARD -> Unit
             Route.MERGE -> rename("Mine", "Mine 2")
@@ -206,8 +219,28 @@ class EditDuringSyncTest {
     private fun contest(route: Route) = if (route == Route.APPLY) "Contest mine" else "Contest"
 
     @Test
-    fun `an edit, an add and a delete landing during a sync are kept and sent`() = onEachRoute { route ->
+    fun `an edit, an add and a delete elsewhere in the show restart nothing, and go out with the next sync`() = onEachRoute { route ->
         arrange(route)
+        landing(route) {
+            rename("Target", "Edited")
+            add("Added")
+            delete("Doomed")
+        }
+
+        assertEquals(if (route == Route.FAST_FORWARD) SyncOutcome.FAST_FORWARDED else SyncOutcome.MERGED, run(route).outcome)
+
+        val both = setOf(theirs(route), mine(route), "Edited", "Added", contest(route))
+        assertEquals(both, names())
+        assertEquals(route.landsAt, imports)
+        engine.beforeImport = null
+        assertEquals(SyncOutcome.PUSHED, sync().outcome)
+        assertEquals(both, names())
+        assertEquals(both, remoteNames(), "the other desk is sent them")
+    }
+
+    @Test
+    fun `an edit, an add and a delete landing before a whole import are kept and sent`() = onEachRoute { route ->
+        arrange(route, whole = true)
         landing(route) {
             rename("Target", "Edited")
             add("Added")
@@ -299,7 +332,7 @@ class EditDuringSyncTest {
 
     @Test
     fun `an edit on every try gives up with nothing changed, and the next sync reverts nothing`() = onEachRoute { route ->
-        arrange(route)
+        arrange(route, whole = true)
         landing(route, everyTry = true) { add("Edit $it") }
 
         val refused = assertFailsWith<SyncException> { run(route) }
@@ -324,8 +357,48 @@ class EditDuringSyncTest {
     }
 
     @Test
+    fun `an edit to the pulled record is a conflict from the next try on, and never written over`() {
+        arrange(Route.FAST_FORWARD)
+        var name = "Shared"
+        landing(Route.FAST_FORWARD, everyTry = true) { "Ours $it".let { next -> rename(name, next); name = next } }
+
+        assertEquals(SyncOutcome.CONFLICTS_PENDING, sync().outcome)
+
+        assertTrue("Ours 1" in names())
+        assertFalse(headHas(remoteHead()))
+    }
+
+    @Test
+    fun `a stack placed on during the sync that takes it away starts the sync again`() {
+        val doomed = uuidOf("Doomed")
+        arrange(Route.FAST_FORWARD)
+        peer { tree ->
+            Files.delete(tree.resolve("cueStacks/$doomed.json"))
+            val tombstone = tree.resolve(RecordHasher.tombstonePathFor(RecordKey("cueStacks", doomed)))
+            Files.createDirectories(tombstone.parent)
+            Files.writeString(tombstone, canonicalEncode(TombstoneJson.serializer(), TombstoneJson()))
+        }
+        landing(Route.FAST_FORWARD) {
+            transaction(state.database) {
+                DaoCueStackEntry.new {
+                    stack = stack("Doomed")
+                    kind = CueStackEntryKind.MARKER.name
+                    label = "Interval"
+                    ordinal = 0.0
+                }
+            }
+        }
+
+        val result = sync()
+
+        assertEquals(2, imports)
+        assertFalse("Doomed" in names(), "$result")
+        assertEquals(0, transaction(state.database) { DaoCueStackEntry.all().count() }, "nothing is left naming it")
+    }
+
+    @Test
     fun `an applied conflict whose retry keeps meeting edits is applied, and its push waits`() {
-        arrange(Route.APPLY)
+        arrange(Route.APPLY, whole = true)
         engine.beforePush = {
             engine.beforePush = null
             peerRename("Theirs", "Theirs 2")
@@ -454,7 +527,7 @@ class EditDuringSyncTest {
         arrange(Route.FAST_FORWARD)
         landing(Route.FAST_FORWARD) { transaction(state.database) { DaoProject[projectId].curtainTime = "19:30" } }
 
-        assertEquals(SyncOutcome.MERGED, sync().outcome)
+        assertEquals(SyncOutcome.FAST_FORWARDED, sync().outcome)
         assertEquals("19:30", transaction(state.database) { DaoProject[projectId].curtainTime })
     }
 

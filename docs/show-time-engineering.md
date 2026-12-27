@@ -53,7 +53,8 @@ from there.
   restore alike. Its step-4 check ignores `showRuns/` on both sides, so a run written mid-restore does
   not refuse it. `adjustProjectJson` keeps the show settings as they are now, as it keeps *In
   production*: the review does not list them, so a restore that moved them would contradict it.
-- **A pull** (`replaceFromWorkingTree`) still replaces runs from the tree: runs sync.
+- **A pull** brings runs in, since they sync: it writes and deletes only those that differ (`RecordRestorer.putIn`),
+  or replaces them all from the tree when it has to import the whole show.
 - **A clone** deletes `showRuns/` from its staging export before the uuid remap, so a clone is a new
   show with no runs; it keeps the show settings.
 

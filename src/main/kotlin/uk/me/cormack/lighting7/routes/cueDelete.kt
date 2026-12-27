@@ -167,18 +167,24 @@ internal data class EntryRemoval(
 /**
  * Remove [entries] from their stacks — never their cues — with the prompt-book anchors on them, and
  * renumber each stack they left. A live stack on one of them keeps holding its cue and plays on from
- * where it stood (D16). Inside the caller's transaction; [afterEntriesRemoved] once it commits.
+ * where it stood (D16). Inside the caller's transaction; [afterEntriesRemoved] once it commits. With
+ * [detach] false the caller detaches the live ones itself, once nothing can refuse its transaction.
  */
-internal fun removeEntries(state: State, project: DaoProject, entries: List<DaoCueStackEntry>): EntryRemoval {
+internal fun removeEntries(
+    state: State,
+    project: DaoProject,
+    entries: List<DaoCueStackEntry>,
+    detach: Boolean = true,
+): EntryRemoval {
     if (entries.isEmpty()) return EntryRemoval.NONE
-    val current = project.id == state.projectManager.currentProject.id
+    val current = project.id == state.projectManager.currentProjectOrNull?.id
     val stacks = entries.map { it.stack }.distinctBy { it.id.value }
     val lists = stacks.associate { it.id.value to entriesOf(it) }
     val removed = entries.mapTo(HashSet()) { it.id.value }
     var anchors = 0
     for (entry in entries) {
         anchors += DaoPromptBookAnchors.deleteWhere { DaoPromptBookAnchors.entry eq entry.id }
-        if (current) {
+        if (current && detach) {
             val list = lists.getValue(entry.stackId)
             val survivors = list.mapNotNullTo(HashSet()) { e -> e.id.value.takeIf { it !in removed } }
             state.show.cueStackManager.detachEntry(entry.stackId, entry.id.value, EntryPlace.of(entry, list, survivors))

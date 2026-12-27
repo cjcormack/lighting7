@@ -471,7 +471,7 @@ function reviewNotes(review: RestoreReview): string[] {
   if (review.noChanges) return notes
   notes.push(
     review.live
-      ? "This show is live. It reloads and crossfades into the snapshot, as after a sync pull. Live cues are GO'd again and the programmer is kept. Undo history (⌘Z) starts again from here."
+      ? "This show is live. It reloads and crossfades into the snapshot. Live cues are GO'd again and the programmer is kept. Undo history (⌘Z) starts again from here."
       : "Undo history (⌘Z) for this show starts again from here.",
   )
   const venue = review.venue && venueNote(review.venue, review.live)

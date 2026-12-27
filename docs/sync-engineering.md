@@ -2033,14 +2033,16 @@ case, not multi-master sync. Import:
 The importer's per-kind functions read a `RecordSource` (`sync/RecordSource.kt`) and run in one of two
 modes (undo plan §3.5):
 
-- **Insert**, every import, pull and clone: a `DirSource` over the archive's folders (old folder names
+- **Insert**, every whole import and clone: a `DirSource` over the archive's folders (old folder names
   and old words read through `LegacyNames`), every record a new row. An import that replaces a project
-  (`replaceInTransaction`: a pull, a merge, an applied conflict, a snapshot restore, a venue's Discard) notes
+  (`replaceInTransaction`: a snapshot restore, a venue's Discard, and a pull, merge or applied conflict that cannot
+  go in record by record) notes
   the project's row ids before it deletes the rows, and inserts each record it finds by uuid with the id it
   had, so what the running show names by id is still there. A Look's and a palette's rows and FX, a patch's
   placements and a group's members keep theirs too; other embedded rows, and records new to the desk, take new ones.
-- **Upsert**, an undo or redo (`ProjectImporter.restore`, `docs/undo-engineering.md` §"Restore"): an
-  `ImageSource` over the record images the journal holds, already in today's words. A record found by
+- **Upsert**, an undo or redo (`ProjectImporter.restore`, `docs/undo-engineering.md` §"Restore"), records brought
+  back from a snapshot, and a pull, merge or applied conflict (§"Pull → DB"): an
+  `ImageSource` over record images, already in today's words. A record found by
   uuid within the project is updated in place — a Look's and a palette's rows and FX, a patch's
   placements and a group's members matched by uuid and kept, its other embedded children deleted and
   inserted again from the image — and one not found is
@@ -2328,7 +2330,7 @@ restored universe left with no address on this desk — its rows went in an Atta
 5. **Snapshot** `Restored {shortSha} from {yyyy-MM-dd HH:mm} UTC[: note]` with a
    `Restored-From: {full sha}` trailer after a blank line, which `CommitInfo.restoredFrom` reads (only
    as a line of its own). The activity log gets one `RESTORED` row with the counts.
-6. **Reload** the live show with carry, which keeps what was running as a pull does (§"Remote sync", step 10); when the review said `runAgainst` — the restored pin is behind
+6. **Reload** the live show with carry, which keeps what was running as a pull imported whole does (§"Remote sync", step 10); when the review said `runAgainst` — the restored pin is behind
    its venue on output and the show is not held now — `VenueHoldService.runAgainstOnLoad` first, so the
    running show is never held by its own restore.
 7. **Push**, when the first sync reached the remote and the desk pushes: the engine's run again, merging
@@ -2423,15 +2425,16 @@ serialise:
 8. **Reconcile** based on classification (table below).
 9. **Update `sync_configs`**: `lastSyncedSha = HEAD-after-sync`,
    `lastSyncedAt = now`.
-10. **Hot-reload show** if the just-pulled project happens to be the active
-    one — `ProjectManager.switchProject(currentId, reload = true)` tears down +
-    rebuilds the show so fixtures, cues, etc. reflect the new DB state
-    immediately. What was running comes back — live cues, standbys, loose holds, playback levels, the
-    programmer and hand-run FX (which restart their phase) — and whatever the pull changed crossfades in:
-    `docs/dmx-engineering.md` §"Handing the rig from one show to the next". It is found by row id, which
-    the import gives back to every record (§"Importer modes"). The playhead stays on its stack, unless the
-    pull deleted that stack or took it out of the running order; a stack held for the playhead's next GO
-    then fades out, since none will come. A live cue the pull deleted fades out.
+10. **Bring the running show up to date**, if the project is the active one. A pull or merge puts in only the
+    records it changes (§"Pull → DB"), and the show takes them up as it does an undo's, once git and the prompt-book
+    and scene files are in place and before the push: nothing is rebuilt but the fixtures, for a rig record whose own
+    edit would rebuild them. A live cue the pull changed is marked edited since its GO. One it deleted leaves the
+    stage as after a delete by hand, its stack playing on from where the cue stood.
+    Only a pull that had to be **imported whole** reloads the show, at the end of the run:
+    `ProjectManager.switchProject(currentId, reload = true)`. What was running comes back and what changed crossfades
+    in: `docs/dmx-engineering.md` §"Handing the rig from one show to the next". It is found by row id, which the
+    import gives back to every record (§"Importer modes"). The playhead stays on its stack, unless the pull deleted
+    that stack or took it out of the running order; a stack held for the playhead's next GO then fades out.
 
 #### What holds the write connection
 
@@ -2446,16 +2449,16 @@ its own. What still holds the writer:
 | `other` | every run | reads its config, writes its log rows and `sync_configs` |
 | `snapshot` | a run by hand, or a commit | writes its log row |
 | `sync_state` | after a push, pull or merge | writes the rows that changed; a project's first sync writes them all |
-| `import` | a pull, a merge, an applied conflict | the whole import, in one transaction; for a venue, each version pulled, then the replacing of a clean draft, which exports the version and checks the draft again |
-| `reload` | after an import | what the show's rebuild reads and writes |
+| `import` | a pull, a merge, an applied conflict | the records that changed, or the whole import, in one transaction; for a venue, each version pulled, then the replacing of a clean draft, which exports the version and checks the draft again |
+| `reload` | after an import | what the running show reads to take the changes up, or its rebuild |
 
 A run with nothing new does the same few statements on the writer however big the show (`SyncWriterUseTest`). The
 `sync.run` trace gives each phase's longest hold (`docs/observability-engineering.md`).
 
 #### An edit saved during a sync
 
-The import replaces the show with a tree worked out from the step-3 snapshot, so an edit saved after that
-snapshot must stop it. [`EditGuard`](../src/main/kotlin/uk/me/cormack/lighting7/sync/EditGuard.kt) does, on every
+The import writes what was worked out from the step-3 snapshot, so an edit saved after that
+snapshot to a record it writes must stop it. [`EditGuard`](../src/main/kotlin/uk/me/cormack/lighting7/sync/EditGuard.kt) does, on every
 path that imports: a fast-forward, a merge, a merge retried after a rejected push, and an applied conflict.
 
 * **The check** runs first inside the import's own transaction, on the one writer connection, so nothing can be
@@ -2466,6 +2469,9 @@ path that imports: a fast-forward, a merge, a merge retried after a rejected pus
   tables' folders and compares them with the snapshot's commit, so a write to another project, the playhead, or a
   value set back to what it was is no edit. The desk's own writes to synced records, such as the debounced tempo,
   are edits.
+* **Only the records the pull touches count**, when it goes in record by record. An edit to one of them stops it,
+  unless it left the record as the pull would. So does a record saved since that names one the pull takes away. An edit
+  anywhere else stays in the database and goes out with the next sync. A whole import checks every record.
 * **The run starts again** from step 3 when it meets one, having changed nothing. The edit is then in the new
   snapshot as this desk's own change: it merges, or it is a conflict if the other desk changed that record too.
 * **After three tries** (`EditGuard.MAX_TRIES`) that each met an edit, the run stops with `SHOW_BEING_EDITED`. The
@@ -2473,7 +2479,7 @@ path that imports: a fast-forward, a merge, a merge retried after a rejected pus
   next run finds the same changes waiting. Auto-sync tries again at its usual interval without backing off, and the
   heartbeat does not count the run as failing.
 * **A run record is not an edit.** GOs in a recorded show write `showRuns/` as they go, so a run written since the
-  snapshot is laid over the tree about to be imported, and comes through it as it stands here. It is not in that
+  snapshot is laid over a tree about to be imported whole, and comes through it as it stands here. It is not in that
   sync's commit, and goes out with the next. A run the pull changes too does start the sync again.
 
 A venue has the same guard on its draft (§"Venue repos").
@@ -2542,7 +2548,39 @@ snapshots the pulled records as they are, finds the same content on both sides, 
 The other order would leave the old show on top of the other desk's commit, and send it back as this
 desk's work.
 
-We use [`ProjectImporter.replaceFromWorkingTree`](../src/main/kotlin/uk/me/cormack/lighting7/sync/ProjectImporter.kt)
+**Only what changed goes in.** [`PulledChanges`](../src/main/kotlin/uk/me/cormack/lighting7/sync/PulledChanges.kt)
+compares the tree, off the writer, with this desk's own snapshot commit. `RecordRestorer.putIn` writes the records
+that differ, adds and deletes included, through undo's restore, in one transaction. Rows keep their ids and
+`project.json` counts as a record. A tree that holds only this desk's own work writes nothing.
+
+* An entry whose cue number another entry of its stack also has comes in with it, so the clash is settled as a whole
+  import settles it.
+* Every record written is read back and compared with the tree before the commit.
+* The undo history stays (`docs/undo-engineering.md` §"Untracked writes").
+* Any failure rolls the transaction back, with nothing let go on stage, and the whole tree is imported instead.
+* **A live entry the pull deletes or moves to another stack** is detached: its stack keeps the cue and plays on from
+  where the entry stood. A standby on it is dropped.
+* **A changed tempo retunes the running clock only if no stack is running.** While one runs the clock keeps its
+  tempo, and the pulled one applies at the next load. This was the operator's choice: a tap is saved as the tempo, so
+  a pull would otherwise bring another desk's tap into a running show. A tempo held in the programmer keeps running
+  either way.
+* **New scripts and FX definitions**: definitions register before the Looks and palettes that use them are
+  republished, and cue triggers' scripts compile in the background, so the first GO does not wait for the compiler.
+* **A project switch meanwhile**: the other project's show takes nothing. A show of this project loaded while the
+  pull went in is reloaded.
+
+**The whole tree is imported**, and the show reloaded, when the changes cannot go in that way:
+
+* the other desk's commit is in another format than this desk's;
+* the project is not a show, or its venue, pin or origin changed;
+* a record the tree keeps names one it takes away;
+* the import's own passes over a show would change or refuse a row (triggers and commands, surface bindings, cycle
+  units, legacy colours, a missing palette);
+* a record would not be left as the tree has it.
+
+A venue's version, a snapshot restore and a clone always import whole.
+
+The whole import is [`ProjectImporter.replaceFromWorkingTree`](../src/main/kotlin/uk/me/cormack/lighting7/sync/ProjectImporter.kt)
 inside one transaction:
 
 * Validate `project.json`'s UUID matches the existing `DaoProject.uuid` —
@@ -2796,8 +2834,7 @@ When `Diverged` produces zero conflicts, the engine merges automatically:
 
 1. Write the remote tip's tree to a scratch directory, and for each
    `TakeLocal` outcome the local snapshot's bytes (one or two files) over it.
-2. `ProjectImporter.replaceFromWorkingTree` updates the local DB from the
-   scratch copy, unless an edit has landed (§"An edit saved during a sync").
+2. The local DB is updated from the scratch copy (§"Pull → DB"), unless an edit has landed (§"An edit saved during a sync").
 3. `resetHard` to the remote tip, and make the same merge in the working tree.
 4. `git add -A`, then commit using `Repository.writeMergeHeads(localSha)` so
    JGit's `CommitCommand` produces a real two-parent merge commit

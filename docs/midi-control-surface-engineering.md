@@ -868,7 +868,7 @@ server-owned**: the composition model's one-programmer argument applies verbatim
 programmer page, an X-Touch's select buttons, the AI's `get_current_state` — reads and writes this
 one list through the `selection.*` socket family (`docs/websocket-engineering.md`). Transient:
 cleared on project switch (before the publisher rebuilds, so a stale head never enters the new
-index) — a carried reload of the same project (a sync pull, a venue Update; `ShowCarry`) keeps it and
+index) — a carried reload of the same project (a sync pull imported whole, a venue Update; `ShowCarry`) keeps it and
 prunes it instead — pruned on `fixturesChanged` / `patchListChanged` of any target that no longer resolves
 (the rest stay, the rule a press applies), never persisted.
 

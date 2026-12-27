@@ -2,6 +2,7 @@ package uk.me.cormack.lighting7.sync
 
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -11,6 +12,7 @@ import org.eclipse.jgit.lib.Repository
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.core.eq
 import org.slf4j.LoggerFactory
+import uk.me.cormack.lighting7.history.RecordRestorer
 import uk.me.cormack.lighting7.history.WriteOrigin
 import uk.me.cormack.lighting7.perf.DeskMetrics
 import uk.me.cormack.lighting7.telemetry.TraceSampling
@@ -56,6 +58,7 @@ class RemoteSyncEngine(
     private val workingTree = SyncWorkingTree(state)
     private val snapshotEngine = SnapshotEngine(state)
     private val importer = ProjectImporter(state)
+    private val restorer = RecordRestorer(state)
     private val syncLogger get() = state.syncLogger
 
     /** A venue's repo of tagged versions (venue plan §3.4): what [runSync] runs for a venue. */
@@ -378,7 +381,7 @@ class RemoteSyncEngine(
             }
         } catch (e: SyncException) {
             // A merge whose push was rejected is in the database already when its retry gives up.
-            if (e.code == SyncErrorCode.SHOW_BEING_EDITED && guard.imported) reloadShowIfActive(projectId)
+            if (e.code == SyncErrorCode.SHOW_BEING_EDITED && guard.importedWhole) reloadShowIfActive(projectId)
             throw e
         }
 
@@ -391,9 +394,7 @@ class RemoteSyncEngine(
             }
         }
 
-        if (outcome.outcome == SyncOutcome.FAST_FORWARDED || outcome.outcome == SyncOutcome.MERGED) {
-            reloadShowIfActive(projectId)
-        }
+        if (guard.importedWhole) reloadShowIfActive(projectId)
 
         if (outcome.outcome == SyncOutcome.CONFLICTS_PENDING) {
             syncLogger.warn(
@@ -825,9 +826,8 @@ class RemoteSyncEngine(
      *
      * On `PUSH_REJECTED` (a peer pushed between our fetch and our push), retry up to
      * [attemptsRemaining] times: re-fetch, re-classify, and either re-merge against the
-     * new remote tip or surface new conflicts. Note that `replaceFromWorkingTree` rewrites
-     * the project's row set on every retry; for the small project sizes this engine
-     * targets that's acceptable, but a future optimiser could budget here if it ever bites.
+     * new remote tip or surface new conflicts. A retry imports only what differs from the
+     * merge before it.
      */
     private suspend fun autoMerge(
         repo: Repository,
@@ -847,19 +847,19 @@ class RemoteSyncEngine(
         isFromConflictSession: Boolean,
         attemptsRemaining: Int,
     ): SyncRunResult {
+        val workingTreePath = repo.workTree.toPath()
         val clashes = withScratchTree(repo, remoteSha) { scratch ->
             overlayMerge(repo, scratch, localSha, remoteSha, localSnapshots, remoteSnapshots, outcomes)
-            importTree(projectId, scratch, CommittedShow.of(repo, localSha, localSnapshots), guard)
+            importTree(repo, projectId, scratch, CommittedShow.of(repo, localSha, localSnapshots), remoteSha, guard) {
+                JGitClient.resetHard(repo, remoteSha)
+                overlayMerge(repo, workingTreePath, localSha, remoteSha, localSnapshots, remoteSnapshots, outcomes)
+                // Ensure the merged tree carries the PDF matching the merged scriptHash (the
+                // overlay above only writes record JSON, not the binary), and hydrate the local
+                // store so the UI can render whichever side won. Done before stageAll so a
+                // PDF add/remove is part of the merge commit.
+                reconcileAndHydratePromptScripts(projectId, workingTreePath, reconcile = true)
+            }
         }
-        JGitClient.resetHard(repo, remoteSha)
-        val workingTreePath = repo.workTree.toPath()
-        overlayMerge(repo, workingTreePath, localSha, remoteSha, localSnapshots, remoteSnapshots, outcomes)
-
-        // Ensure the merged tree carries the PDF matching the merged scriptHash (the
-        // overlay above only writes record JSON, not the binary), and hydrate the local
-        // store so the UI can render whichever side won. Done before stageAll so a
-        // PDF add/remove is part of the merge commit.
-        reconcileAndHydratePromptScripts(projectId, workingTreePath, reconcile = true)
 
         // The registry is unioned only into a merge that commits anyway: a merge whose sole
         // difference from the remote would be this install's registration is exactly the
@@ -1355,10 +1355,11 @@ class RemoteSyncEngine(
             } else if (e is SyncException && e.code == SyncErrorCode.SHOW_BEING_EDITED) {
                 // The choices are in the show and in this desk's commits: only the push waits.
                 moveSessionTo(SessionState.DONE)
-                reloadShowIfActive(projectId)
+                if (guard.importedWhole) reloadShowIfActive(projectId)
             }
             throw e
         }
+        if (guard.importedWhole) reloadShowIfActive(projectId)
         if (result.outcome == SyncOutcome.CONFLICTS_PENDING) return result
 
         transaction(state.database) {
@@ -1371,7 +1372,6 @@ class RemoteSyncEngine(
             }
         }
 
-        reloadShowIfActive(projectId)
         return result
     }
 
@@ -1519,38 +1519,74 @@ class RemoteSyncEngine(
      * remote carrying identical record content, which the three-way diff classifies as all
      * `NoOp` — a content-identical no-op merge with no data loss.
      */
-    private fun fastForwardTo(repo: Repository, projectId: Int, remoteRef: String, guard: EditGuard): List<CueNumberClash> {
+    private suspend fun fastForwardTo(repo: Repository, projectId: Int, remoteRef: String, guard: EditGuard): List<CueNumberClash> {
         val remoteSha = repo.resolve(remoteRef)?.name
             ?: error("Cannot fast-forward: $remoteRef does not resolve")
         val localSha = JGitClient.head(repo)?.sha ?: error("Fast-forward with null HEAD")
-        val clashes = withScratchTree(repo, remoteSha) { importTree(projectId, it, CommittedShow.at(repo, localSha), guard) }
-        JGitClient.resetHard(repo, remoteSha)
-        // HEAD (and the working tree) now hold the real remote bytes, including any
-        // `promptScripts/{hash}.pdf`. Copy them into the local store so the book renders
-        // without a manual re-import. No reconcile: a fast-forward adopts the remote tree
-        // wholesale, so it already matches the pulled scriptHash exactly.
-        reconcileAndHydratePromptScripts(projectId, repo.workTree.toPath(), reconcile = false)
-        return clashes
+        return withScratchTree(repo, remoteSha) { scratch ->
+            importTree(repo, projectId, scratch, CommittedShow.at(repo, localSha), remoteSha, guard) {
+                JGitClient.resetHard(repo, remoteSha)
+                // HEAD (and the working tree) now hold the real remote bytes, including any
+                // `promptScripts/{hash}.pdf`. Copy them into the local store so the book renders
+                // without a manual re-import. No reconcile: a fast-forward adopts the remote tree
+                // wholesale, so it already matches the pulled scriptHash exactly.
+                reconcileAndHydratePromptScripts(projectId, repo.workTree.toPath(), reconcile = false)
+            }
+        }
     }
 
     /**
-     * Apply a pulled or merged tree to the DB ([ProjectImporter.replaceFromWorkingTree]) and answer the
-     * cue number clashes it resolved, for the run's result. Every path that imports puts them on the
-     * [SyncRunResult] it answers; a push-rejected retry that imports again answers its own, since the
-     * DB is what that last import left.
+     * Apply the pulled or merged tree in [dir] to the DB, then [moveGit], and answer the cue number clashes
+     * it resolved, for the run's result. Every path that imports puts them on the [SyncRunResult] it answers;
+     * a push-rejected retry that imports again answers its own, since the DB is what that last import left.
      *
-     * Throws [EditLanded], changing nothing, if the show has been edited since [standing], the snapshot
-     * the tree was worked out from ([EditGuard.check]).
+     * Only the records that differ from [standing], this desk's snapshot, are written, and the running show
+     * takes them up as it does an undo's, once git and the prompt-book and scene files are where the
+     * records say ([RecordRestorer.putIn]). Where they cannot go in that way ([PulledChanges.between]), the
+     * whole tree replaces the show ([ProjectImporter.replaceFromWorkingTree]) and the run reloads it at its end.
+     *
+     * Throws [EditLanded], changing nothing, if an edit since [standing] stands in the way ([EditGuard]).
      */
-    private fun importTree(projectId: Int, dir: Path, standing: CommittedShow, guard: EditGuard): List<CueNumberClash> {
-        beforeImport?.invoke()
-        val clashes = WriterHolds.phase(SyncHoldPhase.IMPORT) {
-            importer.replaceFromWorkingTree(projectId, dir) { guard.check(standing, dir) }.numberClashes
+    private suspend fun importTree(
+        repo: Repository, projectId: Int, dir: Path, standing: CommittedShow, remoteSha: String, guard: EditGuard, moveGit: () -> Unit,
+    ): List<CueNumberClash> {
+        val changes = try {
+            val format = JGitClient.readBlob(repo, remoteSha, "formatVersion.json")
+                ?.let { canonicalDecode(FormatVersionJson.serializer(), it).formatVersion }
+            PulledChanges.between(standing, dir, format)
+        } catch (e: Exception) {
+            logger.info("The pulled tree cannot be compared record by record: {}", e.message)
+            null
         }
-        guard.imported = true
-        state.controlSurfaceBindingService.invalidate(projectId)
-        afterImport?.invoke()
-        return clashes
+        beforeImport?.invoke()
+        val origin = WriteOrigin.pull()
+        // The windows hear what changed once the running show has it too.
+        return state.history.announcements.whileOpen(origin) {
+            val putIn = changes?.let {
+                WriterHolds.phase(SyncHoldPhase.IMPORT) { restorer.putIn(projectId, origin, it) { now -> guard.check(standing, it, now) } }
+            }
+            val clashes = putIn?.numberClashes ?: WriterHolds.phase(SyncHoldPhase.IMPORT) {
+                importer.replaceFromWorkingTree(projectId, dir) { guard.check(standing, dir) }.numberClashes
+            }.also { guard.importedWhole = true }
+            guard.imported = true
+            state.controlSurfaceBindingService.invalidate(projectId)
+            try {
+                afterImport?.invoke()
+                moveGit()
+            } finally {
+                if (putIn != null && !guard.importedWhole) settle(projectId, putIn)
+            }
+            clashes
+        }
+    }
+
+    /** The running show takes up what [putIn] wrote; it is in the database whatever becomes of the run. */
+    private suspend fun settle(projectId: Int, putIn: RecordRestorer.PutIn) = withContext(NonCancellable) {
+        try {
+            if (!WriterHolds.phaseSuspending(SyncHoldPhase.RELOAD) { putIn.settle() }) reloadShowIfActive(projectId)
+        } catch (e: Exception) {
+            logger.warn("Failed to bring the running show up to a pull for project {}", projectId, e)
+        }
     }
 
     /** Run [block] on a temporary copy of [sha]'s text files, read from git's objects: neither HEAD nor the working tree moves. */
