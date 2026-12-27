@@ -97,7 +97,7 @@ A position an FX works out for itself, as `StagePath` does, is not stored, so *G
   field to its lanes, a dip on a Position lane.
 - **[Looks in cues](looks-in-cues-plan.md)** changes how a cue holds a Look. Session 3 here finds where a position is
   stored by whichever rules have landed.
-- **[Stepped channels](stepped-channels-plan.md)** decides how an iris outside its range changes. P4 reads the values and
+- **[Stepped channels](completed/stepped-channels-plan.md)** decides how an iris outside its range changes. P4 reads the values and
   not the way between them.
 - Several plans move the sync format version. Take the next free number.
 

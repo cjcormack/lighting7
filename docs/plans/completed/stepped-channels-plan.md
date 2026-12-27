@@ -1,6 +1,6 @@
 # Stepped channels: a fade never runs a head through its strobes
 
-> **Document status: PLANNED, 2026-12-23.** Written from the design page Chris and Claude went through
+> **Document status: DONE, 2026-12-27 — sessions 1–2 merged.** Planned 2026-12-23. Written from the design page Chris and Claude went through
 > that day, agreed at its last question. Two sessions, each one PR, the second stacked on the first
 > while that one is unmerged, each run by `/next-session` (§5). The page and the record are in
 > [`stepped-channels-design/INDEX.md`](stepped-channels-design/INDEX.md).
@@ -11,7 +11,7 @@
 
 A strobe channel is a list of settings laid end to end on one fader: closed, open, strobe, pulse, random.
 The desk fades it like a dimmer, so a head passes through every setting on the way. It is
-`AP-STEPPED-CHANNELS` in [`after-panto-plan.md`](after-panto-plan.md), whose session 2 designed this plan.
+`AP-STEPPED-CHANNELS` in [`after-panto-plan.md`](../after-panto-plan.md), whose session 2 designed this plan.
 
 What the code does, read at `9689407`. `K/` is `src/main/kotlin/uk/me/cormack/lighting7`.
 
@@ -81,7 +81,7 @@ stands until the fade ends.
 
 ## 4. Meeting other plans
 
-- **[Cue transitions](cue-transitions-plan.md) session 3 waits for session 2 here.** Its Up and Down lanes then
+- **[Cue transitions](../cue-transitions-plan.md) session 3 waits for session 2 here.** Its Up and Down lanes then
   time these steps: a head coming up keeps its strobe for the whole lane, and half way means half way along
   the lane.
 - **Cue transitions session 2** (a GO during a fade) and **after-panto session 3** (loose holds) work in the same
@@ -102,7 +102,7 @@ before an earlier one.
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
 | 1 | Shutters rest open, and a GO steps | merged | `claude/dazzling-rubin-vtcgcb` | [#631](https://github.com/cjcormack/lighting7/pull/631) | 20f2918f |
-| 2 | Every other channel and fade | in review | `claude/eager-newton-4l59qy` | | |
+| 2 | Every other channel and fade | merged | `claude/eager-newton-4l59qy` | [#633](https://github.com/cjcormack/lighting7/pull/633) | c69b9968 |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
@@ -164,7 +164,7 @@ the next; whoever merges the last fills its own.
 - **Docs:** `docs/fixtures-engineering.md` (a slider's kind, and what a new type declares);
   `docs/lighting-composition-model.md` §"Crossfade behaviour", §"Fades" and §"Fade envelopes";
   `docs/fx-engineering.md` §"Blend Modes"; the Completed row for `AP-STEPPED-CHANNELS` in
-  [`followups.md`](followups.md); a `manual-validation.md` row for a programmer fade on a strobing head.
+  [`followups.md`](../followups.md); a `manual-validation.md` row for a programmer fade on a strobing head.
 - **Checks:** `fx.*`, `fixture.*`, `dmx.*`, `show.*` and `routes.*`; the `[crossfade]` benchmark. It is the plan's
   last session: after its PR, `/next-session` §8 closes the plan.
 
@@ -187,7 +187,7 @@ Each PR's description says its own.
 ## 7. Explicitly out of scope
 
 - **An iris or any beam channel moving while lit.** That is a real fade, and belongs to
-  [`AP-LIT-MOVES`](after-panto-plan.md#ap-lit-moves).
+  [`AP-LIT-MOVES`](../after-panto-plan.md#ap-lit-moves).
 - Warning about a cue that lights a head with its shutter closed, and Record adding an open strobe (both
   declined for D1).
 - Rebuilding the per-channel fades to see the whole head (declined for D7).
