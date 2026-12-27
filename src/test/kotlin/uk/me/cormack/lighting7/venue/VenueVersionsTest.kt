@@ -216,7 +216,7 @@ class VenueVersionsTest : RouteIntegrationTest() {
         runBlocking { state.venueVersions.discard(venueId) }
 
         val after = assertNotNull(bindings.rowAt(venueId, "x-touch-compact-standard", "fader-2", ControlPart.MAIN, null))
-        assertNotEquals(before.id, after.id, "the discard re-imports the row under a new id")
+        assertEquals(before.id, after.id, "the discard gives the row its id back")
         assertTrue(bindings.delete(venueId, after.id))
     }
 

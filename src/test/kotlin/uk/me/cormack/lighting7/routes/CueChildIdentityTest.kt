@@ -285,7 +285,6 @@ class CueChildIdentityTest : RouteIntegrationTest() {
             dirB.toFile().deleteRecursively()
         }
 
-        // The import made new rows, so the cue has a new id, but every child has the uuid it had.
         val imported = transaction(state.database) { DaoCue.all().single { it.uuid == cueUuid }.id.value }
         assertEquals(before, children(imported))
 

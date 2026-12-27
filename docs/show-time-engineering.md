@@ -110,7 +110,7 @@ result as it was (`CueStackManagerTest`).
 | GO on an act entry | another act closes the open phase and opens it; another scene (or none) closes the open scene and opens its own |
 | GO on Down's entry | closes everything, a `DOWN` mark, the run ends `DOWN`; later GOs move nothing until Stop |
 | Stop before Down | closes everything, the run ends `STOPPED` |
-| Playhead cleared without a Stop | as Stop: a stack deleted, an undo or a sync pull clears it, and `showChanged` or `cueStackListChanged` has the recorder check the project's playhead; a Start heard while it still thinks the show runs stops it first |
+| Playhead cleared without a Stop | as Stop: its stack deleted or taken out of the running order, by hand, an undo or a sync pull, clears it (a pull that leaves the stack there keeps it), and `showChanged` or `cueStackListChanged` has the recorder check the project's playhead; a Start heard while it still thinks the show runs stops it first |
 | *Start act now* | the next act's first entry, as a GO, firing nothing; refused (409 `SHOW_TIME_NO_ACT`) when no act is left, never landing on Down's entry |
 
 The show day turns at 04:00 in the clock's zone, and a curtain time before 04:00 is booked on the next

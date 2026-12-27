@@ -240,6 +240,9 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.jetbrains.exposed.v1.core.Column
+import org.jetbrains.exposed.v1.core.Op
+import org.jetbrains.exposed.v1.core.Table
+import org.jetbrains.exposed.v1.core.inSubQuery
 import org.jetbrains.exposed.v1.core.dao.id.EntityID
 import org.jetbrains.exposed.v1.core.dao.id.IntIdTable
 import org.jetbrains.exposed.v1.jdbc.select
@@ -707,7 +710,10 @@ class ProjectImporter(private val state: State) {
      *    different project by accident.
      *  * Cascade-deletes child rows (cues, stacks, presets, etc.) and re-imports them from
      *    JSON, preserving the existing project row's `id` so non-synced FK references
-     *    (`machine_overrides`, `sync_configs`) survive.
+     *    (`machine_overrides`, `sync_configs`) survive. A record the tree still holds, found by its
+     *    uuid, keeps its row `id` too, so what the running show names by id is still there after it.
+     *  * Leaves the playhead on its stack, unless the tree deletes that stack or takes it out of the
+     *    running order.
      *  * Updates the project's name + description from JSON.
      *
      * Runs in a single transaction — partial pulls can't leave the DB inconsistent.
@@ -717,7 +723,7 @@ class ProjectImporter(private val state: State) {
      * once the replace has committed.
      */
     fun replaceFromWorkingTree(projectId: Int, sourceDir: Path, historyReason: String = "Pulled from the sync repo"): Result =
-        // A whole-project replace mints new row ids, so no entry before it can be put back (D5).
+        // A whole-project replace is a clear point (undo plan D5): the journal does not see what it changed.
         replaceInTransaction(projectId, sourceDir).also { state.history.clear(projectId, historyReason) }
 
     /**
@@ -750,10 +756,11 @@ class ProjectImporter(private val state: State) {
             val pin = pinOf(projectJson, project.kind)
             pin?.let { requireSnapshot(it, project.name) }
 
+            val standing = StandingRowIds.of(project)
+
             // Mirrors the project-delete cascade in `routes/projects.kt` (same FK-safe
             // order) but leaves the DaoProject row plus non-synced child tables (machine
             // overrides, sync configs) alone.
-            project.activeStackId = null
             // Iterate every book row for the project (not just project.promptBook) so a
             // pre-collapse project with leftover extra books is fully cleaned before its
             // cues go, avoiding orphaned anchors pointing at deleted cue rows.
@@ -823,6 +830,8 @@ class ProjectImporter(private val state: State) {
             DaoShowGroupOrders.deleteWhere { DaoShowGroupOrders.project eq project.id }
             DaoShowParkReleases.deleteWhere { DaoShowParkReleases.project eq project.id }
             if (!keepLogs) deleteShowRuns(project)
+            // Keyed by owner id, which the rows about to be written take again.
+            TransactionManager.current().entityCache.clearReferrersCache()
 
             project.name = projectJson.name
             project.description = projectJson.description
@@ -841,7 +850,12 @@ class ProjectImporter(private val state: State) {
             project.curtainTime = importedCurtainTime(projectJson)
             project.intervalLength = importedIntervalLength(projectJson)
 
-            val clashes = populateProject(sourceDir, project, format.formatVersion, projectJson.fxLibrary, readLogs = !keepLogs)
+            val clashes = populateProject(sourceDir, project, format.formatVersion, projectJson.fxLibrary, readLogs = !keepLogs, standing = standing)
+
+            // As a stack's own delete, or its leaving the running order, clears the playhead.
+            project.activeStackId = project.activeStackId?.takeIf { id ->
+                DaoCueStack.findById(id)?.let { it.project.id == project.id && it.inRunningOrder } == true
+            }
 
             Result(
                 projectId = project.id.value,
@@ -1198,8 +1212,9 @@ class ProjectImporter(private val state: State) {
         formatVersion: Int,
         fxLibrary: Int?,
         readLogs: Boolean = true,
+        standing: StandingRowIds? = null,
     ): List<CueNumberClash> {
-        val run = Run(DirSource(sourceDir))
+        val run = Run(DirSource(sourceDir), rowIds = standing?.records.orEmpty(), childRowIds = standing?.children.orEmpty())
         // v24: a show on a venue links into the pinned snapshot's rows, which its archive does not
         // carry. Every map starts from them, and the archive's own rows are laid over the top — so a
         // link resolves to the show's own row where it has one (a Preset seating it copied keeps the
@@ -3278,12 +3293,64 @@ class ProjectImporter(private val state: State) {
         Run(DirSource(dir.parent)).read(dir.fileName.toString(), block)
 
     /**
+     * The row ids [replaceInTransaction] gives back: every record's of a project, and those of the
+     * embedded rows [Run.children] places, by table and uuid.
+     */
+    private class StandingRowIds(val records: Map<RecordKey, Int>, val children: Map<Table, Map<UUID, Int>>) {
+        companion object {
+            /** The tables with no project column of their own, and the column naming the row that owns each. */
+            private val OWNER: Map<Table, Column<EntityID<Int>>> = listOf(
+                DaoCueStackEntries.stack, DaoCueAttributeAssignments.cue, DaoCueLayers.cue, DaoCueAdHocFx.cue, DaoCueTriggers.cue,
+                DaoPromptBookAnchors.promptBook, DaoPromptBookAnnotations.promptBook, DaoPromptBookBookmarks.promptBook,
+                DaoLookRows.look, DaoLookFx.look, DaoPaletteRows.palette, DaoPaletteFx.palette,
+                DaoFixturePatchPlacements.fixturePatch, DaoFixtureGroupMembers.group,
+            ).associateBy { it.table }
+
+            private val CHILDREN: List<IntIdTable> =
+                listOf(DaoLookRows, DaoLookFx, DaoPaletteRows, DaoPaletteFx, DaoFixturePatchPlacements, DaoFixtureGroupMembers)
+
+            fun of(project: DaoProject): StandingRowIds {
+                val records = HashMap<RecordKey, Int>()
+                for (folder in SyncDispositions.folders - SyncDispositions.PROJECT_FOLDER) {
+                    idsOf(SyncDispositions.recordTableOf(folder) as IntIdTable, project).forEach { (uuid, id) -> records[RecordKey(folder, uuid)] = id }
+                }
+                return StandingRowIds(records, CHILDREN.associate { it to idsOf(it, project) })
+            }
+
+            private fun idsOf(table: IntIdTable, project: DaoProject): Map<UUID, Int> {
+                @Suppress("UNCHECKED_CAST") // Every portable table's `uuid` is one.
+                val uuid = table.columns.single { it.name == "uuid" } as Column<UUID>
+                return table.select(table.id, uuid).where { ownedBy(table, project) }.associate { it[uuid] to it[table.id].value }
+            }
+
+            private fun ownedBy(table: IntIdTable, project: DaoProject): Op<Boolean> {
+                @Suppress("UNCHECKED_CAST") // A foreign key onto an `IntIdTable`'s id.
+                val direct = table.columns.firstOrNull { it.referee == DaoProjects.id } as Column<EntityID<Int>>?
+                if (direct != null) return direct eq project.id
+                val owner = OWNER.getValue(table)
+                val parent = owner.referee!!.table as IntIdTable
+                return owner inSubQuery parent.select(parent.id).where { ownedBy(parent, project) }
+            }
+        }
+    }
+
+    /**
      * One pass of the importer over [source]: an archive's, which inserts every record, or an undo's
      * ([restore]), which **upserts** them — a record found by uuid is updated in place, its embedded
-     * children replaced, and one not found is inserted with the row id the journal kept for it
-     * ([rowIds]), so everything naming it by id still does (undo plan §3.5, D9).
+     * children replaced, and one not found is inserted with its kept row id. [rowIds] are those ids —
+     * the journal's for an undo (undo plan §3.5, D9), the standing rows' for a replaced project, whose
+     * embedded rows have [childRowIds] — so everything naming a record by id still does.
      */
-    private class Run(val source: RecordSource, val upsert: Boolean = false, private val rowIds: Map<RecordKey, Int> = emptyMap()) {
+    private class Run(
+        val source: RecordSource,
+        val upsert: Boolean = false,
+        rowIds: Map<RecordKey, Int> = emptyMap(),
+        childRowIds: Map<Table, Map<UUID, Int>> = emptyMap(),
+    ) {
+        // Each id is given out once: no table holds its uuids unique, so an archive may name one twice.
+        private val rowIds = HashMap(rowIds)
+        private val childRowIds = childRowIds.mapValuesTo(HashMap()) { HashMap(it.value) }
+
         fun <T> read(folder: String, block: (String) -> Pair<UUID, T>?): Map<UUID, T> {
             val out = mutableMapOf<UUID, T>()
             for (json in source.records(folder)) {
@@ -3297,17 +3364,18 @@ class ProjectImporter(private val state: State) {
          * An upserted record's embedded rows of one kind, matched by uuid so their row ids hold — a Look's
          * FX is named by its id while it is included. Of [existing], those [keep] does not name are deleted
          * now; [Children.row] updates each other one in place and inserts a new one. In an insert every
-         * row is new, and [existing] is never read.
+         * row is new, with its kept id when it has one, and [existing] is never read.
          */
         fun <E : IntEntity> children(existing: Iterable<E>, uuidOf: (E) -> UUID, keep: Set<UUID>): Children<E> {
-            if (!upsert) return Children(emptyMap())
+            if (!upsert) return Children(emptyMap(), childRowIds)
             val rows = existing.toList()
             rows.filter { uuidOf(it) !in keep }.forEach { it.delete() }
-            return Children(rows.filter { uuidOf(it) in keep }.associateBy(uuidOf))
+            return Children(rows.filter { uuidOf(it) in keep }.associateBy(uuidOf), childRowIds)
         }
 
-        class Children<E : IntEntity>(private val held: Map<UUID, E>) {
-            fun row(cls: IntEntityClass<E>, uuid: UUID, init: E.() -> Unit): E = held[uuid]?.apply(init) ?: cls.new(init)
+        class Children<E : IntEntity>(private val held: Map<UUID, E>, private val rowIds: Map<Table, HashMap<UUID, Int>>) {
+            fun row(cls: IntEntityClass<E>, uuid: UUID, init: E.() -> Unit): E =
+                held[uuid]?.apply(init) ?: cls.insert(rowIds[cls.table]?.remove(uuid), init)
         }
 
         /**
@@ -3327,8 +3395,17 @@ class ProjectImporter(private val state: State) {
                 clear(existing)
                 return existing.apply(init)
             }
-            val id = rowIds[RecordKey(folder, uuid)]
-            return if (id != null) cls.new(id, init) else cls.new(init)
+            return cls.insert(rowIds.remove(RecordKey(folder, uuid)), init)
+        }
+
+        private companion object {
+            /**
+             * A row with a kept [id] is written alone. Exposed inserts pending rows as a batch and, on
+             * SQLite, counts their ids back from the last one, so kept ids with a gap between them come
+             * back wrong and a later reference to the row stores the wrong id.
+             */
+            fun <E : IntEntity> IntEntityClass<E>.insert(id: Int?, init: E.() -> Unit): E =
+                if (id != null) new(id, init).also { it.flush() } else new(init)
         }
     }
 }

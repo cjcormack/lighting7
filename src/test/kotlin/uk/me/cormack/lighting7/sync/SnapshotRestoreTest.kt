@@ -253,7 +253,7 @@ class SnapshotRestoreTest {
         desk.reviewAndRestore(id, first.sha)
 
         val after = assertNotNull(bindings.rowAt(id, "x-touch-compact-standard", "fader-2", ControlPart.MAIN, null))
-        assertNotEquals(before.id, after.id, "the restore re-imports the row under a new id")
+        assertEquals(before.id, after.id, "the restore gives the row its id back")
         assertTrue(bindings.delete(id, after.id))
     }
 

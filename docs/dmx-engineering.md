@@ -694,11 +694,10 @@ a frame at zero** unless zero is where the next show puts it.
   value at once. A setting such as a gobo wheel still ramps through its slots. A
   universe the reloaded project no longer has is left dark. Each resume step is guarded on its own, so
   one that fails is logged and the rest still run, and the freeze is always lifted. FX restart
-  their phase; cues applied outside a stack (`apply_cue`) are not brought back. **After a sync pull
-  the stacks do not come back either**: it replaces the show's records under new row ids, and the carry names stacks, entries,
-  standbys and loose cues by the old ones, so they are logged as not found and fade out. A snapshot restore uses the same import, so the
-  same is expected of it, but it has not been tried. Session 1 of
-  [`sync-beside-show-plan.md`](plans/sync-beside-show-plan.md) fixes it. The desk selection, encoder bank, busk page, hand
+  their phase; cues applied outside a stack (`apply_cue`) are not brought back. The carry names stacks, entries,
+  standbys and loose cues by row id, which every import into the live show keeps: a sync pull or merge, an applied
+  conflict, a snapshot restore and a venue's Discard replace the show's records but give each its id back
+  (`docs/sync-engineering.md` §"Importer modes"). A live cue the import deleted is logged as not found and fades out. The desk selection, encoder bank, busk page, hand
   and the programmer's scenery stay (`State`'s project collector skips their clears on
   `ProjectChangedEvent.reload`), each pruned of what the reload removed.
 
@@ -706,7 +705,8 @@ Regression coverage: `dmx/ControllerHandoverTest` (freeze, `awaitClosed`, no old
 successor's first), `state/ProjectReloadCarryTest` (a reload with a cue, the programmer, an FX
 and a park; a crossfaded change and a release; a dropped park handed down; standby and Locate carried;
 the selection pruned; a same-id switch without `reload` a clean start; a switch between two projects
-that park) and `venue/VenueHoldTest` (an Update that lifts the hold starts from the wire, not the
+that park), `state/ImportDuringShowTest` (a pull, a merge, an applied conflict, a snapshot restore and a Discard
+into a running show) and `venue/VenueHoldTest` (an Update that lifts the hold starts from the wire, not the
 held composition).
 
 ## Parking
