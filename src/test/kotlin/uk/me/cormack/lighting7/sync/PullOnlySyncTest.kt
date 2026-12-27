@@ -231,4 +231,32 @@ class PullOnlySyncTest {
         assertEquals(setOf("shared", "from-A", "from-A-2"), stackNames(stateA, projectIdA))
         assertFalse(installUuid(stateB) in remoteInstalls())
     }
+
+    @Test
+    fun `a pull-only install on an empty remote has agreed nothing, and its first push records what it sent`() {
+        val pullOnly = newState("b", push = false).also { stateB = it }
+        val projectId = seedMinimalProject(pullOnly)
+        configureSync(pullOnly, projectId)
+        addStack(pullOnly, projectId, "one")
+        val engine = RemoteSyncEngine(pullOnly, AuthResolver(cloud = null, localRepos = true))
+        runSync(pullOnly, engine, projectId)
+        renameStack(pullOnly, projectId, "one", "uno")
+        addStack(pullOnly, projectId, "two")
+        val kept = runSync(pullOnly, engine, projectId)
+        assertTrue(kept.message.startsWith(RemoteSyncEngine.PUSH_DISABLED_PREFIX), kept.message)
+        assertEquals(null, transaction(pullOnly.database) { DaoSyncConfig.find { DaoSyncConfigs.project eq projectId }.single().lastSyncedSha })
+        pullOnly.shutdown()
+
+        val pushing = newState("b", push = true).also { stateB = it }
+        val pushed = runSync(pushing, RemoteSyncEngine(pushing, AuthResolver(cloud = null, localRepos = true)), projectId)
+
+        assertEquals(SyncOutcome.PUSHED, pushed.outcome)
+        val uuid = transaction(pushing.database) { DaoProject[projectId].uuid }
+        JGitClient.open(SyncWorkingTree(pushing).pathFor(uuid))!!.use { repo ->
+            assertEquals(
+                RecordHasher.fromRef(repo, pushed.headSha).mapValues { it.value.toMeta() },
+                SyncStateBookkeeping.readMeta(pushing.database, projectId, repo),
+            )
+        }
+    }
 }

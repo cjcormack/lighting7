@@ -157,6 +157,12 @@ parallel workers' threads hold no scope, so the cache lookup is this attribute r
 | MCP tool call | `mcp.server` span, `tools/call <tool>` | `McpProtocol` | under the relayed call's `mcp.relay` |
 | OSC message | `osc.message`, named by the address pattern it matched (`/lighting7/stack/{stack}/go`), else `unknown address` or `bad packet` | `OscHandler.handle`, on the OSC collector | `osc.resolve` (its DB spans), `osc.dispatch` (a GO's `cue.go`); tag `osc.outcome`, data `osc.queued_ms` (receipt to the collector) |
 
+A `sync.run` also carries **how long it held the writer connection**, the longest single hold in each phase, in
+milliseconds: `sync.writer_hold.snapshot_ms`, `…import_ms` (a pull's, or a venue version's), `…sync_state_ms`,
+`…reload_ms` (the show's, after a pull) and `…other_ms` (its config, log and conflict session). A phase that never
+took the writer has no value. A failed run has them too. `state/WriterHolds.kt` times them whether or not the run
+is sampled, from taking the connection to giving it back, and leaves out the wait for it.
+
 An HTTP call is continued from the caller's `sentry-trace` / `baggage` and named by its **route
 template** (`GET /api/rest/auth/reset/{token}`), never the raw path. A call no API route took — a
 404, or a path that fell through to the UI's catch-all — is dropped. Each call runs under a scope
@@ -211,7 +217,7 @@ one-minute interval that would be about 43,000 a month for one project.
 
 - **Database** (`telemetry/DbTracing.kt`). `State` hands Exposed a data source whose connections,
   taken while a span is active, open a `db.sql.transaction` span with `db.connection.acquire` — the
-  wait for a connection from either pool, the writer or the screen reads — as its first child; it
+  wait for a connection from any pool, the writer's or a read lane's — as its first child; it
   ends when Exposed gives the connection back. `DbTracing.StatementSpans`, registered once through
   `META-INF/services/org.jetbrains.exposed.v1.core.statements.GlobalStatementInterceptor`, adds a
   `db.sql.query` span per statement: the SQL with `?` for each parameter, and `db.rows_affected` for

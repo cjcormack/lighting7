@@ -20,8 +20,8 @@ import javax.sql.DataSource
 /**
  * Database spans (Sentry plan D5), built from Exposed rather than a JDBC spy. Each connection the
  * desk takes while a span is active opens a `db.sql.transaction` span, whose first child is
- * `db.connection.acquire` — the wait for a connection from either pool, the writer or the screen
- * reads — and which ends when Exposed gives the connection back; [StatementSpans] hangs a
+ * `db.connection.acquire` — the wait for a connection from any pool, the writer's or a read
+ * lane's — and which ends when Exposed gives the connection back; [StatementSpans] hangs a
  * `db.sql.query` span per statement under it.
  */
 object DbTracing {

@@ -16,7 +16,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
-/** The screen-read lane: its reads never wait for the writer, and never write. */
+/** The read lanes: their reads never wait for the writer or for each other, and never write. */
 class DbLanesTest {
     private lateinit var dir: Path
     private val pools = mutableListOf<AutoCloseable>()
@@ -27,8 +27,8 @@ class DbLanesTest {
         dir = Files.createTempDirectory("db-lanes-")
         val path = dir.resolve("lanes.db").toString()
         val writer = DbPools.writer(path).also(pools::add)
-        val reader = DbPools.reader(path).also(pools::add)
-        database = Database.connect(LanedDataSource(writer, reader))
+        val readers = DbPools.readers(path).onEach { pools.add(it.value) }
+        database = Database.connect(LanedDataSource(writer, readers))
         transaction(database) {
             exec("CREATE TABLE marks (n INTEGER)")
             exec("INSERT INTO marks VALUES (1)")
@@ -83,5 +83,46 @@ class DbLanesTest {
             }
         }
         assertEquals(1, count())
+    }
+
+    @Test
+    fun `a sync read runs while the writer and every screen read are held, and cannot write`() {
+        val held = CountDownLatch(1 + ReadLane.SCREENS.connections)
+        val release = CountDownLatch(1)
+        fun hold() = transaction(database) {
+            exec("SELECT count(*) FROM marks") { it.next() }
+            held.countDown()
+            release.await(10, TimeUnit.SECONDS)
+        }
+        val holders = listOf(thread { hold() }) +
+            List(ReadLane.SCREENS.connections) { thread { runBlocking { withContext(DbLane.screenRead()) { hold() } } } }
+        try {
+            assertTrue(held.await(5, TimeUnit.SECONDS))
+            val started = System.nanoTime()
+            assertEquals(1, DbLane.syncRead { count() })
+            assertTrue(System.nanoTime() - started < TimeUnit.SECONDS.toNanos(2), "the read waited for another lane")
+            assertFailsWith<Exception> { DbLane.syncRead { transaction(database) { exec("INSERT INTO marks VALUES (3)") } } }
+        } finally {
+            release.countDown()
+            holders.forEach { it.join() }
+        }
+        assertEquals(1, count())
+    }
+
+    @Test
+    fun `an operation's holds of the writer are timed by phase, and its reads on a lane are not`() {
+        val holds = WriterHolds()
+        runBlocking {
+            WriterHolds.measure(holds, "first") {
+                transaction(database) { exec("SELECT 1"); Thread.sleep(30) }
+                count()
+                DbLane.syncRead { transaction(database) { exec("SELECT 1"); Thread.sleep(200) } }
+                WriterHolds.phaseSuspending("second") { count() }
+                WriterHolds.phase("third") { DbLane.syncRead { count() } }
+            }
+            count()
+        }
+        assertEquals(setOf("first", "second"), holds.longest.keys)
+        assertTrue(holds.longest.getValue("first").inWholeMilliseconds in 30..199, "the longest one, not their sum or the lane's: ${holds.longest}")
     }
 }

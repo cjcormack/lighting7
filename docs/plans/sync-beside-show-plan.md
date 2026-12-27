@@ -136,8 +136,8 @@ A session that misses its target records the figure here and asks Chris before g
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
 | 1 | A reload finds what was running | in review | `claude/nice-gauss-qsrrux` | [#634](https://github.com/cjcormack/lighting7/pull/634) | 87929ca0 |
-| 2 | An edit during a sync is kept | in review | `claude/modest-rubin-xt9vmv` | | |
-| 3 | Reading off the write connection | planned | | | |
+| 2 | An edit during a sync is kept | in review | `claude/modest-rubin-xt9vmv` | [#635](https://github.com/cjcormack/lighting7/pull/635) | 058b6e01 |
+| 3 | Reading off the write connection | in review | `claude/sleepy-hypatia-0whx46` | | |
 | 4 | Pull only what changed | planned | | | |
 | 5 | Sending without taking | planned | | | |
 | 6 | Changes that wait | planned | | | |
@@ -243,6 +243,33 @@ Found in doing it:
 - **Docs:** `docs/database-engineering.md` (the pools), `docs/sync-engineering.md` (what holds the writer),
   `docs/observability-engineering.md` (the trace).
 - **Checks:** the full `./gradlew test` locally, since the lane reaches across packages.
+
+Found in doing it:
+
+- **Nothing the reads touch writes.** The export was taken on the read-only connection for a full fixture project and
+  matched the writer's, file for file.
+- **"Nothing new" needs a mark of its own.** Rows now keep different commits, so a run no longer asks whether they all
+  name HEAD. It asks whether `sync_configs.lastSyncedSha` is HEAD and there are rows. Only a run that finds this desk
+  and the remote equal asks: a push, pull or merge compares every row. A pull-only desk on an empty remote used to
+  record its own HEAD there with nothing agreed, and now records nothing.
+- **A row is also written when the repo has lost its commit**, as in a working tree made again. Left alone, an
+  older format's row would have nothing to be read from.
+- **A venue version's export moved too**, being the same read, and a venue pull's reads of the draft. A version coming in is timed as `import`.
+- **The import's own check still exports on the writer** the folders written since the snapshot. It runs only when there
+  were such writes, and is session 4's to narrow.
+- **A project's first sync can pass the limit.** It writes every `sync_state` row in one transaction: 37 to 81 ms for
+  *Sleeping Beauty*'s 9,245. In parts, a stop half way would leave records with no base, which the next run reads as
+  conflicts. A project added from its repo has its rows from the import, so its first sync doesn't do this.
+
+The longest single hold, on a copy of *Sleeping Beauty* (139 cues) syncing with a local repo in the cloud container:
+
+| Run | Before | After |
+|---|---|---|
+| Nothing new, 10 runs before and 15 after | 132 to 278 ms | 1 to 11 ms |
+| A push of 1 cue, 8 runs | 242 to 375 ms | 1 to 5 ms |
+| A push of 100 cues, 3 runs | 242 to 299 ms | 2 ms |
+
+The container was busier for the runs before, and for 5 of the 15 after, which include the 11 ms.
 
 ### Session 4 — Pull only what changed
 

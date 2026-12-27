@@ -3,10 +3,7 @@ package uk.me.cormack.lighting7.sync
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
-import org.jetbrains.exposed.v1.jdbc.transactions.transaction
-import org.jetbrains.exposed.v1.core.eq
-import uk.me.cormack.lighting7.models.DaoSyncState
-import uk.me.cormack.lighting7.models.DaoSyncStates
+import uk.me.cormack.lighting7.state.DbLane
 import uk.me.cormack.lighting7.state.State
 import uk.me.cormack.lighting7.sync.dto.InstallsJson
 import java.nio.file.Files
@@ -34,6 +31,9 @@ import uk.me.cormack.lighting7.models.nowUtc
  * The wipe-then-re-export strategy is what makes deletions show up: without it,
  * stale `cues/{uuid}.json` files would linger after a row is removed and `git
  * status` would report no change.
+ *
+ * The project is read on [DbLane.syncRead], in one transaction, so the commit is of one moment and nothing
+ * waits behind it. A write that commits after that read is the next snapshot's.
  */
 class SnapshotEngine(private val state: State) {
 
@@ -84,16 +84,12 @@ class SnapshotEngine(private val state: State) {
                 // every push.
                 val knownInstalls = readKnownInstalls(path)
                 workingTree.cleanTrackedFiles(path)
-                val exportResult = exporter.export(projectId, path, knownInstalls)
+                val exportResult = DbLane.syncRead { exporter.export(projectId, path, knownInstalls) }
 
                 // Derive tombstones: anything in `sync_state` not matched by a live
                 // record we just wrote gets a tombstone marker. Covers both freshly-deleted
                 // DB rows and carry-forward of tombstones pulled from previous syncs.
-                val syncStateKeys = transaction(state.database) {
-                    DaoSyncState.find { DaoSyncStates.project eq projectId }
-                        .map { RecordKey(it.tableName, it.recordUuid) }
-                        .toSet()
-                }
+                val syncStateKeys = SyncStateBookkeeping.keysOf(state.database, projectId)
                 exporter.writeTombstones(path, syncStateKeys - exportResult.liveKeys)
 
                 val stagedPaths = JGitClient.stageAllPaths(repo)

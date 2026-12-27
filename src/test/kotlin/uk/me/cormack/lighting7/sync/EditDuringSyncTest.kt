@@ -5,6 +5,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.eclipse.jgit.api.Git
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.dao.flushCache
+import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.After
 import org.junit.Before
@@ -16,6 +18,9 @@ import uk.me.cormack.lighting7.models.DaoShowRun
 import uk.me.cormack.lighting7.models.DaoShowRunMark
 import uk.me.cormack.lighting7.models.DaoShowRuns
 import uk.me.cormack.lighting7.models.DaoSyncConfig
+import uk.me.cormack.lighting7.models.DaoSyncConfigs
+import uk.me.cormack.lighting7.models.DaoSyncState
+import uk.me.cormack.lighting7.models.DaoSyncStates
 import uk.me.cormack.lighting7.models.ShowPhase
 import uk.me.cormack.lighting7.models.ShowRunKind
 import uk.me.cormack.lighting7.models.ShowRunMarkKind
@@ -27,6 +32,9 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -214,6 +222,56 @@ class EditDuringSyncTest {
         assertEquals(route.landsAt + 1, imports, "one more try, from a new snapshot")
         engine.beforeImport = null
         assertEquals(SyncOutcome.NO_OP, sync().outcome)
+    }
+
+    @Test
+    fun `an edit under way as the snapshot is read, and saved after, is kept`() {
+        val snapshot = SnapshotEngine(state)
+        val guard = EditGuard(state, projectId)
+        val (project, install, name) = install()
+        val writing = CountDownLatch(1)
+        val read = CountDownLatch(1)
+        guard.startTry()
+        val edit = thread {
+            transaction(state.database) {
+                stack("Target").name = "Edited"
+                TransactionManager.current().flushCache()
+                writing.countDown()
+                read.await(10, TimeUnit.SECONDS)
+            }
+        }
+        assertTrue(writing.await(5, TimeUnit.SECONDS))
+        val taking = thread { runBlocking { snapshot.snapshot(projectId, project, install, name, message = null) } }
+        // It logs on the writer once it has committed.
+        val tree = SyncWorkingTree(state).pathFor(project)
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (JGitClient.open(tree)?.use(JGitClient::head) == null && System.nanoTime() < deadline) Thread.sleep(5)
+        read.countDown()
+        listOf(edit, taking).forEach { it.join() }
+
+        JGitClient.open(tree)!!.use { repo ->
+            val standing = CommittedShow.at(repo, JGitClient.head(repo)!!.sha)
+            assertFailsWith<EditLanded> { transaction(state.database) { guard.check(standing, tree) } }
+        }
+    }
+
+    @Test
+    fun `sync_state reads as the agreed commit's tree after each route, its other rows left alone`() = onEachRoute { route ->
+        arrange(route)
+        delete("Doomed")
+        val firstSync = states().values.map { it.lastSyncedSha }.toSet()
+
+        run(route)
+
+        val agreed = transaction(state.database) { DaoProject[projectId].let { p -> DaoSyncConfig.find { DaoSyncConfigs.project eq p.id }.single().lastSyncedSha!! } }
+        val tree = JGitClient.open(SyncWorkingTree(state).pathFor(install().first))!!.use { RecordHasher.fromRef(it, agreed) }
+        assertEquals(tree.mapValues { it.value.toMeta() }, states().mapValues { SnapshotMeta(it.value.lastSyncedHash, it.value.lastSyncedIsDeleted) })
+        assertTrue(states().getValue(RecordKey("cueStacks", uuidOf("Target"))).lastSyncedSha in firstSync)
+        assertFalse(states().getValue(RecordKey("cueStacks", uuidOf(theirs(route)))).lastSyncedSha in firstSync)
+    }
+
+    private fun states(): Map<RecordKey, DaoSyncState> = transaction(state.database) {
+        DaoSyncState.find { DaoSyncStates.project eq projectId }.associateBy { RecordKey(it.tableName, it.recordUuid) }
     }
 
     @Test

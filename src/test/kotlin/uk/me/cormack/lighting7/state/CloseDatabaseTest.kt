@@ -56,6 +56,7 @@ class CloseDatabaseTest : RouteIntegrationTest() {
     fun `closing leaves the one file, holding the last write`() {
         write("INSERT INTO marks VALUES (1)")
         runBlocking { withContext(DbLane.screenRead()) { transaction(state.database) { exec("SELECT 1") } } }
+        DbLane.syncRead { transaction(state.database) { exec("SELECT 1") } }
         assertTrue(Files.exists(sidecar("-wal")), "a running desk has a WAL")
 
         assertTrue(state.closeDatabase())

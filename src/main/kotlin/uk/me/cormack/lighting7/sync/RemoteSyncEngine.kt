@@ -6,6 +6,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import org.eclipse.jgit.lib.Repository
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.core.eq
@@ -23,9 +24,8 @@ import uk.me.cormack.lighting7.models.DaoSyncConfigs
 import uk.me.cormack.lighting7.models.DaoSyncSession
 import uk.me.cormack.lighting7.models.DaoSyncSessionConflict
 import uk.me.cormack.lighting7.models.DaoSyncSessionConflicts
-import uk.me.cormack.lighting7.models.DaoSyncState
-import uk.me.cormack.lighting7.models.DaoSyncStates
 import uk.me.cormack.lighting7.state.State
+import uk.me.cormack.lighting7.state.WriterHolds
 import uk.me.cormack.lighting7.sync.auth.AuthResolver
 import uk.me.cormack.lighting7.sync.dto.FormatVersionJson
 import uk.me.cormack.lighting7.sync.dto.InstallsJson
@@ -34,6 +34,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.DurationUnit
 import uk.me.cormack.lighting7.models.nowUtc
 import uk.me.cormack.lighting7.models.toIsoUtc
 
@@ -41,7 +42,7 @@ import uk.me.cormack.lighting7.models.toIsoUtc
  * Cloud-sync remote engine. Three-way diffs the local DB and the remote tree at the
  * record level: disjoint edits auto-merge, same-record edits open a `sync_session` in
  * `CONFLICTS_PENDING` for the user to resolve via REST. After every terminal outcome
- * that advances local HEAD, [bootstrapSyncStateAtHead] rewrites per-record `sync_state`.
+ * that advances local HEAD, [bootstrapSyncStateAtHead] writes the per-record `sync_state` rows that changed.
  *
  * One [Mutex] per project guards `runSync` / `applySession` / `abortSession` against
  * concurrent invocation; conflict resolution is multi-step and racing it would be a
@@ -109,17 +110,24 @@ class RemoteSyncEngine(
         trigger: SyncTrigger,
     ): SyncRunResult = Tracing.transactionSuspending(TraceSampling.OP_SYNC_RUN, "sync.run") { span ->
         span?.setData("sync.trigger", trigger.name)
-        val kind = transaction(state.database) { DaoProject.findById(projectId)?.kind }
-        span?.setData("project.kind", kind?.name ?: "unknown")
-        val result = when (kind) {
-            // A venue syncs its published versions, never its draft (venue plan §3.4).
-            ProjectKind.VENUE -> runVenueSync(projectId, trigger)
-            ProjectKind.VENUE_VERSION -> throw SyncException(
-                SyncErrorCode.SYNC_DISABLED, "A venue version syncs as a tag of its venue's repo, never on its own.",
-            )
-            else -> withProjectLock(projectId, SyncLogEvent.RUN_FAILED) {
-                doRun(projectId, projectUuid, installUuid, installFriendlyName, trigger)
+        val holds = WriterHolds()
+        val result = try {
+            WriterHolds.measure(holds, SyncHoldPhase.OTHER) {
+                val kind = transaction(state.database) { DaoProject.findById(projectId)?.kind }
+                span?.setData("project.kind", kind?.name ?: "unknown")
+                when (kind) {
+                    // A venue syncs its published versions, never its draft (venue plan §3.4).
+                    ProjectKind.VENUE -> runVenueSync(projectId, trigger)
+                    ProjectKind.VENUE_VERSION -> throw SyncException(
+                        SyncErrorCode.SYNC_DISABLED, "A venue version syncs as a tag of its venue's repo, never on its own.",
+                    )
+                    else -> withProjectLock(projectId, SyncLogEvent.RUN_FAILED) {
+                        doRun(projectId, projectUuid, installUuid, installFriendlyName, trigger)
+                    }
+                }
             }
+        } finally {
+            for ((phase, held) in holds.longest) span?.setData(SyncHoldPhase.dataKey(phase), held.toDouble(DurationUnit.MILLISECONDS))
         }
         span?.setData("sync.outcome", result.outcome.name)
         result
@@ -349,11 +357,13 @@ class RemoteSyncEngine(
         val outcome = try {
             untilNoEditLands(guard) {
                 Tracing.spanSuspending("sync.export", "snapshot") {
-                    snapshotEngine.snapshot(
-                        projectId, projectUuid, installUuid, installFriendlyName,
-                        message = null,
-                        logNoop = trigger.logsIdleRuns,
-                    )
+                    WriterHolds.phaseSuspending(SyncHoldPhase.SNAPSHOT) {
+                        snapshotEngine.snapshot(
+                            projectId, projectUuid, installUuid, installFriendlyName,
+                            message = null,
+                            logNoop = trigger.logsIdleRuns,
+                        )
+                    }
                 }
                 withNumberClashes(withContext(Dispatchers.IO) {
                     val repo = JGitClient.open(workingTreePath)
@@ -376,7 +386,7 @@ class RemoteSyncEngine(
             transaction(state.database) {
                 val cfg = DaoSyncConfig.find { DaoSyncConfigs.project eq projectId }.firstOrNull()
                     ?: error("sync_config row vanished mid-sync for project $projectId")
-                cfg.lastSyncedSha = outcome.headSha
+                cfg.lastSyncedSha = outcome.agreedSha
                 cfg.lastSyncedAt = nowUtc()
             }
         }
@@ -517,7 +527,7 @@ class RemoteSyncEngine(
         return when (relation) {
             HistoryRelation.Equal -> {
                 val head = JGitClient.head(repo)?.sha ?: error("Equal classification with null HEAD")
-                bootstrapSyncStateAtHead(projectId, repo, head)
+                if (!SyncStateBookkeeping.isRecordedAt(state.database, projectId, head)) bootstrapSyncStateAtHead(projectId, repo, head)
                 SyncRunResult(SyncOutcome.NO_OP, pushed = 0, pulled = 0, replaced = 0, headSha = head, message = "Already in sync.", sessionId = null, conflictCount = 0)
             }
             HistoryRelation.RemoteAbsent -> {
@@ -580,13 +590,14 @@ class RemoteSyncEngine(
         if (!state.syncPushEnabled) {
             // Pull-only install: the commits stay local. sync_state is left where it is —
             // it records what this install and the remote last agreed on, and nothing new
-            // has been agreed — and lastSyncedSha names the remote tip for the same reason.
+            // has been agreed — and lastSyncedSha names the remote tip for the same reason,
+            // or nothing while the remote is empty.
             val remoteSha = repo.resolve(remoteBranchRef(branch))?.name
             return SyncRunResult(
                 SyncOutcome.NO_OP, pushed = 0, pulled = 0, replaced = 0,
                 headSha = remoteSha ?: headSha,
                 message = "$PUSH_DISABLED_PREFIX $ahead local commit(s) kept in the working tree.",
-                sessionId = null, conflictCount = 0,
+                sessionId = null, conflictCount = 0, agreedSha = remoteSha,
             )
         }
         val pushed = push(repo, branch, credentials)
@@ -799,39 +810,9 @@ class RemoteSyncEngine(
         )
     }
 
-    /**
-     * Read every project `sync_state` row into the `(hash, isDeleted)` map shape the
-     * three-way diff consumes. One trip to the DB per diff invocation.
-     *
-     * A row last synced at a commit older than [LegacyNames.SURFACE_GRAMMAR_FORMAT_VERSION] — the
-     * newest version that moved a record's words — holds the hash an older desk took of the record's
-     * raw bytes, which no longer match what [RecordHasher] takes of the same record in today's words;
-     * so its hash is taken again from that commit's file, and a record nobody touched since reads as
-     * unchanged on both sides rather than as a conflict.
-     */
-    private fun readSyncStateMeta(repo: Repository, projectId: Int): Map<RecordKey, SnapshotMeta> {
-        data class Row(val key: RecordKey, val sha: String, val meta: SnapshotMeta)
-        val rows = transaction(state.database) {
-            DaoSyncState.find { DaoSyncStates.project eq projectId }
-                .map { Row(RecordKey(it.tableName, it.recordUuid), it.lastSyncedSha, SnapshotMeta(it.lastSyncedHash, it.lastSyncedIsDeleted)) }
-        }
-        val olderFormat = HashMap<String, Boolean>()
-        fun olderFormat(sha: String) = olderFormat.getOrPut(sha) {
-            runCatching { JGitClient.readBlob(repo, sha, "formatVersion.json") }.getOrNull()
-                ?.let { runCatching { canonicalDecode(FormatVersionJson.serializer(), it).formatVersion }.getOrNull() }
-                ?.let { it < LegacyNames.SURFACE_GRAMMAR_FORMAT_VERSION } ?: false
-        }
-        return rows.associate { row ->
-            val rehashed = if (row.meta.isDeleted || RecordHasher.isMultiFileTable(row.key.tableName) || !olderFormat(row.sha)) {
-                null
-            } else {
-                (listOf(row.key.tableName) + LegacyNames.oldFolders(row.key.tableName)).firstNotNullOfOrNull { folder ->
-                    runCatching { JGitClient.readBlob(repo, row.sha, "$folder/${row.key.uuid}.json") }.getOrNull()
-                }?.let { SnapshotMeta(RecordHasher.recordHash(row.key.tableName, it), isDeleted = false) }
-            }
-            row.key to (rehashed ?: row.meta)
-        }
-    }
+    /** The three-way diff's base ([SyncStateBookkeeping.readMeta]). One trip to the DB per diff invocation. */
+    private fun readSyncStateMeta(repo: Repository, projectId: Int): Map<RecordKey, SnapshotMeta> =
+        SyncStateBookkeeping.readMeta(state.database, projectId, repo)
 
     /**
      * Import the merged tree, commit it as a two-parent merge, and push. Used both for the
@@ -1088,7 +1069,9 @@ class RemoteSyncEngine(
     /** Commit the show as it stands on top of HEAD, for a run that starts again. */
     private suspend fun snapshotAgain(projectId: Int, installUuid: UUID, installFriendlyName: String) {
         val projectUuid = transaction(state.database) { DaoProject[projectId].uuid }
-        snapshotEngine.snapshot(projectId, projectUuid, installUuid, installFriendlyName, message = null, logNoop = false)
+        WriterHolds.phaseSuspending(SyncHoldPhase.SNAPSHOT) {
+            snapshotEngine.snapshot(projectId, projectUuid, installUuid, installFriendlyName, message = null, logNoop = false)
+        }
     }
 
     private suspend fun exchangeAgain(
@@ -1510,13 +1493,12 @@ class RemoteSyncEngine(
     }
 
     /**
-     * Walk the working tree at [sha] and replace this project's `sync_state` rows so each
-     * entry exactly mirrors what's on disk. Called after every terminal outcome that
-     * advances HEAD (NO_OP, PUSHED, FAST_FORWARDED, MERGED). Bootstraps the table on the
-     * first Phase-5 sync after upgrading from Phase 4.
+     * Bring this project's `sync_state` rows to the tree at [sha], writing only those that read otherwise
+     * there ([SyncStateBookkeeping.bootstrapAt]). Called after every terminal outcome that advances HEAD
+     * (NO_OP, PUSHED, FAST_FORWARDED, MERGED); a project's first sync writes them all.
      */
     private fun bootstrapSyncStateAtHead(projectId: Int, repo: Repository, sha: String) =
-        SyncStateBookkeeping.bootstrapAt(state.database, projectId, repo, sha)
+        WriterHolds.phase(SyncHoldPhase.SYNC_STATE) { SyncStateBookkeeping.bootstrapAt(state.database, projectId, repo, sha) }
 
     /**
      * Fast-forward the local DB and git HEAD to the tip of [remoteRef].
@@ -1562,7 +1544,9 @@ class RemoteSyncEngine(
      */
     private fun importTree(projectId: Int, dir: Path, standing: CommittedShow, guard: EditGuard): List<CueNumberClash> {
         beforeImport?.invoke()
-        val clashes = importer.replaceFromWorkingTree(projectId, dir) { guard.check(standing, dir) }.numberClashes
+        val clashes = WriterHolds.phase(SyncHoldPhase.IMPORT) {
+            importer.replaceFromWorkingTree(projectId, dir) { guard.check(standing, dir) }.numberClashes
+        }
         guard.imported = true
         state.controlSurfaceBindingService.invalidate(projectId)
         afterImport?.invoke()
@@ -1648,7 +1632,7 @@ class RemoteSyncEngine(
         }
         if (!isActive) return
         try {
-            state.projectManager.switchProject(projectId, reload = true)
+            WriterHolds.phaseSuspending(SyncHoldPhase.RELOAD) { state.projectManager.switchProject(projectId, reload = true) }
         } catch (e: Exception) {
             logger.warn("Failed to hot-reload show after pull for project {}: {}", projectId, e.message)
         }
@@ -1694,6 +1678,20 @@ private fun RecordSnapshot.canonicalJsonForDisplay(): String? {
     return files.entries.sortedBy { it.key }.joinToString("\n") { it.value }
 }
 
+/** The phases a `sync.run` trace gives its longest hold of the writer connection in ([WriterHolds]). */
+internal object SyncHoldPhase {
+    const val SNAPSHOT = "snapshot"
+    const val IMPORT = "import"
+    const val SYNC_STATE = "sync_state"
+    const val RELOAD = "reload"
+
+    /** The run's own bookkeeping: its config, its log and a conflict session. */
+    const val OTHER = "other"
+
+    /** The span data key a [phase]'s longest hold is sent under, in milliseconds. */
+    fun dataKey(phase: String) = "sync.writer_hold.${phase}_ms"
+}
+
 /** Outcome of a successful sync run. The UI uses this to pick which toast/badge to show. */
 enum class SyncOutcome { NO_OP, PUSHED, FAST_FORWARDED, MERGED, CONFLICTS_PENDING }
 
@@ -1734,6 +1732,8 @@ data class SyncRunResult(
      * [message]. Empty for nearly every run.
      */
     val numberClashes: List<CueNumberClash> = emptyList(),
+    /** The commit this install and the remote now agree on, for `sync_configs.lastSyncedSha`; null for none. */
+    @Transient val agreedSha: String? = headSha,
 )
 
 @Serializable
