@@ -13,6 +13,8 @@ import org.slf4j.LoggerFactory
 import uk.me.cormack.lighting7.models.DaoProject
 import uk.me.cormack.lighting7.models.ProjectKind
 import uk.me.cormack.lighting7.models.sceneImageHashesOf
+import uk.me.cormack.lighting7.routes.CueRowKey
+import uk.me.cormack.lighting7.routes.cueRowKey
 import uk.me.cormack.lighting7.sync.MapSink
 import uk.me.cormack.lighting7.sync.ProjectExporter
 import uk.me.cormack.lighting7.sync.RESTORABLE_FOLDERS
@@ -21,7 +23,9 @@ import uk.me.cormack.lighting7.sync.RecordHasher
 import uk.me.cormack.lighting7.sync.RecordImage
 import uk.me.cormack.lighting7.sync.RecordKey
 import uk.me.cormack.lighting7.sync.SyncDispositions
+import uk.me.cormack.lighting7.sync.canonicalDecode
 import uk.me.cormack.lighting7.sync.canonicalEncode
+import uk.me.cormack.lighting7.sync.dto.CueAttributeAssignmentJson
 import uk.me.cormack.lighting7.sync.jsonObjectOrNull
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -257,14 +261,12 @@ class HistoryService(
             }
         }
         target.requestIds.add(origin.requestId)
+        val beside = beside(changes, history.records.orEmpty())
         for (change in changes) {
-            val held = target.changes[change.key]
-            if (held == null) {
-                target.changes[change.key] = Change(change.key, change.rowId, change.before, change.after)
-            } else {
-                held.after = change.after
-                held.rowId = change.rowId
-            }
+            val held = target.changes.getOrPut(change.key) { Change(change.key, change.rowId, change.before, change.after) }
+            held.after = change.after
+            held.rowId = change.rowId
+            beside[change.key]?.let { held.beside += it }
         }
         target.changes.values.removeAll { it.isNoOp }
         if (target.changes.isEmpty()) {
@@ -276,6 +278,36 @@ class HistoryService(
         val records = history.records.orEmpty()
         target.label = target.givenLabel ?: RecordLabeler.label(target.records) { records[it] }
         cap(history)
+    }
+
+    /**
+     * Each cue row of [changes] with the others that shared its place just before or just after them;
+     * [records] is the cache as they left it.
+     */
+    private fun beside(changes: List<Change>, records: Map<RecordKey, RecordImage>): Map<RecordKey, Set<RecordKey>> {
+        val before = changes.mapNotNull { change -> change.before?.let { CueRowPlace.of(change.key, it) }?.let { change.key to it } }.toMap()
+        val after = changes.mapNotNull { change -> change.after?.let { CueRowPlace.of(change.key, it) }?.let { change.key to it } }.toMap()
+        val changed = before.keys + after.keys
+        if (changed.isEmpty()) return emptyMap()
+        val others = rowsIn((before.values + after.values).toSet(), records) - changed
+        val beside = HashMap<RecordKey, MutableSet<RecordKey>>()
+        for (moved in listOf(before, after)) {
+            for (keys in (others + moved).entries.groupBy({ it.value }, { it.key }).values) {
+                if (keys.size > 1) for (key in keys) if (key in moved) beside.getOrPut(key, ::HashSet) += keys - key
+            }
+        }
+        return beside
+    }
+
+    /** The cue rows of [images] that fill one of [places]. */
+    private fun rowsIn(places: Set<CueRowPlace>, images: Map<RecordKey, RecordImage?>): Map<RecordKey, CueRowPlace> {
+        val cues = places.mapTo(HashSet()) { it.cueUuid }
+        val rows = LinkedHashMap<RecordKey, CueRowPlace>()
+        for ((key, image) in images) {
+            if (key.tableName != RecordFolders.CUE_ATTRIBUTE_ASSIGNMENTS || image == null || cues.none(image.json::contains)) continue
+            CueRowPlace.of(key, image)?.takeIf(places::contains)?.let { rows[key] = it }
+        }
+        return rows
     }
 
     /**
@@ -418,8 +450,8 @@ class HistoryService(
          */
         data class Conflict(val entry: HistoryEntry, val later: List<HistoryEntry>) : Plan
 
-        /** It would take away [record] while [by], which no entry it takes holds, still names it. */
-        data class InUse(val record: String, val by: String) : Plan
+        /** [record] cannot be moved for [reason], which no entry a conflict could name would answer. */
+        data class Blocked(val record: String, val reason: String) : Plan
 
         /** [entries], newest first, and the image each record it moves goes back to — null for one that goes. */
         data class Ready(val entries: List<HistoryEntry>, val targets: Map<RecordKey, RecordImage?>) : Plan
@@ -427,10 +459,11 @@ class HistoryService(
 
     /**
      * Plan an undo (§3.5): [entryId], or else [caller]'s newest entry not undone. Every record it holds
-     * must stand as it left it, and nothing may come to name a record it takes away or be gone from under
-     * one it puts back; otherwise the later entries that did so answer a [Plan.Conflict] — unless
-     * [backToHere], which takes them too, newest first: on the caller's own entry every later one of the
-     * caller's, and on anyone's the ones that collide, each with the entries that collide with it.
+     * must stand as it left it, and nothing may come to name a record it takes away, be gone from under
+     * one it puts back or have taken such a one's place ([CueRowPlace]); otherwise the later entries that
+     * did so answer a [Plan.Conflict] — unless [backToHere], which takes them too, newest first: on the
+     * caller's own entry every later one of the caller's, and on anyone's the ones that collide, each with
+     * the entries that collide with it.
      * Call inside the transaction that applies it, so no commit lands between the two.
      */
     internal fun planUndo(projectId: Int, entryId: String?, caller: String, backToHere: Boolean): Plan = synchronized(lock) {
@@ -448,8 +481,8 @@ class HistoryService(
         if (backToHere && entry.source.key == caller) later.filterTo(taken) { it.source.key == caller }
         // Every later entry that collides with what is taken, until none does.
         do {
-            val targets = undoTargets(taken, entries)
-            val grown = later.filter { it !in taken && collides(it, targets, records) }
+            val reach = Reach(undoTargets(taken, entries), records)
+            val grown = later.filter { it !in taken && collides(it, reach) }
             taken += grown
         } while (grown.isNotEmpty())
         val colliding = later.filter { it in taken }
@@ -462,6 +495,7 @@ class HistoryService(
         for (e in newestFirst.asReversed()) for (change in e.changes.values) standing[change.key] = change.after
         if (standing.any { (key, image) -> records[key]?.hash != image?.hash }) return Plan.Conflict(entry, colliding.asReversed())
         inUse(records, targets)?.let { return it }
+        placeTaken(targets, occupiers(records, targets, taken))?.let { return it }
         Plan.Ready(newestFirst, targets)
     }
 
@@ -475,49 +509,87 @@ class HistoryService(
         return targets
     }
 
-    /**
-     * Whether [later] collides with an undo putting [targets] back: it touches one of their records, a
-     * record it wrote links to one the undo takes away, or it took away a record one the undo puts back
-     * links to ([links]). One already gone from [records] is not taken away.
-     */
-    private fun collides(later: HistoryEntry, targets: Map<RecordKey, RecordImage?>, records: Map<RecordKey, RecordImage>): Boolean {
-        if (later.changes.keys.any(targets::containsKey)) return true
+    /** What an undo putting [targets] back moves, for [collides]: worked out once for every later entry. */
+    private class Reach(val targets: Map<RecordKey, RecordImage?>, records: Map<RecordKey, RecordImage>) {
+        /** The records it takes away; one already gone is not. */
         val leaving = targets.filter { (key, image) -> image == null && key in records }.keys.map(::Linked)
         val back = targets.mapNotNull { (key, image) -> image?.let { key to it } }
+        val places: Set<CueRowPlace> = placesFilled(targets, records).keys
+    }
+
+    /**
+     * Whether [later] collides with an undo of [reach]: it touches one of its records, a record it wrote
+     * links to one the undo takes away or fills the [CueRowPlace] of one it puts back there, or it took
+     * away a record one the undo puts back links to ([links]).
+     */
+    private fun collides(later: HistoryEntry, reach: Reach): Boolean {
+        if (later.changes.keys.any(reach.targets::containsKey)) return true
         return later.changes.values.any { change ->
             val after = change.after
             when {
-                after != null -> leaving.any { links(change.key, after.json, it) }
-                else -> Linked(change.key).let { gone -> back.any { (key, image) -> links(key, image.json, gone) } }
+                after != null -> (reach.places.isNotEmpty() && CueRowPlace.of(change.key, after) in reach.places) ||
+                    reach.leaving.any { links(change.key, after.json, it) }
+                else -> Linked(change.key).let { gone -> reach.back.any { (key, image) -> links(key, image.json, gone) } }
             }
         }
+    }
+
+    /**
+     * The records that would stand in the [CueRowPlace] of one that moving [entries] to [targets] puts
+     * there, each with that one: those left standing, and those put back with it. Two put back together
+     * may share a place they shared before ([Change.beside]), and so may one a [redo] puts beside a row
+     * that stood there when its entry was made.
+     */
+    private fun occupiers(
+        records: Map<RecordKey, RecordImage>,
+        targets: Map<RecordKey, RecordImage?>,
+        entries: Collection<HistoryEntry>,
+        redo: Boolean = false,
+    ): Map<RecordKey, RecordKey> {
+        val places = placesFilled(targets, records)
+        if (places.isEmpty()) return emptyMap()
+        fun stoodTogether(a: RecordKey, b: RecordKey) =
+            entries.any { e -> e.changes[a]?.beside?.contains(b) == true || e.changes[b]?.beside?.contains(a) == true }
+        val occupiers = LinkedHashMap<RecordKey, RecordKey>()
+        for ((key, place) in (rowsIn(places.keys, records) - targets.keys) + rowsIn(places.keys, targets)) {
+            val mayShare = redo || key in targets
+            places.getValue(place).firstOrNull { it != key && !(mayShare && stoodTogether(it, key)) }?.let { occupiers[key] = it }
+        }
+        return occupiers
+    }
+
+    /** The refusal where [occupiers] stand that no entry a conflict could name holds; null where there are none. */
+    private fun placeTaken(targets: Map<RecordKey, RecordImage?>, occupiers: Map<RecordKey, RecordKey>): Plan.Blocked? {
+        val key = occupiers.values.firstOrNull() ?: return null
+        return Plan.Blocked(RecordLabeler.name(key, targets[key]), "Something else has taken its place since")
     }
 
     /**
      * A record [targets] take away that a record they leave standing still links to, by uuid — one
      * written outside the history, or before it began — or null when there is none.
      */
-    private fun inUse(records: Map<RecordKey, RecordImage>, targets: Map<RecordKey, RecordImage?>): Plan.InUse? {
+    private fun inUse(records: Map<RecordKey, RecordImage>, targets: Map<RecordKey, RecordImage?>): Plan.Blocked? {
         val leaving = targets.filterValues { it == null }.keys.map(::Linked)
         if (leaving.isEmpty()) return null
         for ((key, image) in records) {
             if (targets.containsKey(key) && targets[key] == null) continue
             val json = (if (key in targets) targets[key] else image)?.json ?: continue
             val named = leaving.firstOrNull { links(key, json, it) }?.key ?: continue
-            return Plan.InUse(RecordLabeler.name(named, records[named]), RecordLabeler.name(key, targets[key] ?: image))
+            return Plan.Blocked(RecordLabeler.name(named, records[named]), "${RecordLabeler.name(key, targets[key] ?: image)} uses it")
         }
         for ((key, image) in targets) {
             if (key in records || image == null) continue
             val named = leaving.firstOrNull { links(key, image.json, it) }?.key ?: continue
-            return Plan.InUse(RecordLabeler.name(named, records[named]), RecordLabeler.name(key, image))
+            return Plan.Blocked(RecordLabeler.name(named, records[named]), "${RecordLabeler.name(key, image)} uses it")
         }
         return null
     }
 
     /**
      * Plan a redo (§3.5, D10): [entryId], or else [caller]'s most recently undone entry. The mirror of
-     * [planUndo]: every record it holds must stand as it found it, or the entries that moved it since
-     * answer a [Plan.Conflict] — the ones after it still standing, and the ones before it still undone.
+     * [planUndo]: every record it holds must stand as it found it and the place of every one it puts back
+     * be free, or the entries that moved or filled them since answer a [Plan.Conflict] — the ones after it
+     * still standing, and the ones before it still undone.
      */
     internal fun planRedo(projectId: Int, entryId: String?, caller: String): Plan = synchronized(lock) {
         val history = projects[projectId]
@@ -529,15 +601,17 @@ class HistoryService(
         }
         if (!entry.undone) return Plan.Empty(already = true)
         val moved = entry.changes.values.any { records[it.key]?.hash != it.before?.hash }
-        if (moved) {
+        val targets = entry.changes.values.associateTo(LinkedHashMap()) { it.key to it.after }
+        val occupiers = occupiers(records, targets, listOf(entry), redo = true)
+        if (moved || occupiers.isNotEmpty()) {
             val at = entries.indexOf(entry)
-            val keys = entry.changes.keys
+            val keys = if (moved) entry.changes.keys + occupiers.keys else occupiers.keys
             val colliding = entries.withIndex().filter { (i, e) ->
                 e !== entry && e.changes.keys.any(keys::contains) && (if (i > at) !e.undone else e.undone)
             }.map { it.value }
-            return Plan.Conflict(entry, colliding.asReversed())
+            if (moved || colliding.isNotEmpty()) return Plan.Conflict(entry, colliding.asReversed())
         }
-        val targets = entry.changes.values.associateTo(LinkedHashMap()) { it.key to it.after }
+        placeTaken(targets, occupiers)?.let { return it }
         inUse(records, targets)?.let { return it }
         Plan.Ready(listOf(entry), targets)
     }
@@ -634,6 +708,35 @@ class HistoryService(
          */
         private val LINKING_FOLDERS: Set<String> by lazy {
             RESTORABLE_FOLDERS - RecordFolders.CONTROL_SURFACE_BINDINGS - RecordFolders.SURFACE_JOBS
+        }
+
+        /**
+         * The place a cue's local row fills, which no other row may: the cue, and the row's identity
+         * within it. The database holds no such rule. A cue's layers, effects and script hooks have
+         * none, since it may hold two of one key.
+         */
+        private data class CueRowPlace(val cueUuid: String, val row: CueRowKey) {
+            companion object {
+                /** Null for a record of any other folder. */
+                fun of(key: RecordKey, image: RecordImage): CueRowPlace? {
+                    if (key.tableName != RecordFolders.CUE_ATTRIBUTE_ASSIGNMENTS) return null
+                    val row = canonicalDecode(CueAttributeAssignmentJson.serializer(), image.json)
+                    return CueRowPlace(row.cueUuid, cueRowKey(row.targetType, row.targetKey, row.attribute))
+                }
+            }
+        }
+
+        /**
+         * The places [targets] fill, each with the rows they put there. A row that already stands in its
+         * place in [records] fills no new one: an old cue may hold two rows of one.
+         */
+        private fun placesFilled(targets: Map<RecordKey, RecordImage?>, records: Map<RecordKey, RecordImage>): Map<CueRowPlace, List<RecordKey>> {
+            val places = HashMap<CueRowPlace, MutableList<RecordKey>>()
+            for ((key, image) in targets) {
+                val place = image?.let { CueRowPlace.of(key, it) } ?: continue
+                if (place != records[key]?.let { CueRowPlace.of(key, it) }) places.getOrPut(place, ::mutableListOf) += key
+            }
+            return places
         }
 
         /** A record another may link to, its uuid as the text a link carries. */
