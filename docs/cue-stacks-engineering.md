@@ -693,6 +693,10 @@ carries no colour state at all.
 A GO's fade moves two things over the same time and curve: each live cue's Tier 4 fade weight,
 which `CueCrossfadeDriver` ticks, and each of its FX's **envelope**, which ticks itself.
 
+A strobe does not fade between its bands: the side that is lit has it, and two lit sides change half way. A cue
+behind a closed shutter leaves its dimmer out of the fade
+([lighting-composition-model.md](lighting-composition-model.md) §"A strobe steps").
+
 ### The FX envelope
 
 `FxInstance.envelope` is an immutable `FxEnvelope` (`fx/FxEnvelope.kt`): a level, or a ramp

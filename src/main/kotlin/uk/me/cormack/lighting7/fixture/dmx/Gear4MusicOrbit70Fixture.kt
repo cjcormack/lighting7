@@ -148,6 +148,7 @@ sealed class Gear4MusicOrbit70Fixture(
         override val strobe = BandedStrobeChannel(
             transaction, universe, firstChannel + 6,
             strobeMin = STROBE_MIN, strobeMax = STROBE_MAX, fullOnValue = LED_OPEN,
+            rest = LED_OPEN,
         )
 
         @FixtureAttribute(category = AttributeCategory.COLOUR)

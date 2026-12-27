@@ -15,6 +15,7 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 
 | Item | What it proves | Origin |
 |---|---|---|
+| [`FU-MANUAL-STROBE-FADE`](#fu-manual-strobe-fade) | on the rig, an Orbit 70 fades up and down with no flicker, a MAC 250 and a Robe 575 follow their dimmers from the first moment to the last, and a cue with only a dimmer (and, on the RGBW Orbit, a colour) lights each of them | [Stepped channels](stepped-channels-plan.md) S1, 2026-12-27 |
 | [`FU-MANUAL-BACK-MOVE-IN-DARK`](#fu-manual-back-move-in-dark) | GO BACK from a cue lighting the FOH Revolutions leaves them still, a GO forward into a dark cue holds them until their move starts, and a cue that lights one with no position brings it up at neutral | [After panto](after-panto-plan.md) S1, 2026-12-23 |
 | [`FU-MANUAL-UV-GLOW`](#fu-manual-uv-glow) | the Hall's UV scene in `render_view`, its glows set through `set_scene`, matches a photo from the same seat: the UV flood's beam barely shows in haze, its pool is a dark violet, and only what is UV-painted glows, in the right colours and about as bright | [UV light](completed/uv-light-plan.md) S4, 2026-12-22 |
 | [`FU-MANUAL-SHOW-TIME`](#fu-manual-show-time) | a dress run of the show records its pre-show, both acts with their scenes, the interval and Down, and GO BACK changes nothing; the chip reads right at every width on the desk, a laptop and the phone runner; the run report shows Act 1's scenes against the performance average; a run synced to a second desk keeps its runs; a run not recorded leaves nothing; Claude answers how long Act 2 ran and tags tonight's run | [Show time](completed/show-time-plan.md) S5, 2026-12-08 |
@@ -196,6 +197,32 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 | [`FU-MANUAL-FX-TEMPLATE-PADS`](#fu-manual-fx-template-pads) | a palette that holds an FX is authored, busked and tracked exactly as a value palette is | FX templates, 2026-09-02 |
 | [`FU-MANUAL-BUSK-LAYOUT`](#fu-manual-busk-layout) | the page the operator built runs a show: banks, solo across all three kinds, and pads placed from elsewhere | Busk layout, 2026-09-05 |
 | [`FU-MANUAL-TEMPLATE-EMITTERS`](#fu-manual-template-emitters) | an explicitly-set white / amber / UV reaches the light, and a colour palette that names one refuses as a whole | Template emitters, 2026-09-09 |
+
+---
+
+## `FU-MANUAL-STROBE-FADE`
+
+**What it proves**: *a fade never runs a head through its strobes* (stepped-channels D1 to D3, D9): the shutter rests
+open, the lit side of a fade has the strobe, and a closed cue's dimmer adds nothing to it.
+
+**Why it is here**: `StrobeOnStageTest` reads the channels; the bands are the manuals', and only a real shutter
+shows one that is wrong.
+
+**Test**, on an Orbit 70, a MAC 250 and a Robe ColorSpot 575:
+
+1. GO a cue that sets only the dimmer, and red on the Orbit, which is RGBW and dark with no colour, over 5 s: each
+   head comes up with its dimmer from the start.
+2. Stop the stack over 5 s: each follows its dimmer to dark, the shutter never closing early or flashing.
+3. Do both again with a cue that also sets the shutter open.
+4. GO from a cue at full with a slow strobe to one at full and open, over 5 s: the strobe stops once, half way,
+   with no pulse or random flash. GO between a slow and a fast strobe: it speeds up.
+5. GO from a cue at full with the shutter closed to one at 20% and open, over 5 s: each head comes up from dark to
+   20%, with no flash. GO back: it fades to dark, then shuts.
+   Then stop a stack from an open cue over 10 s and, a second in, GO its closed one over 1 s: the head goes on fading
+   out and never brightens.
+6. Blackout with the heads lit: they go dark at once.
+
+10 minutes.
 
 ---
 

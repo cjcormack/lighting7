@@ -57,7 +57,7 @@ export function formatFamilyList(
  * property differently would file a Look under an attribute it cannot cover.
  *
  * Keep in step with that function. The two non-obvious arms: `strobe` is INTENSITY (an intensity
- * modulation, HTP like dimmer), and the extra emitters — amber, white, UV — are COLOUR, because
+ * modulation), and the extra emitters — amber, white, UV — are COLOUR, because
  * they are emitters of the same mixed colour and splitting them out would record half a look.
  *
  * `position` is the synthetic pan/tilt pair, which has no category of its own; it is handled by

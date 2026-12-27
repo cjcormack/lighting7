@@ -25,6 +25,7 @@ import uk.me.cormack.lighting7.models.DaoFixturePatch
 import uk.me.cormack.lighting7.models.DaoFixturePatches
 import uk.me.cormack.lighting7.models.DaoParkedChannel
 import uk.me.cormack.lighting7.models.DaoProject
+import uk.me.cormack.lighting7.models.DaoUniverseConfig
 import uk.me.cormack.lighting7.testsupport.FxTestSupport
 import uk.me.cormack.lighting7.testsupport.LocateTestSupport
 import uk.me.cormack.lighting7.testsupport.RouteIntegrationTest
@@ -192,6 +193,31 @@ class ProjectReloadCarryTest : RouteIntegrationTest() {
         assertTrue(changes.none { it.newValue == 0u.toUByte() }, "and never through zero: $changes")
         assertEquals(0u.toUByte(), fresh.getEffectiveValue(strandedDimmer), "hex-2 released to its base")
         assertTrue(fresh.changesTo(strandedDimmer).last().fadeMs > 0, "released on a fade, not a snap")
+    }
+
+    @Test
+    fun `a strobe the reload patches takes its resting value at once, while its dimmer comes up`() = runBlocking {
+        val (stackId, cueId) = transaction(state.database) {
+            val project = DaoProject.findById(projectId)!!
+            DaoFixturePatch.new {
+                this.project = project
+                universeConfig = DaoUniverseConfig.all().first()
+                fixtureTypeKey = "gear4music-orbit-70-13ch"
+                key = "orbit"
+                displayName = "orbit"
+                startChannel = 1
+                sortOrder = 1
+            }
+        }.let { seedStackWithDimmerCue("orbit", 200) }
+        state.show.cueStackManager.activateEntry(state, stackId, state.entryIdOf(cueId))
+        assertEquals(0u.toUByte(), mock().getEffectiveValue(7))
+
+        state.projectManager.switchProject(projectId, reload = true)
+
+        val fresh = mock()
+        assertEquals(248u.toUByte(), fresh.getEffectiveValue(7))
+        assertTrue(fresh.changesTo(7).none { it.fadeMs > 0 }, "the strobe never ramps: ${fresh.changesTo(7)}")
+        assertTrue(fresh.changesTo(6).last().fadeMs > 0, "the dimmer does: ${fresh.changesTo(6)}")
     }
 
     @Test

@@ -487,9 +487,11 @@ object AttributeChannelResolver {
         head: GroupableFixture,
         attribute: String,
         share: Double,
+        /** Take the step reached rather than the nearest one, as an intensity at a weight does. */
+        roundDown: Boolean = false,
     ): CueAssignmentResolver.AttributeValue? {
         val s = share.coerceIn(0.0, 1.0)
-        return valueAtShare(head, attribute) { span -> Math.round(span * s).toInt() }
+        return valueAtShare(head, attribute) { span -> if (roundDown) (span * s + 1e-6).toInt() else Math.round(span * s).toInt() }
     }
 
     /** The value [portion] picks out of a range spanning `span` DMX steps, for a slider or a grey colour. */

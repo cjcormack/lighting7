@@ -251,6 +251,7 @@ sealed class MartinMac250Fixture(
             max = STROBE_BAND_MAX,
             // The manual's band runs "strobe, fast → slow": a higher intensity is a lower value.
             fastToSlow = true,
+            rest = OPEN_DEFAULT,
         )
 
         @FixtureAttribute(category = AttributeCategory.DIMMER)

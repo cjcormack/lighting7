@@ -76,7 +76,7 @@ export type PaletteIntent =
  *
  * An allow-list, which is where "a template cannot carry a gobo" lives on this side too: the editor
  * offers these and nothing else, so the backend's refusal is a backstop rather than the only guard.
- * `strobe` is **intensity**, not beam — it is an intensity modulation, HTP like a dimmer.
+ * `strobe` is **intensity**, not beam — it is an intensity modulation.
  */
 export interface PaletteAttribute {
   attribute: string

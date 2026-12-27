@@ -33,7 +33,7 @@ enum class AttributeCategory(val defaultComposition: CompositionRule) {
     PAN_FINE(CompositionRule.LTP),
     TILT_FINE(CompositionRule.LTP),
     UV(CompositionRule.HTP),
-    STROBE(CompositionRule.HTP),
+    STROBE(CompositionRule.LTP),
     AMBER(CompositionRule.LTP),
     WHITE(CompositionRule.LTP),
     SPEED(CompositionRule.LTP),

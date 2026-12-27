@@ -283,7 +283,8 @@ private fun trimNumber(value: Double): String =
  *    lets a template's family be *derived* from its rows and still validated at write time.
  *
  * `strobe` sits under [AttributeFamily.INTENSITY], not BEAM, because that is where
- * `AttributeCategory.STROBE.family()` puts it: an intensity modulation, HTP like a dimmer.
+ * `AttributeCategory.STROBE.family()` puts it: an intensity modulation, reached for beside
+ * the level.
  *
  * [WHITE], [AMBER] and [UV] are **colour**, matching `AttributeCategory.WHITE.family()` — they are
  * emitters of the same mixed colour, so a template naming a hex and an amber is still one family and

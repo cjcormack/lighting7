@@ -157,7 +157,7 @@ describe('paletteIntent', () => {
     })
 
     it('puts strobe in intensity, not beam', () => {
-      // Mirrors `AttributeCategory.STROBE.family()`: an intensity modulation, HTP like a dimmer.
+      // Mirrors `AttributeCategory.STROBE.family()`: an intensity modulation.
       expect(paletteAttributeFor('strobe')?.family).toBe('INTENSITY')
       expect(paletteAttributesForFamily('INTENSITY').map((p) => p.attribute)).toEqual([
         'dimmer',

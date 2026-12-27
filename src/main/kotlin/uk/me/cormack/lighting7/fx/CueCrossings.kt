@@ -13,6 +13,9 @@ package uk.me.cormack.lighting7.fx
  * at the moment it lands. A cue already part way up when another begins to go starts with no share
  * against it, for the same reason: until then the higher of the two stood.
  *
+ * It also keeps the order the cues came and went in, for a strobe's step to tell which of them stood on a
+ * head together ([StrobeStep]).
+ *
  * Reads the cues' weights from [weights], which its owner writes; not thread-safe.
  */
 internal class CueCrossings(private val weights: Map<Int, Double>) {
@@ -27,6 +30,31 @@ internal class CueCrossings(private val weights: Map<Int, Double>) {
     /** Every cue in a fade, and whether it is going out. */
     private val leaving = HashMap<Int, Boolean>()
 
+    /** When each cue last began a fade, and when it last reached full: the count of such moments, not a time. */
+    private val turns = HashMap<Int, Int>()
+    private val stands = HashMap<Int, Int>()
+    private var moment = 0
+
+    /** When [cueId] last began to come in or go out, 0 for one that has done neither. */
+    fun turnedAt(cueId: Int): Int = turns[cueId] ?: 0
+
+    /** When [cueId] reached full, or turned to go before it had. Never, for one still coming in. */
+    fun stoodAt(cueId: Int): Int = if (leaving[cueId] == false) Int.MAX_VALUE else stands[cueId] ?: 0
+
+    /** The levels each cue going out has been left out of ([StrobeStep.shut]), where it stays out until it has gone. */
+    private val dark = HashMap<Int, HashSet<HeadIntensity.LevelAttribute>>()
+
+    /** [dark], by cue. */
+    val darkened: Map<Int, Set<HeadIntensity.LevelAttribute>> get() = dark
+
+    /** [cueId], going out, gives [level] no light from now on. */
+    fun darken(cueId: Int, level: HeadIntensity.LevelAttribute) {
+        dark.getOrPut(cueId) { HashSet(1) } += level
+    }
+
+    /** Whether [cueId] is in a fade that takes it off. */
+    fun leaves(cueId: Int): Boolean = leaving[cueId] == true
+
     /** Whether [cueId] crosses with any other cue. */
     fun crosses(cueId: Int): Boolean = sides.isNotEmpty() && cueId in sides
 
@@ -36,8 +64,15 @@ internal class CueCrossings(private val weights: Map<Int, Double>) {
     /** [cueIds] are in a fade, those of [out] going out: call before their new weights are written. */
     fun turn(cueIds: Collection<Int>, out: Set<Int>) {
         val turned = cueIds.filter { leaving[it] != (it in out) }
+        if (turned.isEmpty()) return
         for (cueId in turned) rebase(cueId)
-        for (cueId in turned) leaving[cueId] = cueId in out
+        moment++
+        for (cueId in turned) {
+            if (leaving[cueId] == false) stands[cueId] = moment
+            turns[cueId] = moment
+            dark.remove(cueId)
+            leaving[cueId] = cueId in out
+        }
         for (cueId in turned) {
             for ((other, otherLeaving) in leaving) {
                 if (otherLeaving == (cueId in out) || share(cueId, other) != null) continue
@@ -56,7 +91,11 @@ internal class CueCrossings(private val weights: Map<Int, Double>) {
     /** [cueId] is at full, its fade over: call once its weight says so. */
     fun arrive(cueId: Int) {
         if (leaving[cueId] == true) rebase(cueId)
-        leaving.remove(cueId)
+        if (leaving.remove(cueId) != null || cueId !in stands) {
+            stands[cueId] = ++moment
+            if (cueId !in turns) turns[cueId] = moment
+            dark.remove(cueId)
+        }
         follow(listOf(cueId))
         sides[cueId]?.keys?.filter { it !in leaving }?.forEach { part(cueId, it) }
     }
@@ -64,12 +103,18 @@ internal class CueCrossings(private val weights: Map<Int, Double>) {
     /** [cueId] has left the stage. */
     fun forget(cueId: Int) {
         leaving.remove(cueId)
+        turns.remove(cueId)
+        stands.remove(cueId)
+        dark.remove(cueId)
         sides[cueId]?.keys?.toList()?.forEach { part(cueId, it) }
     }
 
     fun clear() {
         sides.clear()
         leaving.clear()
+        turns.clear()
+        stands.clear()
+        dark.clear()
     }
 
     private fun part(a: Int, b: Int) {

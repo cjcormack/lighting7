@@ -32,7 +32,7 @@ enum class AttributeFamily {
  */
 fun AttributeCategory.family(): AttributeFamily = when (this) {
     // Intensity-shaped. STROBE lives here rather than in BEAM because it is an intensity
-    // modulation (HTP, like DIMMER) and operators reach for it alongside level, not
+    // modulation and operators reach for it alongside level, not
     // alongside gobos.
     AttributeCategory.DIMMER,
     AttributeCategory.STROBE,

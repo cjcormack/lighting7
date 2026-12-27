@@ -383,6 +383,7 @@ sealed class Fusion100SpotMkIIFixture(
             transaction, universe, firstChannel + 6,
             strobeMin = 10u, strobeMax = 245u, fullOnValue = 246u,
             zeroIntensityIsFullOn = true,
+            rest = 246u,
         )
 
         @FixtureAttribute("Colour", category = AttributeCategory.COLOUR)

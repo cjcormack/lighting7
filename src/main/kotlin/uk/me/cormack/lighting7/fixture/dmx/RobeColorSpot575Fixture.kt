@@ -450,6 +450,7 @@ sealed class RobeColorSpot575Fixture(
             strobeMax = STROBE_BAND_MAX,
             fullOnValue = OPEN_DEFAULT,
             max = STROBE_BAND_MAX,
+            rest = OPEN_DEFAULT,
         )
 
         @FixtureAttribute(category = AttributeCategory.DIMMER)
