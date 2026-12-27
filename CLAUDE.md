@@ -116,8 +116,11 @@ apply. **Locally, check what the change touches; the full suites run once, in CI
 PR (`.github/workflows/ci.yml`, see §"Git workflow"). A full local run before pushing only
 repeats CI, and the desktop app's Auto-fix wakes the session if CI fails.
 
-- **Backend:** `./gradlew compileTestKotlin`, then `./gradlew test --tests '<package>.*'` for
-  each package the change touches and each package that calls into it. A change to
+- **Backend:** `./gradlew compileTestKotlin`, then one `./gradlew :test` with a `--tests` filter for
+  each package the change touches. For `fx` and `routes`, which hold two fifths of the test files, and
+  for a package that only calls into the change, name the test classes that cover the changed behaviour
+  (`--tests '*CueStack*'`), not the package. A plan's `fx.*` says where to look and follows the same
+  rule. Write `:test`: plain `test` applies the filter to `launcher/` too and fails there. A change to
   `cloud-protocol/` is `./gradlew :cloud-protocol:check`: the root `test` does not reach it.
 - **Sidecar:** `go vet ./... && go test ./...` in `link/` (Go as `link/go.mod` names it), which CI's
   *Link* job runs with a static build and the licence gate over the modules it links.
@@ -125,6 +128,21 @@ repeats CI, and the desktop app's Auto-fix wakes the session if CI fails.
   seconds when warm), the Vitest files affected by changes since `origin/main`, and the licence gate
   (`npm run licences`). `.githooks/pre-commit` runs it when anything buildable under `frontend/`, or
   the licence data, is staged (enable it with `git config core.hooksPath .githooks`).
+
+**Wait on a slow command for at most 4 minutes at a time.** A subagent's prompt cache lasts 5
+minutes, and the turn after a longer wait pays to write its whole context again. Run anything that may
+take longer (most Gradle test runs in a cloud container) with `run_in_background`, its output going to
+a log that ends with its exit code, then poll:
+
+```bash
+# in the background
+./gradlew :test --tests '…' > "$LOG" 2>&1; echo "exit $?" >> "$LOG"
+# in the foreground with the tool's own timeout at 300000 ms (its default is 2 minutes),
+# repeated until it prints an exit line
+timeout 240 sh -c 'until grep "^exit " "$0"; do sleep 5; done' "$LOG"
+```
+
+Then read only the failures and the last lines of the log, not all of it.
 
 **Run the full suites locally** (`./gradlew test`, `npm run check`) when CI is a slow place to
 find out: a Gradle or build-config change, a sync `formatVersion` bump, a schema migration, or a
@@ -197,7 +215,7 @@ hand-off to anyone.
   applies unchanged**, one step at a time: "commit" commits on the branch, "push" pushes the
   branch, "open a PR" opens it (`gh pr create --base main`), and only "merge" or "land" merges
   it. `/verified-ship` does commit, push and open a PR on a passing gate, never merges;
-  `/next-session` then watches its PR and pushes fixes to it without asking (its §7). Never
+  `/next-session` then watches its PR until CI is green, pushing fixes to it without asking (its §7). Never
   enable auto-merge unless asked. PRs have no reviewers: it is a solo repo.
 
 ## Project Structure
@@ -361,64 +379,31 @@ ArtNet, Philips Hue, MCP and remote sessions through Lighting7 Cloud, OSC in, an
 
 ## Engineering Documentation
 
-For deeper technical details, see the docs in `docs/`:
+Read the doc for an area before changing it. They are long (some over 200 KB): grep for the heading you
+need and read that section, not the file. All are in `docs/`:
 
-- [Key Concepts](docs/key-concepts.md) - Fixtures, venues, attributes, scripts, DMX, FX and groups in one place, the common development tasks and the external integrations
-- [API Reference](docs/api-reference.md) - Every REST endpoint and WebSocket message by area, and what each refuses
-- [Database](docs/database-engineering.md) - SQLite and its pool, every schema migration and one-shot data step, and the time columns
-- [Glossary](docs/glossary.md) - One word per idea, its old names and MagicQ's word; `GlossaryVocabularyTest` and `glossary.test.ts` hold the label tables to its `done` rows
-- [Lighting7 Cloud](docs/cloud-engineering.md) - The desk's side of the cloud: the install key, adoption (RFC 8628's flow, polled by the backend) and unadopt, the two machine-local tables, `cloud.state`, the show-safety rules every cloud change keeps, and `FakeCloud`
-- [Cloud Protocol](docs/cloud-protocol.md) - `cloud-protocol/`: the control channel's envelope and messages, the adoption API's bodies, close and error codes, the install key's signing, the golden fixtures both repos test against, and the versioning rule
-- [Licensing](docs/licensing.md) - The desk's MIT licence, the licence gate, what it allows, how to add a dependency, and the audit that found artnet4j blocking MIT
-- [API Conventions](docs/api-conventions.md) - Kebab-case paths, plural collections with the list GET on the collection, one spelling for vocabulary enumerations, `?force=true` as the guard-override, and why unbounded lists are deliberate at desk scale
-- [Testing](docs/testing-engineering.md) - What makes the suite ~1 min rather than ~14 (the four changes, each load-bearing), the warm/cold script-cache regimes, why `build/test-data` is pinned, the tests that assert real elapsed time, and the order-dependence detector
-- [DMX Subsystem](docs/dmx-engineering.md) - Low-level DMX control architecture, ArtNet implementation, fading, transactions
-- [Fixture System](docs/fixtures-engineering.md) - Fixture abstractions, traits, attribute types, adding new fixtures
-- [Show & Scripts](docs/show-scripts-engineering.md) - Script compilation, caching, execution
-- [WebSocket Protocol](docs/websocket-engineering.md) - Real-time client communication, message types, update flow
-- [FX System](docs/fx-engineering.md) - Tempo-synchronized FX, Master Clock, FX types, blend modes
-- [Fixture Groups](docs/groups-engineering.md) - Type-safe groups, Orders, multi-element fixtures
-- [OSC](docs/osc-engineering.md) - OSC in from QLab: the fixed address set and its slugs, the explicit forms that land the same state however often they arrive, the `osc-1` receive thread, SLIP-framed TCP and their hand-off channel, replies, the allowlist, `/install/osc`, `osc.state` and the log
-- [MCP Server](docs/mcp-engineering.md) - MCP through Lighting7 Cloud's relay, adding a connector, the public listener that carries remote sessions, the remote hardening applied by port and the three policy switches, the protocol and its tools, and the script tools behind *Allow scripts*
-- [Cloud Sync](docs/sync-engineering.md) - Canonical JSON, UUID identity, machine-local overrides, per-project JGit working tree + snapshot flow, three-way diff + conflict sessions, Lighting7 Cloud's repos and their git tokens (Phases 1–5 of the cloud-sync plan, cloud-p2)
-- [Prompt Book](docs/prompt-book-engineering.md) - The script store, the text index the desk reads from each PDF with PDFBox (built in the background, a cache never synced or backed up) and its states, `GET …/prompt-book/text`, the one match rule and its shared vector, Claude's quoted places, and bookmarks: the record, its section rule, the MCP key, the rail's headings and *Add as stack marker*
-- [Check](docs/check-engineering.md) - One light at a time: the desk's one check, the `check` programmer owner and its one publish per change, *Alone*'s blackout rule, the *By bar* order and which way a bar runs, what ends it, and why Record, Update and undo never see it
-- [Show Time](docs/show-time-engineering.md) - A show's runs: the record and its marks, the show settings, runs syncing at v66, and the one folder set (`RecordFolders.LOGS`) that keeps them out of the history, the snapshot restore and the clone
-- [Composition Model](docs/lighting-composition-model.md) - The five tiers, and §"Looks, palettes and layers" for the cook step: a cue's ordered layers plus its local rows flatten to one contributor per (fixture, attribute) before the resolver, which is what makes within-cue precedence one rule for every attribute. Its §"A palette holds a value *or* an FX" is the D7 reversal and the three rules that keep it narrow
-- [Desk Screens](docs/desk-screens.md) - The two desk screens: the launcher's tray items, the `?window=` naming contract, why a desk screen must be opened at `http://localhost:8413/` (installation, Keyboard Lock and Window Management are all secure-context), and kiosk mode as a note
-- [Desk Accounts](docs/desk-accounts.md) - Desk-local users, the two roles and where they're enforced, cookie sessions + live 4401 revocation, the QR password reset, and the `RESET-ADMIN` break-glass recovery
-- [Windows Updates](docs/windows-updates.md) - The pinned MSI UpgradeCode, MSI version rules, `BuildInfo` in both jars, the GitHub release check, and the backend→launcher marker handshake that applies an update
-- [Undo and History](docs/undo-engineering.md) - The show history: the write origin each door sets (REST, WS, MCP, surface) and the `X-Desk-Window` / `X-History-Entry` headers, the per-project record cache, the journal interceptor that diffs each commit's folders inside the commit, entries and their 1.5 s merge, labels, untracked writes rebased into the journal, caps and clear points, and the restore: planning against the cache, conflicts and back-to-here, the confirm, the upsert and its exactness check, and what an undo sets off
-- [Observability](docs/observability-engineering.md) - Sentry: the install telemetry switch (`/install/telemetry`), what is sent and filtered, token scrubbing, why only `Application.module()` starts it, and tracing — where transactions start, the sampling tables (every inbound WS frame needs a row in `TraceSampling.WS_MESSAGES`), how to add a span and what is never traced, and metrics — the 30 s reporter, each metric's source and attributes, and how to add one; and the Art-Net stall watchdog, which reports a stalled transmit thread's stack and lock holder
+- **Start here:** [key-concepts](docs/key-concepts.md), [glossary](docs/glossary.md), [api-reference](docs/api-reference.md) (every endpoint and WS message), [api-conventions](docs/api-conventions.md)
+- **Output and rig:** [dmx](docs/dmx-engineering.md) (Art-Net, fades), [fixtures](docs/fixtures-engineering.md) (traits, adding a type), [groups](docs/groups-engineering.md), [patch-system](docs/patch-system-engineering.md)
+- **Playback:** [lighting-composition-model](docs/lighting-composition-model.md) (the five tiers, layers, palettes), [fx](docs/fx-engineering.md), [cues](docs/cues-engineering.md), [cue-stacks](docs/cue-stacks-engineering.md), [cue-triggers](docs/cue-triggers-engineering.md), [show](docs/show-engineering.md), [show-scripts](docs/show-scripts-engineering.md)
+- **Running a show:** [show-time](docs/show-time-engineering.md) (runs), [prompt-book](docs/prompt-book-engineering.md), [check](docs/check-engineering.md) (one light at a time), [undo](docs/undo-engineering.md) (history, restore)
+- **Control:** [midi-control-surface](docs/midi-control-surface-engineering.md), [osc](docs/osc-engineering.md) (QLab), [mcp](docs/mcp-engineering.md) (the public listener, script tools), [websocket](docs/websocket-engineering.md)
+- **Data and cloud:** [database](docs/database-engineering.md), [sync](docs/sync-engineering.md), [cloud](docs/cloud-engineering.md) (install key, adoption, show safety), [cloud-protocol](docs/cloud-protocol.md)
+- **The install:** [desk-accounts](docs/desk-accounts.md), [desk-screens](docs/desk-screens.md), [windows-updates](docs/windows-updates.md), [licensing](docs/licensing.md)
+- **Quality:** [testing](docs/testing-engineering.md), [observability](docs/observability-engineering.md) (Sentry; every inbound WS frame needs a row in `TraceSampling.WS_MESSAGES`)
 
 ## Windows updates — the load-bearing constants
 
-Three things in this area are silent when they break, so they get a mention here rather than only
-in `docs/windows-updates.md`:
+These break silently. The reasons are in [docs/windows-updates.md](docs/windows-updates.md); read it before
+touching any of them.
 
-- **`windowsUpgradeUuid` (`build.gradle.kts`) must never change.** It is the MSI UpgradeCode.
-  Without it jpackage mints a *random* one per build, and Windows Installer then treats each MSI
-  as an unrelated product — installing side by side rather than upgrading, with a green build and
-  no error. That was the original bug. `verifyWindowsInstaller` reads the UpgradeCode back out of
-  the finished `.msi` and asserts it; don't delete that on the grounds the flag is obviously being
-  passed. It reads the **installer**, not the WiX jpackage generates — the generated `main.wxs`
-  only ever says `UpgradeCode="$(var.JpProductUpgradeCode)"`, so grepping the sources for the UUID
-  can never succeed.
-- **`:generateBuildInfo` is one task feeding two jars.** `lighting7.jar` and `launcher.jar` must
-  report the same version byte-for-byte; a mismatch means an update that reinstalls itself
-  forever. Don't "simplify" it into a per-module generator.
-- **`UpdateMarkerWriter.SCHEMA` (backend) and `UpdateMarker.SCHEMA` (launcher) are two constants
-  in two modules.** Nothing but `UpdateMarkerRoundTripTest` keeps them equal — it round-trips the
-  writer through the reader in one JVM, which is the only place the two halves meet before a real
-  Windows box.
-
-Update eligibility is **both** gates, always: `channel == release` *and* a packaged install *and*
-Windows. Never gate on a version-string heuristic — the packaged default is `1.0.0` while
-`project.version` is `0.0.1`, so any heuristic is wrong in both directions.
-
-`/api/rest/update` is deliberately **not** wrapped in `adminOnly {}`: that wrapper is method-blind,
-and `GET /update/status` should be readable by an operator. Actions call `requireAdmin()` per
-handler, the same split `PUT /install` uses.
+- **`windowsUpgradeUuid` (`build.gradle.kts`) must never change**, and `verifyWindowsInstaller`, which
+  reads it back out of the finished `.msi`, must stay.
+- **`:generateBuildInfo` is one task feeding two jars.** Never split it into a per-module generator.
+- **`UpdateMarkerWriter.SCHEMA` and `UpdateMarker.SCHEMA` must match**; only `UpdateMarkerRoundTripTest`
+  holds them together.
+- **Updates are offered only on `channel == release`, a packaged install and Windows, all three.** Never
+  gate on a version string.
+- **`/api/rest/update` is not wrapped in `adminOnly {}`**: its actions call `requireAdmin()` each.
 
 ## Follow-ups
 

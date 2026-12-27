@@ -76,7 +76,13 @@ forwards it to the backend in the environment alongside `LIGHTING7_DATA_DIR`.
 
 Eligibility is **both** gates, always: `channel == release` **and** the install is packaged **and**
 the host is Windows. Without the channel gate a locally built `packageWindows` MSI is a genuinely
-packaged install and would immediately offer to msiexec over itself.
+packaged install and would immediately offer to msiexec over itself. A version-string heuristic is no
+substitute: the packaged default is `1.0.0` while `project.version` is `0.0.1`, so it would be wrong in
+both directions.
+
+`/api/rest/update` is deliberately **not** wrapped in `adminOnly {}`. That wrapper is method-blind, and
+an operator should be able to read `GET /update/status`, so each action calls `requireAdmin()` itself, the
+same split `PUT /install` uses.
 
 | Build | version | channel | install kind | offers updates? |
 |---|---|---|---|---|
@@ -141,6 +147,10 @@ port to discover, and a shared secret so no other local process could stop the d
 surface for no benefit over a loop that already runs. Having the backend spawn `msiexec` itself is
 unworkable: the launcher and compiler-server child are still holding files, with no ordering
 guarantee against the installer.
+
+`UpdateMarkerWriter.SCHEMA` (backend) and `UpdateMarker.SCHEMA` (launcher) are two constants in two
+modules, and only `UpdateMarkerRoundTripTest` keeps them equal. It round-trips the writer through the
+reader in one JVM, the only place the two halves meet before a real Windows box.
 
 The marker is **`.properties`, not JSON**, and that is the choice that keeps the launcher small:
 `java.util.Properties` is in `java.base`, `LauncherMain` already reads `compiler-server.properties`
