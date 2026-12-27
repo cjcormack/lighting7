@@ -1,6 +1,7 @@
 import { lightingApi } from './lightingApi'
 import {
   buildProgrammerChannelMap,
+  restingStrobes,
   type DescriptorsByTarget,
   type ResolvableEntry,
   type SidebandChannel,
@@ -92,18 +93,25 @@ function createFanOut() {
      * values alone treats absent as 0, sees no change, and never wakes anyone — so a cue holding a
      * dimmer at full would keep painting full after the operator zeroed it in a blind programmer,
      * which is the exact case this feature exists to preview.
+     *
+     * `absent` is what a channel neither map holds reads.
      */
-    notifyChanged(before: ReadonlyMap<string, number>, after: ReadonlyMap<string, number>) {
+    notifyChanged(
+      before: ReadonlyMap<string, number>,
+      after: ReadonlyMap<string, number>,
+      absent: (key: string) => number = () => 0,
+    ) {
       for (const [key, value] of after) {
         if (!before.has(key) || before.get(key) !== value) byChannel.notify(key, value)
       }
-      // A key that vanished has dropped to 0. An entry being cleared is exactly as visible a
+      // A key that vanished has dropped to what it reads unheld. An entry being cleared is exactly as visible a
       // change as one being set, and a subscriber that never hears about it keeps painting a
       // value the programmer no longer holds.
       for (const key of before.keys()) {
-        if (!after.has(key)) byChannel.notify(key, 0)
+        if (!after.has(key)) byChannel.notify(key, absent(key))
       }
     },
+    notify: byChannel.notify,
   }
 }
 
@@ -123,7 +131,8 @@ export interface ProgrammerLike {
  *
  * A channel the programmer doesn't hold reads **0**, which is the agreed reading of "programmer
  * only": an empty programmer shows an empty stage, and a fixture given intensity but no position
- * sits at pan/tilt 0 rather than borrowing a position from the wire.
+ * sits at pan/tilt 0 rather than borrowing a position from the wire. A strobe channel reads its resting value,
+ * since 0 closes some shutters ([restingStrobes]).
  *
  * `getDescriptors` is a callback rather than a value because the patch can change under a live
  * stage; call [DerivedChannelSource.refresh] once it starts returning something new.
@@ -138,6 +147,8 @@ export function createProgrammerChannelSource(
 ): DerivedChannelSource {
   const fanOut = createFanOut()
   let values = new Map<string, number>()
+  let rests: ReadonlyMap<string, number> = new Map()
+  const unheld = (key: string) => rests.get(key) ?? 0
   let lastEntries: ProgrammerChannelState['entries'] | null = null
   let lastChannels: ProgrammerChannelState['channels'] | null = null
   // A forced rebuild recomputes the map over new descriptors: a replacement, not a move.
@@ -161,18 +172,25 @@ export function createProgrammerChannelSource(
     if (!force && state.entries === lastEntries && state.channels === lastChannels) return
     lastEntries = state.entries
     lastChannels = state.channels
-    const next = buildProgrammerChannelMap(state.entries.values(), state.channels, getDescriptors())
+    const descriptors = getDescriptors()
+    const next = buildProgrammerChannelMap(state.entries.values(), state.channels, descriptors)
     const before = values
+    const beforeRests = rests
     values = next
-    fanOut.notifyChanged(before, next)
+    if (force) rests = restingStrobes(descriptors)
+    fanOut.notifyChanged(before, next, unheld)
+    if (!force) return
+    for (const key of new Set([...beforeRests.keys(), ...rests.keys()])) {
+      if (!before.has(key) && !next.has(key) && beforeRests.get(key) !== rests.get(key)) fanOut.notify(key, unheld(key))
+    }
   }
 
   const upstream = programmer.subscribe(() => rebuild(false))
   rebuild(true)
 
   return {
-    get: (universe, channelNo) => values.get(`${universe}:${channelNo}`) ?? 0,
-    getByKey: (key) => values.get(key) ?? 0,
+    get: (universe, channelNo) => values.get(`${universe}:${channelNo}`) ?? unheld(`${universe}:${channelNo}`),
+    getByKey: (key) => values.get(key) ?? unheld(key),
     holds: (key) => values.has(key),
     subscribeToChannel: fanOut.subscribe,
     refresh: () => {

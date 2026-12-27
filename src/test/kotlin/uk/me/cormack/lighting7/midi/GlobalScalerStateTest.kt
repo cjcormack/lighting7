@@ -6,6 +6,7 @@ import uk.me.cormack.lighting7.dmx.Universe
 import uk.me.cormack.lighting7.fixture.DmxFixture
 import uk.me.cormack.lighting7.fixture.FixtureAttribute
 import uk.me.cormack.lighting7.fixture.FixtureType
+import uk.me.cormack.lighting7.fixture.FixtureTypeRegistry
 import uk.me.cormack.lighting7.fixture.AttributeCategory
 import uk.me.cormack.lighting7.fixture.dmx.China2CellLedBlinderFixture
 import uk.me.cormack.lighting7.fixture.dmx.DmxSlider
@@ -17,8 +18,10 @@ import uk.me.cormack.lighting7.fixture.dmx.ShehdsLed19RgbwFixture
 import uk.me.cormack.lighting7.fixture.dmx.ShowSoundLedBeamRingFixture
 import uk.me.cormack.lighting7.fixture.attribute.WhiteMix
 import uk.me.cormack.lighting7.fixture.trait.WithColour
+import uk.me.cormack.lighting7.fixture.trait.WithStrobe
 import uk.me.cormack.lighting7.models.GRAND_MASTER_FULL
 import uk.me.cormack.lighting7.models.ProjectScalerStateSnapshot
+import uk.me.cormack.lighting7.show.DbFixtureLoader
 import uk.me.cormack.lighting7.show.Fixtures
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -78,6 +81,27 @@ class GlobalScalerStateTest {
         scaler.toggleBlackout()
         assertFalse(scaler.blackoutEnabled.value)
         assertEquals(200u.toUByte(), controller.getEffectiveValue(1))
+    }
+
+    @Test
+    fun `blackout closes a strobe that rests open`() {
+        val heads = listOf("gear4music-orbit-70-13ch", "martin-mac-250-mode-4", "robe-color-spot-575-mode-2", "fusion-100-spot-mkii-15ch")
+            .mapIndexed { i, typeKey -> FixtureTypeRegistry.instantiateByTypeKey(typeKey, Universe(0, 0), "head-$i", typeKey, 1 + i * 40) }
+        val fixtures = Fixtures()
+        val controller = MockDmxController(Universe(0, 0))
+        fixtures.register(removeUnused = true) {
+            addController(controller)
+            heads.forEach { addFixture(it) }
+        }
+        val scaler = GlobalScalerState(fixtures)
+        scaler.attach()
+        for (head in heads) for ((ch, level) in DbFixtureLoader.restLevelsOf(head)) controller.setValue(ch, level, 0)
+        val strobes = heads.map { ((it as WithStrobe).strobe as DmxSlider).channelNo }
+
+        scaler.toggleBlackout()
+        assertEquals(listOf(0, 0, 0, 0), strobes.map { controller.getEffectiveValue(it).toInt() })
+        scaler.toggleBlackout()
+        assertEquals(listOf(248, 35, 35, 246), strobes.map { controller.getEffectiveValue(it).toInt() })
     }
 
     @Test

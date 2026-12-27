@@ -481,6 +481,7 @@ internal fun buildCueAssignmentsForCue(
             // colour is a fact about each member's class, and a mixed group may disagree.
             bundleRole = bundleRoleOf(fixture, attribute),
             colourIsIntensity = HeadIntensity.colourIsIntensity(fixture, attribute),
+            strobe = StrobeHead.of(fixture, attribute),
             // The stored row's own target, group or fixture, whichever member this copy landed on.
             sourceTarget = target,
         )

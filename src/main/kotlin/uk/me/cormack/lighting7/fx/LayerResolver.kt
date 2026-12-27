@@ -364,9 +364,40 @@ class LayerResolver(
     fun fallbackFor(target: FxTarget, fixture: GroupableFixture, fixtureKey: String): FxOutput {
         // A colour chase on a wheel head falls back to what the wheel holds ([FxTarget.on]).
         val landed = target.on(fixture)
+        dimmerSharing(landed, fixture, fixtureKey)?.let { return fallbackFor(it, fixture, fixtureKey) }
         return if (programmer.blind) cueLayerFor(landed, fixture, fixtureKey)
         else composeOver(landed, fixture, fixtureKey, programmer)
     }
+
+    /**
+     * The dimmer on [target]'s own channel ([SharedStrobe]) when [target] is a strobe neither a cue nor
+     * the programmer sets: the channel is then the dimmer's, so releasing the strobe returns it.
+     */
+    private fun dimmerSharing(target: FxTarget, fixture: GroupableFixture, fixtureKey: String): FxTarget? {
+        if (target !is SliderTarget) return null
+        val shared = SharedStrobe.of(fixture)?.takeIf { it.strobe == target.attribute } ?: return null
+        if (cueLayer.index[fixtureKey]?.containsKey(target.attribute) == true) return null
+        if (programmerSets(fixtureKey, target.attribute)) return null
+        return SliderTarget(fixtureKey, shared.dimmer)
+    }
+
+    /**
+     * The strobe that has the channel [dimmer] shares with it ([SharedStrobe]), so must follow a write of the
+     * dimmer: one a cue sets, or one the programmer sets above the dimmer's range. Null where the
+     * programmer sets the dimmer, which then has it.
+     */
+    internal fun strobeOver(dimmer: String, fixture: GroupableFixture, fixtureKey: String): FxTarget? {
+        val shared = SharedStrobe.of(fixture)?.takeIf { it.dimmer == dimmer } ?: return null
+        if (programmerSets(fixtureKey, dimmer)) return null
+        val strobe = SliderTarget(fixtureKey, shared.strobe)
+        if (cueLayer.index[fixtureKey]?.containsKey(shared.strobe) == true) return strobe
+        if (!programmerSets(fixtureKey, shared.strobe)) return null
+        val level = (fallbackFor(strobe, fixture, fixtureKey) as? FxOutput.Slider)?.value ?: return null
+        return strobe.takeIf { level.toInt() > shared.dimmerMax }
+    }
+
+    private fun programmerSets(fixtureKey: String, attribute: String): Boolean =
+        !programmer.blind && programmer.get(fixtureKey, attribute) != null
 
     /**
      * What Local holds for [target] on [fixture] over the cue layer, without FX: a surface's readback

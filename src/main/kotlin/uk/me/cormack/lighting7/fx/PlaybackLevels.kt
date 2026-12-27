@@ -3,6 +3,7 @@ package uk.me.cormack.lighting7.fx
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import uk.me.cormack.lighting7.fixture.AttributeCategory
 import uk.me.cormack.lighting7.fixture.CompositionRule
 import uk.me.cormack.lighting7.midi.AttributeChannelResolver
 import uk.me.cormack.lighting7.midi.Heads
@@ -106,7 +107,9 @@ class PlaybackLevels internal constructor(
             val byWeight = colourIsIntensity ||
                 (rule.takeUnless { it == CompositionRule.UNSET } ?: category.defaultComposition) == CompositionRule.HTP
             val share = if (byWeight) 1.0 else level.weight
-            val value = AttributeChannelResolver.levelAttributeValue(head.fixture, key.attribute, share) ?: return@mapNotNull null
+            val value = AttributeChannelResolver.levelAttributeValue(
+                head.fixture, key.attribute, share, roundDown = category == AttributeCategory.STROBE,
+            ) ?: return@mapNotNull null
             CueAssignmentResolver.Assignment(
                 cueId = level.cueId,
                 priority = priority,
@@ -119,6 +122,7 @@ class PlaybackLevels internal constructor(
                 value = value,
                 bundleRole = bundleRoleOf(head.fixture, key.attribute),
                 colourIsIntensity = colourIsIntensity,
+                strobe = StrobeHead.of(head.fixture, canonicalAttributeName(key.attribute)),
             )
         }
     }

@@ -426,9 +426,10 @@ Each attribute's composition rule is declared by its category. Categories are de
 
 | Category | Default rule | Reasoning |
 |---|---|---|
-| `DIMMER`, `UV`, `STROBE` | `HTP` (max) | Intensity-like. Stacking two cues should brighten the output, matching operator expectation across every surveyed pro console. |
+| `DIMMER`, `UV` | `HTP` (max) | Intensity-like. Stacking two cues should brighten the output, matching operator expectation across every surveyed pro console. |
 | `COLOUR`, `AMBER`, `WHITE` | `LTP` | Blending colour between stacked cues produces mud. Last-applied-wins matches industry convention for non-intensity. |
 | `PAN`, `TILT`, `PAN_FINE`, `TILT_FINE` | `LTP` | Two positions don't meaningfully combine. |
+| `STROBE` | `LTP`, stepped (§"A strobe steps") | The channel is a list of bands, so a higher number is another setting, not more of one. |
 | `SPEED`, `SETTING`, `OTHER`, `ATMOSPHERE` | `LTP` | Discrete or control parameters. |
 
 Fixture authors can override the category default per-attribute via `@FixtureAttribute(composition = CompositionRule.LTP)` (or `HTP`). Rare but supported — for example, a fixture whose DIMMER-classed channel is really a shutter enum would override to LTP.
@@ -1706,7 +1707,7 @@ layer rules of §"A press is per target"; nothing makes a new one.
 
 ## Tier 5 — Baseline / defaults
 
-Per-fixture baseline values: typically 0 (blackout) for intensity-like channels, 127 (centred) for pan/tilt where the fixture profile specifies. The "rest state" seen when no other tier contributes. A slider's baseline is its `DmxSlider.rest`, 0 except where a type says otherwise: the Equinox UV Power Flood's rows rest at 255, so its master alone lights it (`docs/fixtures-engineering.md` §"DmxSlider").
+Per-fixture baseline values: typically 0 (blackout) for intensity-like channels, 127 (centred) for pan/tilt where the fixture profile specifies. The "rest state" seen when no other tier contributes. A slider's baseline is its `DmxSlider.rest`, 0 except where a type says otherwise: the Equinox UV Power Flood's rows rest at 255, so its master alone lights it, and a strobe that is closed at 0 rests at its open value, so a cue that sets only a dimmer lights the head (`docs/fixtures-engineering.md` §"DmxSlider").
 
 ## Scenery — beside the tiers
 
@@ -1756,10 +1757,11 @@ Blind's staging and the routes are in `docs/cue-stacks-engineering.md` §"Scener
 
 When a cue transitions (outgoing → incoming), each attribute's Tier 4 contribution crossfades according to a per-category rule:
 
-- **Sliders** (`DIMMER`, `UV`, `STROBE`, `PAN`, `TILT`, `PAN_FINE`, `TILT_FINE`, `AMBER`, `WHITE`, `SPEED`): linear interpolation between outgoing and incoming values, weighted by fade progress.
+- **Sliders** (`DIMMER`, `UV`, `PAN`, `TILT`, `PAN_FINE`, `TILT_FINE`, `AMBER`, `WHITE`, `SPEED`): linear interpolation between outgoing and incoming values, weighted by fade progress.
 - **Colour** (`COLOUR`): linear interpolation in RGB space. HSV / LAB modes reserved for future.
 - **Settings** (`SETTING`, `OTHER`): snap at 50% fade progress. Discrete enums don't interpolate.
 - **Position** (pan / tilt pair): linear pan / tilt, as a slider.
+- **Strobe** (`STROBE`, slider or setting): steps, by which side is lit (§"A strobe steps").
 
 A stack's **Move in dark** is how a head arrives already in place: dark heads on the output are moved ahead of the cue that lights them, by a contributor of the stack's
 own in Tier 4, at its live priority + 500, which holds the target cue's rows while the head is dark and
@@ -1800,6 +1802,49 @@ when another begins to go starts with no share against it, since until then the 
 
 A palette or Look pad's hold makes its key `LTP` (§"The busk layout"), so it stands over a crossfade whether
 above or below it.
+
+### A strobe steps
+
+A strobe channel is closed, open, strobe, pulse and random laid end to end, so a fade between two of them in a
+straight line runs the head through every one between. `StrobeStep` steps it instead, for a GO, a GO BACK, a
+follow, a stop, one stack handing over to another and a replacing stack:
+
+- **The lit side has the strobe.** Where one side of the fade is dark, the head keeps the other's strobe for the
+  whole fade. With both lit it changes half way, and with neither, except that a closed side then keeps the head
+  closed.
+- **A closed cue's level is left out of the fade.** A fade has two ends, the stage before it and after it, and at
+  each one shutter is on the head: the topmost stack's that sets a strobe there, else the channel's rest. A cue going
+  out is at the first end, one coming in at the last, and one standing at both. Its rows on the head's level attributes
+  count only if the shutter is open at an end it is at, and as 0 otherwise (`StrobeStep.shut`). So a GO from dimmer 255
+  and closed to dimmer 50 and open fades from 0 to 50 with the shutter open, and the reverse fades to 0, then lands closed
+  at 255. A cue with no strobe is closed by the one it lands on, whatever is going out above it, and one closed
+  stack handing over to another, either way in rank, keeps the head shut over a lit one.
+- **A closed cue that has landed stays out while the head is open**: where its stack's release still shows, the head
+  has the release's strobe and level until that ends, then shuts with the cue's dimmer as stored. A cue standing behind
+  a head that is closed always sends its stored level, and a strobe standing in a higher stack opens the head to it. A
+  replacing stack part way in leaves out what it covers by the end it is not at.
+- **Which cues shared an end** is the order they came and went in, which `CueCrossings` keeps. A closed cue that began to
+  go before another did has uncovered it. A cue left out as it goes out stays out until it has gone, though the cue that
+  closed on it goes first (`CueCrossings.darkened`).
+- **An FX the closed cue runs on a level is not left out**: it still paints, at its own fade.
+- **Two values in one declared band blend** by weight: a slow strobe speeds up to a fast one. A strobe stored as
+  a setting never blends.
+- **A side is dark** when its strobe is in a `CLOSED` band or its level is 0. Its level is what its own cue gives
+  the head on the attributes `HeadIntensity` calls levels, an element's parent and a parent's elements included,
+  or an FX the cue runs on one of them. A cue that sets no level takes it from the other stacks and presses on
+  the head. A head with no level channel counts as lit.
+- **A side with no strobe** has the one that composes beneath: a lower stack's, else the channel's rest. A stop is
+  a fade to that side, so with nothing beneath the strobe holds until the light has gone.
+- **Across stacks the latest GO wins**, and steps over what the stacks below it compose to. A playback fader on a
+  strobe sends the raw value at its level, over every stack's.
+- **The Wash 42's strobe is on its dimmer's channel** (`SharedStrobe`). A side with no strobe there leaves the
+  channel to the dimmer, and one that sets a strobe is lit by it. While neither a cue nor the programmer sets the
+  strobe, the key falls back to the dimmer's value.
+
+A strobe row carries what its head's channel is (`Assignment.strobe`, a `StrobeHead`: the bands, the rest and the
+level attributes), resolved where the row is built, because the resolver never sees a fixture. The FX come from
+the engine through `FadeWeights.levelFx`. The programmer's fades, a row's own fade and *Update stage* still ramp
+the channel ([stepped-channels-plan.md](plans/stepped-channels-plan.md) session 2).
 
 ### Per-row fade time
 
@@ -1844,7 +1889,8 @@ takes a weight-scaled `max` or sum, so with **more than one** contributor on an 
 an attribution approximation. That is fine for provenance and not fine for timing (cue A's 3 s fade
 would time a value cue B supplied), so a genuinely blended HTP bucket snaps. A *single-contributor*
 HTP bucket does not, and must not: `DIMMER` is HTP, so treating every HTP key as sourceless would
-mean a Look's fade-up never faded.
+mean a Look's fade-up never faded. A strobe with more than one contributor snaps too, since the ramp would run the
+head through the bands between the two cues' strobes.
 
 Settings (discrete wheels) always snap, as they do for every other fade. On the programmer side one
 publish carries the whole gesture — `ProgrammerWriter.republishKeys` takes a per-key fade map, so a

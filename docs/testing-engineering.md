@@ -625,3 +625,18 @@ allocates ~2-3 MB a time, so GC lands inside the timed window at this repeat cou
 The five tick scenarios were run either side and are flat, as they must be: C8 touches no tick
 path. `TypedParams`' cache fix is the one part of C8 that *is* per-tick, and it is invisible here —
 it only bites an FX whose colour parameter is blank, which no benchmark rig has.
+
+**2026-12-27, cloud container (4 cores), JDK 25** — a strobe steps across a fade (stepped-channels session 1).
+Median of three runs each side, alternated in one sitting. The rig has no strobe rows, so it shows what the change
+costs a fade that has none:
+
+```
+[crossfade] before p50=675µs mean=861µs allocBytes/frame=826303
+[crossfade] after  p50=617µs mean=678µs allocBytes/frame=842174
+```
+
+With a strobe row for each of the 168 heads in both cues, added to the rig for the measurement only (two runs a
+side), p50 went from 1175 and 1229 µs to 846 and 938 µs: a stepped strobe is written when it changes, not every
+frame. With the outgoing cue's 168 shutters closed, so that its dimmers are left out of the fade, p50 was 1325, 1434
+and 1358 µs against 1051, 1231 and 1137 µs for the same rig open (three alternated runs, a later and slower
+sitting), and allocation about 1090 kB a frame against 930 kB.

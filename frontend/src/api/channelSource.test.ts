@@ -100,6 +100,37 @@ describe('createProgrammerChannelSource', () => {
     expect(source.holds('0:1')).toBe(true)
   })
 
+  describe('a strobe closed at 0', () => {
+    const strobe = { ...sliderProp('strobe', 'strobe', chan(8)), rest: 248 }
+    const ORBIT = descriptorsByTarget([makeFixture('orbit', [sliderProp('dimmer', 'dimmer', chan(7)), strobe])])
+
+    it('reads its resting value while the programmer leaves it alone', () => {
+      const source = createProgrammerChannelSource(fake.programmer, () => ORBIT)
+      const heard = vi.fn()
+      source.subscribeToChannel('0:8', heard)
+      expect(source.getByKey('0:8')).toBe(248)
+      expect(source.get(0, 8)).toBe(248)
+      expect(source.holds('0:8')).toBe(false)
+      expect(source.getByKey('0:7')).toBe(0)
+
+      fake.set({ entries: entryMap({ targetKey: 'orbit', attribute: 'strobe', value: '0' }) })
+      expect(source.getByKey('0:8')).toBe(0)
+      fake.set({ entries: entryMap() })
+      expect(source.getByKey('0:8')).toBe(248)
+      expect(heard.mock.calls).toEqual([[0], [248]])
+    })
+
+    it('is heard once the patch lands', () => {
+      let descriptors = descriptorsByTarget([])
+      const source = createProgrammerChannelSource(fake.programmer, () => descriptors)
+      const heard = vi.fn()
+      source.subscribeToChannel('0:8', heard)
+      descriptors = ORBIT
+      source.refresh()
+      expect(heard.mock.calls).toEqual([[248]])
+    })
+  })
+
   it('notifies only the channels that changed', () => {
     const source = createProgrammerChannelSource(fake.programmer, () => DESCRIPTORS)
     const red = vi.fn()

@@ -104,6 +104,7 @@ class CascadePublisher internal constructor(
                 val fallback = layerResolver.fallbackFor(target, fixture, key.targetKey)
                 target.resetToFallback(fixture, fallback, perKeyFadeMs[key] ?: fadeMs)
                 wrote = true
+                republishStrobeOver(key.attribute, fixture, key.targetKey)
             } catch (e: Exception) {
                 throttle.log("cascade-publish-${key.targetKey}.${key.attribute}", e) {
                     "FX engine: failed to publish cascade for ${key.targetKey}.${key.attribute}"
@@ -198,6 +199,7 @@ class CascadePublisher internal constructor(
                 }
                 target.resetToFallback(fixture, fallback, fadeMs, restage?.curve ?: EasingCurve.LINEAR)
                 wrote = true
+                republishStrobeOver(attribute, fixture, fixtureKey)
             } catch (e: Exception) {
                 throttle.log("layer4-publish-$fixtureKey.$attribute", e) {
                     "FX engine: failed to publish Layer 4 for $fixtureKey.$attribute"
@@ -233,6 +235,12 @@ class CascadePublisher internal constructor(
         }
 
         if (wrote) transaction.apply()
+    }
+
+    /** Put back the strobe standing on [attribute]'s own channel, which a write of [attribute] has just covered. */
+    private fun republishStrobeOver(attribute: String, fixture: GroupableFixture, fixtureKey: String) {
+        val strobe = layerResolver.strobeOver(attribute, fixture, fixtureKey) ?: return
+        strobe.resetToFallback(fixture, layerResolver.fallbackFor(strobe, fixture, fixtureKey))
     }
 
     /** The attributes that write [fixtureKey]'s pan and tilt channels, `position` first; empty where it has no position. */

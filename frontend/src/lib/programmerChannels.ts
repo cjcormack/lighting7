@@ -66,6 +66,22 @@ export function descriptorsByTarget(fixtures: Iterable<Fixture>): DescriptorsByT
 }
 
 /**
+ * What each strobe channel off 0 sits at when nothing holds it, by channel key: a shutter that is closed at 0
+ * rests open, so the programmer's dimmer alone lights the head.
+ */
+export function restingStrobes(descriptors: DescriptorsByTarget): Map<string, number> {
+  const out = new Map<string, number>()
+  for (const attributes of descriptors.values()) {
+    for (const attribute of attributes) {
+      if (attribute.type === 'slider' && attribute.category === 'strobe' && attribute.rest) {
+        out.set(channelMapKey(attribute.channel), attribute.rest)
+      }
+    }
+  }
+  return out
+}
+
+/**
  * The channels one programmer entry drives, or an empty array when it drives none.
  *
  * Empty covers three cases, all correct as "contributes nothing to the picture": the target has no

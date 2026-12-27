@@ -9,11 +9,11 @@ class CompositionRuleTest {
     fun `HTP categories from the spec`() {
         assertEquals(CompositionRule.HTP, AttributeCategory.DIMMER.defaultComposition)
         assertEquals(CompositionRule.HTP, AttributeCategory.UV.defaultComposition)
-        assertEquals(CompositionRule.HTP, AttributeCategory.STROBE.defaultComposition)
     }
 
     @Test
     fun `LTP categories from the spec`() {
+        assertEquals(CompositionRule.LTP, AttributeCategory.STROBE.defaultComposition)
         assertEquals(CompositionRule.LTP, AttributeCategory.COLOUR.defaultComposition)
         assertEquals(CompositionRule.LTP, AttributeCategory.AMBER.defaultComposition)
         assertEquals(CompositionRule.LTP, AttributeCategory.WHITE.defaultComposition)

@@ -38,7 +38,7 @@ Agreed with Chris, 2026-12-23.
 
 | # | Decision |
 |---|---|
-| D1 | **The four types that are closed at 0 rest open.** A cue need not mention the shutter: one that sets only a dimmer lights the head. |
+| D1 | **The four types that are closed at 0 rest open.** A cue need not mention the shutter: one that sets only a dimmer lights the head (an Orbit 70, which is RGBW, once it also has a colour). |
 | D2 | **The lit side decides when a strobe steps.** In a fade between two settings, if one side is dark the head keeps the lit side's strobe for the whole fade. If both are lit, it changes half way, as a gobo does. A side is dark when its level is 0 or its shutter is closed. A side that sets no strobe counts as what composes beneath it: the strobe another running stack sets on the head, else resting. |
 | D3 | **Two values inside one setting still fade:** a slow strobe speeds up to a fast one. |
 | D4 | **The latest strobe wins.** When two running stacks both set a strobe on one head, the latest GO wins, as with colour. STROBE becomes latest-takes-precedence. |
@@ -46,6 +46,7 @@ Agreed with Chris, 2026-12-23.
 | D6 | **A slider that is really a list always steps:** control mode, pattern, macro, static colour. Any other slider fades as now. One test lists every slider in the library and which kind it is, so a new type has to say. |
 | D7 | **A fade that ramps one channel steps at once, and to closed at the end.** That is a programmer fade, a Look's or row's own fade, and *Update stage*. |
 | D8 | **The Wash 42 is an exception to D1.** Its dimmer and strobe share one channel, so it does not rest open, and where a cue sets no strobe the channel stays the dimmer's. |
+| D9 | **A closed cue's dimmer is left out of a fade.** Extends D2, chosen by Chris on 2026-12-27 in session 1's review. A cue behind a closed shutter gives no light, so in every fade D2 covers its level counts as 0: a GO from dimmer 255 and closed to dimmer 50 and open fades cleanly from 0 to 50, and the reverse fades 50 to 0, then lands closed with its stored dimmer. Without it the head flashed near full as the open side took the shutter. Whose shutter counts: at each end of a fade, before it and after it, one is on the head, the topmost stack's that sets a strobe there, and a cue's level counts only at an end where that one is open. So a cue with no strobe is closed by the one it lands on, two closed stacks handing over keep a head dark over a lit one, and a closed cue that lands while its stack's release still runs adds nothing until the release ends. A cue left out as it goes out stays out until it has gone. A cue standing behind a closed shutter, or one that a higher strobe opens, sends its dimmer as stored, and another cue or stack that lights the head keeps its own level. Declined: staying shut until half way, and keeping the flash. |
 
 This plan's own:
 
@@ -54,7 +55,8 @@ This plan's own:
   one of those levels counts as lighting it. A head with no level channel counts as lit, as it does for Move
   in dark. A side whose cue sets no level takes it from beneath, as D2 does a strobe, so a head another stack
   still lights is not dark.
-- **P2. Neither side lit: the step is at half way**, unseen.
+- **P2. Neither side lit: the step is at half way**, unseen. Where one side is closed the head stays closed for
+  the whole fade, so an FX the closed cue runs on its dimmer (which D9 does not leave out) lights nothing.
 - **P3. "Setting" means a declared band.** Two bands that do the same thing, such as the Orbit's five open
   ones, are still two settings; a step between them shows nothing.
 - **P4. No stored show changes shape.** Nothing here needs a schema step or a sync version.
@@ -67,6 +69,7 @@ This plan's own:
 | Stopping a stack | D2 and D3, against what composes beneath. With nothing there, the strobe holds until the light has gone, then rests open | 1 |
 | A stack handing over to another, and a replacing stack | D2 and D3, between the stack and what it takes over from or covers | 1 |
 | A playback fader | On a dimmer it never touches the strobe, which rests open under it. On a strobe it still picks the raw value, which now wins outright over every stack's strobe, closed included (D4) | 1 |
+| A reload bringing the rig up, as a venue Update does | A strobe goes to its new value at once, with the other channels fading | 1 |
 | Blackout, or the grand master at 0 | Sends 0 to a strobe channel, as now | none |
 | Iris, frost, speed and list sliders in any of the cue fades above | D5 and D6 | 2 |
 | Programmer fade, a Look's or row's own fade, *Update stage* | D7 | 2 |
@@ -98,7 +101,7 @@ before an earlier one.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | Shutters rest open, and a GO steps | planned | | | |
+| 1 | Shutters rest open, and a GO steps | in review | `claude/dazzling-rubin-vtcgcb` | | |
 | 2 | Every other channel and fade | planned | | | |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
@@ -169,6 +172,9 @@ Each PR's description says its own.
   (session 1). Low on its travel is closed on the four types: the first third of a Robe's fader shuts a head the
   cue has lit, where today the cue's open wins. It follows from D4 and the fader picking the raw value.
 - **An idle strobe channel on the four types reads 248, 35 or 246** in the DMX sheet, not 0 (session 1).
+- **A stored FX on one of the four types' strobes in Max or Add now starts from the open value**, 248, 35 or 246,
+  not 0 (session 1). On an Orbit 70 a Max FX does nothing unless a cue lowers the strobe, and an Add one runs up to
+  255. A Replace FX, the default, is unchanged.
 - **A list-type slider jumps half way through a fade** where it ran through its programs (session 2).
 
 ## 7. Explicitly out of scope
@@ -183,6 +189,6 @@ Each PR's description says its own.
 ## 8. Verification
 
 - **Session 1:** on the rig, an Orbit fades up and down with no flicker, a MAC 250 and a Robe 575 follow their
-  dimmers from the first moment to the last, and a cue with only a dimmer lights each of them.
+  dimmers from the first moment to the last, and a cue with only a dimmer lights each of them (for the Orbit, a dimmer and a colour).
 - **Session 2:** clearing a strobing head over 2 seconds stops the strobe and fades the light, and a Shehds'
   control mode changes once in a fade.

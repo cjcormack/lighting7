@@ -208,7 +208,7 @@ class FixtureCommandsRoutesTest : RouteIntegrationTest() {
         state.show.parkManager.park(0, 42, 0u)
         assertEquals(CommandOutput.Ended.INTERRUPTED, withTimeout(2_000) { mac.done.await() })
         assertNull(state.show.commandOutput.runningOn("mac"))
-        assertEquals(0, out(40), "the shutter is handed back, not left in the reset band")
+        assertEquals(35, out(40), "the shutter is handed back to its resting open, not left in the reset band")
 
         // And the command's own channel: a lock-out park at idle on the Revolution's dedicated channel.
         val rev = assertIs<CommandOutput.Outcome.Started>(state.show.commandOutput.run("rev", "resetPanTilt")).running

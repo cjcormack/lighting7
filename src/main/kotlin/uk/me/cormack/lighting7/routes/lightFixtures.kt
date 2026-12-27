@@ -235,6 +235,8 @@ data class SliderAttributeDescriptor(
      * what each range of the channel does to the light. Null on every other slider.
      */
     val strobeBands: List<StrobeBandInfo>? = null,
+    /** What the channel sits at when nothing holds it (`DmxSlider.rest`), or null for 0. */
+    val rest: Int? = null,
     /**
      * On one of the fixture's own timing channels (`@FixtureAttribute.timing`, fixture optics plan
      * D14), the families it stretches — `POSITION`, `BEAM`, `COLOUR` or `ALL`. Null on every other

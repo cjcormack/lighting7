@@ -289,6 +289,8 @@ export type SliderAttributeDescriptor = {
   /** A `strobe` slider's bands, in DMX order (`@FixtureAttribute.strobe`, fixture-optics plan D12):
    *  what each range of the channel does to the light. Decoded by `lib/strobeBands.ts`. */
   strobeBands?: StrobeBand[]
+  /** What the channel sits at when nothing holds it. Absent is 0. */
+  rest?: number
   /** One of the fixture's own **timing channels** (`@FixtureAttribute.timing`, fixture-optics plan
    *  D14) — the families it stretches. Null or absent on every other slider. Read by
    *  `lib/travel.ts`; the desk sends the channel as composed. */

@@ -191,6 +191,8 @@ internal object CueComposer {
         val reference: java.util.UUID? = null,
         /** See [CueAssignmentResolver.Assignment.colourIsIntensity]. */
         val colourIsIntensity: Boolean = false,
+        /** See [CueAssignmentResolver.Assignment.strobe]. */
+        val strobe: StrobeHead? = null,
     )
 
     private data class Key(val targetKey: String, val attribute: String)
@@ -393,6 +395,7 @@ internal object CueComposer {
                 sourceTarget = row.sourceTarget,
                 reference = row.reference,
                 colourIsIntensity = row.colourIsIntensity,
+                strobe = row.strobe,
             )
         }
         clearLayerFineUnder(localRows, acc)
@@ -416,6 +419,7 @@ internal object CueComposer {
                 sourceTarget = c.sourceTarget,
                 reference = c.reference,
                 colourIsIntensity = c.colourIsIntensity,
+                strobe = c.strobe,
             )
         }
         return FullCook(
@@ -798,6 +802,7 @@ internal object CueComposer {
                 bundleRole = bundleRoleOf(p.fixture, attribute),
                 sourceTarget = p.sourceTarget,
                 colourIsIntensity = HeadIntensity.colourIsIntensity(p.fixture, attribute),
+                strobe = StrobeHead.of(p.fixture, attribute),
             )
         }
         val aims = LinkedHashMap<String, AimStage>()

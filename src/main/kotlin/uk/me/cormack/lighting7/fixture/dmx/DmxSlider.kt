@@ -19,7 +19,7 @@ import uk.me.cormack.lighting7.fixture.attribute.Slider
  * @param max Maximum allowed value (clamped on set)
  * @param rest What the channel sits at when nothing holds it: its Tier 5 baseline, and what a newly
  *             patched fixture's buffer starts at. 0 on almost every channel; a UV Power Flood's rows
- *             rest at full so its master alone lights it.
+ *             rest at full so its master alone lights it, and a strobe closed at 0 rests open.
  */
 open class DmxSlider(
     val transaction: ControllerTransaction?,

@@ -41,6 +41,9 @@ import kotlin.math.roundToInt
  *                              instead of the slowest strobe.
  * @param fastToSlow The band's fastest rate is at [strobeMin]: intensity runs
  *                   down the band rather than up it.
+ * @param rest What the channel sits at when nothing holds it. A type that is closed at 0 rests at
+ *             [fullOnValue], so a cue that sets only a dimmer lights the head; `StrobeBandsTest`
+ *             holds the library to it.
  */
 open class BandedStrobeChannel(
     transaction: ControllerTransaction?,
@@ -52,7 +55,8 @@ open class BandedStrobeChannel(
     max: UByte = 255u,
     private val zeroIntensityIsFullOn: Boolean = false,
     private val fastToSlow: Boolean = false,
-) : DmxSlider(transaction, universe, channelNo, max = max), Strobe {
+    rest: UByte = 0u,
+) : DmxSlider(transaction, universe, channelNo, max = max, rest = rest), Strobe {
     override fun fullOn() {
         value = fullOnValue
     }

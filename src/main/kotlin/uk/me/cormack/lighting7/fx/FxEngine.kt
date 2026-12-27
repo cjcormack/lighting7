@@ -359,6 +359,41 @@ class FxEngine(
         return covered
     }
 
+    /** Every running cue effect by the (fixtureKey, attribute) it covers, stamped as [FxCoverageSnapshot] is. */
+    private class CueFxCoverageSnapshot(
+        val byKey: Map<Pair<String, String>, List<FxInstance>>,
+        val fxListEpoch: Long,
+        val structureVersion: Long,
+    )
+
+    @Volatile private var cueFxCoverageCache =
+        CueFxCoverageSnapshot(emptyMap(), fxListEpoch = -1L, structureVersion = -1L)
+
+    /** The cue effects on ([targetKey], [attribute]), for a strobe's step ([StrobeStep]). */
+    private fun levelLights(targetKey: String, attribute: String): List<LevelFx.Light> {
+        val epoch = fxListEpoch.get()
+        val version = fixtures.structureVersion
+        var cached = cueFxCoverageCache
+        if (cached.fxListEpoch != epoch || cached.structureVersion != version) {
+            val byKey = HashMap<Pair<String, String>, MutableList<FxInstance>>()
+            for (effect in activeFx.values) {
+                if (effect.cueId == null || !effect.isRunning) continue
+                for (key in resolveFxFixtureKeys(effect)) byKey.getOrPut(key to attributeAt(effect, key)) { ArrayList(1) } += effect
+            }
+            cached = CueFxCoverageSnapshot(byKey, epoch, version)
+            cueFxCoverageCache = cached
+        }
+        if (cached.byKey.isEmpty()) return emptyList()
+        val nowMs = System.currentTimeMillis()
+        return cached.byKey[targetKey to attribute].orEmpty().mapNotNull { effect ->
+            // Read live: a GO retags and fades an instance without a new list.
+            val cueId = effect.cueId ?: return@mapNotNull null
+            if (isLayerStomped(effect, targetKey, attribute)) return@mapNotNull null
+            val envelope = effect.envelope
+            LevelFx.Light(cueId, effect.priority, before = envelope.leaving || envelope.from > 0.0 || envelope.finished(nowMs), after = !envelope.leaving)
+        }
+    }
+
     /** [runningFxCoverage] without the effects fading out ([FxInstance.leaving]). */
     fun stayingFxCoverage(): Set<Pair<String, String>> = coverageOf(activeFx.values.filter { !it.leaving })
 
@@ -582,7 +617,7 @@ class FxEngine(
     /** Per-cue Layer 4 assignment bookkeeping and the within-cue stomp registry. */
     val cueLayer: CueAssignmentLayer = CueAssignmentLayer(layerResolver, cascade) { weightsOnly ->
         provenance.emitUpdate(cueFadeOnly = weightsOnly)
-    }
+    }.also { it.levelFx = LevelFx(::levelLights) }
 
     /**
      * [cueLayer]'s stomp check as one function value, built once: the compose pass asks

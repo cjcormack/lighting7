@@ -168,6 +168,11 @@ slowest rate for 255 until session 6). `strobeLevel(intensity)` is the pure valu
 attribute's declared bands, not the class's (§"Beam vocabulary"); `StrobeBandsTest` holds the two to
 one answer.
 
+**A strobe rests open.** A type whose strobe is closed at 0 passes its open value as `rest` (Orbit 70 248, MAC 250
+35, Robe ColorSpot 575 35, Fusion 100 Spot MKII 246), so a cue need not mention the shutter; the descriptor's `rest` tells the Stage view. `StrobeBandsTest` fails
+a new type that rests closed. The Wash 42's strobe shares its dimmer's channel, so it rests at the dimmer's 0. A
+fade steps between the bands: [lighting-composition-model.md](lighting-composition-model.md) §"A strobe steps".
+
 ## DMX Attribute Implementations
 
 ### DmxSlider
@@ -194,7 +199,7 @@ class DmxSlider(
   also seeds it into the buffer of a fixture new to the register (or moved or retyped), so a newly
   patched unit starts there; a fixture already registered at the same place keeps its buffer. 0 on
   every channel but the Equinox UV Power Flood's four rows, which rest at 255 so its master alone
-  lights it.
+  lights it, and a strobe closed at 0, which rests open (§"Strobe").
 
 ### DmxColour
 

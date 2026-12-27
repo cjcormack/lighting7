@@ -64,6 +64,31 @@ class StrobeBandsTest {
     }
 
     @Test
+    fun `a strobe rests open, so a cue that sets only a dimmer lights the head`() {
+        val restsOffZero = mutableMapOf<String, Int>()
+        for ((where, owner) in owners()) {
+            for (p in FixtureAttributeCatalogue.of(owner::class).all) {
+                if (p.category != AttributeCategory.STROBE) continue
+                val slider = p.classProperty.getter.call(owner) as? DmxSlider ?: continue
+                val rest = slider.rest.toInt()
+                val kind = p.strobeBands.firstOrNull { rest in it }?.kind
+                assertEquals(StrobeKind.OPEN, kind, "$where's ${p.name} rests at $rest: rest it at its open value")
+                if (rest != 0) restsOffZero[where] = rest
+            }
+        }
+        // The Wash 42's strobe is on its dimmer's channel, so it rests at the dimmer's 0.
+        assertEquals(
+            mapOf(
+                "gear4music-orbit-70-13ch" to 248,
+                "martin-mac-250-mode-4" to 35,
+                "robe-color-spot-575-mode-2" to 35,
+                "fusion-100-spot-mkii-15ch" to 246,
+            ),
+            restsOffZero,
+        )
+    }
+
+    @Test
     fun `what each strobe writer writes lands where its bands say it should`() {
         for ((where, owner) in owners()) {
             for (p in FixtureAttributeCatalogue.of(owner::class).all) {
@@ -123,6 +148,7 @@ class StrobeBandsTest {
     @Test
     fun `the bands reach the descriptor, the MAC 250's past its clamp`() {
         val mac = MartinMac250Fixture.Mode4Ch(universe, "mac-1", "MAC 1", 1)
+        assertEquals(35, mac.generateAttributeDescriptors().filterIsInstance<SliderAttributeDescriptor>().single { it.name == "strobe" }.rest)
         val strobe = mac.generateAttributeDescriptors().filterIsInstance<SliderAttributeDescriptor>().single { it.name == "strobe" }
         assertEquals(72, strobe.max, "the slider stays clamped below reset and the lamp")
         val bands = checkNotNull(strobe.strobeBands)

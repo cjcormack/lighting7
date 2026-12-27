@@ -59,6 +59,9 @@ class CueAssignmentLayer internal constructor(
      */
     @Volatile internal var holdStackOf: (Int) -> Int? = { null }
 
+    /** Which running cue effects light a head, for a strobe's step ([StrobeStep]); the engine installs it. */
+    @Volatile internal var levelFx: LevelFx? = null
+
     // cueId → that cue's within-cue stomp suppression, straight off `CookResult`. Held per cue so
     // the cue's own lifecycle clears it: a cue that stops, or is republished with a layer's stomp
     // switched off, replaces its whole entry in the same locked mutation as its rows. Guarded by
@@ -268,6 +271,9 @@ class CueAssignmentLayer internal constructor(
         }
     }
 
+    /** The live crossfade weights. Under the publish lock. */
+    private fun fadeWeights() = CueAssignmentResolver.FadeWeights(cueFadeWeights, crossings, levelFx = levelFx)
+
     /** Put [cueId], just published or at the end of its fade, at full. Under the publish lock. */
     private fun dropFadeWeight(cueId: Int) {
         cueFadeWeights.remove(cueId)
@@ -474,7 +480,7 @@ class CueAssignmentLayer internal constructor(
         if (cueAssignments.keys.none { MoveInDarkService.stackOfContributor(it) != null }) return@locked layerResolver.current
         val rows = ArrayList<CueAssignmentResolver.Assignment>()
         for ((cueId, list) in cueAssignments) if (MoveInDarkService.stackOfContributor(cueId) == null) rows.addAll(list)
-        layerResolver.snapshotOf(rows, CueAssignmentResolver.FadeWeights(cueFadeWeights, crossings))
+        layerResolver.snapshotOf(rows, fadeWeights())
     }
 
     /** Every published row but Move in dark's contributors'. */
@@ -605,7 +611,7 @@ class CueAssignmentLayer internal constructor(
      */
     private fun republishAssignments(weightsOnly: Boolean = false, honourRowFades: Boolean = false, restage: TransmitFade? = null) {
         val before = layerResolver.current
-        val weights = CueAssignmentResolver.FadeWeights(cueFadeWeights, crossings)
+        val weights = fadeWeights()
         if (cueAssignments.isEmpty()) {
             layerResolver.applyAssignments(emptyList())
         } else if (weightsOnly) {

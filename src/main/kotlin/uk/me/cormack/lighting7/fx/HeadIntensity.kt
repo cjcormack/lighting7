@@ -65,7 +65,12 @@ data class HeadIntensity(
     val wheels: Set<String> = emptySet(),
     /** Whether the head has anything that travels: a wheel, or a position, beam or movement attribute. */
     val travels: Boolean = false,
+    /** The attributes whose channels are [levels], each on the head that carries it. */
+    val levelAttributes: List<LevelAttribute> = emptyList(),
 ) {
+    /** An attribute that is a level, by the key of the fixture or element carrying it. */
+    data class LevelAttribute(val targetKey: String, val attribute: String)
+
     val universe: Int get() = dmxUniverse.universe
 
     /**
@@ -100,16 +105,18 @@ data class HeadIntensity(
                 val own = fixture.fixtureAttributes.map { attribute ->
                     Read(attribute.name, attribute.category, attribute.media, runCatching { attribute.classProperty.call(fixture) }.getOrNull())
                 }
-                val parent = head(fixture.key, null, universe, own, dimmerless = dimmerless(fixture), parentDimmers = emptyList(), parentAttributes = emptySet())
+                val parent = head(fixture.key, null, universe, own, dimmerless = dimmerless(fixture), parentDimmers = emptyList(), parentAttributes = emptySet(), parentLevels = emptyList())
                 heads[fixture.key] = parent
                 if (fixture is MultiElementFixture<*>) {
-                    val parentDimmers = own.filter { it.category == AttributeCategory.DIMMER }.flatMap { channelsOf(it.value) }
+                    val dimmers = own.filter { it.category == AttributeCategory.DIMMER && channelsOf(it.value).isNotEmpty() }
+                    val parentDimmers = dimmers.flatMap { channelsOf(it.value) }
                     val elements = fixture.elements.map { element ->
                         head(
                             element.elementKey, fixture.key, universe, elementAttributes(element),
                             dimmerless = dimmerless(element),
                             parentDimmers = parentDimmers,
                             parentAttributes = parent.intensityAttributes,
+                            parentLevels = dimmers.map { levelAttribute(fixture.key, it.name) },
                         ).also { heads[element.elementKey] = it }
                     }
                     // A parent lit only through its elements (a bar whose cells carry every level) is
@@ -118,6 +125,7 @@ data class HeadIntensity(
                         heads[fixture.key] = parent.copy(
                             levels = elements.flatMap { it.levels }.distinct(),
                             elementKeys = elements.map { it.headKey },
+                            levelAttributes = elements.flatMap { it.levelAttributes }.distinct(),
                         )
                     }
                 }
@@ -172,17 +180,28 @@ data class HeadIntensity(
             dimmerless: Boolean,
             parentDimmers: List<Int>,
             parentAttributes: Set<String>,
+            parentLevels: List<LevelAttribute>,
         ): HeadIntensity {
             val levels = LinkedHashSet<Int>()
+            val levelNames = LinkedHashSet<String>()
             val cuts = LinkedHashSet<Int>()
             val intensity = HashSet<String>()
             for (attribute in attributes) {
                 val value = attribute.value ?: continue
+                val channels = channelsOf(value)
+                fun level() {
+                    levels += channels
+                    if (channels.isNotEmpty()) levelNames += attribute.name
+                }
                 when (attribute.category) {
-                    AttributeCategory.DIMMER, AttributeCategory.UV -> levels += channelsOf(value)
-                    AttributeCategory.STROBE, AttributeCategory.RING -> cuts += channelsOf(value)
+                    AttributeCategory.DIMMER, AttributeCategory.UV -> level()
+                    AttributeCategory.STROBE -> cuts += channels
+                    AttributeCategory.RING -> {
+                        cuts += channels
+                        if (channels.isNotEmpty()) levelNames += attribute.name
+                    }
                     AttributeCategory.COLOUR, AttributeCategory.WHITE, AttributeCategory.AMBER ->
-                        if (dimmerless && isColourMix(attribute.category, value)) levels += channelsOf(value)
+                        if (dimmerless && isColourMix(attribute.category, value)) level()
                     else -> Unit
                 }
                 if (attribute.category == AttributeCategory.DIMMER || attribute.category == AttributeCategory.STROBE) {
@@ -206,8 +225,11 @@ data class HeadIntensity(
                 parentIntensityAttributes = parentAttributes,
                 wheels = wheels,
                 travels = travels,
+                levelAttributes = levelNames.map { levelAttribute(key, it) } + parentLevels,
             )
         }
+
+        private fun levelAttribute(key: String, name: String) = LevelAttribute(key, canonicalAttributeName(name))
 
         private fun isWheel(attribute: Read): Boolean {
             val setting = attribute.value as? DmxFixtureSetting<*> ?: return false

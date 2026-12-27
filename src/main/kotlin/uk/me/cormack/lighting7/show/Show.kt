@@ -15,6 +15,8 @@ import uk.me.cormack.lighting7.dmx.OutputHold
 import uk.me.cormack.lighting7.dmx.ParkManager
 import uk.me.cormack.lighting7.dmx.ParkSource
 import uk.me.cormack.lighting7.dmx.Universe
+import uk.me.cormack.lighting7.fixture.AttributeCategory
+import uk.me.cormack.lighting7.fixture.FixtureAttributeCatalogue
 import uk.me.cormack.lighting7.fx.*
 import uk.me.cormack.lighting7.midi.GlobalScalerState
 import uk.me.cormack.lighting7.models.*
@@ -643,16 +645,18 @@ class Show(
     /**
      * Lift the freeze [start] put on the carried frame, ramping every channel whose buffer the rebuild
      * moved from its carried value to its new one. The buffer is put back to the carried value first,
-     * so the ramp starts where the rig is.
+     * so the ramp starts where the rig is. A strobe channel goes to its new value at once: a ramp would run
+     * the head through the bands between.
      */
     private fun crossfadeFromCarried(carried: Map<Universe, Map<Int, UByte>>) {
+        val strobes = strobeChannels()
         for (controller in fixtures.controllers) {
             val from = carried[controller.universe] ?: continue
             val to = controller.currentValues
             val moved = (1..512).mapNotNull { channel ->
                 val target = to[channel] ?: 0u
                 val start = from[channel] ?: 0u
-                if (target != start) Triple(channel, start, target) else null
+                if (target != start && (controller.universe.universe to channel) !in strobes) Triple(channel, start, target) else null
             }
             if (moved.isNotEmpty()) {
                 controller.restoreState(moved.associate { (channel, start, _) -> channel to start })
@@ -660,6 +664,19 @@ class Show(
             }
             controller.freeze(null)
         }
+    }
+
+    /** The addresses that are only ever a strobe's: one shared with a dimmer is not among them. */
+    private fun strobeChannels(): Set<Pair<Int, Int>> {
+        val isStrobe = HashMap<CueAssignmentResolver.Key, Boolean>()
+        return AttributeChannelWriter.channelKeyIndex(fixtures).attributeKeys.filterValues { keys ->
+            keys.all { key ->
+                isStrobe.getOrPut(key) {
+                    val head = runCatching { fixtures.untypedGroupableFixture(key.targetKey) }.getOrNull()
+                    head != null && FixtureAttributeCatalogue.of(head::class).byName[key.attribute]?.category == AttributeCategory.STROBE
+                }
+            }
+        }.keys
     }
 
     private fun targetExists(target: FxTarget): Boolean {

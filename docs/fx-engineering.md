@@ -1335,6 +1335,10 @@ How FX output combines with fixture's base value:
 | `MAX` | Maximum of both | Ensure minimums |
 | `MIN` | Minimum of both | Limit maximums |
 
+With nothing beneath, the base value is the channel's rest (`DmxSlider.rest`). That is 0 on almost every channel, but
+a strobe that is closed at 0 rests open, at 248 on an Orbit 70: a `MAX` FX there does nothing until a cue lowers the
+strobe, and an `ADDITIVE` one runs up to 255.
+
 ### Amount, direction and runs (effects plan session 1)
 
 Three fields of every running FX, edited in place (they are `FxDynamics` fields, so an edit
@@ -1533,7 +1537,7 @@ composes:
    (fixture, attribute) — see below.
 2. **Tier 4** — `CueAssignmentResolver`'s composed cue attribute assignment for this target, if
    any. (The class name predates the renumber.)
-3. **Tier 5** — fixture baseline (0 for sliders, black for colour, 128 for pan/tilt).
+3. **Tier 5** — fixture baseline (a slider's `rest`, usually 0, black for colour, 128 for pan/tilt).
 
 ### Programmer suppression and the priority band
 

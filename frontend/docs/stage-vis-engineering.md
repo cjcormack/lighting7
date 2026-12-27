@@ -31,12 +31,14 @@ stage did not.
 |---|---|
 | `output` | Final merged DMX — what the desk is transmitting. |
 | `outputProgrammer` | Output with the programmer laid over it. Identical to `output` unless Blind is on. |
-| `programmer` | Only what the programmer holds; every other channel reads 0. |
+| `programmer` | Only what the programmer holds; every other channel reads 0, but a strobe reads its rest. |
 | `nextGo` | The look the next GO would produce, over live output. |
 | `edit` | The cue open in a cue editor, as it is stored, over live output (§"The fifth source: Cue in edit"). |
 
 `programmer` is literal on purpose: an empty programmer shows an empty stage, and a fixture given
-intensity but no position sits at pan/tilt 0 rather than borrowing a position from the wire.
+intensity but no position sits at pan/tilt 0 rather than borrowing a position from the wire. The exception is a strobe channel the
+programmer leaves alone, which reads its descriptor's `rest`: a shutter closed at 0 rests open, so a dimmer
+in Blind draws the head lit as leaving Blind would light it.
 
 **What the two programmer sources do not draw is the programmer's FX.** Blind holds them as it
 holds its values (show-cue-editing plan D7): a busk, Include's children and a programmer layer's

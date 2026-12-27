@@ -479,6 +479,7 @@ abstract class DmxFixture(
                 inverted = it.inverted.takeIf { inv -> inv },
             )
         },
+        rest = slider.rest.toInt().takeIf { it != 0 },
         timing = prop.timing?.serialized(),
         timingSecondsPerStep = prop.timingSecondsPerStep,
         timingFastFrom = prop.timingFastFrom,
