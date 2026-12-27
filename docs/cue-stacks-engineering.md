@@ -500,8 +500,11 @@ it as `edited: true`.
     included), so both read one version of every Look. The rows go through `CueHolds.restage` →
     `CueAssignmentLayer.restageAssignments`, which asks under the publish lock whether a hold still
     has the cue — a release's row drop takes that lock too — so no rows are left behind a cue a GO
-    took off meanwhile. Every key that moves ramps over the cue's own fade and curve, released keys
-    included, and a snap cue snaps. The ramp is a transmit-time fade (`TransmitFade`, the curve
+    took off meanwhile. A key that moves ramps over the cue's own fade and curve, released keys
+    included, and a snap cue snaps. A setting goes at once, and so does a slider whose ramp would run through
+    levels that mean something else: a strobe changing band, a list, or an iris, frost or speed outside its normal
+    range. A strobe going to closed goes at the end
+    ([lighting-composition-model.md](lighting-composition-model.md) §"Fades"). The ramp is a transmit-time fade (`TransmitFade`, the curve
     threaded through `resetToFallback` to the controller's `ChannelChange`), so a cue with rows keeps
     its crossfade weight, and one with none that a GO is still bringing in takes the weight that
     crossfade has reached (`CueCrossfadeDriver.incomingWeight`). A GO's fade is not borrowed: a GO

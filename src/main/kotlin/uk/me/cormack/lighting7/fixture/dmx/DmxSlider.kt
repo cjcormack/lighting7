@@ -50,6 +50,9 @@ open class DmxSlider(
             }
         }
 
+    /** What the channel is sending, whatever this transaction has staged for it. */
+    val standing: UByte get() = nonNullTransaction.standingValue(universe, channelNo)
+
     /**
      * Fade to the target value over the specified duration.
      *

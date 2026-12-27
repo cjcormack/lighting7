@@ -20,7 +20,7 @@ twenty-three are in the sessions below.
 Two things outside this plan set part of its order:
 
 - [`cue-transitions-plan.md`](cue-transitions-plan.md) session 3 puts a strobe channel on a fading lane, so
-  it waits for [`stepped-channels-plan.md`](stepped-channels-plan.md), which session 2 here designs.
+  it waits for [`stepped-channels-plan.md`](completed/stepped-channels-plan.md), which session 2 here designs.
 - [`ui-latency-plan.md`](completed/ui-latency-plan.md) session 4 re-measures how long a cue edit delays a GO, which
   session 6 here reads if it has landed.
 
@@ -375,7 +375,7 @@ As recorded during and just after the run. *From* is where each came from.
 | [`AP-GO-HOLDS-SURFACE`](#ap-go-holds-surface) | 6, then [`go-latency-plan.md`](go-latency-plan.md) | Cues, surfaces | the soak test of the WAL change |
 | [`AP-SOAK-HARNESS`](#ap-soak-harness) | 6, then [`go-latency-plan.md`](go-latency-plan.md) | Testing | the soak test of the WAL change |
 | [`AP-BACK-MOVE-IN-DARK`](#ap-back-move-in-dark) | 1 | Cues | running the pantomime |
-| [`AP-STEPPED-CHANNELS`](#ap-stepped-channels) | 2, then [`stepped-channels-plan.md`](stepped-channels-plan.md) | Cues, fixtures | running the pantomime |
+| [`AP-STEPPED-CHANNELS`](#ap-stepped-channels) | 2, then [`stepped-channels-plan.md`](completed/stepped-channels-plan.md) | Cues, fixtures | running the pantomime |
 | [`AP-LIT-MOVES`](#ap-lit-moves) | 12, then [`lit-moves-plan.md`](lit-moves-plan.md) | Cues, programmer | programming the pantomime |
 | [`AP-SHOW-SCHEDULE`](#ap-show-schedule) | 4, then [`show-schedule-plan.md`](show-schedule-plan.md) | Show time | running the pantomime |
 | [`AP-RUN-SLOT`](#ap-run-slot) | 4, then [`show-schedule-plan.md`](show-schedule-plan.md) | Show time, FE | running the pantomime |
@@ -749,7 +749,7 @@ channel declares its `StrobeBand`s, but the channel is a slider, and `CueAssignm
 slider in a straight line. Only a `DmxFixtureSetting` changes in one step, half way. The Robe ColorSpot 575's
 iris likewise has pulse bands beside its proportional range (`activeMin` / `activeMax`).
 
-**Designed** in [`stepped-channels-plan.md`](stepped-channels-plan.md), which carries the work: the four types
+**Designed** in [`stepped-channels-plan.md`](completed/stepped-channels-plan.md), which carries the work: the four types
 that are dark at 0 rest open, a fade between two strobe settings follows the lit side, two values inside one
 setting still fade, and iris, frost, speed and list-type sliders get rules of their own.
 [`cue-transitions-plan.md`](cue-transitions-plan.md) session 3 waits for it.

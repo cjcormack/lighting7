@@ -1,5 +1,6 @@
 package uk.me.cormack.lighting7.show
 
+import uk.me.cormack.lighting7.fixture.SliderStep
 import uk.me.cormack.lighting7.history.ProgrammerHistory
 import uk.me.cormack.lighting7.history.ProgrammerHolders
 import uk.me.cormack.lighting7.history.ProgrammerSnapshot
@@ -645,18 +646,23 @@ class Show(
     /**
      * Lift the freeze [start] put on the carried frame, ramping every channel whose buffer the rebuild
      * moved from its carried value to its new one. The buffer is put back to the carried value first,
-     * so the ramp starts where the rig is. A strobe channel goes to its new value at once: a ramp would run
-     * the head through the bands between.
+     * so the ramp starts where the rig is. A strobe channel goes to its new value at once, and so does a
+     * slider whose ramp would run through levels that mean something else ([SliderStep]). A setting that is
+     * not a strobe, such as a gobo wheel, still ramps through its slots.
      */
     private fun crossfadeFromCarried(carried: Map<Universe, Map<Int, UByte>>) {
         val strobes = strobeChannels()
+        val steps = steppingChannels()
         for (controller in fixtures.controllers) {
             val from = carried[controller.universe] ?: continue
             val to = controller.currentValues
             val moved = (1..512).mapNotNull { channel ->
                 val target = to[channel] ?: 0u
                 val start = from[channel] ?: 0u
-                if (target != start && (controller.universe.universe to channel) !in strobes) Triple(channel, start, target) else null
+                val address = controller.universe.universe to channel
+                val ramps = target != start && address !in strobes &&
+                    steps[address].orEmpty().none { it.crosses(start.toInt(), target.toInt()) }
+                if (ramps) Triple(channel, start, target) else null
             }
             if (moved.isNotEmpty()) {
                 controller.restoreState(moved.associate { (channel, start, _) -> channel to start })
@@ -665,6 +671,14 @@ class Show(
             controller.freeze(null)
         }
     }
+
+    /** Where the sliders on each address step; an address whose sliders all fade throughout is absent. */
+    private fun steppingChannels(): Map<Pair<Int, Int>, List<SliderStep>> =
+        AttributeChannelWriter.channelKeyIndex(fixtures).attributeKeys.mapValues { (_, keys) ->
+            keys.mapNotNull { key ->
+                runCatching { fixtures.untypedGroupableFixture(key.targetKey) }.getOrNull()?.let { SliderStep.of(it, key.attribute) }
+            }
+        }.filterValues { it.isNotEmpty() }
 
     /** The addresses that are only ever a strobe's: one shared with a dimmer is not among them. */
     private fun strobeChannels(): Set<Pair<Int, Int>> {

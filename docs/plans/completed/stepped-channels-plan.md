@@ -1,6 +1,6 @@
 # Stepped channels: a fade never runs a head through its strobes
 
-> **Document status: PLANNED, 2026-12-23.** Written from the design page Chris and Claude went through
+> **Document status: DONE, 2026-12-27 — sessions 1–2 merged.** Planned 2026-12-23. Written from the design page Chris and Claude went through
 > that day, agreed at its last question. Two sessions, each one PR, the second stacked on the first
 > while that one is unmerged, each run by `/next-session` (§5). The page and the record are in
 > [`stepped-channels-design/INDEX.md`](stepped-channels-design/INDEX.md).
@@ -11,7 +11,7 @@
 
 A strobe channel is a list of settings laid end to end on one fader: closed, open, strobe, pulse, random.
 The desk fades it like a dimmer, so a head passes through every setting on the way. It is
-`AP-STEPPED-CHANNELS` in [`after-panto-plan.md`](after-panto-plan.md), whose session 2 designed this plan.
+`AP-STEPPED-CHANNELS` in [`after-panto-plan.md`](../after-panto-plan.md), whose session 2 designed this plan.
 
 What the code does, read at `9689407`. `K/` is `src/main/kotlin/uk/me/cormack/lighting7`.
 
@@ -69,11 +69,11 @@ This plan's own:
 | Stopping a stack | D2 and D3, against what composes beneath. With nothing there, the strobe holds until the light has gone, then rests open | 1 |
 | A stack handing over to another, and a replacing stack | D2 and D3, between the stack and what it takes over from or covers | 1 |
 | A playback fader | On a dimmer it never touches the strobe, which rests open under it. On a strobe it still picks the raw value, which now wins outright over every stack's strobe, closed included (D4) | 1 |
-| A reload bringing the rig up, as a venue Update does | A strobe goes to its new value at once, with the other channels fading | 1 |
+| A reload bringing the rig up, as a venue Update does | A strobe goes to its new value at once, with the other channels fading. So does a list, or an iris, frost or speed crossing the edge of its range (session 2) | 1, 2 |
 | Blackout, or the grand master at 0 | Sends 0 to a strobe channel, as now | none |
 | Iris, frost, speed and list sliders in any of the cue fades above | D5 and D6 | 2 |
 | Programmer fade, a Look's or row's own fade, *Update stage* | D7 | 2 |
-| An FX fading in or out | On a strobe or a list slider it takes over at half weight, as an FX on a gobo does. On an iris, frost or speed, D5 | 2 |
+| An FX fading in or out | On a strobe or a list slider it takes over at half weight, as an FX on a gobo does. On an iris, frost or speed, D5, except that below half weight an FX leaving the range mixes toward its edge (session 2's *As built*) | 2 |
 | Move in dark | Never moves a strobe. An iris it moves follows D5, unseen | 2 |
 
 An attribute other than a strobe that only one of the two cues sets behaves as now: it lands at the GO, or
@@ -81,7 +81,7 @@ stands until the fade ends.
 
 ## 4. Meeting other plans
 
-- **[Cue transitions](cue-transitions-plan.md) session 3 waits for session 2 here.** Its Up and Down lanes then
+- **[Cue transitions](../cue-transitions-plan.md) session 3 waits for session 2 here.** Its Up and Down lanes then
   time these steps: a head coming up keeps its strobe for the whole lane, and half way means half way along
   the lane.
 - **Cue transitions session 2** (a GO during a fade) and **after-panto session 3** (loose holds) work in the same
@@ -101,8 +101,8 @@ before an earlier one.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | Shutters rest open, and a GO steps | in review | `claude/dazzling-rubin-vtcgcb` | | |
-| 2 | Every other channel and fade | planned | | | |
+| 1 | Shutters rest open, and a GO steps | merged | `claude/dazzling-rubin-vtcgcb` | [#631](https://github.com/cjcormack/lighting7/pull/631) | 20f2918f |
+| 2 | Every other channel and fade | merged | `claude/eager-newton-4l59qy` | [#633](https://github.com/cjcormack/lighting7/pull/633) | c69b9968 |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
@@ -146,18 +146,25 @@ the next; whoever merges the last fills its own.
   slider fails until it is placed.
 - **In range:** only the Robe's iris and frost declare a normal range today (`activeMin` and `activeMax`,
   1 to 179). 0 is their open or none, and joins the range without a jump, so a fade to it stays smooth. A speed
-  slider with a band that is not a speed declares the range that is.
+  slider with a band that is not a speed declares the range that is. *As built:* the MAC 250's two speeds already
+  declared theirs (3 to 245, `speedFastest` and `speedSlowest`), and so did the Revolution's focus timing, whose 255
+  is as fast as it can (`timingFastFrom`), so its range is 0 to 254. No type needed a new range.
 - **The per-channel fades (D7):** a programmer fade and its clear, a Look's or row's own fade and *Update stage*.
-  Within one setting they ramp as now. Everything but a strobe going to closed steps at once.
+  Within one setting they ramp as now. Everything but a strobe going to closed steps at once. *As built:* this
+  replaces session 1's rule that a strobe row's own fade snaps where another cue sets the strobe too.
 - **FX (§3):** an FX on a strobe or a list slider takes over at half weight, at both ends of its envelope. A
-  steady FX at full weight is unchanged, and so is one blending on an ordinary slider.
+  steady FX at full weight is unchanged, and so is one blending on an ordinary slider. *As built:* on an iris, frost or
+  speed this departs from D5 read literally. Where the level underneath is inside the range and the FX's is outside,
+  an FX below half weight mixes toward the range's edge rather than holding the level underneath; from half weight up
+  its own level is sent. One tick cannot tell a steady FX from an oscillating one, and holding made an oscillating FX
+  jump twice a cycle as it passed the edge. A level underneath that is outside the range still holds until half weight.
 - **Tests:** the reproduced cases; a range crossed, left and entered, and 0 joining it; a list slider in a
   crossfade, a programmer fade and under an FX; a step to closed landing last; clearing a strobing head over
   2 s stopping the strobe at once; an iris Move in dark carries; the library list.
 - **Docs:** `docs/fixtures-engineering.md` (a slider's kind, and what a new type declares);
   `docs/lighting-composition-model.md` §"Crossfade behaviour", §"Fades" and §"Fade envelopes";
   `docs/fx-engineering.md` §"Blend Modes"; the Completed row for `AP-STEPPED-CHANNELS` in
-  [`followups.md`](followups.md); a `manual-validation.md` row for a programmer fade on a strobing head.
+  [`followups.md`](../followups.md); a `manual-validation.md` row for a programmer fade on a strobing head.
 - **Checks:** `fx.*`, `fixture.*`, `dmx.*`, `show.*` and `routes.*`; the `[crossfade]` benchmark. It is the plan's
   last session: after its PR, `/next-session` §8 closes the plan.
 
@@ -180,7 +187,7 @@ Each PR's description says its own.
 ## 7. Explicitly out of scope
 
 - **An iris or any beam channel moving while lit.** That is a real fade, and belongs to
-  [`AP-LIT-MOVES`](after-panto-plan.md#ap-lit-moves).
+  [`AP-LIT-MOVES`](../after-panto-plan.md#ap-lit-moves).
 - Warning about a cue that lights a head with its shutter closed, and Record adding an open strobe (both
   declined for D1).
 - Rebuilding the per-channel fades to see the whole head (declined for D7).

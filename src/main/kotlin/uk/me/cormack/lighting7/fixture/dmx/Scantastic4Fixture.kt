@@ -104,7 +104,7 @@ sealed class Scantastic4Fixture(
 
         val headName: String = "$fixtureName Scanner ${elementIndex + 1}"
 
-        @FixtureAttribute("Scanner colour/pattern selector", category = AttributeCategory.SETTING)
+        @FixtureAttribute("Scanner colour/pattern selector", category = AttributeCategory.SETTING, choices = true)
         val colourPattern = if (hasColour) {
             DmxSlider(headTransaction, universe, headFirstChannel)
         } else null
@@ -184,19 +184,19 @@ sealed class Scantastic4Fixture(
             strobeMin = 0u, strobeMax = 255u,
         )
 
-        @FixtureAttribute("Colour/pattern selector 1", category = AttributeCategory.SETTING, compactDisplay = CompactDisplayRole.SECONDARY)
+        @FixtureAttribute("Colour/pattern selector 1", category = AttributeCategory.SETTING, choices = true, compactDisplay = CompactDisplayRole.SECONDARY)
         val colourPattern1 = DmxSlider(transaction, universe, firstChannel + 2)
 
-        @FixtureAttribute("Colour/pattern selector 2", category = AttributeCategory.SETTING)
+        @FixtureAttribute("Colour/pattern selector 2", category = AttributeCategory.SETTING, choices = true)
         val colourPattern2 = DmxSlider(transaction, universe, firstChannel + 3)
 
-        @FixtureAttribute("Auto scroll through patterns", category = AttributeCategory.SETTING)
+        @FixtureAttribute("Auto scroll through patterns", category = AttributeCategory.SETTING, choices = true)
         val autoScroll = DmxSlider(transaction, universe, firstChannel + 4)
 
         @FixtureAttribute("Auto scroll speed", category = AttributeCategory.SPEED)
         val autoScrollSpeed = DmxSlider(transaction, universe, firstChannel + 5)
 
-        @FixtureAttribute("Movement macros", category = AttributeCategory.MOVEMENT_MACRO)
+        @FixtureAttribute("Movement macros", category = AttributeCategory.MOVEMENT_MACRO, choices = true)
         val movementMacros = DmxSlider(transaction, universe, firstChannel + 6)
 
         @FixtureAttribute("Scanning speed", category = AttributeCategory.SPEED)
@@ -310,13 +310,13 @@ sealed class Scantastic4Fixture(
             strobeMin = 0u, strobeMax = 255u,
         )
 
-        @FixtureAttribute("Colour/pattern selector 1", category = AttributeCategory.SETTING, compactDisplay = CompactDisplayRole.SECONDARY)
+        @FixtureAttribute("Colour/pattern selector 1", category = AttributeCategory.SETTING, choices = true, compactDisplay = CompactDisplayRole.SECONDARY)
         val colourPattern1 = DmxSlider(transaction, universe, firstChannel + 2)
 
-        @FixtureAttribute("Colour/pattern selector 2", category = AttributeCategory.SETTING)
+        @FixtureAttribute("Colour/pattern selector 2", category = AttributeCategory.SETTING, choices = true)
         val colourPattern2 = DmxSlider(transaction, universe, firstChannel + 3)
 
-        @FixtureAttribute("Auto scroll through patterns", category = AttributeCategory.SETTING)
+        @FixtureAttribute("Auto scroll through patterns", category = AttributeCategory.SETTING, choices = true)
         val autoScroll = DmxSlider(transaction, universe, firstChannel + 4)
 
         @FixtureAttribute("Auto scroll speed", category = AttributeCategory.SPEED)
@@ -333,7 +333,7 @@ sealed class Scantastic4Fixture(
             return elements[index]
         }
 
-        @FixtureAttribute("Movement macros", category = AttributeCategory.MOVEMENT_MACRO)
+        @FixtureAttribute("Movement macros", category = AttributeCategory.MOVEMENT_MACRO, choices = true)
         val movementMacros = DmxSlider(transaction, universe, firstChannel + 14)
 
         @FixtureAttribute("Scanning speed", category = AttributeCategory.SPEED)

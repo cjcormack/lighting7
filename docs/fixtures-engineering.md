@@ -173,6 +173,25 @@ one answer.
 a new type that rests closed. The Wash 42's strobe shares its dimmer's channel, so it rests at the dimmer's 0. A
 fade steps between the bands: [lighting-composition-model.md](lighting-composition-model.md) §"A strobe steps".
 
+### How a slider fades
+
+A slider fades through every level between two values unless its attribute says otherwise. `Fixture.Attribute.step` (`SliderStep`)
+is what it says, read by every fade: a cue's, the programmer's, an FX's.
+
+| Kind | Declared by | A fade |
+|---|---|---|
+| Fades | nothing | runs through every level between |
+| List (`Choices`) | `choices = true` | always steps: a control mode, a pattern, a macro, a static colour |
+| In a range (`InRange`) | the band the attribute already has: `activeMin` / `activeMax` on an iris or frost, `speedFastest` / `speedSlowest` or `timingFastFrom` on a speed | runs inside the range, and steps where either end is outside it |
+| Strobe (`Bands`) | `strobe = […]` | runs inside one band, and steps between two |
+
+A range that starts at 1 takes in 0, where the function is off, open or at its fastest: the Robe's iris runs 0–179. The Revolution's
+focus timing runs 0–254, since 255 is not 255 seconds but as fast as it can. The category does not decide: the Orbit's
+`staticColour` is `COLOUR` and the Sol Party's `fx` is `OTHER`, and both are lists.
+
+**A new type** reads each slider's channel table in the manual and declares the list, the band or the strobe it finds.
+`SliderKindsTest` names every slider in the library with its kind, so it fails until the new ones are placed.
+
 ## DMX Attribute Implementations
 
 ### DmxSlider
@@ -407,6 +426,9 @@ annotation class FixtureAttribute(
     val timing: TimingRole = TimingRole.NONE,
     val timingSecondsPerStep: Double = Double.NaN,
     val timingFastFrom: Int = -1,
+    val speedFastest: Int = -1,
+    val speedSlowest: Int = -1,
+    val choices: Boolean = false,
 )
 ```
 
@@ -470,7 +492,7 @@ null, and reflects as null:
   default, means the slider's own `min` / `max` and reflects as null. The Stage view reads iris and
   frost over the band and **holds the end value** outside it (`proportionalBand` in
   `frontend/src/components/stage3d/beamOptics.ts`): above `activeMax` an effect band is drawn as the
-  band's last value, never read as more of the same. `LibraryOpticsTest` holds every declared band
+  band's last value, never read as more of the same. A fade across the band's edge steps (§"How a slider fades"). `LibraryOpticsTest` holds every declared band
   inside its slider and running upwards.
 - `fineOf`: names the coarse attribute this one is the low byte of, so the pair decodes as one
   value — the 16-bit `coarse × 256 + fine`, rescaled to the coarse range (`combineFinePair`). Empty,
@@ -621,6 +643,7 @@ and `src/test/resources/fixture/colourSplit.fixture.json` pins a level's reading
 | `rpmMax` / `indexDegMax` | GOBO_ROTATION with a mode channel | Speed at DMX max in a rotate band; angle at DMX max when indexing. |
 | `blade` / `depthMax` | SHUTTER, SHUTTER_ROTATION | Which blade, and an insertion's depth at DMX max (`ShutterBladesTest`). |
 | `activeMin` / `activeMax` | any | The proportional band; the view holds its ends outside it. |
+| `choices` | a slider that is a list | Every level is its own choice, so every fade steps (§"How a slider fades"). Not on the wire. |
 | `fineOf` | a low byte | The coarse attribute it refines, read as one 16-bit value. |
 | `strobeBands` | STROBE | What each band of the channel does to the light (below). |
 | `timing` / `timingSecondsPerStep` / `timingFastFrom` | SPEED | One of the fixture's own timing channels: which families it stretches, its seconds per DMX step, and the DMX from which it means "fastest" (§"Travel and timing channels"). |

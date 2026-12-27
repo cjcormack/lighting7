@@ -6,6 +6,7 @@ import uk.me.cormack.lighting7.fixture.Fixture
 import uk.me.cormack.lighting7.fixture.FixtureAttributeCatalogue
 import uk.me.cormack.lighting7.fixture.GroupableFixture
 import uk.me.cormack.lighting7.fixture.AttributeCategory
+import uk.me.cormack.lighting7.fixture.SliderStep
 import uk.me.cormack.lighting7.fixture.dmx.DmxColour
 import uk.me.cormack.lighting7.fixture.dmx.DmxWhiteMixColour
 import uk.me.cormack.lighting7.fixture.dmx.ColourSplits
@@ -139,7 +140,7 @@ sealed class FxTarget {
      *   each channel lands at `before + (blended − before) × weight`, applied **after** the blend, so
      *   a Replace at 0.5 sits halfway between what is underneath and the effect — never at half the
      *   effect's raw value — and an Around position at 0.5 has half its offset about the position
-     *   underneath. A discrete channel (a setting) has no halfway: it takes the effect's value from
+     *   underneath. A discrete channel (a setting, a slider that steps) has no halfway: it takes the effect's value from
      *   0.5 up and holds what is underneath below ([weighDiscrete]).
      */
     abstract fun applyValueToFixture(
@@ -221,7 +222,8 @@ sealed class FxTarget {
      * @param fadeMs Optional ramp duration for the write. 0 (the default) snaps — the tick
      *   loop always snaps; only explicit clear/blind/set publishes pass a fade, and only
      *   for keys no running effect covers (a covered key's ramp would be killed by the
-     *   next tick's snap write through the conflated channel changer).
+     *   next tick's snap write through the conflated channel changer). A slider goes at once where the
+     *   ramp would cross levels that mean something else ([SliderStep]), or at the end where it shuts the light off.
      * @param curve The ramp's shape, when [fadeMs] is above 0.
      */
     abstract fun resetToFallback(fixture: GroupableFixture, fallback: FxOutput, fadeMs: Long = 0, curve: EasingCurve = EasingCurve.LINEAR)
@@ -307,7 +309,7 @@ data class SliderTarget(
 
         val baseValue = slider.value ?: 0u
         val fxValue = outputByte(fixture, output) { baseValue } ?: return
-        slider.value = FxBlend.slider(baseValue, fxValue, blendMode, weight)
+        slider.value = FxBlend.slider(baseValue, fxValue, blendMode, weight, SliderStep.of(fixture, attribute))
     }
 
     /**
@@ -327,8 +329,21 @@ data class SliderTarget(
     override fun resetToFallback(fixture: GroupableFixture, fallback: FxOutput, fadeMs: Long, curve: EasingCurve) {
         if (fallback !is FxOutput.Slider) return
         val slider = getSlider(fixture) ?: return
+        val step = if (fadeMs > 0 && slider is DmxSlider) channelStep(fixture) else null
+        if (step != null && slider is DmxSlider) {
+            val to = fallback.value.coerceIn(slider.min, slider.max).toInt()
+            if (step.crosses(slider.standing.toInt(), to)) {
+                if (step.closedAt(to)) slider.fadeToValue(fallback.value, fadeMs, EasingCurve.STEP) else slider.value = fallback.value
+                return
+            }
+        }
         if (fadeMs > 0) slider.fadeToValue(fallback.value, fadeMs, curve) else slider.value = fallback.value
     }
+
+    /** Where a ramp of this slider's channel steps: its own, or on a dimmer those of the strobe it shares the channel with. */
+    private fun channelStep(fixture: GroupableFixture): SliderStep? =
+        SliderStep.of(fixture, attribute)
+            ?: SharedStrobe.of(fixture)?.takeIf { it.dimmer == attribute }?.let { SliderStep.of(fixture, it.strobe) }
 
     override fun composeProgrammerOver(
         fixture: GroupableFixture,
@@ -1019,11 +1034,12 @@ data class SettingTarget(
         }
 
     override fun resetToFallback(fixture: GroupableFixture, fallback: FxOutput, fadeMs: Long, curve: EasingCurve) {
-        // Settings are discrete — snap regardless of fadeMs (a wheel mid-ramp is garbage).
+        // Settings are discrete — snap regardless of fadeMs (a wheel mid-ramp is garbage). A shutter closes at the end.
         if (fallback !is FxOutput.Slider) return
         val setting = getSetting(fixture) ?: return
         val transaction = setting.transaction ?: return
-        transaction.setValue(setting.universe, setting.channelNo, fallback.value)
+        val closes = fadeMs > 0 && StrobeHead.of(fixture, attribute)?.closedAt(fallback.value.toInt()) == true
+        transaction.setValue(setting.universe, setting.channelNo, fallback.value, if (closes) fadeMs else 0, EasingCurve.STEP)
     }
 
     override fun composeProgrammerOver(

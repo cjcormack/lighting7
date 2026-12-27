@@ -212,6 +212,7 @@ sealed class ShehdsLed19RgbwFixture(
         @FixtureAttribute(
             "Control mode (50–99 activates programs, 100–199 self-propelled, 200–255 voice)",
             category = AttributeCategory.SETTING,
+            choices = true,
         )
         val controlMode: Slider = DmxSlider(transaction, universe, firstChannel + 22)
 
@@ -340,6 +341,7 @@ sealed class ShehdsLed19RgbwFixture(
         @FixtureAttribute(
             "Control mode (10–99 activates programs, 100–179 self-propelled, 180–255 voice)",
             category = AttributeCategory.SETTING,
+            choices = true,
         )
         val controlMode: Slider = DmxSlider(transaction, universe, firstChannel + 14)
 

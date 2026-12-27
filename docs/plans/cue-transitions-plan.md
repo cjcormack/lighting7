@@ -63,7 +63,7 @@ Agreed with Chris, 2026-12-22.
 | D3 | **The lanes belong to the cue being gone to**, wherever the stack came from, GO BACK included. A cue in several places has one set, as it has one fade. |
 | D4 | **A GO during a running fade starts from what the stage shows**, for every cue, with lanes or without. |
 | D5 | **Times are in seconds** and stay put when the cue's fade changes. *Stretch all* scales every lane and the fade together. |
-| D6 | **A lane sets** *Start* (after the GO), *Time*, *Curve*, *Each head later by* with an *Order*, on Colour a *Colour path*, and on Colour and Beam when a **stepped setting** (a gobo, a colour wheel, or a Beam slider that steps, such as an iris leaving its normal range) changes: at its start, halfway (the default, as now) or its end. A strobe is on the Up or Down lane and has no such choice: the lit side decides ([`stepped-channels-plan.md`](stepped-channels-plan.md) D2). |
+| D6 | **A lane sets** *Start* (after the GO), *Time*, *Curve*, *Each head later by* with an *Order*, on Colour a *Colour path*, and on Colour and Beam when a **stepped setting** (a gobo, a colour wheel, or a Beam slider that steps, such as an iris leaving its normal range) changes: at its start, halfway (the default, as now) or its end. A strobe is on the Up or Down lane and has no such choice: the lit side decides ([`stepped-channels-plan.md`](completed/stepped-channels-plan.md) D2). |
 | D7 | **Colour path** is *Straight* (the default, as now), *Round the wheel* (the shorter way) or *The other way round*. |
 | D8 | **Lanes play on a GO only**: the button, a follow, a surface, OSC, Claude. A loose press and *Update stage* keep the cue's one fade. |
 | D9 | **The view is a *Transition* tab** in the shared cue editor, with time across and lanes down, from the cue above by default, any other by a menu. A button gives the pane its full height. The Timeline's and the Table's Fade cell shows a small picture of the lanes and opens the tab. |
@@ -228,7 +228,7 @@ the next; whoever merges the last fills its own.
 
 ### Session 3 — Lanes on stage
 
-**Needs:** cjcormack/lighting7 docs/plans/stepped-channels-plan.md session 2 merged
+**Needs:** cjcormack/lighting7 docs/plans/completed/stepped-channels-plan.md session 2 merged
 
 That plan makes a strobe, an iris out of its range and a list-type slider step in a fade. This session gives
 those steps the lanes' times.

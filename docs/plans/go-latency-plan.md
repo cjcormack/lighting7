@@ -115,7 +115,7 @@ on another write.
   both in.
 - **[Show schedule](show-schedule-plan.md) session 3** changes what a surface's GO does on a stopped show. That GO
   writes, so it stays on the writer.
-- **[Cue transitions](cue-transitions-plan.md)** and [stepped channels](stepped-channels-plan.md) change what a GO
+- **[Cue transitions](cue-transitions-plan.md)** and [stepped channels](completed/stepped-channels-plan.md) change what a GO
   reads and applies. Whatever they add to a GO reads as D2 says.
 
 ## 5. Implementation: five sessions

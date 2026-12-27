@@ -1,6 +1,6 @@
 # Stepped channels: design record
 
-Source: session 2 of [`../after-panto-plan.md`](../after-panto-plan.md), a design session on 2026-12-23. It
+Source: session 2 of [`../../after-panto-plan.md`](../../after-panto-plan.md), a design session on 2026-12-23. It
 took `AP-STEPPED-CHANNELS`: during the pantomime the Orbits strobed on the way up and down.
 
 The page is [`stepped-channels.html`](stepped-channels.html), checked in as agreed. The live copy is
