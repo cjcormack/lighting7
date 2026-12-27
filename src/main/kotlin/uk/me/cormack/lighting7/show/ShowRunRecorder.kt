@@ -54,7 +54,8 @@ private val logger = LoggerFactory.getLogger(ShowRunRecorder::class.java)
  * GO writes its new mark, the marks it closed and the run's end) but share the pool's one connection,
  * so a GO's own database work can queue behind one of them. Event times are read from [clock] when
  * the event is sent, not when it is drained. Its running state follows the show's playhead: a
- * playhead cleared without a Stop (a stack deleted, an undo, a sync pull) stops it too.
+ * playhead cleared without a Stop (its stack deleted or taken out of the
+ * running order, by hand, an undo or a sync pull) stops it too.
  *
  * Runs are a log (D13): its writes make no show-history entry, through `RecordFolders.LOGS`.
  */

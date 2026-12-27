@@ -25,7 +25,6 @@ import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
@@ -421,7 +420,7 @@ class RemoteSyncEngineTest {
         assertEquals(SyncOutcome.FAST_FORWARDED, runSync(projectId).outcome)
 
         val after = assertNotNull(bindings.rowAt(projectId, "x-touch-compact-standard", "fader-2", ControlPart.MAIN, null))
-        assertNotEquals(before.id, after.id, "the pull re-imports the row under a new id")
+        assertEquals(before.id, after.id, "the pull gives the row its id back")
         assertTrue(bindings.delete(projectId, after.id))
     }
 

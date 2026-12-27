@@ -2034,7 +2034,11 @@ The importer's per-kind functions read a `RecordSource` (`sync/RecordSource.kt`)
 modes (undo plan §3.5):
 
 - **Insert**, every import, pull and clone: a `DirSource` over the archive's folders (old folder names
-  and old words read through `LegacyNames`), every record a new row.
+  and old words read through `LegacyNames`), every record a new row. An import that replaces a project
+  (`replaceInTransaction`: a pull, a merge, an applied conflict, a snapshot restore, a venue's Discard) notes
+  the project's row ids before it deletes the rows, and inserts each record it finds by uuid with the id it
+  had, so what the running show names by id is still there. A Look's and a palette's rows and FX, a patch's
+  placements and a group's members keep theirs too; other embedded rows, and records new to the desk, take new ones.
 - **Upsert**, an undo or redo (`ProjectImporter.restore`, `docs/undo-engineering.md` §"Restore"): an
   `ImageSource` over the record images the journal holds, already in today's words. A record found by
   uuid within the project is updated in place — a Look's and a palette's rows and FX, a patch's
@@ -2324,7 +2328,7 @@ restored universe left with no address on this desk — its rows went in an Atta
 5. **Snapshot** `Restored {shortSha} from {yyyy-MM-dd HH:mm} UTC[: note]` with a
    `Restored-From: {full sha}` trailer after a blank line, which `CommitInfo.restoredFrom` reads (only
    as a line of its own). The activity log gets one `RESTORED` row with the counts.
-6. **Reload** the live show with carry, which should lose its running stacks as a pull does (§"Remote sync", step 10): the same import, read but not tried; when the review said `runAgainst` — the restored pin is behind
+6. **Reload** the live show with carry, which keeps what was running as a pull does (§"Remote sync", step 10); when the review said `runAgainst` — the restored pin is behind
    its venue on output and the show is not held now — `VenueHoldService.runAgainstOnLoad` first, so the
    running show is never held by its own restore.
 7. **Push**, when the first sync reached the remote and the desk pushes: the engine's run again, merging
@@ -2422,16 +2426,16 @@ serialise:
 10. **Hot-reload show** if the just-pulled project happens to be the active
     one — `ProjectManager.switchProject(currentId, reload = true)` tears down +
     rebuilds the show so fixtures, cues, etc. reflect the new DB state
-    immediately. The programmer and hand-run FX come back
-    (FX restart their phase), and whatever the pull changed crossfades in —
-    `docs/dmx-engineering.md` §"Handing the rig from one show to the next".
-    **The running stacks do not come back**: the import gives every record a new row
-    id and clears the playhead, and the carry looks for each live cue by its old id. Their light fades out
-    over 2 s, and the next GO starts the stack from the top.
+    immediately. What was running comes back — live cues, standbys, loose holds, playback levels, the
+    programmer and hand-run FX (which restart their phase) — and whatever the pull changed crossfades in:
+    `docs/dmx-engineering.md` §"Handing the rig from one show to the next". It is found by row id, which
+    the import gives back to every record (§"Importer modes"). The playhead stays on its stack, unless the
+    pull deleted that stack or took it out of the running order; a stack held for the playhead's next GO
+    then fades out, since none will come. A live cue the pull deleted fades out.
 
 **An edit saved while a pull or merge runs can be lost.** The import replaces the show with a tree worked out
-from the step-3 snapshot, so a write that lands after it is overwritten, and the run still succeeds. Sessions 1
-and 2 of [`sync-beside-show-plan.md`](plans/sync-beside-show-plan.md) fix both faults.
+from the step-3 snapshot, so a write that lands after it is overwritten, and the run still succeeds. Session 2
+of [`sync-beside-show-plan.md`](plans/sync-beside-show-plan.md) fixes it.
 
 ### Pull-only installs
 

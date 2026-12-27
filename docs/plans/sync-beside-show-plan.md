@@ -135,7 +135,7 @@ A session that misses its target records the figure here and asks Chris before g
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | A reload finds what was running | planned | | | |
+| 1 | A reload finds what was running | in review | `claude/nice-gauss-qsrrux` | | |
 | 2 | An edit during a sync is kept | planned | | | |
 | 3 | Reading off the write connection | planned | | | |
 | 4 | Pull only what changed | planned | | | |
@@ -164,6 +164,18 @@ the next; whoever merges the last fills its own.
 - **Docs:** `docs/dmx-engineering.md` §"Handing the rig from one show to the next" and `docs/sync-engineering.md`
   §"Remote sync" and §"Restoring a snapshot", whose notes of this fault go; `docs/key-concepts.md` §"DMX Control", the same.
 - **Checks:** `sync.*`, `state.*`, `show.*`, `venue.*` and `history.*`.
+
+Found in doing it:
+
+- **An applied conflict, a restore and a Discard did go dark.** `ImportDuringShowTest` fails for all five callers without
+  the kept ids.
+- **Playback levels and the selection are not held by row id**, but by fixture or group key and attribute, so they came
+  through a pull before this. The tests hold them all the same.
+- **A row with a kept id is inserted on its own.** Exposed inserts a table's pending rows as one batch and works their
+  ids out on SQLite by counting back from the last. Where kept ids have a gap, a cue or an entry was then written
+  under the wrong parent. Undo's restore, which session 4 builds on, inserts with kept ids too and shares the fix.
+- **Clearing the playhead strands what it left on stage.** A stack held for the playhead's next GO now comes back by its
+  kept id, but that GO never comes once the pull has cleared the playhead. `Show.resume` leaves it stopped then, and it fades out.
 
 ### Session 2 — An edit during a sync is kept
 

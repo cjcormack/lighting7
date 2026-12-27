@@ -342,7 +342,8 @@ GO fade off the stack without moving its weights (`detach`), and lets its hold g
   follow on either stack does not release it; an operator's GO on the held stack itself takes it out
   of the hold. The hold is carried across a same-project reload (`ShowCarry.heldForPlayheadGo`), and
   the show's Stop, or anything that clears the playhead (a stack delete, an undo), stops the held
-  stacks over their release times, since no playhead GO will come. The advance and go-to leave a
+  stacks over their release times, since no playhead GO will come. A reload that finds the playhead cleared
+  (a sync pull deleted its stack) does not bring them back, and they go out in its own crossfade. The advance and go-to leave a
   stack that is stopped and still releasing alone (`isReleasing`), so a GO into Act 2 during Act 1's
   release lets it finish; a stack stopped with no release running is torn down by the advance as
   before, its standby with it.
