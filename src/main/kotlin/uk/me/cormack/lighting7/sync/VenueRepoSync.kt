@@ -15,7 +15,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import uk.me.cormack.lighting7.models.nowUtc
 import uk.me.cormack.lighting7.models.toIsoUtc
+import uk.me.cormack.lighting7.state.DbLane
 import uk.me.cormack.lighting7.state.State
+import uk.me.cormack.lighting7.state.WriterHolds
 import uk.me.cormack.lighting7.sync.auth.AuthResolver
 import uk.me.cormack.lighting7.sync.dto.FormatVersionJson
 import uk.me.cormack.lighting7.sync.dto.ProjectJson
@@ -202,14 +204,16 @@ class VenueRepoSync(
         // an edit made while the versions were being fetched is never overwritten. They are read before
         // the draft is judged clean, so an edit between the two is not taken for the clean draft.
         val cleanDraft = if (pulled.isNotEmpty()) {
-            VenueDiff.recordsOf(state, venueId)
+            DbLane.syncRead { VenueDiff.recordsOf(state, venueId) }
                 .also { afterDraftRead?.invoke() }
-                .takeIf { state.venueVersions.draftChanges(venueId) == 0 }
+                .takeIf { DbLane.syncRead { state.venueVersions.draftChanges(venueId) } == 0 }
         } else {
             null
         }
         val cleanBefore = cleanDraft != null
-        for (number in pulled) materialise(repo, remoteTagRef(number), venueId, venue.uuid)
+        WriterHolds.phase(SyncHoldPhase.IMPORT) {
+            for (number in pulled) materialise(repo, remoteTagRef(number), venueId, venue.uuid)
+        }
 
         // The local branch follows the remote's: a venue's tree only ever holds a published version,
         // so there is nothing of this desk's on it to keep but the versions pushed below.
@@ -237,7 +241,8 @@ class VenueRepoSync(
 
         val draftReplaced = cleanBefore && pulled.isNotEmpty() && run {
             val newest = installedNumber(venueId)
-            newest != null && newest == pulled.last() && state.venueVersions.replaceDraftWithInstalled(venueId, ifDraftIs = cleanDraft)
+            newest != null && newest == pulled.last() &&
+                WriterHolds.phase(SyncHoldPhase.IMPORT) { state.venueVersions.replaceDraftWithInstalled(venueId, ifDraftIs = cleanDraft) }
         }
 
         val head = JGitClient.head(repo)?.sha.orEmpty()
@@ -355,7 +360,7 @@ class VenueRepoSync(
         val tree = repo.workTree.toPath()
         val staging = Files.createTempDirectory("venue-tree-")
         try {
-            ProjectExporter(state).export(sourceProjectId, staging)
+            DbLane.syncRead { ProjectExporter(state).export(sourceProjectId, staging) }
             val sourceUuid = transaction(state.database) { DaoProject[sourceProjectId].uuid }
             if (sourceUuid != venue.uuid) ExportUuidRemapper.applyMapping(staging, mapOf(sourceUuid to venue.uuid))
             val projectPath = staging.resolve("project.json")

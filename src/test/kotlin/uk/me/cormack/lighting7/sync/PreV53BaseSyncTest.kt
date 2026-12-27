@@ -23,6 +23,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 
 /**
@@ -86,6 +87,37 @@ class PreV53BaseSyncTest {
             assertEquals(32, binding.sortOrder)
             assertEquals("level", binding.targetType, "the peer's v52 edit arrives in the grammar")
             assertEquals("Warm Amber, ours", DaoLook.find { DaoLooks.uuid eq warmAmber }.single().name)
+        }
+    }
+
+    @Test
+    fun `a row a push left at a v52 commit still reads as unchanged`() {
+        val peer = root.resolve("peer")
+        pushFromPeer(peer, init = true) { tree -> frozen.toFile().copyRecursively(tree.toFile()) }
+        val projectId = runBlocking {
+            CloudSyncImporter(state, auth()).import(repoUrl = repoUrl, branch = "main", projectName = null).projectId
+        }
+        fun shaOf(uuid: UUID) = transaction(state.database) {
+            DaoSyncState.find { DaoSyncStates.recordUuid eq uuid }.single().lastSyncedSha
+        }
+        val imported = shaOf(groupFader)
+        transaction(state.database) { DaoLook.find { DaoLooks.uuid eq warmAmber }.single().name = "Ours" }
+        assertEquals(SyncOutcome.PUSHED, sync(projectId).outcome)
+        assertEquals(imported, shaOf(groupFader), "the push wrote the binding in new words, which is no change")
+        assertNotEquals(imported, shaOf(warmAmber))
+
+        pushFromPeer(peer, init = false) { tree ->
+            val binding = tree.resolve("controlSurfaceBindings/$groupFader.json")
+            Files.writeString(binding, Files.readString(binding).replace("\"sortOrder\": 30", "\"sortOrder\": 32"))
+        }
+        transaction(state.database) { DaoLook.find { DaoLooks.uuid eq warmAmber }.single().name = "Ours again" }
+
+        val result = sync(projectId)
+
+        assertEquals(SyncOutcome.MERGED, result.outcome, result.message)
+        transaction(state.database) {
+            assertEquals(32, DaoControlSurfaceBinding.find { DaoControlSurfaceBindings.uuid eq groupFader }.single().sortOrder)
+            assertEquals("Ours again", DaoLook.find { DaoLooks.uuid eq warmAmber }.single().name)
         }
     }
 

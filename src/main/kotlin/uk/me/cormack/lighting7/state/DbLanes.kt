@@ -12,28 +12,50 @@ import javax.sql.DataSource
 import kotlin.coroutines.CoroutineContext
 
 /**
- * The desk's two connection pools and the lane that picks between them.
+ * The desk's connection pools and the lane that picks between them.
  *
  * The **writer** is the one connection that may write, since SQLite has a single writer. Every
- * transaction runs on it unless it is on the **screen-read lane** (`plugins/ScreenReadLane.kt`), which
- * takes a `query_only` connection from the **reader** pool instead. In WAL mode the readers and the
- * writer never wait for each other, so the screens' polled reads never queue in front of a GO.
+ * transaction runs on it unless it is on a [ReadLane], which takes a `query_only` connection from that
+ * lane's own pool instead. In WAL mode a reader and the writer never wait for each other, and lanes do
+ * not share connections, so one lane's reads never queue in front of a GO or of another lane's.
  *
- * A transaction on the screen-read lane that writes fails with `SQLITE_READONLY`.
+ * A transaction on a read lane that writes fails with `SQLITE_READONLY`. One already open when a lane is
+ * entered keeps the connection it has.
  */
 object DbLane {
-    private val screenRead = ThreadLocal.withInitial { false }
+    private val lane = ThreadLocal<ReadLane?>()
 
     /** The coroutine context that puts every transaction under it on the screen-read lane. */
-    fun screenRead(): CoroutineContext = screenRead.asContextElement(true)
+    fun screenRead(): CoroutineContext = lane.asContextElement(ReadLane.SCREENS)
 
-    internal val isScreenRead: Boolean get() = screenRead.get()
+    /** [block] with every transaction it begins on [ReadLane.SYNC]. */
+    fun <T> syncRead(block: () -> T): T {
+        val outer = lane.get()
+        lane.set(ReadLane.SYNC)
+        try {
+            return block()
+        } finally {
+            lane.set(outer)
+        }
+    }
+
+    /** The lane this thread is on; null is the writer. */
+    internal val current: ReadLane? get() = lane.get()
 }
 
-/** Each connection from [writer], or from [reader] on the screen-read lane. */
+/** The read lanes, each with a pool of [connections] of its own. */
+enum class ReadLane(internal val poolName: String, internal val connections: Int) {
+    /** The screens' polled reads (`plugins/ScreenReadLane.kt`). */
+    SCREENS("lighting7-screen-reads", 4),
+
+    /** A sync run's whole-show reads: long, and one at a time. */
+    SYNC("lighting7-sync-reads", 1),
+}
+
+/** Each connection from [writer], or from the [readers] of the lane the caller is on. */
 internal class LanedDataSource(
     private val writer: HikariDataSource,
-    private val reader: HikariDataSource,
+    private val readers: Map<ReadLane, HikariDataSource>,
 ) : DataSource by writer {
     /** Callers between asking for a connection and having one; read with [closing] by [closeWhenIdle]. */
     private val waiting = AtomicInteger()
@@ -48,7 +70,8 @@ internal class LanedDataSource(
         waiting.incrementAndGet()
         try {
             if (closing) throw SQLException("The database is closing")
-            return connect(if (DbLane.isScreenRead) reader else writer)
+            val lane = DbLane.current ?: return WriterHolds.metered(connect(writer))
+            return connect(readers.getValue(lane))
         } finally {
             waiting.decrementAndGet()
         }
@@ -56,19 +79,19 @@ internal class LanedDataSource(
 
     /**
      * Refuse new connections, wait for every one given out or already asked for to come back, then close
-     * both pools. Waits as long as that takes, since closing a Hikari pool strands a connection in use
+     * the pools. Waits as long as that takes, since closing a Hikari pool strands a connection in use
      * and SQLite folds the WAL in only when the last one closes.
      */
     fun closeWhenIdle() {
         closing = true
-        while (waiting.get() > 0 || writer.inUse || reader.inUse) Thread.sleep(IDLE_POLL_MS)
+        while (waiting.get() > 0 || writer.inUse || readers.values.any { it.inUse }) Thread.sleep(IDLE_POLL_MS)
         closeNow()
     }
 
-    /** Close both pools without waiting for the connections in use. */
+    /** Close the pools without waiting for the connections in use. */
     fun closeNow() {
         closing = true
-        runCatching { reader.close() }
+        readers.values.forEach { runCatching { it.close() } }
         runCatching { writer.close() }
     }
 
@@ -82,8 +105,6 @@ internal class LanedDataSource(
 }
 
 internal object DbPools {
-    const val READERS = 4
-
     fun writer(path: String, metrics: MetricsTrackerFactory? = null): HikariDataSource = HikariDataSource(HikariConfig().apply {
         poolName = "lighting7-writer"
         base(path)
@@ -94,10 +115,21 @@ internal object DbPools {
         validate()
     })
 
-    fun reader(path: String): HikariDataSource = HikariDataSource(HikariConfig().apply {
-        poolName = "lighting7-screen-reads"
+    /** A pool for every [ReadLane]. */
+    fun readers(path: String): Map<ReadLane, HikariDataSource> {
+        val opened = mutableMapOf<ReadLane, HikariDataSource>()
+        try {
+            return ReadLane.entries.associateWithTo(opened) { reader(path, it) }
+        } catch (e: Throwable) {
+            opened.values.forEach { it.close() }
+            throw e
+        }
+    }
+
+    private fun reader(path: String, lane: ReadLane): HikariDataSource = HikariDataSource(HikariConfig().apply {
+        poolName = lane.poolName
         base(path)
-        maximumPoolSize = READERS
+        maximumPoolSize = lane.connections
         connectionInitSql = "PRAGMA query_only = 1"
         validate()
     })

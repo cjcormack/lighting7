@@ -2433,6 +2433,25 @@ serialise:
     pull deleted that stack or took it out of the running order; a stack held for the playhead's next GO
     then fades out, since none will come. A live cue the pull deleted fades out.
 
+#### What holds the write connection
+
+A GO waits behind whatever holds the one writer connection, so a run reads the show elsewhere: the snapshot's export
+(one transaction, so the commit is of one moment), the `sync_state` keys its tombstones come from, and the diff's
+base all go through `DbLane.syncRead`, a read-only connection of sync's own (`docs/database-engineering.md`). A
+venue version's export goes the same way, as do a venue pull's reads of the draft to see whether it has changes of
+its own. What still holds the writer:
+
+| Phase | When | What it does there |
+|---|---|---|
+| `other` | every run | reads its config, writes its log rows and `sync_configs` |
+| `snapshot` | a run by hand, or a commit | writes its log row |
+| `sync_state` | after a push, pull or merge | writes the rows that changed; a project's first sync writes them all |
+| `import` | a pull, a merge, an applied conflict | the whole import, in one transaction; for a venue, each version pulled, then the replacing of a clean draft, which exports the version and checks the draft again |
+| `reload` | after an import | what the show's rebuild reads and writes |
+
+A run with nothing new does the same few statements on the writer however big the show (`SyncWriterUseTest`). The
+`sync.run` trace gives each phase's longest hold (`docs/observability-engineering.md`).
+
 #### An edit saved during a sync
 
 The import replaces the show with a tree worked out from the step-3 snapshot, so an edit saved after that
@@ -2442,7 +2461,8 @@ path that imports: a fast-forward, a merge, a merge retried after a rejected pus
 * **The check** runs first inside the import's own transaction, on the one writer connection, so nothing can be
   written between it and the import. `history/TableWrites.kt` counts which tables each commit wrote, fed by the
   `JournalInterceptor`. The run takes the count before its snapshot, and the check asks which tables have been
-  written since. With none that sync, which is nearly always, it reads nothing more. Otherwise it exports only those
+  written since. The snapshot reads on another connection, so a write can commit while it does: that write is counted
+  after the mark, whether or not the snapshot saw it. With none that sync, which is nearly always, it reads nothing more. Otherwise it exports only those
   tables' folders and compares them with the snapshot's commit, so a write to another project, the playhead, or a
   value set back to what it was is no edit. The desk's own writes to synced records, such as the debounced tempo,
   are edits.
@@ -2485,7 +2505,8 @@ skipped push, which is acceptable for a setting the UI never offers.
 **The bookkeeping records the remote tip, not the local commit.** A skipped
 push leaves `sync_state` where it was, and a local merge bootstraps it at the
 remote tip that was merged — the last point both sides actually agree on —
-with `lastSyncedSha` naming the same commit. Recording the local merge
+with `lastSyncedSha` naming the same commit. While the remote is empty nothing is agreed, so
+`lastSyncedSha` stays null and `sync_state` gets no rows. Recording the local merge
 commit instead would make this install's own unpushed edits read as
 "unchanged locally" in the next three-way diff, so the remote's older value
 would win and the edit would be lost. `PullOnlySyncTest` pins that with a
@@ -2782,8 +2803,8 @@ When `Diverged` produces zero conflicts, the engine merges automatically:
    JGit's `CommitCommand` produces a real two-parent merge commit
    (`origin tip` × `local snapshot tip`).
 5. Regular `push` — we're now strictly ahead of remote.
-6. `bootstrapSyncStateAtHead` walks the new HEAD and rewrites every
-   `sync_state` row.
+6. `bootstrapSyncStateAtHead` walks the new HEAD and writes the
+   `sync_state` rows that changed.
 
 If step 3 produces no tree-level diff (everything was `TakeRemote`), step 4
 is skipped and HEAD remains at remote tip — equivalent to a fast-forward.
@@ -2792,12 +2813,21 @@ is skipped and HEAD remains at remote tip — equivalent to a fast-forward.
 
 `bootstrapSyncStateAtHead(projectId, sha)` runs at the end of every terminal
 outcome that advances HEAD: `NO_OP`, `PUSHED`, `FAST_FORWARDED`, and the
-post-merge / post-apply paths. It deletes every `sync_state` row for the
-project and re-creates one row per record on disk at `sha`. This is the
+post-merge / post-apply paths. Afterwards the diff reads the project's `sync_state` rows
+as one per record in the tree at `sha`, and only the rows that read otherwise are written:
+a record whose hash or tombstone moved, one that is new, and one that is gone. An `Equal` run skips it
+when `sync_configs.lastSyncedSha` is HEAD already and there are rows
+(`SyncStateBookkeeping.isRecordedAt`); a push, pull or merge always compares every row. This is also the
 **bootstrap** path: the very first Phase-5 sync on a Phase-4 working tree
 finds zero rows and seeds them all. Two other writers exist, both below: the
 import of a remote project seeds the rows at the clone, and a snapshot of a
 project with none seeds them at its last-synced commit.
+
+**A row left alone keeps the commit it was last written at**, so a project's rows name many commits. The
+diff goes back to that commit for a row from an older format, whose stored hash may be of the record's old
+words (`SyncStateBookkeeping.readMeta`), and finds the record there as it still is. So a row is left alone only if
+it also reads the same that way, and only while the repo still has its commit: in a repo that was made again, the next
+bootstrap writes such rows at its own.
 
 The deliberate corollary: **the first sync after upgrade can't tell prior
 local edits from remote ones**, so any disagreement at that moment surfaces
@@ -2860,7 +2890,7 @@ Tables (machine-local, never serialised):
 
 | Table | What it carries |
 |---|---|
-| `sync_state` | One row per `(project, table, uuid)`: `last_synced_sha` / `last_synced_hash`. Rebuilt by `bootstrapSyncStateAtHead` after every advance; seeded at the clone by `CloudSyncImporter`, and at `lastSyncedSha` by `SyncStateBookkeeping.seedIfMissing` when a snapshot finds none. |
+| `sync_state` | One row per `(project, table, uuid)`: `last_synced_sha` / `last_synced_hash`. Brought up to date by `bootstrapSyncStateAtHead` after every advance, changed rows only, so rows name different commits; seeded at the clone by `CloudSyncImporter`, and at `lastSyncedSha` by `SyncStateBookkeeping.seedIfMissing` when a snapshot finds none. |
 | `sync_session` | One row per session: `state`, `local_sha`, `remote_sha`, `base_sha`, `error_message`. The three SHAs are the commits its conflicts were last worked out between: at open, then at each re-ask. Historical `DONE`/`FAILED`/`ABORTED` rows accumulate as audit trail. |
 | `sync_session_conflict` | One row per conflicting record in the session: `conflict_kind` (`EDIT_EDIT` only in Phase 5), `resolution` (`LOCAL`/`REMOTE`/`MANUAL`/null), `manual_value_json` (Phase 6, populated when `resolution = MANUAL`), and the canonical-JSON snapshots (`local_json` / `remote_json` / `base_json`) captured at the session's three SHAs so resolution remains stable across stale fetches. A re-ask replaces the rows. |
 
@@ -3005,7 +3035,7 @@ matched by a live record in the freshly-exported tree. The set is the union of:
 The deletion set is derived purely by walking
 [`RecordHasher.scanRecordKeys(workingTreePath)`](../src/main/kotlin/uk/me/cormack/lighting7/sync/RecordHasher.kt)
 and computing `sync_state \ on-disk` — no per-DAO delete hooks. The cost is
-one DB read per snapshot.
+one DB read per snapshot, on sync's read lane.
 
 ### `sync_state.lastSyncedIsDeleted`
 
@@ -3156,8 +3186,8 @@ Lifecycle:
   `AUTO_SYNC_SKIPPED` once, on entry, not once per tick.
 * **No project auto-syncs while a cue stack runs in this desk** (the live show's
   `CueStackManager` has an active stack; a playhead saved by an earlier run, which survives a
-  restart, never holds). A run holds the one writer connection for seconds, and a GO waits behind
-  it. The held tick is idle, not blocked, so the loop keeps its interval and the first tick after
+  restart, never holds). A run that pulls holds the one writer connection for its whole import, and a GO waits
+  behind it. The held tick is idle, not blocked, so the loop keeps its interval and the first tick after
   every stack stops syncs. The hold writes one `AUTO_SYNC_SKIPPED` info row per project per show,
   which the Sync screen's activity shows. A manual `Sync now` still runs, and a run already under
   way when a stack starts finishes. A stopgap for the pantomime run, which session 7 of

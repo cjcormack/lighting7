@@ -1,10 +1,10 @@
 # Database
 
-The embedded SQLite database: the pool, the schema migrations and one-shot data steps that run in `State.initDatabase`, and the time columns.
+The embedded SQLite database: the pools, the schema migrations and one-shot data steps that run in `State.initDatabase`, and the time columns.
 
 ## Database
 
-Uses Exposed ORM over an embedded SQLite file (`org.sqlite.JDBC`) in WAL mode, through two
+Uses Exposed ORM over an embedded SQLite file (`org.sqlite.JDBC`) in WAL mode, through three
 HikariCP pools behind one `Database` (`state/DbLanes.kt`):
 
 - **The writer**, `maximumPoolSize = 1`: SQLite has a single writer, and a second writing connection
@@ -19,6 +19,15 @@ HikariCP pools behind one `Database` (`state/DbLanes.kt`):
   `GET`s write: the venue update and attach reviews and the snapshot-restore review import and roll
   back, and the first touch of a lazy `State` service can write as it starts (`CloudService` prunes
   links). Before adding a path, check that its handler, and anything it is first to touch, only reads.
+- **The sync reads**, one `query_only` connection (`DbLane.syncRead { }`): a sync run's export of the whole
+  show and its reads of `sync_state`, which take hundreds of milliseconds. It is neither the writer nor one of
+  the screens' four, so a run stands in front of no GO and no screen.
+
+Each lane is a `ReadLane` with a pool of its own size. A new one is an entry there and a way onto it in
+`DbLane`. A transaction already open when a lane is entered keeps its connection, so enter the lane first.
+
+`WriterHolds` (`state/WriterHolds.kt`) times how long an operation holds the writer, the longest hold in each of
+its phases. A sync run reports them (`docs/observability-engineering.md`).
 
 The DB path comes from `database.path` in `local.conf`,
 defaulting to `<appDataDir>/lighting7.db`. Tables auto-create on startup via
