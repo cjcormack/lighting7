@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import uk.me.cormack.lighting7.fixture.FixtureAttributeCatalogue
 import uk.me.cormack.lighting7.fixture.GroupableFixture
+import uk.me.cormack.lighting7.fixture.SliderStep
 import uk.me.cormack.lighting7.models.LayerSource
 import uk.me.cormack.lighting7.show.Fixtures
 import java.util.concurrent.atomic.AtomicBoolean
@@ -840,21 +841,34 @@ class ProvenanceService internal constructor(
         val base = target?.let { layerResolver.baselineFor(it, fixture).asAttributeValueFor(it) }
 
         // ── On stage: the output order, top first ──
-        var covered = fullyParked
-        val fxOnStage = HashMap<FxInstance, Boolean>()
-        for (effect in onKey) {
+        val step = SliderStep.of(fixture, attribute)
+        // The level under the lowest effect that paints. What that effect sends is not known here, so
+        // neither is the level under those above it.
+        var beneath = if (step == null) null else (target as? SliderTarget)?.let { levelBeneathFx(it, fixture, cueValue, blind) }
+        val painting = HashSet<FxInstance>()
+        val covering = HashSet<FxInstance>()
+        for (effect in onKey.asReversed()) {
             // Size (effects plan P3): an effect weighted to nothing — a 0 % Size, a spent N-shot —
             // puts nothing on stage, and one under full weight is a mix with what is underneath, so
-            // only a full-weight OVERRIDE covers the layers below it. A setting has no mix: it is on
-            // stage, and covers, from half weight up, as its target writes it ([weighDiscrete]).
+            // only a full-weight OVERRIDE covers the layers below it. A setting, a strobe or a list has no mix, nor has
+            // a slider standing outside its normal range: it is on stage, and covers, from half weight up, as its
+            // target writes it ([weighDiscrete]).
             val weight = if (effect.spent) 0.0 else fxWeight(effect) * replacedWeightOf(read, effect, fixtureKey, attribute, paintings)
-            val discrete = effect.target.on(fixture) is SettingTarget
+            val discrete = effect.target.on(fixture) is SettingTarget || step?.takesOverFrom(beneath) == true
             val paints = if (discrete) weighDiscrete(weight) else weight > 0.0
             // A replacing stack holds an effect back by a weight, which [weight] already carries.
             val reason = heldBack[effect]
-            val on = !covered && effect.isRunning && (reason == null || reason == KeyStackLayer.HeldBackReason.REPLACED) && paints
+            if (!paints || !effect.isRunning || (reason != null && reason != KeyStackLayer.HeldBackReason.REPLACED)) continue
+            painting += effect
+            if (effect.blendMode == BlendMode.OVERRIDE && (discrete || weight >= 1.0)) covering += effect
+            beneath = null
+        }
+        var covered = fullyParked
+        val fxOnStage = HashMap<FxInstance, Boolean>()
+        for (effect in onKey) {
+            val on = !covered && effect in painting
             fxOnStage[effect] = on
-            if (on && effect.blendMode == BlendMode.OVERRIDE && (discrete || weight >= 1.0)) covered = true
+            if (on && effect in covering) covered = true
         }
         // Within the programmer, recency arbitrates across granularities (`ProgrammerStore.Slot.seq`):
         // a sideband slot newer than the top property slot is what its channel carries. On a
@@ -959,6 +973,19 @@ class ProvenanceService internal constructor(
             layers += KeyStackLayer(KeyStackLayer.Kind.BASE, onStage = baseOnStage, value = base)
         }
         return KeyStack(fixtureKey, attribute, blind, layers)
+    }
+
+    /** What the programmer, the cues and the base leave on [target]'s slider for the effects to blend over. */
+    private fun levelBeneathFx(
+        target: SliderTarget,
+        fixture: GroupableFixture,
+        cueValue: CueAssignmentResolver.AttributeValue?,
+        blind: Boolean,
+    ): Int? {
+        val below = (cueValue as? CueAssignmentResolver.AttributeValue.Slider)?.let { FxOutput.Slider(it.value) }
+            ?: layerResolver.baselineFor(target, fixture)
+        val output = if (blind) below else target.composeProgrammerOver(fixture, programmerStore, below)
+        return (output as? FxOutput.Slider)?.value?.toInt()
     }
 
     /** Why [painting]'s effect is not painting its key, or null when it is, against the request's snapshot. */

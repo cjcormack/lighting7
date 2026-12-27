@@ -640,3 +640,14 @@ side), p50 went from 1175 and 1229 µs to 846 and 938 µs: a stepped strobe is w
 frame. With the outgoing cue's 168 shutters closed, so that its dimmers are left out of the fade, p50 was 1325, 1434
 and 1358 µs against 1051, 1231 and 1137 µs for the same rig open (three alternated runs, a later and slower
 sitting), and allocation about 1090 kB a frame against 930 kB.
+
+**2026-12-27, cloud container (4 cores), JDK 25** — every other slider steps where it has to (stepped-channels session 2).
+Median of eight runs each side, alternated in one sitting, three with the old tree first and five with the new:
+
+```
+[crossfade] before p50=855µs mean=1045µs allocBytes/frame=834144
+[crossfade] after  p50=881µs mean=1084µs allocBytes/frame=826866
+```
+
+The p50s ran from 791 to 1131 µs before and 752 to 1174 µs after, so the difference is inside the noise. The rig has no
+slider that steps: this is what the change costs a fade that has none.

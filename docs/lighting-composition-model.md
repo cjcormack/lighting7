@@ -123,7 +123,14 @@ The engine reports what it did: each programmer FX's `heldBackHeads` on the FX l
 
 ### Fades
 
-Clears, blind transitions, and sets accept an optional `fadeMs`, driving the per-channel `DmxController` ramp (`TickerState`). **Fades apply only to attributes no running FX covers; FX-covered attributes settle on the next tick and snap** — the 50 Hz tick writes covered channels every frame with fade 0 through the conflated channel changer, which would kill any ramp mid-flight. Settings (discrete wheels) always snap regardless of `fadeMs`.
+Clears, blind transitions, and sets accept an optional `fadeMs`, driving the per-channel `DmxController` ramp (`TickerState`). **Fades apply only to attributes no running FX covers; FX-covered attributes settle on the next tick and snap** — the 50 Hz tick writes covered channels every frame with fade 0 through the conflated channel changer, which would kill any ramp mid-flight. Settings (discrete wheels) snap regardless of `fadeMs`, except a strobe on a setting going to closed, which shuts at the end.
+
+**A ramp never runs a channel through levels that mean something else** (`SliderStep`,
+[fixtures-engineering.md](fixtures-engineering.md) §"How a slider fades"). Where the level the channel is sending and the one it is
+going to are two bands of a strobe, two entries of a list, or not both in a slider's normal range, it goes there at
+once; a strobe going to closed goes at the end instead, so the light can fade first. Clearing a strobing head over 2 s
+stops the strobe and fades its dimmer. For a slider this is `SliderTarget.resetToFallback`, so it holds for every ramp of one
+channel: the programmer's, a row's own fade (§"Per-row fade time"), *Update stage* and Move in dark.
 
 The programmer's **FX** take the same `fadeMs` (effects plan D13): a layer added or taken off — a press (`/palettes/{id}/toggle` and `/looks/{id}/toggle` take an optional `fadeMs`), `programmer.removeLayer`, a cue Include's layers — grows its FX from nothing or shrinks them to nothing over it, and so do `programmer.clearTarget`'s local FX, Clear's band and leaving Blind. One rule splits them: an FX over a programmer value the same gesture moves is stopped (or lands) at once so that value ramps — a key an FX covers never fades, and the value under a shrinking FX would snap — and only the rest grow or shrink over the fade (`FxEngine.releaseFx`, Chris's call; a value fading under a fading FX is `FU-FX-VALUE-FADE-UNDER-EFFECT`). A shrinking FX is `leaving` — nobody's, removed at 0. A press with no `fadeMs` is the press as before: each row's own fade on, a snap off, FX at once. Include's own FX — a Look's, a cue's ad-hoc children — land at full, as before.
 
@@ -409,7 +416,7 @@ Multi-FX composition on the same attribute: start from the reset baseline, itera
 
 ### Fade envelopes
 
-Each `FxInstance` carries an **amount** (0–1, stored on every FX home — effects plan D2) and an **envelope**, `intensityMultiplier` (0–1, runtime), and its cue stack has an **FX amount** (0–1, runtime, effects plan D10 — the stack of the cue's highest hold; 100 % for anything no stack holds). Their product is the FX's **weight**, applied **after** the blend, per channel: `out = before + (blended − before) × weight`, where `before` is the accumulator the blend folded over. A Replace dimmer at 50 % sits halfway between the level underneath and the FX; an Around movement's offset is scaled, so its radius shrinks about the position underneath; a setting takes the FX from half weight up. The raw output is never scaled (that was what dropped an `OVERRIDE` to 0). See `docs/fx-engineering.md` §"Amount, direction and runs", which also covers direction and runs.
+Each `FxInstance` carries an **amount** (0–1, stored on every FX home — effects plan D2) and an **envelope**, `intensityMultiplier` (0–1, runtime), and its cue stack has an **FX amount** (0–1, runtime, effects plan D10 — the stack of the cue's highest hold; 100 % for anything no stack holds). Their product is the FX's **weight**, applied **after** the blend, per channel: `out = before + (blended − before) × weight`, where `before` is the accumulator the blend folded over. A Replace dimmer at 50 % sits halfway between the level underneath and the FX; an Around movement's offset is scaled, so its radius shrinks about the position underneath; a setting, a strobe slider and a list slider take the FX from half weight up, at both ends of its envelope, and so does an iris, a frost or a speed standing outside its normal range. One standing inside mixes; where the FX would leave the range, it mixes toward the range's edge under half weight and sends the FX's own level from half up. The raw output is never scaled (that was what dropped an `OVERRIDE` to 0). See `docs/fx-engineering.md` §"Amount, direction and runs", which also covers direction and runs.
 
 **An FX fades by amount with its cue** (effects plan D1, §3.5). On a crossfading GO the outgoing cue's FX shrink to nothing and are removed, the incoming cue's grow from nothing, and an FX both cues run — the same stored Look or palette FX on the same target with the same settings — runs on untouched, id and phase kept (P4). The envelope is an immutable ramp on the clock (`fx/FxEnvelope.kt`) set by the hold registry as holds move, so it follows the holds: a cue held elsewhere moves no envelope, a loose hold and a stack stop snap. Because the envelope weighs the contribution after the blend, an `OVERRIDE` FX fading out fades into what is underneath — never through 0, the artefact that once came from scaling the raw output. The programmer's gestures fade FX the same way over the programmer fade (D13, §Fades). See `docs/cue-stacks-engineering.md` §"Holds" and §"Crossfade".
 
@@ -1757,7 +1764,7 @@ Blind's staging and the routes are in `docs/cue-stacks-engineering.md` §"Scener
 
 When a cue transitions (outgoing → incoming), each attribute's Tier 4 contribution crossfades according to a per-category rule:
 
-- **Sliders** (`DIMMER`, `UV`, `PAN`, `TILT`, `PAN_FINE`, `TILT_FINE`, `AMBER`, `WHITE`, `SPEED`): linear interpolation between outgoing and incoming values, weighted by fade progress.
+- **Sliders** (`DIMMER`, `UV`, `PAN`, `TILT`, `PAN_FINE`, `TILT_FINE`, `AMBER`, `WHITE`, `SPEED`): linear interpolation between outgoing and incoming values, weighted by fade progress. One that is a list, or that is fading into, out of or outside its normal range, steps half way instead (`SliderStep`): a Shehds' control mode, or a Robe's iris leaving a pulse. An iris at 0, open, is in its range.
 - **Colour** (`COLOUR`): linear interpolation in RGB space. HSV / LAB modes reserved for future.
 - **Settings** (`SETTING`, `OTHER`): snap at 50% fade progress. Discrete enums don't interpolate.
 - **Position** (pan / tilt pair): linear pan / tilt, as a slider.
@@ -1843,8 +1850,8 @@ follow, a stop, one stack handing over to another and a replacing stack:
 
 A strobe row carries what its head's channel is (`Assignment.strobe`, a `StrobeHead`: the bands, the rest and the
 level attributes), resolved where the row is built, because the resolver never sees a fixture. The FX come from
-the engine through `FadeWeights.levelFx`. The programmer's fades, a row's own fade and *Update stage* still ramp
-the channel ([stepped-channels-plan.md](plans/stepped-channels-plan.md) session 2).
+the engine through `FadeWeights.levelFx`. A fade that ramps the channel alone cannot see the head's level, so it steps
+by §"Fades".
 
 ### Per-row fade time
 
@@ -1889,10 +1896,9 @@ takes a weight-scaled `max` or sum, so with **more than one** contributor on an 
 an attribution approximation. That is fine for provenance and not fine for timing (cue A's 3 s fade
 would time a value cue B supplied), so a genuinely blended HTP bucket snaps. A *single-contributor*
 HTP bucket does not, and must not: `DIMMER` is HTP, so treating every HTP key as sourceless would
-mean a Look's fade-up never faded. A strobe with more than one contributor snaps too, since the ramp would run the
-head through the bands between the two cues' strobes.
+mean a Look's fade-up never faded.
 
-Settings (discrete wheels) always snap, as they do for every other fade. On the programmer side one
+Settings (discrete wheels) snap and sliders step as they do in a programmer fade (§"Fades"). On the programmer side one
 publish carries the whole gesture — `ProgrammerWriter.republishKeys` takes a per-key fade map, so a
 Look whose colour row fades over 2 s beside a snapping dimmer row still lands in one
 `ControllerTransaction`. An explicit `fadeMs` from the caller (Include's, say) overrides the source's

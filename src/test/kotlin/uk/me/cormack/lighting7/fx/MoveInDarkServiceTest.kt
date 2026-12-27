@@ -724,6 +724,46 @@ class MoveInDarkServiceTest : RouteIntegrationTest() {
         }
     }
 
+    @Test
+    fun `an iris it moves goes at once from a pulse, and over the move time inside its range`() = testApplication {
+        mountTestApp(state)
+        LocateTestSupport.seedFixture(state, projectId, "robe-color-spot-575-mode-2", "robe", 1)
+        val robe = state.show.fixtures.untypedGroupableFixture("robe")
+        fun channel(attribute: String) = AttributeChannelWriter.channelsFor(robe, attribute).single().channel
+        val (stackId, entries) = transaction(state.database) {
+            val project = DaoProject.findById(projectId)!!
+            val stack = DaoCueStack.new {
+                this.project = project
+                name = "Spots"; loop = false; type = CueStackType.STACK.name; sortOrder = 0
+                moveInDarkSettings = MoveInDarkSettings.NEW_STACK.copy(
+                    on = true, delay = Duration.ofMillis(200), time = Duration.ofMillis(300),
+                )
+            }
+            stack.id.value to listOf(255 to 200, 0 to 200, 255 to 60, 0 to 60, 255 to 120).mapIndexed { i, (level, iris) ->
+                val cue = DaoCue.new { this.project = project; name = "Spots $i" }
+                listOf("dimmer" to level, "iris" to iris).forEachIndexed { index, (attribute, value) ->
+                    DaoCueAttributeAssignment.new {
+                        this.cue = cue; targetType = "fixture"; targetKey = "robe"
+                        this.attribute = attribute; this.value = "$value"; sortOrder = index
+                    }
+                }
+                DaoCueStackEntry.new { this.stack = stack; this.cue = cue; ordinal = i + 1.0; cueNumber = "${i + 1}" }.id.value
+            }
+        }
+        val iris = channel("iris")
+        fun move(lit: Int, dark: Int, from: Int, to: Int, fadeMs: Long) {
+            manager.activateEntry(state, stackId, entries[lit])
+            awaitUntil("lit at $from") { value(channel("dimmer")) == 255 && value(iris) == from && !contributorPublished(stackId) }
+            val start = changeCount()
+            manager.activateEntry(state, stackId, entries[dark])
+            awaitUntil("moved to $to") { value(iris) == to }
+            assertEquals(0, value(channel("dimmer")), "in the dark")
+            assertEquals(to to fadeMs, changesTo(iris, start).last().let { it.newValue.toInt() to it.fadeMs })
+        }
+        move(lit = 0, dark = 1, from = 200, to = 60, fadeMs = 0)
+        move(lit = 2, dark = 3, from = 60, to = 120, fadeMs = 300)
+    }
+
     // ─── A head a GO takes dark stays where it is ───────────────────────────────────────────
 
     private val neutral = 128 to 128

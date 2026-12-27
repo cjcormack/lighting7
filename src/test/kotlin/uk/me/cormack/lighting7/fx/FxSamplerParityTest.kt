@@ -4,6 +4,8 @@ import uk.me.cormack.lighting7.dmx.ControllerTransaction
 import uk.me.cormack.lighting7.models.Timing
 import uk.me.cormack.lighting7.dmx.MockDmxController
 import uk.me.cormack.lighting7.dmx.Universe
+import uk.me.cormack.lighting7.fixture.attribute.Slider
+import uk.me.cormack.lighting7.fixture.FixtureTypeRegistry
 import uk.me.cormack.lighting7.fixture.GroupableFixture
 import uk.me.cormack.lighting7.fixture.dmx.HexFixture
 import uk.me.cormack.lighting7.fixture.dmx.LedLightbar12PixelFixture
@@ -61,6 +63,8 @@ class FxSamplerParityTest {
                 addFixture(LedLightbar12PixelFixture.Mode48Ch(universe, "bar-$b", "Bar $b", 201 + b * 48))
             }
             createGroup<LedLightbar12PixelFixture.Mode48Ch>("bars") { addSpread(bars) }
+            addFixture(FixtureTypeRegistry.instantiateByTypeKey("robe-color-spot-575-mode-2", universe, "robe", "Robe", 301))
+            addFixture(FixtureTypeRegistry.instantiateByTypeKey("gear4music-orbit-70-13ch", universe, "orbit", "Orbit", 341))
         }
         val store = ProgrammerStore()
         val engine = FxEngine(
@@ -170,7 +174,7 @@ class FxSamplerParityTest {
             )
         }
         "position" -> listOf((head as WithPosition).pan.value!!.toInt(), head.tilt.value!!.toInt())
-        else -> error("no reader for $attribute")
+        else -> listOf((AttributeChannelWriter.resolveAttribute(head, attribute)!!.value as Slider).value!!.toInt())
     }
 
     /** One sample of a [FxSampleSeries], unsigned, planes in [committed]'s order. */
@@ -287,6 +291,20 @@ class FxSamplerParityTest {
         rig.engine.bypassFx(id, bypassed = false)
         rig.engine.processBeatTick(tick(START + passes))
         assertNotEquals(listOf(100, 150), committed(rig.head("vary"), "position"), "back on stage at once")
+    }
+
+    @Test
+    fun `an FX under part weight on a slider that steps`() {
+        for ((head, attribute, underneath) in listOf(Triple("robe", "iris", 100), Triple("orbit", "strobe", 60))) for (amount in listOf(0.4, 0.6)) {
+            val rig = rig()
+            rig.store.put(ProgrammerOwner.WEB, head, attribute, CueAssignmentResolver.AttributeValue.Slider(underneath.toUByte()))
+            val wave = pulse(SliderTarget(head, attribute)) { priority = FxEngine.localFxPriority(0) }.dynamics { it.copy(amount = amount) }
+            if (attribute == "strobe" && amount < 0.5) {
+                rig.engine.addFx(wave)
+                rig.engine.processBeatTick(tick(START))
+                assertEquals(listOf(underneath), committed(rig.head(head), attribute), "never half way to a strobe")
+            } else assertParity(rig, listOf(wave))
+        }
     }
 
     @Test

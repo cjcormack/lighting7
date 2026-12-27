@@ -15,6 +15,7 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 
 | Item | What it proves | Origin |
 |---|---|---|
+| [`FU-MANUAL-STROBE-CLEAR`](#fu-manual-strobe-clear) | on the rig, a programmer fade on a strobing head stops the strobe at once and fades the light, and a fade to a closed shutter shuts it only at the end | [Stepped channels](stepped-channels-plan.md) S2, 2026-12-27 |
 | [`FU-MANUAL-STROBE-FADE`](#fu-manual-strobe-fade) | on the rig, an Orbit 70 fades up and down with no flicker, a MAC 250 and a Robe 575 follow their dimmers from the first moment to the last, and a cue with only a dimmer (and, on the RGBW Orbit, a colour) lights each of them | [Stepped channels](stepped-channels-plan.md) S1, 2026-12-27 |
 | [`FU-MANUAL-BACK-MOVE-IN-DARK`](#fu-manual-back-move-in-dark) | GO BACK from a cue lighting the FOH Revolutions leaves them still, a GO forward into a dark cue holds them until their move starts, and a cue that lights one with no position brings it up at neutral | [After panto](after-panto-plan.md) S1, 2026-12-23 |
 | [`FU-MANUAL-UV-GLOW`](#fu-manual-uv-glow) | the Hall's UV scene in `render_view`, its glows set through `set_scene`, matches a photo from the same seat: the UV flood's beam barely shows in haze, its pool is a dark violet, and only what is UV-painted glows, in the right colours and about as bright | [UV light](completed/uv-light-plan.md) S4, 2026-12-22 |
@@ -197,6 +198,28 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 | [`FU-MANUAL-FX-TEMPLATE-PADS`](#fu-manual-fx-template-pads) | a palette that holds an FX is authored, busked and tracked exactly as a value palette is | FX templates, 2026-09-02 |
 | [`FU-MANUAL-BUSK-LAYOUT`](#fu-manual-busk-layout) | the page the operator built runs a show: banks, solo across all three kinds, and pads placed from elsewhere | Busk layout, 2026-09-05 |
 | [`FU-MANUAL-TEMPLATE-EMITTERS`](#fu-manual-template-emitters) | an explicitly-set white / amber / UV reaches the light, and a colour palette that names one refuses as a whole | Template emitters, 2026-09-09 |
+
+---
+
+## `FU-MANUAL-STROBE-CLEAR`
+
+**What it proves**: *a fade on one channel never runs through the settings between* (stepped-channels D5 to D7), in the
+programmer and on a list.
+
+**Why it is here**: `SliderStepTest` reads what is asked of each channel; only the units show whether a step looks clean.
+
+**Test**, with a programmer fade of 2 s:
+
+1. On an Orbit 70, set the dimmer full, a colour and a fast strobe, then Clear: the strobe stops at once and the light
+   fades over the 2 s, with no pulse or random flash.
+2. Set a slow strobe, then a fast one: it speeds up over the 2 s.
+3. From full and open, set the strobe to closed: it stays lit, then shuts at the end.
+4. On a Robe ColorSpot 575, set an iris pulse, then the iris open: it opens at once. From open to half way it
+   closes smoothly.
+5. On a Shehds, GO between two cues with different control modes over 5 s: the mode changes once, half way, and no
+   program runs between.
+
+5 minutes.
 
 ---
 

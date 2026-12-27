@@ -79,7 +79,7 @@ class LaserworldCS1000RGBMk3Fixture(
     @FixtureAttribute(category = AttributeCategory.SETTING, compactDisplay = CompactDisplayRole.PRIMARY)
     val mode = DmxFixtureSetting(transaction, universe, firstChannel, OperationMode.entries.toTypedArray())
 
-    @FixtureAttribute("Pattern select", category = AttributeCategory.SETTING)
+    @FixtureAttribute("Pattern select", category = AttributeCategory.SETTING, choices = true)
     val pattern = DmxSlider(transaction, universe, firstChannel + 1)
 
     @FixtureAttribute("Rotation (Z-axis)", category = AttributeCategory.OTHER)
@@ -103,7 +103,7 @@ class LaserworldCS1000RGBMk3Fixture(
     @FixtureAttribute("Size Y", category = AttributeCategory.OTHER)
     val sizeY = DmxSlider(transaction, universe, firstChannel + 8)
 
-    @FixtureAttribute("Drawing effect", category = AttributeCategory.SETTING)
+    @FixtureAttribute("Drawing effect", category = AttributeCategory.SETTING, choices = true)
     val drawingEffect = DmxSlider(transaction, universe, firstChannel + 9)
 
     @FixtureAttribute("Scan speed / Points", category = AttributeCategory.SPEED, compactDisplay = CompactDisplayRole.SECONDARY)

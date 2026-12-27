@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import uk.me.cormack.lighting7.fixture.AttributeCategory
 import uk.me.cormack.lighting7.fixture.CompositionRule
+import uk.me.cormack.lighting7.fixture.SliderStep
 import uk.me.cormack.lighting7.midi.AttributeChannelResolver
 import uk.me.cormack.lighting7.midi.Heads
 import uk.me.cormack.lighting7.midi.Subject
@@ -123,6 +124,7 @@ class PlaybackLevels internal constructor(
                 bundleRole = bundleRoleOf(head.fixture, key.attribute),
                 colourIsIntensity = colourIsIntensity,
                 strobe = StrobeHead.of(head.fixture, canonicalAttributeName(key.attribute)),
+                step = SliderStep.of(head.fixture, canonicalAttributeName(key.attribute)),
             )
         }
     }

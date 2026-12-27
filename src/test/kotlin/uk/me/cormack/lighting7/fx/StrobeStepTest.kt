@@ -421,19 +421,6 @@ class StrobeStepTest {
         assertEquals(Color(0, 0, 50), colour(0.75, B, A))
     }
 
-    // ─── A row's own fade ────────────────────────────────────────────────────────────────────
-
-    @Test
-    fun `a strobe row's own fade snaps where another cue sets the strobe too`() {
-        fun fadesOf(rows: List<Assignment>): Map<CueAssignmentResolver.Key, Long> = rows.map { it.copy(fadeDurationMs = 2000) }.let { all ->
-            resolver.fadeDurationsFor(resolver.cook(all), all.groupBy { CueAssignmentResolver.Key.fixture(it.targetKey, it.attribute) }.mapValues { it.value.maxBy(Assignment::priority) })
-        }
-        val key = CueAssignmentResolver.Key.fixture(ORBIT, "strobe")
-        val above = cue(A, ORBIT, "strobe" to 248, rank = 1)
-        assertNull(fadesOf(cue(C, ORBIT, "strobe" to 60) + above)[key])
-        assertEquals(2000L, fadesOf(above)[key])
-    }
-
     @Test
     fun `a strobe stored as a setting follows the same rule`() {
         val rows = cue(A, "shutter", "shutter" to 0) + cue(B, "shutter", "shutter" to 128)

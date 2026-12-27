@@ -60,6 +60,10 @@ class ControllerTransaction(controllers: List<DmxController>) {
         return state.controller.getValue(channelNo)
     }
 
+    /** The controller's own value, mid-ramp included, ignoring anything staged. */
+    fun standingValue(universe: Universe, channelNo: Int): UByte =
+        checkNotNull(universeState[universe]).controller.getValue(channelNo)
+
     /**
      * Blocking commit. Delegates to [applySuspend] via `runBlocking`. Retained for
      * callers that aren't in a coroutine context (e.g. tests, legacy script code).

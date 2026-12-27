@@ -3542,6 +3542,9 @@ file's git history; durable mechanism notes belong in `docs/*-engineering.md`.
 
 ### 2026-12
 
+- `AP-STEPPED-CHANNELS` — a fade no longer runs a strobe, a list, or an iris, frost or speed outside its normal range
+  through the settings between: a strobe goes by the lit side, the rest step half way, and a one-channel fade steps
+  at once (stepped-channels plan sessions 1 and 2).
 - `FU-TIMELINE-CLICK-SLOWED` — a toggle works out and draws only the cells it changes, and its request starts once it is
   painted, so a click slowed four times takes 79 to 99 ms (UI latency plan session 8).
 - `AP-CONTROLS-GROUP-MIXED` — a group row lists every member's controls and names who takes the ones some

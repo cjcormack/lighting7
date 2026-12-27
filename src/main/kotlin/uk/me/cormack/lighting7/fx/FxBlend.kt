@@ -1,5 +1,6 @@
 package uk.me.cormack.lighting7.fx
 
+import uk.me.cormack.lighting7.fixture.SliderStep
 import java.awt.Color
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -14,9 +15,21 @@ internal object FxBlend {
     fun weight(amount: Double, envelope: Double, stackAmount: Double): Double =
         (amount * envelope * stackAmount).coerceIn(0.0, 1.0)
 
-    /** A byte channel — a slider, or a colour's bundled W, A or UV — blended, then weighed. */
-    fun slider(before: UByte, output: UByte, blend: BlendMode, weight: Double): UByte =
-        weigh(before, blendByte(before, output, blend), weight)
+    /**
+     * A byte channel — a slider, or a colour's bundled W, A or UV — blended, then weighed; or, where its
+     * [step] has nothing between the two, the blend from half weight up ([weighDiscrete]).
+     *
+     * A blend that leaves the slider's normal range is weighed as the range's edge below half weight, so an
+     * oscillating FX passing the edge moves smoothly, and sent as it is from half weight up.
+     */
+    fun slider(before: UByte, output: UByte, blend: BlendMode, weight: Double, step: SliderStep? = null): UByte {
+        val blended = blendByte(before, output, blend)
+        if (step != null && step.takesOverFrom(before.toInt())) return if (weighDiscrete(weight)) blended else before
+        if (step is SliderStep.InRange && blended.toInt() !in step.range) {
+            return if (weighDiscrete(weight)) blended else weigh(before, blended.toInt().coerceIn(step.range).toUByte(), weight)
+        }
+        return weigh(before, blended, weight)
+    }
 
     /** RGB, blended, then each channel weighed on its own. */
     fun rgb(before: Color, output: Color, blend: BlendMode, weight: Double): Color {
@@ -107,7 +120,7 @@ internal fun weigh(before: UByte, blended: UByte, weight: Double): UByte =
     if (weight >= 1.0) blended else weigh(before.toInt(), blended.toInt(), weight).toUByte()
 
 /**
- * Whether a discrete channel — a setting's slot — takes an effect at [weight]: from half up. A slot
+ * Whether a discrete channel — a setting's slot, a slider that steps — takes an effect at [weight]: from half up. A slot
  * cannot sit between two values, so P3's weight becomes a threshold there, and a Size or (session 4)
  * an envelope moving through 0.5 switches it, as a cue fade switches a discrete value part-way.
  */

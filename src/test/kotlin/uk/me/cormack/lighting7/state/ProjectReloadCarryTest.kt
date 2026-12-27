@@ -221,6 +221,30 @@ class ProjectReloadCarryTest : RouteIntegrationTest() {
     }
 
     @Test
+    fun `a list the reload moves goes at once`() = runBlocking {
+        LocateTestSupport.seedFixture(state, projectId, "shehds-led19-rgbw-16ch", "shehds", 1)
+        val (stackId, cueId) = seedStackWithDimmerCue("shehds", 200)
+        val head = state.show.fixtures.untypedGroupableFixture("shehds")
+        val mode = AttributeChannelWriter.channelsFor(head, "controlMode").single().channel
+        val row = transaction(state.database) {
+            DaoCueAttributeAssignment.new {
+                cue = DaoCue.findById(cueId)!!
+                targetType = "fixture"; targetKey = "shehds"
+                attribute = "controlMode"; value = "20"; sortOrder = 1
+            }.id.value
+        }
+        state.show.cueStackManager.activateEntry(state, stackId, state.entryIdOf(cueId))
+        assertEquals(20u.toUByte(), mock().getEffectiveValue(mode))
+
+        transaction(state.database) { DaoCueAttributeAssignment.findById(row)!!.value = "220" }
+        state.projectManager.switchProject(projectId, reload = true)
+
+        val fresh = mock()
+        assertEquals(220u.toUByte(), fresh.getEffectiveValue(mode))
+        assertTrue(fresh.changesTo(mode).none { it.fadeMs > 0 }, "never through the programs between: ${fresh.changesTo(mode)}")
+    }
+
+    @Test
     fun `a park the reload drops hands its value down rather than restarting from the buffer under it`() = runBlocking {
         LocateTestSupport.seedHex(state, projectId, "hex-1", startChannel = 1)
         val dimmer = dimmerChannel("hex-1")

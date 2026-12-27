@@ -1,6 +1,7 @@
 package uk.me.cormack.lighting7.fx
 
 import uk.me.cormack.lighting7.fixture.GroupableFixture
+import uk.me.cormack.lighting7.fixture.SliderStep
 import uk.me.cormack.lighting7.fixture.media.FittedMedia
 import uk.me.cormack.lighting7.fixture.AttributeCategory
 import uk.me.cormack.lighting7.fx.KeyStackLayer.HeldBackReason
@@ -398,12 +399,12 @@ internal class FxSampler(
                 outputs[i].set(s, value ?: before)
                 // A replacing stack's hold-back is a weight, already in [weights]; every other reason is a switch.
                 if (value != null && (reasons[i] == null || reasons[i] == HeldBackReason.REPLACED) && weights[i] > 0.0) {
-                    running = withPlanes(blend(targetOf(effect), before, value, effect.blendMode, weights[i], planes), planes)
+                    running = withPlanes(blend(targetOf(effect), fixture, before, value, effect.blendMode, weights[i], planes), planes)
                     val pan = pans[i]
                     val tilt = tilts[i]
                     if (pan != null && tilt != null) {
                         val alone = onHead(targetOf(effect), fixture, underneath, output)
-                            ?.let { blend(targetOf(effect), underneath, it, effect.blendMode, weights[i], planes) } as? FxOutput.Position
+                            ?.let { blend(targetOf(effect), fixture, underneath, it, effect.blendMode, weights[i], planes) } as? FxOutput.Position
                         if (alone != null) {
                             pan[s] = alone.panExact
                             tilt[s] = alone.tiltExact
@@ -500,6 +501,7 @@ internal class FxSampler(
     /** [value], an FX's output on one head, blended over [before] and weighed ([FxBlend]). */
     private fun blend(
         target: FxTarget,
+        fixture: GroupableFixture,
         before: FxOutput,
         value: FxOutput,
         blend: BlendMode,
@@ -509,7 +511,7 @@ internal class FxSampler(
         when (value) {
             is FxOutput.Slider ->
                 if (target is SettingTarget) FxOutput.Slider(FxBlend.setting(sliderOf(before), value.value, weight))
-                else FxOutput.Slider(FxBlend.slider(sliderOf(before), value.value, blend, weight))
+                else FxOutput.Slider(FxBlend.slider(sliderOf(before), value.value, blend, weight, SliderStep.of(fixture, target.attribute)))
             is FxOutput.Colour -> {
                 val base = colourOf(before)
                 val effect = value.color

@@ -275,7 +275,8 @@ enum class CompactDisplayRole {
  * @param activeMin On a slider whose range is not all proportional, the DMX at which its proportional
  *                  band starts — the Robe ColorSpot's iris and frost run 1–179, 0 being open. Below
  *                  it the Stage view holds the band's start value. `-1` — the default — means the
- *                  slider's own min. Declared with [activeMax] or alone.
+ *                  slider's own min. Declared with [activeMax] or alone. A fade to or from a level
+ *                  outside the band steps ([SliderStep]), except that a band starting at 1 takes in 0.
  * @param activeMax The DMX at which the proportional band ends: above it the channel is effects
  *                  (pulses, ramps, random), which the view does not draw, holding the band's end
  *                  value instead. `-1` — the default — means the slider's own max.
@@ -302,6 +303,8 @@ enum class CompactDisplayRole {
  *               blackout while moving — are not the band. `-1` — the default — means undeclared, as on
  *               a type whose manual gives no direction. Declared with [speedSlowest] or not at all.
  * @param speedSlowest The DMX end of the same band that moves slowest. `-1` — the default — means undeclared.
+ * @param choices On a slider that is really a list — a control mode, a pattern, a macro — so that every
+ *               fade of it steps ([SliderStep]). `SliderKindsTest` names each slider's kind.
  */
 @Target(AnnotationTarget.PROPERTY)
 @Retention(AnnotationRetention.RUNTIME)
@@ -332,6 +335,7 @@ annotation class FixtureAttribute(
     val timingFastFrom: Int = -1,
     val speedFastest: Int = -1,
     val speedSlowest: Int = -1,
+    val choices: Boolean = false,
 )
 
 /** Resolved composition rule: annotation override takes precedence, else the category default. */

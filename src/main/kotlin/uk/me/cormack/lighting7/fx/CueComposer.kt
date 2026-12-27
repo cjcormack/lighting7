@@ -4,6 +4,7 @@ import org.slf4j.LoggerFactory
 import uk.me.cormack.lighting7.fixture.CompositionRule
 import uk.me.cormack.lighting7.fixture.GroupableFixture
 import uk.me.cormack.lighting7.fixture.AttributeCategory
+import uk.me.cormack.lighting7.fixture.SliderStep
 import uk.me.cormack.lighting7.models.CueTargetDto
 import uk.me.cormack.lighting7.models.FxTargetsRef
 import uk.me.cormack.lighting7.models.TargetRef
@@ -193,6 +194,8 @@ internal object CueComposer {
         val colourIsIntensity: Boolean = false,
         /** See [CueAssignmentResolver.Assignment.strobe]. */
         val strobe: StrobeHead? = null,
+        /** See [CueAssignmentResolver.Assignment.step]. */
+        val step: SliderStep? = null,
     )
 
     private data class Key(val targetKey: String, val attribute: String)
@@ -396,6 +399,7 @@ internal object CueComposer {
                 reference = row.reference,
                 colourIsIntensity = row.colourIsIntensity,
                 strobe = row.strobe,
+                step = row.step,
             )
         }
         clearLayerFineUnder(localRows, acc)
@@ -420,6 +424,7 @@ internal object CueComposer {
                 reference = c.reference,
                 colourIsIntensity = c.colourIsIntensity,
                 strobe = c.strobe,
+                step = c.step,
             )
         }
         return FullCook(
@@ -803,6 +808,7 @@ internal object CueComposer {
                 sourceTarget = p.sourceTarget,
                 colourIsIntensity = HeadIntensity.colourIsIntensity(p.fixture, attribute),
                 strobe = StrobeHead.of(p.fixture, attribute),
+                step = SliderStep.of(p.fixture, attribute),
             )
         }
         val aims = LinkedHashMap<String, AimStage>()

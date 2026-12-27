@@ -689,7 +689,9 @@ a frame at zero** unless zero is where the next show puts it.
   share a channel (a pan channel is `pan` and `position`) and the last written wins it, and a channel
   nothing drives any more through its covering key alone, releasing to that key's base — and zeroes
   every channel no fixture covers and no programmer channel holds. Then it unfreezes, ramping every
-  channel the rebuild moved from its carried value to its new one over `RESUME_FADE_MS` (2 s). A
+  channel the rebuild moved from its carried value to its new one over `RESUME_FADE_MS` (2 s), except a strobe
+  and a slider whose ramp would run through levels that mean something else (`SliderStep`), which go to the new
+  value at once. A setting such as a gobo wheel still ramps through its slots. A
   universe the reloaded project no longer has is left dark. Each resume step is guarded on its own, so
   one that fails is logged and the rest still run, and the freeze is always lifted. FX restart
   their phase; cues applied outside a stack (`apply_cue`) are not brought back. **After a sync pull

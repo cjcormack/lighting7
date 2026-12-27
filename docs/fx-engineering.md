@@ -1339,6 +1339,20 @@ With nothing beneath, the base value is the channel's rest (`DmxSlider.rest`). T
 a strobe that is closed at 0 rests open, at 248 on an Orbit 70: a `MAX` FX there does nothing until a cue lowers the
 strobe, and an `ADDITIVE` one runs up to 255.
 
+An FX under full weight normally mixes with the base value. On a strobe slider or a list (a control mode, a pattern, a
+macro) there is nothing between the two but other settings, so it takes over at half weight, as on a gobo: fading in,
+fading out, and at a standing Amount, where one under 50 % shows nothing. On an iris, a frost or a speed it
+depends on the slider's normal range:
+
+- **The base is outside it:** the FX takes over at half weight.
+- **Both the base and the blended value are inside it:** they mix.
+- **The base is inside and the blended value outside:** under half weight the base mixes toward the range's nearest
+  edge; from half weight up the blended value is sent as it is. So an oscillating FX at 40 % Amount moves an iris
+  smoothly and never pulses it, where holding the base would jump each time the FX passed the edge.
+
+`FxBlend.slider` is the one rule, read from the slider's `SliderStep`. At full weight nothing changes, so an FX
+that fades between its own steps still sends the levels between them.
+
 ### Amount, direction and runs (effects plan session 1)
 
 Three fields of every running FX, edited in place (they are `FxDynamics` fields, so an edit
@@ -1357,7 +1371,8 @@ effects plan's P2); the editor only writes the three fields.
   offset scaled, so a circle at 50 % has half its radius about the position underneath; a colour is
   weighed channel by channel, white, amber and UV included. `FxTarget.applyValueToFixture` takes the
   weight and `weigh` is the one formula. A **setting** is discrete — a slot has no halfway — so it
-  takes the FX's value from half weight up and holds what is underneath below (`weighDiscrete`).
+  takes the FX's value from half weight up and holds what is underneath below (`weighDiscrete`), and so
+  does a slider that steps (§"Blend Modes").
   At weight 0 nothing is written. An amount outside 0–1 is refused at every write boundary
   (`FxSpecCoercion.Strict.amountProblem`); a stored one is clamped with a warn. Amount stops at
   100 % (`FU-FX-AMPLITUDE`).
@@ -1472,8 +1487,8 @@ effects plan's P2); the editor only writes the three fields.
   not the default.
 - **`KeyStackLayer.onStage` weighs it**: an FX weighted to nothing (a 0 % amount, spent runs)
   is not on stage, and only a **full-weight** `OVERRIDE` covers the layers below it — under full
-  amount it is a mix with what is underneath, so both are on stage (a setting covers from half weight
-  up, as it writes).
+  amount it is a mix with what is underneath, so both are on stage (a setting, a strobe, a list, or an iris, frost
+  or speed standing outside its normal range covers from half weight up, as it writes, and is not on stage below).
 
 ### What the UI calls them: *Around* and *Within*
 

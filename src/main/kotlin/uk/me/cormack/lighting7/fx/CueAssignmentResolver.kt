@@ -2,6 +2,7 @@ package uk.me.cormack.lighting7.fx
 
 import uk.me.cormack.lighting7.fixture.CompositionRule
 import uk.me.cormack.lighting7.fixture.AttributeCategory
+import uk.me.cormack.lighting7.fixture.SliderStep
 import uk.me.cormack.lighting7.models.TargetRef
 import java.awt.Color
 import kotlin.math.floor
@@ -118,6 +119,11 @@ class CueAssignmentResolver {
          * where the row is built, as [bundleRole] is; a hand-built row leaves it null and composes LTP.
          */
         val strobe: StrobeHead? = null,
+        /**
+         * Where a crossfade of this row's slider steps, or null for one that fades throughout. Resolved
+         * where the row is built, as [bundleRole] is.
+         */
+        val step: SliderStep? = null,
         /**
          * On the place Move in dark keeps a dark head in, the one cue it may lie under: the cue that
          * flies the head in from it. Null for a place no cue flies from, and for every other row.
@@ -666,7 +672,7 @@ class CueAssignmentResolver {
                     // Its rows' own blend, at weights scaled to one: the fade is [weight]'s alone.
                     val scale = if (sum < 1.0) 1.0 / sum else 1.0
                     val own = composeByRule(rule, rows, weights.scaled(rows.map { it.cueId }, scale))
-                    blendTowards(below, own, weight)
+                    blendTowards(below, own, weight, template.step)
                 }
             }
             floorPosition = position
@@ -690,24 +696,30 @@ class CueAssignmentResolver {
     }
 
     /** [from] blended toward [to] by [progress], as an LTP crossfade blends ([interpolate]), exact at either end. */
-    private fun blendTowards(from: AttributeValue, to: AttributeValue, progress: Double): AttributeValue = when {
+    private fun blendTowards(from: AttributeValue, to: AttributeValue, progress: Double, step: SliderStep?): AttributeValue = when {
         progress >= 1.0 -> to
         progress <= 0.0 -> from
-        else -> interpolate(from, to, progress)
+        else -> interpolate(from, to, progress, step)
     }
 
     /**
      * The crossfade's per-type blend from [from] to [to] at [progress] — an LTP crossfade's
      * ([composeLtp]) and a replacing stack's fold ([composeReplaced]) alike:
-     * - Sliders: linear interpolation, from 0 when [from] is no slider.
+     * - Sliders: linear interpolation, from 0 when [from] is no slider; or, where [step] has nothing between
+     *   the two, as settings.
      * - Colour: RGB-linear via [blendExtendedColours], from black when [from] is no colour.
      * - Settings: snap at 50% fade progress.
      * - Position: linear pan/tilt; [to] at once when [from] is no position.
      */
-    private fun interpolate(from: AttributeValue, to: AttributeValue, progress: Double): AttributeValue = when (to) {
+    private fun interpolate(from: AttributeValue, to: AttributeValue, progress: Double, step: SliderStep? = null): AttributeValue = when (to) {
         is AttributeValue.Slider -> {
             val o = (from as? AttributeValue.Slider)?.value?.toInt() ?: 0
-            AttributeValue.Slider((o + (to.value.toInt() - o) * progress).toInt().coerceIn(0, 255).toUByte())
+            when {
+                step == null || !step.crosses(o, to.value.toInt()) ->
+                    AttributeValue.Slider((o + (to.value.toInt() - o) * progress).toInt().coerceIn(0, 255).toUByte())
+                progress < 0.5 -> from
+                else -> to
+            }
         }
         is AttributeValue.Colour -> {
             val o = (from as? AttributeValue.Colour)?.value ?: ExtendedColour.BLACK
@@ -778,9 +790,6 @@ class CueAssignmentResolver {
      * one row's value, so it is the source. That case is the common one — `DIMMER` is HTP, so
      * treating every HTP bucket as sourceless would mean a Look's 2 s fade-up never faded.
      *
-     * A strobe with more than one contributor snaps too: its row's fade would run the head through the bands
-     * between another cue's strobe and its own.
-     *
      * Keys asking for no ramp are absent rather than zero-valued; the publish paths read absence
      * as "snap".
      */
@@ -789,7 +798,7 @@ class CueAssignmentResolver {
         val out = HashMap<Key, Long>()
         for (target in cook.targets) {
             for (bucket in target.attributes) {
-                if (bucket.contributors.size > 1 && (bucket.rule == CompositionRule.HTP || bucket.contributors.any { it.strobe != null })) continue
+                if (bucket.contributors.size > 1 && bucket.rule == CompositionRule.HTP) continue
                 val key = Key.fixture(target.targetKey, bucket.attribute)
                 val fade = winners[key]?.fadeDurationMs ?: continue
                 if (fade > 0L) out[key] = fade
@@ -955,7 +964,7 @@ class CueAssignmentResolver {
         } else {
             outgoing.value
         }
-        return interpolate(from, winner.value, progress)
+        return interpolate(from, winner.value, progress, winner.step)
     }
 
     /** A colour or level [value] at [progress] of the way up from dark; any other value as it is. */

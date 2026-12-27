@@ -1,5 +1,6 @@
 package uk.me.cormack.lighting7.fx
 
+import uk.me.cormack.lighting7.fixture.SliderStep
 import uk.me.cormack.lighting7.state.EffectsService
 
 import org.jetbrains.exposed.v1.core.eq
@@ -482,6 +483,7 @@ internal fun buildCueAssignmentsForCue(
             bundleRole = bundleRoleOf(fixture, attribute),
             colourIsIntensity = HeadIntensity.colourIsIntensity(fixture, attribute),
             strobe = StrobeHead.of(fixture, attribute),
+            step = SliderStep.of(fixture, attribute),
             // The stored row's own target, group or fixture, whichever member this copy landed on.
             sourceTarget = target,
         )

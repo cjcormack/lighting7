@@ -84,7 +84,7 @@ class Gear4MusicSolParty12BFixture(
         override val noColour: Boolean get() = colourPreview == null
     }
 
-    @FixtureAttribute("Internal mode", category = AttributeCategory.SETTING)
+    @FixtureAttribute("Internal mode", category = AttributeCategory.SETTING, choices = true)
     val intMode: Slider = DmxSlider(transaction, universe, firstChannel)
 
     @FixtureAttribute("Built-in colour wheel", category = AttributeCategory.COLOUR)
@@ -106,6 +106,6 @@ class Gear4MusicSolParty12BFixture(
         firstChannel + 6,
     )
 
-    @FixtureAttribute("FX / prism macro", category = AttributeCategory.OTHER)
+    @FixtureAttribute("FX / prism macro", category = AttributeCategory.OTHER, choices = true)
     val fx: Slider = DmxSlider(transaction, universe, firstChannel + 7)
 }

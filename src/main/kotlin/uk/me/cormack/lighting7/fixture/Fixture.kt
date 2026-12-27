@@ -65,7 +65,12 @@ sealed class Fixture(val key: String, val fixtureName: String) : GroupableFixtur
          * must read them so.
          */
         val settingBacked: Boolean = false,
+        /** The slider is a list of choices ([FixtureAttribute.choices]). */
+        val choices: Boolean = false,
     ) {
+        /** Where a fade of this slider steps; null for one that fades throughout, and for a setting. */
+        val step: SliderStep? = SliderStep.of(this)
+
         /** What an operator reads: the declared description, else the property's name in words. */
         val displayName: String get() = description.ifEmpty {
             name.replace(Regex("([a-z])([A-Z])"), "$1 $2").replaceFirstChar { it.uppercase() }
@@ -114,6 +119,7 @@ sealed class Fixture(val key: String, val fixtureName: String) : GroupableFixtur
                 ann.speedFastest.takeUnless { it < 0 },
                 ann.speedSlowest.takeUnless { it < 0 },
                 (classProperty.returnType.classifier as? KClass<*>)?.isSubclassOf(DmxFixtureSetting::class) == true,
+                ann.choices,
             )
         }
     }

@@ -162,7 +162,7 @@ sealed class Gear4MusicOrbit70Fixture(
         @FixtureAttribute(category = AttributeCategory.WHITE, bundleWithColour = true)
         override val white: Slider = DmxSlider(transaction, universe, firstChannel + 10)
 
-        @FixtureAttribute("Static colour select", category = AttributeCategory.COLOUR)
+        @FixtureAttribute("Static colour select", category = AttributeCategory.COLOUR, choices = true)
         val staticColour: Slider = DmxSlider(transaction, universe, firstChannel + 11)
 
         @FixtureAttribute("Built-in program", category = AttributeCategory.SETTING)
