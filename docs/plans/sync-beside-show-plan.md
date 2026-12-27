@@ -135,8 +135,8 @@ A session that misses its target records the figure here and asks Chris before g
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | A reload finds what was running | in review | `claude/nice-gauss-qsrrux` | | |
-| 2 | An edit during a sync is kept | planned | | | |
+| 1 | A reload finds what was running | in review | `claude/nice-gauss-qsrrux` | [#634](https://github.com/cjcormack/lighting7/pull/634) | 87929ca0 |
+| 2 | An edit during a sync is kept | in review | `claude/modest-rubin-xt9vmv` | | |
 | 3 | Reading off the write connection | planned | | | |
 | 4 | Pull only what changed | planned | | | |
 | 5 | Sending without taking | planned | | | |
@@ -209,6 +209,20 @@ Found in doing it:
 - **Docs:** `docs/sync-engineering.md` §"Remote sync", the run's steps, a merge's and an applied conflict's, and the new
   refusal; `docs/api-reference.md` if it has a code.
 - **Checks:** `sync.*`, `venue.*` and `routes.*`.
+
+Found in doing it:
+
+- **The cheaper check is a count of table writes.** `history/TableWrites.kt` says which tables have been written since
+  the run began, and only their folders are exported. A run nothing was written during exports nothing.
+- **A try that gives up leaves its snapshot commit.** P7 has HEAD where it was before the try. What the code keeps
+  is that HEAD never takes the other desk's commit. The commits of this desk's own edits stay, as after any failed run.
+- **A retry after a rejected push snapshots again.** Its merge is in the database by then, so edits since are on top of
+  that. `sync_state` moves to the remote tip the merge took in, or a record the peer changed twice would read as changed here.
+- **An applied conflict merges with the other desk's current commit.** It worked its merge out against the commit its
+  session opened at, then laid it over the newest one, so a record pushed between the two could be lost.
+- **A pull into a venue's draft had the guard, with a gap.** It judged the draft clean and then read what to compare
+  with, so an edit between the two was taken for the clean draft. The two are now the other way round. The speed
+  masters stay outside the check: a tempo is not the hall's, and any pull into a clean draft replaces it.
 
 ### Session 3 — Reading off the write connection
 

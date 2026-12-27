@@ -22,6 +22,8 @@ import uk.me.cormack.lighting7.models.DaoInstall
 import uk.me.cormack.lighting7.models.DaoLook
 import uk.me.cormack.lighting7.models.DaoLookRow
 import uk.me.cormack.lighting7.models.DaoProject
+import uk.me.cormack.lighting7.models.DaoShowRun
+import uk.me.cormack.lighting7.models.DaoShowRunMark
 import uk.me.cormack.lighting7.models.DaoSyncConfig
 import uk.me.cormack.lighting7.models.LayerSource
 import uk.me.cormack.lighting7.models.ProjectKind
@@ -40,6 +42,7 @@ import uk.me.cormack.lighting7.testsupport.entryIdOf
 import uk.me.cormack.lighting7.testsupport.inStack
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Instant
 import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -288,6 +291,40 @@ class ImportDuringShowTest : RouteIntegrationTest() {
         }
 
         assertEquals(setOf("Theirs", "Other"), stackNames())
+    }
+
+    @Test
+    fun `GOs in a recorded show during a pull neither start it again nor lose a mark`() {
+        val rig = startShow()
+        val recorder = state.show.showRunRecorder
+        recorder.showStarted()
+        runBlocking { recorder.flush() }
+        fun marks() = transaction(state.database) { DaoShowRunMark.all().associate { it.uuid to it.endedAt } }
+        val before = marks()
+        sync()
+        peer { it.rename("cueStacks", rig.otherUuid, "Other", "Renamed") }
+        var imports = 0
+        var sent = before
+        engine.beforeImport = {
+            imports++
+            val manager = state.show.cueStackManager
+            runBlocking {
+                manager.activateEntry(state, rig.mainStack, rig.standby, operator = true)
+                recorder.flush()
+            }
+            sent = marks()
+        }
+        lateinit var marked: Map<UUID, Instant?>
+        engine.afterImport = { marked = marks() }
+
+        assertEquals(SyncOutcome.FAST_FORWARDED, sync().outcome)
+
+        assertEquals(1, imports)
+        assertTrue(sent != before, "the GO wrote to the run")
+        assertEquals(sent, marked, "and the import kept it")
+        assertEquals(1, transaction(state.database) { DaoShowRun.all().count() })
+        assertEquals("Renamed", transaction(state.database) { DaoCueStack[rig.otherStack].name })
+        assertEquals(rig.standby, state.entryIdOf(state.show.cueStackManager.getActiveCueId(rig.mainStack)!!))
     }
 
     @Test

@@ -183,6 +183,8 @@ export type SyncErrorCode =
   | "UNRESOLVED_CONFLICTS"
   | "REPO_URL_IMMUTABLE"
   | "PROJECT_MISMATCH"
+  /** The show was edited during each of the sync's tries: the edits are kept, and wait for the next sync. */
+  | "SHOW_BEING_EDITED"
   /** A show's repo pins a venue version this desk lacks — sync or import the venue first. */
   | "VENUE_MISSING"
   /** A venue version's number is the remote's already, published on another desk. */

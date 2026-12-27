@@ -2433,9 +2433,30 @@ serialise:
     pull deleted that stack or took it out of the running order; a stack held for the playhead's next GO
     then fades out, since none will come. A live cue the pull deleted fades out.
 
-**An edit saved while a pull or merge runs can be lost.** The import replaces the show with a tree worked out
-from the step-3 snapshot, so a write that lands after it is overwritten, and the run still succeeds. Session 2
-of [`sync-beside-show-plan.md`](plans/sync-beside-show-plan.md) fixes it.
+#### An edit saved during a sync
+
+The import replaces the show with a tree worked out from the step-3 snapshot, so an edit saved after that
+snapshot must stop it. [`EditGuard`](../src/main/kotlin/uk/me/cormack/lighting7/sync/EditGuard.kt) does, on every
+path that imports: a fast-forward, a merge, a merge retried after a rejected push, and an applied conflict.
+
+* **The check** runs first inside the import's own transaction, on the one writer connection, so nothing can be
+  written between it and the import. `history/TableWrites.kt` counts which tables each commit wrote, fed by the
+  `JournalInterceptor`. The run takes the count before its snapshot, and the check asks which tables have been
+  written since. With none that sync, which is nearly always, it reads nothing more. Otherwise it exports only those
+  tables' folders and compares them with the snapshot's commit, so a write to another project, the playhead, or a
+  value set back to what it was is no edit. The desk's own writes to synced records, such as the debounced tempo,
+  are edits.
+* **The run starts again** from step 3 when it meets one, having changed nothing. The edit is then in the new
+  snapshot as this desk's own change: it merges, or it is a conflict if the other desk changed that record too.
+* **After three tries** (`EditGuard.MAX_TRIES`) that each met an edit, the run stops with `SHOW_BEING_EDITED`. The
+  database is as the operator left it. HEAD holds this run's snapshots and never the other desk's commit, so the
+  next run finds the same changes waiting. Auto-sync tries again at its usual interval without backing off, and the
+  heartbeat does not count the run as failing.
+* **A run record is not an edit.** GOs in a recorded show write `showRuns/` as they go, so a run written since the
+  snapshot is laid over the tree about to be imported, and comes through it as it stands here. It is not in that
+  sync's commit, and goes out with the next. A run the pull changes too does start the sync again.
+
+A venue has the same guard on its draft (§"Venue repos").
 
 ### Pull-only installs
 
@@ -2477,7 +2498,7 @@ rename that must survive two remote advances.
 | `Equal` | nothing | `NO_OP` |
 | `RemoteAbsent` | regular push (creates the remote branch) | `PUSHED` |
 | `LocalAhead(n)` | regular push | `PUSHED`, `pushed = n` |
-| `RemoteAhead(n)` | `resetHard origin/{branch}` + `replaceFromWorkingTree` | `FAST_FORWARDED`, `pulled = n` |
+| `RemoteAhead(n)` | import the remote's tree, then `resetHard` to it | `FAST_FORWARDED`, `pulled = n` |
 | `Diverged(a, b)` | **force push** | `FORCE_PUSHED`, `pushed = a`, `replaced = b` |
 
 ### Diverged history → three-way diff (Phase 5)
@@ -2494,7 +2515,12 @@ See [Three-way diff](#three-way-diff-phase-5) and [Sync session lifecycle
 
 ### Pull → DB
 
-A fast-forward step changes the working tree on disk. The DB has to follow.
+A fast-forward or a merge imports from a scratch copy of its tree, and moves git's HEAD only once the
+import has committed. A desk that stops between the two has a database ahead of git: the next run
+snapshots the pulled records as they are, finds the same content on both sides, and reverts nothing.
+The other order would leave the old show on top of the other desk's commit, and send it back as this
+desk's work.
+
 We use [`ProjectImporter.replaceFromWorkingTree`](../src/main/kotlin/uk/me/cormack/lighting7/sync/ProjectImporter.kt)
 inside one transaction:
 
@@ -2680,6 +2706,7 @@ person.
 | `CLOUD_UNREACHABLE` | 503 | The cloud's repo API did not answer making or listing repos. |
 | `CLOUD_REFUSED` | 502 | The cloud's repo API refused for a reason no other code names; the message is the cloud's. |
 | `CLOUD_SYNC_PULL_ONLY` | 409 | *Sync to the cloud* on a pull-only desk (`sync.push = false`): it could never push to the repo. |
+| `SHOW_BEING_EDITED` | 409 | The show was edited during each of a sync's three tries. The edits are kept, and the changes wait for the next sync (§"An edit saved during a sync"). |
 | `RESTORE_COMMIT_UNKNOWN` | 404 | The snapshot to restore isn't HEAD or an ancestor of it, or the show has no history. |
 | `RESTORE_REVIEW_STALE` | 409 | The restore would now do something else, or a write landed during it; the body carries `review`. A bring-back's would now bring back something else; its body carries `selection`. |
 | `RESTORE_NO_CHANGES` | 409 | The snapshot is the show as it is. |
@@ -2746,10 +2773,11 @@ the UI rather than silently picking a side.
 
 When `Diverged` produces zero conflicts, the engine merges automatically:
 
-1. `resetHard origin/{branch}` — working tree now matches remote tip.
-2. For each `TakeLocal` outcome, write the local snapshot's bytes (one or
-   two files) over the remote tree.
-3. `ProjectImporter.replaceFromWorkingTree` updates the local DB to match.
+1. Write the remote tip's tree to a scratch directory, and for each
+   `TakeLocal` outcome the local snapshot's bytes (one or two files) over it.
+2. `ProjectImporter.replaceFromWorkingTree` updates the local DB from the
+   scratch copy, unless an edit has landed (§"An edit saved during a sync").
+3. `resetHard` to the remote tip, and make the same merge in the working tree.
 4. `git add -A`, then commit using `Repository.writeMergeHeads(localSha)` so
    JGit's `CommitCommand` produces a real two-parent merge commit
    (`origin tip` × `local snapshot tip`).
@@ -2757,7 +2785,7 @@ When `Diverged` produces zero conflicts, the engine merges automatically:
 6. `bootstrapSyncStateAtHead` walks the new HEAD and rewrites every
    `sync_state` row.
 
-If step 2 produces no tree-level diff (everything was `TakeRemote`), step 4
+If step 3 produces no tree-level diff (everything was `TakeRemote`), step 4
 is skipped and HEAD remains at remote tip — equivalent to a fast-forward.
 
 ### Sync-state bootstrap
@@ -2803,9 +2831,10 @@ covers both, push-enabled and pull-only.
 
 Phase 5 ships the persistent half of the design's session state machine —
 `CONFLICTS_PENDING → APPLYING → DONE/FAILED/ABORTED` — backed by
-`sync_session` and `sync_session_conflict` rows. The `FETCHING` state and
-crash-resume on startup are deliberately deferred to Phase 6: they require
-recovery UX that's not yet built.
+`sync_session` and `sync_session_conflict` rows. `APPLYING` goes back to
+`CONFLICTS_PENDING` when the apply has to ask again, or fails before its import. The
+`FETCHING` state and crash-resume on startup are deliberately deferred to
+Phase 6: they require recovery UX that's not yet built.
 
 ```
 runSync                ┌──── no conflicts ───────► auto-merge → push
@@ -2813,14 +2842,15 @@ runSync                ┌──── no conflicts ───────► aut
    │  Diverged ────► three-way diff                  ▼
    │                   │                          DONE (no session)
    │                   │
-   │                   └─── conflicts ──► sync_session(CONFLICTS_PENDING)
-   │                                            │       │
-   │                                       resolve   abort
-   │                                            ▼       ▼
-   │                                          apply   sync_session(ABORTED)
-   │                                            ▼
-   │                                  sync_session(APPLYING)
-   │                                            ▼
+   │                   └─── conflicts ──► sync_session(CONFLICTS_PENDING) ◄──┐
+   │                                            │       │                    │
+   │                                       resolve   abort                   │
+   │                                            ▼       ▼                    │
+   │                                          apply   sync_session(ABORTED)  │
+   │                                            ▼                            │
+   │                                  sync_session(APPLYING) ── asks again, ─┘
+   │                                            │               or fails before
+   │                                            ▼               its import
    │                                       autoMerge
    │                                            ▼
    │                                  sync_session(DONE)
@@ -2831,8 +2861,8 @@ Tables (machine-local, never serialised):
 | Table | What it carries |
 |---|---|
 | `sync_state` | One row per `(project, table, uuid)`: `last_synced_sha` / `last_synced_hash`. Rebuilt by `bootstrapSyncStateAtHead` after every advance; seeded at the clone by `CloudSyncImporter`, and at `lastSyncedSha` by `SyncStateBookkeeping.seedIfMissing` when a snapshot finds none. |
-| `sync_session` | One row per session: `state`, `local_sha`, `remote_sha`, `base_sha`, `error_message`. Historical `DONE`/`FAILED`/`ABORTED` rows accumulate as audit trail. |
-| `sync_session_conflict` | One row per conflicting record in the session: `conflict_kind` (`EDIT_EDIT` only in Phase 5), `resolution` (`LOCAL`/`REMOTE`/`MANUAL`/null), `manual_value_json` (Phase 6, populated when `resolution = MANUAL`), and the canonical-JSON snapshots (`local_json` / `remote_json` / `base_json`) captured at session-open time so resolution remains stable across stale fetches. |
+| `sync_session` | One row per session: `state`, `local_sha`, `remote_sha`, `base_sha`, `error_message`. The three SHAs are the commits its conflicts were last worked out between: at open, then at each re-ask. Historical `DONE`/`FAILED`/`ABORTED` rows accumulate as audit trail. |
+| `sync_session_conflict` | One row per conflicting record in the session: `conflict_kind` (`EDIT_EDIT` only in Phase 5), `resolution` (`LOCAL`/`REMOTE`/`MANUAL`/null), `manual_value_json` (Phase 6, populated when `resolution = MANUAL`), and the canonical-JSON snapshots (`local_json` / `remote_json` / `base_json`) captured at the session's three SHAs so resolution remains stable across stale fetches. A re-ask replaces the rows. |
 
 Only one **active** session per project is allowed — defined as
 `state IN (CONFLICTS_PENDING, APPLYING)`. While a session is active:
@@ -2841,15 +2871,32 @@ Only one **active** session per project is allowed — defined as
 * `snapshot` returns 409 `SESSION_PENDING` — a snapshot would race the
   `local_json` data the resolution UI is showing.
 * `apply` is allowed once every conflict has a `LOCAL` or `REMOTE`
-  resolution; otherwise 422 `UNRESOLVED_CONFLICTS`. If local HEAD has moved
-  since the session opened (e.g. another process snuck in a snapshot), 409
-  `SESSION_STALE` and the user must abort and re-run.
+  resolution; otherwise 422 `UNRESOLVED_CONFLICTS`. If local HEAD no longer
+  descends from the session's `local_sha`, 409 `SESSION_STALE` and the
+  user must abort and re-run.
 * `abort` deletes the conflict rows, marks the session `ABORTED`, and
-  hard-resets the working tree to `local_sha`. Local DB is untouched (we
-  never wrote to it for a conflict path).
+  hard-resets the working tree to HEAD, which is ahead of `local_sha` if an
+  apply has snapshotted later edits. Local DB is untouched.
 
-The **apply** path runs the same auto-merge code as the no-conflicts branch;
-the user's resolutions override each conflicting record's outcome. The
+The **apply** path snapshots the show again, fetches, and diffs the show as it
+stands with the remote's current tip, so edits made on either desk since the
+session opened are in the merge. It then runs the same auto-merge code as the
+no-conflicts branch, with the user's resolutions overriding each conflicting
+record's outcome.
+
+A resolution stands while its record is, on both desks, what it was when the
+conflicts were last worked out. A record edited since is asked about again, whichever side was
+chosen, unless the two desks now agree on it. So is any new conflict. The
+session then goes back to `CONFLICTS_PENDING` at the new commits, with the
+choices that still stand kept, and `apply` answers `CONFLICTS_PENDING` having
+imported nothing. An edit that lands while the apply runs starts it again, up
+to three tries.
+
+An apply that fails before its import leaves the session `CONFLICTS_PENDING`
+with its choices. One stopped by `SHOW_BEING_EDITED` in the retry of a rejected
+push has imported them, so its session is `DONE` and the next sync sends them.
+
+The
 resulting commit's message is `Resolve …` instead of `Merge …` so it's
 distinguishable in `git log`.
 
@@ -2893,7 +2940,7 @@ navigates away and back.
 ## Crash recovery (Phase 6)
 
 The `applyMergeFromSession` pipeline isn't a single atomic transaction — the
-DB importer commits before the git commit + push. A crash mid-apply can
+DB importer commits before git's HEAD moves and before the push. A crash mid-apply can
 therefore leave the local DB partly merged without a corresponding remote
 push, so a naive resume would either re-do work that already landed in the
 DB or push something the remote already has.
@@ -2902,7 +2949,7 @@ Phase 6's policy: on every [`State`](../src/main/kotlin/uk/me/cormack/lighting7/
 construction (i.e. process startup), [`ConflictSession.recoverFromCrash`](../src/main/kotlin/uk/me/cormack/lighting7/sync/ConflictSession.kt)
 demotes any `APPLYING` session to `FAILED` with an explanatory error message.
 The user's recovery path is the existing `POST /sync/abort` (which resets the
-working tree to `local_sha` and clears the conflict rows) followed by another
+working tree to HEAD and clears the conflict rows) followed by another
 `POST /sync/run` — the three-way diff naturally reconciles whatever shape the
 partial apply produced.
 
@@ -3064,10 +3111,12 @@ once after the IO step succeeds. Two distinct retry paths:
   `attemptsRemaining - 1`. The new history relation may turn out to be
   `Diverged` (peer's commit means we now need to merge), in which case the
   recursive call dispatches to `handleDiverged` for full merge handling.
-* **`Diverged` auto-merge** — `retryAfterPushReject`. Re-fetch, re-classify,
+* **`Diverged` auto-merge** — `retryAfterPushReject`. The merge is in the
+  database already, so `sync_state` moves to the remote tip it took in, and the
+  show is snapshotted again on top of the merge commit, to catch any edit made
+  since the import. Then re-fetch, re-classify, and
   rebuild the diff against the new remote tip. If zero new conflicts, redo
-  `autoMerge` (resetHard new-remote, overlay local-wins, replaceFromWorkingTree,
-  commitWithParents with the original `localSha` as parent #2, push). If new
+  `autoMerge` with that snapshot as the local side. If new
   conflicts emerge: open a fresh conflict session (or, on the
   apply-from-session retry path, throw `SESSION_STALE` — the user must abort
   and re-run because their stored resolutions may now be wrong against the
@@ -3077,15 +3126,12 @@ The DB churn is real: `replaceFromWorkingTree` rewrites the project's row set
 on every retry. For the small project sizes this engine targets that's
 acceptable, but a future optimiser could budget here if it ever bites.
 
-### Coverage limitation
+### Coverage
 
-Fully-deterministic push-retry coverage requires inserting a peer-push
-between our fetch and our push, which has no test seam in the current
-synchronous IO block. `RemoteSyncEnginePushRetryTest` exercises the retry
-path opportunistically via concurrent `runSync` calls from two engines
-against a shared bare repo, asserting eventual consistency rather than
-verifying the retry counter directly. A `JGitClient` interface refactor
-would unlock fully-deterministic coverage and is tracked as a follow-up.
+`RemoteSyncEngine` has three test seams: `beforeImport`, `afterImport` (before git moves) and `beforePush`.
+`EditDuringSyncTest` uses them to push from a peer between the fetch and the push, to land edits on each path, and
+to stop the desk between the import and git's move. `RemoteSyncEnginePushRetryTest` races two engines against one
+bare repo and asserts that they converge.
 
 ## Auto-sync (Phase 8)
 
@@ -3147,6 +3193,9 @@ backoff: the base interval doubled per consecutive failure, capped at
 `BACKOFF_CEILING_MS` = 1 h. From the 60s floor the waits run 2m, 4m, 8m, 16m, 32m, then
 hourly. The cap is never allowed below the configured interval, so a 6-hourly sync is
 never *shortened* into an hourly retry.
+
+A tick refused with `SHOW_BEING_EDITED` is the exception: it does not back off, and the
+next tick comes at the usual interval.
 
 Two properties worth preserving:
 
@@ -3377,6 +3426,9 @@ the pull follows the newest version in — `VenueVersions.replaceDraftWithInstal
 and a live venue reloads. A draft with changes of its own is kept as it is, and the result says so;
 it is now based on an older version, and publishing it as the next would overwrite the newer one's
 changes, which is the two-admins case the plan leaves to `FU-VENUE-DRAFT-SYNC`.
+An edit made while the pull runs counts as one: the draft's records are read before it is judged clean, and
+the replace goes ahead only if it still holds exactly those records. Its speed masters are never compared
+(`VenueDiff`), so a tempo saved during a pull that replaces the draft goes with it, as one saved before it does.
 
 **Publish** (`POST /venues/{id}/publish`, P7). Without a repo attached it is session 2's local
 publish (`KeptUuidCopy` of the draft). With one, under the venue lock and the venue's sync lock

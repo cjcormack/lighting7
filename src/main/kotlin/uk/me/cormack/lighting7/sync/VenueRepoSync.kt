@@ -64,6 +64,9 @@ class VenueRepoSync(
     private val workingTree = SyncWorkingTree(state)
     private val failures = SyncFailures(authResolver)
 
+    /** Test seam: between a pull's read of the draft and its check that the draft is clean. */
+    internal var afterDraftRead: (() -> Unit)? = null
+
     /** What an [exchange] did. [draftReplaced] asks the caller to reload a live venue. */
     data class Exchange(val result: SyncRunResult, val draftReplaced: Boolean)
 
@@ -196,9 +199,12 @@ class VenueRepoSync(
         // against the version installed before the pull. Read only when something is pulled, since
         // it exports the draft — every auto-sync tick would otherwise pay for it. The draft's records
         // are kept, and the replace below goes ahead only if the draft still holds exactly them, so
-        // an edit made while the versions were being fetched is never overwritten.
-        val cleanDraft = if (pulled.isNotEmpty() && state.venueVersions.draftChanges(venueId) == 0) {
+        // an edit made while the versions were being fetched is never overwritten. They are read before
+        // the draft is judged clean, so an edit between the two is not taken for the clean draft.
+        val cleanDraft = if (pulled.isNotEmpty()) {
             VenueDiff.recordsOf(state, venueId)
+                .also { afterDraftRead?.invoke() }
+                .takeIf { state.venueVersions.draftChanges(venueId) == 0 }
         } else {
             null
         }

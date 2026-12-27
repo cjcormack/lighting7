@@ -345,7 +345,9 @@ class AutoSyncScheduler(
             // loop logs the transition — a per-attempt WARN here is what made a dead
             // credential indistinguishable from a busy desk in the logs.
             logger.debug("Auto-sync tick for project {} failed with {}: {}", projectId, e.code, e.message)
-            TickResult.Blocked("${e.code.name}: ${e.message ?: e.code.name}")
+            // An operator editing blocks nothing: the next tick, at the usual interval, tries again.
+            if (e.code == SyncErrorCode.SHOW_BEING_EDITED) TickResult.Idle
+            else TickResult.Blocked("${e.code.name}: ${e.message ?: e.code.name}")
         } catch (e: CancellationException) {
             // Not a failure: `reschedule` and `stop` cancel in-flight ticks, and every
             // config save, credential store, disconnect, reconnect and shutdown does one of
@@ -376,8 +378,8 @@ class AutoSyncScheduler(
         data object Ran : TickResult()
 
         /**
-         * No run was attempted — auto-sync is off, or the project has been deleted. Neither
-         * progress nor a failure, so it must not be reported as a recovery: conflating the
+         * No run was attempted — auto-sync is off, or the project has been deleted — or one gave way
+         * to an operator editing the show. Neither progress nor a failure, so it must not be reported as a recovery: conflating the
          * two announced "recovered after N blocked attempt(s)" for a project that had merely
          * been deleted mid-outage.
          */

@@ -212,6 +212,24 @@ class VenueRepoSyncTest {
     }
 
     @Test
+    fun `an edit to a clean draft as a pull reads it is kept`() {
+        val (a, showId) = deskWithVenueOnRepo()
+        val venueA = venueOf(a, showId)
+        val b = Desk("b")
+        val venueB = b.importRepo(venueUrl)
+        a.moveTruss(venueA, 1.0)
+        a.publish(venueA, "v3 from A")
+        val before = b.trussX(venueB)!!
+        b.engine.venueRepo.afterDraftRead = { b.moveTruss(venueB, -5.0) }
+
+        val pulled = b.sync(venueB)
+
+        assertEquals(SyncOutcome.FAST_FORWARDED, pulled.outcome)
+        assertEquals(before - 5.0, b.trussX(venueB))
+        assertEquals(listOf(1, 2, 3), b.versions(venueB).map { it.first })
+    }
+
+    @Test
     fun `two desks that published one number apart are refused, never merged`() {
         val (a, showId) = deskWithVenueOnRepo()
         val venueA = venueOf(a, showId)

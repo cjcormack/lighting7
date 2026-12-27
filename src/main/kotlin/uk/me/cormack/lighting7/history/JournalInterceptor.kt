@@ -45,7 +45,7 @@ class JournalInterceptor : GlobalStatementInterceptor {
         @Suppress("UNCHECKED_CAST") // TOUCHED's own value, put by [beforeExecution].
         val touched = transaction.removeUserData(TOUCHED) as? Set<Table> ?: return
         if (touched.isEmpty()) return
-        val pending = Pending(service).also { staged.put(transaction, it) }
+        val pending = Pending(service, touched).also { staged.put(transaction, it) }
         if (!service.isJournaling) {
             pending.unfollowed = if (touched.any(TouchedRows::isTold)) listOf(null) else emptyList()
             return
@@ -63,6 +63,7 @@ class JournalInterceptor : GlobalStatementInterceptor {
 
     override fun afterCommit(transaction: Transaction) {
         val pending = staged.remove(transaction) ?: return
+        pending.service.writes.wrote(pending.tables)
         val revision = pending.service.nextSavedRevision()
         WriteOrigin.current()?.savedRevision = revision
         try {
@@ -82,10 +83,15 @@ class JournalInterceptor : GlobalStatementInterceptor {
     }
 
     /**
-     * A commit that wrote, and what it changed in the journaled records, if anything. [unfollowed] are the
+     * A commit that wrote [tables], and what it changed in the journaled records, if anything. [unfollowed] are the
      * projects whose records it may have changed unseen, null where which is not known.
      */
-    private class Pending(val service: HistoryService, var diff: HistoryService.Staged? = null, var unfollowed: List<Int?> = emptyList())
+    private class Pending(
+        val service: HistoryService,
+        val tables: Set<Table>,
+        var diff: HistoryService.Staged? = null,
+        var unfollowed: List<Int?> = emptyList(),
+    )
 
     companion object {
         private val log = LoggerFactory.getLogger(JournalInterceptor::class.java)
