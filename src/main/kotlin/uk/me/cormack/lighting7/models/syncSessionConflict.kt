@@ -11,8 +11,9 @@ import org.jetbrains.exposed.v1.core.java.javaUUID
  * `"EDIT_EDIT"`; `EDIT_DELETE` / `DELETE_EDIT` arrive with tombstone support later.
  *
  * `localJson` / `remoteJson` / `baseJson` snapshot the canonical-JSON contents at
- * session-open time so resolution remains stable even if the working tree moves
- * underneath us — the three-pane diff renders straight from these columns.
+ * the session's `localSha` / `remoteSha` / `baseSha`, so resolution remains stable even if the
+ * working tree moves underneath us — the three-pane diff renders straight from these columns. An
+ * apply that asks again replaces the rows.
  *
  * `manualValueJson` carries the user-edited replacement payload when `resolution =
  * MANUAL`; the apply path overlays it verbatim onto the working tree. Single-file

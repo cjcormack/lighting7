@@ -84,6 +84,9 @@ class HistoryService(
 
     internal fun nextSavedRevision(): Long = savedRevision.incrementAndGet()
 
+    /** Which tables each commit wrote, whether or not a project is journaled. */
+    val writes = TableWrites()
+
     /** Says what each commit changed, for the open windows. */
     val announcements = RecordAnnouncements()
 

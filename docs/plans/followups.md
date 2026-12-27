@@ -99,12 +99,10 @@ is nothing to pick up, and the reasoning is there so the idea isn't re-litigated
 | [`FU-SYNC-TOMBSTONE-GC`](#fu-sync-tombstone-gc) | Trigger | Sync | ~1000 tombstone files on a real working tree |
 | [`FU-SYNC-JGIT-STRESS-BENCH`](#fu-sync-jgit-stress-bench) | Trigger | Sync | ~1000 synced records, `runSync` >5 s, or an OOM |
 | [`FU-SYNC-STREAMING-PROGRESS`](#fu-sync-streaming-progress) | Trigger | Sync | sync feels unresponsive, or a cycle exceeds 5 s |
-| [`FU-SYNC-MERGE-ATOMICITY`](#fu-sync-merge-atomicity) | Trigger | Sync | a merged change reverts after a crash |
 | [`FU-SYNC-ORDINAL-DOUBLE`](#fu-sync-ordinal-double) | Trigger | Sync | surprising stack or cue-child order after a merge, or a bump (cue stack entries done, v32) |
 | [`FU-SYNC-FETCHING-STATE`](#fu-sync-fetching-state) | Trigger | Sync | a sync "just stopped" with no log trail |
 | [`FU-SYNC-FIELD-LEVEL-MERGE`](#fu-sync-field-level-merge) | Trigger | Sync | frequent conflicts on disjoint fields |
 | [`FU-SYNC-MANUAL-MULTIFILE`](#fu-sync-manual-multifile) | Trigger | Sync | an operator wants to hand-merge a script conflict |
-| [`FU-SYNC-PUSHRETRY-TEST-SEAM`](#fu-sync-pushretry-test-seam) | Trigger | Sync | `FU-SYNC-MERGE-ATOMICITY` is picked up |
 | [`FU-SYNC-CHILD-UUID-CHURN`](#fu-sync-child-uuid-churn) | Ready | Sync | — |
 | [`FU-SYNC-AUTOSYNC-RUN-FAILED-ROWS`](#fu-sync-autosync-run-failed-rows) | Ready | Sync | — |
 | [`FU-SYNC-BINDING-PAYLOAD-UUIDS`](#fu-sync-binding-payload-uuids) | Trigger | Sync | second half only — `CueStackManager` lookups are still project-blind |
@@ -2379,35 +2377,6 @@ interval is sub-second.
 consistently exceeds 5 s. Either means someone is staring at a non-progressing spinner. No design
 sketch needed pre-emptively — the wire shape follows the actual unmet case.
 
-### `FU-SYNC-MERGE-ATOMICITY`
-
-**Reset-before-import window in the auto-merge path** · Trigger · Surfaced 2026-07-23 fixing the
-sibling fast-forward bug
-
-The **fast-forward path is fixed**: `RemoteSyncEngine.fastForwardTo` now imports the remote tree
-into the DB first (from a scratch materialisation read via `JGitClient.walkTree`) and only advances
-HEAD once the import commits, so a failure leaves DB-ahead-of-git, which the next sync reconciles
-to a content-identical no-op merge.
-
-The **auto-merge path shares the hazard and is not fixed**.
-[`RemoteSyncEngine.autoMerge`](../../src/main/kotlin/uk/me/cormack/lighting7/sync/RemoteSyncEngine.kt)
-does `resetHard(remoteRef)` → overlay local-wins files → `replaceFromWorkingTree` →
-`commitWithParents` → push. A crash between the `resetHard` and the DB import commit leaves HEAD
-at the remote tip with a pre-merge DB; the next snapshot commits the stale DB as a child of the
-remote tip (`LocalAhead`) and pushes it, reverting the merge. The `Diverged`-with-zero-conflicts
-case has no session at all; the apply-from-session case is only partially covered (a crashed
-`APPLYING` session is demoted to `FAILED` by `ConflictSession.recoverFromCrash`, but the DB/git
-inconsistency still relies on the operator aborting).
-
-The FF import-first reorder is the model, but auto-merge is harder: it must also produce the
-two-parent merge commit (tree = merged, parents = `[remoteTip, localSha]`), so the reorder has to
-build the merged tree in scratch, import it, *then* reset + re-stage + commit. The merge-commit
-plumbing wants its own test pass, which is why it wasn't bundled with the FF fix.
-
-**Trigger** (either): a field report of a merged or pulled change reverting after a crash or failed
-`runSync`; or any work adding a mid-`autoMerge` failure seam (see `FU-SYNC-PUSHRETRY-TEST-SEAM`) —
-fold the fix in while the seam is fresh.
-
 ### `FU-SYNC-ORDINAL-DOUBLE`
 
 **Double-precision ordinals for concurrent inserts, beyond cue stack entries** · Trigger · Cloud-sync
@@ -2517,25 +2486,6 @@ pairing with any broader "richer per-table conflict editors" work.
 
 **Trigger**: an operator hits a same-script conflict and wants parts of both sides, **or**
 conflict-resolution UX is being reworked anyway.
-
-### `FU-SYNC-PUSHRETRY-TEST-SEAM`
-
-**Deterministic push-retry / merge-failure coverage** · Trigger · `sync-engineering.md`
-§"Push-rejected retry → Coverage limitation"; re-logged 2026-07-23
-
-Fully-deterministic coverage of the push-rejected retry path (and the mid-`autoMerge` window from
-`FU-SYNC-MERGE-ATOMICITY`) needs a seam to inject a peer push or a failure between our fetch and
-our push. The synchronous IO block in `RemoteSyncEngine` has none, so
-`RemoteSyncEnginePushRetryTest` exercises the path opportunistically via concurrent `runSync` calls
-against a shared bare repo and asserts *eventual consistency* rather than the retry counter or a
-specific interleaving.
-
-**Shape**: extract a `JGitClient` interface (the wrapper is already a single object — mechanical)
-so tests can substitute a fake that fails or steps the remote at a chosen point. Unlocks
-counter-level assertions on the retry budget and a real test for the reset-before-import windows.
-
-**Trigger**: `FU-SYNC-MERGE-ATOMICITY` is picked up (this is a prerequisite for testing that fix),
-**or** a push-retry regression is suspected and the non-deterministic test can't pin it.
 
 ### `FU-SYNC-BINDING-PAYLOAD-UUIDS`
 
@@ -3542,6 +3492,10 @@ file's git history; durable mechanism notes belong in `docs/*-engineering.md`.
 
 ### 2026-12
 
+- `FU-SYNC-MERGE-ATOMICITY` — a merge, its retry and an applied conflict import before git's HEAD moves, so a desk
+  stopped between the two sends no revert (sync beside a show plan session 2).
+- `FU-SYNC-PUSHRETRY-TEST-SEAM` — `RemoteSyncEngine`'s test seams make the push-rejected retry and a stopped merge
+  deterministic (sync beside a show plan session 2).
 - `AP-STEPPED-CHANNELS` — a fade no longer runs a strobe, a list, or an iris, frost or speed outside its normal range
   through the settings between: a strobe goes by the lit side, the rest step half way, and a one-channel fade steps
   at once (stepped-channels plan sessions 1 and 2).

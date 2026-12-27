@@ -721,10 +721,20 @@ class ProjectImporter(private val state: State) {
      * Clears the project's history, but leaves the control-surface binding cache alone: the caller
      * may still be inside its own transaction, so it calls `controlSurfaceBindingService.invalidate`
      * once the replace has committed.
+     *
+     * [check] runs first, inside the replace's transaction, and stops it by throwing: nothing can be
+     * written between what it reads and the replace.
      */
-    fun replaceFromWorkingTree(projectId: Int, sourceDir: Path, historyReason: String = "Pulled from the sync repo"): Result =
+    fun replaceFromWorkingTree(
+        projectId: Int,
+        sourceDir: Path,
+        historyReason: String = "Pulled from the sync repo",
+        check: () -> Unit = {},
+    ): Result = transaction(state.database) {
+        check()
+        replaceInTransaction(projectId, sourceDir)
         // A whole-project replace is a clear point (undo plan D5): the journal does not see what it changed.
-        replaceInTransaction(projectId, sourceDir).also { state.history.clear(projectId, historyReason) }
+    }.also { state.history.clear(projectId, historyReason) }
 
     /**
      * [replaceFromWorkingTree]'s import with neither its history clear nor the binding-cache

@@ -94,10 +94,18 @@ object ThreeWayDiff {
      * Pick the right [ConflictKind] when both sides moved away from base to different
      * values — purely a function of whether each side is currently a tombstone.
      */
-    private fun conflictKindFor(local: SnapshotMeta, remote: SnapshotMeta): ConflictKind = when {
+    internal fun conflictKindFor(local: SnapshotMeta, remote: SnapshotMeta): ConflictKind = when {
         local.isDeleted && !remote.isDeleted -> ConflictKind.DELETE_EDIT
         !local.isDeleted && remote.isDeleted -> ConflictKind.EDIT_DELETE
         else -> ConflictKind.EDIT_EDIT
+    }
+
+    /** How two sides disagree whatever their base, or null if they agree. A side with no trace of the record reads as deleted. */
+    internal fun disagreement(local: SnapshotMeta?, remote: SnapshotMeta?): ConflictKind? {
+        val absent = SnapshotMeta(hash = "", isDeleted = true)
+        val mine = local ?: absent
+        val theirs = remote ?: absent
+        return if (mine == theirs || (mine.isDeleted && theirs.isDeleted)) null else conflictKindFor(mine, theirs)
     }
 }
 

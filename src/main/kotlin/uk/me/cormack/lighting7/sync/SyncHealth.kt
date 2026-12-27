@@ -21,8 +21,9 @@ import java.time.Instant
  * [SyncLogger] as it writes one, and replayed by [seed] at startup), and so does a project's
  * `last_synced_at`, which every good run writes, quiet auto runs that log nothing included ([ran]
  * live, the column when seeding). A run stopped on conflicts counts as failing (`CONFLICTS_PENDING`)
- * until it is applied or aborted; a refusal that says the project is not set up to sync
- * ([NOT_A_RUN]) is no run at all; a disconnected or deleted project's failure no longer counts.
+ * until it is applied or aborted; a refusal that says the project is not set up to sync, or that the
+ * show was being edited ([NOT_A_RUN]), is no run at all; a disconnected or deleted project's failure
+ * no longer counts.
  */
 class SyncHealth(private val clock: () -> Instant = ::nowUtc) {
     data class Failure(val since: Instant, val code: String)
@@ -136,12 +137,14 @@ class SyncHealth(private val clock: () -> Instant = ::nowUtc) {
         private const val SYNCED = "last_synced_at"
 
         /**
-         * Refusals that say the project is not set up to sync, or that a session already waits on the
-         * operator (which is failing as `CONFLICTS_PENDING` already): none is a failing sync.
+         * Refusals that say the project is not set up to sync, that a session already waits on the
+         * operator (which is failing as `CONFLICTS_PENDING` already), or that the show was being
+         * edited: none is a failing sync.
          */
         internal val NOT_A_RUN = setOf(
             SyncErrorCode.REPO_URL_MISSING, SyncErrorCode.SYNC_DISABLED, SyncErrorCode.SYNC_OFF, SyncErrorCode.NO_REPO,
             SyncErrorCode.VENUE_DRAFT_NOT_SYNCED, SyncErrorCode.CLOUD_NOT_ADOPTED, SyncErrorCode.SESSION_PENDING,
+            SyncErrorCode.SHOW_BEING_EDITED,
         ).map { it.name }.toSet()
 
         /** The code a failure row starts with (`AUTH_FAILED: …`), else a generic one. */

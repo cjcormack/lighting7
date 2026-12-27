@@ -79,19 +79,37 @@ object ConflictSession {
             this.baseSha = baseSha
             this.errorMessage = null
         }
+        addRows(session, conflicts)
+        return session
+    }
+
+    /**
+     * Put [session] back to waiting on the operator, now between [localSha] and [remoteSha], with
+     * [conflicts] in place of its rows: those still answered carry their resolution.
+     */
+    fun askAgain(session: DaoSyncSession, localSha: String, remoteSha: String, baseSha: String?, conflicts: List<ConflictRow>) {
+        DaoSyncSessionConflict.find { DaoSyncSessionConflicts.session eq session.id }.forEach { it.delete() }
+        session.localSha = localSha
+        session.remoteSha = remoteSha
+        session.baseSha = baseSha
+        session.state = SessionState.CONFLICTS_PENDING.name
+        addRows(session, conflicts)
+    }
+
+    private fun addRows(session: DaoSyncSession, conflicts: List<ConflictRow>) {
         for (row in conflicts) {
             DaoSyncSessionConflict.new {
                 this.session = session
                 this.tableName = row.tableName
                 this.recordUuid = row.recordUuid
                 this.conflictKind = row.conflictKind
-                this.resolution = null
+                this.resolution = row.resolution
+                this.manualValueJson = row.manualValueJson
                 this.localJson = row.localJson
                 this.remoteJson = row.remoteJson
                 this.baseJson = row.baseJson
             }
         }
-        return session
     }
 
     /** All conflicts for [session], stable order by `(tableName, recordUuid)` for the UI. */
@@ -148,7 +166,7 @@ object ConflictSession {
      * `applyMergeFromSession` pipeline isn't single-transaction (DB importer commits before
      * the git push), so an interrupted apply may have left the local DB partly merged
      * without a corresponding remote push. Marking these `FAILED` parks them so the user
-     * can `abort` (which resets the working tree to `localSha`) and re-run sync, where the
+     * can `abort` (which resets the working tree to HEAD) and re-run sync, where the
      * three-way diff will pick up whatever shape the partial apply produced.
      *
      * `CONFLICTS_PENDING` sessions are left untouched: the DB and working tree are
@@ -174,7 +192,7 @@ object ConflictSession {
 }
 
 /**
- * Wire shape for [ConflictSession.open]. Carries the JSON snapshots so resolution
+ * Wire shape for [ConflictSession.open] and [ConflictSession.askAgain]. Carries the JSON snapshots so resolution
  * remains stable even if the working tree moves before the user clicks `Apply`.
  */
 data class ConflictRow(
@@ -184,6 +202,8 @@ data class ConflictRow(
     val localJson: String?,
     val remoteJson: String?,
     val baseJson: String?,
+    val resolution: String? = null,
+    val manualValueJson: String? = null,
 )
 
 /**

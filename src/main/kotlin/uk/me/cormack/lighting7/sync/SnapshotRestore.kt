@@ -6,8 +6,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import org.eclipse.jgit.revwalk.RevWalk
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.dao.flushCache
@@ -167,7 +165,7 @@ class SnapshotRestore(private val state: State) {
                 )
                 val before = withRepo(prepared) { JGitClient.commitInfo(it, "HEAD") }
                     ?: error("No HEAD after the snapshot before a restore")
-                val standing = withRepo(prepared) { standingAt(it, before.sha) }
+                val standing = withRepo(prepared) { CommittedShow.at(it, before.sha) }
                 afterBeforeSnapshot?.invoke()
 
                 // 4. Import, unless a write landed since step 3.
@@ -531,33 +529,11 @@ class SnapshotRestore(private val state: State) {
     private fun <T> withRepo(prepared: Prepared, block: (org.eclipse.jgit.lib.Repository) -> T): T =
         (JGitClient.open(prepared.repoPath) ?: error("The working tree at ${prepared.repoPath} lost its repo")).use(block)
 
-    /** What the show's records were at [sha], by hash, and its `project.json`: what step 4 checks against. */
-    private class Standing(val records: Map<RecordKey, String>, val projectJson: String?)
-
-    private fun standingAt(repo: org.eclipse.jgit.lib.Repository, sha: String) = Standing(
-        records = RecordHasher.fromRef(repo, sha).filterValues { !it.isDeleted }.mapValues { it.value.hash },
-        projectJson = JGitClient.readBlob(repo, sha, "project.json"),
-    )
-
-    /**
-     * [image]'s hash as git holds the record once committed: a script's body with its line endings as
-     * the working tree's `eol=lf` stores them, which [RecordHasher] hashes. Every other record is JSON,
-     * whose strings escape a carriage return, so its hash is the image's own.
-     */
-    private fun committedHash(key: RecordKey, image: RecordImage): String {
-        if (key.tableName != SCRIPTS_FOLDER) return image.hash
-        val obj = canonicalJson.parseToJsonElement(image.json).jsonObject
-        val body = obj["body"]?.jsonPrimitive?.content ?: return image.hash
-        if ('\r' !in body) return image.hash
-        val meta = canonicalEncode(JsonElement.serializer(), JsonObject(obj - "body"))
-        return RecordHasher.sha256Hex(meta + "\n" + body.replace("\r\n", "\n"))
-    }
-
     private sealed interface Mode {
         object Review : Mode
 
         /** Commit the import, unless the records exported first differ from [standing]. */
-        class Restore(val standing: Standing) : Mode
+        class Restore(val standing: CommittedShow) : Mode
     }
 
     private class WriteLanded : RuntimeException("A write landed during the restore")
@@ -590,7 +566,7 @@ class SnapshotRestore(private val state: State) {
                 if (mode is Mode.Restore) {
                     // The show's runs are left as they stand (show-time plan D13), so one written since is no write here.
                     val standingNow = now.filterKeys { it != projectKey && it.tableName !in RecordFolders.LOGS }
-                        .mapValues { (key, image) -> committedHash(key, image) }
+                        .mapValues { (key, image) -> CommittedShow.hashOf(key, image) }
                     val standingThen = mode.standing.records.filterKeys { it.tableName !in RecordFolders.LOGS }
                     if (standingNow != standingThen || now[projectKey]?.json != mode.standing.projectJson) {
                         throw WriteLanded()
@@ -852,7 +828,6 @@ class SnapshotRestore(private val state: State) {
         const val HISTORY_REASON = "Restored a snapshot"
 
         private val SHA_PATTERN = Regex("^[0-9a-fA-F]{4,40}$")
-        private const val SCRIPTS_FOLDER = "scripts"
         private val ADDRESSED_FOLDERS = setOf(Overrides.UNIVERSE_CONFIGS, "fixturePatches")
         private val WHEN_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneOffset.UTC)
 

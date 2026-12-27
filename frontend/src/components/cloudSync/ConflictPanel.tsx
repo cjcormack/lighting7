@@ -88,7 +88,8 @@ export function ConflictPanel({ projectId }: { projectId: number }) {
   const handleApply = async () => {
     try {
       const result = await apply(projectId).unwrap()
-      toast.success(result.message || "Conflicts applied and pushed")
+      if (result.outcome === "CONFLICTS_PENDING") toast.warning(result.message)
+      else toast.success(result.message || "Conflicts applied and pushed")
     } catch (err) {
       toast.error(`Apply failed: ${formatError(err)}`)
     }
@@ -279,6 +280,7 @@ function ConflictRow({
           <ThreePaneDiff conflict={conflict} />
           {manualAllowed && (
             <ManualEditor
+              key={JSON.stringify([conflict.localJson, conflict.remoteJson])}
               conflict={conflict}
               busy={busy}
               onSave={(json) => onChoose("MANUAL", json)}
@@ -348,9 +350,9 @@ function ManualEditor({
   onSave: (json: string) => void | Promise<void>
 }) {
   // Seed the textarea with whatever the user previously saved (if any), otherwise
-  // the local side as a sensible starting point. Seeded once on mount — we don't
-  // re-seed on refetch because that would stomp in-progress edits whenever the
-  // parent query invalidates (e.g. after another row's resolve).
+  // the local side as a sensible starting point. Seeded once on mount: the caller's key
+  // remounts it when either side changes, and a refetch that changes neither (e.g. after
+  // another row's resolve) keeps an in-progress edit.
   const [draft, setDraft] = useState(
     () => conflict.manualValueJson ?? formatJson(conflict.localJson) ?? "",
   )

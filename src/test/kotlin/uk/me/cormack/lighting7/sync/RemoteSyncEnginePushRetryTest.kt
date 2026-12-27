@@ -26,15 +26,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Phase 7 push-retry tests.
- *
- * **Coverage limitation:** the engine's `configureAndExchange` fetches and pushes inside
- * one synchronous IO block. To trigger `PUSH_REJECTED` deterministically we'd need a peer
- * to mutate the bare repo *between* our fetch and our push — there's no test seam to
- * insert that, short of refactoring `JGitClient` into an injectable interface. Until that
- * refactor lands (deferred), the retry path is exercised opportunistically here via
- * concurrent `runSync` calls from two engines against a shared bare. The tests assert
- * eventual consistency rather than verifying the retry counter directly.
+ * Two engines race their syncs against one bare repo, and must converge whichever wins the push. The
+ * retry itself is reached deterministically in [EditDuringSyncTest].
  */
 class RemoteSyncEnginePushRetryTest {
 

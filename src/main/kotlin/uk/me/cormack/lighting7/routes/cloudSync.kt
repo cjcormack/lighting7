@@ -498,17 +498,19 @@ internal fun Route.routeApiRestProjectCloudSync(state: State) {
                 respondSyncError(e)
                 return@withProject
             }
-            state.emitCloudSyncEvent(
-                CloudSyncDoneOutMessage(
-                    projectId = project.id.value,
-                    outcome = result.outcome.name,
-                    headSha = result.headSha,
-                    pushed = result.pushed,
-                    pulled = result.pulled,
-                    replaced = result.replaced,
-                    message = result.message,
-                ),
-            )
+            if (result.outcome != SyncOutcome.CONFLICTS_PENDING) {
+                state.emitCloudSyncEvent(
+                    CloudSyncDoneOutMessage(
+                        projectId = project.id.value,
+                        outcome = result.outcome.name,
+                        headSha = result.headSha,
+                        pushed = result.pushed,
+                        pulled = result.pulled,
+                        replaced = result.replaced,
+                        message = result.message,
+                    ),
+                )
+            }
             call.respond(result)
         }
     }
