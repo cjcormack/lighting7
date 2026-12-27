@@ -600,7 +600,10 @@ describe('PatchSheet', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
       })
     }
-    expect(updatePatch.mock.calls.map(([sent]) => (sent as { key: string }).key)).toEqual(['foh-3', 'foh-4', 'spot-1', 'spot-2'])
+    // The second Apply may land when the sheet's commit floor lifts.
+    await waitFor(() =>
+      expect(updatePatch.mock.calls.map(([sent]) => (sent as { key: string }).key)).toEqual(['foh-3', 'foh-4', 'spot-1', 'spot-2']),
+    )
   })
 
   it('renames a head from a double click on its name — the same popover as every value cell — and a single click still selects the row', async () => {
