@@ -7,9 +7,27 @@ import kotlinx.serialization.Serializable
  * `GET /api/rest/perf/midi-latency` responses; the alphabetic sort there is by [wireName].
  */
 enum class MidiLatencyStage(val wireName: String) {
+    /** Queueing a light's change for the device. */
     EGRESS_LED("egressLed"),
+
+    /** A light's change, from queued to written to the device. */
+    EGRESS_LED_SENT("egressLedSent"),
+
+    /** Queueing a motor's or a ring's change for the device. */
     EGRESS_MOTOR("egressMotor"),
+
+    /** A motor's or a ring's change, from queued to written to the device. */
+    EGRESS_MOTOR_SENT("egressMotorSent"),
+
+    /** A press that reached a binding, from its collector taking it to the press handled. Releases are not timed. */
     INGRESS_BUTTON("ingressButton"),
+
+    /** Of a press that made a GO: until its first cue was on stage, its rows and its crossfade in place. */
+    INGRESS_BUTTON_TO_CUE("ingressButtonToCue"),
+
+    /** Of a press that made a GO: from its first cue on stage to the press handled (the GO telling the screens and the surface, scenery). */
+    INGRESS_BUTTON_AFTER_CUE("ingressButtonAfterCue"),
+
     INGRESS_CONTINUOUS("ingressContinuous"),
 }
 

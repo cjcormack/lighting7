@@ -7,6 +7,7 @@ import uk.me.cormack.lighting7.history.RecordAnnouncements
 import uk.me.cormack.lighting7.history.WriteOrigin
 import uk.me.cormack.lighting7.midi.ActionOutcome
 import uk.me.cormack.lighting7.midi.SurfaceDispatch
+import uk.me.cormack.lighting7.telemetry.TraceBudget
 import uk.me.cormack.lighting7.telemetry.TraceSampling
 import uk.me.cormack.lighting7.telemetry.Tracing
 import io.sentry.Sentry
@@ -45,9 +46,7 @@ class OscHandler(
     private val announcements: RecordAnnouncements = RecordAnnouncements(),
     private val lookupFor: (Int) -> OscLookup = ::DbOscLookup,
 ) {
-    /** The start of the second [tracesThisSecond] counts, in nanos; touched only by the collector. */
-    private var traceSecondStart = 0L
-    private var tracesThisSecond = 0
+    private val traceBudget = TraceBudget(TRACE_BUDGET_PER_SECOND)
 
     /**
      * One message as an `osc.message` transaction (`TraceSampling.OP_OSC_MESSAGE`) named by the
@@ -56,7 +55,7 @@ class OscHandler(
      * existing `cue.go`, a child here where this transaction is sampled and its own where it is not.
      */
     fun handle(inbound: OscInbound): OscHandled {
-        if (!Sentry.isEnabled() || !withinTraceBudget()) return handleUntraced(inbound)
+        if (!Sentry.isEnabled() || !traceBudget.take()) return handleUntraced(inbound)
         val address = (inbound.item as? OscPacket.Item.Message)?.message?.address
         val name = address?.let(OscAddresses::patternOf) ?: if (address == null) BAD_PACKET else UNKNOWN_ADDRESS
         return Tracing.transaction(TraceSampling.OP_OSC_MESSAGE, name) { span ->
@@ -84,15 +83,6 @@ class OscHandler(
     /** What each of [addresses] reaches in [projectId] now, read in one transaction. */
     fun reach(projectId: Int, addresses: Collection<String>): Map<String, OscReach> = transaction(database) {
         OscAddresses.reachAll(addresses, lookupFor(projectId))
-    }
-
-    private fun withinTraceBudget(): Boolean = synchronized(this) {
-        val now = System.nanoTime()
-        if (now - traceSecondStart >= 1_000_000_000L) {
-            traceSecondStart = now
-            tracesThisSecond = 0
-        }
-        tracesThisSecond++ < TRACE_BUDGET_PER_SECOND
     }
 
     private fun handleUntraced(inbound: OscInbound): OscHandled {

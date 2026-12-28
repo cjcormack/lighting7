@@ -1,5 +1,6 @@
 package uk.me.cormack.lighting7.midi
 
+import uk.me.cormack.lighting7.perf.MidiLatencyTracker
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.*
@@ -40,6 +41,8 @@ class MidiDeviceRegistry(
     private val pollIntervalMs: Long = DEFAULT_POLL_INTERVAL_MS,
     private val autoOpen: Boolean = true,
     private val hotPlugFallback: HotPlugFallback? = null,
+    /** Handed to each device opened, to time its lights and motors from queued to sent. */
+    private val latencyTracker: MidiLatencyTracker? = null,
 ) {
     @Volatile
     private var access: MidiAccessSource = access
@@ -284,6 +287,7 @@ class MidiDeviceRegistry(
             inputSource = inputAsync?.await(),
             parentScope = parentScope,
             onTransmissionGaveUp = { markDisconnected(handle) },
+            latencyTracker = latencyTracker,
         )
     }
 

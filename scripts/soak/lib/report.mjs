@@ -48,7 +48,11 @@ const DESK_FIGURES = [
   ['db.connection.wait', "Wait for the writer"],
   ['midi.queue_wait', 'Surface input queue wait'],
   ['midi.latency:ingressButton', 'Surface press handled'],
+  ['midi.latency:ingressButtonToCue', '  until its cue was on stage'],
+  ['midi.latency:ingressButtonAfterCue', '  after its cue was on stage'],
   ['midi.latency:ingressContinuous', 'Surface fader handled'],
+  ['midi.latency:egressLedSent', 'Surface light, queued to sent'],
+  ['midi.latency:egressMotorSent', 'Surface motor, queued to sent'],
 ]
 
 function line(label, s) {
@@ -74,6 +78,8 @@ export function scenarioMarkdown(name, results) {
       const d = r.desk?.[key]
       if (d?.count) out.push(`| ${label} (desk, last run, p99 ${fmt(d.p99)}) | ${d.count} | ${fmt(d.p50)} | ${fmt(d.p95)} | ${d.worstApprox ? '≤' : ''}${fmt(d.worst)} |`)
     }
+    const presses = r.desk?.counts?.['surface.presses']
+    if (presses) out.push('', `Writer taken per surface press (desk, last run): ${fmt(r.desk.counts['surface.press.writer_takes'] / presses)} over ${presses} presses.`)
     if (r.summary.go) out.push('', `GOs within 55 ms: ${pct(r.summary.go.within55)}.`)
     if (r.perRun?.length > 1 && r.summary.go) {
       const p95s = r.perRun.map((p) => p.go?.p95)

@@ -6,6 +6,7 @@ import io.ktor.client.request.post
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.testApplication
 import org.junit.Test
+import uk.me.cormack.lighting7.perf.DeskMetrics
 import uk.me.cormack.lighting7.perf.MidiLatencyStage
 import uk.me.cormack.lighting7.testsupport.RouteIntegrationTest
 import uk.me.cormack.lighting7.testsupport.jsonClient
@@ -64,6 +65,19 @@ class PerfRouteTest : RouteIntegrationTest() {
         val body = resp.body<MidiLatencyResponse>()
         assertEquals(1, body.histograms.buckets[MidiLatencyStage.INGRESS_CONTINUOUS.wireName]?.count)
         assertEquals(1, body.histograms.buckets[MidiLatencyStage.EGRESS_MOTOR.wireName]?.count)
+    }
+
+    @Test
+    fun `GET desk gives the running count of surface presses and the writer connections they took`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+        val before = client.get("/api/rest/perf/desk").body<DeskPerfResponse>().counts
+
+        DeskMetrics.global.surfacePress(3)
+
+        val after = client.get("/api/rest/perf/desk").body<DeskPerfResponse>().counts
+        assertEquals(1L, after.getValue("surface.presses") - before.getValue("surface.presses"))
+        assertEquals(3L, after.getValue("surface.press.writer_takes") - before.getValue("surface.press.writer_takes"))
     }
 
     @Test

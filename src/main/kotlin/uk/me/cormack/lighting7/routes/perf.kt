@@ -59,6 +59,10 @@ internal fun Route.routeApiRestPerf(state: State) {
                 DeskPerfResponse(
                     histograms = histograms,
                     midiDropped = metrics.midiDropped.get(),
+                    counts = mapOf(
+                        "surface.presses" to metrics.surfacePresses.get(),
+                        "surface.press.writer_takes" to metrics.surfacePressWriterTakes.get(),
+                    ),
                     wsClients = metrics.wsClients.get(),
                     heapUsedBytes = ManagementFactory.getMemoryMXBean().heapMemoryUsage.used,
                     threads = ManagementFactory.getThreadMXBean().threadCount,
@@ -116,6 +120,11 @@ data class DeskPerfResponse(
     val histograms: Map<String, LatencyHistogramSnapshot>,
     /** Cumulative while telemetry is off; `MetricsReporter` drains it every window while on. */
     val midiDropped: Long,
+    /**
+     * Running totals since the desk started, never reset: surface presses that reached a binding, and
+     * the writer connections they took on their own thread.
+     */
+    val counts: Map<String, Long>,
     val wsClients: Int,
     val heapUsedBytes: Long,
     val threads: Int,

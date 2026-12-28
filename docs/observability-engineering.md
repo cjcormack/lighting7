@@ -148,7 +148,7 @@ in-process Sentry whose transport sends nothing (`withTestSentry`).
 | Boot | `app.boot` | `module()` | `boot.phase` `starting` (with `db.init`, recorded before Sentry started), `show_init` (with `fx.compile`, a child per FX whose `cache` is `memory`, `disk` or `compiled`: the
 parallel workers' threads hold no scope, so the cache lookup is this attribute rather than a
 `cache.get` span), `fixtures` (`show.fixtures`, `show.prewarm`) |
-| Cue GO | `cue.go` | `CueStackManager.activateEntry` | `cue.compose`, `cue.spawn`, `scenery.resolve`, `cue.events` |
+| Cue GO | `cue.go` | `CueStackManager.activateEntry` | `cue.compose`, `cue.spawn`, `scenery.resolve`, `cue.events`; tag `cue.door` |
 | Project switch | `project.switch` | `ProjectManager.switchProject` | `project.unload`, `project.load`, `project.start`, `project.notify` |
 | Sync run | `sync.run` | `RemoteSyncEngine.runSync` | `sync.export`, git `http.client`, `sync.diff`, `sync.apply` |
 | Venue operations | `venue.publish`, `venue.update`, `venue.extract`, `venue.detach`, `venue.attach` | `venue/` | `venue.diff`, `venue.snapshot`, `venue.behind`; `venue.dry_run` marks the review |
@@ -156,6 +156,7 @@ parallel workers' threads hold no scope, so the cache lookup is this attribute r
 | MCP call through the cloud | `mcp.relay`, `mcp.call` | `cloud/McpRelay.kt` | the `mcp.server` span below |
 | MCP tool call | `mcp.server` span, `tools/call <tool>` | `McpProtocol` | under the relayed call's `mcp.relay` |
 | OSC message | `osc.message`, named by the address pattern it matched (`/lighting7/stack/{stack}/go`), else `unknown address` or `bad packet` | `OscHandler.handle`, on the OSC collector | `osc.resolve` (its DB spans), `osc.dispatch` (a GO's `cue.go`); tag `osc.outcome`, data `osc.queued_ms` (receipt to the collector) |
+| Surface press or release | `surface.input`, named `surface press` or `surface release` | `SurfaceInputRouter.route`, on the device's collector | `surface.history` (the undo history's lazy load), `surface.resolve` (a press's binding), `surface.dispatch` (a GO's `cue.go`, its DB spans); tags `surface.device` (the profile's type key), `surface.function` (what a press was bound to do, `go`) and `surface.outcome`; data `surface.queued_ms` (device thread to the collector), `surface.writer_takes`, `surface.to_cue_ms` (to its first cue on stage, for a press that made a GO) |
 
 A `sync.run` also carries **how long it held the writer connection**, the longest single hold in each phase, in
 milliseconds: `sync.writer_hold.snapshot_ms`, `…import_ms` (a pull's, or a venue version's), `…sync_state_ms`,
@@ -184,6 +185,17 @@ An OSC message's name is the table's pattern, never the address it carried, so a
 show's stack or cue names. Its status follows the log's outcome: `not_found`, `invalid_argument` for
 ambiguous and bad messages, `failed_precondition` for a refusal, `internal_error` for a failure.
 
+A surface input's name is one of two constants and its tags are compiled keys, for the same reason. A fader, an encoder, a layer button or a touch is never a transaction: they are continuous, as the
+continuous WS frames are.
+
+A `cue.go` carries `cue.door`, read from the write origin the door set (`telemetry/CueDoor.kt`): `surface`, `osc`,
+`mcp` (a Claude grant through the cloud), `web` (a REST call, or a local MCP call on an account's session) or `desk` (a GO nobody pressed: a follow, a reload's re-GO). Inside a sampled press or
+message it is a child span, so the root already says; standing alone, its press sampled out, the tag still does.
+
+`surface.writer_takes` is how many times the input took the writer connection on its own thread
+(`perf/PressClock.kt`, counted where Hikari hands the writer over): work the input hands to another thread is not
+in it.
+
 ### Sampling
 
 `TraceSampling.sample` is the `tracesSampler`:
@@ -194,6 +206,7 @@ ambiguous and bad messages, `failed_precondition` for a refusal, `internal_error
 | an auto-sync `sync.run` that changed nothing (`NO_OP`) | `sentry.idleSyncSampleRate`, or `tracesSampleRate` when empty, decided as it is sent (`TraceSampling.keepSyncRun`): the outcome is only known at the end. A manual run, a failed one, or one that pulled or pushed is always kept |
 | `websocket.message` of a continuous or snapshot type | never — the frame is handled with no Sentry work at all |
 | `osc.message` | `tracesSampleRate`, and never more than five a second (`OscHandler.TRACE_BUDGET_PER_SECOND`): past the budget a message runs untraced, so a sender flooding the listener cannot spend the quota |
+| `surface.input` | `tracesSampleRate`, and never more than five a second across every surface (`SurfaceInputRouter.TRACE_BUDGET_PER_SECOND`, the same `TraceBudget`). A fader sweep spends none of it, since moves are never traced. A GO a sampled-out press made is still kept, as its own `cue.go` |
 | everything else, a gesture frame included | `tracesSampleRate`: 1.0, 0.2 in `release`, or `sentry.tracesSampleRate` |
 
 The caller's sampling decision is not inherited, and its baggage loses `sentry-sample_rand` and
@@ -307,7 +320,8 @@ Every flush reads and resets what it reports, and sends nothing for a window tha
 | `fx.active_effects` | gauge | the live show's `FxEngine.activeFxCount` | — |
 | `ws.clients` | gauge | sockets past the warm-up gate | — |
 | `ws.outbound.dropped` | count | frames a socket never sent, see below | `type` (the frame's `@SerialName`), `reason` (`conflated`, `closed`) |
-| `midi.latency` | histogram | `MidiLatencyTracker`, read and never reset | `stage` (`ingressButton`, …) |
+| `midi.latency` | histogram | `MidiLatencyTracker`, read and never reset | `stage`, below |
+| `midi.press.writer_takes` | event (count) | `SurfaceInputRouter`, once per press that reached a binding: how many times it took the writer on its own thread | — |
 | `midi.queue_wait` | histogram | `SurfaceInputRouter`'s collector, through `InputQueueMeter`: from the device's input thread handing an event over to the collector starting on it | — |
 | `midi.dropped` | count | the same: a gap in an input's `MidiInput.seq`, events the device's full 256-event buffer dropped before the collector reached them | — |
 | `db.connection.wait` | histogram | Hikari's `recordConnectionAcquiredNanos`, through `DbConnectionMetrics`: the writer pool only | — |
@@ -319,6 +333,16 @@ Every flush reads and resets what it reports, and sends nothing for a window tha
 | `osc.messages` | count | `OscService`: a message from an allowed sender handed to the collector, one the full channel dropped, a packet from a sender not on the allowlist | `result` (`received`, `dropped`, `refused`) |
 | `jvm.heap.used` | gauge (bytes) | `MemoryMXBean` | — |
 | `jvm.gc.pause` | histogram | GC notifications, one per stop-the-world pause. A ZGC cycle is concurrent work and is left out | `gc` (`minor`, `major`) |
+
+`midi.latency`'s stages:
+
+| Stage | Times |
+|---|---|
+| `ingressButton` | a press that reached a binding, from its collector taking it (the undo history's load and the binding's lookup included) to the press handled. Releases are not timed |
+| `ingressButtonToCue`, `ingressButtonAfterCue` | the same press, for one that made a GO, split where its first cue is on stage, its rows and crossfade in place (`CueStackManager`, before the GO publishes its run state): the light, and what follows it, the screens and the surface told and the scenery resolved among it |
+| `ingressContinuous` | a fader's or an encoder's move, its dispatch |
+| `egressLed`, `egressMotor` | queueing a light's (note) or a motor's or ring's (CC) change for the device |
+| `egressLedSent`, `egressMotorSent` | the same changes from the oldest one queued for a key to its bytes written to the device, on the device's transmit thread. A change conflated into a later one counts once; one the device already shows is not sent, so not timed |
 
 The three frame parts are read against `artnet.frame.lateness`: a frame starts late because the
 frame before it ran long in one of them, or because its transmit thread woke late. The parts pool
@@ -340,7 +364,9 @@ conflation is by design (a `*.state` frame is the whole fact) and is not counted
 `GET /api/rest/perf/desk` answers every histogram above, cumulative since the desk started (the
 soak harness reads it before and after each run and takes the difference), with `midi.dropped`, the
 socket count, heap, threads and the last 64 sync runs: each run's length and its longest and total
-holds of the writer by phase (`WriterHolds`). It is not admin-gated, like the other `/perf` reads.
+holds of the writer by phase (`WriterHolds`). Its `counts` are running totals: `surface.presses` (presses that
+reached a binding) and `surface.press.writer_takes` (the writer connections they took), which the harness divides
+for its writer-per-press figure. It is not admin-gated, like the other `/perf` reads.
 
 GC notifications come from `jdk.management`, which is why `jlinkModules` ships it. Without it the GC
 beans emit nothing, and the metric would be silent on every packaged install.

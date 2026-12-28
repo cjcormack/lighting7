@@ -69,6 +69,9 @@ export function deskDelta(before, after) {
     const d = histogramDelta(before?.histograms?.[name], h)
     if (d?.count) out[name] = d
   }
+  const counts = {}
+  for (const [name, n] of Object.entries(after?.counts ?? {})) counts[name] = n - (before?.counts?.[name] ?? 0)
+  if (Object.keys(counts).length) out.counts = counts
   return out
 }
 

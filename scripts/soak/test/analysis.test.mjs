@@ -5,7 +5,7 @@ import { Capture, msBetween } from '../lib/capture.mjs'
 import { freeUdpPort } from '../lib/desk.mjs'
 import { oscMessage, oscStrings } from '../lib/doors.mjs'
 import { summariseSamples } from '../lib/report.mjs'
-import { histogramDelta, lightTimes, summarise, windows } from '../lib/stats.mjs'
+import { deskDelta, histogramDelta, lightTimes, summarise, windows } from '../lib/stats.mjs'
 
 const pause = (ms) => new Promise((done) => setTimeout(done, ms))
 
@@ -117,6 +117,13 @@ test('a desk histogram between two reads gives the bucket deltas, and the worst 
   const same = histogramDelta(after, { ...after, buckets: after.buckets.map((b, i) => ({ ...b, count: b.count + (i === 1 ? 1 : 0) })) })
   assert.deepEqual([same.count, same.worst, same.worstApprox], [1, 2, true])
   assert.deepEqual(histogramDelta(after, after), { count: 0 })
+})
+
+test("the desk's running counts between two reads are their differences", () => {
+  const before = { histograms: {}, counts: { 'surface.presses': 10, 'surface.press.writer_takes': 70 } }
+  const after = { histograms: {}, counts: { 'surface.presses': 14, 'surface.press.writer_takes': 98 } }
+  assert.deepEqual(deskDelta(before, after).counts, { 'surface.presses': 4, 'surface.press.writer_takes': 28 })
+  assert.equal(deskDelta({ histograms: {} }, { histograms: {} }).counts, undefined)
 })
 
 test('an OSC message with no arguments is its padded address and an empty type tag', () => {

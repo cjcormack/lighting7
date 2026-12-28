@@ -139,8 +139,8 @@ compares nothing, since a build without it has no pretend X-Touch.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | The harness | in review | `t3/go-latency-session-1-the-harness-stacked` | | |
-| 2 | Tracing a surface press | planned | | | |
+| 1 | The harness | in review | `t3/go-latency-session-1-the-harness-stacked` | [#644](https://github.com/cjcormack/lighting7/pull/644) | `1bb5c348` |
+| 2 | Tracing a surface press | in review | `t3/go-latency-session-2-tracing-a-surface` | | |
 | 3 | A GO's reads off the writer | planned | | | |
 | 4 | A warm start | planned | | | |
 | 5 | Listening sooner | planned | | | |
@@ -258,6 +258,39 @@ Corrections to this section, from the code:
 - **Docs:** `docs/observability-engineering.md`; the Completed row for `AP-MIDI-TRACING` in
   [`followups.md`](followups.md).
 - **Checks:** `midi.*`, `telemetry.*`, `osc.*` and `fx.*`; the harness's warm scenario on both builds.
+
+**Session 2 results.** The harness's warm scenario on a copy of *Sleeping Beauty*, base (session 1's head, `1bb5c348`)
+and branch side by side, three runs of a minute each, three times over, on the operator's Mac (Apple Silicon) in an
+agent session. GOs through REST, OSC and the pretend X-Touch in turn; up to a frame (25 to 37 ms here) of each figure is
+the wait for the next one.
+
+| Warm GO, to changed Art-Net | GOs | p50 | p95 | worst | within 55 ms | p95 by pair of runs (ms) |
+|---|---|---|---|---|---|---|
+| Base | 261 | 33 | 50 | 54 | 100% | 49 / 51 / 48 |
+| Branch | 261 | 31 | 51 | 66 | 98.5% | 51 / 48 / 52 |
+
+- **The GO is unchanged within the noise:** the p95s agree within 1 ms pooled, and the branch was the faster in one
+  pair of the three. Two branch GOs went over 60 ms (64 and 66, both by the X-Touch, in different pairs); none on base.
+  The press's added work is a few timers and counters, and both stay inside the warm target (none over 75).
+- **What the desk now says of a warm press** (branch, last run of the final pair, 12 presses, log2 buckets): handled
+  p50 16.8, p99 24 ms; until its cue was on stage p50 8.4, p99 9.2 ms; after it p50 8.4, p99 15.3 ms. Each press took
+  the writer **8 times**, the count session 3 brings down. A light's change took p99 25.5 ms from queued to sent, a
+  motor's p99 25.7 ms (241), most of it the 17 ms transmit tick.
+
+Corrections to this section, from the code:
+
+- **A `cue.go` carries `cue.door`** (`surface`, `osc`, `mcp`, `web`, `desk`), from the write origin. Nested in a sampled
+  press it is a child span, but a press sampled out or over the budget leaves its `cue.go` standing alone, where only a
+  tag can say the door.
+- **"Applied" is the cue on stage:** its rows and crossfade in place, inside the GO, before it publishes its run state
+  and resolves scenery. Stamped where the GO returns, the split put that announcing work before the light and read
+  0.3 ms after it.
+- **`ingressButton` starts where the collector takes the press**, not at its dispatch, so the undo history's lazy load
+  and the binding's lookup are in it; the session 1 baseline's *Surface press handled* also counted releases.
+- **Faders, encoders, layer buttons and touches are never traced**, so a sweep spends none of the budget, which is
+  OSC's, now shared (`TraceBudget`).
+- **Writer connections are counted on the press's own thread**, where Hikari hands the writer over: what a press hands
+  to another thread is not in the count. `GET /perf/desk` gives running totals, which the harness reports per press.
 
 ### Session 3 — A GO's reads off the writer
 
