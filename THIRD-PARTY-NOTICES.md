@@ -356,7 +356,6 @@ The frontend's production dependencies and everything they pull in, from
 | `@types/react-reconciler` | MIT |
 | `@types/stats.js` | MIT |
 | `@types/three` | MIT |
-| `@types/use-sync-external-store` | MIT |
 | `@types/webxr` | MIT |
 | `@use-gesture/core` | MIT |
 | `@use-gesture/react` | MIT |
