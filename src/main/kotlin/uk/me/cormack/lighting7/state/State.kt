@@ -138,6 +138,12 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
     /** Backups' staging and a restore's (cloud-p3 plan D5, D9): `backups.root`, else `<appDataDir>/backups`. */
     private val backupsRoot: Path = config.optionalString("backups.root")?.let { Paths.get(it) } ?: appDataDir().resolve("backups")
 
+    /**
+     * Where a merge is rehearsed in a copy of the database (`ProjectImporter.rehearse`), which holds its password
+     * hashes. A copy still here at the next start is one a stopped desk left, and [initializeShow] deletes it.
+     */
+    val rehearsalRoot: Path = appDataDir().resolve("rehearsal")
+
     /** A restore the desk confirmed, staged until [initDatabase] applies it at the next start. */
     val restoreStaging = uk.me.cormack.lighting7.backup.RestoreStaging(backupsRoot.resolve("restore"))
 
@@ -596,6 +602,11 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
     val remoteSyncEngine: RemoteSyncEngine by lazy {
         RemoteSyncEngine(this, authResolver)
     }
+
+    private val showOnDelegate = lazy { ShowOn(this) }
+
+    /** Whether a show is on at this desk, so that other desks' changes wait. */
+    val showOn: ShowOn by showOnDelegate
 
     /**
      * Periodic driver for [remoteSyncEngine]. Started in [Application.module] after the
@@ -1263,6 +1274,9 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
     @OptIn(DelicateCoroutinesApi::class)
     fun initializeShow(): Show {
         val show = projectManager.initialize()
+        // Before the show can be on, since only then does a sync rehearse.
+        rehearsalRoot.toFile().deleteRecursively()
+        showOn.restore()
         // Add the CoreMIDI4J notification listener BEFORE starting the registry's poll loop.
         // The poll loop calls into MidiSystem.getMidiDeviceInfo, which acquires the
         // CoreMidiDeviceProvider class lock via a ServiceLoader → JSSecurityManager path; if a
@@ -1358,6 +1372,7 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
         // Before the pool closes: a level moved inside the writer's last interval is still pending.
         // Closing also ends the writer's GlobalScope coroutine, which holds the database.
         runCatching { if (scalerWritesLazy.isInitialized()) scalerWritesLazy.value.close() }
+        runCatching { if (showOnDelegate.isInitialized()) showOn.close() }
         dataSource = null
 
         runCatching { autoSyncScheduler.stop() }
@@ -1416,6 +1431,7 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
         // On a thread of its own, because each write can wait 30 s for the connection.
         val closer = thread(isDaemon = true, name = "database-close") {
             runCatching { if (scalerWritesLazy.isInitialized()) scalerWritesLazy.value.close() }
+            runCatching { if (showOnDelegate.isInitialized()) showOn.close() }
             showOrNull?.let { show -> runCatching { runBlocking { show.finishWrites() } } }
             ds.closeWhenIdle()
         }

@@ -1308,7 +1308,7 @@ as in production; only a show switched off writes `inProduction: false`. A new o
 `formatVersion` bump: an older reader ignores it (`ignoreUnknownKeys`). It merges three-way beside the
 pin (`mergeProjectPin`): where only this desk changed it since the merge base this desk's value wins,
 since a desk that turned it on for a performance must not lose the lock to another desk's older
-commit; otherwise the remote's stands. A clone keeps it, and an undo of the project's fields puts it
+commit; otherwise the remote's stands, but for a merge made while a show is on (§"Changes that wait"). A clone keeps it, and an undo of the project's fields puts it
 back with them.
 
 **A show's settings merge the same way** (show-time plan D10): `project.json`'s `curtainTime` and
@@ -2423,6 +2423,7 @@ serialise:
    `JGitClient.classify`, which returns one of `Equal`, `RemoteAbsent`,
    `LocalAhead(n)`, `RemoteAhead(n)`, `Diverged(ahead, behind)`.
 8. **Reconcile** based on classification (table below).
+   While a show is on, only what leaves this desk happens: §"Changes that wait".
 9. **Update `sync_configs`**: `lastSyncedSha = HEAD-after-sync`,
    `lastSyncedAt = now`.
 10. **Bring the running show up to date**, if the project is the active one. A pull or merge puts in only the
@@ -2502,6 +2503,9 @@ fast-forward, three-way merge, conflict sessions — and skips only the push:
 | `RemoteAbsent` / `LocalAhead(n)` | `NO_OP`, `pushed = 0`; the commits stay local |
 | `Diverged` (auto-merge, or applying a conflict session) | `MERGED`, `pushed = 0`; the merge commit stays local |
 | `Equal` / `RemoteAhead` | unchanged — nothing to push |
+
+While a show is on, `Diverged` without a conflict and `RemoteAhead` are both `NO_OP` and import nothing
+(§"Changes that wait").
 
 The result's `message` starts with `RemoteSyncEngine.PUSH_DISABLED_PREFIX`.
 No new `SyncOutcome` was added, so the client needed no change; its
@@ -2600,6 +2604,68 @@ recordUuid, fieldName)` and `recordUuid` is preserved across re-import. The
 user's per-rig ArtNet IPs stay put when remote changes land.
 
 [jgit]: https://www.eclipse.org/jgit/
+
+### Changes that wait
+
+While a show is on, another desk's changes do not come into this one: a run sends this desk's and leaves the
+rest, for every project on the desk. The server decides, not the screen: *Sync now*, a cloud move's syncs and a
+publish all wait. `POST …/sync/run?take=true` takes them by name. Applying a resolved conflict takes, and so
+do the syncs a snapshot restore makes. A restore's first sync takes what waits, and then its review is worked out
+again, so that it covers every desk's changes. If that no longer matches the review the admin accepted, the restore is
+refused and the changes it took stay in the running show.
+
+A cloud move whose first sync leaves changes waiting is refused (`MOVE_HISTORY_MISMATCH`) and nothing moves, since
+this desk's history is not then the old remote's. It works once the show ends.
+
+**Whether a show is on** is `state.showOn.isOn()` (`state/ShowOn.kt`) and nothing else. It is on from the first
+cue stack that starts, until someone presses Stop on the show or 30 minutes pass with no stack running. Stop ends
+it even if a stack started outside the show still runs, and the re-GO of a reload does not start it again. It
+is saved in `installs.show_on`, so a restart keeps it and the 30 minutes start again. `AutoSyncScheduler.showRunning()`
+is a different question, whether a stack runs now, and holds only auto-sync.
+
+A run asks (`EditGuard.waits`) once it has fetched, and again inside the import's transaction: a show that has started
+since is met as an edit is, and the next try waits. What it then does:
+
+| Relation | While a show is on | Outcome |
+|---|---|---|
+| `Equal`, `RemoteAbsent`, `LocalAhead` | as ever: nothing comes in | as ever |
+| `RemoteAhead` | nothing | `NO_OP` |
+| `Diverged`, a conflict | opens its session, and sending stops until it is resolved | `CONFLICTS_PENDING` |
+| `Diverged`, no conflict | merges aside and pushes (`sendAside`) | `PUSHED` |
+
+`SyncRunResult.waiting` counts what was left, one per record and one for `project.json`, and `message` says it.
+Run records (`showRuns`) come in with the rest but are not counted.
+
+**Merging aside.** The merged tree is built in a scratch directory from the remote's, binaries included, with this
+desk's records laid over it as for any merge. It is then:
+
+1. **rehearsed**: `ProjectImporter.rehearse` runs the real import in a copy of the database (`VACUUM INTO` on a connection of
+   its own, so the writer stays free) and throws the copy away. The copy is made in `<appDataDir>/rehearsal`, which the
+   desk deletes at start, so one it was stopped with does not stay. A merge that would not import, such as a layer another
+   desk added on a Look deleted here, fails the run as it does today, with nothing pushed;
+2. given the prompt-book PDF and scene images its own records name, read from that copy. This desk's database has not got
+   the other desk's yet, and going by it would drop their files from the push;
+3. written to git's objects as a commit on the remote's tip and this desk's, and pushed by its sha.
+
+HEAD, the working tree and the database do not move, so the next run finds the branch behind that merge, or diverged from
+it, and works out what waits again: nothing about it is stored. HEAD must not move to the merge, or the next snapshot would
+write the old show over it and push the other desk's work away. A push another desk beat fetches and merges again.
+
+**`sync_state` after a send** is brought to this desk's own commit, not the merge. Every record there is either on the
+remote now, or one that waits and is still what the two last agreed. So the same record edited and sent
+again is no conflict. `lastSyncedSha` names that commit too: the merge's sha would make a crash between a later take's
+import and its bookkeeping look finished. A send whose answer was lost leaves both behind; the next diverged run, whether
+or not the show is still on, finds the merge base past `lastSyncedSha`, brings both up to it, and takes its snapshot again
+before it compares, since a deletion's marker comes from those rows. It never brings them back: a run that finds both
+sides alike agrees on this desk's commit without a merge, so the merge base stays older (`SyncStateBookkeeping.catchUpTo`).
+
+**A time set here during a show stands.** The curtain time, the interval length, *In production* and the venue pin each
+go out as this desk has them wherever it changed them, even if another desk changed them too: that desk's value waits
+unseen, so nobody here chose it. In any other merge the remote's stands when both moved (`mergeProjectPin`). The base is
+the commit last agreed on (`agreedBase`), so a value another desk changed after this desk's went out is not undone.
+
+**A venue version can wait and hold a show back.** A show another desk re-pins to a version this desk has left
+waiting is refused `VENUE_MISSING`, as for any version it lacks, and its changes go out once the version is in.
 
 ### Pre-pull `formatVersion.json` check
 
@@ -2891,7 +2957,7 @@ snapshot route does not hold the engine's project lock and a sync may have boots
 newer commit meanwhile. The import's own seed is past the import's commit, so a failure there
 only logs: the watermark is the same commit, and the first snapshot seeds from it. That
 watermark names the last agreed tree on every path that sets it (the import's clone, the
-remote tip a pull-only run keeps, the HEAD a push or merge leaves). `ImportedProjectSyncTest`
+remote tip a pull-only run keeps, the HEAD a push or merge leaves, and the commit a send during a show leaves). `ImportedProjectSyncTest`
 covers both, push-enabled and pull-only.
 
 ## Sync session lifecycle (Phase 5)
@@ -3225,7 +3291,8 @@ Lifecycle:
   `CueStackManager` has an active stack; a playhead saved by an earlier run, which survives a
   restart, never holds). A run that pulls holds the one writer connection for its whole import, and a GO waits
   behind it. The held tick is idle, not blocked, so the loop keeps its interval and the first tick after
-  every stack stops syncs. The hold writes one `AUTO_SYNC_SKIPPED` info row per project per show,
+  every stack stops syncs. While the show is still on, as it is until Stop or 30 minutes with no stack running, that
+  tick only sends, and other desks' changes go on waiting (§"Changes that wait"). The hold writes one `AUTO_SYNC_SKIPPED` info row per project per show,
   which the Sync screen's activity shows. A manual `Sync now` still runs, and a run already under
   way when a stack starts finishes. A stopgap for the pantomime run, which session 7 of
   [`sync-beside-show-plan.md`](plans/sync-beside-show-plan.md) lifts.
@@ -3469,6 +3536,8 @@ repo, whatever the project. What differs is what the routes do with it:
   that the remote lacks, oldest first, each as a commit on top tagged with its number. The result is
   the ordinary `SyncRunResult` — `FAST_FORWARDED` with `pulled` versions, `PUSHED` with `pushed`
   versions, `NO_OP` — its `message` naming them (`Fetched v3; the draft follows v3`).
+  While a show is on it still pushes but materialises nothing and leaves the draft alone: `waiting` counts the
+  versions left, and `message` names them (`v3 waits until the show ends`).
 * `POST …/sync/snapshot` on a venue is refused, 409 `VENUE_DRAFT_NOT_SYNCED`: the draft is never
   committed to the repo. Conflict sessions never open on a venue.
 * A venue **version** has no repo of its own: the whole sync subtree answers it 409
@@ -3505,7 +3574,8 @@ publish (`KeptUuidCopy` of the draft). With one, under the venue lock and the ve
 2. **Pull first** — the whole exchange above. If that brought the number in (another desk published
    it while this draft was open), the publish is refused, 409 **`VENUE_VERSION_TAKEN`**, naming the
    other desk's note and publisher; the version is in History now, and the draft wants checking
-   against it before publishing again (as the next number).
+   against it before publishing again (as the next number). While a show is on the version is not brought in:
+   the refusal reads the number from the repo's tags and says it waits until the show ends.
 3. The draft is exported into the working tree with `venueVersion.json`, committed `vN: note` and
    tagged `vN`.
 4. The branch and the tag are pushed together. A refusal of either — the tag taken in the race, or

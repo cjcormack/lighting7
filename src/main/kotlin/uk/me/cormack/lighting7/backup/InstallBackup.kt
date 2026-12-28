@@ -2,6 +2,7 @@ package uk.me.cormack.lighting7.backup
 
 import kotlinx.serialization.Serializable
 import org.slf4j.LoggerFactory
+import uk.me.cormack.lighting7.state.copyDatabase
 import uk.me.cormack.lighting7.cloud.protocol.BackupCipher
 import uk.me.cormack.lighting7.cloud.protocol.BackupFile
 import uk.me.cormack.lighting7.cloud.protocol.BackupManifest
@@ -193,17 +194,10 @@ class InstallBackup(private val staging: Path) {
     }
 
     /**
-     * `VACUUM INTO` [target] on a connection of its own, never the pool's, so the show's one pooled
-     * connection stays free; answers the snapshot's `user_version`.
+     * [copyDatabase] to [target], readable by the desk's user alone; answers the snapshot's `user_version`.
      */
     private fun snapshotDatabase(database: Path, target: Path): Int {
-        DriverManager.getConnection("jdbc:sqlite:$database").use { connection ->
-            connection.autoCommit = true
-            connection.createStatement().use { statement ->
-                statement.execute("PRAGMA busy_timeout = $SNAPSHOT_BUSY_TIMEOUT_MS")
-                statement.execute("VACUUM INTO '${target.toString().replace("'", "''")}'")
-            }
-        }
+        copyDatabase(database, target)
         ownerOnly(target)
         return DriverManager.getConnection("jdbc:sqlite:$target").use { connection ->
             connection.createStatement().use { it.executeQuery("PRAGMA user_version").use { rs -> if (rs.next()) rs.getInt(1) else 0 } }
@@ -281,9 +275,6 @@ class InstallBackup(private val staging: Path) {
         const val META_SUFFIX = ".json"
         private const val SNAPSHOT_SUFFIX = ".snapshot.db"
         private const val PART_SUFFIX = ".l7bk.part"
-
-        /** How long the snapshot waits for a writer to finish before it gives up. */
-        const val SNAPSHOT_BUSY_TIMEOUT_MS = 10_000
 
         private fun ownerOnly(path: Path) {
             runCatching {

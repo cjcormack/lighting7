@@ -69,6 +69,25 @@ internal object SyncStateBookkeeping {
     fun isRecordedAt(database: Database, projectId: Int, sha: String): Boolean =
         DbLane.syncRead { transaction(database) { watermarkOf(projectId) == sha && hasRows(projectId) } }
 
+    /**
+     * Bring the rows and the watermark up to [mergeBase] when it is past the watermark, as it is after a push
+     * whose answer was lost; answers whether they moved. Never back: a run that found both sides alike agreed on
+     * a commit the remote's history lacks, so a merge base can be the older.
+     */
+    fun catchUpTo(database: Database, projectId: Int, repo: Repository, mergeBase: String): Boolean {
+        val watermark = watermark(database, projectId)
+        if (watermark == mergeBase || watermark != null && !JGitClient.isInHistoryOf(repo, watermark, mergeBase)) return false
+        bootstrapAt(database, projectId, repo, mergeBase)
+        transaction(database) {
+            DaoSyncConfig.find { DaoSyncConfigs.project eq projectId }.firstOrNull()?.lastSyncedSha = mergeBase
+        }
+        return true
+    }
+
+    /** The commit [projectId] and the remote last agreed on, if any. */
+    fun watermark(database: Database, projectId: Int): String? =
+        DbLane.syncRead { transaction(database) { watermarkOf(projectId) } }
+
     /** Must be called inside a transaction, as must [rowsOf]. */
     private fun hasRows(projectId: Int): Boolean = !DaoSyncState.find { DaoSyncStates.project eq projectId }.empty()
 

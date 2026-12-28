@@ -5,8 +5,15 @@ import org.eclipse.jgit.api.Git
 import org.eclipse.jgit.api.ResetCommand
 import org.eclipse.jgit.api.errors.InvalidRemoteException
 import org.eclipse.jgit.api.errors.TransportException
+import org.eclipse.jgit.dircache.DirCache
+import org.eclipse.jgit.dircache.DirCacheEntry
+import org.eclipse.jgit.errors.MissingObjectException
 import org.eclipse.jgit.errors.NoRemoteRepositoryException
+import org.eclipse.jgit.lib.CommitBuilder
+import org.eclipse.jgit.lib.Constants
+import org.eclipse.jgit.lib.FileMode
 import org.eclipse.jgit.lib.ObjectId
+import org.eclipse.jgit.lib.PersonIdent
 import org.eclipse.jgit.lib.Repository
 import org.eclipse.jgit.revwalk.RevCommit
 import org.eclipse.jgit.revwalk.RevWalk
@@ -186,6 +193,50 @@ object JGitClient {
         }
     }
 
+    /** Store the files under [dir], byte for byte, as a tree in [repo]'s objects; no ref, index or working tree moves. */
+    fun writeTree(repo: Repository, dir: Path): ObjectId = repo.newObjectInserter().use { inserter ->
+        val index = DirCache.newInCore()
+        val builder = index.builder()
+        Files.walk(dir).use { walk -> walk.filter(Files::isRegularFile).toList() }.forEach { file ->
+            val size = Files.size(file)
+            val id = Files.newInputStream(file).use { inserter.idFor(Constants.OBJ_BLOB, size, it) }
+            if (!repo.objectDatabase.has(id)) Files.newInputStream(file).use { inserter.insert(Constants.OBJ_BLOB, size, it) }
+            builder.add(
+                DirCacheEntry(dir.relativize(file).joinToString("/")).apply {
+                    fileMode = FileMode.REGULAR_FILE
+                    setObjectId(id)
+                    setLength(size)
+                },
+            )
+        }
+        builder.finish()
+        index.writeTree(inserter).also { inserter.flush() }
+    }
+
+    /** The tree [ref]'s commit holds. */
+    fun treeOf(repo: Repository, ref: String): ObjectId =
+        repo.parseCommit(repo.resolve(ref) ?: error("Cannot resolve $ref")).tree.id
+
+    /** Commit [tree] on top of [parents] as an object no ref names, for [pushCommit]; answers its sha. */
+    fun commitAside(
+        repo: Repository,
+        tree: ObjectId,
+        parents: List<String>,
+        authorName: String,
+        authorEmail: String,
+        message: String,
+    ): String = repo.newObjectInserter().use { inserter ->
+        val who = PersonIdent(authorName, authorEmail)
+        val commit = CommitBuilder().apply {
+            setTreeId(tree)
+            setParentIds(parents.map(ObjectId::fromString))
+            author = who
+            committer = who
+            this.message = message
+        }
+        inserter.insert(commit).also { inserter.flush() }.name
+    }
+
     /** [ref]'s commit info, or null when it resolves to nothing. */
     fun commitInfo(repo: Repository, ref: String): CommitInfo? {
         val id = repo.resolve(ref) ?: return null
@@ -329,11 +380,23 @@ object JGitClient {
         branch: String,
         credentials: GitCredentials,
         force: Boolean = false,
+    ): PushResult = pushRef(repo, remote, "refs/heads/$branch", branch, credentials, force)
+
+    /** [push] of the commit [sha] to the remote's [branch], whatever this repo's own branch holds. */
+    fun pushCommit(repo: Repository, remote: String, sha: String, branch: String, credentials: GitCredentials): PushResult =
+        pushRef(repo, remote, sha, branch, credentials, force = false)
+
+    private fun pushRef(
+        repo: Repository,
+        remote: String,
+        source: String,
+        branch: String,
+        credentials: GitCredentials,
+        force: Boolean,
     ): PushResult {
         Git(repo).use { git ->
             try {
-                val refSpec = if (force) "+refs/heads/$branch:refs/heads/$branch"
-                              else "refs/heads/$branch:refs/heads/$branch"
+                val refSpec = "${if (force) "+" else ""}$source:refs/heads/$branch"
                 val results = network("push", remoteUrl(repo, remote)) {
                     git.push()
                         .setTimeout(TRANSPORT_TIMEOUT_SECONDS)
@@ -366,7 +429,7 @@ object JGitClient {
                 .setName(name)
                 .setMessage(message)
                 .setAnnotated(true)
-                .setTagger(org.eclipse.jgit.lib.PersonIdent(taggerName, taggerEmail))
+                .setTagger(PersonIdent(taggerName, taggerEmail))
                 .setSigned(false)
                 .setForceUpdate(false)
                 .call()
@@ -661,6 +724,15 @@ object JGitClient {
             walk.markStart(walk.parseCommit(aId))
             walk.markStart(walk.parseCommit(bId))
             return walk.next()?.name
+        }
+    }
+
+    /** Whether [sha] is [descendant] or in its history; false when the repo lacks either. */
+    fun isInHistoryOf(repo: Repository, sha: String, descendant: String): Boolean = RevWalk(repo).use { walk ->
+        try {
+            walk.isMergedInto(walk.parseCommit(ObjectId.fromString(sha)), walk.parseCommit(ObjectId.fromString(descendant)))
+        } catch (_: MissingObjectException) {
+            false
         }
     }
 

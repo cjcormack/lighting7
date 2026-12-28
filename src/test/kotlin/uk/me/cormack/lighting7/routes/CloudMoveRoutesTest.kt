@@ -451,6 +451,33 @@ class CloudMoveRoutesTest : RouteIntegrationTest() {
     }
 
     @Test
+    fun `while a show leaves another desk's changes waiting the move is refused, and works once it ends`() = testApplication {
+        val showGithub = github("waiting")
+        attach(state, projectId, showGithub)
+        assertEquals(SyncOutcome.PUSHED, syncOn(state, projectId))
+        val other = SecondDesk("other")
+        val there = other.importFrom(showGithub)
+        addStack(other.state, there, "theirs")
+        assertEquals(SyncOutcome.PUSHED, other.sync(there))
+        val admin = seedUser(state, "admin")
+        remote.adopt(admin.userId)
+        mountTestApp(state)
+        val http = jsonClient()
+        val cookie = http.loginCookieHeader("admin")
+        state.showOn.stackStarted()
+
+        val refused = http.move(cookie, projectId).body<CloudMoveResult>().projects.single()
+        assertEquals("MOVE_HISTORY_MISMATCH", refused.code, refused.message)
+        assertTrue("until the show ends" in refused.message.orEmpty(), refused.message)
+        assertEquals(showGithub, repoUrlOf(state, projectId))
+
+        state.showOn.stopPressed()
+        val moved = http.move(cookie, projectId).body<CloudMoveResult>().projects.single()
+        assertEquals(CloudMoveStatus.MOVED, moved.status, "${moved.code}: ${moved.message}")
+        assertTrue("theirs" in stacks(state, projectId))
+    }
+
+    @Test
     fun `GitHub unreachable moves the working tree as it is, and a refused move leaves the project on GitHub`() = testApplication {
         val showGithub = github("gone")
         attach(state, projectId, showGithub)

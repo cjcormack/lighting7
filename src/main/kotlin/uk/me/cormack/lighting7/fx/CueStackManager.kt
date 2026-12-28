@@ -493,6 +493,8 @@ class CueStackManager(
             // full level, and a non-null start would have every client animate a fade that never happened.
             fadeStartedAtMs = if (incomingFades || outgoingFades) System.currentTimeMillis() else null,
         )
+        // A reload's re-GO is not a start.
+        if (existingState == null && operator) state.showOn.stackStarted()
         runState.consumeStandby(stackId)
         runState.clearReleasedAtEnd(stackId)
         moveInDark?.afterGo(stackId, entryId, cueData.cueId, if (incomingFades || outgoingFades) fadeDurationMs else 0L, cueData.cueLabel)
@@ -835,6 +837,7 @@ class CueStackManager(
         appState.sceneryService.onStackStopped(stackId)
         // And the desk's arm: a stack stopping is a stop (stage-view plan session 9, D16).
         appState.effectsService.onStackStopped(stackId)
+        appState.showOn.stackStopped()
         return removed
     }
 

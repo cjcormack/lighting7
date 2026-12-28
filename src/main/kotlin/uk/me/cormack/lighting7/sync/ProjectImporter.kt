@@ -7,6 +7,7 @@ import uk.me.cormack.lighting7.fixture.lantern.LanternFocus
 import io.ktor.http.HttpStatusCode
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.slf4j.LoggerFactory
 import uk.me.cormack.lighting7.fx.FxMode
@@ -146,9 +147,11 @@ import uk.me.cormack.lighting7.routes.deleteBuskRig
 import uk.me.cormack.lighting7.routes.deleteCueChildren
 import org.jetbrains.exposed.v1.dao.entityCache
 import uk.me.cormack.lighting7.state.CycleUnitConversion
+import uk.me.cormack.lighting7.state.DbPools
 import uk.me.cormack.lighting7.state.LegacyColourConversion
 import uk.me.cormack.lighting7.state.PaletteLayerConversion
 import uk.me.cormack.lighting7.state.State
+import uk.me.cormack.lighting7.state.copyDatabase
 import uk.me.cormack.lighting7.state.logConverted
 import uk.me.cormack.lighting7.state.logKept
 import uk.me.cormack.lighting7.sync.dto.ControlSurfaceBindingJson
@@ -580,7 +583,11 @@ class ImportError(
  */
 internal val RESERVED_FOLDERS = emptyList<String>()
 
-class ProjectImporter(private val state: State) {
+class ProjectImporter private constructor(private val state: State, private val copy: Database?) {
+
+    constructor(state: State) : this(state, null)
+
+    private val database: Database get() = copy ?: state.database
 
     private val logger = LoggerFactory.getLogger(ProjectImporter::class.java)
 
@@ -633,7 +640,7 @@ class ProjectImporter(private val state: State) {
         }
         val pin = pinOf(projectJson, targetKind)
 
-        val result = transaction(state.database) {
+        val result = transaction(database) {
             // UUID-collision check first — a same-UUID project means we'd be merging, which
             // Phase 1 deliberately doesn't support.
             val uuidCollision = DaoProject.find { DaoProjects.uuid eq targetUuid }.firstOrNull()
@@ -735,11 +742,35 @@ class ProjectImporter(private val state: State) {
         sourceDir: Path,
         historyReason: String = "Pulled from the sync repo",
         check: () -> Unit = {},
-    ): Result = transaction(state.database) {
+    ): Result = transaction(database) {
         check()
         replaceInTransaction(projectId, sourceDir)
         // A whole-project replace is a clear point (undo plan D5): the journal does not see what it changed.
     }.also { state.history.clear(projectId, historyReason) }
+
+    /**
+     * Import [sourceDir] over [projectId] in a copy of the database and throw the copy away: what the real
+     * import would refuse, this throws, with this desk's show untouched and its writer free. Answers what
+     * [read] finds in the imported show.
+     */
+    internal fun <T> rehearse(projectId: Int, sourceDir: Path, read: () -> T): T {
+        val dir = Files.createTempDirectory(Files.createDirectories(state.rehearsalRoot), "merge-")
+        try {
+            val file = dir.resolve("copy.db")
+            copyDatabase(state.databasePath, file)
+            return DbPools.writer(file.toString()).use { pool ->
+                val database = Database.connect(pool)
+                try {
+                    ProjectImporter(state, database).replaceInTransaction(projectId, sourceDir)
+                    transaction(database) { read() }
+                } finally {
+                    TransactionManager.closeAndUnregister(database)
+                }
+            }
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
 
     /**
      * [replaceFromWorkingTree]'s import with neither its history clear nor the binding-cache
@@ -752,7 +783,7 @@ class ProjectImporter(private val state: State) {
         val (format, projectJson) = loadAndValidateArchive(sourceDir)
         val incomingUuid = UUID.fromString(projectJson.uuid)
 
-        return transaction(state.database) {
+        return transaction(database) {
             val project = DaoProject.findById(projectId)
                 ?: throw ImportError.invalidArchive("Project $projectId not found")
             if (project.uuid != incomingUuid) {

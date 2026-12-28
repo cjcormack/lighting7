@@ -34,6 +34,9 @@ object DaoInstalls : IntIdTable("installs") {
      * finished or skipped. Defaults false, so an install that predates onboarding never sees it.
      */
     val onboardingPending = bool("onboarding_pending").default(false)
+
+    /** Whether a show is on at this desk ([uk.me.cormack.lighting7.state.ShowOn]), kept across a restart. */
+    val showOn = bool("show_on").default(false)
 }
 
 class DaoInstall(id: EntityID<Int>) : IntEntity(id) {
@@ -44,4 +47,5 @@ class DaoInstall(id: EntityID<Int>) : IntEntity(id) {
     var createdAt by DaoInstalls.createdAt
     var updateCheckEnabled by DaoInstalls.updateCheckEnabled
     var onboardingPending by DaoInstalls.onboardingPending
+    var showOn by DaoInstalls.showOn
 }
