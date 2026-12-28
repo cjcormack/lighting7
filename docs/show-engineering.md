@@ -120,6 +120,9 @@ Every operator GO on the playhead's stack releases what is held — the client's
 2. Stop the playhead's stack, and any stack held by a go-to, via `CueStackManager.stopStack`.
 3. Broadcast `showChanged(projectId, null, null)`.
 
+It also ends the show for cloud sync, whose incoming changes wait while one is on, even when nothing was running to stop:
+[sync-engineering.md](sync-engineering.md#changes-that-wait).
+
 ### Show time
 
 Activate, a go-to onto a stopped show and Deactivate also tell the show's run recorder

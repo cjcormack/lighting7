@@ -141,6 +141,13 @@ class CloudMove(
                         "Syncing with GitHub first opened a conflict session: resolve it on the Sync tab, then move the project.",
                     )
                 }
+                if (result.waiting > 0 || result.agreedSha != result.headSha) {
+                    throw SyncException(
+                        SyncErrorCode.MOVE_HISTORY_MISMATCH,
+                        "Other desks' changes on GitHub wait until the show ends, so nothing was moved. " +
+                            "Press Stop on the show, then move the project.",
+                    )
+                }
             }
         } catch (e: CancellationException) {
             throw e

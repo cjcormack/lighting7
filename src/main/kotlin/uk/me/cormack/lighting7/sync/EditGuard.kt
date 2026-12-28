@@ -45,8 +45,10 @@ internal class EditLanded : RuntimeException("The show was edited since the sync
  * Keeps one sync run's imports from writing over an edit made while it runs. Each try calls [startTry]
  * before its snapshot reads the show, and each import calls [check] inside its own transaction. A try that
  * meets an edit starts again from a new snapshot, which holds the edit, until [metEdit] says to give up.
+ *
+ * It also says whether the run imports at all ([waits]): with [take] it does whatever is running.
  */
-internal class EditGuard(private val state: State, private val projectId: Int) {
+internal class EditGuard(private val state: State, private val projectId: Int, private val take: Boolean = false) {
     private val exporter = ProjectExporter(state)
     private var mark = 0L
     private var edits = 0
@@ -56,6 +58,9 @@ internal class EditGuard(private val state: State, private val projectId: Int) {
 
     /** Whether one of them replaced the whole show, which a running one must be reloaded for. */
     var importedWhole = false
+
+    /** Whether other desks' changes wait, because a show is on and the run was not asked to take them. */
+    fun waits(): Boolean = !take && state.showOn.isOn()
 
     fun startTry() {
         mark = state.history.writes.mark()
@@ -71,10 +76,13 @@ internal class EditGuard(private val state: State, private val projectId: Int) {
      *
      * A log record ([RecordFolders.LOGS]) written since is no edit: it is laid over [incoming], the tree
      * about to be imported, so the import keeps it. Only one the tree changes too is an edit.
+     *
+     * A show that has started since is met as an edit is, so that the next try [waits].
      */
     fun check(then: CommittedShow, incoming: Path) {
         // The first statement takes the writer connection, after which every earlier commit is counted.
         val project = DaoProject.findById(projectId) ?: return
+        if (waits()) throw EditLanded()
         val folders = state.history.writes.since(mark).mapNotNullTo(mutableSetOf()) { SyncDispositions.folderOf(it) }
         if (folders.isEmpty()) return
         val now = MapSink().also { exporter.exportKinds(projectId, folders, it) }.images
@@ -96,6 +104,7 @@ internal class EditGuard(private val state: State, private val projectId: Int) {
      * edit to any other record is left where it is, for the next snapshot to send.
      */
     fun check(then: CommittedShow, changes: PulledChanges, now: Map<RecordKey, RecordImage>) {
+        if (waits()) throw EditLanded()
         val folders = state.history.writes.since(mark).mapNotNullTo(mutableSetOf()) { SyncDispositions.folderOf(it) }
         if (folders.isEmpty()) return
         for ((key, target) in changes.targets) {

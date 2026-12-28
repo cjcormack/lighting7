@@ -138,8 +138,8 @@ A session that misses its target records the figure here and asks Chris before g
 | 1 | A reload finds what was running | merged | `claude/nice-gauss-qsrrux` | [#634](https://github.com/cjcormack/lighting7/pull/634) | 87929ca0 |
 | 2 | An edit during a sync is kept | merged | `claude/modest-rubin-xt9vmv` | [#635](https://github.com/cjcormack/lighting7/pull/635) | 058b6e01 |
 | 3 | Reading off the write connection | merged | `claude/sleepy-hypatia-0whx46` | [#638](https://github.com/cjcormack/lighting7/pull/638) | 46a0a3b8 |
-| 4 | Pull only what changed | in review | `claude/nifty-pasteur-i3wo7n` | | |
-| 5 | Sending without taking | planned | | | |
+| 4 | Pull only what changed | merged | `claude/nifty-pasteur-i3wo7n` | [#639](https://github.com/cjcormack/lighting7/pull/639) | 39aef6a7 |
+| 5 | Sending without taking | in review | `claude/relaxed-ramanujan-3ek3ei` | | |
 | 6 | Changes that wait | planned | | | |
 | 7 | Auto-sync during a show | planned | | | |
 
@@ -350,6 +350,26 @@ work and leaves the rest for a sync after it.
   still on between two stacks, after a restart and at 29 quiet minutes, and over at Stop and at 30.
 - **Docs:** `docs/sync-engineering.md` (a section on changes that wait, and the venue exchange), `docs/api-reference.md`.
 - **Checks:** `sync.*`, `venue.*`, `show.*`, `state.*` and `routes.*`.
+
+Found in doing it:
+
+- **`sync_state` moves to this desk's own commit, not the merge.** Every record there is on the remote now, or waits and is
+  still what the two last agreed. `lastSyncedSha` is that commit too: with the merge's, a crash between a later take's import
+  and its bookkeeping would look finished.
+- **A send whose answer is lost** would have made a conflict of the record edited again. The next run sees the two desks agree
+  further on than `lastSyncedSha`, catches the rows up, and takes its snapshot again so a deletion is marked.
+- **The merge is checked by the real import**, in a copy of the database, and its PDF and images are read from that copy.
+- **A show can start while a run is under way.** The import asks again inside its transaction, and the run starts again and waits.
+- **A reload is not a start.** It GOes the running stacks again, which would have begun a show that Stop had ended.
+- **A restored snapshot's own two syncs take**, as an applied conflict does (P10). The first takes what waits, and the review
+  is then worked out again, so it covers every desk's changes. If it no longer matches the one the admin accepted, the
+  restore is refused and the changes it took stay in the running show.
+- **A curtain time, interval length, *In production* or venue pin changed on both desks stays this desk's** in a merge made
+  aside. The remote's used to stand, but here it waits unseen.
+- **A cloud move is refused while changes wait**: this desk's history is not then the old remote's.
+- **A show another desk re-pins to a waiting venue version stops sending**: the run is refused `VENUE_MISSING`, as for any
+  version the desk lacks, until the version is in. Session 6's venues-before-shows order ends it at the show's end.
+- **The *Sync now* toast** says the desk's sentence when something waits. It said *Already in sync*.
 
 ### Session 6 — Changes that wait
 

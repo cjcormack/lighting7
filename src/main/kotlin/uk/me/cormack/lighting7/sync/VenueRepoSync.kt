@@ -69,18 +69,24 @@ class VenueRepoSync(
     /** Test seam: between a pull's read of the draft and its check that the draft is clean. */
     internal var afterDraftRead: (() -> Unit)? = null
 
-    /** What an [exchange] did. [draftReplaced] asks the caller to reload a live venue. */
-    data class Exchange(val result: SyncRunResult, val draftReplaced: Boolean)
+    /**
+     * What an [exchange] did. [draftReplaced] asks the caller to reload a live venue. [waiting] holds the
+     * remote's new versions, by number, left there because a show is on.
+     */
+    data class Exchange(val result: SyncRunResult, val draftReplaced: Boolean, val waiting: Map<Int, VenueVersionJson> = emptyMap())
 
-    /** Exchange versions with the remote. The caller holds the venue and sync locks. */
-    suspend fun exchange(venueId: Int): Exchange {
+    /**
+     * Exchange versions with the remote. The caller holds the venue and sync locks. While a show is on, new
+     * versions wait there unless [take] asks for them.
+     */
+    suspend fun exchange(venueId: Int, take: Boolean = false): Exchange {
         val venue = venueOf(venueId)
         val (repoUrl, branch) = attachedRepo(venueId)
             ?: throw SyncException(SyncErrorCode.REPO_URL_MISSING, "No repository is attached to this venue — attach one to sync its versions.")
         val credentials = resolveCredentials(repoUrl)
         return withContext(Dispatchers.IO) {
             workingTree.ensureInitialised(workingTree.pathFor(venue.uuid)).use { repo ->
-                exchangeIn(repo, venueId, venue, repoUrl, branch, credentials)
+                exchangeIn(repo, venueId, venue, repoUrl, branch, credentials, take)
             }
         }
     }
@@ -106,7 +112,14 @@ class VenueRepoSync(
         // published it while this draft was open, and this publish must not quietly become the next one.
         val intended = (installedNumber(venueId) ?: 0) + 1
         return withContext(Dispatchers.IO) { workingTree.ensureInitialised(workingTree.pathFor(venue.uuid)).use { repo ->
-            exchangeIn(repo, venueId, venue, repoUrl, branch, credentials)
+            val exchange = exchangeIn(repo, venueId, venue, repoUrl, branch, credentials, take = false)
+            exchange.waiting[intended]?.let { taken ->
+                throw SyncException(
+                    SyncErrorCode.VENUE_VERSION_TAKEN,
+                    "v$intended was published on another desk (\"${taken.note}\"" + (taken.publishedBy?.let { ", by $it" } ?: "") +
+                        "). It waits until the show ends: sync the venue then, check the draft against it, and publish again.",
+                )
+            }
             val installed = installedNumber(venueId) ?: 0
             if (installed >= intended) {
                 val taken = transaction(state.database) { VenueVersions.versionsOf(venueId).first { it.number == intended } }
@@ -159,6 +172,7 @@ class VenueRepoSync(
         repoUrl: String,
         branch: String,
         credentials: GitCredentials,
+        take: Boolean,
     ): Exchange {
         JGitClient.setRemote(repo, RemoteSyncEngine.REMOTE_NAME, repoUrl)
         val remoteHead = try {
@@ -196,7 +210,10 @@ class VenueRepoSync(
             }
         }
 
-        val pulled = remoteTags.keys.minus(local.keys).minus(notVersions.toSet()).sorted()
+        val new = remoteTags.keys.minus(local.keys).minus(notVersions.toSet()).sorted()
+        val waits = !take && state.showOn.isOn()
+        val waiting = if (waits) new.associateWith { versionJson.getValue(it)!! } else emptyMap()
+        val pulled = if (waits) emptyList() else new
         // Whether the draft follows a newer version in: only a draft with no changes of its own
         // against the version installed before the pull. Read only when something is pulled, since
         // it exports the draft — every auto-sync tick would otherwise pay for it. The draft's records
@@ -258,6 +275,7 @@ class VenueRepoSync(
             }
             if (notVersions.isNotEmpty()) add("Left ${versionList(notVersions)} on the remote alone: not published versions")
             if (pushed.isNotEmpty()) add("Pushed ${versionList(pushed)}")
+            if (waiting.isNotEmpty()) add("${versionList(new)} ${if (new.size == 1) "waits" else "wait"} until the show ends")
             if (!state.syncPushEnabled && unpushed.isNotEmpty()) add("${RemoteSyncEngine.PUSH_DISABLED_PREFIX} ${versionList(unpushed)} kept on this desk")
         }
         val outcome = when {
@@ -269,8 +287,9 @@ class VenueRepoSync(
             installedNumber(venueId)?.let { "Already in sync (v$it)." } ?: "Already in sync: nothing published yet."
         }
         return Exchange(
-            SyncRunResult(outcome, pushed = pushed.size, pulled = pulled.size, replaced = 0, headSha = head, message = message),
+            SyncRunResult(outcome, pushed = pushed.size, pulled = pulled.size, replaced = 0, headSha = head, message = message, waiting = waiting.size),
             draftReplaced,
+            waiting,
         )
     }
 

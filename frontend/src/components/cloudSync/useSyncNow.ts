@@ -44,6 +44,10 @@ export function useSyncNow(projectId: number, { isVenue = false, skip = false }:
         else toast.success(result.message, { id })
         return
       }
+      if (result.waiting && result.outcome !== "CONFLICTS_PENDING") {
+        toast(result.message, { id })
+        return
+      }
       switch (result.outcome) {
         case "NO_OP":
           toast("Already in sync — nothing to push or pull", { id })

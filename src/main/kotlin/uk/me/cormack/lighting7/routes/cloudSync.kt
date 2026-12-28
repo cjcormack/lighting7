@@ -259,7 +259,7 @@ internal fun Route.routeApiRestProjectCloudSync(state: State) {
     post<ProjectSyncRunResource> { resource ->
         withProject(state, resource.parent.projectId) { project ->
             val result = try {
-                runSyncAndAnnounce(state, project)
+                runSyncAndAnnounce(state, project, resource.take)
             } catch (e: SyncException) {
                 respondSyncError(e)
                 return@withProject
@@ -716,7 +716,11 @@ data class ProjectSyncActivityResource(
 )
 
 @Resource("/run")
-data class ProjectSyncRunResource(val parent: ProjectSyncResource)
+data class ProjectSyncRunResource(
+    val parent: ProjectSyncResource,
+    /** Take other desks' changes even while a show is on. */
+    val take: Boolean = false,
+)
 
 @Resource("/restore")
 data class ProjectSyncRestoreResource(val parent: ProjectSyncResource)
@@ -933,7 +937,7 @@ private fun ensureSyncConfig(project: DaoProject): DaoSyncConfig {
  * Run [project]'s sync and announce it on the cloud-sync stream: started, then done or failed. A
  * `CONFLICTS_PENDING` run announces itself from the engine. A refusal is rethrown once announced.
  */
-private suspend fun runSyncAndAnnounce(state: State, project: DaoProject): SyncRunResult {
+private suspend fun runSyncAndAnnounce(state: State, project: DaoProject, take: Boolean = false): SyncRunResult {
     val install = transaction(state.database) {
         DaoInstall.all().firstOrNull()?.let { it.uuid to it.friendlyName }
             ?: error("Install row missing — `ensureInstallRow` should have created it on startup.")
@@ -945,6 +949,7 @@ private suspend fun runSyncAndAnnounce(state: State, project: DaoProject): SyncR
             projectUuid = project.uuid,
             installUuid = install.first,
             installFriendlyName = install.second,
+            take = take,
         )
     } catch (e: SyncException) {
         state.emitCloudSyncEvent(CloudSyncFailedOutMessage(project.id.value, e.code.name, e.message ?: e.code.name))

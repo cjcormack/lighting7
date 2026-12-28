@@ -18,6 +18,7 @@ import uk.me.cormack.lighting7.models.DaoRigging
 import uk.me.cormack.lighting7.models.DaoRiggings
 import uk.me.cormack.lighting7.models.DaoSyncConfig
 import uk.me.cormack.lighting7.models.DaoSyncConfigs
+import uk.me.cormack.lighting7.models.DaoVenueVersion
 import uk.me.cormack.lighting7.show.DbFixtureLoader
 import uk.me.cormack.lighting7.show.Fixtures
 import uk.me.cormack.lighting7.state.State
@@ -227,6 +228,58 @@ class VenueRepoSyncTest {
         assertEquals(SyncOutcome.FAST_FORWARDED, pulled.outcome)
         assertEquals(before - 5.0, b.trussX(venueB))
         assertEquals(listOf(1, 2, 3), b.versions(venueB).map { it.first })
+    }
+
+    @Test
+    fun `while a show is on a new version waits, this desk's own goes out, and a publish of its number is refused`() {
+        val (a, showId) = deskWithVenueOnRepo()
+        val venueA = venueOf(a, showId)
+        val b = Desk("b")
+        val venueB = b.importRepo(venueUrl)
+        a.moveTruss(venueA, 1.0)
+        a.publish(venueA, "A's v3")
+        b.state.showOn.stackStarted()
+
+        val waited = b.sync(venueB)
+        assertEquals(SyncOutcome.NO_OP, waited.outcome)
+        assertEquals(1, waited.waiting)
+        assertEquals("v3 waits until the show ends", waited.message)
+        assertEquals(listOf(1, 2), b.versions(venueB).map { it.first })
+
+        b.moveTruss(venueB, -2.0)
+        val refused = assertFailsWith<SyncException> { b.publish(venueB, "B's v3") }
+        assertEquals(SyncErrorCode.VENUE_VERSION_TAKEN, refused.code)
+        assertTrue("A's v3" in refused.message!! && "until the show ends" in refused.message!!, refused.message)
+        assertEquals(listOf(1, 2), b.versions(venueB).map { it.first })
+        assertEquals("v3: A's v3", remoteTags()["v3"])
+
+        // A version made on this desk alone, numbered past the one that waits.
+        transaction(b.state.database) {
+            val draft = VenueVersions.versionsOf(venueB).first()
+            DaoVenueVersion.new {
+                venueProject = draft.venueProject; number = 4; note = "B's v4"
+                publishedAt = draft.publishedAt; snapshotProject = draft.snapshotProject
+            }
+        }
+        val sent = b.sync(venueB)
+        assertEquals(SyncOutcome.PUSHED, sent.outcome)
+        assertEquals(1, sent.waiting)
+        assertEquals("v4: B's v4", remoteTags()["v4"])
+
+        b.state.showOn.stopPressed()
+        b.sync(venueB)
+        assertEquals(listOf(1, 2, 3, 4), b.versions(venueB).map { it.first })
+    }
+
+    @Test
+    fun `publishing while a show is on goes out`() {
+        val (a, showId) = deskWithVenueOnRepo()
+        val venueA = venueOf(a, showId)
+        a.state.showOn.stackStarted()
+        a.moveTruss(venueA, 1.0)
+
+        assertEquals(3, a.publish(venueA, "Moved").number)
+        assertEquals("v3: Moved", remoteTags()["v3"])
     }
 
     @Test

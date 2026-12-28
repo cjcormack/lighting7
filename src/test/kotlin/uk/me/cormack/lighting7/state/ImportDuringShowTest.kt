@@ -245,7 +245,8 @@ class ImportDuringShowTest : RouteIntegrationTest() {
         Triple(DaoProject[projectId].uuid, install.uuid, install.friendlyName)
     }
 
-    private fun sync() = ids().let { (project, install, name) -> runBlocking { engine.runSync(projectId, project, install, name) } }
+    /** A run that takes: these tests are about an import into the running show, which a plain run leaves until it ends. */
+    private fun sync() = ids().let { (project, install, name) -> runBlocking { engine.runSync(projectId, project, install, name, take = true) } }
 
     /** Another desk's commit: [edit] its working tree, and push. */
     private fun peer(edit: (Path) -> Unit) {

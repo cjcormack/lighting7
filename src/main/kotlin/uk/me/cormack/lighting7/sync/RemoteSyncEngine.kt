@@ -81,14 +81,19 @@ class RemoteSyncEngine(
 
     private suspend fun cloudRefusalOf(e: Throwable): SyncException? = failures.cloudRefusalOf(e)
 
+    /**
+     * Sync one project with its repo. While a show is on ([uk.me.cormack.lighting7.state.ShowOn]) this desk's
+     * changes go out and other desks' wait, unless [take] asks for them by name.
+     */
     suspend fun runSync(
         projectId: Int,
         projectUuid: UUID,
         installUuid: UUID,
         installFriendlyName: String,
         trigger: SyncTrigger = SyncTrigger.MANUAL,
+        take: Boolean = false,
     ): SyncRunResult = try {
-        traceRun(projectId, projectUuid, installUuid, installFriendlyName, trigger).also {
+        traceRun(projectId, projectUuid, installUuid, installFriendlyName, trigger, take).also {
             DeskMetrics.global.syncRun(it.outcome, trigger)
             // The one run the log does not record; its `last_synced_at` is the seed's record of it.
             if (it.outcome == SyncOutcome.NO_OP && !trigger.logsIdleRuns) state.syncHealth.ran(projectId)
@@ -111,6 +116,7 @@ class RemoteSyncEngine(
         installUuid: UUID,
         installFriendlyName: String,
         trigger: SyncTrigger,
+        take: Boolean,
     ): SyncRunResult = Tracing.transactionSuspending(TraceSampling.OP_SYNC_RUN, "sync.run") { span ->
         span?.setData("sync.trigger", trigger.name)
         val holds = WriterHolds()
@@ -120,12 +126,12 @@ class RemoteSyncEngine(
                 span?.setData("project.kind", kind?.name ?: "unknown")
                 when (kind) {
                     // A venue syncs its published versions, never its draft (venue plan §3.4).
-                    ProjectKind.VENUE -> runVenueSync(projectId, trigger)
+                    ProjectKind.VENUE -> runVenueSync(projectId, trigger, take)
                     ProjectKind.VENUE_VERSION -> throw SyncException(
                         SyncErrorCode.SYNC_DISABLED, "A venue version syncs as a tag of its venue's repo, never on its own.",
                     )
                     else -> withProjectLock(projectId, SyncLogEvent.RUN_FAILED) {
-                        doRun(projectId, projectUuid, installUuid, installFriendlyName, trigger)
+                        doRun(projectId, projectUuid, installUuid, installFriendlyName, trigger, take)
                     }
                 }
             }
@@ -141,18 +147,18 @@ class RemoteSyncEngine(
      * hold, taken first — and this project's sync lock, logged as a show's run is. A clean draft that a
      * newer version replaced reloads, if the venue is live.
      */
-    private suspend fun runVenueSync(venueId: Int, trigger: SyncTrigger): SyncRunResult {
+    private suspend fun runVenueSync(venueId: Int, trigger: SyncTrigger, take: Boolean): SyncRunResult {
         val exchange = state.venueVersions.locked {
-            withProjectLock(venueId, SyncLogEvent.RUN_FAILED) { venueExchangeLocked(venueId, trigger) }
+            withProjectLock(venueId, SyncLogEvent.RUN_FAILED) { venueExchangeLocked(venueId, trigger, take) }
         }
         afterVenueExchange(venueId, exchange.draftReplaced)
         return exchange.result
     }
 
     /** A venue's exchange and its bookkeeping, under the venue and sync locks the caller holds. */
-    private suspend fun venueExchangeLocked(venueId: Int, trigger: SyncTrigger): VenueRepoSync.Exchange {
+    private suspend fun venueExchangeLocked(venueId: Int, trigger: SyncTrigger, take: Boolean = false): VenueRepoSync.Exchange {
         if (trigger.logsIdleRuns) syncLogger.info(venueId, SyncLogEvent.RUN_STARTED, "Starting sync run")
-        val exchange = venueRepo.exchange(venueId)
+        val exchange = venueRepo.exchange(venueId, take)
         transaction(state.database) {
             DaoSyncConfig.find { DaoSyncConfigs.project eq venueId }.firstOrNull()?.let { cfg ->
                 exchange.result.headSha.takeIf { it.isNotEmpty() }?.let { cfg.lastSyncedSha = it }
@@ -235,7 +241,9 @@ class RemoteSyncEngine(
 
     /**
      * Restore [sha] (sync-restore plan §3), under the project lock for its whole run: its first sync
-     * and its push are this engine's own runs, made under the lock it already holds.
+     * and its push are this engine's own runs, made under the lock it already holds. Both take other desks'
+     * changes even while a show is on. The review is then worked out again, so it covers them; when it no longer
+     * matches the one the admin accepted, the restore is refused and the changes it took stay in the show.
      */
     suspend fun restore(
         projectId: Int,
@@ -248,7 +256,7 @@ class RemoteSyncEngine(
     ): RestoreResultDto = withProjectLock(projectId, SyncLogEvent.RESTORE_FAILED) {
         val engine = object : SnapshotRestore.Engine {
             override suspend fun sync(): SyncRunResult =
-                doRun(projectId, projectUuid, installUuid, installFriendlyName, SyncTrigger.MANUAL)
+                doRun(projectId, projectUuid, installUuid, installFriendlyName, SyncTrigger.MANUAL, take = true)
 
             override suspend fun reload(projectId: Int) = reloadShowIfActive(projectId)
         }
@@ -332,6 +340,7 @@ class RemoteSyncEngine(
         installUuid: UUID,
         installFriendlyName: String,
         trigger: SyncTrigger,
+        take: Boolean = false,
     ): SyncRunResult {
         if (trigger.logsIdleRuns) {
             syncLogger.info(projectId, SyncLogEvent.RUN_STARTED, "Starting sync run")
@@ -356,7 +365,7 @@ class RemoteSyncEngine(
         val credentials = resolveCredentials(repoUrl)
 
         val workingTreePath = workingTree.pathFor(projectUuid)
-        val guard = EditGuard(state, projectId)
+        val guard = EditGuard(state, projectId, take)
         val outcome = try {
             untilNoEditLands(guard) {
                 Tracing.spanSuspending("sync.export", "snapshot") {
@@ -432,7 +441,7 @@ class RemoteSyncEngine(
                         e,
                     )
                 }
-                logger.info("The show was edited during a sync; starting again from a new snapshot")
+                logger.info("The show was edited or started during a sync; starting again from a new snapshot")
             }
         }
     }
@@ -461,12 +470,24 @@ class RemoteSyncEngine(
             checkRemoteTree(repo, projectId, remoteRef)
         }
 
-        val relation = Tracing.span("sync.diff", "classify") { JGitClient.classify(repo, "HEAD", remoteRef) }
+        var relation = Tracing.span("sync.diff", "classify") { JGitClient.classify(repo, "HEAD", remoteRef) }
+        if (relation is HistoryRelation.Diverged && catchUpSyncState(repo, projectId, remoteRef)) {
+            // The snapshot took its deletion markers from the rows as they were.
+            snapshotAgain(projectId, installUuid, installFriendlyName)
+            relation = JGitClient.classify(repo, "HEAD", remoteRef)
+        }
         logger.info("Sync classify for repo={}: {} (attempts remaining {})", repoUrl, relation, attemptsRemaining)
 
         return Tracing.spanSuspending("sync.apply", relation::class.simpleName) {
             applyRelation(relation, repo, projectId, installUuid, installFriendlyName, repoUrl, branch, credentials, guard, attemptsRemaining)
         }
+    }
+
+    /** Bring `sync_state` up to what the remote took from a send whose answer was lost; true when it moved. */
+    private fun catchUpSyncState(repo: Repository, projectId: Int, remoteRef: String): Boolean {
+        if (!state.syncPushEnabled) return false
+        val base = JGitClient.mergeBase(repo, "HEAD", remoteRef) ?: return false
+        return WriterHolds.phase(SyncHoldPhase.SYNC_STATE) { SyncStateBookkeeping.catchUpTo(state.database, projectId, repo, base) }
     }
 
     /** Refuse a remote tree this desk cannot pull, before anything moves: a newer format, another project, a venue version it lacks. */
@@ -552,6 +573,7 @@ class RemoteSyncEngine(
                 )
             }
             is HistoryRelation.RemoteAhead -> {
+                if (guard.waits()) return waitBehind(repo, projectId, remoteRef)
                 val clashes = fastForwardTo(repo, projectId, remoteRef, guard)
                 val head = JGitClient.head(repo)?.sha ?: error("RemoteAhead fast-forward produced no HEAD")
                 bootstrapSyncStateAtHead(projectId, repo, head)
@@ -629,9 +651,10 @@ class RemoteSyncEngine(
 
     /**
      * Merge two parts of `project.json` three-way into the merged tree at [tree], which holds the
-     * remote's: each where only this desk's moved since the merge base is written over the remote's,
+     * remote's: each where only this desk's moved since [baseSha] is written over the remote's,
      * and where only the remote's moved, or both did, the remote's stands — as the rest of
-     * `project.json` (name, description, stage size) always has.
+     * `project.json` (name, description, stage size) always has. With [keepOurs], this desk's is written
+     * wherever it moved: a merge made while a show is on leaves the remote's unseen, so nobody here chose it.
      *
      * - A show's pin (`venueUuid`, `venueVersion`, `venueRepo`, v24) with its origin
      *   (`detachedFromVenueUuid`, `detachedFromVersion`), which Detach writes as it clears the pin, so
@@ -642,9 +665,9 @@ class RemoteSyncEngine(
      * - The curtain time and the interval length, each on its own, so the desk running the show keeps
      *   the times it set.
      *
-     * No merge base (unrelated histories) reads as a base with no pin, in production, with no times.
+     * No [baseSha] (unrelated histories) reads as a base with no pin, in production, with no times.
      */
-    private fun mergeProjectPin(repo: Repository, tree: Path, localSha: String, remoteSha: String) {
+    private fun mergeProjectPin(repo: Repository, tree: Path, localSha: String, baseSha: String?, keepOurs: Boolean) {
         fun at(ref: String?): ProjectJson? = ref
             ?.let { JGitClient.readBlob(repo, it, "project.json") }
             ?.let { runCatching { canonicalDecode(ProjectJson.serializer(), it) }.getOrNull() }
@@ -656,29 +679,29 @@ class RemoteSyncEngine(
         if (local.pin() == remote.pin() && local.inProduction == remote.inProduction &&
             local.curtainTime == remote.curtainTime && local.intervalLengthMs == remote.intervalLengthMs
         ) return
-        val base = at(JGitClient.mergeBase(repo, localSha, remoteSha))
-        fun <T> onlyLocalMoved(of: ProjectJson.() -> T, absent: T): Boolean {
+        val base = at(baseSha)
+        fun <T> oursStands(of: ProjectJson.() -> T, absent: T): Boolean {
             val was = base?.of() ?: absent
-            return local.of() != remote.of() && local.of() != was && remote.of() == was
+            return local.of() != remote.of() && local.of() != was && (keepOurs || remote.of() == was)
         }
 
         var merged = remote
-        if (onlyLocalMoved({ pin() }, listOf(null, null, null, null, null))) {
+        if (oursStands({ pin() }, listOf(null, null, null, null, null))) {
             merged = merged.copy(
                 venueUuid = local.venueUuid, venueVersion = local.venueVersion, venueRepo = local.venueRepo,
                 detachedFromVenueUuid = local.detachedFromVenueUuid, detachedFromVersion = local.detachedFromVersion,
             )
             logger.info("Auto-merge kept this desk's venue pin ({} v{}) over the remote's", local.venueUuid, local.venueVersion)
         }
-        if (onlyLocalMoved({ inProduction }, true)) {
+        if (oursStands({ inProduction }, true)) {
             merged = merged.copy(inProduction = local.inProduction)
             logger.info("Auto-merge kept this desk's In production ({}) over the remote's", local.inProduction)
         }
-        if (onlyLocalMoved({ curtainTime }, null)) {
+        if (oursStands({ curtainTime }, null)) {
             merged = merged.copy(curtainTime = local.curtainTime)
             logger.info("Auto-merge kept this desk's curtain time ({}) over the remote's", local.curtainTime)
         }
-        if (onlyLocalMoved({ intervalLengthMs }, null)) {
+        if (oursStands({ intervalLengthMs }, null)) {
             merged = merged.copy(intervalLengthMs = local.intervalLengthMs)
             logger.info("Auto-merge kept this desk's interval length ({} ms) over the remote's", local.intervalLengthMs)
         }
@@ -800,6 +823,13 @@ class RemoteSyncEngine(
             )
         }
 
+        if (guard.waits()) {
+            return sendAside(
+                repo, projectId, installUuid, installFriendlyName, branch, credentials, guard,
+                localSha, remoteSha, localSnapshots, remoteSnapshots, outcomes, relation.ahead, attemptsRemaining,
+            )
+        }
+
         return autoMerge(
             repo, projectId, installUuid, installFriendlyName,
             branch, credentials, guard,
@@ -848,11 +878,12 @@ class RemoteSyncEngine(
         attemptsRemaining: Int,
     ): SyncRunResult {
         val workingTreePath = repo.workTree.toPath()
+        val baseSha = agreedBase(repo, projectId, localSha, remoteSha)
         val clashes = withScratchTree(repo, remoteSha) { scratch ->
-            overlayMerge(repo, scratch, localSha, remoteSha, localSnapshots, remoteSnapshots, outcomes)
+            overlayMerge(repo, scratch, localSha, baseSha, localSnapshots, remoteSnapshots, outcomes)
             importTree(repo, projectId, scratch, CommittedShow.of(repo, localSha, localSnapshots), remoteSha, guard) {
                 JGitClient.resetHard(repo, remoteSha)
-                overlayMerge(repo, workingTreePath, localSha, remoteSha, localSnapshots, remoteSnapshots, outcomes)
+                overlayMerge(repo, workingTreePath, localSha, baseSha, localSnapshots, remoteSnapshots, outcomes)
                 // Ensure the merged tree carries the PDF matching the merged scriptHash (the
                 // overlay above only writes record JSON, not the binary), and hydrate the local
                 // store so the UI can render whichever side won. Done before stageAll so a
@@ -880,11 +911,7 @@ class RemoteSyncEngine(
                 sessionId = null, conflictCount = 0, numberClashes = clashes,
             )
         }
-        val shortInstall = installUuid.toString().take(8)
-        val authorEmail = "$shortInstall@${SnapshotEngine.INSTALL_EMAIL_DOMAIN}"
-        val mergeKind = if (isFromConflictSession) "Resolve" else "Merge"
-        val summary = "$mergeKind ${nowUtc().toIsoUtc()}"
-        val message = "$installFriendlyName: $summary [install:$shortInstall]"
+        val (authorEmail, message) = mergeCredit(installUuid, installFriendlyName, if (isFromConflictSession) "Resolve" else "Merge")
         // After resetHard origin, HEAD is at remoteSha — that becomes parent #1
         // automatically. localSha is the extra parent that makes this a merge commit.
         val merged = JGitClient.commitWithParents(
@@ -932,15 +959,158 @@ class RemoteSyncEngine(
         )
     }
 
-    /** Turn [tree], which holds the remote's at [remoteSha], into the merge that [outcomes] decide. */
-    private fun overlayMerge(
+    /** A merge commit's author address and message. */
+    private fun mergeCredit(installUuid: UUID, installFriendlyName: String, kind: String): Pair<String, String> {
+        val shortInstall = installUuid.toString().take(8)
+        return "$shortInstall@${SnapshotEngine.INSTALL_EMAIL_DOMAIN}" to
+            "$installFriendlyName: $kind ${nowUtc().toIsoUtc()} [install:$shortInstall]"
+    }
+
+    /**
+     * [autoMerge] while a show is on: push the merge of this desk's changes with the remote's, and leave the
+     * branch, the working tree and the show where they are. The next run finds the branch behind the merge or
+     * diverged from it and works out again what waits.
+     *
+     * The merge is rehearsed in a copy of the database first, so one another desk could not import is never
+     * pushed; its prompt-book PDF and scene images are the ones that rehearsal's records name.
+     */
+    private suspend fun sendAside(
         repo: Repository,
-        tree: Path,
+        projectId: Int,
+        installUuid: UUID,
+        installFriendlyName: String,
+        branch: String,
+        credentials: GitCredentials,
+        guard: EditGuard,
         localSha: String,
         remoteSha: String,
         localSnapshots: Map<RecordKey, RecordSnapshot>,
         remoteSnapshots: Map<RecordKey, RecordSnapshot>,
         outcomes: Map<RecordKey, DiffOutcome>,
+        ahead: Int,
+        attemptsRemaining: Int,
+    ): SyncRunResult {
+        if (!state.syncPushEnabled) {
+            val waiting = waitingCount(repo, localSha, remoteSha, outcomes.filterValues { it is DiffOutcome.TakeRemote }.keys)
+            return SyncRunResult(
+                SyncOutcome.NO_OP, pushed = 0, pulled = 0, replaced = 0, headSha = remoteSha,
+                message = "$PUSH_DISABLED_PREFIX $ahead local commit(s) kept in the working tree. ${waitingSaid(waiting)}".trim(),
+                agreedSha = JGitClient.mergeBase(repo, localSha, remoteSha), waiting = waiting,
+            )
+        }
+        val scratch = Files.createTempDirectory("lighting7-merge-")
+        val mergedSha = try {
+            JGitClient.extractTree(repo, remoteSha, scratch)
+            overlayMerge(
+                repo, scratch, localSha, agreedBase(repo, projectId, localSha, remoteSha),
+                localSnapshots, remoteSnapshots, outcomes, keepOurs = true,
+            )
+            if (JGitClient.writeTree(repo, scratch) == JGitClient.treeOf(repo, remoteSha)) {
+                null
+            } else {
+                Tracing.span("sync.rehearse", "merge") {
+                    importer.rehearse(projectId, scratch) { binariesOf(projectId) }
+                }?.let { reconcileBinaries(it, scratch) }
+                unionInstallRegistry(repo, scratch, localSha, installUuid)
+                val (authorEmail, message) = mergeCredit(installUuid, installFriendlyName, "Merge")
+                JGitClient.commitAside(
+                    repo, JGitClient.writeTree(repo, scratch), listOf(remoteSha, localSha), installFriendlyName, authorEmail, message,
+                )
+            }
+        } finally {
+            scratch.toFile().deleteRecursively()
+        }
+
+        if (mergedSha != null) {
+            beforePush?.invoke()
+            val pushed = JGitClient.pushCommit(repo, REMOTE_NAME, mergedSha, branch, credentials)
+            if (pushIsRejected(pushed)) {
+                if (attemptsRemaining <= 0) {
+                    throw SyncException(
+                        SyncErrorCode.PUSH_REJECTED,
+                        "Remote rejected the push after $MAX_PUSH_RETRIES attempts: ${pushed.message ?: pushed.status}.",
+                    )
+                }
+                logger.info("Push rejected ({}); merging again with attempts remaining {}", pushed.message ?: pushed.status, attemptsRemaining - 1)
+                return configureAndExchange(
+                    repo, projectId, installUuid, installFriendlyName, remoteUrlOf(repo) ?: error("The remote has no url"),
+                    branch, credentials, guard, attemptsRemaining - 1,
+                )
+            }
+            ensurePushOk(pushed)
+        }
+        // The remote holds every record as this desk's commit does, but for those that wait, whose rows there
+        // are the ones they were last agreed at.
+        bootstrapSyncStateAtHead(projectId, repo, localSha)
+
+        val tip = mergedSha ?: remoteSha
+        val waiting = waitingCount(repo, localSha, tip)
+        val said = if (mergedSha != null) "Pushed $ahead commit(s)." else "Nothing to send."
+        return SyncRunResult(
+            if (mergedSha != null) SyncOutcome.PUSHED else SyncOutcome.NO_OP,
+            pushed = if (mergedSha != null) ahead else 0, pulled = 0, replaced = 0, headSha = tip,
+            message = "$said ${waitingSaid(waiting)}".trim(), agreedSha = localSha, waiting = waiting,
+        )
+    }
+
+    /** The answer of a run that has nothing to send and, because a show is on, takes nothing. */
+    private fun waitBehind(repo: Repository, projectId: Int, remoteRef: String): SyncRunResult {
+        val head = JGitClient.head(repo)?.sha ?: error("RemoteAhead with null HEAD")
+        val remoteSha = repo.resolve(remoteRef)?.name ?: error("RemoteAhead with null remote ref")
+        if (!SyncStateBookkeeping.isRecordedAt(state.database, projectId, head)) bootstrapSyncStateAtHead(projectId, repo, head)
+        val waiting = waitingCount(repo, head, remoteSha)
+        return SyncRunResult(
+            SyncOutcome.NO_OP, pushed = 0, pulled = 0, replaced = 0, headSha = remoteSha,
+            message = "Nothing to send. ${waitingSaid(waiting)}".trim(), agreedSha = head, waiting = waiting,
+        )
+    }
+
+    /**
+     * How many records taking [theirs] would change in the show at [ours], of [among] alone when given, with
+     * `project.json` counted as one. Log records are not counted ([RecordFolders.LOGS]).
+     */
+    private fun waitingCount(repo: Repository, ours: String, theirs: String, among: Set<RecordKey>? = null): Int {
+        val mine = RecordHasher.fromRef(repo, ours)
+        val incoming = RecordHasher.fromRef(repo, theirs)
+        val records = (among ?: (mine.keys + incoming.keys)).count { key ->
+            key.tableName !in RecordFolders.LOGS &&
+                ThreeWayDiff.disagreement(mine[key]?.toMeta(), incoming[key]?.toMeta()) != null
+        }
+        fun projectAt(sha: String) = JGitClient.readBlob(repo, sha, "project.json")
+            ?.let { runCatching { canonicalDecode(ProjectJson.serializer(), it).copy(fxLibrary = null) }.getOrNull() }
+        return records + if (projectAt(ours) != projectAt(theirs)) 1 else 0
+    }
+
+    private fun waitingSaid(waiting: Int): String = when (waiting) {
+        0 -> ""
+        1 -> "1 change from other desks waits until the show ends."
+        else -> "$waiting changes from other desks wait until the show ends."
+    }
+
+    /**
+     * The commit whose `project.json` the merge of [localSha] and [remoteSha] compares with: their merge base, or
+     * the later commit of this desk's that a run agreed on because both sides were alike, which made no merge.
+     */
+    private fun agreedBase(repo: Repository, projectId: Int, localSha: String, remoteSha: String): String? {
+        val base = JGitClient.mergeBase(repo, localSha, remoteSha) ?: return null
+        return SyncStateBookkeeping.watermark(state.database, projectId)
+            ?.takeIf { JGitClient.isInHistoryOf(repo, base, it) && JGitClient.isInHistoryOf(repo, it, localSha) }
+            ?: base
+    }
+
+    /**
+     * Turn [tree], which holds the remote's, into the merge that [outcomes] decide, with
+     * `project.json` merged by [mergeProjectPin].
+     */
+    private fun overlayMerge(
+        repo: Repository,
+        tree: Path,
+        localSha: String,
+        baseSha: String?,
+        localSnapshots: Map<RecordKey, RecordSnapshot>,
+        remoteSnapshots: Map<RecordKey, RecordSnapshot>,
+        outcomes: Map<RecordKey, DiffOutcome>,
+        keepOurs: Boolean = false,
     ) {
         // Overlay local-wins and manually-edited records onto the remote tip's
         // tree. For each winning record, delete any path that exists only on the remote
@@ -975,7 +1145,7 @@ class RemoteSyncEngine(
         // never touches it and the remote's would win — undoing a pin this desk set (an Extract
         // on a show that already synced) and taking its rig with it. Merge the pin three-way, and
         // In production with it.
-        mergeProjectPin(repo, tree, localSha, remoteSha)
+        mergeProjectPin(repo, tree, localSha, baseSha, keepOurs)
         spellOutRemotePingPong(tree, outcomes, localSnapshots, remoteSnapshots)
         stampFormatVersion(tree)
     }
@@ -1135,6 +1305,7 @@ class RemoteSyncEngine(
             // Remote moved ahead of us in a strict-superset way (peer fast-forwarded our
             // merge commit and then added more) — fast-forward our HEAD and re-import.
             is HistoryRelation.RemoteAhead -> {
+                if (guard.waits()) return waitBehind(repo, projectId, remoteRef).copy(numberClashes = clashes)
                 val pulledClashes = fastForwardTo(repo, projectId, remoteRef, guard)
                 val head = JGitClient.head(repo)?.sha ?: error("Null HEAD after fast-forward retry")
                 bootstrapSyncStateAtHead(projectId, repo, head)
@@ -1179,6 +1350,13 @@ class RemoteSyncEngine(
                         outcomes, newConflictKeys,
                         localSnapshots, remoteSnapshots, baseSha,
                         newLocalSha, remoteSha,
+                    ).copy(numberClashes = clashes)
+                }
+
+                if (guard.waits()) {
+                    return sendAside(
+                        repo, projectId, installUuid, installFriendlyName, branch, credentials, guard,
+                        newLocalSha, remoteSha, localSnapshots, remoteSnapshots, outcomes, newRelation.ahead, attemptsRemaining - 1,
                     ).copy(numberClashes = clashes)
                 }
 
@@ -1333,7 +1511,7 @@ class RemoteSyncEngine(
         fun moveSessionTo(to: SessionState) = transaction(state.database) {
             DaoSyncSession.findById(view.sessionId)?.state = to.name
         }
-        val guard = EditGuard(state, projectId)
+        val guard = EditGuard(state, projectId, take = true)
         val result = try {
             val credentials = resolveCredentials(view.repoUrl)
             val workingTreePath = workingTree.pathFor(projectUuid)
@@ -1632,16 +1810,23 @@ class RemoteSyncEngine(
      * hash from the DB, which reflects the just-applied merge/fast-forward.
      */
     private fun reconcileAndHydratePromptScripts(projectId: Int, treeDir: Path, reconcile: Boolean) {
-        val ref = transaction(state.database) {
-            DaoProject.findById(projectId)?.let {
-                Triple(it.uuid, listOfNotNull(it.promptBook?.scriptHash).toSet(), SceneImageRepoSync.referencedHashes(projectId))
-            }
-        } ?: return
-        if (reconcile) PromptScriptRepoSync.reconcileTree(state, ref.first, ref.second, treeDir)
-        PromptScriptRepoSync.hydrateStore(state, ref.first, treeDir)
-        // The scene images (v23) ride the same two moves, keyed by the elements' paint.
-        if (reconcile) SceneImageRepoSync.reconcileTree(state, ref.first, ref.third, treeDir)
-        SceneImageRepoSync.hydrateStore(state, ref.first, treeDir)
+        val binaries = transaction(state.database) { binariesOf(projectId) } ?: return
+        if (reconcile) reconcileBinaries(binaries, treeDir)
+        PromptScriptRepoSync.hydrateStore(state, binaries.projectUuid, treeDir)
+        SceneImageRepoSync.hydrateStore(state, binaries.projectUuid, treeDir)
+    }
+
+    /** The hashes of the PDF and the scene images a show's records name. */
+    private class Binaries(val projectUuid: UUID, val scripts: Set<String>, val images: Set<String>)
+
+    /** Must be called inside a transaction, on whichever database it is to read. */
+    private fun binariesOf(projectId: Int): Binaries? = DaoProject.findById(projectId)?.let {
+        Binaries(it.uuid, listOfNotNull(it.promptBook?.scriptHash).toSet(), SceneImageRepoSync.referencedHashes(projectId))
+    }
+
+    private fun reconcileBinaries(binaries: Binaries, treeDir: Path) {
+        PromptScriptRepoSync.reconcileTree(state, binaries.projectUuid, binaries.scripts, treeDir)
+        SceneImageRepoSync.reconcileTree(state, binaries.projectUuid, binaries.images, treeDir)
     }
 
     private fun remoteBranchRef(branch: String): String = "refs/remotes/$REMOTE_NAME/$branch"
@@ -1768,6 +1953,11 @@ data class SyncRunResult(
      * [message]. Empty for nearly every run.
      */
     val numberClashes: List<CueNumberClash> = emptyList(),
+    /**
+     * How many of other desks' changes wait because a show is on: records, or a venue's versions. Also said in
+     * [message]. 0 when the run took what there was.
+     */
+    val waiting: Int = 0,
     /** The commit this install and the remote now agree on, for `sync_configs.lastSyncedSha`; null for none. */
     @Transient val agreedSha: String? = headSha,
 )

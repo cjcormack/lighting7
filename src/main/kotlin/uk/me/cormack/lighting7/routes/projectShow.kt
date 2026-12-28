@@ -164,6 +164,7 @@ internal fun performShowActivate(state: State, project: DaoProject): ShowMoveOut
 
 /** Stop the show: its playhead's stack, and any it left held. False when the show was not running. */
 internal fun performShowStop(state: State, project: DaoProject): Boolean {
+    state.showOn.stopPressed()
     val playhead = transaction(state.database) {
         val current = DaoProject.findById(project.id) ?: return@transaction null
         current.activeStackId.also { current.activeStackId = null }

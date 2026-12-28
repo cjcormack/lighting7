@@ -151,6 +151,8 @@ export interface SyncRunResult {
    * with the lower uuid kept the number, the other was made auto. Also said in `message`.
    */
   numberClashes?: CueNumberClash[]
+  /** How many of other desks' changes wait because a show is on. Also said in `message`. */
+  waiting?: number
 }
 
 /** One explicit cue number held twice in a stack after a merge, and how the pull resolved it. */
