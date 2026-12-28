@@ -44,6 +44,8 @@ export function SyncNotifications() {
       if (onSyncPageFor(event.projectId)) return
       // A restore whose review moved on is a step in another window's review dialog, which shows the new one.
       if (event.errorCode === "RESTORE_REVIEW_STALE") return
+      // So is a take or an apply held to what waits, which the dialog that asked answers.
+      if (event.errorCode === "WAITING_CHANGED" || event.errorCode === "WAITING_UNCONFIRMED") return
       toast.error(`${projectName(event.projectId)}: ${event.message}`, {
         id: `cloud-sync-${event.projectId}`,
         duration: 8000,

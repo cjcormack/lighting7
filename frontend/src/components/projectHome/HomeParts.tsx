@@ -4,6 +4,7 @@ import { RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { OffRigDot } from '@/components/NotOnRig'
 import { useSyncNow } from '@/components/cloudSync/useSyncNow'
+import { WaitingChangesDialog, WaitingLine } from '@/components/cloudSync/WaitingChanges'
 import type { ProjectDetail } from '@/api/projectApi'
 import { liveCuesOf, looseCuesOf, syncLineOf } from '@/lib/projectHome'
 import { heldByVenue } from '@/lib/venueHold'
@@ -110,7 +111,7 @@ function LooseCue({ projectId, cueId }: { projectId: number; cueId: number }) {
  * now* through `useSyncNow` — a venue's run toasts the versions it fetched and pushed.
  */
 export function SyncRow({ projectId, isVenue = false }: { projectId: number; isVenue?: boolean }) {
-  const { config, run, isSyncing, disabledReason } = useSyncNow(projectId, { isVenue })
+  const { config, run, isSyncing, disabledReason, waitingOpen, setWaitingOpen } = useSyncNow(projectId, { isVenue })
   const now = useMinuteClock()
   return (
     <StatusRow
@@ -139,6 +140,8 @@ export function SyncRow({ projectId, isVenue = false }: { projectId: number; isV
           {disabledReason}
         </span>
       )}
+      {config?.repoUrl != null && <WaitingLine projectId={projectId} className="mt-1" />}
+      <WaitingChangesDialog projectId={projectId} open={waitingOpen} onOpenChange={setWaitingOpen} />
     </StatusRow>
   )
 }

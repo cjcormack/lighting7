@@ -139,8 +139,8 @@ A session that misses its target records the figure here and asks Chris before g
 | 2 | An edit during a sync is kept | merged | `claude/modest-rubin-xt9vmv` | [#635](https://github.com/cjcormack/lighting7/pull/635) | 058b6e01 |
 | 3 | Reading off the write connection | merged | `claude/sleepy-hypatia-0whx46` | [#638](https://github.com/cjcormack/lighting7/pull/638) | 46a0a3b8 |
 | 4 | Pull only what changed | merged | `claude/nifty-pasteur-i3wo7n` | [#639](https://github.com/cjcormack/lighting7/pull/639) | 39aef6a7 |
-| 5 | Sending without taking | in review | `claude/relaxed-ramanujan-3ek3ei` | | |
-| 6 | Changes that wait | planned | | | |
+| 5 | Sending without taking | merged | `claude/relaxed-ramanujan-3ek3ei` | [#640](https://github.com/cjcormack/lighting7/pull/640) | 4768960e |
+| 6 | Changes that wait | in review | `t3/sync-beside-show-session-6-changes-that` | | |
 | 7 | Auto-sync during a show | planned | | | |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
@@ -395,6 +395,28 @@ Found in doing it:
   row for two desks.
 - **Checks:** `sync.*`, `history.*`, `routes.*` and `plugins.*`; `npm run check:quick`; the dialog and the count looked
   at in a browser, at desk and phone widths.
+
+Found in doing it:
+
+- **P6's size is 10 records**, from session 4's table: 10 changed cues took 44 to 95 ms, 100 took 217 to 419 ms. It was
+  not measured again. Above 10, or for a whole import, the dialog says a GO may wait.
+- **What waits is read from git alone**: what the remote changed since the merge base that HEAD does not already hold.
+  Nothing is stored, so a restart counts it again from the two shas.
+- **The token is a hash of the waiting records and their hashes**, and a take sent with it is refused `WAITING_CHANGED`
+  if the set moved, so *Take them now* asks again rather than taking what nobody saw.
+- **Undo's confirm names deletions now too.** The running stack and held cue are added in `RecordRestorer.movesOf`,
+  which undo shares, and they come first.
+- **Whether a take would be the whole import is worked out against the merge the take would make**: HEAD's tree with
+  each file the remote changed since the merge base as the remote has it, so this desk's unsent commits do not count. A
+  record both desks changed is taken as the remote has it, so a conflict's choice can still differ from the review.
+- **Applying a resolved conflict does not always take.** During a show it is refused `WAITING_UNCONFIRMED` until it is
+  sent with `take=true`, which the conflict panel sends from the same review as *Take them now*, held to its token.
+- **The count is worked out again whenever the sync lock is let go**, not only after a run: an apply, a restore and a
+  bring-back move HEAD too. One project's counts run one at a time.
+- **A failed run at the show's end is owed, not dropped**: the count stands with the show off and the run is tried again
+  every two minutes until one succeeds.
+- **A stack entry is counted as its stack's change** (or its cue's, when the cue changed too), since an entry alone is
+  not something the operator knows as a change.
 
 ### Session 7 — Auto-sync during a show
 

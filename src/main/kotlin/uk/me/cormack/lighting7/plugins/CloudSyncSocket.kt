@@ -39,6 +39,15 @@ data class CloudSyncFailedOutMessage(
     val message: String,
 ) : CloudSyncOutMessage()
 
+/** How many of other desks' changes wait for a project while a show is on, sent when the count moves. */
+@Serializable
+@SerialName("cloudSyncWaiting")
+data class CloudSyncWaitingOutMessage(
+    val projectId: Int,
+    val count: Int,
+    val from: List<String>,
+) : CloudSyncOutMessage()
+
 /**
  * Emitted when [uk.me.cormack.lighting7.sync.RemoteSyncEngine.runSync] finds a Diverged
  * history with at least one EDIT_EDIT conflict and persists a `sync_session` row. The

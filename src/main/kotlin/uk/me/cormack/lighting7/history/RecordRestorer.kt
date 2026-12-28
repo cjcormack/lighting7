@@ -155,10 +155,21 @@ internal class RecordRestorer(private val state: State) {
 
     /**
      * What putting [targets] back would move on the live stage while a cue is held, as an undo's confirm
-     * names it ([movesOf]); empty off the live project.
+     * names it ([movesOf]); empty off the live project. Without [namingFixtures] the fixtures that reload are left to
+     * [fixturesReloading].
      */
-    fun movesFor(projectId: Int, targets: Map<RecordKey, RecordImage?>): List<String> =
-        if (state.projectManager.currentProjectOrNull?.id?.value == projectId) movesOf(projectId, targets) else emptyList()
+    fun movesFor(projectId: Int, targets: Map<RecordKey, RecordImage?>, namingFixtures: Boolean = true): List<String> =
+        if (isLive(projectId)) movesOf(projectId, targets, namingFixtures) else emptyList()
+
+    /** The fixtures putting [targets] in would reload on the live stage, by name, whether or not a cue is held; empty off it. */
+    fun fixturesReloading(projectId: Int, targets: Map<RecordKey, RecordImage?>): List<String> =
+        if (isLive(projectId)) rebuilding(projectId, targets).map { RecordLabeler.name(it, targets[it] ?: state.history.recordOf(projectId, it)) } else emptyList()
+
+    private fun isLive(projectId: Int) = state.projectManager.currentProjectOrNull?.id?.value == projectId
+
+    private fun rebuilding(projectId: Int, targets: Map<RecordKey, RecordImage?>): List<RecordKey> =
+        targets.keys.filter { it.tableName in RecordFolders.RIG }
+            .filter { KindEffects.rigReach(it, state.history.recordOf(projectId, it), targets[it]) == KindEffects.RigReach.REBUILD }
 
     private fun exportFolders(projectId: Int, folders: Set<String>): Map<RecordKey, RecordImage> =
         MapSink().also { ProjectExporter(state).exportKinds(projectId, folders, it) }.images
@@ -493,18 +504,18 @@ internal class RecordRestorer(private val state: State) {
      * What putting [targets] back would move on stage while the show runs (D6): a change to the rig,
      * which reloads the fixtures, or to the parks, which moves output; a Look or palette that a held
      * cue's stored layer, a programmer layer or a busk pad uses, which republishes. A layer the undo itself puts back
-     * is not on stage: its cue is marked edited since GO instead. Nothing while no cue is held.
+     * is not on stage: its cue is marked edited since GO instead. A running stack or a held cue it takes away
+     * stops or goes. Only that while no cue is held.
      */
-    private fun movesOf(projectId: Int, targets: Map<RecordKey, RecordImage?>): List<String> {
+    private fun movesOf(projectId: Int, targets: Map<RecordKey, RecordImage?>, namingFixtures: Boolean = true): List<String> {
         val live = state.show.cueStackManager.holds.heldCueIds()
-        if (live.isEmpty()) return emptyList()
-        val moves = ArrayList<String>()
+        val moves = ArrayList<String>(deletionsOnStage(projectId, targets, live))
+        if (live.isEmpty()) return moves
         fun named(folders: Set<String>): String? = targets.keys.filter { it.tableName in folders }
             .map { RecordLabeler.name(it, targets[it] ?: state.history.recordOf(projectId, it)) }
             .takeIf { it.isNotEmpty() }
             ?.let { names -> if (names.size > 3) names.take(3).joinToString(", ") + " and ${names.size - 3} more" else names.joinToString(", ") }
-        val rebuilding = targets.keys.filter { it.tableName in RecordFolders.RIG }
-            .filter { KindEffects.rigReach(it, state.history.recordOf(projectId, it), targets[it]) == KindEffects.RigReach.REBUILD }
+        val rebuilding = if (namingFixtures) rebuilding(projectId, targets) else emptyList()
         if (rebuilding.isNotEmpty()) {
             val names = rebuilding.map { RecordLabeler.name(it, targets[it] ?: state.history.recordOf(projectId, it)) }
             moves += "The fixtures reload: " + if (names.size > 3) names.take(3).joinToString(", ") + " and ${names.size - 3} more" else names.joinToString(", ")
@@ -520,6 +531,23 @@ internal class RecordRestorer(private val state: State) {
             }
             if (state.show.programmerStore.layers.any { it.source.uuid == key.uuid }) moves += "The programmer uses $name"
             if (state.show.padHolds.isHeld(key.uuid)) moves += "A busk pad holds $name"
+        }
+        return moves
+    }
+
+    /** A running stack [targets] take away, which stops, and a held cue they take away, which goes from the stage. */
+    private fun deletionsOnStage(projectId: Int, targets: Map<RecordKey, RecordImage?>, held: Set<Int>): List<String> {
+        val running = state.show.cueStackManager.getActiveStackIds()
+        val moves = ArrayList<String>()
+        for ((key, image) in targets) {
+            if (image != null) continue
+            val was = state.history.recordOf(projectId, key) ?: continue
+            when {
+                key.tableName == RecordFolders.CUE_STACKS && was.rowId in running ->
+                    moves += "The running ${RecordLabeler.name(key, was).replaceFirstChar { it.lowercase() }} stops"
+                key.tableName == RecordFolders.CUES && was.rowId in held ->
+                    moves += "The held ${RecordLabeler.name(key, was).replaceFirstChar { it.lowercase() }} goes from the stage"
+            }
         }
         return moves
     }

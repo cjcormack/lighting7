@@ -29,6 +29,9 @@ class ShowOn(private val state: State) {
         transaction(state.database) { DaoInstall.all().firstOrNull()?.showOn = value }
     }
 
+    /** Told when the show ends, from whichever thread ended it and outside this object's lock; it must not block. */
+    @Volatile var onEnded: (() -> Unit)? = null
+
     /** A monotonic clock in nanoseconds, which a test steps. */
     @Volatile internal var nanoClock: () -> Long = System::nanoTime
 
@@ -51,20 +54,27 @@ class ShowOn(private val state: State) {
     }
 
     /** Someone pressed Stop on the show. */
-    @Synchronized
     fun stopPressed() {
-        if (on) turnOff()
+        val ended = synchronized(this) { on.also { if (it) turnOff() } }
+        if (ended) onEnded?.invoke()
     }
 
-    @Synchronized
     fun isOn(): Boolean {
-        if (!on) return false
-        val now = nanoClock()
-        when {
-            stackRunning() -> lastRunning = now
-            (now - lastRunning).nanoseconds >= QUIET_LIMIT -> turnOff()
+        var ended = false
+        val result = synchronized(this) {
+            if (!on) return false
+            val now = nanoClock()
+            when {
+                stackRunning() -> lastRunning = now
+                (now - lastRunning).nanoseconds >= QUIET_LIMIT -> {
+                    turnOff()
+                    ended = true
+                }
+            }
+            on
         }
-        return on
+        if (ended) onEnded?.invoke()
+        return result
     }
 
     private fun stackRunning(): Boolean = state.showOrNull?.cueStackManager?.getActiveStackIds()?.isNotEmpty() == true

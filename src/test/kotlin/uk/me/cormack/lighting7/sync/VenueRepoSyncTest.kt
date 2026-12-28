@@ -272,6 +272,37 @@ class VenueRepoSyncTest {
     }
 
     @Test
+    fun `a waiting version is counted, reviewed and taken by hand, and a take held to an old token takes nothing`() {
+        val (a, showId) = deskWithVenueOnRepo()
+        val venueA = venueOf(a, showId)
+        val b = Desk("b")
+        val venueB = b.importRepo(venueUrl)
+        a.moveTruss(venueA, 1.0)
+        a.publish(venueA, "A's v3")
+        b.state.showOn.stackStarted()
+        b.sync(venueB)
+
+        assertEquals(1, b.state.waitingChanges.of(venueB).count)
+        val review = runBlocking { b.state.waitingChanges.review(venueB) }
+        assertEquals(listOf("v3 “A's v3” by Tester"), review.kinds.single().records.map { it.label })
+
+        a.moveTruss(venueA, 1.0)
+        a.publish(venueA, "A's v4")
+        val (uuid, install) = transaction(b.state.database) { DaoProject[venueB].uuid to DaoInstall.all().first() }
+        val stale = assertFailsWith<SyncException> {
+            runBlocking { b.engine.runSync(venueB, uuid, install.uuid, install.friendlyName, take = true, expect = review.token) }
+        }
+        assertEquals(SyncErrorCode.WAITING_CHANGED, stale.code)
+        assertEquals(listOf(1, 2), b.versions(venueB).map { it.first })
+
+        val again = runBlocking { b.state.waitingChanges.review(venueB) }
+        assertEquals(2, again.count)
+        runBlocking { b.engine.runSync(venueB, uuid, install.uuid, install.friendlyName, take = true, expect = again.token) }
+        assertEquals(listOf(1, 2, 3, 4), b.versions(venueB).map { it.first })
+        assertEquals(0, b.state.waitingChanges.of(venueB).count)
+    }
+
+    @Test
     fun `publishing while a show is on goes out`() {
         val (a, showId) = deskWithVenueOnRepo()
         val venueA = venueOf(a, showId)

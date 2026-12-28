@@ -727,6 +727,22 @@ object JGitClient {
         }
     }
 
+    /** The authors, as name to email, of the commits in [to]'s history and not in [from]'s, newest first. */
+    fun authorsBetween(repo: Repository, from: String, to: String): List<Pair<String, String>> {
+        val toId = repo.resolve(to) ?: return emptyList()
+        RevWalk(repo).use { walk ->
+            walk.markStart(walk.parseCommit(toId))
+            repo.resolve(from)?.let { walk.markUninteresting(walk.parseCommit(it)) }
+            return walk.map { it.authorIdent.name to it.authorIdent.emailAddress }.distinct()
+        }
+    }
+
+    /** The author of [ref]'s commit, as name to email, or null when the repo lacks it. */
+    fun authorOf(repo: Repository, ref: String): Pair<String, String>? {
+        val id = repo.resolve(ref) ?: return null
+        RevWalk(repo).use { walk -> return walk.parseCommit(id).authorIdent.let { it.name to it.emailAddress } }
+    }
+
     /** Whether [sha] is [descendant] or in its history; false when the repo lacks either. */
     fun isInHistoryOf(repo: Repository, sha: String, descendant: String): Boolean = RevWalk(repo).use { walk ->
         try {

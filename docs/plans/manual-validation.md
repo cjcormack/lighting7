@@ -15,6 +15,7 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 
 | Item | What it proves | Origin |
 |---|---|---|
+| [`FU-MANUAL-CHANGES-THAT-WAIT`](#fu-manual-changes-that-wait) | with two desks on one show, the office desk's edits wait on the show desk while it runs, its count names the office desk at desk and phone widths, *Sync now*'s dialog says what would move, and the edits come in at Stop and not between two stacks | [Sync beside a show](sync-beside-show-plan.md) S6, 2026-12-28 |
 | [`FU-MANUAL-STROBE-CLEAR`](#fu-manual-strobe-clear) | on the rig, a programmer fade on a strobing head stops the strobe at once and fades the light, and a fade to a closed shutter shuts it only at the end | [Stepped channels](completed/stepped-channels-plan.md) S2, 2026-12-27 |
 | [`FU-MANUAL-STROBE-FADE`](#fu-manual-strobe-fade) | on the rig, an Orbit 70 fades up and down with no flicker, a MAC 250 and a Robe 575 follow their dimmers from the first moment to the last, and a cue with only a dimmer (and, on the RGBW Orbit, a colour) lights each of them | [Stepped channels](completed/stepped-channels-plan.md) S1, 2026-12-27 |
 | [`FU-MANUAL-BACK-MOVE-IN-DARK`](#fu-manual-back-move-in-dark) | GO BACK from a cue lighting the FOH Revolutions leaves them still, a GO forward into a dark cue holds them until their move starts, and a cue that lights one with no position brings it up at neutral | [After panto](after-panto-plan.md) S1, 2026-12-23 |
@@ -198,6 +199,30 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 | [`FU-MANUAL-FX-TEMPLATE-PADS`](#fu-manual-fx-template-pads) | a palette that holds an FX is authored, busked and tracked exactly as a value palette is | FX templates, 2026-09-02 |
 | [`FU-MANUAL-BUSK-LAYOUT`](#fu-manual-busk-layout) | the page the operator built runs a show: banks, solo across all three kinds, and pads placed from elsewhere | Busk layout, 2026-09-05 |
 | [`FU-MANUAL-TEMPLATE-EMITTERS`](#fu-manual-template-emitters) | an explicitly-set white / amber / UV reaches the light, and a colour palette that names one refuses as a whole | Template emitters, 2026-09-09 |
+
+---
+
+## `FU-MANUAL-CHANGES-THAT-WAIT`
+
+**What it proves**: *other desks' changes wait while the show runs, the operator can see them and choose to take
+them, and they come in when it ends* (sync-beside-show D1, D2, D5, D8), with two real desks on one cloud repo.
+
+**Why it is here**: the tests stand a `file:` repo in for the cloud and one process for both desks; only two desks
+show the count arriving over the socket and the dialog read at a desk's and a phone's width.
+
+**Test**, with the show desk and an office desk both on one show, auto-sync on:
+
+1. On the show desk GO a stack. On the office desk rename a cue and add a Look, and sync.
+2. On the show desk: the Sync tab and the show's home read *2 changes waiting from Office desk* and that they come in
+   when the show stops, and the rename is not on the desk. Look at both on a phone.
+3. Edit a cue on the show desk and press *Sync now*: the office desk gets it, and the dialog lists the rename and the
+   Look, and *Nothing on stage moves* unless the renamed cue is held.
+4. On the office desk delete the running stack and sync. *Sync now* on the show desk: the dialog names the running
+   stack that would stop. Press *After the show*.
+5. Stop the GO'd stack and GO another: nothing comes in. Press Stop on the show: the changes come in within a few
+   seconds and the count goes.
+
+10 minutes.
 
 ---
 

@@ -2609,8 +2609,9 @@ user's per-rig ArtNet IPs stay put when remote changes land.
 
 While a show is on, another desk's changes do not come into this one: a run sends this desk's and leaves the
 rest, for every project on the desk. The server decides, not the screen: *Sync now*, a cloud move's syncs and a
-publish all wait. `POST …/sync/run?take=true` takes them by name. Applying a resolved conflict takes, and so
-do the syncs a snapshot restore makes. A restore's first sync takes what waits, and then its review is worked out
+publish all wait. `POST …/sync/run?take=true` takes them by name. Applying a resolved conflict during a show
+needs the same: `POST …/sync/apply` without `take=true` is 409 `WAITING_UNCONFIRMED`, which the conflict panel answers
+with the review below, and `expect` holds it to that review as it does a take. The syncs a snapshot restore makes take. A restore's first sync takes what waits, and then its review is worked out
 again, so that it covers every desk's changes. If that no longer matches the review the admin accepted, the restore is
 refused and the changes it took stay in the running show.
 
@@ -2663,6 +2664,36 @@ sides alike agrees on this desk's commit without a merge, so the merge base stay
 go out as this desk has them wherever it changed them, even if another desk changed them too: that desk's value waits
 unseen, so nobody here chose it. In any other merge the remote's stands when both moved (`mergeProjectPin`). The base is
 the commit last agreed on (`agreedBase`), so a value another desk changed after this desk's went out is not undone.
+
+**What waits is read from git alone** (`sync/WaitingChanges.kt`). A record waits when the remote changed it since the
+merge base of HEAD and the remote's tip, and HEAD does not already hold it as the remote does; `project.json` counts as
+one and `showRuns/` not at all. A venue's waiting versions are its remote tags newer than any it has
+(`VenueRepoSync.waitingVersions`). Nothing about it is stored: it is worked out again whenever the project's sync lock is
+let go (a run, an apply, a restore, a bring-back, whatever their outcome), once after a restart and once when the show
+ends, cached by the two shas, and is nothing while no show is on unless the show's end still owes it (below). One
+project's counts run one at a time, so a later count lands last. A stack entry is not counted on its own: it is its
+cue's place when its cue changed too, and otherwise a change to its stack. A change of count goes
+out as `cloudSyncWaiting` `{projectId, count, from}`, `from` naming the desks whose commits made it, this desk left out.
+
+- `GET …/sync/waiting` answers `{count, from, showOn}`.
+- `GET …/sync/waiting/review` answers each waiting record by kind with its label and whether it is new, changed or
+  deleted, and what taking them would do on stage: `moves` from `RecordRestorer.movesFor` over the records as they would
+  land, with a running stack the pull deletes and a held cue it takes away named first; `fixtures`, the patches that
+  would reload; `reloadsShow` when the import would be the whole show's (`PulledChanges.between` answers null); and
+  `mayHoldGo` when that or more than `SLOW_ABOVE` (10) records could hold a GO. `reloadsShow` compares this desk's
+  HEAD with the merge a take would make (HEAD's tree with every file the remote changed since the merge base as the
+  remote has it), so this desk's unsent commits do not read as a whole-show import. Under an open conflict session the
+  records are those its choices would land. `token` is a hash of the records and their remote hashes (for a venue, of its
+  waiting versions' numbers and dates).
+- `POST …/sync/run?take=true&expect={token}` takes only if what waits still has that token, else 409 `WAITING_CHANGED`
+  with nothing taken, so the screen reads the review again and asks again. Without `expect` a take takes whatever waits.
+
+**At the end of the show** (`sync/ShowEndSync.kt`), `ShowOn.turnOff` (Stop, or the 30 quiet minutes) runs every project
+with changes waiting as an ordinary sync, trigger `SHOW_ENDED`, whether auto-sync is on or not: venues first, so a show
+re-pinned by another desk finds its version, then shows. A stack that starts first puts the rest off to the next end.
+A project whose run fails is still owed (`ShowEndSync.owes`): its count stands though the show is off, and it is run
+again every two minutes until a run succeeds or a show starts.
+Between two stacks the show is still on, and a restart restores `show_on` without running it, so neither takes anything.
 
 **A venue version can wait and hold a show back.** A show another desk re-pins to a version this desk has left
 waiting is refused `VENUE_MISSING`, as for any version it lacks, and its changes go out once the version is in.

@@ -86,6 +86,7 @@ vi.mock('@/components/fx/selectionFxTarget', () => ({
 }))
 vi.mock('@/ProjectSwitcher', () => ({ useViewedProject: () => projects.find((p) => p.id === viewed) }))
 vi.mock('@/components/projectHome/useHomeCounts', () => ({ useHomeCounts: () => ({}) }))
+vi.mock('@/components/cloudSync/WaitingChanges', () => ({ WaitingLine: () => null, WaitingChangesDialog: () => null }))
 vi.mock('@/components/cloudSync/useSyncNow', () => ({
   useSyncNow: () => ({ config: undefined, run: vi.fn(), isSyncing: false, disabledReason: null, enabled: true }),
 }))

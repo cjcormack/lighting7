@@ -603,10 +603,18 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
         RemoteSyncEngine(this, authResolver)
     }
 
-    private val showOnDelegate = lazy { ShowOn(this) }
+    private val showOnDelegate = lazy { ShowOn(this).also { it.onEnded = { showEndSync.showEnded() } } }
 
     /** Whether a show is on at this desk, so that other desks' changes wait. */
     val showOn: ShowOn by showOnDelegate
+
+    /** Other desks' changes waiting while the show is on, counted per project. */
+    val waitingChanges: uk.me.cormack.lighting7.sync.WaitingChanges by lazy { uk.me.cormack.lighting7.sync.WaitingChanges(this) }
+
+    private val showEndSyncDelegate = lazy { uk.me.cormack.lighting7.sync.ShowEndSync(this) }
+
+    /** Takes what waited once the show ends. */
+    val showEndSync: uk.me.cormack.lighting7.sync.ShowEndSync by showEndSyncDelegate
 
     /**
      * Periodic driver for [remoteSyncEngine]. Started in [Application.module] after the
@@ -1277,6 +1285,15 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
         // Before the show can be on, since only then does a sync rehearse.
         rehearsalRoot.toFile().deleteRecursively()
         showOn.restore()
+        GlobalScope.launch {
+            try {
+                waitingChanges.recountAll()
+            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.warn("Could not count the changes waiting at start", e)
+            }
+        }
         // Add the CoreMIDI4J notification listener BEFORE starting the registry's poll loop.
         // The poll loop calls into MidiSystem.getMidiDeviceInfo, which acquires the
         // CoreMidiDeviceProvider class lock via a ServiceLoader → JSSecurityManager path; if a
@@ -1373,6 +1390,7 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
         // Closing also ends the writer's GlobalScope coroutine, which holds the database.
         runCatching { if (scalerWritesLazy.isInitialized()) scalerWritesLazy.value.close() }
         runCatching { if (showOnDelegate.isInitialized()) showOn.close() }
+        runCatching { if (showEndSyncDelegate.isInitialized()) showEndSync.close() }
         dataSource = null
 
         runCatching { autoSyncScheduler.stop() }
@@ -1432,6 +1450,7 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
         val closer = thread(isDaemon = true, name = "database-close") {
             runCatching { if (scalerWritesLazy.isInitialized()) scalerWritesLazy.value.close() }
             runCatching { if (showOnDelegate.isInitialized()) showOn.close() }
+            runCatching { if (showEndSyncDelegate.isInitialized()) showEndSync.close() }
             showOrNull?.let { show -> runCatching { runBlocking { show.finishWrites() } } }
             ds.closeWhenIdle()
         }

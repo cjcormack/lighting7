@@ -36,6 +36,8 @@ export interface CloudSyncWsApi {
    * picks up the new row without a full reload.
    */
   subscribeProjectImported(fn: (event: CloudSyncProjectImportedEvent) => void): Subscription
+  /** The count of other desks' changes waiting for a project moved (they wait while a show is on). */
+  subscribeWaiting(fn: (event: CloudSyncWaitingEvent) => void): Subscription
 }
 
 export interface CloudSyncDoneEvent {
@@ -71,12 +73,19 @@ export interface CloudSyncProjectImportedEvent {
   name: string
 }
 
+export interface CloudSyncWaitingEvent {
+  projectId: number
+  count: number
+  from: string[]
+}
+
 type CloudSyncInMessage =
   | { type: 'cloudSyncDone' } & CloudSyncDoneEvent
   | { type: 'cloudSyncFailed' } & CloudSyncFailedEvent
   | { type: 'cloudSyncConflictsPending' } & CloudSyncConflictsPendingEvent
   | { type: 'cloudSyncLogAppended' } & CloudSyncLogAppendedEvent
   | { type: 'cloudSyncProjectImported' } & CloudSyncProjectImportedEvent
+  | { type: 'cloudSyncWaiting' } & CloudSyncWaitingEvent
 
 export function createCloudSyncWsApi(conn: InternalApiConnection): CloudSyncWsApi {
   const done = createWsSubscribable<CloudSyncDoneEvent>()
@@ -84,6 +93,7 @@ export function createCloudSyncWsApi(conn: InternalApiConnection): CloudSyncWsAp
   const conflictsPending = createWsSubscribable<CloudSyncConflictsPendingEvent>()
   const logAppended = createWsSubscribable<CloudSyncLogAppendedEvent>()
   const projectImported = createWsSubscribable<CloudSyncProjectImportedEvent>()
+  const waiting = createWsSubscribable<CloudSyncWaitingEvent>()
 
   conn.subscribe((evType, _ev, frame) => {
     if (evType !== 'message') return
@@ -105,6 +115,9 @@ export function createCloudSyncWsApi(conn: InternalApiConnection): CloudSyncWsAp
       case 'cloudSyncProjectImported':
         projectImported.notify(message)
         break
+      case 'cloudSyncWaiting':
+        waiting.notify(message)
+        break
     }
   })
 
@@ -114,5 +127,6 @@ export function createCloudSyncWsApi(conn: InternalApiConnection): CloudSyncWsAp
     subscribeConflictsPending: conflictsPending.api.subscribe,
     subscribeLogAppended: logAppended.api.subscribe,
     subscribeProjectImported: projectImported.api.subscribe,
+    subscribeWaiting: waiting.api.subscribe,
   }
 }

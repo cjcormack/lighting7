@@ -54,10 +54,12 @@ describe('SyncNotifications', () => {
     expect(toastSuccess).not.toHaveBeenCalled()
   })
 
-  it("toasts a project's failure elsewhere, but not a restore whose review moved on", () => {
+  it("toasts a project's failure elsewhere, but not a restore whose review moved on, nor a take or apply held to what waits", () => {
     pathname = '/projects/4/show'
     render(<SyncNotifications />)
     fail('RESTORE_REVIEW_STALE')
+    fail('WAITING_CHANGED')
+    fail('WAITING_UNCONFIRMED')
     expect(toastError).not.toHaveBeenCalled()
     fail('SESSION_PENDING')
     expect(toastError).toHaveBeenCalledWith('Sleeping Beauty: refused', expect.objectContaining({ id: 'cloud-sync-4' }))

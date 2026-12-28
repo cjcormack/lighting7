@@ -342,7 +342,7 @@ class ImportDuringShowTest : RouteIntegrationTest() {
 
         assertCarried(rig) {
             val (project, install, name) = ids()
-            assertEquals(SyncOutcome.MERGED, runBlocking { engine.applySession(projectId, project, install, name) }.outcome)
+            assertEquals(SyncOutcome.MERGED, runBlocking { engine.applySession(projectId, project, install, name, take = true) }.outcome)
         }
 
         assertEquals(setOf("Theirs", "Other"), stackNames())

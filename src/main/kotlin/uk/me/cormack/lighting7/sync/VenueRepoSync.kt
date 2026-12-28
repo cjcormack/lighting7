@@ -79,14 +79,14 @@ class VenueRepoSync(
      * Exchange versions with the remote. The caller holds the venue and sync locks. While a show is on, new
      * versions wait there unless [take] asks for them.
      */
-    suspend fun exchange(venueId: Int, take: Boolean = false): Exchange {
+    suspend fun exchange(venueId: Int, take: Boolean = false, expect: String? = null): Exchange {
         val venue = venueOf(venueId)
         val (repoUrl, branch) = attachedRepo(venueId)
             ?: throw SyncException(SyncErrorCode.REPO_URL_MISSING, "No repository is attached to this venue — attach one to sync its versions.")
         val credentials = resolveCredentials(repoUrl)
         return withContext(Dispatchers.IO) {
             workingTree.ensureInitialised(workingTree.pathFor(venue.uuid)).use { repo ->
-                exchangeIn(repo, venueId, venue, repoUrl, branch, credentials, take)
+                exchangeIn(repo, venueId, venue, repoUrl, branch, credentials, take, expect)
             }
         }
     }
@@ -173,6 +173,7 @@ class VenueRepoSync(
         branch: String,
         credentials: GitCredentials,
         take: Boolean,
+        expect: String? = null,
     ): Exchange {
         JGitClient.setRemote(repo, RemoteSyncEngine.REMOTE_NAME, repoUrl)
         val remoteHead = try {
@@ -211,6 +212,9 @@ class VenueRepoSync(
         }
 
         val new = remoteTags.keys.minus(local.keys).minus(notVersions.toSet()).sorted()
+        if (take && expect != null && WaitingChanges.venueTokenOf(new.associateWith { versionJson.getValue(it)!! }) != expect) {
+            throw SyncException(SyncErrorCode.WAITING_CHANGED, "The versions waiting have changed since they were shown.")
+        }
         val waits = !take && state.showOn.isOn()
         val waiting = if (waits) new.associateWith { versionJson.getValue(it)!! } else emptyMap()
         val pulled = if (waits) emptyList() else new
@@ -477,9 +481,7 @@ class VenueRepoSync(
 
     private fun resolveCredentials(repoUrl: String): GitCredentials = failures.credentialsFor(repoUrl)
 
-    private fun readVersionJson(repo: Repository, ref: String): VenueVersionJson? =
-        JGitClient.readBlob(repo, ref, VERSION_FILE)
-            ?.let { runCatching { canonicalDecode(VenueVersionJson.serializer(), it) }.getOrNull() }
+    private fun readVersionJson(repo: Repository, ref: String): VenueVersionJson? = readVersionJsonAt(repo, ref)
 
     private fun readVersionJson(dir: Path): VenueVersionJson? =
         dir.resolve(VERSION_FILE).takeIf { Files.exists(it) }
@@ -493,7 +495,23 @@ class VenueRepoSync(
 
         fun tagName(number: Int) = "v$number"
 
-        private fun remoteTagRef(number: Int) = "refs/remotes/${RemoteSyncEngine.REMOTE_NAME}/tags/${tagName(number)}"
+        /**
+         * The remote's versions [venueId] has not installed, by number, as the last fetch left its tags: what waits while
+         * a show is on. A tag that is not a version is left out, as the exchange leaves it alone.
+         */
+        internal fun waitingVersions(state: State, repo: Repository, venueId: Int): Map<Int, VenueVersionJson> {
+            val tags = versionTags(JGitClient.listRemoteTags(repo, RemoteSyncEngine.REMOTE_NAME))
+            val installed = transaction(state.database) { VenueVersions.versionsOf(venueId).mapTo(HashSet()) { it.number } }
+            return tags.keys.minus(installed).sorted().mapNotNull { n ->
+                readVersionJsonAt(repo, remoteTagRef(n))?.takeIf { it.number == n }?.let { n to it }
+            }.toMap()
+        }
+
+        private fun readVersionJsonAt(repo: Repository, ref: String): VenueVersionJson? =
+            JGitClient.readBlob(repo, ref, VERSION_FILE)
+                ?.let { runCatching { canonicalDecode(VenueVersionJson.serializer(), it) }.getOrNull() }
+
+        internal fun remoteTagRef(number: Int) = "refs/remotes/${RemoteSyncEngine.REMOTE_NAME}/tags/${tagName(number)}"
 
         /** `vN` tags by their number; any other tag is not a version and is ignored. */
         private fun versionTags(tags: Map<String, String>): Map<Int, String> =

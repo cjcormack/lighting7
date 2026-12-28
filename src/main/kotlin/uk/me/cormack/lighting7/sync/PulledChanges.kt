@@ -90,7 +90,7 @@ internal class PulledChanges private constructor(val targets: Map<RecordKey, Rec
                 .groupBy({ it.first }, { it.second }).values.filter { it.size > 1 }.flatten()
 
         /** [record] as [MapSink] would hold it, in today's words; it has no row of its own. */
-        private fun imageOf(record: RecordSnapshot): RecordImage {
+        internal fun imageOf(record: RecordSnapshot): RecordImage {
             val folder = record.key.tableName
             if (!RecordHasher.isMultiFileTable(folder)) {
                 return RecordImage(LegacyNames.record(folder, record.files.values.single()), NO_ROW, record.hash)
