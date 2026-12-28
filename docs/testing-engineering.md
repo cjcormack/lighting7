@@ -651,3 +651,81 @@ Median of eight runs each side, alternated in one sitting, three with the old tr
 
 The p50s ran from 791 to 1131 µs before and 752 to 1174 µs after, so the difference is inside the noise. The rig has no
 slider that steps: this is what the change costs a fade that has none.
+
+## The soak harness
+
+`scripts/soak/` (Node 24, the repo's `.nvmrc`, for `node:sqlite`'s `backup`; no dependencies) starts the desk's fat jar on copies of a data folder, drives a
+show, and times each GO from the moment its message leaves the harness to the first Art-Net frame in which its
+stack's *probe* changed. It is the baseline for [`go-latency-plan.md`](plans/go-latency-plan.md) §3.
+
+```bash
+./gradlew shadowJar
+node scripts/soak/soak.mjs --project "Sleeping Beauty"                      # every scenario, three runs of a minute
+node scripts/soak/soak.mjs --project "Sleeping Beauty" --scenarios warm,edit --runs 1
+node scripts/soak/soak.mjs --project "…" --build main=../main/build/libs/lighting7.jar --build branch=build/libs/lighting7.jar
+node scripts/soak/soak.mjs --project "…" --scenarios warm,behind,screens --soak 240   # a four-hour soak
+node scripts/soak/soak.mjs --report build/soak/<run>/results.json                     # the report again
+node --test scripts/soak/test/
+```
+
+`--source` is the database to copy (the installation's by default), `--stacks` the stacks to drive (else chosen from
+the surface's bindings, below), `--doors` any of `rest,osc,xtouch`, `--seconds` a scenario's length and `--starts`
+how many fresh desks the first GO is measured on. The report goes to stdout and everything else, each desk's data
+folder and log included, under `build/soak/<time>/`. An agent's sandbox refuses writes to a `.git/config` inside the
+worktree, which the sync scenario's working tree makes, so there pass `--work` a folder under `$TMPDIR`. A Mac must
+stay awake for a run: a sleep in the middle stalls the harness, and its times with it (`caffeinate -s`).
+
+**What it does to the copy, and what it never does.** The source is only read, through SQLite's backup from a
+read-only connection; a desk is never started on it. In the copy every universe unicasts to `127.0.0.1` (a machine
+override as well as the column), sync remotes and auto-sync are cleared, OSC is off until the harness turns it on
+bound to loopback, the first admin's password becomes `soak-harness`, and sessions are dropped. Each desk's
+`local.conf` turns off the cloud, Sentry, MCP and updates, binds REST to loopback, and points `java.io.tmpdir` and
+JGit's config at the copy. The harness stops only the processes it started, through `POST /install/quit` first. It
+binds `127.0.0.1:6454` before any desk starts, so a desk's shared Art-Net socket falls back to an ephemeral port and
+sends there; it refuses to start if anything else holds it.
+
+**Probes.** A first desk on the copy patches one generic dimmer per stack under test at the top of the universe with
+most room on subnet 0, where the patch route puts every patch (`soak-probe-N`), and writes a row on every cue of its stack setting it full and zero by turns, with no
+fade. Every run then starts from a fresh copy of that prepared folder.
+
+**The pretend X-Touch.** `soak.surfacePort` in `local.conf` makes the desk's MIDI one `LoopbackMidiAccessSource`: a
+port named as an X-Touch Compact that takes MIDI bytes as UDP datagrams on that loopback port and sends the desk's
+feedback back to whoever sent last. It replaces platform MIDI rather than sitting beside it, so a harness desk never
+opens a real surface on the machine, and `MidiDeviceRegistry` skips its CoreMIDI and `javax.sound.midi` debug
+listing for it too (under a sandbox that listing has held a harness desk's start for minutes). A desk without the key never builds it. `soak.localSyncRepos` lets a `file:`
+remote sync, as the tests' `State(localSyncRepos = true)` does, so the sync scenario runs against a bare repo the
+harness makes. Neither key is in `example.local.conf`.
+
+**Stacks and controls** come from the show's own bindings. The first stack is the one whose GO shares a layer with a
+level fader on a one-channel fixture and a flash (or pad), the longest of those; a stack in the running order counts
+the show's GO, and the harness keeps the playhead on it. The second is a busk stack with its own GO, so its starts
+never move the playhead.
+
+**Scenarios** (`lib/scenarios.mjs`), each after unmeasured warm-up GOs through every door except `first-go`:
+
+| Scenario | What runs |
+|---|---|
+| `first-go` | a fresh desk per start, signed in and the GO pressed on the surface as soon as the desk has opened it; before it only the poll of `GET /perf/midi-latency` that waits for the surface (and, when the GO goes by OSC, the `PUT /install/osc` that turns OSC on), no read of the show |
+| `warm` | GOs through each door in turn |
+| `edit` | a GO 10 to 120 ms after a cue in the stack (neither live nor next) is saved |
+| `behind` | a fader, a flash and the other stack's GO pressed 4 ms after a GO, timed until each acts |
+| `sweep` | a touched fader swept every 10 ms while GOs crossfade |
+| `screens` | four screens with sockets open re-reading the show's GETs beside GOs |
+| `sync` | manual syncs beside GOs, edits and playhead crossings: one with nothing new, then a change pushed to the repo, fetched and left waiting (the warm-up turns the show on) and taken with its review's token |
+
+No GO is pressed inside the 400 ms cooldown or during an automatic follow. A press with no change within 3 s is
+counted as missed, not timed. Beside the harness's own times the report gives the desk's histograms over the run
+(`GET /perf/desk`, differenced): the snap-write wait inside `apply()` with its p99, the writer's queue, the surface's
+input queue and handling, and every sync run's writer holds by phase. It also gives the longest gap between frames,
+ERROR and `SQLITE_BUSY` lines in the desk's log, each run's GO p95 and the spread between runs, and for a soak, ten-minute
+windows with heap, threads and WAL size.
+
+**Adding a scenario:** write `async function name(run, { seconds })` in `lib/scenarios.mjs`, starting with
+`await run.warmUp()`, measure GOs with `run.go(door, stack)` and anything else with `run.sample(kind, {door, ms})`,
+then add it to `SCENARIOS` and `RUNNERS`, and a label for any new kind to `KIND_LABELS` in `lib/report.mjs`.
+
+**Limits.** No real USB MIDI: the pretend surface skips the operating system's MIDI layer, and on Windows the
+`javax.sound.midi` layer the hall PC uses. A frame is timed when the harness receives it, so its times include one
+loopback hop and the frame cadence (a change waits for the next frame the desk sends). A flash bound to a pad
+answers on its LED only when the press changes what the LED shows, so some presses have no answer. The times compare
+only with others taken on the same machine: a Mac's with a Mac's, a cloud container's with a container's.

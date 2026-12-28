@@ -3,6 +3,7 @@ package uk.me.cormack.lighting7.dmx
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import uk.me.cormack.lighting7.perf.DeskMetrics
 
 class ControllerTransaction(controllers: List<DmxController>) {
     // Per-universe staging. Reads fall through to the controller's own `currentValues` for any
@@ -78,12 +79,14 @@ class ControllerTransaction(controllers: List<DmxController>) {
      */
     suspend fun applySuspend(): Map<Universe, Map<Int, UByte>> {
         if (universeState.values.any { it.valuesToSet.isNotEmpty() }) {
+            val started = System.nanoTime()
             coroutineScope {
                 for (state in universeState.values) {
                     if (state.valuesToSet.isEmpty()) continue
                     launch { state.controller.setValuesSuspend(state.valuesToSet.toList()) }
                 }
             }
+            DeskMetrics.global.dmxApplyWait.record(System.nanoTime() - started)
         }
 
         return universeState.mapValues { entry ->

@@ -40,6 +40,7 @@ class MetricsReporterTest {
         metrics.wsClients.set(2)
         metrics.wsDropped("provenanceState", DeskMetrics.WsDrop.CONFLATED, 3)
         metrics.dbConnectionWait.record(5_000_000)
+        metrics.dmxApplyWait.record(3_000_000)
         metrics.gcPause(DeskMetrics.GcKind.MINOR).record(1_000_000)
         metrics.cueGo.record(12.5)
         metrics.boot(DeskMetrics.BootCache.WARM).record(4.2)
@@ -115,7 +116,7 @@ class MetricsReporterTest {
         assertEquals(
             setOf(
                 "artnet.frame.lateness", "artnet.frame.overrun", "artnet.frame.compose", "artnet.frame.send", "artnet.frame.notify",
-                "fx.tick.duration", "fx.active_effects", "ws.clients",
+                "dmx.apply.wait", "fx.tick.duration", "fx.active_effects", "ws.clients",
                 "ws.outbound.dropped", "midi.latency", "db.connection.wait", "cue.go.duration", "boot.duration", "script.cache",
                 "sync.run", "jvm.heap.used", "jvm.gc.pause", "osc.messages", "midi.queue_wait", "midi.dropped",
             ),

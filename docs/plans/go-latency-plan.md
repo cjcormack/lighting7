@@ -94,12 +94,16 @@ This plan's own, settled in writing it and not asked:
 
 ## 3. The targets
 
-| Figure | Now | Target | Session |
-|---|---|---|---|
-| Warm GO, to changed Art-Net | worst of 12, 56 ms | 95% within 55 ms, none over 75 | held by all |
-| First GO after a start, to changed Art-Net | 654 ms | within 120 ms | 4 |
-| GO beside a cue edit, to changed Art-Net | worst 142 ms | as a warm GO | 3 |
-| The next press or fader behind a GO, until it acts | worst 59 ms | 95% within 20 ms, none over 40 | 5 |
+| Figure | Now (container, §1) | Now (harness, Mac) | Target | Session |
+|---|---|---|---|---|
+| Warm GO, to changed Art-Net | worst of 12, 56 ms | 98% within 55 ms, p95 50, worst 58 ms (87 GOs) | 95% within 55 ms, none over 75 | held by all |
+| First GO after a start, to changed Art-Net | 654 ms | p50 54, worst 68 ms (15 starts) | within 120 ms | 4 |
+| GO beside a cue edit, to changed Art-Net | worst 142 ms | 98% within 55 ms, p95 46, worst 57 ms (87 GOs) | as a warm GO | 3 |
+| The next press or fader behind a GO, until it acts | worst 59 ms | fader p95 48, worst 48 ms (18); another stack's GO p95 75, worst 75 ms (18) | 95% within 20 ms, none over 40 | 5 |
+
+The harness column is session 1's baseline, taken on the operator's Mac (Apple Silicon), not the cloud container D1
+names: it compares only with other runs on that Mac, and the container figures stay as they were. See the Session 1
+results below.
 
 Each is judged on the GOs of three runs together, and the first on five starts, each within the target. *Beside an
 edit* is a GO 10 to 120 ms after a cue is saved. A GO that writes the playhead (D4) is reported apart, since it can still wait
@@ -135,7 +139,7 @@ compares nothing, since a build without it has no pretend X-Touch.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | The harness | planned | | | |
+| 1 | The harness | in review | `t3/go-latency-session-1-the-harness-stacked` | | |
 | 2 | Tracing a surface press | planned | | | |
 | 3 | A GO's reads off the writer | planned | | | |
 | 4 | A warm start | planned | | | |
@@ -180,6 +184,63 @@ the next; whoever merges the last fills its own.
   USB MIDI, no Windows MIDI layer, and a container's times compare only with each other. The Completed row for
   `AP-SOAK-HARNESS` in [`followups.md`](followups.md).
 - **Checks:** `midi.*`, `dmx.*`, `telemetry.*` and `state.*`; the script's own tests; one full run of the harness.
+
+**Session 1 results.** Taken with `scripts/soak/` on a copy of *Sleeping Beauty*, three runs of a minute per scenario
+and five starts per first-GO run, on the operator's Mac (Apple Silicon, on AC, kept awake). These compare only with
+other runs on the same Mac; the container figures in §1 stay as they are. GOs went through REST, OSC and the pretend
+X-Touch in turn: Act 1 by the show's GO, its second stack (*Carabossy Trigger*) by its own GO on layer A. A frame
+left every 25 to 35 ms in every run, so up to that much of each light figure is the wait for the next frame.
+
+| Scenario | GOs | p50 | p95 | worst | within 55 ms | p95 by run (ms) |
+|---|---|---|---|---|---|---|
+| First GO after a start | 15 | 54 | 68 | 68 | 53% | 63 / 65 / 68 |
+| Warm | 87 | 32 | 50 | 58 | 98% | 50 / 50 / 54 |
+| Beside a cue edit | 87 | 30 | 46 | 57 | 98% | 55 / 41 / 46 |
+| Behind (a fader, a flash or another stack's GO 4 ms after) | 54 | 36 | 51 | 59 | 98% | 52 / 59 / 51 |
+| Fader sweep through a crossfade | 87 | 32 | 50 | 60 | 99% | 49 / 50 / 50 |
+| Four screens re-reading | 87 | 34 | 49 | 60 | 99% | 51 / 46 / 54 |
+| Manual syncs beside GOs | 87 | 27 | 51 | 58 | 99% | 51 / 49 / 52 |
+
+- **Behind a GO, until it acts:** a fader 28 / 48 / 48 ms (p50 / p95 / worst, 18), the other stack's GO to its
+  probe 48 / 75 / 75 ms (18). The flash is a pad on this show, whose LED answers a press only when it changes what
+  it shows: 12 answered (p50 53 ms, one at 2.2 s), 6 did not within 3 s, so it is not a figure to judge by. The
+  desk's own figures behind a GO: input queue wait p95 17, worst 21 ms; a press handled p99 29 ms.
+- **Snap-write wait (D7):** p99 0.5 ms and worst 4.8 ms in the last run of each scenario (the report gives the
+  desk's figures for that run), so D7 stands.
+- **The writer:** waits for it reach the 16.8 or 33.6 ms bucket in every scenario's last run (p99 16.8 ms).
+- **Screens:** 5,184 reads, p50 6, p95 14, worst 51 ms.
+- **Sync beside GOs** (from a later run of the sync scenario alone, once it took its change; the first only fetched
+  it): the warm-up's GOs turn the show on, so a sync without `take` sends and leaves other desks' changes waiting.
+  With nothing new it answers `PUSHED` in 2.4 to 2.6 s; after a change is pushed to the repo it fetches it, leaves it
+  waiting and answers `PUSHED` in 6.6 to 6.7 s. Taking it with its review's token answers `MERGED` in 6.3 s and holds
+  the writer 548 to 555 ms at a time in `import`. No other run held it more than 2.7 ms at a time, apart from the
+  first, which sets the repo up and holds it 103 to 143 ms in `sync_state`. GOs during a sync: p95 51 ms (17), outside
+  51 ms (70); edits during 9 ms, outside 24 ms; playhead go-tos during 7 ms, outside 17 ms. Only one GO (32 ms) landed
+  inside a take in the three runs, so what the take's import does to a GO is not measured yet.
+- **A take reloads the show:** the change was a field on one busk page, and the take reloaded the whole show; while
+  it did, the copy logged its venue fixtures and a probe as missing, and FX then failed to find venue fixtures.
+  Whether a desk with its cloud does the same, or only a copy with no cloud to fetch its venue from, is not known.
+- **The log:** no ERROR and no `SQLITE_BUSY` line in any run.
+- **§6 for this session:** each scenario's three runs agree on the GO p95 within 10 ms except *beside a cue edit*,
+  whose runs spread 14 ms (55, 41 and 46 ms): with 29 GOs a run, a p95 is the second-worst GO. Recorded as missed
+  (P11).
+- **For Chris:** on this Mac the warm, first and beside-an-edit targets are already met by the baseline, so sessions 3
+  and 4 can show no gain here; the container figures in §1 are where they move. The behind-a-GO target (95% within
+  20 ms) is missed by every follower, with the fader at p95 48 ms and the other stack's GO at 75 ms.
+
+Corrections to this section, from the code:
+
+- **A stand-in cloud was not needed, but a switch was.** A running desk refuses a `file:` remote (`NOT_A_CLOUD_REPO`),
+  so `soak.localSyncRepos` lets the harness's desk take one, as the tests' `State(localSyncRepos = true)` does.
+- **The pretend X-Touch replaces platform MIDI rather than sitting beside it**, so a harness desk on the operator's
+  machine never opens a real surface; `MidiDeviceRegistry` skips its CoreMIDI debug listing for it too.
+- **The probes are on the stacks the surface drives**, Act 1 through the show's GO (the only way this show binds it),
+  so the harness keeps the playhead on Act 1 and starts the second stack by its own GO.
+- **A change to import needs a take.** With the show on (`ShowOn`, which the warm-up's GOs turn on), `POST …/sync/run`
+  without `take` leaves other desks' changes waiting, so the scenario times that fetch and then the take
+  (`take=true&expect=` the token from `GET …/sync/waiting/review`) apart.
+- **The Completed row for `AP-SOAK-HARNESS`** is in `followups.md` as planned; its note stays in
+  `after-panto-plan.md` §6 (that plan's P1).
 
 ### Session 2 — Tracing a surface press
 

@@ -12,18 +12,23 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.nanoseconds
 
 /**
- * How long one operation held the writer connection: the longest single hold in each of its phases, from
- * taking the connection to giving it back. A hold counts in the phase it began in. Covers what the
+ * How long one operation held the writer connection: the longest single hold in each of its phases, and all of
+ * them together, from taking the connection to giving it back. A hold counts in the phase it began in. Covers what the
  * operation runs in its own coroutine, not work it leaves to another scope.
  */
 class WriterHolds {
     private val nanos = ConcurrentHashMap<String, Long>()
+    private val totalNanos = ConcurrentHashMap<String, Long>()
 
     /** The longest hold of each phase that held the writer at all. */
     val longest: Map<String, Duration> get() = nanos.mapValues { it.value.nanoseconds }
 
+    /** Every hold of each phase added together. */
+    val total: Map<String, Duration> get() = totalNanos.mapValues { it.value.nanoseconds }
+
     private fun held(phase: String, forNanos: Long) {
         nanos.merge(phase, forNanos, ::maxOf)
+        totalNanos.merge(phase, forNanos, Long::plus)
     }
 
     private class Phase(val holds: WriterHolds, val name: String)

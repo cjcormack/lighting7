@@ -10,7 +10,8 @@ import java.net.URI
  * other repo with [NotACloudRepoException].
  *
  * [localRepos] lets a `file:` repo through with no credentials, which is how the tests stand a bare
- * repo in for a remote, and counts it as a GitHub repo for the move; the desk itself never sets it.
+ * repo in for a remote, and counts it as a GitHub repo for the move; a desk sets it only under the
+ * soak harness's `soak.localSyncRepos`.
  */
 class AuthResolver(
     /** The cloud's source, null when the resolver knows no cloud. */

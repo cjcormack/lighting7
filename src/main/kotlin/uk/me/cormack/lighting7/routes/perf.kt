@@ -9,8 +9,11 @@ import io.ktor.server.routing.*
 import kotlinx.serialization.Serializable
 import uk.me.cormack.lighting7.dmx.ArtNetController
 import uk.me.cormack.lighting7.midi.MidiDeviceRegistry
+import uk.me.cormack.lighting7.perf.DeskMetrics
+import uk.me.cormack.lighting7.perf.LatencyHistogramSnapshot
 import uk.me.cormack.lighting7.perf.MidiLatencySnapshot
 import uk.me.cormack.lighting7.state.State
+import java.lang.management.ManagementFactory
 
 internal fun Route.routeApiRestPerf(state: State) {
     route("/perf") {
@@ -36,6 +39,33 @@ internal fun Route.routeApiRestPerf(state: State) {
                 ),
             )
         }
+        get<DeskPerf> {
+            val metrics = DeskMetrics.global
+            val histograms = buildMap {
+                put("dmx.apply.wait", metrics.dmxApplyWait.snapshot())
+                put("db.connection.wait", metrics.dbConnectionWait.snapshot())
+                put("midi.queue_wait", metrics.midiQueueWait.snapshot())
+                put("artnet.frame.compose", metrics.artNetFrame.compose.snapshot())
+                put("artnet.frame.send", metrics.artNetFrame.send.snapshot())
+                put("artnet.frame.notify", metrics.artNetFrame.notify.snapshot())
+                for (frames in metrics.artNetUniverses) {
+                    put("artnet.frame.lateness:${frames.universe.subnet}:${frames.universe.universe}", frames.lateness.snapshot())
+                }
+                for (loop in DeskMetrics.FxLoop.entries) put("fx.tick.duration:${loop.tag}", metrics.fxTick(loop).snapshot())
+                for (kind in DeskMetrics.GcKind.entries) put("jvm.gc.pause:${kind.tag}", metrics.gcPause(kind).snapshot())
+                for ((stage, snapshot) in state.midiLatencyTracker.snapshot().buckets) put("midi.latency:$stage", snapshot)
+            }
+            call.respond(
+                DeskPerfResponse(
+                    histograms = histograms,
+                    midiDropped = metrics.midiDropped.get(),
+                    wsClients = metrics.wsClients.get(),
+                    heapUsedBytes = ManagementFactory.getMemoryMXBean().heapMemoryUsage.used,
+                    threads = ManagementFactory.getThreadMXBean().threadCount,
+                    syncRuns = metrics.recentSyncRuns(),
+                ),
+            )
+        }
         post<MidiLatencyReset> {
             state.midiLatencyTracker.reset()
             call.respond(HttpStatusCode.NoContent)
@@ -51,6 +81,9 @@ data object MidiLatency
 
 @Resource("/midi-latency/reset")
 data object MidiLatencyReset
+
+@Resource("/desk")
+data object DeskPerf
 
 @Serializable
 data class UniversePacketStats(
@@ -71,4 +104,20 @@ data class MidiLatencyResponse(
     val windowSeconds: Int,
     val histograms: MidiLatencySnapshot,
     val ports: List<MidiDeviceRegistry.PortCcRates>,
+)
+
+/**
+ * The desk's own recorders as they stand, for the soak harness to diff between two reads: every
+ * histogram is cumulative (`MetricsReporter` windows them without resetting), apart from the MIDI
+ * stages, which `POST /perf/midi-latency/reset` clears.
+ */
+@Serializable
+data class DeskPerfResponse(
+    val histograms: Map<String, LatencyHistogramSnapshot>,
+    /** Cumulative while telemetry is off; `MetricsReporter` drains it every window while on. */
+    val midiDropped: Long,
+    val wsClients: Int,
+    val heapUsedBytes: Long,
+    val threads: Int,
+    val syncRuns: List<DeskMetrics.SyncRunTiming>,
 )
