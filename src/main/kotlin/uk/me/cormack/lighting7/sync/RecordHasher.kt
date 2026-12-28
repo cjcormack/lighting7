@@ -98,6 +98,24 @@ object RecordHasher {
 
     fun fromBlobs(blobs: Map<String, String>): Map<RecordKey, RecordSnapshot> = groupBlobs(blobs)
 
+    /** [fromRef] of a tree materialised at [root]. */
+    fun fromDir(root: Path): Map<RecordKey, RecordSnapshot> {
+        val blobs = HashMap<String, String>()
+        Files.walkFileTree(root, object : SimpleFileVisitor<Path>() {
+            override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
+                val rel = root.relativize(dir).toString()
+                return if (rel == ".git" || rel in BINARY_DIRS) FileVisitResult.SKIP_SUBTREE else FileVisitResult.CONTINUE
+            }
+
+            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                val rel = root.relativize(file).toString().replace(File.separatorChar, '/')
+                if (classifyPath(rel) != PathClass.Skip) blobs[rel] = Files.readString(file)
+                return FileVisitResult.CONTINUE
+            }
+        })
+        return groupBlobs(blobs)
+    }
+
     private fun groupBlobs(blobs: Map<String, String>): Map<RecordKey, RecordSnapshot> {
         val live = mutableMapOf<RecordKey, RecordSnapshot>()
         val tombstones = mutableMapOf<RecordKey, RecordSnapshot>()

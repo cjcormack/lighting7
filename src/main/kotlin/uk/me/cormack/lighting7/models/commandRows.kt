@@ -25,8 +25,9 @@ import uk.me.cormack.lighting7.fixture.FixtureCommands
  *
  * Returns how many rows went. Must run inside a transaction. Every sync import runs it, so an
  * archive written before this session cannot bring one back.
+ * [only] judges the rows of those records and no others.
  */
-fun stripCommandRows(project: DaoProject): Int {
+fun stripCommandRows(project: DaoProject, only: RowOwners? = null): Int {
     val index = CommandIndex.of(project)
     val rig = RigScope.of(project)
     val patches = rig.patches().toList()
@@ -48,7 +49,7 @@ fun stripCommandRows(project: DaoProject): Int {
     }
 
     var stripped = 0
-    val looks = DaoLook.find { DaoLooks.project eq project.id }.map { it.id }
+    val looks = DaoLook.find { DaoLooks.project eq project.id }.filter { only == null || it.uuid in only.looks }.map { it.id }
     if (looks.isNotEmpty()) {
         DaoLookRow.find { DaoLookRows.look inList looks }
             .filter {
@@ -61,7 +62,7 @@ fun stripCommandRows(project: DaoProject): Int {
             .filter { namedCommand(it.targetType, it.targetKey, it.attribute) }
             .forEach { it.delete(); stripped++ }
     }
-    val templates = DaoPalette.find { DaoPalettes.project eq project.id }.map { it.id }
+    val templates = DaoPalette.find { DaoPalettes.project eq project.id }.filter { only == null || it.uuid in only.palettes }.map { it.id }
     if (templates.isNotEmpty()) {
         DaoPaletteRow.find { DaoPaletteRows.palette inList templates }
             .filter { namedCommand(it.targetType, it.targetKey, it.attribute) }
@@ -70,7 +71,7 @@ fun stripCommandRows(project: DaoProject): Int {
             .filter { namedCommand(null, null, it.attribute) }
             .forEach { it.delete(); stripped++ }
     }
-    val cues = DaoCue.find { DaoCues.project eq project.id }.map { it.id }
+    val cues = DaoCue.find { DaoCues.project eq project.id }.filter { only == null || it.uuid in only.cues }.map { it.id }
     if (cues.isNotEmpty()) {
         DaoCueAttributeAssignment.find { DaoCueAttributeAssignments.cue inList cues }
             .filter {

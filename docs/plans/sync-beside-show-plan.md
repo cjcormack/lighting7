@@ -135,10 +135,10 @@ A session that misses its target records the figure here and asks Chris before g
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | A reload finds what was running | in review | `claude/nice-gauss-qsrrux` | [#634](https://github.com/cjcormack/lighting7/pull/634) | 87929ca0 |
-| 2 | An edit during a sync is kept | in review | `claude/modest-rubin-xt9vmv` | [#635](https://github.com/cjcormack/lighting7/pull/635) | 058b6e01 |
-| 3 | Reading off the write connection | in review | `claude/sleepy-hypatia-0whx46` | | |
-| 4 | Pull only what changed | planned | | | |
+| 1 | A reload finds what was running | merged | `claude/nice-gauss-qsrrux` | [#634](https://github.com/cjcormack/lighting7/pull/634) | 87929ca0 |
+| 2 | An edit during a sync is kept | merged | `claude/modest-rubin-xt9vmv` | [#635](https://github.com/cjcormack/lighting7/pull/635) | 058b6e01 |
+| 3 | Reading off the write connection | merged | `claude/sleepy-hypatia-0whx46` | [#638](https://github.com/cjcormack/lighting7/pull/638) | 46a0a3b8 |
+| 4 | Pull only what changed | in review | `claude/nifty-pasteur-i3wo7n` | | |
 | 5 | Sending without taking | planned | | | |
 | 6 | Changes that wait | planned | | | |
 | 7 | Auto-sync during a show | planned | | | |
@@ -294,6 +294,40 @@ The container was busier for the runs before, and for 5 of the 15 after, which i
   `docs/dmx-engineering.md`, which lists what reloads.
 - **Checks:** the full `./gradlew test` locally; the hold for 1, 10 and 100 changed cues on *Sleeping Beauty*, recorded
   here.
+
+Found in doing it:
+
+- **Undo's restore lacked more than the list above.** It did not write the curtain time or interval length, and it took
+  a live entry off its stack before a refusal could still roll back. A pull lets go of entries only once nothing can refuse it.
+- **More takes the whole import than P5 lists.** Also: a record the tree keeps that names one it takes away; a row the
+  import's own passes would change or refuse; a project that is not a show, or whose origin moved. After writing, each
+  record is read back and compared with the tree, and a difference is a refusal.
+- **A clashing cue number brings its rival with it**, or the pull would settle the clash by whichever entry changed.
+- **Some of the operator's edits leave the undo history.** A record the pull adds or takes away, or whose rows both
+  changed, leaves every entry that held it, since no undo of it could keep the pull's. The rest stay.
+- **An edit that adds a record naming one the pull takes away** restarts the run too, though the pull doesn't touch it.
+- **A live light whose address a pull changes goes dark at its new address until its cue's next GO**, unless the pull
+  changes that cue too. The fixtures rebuild as for the address edited by hand, which does the same; the reload used
+  to bring the light up there.
+- **A pulled tempo retunes the running clock only if no stack is running**, the operator's choice (2026-12-27). While
+  one runs, the tempo applies at the next load. A tap is saved as the tempo, so a retune would bring another desk's
+  tap into the show.
+- **The reload also did what `KindEffects` did not**: it compiled a pulled trigger's script before the first GO, and
+  registered a pulled FX definition before a held pad used it. A pull now does both.
+- **An entry moved to another stack leaves its old one as a removed entry does**, detached and its standby dropped.
+  Undo lacked this too.
+
+The longest single hold, on a copy of *Sleeping Beauty* with a cue live, syncing with a local repo in the cloud
+container. Each changed cue has a new note and one changed level row's order. It is the `import` phase every time.
+*Whole import* is the same pull from a desk one format behind, which also reloads the show; it has two runs a size.
+
+| Changed cues | Record by record | Whole import |
+|---|---|---|
+| 1 (8 runs) | 24 to 64 ms | 1,595 to 1,599 ms |
+| 10 (7 runs) | 44 to 95 ms | 1,347 to 2,277 ms |
+| 100 (7 runs) | 217 to 419 ms | 1,245 to 1,597 ms |
+
+**100 cues at once passes the 100 ms limit**, which P6 allows for a large set.
 
 ### Session 5 — Sending without taking
 

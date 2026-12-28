@@ -1,11 +1,17 @@
 package uk.me.cormack.lighting7.history
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import org.jetbrains.exposed.v1.core.Column
+import org.jetbrains.exposed.v1.core.dao.id.IntIdTable
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.inList
+import org.jetbrains.exposed.v1.dao.entityCache
 import org.jetbrains.exposed.v1.dao.flushCache
 import org.jetbrains.exposed.v1.exceptions.ExposedSQLException
+import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.slf4j.LoggerFactory
@@ -15,10 +21,19 @@ import uk.me.cormack.lighting7.models.DaoCueStackEntries
 import uk.me.cormack.lighting7.models.DaoCueStacks
 import uk.me.cormack.lighting7.models.DaoCueStackEntry
 import uk.me.cormack.lighting7.models.DaoCues
+import uk.me.cormack.lighting7.models.EntryPlace
+import uk.me.cormack.lighting7.models.entriesOf
 import uk.me.cormack.lighting7.routes.EntryRemoval
 import uk.me.cormack.lighting7.routes.removeEntries
 import uk.me.cormack.lighting7.routes.stageContent
+import uk.me.cormack.lighting7.sync.CommittedShow
+import uk.me.cormack.lighting7.sync.CueNumberClash
+import uk.me.cormack.lighting7.sync.EditLanded
 import uk.me.cormack.lighting7.sync.ImportError
+import uk.me.cormack.lighting7.sync.PulledChanges
+import uk.me.cormack.lighting7.show.Show
+import uk.me.cormack.lighting7.sync.SyncDispositions
+import uk.me.cormack.lighting7.sync.dto.SpeedMasterJson
 import uk.me.cormack.lighting7.sync.RecordFolders
 import uk.me.cormack.lighting7.sync.jsonObjectOrNull
 import uk.me.cormack.lighting7.models.DaoProject
@@ -102,13 +117,15 @@ internal class RecordRestorer(private val state: State) {
                     if (!scriptsAllowed && targets.keys.any { it.tableName in SCRIPT_FOLDERS }) return@transaction Outcome.ScriptsRefused
                     val folders = targets.keys.mapTo(HashSet()) { it.tableName }
                     val before = exportFolders(projectId, folders)
-                    val stageBefore = if (current) heldStage(project, targets) else emptyMap()
+                    val stageBefore = if (current) heldStage(project, before, targets) else emptyMap()
+                    val leaving = if (current) leavingEntries(before, targets) else emptyList()
                     val clashesBefore = venueClashes(project, targets)
                     ProjectImporter(state).restore(project, targets, keepRowIds = false)
                     TransactionManager.current().flushCache()
                     newClash(project, targets, clashesBefore)?.let { throw BlockedException(it) }
                     val after = exportFolders(projectId, folders)
                     verifyBroughtBack(before, targets, after)?.let { throw BlockedException(it) }
+                    detach(leaving)
                     val playhead = project.activeStackId
                     for (key in targets.keys.filter { it.tableName == RecordFolders.CUE_STACKS }) {
                         val stack = DaoCueStack.find { DaoCueStacks.uuid eq key.uuid }.firstOrNull { it.project.id == project.id } ?: continue
@@ -207,21 +224,22 @@ internal class RecordRestorer(private val state: State) {
                     }
                     origin.entryIds = ready.entries.map { it.id }
                     val before = ready.targets.keys.associateWith { state.history.recordOf(projectId, it) }
-                    val stageBefore = if (current) heldStage(project, ready.targets) else emptyMap()
-                    // The entries it takes away leave their stacks as *Remove from stack* does: a live one
-                    // detached, so its stack plays on from where it stood.
+                    val stageBefore = if (current) heldStage(project, before, ready.targets) else emptyMap()
+                    val leaving = if (current) leavingEntries(before, ready.targets) else emptyList()
                     val removal = removeEntries(
                         state, project,
                         ready.targets.filter { it.key.tableName == RecordFolders.CUE_STACK_ENTRIES && it.value == null }.keys
                             .mapNotNull { key -> DaoCueStackEntry.find { DaoCueStackEntries.uuid eq key.uuid }.firstOrNull { it.stack.project.id == project.id } },
+                        detach = false,
                     )
                     val clashesBefore = venueClashes(project, ready.targets)
                     ProjectImporter(state).restore(project, ready.targets)
                     TransactionManager.current().flushCache()
                     newClash(project, ready.targets, clashesBefore)?.let { throw BlockedException(it) }
                     verify(projectId, ready.targets)?.let { throw BlockedException(it) }
-                    // Nothing below can refuse the undo, so a stack is stopped only once it surely goes.
-                    playheadCleared = stopLeavingStacks(project, ready.targets, current, bands)
+                    // Nothing below can refuse the undo, so the running stacks hear of it only now.
+                    detach(leaving)
+                    playheadCleared = stopLeavingStacks(project, before, ready.targets, current, bands)
                     val stageChanged = stageBefore.filter { (cueId, content) -> DaoCue.findById(cueId)?.stageContent() != content }.keys
                     applied = Applied(ready.targets, before, removal, stageChanged)
                     Outcome.Done(ready.entries)
@@ -238,6 +256,153 @@ internal class RecordRestorer(private val state: State) {
             runEffects(projectId, current, WriteOrigin(caller, window, kind = kind), done)
         }
         return outcome
+    }
+
+    /**
+     * What [putIn] did: the cue numbers it settled, and [settle], which gives the running show the changes.
+     * [settle] does nothing and answers false where the show now running was loaded since [putIn] began: it
+     * may have read the project from before them, so it must be reloaded.
+     */
+    class PutIn(val numberClashes: List<CueNumberClash>, internal val settle: suspend () -> Boolean)
+
+    /**
+     * Another desk's [changes] put in, in one transaction under a [WriteOrigin.pull] origin: the records
+     * upserted and taken away as an undo's are, with the row ids they have, and everything else in the show
+     * left alone. [check] is given the records as they stand and may throw to stop it. Null, with nothing
+     * changed on the desk or on stage, where a record would not land as [changes] hold it.
+     */
+    fun putIn(projectId: Int, origin: WriteOrigin, changes: PulledChanges, check: (Map<RecordKey, RecordImage>) -> Unit): PutIn? {
+        val targets = changes.targets
+        if (targets.isEmpty()) return PutIn(emptyList()) { true }
+        val show = runningShowOf(projectId)
+        val current = show != null
+        val importer = ProjectImporter(state)
+        var playheadCleared = false
+        val bands = HashMap<Int, Boolean>()
+        lateinit var applied: Applied
+        val clashes = try {
+            WriteOrigin.with(origin) {
+                transaction(state.database) {
+                    val project = DaoProject.findById(projectId) ?: return@transaction null
+                    val before = recordsOf(projectId, targets.keys)
+                    check(before)
+                    val stageBefore = if (current) heldStage(project, before, targets) else emptyMap()
+                    val leaving = if (current) leavingEntries(before, targets) else emptyList()
+                    val removal = removeEntries(
+                        state, project,
+                        targets.filter { it.key.tableName == RecordFolders.CUE_STACK_ENTRIES && it.value == null }.keys
+                            .mapNotNull { key -> before[key]?.let { DaoCueStackEntry.findById(it.rowId) } },
+                        detach = false,
+                    )
+                    val clashes = importer.restore(project, targets, keepRowIds = false)
+                    TransactionManager.current().flushCache()
+                    val rigMoved = targets.any { (key, image) ->
+                        key.tableName in RecordFolders.RIG && KindEffects.rigReach(key, before[key], image) == KindEffects.RigReach.REBUILD
+                    }
+                    if (importer.needsImportPasses(project, targets, rigMoved)) throw NotAsPulled("its rows need the import's own passes")
+                    TransactionManager.current().flushCache()
+                    TransactionManager.current().entityCache.clearReferrersCache()
+                    val after = recordsOf(projectId, targets.keys)
+                    // An entry that lost its number to another is meant to differ.
+                    val renumbered = clashes.mapTo(HashSet()) { it.entryUuid }
+                    for ((key, target) in targets) {
+                        val held = after[key]?.let { CommittedShow.hashOf(key, it) }
+                        if (held != target?.hash && !(held != null && key.uuid.toString() in renumbered)) {
+                            throw NotAsPulled("$key would not be left as it was sent")
+                        }
+                    }
+                    // Nothing below can refuse it, so the running stacks hear of it only now.
+                    detach(leaving)
+                    playheadCleared = stopLeavingStacks(project, before, targets, current, bands)
+                    val stageChanged = stageBefore.filter { (cueId, content) -> DaoCue.findById(cueId)?.stageContent() != content }.keys
+                    applied = Applied(targets.keys.associateWith { after[it] }, targets.keys.associateWith { before[it] }, removal, stageChanged)
+                    clashes
+                }
+            }
+        } catch (e: Exception) {
+            if (e is EditLanded || e is CancellationException) throw e
+            log.info("Project {}: the pulled changes cannot go in record by record: {}", projectId, e.message)
+            return null
+        } ?: return null
+        val done = applied
+        return PutIn(clashes) {
+            val running = runningShowOf(projectId)
+            if (running != null && running !== show) return@PutIn false
+            val live = running != null
+            if (state.showOrNull != null) {
+                announceStacks(projectId, live, playheadCleared, bands)
+                runEffects(projectId, live, origin, done)
+                if (live) {
+                    retuneIfIdle(running, done)
+                    if (targets.keys.any { it.tableName == RecordFolders.SCRIPTS || it.tableName == RecordFolders.CUE_TRIGGERS }) {
+                        running.prewarmCueScriptsInBackground()
+                    }
+                }
+                val runs = targets.filterKeys { it.tableName == RecordFolders.SHOW_RUNS }
+                if (runs.isNotEmpty()) {
+                    if (live) runs.filterValues { it != null }.keys.forEach { state.show.showRunRecorder.runEdited(it.uuid) }
+                    state.show.fixtures.showRunsChanged(projectId)
+                }
+            }
+            true
+        }
+    }
+
+    /** The show running [projectId], or null while another project's is, or none. */
+    private fun runningShowOf(projectId: Int): Show? =
+        if (state.projectManager.currentProjectOrNull?.id?.value != projectId) null
+        else state.showOrNull?.takeIf { it.project.id.value == projectId }
+
+    /** The clocks take each tempo a pull changed, unless a stack is running: then it waits for the next load. */
+    private fun retuneIfIdle(show: Show, done: Applied) {
+        if (show.cueStackManager.getActiveStackIds().isNotEmpty()) return
+        for ((key, image) in done.targets) {
+            if (key.tableName != RecordFolders.SPEED_MASTERS || image == null) continue
+            val was = done.before[key]?.let { canonicalDecode(SpeedMasterJson.serializer(), it.json) } ?: continue
+            if (canonicalDecode(SpeedMasterJson.serializer(), image.json).bpm != was.bpm) show.adoptStoredBpm(key.uuid)
+        }
+    }
+
+    /** An entry a restore takes out of its stack, and where it stands in it. */
+    private class LeavingEntry(val stackId: Int, val entryId: Int, val place: EntryPlace)
+
+    /** The entries [targets] take away or move to another stack, as they stand before the restore. */
+    private fun leavingEntries(before: Map<RecordKey, RecordImage?>, targets: Map<RecordKey, RecordImage?>): List<LeavingEntry> {
+        val entries = targets.keys.filter { it.tableName == RecordFolders.CUE_STACK_ENTRIES }.mapNotNull { key ->
+            val was = before[key] ?: return@mapNotNull null
+            if (KindEffects.stackOf(was) == targets[key]?.let(KindEffects::stackOf)) null else DaoCueStackEntry.findById(was.rowId)
+        }
+        val leaving = entries.mapTo(HashSet()) { it.id.value }
+        return entries.groupBy { it.stack }.flatMap { (stack, gone) ->
+            val list = entriesOf(stack)
+            val survivors = list.map { it.id.value }.filterTo(HashSet()) { it !in leaving }
+            gone.map { LeavingEntry(stack.id.value, it.id.value, EntryPlace.of(it, list, survivors)) }
+        }
+    }
+
+    /** A running stack whose live entry is one of [leaving] keeps its cue, and plays on from where the entry stood. */
+    private fun detach(leaving: List<LeavingEntry>) =
+        leaving.forEach { state.show.cueStackManager.detachEntry(it.stackId, it.entryId, it.place) }
+
+    /** A pulled record that would not land as the other desk wrote it. */
+    private class NotAsPulled(message: String) : RuntimeException(message)
+
+    /** The records of [keys] as [projectId] holds them now, read by row. */
+    private fun recordsOf(projectId: Int, keys: Set<RecordKey>): Map<RecordKey, RecordImage> {
+        val rows = keys.groupBy({ it.tableName }, { it.uuid }).mapNotNull { (folder, uuids) ->
+            if (folder == SyncDispositions.PROJECT_FOLDER) return@mapNotNull folder to null
+            val table = SyncDispositions.recordTableOf(folder) as IntIdTable
+
+            @Suppress("UNCHECKED_CAST") // Every portable table's `uuid` is one.
+            val uuid = table.columns.single { it.name == "uuid" } as Column<UUID>
+            val ids = uuids.chunked(IDS_AT_ONCE).flatMapTo(HashSet()) { some ->
+                table.select(table.id).where { uuid inList some }.map { it[table.id].value }
+            }
+            (folder to ids).takeIf { ids.isNotEmpty() }
+        }.toMap()
+        val sink = MapSink()
+        if (rows.isNotEmpty()) ProjectExporter(state).exportRows(projectId, rows, sink)
+        return sink.images.filterKeys { it in keys }
     }
 
     /** A refusal the transaction threw, as an [Outcome.Blocked]; anything else is rethrown. */
@@ -283,13 +448,13 @@ internal class RecordRestorer(private val state: State) {
      * What *Update stage* would send of each held cue [targets] touch — its own record or a child's —
      * before the restore, so a cue is marked edited since GO only when that moves, as a cue PATCH marks it.
      */
-    private fun heldStage(project: DaoProject, targets: Map<RecordKey, RecordImage?>): Map<Int, Any> {
+    private fun heldStage(project: DaoProject, before: Map<RecordKey, RecordImage?>, targets: Map<RecordKey, RecordImage?>): Map<Int, Any> {
         val held = state.show.cueStackManager.holds.heldCueIds()
         if (held.isEmpty()) return emptyMap()
         val uuids = targets.flatMap { (key, image) ->
             when (key.tableName) {
                 RecordFolders.CUES -> listOf(key.uuid)
-                in RecordFolders.CUE_CHILDREN -> listOfNotNull(image, state.history.recordOf(project.id.value, key))
+                in RecordFolders.CUE_CHILDREN -> listOfNotNull(image, before[key])
                     .mapNotNull { it.jsonObjectOrNull()?.string("cueUuid")?.let(::uuidOrNull) }
                 else -> emptyList()
             }
@@ -368,18 +533,18 @@ internal class RecordRestorer(private val state: State) {
      */
     private fun stopLeavingStacks(
         project: DaoProject,
+        records: Map<RecordKey, RecordImage?>,
         targets: Map<RecordKey, RecordImage?>,
         current: Boolean,
         bands: MutableMap<Int, Boolean>,
     ): Boolean {
-        val manager = state.show.cueStackManager
         val before = project.activeStackId
         for ((key, image) in targets.filter { it.key.tableName == RecordFolders.CUE_STACKS }) {
-            val id = state.history.recordOf(project.id.value, key)?.rowId ?: continue
+            val id = records[key]?.rowId ?: continue
             if (image == null) {
                 if (current) {
-                    manager.deactivateStack(id, state)
-                    manager.forgetStack(id)
+                    state.show.cueStackManager.deactivateStack(id, state)
+                    state.show.cueStackManager.forgetStack(id)
                 }
                 if (project.activeStackId == id) project.activeStackId = null
             } else {
@@ -424,6 +589,8 @@ internal class RecordRestorer(private val state: State) {
 
     companion object {
         private val log = LoggerFactory.getLogger(RecordRestorer::class.java)
+
+        private const val IDS_AT_ONCE = 500
 
         /** A folder's table as SQLite names it in a constraint failure. */
         private val TABLE_HINTS = mapOf(

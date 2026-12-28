@@ -65,8 +65,11 @@ class WriteOrigin(
     val requestId: String = nextRequestId(),
     val kind: Kind = Kind.TRACKED,
 ) : AbstractCoroutineContextElement(Key), ThreadContextElement<WriteOrigin?> {
-    /** [UNTRACKED] marks code that must take no step whoever set it off — a project switch or reload. */
-    enum class Kind { TRACKED, UNDO, REDO, UNTRACKED }
+    /**
+     * [UNTRACKED] marks code that must take no step whoever set it off — a project switch or reload.
+     * [PULL] is untracked too: another desk's changes, put in record by record.
+     */
+    enum class Kind { TRACKED, UNDO, REDO, UNTRACKED, PULL }
 
     /** The origin this one was made under: a door that sets off code with an origin of its own is still the door. */
     internal val outer: WriteOrigin? = current()
@@ -141,6 +144,9 @@ class WriteOrigin(
 
         /** An origin under which nothing is tracked, for code a gesture sets off that is no gesture itself. */
         fun untracked() = WriteOrigin(HistorySource.DESK, kind = Kind.UNTRACKED)
+
+        /** The origin of another desk's changes as they go in, which the entries give way to and outlive. */
+        fun pull() = WriteOrigin(HistorySource.DESK, kind = Kind.PULL)
 
         /** The origin of the write running on this thread, or null for an untracked one. */
         fun current(): WriteOrigin? = current.get()

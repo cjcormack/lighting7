@@ -648,8 +648,10 @@ the reserved trigger channel under *Run against*).
 
 ## Handing the rig from one show to the next
 
-A project switch and a **reload** (the current project again — a sync pull, a venue Update, Detach,
-Extract, a venue's Discard all reload through `ProjectManager.switchProject`) tear the whole `Show`
+A project switch and a **reload** (the current project again — a venue Update, Detach, Extract, a venue's
+Discard, a restored snapshot, and a sync pull that had to be imported whole all reload through
+`ProjectManager.switchProject`; any other pull puts its records into the running show, `docs/sync-engineering.md`
+§"Pull → DB") tear the whole `Show`
 down and build another. The rule both keep: a channel goes from its old value to its new one **without
 a frame at zero** unless zero is where the next show puts it.
 
@@ -664,7 +666,7 @@ a frame at zero** unless zero is where the next show puts it.
   listener, which takes the read lock — before its block can build the successors. Every patch-edit
   rebuild takes the same path.
 - **A reload is asked for, never inferred.** `switchProject(id, reload = true)` is passed by the
-  callers that changed the current project's rows underneath it — a sync pull
+  callers that changed the current project's rows underneath it — a sync pull imported whole
   (`RemoteSyncEngine.reloadShowIfActive`), a venue Update, Detach, Extract (REST and MCP) and a
   venue's Discard. Every other switch to the current project — `POST /set-current`, MCP's
   `switch_project` — is a clean restart: the switch rules below, with the project's own parks as
@@ -695,8 +697,7 @@ a frame at zero** unless zero is where the next show puts it.
   universe the reloaded project no longer has is left dark. Each resume step is guarded on its own, so
   one that fails is logged and the rest still run, and the freeze is always lifted. FX restart
   their phase; cues applied outside a stack (`apply_cue`) are not brought back. The carry names stacks, entries,
-  standbys and loose cues by row id, which every import into the live show keeps: a sync pull or merge, an applied
-  conflict, a snapshot restore and a venue's Discard replace the show's records but give each its id back
+  standbys and loose cues by row id, which every import into the live show keeps: a pull or merge imported whole, a snapshot restore and a venue's Discard replace the show's records but give each its id back
   (`docs/sync-engineering.md` §"Importer modes"). A live cue the import deleted is logged as not found and fades out. The desk selection, encoder bank, busk page, hand
   and the programmer's scenery stay (`State`'s project collector skips their clears on
   `ProjectChangedEvent.reload`), each pruned of what the reload removed.
@@ -705,8 +706,8 @@ Regression coverage: `dmx/ControllerHandoverTest` (freeze, `awaitClosed`, no old
 successor's first), `state/ProjectReloadCarryTest` (a reload with a cue, the programmer, an FX
 and a park; a crossfaded change and a release; a dropped park handed down; standby and Locate carried;
 the selection pruned; a same-id switch without `reload` a clean start; a switch between two projects
-that park), `state/ImportDuringShowTest` (a pull, a merge, an applied conflict, a snapshot restore and a Discard
-into a running show) and `venue/VenueHoldTest` (an Update that lifts the hold starts from the wire, not the
+that park), `state/ImportDuringShowTest` (a snapshot restore, a Discard and a whole import into a running
+show, and a pull, a merge and an applied conflict that leave it running) and `venue/VenueHoldTest` (an Update that lifts the hold starts from the wire, not the
 held composition).
 
 ## Parking

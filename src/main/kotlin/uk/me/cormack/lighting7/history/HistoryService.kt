@@ -190,7 +190,7 @@ class HistoryService(
 
     /**
      * Apply a committed [staged] diff: the cache takes it, and it becomes an entry (a tracked origin),
-     * is rebased into the journal (no origin, D14), or marks the entries an undo or redo put back.
+     * is rebased into the journal (no origin, D14, or a pull's), or marks the entries an undo or redo put back.
      */
     internal fun commit(staged: Staged) {
         val origin = staged.origin
@@ -219,6 +219,10 @@ class HistoryService(
                     origin == null || origin.kind == WriteOrigin.Kind.UNTRACKED -> {
                         if (history.entries.isNotEmpty()) moved = true
                         rebase(projectId, history, changes)
+                    }
+                    origin.kind == WriteOrigin.Kind.PULL -> {
+                        if (history.entries.isNotEmpty()) moved = true
+                        rebasePull(history, changes)
                     }
                     origin.kind == WriteOrigin.Kind.TRACKED -> {
                         moved = true
@@ -331,19 +335,52 @@ class HistoryService(
             clearLocked(projectId, history, BACKGROUND_REASON)
             return
         }
+        for (change in changes) if (!patchInto(history, change)) return unmergeable(projectId, history, change)
+        dropNoOps(history)
+    }
+
+    /**
+     * A pull's [changes], which never clear the history: each is patched into the entries as [rebase]
+     * does, and a record it adds, takes away or changes where an entry changed the same array leaves every
+     * entry instead. All of them, since an undo of one alone would put back what the pull replaced.
+     */
+    private fun rebasePull(history: ProjectHistory, changes: List<Change>) {
+        if (history.entries.isEmpty()) return
+        val sizes = history.entries.associate { it.id to it.changes.size }
         for (change in changes) {
-            val from = change.before!!.jsonObjectOrNull() ?: continue
-            val to = change.after!!.jsonObjectOrNull() ?: continue
-            val fields = (from.keys + to.keys).filterTo(mutableSetOf()) { from[it] != to[it] }
-            if (fields.isEmpty()) continue
-            for (entry in history.entries) {
-                val held = entry.changes[change.key] ?: continue
-                val before = held.before?.let { patch(it, change.key.tableName, from, to, fields) ?: return unmergeable(projectId, history, change) }
-                val after = held.after?.let { patch(it, change.key.tableName, from, to, fields) ?: return unmergeable(projectId, history, change) }
-                held.before = before
-                held.after = after
+            if (change.before == null || change.after == null || !patchInto(history, change)) {
+                history.entries.forEach { it.changes.remove(change.key) }
             }
         }
+        dropNoOps(history)
+        val records = history.records.orEmpty()
+        for (entry in history.entries) {
+            if (entry.changes.size != sizes[entry.id]) entry.label = entry.givenLabel ?: RecordLabeler.label(entry.records) { records[it] }
+        }
+    }
+
+    /** Patch [change], of a record that stood before and after it, into every entry holding it; false, with none patched, where one cannot take it. */
+    private fun patchInto(history: ProjectHistory, change: Change): Boolean {
+        val from = change.before!!.jsonObjectOrNull() ?: return true
+        val to = change.after!!.jsonObjectOrNull() ?: return true
+        val fields = (from.keys + to.keys).filterTo(mutableSetOf()) { from[it] != to[it] }
+        if (fields.isEmpty()) return true
+        val folder = change.key.tableName
+        val patched = history.entries.mapNotNull { it.changes[change.key] }.map { held ->
+            Triple(
+                held,
+                held.before?.let { patch(it, folder, from, to, fields) ?: return false },
+                held.after?.let { patch(it, folder, from, to, fields) ?: return false },
+            )
+        }
+        for ((held, before, after) in patched) {
+            held.before = before
+            held.after = after
+        }
+        return true
+    }
+
+    private fun dropNoOps(history: ProjectHistory) {
         for (entry in history.entries) entry.changes.values.removeAll { it.isNoOp }
         history.entries.removeAll { it.changes.isEmpty() }
     }
@@ -709,7 +746,7 @@ class HistoryService(
          * The folders whose records link to others by uuid, as foreign keys do: the restorable ones but a
          * binding and a surface job, whose payloads are tolerant of a record gone (sync v11).
          */
-        private val LINKING_FOLDERS: Set<String> by lazy {
+        internal val LINKING_FOLDERS: Set<String> by lazy {
             RESTORABLE_FOLDERS - RecordFolders.CONTROL_SURFACE_BINDINGS - RecordFolders.SURFACE_JOBS
         }
 

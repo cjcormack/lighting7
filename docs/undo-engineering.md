@@ -180,9 +180,15 @@ changed is patched into the `before` and `after` images of every entry holding t
 images re-hashed. A later conflict check then sees the record as the entry left it, and an undo would
 not put the field back. A scalar is set in both images; an array (a Look's rows, a group's members) is
 set only in an image that held the value the write replaced, since one the entry itself changed cannot
-be merged. That, and an untracked add or delete of a record (none is known today), clears the project's
-history and logs why. A change the rebase leaves as it began drops out of its entry — a tracked tempo
+be merged. That, and an untracked add or delete of a record, clears the project's history and logs why:
+none is known today but a pull's, which never clears it (below). A change the rebase leaves as it began drops out of its entry — a tracked tempo
 edit the flush then undoes leaves nothing to undo.
+
+**A pull is an untracked write of its own kind** (`WriteOrigin.Kind.PULL`): it takes no step, and it is rebased
+without ever clearing. A record it adds, takes away, or changes in an array an entry changed too leaves every entry
+that held it, since undoing any one of them would put back what the pull replaced. An entry left with nothing goes,
+and one left with fewer records is named again. So ⌘Z after a pull takes back the operator's last edit that
+still stands, and never the pull.
 
 ### Clear points (D5)
 
@@ -192,14 +198,14 @@ callers:
 
 | Where | Reason |
 |---|---|
-| `ProjectImporter.replaceFromWorkingTree` (a sync pull, a conflict resolution) | *Pulled from the sync repo* |
+| `ProjectImporter.replaceFromWorkingTree` (a sync pull or merge that had to be imported whole, sync-engineering.md §"Pull → DB") | *Pulled from the sync repo* |
 | … from `VenueVersions` discard | *Venue draft discarded* |
 | `SnapshotRestore.restore`, after its import commits (`ProjectImporter.replaceInTransaction`, which leaves the clear to its caller) | *Restored a snapshot* |
 | `VenueUpdate.update`, `VenueAttach.attach`, `VenueDetach.detach`, `VenueExtract.extract` (not on a dry run) | *Venue updated*, *Attached to a venue*, *Detached from its venue*, *Venue extracted* |
 | `deleteProjectRows` | the history is forgotten, not cleared |
 
-Two clear points with nothing between them within five seconds are one rule — a pull's untracked
-rewrite clears, and the pull itself then clears again. Clear points drop show entries only; the
+Two clear points with nothing between them within five seconds are one rule — a whole import's untracked
+rewrite clears, and the import itself then clears again. Clear points drop show entries only; the
 programmer's steps follow their own rules (a reload keeps them, a switch drops them).
 
 ## Reading it
@@ -305,8 +311,8 @@ since GO.
 commit marks undone or standing in the same step that moves the cache (`HistoryService.commit`), so a
 reader never sees the records moved and the entry not; one whose records already stood where it put
 them writes nothing, and is marked after (`HistoryService.mark`). Entries it takes away leave their
-stacks through `removeEntries`, as *Remove from stack* does, so a live one is detached and its stack plays
-on from where it stood. `ProjectImporter.restore` then deletes, in reverse foreign-key order, each other
+stacks through `removeEntries`, as *Remove from stack* does. A live one it takes away or moves to another
+stack is detached, once nothing can refuse the undo, and its stack plays on from where it stood. `ProjectImporter.restore` then deletes, in reverse foreign-key order, each other
 record whose target is absent, with its embedded children; then it upserts the rest through the
 importer's own per-kind code in `UPSERT` mode (sync-engineering.md §"Importer modes"), freeing the
 explicit numbers it writes first — and every unique key or name it rewrites (a patch's key; a group's,

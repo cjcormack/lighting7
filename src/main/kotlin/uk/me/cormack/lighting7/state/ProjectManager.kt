@@ -117,8 +117,8 @@ class ProjectManager(
      * Switch to a different project at runtime — or, with [reload], rebuild the current one.
      *
      * [reload] is for the callers that changed the current project's rows underneath it and must
-     * bring the live show onto them: a sync pull, a venue Update, Detach, Extract, a venue's
-     * Discard. It carries the running show across ([ShowCarry], [Show.resume]): the rig holds its
+     * bring the live show onto them: a sync pull imported whole, a venue Update, Detach, Extract, a
+     * venue's Discard. It carries the running show across ([ShowCarry], [Show.resume]): the rig holds its
      * levels and the live cues, the programmer and hand-run effects come back. Only valid for the
      * current project; otherwise it is an ordinary switch. Every other caller — `set-current`,
      * MCP's `switch_project` — gets a clean start even on the current project: everything stops,
@@ -149,8 +149,8 @@ class ProjectManager(
 
         val previousProjectId = _currentProject?.id?.value
 
-        // Reloading the project that is already current — a sync pull, a venue Update, Detach,
-        // Extract, a venue's Discard — rebuilds the show from the database but must not take the rig
+        // Reloading the project that is already current — a sync pull imported whole, a venue Update,
+        // Detach, Extract, a venue's Discard — rebuilds the show from the database but must not take the rig
         // through zero: the successor starts on this show's last frame and brings back what it was
         // running ([ShowCarry], [Show.resume]). Captured before the teardown stops anything but the
         // show-time recorder, which first handles every event it was sent so its carry has them all.

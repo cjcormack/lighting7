@@ -45,8 +45,8 @@ import java.util.UUID
  * What an undo or redo sets off once it has committed (undo plan §5, D9): for each folder it put back,
  * what the write it reverses ran, through the routes' own after-commit helpers — the change frames,
  * and on the live project the runtime: a Look or palette republished to every live cue and the
- * programmer, one taken away released, a cue taken away let go, an entry taken away detached and its
- * standby dropped, a held cue whose stage content moved marked edited since GO, every stack it
+ * programmer, one taken away released, a cue taken away let go, the standby of an entry taken away or
+ * moved to another stack dropped, a held cue whose stage content moved marked edited since GO, every stack it
  * touched restamped and its run state published, the fixtures reloaded for a change to the rig, the
  * parks for a park, the speed masters, the FX registry and the binding cache for theirs.
  *
@@ -124,6 +124,16 @@ internal object KindEffects {
             state.show.dropRefusedParks()
         }
 
+        // Before the republishes below, whose effects may be of these definitions and on these masters.
+        touched(RecordFolders.FX_DEFINITIONS).takeIf { it.isNotEmpty() }?.let { definitions ->
+            if (current) reregister(state, projectId, definitions, before, after)
+            fixtures.fxDefinitionListChanged()
+        }
+        if (touched(RecordFolders.SPEED_MASTERS).isNotEmpty()) {
+            if (current) state.show.reloadSpeedMasters()
+            fixtures.speedMasterListChanged()
+        }
+
         touched(RecordFolders.LOOKS).takeIf { it.isNotEmpty() }?.let { looks ->
             if (current) {
                 for (key in looks) {
@@ -166,6 +176,8 @@ internal object KindEffects {
                 stageChanged.forEach { state.show.cueStackManager.holds.markEdited(it) }
                 // With the rig, a held cue's rows follow it onto the stage, as a rename's rewrite republishes them.
                 if (rebuilt) rows.cueIds.values.forEach { republishCueIfLive(state, it) }
+                val moved = entryKeys.filter { key -> after[key]?.let { stackOf(it) != before[key]?.let(::stackOf) } == true }
+                state.show.cueStackManager.runState.clearStandbyForEntries(state, moved.mapNotNullTo(HashSet()) { before[it]?.rowId })
                 for ((stackId, priorities) in rows.stacks) announceEntriesPlaced(state, stackId, priorities)
             }
             fixtures.cueListChanged()
@@ -192,19 +204,14 @@ internal object KindEffects {
         if (touched(RecordFolders.STAGE_ELEMENTS).isNotEmpty() || HideKind.ELEMENT.name in hiddenKinds) fixtures.stageElementListChanged()
         if (touched(RecordFolders.STAGE_VIEWPOINTS).isNotEmpty() || HideKind.VIEWPOINT.name in hiddenKinds) fixtures.stageViewpointListChanged()
 
-        if (touched(RecordFolders.SPEED_MASTERS).isNotEmpty()) {
-            if (current) state.show.reloadSpeedMasters()
-            fixtures.speedMasterListChanged()
-        }
         if (touched(RecordFolders.SCRIPTS).isNotEmpty()) fixtures.scriptListChanged()
-        touched(RecordFolders.FX_DEFINITIONS).takeIf { it.isNotEmpty() }?.let { definitions ->
-            if (current) reregister(state, projectId, definitions, before, after)
-            fixtures.fxDefinitionListChanged()
-        }
         if (touched(RecordFolders.CONTROL_SURFACE_BINDINGS, RecordFolders.SURFACE_JOBS).isNotEmpty()) {
             state.controlSurfaceBindingService.invalidate(projectId)
         }
     }
+
+    /** The stack a stack entry's [image] is in. */
+    internal fun stackOf(image: RecordImage): UUID? = image.uuidField("cueStackUuid")
 
     /** How putting one rig record back reaches the live fixtures. */
     internal enum class RigReach { REBUILD, METADATA, LIST, NONE }

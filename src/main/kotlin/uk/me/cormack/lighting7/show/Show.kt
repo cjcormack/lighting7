@@ -7,8 +7,10 @@ import uk.me.cormack.lighting7.history.ProgrammerSnapshot
 import uk.me.cormack.lighting7.telemetry.LiveSentryContext
 import kotlinx.coroutines.*
 import org.jetbrains.exposed.v1.core.and
+import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.innerJoin
 import uk.me.cormack.lighting7.dmx.ChannelChange
 import uk.me.cormack.lighting7.dmx.ControllerTransaction
 import uk.me.cormack.lighting7.dmx.LayeredParkSource
@@ -35,7 +37,7 @@ import uk.me.cormack.lighting7.state.optionalString
 import uk.me.cormack.lighting7.telemetry.ScriptCacheProbe
 import uk.me.cormack.lighting7.telemetry.Tracing
 import java.security.MessageDigest
-import java.util.concurrent.locks.ReentrantLock
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.script.experimental.api.*
 import kotlin.script.experimental.host.toScriptSource
 import kotlin.script.experimental.jvmhost.BasicJvmScriptingHost
@@ -345,8 +347,7 @@ class Show(
      * survives project switches within a session (Phase 9).
      */
     val globalScalerState = GlobalScalerState(fixtures, state.scalerHolderFor(project.id.value))
-    private val scripts: MutableMap<String, Script> = mutableMapOf()
-    private val scriptsLock = ReentrantLock()
+    private val scripts = ConcurrentHashMap<String, Script>()
     private val scriptingHost = BasicJvmScriptingHost(state.scriptingHostConfiguration)
 
     // Closed in [close], or each replaced or discarded Show leaks its thread.
@@ -495,7 +496,7 @@ class Show(
 
     /**
      * Bring back what [carry] says the replaced show was running — the second half of a same-project
-     * reload (a sync pull, a venue Update, Detach, Extract, a venue's Discard; `ProjectManager`), after
+     * reload (a sync pull imported whole, a venue Update, Detach, Extract, a venue's Discard; `ProjectManager`), after
      * [start] was given [ShowCarry.values]. The rig never sees zero for it: the controllers start on
      * the carried frame, frozen there while this rebuilds, then every channel the rebuild moved
      * crossfades to its new value over [RESUME_FADE_MS].
@@ -813,6 +814,15 @@ class Show(
         speedMasterBank.setStartingBpm(masterUuid, bpm)
     }
 
+    /** Retune master [uuid]'s live clock to its row's tempo, which [reloadSpeedMasters] leaves as it was. */
+    internal fun adoptStoredBpm(uuid: java.util.UUID) {
+        val (bpm, source) = transaction(state.database) {
+            DaoSpeedMaster.find { (DaoSpeedMasters.project eq project.id) and (DaoSpeedMasters.uuid eq uuid) }
+                .firstOrNull()?.let { it.bpm to it.sourceEnum }
+        } ?: return
+        speedMasterBank.adoptStoredBpm(uuid, bpm, source)
+    }
+
     /**
      * Load user-created FX definitions from the database and register them in the FxRegistry.
      * This restores user effects that were created via the API across application restarts.
@@ -853,12 +863,12 @@ class Show(
     private fun prewarmCueScripts() {
         try {
             val scriptBodies = transaction(state.database) {
-                project.cues.flatMap { cue ->
-                    cue.triggers.map { trigger ->
-                        val script = trigger.script
-                        Pair("cue-trigger-${cue.id.value}", script.script)
-                    }
-                }.distinctBy { it.second } // deduplicate by script body
+                DaoCueTriggers.innerJoin(DaoCues, { DaoCueTriggers.cue }, { DaoCues.id })
+                    .innerJoin(DaoScripts, { DaoCueTriggers.script }, { DaoScripts.id })
+                    .select(DaoCueTriggers.cue, DaoScripts.script)
+                    .where { DaoCues.project eq project.id }
+                    .map { "cue-trigger-${it[DaoCueTriggers.cue].value}" to it[DaoScripts.script] }
+                    .distinctBy { it.second } // deduplicate by script body
             }
 
             if (scriptBodies.isNotEmpty()) {
@@ -874,17 +884,21 @@ class Show(
         }
     }
 
+    /** [prewarmCueScripts] off the caller's thread, and off the runner's, for scripts changed under the running show. */
+    internal fun prewarmCueScriptsInBackground() {
+        CoroutineScope(Dispatchers.IO + runnerJob + LiveSentryContext()).launch { prewarmCueScripts() }
+    }
+
     fun script(scriptName: String, literalScript: String, scriptType: ScriptType = ScriptType.GENERAL): Script {
         val scriptKey = "$scriptName-$scriptType-${literalScript.cacheKey()}"
 
-        return scriptsLock.run {
-            scripts.getOrPut(scriptKey) {
-                Tracing.transaction("script.compile", "script.compile") { span ->
-                    span?.setData("script.type", scriptType.name)
-                    ScriptCacheProbe.take()
-                    Script(this@Show, scriptName, literalScript, scriptType).also {
-                        span?.setData("cache", ScriptCacheProbe.tag(ScriptCacheProbe.take()))
-                    }
+        // Not `computeIfAbsent`, which can hold a GO's script behind another one's compile.
+        return scripts.getOrPut(scriptKey) {
+            Tracing.transaction("script.compile", "script.compile") { span ->
+                span?.setData("script.type", scriptType.name)
+                ScriptCacheProbe.take()
+                Script(this@Show, scriptName, literalScript, scriptType).also {
+                    span?.setData("cache", ScriptCacheProbe.tag(ScriptCacheProbe.take()))
                 }
             }
         }
