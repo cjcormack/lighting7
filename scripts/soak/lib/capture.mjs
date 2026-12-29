@@ -18,7 +18,7 @@ export class Capture {
 
   constructor(worker) {
     this.worker = worker
-    /** Every change seen, `{at (ns, bigint), key, value}`, in order. */
+    /** Every change seen, `{at (ns, bigint), key, value, before}`, in order. */
     this.changes = []
     this.waiters = []
     this.replies = new Map()
@@ -28,7 +28,7 @@ export class Capture {
       else if (m.type === 'error') this.onError?.(m.message)
       else if (m.type === 'change') {
         this.changes.push(m)
-        for (const w of [...this.waiters]) if (w.key === m.key && m.at > w.after && w.accept(m.value)) w.resolve(m)
+        for (const w of [...this.waiters]) if (w.key === m.key && m.at > w.after && w.accept(m.value, m.before)) w.resolve(m)
       } else this.replies.get(m.id)?.(m)
     })
   }
@@ -58,9 +58,9 @@ export class Capture {
     return (await this.#ask({ type: 'frames', reset })).frames
   }
 
-  /** The first change on `key` after `after` (ns) whose value `accept`s, or null after `timeoutMs`. */
+  /** The first change on `key` after `after` (ns) `accept(value, before)` takes, or null after `timeoutMs`. */
   nextChange(key, after, timeoutMs = 3000, accept = () => true) {
-    const seen = this.changes.find((c) => c.key === key && c.at > after && accept(c.value))
+    const seen = this.changes.find((c) => c.key === key && c.at > after && accept(c.value, c.before))
     if (seen) return Promise.resolve(seen)
     return new Promise((resolve) => {
       const waiter = { key, after, accept, resolve: (c) => done(c) }

@@ -1,9 +1,10 @@
 // The report: per build and scenario, the light and act times by kind and door, with the desk's own
 // figures beside them. Two builds are set side by side.
 
-import { summarise, within, windows } from './stats.mjs'
+import { summarise, summariseSyncRuns, within, windows } from './stats.mjs'
 
 const fmt = (x) => (x == null ? '–' : x >= 100 ? x.toFixed(0) : x.toFixed(1))
+const signed = (x) => `${x < 0 ? '' : '+'}${x.toFixed(1)}`
 const pct = (x) => (x == null ? '–' : `${Math.round(x * 100)}%`)
 
 /** What each kind of sample is, in the report's words. */
@@ -36,6 +37,10 @@ export function summariseSamples(samples) {
     if (of.some((s) => s.duringSync)) {
       entry.duringSync = summarise(of.filter((s) => s.duringSync && s.ms != null).map((s) => s.ms))
       entry.outsideSync = summarise(of.filter((s) => !s.duringSync && s.ms != null).map((s) => s.ms))
+      entry.bySync = {}
+      for (const label of new Set(of.map((s) => s.duringSync).filter(Boolean))) {
+        entry.bySync[label] = summarise(of.filter((s) => s.duringSync === label && s.ms != null).map((s) => s.ms))
+      }
     }
     out[kind] = entry
   }
@@ -71,6 +76,7 @@ export function scenarioMarkdown(name, results) {
       if (s.missed) out.push(`| ${KIND_LABELS[kind] ?? kind}: no answer within 3 s | ${s.missed} | | | |`)
       if (s.duringSync) {
         out.push(line(`  during a sync`, s.duringSync))
+        for (const [label, d] of Object.entries(s.bySync ?? {})) out.push(line(`    ${label}`, d))
         out.push(line(`  outside a sync`, s.outsideSync))
       }
     }
@@ -89,13 +95,16 @@ export function scenarioMarkdown(name, results) {
     if (r.desk?.['dmx.apply.wait']?.worst > 20) out.push('', '**A snap write waited over 20 ms: D7 reopens.**')
     if (r.problems?.errors || r.problems?.sqliteBusy) out.push('', `Desk log: ${r.problems.errors} ERROR lines, ${r.problems.sqliteBusy} SQLITE_BUSY.`)
     if (r.frames) out.push('', `Longest gap between Art-Net frames: ${Object.entries(r.frames).map(([u, f]) => `${u} ${fmt(f.worstGapMs)} ms`).join(', ')}.`)
+    const beside = Object.entries(r.summary).filter(([, s]) => s.duringSync?.n && s.outsideSync.n)
+    if (beside.length) {
+      out.push('', `p95 during a sync, less p95 outside one: ${beside.map(([kind, s]) => `${kind} ${signed(s.duringSync.p95 - s.outsideSync.p95)} ms`).join(', ')}.`)
+    }
     if (r.syncRuns?.length) {
-      out.push('', '| Sync run | outcome | ms | writer held, longest / all, by phase (ms) |', '|---|---|---|---|')
-      for (const s of r.syncRuns) {
-        const holds = Object.entries(s.longestHoldNanos)
-          .map(([p, n]) => `${p} ${fmt(n / 1e6)} / ${fmt((s.totalHoldNanos[p] ?? n) / 1e6)}`)
-          .join(', ')
-        out.push(`| ${s.label ?? s.trigger} | ${s.outcome} | ${fmt(s.durationNanos / 1e6)} | ${holds} |`)
+      out.push('', '| Sync runs | n | outcomes | p50 ms | worst ms | writer held at most, by phase (ms) |', '|---|---|---|---|---|---|')
+      for (const [label, s] of Object.entries(summariseSyncRuns(r.syncRuns))) {
+        const outcomes = Object.entries(s.outcomes).map(([o, n]) => `${o} ${n}`).join(', ')
+        const holds = Object.entries(s.holds).map(([phase, ms]) => `${phase} ${fmt(ms)}`).join(', ')
+        out.push(`| ${label} | ${s.n} | ${outcomes} | ${fmt(s.p50)} | ${fmt(s.worst)} | ${holds} |`)
       }
     }
     out.push('')

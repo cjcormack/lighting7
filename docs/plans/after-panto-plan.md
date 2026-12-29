@@ -525,9 +525,9 @@ and judge a move after a layer change against the new layer's readback rather th
 (`db.connection.wait`), and two GOs earlier in that show waited 227 ms and 261 ms for it. A run
 snapshots, diffs and imports in long transactions on the one writer connection (`maximumPoolSize = 1`,
 `docs/database-engineering.md`), so a GO, the FX tick's transactions and every other write queue behind
-it. For the run, `AutoSyncScheduler` holds every project's auto-sync while a cue stack runs in this desk
-(`showRunning()`, the live show's active stacks rather than a saved playhead), writing one
-`AUTO_SYNC_SKIPPED` activity row per show, and a manual `Sync now` still runs whenever it is pressed.
+it. For the run, `AutoSyncScheduler` held every project's auto-sync while a cue stack ran in this desk
+(the live show's active stacks rather than a saved playhead), writing one
+`AUTO_SYNC_SKIPPED` activity row per show, and a manual `Sync now` still ran whenever it was pressed.
 
 **Then**: take the run's long work off the writer, so a GO never waits behind it:
 - export the snapshot on a reader connection, which in WAL needs no writer;
@@ -537,7 +537,7 @@ it. For the run, `AutoSyncScheduler` holds every project's auto-sync while a cue
 Measure a real show's run with `db.connection.wait` and the `cue.go` spans, then remove the show-running
 hold. Decide at the same time whether a manual `Sync now` during a show should warn first.
 
-**Designed** in [`sync-beside-show-plan.md`](sync-beside-show-plan.md), whose last session lifts the hold. Measuring in session 10 found two
+**Designed** in [`sync-beside-show-plan.md`](sync-beside-show-plan.md), whose last session removes the hold. Measuring in session 10 found two
 faults worse than the wait, both there today with *Sync now*: a pull into a running show stops every stack, and an edit saved while a
 pull runs is lost. The export moves to a read-only connection, as above. The git and diff work was outside any
 transaction already. The import stays one transaction and puts in only what changed, since split up it could leave half a pull.
@@ -835,8 +835,6 @@ operator can change. The booked curtain is no guide on its own. Two of the panto
 
 ## 8. Follow-ups
 
-- `docs/sync-engineering.md` cites [`sync-beside-show-plan.md`](sync-beside-show-plan.md) for the hold on auto-sync during a
-  show, which its session 7 lifts.
 - Merging a session changes no running desk; Chris chooses the release that carries it.
 
 ## 9. Verification

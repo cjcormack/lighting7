@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The soak harness (docs/testing-engineering.md §"The soak harness"). It
 // starts desks on copies of a data folder, presses GOs through REST, OSC and a pretend X-Touch, and
-// times each to the first Art-Net frame its stack's probe channel changed in.
+// times each to the first Art-Net frame its stack's probe channel answers in.
 //
 //   node scripts/soak/soak.mjs --project "Sleeping Beauty" [--source <lighting7.db>] [--stacks "Act 1,Act 2"]
 //       [--scenarios warm,edit,...] [--doors rest,osc,xtouch] [--runs 3] [--seconds 60] [--starts 5]
@@ -24,10 +24,12 @@ import { applyProbes, cueEntries, planProbes } from './lib/probe.mjs'
 import { comparisonMarkdown, scenarioMarkdown, soakMarkdown, summariseSamples } from './lib/report.mjs'
 import { goControls, rankStacks } from './lib/roles.mjs'
 import { RUNNERS, Run, SCENARIOS } from './lib/scenarios.mjs'
-import { deskDelta } from './lib/stats.mjs'
+import { SyncRuns, deskDelta, labelSyncs, markDuringSync } from './lib/stats.mjs'
 
 const REPO = resolve(import.meta.dirname, '../..')
 const SURFACE_TYPE = 'x-touch-compact-standard'
+/** How often a sync scenario reads the desk's sync runs, of which the desk keeps the last 64. */
+const SYNC_RUNS_EVERY_MS = 10_000
 
 const { values: args } = parseArgs({
   options: {
@@ -138,7 +140,11 @@ async function readShow(desk, plan) {
     }
   })
   const crossTo = all.find((s) => s.inRunningOrder && s.id !== stacks[0].id && cueEntries(s).length) ?? null
-  return { id, stacks, crossTo, all, patches, type, roles: lead?.roles ?? { bank: null, fader: null, flash: null } }
+  // What another desk changes: cues past the few a scenario edits here, so the two never conflict.
+  const editedHere = new Set(cueEntries(stacks[0]).slice(0, 3).map((e) => e.cueUuid))
+  const spareCues = [...new Set(all.flatMap(cueEntries).map((e) => e.cueUuid))].filter((uuid) => uuid && !editedHere.has(uuid))
+  const venueId = (await desk.api('GET', `/projects/${id}`)).venue?.id ?? null
+  return { id, stacks, crossTo, spareCues, venueId, all, patches, type, roles: lead?.roles ?? { bank: null, fader: null, flash: null } }
 }
 
 /** Waits until the desk has opened the pretend surface. */
@@ -159,6 +165,7 @@ async function runOne(build, name, n, ctx) {
   const desk = await startDesk(build, dir, ctx)
   const osc = await OscDoor.open(ctx.oscPort)
   let surface
+  let reader
   try {
     await signIn(desk, ctx.username, ctx.oscPort)
     const show = await readShow(desk, ctx.plan)
@@ -166,19 +173,21 @@ async function runOne(build, name, n, ctx) {
     surface = await SurfaceDoor.open(desk.surfacePort, show.type)
     await surfaceAttached(desk)
     ctx.capture.watch(show.stacks.map((s) => s.probeKey))
-    const run = new Run({ desk, capture: ctx.capture, osc, surface, projectId: show.id, stacks: show.stacks, crossTo: show.crossTo, roles: show.roles, doors, log })
+    const run = new Run({ desk, capture: ctx.capture, osc, surface, projectId: show.id, stacks: show.stacks, crossTo: show.crossTo, spareCues: show.spareCues, venueId: show.venueId, roles: show.roles, doors, log })
     await ctx.capture.frames(true)
     const before = await desk.perf()
+    const runs = new SyncRuns(before)
+    if (name.startsWith('sync')) reader = setInterval(() => desk.perf().then((perf) => runs.add(perf), () => {}), SYNC_RUNS_EVERY_MS)
     const gauges = []
     if (name === 'soak') await soak(run, desk, dir, gauges)
     else await RUNNERS[name](run, { seconds: Number(args.seconds), workDir: join(dir, 'sync') })
     const after = await desk.perf()
-    const syncRuns = after.syncRuns.filter((s) => !before.syncRuns.some((b) => b.startedAtEpochMs === s.startedAtEpochMs))
-    for (const s of syncRuns) {
-      s.label = run.syncWindows?.find((w) => s.trigger === 'MANUAL' && s.startedAtEpochMs >= w.fromEpochMs - 50 && s.startedAtEpochMs <= w.toEpochMs)?.label
-    }
+    runs.add(after)
+    const syncRuns = runs.all
+    if (run.syncWindows) markDuringSync(run.samples, labelSyncs(syncRuns, run.syncWindows, show.venueId), run.startedEpochMs)
     return { samples: run.samples, desk: deskDelta(before, after), frames: await ctx.capture.frames(), problems: desk.logProblems(), syncRuns, gauges }
   } finally {
+    clearInterval(reader)
     surface?.close()
     osc.close()
     await desk.stop()
@@ -207,7 +216,7 @@ async function firstGo(build, n, ctx) {
       surface = await SurfaceDoor.open(desk.surfacePort, show.type)
       await surfaceAttached(desk)
       ctx.capture.watch(show.stacks.map((x) => x.probeKey))
-      const run = new Run({ desk, capture: ctx.capture, osc, surface, projectId: show.id, stacks: show.stacks, crossTo: show.crossTo, roles: show.roles, doors, log })
+      const run = new Run({ desk, capture: ctx.capture, osc, surface, projectId: show.id, stacks: show.stacks, crossTo: show.crossTo, spareCues: show.spareCues, venueId: show.venueId, roles: show.roles, doors, log })
       const press = await run.sendGo(door, stack)
       const change = await ctx.capture.nextChange(stack.probeKey, press.at, 5000)
       await press.done
@@ -224,10 +233,10 @@ async function firstGo(build, n, ctx) {
   return { samples, desk: {}, problems }
 }
 
-/** Every scenario but the first GO and the sync in turn on one desk until `--soak` minutes are up, with heap, threads and WAL every 30 s. */
+/** Every scenario but the first GO and the syncs in turn on one desk until `--soak` minutes are up, with heap, threads and WAL every 30 s. */
 async function soak(run, desk, dir, gauges) {
   const end = Date.now() + Number(args.soak) * 60_000
-  const mix = scenarios.filter((s) => s !== 'first-go' && s !== 'sync')
+  const mix = scenarios.filter((s) => s !== 'first-go' && !s.startsWith('sync'))
   const sampler = setInterval(async () => {
     try {
       const perf = await desk.perf()

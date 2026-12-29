@@ -57,7 +57,7 @@ Agreed with Chris, 2026-12-25.
 This plan's own, settled in writing it and not asked:
 
 - **P1. A show is on from the first cue stack that starts until D8 ends it**, and that is what *while a show runs* means
-  here. `AutoSyncScheduler.showRunning()` sees only stacks running now, so it is not the test. The desk saves that a
+  here. The hold on auto-sync, until session 7 removed it, saw only stacks running now, so it is not the test. The desk saves that a
   show is on, on this machine only, so a restart keeps it, and the 30 minutes then start again. Stop ends it even if a
   stack started outside the show still runs. Waiting changes come in at the end with auto-sync off too, since *After the
   show* promised it.
@@ -140,8 +140,8 @@ A session that misses its target records the figure here and asks Chris before g
 | 3 | Reading off the write connection | merged | `claude/sleepy-hypatia-0whx46` | [#638](https://github.com/cjcormack/lighting7/pull/638) | 46a0a3b8 |
 | 4 | Pull only what changed | merged | `claude/nifty-pasteur-i3wo7n` | [#639](https://github.com/cjcormack/lighting7/pull/639) | 39aef6a7 |
 | 5 | Sending without taking | merged | `claude/relaxed-ramanujan-3ek3ei` | [#640](https://github.com/cjcormack/lighting7/pull/640) | 4768960e |
-| 6 | Changes that wait | in review | `t3/sync-beside-show-session-6-changes-that` | | |
-| 7 | Auto-sync during a show | planned | | | |
+| 6 | Changes that wait | in review | `t3/sync-beside-show-session-6-changes-that` | [#643](https://github.com/cjcormack/lighting7/pull/643) | 11f548a6 |
+| 7 | Auto-sync during a show | in review | `t3/sync-beside-show-session-7-auto-sync` | | |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
@@ -442,6 +442,46 @@ Found in doing it:
   [`followups.md`](followups.md); a `manual-validation.md` row for the hall PC (§6).
 - **Checks:** `sync.*`, `state.*` and `cloud.*`; the harness's sync and warm scenarios. It is the plan's last session:
   after its PR, `/next-session` §8 closes the plan.
+
+Measured on a copy of *Sleeping Beauty* on an M-series Mac, three runs of each, with bare repos on the same disk for the
+cloud's. Every figure in §3 is met, the venue's too, so the hold is gone. D4's hold limits are for the cloud container,
+so these holds are not that reading: sessions 3 and 4 have it (at most 11 ms with nothing new, 5 ms for a push of 1 cue,
+95 ms for 10 cues taken). The first two rows are this session's base (cd0a1c24), the
+third a build with the hold off.
+
+| p95 during a sync / outside one | GO | Cue edit | Show's go-to |
+|---|---|---|---|
+| The show by hand: an edit sent, nothing new, changes left waiting, 1 and 10 taken (84 syncs) | 51.1 / 55.5 ms | 12.6 / 15.2 ms | 2.7 / 4.8 ms |
+| Its venue by hand: nothing new, a version left waiting, a version taken (216) | 57.6 / 57.5 ms | 20.6 / 12.9 ms | 7.5 / 4.8 ms |
+| Both on auto-sync at one minute, ten minutes a run (54) | 53.0 / 57.4 ms | 6.0 / 13.5 ms | 2.8 / 4.8 ms |
+
+The most any single run's p95 rose during a sync was 8.1 ms, a cue edit's beside the venue.
+
+| Longest writer hold | Measured | Target |
+|---|---|---|
+| Nothing new, a push, or changes left waiting, by hand | 2.6 ms, a venue's 3.8 ms | 50 ms |
+| An auto-sync tick | 0.8 ms | 50 ms |
+| 1 or 10 cues taken by hand | 16.4 ms | 100 ms |
+| A venue version taken by hand | 67.7 ms | none (P5) |
+
+- **Auto-sync took nothing**: the show's 27 ticks all pushed, and what the other desk had pushed to each repo was waiting
+  at the end of every run. The venue's 27 found nothing to send and lasted 70 ms, too short for a GO to fall in, so its row
+  by hand is what says a GO is as quick beside one.
+- **A warm GO** has a p95 of 52.3 ms on the base and 53.1 ms with the hold off.
+- **The show's first push** still holds the writer longer, 99 to 124 ms here, as session 3 found; the venue's held it 1.7 ms.
+- **The cloud is not in these figures.** A sync with it waits longer on the network, without the writer, which a test
+  checks by making an edit with the cloud hung. The hall PC's run-through (§6) is the check with the real one.
+
+Found in doing it:
+
+- **The harness's probe faded.** A cue row's own fade of 0 means none is set, so the probe crossfaded with its cue, and a GO pressed
+  during the last one's fade was timed to that fade's next frame: about 6% read under 1 ms. A GO is now timed to
+  the probe's first move towards its own cue's value.
+- **A take was measured as a whole import.** The harness's change put `notes` on a busk page, which has no such field.
+  It now changes a cue, so a take is record by record, as a desk's edit is.
+- **The harness missed sync runs.** The desk lists only its last 64, and a venue run makes more. The harness now reads them
+  every 10 s; the venue's figures are from three runs taken again after that.
+- **The desk's sync runs now name their project** in `GET /perf/desk`, to tell the venue's ticks from the show's.
 
 ## 6. Verification
 

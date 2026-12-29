@@ -55,6 +55,9 @@ import java.util.concurrent.ConcurrentHashMap
  * than at the end of its interval — the first interval included. A loop backing off waits its backoff
  * out. A nudge changes only when a tick runs, never what it does.
  *
+ * Loops tick while a show is on too: [RemoteSyncEngine.runSync] then sends this desk's changes and leaves
+ * other desks' waiting.
+ *
  * Lifecycle: [start] is called from the application bootstrap once `State` is fully
  * constructed; [stop] runs from [State.shutdown]. [reschedule] is called by the
  * `PUT /sync/config` handler whenever a project's auto-sync settings change.
@@ -98,8 +101,6 @@ class AutoSyncScheduler(
      */
     private val blockedSince = ConcurrentHashMap<Int, Int>()
 
-    /** Projects whose tick last found the show running, so the hold is logged once per show. */
-    private val heldForShow: MutableSet<Int> = ConcurrentHashMap.newKeySet()
     private val syncLogger get() = state.syncLogger
 
     /** Spawn a tick loop for every project currently configured for auto-sync. */
@@ -172,7 +173,6 @@ class AutoSyncScheduler(
         perProjectJobs.clear()
         wakes.clear()
         blockedSince.clear()
-        heldForShow.clear()
     }
 
     private fun launchLoopFor(projectId: Int, intervalMs: Long) {
@@ -298,7 +298,6 @@ class AutoSyncScheduler(
             if (cfg?.autoSyncEnabled != true || cfg.repoUrl.isNullOrBlank()) return@transaction TickDecision.Disabled
             val install = DaoInstall.all().firstOrNull() ?: return@transaction TickDecision.Disabled
             if (ConflictSession.findActive(projectId) != null) return@transaction TickDecision.SessionPending
-            if (showRunning()) return@transaction TickDecision.ShowRunning
             TickDecision.Run(
                 projectUuid = project.uuid,
                 installUuid = install.uuid,
@@ -306,7 +305,6 @@ class AutoSyncScheduler(
             )
         }
 
-        if (decision != TickDecision.ShowRunning) heldForShow.remove(projectId)
         when (decision) {
             TickDecision.ProjectGone -> {
                 // Project deleted under us; cancel and forget so we don't tick forever.
@@ -316,15 +314,6 @@ class AutoSyncScheduler(
                 return TickResult.Idle
             }
             TickDecision.Disabled -> return TickResult.Idle
-            TickDecision.ShowRunning -> {
-                if (heldForShow.add(projectId)) {
-                    logger.info("Auto-sync for project {} held while the show runs", projectId)
-                    logActivity(projectId) {
-                        info(projectId, SyncLogEvent.AUTO_SYNC_SKIPPED, "Auto-sync held while a show runs on this desk; it resumes once every cue stack has stopped.")
-                    }
-                }
-                return TickResult.Idle
-            }
             TickDecision.SessionPending -> return TickResult.Blocked(
                 // Also needs a human, so it backs off the same way — and its row is written
                 // once on the transition rather than once a minute, since nothing else logs
@@ -398,19 +387,10 @@ class AutoSyncScheduler(
         ) : TickResult()
     }
 
-    /**
-     * Whether a cue stack is running in this desk now; a playhead saved by an earlier run is not. A sync
-     * holds the one writer connection for seconds, which a GO would wait behind, so no project syncs on
-     * its own while a show runs; a manual sync still does.
-     */
-    private fun showRunning(): Boolean =
-        state.showOrNull?.cueStackManager?.getActiveStackIds()?.isNotEmpty() == true
-
     private sealed class TickDecision {
         data object Disabled : TickDecision()
         data object SessionPending : TickDecision()
         data object ProjectGone : TickDecision()
-        data object ShowRunning : TickDecision()
         data class Run(
             val projectUuid: UUID,
             val installUuid: UUID,

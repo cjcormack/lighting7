@@ -1,17 +1,17 @@
-// The scenarios. Each runs against one started, signed-in desk and adds
-// samples to `run.samples`: `{kind, door, stack, ms, at}`, `ms` null for a press that changed nothing
-// within the timeout. A GO is timed from the moment its message leaves the harness to the first Art-Net
-// frame in which its stack's probe changed.
+// The scenarios. Each runs against one started, signed-in desk and adds samples to `run.samples`:
+// `{kind, door, stack, ms, from, at}`, `ms` null for a press that changed nothing within the timeout, `from`
+// and `at` when it began and when it was recorded, in ms of the run. A GO is timed from the moment its
+// message leaves the harness to the first Art-Net frame in which its stack's probe moved towards the new
+// cue's value.
 
-import { execFileSync } from 'node:child_process'
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { setTimeout as abortablePause } from 'node:timers/promises'
 import { msBetween } from './capture.mjs'
 import { slugOf } from './doors.mjs'
-import { cueEntries } from './probe.mjs'
+import { Peer, git } from './peer.mjs'
+import { cueEntries, towards } from './probe.mjs'
 
-/** The harness's own git, which none of the user's configuration (signing, hooks) reaches. */
-const git = (...args) => execFileSync('git', args, { env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } })
 const pause = (ms) => new Promise((done) => setTimeout(done, ms))
 const jitter = (ms, spread = 0.2) => ms * (1 - spread + Math.random() * 2 * spread)
 
@@ -20,26 +20,29 @@ const COOLDOWN_MS = 400
 /** Long enough for a refused or lost press to be counted as such rather than waited for. */
 const LIGHT_TIMEOUT_MS = 3000
 
-export const SCENARIOS = ['first-go', 'warm', 'edit', 'behind', 'sweep', 'screens', 'sync']
+export const SCENARIOS = ['first-go', 'warm', 'edit', 'behind', 'sweep', 'screens', 'sync', 'sync-venue', 'sync-auto']
 
 /**
  * What one desk run needs: the desk, the capture, the doors, the stacks under test with their probes
  * and surface controls, and where samples go. `stacks[i]` is `{id, uuid, name, entries, probeKey,
  * goControls, inRunningOrder}`, `goControls` the control that GOes it on each layer (null for none
- * chosen); `crossTo` another stack in the running order the sync scenario moves the playhead to; `roles` is
- * `{bank, fader, flash}`, the layer the first stack's GO, a fader and a flash share.
+ * chosen); `crossTo` another stack in the running order the sync scenarios move the playhead to; `spareCues` the
+ * uuids of cues no scenario edits here, for another desk to change; `venueId` the venue the show sits on, or null;
+ * `roles` is `{bank, fader, flash}`, the layer the first stack's GO, a fader and a flash share.
  */
 export class Run {
-  constructor({ desk, capture, osc, surface, projectId, stacks, crossTo, roles, doors, log }) {
-    Object.assign(this, { desk, capture, osc, surface, projectId, stacks, crossTo, roles, doors, log })
+  constructor({ desk, capture, osc, surface, projectId, stacks, crossTo, spareCues, venueId, roles, doors, log }) {
+    Object.assign(this, { desk, capture, osc, surface, projectId, stacks, crossTo, spareCues, venueId, roles, doors, log })
     this.samples = []
+    this.startedEpochMs = Date.now()
     this.started = process.hrtime.bigint()
     this.bank = undefined
     this.lastGo = new Map()
   }
 
   sample(kind, fields) {
-    this.samples.push({ kind, at: msBetween(this.started, process.hrtime.bigint()), ...fields })
+    const at = msBetween(this.started, process.hrtime.bigint())
+    this.samples.push({ kind, at, from: at - (fields.ms ?? 0), ...fields })
   }
 
   async stackState(stack) {
@@ -100,20 +103,29 @@ export class Run {
     throw new Error(`No door ${door}`)
   }
 
+  /** Starts `stack` again, unmeasured, when it has no next cue; returns the state its next GO is pressed in. */
+  async ready(stack) {
+    const state = await this.stackState(stack)
+    if (state.activeEntryId != null && state.nextEntryId != null) return state
+    await this.restart(stack)
+    return this.stackState(stack)
+  }
+
+  /** The first change that a GO sent at `after` to `entryId` made to the stack's probe, or null. */
+  async probeChange(stack, entryId, after) {
+    return this.capture.nextChange(stack.probeKey, after, LIGHT_TIMEOUT_MS, towards(stack, entryId))
+  }
+
   /**
    * One measured GO, then the wait until the stack is still: past any automatic follow and its
    * cooldown. A stack at its last cue is started again first, unmeasured.
    */
   async go(door, stack, kind = 'go', extra = {}) {
-    let state = await this.stackState(stack)
-    if (state.activeEntryId == null || state.nextEntryId == null) {
-      await this.restart(stack)
-      state = await this.stackState(stack)
-    }
+    const { nextEntryId } = await this.ready(stack)
     const press = await this.sendGo(door, stack)
-    const change = await this.capture.nextChange(stack.probeKey, press.at, LIGHT_TIMEOUT_MS)
+    const change = await this.probeChange(stack, nextEntryId, press.at)
     await press.done
-    this.sample(kind, { door, stack: stack.name, ms: change ? msBetween(press.at, change.at) : null, ...extra })
+    this.sample(kind, { door, stack: stack.name, ms: change ? msBetween(press.at, change.at) : null, from: msBetween(this.started, press.at), ...extra })
     await this.settle(stack)
     return press
   }
@@ -214,12 +226,8 @@ export async function behind(run, { seconds }) {
   await forDuration(run, seconds, 1500, async (_, i) => {
     const follower = followers[i % followers.length]
     if (follower === 'fader') run.surface.touch(fader.control, true)
-    if (follower === 'other-go') {
-      const state = await run.stackState(second)
-      if (state.activeEntryId == null || state.nextEntryId == null) await run.restart(second)
-    }
-    const state = await run.stackState(first)
-    if (state.activeEntryId == null || state.nextEntryId == null) await run.restart(first)
+    const secondNext = follower === 'other-go' ? (await run.ready(second)).nextEntryId : null
+    const { nextEntryId } = await run.ready(first)
     const press = await run.sendGo('xtouch', first)
     await pause(4)
     let sent
@@ -243,9 +251,9 @@ export async function behind(run, { seconds }) {
         followerDoor = 'osc'
         sent = run.osc.send(`/lighting7/stack/${slugOf(second.name)}/go`)
       }
-      answer = run.capture.nextChange(second.probeKey, sent, LIGHT_TIMEOUT_MS)
+      answer = run.probeChange(second, secondNext, sent)
     }
-    const [light, acted] = await Promise.all([run.capture.nextChange(first.probeKey, press.at, LIGHT_TIMEOUT_MS), answer])
+    const [light, acted] = await Promise.all([run.probeChange(first, nextEntryId, press.at), answer])
     await press.done
     if (follower === 'flash') run.surface.release(flash.control)
     if (otherControl) run.surface.release(otherControl)
@@ -329,93 +337,97 @@ export async function screens(run, { seconds }) {
   }
 }
 
-/** The first file under `dir` (recursively) for which `test` holds. */
-function findFile(dir, test) {
-  for (const name of readdirSync(dir).sort()) {
-    if (name === '.git') continue
-    const path = join(dir, name)
-    if (statSync(path).isDirectory()) {
-      const found = findFile(path, test)
-      if (found) return found
-    } else if (test(path)) return path
+/** How long each sync scenario waits between two syncs, so that as much is timed outside them as inside. */
+const BETWEEN_SYNCS_MS = 4000
+/** The most changes taken by hand that the dialog does not say may hold a GO (`WaitingChanges.SLOW_ABOVE`). */
+const LARGE_TAKE = 10
+/** The desk's shortest auto-sync interval (`AutoSyncScheduler.MIN_INTERVAL_MS`). */
+const AUTO_SYNC_MS = 60_000
+/** The shortest `sync-auto` in which the show and its venue each tick more than once. */
+const AUTO_SYNC_LEAST_SECONDS = (3 * AUTO_SYNC_MS) / 1000
+
+/** One project attached to a bare repo the harness makes (P10), with its other desk, and its syncs by hand timed. */
+class SyncedProject {
+  static async attach(run, projectId, name, workDir) {
+    const dir = join(workDir, name)
+    const bare = join(dir, 'remote.git')
+    mkdirSync(dir, { recursive: true })
+    await git('init', '-q', '--bare', '-b', 'main', bare)
+    const project = new SyncedProject(run, projectId, name)
+    await run.desk.api('PUT', `${project.path}/config`, { repoUrl: `file://${bare}`, branch: 'main', autoSyncEnabled: false })
+    await project.sync('first push, setting up')
+    project.peer = await Peer.clone(bare, join(dir, 'peer'))
+    return project
   }
-  return null
-}
 
-/**
- * A manual sync beside GOs, cue edits and the show's go-to (which writes the playhead), against a bare
- * repo the harness makes (P10): once with nothing new, then with a change pushed from a clone, which the
- * warm-up's GOs leave the show on for. A run without `take` fetches it and leaves it waiting, so it is
- * timed twice: that run, and the one that takes it with its review's token, as an operator's *Take them
- * now* does. Each run's length, and its holds of the writer by phase, are the desk's own record
- * (`/perf/desk`), matched to these by `run.syncWindows`.
- */
-export async function sync(run, { seconds, workDir }) {
-  const stack = run.stacks[0]
-  const bare = join(workDir, 'remote.git')
-  const clone = join(workDir, 'clone')
-  const project = `/projects/${run.projectId}/sync`
-  run.syncWindows = []
-  mkdirSync(workDir, { recursive: true })
-  git('init', '-q', '--bare', '-b', 'main', bare)
-  await run.desk.api('PUT', `${project}/config`, { repoUrl: `file://${bare}`, branch: 'main', autoSyncEnabled: false })
-  const setupFrom = Date.now()
-  await run.desk.api('POST', `${project}/run`, {})
-  run.syncWindows.push({ label: 'first push, setting up', fromEpochMs: setupFrom, toEpochMs: Date.now() })
-  git('clone', '-q', bare, clone)
-  await run.warmUp()
+  constructor(run, projectId, name) {
+    Object.assign(this, { run, projectId, name, path: `/projects/${projectId}/sync` })
+  }
 
-  const windows = []
-  const timed = async (label, path) => {
+  /** One sync by hand, timed as `label`; `query` is the route's. */
+  async sync(label, query = '') {
+    const { run } = this
     const fromEpochMs = Date.now()
-    const from = msBetween(run.started, process.hrtime.bigint())
-    const t0 = process.hrtime.bigint()
-    let result = null
+    const from = process.hrtime.bigint()
+    let result
     try {
-      result = await run.desk.api('POST', path, {}, { allow: [409] })
+      result = await run.desk.api('POST', `${this.path}/run${query}`, {}, { allow: [409] })
     } catch (e) {
       result = { error: e.message }
     }
-    const to = msBetween(run.started, process.hrtime.bigint())
-    windows.push({ label, fromMs: from, toMs: to })
-    run.syncWindows.push({ label, fromEpochMs, toEpochMs: Date.now() })
-    run.sample('sync', { door: 'rest', label, ms: msBetween(t0, process.hrtime.bigint()), outcome: result?.outcome ?? result?.code ?? result?.error })
-  }
-  const pushChange = () => {
-    git('-C', clone, 'pull', '-q')
-    const file = findFile(clone, (p) => p.endsWith('.json') && /"notes"|"name"/.test(readFileSync(p, 'utf8')))
-    if (!file) throw new Error('The synced tree has no record to change')
-    const record = JSON.parse(readFileSync(file, 'utf8'))
-    record.notes = `${record.notes ?? ''} (soak ${Date.now()})`.trim()
-    writeFileSync(file, `${JSON.stringify(record, null, 2)}\n`)
-    git('-C', clone, '-c', 'user.name=Soak harness', '-c', 'user.email=soak@localhost', 'commit', '-q', '-am', 'Soak harness change')
-    git('-C', clone, 'push', '-q')
+    const ms = msBetween(from, process.hrtime.bigint())
+    run.syncWindows.push({ label, projectId: this.projectId, fromEpochMs, toEpochMs: Date.now() })
+    run.sample('sync', { door: 'rest', label, ms, outcome: result.outcome ?? result.code ?? result.error })
+    return result
   }
 
+  /** Takes what waits with its review's token, as *Take them now* does. */
+  async take(label) {
+    const review = await this.run.desk.api('GET', `${this.path}/waiting/review`)
+    if (!review.count) this.run.log(`${label}: nothing is waiting, so the take has nothing to take`)
+    return this.sync(label, `?take=true&expect=${encodeURIComponent(review.token)}`)
+  }
+
+  autoSync() {
+    return this.run.desk.api('PUT', `${this.path}/config`, { autoSyncEnabled: true, autoSyncIntervalMs: AUTO_SYNC_MS })
+  }
+}
+
+/**
+ * GOs through each door, cue edits and the show's go-to (which writes the playhead) in turn until `work`
+ * is done. `work` is given `edits`: `save()` saves one now, and none is saved while `edits.held`; `nextStep`,
+ * which waits for the next GO, edit or go-to to begin, for a sync too short for one to fall in by chance; and
+ * `rest`, a pause. If one of them fails, `nextStep` and `rest` reject, so `work` ends too.
+ */
+async function besideSyncs(run, work) {
+  const stack = run.stacks[0]
+  let saved = 0
+  const edits = {
+    held: false,
+    async save() {
+      const state = await run.stackState(stack)
+      const target = cueEntries(stack).find((e) => e.entryId !== state.activeEntryId && e.entryId !== state.nextEntryId)
+      if (!target) return
+      const at = process.hrtime.bigint()
+      await run.desk.api('PATCH', `/projects/${run.projectId}/cues/${target.id}`, { notes: `soak edit ${++saved}` }, { allow: [409] })
+      run.sample('edit-save', { door: 'rest', stack: stack.name, ms: msBetween(at, process.hrtime.bigint()) })
+    },
+  }
+  const failed = new AbortController()
+  const rest = (ms) => abortablePause(ms, undefined, { signal: failed.signal })
+  const stepping = []
+  const nextStep = () =>
+    new Promise((begin, fail) => {
+      failed.signal.throwIfAborted()
+      stepping.push({ begin, fail })
+    })
   let busy = true
-  const syncs = (async () => {
-    try {
-      const quarter = (seconds * 1000) / 4
-      await pause(quarter)
-      await timed('nothing new', `${project}/run`)
-      await pause(quarter)
-      pushChange()
-      await timed('a change, left waiting', `${project}/run`)
-      const review = await run.desk.api('GET', `${project}/waiting/review`)
-      if (!review.count) run.log('The pushed change is not waiting: the take below has nothing to take')
-      await pause(quarter / 2)
-      await timed('a change to take', `${project}/run?take=true&expect=${encodeURIComponent(review.token)}`)
-    } finally {
-      busy = false
-    }
-  })()
-  syncs.catch(() => {})
-
+  const working = work({ edits, nextStep, rest }).finally(() => (busy = false))
+  working.catch(() => {})
   try {
-    let i = 0
-    while (busy) {
-      const door = run.doors[i % run.doors.length]
+    for (let i = 0, goes = 0; busy; i++) {
       const kind = i % 4
+      for (const { begin } of stepping.splice(0)) begin()
       if (kind === 3 && run.crossTo) {
         // There and back, so the show's GO still lands on the stack under test.
         const state = await run.stackState(stack)
@@ -424,28 +436,108 @@ export async function sync(run, { seconds, workDir }) {
           await run.desk.api('POST', `/projects/${run.projectId}/show/go-to`, { stackId: to.id, mode: 'STANDBY', ...(entryId ? { entryId } : {}) }, { allow: [409] })
           run.sample('crossing', { door: 'rest', stack: to.name, ms: msBetween(at, process.hrtime.bigint()) })
         }
-      } else if (kind >= 2) {
-        const state = await run.stackState(stack)
-        const target = cueEntries(stack).find((e) => e.entryId !== state.activeEntryId && e.entryId !== state.nextEntryId)
-        if (target) {
-          const at = process.hrtime.bigint()
-          await run.desk.api('PATCH', `/projects/${run.projectId}/cues/${target.id}`, { notes: `soak ${i}` }, { allow: [409] })
-          run.sample('edit-save', { door: 'rest', stack: stack.name, ms: msBetween(at, process.hrtime.bigint()) })
-        }
+      } else if (kind === 2 && !edits.held) {
+        await edits.save()
       } else {
-        await run.go(door, stack)
+        await run.go(run.doors[goes++ % run.doors.length], stack)
       }
-      i++
-      await pause(jitter(500))
+      await pause(jitter(300))
     }
-  } finally {
-    busy = false
-    await syncs
+  } catch (e) {
+    failed.abort(e)
+    for (const { fail } of stepping) fail(e)
+    await working.catch(() => {})
+    throw e
   }
-  for (const s of run.samples) {
-    const w = windows.find((w) => s.at >= w.fromMs && s.at <= w.toMs)
-    if (w) s.duringSync = w.label
+  await working
+}
+
+/** Runs `cycle(n, { edits, nextStep, rest })` beside GOs, edits and crossings until `seconds` have passed, at least once. */
+async function cycles(run, seconds, cycle) {
+  const end = Date.now() + seconds * 1000
+  await besideSyncs(run, async (beside) => {
+    for (let n = 0; n === 0 || Date.now() < end; n++) await cycle(n, beside)
+  })
+}
+
+/**
+ * The show synced by hand beside GOs, cue edits and the show's go-to, over and over, the warm-up's GOs
+ * having turned the show on: an edit sent, nothing new, another desk's change left waiting while this
+ * desk's go out, and that change taken with its review's token. The other desk changes one cue and ten by
+ * turns; with no spare cue for it, only the first two are timed. The show's own run record goes out with any
+ * of them, so a sync with nothing new may push.
+ */
+export async function sync(run, { seconds, workDir }) {
+  run.syncWindows = []
+  const show = await SyncedProject.attach(run, run.projectId, 'show', workDir)
+  if (!run.spareCues.length) run.log('The show has no cue that is not edited here, so no other desk changes one')
+  await run.warmUp()
+  await cycles(run, seconds, async (n, { edits, rest }) => {
+    const count = Math.min(n % 2 ? LARGE_TAKE : 1, run.spareCues.length)
+    const changes = count === 1 ? '1 change' : `${count} changes`
+    await rest(jitter(BETWEEN_SYNCS_MS))
+    await edits.save()
+    await show.sync('an edit to send')
+    edits.held = true
+    await rest(jitter(BETWEEN_SYNCS_MS))
+    await show.sync('nothing new')
+    edits.held = false
+    if (!count) return
+    await show.peer.changeCues(run.spareCues.slice(0, count))
+    await rest(jitter(BETWEEN_SYNCS_MS))
+    await edits.save()
+    await show.sync('an edit to send, changes left waiting')
+    await rest(jitter(BETWEEN_SYNCS_MS))
+    await show.take(`${changes} taken`)
+  })
+}
+
+/**
+ * The show's venue synced by hand beside the same: nothing new, another desk's version left waiting, and that
+ * version taken. Against a repo on this machine each lasts under a quarter of a second, so each starts with a
+ * GO, an edit or a go-to. A show on no venue has nothing to time.
+ */
+export async function syncVenue(run, { seconds, workDir }) {
+  if (run.venueId == null) return run.log('The show sits on no venue, so sync-venue has nothing to sync')
+  run.syncWindows = []
+  const venue = await SyncedProject.attach(run, run.venueId, 'venue', workDir)
+  await run.warmUp()
+  await cycles(run, seconds, async (_, { nextStep, rest }) => {
+    const beside = async (sync) => {
+      await rest(jitter(1000, 0.5))
+      await nextStep()
+      await sync()
+    }
+    await beside(() => venue.sync('venue, nothing new'))
+    await venue.peer.publishVersion()
+    await beside(() => venue.sync('venue, a version left waiting'))
+    await beside(() => venue.take('venue, a version taken'))
+  })
+}
+
+/**
+ * The show and its venue on auto-sync at its shortest interval, half of one apart, while another desk pushes
+ * a cue change and a venue version to them. Nothing is synced by hand, so nothing may come in. It lasts at
+ * least `AUTO_SYNC_LEAST_SECONDS`, whatever `seconds` says.
+ */
+export async function syncAuto(run, { seconds, workDir }) {
+  run.syncWindows = []
+  const show = await SyncedProject.attach(run, run.projectId, 'show', workDir)
+  const venue = run.venueId == null ? null : await SyncedProject.attach(run, run.venueId, 'venue', workDir)
+  await run.warmUp()
+  if (seconds < AUTO_SYNC_LEAST_SECONDS) run.log(`Auto-sync ticks once a minute at most, so sync-auto lasts ${AUTO_SYNC_LEAST_SECONDS} s`)
+  await show.autoSync()
+  await cycles(run, Math.max(seconds, AUTO_SYNC_LEAST_SECONDS), async (n, { rest }) => {
+    await rest(AUTO_SYNC_MS / 2)
+    if (n === 0) await venue?.autoSync()
+    if (run.spareCues.length) await show.peer.changeCues(run.spareCues.slice(0, 1))
+    await rest(AUTO_SYNC_MS / 2)
+    await venue?.peer.publishVersion()
+  })
+  for (const project of [run.spareCues.length ? show : null, venue].filter(Boolean)) {
+    const { count } = await run.desk.api('GET', `${project.path}/waiting`)
+    if (!count) run.log(`Auto-sync, ${project.name}: nothing is waiting, so no tick ran after the other desk pushed, or one took what it pushed`)
   }
 }
 
-export const RUNNERS = { warm, edit, behind, sweep, screens, sync }
+export const RUNNERS = { warm, edit, behind, sweep, screens, sync, 'sync-venue': syncVenue, 'sync-auto': syncAuto }

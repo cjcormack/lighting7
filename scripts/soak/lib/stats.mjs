@@ -88,3 +88,71 @@ export function lightTimes(presses, changes, timeoutMs = 3000) {
     return { id: press.id, ms: ms !== null && ms <= timeoutMs ? ms : null }
   })
 }
+
+const runKey = (s) => `${s.projectId}:${s.startedAtEpochMs}`
+
+/**
+ * The desk's sync runs since `before`, over any number of reads of `/perf/desk`. Each read lists only the
+ * desk's last 64, so a scenario with more must be read while it runs.
+ */
+export class SyncRuns {
+  #earlier
+  #runs = new Map()
+
+  constructor(before) {
+    this.#earlier = new Set(before.syncRuns.map(runKey))
+  }
+
+  add(perf) {
+    for (const s of perf.syncRuns) if (!this.#earlier.has(runKey(s)) && !this.#runs.has(runKey(s))) this.#runs.set(runKey(s), s)
+  }
+
+  get all() {
+    return [...this.#runs.values()].sort((a, b) => a.startedAtEpochMs - b.startedAtEpochMs)
+  }
+}
+
+/**
+ * Names each of the desk's own sync runs (`syncRuns` of `/perf/desk`), in place, and answers when each was
+ * going on, `{label, fromEpochMs, toEpochMs}`: a run by hand by the request that made it (`requests`, the
+ * same shape), whose time to the answer it takes; an auto-sync's by whose project it was.
+ */
+export function labelSyncs(syncRuns, requests, venueId) {
+  const autos = []
+  for (const s of syncRuns) {
+    if (s.trigger === 'MANUAL') {
+      s.label = requests.find((r) => s.startedAtEpochMs >= r.fromEpochMs && s.startedAtEpochMs <= r.toEpochMs)?.label
+    } else {
+      s.label = `${s.trigger === 'AUTO' ? 'auto-sync' : s.trigger}, ${s.projectId === venueId ? 'venue' : 'show'}`
+      autos.push({ label: s.label, fromEpochMs: s.startedAtEpochMs, toEpochMs: s.startedAtEpochMs + s.durationNanos / 1e6 })
+    }
+  }
+  return [...requests, ...autos]
+}
+
+/** Marks each sample any part of which fell in one of `windows` with that window's label, as `duringSync`. */
+export function markDuringSync(samples, windows, startedEpochMs) {
+  for (const s of samples) {
+    if (s.kind === 'sync') continue
+    const from = startedEpochMs + s.from
+    const to = s.ms == null ? startedEpochMs + s.at : from + s.ms
+    const w = windows.find((w) => from <= w.toEpochMs && to >= w.fromEpochMs)
+    if (w) s.duringSync = w.label
+  }
+}
+
+/** The desk's sync runs by label: how many, their outcomes, their lengths, and the longest hold of the writer in each phase. */
+export function summariseSyncRuns(syncRuns) {
+  const out = {}
+  for (const label of new Set(syncRuns.map((s) => s.label ?? s.trigger))) {
+    const of = syncRuns.filter((s) => (s.label ?? s.trigger) === label)
+    const holds = {}
+    const outcomes = {}
+    for (const s of of) {
+      outcomes[s.outcome] = (outcomes[s.outcome] ?? 0) + 1
+      for (const [phase, nanos] of Object.entries(s.longestHoldNanos)) holds[phase] = Math.max(holds[phase] ?? 0, nanos / 1e6)
+    }
+    out[label] = { ...summarise(of.map((s) => s.durationNanos / 1e6)), outcomes, holds, longestHold: Math.max(0, ...Object.values(holds)) }
+  }
+  return out
+}

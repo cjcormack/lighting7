@@ -239,6 +239,9 @@ Corrections to this section, from the code:
 - **A change to import needs a take.** With the show on (`ShowOn`, which the warm-up's GOs turn on), `POST …/sync/run`
   without `take` leaves other desks' changes waiting, so the scenario times that fetch and then the take
   (`take=true&expect=` the token from `GET …/sync/waiting/review`) apart.
+- **The probes faded**, found later (sync-beside-show session 7): a row's own fade of 0 means none is set, so a GO pressed during
+  the fade before it was timed to that fade's next frame, about 6% of them under 1 ms. The tables in this plan up to
+  session 3 were taken so. The harness now times a GO to the probe's move towards its own cue's value.
 - **The Completed row for `AP-SOAK-HARNESS`** is in `followups.md` as planned; its note stays in
   `after-panto-plan.md` §6 (that plan's P1).
 

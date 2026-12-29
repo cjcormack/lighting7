@@ -84,6 +84,19 @@ class SendingDuringShowTest {
             return runBlocking { engine.runSync(projectId, uuid, install.uuid, install.friendlyName, take = take) }
         }
 
+        /** One tick of auto-sync. */
+        fun tick(): AutoSyncScheduler.TickResult {
+            db { config().autoSyncEnabled = true }
+            val scheduler = AutoSyncScheduler(state, engine)
+            return try {
+                runBlocking { scheduler.runOneTick(projectId) }
+            } finally {
+                scheduler.stop()
+            }
+        }
+
+        fun log() = SyncLogger(state).list(projectId).map { it.event }
+
         /** A sync that lands, with the rows and the watermark then as they stood before it. */
         fun syncLosingTheAnswer() {
             val before = db { config().lastSyncedSha }!!
@@ -179,6 +192,27 @@ class SendingDuringShowTest {
         assertEquals(SyncOutcome.NO_OP, second.outcome)
         assertEquals(1, second.waiting)
         assertEquals(tip, remoteHead())
+    }
+
+    @Test
+    fun `an auto-sync tick sends an edit and takes nothing, and the first after the show takes what waited`() {
+        val (a, b) = duringShow()
+        a.rename("Mine", "Mine 2")
+
+        assertEquals(AutoSyncScheduler.TickResult.Ran, a.tick())
+
+        assertEquals(setOf("Shared", "Mine 2", "Theirs"), a.names(), "nothing came in")
+        b.sync()
+        assertEquals(setOf("Shared", "Mine 2", "Theirs 2"), b.names(), "the edit went out")
+        val before = a.log()
+        val tip = remoteHead()
+        assertEquals(AutoSyncScheduler.TickResult.Ran, a.tick())
+        assertEquals(before, a.log(), "a tick with nothing new to send writes no row, though changes wait")
+        assertEquals(tip, remoteHead())
+
+        a.showOver()
+        assertEquals(AutoSyncScheduler.TickResult.Ran, a.tick())
+        assertEquals(b.names(), a.names())
     }
 
     @Test

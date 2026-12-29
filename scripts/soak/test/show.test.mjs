@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { applyProbes, planProbes } from '../lib/probe.mjs'
+import { applyProbes, cueEntries, planProbes, towards } from '../lib/probe.mjs'
 import { goControls, rankStacks, rolesOn } from '../lib/roles.mjs'
 
 const entry = (entryId, id, sortOrder, extra = {}) => ({ entryId, id, sortOrder, cueType: 'STANDARD', ...extra })
@@ -67,10 +67,18 @@ test('applying probes patches them and adds a probe row to each cue, keeping its
     {
       attributeAssignments: [
         { targetType: 'fixture', targetKey: 'wash', attribute: 'dimmer', value: '128', sortOrder: 3 },
-        { targetType: 'fixture', targetKey: 'soak-probe-1', attribute: 'dimmer', value: '255', fadeDurationMs: 0, sortOrder: 4 },
+        { targetType: 'fixture', targetKey: 'soak-probe-1', attribute: 'dimmer', value: '255', sortOrder: 4 },
       ],
     },
   ])
+})
+
+test("a GO's light is its probe moving towards the next cue's value, not the fade it interrupts", () => {
+  const [first, second] = cueEntries(act1)
+  const toFirst = towards(act1, first.entryId)
+  const toSecond = towards(act1, second.entryId)
+  assert.deepEqual([toFirst(130, 128), toFirst(126, 128)], [true, false])
+  assert.deepEqual([toSecond(130, 128), toSecond(126, 128)], [false, true])
 })
 
 const xtouch = {

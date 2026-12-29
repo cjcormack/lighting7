@@ -363,7 +363,7 @@ conflation is by design (a `*.state` frame is the whole fact) and is not counted
 
 `GET /api/rest/perf/desk` answers every histogram above, cumulative since the desk started (the
 soak harness reads it before and after each run and takes the difference), with `midi.dropped`, the
-socket count, heap, threads and the last 64 sync runs: each run's length and its longest and total
+socket count, heap, threads and the last 64 sync runs: each run's project, length, and its longest and total
 holds of the writer by phase (`WriterHolds`). Its `counts` are running totals: `surface.presses` (presses that
 reached a binding) and `surface.press.writer_takes` (the writer connections they took), which the harness divides
 for its writer-per-press figure. It is not admin-gated, like the other `/perf` reads.
