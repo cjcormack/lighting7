@@ -914,7 +914,9 @@ does the show run exactly as before with the cloud down, hung or hostile? The ru
    bounded queues, and one that hangs is restarted rather than waited on (§"The sidecar").
 8. **A `sync.changed` is a nudge, not work.** The channel's thread offers the URL to `SyncNudges` — a
    bounded set behind a conflated wake-up, no lock the show takes, no database — and returns; the sync
-   it brings forward runs on the scheduler's coroutine, as a timed tick would (§"Cloud sync").
+   it brings forward runs on the scheduler's coroutine, as a timed tick would (§"Cloud sync"). Both run during a
+   show, and a run does not hold the database's writer while it waits for the cloud (`CloudRepoSyncTest`: GOs with
+   the cloud hung and gone, and an edit with it hung).
 9. **A backup is the desk's own work too.** It runs on `backup-1` at the lowest priority, reads the
    database through a connection of its own, writes it only when a backup ends, and a `backup.request`
    is handed to it and returned from (§"Backups").

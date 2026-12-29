@@ -1,6 +1,6 @@
 # Sync beside a show: design record
 
-Source: session 10 of [`../after-panto-plan.md`](../after-panto-plan.md), a design session on 2026-12-25. It took
+Source: session 10 of [`../../after-panto-plan.md`](../../after-panto-plan.md), a design session on 2026-12-25. It took
 `AP-SYNC-SHOW-SAFE`: making a sync run safe beside a show, and letting auto-sync run during one.
 
 The page is [`sync-beside-show.html`](sync-beside-show.html), checked in as agreed. The live copy is
@@ -67,7 +67,7 @@ The samples are small and from one machine, so the figures show causes and not a
   `ProjectReloadCarryTest` reloads without importing, which is why it passes.
 - The three-way diff compares both sides with `sync_state`, not with the merge base. That is why the plan's P4 moves it for what was sent.
 - `RecordRestorer.bringBack` neither deletes records nor restores run records, and makes a step ⌘Z takes back. An untracked add or delete clears the
-  undo history (`../../undo-engineering.md` §"Untracked writes"). The plan's session 4 changes these for a pull.
+  undo history (`../../../undo-engineering.md` §"Untracked writes"). The plan's session 4 changes these for a pull.
 
 ## Not measured
 

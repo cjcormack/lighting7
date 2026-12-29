@@ -32,7 +32,7 @@ socket.on('message', (msg) => {
     const value = msg[17 + c]
     if (value !== before) {
       watched.set(key, value)
-      if (before !== undefined) parentPort.postMessage({ type: 'change', at, key, value })
+      if (before !== undefined) parentPort.postMessage({ type: 'change', at, key, value, before })
     }
   }
 })

@@ -158,6 +158,7 @@ That job is also always cold — `build/test-data` does not survive between runs
 | `ArtNetDispatcherTest` "frames keep coming while kotlinx's shared timer thread is blocked" | holds kotlinx's `DefaultExecutor` thread for up to 1.5 s; meanwhile ≥5 frames arrive in 800 ms, none more than 400 ms apart |
 | `ArtNetStallWatchdogTest` | a send blocked for 300 ms is reported as `in_frame` within 5 s and not again in the next 500 ms; a listener blocked on a lock for 300 ms is reported within 5 s |
 | `CloudOutageOutputTimingTest` | a 3 s fade's Art-Net frames, connected and through three cloud failures, against one baseline fade with no connector: each run within 5 frames of the baseline's count, ending within 500 ms of its end, its p99 frame gap within 50 ms and its longest within 100 ms of the baseline's. `FadeTiming` takes out of every fade, baseline and run, the time the whole process stood still (a GC or safepoint pause, or the OS holding the JVM), which a thread that only wakes every millisecond sees, crediting a run the frames the controller dropped for it. In the full suite a G1 pause of 25 to 90 ms can land in any run and cost it frames whatever its subject does. The probe is also late when the machine is only busy, by up to 657 ms in a fade beside `npm run check` that lost no frame, so the budget counts only the stalled time in gaps the controller dropped frames in: a run may be excused at most 300 ms more of those than its baseline, above the forced full GCs of up to 240 ms measured, so a subject that pauses or starves the process for longer still fails. A stall only the output sees still counts (`FadeTimingTest`) |
+| `CloudRepoSyncTest` "GOs and a fade run as they do without the cloud…" | the same fade and margins, with a GO mid-fade, while an auto-sync tick waits on a cloud repo that has hung and then finds it gone; with it hung, an edit gets the writer within 5 s |
 | `LinkSidecarSafetyTest` | the same fade and margins, with the real sidecar (`-Dlighting7.link`) running, killed mid-fade and stopped mid-fade until its stdin queue fills, then a stand-in flooding its stdout and its stderr; up to 30 s for each restart to serve |
 | `McpRelayLimitsTest` "a flood of calls leaves a fade as it is" | the same fade and margins, with 200 relayed MCP calls sent mid-fade |
 | `OscFloodOutputTimingTest`, `ArtNetPollerOutputTimingTest` | the same fade and margins, with allowed and refused OSC senders flooding UDP and TCP, and with the Art-Net poller reading the shared socket |
@@ -656,7 +657,7 @@ slider that steps: this is what the change costs a fade that has none.
 
 `scripts/soak/` (Node 24, the repo's `.nvmrc`, for `node:sqlite`'s `backup`; no dependencies) starts the desk's fat jar on copies of a data folder, drives a
 show, and times each GO from the moment its message leaves the harness to the first Art-Net frame in which its
-stack's *probe* changed. It is the baseline for [`go-latency-plan.md`](plans/go-latency-plan.md) §3.
+stack's *probe* moved towards the new cue's value. It is the baseline for [`go-latency-plan.md`](plans/go-latency-plan.md) §3.
 
 ```bash
 ./gradlew shadowJar
@@ -665,7 +666,7 @@ node scripts/soak/soak.mjs --project "Sleeping Beauty" --scenarios warm,edit --r
 node scripts/soak/soak.mjs --project "…" --build main=../main/build/libs/lighting7.jar --build branch=build/libs/lighting7.jar
 node scripts/soak/soak.mjs --project "…" --scenarios warm,behind,screens --soak 240   # a four-hour soak
 node scripts/soak/soak.mjs --report build/soak/<run>/results.json                     # the report again
-node --test scripts/soak/test/
+node --test 'scripts/soak/test/*.test.mjs'
 ```
 
 `--source` is the database to copy (the installation's by default), `--stacks` the stacks to drive (else chosen from
@@ -685,8 +686,9 @@ binds `127.0.0.1:6454` before any desk starts, so a desk's shared Art-Net socket
 sends there; it refuses to start if anything else holds it.
 
 **Probes.** A first desk on the copy patches one generic dimmer per stack under test at the top of the universe with
-most room on subnet 0, where the patch route puts every patch (`soak-probe-N`), and writes a row on every cue of its stack setting it full and zero by turns, with no
-fade. Every run then starts from a fresh copy of that prepared folder.
+most room on subnet 0, where the patch route puts every patch (`soak-probe-N`), and writes a row on every cue of its stack setting it full and zero by turns. The probe crossfades as its
+cue does (a row's own fade of 0 means none is set, not a snap), so a GO is timed to the first change *towards* its cue's
+value: whatever is left of the fade before moves the probe the other way. Every run then starts from a fresh copy of that prepared folder.
 
 **The pretend X-Touch.** `soak.surfacePort` in `local.conf` makes the desk's MIDI one `LoopbackMidiAccessSource`: a
 port named as an X-Touch Compact that takes MIDI bytes as UDP datagrams on that loopback port and sends the desk's
@@ -711,7 +713,13 @@ never move the playhead.
 | `behind` | a fader, a flash and the other stack's GO pressed 4 ms after a GO, timed until each acts |
 | `sweep` | a touched fader swept every 10 ms while GOs crossfade |
 | `screens` | four screens with sockets open re-reading the show's GETs beside GOs |
-| `sync` | manual syncs beside GOs, edits and playhead crossings: one with nothing new, then a change pushed to the repo, fetched and left waiting (the warm-up turns the show on) and taken with its review's token |
+| `sync` | the show synced by hand beside GOs, edits and playhead crossings, over and over: an edit to send, nothing new, another desk's change left waiting (the warm-up turns the show on), and that change taken with its review's token, one cue and ten by turns |
+| `sync-venue` | the show's venue the same way: nothing new, another desk's version left waiting, and that version taken. A show on no venue has nothing to time here |
+| `sync-auto` | the show and its venue on auto-sync at its shortest interval, a minute, half a minute apart, while another desk pushes a cue change and a venue version to them; nothing is synced by hand. It lasts at least three minutes, in which each project ticks about twice; give it ten (`--seconds 600`) |
+
+The other desk is a clone of the harness's bare repo (`lib/peer.mjs`), which edits a record's canonical JSON as text, so that only
+the field it means to change differs. The sync scenarios label every sample with the sync it fell in, and their report sets each
+p95 during a sync beside the p95 outside one.
 
 No GO is pressed inside the 400 ms cooldown or during an automatic follow. A press with no change within 3 s is
 counted as missed, not timed. Beside the harness's own times the report gives the desk's histograms over the run
@@ -725,8 +733,10 @@ windows with heap, threads and WAL size.
 `await run.warmUp()`, measure GOs with `run.go(door, stack)` and anything else with `run.sample(kind, {door, ms})`,
 then add it to `SCENARIOS` and `RUNNERS`, and a label for any new kind to `KIND_LABELS` in `lib/report.mjs`.
 
-**Limits.** No real USB MIDI: the pretend surface skips the operating system's MIDI layer, and on Windows the
+**Limits.** The sync scenarios' repo is a folder on the same disk, so what a run waits for on the network is not in their
+times; a sync with the cloud lasts longer and overlaps more GOs. No real USB MIDI: the pretend surface skips the operating system's MIDI layer, and on Windows the
 `javax.sound.midi` layer the hall PC uses. A frame is timed when the harness receives it, so its times include one
-loopback hop and the frame cadence (a change waits for the next frame the desk sends). A flash bound to a pad
+loopback hop and the frame cadence (a change waits for the next frame the desk sends). A GO's time also includes its fade's first visible step, since the
+probe crossfades with its cue: about 1/255 of the fade, up to the next 16 ms tick, so times compare only between runs of the same cues. A flash bound to a pad
 answers on its LED only when the press changes what the LED shows, so some presses have no answer. The times compare
 only with others taken on the same machine: a Mac's with a Mac's, a cloud container's with a container's.

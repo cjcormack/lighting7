@@ -2621,8 +2621,7 @@ this desk's history is not then the old remote's. It works once the show ends.
 **Whether a show is on** is `state.showOn.isOn()` (`state/ShowOn.kt`) and nothing else. It is on from the first
 cue stack that starts, until someone presses Stop on the show or 30 minutes pass with no stack running. Stop ends
 it even if a stack started outside the show still runs, and the re-GO of a reload does not start it again. It
-is saved in `installs.show_on`, so a restart keeps it and the 30 minutes start again. `AutoSyncScheduler.showRunning()`
-is a different question, whether a stack runs now, and holds only auto-sync.
+is saved in `installs.show_on`, so a restart keeps it and the 30 minutes start again.
 
 A run asks (`EditGuard.waits`) once it has fetched, and again inside the import's transaction: a show that has started
 since is met as an edit is, and the next try waits. What it then does:
@@ -3318,15 +3317,10 @@ Lifecycle:
   auto-syncing under an active conflict would either bounce a 409 off the engine or
   silently re-enter the diff against stale resolutions. The skip is logged as
   `AUTO_SYNC_SKIPPED` once, on entry, not once per tick.
-* **No project auto-syncs while a cue stack runs in this desk** (the live show's
-  `CueStackManager` has an active stack; a playhead saved by an earlier run, which survives a
-  restart, never holds). A run that pulls holds the one writer connection for its whole import, and a GO waits
-  behind it. The held tick is idle, not blocked, so the loop keeps its interval and the first tick after
-  every stack stops syncs. While the show is still on, as it is until Stop or 30 minutes with no stack running, that
-  tick only sends, and other desks' changes go on waiting (§"Changes that wait"). The hold writes one `AUTO_SYNC_SKIPPED` info row per project per show,
-  which the Sync screen's activity shows. A manual `Sync now` still runs, and a run already under
-  way when a stack starts finishes. A stopgap for the pantomime run, which session 7 of
-  [`sync-beside-show-plan.md`](plans/sync-beside-show-plan.md) lifts.
+* **Loops tick while a show is on too**, nudged or not. A tick is an ordinary run, so it sends this desk's changes and
+  leaves other desks' waiting (§"Changes that wait"); the first run after the show takes them. A GO does not wait
+  for it: a run that takes nothing holds the writer for a few milliseconds at a time, and never while it waits
+  for the cloud. The soak harness's sync scenarios measure this (`docs/testing-engineering.md` §"The soak harness").
 * `SyncException` from `engine.runSync` is caught (the engine has already written
   `RUN_FAILED`); unexpected `Throwable`s write a fresh `RUN_FAILED` and keep the loop
   alive. A single tick failure must never kill the project's auto-sync.

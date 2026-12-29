@@ -14,6 +14,7 @@ import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
+import kotlinx.coroutines.CompletableDeferred
 import org.eclipse.jgit.internal.storage.dfs.DfsRepositoryDescription
 import org.eclipse.jgit.internal.storage.dfs.InMemoryRepository
 import org.eclipse.jgit.lib.Constants
@@ -77,6 +78,9 @@ class FakeCloudRepos(private val cloud: FakeCloud) {
 
     /** Refuse the next push's refs with this code, then take pushes again. */
     @Volatile var refuseNextPush: String? = null
+
+    /** While set, every git request waits for this once it is in [gitRequests], as a cloud that has hung leaves it. */
+    @Volatile var gitHeld: CompletableDeferred<Unit>? = null
 
     /** How many receive-pack exchanges ran. */
     val pushes = AtomicInteger()
@@ -202,6 +206,7 @@ class FakeCloudRepos(private val cloud: FakeCloud) {
 
     /** The repo this git path names, or null once answered: 403 for an org without sync, 404 for any repo it lacks. */
     private suspend fun gitRepo(call: ApplicationCall): Repo? {
+        gitHeld?.await()
         if (syncOff) return null.also { call.respondText("SYNC_OFF", status = HttpStatusCode.Forbidden) }
         val repoId = call.parameters["repoFile"].orEmpty().removeSuffix(".git")
         val repo = repos[repoId]?.takeIf { call.parameters["orgId"] == cloud.org.id }

@@ -1,6 +1,6 @@
 // Probe channels: one spare dimmer per stack under test, patched into the
-// copy, which every cue of its stack sets, full and zero by turns and with no fade. A GO is then timed
-// to the probe's next change, which no fade or running effect elsewhere in the rig can hide.
+// copy, which every cue of its stack sets, full and zero by turns. The probe crossfades as its cue does, so
+// a GO is timed to its next change towards the new cue's value: the fade a GO interrupts moves the other way.
 
 export const PROBE_TYPE = 'generic-dimmer'
 const DMX_CHANNELS = 512
@@ -13,6 +13,12 @@ export const cueEntries = (stack) =>
 
 /** The value a stack's probe holds while its `index`th cue entry is live. */
 export const probeValue = (index) => (index % 2 === 0 ? 255 : 0)
+
+/** Takes a change of the probe towards the value the entry `entryId` of `stack` sets it to. */
+export const towards = (stack, entryId) => {
+  const full = probeValue(cueEntries(stack).findIndex((e) => e.entryId === entryId)) > 0
+  return (value, before) => (full ? value > before : value < before)
+}
 
 /**
  * Where each probe goes and what every cue sets it to. `stacks` are the stacks under test
@@ -86,7 +92,6 @@ export async function applyProbes(desk, projectId, plan) {
       targetKey: r.probe,
       attribute: 'dimmer',
       value: String(r.value),
-      fadeDurationMs: 0,
       sortOrder: top + 1 + i,
     }))
     await desk.api('PATCH', `/projects/${projectId}/cues/${cueId}`, { attributeAssignments: [...kept, ...added] })

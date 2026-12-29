@@ -3498,6 +3498,8 @@ file's git history; durable mechanism notes belong in `docs/*-engineering.md`.
 
 ### 2026-12
 
+- `AP-SYNC-SHOW-SAFE` — auto-sync runs during a show: a run holds the writer for a few milliseconds at a time, sends this desk's
+  changes, and leaves other desks' until the show ends (sync beside a show plan, session 7).
 - `AP-GO-FROM-MEMORY` — a GO reads its stack, next entry, cue and the playhead in one transaction on read-only
   connections of its own, and what follows a GO or an edit reads there too, so a GO within a stack never waits for
   the writer; answering from memory was declined (go-latency plan session 3).

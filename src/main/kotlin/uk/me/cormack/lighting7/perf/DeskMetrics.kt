@@ -156,6 +156,7 @@ class DeskMetrics {
     /** One sync run's length and its holds of the writer by phase, as `WriterHolds` measured them. */
     @Serializable
     data class SyncRunTiming(
+        val projectId: Int,
         val trigger: SyncTrigger,
         /** A [SyncOutcome] name, or `FAILED`. */
         val outcome: String,

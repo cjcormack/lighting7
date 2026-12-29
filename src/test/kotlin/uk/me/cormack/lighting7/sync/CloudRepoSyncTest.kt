@@ -1,8 +1,12 @@
 package uk.me.cormack.lighting7.sync
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
@@ -18,7 +22,11 @@ import uk.me.cormack.lighting7.cloud.protocol.InstallGitTokens
 import uk.me.cormack.lighting7.cloud.protocol.InstallKeys
 import uk.me.cormack.lighting7.cloud.protocol.RepoDto
 import uk.me.cormack.lighting7.cloud.protocol.RepoKind
+import uk.me.cormack.lighting7.models.CueStackType
+import uk.me.cormack.lighting7.models.DaoCue
 import uk.me.cormack.lighting7.models.DaoCueStack
+import uk.me.cormack.lighting7.models.DaoCueStackEntries
+import uk.me.cormack.lighting7.models.DaoCueStackEntry
 import uk.me.cormack.lighting7.models.DaoCueStacks
 import uk.me.cormack.lighting7.models.DaoInstall
 import uk.me.cormack.lighting7.models.DaoProject
@@ -31,7 +39,9 @@ import uk.me.cormack.lighting7.sync.auth.AuthResolver
 import uk.me.cormack.lighting7.sync.auth.CloudCredentialSource
 import uk.me.cormack.lighting7.sync.auth.GitHubRetiredException
 import uk.me.cormack.lighting7.telemetry.TokenScrubber
+import uk.me.cormack.lighting7.testsupport.FadeTiming
 import uk.me.cormack.lighting7.testsupport.FakeCloud
+import uk.me.cormack.lighting7.testsupport.inStack
 import uk.me.cormack.lighting7.testsupport.seedMinimalProject
 import uk.me.cormack.lighting7.testsupport.seedShowOnVenue
 import uk.me.cormack.lighting7.testsupport.testAppConfig
@@ -44,6 +54,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
@@ -389,6 +400,81 @@ class CloudRepoSyncTest {
             assertEquals(setOf(showA), scheduler.nudge(respelled), "another spelling of the repo's URL")
         } finally {
             scheduler.stop()
+        }
+    }
+
+    @Test
+    fun `sync_changed during a show sends this desk's change and leaves the other desk's waiting`() {
+        val a = Desk("a")
+        val (showA, repo) = showOnTheCloud(a)
+        val b = Desk("b")
+        val showB = b.importRepo(repo.url)
+        b.addStack(showB, "from-B")
+        val pushedByB = b.sync(showB).headSha
+        a.state.showOn.stackStarted()
+        a.addStack(showA, "from-A")
+        a.attach(showA, repo.url, autoSync = true)
+        val nudges = SyncNudges()
+        val scheduler = AutoSyncScheduler(a.state, a.engine, nudges, cloudBaseUrl = fake.baseUrl)
+        try {
+            scheduler.start()
+            assertTrue(nudges.offer(repo.url))
+            runBlocking {
+                withTimeout(30.seconds) { while (fake.repos.head(repo.repoId) == pushedByB) delay(50) }
+            }
+        } finally {
+            scheduler.stop()
+        }
+        assertEquals(setOf("shared", "from-A"), a.stacks(showA), "nothing came in")
+        b.sync(showB)
+        assertEquals(setOf("shared", "from-A", "from-B"), b.stacks(showB))
+    }
+
+    @Test
+    fun `GOs and a fade run as they do without the cloud while a tick waits on one that has hung, or finds it gone`() {
+        val a = Desk("a")
+        val (showA, repo) = showOnTheCloud(a)
+        a.attach(showA, repo.url, autoSync = true)
+        val (stackId, entries) = transaction(a.state.database) {
+            val project = DaoProject[showA]
+            val stack = DaoCueStack.new { this.project = project; name = "Act One"; type = CueStackType.STACK.name; sortOrder = 0 }
+            repeat(4) { i -> DaoCue.new { this.project = project; name = "Q$i" }.inStack(stack, sortOrder = i) }
+            stack.id.value to DaoCueStackEntry.find { DaoCueStackEntries.stack eq stack.id }.sortedBy { it.ordinal }.map { it.id.value }
+        }
+        a.state.initializeShow()
+        val stacks = a.state.show.cueStackManager
+        fun go(entry: Int) {
+            stacks.activateEntry(a.state, stackId, entries[entry])
+            assertEquals(entries[entry], stacks.getActiveEntryId(stackId))
+        }
+        go(0)
+        assertTrue(a.state.showOn.isOn())
+        val baseline = FadeTiming.fade { go(1) }
+
+        val scheduler = AutoSyncScheduler(a.state, a.engine)
+        val held = CompletableDeferred<Unit>().also { fake.repos.gitHeld = it }
+        runBlocking {
+            try {
+                val before = fake.repos.gitRequests.size
+                val tick = async(Dispatchers.IO) { scheduler.runOneTick(showA) }
+                withTimeout(30.seconds) { while (fake.repos.gitRequests.size == before) delay(20) }
+                FadeTiming.assertLike(baseline, FadeTiming.fade { go(2) }, "a tick waiting on a cloud that has hung")
+                val edit = async(Dispatchers.IO) { a.addStack(showA, "with the cloud hung") }
+                assertNotNull(withTimeoutOrNull(5.seconds) { edit.await() }, "an edit had the writer while the tick waited")
+                assertTrue(tick.isActive, "the tick was still waiting when the GO and the edit ran")
+                fake.repos.gitHeld = null
+                held.complete(Unit)
+                assertEquals(AutoSyncScheduler.TickResult.Ran, tick.await())
+
+                a.addStack(showA, "with the cloud down")
+                fake.close()
+                val failed = async(Dispatchers.IO) { scheduler.runOneTick(showA) }
+                FadeTiming.assertLike(baseline, FadeTiming.fade { go(3) }, "a tick with the cloud down")
+                assertIs<AutoSyncScheduler.TickResult.Blocked>(failed.await())
+            } finally {
+                held.complete(Unit)
+                scheduler.stop()
+            }
         }
     }
 

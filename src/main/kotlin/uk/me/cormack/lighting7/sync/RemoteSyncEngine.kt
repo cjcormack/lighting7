@@ -145,6 +145,7 @@ class RemoteSyncEngine(
             for ((phase, held) in holds.longest) span?.setData(SyncHoldPhase.dataKey(phase), held.toDouble(DurationUnit.MILLISECONDS))
             DeskMetrics.global.syncRunTimed(
                 DeskMetrics.SyncRunTiming(
+                    projectId = projectId,
                     trigger = trigger,
                     outcome = outcome?.name ?: "FAILED",
                     startedAtEpochMs = startedAt,
