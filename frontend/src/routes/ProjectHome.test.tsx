@@ -77,6 +77,7 @@ vi.mock('@/store/cueHolds', () => ({ useCueHolds: () => looseHolds }))
 vi.mock('@/store/cueStacks', () => ({ useProjectCueStackListQuery: () => ({ data: stacks }) }))
 vi.mock('@/hooks/useProgrammerBlind', () => ({ useProgrammerBlind: () => blind }))
 vi.mock('@/components/projectHome/useHomeCounts', () => ({ useHomeCounts: () => counts }))
+vi.mock('@/components/cloudSync/WaitingChanges', () => ({ WaitingLine: () => null, WaitingChangesDialog: () => null }))
 vi.mock('@/components/cloudSync/useSyncNow', () => ({
   useSyncNow: (...args: unknown[]) => (syncNowArgs.push(args), {
     config: {

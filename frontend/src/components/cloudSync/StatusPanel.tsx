@@ -20,6 +20,7 @@ import {
   type SyncStatus,
 } from "@/store/cloudSync"
 import { useSyncNow } from "./useSyncNow"
+import { WaitingChangesDialog, WaitingLine } from "./WaitingChanges"
 import { formatError } from "@/lib/formatError"
 
 /**
@@ -29,7 +30,15 @@ import { formatError } from "@/lib/formatError"
  */
 export function StatusPanel({ projectId, isVenue = false }: { projectId: number; isVenue?: boolean }) {
   const { data: status, isLoading } = useCloudSyncStatusQuery(projectId)
-  const { config, run: handleSyncNow, isSyncing, disabledReason: syncDisabledReason, enabled: syncEnabled } = useSyncNow(
+  const {
+    config,
+    run: handleSyncNow,
+    isSyncing,
+    disabledReason: syncDisabledReason,
+    enabled: syncEnabled,
+    waitingOpen,
+    setWaitingOpen,
+  } = useSyncNow(
     projectId,
     { isVenue },
   )
@@ -126,6 +135,8 @@ export function StatusPanel({ projectId, isVenue = false }: { projectId: number;
           {syncDisabledReason}
         </div>
       )}
+      <WaitingLine projectId={projectId} />
+      <WaitingChangesDialog projectId={projectId} open={waitingOpen} onOpenChange={setWaitingOpen} />
     </Card>
   )
 }

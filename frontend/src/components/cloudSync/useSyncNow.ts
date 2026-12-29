@@ -1,4 +1,4 @@
-import { useEffect } from "react"
+import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import { lightingApi } from "@/api/lightingApi"
 import {
@@ -19,6 +19,9 @@ const NOT_A_CLOUD_REPO_HINT = "Its repository is not one of this desk's cloud's,
  * that may be an operator passes [skip].
  *
  * A venue ([isVenue]) reports the versions it fetched and pushed in the desk's own words.
+ *
+ * While a show is on the run sends and leaves other desks' changes waiting; when any wait, [waitingOpen] asks the
+ * caller to open `WaitingChangesDialog`, which offers to take them now.
  */
 export function useSyncNow(projectId: number, { isVenue = false, skip = false }: { isVenue?: boolean; skip?: boolean } = {}) {
   const { data: config, refetch: refetchConfig } = useCloudSyncConfigQuery(projectId, { skip })
@@ -32,20 +35,22 @@ export function useSyncNow(projectId: number, { isVenue = false, skip = false }:
   }, [skip, projectId, refetchConfig])
   const { data: conflictsData } = useCloudSyncConflictsQuery(projectId, { skip })
   const [runSync, { isLoading: isSyncing }] = useCloudSyncRunMutation()
+  const [waitingOpen, setWaitingOpen] = useState(false)
 
   // The global toaster says the same run's `cloudSyncDone` under this id; sharing it makes one toast.
   const id = `cloud-sync-${projectId}`
   const run = async () => {
     try {
       const result = await runSync(projectId).unwrap()
+      if (result.waiting && result.outcome !== "CONFLICTS_PENDING") {
+        toast(result.message, { id })
+        setWaitingOpen(true)
+        return
+      }
       if (isVenue) {
         // The desk names the versions (`Fetched v3. Pushed v4.`), which a commit count would not.
         if (result.outcome === "NO_OP") toast(result.message, { id })
         else toast.success(result.message, { id })
-        return
-      }
-      if (result.waiting && result.outcome !== "CONFLICTS_PENDING") {
-        toast(result.message, { id })
         return
       }
       switch (result.outcome) {
@@ -93,5 +98,13 @@ export function useSyncNow(projectId: number, { isVenue = false, skip = false }:
     return null
   })()
 
-  return { config, run, isSyncing, disabledReason, enabled: disabledReason == null && !isSyncing }
+  return {
+    config,
+    run,
+    isSyncing,
+    disabledReason,
+    enabled: disabledReason == null && !isSyncing,
+    waitingOpen,
+    setWaitingOpen,
+  }
 }

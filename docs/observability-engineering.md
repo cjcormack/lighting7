@@ -314,7 +314,7 @@ Every flush reads and resets what it reports, and sends nothing for a window tha
 | `cue.go.duration` | event (ms) | `CueStackManager.activateEntry`, around the call whether or not its span is sampled | — |
 | `boot.duration` | event (s) | `module()`'s first line to the show being ready | `cache`: `cold` if the Kotlin compiler ran, else `warm` |
 | `script.cache` | count | `ScriptCacheProbe.record`, once per compile | `result` (`hit`, `miss`), `cache` (`memory`, `disk`, `compiled`) |
-| `sync.run` | count | `RemoteSyncEngine.runSync` | `outcome` (`no_op`, `pushed`, …, `failed`), `trigger` (`auto`, `manual`) |
+| `sync.run` | count | `RemoteSyncEngine.runSync` | `outcome` (`no_op`, `pushed`, …, `failed`), `trigger` (`auto`, `manual`, `show_ended`) |
 | `osc.messages` | count | `OscService`: a message from an allowed sender handed to the collector, one the full channel dropped, a packet from a sender not on the allowlist | `result` (`received`, `dropped`, `refused`) |
 | `jvm.heap.used` | gauge (bytes) | `MemoryMXBean` | — |
 | `jvm.gc.pause` | histogram | GC notifications, one per stop-the-world pause. A ZGC cycle is concurrent work and is left out | `gc` (`minor`, `major`) |

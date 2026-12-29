@@ -27,6 +27,8 @@ import {
   type ConflictResolution,
 } from "@/store/cloudSync"
 import { formatError } from "@/lib/formatError"
+import { errorCode } from "@/lib/venueSyncRefusal"
+import { WaitingChangesDialog, useWaitingCount } from "./WaitingChanges"
 import { cn } from "@/lib/utils"
 
 /**
@@ -48,6 +50,8 @@ export function ConflictPanel({ projectId }: { projectId: number }) {
   const [abort, { isLoading: isAborting }] = useCloudSyncAbortMutation()
   const dispatch = useDispatch()
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const waiting = useWaitingCount(projectId)
 
   useEffect(() => {
     const sub = lightingApi.cloudSync.subscribeConflictsPending(() => {
@@ -85,13 +89,19 @@ export function ConflictPanel({ projectId }: { projectId: number }) {
     }
   }
 
+  // The desk refuses an apply during a show until it is confirmed; the count's `showOn` only saves the first ask.
   const handleApply = async () => {
+    if (waiting?.showOn) {
+      setConfirmOpen(true)
+      return
+    }
     try {
-      const result = await apply(projectId).unwrap()
+      const result = await apply({ projectId }).unwrap()
       if (result.outcome === "CONFLICTS_PENDING") toast.warning(result.message)
       else toast.success(result.message || "Conflicts applied and pushed")
     } catch (err) {
-      toast.error(`Apply failed: ${formatError(err)}`)
+      if (errorCode(err) === "WAITING_UNCONFIRMED") setConfirmOpen(true)
+      else toast.error(`Apply failed: ${formatError(err)}`)
     }
   }
 
@@ -200,6 +210,12 @@ export function ConflictPanel({ projectId }: { projectId: number }) {
           Applying resolutions…
         </div>
       )}
+      <WaitingChangesDialog
+        projectId={projectId}
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        onApply={(expect) => apply({ projectId, take: true, expect }).unwrap()}
+      />
     </Card>
   )
 }

@@ -1306,7 +1306,8 @@ saying so. Outbound only. See `docs/osc-engineering.md`.
 
 ### Cloud sync — `CloudSyncSocket.kt`
 
-Emitted from REST handlers via `State.cloudSyncEventsFlow`; outbound-only, transitions only.
+Emitted via `State.cloudSyncEventsFlow`, from REST handlers and from the runs the desk starts itself (the show's
+end); `cloudSyncWaiting` from `WaitingChanges.recount`, whenever a project's count moves. Outbound-only, transitions only.
 
 | Message | Payload |
 |---|---|
@@ -1316,6 +1317,7 @@ Emitted from REST handlers via `State.cloudSyncEventsFlow`; outbound-only, trans
 | `cloudSyncConflictsPending` | `projectId`, `sessionId`, `conflictCount` |
 | `cloudSyncLogAppended` | `projectId`, `entry: SyncLogEntryDto` |
 | `cloudSyncProjectImported` | `projectId`, `projectUuid`, `name` |
+| `cloudSyncWaiting` | `projectId`, `count`, `from` (the desks the waiting changes came from) |
 
 See [`sync-engineering.md`](sync-engineering.md).
 

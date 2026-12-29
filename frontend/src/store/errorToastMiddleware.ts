@@ -191,6 +191,7 @@ export const SILENT_ENDPOINTS: ReadonlySet<string> = new Set([
   'updateCloudSyncConfig',
   'cloudSyncReconnect',
   'cloudSyncRun',
+  'cloudSyncTake', // WaitingChangesDialog
   'cloudSyncDisconnect',
   'cloudSyncSnapshot',
   'cloudSyncImport', // ImportFromRemoteDialog toasts it; onboarding draws it on the repo's row

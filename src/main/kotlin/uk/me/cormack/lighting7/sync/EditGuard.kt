@@ -46,9 +46,18 @@ internal class EditLanded : RuntimeException("The show was edited since the sync
  * before its snapshot reads the show, and each import calls [check] inside its own transaction. A try that
  * meets an edit starts again from a new snapshot, which holds the edit, until [metEdit] says to give up.
  *
- * It also says whether the run imports at all ([waits]): with [take] it does whatever is running.
+ * It also says whether the run imports at all ([waits]): with [take] it does whatever is running, and with [expect]
+ * only while what waits has that token ([WaitingChanges]).
  */
-internal class EditGuard(private val state: State, private val projectId: Int, private val take: Boolean = false) {
+internal class EditGuard(
+    private val state: State,
+    private val projectId: Int,
+    private val take: Boolean = false,
+    expect: String? = null,
+) {
+    /** The token a take is held to; none without [take]. */
+    val expect: String? = expect.takeIf { take }
+
     private val exporter = ProjectExporter(state)
     private var mark = 0L
     private var edits = 0

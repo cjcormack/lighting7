@@ -517,6 +517,24 @@ desk does not sync with. The Sync tab's `ConfigPanel` draws *Move to the cloud* 
 cloud's, or this one's under a mistyped `cloud.baseUrl`, `NOT_A_CLOUD_REPO`) gets a notice and
 *Disconnect repository*, never a move. `useSyncNow` gives *Sync now* the same reason.
 
+#### Changes that wait
+
+While a show is on, other desks' changes wait (`../docs/sync-engineering.md` §"Changes that wait"), and
+`components/cloudSync/WaitingChanges.tsx` says so in three places:
+
+- **The count**, `WaitingLine`, on the Sync tab's status card and the show's home Sync row: *3 changes waiting
+  from Office desk* and *They come in when the show stops. Your own changes are still being sent.* Nothing
+  when nothing waits. `useWaitingCount` subscribes to `cloudSyncWaiting` in an effect, not a module-scope bridge,
+  because `store/cloudSync.ts` is on the first render's path.
+- **After *Sync now*.** A run that leaves changes waiting opens `WaitingChangesDialog` (`useSyncNow`'s
+  `waitingOpen`): each record under its kind, marked new, changed or deleted, then *On stage*, what would move and
+  which fixtures would reload, or *Nothing on stage moves*. *After the show* closes it; *Take them now* takes with
+  the review's token, and a `WAITING_CHANGED` reads the review again and says what is waiting changed.
+- **Applying a resolved conflict during a show** (`ConflictPanel`) opens the same dialog with *Apply now* first,
+  since an apply takes everything that waits. The desk decides: an apply without `take` during a show is refused
+  `WAITING_UNCONFIRMED`, which opens the dialog, and *Apply now* sends `take` with the review's token. When the
+  choices keep this desk's version of everything, the dialog says nothing of other desks' comes in.
+
 ### In-app updates
 
 The **Updates** tab in `InstallSettings` (`components/updates/UpdatePanel.tsx`), backed by

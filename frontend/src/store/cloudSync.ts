@@ -231,6 +231,47 @@ export type SyncErrorCode =
   | "MOVE_HISTORY_MISMATCH"
   /** A show whose venue still syncs with GitHub: the venue moves to the cloud first. */
   | "VENUE_NOT_MOVED"
+  /** *Take them now*: what waits is no longer what was shown, so nothing was taken. */
+  | "WAITING_CHANGED"
+  /** A conflict apply during a show, refused until it is confirmed (`take`). */
+  | "WAITING_UNCONFIRMED"
+
+/** `GET …/sync/waiting`: other desks' changes waiting while the show is on, and the desks they came from. */
+export interface WaitingCount {
+  count: number
+  from: string[]
+  showOn: boolean
+}
+
+export type WaitingChange = "ADDED" | "CHANGED" | "REMOVED"
+
+export interface WaitingRecord {
+  uuid: string
+  label: string
+  change: WaitingChange
+}
+
+export interface WaitingKind {
+  folder: string
+  noun: string
+  plural: string
+  records: WaitingRecord[]
+}
+
+/** `GET …/sync/waiting/review`: what *Take them now* would bring in, and what it would move on stage. */
+export interface WaitingReview extends WaitingCount {
+  /** What `POST …/sync/run?take=true&expect=` holds the take to. */
+  token: string
+  kinds: WaitingKind[]
+  /** What would move on the live stage, in the desk's words. */
+  moves: string[]
+  /** The fixtures that would reload. */
+  fixtures: string[]
+  /** The whole show would be imported and reloaded. */
+  reloadsShow: boolean
+  /** A GO may wait behind the take. */
+  mayHoldGo: boolean
+}
 
 export interface CommitInfo {
   sha: string
@@ -603,6 +644,24 @@ export const cloudSyncApi = restApi.injectEndpoints({
       // A snapshot changes HEAD + the log; refresh both. Config is unaffected.
       invalidatesTags: ['CloudSyncStatus', 'CloudSyncLog'],
     }),
+    cloudSyncWaiting: build.query<WaitingCount, number>({
+      query: (projectId) => `projects/${projectId}/sync/waiting`,
+      providesTags: ['CloudSyncWaiting'],
+    }),
+    /** Never cached: each look reads it afresh, since its token is only good for what waits now. */
+    cloudSyncWaitingReview: build.query<WaitingReview, number>({
+      query: (projectId) => `projects/${projectId}/sync/waiting/review`,
+      keepUnusedDataFor: 0,
+    }),
+    /** *Take them now*: a run that takes what waits, only while it is still what [expect] names. */
+    cloudSyncTake: build.mutation<SyncRunResult, { projectId: number; expect: string }>({
+      query: ({ projectId, expect }) => ({
+        url: `projects/${projectId}/sync/run`,
+        method: 'POST',
+        params: { take: true, expect },
+      }),
+      invalidatesTags: ['CloudSyncConfig', 'CloudSyncStatus', 'CloudSyncLog', 'CloudSyncConflicts', 'CloudSyncWaiting', ...SHOW_RECORD_TAGS],
+    }),
     cloudSyncRun: build.mutation<SyncRunResult, number>({
       query: (projectId) => ({
         url: `projects/${projectId}/sync/run`,
@@ -611,7 +670,7 @@ export const cloudSyncApi = restApi.injectEndpoints({
       // A run can advance HEAD (push), rewrite the working tree (fast-forward), and
       // update lastSyncedSha on the config; or open a conflict session. Refresh
       // everything including the conflicts panel.
-      invalidatesTags: ['CloudSyncConfig', 'CloudSyncStatus', 'CloudSyncLog', 'CloudSyncConflicts'],
+      invalidatesTags: ['CloudSyncConfig', 'CloudSyncStatus', 'CloudSyncLog', 'CloudSyncConflicts', 'CloudSyncWaiting'],
     }),
 
     /**
@@ -682,13 +741,15 @@ export const cloudSyncApi = restApi.injectEndpoints({
       // Refresh the conflicts query so badges flip from "unresolved" → "resolved".
       invalidatesTags: ['CloudSyncConflicts'],
     }),
-    cloudSyncApply: build.mutation<SyncRunResult, number>({
-      query: (projectId) => ({
+    /** With [take], during a show, held to [expect], the waiting review's token; refused during one without it. */
+    cloudSyncApply: build.mutation<SyncRunResult, { projectId: number; take?: boolean; expect?: string }>({
+      query: ({ projectId, take, expect }) => ({
         url: `projects/${projectId}/sync/apply`,
         method: 'POST',
+        params: take ? { take, expect } : undefined,
       }),
       // Apply closes the session and may advance HEAD + push.
-      invalidatesTags: ['CloudSyncConfig', 'CloudSyncStatus', 'CloudSyncLog', 'CloudSyncConflicts'],
+      invalidatesTags: ['CloudSyncConfig', 'CloudSyncStatus', 'CloudSyncLog', 'CloudSyncConflicts', 'CloudSyncWaiting'],
     }),
     cloudSyncAbort: build.mutation<AbortResult, number>({
       query: (projectId) => ({
@@ -759,6 +820,9 @@ export const {
   useLazyCloudSyncLogQuery,
   useCloudSyncSnapshotMutation,
   useCloudSyncRunMutation,
+  useCloudSyncWaitingQuery,
+  useLazyCloudSyncWaitingReviewQuery,
+  useCloudSyncTakeMutation,
   useCloudSyncRestoreReviewQuery,
   useCloudSyncRestoreMutation,
   useCloudSyncBringBackSelectionMutation,

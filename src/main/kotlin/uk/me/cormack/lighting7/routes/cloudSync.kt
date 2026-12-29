@@ -52,6 +52,8 @@ import uk.me.cormack.lighting7.sync.canonicalDecode
 import uk.me.cormack.lighting7.sync.dto.InstallsJson
 import uk.me.cormack.lighting7.sync.toHttpStatus
 import uk.me.cormack.lighting7.sync.withAttribution
+import uk.me.cormack.lighting7.sync.WaitingCountDto
+import uk.me.cormack.lighting7.sync.runSyncAndAnnounce
 import uk.me.cormack.lighting7.sync.RestoreRequest
 import uk.me.cormack.lighting7.sync.RestoreResultDto
 import uk.me.cormack.lighting7.sync.RestoreReviewDto
@@ -256,10 +258,29 @@ internal fun Route.routeApiRestProjectCloudSync(state: State) {
         }
     }
 
+    get<ProjectSyncWaitingResource> { resource ->
+        withProject(state, resource.parent.projectId) { project ->
+            val waiting = state.waitingChanges.of(project.id.value)
+            call.respond(WaitingCountDto(waiting.count, waiting.from, state.showOn.isOn()))
+        }
+    }
+
+    get<ProjectSyncWaitingReviewResource> { resource ->
+        withProject(state, resource.parent.parent.projectId) { project ->
+            val review = try {
+                state.waitingChanges.review(project.id.value)
+            } catch (e: SyncException) {
+                respondSyncError(e)
+                return@withProject
+            }
+            call.respond(review)
+        }
+    }
+
     post<ProjectSyncRunResource> { resource ->
         withProject(state, resource.parent.projectId) { project ->
             val result = try {
-                runSyncAndAnnounce(state, project, resource.take)
+                runSyncAndAnnounce(state, project.id.value, project.uuid, resource.take, resource.expect)
             } catch (e: SyncException) {
                 respondSyncError(e)
                 return@withProject
@@ -486,6 +507,8 @@ internal fun Route.routeApiRestProjectCloudSync(state: State) {
                     projectUuid = project.uuid,
                     installUuid = install.first,
                     installFriendlyName = install.second,
+                    take = resource.take,
+                    expect = resource.expect,
                 )
             } catch (e: SyncException) {
                 state.emitCloudSyncEvent(
@@ -577,7 +600,7 @@ internal fun Route.routeApiRestProjectCloudSync(state: State) {
 
             var syncError: SyncErrorResponse? = null
             val sync = try {
-                runSyncAndAnnounce(state, project)
+                runSyncAndAnnounce(state, project.id.value, project.uuid)
             } catch (e: SyncException) {
                 syncError = SyncErrorResponse(e.message ?: e.code.name, e.code.name)
                 null
@@ -720,7 +743,15 @@ data class ProjectSyncRunResource(
     val parent: ProjectSyncResource,
     /** Take other desks' changes even while a show is on. */
     val take: Boolean = false,
+    /** With [take], take them only while what waits has this token, from `GET …/waiting/review`. */
+    val expect: String? = null,
 )
+
+@Resource("/waiting")
+data class ProjectSyncWaitingResource(val parent: ProjectSyncResource)
+
+@Resource("/review")
+data class ProjectSyncWaitingReviewResource(val parent: ProjectSyncWaitingResource)
 
 @Resource("/restore")
 data class ProjectSyncRestoreResource(val parent: ProjectSyncResource)
@@ -738,7 +769,13 @@ data class ProjectSyncConflictsResource(val parent: ProjectSyncResource)
 data class ProjectSyncResolveResource(val parent: ProjectSyncResource)
 
 @Resource("/apply")
-data class ProjectSyncApplyResource(val parent: ProjectSyncResource)
+data class ProjectSyncApplyResource(
+    val parent: ProjectSyncResource,
+    /** Bring other desks' changes into a show that is on, which the apply refuses without it. */
+    val take: Boolean = false,
+    /** With [take], apply only while what waits has this token, from `GET …/waiting/review`. */
+    val expect: String? = null,
+)
 
 @Resource("/abort")
 data class ProjectSyncAbortResource(val parent: ProjectSyncResource)
@@ -931,44 +968,6 @@ private fun ensureSyncConfig(project: DaoProject): DaoSyncConfig {
         ?: DaoSyncConfig.new {
             this.project = project
         }
-}
-
-/**
- * Run [project]'s sync and announce it on the cloud-sync stream: started, then done or failed. A
- * `CONFLICTS_PENDING` run announces itself from the engine. A refusal is rethrown once announced.
- */
-private suspend fun runSyncAndAnnounce(state: State, project: DaoProject, take: Boolean = false): SyncRunResult {
-    val install = transaction(state.database) {
-        DaoInstall.all().firstOrNull()?.let { it.uuid to it.friendlyName }
-            ?: error("Install row missing — `ensureInstallRow` should have created it on startup.")
-    }
-    state.emitCloudSyncEvent(CloudSyncStartedOutMessage(project.id.value))
-    val result = try {
-        state.remoteSyncEngine.runSync(
-            projectId = project.id.value,
-            projectUuid = project.uuid,
-            installUuid = install.first,
-            installFriendlyName = install.second,
-            take = take,
-        )
-    } catch (e: SyncException) {
-        state.emitCloudSyncEvent(CloudSyncFailedOutMessage(project.id.value, e.code.name, e.message ?: e.code.name))
-        throw e
-    }
-    if (result.outcome != SyncOutcome.CONFLICTS_PENDING) {
-        state.emitCloudSyncEvent(
-            CloudSyncDoneOutMessage(
-                projectId = project.id.value,
-                outcome = result.outcome.name,
-                headSha = result.headSha,
-                pushed = result.pushed,
-                pulled = result.pulled,
-                replaced = result.replaced,
-                message = result.message,
-            ),
-        )
-    }
-    return result
 }
 
 /** [dto] with which repos are the cloud's, which only [state] knows. */

@@ -298,8 +298,10 @@ an undo's does, so it takes no programmer step. It refuses as an undo does, exce
 of place: a cue's row can come back beside one standing in its place. It asks no confirm: its dry run
 lists the same moves (`movesFor`) for the operator to read before they press *Bring back*.
 
-**Confirm (D6).** On the live project, while any cue is held, an undo that moves the stage answers 409
-`HISTORY_CONFIRM` with `moves` until it is resent with `confirm`: a change to the rig that rebuilds the
+**Confirm (D6).** On the live project, an undo that takes away a running stack (*The running stack “Act 1”
+stops*) or a held cue (*The held cue “Q11” goes from the stage*) answers 409 `HISTORY_CONFIRM` with `moves`,
+whether or not a cue is held. While any cue is held, so does an undo that moves the stage otherwise, until it is
+resent with `confirm`: a change to the rig that rebuilds the
 fixtures, as its own route's write would (`KindEffects.rigReach`: a patch or group added or taken away,
 any but a patch's drawn fields, a universe, a group order, an Address or Media override, a patch or group
 hide — *The fixtures reload: Fixture “spot-3”*), a park or park release (*Parked channels change: …*), and a Look or palette a held

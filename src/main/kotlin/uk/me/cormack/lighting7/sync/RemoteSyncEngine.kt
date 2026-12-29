@@ -83,7 +83,8 @@ class RemoteSyncEngine(
 
     /**
      * Sync one project with its repo. While a show is on ([uk.me.cormack.lighting7.state.ShowOn]) this desk's
-     * changes go out and other desks' wait, unless [take] asks for them by name.
+     * changes go out and other desks' wait, unless [take] asks for them by name; with [expect], only while what
+     * waits is what was shown, as [WaitingChanges.review]'s token says (`WAITING_CHANGED` otherwise).
      */
     suspend fun runSync(
         projectId: Int,
@@ -92,8 +93,9 @@ class RemoteSyncEngine(
         installFriendlyName: String,
         trigger: SyncTrigger = SyncTrigger.MANUAL,
         take: Boolean = false,
+        expect: String? = null,
     ): SyncRunResult = try {
-        traceRun(projectId, projectUuid, installUuid, installFriendlyName, trigger, take).also {
+        traceRun(projectId, projectUuid, installUuid, installFriendlyName, trigger, take, expect).also {
             DeskMetrics.global.syncRun(it.outcome, trigger)
             // The one run the log does not record; its `last_synced_at` is the seed's record of it.
             if (it.outcome == SyncOutcome.NO_OP && !trigger.logsIdleRuns) state.syncHealth.ran(projectId)
@@ -117,6 +119,7 @@ class RemoteSyncEngine(
         installFriendlyName: String,
         trigger: SyncTrigger,
         take: Boolean,
+        expect: String?,
     ): SyncRunResult = Tracing.transactionSuspending(TraceSampling.OP_SYNC_RUN, "sync.run") { span ->
         span?.setData("sync.trigger", trigger.name)
         val holds = WriterHolds()
@@ -126,12 +129,12 @@ class RemoteSyncEngine(
                 span?.setData("project.kind", kind?.name ?: "unknown")
                 when (kind) {
                     // A venue syncs its published versions, never its draft (venue plan §3.4).
-                    ProjectKind.VENUE -> runVenueSync(projectId, trigger, take)
+                    ProjectKind.VENUE -> runVenueSync(projectId, trigger, take, expect)
                     ProjectKind.VENUE_VERSION -> throw SyncException(
                         SyncErrorCode.SYNC_DISABLED, "A venue version syncs as a tag of its venue's repo, never on its own.",
                     )
                     else -> withProjectLock(projectId, SyncLogEvent.RUN_FAILED) {
-                        doRun(projectId, projectUuid, installUuid, installFriendlyName, trigger, take)
+                        doRun(projectId, projectUuid, installUuid, installFriendlyName, trigger, take, expect)
                     }
                 }
             }
@@ -147,18 +150,23 @@ class RemoteSyncEngine(
      * hold, taken first — and this project's sync lock, logged as a show's run is. A clean draft that a
      * newer version replaced reloads, if the venue is live.
      */
-    private suspend fun runVenueSync(venueId: Int, trigger: SyncTrigger, take: Boolean): SyncRunResult {
+    private suspend fun runVenueSync(venueId: Int, trigger: SyncTrigger, take: Boolean, expect: String?): SyncRunResult {
         val exchange = state.venueVersions.locked {
-            withProjectLock(venueId, SyncLogEvent.RUN_FAILED) { venueExchangeLocked(venueId, trigger, take) }
+            withProjectLock(venueId, SyncLogEvent.RUN_FAILED) { venueExchangeLocked(venueId, trigger, take, expect) }
         }
         afterVenueExchange(venueId, exchange.draftReplaced)
         return exchange.result
     }
 
     /** A venue's exchange and its bookkeeping, under the venue and sync locks the caller holds. */
-    private suspend fun venueExchangeLocked(venueId: Int, trigger: SyncTrigger, take: Boolean = false): VenueRepoSync.Exchange {
+    private suspend fun venueExchangeLocked(
+        venueId: Int,
+        trigger: SyncTrigger,
+        take: Boolean = false,
+        expect: String? = null,
+    ): VenueRepoSync.Exchange {
         if (trigger.logsIdleRuns) syncLogger.info(venueId, SyncLogEvent.RUN_STARTED, "Starting sync run")
-        val exchange = venueRepo.exchange(venueId, take)
+        val exchange = venueRepo.exchange(venueId, take, expect)
         transaction(state.database) {
             DaoSyncConfig.find { DaoSyncConfigs.project eq venueId }.firstOrNull()?.let { cfg ->
                 exchange.result.headSha.takeIf { it.isNotEmpty() }?.let { cfg.lastSyncedSha = it }
@@ -279,12 +287,38 @@ class RemoteSyncEngine(
         snapshotRestore.bringBack(projectId, sha, records, token, dryRun, origin, scriptsAllowed)
     }
 
+    /**
+     * Apply [projectId]'s resolved conflict session. While a show is on that brings other desks' changes into it, so
+     * it needs [take] (`WAITING_UNCONFIRMED` otherwise), and with [expect] only while what waits has that token, as
+     * [WaitingChanges.review] gave it (`WAITING_CHANGED` otherwise).
+     */
     suspend fun applySession(
         projectId: Int,
         projectUuid: UUID,
         installUuid: UUID,
         installFriendlyName: String,
-    ): SyncRunResult = withProjectLock(projectId, SyncLogEvent.APPLY_FAILED) {
+        take: Boolean = false,
+        expect: String? = null,
+    ): SyncRunResult {
+        // Refused before the lock too, so that the screen's first ask is not logged as a failed apply.
+        if (!take && state.showOn.isOn()) throw unconfirmed()
+        return withProjectLock(projectId, SyncLogEvent.APPLY_FAILED) { applyLocked(projectId, projectUuid, installUuid, installFriendlyName, take, expect) }
+    }
+
+    private suspend fun applyLocked(
+        projectId: Int,
+        projectUuid: UUID,
+        installUuid: UUID,
+        installFriendlyName: String,
+        take: Boolean,
+        expect: String?,
+    ): SyncRunResult {
+        if (state.showOn.isOn()) {
+            if (!take) throw unconfirmed()
+            if (expect != null && state.waitingChanges.currentToken(projectId) != expect) {
+                throw SyncException(SyncErrorCode.WAITING_CHANGED, "The changes waiting have changed since they were shown.")
+            }
+        }
         val result = doApply(projectId, projectUuid, installUuid, installFriendlyName)
         if (result.outcome == SyncOutcome.CONFLICTS_PENDING) {
             syncLogger.warn(projectId, SyncLogEvent.CONFLICTS_PENDING, result.message)
@@ -294,8 +328,11 @@ class RemoteSyncEngine(
                 "${result.outcome.name}: ${result.message}",
             )
         }
-        result
+        return result
     }
+
+    private fun unconfirmed() =
+        SyncException(SyncErrorCode.WAITING_UNCONFIRMED, "A show is on: applying brings other desks' changes into it, so confirm it first.")
 
     suspend fun abortSession(projectId: Int, projectUuid: UUID): AbortResult =
         withProjectLock(projectId, failEvent = null) {
@@ -310,7 +347,8 @@ class RemoteSyncEngine(
     /**
      * Acquire the per-project mutex and run [block]. If [block] throws [SyncException], or a cloud
      * refusal [cloudRefusalOf] reads as one, and [failEvent] is non-null, log it as an error before
-     * rethrowing it as that — keeps the `{code}: {message}` formatting in one place.
+     * rethrowing it as that — keeps the `{code}: {message}` formatting in one place. What waits is counted
+     * again once the lock is let go, whatever [block] did.
      */
     private suspend fun <T> withProjectLock(
         projectId: Int,
@@ -318,19 +356,23 @@ class RemoteSyncEngine(
         block: suspend () -> T,
     ): T {
         val mutex = projectLocks.computeIfAbsent(projectId) { Mutex() }
-        return mutex.withLock {
-            try {
-                block()
-            } catch (e: Exception) {
-                val failure = e as? SyncException ?: cloudRefusalOf(e) ?: throw e
-                if (failEvent != null) {
-                    syncLogger.error(
-                        projectId, failEvent,
-                        "${failure.code.name}: ${failure.message ?: failure.code.name}",
-                    )
+        return try {
+            mutex.withLock {
+                try {
+                    block()
+                } catch (e: Exception) {
+                    val failure = e as? SyncException ?: cloudRefusalOf(e) ?: throw e
+                    if (failEvent != null) {
+                        syncLogger.error(
+                            projectId, failEvent,
+                            "${failure.code.name}: ${failure.message ?: failure.code.name}",
+                        )
+                    }
+                    throw failure
                 }
-                throw failure
             }
+        } finally {
+            withContext(NonCancellable) { state.waitingChanges.recount(projectId) }
         }
     }
 
@@ -341,6 +383,7 @@ class RemoteSyncEngine(
         installFriendlyName: String,
         trigger: SyncTrigger,
         take: Boolean = false,
+        expect: String? = null,
     ): SyncRunResult {
         if (trigger.logsIdleRuns) {
             syncLogger.info(projectId, SyncLogEvent.RUN_STARTED, "Starting sync run")
@@ -365,7 +408,7 @@ class RemoteSyncEngine(
         val credentials = resolveCredentials(repoUrl)
 
         val workingTreePath = workingTree.pathFor(projectUuid)
-        val guard = EditGuard(state, projectId, take)
+        val guard = EditGuard(state, projectId, take, expect)
         val outcome = try {
             untilNoEditLands(guard) {
                 Tracing.spanSuspending("sync.export", "snapshot") {
@@ -477,6 +520,14 @@ class RemoteSyncEngine(
             relation = JGitClient.classify(repo, "HEAD", remoteRef)
         }
         logger.info("Sync classify for repo={}: {} (attempts remaining {})", repoUrl, relation, attemptsRemaining)
+        guard.expect?.let { expected ->
+            val head = JGitClient.head(repo)?.sha
+            val remote = repo.resolve(remoteRef)?.name
+            val waiting = if (head == null || remote == null) emptyList() else WaitingChanges.changes(repo, head, remote)
+            if (WaitingChanges.tokenOf(waiting) != expected) {
+                throw SyncException(SyncErrorCode.WAITING_CHANGED, "The changes waiting have changed since they were shown.")
+            }
+        }
 
         return Tracing.spanSuspending("sync.apply", relation::class.simpleName) {
             applyRelation(relation, repo, projectId, installUuid, installFriendlyName, repoUrl, branch, credentials, guard, attemptsRemaining)
@@ -1932,6 +1983,9 @@ enum class SyncTrigger(
 ) {
     MANUAL(logsIdleRuns = true),
     AUTO(logsIdleRuns = false),
+
+    /** The run that takes what waited, once the show is over. */
+    SHOW_ENDED(logsIdleRuns = true),
 }
 
 @Serializable
@@ -2028,6 +2082,10 @@ enum class SyncErrorCode {
     GITHUB_RETIRED,
     /** A repo neither of this desk's cloud (`cloud.baseUrl`) nor GitHub's, which the desk does not sync with. */
     NOT_A_CLOUD_REPO,
+    /** *Take them now*: what waits is no longer what was shown, so nothing was taken. */
+    WAITING_CHANGED,
+    /** A conflict apply while a show is on, which would bring other desks' changes into it, without `take`. */
+    WAITING_UNCONFIRMED,
 }
 
 /** Error response carrying a stable [code] so the frontend can branch on cause. */
@@ -2047,7 +2105,8 @@ fun SyncErrorCode.toHttpStatus(): HttpStatusCode = when (this) {
     SyncErrorCode.SHOW_BEING_EDITED,
     SyncErrorCode.REPO_URL_IMMUTABLE, SyncErrorCode.PROJECT_MISMATCH,
     SyncErrorCode.VENUE_MISSING, SyncErrorCode.VENUE_VERSION_TAKEN, SyncErrorCode.VENUE_PUBLISH_PULL_ONLY,
-    SyncErrorCode.VENUE_DRAFT_NOT_SYNCED, SyncErrorCode.VENUE_REPO_INVALID ->
+    SyncErrorCode.VENUE_DRAFT_NOT_SYNCED, SyncErrorCode.VENUE_REPO_INVALID, SyncErrorCode.WAITING_CHANGED,
+    SyncErrorCode.WAITING_UNCONFIRMED ->
         HttpStatusCode.Conflict
     SyncErrorCode.SESSION_NOT_FOUND -> HttpStatusCode.NotFound
     SyncErrorCode.RESTORE_COMMIT_UNKNOWN -> HttpStatusCode.NotFound
