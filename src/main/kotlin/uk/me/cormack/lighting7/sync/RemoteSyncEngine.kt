@@ -123,6 +123,9 @@ class RemoteSyncEngine(
     ): SyncRunResult = Tracing.transactionSuspending(TraceSampling.OP_SYNC_RUN, "sync.run") { span ->
         span?.setData("sync.trigger", trigger.name)
         val holds = WriterHolds()
+        val startedAt = System.currentTimeMillis()
+        val started = System.nanoTime()
+        var outcome: SyncOutcome? = null
         val result = try {
             WriterHolds.measure(holds, SyncHoldPhase.OTHER) {
                 val kind = transaction(state.database) { DaoProject.findById(projectId)?.kind }
@@ -137,9 +140,19 @@ class RemoteSyncEngine(
                         doRun(projectId, projectUuid, installUuid, installFriendlyName, trigger, take, expect)
                     }
                 }
-            }
+            }.also { outcome = it.outcome }
         } finally {
             for ((phase, held) in holds.longest) span?.setData(SyncHoldPhase.dataKey(phase), held.toDouble(DurationUnit.MILLISECONDS))
+            DeskMetrics.global.syncRunTimed(
+                DeskMetrics.SyncRunTiming(
+                    trigger = trigger,
+                    outcome = outcome?.name ?: "FAILED",
+                    startedAtEpochMs = startedAt,
+                    durationNanos = System.nanoTime() - started,
+                    longestHoldNanos = holds.longest.mapValues { it.value.inWholeNanoseconds },
+                    totalHoldNanos = holds.total.mapValues { it.value.inWholeNanoseconds },
+                ),
+            )
         }
         span?.setData("sync.outcome", result.outcome.name)
         result

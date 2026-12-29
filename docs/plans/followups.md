@@ -3492,6 +3492,8 @@ file's git history; durable mechanism notes belong in `docs/*-engineering.md`.
 
 ### 2026-12
 
+- `AP-SOAK-HARNESS` — `scripts/soak/` runs a build, or two side by side, on copies of a data folder and times GOs
+  through REST, OSC and a pretend X-Touch to the Art-Net frame their stack's probe moves in (go-latency plan session 1).
 - `FU-SYNC-MERGE-ATOMICITY` — a merge, its retry and an applied conflict import before git's HEAD moves, so a desk
   stopped between the two sends no revert (sync beside a show plan session 2).
 - `FU-SYNC-PUSHRETRY-TEST-SEAM` — `RemoteSyncEngine`'s test seams make the push-rejected retry and a stopped merge

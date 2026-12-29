@@ -46,6 +46,7 @@ import uk.me.cormack.lighting7.midi.SurfaceDispatch
 import uk.me.cormack.lighting7.midi.GlobalScalerStateHolder
 import uk.me.cormack.lighting7.midi.CoreMidiHotPlug
 import uk.me.cormack.lighting7.midi.HotPlugFallback
+import uk.me.cormack.lighting7.midi.LoopbackMidiAccessSource
 import uk.me.cormack.lighting7.midi.MidiAccessSource
 import uk.me.cormack.lighting7.midi.createPlatformKtmidiAccessSource
 import uk.me.cormack.lighting7.midi.MidiDeviceRegistry
@@ -94,8 +95,13 @@ private val logger = LoggerFactory.getLogger("State")
 /** The most a quit waits for the database: longer than a GO or a cue edit, shorter than a stuck query. */
 private val CLOSE_DATABASE_LIMIT = 5.seconds
 
-/** [localSyncRepos]: a `file:` remote syncs with no credentials, as tests stand bare repos in for remotes; the desk never sets it. */
-class State(val config: ApplicationConfig, private val localSyncRepos: Boolean = false) {
+/**
+ * [localSyncRepos]: a `file:` remote syncs with no credentials, as tests stand bare repos in for remotes, and as the soak
+ * harness's desk does with `soak.localSyncRepos`; no other desk sets either.
+ */
+class State(val config: ApplicationConfig, localSyncRepos: Boolean = false) {
+    private val localRepos: Boolean = localSyncRepos || config.optionalBoolean("soak.localSyncRepos", default = false)
+
     // Exposed's `Database.connect()` doesn't surface the underlying datasource, so the
     // reference is kept here for [closeDatabase] and [shutdown] to close the pools.
     private var dataSource: LanedDataSource? = null
@@ -357,6 +363,14 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
     val dmxMock: Boolean = config.optionalBoolean("dmx.mock", default = false)
 
     /**
+     * The soak harness's pretend X-Touch (`soak.surfacePort`), in place of
+     * platform MIDI. Absent on every real desk. See `docs/testing-engineering.md` §"The soak harness".
+     */
+    private val loopbackSurface: LoopbackMidiAccessSource? by lazy {
+        LoopbackMidiAccessSource.forConfig(config)
+    }
+
+    /**
      * `show.goCooldown` in `local.conf` (default 400 ms, `0` off): how soon after an operator GO a
      * second GO on the same stack is refused. Outlives a project switch, as the stacks' ids are unique.
      */
@@ -547,7 +561,7 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
                 devToken = cloudDevToken,
                 api = { cloud.api() },
             ),
-            localRepos = localSyncRepos,
+            localRepos = localRepos,
         )
     }
 
@@ -663,6 +677,7 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
     // makes the second. The fallback lets the poll catch a change the notification missed, at the
     // cost of one rebuild per change rather than one per tick.
     val midiRegistry: MidiDeviceRegistry by lazy {
+        loopbackSurface?.let { return@lazy MidiDeviceRegistry(access = it) }
         val hotPlug = CoreMidiHotPlug.ensureStarted()
         val access: MidiAccessSource = runCatching { createPlatformKtmidiAccessSource() }
             .getOrElse {
@@ -1610,6 +1625,7 @@ class State(val config: ApplicationConfig, private val localSyncRepos: Boolean =
     // callback runs on CoreMIDI4J's delivery thread). Where CoreMidiHotPlug resolved to poll-only
     // there is nothing to register, and it has already said so in the log.
     private fun registerCoreMidiChangeListener() {
+        if (loopbackSurface != null) return
         if (CoreMidiHotPlug.ensureStarted() !is CoreMidiHotPlug.Status.Notifications) return
         try {
             // Held so [shutdown] can take it back off. CoreMIDI4J's listener list is **static**,

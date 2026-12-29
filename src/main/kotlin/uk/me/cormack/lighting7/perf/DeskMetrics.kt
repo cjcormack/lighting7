@@ -1,10 +1,12 @@
 package uk.me.cormack.lighting7.perf
 
+import kotlinx.serialization.Serializable
 import uk.me.cormack.lighting7.dmx.Universe
 import uk.me.cormack.lighting7.sync.SyncOutcome
 import uk.me.cormack.lighting7.sync.SyncTrigger
 import uk.me.cormack.lighting7.telemetry.ScriptCacheProbe
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedDeque
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -96,6 +98,9 @@ class DeskMetrics {
 
     fun fxTick(loop: FxLoop): LatencyHistogram = fxTicks[loop.ordinal]
 
+    /** How long a [uk.me.cormack.lighting7.dmx.ControllerTransaction]'s commit waited for every universe to take its writes. */
+    val dmxApplyWait = LatencyHistogram()
+
     /** The wait for the pool's one connection, from Hikari ([DbConnectionMetrics]). */
     val dbConnectionWait = LatencyHistogram()
 
@@ -148,6 +153,29 @@ class DeskMetrics {
 
     internal fun drainSyncRuns(): Map<Pair<String, SyncTrigger>, Long> = drain(syncRuns)
 
+    /** One sync run's length and its holds of the writer by phase, as `WriterHolds` measured them. */
+    @Serializable
+    data class SyncRunTiming(
+        val trigger: SyncTrigger,
+        /** A [SyncOutcome] name, or `FAILED`. */
+        val outcome: String,
+        val startedAtEpochMs: Long,
+        val durationNanos: Long,
+        val longestHoldNanos: Map<String, Long>,
+        val totalHoldNanos: Map<String, Long>,
+    )
+
+    private val syncTimings = ConcurrentLinkedDeque<SyncRunTiming>()
+
+    /** Keeps the last [RECENT_SYNC_RUNS], for `GET /api/rest/perf/desk`; never sent to Sentry. */
+    fun syncRunTimed(timing: SyncRunTiming) {
+        syncTimings.addLast(timing)
+        while (syncTimings.size > RECENT_SYNC_RUNS) syncTimings.pollFirst()
+    }
+
+    /** The most recent sync runs, oldest first. */
+    fun recentSyncRuns(): List<SyncRunTiming> = syncTimings.toList()
+
     enum class OscResult(val tag: String) {
         /** A message from an allowlisted sender, handed to the collector. */
         RECEIVED("received"),
@@ -198,6 +226,8 @@ class DeskMetrics {
         val global = DeskMetrics()
 
         private const val FAILED = "FAILED"
+
+        const val RECENT_SYNC_RUNS = 64
     }
 }
 

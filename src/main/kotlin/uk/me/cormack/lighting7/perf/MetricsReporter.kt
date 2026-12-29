@@ -125,6 +125,7 @@ class MetricsReporter(
         summary("artnet.frame.compose", metrics.artNetFrame.compose)
         summary("artnet.frame.send", metrics.artNetFrame.send)
         summary("artnet.frame.notify", metrics.artNetFrame.notify)
+        summary("dmx.apply.wait", metrics.dmxApplyWait)
         for (loop in DeskMetrics.FxLoop.entries) summary("fx.tick.duration", metrics.fxTick(loop), mapOf("loop" to loop.tag))
         activeFx()?.let { add(Metric(Metric.Kind.GAUGE, "fx.active_effects", it.toDouble())) }
         add(Metric(Metric.Kind.GAUGE, "ws.clients", metrics.wsClients.get().toDouble()))

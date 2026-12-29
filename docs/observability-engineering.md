@@ -311,6 +311,7 @@ Every flush reads and resets what it reports, and sends nothing for a window tha
 | `midi.queue_wait` | histogram | `SurfaceInputRouter`'s collector, through `InputQueueMeter`: from the device's input thread handing an event over to the collector starting on it | — |
 | `midi.dropped` | count | the same: a gap in an input's `MidiInput.seq`, events the device's full 256-event buffer dropped before the collector reached them | — |
 | `db.connection.wait` | histogram | Hikari's `recordConnectionAcquiredNanos`, through `DbConnectionMetrics`: the writer pool only | — |
+| `dmx.apply.wait` | histogram | `ControllerTransaction.apply()`, on a transaction that staged something: how long the caller waits for every controller's frame to take its writes (go-latency plan D7) | — |
 | `cue.go.duration` | event (ms) | `CueStackManager.activateEntry`, around the call whether or not its span is sampled | — |
 | `boot.duration` | event (s) | `module()`'s first line to the show being ready | `cache`: `cold` if the Kotlin compiler ran, else `warm` |
 | `script.cache` | count | `ScriptCacheProbe.record`, once per compile | `result` (`hit`, `miss`), `cache` (`memory`, `disk`, `compiled`) |
@@ -335,6 +336,11 @@ it has not taken yet. Their emissions carry a `seq`, and each socket's collector
 under one lock, so a gap is always a drop. A send that raced the connection closing counts as
 `closed`. A `StateFlow` family's
 conflation is by design (a `*.state` frame is the whole fact) and is not counted.
+
+`GET /api/rest/perf/desk` answers every histogram above, cumulative since the desk started (the
+soak harness reads it before and after each run and takes the difference), with `midi.dropped`, the
+socket count, heap, threads and the last 64 sync runs: each run's length and its longest and total
+holds of the writer by phase (`WriterHolds`). It is not admin-gated, like the other `/perf` reads.
 
 GC notifications come from `jdk.management`, which is why `jlinkModules` ships it. Without it the GC
 beans emit nothing, and the metric would be silent on every packaged install.

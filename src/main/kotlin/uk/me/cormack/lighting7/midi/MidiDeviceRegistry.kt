@@ -181,7 +181,8 @@ class MidiDeviceRegistry(
         val ports = snapshotAccess.enumerateInputs() + snapshotAccess.enumerateOutputs()
         val newHandles = MidiDeviceHandle.pair(ports).sortedBy { it.displayKey }
         val previous = _devices.value
-        if (logger.isDebugEnabled) {
+        // The pretend surface's desk must not open platform MIDI, which these diagnostics would.
+        if (logger.isDebugEnabled && snapshotAccess !is LoopbackMidiAccessSource) {
             // `split` on an empty fingerprint (no MIDI devices at all) yields one empty entry, not
             // none — so filter, or the summary reports a phantom unnamed device.
             val jvmNames = fingerprint?.split(';')?.filter { it.isNotEmpty() }?.map { it.substringBefore('|') } ?: runCatching {
