@@ -53,6 +53,7 @@ class MetricsReporterTest {
         metrics.osc(DeskMetrics.OscResult.REFUSED)
         metrics.midiQueueWait.record(250_000)
         metrics.midiDropped.addAndGet(2)
+        metrics.surfacePress(7)
     }
 
     private fun midiWith(nanos: Long) = MidiLatencyTracker().apply { record(MidiLatencyStage.INGRESS_BUTTON, nanos) }
@@ -119,10 +120,12 @@ class MetricsReporterTest {
                 "dmx.apply.wait", "fx.tick.duration", "fx.active_effects", "ws.clients",
                 "ws.outbound.dropped", "midi.latency", "db.connection.wait", "cue.go.duration", "boot.duration", "script.cache",
                 "sync.run", "jvm.heap.used", "jvm.gc.pause", "osc.messages", "midi.queue_wait", "midi.dropped",
+                "midi.press.writer_takes",
             ),
             names.keys,
         )
         assertEquals("gauge", names.getValue("fx.active_effects").single().type)
+        assertEquals(7.0, names.getValue("midi.press.writer_takes").single().value)
         assertEquals("counter", names.getValue("sync.run").first().type)
         val lateness = names.getValue("artnet.frame.lateness").first()
         assertEquals("distribution", lateness.type)

@@ -13,6 +13,13 @@ import uk.me.cormack.lighting7.models.describeAssignmentHealth
 import uk.me.cormack.lighting7.perf.DeskMetrics
 import uk.me.cormack.lighting7.perf.MidiLatencyStage
 import uk.me.cormack.lighting7.perf.MidiLatencyTracker
+import uk.me.cormack.lighting7.perf.PressClock
+import uk.me.cormack.lighting7.telemetry.TraceBudget
+import uk.me.cormack.lighting7.telemetry.TraceSampling
+import uk.me.cormack.lighting7.telemetry.Tracing
+import io.sentry.ISpan
+import io.sentry.Sentry
+import io.sentry.SpanStatus
 import java.util.Collections
 import java.util.LinkedHashMap
 import java.util.concurrent.ConcurrentHashMap
@@ -82,7 +89,27 @@ class SurfaceInputRouter(
 
         /** Capped to prevent unbounded growth in a long-running process with many churned bindings. */
         private const val DEAD_WARN_STATE_MAX = 1024
+
+        /**
+         * Traced presses and releases a second, every device's together; the rest run untraced. One
+         * reaching no binding spends it too: its transaction opens before the binding resolves.
+         */
+        const val TRACE_BUDGET_PER_SECOND = 5
+
+        /** A `surface.input` transaction's names: constants, so a trace never names a show's records. */
+        const val PRESS_TRANSACTION = "surface press"
+        const val RELEASE_TRANSACTION = "surface release"
+
+        /** The surface's device type, a compiled profile key. */
+        const val DEVICE_TAG = "surface.device"
+
+        /** What the press was bound to do, a compiled function id (`go`, `flash`). */
+        const val FUNCTION_TAG = "surface.function"
+
+        const val OUTCOME_TAG = "surface.outcome"
     }
+
+    private val traceBudget = TraceBudget(TRACE_BUDGET_PER_SECOND)
 
     private var matcherJob: Job? = null
     private var scope: CoroutineScope? = null
@@ -144,7 +171,7 @@ class SurfaceInputRouter(
             val meter = InputQueueMeter(metrics)
             controller.input.collect { input ->
                 meter.taken(input)
-                route(displayKey, deviceTypeKey, input.event)
+                route(displayKey, deviceTypeKey, input.event, input.receivedAtNanos)
             }
         }
         inputJobs[displayKey] = job
@@ -160,13 +187,71 @@ class SurfaceInputRouter(
         event: MidiInputEvent,
         displayKey: String = deviceTypeKey,
     ) {
-        route(displayKey, deviceTypeKey, event)
+        route(displayKey, deviceTypeKey, event, null)
     }
 
-    private fun route(displayKey: String, deviceTypeKey: String, event: MidiInputEvent) {
+    /**
+     * One input. A press or a release is a `surface.input` transaction where Sentry is on, sampled and
+     * within [traceBudget]; a fader, an encoder, a layer button or a touch never is. A press is timed
+     * from here ([MidiLatencyStage.INGRESS_BUTTON] and its split at its first cue on stage), and its
+     * writer connections counted, once it reaches a binding.
+     */
+    private fun route(displayKey: String, deviceTypeKey: String, event: MidiInputEvent, receivedAtNanos: Long?) {
+        val started = System.nanoTime()
         val profile = types().firstOrNull { it.typeKey == deviceTypeKey } ?: return
         val input = profile.inputs.match(event) ?: return
         if (identify?.offer(displayKey, deviceTypeKey, input) == true) return
+        val button = input is ControlInputIndex.Input.Press || input is ControlInputIndex.Input.Release
+        if (!button) return routeTimed(displayKey, deviceTypeKey, input, started, null)
+        if (!Sentry.isEnabled() || !traceBudget.take()) return routeTimed(displayKey, deviceTypeKey, input, started, null)
+        val name = if (input is ControlInputIndex.Input.Press) PRESS_TRANSACTION else RELEASE_TRANSACTION
+        Tracing.transaction(TraceSampling.OP_SURFACE_INPUT, name) { span ->
+            span?.setTag(DEVICE_TAG, deviceTypeKey)
+            if (receivedAtNanos != null) span?.setData("surface.queued_ms", (started - receivedAtNanos) / 1_000_000.0)
+            routeTimed(displayKey, deviceTypeKey, input, started, span)
+        }
+    }
+
+    private fun routeTimed(
+        displayKey: String,
+        deviceTypeKey: String,
+        input: ControlInputIndex.Input,
+        started: Long,
+        span: ISpan?,
+    ) {
+        val button = input is ControlInputIndex.Input.Press || input is ControlInputIndex.Input.Release
+        if (button) PressClock.begin()
+        var reached: Reached? = null
+        try {
+            reached = routeInput(displayKey, deviceTypeKey, input)
+        } finally {
+            val reading = if (button) PressClock.end() else null
+            val ended = System.nanoTime()
+            if (reading != null) {
+                span?.setData("surface.writer_takes", reading.writerTakes)
+                if (reading.cueAppliedAt != 0L) span?.setData("surface.to_cue_ms", (reading.cueAppliedAt - started) / 1_000_000.0)
+            }
+            reached?.let { r ->
+                span?.setTag(FUNCTION_TAG, r.functionId)
+                span?.setTag(OUTCOME_TAG, outcomeTag(r.outcome))
+                span?.status = spanStatus(r.outcome)
+            }
+            if (input is ControlInputIndex.Input.Press && reading != null && reached != null) {
+                latencyTracker.record(MidiLatencyStage.INGRESS_BUTTON, ended - started)
+                if (reading.cueAppliedAt != 0L) {
+                    latencyTracker.record(MidiLatencyStage.INGRESS_BUTTON_TO_CUE, reading.cueAppliedAt - started)
+                    latencyTracker.record(MidiLatencyStage.INGRESS_BUTTON_AFTER_CUE, ended - reading.cueAppliedAt)
+                }
+                metrics.surfacePress(reading.writerTakes)
+            }
+        }
+    }
+
+    /** A press or release that reached a binding: what it was bound to, and what it did. */
+    private class Reached(val functionId: String, var outcome: ActionOutcome)
+
+    /** Returns what a press or release reached, null when it reached no binding (or was another kind). */
+    private fun routeInput(displayKey: String, deviceTypeKey: String, input: ControlInputIndex.Input): Reached? {
         // Each input is one step of the programmer's history, the surface's own; a fader or encoder
         // moved on one control folds into one (undo plan §3.2, §3.6).
         val control = when (input) {
@@ -179,19 +264,30 @@ class SurfaceInputRouter(
             label = "$displayKey ${control ?: "input"}"
             if (input is ControlInputIndex.Input.Move) coalesceKey = "surface|$displayKey|$control"
         }
-        runCatching { ensureHistory(projectIdProvider()) }
+        Tracing.span("surface.history") { runCatching { ensureHistory(projectIdProvider()) } }
+        var reached: Reached? = null
         // Per event (`FU-MIDI-SHOW-GUARD`): a throw — `state.show` mid-switch among them — must not
         // end the device's collector.
-        SurfaceDispatch.guarded("Surface input on $displayKey") {
-            announcements.whileOpen(origin) { WriteOrigin.with(origin) { routeMatched(deviceTypeKey, displayKey, input) } }
+        val guarded = SurfaceDispatch.guarded("Surface input on $displayKey") {
+            announcements.whileOpen(origin) { WriteOrigin.with(origin) { routeMatched(deviceTypeKey, displayKey, input) { reached = it } } }
             ActionOutcome.DONE
         }
+        if (guarded !is ActionOutcome.Done) reached?.outcome = guarded
+        return reached
     }
 
-    private fun routeMatched(deviceTypeKey: String, displayKey: String, input: ControlInputIndex.Input) {
+    /** Hands [reach] a press's binding before dispatching it, so a dispatch that throws still has one. */
+    private fun routeMatched(
+        deviceTypeKey: String,
+        displayKey: String,
+        input: ControlInputIndex.Input,
+        reach: (Reached) -> Unit,
+    ) {
         when (input) {
             // Layer buttons short-circuit binding resolution — they're never user-bindable.
-            is ControlInputIndex.Input.Layer -> bankState.setBank(displayKey, input.bankId)
+            is ControlInputIndex.Input.Layer -> {
+                bankState.setBank(displayKey, input.bankId)
+            }
             is ControlInputIndex.Input.Move -> {
                 val controlId = input.control.controlId
                 // The jump rule: an undriven fader waits to pick up, a driven control refuses a jump.
@@ -211,26 +307,44 @@ class SurfaceInputRouter(
                 }
             }
             is ControlInputIndex.Input.Press -> {
-                val binding = resolveBinding(deviceTypeKey, displayKey, input.control.controlId, input.part) ?: return
+                val binding = Tracing.span("surface.resolve") {
+                    resolveBinding(deviceTypeKey, displayKey, input.control.controlId, input.part)
+                } ?: return
                 if (isDeadBinding(binding)) return
-                latencyTracker.measure(MidiLatencyStage.INGRESS_BUTTON) {
-                    val outcome = dispatch.dispatch(binding.binding, SurfaceDispatch.Input.Press, origin(deviceTypeKey, displayKey, binding, input.part)) {
+                val reached = Reached(binding.binding.functionId, ActionOutcome.DONE).also(reach)
+                val outcome = Tracing.span("surface.dispatch") {
+                    dispatch.dispatch(binding.binding, SurfaceDispatch.Input.Press, origin(deviceTypeKey, displayKey, binding, input.part)) {
                         report(binding, it)
                     }
-                    report(binding, outcome)
                 }
+                report(binding, outcome)
+                reached.outcome = outcome
             }
             is ControlInputIndex.Input.Release -> {
                 // Unconditionally, and before anything that can return early: a release must always
                 // cancel its own pending replace and let go of its own hold.
                 val controlId = input.control.controlId
-                latencyTracker.measure(MidiLatencyStage.INGRESS_BUTTON) {
-                    dispatch.releasePart(SurfaceDispatch.HoldKey(displayKey, controlId, input.part))
-                }
+                Tracing.span("surface.dispatch") { dispatch.releasePart(SurfaceDispatch.HoldKey(displayKey, controlId, input.part)) }
                 feedbackHooks?.onButtonRelease(displayKey, controlId, input.part)
             }
-            is ControlInputIndex.Input.Touch -> feedbackHooks?.onTouch(displayKey, input.control.controlId, input.down)
+            is ControlInputIndex.Input.Touch -> {
+                feedbackHooks?.onTouch(displayKey, input.control.controlId, input.down)
+            }
         }
+    }
+
+    private fun outcomeTag(outcome: ActionOutcome): String = when (outcome) {
+        is ActionOutcome.Done -> "done"
+        is ActionOutcome.Refused -> "refused"
+        is ActionOutcome.NotFound -> "not_found"
+        is ActionOutcome.Failed -> "failed"
+    }
+
+    private fun spanStatus(outcome: ActionOutcome): SpanStatus = when (outcome) {
+        is ActionOutcome.Done -> SpanStatus.OK
+        is ActionOutcome.Refused -> SpanStatus.FAILED_PRECONDITION
+        is ActionOutcome.NotFound -> SpanStatus.NOT_FOUND
+        is ActionOutcome.Failed -> SpanStatus.INTERNAL_ERROR
     }
 
     private fun origin(

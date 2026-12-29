@@ -716,7 +716,8 @@ never move the playhead.
 No GO is pressed inside the 400 ms cooldown or during an automatic follow. A press with no change within 3 s is
 counted as missed, not timed. Beside the harness's own times the report gives the desk's histograms over the run
 (`GET /perf/desk`, differenced): the snap-write wait inside `apply()` with its p99, the writer's queue, the surface's
-input queue and handling, and every sync run's writer holds by phase. It also gives the longest gap between frames,
+input queue and handling (a press split where its cue is on stage), its lights and motors from queued to sent, the writer
+connections per press, and every sync run's writer holds by phase. It also gives the longest gap between frames,
 ERROR and `SQLITE_BUSY` lines in the desk's log, each run's GO p95 and the spread between runs, and for a soak, ten-minute
 windows with heap, threads and WAL size.
 

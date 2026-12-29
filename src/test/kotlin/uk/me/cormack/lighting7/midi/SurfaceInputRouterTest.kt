@@ -594,14 +594,15 @@ class SurfaceInputRouterTest {
     }
 
     @Test
-    fun `latency tracker records button press and release into INGRESS_BUTTON`() {
+    fun `latency tracker records a button press into INGRESS_BUTTON, and not its release`() {
         val actions = RecordingSurfaceActions()
         val tracker = MidiLatencyTracker()
         val router = buildRouter(actions, listOf(binding(1, "btn-2", Binding(Does.Flash("dimmer"), hex1))), latencyTracker = tracker)
 
         router.offerInputForTest(deviceTypeKey, MidiInputEvent.NoteOn(0, note = 17, velocity = 127u))
         router.offerInputForTest(deviceTypeKey, MidiInputEvent.NoteOff(0, note = 17, velocity = 0u))
-        assertEquals(2, tracker.bucket(MidiLatencyStage.INGRESS_BUTTON).count)
+        assertEquals(1, tracker.bucket(MidiLatencyStage.INGRESS_BUTTON).count)
+        assertEquals(RecordedCall.FlashRelease(hex1, "dimmer"), actions.calls.last())
     }
 
     @Test

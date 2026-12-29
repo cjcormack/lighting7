@@ -203,6 +203,22 @@ class DeskMetrics {
     /** MIDI input events a device's full buffer dropped before the surface's collector reached them. */
     val midiDropped = AtomicLong()
 
+    /** How many times each surface press took the writer connection on its own thread ([PressClock]). */
+    val pressWriterTakes = EventSamples()
+
+    /** Surface presses that reached a binding since the desk started; never reset. */
+    val surfacePresses = AtomicLong()
+
+    /** The writer connections those presses took, in all; never reset. */
+    val surfacePressWriterTakes = AtomicLong()
+
+    /** One surface press that reached a binding, and how many times it took the writer. */
+    fun surfacePress(writerTakes: Int) {
+        surfacePresses.incrementAndGet()
+        surfacePressWriterTakes.addAndGet(writerTakes.toLong())
+        pressWriterTakes.record(writerTakes.toDouble())
+    }
+
     /** Each GO's duration, from the call to the cue being live. */
     val cueGo = EventSamples()
 

@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import uk.me.cormack.lighting7.dmx.PacketRateCounter
+import uk.me.cormack.lighting7.perf.MidiLatencyStage
+import uk.me.cormack.lighting7.perf.MidiLatencyTracker
 import uk.me.cormack.lighting7.process.timedDispatcher
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -39,6 +41,8 @@ class KtMidiController internal constructor(
     // a replug gives the device a fresh endpoint that this controller's stale one never writes
     // to at all. Noticing either is CoreMidiHotPlug's job.
     private val onTransmissionGaveUp: (() -> Unit)? = null,
+    /** Times each light's and motor's change from queued to sent; null times nothing. */
+    private val latencyTracker: MidiLatencyTracker? = null,
 ) : MidiController {
 
     companion object {
@@ -71,6 +75,13 @@ class KtMidiController internal constructor(
     private val parser = MidiMessageParser()
 
     private val perKeyChannels = ConcurrentHashMap<MidiControlKey, Channel<MidiFeedbackMessage>>()
+
+    /**
+     * When each key's oldest unsent change was queued, 0 while none waits; stamped before the change is
+     * queued. A send racing a drain can go untimed, or leave its stamp to the key's next change, so a
+     * figure is at most one tick too long.
+     */
+    private val queuedAt = ConcurrentHashMap<MidiControlKey, AtomicLong>()
     private val lastSentBytes = ConcurrentHashMap<MidiControlKey, ByteArray>()
     private val pendingSignal = Channel<Unit>(Channel.CONFLATED)
 
@@ -99,6 +110,7 @@ class KtMidiController internal constructor(
         if (closed || sendTarget == null) return
         val key = message.controlKey
         val channel = perKeyChannels.computeIfAbsent(key) { Channel(Channel.CONFLATED) }
+        if (latencyTracker != null) queuedAt.computeIfAbsent(key) { AtomicLong() }.compareAndSet(0L, System.nanoTime())
         channel.trySend(message)
         pendingSignal.trySend(Unit)
     }
@@ -154,14 +166,19 @@ class KtMidiController internal constructor(
 
     private fun drainAndSend(target: MidiSendTarget) {
         val pending = HashMap<MidiControlKey, MidiFeedbackMessage>()
+        val since = HashMap<MidiControlKey, Long>()
         for ((key, channel) in perKeyChannels) {
+            val stamp = queuedAt[key]?.getAndSet(0L) ?: 0L
             var latest: MidiFeedbackMessage? = null
             while (true) {
                 val result = channel.tryReceive()
                 if (result.isSuccess) latest = result.getOrNull()
                 else break
             }
-            if (latest != null) pending[key] = latest
+            if (latest != null) {
+                pending[key] = latest
+                if (stamp != 0L) since[key] = stamp
+            }
         }
 
         for ((key, message) in pending) {
@@ -172,7 +189,15 @@ class KtMidiController internal constructor(
             target.send(bytes)
             if (message is MidiFeedbackMessage.ControlChangeFeedback) outboundCcRate.record()
             lastSentBytes[key] = bytes
+            val stamp = since[key]
+            if (latencyTracker != null && stamp != null) sentStage(message)?.let { latencyTracker.record(it, System.nanoTime() - stamp) }
         }
+    }
+
+    private fun sentStage(message: MidiFeedbackMessage): MidiLatencyStage? = when (message) {
+        is MidiFeedbackMessage.NoteOnFeedback, is MidiFeedbackMessage.NoteOffFeedback -> MidiLatencyStage.EGRESS_LED_SENT
+        is MidiFeedbackMessage.ControlChangeFeedback, is MidiFeedbackMessage.PitchBendFeedback -> MidiLatencyStage.EGRESS_MOTOR_SENT
+        is MidiFeedbackMessage.SysExFeedback -> null
     }
 
     // Test seam — drains deterministically without waiting on the real ticker.

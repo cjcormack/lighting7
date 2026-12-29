@@ -1,7 +1,10 @@
 @file:OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
 package uk.me.cormack.lighting7.fx
 
+import uk.me.cormack.lighting7.history.WriteOrigin
 import uk.me.cormack.lighting7.perf.DeskMetrics
+import uk.me.cormack.lighting7.perf.PressClock
+import uk.me.cormack.lighting7.telemetry.CueDoor
 import uk.me.cormack.lighting7.telemetry.TraceSampling
 import uk.me.cormack.lighting7.telemetry.Tracing
 
@@ -310,6 +313,7 @@ class CueStackManager(
         return Tracing.transaction(TraceSampling.OP_CUE_GO, "cue.go") { span ->
             span?.setData("cue.stack_id", stackId)
             span?.setData("cue.entry_id", entryId)
+            span?.setTag(CueDoor.TAG, CueDoor.of(WriteOrigin.current()))
             activate(state, stackId, entryId, scope, fireEvents, setTempo, operator)
         }.also { DeskMetrics.global.cueGo.record((System.nanoTime() - started) / 1_000_000.0) }
     }
@@ -516,6 +520,8 @@ class CueStackManager(
             scheduleAutoAdvance(state, stackId, cueData.autoAdvanceDelayMs, scope)
         }
 
+        // The cue is on stage: its rows and its crossfade. What follows tells others of it.
+        PressClock.cueApplied()
         // Every activation path lands here — REST, the MIDI surface and the auto-advance timer —
         // so this is the one place that has to tell the other sessions.
         runState.publishRunState(state, stackId, transition = true)

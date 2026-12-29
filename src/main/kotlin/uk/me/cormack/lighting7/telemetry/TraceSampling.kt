@@ -19,6 +19,12 @@ object TraceSampling {
      */
     const val OP_OSC_MESSAGE = "osc.message"
 
+    /**
+     * One press or release on a control surface (`midi/SurfaceInputRouter.kt`). At the sample rate,
+     * under the router's own per-second budget, since a hand on a row of buttons can flood it too.
+     */
+    const val OP_SURFACE_INPUT = "surface.input"
+
     /** Kept whatever the sample rate — bar an idle auto-sync run, see [keepSyncRun]. */
     val ALWAYS_KEEP = setOf(OP_BOOT, OP_CUE_GO, OP_SYNC_RUN)
 

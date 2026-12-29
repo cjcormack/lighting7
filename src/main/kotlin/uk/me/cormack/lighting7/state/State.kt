@@ -677,7 +677,7 @@ class State(val config: ApplicationConfig, localSyncRepos: Boolean = false) {
     // makes the second. The fallback lets the poll catch a change the notification missed, at the
     // cost of one rebuild per change rather than one per tick.
     val midiRegistry: MidiDeviceRegistry by lazy {
-        loopbackSurface?.let { return@lazy MidiDeviceRegistry(access = it) }
+        loopbackSurface?.let { return@lazy MidiDeviceRegistry(access = it, latencyTracker = midiLatencyTracker) }
         val hotPlug = CoreMidiHotPlug.ensureStarted()
         val access: MidiAccessSource = runCatching { createPlatformKtmidiAccessSource() }
             .getOrElse {
@@ -692,7 +692,7 @@ class State(val config: ApplicationConfig, localSyncRepos: Boolean = false) {
                 rebuildAccess = ::createPlatformKtmidiAccessSource,
             )
         }
-        MidiDeviceRegistry(access = access, hotPlugFallback = fallback)
+        MidiDeviceRegistry(access = access, hotPlugFallback = fallback, latencyTracker = midiLatencyTracker)
     }
 
     /**
