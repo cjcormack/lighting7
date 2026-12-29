@@ -1,19 +1,22 @@
 ---
 name: next-session
-description: Run the next session of an active plan in docs/plans/ through /verified-ship, implementing it or, for a design session, agreeing a design with the user and writing its plan, on a branch stacked on the previous session's PR, ending with that session's PR opened. Use when asked to run, start or continue the next session of a plan.
-argument-hint: "[plan name, e.g. flaky-tests]"
+description: Run the next session of an active plan in docs/plans/ through /verified-ship, implementing it or, for a design session, agreeing a design with the user and writing its plan, on a branch stacked on the previous session's PR, ending with that session's PR opened. With `chain`, runs several sessions, from one plan or more, as one PR stack, each starting the next in a new thread. Use when asked to run, start or continue the next session of a plan, or a chain or stack of them.
+argument-hint: "[plan name, e.g. flaky-tests] | chain [on #PR] <plan>[:N[-M]] …"
 ---
 
 # /next-session — the next session of a plan, stacked and verified
 
 Arguments: `$ARGUMENTS`, an optional plan: its name (`flaky-tests`), its file name
 (`flaky-tests-plan.md`) or its path (`docs/plans/flaky-tests-plan.md`). Empty means find it.
+Arguments that start with `chain` run several sessions as one stack: read §9 first, which says where
+it changes the sections before it.
 
 Invoking this skill **is invoking `/verified-ship`** for one session. On a PASS gate it authorises
 exactly what that run does: one commit on this session's branch (after a merge of main where §3 needs
 one), a push of that branch, and one PR.
 Once that PR is open it also authorises §7: watching it, and committing and pushing fixes to its
-branch without asking; and, for a plan's last session, §8's closing commit on that branch. It does not authorise merging, auto-merge, force-pushing, approving any PR,
+branch without asking; and, for a plan's last session, §8's closing commit on that branch. A chain also authorises starting one new
+thread, for the chain's next session (§9). It does not authorise merging, auto-merge, force-pushing, approving any PR,
 or committing to any other session's branch. A BLOCKED gate ships nothing.
 
 ## 1. Find the plan and the session
@@ -51,7 +54,7 @@ row. *Status* is `planned`, `in progress`, `in review` or `merged`. A section th
      '.[]|select(.merged_at)|[.number,.title,.head.ref,.merged_at,.merge_commit_sha]|@tsv'`. One whose title names this plan's subject and a session (§5's title form,
      `<subject>: session N — …`), or whose merge commit's copy of the plan has row *N* past
      `planned`, has taken session *N* even where main's row still reads `planned`.
-   - **Pushed branches with no PR.** Remote `claude/*` branches ahead of main that touch the plan
+   - **Pushed branches with no PR.** Remote `claude/*` and `t3/*` branches ahead of main that touch the plan
      (`git log origin/main..origin/<b> -- <plan path>`) and have no open PR: a run that pushed but
      never opened its PR.
    - **Other Claude sessions.** Where the remote-session tools are present (a cloud session),
@@ -139,11 +142,14 @@ GitHub MCP's `pull_request_read` (`get`, `get_check_runs`).
 
 ## 3. Cut the branch
 
-- If the environment names a branch to develop on (a cloud session's instructions do), use it.
+- If the environment names a branch to develop on (a cloud session's instructions do), use it. In a T3
+  Code worktree, use the `t3/…` branch already checked out if it has no commits its base lacks.
   Otherwise use `claude/<plan slug>-s<N>`, the slug being the plan's file name without `-plan.md`.
 - If that branch already exists with commits the base lacks, and they are not this session's own
   earlier work (§1.3), stop and ask.
-- `git checkout -B <branch> origin/<base>` (`origin/main` when the base is `main`).
+- `git checkout --no-track -B <branch> origin/<base>` (`origin/main` when the base is `main`), then check
+  that `git branch --show-current` prints `<branch>`. Without `--no-track`, git writes the upstream to
+  `.git/config`, which a local sandbox refuses, and the switch stops half done.
 - §1.5 checks a Need on main, but a stacked base may predate it. When a Need names a session in this
   repo and that session's merge is not an ancestor of the branch just cut (`git merge-base
   --is-ancestor`), run `git merge origin/main` on this branch, never on the previous session's, and read
@@ -258,8 +264,8 @@ bring it in by **merging** that branch into this one, never by rebasing (root `C
 ## 7. Watch the PR
 
 On a PASS gate, once the PR is open (and §8's commit pushed, for a last session), watch it without being asked: `subscribe_pr_activity` for it
-where the remote-session tools are present, else say in §6 that nothing is watching it. The watch
-ends (`unsubscribe_pr_activity`, and `delete_trigger` for any check-in this run scheduled) at the first of:
+where the remote-session tools are present, `watch_pull_request` in T3 Code, else say in §6 that nothing is watching it. The watch
+ends (`unsubscribe_pr_activity` or `unwatch_pull_request`, and `delete_trigger` for any check-in this run scheduled) at the first of:
 
 - CI is green on the PR's latest commit, with no conflict and no unanswered review comment;
 - the PR merges or closes;
@@ -305,3 +311,49 @@ the PR is open, make one more commit on its branch and push it:
 
 Commit it as `<plan's subject>: close the plan` and say in the PR description, in one line, that the
 PR also closes the plan.
+
+## 9. Chains
+
+`chain [on #<PR>] <item> …` runs the items in order as one linear PR stack. Each run ships one session,
+then starts a new thread for the rest. An item is `<plan>:<N>`, `<plan>:<N>-<M>`, or `<plan>` for all its
+sessions still to run. Sessions of different plans can alternate:
+
+    /next-session chain sync-beside-show:6 go-latency:1-3 sync-beside-show:7
+
+**Settle the list first.** Expand every item to single sessions, using each plan's effective table (§1.3),
+and tell the operator the order. Stop, and suggest a corrected command, if:
+
+- a session has no row, or is not `planned`; the first may be `in progress`, as an earlier run of the chain
+  can leave it. A chain never drafts a session (§1a);
+- a plan's sessions are out of order, or leave out an earlier one that is neither `merged` nor in an open PR;
+- a session Needs another in this repo that is not `merged`, below the base, or earlier in the list.
+
+A Need of any other kind, or a design session, does not stop the chain here. Name it, as the chain will wait
+for the operator when it gets there.
+
+This run's session is the first in the list. The other sections apply to it, with these changes:
+
+- **Base (§2).** With `on #<PR>`, the base is that PR's branch, whichever plan it belongs to. If one open PR
+  is based on that branch (a fix the operator added), use its branch instead, and so on to the top of the
+  stack; if two are, stop and ask which. Once `#<PR>` has merged to `main`, the base is `main`. A closed or red
+  PR stops the run, as in §2. Without `on`, the base is §2's. Either way, every open PR of this plan's earlier
+  sessions must be an ancestor of the base.
+- **Needs (§1.5).** A Need for a session in this repo is also met when that session's open PR is an ancestor of
+  the base: its code is there, and its PR merges first. It then needs no merge of `main` (§3).
+
+**Start the next session** on a PASS gate, once the PR is open and §8's commit, if any, is pushed. Do it before
+§7's watch, without waiting for CI. If sessions remain, call `t3_thread_launch` with:
+
+- `title`: `<plan>: session <N> — <title>`, for the next session;
+- `message`: only `/next-session chain on #<this PR> <the remaining sessions>`;
+- `workspaceStrategy`: `{"type": "worktree", "baseRef": "origin/<this branch>", "startFromOrigin": true}`;
+- `clientRequestId`: `next-session-chain-<this PR>`, so that a retry does not start a second thread.
+
+The new thread carries the chain on, so do not wait for it. Give its link in §6. Where the tool is missing (a
+cloud session) or refuses, give the operator the `message` to run themselves; do not start the session another way.
+
+**If a run stops**, for a BLOCKED gate or anything else, it starts nothing, and the chain stops with it. Say so in
+§6, with the command that resumes it from this session.
+
+A chain merges nothing. In §6, the last run lists the whole stack in merge order. A fix pushed to a lower PR reaches
+the ones above by merging each branch into the next; each branch's own run does that, if the operator asks it to.
