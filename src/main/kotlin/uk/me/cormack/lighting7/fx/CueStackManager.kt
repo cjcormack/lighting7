@@ -358,6 +358,13 @@ class CueStackManager(
     private fun readGo(state: State, stackId: Int, entryId: Int): GoRead =
         DbLane.showRead { transaction(state.database) { goRead(stackId, entryId) } }
 
+    /** Read and cook a GO onto [entryId] of [stackId] as [activateEntry] would, and drop it all: nothing moves. Call it on a read lane. */
+    internal fun rehearseGo(state: State, stackId: Int, entryId: Int) {
+        val cue = readGo(state, stackId, entryId).cueData
+        buildCombinedCueLayerCook(state, cue.cueId, cue, firedTimedLayerIds = emptySet(), priority = 0)
+        runState.runStateFor(state, stackId)
+    }
+
     /** What a GO onto [entryId] of [stackId] reads: the stack, the entry, its cue and the playhead. Must run inside a transaction. */
     private fun goRead(stackId: Int, entryId: Int): GoRead {
         val stack = DaoCueStack.findById(stackId)

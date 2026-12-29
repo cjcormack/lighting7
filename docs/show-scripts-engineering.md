@@ -385,3 +385,17 @@ During the warm-up window:
 6. Load user-created FX definitions from database
 7. Pre-compile cue trigger scripts to avoid cold-start latency (always runs; cheap after the
    first boot via the on-disk compiled-script cache)
+8. Warm up (below), then mark the show ready
+
+### The warm-up
+
+`ShowWarmUp.beforeReady` (`state/ShowWarmUp.kt`) is the `CUE_PREWARM` phase, so the first GO finds its work
+done once already. The boot screen names its two steps:
+
+1. *Loading undo history…*: the current project's record cache (undo-engineering.md §"The record cache").
+2. *Rehearsing cues…*: for each cue of each stack, the running order first, what a GO reads: its stack and
+   cue, its cook, the run state and the scenery. Nothing is applied, announced or recorded.
+
+A start waits for it for at most 2 s. Past that the desk says it is ready, a history still loading carries
+on, and no further cue is rehearsed. A step or a cue that fails is logged and passed over. A project switch
+or a reload does the same in the background once the show has resumed, with no limit.

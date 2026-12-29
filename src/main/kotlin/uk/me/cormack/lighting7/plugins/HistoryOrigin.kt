@@ -83,6 +83,19 @@ private val CHANGE_ID = Regex("[A-Za-z0-9_-]{8,64}")
 
 private val PROJECT_PATH = Regex("^/api/rest/projects/(\\d+)(/|$)")
 
+/**
+ * A GO, a stop or a standby, whose call never waits for the undo history to load: the show's, a
+ * stack's, a cue's alone, or a busk pad's, which may be any of them, and *Release all pads*.
+ */
+private val PLAYBACK_PATH = Regex(
+    "/projects/[^/]+/(show/(activate|deactivate|advance|go-to)" +
+        "|cue-stacks/[^/]+/(activate|deactivate|advance|go-to|standby)" +
+        "|cues/[^/]+/(apply|stop)" +
+        "|busk/pads/([^/]+/press|release-all))/?$",
+)
+
+internal fun isPlaybackPath(path: String): Boolean = PLAYBACK_PATH.containsMatchIn(path)
+
 /** The project a REST path names, if it is under `/projects/{id}`. */
 internal fun projectIdOfPath(path: String): Int? = PROJECT_PATH.find(path)?.groupValues?.get(1)?.toIntOrNull()
 
@@ -91,7 +104,8 @@ internal fun projectIdOfPath(path: String): Int? = PROJECT_PATH.find(path)?.grou
  * [DESK_WINDOW_HEADER] names, labelled from its path for the programmer's history; a route that knows
  * better names its show entry with [historyLabel]. The answer carries the request's id as
  * [HISTORY_ENTRY_HEADER] whether or not it writes anything, and the project the path names — else the
- * current one — has a record cache before the handler runs, so its writes are journaled (§3.2). A write
+ * current one — has a record cache before the handler runs, so its writes are journaled (§3.2); a GO
+ * does not wait for one ([isPlaybackPath]). A write
  * naming a change ([CHANGE_ID_HEADER]) is applied once however often it is sent, and never once its
  * window has been told it was not saved.
  */
@@ -115,8 +129,10 @@ internal fun Route.installHistoryOrigin(state: State) {
             origin.coalesceKey = key
             origin.label = label
         }
-        state.ensureHistory()
-        projectId?.let { state.ensureHistory(it) }
+        if (!isPlaybackPath(path)) {
+            state.ensureHistory()
+            projectId?.let { state.ensureHistory(it) }
+        }
         val changeId = call.request.headers[CHANGE_ID_HEADER]?.takeIf { CHANGE_ID.matches(it) }
         if (changeId == null || projectId == null) {
             call.response.header(HISTORY_ENTRY_HEADER, origin.requestId)

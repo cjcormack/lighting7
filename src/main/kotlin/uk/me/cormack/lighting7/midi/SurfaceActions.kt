@@ -959,6 +959,7 @@ class DefaultSurfaceActions(
         val ref = resolveStack(stack) ?: return stackNotFound(stack)
         onSerialLane("record") {
             if (currentProjectId() != projectId) return@onSerialLane
+            state.ensureHistory(projectId)
             historyLabel("Record")
             val project = state.projectManager.currentProject
             val result = performProgrammerRecord(
@@ -1010,6 +1011,7 @@ class DefaultSurfaceActions(
                 logger.info("Surface Update refused: nothing is included")
                 return@onSerialLane
             }
+            state.ensureHistory(projectId)
             val project = state.projectManager.currentProject
             when (val result = performProgrammerUpdate(state, project, targets = null, mask = null, preview = false, includeFx = true)) {
                 is UpdateCoreResult.CuesUpdated -> logger.info("Surface Update: {}", result.results.joinToString { it.cueName })

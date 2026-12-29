@@ -408,8 +408,9 @@ class Show(
      *   reload's carried frame ([ShowCarry.values]). Every controller seeded from it is also
      *   **frozen** on it, so nothing reaches the wire until [resume] has rebuilt what was running and
      *   crossfades from it; a [start] given seeds must be followed by [resume].
+     * @param warmUp run last, before the show is marked usable: a desk's start warms up here.
      */
-    fun start(seedValues: Map<Universe, Map<Int, UByte>> = emptyMap()) {
+    fun start(seedValues: Map<Universe, Map<Int, UByte>> = emptyMap(), warmUp: () -> Unit = {}) {
         Tracing.span("show.fixtures", "load fixtures") {
             try {
                 // Park state must be loaded before controllers are constructed: controllers read
@@ -488,6 +489,8 @@ class Show(
         // boot) and, after the first boot, loads from the on-disk compiled-script cache, so it is
         // cheap enough to always run — there is no longer a toggle for it.
         Tracing.span("show.prewarm", "cue trigger scripts") { prewarmCueScripts() }
+
+        warmUp()
 
         // Mark the show usable last: fixtures are loaded and the FX engine is running. Readers of
         // [isStarted] (the readiness gate) now see a fully-initialised show.

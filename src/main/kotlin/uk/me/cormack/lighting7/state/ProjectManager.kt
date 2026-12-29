@@ -4,6 +4,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import uk.me.cormack.lighting7.history.WriteOrigin
 import kotlinx.coroutines.flow.SharedFlow
@@ -127,8 +129,14 @@ class ProjectManager(
     suspend fun switchProject(projectId: Int, reload: Boolean = false): Show = Tracing.transactionSuspending("project.switch", "project.switch") {
         // Untracked whatever request set it off: tearing a show down and resuming its successor moves
         // the programmer, but is no gesture to undo (undo plan D14).
-        withContext(WriteOrigin.untracked()) { switchProjectTraced(projectId, reload) }
+        withContext(WriteOrigin.untracked()) { switching.withLock { switchProjectTraced(projectId, reload) } }
     }
+
+    /** Held through a switch or a reload, whose rig is frozen for part of it. */
+    private val switching = Mutex()
+
+    /** Run [block] while no switch or reload is under way; one asked for meanwhile waits for it, before it freezes the rig. */
+    internal suspend fun <T> betweenSwitches(block: () -> T): T = switching.withLock { block() }
 
     private suspend fun switchProjectTraced(projectId: Int, reload: Boolean): Show {
         val newProject = transaction(database) {
@@ -180,10 +188,15 @@ class ProjectManager(
 
         // Create and start new show
         _currentProject = newProject
-        _show = Tracing.span("project.load") { createShow(newProject, carry) }
-        publishLive(newProject)
-        Tracing.span("project.start") { _show!!.start(seedValues = carry?.values.orEmpty()) }
-        carry?.let { carried -> Tracing.span("project.resume") { _show!!.resume(carried) } }
+        try {
+            _show = Tracing.span("project.load") { createShow(newProject, carry) }
+            publishLive(newProject)
+            Tracing.span("project.start") { _show!!.start(seedValues = carry?.values.orEmpty()) }
+            carry?.let { carried -> Tracing.span("project.resume") { _show!!.resume(carried) } }
+        } finally {
+            // Even when one of these throws: the project is current by now. It waits for [switching].
+            stateProvider().warmUp.afterSwitch(projectId, _show)
+        }
 
         // Emit change event for WebSocket broadcast
         Tracing.spanSuspending("project.notify") { _projectChangedFlow.emit(
