@@ -1,6 +1,6 @@
 # Sync beside a show: a run never darkens the stage, loses an edit or holds up a GO
 
-> **Document status: PLANNED, 2026-12-25.** Written from the design page Chris and Claude went through
+> **Document status: DONE, 2026-12-29 — sessions 1–7 merged.** Planned 2026-12-25. Written from the design page Chris and Claude went through
 > that day, agreed at its last question. Seven sessions, each one PR, each stacked on the one before while
 > that one is unmerged, each run by `/next-session` (§5). The page and the record are in
 > [`sync-beside-show-design/INDEX.md`](sync-beside-show-design/INDEX.md). The page has six sessions in the same order. Its fifth is
@@ -12,7 +12,7 @@
 
 Auto-sync holds off while a show runs, because a run held the database's one write connection for 4.2 s in the
 13 December 12:30 show. This plan takes `AP-SYNC-SHOW-SAFE` from
-[`after-panto-plan.md`](after-panto-plan.md#ap-sync-show-safe) §6, whose session 10 designed it, and ends by
+[`after-panto-plan.md`](../after-panto-plan.md#ap-sync-show-safe) §6, whose session 10 designed it, and ends by
 lifting that hold.
 
 Measuring found two faults worse than the wait. Both happen today with *Sync now*. Measured at `9fb889f3` on
@@ -107,7 +107,7 @@ runs of one build.
 
 ## 4. Meeting other plans
 
-- **[GO latency](go-latency-plan.md)** session 1 builds the harness, with a sync scenario; its session 3 takes a GO's
+- **[GO latency](../go-latency-plan.md)** session 1 builds the harness, with a sync scenario; its session 3 takes a GO's
   reads off the writer. Session 7 here needs both, and adds to the sync scenario. What its D4 leaves waiting on the
   writer (crossing stacks, starting and stopping, the show's go-to, any edit) waits at most 50 ms for a sync once this
   plan is done.
@@ -115,7 +115,7 @@ runs of one build.
   uses the first's way of making one.
 - **Reloads:** its P8 and P9 warm the desk and rebuild the undo history after a reload. A pull that
   reloads nothing and keeps the history (session 4) needs neither.
-- **[UI latency](completed/ui-latency-plan.md) session 4** shortens an edit's own commit. It does not touch sync.
+- **[UI latency](ui-latency-plan.md) session 4** shortens an edit's own commit. It does not touch sync.
 - **Plans that add a synced table or field** add it to the exporter, importer and undo's restore, as they do now, and a
   pull then carries it.
 
@@ -140,8 +140,8 @@ A session that misses its target records the figure here and asks Chris before g
 | 3 | Reading off the write connection | merged | `claude/sleepy-hypatia-0whx46` | [#638](https://github.com/cjcormack/lighting7/pull/638) | 46a0a3b8 |
 | 4 | Pull only what changed | merged | `claude/nifty-pasteur-i3wo7n` | [#639](https://github.com/cjcormack/lighting7/pull/639) | 39aef6a7 |
 | 5 | Sending without taking | merged | `claude/relaxed-ramanujan-3ek3ei` | [#640](https://github.com/cjcormack/lighting7/pull/640) | 4768960e |
-| 6 | Changes that wait | in review | `t3/sync-beside-show-session-6-changes-that` | [#643](https://github.com/cjcormack/lighting7/pull/643) | 11f548a6 |
-| 7 | Auto-sync during a show | in review | `t3/sync-beside-show-session-7-auto-sync` | | |
+| 6 | Changes that wait | merged | `t3/sync-beside-show-session-6-changes-that` | [#643](https://github.com/cjcormack/lighting7/pull/643) | 11f548a6 |
+| 7 | Auto-sync during a show | merged | `t3/sync-beside-show-session-7-auto-sync` | [#648](https://github.com/cjcormack/lighting7/pull/648) | 7aab1fb7 |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
@@ -439,7 +439,7 @@ Found in doing it:
   on a small show.
 - **Docs:** `docs/sync-engineering.md` §"Auto-sync (Phase 8)", whose pointer to this plan goes;
   `docs/testing-engineering.md`, the harness's new scenarios; the Completed row for `AP-SYNC-SHOW-SAFE` in
-  [`followups.md`](followups.md); a `manual-validation.md` row for the hall PC (§6).
+  [`followups.md`](../followups.md); a `manual-validation.md` row for the hall PC (§6).
 - **Checks:** `sync.*`, `state.*` and `cloud.*`; the harness's sync and warm scenarios. It is the plan's last session:
   after its PR, `/next-session` §8 closes the plan.
 

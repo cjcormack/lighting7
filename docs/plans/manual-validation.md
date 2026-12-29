@@ -15,8 +15,8 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 
 | Item | What it proves | Origin |
 |---|---|---|
-| [`FU-MANUAL-SYNC-BESIDE-SHOW`](#fu-manual-sync-beside-show) | on the hall PC with the cloud, a run-through with auto-sync on at one minute has no GO that waits for a sync | [Sync beside a show](sync-beside-show-plan.md) S7, 2026-12-29 |
-| [`FU-MANUAL-CHANGES-THAT-WAIT`](#fu-manual-changes-that-wait) | with two desks on one show, the office desk's edits wait on the show desk while it runs, its count names the office desk at desk and phone widths, *Sync now*'s dialog says what would move, and the edits come in at Stop and not between two stacks | [Sync beside a show](sync-beside-show-plan.md) S6, 2026-12-28 |
+| [`FU-MANUAL-SYNC-BESIDE-SHOW`](#fu-manual-sync-beside-show) | on the hall PC with the cloud, a run-through with auto-sync on at one minute has no GO that waits for a sync | [Sync beside a show](completed/sync-beside-show-plan.md) S7, 2026-12-29 |
+| [`FU-MANUAL-CHANGES-THAT-WAIT`](#fu-manual-changes-that-wait) | with two desks on one show, the office desk's edits wait on the show desk while it runs, its count names the office desk at desk and phone widths, *Sync now*'s dialog says what would move, and the edits come in at Stop and not between two stacks | [Sync beside a show](completed/sync-beside-show-plan.md) S6, 2026-12-28 |
 | [`FU-MANUAL-STROBE-CLEAR`](#fu-manual-strobe-clear) | on the rig, a programmer fade on a strobing head stops the strobe at once and fades the light, and a fade to a closed shutter shuts it only at the end | [Stepped channels](completed/stepped-channels-plan.md) S2, 2026-12-27 |
 | [`FU-MANUAL-STROBE-FADE`](#fu-manual-strobe-fade) | on the rig, an Orbit 70 fades up and down with no flicker, a MAC 250 and a Robe 575 follow their dimmers from the first moment to the last, and a cue with only a dimmer (and, on the RGBW Orbit, a colour) lights each of them | [Stepped channels](completed/stepped-channels-plan.md) S1, 2026-12-27 |
 | [`FU-MANUAL-BACK-MOVE-IN-DARK`](#fu-manual-back-move-in-dark) | GO BACK from a cue lighting the FOH Revolutions leaves them still, a GO forward into a dark cue holds them until their move starts, and a cue that lights one with no position brings it up at neutral | [After panto](after-panto-plan.md) S1, 2026-12-23 |
@@ -219,7 +219,7 @@ with the cloud lasts longer.
 3. Before quitting the desk, save `GET /api/rest/perf/desk`. Take the longest hold in any of its `syncRuns` (the last 64), and
    the largest `sync.writer_hold.*_ms` on the `sync.run` transactions in Sentry for the whole run.
 4. In Sentry take the slowest `cue.go` of the run-through, and check whether a sync was running then.
-5. Record both beside §3's figures in [`sync-beside-show-plan.md`](sync-beside-show-plan.md). A hold over 50 ms with nothing
+5. Record both beside §3's figures in [`sync-beside-show-plan.md`](completed/sync-beside-show-plan.md). A hold over 50 ms with nothing
    taken, or a GO that waited for a sync, is a finding.
 
 One run-through, and 10 minutes after it.
