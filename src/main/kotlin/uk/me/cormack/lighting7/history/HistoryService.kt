@@ -29,14 +29,16 @@ import uk.me.cormack.lighting7.sync.dto.CueAttributeAssignmentJson
 import uk.me.cormack.lighting7.sync.jsonObjectOrNull
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * The show history (undo plan §3.3, §3.4): per project, the cache of its records as they stand
  * ([ProjectRecords]), and the journal of entries the [JournalInterceptor] hands it after every commit
  * that changed one. Runtime state only (D15): nothing here is stored or synced.
  *
- * A project has history once a door has called [ensure] for it — the current project, or one a route
- * or a tool names — and loses it at a clear point ([clear], D5) until the next [ensure]. Every commit
+ * A project has history once [ensure] has been called for it — the current project by `ShowWarmUp`, or any
+ * that an edit's route or tool names — and loses it at a clear point ([clear], D5) until the next [ensure]. Every commit
  * runs on the pool's one connection, so [stage] and [commit] for one transaction never interleave with
  * another's; [lock] guards the maps against the readers ([entries], [topFor]) on other threads.
  */
@@ -97,18 +99,24 @@ class HistoryService(
     internal fun journaledProjects(): List<Int> = projects.entries.filter { it.value.records != null }.map { it.key }
 
     /**
+     * Told when a project's record cache goes, or could not be built, with how long to wait before
+     * building it. Called under this service's lock, so it must not block.
+     */
+    @Volatile var onLost: ((projectId: Int, wait: Duration) -> Unit)? = null
+
+    /**
      * Build [projectId]'s record cache if it has none, so the next write to it is journaled. Inside its
      * own transaction, which holds the pool's one connection: no commit can land between the export and
      * the cache going in. A venue version is never journaled (D12), and a project the desk lacks has
-     * nothing to journal.
+     * nothing to journal. A load that failed within the last [ENSURE_RETRY_MS] is not tried again unless
+     * [retry] is set.
      */
-    fun ensure(projectId: Int) {
-        val known = projects[projectId]
-        if (known?.records != null) return
-        // Every frame and input calls this; a project whose export fails is not exported again on each.
-        known?.failedAt?.let { if (clock() - it < ENSURE_RETRY_MS) return }
+    fun ensure(projectId: Int, retry: Boolean = false) {
+        if (settled(projectId, retry)) return
         try {
             transaction(database) {
+                // Another caller may have built it while this one waited for the connection.
+                if (settled(projectId, retry)) return@transaction
                 val project = DaoProject.findById(projectId) ?: return@transaction
                 if (project.kind == ProjectKind.VENUE_VERSION) return@transaction
                 val sink = MapSink()
@@ -120,9 +128,18 @@ class HistoryService(
                 }
             }
         } catch (e: Exception) {
-            synchronized(lock) { projects.getOrPut(projectId) { ProjectHistory() }.failedAt = clock() }
+            synchronized(lock) {
+                projects.getOrPut(projectId) { ProjectHistory() }.failedAt = clock()
+                onLost?.invoke(projectId, ENSURE_RETRY_MS.milliseconds)
+            }
             log.warn("History could not read project {}'s records; its changes go unjournaled", projectId, e)
         }
+    }
+
+    /** Whether [ensure] has nothing to do: the cache is built, or, unless it is a [retry], failed too recently to try on every frame. */
+    private fun settled(projectId: Int, retry: Boolean): Boolean {
+        val known = projects[projectId] ?: return false
+        return known.records != null || (!retry && known.failedAt?.let { clock() - it < ENSURE_RETRY_MS } == true)
     }
 
     /**
@@ -410,8 +427,9 @@ class HistoryService(
 
     /**
      * A clear point (D5): [projectId]'s show history and its record cache dropped, the moment recorded
-     * as [reason]. The next door to name the project builds its cache again. What moved is not known, so
-     * every window is told everything did.
+     * as [reason]. [onLost] has the current project's cache built again in the background; an edit's door
+     * that comes first, or names another project, builds it itself. What moved is not known, so every
+     * window is told everything did.
      */
     fun clear(projectId: Int, reason: String) {
         drop(projectId, reason)
@@ -439,7 +457,9 @@ class HistoryService(
         while (history.clears.size > MAX_CLEARS) history.clears.removeFirst()
         history.entries.clear()
         history.records = null
+        history.failedAt = null
         savedChanges.forget(projectId)
+        onLost?.invoke(projectId, Duration.ZERO)
         log.debug("History of project {} cleared: {}", projectId, reason)
     }
 

@@ -56,8 +56,9 @@ class BootProgress {
     val current: BootStatus get() = _flow.value
     val isReady: Boolean get() = _flow.value.ready
 
+    /** Report [phase]. Passed over once the desk is ready. */
     fun update(phase: BootPhase, message: String, percent: Int) {
-        _flow.value = BootStatus(phase, message, percent.coerceIn(0, 100), ready = false)
+        _flow.update { if (it.ready) it else BootStatus(phase, message, percent.coerceIn(0, 100), ready = false) }
     }
 
     /**

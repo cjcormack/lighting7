@@ -42,7 +42,6 @@ class OscHandler(
     private val database: Database,
     private val currentProjectId: () -> Int,
     private val dispatch: SurfaceDispatch,
-    private val ensureHistory: (Int) -> Unit = {},
     private val announcements: RecordAnnouncements = RecordAnnouncements(),
     private val lookupFor: (Int) -> OscLookup = ::DbOscLookup,
 ) {
@@ -106,7 +105,6 @@ class OscHandler(
             val origin = WriteOrigin(HistorySource.osc(inbound.sender.id, inbound.sender.name)).apply {
                 label = "${inbound.sender.name} ${message.address}"
             }
-            runCatching { ensureHistory(projectId) }
             val (reached, done) = Tracing.span("osc.dispatch") { announcements.whileOpen(origin) { WriteOrigin.with(origin) {
                 when (resolution) {
                     is OscResolution.Press -> resolution.reached to

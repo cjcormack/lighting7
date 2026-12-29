@@ -147,7 +147,7 @@ in-process Sentry whose transport sends nothing (`withTestSentry`).
 | A gesture WS frame | `websocket.message` | `traceMessage` in the socket loop | the same |
 | Boot | `app.boot` | `module()` | `boot.phase` `starting` (with `db.init`, recorded before Sentry started), `show_init` (with `fx.compile`, a child per FX whose `cache` is `memory`, `disk` or `compiled`: the
 parallel workers' threads hold no scope, so the cache lookup is this attribute rather than a
-`cache.get` span), `fixtures` (`show.fixtures`, `show.prewarm`) |
+`cache.get` span), `fixtures` (`show.fixtures`, `show.prewarm`, and the phase `warm_up`, so `fixtures` includes its time; `warm_up` has no children, since its work runs on `ShowWarmUp`'s own scope) |
 | Cue GO | `cue.go`, from before the GO's read; an advance that stays or releases at the end is one too | `CueStackManager.goSpan`: `activateEntry`, `advanceStack`, `activateAtFirstCue` | `cue.compose`, `cue.spawn`, `scenery.resolve`, `cue.events`; tag `cue.door` |
 | Project switch | `project.switch` | `ProjectManager.switchProject` | `project.unload`, `project.load`, `project.start`, `project.notify` |
 | Sync run | `sync.run` | `RemoteSyncEngine.runSync` | `sync.export`, git `http.client`, `sync.diff`, `sync.apply` |
@@ -156,7 +156,7 @@ parallel workers' threads hold no scope, so the cache lookup is this attribute r
 | MCP call through the cloud | `mcp.relay`, `mcp.call` | `cloud/McpRelay.kt` | the `mcp.server` span below |
 | MCP tool call | `mcp.server` span, `tools/call <tool>` | `McpProtocol` | under the relayed call's `mcp.relay` |
 | OSC message | `osc.message`, named by the address pattern it matched (`/lighting7/stack/{stack}/go`), else `unknown address` or `bad packet` | `OscHandler.handle`, on the OSC collector | `osc.resolve` (its DB spans), `osc.dispatch` (a GO's `cue.go`); tag `osc.outcome`, data `osc.queued_ms` (receipt to the collector) |
-| Surface press or release | `surface.input`, named `surface press` or `surface release` | `SurfaceInputRouter.route`, on the device's collector | `surface.history` (the undo history's lazy load), `surface.resolve` (a press's binding), `surface.dispatch` (a GO's `cue.go`, its DB spans); tags `surface.device` (the profile's type key), `surface.function` (what a press was bound to do, `go`) and `surface.outcome`; data `surface.queued_ms` (device thread to the collector), `surface.writer_takes`, `surface.to_cue_ms` (to its first cue on stage, for a press that made a GO) |
+| Surface press or release | `surface.input`, named `surface press` or `surface release` | `SurfaceInputRouter.route`, on the device's collector | `surface.resolve` (a press's binding), `surface.dispatch` (a GO's `cue.go`, its DB spans); tags `surface.device` (the profile's type key), `surface.function` (what a press was bound to do, `go`) and `surface.outcome`; data `surface.queued_ms` (device thread to the collector), `surface.writer_takes`, `surface.to_cue_ms` (to its first cue on stage, for a press that made a GO) |
 
 A `sync.run` also carries **how long it held the writer connection**, the longest single hold in each phase, in
 milliseconds: `sync.writer_hold.snapshot_ms`, `…import_ms` (a pull's, or a venue version's), `…sync_state_ms`,
@@ -338,7 +338,7 @@ Every flush reads and resets what it reports, and sends nothing for a window tha
 
 | Stage | Times |
 |---|---|
-| `ingressButton` | a press that reached a binding, from its collector taking it (the undo history's load and the binding's lookup included) to the press handled. Releases are not timed |
+| `ingressButton` | a press that reached a binding, from its collector taking it (the binding's lookup included) to the press handled. Releases are not timed |
 | `ingressButtonToCue`, `ingressButtonAfterCue` | the same press, for one that made a GO, split where its first cue is on stage, its rows and crossfade in place (`CueStackManager`, before the GO publishes its run state): the light, and what follows it, the screens and the surface told and the scenery resolved among it |
 | `ingressContinuous` | a fader's or an encoder's move, its dispatch |
 | `egressLed`, `egressMotor` | queueing a light's (note) or a motor's or ring's (CC) change for the device |

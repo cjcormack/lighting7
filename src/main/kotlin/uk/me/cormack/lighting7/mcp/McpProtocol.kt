@@ -218,8 +218,10 @@ class McpProtocol(private val state: State) {
         // One tool call is one step of the programmer's history and one show entry, Claude's own (undo
         // plan D7). The project a tool names is journaled as well as the current one (§3.4).
         val origin = WriteOrigin(historySourceOf(user)).apply { label = "Claude: $name" }
-        state.ensureHistory()
-        namedProjectOf(name, arguments)?.let { state.ensureHistory(it) }
+        if (name !in PLAYBACK_TOOLS) {
+            state.ensureHistory()
+            namedProjectOf(name, arguments)?.let { state.ensureHistory(it) }
+        }
         val outcome = state.history.announcements.whileOpen(origin) { withContext(origin) {
             if (setupTools.handles(name)) setupTools.executeTool(name, arguments, caller = user.displayName, user = user)
             else if (fxScripts.handles(name)) fxScripts.executeTool(name, arguments)
@@ -302,6 +304,11 @@ class McpProtocol(private val state: State) {
             DESCRIBE_RIG, "get_current_state", "get_show_runs", "get_cue", "get_busk_pads", "get_fx_script_guide", "get_fx_script", "preview_fx", "get_script_guide", "get_script",
             "list_surfaces", "get_surface_mapping",
         ) + readOnlySetupToolNames
+
+        /** A GO, a stop or a standby, which never waits for the undo history to load. */
+        private val PLAYBACK_TOOLS = setOf(
+            "go_cue_stack", "activate_cue_stack", "deactivate_cue_stack", "advance_cue_stack", "set_standby", "apply_cue", "stop_cue",
+        )
 
         /** Making and publishing a venue (venue plan D3): an admin's, as their REST routes are. */
         private val VENUE_ADMIN_TOOLS = setOf("extract_venue", "publish_venue")

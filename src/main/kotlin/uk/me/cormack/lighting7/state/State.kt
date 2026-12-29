@@ -1010,8 +1010,16 @@ class State(val config: ApplicationConfig, localSyncRepos: Boolean = false) {
      */
     val history: uk.me.cormack.lighting7.history.HistoryService by lazy {
         uk.me.cormack.lighting7.history.HistoryService(database, uk.me.cormack.lighting7.sync.ProjectExporter(this))
-            .also { uk.me.cormack.lighting7.history.JournalInterceptor.register(database, it) }
+            .also {
+                uk.me.cormack.lighting7.history.JournalInterceptor.register(database, it)
+                it.onLost = { projectId, wait -> warmUp.historyLost(projectId, wait) }
+            }
     }
+
+    private val warmUpDelegate = lazy { ShowWarmUp(this) }
+
+    /** Loads the undo history and rehearses the cues ahead of the first GO. */
+    val warmUp: ShowWarmUp by warmUpDelegate
 
     /** Give [projectId] a record cache, else the current project, so its next writes are journaled (§3.2). */
     fun ensureHistory(projectId: Int? = null) {
@@ -1250,7 +1258,6 @@ class State(val config: ApplicationConfig, localSyncRepos: Boolean = false) {
                 database = database,
                 currentProjectId = { projectManager.currentProject.id.value },
                 dispatch = SurfaceDispatch(DefaultSurfaceActions(this), activeBankState, encoderBankState),
-                ensureHistory = { history.ensure(it) },
                 announcements = history.announcements,
             ),
         )
@@ -1286,7 +1293,6 @@ class State(val config: ApplicationConfig, localSyncRepos: Boolean = false) {
             actions = DefaultSurfaceActions(this),
             feedbackHooks = surfaceFeedbackPublisher,
             latencyTracker = midiLatencyTracker,
-            ensureHistory = { history.ensure(it) },
             announcements = history.announcements,
             identify = surfaceIdentify,
             modes = encoderModes,
@@ -1407,6 +1413,7 @@ class State(val config: ApplicationConfig, localSyncRepos: Boolean = false) {
         val ds = dataSource ?: return
         // Before the pool closes: a level moved inside the writer's last interval is still pending.
         // Closing also ends the writer's GlobalScope coroutine, which holds the database.
+        runCatching { if (warmUpDelegate.isInitialized()) warmUp.close() }
         runCatching { if (scalerWritesLazy.isInitialized()) scalerWritesLazy.value.close() }
         runCatching { if (showOnDelegate.isInitialized()) showOn.close() }
         runCatching { if (showEndSyncDelegate.isInitialized()) showEndSync.close() }
@@ -1467,6 +1474,7 @@ class State(val config: ApplicationConfig, localSyncRepos: Boolean = false) {
         val ds = dataSource ?: return true
         // On a thread of its own, because each write can wait 30 s for the connection.
         val closer = thread(isDaemon = true, name = "database-close") {
+            runCatching { if (warmUpDelegate.isInitialized()) warmUp.close() }
             runCatching { if (scalerWritesLazy.isInitialized()) scalerWritesLazy.value.close() }
             runCatching { if (showOnDelegate.isInitialized()) showOn.close() }
             runCatching { if (showEndSyncDelegate.isInitialized()) showEndSync.close() }

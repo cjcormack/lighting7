@@ -441,8 +441,9 @@ class ShowJournalTest : RouteIntegrationTest() {
     }
 
     @Test
-    fun `a clear point drops the show history until a door names the project again`() = testApplication {
+    fun `a clear point drops the show history, and an edit's door builds it again`() = testApplication {
         mountTestApp(state)
+        history.onLost = null
         val client = jsonClient()
         client.send("POST", "/looks", """{"name":"Warm wash","rows":[]}""")
         history.clear(projectId, "Pulled from GitHub")

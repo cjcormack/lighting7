@@ -139,10 +139,10 @@ compares nothing, since a build without it has no pretend X-Touch.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | The harness | in review | `t3/go-latency-session-1-the-harness-stacked` | [#644](https://github.com/cjcormack/lighting7/pull/644) | `1bb5c348` |
-| 2 | Tracing a surface press | in review | `t3/go-latency-session-2-tracing-a-surface` | [#645](https://github.com/cjcormack/lighting7/pull/645) | `6b63ee32` |
-| 3 | A GO's reads off the writer | in review | `t3/go-latency-session-3-a-gos-reads-off-the` | | |
-| 4 | A warm start | planned | | | |
+| 1 | The harness | merged | `t3/go-latency-session-1-the-harness-stacked` | [#644](https://github.com/cjcormack/lighting7/pull/644) | `1bb5c348` |
+| 2 | Tracing a surface press | merged | `t3/go-latency-session-2-tracing-a-surface` | [#645](https://github.com/cjcormack/lighting7/pull/645) | `6b63ee32` |
+| 3 | A GO's reads off the writer | merged | `t3/go-latency-session-3-a-gos-reads-off-the` | [#646](https://github.com/cjcormack/lighting7/pull/646) | `4c08d83f` |
+| 4 | A warm start | in review | `claude/go-latency-s4` | | |
 | 5 | Listening sooner | planned | | | |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
@@ -386,6 +386,37 @@ Corrections to this section, from the code:
   phases); the Completed row for `AP-COLD-START-GO`.
 - **Checks:** `show.*`, `history.*`, `state.*`, `fx.*`, `midi.*`, `osc.*`, `plugins.*`, `mcp.*`, `sync.*` and `venue.*`; `npm run check:quick` if the boot screen changes; the harness's
   first-GO scenario on both builds, with the time to ready.
+
+**Session 4 results.** The harness's first-GO scenario on a copy of *Sleeping Beauty*, base (`main` at `cf783553`) and
+branch side by side, three runs of five starts each, on the operator's Mac (Apple Silicon, on battery) in an agent
+session. Every first GO was pressed on the pretend X-Touch. Up to a frame (25 to 37 ms here) of each figure is the wait
+for the next one.
+
+| Figure (ms) | Base p50 / p95 / worst | Branch p50 / p95 / worst | p95 by run, base · branch |
+|---|---|---|---|
+| First GO after a start (15) | 51.4 / 69.4 / 69.4 | 44.6 / 54.1 / 54.1 | 61.5 / 64.5 / 69.4 · 49.9 / 50.1 / 54.1 |
+| Start to ready, polled every 250 ms (15) | 1,584 / – / 1,836 | 2,342 / – / 5,901 | |
+
+- **The first GO is now a warm GO's on this Mac:** all 15 within 55 ms, from 60% on base. Base already met the 120 ms
+  target here, so it is held on this Mac. The container, where the 654 ms was measured, was not run again.
+- **A start takes about 0.75 s longer**, inside the 2 s budget: the history 0.15 to 0.17 s, and all 150 cues rehearsed
+  in 0.43 to 0.49 s. The 5.9 s start is the branch's first, which most likely compiled the built-in FX for the new
+  build.
+- **An earlier side-by-side run was thrown away**, since the Mac slept with its lid closed during it.
+
+Corrections to this section, from the code:
+
+- **The boot screen needed no frontend change:** the `CUE_PREWARM` phase existed unused, and the screen shows whatever
+  message it is sent.
+- **The start waits on the warm-up rather than running it**, so a history load or a cue that hangs cannot hold it past
+  the budget.
+- **A history load and a project switch exclude each other** (`ProjectManager.betweenSwitches`). A reload asked for
+  during a load waits for it before it freezes the rig.
+- **A cleared history is loaded half a second later**, so the reload that usually follows a clear goes first.
+- **A surface's Record and Update wait for the history themselves**, on the surface's serial lane, since the surface's
+  door no longer does.
+- **A busk pad's press counts as a GO**, since a pad can GO a stack, and *Release all pads* as a stop.
+- **`surface.history` is gone** from a press's trace with the load it timed.
 
 ### Session 5 — Listening sooner
 

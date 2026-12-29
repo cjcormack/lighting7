@@ -166,7 +166,9 @@ private fun Application.runShowStartup(state: State, startedAt: Instant, boot: B
     // start() loads fixtures then pre-warms cue scripts — the slow tail after FX compilation.
     state.bootProgress.update(BootPhase.FIXTURES, "Loading fixtures & pre-warming cues…", 60)
     if (state.dmxMock) log.warn("dmx.mock is on: no universe will send Art-Net")
-    Tracing.span(BootTrace.OP_PHASE, "fixtures") { show.start() }
+    Tracing.span(BootTrace.OP_PHASE, "fixtures") {
+        show.start(warmUp = { Tracing.span(BootTrace.OP_PHASE, "warm_up") { state.warmUp.beforeReady(show) } })
+    }
     state.bootProgress.markReady()
     boot?.finish()
     recordBoot(startedAt)

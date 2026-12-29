@@ -36,11 +36,16 @@ route names its entry with `call.historyLabel(…)` (a tool with `historyLabel(�
 `WriteOrigin.label` is the programmer step's name and is not the entry's: the REST door fills it from
 the path for every call, which is too coarse for a show entry.
 
-Each door also makes sure the project its writes go to has a **record cache** before the handler runs
+An edit's door also makes sure the project its writes go to has a **record cache** before the handler runs
 (`State.ensureHistory`): the current project always, the project a REST path names
 (`/projects/{id}/…`), and the project an MCP tool's `projectId` names (`PROJECT_SCOPED_TOOLS`). A
 project without one is not journaled. A venue version never has one (D12). A project whose export
-fails is not tried again for a minute, since every frame and surface input asks.
+fails is not tried again for a minute, since every frame asks.
+
+**No press or GO waits for the cache.** A surface input, an OSC message, a playback REST call
+(`isPlaybackPath`: a GO, a stop, a standby, a busk pad's press or *Release all pads*) and a playback MCP tool
+(`PLAYBACK_TOOLS`) go ahead without one. What they write before it is built is in no entry, so ⌘Z cannot
+take it back. A surface's Record and Update do wait, on the surface's serial lane.
 
 A transaction with no origin is **untracked** (D14): the debounced tempo flush
 (`Show.flushSpeedMasterWrites`), scheduled work, startup steps. So is one under
@@ -81,6 +86,18 @@ exporter writes for it, in memory: `(folder, uuid) → RecordImage(json, rowId, 
 own transaction and installs it before that transaction ends: the pool has one connection, so no commit
 can land between the export and the cache going in. The cache is what a commit is diffed against, and
 it is kept up to date by every commit the journal sees, tracked or not.
+
+`state/ShowWarmUp.kt` builds the current project's cache:
+
+- **at a start**, before the desk says it is ready (show-scripts-engineering.md §"The warm-up");
+- **after a project switch or a reload**, in the background, once the show has resumed;
+- **after anything clears it**, in the background, half a second later so that a reload which follows the
+  clear goes first;
+- **after a load fails**, a minute later, or sooner after a clear or a switch.
+
+A load never runs while a switch or a reload is under way (`ProjectManager.betweenSwitches`), since that
+holds the rig frozen. It holds the writer while it reads, so an edit made meanwhile waits for it and
+then finds the cache built.
 
 ## The journal
 
@@ -193,8 +210,8 @@ still stands, and never the pull.
 ### Clear points (D5)
 
 `HistoryService.clear(projectId, reason)` drops the project's entries and its cache, and records the
-moment as a rule in the History sheet. The next door to name the project builds the cache again. The
-callers:
+moment as a rule in the History sheet. `ShowWarmUp` builds the current project's cache again in the
+background; an edit that comes first, or one to another project, builds it itself. The callers:
 
 | Where | Reason |
 |---|---|

@@ -106,11 +106,11 @@ class SurfacePressTracingTest {
         assertEquals("done", press.getTag(SurfaceInputRouter.OUTCOME_TAG))
         assertEquals(deviceTypeKey, press.getTag(SurfaceInputRouter.DEVICE_TAG))
         assertEquals(SpanStatus.OK, press.contexts.trace?.status)
-        assertEquals(listOf("surface.history", "surface.resolve", "surface.dispatch", "cue.go"), press.spans.map { it.op })
+        assertEquals(listOf("surface.resolve", "surface.dispatch", "cue.go"), press.spans.map { it.op })
         assertEquals("surface", press.spans.single { it.op == "cue.go" }.tags.get(CueDoor.TAG))
         assertEquals(2, press.data("surface.writer_takes"))
         assertNotNull(press.data("surface.to_cue_ms"))
-        assertEquals(listOf("surface.history", "surface.dispatch"), transactions[1].spans.map { it.op })
+        assertEquals(listOf("surface.dispatch"), transactions[1].spans.map { it.op })
         assertNull(transactions[1].data("surface.to_cue_ms"))
     }
 
