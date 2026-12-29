@@ -502,7 +502,7 @@ class SceneryService(private val state: State) {
         val programmerLooks = programmerLookIds(store.layers)
         val padLooks = show.padHolds.layers().filter { it.source.kind == LayerSourceKind.LOOK }.map { it.source.id }
         val detached = show.cueStackManager.detachedPlaces()
-        return transaction(state.database) {
+        return DbLane.showRead { transaction(state.database) {
             val dao = DaoProject.findById(project.id) ?: return@transaction null
             val heldByUuid = if (overlay.projectId == dao.id.value) overlay.elements else emptyMap()
             val all = RigScope.of(dao).stageElements().toList()
@@ -547,7 +547,7 @@ class SceneryService(private val state: State) {
                 dao.id.value, elements, stacks, lookScenery, padLooks, programmerLooks, held, blind,
                 controlled, idByUuid, missingHeld, lookNames, stackNames,
             )
-        }
+        } }
     }
 
     /**

@@ -1,5 +1,6 @@
 package uk.me.cormack.lighting7.fx
 
+import uk.me.cormack.lighting7.state.DbLane
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.dao.id.EntityID
 import org.jetbrains.exposed.v1.core.inList
@@ -32,7 +33,7 @@ internal fun planMoveInDark(
     val liveEntryId = manager.getActiveEntryId(stackId) ?: return null
     val liveCueId = manager.getActiveCueId(stackId) ?: return null
     class Loaded(val input: MoveInDarkPlanner.Input?, val labels: Map<Int, String> = emptyMap())
-    val loaded = transaction(state.database) {
+    val loaded = DbLane.showRead { transaction(state.database) {
         val stack = DaoCueStack.findById(stackId) ?: return@transaction null
         val settings = stack.moveInDarkSettings
         val ordered = manager.runState.orderedCueEntries(stackId)
@@ -60,7 +61,7 @@ internal fun planMoveInDark(
         applyData = buildCueApplyDataForCues(cueIds)
         cueSettings = cueMoveInDarkSettingsOf(cueIds)
         Loaded(input, candidates.associate { it.entryId to entryLabel(it.entryId) })
-    } ?: return null
+    } } ?: return null
     val input = loaded.input ?: return MoveInDarkPlanner.Plan(emptyMap(), emptySet(), off = true)
     return MoveInDarkPlanner.Plan(
         moves = MoveInDarkPlanner.plan(input).mapValues { (_, move) -> move.copy(label = loaded.labels[move.targetEntryId].orEmpty()) },

@@ -274,7 +274,8 @@ REST is `http://localhost:8413/api/rest`, the WebSocket `ws://localhost:8413/api
 ## Database
 
 Embedded SQLite in WAL mode through Exposed and HikariCP: one writer connection, and `query_only` pools for the
-screens' polled `GET`s and for a sync's reads (`state/DbLanes.kt`, `plugins/ScreenReadLane.kt`), so neither queues in front of a GO. Tables
+screens' polled `GET`s, a sync's reads, and a GO's reads and what follows it (`state/DbLanes.kt`, `plugins/ScreenReadLane.kt`), so a
+GO never waits on the writer or behind the others. Tables
 auto-create via `SchemaUtils.createMissingTablesAndColumns`. The schema migrations and the numbered one-shot
 data steps in `PRAGMA user_version` are in [docs/database-engineering.md](docs/database-engineering.md);
 read it before any schema change. Two rules from it:

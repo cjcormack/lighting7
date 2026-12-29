@@ -110,6 +110,40 @@ class DbLanesTest {
     }
 
     @Test
+    fun `a show read runs while the writer and every other lane are held, and cannot write`() {
+        val held = CountDownLatch(1 + ReadLane.SCREENS.connections + ReadLane.SYNC.connections)
+        val release = CountDownLatch(1)
+        fun hold() = transaction(database) {
+            exec("SELECT count(*) FROM marks") { it.next() }
+            held.countDown()
+            release.await(10, TimeUnit.SECONDS)
+        }
+        val holders = listOf(thread { hold() }, thread { DbLane.syncRead { hold() } }) +
+            List(ReadLane.SCREENS.connections) { thread { runBlocking { withContext(DbLane.screenRead()) { hold() } } } }
+        try {
+            assertTrue(held.await(5, TimeUnit.SECONDS))
+            val started = System.nanoTime()
+            assertEquals(1, DbLane.showRead { count() })
+            assertTrue(System.nanoTime() - started < TimeUnit.SECONDS.toNanos(2), "the read waited for another lane")
+            assertFailsWith<Exception> { DbLane.showRead { transaction(database) { exec("INSERT INTO marks VALUES (3)") } } }
+        } finally {
+            release.countDown()
+            holders.forEach { it.join() }
+        }
+        assertEquals(1, count())
+    }
+
+    @Test
+    fun `a show read inside a transaction already open on the writer sees its uncommitted write`() {
+        transaction(database) {
+            exec("INSERT INTO marks VALUES (2)")
+            assertEquals(2, DbLane.showRead { count() })
+            rollback()
+        }
+        assertEquals(1, count())
+    }
+
+    @Test
     fun `an operation's holds of the writer are timed by phase, and its reads on a lane are not`() {
         val holds = WriterHolds()
         runBlocking {

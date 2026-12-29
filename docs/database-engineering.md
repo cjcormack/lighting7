@@ -4,11 +4,13 @@ The embedded SQLite database: the pools, the schema migrations and one-shot data
 
 ## Database
 
-Uses Exposed ORM over an embedded SQLite file (`org.sqlite.JDBC`) in WAL mode, through three
-HikariCP pools behind one `Database` (`state/DbLanes.kt`):
+Uses Exposed ORM over an embedded SQLite file (`org.sqlite.JDBC`) in WAL mode, through four
+HikariCP pools behind one `Database` (`state/DbLanes.kt`): the writer and three read lanes.
 
 - **The writer**, `maximumPoolSize = 1`: SQLite has a single writer, and a second writing connection
-  produces `SQLITE_BUSY` under load. Everything runs here by default — a GO, the tick loops, every write.
+  produces `SQLITE_BUSY` under load. Everything runs here by default — the tick loops, every write, and
+  whatever reads and then writes on what it read (go-latency plan D4): crossing stacks, starting or
+  stopping the show, and the show's go-to.
 - **The screen reads**, four `PRAGMA query_only` connections. A transaction takes one when it runs on
   the screen-read lane (`DbLane.screenRead()`), which the `GET`s in `SCREEN_READ_PATHS`
   (`plugins/ScreenReadLane.kt`) do: the screens' polled reads that Sentry showed queuing for the
@@ -22,6 +24,12 @@ HikariCP pools behind one `Database` (`state/DbLanes.kt`):
 - **The sync reads**, one `query_only` connection (`DbLane.syncRead { }`): a sync run's export of the whole
   show and its reads of `sync_state`, which take hundreds of milliseconds. It is neither the writer nor one of
   the screens' four, so a run stands in front of no GO and no screen.
+- **The show reads**, three `query_only` connections (`DbLane.showRead { }`): a GO's reads before its light, in
+  one transaction (`CueStackManager.goRead`), and the reads of what follows a GO or an edit — the published run
+  state, scenery, Move in dark's plan, the run recorder's timing map, a cue's trigger scripts, binding health, the
+  surface's lights and standby, and the palette and Look snapshots. A GO within a stack therefore takes the writer not at all, and an edit's
+  commit cannot hold it up: the GO sees the cue as it was last committed. They are not the screens' four, so
+  tablets reloading cannot stand in front of a GO.
 
 Each lane is a `ReadLane` with a pool of its own size. A new one is an entry there and a way onto it in
 `DbLane`. A transaction already open when a lane is entered keeps its connection, so enter the lane first.

@@ -18,7 +18,6 @@ import uk.me.cormack.lighting7.testsupport.RouteIntegrationTest
 import uk.me.cormack.lighting7.testsupport.withTestSentry
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
-import kotlin.test.assertTrue
 
 /** A GO's `cue.go` says which door it came through, and stamps a press's cue as applied when it lands. */
 class CueGoDoorTest : RouteIntegrationTest() {
@@ -53,7 +52,7 @@ class CueGoDoorTest : RouteIntegrationTest() {
             WriteOrigin.with(WriteOrigin(HistorySource.surface("X-Touch"))) { manager.activateEntry(state, stack, entries[0]) }
             val reading = PressClock.end()!!
             assertNotEquals(0L, reading.cueAppliedAt)
-            assertTrue(reading.writerTakes > 0, "the GO took the writer: ${reading.writerTakes}")
+            assertEquals(0, reading.writerTakes, "the GO read off the writer")
             manager.activateEntry(state, stack, entries[1], operator = false)
             captured.transactions.filter { it.contexts.trace?.operation == TraceSampling.OP_CUE_GO }
         }

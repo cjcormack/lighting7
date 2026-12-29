@@ -148,7 +148,7 @@ in-process Sentry whose transport sends nothing (`withTestSentry`).
 | Boot | `app.boot` | `module()` | `boot.phase` `starting` (with `db.init`, recorded before Sentry started), `show_init` (with `fx.compile`, a child per FX whose `cache` is `memory`, `disk` or `compiled`: the
 parallel workers' threads hold no scope, so the cache lookup is this attribute rather than a
 `cache.get` span), `fixtures` (`show.fixtures`, `show.prewarm`) |
-| Cue GO | `cue.go` | `CueStackManager.activateEntry` | `cue.compose`, `cue.spawn`, `scenery.resolve`, `cue.events`; tag `cue.door` |
+| Cue GO | `cue.go`, from before the GO's read; an advance that stays or releases at the end is one too | `CueStackManager.goSpan`: `activateEntry`, `advanceStack`, `activateAtFirstCue` | `cue.compose`, `cue.spawn`, `scenery.resolve`, `cue.events`; tag `cue.door` |
 | Project switch | `project.switch` | `ProjectManager.switchProject` | `project.unload`, `project.load`, `project.start`, `project.notify` |
 | Sync run | `sync.run` | `RemoteSyncEngine.runSync` | `sync.export`, git `http.client`, `sync.diff`, `sync.apply` |
 | Venue operations | `venue.publish`, `venue.update`, `venue.extract`, `venue.detach`, `venue.attach` | `venue/` | `venue.diff`, `venue.snapshot`, `venue.behind`; `venue.dry_run` marks the review |
@@ -326,7 +326,7 @@ Every flush reads and resets what it reports, and sends nothing for a window tha
 | `midi.dropped` | count | the same: a gap in an input's `MidiInput.seq`, events the device's full 256-event buffer dropped before the collector reached them | — |
 | `db.connection.wait` | histogram | Hikari's `recordConnectionAcquiredNanos`, through `DbConnectionMetrics`: the writer pool only | — |
 | `dmx.apply.wait` | histogram | `ControllerTransaction.apply()`, on a transaction that staged something: how long the caller waits for every controller's frame to take its writes (go-latency plan D7) | — |
-| `cue.go.duration` | event (ms) | `CueStackManager.activateEntry`, around the call whether or not its span is sampled | — |
+| `cue.go.duration` | event (ms) | `CueStackManager.land`, from before the GO's read to its end, for a GO that lands, whether or not its span is sampled | — |
 | `boot.duration` | event (s) | `module()`'s first line to the show being ready | `cache`: `cold` if the Kotlin compiler ran, else `warm` |
 | `script.cache` | count | `ScriptCacheProbe.record`, once per compile | `result` (`hit`, `miss`), `cache` (`memory`, `disk`, `compiled`) |
 | `sync.run` | count | `RemoteSyncEngine.runSync` | `outcome` (`no_op`, `pushed`, …, `failed`), `trigger` (`auto`, `manual`, `show_ended`) |

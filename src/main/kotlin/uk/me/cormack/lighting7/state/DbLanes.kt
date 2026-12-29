@@ -29,9 +29,14 @@ object DbLane {
     fun screenRead(): CoroutineContext = lane.asContextElement(ReadLane.SCREENS)
 
     /** [block] with every transaction it begins on [ReadLane.SYNC]. */
-    fun <T> syncRead(block: () -> T): T {
+    fun <T> syncRead(block: () -> T): T = on(ReadLane.SYNC, block)
+
+    /** [block] with every transaction it begins on [ReadLane.SHOW]: a GO's reads, and what follows one. */
+    fun <T> showRead(block: () -> T): T = on(ReadLane.SHOW, block)
+
+    private inline fun <T> on(readLane: ReadLane, block: () -> T): T {
         val outer = lane.get()
-        lane.set(ReadLane.SYNC)
+        lane.set(readLane)
         try {
             return block()
         } finally {
@@ -50,6 +55,13 @@ enum class ReadLane(internal val poolName: String, internal val connections: Int
 
     /** A sync run's whole-show reads: long, and one at a time. */
     SYNC("lighting7-sync-reads", 1),
+
+    /**
+     * A GO's reads before its light, and the reads of what follows a GO or an edit: run state, scenery,
+     * Move in dark's plan, the run recorder, binding health, the surface's lights, and the palette and Look
+     * snapshots. Never the screens', so tablets reloading cannot queue in front of a GO.
+     */
+    SHOW("lighting7-show-reads", 3),
 }
 
 /** Each connection from [writer], or from the [readers] of the lane the caller is on. */

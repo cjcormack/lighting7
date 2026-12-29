@@ -1,5 +1,6 @@
 package uk.me.cormack.lighting7.fx
 
+import uk.me.cormack.lighting7.state.DbLane
 import uk.me.cormack.lighting7.models.timingOf
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.eq
@@ -281,7 +282,7 @@ class PaletteRegistry(
  * Read one template and its rows. Opens its own transaction, so it must **not** be called from
  * inside `FxEngine`'s `cueAssignmentsLock` — same rule as [loadLookSnapshot].
  */
-internal fun loadPaletteSnapshot(database: Database, paletteUuid: UUID): PaletteSnapshot? =
+internal fun loadPaletteSnapshot(database: Database, paletteUuid: UUID): PaletteSnapshot? = DbLane.showRead {
     transaction(database) {
         val template = DaoPalette.find { DaoPalettes.uuid eq paletteUuid }.firstOrNull()
             ?: return@transaction null
@@ -344,3 +345,4 @@ internal fun loadPaletteSnapshot(database: Database, paletteUuid: UUID): Palette
             },
         )
     }
+}

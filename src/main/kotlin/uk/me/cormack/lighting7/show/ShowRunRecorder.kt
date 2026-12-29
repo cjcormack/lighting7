@@ -1,5 +1,6 @@
 package uk.me.cormack.lighting7.show
 
+import uk.me.cormack.lighting7.state.DbLane
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CompletableJob
 import kotlinx.coroutines.CoroutineScope
@@ -355,7 +356,7 @@ class ShowRunRecorder(
         if (mapDirty) {
             mapDirty = false
             map = try {
-                transaction(database) { DaoProject.findById(projectId)?.let(ShowTiming::read) } ?: ShowTiming.TimingMap.EMPTY
+                DbLane.showRead { transaction(database) { DaoProject.findById(projectId)?.let(ShowTiming::read) } } ?: ShowTiming.TimingMap.EMPTY
             } catch (e: Exception) {
                 mapDirty = true
                 throw e
@@ -406,7 +407,7 @@ class ShowRunRecorder(
     /** The playhead was cleared without a Stop: the recorder stops with it. */
     private fun onReconcile(at: Instant) {
         if (!running) return
-        val playhead = transaction(database) { DaoProject.findById(projectId)?.activeStackId }
+        val playhead = DbLane.showRead { transaction(database) { DaoProject.findById(projectId)?.activeStackId } }
         if (playhead == null) onStop(at)
     }
 

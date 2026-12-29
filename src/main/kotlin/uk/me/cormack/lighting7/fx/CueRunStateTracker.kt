@@ -7,6 +7,7 @@ import uk.me.cormack.lighting7.models.DaoCueStackEntry
 import uk.me.cormack.lighting7.models.DaoCueStacks
 import uk.me.cormack.lighting7.models.EntryPlace
 import uk.me.cormack.lighting7.models.entriesOfStack
+import uk.me.cormack.lighting7.state.DbLane
 import uk.me.cormack.lighting7.state.State
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -243,11 +244,11 @@ class CueRunStateTracker internal constructor(
      * [CueStackManager.activateEntry] applies, because arming is a deferred GO.
      */
     fun setStandby(state: State, stackId: Int, entryId: Int) {
-        val ref = transaction(state.database) {
+        val ref = DbLane.showRead { transaction(state.database) {
             val entry = DaoCueStackEntry.findById(entryId)?.takeIf { it.stackId == stackId }
                 ?: throw IllegalArgumentException("Entry $entryId is not in stack $stackId")
             CueEntryRef(entryId, entry.cueId ?: throw IllegalArgumentException("Entry $entryId is a marker, which cannot be armed"))
-        }
+        } }
         standbys[stackId] = ref
         // An armed cue is on deck again, released at the end or not.
         releasedAtEnd -= stackId
@@ -344,10 +345,10 @@ class CueRunStateTracker internal constructor(
      */
     fun stacksWithRunState(): Set<Int> = liveStacks.liveStackIds() + standbys.keys + releasedAtEnd
 
-    /** Fan [stackId]'s run state out to every connected session. */
+    /** Fan [stackId]'s run state out to every connected session, read on the show lane. */
     internal fun publishRunState(state: State, stackId: Int, transition: Boolean = false) {
         val seq = runStateSeq.incrementAndGet()
-        state.show.fixtures.cueRunStateChanged(runStateFor(state, stackId, transition, seq))
+        state.show.fixtures.cueRunStateChanged(DbLane.showRead { runStateFor(state, stackId, transition, seq) })
     }
 
     private companion object {

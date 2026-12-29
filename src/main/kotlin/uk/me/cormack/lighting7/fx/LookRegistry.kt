@@ -1,5 +1,6 @@
 package uk.me.cormack.lighting7.fx
 
+import uk.me.cormack.lighting7.state.DbLane
 import uk.me.cormack.lighting7.models.timingOf
 import uk.me.cormack.lighting7.models.Timing
 import org.jetbrains.exposed.v1.core.SortOrder
@@ -372,7 +373,7 @@ class LookRegistry(
  * Read one Look, its rows and its effects into a [LookSnapshot]. Opens its own transaction, so it
  * must **not** be called from inside `FxEngine`'s `cueAssignmentsLock`.
  */
-internal fun loadLookSnapshot(database: Database, lookUuid: UUID): LookSnapshot? =
+internal fun loadLookSnapshot(database: Database, lookUuid: UUID): LookSnapshot? = DbLane.showRead {
     transaction(database) {
         val look = DaoLook.find { DaoLooks.uuid eq lookUuid }.firstOrNull()
             ?: return@transaction null
@@ -411,6 +412,7 @@ internal fun loadLookSnapshot(database: Database, lookUuid: UUID): LookSnapshot?
                 },
         )
     }
+}
 
 private val snapshotLogger = LoggerFactory.getLogger("loadLookSnapshot")
 

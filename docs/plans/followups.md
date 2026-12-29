@@ -167,7 +167,7 @@ is nothing to pick up, and the reasoning is there so the idea isn't re-litigated
 | [`FU-CUE-BINDING-SWEEP`](#fu-cue-binding-sweep) | Trigger | Cues | an operator finds a dead `FireCue` binding, left by a forced cue delete, confusing |
 | [`FU-MOVE-IN-DARK-LOOSE`](#fu-move-in-dark-loose) | Trigger | Cues | an operator needs a loose cue fire to land its dark heads in place |
 | [`FU-CUE-RESTART-STALE-TICK`](#fu-cue-restart-stale-tick) | Ready | Cues | — |
-| [`AP-EDIT-HOLDS-WRITER`](#ap-edit-holds-writer) | Blocked | Cues, database | [`go-latency-plan.md`](go-latency-plan.md) session 3 |
+| [`AP-EDIT-HOLDS-WRITER`](#ap-edit-holds-writer) | Trigger | Cues, database | the soak's show load run again |
 | [`AP-SNAP-WRITE-DIRECT`](#ap-snap-write-direct) | Rejected | DMX | decision record: reopen only if the soak harness shows a snap write waiting over 20 ms |
 | [`FU-CUE-ROW-TIMING`](#fu-cue-row-timing) | Trigger | Cues | an operator needs a per-row fade set from the Show view |
 | [`FU-UPDATE-STAGE-TIMED`](#fu-update-stage-timed) | Trigger | Cues | an operator edits a live cue's timed FX or timed layer and expects *Update stage* to send it |
@@ -3349,7 +3349,7 @@ destination type takes it — a colour as the destination's mix or nearest wheel
 
 ### `AP-EDIT-HOLDS-WRITER`
 
-**A cue edit still delays the next GO** · Blocked · the soak test of the WAL change, 2026-12-14
+**A cue edit still delays the next GO** · Trigger · the soak test of the WAL change, 2026-12-14
 
 A GO sent 100–150 ms after a `PATCH …/cues/{id}` waited up to 247 ms with the WAL change (630 ms before
 it). Over 20 minutes of show load, GOs within 600 ms of an edit answered at p95 141 ms against 24.5 ms for
@@ -3378,6 +3378,12 @@ To reproduce: with Act 1 running, send `PATCH /api/rest/projects/24/cues/35 {"no
 queues on the writer in front of the GO. It is move in dark's plan, scenery, the run recorder's check, the bindings' health, and the palette and Look snapshots. A GO
 beside an edit took up to 142 ms to Art-Net. [`go-latency-plan.md`](go-latency-plan.md) session 3 moves that work, and the GO's own
 reads, to read-only connections.
+
+**Measured on 2026-12-29**, in [`go-latency-plan.md`](go-latency-plan.md) §"Session 3 results": that session moved it.
+On the operator's Mac the harness's edit scenario (a GO 10 to 120 ms after each save) gave GO p95 45.6 ms before and
+44.2 after, worst 51.3 and 49.2; each surface press took the writer 8 times before and none after, and the wait for the
+writer fell from p99 16.8 ms to 1.0. The 142 ms stall did not appear on either build there, so the soak's 20 minutes of
+show load is still what would show whether it is gone.
 
 **Then**: once that session has landed, measure again under the soak's load. What it leaves is the edit's own commit, which
 [`ui-latency-plan.md`](completed/ui-latency-plan.md) session 4 cut, and rebuilding the surfaces' map once for one edit rather than several times.
@@ -3492,6 +3498,9 @@ file's git history; durable mechanism notes belong in `docs/*-engineering.md`.
 
 ### 2026-12
 
+- `AP-GO-FROM-MEMORY` — a GO reads its stack, next entry, cue and the playhead in one transaction on read-only
+  connections of its own, and what follows a GO or an edit reads there too, so a GO within a stack never waits for
+  the writer; answering from memory was declined (go-latency plan session 3).
 - `AP-MIDI-TRACING` — a surface press or release is a sampled `surface.input` transaction, a `cue.go` says its door, and
   a press is timed to its cue and after it, with its writer connections counted (go-latency plan session 2).
 - `AP-SOAK-HARNESS` — `scripts/soak/` runs a build, or two side by side, on copies of a data folder and times GOs
