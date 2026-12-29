@@ -653,6 +653,14 @@ On `cueStackManager.runState` (`CueRunStateTracker`):
 
 ### Activate Flow
 
+0. **Read, off the writer.** The stack, its next entry, the entry's cue and the playhead are read in one
+   transaction on the show lane (`DbLane.showRead`, `docs/database-engineering.md`): `advanceStack` and
+   `activateAtFirstCue` read what is next and the GO onto it (`goRead`) together, so they agree, and hand
+   it on; a direct `activateEntry` reads its own. A GO never waits for an edit's commit, and fires the cue
+   as last committed. A GO within a stack takes the writer not at all before its light; crossing stacks
+   (Continue, the show's GO at a stack's end) and the show's Start, Stop and go-to still write the playhead
+   on the writer (go-latency plan D4). Inside a transaction already open on the writer, the GO reads
+   there, so it sees that transaction's own writes.
 1. Cancel any in-progress crossfade and auto-advance for this stack. The driver drops the abandoned
    fade's outgoing cue's rows unless a hold has that cue again. A stopped stack's running release is
    not cancelled but detached (§"Release").
@@ -677,7 +685,9 @@ On `cueStackManager.runState` (`CueRunStateTracker`):
    and FX alike, so a reload never moves the rig.
 5. The **incoming** entry's follow schedules the auto-advance, even when it names the cue that was
    already live (D7).
-6. Publish the run state, then the scenery (`SceneryService.onEntryLive`) — §"Scenery" below.
+6. Publish the run state, then the scenery (`SceneryService.onEntryLive`) — §"Scenery" below. Both read
+   on the show lane, as do Move in dark's plan, the run recorder's timing map and the body of a cue's
+   activation or deactivation script.
    Every stop (`stopStack`, `deactivateStack`, through `afterStop`) likewise ends with `onStackStopped`
 7. The cue's **events** fire inside step 2's acquire — on the cue's **first** hold only (D15), and
    never on the BACKWARD arm of `advanceStack`. A GO onto a cue another stack or a press already

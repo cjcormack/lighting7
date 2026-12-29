@@ -140,8 +140,8 @@ compares nothing, since a build without it has no pretend X-Touch.
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
 | 1 | The harness | in review | `t3/go-latency-session-1-the-harness-stacked` | [#644](https://github.com/cjcormack/lighting7/pull/644) | `1bb5c348` |
-| 2 | Tracing a surface press | in review | `t3/go-latency-session-2-tracing-a-surface` | | |
-| 3 | A GO's reads off the writer | planned | | | |
+| 2 | Tracing a surface press | in review | `t3/go-latency-session-2-tracing-a-surface` | [#645](https://github.com/cjcormack/lighting7/pull/645) | `6b63ee32` |
+| 3 | A GO's reads off the writer | in review | `t3/go-latency-session-3-a-gos-reads-off-the` | | |
 | 4 | A warm start | planned | | | |
 | 5 | Listening sooner | planned | | | |
 
@@ -314,6 +314,52 @@ Corrections to this section, from the code:
   [`AP-EDIT-HOLDS-WRITER`](followups.md#ap-edit-holds-writer).
 - **Checks:** the full `./gradlew test` locally, since the lane reaches across packages; the harness's warm,
   edit and behind-a-GO scenarios on both builds.
+
+**Session 3 results.** The harness's warm, edit and behind scenarios on a copy of *Sleeping Beauty*, base (session 2's
+head, `6b63ee32`) and branch side by side, three runs of each, on the operator's Mac (Apple Silicon) in an agent session.
+Up to a frame (25 to 37 ms here) of each figure is the wait for the next one.
+
+| Scenario · figure (ms) | Base p50 / p95 / worst | Branch p50 / p95 / worst | p95 by run, base · branch |
+|---|---|---|---|
+| warm · GO (87) | 33.3 / 47.7 / 54.9 | 34.1 / 48.5 / 54.4 | 49.7 / 46.1 / 49.3 · 53.3 / 47.0 / 44.0 |
+| edit · GO (87) | 31.6 / 45.6 / 51.3 | 29.3 / 44.2 / 49.2 | 45.2 / 44.4 / 47.6 · 41.2 / 47.2 / 44.2 |
+| edit · edit saved (87) | 16.4 / 24.5 / 31.9 | 16.1 / 22.9 / 30.0 | |
+| behind · GO (54) | 35.0 / 50.1 / 51.0 | 34.8 / 55.5 / 60.1 | 50.1 / 51.0 / 43.9 · 50.7 / 60.1 / 55.5 |
+| behind · fader (18) | 25.7 / 45.2 / 45.2 | 21.1 / 35.8 / 35.8 | |
+| behind · another stack's GO (18) | 42.2 / 75.6 / 75.6 | 37.3 / 55.5 / 55.5 | |
+
+What the desk says of the last run of each, base → branch:
+
+| Desk figure | warm | edit | behind |
+|---|---|---|---|
+| Writer taken per surface press | 8.0 → 0.0 | 8.0 → 0.0 | 7.0 → 0.2 |
+| Wait for the writer, p99 | 33.6 → 1.0 | 16.8 → 1.0 | 33.6 → 1.0 |
+| Press handled, p99 | 27.8 → 8.3 | 20.5 → 7.3 | 28.5 → 12.7 |
+| After its cue was on stage, p50 | 16.8 → 1.0 | 8.4 → 0.5 | 16.8 → 1.0 |
+| Surface input queue wait, p99 | 0.1 → 0.1 | 0.1 → 0.1 | 21.9 → 3.2 |
+
+- **A press no longer takes the writer**, and what followed its light, which queued there, now takes a millisecond.
+  Behind a GO the next press waited p99 3.2 ms in the surface's queue, from 21.9.
+- **The GO beside an edit is a warm GO's on this Mac in both builds**: base showed no stall like the container's 142 ms,
+  so the edit target is held, not newly met. The branch's edit GO is 1.4 ms faster at p95, inside the noise.
+- **Behind a GO, the target is still missed (P11):** the fader's p95 is 35.8 ms against 95% within 20. Session 5's
+  listening sooner is the rest of it.
+- **The behind scenario's own GOs** read p95 55.5, worst 60.1 ms on the branch, 94% within 55, against 50.1 and 100% on
+  base. Its runs spread 9.3 ms and the warm GO, with no press behind it, was unchanged, so this is taken as noise on 54
+  GOs. It is recorded and not worked round; the next session's behind run shows whether it holds.
+
+Corrections to this section, from the code:
+
+- **The pool has three connections** (`ReadLane.SHOW`, `DbLane.showRead`), and the reads that follow a GO share it with
+  the GO.
+- **The show's GO reads twice on the show lane**: once to decide between starting, crossing to the next stack and
+  advancing this one, then the stack's own GO. A decision to start or cross goes to the writer (D4).
+- **Where the GO's read comes before it**, in `advanceStack` and a first GO, it is done in the same transaction as the
+  choice of what is next, inside the `cue.go` span and its metric, which start before every GO's read.
+- **`stackIdForUuid` caches only the stacks it finds**; a miss reads again on the show lane.
+- **A stack's stop reads its release time on the show lane too.**
+- **`FxFadeTest`'s "a run carried across a GO onto another start keeps its place"** fails most runs of its class on
+  session 2's head as on this branch, and is in [`flaky-tests-plan.md`](flaky-tests-plan.md).
 
 ### Session 4 — A warm start
 

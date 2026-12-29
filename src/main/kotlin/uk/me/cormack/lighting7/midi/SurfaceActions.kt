@@ -60,6 +60,7 @@ import uk.me.cormack.lighting7.routes.RecordMode
 import uk.me.cormack.lighting7.routes.RecordSource
 import uk.me.cormack.lighting7.routes.UpdateCoreResult
 import uk.me.cormack.lighting7.models.DaoProject
+import uk.me.cormack.lighting7.state.DbLane
 import uk.me.cormack.lighting7.routes.GoToMode
 import uk.me.cormack.lighting7.routes.ShowGoToOutcome
 import uk.me.cormack.lighting7.routes.ShowMoveOutcome
@@ -433,9 +434,10 @@ class DefaultSurfaceActions(
         }
     }
 
+    override fun cueStackGo(stack: UUID): ActionOutcome = cueStackGo(resolveStack(stack) ?: return stackNotFound(stack))
+
     @OptIn(DelicateCoroutinesApi::class)
-    override fun cueStackGo(stack: UUID): ActionOutcome {
-        val ref = resolveStack(stack) ?: return stackNotFound(stack)
+    private fun cueStackGo(ref: StackRef): ActionOutcome {
         val result = try {
             cueStackManager.go(state, ref.id, GlobalScope)
         } catch (e: GoTooSoonException) {
@@ -498,22 +500,42 @@ class DefaultSurfaceActions(
 
     override fun showGo(): ActionOutcome {
         val project = state.projectManager.currentProject
-        val playhead = transaction(state.database) { DaoProject.findById(project.id)?.activeStackId }
-            ?: return showMoved(performShowActivate(state, project))
-        val stack = transaction(state.database) {
-            DaoCueStack.findById(playhead)?.let { Triple(it.uuid, it.releaseAtEnd, it.loop) }
-        } ?: return ActionOutcome.NotFound("the playhead's stack is gone")
-        val (uuid, releaseAtEnd, loop) = stack
         val runState = cueStackManager.runState
-        val onDeck = runState.effectiveNext(state, playhead)
-        // As the Show view's GO decides (`useShowTransport.go`): a Release stack on its last cue releases
-        // first, and only the GO after that crosses.
-        val goReleases = releaseAtEnd && !loop && cueStackManager.getActiveCueId(playhead) != null && onDeck == null
-        if (!goReleases && (onDeck == null || runState.isReleasedAtEnd(playhead))) {
-            if (isLastInRunningOrder(project.id.value, playhead)) return ActionOutcome.Done("end of the running order")
-            return showMoved(performShowAdvance(state, project, "FORWARD", deactivatePrevious = true, operatorGo = true))
+        val go = DbLane.showRead {
+            transaction(state.database) {
+                val dao = DaoProject.findById(project.id) ?: return@transaction ShowGo.Start
+                val playhead = dao.activeStackId ?: return@transaction ShowGo.Start
+                val stack = DaoCueStack.findById(playhead) ?: return@transaction ShowGo.Gone
+                val onDeck = runState.effectiveNext(playhead, runState.orderedCueEntries(playhead), stack.loop)
+                // As the Show view's GO decides (`useShowTransport.go`): a Release stack on its last cue releases
+                // first, and only the GO after that crosses.
+                val goReleases = stack.releaseAtEnd && !stack.loop && cueStackManager.getActiveCueId(playhead) != null && onDeck == null
+                if (!goReleases && (onDeck == null || runState.isReleasedAtEnd(playhead))) {
+                    ShowGo.Cross(last = dao.orderedStacks().lastOrNull()?.id?.value == playhead)
+                } else {
+                    ShowGo.Stack(StackRef(playhead, stack.name))
+                }
+            }
         }
-        return cueStackGo(uuid)
+        return when (go) {
+            ShowGo.Start -> showMoved(performShowActivate(state, project))
+            ShowGo.Gone -> ActionOutcome.NotFound("the playhead's stack is gone")
+            is ShowGo.Cross ->
+                if (go.last) ActionOutcome.Done("end of the running order")
+                else showMoved(performShowAdvance(state, project, "FORWARD", deactivatePrevious = true, operatorGo = true))
+            is ShowGo.Stack -> cueStackGo(go.ref)
+        }
+    }
+
+    /** What the show's GO does, as one read decides it. */
+    private sealed interface ShowGo {
+        /** No playhead: the show starts. */
+        data object Start : ShowGo
+        data object Gone : ShowGo
+        /** The playhead crosses into the next stack, unless it is on the [last]. */
+        data class Cross(val last: Boolean) : ShowGo
+        /** A GO within the playhead's stack. */
+        data class Stack(val ref: StackRef) : ShowGo
     }
 
     override fun showBack(): ActionOutcome {
@@ -532,12 +554,10 @@ class DefaultSurfaceActions(
         }
     }
 
-    private fun isLastInRunningOrder(projectId: Int, stackId: Int): Boolean = transaction(state.database) {
-        DaoProject.findById(projectId)?.orderedStacks()?.lastOrNull()?.id?.value == stackId
-    }
-
-    private fun playheadStackUuid(): UUID? = transaction(state.database) {
-        DaoProject.findById(state.projectManager.currentProject.id)?.activeStackId?.let { DaoCueStack.findById(it)?.uuid }
+    private fun playheadStackUuid(): UUID? = DbLane.showRead {
+        transaction(state.database) {
+            DaoProject.findById(state.projectManager.currentProject.id)?.activeStackId?.let { DaoCueStack.findById(it)?.uuid }
+        }
     }
 
     private fun showMoved(outcome: ShowMoveOutcome): ActionOutcome = when (outcome) {
@@ -607,19 +627,23 @@ class DefaultSurfaceActions(
     /** [stack]'s stack in the current project, else null. */
     private fun resolveStack(stack: UUID): StackRef? {
         val projectId = currentProjectId() ?: return null
-        return transaction(state.database) {
-            DaoCueStack.find { (DaoCueStacks.uuid eq stack) and (DaoCueStacks.project eq projectId) }.firstOrNull()
-                ?.let { StackRef(it.id.value, it.name) }
+        return DbLane.showRead {
+            transaction(state.database) {
+                DaoCueStack.find { (DaoCueStacks.uuid eq stack) and (DaoCueStacks.project eq projectId) }.firstOrNull()
+                    ?.let { StackRef(it.id.value, it.name) }
+            }
         }
     }
 
     /** A cue entry by its uuid, with its stack in the current project, or the outcome that says why there is none. */
     private fun resolveEntry(entry: UUID): Pair<ActionOutcome?, Pair<StackRef, Int>?> {
         val projectId = currentProjectId() ?: return ActionOutcome.NotFound("No current project") to null
-        val found = transaction(state.database) {
-            DaoCueStackEntry.find { DaoCueStackEntries.uuid eq entry }.firstOrNull()
-                ?.takeIf { it.stack.project.id.value == projectId }
-                ?.let { Triple(StackRef(it.stackId, it.stack.name), it.id.value, it.isMarker) }
+        val found = DbLane.showRead {
+            transaction(state.database) {
+                DaoCueStackEntry.find { DaoCueStackEntries.uuid eq entry }.firstOrNull()
+                    ?.takeIf { it.stack.project.id.value == projectId }
+                    ?.let { Triple(StackRef(it.stackId, it.stack.name), it.id.value, it.isMarker) }
+            }
         } ?: return ActionOutcome.NotFound("No cue entry $entry in this show") to null
         val (stack, entryId, marker) = found
         if (marker) return ActionOutcome.Refused(ActionOutcome.NOT_A_CUE, "That entry of ${stack.name} is a marker") to null
@@ -1162,7 +1186,7 @@ class DefaultSurfaceActions(
     }
 
     private fun playheadStackId(): Int? =
-        transaction(state.database) { DaoProject.findById(state.projectManager.currentProject.id)?.activeStackId }
+        DbLane.showRead { transaction(state.database) { DaoProject.findById(state.projectManager.currentProject.id)?.activeStackId } }
 
     override fun scaleSpeedMaster(master: UUID?, factor: Double) {
         withSpeedMasterTarget(master) { speedMasters.scale(it, factor) }
@@ -1234,10 +1258,12 @@ internal class OnDeck(val ordered: List<uk.me.cormack.lighting7.fx.CueEntryRef>,
 /** What stack [stackId] has on deck, or null when the stack is gone. */
 internal fun onDeck(state: uk.me.cormack.lighting7.state.State, stackId: Int): OnDeck? {
     val runState = state.show.cueStackManager.runState
-    return transaction(state.database) {
-        val loop = DaoCueStack.findById(stackId)?.loop ?: return@transaction null
-        val ordered = runState.orderedCueEntries(stackId)
-        val next = runState.effectiveNext(stackId, ordered, loop)
-        OnDeck(ordered, next?.let { n -> ordered.indexOfFirst { it.entryId == n.entryId } }?.takeIf { it >= 0 } ?: ordered.size)
+    return DbLane.showRead {
+        transaction(state.database) {
+            val loop = DaoCueStack.findById(stackId)?.loop ?: return@transaction null
+            val ordered = runState.orderedCueEntries(stackId)
+            val next = runState.effectiveNext(stackId, ordered, loop)
+            OnDeck(ordered, next?.let { n -> ordered.indexOfFirst { it.entryId == n.entryId } }?.takeIf { it >= 0 } ?: ordered.size)
+        }
     }
 }

@@ -7,6 +7,7 @@ import uk.me.cormack.lighting7.perf.PressClock
 import uk.me.cormack.lighting7.telemetry.CueDoor
 import uk.me.cormack.lighting7.telemetry.TraceSampling
 import uk.me.cormack.lighting7.telemetry.Tracing
+import io.sentry.ISpan
 
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,6 +16,7 @@ import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import uk.me.cormack.lighting7.dmx.EasingCurve
 import uk.me.cormack.lighting7.models.*
+import uk.me.cormack.lighting7.state.DbLane
 import uk.me.cormack.lighting7.state.State
 import org.slf4j.LoggerFactory
 import java.util.concurrent.ConcurrentHashMap
@@ -163,9 +165,9 @@ class CueStackManager(
     }
 
     /**
-     * Each stack uuid this show has resolved to its id, or to [NO_STACK]. Kept for the show's life:
-     * a stack's id is fixed while the show runs, and anything that re-creates the stacks (a sync
-     * pull) reloads, which builds a new manager.
+     * Each stack uuid this show has resolved to its id. Kept for the show's life: a stack's id is fixed
+     * while the show runs, and anything that re-creates the stacks (a sync pull) reloads, which builds a
+     * new manager. A miss is not kept, since the stack may be created or restored later.
      */
     private val stackIdsByUuid = ConcurrentHashMap<String, Int>()
 
@@ -175,15 +177,15 @@ class CueStackManager(
      */
     fun stackIdForUuid(database: org.jetbrains.exposed.v1.jdbc.Database, stackUuid: String): Int? {
         val projectId = projectId ?: return null
-        val id = stackIdsByUuid.getOrPut(stackUuid) {
-            val uuid = runCatching { java.util.UUID.fromString(stackUuid) }.getOrNull()
-            uuid?.let {
-                transaction(database) {
-                    DaoCueStack.find { (DaoCueStacks.uuid eq it) and (DaoCueStacks.project eq projectId) }.firstOrNull()?.id?.value
-                }
-            } ?: NO_STACK
-        }
-        return id.takeIf { it != NO_STACK }
+        stackIdsByUuid[stackUuid]?.let { return it }
+        val uuid = runCatching { java.util.UUID.fromString(stackUuid) }.getOrNull() ?: return null
+        val id = DbLane.showRead {
+            transaction(database) {
+                DaoCueStack.find { (DaoCueStacks.uuid eq uuid) and (DaoCueStacks.project eq projectId) }.firstOrNull()?.id?.value
+            }
+        } ?: return null
+        stackIdsByUuid[stackUuid] = id
+        return id
     }
 
     /**
@@ -308,14 +310,36 @@ class CueStackManager(
         fireEvents: Boolean = true,
         setTempo: Boolean = true,
         operator: Boolean = true,
-    ): ActivateResult {
+    ): ActivateResult = goSpan(stackId) { span, started ->
+        land(state, stackId, entryId, scope, fireEvents, setTempo, operator, span, started) { readGo(state, stackId, entryId) }
+    }
+
+    /** The `cue.go` transaction around [block], which is handed its span and when it started, before the GO's read. */
+    private fun <T> goSpan(stackId: Int, block: (ISpan?, Long) -> T): T {
         val started = System.nanoTime()
         return Tracing.transaction(TraceSampling.OP_CUE_GO, "cue.go") { span ->
             span?.setData("cue.stack_id", stackId)
-            span?.setData("cue.entry_id", entryId)
             span?.setTag(CueDoor.TAG, CueDoor.of(WriteOrigin.current()))
-            activate(state, stackId, entryId, scope, fireEvents, setTempo, operator)
-        }.also { DeskMetrics.global.cueGo.record((System.nanoTime() - started) / 1_000_000.0) }
+            block(span, started)
+        }
+    }
+
+    /** The GO onto [entryId] inside [goSpan], [read] first; records `cue.go.duration` once it lands. */
+    private fun land(
+        state: State,
+        stackId: Int,
+        entryId: Int,
+        scope: CoroutineScope,
+        fireEvents: Boolean,
+        setTempo: Boolean,
+        operator: Boolean,
+        span: ISpan?,
+        started: Long,
+        read: () -> GoRead,
+    ): ActivateResult {
+        span?.setData("cue.entry_id", entryId)
+        return activate(state, stackId, entryId, scope, fireEvents, setTempo, operator, read())
+            .also { DeskMetrics.global.cueGo.record((System.nanoTime() - started) / 1_000_000.0) }
     }
 
     /**
@@ -323,6 +347,39 @@ class CueStackManager(
      * whether it is the playhead's stack.
      */
     private data class StackGo(val band: StackRanks.Band, val replaces: Boolean, val isPlayhead: Boolean)
+
+    /** Everything a GO onto one entry reads before its light. */
+    private class GoRead(val cueData: CueApplyData, val moveInDark: MoveInDarkService.Go, val stack: StackGo)
+
+    /**
+     * [goRead] in a transaction of its own on the show lane ([DbLane.showRead]), which never waits for a
+     * write; inside one already open, that one's.
+     */
+    private fun readGo(state: State, stackId: Int, entryId: Int): GoRead =
+        DbLane.showRead { transaction(state.database) { goRead(stackId, entryId) } }
+
+    /** What a GO onto [entryId] of [stackId] reads: the stack, the entry, its cue and the playhead. Must run inside a transaction. */
+    private fun goRead(stackId: Int, entryId: Int): GoRead {
+        val stack = DaoCueStack.findById(stackId)
+            ?: throw IllegalArgumentException("Cue stack not found: $stackId")
+        if (stack.type == CueStackType.SEPARATOR.name) {
+            throw IllegalArgumentException("Cannot activate a separator")
+        }
+        // The caller names the stack and the entry (cue model plan P2, P7): its position, its
+        // number and its follow are where the GO lands. A marker names no cue and is never gone to.
+        val entry = DaoCueStackEntry.findById(entryId)?.takeIf { it.stackId == stackId }
+            ?: throw IllegalArgumentException("Entry $entryId is not in stack $stackId")
+        val cue = entry.cue
+            ?: throw IllegalArgumentException("Entry $entryId is a marker, which cannot be gone to")
+        // The one builder — see `buildCueApplyData`.
+        val settings = stack.moveInDarkSettings
+        val active = settings.on || anyCueMovesOnItsOwn(runState.orderedCueEntries(stackId).map { it.cueId })
+        return GoRead(
+            buildCueGoData(cue, entry),
+            MoveInDarkService.Go(settings, cue.moveInDarkSettings, active),
+            StackGo(StackRanks.bandOf(stack.inRunningOrder), stack.replacesShow, stack.project.activeStackId == stackId),
+        )
+    }
 
     /** A GO that landed, as [onGoLanded] hears it. */
     data class LandedGo(val stackId: Int, val entryId: Int, val inRunningOrder: Boolean, val fireEvents: Boolean)
@@ -348,28 +405,11 @@ class CueStackManager(
         fireEvents: Boolean,
         setTempo: Boolean,
         operator: Boolean,
+        read: GoRead,
     ): ActivateResult {
-        val (cueData, moveInDarkGo, stackGo) = transaction(state.database) {
-            val stack = DaoCueStack.findById(stackId)
-                ?: throw IllegalArgumentException("Cue stack not found: $stackId")
-            if (stack.type == CueStackType.SEPARATOR.name) {
-                throw IllegalArgumentException("Cannot activate a separator")
-            }
-            // The caller names the stack and the entry (cue model plan P2, P7): its position, its
-            // number and its follow are where the GO lands. A marker names no cue and is never gone to.
-            val entry = DaoCueStackEntry.findById(entryId)?.takeIf { it.stackId == stackId }
-                ?: throw IllegalArgumentException("Entry $entryId is not in stack $stackId")
-            val cue = entry.cue
-                ?: throw IllegalArgumentException("Entry $entryId is a marker, which cannot be gone to")
-            // The one builder — see `buildCueApplyData`.
-            val settings = stack.moveInDarkSettings
-            val active = settings.on || anyCueMovesOnItsOwn(runState.orderedCueEntries(stackId).map { it.cueId })
-            Triple(
-                buildCueGoData(cue, entry),
-                MoveInDarkService.Go(settings, cue.moveInDarkSettings, active),
-                StackGo(StackRanks.bandOf(stack.inRunningOrder), stack.replacesShow, stack.project.activeStackId == stackId),
-            )
-        }
+        val cueData = read.cueData
+        val moveInDarkGo = read.moveInDark
+        val stackGo = read.stack
 
         // Its place first, so a full band refuses the GO before anything moves.
         val moved = synchronized(rankLock) {
@@ -565,7 +605,23 @@ class CueStackManager(
         val currentState = activeStacks[stackId]
             ?: throw IllegalStateException("Stack $stackId is not active")
 
-        val (target, end, isPlayhead) = transaction(state.database) {
+        var continuing: Step? = null
+        val result = goSpan(stackId) { span, started ->
+            val step = readStep(state, stackId, currentState, direction) ?: return@goSpan null
+            if (step.end == AtEnd.CONTINUE) {
+                continuing = step
+                return@goSpan null
+            }
+            advanceTo(state, stackId, currentState, step, direction, scope, operator, span, started)
+        }
+        val step = continuing ?: return result
+        continueToNextStack?.invoke(stackId)?.let { return it }
+        return stay(state, stackId, currentState, step, operator && direction == AdvanceDirection.FORWARD && step.isPlayhead)
+    }
+
+    /** What is next on [stackId] after [currentState], and the GO onto it, read in one transaction so they agree; null when it has no cue entries. */
+    private fun readStep(state: State, stackId: Int, currentState: ActiveStackState, direction: AdvanceDirection): Step? =
+        DbLane.showRead { transaction(state.database) {
             val stack = DaoCueStack.findById(stackId)
                 ?: throw IllegalArgumentException("Cue stack not found: $stackId")
 
@@ -595,45 +651,68 @@ class CueStackManager(
                 pastEnd && stack.continueAtEnd && stack.inRunningOrder && isPlayhead -> AtEnd.CONTINUE
                 else -> null
             }
-            Triple(found, end, isPlayhead)
-        } ?: return null
+            val next = found ?: CueEntryRef(currentState.activeEntryId, currentState.activeCueId)
+            val lands = end == null && next.entryId != currentState.activeEntryId
+            Step(
+                target = found,
+                end = end,
+                isPlayhead = isPlayhead,
+                go = if (lands) goRead(stackId, next.entryId) else null,
+                cueName = if (lands) null else DaoCue.findById(if (end == AtEnd.RELEASE) currentState.activeCueId else next.cueId)?.name,
+            )
+        } }
+
+    /** [advanceStack] once [step] is read, inside its `cue.go` span: release, stay, or land. */
+    private fun advanceTo(
+        state: State,
+        stackId: Int,
+        currentState: ActiveStackState,
+        step: Step,
+        direction: AdvanceDirection,
+        scope: CoroutineScope,
+        operator: Boolean,
+        span: ISpan?,
+        started: Long,
+    ): ActivateResult {
+        val (target, end, isPlayhead) = step
         // A GO that lands no new cue on the playhead's stack is still the playhead's GO.
         val playheadGo = operator && direction == AdvanceDirection.FORWARD && isPlayhead
 
-        if (end == AtEnd.CONTINUE) {
-            continueToNextStack?.invoke(stackId)?.let { return it }
-        }
         if (end == AtEnd.RELEASE) {
-            val cueName = transaction(state.database) { DaoCue.findById(currentState.activeCueId)?.name ?: "Unknown" }
             stop(state, stackId, scope, atEnd = true)
             if (playheadGo) releaseHeldForPlayheadGo(state, stackId)
             return ActivateResult(
                 stackId = stackId,
                 entryId = currentState.activeEntryId,
                 cueId = currentState.activeCueId,
-                cueName = cueName,
+                cueName = step.cueName ?: "Unknown",
                 fxCount = 0,
                 released = true,
             )
         }
-        val next = target ?: CueEntryRef(currentState.activeEntryId, currentState.activeCueId)
-
-        // Already on this entry — no-op
-        if (next.entryId == currentState.activeEntryId) {
-            if (playheadGo) releaseHeldForPlayheadGo(state, stackId)
-            return ActivateResult(
-                stackId = stackId,
-                entryId = next.entryId,
-                cueId = next.cueId,
-                cueName = transaction(state.database) {
-                    DaoCue.findById(next.cueId)?.name ?: "Unknown"
-                },
-                fxCount = 0,
-            )
-        }
-
-        return activateEntry(state, stackId, next.entryId, scope, fireEvents = direction == AdvanceDirection.FORWARD, operator = operator)
+        val go = step.go ?: return stay(state, stackId, currentState, step, playheadGo)
+        val entryId = checkNotNull(target).entryId
+        return land(
+            state, stackId, entryId, scope,
+            fireEvents = direction == AdvanceDirection.FORWARD, setTempo = true, operator = operator, span, started,
+        ) { go }
     }
+
+    /** An advance that stays on the live entry: at the end of a stack, or a Continue no next stack took. */
+    private fun stay(state: State, stackId: Int, currentState: ActiveStackState, step: Step, playheadGo: Boolean): ActivateResult {
+        val next = step.target ?: CueEntryRef(currentState.activeEntryId, currentState.activeCueId)
+        if (playheadGo) releaseHeldForPlayheadGo(state, stackId)
+        return ActivateResult(
+            stackId = stackId,
+            entryId = next.entryId,
+            cueId = next.cueId,
+            cueName = step.cueName ?: "Unknown",
+            fxCount = 0,
+        )
+    }
+
+    /** What [advanceStack] reads: where it goes, and what a GO there reads ([go]) or the name it answers with ([cueName]). */
+    private data class Step(val target: CueEntryRef?, val end: AtEnd?, val isPlayhead: Boolean, val go: GoRead?, val cueName: String?)
 
     /**
      * Go to a specific entry within a stack (arbitrary jump).
@@ -682,14 +761,16 @@ class CueStackManager(
      *
      * Throws [IllegalArgumentException] if the stack has no cue entries.
      */
-    fun activateAtFirstCue(state: State, stackId: Int, scope: CoroutineScope = GlobalScope): ActivateResult {
-        val startEntryId = transaction(state.database) {
+    fun activateAtFirstCue(state: State, stackId: Int, scope: CoroutineScope = GlobalScope): ActivateResult = goSpan(stackId) { span, started ->
+        val (startEntryId, read) = DbLane.showRead { transaction(state.database) {
             val ordered = runState.orderedCueEntries(stackId)
             val armed = runState.getStandbyEntryId(stackId)
-            if (armed != null && ordered.any { it.entryId == armed }) armed else ordered.firstOrNull()?.entryId
-        } ?: throw IllegalArgumentException("Cue stack has no standard cues")
+            val start = (if (armed != null && ordered.any { it.entryId == armed }) armed else ordered.firstOrNull()?.entryId)
+                ?: return@transaction null
+            start to goRead(stackId, start)
+        } } ?: throw IllegalArgumentException("Cue stack has no standard cues")
 
-        return activateEntry(state, stackId, startEntryId, scope)
+        land(state, stackId, startEntryId, scope, fireEvents = true, setTempo = true, operator = true, span, started) { read }
     }
 
     /**
@@ -727,7 +808,7 @@ class CueStackManager(
         if (!activeStacks.containsKey(stackId)) {
             return if (crossfades.isReleasing(stackId)) 0 else deactivateStack(stackId, state)
         }
-        val releaseMs = transaction(state.database) { DaoCueStack.findById(stackId)?.releaseTime?.toMillis() } ?: 0L
+        val releaseMs = DbLane.showRead { transaction(state.database) { DaoCueStack.findById(stackId)?.releaseTime?.toMillis() } } ?: 0L
         if (atEnd) runState.markReleasedAtEnd(stackId)
         return release(state, stackId, releaseMs, EasingCurve.LINEAR, scope)
     }
@@ -954,5 +1035,3 @@ class CueStackManager(
     // resolve to the 50 Hz tick loop, where it opens a transaction.
 }
 
-/** [CueStackManager.stackIdForUuid]'s kept miss. */
-private const val NO_STACK = -1

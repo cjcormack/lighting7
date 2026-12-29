@@ -7,6 +7,7 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.slf4j.LoggerFactory
 import uk.me.cormack.lighting7.models.*
 import uk.me.cormack.lighting7.scripts.ScriptType
+import uk.me.cormack.lighting7.state.DbLane
 import uk.me.cormack.lighting7.state.State
 import uk.me.cormack.lighting7.telemetry.USER_SCRIPT
 import java.util.concurrent.ConcurrentHashMap
@@ -390,10 +391,8 @@ class CueTriggerManager(
         cueStackId: Int?,
         fxIds: MutableList<Long>,
     ) {
-        // Load script from database
-        val scriptBody = transaction(state.database) {
-            val script = DaoScript.findById(scriptId) ?: return@transaction null
-            script.script
+        val scriptBody = DbLane.showRead {
+            transaction(state.database) { DaoScript.findById(scriptId)?.script }
         } ?: return
 
         // Set CueContext so effects created by the script are auto-tagged

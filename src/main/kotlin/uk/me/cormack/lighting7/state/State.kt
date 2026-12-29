@@ -760,7 +760,7 @@ class State(val config: ApplicationConfig, localSyncRepos: Boolean = false) {
         // Speed masters are read from the DB for [projectId] rather than from the live
         // bank, for the same reason the stack / cue ids are: this context is built for an
         // arbitrary project, which may not be the one currently loaded.
-        val snapshot = transaction(database) {
+        val snapshot = DbLane.showRead { transaction(database) {
             val stackRows = DaoCueStack.find { DaoCueStacks.project eq projectId }.toList()
             val stacks = stackRows.map { it.id.value to it.uuid }
             val stackUuidById = stackRows.associate { it.id.value to it.uuid }
@@ -800,7 +800,7 @@ class State(val config: ApplicationConfig, localSyncRepos: Boolean = false) {
                 pageUuids = pages.mapTo(HashSet()) { it.second },
                 entryUuids = entries,
             )
-        }
+        } }
         return BindingHealthEvaluator.Context(
             fixtures = fixtures,
             deviceTypes = ControlSurfaceRegistry.allTypes,
@@ -1174,8 +1174,10 @@ class State(val config: ApplicationConfig, localSyncRepos: Boolean = false) {
             },
             cueIdResolver = { cue ->
                 val projectId = projectManager.currentProject.id.value
-                transaction(database) {
-                    DaoCue.find { (DaoCues.uuid eq cue) and (DaoCues.project eq projectId) }.firstOrNull()?.id?.value
+                DbLane.showRead {
+                    transaction(database) {
+                        DaoCue.find { (DaoCues.uuid eq cue) and (DaoCues.project eq projectId) }.firstOrNull()?.id?.value
+                    }
                 }
             },
             stackRunningProvider = { stackId ->
@@ -1183,7 +1185,7 @@ class State(val config: ApplicationConfig, localSyncRepos: Boolean = false) {
             },
             playheadProvider = {
                 val projectId = projectManager.currentProject.id.value
-                transaction(database) { DaoProject.findById(projectId)?.activeStackId }
+                DbLane.showRead { transaction(database) { DaoProject.findById(projectId)?.activeStackId } }
             },
             buskRefsProvider = ::buildBuskRefs,
             stackFxAmountsProvider = { show.cueStackManager.fxAmounts },
@@ -1193,8 +1195,10 @@ class State(val config: ApplicationConfig, localSyncRepos: Boolean = false) {
             fxStateProvider = { show.fxEngine.fxStateFlow },
             playbackLevelsProvider = { show.playbackLevels },
             standbyPlaceProvider = { stackId ->
-                (stackId ?: transaction(database) { DaoProject.findById(projectManager.currentProject.id.value)?.activeStackId })
-                    ?.let { uk.me.cormack.lighting7.midi.onDeck(this, it)?.place }
+                DbLane.showRead {
+                    (stackId ?: transaction(database) { DaoProject.findById(projectManager.currentProject.id.value)?.activeStackId })
+                        ?.let { uk.me.cormack.lighting7.midi.onDeck(this, it)?.place }
+                }
             },
             encoderModes = encoderModes,
             fadeTimes = surfaceFadeTimes,
@@ -1211,7 +1215,7 @@ class State(val config: ApplicationConfig, localSyncRepos: Boolean = false) {
      * only when some attached device actually has a `PressPad` or `BuskPageSet` bound.
      */
     private fun buildBuskRefs(projectId: Int): BuskRefs = try {
-        transaction(database) {
+        DbLane.showRead { transaction(database) {
             val pages = DaoBuskPage.find { DaoBuskPages.project eq projectId }.map { it.id.value to it.uuid }
             val pads = buskPageContents(pages.map { it.first }).pads.values
                 .mapNotNull { pad ->
@@ -1228,7 +1232,7 @@ class State(val config: ApplicationConfig, localSyncRepos: Boolean = false) {
                 }
                 .toMap()
             BuskRefs(pads = pads, pageIds = pages.associate { (id, uuid) -> uuid to id })
-        }
+        } }
     } catch (e: Exception) {
         logger.debug("Busk refs unavailable for project {}: {}", projectId, e.message)
         BuskRefs.EMPTY
