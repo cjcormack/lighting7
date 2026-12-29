@@ -5,8 +5,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.slf4j.LoggerFactory
 import uk.me.cormack.lighting7.models.DaoInstall
@@ -25,8 +26,8 @@ import kotlin.time.Duration.Companion.minutes
 /**
  * Takes what waited once the show ends: an ordinary run of each project that had changes waiting, whether auto-sync
  * is on or off, venues first so that a show's new pin finds its version. A project whose run fails is still owed, and
- * is tried again every [retryAfter] until a run succeeds or nothing waits for it any more. A show that starts again puts the rest off until it ends;
- * they are still waiting then.
+ * is tried again every [retryAfter], or at once when the show ends again, until a run succeeds or nothing waits for
+ * it any more. A show that starts again puts the rest off until it ends; they are still waiting then.
  */
 class ShowEndSync(private val state: State) {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -39,48 +40,70 @@ class ShowEndSync(private val state: State) {
         if (uuid != null) runSyncAndAnnounce(state, projectId, uuid, trigger = SyncTrigger.SHOW_ENDED)
     }
 
+    /** Whether a show is on; a test steps in after the read. */
+    internal var showIsOn: () -> Boolean = { state.showOn.isOn() }
+
     /** How long a project whose run failed waits before it is tried again. */
     @Volatile internal var retryAfter: Duration = 2.minutes
 
     @Volatile private var taking: Job? = null
+
+    /** How many times the show has ended, under [lock]. */
+    private var ends = 0
+
+    /** Holds a signal while an end the running job has not yet seen is waiting; sent and drained under [lock]. */
+    private val ended = Channel<Unit>(Channel.CONFLATED)
 
     /** Whether the show's end has yet to take what waits for [projectId]. */
     fun owes(projectId: Int): Boolean = projectId in owed
 
     /** The show has ended: take what waits, off the caller's thread. */
     fun showEnded() {
-        owed += state.waitingChanges.projectsWaiting()
         synchronized(lock) {
+            owed += state.waitingChanges.projectsWaiting()
+            ends++
+            ended.trySend(Unit)
             if (taking == null) taking = scope.launch { takeOwed() }
         }
     }
 
+    /** Each end the job sees counts every project again and tries each owed one at once, a failed one included. */
     private suspend fun takeOwed() {
-        state.waitingChanges.recountAll()
+        var endsSeen = -1
         while (true) {
+            val endsNow = synchronized(lock) {
+                ended.tryReceive()
+                ends
+            }
+            if (endsNow != endsSeen) {
+                endsSeen = endsNow
+                state.waitingChanges.recountAll()
+            }
             owed.removeAll { state.waitingChanges.of(it).count == 0 }
             val projects = owed.toSet()
             val venues = transaction(state.database) { projects.filter { DaoProject.findById(it)?.kind == ProjectKind.VENUE } }
             for (projectId in venues + (projects - venues.toSet())) {
-                if (state.showOn.isOn()) break
+                if (showIsOn()) break
                 take(projectId)
             }
-            val on = state.showOn.isOn()
+            val on = showIsOn()
             synchronized(lock) {
-                if (owed.isEmpty() || on) {
+                if (ends == endsSeen && (owed.isEmpty() || on)) {
                     if (on && owed.isNotEmpty()) logger.info("A show started before the changes waiting for {} came in; they wait for its end", owed)
                     taking = null
                     return
                 }
             }
-            delay(retryAfter)
+            withTimeoutOrNull(retryAfter) { ended.receive() }
         }
     }
 
     private suspend fun take(projectId: Int) {
         try {
+            val endsBefore = synchronized(lock) { ends }
             run(projectId)
-            owed -= projectId
+            // A show that started and ended during the run may have left changes waiting.
+            synchronized(lock) { if (ends == endsBefore) owed -= projectId }
             state.waitingChanges.recount(projectId)
         } catch (e: CancellationException) {
             throw e
