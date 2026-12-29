@@ -1,6 +1,7 @@
 package uk.me.cormack.lighting7.sync
 
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.eclipse.jgit.api.Git
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.After
@@ -16,6 +17,8 @@ import uk.me.cormack.lighting7.testsupport.seedMinimalProject
 import uk.me.cormack.lighting7.testsupport.testAppConfig
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.CountDownLatch
+import kotlin.concurrent.thread
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -187,6 +190,77 @@ class ChangesThatWaitTest {
         assertEquals(2, tries)
         assertEquals(setOf("Shared", "Theirs 2"), a.names())
         assertFalse(a.state.showEndSync.owes(a.projectId))
+        assertEquals(WaitingSummary.NONE, a.waiting())
+    }
+
+    @Test
+    fun `a show that starts and ends while the last end's run finishes still has its changes taken`() {
+        val (a, _) = waitingOnA()
+        var tries = 0
+        var endAfterRead = false
+        a.state.showEndSync.run = { id ->
+            if (++tries == 1) {
+                a.state.showOn.stackStarted()
+                endAfterRead = true
+            }
+            a.runSync(id)
+        }
+        a.state.showEndSync.showIsOn = {
+            a.state.showOn.isOn().also {
+                if (endAfterRead) {
+                    endAfterRead = false
+                    thread { a.state.showOn.stopPressed() }.join()
+                }
+            }
+        }
+        a.state.showOn.stopPressed()
+        a.taken()
+        assertEquals(2, tries)
+        assertEquals(setOf("Shared", "Theirs 2"), a.names())
+        assertEquals(WaitingSummary.NONE, a.waiting())
+    }
+
+    @Test
+    fun `a show that starts and ends during a show-end run has its changes taken`() {
+        val (a, _) = waitingOnA()
+        var tries = 0
+        a.state.showEndSync.run = { id ->
+            if (++tries == 1) {
+                a.state.showOn.stackStarted()
+                assertEquals(1, a.runSync(id).waiting)
+                a.state.showOn.stopPressed()
+            } else {
+                a.runSync(id)
+            }
+        }
+        a.state.showOn.stopPressed()
+        a.taken()
+        assertEquals(2, tries)
+        assertEquals(setOf("Shared", "Theirs 2"), a.names())
+        assertEquals(WaitingSummary.NONE, a.waiting())
+    }
+
+    @Test
+    fun `a show that ends while a failed run waits to try again takes its changes at once`() {
+        val (a, _) = waitingOnA()
+        var tries = 0
+        val failed = CountDownLatch(1)
+        a.state.showEndSync.retryAfter = 10.minutes
+        a.state.showEndSync.run = { id ->
+            if (++tries == 1) {
+                failed.countDown()
+                throw SyncException(SyncErrorCode.PUSH_REJECTED, "The cloud refused it.")
+            }
+            a.runSync(id)
+        }
+        a.state.showOn.stopPressed()
+        failed.await()
+        Thread.sleep(200) // so that the job is waiting to try again; the end must reach it there
+        a.state.showOn.stackStarted()
+        a.state.showOn.stopPressed()
+        runBlocking { withTimeout(1.minutes) { a.state.showEndSync.awaitTaken() } }
+        assertEquals(2, tries)
+        assertEquals(setOf("Shared", "Theirs 2"), a.names())
         assertEquals(WaitingSummary.NONE, a.waiting())
     }
 
