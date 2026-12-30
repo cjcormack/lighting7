@@ -292,6 +292,7 @@ class ShowAdvanceHandoverTest : RouteIntegrationTest() {
         val act2 = client.createStack("Act 2")
         client.createCue("a1", act1, null, mapOf("hex-1" to FORTY))
         assertEquals(HttpStatusCode.OK, client.send("/show/activate").status)
+        state.awaitFollowOn()
         val heard = mutableListOf<Int?>()
         val listener = object : FixturesChangeListener {
             override fun showChanged(projectId: Int, activeStackId: Int?, activeStackName: String?) { heard += activeStackId }

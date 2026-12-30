@@ -205,6 +205,7 @@ class CueRunStateBroadcastTest : RouteIntegrationTest() {
             contentType(ContentType.Application.Json)
             setBody(ActivateCueStackRequest(entryId = state.entryIdOf(cue1)))
         }
+        state.awaitFollowOn()
 
         // Now open a socket, as a phone joining a show already in progress.
         client.webSocket("/api") {
@@ -231,6 +232,7 @@ class CueRunStateBroadcastTest : RouteIntegrationTest() {
         val manager = state.show.cueStackManager
         manager.go(state, stackId)
         assertTrue(manager.go(state, stackId)!!.released, "one cue, so the second GO releases it")
+        state.awaitFollowOn()
 
         client.webSocket("/api") {
             val snapshot = awaitOfType<CueRunStateChangedOutMessage>()

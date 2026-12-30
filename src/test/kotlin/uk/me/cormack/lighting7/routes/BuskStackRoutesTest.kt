@@ -273,6 +273,7 @@ class BuskStackRoutesTest : RouteIntegrationTest() {
         assertEquals(HttpStatusCode.OK, joined.status, joined.bodyAsText())
         val entry = state.history.entries(projectId).single { joined.headers[HISTORY_ENTRY_HEADER] in it.requestIds }
         client.send("POST", "/show/activate")
+        state.awaitFollowOn()
         assertEquals(id, playhead())
 
         val heard = mutableListOf<Int?>()
