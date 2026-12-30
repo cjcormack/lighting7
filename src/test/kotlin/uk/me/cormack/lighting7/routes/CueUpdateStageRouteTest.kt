@@ -124,6 +124,8 @@ class CueUpdateStageRouteTest : RouteIntegrationTest() {
         manager.activateEntry(state, rig.a, rig.aQ)
         assertEquals(HttpStatusCode.OK, client.patchCue(rig.q, """{"name":"Q renamed","fadeDurationMs":1500}""").status)
         assertFalse(holds.isEdited(rig.q), "a name or fade edit changes nothing on stage")
+        assertEquals(HttpStatusCode.OK, client.patchCue(rig.q, """{"transition":[{"kind":"UP","timeMs":500}]}""").status)
+        assertFalse(holds.isEdited(rig.q), "a lane says how the next GO crosses")
         val scenery = client.put("$base/cues/${rig.q}/scenery") {
             contentType(ContentType.Application.Json)
             setBody("""{"scenery":[]}""")
@@ -187,6 +189,18 @@ class CueUpdateStageRouteTest : RouteIntegrationTest() {
         assertEquals(2_000L, change.fadeMs)
         assertEquals(EasingCurve.SINE_IN, change.curve)
         assertFalse(holds.isEdited(rig.q))
+    }
+
+    @Test
+    fun `a cue set to a curve over the API fades on it`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+        val rig = seed()
+        manager.activateEntry(state, rig.a, rig.aQ)
+        client.patchCue(rig.q, """{"fadeDurationMs":800,"fadeCurve":"CUBIC_OUT"}""")
+        client.setDimmer(rig.q, 200)
+        client.updateStage(rig.q)
+        assertEquals(EasingCurve.CUBIC_OUT, controller.changesTo(hex1Dimmer).last().curve)
     }
 
     @Test

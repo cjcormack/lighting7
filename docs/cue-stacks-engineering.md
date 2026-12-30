@@ -799,7 +799,52 @@ side with FX and no rows too, so that a cancel can find them; its tick moves onl
 
 ### Easing Curves
 
-`EasingCurve` enum: LINEAR, SINE_IN_OUT, CUBIC_IN_OUT, EASE_IN, EASE_OUT, EASE_IN_OUT. Stored as string on each cue, parsed at runtime.
+`EasingCurve` (`dmx/EasingCurve.kt`) has twelve: `LINEAR`; `SINE_`, `QUAD_` and `CUBIC_`, each `IN`, `OUT` and
+`IN_OUT`; `STEP`, which jumps at the end, and `STEP_HALF`, half way. A cue stores one by name in
+`cues.fade_curve`, and `toCueApplyData` parses it once, so a GO and *Update stage* play the same curve. The cue
+`POST`, `PUT` and `PATCH` refuse any other name with 400 `FADE_CURVE_UNKNOWN`, listing the twelve; a name is
+read in any case and stored in capitals.
+
+The screens once offered `EASE_IN`, `EASE_OUT` and `EASE_IN_OUT`, which the desk had no curve for and played as
+`LINEAR`. Database step 24 (`state/FadeCurveMigration.kt`) and `LegacyNames.fadeCurve`, for an archive, read
+them as `SINE_IN`, `SINE_OUT` and `SINE_IN_OUT`. Any other unknown name becomes `LINEAR` with a warning.
+
+The browser draws each curve beside its name (`CurveGlyph`) from `frontend/src/lib/easing.ts`, held to the enum
+by `src/test/resources/dmx/easingCurves.fixture.json`, which both suites read. Change a curve in Kotlin first.
+
+### Transition lanes
+
+A cue's **transition** is how a GO into it crosses from what was on stage. Its fade and curve are the default for
+everything in it; a **lane** is an exception, for one kind of change and optionally one group or fixture within
+it (cue-transitions plan, `docs/plans/cue-transitions-plan.md`). The lanes belong to the cue being gone to.
+**They are stored and nothing plays them yet**: a GO still moves the whole cue on its fade and curve.
+
+They are one JSON list on the cue, `cues.transition`, empty by default (`models/cueTransition.kt`,
+`TransitionLaneDto`):
+
+| Field | Holds | On |
+|---|---|---|
+| `kind` | `UP` (*Intensity up*), `DOWN` (*Intensity down*), `COLOUR` (*Colour*), `POSITION` (*Position*), `BEAM` (*Beam*), `FX_IN` (*FX in*), `FX_OUT` (*FX out*) | every lane |
+| `target` | `{type: group \| fixture, key}`; absent is everything of the kind | any |
+| `startMs` | how long after the GO it starts, 0 to 600 000 | any |
+| `timeMs` | how long it takes, 0 to 600 000; 0 lands at its start | any |
+| `curve` | an `EasingCurve` name | any |
+| `perHeadMs` | how much later each head starts than the one before, 0 to 60 000 | all but `FX_IN`, `FX_OUT` |
+| `order` | a `SpreadOrder` name but `PING_PONG` and `UNIFIED`, which start no head after another | all but `FX_IN`, `FX_OUT` |
+| `colourPath` | *Colour path*: `STRAIGHT`, or round the colour wheel, `SHORT` or `LONG` | `COLOUR` |
+| `settingsAt` | when a stepped setting, such as a gobo, changes: `START`, `HALF`, `END` | `COLOUR`, `BEAM` |
+
+An absent field is inherited, from the kind's lane or else from the cue. A lane that sets no field is not
+stored. A cue has one lane for each kind and target, and at most 64. A cue with no fade may have lanes.
+
+The cue `POST`, `PUT` and `PATCH` take `transition`, the whole list. Absent, a `PUT` and a `PATCH` keep what is
+stored; `[]` clears it, as `null` does on a `PATCH`. A write that breaks a rule is 400 `TRANSITION_INVALID`, naming every problem,
+and writes nothing. A target the rig lacks is kept, and the cue's read-only `unknownTargets` lists it.
+
+*Duplicate* and a copy to another show carry the lanes, a copy reporting each target the other rig lacks.
+Renaming a fixture or a group (`RigKeyReferences`) renames it in the lanes, and removing one names the cue. The
+Timeline's `before` image carries them, so its `restore` puts them back. They are not in `stageContent`, so
+writing one does not mark a held cue *Edited since GO*, as a fade edit does not.
 
 ## Move in dark
 
@@ -1134,11 +1179,11 @@ sides must answer alike, so a changed rule here needs a case there.
 | `scenerySet {cueId, elementUuid, state \| from, transitionMs?}` / `sceneryClear {cueId, elementUuid}` | One element's change, checked by `parseSceneryList` with the rest of the cue's list and written by `replaceCueScenery`; a clear hands the cue back to tracking. `from: {cueId, elementUuid}` copies a stored change of any cue of the project, its state and (unless the op gives one) its transition, refused onto an element of another kind |
 | `stateCopy {from: {cueId, target}, to: {cueId, target}, families?}` | A rig cell's state pasted (timeline-rig plan §3.3, D11–D13): what `from` lands its fixture, head or group in made what `to` lands its target in, onto the same fixture type, with the fewest own rows. `from`'s cue may be any cue of the project (P5). See §"Copying a state" |
 | `stateSet {cueId, target, attribute, value}` / `stateClear {cueId, target, families?}` | A rig cell edited (timeline-rig plan §3.4): one own row of a fixture or group written or replaced in place, a null `value` taking it away; refused where no head of the target has the attribute (`position` where none has a pan or a tilt), and checked as any cue row is by `writeCueChildren` (a `pal:` reference it cannot name is `PALETTE_REFERENCE_INVALID`'s message). The clear takes the target's own rows away for the families named (all by default), handing it back to its group and the cue's Looks: a fixture's are its own and its cells', a group's its own alone |
-| `restore {cueId, layers, adHocFx, scenery, attributeAssignments?}` | The cue put back exactly as an answer's `before` holds it — `writeCueChildren(restore = true)` pairs layers and FX by uuid rather than key, so a row an edit deleted comes back with its uuid, and an FX with its run key, as does one of the cue's own rows; scenery by `replaceCueScenery`'s uuids; absent rows are left as they are. Stored orders are kept where they order the rows on their own, else renumbered by place |
+| `restore {cueId, layers, adHocFx, scenery, attributeAssignments?, transition?}` | The cue put back exactly as an answer's `before` holds it — `writeCueChildren(restore = true)` pairs layers and FX by uuid rather than key, so a row an edit deleted comes back with its uuid, and an FX with its run key, as does one of the cue's own rows; scenery by `replaceCueScenery`'s uuids; absent rows or lanes are left as they are. Stored orders are kept where they order the rows on their own, else renumbered by place |
 
 The answer is `{changed, released: [{cueId, source, targets}], before: [{cueId, layers, adHocFx,
-scenery, attributeAssignments}], edited, states}`: the cues whose layers, FX, scenery or own rows changed (compared whole, uuids
-included), each press's knock-on — another record's layers it narrowed or dropped, named on the
+scenery, attributeAssignments, transition}], edited, states}`: the cues whose layers, FX, scenery, own rows or
+transition lanes changed (compared whole, uuids included), each press's knock-on — another record's layers it narrowed or dropped, named on the
 pressed targets — each changed cue as the batch found it (what a `restore` puts back), and
 the held cues whose `stageContent` changed, which are marked edited since GO (`CueHolds.markEdited`),
 and each `stateCopy`'s outcome in op order.

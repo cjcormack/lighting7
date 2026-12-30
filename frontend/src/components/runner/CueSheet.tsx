@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils'
 import { useReused } from '@/hooks/useReused'
 import { useStableCallback } from '@/hooks/useStableCallback'
 import type { CuePlace } from '@/lib/cuePlaces'
+import { CurveGlyph } from '@/components/CurveGlyph'
 import { CUE_CURVE_OPTIONS } from '@/lib/cueUtils'
 import { cueSceneryLines } from '@/lib/scenery'
 import { useStageElementListQuery } from '@/store/stageElements'
@@ -70,7 +71,11 @@ function cueOf(row: CueSheetRow): CueStackCueRow {
   return row.entry
 }
 
-const CURVE_OPTIONS: SheetOption[] = [...CUE_CURVE_OPTIONS]
+const CURVE_OPTIONS: SheetOption[] = CUE_CURVE_OPTIONS.map(({ value, label }) => ({
+  value,
+  label,
+  icon: <CurveGlyph curve={value} />,
+}))
 
 /** The *Dark* cell's words, folded to its glyphs and counts on a narrow sheet (plan §4). */
 const DARK_WORD_CLASS = 'hidden @[900px]/cuesheet:inline'
@@ -280,7 +285,7 @@ export function CueSheet({
         key: 'curve',
         label: 'Curve',
         kind: 'curve',
-        width: '118px',
+        width: '132px',
         value: (row) => {
           const cue = cueOf(row)
           return cue.fadeDurationMs != null && cue.fadeDurationMs > 0 ? cue.fadeCurve : undefined

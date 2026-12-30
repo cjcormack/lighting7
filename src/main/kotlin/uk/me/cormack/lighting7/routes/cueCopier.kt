@@ -92,7 +92,9 @@ internal class CueCopier(val source: DaoProject, val target: DaoProject) {
             speedMasters = cueSpeedMasters(cue.speedMasters, by)
             // Its live heads are kept by key, as its rows' targets are, and read as missing where the rig lacks them.
             moveInDarkSettings = cue.moveInDarkSettings
+            transition = cue.transition
         }
+        cue.transition.mapNotNull { it.target }.forEach { checkTarget(it.type, it.key, by) }
         // Both referent columns are written: a layer names exactly one of a Look and a palette.
         for (layer in cue.layers.sortedBy { it.sortOrder }) {
             // A Look layer names no targets (absolute-looks plan D1); a palette's are checked here.

@@ -5,7 +5,6 @@ import uk.me.cormack.lighting7.fx.SpreadUnit
 import kotlinx.serialization.Serializable
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.slf4j.LoggerFactory
-import uk.me.cormack.lighting7.dmx.EasingCurve
 import uk.me.cormack.lighting7.fx.CookLayer
 import uk.me.cormack.lighting7.fx.CycleUnit
 import uk.me.cormack.lighting7.fx.CueAssignmentResolver
@@ -101,7 +100,7 @@ private fun updateStageLocked(state: State, cueId: Int, dryRun: Boolean): Update
         master1 = master1,
     )
     val fadeMs = data.fadeDurationMs ?: 0L
-    val curve = runCatching { EasingCurve.valueOf(data.fadeCurve) }.getOrDefault(EasingCurve.LINEAR)
+    val curve = data.fadeCurve
     val counts = UpdateStageFx(edited = plan.edited.size, stopped = plan.stopped.size, started = plan.started.size)
     if (dryRun) return UpdateStageResponse(rows, counts, fadeMs, curve.name)
 

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactElement, type ReactNode } from '
 import { ArrowLeft, ArrowLeftRight, ArrowRight, ChevronDown, ChevronRight } from 'lucide-react'
 import { Slider } from '@/components/ui/slider'
 import { Button } from '@/components/ui/button'
+import { EASING_CURVES } from '@/lib/easing'
 import { cn } from '@/lib/utils'
 import type { FxDirection } from '@/api/fxApi'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
@@ -123,22 +124,6 @@ import {
   type LevelMode,
   type ParamView,
 } from './fxEditorModel'
-
-/** The desk's `EasingCurve`s, for a desk whose library names none on an easing-curve parameter. */
-const CURVES = [
-  'LINEAR',
-  'SINE_IN',
-  'SINE_OUT',
-  'SINE_IN_OUT',
-  'QUAD_IN',
-  'QUAD_OUT',
-  'QUAD_IN_OUT',
-  'CUBIC_IN',
-  'CUBIC_OUT',
-  'CUBIC_IN_OUT',
-  'STEP',
-  'STEP_HALF',
-] as const
 
 /**
  * A parameter as drawn: alone, a low drawn with its high as one range (its `pair`), a number
@@ -2355,7 +2340,7 @@ function ParamControl({
         label={label}
         value={value}
         readOnly={readOnly}
-        options={param.options ?? CURVES.map((c) => ({ value: c, label: c.toLowerCase().replace(/_/g, ' ') }))}
+        options={param.options ?? EASING_CURVES.map((c) => ({ value: c, label: c.toLowerCase().replace(/_/g, ' ') }))}
         onChange={(v) => onChange(v, true)}
       />
     )

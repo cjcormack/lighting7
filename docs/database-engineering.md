@@ -272,6 +272,12 @@ no pad is rebuilt without a backup; one that holds pads is backed up first to
 `BuskPadFunctionMigrationTest` runs it over `src/test/resources/db/pre-busk-pad-function.sql`, a database
 at 22; never regenerate it.
 
+**Step 24 follows it**: `state/FadeCurveMigration.kt` puts every `cues.fade_curve` at an `EasingCurve` name:
+`EASE_IN`, `EASE_OUT` and `EASE_IN_OUT` become `SINE_IN`, `SINE_OUT` and `SINE_IN_OUT`, and any other unknown name
+`LINEAR`, with a warning. Those cues had played as Linear, so a renamed one now fades on the curve it names. A
+database with a cue to move is backed up first to `<db>.pre-fade-curves-<utc>.db`; any other is only marked.
+`FadeCurveMigrationTest` seeds a database at 23 and starts the desk over it.
+
 A new one-shot step moves `SCHEMA_USER_VERSION` in `state/MigrationSupport.kt` to its number: a restore
 refuses a backup whose database is past it (`BACKUP_TOO_NEW`), and `RestoreApplyTest` fails until it moves.
 

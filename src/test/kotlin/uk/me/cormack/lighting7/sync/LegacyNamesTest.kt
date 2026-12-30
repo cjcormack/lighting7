@@ -454,4 +454,13 @@ class LegacyNamesTest {
         assertEquals(1.0 to CycleUnit.CYCLE, LegacyNames.perStepCycle(1.0, "HEAD", 3), "a head's cycle is already its step")
         assertEquals(4.0 to CycleUnit.CYCLE, LegacyNames.perStepCycle(4.0, null, 0), "no step to count")
     }
+
+    @Test
+    fun `an archived cue's old fade curve names are read at today's, and any other name is left`() {
+        fun read(curve: String) = canonicalJson.parseToJsonElement(
+            LegacyNames.record("cues", """{"fadeCurve":"$curve","name":"Q1","uuid":"x"}"""),
+        ).jsonObject.getValue("fadeCurve").jsonPrimitive.content
+        assertEquals(listOf("SINE_IN", "SINE_OUT", "SINE_IN_OUT"), listOf("EASE_IN", "EASE_OUT", "EASE_IN_OUT").map(::read))
+        assertEquals("BOUNCE", read("BOUNCE"))
+    }
 }

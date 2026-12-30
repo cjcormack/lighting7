@@ -5,6 +5,7 @@ import type { CycleUnit } from '@/lib/fxSpeed'
 import type { SceneryChange, TrackedScenery } from './sceneryApi'
 import type { CueType } from './cueStacksApi'
 import type { FxDirection, Timing } from './fxApi'
+import type { EasingCurve } from '@/lib/easing'
 
 // Cue target (fixture or group)
 export interface CueTarget {
@@ -310,6 +311,29 @@ export interface Cue {
   speedMasters?: CueSpeedMaster[]
   /** Move in dark on the heads this cue lights (move-in-dark plan D3). Absent from an older desk. */
   moveInDark?: CueMoveInDark
+  /** The cue's transition lanes, each an exception to its fade and curve. Absent from an older desk. */
+  transition?: TransitionLane[]
+  /** Read only: the [transition] targets the running rig lacks. */
+  unknownTargets?: CueTarget[]
+}
+
+export type TransitionKind = 'UP' | 'DOWN' | 'COLOUR' | 'POSITION' | 'BEAM' | 'FX_IN' | 'FX_OUT'
+
+/** One lane of a cue's transition: an absent or null field is inherited from a wider lane, else from the cue. */
+export interface TransitionLane {
+  kind: TransitionKind
+  /** The group or fixture it is for; none is everything of its kind. */
+  target?: CueTarget | null
+  startMs?: number | null
+  timeMs?: number | null
+  curve?: EasingCurve | null
+  /** How much later each head starts than the one before it in [order]. */
+  perHeadMs?: number | null
+  order?: string | null
+  /** A COLOUR lane's way across the colour wheel. */
+  colourPath?: 'STRAIGHT' | 'SHORT' | 'LONG' | null
+  /** When a COLOUR or BEAM lane's stepped settings change. */
+  settingsAt?: 'START' | 'HALF' | 'END' | null
 }
 
 /**
@@ -509,6 +533,8 @@ export interface CueInput {
   cueType?: CueType
   /** The whole list; a PUT clears what it is not sent, a PATCH leaves an absent list alone. */
   speedMasters?: CueSpeedMaster[]
+  /** The whole list; absent, a PUT and a PATCH both keep the stored lanes, and `[]` clears them. */
+  transition?: TransitionLane[]
 }
 
 // Partial input for PATCH (inline edits — only send changed fields). The place fields — stack,

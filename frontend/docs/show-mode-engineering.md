@@ -328,7 +328,7 @@ interface CueStackCueRow {       // CueStackMarkerRow has the same fields with `
   autoAdvance: boolean
   autoAdvanceDelayMs: number | null
   fadeDurationMs: number | null
-  fadeCurve: string               // LINEAR, EASE_IN_OUT, SINE_IN_OUT, etc.
+  fadeCurve: string               // an EasingCurve name: LINEAR, SINE_IN_OUT, etc.
   cueNumber: string | null        // Theatre cue number (Q1, Q2.5)
   notes: string | null
   cueType: 'STANDARD'

@@ -1,6 +1,28 @@
 import { describe, expect, it } from 'vitest'
-import { buildCueInput, formatFadeDuration, parseFadeDuration, parseFollowDelay } from './cueUtils'
+import {
+  buildCueInput,
+  CUE_CURVE_OPTIONS,
+  formatFadeCurve,
+  formatFadeDuration,
+  formatFadeText,
+  parseFadeDuration,
+  parseFollowDelay,
+} from './cueUtils'
+import { EASING_CURVES } from './easing'
 import type { Cue } from '@/api/cuesApi'
+
+describe('the fade curves', () => {
+  it('offers every curve the desk knows, each with its own name and short name', () => {
+    expect(CUE_CURVE_OPTIONS.map((o) => o.value)).toEqual(EASING_CURVES)
+    expect(new Set(CUE_CURVE_OPTIONS.map((o) => o.label)).size).toBe(EASING_CURVES.length)
+    expect(new Set(EASING_CURVES.map(formatFadeCurve)).size).toBe(EASING_CURVES.length)
+  })
+
+  it('names a fade and its curve, and a snap by itself', () => {
+    expect(formatFadeText(2000, 'SINE_IN')).toMatch(/ SINE\u2191$/)
+    expect(formatFadeText(null, 'SINE_IN')).toBe('SNAP')
+  })
+})
 
 describe('parseFadeDuration', () => {
   it('reads an explicit unit', () => {

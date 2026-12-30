@@ -141,6 +141,7 @@ internal class CueReading(private val state: State) {
             }
         }
         if (cue.triggers.isNotEmpty()) notCarried += "triggers: ${cue.triggers.size} script trigger(s), which create_cue does not take"
+        if (cue.transition.isNotEmpty()) notCarried += "transition: ${cue.transition.size} lane(s), which create_cue does not take"
         if (cue.stomp) notCarried += "stomp: the cue stomps, which create_cue does not set"
     }
 

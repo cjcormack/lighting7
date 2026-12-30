@@ -17,6 +17,11 @@ import uk.me.cormack.lighting7.fx.ParameterCondition
 import uk.me.cormack.lighting7.fx.ParameterInfo
 import uk.me.cormack.lighting7.fx.ParameterOption
 import uk.me.cormack.lighting7.fx.TimingSource
+import uk.me.cormack.lighting7.dmx.EasingCurve
+import uk.me.cormack.lighting7.models.ColourPath
+import uk.me.cormack.lighting7.models.SettingsAt
+import uk.me.cormack.lighting7.models.TransitionKind
+import uk.me.cormack.lighting7.models.TransitionLaneDto
 import uk.me.cormack.lighting7.models.DaoCueSceneryRow
 import uk.me.cormack.lighting7.models.DaoCueEvent
 import uk.me.cormack.lighting7.models.DaoCueStackSceneryRow
@@ -913,6 +918,17 @@ fun seedRichProject(state: State): Int = transaction(state.database) {
             delay = Duration.ofMillis(1500),
             time = Duration.ofMillis(800),
             live = listOf("hex-2"),
+        )
+        // v69: a lane for a kind and one for a group within it, every field set between them and off its default.
+        transition = listOf(
+            TransitionLaneDto(
+                kind = TransitionKind.COLOUR, startMs = 500, timeMs = 4000, curve = EasingCurve.CUBIC_OUT,
+                perHeadMs = 120, order = "CENTRE_OUT", colourPath = ColourPath.SHORT, settingsAt = SettingsAt.HALF,
+            ),
+            TransitionLaneDto(
+                kind = TransitionKind.UP, target = CueTargetDto("group", "front-wash"), startMs = 250, timeMs = 1500,
+                curve = EasingCurve.QUAD_IN, perHeadMs = 80, order = "REVERSE",
+            ),
         )
     }
     // Its place in show-1 is its entry's (cue model plan session 1): every optional entry field

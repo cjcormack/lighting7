@@ -277,7 +277,7 @@ class CueStackRoutesTest {
             autoAdvance = true,
             autoAdvanceDelayMs = 10000,
             fadeDurationMs = 3000,
-            fadeCurve = "EASE_IN_OUT",
+            fadeCurve = "SINE_IN_OUT",
         )
         val serialized = json.encodeToString(entry)
         val deserialized = json.decodeFromString<CueStackCueEntry>(serialized)
@@ -285,7 +285,7 @@ class CueStackRoutesTest {
         assertEquals(true, deserialized.autoAdvance)
         assertEquals(10000L, deserialized.autoAdvanceDelayMs)
         assertEquals(3000L, deserialized.fadeDurationMs)
-        assertEquals("EASE_IN_OUT", deserialized.fadeCurve)
+        assertEquals("SINE_IN_OUT", deserialized.fadeCurve)
     }
 
     @Test

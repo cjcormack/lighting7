@@ -1,5 +1,6 @@
 package uk.me.cormack.lighting7.sync
 
+import uk.me.cormack.lighting7.dmx.EasingCurve
 import uk.me.cormack.lighting7.midi.ControlPart
 import uk.me.cormack.lighting7.fixture.media.fittedMedia
 import uk.me.cormack.lighting7.fixture.locate.storedLocate
@@ -70,6 +71,7 @@ import uk.me.cormack.lighting7.models.DaoShowColours
 import uk.me.cormack.lighting7.models.DaoShowGroupOrder
 import uk.me.cormack.lighting7.models.DaoShowGroupOrders
 import uk.me.cormack.lighting7.models.ShowGroupOrders
+import uk.me.cormack.lighting7.models.readTransition
 import uk.me.cormack.lighting7.models.DaoShowHide
 import uk.me.cormack.lighting7.models.DaoShowParkRelease
 import uk.me.cormack.lighting7.models.DaoShowParkReleases
@@ -175,6 +177,7 @@ import uk.me.cormack.lighting7.sync.dto.BuskPageJson
 import uk.me.cormack.lighting7.sync.dto.BuskRigRowJson
 import uk.me.cormack.lighting7.sync.dto.CueSlotJson
 import uk.me.cormack.lighting7.sync.dto.CueStackJson
+import uk.me.cormack.lighting7.sync.dto.CueTransitionLaneJson
 import uk.me.cormack.lighting7.sync.dto.CueTriggerJson
 import uk.me.cormack.lighting7.sync.dto.SpeedMasterJson
 import uk.me.cormack.lighting7.sync.dto.PromptBookAnchorJson
@@ -241,6 +244,7 @@ import uk.me.cormack.lighting7.models.DaoSpeedMasters
 import uk.me.cormack.lighting7.models.DaoParkedChannels
 import uk.me.cormack.lighting7.models.DaoControlSurfaceBindings
 import uk.me.cormack.lighting7.models.DaoFixturePatchPlacements
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
@@ -492,6 +496,9 @@ import uk.me.cormack.lighting7.fx.PaletteReferenceInvalidException
 // v68 adds `StageElementJson.finishUvGlow`. SUPPORTED moved because a v67 reader would push its drop; MIN
 // stays at 5, since an older archive's scene glows nowhere.
 //
+// v69 adds `CueJson.transition`. SUPPORTED moved because a v68 reader would push its drop; MIN stays at 5,
+// since an older archive's cues have no lanes.
+//
 // **These two constants are the real gate.** `FormatVersionJson.minReader` is *written* but never
 // read by the importer — `loadAndValidateArchive` compares against these — so bumping the DTO
 // alone leaves the gate wide open.
@@ -499,7 +506,7 @@ import uk.me.cormack.lighting7.fx.PaletteReferenceInvalidException
 // v4 added `promptScripts/{hash}.pdf` binary blobs to the repo; the writer emitting 4 was what
 // made a pre-v4 install refuse a v4 repo (it lacked the wipe-preserve logic and would delete the
 // PDFs, reverting them onto peers).
-internal const val SUPPORTED_FORMAT_VERSION = 68
+internal const val SUPPORTED_FORMAT_VERSION = 69
 internal const val MIN_SUPPORTED_FORMAT_VERSION = 5
 
 /**
@@ -2284,6 +2291,11 @@ class ProjectImporter private constructor(private val state: State, private val 
             }
             return@read null
         }
+        val curve = EasingCurve.ofStored(c.fadeCurve)
+        if (curve.name != c.fadeCurve) logger.warn("Import: cue {} names an unknown fade curve '{}'; read as {}", c.uuid, c.fadeCurve, curve)
+        val lanes = readTransition(c.transition.map(::knownLaneFields)) {
+            logger.warn("Import: a transition lane of cue {} left out: {}", c.uuid, it)
+        }
         val dao = run.row(
             DaoCue, "cues", uuid,
             find = { DaoCue.find { (DaoCues.uuid eq uuid) and (DaoCues.project eq project.id) }.firstOrNull() },
@@ -2292,11 +2304,12 @@ class ProjectImporter private constructor(private val state: State, private val 
             name = c.name
             this.project = project
             fadeDuration = c.fadeDurationMs.asDuration()
-            fadeCurve = c.fadeCurve
+            fadeCurve = curve.name
             notes = c.notes
             stomp = c.stomp
             speedMasters = c.speedMasters.map { CueSpeedMasterDto(it.speedMasterUuid, it.bpm) }
             moveInDarkSettings = c.moveInDarkSettings()
+            transition = lanes
             this.uuid = uuid
         }
         if (place != null && stack != null) {
@@ -3505,6 +3518,14 @@ private fun CueStackJson.moveInDarkSettings(): MoveInDarkSettings {
         time = clamp(moveInDarkTimeMs),
         families = families.ifEmpty { MoveInDarkSettings.MOVABLE },
     )
+}
+
+/** [lane] without the fields this version does not know, or as it is where its shape is wrong, for `readTransition` to name. */
+private fun knownLaneFields(lane: JsonElement): JsonElement = try {
+    val known = canonicalJson.decodeFromJsonElement(CueTransitionLaneJson.serializer(), lane)
+    canonicalJson.encodeToJsonElement(CueTransitionLaneJson.serializer(), known)
+} catch (_: IllegalArgumentException) {
+    lane
 }
 
 /** [this] cue's *Move in dark* setting (v46), an unknown mode read as *Stack* and timings clamped to 0–30 s. */

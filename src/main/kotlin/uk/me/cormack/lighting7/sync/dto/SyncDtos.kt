@@ -34,6 +34,8 @@ import uk.me.cormack.lighting7.scripts.ScriptType
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class FormatVersionJson(
+    // v69: a cue's transition lanes, `CueJson.transition`. The writer and `minReader` move to **69**: a v68
+    // reader would drop them on its next write. See `docs/sync-engineering.md` §"Version 69 — Transition lanes".
     // v68: `StageElementJson.finishUvGlow`. The writer and `minReader` move to **68**: a v67 reader would
     // drop it on its next write. See `docs/sync-engineering.md` §"Version 68 — UV glow".
     // v67: `CueStackJson.continueAtEnd`. The writer and `minReader` move to **67**: a v66 reader would drop
@@ -447,9 +449,9 @@ data class FormatVersionJson(
     // the writer's version and never rejects a too-new repo. Forcing the value is what
     // makes a pre-v4 install actually refuse a v4 repo (and stop it wiping the PDFs).
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
-    val formatVersion: Int = 68,
+    val formatVersion: Int = 69,
     @EncodeDefault(EncodeDefault.Mode.ALWAYS)
-    val minReader: Int = 68,
+    val minReader: Int = 69,
 )
 
 /**
@@ -1290,6 +1292,25 @@ data class CueJson(
     val moveInDarkDelayMs: Long? = null,
     val moveInDarkTimeMs: Long? = null,
     val moveInDarkLive: List<String> = emptyList(),
+    /** v69: the cue's transition lanes, in order, each a [CueTransitionLaneJson], or in a bad archive any JSON. */
+    val transition: List<JsonElement> = emptyList(),
+)
+
+/**
+ * v69: one lane of a cue's transition, the fields of `TransitionLaneDto` by the same names; an absent
+ * one is inherited. A lane that breaks a rule is left out of an import with a warning.
+ */
+@Serializable
+data class CueTransitionLaneJson(
+    val kind: String,
+    val target: CueTargetDto? = null,
+    val startMs: Long? = null,
+    val timeMs: Long? = null,
+    val curve: String? = null,
+    val perHeadMs: Long? = null,
+    val order: String? = null,
+    val colourPath: String? = null,
+    val settingsAt: String? = null,
 )
 
 /**

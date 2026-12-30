@@ -488,11 +488,6 @@ class CueStackManager(
         // A first GO fades too (D1): with nothing going out, the incoming cue fades in from what is on
         // stage. A reload's re-GO, the one GO on a stopped stack that is not an operator's, snaps.
         val useCrossfade = fadeDurationMs > 0 && !refire && (existingState != null || operator)
-        val easingCurve = try {
-            EasingCurve.valueOf(cueData.fadeCurve)
-        } catch (_: Exception) {
-            EasingCurve.LINEAR
-        }
 
         // The cue this GO takes off, when it does: its last hold is this stack's live entry. Its
         // continuing effects are the incoming cue's to adopt (effects plan P4) — handed over before
@@ -510,7 +505,7 @@ class CueStackManager(
             state, cueData, CueHold.Stack(stackId, entryId), goPriority,
             arrival = if (useCrossfade) CueHolds.Arrival.FADE_IN else CueHolds.Arrival.SNAP,
             scope = scope, fireEvents = fireEvents, stackTag = stackId,
-            fadeMs = fadeDurationMs, curve = easingCurve, adoptFrom = leavingCueId, adoptLeavingFrom = releasingCueIds,
+            fadeMs = fadeDurationMs, curve = cueData.fadeCurve, adoptFrom = leavingCueId, adoptLeavingFrom = releasingCueIds,
             replaces = stackGo.replaces,
         )
         // Tempo is state the cue re-asserts on every GO into it, held elsewhere or not (D20).
@@ -519,7 +514,7 @@ class CueStackManager(
             holds.release(
                 state, it.activeCueId, CueHold.Stack(stackId, it.activeEntryId),
                 if (useCrossfade) CueHolds.Departure.FADE_OUT else CueHolds.Departure.SNAP,
-                fadeMs = fadeDurationMs, curve = easingCurve,
+                fadeMs = fadeDurationMs, curve = cueData.fadeCurve,
             )
         }
         // A press took the outgoing cue between the two holds, so it stays on: what the incoming cue
@@ -557,7 +552,7 @@ class CueStackManager(
                 incomingCueId = cueData.cueId.takeIf { incomingFades },
                 incomingFrom = incoming.incomingFrom,
                 durationMs = fadeDurationMs,
-                easingCurve = easingCurve,
+                easingCurve = cueData.fadeCurve,
                 scope = scope,
             )
         }
@@ -583,7 +578,7 @@ class CueStackManager(
             cueId = cueData.cueId,
             cueName = cueData.cueName,
             fxCount = incoming.fxCount,
-        ) to GoFade(fadeDurationMs, easingCurve).takeIf { useCrossfade }
+        ) to GoFade(fadeDurationMs, cueData.fadeCurve).takeIf { useCrossfade }
     }
 
     /**
