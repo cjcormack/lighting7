@@ -478,7 +478,7 @@ came to 1 or less, and two started together jumped down. Both now read the highe
 
 A GO back onto a stack that is stopping dipped, onto either cue when the stop came part way through a
 crossfade: 163, up to 198, then 154. The shares carry on through a stop and a GO, so it now rises from 163 to
-204. A GO during its own stack's GO fade still jumps, and is left to `cue-transitions-plan.md` D4.
+204. A GO during its own stack's GO fade no longer jumps either (`cue-transitions-plan.md` D4, session 2).
 `CueCrossfadeHtpTest` plays random runs of GOs and stops over three stacks and checks that none moves a head as
 it lands.
 

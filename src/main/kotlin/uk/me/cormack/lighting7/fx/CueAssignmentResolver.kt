@@ -177,6 +177,9 @@ class CueAssignmentResolver {
         /** The cue id a replacing fold's floor composes under: no cue's, and no fade weight's. */
         private const val FLOOR_CUE_ID = Int.MIN_VALUE
 
+        /** Weight enough to be crossed from, too little to cover anything ([standing]). */
+        private const val BARELY_IN = 1e-6
+
         /**
          * The weight a replacing stack leaves [effect] on a key with [groups] (busk-stack plan D8): the
          * product of (1 − *W*) over the groups that hold it back — 1 where none does, 0 under a group
@@ -297,6 +300,8 @@ class CueAssignmentResolver {
         private val crossingScale: Double = 1.0,
         /** The cue effects that light heads, for a strobe's step ([StrobeStep]); null knows of none. */
         internal val levelFx: LevelFx? = null,
+        /** Composing at these weights leaves no trace in the crossings ([darken]). */
+        private val readOnly: Boolean = false,
     ) {
         constructor(byCue: Map<Int, Double>) : this(byCue, crossings = null)
 
@@ -322,7 +327,7 @@ class CueAssignmentResolver {
 
         /** [CueCrossings.darken]. */
         internal fun darken(cueId: Int, level: HeadIntensity.LevelAttribute) {
-            crossings?.darken(cueId, level)
+            if (!readOnly) crossings?.darken(cueId, level)
         }
 
         /** Whether no cue is in a fade. */
@@ -339,7 +344,10 @@ class CueAssignmentResolver {
 
         /** [cueIds] alone, each at its weight × [scale]. */
         fun scaled(cueIds: Iterable<Int>, scale: Double) =
-            FadeWeights(cueIds.associateWith { ofCue(it) * scale }, crossings, crossingScale * scale, levelFx)
+            FadeWeights(cueIds.associateWith { ofCue(it) * scale }, crossings, crossingScale * scale, levelFx, readOnly)
+
+        /** These weights, for a composition that is not the stage's. */
+        internal fun forReading() = FadeWeights(byCue, crossings, crossingScale, levelFx, readOnly = true)
 
         companion object {
             /** No crossfade in flight — every row composes at its own weight. */
@@ -807,6 +815,108 @@ class CueAssignmentResolver {
         return out
     }
 
+    /**
+     * What [own], the cues of one stack, show of each key they set among [rows] at [weights]: one steady row a
+     * key under [holdId], at [priority] and in [replaceGroup], that composes to the same stage in their place
+     * ([StageHold]).
+     *
+     * An LTP value is taken over what lies beneath the stack and an HTP level with the cues it crosses with, since
+     * the hold is fully in where they were not. In a replace group the rows keep the group's combined weight
+     * instead, for what it holds back ([composeReplaced]), but a strobe, and a level its shutter can close
+     * on, is fully in: what of the cues beneath each shows is settled now, and the hold does not know what came before it.
+     * A group at no weight still shows a key nothing else sets, so there the hold is [BARELY_IN].
+     */
+    internal fun standing(
+        rows: List<Assignment>,
+        own: Set<Int>,
+        weights: FadeWeights,
+        holdId: Int,
+        priority: Int,
+        replaceGroup: Int?,
+    ): List<Assignment> {
+        val reading = weights.forReading()
+        val stage = cook(rows)
+        val stageBuckets = stage.targets.associate { target -> target.targetKey to target.attributes.associateBy { it.attribute } }
+        val onStage by lazy(LazyThreadSafetyMode.NONE) { compose(stage, reading) }
+        val shut = shutLevels(stage, reading)
+        val rank = priority - priority.mod(STACK_PRIORITY_BAND)
+        val upToOwn = cook(rows.filter { it.cueId in own || it.priority < rank })
+        val composed = compose(upToOwn, reading)
+        val out = ArrayList<Assignment>()
+        for (target in upToOwn.targets) for (bucket in target.attributes) {
+            val ownRows = bucket.contributors.filter { it.cueId in own }
+                .ifEmpty { if (target.finesOf(own, bucket)) listOf(ltpWinner(bucket.contributors, reading)) else continue }
+            val stageBucket = stageBuckets.getValue(target.targetKey).getValue(bucket.attribute)
+            val shutHere = shut?.get(target.targetKey)?.get(bucket.attribute)
+            val litRows = if (shutHere == null) ownRows else leaveOut(ownRows, shutHere.cueIds)
+            val sum = ownRows.sumOf { reading.of(it) }
+            if (replaceGroup != null && sum <= 0.0 && stageBucket.contributors.any { it.cueId !in own }) continue
+
+            val steps = target.strobes.any { it.attribute == bucket.attribute }
+            val value = when {
+                steps -> {
+                    val covered = stageBucket.contributors.any { it.cueId !in own && it.priority >= rank }
+                    val stepped = (if (covered) composed else onStage)[target.targetKey]?.get(bucket.attribute)
+                    stepped ?: leftToDimmer(ownRows)
+                }
+                replaceGroup != null && shutHere != null -> composed[target.targetKey]?.get(bucket.attribute)
+                replaceGroup != null -> {
+                    // With nothing to fold over, a value that is no level is shown by its own weight, not the group's.
+                    val folds = bucket.contributors.size > ownRows.size || bucket.rule == CompositionRule.HTP || ownRows.any { it.colourIsIntensity }
+                    composeByRule(bucket.rule, litRows, if (folds && sum > 0.0 && sum < 1.0) reading.scaled(own, 1.0 / sum) else reading)
+                }
+                bucket.rule != CompositionRule.HTP -> composed[target.targetKey]?.get(bucket.attribute)
+                else -> when (ownRows.first().value) {
+                    is AttributeValue.Slider -> AttributeValue.Slider(levelAmong(stageBucket, own, reading, shutHere))
+                    is AttributeValue.Setting -> AttributeValue.Setting(levelAmong(stageBucket, own, reading, shutHere))
+                    else -> composeHtp(litRows, reading)
+                }
+            } ?: continue
+            out += ltpWinner(ownRows, reading).copy(
+                cueId = holdId,
+                priority = priority,
+                fadeWeight = if (replaceGroup != null && !steps && shutHere == null) sum.coerceIn(BARELY_IN, 1.0) else 1.0,
+                targetIsGroup = false,
+                value = value,
+                layerWinner = null,
+                fadeDurationMs = null,
+                sourceTarget = null,
+                reference = null,
+                replaceGroup = replaceGroup,
+                flyInCueId = null,
+            )
+        }
+        return out
+    }
+
+    /** Whether [bucket] is the fine half of a position [own] set, which crosses with it whoever's row it is ([reconcilePositionFine]). */
+    private fun CookedTarget.finesOf(own: Set<Int>, bucket: Bucket): Boolean =
+        positionFine?.let { (bucket === it.panFine || bucket === it.tiltFine) && it.position.contributors.any { row -> row.cueId in own } } == true
+
+    /** The strobe of [rows] that leaves a shared channel to its dimmer, null when none does. */
+    private fun leftToDimmer(rows: List<Assignment>): AttributeValue? {
+        val dimmerMax = rows.firstNotNullOfOrNull { it.strobe }?.sharedDimmer?.dimmerMax ?: return null
+        return rows.firstOrNull { scalarOf(it) <= dimmerMax }?.value
+    }
+
+    /** The highest HTP level [own] make in [bucket], alone or crossing with the cues that compose beside them. */
+    private fun levelAmong(bucket: Bucket, own: Set<Int>, weights: FadeWeights, shut: ShutLevel?): UByte {
+        val rows = when {
+            shut == null -> bucket.contributors
+            bucket.replacing -> leaveOutUnder(bucket.contributors, weights, shut)
+            else -> leaveOut(bucket.contributors, shut.cueIds)
+        }
+        val floors = rows.filter { it.replaceGroup != null }.groupBy { it.replaceGroup }.values.map { group -> group.minOf { it.priority } }
+        fun segmentOf(row: Assignment) = floors.count { it <= row.priority }
+        val segment = segmentOf(rows.first { it.cueId in own })
+        val beside = rows.filter {
+            it.cueId in own || (it.replaceGroup == null && it.compositionOverride != CompositionRule.LTP && segmentOf(it) == segment)
+        }
+        var top = beside.filter { it.cueId in own }.maxOf { scalarOf(it) * weights.of(it) }
+        top = maxOf(top, crossedLevel(beside, weights, IntArray(beside.size), 0, among = own))
+        return (top + 1e-6).toInt().coerceIn(0, 255).toUByte()
+    }
+
     /** One-shot [cook] + [compose] at the rows' own weights. */
     fun resolveIndexed(assignments: List<Assignment>): Map<String, Map<String, AttributeValue>> =
         compose(cook(assignments), FadeWeights.NONE)
@@ -903,15 +1013,16 @@ class CueAssignmentResolver {
 
     /**
      * The highest level any set of [contributors] makes that all cross with one another. [chosen]'s first
-     * [count] are the set so far, in ascending order.
+     * [count] are the set so far, in ascending order. With [among], only sets that hold one of those cues.
      */
-    private fun crossedLevel(contributors: List<Assignment>, weights: FadeWeights, chosen: IntArray, count: Int): Double {
-        var top = if (count > 1) blendOf(contributors, weights, chosen, count) else 0.0
+    private fun crossedLevel(contributors: List<Assignment>, weights: FadeWeights, chosen: IntArray, count: Int, among: Set<Int>? = null): Double {
+        val counts = count > 1 && (among == null || (0 until count).any { contributors[chosen[it]].cueId in among })
+        var top = if (counts) blendOf(contributors, weights, chosen, count) else 0.0
         for (i in (if (count == 0) 0 else chosen[count - 1] + 1) until contributors.size) {
             val cueId = contributors[i].cueId
             if ((0 until count).any { weights.share(cueId, contributors[chosen[it]].cueId) == null }) continue
             chosen[count] = i
-            top = maxOf(top, crossedLevel(contributors, weights, chosen, count + 1))
+            top = maxOf(top, crossedLevel(contributors, weights, chosen, count + 1, among))
         }
         return top
     }
@@ -922,10 +1033,11 @@ class CueAssignmentResolver {
         var shares = 0.0
         for (i in 0 until count) {
             val a = contributors[chosen[i]]
-            var share = 1.0
+            // Scaled up, a row that starts below full has room for more than 1.
+            var share = 1.0 / a.fadeWeight.coerceIn(1e-9, 1.0)
             for (j in 0 until count) if (j != i) share = minOf(share, weights.share(a.cueId, contributors[chosen[j]].cueId) ?: 0.0)
             level += scalarOf(a) * a.fadeWeight * share
-            shares += share
+            shares += share * a.fadeWeight
         }
         return level / maxOf(1.0, shares)
     }

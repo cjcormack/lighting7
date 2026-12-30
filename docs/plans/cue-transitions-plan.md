@@ -158,8 +158,8 @@ title*. Never merge a later session's PR before an earlier one.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | Curves and storage | in review | `claude/cue-transitions-s1` | | |
-| 2 | GO during a fade | planned | | | |
+| 1 | Curves and storage | in review | `claude/cue-transitions-s1` | [#653](https://github.com/cjcormack/lighting7/pull/653) | 9d4a201d |
+| 2 | GO during a fade | in review | `t3/cue-transitions-session-2-go-during-a` | | |
 | 3 | Lanes on stage | planned | | | |
 | 4 | The Transition tab, read-only | planned | | | |
 | 5 | Editing lanes | planned | | | |
@@ -214,6 +214,12 @@ the next; whoever merges the last fills its own.
   at (`Fade.fromWhereItStands`, which a release uses) rather than being retired or settled to full. An FX
   the new cue shares is adopted from where it stands. A GO BACK onto the outgoing cue still keeps its
   instances and phase.
+- **Corrected in the building:** the stack's own rows alone do not give what the stage shows, so the hold is
+  composed from more. An LTP value is taken over the stacks beneath and an HTP level with the other stacks' cues
+  it crosses with. In a replacing stack the rows keep the weight the stack had, but for a strobe and the levels
+  its shutter can close on. The hold also takes in the stack's detached releases, and has two ids a stack, used in
+  turn. A head Move in dark had set for the live cue is held where that cue puts it. A GO onto another entry of the
+  live cue goes on from the hold too.
 - **Kept as now:** a snap GO; a re-fire of the live entry; a cue another stack or a press also holds, which
   goes to full; a stop during a fade (`startRelease`).
 - **Tests:** `CueStackManagerTest`, `FxFadeTest`, `BuskStackOverShowTest`, `CueHoldsTest`, and a new
@@ -408,7 +414,7 @@ played as Linear and will play the curve it names (session 1). A GO during a fad
   body and either retires it or narrows its gate to a snap cue's rows.
 - **`AP-HTP-LOOSE-DIP`** ([`after-panto-plan.md`](after-panto-plan.md) session 3): fixed there. P1
   keeps the pair summing to 1, which its blend needs. A GO back onto a stack that is stopping no longer dips or
-  jumps either, onto whichever cue; a GO during its own stack's GO fade still jumps, and is D4's (session 2).
+  jumps either, onto whichever cue, and nor does a GO during its own stack's GO fade (D4, session 2).
 - **[Lit moves](lit-moves-plan.md)** sessions 4 to 7 wait for sessions 4, 5, 7 and 9 here. They put each head's distance and
   speed on the Position lane, write a lane's time to slow a move or ease an FX, and draw the beam's path while scrubbing.
   They add one field to a lane: a dip on `POSITION`, which takes the head out while it moves.

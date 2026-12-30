@@ -244,7 +244,7 @@ class CueHoldsTest : RouteIntegrationTest() {
                 parameters = emptyMap()
             }
         }
-        manager.activateEntry(state, rig.stackA, rig.a1)
+        manager.activateEntry(state, rig.stackA, rig.a1, operator = false) // at full at once
         val effects = state.show.fxEngine.getActiveFx().filter { it.cueId == rig.c }.map { it.id }.toSet()
         assertEquals(1, effects.size, "C's effect is running")
 

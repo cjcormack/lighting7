@@ -584,6 +584,11 @@ class CueHolds internal constructor(
         restampHolds { hold, stamp -> moved[hold.stackId]?.let { stamp.copy(priority = rebasedPriority(stamp.priority, it)) } }
     }
 
+    /** Bring held [cueId]'s rows and effects to its stamp now, after its rows were published from an earlier one. */
+    internal fun restamp(cueId: Int) {
+        currentStamp(cueId)?.let { fxEngine.restampCues(mapOf(cueId to it)) }
+    }
+
     /** Give each stack hold [restamp]'s new stamp where it answers one, then the engine every cue that moved. */
     private fun restampHolds(restamp: (CueHold.Stack, Stamp) -> Stamp?) {
         val changed = synchronized(lock) {

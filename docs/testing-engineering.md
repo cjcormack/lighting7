@@ -653,6 +653,17 @@ Median of eight runs each side, alternated in one sitting, three with the old tr
 The p50s ran from 791 to 1131 µs before and 752 to 1174 µs after, so the difference is inside the noise. The rig has no
 slider that steps: this is what the change costs a fade that has none.
 
+**2026-12-30, the operator's Mac in an agent sandbox, JDK 25** — a GO during a fade starts from what the stage
+shows (cue-transitions session 2). Median of four runs each side, all of the old tree's first:
+
+```
+[crossfade] before p50=456µs mean=488µs allocBytes/frame=800370
+[crossfade] after  p50=420µs mean=436µs allocBytes/frame=799475
+```
+
+A frame's work is the same on both sides, so the difference is the machine's. What the change costs is at the GO,
+which composes the cue layer once or twice more, and the benchmark has no GO during a fade.
+
 ## The soak harness
 
 `scripts/soak/` (Node 24, the repo's `.nvmrc`, for `node:sqlite`'s `backup`; no dependencies) starts the desk's fat jar on copies of a data folder, drives a

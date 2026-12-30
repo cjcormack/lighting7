@@ -166,7 +166,6 @@ is nothing to pick up, and the reasoning is there so the idea isn't re-litigated
 | [`FU-RESTRIKE-ACROSS-RESTART`](#fu-restrike-across-restart) | Trigger | Rig | a desk restarted inside a lamp's restrike time strikes it too soon |
 | [`FU-CUE-BINDING-SWEEP`](#fu-cue-binding-sweep) | Trigger | Cues | an operator finds a dead `FireCue` binding, left by a forced cue delete, confusing |
 | [`FU-MOVE-IN-DARK-LOOSE`](#fu-move-in-dark-loose) | Trigger | Cues | an operator needs a loose cue fire to land its dark heads in place |
-| [`FU-CUE-RESTART-STALE-TICK`](#fu-cue-restart-stale-tick) | Ready | Cues | — |
 | [`AP-EDIT-HOLDS-WRITER`](#ap-edit-holds-writer) | Trigger | Cues, database | the soak's show load run again |
 | [`AP-SNAP-WRITE-DIRECT`](#ap-snap-write-direct) | Ready | DMX | investigation only: log what the desk was doing when a snap write waits over 20 ms; not a go-ahead to skip the changer pool |
 | [`FU-CUE-ROW-TIMING`](#fu-cue-row-timing) | Trigger | Cues | an operator needs a per-row fade set from the Show view |
@@ -3239,24 +3238,6 @@ session 3's review. **Trigger**: an operator needs a cue fired loose to land its
 setting against no stack (*Stack* reading as off), snapping the dark heads it lights in their moving
 families into a contributor of the hold's own, held to the end of its fade.
 
-### `FU-CUE-RESTART-STALE-TICK`
-
-**A release's late tick can leave a restarted cue part-lit** · Ready · flaky-tests plan session 13, 2026-12-22
-
-`CueCrossfadeDriver.runRelease` reads the cues it is taking out, works out their weights, then writes
-them with `updateFadeWeights`. A GO that brings one of those cues back on between the read and the write
-takes it out of the release (`forgetOutgoing`) and snaps it to full, and the tick then writes the old
-weight over that. Nothing writes the weight again, so the cue stays part-lit while its stack reports it
-live. A GO that fades up is put right by its own next tick. The window on the desk is microseconds, and it
-has not been seen there. Forced with 50 ms between the read and the write and 30 ms in the GO,
-`CueStackManagerTest` "a restart mid-release snaps its cue on" failed 2 of 2 runs, at 0.583 instead of 1.
-
-Read but not forced: `runFade` has the same shape for its own cues, and `endRelease` could drop the rows
-of a cue taken back on while it runs.
-
-To pick up: make the read and the write one step against `forgetOutgoing` (a lock on the fade, or a check
-under the publisher's lock that the fade still owns the cue), with a test that holds a tick between them.
-
 ### `FU-CUE-ROW-TIMING`
 
 **The cue editor's Values grid cannot set an own row's fade** · Trigger ·
@@ -3506,6 +3487,8 @@ file's git history; durable mechanism notes belong in `docs/*-engineering.md`.
 
 ### 2026-12
 
+- `FU-CUE-RESTART-STALE-TICK` — a fade's tick reads its cues and writes their weights in one step, so a cue taken back on
+  or put at full is never left part-lit (cue-transitions plan session 2).
 - `AP-GO-HOLDS-SURFACE` — a GO returns once its cue is on stage, and the screens, the surface's lights and the scenery
   hear of it from one queue for the desk, in order (go-latency plan session 5).
 - `AP-SURFACE-INPUT-THREAD` — a surface's presses and releases are never dropped and a fader's waiting moves merge into

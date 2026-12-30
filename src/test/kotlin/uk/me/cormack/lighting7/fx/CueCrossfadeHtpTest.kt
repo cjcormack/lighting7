@@ -130,8 +130,6 @@ class CueCrossfadeHtpTest {
      */
     private class StackModel(val scope: TestScope, val rig: Rig, val stackId: Int, val cues: Map<Int, Int?>) {
         var live: Int? = null
-        private var goEndsAt = 0L
-        val going: Boolean get() = scope.currentTime < goEndsAt + CueCrossfadeDriver.CROSSFADE_TICK_MS
 
         fun snapTo(cueId: Int) {
             put(cueId, 1.0)
@@ -140,13 +138,14 @@ class CueCrossfadeHtpTest {
 
         fun go(cueId: Int, ms: Int) {
             if (live == null) rig.driver.detachRelease(stackId)
-            rig.driver.cancel(stackId, isHeld = { false }, returning = cueId, keepReleases = true)
+            val cut = live?.takeIf { rig.driver.isCrossing(stackId) }
+                ?.let { rig.driver.interrupt(stackId, it, liveIsShared = false, liveReturns = false, isHeld = { false }) }
+            if (cut == null) rig.driver.cancel(stackId, isHeld = { false }, returning = cueId, keepReleases = true)
             rig.driver.forgetOutgoing(cueId)
             val from = if (rig.engine.cueLayer.hasAssignments(cueId)) rig.engine.cueLayer.fadeWeightOf(cueId) else 0.0
             put(cueId, from)
-            rig.driver.start(stackId, live, cueId, ms.toLong(), EasingCurve.LINEAR, scope.backgroundScope, incomingFrom = from)
+            rig.driver.start(stackId, if (cut != null) cut.holdId else live, cueId, ms.toLong(), EasingCurve.LINEAR, scope.backgroundScope, incomingFrom = from)
             live = cueId
-            goEndsAt = scope.currentTime + ms
         }
 
         fun stop(ms: Int) {
@@ -155,7 +154,6 @@ class CueCrossfadeHtpTest {
                 stackId, out.associateWith { rig.engine.cueLayer.fadeWeightOf(it) }, ms.toLong(), EasingCurve.LINEAR, scope.backgroundScope,
             )
             live = null
-            goEndsAt = 0
         }
 
         private fun put(cueId: Int, weight: Double) {
@@ -487,8 +485,7 @@ class CueCrossfadeHtpTest {
             repeat(14) {
                 val stack = stacks.random(random)
                 val ms = random.nextInt(4, 25) * 100
-                // A GO during its own stack's GO fade is left to jump (cue-transitions plan, D4).
-                if (stack.live != null && (stack.going || random.nextInt(3) == 0)) {
+                if (stack.live != null && random.nextInt(3) == 0) {
                     steps += "stop ${stack.stackId} in $ms"
                     landing("seed $seed: $steps", rig) { stack.stop(ms) }
                 } else {

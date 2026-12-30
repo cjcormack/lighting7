@@ -319,6 +319,11 @@ class MoveInDarkService internal constructor(
         wake.trySend(Unit)
     }
 
+    /** The heads [stackId] holds where its live cue, still fading in, puts them: a GO's hand-overs ([afterGo]). */
+    fun handingOver(stackId: Int): Set<String> = synchronized(lock) {
+        stacks[stackId]?.heads?.filterValues { it.handOverUntil != null }?.keys?.toSet().orEmpty()
+    }
+
     /** "Next" on [stackId] may have moved: a standby armed or cleared. */
     fun replan(stackId: Int) {
         synchronized(lock) {
@@ -719,7 +724,9 @@ class MoveInDarkService internal constructor(
         for (place in run.places.values) place.seenDark = false
         val heads = heads()
         val held = run.publishedByHead.filter { (key, rows) -> rows.any { it.points(key) } }.keys
-        val pointed = run.liveCueId?.let { effectiveRows(cueLayer.assignmentsOf(it)) }.orEmpty().filter { it.isPosition() }
+        // A GO during a fade has already put the live cue's rows in the stack's hold.
+        val live = run.liveCueId?.let { id -> cueLayer.assignmentsOf(id).ifEmpty { cueLayer.stageHoldRows(run.stackId) } }.orEmpty()
+        val pointed = effectiveRows(live).filter { it.isPosition() }
         for ((key, rows) in pointed.groupBy { it.targetKey }) {
             // A head with no level channel never reads dark, so nothing would let its place go.
             if (heads[key]?.levels.isNullOrEmpty() || key in held || rows.none { it.points(key) }) continue
@@ -754,8 +761,9 @@ class MoveInDarkService internal constructor(
         }
     }
 
-    /** Whether the cue the last GO took off is still fading out. */
+    /** Whether the cue the last GO took off, or the stage it started from, is still fading out. */
     private fun leaving(run: StackRun): Boolean {
+        if (cueLayer.stageHoldRows(run.stackId).isNotEmpty()) return true
         val cueId = run.leavingCueId ?: return false
         return cueId != run.liveCueId && cueLayer.hasAssignments(cueId) && cueLayer.fadeWeightOf(cueId) < 1.0
     }
@@ -901,11 +909,12 @@ class MoveInDarkService internal constructor(
         /** The contributor holding [stackId]'s dark heads where they are. */
         fun placeContributorId(stackId: Int): Int = -PLACE_ID_BASE - stackId
 
-        fun isPlaceContributor(cueId: Int): Boolean = cueId < -PLACE_ID_BASE && !PadHolds.isPadCueId(cueId)
+        fun isPlaceContributor(cueId: Int): Boolean =
+            cueId < -PLACE_ID_BASE && !StageHold.isHold(cueId) && !PadHolds.isPadCueId(cueId)
 
-        /** The stack whose contributor (its moves' or its places') [cueId] is, or null for a cue or a pad hold's cue ([PadHolds.isPadCueId]). */
+        /** The stack whose contributor (its moves' or its places') [cueId] is, or null for a cue, a [StageHold] or a pad hold's cue ([PadHolds.isPadCueId]). */
         fun stackOfContributor(cueId: Int): Int? = when {
-            cueId >= 0 || PadHolds.isPadCueId(cueId) -> null
+            cueId >= 0 || PadHolds.isPadCueId(cueId) || StageHold.isHold(cueId) -> null
             isPlaceContributor(cueId) -> -cueId - PLACE_ID_BASE
             else -> -cueId
         }

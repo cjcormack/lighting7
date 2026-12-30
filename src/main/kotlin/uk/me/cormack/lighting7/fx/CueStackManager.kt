@@ -462,16 +462,11 @@ class CueStackManager(
         moved: Map<Int, StackRanks.Place>,
     ): Pair<ActivateResult, GoFade?> {
         // A stopped stack's release runs on beside this GO's fade, its cues going on down from where
-        // they stand (D2). A live stack's crossfade is cancelled — the driver drops the abandoned
-        // outgoing cue's Layer 4 rows unless a hold has it again, so the new activation starts clean.
-        if (!activeStacks.containsKey(stackId)) crossfades.detachRelease(stackId)
-        crossfades.cancel(stackId, holds::isHeld, returning = cueData.cueId, keepReleases = true)
-        // What the stack's releases are still taking down, a live stack's detached ones included: the incoming
-        // cue takes its shared FX from them, and fades up from where it stands if it is one of them.
-        val releasingCueIds = crossfades.fadingCuesOf(stackId)
-        // Then every stack the GO moved, this one's live entry among them, composes at its new place.
-        applyRankChanges(moved)
+        // they stand (D2). A live stack's crossfade is what a GO with a fade starts from ([CueCrossfadeDriver.interrupt]);
+        // a snap or a re-fire cancels it, the driver dropping the abandoned outgoing cue's Layer 4 rows
+        // unless a hold has it again.
         val existingState = activeStacks[stackId]
+        if (existingState == null) crossfades.detachRelease(stackId)
         existingState?.autoAdvanceJob?.cancel()
 
         val fadeDurationMs = cueData.fadeDurationMs ?: 0L
@@ -481,13 +476,29 @@ class CueStackManager(
         // re-fire lets its hold go first and takes it again, snapping: the cue re-fires when this
         // was its only hold, and only restamps while another stack or a press still holds it.
         val refire = existingState?.activeEntryId == entryId
-        if (refire) {
-            holds.release(state, existingState.activeCueId, CueHold.Stack(stackId, entryId), CueHolds.Departure.SNAP)
-        }
         // Layer 4 rows and effects alike: the effects' envelopes ramp over the same time and curve.
         // A first GO fades too (D1): with nothing going out, the incoming cue fades in from what is on
         // stage. A reload's re-GO, the one GO on a stopped stack that is not an operator's, snaps.
         val useCrossfade = fadeDurationMs > 0 && !refire && (existingState != null || operator)
+
+        val interrupts = useCrossfade && existingState != null && crossfades.isCrossing(stackId)
+        if (!interrupts) crossfades.cancel(stackId, holds::isHeld, returning = cueData.cueId, keepReleases = true)
+        // Then every stack the GO moved, this one's live entry among them, composes at its new place.
+        applyRankChanges(moved)
+        val goesOnto = existingState?.activeCueId == cueData.cueId
+        val liveIsShared = existingState?.let { live ->
+            holds.holdsOf(live.activeCueId).any { it != CueHold.Stack(stackId, live.activeEntryId) }
+        } ?: false
+        val movedHeads = if (interrupts) moveInDark?.handingOver(stackId).orEmpty() else emptySet()
+        val cut = if (!interrupts) null else synchronized(rankLock) {
+            crossfades.interrupt(stackId, existingState.activeCueId, liveIsShared, liveReturns = goesOnto, holds::isHeld, movedHeads)
+        }
+        // What the stack is still taking down, a live stack's detached releases included: the incoming
+        // cue takes its shared FX from them, and fades up from where it stands if it is one of them.
+        val releasingCueIds = crossfades.fadingCuesOf(stackId)
+        if (refire) {
+            holds.release(state, existingState.activeCueId, CueHold.Stack(stackId, entryId), CueHolds.Departure.SNAP)
+        }
 
         // The cue this GO takes off, when it does: its last hold is this stack's live entry. Its
         // continuing effects are the incoming cue's to adopt (effects plan P4) — handed over before
@@ -501,13 +512,22 @@ class CueStackManager(
         moveInDark?.beforeGo(stackId, entryId, cueData.cueId, goPriority, moveInDarkGo)
         // The incoming entry's hold first, then the outgoing's: a GO between two entries of one cue
         // then never lets it go, and nothing on stage moves.
-        val incoming = holds.acquire(
-            state, cueData, CueHold.Stack(stackId, entryId), goPriority,
-            arrival = if (useCrossfade) CueHolds.Arrival.FADE_IN else CueHolds.Arrival.SNAP,
-            scope = scope, fireEvents = fireEvents, stackTag = stackId,
-            fadeMs = fadeDurationMs, curve = cueData.fadeCurve, adoptFrom = leavingCueId, adoptLeavingFrom = releasingCueIds,
-            replaces = stackGo.replaces,
-        )
+        val incoming = try {
+            holds.acquire(
+                state, cueData, CueHold.Stack(stackId, entryId), goPriority,
+                arrival = if (useCrossfade) CueHolds.Arrival.FADE_IN else CueHolds.Arrival.SNAP,
+                scope = scope, fireEvents = fireEvents, stackTag = stackId,
+                fadeMs = fadeDurationMs, curve = cueData.fadeCurve, adoptFrom = leavingCueId, adoptLeavingFrom = releasingCueIds,
+                replaces = stackGo.replaces,
+            )
+        } catch (e: Exception) {
+            if (cut != null) {
+                // The hold goes last, so the stack's lights are never without either.
+                putBackAtFull(existingState!!.activeCueId, cut)
+                crossfades.cancel(stackId, holds::isHeld, keepReleases = true)
+            }
+            throw e
+        }
         // Tempo is state the cue re-asserts on every GO into it, held elsewhere or not (D20).
         if (setTempo) fxEngine.speedMasters.setCueTempos(cueData.cueLabel, cueData.goSpeedMasters)
         val outgoing = existingState?.takeIf { !refire }?.let {
@@ -520,11 +540,36 @@ class CueStackManager(
         // A press took the outgoing cue between the two holds, so it stays on: what the incoming cue
         // took over goes back to it, and the incoming cue runs its own.
         if (outgoing != null && !outgoing.last) holds.giveBack(state, incoming.adopted, respawnFor = cueData.cueId)
+        // What a cut fade was still moving goes on over this GO's time, from where it stands.
+        val goesOn = cut != null && goesOnto && !liveIsShared
+        val leavingFx = HashSet<Int>()
+        if (cut != null && outgoing != null) {
+            val liveCueId = existingState.activeCueId
+            for (cueId in cut.leavingFx) {
+                if (!holds.isHeld(cueId) && fxEngine.fadeOutFx(fxEngine.leavingCueFx(cueId), fadeDurationMs, cueData.fadeCurve) > 0) leavingFx += cueId
+            }
+            when {
+                goesOn -> fxEngine.fadeInFx(fxEngine.cueFx(liveCueId), fadeDurationMs, cueData.fadeCurve)
+                goesOnto -> {}
+                outgoing.last -> {
+                    // Only rows published since the cut are left: the hold has the rest.
+                    if (outgoing.fadingRows) fxEngine.cueLayer.removeAssignments(liveCueId)
+                    if (outgoing.fadingFx > 0) leavingFx += liveCueId
+                    fxEngine.fadeInFx(incoming.adopted.map { it.instance }, fadeDurationMs, cueData.fadeCurve)
+                }
+                !liveIsShared -> putBackAtFull(liveCueId, cut)
+            }
+        }
         // Only the side that really moved fades: an incoming cue already held elsewhere is at full,
         // an outgoing cue still held elsewhere stays at full. Either side's rows or effects make it a
         // fade, so an effect-only cue fades too (and a cancel can find what it was fading).
-        val incomingFades = useCrossfade && incoming.first && (incoming.hasRows || incoming.fadingFx > 0)
-        val outgoingFades = useCrossfade && outgoing != null && (outgoing.fadingRows || outgoing.fadingFx > 0)
+        val incomingFades = goesOn || (useCrossfade && incoming.first && (incoming.hasRows || incoming.fadingFx > 0))
+        val outgoingCueId = if (cut != null) {
+            cut.holdId
+        } else {
+            existingState?.activeCueId?.takeIf { useCrossfade && outgoing != null && (outgoing.fadingRows || outgoing.fadingFx > 0) }
+        }
+        val outgoingFades = outgoingCueId != null || leavingFx.isNotEmpty()
 
         // Update active state. The GO consumed any armed standby — the next one is positional again
         // until an operator arms another.
@@ -548,12 +593,13 @@ class CueStackManager(
         if (incomingFades || outgoingFades) {
             crossfades.start(
                 stackId = stackId,
-                outgoingCueId = existingState?.activeCueId?.takeIf { outgoingFades },
+                outgoingCueId = outgoingCueId,
                 incomingCueId = cueData.cueId.takeIf { incomingFades },
                 incomingFrom = incoming.incomingFrom,
                 durationMs = fadeDurationMs,
                 easingCurve = cueData.fadeCurve,
                 scope = scope,
+                leavingFx = leavingFx,
             )
         }
 
@@ -798,9 +844,9 @@ class CueStackManager(
 
     /**
      * Stop [stackId] as an operator does (busk-stack plan D6): it reads stopped at once, and the cues
-     * it had on stage — its live cue and, mid-crossfade, the cue that fade was taking out — fade from
-     * the weight they stood at to 0 over its release time, or stay at full where another hold keeps
-     * them. A stack already stopped and still releasing is left to finish. A release time of 0 is
+     * it had on stage — its live cue and, mid-crossfade, the cue or [StageHold] that fade was taking out —
+     * fade from the weight they stood at to 0 over its release time, their effects with them, or stay at full
+     * where another hold keeps them. A stack already stopped and still releasing is left to finish. A release time of 0 is
      * [deactivateStack]'s snap.
      *
      * @return Number of effects removed
@@ -855,6 +901,9 @@ class CueStackManager(
                 fxEngine.fadeOutFx(fxEngine.leavingCueFx(cueId), releaseMs, curve)
             }
         }
+        for (cueId in inFlight?.leavingFx.orEmpty()) {
+            if (!holds.isHeld(cueId) && fxEngine.fadeOutFx(fxEngine.leavingCueFx(cueId), releaseMs, curve) > 0) fromWeights[cueId] = 1.0
+        }
         // The stack keeps its rank while its release fades, and gives it up when the release ends.
         // A release a GO detached may still be running: its end gives the rank up ([CueCrossfadeDriver.onReleaseEnded]).
         if (fromWeights.isNotEmpty()) {
@@ -908,6 +957,14 @@ class CueStackManager(
         }
         fxEngine.repriorityCues(fading)
         moveInDark?.onStacksMoved(moved)
+    }
+
+    /** [cueId], whose rows [cut] took into a stage hold, is on after all: they and its effects are at full. */
+    private fun putBackAtFull(cueId: Int, cut: CueCrossfadeDriver.Interrupted) {
+        if (!holds.isHeld(cueId)) return
+        if (cut.liveRows.isNotEmpty()) fxEngine.cueLayer.setAssignments(cueId, cut.liveRows, stompSuppression = cut.liveStomp)
+        holds.restamp(cueId)
+        fxEngine.settleFx(fxEngine.cueFx(cueId))
     }
 
     private fun pinAtFull(cueId: Int) {
