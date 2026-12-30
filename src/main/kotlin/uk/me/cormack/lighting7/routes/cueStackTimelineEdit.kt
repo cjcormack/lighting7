@@ -77,7 +77,7 @@ import java.util.UUID
  *   marks a held cue edited (P4) — but a held cue's running FX take the key they now have, since
  *   that is what its next GO hands a run on by.
  * - `scenerySet` / `sceneryClear` write one element's change, checked as every scenery list is.
- * - `restore`: a cue's layers, effects, scenery and own rows put back exactly as an answer's
+ * - `restore`: a cue's layers, effects, scenery, own rows and transition put back exactly as an answer's
  *   `before` holds them, uuids and run keys included.
  * - `stateCopy` makes what one cue lands a fixture or group in the state of a target of the same type
  *   in a cue of this stack, with the fewest own rows (timeline-rig plan §3.3,
@@ -699,7 +699,9 @@ private class TimelineBatch(
 
     private fun restore(index: Int, op: RestoreOp, problem: (String) -> Unit) {
         val cue = cueOf(op.cueId, problem) ?: return
+        val lanes = parseTransition(op.transition, cue.transition).getOrElse { return problem(it.message!!) }
         touch(cue)
+        cue.transition = lanes
         writeCueChildren(
             cue,
             adHocFx = inListOrder(op.adHocFx, { it.sortOrder }) { effect, i -> effect.copy(sortOrder = i) },
@@ -1168,13 +1170,14 @@ private class TimelineBatch(
     }
 }
 
-/** A cue's layers, effects and scenery as one value — what `before` carries and `restore` puts back. Must run inside a transaction. */
+/** A cue's layers, effects, scenery, own rows and transition as one value — what `before` carries and `restore` puts back. Must run inside a transaction. */
 private fun snapshotOf(cue: DaoCue) = TimelineCueSnapshotDto(
     cueId = cue.id.value,
     layers = cue.layersInOrder().mapNotNull { it.toDto() },
     adHocFx = cue.adHocFxInOrder().map { it.toDto() },
     scenery = cueSceneryOf(cue.id).map { it.toDto() },
     attributeAssignments = cue.attributeAssignmentsInOrder().map { it.toDto().copy(uuid = it.uuid.toString()) },
+    transition = cue.transition,
 )
 
 /** A stored change back in a scenery list's item shape, its uuid beside it. */
@@ -1292,6 +1295,8 @@ internal data class RestoreOp(
     val scenery: List<JsonObject>,
     /** The cue's own rows, which a value palette's press writes (palette-references plan D13); absent leaves them. */
     val attributeAssignments: List<CueAttributeAssignmentDto>? = null,
+    /** The cue's transition lanes; absent leaves them. */
+    val transition: JsonElement? = null,
 )
 
 @Serializable
@@ -1341,4 +1346,5 @@ internal data class TimelineCueSnapshotDto(
     val adHocFx: List<CueAdHocFxDto>,
     val scenery: List<SceneryChangeDto>,
     val attributeAssignments: List<CueAttributeAssignmentDto> = emptyList(),
+    val transition: List<TransitionLaneDto>,
 )

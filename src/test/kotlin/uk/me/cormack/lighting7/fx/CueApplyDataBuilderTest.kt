@@ -3,6 +3,7 @@ package uk.me.cormack.lighting7.fx
 import io.ktor.server.testing.testApplication
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.Test
+import uk.me.cormack.lighting7.dmx.EasingCurve
 import uk.me.cormack.lighting7.models.CueStackType
 import uk.me.cormack.lighting7.models.CueType
 import uk.me.cormack.lighting7.models.DaoCue
@@ -145,7 +146,7 @@ class CueApplyDataBuilderTest : RouteIntegrationTest() {
         assertEquals(true, applyData.autoAdvance)
         assertEquals(2_500L, applyData.autoAdvanceDelayMs)
         assertEquals(1_250L, applyData.fadeDurationMs)
-        assertEquals("SINE_IN_OUT", applyData.fadeCurve)
+        assertEquals(EasingCurve.SINE_IN_OUT, applyData.fadeCurve)
 
         assertEquals(1, applyData.layers.size, "layers — the field the GO path used to drop")
         assertEquals(look.id.value, applyData.layers.single().source.id)

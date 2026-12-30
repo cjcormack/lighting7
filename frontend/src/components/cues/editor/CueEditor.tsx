@@ -14,6 +14,7 @@ import { CueSceneryReadout } from '@/components/scenery/SceneryReadout'
 import { CueEventsEditor, CueEventsReadout } from '@/components/effects/CueEventsEditor'
 import { CHROME_ROW_CLASS } from '@/components/sheet/sheetFrame'
 import { AUTO_CUE_NUMBER_CLASS } from '@/lib/cueNumber'
+import { CurveGlyph } from '@/components/CurveGlyph'
 import { CUE_CURVE_OPTIONS, formatFadeDuration, parseFadeDuration, parseFollowDelay } from '@/lib/cueUtils'
 import { formatMs } from '@/lib/formatMs'
 import type { CuePlace } from '@/lib/cuePlaces'
@@ -389,7 +390,7 @@ function CueEditorHeader({
         <SelectTrigger
           size="sm"
           aria-label="cue fade curve"
-          className="h-7 w-[7.5rem] shrink-0 text-xs data-[size=sm]:h-7"
+          className="h-7 w-[9.25rem] shrink-0 text-xs data-[size=sm]:h-7"
           title={locked ? readOnlyReason ?? undefined : hasFade ? 'The fade’s curve' : 'Set a fade duration to choose a curve'}
         >
           <SelectValue />
@@ -397,6 +398,7 @@ function CueEditorHeader({
         <SelectContent>
           {CUE_CURVE_OPTIONS.map((o) => (
             <SelectItem key={o.value} value={o.value}>
+              <CurveGlyph curve={o.value} />
               {o.label}
             </SelectItem>
           ))}

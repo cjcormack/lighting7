@@ -169,6 +169,60 @@ class McpPatchEditToolsTest : RouteIntegrationTest() {
     }
 
     @Test
+    fun `rename_fixtures and edit_groups rewrite a cue's transition lanes, and unpatch_fixtures names the cue`() {
+        patchRig()
+        val cueId = transaction(state.database) {
+            val cue = DaoCue.new { this.project = DaoProject[projectId]; name = "Fly in" }
+            cue.transition = listOf(
+                TransitionLaneDto(TransitionKind.UP, startMs = 100),
+                TransitionLaneDto(TransitionKind.UP, CueTargetDto("fixture", "foh-1"), startMs = 200),
+                TransitionLaneDto(TransitionKind.DOWN, CueTargetDto("group", "FOH"), timeMs = 300),
+            )
+            cue.id.value
+        }
+        fun targets() = transaction(state.database) { DaoCue[cueId].transition.map { it.target?.key } }
+
+        val renamed = call("rename_fixtures", """{"fixtures":[{"key":"foh-1","newKey":"wash-1"}]}""")
+        assertTrue(renamed.success, renamed.result)
+        assertEquals(listOf(null, "wash-1", "FOH"), targets())
+
+        val group = call("edit_groups", """{"groups":[{"name":"FOH","newName":"Front of house"}]}""")
+        assertTrue(group.success, group.result)
+        assertEquals(listOf(null, "wash-1", "Front of house"), targets())
+
+        val dry = call("unpatch_fixtures", """{"keys":["wash-1"],"dryRun":true}""")
+        assertTrue("Fly in" in dry.result, dry.result)
+    }
+
+    @Test
+    fun `a renamed lane replaces one already naming the new key, whichever comes first`() {
+        patchRig()
+        val live = TransitionLaneDto(TransitionKind.UP, CueTargetDto("fixture", "foh-1"), startMs = 200)
+        val stale = TransitionLaneDto(TransitionKind.UP, CueTargetDto("fixture", "wash-1"), startMs = 900)
+        val other = TransitionLaneDto(TransitionKind.DOWN, CueTargetDto("fixture", "wash-1"), startMs = 5)
+        val liveGroup = TransitionLaneDto(TransitionKind.UP, CueTargetDto("group", "FOH"), timeMs = 300)
+        val staleGroup = TransitionLaneDto(TransitionKind.UP, CueTargetDto("group", "Front"), timeMs = 700)
+        val orders = listOf(
+            listOf(live, stale, other, liveGroup, staleGroup),
+            listOf(staleGroup, liveGroup, other, stale, live),
+        )
+        val cueIds = transaction(state.database) {
+            orders.map { lanes -> DaoCue.new { this.project = DaoProject[projectId]; name = "Fly in"; transition = lanes }.id.value }
+        }
+        val fixture = call("rename_fixtures", """{"fixtures":[{"key":"foh-1","newKey":"wash-1"}]}""")
+        assertTrue(fixture.success, fixture.result)
+        val group = call("edit_groups", """{"groups":[{"name":"FOH","newName":"Front"}]}""")
+        assertTrue(group.success, group.result)
+
+        val renamed = live.copy(target = stale.target)
+        val renamedGroup = liveGroup.copy(target = staleGroup.target)
+        assertEquals(
+            listOf(listOf(renamed, other, renamedGroup), listOf(renamedGroup, other, renamed)),
+            transaction(state.database) { cueIds.map { DaoCue[it].transition } },
+        )
+    }
+
+    @Test
     fun `rename_fixtures rewrites what names the key, cells included, and not a key that only shares its prefix`() {
         patchRig()
         val seeded = seedReferences()

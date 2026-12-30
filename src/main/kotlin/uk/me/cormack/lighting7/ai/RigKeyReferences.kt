@@ -43,6 +43,8 @@ import uk.me.cormack.lighting7.models.DaoPaletteRows
 import uk.me.cormack.lighting7.models.DaoPalettes
 import uk.me.cormack.lighting7.models.FxTargetsRef
 import uk.me.cormack.lighting7.models.TargetRef
+import uk.me.cormack.lighting7.models.TransitionLaneDto
+import uk.me.cormack.lighting7.models.sameLane
 import java.util.UUID
 import uk.me.cormack.lighting7.models.entrySlotsOf
 import uk.me.cormack.lighting7.models.moveInDarkSettings
@@ -50,7 +52,7 @@ import uk.me.cormack.lighting7.models.placeLabel
 
 /**
  * Where a project's own stored records name a fixture by key or a group by name — cue rows, ad-hoc
- * effects, palette-layer targets and the heads a cue keeps live, Look rows and effects, template rows, surface bindings and surface jobs' items — for MCP's
+ * effects, palette-layer targets, transition lanes and the heads a cue keeps live, Look rows and effects, template rows, surface bindings and surface jobs' items — for MCP's
  * patch edits: who still names a key `unpatch_fixtures` removes, and the rewrite `rename_fixtures`
  * and `edit_groups` make. A cell is named `<fixture key>.<cell>`, so a fixture key also matches its
  * cells. Scripts are Kotlin source, so they are only ever reported. Inside a transaction.
@@ -217,6 +219,17 @@ internal object RigKeyReferences {
                     visit(cueUser(cueId), TargetRef.Fixture.TYPE, key)?.also { changed = true } ?: key
                 }
                 if (changed) { cue.moveInDarkSettings = setting.copy(live = live.distinct()); touch(cueId) }
+            }
+            for ((cueId, cue) in cues) {
+                val renamed = mutableListOf<TransitionLaneDto>()
+                val lanes = cue.transition.map { lane ->
+                    val target = lane.target ?: return@map lane
+                    visit(cueUser(cueId), target.type, target.key)?.let { lane.copy(target = target.copy(key = it)).also(renamed::add) } ?: lane
+                }
+                if (renamed.isEmpty()) continue
+                // A lane already naming the new key named nothing in the rig, so the renamed lane replaces it.
+                cue.transition = lanes.filter { lane -> lane in renamed || renamed.none(lane::sameLane) }.distinct()
+                touch(cueId)
             }
         }
 

@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CueStack, CueStackCueEntry, CueStackCueRow, CueStackMarkerRow, StackMoveInDarkPlan } from '@/api/cueStacksApi'
 import type { MoveInDarkHead } from '@/api/moveInDarkApi'
+import { EASING_CURVES } from '@/lib/easing'
 import { saveWords, type SaveState } from '@/lib/saveQueue'
 import type { ShowEdit } from '@/lib/showEdits/showEdits'
 
@@ -423,9 +424,17 @@ describe('CueSheet', () => {
     expect(screen.getByText('2 cells')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Set' }))
     expect(await screen.findByText('Q2 snaps · skipped')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('option', { name: 'Ease In' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Sine In' }))
     expect(sendEdit).toHaveBeenCalledTimes(1)
-    expect(sendEdit).toHaveBeenCalledWith({ op: 'cue', stackId: 10, cueId: 1, patch: { fadeCurve: 'EASE_IN' } })
+    expect(sendEdit).toHaveBeenCalledWith({ op: 'cue', stackId: 10, cueId: 1, patch: { fadeCurve: 'SINE_IN' } })
+  })
+
+  it('offers every curve the desk knows, each with its shape', async () => {
+    render(<CueSheet stack={STACK} projectId={1} activeEntryId={null} />)
+    fireEvent.click(within(row(1)).getAllByRole('button').find((b) => b.closest('[data-cell="curve"]'))!)
+    fireEvent.click(screen.getByRole('button', { name: 'Set' }))
+    const options = await screen.findAllByRole('option')
+    expect(options.map((o) => o.querySelector('[data-curve]')?.getAttribute('data-curve'))).toEqual(EASING_CURVES)
   })
 
   it('selects and scrolls to the cue the URL names — the ?cue= contract holds on the sheet', () => {

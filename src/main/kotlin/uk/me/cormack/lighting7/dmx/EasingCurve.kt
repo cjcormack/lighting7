@@ -132,4 +132,9 @@ enum class EasingCurve {
             .coerceIn(0, 255)
             .toUByte()
     }
+
+    companion object {
+        /** The curve a stored name plays as: [LINEAR] for one this desk does not know. */
+        fun ofStored(name: String): EasingCurve = entries.firstOrNull { it.name == name } ?: LINEAR
+    }
 }

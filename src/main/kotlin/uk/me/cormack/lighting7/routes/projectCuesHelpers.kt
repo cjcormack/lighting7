@@ -422,6 +422,8 @@ internal fun DaoCue.toCueDetails(
         },
         speedMasters = this.speedMasters,
         moveInDark = moveInDarkSettings.let { setting -> setting.toDto(unknownLive = setting.live.filterNot { fixtures.hasHead(it) }) },
+        transition = this.transition,
+        unknownTargets = this.transition.mapNotNull { it.target }.distinct().filterNot { fixtures.hasTarget(it) },
         entries = slots.map { it.toPlaceDto() },
     )
 }
@@ -429,6 +431,12 @@ internal fun DaoCue.toCueDetails(
 /** Whether [key] names a fixture or an element of the running rig. */
 private fun uk.me.cormack.lighting7.show.Fixtures.hasHead(key: String): Boolean =
     runCatching { untypedGroupableFixture(key) }.isSuccess
+
+/** Whether [target] names a group, a fixture or an element of the running rig. */
+private fun uk.me.cormack.lighting7.show.Fixtures.hasTarget(target: CueTargetDto): Boolean = when (val ref = target.target) {
+    is TargetRef.Fixture -> hasHead(ref.key)
+    is TargetRef.Group -> runCatching { untypedGroup(ref.key) }.isSuccess
+}
 
 internal fun EntrySlot.toPlaceDto() = CueEntryPlaceDto(
     entryId = entry.id.value,

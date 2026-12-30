@@ -25,6 +25,7 @@ import uk.me.cormack.lighting7.models.DaoShowColours
 import uk.me.cormack.lighting7.models.DaoShowGroupOrder
 import uk.me.cormack.lighting7.models.DaoShowGroupOrders
 import uk.me.cormack.lighting7.models.ShowGroupOrders
+import uk.me.cormack.lighting7.models.TransitionLaneDto
 import uk.me.cormack.lighting7.models.DaoShowHide
 import uk.me.cormack.lighting7.models.DaoShowParkRelease
 import uk.me.cormack.lighting7.models.DaoShowParkReleases
@@ -73,6 +74,7 @@ import uk.me.cormack.lighting7.sync.dto.BuskRigTileJson
 import uk.me.cormack.lighting7.sync.dto.CueSlotJson
 import uk.me.cormack.lighting7.sync.dto.CueStackJson
 import uk.me.cormack.lighting7.sync.dto.CueStackRigColumnJson
+import uk.me.cormack.lighting7.sync.dto.CueTransitionLaneJson
 import uk.me.cormack.lighting7.sync.dto.CueTriggerJson
 import uk.me.cormack.lighting7.sync.dto.FixtureGroupJson
 import uk.me.cormack.lighting7.sync.dto.FixtureGroupMemberJson
@@ -567,6 +569,7 @@ class ProjectExporter(private val state: State) {
                     scenery = children.scenery[c.id.value].orEmpty().map { it.toJson() },
                     events = children.events[c.id.value].orEmpty().map { it.toJson() },
                     speedMasters = c.speedMasters.map { CueSpeedMasterJson(it.speedMasterUuid, it.bpm) },
+                    transition = c.transition.map { canonicalJson.encodeToJsonElement(CueTransitionLaneJson.serializer(), it.toJson()) },
                 ).withMoveInDark(c.moveInDarkSettings)
             },
 
@@ -1271,6 +1274,18 @@ private fun DaoCueEvent.toJson() = CueEventJson(
     trigger = trigger,
     offsetMs = offset.toMillis(),
     sortOrder = sortOrder,
+)
+
+private fun TransitionLaneDto.toJson() = CueTransitionLaneJson(
+    kind = kind.name,
+    target = target,
+    startMs = startMs,
+    timeMs = timeMs,
+    curve = curve?.name,
+    perHeadMs = perHeadMs,
+    order = order,
+    colourPath = colourPath?.name,
+    settingsAt = settingsAt?.name,
 )
 
 // v20: scenery travels embedded in its owner, its element by uuid and its states as an object.

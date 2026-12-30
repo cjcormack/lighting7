@@ -565,8 +565,8 @@ on a cue"). The cue editor's **Cue** tab edits it (`frontend/CLAUDE.md` §"The c
 *Duplicate* within a project, `POST /cues/copy-from` from another project and MCP's `copy_cues`, which
 share `copyCuesFrom` (`routes/cueCopyFrom.kt`), and MCP's `copy_to_project`, which copies whole
 stacks through it. A copy is a new cue with fresh uuids and the
-source's name, holding everything the source holds — fade, curve, notes, stomp, its speed masters,
-layers, own rows, FX, script hooks, scenery and events. Within one project every reference is
+source's name, holding everything the source holds — fade, curve, transition lanes, notes, stomp, its
+speed masters, layers, own rows, FX, script hooks, scenery and events. Within one project every reference is
 kept as it is. Across projects each is resolved **in the target**:
 
 - **A Look or palette** a layer applies is the target's of that name, else copied with the cue, and
@@ -581,7 +581,7 @@ kept as it is. Across projects each is resolved **in the target**:
   are on one venue — a show pins it, a venue is it — whatever version each pins, since a published
   version keeps every record's uuid; otherwise, and failing that, a patch by key and fixture type and
   an element by name. One that does not resolve is left out.
-- **A fixture or group target** — a layer's, a row's, an FX's, each item of a selection — is kept
+- **A fixture or group target** — a layer's, a row's, an FX's, a transition lane's, each item of a selection — is kept
   whatever the target's effective rig (`RigScope.of(target)`) holds; one the rig lacks reads as
   missing through `AssignmentHealth`, as a venue Update's dead references do.
 

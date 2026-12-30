@@ -1,5 +1,10 @@
 package uk.me.cormack.lighting7.dmx
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -107,5 +112,25 @@ class EasingCurveTest {
         // Even with slight over/undershoot, should stay in range
         val result = EasingCurve.LINEAR.interpolate(start, end, 1.0)
         assertTrue(result <= 255u, "Result should not exceed 255")
+    }
+
+    @Test
+    fun `every curve is the shared vector the screens draw it from`() {
+        val vector = Json.parseToJsonElement(
+            checkNotNull(javaClass.getResource("/dmx/easingCurves.fixture.json")).readText(),
+        ).jsonObject
+        val times = vector.getValue("t").jsonArray.map { it.jsonPrimitive.double }
+        val curves = vector.getValue("curves").jsonObject
+        assertEquals(EasingCurve.entries.map { it.name }, curves.keys.toList())
+        for (curve in EasingCurve.entries) {
+            val wanted = curves.getValue(curve.name).jsonArray.map { it.jsonPrimitive.double }
+            times.zip(wanted).forEach { (t, value) -> assertEquals(value, curve.apply(t), 1e-8, "$curve at $t") }
+        }
+    }
+
+    @Test
+    fun `a stored name is the curve it names, and LINEAR when it names none`() {
+        for (curve in EasingCurve.entries) assertEquals(curve, EasingCurve.ofStored(curve.name))
+        for (name in listOf("EASE_IN", "sine_in", "", "BOUNCE")) assertEquals(EasingCurve.LINEAR, EasingCurve.ofStored(name))
     }
 }

@@ -460,7 +460,7 @@ as the grammar that lands it again on the same head (`toolValueOf`): a level or 
 position as `pos:` about DMX 128, a colour as its hex and emitters, a reference as `pal:{uuid}`.
 An FX's element mode is always named, a stored null as `PER_FIXTURE`, since `create_cue` fills a missing
 one with `WHOLE`; a beat FX on master 1 (a null master) is answered with master 1's uuid when a master is
-tagged for its family, which `create_cue` would otherwise stamp. A step FX's `cycleUnit` is always named, a stored null as `CYCLE`, since `create_cue` starts a step FX naming no cycle at `STEP` and 1. What `create_cue` cannot set (script triggers, a stomp, a disabled layer, a delay, a
+tagged for its family, which `create_cue` would otherwise stamp. A step FX's `cycleUnit` is always named, a stored null as `CYCLE`, since `create_cue` starts a step FX naming no cycle at `STEP` and 1. What `create_cue` cannot set (script triggers, transition lanes, a stomp, a disabled layer, a delay, a
 fade over its 3600 s, a speed master since deleted) is left out and named in `notCarried`. Fed back under a new name, the answer makes a cue that exports the same
 (`McpGetCueTest`).
 

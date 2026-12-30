@@ -78,7 +78,8 @@ venueVersion.json              # v24+, a venue repo only: which version the tagg
 showEntries/{uuid}.json
 cueStacks/{uuid}.json          # v20+: its set embedded as `scenery` (elementUuid, state)
 cues/{uuid}.json               # what a cue is; v20+: `scenery` embedded, each change an
-                               # elementUuid, a state object and an optional transitionMs. Before
+                               # elementUuid, a state object and an optional transitionMs; v69+:
+                               # `transition`, its lanes. Before
                                # v32 it also carried its place: cueStackUuid, sortOrder, cueNumber,
                                # cueNumberAuto, autoAdvance(DelayMs), cueType
 cueStackEntries/{uuid}.json    # v32+: one place in a stack's list — cueStackUuid, cueUuid (a cue
@@ -274,7 +275,7 @@ their embedded child arrays by `(sortOrder, uuid)` so the canonical output is de
 ## Format versioning
 
 `formatVersion.json` at repo root carries `{ formatVersion, minReader }`.
-Current writer emits `formatVersion = 68`, `minReader = 68`. Rules for future
+Current writer emits `formatVersion = 69`, `minReader = 69`. Rules for future
 phases:
 
 * New optional field → no version bump (`ignoreUnknownKeys = true`).
@@ -461,6 +462,20 @@ and an explicit list now write distinct orders (one whose orders do not rise is 
 position); a tie survives only in a home written before, and in its copies and imports. A desk plays
 such a tie in id order, but an export lists it by uuid, so a clone or an import of a tied home may
 play it the other way round.
+
+### Version 69 — Transition lanes
+
+A cue's transition lanes (`docs/cue-stacks-engineering.md` §"Transition lanes"): `CueJson` gains `transition`, a
+list of `CueTransitionLaneJson`, each `kind` and whichever of `target`, `startMs`, `timeMs`, `curve`, `perHeadMs`,
+`order`, `colourPath` and `settingsAt` the lane sets. A target travels by key, as a layer's does.
+`SUPPORTED_FORMAT_VERSION = 69`; `MIN_SUPPORTED_FORMAT_VERSION` **stays 5**, and **`minReader` moves to 69**: a
+v68 reader would import each cue without its lanes and push the loss to every peer. An older archive's cues have
+none. The importer leaves out a lane that breaks a rule, with a warning, and keeps the rest. A project with no
+lanes exports byte for byte as at v68 (only `formatVersion.json` says 69). The column is additive.
+
+`CueJson.fadeCurve` is unchanged in shape. `LegacyNames.record` reads the three names the screens once offered,
+`EASE_IN`, `EASE_OUT` and `EASE_IN_OUT`, as `SINE_IN`, `SINE_OUT` and `SINE_IN_OUT` in any archive, and the
+importer reads any other unknown name as `LINEAR` with a warning.
 
 ### Version 68 — UV glow
 

@@ -67,6 +67,7 @@ import uk.me.cormack.lighting7.sync.dto.BuskPadJson
 import uk.me.cormack.lighting7.sync.dto.BuskPageJson
 import uk.me.cormack.lighting7.sync.dto.BuskRigRowJson
 import uk.me.cormack.lighting7.sync.dto.CueJson
+import uk.me.cormack.lighting7.sync.dto.CueTransitionLaneJson
 import uk.me.cormack.lighting7.sync.dto.CueSlotJson
 import uk.me.cormack.lighting7.sync.dto.CueStackJson
 import uk.me.cormack.lighting7.models.moveInDarkSettings
@@ -183,7 +184,7 @@ class ProjectRoundTripTest {
             if (!path.endsWith(".json")) continue
             for (name in old) assertTrue(name !in text, "$path says $name")
         }
-        assertEquals(FormatVersionJson(formatVersion = 68, minReader = 68), canonicalDecode(FormatVersionJson.serializer(), files.getValue("formatVersion.json")))
+        assertEquals(FormatVersionJson(formatVersion = 69, minReader = 69), canonicalDecode(FormatVersionJson.serializer(), files.getValue("formatVersion.json")))
     }
 
     /**
@@ -311,6 +312,51 @@ class ProjectRoundTripTest {
         }
     }
 
+    @Test
+    fun `a cue's transition lanes round-trip, and an import leaves out each one that breaks a rule`() {
+        val projectId = seedRichProject(state)
+        val seeded = transaction(state.database) {
+            uk.me.cormack.lighting7.models.DaoCue.all().single { it.project.id.value == projectId && it.name == "open" }.transition
+        }
+        assertEquals(2, seeded.size)
+        ProjectExporter(state).export(projectId, exportDirA)
+        val (file, open) = Files.list(exportDirA.resolve("cues")).use { it.toList() }
+            .associateWith { canonicalDecode(CueJson.serializer(), Files.readString(it)) }
+            .entries.single { it.value.name == "open" }
+        val lanes = CueTransitionLaneJson.serializer()
+        val good = open.transition.map { canonicalJson.decodeFromJsonElement(lanes, it) }
+        assertEquals(seeded.map { it.kind.name to it.target }, good.map { it.kind to it.target })
+        val broken = listOf(
+            good[0].copy(kind = "SIDEWAYS"),
+            good[0],
+            good[1].copy(kind = "BEAM", curve = "BOUNCE"),
+            good[1].copy(kind = "DOWN", timeMs = 700_000),
+        ).map { canonicalJson.encodeToJsonElement(lanes, it) }
+        val misshapen = listOf(
+            """{"timeMs":5}""",
+            """{"kind":"DOWN","target":{"type":"group"},"timeMs":5}""",
+            """{"kind":"DOWN","startMs":1.5}""",
+            """{"kind":"DOWN","curve":[]}""",
+            "null",
+            "3",
+        ).map { canonicalJson.parseToJsonElement(it) }
+        val later = JsonObject(open.transition[0].jsonObject + ("laterField" to JsonPrimitive(1)))
+        val transition = misshapen + later + open.transition[1] + broken
+        Files.writeString(file, canonicalEncode(CueJson.serializer(), open.copy(transition = transition, fadeCurve = "BOUNCE")))
+
+        wipeDatabase()
+        val (imported, logs) = uk.me.cormack.lighting7.testsupport.captureLogs("uk.me.cormack.lighting7.sync.ProjectImporter") {
+            ProjectImporter(state).import(exportDirA, nameOverride = null)
+        }
+        transaction(state.database) {
+            val cue = uk.me.cormack.lighting7.models.DaoCue.all().single { it.project.id.value == imported.projectId && it.name == "open" }
+            assertEquals(seeded, cue.transition)
+            assertEquals("LINEAR", cue.fadeCurve)
+        }
+        assertEquals(misshapen.size + broken.size, logs.count { "transition lane of cue ${open.uuid}" in it }, "$logs")
+        assertTrue(logs.any { "'BOUNCE'" in it && "fade curve" in it }, "$logs")
+    }
+
     /**
      * v67: *After the last cue: Continue* exports and imports; a v66 reader refuses the repo, and an archive
      * that sets it beside Loop or Release, or on a busk stack, imports it off.
@@ -320,8 +366,8 @@ class ProjectRoundTripTest {
         val projectId = seedRichProject(state)
         ProjectExporter(state).export(projectId, exportDirA)
         val format = canonicalDecode(FormatVersionJson.serializer(), Files.readString(exportDirA.resolve("formatVersion.json")))
-        assertEquals(FormatVersionJson(formatVersion = 68, minReader = 68), format, "a v66 reader would run the stack as one that stays")
-        assertEquals(68, SUPPORTED_FORMAT_VERSION)
+        assertEquals(FormatVersionJson(formatVersion = 69, minReader = 69), format, "a v66 reader would run the stack as one that stays")
+        assertEquals(69, SUPPORTED_FORMAT_VERSION)
         assertEquals(5, MIN_SUPPORTED_FORMAT_VERSION)
 
         val dir = exportDirA.resolve("cueStacks")

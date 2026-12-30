@@ -277,6 +277,8 @@ object DaoCues : IntIdTable("cues") {
     val moveInDarkTime = duration("move_in_dark_time").nullable()
     /** The heads kept live, by key. */
     val moveInDarkLive = json<List<String>>("move_in_dark_live", Json).default(emptyList())
+    /** The cue's transition lanes, see `cueTransition.kt`. */
+    val transition = json<List<TransitionLaneDto>>("transition", Json).default(emptyList())
 
     // Cue names are deliberately *not* unique: two stacks may both hold a "Blackout". Cues are
     // identified by id (and by uuid across sync); numbers are an entry's, unique per stack through
@@ -298,6 +300,7 @@ class DaoCue(id: EntityID<Int>) : IntEntity(id) {
     internal var moveInDarkDelay by DaoCues.moveInDarkDelay
     internal var moveInDarkTime by DaoCues.moveInDarkTime
     internal var moveInDarkLive by DaoCues.moveInDarkLive
+    var transition by DaoCues.transition
     val layers by DaoCueLayer referrersOn DaoCueLayers.cue
     val adHocFx by DaoCueAdHocFxEntity referrersOn DaoCueAdHocFx.cue
     val attributeAssignments by DaoCueAttributeAssignment referrersOn DaoCueAttributeAssignments.cue

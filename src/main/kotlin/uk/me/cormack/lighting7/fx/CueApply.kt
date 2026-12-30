@@ -1,5 +1,6 @@
 package uk.me.cormack.lighting7.fx
 
+import uk.me.cormack.lighting7.dmx.EasingCurve
 import uk.me.cormack.lighting7.fixture.SliderStep
 import uk.me.cormack.lighting7.state.EffectsService
 
@@ -53,7 +54,7 @@ internal data class CueApplyData(
     val autoAdvance: Boolean = false,
     val autoAdvanceDelayMs: Long? = null,
     val fadeDurationMs: Long? = null,
-    val fadeCurve: String = "LINEAR",
+    val fadeCurve: EasingCurve = EasingCurve.LINEAR,
     val stomp: Boolean = false,
     val cueStackId: Int? = null,
     val sortOrder: Int = 0,
@@ -192,7 +193,7 @@ private fun DaoCue.toCueApplyData(placement: EntryPlacement?): CueApplyData = Cu
     autoAdvance = placement?.autoAdvance ?: false,
     autoAdvanceDelayMs = placement?.autoAdvanceDelayMs,
     fadeDurationMs = fadeDuration?.toMillis(),
-    fadeCurve = fadeCurve,
+    fadeCurve = EasingCurve.ofStored(fadeCurve),
     stomp = stomp,
     cueStackId = placement?.stackId,
     sortOrder = placement?.position ?: 0,

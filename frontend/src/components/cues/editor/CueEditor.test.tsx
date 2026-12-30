@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { toast } from 'sonner'
 import { resetNotSaved } from '@/components/saves/notSaved'
+import { EASING_CURVES } from '@/lib/easing'
 import { saveQueue } from '@/lib/saveQueue'
 import type { Cue } from '@/api/cuesApi'
 import type { CueStackCueRow } from '@/api/cueStacksApi'
@@ -392,6 +393,18 @@ describe('CueEditor', () => {
     expect(screen.getByTestId('fx')).toBeTruthy()
     view.rerender(<CueEditor projectId={1} cueId={1} entryId={101} locked={false} host="card" tabRequest={{ tab: 'looks', seq: 2 }} />)
     expect(screen.getByTestId('looks')).toBeTruthy()
+  })
+
+  it('offers every curve the desk knows, each with its shape, and writes the one picked', async () => {
+    current = makeCue()
+    draw()
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'cue fade curve' }), { key: 'ArrowDown' })
+    const options = await screen.findAllByRole('option')
+    expect(options.map((o) => o.querySelector('[data-curve]')?.getAttribute('data-curve'))).toEqual(EASING_CURVES)
+    fireEvent.keyDown(screen.getByRole('option', { name: 'Cubic Out' }), { key: 'Enter' })
+    await waitFor(() =>
+      expect(patchCue).toHaveBeenLastCalledWith({ changeId: SENT, projectId: 1, cueId: 1, fadeCurve: 'CUBIC_OUT' }),
+    )
   })
 
   it('locked, reads and writes nothing: the header is inert and the editing tabs are read-outs', () => {

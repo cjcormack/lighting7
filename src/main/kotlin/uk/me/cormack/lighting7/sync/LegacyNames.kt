@@ -170,6 +170,9 @@ object LegacyNames {
     /** `effectMode` of a script FX definition: the composite mode went (D27). */
     private val EFFECT_MODES = mapOf("COMPOSITE" to "STANDARD")
 
+    /** A cue's `fadeCurve`: the names the screens offered that no curve had. */
+    private val FADE_CURVES = mapOf("EASE_IN" to "SINE_IN", "EASE_OUT" to "SINE_OUT", "EASE_IN_OUT" to "SINE_IN_OUT")
+
     /** `scriptType`: the composite calculate body went with its mode (D27). */
     private val SCRIPT_TYPES = mapOf("FX_CALC_COMPOSITE" to "FX_CALC")
 
@@ -287,6 +290,9 @@ object LegacyNames {
     /** Today's mode for a stored `effectMode` or `fxMode`, by name. */
     fun fxMode(stored: String): String = EFFECT_MODES[stored.trim().uppercase()] ?: stored
 
+    /** Today's name for a cue's stored `fadeCurve`. */
+    fun fadeCurve(stored: String): String = FADE_CURVES[stored] ?: stored
+
     /** Today's name for an archive folder. */
     fun folder(stored: String): String = FOLDERS[stored] ?: stored
 
@@ -313,6 +319,7 @@ object LegacyNames {
                     }
                 },
             )
+            "cues" -> record.mapString("fadeCurve", ::fadeCurve)
             "cueAdHocFx" -> fx(record)
             "cueAttributeAssignments" -> row(record)
             "cueLayers" -> rename(record, LAYER_FIELDS)
@@ -344,7 +351,7 @@ object LegacyNames {
 
     /** The archive folders [record] has old names to move in. */
     private val RECORD_FOLDERS = setOf(
-        "palettes", "looks", "cueAdHocFx", "cueAttributeAssignments", "cueLayers", "buskPages", "speedMasters",
+        "palettes", "looks", "cues", "cueAdHocFx", "cueAttributeAssignments", "cueLayers", "buskPages", "speedMasters",
         "fxDefinitions", "controlSurfaceBindings",
     )
 

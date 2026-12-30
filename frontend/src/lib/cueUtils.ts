@@ -1,4 +1,5 @@
 import type { Cue, CueAdHocFx, CueInput, CueLayer } from '@/api/cuesApi'
+import type { EasingCurve } from './easing'
 import { formatMs } from './formatMs'
 
 /** How a cue's place reads across the desk: its number, else its name. */
@@ -6,36 +7,33 @@ export function cueLabel(cue: { cueNumber?: string | null; name: string }): stri
   return cue.cueNumber ? `Q${cue.cueNumber}` : cue.name
 }
 
-const CURVE_LABELS: Record<string, string> = {
-  LINEAR: 'LIN',
-  EASE_IN_OUT: 'SINE',
-  SINE_IN_OUT: 'SINE',
-  CUBIC_IN_OUT: 'CUB',
-  EASE_IN: '\u2191',
-  EASE_OUT: '\u2193',
-}
+/** The fade curves a cue offers, in the order every curve control lists them; `short` is a row's own word for one. */
+export const CUE_CURVE_OPTIONS: readonly { value: EasingCurve; label: string; short: string }[] = [
+  { value: 'LINEAR', label: 'Linear', short: 'LIN' },
+  { value: 'SINE_IN', label: 'Sine In', short: 'SINE\u2191' },
+  { value: 'SINE_OUT', label: 'Sine Out', short: 'SINE\u2193' },
+  { value: 'SINE_IN_OUT', label: 'Sine In/Out', short: 'SINE' },
+  { value: 'QUAD_IN', label: 'Quad In', short: 'QUAD\u2191' },
+  { value: 'QUAD_OUT', label: 'Quad Out', short: 'QUAD\u2193' },
+  { value: 'QUAD_IN_OUT', label: 'Quad In/Out', short: 'QUAD' },
+  { value: 'CUBIC_IN', label: 'Cubic In', short: 'CUB\u2191' },
+  { value: 'CUBIC_OUT', label: 'Cubic Out', short: 'CUB\u2193' },
+  { value: 'CUBIC_IN_OUT', label: 'Cubic In/Out', short: 'CUB' },
+  { value: 'STEP', label: 'Step at End', short: 'STEP' },
+  { value: 'STEP_HALF', label: 'Step at Half', short: 'STEP\u00bd' },
+]
 
 /** Format fade duration + curve into a compact label like "2.0s SINE" or "SNAP". */
 export function formatFadeText(fadeDurationMs: number | null, fadeCurve: string): string {
   if (fadeDurationMs != null && fadeDurationMs > 0) {
-    return `${formatMs(fadeDurationMs)} ${CURVE_LABELS[fadeCurve] ?? ''}`.trim()
+    return `${formatMs(fadeDurationMs)} ${formatFadeCurve(fadeCurve)}`.trim()
   }
   return 'SNAP'
 }
 
-/** The fade curves a cue offers, in the order every curve control lists them. */
-export const CUE_CURVE_OPTIONS: readonly { value: string; label: string }[] = [
-  { value: 'LINEAR', label: 'Linear' },
-  { value: 'SINE_IN_OUT', label: 'Sine In/Out' },
-  { value: 'CUBIC_IN_OUT', label: 'Cubic In/Out' },
-  { value: 'EASE_IN', label: 'Ease In' },
-  { value: 'EASE_OUT', label: 'Ease Out' },
-  { value: 'EASE_IN_OUT', label: 'Ease In/Out' },
-]
-
 /** The curve half of `formatFadeText` on its own — for layouts that make the duration editable. */
 export function formatFadeCurve(fadeCurve: string): string {
-  return CURVE_LABELS[fadeCurve] ?? ''
+  return CUE_CURVE_OPTIONS.find((o) => o.value === fadeCurve)?.short ?? ''
 }
 
 /** The duration half of `formatFadeText`: "2.0s", "500ms", or '' for a snap. */

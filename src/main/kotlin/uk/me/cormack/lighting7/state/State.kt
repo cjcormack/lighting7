@@ -1916,6 +1916,10 @@ class State(val config: ApplicationConfig, localSyncRepos: Boolean = false) {
         // Step 23: busk_pads rebuilt to admit a desk-function pad. After step 22. `BuskPadFunctionMigration.kt`.
         BuskPadFunctionMigration.runIfNeeded(ds, database, dbPath)
 
+        // Step 24: every cue's fade curve at an EasingCurve name, backed up first when one moves. After
+        // step 23. `FadeCurveMigration.kt`.
+        FadeCurveMigration.runIfNeeded(ds, database, dbPath)
+
         databaseInitWindow = startedAt to java.time.Instant.now()
         return database
     }

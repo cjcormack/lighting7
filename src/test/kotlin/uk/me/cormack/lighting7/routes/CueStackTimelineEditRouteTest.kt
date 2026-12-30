@@ -32,6 +32,7 @@ import uk.me.cormack.lighting7.models.CueAttributeAssignmentDto
 import uk.me.cormack.lighting7.models.CueLayerDto
 import uk.me.cormack.lighting7.models.CueTargetDto
 import uk.me.cormack.lighting7.models.DEFERRED_TARGET_TYPE
+import uk.me.cormack.lighting7.models.DaoCue
 import uk.me.cormack.lighting7.models.DaoCueAdHocFxEntity
 import uk.me.cormack.lighting7.models.DaoCueAdHocFx
 import uk.me.cormack.lighting7.models.DaoCueStack
@@ -40,6 +41,8 @@ import uk.me.cormack.lighting7.models.LookRowDto
 import uk.me.cormack.lighting7.models.SceneryChangeDto
 import uk.me.cormack.lighting7.models.PaletteFxDto
 import uk.me.cormack.lighting7.models.PaletteRowDto
+import uk.me.cormack.lighting7.models.TransitionKind
+import uk.me.cormack.lighting7.models.TransitionLaneDto
 import uk.me.cormack.lighting7.testsupport.LocateTestSupport
 import uk.me.cormack.lighting7.testsupport.RouteIntegrationTest
 import uk.me.cormack.lighting7.testsupport.jsonClient
@@ -549,6 +552,30 @@ class CueStackTimelineEditRouteTest : RouteIntegrationTest() {
         assertEquals(found.scenery.map(SceneryChangeDto::uuid), restored.scenery.map(SceneryChangeDto::uuid))
         assertEquals(found.scenery.map { it.state }, restored.scenery.map { it.state })
         assertEquals(found.attributeAssignments, restored.attributeAssignments, "the reference row is back, uuid and all")
+    }
+
+    @Test
+    fun `a restore puts back a cue's transition lanes, none included, and leaves them where it names none`() = testApplication {
+        mountTestApp(state)
+        seedRig()
+        val client = jsonClient()
+        val sparkle = client.effectPalette("Sparkle")
+        val act = client.stack("Act 1")
+        val q1 = client.cue(act, "Q1")
+        val lanes = listOf(TransitionLaneDto(TransitionKind.DOWN, CueTargetDto("fixture", "hex-1"), timeMs = 900))
+        fun stored() = transaction(state.database) { DaoCue[q1].transition }
+
+        val bare = client.edit(act, layerOn(q1, "PALETTE", sparkle, "hex-1")).before.single()
+        transaction(state.database) { DaoCue[q1].transition = lanes }
+        val laned = client.edit(act, layerOff(q1, "PALETTE", sparkle, "hex-1")).before.single()
+        assertEquals(lanes, laned.transition)
+
+        client.edit(act, restoreOf(bare))
+        assertEquals(emptyList(), stored())
+        client.edit(act, restoreOf(laned))
+        assertEquals(lanes, stored())
+        client.edit(act, JsonObject(restoreOf(bare) - "transition"))
+        assertEquals(lanes, stored())
     }
 
     @Test

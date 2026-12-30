@@ -158,7 +158,7 @@ title*. Never merge a later session's PR before an earlier one.
 
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
-| 1 | Curves and storage | planned | | | |
+| 1 | Curves and storage | in review | `claude/cue-transitions-s1` | | |
 | 2 | GO during a fade | planned | | | |
 | 3 | Lanes on stage | planned | | | |
 | 4 | The Transition tab, read-only | planned | | | |

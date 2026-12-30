@@ -14,6 +14,8 @@ export interface SheetOption {
   label: string
   /** A colour chip beside the name — a gel's swatch. */
   swatch?: string
+  /** A small picture beside the name — a fade curve's shape. */
+  icon?: ReactNode
 }
 
 export interface OptionCellProps extends SheetCellProps<string> {
@@ -157,6 +159,7 @@ export const OptionCell = memo(function OptionCell({
                   style={{ backgroundColor: current.swatch }}
                 />
               )}
+              {current?.icon && <span className="ml-1.5 shrink-0 text-muted-foreground">{current.icon}</span>}
               <span className={cn('mx-1.5 truncate text-xs', current == null && 'text-muted-foreground/60')}>
                 {current?.label ?? '—'}
               </span>
@@ -210,7 +213,9 @@ export const OptionCell = memo(function OptionCell({
                 )}
                 onClick={() => choose(option.value)}
               >
-                {option.swatch ? (
+                {option.icon ? (
+                  <span className="shrink-0 text-muted-foreground">{option.icon}</span>
+                ) : option.swatch ? (
                   <span className="size-3 shrink-0 rounded-sm border border-border" style={{ backgroundColor: option.swatch }} />
                 ) : (
                   <span className="size-3 shrink-0" />

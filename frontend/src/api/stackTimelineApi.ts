@@ -112,7 +112,7 @@ export interface TimelineLayerFields {
   rateSpeedMasterUuid?: string | null
 }
 
-/** A cue's layers, effects and scenery as the desk answered them, sent back verbatim to undo. */
+/** A cue's layers, effects, scenery, own rows and transition as the desk answered them, sent back verbatim to undo. */
 export interface TimelineCueSnapshot {
   cueId: number
   layers: Record<string, unknown>[]
@@ -120,6 +120,8 @@ export interface TimelineCueSnapshot {
   scenery: Record<string, unknown>[]
   /** The cue's own rows, which a value palette's press writes; absent from an older desk. */
   attributeAssignments?: Record<string, unknown>[]
+  /** The cue's transition lanes; absent from an older desk. */
+  transition?: Record<string, unknown>[]
 }
 
 /** A rig cell as a state copy names it: a cue, and the fixture, head or group (lighting7 timeline-rig plan §3.3). */

@@ -19,6 +19,7 @@ import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.core.eq
+import uk.me.cormack.lighting7.dmx.EasingCurve
 import uk.me.cormack.lighting7.fx.*
 import uk.me.cormack.lighting7.fx.stackEntryPositions
 
@@ -91,6 +92,11 @@ internal fun Route.routeApiRestProjectCues(state: State) {
             val moveInDark = parseCueMoveInDark(newCue.moveInDark, CueMoveInDarkSettings.DEFAULT).getOrElse {
                 return@withCurrentProject call.respondCueMoveInDarkInvalid(it)
             }
+            val curve = newCue.fadeCurve.toEasingCurveParam()
+                ?: return@withCurrentProject call.respondFadeCurveUnknown(newCue.fadeCurve)
+            val transitionLanes = parseTransition(newCue.transition, emptyList()).getOrElse {
+                return@withCurrentProject call.respondTransitionInvalid(it)
+            }
             // An insert shifts the positions after it, and a live cue's priority is its position.
             var priorities: StackEntryPositions = emptyMap()
             var refusal: EntryNumberRefusal? = null
@@ -112,11 +118,12 @@ internal fun Route.routeApiRestProjectCues(state: State) {
                     name = newCue.name
                     this.project = project
                     fadeDuration = newCue.fadeDurationMs.asDuration()
-                    fadeCurve = newCue.fadeCurve
+                    fadeCurve = curve.name
                     notes = newCue.notes
                     stomp = newCue.stomp
                     this.speedMasters = speedMasters
                     moveInDarkSettings = moveInDark
+                    transition = transitionLanes
                 }
                 writeCueChildren(
                     cue,
@@ -199,10 +206,17 @@ internal fun Route.routeApiRestProjectCues(state: State) {
                 call.respond(HttpStatusCode.BadRequest, ErrorResponse(problem.message!!))
                 return@withCurrentProject
             }
+            val curve = updatedData.fadeCurve.toEasingCurveParam()
+                ?: return@withCurrentProject call.respondFadeCurveUnknown(updatedData.fadeCurve)
             var moveInDarkProblem: Throwable? = null
+            var transitionProblem: Throwable? = null
             val cueDetails = transaction(state.database) {
                 val cue = DaoCue.findById(resource.cueId) ?: return@transaction null
                 if (cue.project.id != project.id) return@transaction null
+                val lanes = parseTransition(updatedData.transition, cue.transition).getOrElse {
+                    transitionProblem = it
+                    return@transaction null
+                }
                 val moveInDark = parseCueMoveInDark(updatedData.moveInDark, cue.moveInDarkSettings).getOrElse {
                     moveInDarkProblem = it
                     return@transaction null
@@ -213,11 +227,12 @@ internal fun Route.routeApiRestProjectCues(state: State) {
                 // route: a cue in several stacks has one of each per stack.
                 cue.name = updatedData.name
                 cue.fadeDuration = updatedData.fadeDurationMs.asDuration()
-                cue.fadeCurve = updatedData.fadeCurve
+                cue.fadeCurve = curve.name
                 cue.notes = updatedData.notes
                 cue.stomp = updatedData.stomp
                 cue.speedMasters = speedMasters
                 cue.moveInDarkSettings = moveInDark
+                cue.transition = lanes
 
                 // Replace children, keeping the uuid of every child the write keeps.
                 writeCueChildren(
@@ -234,6 +249,7 @@ internal fun Route.routeApiRestProjectCues(state: State) {
             }
 
             moveInDarkProblem?.let { return@withCurrentProject call.respondCueMoveInDarkInvalid(it) }
+            transitionProblem?.let { return@withCurrentProject call.respondTransitionInvalid(it) }
             if (cueDetails != null) {
                 if (stageChanged) state.show.cueStackManager.holds.markEdited(resource.cueId)
                 state.show.fixtures.cueListChanged()
@@ -318,12 +334,22 @@ internal fun Route.routeApiRestProjectCues(state: State) {
                 }
             }
 
+            val curve = body["fadeCurve"]?.let { raw ->
+                (raw as? JsonPrimitive)?.takeIf { it.isString }?.content?.toEasingCurveParam()
+                    ?: return@withCurrentProject call.respondFadeCurveUnknown((raw as? JsonPrimitive)?.content ?: raw.toString())
+            }
+
             val writesStage = (hasLayers || hasFx || hasAssignments) && state.show.cueStackManager.holds.isHeld(resource.cueId)
             var stageChanged = false
             var moveInDarkProblem: Throwable? = null
+            var transitionProblem: Throwable? = null
             val cueDetails = transaction(state.database) {
                 val cue = DaoCue.findById(resource.cueId) ?: return@transaction null
                 if (cue.project.id != project.id) return@transaction null
+                val lanes = parseTransition(body["transition"], cue.transition).getOrElse {
+                    transitionProblem = it
+                    return@transaction null
+                }
                 val moveInDark = if ("moveInDark" in body) {
                     parseCueMoveInDark(body["moveInDark"], cue.moveInDarkSettings).getOrElse {
                         moveInDarkProblem = it
@@ -335,11 +361,12 @@ internal fun Route.routeApiRestProjectCues(state: State) {
                 // Scalar fields. Number and follow are the entry's, on the entry route.
                 if ("name" in body) cue.name = body["name"]!!.jsonPrimitive.content
                 if ("fadeDurationMs" in body) cue.fadeDuration = body["fadeDurationMs"].nullableLong().asDuration()
-                if ("fadeCurve" in body) cue.fadeCurve = body["fadeCurve"]!!.jsonPrimitive.content
+                if (curve != null) cue.fadeCurve = curve.name
                 if ("notes" in body) cue.notes = body["notes"].nullableString()
                 if ("stomp" in body) cue.stomp = body["stomp"]!!.jsonPrimitive.boolean
                 if (speedMasters != null) cue.speedMasters = speedMasters
                 if (moveInDark != null) cue.moveInDarkSettings = moveInDark
+                if ("transition" in body) cue.transition = lanes
 
                 // Only the lists present are replaced; a null one is left alone.
                 writeCueChildren(cue, effects, assignments, triggers, layers, registry = state.show.fxRegistry)
@@ -349,6 +376,7 @@ internal fun Route.routeApiRestProjectCues(state: State) {
             }
 
             moveInDarkProblem?.let { return@withCurrentProject call.respondCueMoveInDarkInvalid(it) }
+            transitionProblem?.let { return@withCurrentProject call.respondTransitionInvalid(it) }
             if (cueDetails != null) {
                 if (stageChanged) state.show.cueStackManager.holds.markEdited(resource.cueId)
                 state.show.fixtures.cueListChanged()
@@ -672,6 +700,8 @@ data class NewCue(
      * absent keeping what is stored (the default on a create). Absent, a PUT keeps the stored setting.
      */
     val moveInDark: JsonElement? = null,
+    /** The cue's transition lanes, the whole list. Absent or null, a PUT keeps the stored ones; `[]` clears them. */
+    val transition: JsonElement? = null,
 )
 
 @Serializable
@@ -726,6 +756,10 @@ data class CueDetails(
     val speedMasters: List<CueSpeedMasterDto> = emptyList(),
     /** *Move in dark* on this cue (D3); `unknownLive` names the live heads the running rig lacks. */
     val moveInDark: CueMoveInDarkDto = CueMoveInDarkDto(),
+    /** The cue's transition lanes, each an exception to its fade and curve; written whole by the cue's POST, PUT and PATCH. */
+    val transition: List<TransitionLaneDto> = emptyList(),
+    /** Read only: the [transition] targets the running rig lacks. */
+    val unknownTargets: List<CueTargetDto> = emptyList(),
     /** Every entry naming the cue, in show order (stacks in show order, then position); empty when loose. */
     val entries: List<CueEntryPlaceDto> = emptyList(),
     /** The busk pads, cue slots and `FireCue` / `LooseCueSet` bindings naming the cue — the list's alone, null on one cue's read. */
@@ -789,9 +823,19 @@ data class StopCueResponse(
 
 /** Every field the cue PATCH reads; anything else is refused by name. */
 private val CUE_PATCH_FIELDS = setOf(
-    "name", "fadeDurationMs", "fadeCurve", "notes", "stomp", "speedMasters", "moveInDark",
+    "name", "fadeDurationMs", "fadeCurve", "notes", "stomp", "speedMasters", "moveInDark", "transition",
     "adHocFx", "attributeAssignments", "triggers", "layers",
 )
 
 private suspend fun io.ktor.server.application.ApplicationCall.respondCueMoveInDarkInvalid(error: Throwable) =
     respond(HttpStatusCode.BadRequest, ErrorResponse(error.message ?: "Invalid moveInDark", CODE_MOVE_IN_DARK_INVALID))
+
+private suspend fun io.ktor.server.application.ApplicationCall.respondTransitionInvalid(error: Throwable) =
+    respond(HttpStatusCode.BadRequest, ErrorResponse(error.message ?: "Invalid transition", CODE_TRANSITION_INVALID))
+
+const val CODE_FADE_CURVE_UNKNOWN = "FADE_CURVE_UNKNOWN"
+
+private suspend fun io.ktor.server.application.ApplicationCall.respondFadeCurveUnknown(name: String) = respond(
+    HttpStatusCode.BadRequest,
+    ErrorResponse("fadeCurve must be one of ${EasingCurve.entries.joinToString()}, not '$name'", CODE_FADE_CURVE_UNKNOWN),
+)
