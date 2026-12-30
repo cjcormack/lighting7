@@ -282,7 +282,7 @@ class MoveInDarkPlannerTest {
             heads = heads,
             content = { cueId -> cues[cueId] ?: MoveInDarkPlanner.CueContent(emptyList()) },
             followMs = { follows[it] },
-            fadeMs = { fades[it] ?: 0L },
+            fadeMs = { entryId -> fades[entries.first { it.entryId == entryId }.cueId] ?: 0L },
         ),
     ).associateBy { it.entryId }
 

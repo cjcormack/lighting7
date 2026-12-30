@@ -168,7 +168,7 @@ data class ShowChangedOutMessage(
 /**
  * A cue stack's run state — live cue, armed next, fade progress. One frame per transition, not a
  * per-tick stream: the client animates the fade locally from [fadeElapsedMs] and
- * [fadeDurationMs], the same way the session that pressed GO always has.
+ * [transitionDurationMs], the same way the session that pressed GO always has.
  *
  * Mirrors [uk.me.cormack.lighting7.fx.CueRunState]; see its KDoc for the field semantics, in
  * particular why the fade is described as an elapsed duration rather than a start timestamp.
@@ -187,6 +187,8 @@ data class CueRunStateChangedOutMessage(
     val nextIsArmed: Boolean,
     val transition: Boolean,
     val fadeDurationMs: Long?,
+    /** How long the last GO takes, what [fadeElapsedMs] counts towards: the cue's fade, or its transition lanes'. */
+    val transitionDurationMs: Long?,
     val fadeElapsedMs: Long?,
     val autoAdvance: Boolean,
     val autoAdvanceDelayMs: Long?,
@@ -204,6 +206,7 @@ data class CueRunStateChangedOutMessage(
             nextIsArmed = runState.nextIsArmed,
             transition = runState.transition,
             fadeDurationMs = runState.fadeDurationMs,
+            transitionDurationMs = runState.transitionDurationMs,
             fadeElapsedMs = runState.fadeElapsedMs,
             autoAdvance = runState.autoAdvance,
             autoAdvanceDelayMs = runState.autoAdvanceDelayMs,

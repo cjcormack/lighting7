@@ -38,6 +38,8 @@ import java.util.concurrent.atomic.AtomicLong
  *   timer, not merely a cue configured for one. A paused timer reports false, because a client
  *   drawing the countdown would otherwise show a bar completing into nothing.
  * @property fadeDurationMs the live cue's configured fade, whether or not a fade is running.
+ * @property transitionDurationMs how long the live cue's last GO takes: [fadeDurationMs], or for a cue with
+ *   transition lanes until the last one that moves something ends. What [fadeElapsedMs] counts towards.
  * @property fadeElapsedMs null when no fade is in progress; otherwise how far into the fade
  *   the desk is *at send time*. A session joining mid-fade starts its animation there instead
  *   of replaying from zero. Deliberately a duration and not a wall-clock instant: a tablet
@@ -60,6 +62,7 @@ data class CueRunState(
     val nextIsArmed: Boolean,
     val transition: Boolean,
     val fadeDurationMs: Long?,
+    val transitionDurationMs: Long?,
     val fadeElapsedMs: Long?,
     val autoAdvance: Boolean,
     val autoAdvanceDelayMs: Long?,
@@ -75,6 +78,7 @@ internal data class LiveStack(
     val activeEntryId: Int,
     val activeCueId: Int,
     val fadeDurationMs: Long?,
+    val transitionDurationMs: Long?,
     val fadeStartedAtMs: Long?,
     val autoAdvanceRunning: Boolean,
     val autoAdvanceDelayMs: Long?,
@@ -344,7 +348,7 @@ class CueRunStateTracker internal constructor(
         val armed = moment.armed
         val fadeElapsed = run {
             val startedAt = active?.fadeStartedAtMs ?: return@run null
-            val duration = active.fadeDurationMs ?: return@run null
+            val duration = active.transitionDurationMs ?: return@run null
             val elapsed = System.currentTimeMillis() - startedAt
             if (elapsed >= duration) null else elapsed
         }
@@ -359,6 +363,7 @@ class CueRunStateTracker internal constructor(
             nextIsArmed = armed != null && armed == next,
             transition = moment.transition,
             fadeDurationMs = active?.fadeDurationMs,
+            transitionDurationMs = active?.transitionDurationMs,
             fadeElapsedMs = fadeElapsed,
             // Whether the stack *will* advance, not merely whether the cue is configured to:
             // that's the question a client drawing a countdown is really asking. A paused timer

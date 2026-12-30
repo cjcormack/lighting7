@@ -294,7 +294,7 @@ Note `:test` rather than `test`: the latter also runs `:launcher:test`, which fa
 
 ### `FxEngineBenchmark` scenarios
 
-Six independent rigs, one per `@Test`, because engine state, cue assignments and the FX
+Seven independent rigs, one per `@Test`, because engine state, cue assignments and the FX
 registry all persist per rig — sharing one would make the numbers order-dependent.
 
 | Scenario | Rig | Exists for |
@@ -302,15 +302,16 @@ registry all persist per rig — sharing one would make the numbers order-depend
 | `[beat]` / `[wall]` | 4 universes × `HexFixture`, one beat + one wall-clock `SliderTarget` each (168 fixtures, 336 FX) | the original Phase 5 harness — **frozen**, it is what the 2026-04-22 baseline was measured on |
 | `[chase-beat]` / `[chase-wall]` | 40 × `LedLightbar12PixelFixture.Mode48Ch` in two groups (480 `RgbwPixel` elements), 4 group colour FX across two speed masters — FLAT and PER_FIXTURE on both clocks | sweep C1 (per-tick target re-expansion), C2 (reflective property access on the colour write path), C6 (allocation bundle) |
 | `[crossfade]` | 168 `HexFixture`s, two cues × dimmer+colour rows (672 rows), 169 FX; drives `cueLayer.updateFadeWeights` at 62 fps | sweep C3 |
+| `[crossfade-lanes]` | the `[crossfade]` rig and frames, on a `TransitionPlan` with an Up, a Down and a Colour lane and 40 fixtures with a lane of their own | the cost of dividing a fade into fields (`CueFades`) |
 | `[colour-beat]` | 168 `HexFixture`s with colour FX and a half-covered programmer band | sweep C2 — scenario 2 was claimed to cover it and does not |
 | `[spawn-each]` / `[spawn-batch]` | scenario 1's fixtures, a **fresh** engine per sample, 168 dimmer FX put up as one cue GO would | sweep C7 — the only scenario that measures *adding* FX rather than ticking them |
 | `[cook-split]` / `[cook-once]` | a three-layer stack over a 168-head group: a 40-row Look bound to the group, a two-row palette layer, a Look holding 24 head-bound FX | sweep C8 — the only scenario that measures `CueComposer` rather than `FxEngine` |
 
 `[spawn-each]`/`[spawn-batch]` and `[cook-split]`/`[cook-once]` are shaped differently from the
-other four on purpose: each reports both shapes in the same run, so it carries its own
+other five on purpose: each reports both shapes in the same run, so it carries its own
 before/after and does not depend on a historical block. Every other scenario spawns its FX in
 rig setup, outside the measured window, which is why none of them could see C7 at all — and none
-of the five reaches the cook, which is why C8 needed a sixth.
+of them reaches the cook, which is why C8 needed one of its own.
 
 The cook rig needs no engine, no `State` and no database: `CueComposer` resolves Looks and
 palettes through the two lambdas it is handed, so the scenario is a straight function call over
@@ -663,6 +664,20 @@ shows (cue-transitions session 2). Median of four runs each side, all of the old
 
 A frame's work is the same on both sides, so the difference is the machine's. What the change costs is at the GO,
 which composes the cue layer once or twice more, and the benchmark has no GO during a fade.
+
+**2026-12-30, the operator's Mac in an agent sandbox, JDK 25** — a cue's transition lanes play (cue-transitions
+session 3). Median of four runs each side, alternated in one sitting. `[crossfade-lanes]` is new: the same rig and frames
+on a plan with an Up, a Down and a Colour lane and 40 fixtures with a lane of their own:
+
+```
+[crossfade]       before p50=711µs mean=1255µs allocBytes/frame=818678
+[crossfade]       after  p50=728µs mean=1753µs allocBytes/frame=797350
+[crossfade-lanes] after  p50=864µs mean=1581µs allocBytes/frame=810962
+```
+
+The machine was busy: `[crossfade]`'s p50 ran from 592 to 913 µs before and 570 to 856 µs after, and p99 from 7 to 44 ms, so
+the timings show only that neither variant is far from the old frame. The `[crossfade]` allocations do not overlap (806 to
+827 kB before, 786 to 798 kB after).
 
 ## The soak harness
 

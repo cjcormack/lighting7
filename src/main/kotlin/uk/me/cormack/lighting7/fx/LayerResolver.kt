@@ -303,14 +303,15 @@ class LayerResolver(
         for (a in assignments) {
             val key = CueAssignmentResolver.Key.fixture(a.targetKey, a.attribute)
             val current = winners[key]
+            val here = weights.at(a)
             // Final tiebreak on cueId keeps the attribution deterministic on an exact
             // (priority, fadeWeight) tie — the flat assignment list comes from HashMap
             // iteration, whose order can shift across republishes.
             if (current == null ||
                 a.priority > current.priority ||
                 (a.priority == current.priority && (
-                    weights.of(a) > weights.of(current) ||
-                    (weights.of(a) == weights.of(current) && a.cueId > current.cueId)
+                    here.of(a) > here.of(current) ||
+                    (here.of(a) == here.of(current) && a.cueId > current.cueId)
                 ))
             ) {
                 winners[key] = a

@@ -1671,7 +1671,7 @@ class SurfaceFeedbackPublisherTest {
         fun runState(activeCueId: Int?, releasedAtEnd: Boolean = false) = CueRunState(
             projectId = projectId, stackId = songStack, activeCueId = activeCueId, nextCueId = null,
             activeEntryId = activeCueId, nextEntryId = null, standbyEntryId = null, nextIsArmed = false,
-            transition = true, fadeDurationMs = null, fadeElapsedMs = null, autoAdvance = false,
+            transition = true, fadeDurationMs = null, transitionDurationMs = null, fadeElapsedMs = null, autoAdvance = false,
             autoAdvanceDelayMs = null, seq = 0, releasedAtEnd = releasedAtEnd,
         )
         val scope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob())
@@ -2333,7 +2333,7 @@ class SurfaceFeedbackPublisherTest {
         fun runState(activeCueId: Int?) = CueRunState(
             projectId = projectId, stackId = 7, activeCueId = activeCueId, nextCueId = null,
             activeEntryId = activeCueId, nextEntryId = null, standbyEntryId = null, nextIsArmed = false,
-            transition = true, fadeDurationMs = null, fadeElapsedMs = null, autoAdvance = false,
+            transition = true, fadeDurationMs = null, transitionDurationMs = null, fadeElapsedMs = null, autoAdvance = false,
             autoAdvanceDelayMs = null, seq = 0,
         )
         val scope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob())

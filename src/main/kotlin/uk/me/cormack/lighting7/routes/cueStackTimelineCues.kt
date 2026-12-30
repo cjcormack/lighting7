@@ -81,7 +81,7 @@ internal suspend fun readStackCues(
     fun <T> read(block: (DaoCueStack) -> T): Deferred<T> =
         async(Dispatchers.IO) { transaction(state.database) { block(DaoCueStack[stackId]) } }
     val moveInDark = read { stackMoveInDarkPlan(state, it, rigLoaded = show != null) }
-    val rows = read { stackRowsOf(it, cues) }
+    val rows = read { stackRowsOf(state, it, cues, isCurrentProject = show != null) }
     val entries = read { cueStackTimeline(it, project, show?.fixtures, state.show.fxRegistry, only = cues.takeUnless { tracks }).entries }
     val rigEntries = read { stackRigRead(state, it, RigScope.of(project), show, only = cues).entries }
     val whole = open.intersect(cues).map { cueId -> async(Dispatchers.IO) { openCue(state, project, cueId, show) } }

@@ -32,6 +32,7 @@ import org.jetbrains.exposed.v1.dao.with
 import uk.me.cormack.lighting7.fx.CueStackManager
 import uk.me.cormack.lighting7.fx.CueEntryRef
 import uk.me.cormack.lighting7.fx.stackEntryPositions
+import uk.me.cormack.lighting7.fx.stackTransitionLengths
 import uk.me.cormack.lighting7.fx.StackEntryPositions
 import uk.me.cormack.lighting7.fx.CueStackLimitException
 import uk.me.cormack.lighting7.fx.CODE_CUE_STACK_LIMIT
@@ -51,12 +52,11 @@ internal fun Route.routeApiRestProjectCueStacks(state: State) {
     get<ProjectCueStacksResource> { resource ->
         withProject(state, resource.projectId) { project ->
             val isCurrentProject = state.isCurrentProject(project)
-            val manager = state.show.cueStackManager
             val stacks = transaction(state.database) {
                 val listed = DaoCueStack.find { DaoCueStacks.project eq project.id }
                     .orderBy(DaoCueStacks.sortOrder to SortOrder.ASC, DaoCueStacks.name to SortOrder.ASC)
                     .toList()
-                cueStackDetailsOf(listed, isCurrentProject, manager)
+                cueStackDetailsOf(listed, isCurrentProject, state)
             }
             call.respond(stacks)
         }
@@ -70,7 +70,6 @@ internal fun Route.routeApiRestProjectCueStacks(state: State) {
             { p -> "Cannot create cue stacks in project '${p.name}' - only the current project can be modified" },
         ) { project ->
             val input = call.receive<NewCueStack>()
-            val manager = state.show.cueStackManager
             val moveInDark = input.moveInDark?.resolve(MoveInDarkSettings.NEW_STACK)?.getOrElse {
                 return@withCurrentProject call.respondMoveInDarkInvalid(it)
             } ?: MoveInDarkSettings.NEW_STACK
@@ -101,7 +100,7 @@ internal fun Route.routeApiRestProjectCueStacks(state: State) {
                         loop = input.loop
                     }
                 }
-                stack.toCueStackDetails(isCurrentProject = true, manager)
+                stack.toCueStackDetails(isCurrentProject = true, state)
             }
             state.show.fixtures.cueStackListChanged()
             call.respondShowEdit(state, project, details, listOf(details.id), status = HttpStatusCode.Created)
@@ -129,11 +128,10 @@ internal fun Route.routeApiRestProjectCueStacks(state: State) {
     get<ProjectCueStackResource> { resource ->
         withProject(state, resource.parent.projectId) { project ->
             val isCurrentProject = state.isCurrentProject(project)
-            val manager = state.show.cueStackManager
             val details = transaction(state.database) {
                 val stack = DaoCueStack.findById(resource.stackId) ?: return@transaction null
                 if (stack.project.id != project.id) return@transaction null
-                stack.toCueStackDetails(isCurrentProject, manager)
+                stack.toCueStackDetails(isCurrentProject, state)
             }
 
             if (details != null) {
@@ -192,7 +190,7 @@ internal fun Route.routeApiRestProjectCueStacks(state: State) {
                     if (moveInDark != null) stack.moveInDarkSettings = moveInDark
                 }
 
-                Result.success(stack.toCueStackDetails(isCurrentProject = true, manager))
+                Result.success(stack.toCueStackDetails(isCurrentProject = true, state))
             }?.getOrElse {
                 return@withCurrentProject when (it) {
                     is MoveInDarkInvalid -> call.respondMoveInDarkInvalid(it.cause ?: it)
@@ -292,7 +290,7 @@ internal fun Route.routeApiRestProjectCueStacks(state: State) {
                 placeCueInStack(stack, cue, cueNumber = number, position = insertAt)
                 Triple(
                     null,
-                    stack.toCueStackDetails(isCurrentProject = true, manager),
+                    stack.toCueStackDetails(isCurrentProject = true, state),
                     stackEntryPositions(stack),
                 )
             }
@@ -654,7 +652,7 @@ internal fun Route.routeApiRestProjectCueStacks(state: State) {
                 refusal = renumberProblem(stack, request.entryIds, request.start, request.step)
                 if (refusal != null) return@transaction null
                 renumberEntries(stack, request.entryIds, request.start, request.step)
-                stack.toCueStackDetails(isCurrentProject = true, state.show.cueStackManager)
+                stack.toCueStackDetails(isCurrentProject = true, state)
             }
             when {
                 refusal != null -> call.respondNumberRefusal(refusal!!)
@@ -695,7 +693,7 @@ internal fun Route.routeApiRestProjectCueStacks(state: State) {
 
                 renumberAutoEntries(stack)
 
-                val details = stack.toCueStackDetails(isCurrentProject = true, manager)
+                val details = stack.toCueStackDetails(isCurrentProject = true, state)
                 SortByNumberResponse(
                     updatedCues = details.cues,
                     pinnedCount = unparseable,
@@ -902,6 +900,11 @@ data class CueStackCueEntry(
     val autoAdvance: Boolean = false,
     val autoAdvanceDelayMs: Long? = null,
     val fadeDurationMs: Long? = null,
+    /**
+     * How long going to this entry from the one above it takes, where the cue's transition lanes give it a time of
+     * its own; absent otherwise, and for a project that is not current. A GO's own is `cueRunStateChanged`'s.
+     */
+    val transitionDurationMs: Long? = null,
     val fadeCurve: String = "LINEAR",
     val cueNumber: String? = null,
     /** True when [cueNumber] was derived from position rather than typed by the operator. */
@@ -1037,7 +1040,7 @@ data class SortByNumberResponse(
  * What the details of [stacks] are drawn from, read for all of them in a fixed number of queries. Must
  * be made, and read, inside one transaction.
  */
-private class StackListContent(stacks: List<DaoCueStack>) {
+private class StackListContent(stacks: List<DaoCueStack>, private val state: State, private val isCurrentProject: Boolean) {
     private val entriesByStack = if (stacks.isEmpty()) emptyMap() else {
         DaoCueStackEntry.find { DaoCueStackEntries.stack inList stacks.map { it.id } }.groupBy { it.stackId }
     }
@@ -1058,12 +1061,18 @@ private class StackListContent(stacks: List<DaoCueStack>) {
 
     fun sceneryOf(stack: DaoCueStack): List<DaoCueStackSceneryRow> = sceneryByStack[stack.id.value].orEmpty()
 
-    fun rowsOf(stack: DaoCueStack): List<CueStackCueEntry> = entriesOf(stack).mapIndexed { position, entry ->
-        val cueId = entry.cueId
-        entry.toCueStackCueEntry(
-            sceneryByCue, position, cueId?.let(cuesById::get),
-            layerCount = layerCounts[cueId] ?: 0, adHocFxCount = fxCounts[cueId] ?: 0,
-        )
+    fun rowsOf(stack: DaoCueStack): List<CueStackCueEntry> {
+        val entries = entriesOf(stack)
+        val lengths = if (!isCurrentProject) emptyMap() else {
+            stackTransitionLengths(state, entries.mapNotNull { e -> e.cueId?.let { CueEntryRef(e.id.value, it) } }, stack.loop, cuesById)
+        }
+        return entries.mapIndexed { position, entry ->
+            val cueId = entry.cueId
+            entry.toCueStackCueEntry(
+                sceneryByCue, position, cueId?.let(cuesById::get),
+                layerCount = layerCounts[cueId] ?: 0, adHocFxCount = fxCounts[cueId] ?: 0,
+            ).copy(transitionDurationMs = lengths[entry.id.value])
+        }
     }
 
     private fun countByCue(table: IdTable<Int>, cue: Column<EntityID<Int>>): Map<Int, Int> {
@@ -1074,20 +1083,21 @@ private class StackListContent(stacks: List<DaoCueStack>) {
 }
 
 /** [stacks] as their list answers them, their entries and cues read at once. Inside a transaction. */
-internal fun cueStackDetailsOf(stacks: List<DaoCueStack>, isCurrentProject: Boolean, manager: CueStackManager): List<CueStackDetails> {
-    val content = StackListContent(stacks)
-    return stacks.map { it.toCueStackDetails(isCurrentProject, manager, content) }
+internal fun cueStackDetailsOf(stacks: List<DaoCueStack>, isCurrentProject: Boolean, state: State): List<CueStackDetails> {
+    val content = StackListContent(stacks, state, isCurrentProject)
+    return stacks.map { it.toCueStackDetails(isCurrentProject, state, content) }
 }
 
 /** [stack]'s rows of [cues], as its details list them. Inside a transaction. */
-internal fun stackRowsOf(stack: DaoCueStack, cues: Set<Int>): List<CueStackCueEntry> =
-    StackListContent(listOf(stack)).rowsOf(stack).filter { it.id in cues }
+internal fun stackRowsOf(state: State, stack: DaoCueStack, cues: Set<Int>, isCurrentProject: Boolean): List<CueStackCueEntry> =
+    StackListContent(listOf(stack), state, isCurrentProject).rowsOf(stack).filter { it.id in cues }
 
 private fun DaoCueStack.toCueStackDetails(
     isCurrentProject: Boolean,
-    manager: CueStackManager,
-    content: StackListContent = StackListContent(listOf(this)),
+    state: State,
+    content: StackListContent = StackListContent(listOf(this), state, isCurrentProject),
 ): CueStackDetails {
+    val manager = state.show.cueStackManager
     val orderedCues = content.rowsOf(this)
     val ordered = orderedCues.mapNotNull { row -> row.id?.let { CueEntryRef(row.entryId, it) } }
     // The list overload: the entries are already loaded here, and the rules stay in the tracker

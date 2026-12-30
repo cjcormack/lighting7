@@ -159,8 +159,8 @@ title*. Never merge a later session's PR before an earlier one.
 | Session | Title | Status | Branch | PR | Head SHA |
 |---|---|---|---|---|---|
 | 1 | Curves and storage | in review | `claude/cue-transitions-s1` | [#653](https://github.com/cjcormack/lighting7/pull/653) | 9d4a201d |
-| 2 | GO during a fade | in review | `t3/cue-transitions-session-2-go-during-a` | | |
-| 3 | Lanes on stage | planned | | | |
+| 2 | GO during a fade | in review | `t3/cue-transitions-session-2-go-during-a` | [#654](https://github.com/cjcormack/lighting7/pull/654) | 02f42a7d |
+| 3 | Lanes on stage | in review | `t3/cue-transitions-session-3-lanes-on-stage` | | |
 | 4 | The Transition tab, read-only | planned | | | |
 | 5 | Editing lanes | planned | | | |
 | 6 | Order and colour path | planned | | | |
@@ -266,6 +266,15 @@ those steps the lanes' times.
   `docs/websocket-engineering.md` for the new field.
 - **Checks:** a refactor across packages, so `./gradlew test` in full and `npm run check:quick`; the
   `[crossfade]` benchmark before and after, with a lanes variant added.
+- **Corrected in the building:** a row's weight alone is not enough. The crossings, and which cues have arrived, go by
+  lane too, so the rig is divided into fields that every running plan times alike (`fx/CueFades.kt`), and `settingsAt` is
+  read off the lane's clock, since a *Step* curve never passes its start. A stack the GO releases has a slot of its own for each
+  key, and always joins the GO's fade. Until session 7, FX coming or going count the cue's own fade in the length (P5). The
+  length on the stack read compares with the entry above, so the run state's can differ; it is absent for a cue with no lanes.
+  P6's *the rest snaps* takes in the rows' own fade times: a snap cue with a timed lane goes by crossfade, which plays none
+  of them, on any key.
+- **Measured:** `[crossfade]` p50 711 µs before and 728 after, 864 with lanes, on a busy machine
+  (`docs/testing-engineering.md`).
 
 ### Session 4 — The Transition tab, read-only
 

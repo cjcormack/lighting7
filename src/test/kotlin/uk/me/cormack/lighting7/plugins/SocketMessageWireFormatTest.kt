@@ -767,6 +767,7 @@ class SocketMessageWireFormatTest {
                 nextIsArmed = true,
                 transition = true,
                 fadeDurationMs = 2000,
+                transitionDurationMs = 6000,
                 fadeElapsedMs = 0,
                 autoAdvance = false,
                 autoAdvanceDelayMs = null,
@@ -778,6 +779,7 @@ class SocketMessageWireFormatTest {
         // The entries beside the cue ids (cue model plan P2): a cue twice in one stack is told apart only by them.
         assertTrue(encoded.contains(""""activeEntryId":21"""))
         assertTrue(encoded.contains(""""standbyEntryId":22"""))
+        assertTrue(encoded.contains(""""fadeDurationMs":2000,"transitionDurationMs":6000"""))
         assertFalse(encoded.contains("seq"), "the gate's ordering key stays on the server")
         assertEquals(out, assertIs<CueRunStateChangedOutMessage>(json.decodeFromString<OutMessage>(encoded)))
     }

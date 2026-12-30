@@ -15,6 +15,7 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 
 | Item | What it proves | Origin |
 |---|---|---|
+| [`FU-MANUAL-LANES`](#fu-manual-lanes) | a cue whose front light goes out in 2 s while the back light comes up over 6 s does that on the rig, and its progress bar lasts 6 s | [Cue transitions](cue-transitions-plan.md) S3, 2026-12-30 |
 | [`FU-MANUAL-GO-DURING-FADE`](#fu-manual-go-during-fade) | GO twice quickly through two 5 s fades: no light, colour or head jumps, a chase shrinks from where it stood, and BACK half way goes back from there | [Cue transitions](cue-transitions-plan.md) S2, 2026-12-30 |
 | [`FU-MANUAL-GO-LATENCY`](#fu-manual-go-latency) | on the hall PC with the real X-Touch, a press or fader behind a GO is acted on within 20 ms of arriving for 95% of them and never over 40, on the desk's own clock | [GO latency](completed/go-latency-plan.md) S5, 2026-12-29 |
 | [`FU-MANUAL-SYNC-BESIDE-SHOW`](#fu-manual-sync-beside-show) | on the hall PC with the cloud, a run-through with auto-sync on at one minute has no GO that waits for a sync | [Sync beside a show](completed/sync-beside-show-plan.md) S7, 2026-12-29 |
@@ -202,6 +203,23 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 | [`FU-MANUAL-FX-TEMPLATE-PADS`](#fu-manual-fx-template-pads) | a palette that holds an FX is authored, busked and tracked exactly as a value palette is | FX templates, 2026-09-02 |
 | [`FU-MANUAL-BUSK-LAYOUT`](#fu-manual-busk-layout) | the page the operator built runs a show: banks, solo across all three kinds, and pads placed from elsewhere | Busk layout, 2026-09-05 |
 | [`FU-MANUAL-TEMPLATE-EMITTERS`](#fu-manual-template-emitters) | an explicitly-set white / amber / UV reaches the light, and a colour palette that names one refuses as a whole | Template emitters, 2026-09-09 |
+
+---
+
+## `FU-MANUAL-LANES`
+
+**What it proves**: each part of a cue fades on its own lane.
+
+**Why it is here**: the tests read the composed cue layer on a clock of their own; only the rig shows the light.
+
+**Test**, with Q1 lighting the front and Q2 the back, Q2's fade 3 s and its lanes set through the API
+(`PATCH …/cues/{id}` `{"transition": [{"kind": "DOWN", "timeMs": 2000}, {"kind": "UP", "timeMs": 6000}]}`):
+
+1. **GO to Q2.** The front is out after 2 s, the back is up after 6 s, and Q2's progress bar lasts 6 s in the Show view and on
+   the phone runner.
+2. **GO BACK** 3 s into it: no light jumps.
+
+3 minutes.
 
 ---
 
@@ -4919,7 +4937,7 @@ feature: edit a Look while a cue depending on it is live and watch the output mo
 re-firing. That is now done for a colour Look on a single head.
 
 Republish-on-Look-edit is unit-covered (`LookRepublishTest`) but the path is long — `LookRegistry` invalidation →
-version-counter re-check → `replaceCueAssignments` (which preserves `cueFadeWeights`, unlike
+version-counter re-check → `replaceCueAssignments` (which preserves the crossfade weights in `CueFades`, unlike
 `setCueAssignments`) → the controller write. A stale cache or dropped republish looks exactly like
 "nothing happened", indistinguishable from operator error unless someone is watching lamps.
 
@@ -4929,7 +4947,7 @@ version-counter re-check → `replaceCueAssignments` (which preserves `cueFadeWe
    head. Trivial for colour, load-bearing for position.
 2. **A position Look on a moving head**, where the per-head difference is the whole point.
 3. **Mid-crossfade**: edit a Look layered by the *incoming* cue while the fade runs and confirm it
-   continues rather than snapping. That is the `cueFadeWeights` preservation, and the reason the
+   continues rather than snapping. That is the `CueFades` weights' preservation, and the reason the
    republish goes through `replaceCueAssignments` rather than `setCueAssignments`. This is the one
    worth actually doing — it is the longest path and the least likely to be right by accident.
 

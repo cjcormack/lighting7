@@ -5,6 +5,7 @@ import { startFade, startAuto, animationsCancelled, markDone } from '../store/ru
 interface UseRunnerAnimationOptions {
   stackId: number
   activeCueId: number | null
+  /** How long the fade to the live cue takes, its transition lanes' length where it has them. */
   fadeDurationMs: number | null
   autoAdvance: boolean
   autoAdvanceDelayMs: number | null

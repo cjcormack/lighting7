@@ -1,4 +1,4 @@
-import { isCueRow, type CueStack, type CueStackCueRow } from '@/api/cueStacksApi'
+import { isCueRow, transitionMsOf, type CueStack, type CueStackCueRow } from '@/api/cueStacksApi'
 import { isBuskStack } from '@/lib/runningOrder'
 
 /**
@@ -29,7 +29,7 @@ export interface StackPadView {
    * next stack in the running order while the stack is the playhead's, and stays otherwise.
    */
   atEnd: 'RELEASE' | 'CONTINUE' | 'STAY' | null
-  /** The fade of the live cue, for the bar under the face; null when it snaps. */
+  /** How long going to the live cue takes, for the bar under the face; null when it snaps. */
   liveFadeMs: number | null
   /** A tap does something: false for an empty stack, and on a Stay stack's last cue (D9's menu). */
   canGo: boolean
@@ -66,7 +66,7 @@ export function stackPadView(stack: CueStack | undefined): StackPadView | null {
     live: liveRow != null ? asCue(liveRow) : null,
     next: nextRow != null ? asCue(nextRow) : null,
     atEnd,
-    liveFadeMs: liveRow?.fadeDurationMs ?? null,
+    liveFadeMs: liveRow != null ? transitionMsOf(liveRow) : null,
     canGo: rows.length > 0 && atEnd !== 'STAY',
     canBack: liveRow != null && (stack.loop || rows.indexOf(liveRow) > 0),
   }

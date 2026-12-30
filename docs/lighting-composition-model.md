@@ -496,7 +496,8 @@ Each active cue has a fade weight in `[0, 1]` tracking its crossfade progress. D
 
 Fade weights are per **cue**, so a cue two holds keep live is one contributor at one weight (D3):
 a GO onto a cue another stack already holds does not fade it in again, and a stack moving off a
-cue a press still holds does not fade it out.
+cue a press still holds does not fade it out. While a cue's transition lanes play, a cue has a weight for each
+lane (§"Transition lanes").
 
 ### Holds and the loose band
 
@@ -1810,6 +1811,18 @@ when another begins to go starts with no share against it, since until then the 
 
 A palette or Look pad's hold makes its key `LTP` (§"The busk layout"), so it stands over a crossfade whether
 above or below it.
+
+### Transition lanes
+
+A cue's lanes give parts of its GO times of their own
+([cue-stacks-engineering.md](cue-stacks-engineering.md) §"Transition lanes"). Everything above then holds lane by
+lane: a key is composed at the weights and shares its own lane has reached (`FadeWeights.at`, over `CueFades`), the two cues'
+still adding up to 1. Three things look past one key:
+
+- **A step** (a setting, or a slider that steps) changes when its lane's `settingsAt` says, half way by default.
+- **A strobe** is on its head's level's lane. The lit side keeps it for the whole lane, two lit sides change half way
+  along it, and two speeds in one band blend along it.
+- **A replacing stack** blends out what is under each key by the weight that key's own lane has reached.
 
 ### A strobe steps
 

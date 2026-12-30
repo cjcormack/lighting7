@@ -1,0 +1,307 @@
+package uk.me.cormack.lighting7.fx
+
+import uk.me.cormack.lighting7.dmx.EasingCurve
+import uk.me.cormack.lighting7.fixture.AttributeCategory
+import uk.me.cormack.lighting7.fixture.CompositionRule
+import uk.me.cormack.lighting7.fixture.group.FixtureElement
+import uk.me.cormack.lighting7.fx.CueAssignmentResolver.Assignment
+import uk.me.cormack.lighting7.fx.CueAssignmentResolver.AttributeValue
+import uk.me.cormack.lighting7.models.SettingsAt
+import uk.me.cormack.lighting7.models.TransitionKind
+import uk.me.cormack.lighting7.models.TransitionLaneDto
+import uk.me.cormack.lighting7.show.Fixtures
+
+/**
+ * A cue's transition lanes worked out for one GO: when every (target, family) the GO moves starts, how
+ * long it takes and on what curve.
+ *
+ * Pure, from the lanes, the cue's own fade and curve, and the rows of either side ([compile]). A key's times
+ * come field by field from the closest lane: its fixture's, then its group's (the later of two), then its
+ * kind's, then the cue. Its kind is Colour, Position or Beam, or for a level Up or Down as the head rises or
+ * falls between the two cues; a head with no dimmer has its colour for a level when either side is dark.
+ */
+internal class TransitionPlan private constructor(
+    private val slots: List<Slot>,
+    private val byTarget: Map<String, Array<Lanes?>>,
+    private val byFamily: Array<Lanes>,
+    /** When a stack the GO releases lets its effects go. */
+    val down: Slot,
+    /** How long the GO's fade runs: until the last lane that moves something ends. */
+    val lengthMs: Long,
+) {
+    /** [startMs] after the GO, for [timeMs]. */
+    data class Slot(val startMs: Long, val timeMs: Long, val curve: EasingCurve, val settingsAt: SettingsAt = SettingsAt.HALF) {
+        val endMs: Long get() = startMs + timeMs
+
+        /** How far the slot is through at [elapsedMs]. */
+        fun progress(elapsedMs: Long): Double = when {
+            elapsedMs < startMs -> 0.0
+            elapsedMs >= endMs -> 1.0
+            else -> curve.apply((elapsedMs - startMs).toDouble() / timeMs)
+        }
+
+        /** Whether stepped settings have changed at [elapsedMs], null where the progress says. */
+        fun changed(elapsedMs: Long): Boolean? = when (settingsAt) {
+            SettingsAt.START -> elapsedMs >= startMs
+            SettingsAt.HALF -> null
+            SettingsAt.END -> elapsedMs >= endMs
+        }
+    }
+
+    /** The slots a key moves on: the GO's own cues' and those of a stack it releases. */
+    data class Lanes(val own: Int, val released: Int)
+
+    /** Every slot at one instant. */
+    class Frame(val plan: TransitionPlan, elapsedMs: Long) {
+        private val over = elapsedMs >= plan.lengthMs
+        private val progress = DoubleArray(plan.slots.size) { if (over) 1.0 else plan.slots[it].progress(elapsedMs) }
+        private val changed = Array(plan.slots.size) { i -> plan.slots[i].changed(elapsedMs)?.let { it || over } }
+
+        fun progress(slot: Int): Double = progress[slot]
+
+        fun changed(slot: Int): Boolean? = changed[slot]
+
+        /** The progress of the slot with the furthest to go. */
+        val least: Double get() = progress.min()
+    }
+
+    fun at(elapsedMs: Long): Frame = Frame(this, elapsedMs)
+
+    /** The targets with keys of their own here. */
+    val targets: Set<String> get() = byTarget.keys
+
+    /** Whether [family] on [target] has a slot of its own. */
+    fun times(target: String, family: AttributeFamily): Boolean = byTarget[target]?.get(family.ordinal) != null
+
+    /** [family] on [target]'s slots; a key no row had when the plan was made takes its kind's. */
+    fun lanesOf(target: String, family: AttributeFamily): Lanes = byTarget[target]?.get(family.ordinal) ?: lanesOf(family)
+
+    fun lanesOf(family: AttributeFamily): Lanes = byFamily[family.ordinal]
+
+    /** The slot a GO's own cues have for [family] on [target]. */
+    fun slotOf(target: String, family: AttributeFamily): Slot = slots[lanesOf(target, family).own]
+
+    /** The slot a stack the GO releases has for [family] on [target]. */
+    fun releasedSlotOf(target: String, family: AttributeFamily): Slot = slots[lanesOf(target, family).released]
+
+    /** What a lane's target covers. */
+    interface Rig {
+        fun membersOf(group: String): Set<String>
+
+        /** The fixture [key] is an element of. */
+        fun parentOf(key: String): String?
+
+        companion object {
+            fun of(fixtures: Fixtures): Rig = object : Rig {
+                override fun membersOf(group: String): Set<String> =
+                    runCatching { fixtures.untypedGroup(group).allMembers.mapTo(HashSet()) { it.key } }.getOrDefault(emptySet())
+
+                override fun parentOf(key: String): String? =
+                    runCatching { (fixtures.untypedGroupableFixture(key) as? FixtureElement<*>)?.parentFixture?.key }.getOrNull()
+            }
+        }
+    }
+
+    /** What a GO changes, each row with the weight it stands at. [beside] is every other row that composes, [released] those of a stack the GO lets go of included. */
+    class Change(
+        val outgoing: List<Assignment>,
+        val incoming: List<Assignment>,
+        val beside: List<Assignment> = emptyList(),
+        val released: List<Assignment> = emptyList(),
+        /** False for an [incoming] cue that is already up, which moves nothing itself. */
+        val arrives: Boolean = true,
+        /** Whether effects of the GO's own cues come or go, which take the cue's own fade. */
+        val movesFx: Boolean = false,
+        val releasesFx: Boolean = false,
+    )
+
+    companion object {
+        private val FX_KINDS = setOf(TransitionKind.FX_IN, TransitionKind.FX_OUT)
+
+        /** Whether [lanes] time anything a cue sets; lanes for effects alone do not. */
+        fun plays(lanes: List<TransitionLaneDto>): Boolean = lanes.any {
+            it.kind !in FX_KINDS && (it.startMs != null || it.timeMs != null || it.curve != null || it.settingsAt != null)
+        }
+
+        /** Whether [lanes] give a cue that snaps something to fade. */
+        fun takesTime(lanes: List<TransitionLaneDto>): Boolean =
+            lanes.any { it.kind !in FX_KINDS && ((it.startMs ?: 0L) > 0L || (it.timeMs ?: 0L) > 0L) }
+
+        /** The plan of [lanes] over a cue's own [fadeMs] and [curve] for [change], null where no lane [plays]. */
+        fun compile(lanes: List<TransitionLaneDto>, fadeMs: Long, curve: EasingCurve, change: Change, rig: Rig): TransitionPlan? =
+            if (plays(lanes)) Compiler(Resolver(lanes, fadeMs, curve, rig), fadeMs, change).plan() else null
+    }
+
+    /** Finds each key's times among the lanes. */
+    private class Resolver(lanes: List<TransitionLaneDto>, fadeMs: Long, curve: EasingCurve, private val rig: Rig) {
+        private val byKind = lanes.groupBy { it.kind }
+        private val members = lanes.mapNotNull { it.target }.filter { it.type == "group" }.map { it.key }.distinct().associateWith(rig::membersOf)
+        private val cue = Slot(0, fadeMs, curve)
+        private val found = HashMap<Pair<String?, TransitionKind>, Slot>()
+
+        /** [kind]'s times for [target], or for everything no closer lane names. */
+        fun slot(target: String?, kind: TransitionKind): Slot = found.getOrPut(target to kind) {
+            val lanes = byKind[kind].orEmpty()
+            val closest = if (target == null) emptyList() else {
+                val keys = listOfNotNull(target, rig.parentOf(target))
+                keys.mapNotNull { key -> lanes.firstOrNull { it.target?.type == "fixture" && it.target.key == key } } +
+                    lanes.filter { lane -> lane.target?.type == "group" && keys.any { it in members.getValue(lane.target.key) } }.asReversed()
+            } + lanes.filter { it.target == null }
+            Slot(
+                startMs = closest.firstNotNullOfOrNull { it.startMs } ?: cue.startMs,
+                timeMs = closest.firstNotNullOfOrNull { it.timeMs } ?: cue.timeMs,
+                curve = closest.firstNotNullOfOrNull { it.curve } ?: cue.curve,
+                settingsAt = closest.firstNotNullOfOrNull { it.settingsAt } ?: cue.settingsAt,
+            )
+        }
+    }
+
+    private class Compiler(private val resolver: Resolver, private val fadeMs: Long, private val change: Change) {
+        private val outgoing = sideOf(change.outgoing)
+        private val incoming = sideOf(change.incoming)
+        private val slots = LinkedHashMap<Slot, Int>()
+
+        fun plan(): TransitionPlan {
+            val byTarget = HashMap<String, Array<Lanes?>>()
+            for (row in change.outgoing + change.incoming + change.released) {
+                val family = MoveInDarkPlanner.familyOf(row)
+                val here = byTarget.getOrPut(row.targetKey) { arrayOfNulls(AttributeFamily.entries.size) }
+                if (here[family.ordinal] == null) here[family.ordinal] = lanesOf(row.targetKey, family)
+            }
+            val families = AttributeFamily.entries.map { family -> indexOf(resolver.slot(null, kindOf(family))).let { Lanes(it, it) } }.toTypedArray()
+            val down = resolver.slot(null, TransitionKind.DOWN)
+            return TransitionPlan(slots.keys.toList(), byTarget, families, down, lengthOf(byTarget, down))
+        }
+
+        private fun indexOf(slot: Slot): Int = slots.getOrPut(slot) { slots.size }
+
+        private fun lanesOf(target: String, family: AttributeFamily): Lanes {
+            val own = indexOf(ownSlot(target, family))
+            val replaced = change.released.isEmpty() || incoming[target].orEmpty().values.any { MoveInDarkPlanner.familyOf(it) == family }
+            return Lanes(own, if (replaced) own else indexOf(resolver.slot(target, TransitionKind.DOWN)))
+        }
+
+        private fun ownSlot(target: String, family: AttributeFamily): Slot = when (family) {
+            AttributeFamily.INTENSITY -> levelSlot(target)
+            AttributeFamily.COLOUR -> colourSlot(target)
+            else -> resolver.slot(target, kindOf(family))
+        }
+
+        /** Up or Down for [target]'s dimmer, or for a strobe with none beside it, for what lights its head. */
+        private fun levelSlot(target: String): Slot {
+            val own = dimmerOf(outgoing, target) to dimmerOf(incoming, target)
+            if (own.first != null || own.second != null) return resolver.slot(target, directionOf(own.first, own.second))
+            val levels = strobeOf(outgoing, target)?.levels ?: strobeOf(incoming, target)?.levels ?: return resolver.slot(target, TransitionKind.UP)
+            val set = levels.filter { rowOf(outgoing, it) != null || rowOf(incoming, it) != null }
+            val on = set.map { it.targetKey }.distinct().singleOrNull()
+            if (on != null) {
+                val colour = set.any { (rowOf(outgoing, it) ?: rowOf(incoming, it))?.colourIsIntensity == true }
+                return if (colour) colourSlot(on) else resolver.slot(on, directionOf(highest(outgoing, set), highest(incoming, set)))
+            }
+            return resolver.slot(target, directionOf(highest(outgoing, set), highest(incoming, set)))
+        }
+
+        private fun colourSlot(target: String): Slot {
+            val rows = outgoing[target].orEmpty().values + incoming[target].orEmpty().values
+            if (rows.none { it.colourIsIntensity }) return resolver.slot(target, TransitionKind.COLOUR)
+            fun mixOf(side: Side): Int = side[target].orEmpty().values.filter { it.colourIsIntensity }.maxOfOrNull { brightness(it.value) } ?: 0
+            val from = mixOf(outgoing)
+            val to = mixOf(incoming)
+            val kind = if ((from == 0) == (to == 0)) TransitionKind.COLOUR else directionOf(from, to)
+            return resolver.slot(target, kind)
+        }
+
+        private fun directionOf(from: Int?, to: Int?): TransitionKind =
+            if ((to ?: 0) < (from ?: 0)) TransitionKind.DOWN else TransitionKind.UP
+
+        /** [target]'s highest dimmer on [side]; on a channel it shares with a strobe, the strobe where nothing sets the dimmer. */
+        private fun dimmerOf(side: Side, target: String): Int? {
+            val rows = side[target]?.values ?: return null
+            return rows.filter { it.category == AttributeCategory.DIMMER }.maxOfOrNull { brightness(it.value) }
+                ?: rows.filter { it.strobe?.sharedDimmer != null }.maxOfOrNull { brightness(it.value) }
+        }
+
+        private fun strobeOf(side: Side, target: String): StrobeHead? = side[target]?.values?.firstNotNullOfOrNull { it.strobe }
+
+        private fun rowOf(side: Side, level: HeadIntensity.LevelAttribute): Assignment? = side[level.targetKey]?.get(level.attribute)
+
+        private fun highest(side: Side, levels: List<HeadIntensity.LevelAttribute>): Int? =
+            levels.mapNotNull { rowOf(side, it) }.maxOfOrNull { brightness(it.value) }
+
+        /** When the last slot that moves something ends. */
+        private fun lengthOf(byTarget: Map<String, Array<Lanes?>>, down: Slot): Long {
+            val all = slots.keys.toList()
+            val ends = ArrayList<Long>()
+            fun lanes(row: Assignment) = byTarget.getValue(row.targetKey)[MoveInDarkPlanner.familyOf(row).ordinal]!!
+            val beside = change.beside.groupBy { it.targetKey to it.attribute }
+
+            for (target in outgoing.keys + incoming.keys) {
+                val from = outgoing[target].orEmpty()
+                val to = incoming[target].orEmpty()
+                for (attribute in from.keys + to.keys) {
+                    val a = from[attribute]
+                    val b = to[attribute]
+                    val others = beside[target to attribute].orEmpty()
+                    val moves = when {
+                        a != null && b != null -> crosses(a, b, others)
+                        a != null -> comesOrGoes(a, others)
+                        else -> change.arrives && comesOrGoes(b!!, others)
+                    }
+                    if (moves) ends += all[lanes((a ?: b)!!).own].endMs
+                }
+            }
+            for (row in change.released) {
+                val b = incoming[row.targetKey]?.get(row.attribute)
+                val others = beside[row.targetKey to row.attribute].orEmpty().filter { it.cueId != row.cueId }
+                val moves = if (b != null) {
+                    crosses(row, b, others)
+                } else {
+                    comesOrGoes(row, others + listOfNotNull(outgoing[row.targetKey]?.get(row.attribute)))
+                }
+                if (moves) ends += all[lanes(row).released].endMs
+            }
+            if (change.movesFx) ends += fadeMs
+            if (change.releasesFx) ends += down.endMs
+            return ends.maxOrNull() ?: fadeMs
+        }
+
+        /** Whether [from] giving way to [to], over [others], is seen to move: a value both hold does where [from] is only part way in. */
+        private fun crosses(from: Assignment, to: Assignment, others: List<Assignment>): Boolean =
+            from.value != to.value || (from.fadeWeight < 1.0 && comesOrGoes(to, others))
+
+        /** Whether [row] coming on or going off alone, over [others], is seen to move ([CueAssignmentResolver.composeLtp]). */
+        private fun comesOrGoes(row: Assignment, others: List<Assignment>): Boolean {
+            val differs = others.any { it.value != row.value }
+            row.strobe?.let { return differs || brightness(row.value) != it.rest }
+            val rule = row.compositionOverride.takeUnless { it == CompositionRule.UNSET } ?: row.category.defaultComposition
+            if (rule != CompositionRule.HTP && !row.colourIsIntensity) return differs
+            return brightness(row.value) > 0 || (differs && (rule != CompositionRule.HTP || row.replaceGroup != null))
+        }
+    }
+}
+
+/** One side of a GO: target → attribute → the row its cue means there. */
+private typealias Side = Map<String, Map<String, Assignment>>
+
+private fun sideOf(rows: List<Assignment>): Side {
+    val side = HashMap<String, HashMap<String, Assignment>>()
+    for (row in rows) {
+        side.getOrPut(row.targetKey) { HashMap() }.merge(row.attribute, row) { held, new -> if (held.targetIsGroup && !new.targetIsGroup) new else held }
+    }
+    return side
+}
+
+private fun kindOf(family: AttributeFamily): TransitionKind = when (family) {
+    AttributeFamily.INTENSITY -> TransitionKind.UP
+    AttributeFamily.POSITION -> TransitionKind.POSITION
+    AttributeFamily.COLOUR -> TransitionKind.COLOUR
+    AttributeFamily.BEAM -> TransitionKind.BEAM
+}
+
+/** A level's value, or a colour's brightest component. */
+private fun brightness(value: AttributeValue): Int = when (value) {
+    is AttributeValue.Slider -> value.value.toInt()
+    is AttributeValue.Setting -> value.channelValue.toInt()
+    is AttributeValue.Colour -> value.value.run { maxOf(color.red, color.green, color.blue, maxOf(white.toInt(), amber.toInt(), uv.toInt())) }
+    is AttributeValue.Position -> 0
+}

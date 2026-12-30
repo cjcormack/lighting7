@@ -108,7 +108,7 @@ private fun stacksAfter(state: State, project: DaoProject, stackIds: Set<Int>, d
             .orderBy(DaoCueStacks.sortOrder to SortOrder.ASC, DaoCueStacks.name to SortOrder.ASC)
             .toList()
         val changed = all.filter { it.id.value in stackIds }
-        cueStackDetailsOf(changed, current, state.show.cueStackManager) to all.map { StackPlaceDto(it.id.value, it.sortOrder) }
+        cueStackDetailsOf(changed, current, state) to all.map { StackPlaceDto(it.id.value, it.sortOrder) }
     }
     val plans = changed.filter { it.id in dark }.map { stack ->
         transaction(state.database) { stackMoveInDarkPlan(state, DaoCueStack[stack.id], rigLoaded = current) }

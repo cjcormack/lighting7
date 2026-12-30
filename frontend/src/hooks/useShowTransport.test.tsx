@@ -13,8 +13,12 @@ vi.mock('@/api/lightingApi', async () => (await import('@/test/backendMock')).li
 // The rAF-driven fade/auto-advance driver is not what this suite is about, and mocking it also
 // hands us `cancelAnimations` as a spy — which `back()` and boundary GO are both meant to call.
 const cancelAnimations = vi.fn()
+const animated = vi.fn()
 vi.mock('@/hooks/useRunnerAnimation', () => ({
-  useRunnerAnimation: () => ({ cancelAnimations }),
+  useRunnerAnimation: (options: { fadeDurationMs: number | null }) => {
+    animated(options.fadeDurationMs)
+    return { cancelAnimations }
+  },
 }))
 
 const toast = vi.hoisted(() => Object.assign(vi.fn(), { error: vi.fn() }))
@@ -340,6 +344,41 @@ describe('useShowTransport', () => {
     expect(posts('cue-stacks/10/advance')).toHaveLength(1)
     expect(posts('cue-stacks/10/activate')).toHaveLength(0)
     expect(posts('show/advance')).toHaveLength(0)
+  })
+
+  it('animates a cue with transition lanes over the length the stack read gives, then the desk’s own', async () => {
+    const stack = mkStack({ activeCueId: 1, activeEntryId: cue(1).entryId, cues: [cue(1), cue(2, { transitionDurationMs: 6000 }), cue(3)] })
+    const { result } = draw({ activeStackId: 10, stacks: [stack] })
+
+    act(() => result.current.go())
+    expect(animated).toHaveBeenLastCalledWith(6000)
+
+    act(() => {
+      store.dispatch(runnerSlice.actions.applyServerRunState({
+        projectId: 1, stackId: 10, activeCueId: 2, nextCueId: 3, activeEntryId: cue(2).entryId, nextEntryId: cue(3).entryId,
+        standbyEntryId: null, nextIsArmed: false, transition: true, fadeDurationMs: 2000, transitionDurationMs: 4500, fadeElapsedMs: 0,
+        autoAdvance: false, autoAdvanceDelayMs: null,
+      }))
+    })
+    expect(animated).toHaveBeenLastCalledWith(4500)
+
+    act(() => result.current.go())
+    expect(animated, 'Q3 has no lanes').toHaveBeenLastCalledWith(2000)
+    await flush()
+  })
+
+  it.each([null, 2000])('draws no fade for a re-fire the desk snapped, whatever the cue’s lanes (own fade %s)', (fadeDurationMs) => {
+    const stack = mkStack({ activeCueId: 2, activeEntryId: cue(2).entryId, cues: [cue(1), cue(2, { fadeDurationMs, transitionDurationMs: 6000 }), cue(3)] })
+    draw({ activeStackId: 10, stacks: [stack] })
+
+    act(() => {
+      store.dispatch(runnerSlice.actions.applyServerRunState({
+        projectId: 1, stackId: 10, activeCueId: 2, nextCueId: 3, activeEntryId: cue(2).entryId, nextEntryId: cue(3).entryId,
+        standbyEntryId: null, nextIsArmed: false, transition: true, fadeDurationMs, transitionDurationMs: fadeDurationMs, fadeElapsedMs: null,
+        autoAdvance: false, autoAdvanceDelayMs: null,
+      }))
+    })
+    expect(animated).toHaveBeenLastCalledWith(0)
   })
 
   it('puts the cursors back when the desk refuses the GO as too soon', async () => {

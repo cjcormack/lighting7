@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useDispatch, useSelector, useStore } from 'react-redux'
-import { entryIdOfCue, type CueStack } from '../api/cueStacksApi'
+import { entryIdOfCue, transitionMsOf, type CueStack } from '../api/cueStacksApi'
 import { refuseUnsavedPlace } from '../components/runner/deskPlace'
 import {
   useAdvanceCueStackMutation,
@@ -281,10 +281,12 @@ export function useShowTransport({
   // the stack once per open session.
   const handleAutoAdvanceComplete = useCallback(() => {}, [])
 
+  const fadeMs = runner.serverFadeMs ?? (animCue ? transitionMsOf(animCue) : null)
+
   const { cancelAnimations } = useRunnerAnimation({
     stackId: activeStackId ?? 0,
     activeCueId: runner.activeCueId,
-    fadeDurationMs: animCue?.fadeDurationMs ?? null,
+    fadeDurationMs: fadeMs,
     // The server's view, not the cue's flag: a paused timer (cue-edit Live session, surface
     // Pause) leaves a cue configured for auto-advance that will not advance. Falls back to the
     // cue while no frame has arrived yet.
@@ -309,7 +311,7 @@ export function useShowTransport({
   const fadeProgress = isFadingActive ? rawFadeProgress : null
   const fadeRemainMs = (() => {
     if (!isFadingActive || !animCue) return null
-    const dur = animCue.fadeDurationMs ?? 0
+    const dur = fadeAnim?.durationMs ?? fadeMs ?? 0
     if (dur <= 0) return null
     return Math.max(0, dur * (1 - rawFadeProgress))
   })()

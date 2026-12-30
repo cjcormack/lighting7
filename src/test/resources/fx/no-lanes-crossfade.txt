@@ -1,0 +1,383 @@
+# LINEAR group null
+hex.dimmer=200 hex.rgbColour=#f97e05;w44;uv88 hex.uv=88 hex.white=44 orbit.dimmer=3 orbit.strobe=255 robe.dimmer=1 robe.iris=200 spot.dimmer=249 spot.panFine=170 spot.position=14,196 spot.tiltFine=104 strip.rgbColour=#242f3e
+hex.dimmer=200 hex.rgbColour=#f47d0a;w48;uv86 hex.uv=86 hex.white=48 orbit.dimmer=7 orbit.strobe=255 robe.dimmer=3 robe.iris=200 spot.dimmer=244 spot.panFine=67 spot.position=19,192 spot.tiltFine=208 strip.rgbColour=#282e3d
+hex.dimmer=200 hex.rgbColour=#ef7c0f;w52;uv84 hex.uv=84 hex.white=52 orbit.dimmer=10 orbit.strobe=255 robe.dimmer=5 robe.iris=200 spot.dimmer=239 spot.panFine=220 spot.position=23,189 spot.tiltFine=56 strip.rgbColour=#2d2d3c
+hex.dimmer=200 hex.rgbColour=#ea7a14;w56;uv82 hex.uv=82 hex.white=56 orbit.dimmer=14 orbit.strobe=255 robe.dimmer=7 robe.iris=200 spot.dimmer=234 spot.panFine=118 spot.position=28,185 spot.tiltFine=160 strip.rgbColour=#312c3a
+hex.dimmer=200 hex.rgbColour=#e57919;w60;uv81 hex.uv=81 hex.white=60 orbit.dimmer=18 orbit.strobe=255 robe.dimmer=9 robe.iris=200 spot.dimmer=229 spot.panFine=15 spot.position=33,182 spot.tiltFine=9 strip.rgbColour=#362b39
+hex.dimmer=200 hex.rgbColour=#e0781e;w64;uv79 hex.uv=79 hex.white=64 orbit.dimmer=21 orbit.strobe=255 robe.dimmer=10 robe.iris=200 spot.dimmer=224 spot.panFine=168 spot.position=37,178 spot.tiltFine=113 strip.rgbColour=#3a2a38
+hex.dimmer=200 hex.rgbColour=#db7723;w68;uv77 hex.uv=77 hex.white=68 orbit.dimmer=25 orbit.strobe=255 robe.dimmer=12 robe.iris=200 spot.dimmer=219 spot.panFine=65 spot.position=42,174 spot.tiltFine=217 strip.rgbColour=#3f2937
+hex.dimmer=200 hex.rgbColour=#d67528;w72;uv75 hex.uv=75 hex.white=72 orbit.dimmer=28 orbit.strobe=255 robe.dimmer=14 robe.iris=200 spot.dimmer=214 spot.panFine=219 spot.position=46,171 spot.tiltFine=65 strip.rgbColour=#432835
+hex.dimmer=200 hex.rgbColour=#d1742d;w76;uv73 hex.uv=73 hex.white=76 orbit.dimmer=32 orbit.strobe=255 robe.dimmer=16 robe.iris=200 spot.dimmer=209 spot.panFine=116 spot.position=51,167 spot.tiltFine=169 strip.rgbColour=#482734
+hex.dimmer=200 hex.rgbColour=#cc7333;w80;uv72 hex.uv=72 hex.white=80 orbit.dimmer=36 orbit.strobe=255 robe.dimmer=18 robe.iris=200 spot.dimmer=204 spot.panFine=13 spot.position=56,164 spot.tiltFine=18 strip.rgbColour=#4c2633
+hex.dimmer=200 hex.rgbColour=#c67138;w84;uv70 hex.uv=70 hex.white=84 orbit.dimmer=39 orbit.strobe=255 robe.dimmer=19 robe.iris=200 spot.dimmer=198 spot.panFine=166 spot.position=60,160 spot.tiltFine=122 strip.rgbColour=#512531
+hex.dimmer=200 hex.rgbColour=#c1703d;w88;uv68 hex.uv=68 hex.white=88 orbit.dimmer=43 orbit.strobe=255 robe.dimmer=21 robe.iris=200 spot.dimmer=193 spot.panFine=64 spot.position=65,156 spot.tiltFine=226 strip.rgbColour=#552430
+hex.dimmer=200 hex.rgbColour=#bc6f42;w92;uv66 hex.uv=66 hex.white=92 orbit.dimmer=46 orbit.strobe=255 robe.dimmer=23 robe.iris=200 spot.dimmer=188 spot.panFine=217 spot.position=69,153 spot.tiltFine=74 strip.rgbColour=#59232f
+hex.dimmer=200 hex.rgbColour=#b76e47;w96;uv64 hex.uv=64 hex.white=96 orbit.dimmer=50 orbit.strobe=255 robe.dimmer=25 robe.iris=200 spot.dimmer=183 spot.panFine=114 spot.position=74,149 spot.tiltFine=178 strip.rgbColour=#5e222e
+hex.dimmer=200 hex.rgbColour=#b26c4c;w100;uv63 hex.uv=63 hex.white=100 orbit.dimmer=54 orbit.strobe=255 robe.dimmer=27 robe.iris=200 spot.dimmer=178 spot.panFine=11 spot.position=79,146 spot.tiltFine=27 strip.rgbColour=#62212c
+hex.dimmer=200 hex.rgbColour=#ad6b51;w104;uv61 hex.uv=61 hex.white=104 orbit.dimmer=57 orbit.strobe=255 robe.dimmer=28 robe.iris=200 spot.dimmer=173 spot.panFine=165 spot.position=83,142 spot.tiltFine=131 strip.rgbColour=#67202b
+hex.dimmer=200 hex.rgbColour=#a86a56;w108;uv59 hex.uv=59 hex.white=108 orbit.dimmer=61 orbit.strobe=255 robe.dimmer=30 robe.iris=200 spot.dimmer=168 spot.panFine=62 spot.position=88,138 spot.tiltFine=235 strip.rgbColour=#6b1f2a
+hex.dimmer=200 hex.rgbColour=#a3685b;w112;uv57 hex.uv=57 hex.white=112 orbit.dimmer=64 orbit.strobe=255 robe.dimmer=32 robe.iris=200 spot.dimmer=163 spot.panFine=215 spot.position=92,135 spot.tiltFine=83 strip.rgbColour=#701e28
+hex.dimmer=200 hex.rgbColour=#9e6760;w116;uv55 hex.uv=55 hex.white=116 orbit.dimmer=68 orbit.strobe=255 robe.dimmer=34 robe.iris=200 spot.dimmer=158 spot.panFine=112 spot.position=97,131 spot.tiltFine=187 strip.rgbColour=#741d27
+hex.dimmer=200 hex.rgbColour=#996666;w120;uv54 hex.uv=54 hex.white=120 orbit.dimmer=72 orbit.strobe=255 robe.dimmer=36 robe.iris=200 spot.dimmer=153 spot.panFine=10 spot.position=102,128 spot.tiltFine=36 strip.rgbColour=#791c26
+hex.dimmer=200 hex.rgbColour=#93656b;w124;uv52 hex.uv=52 hex.white=124 orbit.dimmer=75 orbit.strobe=255 robe.dimmer=37 robe.iris=200 spot.dimmer=147 spot.panFine=163 spot.position=106,124 spot.tiltFine=140 strip.rgbColour=#7d1b25
+hex.dimmer=200 hex.rgbColour=#8e6370;w128;uv50 hex.uv=50 hex.white=128 orbit.dimmer=79 orbit.strobe=255 robe.dimmer=39 robe.iris=200 spot.dimmer=142 spot.panFine=60 spot.position=111,120 spot.tiltFine=244 strip.rgbColour=#821a23
+hex.dimmer=200 hex.rgbColour=#896275;w132;uv48 hex.uv=48 hex.white=132 orbit.dimmer=82 orbit.strobe=255 robe.dimmer=41 robe.iris=200 spot.dimmer=137 spot.panFine=213 spot.position=115,117 spot.tiltFine=92 strip.rgbColour=#861922
+hex.dimmer=200 hex.rgbColour=#84617a;w136;uv46 hex.uv=46 hex.white=136 orbit.dimmer=86 orbit.strobe=255 robe.dimmer=43 robe.iris=200 spot.dimmer=132 spot.panFine=111 spot.position=120,113 spot.tiltFine=196 strip.rgbColour=#8b1821
+hex.dimmer=200 hex.rgbColour=#7f607f;w140;uv45 hex.uv=45 hex.white=140 orbit.dimmer=90 orbit.strobe=255 robe.dimmer=45 robe.iris=20 spot.dimmer=127 spot.panFine=8 spot.position=125,110 spot.tiltFine=45 strip.rgbColour=#8f1820
+hex.dimmer=196 hex.rgbColour=#7f607f;w140;uv44 hex.uv=44 hex.white=140 orbit.dimmer=93 orbit.strobe=255 robe.dimmer=44 robe.iris=20 spot.dimmer=124 spot.panFine=135 spot.position=122,107 spot.tiltFine=248 strip.rgbColour=#8c1c1f
+hex.dimmer=193 hex.rgbColour=#7f607f;w140;uv43 hex.uv=43 hex.white=140 orbit.dimmer=96 orbit.strobe=255 robe.dimmer=43 robe.iris=20 spot.dimmer=121 spot.panFine=7 spot.position=120,105 spot.tiltFine=196 strip.rgbColour=#89211e
+hex.dimmer=189 hex.rgbColour=#7f607f;w140;uv42 hex.uv=42 hex.white=140 orbit.dimmer=99 orbit.strobe=255 robe.dimmer=42 robe.iris=20 spot.dimmer=119 spot.panFine=135 spot.position=117,103 spot.tiltFine=144 strip.rgbColour=#86251e
+hex.dimmer=186 hex.rgbColour=#7f607f;w140;uv41 hex.uv=41 hex.white=140 orbit.dimmer=102 orbit.strobe=255 robe.dimmer=41 robe.iris=20 spot.dimmer=116 spot.panFine=7 spot.position=115,101 spot.tiltFine=92 strip.rgbColour=#832a1d
+hex.dimmer=183 hex.rgbColour=#7f607f;w140;uv40 hex.uv=40 hex.white=140 orbit.dimmer=106 orbit.strobe=255 robe.dimmer=40 robe.iris=20 spot.dimmer=114 spot.panFine=135 spot.position=112,99 spot.tiltFine=40 strip.rgbColour=#802f1c
+hex.dimmer=179 hex.rgbColour=#7f607f;w140;uv39 hex.uv=39 hex.white=140 orbit.dimmer=109 orbit.strobe=255 robe.dimmer=39 robe.iris=20 spot.dimmer=111 spot.panFine=7 spot.position=110,96 spot.tiltFine=244 strip.rgbColour=#7d331c
+hex.dimmer=176 hex.rgbColour=#7f607f;w140;uv38 hex.uv=38 hex.white=140 orbit.dimmer=112 orbit.strobe=255 robe.dimmer=38 robe.iris=20 spot.dimmer=109 spot.panFine=134 spot.position=107,94 spot.tiltFine=192 strip.rgbColour=#7a381b
+hex.dimmer=172 hex.rgbColour=#7f607f;w140;uv37 hex.uv=37 hex.white=140 orbit.dimmer=115 orbit.strobe=255 robe.dimmer=37 robe.iris=20 spot.dimmer=106 spot.panFine=6 spot.position=105,92 spot.tiltFine=140 strip.rgbColour=#783c1a
+hex.dimmer=169 hex.rgbColour=#7f607f;w140;uv36 hex.uv=36 hex.white=140 orbit.dimmer=118 orbit.strobe=255 robe.dimmer=36 robe.iris=20 spot.dimmer=104 spot.panFine=134 spot.position=102,90 spot.tiltFine=88 strip.rgbColour=#75411a
+hex.dimmer=166 hex.rgbColour=#7f607f;w140;uv36 hex.uv=36 hex.white=140 orbit.dimmer=122 orbit.strobe=255 robe.dimmer=36 robe.iris=20 spot.dimmer=101 spot.panFine=6 spot.position=100,88 spot.tiltFine=36 strip.rgbColour=#724619
+hex.dimmer=162 hex.rgbColour=#7f607f;w140;uv35 hex.uv=35 hex.white=140 orbit.dimmer=125 orbit.strobe=255 robe.dimmer=35 robe.iris=20 spot.dimmer=99 spot.panFine=134 spot.position=97,85 spot.tiltFine=239 strip.rgbColour=#6f4a18
+hex.dimmer=159 hex.rgbColour=#7f607f;w140;uv34 hex.uv=34 hex.white=140 orbit.dimmer=128 orbit.strobe=255 robe.dimmer=34 robe.iris=20 spot.dimmer=96 spot.panFine=6 spot.position=95,83 spot.tiltFine=187 strip.rgbColour=#6c4f18
+hex.dimmer=155 hex.rgbColour=#7f607f;w140;uv33 hex.uv=33 hex.white=140 orbit.dimmer=131 orbit.strobe=255 robe.dimmer=33 robe.iris=20 spot.dimmer=93 spot.panFine=133 spot.position=92,81 spot.tiltFine=135 strip.rgbColour=#695417
+hex.dimmer=152 hex.rgbColour=#7f607f;w140;uv32 hex.uv=32 hex.white=140 orbit.dimmer=134 orbit.strobe=255 robe.dimmer=32 robe.iris=20 spot.dimmer=91 spot.panFine=5 spot.position=90,79 spot.tiltFine=83 strip.rgbColour=#665817
+hex.dimmer=149 hex.rgbColour=#7f607f;w140;uv31 hex.uv=31 hex.white=140 orbit.dimmer=138 orbit.strobe=255 robe.dimmer=31 robe.iris=20 spot.dimmer=88 spot.panFine=133 spot.position=87,77 spot.tiltFine=31 strip.rgbColour=#645d16
+hex.dimmer=145 hex.rgbColour=#7f607f;w140;uv30 hex.uv=30 hex.white=140 orbit.dimmer=141 orbit.strobe=255 robe.dimmer=30 robe.iris=20 spot.dimmer=86 spot.panFine=5 spot.position=85,74 spot.tiltFine=235 strip.rgbColour=#616115
+hex.dimmer=142 hex.rgbColour=#7f607f;w140;uv29 hex.uv=29 hex.white=140 orbit.dimmer=144 orbit.strobe=255 robe.dimmer=29 robe.iris=20 spot.dimmer=83 spot.panFine=133 spot.position=82,72 spot.tiltFine=183 strip.rgbColour=#5e6615
+hex.dimmer=138 hex.rgbColour=#7f607f;w140;uv28 hex.uv=28 hex.white=140 orbit.dimmer=147 orbit.strobe=255 robe.dimmer=28 robe.iris=20 spot.dimmer=81 spot.panFine=5 spot.position=80,70 spot.tiltFine=131 strip.rgbColour=#5b6b14
+hex.dimmer=135 hex.rgbColour=#7f607f;w140;uv27 hex.uv=27 hex.white=140 orbit.dimmer=150 orbit.strobe=255 robe.dimmer=27 robe.iris=20 spot.dimmer=78 spot.panFine=132 spot.position=77,68 spot.tiltFine=79 strip.rgbColour=#586f13
+hex.dimmer=132 hex.rgbColour=#7f607f;w140;uv27 hex.uv=27 hex.white=140 orbit.dimmer=154 orbit.strobe=255 robe.dimmer=27 robe.iris=20 spot.dimmer=76 spot.panFine=4 spot.position=75,66 spot.tiltFine=27 strip.rgbColour=#557413
+hex.dimmer=128 hex.rgbColour=#7f607f;w140;uv26 hex.uv=26 hex.white=140 orbit.dimmer=157 orbit.strobe=255 robe.dimmer=26 robe.iris=20 spot.dimmer=73 spot.panFine=132 spot.position=72,63 spot.tiltFine=230 strip.rgbColour=#527912
+hex.dimmer=125 hex.rgbColour=#7f607f;w140;uv25 hex.uv=25 hex.white=140 orbit.dimmer=160 orbit.strobe=255 robe.dimmer=25 robe.iris=20 spot.dimmer=71 spot.panFine=4 spot.position=70,61 spot.tiltFine=178 strip.rgbColour=#507d11
+hex.dimmer=121 hex.rgbColour=#7f607f;w140;uv24 hex.uv=24 hex.white=140 orbit.dimmer=163 orbit.strobe=255 robe.dimmer=24 robe.iris=20 spot.dimmer=68 spot.panFine=132 spot.position=67,59 spot.tiltFine=126 strip.rgbColour=#4d8211
+hex.dimmer=118 hex.rgbColour=#7f607f;w140;uv23 hex.uv=23 hex.white=140 orbit.dimmer=166 orbit.strobe=255 robe.dimmer=23 robe.iris=20 spot.dimmer=66 spot.panFine=4 spot.position=65,57 spot.tiltFine=74 strip.rgbColour=#4a8610
+hex.dimmer=115 hex.rgbColour=#7f607f;w140;uv22 hex.uv=22 hex.white=140 orbit.dimmer=170 orbit.strobe=251 robe.dimmer=22 robe.iris=20 spot.dimmer=63 spot.panFine=132 spot.position=62,55 spot.tiltFine=22 strip.rgbColour=#478b10
+hex.dimmer=111 hex.rgbColour=#7f607f;w140;uv21 hex.uv=21 hex.white=140 orbit.dimmer=173 orbit.strobe=251 robe.dimmer=21 robe.iris=240 spot.dimmer=60 spot.panFine=3 spot.position=60,52 spot.tiltFine=226 strip.rgbColour=#44900f
+hex.dimmer=108 hex.rgbColour=#7f607f;w140;uv20 hex.uv=20 hex.white=140 orbit.dimmer=176 orbit.strobe=251 robe.dimmer=20 robe.iris=240 spot.dimmer=58 spot.panFine=131 spot.position=57,50 spot.tiltFine=174 strip.rgbColour=#41940e
+hex.dimmer=104 hex.rgbColour=#7f607f;w140;uv19 hex.uv=19 hex.white=140 orbit.dimmer=179 orbit.strobe=251 robe.dimmer=19 robe.iris=240 spot.dimmer=55 spot.panFine=3 spot.position=55,48 spot.tiltFine=122 strip.rgbColour=#3e990e
+hex.dimmer=101 hex.rgbColour=#7f607f;w140;uv18 hex.uv=18 hex.white=140 orbit.dimmer=182 orbit.strobe=250 robe.dimmer=18 robe.iris=240 spot.dimmer=53 spot.panFine=131 spot.position=52,46 spot.tiltFine=70 strip.rgbColour=#3c9d0d
+hex.dimmer=98 hex.rgbColour=#7f607f;w140;uv18 hex.uv=18 hex.white=140 orbit.dimmer=186 orbit.strobe=250 robe.dimmer=18 robe.iris=240 spot.dimmer=50 spot.panFine=3 spot.position=50,44 spot.tiltFine=18 strip.rgbColour=#39a20c
+hex.dimmer=93 hex.rgbColour=#7f607f;w140;uv17 hex.uv=17 hex.white=140 orbit.dimmer=176 orbit.strobe=120 robe.dimmer=17 robe.iris=240 spot.dimmer=48 spot.panFine=195 spot.position=53,47 spot.tiltFine=96 strip.rgbColour=#369a0c
+hex.dimmer=88 hex.rgbColour=#7f607f;w140;uv16 hex.uv=16 hex.white=140 orbit.dimmer=167 orbit.strobe=120 robe.dimmer=16 robe.iris=240 spot.dimmer=45 spot.panFine=131 spot.position=57,50 spot.tiltFine=174 strip.rgbColour=#33910b
+hex.dimmer=83 hex.rgbColour=#7f607f;w140;uv15 hex.uv=15 hex.white=140 orbit.dimmer=158 orbit.strobe=120 robe.dimmer=15 robe.iris=240 spot.dimmer=43 spot.panFine=67 spot.position=61,53 spot.tiltFine=252 strip.rgbColour=#30890a
+hex.dimmer=78 hex.rgbColour=#7f607f;w140;uv14 hex.uv=14 hex.white=140 orbit.dimmer=148 orbit.strobe=120 robe.dimmer=14 robe.iris=240 spot.dimmer=40 spot.panFine=4 spot.position=65,57 spot.tiltFine=74 strip.rgbColour=#2d8109
+hex.dimmer=73 hex.rgbColour=#7f607f;w140;uv13 hex.uv=13 hex.white=140 orbit.dimmer=139 orbit.strobe=120 robe.dimmer=13 robe.iris=240 spot.dimmer=38 spot.panFine=196 spot.position=68,60 spot.tiltFine=152 strip.rgbColour=#2a7909
+hex.dimmer=68 hex.rgbColour=#7f607f;w140;uv12 hex.uv=12 hex.white=140 orbit.dimmer=130 orbit.strobe=120 robe.dimmer=12 robe.iris=240 spot.dimmer=35 spot.panFine=132 spot.position=72,63 spot.tiltFine=230 strip.rgbColour=#287108
+hex.dimmer=63 hex.rgbColour=#7f607f;w140;uv11 hex.uv=11 hex.white=140 orbit.dimmer=120 orbit.strobe=120 robe.dimmer=11 robe.iris=240 spot.dimmer=33 spot.panFine=68 spot.position=76,67 spot.tiltFine=53 strip.rgbColour=#246907
+hex.dimmer=58 hex.rgbColour=#7f607f;w140;uv10 hex.uv=10 hex.white=140 orbit.dimmer=111 orbit.strobe=120 robe.dimmer=10 robe.iris=240 spot.dimmer=30 spot.panFine=5 spot.position=80,70 spot.tiltFine=131 strip.rgbColour=#216107
+hex.dimmer=53 hex.rgbColour=#7f607f;w140;uv9 hex.uv=9 hex.white=140 orbit.dimmer=102 orbit.strobe=120 robe.dimmer=9 robe.iris=240 spot.dimmer=27 spot.panFine=197 spot.position=83,73 spot.tiltFine=209 strip.rgbColour=#1e5806
+hex.dimmer=49 hex.rgbColour=#7f607f;w140;uv9 hex.uv=9 hex.white=140 orbit.dimmer=93 orbit.strobe=120 robe.dimmer=9 robe.iris=240 spot.dimmer=25 spot.panFine=133 spot.position=87,77 spot.tiltFine=31 strip.rgbColour=#1c5006
+hex.dimmer=44 hex.rgbColour=#7f607f;w140;uv8 hex.uv=8 hex.white=140 orbit.dimmer=83 orbit.strobe=120 robe.dimmer=8 robe.iris=240 spot.dimmer=22 spot.panFine=69 spot.position=91,80 spot.tiltFine=109 strip.rgbColour=#194805
+hex.dimmer=39 hex.rgbColour=#7f607f;w140;uv7 hex.uv=7 hex.white=140 orbit.dimmer=74 orbit.strobe=120 robe.dimmer=7 robe.iris=240 spot.dimmer=20 spot.panFine=6 spot.position=95,83 spot.tiltFine=187 strip.rgbColour=#164104
+hex.dimmer=34 hex.rgbColour=#7f607f;w140;uv6 hex.uv=6 hex.white=140 orbit.dimmer=65 orbit.strobe=120 robe.dimmer=6 robe.iris=240 spot.dimmer=17 spot.panFine=198 spot.position=98,87 spot.tiltFine=9 strip.rgbColour=#133803
+hex.dimmer=29 hex.rgbColour=#7f607f;w140;uv5 hex.uv=5 hex.white=140 orbit.dimmer=55 orbit.strobe=120 robe.dimmer=5 robe.iris=240 spot.dimmer=15 spot.panFine=134 spot.position=102,90 spot.tiltFine=88 strip.rgbColour=#103003
+hex.dimmer=24 hex.rgbColour=#7f607f;w140;uv4 hex.uv=4 hex.white=140 orbit.dimmer=46 orbit.strobe=120 robe.dimmer=4 robe.iris=240 spot.dimmer=12 spot.panFine=70 spot.position=106,93 spot.tiltFine=166 strip.rgbColour=#0d2702
+hex.dimmer=19 hex.rgbColour=#7f607f;w140;uv3 hex.uv=3 hex.white=140 orbit.dimmer=37 orbit.strobe=120 robe.dimmer=3 robe.iris=240 spot.dimmer=10 spot.panFine=7 spot.position=110,96 spot.tiltFine=244 strip.rgbColour=#0a2001
+hex.dimmer=14 hex.rgbColour=#7f607f;w140;uv2 hex.uv=2 hex.white=140 orbit.dimmer=27 orbit.strobe=120 robe.dimmer=2 robe.iris=240 spot.dimmer=7 spot.panFine=199 spot.position=113,100 spot.tiltFine=66 strip.rgbColour=#081701
+hex.dimmer=9 hex.rgbColour=#7f607f;w140;uv1 hex.uv=1 hex.white=140 orbit.dimmer=18 orbit.strobe=120 robe.dimmer=1 robe.iris=240 spot.dimmer=5 spot.panFine=135 spot.position=117,103 spot.tiltFine=144 strip.rgbColour=#051000
+hex.dimmer=4 hex.rgbColour=#7f607f;w140 hex.uv=0 hex.white=140 orbit.dimmer=9 orbit.strobe=120 robe.dimmer=0 robe.iris=240 spot.dimmer=2 spot.panFine=71 spot.position=121,106 spot.tiltFine=222 strip.rgbColour=#010700
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+# LINEAR group 2
+hex.dimmer=200 hex.rgbColour=#f97e05;w44;uv88 hex.uv=88 hex.white=44 orbit.dimmer=3 orbit.strobe=255 robe.dimmer=1 robe.iris=200 spot.dimmer=249 spot.panFine=17 spot.position=14,196 spot.tiltFine=90 strip.rgbColour=#242f3e
+hex.dimmer=200 hex.rgbColour=#f47d0a;w48;uv86 hex.uv=86 hex.white=48 orbit.dimmer=7 orbit.strobe=255 robe.dimmer=3 robe.iris=200 spot.dimmer=244 spot.panFine=17 spot.position=19,192 spot.tiltFine=90 strip.rgbColour=#282e3d
+hex.dimmer=200 hex.rgbColour=#ef7c0f;w52;uv84 hex.uv=84 hex.white=52 orbit.dimmer=10 orbit.strobe=255 robe.dimmer=5 robe.iris=200 spot.dimmer=239 spot.panFine=17 spot.position=23,189 spot.tiltFine=90 strip.rgbColour=#2d2d3c
+hex.dimmer=200 hex.rgbColour=#ea7a14;w56;uv82 hex.uv=82 hex.white=56 orbit.dimmer=14 orbit.strobe=255 robe.dimmer=7 robe.iris=200 spot.dimmer=234 spot.panFine=17 spot.position=28,185 spot.tiltFine=90 strip.rgbColour=#312c3a
+hex.dimmer=200 hex.rgbColour=#e57919;w60;uv81 hex.uv=81 hex.white=60 orbit.dimmer=18 orbit.strobe=255 robe.dimmer=9 robe.iris=200 spot.dimmer=229 spot.panFine=17 spot.position=33,182 spot.tiltFine=90 strip.rgbColour=#362b39
+hex.dimmer=200 hex.rgbColour=#e0781e;w64;uv79 hex.uv=79 hex.white=64 orbit.dimmer=21 orbit.strobe=255 robe.dimmer=10 robe.iris=200 spot.dimmer=224 spot.panFine=17 spot.position=37,178 spot.tiltFine=90 strip.rgbColour=#3a2a38
+hex.dimmer=200 hex.rgbColour=#db7723;w68;uv77 hex.uv=77 hex.white=68 orbit.dimmer=25 orbit.strobe=255 robe.dimmer=12 robe.iris=200 spot.dimmer=219 spot.panFine=17 spot.position=42,174 spot.tiltFine=90 strip.rgbColour=#3f2937
+hex.dimmer=200 hex.rgbColour=#d67528;w72;uv75 hex.uv=75 hex.white=72 orbit.dimmer=28 orbit.strobe=255 robe.dimmer=14 robe.iris=200 spot.dimmer=214 spot.panFine=17 spot.position=46,171 spot.tiltFine=90 strip.rgbColour=#432835
+hex.dimmer=200 hex.rgbColour=#d1742d;w76;uv73 hex.uv=73 hex.white=76 orbit.dimmer=32 orbit.strobe=255 robe.dimmer=16 robe.iris=200 spot.dimmer=209 spot.panFine=17 spot.position=51,167 spot.tiltFine=90 strip.rgbColour=#472734
+hex.dimmer=200 hex.rgbColour=#cc7333;w80;uv72 hex.uv=72 hex.white=80 orbit.dimmer=36 orbit.strobe=255 robe.dimmer=18 robe.iris=200 spot.dimmer=204 spot.panFine=17 spot.position=56,164 spot.tiltFine=90 strip.rgbColour=#4c2633
+hex.dimmer=200 hex.rgbColour=#c67138;w84;uv70 hex.uv=70 hex.white=84 orbit.dimmer=39 orbit.strobe=255 robe.dimmer=19 robe.iris=200 spot.dimmer=198 spot.panFine=17 spot.position=60,160 spot.tiltFine=90 strip.rgbColour=#512531
+hex.dimmer=200 hex.rgbColour=#c1703d;w88;uv68 hex.uv=68 hex.white=88 orbit.dimmer=43 orbit.strobe=255 robe.dimmer=21 robe.iris=200 spot.dimmer=193 spot.panFine=17 spot.position=65,156 spot.tiltFine=90 strip.rgbColour=#552430
+hex.dimmer=200 hex.rgbColour=#bc6f42;w92;uv66 hex.uv=66 hex.white=92 orbit.dimmer=46 orbit.strobe=255 robe.dimmer=23 robe.iris=200 spot.dimmer=188 spot.panFine=17 spot.position=69,153 spot.tiltFine=90 strip.rgbColour=#59232f
+hex.dimmer=200 hex.rgbColour=#b76e47;w96;uv64 hex.uv=64 hex.white=96 orbit.dimmer=50 orbit.strobe=255 robe.dimmer=25 robe.iris=200 spot.dimmer=183 spot.panFine=17 spot.position=74,149 spot.tiltFine=90 strip.rgbColour=#5e222e
+hex.dimmer=200 hex.rgbColour=#b26c4c;w100;uv63 hex.uv=63 hex.white=100 orbit.dimmer=54 orbit.strobe=255 robe.dimmer=27 robe.iris=200 spot.dimmer=178 spot.panFine=17 spot.position=79,146 spot.tiltFine=90 strip.rgbColour=#62212c
+hex.dimmer=200 hex.rgbColour=#ad6b51;w104;uv61 hex.uv=61 hex.white=104 orbit.dimmer=57 orbit.strobe=255 robe.dimmer=28 robe.iris=200 spot.dimmer=173 spot.panFine=17 spot.position=83,142 spot.tiltFine=90 strip.rgbColour=#67202b
+hex.dimmer=200 hex.rgbColour=#a86a56;w108;uv59 hex.uv=59 hex.white=108 orbit.dimmer=61 orbit.strobe=255 robe.dimmer=30 robe.iris=200 spot.dimmer=168 spot.panFine=17 spot.position=88,138 spot.tiltFine=90 strip.rgbColour=#6b1f2a
+hex.dimmer=200 hex.rgbColour=#a3685b;w112;uv57 hex.uv=57 hex.white=112 orbit.dimmer=64 orbit.strobe=255 robe.dimmer=32 robe.iris=200 spot.dimmer=163 spot.panFine=17 spot.position=92,135 spot.tiltFine=90 strip.rgbColour=#6f1e28
+hex.dimmer=200 hex.rgbColour=#9e6760;w116;uv55 hex.uv=55 hex.white=116 orbit.dimmer=68 orbit.strobe=255 robe.dimmer=34 robe.iris=200 spot.dimmer=158 spot.panFine=17 spot.position=97,131 spot.tiltFine=90 strip.rgbColour=#741d27
+hex.dimmer=200 hex.rgbColour=#996666;w120;uv54 hex.uv=54 hex.white=120 orbit.dimmer=72 orbit.strobe=255 robe.dimmer=36 robe.iris=200 spot.dimmer=153 spot.panFine=17 spot.position=102,128 spot.tiltFine=90 strip.rgbColour=#791c26
+hex.dimmer=200 hex.rgbColour=#93656b;w124;uv52 hex.uv=52 hex.white=124 orbit.dimmer=75 orbit.strobe=255 robe.dimmer=37 robe.iris=200 spot.dimmer=147 spot.panFine=17 spot.position=106,124 spot.tiltFine=90 strip.rgbColour=#7d1b25
+hex.dimmer=200 hex.rgbColour=#8e6370;w128;uv50 hex.uv=50 hex.white=128 orbit.dimmer=79 orbit.strobe=255 robe.dimmer=39 robe.iris=200 spot.dimmer=142 spot.panFine=17 spot.position=111,120 spot.tiltFine=90 strip.rgbColour=#821a23
+hex.dimmer=200 hex.rgbColour=#896275;w132;uv48 hex.uv=48 hex.white=132 orbit.dimmer=82 orbit.strobe=255 robe.dimmer=41 robe.iris=200 spot.dimmer=137 spot.panFine=17 spot.position=115,117 spot.tiltFine=90 strip.rgbColour=#861922
+hex.dimmer=200 hex.rgbColour=#84617a;w136;uv46 hex.uv=46 hex.white=136 orbit.dimmer=86 orbit.strobe=255 robe.dimmer=43 robe.iris=200 spot.dimmer=132 spot.panFine=17 spot.position=120,113 spot.tiltFine=90 strip.rgbColour=#8b1821
+hex.dimmer=200 hex.rgbColour=#7f607f;w140;uv45 hex.uv=45 hex.white=140 orbit.dimmer=90 orbit.strobe=255 robe.dimmer=45 robe.iris=20 spot.dimmer=127 spot.panFine=17 spot.position=125,110 spot.tiltFine=90 strip.rgbColour=#8f1820
+hex.dimmer=196 hex.rgbColour=#7f607f;w140;uv44 hex.uv=44 hex.white=140 orbit.dimmer=93 orbit.strobe=255 robe.dimmer=44 robe.iris=20 spot.dimmer=124 spot.panFine=17 spot.position=122,107 spot.tiltFine=90 strip.rgbColour=#8b1c1e
+hex.dimmer=193 hex.rgbColour=#7f607f;w140;uv43 hex.uv=43 hex.white=140 orbit.dimmer=96 orbit.strobe=255 robe.dimmer=43 robe.iris=20 spot.dimmer=122 spot.panFine=17 spot.position=120,105 spot.tiltFine=90 strip.rgbColour=#881f1d
+hex.dimmer=189 hex.rgbColour=#7f607f;w140;uv42 hex.uv=42 hex.white=140 orbit.dimmer=99 orbit.strobe=255 robe.dimmer=42 robe.iris=20 spot.dimmer=119 spot.panFine=17 spot.position=117,103 spot.tiltFine=90 strip.rgbColour=#85231c
+hex.dimmer=186 hex.rgbColour=#7f607f;w140;uv41 hex.uv=41 hex.white=140 orbit.dimmer=102 orbit.strobe=255 robe.dimmer=41 robe.iris=20 spot.dimmer=117 spot.panFine=17 spot.position=115,101 spot.tiltFine=90 strip.rgbColour=#81281a
+hex.dimmer=183 hex.rgbColour=#7f607f;w140;uv40 hex.uv=40 hex.white=140 orbit.dimmer=106 orbit.strobe=255 robe.dimmer=40 robe.iris=20 spot.dimmer=114 spot.panFine=17 spot.position=112,99 spot.tiltFine=90 strip.rgbColour=#7f2c19
+hex.dimmer=179 hex.rgbColour=#7f607f;w140;uv39 hex.uv=39 hex.white=140 orbit.dimmer=109 orbit.strobe=255 robe.dimmer=39 robe.iris=20 spot.dimmer=112 spot.panFine=17 spot.position=110,96 spot.tiltFine=90 strip.rgbColour=#7c3018
+hex.dimmer=176 hex.rgbColour=#7f607f;w140;uv38 hex.uv=38 hex.white=140 orbit.dimmer=112 orbit.strobe=255 robe.dimmer=38 robe.iris=20 spot.dimmer=109 spot.panFine=17 spot.position=107,94 spot.tiltFine=90 strip.rgbColour=#783417
+hex.dimmer=172 hex.rgbColour=#7f607f;w140;uv37 hex.uv=37 hex.white=140 orbit.dimmer=115 orbit.strobe=255 robe.dimmer=37 robe.iris=20 spot.dimmer=107 spot.panFine=17 spot.position=105,92 spot.tiltFine=90 strip.rgbColour=#753916
+hex.dimmer=169 hex.rgbColour=#7f607f;w140;uv36 hex.uv=36 hex.white=140 orbit.dimmer=118 orbit.strobe=255 robe.dimmer=36 robe.iris=20 spot.dimmer=104 spot.panFine=17 spot.position=102,90 spot.tiltFine=90 strip.rgbColour=#723d15
+hex.dimmer=166 hex.rgbColour=#7f607f;w140;uv36 hex.uv=36 hex.white=140 orbit.dimmer=122 orbit.strobe=255 robe.dimmer=36 robe.iris=20 spot.dimmer=102 spot.panFine=17 spot.position=100,88 spot.tiltFine=90 strip.rgbColour=#6f4214
+hex.dimmer=162 hex.rgbColour=#7f607f;w140;uv35 hex.uv=35 hex.white=140 orbit.dimmer=125 orbit.strobe=255 robe.dimmer=35 robe.iris=20 spot.dimmer=99 spot.panFine=17 spot.position=97,85 spot.tiltFine=90 strip.rgbColour=#6c4513
+hex.dimmer=159 hex.rgbColour=#7f607f;w140;uv34 hex.uv=34 hex.white=140 orbit.dimmer=128 orbit.strobe=255 robe.dimmer=34 robe.iris=20 spot.dimmer=96 spot.panFine=17 spot.position=95,83 spot.tiltFine=90 strip.rgbColour=#694a12
+hex.dimmer=155 hex.rgbColour=#7f607f;w140;uv33 hex.uv=33 hex.white=140 orbit.dimmer=131 orbit.strobe=255 robe.dimmer=33 robe.iris=20 spot.dimmer=94 spot.panFine=17 spot.position=92,81 spot.tiltFine=90 strip.rgbColour=#664f11
+hex.dimmer=152 hex.rgbColour=#7f607f;w140;uv32 hex.uv=32 hex.white=140 orbit.dimmer=134 orbit.strobe=255 robe.dimmer=32 robe.iris=20 spot.dimmer=91 spot.panFine=17 spot.position=90,79 spot.tiltFine=90 strip.rgbColour=#635310
+hex.dimmer=149 hex.rgbColour=#7f607f;w140;uv31 hex.uv=31 hex.white=140 orbit.dimmer=138 orbit.strobe=255 robe.dimmer=31 robe.iris=20 spot.dimmer=89 spot.panFine=17 spot.position=87,77 spot.tiltFine=90 strip.rgbColour=#60570f
+hex.dimmer=145 hex.rgbColour=#7f607f;w140;uv30 hex.uv=30 hex.white=140 orbit.dimmer=141 orbit.strobe=255 robe.dimmer=30 robe.iris=20 spot.dimmer=86 spot.panFine=17 spot.position=85,74 spot.tiltFine=90 strip.rgbColour=#5d5c0e
+hex.dimmer=142 hex.rgbColour=#7f607f;w140;uv29 hex.uv=29 hex.white=140 orbit.dimmer=144 orbit.strobe=255 robe.dimmer=29 robe.iris=20 spot.dimmer=84 spot.panFine=17 spot.position=82,72 spot.tiltFine=90 strip.rgbColour=#5a600d
+hex.dimmer=138 hex.rgbColour=#7f607f;w140;uv28 hex.uv=28 hex.white=140 orbit.dimmer=147 orbit.strobe=255 robe.dimmer=28 robe.iris=20 spot.dimmer=81 spot.panFine=17 spot.position=80,70 spot.tiltFine=90 strip.rgbColour=#58650c
+hex.dimmer=135 hex.rgbColour=#7f607f;w140;uv27 hex.uv=27 hex.white=140 orbit.dimmer=150 orbit.strobe=255 robe.dimmer=27 robe.iris=20 spot.dimmer=79 spot.panFine=17 spot.position=77,68 spot.tiltFine=90 strip.rgbColour=#54690c
+hex.dimmer=132 hex.rgbColour=#7f607f;w140;uv27 hex.uv=27 hex.white=140 orbit.dimmer=154 orbit.strobe=255 robe.dimmer=27 robe.iris=20 spot.dimmer=76 spot.panFine=17 spot.position=75,66 spot.tiltFine=90 strip.rgbColour=#526d0b
+hex.dimmer=128 hex.rgbColour=#7f607f;w140;uv26 hex.uv=26 hex.white=140 orbit.dimmer=157 orbit.strobe=255 robe.dimmer=26 robe.iris=20 spot.dimmer=73 spot.panFine=17 spot.position=72,63 spot.tiltFine=90 strip.rgbColour=#4f720a
+hex.dimmer=125 hex.rgbColour=#7f607f;w140;uv25 hex.uv=25 hex.white=140 orbit.dimmer=160 orbit.strobe=255 robe.dimmer=25 robe.iris=20 spot.dimmer=71 spot.panFine=17 spot.position=70,61 spot.tiltFine=90 strip.rgbColour=#4b7609
+hex.dimmer=121 hex.rgbColour=#7f607f;w140;uv24 hex.uv=24 hex.white=140 orbit.dimmer=163 orbit.strobe=255 robe.dimmer=24 robe.iris=20 spot.dimmer=68 spot.panFine=17 spot.position=67,59 spot.tiltFine=90 strip.rgbColour=#487b09
+hex.dimmer=118 hex.rgbColour=#7f607f;w140;uv23 hex.uv=23 hex.white=140 orbit.dimmer=166 orbit.strobe=255 robe.dimmer=23 robe.iris=20 spot.dimmer=66 spot.panFine=17 spot.position=65,57 spot.tiltFine=90 strip.rgbColour=#468008
+hex.dimmer=115 hex.rgbColour=#7f607f;w140;uv22 hex.uv=22 hex.white=140 orbit.dimmer=170 orbit.strobe=251 robe.dimmer=22 robe.iris=20 spot.dimmer=63 spot.panFine=17 spot.position=62,55 spot.tiltFine=90 strip.rgbColour=#438508
+hex.dimmer=111 hex.rgbColour=#7f607f;w140;uv21 hex.uv=21 hex.white=140 orbit.dimmer=173 orbit.strobe=251 robe.dimmer=21 robe.iris=240 spot.dimmer=61 spot.panFine=17 spot.position=60,52 spot.tiltFine=90 strip.rgbColour=#408907
+hex.dimmer=108 hex.rgbColour=#7f607f;w140;uv20 hex.uv=20 hex.white=140 orbit.dimmer=176 orbit.strobe=251 robe.dimmer=20 robe.iris=240 spot.dimmer=58 spot.panFine=17 spot.position=57,50 spot.tiltFine=90 strip.rgbColour=#3d8e06
+hex.dimmer=104 hex.rgbColour=#7f607f;w140;uv19 hex.uv=19 hex.white=140 orbit.dimmer=179 orbit.strobe=251 robe.dimmer=19 robe.iris=240 spot.dimmer=56 spot.panFine=17 spot.position=55,48 spot.tiltFine=90 strip.rgbColour=#3a9306
+hex.dimmer=101 hex.rgbColour=#7f607f;w140;uv18 hex.uv=18 hex.white=140 orbit.dimmer=182 orbit.strobe=250 robe.dimmer=18 robe.iris=240 spot.dimmer=53 spot.panFine=17 spot.position=52,46 spot.tiltFine=90 strip.rgbColour=#379705
+hex.dimmer=98 hex.rgbColour=#7f607f;w140;uv18 hex.uv=18 hex.white=140 orbit.dimmer=186 orbit.strobe=250 robe.dimmer=18 robe.iris=240 spot.dimmer=51 spot.panFine=17 spot.position=50,44 spot.tiltFine=90 strip.rgbColour=#349c05
+hex.dimmer=95 hex.rgbColour=#7f607f;w140;uv17 hex.uv=17 hex.white=140 orbit.dimmer=176 orbit.strobe=120 robe.dimmer=17 robe.iris=240 spot.dimmer=48 spot.panFine=17 spot.position=53,47 spot.tiltFine=90 strip.rgbColour=#329505
+hex.dimmer=92 hex.rgbColour=#7f607f;w140;uv16 hex.uv=16 hex.white=140 orbit.dimmer=167 orbit.strobe=120 robe.dimmer=16 robe.iris=240 spot.dimmer=45 spot.panFine=17 spot.position=57,50 spot.tiltFine=90 strip.rgbColour=#308e06
+hex.dimmer=89 hex.rgbColour=#7f607f;w140;uv15 hex.uv=15 hex.white=140 orbit.dimmer=158 orbit.strobe=120 robe.dimmer=15 robe.iris=240 spot.dimmer=43 spot.panFine=17 spot.position=61,53 spot.tiltFine=90 strip.rgbColour=#2e8706
+hex.dimmer=86 hex.rgbColour=#7f607f;w140;uv14 hex.uv=14 hex.white=140 orbit.dimmer=148 orbit.strobe=120 robe.dimmer=14 robe.iris=240 spot.dimmer=40 spot.panFine=17 spot.position=65,57 spot.tiltFine=90 strip.rgbColour=#2b7f07
+hex.dimmer=82 hex.rgbColour=#7f607f;w140;uv13 hex.uv=13 hex.white=140 orbit.dimmer=139 orbit.strobe=120 robe.dimmer=13 robe.iris=240 spot.dimmer=38 spot.panFine=17 spot.position=68,60 spot.tiltFine=90 strip.rgbColour=#297807
+hex.dimmer=78 hex.rgbColour=#7f607f;w140;uv12 hex.uv=12 hex.white=140 orbit.dimmer=130 orbit.strobe=120 robe.dimmer=12 robe.iris=240 spot.dimmer=35 spot.panFine=17 spot.position=72,63 spot.tiltFine=90 strip.rgbColour=#267007
+hex.dimmer=74 hex.rgbColour=#7f607f;w140;uv11 hex.uv=11 hex.white=140 orbit.dimmer=120 orbit.strobe=120 robe.dimmer=11 robe.iris=240 spot.dimmer=33 spot.panFine=17 spot.position=76,67 spot.tiltFine=90 strip.rgbColour=#246907
+hex.dimmer=70 hex.rgbColour=#7f607f;w140;uv10 hex.uv=10 hex.white=140 orbit.dimmer=111 orbit.strobe=120 robe.dimmer=10 robe.iris=240 spot.dimmer=30 spot.panFine=17 spot.position=80,70 spot.tiltFine=90 strip.rgbColour=#216107
+hex.dimmer=65 hex.rgbColour=#7f607f;w140;uv9 hex.uv=9 hex.white=140 orbit.dimmer=102 orbit.strobe=120 robe.dimmer=9 robe.iris=240 spot.dimmer=28 spot.panFine=17 spot.position=83,73 spot.tiltFine=90 strip.rgbColour=#1f5907
+hex.dimmer=61 hex.rgbColour=#7f607f;w140;uv9 hex.uv=9 hex.white=140 orbit.dimmer=93 orbit.strobe=120 robe.dimmer=9 robe.iris=240 spot.dimmer=25 spot.panFine=17 spot.position=87,77 spot.tiltFine=90 strip.rgbColour=#1c5107
+hex.dimmer=55 hex.rgbColour=#7f607f;w140;uv8 hex.uv=8 hex.white=140 orbit.dimmer=83 orbit.strobe=120 robe.dimmer=8 robe.iris=240 spot.dimmer=22 spot.panFine=17 spot.position=91,80 spot.tiltFine=90 strip.rgbColour=#194907
+hex.dimmer=50 hex.rgbColour=#7f607f;w140;uv7 hex.uv=7 hex.white=140 orbit.dimmer=74 orbit.strobe=120 robe.dimmer=7 robe.iris=240 spot.dimmer=20 spot.panFine=17 spot.position=95,83 spot.tiltFine=90 strip.rgbColour=#174106
+hex.dimmer=44 hex.rgbColour=#7f607f;w140;uv6 hex.uv=6 hex.white=140 orbit.dimmer=65 orbit.strobe=120 robe.dimmer=6 robe.iris=240 spot.dimmer=17 spot.panFine=17 spot.position=98,86 spot.tiltFine=90 strip.rgbColour=#143905
+hex.dimmer=39 hex.rgbColour=#7f607f;w140;uv5 hex.uv=5 hex.white=140 orbit.dimmer=55 orbit.strobe=120 robe.dimmer=5 robe.iris=240 spot.dimmer=15 spot.panFine=17 spot.position=102,90 spot.tiltFine=90 strip.rgbColour=#113105
+hex.dimmer=33 hex.rgbColour=#7f607f;w140;uv4 hex.uv=4 hex.white=140 orbit.dimmer=46 orbit.strobe=120 robe.dimmer=4 robe.iris=240 spot.dimmer=12 spot.panFine=17 spot.position=106,93 spot.tiltFine=90 strip.rgbColour=#0f2904
+hex.dimmer=26 hex.rgbColour=#7f607f;w140;uv3 hex.uv=3 hex.white=140 orbit.dimmer=37 orbit.strobe=120 robe.dimmer=3 robe.iris=240 spot.dimmer=10 spot.panFine=17 spot.position=110,96 spot.tiltFine=90 strip.rgbColour=#0b2104
+hex.dimmer=20 hex.rgbColour=#7f607f;w140;uv2 hex.uv=2 hex.white=140 orbit.dimmer=27 orbit.strobe=120 robe.dimmer=2 robe.iris=240 spot.dimmer=7 spot.panFine=17 spot.position=113,100 spot.tiltFine=90 strip.rgbColour=#081802
+hex.dimmer=13 hex.rgbColour=#7f607f;w140;uv1 hex.uv=1 hex.white=140 orbit.dimmer=18 orbit.strobe=120 robe.dimmer=1 robe.iris=240 spot.dimmer=5 spot.panFine=17 spot.position=117,103 spot.tiltFine=90 strip.rgbColour=#051001
+hex.dimmer=6 hex.rgbColour=#7f607f;w140 hex.uv=0 hex.white=140 orbit.dimmer=9 orbit.strobe=120 robe.dimmer=0 robe.iris=240 spot.dimmer=2 spot.panFine=17 spot.position=121,106 spot.tiltFine=90 strip.rgbColour=#020700
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+# SINE_IN_OUT group null
+hex.dimmer=200 hex.rgbColour=#fe7f00;w40;uv89 hex.uv=89 hex.white=40 orbit.dimmer=0 orbit.strobe=255 robe.dimmer=0 robe.iris=200 spot.dimmer=254 spot.panFine=75 spot.position=10,199 spot.tiltFine=210 strip.rgbColour=#202f3f
+hex.dimmer=200 hex.rgbColour=#fd7f01;w40;uv89 hex.uv=89 hex.white=40 orbit.dimmer=0 orbit.strobe=255 robe.dimmer=0 robe.iris=200 spot.dimmer=253 spot.panFine=249 spot.position=10,199 spot.tiltFine=74 strip.rgbColour=#202f3f
+hex.dimmer=200 hex.rgbColour=#fc7f02;w41;uv89 hex.uv=89 hex.white=41 orbit.dimmer=1 orbit.strobe=255 robe.dimmer=0 robe.iris=200 spot.dimmer=252 spot.panFine=26 spot.position=12,198 spot.tiltFine=104 strip.rgbColour=#212f3f
+hex.dimmer=200 hex.rgbColour=#fa7e04;w43;uv88 hex.uv=88 hex.white=43 orbit.dimmer=2 orbit.strobe=255 robe.dimmer=1 robe.iris=200 spot.dimmer=250 spot.panFine=173 spot.position=13,197 spot.tiltFine=45 strip.rgbColour=#232f3e
+hex.dimmer=200 hex.rgbColour=#f87e06;w44;uv87 hex.uv=87 hex.white=44 orbit.dimmer=4 orbit.strobe=255 robe.dimmer=2 robe.iris=200 spot.dimmer=248 spot.panFine=177 spot.position=15,195 spot.tiltFine=154 strip.rgbColour=#252e3e
+hex.dimmer=200 hex.rgbColour=#f67d08;w47;uv86 hex.uv=86 hex.white=47 orbit.dimmer=6 orbit.strobe=255 robe.dimmer=3 robe.iris=200 spot.dimmer=246 spot.panFine=35 spot.position=18,193 spot.tiltFine=177 strip.rgbColour=#272e3d
+hex.dimmer=200 hex.rgbColour=#f27c0c;w49;uv85 hex.uv=85 hex.white=49 orbit.dimmer=8 orbit.strobe=255 robe.dimmer=4 robe.iris=200 spot.dimmer=242 spot.panFine=2 spot.position=21,191 spot.tiltFine=115 strip.rgbColour=#2a2d3c
+hex.dimmer=200 hex.rgbColour=#ef7c0f;w52;uv84 hex.uv=84 hex.white=52 orbit.dimmer=11 orbit.strobe=255 robe.dimmer=5 robe.iris=200 spot.dimmer=239 spot.panFine=73 spot.position=24,188 spot.tiltFine=227 strip.rgbColour=#2d2d3c
+hex.dimmer=200 hex.rgbColour=#eb7b13;w55;uv82 hex.uv=82 hex.white=55 orbit.dimmer=14 orbit.strobe=255 robe.dimmer=7 robe.iris=200 spot.dimmer=235 spot.panFine=246 spot.position=27,186 spot.tiltFine=4 strip.rgbColour=#312c3b
+hex.dimmer=200 hex.rgbColour=#e67918;w59;uv81 hex.uv=81 hex.white=59 orbit.dimmer=17 orbit.strobe=255 robe.dimmer=8 robe.iris=200 spot.dimmer=230 spot.panFine=5 spot.position=32,182 spot.tiltFine=216 strip.rgbColour=#352b39
+hex.dimmer=200 hex.rgbColour=#e1781d;w62;uv79 hex.uv=79 hex.white=62 orbit.dimmer=20 orbit.strobe=255 robe.dimmer=10 robe.iris=200 spot.dimmer=225 spot.panFine=115 spot.position=36,179 spot.tiltFine=98 strip.rgbColour=#392a38
+hex.dimmer=200 hex.rgbColour=#dc7722;w67;uv77 hex.uv=77 hex.white=67 orbit.dimmer=24 orbit.strobe=255 robe.dimmer=12 robe.iris=200 spot.dimmer=220 spot.panFine=57 spot.position=41,175 spot.tiltFine=167 strip.rgbColour=#3e2937
+hex.dimmer=200 hex.rgbColour=#d67528;w71;uv75 hex.uv=75 hex.white=71 orbit.dimmer=28 orbit.strobe=255 robe.dimmer=14 robe.iris=200 spot.dimmer=214 spot.panFine=85 spot.position=46,171 spot.tiltFine=170 strip.rgbColour=#432835
+hex.dimmer=200 hex.rgbColour=#d0742e;w76;uv73 hex.uv=73 hex.white=76 orbit.dimmer=32 orbit.strobe=255 robe.dimmer=16 robe.iris=200 spot.dimmer=208 spot.panFine=192 spot.position=51,167 spot.tiltFine=110 strip.rgbColour=#482734
+hex.dimmer=200 hex.rgbColour=#ca7234;w81;uv71 hex.uv=71 hex.white=81 orbit.dimmer=37 orbit.strobe=255 robe.dimmer=18 robe.iris=200 spot.dimmer=202 spot.panFine=117 spot.position=57,162 spot.tiltFine=249 strip.rgbColour=#4d2632
+hex.dimmer=200 hex.rgbColour=#c3713b;w86;uv69 hex.uv=69 hex.white=86 orbit.dimmer=41 orbit.strobe=255 robe.dimmer=20 robe.iris=200 spot.dimmer=195 spot.panFine=110 spot.position=63,158 spot.tiltFine=78 strip.rgbColour=#532431
+hex.dimmer=200 hex.rgbColour=#bc6f42;w91;uv66 hex.uv=66 hex.white=91 orbit.dimmer=46 orbit.strobe=255 robe.dimmer=23 robe.iris=200 spot.dimmer=188 spot.panFine=165 spot.position=69,153 spot.tiltFine=114 strip.rgbColour=#59232f
+hex.dimmer=200 hex.rgbColour=#b56d49;w97;uv64 hex.uv=64 hex.white=97 orbit.dimmer=51 orbit.strobe=255 robe.dimmer=25 robe.iris=200 spot.dimmer=181 spot.panFine=21 spot.position=76,148 spot.tiltFine=107 strip.rgbColour=#60222d
+hex.dimmer=200 hex.rgbColour=#ae6b50;w103;uv61 hex.uv=61 hex.white=103 orbit.dimmer=56 orbit.strobe=255 robe.dimmer=28 robe.iris=200 spot.dimmer=174 spot.panFine=182 spot.position=82,143 spot.tiltFine=62 strip.rgbColour=#66202b
+hex.dimmer=200 hex.rgbColour=#a66958;w109;uv58 hex.uv=58 hex.white=109 orbit.dimmer=62 orbit.strobe=255 robe.dimmer=31 robe.iris=200 spot.dimmer=166 spot.panFine=129 spot.position=89,137 spot.tiltFine=238 strip.rgbColour=#6d1f29
+hex.dimmer=200 hex.rgbColour=#9f675f;w115;uv56 hex.uv=56 hex.white=115 orbit.dimmer=67 orbit.strobe=255 robe.dimmer=33 robe.iris=200 spot.dimmer=159 spot.panFine=113 spot.position=96,132 spot.tiltFine=131 strip.rgbColour=#731d27
+hex.dimmer=200 hex.rgbColour=#976567;w121;uv53 hex.uv=53 hex.white=121 orbit.dimmer=73 orbit.strobe=255 robe.dimmer=36 robe.iris=200 spot.dimmer=151 spot.panFine=125 spot.position=103,127 spot.tiltFine=1 strip.rgbColour=#7a1c25
+hex.dimmer=200 hex.rgbColour=#8f646f;w127;uv50 hex.uv=50 hex.white=127 orbit.dimmer=78 orbit.strobe=255 robe.dimmer=39 robe.iris=200 spot.dimmer=143 spot.panFine=159 spot.position=110,121 spot.tiltFine=111 strip.rgbColour=#811b24
+hex.dimmer=200 hex.rgbColour=#876277;w133;uv47 hex.uv=47 hex.white=133 orbit.dimmer=84 orbit.strobe=255 robe.dimmer=42 robe.iris=200 spot.dimmer=135 spot.panFine=208 spot.position=117,115 spot.tiltFine=208 strip.rgbColour=#881922
+hex.dimmer=200 hex.rgbColour=#7f607f;w140;uv45 hex.uv=45 hex.white=140 orbit.dimmer=90 orbit.strobe=255 robe.dimmer=45 robe.iris=200 spot.dimmer=127 spot.panFine=8 spot.position=125,110 spot.tiltFine=45 strip.rgbColour=#8f1820
+hex.dimmer=199 hex.rgbColour=#7f607f;w140;uv44 hex.uv=44 hex.white=140 orbit.dimmer=90 orbit.strobe=255 robe.dimmer=44 robe.iris=200 spot.dimmer=126 spot.panFine=232 spot.position=124,110 spot.tiltFine=17 strip.rgbColour=#8e181f
+hex.dimmer=199 hex.rgbColour=#7f607f;w140;uv44 hex.uv=44 hex.white=140 orbit.dimmer=90 orbit.strobe=255 robe.dimmer=44 robe.iris=200 spot.dimmer=126 spot.panFine=137 spot.position=124,109 spot.tiltFine=189 strip.rgbColour=#8e181f
+hex.dimmer=198 hex.rgbColour=#7f607f;w140;uv44 hex.uv=44 hex.white=140 orbit.dimmer=91 orbit.strobe=255 robe.dimmer=44 robe.iris=200 spot.dimmer=125 spot.panFine=236 spot.position=123,109 spot.tiltFine=51 strip.rgbColour=#8d1a1f
+hex.dimmer=197 hex.rgbColour=#7f607f;w140;uv44 hex.uv=44 hex.white=140 orbit.dimmer=92 orbit.strobe=255 robe.dimmer=44 robe.iris=200 spot.dimmer=125 spot.panFine=17 spot.position=123,108 spot.tiltFine=113 strip.rgbColour=#8c1b1f
+hex.dimmer=195 hex.rgbColour=#7f607f;w140;uv43 hex.uv=43 hex.white=140 orbit.dimmer=93 orbit.strobe=255 robe.dimmer=43 robe.iris=200 spot.dimmer=123 spot.panFine=248 spot.position=121,107 spot.tiltFine=122 strip.rgbColour=#8b1d1f
+hex.dimmer=194 hex.rgbColour=#7f607f;w140;uv43 hex.uv=43 hex.white=140 orbit.dimmer=95 orbit.strobe=255 robe.dimmer=43 robe.iris=200 spot.dimmer=122 spot.panFine=164 spot.position=120,106 spot.tiltFine=78 strip.rgbColour=#89201e
+hex.dimmer=191 hex.rgbColour=#7f607f;w140;uv42 hex.uv=42 hex.white=140 orbit.dimmer=97 orbit.strobe=255 robe.dimmer=42 robe.iris=200 spot.dimmer=120 spot.panFine=20 spot.position=119,104 spot.tiltFine=238 strip.rgbColour=#88221e
+hex.dimmer=189 hex.rgbColour=#7f607f;w140;uv42 hex.uv=42 hex.white=140 orbit.dimmer=99 orbit.strobe=255 robe.dimmer=42 robe.iris=200 spot.dimmer=119 spot.panFine=76 spot.position=117,103 spot.tiltFine=92 strip.rgbColour=#86261e
+hex.dimmer=186 hex.rgbColour=#7f607f;w140;uv41 hex.uv=41 hex.white=140 orbit.dimmer=102 orbit.strobe=255 robe.dimmer=41 robe.iris=200 spot.dimmer=117 spot.panFine=76 spot.position=115,101 spot.tiltFine=153 strip.rgbColour=#83291d
+hex.dimmer=183 hex.rgbColour=#7f607f;w140;uv40 hex.uv=40 hex.white=140 orbit.dimmer=105 orbit.strobe=255 robe.dimmer=40 robe.iris=200 spot.dimmer=114 spot.panFine=23 spot.position=113,99 spot.tiltFine=167 strip.rgbColour=#812e1c
+hex.dimmer=180 hex.rgbColour=#7f607f;w140;uv39 hex.uv=39 hex.white=140 orbit.dimmer=108 orbit.strobe=255 robe.dimmer=39 robe.iris=200 spot.dimmer=112 spot.panFine=175 spot.position=110,97 spot.tiltFine=136 strip.rgbColour=#7e321c
+hex.dimmer=176 hex.rgbColour=#7f607f;w140;uv38 hex.uv=38 hex.white=140 orbit.dimmer=111 orbit.strobe=255 robe.dimmer=38 robe.iris=200 spot.dimmer=109 spot.panFine=22 spot.position=108,95 spot.tiltFine=62 strip.rgbColour=#7b371b
+hex.dimmer=173 hex.rgbColour=#7f607f;w140;uv37 hex.uv=37 hex.white=140 orbit.dimmer=115 orbit.strobe=255 robe.dimmer=37 robe.iris=200 spot.dimmer=106 spot.panFine=79 spot.position=105,92 spot.tiltFine=204 strip.rgbColour=#783c1a
+hex.dimmer=169 hex.rgbColour=#7f607f;w140;uv36 hex.uv=36 hex.white=140 orbit.dimmer=119 orbit.strobe=255 robe.dimmer=36 robe.iris=200 spot.dimmer=103 spot.panFine=93 spot.position=102,90 spot.tiltFine=51 strip.rgbColour=#75411a
+hex.dimmer=164 hex.rgbColour=#7f607f;w140;uv35 hex.uv=35 hex.white=140 orbit.dimmer=122 orbit.strobe=255 robe.dimmer=35 robe.iris=200 spot.dimmer=100 spot.panFine=66 spot.position=99,87 spot.tiltFine=119 strip.rgbColour=#714719
+hex.dimmer=160 hex.rgbColour=#7f607f;w140;uv34 hex.uv=34 hex.white=140 orbit.dimmer=127 orbit.strobe=255 robe.dimmer=34 robe.iris=200 spot.dimmer=97 spot.panFine=3 spot.position=96,84 spot.tiltFine=154 strip.rgbColour=#6d4d18
+hex.dimmer=155 hex.rgbColour=#7f607f;w140;uv33 hex.uv=33 hex.white=140 orbit.dimmer=131 orbit.strobe=255 robe.dimmer=33 robe.iris=200 spot.dimmer=94 spot.panFine=161 spot.position=92,81 spot.tiltFine=160 strip.rgbColour=#695317
+hex.dimmer=151 hex.rgbColour=#7f607f;w140;uv32 hex.uv=32 hex.white=140 orbit.dimmer=135 orbit.strobe=255 robe.dimmer=32 robe.iris=200 spot.dimmer=90 spot.panFine=34 spot.position=89,78 spot.tiltFine=139 strip.rgbColour=#655a16
+hex.dimmer=146 hex.rgbColour=#7f607f;w140;uv30 hex.uv=30 hex.white=140 orbit.dimmer=140 orbit.strobe=255 robe.dimmer=30 robe.iris=200 spot.dimmer=86 spot.panFine=135 spot.position=85,75 spot.tiltFine=93 strip.rgbColour=#616015
+hex.dimmer=141 hex.rgbColour=#7f607f;w140;uv29 hex.uv=29 hex.white=140 orbit.dimmer=145 orbit.strobe=255 robe.dimmer=29 robe.iris=200 spot.dimmer=83 spot.panFine=213 spot.position=81,72 spot.tiltFine=28 strip.rgbColour=#5d6714
+hex.dimmer=136 hex.rgbColour=#7f607f;w140;uv28 hex.uv=28 hex.white=140 orbit.dimmer=150 orbit.strobe=255 robe.dimmer=28 robe.iris=200 spot.dimmer=79 spot.panFine=16 spot.position=78,68 spot.tiltFine=201 strip.rgbColour=#596e13
+hex.dimmer=130 hex.rgbColour=#7f607f;w140;uv26 hex.uv=26 hex.white=140 orbit.dimmer=155 orbit.strobe=255 robe.dimmer=26 robe.iris=200 spot.dimmer=75 spot.panFine=58 spot.position=74,65 spot.tiltFine=105 strip.rgbColour=#547512
+hex.dimmer=125 hex.rgbColour=#7f607f;w140;uv25 hex.uv=25 hex.white=140 orbit.dimmer=159 orbit.strobe=255 robe.dimmer=25 robe.iris=200 spot.dimmer=71 spot.panFine=89 spot.position=70,61 spot.tiltFine=254 strip.rgbColour=#507d12
+hex.dimmer=120 hex.rgbColour=#7f607f;w140;uv23 hex.uv=23 hex.white=140 orbit.dimmer=164 orbit.strobe=255 robe.dimmer=23 robe.iris=200 spot.dimmer=67 spot.panFine=112 spot.position=66,58 spot.tiltFine=140 strip.rgbColour=#4b8411
+hex.dimmer=115 hex.rgbColour=#7f607f;w140;uv22 hex.uv=22 hex.white=140 orbit.dimmer=170 orbit.strobe=251 robe.dimmer=22 robe.iris=200 spot.dimmer=63 spot.panFine=132 spot.position=62,55 spot.tiltFine=22 strip.rgbColour=#478b10
+hex.dimmer=109 hex.rgbColour=#7f607f;w140;uv21 hex.uv=21 hex.white=140 orbit.dimmer=175 orbit.strobe=251 robe.dimmer=21 robe.iris=240 spot.dimmer=59 spot.panFine=151 spot.position=58,51 spot.tiltFine=160 strip.rgbColour=#43920e
+hex.dimmer=104 hex.rgbColour=#7f607f;w140;uv19 hex.uv=19 hex.white=140 orbit.dimmer=180 orbit.strobe=251 robe.dimmer=19 robe.iris=240 spot.dimmer=55 spot.panFine=174 spot.position=54,48 spot.tiltFine=46 strip.rgbColour=#3e990d
+hex.dimmer=99 hex.rgbColour=#7f607f;w140;uv18 hex.uv=18 hex.white=140 orbit.dimmer=184 orbit.strobe=250 robe.dimmer=18 robe.iris=240 spot.dimmer=51 spot.panFine=205 spot.position=50,44 spot.tiltFine=195 strip.rgbColour=#3aa10d
+hex.dimmer=93 hex.rgbColour=#7f607f;w140;uv16 hex.uv=16 hex.white=140 orbit.dimmer=189 orbit.strobe=250 robe.dimmer=16 robe.iris=240 spot.dimmer=47 spot.panFine=247 spot.position=46,41 spot.tiltFine=99 strip.rgbColour=#35a80c
+hex.dimmer=88 hex.rgbColour=#7f607f;w140;uv15 hex.uv=15 hex.white=140 orbit.dimmer=194 orbit.strobe=250 robe.dimmer=15 robe.iris=240 spot.dimmer=43 spot.panFine=50 spot.position=43,38 spot.tiltFine=16 strip.rgbColour=#31af0b
+hex.dimmer=84 hex.rgbColour=#7f607f;w140;uv14 hex.uv=14 hex.white=140 orbit.dimmer=184 orbit.strobe=120 robe.dimmer=14 robe.iris=240 spot.dimmer=41 spot.panFine=73 spot.position=47,41 spot.tiltFine=171 strip.rgbColour=#2ea60a
+hex.dimmer=79 hex.rgbColour=#7f607f;w140;uv13 hex.uv=13 hex.white=140 orbit.dimmer=175 orbit.strobe=120 robe.dimmer=13 robe.iris=240 spot.dimmer=39 spot.panFine=97 spot.position=51,45 spot.tiltFine=70 strip.rgbColour=#2c9d09
+hex.dimmer=75 hex.rgbColour=#7f607f;w140;uv13 hex.uv=13 hex.white=140 orbit.dimmer=165 orbit.strobe=120 robe.dimmer=13 robe.iris=240 spot.dimmer=37 spot.panFine=120 spot.position=55,48 spot.tiltFine=225 strip.rgbColour=#299409
+hex.dimmer=70 hex.rgbColour=#7f607f;w140;uv12 hex.uv=12 hex.white=140 orbit.dimmer=155 orbit.strobe=120 robe.dimmer=12 robe.iris=240 spot.dimmer=35 spot.panFine=144 spot.position=59,52 spot.tiltFine=124 strip.rgbColour=#278b08
+hex.dimmer=66 hex.rgbColour=#7f607f;w140;uv11 hex.uv=11 hex.white=140 orbit.dimmer=146 orbit.strobe=120 robe.dimmer=11 robe.iris=240 spot.dimmer=32 spot.panFine=167 spot.position=63,56 spot.tiltFine=23 strip.rgbColour=#248308
+hex.dimmer=62 hex.rgbColour=#7f607f;w140;uv10 hex.uv=10 hex.white=140 orbit.dimmer=136 orbit.strobe=120 robe.dimmer=10 robe.iris=240 spot.dimmer=30 spot.panFine=191 spot.position=67,59 spot.tiltFine=178 strip.rgbColour=#227a07
+hex.dimmer=57 hex.rgbColour=#7f607f;w140;uv10 hex.uv=10 hex.white=140 orbit.dimmer=126 orbit.strobe=120 robe.dimmer=10 robe.iris=240 spot.dimmer=28 spot.panFine=214 spot.position=71,63 spot.tiltFine=77 strip.rgbColour=#1f7106
+hex.dimmer=53 hex.rgbColour=#7f607f;w140;uv9 hex.uv=9 hex.white=140 orbit.dimmer=116 orbit.strobe=120 robe.dimmer=9 robe.iris=240 spot.dimmer=26 spot.panFine=238 spot.position=75,66 spot.tiltFine=232 strip.rgbColour=#1d6806
+hex.dimmer=48 hex.rgbColour=#7f607f;w140;uv8 hex.uv=8 hex.white=140 orbit.dimmer=107 orbit.strobe=120 robe.dimmer=8 robe.iris=240 spot.dimmer=24 spot.panFine=5 spot.position=80,70 spot.tiltFine=131 strip.rgbColour=#1a6005
+hex.dimmer=44 hex.rgbColour=#7f607f;w140;uv7 hex.uv=7 hex.white=140 orbit.dimmer=97 orbit.strobe=120 robe.dimmer=7 robe.iris=240 spot.dimmer=21 spot.panFine=29 spot.position=84,74 spot.tiltFine=30 strip.rgbColour=#185705
+hex.dimmer=39 hex.rgbColour=#7f607f;w140;uv6 hex.uv=6 hex.white=140 orbit.dimmer=87 orbit.strobe=120 robe.dimmer=6 robe.iris=240 spot.dimmer=19 spot.panFine=52 spot.position=88,77 spot.tiltFine=185 strip.rgbColour=#154e04
+hex.dimmer=35 hex.rgbColour=#7f607f;w140;uv6 hex.uv=6 hex.white=140 orbit.dimmer=77 orbit.strobe=120 robe.dimmer=6 robe.iris=240 spot.dimmer=17 spot.panFine=76 spot.position=92,81 spot.tiltFine=84 strip.rgbColour=#134503
+hex.dimmer=31 hex.rgbColour=#7f607f;w140;uv5 hex.uv=5 hex.white=140 orbit.dimmer=68 orbit.strobe=120 robe.dimmer=5 robe.iris=240 spot.dimmer=15 spot.panFine=99 spot.position=96,84 spot.tiltFine=239 strip.rgbColour=#103c03
+hex.dimmer=26 hex.rgbColour=#7f607f;w140;uv4 hex.uv=4 hex.white=140 orbit.dimmer=58 orbit.strobe=120 robe.dimmer=4 robe.iris=240 spot.dimmer=13 spot.panFine=123 spot.position=100,88 spot.tiltFine=138 strip.rgbColour=#0e3403
+hex.dimmer=22 hex.rgbColour=#7f607f;w140;uv3 hex.uv=3 hex.white=140 orbit.dimmer=48 orbit.strobe=120 robe.dimmer=3 robe.iris=240 spot.dimmer=10 spot.panFine=146 spot.position=104,92 spot.tiltFine=37 strip.rgbColour=#0b2b02
+hex.dimmer=17 hex.rgbColour=#7f607f;w140;uv3 hex.uv=3 hex.white=140 orbit.dimmer=38 orbit.strobe=120 robe.dimmer=3 robe.iris=240 spot.dimmer=8 spot.panFine=170 spot.position=108,95 spot.tiltFine=192 strip.rgbColour=#092201
+hex.dimmer=13 hex.rgbColour=#7f607f;w140;uv2 hex.uv=2 hex.white=140 orbit.dimmer=29 orbit.strobe=120 robe.dimmer=2 robe.iris=240 spot.dimmer=6 spot.panFine=193 spot.position=112,99 spot.tiltFine=91 strip.rgbColour=#071900
+hex.dimmer=8 hex.rgbColour=#7f607f;w140;uv1 hex.uv=1 hex.white=140 orbit.dimmer=19 orbit.strobe=120 robe.dimmer=1 robe.iris=240 spot.dimmer=4 spot.panFine=217 spot.position=116,102 spot.tiltFine=246 strip.rgbColour=#041000
+hex.dimmer=4 hex.rgbColour=#7f607f;w140 hex.uv=0 hex.white=140 orbit.dimmer=9 orbit.strobe=120 robe.dimmer=0 robe.iris=240 spot.dimmer=2 spot.panFine=240 spot.position=120,106 spot.tiltFine=145 strip.rgbColour=#010800
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+# SINE_IN_OUT group 2
+hex.dimmer=200 hex.rgbColour=#fe7f00;w40;uv89 hex.uv=89 hex.white=40 orbit.dimmer=0 orbit.strobe=255 robe.dimmer=0 robe.iris=200 spot.dimmer=254 spot.panFine=17 spot.position=10,199 spot.tiltFine=90 strip.rgbColour=#202f3f
+hex.dimmer=200 hex.rgbColour=#fd7f01;w40;uv89 hex.uv=89 hex.white=40 orbit.dimmer=0 orbit.strobe=255 robe.dimmer=0 robe.iris=200 spot.dimmer=253 spot.panFine=17 spot.position=10,199 spot.tiltFine=90 strip.rgbColour=#202f3f
+hex.dimmer=200 hex.rgbColour=#fc7f02;w41;uv89 hex.uv=89 hex.white=41 orbit.dimmer=1 orbit.strobe=255 robe.dimmer=0 robe.iris=200 spot.dimmer=252 spot.panFine=17 spot.position=12,198 spot.tiltFine=90 strip.rgbColour=#212f3f
+hex.dimmer=200 hex.rgbColour=#fa7e04;w43;uv88 hex.uv=88 hex.white=43 orbit.dimmer=2 orbit.strobe=255 robe.dimmer=1 robe.iris=200 spot.dimmer=250 spot.panFine=17 spot.position=13,197 spot.tiltFine=90 strip.rgbColour=#232f3e
+hex.dimmer=200 hex.rgbColour=#f87e06;w44;uv87 hex.uv=87 hex.white=44 orbit.dimmer=4 orbit.strobe=255 robe.dimmer=2 robe.iris=200 spot.dimmer=248 spot.panFine=17 spot.position=15,195 spot.tiltFine=90 strip.rgbColour=#252e3e
+hex.dimmer=200 hex.rgbColour=#f67d08;w47;uv86 hex.uv=86 hex.white=47 orbit.dimmer=6 orbit.strobe=255 robe.dimmer=3 robe.iris=200 spot.dimmer=246 spot.panFine=17 spot.position=18,193 spot.tiltFine=90 strip.rgbColour=#272e3d
+hex.dimmer=200 hex.rgbColour=#f27c0c;w49;uv85 hex.uv=85 hex.white=49 orbit.dimmer=8 orbit.strobe=255 robe.dimmer=4 robe.iris=200 spot.dimmer=242 spot.panFine=17 spot.position=20,191 spot.tiltFine=90 strip.rgbColour=#2a2d3c
+hex.dimmer=200 hex.rgbColour=#ef7c0f;w52;uv84 hex.uv=84 hex.white=52 orbit.dimmer=11 orbit.strobe=255 robe.dimmer=5 robe.iris=200 spot.dimmer=239 spot.panFine=17 spot.position=24,188 spot.tiltFine=90 strip.rgbColour=#2d2d3c
+hex.dimmer=200 hex.rgbColour=#eb7b13;w55;uv82 hex.uv=82 hex.white=55 orbit.dimmer=14 orbit.strobe=255 robe.dimmer=7 robe.iris=200 spot.dimmer=235 spot.panFine=17 spot.position=27,185 spot.tiltFine=90 strip.rgbColour=#312c3b
+hex.dimmer=200 hex.rgbColour=#e67918;w59;uv81 hex.uv=81 hex.white=59 orbit.dimmer=17 orbit.strobe=255 robe.dimmer=8 robe.iris=200 spot.dimmer=230 spot.panFine=17 spot.position=31,182 spot.tiltFine=90 strip.rgbColour=#352b39
+hex.dimmer=200 hex.rgbColour=#e1781d;w62;uv79 hex.uv=79 hex.white=62 orbit.dimmer=20 orbit.strobe=255 robe.dimmer=10 robe.iris=200 spot.dimmer=225 spot.panFine=17 spot.position=36,179 spot.tiltFine=90 strip.rgbColour=#392a38
+hex.dimmer=200 hex.rgbColour=#dc7722;w67;uv77 hex.uv=77 hex.white=67 orbit.dimmer=24 orbit.strobe=255 robe.dimmer=12 robe.iris=200 spot.dimmer=220 spot.panFine=17 spot.position=41,175 spot.tiltFine=90 strip.rgbColour=#3e2937
+hex.dimmer=200 hex.rgbColour=#d67528;w71;uv75 hex.uv=75 hex.white=71 orbit.dimmer=28 orbit.strobe=255 robe.dimmer=14 robe.iris=200 spot.dimmer=214 spot.panFine=17 spot.position=46,171 spot.tiltFine=90 strip.rgbColour=#432835
+hex.dimmer=200 hex.rgbColour=#d0742e;w76;uv73 hex.uv=73 hex.white=76 orbit.dimmer=32 orbit.strobe=255 robe.dimmer=16 robe.iris=200 spot.dimmer=208 spot.panFine=17 spot.position=51,167 spot.tiltFine=90 strip.rgbColour=#482734
+hex.dimmer=200 hex.rgbColour=#ca7234;w81;uv71 hex.uv=71 hex.white=81 orbit.dimmer=37 orbit.strobe=255 robe.dimmer=18 robe.iris=200 spot.dimmer=202 spot.panFine=17 spot.position=57,162 spot.tiltFine=90 strip.rgbColour=#4d2632
+hex.dimmer=200 hex.rgbColour=#c3713b;w86;uv69 hex.uv=69 hex.white=86 orbit.dimmer=41 orbit.strobe=255 robe.dimmer=20 robe.iris=200 spot.dimmer=195 spot.panFine=17 spot.position=63,158 spot.tiltFine=90 strip.rgbColour=#532431
+hex.dimmer=200 hex.rgbColour=#bc6f42;w91;uv66 hex.uv=66 hex.white=91 orbit.dimmer=46 orbit.strobe=255 robe.dimmer=23 robe.iris=200 spot.dimmer=188 spot.panFine=17 spot.position=69,153 spot.tiltFine=90 strip.rgbColour=#59232f
+hex.dimmer=200 hex.rgbColour=#b56d49;w97;uv64 hex.uv=64 hex.white=97 orbit.dimmer=51 orbit.strobe=255 robe.dimmer=25 robe.iris=200 spot.dimmer=181 spot.panFine=17 spot.position=76,148 spot.tiltFine=90 strip.rgbColour=#60222d
+hex.dimmer=200 hex.rgbColour=#ae6b50;w103;uv61 hex.uv=61 hex.white=103 orbit.dimmer=56 orbit.strobe=255 robe.dimmer=28 robe.iris=200 spot.dimmer=174 spot.panFine=17 spot.position=82,143 spot.tiltFine=90 strip.rgbColour=#66202b
+hex.dimmer=200 hex.rgbColour=#a66958;w109;uv58 hex.uv=58 hex.white=109 orbit.dimmer=62 orbit.strobe=255 robe.dimmer=31 robe.iris=200 spot.dimmer=166 spot.panFine=17 spot.position=89,137 spot.tiltFine=90 strip.rgbColour=#6d1f29
+hex.dimmer=200 hex.rgbColour=#9f675f;w115;uv56 hex.uv=56 hex.white=115 orbit.dimmer=67 orbit.strobe=255 robe.dimmer=33 robe.iris=200 spot.dimmer=159 spot.panFine=17 spot.position=96,132 spot.tiltFine=90 strip.rgbColour=#731d27
+hex.dimmer=200 hex.rgbColour=#976567;w121;uv53 hex.uv=53 hex.white=121 orbit.dimmer=73 orbit.strobe=255 robe.dimmer=36 robe.iris=200 spot.dimmer=151 spot.panFine=17 spot.position=103,126 spot.tiltFine=90 strip.rgbColour=#7a1c25
+hex.dimmer=200 hex.rgbColour=#8f646f;w127;uv50 hex.uv=50 hex.white=127 orbit.dimmer=78 orbit.strobe=255 robe.dimmer=39 robe.iris=200 spot.dimmer=143 spot.panFine=17 spot.position=110,121 spot.tiltFine=90 strip.rgbColour=#811b24
+hex.dimmer=200 hex.rgbColour=#876277;w133;uv47 hex.uv=47 hex.white=133 orbit.dimmer=84 orbit.strobe=255 robe.dimmer=42 robe.iris=200 spot.dimmer=135 spot.panFine=17 spot.position=117,115 spot.tiltFine=90 strip.rgbColour=#881922
+hex.dimmer=200 hex.rgbColour=#7f607f;w140;uv45 hex.uv=45 hex.white=140 orbit.dimmer=90 orbit.strobe=255 robe.dimmer=45 robe.iris=200 spot.dimmer=127 spot.panFine=17 spot.position=124,110 spot.tiltFine=90 strip.rgbColour=#8f1820
+hex.dimmer=199 hex.rgbColour=#7f607f;w140;uv44 hex.uv=44 hex.white=140 orbit.dimmer=90 orbit.strobe=255 robe.dimmer=44 robe.iris=200 spot.dimmer=127 spot.panFine=17 spot.position=123,109 spot.tiltFine=90 strip.rgbColour=#8e171f
+hex.dimmer=199 hex.rgbColour=#7f607f;w140;uv44 hex.uv=44 hex.white=140 orbit.dimmer=90 orbit.strobe=255 robe.dimmer=44 robe.iris=200 spot.dimmer=126 spot.panFine=17 spot.position=123,109 spot.tiltFine=90 strip.rgbColour=#8d181f
+hex.dimmer=198 hex.rgbColour=#7f607f;w140;uv44 hex.uv=44 hex.white=140 orbit.dimmer=91 orbit.strobe=255 robe.dimmer=44 robe.iris=200 spot.dimmer=126 spot.panFine=17 spot.position=122,109 spot.tiltFine=90 strip.rgbColour=#8d191f
+hex.dimmer=197 hex.rgbColour=#7f607f;w140;uv44 hex.uv=44 hex.white=140 orbit.dimmer=92 orbit.strobe=255 robe.dimmer=44 robe.iris=200 spot.dimmer=125 spot.panFine=17 spot.position=122,108 spot.tiltFine=90 strip.rgbColour=#8c1a1e
+hex.dimmer=195 hex.rgbColour=#7f607f;w140;uv43 hex.uv=43 hex.white=140 orbit.dimmer=93 orbit.strobe=255 robe.dimmer=43 robe.iris=200 spot.dimmer=124 spot.panFine=17 spot.position=120,107 spot.tiltFine=90 strip.rgbColour=#8a1c1e
+hex.dimmer=194 hex.rgbColour=#7f607f;w140;uv43 hex.uv=43 hex.white=140 orbit.dimmer=95 orbit.strobe=255 robe.dimmer=43 robe.iris=200 spot.dimmer=123 spot.panFine=17 spot.position=119,106 spot.tiltFine=90 strip.rgbColour=#891e1d
+hex.dimmer=191 hex.rgbColour=#7f607f;w140;uv42 hex.uv=42 hex.white=140 orbit.dimmer=97 orbit.strobe=255 robe.dimmer=42 robe.iris=200 spot.dimmer=121 spot.panFine=17 spot.position=118,104 spot.tiltFine=90 strip.rgbColour=#87211c
+hex.dimmer=189 hex.rgbColour=#7f607f;w140;uv42 hex.uv=42 hex.white=140 orbit.dimmer=99 orbit.strobe=255 robe.dimmer=42 robe.iris=200 spot.dimmer=119 spot.panFine=17 spot.position=116,103 spot.tiltFine=90 strip.rgbColour=#85241c
+hex.dimmer=186 hex.rgbColour=#7f607f;w140;uv41 hex.uv=41 hex.white=140 orbit.dimmer=102 orbit.strobe=255 robe.dimmer=41 robe.iris=200 spot.dimmer=117 spot.panFine=17 spot.position=114,101 spot.tiltFine=90 strip.rgbColour=#82271b
+hex.dimmer=183 hex.rgbColour=#7f607f;w140;uv40 hex.uv=40 hex.white=140 orbit.dimmer=105 orbit.strobe=255 robe.dimmer=40 robe.iris=200 spot.dimmer=115 spot.panFine=17 spot.position=112,99 spot.tiltFine=90 strip.rgbColour=#7f2b19
+hex.dimmer=180 hex.rgbColour=#7f607f;w140;uv39 hex.uv=39 hex.white=140 orbit.dimmer=108 orbit.strobe=255 robe.dimmer=39 robe.iris=200 spot.dimmer=112 spot.panFine=17 spot.position=109,97 spot.tiltFine=90 strip.rgbColour=#7c2f18
+hex.dimmer=176 hex.rgbColour=#7f607f;w140;uv38 hex.uv=38 hex.white=140 orbit.dimmer=111 orbit.strobe=255 robe.dimmer=38 robe.iris=200 spot.dimmer=110 spot.panFine=17 spot.position=107,95 spot.tiltFine=90 strip.rgbColour=#793317
+hex.dimmer=173 hex.rgbColour=#7f607f;w140;uv37 hex.uv=37 hex.white=140 orbit.dimmer=115 orbit.strobe=255 robe.dimmer=37 robe.iris=200 spot.dimmer=107 spot.panFine=17 spot.position=104,92 spot.tiltFine=90 strip.rgbColour=#763816
+hex.dimmer=169 hex.rgbColour=#7f607f;w140;uv36 hex.uv=36 hex.white=140 orbit.dimmer=119 orbit.strobe=255 robe.dimmer=36 robe.iris=200 spot.dimmer=104 spot.panFine=17 spot.position=101,90 spot.tiltFine=90 strip.rgbColour=#723e15
+hex.dimmer=164 hex.rgbColour=#7f607f;w140;uv35 hex.uv=35 hex.white=140 orbit.dimmer=122 orbit.strobe=255 robe.dimmer=35 robe.iris=200 spot.dimmer=101 spot.panFine=17 spot.position=98,87 spot.tiltFine=90 strip.rgbColour=#6e4313
+hex.dimmer=160 hex.rgbColour=#7f607f;w140;uv34 hex.uv=34 hex.white=140 orbit.dimmer=127 orbit.strobe=255 robe.dimmer=34 robe.iris=200 spot.dimmer=97 spot.panFine=17 spot.position=95,84 spot.tiltFine=90 strip.rgbColour=#6a4812
+hex.dimmer=155 hex.rgbColour=#7f607f;w140;uv33 hex.uv=33 hex.white=140 orbit.dimmer=131 orbit.strobe=255 robe.dimmer=33 robe.iris=200 spot.dimmer=94 spot.panFine=17 spot.position=91,81 spot.tiltFine=90 strip.rgbColour=#664e11
+hex.dimmer=151 hex.rgbColour=#7f607f;w140;uv32 hex.uv=32 hex.white=140 orbit.dimmer=135 orbit.strobe=255 robe.dimmer=32 robe.iris=200 spot.dimmer=90 spot.panFine=17 spot.position=88,78 spot.tiltFine=90 strip.rgbColour=#615410
+hex.dimmer=146 hex.rgbColour=#7f607f;w140;uv30 hex.uv=30 hex.white=140 orbit.dimmer=140 orbit.strobe=255 robe.dimmer=30 robe.iris=200 spot.dimmer=87 spot.panFine=17 spot.position=84,75 spot.tiltFine=90 strip.rgbColour=#5e5b0e
+hex.dimmer=141 hex.rgbColour=#7f607f;w140;uv29 hex.uv=29 hex.white=140 orbit.dimmer=145 orbit.strobe=255 robe.dimmer=29 robe.iris=200 spot.dimmer=83 spot.panFine=17 spot.position=81,71 spot.tiltFine=90 strip.rgbColour=#59610d
+hex.dimmer=136 hex.rgbColour=#7f607f;w140;uv28 hex.uv=28 hex.white=140 orbit.dimmer=150 orbit.strobe=255 robe.dimmer=28 robe.iris=200 spot.dimmer=79 spot.panFine=17 spot.position=77,68 spot.tiltFine=90 strip.rgbColour=#55680c
+hex.dimmer=130 hex.rgbColour=#7f607f;w140;uv26 hex.uv=26 hex.white=140 orbit.dimmer=155 orbit.strobe=255 robe.dimmer=26 robe.iris=200 spot.dimmer=75 spot.panFine=17 spot.position=73,65 spot.tiltFine=90 strip.rgbColour=#506f0a
+hex.dimmer=125 hex.rgbColour=#7f607f;w140;uv25 hex.uv=25 hex.white=140 orbit.dimmer=159 orbit.strobe=255 robe.dimmer=25 robe.iris=200 spot.dimmer=71 spot.panFine=17 spot.position=69,61 spot.tiltFine=90 strip.rgbColour=#4c760a
+hex.dimmer=120 hex.rgbColour=#7f607f;w140;uv23 hex.uv=23 hex.white=140 orbit.dimmer=164 orbit.strobe=255 robe.dimmer=23 robe.iris=200 spot.dimmer=67 spot.panFine=17 spot.position=65,58 spot.tiltFine=90 strip.rgbColour=#477d09
+hex.dimmer=115 hex.rgbColour=#7f607f;w140;uv22 hex.uv=22 hex.white=140 orbit.dimmer=170 orbit.strobe=251 robe.dimmer=22 robe.iris=200 spot.dimmer=63 spot.panFine=17 spot.position=62,55 spot.tiltFine=90 strip.rgbColour=#438508
+hex.dimmer=109 hex.rgbColour=#7f607f;w140;uv21 hex.uv=21 hex.white=140 orbit.dimmer=175 orbit.strobe=251 robe.dimmer=21 robe.iris=240 spot.dimmer=59 spot.panFine=17 spot.position=58,51 spot.tiltFine=90 strip.rgbColour=#3e8b06
+hex.dimmer=104 hex.rgbColour=#7f607f;w140;uv19 hex.uv=19 hex.white=140 orbit.dimmer=180 orbit.strobe=251 robe.dimmer=19 robe.iris=240 spot.dimmer=55 spot.panFine=17 spot.position=54,48 spot.tiltFine=90 strip.rgbColour=#3a9305
+hex.dimmer=99 hex.rgbColour=#7f607f;w140;uv18 hex.uv=18 hex.white=140 orbit.dimmer=184 orbit.strobe=250 robe.dimmer=18 robe.iris=240 spot.dimmer=51 spot.panFine=17 spot.position=50,44 spot.tiltFine=90 strip.rgbColour=#359a05
+hex.dimmer=93 hex.rgbColour=#7f607f;w140;uv16 hex.uv=16 hex.white=140 orbit.dimmer=189 orbit.strobe=250 robe.dimmer=16 robe.iris=240 spot.dimmer=47 spot.panFine=17 spot.position=46,41 spot.tiltFine=90 strip.rgbColour=#31a204
+hex.dimmer=88 hex.rgbColour=#7f607f;w140;uv15 hex.uv=15 hex.white=140 orbit.dimmer=194 orbit.strobe=250 robe.dimmer=15 robe.iris=240 spot.dimmer=44 spot.panFine=17 spot.position=42,38 spot.tiltFine=90 strip.rgbColour=#2da903
+hex.dimmer=85 hex.rgbColour=#7f607f;w140;uv14 hex.uv=14 hex.white=140 orbit.dimmer=184 orbit.strobe=120 robe.dimmer=14 robe.iris=240 spot.dimmer=41 spot.panFine=17 spot.position=46,41 spot.tiltFine=90 strip.rgbColour=#2ba104
+hex.dimmer=82 hex.rgbColour=#7f607f;w140;uv13 hex.uv=13 hex.white=140 orbit.dimmer=175 orbit.strobe=120 robe.dimmer=13 robe.iris=240 spot.dimmer=39 spot.panFine=17 spot.position=50,45 spot.tiltFine=90 strip.rgbColour=#299804
+hex.dimmer=79 hex.rgbColour=#7f607f;w140;uv13 hex.uv=13 hex.white=140 orbit.dimmer=165 orbit.strobe=120 robe.dimmer=13 robe.iris=240 spot.dimmer=37 spot.panFine=17 spot.position=55,48 spot.tiltFine=90 strip.rgbColour=#279004
+hex.dimmer=75 hex.rgbColour=#7f607f;w140;uv12 hex.uv=12 hex.white=140 orbit.dimmer=155 orbit.strobe=120 robe.dimmer=12 robe.iris=240 spot.dimmer=35 spot.panFine=17 spot.position=59,52 spot.tiltFine=90 strip.rgbColour=#258804
+hex.dimmer=72 hex.rgbColour=#7f607f;w140;uv11 hex.uv=11 hex.white=140 orbit.dimmer=146 orbit.strobe=120 robe.dimmer=11 robe.iris=240 spot.dimmer=33 spot.panFine=17 spot.position=63,56 spot.tiltFine=90 strip.rgbColour=#238004
+hex.dimmer=67 hex.rgbColour=#7f607f;w140;uv10 hex.uv=10 hex.white=140 orbit.dimmer=136 orbit.strobe=120 robe.dimmer=10 robe.iris=240 spot.dimmer=30 spot.panFine=17 spot.position=67,59 spot.tiltFine=90 strip.rgbColour=#207704
+hex.dimmer=63 hex.rgbColour=#7f607f;w140;uv10 hex.uv=10 hex.white=140 orbit.dimmer=126 orbit.strobe=120 robe.dimmer=10 robe.iris=240 spot.dimmer=28 spot.panFine=17 spot.position=71,63 spot.tiltFine=90 strip.rgbColour=#1e6f04
+hex.dimmer=59 hex.rgbColour=#7f607f;w140;uv9 hex.uv=9 hex.white=140 orbit.dimmer=116 orbit.strobe=120 robe.dimmer=9 robe.iris=240 spot.dimmer=26 spot.panFine=17 spot.position=75,66 spot.tiltFine=90 strip.rgbColour=#1c6604
+hex.dimmer=54 hex.rgbColour=#7f607f;w140;uv8 hex.uv=8 hex.white=140 orbit.dimmer=107 orbit.strobe=120 robe.dimmer=8 robe.iris=240 spot.dimmer=24 spot.panFine=17 spot.position=79,70 spot.tiltFine=90 strip.rgbColour=#195e03
+hex.dimmer=49 hex.rgbColour=#7f607f;w140;uv7 hex.uv=7 hex.white=140 orbit.dimmer=97 orbit.strobe=120 robe.dimmer=7 robe.iris=240 spot.dimmer=22 spot.panFine=17 spot.position=83,74 spot.tiltFine=90 strip.rgbColour=#175503
+hex.dimmer=44 hex.rgbColour=#7f607f;w140;uv6 hex.uv=6 hex.white=140 orbit.dimmer=87 orbit.strobe=120 robe.dimmer=6 robe.iris=240 spot.dimmer=19 spot.panFine=17 spot.position=87,77 spot.tiltFine=90 strip.rgbColour=#144c02
+hex.dimmer=39 hex.rgbColour=#7f607f;w140;uv6 hex.uv=6 hex.white=140 orbit.dimmer=77 orbit.strobe=120 robe.dimmer=6 robe.iris=240 spot.dimmer=17 spot.panFine=17 spot.position=91,81 spot.tiltFine=90 strip.rgbColour=#124302
+hex.dimmer=34 hex.rgbColour=#7f607f;w140;uv5 hex.uv=5 hex.white=140 orbit.dimmer=68 orbit.strobe=120 robe.dimmer=5 robe.iris=240 spot.dimmer=15 spot.panFine=17 spot.position=95,84 spot.tiltFine=90 strip.rgbColour=#103b02
+hex.dimmer=29 hex.rgbColour=#7f607f;w140;uv4 hex.uv=4 hex.white=140 orbit.dimmer=58 orbit.strobe=120 robe.dimmer=4 robe.iris=240 spot.dimmer=13 spot.panFine=17 spot.position=99,88 spot.tiltFine=90 strip.rgbColour=#0d3201
+hex.dimmer=23 hex.rgbColour=#7f607f;w140;uv3 hex.uv=3 hex.white=140 orbit.dimmer=48 orbit.strobe=120 robe.dimmer=3 robe.iris=240 spot.dimmer=11 spot.panFine=17 spot.position=103,92 spot.tiltFine=90 strip.rgbColour=#0a2a00
+hex.dimmer=18 hex.rgbColour=#7f607f;w140;uv3 hex.uv=3 hex.white=140 orbit.dimmer=38 orbit.strobe=120 robe.dimmer=3 robe.iris=240 spot.dimmer=8 spot.panFine=17 spot.position=107,95 spot.tiltFine=90 strip.rgbColour=#082100
+hex.dimmer=14 hex.rgbColour=#7f607f;w140;uv2 hex.uv=2 hex.white=140 orbit.dimmer=29 orbit.strobe=120 robe.dimmer=2 robe.iris=240 spot.dimmer=6 spot.panFine=17 spot.position=111,99 spot.tiltFine=90 strip.rgbColour=#061800
+hex.dimmer=8 hex.rgbColour=#7f607f;w140;uv1 hex.uv=1 hex.white=140 orbit.dimmer=19 orbit.strobe=120 robe.dimmer=1 robe.iris=240 spot.dimmer=4 spot.panFine=17 spot.position=115,102 spot.tiltFine=90 strip.rgbColour=#041000
+hex.dimmer=4 hex.rgbColour=#7f607f;w140 hex.uv=0 hex.white=140 orbit.dimmer=9 orbit.strobe=120 robe.dimmer=0 robe.iris=240 spot.dimmer=2 spot.panFine=17 spot.position=119,106 spot.tiltFine=90 strip.rgbColour=#020800
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

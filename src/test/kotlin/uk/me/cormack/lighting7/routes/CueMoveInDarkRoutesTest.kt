@@ -31,6 +31,8 @@ import uk.me.cormack.lighting7.models.DaoCueStack
 import uk.me.cormack.lighting7.models.DaoCueStackEntry
 import uk.me.cormack.lighting7.models.DaoProject
 import uk.me.cormack.lighting7.models.MoveInDarkSettings
+import uk.me.cormack.lighting7.models.TransitionKind
+import uk.me.cormack.lighting7.models.TransitionLaneDto
 import uk.me.cormack.lighting7.models.moveInDarkSettings
 import uk.me.cormack.lighting7.testsupport.LocateTestSupport
 import uk.me.cormack.lighting7.testsupport.RouteIntegrationTest
@@ -176,6 +178,32 @@ class CueMoveInDarkRoutesTest : RouteIntegrationTest() {
         val quick = jsonClient().get("/api/rest/projects/$projectId/cue-stacks/$stackId/move-in-dark").body<StackMoveInDarkPlanDto>()
         assertEquals(listOf(MoveInDarkLiveHeadDto("spot", "TOO_QUICK", listOf("POSITION"))), quick.entries[2].live)
         assertTrue(quick.entries[2].heads.isEmpty())
+    }
+
+    @Test
+    fun `a follow is too quick by the length of the cue's lanes, not its fade`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+        // Delay 1 s + move 2 s, off a follow less what Q2 takes to go dark: 500 ms by its own fade.
+        val (stackId, entries) = seedStack(follow = null)
+        suspend fun q3(downMs: Long, followMs: Long): StackMoveInDarkEntryDto {
+            transaction(state.database) {
+                DaoCueStackEntry[entries[1]].run {
+                    autoAdvance = true
+                    autoAdvanceDelay = Duration.ofMillis(followMs)
+                    cue!!.transition = listOf(TransitionLaneDto(TransitionKind.DOWN, timeMs = downMs))
+                }
+            }
+            return client.get("/api/rest/projects/$projectId/cue-stacks/$stackId/move-in-dark").body<StackMoveInDarkPlanDto>().entries[2]
+        }
+
+        val slow = q3(downMs = 1_000, followMs = 3_999)
+        assertEquals(listOf(MoveInDarkLiveHeadDto("spot", "TOO_QUICK", listOf("POSITION"))), slow.live)
+        assertTrue(slow.heads.isEmpty())
+
+        val fast = q3(downMs = 200, followMs = 3_200)
+        assertEquals(listOf(MoveInDarkHeadPlanDto("spot", entries[1], listOf("POSITION"))), fast.heads)
+        assertTrue(fast.live.isEmpty())
     }
 
     @Test

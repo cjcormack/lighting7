@@ -1,0 +1,284 @@
+package uk.me.cormack.lighting7.fx
+
+import uk.me.cormack.lighting7.dmx.EasingCurve
+import uk.me.cormack.lighting7.fixture.AttributeCategory
+import uk.me.cormack.lighting7.fx.CueAssignmentResolver.Assignment
+import uk.me.cormack.lighting7.fx.CueAssignmentResolver.AttributeValue
+import uk.me.cormack.lighting7.fx.TransitionPlan.Change
+import uk.me.cormack.lighting7.fx.TransitionPlan.Slot
+import uk.me.cormack.lighting7.models.CueTargetDto
+import uk.me.cormack.lighting7.models.SettingsAt
+import uk.me.cormack.lighting7.models.TransitionKind.BEAM
+import uk.me.cormack.lighting7.models.TransitionKind.COLOUR
+import uk.me.cormack.lighting7.models.TransitionKind.DOWN
+import uk.me.cormack.lighting7.models.TransitionKind.FX_IN
+import uk.me.cormack.lighting7.models.TransitionKind.POSITION
+import uk.me.cormack.lighting7.models.TransitionKind.UP
+import uk.me.cormack.lighting7.models.TransitionLaneDto
+import java.awt.Color
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+
+/** Which lane times what, and how long a GO with lanes runs ([TransitionPlan]). The cue's own fade is 3 s. */
+class TransitionPlanTest {
+
+    /** Two groups with a head in both, and a bar with cells. */
+    private val rig = object : TransitionPlan.Rig {
+        override fun membersOf(group: String): Set<String> = when (group) {
+            "front" -> setOf("a", "b")
+            "side" -> setOf("b", "bar")
+            else -> emptySet()
+        }
+
+        override fun parentOf(key: String): String? = key.substringBefore('.').takeIf { it != key }
+    }
+
+    private fun row(cueId: Int, target: String, attribute: String, category: AttributeCategory, value: AttributeValue, isLevel: Boolean = false) =
+        Assignment(
+            cueId = cueId, priority = cueId, fadeWeight = 1.0, targetKey = target, targetIsGroup = false,
+            attribute = attribute, category = category, value = value, colourIsIntensity = isLevel,
+        )
+
+    private fun dimmer(cueId: Int, target: String, level: Int) =
+        row(cueId, target, "dimmer", AttributeCategory.DIMMER, AttributeValue.Slider(level.toUByte()))
+
+    private fun colour(cueId: Int, target: String, colour: Color, isLevel: Boolean = false) =
+        row(cueId, target, "rgbColour", AttributeCategory.COLOUR, AttributeValue.Colour(ExtendedColour(colour)), isLevel)
+
+    private fun position(cueId: Int, target: String, pan: Int) =
+        row(cueId, target, "position", AttributeCategory.PAN, AttributeValue.Position(pan.toUByte(), 0u))
+
+    private fun gobo(cueId: Int, target: String, level: Int) =
+        row(cueId, target, "gobo", AttributeCategory.GOBO, AttributeValue.Setting(level.toUByte()))
+
+    private fun group(key: String) = CueTargetDto("group", key)
+
+    private fun fixture(key: String) = CueTargetDto("fixture", key)
+
+    private fun planOf(lanes: List<TransitionLaneDto>, change: Change, fadeMs: Long = 3_000): TransitionPlan? =
+        TransitionPlan.compile(lanes, fadeMs, EasingCurve.LINEAR, change, rig)
+
+    private fun plan(vararg lanes: TransitionLaneDto, change: Change, fadeMs: Long = 3_000): TransitionPlan =
+        assertNotNull(planOf(lanes.toList(), change, fadeMs))
+
+    /** Every head rises, turns red to blue, moves and changes gobo. */
+    private fun everything(vararg heads: String) = Change(
+        outgoing = heads.flatMap { listOf(dimmer(1, it, 10), colour(1, it, Color.RED), position(1, it, 0), gobo(1, it, 0)) },
+        incoming = heads.flatMap { listOf(dimmer(2, it, 200), colour(2, it, Color.BLUE), position(2, it, 200), gobo(2, it, 40)) },
+    )
+
+    // ─── Which lane (P1, D2) ─────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `no lane, a blank one or one for effects alone makes no plan`() {
+        assertNull(planOf(emptyList(), everything("a")))
+        assertNull(planOf(listOf(TransitionLaneDto(UP)), everything("a")))
+        assertNull(planOf(listOf(TransitionLaneDto(FX_IN, timeMs = 500)), everything("a")))
+        assertNull(planOf(listOf(TransitionLaneDto(UP, perHeadMs = 100)), everything("a")), "each head later by is not played")
+    }
+
+    @Test
+    fun `each field comes from the closest lane that sets it`() {
+        val plan = plan(
+            TransitionLaneDto(COLOUR, startMs = 1_000, timeMs = 5_000, curve = EasingCurve.SINE_IN, settingsAt = SettingsAt.END),
+            TransitionLaneDto(COLOUR, group("front"), timeMs = 2_000, settingsAt = SettingsAt.START),
+            TransitionLaneDto(COLOUR, fixture("a"), curve = EasingCurve.QUAD_OUT),
+            change = everything("a", "b", "c"),
+        )
+        assertEquals(Slot(1_000, 2_000, EasingCurve.QUAD_OUT, SettingsAt.START), plan.slotOf("a", AttributeFamily.COLOUR))
+        assertEquals(Slot(1_000, 2_000, EasingCurve.SINE_IN, SettingsAt.START), plan.slotOf("b", AttributeFamily.COLOUR))
+        assertEquals(Slot(1_000, 5_000, EasingCurve.SINE_IN, SettingsAt.END), plan.slotOf("c", AttributeFamily.COLOUR))
+        assertEquals(Slot(0, 3_000, EasingCurve.LINEAR), plan.slotOf("a", AttributeFamily.POSITION), "the cue's")
+    }
+
+    @Test
+    fun `of two groups' lanes the later has a head in both, field by field`() {
+        val front = TransitionLaneDto(POSITION, group("front"), startMs = 100, timeMs = 1_000)
+        val side = TransitionLaneDto(POSITION, group("side"), timeMs = 2_000)
+        val both = everything("a", "b", "bar")
+        val plan = plan(front, side, change = both)
+        assertEquals(Slot(100, 1_000, EasingCurve.LINEAR), plan.slotOf("a", AttributeFamily.POSITION))
+        assertEquals(Slot(100, 2_000, EasingCurve.LINEAR), plan.slotOf("b", AttributeFamily.POSITION))
+        assertEquals(Slot(0, 2_000, EasingCurve.LINEAR), plan.slotOf("bar", AttributeFamily.POSITION))
+        assertEquals(1_000, plan(side, front, change = both).slotOf("b", AttributeFamily.POSITION).timeMs)
+    }
+
+    @Test
+    fun `a cell takes its own lane, then its fixture's, then its fixture's group's`() {
+        val plan = plan(
+            TransitionLaneDto(COLOUR, group("side"), startMs = 300, timeMs = 300),
+            TransitionLaneDto(COLOUR, fixture("bar"), timeMs = 200),
+            TransitionLaneDto(COLOUR, fixture("bar.cell-1"), timeMs = 100),
+            change = everything("bar.cell-0", "bar.cell-1"),
+        )
+        assertEquals(Slot(300, 200, EasingCurve.LINEAR), plan.slotOf("bar.cell-0", AttributeFamily.COLOUR))
+        assertEquals(Slot(300, 100, EasingCurve.LINEAR), plan.slotOf("bar.cell-1", AttributeFamily.COLOUR))
+    }
+
+    @Test
+    fun `a key no row had takes its kind's lane`() {
+        val plan = plan(TransitionLaneDto(BEAM, timeMs = 700), TransitionLaneDto(UP, timeMs = 900), change = everything("a"))
+        assertEquals(700, plan.slotOf("new", AttributeFamily.BEAM).timeMs)
+        assertEquals(900, plan.slotOf("new", AttributeFamily.INTENSITY).timeMs)
+    }
+
+    // ─── Up and Down (P2) ────────────────────────────────────────────────────────────────────
+
+    private val upAndDown = arrayOf(TransitionLaneDto(UP, timeMs = 6_000), TransitionLaneDto(DOWN, timeMs = 2_000), TransitionLaneDto(COLOUR, timeMs = 4_000))
+
+    private fun levelTime(from: Int?, to: Int?): Long = plan(
+        *upAndDown,
+        change = Change(listOfNotNull(from?.let { dimmer(1, "a", it) }), listOfNotNull(to?.let { dimmer(2, "a", it) })),
+    ).slotOf("a", AttributeFamily.INTENSITY).timeMs
+
+    @Test
+    fun `a head goes up or down by its own two levels`() {
+        assertEquals(6_000, levelTime(10, 200))
+        assertEquals(2_000, levelTime(200, 10))
+        assertEquals(6_000, levelTime(200, 200), "held")
+        assertEquals(2_000, levelTime(200, null), "a cue that sets none")
+        assertEquals(6_000, levelTime(null, 200))
+    }
+
+    private fun mixTime(from: Color?, to: Color?): Long = plan(
+        *upAndDown,
+        change = Change(listOfNotNull(from?.let { colour(1, "a", it, isLevel = true) }), listOfNotNull(to?.let { colour(2, "a", it, isLevel = true) })),
+    ).slotOf("a", AttributeFamily.COLOUR).timeMs
+
+    @Test
+    fun `a head with no dimmer has its colour for a level when either side is dark`() {
+        assertEquals(6_000, mixTime(Color.BLACK, Color.RED))
+        assertEquals(6_000, mixTime(null, Color.RED))
+        assertEquals(2_000, mixTime(Color.RED, Color.BLACK))
+        assertEquals(2_000, mixTime(Color.RED, null))
+        assertEquals(4_000, mixTime(Color.RED, Color(0, 0, 40)), "lit in both")
+    }
+
+    // ─── The length (P5) ─────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `the length is the last used lane's end`() {
+        val change = Change(
+            outgoing = listOf(dimmer(1, "a", 200), dimmer(1, "b", 0)),
+            incoming = listOf(dimmer(2, "a", 0), dimmer(2, "b", 200)),
+        )
+        val up = TransitionLaneDto(UP, startMs = 500, timeMs = 6_000)
+        val down = TransitionLaneDto(DOWN, timeMs = 2_000)
+        assertEquals(6_500, plan(up, down, change = change).lengthMs)
+        assertEquals(2_000, plan(down, TransitionLaneDto(UP, timeMs = 500), change = change).lengthMs, "shorter than the cue's own fade")
+        assertEquals(3_000, plan(down, change = change).lengthMs, "what no lane covers takes the cue's")
+    }
+
+    @Test
+    fun `a lane nothing uses adds nothing`() {
+        val change = Change(
+            outgoing = listOf(dimmer(1, "a", 0), colour(1, "a", Color.RED), position(1, "a", 9)),
+            incoming = listOf(dimmer(2, "a", 200), colour(2, "a", Color.RED), gobo(2, "a", 40)),
+        )
+        val long = 60_000L
+        val lanes = arrayOf(
+            TransitionLaneDto(UP, timeMs = 1_000), TransitionLaneDto(DOWN, timeMs = long), TransitionLaneDto(COLOUR, timeMs = long),
+            TransitionLaneDto(BEAM, timeMs = long), TransitionLaneDto(POSITION, timeMs = long),
+            TransitionLaneDto(UP, fixture("b"), timeMs = long),
+        )
+        assertEquals(1_000, plan(*lanes, change = change).lengthMs, "held colour, and a gobo and a position only one side sets")
+
+        val beneath = listOf(position(3, "a", 100))
+        assertEquals(long, plan(*lanes, change = Change(change.outgoing, change.incoming, beside = beneath)).lengthMs, "over another stack's position")
+    }
+
+    @Test
+    fun `an unused lane is at its end once the GO is over`() {
+        val plan = plan(TransitionLaneDto(UP, timeMs = 1_000), TransitionLaneDto(BEAM, startMs = 5_000, settingsAt = SettingsAt.END), change = Change(emptyList(), listOf(dimmer(2, "a", 200), gobo(2, "a", 40))))
+        val beam = plan.lanesOf("a", AttributeFamily.BEAM).own
+        assertEquals(1_000, plan.lengthMs)
+        assertEquals(0.0, plan.at(999).progress(beam))
+        assertEquals(1.0 to true, plan.at(1_000).run { progress(beam) to changed(beam) })
+    }
+
+    @Test
+    fun `effects that come or go take the cue's own fade`() {
+        val up = TransitionLaneDto(UP, timeMs = 1_000)
+        val change = Change(emptyList(), listOf(dimmer(2, "a", 200)), movesFx = true)
+        assertEquals(3_000, plan(up, change = change).lengthMs)
+    }
+
+    @Test
+    fun `a snap cue takes its lanes' time where they cover it and snaps the rest`() {
+        val plan = plan(TransitionLaneDto(COLOUR, startMs = 1_000, timeMs = 2_000), change = everything("a"), fadeMs = 0)
+        assertEquals(Slot(0, 0, EasingCurve.LINEAR), plan.slotOf("a", AttributeFamily.INTENSITY))
+        assertEquals(1.0, plan.at(0).progress(plan.lanesOf("a", AttributeFamily.INTENSITY).own))
+        assertEquals(3_000, plan.lengthMs)
+    }
+
+    @Test
+    fun `a value both sides hold still moves where the outgoing side is only part way in`() {
+        val lanes = arrayOf(TransitionLaneDto(COLOUR, timeMs = 10_000))
+        fun length(weight: Double, beneath: Color) = plan(
+            *lanes, fadeMs = 2_000,
+            change = Change(
+                outgoing = listOf(colour(1, "a", Color.RED).copy(fadeWeight = weight), dimmer(1, "a", 10)),
+                incoming = listOf(colour(2, "a", Color.RED), dimmer(2, "a", 200)),
+                beside = listOf(colour(3, "a", beneath)),
+            ),
+        ).lengthMs
+        assertEquals(10_000, length(0.6, Color.BLUE))
+        assertEquals(2_000, length(1.0, Color.BLUE))
+        assertEquals(2_000, length(0.6, Color.RED), "nothing else shows through")
+    }
+
+    @Test
+    fun `a released level part way out counts its lane, whatever the cue coming in holds`() {
+        val change = Change(
+            outgoing = listOf(dimmer(1, "a", 200)), incoming = listOf(dimmer(2, "a", 200)),
+            released = listOf(dimmer(9, "a", 200).copy(fadeWeight = 0.4)),
+        )
+        assertEquals(10_000, plan(TransitionLaneDto(UP, timeMs = 10_000), change = change).lengthMs)
+    }
+
+    @Test
+    fun `a cue already up adds nothing to the length of what the GO releases`() {
+        val change = Change(emptyList(), listOf(dimmer(2, "a", 200)), released = listOf(dimmer(9, "b", 100)), arrives = false)
+        assertEquals(2_000, plan(*upAndDown, change = change).lengthMs)
+    }
+
+    // ─── A stack the GO releases (§3) ────────────────────────────────────────────────────────
+
+    @Test
+    fun `a released stack goes on the lanes of what replaces it, and on Down where nothing does`() {
+        val plan = plan(
+            *upAndDown,
+            change = Change(
+                outgoing = emptyList(),
+                incoming = listOf(dimmer(2, "a", 200)),
+                released = listOf(dimmer(9, "a", 100), dimmer(9, "b", 100), colour(9, "a", Color.RED)),
+            ),
+        )
+        assertEquals(6_000, plan.releasedSlotOf("a", AttributeFamily.INTENSITY).timeMs)
+        assertEquals(2_000, plan.releasedSlotOf("b", AttributeFamily.INTENSITY).timeMs)
+        assertEquals(2_000, plan.releasedSlotOf("a", AttributeFamily.COLOUR).timeMs)
+        assertEquals(2_000, plan.down.timeMs)
+        assertEquals(6_000, plan.lengthMs)
+    }
+
+    // ─── One slot's clock ────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `a slot waits, runs on its curve and ends exactly at 1`() {
+        val slot = Slot(1_000, 2_000, EasingCurve.SINE_IN)
+        assertEquals(0.0, slot.progress(999))
+        assertEquals(EasingCurve.SINE_IN.apply(0.5), slot.progress(2_000))
+        assertEquals(1.0, slot.progress(3_000))
+        assertEquals(listOf(0.0, 1.0), listOf(499L, 500L).map(Slot(500, 0, EasingCurve.LINEAR)::progress))
+    }
+
+    @Test
+    fun `settings change at a slot's start or end whatever its curve`() {
+        fun changes(at: SettingsAt) = listOf(999L, 1_000, 2_999, 3_000).map(Slot(1_000, 2_000, EasingCurve.STEP, at)::changed)
+        assertEquals(listOf<Boolean?>(false, true, true, true), changes(SettingsAt.START))
+        assertEquals(listOf<Boolean?>(false, false, false, true), changes(SettingsAt.END))
+        assertEquals(listOf<Boolean?>(null, null, null, null), changes(SettingsAt.HALF))
+    }
+}
