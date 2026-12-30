@@ -39,6 +39,11 @@ interface CueStackEntryBase {
   autoAdvance: boolean
   autoAdvanceDelayMs: number | null
   fadeDurationMs: number | null
+  /**
+   * How long going to this entry from the one above it takes, where the cue's transition lanes give it a time of
+   * its own ({@link transitionMsOf}).
+   */
+  transitionDurationMs?: number | null
   fadeCurve: string
   cueNumber: string | null
   /**
@@ -69,6 +74,10 @@ export interface CueStackMarkerRow extends CueStackEntryBase {
 }
 
 export type CueStackCueEntry = CueStackCueRow | CueStackMarkerRow
+
+/** How long a GO's crossfade takes to finish: its transition lanes' length, else the cue's own fade. */
+export const transitionMsOf = (cue: { fadeDurationMs: number | null; transitionDurationMs?: number | null }): number | null =>
+  cue.transitionDurationMs ?? cue.fadeDurationMs
 
 /** Whether a row of a stack's list places a cue (rather than being a marker). */
 export const isCueRow = (entry: CueStackCueEntry): entry is CueStackCueRow => entry.cueType !== 'MARKER'
@@ -349,7 +358,7 @@ export interface ProgramStateChangedEvent {
 /**
  * WebSocket `cueRunStateChanged` payload — a stack's live cue, armed next, or fade progress
  * moved. One frame per transition, from whichever surface caused it; the fade animates locally
- * from `fadeElapsedMs` + `fadeDurationMs` rather than being streamed.
+ * from `fadeElapsedMs` and its length ({@link transitionMsOf}) rather than being streamed.
  */
 export interface CueRunStateEvent {
   projectId: number
@@ -368,7 +377,10 @@ export interface CueRunStateEvent {
    * ago is indistinguishable from the cue firing now, so guessing means replaying dead fades.
    */
   transition: boolean
+  /** The live cue's own fade. */
   fadeDurationMs: number | null
+  /** How long the running fade takes: the cue's own, or its transition lanes'. Absent from an older desk. */
+  transitionDurationMs?: number | null
   /**
    * Null when no fade is running — which is also how a standby-only change is told apart from a
    * cue transition, so an armed cue doesn't restart someone else's fade. Otherwise how far into

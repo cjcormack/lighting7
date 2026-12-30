@@ -29,6 +29,7 @@ type StackRunnerState = ReturnType<typeof selectStackRunner>
 export function useCueFade(
   stackId: number | null | undefined,
   cueId: number,
+  /** The cue's own fade, for the time left until the running one's length is known. */
   fadeDurationMs: number | null,
   /** The row's entry: of a cue twice in one stack, only the place being faded into draws it. */
   entryId?: number,
@@ -55,10 +56,9 @@ export function useCueFade(
   // old reset-to-0-on-go did; a computed 1 reads as "not fading", as the old `< 1` gate did.
   const fadeProgress = !isLive ? null : animated == null ? 0 : animated < 1 ? animated : null
 
+  const lengthMs = fade?.durationMs ?? fadeDurationMs
   const fadeRemainMs =
-    fadeProgress == null || fadeDurationMs == null || fadeDurationMs <= 0
-      ? null
-      : Math.max(0, fadeDurationMs * (1 - fadeProgress))
+    fadeProgress == null || lengthMs == null || lengthMs <= 0 ? null : Math.max(0, lengthMs * (1 - fadeProgress))
 
   return { fadeProgress, fadeRemainMs }
 }

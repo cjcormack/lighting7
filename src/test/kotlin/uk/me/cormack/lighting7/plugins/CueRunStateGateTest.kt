@@ -24,6 +24,7 @@ class CueRunStateGateTest {
             nextIsArmed = false,
             transition = transition,
             fadeDurationMs = null,
+            transitionDurationMs = null,
             fadeElapsedMs = null,
             autoAdvance = false,
             autoAdvanceDelayMs = null,

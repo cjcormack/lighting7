@@ -4,6 +4,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assume
 import uk.me.cormack.lighting7.bench.allocatedBytes
 import uk.me.cormack.lighting7.bench.summarize
+import uk.me.cormack.lighting7.dmx.EasingCurve
 import uk.me.cormack.lighting7.dmx.MockDmxController
 import uk.me.cormack.lighting7.dmx.Universe
 import uk.me.cormack.lighting7.fixture.CompositionRule
@@ -17,6 +18,8 @@ import uk.me.cormack.lighting7.models.LayerSource
 import uk.me.cormack.lighting7.models.SpeedMasterSource
 import uk.me.cormack.lighting7.models.FxTargetsRef
 import uk.me.cormack.lighting7.models.TargetRef
+import uk.me.cormack.lighting7.models.TransitionKind
+import uk.me.cormack.lighting7.models.TransitionLaneDto
 import uk.me.cormack.lighting7.show.Fixtures
 import uk.me.cormack.lighting7.testsupport.HueSweepColour
 import uk.me.cormack.lighting7.testsupport.SineSlider
@@ -30,7 +33,7 @@ import kotlin.test.Test
 /**
  * Per-tick allocation & latency benchmark for [FxEngine]'s hot paths.
  *
- * Six independent scenarios, each with its own rig (engine state, cue assignments and the
+ * Seven independent scenarios (3 below is two), each with its own rig (engine state, cue assignments and the
  * effect registry all persist per rig, so sharing one would make the numbers order-dependent):
  *
  * 1. **`beat and wall-clock tick throughput`** — the original scenario. 4 universes of
@@ -39,7 +42,8 @@ import kotlin.test.Test
  *    pass paints every running effect, both its windows time all of them.
  * 2. **`group colour chase on multi-element fixtures across two masters`** — sweep item
  *    C1 (per-tick target re-expansion) and the C6 allocation bundle.
- * 3. **`crossfade republish throughput`** — sweep item C3.
+ * 3. **`crossfade republish throughput`** — sweep item C3 — and **`crossfade with transition lanes`**,
+ *    the same frames on a [TransitionPlan].
  * 4. **`colour write path with bundled extended channels`** — sweep item C2's reflective
  *    property resolution. Scenario 2 was originally claimed to cover this; it does not, for
  *    the reason set out on [newColourRig].
@@ -95,6 +99,9 @@ class FxEngineBenchmark {
 
         /** 5 s of crossfade at `CueCrossfadeDriver.CROSSFADE_TICK_MS` (16 ms) ≈ 312 frames. */
         const val CROSSFADE_FRAMES = 312
+
+        /** Fixtures with a lane of their own, of the 64 lanes a cue may have. */
+        const val MAX_FIXTURE_LANES = 40
 
         /** Colour rig: same fixture count as scenario 1, same tick budget as scenario 2. */
         const val COLOUR_BEAT_TICKS = 1_200
@@ -685,6 +692,49 @@ class FxEngineBenchmark {
         val stats = summarize("crossfade", timings, alloc, sampleName = "frame")
 
         check(stats.p99Ns < 1_000_000_000L) { "crossfade p99 frame > 1s: ${stats.p99Ns} ns" }
+    }
+
+    /** Two seconds down, five up, the colour a second later, and every fourth fixture down on a time of its own. */
+    @Test
+    fun `crossfade with transition lanes`() {
+        assumeBenchmarkEnabled()
+
+        val rig = newCrossfadeRig()
+        val layer = rig.engine.cueLayer
+        val lanes = listOf(
+            TransitionLaneDto(TransitionKind.DOWN, timeMs = 2_000),
+            TransitionLaneDto(TransitionKind.UP, timeMs = 5_000),
+            TransitionLaneDto(TransitionKind.COLOUR, startMs = 1_000, timeMs = 4_000),
+        ) + rig.fixtures.fixtures.filterIndexed { i, _ -> i % 4 == 0 }.take(MAX_FIXTURE_LANES).mapIndexed { i, fixture ->
+            TransitionLaneDto(TransitionKind.DOWN, CueTargetDto("fixture", fixture.key), timeMs = 2_000L + 100 * (i % 8))
+        }
+        val plan = checkNotNull(
+            TransitionPlan.compile(
+                lanes, 5_000, EasingCurve.LINEAR,
+                TransitionPlan.Change(layer.assignmentsOf(OUTGOING_CUE), layer.assignmentsOf(INCOMING_CUE)),
+                TransitionPlan.Rig.of(rig.fixtures),
+            ),
+        )
+        layer.installPlan(plan)
+        fun frame(i: Int, frames: Int) {
+            val t = fadeWeight(i, frames)
+            val at = plan.at((t * plan.lengthMs).toLong())
+            layer.advanceFades(
+                listOf(
+                    CueFades.Move(OUTGOING_CUE, leaves = true, 1.0 - t, progress = t, frame = at),
+                    CueFades.Move(INCOMING_CUE, leaves = false, t, progress = t, frame = at),
+                ),
+            )
+        }
+        for (i in 0 until WARMUP_FRAMES) frame(i, WARMUP_FRAMES)
+
+        val timings = LongArray(CROSSFADE_FRAMES)
+        val allocBefore = allocatedBytes()
+        for (i in 0 until CROSSFADE_FRAMES) timings[i] = measureNanoTime { frame(i, CROSSFADE_FRAMES) }
+        val alloc = allocatedBytes().takeIf { it >= 0 && allocBefore >= 0 }?.let { it - allocBefore } ?: -1L
+        val stats = summarize("crossfade-lanes", timings, alloc, sampleName = "frame")
+
+        check(stats.p99Ns < 1_000_000_000L) { "crossfade-lanes p99 frame > 1s: ${stats.p99Ns} ns" }
     }
 
     // ─── Scenario 4: colour write path with bundled W/A/UV ──────────────────

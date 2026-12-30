@@ -302,16 +302,49 @@ class CueAssignmentResolver {
         internal val levelFx: LevelFx? = null,
         /** Composing at these weights leaves no trace in the crossings ([darken]). */
         private val readOnly: Boolean = false,
+        /** By cue, whether it shows its stepped settings, where its lane rather than its weight says so. */
+        private val shows: Map<Int, Boolean> = emptyMap(),
+        /** The weights of each part of the rig, while lanes tell them apart ([CueFades]); these are then none's. */
+        private val parts: Parts? = null,
+        /** Whether [shows] stands in for the weights. */
+        private val stepping: Boolean = false,
     ) {
         constructor(byCue: Map<Int, Double>) : this(byCue, crossings = null)
 
+        /** Each part of the rig's own weights ([CueFades]). */
+        internal interface Parts {
+            val all: Collection<FadeWeights>
+
+            fun at(targetKey: String, family: AttributeFamily): FadeWeights
+        }
+
+        /** The weights [family] on [targetKey] fades by. */
+        internal fun at(targetKey: String, family: AttributeFamily): FadeWeights = parts?.at(targetKey, family) ?: this
+
+        /** The weights [row] fades by. */
+        internal fun at(row: Assignment): FadeWeights = parts?.at(row.targetKey, MoveInDarkPlanner.familyOf(row)) ?: this
+
+        /** Whether [cueId] shows its stepped settings, null where its weight says. */
+        internal fun shows(cueId: Int): Boolean? = if (shows.isEmpty()) null else shows[cueId]
+
+        /** Whether any cue's lane says when its settings change. */
+        internal val steps: Boolean get() = shows.isNotEmpty()
+
+        /** These weights for a stepped setting: a cue whose lane says is on or off, with nothing between. */
+        internal val stepped: FadeWeights by lazy(LazyThreadSafetyMode.NONE) {
+            FadeWeights(byCue, crossings, crossingScale, levelFx, readOnly, shows, stepping = true)
+        }
+
         /** [assignment]'s effective weight for this frame. */
         fun of(assignment: Assignment): Double =
-            if (byCue.isEmpty()) assignment.fadeWeight
+            if (byCue.isEmpty() && !stepping) assignment.fadeWeight
             else assignment.fadeWeight * ofCue(assignment.cueId)
 
         /** [cueId]'s crossfade weight alone, 1.0 when it is not fading. */
-        fun ofCue(cueId: Int): Double = byCue[cueId] ?: 1.0
+        fun ofCue(cueId: Int): Double {
+            if (stepping) shows[cueId]?.let { return if (it) 1.0 else 0.0 }
+            return byCue[cueId] ?: 1.0
+        }
 
         /** Whether [cueId] is in a fade, either way. */
         internal fun fades(cueId: Int): Boolean = leaves(cueId) || ofCue(cueId) < 1.0
@@ -323,7 +356,14 @@ class CueAssignmentResolver {
         internal fun stoodAt(cueId: Int): Int = crossings?.stoodAt(cueId) ?: 0
 
         /** [CueCrossings.darkened]. */
-        internal val darkened: Map<Int, Set<HeadIntensity.LevelAttribute>> get() = crossings?.darkened.orEmpty()
+        internal val darkened: Map<Int, Set<HeadIntensity.LevelAttribute>>
+            get() = when {
+                parts == null -> crossings?.darkened.orEmpty()
+                parts.all.all { it.darkened.isEmpty() } -> emptyMap()
+                else -> HashMap<Int, Set<HeadIntensity.LevelAttribute>>().also { out ->
+                    for (part in parts.all) for ((cueId, dark) in part.darkened) out.merge(cueId, dark, Set<HeadIntensity.LevelAttribute>::plus)
+                }
+            }
 
         /** [CueCrossings.darken]. */
         internal fun darken(cueId: Int, level: HeadIntensity.LevelAttribute) {
@@ -331,7 +371,7 @@ class CueAssignmentResolver {
         }
 
         /** Whether no cue is in a fade. */
-        internal val steady: Boolean get() = byCue.isEmpty()
+        internal val steady: Boolean get() = parts?.all?.all { it.steady } ?: byCue.isEmpty()
 
         /** Whether [cueId] is in a fade that takes it off. */
         fun leaves(cueId: Int): Boolean = crossings != null && crossings.leaves(cueId)
@@ -347,7 +387,15 @@ class CueAssignmentResolver {
             FadeWeights(cueIds.associateWith { ofCue(it) * scale }, crossings, crossingScale * scale, levelFx, readOnly)
 
         /** These weights, for a composition that is not the stage's. */
-        internal fun forReading() = FadeWeights(byCue, crossings, crossingScale, levelFx, readOnly = true)
+        internal fun forReading(): FadeWeights = FadeWeights(
+            byCue, crossings, crossingScale, levelFx, readOnly = true, shows,
+            parts?.let { live ->
+                object : Parts {
+                    override val all = live.all.map { it.forReading() }
+                    override fun at(targetKey: String, family: AttributeFamily) = live.at(targetKey, family).forReading()
+                }
+            },
+        )
 
         companion object {
             /** No crossfade in flight — every row composes at its own weight. */
@@ -404,6 +452,8 @@ class CueAssignmentResolver {
     ) {
         /** Whether a replacing stack's row is among [contributors] (busk-stack plan D7): [compose] folds it. */
         val replacing: Boolean = contributors.any { it.replaceGroup != null }
+
+        val family: AttributeFamily = MoveInDarkPlanner.familyOf(contributors.first())
     }
 
     /**
@@ -557,28 +607,47 @@ class CueAssignmentResolver {
             val composed = HashMap<String, AttributeValue>(target.attributes.size)
             var targetReplaced: HashMap<String, List<ReplacingGroup>>? = null
             for (bucket in target.attributes) {
+                val here = weightsOf(target, bucket, weights)
                 if (bucket.replacing) {
                     val groups = ArrayList<ReplacingGroup>(2)
-                    composed[bucket.attribute] = composeReplaced(bucket, weights, groups, shutHere?.get(bucket.attribute))
+                    composed[bucket.attribute] = composeReplaced(bucket, here, groups, shutHere?.get(bucket.attribute))
                     if (groups.isNotEmpty()) {
                         val map = targetReplaced ?: HashMap<String, List<ReplacingGroup>>().also { targetReplaced = it }
                         map[bucket.attribute] = groups
                     }
                 } else {
                     val rows = shutHere?.get(bucket.attribute)?.let { leaveOut(bucket.contributors, it.cueIds) } ?: bucket.contributors
-                    composed[bucket.attribute] = composeByRule(bucket.rule, rows, weights)
+                    composed[bucket.attribute] = composeByRule(bucket.rule, rows, here)
                 }
             }
             for (strobe in target.strobes) {
-                val value = strobe.at(weights, composed)
+                val value = strobe.at(weights.at(target.targetKey, AttributeFamily.INTENSITY), composed)
                 if (value != null) composed[strobe.attribute] = value else composed.remove(strobe.attribute)
             }
             target.bundle?.let { reconcileBundledEmitters(composed, it) }
-            target.positionFine?.let { reconcilePositionFine(composed, it, weights) }
+            target.positionFine?.let { reconcilePositionFine(composed, it, weights.at(target.targetKey, AttributeFamily.POSITION)) }
             out[target.targetKey] = composed
             targetReplaced?.let { (replaced ?: HashMap<String, Map<String, List<ReplacingGroup>>>().also { m -> replaced = m })[target.targetKey] = it }
         }
         return Composed(out, replaced ?: emptyMap())
+    }
+
+    /** The weights [bucket] fades by: its lane's, taken as on or off where it steps when the lane says. */
+    private fun weightsOf(target: CookedTarget, bucket: Bucket, weights: FadeWeights): FadeWeights {
+        val here = weights.at(target.targetKey, bucket.family)
+        return if (here.steps && bucket.rule != CompositionRule.HTP && stepsByLane(bucket.contributors, here)) here.stepped else here
+    }
+
+    /** Whether [rows]' value steps from one side of a fade whose lane says when to the other, or to what lies beneath. */
+    private fun stepsByLane(rows: List<Assignment>, weights: FadeWeights): Boolean = when (rows.first().value) {
+        is AttributeValue.Setting -> true
+        is AttributeValue.Slider -> {
+            val step = rows.firstNotNullOfOrNull { it.step }
+            val (timed, others) = rows.partition { weights.shows(it.cueId) != null }
+            val sides = if (timed.size > 1) timed else timed + listOfNotNull(others.maxByOrNull { it.priority })
+            step != null && sides.any { a -> sides.any { b -> step.crosses(scalarOf(a), scalarOf(b)) } }
+        }
+        else -> false
     }
 
     /**
@@ -590,13 +659,14 @@ class CueAssignmentResolver {
         val levels = HashMap<String, HashMap<String, ShutLevel>>()
         fun at(level: HeadIntensity.LevelAttribute) = levels.getOrPut(level.targetKey) { HashMap() }.getOrPut(level.attribute) { ShutLevel() }
         for (strobe in cook.shutters) {
-            val shut = strobe.shut(weights)
+            val lane = weights.at(strobe.targetKey, AttributeFamily.INTENSITY)
+            val shut = strobe.shut(lane)
             for (level in strobe.levels) {
                 val here = at(level)
-                here.strobe = strobe
+                here.closer = { cueId, before -> strobe.closedOn(cueId, before, lane) }
                 for (cueId in shut ?: continue) {
                     here.cueIds += cueId
-                    if (weights.leaves(cueId)) weights.darken(cueId, level)
+                    if (lane.leaves(cueId)) lane.darken(cueId, level)
                 }
             }
         }
@@ -604,8 +674,11 @@ class CueAssignmentResolver {
         return levels
     }
 
-    /** The cues left out of one level attribute, and the [strobe] whose shutter closes on them, null where only cues that have gone did. */
-    private class ShutLevel(val cueIds: MutableSet<Int> = HashSet(2), var strobe: StrobeStep? = null)
+    /**
+     * The cues left out of one level attribute, and whether the shutter over it is closed on a cue at one end of the
+     * fade ([StrobeStep.closedOn]), null where only cues that have gone closed it.
+     */
+    private class ShutLevel(val cueIds: MutableSet<Int> = HashSet(2), var closer: ((cueId: Int, before: Boolean) -> Boolean)? = null)
 
     /** [rows] with those of [cueIds] at no level. */
     private fun leaveOut(rows: List<Assignment>, cueIds: Set<Int>): List<Assignment> {
@@ -696,10 +769,10 @@ class CueAssignmentResolver {
             .filter { group -> group.sumOf { weights.of(it) }.let { it > 0.0 && it < 1.0 } }
             .maxByOrNull { group -> group.minOf { it.priority } }
             ?: return leaveOut(rows, shut.cueIds)
-        val strobe = shut.strobe ?: return leaveOut(rows, shut.cueIds)
+        val closedOn = shut.closer ?: return leaveOut(rows, shut.cueIds)
         val position = covering.minOf { it.priority }
         val before = covering.any { !weights.leaves(it.cueId) }
-        val covered = rows.filter { it.priority < position && strobe.closedOn(it.cueId, before, weights) }.map { it.cueId }
+        val covered = rows.filter { it.priority < position && closedOn(it.cueId, before) }.map { it.cueId }
         return leaveOut(rows, shut.cueIds + covered)
     }
 
@@ -844,12 +917,13 @@ class CueAssignmentResolver {
         val composed = compose(upToOwn, reading)
         val out = ArrayList<Assignment>()
         for (target in upToOwn.targets) for (bucket in target.attributes) {
+            val here = weightsOf(target, bucket, reading)
             val ownRows = bucket.contributors.filter { it.cueId in own }
-                .ifEmpty { if (target.finesOf(own, bucket)) listOf(ltpWinner(bucket.contributors, reading)) else continue }
+                .ifEmpty { if (target.finesOf(own, bucket)) listOf(ltpWinner(bucket.contributors, here)) else continue }
             val stageBucket = stageBuckets.getValue(target.targetKey).getValue(bucket.attribute)
             val shutHere = shut?.get(target.targetKey)?.get(bucket.attribute)
             val litRows = if (shutHere == null) ownRows else leaveOut(ownRows, shutHere.cueIds)
-            val sum = ownRows.sumOf { reading.of(it) }
+            val sum = ownRows.sumOf { here.of(it) }
             if (replaceGroup != null && sum <= 0.0 && stageBucket.contributors.any { it.cueId !in own }) continue
 
             val steps = target.strobes.any { it.attribute == bucket.attribute }
@@ -863,16 +937,16 @@ class CueAssignmentResolver {
                 replaceGroup != null -> {
                     // With nothing to fold over, a value that is no level is shown by its own weight, not the group's.
                     val folds = bucket.contributors.size > ownRows.size || bucket.rule == CompositionRule.HTP || ownRows.any { it.colourIsIntensity }
-                    composeByRule(bucket.rule, litRows, if (folds && sum > 0.0 && sum < 1.0) reading.scaled(own, 1.0 / sum) else reading)
+                    composeByRule(bucket.rule, litRows, if (folds && sum > 0.0 && sum < 1.0) here.scaled(own, 1.0 / sum) else here)
                 }
                 bucket.rule != CompositionRule.HTP -> composed[target.targetKey]?.get(bucket.attribute)
                 else -> when (ownRows.first().value) {
-                    is AttributeValue.Slider -> AttributeValue.Slider(levelAmong(stageBucket, own, reading, shutHere))
-                    is AttributeValue.Setting -> AttributeValue.Setting(levelAmong(stageBucket, own, reading, shutHere))
-                    else -> composeHtp(litRows, reading)
+                    is AttributeValue.Slider -> AttributeValue.Slider(levelAmong(stageBucket, own, here, shutHere))
+                    is AttributeValue.Setting -> AttributeValue.Setting(levelAmong(stageBucket, own, here, shutHere))
+                    else -> composeHtp(litRows, here)
                 }
             } ?: continue
-            out += ltpWinner(ownRows, reading).copy(
+            out += ltpWinner(ownRows, here).copy(
                 cueId = holdId,
                 priority = priority,
                 fadeWeight = if (replaceGroup != null && !steps && shutHere == null) sum.coerceIn(BARELY_IN, 1.0) else 1.0,

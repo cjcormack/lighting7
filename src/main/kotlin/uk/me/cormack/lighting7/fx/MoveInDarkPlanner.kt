@@ -197,8 +197,8 @@ object MoveInDarkPlanner {
         val content: (cueId: Int) -> CueContent,
         /** An entry's follow: its delay when it auto-advances, else null (a manual GO). */
         val followMs: (entryId: Int) -> Long?,
-        /** A cue's fade. */
-        val fadeMs: (cueId: Int) -> Long,
+        /** How long an entry's GO takes to fade out what it does. */
+        val fadeMs: (entryId: Int) -> Long,
     )
 
     /**
@@ -281,7 +281,7 @@ object MoveInDarkPlanner {
             total += input.followMs(ordered[index].entryId) ?: return null
             index = if (index == ordered.lastIndex) 0 else index + 1
         }
-        if (takenOut) total -= input.fadeMs(ordered[from].cueId)
+        if (takenOut) total -= input.fadeMs(ordered[from].entryId)
         return total
     }
 

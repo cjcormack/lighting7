@@ -323,9 +323,13 @@ class CueHolds internal constructor(
         val fromWhereItStands: Boolean = false,
         /** The weight a crossfade's arrival puts the rows in at, read once the release lets the cue go. */
         val fromWeight: Double = 0.0,
+        /** A crossfade's arrival that leaves the rows' weights as they are, part way out. */
+        val standing: Boolean = false,
+        /** How long the effects of a release wait before they go. */
+        val delayMs: Long = 0,
     ) {
         /** Whether the effects ramp; a crossfade of 0 ms moves them as a snap does. */
-        val fades: Boolean get() = crossfade && durationMs > 0
+        val fades: Boolean get() = crossfade && (durationMs > 0 || delayMs > 0)
 
         companion object {
             val SNAP = Fade(0, EasingCurve.LINEAR, crossfade = false)
@@ -388,7 +392,7 @@ class CueHolds internal constructor(
             // effects off if it were cancelled. [bringOn] takes those effects back.
             crossfades.forgetOutgoing(cueId)
             val arrival = if (fade.crossfade && fade.fromWhereItStands && fxEngine.cueLayer.hasAssignments(cueId)) {
-                fade.copy(fromWeight = fxEngine.cueLayer.fadeWeightOf(cueId))
+                fxEngine.cueLayer.fadeWeightOf(cueId).let { fade.copy(fromWeight = it, standing = it < 1.0) }
             } else {
                 fade
             }
@@ -422,7 +426,7 @@ class CueHolds internal constructor(
      * Let [hold] on [cueId] go. On its last hold this takes the cue off (see the class KDoc): on
      * [Departure.SNAP] its rows are dropped and its effects removed; on [Departure.FADE_OUT] its rows
      * are left at full weight for the caller's crossfade and its effects shrink to nothing over
-     * [fadeMs] on [curve]. Otherwise it only restamps. A hold the cue does not have answers
+     * [fadeMs] on [curve], [delayMs] from now for a [Departure.RELEASE]. Otherwise it only restamps. A hold the cue does not have answers
      * [Released.NOT_HELD].
      */
     internal fun release(
@@ -432,6 +436,7 @@ class CueHolds internal constructor(
         departure: Departure,
         fadeMs: Long = 0,
         curve: EasingCurve = EasingCurve.LINEAR,
+        delayMs: Long = 0,
     ): Released {
         val remaining = synchronized(lock) {
             val cue = live[cueId] ?: return Released.NOT_HELD
@@ -450,7 +455,7 @@ class CueHolds internal constructor(
                 when (departure) {
                     Departure.SNAP -> Fade.SNAP
                     Departure.FADE_OUT -> Fade(fadeMs, curve, crossfade = true)
-                    Departure.RELEASE -> Fade(fadeMs, curve, crossfade = true, fromWhereItStands = true)
+                    Departure.RELEASE -> Fade(fadeMs, curve, crossfade = true, fromWhereItStands = true, delayMs = delayMs)
                 },
             )
         } finally {
@@ -798,6 +803,7 @@ class CueHolds internal constructor(
             fxEngine.cueLayer.setAssignments(
                 cueId, cooked.values.rows,
                 weight = if (fade.crossfade) fade.fromWeight else 1.0,
+                keepWeight = fade.standing,
                 stompSuppression = cooked.values.stompSuppression,
                 honourRowFades = !fade.crossfade,
             )
@@ -1018,7 +1024,7 @@ class CueHolds internal constructor(
     private fun takeOff(state: State, cueId: Int, fade: Fade): Released {
         state.cueTriggerManager.deactivateTriggersForCue(cueId)
         val (removed, fadingFx) = if (fade.fades) {
-            0 to fxEngine.fadeOutFx(fxEngine.cueFx(cueId), fade.durationMs, fade.curve)
+            0 to fxEngine.fadeOutFx(fxEngine.cueFx(cueId), fade.durationMs, fade.curve, delayMs = fade.delayMs)
         } else {
             fxEngine.removeCueFx(cueId) to 0
         }
@@ -1067,7 +1073,7 @@ class CueHolds internal constructor(
     ): Boolean = fxEngine.cueLayer.restageAssignments(
         cueId, rows, stompSuppression, fade,
         held = { isHeld(cueId) },
-        seedWeight = { crossfades.incomingWeight(cueId) },
+        seed = { crossfades.incomingMove(cueId) },
     )
 
     internal fun FxInstance.tagged(cueId: Int, stackTag: Int?, priority: Int): FxInstance = apply {

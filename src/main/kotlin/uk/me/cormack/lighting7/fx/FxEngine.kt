@@ -773,20 +773,21 @@ class FxEngine(
     /**
      * Let [effects] go over [durationMs] on [curve] (effects plan D1, D13): each shrinks from where it
      * stands to 0, leaving ([FxInstance.leaving]), and is removed once there by
-     * [retireFinishedLeaving]. A 0 ms fade removes them now, which is the snap. Returns how many
-     * were let go.
+     * [retireFinishedLeaving]. A 0 ms fade removes them now, which is the snap; with a [delayMs] they
+     * stay as they stand until it is up. Returns how many were let go.
      */
     fun fadeOutFx(
         effects: Collection<FxInstance>,
         durationMs: Long,
         curve: EasingCurve = EasingCurve.LINEAR,
         nowMs: Long = System.currentTimeMillis(),
+        delayMs: Long = 0,
     ): Int {
         if (effects.isEmpty()) return 0
         touchLocal(effects)
-        if (durationMs <= 0) return removeInstances(effects)
+        if (durationMs <= 0 && delayMs <= 0) return removeInstances(effects)
         val leaving = effects.count { effect ->
-            effect.updateEnvelope { FxEnvelope.ramp(it.at(nowMs), 0.0, durationMs, curve, nowMs, leaving = true) }
+            effect.updateEnvelope { FxEnvelope.ramp(it.at(nowMs), 0.0, durationMs.coerceAtLeast(1), curve, nowMs + delayMs, leaving = true) }
         }
         if (leaving > 0) leavingPending = true
         // The leaving instances drop out of the band's lists (`programmerLayerFx`, the Local

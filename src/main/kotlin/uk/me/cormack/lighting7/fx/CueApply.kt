@@ -55,6 +55,8 @@ internal data class CueApplyData(
     val autoAdvanceDelayMs: Long? = null,
     val fadeDurationMs: Long? = null,
     val fadeCurve: EasingCurve = EasingCurve.LINEAR,
+    /** The cue's transition lanes ([TransitionPlan]), which a stack's GO onto it plays and nothing else does. */
+    val transition: List<TransitionLaneDto> = emptyList(),
     val stomp: Boolean = false,
     val cueStackId: Int? = null,
     val sortOrder: Int = 0,
@@ -194,6 +196,7 @@ private fun DaoCue.toCueApplyData(placement: EntryPlacement?): CueApplyData = Cu
     autoAdvanceDelayMs = placement?.autoAdvanceDelayMs,
     fadeDurationMs = fadeDuration?.toMillis(),
     fadeCurve = EasingCurve.ofStored(fadeCurve),
+    transition = transition,
     stomp = stomp,
     cueStackId = placement?.stackId,
     sortOrder = placement?.position ?: 0,

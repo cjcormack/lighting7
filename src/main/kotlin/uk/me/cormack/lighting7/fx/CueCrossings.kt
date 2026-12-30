@@ -109,6 +109,23 @@ internal class CueCrossings(private val weights: Map<Int, Double>) {
         sides[cueId]?.keys?.toList()?.forEach { part(cueId, it) }
     }
 
+    /** Whether no cue is in a fade. */
+    val still: Boolean get() = leaving.isEmpty()
+
+    /** These crossings as they stand, following [weights] from now on. */
+    fun copyOnto(weights: Map<Int, Double>): CueCrossings = CueCrossings(weights).also { copy ->
+        for ((cueId, others) in sides) {
+            copy.sides[cueId] = others.mapValuesTo(HashMap()) { (_, side) ->
+                Side(side.baseShare, side.baseWeight).apply { share = side.share }
+            }
+        }
+        copy.leaving.putAll(leaving)
+        copy.turns.putAll(turns)
+        copy.stands.putAll(stands)
+        copy.moment = moment
+        for ((cueId, levels) in dark) copy.dark[cueId] = HashSet(levels)
+    }
+
     fun clear() {
         sides.clear()
         leaving.clear()

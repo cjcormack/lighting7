@@ -509,7 +509,7 @@ it as `edited: true`.
     ([lighting-composition-model.md](lighting-composition-model.md) §"Fades"). The ramp is a transmit-time fade (`TransmitFade`, the curve
     threaded through `resetToFallback` to the controller's `ChannelChange`), so a cue with rows keeps
     its crossfade weight, and one with none that a GO is still bringing in takes the weight that
-    crossfade has reached (`CueCrossfadeDriver.incomingWeight`). A GO's fade is not borrowed: a GO
+    crossfade has reached (`CueCrossfadeDriver.incomingMove`). A GO's fade is not borrowed: a GO
     between two entries of one cue moves nothing, the driver holds one fade per stack, and a loose cue
     has no stack. `rows` counts the (head, attribute) keys whose value changes.
   - **A key a running FX covers does not ramp**: the publish leaves it to the FX, whose tick
@@ -553,6 +553,8 @@ private data class ActiveStackState(
     // Copied from the live cue at activation, so the run-state broadcast can describe
     // the stack without going back to the DB.
     var fadeDurationMs: Long?,
+    // How long the GO's crossfade runs: the cue's fade, or its lanes' length (§"Transition lanes").
+    var transitionDurationMs: Long?,
     // The cue's own flag. What goes on the wire is derived from `autoAdvanceJob` instead —
     // "will it advance", not "is it configured to".
     var autoAdvance: Boolean,
@@ -730,7 +732,8 @@ carries no colour state at all.
 ## Crossfade (Option B — Intensity Envelope)
 
 A GO's fade moves two things over the same time and curve: each live cue's Tier 4 fade weight,
-which `CueCrossfadeDriver` ticks, and each of its FX's **envelope**, which ticks itself.
+which `CueCrossfadeDriver` ticks, and each of its FX's **envelope**, which ticks itself. A cue with transition
+lanes has a weight for each lane instead (§"Transition lanes").
 
 A strobe does not fade between its bands: the side that is lit has it, and two lit sides change half way. A cue
 behind a closed shutter leaves its dimmer out of the fade
@@ -774,10 +777,10 @@ private suspend fun runFade(outgoingCueId, incomingCueId, durationMs, easingCurv
     while (true) {
         val progress = ((clock() - startedAtMs) / durationMs).coerceIn(0.0, 1.0)
         val eased = easingCurve.apply(progress)
-        // Outgoing: 1→0, Incoming: 0→1 — one map, so the engine republishes once per tick
-        fxEngine.cueLayer.updateFadeWeights(buildMap {
-            outgoingCueId?.let { put(it, 1.0 - eased) }
-            incomingCueId?.let { put(it, eased) }
+        // Outgoing: 1→0, Incoming: 0→1 — one list, so the engine republishes once per tick
+        fxEngine.cueLayer.advanceFades(buildList {
+            outgoingCueId?.let { add(CueFades.Move(it, leaves = true, weight = 1.0 - eased)) }
+            incomingCueId?.let { add(CueFades.Move(it, leaves = false, weight = eased)) }
         })
         if (progress >= 1.0) break
         delay(CROSSFADE_TICK_MS) // 16 ms, ~60fps
@@ -853,7 +856,8 @@ by `src/test/resources/dmx/easingCurves.fixture.json`, which both suites read. C
 A cue's **transition** is how a GO into it crosses from what was on stage. Its fade and curve are the default for
 everything in it; a **lane** is an exception, for one kind of change and optionally one group or fixture within
 it (cue-transitions plan, `docs/plans/cue-transitions-plan.md`). The lanes belong to the cue being gone to.
-**They are stored and nothing plays them yet**: a GO still moves the whole cue on its fade and curve.
+**The five kinds for what a cue sets are played. `FX_IN`, `FX_OUT`, `perHeadMs`, `order` and `colourPath` are
+stored and not played yet**: FX fade over the cue's own fade, a lane's heads start together, and colour crosses straight.
 
 They are one JSON list on the cue, `cues.transition`, empty by default (`models/cueTransition.kt`,
 `TransitionLaneDto`):
@@ -881,6 +885,42 @@ and writes nothing. A target the rig lacks is kept, and the cue's read-only `unk
 Renaming a fixture or a group (`RigKeyReferences`) renames it in the lanes, and removing one names the cue. The
 Timeline's `before` image carries them, so its `restore` puts them back. They are not in `stageContent`, so
 writing one does not mark a held cue *Edited since GO*, as a fade edit does not.
+
+#### What a GO does with them
+
+Every GO plays them: the button, GO BACK, a follow, a surface, OSC, Claude. A loose press and *Update stage* keep
+the cue's one fade. `TransitionPlan.compile` works them out once at the GO, from the lanes, the cue's fade and
+curve and the rows of both sides; the outgoing side is the outgoing cue, or the stage hold of a GO during a fade. A cue
+whose lanes time nothing gets no plan, and its GO is the one weight of §"Crossfade".
+
+- **Each (target, family) has a slot**: a start, a time, a curve and a `settingsAt`, found field by field from the closest
+  lane. That is the fixture's (an element's own, then its fixture's), then a group's holding it (the later in the list
+  first), then the kind's, then the cue.
+- **Up or Down goes by the head**, from its level on the two sides, a side that sets none being 0: lower is Down, equal
+  or higher Up. A head with no dimmer has its colour on Up or Down where one side of it is dark, else on Colour. A strobe is
+  on its head's lane. White and amber go with the colour, and fine channels with the position.
+- **`CueFades` gives each part of the rig its own weights.** The fading cues' weights and `CueCrossings` are divided
+  into fields, one for each set of keys that every running plan times alike, so a level both cues hold stays
+  steady under any lanes, and what lands early lands on its own. They are one again once no plan is running and
+  nothing fades. `CueAssignmentResolver` reads the field of each key it composes.
+- **An attribute only one side sets** lands at the GO, or stands until the whole transition ends, whatever its lane says. A
+  level, and a dimmerless head's colour, fade on their lanes.
+- **`settingsAt`** moves the change of whatever steps on a Colour or Beam lane, a setting or a slider, to the lane's start or
+  end. It goes by the lane's clock and not its curve.
+- **A cue with no fade may have lanes**: what a lane gives time takes it, and the rest lands at the GO. That GO is a
+  crossfade, which plays no row's own fade time, so a Look that fades in over 2 s on a snap GO lands at once here, even on
+  a key no lane is for.
+- **The length** is the end of the last lane that moves something: a lane for what neither side changes adds none. FX
+  coming, going or still growing count the cue's own fade. A cue already up, held elsewhere, adds nothing of its own. It is how long the outgoing cue is kept, what Move in dark waits for and
+  what the run state sends as `transitionDurationMs`. A follow still counts from the GO.
+- **A stack the playhead's GO lets go of** goes out on the lanes of the cue the GO goes to, joined to its fade: with the
+  cue's own lane where the cue sets the same thing, else on Down, its FX on the kind's Down. Where the GO moves nothing of
+  its own, its cue being up already, the release plays the lanes by itself.
+- **A GO, a GO BACK or a stop part way along** starts from what the stage shows, each part from where its lane had it.
+
+The stack read gives each row whose cue has lanes a `transitionDurationMs` too, worked out against the entry above it
+(`stackTransitionLengths`), and Move in dark's static plan counts a follow's dark from it. The GO's own can differ:
+the stage may not stand where the cue above would have left it.
 
 ## Move in dark
 
@@ -1183,7 +1223,7 @@ from the entry's position — see [cues-engineering.md](cues-engineering.md) §P
 
 - `NewCueStack` — name, loop
 - `CueStackDetails` — full stack with ordered cues, `activeEntryId` / `activeCueId`, `standbyEntryId` / `standbyCueId`, `nextEntryId` / `nextCueId` (what GO fires), canEdit, canDelete
-- `CueStackCueEntry` — one **row** of the list: `entryId` (what reorder, standby and go-to name), `id` (the cue's; null on a marker), name (a marker's label), sortOrder (its position), layerCount, adHocFxCount, autoAdvance, autoAdvanceDelayMs, fadeDurationMs, fadeCurve, cueNumber, cueNumberAuto, notes, cueType, scenery (the cue's own scenery changes, always encoded — §"Scenery")
+- `CueStackCueEntry` — one **row** of the list: `entryId` (what reorder, standby and go-to name), `id` (the cue's; null on a marker), name (a marker's label), sortOrder (its position), layerCount, adHocFxCount, autoAdvance, autoAdvanceDelayMs, fadeDurationMs, transitionDurationMs (absent but for a cue with lanes, §"Transition lanes"), fadeCurve, cueNumber, cueNumberAuto, notes, cueType, scenery (the cue's own scenery changes, always encoded — §"Scenery")
 - `CueStackActivateResponse` — stackId, entryId, cueId, cueName, fxCount
 - `CueStackDeactivateResponse` — stackId, removedCount
 - `SortByNumberResponse` — updatedCues, pinnedCount, nullNumberCount
@@ -1394,7 +1434,7 @@ arming client-side.
    stack's hold and nothing else. A cue another stack or a loose press also holds stays on stage
    through the GO (D3), so it is retained — and so is a cue held loose with no stack at all. The
    previewed cue's own published rows go too: its incoming rows stand in for them. The rows carry
-   their *stored* weight (always 1.0 — live crossfade progress lives in `cueFadeWeights`), so a cue
+   their *stored* weight (always 1.0 — live crossfade progress lives in `CueFades`), so a cue
    caught mid-crossfade is previewed settled, which is what a preview wants. The incoming cue
    composes at the priority the GO would give it — this entry's, or the cue's live priority when
    another hold already ranks it higher.
@@ -1611,13 +1651,14 @@ Broadcast on stack CRUD operations, for the desk's own listeners. The frontend's
 ```json
 {"type": "cueRunStateChanged", "projectId": 1, "stackId": 4, "activeCueId": 12,
  "nextCueId": 13, "activeEntryId": 31, "nextEntryId": 32, "standbyEntryId": null,
- "nextIsArmed": false, "transition": true, "fadeDurationMs": 2000,
+ "nextIsArmed": false, "transition": true, "fadeDurationMs": 2000, "transitionDurationMs": 6000,
  "fadeElapsedMs": 0, "autoAdvance": false, "autoAdvanceDelayMs": null}
 ```
 
 A stack's run state: what is live, what the next GO fires, and how far through a fade the desk
 is. **One frame per change, not a per-tick stream** — the client animates the fade locally
-from `fadeElapsedMs` + `fadeDurationMs`, the way the session that pressed GO always did. The
+from `fadeElapsedMs` + `transitionDurationMs`, the way the session that pressed GO always did.
+`fadeDurationMs` is the cue's own fade, which its lanes may outlast or finish inside. The
 crossfade itself still ticks at 60 fps inside `FxEngine`; that never goes on the wire.
 
 The entry ids are the run state's identity (cue model plan P2): a stack that names one cue twice
@@ -1744,6 +1785,6 @@ text or `false` beside them is ignored). `create_cue`, `add_cue_to_stack`, `remo
 end in `announceEntriesPlaced` when they write the current project, so a busk pad's numbers and a
 live stack's next follow.
 
-The `get_current_state` tool includes `cue_stacks` in its default include set, returning stack names, cue counts, and the live cue and entry, `cue_run` alongside it for the run state of every stack that has one — `activeEntryId`, the armed-or-positional `nextEntryId` / `nextCueId`, `standbyEntryId`, `nextIsArmed`, and the live fade — and `cue_holds`, what holds each live cue (a stack's entry or a loose hold), from `cueHolds.state`'s frame. `cue_stacks` cannot answer what the next GO fires: "next" is server-owned (see §"Standby"), so a model that armed a standby has no other way to read its own arming back. Its `cues` list each cue's `entries`. Active FX include `cueStackId`. Auto-advance is an entry's and the crossfade a cue's, set on the entry and the cue editor's Cue tab or by `build_cue_stack`.
+The `get_current_state` tool includes `cue_stacks` in its default include set, returning stack names, cue counts, and the live cue and entry, `cue_run` alongside it for the run state of every stack that has one — `activeEntryId`, the armed-or-positional `nextEntryId` / `nextCueId`, `standbyEntryId`, `nextIsArmed`, and the live fade (`fadeElapsedMs` of `transitionDurationMs`, beside the cue's own `fadeDurationMs`) — and `cue_holds`, what holds each live cue (a stack's entry or a loose hold), from `cueHolds.state`'s frame. `cue_stacks` cannot answer what the next GO fires: "next" is server-owned (see §"Standby"), so a model that armed a standby has no other way to read its own arming back. Its `cues` list each cue's `entries`. Active FX include `cueStackId`. Auto-advance is an entry's and the crossfade a cue's, set on the entry and the cue editor's Cue tab or by `build_cue_stack`.
 
 The MCP `instructions` (`RigBriefing.keyConcepts`) describe cue stack concepts and workflow.

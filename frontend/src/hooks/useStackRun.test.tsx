@@ -172,6 +172,13 @@ describe('useCueFade from the server', () => {
     expect(hook(() => useCueFade(9, 11, 4000, 1, 'server')).current.fadeProgress).toBeNull()
   })
 
+  it('draws a fade with transition lanes over their length, and counts that down', () => {
+    store.dispatch(applyServerRunState(frame({ fadeDurationMs: 4000, transitionDurationMs: 6000, fadeElapsedMs: 4500 })))
+    const drawn = hook(() => useCueFade(9, 12, 4000, 2, 'server')).current
+    expect(drawn.fadeProgress).toBeCloseTo(0.75)
+    expect(drawn.fadeRemainMs).toBeCloseTo(1500)
+  })
+
   it('stops drawing once the fade has run, while the countdown from the GO runs on', () => {
     store.dispatch(applyServerRunState(frame({ autoAdvance: true, autoAdvanceDelayMs: 10_000 })))
     now += 5000

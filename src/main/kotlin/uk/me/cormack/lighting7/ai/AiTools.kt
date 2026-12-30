@@ -892,6 +892,7 @@ class AiTools(private val state: State) {
                             frame.standbyEntryId?.let { put("standbyEntryId", it) }
                             put("nextIsArmed", frame.nextIsArmed)
                             frame.fadeDurationMs?.let { put("fadeDurationMs", it) }
+                            frame.transitionDurationMs?.let { put("transitionDurationMs", it) }
                             // Only present while a fade is actually running.
                             frame.fadeElapsedMs?.let { put("fadeElapsedMs", it) }
                             put("autoAdvance", frame.autoAdvance)

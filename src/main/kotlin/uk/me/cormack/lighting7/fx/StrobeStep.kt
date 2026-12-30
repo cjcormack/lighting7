@@ -31,6 +31,7 @@ internal fun interface LevelFx {
  * Built from the rows alone ([CueAssignmentResolver.cook]); [at] reads a frame's weights.
  */
 internal class StrobeStep private constructor(
+    val targetKey: String,
     val attribute: String,
     private val head: StrobeHead,
     /** Lowest first. */
@@ -345,7 +346,7 @@ internal class StrobeStep private constructor(
             }
             val stacks = cues.groupBy { stackOf(it.priority) }.toSortedMap()
                 .map { (rank, held) -> Stack(rank, held.sortedWith(compareBy({ cue -> cue.priority }, { cue -> cue.cueId }))) }
-            return StrobeStep(attribute, head, stacks)
+            return StrobeStep(rows.first().targetKey, attribute, head, stacks)
         }
 
         /** A stack's whole rank ([stackPriority]) as one, and each loose press alone. */

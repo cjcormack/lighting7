@@ -32,17 +32,14 @@ class CueAssignmentLayer internal constructor(
 ) {
     private val cueAssignments = HashMap<Int, List<CueAssignmentResolver.Assignment>>()
 
-    // Per-cue crossfade weight in [0, 1]. Absent entries default to 1.0 (fully in), and an
-    // entry reaching 1.0 is removed rather than stored. Handed to the resolver as a
+    // Each cue's crossfade weight in [0, 1], and what it crosses with ([CueFades]). Handed to the resolver as a
     // [CueAssignmentResolver.FadeWeights] lookup, which multiplies it into each row's own
     // `fadeWeight` at compose time — it used to be folded into row copies while building the
     // flat list, which re-cooked the whole set every frame (sweep item C6). Kept separate from
     // `cueAssignments` so the stored assignment list stays constant across a crossfade; only
     // the scalar per-cue weight ticks. See [updateFadeWeights] / Phase 1b in
     // `docs/plans/completed/cue-authoring-unification-plan.md`.
-    private val cueFadeWeights = HashMap<Int, Double>()
-
-    private val crossings = CueCrossings(cueFadeWeights)
+    private val fades = CueFades()
 
     // cueId → the replace group its rows fold in (busk-stack plan D7), set by [CueHolds] through
     // [setReplaceGroup] and [repriorityAssignments] and stamped onto every row the cue publishes. Kept
@@ -107,24 +104,20 @@ class CueAssignmentLayer internal constructor(
          * [republishAssignments].
          */
         honourRowFades: Boolean = false,
+        /** The cue's crossfade weight stays where it stands, [weight] unread. */
+        keepWeight: Boolean = false,
     ) {
         publisher.locked {
             if (assignments.isEmpty()) {
                 val removed = cueAssignments.remove(cueId) != null
-                forgetFade(cueId)
+                fades.forget(cueId)
                 if (cueStompSuppression.remove(cueId) != null) rebuildStompFlatLocked()
                 if (removed) republishAssignments()
                 return@locked
             }
             cueAssignments[cueId] = grouped(cueId, assignments)
             setCueStompLocked(cueId, stompSuppression)
-            val clamped = weight.coerceIn(0.0, 1.0)
-            if (clamped >= 1.0) {
-                dropFadeWeight(cueId)
-            } else {
-                cueFadeWeights[cueId] = clamped
-                crossings.follow(listOf(cueId))
-            }
+            if (!keepWeight) fades.put(cueId, weight.coerceIn(0.0, 1.0))
             republishAssignments(honourRowFades = honourRowFades)
         }
     }
@@ -137,7 +130,7 @@ class CueAssignmentLayer internal constructor(
      *
      * **Crossfade weights are deliberately left alone**, and that is the whole reason this exists
      * rather than a loop over [setAssignments]. That function's `weight` defaults to 1.0 and
-     * *clears* the cue's [cueFadeWeights] entry, so using it here would snap any in-flight
+     * *clears* the cue's fade, so using it here would snap any in-flight
      * crossfade on an affected cue to fully-in. A Look edit touches every cue that layers it at
      * once, which makes that a likely accident rather than a theoretical one.
      *
@@ -190,7 +183,7 @@ class CueAssignmentLayer internal constructor(
      * *Update stage* (show-cue-editing plan §3.5): take live [cueId]'s Layer 4 to [assignments] over
      * [fade] — every key the change moves, released ones included, ramps on the cue's own fade and
      * curve, a 0 ms fade snapping. Unlike [replaceAssignments] a cue that published no rows yet is
-     * given them, at [seedWeight] when a crossfade is bringing it in, and a cue with rows keeps its
+     * given them, where [seed] has it when a crossfade is bringing it in, and a cue with rows keeps its
      * crossfade weight. Empty [assignments] takes its rows away, the weight left for the crossfade as
      * [replaceAssignments] leaves it.
      *
@@ -203,7 +196,7 @@ class CueAssignmentLayer internal constructor(
         stompSuppression: LayerStompSuppression,
         fade: TransmitFade,
         held: () -> Boolean,
-        seedWeight: () -> Double?,
+        seed: () -> CueFades.Move?,
     ): Boolean = publisher.locked {
         if (!held()) return@locked false
         val stompChanged = if (assignments.isEmpty()) {
@@ -216,8 +209,8 @@ class CueAssignmentLayer internal constructor(
             stomp
         } else {
             if (cueId !in cueAssignments) {
-                val weight = seedWeight()?.takeIf { it < 1.0 }
-                if (weight != null) cueFadeWeights[cueId] = weight.coerceAtLeast(0.0) else dropFadeWeight(cueId)
+                val move = seed()
+                if (move != null) fades.put(move) else fades.arrive(cueId)
             }
             cueAssignments[cueId] = grouped(cueId, assignments)
             setCueStompEntryLocked(cueId, stompSuppression)
@@ -242,7 +235,7 @@ class CueAssignmentLayer internal constructor(
         } else {
             cueAssignments[id] = assignments
         }
-        dropFadeWeight(id)
+        fades.arrive(id)
         republishAssignments(restage = fade)
     }
 
@@ -275,22 +268,23 @@ class CueAssignmentLayer internal constructor(
     internal inline fun <T> locked(block: () -> T): T = publisher.locked(block)
 
     /** The live crossfade weights. Under the publish lock. */
-    private fun fadeWeights() = CueAssignmentResolver.FadeWeights(cueFadeWeights, crossings, levelFx = levelFx)
+    private fun fadeWeights() = fades.weights(levelFx)
 
-    /** Put [cueId], just published or at the end of its fade, at full. Under the publish lock. */
-    private fun dropFadeWeight(cueId: Int) {
-        cueFadeWeights.remove(cueId)
-        crossings.arrive(cueId)
-    }
+    /** [cueId]'s crossfade weight, on the lane where it has furthest to go: 1.0 once its fade is over (or it has none). */
+    internal fun fadeWeightOf(cueId: Int): Double = publisher.locked { fades.weightOf(cueId) }
 
-    /** [cueId]'s rows have gone. Under the publish lock. */
-    private fun forgetFade(cueId: Int) {
-        cueFadeWeights.remove(cueId)
-        crossings.forget(cueId)
-    }
+    /** A GO is to play [plan]: its cues' moves name frames of it from now until [dropPlan]. Moves nothing on stage. */
+    internal fun installPlan(plan: TransitionPlan) = publisher.locked { fades.install(plan) }
 
-    /** [cueId]'s crossfade weight, 1.0 once its fade is over (or it has none). */
-    internal fun fadeWeightOf(cueId: Int): Double = publisher.locked { cueFadeWeights[cueId] ?: 1.0 }
+    /** No fade plays [plan] any more. */
+    internal fun dropPlan(plan: TransitionPlan) = publisher.locked { fades.drop(plan) }
+
+    /** [CueFades.mark]. */
+    internal fun markFades(cueIds: Collection<Int>, frame: TransitionPlan.Frame? = null) = publisher.locked { fades.mark(cueIds, frame) }
+
+    /** Every row that composes but [cueIds]' own. */
+    internal fun rowsBeside(cueIds: Set<Int>): List<CueAssignmentResolver.Assignment> =
+        publisher.locked { composingRows().filter { it.cueId !in cueIds } }
 
     /** Write [keys] from what the layers compose now, at once — a ramp in progress on any of them ends. */
     internal fun snapKeys(keys: Set<CueAssignmentResolver.Key>) = publisher.publishCascadeForKeys(keys)
@@ -315,39 +309,27 @@ class CueAssignmentLayer internal constructor(
      */
     fun updateFadeWeights(updates: Map<Int, Double>, leaving: Set<Int> = emptySet()) {
         if (updates.isEmpty()) return
-        publisher.locked {
-            val fading = updates.keys.filter { it in cueAssignments && (it in leaving || updates.getValue(it) < 1.0) }
-            crossings.turn(fading, leaving)
-            var changed = false
-            var anyCompleted = false
-            for ((cueId, rawWeight) in updates) {
-                if (cueId !in cueAssignments) continue
-                val weight = rawWeight.coerceIn(0.0, 1.0)
-                val previous = cueFadeWeights[cueId] ?: 1.0
-                if (previous == weight) continue
-                if (weight >= 1.0) {
-                    dropFadeWeight(cueId)
-                    anyCompleted = true
-                } else {
-                    cueFadeWeights[cueId] = weight
-                }
-                changed = true
-            }
-            crossings.follow(fading)
-            // A weight reaching 1.0 ends that cue's fade, and it may be the *last* Layer 4
-            // publish of the crossfade: the outgoing cue's removal is a silent no-op when it
-            // contributed no rows (an effects-only cue), so nothing downstream is guaranteed
-            // to re-resolve the winner maps a weight-only republish carries forward. Resolve
-            // them here — once per fade end, not per frame.
-            if (changed) republishAssignments(weightsOnly = !anyCompleted)
-        }
+        advanceFades(updates.map { (cueId, weight) -> CueFades.Move(cueId, cueId in leaving, weight) })
+    }
+
+    /** [updateFadeWeights], for cues whose weights may differ from lane to lane. */
+    internal fun advanceFades(moves: List<CueFades.Move>) = publisher.locked {
+        val here = moves.filter { it.cueId in cueAssignments }
+        if (here.isEmpty()) return@locked
+        val advanced = fades.advance(here)
+        // A weight reaching 1.0 ends that cue's fade, and it may be the *last* Layer 4
+        // publish of the crossfade: the outgoing cue's removal is a silent no-op when it
+        // contributed no rows (an effects-only cue), so nothing downstream is guaranteed
+        // to re-resolve the winner maps a weight-only republish carries forward. Resolve
+        // them here — once per fade end, not per frame.
+        if (advanced.changed) republishAssignments(weightsOnly = !advanced.arrived)
     }
 
     /** Drop all Layer 4 contributions from [cueId]. */
     fun removeAssignments(cueId: Int) {
         publisher.locked {
             val removed = cueAssignments.remove(cueId) != null
-            forgetFade(cueId)
+            fades.forget(cueId)
             if (cueStompSuppression.remove(cueId) != null) rebuildStompFlatLocked()
             if (removed) {
                 republishAssignments()
@@ -387,9 +369,9 @@ class CueAssignmentLayer internal constructor(
         val stomp = HashMap<Int, Map<String, Set<String>>>()
         for (cueId in own) cueStompSuppression[cueId]?.let(stomp::putAll)
         for (cueId in own) {
-            forgetFade(cueId)
+            fades.forget(cueId)
             if (keepLive && cueId == liveCueId) {
-                cueFadeWeights[cueId] = 0.0
+                fades.put(cueId, 0.0)
             } else {
                 cueAssignments.remove(cueId)
                 cueStompSuppression.remove(cueId)
@@ -399,7 +381,7 @@ class CueAssignmentLayer internal constructor(
             cueAssignments[holdId] = rows
             if (lead.replaceGroup == null) cueReplaceGroups.remove(holdId) else cueReplaceGroups[holdId] = lead.replaceGroup
             setCueStompEntryLocked(holdId, stomp)
-            dropFadeWeight(holdId)
+            fades.arrive(holdId)
         }
         rebuildStompFlatLocked()
         republishAssignments()
@@ -439,10 +421,9 @@ class CueAssignmentLayer internal constructor(
                 rebuildStompFlatLocked()
             }
             cueReplaceGroups.clear()
-            if (cueAssignments.isEmpty() && cueFadeWeights.isEmpty()) return@locked
+            if (cueAssignments.isEmpty() && fades.isEmpty) return@locked
             cueAssignments.clear()
-            cueFadeWeights.clear()
-            crossings.clear()
+            fades.clear()
             republishAssignments()
         }
     }
@@ -578,7 +559,7 @@ class CueAssignmentLayer internal constructor(
      * against what is already live without touching [layerResolver]'s state.
      *
      * Rows carry their stored `fadeWeight` (always 1.0 — live crossfade progress lives in
-     * `cueFadeWeights` and is applied at republish time), so the result describes the settled
+     * [fades] and is applied at republish time), so the result describes the settled
      * look rather than a cue caught mid-crossfade.
      *
      * The places Move in dark holds dark heads in are left out: a cue that lights one without
@@ -594,7 +575,7 @@ class CueAssignmentLayer internal constructor(
     /**
      * The Layer 4 half of [FxEngine.repriorityCues]: rewrite the composition priority of live
      * rows owned by the cues in [priorities] (`cueId → new priority`). `Assignment.priority`
-     * is a val, so the rows are rebuilt by copy. Leaves [cueFadeWeights] alone so a repriority
+     * is a val, so the rows are rebuilt by copy. Leaves [fades] alone so a repriority
      * mid-crossfade doesn't disturb the fade. Returns the number of rows changed.
      */
     fun repriorityAssignments(
@@ -666,7 +647,7 @@ class CueAssignmentLayer internal constructor(
      * The per-cue weights ride alongside the rows as a [CueAssignmentResolver.FadeWeights]
      * lookup rather than being folded into copies of them. Copying was what forced a fresh
      * cook per frame: new row objects are a new row *set* as far as the resolver can tell.
-     * [cueFadeWeights] is handed over directly and read synchronously under the lock the
+     * [fades]' maps are handed over directly and read synchronously under the lock the
      * caller already holds.
      *
      * @param honourRowFades whether the winning rows' own `fadeDurationMs` may ramp this publish.

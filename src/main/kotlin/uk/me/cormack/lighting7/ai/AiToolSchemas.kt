@@ -692,7 +692,8 @@ internal val getCurrentStateTool = ToolDef(
     description = "Get the current state of the lighting system. Use to check what's running before making changes. " +
             "`speed_masters` lists the tempo clocks and the uuids every FX-authoring tool names them by; " +
             "`cues` lists each cue's entries — its places in stacks, each with its entryId and number (a cue may be in several, or none: loose); " +
-            "`cue_run` says what each running stack's next GO will fire, by entry and by cue; " +
+            "`cue_run` says what each running stack's next GO will fire, by entry and by cue, and how far a running fade is: " +
+            "`fadeElapsedMs` of `transitionDurationMs`, which is the live cue's own `fadeDurationMs` unless its transition lanes make it longer or shorter; " +
             "`cue_holds` lists every live cue and what holds it — a stack's entry, or a loose hold (apply_cue, a pad); " +
             "`programmer` is the manual overlay this surface writes through set_programmer, apply_palette, apply_look, aim_fixtures and move_scenery, clears with clear_programmer and takes off stage with set_blind (`blind`; its `scenery` lists the elements held, its `tempos` the speed masters held at a tempo of their own); " +
             "`selection` is the desk's shared selection (what a selection-relative surface control acts on), " +

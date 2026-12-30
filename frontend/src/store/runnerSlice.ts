@@ -1,5 +1,5 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
-import { isCueRow, type CueRunStateEvent, type CueStackCueEntry, type CueStackCueRow } from '../api/cueStacksApi'
+import { isCueRow, transitionMsOf, type CueRunStateEvent, type CueStackCueEntry, type CueStackCueRow } from '../api/cueStacksApi'
 
 /**
  * A running animation, described once rather than streamed. `startMs` is a `performance.now()`
@@ -61,6 +61,8 @@ interface StackRunnerState {
    * another surface's GO a beat late — lands in the right place.
    */
   fadeStartElapsedMs: number
+  /** How long the desk says the live cue's fade takes, 0 where it runs none; null until its frame for this GO arrives. */
+  serverFadeMs: number | null
   /**
    * Bumped on every server cue transition. The animation effect keys off it as well as the
    * cue id, so re-firing the same cue restarts the fade.
@@ -146,6 +148,7 @@ function getOrCreate(state: RunnerState, stackId: number): StackRunnerState {
       fade: null,
       auto: null,
       fadeStartElapsedMs: 0,
+      serverFadeMs: null,
       serverTransition: 0,
       serverActiveCueId: null,
       serverAutoAdvance: null,
@@ -235,6 +238,7 @@ export const runnerSlice = createSlice({
       const idx = indexOf(cues, s.standbyCueId, s.standbyEntryId)
       s.activeCueId = s.standbyCueId
       s.activeEntryId = idx >= 0 ? cues[idx].entryId : null
+      s.serverFadeMs = null
       s.fade = null
       s.auto = null
       const next = nextPlace(cues, idx, loop)
@@ -261,7 +265,7 @@ export const runnerSlice = createSlice({
       const s = getOrCreate(state, stackId)
       const now = runnerGoMark(s)
       if ((Object.keys(mark) as (keyof RunnerGoMark)[]).some((k) => now[k] !== mark[k])) return
-      Object.assign(s, cursor, { fadeStartElapsedMs })
+      Object.assign(s, cursor, { fadeStartElapsedMs, serverFadeMs: cursor.fade?.durationMs ?? null })
     },
 
     back(state, action: PayloadAction<{ stackId: number; cues: CueStackCueEntry[] }>) {
@@ -362,6 +366,7 @@ export const runnerSlice = createSlice({
         fade: null,
         auto: null,
         fadeStartElapsedMs: 0,
+        serverFadeMs: null,
         serverTransition: 0,
         serverAutoAdvance: null,
         serverAutoAdvanceDelayMs: null,
@@ -471,6 +476,8 @@ export const runnerSlice = createSlice({
         s.activeCueId = activeCueId
         s.activeEntryId = action.payload.activeEntryId ?? null
         s.fadeStartElapsedMs = fadeElapsedMs ?? 0
+        // A snapped GO still carries its cue's lengths.
+        s.serverFadeMs = fadeElapsedMs == null ? 0 : (transitionMsOf(action.payload) ?? 0)
         s.fade = null
         s.auto = null
         s.serverTransition += 1
@@ -499,7 +506,7 @@ function applyServerAnchor(s: StackRunnerState, e: CueRunStateEvent, receivedAtM
   const delay = e.autoAdvance && e.autoAdvanceDelayMs != null && e.autoAdvanceDelayMs > 0 ? e.autoAdvanceDelayMs : null
   if (e.transition || e.fadeElapsedMs != null) {
     // A snapped GO still carries the cue's configured fade time; only `fadeElapsedMs` says a fade runs.
-    const dur = e.fadeDurationMs != null && e.fadeDurationMs > 0 ? e.fadeDurationMs : 0
+    const dur = Math.max(0, transitionMsOf(e) ?? 0)
     const fading = e.fadeElapsedMs != null && dur > 0
     const goAtMs = fading ? receivedAtMs - Math.min(e.fadeElapsedMs ?? 0, dur) : receivedAtMs
     s.serverFade = fading ? { cueId: e.activeCueId, entryId, startMs: goAtMs, durationMs: dur } : null
@@ -546,6 +553,7 @@ const EMPTY_STACK_RUNNER: StackRunnerState = {
   fade: null,
   auto: null,
   fadeStartElapsedMs: 0,
+  serverFadeMs: null,
   serverTransition: 0,
   serverActiveCueId: null,
   serverAutoAdvance: null,
