@@ -1,6 +1,6 @@
 # GO latency: design record
 
-Source: session 6 of [`../after-panto-plan.md`](../after-panto-plan.md), a design session on 2026-12-24. It
+Source: session 6 of [`../../after-panto-plan.md`](../../after-panto-plan.md), a design session on 2026-12-24. It
 took `AP-SOAK-HARNESS`, `AP-MIDI-TRACING`, `AP-GO-FROM-MEMORY`, `AP-GO-HOLDS-SURFACE`, `AP-SURFACE-INPUT-THREAD`,
 `AP-COLD-START-GO` and `AP-SNAP-WRITE-DIRECT`: how fast a press on a surface reaches the light, and what makes some slow.
 

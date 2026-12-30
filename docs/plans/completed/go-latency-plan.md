@@ -1,6 +1,6 @@
 # GO latency: a press never waits for work that is not its own
 
-> **Document status: PLANNED, 2026-12-24.** Written from the design page Chris and Claude went through
+> **Document status: DONE, 2026-12-30 — sessions 1–5 merged.** Planned 2026-12-24. Written from the design page Chris and Claude went through
 > that day, agreed at its last question. Five sessions, each one PR, each stacked on the one before while
 > that one is unmerged, each run by `/next-session` (§5). The page and the record are in
 > [`go-latency-design/INDEX.md`](go-latency-design/INDEX.md).
@@ -11,7 +11,7 @@
 
 A warm GO from a surface reaches Art-Net in about 35 ms. Some take far longer, and a press or fader made
 just after a GO waits for it to finish. The seven items on this are in
-[`after-panto-plan.md`](after-panto-plan.md) §6, whose session 6 designed this plan: `AP-SOAK-HARNESS`,
+[`after-panto-plan.md`](../after-panto-plan.md) §6, whose session 6 designed this plan: `AP-SOAK-HARNESS`,
 `AP-MIDI-TRACING`, `AP-GO-FROM-MEMORY`, `AP-COLD-START-GO`, `AP-GO-HOLDS-SURFACE` and
 `AP-SURFACE-INPUT-THREAD` are taken here. `AP-SNAP-WRITE-DIRECT` was measured and rejected, and later reopened to investigate (D7).
 
@@ -54,10 +54,10 @@ Agreed with Chris, 2026-12-24.
 | D1 | **Four targets**, read on the harness in the cloud container (§3). The hall PC is checked once, by hand. *Changed 2026-12-30: the fourth is judged on the desk's own clock (§3), and the hall PC settles it.* |
 | D2 | **A GO reads on connections of its own**, which never wait for a write, and its reads before the light become one. Answering from memory was declined: a missed refresh would fire the wrong cue. |
 | D3 | **Those connections are not the four the screens use**, so tablets reloading cannot stand in front of a GO. |
-| D4 | **What reads and then writes on what it read stays on the writer.** Crossing stacks, starting or stopping the show, and the show's go-to (even to the stack the playhead is on) write the playhead, so they can still wait behind a long write, as an edit does. Shortening those is [sync beside a show](completed/sync-beside-show-plan.md)'s. |
+| D4 | **What reads and then writes on what it read stays on the writer.** Crossing stacks, starting or stopping the show, and the show's go-to (even to the stack the playhead is on) write the playhead, so they can still wait behind a long write, as an edit does. Shortening those is [sync beside a show](sync-beside-show-plan.md)'s. |
 | D5 | **The harness is trimmed**: GOs over the web, OSC and a pretend X-Touch, with cue edits, screens and a sync beside them. JACK, Java Flight Recorder, the CPU sampler and Sentry captures are left out. |
 | D6 | **The desk warms up before it says it is ready**, and may take 1 to 2 s longer to start. |
-| D7 | **Snap writes stay as they are.** The longest wait in 6,451 writes was 9 ms. It reopens only if the harness shows one over 20 ms, a figure session 1 adds to its report. *Session 5's runs did, on both builds, so it was reopened on 2026-12-30 as an investigation only ([`AP-SNAP-WRITE-DIRECT`](followups.md#ap-snap-write-direct)). Snap writes still stay as they are.* |
+| D7 | **Snap writes stay as they are.** The longest wait in 6,451 writes was 9 ms. It reopens only if the harness shows one over 20 ms, a figure session 1 adds to its report. *Session 5's runs did, on both builds, so it was reopened on 2026-12-30 as an investigation only ([`AP-SNAP-WRITE-DIRECT`](../followups.md#ap-snap-write-direct)). Snap writes still stay as they are.* |
 | D8 | **Presses and faders act strictly in the order made.** What follows a GO's light runs in one queue of its own, also in order. A fader never overtakes a GO. |
 | D9 | **A press or release is never dropped.** When input backs up, waiting moves of one fader merge into the latest. A thread per device was declined. |
 
@@ -120,15 +120,15 @@ on another write.
 
 ## 4. Meeting other plans
 
-- **[Sync beside a show](completed/sync-beside-show-plan.md)** lets auto-sync run during one. Its session 7 needs sessions 1 and 3 here, and
+- **[Sync beside a show](sync-beside-show-plan.md)** lets auto-sync run during one. Its session 7 needs sessions 1 and 3 here, and
   adds to the harness's sync scenario to measure with it. D4 is its problem to finish: once a GO reads apart from the writer, a sync can still hold up
   every action D4 lists, and every edit. It limits that to 50 ms.
-- **[UI latency](completed/ui-latency-plan.md) session 4** makes a cue edit's commit shorter and re-measures
+- **[UI latency](ui-latency-plan.md) session 4** makes a cue edit's commit shorter and re-measures
   `AP-EDIT-HOLDS-WRITER`. Session 3 here stops a GO waiting for that commit. Whichever lands second measures with
   both in.
-- **[Show schedule](show-schedule-plan.md) session 3** changes what a surface's GO does on a stopped show. That GO
+- **[Show schedule](../show-schedule-plan.md) session 3** changes what a surface's GO does on a stopped show. That GO
   writes, so it stays on the writer.
-- **[Cue transitions](cue-transitions-plan.md)** and [stepped channels](completed/stepped-channels-plan.md) change what a GO
+- **[Cue transitions](../cue-transitions-plan.md)** and [stepped channels](stepped-channels-plan.md) change what a GO
   reads and applies. Whatever they add to a GO reads as D2 says.
 
 ## 5. Implementation: five sessions
@@ -151,8 +151,8 @@ compares nothing, since a build without it has no pretend X-Touch.
 | 1 | The harness | merged | `t3/go-latency-session-1-the-harness-stacked` | [#644](https://github.com/cjcormack/lighting7/pull/644) | `1bb5c348` |
 | 2 | Tracing a surface press | merged | `t3/go-latency-session-2-tracing-a-surface` | [#645](https://github.com/cjcormack/lighting7/pull/645) | `6b63ee32` |
 | 3 | A GO's reads off the writer | merged | `t3/go-latency-session-3-a-gos-reads-off-the` | [#646](https://github.com/cjcormack/lighting7/pull/646) | `4c08d83f` |
-| 4 | A warm start | in review | `claude/go-latency-s4` | [#651](https://github.com/cjcormack/lighting7/pull/651) | `26093d72` |
-| 5 | Listening sooner | in review | `t3/go-latency-session-5-listening-sooner` | | |
+| 4 | A warm start | merged | `claude/go-latency-s4` | [#651](https://github.com/cjcormack/lighting7/pull/651) | `26093d72` |
+| 5 | Listening sooner | merged | `t3/go-latency-session-5-listening-sooner` | [#652](https://github.com/cjcormack/lighting7/pull/652) | `a148687a` |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
@@ -173,7 +173,7 @@ the next; whoever merges the last fills its own.
 - **The scenarios**, about a minute each: the first GO after a start; warm GOs; a GO beside a cue edit; a fader, a
   flash and another stack's GO right behind a GO; a fader sweep through a crossfade; screens re-reading beside GOs; a
   sync beside GOs. Any mix can run for hours as a soak.
-- **The sync scenario, for [sync beside a show](completed/sync-beside-show-plan.md) session 7:** a manual sync, since auto-sync holds off while a show runs, against a
+- **The sync scenario, for [sync beside a show](sync-beside-show-plan.md) session 7:** a manual sync, since auto-sync holds off while a show runs, against a
   repo the harness makes (P10), once with nothing new and once with a change to import. That session adds the rest:
   a push, changes waiting or taken by hand, and auto-sync. It records each
   run's length by phase, how long the writer was held or waited for, and the GOs, edits and stack crossings made
@@ -191,7 +191,7 @@ the next; whoever merges the last fills its own.
   probe patch on a small show; the analysis on a recorded capture.
 - **Docs:** `docs/testing-engineering.md`, a section on the harness, its limits and how to add a scenario; `docs/observability-engineering.md` for the new metric. The limits: no real
   USB MIDI, no Windows MIDI layer, and a container's times compare only with each other. The Completed row for
-  `AP-SOAK-HARNESS` in [`followups.md`](followups.md).
+  `AP-SOAK-HARNESS` in [`followups.md`](../followups.md).
 - **Checks:** `midi.*`, `dmx.*`, `telemetry.*` and `state.*`; the script's own tests; one full run of the harness.
 
 **Session 1 results.** Taken with `scripts/soak/` on a copy of *Sleeping Beauty*, three runs of a minute per scenario
@@ -268,7 +268,7 @@ Corrections to this section, from the code:
 - **Tests:** a press, a release and a fader each traced or counted as they should be; the budget holding under a fader
   sweep; no show content in a trace.
 - **Docs:** `docs/observability-engineering.md`; the Completed row for `AP-MIDI-TRACING` in
-  [`followups.md`](followups.md).
+  [`followups.md`](../followups.md).
 - **Checks:** `midi.*`, `telemetry.*`, `osc.*` and `fx.*`; the harness's warm scenario on both builds.
 
 **Session 2 results.** The harness's warm scenario on a copy of *Sleeping Beauty*, base (session 1's head, `1bb5c348`)
@@ -323,7 +323,7 @@ Corrections to this section, from the code:
   `-wal` left.
 - **Docs:** `docs/database-engineering.md` (three pools), `docs/cue-stacks-engineering.md`; the Completed row for
   `AP-GO-FROM-MEMORY`; what was measured added to
-  [`AP-EDIT-HOLDS-WRITER`](followups.md#ap-edit-holds-writer).
+  [`AP-EDIT-HOLDS-WRITER`](../followups.md#ap-edit-holds-writer).
 - **Checks:** the full `./gradlew test` locally, since the lane reaches across packages; the harness's warm,
   edit and behind-a-GO scenarios on both builds.
 
@@ -371,7 +371,7 @@ Corrections to this section, from the code:
 - **`stackIdForUuid` caches only the stacks it finds**; a miss reads again on the show lane.
 - **A stack's stop reads its release time on the show lane too.**
 - **`FxFadeTest`'s "a run carried across a GO onto another start keeps its place"** fails most runs of its class on
-  session 2's head as on this branch, and is in [`flaky-tests-plan.md`](flaky-tests-plan.md).
+  session 2's head as on this branch, and is in [`flaky-tests-plan.md`](../flaky-tests-plan.md).
 
 ### Session 4 — A warm start
 
@@ -499,7 +499,7 @@ Behind a GO, two sets of three runs pooled, the second with the builds in the ot
   sync, 21.3 sync-venue, 22.0 sync-auto) and two of the branch's (43.2 edit, 23.6 screens), and
   82.3 ms in the hour's soak of the branch. The p99 stayed at 8.4 ms or less in every run. The cause is not known: it could be
   the desk, or the Mac pausing it. Chris reopened
-  [`AP-SNAP-WRITE-DIRECT`](followups.md#ap-snap-write-direct) as an investigation; snap writes were not changed.
+  [`AP-SNAP-WRITE-DIRECT`](../followups.md#ap-snap-write-direct) as an investigation; snap writes were not changed.
 - **The other targets hold:** a warm GO, a first GO and a GO beside an edit are each inside theirs.
 - **The 266 ms screen read was not repeated:** the second set's worst was 49.9 ms on the branch and 47.6 on base.
 - **A flash behind a GO is not judged:** 6 of 18 had no answer within 3 s on either build, as in session 1.
@@ -540,13 +540,13 @@ Corrections to this section, from the code:
 - **Session 3:** GOs pressed while a cue is being edited land as they do otherwise.
 - **Session 4:** restart the desk, start the show and GO at once: the light follows the press.
 - **Session 5**, on the hall PC with the real X-Touch, once: GO through Act 1 with a fader moved behind each GO, then
-  read `midi.latency` and `midi.queue_wait` as [`FU-MANUAL-GO-LATENCY`](manual-validation.md#fu-manual-go-latency) says. Wait and
+  read `midi.latency` and `midi.queue_wait` as [`FU-MANUAL-GO-LATENCY`](../manual-validation.md#fu-manual-go-latency) says. Wait and
   handling together, 95% within 20 ms and none over 40, is the fourth target met. They are recorded beside §3's figures.
 
 ## 7. Explicitly out of scope
 
 - **A faster warm GO.** At 95% within 40 ms it would need answers from memory (D2).
-- **Changing snap writes** (D7). Why one can wait over 20 ms is a follow-up to investigate, [`AP-SNAP-WRITE-DIRECT`](followups.md#ap-snap-write-direct).
-- **A shorter sync or a shorter edit**, which belong to [sync beside a show](completed/sync-beside-show-plan.md) and UI latency session 4.
+- **Changing snap writes** (D7). Why one can wait over 20 ms is a follow-up to investigate, [`AP-SNAP-WRITE-DIRECT`](../followups.md#ap-snap-write-direct).
+- **A shorter sync or a shorter edit**, which belong to [sync beside a show](sync-beside-show-plan.md) and UI latency session 4.
 - **The 400 ms in which a second GO on one stack is refused.**
 - **Running the harness in CI.** Its times mean nothing on a shared runner.

@@ -15,7 +15,7 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 
 | Item | What it proves | Origin |
 |---|---|---|
-| [`FU-MANUAL-GO-LATENCY`](#fu-manual-go-latency) | on the hall PC with the real X-Touch, a press or fader behind a GO is acted on within 20 ms of arriving for 95% of them and never over 40, on the desk's own clock | [GO latency](go-latency-plan.md) S5, 2026-12-29 |
+| [`FU-MANUAL-GO-LATENCY`](#fu-manual-go-latency) | on the hall PC with the real X-Touch, a press or fader behind a GO is acted on within 20 ms of arriving for 95% of them and never over 40, on the desk's own clock | [GO latency](completed/go-latency-plan.md) S5, 2026-12-29 |
 | [`FU-MANUAL-SYNC-BESIDE-SHOW`](#fu-manual-sync-beside-show) | on the hall PC with the cloud, a run-through with auto-sync on at one minute has no GO that waits for a sync | [Sync beside a show](completed/sync-beside-show-plan.md) S7, 2026-12-29 |
 | [`FU-MANUAL-CHANGES-THAT-WAIT`](#fu-manual-changes-that-wait) | with two desks on one show, the office desk's edits wait on the show desk while it runs, its count names the office desk at desk and phone widths, *Sync now*'s dialog says what would move, and the edits come in at Stop and not between two stacks | [Sync beside a show](completed/sync-beside-show-plan.md) S6, 2026-12-28 |
 | [`FU-MANUAL-STROBE-CLEAR`](#fu-manual-strobe-clear) | on the rig, a programmer fade on a strobing head stops the strobe at once and fades the light, and a fade to a closed shutter shuts it only at the end | [Stepped channels](completed/stepped-channels-plan.md) S2, 2026-12-27 |
@@ -226,7 +226,7 @@ layer.
 5. Once, hold a flash, GO, and let go during the GO while sweeping two faders and an encoder. The flash goes out, and each
    control lands where it was left.
 6. `midiBacklog` in `perf/desk` is 0, and the desk's log has no *Follow-on work* line.
-7. Record the figures beside §3's in [`go-latency-plan.md`](go-latency-plan.md).
+7. Record the figures beside §3's in [`go-latency-plan.md`](completed/go-latency-plan.md).
 
 20 minutes.
 

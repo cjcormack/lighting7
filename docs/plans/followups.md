@@ -3374,12 +3374,12 @@ bursts of 5 to 50 ms, and a GO took turns with them:
 To reproduce: with Act 1 running, send `PATCH /api/rest/projects/24/cues/35 {"notes":"x"}`, then
 100–150 ms later `POST …/cue-stacks/5/advance {"direction":"FORWARD"}`, and time the GO's response.
 
-**Seen on 2026-12-24**, in the [GO latency design](go-latency-design/INDEX.md): behind the edit's own commit, work that only reads
+**Seen on 2026-12-24**, in the [GO latency design](completed/go-latency-design/INDEX.md): behind the edit's own commit, work that only reads
 queues on the writer in front of the GO. It is move in dark's plan, scenery, the run recorder's check, the bindings' health, and the palette and Look snapshots. A GO
-beside an edit took up to 142 ms to Art-Net. [`go-latency-plan.md`](go-latency-plan.md) session 3 moves that work, and the GO's own
+beside an edit took up to 142 ms to Art-Net. [`go-latency-plan.md`](completed/go-latency-plan.md) session 3 moves that work, and the GO's own
 reads, to read-only connections.
 
-**Measured on 2026-12-29**, in [`go-latency-plan.md`](go-latency-plan.md) §"Session 3 results": that session moved it.
+**Measured on 2026-12-29**, in [`go-latency-plan.md`](completed/go-latency-plan.md) §"Session 3 results": that session moved it.
 On the operator's Mac the harness's edit scenario (a GO 10 to 120 ms after each save) gave GO p95 45.6 ms before and
 44.2 after, worst 51.3 and 49.2; each surface press took the writer 8 times before and none after, and the wait for the
 writer fell from p99 16.8 ms to 1.0. The 142 ms stall did not appear on either build there, so the soak's 20 minutes of
@@ -3391,14 +3391,14 @@ show load is still what would show whether it is gone.
 ### `AP-SNAP-WRITE-DIRECT`
 
 **A snap write that skips the changer pool** · **Ready**, as an investigation only · the MIDI latency
-investigation, rejected 2026-12-24 in the [GO latency design](go-latency-design/INDEX.md), reopened 2026-12-30
+investigation, rejected 2026-12-24 in the [GO latency design](completed/go-latency-design/INDEX.md), reopened 2026-12-30
 
 The idea: `ControllerTransaction.apply()` blocks until each channel's changer has taken the write, and in a big crossfade the
 changers are busy with fade steps, so a write with no fade could go straight to `currentValues`.
 
 Measured on *Sleeping Beauty*, in crossfades and fader sweeps, skipping the pool would gain nothing. Over 2,335 calls the 99th percentile
 was 3.2 ms and the worst 8.9 ms. The FX pass's 4,116 were quicker, 6.5 ms at worst. It was to
-be reopened only if the soak harness ([`go-latency-plan.md`](go-latency-plan.md)) showed a wait inside `apply()` over 20 ms.
+be reopened only if the soak harness ([`go-latency-plan.md`](completed/go-latency-plan.md)) showed a wait inside `apply()` over 20 ms.
 
 **It did, in go-latency session 5**, on that session's build and the one before it: six runs of 60 to 180 s had a worst wait of 21.3
 to 43.2 ms, with p99 8.4 ms or less, and an hour's soak of session 5's build had one of 82.3 ms. The cause is unknown: it could be the desk, or the Mac pausing it.

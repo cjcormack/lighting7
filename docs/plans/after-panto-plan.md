@@ -283,7 +283,7 @@ Takes [`AP-FOG-CATEGORY`](#ap-fog-category) and [`AP-CONTROLS-TIMELINE`](#ap-con
 
 **Kind:** design
 
-Takes [`AP-SYNC-SHOW-SAFE`](#ap-sync-show-safe), after session 6. [`go-latency-plan.md`](go-latency-plan.md) session 1
+Takes [`AP-SYNC-SHOW-SAFE`](#ap-sync-show-safe), after session 6. [`go-latency-plan.md`](completed/go-latency-plan.md) session 1
 builds the harness that measures it, with a scenario for a sync run beside GOs, and its session 3 takes a GO's reads off the
 writer. What a long sync can still hold up is an edit, a GO that crosses stacks, starting or
 stopping the show, and the show's go-to.
@@ -366,14 +366,14 @@ As recorded during and just after the run. *From* is where each came from.
 | [`AP-LOOKS-IN-CUES`](#ap-looks-in-cues) | 8, then [`looks-in-cues-plan.md`](looks-in-cues-plan.md) | Programmer, cues | programming the pantomime |
 | [`AP-XTOUCH-LAYER-B`](#ap-xtouch-layer-b) | 13 | Surfaces | debugging the surface at the desk |
 | [`AP-SYNC-SHOW-SAFE`](#ap-sync-show-safe) | 10, then [`sync-beside-show-plan.md`](completed/sync-beside-show-plan.md) | Sync | a slow GO in the 13 December 12:30 show |
-| [`AP-GO-FROM-MEMORY`](#ap-go-from-memory) | 6, then [`go-latency-plan.md`](go-latency-plan.md) | Cues, surfaces | the MIDI latency investigation |
-| [`AP-SURFACE-INPUT-THREAD`](#ap-surface-input-thread) | 6, then [`go-latency-plan.md`](go-latency-plan.md) | Surfaces | the MIDI latency investigation |
+| [`AP-GO-FROM-MEMORY`](#ap-go-from-memory) | 6, then [`go-latency-plan.md`](completed/go-latency-plan.md) | Cues, surfaces | the MIDI latency investigation |
+| [`AP-SURFACE-INPUT-THREAD`](#ap-surface-input-thread) | 6, then [`go-latency-plan.md`](completed/go-latency-plan.md) | Surfaces | the MIDI latency investigation |
 | [`AP-SNAP-WRITE-DIRECT`](#ap-snap-write-direct) | 6, [rejected, then reopened to investigate](followups.md#ap-snap-write-direct) | DMX | the MIDI latency investigation |
-| [`AP-MIDI-TRACING`](#ap-midi-tracing) | 6, then [`go-latency-plan.md`](go-latency-plan.md) | Observability | the MIDI latency investigation |
+| [`AP-MIDI-TRACING`](#ap-midi-tracing) | 6, then [`go-latency-plan.md`](completed/go-latency-plan.md) | Observability | the MIDI latency investigation |
 | [`AP-WAL-ON-QUIT`](#ap-wal-on-quit) | 5 | Database | the soak test of the WAL change |
-| [`AP-COLD-START-GO`](#ap-cold-start-go) | 6, then [`go-latency-plan.md`](go-latency-plan.md) | Cues, surfaces | the soak test of the WAL change |
-| [`AP-GO-HOLDS-SURFACE`](#ap-go-holds-surface) | 6, then [`go-latency-plan.md`](go-latency-plan.md) | Cues, surfaces | the soak test of the WAL change |
-| [`AP-SOAK-HARNESS`](#ap-soak-harness) | 6, then [`go-latency-plan.md`](go-latency-plan.md) | Testing | the soak test of the WAL change |
+| [`AP-COLD-START-GO`](#ap-cold-start-go) | 6, then [`go-latency-plan.md`](completed/go-latency-plan.md) | Cues, surfaces | the soak test of the WAL change |
+| [`AP-GO-HOLDS-SURFACE`](#ap-go-holds-surface) | 6, then [`go-latency-plan.md`](completed/go-latency-plan.md) | Cues, surfaces | the soak test of the WAL change |
+| [`AP-SOAK-HARNESS`](#ap-soak-harness) | 6, then [`go-latency-plan.md`](completed/go-latency-plan.md) | Testing | the soak test of the WAL change |
 | [`AP-BACK-MOVE-IN-DARK`](#ap-back-move-in-dark) | 1 | Cues | running the pantomime |
 | [`AP-STEPPED-CHANNELS`](#ap-stepped-channels) | 2, then [`stepped-channels-plan.md`](completed/stepped-channels-plan.md) | Cues, fixtures | running the pantomime |
 | [`AP-LIT-MOVES`](#ap-lit-moves) | 12, then [`lit-moves-plan.md`](lit-moves-plan.md) | Cues, programmer | programming the pantomime |
@@ -557,7 +557,7 @@ playhead, the stack's run settings and the on-deck entry from the run state the 
 `stackIdForUuid` does, invalidated on the list-change signals. Count the connection acquisitions per GO
 in a `RouteIntegrationTest` before and after (`DeskMetrics.global.dbConnectionWait.count`).
 
-**Designed** in [`go-latency-plan.md`](go-latency-plan.md) session 3, which keeps the aim and not the method. The six reads before the light move to
+**Designed** in [`go-latency-plan.md`](completed/go-latency-plan.md) session 3, which keeps the aim and not the method. The six reads before the light move to
 read-only connections that never wait for a write, gathered into one. Answering them from memory was declined, because a
 missed refresh would fire the wrong cue. Measured in session 6: a surface GO takes the writer about ten times, six of them
 before the light, and none of the six writes.
@@ -573,7 +573,7 @@ single-thread dispatcher as OSC has, conflate `Move` events per control so a bac
 fader, and carry presses and releases on a queue that never drops. Changing how input is ordered is why
 this waited for the run to end.
 
-**Designed** in [`go-latency-plan.md`](go-latency-plan.md) session 5: presses and releases are never dropped, and waiting moves of one fader merge. A
+**Designed** in [`go-latency-plan.md`](completed/go-latency-plan.md) session 5: presses and releases are never dropped, and waiting moves of one fader merge. A
 thread for each device was declined. In session 6, 400 fader moves 15 ms apart with GOs among them never backed up the
 queue.
 
@@ -597,7 +597,7 @@ with every listener a GO fires (and times a button's release too). **Then**: a s
 dispatch and listeners, a count of database acquisitions per input, and `egressLed`/`egressMotor`
 timed from enqueue to the USB write rather than the enqueue alone (`docs/observability-engineering.md`).
 
-**Designed** in [`go-latency-plan.md`](go-latency-plan.md) session 2.
+**Designed** in [`go-latency-plan.md`](completed/go-latency-plan.md) session 2.
 
 The soak test of the WAL and GO changes on 14 December (the report is the artifact
 `https://claude.ai/artifact/DL8DrH2Zy6DVJA1ms9W1W2`) ran the Sleeping Beauty show under load on both
@@ -650,7 +650,7 @@ operator's first press needs before the show is marked ready: a cue cook of each
 one dry dispatch through the surface router, the GO's queries, or a class-data-sharing archive for the
 class loading. Until then, run a few cues before the house opens.
 
-**Designed** in [`go-latency-plan.md`](go-latency-plan.md) session 4. Session 6 found the main cause, which is none of the suspects above: the first input after a start
+**Designed** in [`go-latency-plan.md`](completed/go-latency-plan.md) session 4. Session 6 found the main cause, which is none of the suspects above: the first input after a start
 loads the show's undo history on the input thread (`HistoryService.ensure`), 488 and 624 ms in two starts. A first GO took 654 ms
 to Art-Net. First use of code and queries is the rest, about 140 ms. The soak's 121 to 207 ms did not show the history load,
 perhaps because something had already written.
@@ -673,7 +673,7 @@ show publishes, feedback) to find what takes the time, then return from the inpu
 is applied and run the rest elsewhere, keeping its order. `AP-SURFACE-INPUT-THREAD` would stop a slow
 press holding faders, but not presses holding each other.
 
-**Designed** in [`go-latency-plan.md`](go-latency-plan.md) session 5. Session 6 found what holds the thread: redrawing the surface reads the playhead, and waits 12 to
+**Designed** in [`go-latency-plan.md`](completed/go-latency-plan.md) session 5. Session 6 found what holds the thread: redrawing the surface reads the playhead, and waits 12 to
 29 ms for the writer while move in dark plans its next move on it. Session 3 of that plan takes both off the writer, and session 5
 moves what follows the light off the input thread. A second GO on one stack within 400 ms is refused, so what waits is a
 fader, a flash or another stack's GO.
@@ -707,7 +707,7 @@ such change starts from nothing. **Then**: add `scripts/soak/`, written fresh an
 
 Leave out anything tied to one show: pyro timings, house moments on particular pages, the report page.
 
-**Designed** in [`go-latency-plan.md`](go-latency-plan.md) session 1, trimmed: the X-Touch is a pretend device inside the desk, behind a start-up switch, in place of
+**Designed** in [`go-latency-plan.md`](completed/go-latency-plan.md) session 1, trimmed: the X-Touch is a pretend device inside the desk, behind a start-up switch, in place of
 JACK, and a loopback receiver times the frames. The optional diagnostics are left out. A sync beside GOs is in, for session
 10.
 
@@ -830,7 +830,7 @@ operator can change. The booked curtain is no guide on its own. Two of the panto
 
 - **A cue edit delaying the next GO.** `AP-EDIT-HOLDS-WRITER` was re-measured by
   [`ui-latency-plan.md`](completed/ui-latency-plan.md) session 4, which left it open. Its note is in
-  [`followups.md`](followups.md#ap-edit-holds-writer). [`go-latency-plan.md`](go-latency-plan.md) session 3 stops a GO waiting for
+  [`followups.md`](followups.md#ap-edit-holds-writer). [`go-latency-plan.md`](completed/go-latency-plan.md) session 3 stops a GO waiting for
   the edit.
 - **Implementing a design here.** A design session's work belongs to the plan it hands to.
 - **Transition lanes and the *Transition* tab**, which are the cue transitions plan's.
