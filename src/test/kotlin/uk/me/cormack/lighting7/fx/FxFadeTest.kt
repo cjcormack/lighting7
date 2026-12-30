@@ -12,6 +12,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.junit.Test
+import uk.me.cormack.lighting7.dmx.EasingCurve
 import uk.me.cormack.lighting7.fx.group.SpreadOrder
 import uk.me.cormack.lighting7.models.CueStackType
 import uk.me.cormack.lighting7.models.CueTargetDto
@@ -490,13 +491,14 @@ class FxFadeTest : RouteIntegrationTest() {
         val q2 = cue("Q2", 3000, looks.sine["hex-1"])
         val (s, entries) = stack("S", 0, q1, q2)
         manager.activateEntry(state, s, entries[0])
-        val pulse = one(q1)
+        val pulse = one(q1).also { it.carryEnvelope(FxEnvelope.FULL) }
         manager.advanceStack(state, s, CueStackManager.AdvanceDirection.FORWARD)
         assertTrue(pulse.leaving)
 
         manager.advanceStack(state, s, CueStackManager.AdvanceDirection.BACKWARD)
 
         assertSame(pulse, one(q1), "kept, not respawned")
+        assertTrue(one(q2).leaving)
         assertFalse(pulse.leaving)
         assertEquals(1000, pulse.envelope.durationMs, "growing back over Q1's fade")
         assertTrue(pulse.envelope.from > 0.5, "from where it stood, ${pulse.envelope.from}")
@@ -854,23 +856,119 @@ class FxFadeTest : RouteIntegrationTest() {
     }
 
     @Test
-    fun `a GO cut short removes the abandoned outgoing effects and pins the incoming at full`() = testApplication {
+    fun `a GO during a fade takes both cues' effects down from where they stand`() = testApplication {
         mountTestApp(state)
         val looks = jsonClient().seedLooks()
         val q1 = cue("Q1", null, looks.pulse["hex-1"])
         val q2 = cue("Q2", 3000, looks.sine["hex-1"])
-        val q3 = cue("Q3", 3000, looks.pulse["hex-2"])
+        val q3 = cue("Q3", 1000, looks.pulse["hex-2"])
+        val (s, entries) = stack("S", 0, q1, q2, q3)
+        manager.activateEntry(state, s, entries[0])
+        val pulse = one(q1)
+        manager.advanceStack(state, s, CueStackManager.AdvanceDirection.FORWARD)
+        val sine = one(q2)
+        // Part way through the fade, whatever the clock says.
+        val now = System.currentTimeMillis()
+        pulse.carryEnvelope(FxEnvelope.ramp(0.7, 0.0, 60_000, EasingCurve.LINEAR, now, leaving = true))
+        sine.carryEnvelope(FxEnvelope.ramp(0.3, 1.0, 60_000, EasingCurve.LINEAR, now))
+
+        manager.advanceStack(state, s, CueStackManager.AdvanceDirection.FORWARD)
+
+        assertSame(pulse, one(q1), "Q1's effect is still going")
+        assertSame(sine, one(q2))
+        for ((fx, level) in listOf(pulse to 0.7, sine to 0.3)) {
+            assertTrue(fx.leaving)
+            assertEquals(level, fx.envelope.from, 0.01)
+            assertEquals(1000, fx.envelope.durationMs, "over Q3's fade")
+        }
+
+        manager.deactivateStack(s, state)
+        assertTrue(fxOf(q1).isEmpty() && fxOf(q2).isEmpty() && fxOf(q3).isEmpty(), "a stop at once takes them all")
+    }
+
+    @Test
+    fun `a snap GO during a fade that itself cut one short takes every leaving effect at once`() = testApplication {
+        mountTestApp(state)
+        val looks = jsonClient().seedLooks()
+        val q1 = cue("Q1", null, looks.pulse["hex-1"])
+        val q2 = cue("Q2", 60_000, looks.sine["hex-1"])
+        val q3 = cue("Q3", 60_000, looks.pulse["hex-2"])
+        val q4 = cue("Q4", null, looks.sine["hex-2"])
+        val (s, entries) = stack("S", 0, q1, q2, q3, q4)
+        manager.activateEntry(state, s, entries[0])
+        repeat(2) { manager.advanceStack(state, s, CueStackManager.AdvanceDirection.FORWARD) }
+        assertTrue(one(q1).leaving && one(q2).leaving)
+
+        manager.advanceStack(state, s, CueStackManager.AdvanceDirection.FORWARD)
+
+        assertTrue(fxOf(q1).isEmpty() && fxOf(q2).isEmpty() && fxOf(q3).isEmpty())
+        assertFull(one(q4))
+    }
+
+    @Test
+    fun `a re-fire during a fade takes the outgoing cue's effects at once`() = testApplication {
+        mountTestApp(state)
+        val looks = jsonClient().seedLooks()
+        val q1 = cue("Q1", null, looks.pulse["hex-1"])
+        val q2 = cue("Q2", 60_000, looks.sine["hex-1"])
+        val (s, entries) = stack("S", 0, q1, q2)
+        manager.activateEntry(state, s, entries[0])
+        manager.advanceStack(state, s, CueStackManager.AdvanceDirection.FORWARD)
+        assertTrue(one(q1).leaving)
+
+        manager.activateEntry(state, s, entries[1])
+
+        assertTrue(fxOf(q1).isEmpty())
+        assertFull(one(q2))
+    }
+
+    @Test
+    fun `a stop after a GO during a fade lets every cue's effects go over the release`() = testApplication {
+        mountTestApp(state)
+        val looks = jsonClient().seedLooks()
+        val q1 = cue("Q1", null, looks.pulse["hex-1"])
+        val q2 = cue("Q2", 60_000, looks.sine["hex-1"])
+        val q3 = cue("Q3", 60_000, looks.pulse["hex-2"])
         val (s, entries) = stack("S", 0, q1, q2, q3)
         manager.activateEntry(state, s, entries[0])
         manager.advanceStack(state, s, CueStackManager.AdvanceDirection.FORWARD)
-        val sine = one(q2)
+        manager.advanceStack(state, s, CueStackManager.AdvanceDirection.FORWARD)
+
+        manager.stopStack(state, s)
+
+        for (fx in listOf(one(q1), one(q2), one(q3))) {
+            assertTrue(fx.leaving)
+            assertEquals(2_000, fx.envelope.durationMs, "over the stack's release time")
+        }
+        assertTrue(manager.isReleasing(s), "the stack keeps its rank until they have gone")
+        manager.deactivateStack(s, state)
+    }
+
+    @Test
+    fun `a GO during a fade adopts an effect from where it stands`() = testApplication {
+        mountTestApp(state)
+        val looks = jsonClient().seedLooks()
+        val q1 = cue("Q1", null, looks.sine["hex-1"])
+        val q2 = cue("Q2", 3000, looks.pulse["hex-1"])
+        val q3 = cue("Q3", 1000, looks.sine["hex-1"], looks.pulse["hex-1"])
+        val (s, entries) = stack("S", 0, q1, q2, q3)
+        manager.activateEntry(state, s, entries[0])
+        val sine = one(q1)
+        manager.advanceStack(state, s, CueStackManager.AdvanceDirection.FORWARD)
+        val pulse = one(q2)
+        val now = System.currentTimeMillis()
+        sine.carryEnvelope(FxEnvelope.ramp(0.7, 0.0, 60_000, EasingCurve.LINEAR, now, leaving = true))
+        pulse.carryEnvelope(FxEnvelope.ramp(0.3, 1.0, 60_000, EasingCurve.LINEAR, now))
 
         manager.advanceStack(state, s, CueStackManager.AdvanceDirection.FORWARD)
 
-        assertTrue(fxOf(q1).isEmpty(), "Q1's fade was abandoned: its effect is gone")
-        assertSame(sine, one(q2))
-        assertTrue(sine.leaving, "Q2 now leaves")
-        assertNear(1.0, levelAfter(sine, 0), "from full, pinned there by the cancel")
+        assertEquals(setOf(sine.id, pulse.id), fxOf(q3).map { it.id }.toSet(), "both run on under Q3")
+        for ((fx, level) in listOf(sine to 0.7, pulse to 0.3)) {
+            assertFalse(fx.leaving)
+            assertEquals(level, fx.envelope.from, 0.01)
+            assertEquals(1.0, fx.envelope.to)
+            assertEquals(1000, fx.envelope.durationMs)
+        }
     }
 
     @Test

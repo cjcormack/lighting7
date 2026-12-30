@@ -15,6 +15,7 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 
 | Item | What it proves | Origin |
 |---|---|---|
+| [`FU-MANUAL-GO-DURING-FADE`](#fu-manual-go-during-fade) | GO twice quickly through two 5 s fades: no light, colour or head jumps, a chase shrinks from where it stood, and BACK half way goes back from there | [Cue transitions](cue-transitions-plan.md) S2, 2026-12-30 |
 | [`FU-MANUAL-GO-LATENCY`](#fu-manual-go-latency) | on the hall PC with the real X-Touch, a press or fader behind a GO is acted on within 20 ms of arriving for 95% of them and never over 40, on the desk's own clock | [GO latency](completed/go-latency-plan.md) S5, 2026-12-29 |
 | [`FU-MANUAL-SYNC-BESIDE-SHOW`](#fu-manual-sync-beside-show) | on the hall PC with the cloud, a run-through with auto-sync on at one minute has no GO that waits for a sync | [Sync beside a show](completed/sync-beside-show-plan.md) S7, 2026-12-29 |
 | [`FU-MANUAL-CHANGES-THAT-WAIT`](#fu-manual-changes-that-wait) | with two desks on one show, the office desk's edits wait on the show desk while it runs, its count names the office desk at desk and phone widths, *Sync now*'s dialog says what would move, and the edits come in at Stop and not between two stacks | [Sync beside a show](completed/sync-beside-show-plan.md) S6, 2026-12-28 |
@@ -201,6 +202,24 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 | [`FU-MANUAL-FX-TEMPLATE-PADS`](#fu-manual-fx-template-pads) | a palette that holds an FX is authored, busked and tracked exactly as a value palette is | FX templates, 2026-09-02 |
 | [`FU-MANUAL-BUSK-LAYOUT`](#fu-manual-busk-layout) | the page the operator built runs a show: banks, solo across all three kinds, and pads placed from elsewhere | Busk layout, 2026-09-05 |
 | [`FU-MANUAL-TEMPLATE-EMITTERS`](#fu-manual-template-emitters) | an explicitly-set white / amber / UV reaches the light, and a colour palette that names one refuses as a whole | Template emitters, 2026-09-09 |
+
+---
+
+## `FU-MANUAL-GO-DURING-FADE`
+
+**What it proves**: a GO during a running fade starts from what the stage shows.
+
+**Why it is here**: the tests read the composed cue layer; only the rig shows that no light steps.
+
+**Test**, with three cues of 5 s fades that differ in level, colour and head position, Q1 or Q2 running a chase,
+and an LED bar with no dimmer in all three:
+
+1. **Two GOs.** From Q1 at rest, GO, then GO again two seconds later. Nothing jumps at the second GO, and
+   everything lands on Q3 five seconds after it. The chase shrinks from the size it had.
+2. **BACK.** GO, then BACK half way: every light turns round where it is.
+3. **A stop.** GO, GO, then stop the stack: all of it fades out from where it stands.
+
+5 minutes.
 
 ---
 

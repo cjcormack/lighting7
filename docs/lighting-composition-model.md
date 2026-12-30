@@ -1798,8 +1798,9 @@ For `HTP` categories the highest contributor wins, and cues that cross count tog
   the higher level.
 - **A stop or a GO part way through moves nothing as it lands**: every share carries on from where it stands. A
   stack stopped part way through its GO goes out from its blend, both cues together, and a GO back onto either
-  rises from there. A GO during its own stack's GO fade is the exception: it takes the outgoing cue off and the
-  incoming one to full.
+  rises from there. A GO during its own stack's GO fade starts from what the stage shows, for every category:
+  what the stack's cues compose to is held as one contributor, a stage hold, which is the new fade's outgoing
+  side ([cue-stacks-engineering.md](cue-stacks-engineering.md) §"A GO during a fade").
 - **Everything else** joins at its own value × weight: a cue in no fade, a loose cue, another stack's cue, a
   playback level at its fader. None of them changes how a crossfade blends. A playback level at 30 % under a
   stack crossing 80 % to 80 % leaves it at 80 %, and two playback levels give the higher, not their sum.

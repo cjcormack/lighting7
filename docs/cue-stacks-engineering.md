@@ -307,8 +307,9 @@ A deliberate stop is `CueStackManager.stopStack` (D6): the REST deactivate, `/sh
 `deactivate_cue_stack`, a stack pad's *Release* and a solo bank's release of a sibling stack, a
 `CueStackStop` button and OSC's `/stop`, and Release at the end. The stack reads stopped at once — out of the live table,
 its follow cancelled, its run state stopped — and each cue it had on stage (its live cue and,
-mid-crossfade, the cue that fade was taking out) fades from the weight it stood at to 0 over the
-stack's **Release time** (`release_time`, default 2 s), its FX shrinking with it, or stays at full where
+mid-crossfade, the cue that fade was taking out, or the stage hold of §"A GO during a fade") fades from the
+weight it stood at to 0 over the stack's **Release time** (`release_time`, default 2 s), its FX shrinking with
+it, as do those of the cues a hold stands for, or stays at full where
 another hold (a loose press, another stack) keeps it. It is never left at part weight. The rest of the
 teardown — the stack's own cue-less FX, Move in dark, the standby, scenery and the desk's arm — runs as
 before. A release time of 0 is the old snap. A replacing stack's release hands every key it set back to what
@@ -361,7 +362,7 @@ Three halves of running a stack live beside it rather than in it:
 | Class | Owns |
 |-------|------|
 | `fx/CueHolds.kt` | What holds each live cue, its priority, and bringing a cue on (first hold) and taking it off (last release) — FX, Tier 4 rows, stomp, timed FX, triggers and events |
-| `fx/CueCrossfadeDriver.kt` | The Tier 4 fade weights: one in-flight fade per stack, its tick loop, and the outgoing cue it must drop (rows and leaving FX) if cancelled — unless a hold has that cue again. FX envelopes ramp on their own (`fx/FxEnvelope.kt`) |
+| `fx/CueCrossfadeDriver.kt` | The Tier 4 fade weights: one in-flight fade per stack, its tick loop, the outgoing cue it must drop (rows and leaving FX) if cancelled — unless a hold has that cue again — and the stage hold a GO during a fade starts from (`fx/StageHold.kt`). FX envelopes ramp on their own (`fx/FxEnvelope.kt`) |
 | `fx/CueRunStateTracker.kt` | Standby arming, the definition of "next", `CueRunState` and its broadcast. Reached as `cueStackManager.runState` |
 
 The tracker reads the manager's bookkeeping through a `LiveStacks` snapshot rather than the mutable
@@ -425,7 +426,7 @@ target and attribute, with the same `lookFxSettings()`), an ad-hoc one across a 
 - **Taken back.** A cue brought on again while its fade-out is still running (Chris's answer,
   session 4) keeps its own instances: they grow from where they stand over the new hold's fade, or
   return to full at once on a snap — no respawn, no phase jump. That covers a press, another
-  stack's GO and a GO BACK or GO TO on the same stack, whose cancel leaves the returning cue's
+  stack's GO and a GO BACK or GO TO on the same stack, which leaves the returning cue's
   FX for its acquire. One the cue no longer cooks to (it was edited meanwhile) finishes
   going, and one the engine retired in that instant is spawned afresh.
 - **Adopted** (P4). A GO that takes one cue off and brings another on hands the incoming acquire
@@ -661,9 +662,10 @@ On `cueStackManager.runState` (`CueRunStateTracker`):
    (Continue, the show's GO at a stack's end) and the show's Start, Stop and go-to still write the playhead
    on the writer (go-latency plan D4). Inside a transaction already open on the writer, the GO reads
    there, so it sees that transaction's own writes.
-1. Cancel any in-progress crossfade and auto-advance for this stack. The driver drops the abandoned
-   fade's outgoing cue's rows unless a hold has that cue again. A stopped stack's running release is
-   not cancelled but detached (§"Release").
+1. Cancel this stack's auto-advance, and take over its in-progress crossfade. A GO with a fade starts from
+   what the stage shows (§"A GO during a fade"); a snap, or a re-fire of the live entry, cancels the fade,
+   and the driver drops its outgoing cue's rows unless a hold has that cue again. A stopped stack's running
+   release is neither but detached (§"Release").
 2. **Acquire the incoming entry's hold, then release the outgoing's** — in that order, so a GO
    between two entries naming one cue (D7) never lets it go. With a fade, the incoming cue arrives at
    weight 0 if this is its first hold — a stopped stack's first GO included — and the outgoing cue's
@@ -784,18 +786,52 @@ private suspend fun runFade(outgoingCueId, incomingCueId, durationMs, easingCurv
 }
 ```
 
-Cancelling mid-flight (a new entry activating, or the stack stopping) drops the outgoing cue's
+Cancelling mid-flight (a snap GO, a re-fire, or the stack stopping at once) drops the outgoing cue's
 assignments too — end-of-fade would have removed them, so without that they'd linger frozen at
 whatever weight the fade had reached. **Unless a hold has that cue again** (`cancel(stackId,
 isHeld)`): then its rows are pinned at full instead, since another stack or a press is holding it
 on stage. The incoming cue is pinned at full. A fade's two sides are read every tick, so a cue
-that gains a hold mid-fade is taken out of it (`forgetOutgoing`) rather than faded off under it.
+that gains a hold mid-fade is taken out of it (`forgetOutgoing`) rather than faded off under it. A tick reads
+them and writes their weights in one step under the publish lock, as does whatever takes a cue out of a fade, so
+no late tick writes an old weight over a cue just put at full.
 
 `cancel` treats the FX as it treats the rows: the abandoned outgoing cue's leaving FX are
 removed at once (`FxEngine.retireLeaving`) unless a hold has it again — that hold took them back — or
 the cancelling GO is bringing it back (`returning`), whose acquire takes them back; the incoming
 cue's FX are pinned at full (`settleFx`). The driver is started for a
 side with FX and no rows too, so that a cancel can find them; its tick moves only rows.
+
+### A GO during a fade
+
+A GO with a fade of its own, while the stack's last GO is still fading, goes on from what the stage shows: no
+light jumps as it lands (`CueCrossfadeDriver.interrupt`).
+
+- **The stage hold.** What the stack's cues show on each key they set is composed at that instant
+  (`CueAssignmentResolver.standing`) and published as one set of rows (`CueAssignmentLayer.holdStage`), in the
+  same publish that drops the cues' own. The hold is the new fade's outgoing side, and goes when it ends. It
+  takes in every cue the stack has on: both sides of the fade, the last hold if that fade started from one, and
+  what its detached releases are still taking down. So a stack never has two.
+- **Its id** (`StageHold`) is no cue's: provenance reports its keys with their stack and no cue, and
+  `activeCueIds`, the previews' `assignmentsExcludingCues` and the hold registry never list it. It composes at the
+  live cue's priority, moves with its stack's rank, and does not follow an edit to the cues it stands for.
+- **What it holds.** An LTP value is composed over the stacks beneath and held at full weight, since a cue half
+  way in over another stack shows a blend that neither alone would give. An HTP level counts the other stacks'
+  cues it was crossing with. In a replacing stack the hold keeps the weight the stack had over what it covers, but
+  for a strobe and the levels its shutter can close on, which are held at full, and a key nothing else sets while
+  the stack is at no weight (a *Step* curve), which it goes on showing.
+- **FX** go on from where they stand, over the new GO's fade: both old cues' shrink from the level they have
+  reached, and one the new cue shares grows back from there. A cue the GO goes BACK to takes its own back. The
+  cues whose rows are in the hold and whose FX are still going are the fade's `leavingFx`, for a rank change, a
+  stop or a cancel to find.
+- **A head Move in dark set for the cue coming up** is held where that cue put it, not at the crossfade's blend
+  beneath the move (`MoveInDarkService.handingOver`). A move for a later cue is never in the hold.
+- **A cue held elsewhere too** (another stack, a press) goes to full, as in `cancel`, and is not in the hold.
+- **A GO onto another entry of the cue still fading in** carries it on up from the hold, over the new entry's fade.
+- **A stop** during such a fade releases the hold with the live cue, from the weights they stand at. **A GO that
+  fails** puts the live cue back at full.
+
+What still jumps as a GO lands, with or without a hold: a stack above, itself part way in, crosses with only the
+next contributor down; and the first GO on a stack still releasing two cues on one LTP key crosses with the higher.
 
 ### Easing Curves
 

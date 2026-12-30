@@ -284,6 +284,16 @@ class LayerResolver(
         )
     }
 
+    /** [CueAssignmentResolver.standing]. */
+    internal fun standing(
+        rows: List<CueAssignmentResolver.Assignment>,
+        own: Set<Int>,
+        weights: CueAssignmentResolver.FadeWeights,
+        holdId: Int,
+        priority: Int,
+        replaceGroup: Int?,
+    ): List<CueAssignmentResolver.Assignment> = cueAssignmentResolver.standing(rows, own, weights, holdId, priority, replaceGroup)
+
     private fun selectWinners(
         assignments: List<CueAssignmentResolver.Assignment>,
         weights: CueAssignmentResolver.FadeWeights,

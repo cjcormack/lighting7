@@ -271,6 +271,9 @@ class CueAssignmentLayer internal constructor(
         }
     }
 
+    /** Run [block] under the publish lock, for a caller that must read and write as one step with it. */
+    internal inline fun <T> locked(block: () -> T): T = publisher.locked(block)
+
     /** The live crossfade weights. Under the publish lock. */
     private fun fadeWeights() = CueAssignmentResolver.FadeWeights(cueFadeWeights, crossings, levelFx = levelFx)
 
@@ -352,6 +355,62 @@ class CueAssignmentLayer internal constructor(
         }
     }
 
+    /** What [holdStage] did: the hold's id, null when it had no rows to keep, and what the stack's live cue had published. */
+    internal class HeldStage(val holdId: Int?, val liveRows: List<CueAssignmentResolver.Assignment>, val liveStomp: LayerStompSuppression)
+
+    /**
+     * Replace the rows of [cueIds], all [stackId]'s, by what they show together now, in one publish that
+     * moves nothing on stage ([StageHold]). The hold composes where [liveCueId], the stack's live cue, does, and
+     * keeps the cues' stomp for the effects they leave behind.
+     *
+     * With [keepLive] the live cue is coming straight back on, so its rows stay, at weight 0. The heads of
+     * [movedHeads] show the stack's Move in dark contributor's rows, which are the live cue's own, so the hold
+     * takes them from there.
+     */
+    internal fun holdStage(
+        stackId: Int,
+        cueIds: Set<Int>,
+        liveCueId: Int,
+        keepLive: Boolean,
+        movedHeads: Set<String> = emptySet(),
+    ): HeldStage = publisher.locked {
+        val live = cueAssignments[liveCueId].orEmpty()
+        val liveStomp = cueStompSuppression[liveCueId].orEmpty()
+        val own = cueIds.filterTo(HashSet()) { it in cueAssignments }
+        if (own.isEmpty()) return@locked HeldStage(null, live, liveStomp)
+
+        val lead = cueAssignments.getValue(if (liveCueId in own) liveCueId else own.maxBy { cueAssignments.getValue(it).first().priority }).first()
+        val holdId = StageHold.idsFor(stackId).first { it !in cueAssignments }
+        val contributorId = MoveInDarkService.contributorId(stackId)
+        val standing = composingRows().map { if (it.cueId == contributorId && it.targetKey in movedHeads) it.copy(cueId = holdId) else it }
+        val rows = layerResolver.standing(standing, own + holdId, fadeWeights(), holdId, lead.priority, lead.replaceGroup)
+        val stomp = HashMap<Int, Map<String, Set<String>>>()
+        for (cueId in own) cueStompSuppression[cueId]?.let(stomp::putAll)
+        for (cueId in own) {
+            forgetFade(cueId)
+            if (keepLive && cueId == liveCueId) {
+                cueFadeWeights[cueId] = 0.0
+            } else {
+                cueAssignments.remove(cueId)
+                cueStompSuppression.remove(cueId)
+            }
+        }
+        if (rows.isNotEmpty()) {
+            cueAssignments[holdId] = rows
+            if (lead.replaceGroup == null) cueReplaceGroups.remove(holdId) else cueReplaceGroups[holdId] = lead.replaceGroup
+            setCueStompEntryLocked(holdId, stomp)
+            dropFadeWeight(holdId)
+        }
+        rebuildStompFlatLocked()
+        republishAssignments()
+        HeldStage(holdId.takeIf { rows.isNotEmpty() }, live, liveStomp)
+    }
+
+    /** The rows of [stackId]'s stage hold ([StageHold]), empty with none. */
+    internal fun stageHoldRows(stackId: Int): List<CueAssignmentResolver.Assignment> = publisher.locked {
+        StageHold.idsFor(stackId).flatMap { cueAssignments[it].orEmpty() }
+    }
+
     /**
      * Drop [cueId]'s within-cue stomp suppression without touching its Layer 4 rows or fade
      * weight.
@@ -414,7 +473,9 @@ class CueAssignmentLayer internal constructor(
             cueStompSuppression.isEmpty() -> emptyMap()
             cueStompSuppression.size == 1 -> cueStompSuppression.values.first()
             else -> HashMap<Int, Map<String, Set<String>>>().apply {
-                for (perCue in cueStompSuppression.values) putAll(perCue)
+                // A stage hold's first, so a cue it was composed from that is on again has its own.
+                for ((cueId, perCue) in cueStompSuppression) if (StageHold.isHold(cueId)) putAll(perCue)
+                for ((cueId, perCue) in cueStompSuppression) if (!StageHold.isHold(cueId)) putAll(perCue)
             }
         }
     }
@@ -461,14 +522,15 @@ class CueAssignmentLayer internal constructor(
 
     /**
      * Which stack [cueId]'s published assignments belong to — its highest hold's ([holdStackOf]), or
-     * for a Move in dark contributor the stack it moves for.
+     * for a Move in dark contributor or a [StageHold] the stack it is of.
      */
-    fun cueStackIdFor(cueId: Int): Int? = MoveInDarkService.stackOfContributor(cueId) ?: holdStackOf(cueId)
+    fun cueStackIdFor(cueId: Int): Int? = MoveInDarkService.stackOfContributor(cueId) ?: StageHold.stackOf(cueId) ?: holdStackOf(cueId)
 
     companion object {
-        /** A Layer 4 contributor's id as a cue's, or null when it is no stored cue (a Move in dark contributor, a pad hold). */
-        fun cueIdOf(contributorId: Int?): Int? =
-            contributorId?.takeIf { MoveInDarkService.stackOfContributor(it) == null && !PadHolds.isPadCueId(it) }
+        /** A Layer 4 contributor's id as a cue's, or null when it is no stored cue (a Move in dark contributor, a stage hold, a pad hold). */
+        fun cueIdOf(contributorId: Int?): Int? = contributorId?.takeIf {
+            MoveInDarkService.stackOfContributor(it) == null && !StageHold.isHold(it) && !PadHolds.isPadCueId(it)
+        }
     }
 
     /**
@@ -501,10 +563,10 @@ class CueAssignmentLayer internal constructor(
     /**
      * Snapshot the set of cue ids currently contributing Layer 4 assignments. Used by
      * `snapshot-from-live` to read each active cue's pre-expansion DB rows and preserve the
-     * group-scoped shape in the captured state.
+     * group-scoped shape in the captured state. A stage hold is no cue, so it is left out.
      */
     fun activeCueIds(): Set<Int> = publisher.locked {
-        cueAssignments.keys.toSet()
+        cueAssignments.keys.filterNotTo(HashSet(), StageHold::isHold)
     }
 
     /**
@@ -520,12 +582,12 @@ class CueAssignmentLayer internal constructor(
      * look rather than a cue caught mid-crossfade.
      *
      * The places Move in dark holds dark heads in are left out: a cue that lights one without
-     * pointing it takes it to neutral.
+     * pointing it takes it to neutral. So is a stage hold, which is only ever on its way out.
      */
     fun assignmentsExcludingCues(cueIds: Set<Int>): List<CueAssignmentResolver.Assignment> =
         publisher.locked {
             cueAssignments.entries
-                .filter { it.key !in cueIds && !MoveInDarkService.isPlaceContributor(it.key) }
+                .filter { it.key !in cueIds && !MoveInDarkService.isPlaceContributor(it.key) && !StageHold.isHold(it.key) }
                 .flatMap { it.value }
         }
 
@@ -585,6 +647,15 @@ class CueAssignmentLayer internal constructor(
         }
     }
 
+    /** Every row that composes: the published ones, less the places another row stands in for. Under the publish lock. */
+    private fun composingRows(): List<CueAssignmentResolver.Assignment> {
+        val flat = ArrayList<CueAssignmentResolver.Assignment>()
+        val places = ArrayList<CueAssignmentResolver.Assignment>()
+        for ((id, list) in cueAssignments) (if (MoveInDarkService.isPlaceContributor(id)) places else flat).addAll(list)
+        if (places.isNotEmpty()) flat.addAll(standingPlaces(places, flat))
+        return flat
+    }
+
     /**
      * Callers hold the publish lock. [weightsOnly] marks a crossfade weight tick: the
      * assignment set is unchanged since the last full republish, so neither the flat row list
@@ -617,11 +688,7 @@ class CueAssignmentLayer internal constructor(
         } else if (weightsOnly) {
             layerResolver.reweightAssignments(weights)
         } else {
-            val flat = ArrayList<CueAssignmentResolver.Assignment>()
-            val places = ArrayList<CueAssignmentResolver.Assignment>()
-            for ((id, list) in cueAssignments) (if (MoveInDarkService.isPlaceContributor(id)) places else flat).addAll(list)
-            if (places.isNotEmpty()) flat.addAll(standingPlaces(places, flat))
-            layerResolver.applyAssignments(flat, weights)
+            layerResolver.applyAssignments(composingRows(), weights)
         }
         // `&& !weightsOnly` belongs here rather than to the callers: a weight tick is a republish
         // no caller describes as an arrival, and the guarantee that the two fade mechanisms never
