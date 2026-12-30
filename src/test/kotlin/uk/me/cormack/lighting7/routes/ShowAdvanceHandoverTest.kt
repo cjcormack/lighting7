@@ -23,6 +23,7 @@ import uk.me.cormack.lighting7.models.DaoCueStack
 import uk.me.cormack.lighting7.show.FixturesChangeListener
 import uk.me.cormack.lighting7.testsupport.LocateTestSupport
 import uk.me.cormack.lighting7.testsupport.RouteIntegrationTest
+import uk.me.cormack.lighting7.testsupport.awaitFollowOn
 import uk.me.cormack.lighting7.testsupport.entryIdOf
 import uk.me.cormack.lighting7.testsupport.jsonClient
 import uk.me.cormack.lighting7.testsupport.mountTestApp
@@ -299,6 +300,7 @@ class ShowAdvanceHandoverTest : RouteIntegrationTest() {
         val resp = try {
             client.send("/show/advance", """{"direction":"FORWARD"}""")
         } finally {
+            state.awaitFollowOn()
             state.show.fixtures.unregisterListener(listener)
         }
 

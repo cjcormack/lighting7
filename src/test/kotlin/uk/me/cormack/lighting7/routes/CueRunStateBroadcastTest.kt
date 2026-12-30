@@ -18,6 +18,7 @@ import uk.me.cormack.lighting7.plugins.CueRunStateChangedOutMessage
 import uk.me.cormack.lighting7.plugins.CueRunStateGate
 import uk.me.cormack.lighting7.show.FixturesChangeListener
 import uk.me.cormack.lighting7.testsupport.RouteIntegrationTest
+import uk.me.cormack.lighting7.testsupport.awaitFollowOn
 import uk.me.cormack.lighting7.testsupport.awaitOfType
 import uk.me.cormack.lighting7.testsupport.createWsClient
 import uk.me.cormack.lighting7.testsupport.mountTestApp
@@ -61,7 +62,10 @@ class CueRunStateBroadcastTest : RouteIntegrationTest() {
         }
         state.show.fixtures.registerListener(listener)
         try {
+            state.awaitFollowOn()
+            heard.clear()
             block()
+            state.awaitFollowOn()
         } finally {
             state.show.fixtures.unregisterListener(listener)
         }
@@ -134,6 +138,7 @@ class CueRunStateBroadcastTest : RouteIntegrationTest() {
         state.show.fixtures.registerListener(listener)
         try {
             state.show.cueStackManager.activateEntry(state, stackId, state.entryIdOf(cue1))
+            state.awaitFollowOn()
         } finally {
             state.show.fixtures.unregisterListener(listener)
         }

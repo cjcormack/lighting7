@@ -567,14 +567,15 @@ class CueStackManager(
             scheduleAutoAdvance(state, stackId, cueData.autoAdvanceDelayMs, scope)
         }
 
-        // The cue is on stage: its rows and its crossfade. What follows tells others of it.
-        PressClock.cueApplied()
+        // The cue is on stage: its rows and its crossfade. What follows tells others of it, from the follow-on queue.
+        val followed = PressClock.cueApplied()
         // Every activation path lands here — REST, the MIDI surface and the auto-advance timer —
         // so this is the one place that has to tell the other sessions.
         runState.publishRunState(state, stackId, transition = true)
         // And the scenery: the stack's set and its entries down to this one, tracked from the top
         // of the list, with this cue's own changes moving on their clocks (stage-view plan session 8).
-        Tracing.span("scenery.resolve") { state.sceneryService.onEntryLive(stackId, entryId, cueData.cueId) }
+        state.followOn.submit("scenery of a GO on stack $stackId") { state.sceneryService.onEntryLive(stackId, entryId, cueData.cueId) }
+        followed?.let { state.followOn.submit("the end of a GO on stack $stackId", it) }
 
         return ActivateResult(
             stackId = stackId,
@@ -928,7 +929,7 @@ class CueStackManager(
         runState.consumeStandby(stackId)
         runState.publishRunState(appState, stackId)
         // The stack's set and its cues' scenery let go.
-        appState.sceneryService.onStackStopped(stackId)
+        appState.followOn.submit("scenery of stack $stackId stopping") { appState.sceneryService.onStackStopped(stackId) }
         // And the desk's arm: a stack stopping is a stop (stage-view plan session 9, D16).
         appState.effectsService.onStackStopped(stackId)
         appState.showOn.stackStopped()

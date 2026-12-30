@@ -685,13 +685,36 @@ On `cueStackManager.runState` (`CueRunStateTracker`):
    and FX alike, so a reload never moves the rig.
 5. The **incoming** entry's follow schedules the auto-advance, even when it names the cue that was
    already live (D7).
-6. Publish the run state, then the scenery (`SceneryService.onEntryLive`) — §"Scenery" below. Both read
-   on the show lane, as do Move in dark's plan, the run recorder's timing map and the body of a cue's
-   activation or deactivation script.
-   Every stop (`stopStack`, `deactivateStack`, through `afterStop`) likewise ends with `onStackStopped`
+6. **The cue is on stage. What follows only tells others of it**, and runs in the follow-on queue (below):
+   the run state, then the scenery (`SceneryService.onEntryLive`, §"Scenery"). The GO returns without
+   waiting for either. Every stop (`stopStack`, `deactivateStack`, through `afterStop`) hands over the same
+   two, its scenery by `onStackStopped`. Both read on the show lane, as do Move in dark's plan, the run
+   recorder's timing map and the body of a cue's activation or deactivation script.
 7. The cue's **events** fire inside step 2's acquire — on the cue's **first** hold only (D15), and
    never on the BACKWARD arm of `advanceStack`. A GO onto a cue another stack or a press already
    holds fires none. Every stop drops the desk's arm (`onStackStopped`)
+
+**The follow-on queue** (`state/FollowOnQueue.kt`, `State.followOn`) is one thread for the desk that runs
+what follows a change to playback, in the order the changes were made, whichever door they came through:
+
+| In the queue | On the caller, before it returns |
+|---|---|
+| a stack's run state, for the screens and the surfaces' lights (`publishRunState`): a GO, a stop, a pause, an arm, a list edit | the cue's rows and FX, the crossfade, the stacks a GO releases |
+| the playhead (`Show.announcePlayhead` → `showChanged`): a Start, Stop, go-to or crossing | Move in dark's hold and re-plan |
+| the held-cue lights (`cueHoldsChanged`) | the show-time recorder, which stamps the time when it is told, and has a loop of its own |
+| the scenery of a GO, a stop, a loose hold taken or let go | the desk's arm dropping on a stop (`effectsService.onStackStopped`), and *Show on* |
+
+- **Every action uses the one queue**, so a Stop just behind a GO cannot clear the scenery before the GO's
+  piece puts it back.
+- **A run state says what its own action made**: the live entry, the armed one and *released at end* are taken when
+  it is queued, in one step with its stamp (`CueRunState.seq`), so frames leave in stamp order. Only the stack's
+  list is read in the queue, on the show lane. Inside a transaction the list is read there and then, since only that
+  transaction sees what it has written.
+- **A piece that throws, or takes over half a second, is logged**, and holds up only what is queued behind it.
+- **A reload of the same project finishes the queue first** (for at most 5 s), so what it carries is up to date. A
+  switch to another project, and a quit, drop it.
+- **A test that reads a broadcast or the scenery after a GO waits for it** with `State.awaitFollowOn()`
+  (`testsupport/FollowOn.kt`); `SceneryService.awaitIdle()` does so itself.
 
 A loose press runs the same acquire with a `Loose` hold and no crossfade: the cue's FX, rows,
 stomp, timed FX, triggers and events come on exactly as a GO's would (the old separate apply

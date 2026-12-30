@@ -16,6 +16,7 @@ import uk.me.cormack.lighting7.models.DaoProject
 import uk.me.cormack.lighting7.show.FixturesChangeListener
 import uk.me.cormack.lighting7.testsupport.LocateTestSupport
 import uk.me.cormack.lighting7.testsupport.RouteIntegrationTest
+import uk.me.cormack.lighting7.testsupport.awaitFollowOn
 import uk.me.cormack.lighting7.testsupport.mountTestApp
 import java.time.Duration
 import java.util.UUID
@@ -113,6 +114,7 @@ class SurfaceStackStopTest : RouteIntegrationTest() {
             assertEquals(ActionOutcome.DONE, go)
             assertTrue(manager.isStackActive(song.stackId))
             stop(song.stackUuid)
+            state.awaitFollowOn()
 
             assertEquals(0, listChanged, "a GO and a stop change no stack's place in the list")
             assertTrue(runStates >= 2, "each told the screens what moved")

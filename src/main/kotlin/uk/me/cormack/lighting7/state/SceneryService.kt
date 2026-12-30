@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.runBlocking
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
@@ -315,8 +316,9 @@ class SceneryService(private val state: State) {
         return { release.countDown() }
     }
 
-    /** Wait for every recompute queued so far — for tests, which read the frame straight after a GO. */
+    /** Wait for every recompute queued so far, a GO's still in the follow-on queue among them — for tests, which read the frame straight after a GO. */
     internal fun awaitIdle() {
+        runBlocking { state.followOn.finish() }
         runCatching { worker.submit {}.get(10, TimeUnit.SECONDS) }
     }
 

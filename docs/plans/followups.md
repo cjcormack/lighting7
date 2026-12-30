@@ -168,7 +168,7 @@ is nothing to pick up, and the reasoning is there so the idea isn't re-litigated
 | [`FU-MOVE-IN-DARK-LOOSE`](#fu-move-in-dark-loose) | Trigger | Cues | an operator needs a loose cue fire to land its dark heads in place |
 | [`FU-CUE-RESTART-STALE-TICK`](#fu-cue-restart-stale-tick) | Ready | Cues | — |
 | [`AP-EDIT-HOLDS-WRITER`](#ap-edit-holds-writer) | Trigger | Cues, database | the soak's show load run again |
-| [`AP-SNAP-WRITE-DIRECT`](#ap-snap-write-direct) | Rejected | DMX | decision record: reopen only if the soak harness shows a snap write waiting over 20 ms |
+| [`AP-SNAP-WRITE-DIRECT`](#ap-snap-write-direct) | Ready | DMX | investigation only: log what the desk was doing when a snap write waits over 20 ms; not a go-ahead to skip the changer pool |
 | [`FU-CUE-ROW-TIMING`](#fu-cue-row-timing) | Trigger | Cues | an operator needs a per-row fade set from the Show view |
 | [`FU-UPDATE-STAGE-TIMED`](#fu-update-stage-timed) | Trigger | Cues | an operator edits a live cue's timed FX or timed layer and expects *Update stage* to send it |
 | [`FU-UPDATE-STAGE-EFFECT-RAMP`](#fu-update-stage-effect-ramp) | Trigger | Cues | an operator sees the base under a running FX jump on *Update stage* rather than fade |
@@ -3390,15 +3390,23 @@ show load is still what would show whether it is gone.
 
 ### `AP-SNAP-WRITE-DIRECT`
 
-**A snap write that skips the changer pool** · **Rejected** · the MIDI latency investigation, decided 2026-12-24 in the
-[GO latency design](go-latency-design/INDEX.md)
+**A snap write that skips the changer pool** · **Ready**, as an investigation only · the MIDI latency
+investigation, rejected 2026-12-24 in the [GO latency design](go-latency-design/INDEX.md), reopened 2026-12-30
 
 The idea: `ControllerTransaction.apply()` blocks until each channel's changer has taken the write, and in a big crossfade the
 changers are busy with fade steps, so a write with no fade could go straight to `currentValues`.
 
 Measured on *Sleeping Beauty*, in crossfades and fader sweeps, skipping the pool would gain nothing. Over 2,335 calls the 99th percentile
-was 3.2 ms and the worst 8.9 ms. The FX pass's 4,116 were quicker, 6.5 ms at worst. Reopen it only if the soak harness
-([`go-latency-plan.md`](go-latency-plan.md) session 1) shows a wait over 20 ms: its report gives the wait inside `apply()`.
+was 3.2 ms and the worst 8.9 ms. The FX pass's 4,116 were quicker, 6.5 ms at worst. It was to
+be reopened only if the soak harness ([`go-latency-plan.md`](go-latency-plan.md)) showed a wait inside `apply()` over 20 ms.
+
+**It did, in go-latency session 5**, on that session's build and the one before it: six runs of 60 to 180 s had a worst wait of 21.3
+to 43.2 ms, with p99 8.4 ms or less, and an hour's soak of session 5's build had one of 82.3 ms. The cause is unknown: it could be the desk, or the Mac pausing it.
+
+1. Log what the desk was doing whenever a snap write waits over 20 ms.
+2. See whether it happens on the hall PC. If it does not, close this again.
+
+This is not a go-ahead for snap writes that skip the changer pool. That needs a cause that skipping it would cure, and Chris's decision.
 
 ## History
 
@@ -3498,6 +3506,10 @@ file's git history; durable mechanism notes belong in `docs/*-engineering.md`.
 
 ### 2026-12
 
+- `AP-GO-HOLDS-SURFACE` — a GO returns once its cue is on stage, and the screens, the surface's lights and the scenery
+  hear of it from one queue for the desk, in order (go-latency plan session 5).
+- `AP-SURFACE-INPUT-THREAD` — a surface's presses and releases are never dropped and a fader's waiting moves merge into
+  the latest, never across a press; a thread per device was declined (go-latency plan session 5).
 - `AP-SYNC-SHOW-SAFE` — auto-sync runs during a show: a run holds the writer for a few milliseconds at a time, sends this desk's
   changes, and leaves other desks' until the show ends (sync beside a show plan, session 7).
 - `AP-COLD-START-GO` — a start loads the undo history and rehearses what a GO reads for every cue before it says it is

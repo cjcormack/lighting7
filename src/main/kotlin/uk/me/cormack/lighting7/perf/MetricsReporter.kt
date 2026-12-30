@@ -137,7 +137,7 @@ class MetricsReporter(
         }
         summary("midi.queue_wait", metrics.midiQueueWait)
         for (n in metrics.pressWriterTakes.drain()) add(Metric(Metric.Kind.DISTRIBUTION, "midi.press.writer_takes", n))
-        count("midi.dropped", metrics.midiDropped.getAndSet(0), emptyMap())
+        count("midi.backlog", metrics.midiBacklog.getAndSet(0), emptyMap())
         summary("db.connection.wait", metrics.dbConnectionWait)
         for (ms in metrics.cueGo.drain()) add(Metric(Metric.Kind.DISTRIBUTION, "cue.go.duration", ms, MetricsUnit.Duration.MILLISECOND))
         for (cache in DeskMetrics.BootCache.entries) {

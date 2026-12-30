@@ -38,6 +38,8 @@ import uk.me.cormack.lighting7.state.SceneryService
 import uk.me.cormack.lighting7.testsupport.RouteIntegrationTest
 import uk.me.cormack.lighting7.testsupport.jsonClient
 import uk.me.cormack.lighting7.testsupport.mountTestApp
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import uk.me.cormack.lighting7.testsupport.entryIdOf
@@ -246,6 +248,25 @@ class SceneryRoutesTest : RouteIntegrationTest() {
         val tracked = card.trackedScenery.associateBy { it.elementName }
         assertEquals("2", tracked.getValue("House tabs").fromCueLabel)
         assertEquals("3", tracked.getValue("Moon").fromCueLabel)
+    }
+
+    @Test
+    fun `a Stop straight behind a GO leaves the scenery stopped`() = testApplication {
+        mountTestApp(state)
+        val client = jsonClient()
+        val (tabs, _) = tabsAndMoon(client)
+        val s = stack(client, "Act 1")
+        val q1 = cue(client, s, "Q1")
+        assertEquals(HttpStatusCode.OK, putScenery(client, "cues/$q1", change(tabs, open(0.0))).status)
+        val held = CountDownLatch(1)
+        state.followOn.submit("held") { held.await(10, TimeUnit.SECONDS) }
+
+        state.show.cueStackManager.activateEntry(state, s, state.entryIdOf(q1))
+        state.show.cueStackManager.deactivateStack(s, state)
+        assertEquals(1.0, state.sceneryService.frame.value.entries.single { it.elementUuid.toString() == tabs }.state.open)
+        held.countDown()
+
+        assertEquals(1.0, entry(tabs).state.open, "back to the tabs' base")
     }
 
     @Test

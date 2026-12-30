@@ -493,7 +493,7 @@ class CueHolds internal constructor(
             val (first, stamp) = registered
             afterRegister(state, data, hold, first, stamp, Fade.SNAP, scope, fireEvents, stackTag = null, adoptFrom = null)
         }
-        state.sceneryService.onLooseHeld(cueId)
+        state.followOn.submit("scenery of cue $cueId held") { state.sceneryService.onLooseHeld(cueId) }
         return acquired
     }
 
@@ -504,7 +504,7 @@ class CueHolds internal constructor(
     internal fun dropLoose(state: State, cueId: Int): Released {
         val hold = view[cueId]?.holds?.filterIsInstance<CueHold.Loose>()?.firstOrNull() ?: return Released.NOT_HELD
         val released = release(state, cueId, hold, Departure.SNAP)
-        state.sceneryService.onLooseReleased(cueId)
+        releaseLooseScenery(state, cueId)
         return released
     }
 
@@ -525,8 +525,12 @@ class CueHolds internal constructor(
         val holds = view[cueId]?.holds.orEmpty()
         var removed = 0
         for (hold in holds) removed += release(state, cueId, hold, Departure.SNAP).fxRemoved
-        if (holds.any { it is CueHold.Loose }) state.sceneryService.onLooseReleased(cueId)
+        if (holds.any { it is CueHold.Loose }) releaseLooseScenery(state, cueId)
         return removed
+    }
+
+    private fun releaseLooseScenery(state: State, cueId: Int) {
+        state.followOn.submit("scenery of cue $cueId let go") { state.sceneryService.onLooseReleased(cueId) }
     }
 
     /**

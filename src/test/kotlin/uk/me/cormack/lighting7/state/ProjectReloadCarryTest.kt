@@ -2,6 +2,8 @@ package uk.me.cormack.lighting7.state
 
 import uk.me.cormack.lighting7.testsupport.entryIdOf
 import uk.me.cormack.lighting7.testsupport.inStack
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -32,6 +34,9 @@ import uk.me.cormack.lighting7.testsupport.RouteIntegrationTest
 import uk.me.cormack.lighting7.testsupport.programmerValue
 import uk.me.cormack.lighting7.testsupport.seedMinimalProject
 import kotlin.test.assertEquals
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.test.assertNotNull
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertNull
@@ -303,6 +308,34 @@ class ProjectReloadCarryTest : RouteIntegrationTest() {
         for (channel in listOf(1, 3, 16, 18)) {
             assertTrue(fresh.writesTo(channel).none { it == 0u.toUByte() }, "channel $channel never went to zero: ${fresh.writesTo(channel)}")
         }
+    }
+
+    @Test
+    fun `a show started while a reload waits for the follow-on queue keeps its run`() = runBlocking {
+        val (stackId, _) = seedStackWithDimmerCue("hex-1", 200)
+        val old = state.show
+        val begun = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        state.followOn.submit("blocked") { begun.countDown(); release.await(4, TimeUnit.SECONDS) }
+        assertTrue(begun.await(5, TimeUnit.SECONDS))
+        val reload = async(Dispatchers.Default) { state.projectManager.switchProject(projectId, reload = true) }
+        delay(500)
+        assertSame(old, state.show, "the reload waits with the old show live")
+
+        transaction(state.database) { DaoProject.findById(projectId)!!.activeStackId = stackId }
+        old.showRunRecorder.showStarted()
+        old.showRunRecorder.flush()
+        val run = old.showRunRecorder.state.value
+        release.countDown()
+        reload.await()
+
+        assertTrue(run.running, "the recorder still listens")
+        assertNotSame(old, state.show)
+        state.show.showRunRecorder.flush()
+        val carried = state.show.showRunRecorder.state.value
+        assertTrue(carried.running)
+        assertNotNull(run.runUuid)
+        assertEquals(run.runUuid, carried.runUuid)
     }
 
     @Test

@@ -1,17 +1,14 @@
 package uk.me.cormack.lighting7.midi
 
 import kotlinx.coroutines.*
-import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ticker
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import uk.me.cormack.lighting7.dmx.PacketRateCounter
 import uk.me.cormack.lighting7.perf.MidiLatencyStage
 import uk.me.cormack.lighting7.perf.MidiLatencyTracker
 import uk.me.cormack.lighting7.process.timedDispatcher
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -61,13 +58,7 @@ class KtMidiController internal constructor(
         const val DEFAULT_TRANSMIT_INTERVAL_MS: Long = 17L
     }
 
-    private val _input = MutableSharedFlow<ReceivedMidi>(
-        replay = 0,
-        extraBufferCapacity = 256,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST,
-    )
-    override val input: SharedFlow<ReceivedMidi> = _input.asSharedFlow()
-    private val inputSeq = AtomicLong()
+    private val inputListeners = CopyOnWriteArrayList<(ReceivedMidi) -> Unit>()
 
     override val inboundCcRate: PacketRateCounter = PacketRateCounter()
     override val outboundCcRate: PacketRateCounter = PacketRateCounter()
@@ -95,7 +86,8 @@ class KtMidiController internal constructor(
             if (rawLogger.isDebugEnabled) rawLogger.debug("midi-raw in  {}: {}", handle.displayKey, hex(bytes, offset, length))
             parser.parse(bytes, offset, length) { event ->
                 if (event is MidiInputEvent.ControlChange) inboundCcRate.record()
-                _input.tryEmit(ReceivedMidi(event, inputSeq.getAndIncrement(), System.nanoTime()))
+                val received = ReceivedMidi(event, System.nanoTime())
+                inputListeners.forEach { it(received) }
             }
         }
 
@@ -104,6 +96,11 @@ class KtMidiController internal constructor(
         } else {
             Job().apply { complete() }
         }
+    }
+
+    override fun onInput(listener: (ReceivedMidi) -> Unit): AutoCloseable {
+        inputListeners += listener
+        return AutoCloseable { inputListeners -= listener }
     }
 
     override fun sendFeedback(message: MidiFeedbackMessage) {
@@ -129,6 +126,7 @@ class KtMidiController internal constructor(
         pendingSignal.close()
         perKeyChannels.values.forEach { it.close() }
         inputSource?.close()
+        inputListeners.clear()
         scope.cancel()
         threadContext.close()
     }

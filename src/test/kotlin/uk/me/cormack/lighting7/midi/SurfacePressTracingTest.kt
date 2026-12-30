@@ -35,7 +35,7 @@ class SurfacePressTracingTest {
     private val goReleased = MidiInputEvent.NoteOff(0, note = 16, velocity = 0u)
     private fun faderMove(value: Int) = MidiInputEvent.ControlChange(0, cc = 1, value = value.toUByte())
 
-    /** A GO as the desk makes one: a `cue.go` that takes the writer twice and applies its cue. */
+    /** A GO as the desk makes one: a `cue.go` that takes the writer twice, applies its cue, and has all that follows it run. */
     private class GoingActions : RecordingSurfaceActions() {
         override fun cueStackGo(stack: UUID): ActionOutcome {
             Tracing.transaction(TraceSampling.OP_CUE_GO, "cue.go") { span ->
@@ -43,7 +43,7 @@ class SurfacePressTracingTest {
                 PressClock.writerTaken()
                 PressClock.writerTaken()
             }
-            PressClock.cueApplied()
+            PressClock.cueApplied()?.invoke()
             return super.cueStackGo(stack)
         }
     }

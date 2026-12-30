@@ -52,7 +52,7 @@ class MetricsReporterTest {
         metrics.osc(DeskMetrics.OscResult.REFUSED)
         metrics.osc(DeskMetrics.OscResult.REFUSED)
         metrics.midiQueueWait.record(250_000)
-        metrics.midiDropped.addAndGet(2)
+        metrics.midiBacklog.addAndGet(2)
         metrics.surfacePress(7)
     }
 
@@ -119,7 +119,7 @@ class MetricsReporterTest {
                 "artnet.frame.lateness", "artnet.frame.overrun", "artnet.frame.compose", "artnet.frame.send", "artnet.frame.notify",
                 "dmx.apply.wait", "fx.tick.duration", "fx.active_effects", "ws.clients",
                 "ws.outbound.dropped", "midi.latency", "db.connection.wait", "cue.go.duration", "boot.duration", "script.cache",
-                "sync.run", "jvm.heap.used", "jvm.gc.pause", "osc.messages", "midi.queue_wait", "midi.dropped",
+                "sync.run", "jvm.heap.used", "jvm.gc.pause", "osc.messages", "midi.queue_wait", "midi.backlog",
                 "midi.press.writer_takes",
             ),
             names.keys,

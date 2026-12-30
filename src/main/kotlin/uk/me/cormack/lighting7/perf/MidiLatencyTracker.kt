@@ -25,7 +25,10 @@ enum class MidiLatencyStage(val wireName: String) {
     /** Of a press that made a GO: until its first cue was on stage, its rows and its crossfade in place. */
     INGRESS_BUTTON_TO_CUE("ingressButtonToCue"),
 
-    /** Of a press that made a GO: from its first cue on stage to the press handled (the GO telling the screens and the surface, scenery). */
+    /**
+     * Of a press that made a GO: from its first cue on stage until the follow-on queue has published its
+     * run state and handed its scenery on. The playhead, when a GO moves it, is told later and not timed.
+     */
     INGRESS_BUTTON_AFTER_CUE("ingressButtonAfterCue"),
 
     INGRESS_CONTINUOUS("ingressContinuous"),

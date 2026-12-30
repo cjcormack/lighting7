@@ -285,11 +285,20 @@ class Show(
         // The holds frame lives on the State, so a socket subscribed before a project switch keeps
         // following it; this show's registry publishes into it from its first (empty) frame.
         holdsSink = state.cueHoldsFrame,
-        onHoldsChanged = { fixtures.cueHoldsChanged() },
+        onHoldsChanged = { state.followOn.submit("lights of the held cues") { fixtures.cueHoldsChanged() } },
         fxAligner = FxAligner(::alignFx),
         goCooldown = state.goCooldown,
     ).also {
         it.continueToNextStack = { stackId -> performShowContinue(state, project, stackId) }
+    }
+
+    /**
+     * The playhead is now on [stackId], or on none. The run recorder is told of a cleared one at once,
+     * since it stamps the time; everyone else hears from the follow-on queue.
+     */
+    fun announcePlayhead(projectId: Int, stackId: Int?, stackName: String?) {
+        if (stackId == null) showRunRecorder.playheadCleared()
+        state.followOn.submit("the playhead") { fixtures.showChanged(projectId, stackId, stackName) }
     }
 
     /** The busk pads' palette and Look holds (hall-notes D6): playback above the stacks, below the programmer. */

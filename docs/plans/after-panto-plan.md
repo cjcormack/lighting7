@@ -368,7 +368,7 @@ As recorded during and just after the run. *From* is where each came from.
 | [`AP-SYNC-SHOW-SAFE`](#ap-sync-show-safe) | 10, then [`sync-beside-show-plan.md`](completed/sync-beside-show-plan.md) | Sync | a slow GO in the 13 December 12:30 show |
 | [`AP-GO-FROM-MEMORY`](#ap-go-from-memory) | 6, then [`go-latency-plan.md`](go-latency-plan.md) | Cues, surfaces | the MIDI latency investigation |
 | [`AP-SURFACE-INPUT-THREAD`](#ap-surface-input-thread) | 6, then [`go-latency-plan.md`](go-latency-plan.md) | Surfaces | the MIDI latency investigation |
-| [`AP-SNAP-WRITE-DIRECT`](#ap-snap-write-direct) | 6, [rejected](followups.md#ap-snap-write-direct) | DMX | the MIDI latency investigation |
+| [`AP-SNAP-WRITE-DIRECT`](#ap-snap-write-direct) | 6, [rejected, then reopened to investigate](followups.md#ap-snap-write-direct) | DMX | the MIDI latency investigation |
 | [`AP-MIDI-TRACING`](#ap-midi-tracing) | 6, then [`go-latency-plan.md`](go-latency-plan.md) | Observability | the MIDI latency investigation |
 | [`AP-WAL-ON-QUIT`](#ap-wal-on-quit) | 5 | Database | the soak test of the WAL change |
 | [`AP-COLD-START-GO`](#ap-cold-start-go) | 6, then [`go-latency-plan.md`](go-latency-plan.md) | Cues, surfaces | the soak test of the WAL change |
@@ -385,7 +385,8 @@ The MIDI latency investigation of 14 December (the write-up is the artifact
 the Art-Net frame and matched every slow press in the 13 December show with a database wait in the
 same 30 s window. Its two cheapest fixes went in during the run: a GO, back, go-to or stop no longer
 announces `cueStackListChanged`, and binding health is re-judged on a throttled worker; and
-`midi.queue_wait` and `midi.dropped` now measure the input queue. The four items the index credits to it
+`midi.queue_wait` and `midi.dropped` measured the input queue. The second is now `midi.backlog` (`midiBacklog`
+in `/perf/desk`), since the queue no longer drops anything. The four items the index credits to it
 are the rest.
 
 The Controls column is the programmer grid's and the cue editor's column for the channels no other
@@ -566,7 +567,8 @@ before the light, and none of the six writes.
 **One input thread per surface, faders coalesced, buttons never dropped.** Each device's events run
 one at a time on a `Dispatchers.Default` collector, so a slow press holds every later event, faders
 included, and a long stall can overflow the 256-event `DROP_OLDEST` buffer, which may drop a release
-and leave a flash on. `midi.dropped` now counts those drops. **Then**: give each surface a
+and leave a flash on. `midi.dropped` counted those drops, until the queue stopped dropping and
+`midi.backlog` (`midiBacklog` in `/perf/desk`) replaced it. **Then**: give each surface a
 single-thread dispatcher as OSC has, conflate `Move` events per control so a backlog is one write per
 fader, and carry presses and releases on a queue that never drops. Changing how input is ordered is why
 this waited for the run to end.

@@ -157,7 +157,7 @@ internal fun performShowActivate(state: State, project: DaoProject): ShowMoveOut
             return ShowMoveOutcome.Refused(HttpStatusCode.BadRequest, e.message ?: "Failed to activate")
         }
         state.show.cueStackManager.goCooldown.landed(result.stackId)
-        state.show.fixtures.showChanged(result.projectId, result.stackId, result.stackName)
+        state.show.announcePlayhead(result.projectId, result.stackId, result.stackName)
     }
     return result
 }
@@ -177,7 +177,7 @@ internal fun performShowStop(state: State, project: DaoProject): Boolean {
         state.show.showRunRecorder.showStopped()
     }
     manager.stopHeldUntilPlayheadGo(state)
-    state.show.fixtures.showChanged(project.id.value, null, null)
+    state.show.announcePlayhead(project.id.value, null, null)
     return true
 }
 
@@ -257,7 +257,7 @@ internal fun performShowAdvance(
     }
     if (failure == null) cooldown.landed(result.cueStackId) else if (keepOnRefusal) cooldown.rollback(admission)
     // The playhead moved whatever the GO did: every session reads it.
-    if (failure == null || !keepOnRefusal) state.show.fixtures.showChanged(result.projectId, result.cueStackId, result.cueStackName)
+    if (failure == null || !keepOnRefusal) state.show.announcePlayhead(result.projectId, result.cueStackId, result.cueStackName)
     return when (failure) {
         null -> ShowMoveOutcome.Moved(result.projectId, result.cueStackId, result.cueStackName, fired = fired)
         is CueStackLimitException -> ShowMoveOutcome.Refused(HttpStatusCode.Conflict, failure.message!!, CODE_CUE_STACK_LIMIT, failure)
@@ -378,7 +378,7 @@ internal fun performShowGoTo(
         ShowGoToOutcome.Refused(HttpStatusCode.BadRequest, e.message ?: "Failed to go to stack")
     }
     // The playhead moved whatever the GO did: every session reads it.
-    state.show.fixtures.showChanged(landed.projectId, stackId, landed.stackName)
+    state.show.announcePlayhead(landed.projectId, stackId, landed.stackName)
     return outcome
 }
 

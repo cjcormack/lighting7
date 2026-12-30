@@ -148,7 +148,7 @@ in-process Sentry whose transport sends nothing (`withTestSentry`).
 | Boot | `app.boot` | `module()` | `boot.phase` `starting` (with `db.init`, recorded before Sentry started), `show_init` (with `fx.compile`, a child per FX whose `cache` is `memory`, `disk` or `compiled`: the
 parallel workers' threads hold no scope, so the cache lookup is this attribute rather than a
 `cache.get` span), `fixtures` (`show.fixtures`, `show.prewarm`, and the phase `warm_up`, so `fixtures` includes its time; `warm_up` has no children, since its work runs on `ShowWarmUp`'s own scope) |
-| Cue GO | `cue.go`, from before the GO's read; an advance that stays or releases at the end is one too | `CueStackManager.goSpan`: `activateEntry`, `advanceStack`, `activateAtFirstCue` | `cue.compose`, `cue.spawn`, `scenery.resolve`, `cue.events`; tag `cue.door` |
+| Cue GO | `cue.go`, from before the GO's read; an advance that stays or releases at the end is one too | `CueStackManager.goSpan`: `activateEntry`, `advanceStack`, `activateAtFirstCue` | `cue.compose`, `cue.spawn`, `cue.events` (what follows the light runs in the follow-on queue, outside the span); tag `cue.door` |
 | Project switch | `project.switch` | `ProjectManager.switchProject` | `project.unload`, `project.load`, `project.start`, `project.notify` |
 | Sync run | `sync.run` | `RemoteSyncEngine.runSync` | `sync.export`, git `http.client`, `sync.diff`, `sync.apply` |
 | Venue operations | `venue.publish`, `venue.update`, `venue.extract`, `venue.detach`, `venue.attach` | `venue/` | `venue.diff`, `venue.snapshot`, `venue.behind`; `venue.dry_run` marks the review |
@@ -322,8 +322,8 @@ Every flush reads and resets what it reports, and sends nothing for a window tha
 | `ws.outbound.dropped` | count | frames a socket never sent, see below | `type` (the frame's `@SerialName`), `reason` (`conflated`, `closed`) |
 | `midi.latency` | histogram | `MidiLatencyTracker`, read and never reset | `stage`, below |
 | `midi.press.writer_takes` | event (count) | `SurfaceInputRouter`, once per press that reached a binding: how many times it took the writer on its own thread | — |
-| `midi.queue_wait` | histogram | `SurfaceInputRouter`'s collector, through `InputQueueMeter`: from the device's input thread handing an event over to the collector starting on it | — |
-| `midi.dropped` | count | the same: a gap in an input's `MidiInput.seq`, events the device's full 256-event buffer dropped before the collector reached them | — |
+| `midi.queue_wait` | histogram | `SurfaceInputQueue`: from a device's input arriving to its collector starting on it; a merged fader move from the first of the moves in it | — |
+| `midi.backlog` | count | the same: inputs that arrived with more than 256 waiting for that device. None is dropped; the surface is behind. The desk's log says how many waited | — |
 | `db.connection.wait` | histogram | Hikari's `recordConnectionAcquiredNanos`, through `DbConnectionMetrics`: the writer pool only | — |
 | `dmx.apply.wait` | histogram | `ControllerTransaction.apply()`, on a transaction that staged something: how long the caller waits for every controller's frame to take its writes (go-latency plan D7) | — |
 | `cue.go.duration` | event (ms) | `CueStackManager.land`, from before the GO's read to its end, for a GO that lands, whether or not its span is sampled | — |
@@ -339,7 +339,7 @@ Every flush reads and resets what it reports, and sends nothing for a window tha
 | Stage | Times |
 |---|---|
 | `ingressButton` | a press that reached a binding, from its collector taking it (the binding's lookup included) to the press handled. Releases are not timed |
-| `ingressButtonToCue`, `ingressButtonAfterCue` | the same press, for one that made a GO, split where its first cue is on stage, its rows and crossfade in place (`CueStackManager`, before the GO publishes its run state): the light, and what follows it, the screens and the surface told and the scenery resolved among it |
+| `ingressButtonToCue`, `ingressButtonAfterCue` | the same press, for one that made a GO, split where its first cue is on stage, its rows and crossfade in place (`CueStackManager`, before the GO publishes its run state): the light, and what follows it. `ingressButtonAfterCue` ends in the follow-on queue, once the GO's run state is published to the screens and the surface and its scenery handed on, so it includes any wait there, is not part of `ingressButton`, and holds up no press. The playhead, which a GO on the show's own doors announces after that, is not in it |
 | `ingressContinuous` | a fader's or an encoder's move, its dispatch |
 | `egressLed`, `egressMotor` | queueing a light's (note) or a motor's or ring's (CC) change for the device |
 | `egressLedSent`, `egressMotorSent` | the same changes from the oldest one queued for a key to its bytes written to the device, on the device's transmit thread. A change conflated into a later one counts once; one the device already shows is not sent, so not timed |
@@ -362,7 +362,7 @@ under one lock, so a gap is always a drop. A send that raced the connection clos
 conflation is by design (a `*.state` frame is the whole fact) and is not counted.
 
 `GET /api/rest/perf/desk` answers every histogram above, cumulative since the desk started (the
-soak harness reads it before and after each run and takes the difference), with `midi.dropped`, the
+soak harness reads it before and after each run and takes the difference), with `midiBacklog`, the
 socket count, heap, threads and the last 64 sync runs: each run's project, length, and its longest and total
 holds of the writer by phase (`WriterHolds`). Its `counts` are running totals: `surface.presses` (presses that
 reached a binding) and `surface.press.writer_takes` (the writer connections they took), which the harness divides
@@ -396,7 +396,7 @@ Counts and events cost nothing in a window without them.
 - Per-frame or per-tick values sent as they happen. Every hot path is aggregated first.
 - Inbound WS frame rates. Traces already sample the gestures.
 - `StateFlow` conflation (above), and the MIDI flows' own DROP_OLDEST buffers, which feed the
-  surfaces, not a socket, apart from each device's input buffer (`midi.dropped`).
+  surfaces, not a socket. A device's input queue drops nothing (`midi.backlog`).
 
 The browser's four metrics are §"The browser"'s.
 
