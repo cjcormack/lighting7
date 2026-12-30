@@ -152,7 +152,7 @@ compares nothing, since a build without it has no pretend X-Touch.
 | 2 | Tracing a surface press | merged | `t3/go-latency-session-2-tracing-a-surface` | [#645](https://github.com/cjcormack/lighting7/pull/645) | `6b63ee32` |
 | 3 | A GO's reads off the writer | merged | `t3/go-latency-session-3-a-gos-reads-off-the` | [#646](https://github.com/cjcormack/lighting7/pull/646) | `4c08d83f` |
 | 4 | A warm start | merged | `claude/go-latency-s4` | [#651](https://github.com/cjcormack/lighting7/pull/651) | `26093d72` |
-| 5 | Listening sooner | merged | `t3/go-latency-session-5-listening-sooner` | [#652](https://github.com/cjcormack/lighting7/pull/652) | `6eca4192` |
+| 5 | Listening sooner | merged | `t3/go-latency-session-5-listening-sooner` | [#652](https://github.com/cjcormack/lighting7/pull/652) | `2925f388` |
 
 *Status* is `planned`, `in progress`, `in review` (its PR is open) or `merged`. `/next-session`
 fills *Branch* when it starts a session, and *PR* and *Head SHA* for the previous one when it starts
