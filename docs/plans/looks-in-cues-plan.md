@@ -121,7 +121,7 @@ A GO reads them with the layer and FX rows it already reads, so it makes no more
 - **Cue transitions** and **show schedule** each take a sync version. Session 3 takes the next free one (69 at
   the time of writing).
 - **Stepped channels** changes how a value fades, not what a cue holds. Nothing here waits for it.
-- **GO latency** ([`go-latency-plan.md`](go-latency-plan.md)) moves a GO's reads to their own connections.
+- **GO latency** ([`go-latency-plan.md`](completed/go-latency-plan.md)) moves a GO's reads to their own connections.
   Session 3 here adds nothing to them (§3). If its harness is on `main`, session 3 runs the warm GO scenario
   on both builds.
 - **After-panto sessions 9 and 11** change the Controls column and group rows. Session 1 here keeps both

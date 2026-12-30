@@ -435,7 +435,7 @@ internal class RecordRestorer(private val state: State) {
         // Every window follows the playhead from `showChanged`, which the restore's own effects do not send.
         if (playheadCleared && current) {
             state.show.cueStackManager.stopHeldUntilPlayheadGo(state)
-            state.show.fixtures.showChanged(projectId, null, null)
+            state.show.announcePlayhead(projectId, null, null)
         }
         if (current) for ((stackId, inRunningOrder) in bands) state.show.cueStackManager.onBandChanged(stackId, inRunningOrder)
     }

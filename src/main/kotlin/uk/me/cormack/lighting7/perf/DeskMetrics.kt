@@ -201,8 +201,8 @@ class DeskMetrics {
     /** How long each MIDI input event waited between its device's input thread and the surface's collector. */
     val midiQueueWait = LatencyHistogram()
 
-    /** MIDI input events a device's full buffer dropped before the surface's collector reached them. */
-    val midiDropped = AtomicLong()
+    /** MIDI inputs that arrived with more than a device's usual 256 waiting: none is dropped, but the surface is behind. */
+    val midiBacklog = AtomicLong()
 
     /** How many times each surface press took the writer connection on its own thread ([PressClock]). */
     val pressWriterTakes = EventSamples()

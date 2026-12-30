@@ -1,12 +1,14 @@
 package uk.me.cormack.lighting7.fx
 
 import org.jetbrains.exposed.v1.core.dao.id.EntityID
+import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import uk.me.cormack.lighting7.models.DaoCueStack
 import uk.me.cormack.lighting7.models.DaoCueStackEntry
 import uk.me.cormack.lighting7.models.DaoCueStacks
 import uk.me.cormack.lighting7.models.EntryPlace
 import uk.me.cormack.lighting7.models.entriesOfStack
+import uk.me.cormack.lighting7.show.Show
 import uk.me.cormack.lighting7.state.DbLane
 import uk.me.cormack.lighting7.state.State
 import java.util.concurrent.ConcurrentHashMap
@@ -93,6 +95,9 @@ internal interface LiveStacks {
  */
 data class CueEntryRef(val entryId: Int, val cueId: Int)
 
+private fun List<DaoCueStackEntry>.cueEntries(): List<CueEntryRef> =
+    mapNotNull { entry -> entry.cueId?.let { CueEntryRef(entry.id.value, it) } }
+
 /**
  * The standby and run-state half of cue-stack running: which entry an operator has armed, what
  * "next" therefore means, and the [CueRunState] frame every session animates from.
@@ -134,7 +139,7 @@ class CueRunStateTracker internal constructor(
 
     /** [stackId]'s cue entries in playback order, markers left out. Must be called inside a transaction. */
     internal fun orderedCueEntries(stackId: Int): List<CueEntryRef> =
-        entriesOfStack(EntityID(stackId, DaoCueStacks)).mapNotNull { entry -> entry.cueId?.let { CueEntryRef(entry.id.value, it) } }
+        entriesOfStack(EntityID(stackId, DaoCueStacks)).cueEntries()
 
     /**
      * How many of [stackId]'s cue entries play before [place] — where a removed live entry would sit
@@ -231,10 +236,20 @@ class CueRunStateTracker internal constructor(
         loop: Boolean,
         detachedAt: EntryPlace? = null,
     ): CueEntryRef? {
-        val armed = standbys[stackId]
+        return nextFrom(activeEntryId, ordered, loop, standbys[stackId]) { detachedIndex(stackId, detachedAt) }
+    }
+
+    /** The rule itself. [detachedIndex] is asked only when the live entry is no longer in [ordered]. */
+    private fun nextFrom(
+        activeEntryId: Int?,
+        ordered: List<CueEntryRef>,
+        loop: Boolean,
+        armed: CueEntryRef?,
+        detachedIndex: () -> Int?,
+    ): CueEntryRef? {
         if (armed != null && armed.entryId != activeEntryId && armed in ordered) return armed
-        val detachedIndex = if (detachedAt != null && ordered.none { it.entryId == activeEntryId }) detachedIndex(stackId, detachedAt) else null
-        return positional(ordered, activeEntryId, CueStackManager.AdvanceDirection.FORWARD, loop, detachedIndex)
+        val index = if (activeEntryId != null && ordered.none { it.entryId == activeEntryId }) detachedIndex() else null
+        return positional(ordered, activeEntryId, CueStackManager.AdvanceDirection.FORWARD, loop, index)
     }
 
     /**
@@ -285,32 +300,48 @@ class CueRunStateTracker internal constructor(
      * Also the connect-time snapshot: a session that opens mid-fade reads a non-null
      * `fadeElapsedMs` and animates the remainder.
      *
-     * [seq] is read *before* the state, and [publishRunState] takes a fresh one before its
+     * The stamp is read *before* the state, and [publishRunState] takes a fresh one before its
      * read, so a frame stamped `n` describes the desk no earlier than every publish stamped
      * `n` or below. That is what lets a socket keep the highest-stamped frame and drop the rest.
      */
-    fun runStateFor(
-        state: State,
-        stackId: Int,
-        transition: Boolean = false,
-        seq: Long = runStateSeq.get(),
-    ): CueRunState {
-        val active = liveStacks.liveStack(stackId)
-        // "Next" is derived from the *same* snapshot as the live entry, not from a second read:
-        // an activation landing between the two would otherwise produce a frame whose live cue
-        // is the outgoing one and whose next cue was computed from the incoming one — a NEXT
-        // pill a cue ahead of the LIVE pill beside it.
-        val next = transaction(state.database) {
-            val stack = DaoCueStack.findById(stackId) ?: return@transaction null
-            nextFrom(
-                activeEntryId = active?.activeEntryId,
-                stackId = stackId,
-                ordered = orderedCueEntries(stackId),
-                loop = stack.loop,
-                detachedAt = active?.detachedAt,
-            )
-        }
-        val armed = standbys[stackId]
+    fun runStateFor(state: State, stackId: Int, transition: Boolean = false): CueRunState {
+        val moment = momentOf(stackId, transition, runStateSeq.get())
+        return frameOf(state.show, moment, transaction(state.database) { nextAt(moment, stackListOf(stackId)) })
+    }
+
+    /** What a run-state frame says of a stack but for its list, read at one moment. */
+    private class Moment(
+        val stackId: Int,
+        val transition: Boolean,
+        val seq: Long,
+        val live: LiveStack?,
+        val armed: CueEntryRef?,
+        val releasedAtEnd: Boolean,
+    )
+
+    private fun momentOf(stackId: Int, transition: Boolean, seq: Long) =
+        Moment(stackId, transition, seq, liveStacks.liveStack(stackId), standbys[stackId], stackId in releasedAtEnd)
+
+    private class StackList(val entries: List<DaoCueStackEntry>, val loop: Boolean) {
+        val cues = entries.cueEntries()
+    }
+
+    /** [stackId]'s list, or null for a stack that is gone. Must be called inside a transaction. */
+    private fun stackListOf(stackId: Int): StackList? =
+        DaoCueStack.findById(stackId)?.let { StackList(entriesOfStack(it.id), it.loop) }
+
+    /**
+     * What [moment]'s next GO fires, from the same live entry the frame names: read again, an activation
+     * landing between the two would put NEXT a cue ahead of the LIVE beside it. Must be called inside a
+     * transaction.
+     */
+    private fun nextAt(moment: Moment, list: StackList?): CueEntryRef? = list?.let {
+        nextFrom(moment.live?.activeEntryId, it.cues, it.loop, moment.armed) { moment.live?.detachedAt?.cueIndexIn(it.entries) }
+    }
+
+    private fun frameOf(show: Show, moment: Moment, next: CueEntryRef?): CueRunState {
+        val active = moment.live
+        val armed = moment.armed
         val fadeElapsed = run {
             val startedAt = active?.fadeStartedAtMs ?: return@run null
             val duration = active.fadeDurationMs ?: return@run null
@@ -318,15 +349,15 @@ class CueRunStateTracker internal constructor(
             if (elapsed >= duration) null else elapsed
         }
         return CueRunState(
-            projectId = state.show.project.id.value,
-            stackId = stackId,
+            projectId = show.project.id.value,
+            stackId = moment.stackId,
             activeCueId = active?.activeCueId,
             nextCueId = next?.cueId,
             activeEntryId = active?.activeEntryId,
             nextEntryId = next?.entryId,
             standbyEntryId = armed?.entryId,
             nextIsArmed = armed != null && armed == next,
-            transition = transition,
+            transition = moment.transition,
             fadeDurationMs = active?.fadeDurationMs,
             fadeElapsedMs = fadeElapsed,
             // Whether the stack *will* advance, not merely whether the cue is configured to:
@@ -334,8 +365,8 @@ class CueRunStateTracker internal constructor(
             // (the surface's Pause binding) or a configured cue with no delay both report false.
             autoAdvance = active?.autoAdvanceRunning == true,
             autoAdvanceDelayMs = active?.autoAdvanceDelayMs,
-            seq = seq,
-            releasedAtEnd = stackId in releasedAtEnd,
+            seq = moment.seq,
+            releasedAtEnd = moment.releasedAtEnd,
         )
     }
 
@@ -345,11 +376,27 @@ class CueRunStateTracker internal constructor(
      */
     fun stacksWithRunState(): Set<Int> = liveStacks.liveStackIds() + standbys.keys + releasedAtEnd
 
-    /** Fan [stackId]'s run state out to every connected session, read on the show lane. */
+    /**
+     * Fan [stackId]'s run state, as it is now, out to every connected session from the follow-on queue,
+     * which reads the list on the show lane. Inside a transaction the list is read here instead: only
+     * that transaction sees what it has written.
+     */
     internal fun publishRunState(state: State, stackId: Int, transition: Boolean = false) {
-        val seq = runStateSeq.incrementAndGet()
-        state.show.fixtures.cueRunStateChanged(DbLane.showRead { runStateFor(state, stackId, transition, seq) })
+        val show = state.show
+        val inTransaction = TransactionManager.currentOrNull() != null
+        val list = if (inTransaction) stackListOf(stackId) else null
+        // Stamped and queued as one, so frames go out in the order of their stamps.
+        synchronized(announcing) {
+            val moment = momentOf(stackId, transition, runStateSeq.incrementAndGet())
+            val read = if (inTransaction) nextAt(moment, list) else null
+            state.followOn.submit("run state of stack $stackId") {
+                val next = if (inTransaction) read else DbLane.showRead { transaction(state.database) { nextAt(moment, stackListOf(stackId)) } }
+                show.fixtures.cueRunStateChanged(frameOf(show, moment, next))
+            }
+        }
     }
+
+    private val announcing = Any()
 
     private companion object {
         /** Process-wide, not per tracker: a project reload builds a new tracker, and a socket

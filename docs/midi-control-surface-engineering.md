@@ -41,7 +41,7 @@ The implementation follows four separable concerns, mirroring the phase breakdow
   │  KtmidiAccessSource (listener)  ─────▶  MidiMessageParser                │
   │    │                                      │                              │
   │    ▼                                      ▼                              │
-  │  KtMidiController.input (SharedFlow<MidiInputEvent>)                    │
+  │  KtMidiController.onInput  ─────▶  SurfaceInputQueue (one per device)   │
   │    │                                                                     │
   │    ▼                                                                     │
   │  SurfaceInputRouter                                                      │
@@ -110,7 +110,7 @@ All code lives under `src/main/kotlin/uk/me/cormack/lighting7/midi/`.
 
 | File | Purpose |
 |---|---|
-| `MidiController.kt` | Transport interface (relaxed from `sealed` — see Phase 4 change log in plan). Exposes `input: SharedFlow<MidiInputEvent>`, `sendFeedback(MidiFeedbackMessage)`, `close()`. Test-seam interfaces: `MidiSendTarget`, `MidiInputSource`, `MidiAccessSource`. |
+| `MidiController.kt` | Transport interface (relaxed from `sealed` — see Phase 4 change log in plan). Exposes `onInput(listener)` (each `ReceivedMidi`, on the device's input thread), `sendFeedback(MidiFeedbackMessage)`, `close()`. Test-seam interfaces: `MidiSendTarget`, `MidiInputSource`, `MidiAccessSource`. |
 | `KtMidiController.kt` | ktmidi-backed implementation. Dedicated `timedDispatcher("MidiThread-${displayKey}")`; per-`MidiControlKey` conflated channels; 60 Hz transmission loop with delta suppression. Logs every byte in and out as `midi-raw in` / `midi-raw out` under `uk.me.cormack.lighting7.midi.raw` (DEBUG, on by default via the package logger) — the wire itself, separate from what the parser and router make of it. |
 | `KtmidiAccessSource.kt` | Wraps a ktmidi `MidiAccess` into the `MidiAccessSource` abstraction. `createPlatformKtmidiAccess()` picks `LibreMidiAccess` (native libremidi via Panama FFM) on macOS / Linux and falls back to `JvmMidiAccess` (`javax.sound.midi`) on Windows, where libremidi-panama lacks an arm64 binary and its x64 binary trips an LLP64 ABI bug. |
 | `MidiInputEvent.kt` | Sealed ADT: `NoteOn` / `NoteOff` / `ControlChange` / `PitchBend` / `SysEx`. |
@@ -153,6 +153,7 @@ All code lives under `src/main/kotlin/uk/me/cormack/lighting7/midi/`.
 | File | Purpose |
 |---|---|
 | `SurfaceInputRouter.kt` | Per-device `CoroutineName("SurfaceRouter-$displayKey")` collector. Pipeline: `profile.inputs.match → soft-takeover gate → binding resolve (with the part) → SurfaceDispatch`. |
+| `SurfaceInputQueue.kt` | One device's inputs waiting for that collector: nothing dropped, a fader's waiting moves merged. §"The input queue". |
 | `ControlInputIndex.kt` | One profile's inbound MIDI indexed once: which control part each control change, note and program change addresses (a move, a press or release of a part, a touch, a layer button). The router routes by it, and identify mode reads its answer before dispatch. |
 | `SurfaceDispatch.kt` | The one dispatch, `dispatch(binding, input, origin)`: turns the binding's `How` into an `Op` and keeps the holds — a While held press's release, a Toggle-hold-replaces press's pending replace — keyed by control part (`HoldKey`), in `SurfaceHolds`. The router and OSC share it. |
 | `SurfaceActions.kt` | Port interface between the functions and the show services, records named by uuid. Production: `DefaultSurfaceActions` resolves `state.show.*` on every call so project switches route cleanly, reads `state.deskSelection` for the selection, expands a level or flash write through `Heads.of`, and resolves a cue / stack uuid to the current project's row before calling `CueStackManager`. Tests: `RecordingSurfaceActions`. |
@@ -191,7 +192,7 @@ Concurrency shape deliberately mirrors [ArtNetController](dmx-engineering.md):
 
 ### Input path
 
-`KtmidiAccessSource` installs a raw-bytes listener. `MidiMessageParser` handles channel-voice decoding, running status, multi-packet SysEx accumulation, and swallows system real-time / system common interleaves. Parsed events go to a `MutableSharedFlow<MidiInputEvent>(replay = 0, extraBufferCapacity = 256, onBufferOverflow = DROP_OLDEST)` — there is no backpressure at the transport layer. If a consumer can't keep up, oldest events are dropped. For a 60 Hz fader at full tilt that's ~60 CC/sec, well within the buffer.
+`KtmidiAccessSource` installs a raw-bytes listener. `MidiMessageParser` handles channel-voice decoding, running status, multi-packet SysEx accumulation, and swallows system real-time / system common interleaves. Each parsed event is handed to the controller's listeners (`onInput`) on the device's input thread, stamped with the time it arrived. The transport buffers nothing: the router's listener matches the event to a control and puts it in the device's `SurfaceInputQueue`, which never makes that thread wait.
 
 ### Hot-plug
 
@@ -655,7 +656,28 @@ binds the captured part through the slot write.
 
 ## Inbound routing (SurfaceInputRouter)
 
-Per-device coroutine `CoroutineName("SurfaceRouter-$displayKey")` collects from `MidiController.input`. Pipeline:
+Per-device coroutine `CoroutineName("SurfaceRouter-$displayKey")` takes from the device's `SurfaceInputQueue`, one input at a time in the order made. Pipeline:
+
+### The input queue
+
+`SurfaceInputQueue` keeps what a device sends while its collector is busy, most often behind a GO.
+
+- **A press, a release, a touch and a layer change are never dropped.** Past 256 waiting the queue grows; each input that
+  arrives then is counted (`midi.backlog`), and the start and the end of the hold-up are logged.
+- **A fader's waiting moves merge into the latest**, past other controls' moves, so a sweep behind a GO is one write.
+- **No move merges across a press, a release, a touch or a layer change** on that device, so a fader moved before a GO
+  lands before it, and one moved after it after it. A fader never overtakes a GO.
+- **What the jump rule would judge differently is not merged** (§"One jump rule"). An encoder's moves, and a motor
+  fader's with no finger on it, each stay, since one longer step would be refused as a jump. A motorless fader picks up by
+  crossing a value, so its moves merge only while it keeps going one way.
+- **A project switch or reload unmerges what waits.** It clears the jump rule's touches and positions
+  (`SurfaceFeedbackPublisher.onProjectChanged`), so moves merged on them are put back one by one, none merges across it,
+  and a held motor fader's moves stay single until it is touched again.
+- **A merged move's wait** (`midi.queue_wait`) counts from the first of the moves in it.
+
+What a GO does after its light is not in the collector's way: it runs in the desk's follow-on queue
+([cue-stacks-engineering.md](cue-stacks-engineering.md#activate-flow)), which also lights the surface's GO and stack
+LEDs. So the collector is held for the GO's reads, its rows and its crossfade, and no longer.
 
 ### 1. Match event to control part
 
@@ -706,7 +728,7 @@ among the causes — into `Failed`, so one bad input never ends a device's colle
 
 See the Functions table above. `DefaultSurfaceActions` handles its own thread coordination:
 - `ProgrammerStore` is lock-free (`ConcurrentHashMap`)
-- Cue stack operations dispatch onto `GlobalScope` with `OptIn(DelicateCoroutinesApi)` — the router thread never blocks on show services
+- A cue stack operation runs on the collector until its cue is on stage, so inputs act in the order made; `GlobalScope` carries only its follows
 - Dependencies are resolved through `state.show.*` on every call, so `ProjectManager.switchProject` doesn't leak stale references
 
 ### Flash lifecycle
@@ -967,16 +989,17 @@ empty snapshot. `SurfaceSocket` sends the connect burst from the tracker's store
 | Component | Thread | Sync |
 |---|---|---|
 | `KtMidiController` transmit loop | dedicated `MidiThread-$displayKey` | per-key conflated channels |
-| `SurfaceInputRouter` per-device collector | `Dispatchers.Default` (named coroutine) | lock-free reads of `Index` |
+| `SurfaceInputRouter` per-device collector | `Dispatchers.Default` (named coroutine) | takes from the device's `SurfaceInputQueue`, whose lock the device's input thread shares; lock-free reads of `Index` |
+| What follows a GO, a stop or an arm (run state, playhead, held cues, scenery) | the desk's one `follow-on` thread | `FollowOnQueue`, in order |
 | `SurfaceFeedbackPublisher` readback poll | `Dispatchers.Default`, every 20 ms | reads the store and `LayerResolver.current` lock-free; `AtomicReference<Index>` swap |
 | `SurfaceFeedbackPublisher` subscribers | `Dispatchers.Default` | StateFlow / SharedFlow |
 | ArtNet transmit thread | — | feedback adds nothing to it: the publisher registers no `channelsChanged` |
 | `ControlSurfaceBindingService` cache mutations | per-project `Mutex` via `lockFor(projectId)` | ConcurrentHashMap reads |
 | `ProgrammerStore` | any thread | lock-free `ConcurrentHashMap` slot stacks |
-| Cue stack dispatch | `GlobalScope` (fire-and-forget) | service's own coordination |
+| Cue stack dispatch | the collector, until the cue is on stage; a follow's timer on `GlobalScope` | service's own coordination |
 | Undo, Redo, Record, Update | the serial lane (`State.surfaceLane`): `Dispatchers.IO.limitedParallelism(1)` on `GlobalScope` | one `Mutex`, in press order |
 
-The router thread never blocks on show services. The one continuous target that does real work on it is `SelectionFan`: a turn runs the fan route's resolve synchronously under the fan's monitor, and reads the rig order — a database transaction — once per gesture, not once per detent, as a stage fan reads its placements. Programmer store mutations are lock-free (the engine's publish serialises on its own lock). Cue stack operations and fire-cue dispatches land on `GlobalScope` so the router keeps draining MIDI events even during slow cue transitions.
+A GO holds its device's collector until its cue is on stage, and what comes in meanwhile waits in the input queue (§"The input queue"). The one continuous target that does real work on the collector is `SelectionFan`: a turn runs the fan route's resolve synchronously under the fan's monitor, and reads the rig order — a database transaction — once per gesture, not once per detent, as a stage fan reads its placements. Programmer store mutations are lock-free (the engine's publish serialises on its own lock).
 
 ## State wiring
 
@@ -1059,7 +1082,7 @@ From `State.kt`:
 
 5. **No cross-session ownership for continuous controls.** Two `/surfaces` tabs can create conflicting bindings; the last-write-wins mutation happens under a per-project mutex, so atomicity is preserved, but there's no "this surface belongs to this operator" concept.
 
-6. **Backpressure: input events can drop.** The `MutableSharedFlow` buffer is 256 with `DROP_OLDEST`. For normal use this is several seconds of headroom; under pathological input the router may miss events silently. There is no counter / alarm.
+6. **An input queue has no upper bound.** It drops nothing, so a collector that never came back would let it grow. `midi.backlog` counts what waits, a fader's merged moves as one, though each is kept until taken in case a project switch unmerges them.
 
 7. **Attribute names are canonicalised in one place and not another.** `PersistedFixtureReferenceValidator.validateTargetedReference` maps `colour` → `rgbColour`, but `AttributeChannelResolver.rawAttribute` and `FixtureAttributeCatalogue.byName` do not — so a binding typed `colour` reads health `ok` and is silent at dispatch. `refuseAxisOnNonColour` deliberately uses the dispatch lookup and so cannot judge such a name either; it is left to health, which today says nothing. Pre-existing; the fix is one canonicalisation in the catalogue.
 

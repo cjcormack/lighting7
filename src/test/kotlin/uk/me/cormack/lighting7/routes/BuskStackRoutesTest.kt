@@ -28,6 +28,7 @@ import uk.me.cormack.lighting7.models.DaoProject
 import uk.me.cormack.lighting7.plugins.HISTORY_ENTRY_HEADER
 import uk.me.cormack.lighting7.testsupport.LocateTestSupport
 import uk.me.cormack.lighting7.testsupport.RouteIntegrationTest
+import uk.me.cormack.lighting7.testsupport.awaitFollowOn
 import uk.me.cormack.lighting7.testsupport.jsonClient
 import uk.me.cormack.lighting7.testsupport.mountTestApp
 import uk.me.cormack.lighting7.testsupport.entryIdOf
@@ -272,6 +273,7 @@ class BuskStackRoutesTest : RouteIntegrationTest() {
         assertEquals(HttpStatusCode.OK, joined.status, joined.bodyAsText())
         val entry = state.history.entries(projectId).single { joined.headers[HISTORY_ENTRY_HEADER] in it.requestIds }
         client.send("POST", "/show/activate")
+        state.awaitFollowOn()
         assertEquals(id, playhead())
 
         val heard = mutableListOf<Int?>()
@@ -282,6 +284,7 @@ class BuskStackRoutesTest : RouteIntegrationTest() {
         val undo = try {
             client.send("POST", "/history/undo", """{"entryId":"${entry.id}","backToHere":true,"confirm":true}""")
         } finally {
+            state.awaitFollowOn()
             state.show.fixtures.unregisterListener(listener)
         }
         assertEquals(HttpStatusCode.OK, undo.status, undo.bodyAsText())

@@ -34,11 +34,14 @@ import java.util.concurrent.ConcurrentHashMap
  *     cancel theirs.
  *   - [stop] cancels all running collectors.
  *
+ * Each device's inputs wait in a [SurfaceInputQueue] and are handled one at a time in the order made.
+ *
  * Hot path per inbound event:
- *   0. Offer it to [SurfaceIdentify], which keeps a touch a window is waiting for from dispatch.
- *   1. Look the event up in the device profile's [ControlInputIndex] to find the control part it
- *      addresses. Layer-button presses short-circuit straight to [ActiveBankState.setBank] — they
- *      are intentionally not user-bindable.
+ *   0. Look the event up in the device profile's [ControlInputIndex] to find the control part it
+ *      addresses, and queue it.
+ *   1. Offer it to [SurfaceIdentify], which keeps a touch a window is waiting for from dispatch.
+ *      Layer-button presses short-circuit straight to [ActiveBankState.setBank] — they are
+ *      intentionally not user-bindable.
  *   2. For fader / encoder continuous input: consult [SurfaceFeedbackHooks]'s jump rule
  *      ([JumpPolicy]). A move it refuses is dropped — an undriven fader waiting to pick up, or a
  *      driven control shown its value again — with the physical position recorded.
@@ -116,6 +119,8 @@ class SurfaceInputRouter(
 
     private val inputJobs = ConcurrentHashMap<String /* displayKey */, Job>()
 
+    private val inputQueues = ConcurrentHashMap<String /* displayKey */, SurfaceInputQueue>()
+
     /**
      * Keyed by binding, or by job slot; value is (lastWarnNanos, signature) for the 30s throttle.
      * Access-ordered LRU capped at [DEAD_WARN_STATE_MAX] — it's a log-rate gate, not a
@@ -131,6 +136,7 @@ class SurfaceInputRouter(
     fun start(parentScope: CoroutineScope) {
         if (matcherJob != null) return
         scope = parentScope
+        feedbackHooks?.onJumpRuleCleared { inputQueues.values.forEach { it.unmerge() } }
         matcherJob = parentScope.launch(CoroutineName("SurfaceInputRouter-matcher")) {
             deviceMatcher.events.collect { event -> handleMatcherEvent(event) }
         }
@@ -145,6 +151,8 @@ class SurfaceInputRouter(
         matcherJob = null
         inputJobs.values.forEach { it.cancel() }
         inputJobs.clear()
+        feedbackHooks?.onJumpRuleCleared(null)
+        inputQueues.clear()
         dispatch.cancelPending()
     }
 
@@ -153,6 +161,7 @@ class SurfaceInputRouter(
             is DeviceMatcher.SurfaceEvent.DeviceAttached -> attachCollector(event.handle.displayKey, event.typeKey)
             is DeviceMatcher.SurfaceEvent.DeviceDetached -> {
                 inputJobs.remove(event.handle.displayKey)?.cancel()
+                inputQueues.remove(event.handle.displayKey)
                 // Unplugging mid-hold must not replace the selection half a second later, nor leave
                 // a flash on.
                 dispatch.releaseDevice(event.handle.displayKey)
@@ -165,15 +174,20 @@ class SurfaceInputRouter(
         inputJobs.remove(displayKey)?.cancel()
         val controller = controllerLookup(displayKey) ?: return
         val s = scope ?: return
-        val job = s.launch(CoroutineName("SurfaceRouter-$displayKey")) {
-            val meter = InputQueueMeter(metrics)
-            controller.input.collect { input ->
-                meter.taken(input)
-                route(displayKey, deviceTypeKey, input.event, input.receivedAtNanos)
-            }
+        val inputs = inputsOf(deviceTypeKey) ?: return
+        val queue = SurfaceInputQueue(displayKey, metrics)
+        inputQueues[displayKey] = queue
+        val subscription = controller.onInput { received ->
+            inputs.match(received.event)?.let { queue.offer(it, received.receivedAtNanos) }
         }
+        val job = s.launch(CoroutineName("SurfaceRouter-$displayKey")) {
+            queue.collect { route(displayKey, deviceTypeKey, it.input, it.receivedAtNanos) }
+        }
+        job.invokeOnCompletion { subscription.close() }
         inputJobs[displayKey] = job
     }
+
+    private fun inputsOf(deviceTypeKey: String): ControlInputIndex? = types().firstOrNull { it.typeKey == deviceTypeKey }?.inputs
 
     /**
      * Entry point for tests. Drives a single event through the routing pipeline without
@@ -185,19 +199,17 @@ class SurfaceInputRouter(
         event: MidiInputEvent,
         displayKey: String = deviceTypeKey,
     ) {
-        route(displayKey, deviceTypeKey, event, null)
+        inputsOf(deviceTypeKey)?.match(event)?.let { route(displayKey, deviceTypeKey, it, null) }
     }
 
     /**
      * One input. A press or a release is a `surface.input` transaction where Sentry is on, sampled and
      * within [traceBudget]; a fader, an encoder, a layer button or a touch never is. A press is timed
-     * from here ([MidiLatencyStage.INGRESS_BUTTON] and its split at its first cue on stage), and its
-     * writer connections counted, once it reaches a binding.
+     * from here ([MidiLatencyStage.INGRESS_BUTTON]) and split at its first cue on stage, and its writer
+     * connections counted, once it reaches a binding.
      */
-    private fun route(displayKey: String, deviceTypeKey: String, event: MidiInputEvent, receivedAtNanos: Long?) {
+    private fun route(displayKey: String, deviceTypeKey: String, input: ControlInputIndex.Input, receivedAtNanos: Long?) {
         val started = System.nanoTime()
-        val profile = types().firstOrNull { it.typeKey == deviceTypeKey } ?: return
-        val input = profile.inputs.match(event) ?: return
         if (identify?.offer(displayKey, deviceTypeKey, input) == true) return
         val button = input is ControlInputIndex.Input.Press || input is ControlInputIndex.Input.Release
         if (!button) return routeTimed(displayKey, deviceTypeKey, input, started, null)
@@ -218,7 +230,10 @@ class SurfaceInputRouter(
         span: ISpan?,
     ) {
         val button = input is ControlInputIndex.Input.Press || input is ControlInputIndex.Input.Release
-        if (button) PressClock.begin()
+        if (button) {
+            val press = input is ControlInputIndex.Input.Press
+            PressClock.begin { nanos -> if (press) latencyTracker.record(MidiLatencyStage.INGRESS_BUTTON_AFTER_CUE, nanos) }
+        }
         var reached: Reached? = null
         try {
             reached = routeInput(displayKey, deviceTypeKey, input)
@@ -238,7 +253,6 @@ class SurfaceInputRouter(
                 latencyTracker.record(MidiLatencyStage.INGRESS_BUTTON, ended - started)
                 if (reading.cueAppliedAt != 0L) {
                     latencyTracker.record(MidiLatencyStage.INGRESS_BUTTON_TO_CUE, reading.cueAppliedAt - started)
-                    latencyTracker.record(MidiLatencyStage.INGRESS_BUTTON_AFTER_CUE, ended - reading.cueAppliedAt)
                 }
                 metrics.surfacePress(reading.writerTakes)
             }

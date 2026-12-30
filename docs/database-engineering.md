@@ -25,7 +25,7 @@ HikariCP pools behind one `Database` (`state/DbLanes.kt`): the writer and three 
   show and its reads of `sync_state`, which take hundreds of milliseconds. It is neither the writer nor one of
   the screens' four, so a run stands in front of no GO and no screen.
 - **The show reads**, three `query_only` connections (`DbLane.showRead { }`): a GO's reads before its light, in
-  one transaction (`CueStackManager.goRead`), and the reads of what follows a GO or an edit — the published run
+  one transaction (`CueStackManager.goRead`), and the reads of what follows a GO (most from the follow-on queue) or an edit — the published run
   state, scenery, Move in dark's plan, the run recorder's timing map, a cue's trigger scripts, binding health, the
   surface's lights and standby, and the palette and Look snapshots. A GO within a stack therefore takes the writer not at all, and an edit's
   commit cannot hold it up: the GO sees the cue as it was last committed. They are not the screens' four, so

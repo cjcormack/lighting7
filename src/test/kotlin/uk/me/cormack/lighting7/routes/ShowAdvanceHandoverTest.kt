@@ -23,6 +23,7 @@ import uk.me.cormack.lighting7.models.DaoCueStack
 import uk.me.cormack.lighting7.show.FixturesChangeListener
 import uk.me.cormack.lighting7.testsupport.LocateTestSupport
 import uk.me.cormack.lighting7.testsupport.RouteIntegrationTest
+import uk.me.cormack.lighting7.testsupport.awaitFollowOn
 import uk.me.cormack.lighting7.testsupport.entryIdOf
 import uk.me.cormack.lighting7.testsupport.jsonClient
 import uk.me.cormack.lighting7.testsupport.mountTestApp
@@ -291,6 +292,7 @@ class ShowAdvanceHandoverTest : RouteIntegrationTest() {
         val act2 = client.createStack("Act 2")
         client.createCue("a1", act1, null, mapOf("hex-1" to FORTY))
         assertEquals(HttpStatusCode.OK, client.send("/show/activate").status)
+        state.awaitFollowOn()
         val heard = mutableListOf<Int?>()
         val listener = object : FixturesChangeListener {
             override fun showChanged(projectId: Int, activeStackId: Int?, activeStackName: String?) { heard += activeStackId }
@@ -299,6 +301,7 @@ class ShowAdvanceHandoverTest : RouteIntegrationTest() {
         val resp = try {
             client.send("/show/advance", """{"direction":"FORWARD"}""")
         } finally {
+            state.awaitFollowOn()
             state.show.fixtures.unregisterListener(listener)
         }
 

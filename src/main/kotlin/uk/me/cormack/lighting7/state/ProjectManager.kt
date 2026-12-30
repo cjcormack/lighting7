@@ -160,8 +160,12 @@ class ProjectManager(
         // Reloading the project that is already current — a sync pull imported whole, a venue Update,
         // Detach, Extract, a venue's Discard — rebuilds the show from the database but must not take the rig
         // through zero: the successor starts on this show's last frame and brings back what it was
-        // running ([ShowCarry], [Show.resume]). Captured before the teardown stops anything but the
-        // show-time recorder, which first handles every event it was sent so its carry has them all.
+        // running ([ShowCarry], [Show.resume]). What it carries is up to date once what followed its
+        // last GOs has run; a switch leaves that behind.
+        if (reload && previousProjectId == projectId) stateProvider().followOn.finish() else stateProvider().followOn.drop()
+        // Captured before the teardown stops anything but the show-time recorder, which first handles
+        // every event it was sent so its carry has them all. After the wait above, since a drained
+        // recorder refuses what the live show does next.
         _show?.showRunRecorder?.drain()
         val carry = _show?.takeIf { reload && previousProjectId == projectId }?.let { ShowCarry.capture(it) }
 
@@ -169,6 +173,7 @@ class ProjectManager(
         _show?.let { oldShow ->
             val finalFrames = Tracing.span("project.final-frame") { finalFrames(oldShow, projectId, carry) }
             Tracing.span("project.unload") { shutdownShow(oldShow, finalFrames) }
+            stateProvider().followOn.drop()
         }
 
         // Update database: clear old current, set new current

@@ -107,7 +107,7 @@ runs of one build.
 
 ## 4. Meeting other plans
 
-- **[GO latency](../go-latency-plan.md)** session 1 builds the harness, with a sync scenario; its session 3 takes a GO's
+- **[GO latency](go-latency-plan.md)** session 1 builds the harness, with a sync scenario; its session 3 takes a GO's
   reads off the writer. Session 7 here needs both, and adds to the sync scenario. What its D4 leaves waiting on the
   writer (crossing stacks, starting and stopping, the show's go-to, any edit) waits at most 50 ms for a sync once this
   plan is done.
@@ -420,8 +420,8 @@ Found in doing it:
 
 ### Session 7 — Auto-sync during a show
 
-**Needs:** cjcormack/lighting7 docs/plans/go-latency-plan.md session 1 merged
-**Needs:** cjcormack/lighting7 docs/plans/go-latency-plan.md session 3 merged
+**Needs:** cjcormack/lighting7 docs/plans/completed/go-latency-plan.md session 1 merged
+**Needs:** cjcormack/lighting7 docs/plans/completed/go-latency-plan.md session 3 merged
 
 **Moves:** GOs beside a sync, to those without one.
 

@@ -15,6 +15,7 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 
 | Item | What it proves | Origin |
 |---|---|---|
+| [`FU-MANUAL-GO-LATENCY`](#fu-manual-go-latency) | on the hall PC with the real X-Touch, a press or fader behind a GO is acted on within 20 ms of arriving for 95% of them and never over 40, on the desk's own clock | [GO latency](completed/go-latency-plan.md) S5, 2026-12-29 |
 | [`FU-MANUAL-SYNC-BESIDE-SHOW`](#fu-manual-sync-beside-show) | on the hall PC with the cloud, a run-through with auto-sync on at one minute has no GO that waits for a sync | [Sync beside a show](completed/sync-beside-show-plan.md) S7, 2026-12-29 |
 | [`FU-MANUAL-CHANGES-THAT-WAIT`](#fu-manual-changes-that-wait) | with two desks on one show, the office desk's edits wait on the show desk while it runs, its count names the office desk at desk and phone widths, *Sync now*'s dialog says what would move, and the edits come in at Stop and not between two stacks | [Sync beside a show](completed/sync-beside-show-plan.md) S6, 2026-12-28 |
 | [`FU-MANUAL-STROBE-CLEAR`](#fu-manual-strobe-clear) | on the rig, a programmer fade on a strobing head stops the strobe at once and fades the light, and a fade to a closed shutter shuts it only at the end | [Stepped channels](completed/stepped-channels-plan.md) S2, 2026-12-27 |
@@ -200,6 +201,34 @@ lose its row: a procedure listed in neither table is one nobody will find again.
 | [`FU-MANUAL-FX-TEMPLATE-PADS`](#fu-manual-fx-template-pads) | a palette that holds an FX is authored, busked and tracked exactly as a value palette is | FX templates, 2026-09-02 |
 | [`FU-MANUAL-BUSK-LAYOUT`](#fu-manual-busk-layout) | the page the operator built runs a show: banks, solo across all three kinds, and pads placed from elsewhere | Busk layout, 2026-09-05 |
 | [`FU-MANUAL-TEMPLATE-EMITTERS`](#fu-manual-template-emitters) | an explicitly-set white / amber / UV reaches the light, and a colour palette that names one refuses as a whole | Template emitters, 2026-09-09 |
+
+---
+
+## `FU-MANUAL-GO-LATENCY`
+
+**What it proves**: *a press or fader behind a GO does not wait for it* (go-latency plan §3), on the hall PC with the real
+X-Touch.
+
+**Why it is here**: the soak harness measured it on a Mac with a pretend X-Touch, which has no USB and no Windows MIDI
+layer.
+
+**Test**, with the show loaded and the X-Touch on:
+
+1. Restart the desk, and use nothing on the surface but this test: the desk's figures run from the start.
+2. GO through Act 1 from the surface. Straight behind each GO, move a fader or press something, in turn: a flash, another stack's GO.
+   No fader lags, and the GO's light answers each press.
+3. Save `GET /api/rest/perf/desk`. From its `histograms` take `maxNanos` and `p99Nanos` of `midi.queue_wait` (arriving to being taken),
+   `midi.latency:ingressButton` (a press handled) and `midi.latency:ingressContinuous` (a fader handled).
+4. Add the wait to the handling, once for presses and once for faders. **Met:** the two `maxNanos` together are 40 ms or less, and
+   the two `p99Nanos` together are 20 ms or less. The desk keeps no figure of the two together, so sums over those limits do not
+   prove a miss: for presses, add `surface.queued_ms` to the length of each `surface.input` transaction in Sentry; for faders, record it as
+   not settled.
+5. Once, hold a flash, GO, and let go during the GO while sweeping two faders and an encoder. The flash goes out, and each
+   control lands where it was left.
+6. `midiBacklog` in `perf/desk` is 0, and the desk's log has no *Follow-on work* line.
+7. Record the figures beside §3's in [`go-latency-plan.md`](completed/go-latency-plan.md).
+
+20 minutes.
 
 ---
 

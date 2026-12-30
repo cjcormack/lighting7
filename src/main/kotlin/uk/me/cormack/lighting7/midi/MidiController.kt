@@ -1,6 +1,5 @@
 package uk.me.cormack.lighting7.midi
 
-import kotlinx.coroutines.flow.SharedFlow
 import uk.me.cormack.lighting7.dmx.PacketRateCounter
 
 /**
@@ -8,9 +7,9 @@ import uk.me.cormack.lighting7.dmx.PacketRateCounter
  * [uk.me.cormack.lighting7.dmx.DmxController] for the MIDI side: one implementation per
  * transport (Phase 0: [KtMidiController]; future: OSC, Network MIDI).
  *
- * Inbound events are a hot [SharedFlow]. Subscribers attach and detach freely; the controller
- * does not buffer arbitrary history. Outbound feedback is delivered via [sendFeedback], which
- * is conflated per-control and rate-limited inside the controller.
+ * Inbound events go to whoever listens ([onInput]) as they arrive; the controller buffers none, so
+ * keeping them is the listener's to do ([SurfaceInputQueue]). Outbound feedback is delivered via
+ * [sendFeedback], which is conflated per-control and rate-limited inside the controller.
  *
  * Not sealed: test helpers in the `src/test` source set need to supply recording fakes, and
  * Kotlin treats the main / test compilation units as separate modules for sealed membership
@@ -18,7 +17,12 @@ import uk.me.cormack.lighting7.dmx.PacketRateCounter
  */
 interface MidiController {
     val handle: MidiDeviceHandle
-    val input: SharedFlow<ReceivedMidi>
+
+    /**
+     * Hand every event from now on to [listener], on the device's own input thread, which it must not
+     * hold up. Closing the answer stops it.
+     */
+    fun onInput(listener: (ReceivedMidi) -> Unit): AutoCloseable
 
     /**
      * Per-port sliding-window counters for inbound / outbound Control Change traffic.

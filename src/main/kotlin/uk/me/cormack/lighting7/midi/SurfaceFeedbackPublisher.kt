@@ -47,6 +47,9 @@ import java.util.concurrent.atomic.AtomicReference
  * Production wires this to [SurfaceFeedbackPublisher]; tests inject a fake or pass `null`.
  */
 interface SurfaceFeedbackHooks {
+    /** Call [listener] whenever every control's touch and jump-rule state is cleared, before any is set again. Null stops it. */
+    fun onJumpRuleCleared(listener: (() -> Unit)?) = Unit
+
     /**
      * Notify that a touch-sensitive fader has been touched or released. While a fader is
      * touched the publisher must not drive its motor — otherwise the motor fights the finger.
@@ -382,8 +385,10 @@ class SurfaceFeedbackPublisher(
 
     fun onProjectChanged() {
         detachFromFixtures()
-        touchState.clearAll()
+        // A touch is forgotten only once nothing is shown, or a held fader's merged move could be refused as a jump.
         takeover.clearAll()
+        touchState.clearAll()
+        jumpRuleCleared?.invoke()
         attachToFixtures()
         rebuildIndex()
         synchronized(lifecycle) {
@@ -410,6 +415,10 @@ class SurfaceFeedbackPublisher(
     }
 
     // --- Hooks consumed by SurfaceInputRouter ---
+
+    @Volatile private var jumpRuleCleared: (() -> Unit)? = null
+
+    override fun onJumpRuleCleared(listener: (() -> Unit)?) { jumpRuleCleared = listener }
 
     override fun onTouch(displayKey: String, controlId: String, down: Boolean) {
         touchState.setTouched(displayKey, controlId, down)

@@ -953,6 +953,9 @@ class State(val config: ApplicationConfig, localSyncRepos: Boolean = false) {
         }
     }.getOrDefault(true)
 
+    /** What follows a GO, a stop or a change of standby, off the thread that made it. */
+    val followOn = FollowOnQueue()
+
     /**
      * The live scenery (stage-view plan session 8): what each element a scenery change names shows,
      * and the move it is making — `scenery.state`. Project-scoped, re-attached to the new show on a
@@ -1413,6 +1416,7 @@ class State(val config: ApplicationConfig, localSyncRepos: Boolean = false) {
         val ds = dataSource ?: return
         // Before the pool closes: a level moved inside the writer's last interval is still pending.
         // Closing also ends the writer's GlobalScope coroutine, which holds the database.
+        followOn.close()
         runCatching { if (warmUpDelegate.isInitialized()) warmUp.close() }
         runCatching { if (scalerWritesLazy.isInitialized()) scalerWritesLazy.value.close() }
         runCatching { if (showOnDelegate.isInitialized()) showOn.close() }
@@ -1474,6 +1478,7 @@ class State(val config: ApplicationConfig, localSyncRepos: Boolean = false) {
         val ds = dataSource ?: return true
         // On a thread of its own, because each write can wait 30 s for the connection.
         val closer = thread(isDaemon = true, name = "database-close") {
+            followOn.close()
             runCatching { if (warmUpDelegate.isInitialized()) warmUp.close() }
             runCatching { if (scalerWritesLazy.isInitialized()) scalerWritesLazy.value.close() }
             runCatching { if (showOnDelegate.isInitialized()) showOn.close() }

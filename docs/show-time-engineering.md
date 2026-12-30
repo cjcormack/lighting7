@@ -111,7 +111,7 @@ result as it was (`CueStackManagerTest`).
 | GO on an act entry | another act closes the open phase and opens it; another scene (or none) closes the open scene and opens its own |
 | GO on Down's entry | closes everything, a `DOWN` mark, the run ends `DOWN`; later GOs move nothing until Stop |
 | Stop before Down | closes everything, the run ends `STOPPED` |
-| Playhead cleared without a Stop | as Stop: its stack deleted or taken out of the running order, by hand, an undo or a sync pull, clears it (a pull that leaves the stack there keeps it), and `showChanged` or `cueStackListChanged` has the recorder check the project's playhead; a Start heard while it still thinks the show runs stops it first |
+| Playhead cleared without a Stop | as Stop: its stack deleted or taken out of the running order, by hand, an undo or a sync pull, clears it (a pull that leaves the stack there keeps it), and `Show.announcePlayhead` (at once, ahead of the queued `showChanged`) or `cueStackListChanged` has the recorder check the project's playhead; a Start heard while it still thinks the show runs stops it first |
 | *Start act now* | the next act's first entry, as a GO, firing nothing; refused (409 `SHOW_TIME_NO_ACT`) when no act is left, never landing on Down's entry |
 
 The show day turns at 04:00 in the clock's zone, and a curtain time before 04:00 is booked on the next
@@ -133,7 +133,7 @@ while stopped resumes recorded. The frame's `cameDown` tells the panel which cas
 the panel's type, curtain and report are the panel's. `PATCH` tells the recorder, which re-reads the
 open run's type and curtain; `DELETE` on the live project goes through the recorder's loop, so no
 write of its can bring the run back, and a row deleted under it anyway stops it recording that run. A
-same-project reload first drains the recorder (every queued event handled, every reply answered),
+same-project reload waits for the follow-on queue, then drains the recorder (every queued event handled, every reply answered),
 then carries its memory (`ShowCarry.showRun`), checked against the playhead when the next show's
 recorder starts; a recorder that stops still handles what was queued on it. A desk restart forgets
 a run not recorded, takes up a recorded run left open while the show's playhead is still set, and

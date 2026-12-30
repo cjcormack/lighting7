@@ -247,6 +247,9 @@ class ShowRunRecorder(
     /** The show started (`performShowActivate`, or a go-to onto a stopped show). Before its first GO. */
     fun showStarted() { send(Started(now())) }
 
+    /** The show's playhead was cleared, by a Stop or without one ([Show.announcePlayhead]). */
+    fun playheadCleared() { send(Reconcile(now())) }
+
     /** The show stopped (`performShowStop`). */
     fun showStopped() { send(Stopped(now())) }
 
@@ -307,9 +310,6 @@ class ShowRunRecorder(
         send(Reconcile(now()))
     }
     override fun promptBookChanged() { mapDirty = true }
-    override fun showChanged(projectId: Int, activeStackId: Int?, activeStackName: String?) {
-        if (projectId == this.projectId && activeStackId == null) send(Reconcile(now()))
-    }
 
     // ─── The loop ───────────────────────────────────────────────────────
 

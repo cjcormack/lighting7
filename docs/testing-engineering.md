@@ -657,7 +657,7 @@ slider that steps: this is what the change costs a fade that has none.
 
 `scripts/soak/` (Node 24, the repo's `.nvmrc`, for `node:sqlite`'s `backup`; no dependencies) starts the desk's fat jar on copies of a data folder, drives a
 show, and times each GO from the moment its message leaves the harness to the first Art-Net frame in which its
-stack's *probe* moved towards the new cue's value. It is the baseline for [`go-latency-plan.md`](plans/go-latency-plan.md) §3.
+stack's *probe* moved towards the new cue's value. It is the baseline for [`go-latency-plan.md`](plans/completed/go-latency-plan.md) §3.
 
 ```bash
 ./gradlew shadowJar
